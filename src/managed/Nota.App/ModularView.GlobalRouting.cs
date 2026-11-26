@@ -176,7 +176,11 @@ public sealed partial class ModularView
         var flyout = _globalRouteInspector = new Flyout();
         bool send = route.Kind == GlobalRouteKind.Send;
         var disconnect = new Button { Content = send ? Loc.T("modular.global_disconnect_send") : Loc.T("modular.global_disconnect_main") };
-        disconnect.Click += (_, _) => { flyout.Hide(); if (send) DisconnectGlobalSend(edge); else DisconnectGlobalMain(edge); };
+        disconnect.Click += (_, _) =>
+        {
+            if (!ReferenceEquals(_globalRouteInspector, flyout)) return;
+            flyout.Hide(); if (send) DisconnectGlobalSend(edge); else DisconnectGlobalMain(edge);
+        };
         var content = new StackPanel { Width = 300, Spacing = 8 };
         content.Children.Add(new TextBlock { Text = send ? Loc.T("modular.global_send_route") : Loc.T("modular.global_main_route"), FontWeight = Avalonia.Media.FontWeight.SemiBold });
         content.Children.Add(new TextBlock { Text = route.From.Owner + " → " + route.To.Owner, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
@@ -197,7 +201,7 @@ public sealed partial class ModularView
             bool selecting = false;
             destination.SelectionChanged += (_, _) =>
             {
-                if (selecting || destination.SelectedIndex < 0 || destination.SelectedIndex == selectedReturn) return;
+                if (!ReferenceEquals(_globalRouteInspector, flyout) || selecting || destination.SelectedIndex < 0 || destination.SelectedIndex == selectedReturn) return;
                 var chosen = returns[destination.SelectedIndex];
                 if (!CurrentGlobalTrack(route.From) || !CurrentGlobalTrack(route.To)
                     || chosen.Identity != _engine.RoutingObjectId(chosen.Id, -1, -1, 4, -1))
@@ -227,7 +231,9 @@ public sealed partial class ModularView
                 int currentBus = _engine.TrackReturnIndex(route.To.Address.Track);
                 if (currentBus < 0) { flyout.Hide(); return; }
                 _engine.SetTrackSend(route.From.Address.Track, currentBus, (float)value);
-                valueText.Text = Loc.F("modular.global_send_level_value", (int)Math.Round(value * 100));
+                float actual = _engine.GetTrackSend(route.From.Address.Track, currentBus);
+                if (Math.Abs(actual - value) > 1e-6) { level.Norm = actual; _status.Text = Loc.T("modular.global_audio_cycle"); }
+                valueText.Text = Loc.F("modular.global_send_level_value", (int)Math.Round(actual * 100));
             };
             level.GestureEnd += () => Changed?.Invoke();
             void RefreshLevel()

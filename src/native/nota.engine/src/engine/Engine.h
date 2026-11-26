@@ -1784,6 +1784,8 @@ class Engine {
     static void mergeRoutingSends(std::vector<RoutingSendChange>& into, const std::vector<RoutingSendChange>& later);
     void restoreRoutingSends(Graph& graph, const std::vector<RoutingSendChange>& changes, bool after) const;
     void captureInverseRoutingSends(UndoEntry& inverse, const UndoEntry& entry, bool after) const;
+    void captureRoutingSendSnapshot(UndoEntry& entry) const;
+    bool repairRoutingFeedback(Graph& graph, const UndoEntry& target, UndoEntry& inverse, bool after) const;
     void prepareMainAudio(Graph& graph) const;
     // Articulation timelines (specs/085), kept current by publishRaw.
     static bool articulationsCurrent(const Track& t);

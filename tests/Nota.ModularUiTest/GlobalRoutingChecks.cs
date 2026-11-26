@@ -311,6 +311,9 @@ static class GlobalRoutingChecks
             "the send destination picker reconnects atomically and a closed old slider cannot revive its previous cable");
         check(engine.Undo() && !engine.CanUndo && Math.Abs(Level(source, r0) - 0.8f) < 1e-5 && Level(source, r1) == 0,
             "one undo restores the send's old Return and level");
+        inspector.Content.Children.OfType<ComboBox>().Single().SelectedIndex = 0; pump();
+        check(Math.Abs(Level(source, r0) - 0.8f) < 1e-5 && Level(source, unused) == 0 && !engine.CanUndo,
+            "a closed destination picker cannot reconnect a cable restored by undo");
         view.Refresh(); pump(); Drag(source, r1); engine.ClearUndoHistory();
         Drag(source, plain);
         check(Math.Abs(Level(source, r0) - 0.8f) < 1e-5 && Level(source, r1) == 1 && !engine.CanUndo,

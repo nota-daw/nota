@@ -6,6 +6,7 @@
 #include "devices/racks/RackCore.h"
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace nota {
 
@@ -75,6 +76,80 @@ void Engine::captureInverseRoutingSends(UndoEntry& inverse, const UndoEntry& ent
         if (after) change.before = live;
         else change.after = live; // preserve a fader move made since this connection command
     }
+    captureRoutingSendSnapshot(inverse);
+}
+
+void Engine::captureRoutingSendSnapshot(UndoEntry& entry) const {
+    if (!entry.graph) return;
+    entry.hasRoutingSendSnapshot = true;
+    std::pair<int32_t, int32_t> returns[kMaxReturns];
+    int count = 0;
+    for (const auto& t : entry.graph->tracks)
+        if (t->type() == TrackType::Return && t->returnIndex() >= 0 && t->returnIndex() < kMaxReturns && count < kMaxReturns)
+            returns[count++] = {t->id(), t->returnIndex()};
+    if (count == 0) return; // common clip/device edits without Returns allocate nothing
+    for (const auto& source : entry.graph->tracks) for (int r = 0; r < count; ++r) {
+        if (source->send(returns[r].second) != 0) entry.routingSendSnapshot.emplace_back(source->id(), returns[r].first);
+    }
+}
+
+// Ordinary faders remain undo-free. Restoring a main route can, however, put a later
+// send activation into a feedback cycle. Remove only new sends IN that cycle, and put
+// the corresponding inverse changes into the opposite history entry for reversible redo.
+bool Engine::repairRoutingFeedback(Graph& graph, const UndoEntry& target, UndoEntry& inverse, bool after) const {
+    if (!needsMainAudioPlan(graph)) return true; // retain the established flat-history fast path
+    std::vector<size_t> order;
+    if (mainAudioOrder(graph, order)) return true;
+    if (!target.hasRoutingSendSnapshot) return false;
+    auto pairKey = [](int32_t source, int32_t ret) {
+        return (static_cast<uint64_t>(static_cast<uint32_t>(source)) << 32) | static_cast<uint32_t>(ret);
+    };
+    std::unordered_set<uint64_t> old;
+    for (const auto& pair : target.routingSendSnapshot) old.insert(pairKey(pair.first, pair.second));
+    const size_t n = graph.tracks.size();
+    std::vector<size_t> mainTo(n, n), queue(n);
+    std::vector<uint32_t> seen(n, 0);
+    std::vector<bool> cloned(n, false);
+    size_t returns[kMaxReturns]; std::fill_n(returns, kMaxReturns, n);
+    for (size_t i = 0; i < n; ++i) {
+        const auto& t = *graph.tracks[i];
+        if (t.type() == TrackType::Return && t.returnIndex() >= 0 && t.returnIndex() < kMaxReturns) returns[t.returnIndex()] = i;
+        int32_t dest = t.mainOutput();
+        if (dest == Track::kMainLegacy) dest = t.groupId() >= 0 ? t.groupId() : kMasterTrackId;
+        for (size_t j = 0; j < n; ++j) if (graph.tracks[j]->id() == dest) { mainTo[i] = j; break; }
+    }
+    uint32_t stamp = 0;
+    auto reaches = [&](size_t from, size_t to) {
+        if (++stamp == 0) { std::fill(seen.begin(), seen.end(), 0); ++stamp; }
+        size_t head = 0, tail = 0;
+        queue[tail++] = from; seen[from] = stamp;
+        while (head < tail) {
+            size_t at = queue[head++];
+            if (at == to) return true;
+            auto visit = [&](size_t next) { if (next < n && seen[next] != stamp) { seen[next] = stamp; queue[tail++] = next; } };
+            visit(mainTo[at]);
+            for (int bus = 0; bus < kMaxReturns; ++bus) if (graph.tracks[at]->send(bus) != 0) visit(returns[bus]);
+        }
+        return false;
+    };
+    for (size_t source = 0; source < n; ++source) for (int bus = 0; bus < kMaxReturns; ++bus) {
+        if (returns[bus] == n || graph.tracks[source]->send(bus) == 0) continue;
+        const int32_t sourceId = graph.tracks[source]->id(), returnId = graph.tracks[returns[bus]]->id();
+        if (old.contains(pairKey(sourceId, returnId)) || !reaches(returns[bus], source)) continue;
+        const auto liveSource = findTrackAuthoring(sourceId), liveReturn = findTrackAuthoring(returnId);
+        const float live = liveSource && liveReturn ? liveSource->send(liveReturn->returnIndex()) : 0;
+        if (!cloned[source]) { graph.tracks[source] = cloneTrack(*graph.tracks[source]); cloned[source] = true; }
+        graph.tracks[source]->setSend(bus, 0);
+        auto change = std::find_if(inverse.routingSends.begin(), inverse.routingSends.end(), [&](const auto& c) {
+            return c.sourceId == sourceId && c.returnId == returnId;
+        });
+        if (change == inverse.routingSends.end()) inverse.routingSends.push_back({sourceId, returnId, after ? live : 0, after ? 0 : live});
+        else if (after) change->after = 0;
+        else change->before = 0;
+    }
+    inverse.routingSends.erase(std::remove_if(inverse.routingSends.begin(), inverse.routingSends.end(),
+        [](const auto& c) { return c.before == c.after; }), inverse.routingSends.end());
+    return mainAudioOrder(graph, order);
 }
 
 int32_t Engine::trackMainOutput(int32_t trackId) const {

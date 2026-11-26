@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace nota {
@@ -143,6 +144,9 @@ struct UndoEntry {
     bool take = false;            // a take's own checkpoint (specs/078): a retry drops its graph
     bool wasTake = false;         // was one, until part of the take was kept (a track disarmed)
     std::vector<RoutingSendChange> routingSends;
+    // Connectivity at checkpoint time, kept separately from undo-free live levels.
+    std::vector<std::pair<int32_t, int32_t>> routingSendSnapshot;
+    bool hasRoutingSendSnapshot = false;
 };
 using ControlEventQueue = SpscRingBuffer<ControlEvent, 1024>;
 

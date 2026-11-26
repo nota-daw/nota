@@ -34,6 +34,9 @@ internal static class RetryTakeTests
         foreach (var r in SessionCountIn()) yield return r;
         foreach (var r in AutomationOnAnotherTrack()) yield return r;
         foreach (var r in EditsMadeMeanwhile()) yield return r;
+        foreach (var r in GroupedSendDuringTake()) yield return r;
+        foreach (var r in GroupedMainDuringTake()) yield return r;
+        foreach (var r in GroupedMainDuringTake(mixGesture: true)) yield return r;
         foreach (var r in RecordingTrackEditedMeanwhile()) yield return r;
         foreach (var r in DeviceMovedMeanwhile()) yield return r;
         foreach (var r in DeviceReplacedMeanwhile()) yield return r;
@@ -290,6 +293,48 @@ internal static class RetryTakeTests
         bool editGone = Clips(e, o).Count == 0 && Notes(e, t).All(n => n.Note.Pitch != 60);
         yield return (kept && takeGone && editGone,
             $"retry: an edit made meanwhile keeps its undo step, without the discarded take in it (kept {kept}, take undone {takeGone}, edit undone {editGone})");
+    }
+
+    private static IEnumerable<(bool, string)> GroupedSendDuringTake()
+    {
+        using var e = Armed(out int track);
+        int destination = e.AddReturnTrack();
+        e.SetCountIn(0); e.Seek(0); Beats(e, 0.01); e.ClearUndoHistory();
+        e.BeginUndoGroup();
+        e.SetRecording(true); Beats(e, 0.2); Tap(e, 60, 0.2);
+        bool connected = e.SetTrackSendConnection(track, destination, 0.4f);
+        e.EndUndoGroup();
+        e.RetryTake(); Beats(e, 0.01);
+        bool retained = e.GetTrackSend(track, 0) == 0.4f && Notes(e, track).Count == 0;
+        Tap(e, 62, 0.2);
+        e.SetRecording(false); e.Poll(); e.StopTransport();
+        bool takeUndone = e.Undo() && e.GetTrackSend(track, 0) == 0.4f && Notes(e, track).Count == 0;
+        bool undone = e.Undo() && e.GetTrackSend(track, 0) == 0 && Notes(e, track).Count == 0;
+        bool redone = e.Redo() && e.GetTrackSend(track, 0) == 0.4f && Notes(e, track).Count == 0;
+        yield return (connected && retained && takeUndone && undone && redone,
+            $"retry preserves a send grouped with a take checkpoint and its history without reviving discarded notes (kept {retained}, take undo {takeUndone}, route undo {undone}, redo {redone})");
+    }
+
+    private static IEnumerable<(bool, string)> GroupedMainDuringTake(bool mixGesture = false)
+    {
+        using var e = Armed(out int track);
+        int destination = e.AddAudioTrack();
+        e.SetCountIn(0); e.Seek(0); Beats(e, 0.01); e.ClearUndoHistory();
+        int gesture = mixGesture ? e.BeginMixGesture(MixTarget.Volume(track)) : 0;
+        if (!mixGesture) e.BeginUndoGroup();
+        e.SetRecording(true); Beats(e, 0.2); Tap(e, 60, 0.2);
+        bool connected = e.SetTrackMainOutput(track, destination) == MainOutputResult.Ok;
+        if (mixGesture) { e.SetTrackVolume(track, 0.6f); e.EndMixGesture(gesture); }
+        else e.EndUndoGroup();
+        e.RetryTake(); Beats(e, 0.01);
+        bool retained = e.GetTrackMainOutput(track) == destination && Notes(e, track).Count == 0;
+        Tap(e, 62, 0.2);
+        e.SetRecording(false); e.Poll(); e.StopTransport();
+        bool takeUndone = e.Undo() && e.GetTrackMainOutput(track) == destination && Notes(e, track).Count == 0;
+        bool undone = e.Undo() && e.GetTrackMainOutput(track) == -2 && Notes(e, track).Count == 0;
+        bool redone = e.Redo() && e.GetTrackMainOutput(track) == destination && Notes(e, track).Count == 0;
+        yield return (connected && retained && takeUndone && undone && redone,
+            $"retry preserves a main route grouped with a take checkpoint without reviving discarded notes (mix gesture {mixGesture}, kept {retained}, take undo {takeUndone}, route undo {undone}, redo {redone})");
     }
 
     // Renaming the recording track mid-take: the retry drops the recording, not the rename,

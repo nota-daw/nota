@@ -89,6 +89,7 @@ internal static class GlobalRoutingTests
             "Global MIDI device identity survives reorder; stale slots do not resolve to another device");
         foreach (var result in Persistence()) yield return result;
         foreach (var result in SendConnections()) yield return result;
+        foreach (var result in FeedbackHistory()) yield return result;
         foreach (var result in AudioRendering()) yield return result;
         using var identities = new NotaEngine();
         int original = identities.AddAudioTrack();
@@ -104,6 +105,60 @@ internal static class GlobalRoutingTests
         yield return (reusedId == original && identities.RoutingObjectId(reusedId, -1, -1, 4, -1) != trackIdentity
             && identities.RoutingObjectId(int.MaxValue, -1, -1, 4, -1) == 0,
             "reset/reused numeric track ids cannot alias an old Global boundary");
+    }
+
+    private static IEnumerable<(bool, string)> FeedbackHistory()
+    {
+        string wav = Path.Combine(Path.GetTempPath(), "nota-routing-history-" + Guid.NewGuid().ToString("N") + ".wav");
+        WavWriter.WriteStereo(wav, 1, 48000, frame => (0.08 * Math.Sin(2 * Math.PI * 337 * frame / 48000), 0));
+        try
+        {
+            foreach (bool grouped in new[] { false, true })
+            {
+                using var e = new NotaEngine();
+                int source = e.AddAudioTrack(), ret = e.AddReturnTrack(), unrelated = e.AddReturnTrack();
+                foreach (int t in new[] { source, ret, unrelated }) e.SetTrackPan(t, -1);
+                e.AddAudioClip(source, wav, 0); e.SetTrackMainOutput(ret, source);
+                e.RenderOffline(new float[128], 64, 48000); e.Seek(0); e.Play(); e.ClearUndoHistory();
+                if (grouped) { e.BeginUndoGroup(); e.AddBuiltinDevice(source, 4); }
+                e.SetTrackMainOutput(ret, e.MasterTrackId);
+                if (grouped) e.EndUndoGroup();
+                e.SetTrackSend(source, 0, 0.5f); e.SetTrackSend(source, 1, 0.25f);
+                bool undid = e.Undo();
+                var audio = new float[1024]; e.RenderOffline(audio, 512);
+                yield return (undid && !e.CanUndo && e.GetTrackMainOutput(ret) == source && e.GetTrackSend(source, 0) == 0
+                    && e.GetTrackSend(source, 1) == 0.25f && e.TrackDeviceCount(source) == 0 && audio.Max(Math.Abs) > 0.001,
+                    $"{(grouped ? "grouped" : "single")} main undo removes only a later feedback send, preserves an unrelated send and keeps real audio alive");
+                yield return (e.Redo() && e.GetTrackMainOutput(ret) == e.MasterTrackId && e.GetTrackSend(source, 0) == 0.5f
+                    && e.GetTrackSend(source, 1) == 0.25f && e.TrackDeviceCount(source) == (grouped ? 1 : 0),
+                    "redo restores the repaired send together with the main route and grouped device state");
+                e.SetTrackSend(source, 1, 0.75f);
+                yield return (e.Undo() && e.GetTrackSend(source, 0) == 0 && e.GetTrackSend(source, 1) == 0.75f
+                    && e.Redo() && e.GetTrackSend(source, 0) == 0.5f && e.GetTrackSend(source, 1) == 0.75f,
+                    "repeated repaired undo/redo retains subsequent unrelated fader moves");
+            }
+            using (var e = new NotaEngine())
+            {
+                int a = e.AddReturnTrack(), b = e.AddReturnTrack();
+                e.SetTrackSendConnection(a, b, 0.5f); e.ClearUndoHistory();
+                e.SetTrackSendConnection(a, b, 0); e.SetTrackSend(b, e.TrackReturnIndex(a), 0.6f);
+                yield return (e.Undo() && !e.CanUndo && e.GetTrackSend(a, e.TrackReturnIndex(b)) == 0.5f && e.GetTrackSend(b, e.TrackReturnIndex(a)) == 0,
+                    "undoing a Return-send disconnect safely removes a later reverse feedback activation");
+                yield return (e.Redo() && e.GetTrackSend(a, e.TrackReturnIndex(b)) == 0 && e.GetTrackSend(b, e.TrackReturnIndex(a)) == 0.6f,
+                    "redo reverses both the explicit send edit and its feedback repair");
+            }
+            using (var e = new NotaEngine())
+            {
+                int source = e.AddAudioTrack(), r0 = e.AddReturnTrack(), r1 = e.AddReturnTrack(), other = e.AddReturnTrack();
+                e.SetTrackMainOutput(r0, source); e.SetTrackMainOutput(r1, source); e.ClearUndoHistory();
+                e.BeginUndoGroup(); e.SetTrackMainOutput(r0, e.MasterTrackId); e.SetTrackMainOutput(r1, e.MasterTrackId); e.EndUndoGroup();
+                e.SetTrackSend(source, 0, 0.2f); e.SetTrackSend(source, 1, 0.3f); e.SetTrackSend(source, 2, 0.4f);
+                yield return (e.Undo() && e.GetTrackSend(source, 0) == 0 && e.GetTrackSend(source, 1) == 0 && e.GetTrackSend(source, 2) == 0.4f
+                    && e.Redo() && e.GetTrackSend(source, 0) == 0.2f && e.GetTrackSend(source, 1) == 0.3f && e.GetTrackSend(source, 2) == 0.4f,
+                    "history repairs multiple independent feedback cycles without dropping a noncyclic new send");
+            }
+        }
+        finally { File.Delete(wav); }
     }
 
     private static IEnumerable<(bool, string)> SendConnections()
