@@ -457,6 +457,12 @@ public interface IAudioEngine : IDisposable
     /// without changing state; accepted edits are one undo step. Mutual links are one-hop only. Maximum 256 sources.</summary>
     bool SetTrackMidiSources(int trackId, int[] sourceTrackIds);
     int[] GetTrackMidiSources(int trackId);
+    /// <summary>Main audio destination: -2 follows Group/Master, -1 disconnects only the
+    /// main output, otherwise an Audio/Group/Return/Master track id. A rejected edit leaves
+    /// routing and history unchanged; an accepted change is one undo step.</summary>
+    MainOutputResult SetTrackMainOutput(int trackId, int destination);
+    /// <summary>Configured main destination, or -3 if the source does not exist/is Master.</summary>
+    int GetTrackMainOutput(int trackId);
     /// <summary>Track-level MIDI playback offset in ms (negative = notes play earlier). Playback only:
     /// the notes in the clips do not move. Clamped to ±2000 ms.</summary>
     void SetTrackMidiOffsetMs(int trackId, double ms);

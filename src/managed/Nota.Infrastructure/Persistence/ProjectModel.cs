@@ -142,6 +142,9 @@ public sealed class TrackDto
     public bool? Cue { get; set; }              // in Cue (specs/089); null = not (and older files)
     public int ReturnIndex { get; set; } = -1; // >=0 for return tracks
     public int GroupId { get; set; } = -1;     // parent group's doc index, or -1 (top-level)
+    // v37: absent follows Group/Master; -1 disconnects main, -2 explicitly selects
+    // Master, >=0 is the destination's document index (never a transient engine id).
+    public int? MainOutput { get; set; }
     public int ColorIndex { get; set; } = -1;  // palette slot; -1 = auto by position
     public bool? PianoFold { get; set; }       // piano roll Fold (specs/045); written only when on
     public bool? EditLink { get; set; }        // group Link (specs/076); written only when on
@@ -159,6 +162,9 @@ public sealed class TrackDto
     public int? InputWidth { get; set; }
     // MIDI routing source ("MIDI In") as a doc-list index (survives id reassignment), or -1 = off.
     public int MidiFrom { get; set; } = -1;
+    // v37: multiple internal post-FX sources, as document indices. Absent retains the
+    // legacy MidiFrom behavior; MidiFrom still names the first source for older readers.
+    public List<int>? MidiFromTracks { get; set; }
     // An instrument track's MIDI input (specs/086): the device's uid (absent = All inputs) and
     // channel (absent / 0 = all, 1–16).
     public string? MidiInputUid { get; set; }

@@ -7,6 +7,64 @@
 
 namespace nota {
 
+int32_t Engine::trackMainOutput(int32_t trackId) const {
+    auto t = findTrackAuthoring(trackId);
+    return t && trackId != kMasterTrackId ? t->mainOutput() : -3;
+}
+
+Engine::MainOutputResult Engine::setTrackMainOutput(int32_t trackId, int32_t destination) {
+    auto source = findTrackAuthoring(trackId);
+    if (!source || trackId == kMasterTrackId) return MainOutputResult::InvalidSource;
+    if (destination != Track::kMainNone && destination != Track::kMainLegacy && destination != kMasterTrackId) {
+        auto target = findTrackAuthoring(destination);
+        if (!target) return MainOutputResult::InvalidDestination;
+        if (target->type() == TrackType::Instrument) return MainOutputResult::IncompatibleDestination;
+    }
+    if (source->mainOutput() == destination) return MainOutputResult::Ok;
+    auto nt = cloneTrack(*source);
+    nt->setMainOutput(destination);
+    Graph candidate = *authoring_;
+    for (auto& t : candidate.tracks) if (t->id() == trackId) t = nt;
+    std::vector<size_t> order;
+    if (!mainAudioOrder(candidate, order)) return MainOutputResult::Cycle;
+    republishWithTrack(trackId, nt);
+    return MainOutputResult::Ok;
+}
+
+// Message-thread DAG check includes active parallel sends. Muting a track does
+// not make a feedback loop valid: it may be unmuted without an authoring edit.
+// The returned order also supplies the dependency order for main-audio processing.
+bool Engine::mainAudioOrder(const Graph& graph, std::vector<size_t>& ready) {
+    const auto& tracks = graph.tracks;
+    std::vector<std::vector<size_t>> edges(tracks.size());
+    auto indexOf = [&](int32_t id) {
+        for (size_t i = 0; i < tracks.size(); ++i) if (tracks[i]->id() == id) return i;
+        return tracks.size();
+    };
+    for (size_t i = 0; i < tracks.size(); ++i) {
+        const auto& t = *tracks[i];
+        int32_t output = t.mainOutput();
+        if (output == Track::kMainLegacy) output = t.groupId() >= 0 ? t.groupId() : kMasterTrackId;
+        const size_t target = indexOf(output);
+        if (target < tracks.size()) edges[i].push_back(target);
+        if (t.type() != TrackType::Return) {
+            for (size_t r = 0; r < tracks.size(); ++r) {
+                const auto& rt = *tracks[r];
+                if (rt.type() == TrackType::Return && rt.returnIndex() >= 0 && t.send(rt.returnIndex()) > 0)
+                    edges[i].push_back(r);
+            }
+        }
+    }
+    // Kahn's algorithm avoids recursion at project-sized track counts.
+    std::vector<size_t> incoming(tracks.size(), 0);
+    ready.clear();
+    for (const auto& outgoing : edges) for (size_t to : outgoing) ++incoming[to];
+    for (size_t i = 0; i < incoming.size(); ++i) if (incoming[i] == 0) ready.push_back(i);
+    for (size_t head = 0; head < ready.size(); ++head)
+        for (size_t to : edges[ready[head]]) if (--incoming[to] == 0) ready.push_back(to);
+    return ready.size() == tracks.size();
+}
+
 int32_t Engine::trackMidiSourceCount(int32_t trackId) const {
     auto t = findTrackAuthoring(trackId);
     return t ? t->midiSourceCount() : 0;

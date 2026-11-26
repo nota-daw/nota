@@ -47,7 +47,8 @@ public sealed class ProjectService
     /// v35 (specs/103) adds FollowBypass on Session slots.
     /// v36 (specs/115) adds MidiInputs on tracks, ExternalMidi on instruments and the project's
     /// MidiOutputRoles.
-    public const int CurrentFormatVersion = 36;
+    /// v37 (#1110) adds independent MainOutput and internal MidiFromTracks lists.
+    public const int CurrentFormatVersion = 37;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";
@@ -60,6 +61,17 @@ public sealed class ProjectService
     };
 
     // --- capture (engine -> document) --------------------------------------
+
+    private static int? CaptureMainOutput(IAudioEngine engine, int track, Dictionary<int, int> indices, List<string> warnings)
+    {
+        int destination = engine.GetTrackMainOutput(track);
+        if (destination == -2) return null;
+        if (destination == -1) return -1;
+        if (destination == engine.MasterTrackId) return -2;
+        if (indices.TryGetValue(destination, out int index)) return index;
+        warnings.Add($"Main destination {destination} on track {track} is missing; its main output was saved disconnected.");
+        return -1;
+    }
 
     /// <summary>Snapshots the engine's current state into a document. Content the
     /// format can't represent yet (hosted plugins) is appended to
@@ -121,6 +133,7 @@ public sealed class ProjectService
                 Cue = engine.GetTrackCue(ti.Id) ? true : null,
                 ReturnIndex = engine.TrackReturnIndex(ti.Id),
                 GroupId = ti.GroupId >= 0 && idToIndex.TryGetValue(ti.GroupId, out var gix) ? gix : -1,   // parent → doc index
+                MainOutput = CaptureMainOutput(engine, ti.Id, idToIndex, warnings),
                 ColorIndex = engine.GetTrackColorIndex(ti.Id),
                 PianoFold = engine.GetTrackPianoFold(ti.Id) ? true : null,
                 EditLink = ti.IsGroup && engine.GetTrackEditLink(ti.Id) ? true : null,
@@ -136,6 +149,15 @@ public sealed class ProjectService
                 MidiOffsetMs = engine.GetTrackMidiOffsetMs(ti.Id) is var moff && moff != 0.0 ? moff : null,   // v30; 0 = omitted
                 ArticulationMap = ti.IsInstrument ? CaptureArticulationMap(engine, ti.Id, warnings) : null,   // v30
             };
+            if (ti.IsInstrument && engine.GetTrackMidiSources(ti.Id) is { Length: > 1 } internalSources)
+            {
+                t.MidiFromTracks = new List<int>();
+                foreach (int source in internalSources)
+                {
+                    if (idToIndex.TryGetValue(source, out int index)) t.MidiFromTracks.Add(index);
+                    else warnings.Add($"Internal MIDI source {source} on track {ti.Id} is missing; its route was omitted.");
+                }
+            }
             if (ti.IsInstrument && engine.GetTrackMidiInput(ti.Id) is var midiIn)   // MIDI input (specs/086)
             {
                 t.MidiInputUid = midiIn.Uid;
@@ -722,7 +744,8 @@ public sealed class ProjectService
         var recInputDeferred = new List<(int trackId, int encoded)>();
         var monitorDeferred = new List<(int trackId, bool on)>();
         var groupDeferred = new List<(int trackId, int parentDocIndex)>();   // group membership
-        var midiFromDeferred = new List<(int trackId, int sourceDocIndex)>();  // MIDI routing source ("MIDI In")
+        var midiFromDeferred = new List<(int trackId, List<int> sourceDocIndices)>();
+        var mainOutputDeferred = new List<(int trackId, int destination)>();
         // CV links resolved after all tracks exist (cross-track targets are doc-indices).
         var cvLinkDeferred = new List<(int owner, CvLinkDto dto, int modId)>();
 
@@ -891,7 +914,9 @@ public sealed class ProjectService
             if (t.RecordInput != 0) recInputDeferred.Add((id, t.RecordInput));   // resolve after all tracks exist
             if (t.Monitor) monitorDeferred.Add((id, true));                        // after record inputs resolve
             engine.SetTrackInput(id, TrackInputOf(t));
-            if (t.MidiFrom >= 0) midiFromDeferred.Add((id, t.MidiFrom));           // resolve after all tracks exist
+            if (t.MidiFromTracks is { } internalSources) midiFromDeferred.Add((id, internalSources));
+            else if (t.MidiFrom >= 0) midiFromDeferred.Add((id, [t.MidiFrom]));
+            if (t.MainOutput is { } mainOutput) mainOutputDeferred.Add((id, mainOutput));
             if (t.MidiInputs is { Count: > 0 } ins)    // specs/115: a list of ports, each on its channels
             {
                 var routes = new List<MidiInputRoute>();
@@ -1174,10 +1199,26 @@ public sealed class ProjectService
         // Input monitoring last, so a track-source monitor never briefly opens the hardware input.
         foreach (var (trackId, on) in monitorDeferred) if (on) engine.SetTrackMonitor(trackId, true);
         // MIDI routing source ("MIDI In", stored as a doc index), now that every track exists.
-        foreach (var (trackId, sourceDocIndex) in midiFromDeferred)
+        foreach (var (trackId, sourceDocIndices) in midiFromDeferred)
         {
-            if (sourceDocIndex < newTrackIds.Count && newTrackIds[sourceDocIndex] > 0)
-                engine.SetTrackMidiSource(trackId, newTrackIds[sourceDocIndex]);
+            var resolved = sourceDocIndices.Where(i => i >= 0 && i < newTrackIds.Count && newTrackIds[i] > 0)
+                .Select(i => newTrackIds[i]).Distinct().ToArray();
+            if (resolved.Length != sourceDocIndices.Count)
+                warnings.Add($"Some internal MIDI sources on track {trackId} were missing or repeated and were omitted.");
+            if (!engine.SetTrackMidiSources(trackId, resolved))
+                warnings.Add($"Internal MIDI sources on track {trackId} were rejected by the routing engine.");
+        }
+        // Clear every explicit destination first. Restoring in document order while other
+        // tracks still follow their default Group could otherwise falsely reject a valid DAG.
+        foreach (var (trackId, _) in mainOutputDeferred) engine.SetTrackMainOutput(trackId, -1);
+        foreach (var (trackId, enc) in mainOutputDeferred)
+        {
+            int destination = enc == -2 ? engine.MasterTrackId
+                : enc >= 0 && enc < newTrackIds.Count && newTrackIds[enc] > 0 ? newTrackIds[enc] : -1;
+            if (enc < -2 || enc >= newTrackIds.Count || (enc >= 0 && newTrackIds[enc] <= 0))
+                warnings.Add($"Main destination on track {trackId} is missing; its main output remains disconnected.");
+            if (engine.SetTrackMainOutput(trackId, destination) != MainOutputResult.Ok)
+                warnings.Add($"Main destination on track {trackId} was rejected; its main output remains disconnected.");
         }
 
         // Master-volume automation (graph-level, format v7).

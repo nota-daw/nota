@@ -1144,7 +1144,23 @@ int32_t Engine::addReturnTrack() {
 }
 
 void Engine::setTrackSend(int32_t id, int32_t bus, float level) {
-    if (auto t = findTrackAuthoring(id)) t->setSend(bus, level);
+    if (auto t = findTrackAuthoring(id)) {
+        // The ordinary level fader remains undo-free. Only activating a new send can
+        // introduce a dependency cycle with explicit main routes; check before its atomic
+        // level changes. Existing/default projects keep the cheap fader path.
+        if (level > 0 && t->send(bus) <= 0 && t->type() != TrackType::Return &&
+            std::any_of(authoring_->tracks.begin(), authoring_->tracks.end(), [](const auto& tt) {
+                return tt->mainOutput() != Track::kMainLegacy;
+            })) {
+            auto nt = cloneTrack(*t);
+            nt->setSend(bus, level);
+            Graph candidate = *authoring_;
+            for (auto& tt : candidate.tracks) if (tt->id() == id) tt = nt;
+            std::vector<size_t> order;
+            if (!mainAudioOrder(candidate, order)) return;
+        }
+        t->setSend(bus, level);
+    }
 }
 float Engine::trackSend(int32_t id, int32_t bus) const {
     auto t = findTrackAuthoring(id);
@@ -3915,6 +3931,7 @@ std::shared_ptr<Track> Engine::deepCloneTrack(const Track& src, int32_t newId, b
     nt->setCue(src.cue());
     nt->setReturnIndex(src.returnIndex());
     nt->setGroupId(src.groupId()); // keep membership on duplicate (paste resets to top-level)
+    nt->setMainOutput(src.mainOutput());
     nt->setRecordInputSource(src.recordInputSource());
     nt->setInput(src.inputFirst(), src.inputWidth());
     nt->setMonitor(src.monitor());
@@ -4152,6 +4169,8 @@ bool Engine::setTrackGroup(int32_t trackId, int32_t groupId) {
         } else
             g->tracks.push_back(tt);
     }
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return false;
     publish(std::move(g));
     recomputePdc();
     return true;

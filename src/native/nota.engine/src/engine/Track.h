@@ -352,6 +352,12 @@ class Track {
     int32_t groupId() const { return groupId_; }
     void setGroupId(int32_t id) { groupId_ = id; }
 
+    // Structural main output. Legacy follows group membership (or Master); None leaves
+    // sends, sidechain taps and metering alive while disconnecting only the main cable.
+    static constexpr int32_t kMainLegacy = -2, kMainNone = -1;
+    int32_t mainOutput() const { return mainOutput_; }
+    void setMainOutput(int32_t id) { mainOutput_ = id; }
+
     // Record input source for an audio track (internal resampling): 0 = hardware input
     // (default), -1 = master bus, >0 = another track's post-fader output (by id). Atomic
     // (audio thread reads it while capturing).
@@ -563,6 +569,7 @@ class Track {
     std::atomic<float> send_[kMaxReturns] = {};                         // per-return send levels (0 default)
     int32_t returnIndex_ = -1;                                          // >=0 for return tracks
     int32_t groupId_ = -1;                                              // parent Group track id, or -1 (top-level)
+    int32_t mainOutput_ = kMainLegacy;
     std::atomic<int32_t> recordInputSource_{0};                         // 0 hardware, -1 master, >0 source track id
     std::atomic<int32_t> inputFirst_{0};                                // hardware input (#340, specs/086)
     std::atomic<int32_t> inputWidth_{2};

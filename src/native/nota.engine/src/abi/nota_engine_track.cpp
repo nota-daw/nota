@@ -17,6 +17,13 @@
 
 extern "C" {
 
+NotaMainOutputResult nota_track_set_main_output(NotaEngine* e, int32_t track, int32_t destination) {
+    return e ? static_cast<NotaMainOutputResult>(ENG(e)->setTrackMainOutput(track, destination)) : NOTA_MAIN_OUTPUT_INVALID_SOURCE;
+}
+int32_t nota_track_main_output(const NotaEngine* e, int32_t track) {
+    return e ? CENG(e)->trackMainOutput(track) : -3;
+}
+
 NotaResult nota_track_set_midi_sources(NotaEngine* e, int32_t track, const int32_t* sources, int32_t count) {
     if (!e || count < 0 || count > 256 || (count > 0 && !sources)) return NOTA_ERR_INVALID_ARG;
     std::vector<int32_t> ids;

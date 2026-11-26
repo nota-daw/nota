@@ -1001,6 +1001,7 @@ std::shared_ptr<Track> Engine::cloneTrack(const Track& t) const {
     nt->setCue(t.cue());                                             // Cue (specs/089)
     nt->setReturnIndex(t.returnIndex());                             // M6-1
     nt->setGroupId(t.groupId());                                     // group membership
+    nt->setMainOutput(t.mainOutput());
     nt->setRecordInputSource(t.recordInputSource());                 // internal record routing
     nt->setInput(t.inputFirst(), t.inputWidth());                    // hardware input pick
     nt->setMonitor(t.monitor());                                     // live input monitoring

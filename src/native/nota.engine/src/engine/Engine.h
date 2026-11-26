@@ -521,6 +521,9 @@ class Engine {
     int32_t createGroup(const int32_t* ids, int32_t n);   // group these tracks; returns group id
     bool ungroup(int32_t groupId);                        // dissolve; children reparent up one level
     bool setTrackGroup(int32_t trackId, int32_t groupId); // move track into groupId (-1 = top-level)
+    enum class MainOutputResult : int32_t { Ok, InvalidSource, InvalidDestination, IncompatibleDestination, Cycle };
+    MainOutputResult setTrackMainOutput(int32_t trackId, int32_t destination);
+    int32_t trackMainOutput(int32_t trackId) const;
 
     // Multi-track ops (arrangement header multi-selection). A set expands to every descendant
     // of each group in it and keeps engine order; each op is one snapshot / undo step.
@@ -1775,6 +1778,7 @@ class Engine {
         return transport_.hasTempoMap() ? blockStart + transport_.samplesAtBeat(beat) - transport_.playheadSamples() : beat * spb;
     }
     std::shared_ptr<Track> cloneTrack(const Track& t) const;
+    static bool mainAudioOrder(const Graph& graph, std::vector<size_t>& order);
     // Articulation timelines (specs/085), kept current by publishRaw.
     static bool articulationsCurrent(const Track& t);
     static void settleArticulations(Track& t);

@@ -1929,6 +1929,20 @@ NOTA_API int32_t    nota_track_get_midi_source(NotaEngine* engine, int32_t track
 // Checked changes are one undo step. Duplicate, missing and incompatible/self sources
 // are rejected without changing routing or history. Mutual links retain one-hop semantics.
 // The legacy setter replaces this list.
+// Main destination: -2 follows the owning Group/Master (legacy), -1 disconnects the
+// main cable, otherwise a track id (including Master). Instrument inputs accept MIDI,
+// not another track's main audio. Rejected edits leave both route and history intact.
+typedef enum NotaMainOutputResult {
+    NOTA_MAIN_OUTPUT_OK = 0,
+    NOTA_MAIN_OUTPUT_INVALID_SOURCE = 1,
+    NOTA_MAIN_OUTPUT_INVALID_DESTINATION = 2,
+    NOTA_MAIN_OUTPUT_INCOMPATIBLE_DESTINATION = 3,
+    NOTA_MAIN_OUTPUT_CYCLE = 4
+} NotaMainOutputResult;
+NOTA_API NotaMainOutputResult nota_track_set_main_output(NotaEngine* engine, int32_t track_id, int32_t destination);
+// Returns the configured destination (-2/-1/id), or -3 for a missing source/Master.
+NOTA_API int32_t nota_track_main_output(const NotaEngine* engine, int32_t track_id);
+
 NOTA_API NotaResult nota_track_set_midi_sources(NotaEngine* engine, int32_t track_id, const int32_t* sources, int32_t count);
 NOTA_API int32_t nota_track_midi_source_count(const NotaEngine* engine, int32_t track_id);
 NOTA_API int32_t nota_track_midi_source_at(const NotaEngine* engine, int32_t track_id, int32_t index);

@@ -710,6 +710,11 @@ public sealed partial class NotaEngine
     public ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot)
     { ThrowIfDisposed(); return NativeMethods.RoutingObjectId(_handle, trackId, rackAddress, chain, kind, slot); }
 
+    public MainOutputResult SetTrackMainOutput(int trackId, int destination)
+    { ThrowIfDisposed(); return NativeMethods.SetTrackMainOutput(_handle, trackId, destination); }
+    public int GetTrackMainOutput(int trackId)
+    { ThrowIfDisposed(); return NativeMethods.TrackMainOutput(_handle, trackId); }
+
     public bool SetTrackMidiSources(int trackId, int[] sourceTrackIds)
     {
         ThrowIfDisposed(); ArgumentNullException.ThrowIfNull(sourceTrackIds);
