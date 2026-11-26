@@ -34,12 +34,18 @@ static class GlobalRoutingChecks
         int midiRack = engine.AddMidiEffect(track, 6);
         int midiChain = engine.MidiRackAddChain(track, midiRack);
         engine.MidiRackChainDeviceAdd(track, midiRack, midiChain, 1);
+        engine.MidiRackSetMode(track, midiRack, 2);
+        engine.MidiRackSetChainSelect(track, midiRack, midiChain, 17, 31);
+        engine.MidiRackSetSelector(track, midiRack, 0.25f);
         int audio = engine.AddAudioTrack();
         int effectRack = engine.AddBuiltinDevice(audio, 5);
         int c0 = engine.RackDevAddChain(audio, effectRack, 0);
         int c1 = engine.RackDevAddChain(audio, effectRack, 0);
         engine.RackDevAddChainDevice(audio, effectRack, c0, 1);
         engine.RackDevAddChainDevice(audio, effectRack, c1, 2);
+        engine.RackDevSetDryWet(audio, effectRack, 0.25f);
+        int emptyRack = engine.AddBuiltinDevice(audio, 5);
+        while (engine.RackDevChainCount(audio, emptyRack) > 0) engine.RackDevRemoveChain(audio, emptyRack, 0);
         int group = engine.AddGroupTrack(); engine.SetTrackGroup(track, group);
         int ret = engine.AddReturnTrack(); engine.SetTrackSend(track, 0, 0.5f);
         engine.SetTrackMidiSource(track, engine.AddInstrumentTrack());
@@ -74,6 +80,17 @@ static class GlobalRoutingChecks
             "MIDI Effect Rack internal device is visible");
         check(graph.Edges.All(e => e.From.Ports.Any(p => p.Output && p.Key == e.FromPort) && e.To.Ports.Any(p => !p.Output && p.Key == e.ToPort)),
             "every projected cable joins actual typed input/output ports");
+        check(graph.Edges.Any(e => e.From.Address is { Kind: GlobalNodeKind.AudioEffect, Slot: var s, Track: var owner, Chain: -1 }
+            && owner == audio && s == emptyRack && e.FromPort == "dry" && e.From.Ports.Any(p => p.Key == "dry" && p.Label == Loc.T("modular.global_pass_through"))),
+            "an empty Audio Effect Rack shows its real pass-through path even at fully wet");
+        check(graph.Edges.Any(e => e.From.Address is { Kind: GlobalNodeKind.AudioEffect, Slot: var s, Track: var owner, Chain: -1 }
+            && owner == audio && s == effectRack && e.FromPort == "dry" && e.To.Detail == Loc.F("modular.global_rack_mix", 25, 100)),
+            "Audio Effect Rack exposes its dry branch and wet/gain output settings");
+        check(graph.Nodes.Any(n => n.Address is { Kind: GlobalNodeKind.Chain, Rack: var rack } && rack == -1000 - midiRack
+            && n.Detail.Contains(Loc.F("modular.global_select_range", 17, 31)))
+            && graph.Edges.Any(e => e.From.Address is { Kind: GlobalNodeKind.MidiEffect, Slot: var s, Chain: -1 } && s == midiRack
+                && e.FromPort == "thru" && e.From.Ports.Any(p => p.Key == "thru" && p.Label == Loc.T("modular.global_unmatched_notes"))),
+            "Select MIDI Rack shows its chain range and labels thru as unmatched notes, rather than duplicating all input");
         check(graph.Edges.Where(e => e.From.Address.Track == track && e.To.Address.Track == group).Any(e => e.Kind == GlobalRouteKind.Main)
             && graph.Edges.Any(e => e.From.Address.Track == track && e.To.Address.Track == ret && e.Kind == GlobalRouteKind.Send),
             "main group output and parallel return send remain distinct routes");

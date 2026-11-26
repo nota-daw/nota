@@ -115,7 +115,7 @@ public sealed partial class ModularView
             Text = node.Detail, FontSize = 10, Foreground = Text3,
             TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 240,
         });
-        ToolTip.SetTip(stack, Loc.T("modular.global_open_track"));
+        ToolTip.SetTip(stack, node.Owner + (node.Detail.Length > 0 ? "\n" + node.Detail : "") + "\n" + Loc.T("modular.global_open_track"));
         return new Border { Child = stack, BorderBrush = Divider, BorderThickness = new Thickness(0, 1, 0, 0) };
     }
     private Flyout? _globalInspector;

@@ -38,7 +38,7 @@ internal sealed class GlobalNode(string key, string title, string owner, GlobalA
     {
         int index = Ports.FindIndex(p => p.Key == key && p.Output == output);
         if (index < 0)
-            Ports.Add(new(key, label ?? (signal == PortKind.Audio ? Loc.T("modular.global_audio_pair") : signal == PortKind.Midi ? Loc.T("modular.global_midi_channels") : "CV"), signal, output, purpose));
+            Ports.Add(new(key, label ?? (signal == PortKind.Audio ? Loc.T("modular.global_audio_pair") : signal == PortKind.Midi ? Loc.T("modular.global_midi") : "CV"), signal, output, purpose));
         else if (purpose != GlobalRouteKind.Fixed)
             Ports[index] = Ports[index] with { Purpose = purpose, Label = label ?? Ports[index].Label };
         return this;
@@ -187,6 +187,12 @@ internal sealed class ModularGlobalGraph
         _layoutDependencies.Add((input, output)); // an empty/silent rack still lays out left-to-right
         int mode = access.RackMode();
         input.Detail = RackKindProfile.For(access.Kind).ModeLabel(mode);
+        if (!inst && mode == RackKindProfile.Select)
+            input.Detail += " · " + (access.SelectorFollows() ? Loc.T("modular.global_selector_follows")
+                : Loc.F("modular.global_selector", (int)Math.Round(access.Selector() * 127)));
+        output.Detail = inst ? Loc.F("modular.global_rack_gain", (int)Math.Round(access.RackVolume() * 100))
+            : midi ? (access.RackMerge() ? Loc.T("modular.global_merge_notes") : Loc.T("modular.global_repeat_notes"))
+            : Loc.F("modular.global_rack_mix", (int)Math.Round(access.RackDryWet() * 100), (int)Math.Round(access.RackVolume() * 100));
         GlobalNode? previousChain = null;
         int chainRow = row;
         for (int c = 0; c < access.ChainCount(); c++)
@@ -236,11 +242,19 @@ internal sealed class ModularGlobalGraph
             widest = Math.Max(widest, cx);
         }
         output.Column = widest;
-        if (!inst && (midi ? access.RackThru() : access.RackDryWet() < 1))
-            Link(input, midi ? "midi" : "audio", output, midi ? "midi" : "audio");
+        if (!inst && (midi ? access.RackThru() : access.RackDryWet() < 1 || access.ChainCount() == 0))
+        {
+            string through = midi ? "thru" : "dry";
+            input.Port(through, midi ? PortKind.Midi : PortKind.Audio, true, label: midi
+                ? Loc.T("modular.global_unmatched_notes") : access.ChainCount() == 0 ? Loc.T("modular.global_pass_through") : Loc.T("modular.global_dry"));
+            Link(input, through, output, midi ? "midi" : "audio");
+        }
         // A bypassed rack goes directly through; branches remain visible as configured paths.
-        if (input.Bypassed && !inst && !Edges.Any(e => e.From == input && e.To == output))
-            Link(input, midi ? "midi" : "audio", output, midi ? "midi" : "audio");
+        if (input.Bypassed && !inst)
+        {
+            input.Port("bypass", midi ? PortKind.Midi : PortKind.Audio, true, label: Loc.T("modular.global_bypassed_signal"));
+            Link(input, "bypass", output, midi ? "midi" : "audio");
+        }
         x = widest + 1;
         return (input, output);
     }
@@ -252,7 +266,13 @@ internal sealed class ModularGlobalGraph
             access.SelectRange(chain, out int lo, out int hi);
             return Loc.F("modular.global_select_range", lo, hi);
         }
-        return Loc.F("modular.global_zone", kl, kh, vl, vh);
+        string detail = Loc.F("modular.global_zone", kl, kh, vl, vh);
+        if (access.Kind == RackKind.MidiEffect && access.RackMode() == RackKindProfile.Select)
+        {
+            access.SelectRange(chain, out int lo, out int hi);
+            detail += " · " + Loc.F("modular.global_select_range", lo, hi);
+        }
+        return detail;
     }
 
     private void Routes(List<NotaTrackInfo> tracks)
