@@ -8,10 +8,13 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Avalonia.Interactivity;
+using Avalonia.Styling;
 
 namespace Nota.App;
 
@@ -33,6 +36,7 @@ public sealed partial class ModularView
                 new Point(340 + descriptor.Column * 310, 50 + descriptor.Row * rowHeight))
             {
                 Global = descriptor, Slot = Slot.Global, Width = 260, Bypassed = descriptor.Bypassed,
+                ModId = descriptor.Address.Kind == GlobalNodeKind.Modulator ? descriptor.Address.Slot : -1,
             };
             BuildNodeView(node);
             AddNode(node);
@@ -48,7 +52,8 @@ public sealed partial class ModularView
             var edge = new GEdge(nodes[route.From], outputs[from].Signal, nodes[route.To], inputs[to].Signal)
             {
                 Global = route, FromPort = from, ToPort = to,
-                LinkOwner = route.Kind == GlobalRouteKind.Cv ? route.From.Address.Track : -1,
+                LinkOwner = route.Kind == GlobalRouteKind.Cv && route.RouteIndex >= 0 ? route.From.Address.Track : -1,
+                ModInputField = route.ModInputField,
                 LinkIndex = route.Kind == GlobalRouteKind.Cv ? route.RouteIndex : -1,
                 Tip = $"{route.From.Owner} / {route.From.Title} ({outputs[from].Label}) → {route.To.Owner} / {route.To.Title} ({inputs[to].Label})",
             };
@@ -59,6 +64,7 @@ public sealed partial class ModularView
         _statusRight.Text = "";
         if (_selId is not null && _nodes.FirstOrDefault(n => n.Id == _selId) is { } selected) SelectNode(selected);
         ApplyGlobalFilters();
+        if (_globalNeedsFit) { _globalNeedsFit = false; FitToScreen(); }
         _grid.InvalidateVisual(); _edges.InvalidateVisual(); _mini.InvalidateVisual();
     }
 
@@ -66,13 +72,28 @@ public sealed partial class ModularView
     {
         var title = new TextBlock
         {
-            Text = descriptor.Title, Foreground = descriptor.Missing ? Text4 : Text1,
+            Text = descriptor.Title, Foreground = descriptor.Missing || descriptor.Bypassed ? Text4 : Text1,
             FontSize = NotaType.Name, FontWeight = FontWeight.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
         };
+        var head = new DockPanel { LastChildFill = true };
+        if (descriptor.Address.Kind is GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)
+        {
+            var access = new GlobalDeviceAccess(_engine, descriptor);
+            if (access.CanBypass)
+            {
+                var power = new SwitchTrack { IsOn = !access.Bypassed, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+                ToolTip.SetTip(power, Loc.T("modular.global_toggle_bypass"));
+                power.PointerPressed += (_, e) => { e.Handled = true; access.ToggleBypass(); Rebuild(); Changed?.Invoke(); };
+                DockPanel.SetDock(power, Dock.Left); head.Children.Add(power);
+            }
+            var edit = HeaderGlyph(GlyphKind.ChevronDown, Text3, Loc.T("modular.global_edit_device"), () => ShowGlobalDeviceEditor(node));
+            DockPanel.SetDock(edit, Dock.Right); head.Children.Add(edit);
+        }
+        head.Children.Add(title);
         var header = new Border
         {
-            Height = HeaderH, Padding = new Thickness(10, 0), Child = title,
+            Height = HeaderH, Padding = new Thickness(10, 0), Child = head,
             Background = node.Stripe is SolidColorBrush trackColor ? NotaPalette.Wash(trackColor, 0x25) : GreyHead,
             BorderBrush = node.Stripe, BorderThickness = new Thickness(0, 2, 0, 1),
             CornerRadius = NotaRadius.Top(NotaRadius.GroupValue),
@@ -97,11 +118,51 @@ public sealed partial class ModularView
         ToolTip.SetTip(stack, Loc.T("modular.global_open_track"));
         return new Border { Child = stack, BorderBrush = Divider, BorderThickness = new Thickness(0, 1, 0, 0) };
     }
+    private Flyout? _globalInspector;
+    private GlobalDeviceAccess? _globalInspectorAccess;
+    internal void ShowGlobalDeviceEditor(GNode node)
+    {
+        if (node.Global is not { } g || g.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) return;
+        _globalInspector?.Hide();
+        var access = new GlobalDeviceAccess(_engine, g);
+        if (!access.IsCurrent) return;
+        _globalInspectorAccess = access;
+        var flyout = _globalInspector = new Flyout();
+        var search = new TextBox { PlaceholderText = Loc.T("modular.global_find_parameter") };
+        var parameters = new ListBox { Height = 320 };
+        parameters.Styles.Add(new Style(s => s.OfType<ListBoxItem>()) { Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) } });
+        parameters.ItemTemplate = new FuncDataTemplate<int>((param, scope) =>
+        {
+            float min = access.Min(param), max = access.Max(param);
+            double span = Math.Max(1e-6, max - min);
+            var row = ParamRow(access.Name(param), (access.Get(param) - min) / span, null,
+                n => Fmt((float)(min + n * span)), n => access.Set(param, (float)(min + n * span)), null, null,
+                () => (access.Get(param) - min) / span, out _);
+            // Virtualized rows own their tick registration; scrolling must not leave every
+            // parameter ever visited in the editor's live-update list.
+            var refresh = _liveKnobs[^1]; _liveKnobs.RemoveAt(_liveKnobs.Count - 1);
+            row.AttachedToVisualTree += (_, _) => { if (!_liveKnobs.Contains(refresh)) _liveKnobs.Add(refresh); };
+            row.DetachedFromVisualTree += (_, _) => _liveKnobs.Remove(refresh);
+            return row;
+        });
+        void Filter() => parameters.ItemsSource = Enumerable.Range(0, access.Count)
+            .Where(p => string.IsNullOrEmpty(search.Text) || access.Name(p).Contains(search.Text, StringComparison.OrdinalIgnoreCase)).ToArray();
+        search.TextChanged += (_, _) => Filter();
+        Filter();
+        flyout.Content = new StackPanel { Width = 380, Spacing = 8, Children =
+        {
+            new TextBlock { Text = g.Owner + " / " + g.Title, TextWrapping = TextWrapping.Wrap }, search, parameters,
+        } };
+        flyout.Closed += (_, _) => { if (ReferenceEquals(_globalInspector, flyout)) { _globalInspector = null; _globalInspectorAccess = null; } };
+        flyout.ShowAt(node.View);
+    }
+
     private StackPanel? _globalTools;
     private TextBox? _globalSearch;
     private bool _showGlobalAudio = true, _showGlobalMidi = true, _showGlobalCv = true, _focusGlobalPaths;
     private HashSet<GlobalNode>? _globalPathNodes;
     private (double Scale, Vector Pan)? _globalViewport;
+    private bool _globalNeedsFit;
 
     private Control GlobalToolbar()
     {
@@ -176,7 +237,7 @@ public sealed partial class ModularView
     private string GlobalDocumentKey(GlobalNode node)
     {
         var a = node.Address;
-        string track = a.Track == _engine.MasterTrackId ? "master" : DocIndexOf(a.Track).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string track = a.Track == _engine.MasterTrackId ? "master" : $"{DocIndexOf(a.Track)}";
         // A boundary's suffix distinguishes the two ends of one chain; endpoint keys also
         // include their saved port/role identity rather than using the current display name.
         string suffix = node.PersistenceSuffix;
@@ -199,6 +260,7 @@ public sealed partial class ModularView
     private void LoadGlobalLayout(string bundleDir)
     {
         _globalViewport = null;
+        _globalNeedsFit = true;
         try
         {
             string path = System.IO.Path.Combine(bundleDir, GlobalLayoutSidecar);
@@ -209,7 +271,11 @@ public sealed partial class ModularView
                 if (layout.Nodes.TryGetValue(GlobalDocumentKey(node), out var p) && p.Length >= 2 && double.IsFinite(p[0]) && double.IsFinite(p[1]))
                     _savedPos[node.Key] = new Point(p[0], p[1]);
             if (double.IsFinite(layout.Scale) && layout.Scale is >= 0.03 and <= 2.5 && double.IsFinite(layout.PanX) && double.IsFinite(layout.PanY))
+            {
                 _globalViewport = (layout.Scale, new Vector(layout.PanX, layout.PanY));
+                _globalNeedsFit = false;
+                if (_global) { _scale = layout.Scale; _pan = _globalViewport.Value.Pan; ApplyTransform(); }
+            }
         }
         catch (System.Exception) { /* an invalid layout uses automatic placement */ }
     }

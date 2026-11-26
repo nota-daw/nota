@@ -233,13 +233,12 @@ public sealed partial class ModularView : UserControl
     /// removed track's nodes on screen still wired to a dead track id.</summary>
     public void Show(int trackId)
     {
-        if (trackId > 0 && trackId == _engine.MasterTrackId) return;   // Modular doesn't patch the master
         if (trackId <= 0) { _trackId = -1; Rebuild(); RefreshSidebar(); return; }
         bool changed = trackId != _trackId;
         _trackId = trackId;
         Rebuild();
         RefreshSidebar();
-        if (changed) FitToScreen();
+        if (changed && !_global) FitToScreen();
     }
 
     /// <summary>Show a track's graph from elsewhere (Show in Modular): Track view, that track.</summary>
@@ -373,6 +372,7 @@ public sealed partial class ModularView : UserControl
     /// <summary>Per-UI-tick: follow automation on the knobs and animate the playback pulse.</summary>
     public void Tick(bool playing)
     {
+        if (_globalInspectorAccess is { IsCurrent: false }) Rebuild();
         for (int i = 0; i < _liveKnobs.Count; i++) _liveKnobs[i]();
         for (int i = 0; i < _instLiveViz.Count; i++) _instLiveViz[i]();   // card graphs (synth envelopes, …)
         _pulse = playing ? (_pulse + 0.06) % 1.0 : 0;
@@ -403,14 +403,16 @@ public sealed partial class ModularView : UserControl
         _liveKnobs.Clear();
         _instLiveViz.Clear();
         ClearParamUnderCable();
+        _globalInspector?.Hide();
         ParamPickerPanel.CloseOpen();   // its list may name a device that just left the chain
         if (_global) { RebuildGlobal(); return; }
         if (_trackId <= 0) { _grid.InvalidateVisual(); _edges.InvalidateVisual(); _mini.InvalidateVisual(); return; }
 
-        bool known = _engine.TryGetTrackInfo(TrackIndex(_trackId), out var ti);
+        bool master = _trackId == _engine.MasterTrackId;
+        bool known = _engine.TryGetTrackInfo(TrackIndex(_trackId), out var ti) && !master;
         bool isInstrument = known && ti.IsInstrument;
-        bool isGroup = known && ti.IsGroup;   // a group's own effect chain (specs/095)
-        string trackName = _engine.GetTrackName(_trackId);
+        bool isGroup = master || known && ti.IsGroup;   // group/Master sums into its own effect chain
+        string trackName = master ? Loc.T("common.master") : _engine.GetTrackName(_trackId);
         if (string.IsNullOrEmpty(trackName)) trackName = isInstrument ? Loc.F("modular.instrument", _trackId) : isGroup ? Loc.T("common.group") : Loc.F("common.audio_n", _trackId);
 
         // Pre-scan incoming CV links (this track) so each modulated param gets its own input
@@ -1308,7 +1310,7 @@ public sealed partial class ModularView : UserControl
     internal void EditCvEdge(GEdge e)
     {
         if (!e.IsCv) return;
-        if (e.LinkOwner >= 0) { ShowLinkEditor(_edges, e.LinkOwner, e.LinkIndex, atPointer: true); return; }
+        if (e.LinkOwner >= 0) { ShowLinkEditor(_edges, e.LinkOwner, e.LinkIndex, atPointer: true, titleText: e.Global is null ? null : e.Tip); return; }
         if (e.ModInputField >= 0) ShowModInputEditor(e);   // modulator→Math/Scope input: disconnect only
     }
 
@@ -1326,7 +1328,7 @@ public sealed partial class ModularView : UserControl
 
     private void RemoveModInputEdge(GEdge e)
     {
-        _engine.ModulatorSet(_trackId, e.To.ModId, e.ModInputField, -1);
+        _engine.ModulatorSet(e.Global?.To.Address.Track ?? _trackId, e.To.ModId, e.ModInputField, -1);
         _selectedEdge = null; Rebuild(); Changed?.Invoke();
     }
 
@@ -1352,11 +1354,11 @@ public sealed partial class ModularView : UserControl
         return b;
     }
 
-    private void ShowLinkEditor(Control anchor, int ownerTrack, int linkIndex, bool atPointer = false)
+    private void ShowLinkEditor(Control anchor, int ownerTrack, int linkIndex, bool atPointer = false, string? titleText = null)
     {
         int t = ownerTrack; var e = _engine;
         int modId = e.CvLinkSource(t, linkIndex);
-        var title = new TextBlock { Text = Loc.F("modular.cv_link_lfo_caps", modId), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = Text3 };
+        var title = new TextBlock { Text = titleText ?? Loc.F("modular.cv_link_lfo_caps", modId), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = Text3, TextWrapping = TextWrapping.Wrap };
 
         var depth = new Slider { Minimum = -1, Maximum = 1, Value = e.CvLinkDepth(t, linkIndex), Width = 180, SmallChange = 0.05, LargeChange = 0.2 };
         var depthVal = MonoValue(((int)Math.Round(e.CvLinkDepth(t, linkIndex) * 100)) + "\u2009%");

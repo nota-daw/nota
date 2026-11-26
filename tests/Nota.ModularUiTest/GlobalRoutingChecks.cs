@@ -43,6 +43,18 @@ static class GlobalRoutingChecks
         int group = engine.AddGroupTrack(); engine.SetTrackGroup(track, group);
         int ret = engine.AddReturnTrack(); engine.SetTrackSend(track, 0, 0.5f);
         engine.SetTrackMidiSource(track, engine.AddInstrumentTrack());
+        int dragTrack = engine.AddAudioTrack();
+        engine.SetTrackName(dragTrack, "Drag order");
+        int firstEffect = engine.AddBuiltinDevice(dragTrack, 1);
+        int secondEffect = engine.AddBuiltinDevice(dragTrack, 4);
+        int mod = engine.ModulatorAdd(track, 0);
+        int math = engine.ModulatorAdd(track, 5);
+        int scope = engine.ModulatorAdd(track, 6);
+        engine.ModulatorSet(track, math, 10, mod);
+        engine.ModulatorSet(track, scope, 10, math);
+        engine.CvLinkAddNested(track, 0, mod, -1, -1, -1, -1, 0, -1, -1, chain, child, 0);
+        engine.CvLinkAddNested(track, 1, -1, -1, chain, child, 0, 0, audio, effectRack, c0, 0, 0);
+        engine.RackChainSetSidechainKey(audio, effectRack, c0, 0, new NestedSidechain(track, true, 0, 1), chain);
 
         ulong midiId = engine.RoutingObjectId(track, -1, -1, 2, midi);
         ulong childId = engine.RoutingObjectId(track, -1, chain, 1, child);
@@ -50,7 +62,9 @@ static class GlobalRoutingChecks
         check(midiId != 0 && childId != 0 && chainMidiId != 0, "native Global identity covers top-level and rack-child MIDI/audio devices");
         check(engine.RoutingObjectId(track, -1, 9999, 1, 0) == 0 && engine.RoutingObjectId(track, -1, chain, 2, -1) == 0,
             "invalid identity addresses return zero rather than another slot's identity");
+        engine.ClearUndoHistory();
         var graph = ModularGlobalGraph.Build(engine);
+        check(!engine.CanUndo, "building the Global projection does not mutate project history");
         check(graph.Nodes.Select(n => n.Key).Distinct().Count() == graph.Nodes.Count, "all Global node keys are unique, including nested boundaries");
         check(graph.Nodes.Any(n => n.Address.Track == engine.MasterTrackId) && graph.Nodes.Any(n => n.Address.Track == group)
             && graph.Nodes.Any(n => n.Address.Track == ret), "Global includes groups, returns and Master");
@@ -65,6 +79,26 @@ static class GlobalRoutingChecks
             "main group output and parallel return send remain distinct routes");
         check(graph.Edges.Any(e => e.From.Address.Track != track && e.To.Address.Track == track && e.Kind == GlobalRouteKind.Midi),
             "internal MIDI route reaches the receiving instrument separately from its MIDI FX chain");
+        check(graph.Edges.Count(e => e.Kind == GlobalRouteKind.Cv) == 4
+            && graph.Edges.Any(e => e.Kind == GlobalRouteKind.Cv && e.From.Address.Chain == chain && e.To.Address.Track == audio),
+            "Global includes nested parameter CV routes and Math/Scope input connections");
+        check(graph.Edges.Any(e => e.Kind == GlobalRouteKind.Sidechain && e.TapPre && e.SourcePart == chain
+            && e.From.Address.Kind == GlobalNodeKind.Instrument && e.From.Address.Chain == chain && e.To.Address.Rack == effectRack),
+            "a part's pre-effects sidechain starts at its actual chain instrument output");
+        var rootAccess = new GlobalDeviceAccess(engine, graph.Nodes.First(n => n.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Chain: -1, Slot: 0 } && owner == dragTrack));
+        var childAccess = new GlobalDeviceAccess(engine, graph.Nodes.First(n => n.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Rack: -1, Chain: var c, Slot: 0 } && owner == track && c == chain));
+        var instrumentAccess = new GlobalDeviceAccess(engine, graph.Nodes.First(n => n.Address is { Track: var owner, Kind: GlobalNodeKind.Instrument, Rack: -1, Chain: var c } && owner == track && c == chain));
+        float macro = engine.PluginParamGet(track, -1, 0);
+        rootAccess.Set(0, -23); childAccess.Set(0, -19); instrumentAccess.Set(0, 0.37f);
+        check(Math.Abs(engine.DeviceGetParam(dragTrack, firstEffect, 0) + 23) < 1e-4
+            && Math.Abs(engine.RackChainDeviceParamGet(track, chain, child, 0) + 19) < 1e-4
+            && Math.Abs(engine.RackChainInstrumentParamGet(track, chain, 0) - 0.37f) < 1e-4
+            && engine.PluginParamGet(track, -1, 0) == macro,
+            "Global parameter editors independently address their owning track, rack child and chain instrument");
+        childAccess.ToggleBypass();
+        check(engine.RackChainDeviceBypassed(track, chain, child) && !engine.DeviceBypassed(dragTrack, firstEffect),
+            "Global child bypass does not change a same-index device on another track");
+        childAccess.ToggleBypass();
 
         string key = graph.Nodes.Single(n => n.Address.Track == track && n.Address.Kind == GlobalNodeKind.MidiEffect && n.Address.Chain < 0 && n.Address.Slot == midi).Key;
         engine.MoveMidiEffect(track, midi, midiRack);
@@ -73,6 +107,11 @@ static class GlobalRoutingChecks
         engine.RackAddChainDevice(track, chain, 2);
         engine.RackMoveChainDevice(track, chain, child, 1);
         check(engine.RoutingObjectId(track, -1, chain, 1, 1) == childId, "moving a rack child retains its Global identity");
+        float replacement = engine.RackChainDeviceParamGet(track, chain, 0, 0);
+        childAccess.Set(0, 0.9f); childAccess.ToggleBypass();
+        check(!childAccess.IsCurrent && engine.RackChainDeviceParamGet(track, chain, 0, 0) == replacement
+            && !engine.RackChainDeviceBypassed(track, chain, 0),
+            "an old Global editor rejects writes after its slot is occupied by a different device");
 
         // Serial rack topology must connect complete chains, rather than rendering parallel fan-out.
         engine.RackDevSetMode(audio, effectRack, 1);
@@ -85,6 +124,34 @@ static class GlobalRoutingChecks
         check(view.Nodes.Count == serial.Nodes.Count && view.EdgeList.Count == serial.Edges.Count,
             "the real canvas materializes every Global node and cable");
         check(view.EdgeList.All(e => e.FromPort >= 0 && e.ToPort >= 0), "Global cables anchor to explicit indexed ports");
+        var childNode = view.Nodes.First(n => n.Global?.ObjectId == childId);
+        view.ShowGlobalDeviceEditor(childNode); pump();
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var inspectorField = typeof(ModularView).GetField("_globalInspector", Private)!;
+        var inspector = (Flyout)inspectorField.GetValue(view)!;
+        var inspectorContent = (StackPanel)inspector.Content!;
+        var parameterList = inspectorContent.Children.OfType<ListBox>().Single();
+        var parameterSlider = parameterList.GetVisualDescendants().OfType<SliderTrack>().First();
+        float oldChildValue = engine.RackChainDeviceParamGet(track, chain, 1, 0);
+        float oldRootValue = engine.DeviceGetParam(dragTrack, firstEffect, 0);
+        typeof(SliderTrack).GetMethod("Nudge", Private)!.Invoke(parameterSlider, [0.07]); pump();
+        check(engine.RackChainDeviceParamGet(track, chain, 1, 0) != oldChildValue
+            && engine.DeviceGetParam(dragTrack, firstEffect, 0) == oldRootValue,
+            "the realized Global parameter slider writes the nested device rather than a same-index root effect");
+        var parameterSearch = inspectorContent.Children.OfType<TextBox>().Single();
+        parameterSearch.Text = "no parameter matches this query"; pump();
+        check(parameterList.ItemCount == 0, "Global parameter search removes nonmatching controls");
+        parameterSearch.Text = ""; pump();
+        engine.RackMoveChainDevice(track, chain, 1, 0);
+        float nowAtOldSlot = engine.RackChainDeviceParamGet(track, chain, 1, 0);
+        typeof(SliderTrack).GetMethod("Nudge", Private)!.Invoke(parameterSlider, [0.04]);
+        view.Tick(false); pump();
+        check(inspectorField.GetValue(view) is null && engine.RackChainDeviceParamGet(track, chain, 1, 0) == nowAtOldSlot,
+            "a device move closes its old Global inspector and stale controls cannot edit its replacement");
+        var mathInput = view.EdgeList.First(e => e.Global?.ModInputField == 10 && e.Global.To.Address.Slot == math);
+        typeof(ModularView).GetMethod("RemoveModInputEdge", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(view, [mathInput]); pump();
+        check(engine.ModulatorGet(track, math, 10) == -1 && engine.ModulatorGet(track, scope, 10) == math,
+            "disconnecting a Global Math input edits its owning track and leaves the Scope connection alone");
         var audioFilter = view.GetVisualDescendants().OfType<ToggleButton>().First(b => Equals(b.Content, Loc.T("modular.global_audio")));
         int edgeCount = view.EdgeList.Count;
         audioFilter.IsChecked = false; audioFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); pump();
@@ -97,17 +164,19 @@ static class GlobalRoutingChecks
             "search selects the owning track and makes its result readable");
         search.Text = "";
         typeof(ModularView).GetMethod("FitNow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(view, null); pump();
-        var dragNode = view.Nodes.First(n => n.Global?.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Chain: -1 } && owner == audio);
-        search.Text = dragNode.Global!.Title; pump();
+        var dragNode = view.Nodes.First(n => n.Global?.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Chain: -1, Slot: 0 } && owner == dragTrack);
+        search.Text = "Drag order"; pump();
         var start = dragNode.View.TranslatePoint(new Avalonia.Point(30, 12), window)!.Value;
         var original = dragNode.World;
-        ulong deviceId = engine.RoutingObjectId(audio, -1, -1, 1, effectRack);
+        ulong deviceId = engine.RoutingObjectId(dragTrack, -1, -1, 1, firstEffect);
+        ulong nextId = engine.RoutingObjectId(dragTrack, -1, -1, 1, secondEffect);
         Console.WriteLine($"  (Global drag: start {start}, node {original}, zoom {view.Scale}, hit {window.InputHitTest(start)?.GetType().Name})");
         window.MouseMove(start); window.MouseDown(start, MouseButton.Left);
         pump();
-        window.MouseMove(start + new Avalonia.Vector(90, 50));
-        window.MouseUp(start + new Avalonia.Vector(90, 50), MouseButton.Left); pump();
-        check(dragNode.World != original && engine.RoutingObjectId(audio, -1, -1, 1, effectRack) == deviceId,
+        window.MouseMove(start + new Avalonia.Vector(500, 50));
+        window.MouseUp(start + new Avalonia.Vector(500, 50), MouseButton.Left); pump();
+        check(dragNode.World.X > original.X + 310 && engine.RoutingObjectId(dragTrack, -1, -1, 1, firstEffect) == deviceId
+            && engine.RoutingObjectId(dragTrack, -1, -1, 1, secondEffect) == nextId,
             $"dragging a Global device changes layout without reordering its processing chain ({original} → {dragNode.World})");
         string bundle = Path.Combine(Path.GetTempPath(), "nota-global-layout-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(bundle);
@@ -121,11 +190,15 @@ static class GlobalRoutingChecks
             var restoredView = new ModularView(restoredEngine);
             var restoredWindow = new Window { Width = 1400, Height = 900, Content = restoredView };
             restoredWindow.Show(); restoredView.LoadLayout(bundle); restoredView.ShowGlobal(); pump();
-            int audioIndex = Enumerable.Range(0, engine.TrackCount).First(i => engine.TryGetTrackInfo(i, out var ti) && ti.Id == audio);
+            int audioIndex = Enumerable.Range(0, engine.TrackCount).First(i => engine.TryGetTrackInfo(i, out var ti) && ti.Id == dragTrack);
             restoredEngine.TryGetTrackInfo(audioIndex, out var restoredTrack);
             var restoredNode = restoredView.Nodes.First(n => n.Global?.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Chain: -1 } && owner == restoredTrack.Id);
             check(restoredNode.World == dragNode.World && restoredNode.Id != dragNode.Id,
                 "Global layout remaps to new live device identities after saving and reopening a project");
+            typeof(ModularView).GetMethod("ZoomAround", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(restoredView, [new Point(500, 400), 0.5]);
+            restoredView.LoadLayout(bundle); restoredView.Refresh(); pump();
+            check(Math.Abs(restoredView.Scale - view.Scale) < 1e-9 && restoredView.Pan == view.Pan,
+                "loading while Global is already active restores its saved zoom and pan");
             restoredWindow.Close(); pump();
         }
         finally { Directory.Delete(bundle, true); }
@@ -187,5 +260,38 @@ static class GlobalRoutingChecks
             window.Close();
             Dispatcher.UIThread.RunJobs();
         }
+    }
+
+    public static void LargeGraph(Action<bool, string> check, Action pump)
+    {
+        using var engine = new NotaEngine();
+        for (int i = 0; i < 32; i++)
+        {
+            int t = i == 0 ? engine.AddInstrumentTrack() : engine.AddAudioTrack();
+            engine.SetTrackName(t, $"Large track {i + 1}");
+            for (int d = 0; d < 8; d++) engine.AddBuiltinDevice(t, d % 2 == 0 ? 1 : 4);
+            if (i == 0)
+            {
+                engine.SetTrackBuiltinInstrument(t, 3);
+                int nested = engine.RackAddChain(t, 4);
+                int address = RackMacroMapping.NestedRackBase - nested;
+                int pad = engine.RackDevAddChain(t, address, 0);
+                engine.RackDevAddChainDevice(t, address, pad, 1);
+            }
+        }
+        var view = new ModularView(engine);
+        var window = new Window { Width = 1400, Height = 900, Content = view };
+        window.Show(); view.ShowGlobal(); pump();
+        int devices = view.Nodes.Count(n => n.Global?.Address.Kind is GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect or GlobalNodeKind.Instrument);
+        bool overlap = false;
+        for (int i = 0; i < view.Nodes.Count; i++)
+            for (int j = i + 1; j < view.Nodes.Count; j++)
+                overlap |= new Rect(view.Nodes[i].World, view.Nodes[i].View.Bounds.Size).Intersects(new Rect(view.Nodes[j].World, view.Nodes[j].View.Bounds.Size));
+        check(devices >= 256 && !overlap, $"32-track Global with nested rack and {devices} devices automatically lays out without node overlaps");
+        var search = view.GetVisualDescendants().OfType<TextBox>().First(b => b.PlaceholderText == Loc.T("modular.global_search"));
+        search.Text = "Large track 31"; pump();
+        check(view.Nodes.Single(n => n.Selected).Global?.Owner == "Large track 31" && view.Scale >= 0.85,
+            "large-project search brings the requested track to a usable zoom");
+        window.Close(); pump();
     }
 }

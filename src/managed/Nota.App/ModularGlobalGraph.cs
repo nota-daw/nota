@@ -14,7 +14,7 @@ using PortKind = Nota.App.ModularView.PortKind;
 namespace Nota.App;
 
 internal enum GlobalNodeKind { Instrument, AudioEffect, MidiEffect, Chain, Input, Output, RackOutput, Modulator, Endpoint }
-internal enum GlobalRouteKind { Fixed, Main, Send, Midi, Sidechain, Cv, Hardware }
+internal enum GlobalRouteKind { Fixed, Main, Send, Midi, Sidechain, Cv, Hardware, Monitor }
 internal readonly record struct GlobalAddress(int Track, int Rack, int Chain, GlobalNodeKind Kind, int Slot)
 {
     public string DocumentPath => $"{Track}/{Rack}/{Chain}/{(int)Kind}/{Slot}";
@@ -23,6 +23,7 @@ internal sealed record GlobalPort(string Key, string Label, PortKind Signal, boo
 internal sealed class GlobalNode(string key, string title, string owner, GlobalAddress address, int column, int row)
 {
     public string Key { get; } = key;
+    public ulong ObjectId { get; init; } = 0;
     public string Title { get; } = title;
     public string Owner { get; } = owner;
     public GlobalAddress Address { get; } = address;
@@ -44,7 +45,7 @@ internal sealed class GlobalNode(string key, string title, string owner, GlobalA
     }
 }
 internal sealed record GlobalEdge(GlobalNode From, string FromPort, GlobalNode To, string ToPort, GlobalRouteKind Kind,
-    int RouteIndex = -1, int SourcePart = -1, bool TapPre = false, float Level = 1)
+    int RouteIndex = -1, int SourcePart = -1, bool TapPre = false, float Level = 1, int ModInputField = -1)
 {
     public bool Editable => Kind is GlobalRouteKind.Main or GlobalRouteKind.Send or GlobalRouteKind.Midi or GlobalRouteKind.Sidechain or GlobalRouteKind.Cv;
 }
@@ -56,6 +57,9 @@ internal sealed class ModularGlobalGraph
     private readonly IAudioEngine _engine;
     private readonly Dictionary<int, GlobalNode> _inputs = new(), _outputs = new(), _midiOutputs = new();
     private readonly Dictionary<GlobalAddress, GlobalNode> _addressed = new();
+    private readonly Dictionary<(int Track, int Part), GlobalNode> _partPre = new(), _partPost = new();
+    private readonly Dictionary<int, GlobalNode> _instrumentAudio = new();
+    private readonly List<(GlobalNode From, GlobalNode To)> _layoutDependencies = new();
     private int _row;
     private ModularGlobalGraph(IAudioEngine engine) => _engine = engine;
     public static ModularGlobalGraph Build(IAudioEngine engine)
@@ -74,7 +78,7 @@ internal sealed class ModularGlobalGraph
     {
         ulong id = (int)a.Kind <= 3 ? _engine.RoutingObjectId(a.Track, a.Rack, a.Chain, (int)a.Kind, a.Slot) : 0;
         string key = id > 0 ? $"g:{a.Track}:{(int)a.Kind}:{id}{suffix}" : $"g:{a.DocumentPath}{suffix}";
-        var node = new GlobalNode(key, name, owner, a, column, row);
+        var node = new GlobalNode(key, name, owner, a, column, row) { ObjectId = id };
         node.PersistenceSuffix = suffix;
         Nodes.Add(node);
         if (suffix.Length == 0) _addressed[a] = node;
@@ -112,6 +116,7 @@ internal sealed class ModularGlobalGraph
             var instrument = Device(new(t, -1, -1, GlobalNodeKind.Instrument, -1), _engine.DeviceName(t, -1), owner,
                 _engine.TrackInstrumentKind(t), ref x, row, _engine.DeviceBypassed(t, -1));
             Link(prev, "midi", instrument.In, "midi"); prev = instrument.Out; prevPort = "audio";
+            _instrumentAudio[t] = instrument.Out;
             // The legacy internal MIDI source bypasses the receiving track's MIDI effects.
             instrument.In.Port("midi_in", PortKind.Midi, false, GlobalRouteKind.Midi, Loc.T("modular.midi_in"));
         }
@@ -130,8 +135,11 @@ internal sealed class ModularGlobalGraph
         for (int i = 0; i < _engine.ModulatorCount(t); i++)
         {
             int id = _engine.ModulatorIdAt(t, i);
-            Node(new(t, -1, -1, GlobalNodeKind.Modulator, id), $"{ModularView.ModKindLabel(_engine.ModulatorKind(t, id)).title} {id}", owner, i, ++_row)
-                .Port("cv", PortKind.Cv, false).Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
+            int kind = _engine.ModulatorKind(t, id);
+            var mod = Node(new(t, -1, -1, GlobalNodeKind.Modulator, id), $"{ModularView.ModKindLabel(kind).title} {id}", owner, i, ++_row)
+                .Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
+            if (kind == 5) mod.Port("a", PortKind.Cv, false, GlobalRouteKind.Cv, "A").Port("b", PortKind.Cv, false, GlobalRouteKind.Cv, "B");
+            if (kind == 6) mod.Port("a", PortKind.Cv, false, GlobalRouteKind.Cv);
         }
         _row = Math.Max(row, _row) + 1;
     }
@@ -176,6 +184,7 @@ internal sealed class ModularGlobalGraph
         var output = Node(input.Address with { Kind = GlobalNodeKind.RackOutput }, Loc.T("modular.out"), owner, x, row)
             .Port(midi ? "midi" : "audio", midi ? PortKind.Midi : PortKind.Audio, false)
             .Port(midi ? "midi" : "audio", midi ? PortKind.Midi : PortKind.Audio, true);
+        _layoutDependencies.Add((input, output)); // an empty/silent rack still lays out left-to-right
         int mode = access.RackMode();
         input.Detail = RackKindProfile.For(access.Kind).ModeLabel(mode);
         GlobalNode? previousChain = null;
@@ -208,6 +217,7 @@ internal sealed class ModularGlobalGraph
                 var child = Device(new(t, rack, c, GlobalNodeKind.Instrument, -1), access.ChainInstrumentName(c), path,
                     access.ChainInstrumentKind(c), ref cx, chainRow, false);
                 Link(prev, "midi", child.In, "midi"); prev = child.Out; signalKey = "audio"; signal = PortKind.Audio;
+                if (rack == -1) _partPre[(t, c)] = child.Out;
             }
             for (int i = 0; i < access.ChainDeviceCount(c); i++)
             {
@@ -218,6 +228,7 @@ internal sealed class ModularGlobalGraph
             var end = Node(new(t, rack, c, GlobalNodeKind.Chain, -1), Loc.T("modular.out"), path, cx++, chainRow, ":out")
                 .Port(signalKey, signal, false).Port(signalKey, signal, true);
             Link(prev, signalKey, end, signalKey);
+            if (inst && rack == -1) _partPost[(t, c)] = end;
             if (previousChain is not null && mode == RackKindProfile.Serial && !inst && !midi)
                 Edges.RemoveAll(e => e.From == previousChain && e.To == output);
             Link(end, signalKey, output, midi ? "midi" : "audio");
@@ -258,6 +269,16 @@ internal sealed class ModularGlobalGraph
                 _outputs[t.Id].Port($"send:{bus}", PortKind.Audio, true, GlobalRouteKind.Send, _engine.GetTrackName(ret.Id));
                 Link(_outputs[t.Id], $"send:{bus}", _inputs[ret.Id], "audio", GlobalRouteKind.Send, bus, level: level);
             }
+            if (t.Type == 0 && _engine.GetTrackMonitor(t.Id))
+            {
+                int source = _engine.GetTrackRecordInput(t.Id);
+                if (source > 0 && _outputs.TryGetValue(source, out var monitored))
+                {
+                    monitored.Port("monitor", PortKind.Audio, true, GlobalRouteKind.Monitor, Loc.T("modular.global_previous_block"));
+                    Link(monitored, "monitor", _inputs[t.Id], "audio", GlobalRouteKind.Monitor);
+                }
+                else if (source > 0) Missing(source, _inputs[t.Id], "audio", PortKind.Audio, GlobalRouteKind.Monitor);
+            }
             if (t.IsInstrument)
             {
                 int source = _engine.GetTrackMidiSource(t.Id);
@@ -285,8 +306,18 @@ internal sealed class ModularGlobalGraph
                 pre = a.Kind != GlobalNodeKind.Instrument && _engine.DeviceSidechainTapPre(a.Track, a.Slot);
             }
             if (source < 0) continue;
+            if (part == SidechainKey.Missing)
+            {
+                Missing(source, n, "key", PortKind.Audio, GlobalRouteKind.Sidechain);
+                continue;
+            }
             if (_outputs.TryGetValue(source, out var from))
             {
+                if (part >= 0)
+                {
+                    if ((pre ? _partPre : _partPost).TryGetValue((source, part), out var partNode)) from = partNode;
+                    else if (_instrumentAudio.TryGetValue(source, out var instrument)) from = instrument;
+                }
                 string port = $"key:{part}:{pre}";
                 string label = part >= 0 ? _engine.TrackPartName(source, part) : pre ? Loc.T("modular.global_pre_effects") : Loc.T("modular.global_post_fader");
                 from.Port(port, PortKind.Audio, true, GlobalRouteKind.Sidechain, label);
@@ -312,13 +343,30 @@ internal sealed class ModularGlobalGraph
                     _addressed.TryGetValue(new(t.Id, -1, -1, GlobalNodeKind.Modulator, _engine.CvLinkSource(t.Id, i)), out from);
                 else
                 {
-                    int sk = _engine.CvLinkSourceKind(t.Id, i);
-                    _addressed.TryGetValue(new(t.Id, -1, -1, sk == 2 ? GlobalNodeKind.Instrument : GlobalNodeKind.AudioEffect,
-                        sk == 2 ? -1 : _engine.CvLinkSourceDevice(t.Id, i)), out from);
+                    int device = _engine.CvLinkSourceDevice(t.Id, i);
+                    GlobalAddress source = path.SourceChain >= 0
+                        ? NestedAddress(t.Id, device, path.SourceChain, path.SourceSlot)
+                        : new(t.Id, -1, -1, GlobalNodeKind.AudioEffect, device);
+                    _addressed.TryGetValue(source, out from);
                 }
                 if (from is null) continue;
-                from.Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
-                Link(from, "cv", to, "cv", GlobalRouteKind.Cv, i);
+                string sourcePort = _engine.CvLinkSourceKind(t.Id, i) == 0 ? "cv" : $"param:{_engine.CvLinkSourceParam(t.Id, i)}";
+                from.Port(sourcePort, PortKind.Cv, true, GlobalRouteKind.Cv,
+                    sourcePort == "cv" ? "CV" : GlobalParamName(from.Address, _engine.CvLinkSourceParam(t.Id, i)));
+                string targetPort = $"cv:{i}:{t.Id}";
+                to.Port(targetPort, PortKind.Cv, false, GlobalRouteKind.Cv, GlobalParamName(to.Address, _engine.CvLinkParam(t.Id, i)));
+                Link(from, sourcePort, to, targetPort, GlobalRouteKind.Cv, i);
+            }
+        }
+        foreach (var mod in Nodes.Where(n => n.Address.Kind == GlobalNodeKind.Modulator).ToArray())
+        {
+            int kind = _engine.ModulatorKind(mod.Address.Track, mod.Address.Slot);
+            if (kind is not (5 or 6)) continue;
+            for (int field = 10; field <= (kind == 5 ? 11 : 10); field++)
+            {
+                int source = (int)Math.Round(_engine.ModulatorGet(mod.Address.Track, mod.Address.Slot, field));
+                if (source < 0 || !_addressed.TryGetValue(new(mod.Address.Track, -1, -1, GlobalNodeKind.Modulator, source), out var from)) continue;
+                Edges.Add(new(from, "cv", mod, field == 10 ? "a" : "b", GlobalRouteKind.Cv, ModInputField: field));
             }
         }
         foreach (var row in MidiRoutesQuery.Rows(_engine))
@@ -349,6 +397,27 @@ internal sealed class ModularGlobalGraph
             }
         }
     }
+    private static GlobalAddress NestedAddress(int track, int rack, int chain, int slot)
+        => new(track, rack, chain, slot == -1 ? GlobalNodeKind.Instrument : slot <= RackMacroMapping.MidiDeviceBase ? GlobalNodeKind.MidiEffect : GlobalNodeKind.AudioEffect,
+            slot <= RackMacroMapping.MidiDeviceBase ? RackMacroMapping.MidiDeviceBase - slot : slot);
+
+    private string GlobalParamName(GlobalAddress a, int param)
+    {
+        if (a.Chain < 0) return a.Kind switch
+        {
+            GlobalNodeKind.Instrument => _engine.PluginParamName(a.Track, -1, param),
+            GlobalNodeKind.MidiEffect => _engine.MidiEffectParamName(a.Track, a.Slot, param),
+            _ => _engine.DeviceParamName(a.Track, a.Slot, param),
+        };
+        IRackAccess access = GlobalDeviceAccess.RackFor(_engine, a);
+        return a.Kind switch
+        {
+            GlobalNodeKind.Instrument => access.ChainInstrumentParamName(a.Chain, param),
+            GlobalNodeKind.MidiEffect => access.ChainMidiParamName(a.Chain, a.Slot, param),
+            _ => access.ChainDeviceParamName(a.Chain, a.Slot, param),
+        };
+    }
+
     // Main/MIDI/sends flow left-to-right. Sidechains/CV can deliberately run backwards,
     // so they do not impose ordering on a presentation layout.
     private void LayoutColumns()
@@ -357,6 +426,7 @@ internal sealed class ModularGlobalGraph
         var remaining = Nodes.ToDictionary(n => n, n => 0);
         var outgoing = Nodes.ToDictionary(n => n, n => new List<GlobalNode>());
         foreach (var edge in edges) { remaining[edge.To]++; outgoing[edge.From].Add(edge.To); }
+        foreach (var edge in _layoutDependencies) { remaining[edge.To]++; outgoing[edge.From].Add(edge.To); }
         var ready = new Queue<GlobalNode>(Nodes.Where(n => remaining[n] == 0));
         var ranks = Nodes.ToDictionary(n => n, _ => 0);
         while (ready.TryDequeue(out var node))
