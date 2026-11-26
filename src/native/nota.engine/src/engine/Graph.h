@@ -14,6 +14,7 @@
 
 #include "Track.h"
 #include "TempoMap.h"
+#include "MainAudioPlan.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -79,6 +80,9 @@ struct Graph {
     // to one output. External MIDI instruments that follow a role carry its id; rebinding it
     // republishes them with the new output in the same graph — one undo step.
     std::vector<MidiOutputRole> midiRoles;
+    // Null retains the established flat/group render fast path. A custom main destination
+    // uses this prepared DAG; changing a canvas position never changes it.
+    std::shared_ptr<MainAudioPlan> mainAudio;
 };
 
 // Graph-level fields (everything except `tracks`). A fresh graph built from scratch must

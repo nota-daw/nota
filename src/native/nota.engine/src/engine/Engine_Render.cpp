@@ -3131,7 +3131,7 @@ void Engine::processLeafDevices(Track& t, float* buf, const LeafWork& w, Graph* 
     // ( note: the old flat CompensationDelay already early-returns on
     // !ready_/d<=0, so an engine-level skip would save two loads at most —
     // left verbatim; migrating Track to dsp::CompensationDelay is separate.)
-    if (!w.frozenActive && t.pdc) t.pdc->process(buf, frames);
+    if (!g->mainAudio && !w.frozenActive && t.pdc) t.pdc->process(buf, frames);
 }
 
 void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart, bool playing,
@@ -3315,6 +3315,18 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
                                 rs_->leafWork.size() >= ntracks;
         const int32_t capTrackId = freezeCaptureTrackId_.load(std::memory_order_relaxed);
         const bool recArmed = recording_.load(std::memory_order_relaxed);
+        if (g->mainAudio) {
+            const auto& plan = *g->mainAudio;
+            for (size_t i = 0; i < ntracks; ++i) rs_->mainOwnSolo[i] = leafSolo(*g->tracks[i]);
+            // A soloed receiving bus hears its sources; a soloed source can reach its
+            // receiving buses without making those buses' own clips audible.
+            for (auto it = plan.order.rbegin(); it != plan.order.rend(); ++it)
+                for (const auto& edge : plan.nodes[*it].edges)
+                    if (edge.to < ntracks && rs_->mainOwnSolo[edge.to]) rs_->mainOwnSolo[*it] = 1;
+            std::copy_n(rs_->mainOwnSolo.data(), ntracks, rs_->mainSolo.data());
+            for (size_t i : plan.order) for (const auto& edge : plan.nodes[i].edges)
+                if (edge.to < ntracks && rs_->mainSolo[i]) rs_->mainSolo[edge.to] = 1;
+        }
         for (size_t li = 0; li < ntracks; ++li) {
             Track& t = *g->tracks[li];
             LeafWork& w = rs_->leafWork[li];
@@ -3329,7 +3341,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             // mixer mute/solo gate (freeze captures the sound the track makes, not the mix)
             // — otherwise a soloed sibling would punch silent gaps into the buffer.
             const bool capturing = (t.id() == capTrackId);
-            const bool audible = !leafMute(t) && (!anySolo || leafSolo(t));
+            const bool audible = !leafMute(t) && (!anySolo || (g->mainAudio ? rs_->mainSolo[li] != 0 : leafSolo(t)));
             // Soloing a monitoring (or recording) track must not silence what it listens to.
             const bool feeding = !audible && !leafMute(t) && feedsMonitor(t.id());
             // A sidechain source keeps rendering for its taps when muted or solo-gated, the way a
@@ -3428,7 +3440,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
                 w.path = LeafPath::Instrument;
             } else if (playing && arrangementActive) {
                 w.path = LeafPath::AudioClips;
-            } else if (t.tailQuiet() >= 0 && hasLiveDevice(t)) {
+            } else if ((g->mainAudio && g->mainAudio->nodes[li].incoming) || (t.tailQuiet() >= 0 && hasLiveDevice(t))) {
                 w.path = LeafPath::Tail; // its effects ring out on silence (#449)
             } else {
                 t.tailQuiet() = -1;
@@ -3477,15 +3489,6 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             w.eligible = eligible;
         }
 
-        // Same-block keys (#676): a leaf whose devices, instrument or rack children listen to
-        // another leaf renders a level after it, and each level's taps are written before the
-        // next level renders, so the key it hears is this block's, not the previous one (a
-        // whole 8192-frame chunk in an export). A cycle can't be ordered: its levels stop at
-        // the cap and its keys stay a block late, as every key was. With no leaf-to-leaf key
-        // every leaf stays on level 0: one dispatch and the serial accumulate, as before.
-        const int32_t nRoutes = routeSlotCount_.load(std::memory_order_acquire);
-        int slotLeaf[kMaxRoutes]; // the leaf (index) feeding each slot, -1 none this block
-        int maxLevel = 0;
         auto leafKeyNeeds = [&](const Track& t, const LeafWork& w) {
             uint32_t mask = 0;
             auto add = [&](int32_t src, uint64_t part) {
@@ -3511,6 +3514,159 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
                     }
             return mask;
         };
+        if (g->mainAudio) {
+            const auto& plan = *g->mainAudio;
+            // The post half is each track's incoming sum until it runs; afterwards it
+            // holds that track's post-FX output. The DAG never writes back to a rendered
+            // track. All storage and delay rings were prepared on the message thread.
+            for (size_t i = 0; i < ntracks; ++i) {
+                std::fill_n(leafBase(i, stride) + stride, stride, 0.0f);
+                rs_->mainPending[i] = plan.nodes[i].incomingCount;
+                rs_->mainDone[i] = 0;
+                rs_->leafWork[i].keyNeeds = leafKeyNeeds(*g->tracks[i], rs_->leafWork[i]);
+            }
+            for (size_t step = 0; step < ntracks; ++step) {
+                if (!plan.valid) break; // a rejected/invalid restored graph must never feed back
+                size_t li = ntracks, fallback = ntracks;
+                uint32_t freshMask = 0;
+                for (int slot = 0, n = routeSlotCount_.load(std::memory_order_acquire); slot < n; ++slot)
+                    if (routeFresh_[slot]) freshMask |= 1u << slot;
+                // Prefer ready sidechain producers. A main dependency has priority; a key
+                // cycle falls back to its previous-block tap, matching existing semantics.
+                for (size_t candidate : plan.order) {
+                    if (rs_->mainDone[candidate] || rs_->mainPending[candidate] != 0) continue;
+                    if (fallback == ntracks) fallback = candidate;
+                    if ((rs_->leafWork[candidate].keyNeeds & ~freshMask) == 0) { li = candidate; break; }
+                }
+                if (li == ntracks) li = fallback;
+                if (li == ntracks) break;
+                rs_->mainDone[li] = 1;
+                const auto& node = plan.nodes[li];
+                for (const auto& edge : node.edges) if (edge.to < ntracks) --rs_->mainPending[edge.to];
+                Track& t = *g->tracks[li];
+                LeafWork& w = rs_->leafWork[li];
+                const bool group = t.type() == TrackType::Group;
+                const bool ret = t.type() == TrackType::Return;
+                const bool bus = group || ret;
+                const int gi = group ? slotOf(t.id()) : -1;
+                const bool busMute = group ? gi < 0 || grpFeedMute[gi] : t.mute() && !(cueOn && t.cue());
+                const bool run = bus ? !busMute : w.path != LeafPath::Skip;
+                const int routeSlot = routeSlotForTrack(t.id());
+                auto fresh = [&] {
+                    // Part taps are populated by their instrument along with its track.
+                    for (int slot = 0, n = routeSlotCount_.load(std::memory_order_acquire); slot < n; ++slot)
+                        if (routeSlotTrackId_[slot].load(std::memory_order_relaxed) == t.id()) routeFresh_[slot] = true;
+                };
+                if (!run) {
+                    if (node.ownDelay) { std::fill_n(scratch_.data(), stride, 0.0f); node.ownDelay->process(scratch_.data(), frames); }
+                    for (const auto& edge : node.edges) if (edge.delay) {
+                        std::fill_n(scratch_.data(), stride, 0.0f); edge.delay->process(scratch_.data(), frames);
+                    }
+                    fresh(); continue;
+                }
+                float* pre = leafBase(li, stride);
+                float* post = pre + stride;
+                if (bus) std::fill_n(pre, stride, 0.0f);
+                else {
+                    renderLeafDry(t, pre, w, g, frames, blockStart, spb, playing, ti, arrangementActive);
+                    if (anySolo && !rs_->mainOwnSolo[li] && w.toMix && !w.capturing && !w.feeding && !w.cue)
+                        std::fill_n(pre, stride, 0.0f); // incoming solo route, not this bus's own clips
+                }
+                if (node.ownDelay) node.ownDelay->process(pre, frames);
+                simd_audio::addStereoScaled(pre, post, 1.0f, 1.0f, frames);
+                const bool tapMuted = bus ? (group ? grpMuteE[gi] : t.mute()) : w.postTapMuted;
+                if (routeSlot >= 0 && !(bus && tapMuted))
+                    simd_audio::addStereoScaled(routeBusPreNext_[routeSlot].data(), pre, 1.0f, 1.0f, frames);
+                std::copy_n(pre, stride, post);
+                // A bus has no baked-in frozen chain. Leaves retain their normal freeze path.
+                if (bus) {
+                    LeafWork busWork;
+                    processLeafDevices(t, post, busWork, g, frames, blockStart, spb, playing, ti);
+                } else processLeafDevices(t, post, w, g, frames, blockStart, spb, playing, ti);
+                if (!bus && w.capturing) {
+                    int64_t c = freezeCursor_;
+                    for (int32_t f = 0; f < frames && c < freezeCapFrames_; ++f, ++c) {
+                        freezeCaptureBuf_[c * 2] = post[f * 2]; freezeCaptureBuf_[c * 2 + 1] = post[f * 2 + 1];
+                    }
+                    freezeCursor_ = c;
+                }
+                if (cueOn && t.cue()) simd_audio::addStereoScaled(cueSeg_, post, 1.0f, 1.0f, frames);
+                const bool cueOnly = bus ? t.mute() : w.cueOnly;
+                const bool toMix = bus ? !cueOnly : w.toMix && !cueOnly;
+                const float vol = t.volume(), pan = std::clamp(t.pan(), -1.0f, 1.0f);
+                if (group) {
+                    // Grouping remains unity at centre; receiving audio tracks keep the
+                    // normal channel pan law, independently of their visual group membership.
+                    simd_audio::scaleStereo(mixTmp_.data(), post,
+                        (pan <= 0 ? 1.0f : 1.0f - pan) * vol, (pan >= 0 ? 1.0f : 1.0f + pan) * vol, frames);
+                } else {
+                    const PanStage ps(pan, vol, panLawTo_, panLawFrom_, panLawPos_, panLawStep);
+                    if (!ps.cross) simd_audio::scaleStereo(mixTmp_.data(), post, ps.to.ll, ps.to.rr, frames);
+                    else for (int32_t f = 0; f < frames; ++f)
+                        ps.apply(f, post[f * 2], post[f * 2 + 1], mixTmp_[f * 2], mixTmp_[f * 2 + 1]);
+                }
+                if (routeSlot >= 0 && !tapMuted && !cueOnly)
+                    simd_audio::addStereoScaled(routeBusNext_[routeSlot].data(), mixTmp_.data(), 1.0f, 1.0f, frames);
+                const bool tapRec = recSrc > 0 && t.id() == recSrc && !tapMuted && !cueOnly;
+                int64_t dropped = 0;
+                if (tapRec) for (int32_t f = 0; f < frames; ++f)
+                    if (!internalQueue_.push(InputFrame{mixTmp_[f * 2], mixTmp_[f * 2 + 1]})) ++dropped;
+                if (dropped) inputDroppedFrames_.fetch_add(dropped, std::memory_order_relaxed);
+                for (const auto& edge : node.edges) {
+                    bool outsideCuedAncestor = false;
+                    for (int parent = slotOf(t.groupId()), hops = 0; parent >= 0 && hops < kMaxGroups; ++hops) {
+                        if (cueOn && grpT[parent]->mute() && grpT[parent]->cue()) {
+                            const bool inside = edge.to < ntracks && (g->tracks[edge.to]->id() == grpId[parent]
+                                || isUnderGroup(*g, *g->tracks[edge.to], grpId[parent]));
+                            if (!inside) { outsideCuedAncestor = true; break; }
+                        }
+                        parent = slotOf(grpParent[parent]);
+                    }
+                    const bool emit = toMix && !outsideCuedAncestor;
+                    const float gain = !emit ? 0.0f : edge.sendBus < 0 ? 1.0f : t.send(edge.sendBus);
+                    // Always clock a prepared delay (also at level zero) so reopening a
+                    // connection cannot replay audio held from before it was disconnected.
+                    simd_audio::scaleStereo(scratch_.data(), mixTmp_.data(), gain, gain, frames);
+                    if (edge.delay) edge.delay->process(scratch_.data(), frames);
+                    float* destination = edge.to == ntracks ? out : leafBase(edge.to, stride) + stride;
+                    if (emit) simd_audio::addStereoScaled(destination, scratch_.data(), 1.0f, 1.0f, frames);
+                }
+                if (!bus) {
+                    if (w.path == LeafPath::Tail && !node.incoming) {
+                        auto& quiet = t.tailQuiet();
+                        if (simd_audio::peakAbs(post, frames * 2) > kTailFloor) quiet = 0;
+                        else quiet += frames;
+                        if (quiet > 0) {
+                            const auto rest = chainRest(t);
+                            if (rest == ChainRest::Settled || (rest == ChainRest::Opaque && quiet >= static_cast<int64_t>(kTailQuietSeconds * srLaw))
+                                || quiet >= static_cast<int64_t>(kTailMaxQuietSeconds * srLaw)) quiet = -1;
+                        }
+                    } else if (node.incoming || w.path == LeafPath::AudioClips || w.path == LeafPath::SessionAudio || w.path == LeafPath::Monitor)
+                        t.tailQuiet() = 0;
+                }
+                if (toMix && !tapMuted) {
+                    float pkL = 0, pkR = 0;
+                    double sqL = 0, sqR = 0, sLR = 0;
+                    for (int32_t f = 0; f < frames; ++f) {
+                        const float l = mixTmp_[f * 2], r = mixTmp_[f * 2 + 1];
+                        pkL = std::max(pkL, std::fabs(l)); pkR = std::max(pkR, std::fabs(r));
+                        sqL += l * (double)l; sqR += r * (double)r; sLR += l * (double)r;
+                    }
+                    t.stereoFold(sqL, sqR, sLR, frames, stereoA);
+                    t.setMeter(pkL, pkR, static_cast<float>(std::sqrt(sqL / frames)), static_cast<float>(std::sqrt(sqR / frames)));
+                } else { t.setMeter(0, 0, 0, 0); t.stereoFold(0, 0, 0, frames, stereoA); }
+                fresh();
+            }
+        } else {
+        // Same-block keys (#676): a leaf whose devices, instrument or rack children listen to
+        // another leaf renders a level after it, and each level's taps are written before the
+        // next level renders, so the key it hears is this block's, not the previous one (a
+        // whole 8192-frame chunk in an export). A cycle can't be ordered: its levels stop at
+        // the cap and its keys stay a block late, as every key was. With no leaf-to-leaf key
+        // every leaf stays on level 0: one dispatch and the serial accumulate, as before.
+        const int32_t nRoutes = routeSlotCount_.load(std::memory_order_acquire);
+        int slotLeaf[kMaxRoutes]; // the leaf (index) feeding each slot, -1 none this block
+        int maxLevel = 0;
         if (nRoutes > 0) {
             for (int s = 0; s < nRoutes; ++s) slotLeaf[s] = -1;
             for (size_t li = 0; li < ntracks; ++li) {
@@ -3882,40 +4038,6 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             if (s >= 0) routeFresh_[s] = true;
         };
 
-        // An armed audio track that isn't monitoring meters its input instead (#352): the
-        // level to set before a take, without hearing it. Pre-fader, like a console's input
-        // meter; a monitoring track already meters what it hears. Nothing here is heard, so
-        // the sources monitoring refuses (they would feed back) meter too: the master (its
-        // previous block's level) and a group the track sits in (its post-fader tap).
-        for (auto& tptr : g->tracks) {
-            Track& t = *tptr;
-            if (t.type() != TrackType::Audio || !t.armed() || (t.frozen() && t.frozenBuf)) continue;
-            if (t.monitor() && t.id() != capTrackId) continue;
-            const int32_t src = t.recordInputSource();
-            if (src == -1) {
-                t.setMeter(masterPeakL_.load(std::memory_order_relaxed), masterPeakR_.load(std::memory_order_relaxed),
-                    masterRmsL_.load(std::memory_order_relaxed), masterRmsR_.load(std::memory_order_relaxed));
-                continue;
-            }
-            const float* in = scratch_.data();
-            if (src > 0 && src != t.id()) {
-                const int32_t slot = routeSlotForTrack(src);
-                if (slot >= 0) in = routeBus_[slot].data();
-                else std::fill_n(scratch_.data(), frames * 2, 0.0f);
-            } else renderMonitorInput(g, t, scratch_.data(), frames);
-            float pkL = 0.0f, pkR = 0.0f;
-            double sqL = 0.0, sqR = 0.0;
-            for (int32_t i = 0; i < frames; ++i) {
-                const float l = in[i * 2], r = in[i * 2 + 1];
-                pkL = std::max(pkL, std::fabs(l));
-                pkR = std::max(pkR, std::fabs(r));
-                sqL += l * (double)l;
-                sqR += r * (double)r;
-            }
-            t.setMeter(
-                pkL, pkR, static_cast<float>(std::sqrt(sqL / frames)), static_cast<float>(std::sqrt(sqR / frames)));
-        }
-
         // Pass 1.5: group submixes. Process deepest-first so a nested group folds into its
         // parent's bus before the parent reads it; top-level groups fold into the master.
         for (int depth = maxDepth; depth >= 1; --depth)
@@ -4087,6 +4209,42 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             t.setMeter(
                 pkL, pkR, static_cast<float>(std::sqrt(sqL / frames)), static_cast<float>(std::sqrt(sqR / frames)));
             markFresh(t.id());
+        }
+
+        } // default flat/group fast path
+
+        // An armed audio track that isn't monitoring meters its input instead (#352): the
+        // level to set before a take, without hearing it. Pre-fader, like a console's input
+        // meter; a monitoring track already meters what it hears. Nothing here is heard, so
+        // the sources monitoring refuses (they would feed back) meter too: the master (its
+        // previous block's level) and a group the track sits in (its post-fader tap).
+        for (auto& tptr : g->tracks) {
+            Track& t = *tptr;
+            if (t.type() != TrackType::Audio || !t.armed() || (t.frozen() && t.frozenBuf)) continue;
+            if (t.monitor() && t.id() != capTrackId) continue;
+            const int32_t src = t.recordInputSource();
+            if (src == -1) {
+                t.setMeter(masterPeakL_.load(std::memory_order_relaxed), masterPeakR_.load(std::memory_order_relaxed),
+                    masterRmsL_.load(std::memory_order_relaxed), masterRmsR_.load(std::memory_order_relaxed));
+                continue;
+            }
+            const float* in = scratch_.data();
+            if (src > 0 && src != t.id()) {
+                const int32_t slot = routeSlotForTrack(src);
+                if (slot >= 0) in = routeBus_[slot].data();
+                else std::fill_n(scratch_.data(), frames * 2, 0.0f);
+            } else renderMonitorInput(g, t, scratch_.data(), frames);
+            float pkL = 0.0f, pkR = 0.0f;
+            double sqL = 0.0, sqR = 0.0;
+            for (int32_t i = 0; i < frames; ++i) {
+                const float l = in[i * 2], r = in[i * 2 + 1];
+                pkL = std::max(pkL, std::fabs(l));
+                pkR = std::max(pkR, std::fabs(r));
+                sqL += l * (double)l;
+                sqR += r * (double)r;
+            }
+            t.setMeter(
+                pkL, pkR, static_cast<float>(std::sqrt(sqL / frames)), static_cast<float>(std::sqrt(sqR / frames)));
         }
 
         // Internal resampling from the master bus: capture the fully-mixed output.

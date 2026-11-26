@@ -50,7 +50,7 @@ bool Engine::mainAudioOrder(const Graph& graph, std::vector<size_t>& ready) {
         if (t.type() != TrackType::Return) {
             for (size_t r = 0; r < tracks.size(); ++r) {
                 const auto& rt = *tracks[r];
-                if (rt.type() == TrackType::Return && rt.returnIndex() >= 0 && t.send(rt.returnIndex()) > 0)
+                if (rt.type() == TrackType::Return && rt.returnIndex() >= 0 && t.send(rt.returnIndex()) != 0)
                     edges[i].push_back(r);
             }
         }
@@ -63,6 +63,85 @@ bool Engine::mainAudioOrder(const Graph& graph, std::vector<size_t>& ready) {
     for (size_t head = 0; head < ready.size(); ++head)
         for (size_t to : edges[ready[head]]) if (--incoming[to] == 0) ready.push_back(to);
     return ready.size() == tracks.size();
+}
+
+void Engine::prepareMainAudio(Graph& graph) const {
+    const auto& tracks = graph.tracks;
+    if (std::none_of(tracks.begin(), tracks.end(), [](const auto& t) { return t->mainOutput() != Track::kMainLegacy; })) {
+        graph.mainAudio.reset();
+        return;
+    }
+    auto plan = std::make_shared<MainAudioPlan>();
+    plan->valid = mainAudioOrder(graph, plan->order);
+    plan->nodes.resize(tracks.size());
+    auto indexOf = [&](int32_t id) {
+        for (size_t i = 0; i < tracks.size(); ++i) if (tracks[i]->id() == id) return i;
+        return tracks.size();
+    };
+    for (size_t i = 0; i < tracks.size(); ++i) {
+        const auto& t = *tracks[i];
+        auto& node = plan->nodes[i];
+        node.id = t.id();
+        node.ownLatency = t.instrument ? t.instrument->latencySamples() : 0;
+        node.effectLatency = trackLatency(t) - node.ownLatency;
+        if (t.frozen() && t.frozenBuf) { node.ownLatency += node.effectLatency; node.effectLatency = 0; }
+        node.inputLatency = node.ownLatency;
+        int32_t output = t.mainOutput();
+        if (output == Track::kMainLegacy) output = t.groupId() >= 0 ? t.groupId() : kMasterTrackId;
+        const size_t target = indexOf(output);
+        if (output == kMasterTrackId || target < tracks.size()) node.edges.push_back({target});
+        if (t.type() != TrackType::Return) for (size_t r = 0; r < tracks.size(); ++r) {
+            const auto& ret = *tracks[r];
+            if (ret.type() == TrackType::Return && ret.returnIndex() >= 0 && t.send(ret.returnIndex()) != 0)
+                node.edges.push_back({r, ret.returnIndex()});
+        }
+    }
+    for (size_t i : plan->order) {
+        auto& node = plan->nodes[i];
+        node.outputLatency = node.inputLatency + node.effectLatency;
+        for (const auto& edge : node.edges) {
+            if (edge.to == tracks.size()) plan->masterLatency = std::max(plan->masterLatency, node.outputLatency);
+            else {
+                auto& target = plan->nodes[edge.to];
+                target.incoming = true;
+                ++target.incomingCount;
+                target.inputLatency = std::max(target.inputLatency, node.outputLatency);
+            }
+        }
+    }
+    const auto old = authoring_ ? authoring_->mainAudio : nullptr;
+    auto previousNode = [&](int32_t id) -> const MainAudioPlan::Node* {
+        if (old) for (const auto& node : old->nodes) if (node.id == id) return &node;
+        return nullptr;
+    };
+    auto makeDelay = [](int32_t samples) {
+        return std::make_shared<MainAudioDelay>(samples);
+    };
+    bool unchanged = old && old->valid == plan->valid && old->nodes.size() == plan->nodes.size() && old->order == plan->order;
+    for (size_t i = 0; i < plan->nodes.size(); ++i) {
+        auto& node = plan->nodes[i];
+        const auto* prev = previousNode(node.id);
+        const int32_t ownDelay = node.inputLatency - node.ownLatency;
+        if (ownDelay > 0) node.ownDelay = prev && prev->ownDelay && prev->ownDelay->delay() == ownDelay
+            ? prev->ownDelay : makeDelay(ownDelay);
+        unchanged = unchanged && old->nodes[i].id == node.id && prev && prev->inputLatency == node.inputLatency
+            && prev->ownLatency == node.ownLatency && prev->effectLatency == node.effectLatency && prev->edges.size() == node.edges.size();
+        for (size_t e = 0; e < node.edges.size(); ++e) {
+            auto& edge = node.edges[e];
+            edge.delaySamples = (edge.to == tracks.size() ? plan->masterLatency : plan->nodes[edge.to].inputLatency) - node.outputLatency;
+            const int32_t targetId = edge.to == tracks.size() ? kMasterTrackId : plan->nodes[edge.to].id;
+            if (prev && old) for (const auto& pe : prev->edges) {
+                const int32_t oldTargetId = pe.to == old->nodes.size() ? kMasterTrackId : old->nodes[pe.to].id;
+                if (oldTargetId == targetId && (pe.sendBus < 0) == (edge.sendBus < 0) && pe.delaySamples == edge.delaySamples) {
+                    edge.delay = pe.delay; break;
+                }
+            }
+            if (edge.delaySamples > 0 && !edge.delay) edge.delay = makeDelay(edge.delaySamples);
+            if (unchanged) unchanged = prev->edges[e].to == edge.to && prev->edges[e].sendBus == edge.sendBus
+                && prev->edges[e].delaySamples == edge.delaySamples;
+        }
+    }
+    graph.mainAudio = unchanged ? old : plan;
 }
 
 int32_t Engine::trackMidiSourceCount(int32_t trackId) const {

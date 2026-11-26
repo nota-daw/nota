@@ -1779,6 +1779,7 @@ class Engine {
     }
     std::shared_ptr<Track> cloneTrack(const Track& t) const;
     static bool mainAudioOrder(const Graph& graph, std::vector<size_t>& order);
+    void prepareMainAudio(Graph& graph) const;
     // Articulation timelines (specs/085), kept current by publishRaw.
     static bool articulationsCurrent(const Track& t);
     static void settleArticulations(Track& t);
@@ -2978,6 +2979,8 @@ class Engine {
         // Pass 1: indices of the leaves rendered on the pool this block (dispatched alone,
         // so the job's ticket count is its real work).
         std::vector<int> parIdx;
+        std::vector<uint8_t> mainSolo, mainOwnSolo, mainDone;
+        std::vector<size_t> mainPending;
     };
     // Pass 1 with a device (audio thread state). Measured: spreading a block that fits the
     // buffer over parked render threads costs 2-3x the CPU (cores wake from idle at low

@@ -88,6 +88,171 @@ internal static class GlobalRoutingTests
             && engine.RoutingObjectId(receiver, -1, -1, 2, 9999) == 0,
             "Global MIDI device identity survives reorder; stale slots do not resolve to another device");
         foreach (var result in Persistence()) yield return result;
+        foreach (var result in AudioRendering()) yield return result;
+    }
+
+    private static IEnumerable<(bool, string)> AudioRendering()
+    {
+        string wav = Path.Combine(Path.GetTempPath(), "nota-routing-audio-" + Guid.NewGuid().ToString("N") + ".wav");
+        string inverse = wav + ".inverse.wav";
+        WavWriter.WriteStereo(wav, 2, 48000, t => (0.08 * Math.Sin(2 * Math.PI * 337 * t / 48000), 0));
+        WavWriter.WriteStereo(inverse, 2, 48000, t => (-0.08 * Math.Sin(2 * Math.PI * 337 * t / 48000), 0));
+        try
+        {
+            float[] Render(Action<NotaEngine, int, int> configure, bool device = false)
+            {
+                using var e = new NotaEngine();
+                // Receiver precedes its source in track order: the render must follow audio
+                // dependencies rather than accidentally using a lucky track-list order.
+                int receiver = e.AddAudioTrack(), source = e.AddAudioTrack();
+                e.SetTrackPan(source, -1); e.SetTrackPan(receiver, -1);
+                e.AddAudioClip(source, wav, 0);
+                configure(e, source, receiver);
+                e.RenderOffline(new float[128], 64, 48000);
+                e.Seek(0); e.Play();
+                var output = new float[4096 * 2];
+                for (int i = 0; i < 8; i++)
+                {
+                    var block = new float[1024];
+                    if (device) e.RenderDeviceBlock(block, 512); else e.RenderOffline(block, 512);
+                    Array.Copy(block, 0, output, i * 1024, 1024);
+                }
+                return output;
+            }
+            double Difference(float[] a, float[] b, double gain = 1) => a.Zip(b, (x, y) => Math.Abs(x - y * gain)).Max();
+            var baseline = Render((_, _, _) => { });
+            var routed = Render((e, source, receiver) => { e.SetTrackMainOutput(source, receiver); e.SetTrackVolume(receiver, 0.25f); });
+            yield return (baseline.Max(Math.Abs) > 0.001 && Difference(routed, baseline, 0.25) < 1e-7,
+                "main audio reaches an earlier receiving track before its fader, with no duplicate direct-to-Master path");
+            var disconnected = Render((e, source, receiver) => e.SetTrackMainOutput(source, -1));
+            yield return (disconnected.All(x => x == 0), "None really disconnects the main audio output");
+            var sent = Render((e, source, receiver) => {
+                int ret = e.AddReturnTrack(); e.SetTrackPan(ret, -1);
+                e.SetTrackMainOutput(source, -1); e.SetTrackSend(source, 0, 0.5f);
+            });
+            yield return (Difference(sent, baseline, 0.5) < 1e-7, "disconnecting main audio preserves the independent parallel return send");
+            var ownAndIncoming = Render((e, source, receiver) => {
+                e.AddAudioClip(receiver, wav, 0); e.SetTrackVolume(receiver, 0.25f); e.SetTrackMainOutput(source, receiver);
+            });
+            yield return (Difference(ownAndIncoming, baseline, 0.5) < 1e-7,
+                "a receiving audio track sums its own clips with incoming main audio before its fader");
+            var chain = Render((e, source, receiver) => {
+                int last = e.AddAudioTrack(); e.SetTrackPan(last, -1); e.SetTrackVolume(last, 0.5f);
+                e.SetTrackVolume(receiver, 0.25f); e.SetTrackMainOutput(source, receiver); e.SetTrackMainOutput(receiver, last);
+            });
+            yield return (Difference(chain, baseline, 0.125) < 1e-7, "main audio traverses multiple receiving device/fader chains in dependency order");
+            var returnToTrack = Render((e, source, receiver) => {
+                int ret = e.AddReturnTrack(); e.SetTrackPan(ret, -1); e.SetTrackVolume(receiver, 0.25f);
+                e.SetTrackMainOutput(source, -1); e.SetTrackSend(source, 0, 0.5f); e.SetTrackMainOutput(ret, receiver);
+            });
+            yield return (Difference(returnToTrack, baseline, 0.125) < 1e-7,
+                "a Return can feed an earlier audio track without a previous-block delay or extra Master copy");
+            var solo = Render((e, source, receiver) => {
+                e.SetTrackMainOutput(source, receiver); e.SetTrackVolume(receiver, 0.25f); e.SetTrackSolo(source, true);
+                e.AddAudioClip(receiver, wav, 0);
+            });
+            yield return (Difference(solo, baseline, 0.25) < 1e-7,
+                "soloing a source keeps its receiving bus audible without un-soloing that bus's own clips");
+            var soloBus = Render((e, source, receiver) => {
+                e.SetTrackMainOutput(source, receiver); e.SetTrackVolume(receiver, 0.25f); e.SetTrackSolo(receiver, true);
+            });
+            yield return (Difference(soloBus, baseline, 0.25) < 1e-7, "soloing a receiving audio bus keeps its upstream source audible");
+            var live = Render((e, source, receiver) => { e.SetTrackMainOutput(source, receiver); e.SetTrackVolume(receiver, 0.25f); }, true);
+            yield return (Difference(live, routed) == 0, "custom main audio is sample-identical through device and offline block paths");
+            var keyListen = Render((e, source, receiver) => {
+                int comp = e.AddBuiltinDevice(receiver, 1);
+                e.DeviceSetParam(receiver, comp, 15, 1);
+                e.SetDeviceSidechainSource(receiver, comp, source);
+                e.SetTrackMainOutput(source, -1);
+            });
+            yield return (keyListen.Take(1024).Max(Math.Abs) > 0.001,
+                "custom main routing schedules a later sidechain source before its consumer in the same block");
+            (double Peak, int Latency) Pdc(bool ownAtMerge, bool changeLatency, bool editDuringPlayback = false)
+            {
+                using var e = new NotaEngine();
+                int source = e.AddAudioTrack(), receiver = e.AddAudioTrack(), last = e.AddAudioTrack();
+                foreach (int t in new[] { source, receiver, last }) e.SetTrackPan(t, -1);
+                e.AddAudioClip(source, wav, 0);
+                if (ownAtMerge) e.AddAudioClip(receiver, inverse, 0);
+                else { int dry = e.AddAudioTrack(); e.SetTrackPan(dry, -1); e.AddAudioClip(dry, inverse, 0); }
+                int UnityDelay(int track)
+                {
+                    int fx = e.AddBuiltinDevice(track, 1);
+                    e.DeviceSetParam(track, fx, 0, 0); e.DeviceSetParam(track, fx, 1, 1);
+                    e.DeviceSetParam(track, fx, 4, 0); e.DeviceSetParam(track, fx, 10, 0);
+                    e.DeviceSetParam(track, fx, 7, 5);
+                    return fx;
+                }
+                UnityDelay(source); int lastFx = UnityDelay(last);
+                e.SetTrackMainOutput(source, receiver); e.SetTrackMainOutput(receiver, last);
+                e.RenderOffline(new float[128], 64, 48000);
+                if (changeLatency) e.DeviceSetParam(last, lastFx, 7, 10);
+                e.Seek(0); e.Play();
+                var output = new float[8192 * 2];
+                if (editDuringPlayback)
+                {
+                    var block = new float[4096 * 2]; e.RenderOffline(block, 4096); Array.Copy(block, output, block.Length);
+                    e.AddAudioTrack();
+                    e.RenderOffline(block, 4096); Array.Copy(block, 0, output, block.Length, block.Length);
+                }
+                else e.RenderOffline(output, 8192);
+                return (output.Max(x => Math.Abs((double)x)), e.TrackLatencySamples(source) + e.TrackLatencySamples(last));
+            }
+            var ownMergePdc = Pdc(true, false);
+            yield return (ownMergePdc.Latency == 480 && ownMergePdc.Peak < 1e-6,
+                $"PDC aligns a receiving track's own clips with incoming delayed audio before its effects (null peak {ownMergePdc.Peak:G3})");
+            var parallelPdc = Pdc(false, false);
+            yield return (parallelPdc.Latency == 480 && parallelPdc.Peak < 1e-6,
+                $"PDC accumulates latency through two tracks and aligns a parallel dry path at Master (null peak {parallelPdc.Peak:G3})");
+            var changedPdc = Pdc(false, true);
+            yield return (changedPdc.Latency == 720 && changedPdc.Peak < 1e-6,
+                $"changing device look-ahead rebuilds cumulative routing PDC (null peak {changedPdc.Peak:G3})");
+            var retainedPdc = Pdc(false, false, true);
+            yield return (retainedPdc.Peak < 1e-6,
+                $"adding an unrelated track during playback retains active routing delay history (null peak {retainedPdc.Peak:G3})");
+            using (var e = new NotaEngine())
+            {
+                int receiver = e.AddAudioTrack(), source = e.AddInstrumentTrack();
+                e.SetTrackMainOutput(source, receiver); e.SetTrackVolume(receiver, 0.25f);
+                e.RenderOffline(new float[128], 64, 48000);
+                e.TrackNoteOn(source, 60, 0.8f);
+                var output = new float[2048]; e.RenderOffline(output, 1024);
+                yield return (output.Max(Math.Abs) > 0.001, "main audio from a live instrument reaches an audio bus while transport is stopped");
+                e.SetTrackVolume(receiver, 0);
+                e.RenderOffline(output, 1024);
+                yield return (output.All(x => x == 0), "the receiving track's fader controls stopped-but-live routed audio");
+            }
+            using (var e = new NotaEngine())
+            {
+                int receiver = e.AddAudioTrack(), source = e.AddAudioTrack();
+                e.AddAudioClip(source, wav, 0); e.SetTrackPan(source, -1); e.SetTrackPan(receiver, -1);
+                e.SetTrackMainOutput(source, receiver); e.SetTrackVolume(receiver, 0.25f);
+                e.RenderOffline(new float[128], 64, 48000); e.Seek(0); e.Play(); e.ClearUndoHistory();
+                var output = new float[1024]; e.RenderOffline(output, 512);
+                e.SetTrackMainOutput(source, -1); e.RenderOffline(output, 512);
+                bool disconnectedLive = output.All(x => x == 0);
+                bool undone = e.Undo(); e.RenderOffline(output, 512);
+                double restoredError = Difference(output, baseline.Skip(2048).Take(1024).ToArray(), 0.25);
+                bool redone = e.Redo(); e.RenderOffline(output, 512);
+                yield return (disconnectedLive && undone && restoredError < 1e-7 && redone && output.All(x => x == 0),
+                    "disconnect/undo/redo during playback changes actual audio at the next block without rewinding the source");
+            }
+            foreach (bool explicitOutside in new[] { false, true }) using (var e = new NotaEngine())
+            {
+                int source = e.AddAudioTrack(), group = e.AddGroupTrack(), outside = e.AddAudioTrack();
+                e.SetTrackGroup(source, group); e.SetTrackPan(source, -1); e.SetTrackPan(outside, -1);
+                e.SetTrackMute(group, true); e.SetTrackCue(group, true);
+                e.AddAudioClip(source, wav, 0);
+                if (explicitOutside) e.SetTrackMainOutput(source, outside);
+                else e.SetTrackMainOutput(outside, -1); // exercise custom scheduler with legacy group destination
+                e.RenderOffline(new float[128], 64, 48000); e.Seek(0); e.Play();
+                var main = new float[1024]; var cue = new float[1024]; e.RenderDeviceBlockCue(main, cue, 512);
+                yield return (main.All(x => x == 0) && (explicitOutside || cue.Max(Math.Abs) > 0.001), explicitOutside
+                    ? "a track in a muted, cued group cannot leak main audio through an explicit destination outside that group"
+                    : "custom routing preserves a muted group's Cue feed while keeping its main output silent");
+            }
+        }
+        finally { File.Delete(wav); File.Delete(inverse); }
     }
 
     private static IEnumerable<(bool, string)> Persistence()

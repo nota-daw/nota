@@ -1144,11 +1144,12 @@ int32_t Engine::addReturnTrack() {
 }
 
 void Engine::setTrackSend(int32_t id, int32_t bus, float level) {
+    if (!std::isfinite(level) || bus < 0 || bus >= kMaxReturns) return;
     if (auto t = findTrackAuthoring(id)) {
         // The ordinary level fader remains undo-free. Only activating a new send can
         // introduce a dependency cycle with explicit main routes; check before its atomic
         // level changes. Existing/default projects keep the cheap fader path.
-        if (level > 0 && t->send(bus) <= 0 && t->type() != TrackType::Return &&
+        if ((level != 0) != (t->send(bus) != 0) && t->type() != TrackType::Return &&
             std::any_of(authoring_->tracks.begin(), authoring_->tracks.end(), [](const auto& tt) {
                 return tt->mainOutput() != Track::kMainLegacy;
             })) {
@@ -1158,6 +1159,8 @@ void Engine::setTrackSend(int32_t id, int32_t bus, float level) {
             for (auto& tt : candidate.tracks) if (tt->id() == id) tt = nt;
             std::vector<size_t> order;
             if (!mainAudioOrder(candidate, order)) return;
+            republishWithTrackRaw(id, nt); // topology prepared before the new edge can render
+            return;
         }
         t->setSend(bus, level);
     }

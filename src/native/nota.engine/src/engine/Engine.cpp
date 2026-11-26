@@ -1080,6 +1080,10 @@ void Engine::ensureRenderScratch(size_t tracks) {
     s->blockExpr.assign(cap, std::vector<ExprEv>(kMaxBlockExpr));
     s->blockExprN.assign(cap, 0);
     s->parIdx.assign(cap, 0);
+    s->mainSolo.assign(cap, 0);
+    s->mainOwnSolo.assign(cap, 0);
+    s->mainDone.assign(cap, 0);
+    s->mainPending.assign(cap, 0);
     scratchHist_.publish(std::move(s));
 }
 
@@ -1228,7 +1232,10 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     }
     if (g && authoring_ && transport_.uiIsPlaying()) releaseVanishedClipNotes(*authoring_, *g);
     if (g && authoring_) giveUpVanishedPluginLoads(*authoring_, *g);
+    if (g) prepareMainAudio(*g);
+    const bool returningToFlat = g && !g->mainAudio && authoring_ && authoring_->mainAudio;
     authoring_ = g;
+    if (returningToFlat) recomputePdc();
     if (g) ensureRenderScratch(g->tracks.size());
     // Fresh track objects only: the audio thread never sees them change. Before any CC target
     // exists their routes are complete as they are (empty): marking them so keeps an undo to

@@ -279,13 +279,23 @@ internal sealed class ModularGlobalGraph
     {
         foreach (var t in tracks)
         {
-            int dest = t.GroupId > 0 ? t.GroupId : _engine.MasterTrackId;
-            if (_inputs.TryGetValue(dest, out var target)) Link(_outputs[t.Id], "audio", target, "audio", GlobalRouteKind.Main);
+            int dest = _engine.GetTrackMainOutput(t.Id);
+            if (dest == -2) dest = t.GroupId > 0 ? t.GroupId : _engine.MasterTrackId;
+            if (dest == -1) _outputs[t.Id].Detail += " · " + Loc.T("modular.global_main_disconnected");
+            else if (_inputs.TryGetValue(dest, out var target)) Link(_outputs[t.Id], "audio", target, "audio", GlobalRouteKind.Main);
+            else
+            {
+                var missing = Node(new(t.Id, -1, -1, GlobalNodeKind.Endpoint, dest), Loc.T("modular.global_missing_destination"),
+                    _outputs[t.Id].Owner, _outputs[t.Id].Column + 1, _outputs[t.Id].Row, ":main-missing");
+                missing.Missing = true;
+                missing.Port("audio", PortKind.Audio, false, GlobalRouteKind.Main);
+                Link(_outputs[t.Id], "audio", missing, "audio", GlobalRouteKind.Main);
+            }
             foreach (var ret in tracks.Where(v => v.IsReturn))
             {
                 int bus = _engine.TrackReturnIndex(ret.Id);
                 float level = _engine.GetTrackSend(t.Id, bus);
-                if (level <= 0) continue;
+                if (level == 0 || t.IsReturn) continue;
                 _outputs[t.Id].Port($"send:{bus}", PortKind.Audio, true, GlobalRouteKind.Send, _engine.GetTrackName(ret.Id));
                 Link(_outputs[t.Id], $"send:{bus}", _inputs[ret.Id], "audio", GlobalRouteKind.Send, bus, level: level);
             }

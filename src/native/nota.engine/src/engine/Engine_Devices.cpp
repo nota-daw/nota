@@ -2097,6 +2097,12 @@ int32_t Engine::trackLatencySamples(int32_t trackId) const {
 
 // Delay every track by (maxLatency - itsOwnLatency) so all outputs stay aligned.
 void Engine::recomputePdc(bool resetChangedDelays) {
+    if (authoring_->mainAudio) {
+        auto g = std::make_shared<Graph>(*authoring_);
+        prepareMainAudio(*g);
+        if (g->mainAudio != authoring_->mainAudio) publishRaw(std::move(g));
+        return;
+    }
     int32_t maxLat = 0;
     for (auto& t : authoring_->tracks) maxLat = std::max(maxLat, trackLatency(*t));
     for (auto& t : authoring_->tracks)

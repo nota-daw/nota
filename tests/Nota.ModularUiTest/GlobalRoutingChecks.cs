@@ -94,6 +94,20 @@ static class GlobalRoutingChecks
         check(graph.Edges.Where(e => e.From.Address.Track == track && e.To.Address.Track == group).Any(e => e.Kind == GlobalRouteKind.Main)
             && graph.Edges.Any(e => e.From.Address.Track == track && e.To.Address.Track == ret && e.Kind == GlobalRouteKind.Send),
             "main group output and parallel return send remain distinct routes");
+        engine.SetTrackMainOutput(track, audio);
+        var explicitMain = ModularGlobalGraph.Build(engine);
+        check(explicitMain.Edges.Any(e => e.Kind == GlobalRouteKind.Main && e.From.Address.Track == track && e.To.Address.Track == audio)
+            && !explicitMain.Edges.Any(e => e.Kind == GlobalRouteKind.Main && e.From.Address.Track == track && e.To.Address.Track == group)
+            && explicitMain.Edges.Any(e => e.Kind == GlobalRouteKind.Send && e.From.Address.Track == track && e.To.Address.Track == ret),
+            "Global follows an explicit main destination independently of group membership and parallel sends");
+        engine.SetTrackMainOutput(track, -1);
+        check(!ModularGlobalGraph.Build(engine).Edges.Any(e => e.Kind == GlobalRouteKind.Main && e.From.Address.Track == track),
+            "Global shows no implicit Master cable when the main output is disconnected");
+        int deletedDestination = engine.AddAudioTrack();
+        engine.SetTrackMainOutput(track, deletedDestination); engine.RemoveTrack(deletedDestination);
+        check(ModularGlobalGraph.Build(engine).Edges.Any(e => e.Kind == GlobalRouteKind.Main && e.From.Address.Track == track && e.To.Missing),
+            "Global marks a removed main destination as missing rather than rerouting it to Master");
+        engine.SetTrackMainOutput(track, -2);
         check(graph.Edges.Any(e => e.From.Address.Track != track && e.To.Address.Track == track && e.Kind == GlobalRouteKind.Midi),
             "internal MIDI route reaches the receiving instrument separately from its MIDI FX chain");
         check(graph.Edges.Count(e => e.Kind == GlobalRouteKind.Cv) == 4

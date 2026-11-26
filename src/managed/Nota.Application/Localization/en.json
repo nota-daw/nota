@@ -5,6 +5,8 @@
   "plural": "one_is_1",
   "notes": "The English reference: every interface text of Nota by key (spec 077). Change a text here; a new meaning or new placeholders get a new key.",
   "strings": {
+    "modular.global_main_disconnected": "Main output disconnected",
+    "modular.global_missing_destination": "Missing destination",
     "modular.global_selector": "Selector {0}",
     "modular.global_selector_follows": "Selector follows input level",
     "modular.global_bypassed_signal": "Bypassed signal",
