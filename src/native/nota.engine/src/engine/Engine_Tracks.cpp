@@ -3968,7 +3968,7 @@ std::shared_ptr<Track> Engine::deepCloneTrack(const Track& src, int32_t newId, b
 
 int32_t Engine::duplicateTrack(int32_t trackId) {
     auto src = findTrackAuthoring(trackId);
-    if (!src) return -1;
+    if (!src || src->type() == TrackType::Return || trackId == kMasterTrackId) return -1;
     const int32_t newId = nextTrackId_++;
     auto nt = deepCloneTrack(*src, newId);
 
@@ -3980,6 +3980,8 @@ int32_t Engine::duplicateTrack(int32_t trackId) {
         g->tracks.push_back(t);
         if (t->id() == trackId) g->tracks.push_back(nt);
     }
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return -1;
     publish(std::move(g));
     recomputePdc();
     return newId;
@@ -4015,6 +4017,8 @@ int32_t Engine::addTrackLike(int32_t trackId) {
         g->tracks.push_back(authoring_->tracks[i]);
         if (static_cast<std::ptrdiff_t>(i) == lastRegular) g->tracks.push_back(nt);
     }
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return -1;
     publish(std::move(g));
     recomputePdc();
     return newId;
@@ -4097,6 +4101,13 @@ int32_t Engine::createGroup(const int32_t* ids, int32_t n) {
     auto grp = std::make_shared<Track>(gid, TrackType::Group);
     grp->setGroupId(parent);
     auto isMember = [&](int32_t id) { return std::find(members.begin(), members.end(), id) != members.end(); };
+    // Selecting a parent after one of its children must not nest that parent
+    // inside its own new child, even when explicit audio outputs hide the cycle.
+    for (int32_t a = parent; a >= 0;) {
+        if (isMember(a)) return -1;
+        auto ancestor = findTrackAuthoring(a);
+        a = ancestor ? ancestor->groupId() : -1;
+    }
 
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *authoring_);
@@ -4116,6 +4127,8 @@ int32_t Engine::createGroup(const int32_t* ids, int32_t n) {
         }
     }
     if (!placed) g->tracks.push_back(grp);
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return -1;
     publish(std::move(g));
     recomputePdc();
     return gid;
@@ -4124,8 +4137,6 @@ int32_t Engine::createGroup(const int32_t* ids, int32_t n) {
 bool Engine::ungroup(int32_t groupId) {
     auto grp = findTrackAuthoring(groupId);
     if (!grp || grp->type() != TrackType::Group) return false;
-    for (auto& d : grp->devices)
-        if (d) d->closeEditor();           // its plugin windows shouldn't linger
     const int32_t parent = grp->groupId(); // children reparent up one level
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *authoring_);
@@ -4139,6 +4150,10 @@ bool Engine::ungroup(int32_t groupId) {
         } else
             g->tracks.push_back(t);
     }
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return false;
+    for (auto& d : grp->devices)
+        if (d) d->closeEditor(); // close only after the edit has been accepted
     publish(std::move(g));
     recomputePdc();
     return true;
@@ -4254,6 +4269,14 @@ std::vector<int32_t> Engine::insertTrackClones(
         auto nt = deepCloneTrack(*s, remap[s->id()]);
         auto it = remap.find(s->groupId());
         nt->setGroupId(it != remap.end() ? it->second : keepParent ? s->groupId() : rootParent);
+        if (auto output = remap.find(s->mainOutput()); output != remap.end()) nt->setMainOutput(output->second);
+        std::vector<int32_t> midiSources;
+        for (int32_t i = 0; i < s->midiSourceCount(); ++i) {
+            const int32_t source = s->midiSourceAt(i);
+            auto mapped = remap.find(source);
+            midiSources.push_back(mapped == remap.end() ? source : mapped->second);
+        }
+        nt->setMidiSources(midiSources);
         clones.push_back(nt);
         newIds.push_back(nt->id());
     }
@@ -4279,6 +4302,8 @@ std::vector<int32_t> Engine::insertTrackClones(
             }
     }
     g->tracks.insert(g->tracks.begin() + insertAt, clones.begin(), clones.end());
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return {};
     publish(std::move(g));
     recomputePdc();
     return newIds;

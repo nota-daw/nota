@@ -90,6 +90,7 @@ internal static class GlobalRoutingTests
         foreach (var result in Persistence()) yield return result;
         foreach (var result in SendConnections()) yield return result;
         foreach (var result in FeedbackHistory()) yield return result;
+        foreach (var result in StructuralRouting()) yield return result;
         foreach (var result in AudioRendering()) yield return result;
         using var identities = new NotaEngine();
         int original = identities.AddAudioTrack();
@@ -105,6 +106,77 @@ internal static class GlobalRoutingTests
         yield return (reusedId == original && identities.RoutingObjectId(reusedId, -1, -1, 4, -1) != trackIdentity
             && identities.RoutingObjectId(int.MaxValue, -1, -1, 4, -1) == 0,
             "reset/reused numeric track ids cannot alias an old Global boundary");
+    }
+
+    private static IEnumerable<(bool, string)> StructuralRouting()
+    {
+        static int GroupOf(NotaEngine e, int id) => Enumerable.Range(0, e.TrackCount)
+            .Select(i => { e.TryGetTrackInfo(i, out var t); return t; }).First(t => t.Id == id).GroupId;
+        using (var e = new NotaEngine())
+        {
+            int parent = e.AddGroupTrack(), child = e.AddAudioTrack(), outside = e.AddAudioTrack();
+            e.SetTrackGroup(child, parent); e.SetTrackMainOutput(parent, outside); e.ClearUndoHistory();
+            int count = e.TrackCount;
+            yield return (e.CreateGroup([child, outside]) == -1 && e.TrackCount == count
+                && GroupOf(e, child) == parent && GroupOf(e, outside) == -1 && !e.CanUndo,
+                "group creation rejects a main-output cycle through its prospective parent atomically");
+            e.SetTrackMainOutput(parent, -1); e.SetTrackMainOutput(child, -1); e.ClearUndoHistory();
+            yield return (e.CreateGroup([child, parent]) == -1 && e.TrackCount == count && !e.CanUndo,
+                "group creation rejects hierarchy feedback even when disconnected main outputs hide the audio cycle");
+        }
+        using (var e = new NotaEngine())
+        {
+            int parent = e.AddGroupTrack(), group = e.AddGroupTrack(), child = e.AddAudioTrack();
+            e.SetTrackGroup(group, parent); e.SetTrackGroup(child, group);
+            e.SetTrackMainOutput(group, -1); e.SetTrackMainOutput(parent, child); e.ClearUndoHistory();
+            e.Ungroup(group);
+            yield return (e.TrackCount == 3 && GroupOf(e, child) == group && !e.CanUndo,
+                "ungroup rejects a cycle introduced by reparenting a Legacy-output child without adding history");
+            e.SetTrackMainOutput(parent, e.MasterTrackId); e.ClearUndoHistory(); e.Ungroup(group);
+            yield return (e.TrackCount == 2 && GroupOf(e, child) == parent && e.Undo()
+                && GroupOf(e, child) == group && e.Redo() && GroupOf(e, child) == parent && !e.CanRedo,
+                "valid ungroup reassigns Legacy output through its parent and remains one reversible step");
+        }
+        using (var e = new NotaEngine())
+        {
+            int a = e.AddAudioTrack(), b = e.AddAudioTrack(), external = e.AddAudioTrack();
+            e.SetTrackMainOutput(a, b); e.SetTrackMainOutput(b, external); e.ClearUndoHistory();
+            var copies = e.DuplicateTracks([a, b]);
+            bool mapped = copies.Length == 2 && e.GetTrackMainOutput(copies[0]) == copies[1]
+                && e.GetTrackMainOutput(copies[1]) == external && e.GetTrackMainOutput(a) == b;
+            yield return (mapped && e.Undo() && e.TrackCount == 3 && !e.CanUndo && e.Redo()
+                && e.GetTrackMainOutput(copies[0]) == copies[1],
+                "duplicating a track set remaps internal main cables, retains external outputs and restores them through history");
+            e.CopyTracks([a, b]); var pasted = e.PasteTracks(external);
+            yield return (pasted.Length == 2 && e.GetTrackMainOutput(pasted[0]) == pasted[1]
+                && e.GetTrackMainOutput(pasted[1]) == external,
+                "pasting a track set connects its internal main cables to the pasted endpoints");
+            int ret = e.AddReturnTrack(); e.ClearUndoHistory();
+            yield return (e.DuplicateTrack(ret) == -1 && e.DuplicateTrack(e.MasterTrackId) == -1 && !e.CanUndo,
+                "single-track duplication cannot duplicate Return bus or Master identity");
+        }
+        using (var e = new NotaEngine())
+        {
+            int source = e.AddInstrumentTrack(), external = e.AddInstrumentTrack(), receiver = e.AddInstrumentTrack();
+            e.SetTrackMidiSources(receiver, [source, external]); e.SetTrackMidiSources(source, [receiver]);
+            e.CopyTracks([source, receiver]); var pasted = e.PasteTracks(-1);
+            yield return (pasted.Length == 2 && e.GetTrackMidiSources(pasted[1]).SequenceEqual(new[] { pasted[0], external })
+                && e.GetTrackMidiSources(pasted[0]).SequenceEqual(new[] { pasted[1] })
+                && e.GetTrackMidiSources(receiver).SequenceEqual(new[] { source, external }),
+                "copy/paste remaps all internal MIDI sources including mutual links while retaining external sources");
+        }
+        using (var e = new NotaEngine())
+        {
+            int source = e.AddAudioTrack(), target = e.AddAudioTrack();
+            e.SetTrackMainOutput(source, target); e.ClearUndoHistory(); e.RemoveTrack(target);
+            int replacement = e.AddAudioTrack();
+            var warnings = new List<string>();
+            var doc = ProjectService.Capture(e, new TransportState(120, 0, false, false), warnings);
+            yield return (replacement != target && e.GetTrackMainOutput(source) == target && doc.Tracks[0].MainOutput == -1
+                && warnings.Any(w => w.Contains("missing", StringComparison.OrdinalIgnoreCase))
+                && e.Undo() && e.Undo() && e.GetTrackMainOutput(source) == target && e.TrackCount == 2,
+                "deleted main endpoints never retarget a new track, save disconnected with a warning, and restore on undo");
+        }
     }
 
     private static IEnumerable<(bool, string)> FeedbackHistory()
