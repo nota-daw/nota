@@ -103,7 +103,8 @@ public static class ShortcutLayout
             [
                 F(Loc.T("keys.fixed.space_drag"), Loc.T("keys.fixed.pan_the_canvas")),
                 F(Loc.T("keys.fixed.global_main_patch"), Loc.T("keys.fixed.global_main_patch_action")),
-                F(Loc.T("keys.fixed.global_main_cable"), Loc.T("keys.fixed.global_main_cable_action")),
+                F(Loc.T("keys.fixed.global_send_patch"), Loc.T("keys.fixed.global_send_patch_action")),
+                F(Loc.T("keys.fixed.global_audio_cable"), Loc.T("keys.fixed.global_audio_cable_action")),
             ],
             [browser] =
             [

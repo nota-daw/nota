@@ -17,6 +17,7 @@ public sealed partial class ModularView
     private GNode? _globalConnectFrom;
     private IPointer? _globalConnectPointer;
     private Flyout? _globalRouteInspector;
+    private GlobalRouteKind _globalConnectKind;
 
     private bool CurrentGlobalTrack(GlobalNode node) => node.ObjectId != 0
         && _engine.RoutingObjectId(node.Address.Track, -1, -1, 4, -1) == node.ObjectId;
@@ -24,11 +25,12 @@ public sealed partial class ModularView
     private bool CanStartGlobalMain(GNode node, int output)
         => node.Global is { Missing: false, Address.Kind: GlobalNodeKind.Output } g
             && g.Address.Track != _engine.MasterTrackId
-            && g.Ports.Where(p => p.Output).ElementAtOrDefault(output) is { Signal: PortKind.Audio, Purpose: GlobalRouteKind.Main, Key: "audio" };
+            && g.Ports.Where(p => p.Output).ElementAtOrDefault(output) is { Signal: PortKind.Audio, Purpose: GlobalRouteKind.Main or GlobalRouteKind.Send };
 
     private bool IsGlobalMainTarget(GNode node) => _globalConnectFrom?.Global is { } source
         && node.Global is { Missing: false, Address.Kind: GlobalNodeKind.Input } target
         && target.Address.Track != source.Address.Track
+        && (_globalConnectKind != GlobalRouteKind.Send || _engine.TrackReturnIndex(target.Address.Track) >= 0)
         && target.Ports.Any(p => !p.Output && p.Signal == PortKind.Audio && p.Purpose == GlobalRouteKind.Main);
 
     private void BeginGlobalMain(GNode node, int output, PointerPressedEventArgs e)
@@ -38,13 +40,14 @@ public sealed partial class ModularView
         _selectedEdge = _hoverEdge = null;
         _globalRouteInspector?.Hide();
         _globalConnectFrom = node;
+        _globalConnectKind = node.Global!.Ports.Where(p => p.Output).ElementAt(output).Purpose;
         _globalConnectPointer = e.Pointer;
         _connecting = true;
         _connectStartWorld = node.IndexedAnchor(output, true);
         _connectCursor = e.GetPosition(_viewport);
         e.Pointer.Capture(_viewport);
         foreach (var n in _nodes) PaintOutline(n);
-        _status.Text = Loc.T("modular.global_patch_main_hint");
+        _status.Text = _globalConnectKind == GlobalRouteKind.Send ? Loc.T("modular.global_patch_send_hint") : Loc.T("modular.global_patch_main_hint");
         _edges.InvalidateVisual();
     }
 
@@ -81,11 +84,40 @@ public sealed partial class ModularView
     private void FinishGlobalMain(PointerReleasedEventArgs e)
     {
         var from = _globalConnectFrom;
+        var kind = _globalConnectKind;
         var target = GlobalInputAt(e.GetPosition(_viewport));
         CancelGlobalMain();
         if (from is null) return;
         if (target is not { } hit) { _status.Text = Loc.T("modular.global_patch_cancelled"); return; }
-        ConnectGlobalMain(from, hit.Node, hit.Port);
+        if (kind == GlobalRouteKind.Send) ConnectGlobalSend(from, hit.Node, hit.Port);
+        else ConnectGlobalMain(from, hit.Node, hit.Port);
+    }
+
+    internal bool ConnectGlobalSend(GNode from, GNode to, GlobalPort input)
+    {
+        if (from.Global is not { Missing: false, Address.Kind: GlobalNodeKind.Output } source
+            || to.Global is not { Missing: false, Address.Kind: GlobalNodeKind.Input } target
+            || input is not { Output: false, Signal: PortKind.Audio, Purpose: GlobalRouteKind.Main, Key: "audio" }
+            || _engine.TrackReturnIndex(target.Address.Track) is not (>= 0))
+        { _status.Text = Loc.T("modular.global_send_requires_return"); return false; }
+        if (!CurrentGlobalTrack(source) || !CurrentGlobalTrack(target))
+        { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
+        int bus = _engine.TrackReturnIndex(target.Address.Track);
+        if (_engine.GetTrackSend(source.Address.Track, bus) != 0) return true;
+        if (!_engine.SetTrackSendConnection(source.Address.Track, target.Address.Track, 1))
+        { _status.Text = Loc.T("modular.global_audio_cycle"); return false; }
+        Rebuild(); Changed?.Invoke(); return true;
+    }
+
+    internal bool DisconnectGlobalSend(GEdge edge)
+    {
+        if (edge.Global is not { Kind: GlobalRouteKind.Send } route) return false;
+        if (!CurrentGlobalTrack(route.From) || !CurrentGlobalTrack(route.To)
+            || _engine.TrackReturnIndex(route.To.Address.Track) is not (>= 0))
+        { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
+        if (!_engine.SetTrackSendConnection(route.From.Address.Track, route.To.Address.Track, 0))
+        { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
+        _selectedEdge = null; Rebuild(); Changed?.Invoke(); return true;
     }
 
     internal bool ConnectGlobalMain(GNode from, GNode to, GlobalPort input)
@@ -139,17 +171,81 @@ public sealed partial class ModularView
 
     private void ShowGlobalMainEditor(GEdge edge)
     {
-        if (edge.Global is not { Kind: GlobalRouteKind.Main } route) return;
+        if (edge.Global is not { Kind: GlobalRouteKind.Main or GlobalRouteKind.Send } route) return;
         _globalRouteInspector?.Hide();
         var flyout = _globalRouteInspector = new Flyout();
-        var disconnect = new Button { Content = Loc.T("modular.global_disconnect_main") };
-        disconnect.Click += (_, _) => { flyout.Hide(); DisconnectGlobalMain(edge); };
-        flyout.Content = new StackPanel { Width = 300, Spacing = 8, Children =
+        bool send = route.Kind == GlobalRouteKind.Send;
+        var disconnect = new Button { Content = send ? Loc.T("modular.global_disconnect_send") : Loc.T("modular.global_disconnect_main") };
+        disconnect.Click += (_, _) => { flyout.Hide(); if (send) DisconnectGlobalSend(edge); else DisconnectGlobalMain(edge); };
+        var content = new StackPanel { Width = 300, Spacing = 8 };
+        content.Children.Add(new TextBlock { Text = send ? Loc.T("modular.global_send_route") : Loc.T("modular.global_main_route"), FontWeight = Avalonia.Media.FontWeight.SemiBold });
+        content.Children.Add(new TextBlock { Text = route.From.Owner + " → " + route.To.Owner, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        if (send)
         {
-            new TextBlock { Text = Loc.T("modular.global_main_route"), FontWeight = Avalonia.Media.FontWeight.SemiBold },
-            new TextBlock { Text = route.From.Owner + " → " + route.To.Owner, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-            disconnect,
-        } };
+            var returns = new System.Collections.Generic.List<(int Id, ulong Identity, string Label)>();
+            for (int i = 0; i < _engine.TrackCount; ++i)
+                if (_engine.TryGetTrackInfo(i, out var info) && info.IsReturn)
+                {
+                    string name = _engine.GetTrackName(info.Id);
+                    if (name.Length == 0) name = Loc.F("common.track_n", info.Id);
+                    returns.Add((info.Id, _engine.RoutingObjectId(info.Id, -1, -1, 4, -1),
+                        Loc.F("modular.global_return_choice", _engine.TrackReturnIndex(info.Id) + 1, name)));
+                }
+            int selectedReturn = returns.FindIndex(r => r.Id == route.To.Address.Track);
+            var destination = new ComboBox { ItemsSource = returns.Select(r => r.Label).ToArray(), SelectedIndex = selectedReturn };
+            ToolTip.SetTip(destination, Loc.T("modular.global_reconnect_send"));
+            bool selecting = false;
+            destination.SelectionChanged += (_, _) =>
+            {
+                if (selecting || destination.SelectedIndex < 0 || destination.SelectedIndex == selectedReturn) return;
+                var chosen = returns[destination.SelectedIndex];
+                if (!CurrentGlobalTrack(route.From) || !CurrentGlobalTrack(route.To)
+                    || chosen.Identity != _engine.RoutingObjectId(chosen.Id, -1, -1, 4, -1))
+                { flyout.Hide(); _status.Text = Loc.T("modular.global_endpoint_changed"); return; }
+                int oldBus = _engine.TrackReturnIndex(route.To.Address.Track), newBus = _engine.TrackReturnIndex(chosen.Id);
+                if (oldBus < 0 || newBus < 0 || _engine.GetTrackSend(route.From.Address.Track, oldBus) == 0)
+                { flyout.Hide(); _status.Text = Loc.T("modular.global_endpoint_changed"); return; }
+                bool alreadyConnected = _engine.GetTrackSend(route.From.Address.Track, newBus) != 0;
+                float value = _engine.GetTrackSend(route.From.Address.Track, oldBus);
+                if (alreadyConnected || !_engine.SetTrackSendConnections(route.From.Address.Track, [route.To.Address.Track, chosen.Id], [0, value]))
+                {
+                    selecting = true; destination.SelectedIndex = selectedReturn; selecting = false;
+                    _status.Text = alreadyConnected ? Loc.T("modular.global_send_already_connected") : Loc.T("modular.global_audio_cycle");
+                    return;
+                }
+                flyout.Hide(); Rebuild(); Changed?.Invoke();
+            };
+            content.Children.Add(destination);
+            int bus = _engine.TrackReturnIndex(route.To.Address.Track);
+            var level = new SliderTrack { Norm = Math.Clamp(_engine.GetTrackSend(route.From.Address.Track, bus), 0, 1), Height = 28 };
+            var valueText = new TextBlock();
+            ToolTip.SetTip(level, Loc.T("modular.global_send_level"));
+            level.Changed += value =>
+            {
+                if (!ReferenceEquals(_globalRouteInspector, flyout)) return;
+                if (!CurrentGlobalTrack(route.From) || !CurrentGlobalTrack(route.To)) { flyout.Hide(); return; }
+                int currentBus = _engine.TrackReturnIndex(route.To.Address.Track);
+                if (currentBus < 0) { flyout.Hide(); return; }
+                _engine.SetTrackSend(route.From.Address.Track, currentBus, (float)value);
+                valueText.Text = Loc.F("modular.global_send_level_value", (int)Math.Round(value * 100));
+            };
+            level.GestureEnd += () => Changed?.Invoke();
+            void RefreshLevel()
+            {
+                if (!CurrentGlobalTrack(route.From) || !CurrentGlobalTrack(route.To)) { flyout.Hide(); return; }
+                int currentBus = _engine.TrackReturnIndex(route.To.Address.Track);
+                if (currentBus < 0) { flyout.Hide(); return; }
+                float value = _engine.GetTrackSend(route.From.Address.Track, currentBus);
+                if (!level.Dragging) level.Norm = value;
+                valueText.Text = Loc.F("modular.global_send_level_value", (int)Math.Round(value * 100));
+            }
+            content.AttachedToVisualTree += (_, _) => { _liveKnobs.Add(RefreshLevel); RefreshLevel(); };
+            content.DetachedFromVisualTree += (_, _) => _liveKnobs.Remove(RefreshLevel);
+            content.Children.Add(valueText);
+            content.Children.Add(level);
+        }
+        content.Children.Add(disconnect);
+        flyout.Content = content;
         flyout.Closed += (_, _) => { if (ReferenceEquals(_globalRouteInspector, flyout)) _globalRouteInspector = null; };
         flyout.ShowAt(edge.To.View);
     }

@@ -253,6 +253,88 @@ static class GlobalRoutingChecks
             "closing Modular detaches the old host before re-docking the same view");
         window.Close(); pump();
         MainPatching(check, pump);
+        SendPatching(check, pump);
+    }
+
+    private static void SendPatching(Action<bool, string> check, Action pump)
+    {
+        using var engine = new NotaEngine();
+        int source = engine.AddAudioTrack(), unused = engine.AddReturnTrack(), r0 = engine.AddReturnTrack(), r1 = engine.AddReturnTrack();
+        int plain = engine.AddAudioTrack();
+        var view = new ModularView(engine);
+        var window = new Window { Width = 1200, Height = 760, Content = view }; window.Show(); view.ShowGlobal(); pump();
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        float Level(int from, int ret) => engine.GetTrackSend(from, engine.TrackReturnIndex(ret));
+        ModularView.GEdge Cable(int from, int ret) => view.EdgeList.Single(e => e.Global is { Kind: GlobalRouteKind.Send } g && g.From.Address.Track == from && g.To.Address.Track == ret);
+        (Point Start, Point End) Arrange(int a, int b)
+        {
+            var from = view.Nodes.Single(n => n.Global?.Address is { Kind: GlobalNodeKind.Output, Track: var t } && t == a);
+            var to = view.Nodes.Single(n => n.Global?.Address is { Kind: GlobalNodeKind.Input, Track: var t } && t == b);
+            foreach (var n in view.Nodes) n.View.IsVisible = n == from || n == to;
+            from.World = new Point(100, 80); to.World = new Point(650, 80);
+            foreach (var n in new[] { from, to }) { Canvas.SetLeft(n.View, n.World.X); Canvas.SetTop(n.View, n.World.Y); }
+            typeof(ModularView).GetField("_scale", Private)!.SetValue(view, 1.0);
+            typeof(ModularView).GetField("_pan", Private)!.SetValue(view, new Vector());
+            typeof(ModularView).GetMethod("ApplyTransform", Private)!.Invoke(view, null); pump();
+            int output = from.Global!.Ports.Where(p => p.Output).ToList().FindIndex(p => p.Key == "send");
+            return (from.View.TranslatePoint(new Point(from.NodeWidth - 2, from.PortY(output)), window)!.Value,
+                to.View.TranslatePoint(new Point(2, to.PortY(0)), window)!.Value);
+        }
+        void Drag(int from, int ret)
+        {
+            var p = Arrange(from, ret);
+            window.MouseMove(p.Start); window.MouseDown(p.Start, MouseButton.Left); pump();
+            window.MouseMove(p.End); window.MouseUp(p.End, MouseButton.Left); pump();
+        }
+        (Flyout Flyout, StackPanel Content) Inspect(int from, int ret)
+        {
+            var p = Arrange(from, ret);
+            var middle = new Point((p.Start.X + p.End.X) / 2, (p.Start.Y + p.End.Y) / 2);
+            window.MouseMove(middle); window.MouseDown(middle, MouseButton.Left); window.MouseUp(middle, MouseButton.Left); pump();
+            var f = (Flyout)typeof(ModularView).GetField("_globalRouteInspector", Private)!.GetValue(view)!;
+            return (f, (StackPanel)f.Content!);
+        }
+        engine.ClearUndoHistory(); Drag(source, r0);
+        check(Level(source, r0) == 1 && engine.GetTrackMainOutput(source) == -2 && engine.CanUndo,
+            "dragging the distinct Send port adds a parallel cable without replacing main output");
+        engine.ClearUndoHistory();
+        var inspector = Inspect(source, r0);
+        var slider = inspector.Content.Children.OfType<SliderTrack>().Single();
+        typeof(SliderTrack).GetMethod("Nudge", Private)!.Invoke(slider, [-0.4]); pump();
+        check(Math.Abs(Level(source, r0) - 0.6f) < 1e-5 && !engine.CanUndo,
+            "the send inspector controls its actual Return level and preserves undo-free ordinary fader behavior");
+        engine.SetTrackSend(source, engine.TrackReturnIndex(r0), 0.8f); view.Tick(false); pump();
+        check(Math.Abs(slider.Norm - 0.8) < 1e-5, "the open send inspector follows levels changed by another control");
+        inspector.Content.Children.OfType<ComboBox>().Single().SelectedIndex = 2; pump();
+        typeof(SliderTrack).GetMethod("Nudge", Private)!.Invoke(slider, [0.05]);
+        check(Level(source, r0) == 0 && Math.Abs(Level(source, r1) - 0.8f) < 1e-5 && engine.CanUndo,
+            "the send destination picker reconnects atomically and a closed old slider cannot revive its previous cable");
+        check(engine.Undo() && !engine.CanUndo && Math.Abs(Level(source, r0) - 0.8f) < 1e-5 && Level(source, r1) == 0,
+            "one undo restores the send's old Return and level");
+        view.Refresh(); pump(); Drag(source, r1); engine.ClearUndoHistory();
+        Drag(source, plain);
+        check(Math.Abs(Level(source, r0) - 0.8f) < 1e-5 && Level(source, r1) == 1 && !engine.CanUndo,
+            "a send dropped on an ordinary audio input is rejected without changing either parallel cable");
+        inspector = Inspect(source, r0);
+        var picker = inspector.Content.Children.OfType<ComboBox>().Single(); picker.SelectedIndex = 2; pump();
+        check(picker.SelectedIndex == 1 && Math.Abs(Level(source, r0) - 0.8f) < 1e-5 && Level(source, r1) == 1 && !engine.CanUndo,
+            "reconnecting to an already connected Return preserves both existing sends");
+        inspector.Flyout.Hide(); view.Refresh(); pump();
+        view.SelectEdge(Cable(source, r0)); view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete }); pump();
+        check(Level(source, r0) == 0 && Level(source, r1) == 1 && engine.GetTrackMainOutput(source) == -2
+            && engine.Undo() && Math.Abs(Level(source, r0) - 0.8f) < 1e-5,
+            "Delete disconnects only the selected send and undo restores it without changing main or other sends");
+        view.Refresh(); pump(); Drag(r1, r0); engine.ClearUndoHistory(); Drag(r0, r1);
+        check(Level(r1, r0) == 1 && Level(r0, r1) == 0 && !engine.CanUndo,
+            "Return send ports support acyclic routing and reject a reverse feedback cable");
+        var oldBusCable = Cable(source, r1);
+        engine.RemoveTrack(unused); engine.ClearUndoHistory();
+        check(Level(r1, r0) == 1 && Level(r1, r1) == 0,
+            "bus compaction remaps a Return's own sends without creating a self-feedback route");
+        check(view.DisconnectGlobalSend(oldBusCable) && Level(source, r1) == 0 && Math.Abs(Level(source, r0) - 0.8f) < 1e-5
+            && engine.Undo() && Level(source, r1) == 1,
+            "an old send edge resolves its Return identity after bus compaction instead of editing a same-index Return");
+        window.Close(); pump();
     }
 
     private static void MainPatching(Action<bool, string> check, Action pump)

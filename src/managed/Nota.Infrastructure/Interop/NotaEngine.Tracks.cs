@@ -715,6 +715,15 @@ public sealed partial class NotaEngine
     public int GetTrackMainOutput(int trackId)
     { ThrowIfDisposed(); return NativeMethods.TrackMainOutput(_handle, trackId); }
 
+    public bool SetTrackSendConnections(int trackId, int[] returnTrackIds, float[] levels)
+    {
+        ThrowIfDisposed(); ArgumentNullException.ThrowIfNull(returnTrackIds); ArgumentNullException.ThrowIfNull(levels);
+        return returnTrackIds.Length == levels.Length
+            && NativeMethods.SetTrackSendConnections(_handle, trackId, returnTrackIds, levels, returnTrackIds.Length) == NativeMethods.NotaResult.Ok;
+    }
+    public bool SetTrackSendConnection(int trackId, int returnTrackId, float level)
+        => SetTrackSendConnections(trackId, [returnTrackId], [level]);
+
     public bool SetTrackMidiSources(int trackId, int[] sourceTrackIds)
     {
         ThrowIfDisposed(); ArgumentNullException.ThrowIfNull(sourceTrackIds);

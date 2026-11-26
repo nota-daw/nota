@@ -1333,6 +1333,13 @@ NOTA_API int64_t nota_track_instrument_id(const NotaEngine* engine, int32_t trac
 // Missing/invalid objects return 0. UI persistence remaps these process-local ids on load.
 NOTA_API uint64_t nota_routing_object_id(const NotaEngine* engine, int32_t track_id,
     int32_t rack_address, int32_t chain, int32_t kind, int32_t slot);
+// Checked parallel send connection commands. Targets are Return track ids, never bus
+// indices. A batch (at most 4 unique targets) is one undo step; 0 disconnects. Non-finite,
+// stale or cyclic edits change neither routing nor history. Signed levels retain the
+// existing send-gain behavior. Ordinary mixer
+// send-level faders remain undo-free; this command records explicit cable edits.
+NOTA_API NotaResult nota_track_set_send_connections(NotaEngine* engine, int32_t track_id,
+    const int32_t* return_track_ids, const float* levels, int32_t count);
 /* 1 if the track's instrument responds to per-note expression (MPE), else 0. */
 NOTA_API int32_t nota_track_instrument_supports_mpe(const NotaEngine* engine, int32_t track_id);
 /* Built-in device kind (0=EQ,1=Comp,2=Reverb,3=Delay,4=Utility) or -1 for a

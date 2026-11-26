@@ -534,7 +534,8 @@ class Engine {
 
     // --- send/return buses (M6-1) ---
     int32_t addReturnTrack();                                     // aux bus: device chain -> master
-    void setTrackSend(int32_t trackId, int32_t bus, float level); // post-fader send (atomic)
+    void setTrackSend(int32_t trackId, int32_t bus, float level); // authoring: atomic level, prepared topology on zero crossings
+    bool setTrackSendConnections(int32_t trackId, const std::vector<std::pair<int32_t, float>>& sends);
     float trackSend(int32_t trackId, int32_t bus) const;
     int32_t returnTrackCount() const;                // number of return buses in use
     int32_t trackReturnIndex(int32_t trackId) const; // bus slot for a return track, else -1
@@ -1779,6 +1780,10 @@ class Engine {
     }
     std::shared_ptr<Track> cloneTrack(const Track& t) const;
     static bool mainAudioOrder(const Graph& graph, std::vector<size_t>& order);
+    static bool needsMainAudioPlan(const Graph& graph);
+    static void mergeRoutingSends(std::vector<RoutingSendChange>& into, const std::vector<RoutingSendChange>& later);
+    void restoreRoutingSends(Graph& graph, const std::vector<RoutingSendChange>& changes, bool after) const;
+    void captureInverseRoutingSends(UndoEntry& inverse, const UndoEntry& entry, bool after) const;
     void prepareMainAudio(Graph& graph) const;
     // Articulation timelines (specs/085), kept current by publishRaw.
     static bool articulationsCurrent(const Track& t);

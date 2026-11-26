@@ -17,6 +17,13 @@
 
 extern "C" {
 
+NotaResult nota_track_set_send_connections(NotaEngine* e, int32_t track, const int32_t* returns, const float* levels, int32_t count) {
+    if (!e || count < 0 || count > nota::kMaxReturns || (count > 0 && (!returns || !levels))) return NOTA_ERR_INVALID_ARG;
+    std::vector<std::pair<int32_t, float>> sends;
+    for (int32_t i = 0; i < count; ++i) sends.emplace_back(returns[i], levels[i]);
+    return ENG(e)->setTrackSendConnections(track, sends) ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+}
+
 NotaMainOutputResult nota_track_set_main_output(NotaEngine* e, int32_t track, int32_t destination) {
     return e ? static_cast<NotaMainOutputResult>(ENG(e)->setTrackMainOutput(track, destination)) : NOTA_MAIN_OUTPUT_INVALID_SOURCE;
 }

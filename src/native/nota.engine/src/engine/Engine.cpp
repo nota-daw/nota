@@ -1298,6 +1298,7 @@ void Engine::endUndoGroup() {
                 first->take = it->take; // a take's checkpoint stays the take's (specs/078)
             }
             mergeMix(first->mix, it->mix);
+            mergeRoutingSends(first->routingSends, it->routingSends);
         }
         undoStack_.erase(first + 1, undoStack_.end());
     }
@@ -1332,10 +1333,13 @@ bool Engine::undo() {
         undoStack_.pop_back();
         bool applied = false;
         redoStack_.push_back({e.graph ? authoring_ : nullptr, e.mix});
+        captureInverseRoutingSends(redoStack_.back(), e, false);
         // Restore without a new checkpoint; the restored chains may add or drop a latent
         // device (a removed look-ahead coming back, #109), so compensation follows them.
         if (e.graph) {
+            if (!e.routingSends.empty()) e.graph = std::make_shared<Graph>(*e.graph);
             if (authoring_) keepLiveSends(*e.graph, *authoring_);
+            if (!e.routingSends.empty()) restoreRoutingSends(*e.graph, e.routingSends, false);
             publishRaw(std::move(e.graph), true);
             placeTakesForTempo(); // the snapshot may predate a tempo change
             recomputePdc();
@@ -1383,7 +1387,7 @@ void Engine::keepLiveSends(Graph& restored, const Graph& live) const {
 
     for (size_t i = 0; i < restored.tracks.size(); ++i) {
         auto& t = restored.tracks[i];
-        if (!t || t->type() == TrackType::Return) continue;
+        if (!t) continue;
         const Track* src = findById(live, i, t->id());
         if (!src || src == t.get()) continue;
         for (int b = 0; b < kMaxReturns; ++b)
@@ -1413,8 +1417,11 @@ bool Engine::redo() {
         redoStack_.pop_back();
         bool applied = false;
         undoStack_.push_back({e.graph ? authoring_ : nullptr, e.mix});
+        captureInverseRoutingSends(undoStack_.back(), e, true);
         if (e.graph) {
+            if (!e.routingSends.empty()) e.graph = std::make_shared<Graph>(*e.graph);
             if (authoring_) keepLiveSends(*e.graph, *authoring_);
+            if (!e.routingSends.empty()) restoreRoutingSends(*e.graph, e.routingSends, true);
             publishRaw(std::move(e.graph), true);
             placeTakesForTempo(); // the snapshot may predate a tempo change
             recomputePdc();
@@ -1644,6 +1651,7 @@ void Engine::endMixGesture(int32_t handle) {
                 first->take = it->take; // a take's checkpoint stays the take's (specs/078)
             }
             mergeMix(first->mix, it->mix);
+            mergeRoutingSends(first->routingSends, it->routingSends);
         }
         undoStack_.erase(first + 1, undoStack_.end());
         mergeMix(first->mix, changes);

@@ -9,6 +9,8 @@ namespace Nota.Infrastructure;
 /// <remarks>Part of <see cref="NotaEngine"/>'s P/Invoke surface; see nota_engine.h.</remarks>
 internal static partial class NativeMethods
 {
+    [LibraryImport(Lib, EntryPoint = "nota_track_set_send_connections")]
+    internal static partial NotaResult SetTrackSendConnections(IntPtr engine, int track, [In] int[] returnTracks, [In] float[] levels, int count);
     [LibraryImport(Lib, EntryPoint = "nota_track_set_main_output")]
     internal static partial MainOutputResult SetTrackMainOutput(IntPtr engine, int track, int destination);
     [LibraryImport(Lib, EntryPoint = "nota_track_main_output")]

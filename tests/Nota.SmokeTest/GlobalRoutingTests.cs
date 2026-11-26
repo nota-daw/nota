@@ -88,6 +88,7 @@ internal static class GlobalRoutingTests
             && engine.RoutingObjectId(receiver, -1, -1, 2, 9999) == 0,
             "Global MIDI device identity survives reorder; stale slots do not resolve to another device");
         foreach (var result in Persistence()) yield return result;
+        foreach (var result in SendConnections()) yield return result;
         foreach (var result in AudioRendering()) yield return result;
         using var identities = new NotaEngine();
         int original = identities.AddAudioTrack();
@@ -103,6 +104,74 @@ internal static class GlobalRoutingTests
         yield return (reusedId == original && identities.RoutingObjectId(reusedId, -1, -1, 4, -1) != trackIdentity
             && identities.RoutingObjectId(int.MaxValue, -1, -1, 4, -1) == 0,
             "reset/reused numeric track ids cannot alias an old Global boundary");
+    }
+
+    private static IEnumerable<(bool, string)> SendConnections()
+    {
+        using var e = new NotaEngine();
+        int source = e.AddAudioTrack(), r0 = e.AddReturnTrack(), r1 = e.AddReturnTrack(), r2 = e.AddReturnTrack();
+        e.ClearUndoHistory();
+        yield return (e.SetTrackSendConnections(source, [r0, r1], [0.25f, 0.5f]) && e.GetTrackMainOutput(source) == -2
+            && e.GetTrackSend(source, 0) == 0.25f && e.GetTrackSend(source, 1) == 0.5f,
+            "checked send batch adds independent parallel cables without replacing main output");
+        yield return (!e.SetTrackSendConnections(source, [r0, r0], [0.1f, 0.2f])
+            && !e.SetTrackSendConnection(source, source, 1) && !e.SetTrackSendConnection(source, int.MaxValue, 1)
+            && !e.SetTrackSendConnection(source, r0, float.NegativeInfinity) && !e.SetTrackSendConnection(source, r0, float.NaN)
+            && !e.SetTrackSendConnection(e.MasterTrackId, r0, 1)
+            && !e.SetTrackSendConnections(source, Enumerable.Repeat(r0, 5).ToArray(), Enumerable.Repeat(1f, 5).ToArray())
+            && !e.SetTrackSendConnections(source, [r0], []),
+            "invalid, duplicate, non-finite, mismatched and over-capacity send edits are rejected");
+        yield return (e.Undo() && e.GetTrackSend(source, 0) == 0 && e.GetTrackSend(source, 1) == 0 && !e.CanUndo,
+            "one undo removes the whole send batch; rejected edits add no history");
+        e.Redo();
+        e.SetTrackSend(source, 0, 0.8f); e.SetTrackSend(source, 2, 0.7f);
+        bool undid = e.Undo();
+        bool retained = e.GetTrackSend(source, 2) == 0.7f;
+        bool redid = e.Redo();
+        yield return (undid && retained && redid && e.GetTrackSend(source, 0) == 0.8f && e.GetTrackSend(source, 1) == 0.5f
+            && e.GetTrackSend(source, 2) == 0.7f,
+            "send cable undo preserves unrelated fader levels, and redo retains the latest connected level");
+        e.ClearUndoHistory();
+        e.SetTrackSendConnections(source, [r0, r1], [0, 0.4f]); e.SetTrackSend(source, 2, 0.9f);
+        yield return (e.Undo() && !e.CanUndo && e.GetTrackSend(source, 0) == 0.8f && e.GetTrackSend(source, 1) == 0.5f
+            && e.GetTrackSend(source, 2) == 0.9f && e.Redo() && e.GetTrackSend(source, 0) == 0 && e.GetTrackSend(source, 1) == 0.4f,
+            "atomic send reconnect restores both old and new cable settings in one history step");
+        e.ClearUndoHistory(); e.BeginUndoGroup();
+        e.SetTrackSendConnections(source, [r0, r1], [0.2f, 0.6f]);
+        e.AddBuiltinDevice(source, 4);
+        e.SetTrackSendConnection(source, r0, 0.3f); e.EndUndoGroup();
+        yield return (e.Undo() && !e.CanUndo && e.TrackDeviceCount(source) == 0 && e.GetTrackSend(source, 0) == 0
+            && e.GetTrackSend(source, 1) == 0.4f && e.Redo() && e.TrackDeviceCount(source) == 1
+            && e.GetTrackSend(source, 0) == 0.3f && e.GetTrackSend(source, 1) == 0.6f,
+            "grouped send/device edits preserve the first before and last after cable values");
+        e.SetTrackSendConnection(source, r0, 0); e.SetTrackMainOutput(source, -1); e.SetTrackMainOutput(r0, source);
+        e.ClearUndoHistory();
+        yield return (!e.SetTrackSendConnections(source, [r1, r0], [0, 0.5f]) && e.GetTrackSend(source, 0) == 0
+            && e.GetTrackSend(source, 1) == 0.6f && !e.CanUndo,
+            "a cyclic send reconnect rejects the entire batch and preserves the old cable");
+        using var compact = new NotaEngine();
+        int track = compact.AddAudioTrack(), unused = compact.AddReturnTrack(), target = compact.AddReturnTrack();
+        compact.ClearUndoHistory(); compact.SetTrackSendConnection(track, target, 0.45f); compact.RemoveTrack(unused);
+        bool removed = compact.TrackReturnIndex(target) == 0 && compact.GetTrackSend(track, 0) == 0.45f;
+        bool restoredDelete = compact.Undo(), restoredCable = compact.Undo();
+        yield return (removed && restoredDelete && restoredCable && compact.GetTrackSend(track, 1) == 0
+            && compact.Redo() && compact.Redo() && compact.GetTrackSend(track, compact.TrackReturnIndex(target)) == 0.45f,
+            "send connection history addresses the Return identity across bus compaction and undo/redo");
+        using var returns = new NotaEngine();
+        int sender = returns.AddReturnTrack(), destination = returns.AddReturnTrack();
+        returns.SetTrackSendConnection(sender, destination, 0.5f); returns.ClearUndoHistory();
+        returns.AddAudioTrack(); returns.SetTrackSend(sender, returns.TrackReturnIndex(destination), 0);
+        yield return (returns.Undo() && !returns.CanUndo && returns.GetTrackSend(sender, returns.TrackReturnIndex(destination)) == 0
+            && returns.Redo() && returns.GetTrackSend(sender, returns.TrackReturnIndex(destination)) == 0,
+            "ordinary Return send faders remain undo-free across an unrelated structural undo/redo");
+        using var capacity = new NotaEngine();
+        int allSource = capacity.AddAudioTrack();
+        int[] allReturns = Enumerable.Range(0, 4).Select(_ => capacity.AddReturnTrack()).ToArray();
+        capacity.ClearUndoHistory();
+        bool fullBatch = capacity.SetTrackSendConnections(allSource, allReturns.Reverse().ToArray(), [0.4f, 0.3f, 0.2f, 0.1f]);
+        yield return (fullBatch && Enumerable.Range(0, 4).All(bus => Math.Abs(capacity.GetTrackSend(allSource, bus) - (bus + 1) * 0.1f) < 1e-5)
+            && capacity.Undo() && !capacity.CanUndo && Enumerable.Range(0, 4).All(bus => capacity.GetTrackSend(allSource, bus) == 0),
+            "one checked command supports all four Return targets, independently of argument order");
     }
 
     private static IEnumerable<(bool, string)> AudioRendering()
@@ -145,6 +214,29 @@ internal static class GlobalRoutingTests
                 e.SetTrackMainOutput(source, -1); e.SetTrackSend(source, 0, 0.5f);
             });
             yield return (Difference(sent, baseline, 0.5) < 1e-7, "disconnecting main audio preserves the independent parallel return send");
+            var checkedSends = Render((e, source, receiver) => {
+                int r0 = e.AddReturnTrack(), r1 = e.AddReturnTrack(); e.SetTrackPan(r0, -1); e.SetTrackPan(r1, -1);
+                e.SetTrackSendConnections(source, [r0, r1], [0.25f, 0.5f]);
+            });
+            yield return (Difference(checkedSends, baseline, 1.75) < 1e-7,
+                "checked sends fan out real audio to two Returns while retaining the original main path");
+            var invertedSend = Render((e, source, receiver) => {
+                int ret = e.AddReturnTrack(); e.SetTrackPan(ret, -1); e.SetTrackSendConnection(source, ret, -0.5f);
+            });
+            yield return (Difference(invertedSend, baseline, 0.5) < 1e-7,
+                "checked cable edits retain the existing signed send-gain behavior");
+            var groupSend = Render((e, source, receiver) => {
+                int group = e.AddGroupTrack(), ret = e.AddReturnTrack(); e.SetTrackPan(ret, -1);
+                e.SetTrackGroup(source, group); e.SetTrackSendConnection(group, ret, 0.5f);
+            });
+            yield return (Difference(groupSend, baseline, 1.5) < 1e-7,
+                "Group sends process post-fader audio even when every main output remains in legacy mode");
+            var returnSend = Render((e, source, receiver) => {
+                int r0 = e.AddReturnTrack(), r1 = e.AddReturnTrack(); e.SetTrackPan(r0, -1); e.SetTrackPan(r1, -1);
+                e.SetTrackSendConnection(source, r0, 1); e.SetTrackSendConnection(r0, r1, 0.5f);
+            });
+            yield return (Difference(returnSend, baseline, 2.5) < 1e-7,
+                "Return-to-Return sends execute in dependency order without replacing either main output");
             var ownAndIncoming = Render((e, source, receiver) => {
                 e.AddAudioClip(receiver, wav, 0); e.SetTrackVolume(receiver, 0.25f); e.SetTrackMainOutput(source, receiver);
             });
@@ -250,6 +342,20 @@ internal static class GlobalRoutingTests
                 bool redone = e.Redo(); e.RenderOffline(output, 512);
                 yield return (disconnectedLive && undone && restoredError < 1e-7 && redone && output.All(x => x == 0),
                     "disconnect/undo/redo during playback changes actual audio at the next block without rewinding the source");
+            }
+            using (var e = new NotaEngine())
+            {
+                int source = e.AddAudioTrack(), ret = e.AddReturnTrack(); e.SetTrackPan(source, -1); e.SetTrackPan(ret, -1);
+                e.AddAudioClip(source, wav, 0); e.RenderOffline(new float[128], 64, 48000); e.Seek(0); e.Play(); e.ClearUndoHistory();
+                var block = new float[1024]; e.RenderOffline(block, 512);
+                e.SetTrackSendConnection(source, ret, 0.5f); e.RenderOffline(block, 512);
+                double connected = Difference(block, baseline.Skip(1024).Take(1024).ToArray(), 1.5);
+                bool undid = e.Undo(); e.RenderOffline(block, 512);
+                double undone = Difference(block, baseline.Skip(2048).Take(1024).ToArray());
+                bool redid = e.Redo(); e.RenderOffline(block, 512);
+                double redone = Difference(block, baseline.Skip(3072).Take(1024).ToArray(), 1.5);
+                yield return (connected < 1e-7 && undid && undone < 1e-7 && redid && redone < 1e-7 && e.GetTrackMainOutput(source) == -2,
+                    "send connect/undo/redo changes next-block audio without interrupting main or rewinding playback");
             }
             foreach (bool explicitOutside in new[] { false, true }) using (var e = new NotaEngine())
             {

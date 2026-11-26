@@ -133,11 +133,16 @@ struct MixChange {
     int32_t deviceIndex = -1;
     int32_t paramIndex = -1; // parameter kinds only
 };
+struct RoutingSendChange {
+    int32_t sourceId, returnId; // stable track identities within this project's history, not bus slots
+    float before, after;
+};
 struct UndoEntry {
     std::shared_ptr<Graph> graph; // the state to restore; null for a mix-only step
     std::vector<MixChange> mix;   // empty for a structural step; one change per target
     bool take = false;            // a take's own checkpoint (specs/078): a retry drops its graph
     bool wasTake = false;         // was one, until part of the take was kept (a track disarmed)
+    std::vector<RoutingSendChange> routingSends;
 };
 using ControlEventQueue = SpscRingBuffer<ControlEvent, 1024>;
 

@@ -4,8 +4,78 @@
 
 #include "Engine.h"
 #include "devices/racks/RackCore.h"
+#include <algorithm>
+#include <cmath>
 
 namespace nota {
+
+bool Engine::setTrackSendConnections(int32_t trackId, const std::vector<std::pair<int32_t, float>>& sends) {
+    auto source = findTrackAuthoring(trackId);
+    if (!source || trackId == kMasterTrackId || sends.size() > kMaxReturns) return false;
+    std::vector<RoutingSendChange> changes;
+    auto nt = cloneTrack(*source);
+    for (size_t i = 0; i < sends.size(); ++i) {
+        const auto [returnId, level] = sends[i];
+        const auto target = findTrackAuthoring(returnId);
+        if (!target || target->type() != TrackType::Return || target->returnIndex() < 0
+            || target->returnIndex() >= kMaxReturns || !std::isfinite(level)) return false;
+        for (size_t j = 0; j < i; ++j) if (sends[j].first == returnId) return false;
+        const float before = source->send(target->returnIndex());
+        if (before == level) continue;
+        nt->setSend(target->returnIndex(), level);
+        changes.push_back({trackId, returnId, before, level});
+    }
+    if (changes.empty()) return true;
+    Graph candidate = *authoring_;
+    for (auto& t : candidate.tracks) if (t->id() == trackId) t = nt;
+    std::vector<size_t> order;
+    if (!mainAudioOrder(candidate, order)) return false;
+    pushUndo();
+    auto* entry = &undoStack_.back();
+    if (undoGroupDepth_ > 0) for (size_t i = undoGroupBase_; i < undoStack_.size(); ++i)
+        if (undoStack_[i].graph) { entry = &undoStack_[i]; break; }
+    mergeRoutingSends(entry->routingSends, changes);
+    republishWithTrackRaw(trackId, nt);
+    return true;
+}
+
+void Engine::mergeRoutingSends(std::vector<RoutingSendChange>& into, const std::vector<RoutingSendChange>& later) {
+    for (const auto& change : later) {
+        auto it = std::find_if(into.begin(), into.end(), [&](const auto& old) {
+            return old.sourceId == change.sourceId && old.returnId == change.returnId;
+        });
+        if (it == into.end()) into.push_back(change);
+        else it->after = change.after;
+    }
+    into.erase(std::remove_if(into.begin(), into.end(), [](const auto& c) { return c.before == c.after; }), into.end());
+}
+
+void Engine::restoreRoutingSends(Graph& graph, const std::vector<RoutingSendChange>& changes, bool after) const {
+    std::vector<int32_t> cloned;
+    for (const auto& change : changes) {
+        int bus = -1;
+        for (const auto& t : graph.tracks) if (t->id() == change.returnId && t->type() == TrackType::Return) bus = t->returnIndex();
+        if (bus < 0 || bus >= kMaxReturns) continue;
+        for (auto& t : graph.tracks) if (t->id() == change.sourceId) {
+            if (std::find(cloned.begin(), cloned.end(), change.sourceId) == cloned.end()) {
+                t = cloneTrack(*t); cloned.push_back(change.sourceId);
+            }
+            t->setSend(bus, after ? change.after : change.before);
+            break;
+        }
+    }
+}
+
+void Engine::captureInverseRoutingSends(UndoEntry& inverse, const UndoEntry& entry, bool after) const {
+    inverse.routingSends = entry.routingSends;
+    for (auto& change : inverse.routingSends) {
+        const auto source = findTrackAuthoring(change.sourceId), target = findTrackAuthoring(change.returnId);
+        if (!source || !target || target->type() != TrackType::Return) continue;
+        const float live = source->send(target->returnIndex());
+        if (after) change.before = live;
+        else change.after = live; // preserve a fader move made since this connection command
+    }
+}
 
 int32_t Engine::trackMainOutput(int32_t trackId) const {
     auto t = findTrackAuthoring(trackId);
@@ -47,7 +117,7 @@ bool Engine::mainAudioOrder(const Graph& graph, std::vector<size_t>& ready) {
         if (output == Track::kMainLegacy) output = t.groupId() >= 0 ? t.groupId() : kMasterTrackId;
         const size_t target = indexOf(output);
         if (target < tracks.size()) edges[i].push_back(target);
-        if (t.type() != TrackType::Return) {
+        {
             for (size_t r = 0; r < tracks.size(); ++r) {
                 const auto& rt = *tracks[r];
                 if (rt.type() == TrackType::Return && rt.returnIndex() >= 0 && t.send(rt.returnIndex()) != 0)
@@ -65,9 +135,18 @@ bool Engine::mainAudioOrder(const Graph& graph, std::vector<size_t>& ready) {
     return ready.size() == tracks.size();
 }
 
+bool Engine::needsMainAudioPlan(const Graph& graph) {
+    for (const auto& t : graph.tracks) {
+        if (t->mainOutput() != Track::kMainLegacy) return true;
+        if (t->type() == TrackType::Group || t->type() == TrackType::Return)
+            for (int bus = 0; bus < kMaxReturns; ++bus) if (t->send(bus) != 0) return true;
+    }
+    return false;
+}
+
 void Engine::prepareMainAudio(Graph& graph) const {
     const auto& tracks = graph.tracks;
-    if (std::none_of(tracks.begin(), tracks.end(), [](const auto& t) { return t->mainOutput() != Track::kMainLegacy; })) {
+    if (!needsMainAudioPlan(graph)) {
         graph.mainAudio.reset();
         return;
     }
@@ -90,7 +169,7 @@ void Engine::prepareMainAudio(Graph& graph) const {
         if (output == Track::kMainLegacy) output = t.groupId() >= 0 ? t.groupId() : kMasterTrackId;
         const size_t target = indexOf(output);
         if (output == kMasterTrackId || target < tracks.size()) node.edges.push_back({target});
-        if (t.type() != TrackType::Return) for (size_t r = 0; r < tracks.size(); ++r) {
+        for (size_t r = 0; r < tracks.size(); ++r) {
             const auto& ret = *tracks[r];
             if (ret.type() == TrackType::Return && ret.returnIndex() >= 0 && t.send(ret.returnIndex()) != 0)
                 node.edges.push_back({r, ret.returnIndex()});

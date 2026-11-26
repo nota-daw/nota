@@ -128,7 +128,8 @@ internal sealed class ModularGlobalGraph
             Link(prev, prevPort, pair.In, "audio"); prev = pair.Out; prevPort = "audio";
         }
         var output = Node(new(t, -1, -1, GlobalNodeKind.Output, -1), master ? Loc.T("common.master") : Loc.T("modular.track_output"), owner, x, row)
-            .Port("audio", PortKind.Audio, false).Port("audio", PortKind.Audio, true, GlobalRouteKind.Main);
+            .Port("audio", PortKind.Audio, false).Port("audio", PortKind.Audio, true, GlobalRouteKind.Main, Loc.T("modular.global_main_port"));
+        if (!master) output.Port("send", PortKind.Audio, true, GlobalRouteKind.Send, Loc.T("modular.global_send_port"));
         output.Detail = Loc.T("modular.global_post_fader");
         Link(prev, prevPort, output, "audio");
         _outputs[t] = output;
@@ -297,9 +298,8 @@ internal sealed class ModularGlobalGraph
             {
                 int bus = _engine.TrackReturnIndex(ret.Id);
                 float level = _engine.GetTrackSend(t.Id, bus);
-                if (level == 0 || t.IsReturn) continue;
-                _outputs[t.Id].Port($"send:{bus}", PortKind.Audio, true, GlobalRouteKind.Send, _engine.GetTrackName(ret.Id));
-                Link(_outputs[t.Id], $"send:{bus}", _inputs[ret.Id], "audio", GlobalRouteKind.Send, bus, level: level);
+                if (level == 0) continue;
+                Link(_outputs[t.Id], "send", _inputs[ret.Id], "audio", GlobalRouteKind.Send, bus, level: level);
             }
             if (t.Type == 0 && _engine.GetTrackMonitor(t.Id))
             {

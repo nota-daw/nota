@@ -1146,13 +1146,10 @@ int32_t Engine::addReturnTrack() {
 void Engine::setTrackSend(int32_t id, int32_t bus, float level) {
     if (!std::isfinite(level) || bus < 0 || bus >= kMaxReturns) return;
     if (auto t = findTrackAuthoring(id)) {
-        // The ordinary level fader remains undo-free. Only activating a new send can
-        // introduce a dependency cycle with explicit main routes; check before its atomic
-        // level changes. Existing/default projects keep the cheap fader path.
-        if ((level != 0) != (t->send(bus) != 0) && t->type() != TrackType::Return &&
-            std::any_of(authoring_->tracks.begin(), authoring_->tracks.end(), [](const auto& tt) {
-                return tt->mainOutput() != Track::kMainLegacy;
-            })) {
+        // Levels remain undo-free. A zero/nonzero membership change prepares a new DAG
+        // for advanced routing and checks cycles before publication. Default leaf sends
+        // retain their atomic fader path.
+        if ((level != 0) != (t->send(bus) != 0) && (authoring_->mainAudio || t->type() == TrackType::Group || t->type() == TrackType::Return)) {
             auto nt = cloneTrack(*t);
             nt->setSend(bus, level);
             Graph candidate = *authoring_;
@@ -4214,19 +4211,15 @@ void Engine::compactReturns(Graph& g) const {
         if (old >= 0 && old < kMaxReturns) remap[old] = n++;
     }
     for (auto& t : g.tracks) {
+        int32_t newReturnIndex = t->returnIndex();
         if (t->type() == TrackType::Return) {
             const int32_t old = t->returnIndex();
-            const int32_t idx = (old >= 0 && old < kMaxReturns) ? remap[old] : -1;
-            if (idx < 0 || idx == old) continue;
-            auto nt = cloneTrack(*t);
-            nt->setReturnIndex(idx);
-            t = std::move(nt);
-            continue;
+            newReturnIndex = (old >= 0 && old < kMaxReturns) ? remap[old] : -1;
         }
         float sends[kMaxReturns] = {};
         for (int32_t b = 0; b < kMaxReturns; ++b)
             if (remap[b] >= 0) sends[remap[b]] = t->send(b);
-        bool changed = false;
+        bool changed = newReturnIndex != t->returnIndex();
         for (int32_t b = 0; b < kMaxReturns; ++b)
             if (sends[b] != t->send(b)) changed = true;
         // Send lanes (specs/072) follow their bus too; a lane to a deleted bus goes.
@@ -4237,6 +4230,7 @@ void Engine::compactReturns(Graph& g) const {
             if (l.target == AutomationTarget::Send && !l.nested() && busOf(l) != l.deviceIndex) changed = true;
         if (!changed) continue;
         auto nt = cloneTrack(*t);
+        nt->setReturnIndex(newReturnIndex);
         for (int32_t b = 0; b < kMaxReturns; ++b) nt->setSend(b, sends[b]);
         auto& lanes = nt->automation;
         for (auto& l : lanes)

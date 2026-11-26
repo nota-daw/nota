@@ -465,6 +465,11 @@ public interface IAudioEngine : IDisposable
     MainOutputResult SetTrackMainOutput(int trackId, int destination);
     /// <summary>Configured main destination, or -3 if the source does not exist/is Master.</summary>
     int GetTrackMainOutput(int trackId);
+    /// <summary>Checked explicit send cable edits (Return track ids, finite levels; 0 disconnects).
+    /// Up to 4 unique targets are applied atomically in one undo step. Ordinary send-level
+    /// faders remain undo-free. Rejection leaves all previous routes and history unchanged.</summary>
+    bool SetTrackSendConnections(int trackId, int[] returnTrackIds, float[] levels);
+    bool SetTrackSendConnection(int trackId, int returnTrackId, float level);
     /// <summary>Track-level MIDI playback offset in ms (negative = notes play earlier). Playback only:
     /// the notes in the clips do not move. Clamped to ±2000 ms.</summary>
     void SetTrackMidiOffsetMs(int trackId, double ms);
