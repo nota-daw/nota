@@ -5,6 +5,13 @@
   "plural": "one_is_1",
   "notes": "The English reference: every interface text of Nota by key (spec 077). Change a text here; a new meaning or new placeholders get a new key.",
   "strings": {
+    "modular.global_midi": "MIDI",
+    "modular.global_cv": "CV",
+    "modular.global_search": "Find a device or track…",
+    "modular.global_audio": "Audio",
+    "modular.global_selected_paths": "Selected paths",
+    "modular.global_arrange": "Arrange nodes",
+    "modular.dock_window": "Dock Modular in the main window",
     "modular.global_audio_pair": "Audio 1/2",
     "modular.global_midi_channels": "MIDI 1–16",
     "modular.global_midi_source": "MIDI input",

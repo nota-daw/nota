@@ -30,6 +30,7 @@ internal sealed class GlobalNode(string key, string title, string owner, GlobalA
     public int Row { get; } = row;
     public bool Bypassed { get; set; }
     public string Detail { get; set; } = "";
+    public string PersistenceSuffix { get; set; } = "";
     public bool Missing { get; set; }
     public List<GlobalPort> Ports { get; } = new();
     public GlobalNode Port(string key, PortKind signal, bool output, GlobalRouteKind purpose = GlobalRouteKind.Fixed, string? label = null)
@@ -65,6 +66,7 @@ internal sealed class ModularGlobalGraph
         foreach (var t in tracks) graph.Track(t, false);
         graph.Track(new NotaTrackInfo { Id = engine.MasterTrackId, Type = 0, GroupId = -1 }, true);
         graph.Routes(tracks);
+        graph.LayoutColumns();
         return graph;
     }
 
@@ -73,6 +75,7 @@ internal sealed class ModularGlobalGraph
         ulong id = (int)a.Kind <= 3 ? _engine.RoutingObjectId(a.Track, a.Rack, a.Chain, (int)a.Kind, a.Slot) : 0;
         string key = id > 0 ? $"g:{a.Track}:{(int)a.Kind}:{id}{suffix}" : $"g:{a.DocumentPath}{suffix}";
         var node = new GlobalNode(key, name, owner, a, column, row);
+        node.PersistenceSuffix = suffix;
         Nodes.Add(node);
         if (suffix.Length == 0) _addressed[a] = node;
         return node;
@@ -130,7 +133,7 @@ internal sealed class ModularGlobalGraph
             Node(new(t, -1, -1, GlobalNodeKind.Modulator, id), $"{ModularView.ModKindLabel(_engine.ModulatorKind(t, id)).title} {id}", owner, i, ++_row)
                 .Port("cv", PortKind.Cv, false).Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
         }
-        _row = Math.Max(row, _row) + 2;
+        _row = Math.Max(row, _row) + 1;
     }
 
     private (GlobalNode In, GlobalNode Out) Device(GlobalAddress a, string name, string owner, int kind, ref int x, int row, bool bypassed)
@@ -346,6 +349,27 @@ internal sealed class ModularGlobalGraph
             }
         }
     }
+    // Main/MIDI/sends flow left-to-right. Sidechains/CV can deliberately run backwards,
+    // so they do not impose ordering on a presentation layout.
+    private void LayoutColumns()
+    {
+        var edges = Edges.Where(e => e.Kind is not (GlobalRouteKind.Cv or GlobalRouteKind.Sidechain)).ToArray();
+        var remaining = Nodes.ToDictionary(n => n, n => 0);
+        var outgoing = Nodes.ToDictionary(n => n, n => new List<GlobalNode>());
+        foreach (var edge in edges) { remaining[edge.To]++; outgoing[edge.From].Add(edge.To); }
+        var ready = new Queue<GlobalNode>(Nodes.Where(n => remaining[n] == 0));
+        var ranks = Nodes.ToDictionary(n => n, _ => 0);
+        while (ready.TryDequeue(out var node))
+        {
+            node.Column = ranks[node];
+            foreach (var to in outgoing[node])
+            {
+                ranks[to] = Math.Max(ranks[to], ranks[node] + 1);
+                if (--remaining[to] == 0) ready.Enqueue(to);
+            }
+        }
+    }
+
     private void Missing(int source, GlobalNode to, string port, PortKind signal, GlobalRouteKind role)
     {
         var from = Node(new(source, -1, -1, GlobalNodeKind.Endpoint, -1), Loc.T("modular.global_missing_source"), "", -1, ++_row, ":" + to.Key);

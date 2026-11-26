@@ -110,6 +110,7 @@ public partial class MainWindow
     private void CloseFloatingDetail()
     {
         _shuttingDown = true;
+        _modularWindow?.Close();
         _detailWindow?.Close();
     }
 }

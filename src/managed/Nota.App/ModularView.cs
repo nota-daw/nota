@@ -82,6 +82,17 @@ public sealed partial class ModularView : UserControl
     public bool IsGlobal => _global;
     /// <summary>Track ↔ Global switched — the host hides or shows the header column.</summary>
     public event Action<bool>? GlobalChanged;
+    public event Action? WindowRequested;
+    public bool IsFloating => _floating;
+    private bool _floating;
+    private Button? _windowButton;
+    internal void SetFloating(bool floating)
+    {
+        _floating = floating;
+        if (_windowButton is null) return;
+        _windowButton.Content = new Glyph(floating ? GlyphKind.DockIn : GlyphKind.PopOut, 16);
+        ToolTip.SetTip(_windowButton, floating ? Loc.T("modular.dock_window") : Loc.T("modular.open_in_a_window"));
+    }
     /// <summary>Nodes can be added: Track view with a track shown.</summary>
     public bool CanAddNodes => !_global && _trackId > 0;
 
@@ -261,11 +272,13 @@ public sealed partial class ModularView : UserControl
         _trackBtn.IsChecked = !global;
         _globalBtn.IsChecked = global;
         if (_global == global) return;
+        if (_global) _globalViewport = (_scale, _pan);
         _global = global;
         GlobalChanged?.Invoke(global);
         Rebuild();           // island / chain-node keys don't collide, so kept positions survive
         RefreshSidebar();
-        FitToScreen();
+        if (global && _globalViewport is { } state) { _scale = state.Scale; _pan = state.Pan; ApplyTransform(); }
+        else FitToScreen();
     }
 
     private void OpenTrack(int trackId)
@@ -288,6 +301,7 @@ public sealed partial class ModularView : UserControl
     /// track ids; on disk they're doc-indices so they survive id reassignment.</summary>
     public void SaveLayout(string bundleDir)
     {
+        SaveGlobalLayout(bundleDir);
         if (_savedPos.Count == 0 && _savedSize.Count == 0) return;
         var outMap = new Dictionary<string, double[]>();
         // [x, y] or, for a node with a chosen size, [x, y, size] (1 XS, 2 S, 3 L — specs/101); an
@@ -309,6 +323,7 @@ public sealed partial class ModularView : UserControl
     {
         _savedPos.Clear();
         _savedSize.Clear();
+        LoadGlobalLayout(bundleDir);
         var path = System.IO.Path.Combine(bundleDir, LayoutSidecar);
         if (!System.IO.File.Exists(path)) return;
         try
@@ -381,6 +396,7 @@ public sealed partial class ModularView : UserControl
     private void Rebuild()
     {
         // Positions are persisted on drag-end (EndNodeDrag), so no pre-save is needed here.
+        if (_globalTools is not null) _globalTools.IsVisible = _global;
         _world.Children.Clear();
         _nodes.Clear();
         _edgeList.Clear();
@@ -1918,6 +1934,7 @@ public sealed partial class ModularView : UserControl
             n.Selected = n == sel;
             PaintOutline(n);
         }
+        if (_global) ApplyGlobalFilters();
     }
 
     // ---- node operations (Phase 2) -------------------------------------
@@ -2051,7 +2068,7 @@ public sealed partial class ModularView : UserControl
 
     private void ZoomAround(Point screen, double factor)
     {
-        double newScale = Math.Clamp(_scale * factor, 0.25, 2.5);
+        double newScale = Math.Clamp(_scale * factor, _global ? 0.03 : 0.25, 2.5);
         factor = newScale / _scale;
         // keep the world point under the cursor fixed
         _pan = new Vector(
@@ -2082,11 +2099,11 @@ public sealed partial class ModularView : UserControl
 
     private void FitNow()
     {
-        if (_nodes.Count == 0) return;
+        if (!_nodes.Any(n => n.View.IsVisible)) return;
         double vw = _viewport.Bounds.Width, vh = _viewport.Bounds.Height;
         if (vw < 10 || vh < 10) { FitToScreen(); return; }
         double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
-        foreach (var n in _nodes)
+        foreach (var n in _nodes.Where(n => n.View.IsVisible))
         {
             minX = Math.Min(minX, n.World.X); minY = Math.Min(minY, n.World.Y);
             maxX = Math.Max(maxX, n.World.X + n.NodeWidth); maxY = Math.Max(maxY, n.World.Y + n.View.Bounds.Height);
@@ -2095,7 +2112,7 @@ public sealed partial class ModularView : UserControl
         if (gw < 1 || gh < 1) return;
         const double pad = 60;
         double s = Math.Min((vw - pad * 2) / gw, (vh - pad * 2) / gh);
-        _scale = Math.Clamp(s, 0.25, 1.4);
+        _scale = Math.Clamp(s, _global ? 0.03 : 0.25, 1.4);
         _pan = new Vector(
             (vw - gw * _scale) / 2 - minX * _scale,
             (vh - gh * _scale) / 2 - minY * _scale);
@@ -2157,6 +2174,7 @@ public sealed partial class ModularView : UserControl
         };
         // Nodes come from the browser's Modular tab and the palette (specs/095), not a toolbar menu.
         left.Children.Add(seg);
+        left.Children.Add(GlobalToolbar());
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var zoomOut = ZoomBtn("−"); zoomOut.Click += (_, _) => ZoomAround(Center(), 1 / 1.15);
@@ -2170,6 +2188,10 @@ public sealed partial class ModularView : UserControl
         right.Children.Add(zoomSeg);
         right.Children.Add(fit);
         right.Children.Add(_zoomLabel);
+        _windowButton = new Button { Classes = { "ghost" }, Content = new Glyph(GlyphKind.PopOut, 16), Height = 26, Padding = new Thickness(5, 0) };
+        _windowButton.Click += (_, _) => WindowRequested?.Invoke();
+        ToolTip.SetTip(_windowButton, Loc.T("modular.open_in_a_window"));
+        right.Children.Add(_windowButton);
 
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Background = NotaPalette.SurfaceCard };
         var lb = new Border { Child = left, Padding = new Thickness(12, 0), BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1) };
@@ -2411,6 +2433,7 @@ public sealed partial class ModularView : UserControl
             GEdge? best = null; double bestD = 14.0;   // px — generous band so the dashed cable is easy to grab
             foreach (var e in _v._edgeList)
             {
+                if (!_v.GlobalEdgeVisible(e)) continue;
                 var (a, c1, c2, b) = Curve(e);
                 Point prev = a;
                 for (int i = 1; i <= 40; i++)
@@ -2459,6 +2482,7 @@ public sealed partial class ModularView : UserControl
 
             foreach (var e in _v._edgeList)
             {
+                if (!_v.GlobalEdgeVisible(e)) continue;
                 var (a, c1, c2, b) = Curve(e);
                 bool audio = e.FromKind == PortKind.Audio;
                 bool cv = e.FromKind == PortKind.Cv;

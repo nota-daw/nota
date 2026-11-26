@@ -2,12 +2,18 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 // One deterministic project for the parent/branch Global captures and real routing checks.
 
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Application;
 using Nota.Infrastructure;
+using Nota.Application.Localization;
 
 static class GlobalRoutingChecks
 {
@@ -79,6 +85,63 @@ static class GlobalRoutingChecks
         check(view.Nodes.Count == serial.Nodes.Count && view.EdgeList.Count == serial.Edges.Count,
             "the real canvas materializes every Global node and cable");
         check(view.EdgeList.All(e => e.FromPort >= 0 && e.ToPort >= 0), "Global cables anchor to explicit indexed ports");
+        var audioFilter = view.GetVisualDescendants().OfType<ToggleButton>().First(b => Equals(b.Content, Loc.T("modular.global_audio")));
+        int edgeCount = view.EdgeList.Count;
+        audioFilter.IsChecked = false; audioFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); pump();
+        check(view.Nodes.Any(n => !n.View.IsVisible) && view.EdgeList.Count == edgeCount && engine.GetTrackSend(track, 0) == 0.5f,
+            "signal filtering changes visibility without changing routes or send levels");
+        audioFilter.IsChecked = true; audioFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); pump();
+        var search = view.GetVisualDescendants().OfType<TextBox>().First(b => b.PlaceholderText == Loc.T("modular.global_search"));
+        search.Text = "Rack owner"; pump();
+        check(view.Nodes.Single(n => n.Selected).Global?.Address.Track == track && view.Scale >= 0.85,
+            "search selects the owning track and makes its result readable");
+        search.Text = "";
+        typeof(ModularView).GetMethod("FitNow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(view, null); pump();
+        var dragNode = view.Nodes.First(n => n.Global?.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Chain: -1 } && owner == audio);
+        search.Text = dragNode.Global!.Title; pump();
+        var start = dragNode.View.TranslatePoint(new Avalonia.Point(30, 12), window)!.Value;
+        var original = dragNode.World;
+        ulong deviceId = engine.RoutingObjectId(audio, -1, -1, 1, effectRack);
+        Console.WriteLine($"  (Global drag: start {start}, node {original}, zoom {view.Scale}, hit {window.InputHitTest(start)?.GetType().Name})");
+        window.MouseMove(start); window.MouseDown(start, MouseButton.Left);
+        pump();
+        window.MouseMove(start + new Avalonia.Vector(90, 50));
+        window.MouseUp(start + new Avalonia.Vector(90, 50), MouseButton.Left); pump();
+        check(dragNode.World != original && engine.RoutingObjectId(audio, -1, -1, 1, effectRack) == deviceId,
+            $"dragging a Global device changes layout without reordering its processing chain ({original} → {dragNode.World})");
+        string bundle = Path.Combine(Path.GetTempPath(), "nota-global-layout-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(bundle);
+        try
+        {
+            var doc = ProjectService.Capture(engine, new TransportState(120, 0, false, false), new List<string>());
+            ProjectService.Save(doc, bundle, engine);
+            view.SaveLayout(bundle);
+            using var restoredEngine = new NotaEngine();
+            ProjectService.Apply(ProjectService.Load(bundle), restoredEngine, bundle);
+            var restoredView = new ModularView(restoredEngine);
+            var restoredWindow = new Window { Width = 1400, Height = 900, Content = restoredView };
+            restoredWindow.Show(); restoredView.LoadLayout(bundle); restoredView.ShowGlobal(); pump();
+            int audioIndex = Enumerable.Range(0, engine.TrackCount).First(i => engine.TryGetTrackInfo(i, out var ti) && ti.Id == audio);
+            restoredEngine.TryGetTrackInfo(audioIndex, out var restoredTrack);
+            var restoredNode = restoredView.Nodes.First(n => n.Global?.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Chain: -1 } && owner == restoredTrack.Id);
+            check(restoredNode.World == dragNode.World && restoredNode.Id != dragNode.Id,
+                "Global layout remaps to new live device identities after saving and reopening a project");
+            restoredWindow.Close(); pump();
+        }
+        finally { Directory.Delete(bundle, true); }
+        var keys = view.Nodes.Select(n => n.Id).ToArray();
+        var selected = view.Nodes.First(n => n.Global?.Address.Kind == GlobalNodeKind.AudioEffect);
+        selected.World = new Avalonia.Point(930, 175);
+        selected.Selected = true;
+        window.Content = null; window.UpdateLayout();
+        var floating = new ModularWindow { Width = 1100, Height = 760 };
+        floating.Host.Content = view; view.SetFloating(true); floating.Show(); pump();
+        check(view.IsGlobal && keys.SequenceEqual(view.Nodes.Select(n => n.Id)) && selected.Selected
+            && selected.World == new Avalonia.Point(930, 175), "detaching the same Global view preserves graph, selection and node positions");
+        floating.WindowClosed += () => { window.Content = view; view.SetFloating(false); };
+        floating.Close(); pump();
+        check(ReferenceEquals(window.Content, view) && floating.Host.Content is null && view.IsGlobal,
+            "closing Modular detaches the old host before re-docking the same view");
         window.Close(); pump();
     }
 
