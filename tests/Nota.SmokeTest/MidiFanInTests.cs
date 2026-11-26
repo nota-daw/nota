@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+using Nota.Infrastructure;
+
+namespace Nota.SmokeTest;
+
+internal static class MidiFanInTests
+{
+    private const string Port = "fanin";
+    private static void Tick(NotaEngine e)
+    {
+        var buffer = new float[512];
+        for (int i = 0; i < 4; ++i) { e.RenderOffline(buffer, 256, 48000); e.Poll(); }
+    }
+    private static float Peak(NotaEngine e, double beats)
+    {
+        var buffer = new float[512]; float peak = 0;
+        for (int n = 0; n < beats * 24000; n += 256)
+        {
+            e.RenderOffline(buffer, 256, 48000);
+            foreach (float value in buffer) peak = Math.Max(peak, Math.Abs(value));
+        }
+        return peak;
+    }
+    private static NotaEngine Setup(out int a, out int b, out int destination)
+    {
+        var e = new NotaEngine(); e.SetBpm(120); e.SetMetronome(false);
+        a = e.AddInstrumentTrack(); b = e.AddInstrumentTrack();
+        e.SetTrackBuiltinInstrument(a, 0); e.SetTrackBuiltinInstrument(b, 0);
+        e.SetTrackMute(a, true); e.SetTrackMute(b, true);
+        e.MidiTestPortAdd(Port); destination = e.AddExternalMidiTrack();
+        e.SetExternalMidi(destination, "test:" + Port, 3);
+        e.SetTrackMidiSources(destination, [a, b]); Tick(e); Read(e);
+        return e;
+    }
+    private static byte[][] Read(NotaEngine e) => e.MidiTestOutputRead(Port).Select(x => x.Bytes).ToArray();
+    private static bool On(byte[] b, int pitch) => b.Length == 3 && (b[0] & 0xf0) == 0x90 && b[1] == pitch && b[2] > 0;
+    private static bool Off(byte[] b, int pitch) => b.Length == 3 && b[1] == pitch
+        && ((b[0] & 0xf0) == 0x80 || (b[0] & 0xf0) == 0x90 && b[2] == 0);
+    private static bool Cc(byte[] b, int ctl, int value) => b.Length == 3 && (b[0] & 0xf0) == 0xb0 && b[1] == ctl && b[2] == value;
+
+    public static IEnumerable<(bool, string)> Run()
+    {
+        using (var e = new NotaEngine())
+        {
+            e.SetBpm(120); e.SetMetronome(false);
+            int a = e.AddInstrumentTrack(), b = e.AddInstrumentTrack(), d = e.AddInstrumentTrack();
+            foreach (int track in new[] { a, b, d }) e.SetTrackBuiltinInstrument(track, 0);
+            e.SetTrackMute(a, true); e.SetTrackMute(b, true); e.SetTrackMidiSources(d, [a, b]);
+            e.SendTrackController(a, 64, 1); e.TrackNoteOn(b, 60, 0.8f); Peak(e, 0.5);
+            e.TrackNoteOff(b, 60); Peak(e, 0.5); float sustained = Peak(e, 0.25);
+            e.SetTrackMidiSources(d, [b]); Peak(e, 2); float released = Peak(e, 0.25);
+            yield return (sustained > 0.01f && released < 1e-4f,
+                $"one source's sustain audibly holds another source's released note and disconnecting the pedal owner ends it ({sustained:F3} → {released:G2})");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            e.TrackNoteOn(a, 60, 0.8f); e.TrackNoteOn(b, 64, 0.7f); Tick(e);
+            var starts = Read(e);
+            yield return (starts.Count(x => On(x, 60)) == 1 && starts.Count(x => On(x, 64)) == 1
+                && starts.All(x => (x[0] & 15) == 2), "both muted internal sources reach the External MIDI receiver on its actual channel");
+            e.SetTrackMidiSources(d, [b, a]); Tick(e);
+            yield return (!Read(e).Any(x => Off(x, 60) || Off(x, 64) || On(x, 60) || On(x, 64)),
+                "reordering a MIDI source list preserves held ownership without releases or retriggers");
+            e.SetTrackMidiSources(d, [b]); Tick(e);
+            var removed = Read(e);
+            yield return (removed.Count(x => Off(x, 60)) == 1 && !removed.Any(x => Off(x, 64)),
+                "disconnecting one source releases only its distinct held note");
+            e.TrackNoteOff(b, 64); Tick(e);
+            yield return (Read(e).Count(x => Off(x, 64)) == 1, "the remaining source still releases its own note");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            e.TrackNoteOn(a, 60, 0.8f); e.TrackNoteOn(b, 60, 0.7f); Tick(e);
+            yield return (Read(e).Count(x => On(x, 60)) == 2, "same-pitch fan-in retains both source note-ons and their articulation");
+            e.TrackNoteOff(a, 60); Tick(e);
+            yield return (!Read(e).Any(x => Off(x, 60)), "one source key-up cannot cut another source's same-pitch hold");
+            e.SetTrackMidiSources(d, []); Tick(e);
+            yield return (Read(e).Count(x => Off(x, 60)) == 2, "removing the final owner closes every emitted same-pitch voice");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            e.SetTrackMidiSources(d, []); e.TrackNoteOn(d, 60, 0.9f); Tick(e); Read(e);
+            e.SetTrackMidiSources(d, [a, b]); e.TrackNoteOn(a, 60, 0.8f); Tick(e); Read(e);
+            e.SetTrackMidiSources(d, []); Tick(e);
+            yield return (!Read(e).Any(x => Off(x, 60)), "a local key held before adding routes survives their removal");
+            e.TrackNoteOff(d, 60); Tick(e);
+            yield return (Read(e).Count(x => Off(x, 60)) == 2, "the preexisting local owner releases every remaining voice after fan-in disconnect");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            e.SetTrackMidiSources(d, []); e.TrackNoteOn(b, 67, 0.65f); Tick(e); Read(e);
+            e.SetTrackMidiSources(d, [b]); Tick(e);
+            var chased = Read(e);
+            yield return (chased.Count(x => On(x, 67)) == 1 && chased.Single(x => On(x, 67))[2] is >= 81 and <= 84,
+                "a newly connected source chases an already-held post-FX key at its velocity");
+            e.TrackNoteOff(b, 67); Tick(e);
+            yield return (Read(e).Count(x => Off(x, 67)) == 1, "a chased key ends with its source's later release");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            e.SendTrackController(a, 64, 1); Tick(e);
+            yield return (Read(e).Count(x => Cc(x, 64, 127)) == 1, "a source pedal reaches the shared sustain wire once");
+            e.SendTrackController(b, 64, 1); Tick(e);
+            yield return (!Read(e).Any(x => x.Length == 3 && (x[0] & 0xf0) == 0xb0 && x[1] == 64),
+                "a second pedal owner does not duplicate effective sustain-down");
+            e.SendTrackController(a, 64, 0); Tick(e);
+            yield return (!Read(e).Any(x => Cc(x, 64, 0)), "one pedal release keeps another source's sustain active");
+            e.SetTrackMidiSources(d, [a]); Tick(e);
+            yield return (Read(e).Count(x => Cc(x, 64, 0)) == 1, "disconnecting the final pedal owner releases shared sustain");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            e.SendTrackController(a, 1, 0.25f); Tick(e); Read(e);
+            e.SendTrackController(b, 1, 0.75f); Tick(e);
+            yield return (Read(e).Any(x => Cc(x, 1, 95)), "the later source controller value reaches the merged instrument");
+            e.SetTrackMidiSources(d, [a]); Tick(e);
+            yield return (Read(e).Any(x => Cc(x, 1, 32)), "removing the last controller writer restores the surviving source value");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            int clip = e.AddMidiClip(a, 0, 8);
+            e.SetMidiClipController(a, clip, 64, [new AutomationPoint(0, 1)]);
+            e.Seek(0); e.Play(); Tick(e); bool down = Read(e).Any(x => Cc(x, 64, 127));
+            e.StopTransport(); Tick(e); Read(e);
+            e.SetTrackMidiSources(d, [b]); Tick(e); Read(e);
+            e.SetTrackMidiSources(d, [a, b]); Tick(e);
+            yield return (down && !Read(e).Any(x => Cc(x, 64, 127)),
+                "reconnecting after transport stop cannot chase a stopped clip's old pedal-down");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            int other = e.AddExternalMidiTrack(); e.SetExternalMidi(other, "test:" + Port, 5);
+            e.SetTrackMidiSources(other, [a, b]); Tick(e); Read(e);
+            e.TrackNoteOn(a, 60, 0.8f); Tick(e); var on = Read(e);
+            e.SetTrackMidiSources(d, []); Tick(e); var disconnect = Read(e);
+            e.TrackNoteOff(a, 60); Tick(e); var off = Read(e);
+            yield return (on.Count(x => On(x, 60)) == 2 && on.Where(x => On(x, 60)).Select(x => x[0] & 15).Order().SequenceEqual(new[] { 2, 4 })
+                && disconnect.Count(x => Off(x, 60)) == 1 && disconnect.Any(x => Off(x, 60) && (x[0] & 15) == 2)
+                && off.Count(x => Off(x, 60)) == 1 && off.Any(x => Off(x, 60) && (x[0] & 15) == 4),
+                "fan-out receiver ownership is independent: disconnecting one receiver never releases the other");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            e.TrackNoteOn(a, 60, 0.8f); e.TrackNoteOn(b, 64, 0.8f); Tick(e); Read(e); e.ClearUndoHistory();
+            e.SetTrackMidiSources(d, [b]); Tick(e); Read(e);
+            bool undo = e.Undo(); Tick(e); var restored = Read(e);
+            bool redo = e.Redo(); Tick(e); var removed = Read(e);
+            yield return (undo && redo && restored.Count(x => On(x, 60)) == 1 && !restored.Any(x => Off(x, 64) || On(x, 64))
+                && removed.Count(x => Off(x, 60)) == 1 && !removed.Any(x => Off(x, 64) || On(x, 64)),
+                "MIDI route undo/redo chases and releases the changed owner without disturbing the held surviving source");
+        }
+    }
+}

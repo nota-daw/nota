@@ -20,6 +20,7 @@
 #include "media/Warp.h"
 #include "audio_io/AudioInput.h" // kMaxInputChannels
 #include "engine/MidiInputFilter.h"
+#include "engine/MidiFanIn.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -294,6 +295,11 @@ class Track {
     // Shared by every version of the track (edits, undo) and with no other track, so it
     // follows the track whatever happens to its instrument. Audio thread only.
     struct LiveHeld {
+        MidiFanIn fanIn;
+        std::array<float, kCtlCount> outputControl{}, outputControlStart{};
+        std::array<bool, kCtlCount> outputControlSeen{}, outputControlStartSeen{};
+        bool outputHasControls = false;
+        std::array<float, 128> outputVelocity{}, outputVelocityStart{};
         uint64_t bits[2] = {0, 0};
         // Where each held note came from (its off must too): up to four inputs per pitch (two
         // keyboards on one key sound one note, ended by the last to let go — specs/115).
@@ -303,13 +309,12 @@ class Track {
         uint32_t inputGen = 0; // the track's input generation the owners were last checked against
         bool release = false;
         int64_t tailQuiet = -1; // see tailQuiet() above
-        // The notes MIDI In (the track it takes MIDI from, routedFrom) started on this track's
-        // instrument and hasn't ended yet (#504). When MIDI In changes or its track is gone,
-        // the note-offs would never arrive, so the render ends these notes itself.
-        uint64_t routedBits[2] = {0, 0};
-        int32_t routedFrom = -1;
+        // Which instrument owns the receiver's delivered MIDI books. Structural
+        // rack forks keep this uid; replacing the instrument starts fresh.
         uint64_t routedInstUid = 0; // the instrument those notes sound on (Instrument::uid)
-        void forgetRouted() { routedBits[0] = routedBits[1] = 0; } // the voices were ended elsewhere
+        void forgetRouted() {
+            fanIn.clear(); // the voices were ended elsewhere
+        }
         MidiKeyNotes midiKey; // post-MIDI-FX, shared across edits to the track
         bool midiKeyArrangement = false;
     };

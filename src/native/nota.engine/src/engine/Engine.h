@@ -1698,6 +1698,8 @@ class Engine {
     // Pre-pass: fill rs_->blockMidi/blockMidiN for every non-session instrument track.
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
+    void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn,
+        double blockStart, double spb, bool playing);
     // Hand a MIDI-keyed device its source track's notes for this block (from rs_->blockMidi).
     void feedMidiKey(Graph* g, Device& d, int32_t srcTrackId);
     // Sidechain / MIDI key for a device and, for a rack, its chain children (specs/044).
@@ -2874,14 +2876,9 @@ class Engine {
     // the ones addressed to it, then the release of what it was sounding if it was disarmed
     // and no longer takes live input. Returns the new count.
     int liveNotesFor(const Track& t, bool untargeted, bool targeted, bool stillTakes, MidiEv* evs, int n);
-    // The note-offs of the notes a track's MIDI In started and can no longer end (#504),
-    // appended to evs (as many as fit); clears those it appended. Returns the new count.
-    static int releaseRouted(Track::LiveHeld& held, MidiEv* evs, int n);
     // Whether a live event reaches track t (armed / audition, or addressed to it).
     bool takesLiveEvent(const Track& t, const MidiEvent& e) const;
     bool passesMidiInput(const Track& t, const MidiEvent& e) const;
-    // Apply the live expression that reaches `t` (and its MIDI source track) to `inst`.
-    void applyLiveExpression(Graph* g, const Track& t, Instrument& inst) const;
     std::atomic<int32_t> auditionTrackId_{-1}; // live notes also play this track (pad audition)
     // Currently-held live-input pitches (computer keyboard + MIDI), independent of track
     // routing, so the piano roll can highlight the key you're pressing. 128 bits, set/cleared

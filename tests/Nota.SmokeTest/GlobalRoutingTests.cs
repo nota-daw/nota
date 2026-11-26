@@ -91,6 +91,7 @@ internal static class GlobalRoutingTests
         foreach (var result in SendConnections()) yield return result;
         foreach (var result in FeedbackHistory()) yield return result;
         foreach (var result in StructuralRouting()) yield return result;
+        foreach (var result in MidiFanInTests.Run()) yield return result;
         foreach (var result in AudioRendering()) yield return result;
         using var identities = new NotaEngine();
         int original = identities.AddAudioTrack();

@@ -1191,8 +1191,10 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     }
     // Ensure every track has a session slot per scene (M5). Only grows freshly
     // added tracks (already-sized tracks are a no-op), so no race with audio.
-    for (auto& t : g->tracks)
+    for (auto& t : g->tracks) {
         if (static_cast<int32_t>(t->sessionSlots.size()) < g->sceneCount) t->sessionSlots.resize(g->sceneCount);
+        if (t->midiSourceCount() > 0) t->liveHeld->fanIn.prepare();
+    }
     // Articulation timelines (specs/085) follow each clip's notes and its track's table. The same
     // rule as the take joins above: a track the playing graph shares is the audio thread's and
     // already current; one an edit just cloned is settled in place; a restored one (undo, redo,

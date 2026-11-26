@@ -1808,36 +1808,6 @@ bool Engine::passesMidiInput(const Track& t, const MidiEvent& e) const {
     return t.id() == auditionTrackId_.load(std::memory_order_relaxed) || t.acceptsMidiFrom(e.source, e.channel);
 }
 
-// The note-offs of the notes MIDI In started on a track and no longer ends (#504), appended to
-// evs at the block start; the note-ons of a new route at the same offset sort after them.
-int Engine::releaseRouted(Track::LiveHeld& held, MidiEv* evs, int n) {
-    for (int h = 0; h < 2; ++h) {
-        uint64_t& bits = held.routedBits[h];
-        while (bits && n < 1024) { // a full buffer keeps the rest for the next block
-            evs[n++] = {0, false, h * 64 + std::countr_zero(bits), 0.0f};
-            bits &= bits - 1;
-        }
-    }
-    return n;
-}
-
-// Live expression bypasses the MIDI FX chain (it is keyed by the pitch the player holds) and
-// reaches an instrument the way live notes do: through its own track, or through the track
-// it takes its MIDI from.
-void Engine::applyLiveExpression(Graph* g, const Track& t, Instrument& inst) const {
-    const Track* src = nullptr;
-    if (g && t.midiFromTrackId() >= 0)
-        for (const auto& p : g->tracks)
-            if (p && p.get() != &t && p->type() == TrackType::Instrument && p->id() == t.midiFromTrackId()) {
-                src = p.get();
-                break;
-            }
-    for (int i = 0; i < liveExprCount_; ++i) {
-        const MidiEvent& e = liveExpr_[i];
-        if (takesLiveEvent(t, e) || (src && takesLiveEvent(*src, e))) deliverExpr(inst, e.pitch, e.expr, e.velocity);
-    }
-}
-
 // A track's own MIDI *output* for this block: its clips + live input, drum-rack swing, then
 // its own MIDI FX chain. This is what feeds the track's instrument and, via routing, any
 // destination it forwards to — so the FX (arp etc.) run exactly once per block.
@@ -1919,11 +1889,11 @@ void Engine::computeBlockMidi(
         }
         return;
     }
-    const bool keepHeld = heldMidiKeysRead(); // a Nota Color somewhere reads held notes
     for (size_t i = 0; i < nt; ++i) {
         rs_->blockMidiN[i] = 0;
         rs_->blockExprN[i] = 0;
         Track& t = *g->tracks[i];
+        auto& output = *t.liveHeld;
         auto& held = t.liveHeld->midiKey;
         const bool timeline = playing && arrangementActive;
         if (t.liveHeld->midiKeyArrangement && !timeline) held = {};
@@ -1935,6 +1905,11 @@ void Engine::computeBlockMidi(
             if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
             continue;
         }
+        if (output.outputHasControls) {
+            output.outputControlStart = output.outputControl;
+            output.outputControlStartSeen = output.outputControlSeen;
+        }
+        if (held.mask) output.outputVelocityStart = output.outputVelocity;
         auto& buf = rs_->blockMidi[i];
         if (buf.size() < 1024) {
             rs_->blockMidiStart[i] = {};
@@ -1947,15 +1922,39 @@ void Engine::computeBlockMidi(
         }
         rs_->blockMidiN[i] = computeInstrumentMidi(
             t, buf.data(), frames, blockStart, spb, playing, arrangementActive, xbuf.data(), &rs_->blockExprN[i]);
-        // Frozen source audio is a recording and does not expose its former MIDI. With no device
-        // reading held notes (keepHeld) no books are kept. A zero mask means every count is zero,
-        // so the 260-byte clears run only when something was held.
-        if (!keepHeld || (t.frozen() && t.frozenBuf)) {
+        // Live expression joins the same source-owned wire once; forwarding it
+        // separately would bypass pedal ownership and duplicate routed CCs.
+        int& xn = rs_->blockExprN[i];
+        for (int k = 0; k < liveExprCount_ && xn < kMaxBlockExpr; ++k) {
+            const auto& e = liveExpr_[k];
+            if (takesLiveEvent(t, e)) xbuf[xn++] = {0, e.pitch, e.expr, e.velocity};
+        }
+        // Stable in-place ordering: no stable_sort temporary allocation on RT.
+        for (int k = 1; k < xn; ++k) {
+            const auto event = xbuf[k]; int at = k;
+            while (at > 0 && xbuf[at - 1].off > event.off) { xbuf[at] = xbuf[at - 1]; --at; }
+            xbuf[at] = event;
+        }
+        for (int k = 0; k < xn; ++k) {
+            const int ctl = xbuf[k].dim - kCtlDimBase;
+            if (ctl >= 0 && ctl < kCtlCount) {
+                output.outputControl[ctl] = xbuf[k].value; output.outputControlSeen[ctl] = true;
+                output.outputHasControls = true;
+            }
+        }
+        // Keep the source's own post-FX held state even before a route is added,
+        // so a new connection can chase keys already down without re-running FX.
+        if (t.frozen() && t.frozenBuf) {
+            rs_->blockMidiN[i] = xn = 0;
             if (held.mask) held = {};
             if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
         } else {
             if (held.mask || rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = held;
-            for (int k = 0; k < rs_->blockMidiN[i]; ++k) held.apply(buf[k]);
+            for (int k = 0; k < rs_->blockMidiN[i]; ++k) {
+                held.apply(buf[k]);
+                if (buf[k].on && buf[k].pitch >= 0 && buf[k].pitch < 128)
+                    output.outputVelocity[buf[k].pitch] = buf[k].vel;
+            }
         }
     }
 }
@@ -1980,6 +1979,110 @@ void Engine::feedMidiKey(Graph* g, Device& d, int32_t srcTrackId) {
 // precomputed MIDI: the track's own post-FX output plus the post-FX output of any track routing
 // its MIDI here (so a source's arp/MIDI-FX drive this instrument too). Fader/pan and the device
 // chain are applied by the caller (processBlock).
+void Engine::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn,
+    double blockStart, double spb, bool playing) {
+    auto& live = *t.liveHeld;
+    auto& merge = live.fanIn;
+    if (live.routedInstUid != t.instrument->uid()) {
+        merge.clear(); live.routedInstUid = t.instrument->uid();
+    }
+    merge.setMerged(t.midiSourceCount() > 0);
+    int32_t at = 0;
+    float duration = 0;
+    auto note = [&](int p, bool on, float value) {
+        if (n >= 1024) return false;
+        evs[n++] = {at, on, p, value, on ? duration : 0}; return true;
+    };
+    auto control = [&](int c, float value) {
+        if (xn >= kMaxBlockExpr) return false;
+        xev[xn++] = {at, -1, kCtlDimBase + c, value}; return true;
+    };
+    merge.drain(note, control);
+    auto* books = merge.sources();
+    const size_t nt = std::min(g->tracks.size(), rs_->blockMidiN.size());
+    // A snapshot may remove/reorder sources or restore an older list. Reconcile
+    // by stable track identity, without touching another source's held pitches.
+    if (books) for (auto& owner : books->owners) if (owner.track >= 0) {
+        bool found = false;
+        if (t.hasMidiSource(owner.track)) for (size_t j = 0; j < nt; ++j) {
+            const auto& source = *g->tracks[j];
+            if (source.id() == owner.track && source.routingIdentity() == owner.identity
+                && source.type() == TrackType::Instrument && !(source.frozen() && source.frozenBuf)) { found = true; break; }
+        }
+        if (!found) merge.remove(owner, note, control);
+    }
+    struct Stream { size_t track; int note = 0, expression = 0; MidiFanIn::Owner* owner; };
+    Stream streams[Track::kMaxMidiSources + 1];
+    int count = 0;
+    const int recLane = t.midiSourceCount() > 0 ? midiLaneOfRt(t.id()) : -1;
+    const bool capture = recLane >= 0 && (playing || countInActive_) && spb > 0;
+    for (size_t j = 0; j < nt && count < Track::kMaxMidiSources + 1; ++j) {
+        const auto& source = *g->tracks[j];
+        const bool self = &source == &t;
+        if (!self && (!books || !t.hasMidiSource(source.id()) || source.type() != TrackType::Instrument
+                || (source.frozen() && source.frozenBuf))) continue;
+        auto* owner = &merge.local;
+        if (!self) {
+            owner = nullptr;
+            for (auto& book : books->owners)
+                if (book.track == source.id() && book.identity == source.routingIdentity()) { owner = &book; break; }
+            if (!owner) {
+                for (auto& book : books->owners) if (book.track < 0) { owner = &book; break; }
+                if (!owner) continue; // checked authoring caps sources at 256
+                owner->track = source.id(); owner->identity = source.routingIdentity();
+                const auto& start = rs_->blockMidiStart[j];
+                for (int p = 0; p < 128; ++p) for (uint16_t k = 0; k < start.held[p] && n < 1024; ++k)
+                    merge.note(*owner, p, true, source.liveHeld->outputVelocityStart[p], note);
+                for (int c = 0; c < kCtlCount; ++c) if (source.liveHeld->outputControlStartSeen[c])
+                    merge.control(*owner, c, source.liveHeld->outputControlStart[c], control);
+            }
+            if (t.armed()) trackRoutedDown(t.id(), rs_->blockMidi[j].data(), rs_->blockMidiN[j], blockStart, spb, playing || countInActive_);
+            if (capture) {
+                captureRoutedNotes(recLane, rs_->blockMidi[j].data(), rs_->blockMidiN[j], blockStart, spb, countInClockOffset());
+                for (int k = 0; k < rs_->blockExprN[j]; ++k) {
+                    const auto& x = rs_->blockExpr[j][k];
+                    if (x.dim < kCtlDimBase) continue;
+                    RecordedCtl rc{x.dim - kCtlDimBase, (blockStart + x.off) / spb + countInClockOffset(), x.value, recordPass_};
+                    rc.lane = recLane; pushRecordedCtl(rc);
+                }
+            }
+        }
+        streams[count++] = {j, 0, 0, owner};
+    }
+    // Merge by sample time, not track-list order. Note-offs precede note-ons,
+    // followed by expressions at a tie. Every source's FX ran once in pre-pass.
+    for (;;) {
+        int best = -1, offset = INT32_MAX, priority = INT32_MAX;
+        bool expression = false;
+        for (int i = 0; i < count; ++i) {
+            const auto& s = streams[i];
+            if (s.note < rs_->blockMidiN[s.track]) {
+                const auto& e = rs_->blockMidi[s.track][s.note];
+                const int order = e.on ? 1 : 0;
+                if (e.off < offset || (e.off == offset && order < priority)) {
+                    best = i; offset = e.off; priority = order; expression = false;
+                }
+            }
+            if (s.expression < rs_->blockExprN[s.track]) {
+                const auto& e = rs_->blockExpr[s.track][s.expression];
+                if (e.off < offset) { best = i; offset = e.off; priority = 2; expression = true; }
+            }
+        }
+        if (best < 0) break;
+        auto& stream = streams[best]; at = offset;
+        if (expression) {
+            const auto& e = rs_->blockExpr[stream.track][stream.expression++];
+            if (e.dim >= kCtlDimBase) merge.control(*stream.owner, e.dim - kCtlDimBase, e.value, control);
+            else if (xn < kMaxBlockExpr) xev[xn++] = e;
+        } else {
+            const auto& e = rs_->blockMidi[stream.track][stream.note++];
+            duration = e.dur;
+            merge.note(*stream.owner, e.pitch, e.on, e.vel, note);
+        }
+    }
+    if (t.instrument->bypassed()) merge.clear();
+}
+
 void Engine::renderInstrumentRaw(
     Graph* g, Track& t, float* dst, int32_t frames, double blockStart, double spb, bool playing) {
     for (int32_t i = 0; i < frames * 2; ++i) dst[i] = 0.0f;
@@ -1992,98 +2095,20 @@ void Engine::renderInstrumentRaw(
     ExprEv xev[kMaxBlockExpr];
     int xn = 0;
     if (g) {
-        const int32_t srcId = t.midiFromTrackId(); // "MIDI In": the track we receive from (-1 = none)
-        // Recording the destination prints the routed MIDI into its take (arm the destination).
-        const int32_t recLane = srcId >= 0 ? midiLaneOfRt(t.id()) : -1; // its MIDI take lane (specs/086)
-        const bool captureRouted = recLane >= 0 && (playing || countInActive_) && spb > 0.0;
-        // MIDI In changed since the last render (#504): the notes the old route started end
-        // here, since their note-offs now go nowhere. A route switched away and back between
-        // two renders changed nothing, so its notes end with their own note-offs.
-        Track::LiveHeld* held = t.liveHeld.get();
-        // A replaced instrument never heard the old one's notes: forget them, not release them.
-        // Its uid tells a replacement from an edit: an edit that forks the object (a rack chain
-        // renamed) keeps the uid and the voices, so its notes are still the route's to end.
-        if (held && held->routedInstUid != inst->uid()) {
-            held->forgetRouted();
-            held->routedInstUid = inst->uid();
-        }
-        if (held && held->routedFrom != srcId) {
-            n = releaseRouted(*held, evs, n);
-            held->routedFrom = srcId;
-        }
-        bool srcFound = false;
-        // Per pitch: the offset of the latest event that sets or clears its routed bit, valid
-        // where `decided` has its bit. Only a track with a route or saved routed notes tracks
-        // anything, so the others pay nothing per block.
-        const bool trackRouted = held && (srcId >= 0 || (held->routedBits[0] | held->routedBits[1]) != 0);
-        uint64_t decided[2] = {0, 0};
-        int32_t decidedAt[128];
-        bool decidedSet[128];
-        const size_t nt = std::min(g->tracks.size(), rs_->blockMidiN.size());
-        for (size_t j = 0; j < nt; ++j) {
-            Track* p = g->tracks[j].get();
-            if (!p) continue;
-            const bool self = (p == &t);
-            // Destination reads its source's post-FX output. A muted source still forwards MIDI:
-            // its own render is skipped, but its buffer was computed in the pre-pass.
-            const bool routed = !self && srcId >= 0 && p->type() == TrackType::Instrument && p->id() == srcId;
-            if (!self && !routed) continue;
-            const int m = rs_->blockMidiN[j];
-            const MidiEv* srcEvs = rs_->blockMidi[j].data();
-            if (routed) srcFound = true;
-            // The route's notes are tracked as delivered: an event the full buffer drops never
-            // reached the instrument, so it must not change what the route is holding (#504).
-            // A note-on of the track's own (a clip, a key played on it) takes its pitch over:
-            // its own note-off ends that pitch, and a later switch must not cut it, whatever
-            // happened to the instrument meanwhile (replaced, a rack chain swapped). The latest
-            // event per pitch decides, by time and not by track order (applied after the loop).
-            for (int k = 0; k < m && n < 1024; ++k) {
-                evs[n++] = srcEvs[k];
-                const int pitch = srcEvs[k].pitch;
-                if (!trackRouted || pitch < 0 || pitch >= 128) continue;
-                if (!routed && !srcEvs[k].on) continue; // an own note-off changes nothing
-                const uint64_t bit = 1ull << (pitch & 63);
-                if ((decided[pitch >> 6] & bit) && srcEvs[k].off < decidedAt[pitch]) continue;
-                decided[pitch >> 6] |= bit;
-                decidedAt[pitch] = srcEvs[k].off;
-                decidedSet[pitch] = routed && srcEvs[k].on;
-            }
-            if (j < rs_->blockExprN.size())
-                for (int k = 0; k < rs_->blockExprN[j] && xn < kMaxBlockExpr; ++k) xev[xn++] = rs_->blockExpr[j][k];
-            if (routed && t.armed()) trackRoutedDown(t.id(), srcEvs, m, blockStart, spb, playing || countInActive_);
-            if (routed && captureRouted) {
-                captureRoutedNotes(recLane, srcEvs, m, blockStart, spb, countInClockOffset());
-                // The source's controllers (its clips' curves) print into the take too.
-                if (j < rs_->blockExprN.size())
-                    for (int k = 0; k < rs_->blockExprN[j]; ++k) {
-                        const ExprEv& x = rs_->blockExpr[j][k];
-                        if (x.dim < kCtlDimBase) continue;
-                        RecordedCtl rc{x.dim - kCtlDimBase, (blockStart + x.off) / spb + countInClockOffset(),
-                            x.value, recordPass_};
-                        rc.lane = recLane; // this destination's clip, as its notes (specs/086)
-                        pushRecordedCtl(rc);
-                    }
-            }
-        }
-        for (int h = 0; h < 2; ++h)
-            for (uint64_t bits = decided[h]; bits; bits &= bits - 1) {
-                const int pitch = h * 64 + std::countr_zero(bits);
-                const uint64_t bit = 1ull << (pitch & 63);
-                if (decidedSet[pitch]) held->routedBits[h] |= bit;
-                else held->routedBits[h] &= ~bit;
-            }
-        // MIDI In names a track that is gone (deleted): its notes end too (#504).
-        if (held && srcId >= 0 && !srcFound) n = releaseRouted(*held, evs, n);
-        // A switched-off instrument drops this block's events (playEvents), so nothing the route
-        // started is sounding on it: forget those notes rather than release them later (#504).
-        if (held && inst->bypassed()) held->forgetRouted();
+        gatherMergedMidi(g, t, evs, n, xev, xn, blockStart, spb, playing);
     } else {
         n = computeInstrumentMidi(t, evs, frames, blockStart, spb, playing,
             arrangementActive_.load(std::memory_order_relaxed), xev, &xn); // fallback: no graph
     }
 
     std::sort(evs, evs + n, midiEvLess);
-    std::stable_sort(xev, xev + xn, [](const ExprEv& a, const ExprEv& b) { return a.off < b.off; });
+    // The graph merger already emits time-ordered expressions. The detached
+    // fallback also sorts in place without allocating a stable_sort buffer.
+    if (!g) for (int k = 1; k < xn; ++k) {
+        const auto event = xev[k]; int at = k;
+        while (at > 0 && xev[at - 1].off > event.off) { xev[at] = xev[at - 1]; --at; }
+        xev[at] = event;
+    }
 
     // Articulation MIDI (specs/085): the track's own arrangement clips, past its MIDI FX, only to an
     // instrument that takes it. A stack array like the notes' (AR-6); overflow is dropped, never grown.
@@ -2106,7 +2131,10 @@ void Engine::renderInstrumentRaw(
         an = scheduleArticulations(t.midiClips, *t.articulationTable, ab, aev, kMaxBlockArt);
     }
     playEvents(*inst, dst, frames, evs, n, xev, xn, aev, an, spb > 0.0 ? blockStart / spb : 0.0, spb, playing, [&] {
-        if (liveExprCount_ > 0) applyLiveExpression(g, t, *inst);
+        if (!g) for (int k = 0; k < liveExprCount_; ++k) {
+            const auto& e = liveExpr_[k];
+            if (takesLiveEvent(t, e)) deliverExpr(*inst, e.pitch, e.expr, e.velocity);
+        }
     });
 
     // MIDI clip volume envelope (M9 follow-up): scale the instrument output per
@@ -2656,6 +2684,9 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
             for (auto& tptr : g->tracks)
                 if (tptr->instrument && !sessionActiveOf(*tptr)) {
                     tptr->liveHeld->midiKey = {};
+                    tptr->liveHeld->outputControlSeen.fill(false);
+                    tptr->liveHeld->outputControlStartSeen.fill(false);
+                    tptr->liveHeld->outputHasControls = false;
                     tptr->instrument->allNotesOff();
                     if (tptr->liveHeld) tptr->liveHeld->forgetRouted(); // #504
                     releaseHeldControllers(*tptr->instrument); // a clip's pedal / wheel (specs/020)
