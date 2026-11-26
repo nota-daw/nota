@@ -1472,6 +1472,9 @@ class Engine {
     bool monitorSharedClockSelfTest();
     // MIDI routing: forward an instrument track's MIDI to another instrument track (-1 = off).
     void setTrackMidiSource(int32_t trackId, int32_t sourceTrackId);
+    bool setTrackMidiSources(int32_t trackId, const std::vector<int32_t>& sources);
+    int32_t trackMidiSourceCount(int32_t trackId) const;
+    int32_t trackMidiSourceAt(int32_t trackId, int32_t index) const;
     int32_t trackMidiSource(int32_t trackId) const;
     // Track-level MIDI playback offset (ms, negative = earlier). Not destructive: note positions
     // are unchanged; the scheduler shifts them. Clamped to +-2000 ms.

@@ -710,6 +710,20 @@ public sealed partial class NotaEngine
     public ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot)
     { ThrowIfDisposed(); return NativeMethods.RoutingObjectId(_handle, trackId, rackAddress, chain, kind, slot); }
 
+    public bool SetTrackMidiSources(int trackId, int[] sourceTrackIds)
+    {
+        ThrowIfDisposed(); ArgumentNullException.ThrowIfNull(sourceTrackIds);
+        return NativeMethods.SetTrackMidiSources(_handle, trackId, sourceTrackIds, sourceTrackIds.Length) == NativeMethods.NotaResult.Ok;
+    }
+    public int[] GetTrackMidiSources(int trackId)
+    {
+        ThrowIfDisposed();
+        int count = NativeMethods.TrackMidiSourceCount(_handle, trackId);
+        var ids = new int[count];
+        for (int i = 0; i < count; i++) ids[i] = NativeMethods.TrackMidiSourceAt(_handle, trackId, i);
+        return ids;
+    }
+
     /// <summary>Sets an instrument track's MIDI input source (receive that track's MIDI; -1 = off).</summary>
     public void SetTrackMidiSource(int trackId, int sourceTrackId)
     { ThrowIfDisposed(); NativeMethods.TrackSetMidiSource(_handle, trackId, sourceTrackId); }

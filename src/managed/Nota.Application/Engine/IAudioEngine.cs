@@ -452,6 +452,11 @@ public interface IAudioEngine : IDisposable
     /// but are remapped through document addresses when saving/loading a layout.</summary>
     ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot);
     int GetTrackMidiSource(int trackId);
+    /// <summary>Internal post-MIDI-FX source tracks (not hardware input ports). The legacy
+    /// single-source setter replaces this list. Invalid/self/duplicate entries are rejected
+    /// without changing state; accepted edits are one undo step. Mutual links are one-hop only. Maximum 256 sources.</summary>
+    bool SetTrackMidiSources(int trackId, int[] sourceTrackIds);
+    int[] GetTrackMidiSources(int trackId);
     /// <summary>Track-level MIDI playback offset in ms (negative = notes play earlier). Playback only:
     /// the notes in the clips do not move. Clamped to ±2000 ms.</summary>
     void SetTrackMidiOffsetMs(int trackId, double ms);

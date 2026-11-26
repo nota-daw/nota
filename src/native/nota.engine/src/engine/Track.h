@@ -402,6 +402,26 @@ class Track {
     // this while rendering, so it's atomic. One hop only (not transitive).
     int32_t midiFromTrackId() const { return midiFromTrackId_.load(std::memory_order_relaxed); }
     void setMidiFromTrackId(int32_t id) { midiFromTrackId_.store(id, std::memory_order_relaxed); }
+    // Structural route data: only set on an unpublished authoring clone. The scalar remains
+    // the first source for legacy callers; rendering uses the full list for Global fan-in.
+    static constexpr int32_t kMaxMidiSources = 256;
+    int32_t midiSourceCount() const {
+        return midiSources_.empty() ? (midiFromTrackId() >= 0 ? 1 : 0) : static_cast<int32_t>(midiSources_.size());
+    }
+    int32_t midiSourceAt(int32_t index) const {
+        if (index < 0 || index >= midiSourceCount()) return -1;
+        return midiSources_.empty() ? midiFromTrackId() : midiSources_[index];
+    }
+    bool hasMidiSource(int32_t source) const {
+        if (source < 0) return false;
+        return midiSources_.empty() ? midiFromTrackId() == source
+            : std::find(midiSources_.begin(), midiSources_.end(), source) != midiSources_.end();
+    }
+    void setMidiSources(const std::vector<int32_t>& sources) {
+        midiSources_ = sources;
+        setMidiFromTrackId(sources.empty() ? -1 : sources.front());
+    }
+    void copyMidiSourcesFrom(const Track& from) { midiSources_ = from.midiSources_; }
 
     // MIDI input filter (specs/086, specs/115): every input on a set of channels, or a list of
     // ports each with its own channels (MidiInputFilter). Read by the audio thread; a change bumps
@@ -550,6 +570,7 @@ class Track {
     std::atomic<double> midiOffsetMs_{0.0};                             // track MIDI playback offset (ms)
     static_assert(std::atomic<double>::is_always_lock_free, "the audio thread reads midiOffsetMs_: it must not take a lock");
     std::atomic<int32_t> midiFromTrackId_{-1};                          // -1 off, >0 forward MIDI to this track id
+    std::vector<int32_t> midiSources_;
     AtomicMidiInputFilter midiIn_;                                      // MIDI input filter (specs/086, specs/115)
     std::atomic<uint32_t> midiInGen_{0};
     std::atomic<bool> frozen_{false};                                   // M7: play frozenBuf instead of the live chain

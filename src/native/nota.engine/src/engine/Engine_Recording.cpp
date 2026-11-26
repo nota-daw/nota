@@ -610,7 +610,7 @@ bool Engine::monitorSharedClockSelfTest() {
 
 void Engine::setTrackMidiSource(int32_t trackId, int32_t sourceTrackId) {
     if (sourceTrackId == trackId) sourceTrackId = -1; // no self-routing
-    if (auto t = findTrackAuthoring(trackId)) t->setMidiFromTrackId(sourceTrackId);
+    setTrackMidiSources(trackId, sourceTrackId >= 0 ? std::vector<int32_t>{sourceTrackId} : std::vector<int32_t>{});
 }
 // One undo step (specs/085, T051), like every other edit of a track: a new track with the offset,
 // published with the graph. The audio thread reads the new track's atomic; nothing is written to

@@ -1061,6 +1061,13 @@ if (args.Length >= 1 && args[0] == "--cancel-launch")
     Console.WriteLine(failures == 0 ? "CANCEL LAUNCH PASSED" : $"CANCEL LAUNCH FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--global-routing")
+{
+    Console.WriteLine("-- Global routing --");
+    foreach (var (ok, label) in GlobalRoutingTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "GLOBAL ROUTING PASSED" : $"GLOBAL ROUTING FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // MIDI In switched while a routed note is held alone (fast iteration): `--midi-source`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--midi-source")
 {
@@ -16364,6 +16371,7 @@ foreach (var (ok, label) in MultiInputRecordTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MultiInputSessionTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MidiInputFilterTests.Run()) Check(ok, label);
 Console.WriteLine("-- MIDI In switch --");
+foreach (var (ok, label) in GlobalRoutingTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MidiSourceSwitchTests.Run()) Check(ok, label);
 Console.WriteLine("-- MIDI routing --");
 foreach (var (ok, label) in MidiRoutingTests.Run()) Check(ok, label);

@@ -9,6 +9,12 @@ namespace Nota.Infrastructure;
 /// <remarks>Part of <see cref="NotaEngine"/>'s P/Invoke surface; see nota_engine.h.</remarks>
 internal static partial class NativeMethods
 {
+    [LibraryImport(Lib, EntryPoint = "nota_track_set_midi_sources")]
+    internal static partial NotaResult SetTrackMidiSources(IntPtr engine, int track, [In] int[] sources, int count);
+    [LibraryImport(Lib, EntryPoint = "nota_track_midi_source_count")]
+    internal static partial int TrackMidiSourceCount(IntPtr engine, int track);
+    [LibraryImport(Lib, EntryPoint = "nota_track_midi_source_at")]
+    internal static partial int TrackMidiSourceAt(IntPtr engine, int track, int index);
     [LibraryImport(Lib, EntryPoint = "nota_routing_object_id")]
     internal static partial ulong RoutingObjectId(IntPtr engine, int track, int rack, int chain, int kind, int slot);
 

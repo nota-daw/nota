@@ -1925,6 +1925,13 @@ NOTA_API void       nota_engine_set_monitor_input_test(NotaEngine* engine, doubl
  * (source_track_id = -1 turns it off). */
 NOTA_API NotaResult nota_track_set_midi_source(NotaEngine* engine, int32_t track_id, int32_t source_track_id);
 NOTA_API int32_t    nota_track_get_midi_source(NotaEngine* engine, int32_t track_id);
+// Internal post-MIDI-FX source list (up to 256), separate from hardware MIDI input ports.
+// Checked changes are one undo step. Duplicate, missing and incompatible/self sources
+// are rejected without changing routing or history. Mutual links retain one-hop semantics.
+// The legacy setter replaces this list.
+NOTA_API NotaResult nota_track_set_midi_sources(NotaEngine* engine, int32_t track_id, const int32_t* sources, int32_t count);
+NOTA_API int32_t nota_track_midi_source_count(const NotaEngine* engine, int32_t track_id);
+NOTA_API int32_t nota_track_midi_source_at(const NotaEngine* engine, int32_t track_id, int32_t index);
 /* Track-level MIDI playback offset in ms (negative = earlier). Non-destructive; clamped to +-2000. */
 NOTA_API NotaResult nota_track_set_midi_offset_ms(NotaEngine* engine, int32_t track_id, double ms);
 NOTA_API double     nota_track_get_midi_offset_ms(NotaEngine* engine, int32_t track_id);
