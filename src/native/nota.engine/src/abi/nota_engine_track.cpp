@@ -17,6 +17,10 @@
 
 extern "C" {
 
+uint64_t nota_routing_object_id(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot) {
+    return e ? CENG(e)->routingObjectId(track, rack, chain, kind, slot) : 0;
+}
+
 // ---- Tracks & clips -------------------------------------------------------
 
 int32_t nota_engine_add_audio_track(NotaEngine* e) {

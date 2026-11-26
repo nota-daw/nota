@@ -1326,6 +1326,11 @@ NOTA_API int32_t nota_track_instrument_kind(const NotaEngine* engine, int32_t tr
  * undo; a new, replaced, pasted or copied instrument has another. 0 = no instrument. Compare it,
  * don't decode it. */
 NOTA_API int64_t nota_track_instrument_id(const NotaEngine* engine, int32_t track_id);
+// Stable live identity for Global routing nodes. chain=-1 addresses the track; otherwise
+// rack_address uses RackDev addressing. kind: 0 instrument, 1 audio FX, 2 MIDI FX, 3 chain.
+// Missing/invalid objects return 0. UI persistence remaps these process-local ids on load.
+NOTA_API uint64_t nota_routing_object_id(const NotaEngine* engine, int32_t track_id,
+    int32_t rack_address, int32_t chain, int32_t kind, int32_t slot);
 /* 1 if the track's instrument responds to per-note expression (MPE), else 0. */
 NOTA_API int32_t nota_track_instrument_supports_mpe(const NotaEngine* engine, int32_t track_id);
 /* Built-in device kind (0=EQ,1=Comp,2=Reverb,3=Delay,4=Utility) or -1 for a

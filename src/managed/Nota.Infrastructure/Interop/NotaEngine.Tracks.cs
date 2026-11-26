@@ -706,6 +706,10 @@ public sealed partial class NotaEngine
     public void SetMonitorInputForTest(double sampleRate, int blockFrames)
     { ThrowIfDisposed(); NativeMethods.EngineSetMonitorInputTest(_handle, sampleRate, blockFrames); }
 
+    /// <inheritdoc/>
+    public ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot)
+    { ThrowIfDisposed(); return NativeMethods.RoutingObjectId(_handle, trackId, rackAddress, chain, kind, slot); }
+
     /// <summary>Sets an instrument track's MIDI input source (receive that track's MIDI; -1 = off).</summary>
     public void SetTrackMidiSource(int trackId, int sourceTrackId)
     { ThrowIfDisposed(); NativeMethods.TrackSetMidiSource(_handle, trackId, sourceTrackId); }

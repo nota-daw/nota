@@ -9,6 +9,9 @@ namespace Nota.Infrastructure;
 /// <remarks>Part of <see cref="NotaEngine"/>'s P/Invoke surface; see nota_engine.h.</remarks>
 internal static partial class NativeMethods
 {
+    [LibraryImport(Lib, EntryPoint = "nota_routing_object_id")]
+    internal static partial ulong RoutingObjectId(IntPtr engine, int track, int rack, int chain, int kind, int slot);
+
     [LibraryImport(Lib, EntryPoint = "nota_engine_add_audio_track")]
     internal static partial int AddAudioTrack(IntPtr engine);
 

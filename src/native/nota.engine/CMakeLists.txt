@@ -100,6 +100,7 @@ set(NOTA_ENGINE_SOURCES
     src/engine/Engine_PluginLoads.cpp
     src/engine/Engine_Rack.cpp
     src/engine/Engine_Recording.cpp
+    src/engine/Engine_Routing.cpp
     src/engine/Engine_Takes.cpp
     src/engine/Engine_TakeRetry.cpp
     src/engine/Engine_Render.cpp
