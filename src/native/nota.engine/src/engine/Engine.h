@@ -1695,7 +1695,9 @@ class Engine {
     // A track's own post-MIDI-FX events (gather + drum swing + its MIDI FX chain), run once.
     int computeInstrumentMidi(Track& t, MidiEv* evs, int32_t frames, double blockStart, double spb, bool playing,
         bool arrangementActive, ExprEv* xev = nullptr, int* xn = nullptr);
-    // Pre-pass: fill rs_->blockMidi/blockMidiN for every non-session instrument track.
+    int computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, double spb, ExprEv* xev, int& xn);
+    bool sessionMidiMonitoring(const Track& t) const;
+    // Pre-pass: fill rs_->blockMidi/blockMidiN for Arrangement and Session instruments.
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
     void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn,
@@ -1706,7 +1708,7 @@ class Engine {
     void feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames);
     void feedInstrumentKeys(Graph* g, Track& t, int32_t frames);
     void feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, int32_t frames);
-    void renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double spb);
+    void renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double spb, Graph* g = nullptr, double blockStart = 0);
     // Session P0 (audio thread): queue a follow action / Repeat retrigger before the launch
     // request applies, and after rendering advance the player + end a one-shot slot.
     void sessionPreApply(Track& t, double blockBeats);

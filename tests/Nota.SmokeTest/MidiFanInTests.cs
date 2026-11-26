@@ -13,6 +13,11 @@ internal static class MidiFanInTests
         var buffer = new float[512];
         for (int i = 0; i < 4; ++i) { e.RenderOffline(buffer, 256, 48000); e.Poll(); }
     }
+    private static void Advance(NotaEngine e, double beats)
+    {
+        var buffer = new float[512];
+        for (int i = 0; i < beats * 24000; i += 256) { e.RenderOffline(buffer, 256, 48000); e.Poll(); }
+    }
     private static float Peak(NotaEngine e, double beats)
     {
         var buffer = new float[512]; float peak = 0;
@@ -42,6 +47,7 @@ internal static class MidiFanInTests
 
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (var result in Session()) yield return result;
         using (var e = new NotaEngine())
         {
             e.SetBpm(120); e.SetMetronome(false);
@@ -150,6 +156,74 @@ internal static class MidiFanInTests
             yield return (undo && redo && restored.Count(x => On(x, 60)) == 1 && !restored.Any(x => Off(x, 64) || On(x, 64))
                 && removed.Count(x => Off(x, 60)) == 1 && !removed.Any(x => Off(x, 64) || On(x, 64)),
                 "MIDI route undo/redo chases and releases the changed owner without disturbing the held surviving source");
+        }
+        using (var e = Setup(out int a, out _, out int d))
+        {
+            e.SetTrackMidiSources(d, []); e.SendTrackController(a, 64, 1); e.TrackNoteOn(a, 60, 0.8f); Tick(e); Read(e);
+            e.SetTrackMidiSources(d, [a]); e.TrackNoteOff(a, 60); Tick(e); var messages = Read(e);
+            int down = Array.FindIndex(messages, x => Cc(x, 64, 127));
+            int on = Array.FindIndex(messages, x => On(x, 60)), off = Array.FindIndex(messages, x => Off(x, 60));
+            yield return (down >= 0 && down < on && on < off,
+                "connecting on the source key-up block chases its pedal before its balanced note-on/off, with no stuck onset");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            e.SetTrackMidiSources(d, [a]); e.SendTrackController(a, 64, 1); e.SendTrackController(b, 64, 1); Tick(e); Read(e);
+            e.SetTrackMidiSources(d, [b]); Tick(e);
+            yield return (!Read(e).Any(x => Cc(x, 64, 0)),
+                "atomic source replacement between held pedals never emits a transient sustain-up");
+        }
+    }
+
+    private static IEnumerable<(bool, string)> Session()
+    {
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            e.SetLaunchQuant(0);
+            foreach (var pair in new[] { (a, 60), (b, 64), (d, 72) })
+            {
+                e.AddSessionMidiClip(pair.Item1, 0, 8);
+                e.SetSessionNotes(pair.Item1, 0, [new NotaNote(pair.Item2, 0, 7, 0.8f)]);
+            }
+            e.MoveTrack(d, 0); e.Play(); e.LaunchSlot(a, 0); e.LaunchSlot(b, 0); e.LaunchSlot(d, 0);
+            Advance(e, 0.25); var started = Read(e);
+            yield return (new[] { 60, 64, 72 }.All(p => started.Count(x => On(x, p)) == 1),
+                "a Session receiver merges its own clip with both muted Session sources even when it renders before them");
+            e.StopSlot(d); Tick(e); var ownStopped = Read(e);
+            yield return (ownStopped.Count(x => Off(x, 72)) == 1 && !ownStopped.Any(x => Off(x, 60) || Off(x, 64)
+                || On(x, 60) || On(x, 64) || Cc(x, 123, 0) || Cc(x, 120, 0)),
+                "stopping the receiver's own Session clip preserves incoming held notes without flushing or retriggering them");
+            e.StopSlot(a); Tick(e); var sourceStopped = Read(e);
+            yield return (sourceStopped.Count(x => Off(x, 60)) == 1 && !sourceStopped.Any(x => Off(x, 64)),
+                "stopping one muted Session source releases its routed ownership and preserves another source");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            e.SetLaunchQuant(0);
+            e.AddSessionMidiClip(a, 0, 0.5); e.SetSessionNotes(a, 0, [new NotaNote(60, 0, 4, 0.8f)]);
+            e.TryGetSessionClipProps(a, 0, out var props); props.Loop = 0; e.SetSessionClipProps(a, 0, props);
+            e.AddSessionMidiClip(b, 0, 8); e.SetSessionNotes(b, 0, [new NotaNote(64, 0, 7, 0.8f)]);
+            e.Play(); e.LaunchSlot(a, 0); e.LaunchSlot(b, 0); Advance(e, 0.2); Read(e);
+            Advance(e, 0.6); var ended = Read(e);
+            yield return (e.SessionSlotState(a, 0) == 1 && ended.Count(x => Off(x, 60)) == 1
+                && !ended.Any(x => Off(x, 64)),
+                "a muted one-shot Session source closes a note longer than its clip without cutting another source");
+        }
+        using (var e = new NotaEngine())
+        {
+            e.SetBpm(120); e.SetMetronome(false); e.SetLaunchQuant(0); e.MidiTestPortAdd(Port);
+            int source = e.AddExternalMidiTrack(), receiver = e.AddExternalMidiTrack();
+            e.SetExternalMidi(source, "test:" + Port, 7); e.SetExternalMidi(receiver, "test:" + Port, 3);
+            e.SetTrackMidiSources(receiver, [source]); e.AddMidiEffect(source, 0);
+            e.AddSessionMidiClip(source, 0, 4);
+            e.SetSessionNotes(source, 0, [new NotaNote(60, 0, 4, 0.8f), new NotaNote(64, 0, 4, 0.8f)]);
+            e.Play(); e.LaunchSlot(source, 0); Advance(e, 1); var messages = e.MidiTestOutputRead(Port);
+            var own = messages.Where(x => (x.Bytes[0] & 15) == 6 && (x.Bytes[0] & 0xe0) == 0x80).ToArray();
+            var forwarded = messages.Where(x => (x.Bytes[0] & 15) == 2 && (x.Bytes[0] & 0xe0) == 0x80).ToArray();
+            yield return (own.Length >= 3 && own.Length == forwarded.Length && own.Zip(forwarded)
+                .All(p => p.First.DueNs == p.Second.DueNs && (p.First.Bytes[0] & 0xf0) == (p.Second.Bytes[0] & 0xf0)
+                    && p.First.Bytes.AsSpan(1).SequenceEqual(p.Second.Bytes.AsSpan(1))),
+                "a Session arpeggiator runs once: its own and routed MIDI have identical events and sample timestamps");
         }
     }
 }

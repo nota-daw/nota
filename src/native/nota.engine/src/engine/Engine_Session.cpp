@@ -1733,7 +1733,11 @@ void Engine::sessionPostRender(Track& t, double blockBeats) {
     // One-shot reached its end: stop the track (a queued launch still applies next block).
     int32_t expect = cur;
     if (sp.playing.compare_exchange_strong(expect, -1, std::memory_order_relaxed)) {
-        if (t.instrument) t.instrument->allNotesOff();
+        if (t.midiSourceCount() == 0) {
+            if (t.instrument) t.instrument->allNotesOff();
+            t.liveHeld->forgetRouted();
+        }
+        t.liveHeld->deferMidiOutputReset(); // keep this block's source readback immutable until workers join
         for (auto& md : t.midiEffects)
             if (md) md->reset();
     }

@@ -299,6 +299,9 @@ class Track {
         std::array<float, kCtlCount> outputControl{}, outputControlStart{};
         std::array<bool, kCtlCount> outputControlSeen{}, outputControlStartSeen{};
         bool outputHasControls = false;
+        bool outputStartHasControls = false;
+        uint64_t outputEpoch = 0, blockOutputEpoch = 0, receiverLocalEpoch = 0;
+        bool pendingOutputReset = false;
         std::array<float, 128> outputVelocity{}, outputVelocityStart{};
         uint64_t bits[2] = {0, 0};
         // Where each held note came from (its off must too): up to four inputs per pitch (two
@@ -317,6 +320,19 @@ class Track {
         }
         MidiKeyNotes midiKey; // post-MIDI-FX, shared across edits to the track
         bool midiKeyArrangement = false;
+        void resetMidiOutput() {
+            ++outputEpoch;
+            pendingOutputReset = true;
+            applyMidiOutputReset();
+        }
+        void deferMidiOutputReset() { ++outputEpoch; pendingOutputReset = true; }
+        void applyMidiOutputReset() {
+            if (!pendingOutputReset) return;
+            pendingOutputReset = false;
+            midiKey = {};
+            outputControlSeen.fill(false);
+            outputHasControls = false;
+        }
     };
     std::shared_ptr<LiveHeld> liveHeld = std::make_shared<LiveHeld>();
 

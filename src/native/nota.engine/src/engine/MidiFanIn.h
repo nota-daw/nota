@@ -19,6 +19,7 @@ public:
     struct Owner {
         int32_t track = -1;
         uint64_t identity = 0;
+        uint64_t epoch = 0;
         std::array<uint16_t, 128> notes{};
         std::array<float, kCtlCount> controls{};
         std::array<uint64_t, kCtlCount> stamps{};

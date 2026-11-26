@@ -268,9 +268,11 @@ void playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
     int k = 0, x = 0, a = 0;
     while (k < n || x < xn || a < an) {
         const int32_t nOff = k < n ? std::clamp(evs[k].off, 0, frames) : INT32_MAX;
-        const int32_t xOff = x < xn ? std::clamp(xev[x].off, 0, frames) : INT32_MAX;
+        // -1 is the receiver's chased controller state immediately before
+        // this block. Apply it before offset-0 key releases, at MIDI offset 0.
+        const int32_t xOff = x < xn ? std::clamp(xev[x].off, -1, frames) : INT32_MAX;
         const int32_t aOff = a < an ? std::clamp(aev[a].off, 0, frames) : INT32_MAX;
-        const int32_t at = std::min(std::min(nOff, xOff), aOff);
+        const int32_t at = std::max(0, std::min(std::min(nOff, xOff), aOff));
         if (timed) {
             if (at >= frames) break; // after the render, at the next block's start (as segmented)
             if (at > 0) liveAt0();   // live input sits after the offset-0 notes
@@ -1869,7 +1871,7 @@ int Engine::computeInstrumentMidi(Track& t, MidiEv* evs, int32_t frames, double 
     return n;
 }
 
-// MIDI pre-pass: compute each non-session instrument track's post-FX MIDI output into its
+// MIDI pre-pass: compute each instrument track's own post-FX MIDI output into its
 // per-position buffer (rs_->blockMidi). Runs once per block so each track's MIDI FX advance once;
 // the render pass then feeds instruments from these buffers (own + routed sources').
 void Engine::computeBlockMidi(
@@ -1894,20 +1896,23 @@ void Engine::computeBlockMidi(
         rs_->blockExprN[i] = 0;
         Track& t = *g->tracks[i];
         auto& output = *t.liveHeld;
+        output.applyMidiOutputReset();
+        output.blockOutputEpoch = output.outputEpoch;
         auto& held = t.liveHeld->midiKey;
-        const bool timeline = playing && arrangementActive;
+        const bool sessionActive = t.sessionPlayer && t.sessionPlayer->playing.load(std::memory_order_relaxed) >= 0
+            && !(t.frozen() && t.frozenBuf) && t.id() != freezeCaptureTrackId_.load(std::memory_order_relaxed);
+        const bool timeline = playing && arrangementActive && !sessionActive;
         if (t.liveHeld->midiKeyArrangement && !timeline) held = {};
         t.liveHeld->midiKeyArrangement = timeline;
-        // Session-active tracks feed via renderSessionSlotRaw (their own clock), so skip here.
-        const bool sessionActive = t.sessionPlayer && t.sessionPlayer->playing.load(std::memory_order_relaxed) >= 0;
-        if (t.type() != TrackType::Instrument || !t.instrument || sessionActive) {
+        if (t.type() != TrackType::Instrument) {
             if (held.mask) held = {};
             if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
             continue;
         }
-        if (output.outputHasControls) {
+        if (output.outputHasControls || output.outputStartHasControls) {
             output.outputControlStart = output.outputControl;
             output.outputControlStartSeen = output.outputControlSeen;
+            output.outputStartHasControls = output.outputHasControls;
         }
         if (held.mask) output.outputVelocityStart = output.outputVelocity;
         auto& buf = rs_->blockMidi[i];
@@ -1920,14 +1925,18 @@ void Engine::computeBlockMidi(
             rs_->blockMidiStart[i] = {};
             continue;
         }
-        rs_->blockMidiN[i] = computeInstrumentMidi(
-            t, buf.data(), frames, blockStart, spb, playing, arrangementActive, xbuf.data(), &rs_->blockExprN[i]);
+        rs_->blockMidiN[i] = sessionActive
+            ? computeSessionMidi(t, buf.data(), frames, spb, xbuf.data(), rs_->blockExprN[i])
+            : computeInstrumentMidi(t, buf.data(), frames, blockStart, spb, playing, arrangementActive, xbuf.data(), &rs_->blockExprN[i]);
         // Live expression joins the same source-owned wire once; forwarding it
         // separately would bypass pedal ownership and duplicate routed CCs.
         int& xn = rs_->blockExprN[i];
         for (int k = 0; k < liveExprCount_ && xn < kMaxBlockExpr; ++k) {
             const auto& e = liveExpr_[k];
-            if (takesLiveEvent(t, e)) xbuf[xn++] = {0, e.pitch, e.expr, e.velocity};
+            const bool takes = sessionActive
+                ? sessionMidiMonitoring(t) && ((e.trackId < 0 && passesMidiInput(t, e)) || e.trackId == t.id())
+                : takesLiveEvent(t, e);
+            if (takes) xbuf[xn++] = {0, e.pitch, e.expr, e.velocity};
         }
         // Stable in-place ordering: no stable_sort temporary allocation on RT.
         for (int k = 1; k < xn; ++k) {
@@ -1989,15 +1998,25 @@ void Engine::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* x
     merge.setMerged(t.midiSourceCount() > 0);
     int32_t at = 0;
     float duration = 0;
+    bool initializing = true;
+    std::array<bool, kCtlCount> initialControls{};
+    std::array<float, kCtlCount> initialValues{};
     auto note = [&](int p, bool on, float value) {
         if (n >= 1024) return false;
         evs[n++] = {at, on, p, value, on ? duration : 0}; return true;
     };
     auto control = [&](int c, float value) {
+        if (initializing) {
+            initialControls[c] = true; initialValues[c] = value; return true;
+        }
         if (xn >= kMaxBlockExpr) return false;
         xev[xn++] = {at, -1, kCtlDimBase + c, value}; return true;
     };
     merge.drain(note, control);
+    if (live.receiverLocalEpoch != live.blockOutputEpoch) {
+        merge.remove(merge.local, note, control);
+        live.receiverLocalEpoch = live.blockOutputEpoch;
+    }
     auto* books = merge.sources();
     const size_t nt = std::min(g->tracks.size(), rs_->blockMidiN.size());
     // A snapshot may remove/reorder sources or restore an older list. Reconcile
@@ -2006,7 +2025,7 @@ void Engine::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* x
         bool found = false;
         if (t.hasMidiSource(owner.track)) for (size_t j = 0; j < nt; ++j) {
             const auto& source = *g->tracks[j];
-            if (source.id() == owner.track && source.routingIdentity() == owner.identity
+            if (source.id() == owner.track && source.routingIdentity() == owner.identity && source.liveHeld->blockOutputEpoch == owner.epoch
                 && source.type() == TrackType::Instrument && !(source.frozen() && source.frozenBuf)) { found = true; break; }
         }
         if (!found) merge.remove(owner, note, control);
@@ -2025,11 +2044,13 @@ void Engine::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* x
         if (!self) {
             owner = nullptr;
             for (auto& book : books->owners)
-                if (book.track == source.id() && book.identity == source.routingIdentity()) { owner = &book; break; }
+                if (book.track == source.id() && book.identity == source.routingIdentity()
+                    && book.epoch == source.liveHeld->blockOutputEpoch) { owner = &book; break; }
             if (!owner) {
                 for (auto& book : books->owners) if (book.track < 0) { owner = &book; break; }
                 if (!owner) continue; // checked authoring caps sources at 256
                 owner->track = source.id(); owner->identity = source.routingIdentity();
+                owner->epoch = source.liveHeld->blockOutputEpoch;
                 const auto& start = rs_->blockMidiStart[j];
                 for (int p = 0; p < 128; ++p) for (uint16_t k = 0; k < start.held[p] && n < 1024; ++k)
                     merge.note(*owner, p, true, source.liveHeld->outputVelocityStart[p], note);
@@ -2049,6 +2070,11 @@ void Engine::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* x
         }
         streams[count++] = {j, 0, 0, owner};
     }
+    // Reconcile a route replacement atomically: old pedal-up followed by a
+    // newly chased pedal-down becomes one final state, with no transient up.
+    for (int c = 0; c < kCtlCount; ++c) if (initialControls[c])
+        xev[xn++] = {-1, -1, kCtlDimBase + c, initialValues[c]};
+    initializing = false;
     // Merge by sample time, not track-list order. Note-offs precede note-ons,
     // followed by expressions at a tie. Every source's FX ran once in pre-pass.
     for (;;) {
@@ -2101,7 +2127,7 @@ void Engine::renderInstrumentRaw(
             arrangementActive_.load(std::memory_order_relaxed), xev, &xn); // fallback: no graph
     }
 
-    std::sort(evs, evs + n, midiEvLess);
+    if (!g) std::sort(evs, evs + n, midiEvLess);
     // The graph merger already emits time-ordered expressions. The detached
     // fallback also sorts in place without allocating a stable_sort buffer.
     if (!g) for (int k = 1; k < xn; ++k) {
@@ -2160,23 +2186,25 @@ void Engine::renderInstrumentRaw(
 
 // Renders the playing Session slot's MIDI (looped) through the instrument into
 // `dst` (zeroed here), on its own loop clock. M5-2.
-void Engine::renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double spb) {
-    for (int32_t i = 0; i < frames * 2; ++i) dst[i] = 0.0f;
-    Instrument* inst = t.instrument.get();
+bool Engine::sessionMidiMonitoring(const Track& t) const {
+    const auto& sp = *t.sessionPlayer;
+    bool monitoring = recordSlotPlayer_.load(std::memory_order_acquire) == &sp;
+    if (!monitoring && recording_.load(std::memory_order_relaxed)) // a slot that joined the take (specs/086)
+        if (const SessionLaneSlots* ls = laneSlotsHist_.live())
+            for (SessionPlayer* lp : ls->player) monitoring = monitoring || lp == &sp;
+    return monitoring;
+}
+
+int Engine::computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, double spb, ExprEv* xev, int& xn) {
+    xn = 0;
     auto& sp = *t.sessionPlayer;
     const int32_t slot = sp.playing.load(std::memory_order_relaxed);
-    if (!inst || slot < 0 || slot >= static_cast<int32_t>(t.sessionSlots.size())) return;
+    if (slot < 0 || slot >= static_cast<int32_t>(t.sessionSlots.size()) || spb <= 0) return 0;
     const SessionSlot& s = t.sessionSlots[slot];
-    if (!s.hasClip) return;
-
+    if (!s.hasClip) return 0;
     const double L = s.lengthBeats > 0 ? s.lengthBeats : 4.0;
-    const double p = sp.localBeats;
-    const double db = frames / spb;
-
-    MidiEv evs[1024];
+    const double p = sp.localBeats, db = frames / spb;
     int n = 0;
-    ExprEv xev[kMaxBlockExpr];
-    int xn = 0;
     const long i0 = static_cast<long>(std::floor(p / L));
     const float velGain = sp.gain;
     // The track's MIDI offset and each note's articulation offset (specs/085, T049), as in the
@@ -2229,13 +2257,9 @@ void Engine::renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double s
             const double cs = (it * L - p) * spb, ce = ((it + 1) * L - p) * spb;
             clipCtlEvents(s.midi, cs, ce, 0.0, frames, spb, false, xev, xn, kMaxBlockExpr);
         }
-    std::stable_sort(xev, xev + xn, [](const ExprEv& a, const ExprEv& b) { return a.off < b.off; });
 
     // Live monitoring while overdub-recording into this slot (M5-4).
-    bool monitoring = recordSlotPlayer_.load(std::memory_order_acquire) == &sp;
-    if (!monitoring && recording_.load(std::memory_order_relaxed)) // a slot that joined the take (specs/086)
-        if (const SessionLaneSlots* ls = laneSlotsHist_.live())
-            for (SessionPlayer* lp : ls->player) monitoring = monitoring || lp == &sp;
+    const bool monitoring = sessionMidiMonitoring(t);
     // A phone plays only its own track.
     n = liveNotesFor(t, monitoring, monitoring, monitoring && t.armed(), evs, n);
 
@@ -2249,6 +2273,39 @@ void Engine::renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double s
         std::sort(evs, evs + n, midiEvLess);
     } else if (t.instrument && t.instrument->asRack())
         applyMidiCcRouting(t); // Arps grouped into the Instrument Rack's chains (specs/044)
+
+    t.updateMidiCv(evs, n);
+    return n;
+}
+
+void Engine::renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double spb, Graph* g, double blockStart) {
+    for (int32_t i = 0; i < frames * 2; ++i) dst[i] = 0.0f;
+    Instrument* inst = t.instrument.get();
+    auto& sp = *t.sessionPlayer;
+    const int32_t slot = sp.playing.load(std::memory_order_relaxed);
+    if (!inst || slot < 0 || slot >= static_cast<int32_t>(t.sessionSlots.size())) return;
+    const SessionSlot& s = t.sessionSlots[slot];
+    if (!s.hasClip) return;
+
+    const double L = s.lengthBeats > 0 ? s.lengthBeats : 4.0;
+    const double p = sp.localBeats;
+    const double db = frames / spb;
+
+    MidiEv evs[1024];
+    int n = 0;
+    ExprEv xev[kMaxBlockExpr];
+    int xn = 0;
+    const ArticulationTable* artTable = t.articulationTable.get();
+    const bool monitoring = sessionMidiMonitoring(t);
+    if (g) gatherMergedMidi(g, t, evs, n, xev, xn, blockStart, spb, true);
+    else {
+        n = computeSessionMidi(t, evs, frames, spb, xev, xn);
+        for (int k = 1; k < xn; ++k) {
+            const auto event = xev[k]; int at = k;
+            while (at > 0 && xev[at - 1].off > event.off) { xev[at] = xev[at - 1]; --at; }
+            xev[at] = event;
+        }
+    }
 
     // The monitored live expression, after the offset-0 notes (as in renderInstrumentRaw).
     // The slot's articulation MIDI (specs/085, T042), on the slot's own loop clock, past its MIDI FX.
@@ -2273,7 +2330,7 @@ void Engine::renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double s
         an = scheduleArticulationReleases(sp.articulationReleases, frames, aev, kMaxBlockArt);
     }
     playEvents(*inst, dst, frames, evs, n, xev, xn, aev, an, p, spb, true, [&] { // the slot's own loop clock
-        if (!monitoring) return;
+        if (g || !monitoring) return;
         for (int i = 0; i < liveExprCount_; ++i)
             if ((liveExpr_[i].trackId < 0 && passesMidiInput(t, liveExpr_[i])) || liveExpr_[i].trackId == t.id())
                 deliverExpr(*inst, liveExpr_[i].pitch, liveExpr_[i].expr, liveExpr_[i].velocity);
@@ -2683,10 +2740,7 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
         if (g)
             for (auto& tptr : g->tracks)
                 if (tptr->instrument && !sessionActiveOf(*tptr)) {
-                    tptr->liveHeld->midiKey = {};
-                    tptr->liveHeld->outputControlSeen.fill(false);
-                    tptr->liveHeld->outputControlStartSeen.fill(false);
-                    tptr->liveHeld->outputHasControls = false;
+                    tptr->liveHeld->resetMidiOutput();
                     tptr->instrument->allNotesOff();
                     if (tptr->liveHeld) tptr->liveHeld->forgetRouted(); // #504
                     releaseHeldControllers(*tptr->instrument); // a clip's pedal / wheel (specs/020)
@@ -3053,7 +3107,7 @@ void Engine::renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph* g, in
     case LeafPath::SessionInst:
         feedInstrumentKeys(g, t, frames); // a Session clip plays the same instrument: its keys too
         feedPartTaps(t); // a Session clip plays the same pads: their keys too (specs/050)
-        renderSessionSlotRaw(t, dst, frames, spb);
+        renderSessionSlotRaw(t, dst, frames, spb, g, blockStart);
         if (t.instrument) t.instrument->setPartTaps(nullptr, 0);
         sessionPostRender(t, frames / spb);
         break;
@@ -3312,6 +3366,25 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
         // tracks with no launched session clip stay silent instead of playing their timeline.
         const bool arrangementActive = arrangementActive_.load(std::memory_order_relaxed);
 
+        // Apply all Session clock transitions before computing source MIDI.
+        // Follow RNG remains serial in track order; post-render clocks advance once.
+        for (const auto& track : g->tracks) {
+            auto& t = *track;
+            if (t.type() == TrackType::Return || t.type() == TrackType::Group || !t.sessionPlayer) continue;
+            auto& sp = *t.sessionPlayer;
+            if (playing) sessionPreApply(t, frames / spb);
+            if (sp.maybeApply(blockStart / spb, frames / spb,
+                    launchQuant_.load(std::memory_order_relaxed), seamOffs_)) {
+                if (t.instrument && t.midiSourceCount() == 0) {
+                    t.instrument->allNotesOff();
+                    releaseHeldControllers(*t.instrument);
+                }
+                if (t.midiSourceCount() == 0) t.liveHeld->forgetRouted();
+                t.liveHeld->resetMidiOutput();
+                for (auto& md : t.midiEffects) if (md) md->reset();
+            }
+        }
+
         // MIDI pre-pass: each instrument track's post-FX output for this block, so the render
         // below can feed instruments their own notes plus any routed-in source's notes.
         computeBlockMidi(g, frames, blockStart, spb, playing, arrangementActive);
@@ -3389,27 +3462,8 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             // muted or solo-gated one still renders — for the Cue tap only.
             const bool cueing = cueOn && t.cue();
 
-            // 0) Session view (M5-2): apply quantized launch/stop; a playing slot
-            //    overrides this track's arrangement content. Requests apply on every track,
-            //    heard or not: a muted, solo-gated, monitoring or frozen track would otherwise
-            //    keep a launch queued forever (#343). Only the sound is skipped there — a
-            //    frozen or capturing track plays its buffer / arrangement, a monitoring one its
-            //    input. Serial: session clocks share followRng_ across tracks (deterministic
-            //    order = the old interleaved order).
-            bool sessionActive = false;
-            if (auto& sp = t.sessionPlayer) {
-                // Follow actions + Repeat launch mode queue the next request before it applies.
-                if (playing) sessionPreApply(t, frames / spb);
-                if (sp->maybeApply(
-                        blockStart / spb, frames / spb, launchQuant_.load(std::memory_order_relaxed), seamOffs_)) {
-                    if (t.instrument) t.instrument->allNotesOff();
-                    if (t.liveHeld) t.liveHeld->forgetRouted(); // #504: the voices are gone
-                    for (auto& md : t.midiEffects)
-                        if (md) md->reset(); // clock switch → flush arp
-                }
-                sessionActive =
-                    !frozenActive && !capturing && !monitoring && sp->playing.load(std::memory_order_relaxed) >= 0;
-            }
+            const bool sessionActive = t.sessionPlayer && !frozenActive && !capturing && !monitoring
+                && t.sessionPlayer->playing.load(std::memory_order_relaxed) >= 0;
             if (!audible && !capturing && !feeding && !keying && !cueing) {
                 // Silent this block, but a playing slot keeps its place in the loop, so it is
                 // in time again when the track is unmuted (and follow actions keep counting).
