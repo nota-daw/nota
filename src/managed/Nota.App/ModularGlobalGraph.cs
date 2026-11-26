@@ -74,10 +74,11 @@ internal sealed class ModularGlobalGraph
         return graph;
     }
 
-    private GlobalNode Node(GlobalAddress a, string name, string owner, int column, int row, string suffix = "")
+    private GlobalNode Node(GlobalAddress a, string name, string owner, int column, int row, string suffix = "", string? runtimeKey = null)
     {
-        ulong id = (int)a.Kind <= 3 ? _engine.RoutingObjectId(a.Track, a.Rack, a.Chain, (int)a.Kind, a.Slot) : 0;
-        string key = id > 0 ? $"g:{a.Track}:{(int)a.Kind}:{id}{suffix}" : $"g:{a.DocumentPath}{suffix}";
+        ulong id = a.Kind is GlobalNodeKind.Input or GlobalNodeKind.Output ? _engine.RoutingObjectId(a.Track, -1, -1, 4, -1)
+            : (int)a.Kind <= 3 ? _engine.RoutingObjectId(a.Track, a.Rack, a.Chain, (int)a.Kind, a.Slot) : 0;
+        string key = runtimeKey ?? (id > 0 ? $"g:{a.Track}:{(int)a.Kind}:{id}{suffix}" : $"g:{a.DocumentPath}{suffix}");
         var node = new GlobalNode(key, name, owner, a, column, row) { ObjectId = id };
         node.PersistenceSuffix = suffix;
         Nodes.Add(node);
@@ -181,7 +182,8 @@ internal sealed class ModularGlobalGraph
         }
         int t = input.Address.Track, firstX = x, widest = x;
         string owner = input.Owner + " / " + input.Title;
-        var output = Node(input.Address with { Kind = GlobalNodeKind.RackOutput }, Loc.T("modular.out"), owner, x, row)
+        var output = Node(input.Address with { Kind = GlobalNodeKind.RackOutput }, Loc.T("modular.out"), owner, x, row,
+            ":rack-output:" + input.Address.Kind, input.Key + ":rack-output")
             .Port(midi ? "midi" : "audio", midi ? PortKind.Midi : PortKind.Audio, false)
             .Port(midi ? "midi" : "audio", midi ? PortKind.Midi : PortKind.Audio, true);
         _layoutDependencies.Add((input, output)); // an empty/silent rack still lays out left-to-right

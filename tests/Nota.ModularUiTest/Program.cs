@@ -286,7 +286,10 @@ if (Environment.GetEnvironmentVariable("NOTA_MODULAR_SHOTS") is { Length: > 0 } 
 GlobalRoutingChecks.Run(Check, Pump);
 GlobalRoutingChecks.LargeGraph(Check, Pump);
 if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } globalShots)
+{
     GlobalRoutingChecks.Capture(globalShots);
+    GlobalRoutingChecks.CaptureShortcuts(globalShots, Pump);
+}
 
 Console.WriteLine(failures == 0 ? "All Modular UI checks passed." : $"{failures} Modular UI check(s) FAILED.");
 window.Close();

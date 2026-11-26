@@ -218,6 +218,7 @@ public sealed partial class ModularView : UserControl
         _viewport.PointerPressed += OnViewportPressed;
         _viewport.PointerMoved += OnViewportMoved;
         _viewport.PointerReleased += OnViewportReleased;
+        _viewport.PointerCaptureLost += (_, _) => CancelGlobalMain();
         _viewport.PointerWheelChanged += OnWheel;
         _viewport.PointerMoved += (_, e) => _pointerInViewport = e.GetPosition(_viewport);
         _viewport.PointerExited += (_, _) => _pointerInViewport = null;
@@ -395,6 +396,8 @@ public sealed partial class ModularView : UserControl
 
     private void Rebuild()
     {
+        CancelGlobalMain();
+        _globalRouteInspector?.Hide();
         // Positions are persisted on drag-end (EndNodeDrag), so no pre-save is needed here.
         if (_globalTools is not null) _globalTools.IsVisible = _global;
         _world.Children.Clear();
@@ -1565,7 +1568,7 @@ public sealed partial class ModularView : UserControl
     {
         if (n.Ring is { } ring)
         {
-            bool target = _connecting && IsConnectTarget(n);
+            bool target = _connecting && (_globalConnectFrom is not null ? IsGlobalMainTarget(n) : IsConnectTarget(n));
             ring.IsVisible = n.Selected || n.Hover || target;
             ring.BorderBrush = target ? BrassBright : n.Selected ? NotaPalette.Accent : BorderHover;
             // State changes colour only, never the outline's width (DESIGN.md).
@@ -1702,7 +1705,9 @@ public sealed partial class ModularView : UserControl
         for (int i = 0; i < ins.Count; i++) AddDot(left, ins[i].kind, 0, n.PortY(i), null);
         for (int i = 0; i < outs.Count; i++)
         {
+            int output = i;
             Action<PointerPressedEventArgs>? press = n.Slot == Slot.Modulator && outs[i].kind == PortKind.Cv ? e => BeginConnect(n, e) : null;
+            if (CanStartGlobalMain(n, output)) press = e => BeginGlobalMain(n, output, e);
             AddDot(right, outs[i].kind, 0, n.PortY(i), press);
         }
         return new Panel { Children = { left, right } };
@@ -1725,7 +1730,7 @@ public sealed partial class ModularView : UserControl
                 // A larger hit target, centred on the dot.
                 dot.HorizontalAlignment = HorizontalAlignment.Center; dot.VerticalAlignment = VerticalAlignment.Center;
                 var hit = new Border { Width = 18, Height = 18, Background = Brushes.Transparent, Child = dot, Cursor = new Cursor(StandardCursorType.Cross) };
-                ToolTip.SetTip(hit, Loc.T("modular.drag_onto_a_node_to_modulate"));
+                ToolTip.SetTip(hit, n.Global is not null ? Loc.T("modular.global_patch_main_hint") : Loc.T("modular.drag_onto_a_node_to_modulate"));
                 hit.PointerPressed += (_, e) => { onPress(e); e.Handled = true; };
                 c = hit; size = 18;
             }
@@ -2034,7 +2039,7 @@ public sealed partial class ModularView : UserControl
 
     private void OnViewportMoved(object? sender, PointerEventArgs e)
     {
-        if (_connecting) { _connectCursor = e.GetPosition(_viewport); TrackParamUnderCable(_connectCursor); _edges.InvalidateVisual(); return; }
+        if (_connecting) { _connectCursor = e.GetPosition(_viewport); if (_globalConnectFrom is null) TrackParamUnderCable(_connectCursor); _edges.InvalidateVisual(); return; }
         if (!_panning) return;
         var p = e.GetPosition(_viewport);
         _pan = _panOrigin + (p - _panStart);
@@ -2043,6 +2048,7 @@ public sealed partial class ModularView : UserControl
 
     private void OnViewportReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_globalConnectFrom is not null) { FinishGlobalMain(e); return; }
         if (_connecting) { FinishConnect(e); return; }
         _panning = false;
         e.Pointer.Capture(null);
@@ -2142,6 +2148,9 @@ public sealed partial class ModularView : UserControl
         else if (Keys.Owns(e, "modular.fit")) { FitNow(); e.Handled = true; }
         else if (Keys.Owns(e, "edit.duplicate") && sel is { IsChainDevice: true }) { DuplicateNode(sel); e.Handled = true; }
         else if (Keys.Owns(e, "modular.bypass") && sel is { IsChainDevice: true } or { Slot: Slot.Instrument }) { ToggleBypass(sel); e.Handled = true; }
+        else if (Keys.Owns(e, "edit.cancel") && _globalConnectFrom is not null) { CancelGlobalMain(); e.Handled = true; }
+        else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Main } main) { DisconnectGlobalMain(main); e.Handled = true; }
+        else if (delete && _selectedEdge is { Global.Editable: false }) { _status.Text = Loc.T("modular.global_fixed_audio_chain"); e.Handled = true; }
         else if (delete && _selectedEdge is { IsCv: true, LinkOwner: >= 0 } ce)
         {
             _engine.CvLinkRemove(ce.LinkOwner, ce.LinkIndex); _selectedEdge = null;
@@ -2472,6 +2481,7 @@ public sealed partial class ModularView : UserControl
             if (edge == null) return;   // bubble to viewport → pan
             _v.Focus(); _v.SelectEdge(edge); e.Handled = true;
             if (edge.IsCv) _v.EditCvEdge(edge);   // CV edges open their depth/mode popover
+            else if (edge.Global?.Kind == GlobalRouteKind.Main) _v.ShowGlobalMainEditor(edge);
         }
 
         public override void Render(DrawingContext ctx)
@@ -2507,7 +2517,8 @@ public sealed partial class ModularView : UserControl
             {
                 var a = ToScreen(_v._connectStartWorld);
                 var b = _v._connectCursor;
-                var pen = new Pen(BrassBright, 1.5) { LineCap = PenLineCap.Round, DashStyle = new DashStyle(new double[] { 4, 4 }, -_v.CvPhase * 24) };
+                var dragInk = _v._globalConnectFrom is not null ? PortColor(PortKind.Audio) : BrassBright;
+                var pen = new Pen(dragInk, 1.5) { LineCap = PenLineCap.Round, DashStyle = new DashStyle(new double[] { 4, 4 }, -_v.CvPhase * 24) };
                 var geo = new StreamGeometry();
                 using (var g = geo.Open())
                 {
@@ -2517,7 +2528,7 @@ public sealed partial class ModularView : UserControl
                     g.EndFigure(false);
                 }
                 ctx.DrawGeometry(null, pen, geo);
-                ctx.DrawEllipse(null, new Pen(BrassBright, 1.5), b, 7, 7);
+                ctx.DrawEllipse(null, new Pen(dragInk, 1.5), b, 7, 7);
             }
         }
 

@@ -993,6 +993,7 @@ std::shared_ptr<Track> Engine::cloneTrack(const Track& t) const {
     // later wastes its fixed release storage on every clip edit and undo.
     // The same goes for the held live notes (#366, #504), shared by every version of the track.
     auto nt = std::make_shared<Track>(t.id(), t.type(), t.sessionPlayer, t.liveHeld);
+    nt->inheritRoutingIdentity(t);
     nt->setVolume(t.volume());
     nt->setPan(t.pan());
     nt->setMute(t.mute());

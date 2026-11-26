@@ -178,6 +178,7 @@ uint64_t Engine::routingObjectId(int32_t trackId, int32_t rackAddress, int32_t c
         auto t = findTrackAuthoring(trackId);
         if (!t) return 0;
         switch (kind) {
+        case 4: return t->routingIdentity();
         case 0: return t->instrument ? t->instrument->uid() : 0;
         case 1:
             return slot >= 0 && slot < static_cast<int32_t>(t->devices.size()) && t->devices[slot]

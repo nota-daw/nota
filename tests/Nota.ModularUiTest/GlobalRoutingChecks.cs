@@ -32,6 +32,7 @@ static class GlobalRoutingChecks
         int chainMidi = engine.RackChainMidiAdd(track, chain, 0);
         int midi = engine.AddMidiEffect(track, 2);
         int midiRack = engine.AddMidiEffect(track, 6);
+        engine.AddBuiltinDevice(track, 5); // audio and MIDI rack may both occupy slot zero after a move
         int midiChain = engine.MidiRackAddChain(track, midiRack);
         engine.MidiRackChainDeviceAdd(track, midiRack, midiChain, 1);
         engine.MidiRackSetMode(track, midiRack, 2);
@@ -135,6 +136,10 @@ static class GlobalRoutingChecks
         engine.MoveMidiEffect(track, midi, midiRack);
         var moved = ModularGlobalGraph.Build(engine);
         check(moved.Nodes.Any(n => n.Key == key && n.Address.Slot == midiRack), "moving a MIDI effect retains its Global identity");
+        check(moved.Nodes.Select(n => n.Key).Distinct().Count() == moved.Nodes.Count
+            && moved.Nodes.Where(n => n.Address.Track == track && n.Address.Kind == GlobalNodeKind.RackOutput && n.Address.Chain < 0 && n.Address.Slot == 0)
+                .Select(n => n.PersistenceSuffix).Distinct().Count() == 2,
+            "audio and MIDI rack output boundaries keep separate runtime and saved identities when both occupy slot zero");
         engine.RackAddChainDevice(track, chain, 2);
         engine.RackMoveChainDevice(track, chain, child, 1);
         check(engine.RoutingObjectId(track, -1, chain, 1, 1) == childId, "moving a rack child retains its Global identity");
@@ -247,6 +252,100 @@ static class GlobalRoutingChecks
         check(ReferenceEquals(window.Content, view) && floating.Host.Content is null && view.IsGlobal,
             "closing Modular detaches the old host before re-docking the same view");
         window.Close(); pump();
+        MainPatching(check, pump);
+    }
+
+    private static void MainPatching(Action<bool, string> check, Action pump)
+    {
+        using var engine = new NotaEngine();
+        int source = engine.AddAudioTrack(), receiver = engine.AddAudioTrack(), other = engine.AddAudioTrack();
+        engine.AddBuiltinDevice(source, 1);
+        var view = new ModularView(engine);
+        var window = new Window { Width = 1200, Height = 760, Content = view }; window.Show(); view.ShowGlobal(); pump();
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        (ModularView.GNode From, ModularView.GNode To, Point Start, Point End) Arrange(int a, int b)
+        {
+            var from = view.Nodes.Single(n => n.Global?.Address is { Kind: GlobalNodeKind.Output, Track: var track } && track == a);
+            var to = view.Nodes.Single(n => n.Global?.Address is { Kind: GlobalNodeKind.Input, Track: var track } && track == b);
+            foreach (var n in view.Nodes) n.View.IsVisible = n == from || n == to;
+            from.World = new Point(100, 80); to.World = new Point(650, 80);
+            foreach (var n in new[] { from, to }) { Canvas.SetLeft(n.View, n.World.X); Canvas.SetTop(n.View, n.World.Y); }
+            typeof(ModularView).GetField("_scale", Private)!.SetValue(view, 1.0);
+            typeof(ModularView).GetField("_pan", Private)!.SetValue(view, new Vector());
+            typeof(ModularView).GetMethod("ApplyTransform", Private)!.Invoke(view, null); pump();
+            return (from, to,
+                from.View.TranslatePoint(new Point(from.NodeWidth - 2, from.PortY(0)), window)!.Value,
+                to.View.TranslatePoint(new Point(2, to.PortY(0)), window)!.Value);
+        }
+        void Drag(Point start, Point end)
+        {
+            window.MouseMove(start); window.MouseDown(start, MouseButton.Left); pump();
+            window.MouseMove(end); window.MouseUp(end, MouseButton.Left); pump();
+        }
+        var patch = Arrange(source, receiver);
+        engine.ClearUndoHistory();
+        Drag(patch.Start, patch.End);
+        check(engine.GetTrackMainOutput(source) == receiver && !view.Connecting && engine.CanUndo,
+            "dragging a real Global main output dot to an input patches authoritative routing");
+        var reverse = Arrange(receiver, source);
+        Drag(reverse.Start, reverse.End);
+        check(engine.GetTrackMainOutput(receiver) == -2 && engine.GetTrackMainOutput(source) == receiver
+            && engine.Undo() && !engine.CanUndo && engine.GetTrackMainOutput(source) == -2,
+            "a rejected cable cycle preserves both routes and adds no undo step");
+        engine.Redo(); view.Refresh(); pump();
+        patch = Arrange(source, receiver);
+        var fixedDevice = view.Nodes.First(n => n.Global?.Address is { Kind: GlobalNodeKind.AudioEffect, Track: var t } && t == source);
+        fixedDevice.World = new Point(650, 300); fixedDevice.View.IsVisible = true;
+        Canvas.SetLeft(fixedDevice.View, fixedDevice.World.X); Canvas.SetTop(fixedDevice.View, fixedDevice.World.Y); pump();
+        engine.ClearUndoHistory();
+        Drag(patch.Start, fixedDevice.View.TranslatePoint(new Point(2, fixedDevice.PortY(0)), window)!.Value);
+        check(engine.GetTrackMainOutput(source) == receiver && engine.TrackDeviceCount(source) == 1 && !engine.CanUndo,
+            "dropping main audio on a fixed device input preserves the linear chain and existing destination");
+        patch = Arrange(source, other);
+        window.MouseMove(patch.Start); window.MouseDown(patch.Start, MouseButton.Left); pump();
+        check(view.Connecting, "a Global port drag captures the pointer until completion or cancel");
+        view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape }); pump();
+        window.MouseUp(patch.End, MouseButton.Left); pump();
+        check(!view.Connecting && engine.GetTrackMainOutput(source) == receiver,
+            "the shared Cancel binding ends a main cable drag without rerouting");
+        var stale = view.EdgeList.Single(e => e.Global is { Kind: GlobalRouteKind.Main, From.Address.Track: var t } && t == source);
+        engine.SetTrackMainOutput(source, other); engine.ClearUndoHistory();
+        check(!view.DisconnectGlobalMain(stale) && engine.GetTrackMainOutput(source) == other && !engine.CanUndo,
+            "a stale selected cable cannot disconnect a newer destination");
+        view.Refresh(); pump(); patch = Arrange(source, other);
+        // The endpoints are on one horizontal line, so the cubic's middle is their midpoint.
+        var cable = new Point((patch.Start.X + patch.End.X) / 2, patch.Start.Y);
+        window.MouseMove(cable); window.MouseDown(cable, MouseButton.Left); window.MouseUp(cable, MouseButton.Left); pump();
+        var flyout = typeof(ModularView).GetField("_globalRouteInspector", Private)!.GetValue(view) as Flyout;
+        check(flyout?.Content is StackPanel, "clicking the actual main cable opens its route inspector");
+        if (flyout?.Content is StackPanel content)
+        {
+            content.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); pump();
+        }
+        check(engine.GetTrackMainOutput(source) == -1 && engine.Undo() && engine.GetTrackMainOutput(source) == other,
+            "the cable inspector disconnects only main audio and one undo restores it");
+        view.Refresh(); pump();
+        var fixedEdge = view.EdgeList.First(e => e.Global?.Kind == GlobalRouteKind.Fixed);
+        engine.ClearUndoHistory(); view.SelectEdge(fixedEdge);
+        view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete }); pump();
+        check(!engine.CanUndo && engine.TrackDeviceCount(source) == 1,
+            "Delete protects fixed linear audio cables and their devices");
+        var mainEdge = view.EdgeList.First(e => e.Global is { Kind: GlobalRouteKind.Main, From.Address.Track: var t } && t == source);
+        view.SelectEdge(mainEdge);
+        view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete }); pump();
+        check(engine.GetTrackMainOutput(source) == -1 && engine.CanUndo,
+            "the shared Delete binding disconnects the selected editable main cable");
+        var oldFrom = view.Nodes.Single(n => n.Global?.Address is { Kind: GlobalNodeKind.Output, Track: var t } && t == source);
+        var oldTo = view.Nodes.Single(n => n.Global?.Address is { Kind: GlobalNodeKind.Input, Track: var t } && t == receiver);
+        var oldInput = oldTo.Global!.Ports.Single(p => !p.Output && p.Signal == ModularView.PortKind.Audio);
+        engine.Reset();
+        int newSource = engine.AddAudioTrack(), newReceiver = engine.AddAudioTrack(), newOther = engine.AddAudioTrack();
+        engine.SetTrackMainOutput(newSource, newOther); engine.ClearUndoHistory();
+        check(newSource == source && newReceiver == receiver
+            && !view.ConnectGlobalMain(oldFrom, oldTo, oldInput) && !view.DisconnectGlobalMain(mainEdge)
+            && engine.GetTrackMainOutput(newSource) == newOther && !engine.CanUndo,
+            "after project reset, old ports and cables reject writes even when new tracks reuse the same numeric ids");
+        window.Close(); pump();
     }
 
     public static void Capture(string directory)
@@ -291,6 +390,26 @@ static class GlobalRoutingChecks
             window.Close();
             Dispatcher.UIThread.RunJobs();
         }
+    }
+
+    public static void CaptureShortcuts(string directory, Action pump)
+    {
+        Directory.CreateDirectory(directory);
+        NotaThemeService.Set(new AppearanceChoice(false, "studio-dark", "studio-dark", "studio-dark"));
+        var preferences = new PreferencesWindow(null!);
+        preferences.Show(); preferences.ShowPage("Shortcuts");
+        for (int i = 0; i < 8; i++) pump();
+        var filter = preferences.GetVisualDescendants().OfType<TextBox>()
+            .Single(b => b.PlaceholderText == Loc.T("preferences.filter_shortcuts"));
+        filter.Text = "Global"; pump();
+        using (var frame = preferences.CaptureRenderedFrame()) frame?.Save(Path.Combine(directory, "shortcuts-global-main.png"));
+        filter.Text = "Fit"; pump();
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(PreferencesWindow).GetMethod("StartCapture", Private)!.Invoke(preferences, ["modular.fit", Nota.Application.Input.KeySlot.Primary]);
+        typeof(PreferencesWindow).GetMethod("Propose", Private)!.Invoke(preferences, [Nota.Application.Input.Shortcut.None("F8")]); pump();
+        using (var frame = preferences.CaptureRenderedFrame()) frame?.Save(Path.Combine(directory, "shortcuts-main-capture.png"));
+        typeof(PreferencesWindow).GetMethod("EndShortcutEdit", Private)!.Invoke(preferences, null);
+        preferences.Close(); pump();
     }
 
     public static void LargeGraph(Action<bool, string> check, Action pump)

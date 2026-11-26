@@ -1327,7 +1327,9 @@ NOTA_API int32_t nota_track_instrument_kind(const NotaEngine* engine, int32_t tr
  * don't decode it. */
 NOTA_API int64_t nota_track_instrument_id(const NotaEngine* engine, int32_t track_id);
 // Stable live identity for Global routing nodes. chain=-1 addresses the track; otherwise
-// rack_address uses RackDev addressing. kind: 0 instrument, 1 audio FX, 2 MIDI FX, 3 chain.
+// rack_address uses RackDev addressing. kind: 0 instrument, 1 audio FX, 2 MIDI FX, 3 chain,
+// 4 track boundary (chain=-1, slot ignored). Track identity survives structural clones,
+// but changes on duplication or project reset even when a numeric track id is reused.
 // Missing/invalid objects return 0. UI persistence remaps these process-local ids on load.
 NOTA_API uint64_t nota_routing_object_id(const NotaEngine* engine, int32_t track_id,
     int32_t rack_address, int32_t chain, int32_t kind, int32_t slot);

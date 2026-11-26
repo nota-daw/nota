@@ -89,6 +89,20 @@ internal static class GlobalRoutingTests
             "Global MIDI device identity survives reorder; stale slots do not resolve to another device");
         foreach (var result in Persistence()) yield return result;
         foreach (var result in AudioRendering()) yield return result;
+        using var identities = new NotaEngine();
+        int original = identities.AddAudioTrack();
+        ulong trackIdentity = identities.RoutingObjectId(original, -1, -1, 4, -1);
+        identities.AddBuiltinDevice(original, 1);
+        yield return (trackIdentity != 0 && identities.RoutingObjectId(original, -1, -1, 4, -1) == trackIdentity
+            && identities.Undo() && identities.RoutingObjectId(original, -1, -1, 4, -1) == trackIdentity,
+            "track-boundary identity survives structural edits and undo");
+        int duplicate = identities.DuplicateTrack(original);
+        yield return (identities.RoutingObjectId(duplicate, -1, -1, 4, -1) != trackIdentity,
+            "duplicating a track creates an independent boundary identity");
+        identities.Reset(); int reusedId = identities.AddAudioTrack();
+        yield return (reusedId == original && identities.RoutingObjectId(reusedId, -1, -1, 4, -1) != trackIdentity
+            && identities.RoutingObjectId(int.MaxValue, -1, -1, 4, -1) == 0,
+            "reset/reused numeric track ids cannot alias an old Global boundary");
     }
 
     private static IEnumerable<(bool, string)> AudioRendering()

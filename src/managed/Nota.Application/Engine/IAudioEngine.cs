@@ -447,7 +447,9 @@ public interface IAudioEngine : IDisposable
     /// MIDI output ("MIDI In"). sourceTrackId = -1 turns it off.</summary>
     void SetTrackMidiSource(int trackId, int sourceTrackId);
     /// <summary>Stable live identity for Global nodes: kind 0 instrument, 1 audio effect,
-    /// 2 MIDI effect, 3 rack chain. chain -1 addresses the track; otherwise rackAddress follows
+    /// 2 MIDI effect, 3 rack chain, 4 track boundary (chain -1, slot ignored).
+    /// Track boundaries retain identity across edits, but not duplication/project reset.
+    /// chain -1 addresses the track; otherwise rackAddress follows
     /// RackDev addressing. Missing objects return 0. Identities survive edits/reorders/undo,
     /// but are remapped through document addresses when saving/loading a layout.</summary>
     ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot);

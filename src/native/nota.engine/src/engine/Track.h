@@ -246,6 +246,8 @@ class Track {
         : liveHeld(std::move(held)), sessionPlayer(player), id_(id), type_(type) {}
 
     int32_t id() const { return id_; }
+    uint64_t routingIdentity() const { return routingIdentity_; }
+    void inheritRoutingIdentity(const Track& from) { routingIdentity_ = from.routingIdentity_; }
     TrackType type() const { return type_; }
 
     // UI-thread setters (atomic) — read on the audio thread, no locks.
@@ -552,6 +554,8 @@ class Track {
   private:
     int32_t id_;
     TrackType type_;
+    inline static std::atomic<uint64_t> nextRoutingIdentity_{1};
+    uint64_t routingIdentity_ = nextRoutingIdentity_.fetch_add(1, std::memory_order_relaxed);
     std::atomic<float> volume_{1.0f};
     std::atomic<float> pan_{0.0f}; // -1 (L) .. +1 (R)
     std::atomic<bool> mute_{false};
