@@ -447,7 +447,7 @@ public interface IAudioEngine : IDisposable
     /// MIDI output ("MIDI In"). sourceTrackId = -1 turns it off.</summary>
     void SetTrackMidiSource(int trackId, int sourceTrackId);
     /// <summary>Stable live identity for Global nodes: kind 0 instrument, 1 audio effect,
-    /// 2 MIDI effect, 3 rack chain, 4 track boundary (chain -1, slot ignored).
+    /// 2 MIDI effect, 3 rack chain, 4 track boundary (chain -1, slot ignored), 5 modulator (slot=mod id).
     /// Track boundaries retain identity across edits, but not duplication/project reset.
     /// chain -1 addresses the track; otherwise rackAddress follows
     /// RackDev addressing. Missing objects return 0. Identities survive edits/reorders/undo,
@@ -1700,6 +1700,12 @@ public interface IAudioEngine : IDisposable
     PresetTag? PresetTagInfo(int tag);
     /// <summary>1 when a sound parameter moved away from the preset's values, 0 when not, -1 with no tag.</summary>
     int DevicePresetModified(int trackId, PresetSurface surface, int index);
+    /// <summary>One checked, undoable CV transaction. Identity 0 adds; otherwise replaces the stable link.
+    /// Returns index, -1 invalid, -2 duplicate reconnect. A duplicate add leaves history unchanged.</summary>
+    int SetRoutingCv(int ownerTrack, ulong linkIdentity, CvRouting route);
+    ulong RoutingCvId(int ownerTrack, int index);
+    bool RemoveRoutingCv(int ownerTrack, ulong linkIdentity);
+    bool SetRoutingModInput(int trackId, int targetMod, int field, int sourceMod);
     int CvLinkAdd(int trackId, int modId, int deviceIndex, int paramIndex);
     /// <summary>Cross-track link: modulator on trackId modulates a param on targetTrack (-1 = self).</summary>
     int CvLinkAddTo(int trackId, int modId, int targetTrack, int deviceIndex, int paramIndex);

@@ -436,6 +436,20 @@ NOTA_API int32_t nota_track_modulator_scope(const NotaEngine* engine, int32_t tr
  * settings: 13 window ms (50..8000), 14 sync, 15 window beats (0.25..32), 16 zoom (1/2/4/8),
  * 17 trigger (0 free, 1 rising), 18 trace height px (76..320). */
 NOTA_API int32_t nota_track_modulator_scope_timed(const NotaEngine* engine, int32_t track_id, int32_t mod_id, float* values, float* dts, int32_t cap);
+// Complete checked CV edit. Chain -1 is track-level; a nested Drum Rack host
+// uses the existing rack addressing. link_id 0 adds; otherwise it reconnects /
+// changes settings of that stable link on owner_track. Returns index, -1 invalid,
+// -2 duplicate reconnect. Rejected edits preserve graph and undo history.
+typedef struct NotaCvRoute {
+    int32_t source_kind, source_mod, source_device, source_chain, source_slot, source_param;
+    int32_t target_kind, target_track, target_device, target_chain, target_slot, target_param;
+    float depth;
+    int32_t mode;
+} NotaCvRoute;
+NOTA_API int32_t nota_routing_set_cv(NotaEngine* engine, int32_t owner_track, uint64_t link_id, const NotaCvRoute* route);
+NOTA_API uint64_t nota_routing_cv_id(const NotaEngine* engine, int32_t owner_track, int32_t index);
+NOTA_API int32_t nota_routing_remove_cv(NotaEngine* engine, int32_t owner_track, uint64_t link_id);
+NOTA_API int32_t nota_routing_set_mod_input(NotaEngine* engine, int32_t track, int32_t target_mod, int32_t field, int32_t source_mod);
 NOTA_API int32_t nota_track_add_cv_link(NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t device_index, int32_t param_index);
 /* Cross-track: modulator on track_id modulates a param on target_track (-1 = self). */
 NOTA_API int32_t nota_track_add_cv_link_to(NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t target_track, int32_t device_index, int32_t param_index);
@@ -1328,7 +1342,7 @@ NOTA_API int32_t nota_track_instrument_kind(const NotaEngine* engine, int32_t tr
 NOTA_API int64_t nota_track_instrument_id(const NotaEngine* engine, int32_t track_id);
 // Stable live identity for Global routing nodes. chain=-1 addresses the track; otherwise
 // rack_address uses RackDev addressing. kind: 0 instrument, 1 audio FX, 2 MIDI FX, 3 chain,
-// 4 track boundary (chain=-1, slot ignored). Track identity survives structural clones,
+// 4 track boundary (chain=-1, slot ignored), 5 modulator (chain=-1, slot=mod id). Track identity survives structural clones,
 // but changes on duplication or project reset even when a numeric track id is reused.
 // Missing/invalid objects return 0. UI persistence remaps these process-local ids on load.
 NOTA_API uint64_t nota_routing_object_id(const NotaEngine* engine, int32_t track_id,

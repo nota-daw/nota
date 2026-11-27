@@ -11,6 +11,7 @@ internal static class GlobalRoutingTests
 {
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (var result in CvRoutingTests.Run()) yield return result;
         foreach (var result in SidechainRoutingTests.Run()) yield return result;
         using var engine = new NotaEngine();
         int a = engine.AddInstrumentTrack(), b = engine.AddInstrumentTrack(), receiver = engine.AddInstrumentTrack();

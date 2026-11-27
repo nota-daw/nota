@@ -486,6 +486,9 @@ uint64_t Engine::routingObjectId(int32_t trackId, int32_t rackAddress, int32_t c
         if (!t) return 0;
         switch (kind) {
         case 4: return t->routingIdentity();
+        case 5:
+            for (const auto& m : t->modulators) if (m.id == slot) return m.identity;
+            return 0;
         case 0: return t->instrument ? t->instrument->uid() : 0;
         case 1:
             return slot >= 0 && slot < static_cast<int32_t>(t->devices.size()) && t->devices[slot]

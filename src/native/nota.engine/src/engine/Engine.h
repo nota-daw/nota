@@ -245,6 +245,10 @@ class Engine {
     void modulatorSet(int32_t trackId, int32_t modId, int32_t field, float value);
     float modulatorValue(int32_t trackId, int32_t modId) const;                            // live output for viz
     int32_t modulatorScope(int32_t trackId, int32_t modId, float* values, float* dts, int32_t cap) const; // CV scope history, newest cap entries
+    int32_t setRoutingCv(int32_t owner, uint64_t linkId, const NotaCvRoute& route);
+    uint64_t routingCvId(int32_t owner, int32_t index) const;
+    bool removeRoutingCv(int32_t owner, uint64_t linkId);
+    bool setRoutingModInput(int32_t track, int32_t target, int32_t field, int32_t source);
     int32_t addCvLink(int32_t trackId, int32_t modId, int32_t device, int32_t param);
     // Cross-track: the modulator lives on trackId; the target param is on targetTrack
     // (-1 = trackId itself). The link is owned by the modulator's track.
@@ -1772,6 +1776,8 @@ class Engine {
     void routeNestedCvBaseEdit(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float value);
     // The base a CV link holds for this target, if one targets it (what a UI edit sets).
     bool cvBaseValue(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float& out) const;
+    void restoreRemovedCvTargets(const Graph& next);
+    bool buildRoutingCv(int32_t owner, const NotaCvRoute& route, CvLink& result) const;
     int32_t addCvLinkFull(int32_t trackId, int32_t sourceKind, int32_t modId, int32_t srcDev, int32_t srcParam,
         int32_t targetKind, int32_t targetTrack, int32_t targetDevice, int32_t targetParam);
     Modulator* modulatorPtr(Track& t, int32_t modId);

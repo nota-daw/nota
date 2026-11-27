@@ -9,6 +9,31 @@ namespace Nota.Infrastructure;
 /// <remarks>Part of <see cref="NotaEngine"/>'s P/Invoke surface; see nota_engine.h.</remarks>
 internal static partial class NativeMethods
 {
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativeCvRoute
+    {
+        public int SourceKind, SourceMod, SourceDevice, SourceChain, SourceSlot, SourceParam;
+        public int TargetKind, TargetTrack, TargetDevice, TargetChain, TargetSlot, TargetParam;
+        public float Depth;
+        public int Mode;
+        public NativeCvRoute(CvRouting r)
+        {
+            SourceKind = r.SourceKind; SourceMod = r.SourceMod; SourceDevice = r.SourceDevice;
+            SourceChain = r.SourceChain; SourceSlot = r.SourceSlot; SourceParam = r.SourceParam;
+            TargetKind = r.TargetKind; TargetTrack = r.TargetTrack; TargetDevice = r.TargetDevice;
+            TargetChain = r.TargetChain; TargetSlot = r.TargetSlot; TargetParam = r.TargetParam;
+            Depth = r.Depth; Mode = r.Mode;
+        }
+    }
+    [LibraryImport(Lib, EntryPoint = "nota_routing_set_cv")]
+    internal static partial int SetRoutingCv(IntPtr engine, int owner, ulong id, in NativeCvRoute route);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_cv_id")]
+    internal static partial ulong RoutingCvId(IntPtr engine, int owner, int index);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_remove_cv")]
+    internal static partial int RemoveRoutingCv(IntPtr engine, int owner, ulong id);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_set_mod_input")]
+    internal static partial int SetRoutingModInput(IntPtr engine, int track, int target, int field, int source);
+
     [LibraryImport(Lib, EntryPoint = "nota_engine_modulation_selftest")]
     internal static partial int ModulationSelfTest(IntPtr engine);
 

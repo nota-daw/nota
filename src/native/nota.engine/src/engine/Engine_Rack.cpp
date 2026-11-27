@@ -286,20 +286,24 @@ void setLaneRef(TrackLane& l, const Ref& r) {
     l.deviceIndex = r.uid ? hostOf(r) : r.idx;
 }
 Ref cvTargetRef(const CvLink& l) {
+    if (l.targetOuterUid) return {2, -1, l.targetOuterUid, -1};
     if (l.targetChainUid) return hostRef(l.targetDevice, l.targetChainUid, l.targetSlot);
     if (l.targetKind == static_cast<int32_t>(CvTargetKind::Instrument)) return {2, -1};
     return {l.targetKind == static_cast<int32_t>(CvTargetKind::MidiFx) ? 1 : 0, l.targetDevice};
 }
 void setCvTargetRef(CvLink& l, const Ref& r) {
+    if (l.targetOuterUid) { l.targetOuterUid = r.uid; if (!r.uid) l.targetDevice = -1; return; }
     l.targetChainUid = r.uid;
     l.targetSlot = r.uid ? r.slot : -1;
     l.targetDevice = r.uid ? hostOf(r) : r.idx;
 }
 Ref cvSourceRef(const CvLink& l) {
     if (l.sourceKind != static_cast<int32_t>(CvSourceKind::Param)) return {};
+    if (l.sourceOuterUid) return {2, -1, l.sourceOuterUid, -1};
     return l.sourceChainUid ? hostRef(l.sourceDevice, l.sourceChainUid, l.sourceSlot) : Ref{0, l.sourceDevice};
 }
 void setCvSourceRef(CvLink& l, const Ref& r) {
+    if (l.sourceOuterUid) { l.sourceOuterUid = r.uid; if (!r.uid) l.sourceDevice = -1; return; }
     l.sourceChainUid = r.uid;
     l.sourceSlot = r.uid ? r.slot : -1;
     l.sourceDevice = r.uid ? hostOf(r) : r.idx;
@@ -760,7 +764,31 @@ int32_t Engine::rackChainSetSidechainPart(int32_t t, int32_t host, int32_t chain
 // ---- nested addresses follow rack edits (specs/044) -----------------------
 void Engine::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const NestedMap& map) {
     if (!authoring_) return;
-    if (isNestedRack(host)) { recomputeRouting(); return; } // references reach one rack level only
+    if (isNestedRack(host)) {
+        const auto root = findTrackAuthoring(trackId);
+        const auto* rack = root && root->instrument ? root->instrument->asRack() : nullptr;
+        const uint64_t outer = rack ? rack->chainBaseUid(kNestedRackBase - host) : 0;
+        auto graph = std::make_shared<Graph>(*authoring_);
+        for (auto& track : graph->tracks) {
+            bool touches = false;
+            for (const auto& l : track->cvLinks) touches |= (track->id() == trackId && l.sourceOuterUid == outer)
+                || ((l.targetTrack < 0 ? track->id() : l.targetTrack) == trackId && l.targetOuterUid == outer);
+            if (!outer || !touches) continue;
+            track = cloneTrack(*track);
+            std::erase_if(track->cvLinks, [&](CvLink& l) {
+                if (l.sourceOuterUid == outer && track->id() == trackId) {
+                    auto [uid, slot] = map(l.sourceChainUid, l.sourceSlot);
+                    if (!uid) return true; l.sourceChainUid = uid; l.sourceSlot = slot;
+                }
+                if (l.targetOuterUid == outer && (l.targetTrack < 0 ? track->id() : l.targetTrack) == trackId) {
+                    auto [uid, slot] = map(l.targetChainUid, l.targetSlot);
+                    if (!uid) return true; l.targetChainUid = uid; l.targetSlot = slot;
+                }
+                return false;
+            });
+        }
+        publishRaw(std::move(graph)); return;
+    }
     auto into = [&](uint64_t uid, int32_t dev) { return uid != 0 && dev == host; };
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *authoring_);
@@ -822,6 +850,14 @@ void Engine::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Neste
         keptLinks.reserve(nt->cvLinks.size());
         for (auto& l : nt->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? nt->id() : l.targetTrack;
+            if (host == -1 && tgt == trackId && l.targetOuterUid) {
+                const auto [uid, slot] = map(l.targetOuterUid, -1);
+                if (!uid) continue; l.targetOuterUid = uid;
+            }
+            if (host == -1 && own && l.sourceOuterUid) {
+                const auto [uid, slot] = map(l.sourceOuterUid, -1);
+                if (!uid) continue; l.sourceOuterUid = uid;
+            }
             if (tgt == trackId && into(l.targetChainUid, l.targetDevice)) {
                 const auto [u, sl] = map(l.targetChainUid, l.targetSlot);
                 if (u == 0) continue;

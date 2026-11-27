@@ -1232,6 +1232,7 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         }
     }
     if (g && authoring_ && transport_.uiIsPlaying()) releaseVanishedClipNotes(*authoring_, *g);
+    if (g && restored && authoring_) restoreRemovedCvTargets(*g);
     if (g && authoring_) giveUpVanishedPluginLoads(*authoring_, *g);
     if (g) { prepareMainAudio(*g); prepareSidechainRouting(*g); }
     const bool returningToFlat = g && !g->mainAudio && authoring_ && authoring_->mainAudio;

@@ -20,6 +20,7 @@ int32_t Modulator::readScope(float* values, float* dts, int32_t cap) const {
 }
 
 Modulator& Modulator::operator=(const Modulator& o) {
+    identity = o.identity;
     id = o.id;
     kind = o.kind;
     waveform.store(o.waveform.load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -199,6 +200,8 @@ float Modulator::eval(double beat, double timeSec) const {
 }
 
 CvLink& CvLink::operator=(const CvLink& o) {
+    identity = o.identity;
+    sourceOuterUid = o.sourceOuterUid; targetOuterUid = o.targetOuterUid;
     sourceKind = o.sourceKind;
     sourceModId = o.sourceModId;
     sourceDevice = o.sourceDevice;

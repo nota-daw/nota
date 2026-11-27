@@ -78,6 +78,7 @@ internal sealed class ModularGlobalGraph
     private GlobalNode Node(GlobalAddress a, string name, string owner, int column, int row, string suffix = "", string? runtimeKey = null)
     {
         ulong id = a.Kind is GlobalNodeKind.Input or GlobalNodeKind.Output ? _engine.RoutingObjectId(a.Track, -1, -1, 4, -1)
+            : a.Kind == GlobalNodeKind.Modulator ? _engine.RoutingObjectId(a.Track, -1, -1, 5, a.Slot)
             : (int)a.Kind <= 3 ? _engine.RoutingObjectId(a.Track, a.Rack, a.Chain, (int)a.Kind, a.Slot) : 0;
         string key = runtimeKey ?? (id > 0 ? $"g:{a.Track}:{(int)a.Kind}:{id}{suffix}" : $"g:{a.DocumentPath}{suffix}");
         var node = new GlobalNode(key, name, owner, a, column, row) { ObjectId = id, TrackId = _engine.RoutingObjectId(a.Track, -1, -1, 4, -1) };
