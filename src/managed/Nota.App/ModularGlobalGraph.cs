@@ -19,7 +19,7 @@ internal readonly record struct GlobalAddress(int Track, int Rack, int Chain, Gl
 {
     public string DocumentPath => $"{Track}/{Rack}/{Chain}/{(int)Kind}/{Slot}";
 }
-internal sealed record GlobalPort(string Key, string Label, PortKind Signal, bool Output, GlobalRouteKind Purpose);
+internal sealed record GlobalPort(string Key, string Label, PortKind Signal, bool Output, GlobalRouteKind Purpose, int Parameter = -1);
 internal sealed class GlobalNode(string key, string title, string owner, GlobalAddress address, int column, int row)
 {
     public string Key { get; } = key;
@@ -35,18 +35,18 @@ internal sealed class GlobalNode(string key, string title, string owner, GlobalA
     public string PersistenceSuffix { get; set; } = "";
     public bool Missing { get; set; }
     public List<GlobalPort> Ports { get; } = new();
-    public GlobalNode Port(string key, PortKind signal, bool output, GlobalRouteKind purpose = GlobalRouteKind.Fixed, string? label = null)
+    public GlobalNode Port(string key, PortKind signal, bool output, GlobalRouteKind purpose = GlobalRouteKind.Fixed, string? label = null, int parameter = -1)
     {
         int index = Ports.FindIndex(p => p.Key == key && p.Output == output);
         if (index < 0)
-            Ports.Add(new(key, label ?? (signal == PortKind.Audio ? Loc.T("modular.global_audio_pair") : signal == PortKind.Midi ? Loc.T("modular.global_midi") : "CV"), signal, output, purpose));
+            Ports.Add(new(key, label ?? (signal == PortKind.Audio ? Loc.T("modular.global_audio_pair") : signal == PortKind.Midi ? Loc.T("modular.global_midi") : "CV"), signal, output, purpose, parameter));
         else if (purpose != GlobalRouteKind.Fixed)
-            Ports[index] = Ports[index] with { Purpose = purpose, Label = label ?? Ports[index].Label };
+            Ports[index] = Ports[index] with { Purpose = purpose, Label = label ?? Ports[index].Label, Parameter = parameter };
         return this;
     }
 }
 internal sealed record GlobalEdge(GlobalNode From, string FromPort, GlobalNode To, string ToPort, GlobalRouteKind Kind,
-    int RouteIndex = -1, int SourcePart = -1, bool TapPre = false, float Level = 1, int ModInputField = -1)
+    int RouteIndex = -1, int SourcePart = -1, bool TapPre = false, float Level = 1, int ModInputField = -1, ulong Identity = 0, int Parameter = -1)
 {
     public bool Editable => Kind is GlobalRouteKind.Main or GlobalRouteKind.Send or GlobalRouteKind.Midi or GlobalRouteKind.Sidechain or GlobalRouteKind.Cv;
 }
@@ -387,8 +387,9 @@ internal sealed class ModularGlobalGraph
                 from.Port(sourcePort, PortKind.Cv, true, GlobalRouteKind.Cv,
                     sourcePort == "cv" ? "CV" : GlobalParamName(from.Address, _engine.CvLinkSourceParam(t.Id, i)));
                 string targetPort = $"cv:{i}:{t.Id}";
-                to.Port(targetPort, PortKind.Cv, false, GlobalRouteKind.Cv, GlobalParamName(to.Address, _engine.CvLinkParam(t.Id, i)));
-                Link(from, sourcePort, to, targetPort, GlobalRouteKind.Cv, i);
+                to.Port(targetPort, PortKind.Cv, false, GlobalRouteKind.Cv, GlobalParamName(to.Address, _engine.CvLinkParam(t.Id, i)), _engine.CvLinkParam(t.Id, i));
+                Edges.Add(new(from, sourcePort, to, targetPort, GlobalRouteKind.Cv, RouteIndex: i,
+                    Identity: _engine.RoutingCvId(t.Id, i), Parameter: _engine.CvLinkParam(t.Id, i)));
             }
         }
         foreach (var mod in Nodes.Where(n => n.Address.Kind == GlobalNodeKind.Modulator).ToArray())
@@ -398,7 +399,13 @@ internal sealed class ModularGlobalGraph
             for (int field = 10; field <= (kind == 5 ? 11 : 10); field++)
             {
                 int source = (int)Math.Round(_engine.ModulatorGet(mod.Address.Track, mod.Address.Slot, field));
-                if (source < 0 || !_addressed.TryGetValue(new(mod.Address.Track, -1, -1, GlobalNodeKind.Modulator, source), out var from)) continue;
+                if (source < 0) continue;
+                if (!_addressed.TryGetValue(new(mod.Address.Track, -1, -1, GlobalNodeKind.Modulator, source), out var from))
+                {
+                    from = Node(new(mod.Address.Track, -1, -1, GlobalNodeKind.Endpoint, source),
+                        Loc.F("modular.global_missing_modulator", source), mod.Owner, -1, ++_row, $":mod-input:{mod.Key}:{field}");
+                    from.Missing = true; from.Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
+                }
                 Edges.Add(new(from, "cv", mod, field == 10 ? "a" : "b", GlobalRouteKind.Cv, ModInputField: field));
             }
         }

@@ -20,9 +20,9 @@ public sealed partial class ModularView
                 || output.Signal == PortKind.Audio && output.Purpose is GlobalRouteKind.Main or GlobalRouteKind.Sidechain);
 
     private bool CurrentGlobalPort(GlobalNode node, GlobalPort port)
-        => CurrentGlobalTrack(node) && ModularGlobalGraph.Build(_engine).Nodes.Any(n => n.Key == node.Key
-            && n.ObjectId == node.ObjectId && n.Ports.Any(p => p.Key == port.Key && p.Output == port.Output
-                && p.Signal == port.Signal && p.Purpose == port.Purpose));
+        => CurrentGlobalTrack(node) && GlobalProjection().Nodes.Any(n => n.Key == node.Key
+            && n.Address == node.Address && n.ObjectId == node.ObjectId && n.Ports.Any(p => p.Key == port.Key && p.Output == port.Output
+                && p.Signal == port.Signal && p.Purpose == port.Purpose && p.Parameter == port.Parameter));
 
     private bool ReadGlobalSidechain(GlobalNode node, out RoutingSidechain settings)
     {

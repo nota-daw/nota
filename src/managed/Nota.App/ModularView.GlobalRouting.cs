@@ -26,13 +26,15 @@ public sealed partial class ModularView
     private bool CanStartGlobalMain(GNode node, int output)
         => node.Global is { Missing: false } g && g.Address.Track != _engine.MasterTrackId
             && g.Ports.Where(p => p.Output).ElementAtOrDefault(output) is { } port
-            && (port is { Signal: PortKind.Midi, Purpose: GlobalRouteKind.Midi }
+            && (port is { Signal: PortKind.Cv, Purpose: GlobalRouteKind.Cv }
+                || port is { Signal: PortKind.Midi, Purpose: GlobalRouteKind.Midi }
                 || port is { Signal: PortKind.Audio, Purpose: GlobalRouteKind.Sidechain }
                 || g.Address.Kind == GlobalNodeKind.Output && port is { Signal: PortKind.Audio, Purpose: GlobalRouteKind.Main or GlobalRouteKind.Send });
 
     private bool IsGlobalMainTarget(GNode node) => _globalConnectFrom?.Global is { } source
         && node.Global is { Missing: false } target
-        && (target.Ports.Any(p => CompatibleGlobalSidechain(_globalConnectPort, p))
+        && (_globalConnectKind == GlobalRouteKind.Cv ? IsGlobalCvTarget(source, _globalConnectPort, target)
+            : target.Ports.Any(p => CompatibleGlobalSidechain(_globalConnectPort, p))
             || target.Address.Track != source.Address.Track && (_globalConnectKind == GlobalRouteKind.Midi
                 ? target.Ports.Any(p => !p.Output && p.Signal == PortKind.Midi && p.Purpose == GlobalRouteKind.Midi)
                 : _globalConnectKind != GlobalRouteKind.Sidechain && target.Address.Kind == GlobalNodeKind.Input
@@ -101,7 +103,8 @@ public sealed partial class ModularView
         CancelGlobalMain();
         if (from is null) return;
         if (target is not { } hit) { _status.Text = Loc.T("modular.global_patch_cancelled"); return; }
-        if (output is not null && hit.Port.Purpose == GlobalRouteKind.Sidechain) ConnectGlobalSidechain(from, output, hit.Node, hit.Port);
+        if (kind == GlobalRouteKind.Cv && output is not null) ConnectGlobalCv(from, output, hit.Node, hit.Port);
+        else if (output is not null && hit.Port.Purpose == GlobalRouteKind.Sidechain) ConnectGlobalSidechain(from, output, hit.Node, hit.Port);
         else if (kind == GlobalRouteKind.Midi) ConnectGlobalMidi(from, hit.Node, hit.Port);
         else if (kind == GlobalRouteKind.Send) ConnectGlobalSend(from, hit.Node, hit.Port);
         else ConnectGlobalMain(from, hit.Node, hit.Port);

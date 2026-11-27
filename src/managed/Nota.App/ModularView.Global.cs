@@ -24,7 +24,7 @@ public sealed partial class ModularView
 
     private void RebuildGlobal()
     {
-        _globalGraph = ModularGlobalGraph.Build(_engine);
+        _globalGraph = GlobalProjection();
         var nodes = new Dictionary<GlobalNode, GNode>();
         int rows = _globalGraph.Nodes.Count == 0 ? 1 : _globalGraph.Nodes.Max(n => Math.Max(n.Ports.Count(p => p.Output), n.Ports.Count(p => !p.Output)));
         double rowHeight = Math.Max(190, HeaderH + rows * PortRow + 70);
@@ -138,6 +138,12 @@ public sealed partial class ModularView
             var row = ParamRow(access.Name(param), (access.Get(param) - min) / span, null,
                 n => Fmt((float)(min + n * span)), n => access.Set(param, (float)(min + n * span)), null, null,
                 () => (access.Get(param) - min) / span, out _);
+            if (g.Address.Kind == GlobalNodeKind.AudioEffect && IsGlobalCvParameter(g, param))
+            {
+                var expose = new MenuItem { Header = Loc.T("modular.global_expose_cv_parameter") };
+                expose.Click += (_, _) => ExposeGlobalCvParameter(g, param);
+                row.ContextMenu = new ContextMenu { ItemsSource = new[] { expose } };
+            }
             // Virtualized rows own their tick registration; scrolling must not leave every
             // parameter ever visited in the editor's live-update list.
             var refresh = _liveKnobs[^1]; _liveKnobs.RemoveAt(_liveKnobs.Count - 1);
