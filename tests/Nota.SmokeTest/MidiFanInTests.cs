@@ -48,6 +48,7 @@ internal static class MidiFanInTests
     public static IEnumerable<(bool, string)> Run()
     {
         foreach (var result in Session()) yield return result;
+        foreach (var result in Recording()) yield return result;
         using (var e = new NotaEngine())
         {
             e.SetBpm(120); e.SetMetronome(false);
@@ -172,6 +173,52 @@ internal static class MidiFanInTests
             e.SetTrackMidiSources(d, [b]); Tick(e);
             yield return (!Read(e).Any(x => Cc(x, 64, 0)),
                 "atomic source replacement between held pedals never emits a transient sustain-up");
+        }
+    }
+
+    private static IEnumerable<(bool, string)> Recording()
+    {
+        foreach (string mode in new[] { "overlap", "disconnect", "muted", "bypassed", "controllers" })
+        {
+            using var e = new NotaEngine(); e.SetBpm(120); e.SetMetronome(false); e.SetCountIn(0);
+            int a = e.AddInstrumentTrack(), b = e.AddInstrumentTrack(), d = e.AddInstrumentTrack();
+            e.SetTrackMute(a, true); e.SetTrackMute(b, true); e.SetTrackArmed(d, true); e.SetTrackMidiSources(d, [a, b]);
+            if (mode == "muted") e.SetTrackMute(d, true);
+            if (mode == "bypassed") e.SetDeviceBypassed(d, -1, true);
+            int ca = e.AddMidiClip(a, 0, 8), cb = e.AddMidiClip(b, 0, 8);
+            e.SetClipNotes(a, ca, [new NotaNote(60, 0, mode == "disconnect" ? 7 : 1, 0.4f)]);
+            if (mode != "disconnect") e.SetClipNotes(b, cb, [new NotaNote(mode == "overlap" ? 60 : 64, 0.25, 2, 0.8f)]);
+            if (mode == "controllers")
+            {
+                e.SetMidiClipController(a, ca, 64, [new AutomationPoint(0, 1), new AutomationPoint(1, 0)]);
+                e.SetMidiClipController(b, cb, 64, [new AutomationPoint(0, 0), new AutomationPoint(0.25, 1), new AutomationPoint(2, 0)]);
+            }
+            e.Seek(0); Tick(e); e.SetRecording(true); Advance(e, mode == "disconnect" ? 1 : 3);
+            if (mode == "disconnect") { e.SetTrackMidiSources(d, []); Advance(e, 0.5); }
+            e.SetRecording(false); e.Poll();
+            var notes = e.GetClipNotes(d, 0);
+            e.TryGetClipInfo(d, 0, out var clip);
+            double Start(NotaNote n) => clip.StartBeat + n.StartBeat;
+            string Describe() => string.Join("; ", notes.Select(n => $"{n.Pitch}@{Start(n):F3}+{n.LengthBeats:F3}/{n.Velocity:F2}"));
+            if (mode == "overlap")
+                yield return (notes.Length == 2 && notes.Any(n => Math.Abs(Start(n)) < 0.02 && Math.Abs(n.Velocity - 0.4) < 0.01)
+                    && notes.Any(n => Math.Abs(Start(n) - 0.25) < 0.02 && Math.Abs(n.Velocity - 0.8) < 0.01)
+                    && notes.All(n => Math.Abs(Start(n) + n.LengthBeats - 2.25) < 0.02),
+                    $"recorded fan-in retains both same-pitch onsets/velocities through the final owner release ({Describe()})");
+            else if (mode == "disconnect")
+                yield return (notes.Length == 1 && Math.Abs(Start(notes[0]) + notes[0].LengthBeats - 1) < 0.03,
+                    $"disconnecting a held MIDI route closes its recorded note at the route edit ({Describe()})");
+            else if (mode == "controllers")
+            {
+                var pedal = e.GetMidiClipController(d, 0, 64);
+                yield return (pedal.Any(p => p.Value >= 0.5f && clip.StartBeat + p.Beat < 0.02)
+                    && !pedal.Any(p => p.Value < 0.5f && clip.StartBeat + p.Beat < 1.98)
+                    && pedal.Any(p => p.Value < 0.5f && Math.Abs(clip.StartBeat + p.Beat - 2) < 0.02),
+                    "recorded sustain uses the shared effective pedal, including each source's release ownership");
+            }
+            else
+                yield return (notes.Length == 2 && notes.Any(n => n.Pitch == 60) && notes.Any(n => n.Pitch == 64),
+                    $"MIDI route capture is independent of the receiver's audio {mode} state ({Describe()})");
         }
     }
 
