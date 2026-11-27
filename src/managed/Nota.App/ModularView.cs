@@ -2151,6 +2151,7 @@ public sealed partial class ModularView : UserControl
         else if (Keys.Owns(e, "modular.bypass") && sel is { IsChainDevice: true } or { Slot: Slot.Instrument }) { ToggleBypass(sel); e.Handled = true; }
         else if (Keys.Owns(e, "edit.cancel") && _globalConnectFrom is not null) { CancelGlobalMain(); e.Handled = true; }
         else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Main } main) { DisconnectGlobalMain(main); e.Handled = true; }
+        else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Sidechain } key) { DisconnectGlobalSidechain(key); e.Handled = true; }
         else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Midi } midi) { DisconnectGlobalMidi(midi); e.Handled = true; }
         else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Send } send) { DisconnectGlobalSend(send); e.Handled = true; }
         else if (delete && _selectedEdge is { Global.Editable: false }) { _status.Text = Loc.T("modular.global_fixed_audio_chain"); e.Handled = true; }
@@ -2484,6 +2485,7 @@ public sealed partial class ModularView : UserControl
             if (edge == null) return;   // bubble to viewport → pan
             _v.Focus(); _v.SelectEdge(edge); e.Handled = true;
             if (edge.IsCv) _v.EditCvEdge(edge);   // CV edges open their depth/mode popover
+            else if (edge.Global?.Kind == GlobalRouteKind.Sidechain) _v.ShowGlobalSidechainEditor(edge);
             else if (edge.Global?.Kind == GlobalRouteKind.Midi) _v.ShowGlobalMidiEditor(edge);
             else if (edge.Global?.Kind is GlobalRouteKind.Main or GlobalRouteKind.Send) _v.ShowGlobalMainEditor(edge);
         }

@@ -809,6 +809,7 @@ class Engine {
     void copySidechainSettings(const Instrument& src, Instrument& dst) const;
     void copyRackSidechainSettings(const RackCore& src, const RackCore& dst) const;
     int32_t setSidechainSettings(Device* d, Instrument* i, const SidechainSettings& settings, bool checkpoint);
+    int32_t addressedSidechainKind(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot) const;
     int32_t setAddressedSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
         int32_t source, int32_t part, int32_t pre, float gain, float mix);
     bool addressedSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,

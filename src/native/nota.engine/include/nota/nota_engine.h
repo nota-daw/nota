@@ -1337,6 +1337,9 @@ NOTA_API uint64_t nota_routing_object_id(const NotaEngine* engine, int32_t track
 // top level, otherwise rack_address uses RackDev addressing (including nested Drum Rack).
 // Returns 0 success, -1 invalid endpoint/settings, -2 full route pool; failure is a
 // no-op. One graph snapshot/undo step includes key, tap, gain and mix. No DSP clone.
+// Detector signal capability: 0 unavailable, 1 audio, 2 post-FX MIDI key.
+NOTA_API int32_t nota_routing_sidechain_kind(const NotaEngine* engine, int32_t track_id,
+    int32_t rack_address, int32_t chain, int32_t kind, int32_t slot);
 NOTA_API int32_t nota_routing_set_sidechain(NotaEngine* engine, int32_t track_id, int32_t rack_address,
     int32_t chain, int32_t kind, int32_t slot, int32_t source, int32_t part, int32_t pre, float gain_db, float mix);
 NOTA_API int32_t nota_routing_sidechain(const NotaEngine* engine, int32_t track_id, int32_t rack_address,

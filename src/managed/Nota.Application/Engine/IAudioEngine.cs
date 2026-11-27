@@ -453,6 +453,8 @@ public interface IAudioEngine : IDisposable
     /// RackDev addressing. Missing objects return 0. Identities survive edits/reorders/undo,
     /// but are remapped through document addresses when saving/loading a layout.</summary>
     ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot);
+    /// <summary>Detector signal: 0 unavailable, 1 audio, 2 post-effect MIDI key.</summary>
+    int RoutingSidechainKind(int trackId, int rackAddress, int chain, int kind, int slot);
     /// <summary>Atomic undoable sidechain edit: 0 success, -1 invalid, -2 route pool full.</summary>
     int SetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, RoutingSidechain settings);
     bool TryGetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, out RoutingSidechain settings);

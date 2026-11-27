@@ -11,9 +11,10 @@ public sealed partial class ModularView
 {
     private static string GlobalPatchHint(GlobalRouteKind kind) => kind switch
     {
-        GlobalRouteKind.Midi => Loc.T("modular.global_patch_midi_hint"),
+        GlobalRouteKind.Midi => Loc.T("modular.global_patch_midi_targets_hint"),
+        GlobalRouteKind.Sidechain => Loc.T("modular.global_patch_key_hint"),
         GlobalRouteKind.Send => Loc.T("modular.global_patch_send_hint"),
-        _ => Loc.T("modular.global_patch_main_hint"),
+        _ => Loc.T("modular.global_patch_audio_targets_hint"),
     };
 
     private bool CurrentGlobalMidi(GlobalNode node, bool output)

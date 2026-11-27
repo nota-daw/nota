@@ -18,6 +18,7 @@ public sealed partial class ModularView
     private IPointer? _globalConnectPointer;
     private Flyout? _globalRouteInspector;
     private GlobalRouteKind _globalConnectKind;
+    private GlobalPort? _globalConnectPort;
 
     private bool CurrentGlobalTrack(GlobalNode node) => node.TrackId != 0
         && _engine.RoutingObjectId(node.Address.Track, -1, -1, 4, -1) == node.TrackId;
@@ -26,15 +27,17 @@ public sealed partial class ModularView
         => node.Global is { Missing: false } g && g.Address.Track != _engine.MasterTrackId
             && g.Ports.Where(p => p.Output).ElementAtOrDefault(output) is { } port
             && (port is { Signal: PortKind.Midi, Purpose: GlobalRouteKind.Midi }
+                || port is { Signal: PortKind.Audio, Purpose: GlobalRouteKind.Sidechain }
                 || g.Address.Kind == GlobalNodeKind.Output && port is { Signal: PortKind.Audio, Purpose: GlobalRouteKind.Main or GlobalRouteKind.Send });
 
     private bool IsGlobalMainTarget(GNode node) => _globalConnectFrom?.Global is { } source
-        && node.Global is { Missing: false } target && target.Address.Track != source.Address.Track
-        && (_globalConnectKind == GlobalRouteKind.Midi
-            ? target.Ports.Any(p => !p.Output && p.Signal == PortKind.Midi && p.Purpose == GlobalRouteKind.Midi)
-            : target.Address.Kind == GlobalNodeKind.Input
-                && (_globalConnectKind != GlobalRouteKind.Send || _engine.TrackReturnIndex(target.Address.Track) >= 0)
-                && target.Ports.Any(p => !p.Output && p.Signal == PortKind.Audio && p.Purpose == GlobalRouteKind.Main));
+        && node.Global is { Missing: false } target
+        && (target.Ports.Any(p => CompatibleGlobalSidechain(_globalConnectPort, p))
+            || target.Address.Track != source.Address.Track && (_globalConnectKind == GlobalRouteKind.Midi
+                ? target.Ports.Any(p => !p.Output && p.Signal == PortKind.Midi && p.Purpose == GlobalRouteKind.Midi)
+                : _globalConnectKind != GlobalRouteKind.Sidechain && target.Address.Kind == GlobalNodeKind.Input
+                    && (_globalConnectKind != GlobalRouteKind.Send || _engine.TrackReturnIndex(target.Address.Track) >= 0)
+                    && target.Ports.Any(p => !p.Output && p.Signal == PortKind.Audio && p.Purpose == GlobalRouteKind.Main)));
 
     private void BeginGlobalMain(GNode node, int output, PointerPressedEventArgs e)
     {
@@ -43,7 +46,8 @@ public sealed partial class ModularView
         _selectedEdge = _hoverEdge = null;
         _globalRouteInspector?.Hide();
         _globalConnectFrom = node;
-        _globalConnectKind = node.Global!.Ports.Where(p => p.Output).ElementAt(output).Purpose;
+        _globalConnectPort = node.Global!.Ports.Where(p => p.Output).ElementAt(output);
+        _globalConnectKind = _globalConnectPort.Purpose;
         _globalConnectPointer = e.Pointer;
         _connecting = true;
         _connectStartWorld = node.IndexedAnchor(output, true);
@@ -58,6 +62,7 @@ public sealed partial class ModularView
     {
         if (_globalConnectFrom is null) return;
         _globalConnectFrom = null;
+        _globalConnectPort = null;
         _connecting = false;
         var pointer = _globalConnectPointer;
         _globalConnectPointer = null;
@@ -71,6 +76,8 @@ public sealed partial class ModularView
     {
         double radius = 16 / _scale;
         var world = new Point((screen.X - _pan.X) / _scale, (screen.Y - _pan.Y) / _scale);
+        (GNode Node, GlobalPort Port)? nearest = null;
+        double best = radius * radius;
         foreach (var node in _nodes.AsEnumerable().Reverse().Where(n => n.View.IsVisible && n.Global is not null))
         {
             int index = 0;
@@ -78,21 +85,24 @@ public sealed partial class ModularView
             {
                 var anchor = node.IndexedAnchor(index++, false);
                 double dx = anchor.X - world.X, dy = anchor.Y - world.Y;
-                if (dx * dx + dy * dy <= radius * radius) return (node, port);
+                double distance = dx * dx + dy * dy;
+                if (distance <= best && (nearest is null || distance < best)) { best = distance; nearest = (node, port); }
             }
         }
-        return null;
+        return nearest;
     }
 
     private void FinishGlobalMain(PointerReleasedEventArgs e)
     {
         var from = _globalConnectFrom;
         var kind = _globalConnectKind;
+        var output = _globalConnectPort;
         var target = GlobalInputAt(e.GetPosition(_viewport));
         CancelGlobalMain();
         if (from is null) return;
         if (target is not { } hit) { _status.Text = Loc.T("modular.global_patch_cancelled"); return; }
-        if (kind == GlobalRouteKind.Midi) ConnectGlobalMidi(from, hit.Node, hit.Port);
+        if (output is not null && hit.Port.Purpose == GlobalRouteKind.Sidechain) ConnectGlobalSidechain(from, output, hit.Node, hit.Port);
+        else if (kind == GlobalRouteKind.Midi) ConnectGlobalMidi(from, hit.Node, hit.Port);
         else if (kind == GlobalRouteKind.Send) ConnectGlobalSend(from, hit.Node, hit.Port);
         else ConnectGlobalMain(from, hit.Node, hit.Port);
     }

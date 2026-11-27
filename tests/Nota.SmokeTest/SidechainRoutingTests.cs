@@ -14,6 +14,11 @@ internal static class SidechainRoutingTests
         {
             int source = e.AddAudioTrack(), target = e.AddAudioTrack();
             int effect = e.AddBuiltinDevice(target, 1), utility = e.AddBuiltinDevice(target, 2);
+            int midiKey = e.AddBuiltinDevice(target, 27);
+            yield return (e.RoutingSidechainKind(target, -1, -1, 1, effect) == 1
+                && e.RoutingSidechainKind(target, -1, -1, 1, midiKey) == 2
+                && e.RoutingSidechainKind(target, -1, -1, 1, utility) == 0,
+                "addressed capability distinguishes audio detectors, MIDI keys and incompatible devices");
             ulong identity = e.RoutingObjectId(target, -1, -1, 1, effect);
             var route = new RoutingSidechain(source, -1, true, 3.5f, 0.4f);
             e.ClearUndoHistory();
@@ -87,6 +92,40 @@ internal static class SidechainRoutingTests
             yield return (e.TryGetRoutingSidechain(target, nested, pad, 1, effect, out value) && value.Part == -2
                 && e.Undo() && e.TryGetRoutingSidechain(target, nested, pad, 1, effect, out value) && value == route,
                 "a graph-owned nested part key keeps stable identity through source-part deletion and undo");
+        }
+        using (var e = new NotaEngine())
+        {
+            string path = Path.Combine(Path.GetTempPath(), "nota-nested-key-" + Guid.NewGuid().ToString("N") + ".wav");
+            try
+            {
+                using (var writer = new Nota.Infrastructure.WavWriter(path, 48000, 2, WavBitDepth.Float32)) writer.WriteFrames(new float[96000], 48000);
+                e.SetBpm(120); e.SetMetronome(false);
+                int source = e.AddInstrumentTrack(); e.SetTrackBuiltinInstrument(source, 0); e.SetTrackVolume(source, 0);
+                int target = e.AddInstrumentRackTrack(), outer = e.RackAddChain(target, 4);
+                int nested = RackMacroMapping.NestedRackBase - outer;
+                int pad = e.RackDevAddSamplerChain(target, nested, path, 36, true);
+                e.RackDevSetChainTriggerNote(target, nested, pad, 36);
+                int comp = e.RackDevAddChainDevice(target, nested, pad, 1);
+                e.RackDevChainDeviceParamSet(target, nested, pad, comp, 0, -50);
+                e.RackDevChainDeviceParamSet(target, nested, pad, comp, 1, 10);
+                e.RackDevChainDeviceParamSet(target, nested, pad, comp, 2, 1);
+                e.RackDevChainDeviceParamSet(target, nested, pad, comp, 3, 1);
+                var route = new RoutingSidechain(source, -1, true, 0, 1);
+                e.SetRoutingSidechain(target, nested, pad, 1, comp, route);
+                var buffer = new float[512];
+                float Reduction()
+                {
+                    for (int i = 0; i < 96; ++i) e.RenderOffline(buffer, 256, 48000);
+                    return e.RackDevChainDeviceGainReduction(target, nested, pad, comp);
+                }
+                e.TrackNoteOn(target, 36, 1); float silent = Reduction();
+                e.TrackNoteOn(source, 60, 0.8f); float keyed = Reduction(); e.ClearUndoHistory();
+                int result = e.SetRoutingSidechain(target, nested, pad, 1, comp, route with { GainDb = -120 });
+                float trimmed = Reduction(); bool undo = e.Undo(); float restored = Reduction();
+                yield return (silent < 0.1f && keyed > 3 && result == 0 && trimmed < 0.1f && undo && restored > 3,
+                    $"nested Drum Rack detector processes actual pre-fader audio and undo restores its gain ({silent:F1}/{keyed:F1}/{trimmed:F1}/{restored:F1} dB)");
+            }
+            finally { File.Delete(path); }
         }
         using (var e = new NotaEngine())
         {

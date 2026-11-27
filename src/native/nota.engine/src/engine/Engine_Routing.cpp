@@ -138,6 +138,13 @@ bool Engine::sidechainConsumer(int32_t trackId, int32_t rackAddress, int32_t cha
     return device || instrument;
 }
 
+int32_t Engine::addressedSidechainKind(int32_t t, int32_t rack, int32_t chain, int32_t kind, int32_t slot) const {
+    Device* d; Instrument* i;
+    if (t == kMasterTrackId || !sidechainConsumer(t, rack, chain, kind, slot, d, i)) return 0;
+    if (d) return d->wantsMidiKey() ? 2 : d->acceptsSidechain() ? 1 : 0;
+    return i && i->acceptsSidechain() ? 1 : 0;
+}
+
 bool Engine::addressedSidechain(int32_t t, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
     SidechainSettings& settings) const {
     Device* d; Instrument* i;

@@ -344,6 +344,7 @@ static class GlobalRoutingChecks
         MainPatching(check, pump);
         SendPatching(check, pump);
         MidiPatching(check, pump);
+        GlobalSidechainChecks.Run(check, pump);
     }
 
     private static void MidiPatching(Action<bool, string> check, Action pump)

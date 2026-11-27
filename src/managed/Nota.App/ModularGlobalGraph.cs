@@ -156,9 +156,10 @@ internal sealed class ModularGlobalGraph
         else n.Port("midi", PortKind.Midi, false);
         n.Port(midi ? "midi" : "audio", midi ? PortKind.Midi : PortKind.Audio, true);
         n.Port("cv", PortKind.Cv, false, GlobalRouteKind.Cv);
-        if (a.Chain == -1 && (inst ? _engine.InstrumentAcceptsSidechain(a.Track) : !midi && _engine.DeviceAcceptsSidechain(a.Track, a.Slot))
-            || a.Chain >= 0 && !midi && _engine.RackChainAcceptsSidechain(a.Track, a.Rack, a.Chain, inst ? -1 : a.Slot))
-            n.Port("key", PortKind.Audio, false, GlobalRouteKind.Sidechain, Loc.T("modular.global_sidechain"));
+        int detector = midi ? 0 : _engine.RoutingSidechainKind(a.Track, a.Rack, a.Chain, inst ? 0 : 1, inst ? -1 : a.Slot);
+        if (detector != 0)
+            n.Port("key", detector == 2 ? PortKind.Midi : PortKind.Audio, false, GlobalRouteKind.Sidechain,
+                detector == 2 ? Loc.T("modular.global_midi_key") : Loc.T("modular.global_sidechain"));
         IRackAccess? access = null;
         int rack = -1;
         if (a.Chain == -1)
@@ -326,24 +327,20 @@ internal sealed class ModularGlobalGraph
         {
             var a = n.Address;
             if (!n.Ports.Any(p => p.Key == "key")) continue;
-            int source, part; bool pre;
-            if (a.Chain >= 0)
-            {
-                var key = _engine.RackChainSidechain(a.Track, a.Rack, a.Chain, a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot);
-                if (key is null) continue;
-                source = key.Value.SourceTrack; pre = key.Value.TapPre;
-                part = _engine.RackChainSidechainPart(a.Track, a.Rack, a.Chain, a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot);
-            }
-            else
-            {
-                var key = a.Kind == GlobalNodeKind.Instrument ? _engine.InstrumentSidechainKey(a.Track) : _engine.DeviceSidechainKey(a.Track, a.Slot);
-                source = key.Source; part = key.Part;
-                pre = a.Kind != GlobalNodeKind.Instrument && _engine.DeviceSidechainTapPre(a.Track, a.Slot);
-            }
+            if (!_engine.TryGetRoutingSidechain(a.Track, a.Rack, a.Chain, a.Kind == GlobalNodeKind.Instrument ? 0 : 1,
+                a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot, out var settings)) continue;
+            int source = settings.Source, part = settings.Part; bool pre = settings.TapPre;
+            var signal = n.Ports.Single(p => p.Key == "key").Signal;
             if (source < 0) continue;
+            if (signal == PortKind.Midi)
+            {
+                if (_midiOutputs.TryGetValue(source, out var midiFrom)) Link(midiFrom, "midi", n, "key", GlobalRouteKind.Sidechain, pre: pre);
+                else Missing(source, n, "key", PortKind.Midi, GlobalRouteKind.Sidechain, pre: pre);
+                continue;
+            }
             if (part == SidechainKey.Missing)
             {
-                Missing(source, n, "key", PortKind.Audio, GlobalRouteKind.Sidechain);
+                Missing(source, n, "key", PortKind.Audio, GlobalRouteKind.Sidechain, part, pre);
                 continue;
             }
             if (_outputs.TryGetValue(source, out var from))
@@ -358,7 +355,7 @@ internal sealed class ModularGlobalGraph
                 from.Port(port, PortKind.Audio, true, GlobalRouteKind.Sidechain, label);
                 Link(from, port, n, "key", GlobalRouteKind.Sidechain, part: part, pre: pre);
             }
-            else Missing(source, n, "key", PortKind.Audio, GlobalRouteKind.Sidechain);
+            else Missing(source, n, "key", PortKind.Audio, GlobalRouteKind.Sidechain, part, pre);
         }
         foreach (var t in tracks)
         {
@@ -475,9 +472,9 @@ internal sealed class ModularGlobalGraph
         }
     }
 
-    private void Missing(int source, GlobalNode to, string port, PortKind signal, GlobalRouteKind role)
+    private void Missing(int source, GlobalNode to, string port, PortKind signal, GlobalRouteKind role, int part = -1, bool pre = false)
     {
         var from = Node(new(source, -1, -1, GlobalNodeKind.Endpoint, -1), Loc.T("modular.global_missing_source"), "", -1, ++_row, ":" + to.Key);
-        from.Missing = true; from.Port("missing", signal, true, role); Link(from, "missing", to, port, role);
+        from.Missing = true; from.Port("missing", signal, true, role); Link(from, "missing", to, port, role, part: part, pre: pre);
     }
 }
