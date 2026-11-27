@@ -5,6 +5,7 @@
 #pragma once
 
 #include "MidiController.h"
+#include "MidiNoteBook.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -24,7 +25,7 @@ public:
         std::array<float, kCtlCount> controls{};
         std::array<uint64_t, kCtlCount> stamps{};
     };
-    struct Sources { std::array<Owner, kSources> owners; };
+    struct Sources { std::array<Owner, kSources> owners; MidiNoteBook heldCapture; };
 
     // One-time lazy publication, independent of graph versions. Never replace
     // or free this allocation while the owning LiveHeld can be rendered.
@@ -34,6 +35,11 @@ public:
         sources_.store(storage_.get(), std::memory_order_release);
     }
     Sources* sources() { return sources_.load(std::memory_order_acquire); }
+    bool hasSources() {
+        if (auto* s = sources()) for (auto& o : s->owners) if (o.track >= 0) return true;
+        return false;
+    }
+    float effectiveControl(int ctl) const { return effective_[ctl]; }
     void setMerged(bool enabled) { enabled_ = enabled; } // audio thread, from its graph snapshot
     Owner local;
 

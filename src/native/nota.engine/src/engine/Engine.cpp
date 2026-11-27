@@ -1193,7 +1193,10 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     // added tracks (already-sized tracks are a no-op), so no race with audio.
     for (auto& t : g->tracks) {
         if (static_cast<int32_t>(t->sessionSlots.size()) < g->sceneCount) t->sessionSlots.resize(g->sceneCount);
-        if (t->midiSourceCount() > 0) t->liveHeld->fanIn.prepare();
+        if (t->midiSourceCount() > 0) {
+            t->liveHeld->fanIn.prepare();
+            t->liveHeld->captureFanIn.prepare();
+        }
     }
     // Articulation timelines (specs/085) follow each clip's notes and its track's table. The same
     // rule as the take joins above: a track the playing graph shares is the audio thread's and

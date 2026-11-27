@@ -49,6 +49,7 @@ internal static class MidiFanInTests
     {
         foreach (var result in Session()) yield return result;
         foreach (var result in Recording()) yield return result;
+        foreach (var result in RecordingLifecycle()) yield return result;
         using (var e = new NotaEngine())
         {
             e.SetBpm(120); e.SetMetronome(false);
@@ -219,6 +220,50 @@ internal static class MidiFanInTests
             else
                 yield return (notes.Length == 2 && notes.Any(n => n.Pitch == 60) && notes.Any(n => n.Pitch == 64),
                     $"MIDI route capture is independent of the receiver's audio {mode} state ({Describe()})");
+        }
+    }
+
+    private static IEnumerable<(bool, string)> RecordingLifecycle()
+    {
+        using (var e = new NotaEngine())
+        {
+            e.SetBpm(120); e.SetMetronome(false); e.SetCountIn(0);
+            int source = e.AddInstrumentTrack(), d = e.AddInstrumentTrack(), other = e.AddInstrumentTrack();
+            e.SetTrackMute(source, true);
+            foreach (int target in new[] { d, other }) { e.SetTrackMidiSources(target, [source]); e.SetTrackArmed(target, true); }
+            e.Play(); e.TrackNoteOn(source, 60, 0.7f); Advance(e, 0.5);
+            e.SetRecording(true); Advance(e, 0.5); e.TrackNoteOff(source, 60); Advance(e, 0.25); e.SetRecording(false); Tick(e);
+            bool both = true;
+            foreach (int target in new[] { d, other })
+            {
+                var notes = e.GetClipNotes(target, 0); e.TryGetClipInfo(target, 0, out var clip);
+                both &= notes.Length == 1 && Math.Abs(clip.StartBeat + notes[0].StartBeat) < 0.03
+                    && Math.Abs(notes[0].LengthBeats - 1) < 0.04;
+            }
+            yield return (both, "a routed key held before REC seeds both armed receivers from its original press without a shared seed cache");
+        }
+        using (var e = new NotaEngine())
+        {
+            e.SetBpm(120); e.SetMetronome(false); e.SetCountIn(0);
+            int source = e.AddInstrumentTrack(), d = e.AddInstrumentTrack();
+            e.SetTrackMidiSources(d, [source]); e.SetTrackArmed(d, true); e.SetTrackMute(source, true);
+            int clip = e.AddMidiClip(source, 0, 8); e.SetClipNotes(source, clip, [new NotaNote(60, 0, 7, 0.8f)]);
+            e.SetRecording(true); Advance(e, 1); e.SetRecording(false); Tick(e);
+            var notes = e.GetClipNotes(d, 0);
+            yield return (notes.Length == 1 && Math.Abs(notes[0].LengthBeats - 1) < 0.03,
+                "stopping REC closes a still-held routed onset at the last capture boundary");
+        }
+        using (var e = new NotaEngine())
+        {
+            e.SetBpm(120); e.SetMetronome(false); e.SetCountIn(0); e.SetLaunchQuant(0);
+            int source = e.AddInstrumentTrack(), d = e.AddInstrumentTrack();
+            e.SetTrackMute(source, true); e.SetTrackMidiSources(d, [source]); e.SetTrackArmed(d, true);
+            e.AddSessionMidiClip(source, 0, 4); e.SetSessionNotes(source, 0, [new NotaNote(60, 0, 1, 0.8f)]);
+            e.Play(); e.LaunchSlot(source, 0); Advance(e, 0.25);
+            e.RecordSessionSlot(d, 0); Advance(e, 1); e.StopSessionRecord(); Tick(e);
+            var notes = e.GetSessionNotes(d, 0);
+            yield return (notes.Length == 1 && Math.Abs(notes[0].StartBeat) < 0.03 && Math.Abs(notes[0].LengthBeats - 0.75) < 0.05,
+                "a Session take prints a held routed note on the receiver slot's own clock");
         }
     }
 

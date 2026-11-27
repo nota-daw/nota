@@ -296,6 +296,7 @@ class Track {
     // follows the track whatever happens to its instrument. Audio thread only.
     struct LiveHeld {
         MidiFanIn fanIn;
+        MidiFanIn captureFanIn; // input capture is independent of instrument voices/mute/bypass
         std::array<float, kCtlCount> outputControl{}, outputControlStart{};
         std::array<bool, kCtlCount> outputControlSeen{}, outputControlStartSeen{};
         bool outputHasControls = false;

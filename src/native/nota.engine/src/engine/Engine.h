@@ -1684,7 +1684,7 @@ class Engine {
     void applyLaunchCancel(Graph* g, const Command& c);
     // Is `t` inside group `groupId` (at any depth)? Walks the parent ids; no allocation.
     static bool isUnderGroup(const Graph& g, const Track& t, int32_t groupId);
-    void drainLiveMidi(double blockStartBeat, bool playing);
+    void drainLiveMidi(Graph* g, double blockStartBeat, bool playing);
     void renderInstrumentRaw(
         Graph* g, Track& t, float* dst, int32_t frames, double blockStart, double spb, bool playing);
     // Append a track's own note events (its MIDI clips while playing + live input when armed/
@@ -1701,7 +1701,8 @@ class Engine {
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
     void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn,
-        double blockStart, double spb, bool playing);
+        double blockStart, double spb, bool playing, MidiFanIn* captureInput = nullptr);
+    void captureRoutedInputs(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
     // Hand a MIDI-keyed device its source track's notes for this block (from rs_->blockMidi).
     void feedMidiKey(Graph* g, Device& d, int32_t srcTrackId);
     // Sidechain / MIDI key for a device and, for a rack, its chain children (specs/044).
@@ -2605,7 +2606,7 @@ class Engine {
     // recording capture (audio thread): pending note-ons awaiting note-off.
     bool prevRecording_ = false;
     // One per MIDI take lane (specs/086): every armed instrument track records its own notes.
-    // pending*: live-input note-ons awaiting their note-off. recRouted*: the note pairing of
+    // pending*: live-input note-ons awaiting their note-off. routedNotes: polyphonic pairing of
     // routed-in MIDI ("MIDI In"), apart from the live input so the two don't clobber each other.
     struct RtMidiLane {
         int32_t trackId = -1; // the track this state belongs to (a change clears it)
@@ -2613,14 +2614,14 @@ class Engine {
         double pendingStart[128] = {};
         float pendingVel[128] = {};
         int8_t pendingSource[128] = {}, pendingChannel[128] = {}; // where the note came from (its off must too)
-        bool recRoutedActive[128] = {};
-        double recRoutedStart[128] = {};
-        float recRoutedVel[128] = {};
+        MidiNoteBook routedNotes;
+        bool routedInput = false, routedLive = false;
+        double routedEnd = 0;
         void clear() {
             for (int i = 0; i < 128; ++i) {
                 pendingActive[i] = false;
-                recRoutedActive[i] = false;
             }
+            routedNotes.clear(); routedLive = false;
         }
     };
     std::array<RtMidiLane, 16> rtMidiLanes_{};
@@ -2628,7 +2629,6 @@ class Engine {
     MidiInputFilter rtLaneFilter_[16] = {};
     bool laneTakes(int32_t lane, const MidiEvent& e) const; // audio thread, this block's lanes
     int32_t midiLaneOfRt(int32_t trackId) const;           // audio thread: lane recording this track, or -1
-    void captureRoutedNotes(int32_t lane, const MidiEv* evs, int n, double blockStart, double spb, double clockOffset);
     void captureLiveExpr(); // recorded MPE (drainLiveMidi), on each lane's clock
     // Live keys down, tracked whether or not a take records, so keys already held when
     // Record is pressed join the take from where they started (#56). pressBeat is NaN for a
@@ -2638,16 +2638,7 @@ class Engine {
     float livePressVel_[128] = {};
     int32_t livePressTrack_[128] = {};
     int8_t livePressSource_[128] = {}, livePressChannel_[128] = {}; // its input (specs/086)
-    // Routed MIDI ("MIDI In") sounding into an armed destination, tracked whether or not a take
-    // records, so notes already held on the source when Record is pressed join the take too.
-    // routedOwner_ is the destination the arrays describe.
-    bool routedDown_[128] = {};
-    double routedPressBeat_[128] = {};
-    float routedPressVel_[128] = {};
-    int32_t routedOwner_ = -1;
-    bool routedSeedFromNow_ = false; // the take was retried: held routed notes start now (specs/078)
-    bool routedSeedPending_ = false; // a take just started: seed after this block's routed events
-    void trackRoutedDown(int32_t ownerId, const MidiEv* evs, int n, double blockStart, double spb, bool timed);
+    bool routedSeedFromNow_ = false; // a retried take seeds held routed notes at its new start
     // Capture clock: during a count-in the transport holds still, so notes are timed back
     // from the take start (negative offsets — before 1.1 when the take starts there).
     double countInClockOffset() const {
