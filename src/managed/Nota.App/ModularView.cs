@@ -1708,8 +1708,7 @@ public sealed partial class ModularView : UserControl
             int output = i;
             Action<PointerPressedEventArgs>? press = n.Slot == Slot.Modulator && outs[i].kind == PortKind.Cv ? e => BeginConnect(n, e) : null;
             if (CanStartGlobalMain(n, output)) press = e => BeginGlobalMain(n, output, e);
-            string? tip = n.Global is { } global ? global.Ports.Where(p => p.Output).ElementAt(output).Purpose == GlobalRouteKind.Send
-                ? Loc.T("modular.global_patch_send_hint") : Loc.T("modular.global_patch_main_hint") : null;
+            string? tip = n.Global is { } global ? GlobalPatchHint(global.Ports.Where(p => p.Output).ElementAt(output).Purpose) : null;
             AddDot(right, outs[i].kind, 0, n.PortY(i), press, tip);
         }
         return new Panel { Children = { left, right } };
@@ -2152,6 +2151,7 @@ public sealed partial class ModularView : UserControl
         else if (Keys.Owns(e, "modular.bypass") && sel is { IsChainDevice: true } or { Slot: Slot.Instrument }) { ToggleBypass(sel); e.Handled = true; }
         else if (Keys.Owns(e, "edit.cancel") && _globalConnectFrom is not null) { CancelGlobalMain(); e.Handled = true; }
         else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Main } main) { DisconnectGlobalMain(main); e.Handled = true; }
+        else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Midi } midi) { DisconnectGlobalMidi(midi); e.Handled = true; }
         else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Send } send) { DisconnectGlobalSend(send); e.Handled = true; }
         else if (delete && _selectedEdge is { Global.Editable: false }) { _status.Text = Loc.T("modular.global_fixed_audio_chain"); e.Handled = true; }
         else if (delete && _selectedEdge is { IsCv: true, LinkOwner: >= 0 } ce)
@@ -2484,6 +2484,7 @@ public sealed partial class ModularView : UserControl
             if (edge == null) return;   // bubble to viewport → pan
             _v.Focus(); _v.SelectEdge(edge); e.Handled = true;
             if (edge.IsCv) _v.EditCvEdge(edge);   // CV edges open their depth/mode popover
+            else if (edge.Global?.Kind == GlobalRouteKind.Midi) _v.ShowGlobalMidiEditor(edge);
             else if (edge.Global?.Kind is GlobalRouteKind.Main or GlobalRouteKind.Send) _v.ShowGlobalMainEditor(edge);
         }
 

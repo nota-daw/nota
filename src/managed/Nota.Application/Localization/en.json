@@ -5,6 +5,13 @@
   "plural": "one_is_1",
   "notes": "The English reference: every interface text of Nota by key (spec 077). Change a text here; a new meaning or new placeholders get a new key.",
   "strings": {
+    "modular.global_patch_midi_hint": "Drag to an instrument’s MIDI In to add a source",
+    "modular.global_midi_requires_input": "Connect a track’s post-effect MIDI output to another instrument’s MIDI In",
+    "modular.global_midi_rejected": "MIDI routing rejected: check the source and the 256-source limit",
+    "modular.global_disconnect_midi": "Disconnect MIDI source",
+    "modular.global_midi_route": "MIDI route",
+    "keys.fixed.global_midi_patch": "Global: drag MIDI output to MIDI In",
+    "keys.fixed.global_midi_patch_action": "Add an internal source; select its cable to reconnect or disconnect",
     "modular.global_main_port": "Main · 1/2",
     "modular.global_send_port": "Send · 1/2",
     "modular.global_patch_send_hint": "Drag to a Return track to add a parallel send",

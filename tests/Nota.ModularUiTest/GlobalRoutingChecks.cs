@@ -343,6 +343,85 @@ static class GlobalRoutingChecks
         window.Close(); pump();
         MainPatching(check, pump);
         SendPatching(check, pump);
+        MidiPatching(check, pump);
+    }
+
+    private static void MidiPatching(Action<bool, string> check, Action pump)
+    {
+        using var engine = new NotaEngine();
+        int a = engine.AddInstrumentTrack(), b = engine.AddInstrumentTrack(), c = engine.AddInstrumentTrack();
+        int receiver = engine.AddInstrumentTrack(), audio = engine.AddAudioTrack();
+        engine.SetTrackName(a, "Alpha"); engine.SetTrackName(b, "Beta"); engine.SetTrackName(c, "Gamma");
+        engine.MidiTestPortAdd("Keys"); ushort channels = MidiInputRoute.Mask(new[] { 2, 7 });
+        engine.SetTrackMidiInputs(receiver, new MidiInputList(false, MidiInputRoute.AllChannels,
+            [new MidiInputRoute("test:Keys", channels, "Keys")]));
+        engine.SetTrackMidiSources(receiver, [b]);
+        var view = new ModularView(engine); var window = new Window { Width = 1200, Height = 760, Content = view };
+        window.Show(); view.ShowGlobal(); pump();
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        ModularView.GNode Source(int id) => view.Nodes.Single(n => n.Global?.Address.Track == id
+            && n.Global.Ports.Any(p => p.Output && p.Purpose == GlobalRouteKind.Midi));
+        ModularView.GNode Target() => view.Nodes.Single(n => n.Global?.Address.Track == receiver
+            && n.Global.Ports.Any(p => !p.Output && p.Purpose == GlobalRouteKind.Midi));
+        ModularView.GEdge Cable(int id) => view.EdgeList.Single(e => e.Global is { Kind: GlobalRouteKind.Midi } g
+            && g.From.Address.Track == id && g.To.Address.Track == receiver);
+        var from = Source(a); var to = Target();
+        foreach (var n in view.Nodes) n.View.IsVisible = n == from || n == to;
+        from.World = new Point(100, 80); to.World = new Point(650, 80);
+        foreach (var n in new[] { from, to }) { Canvas.SetLeft(n.View, n.World.X); Canvas.SetTop(n.View, n.World.Y); }
+        typeof(ModularView).GetField("_scale", Private)!.SetValue(view, 1.0);
+        typeof(ModularView).GetField("_pan", Private)!.SetValue(view, new Vector());
+        typeof(ModularView).GetMethod("ApplyTransform", Private)!.Invoke(view, null); pump();
+        int oi = from.Global!.Ports.Where(p => p.Output).ToList().FindIndex(p => p.Purpose == GlobalRouteKind.Midi);
+        int ii = to.Global!.Ports.Where(p => !p.Output).ToList().FindIndex(p => p.Purpose == GlobalRouteKind.Midi);
+        var start = from.View.TranslatePoint(new Point(from.NodeWidth - 2, from.PortY(oi)), window)!.Value;
+        var end = to.View.TranslatePoint(new Point(2, to.PortY(ii)), window)!.Value;
+        engine.ClearUndoHistory();
+        window.MouseMove(start); window.MouseDown(start, MouseButton.Left); pump();
+        window.MouseMove(end); window.MouseUp(end, MouseButton.Left); pump();
+        check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b, a }) && engine.CanUndo,
+            "dragging a MIDI output into MIDI In adds one source and preserves the existing source");
+        check(engine.Undo() && !engine.CanUndo && engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b }),
+            "one undo removes only the newly patched MIDI source");
+        engine.Redo(); view.Refresh(); pump(); engine.ClearUndoHistory();
+        var oldCable = Cable(a);
+        typeof(ModularView).GetMethod("ShowGlobalMidiEditor", Private)!.Invoke(view, [oldCable]); pump();
+        var flyout = (Flyout)typeof(ModularView).GetField("_globalRouteInspector", Private)!.GetValue(view)!;
+        var content = (StackPanel)flyout.Content!;
+        var picker = content.Children.OfType<ComboBox>().Single();
+        if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } shots)
+        { using var frame = window.CaptureRenderedFrame(); frame?.Save(Path.Combine(shots, "midi-cable-inspector.png")); }
+        picker.SelectedIndex = picker.Items.Cast<string>().ToList().IndexOf("Gamma"); pump();
+        check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b, c }) && engine.Undo()
+            && !engine.CanUndo && engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b, a }),
+            "the MIDI cable inspector replaces one source atomically; undo restores the complete list");
+        content.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); pump();
+        check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b, a }) && !engine.CanUndo,
+            "a closed MIDI cable inspector cannot remove a route restored by undo");
+        view.Refresh(); pump(); var edge = Cable(a);
+        view.SelectEdge(edge); view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete }); pump();
+        check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b })
+            && engine.GetTrackMidiInputs(receiver).Routes is [{ Channels: var mask }] && mask == channels
+            && engine.Undo() && engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b, a }),
+            "MIDI cable disconnect preserves other sources and hardware channel filters in one undo step");
+        view.Refresh(); pump(); engine.ClearUndoHistory();
+        var bad = view.Nodes.Single(n => n.Global?.Address is { Kind: GlobalNodeKind.Input, Track: var id } && id == audio);
+        check(!view.ConnectGlobalMidi(Source(a), bad, bad.Global!.Ports.First(p => !p.Output)) && !engine.CanUndo,
+            "a MIDI patch rejected by an audio input leaves routing and history unchanged");
+        typeof(ModularView).GetMethod("ShowGlobalMidiEditor", Private)!.Invoke(view, [Cable(a)]); pump();
+        var staleInspector = (Flyout)typeof(ModularView).GetField("_globalRouteInspector", Private)!.GetValue(view)!;
+        var stalePicker = ((StackPanel)staleInspector.Content!).Children.OfType<ComboBox>().Single();
+        engine.SetTrackMidiSources(receiver, [a]); engine.ClearUndoHistory();
+        stalePicker.SelectedIndex = stalePicker.Items.Cast<string>().ToList().IndexOf("Gamma"); pump();
+        check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { a }) && !engine.CanUndo
+            && stalePicker.SelectedItem is "Alpha",
+            "a reconnect from an outdated MIDI source list preserves the current routes and restores the displayed source");
+        staleInspector.Hide(); view.Refresh(); pump();
+        var staleSource = Source(a); var target = Target(); var input = target.Global!.Ports.Single(p => !p.Output && p.Purpose == GlobalRouteKind.Midi);
+        engine.AddMidiEffect(a, 0); engine.ClearUndoHistory();
+        check(!view.ConnectGlobalMidi(staleSource, target, input) && !engine.CanUndo,
+            "a stale pre-effect MIDI output cannot pretend to patch the current post-effect source boundary");
+        window.Close(); pump();
     }
 
     private static void SendPatching(Action<bool, string> check, Action pump)

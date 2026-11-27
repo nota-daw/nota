@@ -19,19 +19,22 @@ public sealed partial class ModularView
     private Flyout? _globalRouteInspector;
     private GlobalRouteKind _globalConnectKind;
 
-    private bool CurrentGlobalTrack(GlobalNode node) => node.ObjectId != 0
-        && _engine.RoutingObjectId(node.Address.Track, -1, -1, 4, -1) == node.ObjectId;
+    private bool CurrentGlobalTrack(GlobalNode node) => node.TrackId != 0
+        && _engine.RoutingObjectId(node.Address.Track, -1, -1, 4, -1) == node.TrackId;
 
     private bool CanStartGlobalMain(GNode node, int output)
-        => node.Global is { Missing: false, Address.Kind: GlobalNodeKind.Output } g
-            && g.Address.Track != _engine.MasterTrackId
-            && g.Ports.Where(p => p.Output).ElementAtOrDefault(output) is { Signal: PortKind.Audio, Purpose: GlobalRouteKind.Main or GlobalRouteKind.Send };
+        => node.Global is { Missing: false } g && g.Address.Track != _engine.MasterTrackId
+            && g.Ports.Where(p => p.Output).ElementAtOrDefault(output) is { } port
+            && (port is { Signal: PortKind.Midi, Purpose: GlobalRouteKind.Midi }
+                || g.Address.Kind == GlobalNodeKind.Output && port is { Signal: PortKind.Audio, Purpose: GlobalRouteKind.Main or GlobalRouteKind.Send });
 
     private bool IsGlobalMainTarget(GNode node) => _globalConnectFrom?.Global is { } source
-        && node.Global is { Missing: false, Address.Kind: GlobalNodeKind.Input } target
-        && target.Address.Track != source.Address.Track
-        && (_globalConnectKind != GlobalRouteKind.Send || _engine.TrackReturnIndex(target.Address.Track) >= 0)
-        && target.Ports.Any(p => !p.Output && p.Signal == PortKind.Audio && p.Purpose == GlobalRouteKind.Main);
+        && node.Global is { Missing: false } target && target.Address.Track != source.Address.Track
+        && (_globalConnectKind == GlobalRouteKind.Midi
+            ? target.Ports.Any(p => !p.Output && p.Signal == PortKind.Midi && p.Purpose == GlobalRouteKind.Midi)
+            : target.Address.Kind == GlobalNodeKind.Input
+                && (_globalConnectKind != GlobalRouteKind.Send || _engine.TrackReturnIndex(target.Address.Track) >= 0)
+                && target.Ports.Any(p => !p.Output && p.Signal == PortKind.Audio && p.Purpose == GlobalRouteKind.Main));
 
     private void BeginGlobalMain(GNode node, int output, PointerPressedEventArgs e)
     {
@@ -47,7 +50,7 @@ public sealed partial class ModularView
         _connectCursor = e.GetPosition(_viewport);
         e.Pointer.Capture(_viewport);
         foreach (var n in _nodes) PaintOutline(n);
-        _status.Text = _globalConnectKind == GlobalRouteKind.Send ? Loc.T("modular.global_patch_send_hint") : Loc.T("modular.global_patch_main_hint");
+        _status.Text = GlobalPatchHint(_globalConnectKind);
         _edges.InvalidateVisual();
     }
 
@@ -89,7 +92,8 @@ public sealed partial class ModularView
         CancelGlobalMain();
         if (from is null) return;
         if (target is not { } hit) { _status.Text = Loc.T("modular.global_patch_cancelled"); return; }
-        if (kind == GlobalRouteKind.Send) ConnectGlobalSend(from, hit.Node, hit.Port);
+        if (kind == GlobalRouteKind.Midi) ConnectGlobalMidi(from, hit.Node, hit.Port);
+        else if (kind == GlobalRouteKind.Send) ConnectGlobalSend(from, hit.Node, hit.Port);
         else ConnectGlobalMain(from, hit.Node, hit.Port);
     }
 

@@ -24,6 +24,7 @@ internal sealed class GlobalNode(string key, string title, string owner, GlobalA
 {
     public string Key { get; } = key;
     public ulong ObjectId { get; init; } = 0;
+    public ulong TrackId { get; init; } = 0;
     public string Title { get; } = title;
     public string Owner { get; } = owner;
     public GlobalAddress Address { get; } = address;
@@ -79,7 +80,7 @@ internal sealed class ModularGlobalGraph
         ulong id = a.Kind is GlobalNodeKind.Input or GlobalNodeKind.Output ? _engine.RoutingObjectId(a.Track, -1, -1, 4, -1)
             : (int)a.Kind <= 3 ? _engine.RoutingObjectId(a.Track, a.Rack, a.Chain, (int)a.Kind, a.Slot) : 0;
         string key = runtimeKey ?? (id > 0 ? $"g:{a.Track}:{(int)a.Kind}:{id}{suffix}" : $"g:{a.DocumentPath}{suffix}");
-        var node = new GlobalNode(key, name, owner, a, column, row) { ObjectId = id };
+        var node = new GlobalNode(key, name, owner, a, column, row) { ObjectId = id, TrackId = _engine.RoutingObjectId(a.Track, -1, -1, 4, -1) };
         node.PersistenceSuffix = suffix;
         Nodes.Add(node);
         if (suffix.Length == 0) _addressed[a] = node;
