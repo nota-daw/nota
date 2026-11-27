@@ -48,6 +48,22 @@ uint64_t nota_routing_object_id(const NotaEngine* e, int32_t track, int32_t rack
     return e ? CENG(e)->routingObjectId(track, rack, chain, kind, slot) : 0;
 }
 
+int32_t nota_routing_set_sidechain(NotaEngine* e, int32_t track, int32_t rack, int32_t chain, int32_t kind,
+    int32_t slot, int32_t source, int32_t part, int32_t pre, float gain, float mix) {
+    return e ? ENG(e)->setAddressedSidechain(track, rack, chain, kind, slot, source, part, pre, gain, mix) : -1;
+}
+int32_t nota_routing_sidechain(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain, int32_t kind,
+    int32_t slot, int32_t* source, int32_t* part, int32_t* pre, float* gain, float* mix) {
+    nota::SidechainSettings settings;
+    if (!e || !CENG(e)->addressedSidechain(track, rack, chain, kind, slot, settings)) return 0;
+    if (source) *source = settings.source;
+    if (part) *part = settings.source < 0 ? -1 : CENG(e)->partIndexOf(settings.source, settings.part);
+    if (pre) *pre = settings.pre;
+    if (gain) *gain = settings.gain;
+    if (mix) *mix = settings.mix;
+    return 1;
+}
+
 // ---- Tracks & clips -------------------------------------------------------
 
 int32_t nota_engine_add_audio_track(NotaEngine* e) {

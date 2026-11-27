@@ -442,6 +442,9 @@ public readonly record struct SidechainKey(int Source, int Part)
     public static readonly SidechainKey None = new(-1, WholeTrack);
 }
 
+/// <summary>Complete addressed sidechain key/settings captured by a routing transaction.</summary>
+public readonly record struct RoutingSidechain(int Source, int Part, bool TapPre, float GainDb, float Mix);
+
 /// <summary>Why nota_track_group_devices refused a run (specs/044).</summary>
 public enum GroupRefusal
 {

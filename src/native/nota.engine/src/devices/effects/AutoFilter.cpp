@@ -264,7 +264,7 @@ void AutoFilter::process(float* buf, int32_t frames) {
     // Per-sample envelope coefficients (one-pole).
     const float aCoef = attMs <= 0.0f ? 0.0f : (float)std::exp(-1.0 / (attMs * 0.001 * sr_));
     const float rCoef = relMs <= 0.0f ? 0.0f : (float)std::exp(-1.0 / (relMs * 0.001 * sr_));
-    const float scGainLin = fast_math::dbToLin(sidechainGainDb());
+    const float scGainLin = fast_math::dbToLin(renderedSidechainGain());
     const float driveGain = 1.0f + drive * drive * 24.0f; // up to ~+28 dB into the shaper
     const float driveComp = 1.0f / (1.0f + drive * 1.5f); // loudness makeup
     const float* sc = (scBuf_ && scFrames_ >= frames) ? scBuf_ : nullptr;

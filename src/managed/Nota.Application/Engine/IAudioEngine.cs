@@ -453,6 +453,10 @@ public interface IAudioEngine : IDisposable
     /// RackDev addressing. Missing objects return 0. Identities survive edits/reorders/undo,
     /// but are remapped through document addresses when saving/loading a layout.</summary>
     ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot);
+    /// <summary>Atomic undoable sidechain edit: 0 success, -1 invalid, -2 route pool full.</summary>
+    int SetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, RoutingSidechain settings);
+    bool TryGetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, out RoutingSidechain settings);
+
     int GetTrackMidiSource(int trackId);
     /// <summary>Internal post-MIDI-FX source tracks (not hardware input ports). The legacy
     /// single-source setter replaces this list. Invalid/self/duplicate entries are rejected

@@ -2756,6 +2756,13 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
     const SnapshotHistory<SessionLaneSlots>::RenderScope laneSlotScope(laneSlotsHist_); // specs/086
     const SnapshotHistory<Graph>::RenderScope graphScope(graphHist_);
     Graph* g = graphHist_.live();
+    const SidechainSlots slots = g ? g->sidechainSlots : SidechainSlots{};
+    for (int s = 0; s < kMaxRoutes; ++s) if (slots.keys[s] != renderSidechainSlots_.keys[s]) {
+        // A reused slot must never expose its previous source's delayed audio.
+        std::fill(routeBus_[s].begin(), routeBus_[s].end(), 0.0f);
+        std::fill(routeBusPre_[s].begin(), routeBusPre_[s].end(), 0.0f);
+    }
+    renderSidechainSlots_ = slots;
     const bool tempoChanged = transport_.attachTempoMap(g ? g->tempoMap.get() : nullptr);
     struct TempoScope { Transport& t; ~TempoScope() { t.detachTempoMap(); } } tempoScope{transport_};
     if (tempoChanged && transport_.isPlaying()) seekedThisBlock_ = seekedWhileRolling_ = true;
@@ -3054,7 +3061,7 @@ void Engine::renderMonitorInput(Graph* g, const Track& t, float* dst, int32_t fr
         a = parent;
     }
     // The source's post-fader tap, `monitorLag_` frames behind: a continuous stream (#563).
-    const int32_t slot = routeSlotForTrack(src);
+    const int32_t slot = renderRouteSlotForTrack(src);
     if (slot < 0 || trackTapRingTrack_[slot] != src) return; // routed this segment: silent once
     const float* ring = trackTapRing_[slot].data();
     constexpr int64_t mask = kTrackTapRingFrames - 1;
@@ -3107,14 +3114,14 @@ void Engine::advanceMonitorLag(int32_t frames) {
 // another source starts from silence rather than the old source's frames.
 void Engine::publishTrackTapRings(int32_t frames) {
     constexpr int64_t mask = kTrackTapRingFrames - 1;
-    const int32_t n = routeSlotCount_.load(std::memory_order_acquire);
+    const int32_t n = renderSidechainSlots_.count;
     for (int32_t s = 0; s < kMaxRoutes; ++s) {
-        const int32_t id = s < n ? routeSlotTrackId_[s].load(std::memory_order_relaxed) : -1;
+        const int32_t id = s < n ? renderSidechainSlots_.keys[s].track : -1;
         if (id < 0) {
             trackTapRingTrack_[s] = -1;
             continue;
         }
-        const uint64_t part = routeSlotPart_[s].load(std::memory_order_relaxed);
+        const uint64_t part = renderSidechainSlots_.keys[s].part;
         if (part != 0) { // monitoring hears whole tracks only
             trackTapRingTrack_[s] = -1;
             continue;
@@ -3178,9 +3185,9 @@ void Engine::feedPartTaps(const Track& t) {
     if (!t.instrument) return;
     Instrument::PartTap taps[kMaxRoutes];
     int32_t nTaps = 0;
-    for (int32_t s = 0, n = routeSlotCount_.load(std::memory_order_acquire); s < n; ++s) {
-        if (routeSlotTrackId_[s].load(std::memory_order_relaxed) != t.id()) continue;
-        const uint64_t part = routeSlotPart_[s].load(std::memory_order_relaxed);
+    for (int32_t s = 0, n = renderSidechainSlots_.count; s < n; ++s) {
+        if (renderSidechainSlots_.keys[s].track != t.id()) continue;
+        const uint64_t part = renderSidechainSlots_.keys[s].part;
         if (part != 0) taps[nTaps++] = {part, routeBusPreNext_[s].data(), routeBusNext_[s].data()};
     }
     t.instrument->setPartTaps(taps, nTaps);
@@ -3191,7 +3198,7 @@ void Engine::feedPartTaps(const Track& t) {
 // and the key is shown as missing, not as Internal. This block's tap once the source has
 // written it (routeFresh_, #676), else the previous block's.
 const float* Engine::keyBuffer(int32_t src, uint64_t part, bool pre) const {
-    const int32_t s = routeSlotFor(src, part);
+    const int32_t s = renderRouteSlotFor(src, part);
     if (s >= 0) {
         if (routeFresh_[s]) return pre ? routeBusPreNext_[s].data() : routeBusNext_[s].data();
         return pre ? routeBusPre_[s].data() : routeBus_[s].data();
@@ -3203,14 +3210,15 @@ const float* Engine::keyBuffer(int32_t src, uint64_t part, bool pre) const {
 // tap: this block's when the source rendered first, see keyBuffer) or its MIDI key; a rack
 // passes keys on to its chain children, each with its own source (specs/044). Audio thread.
 void Engine::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames) {
-    const int32_t src = d.sidechainSourceTrackId();
-    if (src >= 0) {
-        d.setSidechain(keyBuffer(src, d.sidechainPart(), d.sidechainTapPre() != 0), frames);
-        const int32_t s = routeSlotFor(src, d.sidechainPart());
-        d.setSidechainLate(s >= 0 && !routeFresh_[s]);
-        if (d.wantsMidiKey()) feedMidiKey(g, d, src);
-    } else if (d.wantsOwnMidiKey())
-        feedMidiKey(g, d, ownTrackId); // no key track: this track's notes
+    const auto key = sidechainSettings(*g, d);
+    const int32_t src = key.source;
+    d.setRenderedSidechain(src, key.gain);
+    d.setSidechain(src >= 0 ? keyBuffer(src, key.part, key.pre != 0) : nullptr, frames);
+    const int32_t slot = renderRouteSlotFor(src, key.part);
+    d.setSidechainLate(slot >= 0 && !routeFresh_[slot]);
+    if (src >= 0 && d.wantsMidiKey()) feedMidiKey(g, d, src);
+    else if (d.wantsOwnMidiKey()) feedMidiKey(g, d, ownTrackId);
+    else if (d.wantsMidiKey()) d.setMidiKeyBlock({});
     if (auto* r = d.asRack()) feedRackChildKeys(g, *r, ownTrackId, frames);
 }
 
@@ -3219,8 +3227,9 @@ void Engine::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t fram
 // Rack's chains theirs (specs/044). Audio thread.
 void Engine::feedInstrumentKeys(Graph* g, Track& t, int32_t frames) {
     if (!t.instrument) return;
-    const int32_t iSc = t.instrument->sidechainSourceTrackId();
-    if (iSc >= 0) t.instrument->setSidechain(keyBuffer(iSc, t.instrument->sidechainPart(), false), frames);
+    const auto key = sidechainSettings(*g, *t.instrument);
+    t.instrument->setRenderedSidechain(key.source);
+    t.instrument->setSidechain(key.source >= 0 ? keyBuffer(key.source, key.part, false) : nullptr, frames);
     if (auto* r = t.instrument->asRack()) feedRackChildKeys(g, *r, t.id(), frames);
 }
 
@@ -3229,9 +3238,10 @@ void Engine::feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, 
         if (!c.bypassed() && !c.asRack()) feedDeviceKey(g, c, ownTrackId, frames);
     });
     r.forEachChildInstrument([&](Instrument& i) {
-        const int32_t src = i.sidechainSourceTrackId();
-        if (src < 0) return;
-        i.setSidechain(keyBuffer(src, i.sidechainPart(), false), frames);
+        const auto key = sidechainSettings(*g, i);
+        i.setRenderedSidechain(key.source);
+        i.setSidechain(key.source >= 0 ? keyBuffer(key.source, key.part, false) : nullptr, frames);
+        if (auto* nested = i.asRack()) feedRackChildKeys(g, *nested, ownTrackId, frames);
     });
 }
 
@@ -3341,8 +3351,8 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
         // None holds this block's signal yet (#676): every slot, so one claimed mid-block
         // never hands out a Next bus nobody cleared.
         std::fill_n(routeFresh_, kMaxRoutes, false);
-        for (int s = 0, n = routeSlotCount_.load(std::memory_order_acquire); s < n; ++s)
-            if (routeSlotTrackId_[s].load(std::memory_order_relaxed) >= 0) {
+        for (int s = 0, n = renderSidechainSlots_.count; s < n; ++s)
+            if (renderSidechainSlots_.keys[s].track >= 0) {
                 std::fill_n(routeBusNext_[s].data(), frames * 2, 0.0f);
                 std::fill_n(routeBusPreNext_[s].data(), frames * 2, 0.0f);
             }
@@ -3436,7 +3446,8 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
         const auto feedSilentMidiKeys = [&](Track& t) {
             if (!silentKeys) return;
             const auto feed = [&](Device& d) {
-                const int32_t source = d.sidechainSourceTrackId();
+                const auto key = sidechainSettings(*g, d); const int32_t source = key.source;
+                d.setRenderedSidechain(source, key.gain);
                 if (source >= 0 && d.wantsMidiKeyWhenSilent() && !d.bypassed()) feedMidiKey(g, d, source);
             };
             for (auto& d : t.devices)
@@ -3579,7 +3590,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             // Destination: this leaf's parent group's submix bus, else the master mix.
             const int destSlot = slotOf(t.groupId());
             w.dest = destSlot >= 0 ? groupBus_[destSlot].data() : out;
-            const int32_t routeSlot = routeSlotForTrack(t.id()); // Phase B: this track is a sidechain source?
+            const int32_t routeSlot = renderRouteSlotForTrack(t.id()); // Phase B: this track is a sidechain source?
             w.route = routeSlot >= 0 ? routeBusNext_[routeSlot].data() : nullptr;
             w.anySend = false; // post-fader send taps (M6-1)
             for (int b = 0; b < numReturns; ++b) {
@@ -3617,24 +3628,25 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             uint32_t mask = 0;
             auto add = [&](int32_t src, uint64_t part) {
                 if (src < 0) return;
-                const int32_t s = routeSlotFor(src, part);
+                const int32_t s = renderRouteSlotFor(src, part);
                 if (s >= 0) mask |= 1u << s;
             };
-            auto children = [&](const RackCore& r) { // as feedRackChildKeys hands them out
+            auto children = [&](auto&& self, const RackCore& r) -> void { // as feedRackChildKeys hands them out
                 r.forEachChildDevice([&](Device& c) {
-                    if (!c.bypassed() && !c.asRack()) add(c.sidechainSourceTrackId(), c.sidechainPart());
+                    if (!c.bypassed() && !c.asRack()) { auto key = sidechainSettings(*g, c); add(key.source, key.part); }
                 });
-                r.forEachChildInstrument([&](Instrument& i) { add(i.sidechainSourceTrackId(), i.sidechainPart()); });
+                r.forEachChildInstrument([&](Instrument& i) { auto key = sidechainSettings(*g, i); add(key.source, key.part);
+                    if (auto* nested = i.asRack()) self(self, *nested); });
             };
             if (t.instrument && (w.path == LeafPath::Instrument || w.path == LeafPath::SessionInst)) {
-                add(t.instrument->sidechainSourceTrackId(), t.instrument->sidechainPart());
-                if (auto* r = t.instrument->asRack()) children(*r);
+                auto key = sidechainSettings(*g, *t.instrument); add(key.source, key.part);
+                if (auto* r = t.instrument->asRack()) children(children, *r);
             }
             if (!w.frozenActive)
                 for (auto& d : t.devices)
                     if (d && !d->bypassed()) {
-                        add(d->sidechainSourceTrackId(), d->sidechainPart());
-                        if (auto* r = d->asRack()) children(*r);
+                        auto key = sidechainSettings(*g, *d); add(key.source, key.part);
+                        if (auto* r = d->asRack()) children(children, *r);
                     }
             return mask;
         };
@@ -3653,7 +3665,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
                 if (!plan.valid) break; // a rejected/invalid restored graph must never feed back
                 size_t li = ntracks, fallback = ntracks;
                 uint32_t freshMask = 0;
-                for (int slot = 0, n = routeSlotCount_.load(std::memory_order_acquire); slot < n; ++slot)
+                for (int slot = 0, n = renderSidechainSlots_.count; slot < n; ++slot)
                     if (routeFresh_[slot]) freshMask |= 1u << slot;
                 // Prefer ready sidechain producers. A main dependency has priority; a key
                 // cycle falls back to its previous-block tap, matching existing semantics.
@@ -3675,11 +3687,11 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
                 const int gi = group ? slotOf(t.id()) : -1;
                 const bool busMute = group ? gi < 0 || grpFeedMute[gi] : t.mute() && !(cueOn && t.cue());
                 const bool run = bus ? !busMute : w.path != LeafPath::Skip;
-                const int routeSlot = routeSlotForTrack(t.id());
+                const int routeSlot = renderRouteSlotForTrack(t.id());
                 auto fresh = [&] {
                     // Part taps are populated by their instrument along with its track.
-                    for (int slot = 0, n = routeSlotCount_.load(std::memory_order_acquire); slot < n; ++slot)
-                        if (routeSlotTrackId_[slot].load(std::memory_order_relaxed) == t.id()) routeFresh_[slot] = true;
+                    for (int slot = 0, n = renderSidechainSlots_.count; slot < n; ++slot)
+                        if (renderSidechainSlots_.keys[slot].track == t.id()) routeFresh_[slot] = true;
                 };
                 if (!run) {
                     if (node.ownDelay) { std::fill_n(scratch_.data(), stride, 0.0f); node.ownDelay->process(scratch_.data(), frames); }
@@ -3788,7 +3800,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
         // whole 8192-frame chunk in an export). A cycle can't be ordered: its levels stop at
         // the cap and its keys stay a block late, as every key was. With no leaf-to-leaf key
         // every leaf stays on level 0: one dispatch and the serial accumulate, as before.
-        const int32_t nRoutes = routeSlotCount_.load(std::memory_order_acquire);
+        const int32_t nRoutes = renderSidechainSlots_.count;
         int slotLeaf[kMaxRoutes]; // the leaf (index) feeding each slot, -1 none this block
         int maxLevel = 0;
         if (nRoutes > 0) {
@@ -3797,7 +3809,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
                 LeafWork& w = rs_->leafWork[li];
                 if (!w.t || w.path == LeafPath::Skip) continue;
                 for (int s = 0; s < nRoutes; ++s)
-                    if (routeSlotTrackId_[s].load(std::memory_order_relaxed) == w.t->id()) slotLeaf[s] = (int)li;
+                    if (renderSidechainSlots_.keys[s].track == w.t->id()) slotLeaf[s] = (int)li;
             }
             if (parallelOk) { // the staged render needs every leaf's own leafBuf region
                 for (size_t li = 0; li < ntracks; ++li) {
@@ -3830,7 +3842,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
         // (same ops, same fader); the accumulate then skips them.
         auto writeLeafTaps = [&](LeafWork& w, const float* pre, const float* post) {
             Track& t = *w.t;
-            const int32_t preSlot = routeSlotForTrack(t.id());
+            const int32_t preSlot = renderRouteSlotForTrack(t.id());
             if (preSlot >= 0) simd_audio::addStereoScaled(routeBusPreNext_[preSlot].data(), pre, 1.0f, 1.0f, frames);
             w.vol = t.volume();
             w.pan = std::clamp(t.pan(), -1.0f, 1.0f);
@@ -4039,7 +4051,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             // 1b) Pre-FX tap (Phase D): if this track feeds a sidechain, capture its
             //     dry pre-fader signal now, before its own devices colour it.
             if (!w.tapsDone) { // a staged leaf wrote its taps already (#676)
-                const int32_t preSlot = routeSlotForTrack(t.id());
+                const int32_t preSlot = renderRouteSlotForTrack(t.id());
                 if (preSlot >= 0)
                     simd_audio::addStereoScaled(routeBusPreNext_[preSlot].data(), pre, 1.0f, 1.0f, frames);
             }
@@ -4158,7 +4170,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
         for (int s = 0; s < nRoutes; ++s)
             if (slotLeaf[s] >= 0) routeFresh_[s] = true;
         auto markFresh = [&](int32_t id) {
-            const int32_t s = routeSlotForTrack(id);
+            const int32_t s = renderRouteSlotForTrack(id);
             if (s >= 0) routeFresh_[s] = true;
         };
 
@@ -4178,7 +4190,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
                 {
                     // Phase D pre-FX tap. A group muted in Main (rendered only for Cue) keeps it
                     // silent, as its mute always did: Cue must not change a sidechain key.
-                    const int32_t preSlot = routeSlotForTrack(t.id());
+                    const int32_t preSlot = renderRouteSlotForTrack(t.id());
                     if (preSlot >= 0 && !grpMuteE[gi])
                         simd_audio::addStereoScaled(
                             routeBusPreNext_[preSlot].data(), scratch_.data(), 1.0f, 1.0f, frames);
@@ -4213,7 +4225,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
                 const float gr = (pan >= 0.0f ? 1.0f : 1.0f + pan) * vol;
                 const int pslot = slotOf(grpParent[gi]);
                 float* dest = pslot >= 0 ? groupBus_[pslot].data() : out; // parent group bus, else master
-                const int32_t routeSlot = routeSlotForTrack(t.id());
+                const int32_t routeSlot = renderRouteSlotForTrack(t.id());
                 float* route = routeSlot >= 0 && !cueFeedOnly ? routeBusNext_[routeSlot].data() : nullptr;
                 const bool tapRec = (recSrc > 0 && t.id() == recSrc) && !cueFeedOnly;
                 float pkL = 0.0f, pkR = 0.0f;
@@ -4261,7 +4273,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             std::copy_n(returnBus_[bus].data(), frames * 2, scratch_.data());
             {
                 // Phase D pre-FX tap; a muted return rendered only for Cue keeps it silent.
-                const int32_t preSlot = routeSlotForTrack(t.id());
+                const int32_t preSlot = renderRouteSlotForTrack(t.id());
                 if (preSlot >= 0 && !t.mute())
                     simd_audio::addStereoScaled(routeBusPreNext_[preSlot].data(), scratch_.data(), 1.0f, 1.0f, frames);
             }
@@ -4286,7 +4298,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             const float vol = t.volume();
             const float pan = std::clamp(t.pan(), -1.0f, 1.0f);
             const PanStage ps(pan, vol, panLawTo_, panLawFrom_, panLawPos_, panLawStep); // project pan law
-            const int32_t routeSlot = routeSlotForTrack(t.id());
+            const int32_t routeSlot = renderRouteSlotForTrack(t.id());
             float* route = routeSlot >= 0 ? routeBusNext_[routeSlot].data() : nullptr;
             const bool tapRec = (recSrc > 0 && t.id() == recSrc); // internal resampling source (a return)
             float pkL = 0.0f, pkR = 0.0f;
@@ -4354,7 +4366,7 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
             }
             const float* in = scratch_.data();
             if (src > 0 && src != t.id()) {
-                const int32_t slot = routeSlotForTrack(src);
+                const int32_t slot = renderRouteSlotForTrack(src);
                 if (slot >= 0) in = routeBus_[slot].data();
                 else std::fill_n(scratch_.data(), frames * 2, 0.0f);
             } else renderMonitorInput(g, t, scratch_.data(), frames);
@@ -4381,8 +4393,8 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
 
         // Phase B/D: publish this block's route taps (post + pre) for next block.
         publishTrackTapRings(frames); // and to the monitoring rings, before the swap (#563)
-        for (int s = 0, n = routeSlotCount_.load(std::memory_order_acquire); s < n; ++s)
-            if (routeSlotTrackId_[s].load(std::memory_order_relaxed) >= 0) {
+        for (int s = 0, n = renderSidechainSlots_.count; s < n; ++s)
+            if (renderSidechainSlots_.keys[s].track >= 0) {
                 routeBus_[s].swap(routeBusNext_[s]);
                 routeBusPre_[s].swap(routeBusPreNext_[s]);
             }

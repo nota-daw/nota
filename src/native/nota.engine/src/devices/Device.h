@@ -291,6 +291,18 @@ class Device {
     //  - mix: dry/wet of this device's effect (0 = bypass-ish, 1 = full);
     //  - tapPre: which point on the source track the engine taps (0 = post-FX
     //    post-fader, 1 = pre-FX pre-fader). Read by the engine, not the device.
+    // Captured from the immutable graph immediately before process. The legacy
+    // stored values remain clone/preset defaults, never changed by route edits.
+    void setRenderedSidechain(int32_t source, float gain) {
+        scRenderedGain_ = gain; scRenderedSource_.store(source, std::memory_order_relaxed);
+    }
+    int32_t renderedSidechainSource() const {
+        const int32_t source = scRenderedSource_.load(std::memory_order_relaxed);
+        return source == -2 ? sidechainSourceTrackId() : source;
+    }
+    float renderedSidechainGain() const {
+        return scRenderedSource_.load(std::memory_order_relaxed) == -2 ? sidechainGainDb() : scRenderedGain_;
+    }
     float sidechainGainDb() const { return scGainDb_.load(std::memory_order_relaxed); }
     void setSidechainGainDb(float db) { scGainDb_.store(db, std::memory_order_relaxed); }
     float sidechainMix() const { return scMix_.load(std::memory_order_relaxed); }
@@ -339,6 +351,8 @@ class Device {
     bool folded_ = false;
     int32_t presetTag_ = 0;
     EditorPreview preview_;
+    std::atomic<int32_t> scRenderedSource_{-2};
+    float scRenderedGain_ = 0;
     std::atomic<float> scGainDb_{0.0f};
     std::atomic<float> scMix_{1.0f};
     std::atomic<int32_t> scTapPre_{0};

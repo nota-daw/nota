@@ -21,6 +21,12 @@ internal static partial class NativeMethods
     internal static partial int TrackMidiSourceCount(IntPtr engine, int track);
     [LibraryImport(Lib, EntryPoint = "nota_track_midi_source_at")]
     internal static partial int TrackMidiSourceAt(IntPtr engine, int track, int index);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_set_sidechain")]
+    internal static partial int SetRoutingSidechain(IntPtr engine, int track, int rack, int chain, int kind, int slot,
+        int source, int part, int pre, float gain, float mix);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_sidechain")]
+    internal static partial int RoutingSidechain(IntPtr engine, int track, int rack, int chain, int kind, int slot,
+        out int source, out int part, out int pre, out float gain, out float mix);
     [LibraryImport(Lib, EntryPoint = "nota_routing_object_id")]
     internal static partial ulong RoutingObjectId(IntPtr engine, int track, int rack, int chain, int kind, int slot);
 

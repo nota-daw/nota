@@ -181,7 +181,7 @@ void Ceiling::process(float* buf, int32_t frames) {
     float relEff = relMs;
 
     const float* sc = (scBuf_ && scFrames_ >= frames) ? scBuf_ : nullptr;
-    const float scGain = std::pow(10.0f, sidechainGainDb() / 20.0f);
+    const float scGain = std::pow(10.0f, renderedSidechainGain() / 20.0f);
 
     // Idle skip: silent key on a settled limiter leaves the buffer untouched.
     // The look-ahead line advances through zeros (delay alignment survives);
@@ -526,8 +526,8 @@ std::string Ceiling::deviceText(int32_t id) const {
             std::snprintf(b, sizeof b, " - SC HP %.0f Hz", get(ScHp));
             s += b;
         }
-        if (scTrackId_.load(std::memory_order_relaxed) >= 0) {
-            std::snprintf(b, sizeof b, " - key from track %d", scTrackId_.load(std::memory_order_relaxed));
+        if (renderedSidechainSource() >= 0) {
+            std::snprintf(b, sizeof b, " - key from track %d", renderedSidechainSource());
             s += b;
         }
         std::snprintf(b, sizeof b, " - target %.0f LUFS", get(Target));

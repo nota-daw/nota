@@ -990,7 +990,7 @@ void Color::process(float* buf, int32_t frames) {
     const uint64_t scopeInterval = kScopeHop * uint64_t(std::ceil(sr_ / (50 * kScopeHop)));
     const uint64_t settleSamples = std::max(uint64_t(latencySamples() + config.size), uint64_t(.4 * sr_));
     const unsigned hopMask = config.hop - 1; // Every supported hop is a power of two.
-    const int32_t source = sidechainSourceTrackId();
+    const int32_t source = renderedSidechainSource();
     const bool midi = source >= 0;
     const int32_t blockSource = std::exchange(midiBlockSource_, -1);
     const bool received = midi && blockSource == source;
@@ -1128,7 +1128,7 @@ int32_t Color::scopeRead(float* out, int32_t max) const {
         out[i + 2] = i < kSpectrumBins ? spectrumView_[i].load(std::memory_order_relaxed)
                                        : tunedView_[i - kSpectrumBins].load(std::memory_order_relaxed);
     if (max > 2 + 2 * kSpectrumBins) {
-        out[2 + 2 * kSpectrumBins] = sidechainSourceTrackId() >= 0 ? float(midiMaskView_.load(std::memory_order_relaxed)) : 0.f;
+        out[2 + 2 * kSpectrumBins] = renderedSidechainSource() >= 0 ? float(midiMaskView_.load(std::memory_order_relaxed)) : 0.f;
         return 3 + 2 * kSpectrumBins;
     }
     return 2 + count;

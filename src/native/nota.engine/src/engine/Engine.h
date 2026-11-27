@@ -802,6 +802,20 @@ class Engine {
     int32_t trackInstrumentKind(int32_t trackId) const;
     int64_t trackInstrumentId(int32_t trackId) const; // nota_track_instrument_id (specs/043)
     uint64_t routingObjectId(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot) const;
+    SidechainSettings sidechainSettings(const Graph& g, const Device& d) const;
+    SidechainSettings sidechainSettings(const Graph& g, const Instrument& i) const;
+    void prepareSidechainRouting(Graph& g) const;
+    void copySidechainSettings(const Device& src, Device& dst) const;
+    void copySidechainSettings(const Instrument& src, Instrument& dst) const;
+    void copyRackSidechainSettings(const RackCore& src, const RackCore& dst) const;
+    int32_t setSidechainSettings(Device* d, Instrument* i, const SidechainSettings& settings, bool checkpoint);
+    int32_t setAddressedSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        int32_t source, int32_t part, int32_t pre, float gain, float mix);
+    bool addressedSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        SidechainSettings& settings) const;
+    bool sidechainConsumer(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        Device*& d, Instrument*& i) const;
+
     bool trackInstrumentSupportsMpe(int32_t trackId) const; // per-note expression (MPE)
     // Built-in device kind for save (see Device::builtinKind), or -1 for a
     // hosted plugin. Message thread only.
@@ -1090,9 +1104,6 @@ class Engine {
     bool partIdAt(int32_t sourceTrackId, int32_t index, uint64_t* part) const;
     template <typename Consumer>
     int32_t applySidechainKey(Consumer& c, int32_t src, uint64_t part, bool routed = true);
-    // meters = false leaves out the meter-only keys (an armed, unmonitored audio track, #352).
-    template <typename Fn>
-    void forEachRouteKey(Fn&& fn, bool meters = true) const;
     // Open/close a hosted plugin's native GUI. deviceIndex < 0 = the instrument;
     // otherwise the effect at that chain position. Message thread only.
     void openTrackEditor(int32_t trackId, int32_t deviceIndex);
@@ -3127,13 +3138,8 @@ class Engine {
     static constexpr int32_t kMaxRoutes = kSidechainRoutes;
     std::array<std::vector<float>, kMaxRoutes> routeBus_, routeBusNext_;       // post-FX (post-fader)
     std::array<std::vector<float>, kMaxRoutes> routeBusPre_, routeBusPreNext_; // pre-FX (pre-fader)
-    std::atomic<int32_t> routeSlotTrackId_[kMaxRoutes]; // which source track each slot mirrors (-1 = free)
-    std::atomic<uint64_t> routeSlotPart_[kMaxRoutes];   // which part of it (0 = the whole track)
-    // recomputeRouting fills slots 0..count-1 in order, so lookups scan only the used ones — a
-    // project without sidechains pays one load per lookup, and these run several times per
-    // track per block. A reroute racing a block can mis-key that one block (as it always could:
-    // the table is cleared and refilled in place), never touch a buffer out of range.
-    std::atomic<int32_t> routeSlotCount_{0};
+    // The graph captured for this render block owns a complete route table.
+    SidechainSlots renderSidechainSlots_;
     std::vector<float> silentKey_; // kMaxBlock stereo zeros: the key of a part that is gone
     // Monitoring a track (#563): a detector can live with routeBus_'s "previous segment" view,
     // an ear can't — segments vary in length (a device that converts the rate, a loop seam), and
@@ -3157,22 +3163,14 @@ class Engine {
     void publishTrackTapRings(int32_t frames); // audio thread, after the taps are filled
     void feedPartTaps(const Track& t);                                  // audio thread
     const float* keyBuffer(int32_t src, uint64_t part, bool pre) const; // audio thread
-    // Audio + message thread.
     int32_t routeSlotFor(int32_t trackId, uint64_t part) const {
-        const int32_t n = routeSlotCount_.load(std::memory_order_acquire);
-        for (int32_t s = 0; s < n; ++s)
-            if (routeSlotTrackId_[s].load(std::memory_order_relaxed) == trackId &&
-                routeSlotPart_[s].load(std::memory_order_relaxed) == part)
-                return s;
-        return -1;
+        return authoring_ ? authoring_->sidechainSlots.find(trackId, part) : -1;
     }
-    int32_t routeSlotForTrack(int32_t trackId) const { return routeSlotFor(trackId, 0); }
-    // Whether any slot (whole track or one of its parts) mirrors this track: it keeps rendering
-    // while muted or solo-gated, for its taps.
+    int32_t renderRouteSlotFor(int32_t trackId, uint64_t part) const { return renderSidechainSlots_.find(trackId, part); }
+    int32_t renderRouteSlotForTrack(int32_t trackId) const { return renderRouteSlotFor(trackId, 0); }
     bool trackFeedsRoute(int32_t trackId) const {
-        const int32_t n = routeSlotCount_.load(std::memory_order_acquire);
-        for (int32_t s = 0; s < n; ++s)
-            if (routeSlotTrackId_[s].load(std::memory_order_relaxed) == trackId) return true;
+        for (int32_t s = 0; s < renderSidechainSlots_.count; ++s)
+            if (renderSidechainSlots_.keys[s].track == trackId) return true;
         return false;
     }
 

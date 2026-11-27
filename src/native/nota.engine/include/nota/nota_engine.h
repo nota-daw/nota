@@ -1333,6 +1333,14 @@ NOTA_API int64_t nota_track_instrument_id(const NotaEngine* engine, int32_t trac
 // Missing/invalid objects return 0. UI persistence remaps these process-local ids on load.
 NOTA_API uint64_t nota_routing_object_id(const NotaEngine* engine, int32_t track_id,
     int32_t rack_address, int32_t chain, int32_t kind, int32_t slot);
+// Addressed sidechain transaction: kind 0 instrument / 1 audio effect; chain -1
+// top level, otherwise rack_address uses RackDev addressing (including nested Drum Rack).
+// Returns 0 success, -1 invalid endpoint/settings, -2 full route pool; failure is a
+// no-op. One graph snapshot/undo step includes key, tap, gain and mix. No DSP clone.
+NOTA_API int32_t nota_routing_set_sidechain(NotaEngine* engine, int32_t track_id, int32_t rack_address,
+    int32_t chain, int32_t kind, int32_t slot, int32_t source, int32_t part, int32_t pre, float gain_db, float mix);
+NOTA_API int32_t nota_routing_sidechain(const NotaEngine* engine, int32_t track_id, int32_t rack_address,
+    int32_t chain, int32_t kind, int32_t slot, int32_t* source, int32_t* part, int32_t* pre, float* gain_db, float* mix);
 // Checked parallel send connection commands. Targets are Return track ids, never bus
 // indices. A batch (at most 4 unique targets) is one undo step; 0 disconnects. Non-finite,
 // stale or cyclic edits change neither routing nor history. Signed levels retain the

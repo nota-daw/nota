@@ -15,6 +15,7 @@
 #include "Track.h"
 #include "TempoMap.h"
 #include "MainAudioPlan.h"
+#include "SidechainRouting.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -84,6 +85,8 @@ struct Graph {
     // Null retains the established flat/group render fast path. A custom main destination
     // uses this prepared DAG; changing a canvas position never changes it.
     std::shared_ptr<MainAudioPlan> mainAudio;
+    std::shared_ptr<const SidechainOverrides> sidechainOverrides;
+    SidechainSlots sidechainSlots;
 };
 
 // Graph-level fields (everything except `tracks`). A fresh graph built from scratch must

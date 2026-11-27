@@ -34,8 +34,6 @@ Engine::Engine()
     for (auto& b : routeBusNext_) b.assign(kMaxBlock * 2, 0.0f);
     for (auto& b : routeBusPre_) b.assign(kMaxBlock * 2, 0.0f); // Phase D pre-FX tap
     for (auto& b : routeBusPreNext_) b.assign(kMaxBlock * 2, 0.0f);
-    for (auto& s : routeSlotTrackId_) s.store(-1, std::memory_order_relaxed);
-    for (auto& s : routeSlotPart_) s.store(0, std::memory_order_relaxed);
     silentKey_.assign(kMaxBlock * 2, 0.0f); // the key of a part that is gone (specs/050)
     for (auto& b : trackTapRing_) b.assign(static_cast<size_t>(kTrackTapRingFrames) * 2, 0.0f); // #563
     for (auto& s : trackTapRingTrack_) s = -1;
@@ -1164,6 +1162,7 @@ void Engine::releaseVanishedClipNotes(const Graph& before, const Graph& after) {
 }
 
 void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
+    if (g && restored) g = std::make_shared<Graph>(*g); // prepare derived plans without editing a retained snapshot
     if (g && !restored) deriveTempoMap(*g); // specs/099: the master Tempo lane is the tempo
     // Fade flags are derived, not stored. A track this graph shares with the one still
     // playing is the audio thread's — leave it. Any other one an edit just cloned is
@@ -1234,7 +1233,7 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     }
     if (g && authoring_ && transport_.uiIsPlaying()) releaseVanishedClipNotes(*authoring_, *g);
     if (g && authoring_) giveUpVanishedPluginLoads(*authoring_, *g);
-    if (g) prepareMainAudio(*g);
+    if (g) { prepareMainAudio(*g); prepareSidechainRouting(*g); }
     const bool returningToFlat = g && !g->mainAudio && authoring_ && authoring_->mainAudio;
     authoring_ = g;
     if (returningToFlat) recomputePdc();
@@ -1255,7 +1254,6 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
             if (t && t->type() == TrackType::Instrument && !t->midiInputAll) t->setMidiInput(resolveMidiInput(*t));
     }
     graphHist_.publish(g); // frees the graphs no render can still be walking
-    recomputeRouting();   // Phase B: refresh sidechain source-track → route-slot table
     updateMonitorInput(); // a monitoring track may have come or gone (undo, delete, load)
 }
 

@@ -195,6 +195,11 @@ class Instrument {
     // signal as a modulation source (Nota Flux). Mirrors the Device sidechain API.
     // The engine hands the source track's previous-block, post-fader interleaved
     // stereo just before render; a nullptr means "no source this block". Audio thread.
+    void setRenderedSidechain(int32_t source) { scRenderedSource_.store(source, std::memory_order_relaxed); }
+    int32_t renderedSidechainSource() const {
+        const auto source = scRenderedSource_.load(std::memory_order_relaxed);
+        return source == -2 ? sidechainSourceTrackId() : source;
+    }
     virtual bool acceptsSidechain() const { return false; }
     virtual int32_t sidechainSourceTrackId() const { return -1; }
     virtual void setSidechainSourceTrackId(int32_t /*trackId*/) {}
@@ -421,6 +426,7 @@ class Instrument {
     }
     std::atomic<bool> bypassed_{false};
     uint64_t uid_ = nextUid();
+    std::atomic<int32_t> scRenderedSource_{-2};
     std::atomic<uint64_t> scPart_{0};
 
   private:

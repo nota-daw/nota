@@ -126,7 +126,7 @@ void DynamicEq::process(float* buf, int32_t frames) {
     if (frames <= 0) return;
     const double sr = sr_;
     const float* sc = (scBuf_ && scFrames_ >= frames) ? scBuf_ : nullptr;
-    const double scGain = fast_math::dbToLin(sidechainGainDb());
+    const double scGain = fast_math::dbToLin(renderedSidechainGain());
     const bool allExt = get(Sidechain) >= 0.5f;
     const bool dynMaster = get(Dynamics) >= 0.5f;
     const double outGain = fast_math::dbToLin((float)clampd(get(Output), -18.0, 18.0));
@@ -465,7 +465,7 @@ std::string DynamicEq::deviceText(int32_t id) const {
         }
         std::snprintf(b, sizeof b, " | output %+.1f dB", get(Output));
         s += b;
-        if (scTrackId_.load(std::memory_order_relaxed) >= 0) s += " - sidechain routed";
+        if (renderedSidechainSource() >= 0) s += " - sidechain routed";
         return s;
     }
     if (id == 1) {

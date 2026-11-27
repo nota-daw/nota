@@ -10,6 +10,152 @@
 
 namespace nota {
 
+SidechainSettings Engine::sidechainSettings(const Graph& g, const Device& d) const {
+    if (g.sidechainOverrides) {
+        const auto it = g.sidechainOverrides->devices.find(d.lineage());
+        if (it != g.sidechainOverrides->devices.end()) return it->second;
+    }
+    return {d.sidechainSourceTrackId(), d.sidechainPart(), d.sidechainTapPre(), d.sidechainGainDb(), d.sidechainMix()};
+}
+
+SidechainSettings Engine::sidechainSettings(const Graph& g, const Instrument& i) const {
+    if (g.sidechainOverrides) {
+        const auto it = g.sidechainOverrides->instruments.find(i.uid());
+        if (it != g.sidechainOverrides->instruments.end()) return it->second;
+    }
+    return {i.sidechainSourceTrackId(), i.sidechainPart()};
+}
+
+void Engine::copySidechainSettings(const Device& src, Device& dst) const {
+    const auto key = sidechainSettings(*authoring_, src);
+    dst.setSidechainSourceTrackId(key.source); dst.setSidechainPart(key.part);
+    dst.setSidechainTapPre(key.pre); dst.setSidechainGainDb(key.gain); dst.setSidechainMix(key.mix);
+    if (src.asRack() && dst.asRack()) copyRackSidechainSettings(*src.asRack(), *dst.asRack());
+}
+
+void Engine::copySidechainSettings(const Instrument& src, Instrument& dst) const {
+    const auto key = sidechainSettings(*authoring_, src);
+    dst.setSidechainSourceTrackId(key.source); dst.setSidechainPart(key.part);
+    if (src.asRack() && dst.asRack()) copyRackSidechainSettings(*src.asRack(), *dst.asRack());
+}
+
+void Engine::copyRackSidechainSettings(const RackCore& src, const RackCore& dst) const {
+    for (int c = 0, n = std::min(src.chainCount(), dst.chainCount()); c < n; ++c) {
+        auto* si = src.chainInstrument(c); auto* di = dst.chainInstrument(c);
+        if (si && di) copySidechainSettings(*si, *di);
+        for (int d = 0, m = std::min(src.chainDeviceCount(c), dst.chainDeviceCount(c)); d < m; ++d) {
+            auto* sd = src.chainDeviceAt(c, d); auto* dd = dst.chainDeviceAt(c, d);
+            if (sd && dd) copySidechainSettings(*sd, *dd);
+        }
+    }
+}
+
+// Authoring only. A complete, bounded slot plan travels with its graph, so a
+// reroute cannot change the table underneath an older block or its workers.
+void Engine::prepareSidechainRouting(Graph& g) const {
+    g.sidechainSlots = {};
+    auto claim = [&](int32_t source, uint64_t part) {
+        if (source < 0 || g.sidechainSlots.find(source, part) >= 0) return;
+        bool exists = false;
+        for (const auto& t : g.tracks) if (t->id() == source) {
+            exists = !part || (t->instrument && t->instrument->partIndex(part) >= 0); break;
+        }
+        if (!exists || g.sidechainSlots.count == SidechainSlots::capacity) return;
+        g.sidechainSlots.keys[g.sidechainSlots.count++] = {source, part};
+    };
+    auto device = [&](const Device& d) { const auto c = sidechainSettings(g, d); claim(c.source, c.part); };
+    auto instrument = [&](const Instrument& i) { const auto c = sidechainSettings(g, i); claim(c.source, c.part); };
+    auto children = [&](auto&& self, const RackCore& rack) -> void {
+        rack.forEachChildDevice(device);
+        rack.forEachChildInstrument([&](Instrument& i) { instrument(i); if (auto* nested = i.asRack()) self(self, *nested); });
+    };
+    for (const auto& t : g.tracks) {
+        if (t->instrument) { instrument(*t->instrument); if (auto* rack = t->instrument->asRack()) children(children, *rack); }
+        for (const auto& d : t->devices) if (d) { device(*d); if (auto* rack = d->asRack()) children(children, *rack); }
+        if (t->type() == TrackType::Audio && t->monitor() && t->recordInputSource() > 0) claim(t->recordInputSource(), 0);
+    }
+    for (const auto& t : g.tracks)
+        if (t->type() == TrackType::Audio && t->armed() && !t->monitor() && t->recordInputSource() > 0) claim(t->recordInputSource(), 0);
+}
+
+int32_t Engine::setSidechainSettings(Device* d, Instrument* i, const SidechainSettings& settings, bool checkpoint) {
+    if ((!d && !i) || !authoring_ || !std::isfinite(settings.gain) || !std::isfinite(settings.mix)
+        || settings.mix < 0 || settings.mix > 1 || settings.pre < 0 || settings.pre > 1) return -1;
+    auto desired = settings;
+    if (desired.source < 0) { desired.source = -1; desired.part = 0; }
+    else {
+        auto source = findTrackAuthoring(desired.source);
+        if (!source || desired.source == kMasterTrackId
+            || (desired.part && (!source->instrument || source->instrument->partIndex(desired.part) < 0))) return -1;
+    }
+    if (i) { desired.pre = 0; desired.gain = 0; desired.mix = 1; }
+    const auto before = d ? sidechainSettings(*authoring_, *d) : sidechainSettings(*authoring_, *i);
+    if (before == desired) return 0;
+    auto bindings = authoring_->sidechainOverrides ? std::make_shared<SidechainOverrides>(*authoring_->sidechainOverrides)
+        : std::make_shared<SidechainOverrides>();
+    if (d) bindings->devices[d->lineage()] = desired;
+    else bindings->instruments[i->uid()] = desired;
+    auto candidate = std::make_shared<Graph>(*authoring_);
+    candidate->sidechainOverrides = std::move(bindings);
+    prepareSidechainRouting(*candidate);
+    // Keep every audible old listener, allowing a full pool to reuse the old
+    // key's slot when this consumer was its last listener. Meter-only keys yield.
+    bool fits = true;
+    auto check = [&](int32_t source, uint64_t part) {
+        if (source < 0 || candidate->sidechainSlots.find(source, part) >= 0) return;
+        auto track = findTrackAuthoring(source);
+        if (track && (!part || (track->instrument && track->instrument->partIndex(part) >= 0))) fits = false;
+    };
+    auto device = [&](const Device& c) { auto key = sidechainSettings(*candidate, c); check(key.source, key.part); };
+    auto instrument = [&](const Instrument& c) { auto key = sidechainSettings(*candidate, c); check(key.source, key.part); };
+    auto children = [&](auto&& self, const RackCore& rack) -> void {
+        rack.forEachChildDevice(device);
+        rack.forEachChildInstrument([&](Instrument& i) { instrument(i); if (auto* nested = i.asRack()) self(self, *nested); });
+    };
+    for (const auto& t : candidate->tracks) {
+        if (t->instrument) { instrument(*t->instrument); if (auto* r = t->instrument->asRack()) children(children, *r); }
+        for (const auto& c : t->devices) if (c) { device(*c); if (auto* r = c->asRack()) children(children, *r); }
+        if (t->type() == TrackType::Audio && t->monitor()) check(t->recordInputSource(), 0);
+    }
+    if (!fits) return -2;
+    if (checkpoint) publish(std::move(candidate)); else publishRaw(std::move(candidate));
+    return 0;
+}
+
+bool Engine::sidechainConsumer(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot,
+    Device*& device, Instrument*& instrument) const {
+    device = nullptr; instrument = nullptr;
+    if (kind != 0 && kind != 1) return false;
+    if (chain == -1) {
+        auto track = findTrackAuthoring(trackId); if (!track) return false;
+        if (kind == 0 && slot == -1) instrument = track->instrument.get();
+        if (kind == 1 && slot >= 0 && slot < int32_t(track->devices.size())) device = track->devices[slot].get();
+    } else if (chain >= 0) {
+        auto* rack = rackCoreAt(trackId, rackAddress); if (!rack) return false;
+        if (kind == 0 && slot == -1) instrument = rack->chainInstrument(chain);
+        if (kind == 1 && slot >= 0) device = rack->chainDeviceAt(chain, slot);
+    }
+    return device || instrument;
+}
+
+bool Engine::addressedSidechain(int32_t t, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+    SidechainSettings& settings) const {
+    Device* d; Instrument* i;
+    if (!sidechainConsumer(t, rack, chain, kind, slot, d, i)) return false;
+    settings = d ? sidechainSettings(*authoring_, *d) : sidechainSettings(*authoring_, *i); return true;
+}
+
+int32_t Engine::setAddressedSidechain(int32_t t, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+    int32_t source, int32_t part, int32_t pre, float gain, float mix) {
+    Device* d; Instrument* i;
+    if (t == kMasterTrackId || !sidechainConsumer(t, rack, chain, kind, slot, d, i)
+        || (d && !d->acceptsSidechain() && !d->wantsMidiKey()) || (i && !i->acceptsSidechain())
+        || (d && d->wantsMidiKey() && part >= 0)) return -1;
+    uint64_t id = 0;
+    if (source >= 0 && !partIdAt(source, part, &id)) return -1;
+    return setSidechainSettings(d, i, {source, id, pre, gain, mix}, true);
+}
+
 bool Engine::setTrackSendConnections(int32_t trackId, const std::vector<std::pair<int32_t, float>>& sends) {
     auto source = findTrackAuthoring(trackId);
     if (!source || trackId == kMasterTrackId || sends.size() > kMaxReturns) return false;
