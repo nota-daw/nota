@@ -64,6 +64,22 @@ internal static class MidiFanInTests
         }
         using (var e = Setup(out int a, out int b, out int d))
         {
+            e.AddMidiEffect(a, 1); // Chord: the routed output owns expanded pitches, not just the input key.
+            int target = e.AddInstrumentTrack(); e.SetTrackBuiltinInstrument(target, 0);
+            e.TrackNoteOn(a, 60, 0.8f); e.TrackNoteOn(b, 84, 0.7f); Advance(e, 0.25);
+            int[] pitches = Read(e).Where(x => x.Length == 3 && (x[0] & 0xf0) == 0x90 && x[2] > 0 && x[1] != 84)
+                .Select(x => (int)x[1]).Distinct().ToArray();
+            int moved = e.TransferDevice(a, DeviceFamily.Midi, 0, target, -1, false, out _);
+            Tick(e); var reset = Read(e);
+            yield return (moved == 0 && pitches.Length > 1 && pitches.All(p => reset.Count(x => Off(x, p)) == 1)
+                && !reset.Any(x => Off(x, 84) || On(x, 84)),
+                "moving a source MIDI effect releases its expanded routed output without cutting another source");
+            e.TrackNoteOff(b, 84); Tick(e);
+            yield return (Read(e).Count(x => Off(x, 84)) == 1,
+                "the unaffected source releases normally after another source's MIDI effect move");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
             e.TrackNoteOn(a, 60, 0.8f); e.TrackNoteOn(b, 64, 0.7f); Tick(e);
             var starts = Read(e);
             yield return (starts.Count(x => On(x, 60)) == 1 && starts.Count(x => On(x, 64)) == 1
@@ -225,6 +241,21 @@ internal static class MidiFanInTests
 
     private static IEnumerable<(bool, string)> RecordingLifecycle()
     {
+        using (var e = new NotaEngine())
+        {
+            e.SetBpm(120); e.SetMetronome(false); e.SetCountIn(0);
+            int source = e.AddInstrumentTrack(), other = e.AddInstrumentTrack(), d = e.AddInstrumentTrack();
+            int target = e.AddInstrumentTrack(); e.SetTrackMute(source, true); e.SetTrackMute(other, true);
+            e.AddMidiEffect(source, 1); e.SetTrackMidiSources(d, [source, other]); e.SetTrackArmed(d, true);
+            e.SetRecording(true); e.TrackNoteOn(source, 60, 0.8f); e.TrackNoteOn(other, 84, 0.7f); Advance(e, 0.5);
+            e.TransferDevice(source, DeviceFamily.Midi, 0, target, -1, false, out _); Advance(e, 0.5);
+            e.TrackNoteOff(other, 84); Advance(e, 0.25); e.SetRecording(false); Tick(e);
+            var notes = e.GetClipNotes(d, 0); e.TryGetClipInfo(d, 0, out var clip);
+            var expanded = notes.Where(n => n.Pitch != 84).ToArray();
+            yield return (expanded.Length > 1 && expanded.All(n => Math.Abs(clip.StartBeat + n.StartBeat + n.LengthBeats - 0.5) < 0.03)
+                && notes.Count(n => n.Pitch == 84 && Math.Abs(n.LengthBeats - 1) < 0.04) == 1,
+                "source MIDI effect reset closes expanded recorded notes at the edit while another source keeps recording");
+        }
         using (var e = new NotaEngine())
         {
             e.SetBpm(120); e.SetMetronome(false); e.SetCountIn(0);

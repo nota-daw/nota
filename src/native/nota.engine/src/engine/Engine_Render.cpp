@@ -1522,10 +1522,11 @@ float Engine::laneStartCtl(int32_t lane, int32_t ctl) const {
 }
 
 int32_t Engine::midiLaneOfRt(int32_t trackId) const {
-    if (!recording_.load(std::memory_order_relaxed)) return -1;
-    const int32_t n = std::clamp(midiLaneCount_.load(std::memory_order_acquire), 0, kMaxMidiTakeLanes);
-    for (int32_t k = 0; k < n; ++k)
-        if (midiLaneTrack_[static_cast<size_t>(k)].load(std::memory_order_relaxed) == trackId) return k;
+    // Match the filters/clocks captured by drainLiveMidi for this block. A
+    // concurrent authoring toggle must not pick an unsampled new take lane.
+    if (!prevRecording_) return -1;
+    for (int32_t k = 0; k < rtMidiLaneCount_; ++k)
+        if (rtMidiLanes_[static_cast<size_t>(k)].trackId == trackId) return k;
     return -1;
 }
 
@@ -2803,7 +2804,10 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
         for (int32_t k = 0; k < notesOffCount_; ++k)
             for (auto& tptr : g->tracks)
                 if (tptr->id() == notesOffTracks_[k]) {
-                    tptr->liveHeld->midiKey = {};
+                    // A moved MIDI effect invalidates the source's post-FX notes
+                    // and controllers too. Receivers reconcile this epoch before
+                    // consuming the new stream, including muted/capture receivers.
+                    tptr->liveHeld->resetMidiOutput();
                     if (tptr->instrument) {
                         tptr->instrument->allNotesOff();
                         releaseHeldControllers(*tptr->instrument);
