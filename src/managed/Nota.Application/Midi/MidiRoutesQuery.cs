@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // The MIDI routes overview (specs/115 US3, FR-018 … FR-021): one row per instrument track — what
-// it listens to (every input, or ports with their channels), the track it takes MIDI from, and
+// it listens to (every input, or ports with their channels), every internal source, and
 // where it sends (its own instrument, or External MIDI's port or role and channel) — with every
 // endpoint that isn't there marked. Read-only: building rows never changes playback or routing.
 // The Mixer's MIDI routes panel and MCP get_midi_routes both read it.
@@ -20,9 +20,11 @@ public sealed record MidiRouteRow(
     MidiRouteEnd? MidiFrom,
     string InstrumentName, MidiRouteEnd? Destination)
 {
+    /// <summary>Every internal source; MidiFrom retains the first for existing callers.</summary>
+    public IReadOnlyList<MidiRouteEnd> MidiSources { get; init; } = MidiFrom is { } first ? [first] : [];
     /// <summary>Anything this row names that isn't there.</summary>
     public bool HasMissing => Inputs.Any(i => i.Availability != RouteAvailability.Available)
-                              || MidiFrom is { Availability: not RouteAvailability.Available }
+                              || MidiSources.Any(i => i.Availability != RouteAvailability.Available)
                               || Destination is { Availability: not RouteAvailability.Available };
 }
 
@@ -63,12 +65,9 @@ public static class MidiRoutesQuery
                 return new MidiRouteEnd(r.Uid, name, ChannelsText(r.Channels), MidiRouteResolver.ResolveInput(ports, r.Uid));
             }).ToList();
 
-            MidiRouteEnd? from = null;
-            int src = engine.GetTrackMidiSource(ti.Id);
-            if (src > 0)
-                from = names.TryGetValue(src, out var sn)
+            var from = engine.GetTrackMidiSources(ti.Id).Select(src => names.TryGetValue(src, out var sn)
                     ? new MidiRouteEnd("track:" + src, sn, "", RouteAvailability.Available)
-                    : new MidiRouteEnd("track:" + src, "", "", RouteAvailability.Missing);   // a removed track
+                    : new MidiRouteEnd("track:" + src, "", "", RouteAvailability.Missing)).ToArray();
 
             MidiRouteEnd? dest = null;
             if (engine.GetExternalMidi(ti.Id) is { } d)
@@ -89,8 +88,9 @@ public static class MidiRoutesQuery
             }
 
             var row = new MidiRouteRow(ti.Id, names[ti.Id], engine.GetTrackColorIndex(ti.Id),
-                list.All, list.All ? ChannelsText(list.AllChannels) : "", inputs, from, engine.DeviceName(ti.Id, -1), dest);
-            if (source is { Length: > 0 } && !(row.Inputs.Any(x => x.Key == source) || row.MidiFrom?.Key == source || (row.AllInputs && source == "all"))) continue;
+                list.All, list.All ? ChannelsText(list.AllChannels) : "", inputs, from.FirstOrDefault(), engine.DeviceName(ti.Id, -1), dest)
+                { MidiSources = from };
+            if (source is { Length: > 0 } && !(row.Inputs.Any(x => x.Key == source) || row.MidiSources.Any(x => x.Key == source) || (row.AllInputs && source == "all"))) continue;
             // A port matches the tracks sent to it directly and those following a role bound to it.
             bool toDest = row.Destination is { } rd && (rd.Key == destination ||
                           (rd.Key.StartsWith("role:", StringComparison.Ordinal) && roles.FirstOrDefault(r => "role:" + r.Id == rd.Key)?.OutputUid == destination));

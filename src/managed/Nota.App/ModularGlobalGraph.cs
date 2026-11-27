@@ -313,10 +313,12 @@ internal sealed class ModularGlobalGraph
             }
             if (t.IsInstrument)
             {
-                int source = _engine.GetTrackMidiSource(t.Id);
                 var instrument = _addressed[new(t.Id, -1, -1, GlobalNodeKind.Instrument, -1)];
-                if (source > 0 && _midiOutputs.TryGetValue(source, out var from)) Link(from, "midi", instrument, "midi_in", GlobalRouteKind.Midi);
-                else if (source > 0) Missing(source, instrument, "midi_in", PortKind.Midi, GlobalRouteKind.Midi);
+                foreach (int source in _engine.GetTrackMidiSources(t.Id))
+                {
+                    if (_midiOutputs.TryGetValue(source, out var from)) Link(from, "midi", instrument, "midi_in", GlobalRouteKind.Midi);
+                    else Missing(source, instrument, "midi_in", PortKind.Midi, GlobalRouteKind.Midi);
+                }
             }
         }
         foreach (var n in Nodes.ToArray())

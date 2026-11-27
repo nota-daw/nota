@@ -17,8 +17,97 @@ using Nota.Application.Localization;
 
 static class GlobalRoutingChecks
 {
+    private static void MultipleMidiSources(Action<bool, string> check, Action pump)
+    {
+        using var engine = new NotaEngine();
+        int a = engine.AddInstrumentTrack(), b = engine.AddInstrumentTrack(), receiver = engine.AddInstrumentTrack();
+        engine.SetTrackName(a, "Alpha"); engine.SetTrackName(b, "Beta"); engine.SetTrackName(receiver, "Receiver");
+        engine.MidiTestPortAdd("Keys");
+        ushort channels = MidiInputRoute.Mask(new[] { 2, 7 });
+        engine.SetTrackMidiInputs(receiver, new MidiInputList(false, MidiInputRoute.AllChannels,
+            [new MidiInputRoute("test:Keys", channels, "Keys")]));
+        engine.SetTrackMidiSources(receiver, [a, b]); engine.ClearUndoHistory();
+        var graph = ModularGlobalGraph.Build(engine);
+        check(graph.Edges.Where(e => e.Kind == GlobalRouteKind.Midi && e.To.Address.Track == receiver)
+            .Select(e => e.From.Address.Track).Order().SequenceEqual(new[] { a, b }),
+            "Global projects every source in a MIDI fan-in list as a separate instrument cable");
+        var pick = MidiInputPick.Compact(engine, receiver, new[] { (a, "Alpha"), (b, "Beta"), (receiver, "Receiver") });
+        var current = pick.Items[pick.Current];
+        check(current.FromTrack == MidiInputPick.KeepInternalSources && current.Label.Contains("Alpha") && current.Label.Contains("Beta"),
+            "compact MIDI In selectors show the complete source list rather than selecting only its first track");
+        MidiInputPick.Apply(engine, receiver, current);
+        check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { a, b }) && !engine.CanUndo
+            && engine.GetTrackMidiInputs(receiver).Routes is [{ Uid: "test:Keys", Channels: var mask }] && mask == channels,
+            "selecting the current multi-source entry preserves all internal routes and hardware ports/channels without history");
+        MidiInputPick.Apply(engine, receiver, pick.Items.Single(i => i.FromTrack == b));
+        check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b }) && engine.Undo()
+            && engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { a, b }),
+            "a legacy single-source pick still replaces the list atomically and undo restores every source");
+        var panel = new MidiRoutesPanel(engine);
+        var window = new Window { Width = 340, Height = 460, Content = panel };
+        window.Show(); pump(); panel.Refresh(true); pump();
+        var type = typeof(MidiRoutesPanel);
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var source = (ComboBox)type.GetField("_source", fields)!.GetValue(panel)!;
+        var keys = (List<string?>)type.GetField("_sourceKeys", fields)!.GetValue(panel)!;
+        source.SelectedIndex = keys.IndexOf("track:" + b); pump();
+        var labels = panel.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+        check(labels.Contains("Receiver") && labels.Contains("Alpha") && labels.Contains("Beta"),
+            "filtering MIDI routes by a nonprimary source shows the receiver with both source lines");
+        if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } directory)
+        {
+            Directory.CreateDirectory(directory);
+            using var frame = window.CaptureRenderedFrame(); frame?.Save(Path.Combine(directory, "midi-multiple-sources.png"));
+        }
+        var timeline = new ArrangementView { Engine = engine };
+        var inspector = new TrackInspectorView(engine, timeline, _ => Array.Empty<FreezeEntry>(), () => false);
+        window.Content = inspector; window.Height = 700; inspector.Show(receiver); pump();
+        var chip = inspector.GetVisualDescendants().OfType<Button>()
+            .Single(button => button.Content is TextBlock { Text: "Alpha, Beta" });
+        Popup? popup = null;
+        using (Popup.IsOpenProperty.Changed.AddClassHandler<Popup>((p, _) => { if (p.IsOpen) popup = p; }))
+        {
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); pump();
+            var summary = popup?.Child?.GetVisualDescendants().OfType<MenuItem>()
+                .SingleOrDefault(item => item.Header is string text && text == "Alpha, Beta");
+            check(summary?.IsChecked == true, "the Track inspector shows a selected complete MIDI source list in its actual picker");
+            engine.ClearUndoHistory(); summary?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); pump();
+            check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { a, b }) && !engine.CanUndo,
+                "choosing the inspector's current multi-source row cannot clear its routes");
+            if (popup is not null) popup.IsOpen = false; pump();
+        }
+        var context = timeline.BuildTrackMenu(chip, receiver)!;
+        var midiMenu = context.Items.OfType<MenuItem>().Single(item => item.Items.OfType<MenuItem>()
+            .Any(child => child.Header is string text && text == "Alpha, Beta"));
+        var currentMenu = midiMenu.Items.OfType<MenuItem>().Single(item => item.Header is string text && text == "Alpha, Beta");
+        currentMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        check(currentMenu.IsChecked && engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { a, b }) && !engine.CanUndo,
+            "the Arrangement context menu shows and preserves the current multi-source routing");
+        midiMenu.Items.OfType<MenuItem>().Single(item => item.Header is string text && text == "Beta")
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b }) && engine.Undo()
+            && engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { a, b }),
+            "a source chosen in the Arrangement menu replaces the list in one undoable step");
+        timeline.Engine = null;
+        window.Content = panel; window.Height = 460; panel.Refresh(true); pump();
+        engine.RemoveTrack(b); engine.ClearUndoHistory(); panel.Refresh(true); pump();
+        var missingPick = MidiInputPick.Compact(engine, receiver, new[] { (a, "Alpha"), (receiver, "Receiver") });
+        var missingGraph = ModularGlobalGraph.Build(engine);
+        check(missingPick.Items[missingPick.Current].FromTrack == MidiInputPick.KeepInternalSources
+            && missingPick.Items[missingPick.Current].Label.Contains(Loc.T("midi_input.from_removed_track")),
+            "compact selectors retain a missing secondary MIDI source in the current list");
+        check(missingGraph.Edges.Any(e => e.Kind == GlobalRouteKind.Midi && e.To.Address.Track == receiver && e.From.Missing),
+            "Global shows a missing secondary MIDI source at the disconnected source endpoint");
+        check(panel.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains(Loc.T("midi_input.from_removed_track")) == true)
+            && source.SelectedItem is string selected && selected.Contains(Loc.T("midi_input.from_removed_track")),
+            "MIDI routes refreshes a missing secondary source while filtered by that source");
+        check(!engine.CanUndo, "reading a missing MIDI source in selectors and routes leaves history unchanged");
+        window.Close(); pump();
+    }
+
     public static void Run(Action<bool, string> check, Action pump)
     {
+        MultipleMidiSources(check, pump);
         using var engine = new NotaEngine();
         int track = engine.AddInstrumentTrack();
         engine.SetTrackName(track, "Rack owner");

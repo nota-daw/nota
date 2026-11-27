@@ -177,9 +177,13 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         [property: Description("True when the track listens to every input")] bool AllInputs,
         [property: Description("Channels of every input, e.g. \"3, 7, 11\"; empty = all")] string AllInputsChannels,
         [property: Description("The ports it listens to, Detail = their channels (empty = all)")] RouteEnd[] Inputs,
-        [property: Description("The track it takes MIDI from (Key track:id), or null")] RouteEnd? MidiFrom,
+        [property: Description("The first internal source (Key track:id), or null; use MidiSources for all sources")] RouteEnd? MidiFrom,
         string Instrument,
-        [property: Description("External MIDI's port or role (Key role:id), Detail = channel or keep; null for a local instrument")] RouteEnd? Destination);
+        [property: Description("External MIDI's port or role (Key role:id), Detail = channel or keep; null for a local instrument")] RouteEnd? Destination)
+    {
+        [Description("Every internal MIDI source (Key track:id), in source-list order; MidiFrom is the first source for compatibility")]
+        public RouteEnd[] MidiSources { get; init; } = MidiFrom is { } first ? [first] : [];
+    }
 
     public sealed record OutputRole(string Id, string Name, string? OutputUid, string? OutputName, string Availability, string[] UsedBy);
 
@@ -194,10 +198,11 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
 
     private static RouteEnd? End(Nota.Application.Midi.MidiRouteEnd? e) => e is null ? null : new RouteEnd(e.Key, e.Name, e.Detail, Avail(e.Availability));
 
-    [McpServerTool(Name = "get_midi_routes"), Description("The MIDI routes overview: one row per instrument track with what it listens to (every input, or ports with their channels), the track it takes MIDI from, and where an External MIDI track sends (port or role, channel), each marked available or missing. Optional filters: source = a port uid or \"track:<id>\"; destination = an output uid or \"role:<id>\" (a port also matches tracks following a role bound to it). Read-only.")]
+    [McpServerTool(Name = "get_midi_routes"), Description("The MIDI routes overview: one row per instrument track with what it listens to (every input, or ports with their channels), all internal MIDI sources, and where an External MIDI track sends (port or role, channel), each marked available or missing. Optional filters: source = a port uid or \"track:<id>\"; destination = an output uid or \"role:<id>\" (a port also matches tracks following a role bound to it). Read-only.")]
     public Task<MidiRoute[]> GetMidiRoutes(string? source = null, string? destination = null) => Read(() =>
         Nota.Application.Midi.MidiRoutesQuery.Rows(E, source, destination).Select(r => new MidiRoute(r.TrackId, r.TrackName,
-            r.AllInputs, r.AllInputsChannels, r.Inputs.Select(i => End(i)!).ToArray(), End(r.MidiFrom), r.InstrumentName, End(r.Destination))).ToArray());
+            r.AllInputs, r.AllInputsChannels, r.Inputs.Select(i => End(i)!).ToArray(), End(r.MidiFrom), r.InstrumentName, End(r.Destination))
+            { MidiSources = r.MidiSources.Select(i => End(i)!).ToArray() }).ToArray());
 
     [McpServerTool(Name = "list_midi_output_roles"), Description("List the project's MIDI output roles (named destinations like \"Stage Synth\" that External MIDI tracks follow): id, name, bound output, whether it is connected, and the tracks that follow it.")]
     public Task<OutputRole[]> ListMidiOutputRoles() => Read(() =>
