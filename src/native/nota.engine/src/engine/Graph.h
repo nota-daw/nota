@@ -23,6 +23,8 @@
 
 namespace nota {
 
+class RenderRoutingPlan;
+
 // How a track's / return's pan is applied to a stereo signal (specs/006). Balance drops
 // the far channel as the pan moves; Stereo folds it into the near side. Identical for
 // mono material and at centre. Groups, clip pan envelopes and rack chains ignore it.
@@ -58,6 +60,7 @@ struct TimeRegion {
 };
 
 struct Graph {
+    uint64_t routingRevision = 0; // unique publication stamp, never serialized
     std::shared_ptr<const TempoMap> tempoMap;
     std::vector<std::shared_ptr<Track>> tracks;
     int32_t sceneCount = 8; // Session view rows (M5)
@@ -107,6 +110,12 @@ struct Graph {
     std::shared_ptr<MainAudioPlan> mainAudio;
     std::shared_ptr<const SidechainOverrides> sidechainOverrides;
     SidechainSlots sidechainSlots;
+    // Precompiled routing, bus ancestry, and compiled param endpoints built in publishRaw().
+    std::shared_ptr<const RenderRoutingPlan> routingPlan;
+    // Precomputed presence flags set in Engine::publishRaw() to skip empty passes cleanly.
+    bool hasAutomation = false;
+    bool hasModulators = false;
+    bool hasCvLinks = false;
 };
 
 // Graph-level fields (everything except `tracks`). A fresh graph built from scratch must
