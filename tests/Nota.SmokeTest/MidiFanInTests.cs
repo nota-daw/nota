@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Application;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -45,8 +46,46 @@ internal static class MidiFanInTests
         && ((b[0] & 0xf0) == 0x80 || (b[0] & 0xf0) == 0x90 && b[2] == 0);
     private static bool Cc(byte[] b, int ctl, int value) => b.Length == 3 && (b[0] & 0xf0) == 0xb0 && b[1] == ctl && b[2] == value;
 
+    private static IEnumerable<(bool, string)> ExpressionOwnership()
+    {
+        (float[] Overlap, float[] Surviving) Render(bool storeWhileOverlapped, bool applyOnFallback, bool disconnect)
+        {
+            using var e = new NotaEngine();
+            int a = e.AddInstrumentTrack(), b = e.AddInstrumentTrack(), target = e.AddVoltSynthTrack();
+            e.SetTrackMute(a, true); e.SetTrackMute(b, true); e.SetTrackMidiSources(target, [a, b]);
+            float[] Step()
+            {
+                var audio = new float[2048];
+                e.RenderOffline(audio, 1024, 48000);
+                return audio;
+            }
+
+            e.TrackNoteOn(a, 60, 0.65f); Step();
+            e.TrackNoteOn(b, 60, 0.8f); Step();
+            e.TrackNoteExpression(b, 60, NoteExpressionDim.Bend, 7); Step();
+            if (storeWhileOverlapped) e.TrackNoteExpression(a, 60, NoteExpressionDim.Bend, -7);
+            var overlap = Step();
+            if (disconnect) e.SetTrackMidiSources(target, [a]);
+            else e.TrackNoteOff(b, 60);
+            if (applyOnFallback) e.TrackNoteExpression(a, 60, NoteExpressionDim.Bend, -7);
+            return (overlap, Step());
+        }
+
+        foreach (bool disconnect in new[] { false, true })
+        {
+            var automatic = Render(true, false, disconnect);
+            var explicitFallback = Render(false, true, disconnect);
+            float Delta(float[] a, float[] b) => a.Zip(b, (x, y) => Math.Abs(x - y)).Max();
+            float overlap = Delta(automatic.Overlap, explicitFallback.Overlap);
+            float fallback = Delta(automatic.Surviving, explicitFallback.Surviving);
+            yield return (overlap == 0 && fallback == 0 && automatic.Surviving.Max(Math.Abs) > 0.001f,
+                $"same-pitch expression stays with the current source and restores the survivor after {(disconnect ? "disconnect" : "note-off")} (overlap {overlap:G3}, survivor {fallback:G3})");
+        }
+    }
+
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (var result in ExpressionOwnership()) yield return result;
         foreach (var result in Session()) yield return result;
         foreach (var result in Recording()) yield return result;
         foreach (var result in RecordingLifecycle()) yield return result;

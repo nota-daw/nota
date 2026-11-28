@@ -2099,6 +2099,11 @@ void Engine::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* x
         if (xn >= kMaxBlockExpr) return false;
         xev[xn++] = {at, -1, kCtlDimBase + c, value}; return true;
     };
+    auto perNote = [&](int pitch, int dim, float value) {
+        if (captureInput) return true;
+        if (xn >= kMaxBlockExpr) return false;
+        xev[xn++] = {at, pitch, dim, value}; return true;
+    };
     merge.drain(note, control);
     if (!captureInput && live.receiverLocalEpoch != live.blockOutputEpoch) {
         merge.remove(merge.local, note, control);
@@ -2167,6 +2172,7 @@ void Engine::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* x
     for (int c = 0; c < kCtlCount; ++c) if (initialControls[c])
         xev[xn++] = {-1, -1, kCtlDimBase + c, initialValues[c]};
     initializing = false;
+    if (!captureInput) merge.flushExpressions(perNote);
     // Merge by sample time, not track-list order. Note-offs precede note-ons,
     // followed by expressions at a tie. Every source's FX ran once in pre-pass.
     for (;;) {
@@ -2191,11 +2197,12 @@ void Engine::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* x
         if (expression) {
             const auto& e = stream.expressions[stream.expression++];
             if (e.dim >= kCtlDimBase) merge.control(*stream.owner, e.dim - kCtlDimBase, e.value, control);
-            else if (!captureInput && xn < kMaxBlockExpr) xev[xn++] = e;
+            else if (!captureInput) merge.express(*stream.owner, e.pitch, e.dim, e.value, perNote);
         } else {
             const auto& e = stream.notes[stream.note++];
             duration = e.dur;
             merge.note(*stream.owner, e.pitch, e.on, e.vel, note);
+            if (!captureInput) merge.flushExpression(e.pitch, perNote);
         }
     }
     if (!captureInput && t.instrument->bypassed()) merge.clear();

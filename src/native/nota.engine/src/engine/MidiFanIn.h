@@ -6,8 +6,10 @@
 
 #include "MidiController.h"
 #include "MidiNoteBook.h"
+#include "NoteExpression.h"
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -17,11 +19,17 @@ namespace nota {
 class MidiFanIn {
 public:
     static constexpr int kSources = 256;
+    struct PitchExpression {
+        uint32_t noteOrder = 0;
+        uint8_t mask = 0;
+        std::array<float, kExprDims> values{};
+    };
     struct Owner {
         int32_t track = -1;
         uint64_t identity = 0;
         uint64_t epoch = 0;
         std::array<uint16_t, 128> notes{};
+        std::array<PitchExpression, 128> expression{};
         std::array<float, kCtlCount> controls{};
         std::array<uint64_t, kCtlCount> stamps{};
     };
@@ -50,6 +58,7 @@ public:
         if (auto* s = sources()) for (auto& owner : s->owners) if (owner.track >= 0) owner = {};
         totals_.fill(0); voices_.fill(0); pendingOff_.fill(0);
         effective_.fill(0); pendingControl_.fill(false); serial_ = 0; enabled_ = false;
+        expressionOwner_.fill(nullptr); pendingExpression_.fill(0); pendingPitches_.fill(0); noteOrder_ = 0;
     }
 
     template <class Note, class Control>
@@ -77,6 +86,9 @@ public:
             // Keep every source's articulation/velocity. The final key owner
             // releases all emitted voices, including hosts with per-on voices.
             if (!emit(pitch, true, velocity)) return;
+            if (!own) owner.expression[pitch].mask = 0;
+            owner.expression[pitch].noteOrder = ++noteOrder_;
+            chooseExpressionOwner(pitch, &owner);
             ++voices_[pitch];
             ++own; ++totals_[pitch];
         } else {
@@ -85,8 +97,49 @@ public:
                 return;
             }
             --own; --totals_[pitch];
+            if (!own && expressionOwner_[pitch] == &owner)
+                chooseExpressionOwner(pitch, mostRecentOwner(pitch));
             if (!merged || totals_[pitch] == 0) releaseVoices(pitch, velocity, !merged && totals_[pitch] > 0, emit);
         }
+    }
+
+    template <class Emit>
+    void express(Owner& owner, int pitch, int dim, float value, Emit&& emit) {
+        if (pitch < 0 || pitch >= 128 || dim < 0 || dim >= kExprDims) {
+            emit(pitch, dim, value);
+            return;
+        }
+        if (owner.notes[pitch]) {
+            auto& state = owner.expression[pitch];
+            state.values[dim] = value;
+            state.mask |= uint8_t{1} << dim;
+        }
+        if (!enabled_ || (owner.notes[pitch] && expressionOwner_[pitch] == &owner)) {
+            if (!emit(pitch, dim, value) && owner.notes[pitch])
+                markExpression(pitch, uint8_t{1} << dim);
+        }
+    }
+
+    template <class Emit>
+    void flushExpression(int pitch, Emit&& emit) {
+        if (pitch < 0 || pitch >= 128 || !pendingExpression_[pitch]) return;
+        auto* owner = expressionOwner_[pitch];
+        if (!owner) { clearExpression(pitch); return; }
+        const auto& state = owner->expression[pitch];
+        for (int dim = 0; dim < kExprDims; ++dim) {
+            const uint8_t bit = uint8_t{1} << dim;
+            if ((pendingExpression_[pitch] & bit) &&
+                emit(pitch, dim, state.mask & bit ? state.values[dim] : kExprNeutral[dim]))
+                pendingExpression_[pitch] &= ~bit;
+        }
+        if (!pendingExpression_[pitch]) clearExpression(pitch);
+    }
+
+    template <class Emit>
+    void flushExpressions(Emit&& emit) {
+        for (size_t word = 0; word < pendingPitches_.size(); ++word)
+            for (uint64_t bits = pendingPitches_[word]; bits; bits &= bits - 1)
+                flushExpression(static_cast<int>(word * 64 + std::countr_zero(bits)), emit);
     }
 
     template <class Emit>
@@ -106,6 +159,7 @@ public:
     void remove(Owner& owner, Note&& note, Control&& control) {
         for (int p = 0; p < 128; ++p) if (owner.notes[p]) {
             totals_[p] -= owner.notes[p]; owner.notes[p] = 0;
+            if (expressionOwner_[p] == &owner) chooseExpressionOwner(p, mostRecentOwner(p));
             if (totals_[p] == 0) releaseVoices(p, 0, false, note);
         }
         auto oldStamps = owner.stamps;
@@ -124,6 +178,37 @@ public:
     }
 
 private:
+    Owner* mostRecentOwner(int pitch) {
+        if (!totals_[pitch]) return nullptr;
+        auto* winner = local.notes[pitch] ? &local : nullptr;
+        if (auto* storage = sources()) for (auto& candidate : storage->owners)
+            if (candidate.notes[pitch] &&
+                (!winner || candidate.expression[pitch].noteOrder > winner->expression[pitch].noteOrder))
+                winner = &candidate;
+        return winner;
+    }
+
+    void markExpression(int pitch, uint8_t dimensions) {
+        if (!dimensions) return;
+        pendingExpression_[pitch] |= dimensions;
+        pendingPitches_[pitch / 64] |= uint64_t{1} << (pitch % 64);
+    }
+
+    void clearExpression(int pitch) {
+        pendingExpression_[pitch] = 0;
+        pendingPitches_[pitch / 64] &= ~(uint64_t{1} << (pitch % 64));
+    }
+
+    // The instrument API addresses pitch, not a source/channel voice. Each
+    // pitch uses the latest still-held owner, with its own stored expression.
+    void chooseExpressionOwner(int pitch, Owner* next) {
+        const auto* previous = expressionOwner_[pitch];
+        expressionOwner_[pitch] = next;
+        if (!next) { clearExpression(pitch); return; }
+        if (enabled_ || (previous && previous != &local))
+            markExpression(pitch, next->expression[pitch].mask | (previous ? previous->expression[pitch].mask : 0));
+    }
+
     bool pedalDown() {
         if (local.stamps[kCtlSustain] && local.controls[kCtlSustain] >= 0.5f) return true;
         if (auto* s = sources()) for (const auto& o : s->owners)
@@ -144,6 +229,10 @@ private:
     std::array<uint32_t, 128> totals_{}, voices_{}, pendingOff_{};
     std::array<float, kCtlCount> effective_{};
     std::array<bool, kCtlCount> pendingControl_{};
+    std::array<Owner*, 128> expressionOwner_{};
+    std::array<uint8_t, 128> pendingExpression_{};
+    std::array<uint64_t, 2> pendingPitches_{};
+    uint32_t noteOrder_ = 0;
     uint64_t serial_ = 0;
     bool enabled_ = false;
 };
