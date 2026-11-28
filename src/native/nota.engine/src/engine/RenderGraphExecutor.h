@@ -101,6 +101,10 @@ class RenderGraphExecutor {
     static void mixGraph(Engine& eng, Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart,
         bool playing, double spb);
 
+    // Shared segment publication for the default and explicit-main DAGs. Keep
+    // previous-block taps, internal capture and pan-law progress in one place.
+    static void finalizeRoutingSegment(Engine& eng, float* out, int32_t frames, int32_t recordSource, float panLawStep);
+
     static bool hasLiveDevices(const Track& track);
     static bool canSleepTail(const Track& track, int64_t quiet, int64_t threshold);
     static void processDeviceChain(Engine& eng, Graph* g, Track& t, float* buf, int32_t wid, int32_t frames,

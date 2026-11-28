@@ -1400,15 +1400,18 @@ void RenderGraphExecutor::runReturnWaves(MixContext& ctx) {
 }
 
 void RenderGraphExecutor::finalizeMixBlock(MixContext& ctx) {
-    Engine& eng = ctx.eng;
-    if (ctx.recSrc == -1) {
+    finalizeRoutingSegment(ctx.eng, ctx.out, ctx.frames, ctx.recSrc, ctx.panLawStep);
+}
+
+void RenderGraphExecutor::finalizeRoutingSegment(Engine& eng, float* out, int32_t frames, int32_t recordSource, float panLawStep) {
+    if (recordSource == -1) {
         int64_t recDropped = 0;
-        for (int32_t i = 0; i < ctx.frames; ++i)
-            if (!eng.internalQueue_.push(InputFrame{ctx.out[i * 2], ctx.out[i * 2 + 1]})) ++recDropped;
+        for (int32_t i = 0; i < frames; ++i)
+            if (!eng.internalQueue_.push(InputFrame{out[i * 2], out[i * 2 + 1]})) ++recDropped;
         if (recDropped) eng.inputDroppedFrames_.fetch_add(recDropped, std::memory_order_relaxed);
     }
 
-    eng.publishTrackTapRings(ctx.frames);
+    eng.publishTrackTapRings(frames);
     for (int s = 0, n = eng.renderSidechainSlots_.count; s < n; ++s)
         if (eng.renderSidechainSlots_.keys[s].track >= 0) {
             eng.routeBus_[s].swap(eng.routeBusNext_[s]);
@@ -1416,7 +1419,7 @@ void RenderGraphExecutor::finalizeMixBlock(MixContext& ctx) {
         }
 
     if (eng.panLawPos_ < 1.0f)
-        eng.panLawPos_ = std::min(1.0f, eng.panLawPos_ + ctx.panLawStep * static_cast<float>(ctx.frames));
+        eng.panLawPos_ = std::min(1.0f, eng.panLawPos_ + panLawStep * static_cast<float>(frames));
 }
 
 bool RenderGraphExecutor::hasLiveDevices(const Track& track) { return hasLiveDevice(track); }

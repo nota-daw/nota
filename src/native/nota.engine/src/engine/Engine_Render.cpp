@@ -4024,6 +4024,7 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
                 fresh();
             }
         }
+        RenderGraphExecutor::finalizeRoutingSegment(*this, out, frames, recSrc, panLawStep);
     }
 }
 

@@ -403,6 +403,35 @@ internal static class GlobalRoutingTests
             });
             yield return (keyListen.Take(1024).Max(Math.Abs) > 0.001,
                 "custom main routing schedules a later sidechain source before its consumer in the same block");
+            void SelfKey(NotaEngine e, int source, int receiver)
+            {
+                int comp = e.AddBuiltinDevice(source, 1);
+                e.DeviceSetParam(source, comp, 7, 0); e.DeviceSetParam(source, comp, 15, 1);
+                e.SetDeviceSidechainSource(source, comp, source); e.SetDeviceSidechainTapPre(source, comp, true);
+            }
+            var legacySelfKey = Render(SelfKey);
+            var customSelfKey = Render((e, source, receiver) => { SelfKey(e, source, receiver); e.SetTrackMainOutput(source, e.MasterTrackId); });
+            yield return (customSelfKey.Take(1024).All(x => x == 0) && customSelfKey.Skip(1024).Max(Math.Abs) > 0.01f
+                && Difference(customSelfKey, legacySelfKey) < 1e-7,
+                "custom main routing publishes previous-block pre taps for self-key detectors, matching legacy audio");
+            var legacyPan = Render((e, source, receiver) => e.SetPanLaw(PanLaw.Stereo));
+            var customPan = Render((e, source, receiver) => { e.SetTrackMainOutput(source, e.MasterTrackId); e.SetPanLaw(PanLaw.Stereo); });
+            yield return (Difference(customPan, legacyPan) < 1e-7,
+                "custom main routing advances the pan-law crossfade across successive segments exactly like the shared executor");
+            using (var record = new NotaEngine())
+            {
+                record.SetBpm(120); record.SetMetronome(false); record.SetCountIn(0);
+                int source = record.AddAudioTrack(), capture = record.AddAudioTrack();
+                record.AddAudioClip(source, wav, 0); record.SetTrackMainOutput(source, record.MasterTrackId);
+                record.SetTrackRecordInput(capture, -1); record.SetTrackArmed(capture, true);
+                var block = new float[1024]; record.RenderOffline(block, 512, 48000);
+                record.SetRecording(true);
+                for (int i = 0; i < 16; ++i) { record.RenderOffline(block, 512); record.Poll(); }
+                record.SetRecording(false); record.Poll();
+                var peaks = new float[128]; int bins = record.GetClipPeaks(capture, 0, peaks, 64);
+                yield return (bins > 0 && peaks.Max(Math.Abs) > 0.01f,
+                    "Master internal recording captures actual custom-main audio through the shared segment finalizer");
+            }
             (double Peak, int Latency) Pdc(bool ownAtMerge, bool changeLatency, bool editDuringPlayback = false)
             {
                 using var e = new NotaEngine();
