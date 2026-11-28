@@ -2577,8 +2577,8 @@ void Engine::mixAudioClip(
                     }
                 };
                 const int64_t first = cacheBase + head;
-                if (reverseRead) mixBody.operator()<-2>(csamp + (wc.frames - 1 - first) * 2);
-                else mixBody.operator()<2>(csamp + first * 2);
+                if (reverseRead) mixBody.template operator()<-2>(csamp + (wc.frames - 1 - first) * 2);
+                else mixBody.template operator()<2>(csamp + first * 2);
             }
             for (int32_t j = tail; j < segLen; ++j) {
                 const int64_t ci = reverseRead ? wc.frames - 1 - (cacheBase + j) : cacheBase + j;
