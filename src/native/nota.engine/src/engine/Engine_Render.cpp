@@ -2953,9 +2953,6 @@ __declspec(noinline)
 #endif
 void Engine::processMasterChain(Graph& g, float* out, int32_t numFrames, double spb, int32_t nAnchors) {
     const SegAnchor* const anchors = segAnchors_;
-    Track& master = *g.masterTrack;
-    const bool mappedMaster = transport_.hasTempoMap();
-    const bool lanes = !master.automation.empty();
     int32_t ai = 0;
     for (int32_t off = 0; off < numFrames;) {
         while (ai + 1 < nAnchors && anchors[ai + 1].off <= off) ++ai;
@@ -2964,37 +2961,44 @@ void Engine::processMasterChain(Graph& g, float* out, int32_t numFrames, double 
         const int32_t n = std::min({numFrames - off, kMaxBlock, pieceEnd - off});
         const bool snap = an.jump && off == an.off; // first chunk after a seek / start / wrap
         const double s0 = an.samples + (an.rolling ? off - an.off : 0);
-        const double s1 = s0 + (an.rolling ? n : 0);
-        double beat = 0.0, endBeat = 0.0, chunkSpb = spb;
-        float pan = std::clamp(master.pan(), -1.0f, 1.0f), startPan = pan;
-        if (spb > 0.0) {
-            if (mappedMaster) {
-                beat = transport_.beatAtSamples(s0);
-                endBeat = transport_.beatAtSamples(s1);
-                chunkSpb = endBeat > beat ? n / (endBeat - beat) : spb;
-            } else { // fixed tempo: the exact spb, so synced devices never see rounding as a tempo change
-                beat = s0 / spb;
-                endBeat = s1 / spb;
-            }
-            if (lanes) {
-                applyMasterLanes(master, beat);
-                // The pan stage ramps to the lane's value at the chunk's end, so a drawn
-                // pan sweep is followed exactly, not one chunk late.
-                if (const TrackLane* pl = g.routingPlan ? g.routingPlan->masterPanLane() : masterPanLane(master)) {
-                    startPan = std::clamp(pl->valueAt(beat), -1.0f, 1.0f);
-                    pan = std::clamp(pl->valueAt(endBeat), -1.0f, 1.0f);
-                }
-            }
-        }
-        for (auto& d : master.devices) {
-            if (!d || d->bypassed()) continue;
-            if (spb > 0.0) d->setTransport(beat, chunkSpb, an.rolling);
-            d->process(out + off * 2, n);
-        }
-        if (snap) masterPanSnap(startPan, g.panLaw); // from where the playhead landed
-        masterPanStage(out + off * 2, n, pan, g.panLaw);
+        processMasterPiece(g, out + off * 2, n, spb, s0, an.rolling, snap);
         off += n;
     }
+}
+
+void Engine::processMasterPiece(Graph& g, float* out, int32_t n, double spb, double s0, bool rolling, bool snap) {
+    Track& master = *g.masterTrack;
+    const bool mappedMaster = transport_.hasTempoMap();
+    const bool lanes = !master.automation.empty();
+    const double s1 = s0 + (rolling ? n : 0);
+    double beat = 0.0, endBeat = 0.0, chunkSpb = spb;
+    float pan = std::clamp(master.pan(), -1.0f, 1.0f), startPan = pan;
+    if (spb > 0.0) {
+        if (mappedMaster) {
+            beat = transport_.beatAtSamples(s0);
+            endBeat = transport_.beatAtSamples(s1);
+            chunkSpb = endBeat > beat ? n / (endBeat - beat) : spb;
+        } else { // fixed tempo: the exact spb, so synced devices never see rounding as a tempo change
+            beat = s0 / spb;
+            endBeat = s1 / spb;
+        }
+        if (lanes) {
+            applyMasterLanes(master, beat);
+            // The pan stage ramps to the lane's value at the chunk's end, so a drawn
+            // pan sweep is followed exactly, not one chunk late.
+            if (const TrackLane* pl = g.routingPlan ? g.routingPlan->masterPanLane() : masterPanLane(master)) {
+                startPan = std::clamp(pl->valueAt(beat), -1.0f, 1.0f);
+                pan = std::clamp(pl->valueAt(endBeat), -1.0f, 1.0f);
+            }
+        }
+    }
+    for (auto& d : master.devices) {
+        if (!d || d->bypassed()) continue;
+        if (spb > 0.0) d->setTransport(beat, chunkSpb, rolling);
+        d->process(out, n);
+    }
+    if (snap) masterPanSnap(startPan, g.panLaw); // from where the playhead landed
+    masterPanStage(out, n, pan, g.panLaw);
 }
 
 void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
@@ -3104,6 +3108,17 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
     // (a member, not a local: a compiler that zero-fills locals would clear it every block)
     SegAnchor* const anchors = segAnchors_;
     int32_t nAnchors = 0;
+    const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr;
+    const size_t cvWrites = plan ? plan->masterCvLinks().size() : 0;
+    auto* masterTimeline = cvWrites ? plan->masterTimeline() : nullptr;
+    RenderRoutingPlan::MasterTimeline offlineTimeline;
+    if (masterTimeline && !deviceBlock_ && static_cast<size_t>(numFrames) > masterTimeline->segments.size()) {
+        offlineTimeline.prepare(static_cast<size_t>(numFrames), cvWrites);
+        masterTimeline = &offlineTimeline;
+    }
+    size_t masterSegments = 0;
+    const size_t masterCapacity = masterTimeline
+        ? std::min(masterTimeline->segments.size(), masterTimeline->cv.size() / cvWrites) : 0;
     while (done < numFrames) {
         transport_.rejoinLoop(); // a clock change put a played-on playhead back in the loop
         if (playing && transport_.wrapsAtLoopEnd() && transport_.playheadSamples() >= transport_.loopEndSamples() - 0.5) {
@@ -3155,7 +3170,20 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
         chaseNotes_ = chase;
         if (chase) articulationChaseStart_ = transport_.hasTempoMap() ? segStart : musicalStart;
         cueSeg_ = cue ? cue + done * 2 : nullptr; // this segment of the Cue bus (specs/089)
+        if (masterTimeline && (done > 0 || seg < numFrames)) {
+            if (masterSegments < masterCapacity) {
+                masterTimeline->segments[masterSegments] = {done, segStart, playing, chase};
+                masterCvCapture_ = masterTimeline->cv.data() + masterSegments++ * cvWrites;
+                std::fill_n(masterCvCapture_, cvWrites, std::numeric_limits<float>::quiet_NaN());
+            } else {
+                // Only an oversized device callback with more than kMaxBlock separate
+                // segments can reach this. Fall back to legacy Master block processing.
+                masterTimeline = nullptr;
+                masterSegments = 0;
+            }
+        }
         if (g && sr > 0.0) mixGraph(g, out + done * 2, seg, musicalStart, segStart, playing, localSpb);
+        masterCvCapture_ = nullptr;
         // #971: a running take reports the Session launches this segment applied — outside the
         // track loop, so the render path pays one load when no take runs.
         if (g && playing && localSpb > 0.0 && passSerial_.load(std::memory_order_relaxed) != 0)
@@ -3215,7 +3243,15 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
     const bool masterWire = !g || !g->masterTrack ||
         (g->masterTrack->devices.empty() && g->masterTrack->automation.empty() && g->masterTrack->pan() == 0.0f &&
          masterPanG_[0] == 1.0f && masterPanG_[1] == 0.0f && masterPanG_[2] == 0.0f && masterPanG_[3] == 1.0f);
-    if (!masterWire) processMasterChain(*g, out, numFrames, spb, nAnchors);
+    if (masterSegments) {
+        for (size_t i = 0; i < masterSegments; ++i) {
+            const auto& segment = masterTimeline->segments[i];
+            const int32_t end = i + 1 < masterSegments ? masterTimeline->segments[i + 1].off : numFrames;
+            replayMasterCv(*plan, masterTimeline->cv.data() + i * cvWrites);
+            processMasterPiece(*g, out + segment.off * 2, end - segment.off, spb,
+                segment.samples, segment.rolling, segment.jump);
+        }
+    } else if (!masterWire) processMasterChain(*g, out, numFrames, spb, nAnchors);
 
     const float mv = masterVolume_.load(std::memory_order_relaxed);
     float mpkL = 0.0f, mpkR = 0.0f;

@@ -747,6 +747,17 @@ float combineCvValue(const CvLink& link, float base, float mv, float mn, float s
 
 } // namespace
 
+void Engine::replayMasterCv(const RenderRoutingPlan& plan, const float* values) {
+    for (size_t i : plan.masterCvLinks()) {
+        const auto& entry = plan.cvLinks()[i];
+        const float value = values[entry.masterWrite];
+        if (!std::isfinite(value)) continue;
+        const auto& link = entry.ownerTrack->cvLinks[static_cast<size_t>(entry.linkIndex)];
+        targetSet(*entry.targetTrack, entry.targetKind, entry.targetDevice, entry.targetParam, value,
+            entry.targetChainUid, entry.targetSlot, link.targetOuterUid);
+    }
+}
+
 void Engine::applyModulation(Graph* g, double beat, double timeSec) {
     if (const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr) {
         for (const auto& e : plan->cvLinks()) {
@@ -785,7 +796,10 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
                     break;
                 case Kind::DeviceGeneric:
                 case Kind::NestedRackDeviceGeneric:
-                    if (dst.device) dst.device->setLiveParam(dst.paramIndex, clamped);
+                    if (dst.device) {
+                        dst.device->setLiveParam(dst.paramIndex, clamped);
+                        if (masterCvCapture_ && e.masterWrite >= 0) masterCvCapture_[e.masterWrite] = clamped;
+                    }
                     break;
                 default: break;
                 }
@@ -798,6 +812,7 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
             targetGet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, mn, mx, e.targetChainUid, e.targetSlot, link.targetOuterUid);
             const float clamped = combineCvValue(link, base, mv, mn, mx - mn);
             targetSet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, clamped, e.targetChainUid, e.targetSlot, link.targetOuterUid);
+            if (masterCvCapture_ && e.masterWrite >= 0) masterCvCapture_[e.masterWrite] = clamped;
         }
         return;
     }

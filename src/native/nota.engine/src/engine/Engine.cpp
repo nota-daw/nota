@@ -1431,7 +1431,7 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         if (!graphNeedsRoutingPlan(*g)) {
             g->routingPlan.reset();
         } else if (!restored || !g->routingPlan) {
-            g->routingPlan = RenderRoutingPlan::build(*g);
+            g->routingPlan = RenderRoutingPlan::build(*g, prevGraph ? prevGraph->routingPlan.get() : nullptr, kMaxBlock);
         }
         bool anyAuto = !g->masterVolume.points.empty() || (g->masterTrack && !g->masterTrack->automation.empty());
         bool anyMod = false;

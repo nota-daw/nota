@@ -202,7 +202,8 @@ RenderRoutingPlan::CompiledParamEndpoint RenderRoutingPlan::compileCvTargetParam
     return ep;
 }
 
-std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(const Graph& graph) {
+std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(
+    const Graph& graph, const RenderRoutingPlan* previous, size_t maxFrames) {
     auto plan = std::make_shared<RenderRoutingPlan>();
     const size_t n = graph.tracks.size();
     plan->trackCount_ = static_cast<int32_t>(n);
@@ -360,10 +361,23 @@ std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(const Graph& g
             entry.targetTrack = tgt;
             if (tgt) entry.destParam = compileCvTargetParam(*tgt, link);
 
+            if (tgt && tgt == graph.masterTrack.get()) {
+                entry.masterWrite = static_cast<int32_t>(plan->masterCvLinks_.size());
+                plan->masterCvLinks_.push_back(plan->cvLinks_.size());
+            }
             plan->cvLinks_.push_back(std::move(entry));
         }
     }
 
+    if (const size_t writes = plan->masterCvLinks_.size()) {
+        const auto* old = previous ? previous->masterTimeline() : nullptr;
+        if (old && old->segments.size() >= maxFrames && old->cv.size() >= maxFrames * writes) {
+            plan->masterTimeline_ = previous->masterTimeline_;
+        } else {
+            plan->masterTimeline_ = std::make_shared<MasterTimeline>();
+            plan->masterTimeline_->prepare(maxFrames, writes);
+        }
+    }
     return plan;
 }
 

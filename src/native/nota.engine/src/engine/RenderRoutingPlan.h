@@ -27,6 +27,16 @@ class RackCore;
 class RenderRoutingPlan {
   public:
     static constexpr int32_t kMaxGroups = 16;
+    // At most one segment per sample. Prepared on the authoring thread.
+    struct MasterTimeline {
+        struct Segment { int32_t off; double samples; bool rolling, jump; };
+        std::vector<Segment> segments;
+        std::vector<float> cv;
+        void prepare(size_t frames, size_t writes) {
+            segments.resize(frames);
+            cv.resize(frames * writes);
+        }
+    };
 
     struct TrackIdSlot {
         int32_t trackId = -1;
@@ -102,6 +112,7 @@ class RenderRoutingPlan {
         uint64_t targetChainUid = 0;
         int32_t targetSlot = -1;
         Track* targetTrack = nullptr;
+        int32_t masterWrite = -1;
     };
 
     struct CompiledCcRouteEntry {
@@ -109,7 +120,7 @@ class RenderRoutingPlan {
         CompiledParamEndpoint target;
     };
 
-    static std::shared_ptr<const RenderRoutingPlan> build(const Graph& graph);
+    static std::shared_ptr<const RenderRoutingPlan> build(const Graph& graph, const RenderRoutingPlan* previous, size_t maxFrames);
 
     int32_t trackCount() const noexcept { return trackCount_; }
     int32_t returnCount() const noexcept { return returnCount_; }
@@ -141,6 +152,8 @@ class RenderRoutingPlan {
     const TrackLane* masterPanLane() const noexcept { return masterPanLane_; }
     const std::vector<int32_t>& modulatorTrackIndices() const noexcept { return modulatorTrackIndices_; }
     const std::vector<CompiledCvLinkEntry>& cvLinks() const noexcept { return cvLinks_; }
+    const std::vector<size_t>& masterCvLinks() const noexcept { return masterCvLinks_; }
+    MasterTimeline* masterTimeline() const noexcept { return masterTimeline_.get(); }
 
     const std::vector<CompiledCcRouteEntry>* ccRoutesForTrack(size_t trackIndex) const noexcept {
         return trackIndex < trackCcRoutes_.size() ? trackCcRoutes_[trackIndex].get() : nullptr;
@@ -166,6 +179,8 @@ class RenderRoutingPlan {
     const TrackLane* masterPanLane_ = nullptr;
     std::vector<int32_t> modulatorTrackIndices_;
     std::vector<CompiledCvLinkEntry> cvLinks_;
+    std::vector<size_t> masterCvLinks_;
+    std::shared_ptr<MasterTimeline> masterTimeline_; // reused across plans; only render writes samples
     std::vector<std::unique_ptr<std::vector<CompiledCcRouteEntry>>> trackCcRoutes_;
 };
 

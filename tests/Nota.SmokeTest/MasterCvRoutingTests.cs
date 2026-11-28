@@ -17,8 +17,71 @@ internal static class MasterCvRoutingTests
     private static int Lfo(NotaEngine e, int track)
     { int id = e.ModulatorAdd(track, 0); e.ModulatorSet(track, id, 0, 3); e.ModulatorSet(track, id, 1, 0); return id; }
 
+    private static IEnumerable<(bool, string)> Segmented()
+    {
+        const int rate = 48000, split = 256;
+        string wave = Path.Combine(Path.GetTempPath(), "nota-master-segment-" + Guid.NewGuid().ToString("N") + ".wav");
+        WavWriter.WriteStereo(wave, 2, rate, i => (0.05 * Math.Sin(2 * Math.PI * 337 * i / rate), 0.0));
+        try
+        {
+            float[] Render(bool joined, bool realtime, bool nested, int frames, bool loop)
+            {
+                using var e = new NotaEngine { HybridBuffering = HybridBufferMode.Off };
+                int source = e.AddAudioTrack(), master = e.MasterTrackId;
+                e.SetTrackPan(source, -1); e.SetMetronome(false); e.AddAudioClip(source, wave, 0);
+                int dev = e.AddBuiltinDevice(master, nested ? 5 : 4);
+                int chain = -1, child = -1;
+                if (nested)
+                {
+                    while (e.RackDevChainCount(master, dev) > 0) e.RackDevRemoveChain(master, dev, 0);
+                    chain = e.RackDevAddChain(master, dev, -1);
+                    child = e.RackDevAddChainDevice(master, dev, chain, 4);
+                    e.RackDevSetDryWet(master, dev, 1);
+                }
+                int mod = Lfo(e, source);
+                e.ModulatorSet(source, mod, 2, 30);
+                e.ModulatorSet(source, mod, 5, 0.45f);
+                int link = e.SetRoutingCv(source, 0, Route(mod, master, dev) with { TargetChain = chain, TargetSlot = child });
+                if (link < 0) throw new InvalidOperationException("Unable to connect Master CV fixture");
+                if (loop) e.SetLoop(true, 0, 2400 / 24000.0);
+                else e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(split / 24000.0, 90)]);
+                e.RenderOffline(new float[split * 2], split, rate);
+                e.Seek(loop ? (2400 - split) / 24000.0 : 0); e.Play();
+                float[] Step(int count)
+                {
+                    var b = new float[count * 2];
+                    if (realtime) e.RenderDeviceBlock(b, count);
+                    else e.RenderOffline(b, count, rate);
+                    return b;
+                }
+                return joined ? Step(frames) : Step(split).Concat(Step(frames - split)).ToArray();
+            }
+            foreach (var (nested, loop, frames) in new[]
+            {
+                (false, false, split * 2), (true, false, split * 2),
+                (false, true, split * 2), (true, true, split * 2),
+                (false, false, 16384 + split * 2),
+            })
+            {
+                var separate = Render(false, false, nested, frames, loop);
+                var offline = Render(true, false, nested, frames, loop);
+                // The joined block fades out before the wrap, while a separate call ending
+                // exactly at the seam has no samples on the other side yet.
+                float splitDiff = offline.Zip(separate, (a, b) => Math.Abs(a - b))
+                    .Where((_, i) => !loop || i / 2 < split - 96 || i / 2 >= split).Max();
+                float realtimeDiff = frames > 16384 ? 0
+                    : offline.Zip(Render(true, true, nested, frames, loop), (a, b) => Math.Abs(a - b)).Max();
+                string boundary = loop ? "loop wrap" : frames > 16384 ? "tempo split in a long export" : "tempo split";
+                yield return (splitDiff < 1e-6f && realtimeDiff < 1e-6f && separate.Max(Math.Abs) > 0.01f,
+                    $"Master {(nested ? "rack child" : "root device")} CV follows a {boundary} (split delta {splitDiff:G3}, realtime delta {realtimeDiff:G3})");
+            }
+        }
+        finally { File.Delete(wave); }
+    }
+
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (var result in Segmented()) yield return result;
         using (var e = new NotaEngine())
         {
             int owner = e.AddInstrumentTrack(), master = e.MasterTrackId, gain = e.AddBuiltinDevice(master, 4), mod = Lfo(e, owner);
