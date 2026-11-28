@@ -9,6 +9,7 @@
 #include "dsp/core/ScratchArena.h"
 #include "devices/effects/Eq.h"
 #include "devices/racks/RackCore.h"
+#include "devices/racks/MidiRack.h"
 #include "audio_io/AudioBackendFactory.h"
 #include "media/AudioFile.h"
 #include "bridge/PluginHostBridge.h"
@@ -1306,6 +1307,29 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         const bool same = before.size() == after.size() && std::equal(before.begin(), before.end(), after.begin(),
             [](const auto& a, const auto& b) { return (!a && !b) || (a && b && a->lineage() == b->lineage()); });
         if (same) continue;
+        // Group/ungroup can move the exact processors into or out of a plain
+        // one-chain rack. Its child state is still live: resetting it here
+        // ends notes that a topology-only edit would otherwise keep sounding.
+        auto processors = [](const auto& pipeline) {
+            std::vector<const MidiDevice*> flat;
+            for (const auto& device : pipeline) {
+                const auto* rack = dynamic_cast<const MidiRack*>(device.get());
+                if (rack && !rack->bypassed() && rack->chainCount() == 1 && rack->rackMode() == 0
+                    && !rack->chainMute(0) && rack->chainTranspose(0) == 0 && rack->chainVelScale(0) == 1.0f
+                    && rack->rackThru() && rack->rackMerge()) {
+                    int32_t lo, hi, vlo, vhi;
+                    rack->chainZone(0, lo, hi, vlo, vhi);
+                    if (lo == 0 && hi == 127 && vlo == 0 && vhi == 127) {
+                        for (int32_t j = 0, n = rack->chainMidiDeviceCount(0); j < n; ++j)
+                            flat.push_back(rack->chainMidiDeviceAt(0, j));
+                        continue;
+                    }
+                }
+                flat.push_back(device.get());
+            }
+            return flat;
+        };
+        if (processors(before) == processors(after)) continue;
         auto fresh = cloneTrack(*t);
         fresh->midiPipelineRevision = ++nextMidiPipelineRevision_;
         t = std::move(fresh);
