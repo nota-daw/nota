@@ -31,10 +31,11 @@ class RenderRoutingPlan {
     struct MasterTimeline {
         struct Segment { int32_t off; double samples; bool rolling, jump; };
         std::vector<Segment> segments;
-        std::vector<float> cv;
-        void prepare(size_t frames, size_t writes) {
+        std::vector<float> cv, audioKeys;
+        void prepare(size_t frames, size_t writes, size_t keys) {
             segments.resize(frames);
             cv.resize(frames * writes);
+            audioKeys.resize(frames * keys * 2);
         }
     };
 

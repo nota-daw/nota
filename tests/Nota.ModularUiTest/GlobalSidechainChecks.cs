@@ -24,6 +24,9 @@ static class GlobalSidechainChecks
         int child = e.RackDevAddChainDevice(rack, nested, pad, 1), flux = e.RackAddChain(rack, 11);
         e.SetTrackName(source, "Parts"); e.RackSetChainName(source, part, "Layer");
         e.SetTrackName(other, "Other"); e.SetTrackName(target, "Receiver");
+        int master = e.MasterTrackId, masterRack = e.AddBuiltinDevice(master, 5);
+        int masterChain = e.RackDevAddChain(master, masterRack, -1);
+        int masterChild = e.RackDevAddChainDevice(master, masterRack, masterChain, 1);
         var view = new ModularView(e); var window = new Window { Width = 1200, Height = 800, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -107,6 +110,12 @@ static class GlobalSidechainChecks
         Drag(Output(source), "audio", Detector(rack, child, pad, nested));
         check(e.TryGetRoutingSidechain(rack, nested, pad, 1, child, out var value) && value.Source == source,
             "a Global sidechain drag reaches the addressed detector inside a nested Drum Rack");
+        view.Refresh(); pump(); e.ClearUndoHistory();
+        Drag(Output(source), "audio", Detector(master, masterChild, masterChain, masterRack));
+        check(e.TryGetRoutingSidechain(master, masterRack, masterChain, 1, masterChild, out var masterKey)
+            && masterKey.Source == source && Cable(master, masterChild, masterChain).Global!.From.Address.Track == source
+            && e.Undo() && !e.CanUndo,
+            "Global patches the actual audio detector inside a Master Audio Effect Rack");
         check(Detector(rack, -1, flux, -1, true).Global!.Ports.Any(p => p.Key == "key"),
             "a listening instrument inside a rack exposes its real detector port");
         view.Refresh(); pump();

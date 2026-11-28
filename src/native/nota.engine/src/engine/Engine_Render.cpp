@@ -2966,6 +2966,24 @@ void Engine::processMasterChain(Graph& g, float* out, int32_t numFrames, double 
     }
 }
 
+void Engine::feedMasterAudioKey(const Graph& g, Device& d, int32_t frames) {
+    if (!d.acceptsSidechain() || d.wantsMidiKey() || d.bypassed()) return;
+    const auto key = sidechainSettings(g, d);
+    const int32_t slot = renderRouteSlotFor(key.source, key.part);
+    const float* input = key.part ? silentKey_.data() : nullptr;
+    if (slot >= 0 && masterAudioKeys_) {
+        const uint32_t pre = renderSidechainSlots_.masterPre, post = renderSidechainSlots_.masterPost;
+        const uint32_t bit = uint32_t{1} << slot, below = bit - 1;
+        if ((key.pre ? pre : post) & bit) {
+            const size_t row = key.pre ? std::popcount(pre & below) : std::popcount(pre) + std::popcount(post & below);
+            input = masterAudioKeys_ + row * masterAudioKeyStride_;
+        }
+    }
+    d.setRenderedSidechain(key.source, key.gain);
+    d.setSidechain(input, frames);
+    d.setSidechainLate(false);
+}
+
 void Engine::processMasterPiece(Graph& g, float* out, int32_t n, double spb, double s0, bool rolling, bool snap) {
     Track& master = *g.masterTrack;
     const bool mappedMaster = transport_.hasTempoMap();
@@ -2995,6 +3013,9 @@ void Engine::processMasterPiece(Graph& g, float* out, int32_t n, double spb, dou
     for (auto& d : master.devices) {
         if (!d || d->bypassed()) continue;
         if (spb > 0.0) d->setTransport(beat, chunkSpb, rolling);
+        feedMasterAudioKey(g, *d, n);
+        if (auto* rack = d->asRack(); rack && rack->hasSidechainChild())
+            rack->forEachChildDevice([&](Device& child) { feedMasterAudioKey(g, child, n); });
         d->process(out, n);
     }
     if (snap) masterPanSnap(startPan, g.panLaw); // from where the playhead landed
@@ -3110,15 +3131,21 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
     int32_t nAnchors = 0;
     const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr;
     const size_t cvWrites = plan ? plan->masterCvLinks().size() : 0;
-    auto* masterTimeline = cvWrites ? plan->masterTimeline() : nullptr;
+    const uint32_t masterPre = renderSidechainSlots_.masterPre, masterPost = renderSidechainSlots_.masterPost;
+    const size_t keyCount = std::popcount(masterPre) + std::popcount(masterPost);
+    const size_t keyStride = static_cast<size_t>(numFrames) * 2;
+    auto* masterTimeline = plan ? plan->masterTimeline() : nullptr;
     RenderRoutingPlan::MasterTimeline offlineTimeline;
-    if (masterTimeline && !deviceBlock_ && static_cast<size_t>(numFrames) > masterTimeline->segments.size()) {
-        offlineTimeline.prepare(static_cast<size_t>(numFrames), cvWrites);
+    if (masterTimeline && !deviceBlock_ && (static_cast<size_t>(numFrames) > masterTimeline->segments.size()
+        || keyCount * keyStride > masterTimeline->audioKeys.size())) {
+        offlineTimeline.prepare(static_cast<size_t>(numFrames), cvWrites, keyCount);
         masterTimeline = &offlineTimeline;
     }
+    if (masterTimeline && keyCount * keyStride > masterTimeline->audioKeys.size()) masterTimeline = nullptr;
     size_t masterSegments = 0;
-    const size_t masterCapacity = masterTimeline
-        ? std::min(masterTimeline->segments.size(), masterTimeline->cv.size() / cvWrites) : 0;
+    const size_t masterCapacity = masterTimeline ? (cvWrites
+        ? std::min(masterTimeline->segments.size(), masterTimeline->cv.size() / cvWrites)
+        : masterTimeline->segments.size()) : 0;
     while (done < numFrames) {
         transport_.rejoinLoop(); // a clock change put a played-on playhead back in the loop
         if (playing && transport_.wrapsAtLoopEnd() && transport_.playheadSamples() >= transport_.loopEndSamples() - 0.5) {
@@ -3170,11 +3197,14 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
         chaseNotes_ = chase;
         if (chase) articulationChaseStart_ = transport_.hasTempoMap() ? segStart : musicalStart;
         cueSeg_ = cue ? cue + done * 2 : nullptr; // this segment of the Cue bus (specs/089)
-        if (masterTimeline && (done > 0 || seg < numFrames)) {
+        if (masterTimeline && (keyCount || done > 0 || seg < numFrames)) {
             if (masterSegments < masterCapacity) {
                 masterTimeline->segments[masterSegments] = {done, segStart, playing, chase};
-                masterCvCapture_ = masterTimeline->cv.data() + masterSegments++ * cvWrites;
-                std::fill_n(masterCvCapture_, cvWrites, std::numeric_limits<float>::quiet_NaN());
+                if (cvWrites) {
+                    masterCvCapture_ = masterTimeline->cv.data() + masterSegments * cvWrites;
+                    std::fill_n(masterCvCapture_, cvWrites, std::numeric_limits<float>::quiet_NaN());
+                }
+                ++masterSegments;
             } else {
                 // Only an oversized device callback with more than kMaxBlock separate
                 // segments can reach this. Fall back to legacy Master block processing.
@@ -3184,6 +3214,20 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
         }
         if (g && sr > 0.0) mixGraph(g, out + done * 2, seg, musicalStart, segStart, playing, localSpb);
         masterCvCapture_ = nullptr;
+        if (masterTimeline && keyCount) {
+            // The segment reducer has swapped the completed source taps into the read bus.
+            float* dst = masterTimeline->audioKeys.data() + done * 2;
+            auto save = [&](uint32_t mask, const auto& buses) {
+                while (mask) {
+                    const int slot = std::countr_zero(mask);
+                    std::copy_n(buses[slot].data(), seg * 2, dst);
+                    dst += keyStride;
+                    mask &= mask - 1;
+                }
+            };
+            save(masterPre, routeBusPre_);
+            save(masterPost, routeBus_);
+        }
         // #971: a running take reports the Session launches this segment applied — outside the
         // track loop, so the render path pays one load when no take runs.
         if (g && playing && localSpb > 0.0 && passSerial_.load(std::memory_order_relaxed) != 0)
@@ -3247,10 +3291,15 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
         for (size_t i = 0; i < masterSegments; ++i) {
             const auto& segment = masterTimeline->segments[i];
             const int32_t end = i + 1 < masterSegments ? masterTimeline->segments[i + 1].off : numFrames;
-            replayMasterCv(*plan, masterTimeline->cv.data() + i * cvWrites);
+            if (cvWrites) replayMasterCv(*plan, masterTimeline->cv.data() + i * cvWrites);
+            if (keyCount) {
+                masterAudioKeys_ = masterTimeline->audioKeys.data() + segment.off * 2;
+                masterAudioKeyStride_ = keyStride;
+            }
             processMasterPiece(*g, out + segment.off * 2, end - segment.off, spb,
                 segment.samples, segment.rolling, segment.jump);
         }
+        masterAudioKeys_ = nullptr;
     } else if (!masterWire) processMasterChain(*g, out, numFrames, spb, nAnchors);
 
     const float mv = masterVolume_.load(std::memory_order_relaxed);

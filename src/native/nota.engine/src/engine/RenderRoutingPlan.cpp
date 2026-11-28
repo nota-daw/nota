@@ -8,6 +8,7 @@
 #include "devices/racks/RackCore.h"
 
 #include <algorithm>
+#include <bit>
 
 namespace nota {
 
@@ -369,13 +370,16 @@ std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(
         }
     }
 
-    if (const size_t writes = plan->masterCvLinks_.size()) {
+    const size_t writes = plan->masterCvLinks_.size();
+    const size_t keys = std::popcount(graph.sidechainSlots.masterPre) + std::popcount(graph.sidechainSlots.masterPost);
+    if (writes || keys) {
         const auto* old = previous ? previous->masterTimeline() : nullptr;
-        if (old && old->segments.size() >= maxFrames && old->cv.size() >= maxFrames * writes) {
+        if (old && old->segments.size() >= maxFrames && old->cv.size() >= maxFrames * writes
+            && old->audioKeys.size() >= maxFrames * keys * 2) {
             plan->masterTimeline_ = previous->masterTimeline_;
         } else {
             plan->masterTimeline_ = std::make_shared<MasterTimeline>();
-            plan->masterTimeline_->prepare(maxFrames, writes);
+            plan->masterTimeline_->prepare(maxFrames, writes, keys);
         }
     }
     return plan;

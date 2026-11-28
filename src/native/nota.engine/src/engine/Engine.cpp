@@ -1243,6 +1243,7 @@ void Engine::releaseVanishedClipNotes(const Graph& before, const Graph& after) {
 namespace {
 
 bool graphNeedsRoutingPlan(const Graph& g) noexcept {
+    if (g.sidechainSlots.masterPre || g.sidechainSlots.masterPost) return true;
     if (g.tracks.size() > 4) return true;
     if (g.masterTrack && (!g.masterTrack->automation.empty() || !g.masterTrack->cvLinks.empty() ||
                              (g.masterTrack->ccRoutes && !g.masterTrack->ccRoutes->empty()))) {

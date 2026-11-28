@@ -8,8 +8,103 @@ namespace Nota.SmokeTest;
 
 internal static class SidechainRoutingTests
 {
+    private static IEnumerable<(bool, string)> MasterAudio()
+    {
+        const int rate = 48000, split = 256;
+        string id = Guid.NewGuid().ToString("N");
+        string bed = Path.Combine(Path.GetTempPath(), $"nota-master-bed-{id}.wav");
+        string key = Path.Combine(Path.GetTempPath(), $"nota-master-key-{id}.wav");
+        WavWriter.WriteStereo(bed, 2, rate, i => (0.05 * Math.Sin(2 * Math.PI * 337 * i / rate), 0));
+        WavWriter.WriteStereo(key, 2, rate, i => (i < split ? 0.9 * Math.Sin(2 * Math.PI * 400 * i / rate) : 0, 0));
+        try
+        {
+            (float[] Pcm, bool Route) Render(bool nested, bool joined, bool pre, bool realtime)
+            {
+                using var e = new NotaEngine { HybridBuffering = HybridBufferMode.Off };
+                int master = e.MasterTrackId, music = e.AddAudioTrack(), detector = e.AddAudioTrack();
+                e.SetTrackPan(music, -1); e.SetTrackPan(detector, -1);
+                e.SetTrackVolume(detector, 0); e.SetMetronome(false);
+                e.AddAudioClip(music, bed, 0); e.AddAudioClip(detector, key, 0);
+                if (nested) e.SetTrackMainOutput(detector, -1); // exercise the custom renderer too
+                int rack = -1, chain = -1, comp;
+                if (nested)
+                {
+                    rack = e.AddBuiltinDevice(master, 5);
+                    while (e.RackDevChainCount(master, rack) > 0) e.RackDevRemoveChain(master, rack, 0);
+                    chain = e.RackDevAddChain(master, rack, -1);
+                    comp = e.RackDevAddChainDevice(master, rack, chain, 1);
+                    e.RackDevSetDryWet(master, rack, 1);
+                    e.RackDevChainDeviceParamSet(master, rack, chain, comp, 0, -28);
+                    e.RackDevChainDeviceParamSet(master, rack, chain, comp, 1, 10);
+                    e.RackDevChainDeviceParamSet(master, rack, chain, comp, 2, 0.2f);
+                }
+                else
+                {
+                    comp = e.AddBuiltinDevice(master, 1);
+                    e.DeviceSetParam(master, comp, 0, -28);
+                    e.DeviceSetParam(master, comp, 1, 10);
+                    e.DeviceSetParam(master, comp, 2, 0.2f);
+                }
+                e.ClearUndoHistory();
+                var route = new RoutingSidechain(detector, -1, pre, 0, 1);
+                bool routed = e.RoutingSidechainKind(master, rack, chain, 1, comp) == 1
+                    && e.SetRoutingSidechain(master, rack, chain, 1, comp, route) == 0
+                    && e.SidechainRouteInUse(detector, -1) && e.Undo() && !e.CanUndo
+                    && !e.SidechainRouteInUse(detector, -1) && e.Redo()
+                    && e.TryGetRoutingSidechain(master, rack, chain, 1, comp, out var restored) && restored == route;
+                e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(split / 24000.0, 90)]);
+                e.RenderOffline(new float[2], 1, rate);
+                e.Seek(0); e.Play();
+                float[] Step(int frames)
+                {
+                    var pcm = new float[frames * 2];
+                    if (realtime) e.RenderDeviceBlock(pcm, frames);
+                    else e.RenderOffline(pcm, frames, rate);
+                    return pcm;
+                }
+                return (joined ? Step(split * 2) : Step(split).Concat(Step(split)).ToArray(), routed);
+            }
+
+            foreach (bool nested in new[] { false, true })
+            {
+                var first = Render(nested, true, true, false);
+                var separate = Render(nested, false, true, false);
+                var live = Render(nested, true, true, true);
+                var post = Render(nested, true, false, false);
+                float splitDiff = first.Pcm.Zip(separate.Pcm, (a, b) => Math.Abs(a - b)).Max();
+                float liveDiff = first.Pcm.Zip(live.Pcm, (a, b) => Math.Abs(a - b)).Max();
+                double Power(float[] pcm) => pcm.Skip(split).Take(split).Sum(x => (double)x * x);
+                yield return (first.Route && separate.Route && live.Route && post.Route && splitDiff < 1e-6f
+                    && liveDiff < 1e-6f && Power(post.Pcm) > 0.001 && Power(first.Pcm) < Power(post.Pcm) * 0.5,
+                    $"Master {(nested ? "rack child" : "root detector")} receives aligned pre/post taps with undo (split delta {splitDiff:G3}, live delta {liveDiff:G3}, power {Power(first.Pcm):G3}/{Power(post.Pcm):G3})");
+            }
+        }
+        finally { File.Delete(bed); File.Delete(key); }
+    }
+
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (var result in MasterAudio()) yield return result;
+        using (var e = new NotaEngine())
+        {
+            int source = e.AddInstrumentRackTrack(), pad = e.RackAddChain(source, 0);
+            int master = e.MasterTrackId, comp = e.AddBuiltinDevice(master, 1);
+            e.SetTrackMainOutput(source, -1);
+            e.DeviceSetParam(master, comp, 0, -42);
+            e.DeviceSetParam(master, comp, 1, 10);
+            e.DeviceSetParam(master, comp, 15, 1); // Compressor key listen outputs the actual detector signal
+            var key = new RoutingSidechain(source, pad, true, 0, 1);
+            bool routed = e.SetRoutingSidechain(master, -1, -1, 1, comp, key) == 0;
+            var pcm = new float[512];
+            e.RenderOffline(pcm, 256, 48000);
+            float before = pcm.Max(Math.Abs);
+            e.TrackNoteOn(source, 60, 0.8f);
+            for (int i = 0; i < 4; ++i) e.RenderOffline(pcm, 256, 48000);
+            float heard = pcm.Max(Math.Abs);
+            yield return (routed && before == 0 && heard > 0.001f && e.SidechainRouteInUse(source, pad),
+                $"Master detector receives an individual rack part from stopped live input (peak {heard:G3})");
+        }
+
         using (var e = new NotaEngine())
         {
             int source = e.AddAudioTrack(), target = e.AddAudioTrack();
@@ -141,6 +236,13 @@ internal static class SidechainRoutingTests
                 && value == new RoutingSidechain(sources[0], -1, false, 0, 1) && !e.CanUndo
                 && sources.Take(16).All(id => e.SidechainRouteInUse(id, -1)),
                 "full-pool reconnect rejects the complete transaction and preserves every existing listener/settings/history");
+            int master = e.MasterTrackId, masterComp = e.AddBuiltinDevice(master, 1);
+            var existingKey = new RoutingSidechain(sources[0], -1, true, 0, 1);
+            e.ClearUndoHistory();
+            yield return (e.SetRoutingSidechain(master, -1, -1, 1, masterComp, replacement) == -2 && !e.CanUndo
+                && e.SetRoutingSidechain(master, -1, -1, 1, masterComp, existingKey) == 0 && e.SidechainRoutesFree() == 0
+                && e.Undo() && !e.CanUndo,
+                "Master detectors share the same key capacity, reject a new key in a full pool and can reuse an existing tap");
             yield return (e.SetRoutingSidechain(target, -1, -1, 1, effects[1], replacement) == 0
                 && !e.SidechainRouteInUse(sources[1], -1) && e.SidechainRouteInUse(sources[16], -1)
                 && e.Undo() && e.SidechainRouteInUse(sources[1], -1) && !e.SidechainRouteInUse(sources[16], -1),

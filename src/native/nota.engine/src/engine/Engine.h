@@ -1814,6 +1814,9 @@ class Engine {
     void processMasterPiece(Graph& g, float* out, int32_t frames, double spb, double sample, bool playing, bool snap);
     void processMasterChain(Graph& g, float* out, int32_t numFrames, double spb, int32_t nAnchors); // specs/099
     void replayMasterCv(const RenderRoutingPlan& plan, const float* values);
+    const float* masterAudioKeys_ = nullptr;
+    size_t masterAudioKeyStride_ = 0;
+    void feedMasterAudioKey(const Graph& g, Device& device, int32_t frames);
     float* masterCvCapture_ = nullptr; // current render segment; null outside deferred Master processing
 
     // CV modulation (Phase 3): swing modulated device params around their base for
