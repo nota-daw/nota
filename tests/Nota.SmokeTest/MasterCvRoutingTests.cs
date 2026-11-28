@@ -24,7 +24,7 @@ internal static class MasterCvRoutingTests
         WavWriter.WriteStereo(wave, 2, rate, i => (0.05 * Math.Sin(2 * Math.PI * 337 * i / rate), 0.0));
         try
         {
-            float[] Render(bool joined, bool realtime, bool nested, int frames, bool loop)
+            float[] Render(bool joined, bool realtime, bool nested, int frames, bool loop, bool countIn)
             {
                 using var e = new NotaEngine { HybridBuffering = HybridBufferMode.Off };
                 int source = e.AddAudioTrack(), master = e.MasterTrackId;
@@ -44,9 +44,18 @@ internal static class MasterCvRoutingTests
                 int link = e.SetRoutingCv(source, 0, Route(mod, master, dev) with { TargetChain = chain, TargetSlot = child });
                 if (link < 0) throw new InvalidOperationException("Unable to connect Master CV fixture");
                 if (loop) e.SetLoop(true, 0, 2400 / 24000.0);
-                else e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(split / 24000.0, 90)]);
+                else if (!countIn) e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(split / 24000.0, 90)]);
                 e.RenderOffline(new float[split * 2], split, rate);
-                e.Seek(loop ? (2400 - split) / 24000.0 : 0); e.Play();
+                e.Seek(loop ? (2400 - split) / 24000.0 : 0);
+                if (countIn)
+                {
+                    e.SetBpm(120); e.SetTimeSignature(4, 4); e.SetCountIn(1); e.PlayWithCountIn();
+                    // Warm up to exactly 256 frames before the end of the count-in.
+                    e.RenderOffline(new float[(96000 - split) * 2], 96000 - split, rate);
+                    if (e.PositionBeats != 0 || e.CountInBeats <= 0)
+                        throw new InvalidOperationException("Count-in fixture did not reach the launch boundary");
+                }
+                else e.Play();
                 float[] Step(int count)
                 {
                     var b = new float[count * 2];
@@ -54,24 +63,29 @@ internal static class MasterCvRoutingTests
                     else e.RenderOffline(b, count, rate);
                     return b;
                 }
-                return joined ? Step(frames) : Step(split).Concat(Step(frames - split)).ToArray();
+                var audio = joined ? Step(frames) : Step(split).Concat(Step(frames - split)).ToArray();
+                if (countIn && (e.CountInBeats != 0 || e.PositionBeats <= 0))
+                    throw new InvalidOperationException("Count-in fixture did not start playback");
+                return audio;
             }
-            foreach (var (nested, loop, frames) in new[]
+            foreach (var (nested, loop, countIn, frames) in new[]
             {
-                (false, false, split * 2), (true, false, split * 2),
-                (false, true, split * 2), (true, true, split * 2),
-                (false, false, 16384 + split * 2),
+                (false, false, false, split * 2), (true, false, false, split * 2),
+                (false, true, false, split * 2), (true, true, false, split * 2),
+                (false, false, true, split * 2), (true, false, true, split * 2),
+                (false, false, false, 16384 + split * 2),
             })
             {
-                var separate = Render(false, false, nested, frames, loop);
-                var offline = Render(true, false, nested, frames, loop);
+                var separate = Render(false, false, nested, frames, loop, countIn);
+                var offline = Render(true, false, nested, frames, loop, countIn);
                 // The joined block fades out before the wrap, while a separate call ending
                 // exactly at the seam has no samples on the other side yet.
                 float splitDiff = offline.Zip(separate, (a, b) => Math.Abs(a - b))
                     .Where((_, i) => !loop || i / 2 < split - 96 || i / 2 >= split).Max();
                 float realtimeDiff = frames > 16384 ? 0
-                    : offline.Zip(Render(true, true, nested, frames, loop), (a, b) => Math.Abs(a - b)).Max();
-                string boundary = loop ? "loop wrap" : frames > 16384 ? "tempo split in a long export" : "tempo split";
+                    : offline.Zip(Render(true, true, nested, frames, loop, countIn), (a, b) => Math.Abs(a - b)).Max();
+                string boundary = countIn ? "count-in ending mid-block"
+                    : loop ? "loop wrap" : frames > 16384 ? "tempo split in a long export" : "tempo split";
                 yield return (splitDiff < 1e-6f && realtimeDiff < 1e-6f && separate.Max(Math.Abs) > 0.01f,
                     $"Master {(nested ? "rack child" : "root device")} CV follows a {boundary} (split delta {splitDiff:G3}, realtime delta {realtimeDiff:G3})");
             }
