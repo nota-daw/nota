@@ -1950,6 +1950,8 @@ void Engine::computeBlockMidi(
             if (held.mask) held = {};
             if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
         } else {
+            if (rs_->blockMidiN[i] > 0 || xn > 0)
+                output.midiOutputSerial.fetch_add(1, std::memory_order_relaxed);
             if (held.mask || rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = held;
             for (int k = 0; k < rs_->blockMidiN[i]; ++k) {
                 held.apply(buf[k]);

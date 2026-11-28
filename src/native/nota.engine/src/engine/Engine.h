@@ -839,6 +839,7 @@ class Engine {
     // -2=track has no instrument (audio/return). Message thread only.
     int32_t trackInstrumentKind(int32_t trackId) const;
     int64_t trackInstrumentId(int32_t trackId) const; // nota_track_instrument_id (specs/043)
+    uint64_t routingMidiOutputSerial(int32_t trackId, uint64_t identity) const;
     uint64_t routingObjectId(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot) const;
     SidechainSettings sidechainSettings(const Graph& g, const Device& d) const;
     SidechainSettings sidechainSettings(const Graph& g, const Instrument& i) const;

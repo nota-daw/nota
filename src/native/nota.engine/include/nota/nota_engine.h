@@ -1413,6 +1413,8 @@ NOTA_API int64_t nota_track_instrument_id(const NotaEngine* engine, int32_t trac
 // Missing/invalid objects return 0. UI persistence remaps these process-local ids on load.
 NOTA_API uint64_t nota_routing_object_id(const NotaEngine* engine, int32_t track_id,
     int32_t rack_address, int32_t chain, int32_t kind, int32_t slot);
+// Monotonic post-MIDI-FX event block count for the given track boundary identity.
+NOTA_API uint64_t nota_routing_midi_output_serial(const NotaEngine* engine, int32_t track_id, uint64_t identity);
 // Addressed sidechain transaction: kind 0 instrument / 1 audio effect; chain -1
 // top level, otherwise rack_address uses RackDev addressing (including nested Drum Rack).
 // Returns 0 success, -1 invalid endpoint/settings, -2 full route pool; failure is a

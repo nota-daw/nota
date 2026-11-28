@@ -707,6 +707,9 @@ public sealed partial class NotaEngine
     { ThrowIfDisposed(); NativeMethods.EngineSetMonitorInputTest(_handle, sampleRate, blockFrames); }
 
     /// <inheritdoc/>
+    public ulong RoutingMidiOutputSerial(int trackId, ulong identity)
+    { ThrowIfDisposed(); return NativeMethods.RoutingMidiOutputSerial(_handle, trackId, identity); }
+
     public ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot)
     { ThrowIfDisposed(); return NativeMethods.RoutingObjectId(_handle, trackId, rackAddress, chain, kind, slot); }
 

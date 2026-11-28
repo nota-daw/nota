@@ -452,6 +452,7 @@ public interface IAudioEngine : IDisposable
     /// chain -1 addresses the track; otherwise rackAddress follows
     /// RackDev addressing. Missing objects return 0. Identities survive edits/reorders/undo,
     /// but are remapped through document addresses when saving/loading a layout.</summary>
+    ulong RoutingMidiOutputSerial(int trackId, ulong identity);
     ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot);
     /// <summary>Detector signal: 0 unavailable, 1 audio, 2 post-effect MIDI key.</summary>
     int RoutingSidechainKind(int trackId, int rackAddress, int chain, int kind, int slot);

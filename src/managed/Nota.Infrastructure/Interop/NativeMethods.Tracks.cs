@@ -29,6 +29,9 @@ internal static partial class NativeMethods
     [LibraryImport(Lib, EntryPoint = "nota_routing_sidechain")]
     internal static partial int RoutingSidechain(IntPtr engine, int track, int rack, int chain, int kind, int slot,
         out int source, out int part, out int pre, out float gain, out float mix);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_midi_output_serial")]
+    internal static partial ulong RoutingMidiOutputSerial(IntPtr engine, int track, ulong identity);
+
     [LibraryImport(Lib, EntryPoint = "nota_routing_object_id")]
     internal static partial ulong RoutingObjectId(IntPtr engine, int track, int rack, int chain, int kind, int slot);
 

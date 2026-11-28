@@ -146,10 +146,38 @@ static class GlobalRoutingChecks
         window.Close(); pump();
     }
 
+    private static void MidiCableActivity(Action<bool, string> check, Action pump)
+    {
+        using var engine = new NotaEngine();
+        int source = engine.AddInstrumentTrack(), receiver = engine.AddInstrumentTrack();
+        engine.SetTrackMidiSources(receiver, new[] { source });
+        var view = new ModularView(engine);
+        var window = new Window { Width = 1000, Height = 650, Content = view };
+        window.Show(); view.ShowGlobal(); pump();
+        var cable = view.EdgeList.Single(e => e.Global is { Kind: GlobalRouteKind.Midi });
+        var block = new float[256];
+        view.Tick(true);
+        check(cable.Activity == 0, "Global MIDI cable stays inactive during silent playback");
+        engine.TrackNoteOn(source, 60, 0.9f);
+        engine.RenderOffline(block, 128, 48000);
+        engine.TrackNoteOff(source, 60);
+        engine.RenderOffline(block, 128, 48000);
+        engine.RenderOffline(block, 128, 48000);
+        view.Tick(false);
+        ulong serial = engine.RoutingMidiOutputSerial(source, cable.Global!.From.TrackId);
+        check(cable.Activity == 1 && serial >= 2 && engine.RoutingMidiOutputSerial(source, 0) == 0,
+            "Global MIDI cable catches stopped live note on/off between UI ticks and validates source identity");
+        engine.RenderOffline(block, 128, 48000);
+        check(engine.RoutingMidiOutputSerial(source, cable.Global.From.TrackId) == serial,
+            "silent callbacks do not restart the Global MIDI pulse");
+        window.Close(); pump();
+    }
+
     public static void Run(Action<bool, string> check, Action pump)
     {
         MultipleMidiSources(check, pump);
         BoundaryActivity(check, pump);
+        MidiCableActivity(check, pump);
         using var engine = new NotaEngine();
         int track = engine.AddInstrumentTrack();
         engine.SetTrackName(track, "Rack owner");

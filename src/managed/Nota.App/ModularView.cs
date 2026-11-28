@@ -375,7 +375,7 @@ public sealed partial class ModularView : UserControl
     {
         if (_globalInspectorAccess is { IsCurrent: false }) Rebuild();
         PollGlobalTopology();
-        PollGlobalBoundaryActivity();
+        PollGlobalActivity();
         for (int i = 0; i < _liveKnobs.Count; i++) _liveKnobs[i]();
         for (int i = 0; i < _instLiveViz.Count; i++) _instLiveViz[i]();   // card graphs (synth envelopes, …)
         _pulse = playing ? (_pulse + 0.06) % 1.0 : 0;
@@ -2387,6 +2387,8 @@ public sealed partial class ModularView : UserControl
         public int ModInputField = -1; // modulator→modulator input edge: the To.ModId field to clear on remove (10/11)
         public string Tip = "";
         public GlobalEdge? Global;
+        public ulong? MidiSerial;
+        public long MidiActiveUntil;
         public float? Activity; // null until this endpoint has an authoritative signal measurement
         public int FromPort = -1, ToPort = -1;
         public bool IsCv => FromKind == PortKind.Cv;

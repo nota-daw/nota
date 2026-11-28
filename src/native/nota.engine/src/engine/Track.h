@@ -307,6 +307,7 @@ class Track {
         uint64_t outputEpoch = 0, blockOutputEpoch = 0, receiverLocalEpoch = 0;
         bool pendingOutputReset = false;
         uint64_t renderedMidiPipelineRevision = 0, renderedMidiBypassRevision = 0;
+        std::atomic<uint64_t> midiOutputSerial{0}; // post-FX event blocks, read by Modular
         std::atomic<uint64_t> requestedMidiBypassRevision{0};
         std::array<float, 128> outputVelocity{}, outputVelocityStart{};
         uint64_t bits[2] = {0, 0};

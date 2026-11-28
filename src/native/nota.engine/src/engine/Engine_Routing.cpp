@@ -529,6 +529,12 @@ bool Engine::setTrackMidiSources(int32_t trackId, const std::vector<int32_t>& so
     return true;
 }
 
+uint64_t Engine::routingMidiOutputSerial(int32_t trackId, uint64_t identity) const {
+    auto t = findTrackAuthoring(trackId);
+    if (!t || t->type() != TrackType::Instrument || t->routingIdentity() != identity) return 0;
+    return t->liveHeld->midiOutputSerial.load(std::memory_order_relaxed);
+}
+
 uint64_t Engine::routingObjectId(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot) const {
     if (chain < -1 || slot < -1) return 0;
     if (chain == -1) {

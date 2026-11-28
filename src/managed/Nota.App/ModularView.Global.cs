@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -25,14 +26,34 @@ public sealed partial class ModularView
 
     private readonly Dictionary<int, float> _globalOutputPeaks = new();
 
-    private void PollGlobalBoundaryActivity()
+    private readonly Dictionary<int, ulong> _globalMidiSerials = new();
+
+    private void PollGlobalActivity()
     {
         if (!_global) return;
         _globalOutputPeaks.Clear();
+        _globalMidiSerials.Clear();
+        long now = Stopwatch.GetTimestamp();
         foreach (var edge in _edgeList)
         {
             edge.Activity = null;
-            if (edge.Global is not { Kind: GlobalRouteKind.Main or GlobalRouteKind.Send } route) continue;
+            if (edge.Global is not { } route) continue;
+            if (route.Kind == GlobalRouteKind.Midi)
+            {
+                if (route.From.Missing || route.To.Missing) { edge.Activity = 0; continue; }
+                int source = route.From.Address.Track;
+                if (!_globalMidiSerials.TryGetValue(source, out ulong serial))
+                {
+                    serial = _engine.RoutingMidiOutputSerial(source, route.From.TrackId);
+                    _globalMidiSerials.Add(source, serial);
+                }
+                if (serial != 0 && edge.MidiSerial is { } previous && previous != serial)
+                    edge.MidiActiveUntil = now + Stopwatch.Frequency / 6;
+                edge.MidiSerial = serial;
+                edge.Activity = serial != 0 && now < edge.MidiActiveUntil ? 1 : 0;
+                continue;
+            }
+            if (route.Kind is not (GlobalRouteKind.Main or GlobalRouteKind.Send)) continue;
             if (route.From.Missing || route.To.Missing) { edge.Activity = 0; continue; }
             int track = route.From.Address.Track;
             if (!_globalOutputPeaks.TryGetValue(track, out float peak))
@@ -108,6 +129,7 @@ public sealed partial class ModularView
         _statusRight.Text = "";
         if (_selId is not null && _nodes.FirstOrDefault(n => n.Id == _selId) is { } selected) SelectNode(selected);
         ApplyGlobalFilters();
+        PollGlobalActivity();
         if (_globalNeedsFit) { _globalNeedsFit = false; FitToScreen(); }
         _grid.InvalidateVisual(); _edges.InvalidateVisual(); _mini.InvalidateVisual();
     }
