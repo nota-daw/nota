@@ -1410,7 +1410,6 @@ bool Engine::removeMidiEffect(int32_t trackId, int32_t index) {
     nt->midiEffects.erase(nt->midiEffects.begin() + index);
     remapAutomationAfterDeviceChange(*nt, true, index, -1, -1);
     republishWithTrack(trackId, nt);
-    if (nt->instrument) nt->instrument->allNotesOff(); // drop any arp-driven voices
     return true;
 }
 
@@ -1481,7 +1480,14 @@ bool Engine::midiEffectSetState(int32_t t, int32_t i, const uint8_t* data, int32
     return true;
 }
 void Engine::setMidiEffectBypassed(int32_t t, int32_t i, bool b) {
-    if (auto* m = midiDeviceAt(t, i)) m->setBypassed(b);
+    auto track = findTrackAuthoring(t);
+    auto* m = midiDeviceAt(t, i);
+    if (!track || !m || m->bypassed() == b) return;
+    m->setBypassed(b);
+    // Coalesce even an off/on pair between callbacks. DSP and ownership resets
+    // run on the render thread; the setter never touches a playing instrument.
+    track->liveHeld->requestedMidiBypassRevision.fetch_add(1, std::memory_order_release);
+    if (hybrid_) hybrid_->invalidate(true);
 }
 bool Engine::midiEffectBypassed(int32_t t, int32_t i) const {
     auto* m = midiDeviceAt(t, i);

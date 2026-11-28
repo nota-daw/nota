@@ -1886,6 +1886,13 @@ void Engine::computeBlockMidi(
         }
         if (hybridActive && hybrid_->isRtBlockWorkerServed(i, t.id())) continue;
         auto& output = *t.liveHeld;
+        const uint64_t bypassRevision = output.requestedMidiBypassRevision.load(std::memory_order_acquire);
+        if (output.renderedMidiPipelineRevision != t.midiPipelineRevision || output.renderedMidiBypassRevision != bypassRevision) {
+            output.renderedMidiPipelineRevision = t.midiPipelineRevision;
+            output.renderedMidiBypassRevision = bypassRevision;
+            output.resetMidiOutput();
+            for (auto& md : t.midiEffects) if (md) md->reset();
+        }
         output.applyMidiOutputReset();
         output.blockOutputEpoch = output.outputEpoch;
         auto& held = t.liveHeld->midiKey;

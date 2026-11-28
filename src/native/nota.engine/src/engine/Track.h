@@ -306,6 +306,8 @@ class Track {
         bool outputStartHasControls = false;
         uint64_t outputEpoch = 0, blockOutputEpoch = 0, receiverLocalEpoch = 0;
         bool pendingOutputReset = false;
+        uint64_t renderedMidiPipelineRevision = 0, renderedMidiBypassRevision = 0;
+        std::atomic<uint64_t> requestedMidiBypassRevision{0};
         std::array<float, 128> outputVelocity{}, outputVelocityStart{};
         uint64_t bits[2] = {0, 0};
         // Where each held note came from (its off must too): up to four inputs per pitch (two
@@ -566,6 +568,7 @@ class Track {
 
     // Stable across snapshots (voice/DSP state must survive structural edits).
     std::shared_ptr<Instrument> instrument;               // instrument tracks
+    uint64_t midiPipelineRevision = 0; // immutable published chain order/identity, compared by the MIDI prepass
     std::vector<std::shared_ptr<MidiDevice>> midiEffects; // MIDI FX chain, before the instrument
     std::vector<std::shared_ptr<Device>> devices;         // insert effect chain (M3)
 

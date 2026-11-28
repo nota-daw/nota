@@ -2027,6 +2027,7 @@ class Engine {
 
     std::shared_ptr<Graph> authoring_;
     uint64_t nextGraphRevision_ = 0; // authoring thread only
+    uint64_t nextMidiPipelineRevision_ = 0;
     // The graph the audio thread renders. A replaced one is freed once two renders have
     // finished after it, on the message thread (deleted tracks' plug-ins with it).
     SnapshotHistory<Graph> graphHist_;

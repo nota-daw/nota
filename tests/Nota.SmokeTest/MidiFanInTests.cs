@@ -64,6 +64,62 @@ internal static class MidiFanInTests
         }
         using (var e = Setup(out int a, out int b, out int d))
         {
+            e.AddMidiEffect(a, 1); Tick(e); Read(e);
+            e.TrackNoteOn(a, 60, 0.8f); Advance(e, 0.25); Read(e);
+            e.SetMidiEffectBypassed(a, 0, false); e.MoveMidiEffect(a, 0, 0); e.AddAudioTrack(); Tick(e);
+            yield return (!Read(e).Any(x => (x[0] & 0xe0) == 0x80),
+                "unchanged MIDI bypass/order and an unrelated graph edit preserve held routed voices");
+        }
+        foreach (string change in new[] { "remove", "reorder", "bypass", "bypass-roundtrip", "undo-remove" })
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            int chord = e.AddMidiEffect(a, 1);
+            int second = e.AddMidiEffect(a, 2); // A separate passthrough slot makes reordering observable.
+            e.SetMidiEffectBypassed(a, second, true);
+            Tick(e); Read(e);
+            e.TrackNoteOn(a, 60, 0.8f); e.TrackNoteOn(b, 84, 0.7f); Advance(e, 0.25);
+            int[] pitches = Read(e).Where(x => x.Length == 3 && (x[0] & 0xf0) == 0x90 && x[2] > 0 && x[1] != 84)
+                .Select(x => (int)x[1]).Distinct().ToArray();
+            e.ClearUndoHistory();
+            if (change is "remove" or "undo-remove") e.RemoveMidiEffect(a, chord);
+            else if (change == "reorder") e.MoveMidiEffect(a, chord, 1);
+            else
+            {
+                e.SetMidiEffectBypassed(a, chord, true);
+                if (change == "bypass-roundtrip") e.SetMidiEffectBypassed(a, chord, false);
+            }
+            Tick(e); var reset = Read(e);
+            yield return (pitches.Length > 1 && pitches.All(p => reset.Count(x => Off(x, p)) == 1)
+                && !reset.Any(x => Off(x, 84) || On(x, 84)),
+                $"MIDI effect {change} closes its old expanded output without cutting another source (pitches={string.Join(",", pitches)}; messages={string.Join(" / ", reset.Select(x => Convert.ToHexString(x)))})");
+            if (change == "undo-remove")
+            {
+                bool undone = e.Undo(); Tick(e); Read(e);
+                e.TrackNoteOff(a, 60); Tick(e); Read(e);
+                e.TrackNoteOn(a, 60, 0.8f); Advance(e, 0.25); var replay = Read(e);
+                yield return (undone && pitches.All(p => replay.Any(x => On(x, p))),
+                    "undoing MIDI effect removal restores an active pipeline without stale held output");
+            }
+            e.TrackNoteOff(b, 84); Tick(e);
+            yield return (Read(e).Count(x => Off(x, 84)) == 1,
+                $"the other source retains its note ownership after MIDI effect {change}");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
+            int chord = e.AddMidiEffect(d, 1); Tick(e); Read(e);
+            e.TrackNoteOn(d, 60, 0.8f); e.TrackNoteOn(b, 84, 0.7f); Advance(e, 0.25);
+            int[] own = Read(e).Where(x => x.Length == 3 && (x[0] & 0xf0) == 0x90 && x[2] > 0 && x[1] != 84)
+                .Select(x => (int)x[1]).Distinct().ToArray();
+            e.RemoveMidiEffect(d, chord); Tick(e); var reset = Read(e);
+            yield return (own.Length > 1 && own.All(p => reset.Count(x => Off(x, p)) == 1)
+                && !reset.Any(x => Off(x, 84) || On(x, 84) || (x.Length == 3 && (x[0] & 0xf0) == 0xb0 && x[1] == 123)),
+                "editing the receiver's own MIDI chain releases its local voices while incoming source notes stay held");
+            e.TrackNoteOff(b, 84); Tick(e);
+            yield return (Read(e).Count(x => Off(x, 84)) == 1,
+                "incoming note ownership survives removal of the receiver's local MIDI effect");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
             e.AddMidiEffect(a, 1); // Chord: the routed output owns expanded pitches, not just the input key.
             int target = e.AddInstrumentTrack(); e.SetTrackBuiltinInstrument(target, 0);
             e.TrackNoteOn(a, 60, 0.8f); e.TrackNoteOn(b, 84, 0.7f); Advance(e, 0.25);
@@ -241,20 +297,31 @@ internal static class MidiFanInTests
 
     private static IEnumerable<(bool, string)> RecordingLifecycle()
     {
+        foreach (string change in new[] { "move", "remove", "reorder", "bypass", "bypass-roundtrip" })
         using (var e = new NotaEngine())
         {
             e.SetBpm(120); e.SetMetronome(false); e.SetCountIn(0);
             int source = e.AddInstrumentTrack(), other = e.AddInstrumentTrack(), d = e.AddInstrumentTrack();
             int target = e.AddInstrumentTrack(); e.SetTrackMute(source, true); e.SetTrackMute(other, true);
-            e.AddMidiEffect(source, 1); e.SetTrackMidiSources(d, [source, other]); e.SetTrackArmed(d, true);
+            e.AddMidiEffect(source, 1);
+            int second = e.AddMidiEffect(source, 2); e.SetMidiEffectBypassed(source, second, true);
+            e.SetTrackMidiSources(d, [source, other]); e.SetTrackArmed(d, true);
             e.SetRecording(true); e.TrackNoteOn(source, 60, 0.8f); e.TrackNoteOn(other, 84, 0.7f); Advance(e, 0.5);
-            e.TransferDevice(source, DeviceFamily.Midi, 0, target, -1, false, out _); Advance(e, 0.5);
+            if (change == "move") e.TransferDevice(source, DeviceFamily.Midi, 0, target, -1, false, out _);
+            else if (change == "remove") e.RemoveMidiEffect(source, 0);
+            else if (change == "reorder") e.MoveMidiEffect(source, 0, 1);
+            else
+            {
+                e.SetMidiEffectBypassed(source, 0, true);
+                if (change == "bypass-roundtrip") e.SetMidiEffectBypassed(source, 0, false);
+            }
+            Advance(e, 0.5);
             e.TrackNoteOff(other, 84); Advance(e, 0.25); e.SetRecording(false); Tick(e);
             var notes = e.GetClipNotes(d, 0); e.TryGetClipInfo(d, 0, out var clip);
             var expanded = notes.Where(n => n.Pitch != 84).ToArray();
             yield return (expanded.Length > 1 && expanded.All(n => Math.Abs(clip.StartBeat + n.StartBeat + n.LengthBeats - 0.5) < 0.03)
                 && notes.Count(n => n.Pitch == 84 && Math.Abs(n.LengthBeats - 1) < 0.04) == 1,
-                "source MIDI effect reset closes expanded recorded notes at the edit while another source keeps recording");
+                $"source MIDI effect {change} closes expanded recorded notes at the edit while another source keeps recording");
         }
         using (var e = new NotaEngine())
         {

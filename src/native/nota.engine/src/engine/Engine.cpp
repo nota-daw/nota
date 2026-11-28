@@ -1043,6 +1043,7 @@ std::shared_ptr<Track> Engine::cloneTrack(const Track& t) const {
     nt->midiClips = t.midiClips;
     nt->timelineIndex = t.timelineIndex; // reused when clips/midiClips/articulationTable tokens match
     nt->instrument = t.instrument;     // shared — voice state persists
+    nt->midiPipelineRevision = t.midiPipelineRevision;
     nt->midiEffects = t.midiEffects;   // shared — arp held/phase state persists
     nt->devices = t.devices;           // shared — DSP state persists (M3)
     nt->pdc = t.pdc;                   // shared — delay-line state persists (M3-7)
@@ -1284,6 +1285,24 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         };
         for (auto& t : g->tracks) settle(t);
         settle(g->masterTrack);
+    }
+    // A pipeline edit invalidates its old post-FX note ownership. Stamp a fresh
+    // immutable revision, including undo/redo, without writing to a retained Track.
+    // Compare lineage rather than pointers: rack parameter forks share runtime and
+    // must keep their held-note tables, while remove/reorder/group changes do not.
+    if (g && authoring_) for (size_t index = 0; index < g->tracks.size(); ++index) {
+        auto& t = g->tracks[index];
+        const auto old = index < authoring_->tracks.size() && authoring_->tracks[index]->id() == t->id()
+            ? authoring_->tracks[index] : findTrackAuthoring(t->id());
+        if (!old || old == t || old->routingIdentity() != t->routingIdentity()) continue;
+        const auto& before = old->midiEffects;
+        const auto& after = t->midiEffects;
+        const bool same = before.size() == after.size() && std::equal(before.begin(), before.end(), after.begin(),
+            [](const auto& a, const auto& b) { return (!a && !b) || (a && b && a->lineage() == b->lineage()); });
+        if (same) continue;
+        auto fresh = cloneTrack(*t);
+        fresh->midiPipelineRevision = ++nextMidiPipelineRevision_;
+        t = std::move(fresh);
     }
     // Ensure every track has a session slot per scene (M5). Only grows freshly
     // added tracks (already-sized tracks are a no-op), so no race with audio.
