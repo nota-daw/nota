@@ -148,6 +148,7 @@ struct RenderGraphExecutor::MixContext {
     bool arrangementActive = true;
     bool offline = true;
     bool parallelOk = false;
+    bool soloInline = false;
     bool anyOpenEditor = false;
     bool anyNeverSleep = false;
     float stereoA = 0.0f;

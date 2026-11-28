@@ -118,7 +118,7 @@ void RenderGraphExecutor::runLeafWaves(MixContext& ctx, const int32_t* slotLeaf,
     const dsp::RenderExecutor::ScopedHost execScope(&ctx.execHost, allowSub);
 
     const bool timeTasks = !ctx.offline && (eng.rtParallel_ || m <= 8);
-    const bool startedAllAsleep = helpers == 0 && eng.pool_->allAsleep();
+    const bool startedAllAsleep = ctx.soloInline || (helpers == 0 && eng.pool_->allAsleep());
     int64_t poolPhaseNs = 0;
     int off = 0;
     auto runTask = [&](int wid, int j) {
@@ -185,10 +185,15 @@ void RenderGraphExecutor::runLeafWaves(MixContext& ctx, const int32_t* slotLeaf,
                     std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - phase0)
                         .count();
         } else if (n > 0) {
-            const int h = helpers <= 0 ? helpers : std::min(helpers, std::max(1, n - 1));
             const auto phase0 =
                 !ctx.offline ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-            eng.pool_->dispatch(n, [&](int wid, int j) { runTask(wid, j); }, h);
+            if (ctx.soloInline) {
+                const int callerWid = eng.pool_->workerCount();
+                for (int j = 0; j < n; ++j) runTask(callerWid, j);
+            } else {
+                const int h = helpers <= 0 ? helpers : std::min(helpers, std::max(1, n - 1));
+                eng.pool_->dispatch(n, [&](int wid, int j) { runTask(wid, j); }, h);
+            }
             if (!ctx.offline)
                 poolPhaseNs +=
                     std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - phase0)
@@ -218,13 +223,16 @@ void RenderGraphExecutor::runLeafWaves(MixContext& ctx, const int32_t* slotLeaf,
         if (eng.rtParallel_) {
             eng.parWorkNs_ += (work - eng.parWorkNs_) / 16;
         } else {
-            const bool probeMissed = eng.rtProbeLeftNs_ > 0 && static_cast<double>(work) > roomNs;
             if (alone) {
                 // Clamp isolated preemption spikes so 1-2 stalled blocks don't poison solo EWMA above roomNs.
                 const int64_t cappedWork = std::min<int64_t>(work, static_cast<int64_t>(1.25 * roomNs));
                 eng.leafWorkNs_ += (cappedWork - eng.leafWorkNs_) / 16;
                 eng.rtOverBudgetStreak_ = static_cast<double>(work) > roomNs ? eng.rtOverBudgetStreak_ + 1 : 0;
             }
+            const bool overBudget = static_cast<double>(work) > roomNs;
+            const bool probeMissed =
+                eng.rtProbeLeftNs_ > 0 &&
+                (eng.rtOverBudgetStreak_ >= 2 || (overBudget && static_cast<double>(eng.leafWorkNs_) >= roomNs * 0.90));
             const bool streakTrip =
                 eng.rtOverBudgetStreak_ >= 4 ||
                 (eng.rtOverBudgetStreak_ >= 3 && static_cast<double>(eng.leafWorkNs_) >= roomNs * 0.90);
@@ -272,7 +280,7 @@ void RenderGraphExecutor::reduceLeavesAndMeterInputs(MixContext& ctx, const int3
             drySilent = w.drySilent;
             postSilent = w.postSilent;
         } else {
-            const bool allowSub = (ctx.offline || eng.rtParallel_) && eng.pool_->workerCount() > 0;
+            const bool allowSub = (ctx.offline || (eng.rtParallel_ && !ctx.soloInline)) && eng.pool_->workerCount() > 0;
             const dsp::RenderExecutor::ScopedHost execScope(&ctx.execHost, allowSub);
             const bool dryAudio = eng.renderLeafDry(t, eng.scratch_.data(), w, g, ctx.frames, ctx.blockStart, ctx.spb,
                 ctx.playing, ctx.ti, ctx.arrangementActive, li);
@@ -288,7 +296,7 @@ void RenderGraphExecutor::reduceLeavesAndMeterInputs(MixContext& ctx, const int3
                     eng.routeBusPreNext_[static_cast<size_t>(preSlot)].data(), pre, 1.0f, 1.0f, ctx.frames);
         }
         if (!parallelDsp && hasFxOrPdc) {
-            const bool allowSub = (ctx.offline || eng.rtParallel_) && eng.pool_->workerCount() > 0;
+            const bool allowSub = (ctx.offline || (eng.rtParallel_ && !ctx.soloInline)) && eng.pool_->workerCount() > 0;
             const dsp::RenderExecutor::ScopedHost execScope(&ctx.execHost, allowSub);
             RenderGraphExecutor::processDeviceChain(eng, g, t, eng.scratch_.data(), callerWid, ctx.frames,
                 ctx.blockStart, ctx.spb, ctx.playing, ctx.ti, w.frozenActive);

@@ -297,6 +297,9 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
     const size_t stride = static_cast<size_t>(ctx.frames) * 2;
     ctx.parallelOk = eng.rs_->leafBuf.size() >= ntracks * stride * 2 &&
                      static_cast<uint64_t>(ctx.frames) * 2 <= eng.mixTmp_.size() && eng.rs_->leafWork.size() >= ntracks;
+    // Latch the solo-inline decision once before classification so runLeafWaves executes inline
+    // without touching worker queues even if a sleeping worker wakes between classify and dispatch.
+    ctx.soloInline = !ctx.offline && !eng.rtParallel_ && eng.pool_->allAsleep();
 
     auto leafMute = [&](size_t li, const Track& t) {
         if (t.mute()) return true;
@@ -475,8 +478,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
             ctx.spb > 0.0)
             eligible = false;
         if (srcId >= 0 && t.armed()) eligible = false;
-        const bool needParallelCheck = ctx.offline || eng.rtParallel_ || !eng.pool_->allAsleep();
-        if (eligible && needParallelCheck && !canProcessTrackParallel(t)) eligible = false;
+        if (eligible && !ctx.soloInline && !canProcessTrackParallel(t)) eligible = false;
         w.eligible = eligible;
     }
 
