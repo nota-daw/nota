@@ -541,6 +541,10 @@ class Track {
         std::shared_ptr<const class TempoMap> map;
         double sampleRate = 0.0;
         double startBeat = 0.0;
+        // A remap keeps the conversion the frozen audio used immediately before
+        // the edit. Null playbackMap with positive playbackBpm is a flat basis.
+        std::shared_ptr<const class TempoMap> playbackMap;
+        double playbackBpm = 0.0;
     };
     std::shared_ptr<const FrozenTiming> frozenTiming; // immutable capture clock, not the current project map
 

@@ -60,17 +60,24 @@ internal static class AudioClipState
 
     /// <summary>Adds a clip playing <paramref name="path"/> shaped as <paramref name="ac"/> on
     /// <paramref name="trackId"/>. Returns its index, or -1 when the file can't be loaded.</summary>
-    public static int Restore(IAudioEngine engine, int trackId, AudioClipDto ac, string path)
+    public static int Restore(IAudioEngine engine, int trackId, AudioClipDto ac, string path,
+        Action<string>? warn = null)
     {
         int ci = engine.AddAudioClipEx(trackId, path, ac.StartBeat, ac.SourceOffsetFrames, ac.LengthFrames, ac.Gain);
         if (ci < 0) return -1;
         if (ac.Name is { Length: > 0 } acn) engine.SetClipName(trackId, ci, acn);
         if (!ac.Active) engine.SetClipActive(trackId, ci, false);   // clip deactivate (v17)
         ApplyShape(engine, trackId, ci, ac);
+        if (ac.RetainedTiming is { } timing && !RestoreTiming(engine, trackId, ci, timing))
+        {
+            string message = $"Couldn't restore the original timing of audio clip \"{ac.Sample}\".";
+            if (warn is null) throw new InvalidOperationException(message);
+            warn(message);
+        }
         return ci;
     }
 
-    public static bool RestoreTiming(IAudioEngine engine, int trackId, int clipIndex, RetainedAudioTimingDto timing)
+    private static bool RestoreTiming(IAudioEngine engine, int trackId, int clipIndex, RetainedAudioTimingDto timing)
         => engine.RestoreRetainedAudioTiming(trackId, clipIndex,
             new RetainedAudioTiming(timing.OriginalStartBeat, timing.FlatBpm, timing.StartSeconds, timing.EndSeconds),
             timing.TempoPoints is { } points ? Array.ConvertAll(points, p => p.ToPoint()) : Array.Empty<AutomationPoint>());

@@ -1723,6 +1723,15 @@ void Engine::retainAudioTimingForMapping(Graph& g, const TempoMap& destination) 
     };
     for (auto& track : g.tracks) {
         std::shared_ptr<Track> updated;
+        if (track->type() == TrackType::Audio && track->frozen() && track->frozenBuf &&
+            (!track->frozenTiming || track->frozenTiming->playbackBpm == 0.0)) {
+            updated = cloneTrack(*track);
+            auto timing = track->frozenTiming ? *track->frozenTiming : Track::FrozenTiming{};
+            if (timing.sampleRate <= 0.0) timing.sampleRate = transport_.sampleRate();
+            timing.playbackMap = original;
+            timing.playbackBpm = authoringBpm_;
+            updated->frozenTiming = std::make_shared<const Track::FrozenTiming>(std::move(timing));
+        }
         for (size_t i = 0; i < track->clips.size(); ++i) {
             const auto& clip = track->clips[i];
             auto timing = clip.retainedTiming;

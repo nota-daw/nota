@@ -924,10 +924,8 @@ public sealed class ProjectService
             var joinedEdges = new List<(int Clip, int Edges)>();
             foreach (var ac in t.AudioClips)
             {
-                int ci = AudioClipState.Restore(engine, id, ac, ResolveInBundle(bundleDir, ac.Sample));
+                int ci = AudioClipState.Restore(engine, id, ac, ResolveInBundle(bundleDir, ac.Sample), warnings.Add);
                 if (ci < 0) { warnings.Add($"Couldn't reload audio clip \"{ac.Sample}\"."); continue; }
-                if (ac.RetainedTiming is { } timing && !AudioClipState.RestoreTiming(engine, id, ci, timing))
-                    warnings.Add($"Couldn't restore the original timing of audio clip \"{ac.Sample}\".");
                 if (ac.TakeId is int oldTake && takeIds.TryGetValue(oldTake, out int newTake))
                     engine.SetClipTakeId(id, ci, newTake);
                 if (ac.JoinedEdges is int je && je != 0) joinedEdges.Add((ci, je));

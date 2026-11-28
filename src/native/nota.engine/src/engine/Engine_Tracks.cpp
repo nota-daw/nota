@@ -1623,7 +1623,8 @@ MidiClip midiCarveRight(const MidiClip& src, double startLocal) { // keep [start
 }
 // Both carves work in PLAYED time, so a reversed clip mirrors: its audible head is the
 // region's end, so keeping the first beats keeps the region's tail and vice versa.
-AudioClip audioCarveLeft(const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map = nullptr) {
+AudioClip audioCarveLeft(const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map = nullptr,
+    bool prepareWarp = true) {
     AudioClip left = src;
     left.adsr.release = 0.0; // the cut is a new, hard end: the tail's release stays with the right piece
     if (src.warpEnabled && src.warpMarkers.size() >= 2 && src.warpBeats > 0.0) {
@@ -1633,7 +1634,7 @@ AudioClip audioCarveLeft(const AudioClip& src, double endLocal, double spb, doub
         } else {
             left.warpPlayEnd = src.warpPlayStart + endLocal;
         }
-        buildWarpCache(left, spb, devSR);
+        if (prepareWarp) buildWarpCache(left, spb, devSR);
     } else {
         const int64_t keep = static_cast<int64_t>(audioBeatsToSrcFrames(src, endLocal, spb, devSR, map));
         if (src.reversed)
@@ -1642,7 +1643,8 @@ AudioClip audioCarveLeft(const AudioClip& src, double endLocal, double spb, doub
     }
     return left;
 }
-AudioClip audioCarveRight(const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map = nullptr) {
+AudioClip audioCarveRight(const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map = nullptr,
+    bool prepareWarp = true) {
     AudioClip right = src;
     right.startBeat = src.startBeat + startLocal;
     right.adsr.attack = 0.0;
@@ -1655,7 +1657,7 @@ AudioClip audioCarveRight(const AudioClip& src, double startLocal, double spb, d
             right.warpPlayStart = src.warpPlayStart + startLocal;
             right.warpPlayEnd = src.warpPlayEndEff();
         }
-        buildWarpCache(right, spb, devSR);
+        if (prepareWarp) buildWarpCache(right, spb, devSR);
     } else {
         const int64_t cut = static_cast<int64_t>(audioBeatsToSrcFrames(src, startLocal, spb, devSR, map));
         if (!src.reversed) // reversed drops the region's tail instead, so the offset stays
@@ -3353,15 +3355,70 @@ int32_t Engine::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         // The old graph owns an immutable source throughout the split. Reading it
         // avoids copying its markers, envelopes and cache ownership a third time.
         const AudioClip& src = old->clips[clipIndex];
-        const double local = atBeat - src.startBeat;
-        if (local <= 0.0 || local >= audioDisplayLenBeats(src, spb, devSR, tempoMap())) return -1;
+        double local = atBeat - src.startBeat;
+        double display = audioDisplayLenBeats(src, spb, devSR, tempoMap());
+        if (!std::isfinite(local) || local <= 0.0 || local >= display) return -1;
+        const auto* timing = src.retainedTiming.get();
+        const TempoMap* carveMap = tempoMap();
+        double carveSpb = spb;
+        double splitSeconds = 0.0;
+        AudioClip original;
+        if (timing) {
+            splitSeconds = beatToSeconds(atBeat);
+            if (splitSeconds <= timing->startSeconds || splitSeconds >= timing->endSeconds) return -1;
+            auto originalBeatAt = [&](double seconds) {
+                return timing->map ? timing->map->beatAt(seconds)
+                    : timing->originalStartBeat + (seconds - timing->startSeconds) * timing->flatBpm / 60.0;
+            };
+            local = originalBeatAt(splitSeconds) - timing->originalStartBeat;
+            display = originalBeatAt(timing->endSeconds) - timing->originalStartBeat;
+            if (local <= 0.0 || local >= display) return -1;
+            original = src;
+            original.startBeat = timing->originalStartBeat;
+            carveMap = timing->map.get();
+            carveSpb = devSR * 60.0 / timing->flatBpm;
+        }
         // The same carves the range ops use: they cut in played time, so warped halves
         // split over the beat window (not lengthFrames, which warp ignores) and a reversed
         // clip's halves keep the audio each one sounded. Each warped half also gets its own
         // stretch cache, since the stretcher's seek state is per-clip.
-        const double display = audioDisplayLenBeats(src, spb, devSR, tempoMap());
-        AudioClip left = audioCarveLeft(src, local, spb, devSR, tempoMap());
-        AudioClip right = audioCarveRight(src, local, spb, devSR, tempoMap());
+        const AudioClip& carve = timing ? original : src;
+        const bool retainedWarp = timing && timing->map && src.warpEnabled;
+        AudioClip left = audioCarveLeft(carve, local, carveSpb, devSR, carveMap, !retainedWarp);
+        AudioClip right = audioCarveRight(carve, local, carveSpb, devSR, carveMap, !retainedWarp);
+        if (timing) {
+            left.retainedStartBeat = left.startBeat = src.startBeat;
+            right.retainedStartBeat = right.startBeat = atBeat;
+            left.retainedTiming = left.captureTiming(timing->map, timing->originalStartBeat,
+                timing->flatBpm, timing->startSeconds, splitSeconds);
+            right.retainedTiming = right.captureTiming(timing->map, timing->originalStartBeat + local,
+                timing->flatBpm, splitSeconds, timing->endSeconds);
+        }
+        if (retainedWarp) {
+            left.tempoWarp.reset();
+            right.tempoWarp.reset();
+            const auto* built = src.tempoWarpCache();
+            if (built && src.tempoWarp->map == timing->map && src.tempoWarp->startBeat == timing->originalStartBeat &&
+                src.tempoWarp->reversed == src.reversed && built->inputs == warpInputsOf(src, devSR, devSR)) {
+                const int64_t cut = std::clamp<int64_t>(std::llround(splitSeconds * devSR) -
+                    std::llround(timing->startSeconds * devSR), 0, built->frames);
+                auto slice = [&](AudioClip& piece, int64_t offset, int64_t frames) {
+                    if (frames <= 0) return;
+                    auto cache = std::make_shared<WarpCache>();
+                    cache->base = built->base ? built->base : src.tempoWarp->cache;
+                    cache->baseOffset = built->baseOffset + offset;
+                    cache->frames = frames;
+                    cache->spb = cache->devSR = devSR;
+                    cache->inputs = warpInputsOf(piece, devSR, devSR);
+                    piece.tempoWarp = std::make_shared<const AudioClip::TempoWarp>(AudioClip::TempoWarp{
+                        std::move(cache), timing->map, piece.warpTimingStart(), piece.reversed});
+                };
+                slice(left, 0, cut);
+                slice(right, cut, built->frames - cut);
+            }
+            configureTempoWarp(left, timing->map, devSR);
+            configureTempoWarp(right, timing->map, devSR);
+        }
         if (audioCarriesState(src)) { // each half plays its own part of the envelopes (#467)
             carryAudioPiece(left, src, 0.0, local);
             carryAudioPiece(right, src, local, display);
@@ -4723,7 +4780,9 @@ constexpr int kFreezeHeaderBytes = static_cast<int>(sizeof(double) + sizeof(int6
 // points and is read back approximately (Bezier segments as linear).
 constexpr uint32_t kFreezeMapMagicV1 = 0x314d5446; // FTM1
 constexpr uint32_t kFreezeMapMagic = 0x324d5446;   // FTM2
+constexpr uint32_t kFreezeRetainedMagic = 0x334d5446; // FTM3
 constexpr int kFreezeMapHeaderBytes = 2 * sizeof(uint32_t) + 2 * sizeof(double);
+constexpr int kFreezeRetainedHeaderBytes = sizeof(uint32_t) + sizeof(double);
 constexpr int kFreezePointBytesV1 = 8 * sizeof(double);
 constexpr int kFreezePointBytes = 4 * sizeof(double); // explicit fields, never native struct padding
 }
@@ -4811,7 +4870,11 @@ int32_t Engine::freezeGetState(int32_t trackId, uint8_t* out, int32_t cap) const
     const int64_t frames = static_cast<int64_t>(buf.size() / 2);
     const auto* timing = t->frozenTiming.get();
     const uint32_t count = timing && timing->map ? static_cast<uint32_t>(timing->map->points.size()) : 0;
-    const int64_t header = kFreezeHeaderBytes + (timing ? kFreezeMapHeaderBytes + count * kFreezePointBytes : 0);
+    const bool retained = timing && timing->playbackBpm > 0;
+    const uint32_t playbackCount = retained && timing->playbackMap
+        ? static_cast<uint32_t>(timing->playbackMap->points.size()) : 0;
+    const int64_t header = kFreezeHeaderBytes + (timing ? kFreezeMapHeaderBytes + count * kFreezePointBytes : 0) +
+        (retained ? kFreezeRetainedHeaderBytes + playbackCount * kFreezePointBytes : 0);
     const int64_t size = header + frames * 2 * static_cast<int64_t>(sizeof(float));
     if (size > std::numeric_limits<int32_t>::max()) return 0; // 2 GB cap
     if (out && cap >= size) {
@@ -4821,10 +4884,19 @@ int32_t Engine::freezeGetState(int32_t trackId, uint8_t* out, int32_t cap) const
         if (timing) {
             uint8_t* cursor = out + kFreezeHeaderBytes;
             auto write = [&](const auto& value) { std::memcpy(cursor, &value, sizeof(value)); cursor += sizeof(value); };
-            write(kFreezeMapMagic); write(count); write(timing->sampleRate); write(timing->startBeat);
-            if (timing->map) for (const auto& p : timing->map->points) {
-                const double values[] = {p.beat, p.bpm, p.incomingBpm, static_cast<double>(p.curve)};
-                std::memcpy(cursor, values, sizeof(values)); cursor += sizeof(values);
+            auto writeMap = [&](const std::shared_ptr<const TempoMap>& map) {
+                if (!map) return;
+                for (const auto& p : map->points) {
+                    const double values[] = {p.beat, p.bpm, p.incomingBpm, static_cast<double>(p.curve)};
+                    std::memcpy(cursor, values, sizeof(values)); cursor += sizeof(values);
+                }
+            };
+            write(retained ? kFreezeRetainedMagic : kFreezeMapMagic);
+            write(count); write(timing->sampleRate); write(timing->startBeat);
+            writeMap(timing->map);
+            if (retained) {
+                write(playbackCount); write(timing->playbackBpm);
+                writeMap(timing->playbackMap);
             }
         }
         std::memcpy(out + header, buf.data(), static_cast<size_t>(frames) * 2 * sizeof(float));
@@ -4851,7 +4923,8 @@ void Engine::freezeSetState(int32_t trackId, const uint8_t* data, int32_t size) 
         double sr = 0, start = 0;
         read(magic); read(count); read(sr); read(start);
         const bool v1 = magic == kFreezeMapMagicV1;
-        if ((magic != kFreezeMapMagic && !v1) || count > TempoMap::kMaxPoints || !std::isfinite(sr) || sr <= 0 ||
+        const bool retained = magic == kFreezeRetainedMagic;
+        if ((magic != kFreezeMapMagic && !v1 && !retained) || count > TempoMap::kMaxPoints || !std::isfinite(sr) || sr <= 0 ||
             !std::isfinite(start) || start < 0) return;
         header += kFreezeMapHeaderBytes + static_cast<int64_t>(count) * (v1 ? kFreezePointBytesV1 : kFreezePointBytes);
         if (header > size || frames > (size - header) / (2 * static_cast<int64_t>(sizeof(float)))) return;
@@ -4874,7 +4947,27 @@ void Engine::freezeSetState(int32_t trackId, const uint8_t* data, int32_t size) 
         }
         if (!points.empty() && !TempoMap::valid(points)) return;
         auto map = points.empty() ? nullptr : std::make_shared<const TempoMap>(std::move(points));
-        timing = std::make_shared<const Track::FrozenTiming>(Track::FrozenTiming{std::move(map), sr, start});
+        Track::FrozenTiming parsed{std::move(map), sr, start};
+        if (retained) {
+            if (size - header < kFreezeRetainedHeaderBytes) return;
+            uint32_t playbackCount = 0;
+            read(playbackCount); read(parsed.playbackBpm);
+            if (playbackCount > TempoMap::kMaxPoints || !(parsed.playbackBpm >= 1 && parsed.playbackBpm <= 999))
+                return;
+            header += kFreezeRetainedHeaderBytes + static_cast<int64_t>(playbackCount) * kFreezePointBytes;
+            if (header > size || frames > (size - header) / (2 * static_cast<int64_t>(sizeof(float)))) return;
+            std::vector<TempoMap::Point> playback;
+            playback.reserve(playbackCount);
+            for (uint32_t i = 0; i < playbackCount; ++i) {
+                double v[4]; std::memcpy(v, cursor, sizeof(v)); cursor += sizeof(v);
+                playback.push_back({v[0], v[1], v[2], static_cast<float>(v[3])});
+            }
+            if (!playback.empty()) {
+                if (!TempoMap::valid(playback)) return;
+                parsed.playbackMap = std::make_shared<const TempoMap>(std::move(playback));
+            }
+        }
+        timing = std::make_shared<const Track::FrozenTiming>(std::move(parsed));
         spb = -spb;
     }
     if (frames > (size - header) / (2 * static_cast<int64_t>(sizeof(float)))) return;

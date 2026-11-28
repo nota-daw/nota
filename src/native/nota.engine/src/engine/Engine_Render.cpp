@@ -2663,10 +2663,17 @@ void Engine::fillFrozen(Track& t, float* dst, int32_t frames, double blockStart,
     const double elapsed = transport_.playheadSamples();
     const double origin = timing && timing->map ? timing->map->secondsAt(timing->startBeat) * timing->sampleRate : 0.0;
     const bool sameMap = timing && timing->map && timing->map.get() == transport_.tempoMap();
+    const bool retained = timing && timing->playbackBpm > 0.0;
+    const bool sameRetainedMap = retained && timing->map && timing->map == timing->playbackMap;
+    const double sr = transport_.sampleRate();
     for (int32_t i = 0; i < frames; ++i) {
-        const double beat = !sameMap && mappedClock ? transport_.beatAtSamples(elapsed + i) : (blockStart + i) / spb;
+        const double seconds = ((mappedClock ? elapsed : blockStart) + i) / sr;
+        const double beat = retained && !sameRetainedMap
+            ? timing->playbackMap ? timing->playbackMap->beatAt(seconds) : seconds * timing->playbackBpm / 60.0
+            : !sameMap && mappedClock ? transport_.beatAtSamples(elapsed + i) : (blockStart + i) / spb;
         const double srcF = timing && timing->map
-            ? sameMap ? (elapsed + i) * timing->sampleRate / transport_.sampleRate() - origin
+            ? sameRetainedMap ? seconds * timing->sampleRate - origin
+                : sameMap && !retained ? (elapsed + i) * timing->sampleRate / sr - origin
                 : timing->map->secondsAt(beat) * timing->sampleRate - origin
             : (beat - (timing ? timing->startBeat : 0.0)) * t.frozenSpb;
         const int64_t i0 = static_cast<int64_t>(srcF);

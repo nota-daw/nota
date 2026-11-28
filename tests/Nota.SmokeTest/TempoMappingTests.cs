@@ -98,6 +98,52 @@ internal static class TempoMappingTests
                 reopened.TryGetRetainedAudioTiming(reopenedTrack.Id, 0, out var restored, out var restoredPoints) &&
                 restoredPoints.Length > 0 && SameTime(restored.StartSeconds, start) && SameTime(restored.EndSeconds, end),
                 "time mapping: original warp timing survives save and reopen");
+
+            e.TryGetAudioClipInfo(audio, 0, out var warpedInfo);
+            var shape = AudioClipState.Capture(e, audio, 0, warpedInfo);
+            int stemTrack = e.AddAudioTrack();
+            int stem = AudioClipState.Restore(e, stemTrack, shape, input);
+            yield return (stem >= 0 && e.TryGetRetainedAudioTiming(stemTrack, stem, out var stemTiming, out _) &&
+                SameTime(stemTiming.StartSeconds, start) && SameTime(stemTiming.EndSeconds, end),
+                "time mapping: shared stem restore retains audio timing");
+            e.SetClipActive(stemTrack, stem, false);
+
+            e.SplitFades = false;
+            double cutSeconds = (start + end) / 2;
+            int split = e.SplitClip(audio, 0, e.SecondsToBeat(cutSeconds));
+            var splitPcm = Render(e);
+            yield return (split == 1 &&
+                e.TryGetRetainedAudioTiming(audio, 0, out var splitLeft, out _) &&
+                e.TryGetRetainedAudioTiming(audio, 1, out var splitRight, out _) &&
+                SameTime(splitLeft.EndSeconds, cutSeconds) && SameTime(splitRight.StartSeconds, cutSeconds) &&
+                mappedPcm.Zip(splitPcm).Max(pair => Math.Abs(pair.First - pair.Second)) < .001f,
+                "time mapping: splitting a reversed warped clip keeps both pieces aligned and preserves samples");
+
+            using var freeze = new NotaEngine();
+            freeze.SetBpm(120);
+            freeze.RenderOffline(new float[2], 1, SampleRate);
+            int frozenTrack = freeze.AddAudioTrack();
+            freeze.AddAudioClip(frozenTrack, input, 2);
+            int frozenLane = freeze.AddAutomationLane(freeze.MasterTrackId, AutomationTarget.Tempo, -1, -1);
+            freeze.SetAutomationPoints(freeze.MasterTrackId, frozenLane, [new(0, 120), new(16, 120)]);
+            int captureFrames = (int)freeze.BeginFreeze(frozenTrack, 8);
+            freeze.Seek(0);
+            freeze.Play();
+            freeze.RenderOffline(new float[captureFrames * 2], captureFrames, SampleRate);
+            freeze.EndFreeze(frozenTrack);
+            var frozenBefore = Render(freeze);
+            ulong frozenMapping = freeze.BeginTempoMapping(4);
+            bool frozenCommitted = freeze.TryPreviewTempoMapping(frozenMapping, 2.5, out _) &&
+                freeze.FinishTempoMapping(frozenMapping, true);
+            var frozenAfter = Render(freeze);
+            byte[] state = freeze.GetFreezeState(frozenTrack);
+            freeze.UnfreezeTrack(frozenTrack);
+            freeze.SetFreezeState(frozenTrack, state);
+            var frozenRestored = Render(freeze);
+            yield return (frozenCommitted && frozenBefore.Any(x => Math.Abs(x) > .01f) &&
+                frozenBefore.Zip(frozenAfter).Max(pair => Math.Abs(pair.First - pair.Second)) < .001f &&
+                frozenBefore.Zip(frozenRestored).Max(pair => Math.Abs(pair.First - pair.Second)) < .001f,
+                "time mapping: frozen audio retains its rendered timing after remap and state reload");
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
