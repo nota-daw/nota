@@ -116,6 +116,7 @@ struct Graph {
     bool hasAutomation = false;
     bool hasModulators = false;
     bool hasCvLinks = false;
+    bool hasMidiCaptureMerge = false; // includes prepared receivers whose routes were removed
 };
 
 // Graph-level fields (everything except `tracks`). A fresh graph built from scratch must

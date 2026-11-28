@@ -1878,6 +1878,12 @@ void Engine::computeBlockMidi(
         rs_->blockMidiN[i] = 0;
         rs_->blockExprN[i] = 0;
         Track& t = *g->tracks[i];
+        // Audio/Group/Return tracks have no outgoing MIDI book. In particular, do not
+        // touch their large shared LiveHeld storage on the ordinary audio fast path.
+        if (t.type() != TrackType::Instrument) {
+            if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
+            continue;
+        }
         if (hybridActive && hybrid_->isRtBlockWorkerServed(i, t.id())) continue;
         auto& output = *t.liveHeld;
         output.applyMidiOutputReset();
@@ -1888,11 +1894,6 @@ void Engine::computeBlockMidi(
         const bool timeline = playing && arrangementActive && !sessionActive;
         if (t.liveHeld->midiKeyArrangement && !timeline) held = {};
         t.liveHeld->midiKeyArrangement = timeline;
-        if (t.type() != TrackType::Instrument) {
-            if (held.mask) held = {};
-            if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
-            continue;
-        }
         if (output.outputHasControls || output.outputStartHasControls) {
             output.outputControlStart = output.outputControl;
             output.outputControlStartSeen = output.outputControlSeen;
@@ -1986,6 +1987,9 @@ void Engine::feedMidiKey(Graph* g, Device& d, int32_t srcTrackId) {
 // its MIDI here (so a source's arp/MIDI-FX drive this instrument too). Fader/pan and the device
 // chain are applied by the caller (processBlock).
 void Engine::captureRoutedInputs(Graph* g, int32_t frames, double blockStart, double spb, bool playing) {
+    // Once prepared, a receiver stays in this pass until deletion: disconnect/undo
+    // must still close its owned notes. Projects that never routed MIDI skip it.
+    if (!g->hasMidiCaptureMerge) return;
     for (const auto& track : g->tracks) {
         auto& t = *track;
         auto& state = *t.liveHeld;
