@@ -26,8 +26,10 @@ internal static class MainRoutingHybridTests
                 int clip = e.AddMidiClip(instrument, 0, 4); e.SetClipNotes(instrument, clip, [new NotaNote(48, 0, 4, 0.8f)]);
                 foreach (int t in new[] { audio, instrument, live }) e.SetTrackMainOutput(t, receiver);
                 e.SetTrackArmed(live, true); e.RenderOffline(new float[Block * 2], Block, Rate); e.Seek(0); e.Play();
-                var all = new float[32 * Block * 2]; var block = new float[Block * 2];
-                for (int i = 0; i < 32; ++i)
+                // Read past the 8192-frame ring wrap while the worker keeps appending.
+                const int blockCount = 96;
+                var all = new float[blockCount * Block * 2]; var block = new float[Block * 2];
+                for (int i = 0; i < blockCount; ++i)
                 {
                     e.RenderDeviceBlock(block, Block); block.CopyTo(all, i * block.Length);
                     if (mode == HybridBufferMode.Auto && i == 0) Thread.Sleep(25);
@@ -42,9 +44,9 @@ internal static class MainRoutingHybridTests
             }
             var off = Mix(HybridBufferMode.Off); var auto = Mix(HybridBufferMode.Auto);
             double difference = off.Audio.Zip(auto.Audio, (a, b) => Math.Abs((double)a - b)).Max();
-            yield return (difference == 0 && auto.Audio.Max(Math.Abs) > 0.01 && auto.Stats.CacheHits > 0
+            yield return (difference == 0 && auto.Audio.Max(Math.Abs) > 0.01 && auto.Stats.CacheHits > 128
                 && auto.Stats.AnticipativeTracks == 2 && auto.Stats.LiveTracks == 2 && auto.Live,
-                $"custom main hybrid: audio/instrument sources use lookahead, receiving/live tracks stay realtime, audio is exact and live notes respond immediately (hits={auto.Stats.CacheHits}, ant={auto.Stats.AnticipativeTracks}, live={auto.Stats.LiveTracks}, diff={difference:G3})");
+                $"custom main hybrid: audio/instrument sources use lookahead across a cache ring wrap, receiving/live tracks stay realtime, audio is exact and live notes respond immediately (hits={auto.Stats.CacheHits}, ant={auto.Stats.AnticipativeTracks}, live={auto.Stats.LiveTracks}, diff={difference:G3})");
 
             (float[] Audio, bool Changes, long Hits) Edits(HybridBufferMode mode)
             {

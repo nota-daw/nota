@@ -105,7 +105,6 @@ class HybridBufferController {
         bool eligible = false;
         std::atomic<uint8_t> owner{static_cast<uint8_t>(Owner::Realtime)};
         std::atomic<bool> workerBusy{false};
-        std::atomic<uint64_t> seq{0};
         std::atomic<uint64_t> epoch{0};
         std::atomic<int64_t> nextWorkerSample{0};
         std::atomic<int64_t> readStartSample{0};

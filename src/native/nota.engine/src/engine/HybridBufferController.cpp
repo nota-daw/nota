@@ -334,16 +334,9 @@ bool HybridBufferController::tryConsumePreRendered(
 
     const int64_t segStart = static_cast<int64_t>(std::llround(blockStart));
     const int64_t segEnd = segStart + frames;
-    const uint64_t s1 = sl.seq.load(std::memory_order_acquire);
-    if ((s1 & 1u) != 0) {
-        cacheMisses_.fetch_add(1, std::memory_order_relaxed);
-        sl.cooldownBlocks = 8;
-        outDropTick = !reclaimOwnershipRt(li, trackId);
-        return false;
-    }
     const uint64_t slEpoch = sl.epoch.load(std::memory_order_acquire);
-    const int64_t r0 = sl.readStartSample.load(std::memory_order_acquire);
     const int64_t w1 = sl.writeEndSample.load(std::memory_order_acquire);
+    const int64_t r0 = sl.readStartSample.load(std::memory_order_acquire);
     if (slEpoch != curEpoch || segStart < r0 || segEnd > w1) {
         cacheMisses_.fetch_add(1, std::memory_order_relaxed);
         sl.cooldownBlocks = 8;
@@ -351,15 +344,19 @@ bool HybridBufferController::tryConsumePreRendered(
         return false;
     }
 
-    // Lock-free circular copy out of kRingFrames power-of-two ring.
+    // A worker appending later samples does not invalidate this published range.
+    // The slots themselves are atomic because a worker may wrap and overwrite
+    // them while this copy is in progress; the retained-range check then rejects it.
+    static_assert(std::atomic_ref<float>::is_always_lock_free);
+    static_assert(std::atomic_ref<float>::required_alignment <= alignof(float));
     constexpr int64_t kMask = kRingFrames - 1;
     for (int32_t i = 0; i < frames; ++i) {
         const size_t idx = static_cast<size_t>((segStart + i) & kMask) * 2;
-        dstPost[static_cast<size_t>(i) * 2] = sl.ringBuf[idx];
-        dstPost[static_cast<size_t>(i) * 2 + 1] = sl.ringBuf[idx + 1];
+        dstPost[static_cast<size_t>(i) * 2] = std::atomic_ref<float>(sl.ringBuf[idx]).load(std::memory_order_relaxed);
+        dstPost[static_cast<size_t>(i) * 2 + 1] = std::atomic_ref<float>(sl.ringBuf[idx + 1]).load(std::memory_order_relaxed);
     }
     std::atomic_thread_fence(std::memory_order_acquire);
-    if (sl.seq.load(std::memory_order_acquire) != s1 || sl.epoch.load(std::memory_order_acquire) != curEpoch ||
+    if (epoch_.load(std::memory_order_acquire) != curEpoch || sl.epoch.load(std::memory_order_acquire) != curEpoch ||
         sl.readStartSample.load(std::memory_order_acquire) > segStart) {
         cacheMisses_.fetch_add(1, std::memory_order_relaxed);
         sl.cooldownBlocks = 8;
@@ -400,24 +397,22 @@ bool HybridBufferController::writeRingChunk(
     TrackSlot& sl, uint64_t epoch, int64_t chunkStart, int32_t frames, const float* src) noexcept {
     if (frames <= 0 || frames > kChunkFrames) return false;
     constexpr int64_t kMask = kRingFrames - 1;
-    const uint64_t s = sl.seq.load(std::memory_order_relaxed);
-    sl.seq.store(s + 1, std::memory_order_release);
-    std::atomic_thread_fence(std::memory_order_release);
-
     const int64_t newEnd = chunkStart + frames;
     const int64_t minValid = newEnd - kRingFrames;
     if (sl.readStartSample.load(std::memory_order_relaxed) < minValid)
         sl.readStartSample.store(minValid, std::memory_order_release);
+    // If the reader observes an overwritten sample, its acquire fence also
+    // observes the advanced retained-range boundary and rejects that copy.
+    std::atomic_thread_fence(std::memory_order_release);
 
     for (int32_t i = 0; i < frames; ++i) {
         const size_t idx = static_cast<size_t>((chunkStart + i) & kMask) * 2;
-        sl.ringBuf[idx] = src[static_cast<size_t>(i) * 2];
-        sl.ringBuf[idx + 1] = src[static_cast<size_t>(i) * 2 + 1];
+        std::atomic_ref<float>(sl.ringBuf[idx]).store(src[static_cast<size_t>(i) * 2], std::memory_order_relaxed);
+        std::atomic_ref<float>(sl.ringBuf[idx + 1]).store(src[static_cast<size_t>(i) * 2 + 1], std::memory_order_relaxed);
     }
     sl.epoch.store(epoch, std::memory_order_relaxed);
     sl.writeEndSample.store(newEnd, std::memory_order_release);
     sl.nextWorkerSample.store(newEnd, std::memory_order_release);
-    sl.seq.store(s + 2, std::memory_order_release);
     return true;
 }
 
