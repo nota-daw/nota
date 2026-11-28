@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "RoutingInputActivity.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -60,6 +62,7 @@ inline uint64_t nextDeviceLineage() {
 
 class Device {
   public:
+    RoutingInputActivity keyActivity; // transient input telemetry
     // The rack behind this device, if it is one (specs/044): a virtual call where the audio
     // thread walks rack chains every block, instead of a dynamic_cast per device.
     virtual const RackCore* asRack() const { return nullptr; }

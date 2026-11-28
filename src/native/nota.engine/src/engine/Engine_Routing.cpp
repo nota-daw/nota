@@ -204,6 +204,22 @@ int32_t Engine::addressedSidechainKind(int32_t t, int32_t rack, int32_t chain, i
     return i && i->acceptsSidechain() ? 1 : 0;
 }
 
+void Engine::addressedKeyActivity(int32_t t, int32_t rack, int32_t chain, int32_t kind,
+    int32_t slot, uint64_t identity, float& peak, uint64_t& midi) const {
+    peak = 0;
+    midi = 0;
+    if (!identity || routingObjectId(t, rack, chain, kind, slot) != identity) return;
+    Device* device; Instrument* instrument;
+    if (!sidechainConsumer(t, rack, chain, kind, slot, device, instrument)) return;
+    if (device && device->bypassed()) return;
+    const auto& input = device ? device->keyActivity : instrument->keyActivity;
+    // The MIDI serial is a pulse sequence, not a level. Retain it across graph
+    // publications so a caller can establish a baseline for a newly drawn wire.
+    midi = input.midiSerial();
+    if (authoring_->routingRevision == completedKeyActivityRevision_.load(std::memory_order_acquire))
+        peak = input.peak(completedKeyActivityBlock_.load(std::memory_order_relaxed));
+}
+
 bool Engine::addressedSidechain(int32_t t, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
     SidechainSettings& settings) const {
     Device* d; Instrument* i;

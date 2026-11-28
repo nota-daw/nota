@@ -34,10 +34,22 @@ public sealed partial class ModularView
         _globalOutputPeaks.Clear();
         _globalMidiSerials.Clear();
         long now = Stopwatch.GetTimestamp();
+        bool requestedKeys = false;
         foreach (var edge in _edgeList)
         {
             edge.Activity = null;
             if (edge.Global is not { } route) continue;
+            if (route.Kind == GlobalRouteKind.Sidechain)
+            {
+                if (route.From.Missing || route.To.Missing || route.To.Bypassed) { edge.Activity = 0; continue; }
+                if (!requestedKeys) { _engine.RequestRoutingKeyActivity(); requestedKeys = true; }
+                var address = route.To.Address;
+                _engine.RoutingKeyActivity(address.Track, address.Rack, address.Chain, (int)address.Kind, address.Slot,
+                    route.To.ObjectId, out float keyPeak, out ulong keyMidi);
+                if (edge.FromKind == PortKind.Midi) UpdateMidiActivity(edge, keyMidi, now);
+                else edge.Activity = float.IsFinite(keyPeak) ? Math.Max(0, keyPeak) : 0;
+                continue;
+            }
             if (route.Kind == GlobalRouteKind.Midi)
             {
                 if (route.From.Missing || route.To.Missing) { edge.Activity = 0; continue; }
@@ -47,10 +59,7 @@ public sealed partial class ModularView
                     serial = _engine.RoutingMidiOutputSerial(source, route.From.TrackId);
                     _globalMidiSerials.Add(source, serial);
                 }
-                if (serial != 0 && edge.MidiSerial is { } previous && previous != serial)
-                    edge.MidiActiveUntil = now + Stopwatch.Frequency / 6;
-                edge.MidiSerial = serial;
-                edge.Activity = serial != 0 && now < edge.MidiActiveUntil ? 1 : 0;
+                UpdateMidiActivity(edge, serial, now);
                 continue;
             }
             if (route.Kind is not (GlobalRouteKind.Main or GlobalRouteKind.Send)) continue;
@@ -66,6 +75,14 @@ public sealed partial class ModularView
             if (route.Kind == GlobalRouteKind.Send) peak *= Math.Max(0, _engine.GetTrackSend(track, route.RouteIndex));
             edge.Activity = peak;
         }
+    }
+
+    private static void UpdateMidiActivity(GEdge edge, ulong serial, long now)
+    {
+        if (serial != 0 && edge.MidiSerial is { } previous && previous != serial)
+            edge.MidiActiveUntil = now + Stopwatch.Frequency / 6;
+        edge.MidiSerial = serial;
+        edge.Activity = serial != 0 && now < edge.MidiActiveUntil ? 1 : 0;
     }
 
     private void PollGlobalTopology()

@@ -713,6 +713,12 @@ public sealed partial class NotaEngine
     public ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot)
     { ThrowIfDisposed(); return NativeMethods.RoutingObjectId(_handle, trackId, rackAddress, chain, kind, slot); }
 
+    public void RequestRoutingKeyActivity()
+    { ThrowIfDisposed(); NativeMethods.RequestRoutingKeyActivity(_handle); }
+
+    public void RoutingKeyActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi)
+    { ThrowIfDisposed(); NativeMethods.RoutingKeyActivity(_handle, trackId, rackAddress, chain, kind, slot, identity, out peak, out midi); }
+
     public int RoutingSidechainKind(int trackId, int rackAddress, int chain, int kind, int slot)
     { ThrowIfDisposed(); return NativeMethods.RoutingSidechainKind(_handle, trackId, rackAddress, chain, kind, slot); }
     public int SetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, RoutingSidechain settings)

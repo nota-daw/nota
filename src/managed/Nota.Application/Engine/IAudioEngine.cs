@@ -455,6 +455,8 @@ public interface IAudioEngine : IDisposable
     ulong RoutingMidiOutputSerial(int trackId, ulong identity);
     ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot);
     /// <summary>Detector signal: 0 unavailable, 1 audio, 2 post-effect MIDI key.</summary>
+    void RequestRoutingKeyActivity();
+    void RoutingKeyActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi);
     int RoutingSidechainKind(int trackId, int rackAddress, int chain, int kind, int slot);
     /// <summary>Atomic undoable sidechain edit: 0 success, -1 invalid, -2 route pool full.</summary>
     int SetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, RoutingSidechain settings);

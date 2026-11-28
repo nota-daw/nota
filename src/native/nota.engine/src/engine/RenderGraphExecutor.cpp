@@ -251,7 +251,7 @@ void RenderGraphExecutor::runLeafDeviceList(Engine& eng, Graph* g, Track& t, flo
                 for (int32_t k = i; k < end; ++k) {
                     auto& dk = t.devices[static_cast<size_t>(k)];
                     if (!dk || dk->bypassed()) continue;
-                    eng.feedDeviceKey(g, *dk, t.id(), frames);
+                    eng.feedDeviceKey(g, *dk, t.id(), frames, overridePlanar == nullptr);
                     if (spb > 0.0) dk->setTransport(blockStart / spb, spb, playing);
                     dk->setTransportInfo(ti);
                     dk->processPlanar(span, frames);
@@ -262,7 +262,7 @@ void RenderGraphExecutor::runLeafDeviceList(Engine& eng, Graph* g, Track& t, flo
             }
         }
 
-        eng.feedDeviceKey(g, *d, t.id(), frames);
+        eng.feedDeviceKey(g, *d, t.id(), frames, overridePlanar == nullptr);
         if (spb > 0.0) d->setTransport(blockStart / spb, spb, playing);
         d->setTransportInfo(ti);
         d->process(buf, frames);

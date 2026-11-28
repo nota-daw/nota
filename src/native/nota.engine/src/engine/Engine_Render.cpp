@@ -1964,12 +1964,13 @@ void Engine::computeBlockMidi(
 
 // Read the source's MIDI pre-pass results while rendering the consumer. A keyed
 // device receives events and the notes that were held before their first offset.
-void Engine::feedMidiKey(Graph* g, Device& d, int32_t srcTrackId) {
+void Engine::feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool measure) {
     if (!g) return;
     const size_t nt = std::min(g->tracks.size(), rs_->blockMidiN.size());
     auto feedAt = [&](size_t j) {
         const auto& source = *g->tracks[j];
         const bool playable = source.type() == TrackType::Instrument && !(source.frozen() && source.frozenBuf);
+        if (measure && keyActivityBlock_ && playable && rs_->blockMidiN[j] > 0) d.keyActivity.observeMidi();
         d.setMidiKeyBlock({srcTrackId, rs_->blockMidi[j].data(), rs_->blockMidiN[j],
             playable ? &rs_->blockMidiStart[j] : nullptr, playable ? source.liveHeld->midiKey.mask : 0});
     };
@@ -2995,6 +2996,7 @@ void Engine::feedMasterKey(const Graph& g, Device& d, int32_t frames) {
         const auto mask = renderSidechainSlots_.masterMidi;
         if (slot >= 0 && masterMidiKeys_ && (mask & (uint32_t{1} << slot))) {
             const auto& slice = masterMidiKeys_[std::popcount(mask & ((uint32_t{1} << slot) - 1))];
+            if (keyActivityBlock_ && slice.count) d.keyActivity.observeMidi();
             d.setMidiKeyBlock({key.source, masterMidiEvents_ + slice.eventOffset, slice.count,
                 slice.playable ? &slice.start : nullptr, slice.endMask});
         } else d.setMidiKeyBlock({key.source});
@@ -3011,6 +3013,7 @@ void Engine::feedMasterKey(const Graph& g, Device& d, int32_t frames) {
         }
     }
     d.setSidechain(input, frames);
+    observeAudioKey(d.keyActivity, input, frames);
     d.setSidechainLate(false);
 }
 
@@ -3059,6 +3062,15 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
     const SnapshotHistory<SessionLaneSlots>::RenderScope laneSlotScope(laneSlotsHist_); // specs/086
     const SnapshotHistory<Graph>::RenderScope graphScope(graphHist_);
     Graph* g = graphHist_.live();
+    if (keyActivityRequested_.load(std::memory_order_relaxed) &&
+        keyActivityRequested_.exchange(false, std::memory_order_relaxed))
+        keyActivityFramesLeft_ = static_cast<int32_t>(std::clamp(transport_.sampleRate(), 8000.0, 384000.0) / 4);
+    keyActivityBlock_ = 0;
+    if (keyActivityFramesLeft_ > 0) {
+        if (++nextKeyActivityBlock_ == 0) ++nextKeyActivityBlock_;
+        keyActivityBlock_ = nextKeyActivityBlock_;
+        keyActivityFramesLeft_ -= numFrames;
+    }
     const SidechainSlots slots = g ? g->sidechainSlots : SidechainSlots{};
     for (int s = 0; s < kMaxRoutes; ++s) if (slots.keys[s] != renderSidechainSlots_.keys[s]) {
         // A reused slot must never expose its previous source's delayed audio.
@@ -3377,6 +3389,10 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
         render_detail::rmsFromSquareSum(msqL, numFrames), render_detail::rmsFromSquareSum(msqR, numFrames));
     cueSeg_ = nullptr;
     if (cue) finishCue(cue, numFrames);
+    if (keyActivityBlock_ || completedKeyActivityBlock_.load(std::memory_order_relaxed)) {
+        completedKeyActivityBlock_.store(keyActivityBlock_, std::memory_order_relaxed);
+        completedKeyActivityRevision_.store(g ? g->routingRevision : 0, std::memory_order_release);
+    }
 }
 
 // The Cue bus after every tap and click (specs/089): the Cue level, the same NaN / clip
@@ -3594,17 +3610,24 @@ const float* Engine::keyBuffer(int32_t src, uint64_t part, bool pre, int32_t con
 // Hand a device its sidechain key for this block (the source track's signal, pre- or post-FX
 // tap: this block's when the source rendered first, see keyBuffer) or its MIDI key; a rack
 // passes keys on to its chain children, each with its own source (specs/044). Audio thread.
-void Engine::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames) {
+void Engine::observeAudioKey(RoutingInputActivity& activity, const float* input, int32_t frames) {
+    if (!keyActivityBlock_ || !input) return;
+    activity.observeAudio(keyActivityBlock_, simd_audio::peakAbs(input, frames * 2));
+}
+
+void Engine::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames, bool measure) {
     const auto key = sidechainSettings(*g, d);
     const int32_t src = key.source;
     d.setRenderedSidechain(src, key.gain);
-    d.setSidechain(src >= 0 ? keyBuffer(src, key.part, key.pre != 0, ownTrackId) : nullptr, frames);
+    const float* input = src >= 0 ? keyBuffer(src, key.part, key.pre != 0, ownTrackId) : nullptr;
+    d.setSidechain(input, frames);
+    if (measure && input && !d.wantsMidiKey()) observeAudioKey(d.keyActivity, input, frames);
     const int32_t slot = renderRouteSlotFor(src, key.part);
     d.setSidechainLate(slot >= 0 && (!routeFresh_[slot] || (renderSidechainSlots_.previousMask(ownTrackId) & (uint32_t{1} << slot))));
-    if (src >= 0 && d.wantsMidiKey()) feedMidiKey(g, d, src);
-    else if (d.wantsOwnMidiKey()) feedMidiKey(g, d, ownTrackId);
+    if (src >= 0 && d.wantsMidiKey()) feedMidiKey(g, d, src, measure);
+    else if (d.wantsOwnMidiKey()) feedMidiKey(g, d, ownTrackId, false);
     else if (d.wantsMidiKey()) d.setMidiKeyBlock({});
-    if (auto* r = d.asRack()) feedRackChildKeys(g, *r, ownTrackId, frames);
+    if (auto* r = d.asRack()) feedRackChildKeys(g, *r, ownTrackId, frames, measure);
 }
 
 // React (Nota Flux): hand a listening instrument its source track's post-fader signal (see
@@ -3614,20 +3637,24 @@ void Engine::feedInstrumentKeys(Graph* g, Track& t, int32_t frames) {
     if (!t.instrument) return;
     const auto key = sidechainSettings(*g, *t.instrument);
     t.instrument->setRenderedSidechain(key.source);
-    t.instrument->setSidechain(key.source >= 0 ? keyBuffer(key.source, key.part, false, t.id()) : nullptr, frames);
+    const float* input = key.source >= 0 ? keyBuffer(key.source, key.part, false, t.id()) : nullptr;
+    t.instrument->setSidechain(input, frames);
+    if (input) observeAudioKey(t.instrument->keyActivity, input, frames);
     if (auto* r = t.instrument->asRack()) feedRackChildKeys(g, *r, t.id(), frames);
 }
 
-void Engine::feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, int32_t frames) {
+void Engine::feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, int32_t frames, bool measure) {
     if (!r.hasSidechainChild()) return;
     r.forEachChildDevice([&](Device& c) {
-        if (!c.bypassed() && !c.asRack()) feedDeviceKey(g, c, ownTrackId, frames);
+        if (!c.bypassed() && !c.asRack()) feedDeviceKey(g, c, ownTrackId, frames, measure);
     });
     r.forEachChildInstrument([&](Instrument& i) {
         const auto key = sidechainSettings(*g, i);
         i.setRenderedSidechain(key.source);
-        i.setSidechain(key.source >= 0 ? keyBuffer(key.source, key.part, false, ownTrackId) : nullptr, frames);
-        if (auto* nested = i.asRack()) feedRackChildKeys(g, *nested, ownTrackId, frames);
+        const float* input = key.source >= 0 ? keyBuffer(key.source, key.part, false, ownTrackId) : nullptr;
+        i.setSidechain(input, frames);
+        if (measure && input) observeAudioKey(i.keyActivity, input, frames);
+        if (auto* nested = i.asRack()) feedRackChildKeys(g, *nested, ownTrackId, frames, measure);
     });
 }
 

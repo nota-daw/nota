@@ -52,6 +52,18 @@ uint64_t nota_routing_midi_output_serial(const NotaEngine* e, int32_t track, uin
     return e ? CENG(e)->routingMidiOutputSerial(track, identity) : 0;
 }
 
+void nota_routing_request_key_activity(NotaEngine* e) {
+    if (e) ENG(e)->requestKeyActivity();
+}
+
+void nota_routing_key_activity(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain,
+    int32_t kind, int32_t slot, uint64_t identity, float* peak, uint64_t* midi) {
+    if (!peak || !midi) return;
+    *peak = 0;
+    *midi = 0;
+    if (e) CENG(e)->addressedKeyActivity(track, rack, chain, kind, slot, identity, *peak, *midi);
+}
+
 int32_t nota_routing_sidechain_kind(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot) {
     return e ? CENG(e)->addressedSidechainKind(track, rack, chain, kind, slot) : 0;
 }

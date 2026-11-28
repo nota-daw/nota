@@ -854,6 +854,9 @@ class Engine {
         int32_t source, int32_t part, int32_t pre, float gain, float mix);
     bool addressedSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
         SidechainSettings& settings) const;
+    void requestKeyActivity() noexcept { keyActivityRequested_.store(true, std::memory_order_relaxed); }
+    void addressedKeyActivity(int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        uint64_t identity, float& peak, uint64_t& midi) const;
     bool sidechainConsumer(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
         Device*& d, Instrument*& i) const;
 
@@ -1766,11 +1769,17 @@ class Engine {
         double blockStart, double spb, bool playing, MidiFanIn* captureInput = nullptr);
     void captureRoutedInputs(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
     // Hand a MIDI-keyed device its source track's notes for this block (from rs_->blockMidi).
-    void feedMidiKey(Graph* g, Device& d, int32_t srcTrackId);
+    void feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool measure = true);
     // Sidechain / MIDI key for a device and, for a rack, its chain children (specs/044).
-    void feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames);
+    void feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames, bool measure = true);
     void feedInstrumentKeys(Graph* g, Track& t, int32_t frames);
-    void feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, int32_t frames);
+    void feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, int32_t frames, bool measure = true);
+    void observeAudioKey(RoutingInputActivity& activity, const float* input, int32_t frames);
+    std::atomic<bool> keyActivityRequested_{false};
+    std::atomic<uint32_t> completedKeyActivityBlock_{0};
+    std::atomic<uint64_t> completedKeyActivityRevision_{0};
+    uint32_t keyActivityBlock_ = 0, nextKeyActivityBlock_ = 0;
+    int32_t keyActivityFramesLeft_ = 0;
     void renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double spb, Graph* g = nullptr, double blockStart = 0);
     // Session P0 (audio thread): queue a follow action / Repeat retrigger before the launch
     // request applies, and after rendering advance the player + end a one-shot slot.

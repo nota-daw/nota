@@ -14,8 +14,41 @@ using Nota.Application.Localization;
 
 static class GlobalSidechainChecks
 {
+    private static void DetectorActivity(Action<bool, string> check, Action pump)
+    {
+        using var e = new NotaEngine();
+        int source = e.AddInstrumentTrack(), master = e.MasterTrackId;
+        int pre = e.AddBuiltinDevice(master, 1), post = e.AddBuiltinDevice(master, 1);
+        int rack = e.AddBuiltinDevice(master, 5), color = e.RackDevAddChainDevice(master, rack, 0, 27);
+        e.SetTrackVolume(source, 0);
+        e.SetRoutingSidechain(master, -1, -1, 1, pre, new(source, -1, true, 0, 1));
+        e.SetRoutingSidechain(master, -1, -1, 1, post, new(source, -1, false, 0, 1));
+        e.SetRoutingSidechain(master, rack, 0, 1, color, new(source, -1, false, 0, 1));
+        var view = new ModularView(e);
+        var window = new Window { Width = 1000, Height = 650, Content = view };
+        window.Show(); view.ShowGlobal(); pump();
+        var wires = view.EdgeList.Where(edge => edge.Global?.Kind == GlobalRouteKind.Sidechain).ToArray();
+        var preWire = wires.Single(edge => edge.Global!.TapPre);
+        var postWire = wires.Single(edge => edge.FromKind == ModularView.PortKind.Audio && !edge.Global!.TapPre);
+        var midiWire = wires.Single(edge => edge.FromKind == ModularView.PortKind.Midi);
+        var audio = new float[512];
+        e.RenderOffline(audio, 256, 48000); view.Tick(true);
+        check(wires.All(edge => edge.Activity == 0), "Global detector cables are inactive during silent playback");
+        e.TrackNoteOn(source, 67, 0.8f);
+        for (int i = 0; i < 4; ++i) e.RenderOffline(audio, 256, 48000);
+        view.Tick(false);
+        check(!e.IsPlaying && preWire.Activity > 0.001f && postWire.Activity == 0 && midiWire.Activity == 1,
+            "Global shows actual pre/post detector audio and a rack MIDI-key event from stopped live input");
+        e.TrackNoteOff(source, 67); e.RenderOffline(audio, 256, 48000);
+        e.SetDeviceBypassed(master, pre, true);
+        e.RenderOffline(audio, 256, 48000); view.Tick(false);
+        check(preWire.Activity == 0 && postWire.Activity == 0, "Bypassed detector cables clear their audio activity");
+        window.Close(); pump();
+    }
+
     public static void Run(Action<bool, string> check, Action pump)
     {
+        DetectorActivity(check, pump);
         using var e = new NotaEngine();
         int source = e.AddInstrumentRackTrack(), part = e.RackAddChain(source, 0), other = e.AddAudioTrack();
         int target = e.AddAudioTrack(), comp = e.AddBuiltinDevice(target, 1), color = e.AddBuiltinDevice(target, 27);
