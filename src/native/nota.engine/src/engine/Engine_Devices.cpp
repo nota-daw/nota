@@ -61,6 +61,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 namespace nota {
@@ -2044,7 +2045,13 @@ bool Engine::trackDeviceFolded(int32_t trackId, int32_t deviceIndex) const {
 
 // --- plugin delay compensation (M3-7) --------------------------------------
 
-int32_t Engine::trackLatency(const Track& t) {
+int32_t Engine::trackLatency(const Track& t) const {
+    if (t.frozen() && t.frozenBuf && t.frozenRoutingLatency >= 0) {
+        const double sr = transport_.sampleRate();
+        const double ratio = sr > 0 && t.frozenLatencyRate > 0 ? sr / t.frozenLatencyRate : 1.0;
+        return static_cast<int32_t>(std::clamp(std::round(t.frozenRoutingLatency * ratio), 0.0,
+            static_cast<double>(std::numeric_limits<int32_t>::max())));
+    }
     int32_t lat = t.instrument ? t.instrument->latencySamples() : 0;
     for (const auto& d : t.devices)
         if (d) lat += d->latencySamples();
@@ -2058,7 +2065,7 @@ int32_t Engine::trackLatencySamples(int32_t trackId) const {
 
 // Delay every track by (maxLatency - itsOwnLatency) so all outputs stay aligned.
 void Engine::recomputePdc(bool resetChangedDelays) {
-    if (authoring_->mainAudio) {
+    if (authoring_->mainAudio || needsMainAudioPlan(*authoring_)) {
         auto g = std::make_shared<Graph>(*authoring_);
         prepareMainAudio(*g);
         if (g->mainAudio != authoring_->mainAudio) publishRaw(std::move(g));

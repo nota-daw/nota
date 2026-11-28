@@ -3698,7 +3698,13 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
         const int32_t capTrackId = freezeCaptureTrackId_.load(std::memory_order_relaxed);
         if (g->mainAudio) {
             const auto& plan = *g->mainAudio;
-            for (size_t i = 0; i < ntracks; ++i) rs_->mainOwnSolo[i] = leafSolo(*g->tracks[i]);
+            for (size_t i = 0; i < ntracks; ++i) {
+                rs_->mainOwnSolo[i] = leafSolo(*g->tracks[i]);
+                rs_->mainCapture[i] = g->tracks[i]->id() == capTrackId;
+            }
+            if (capTrackId >= 0) for (auto it = plan.order.rbegin(); it != plan.order.rend(); ++it)
+                for (const auto& edge : plan.nodes[*it].edges)
+                    if (edge.to < ntracks && rs_->mainCapture[edge.to]) rs_->mainCapture[*it] = 1;
             // A soloed receiving bus hears its sources; a soloed source can reach its
             // receiving buses without making those buses' own clips audible.
             for (auto it = plan.order.rbegin(); it != plan.order.rend(); ++it)
@@ -3724,7 +3730,7 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
             const bool capturing = (t.id() == capTrackId);
             const bool audible = !leafMute(t) && (!anySolo || (g->mainAudio ? rs_->mainSolo[li] != 0 : leafSolo(t)));
             // Soloing a monitoring (or recording) track must not silence what it listens to.
-            const bool feeding = !audible && !leafMute(t) && feedsMonitor(t.id());
+            const bool feeding = !audible && !leafMute(t) && (feedsMonitor(t.id()) || rs_->mainCapture[li]);
             // A sidechain source keeps rendering for its taps when muted or solo-gated, the way a
             // console's pre-fader send outlives the channel mute: a vocoder's voice track can be
             // muted (or the pad soloed) and still drive the bands. Its post-fader tap is silent
@@ -3901,7 +3907,9 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
                         std::fill_n(pre, stride, 0.0f);
                 }
                 if (node.ownDelay) node.ownDelay->process(pre, frames);
-                simd_audio::addStereoScaled(pre, post, 1.0f, 1.0f, frames);
+                // Frozen PCM is the captured post-FX sum, including incoming
+                // routes. Adding the live sum would print those sources twice.
+                if (!w.frozenActive) simd_audio::addStereoScaled(pre, post, 1.0f, 1.0f, frames);
                 std::copy_n(pre, stride, post);
                 RenderGraphExecutor::processDeviceChain(*this, g, t, post, wid, frames, blockStart, spb, playing, ti,
                     !bus && w.frozenActive);
@@ -4028,7 +4036,9 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
                             }
                             parent = slotOf(grpParent[parent]);
                         }
-                        const bool emit = toMix && !outsideCuedAncestor;
+                        const bool captureEdge = rs_->mainCapture[li] && edge.to < ntracks && rs_->mainCapture[edge.to]
+                            && !tapMuted && !cueOnly;
+                        const bool emit = (toMix || captureEdge) && !outsideCuedAncestor;
                         const float gain = !emit ? 0.0f : edge.sendBus < 0 ? 1.0f : t.send(edge.sendBus);
                         // Always clock a prepared delay (also at level zero) so reopening a
                         // connection cannot replay audio held from before it was disconnected.

@@ -583,6 +583,8 @@ class Track {
     // (un)freeze structural edit, so the audio thread reads it lock-free like `instrument`.
     std::shared_ptr<const std::vector<float>> frozenBuf;
     double frozenSpb = 0.0;
+    int32_t frozenRoutingLatency = -1; // baked cumulative samples; -1 = legacy blob
+    double frozenLatencyRate = 0.0;
     struct FrozenTiming {
         std::shared_ptr<const class TempoMap> map;
         double sampleRate = 0.0;

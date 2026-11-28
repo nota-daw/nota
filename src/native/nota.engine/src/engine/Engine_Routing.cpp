@@ -395,11 +395,24 @@ bool Engine::mainAudioOrder(const Graph& graph, std::vector<size_t>& ready) {
     return ready.size() == tracks.size();
 }
 
-bool Engine::needsMainAudioPlan(const Graph& graph) {
+bool Engine::needsMainAudioPlan(const Graph& graph) const {
+    bool hasPrintedLatency = false;
     for (const auto& t : graph.tracks) {
         if (t->mainOutput() != Track::kMainLegacy) return true;
+        hasPrintedLatency |= t->frozen() && t->frozenBuf && t->frozenRoutingLatency >= 0;
         if (t->type() == TrackType::Group || t->type() == TrackType::Return)
             for (int bus = 0; bus < kMaxReturns; ++bus) if (t->send(bus) != 0) return true;
+    }
+    if (!hasPrintedLatency) return false; // ordinary graphs do not walk their device chains here
+    int32_t maxLatency = 0;
+    for (const auto& t : graph.tracks) maxLatency = std::max(maxLatency, trackLatency(*t));
+    // A printed cumulative mix can outlive its explicit inputs. Keep prepared
+    // merge delays when flat PDC cannot represent it, or when it needs extra
+    // alignment after another live track gains latency. Legacy blobs retain the
+    // established flat behavior; no routing setting is changed by this choice.
+    for (const auto& t : graph.tracks) if (t->frozen() && t->frozenBuf && t->frozenRoutingLatency >= 0) {
+        const int32_t latency = trackLatency(*t);
+        if (latency > 65535 || latency < maxLatency) return true;
     }
     return false;
 }
@@ -444,7 +457,10 @@ void Engine::prepareMainAudio(Graph& graph) const {
                 auto& target = plan->nodes[edge.to];
                 target.incoming = true;
                 ++target.incomingCount;
-                target.inputLatency = std::max(target.inputLatency, node.outputLatency);
+                // The frozen PCM already contains every upstream path and its
+                // cumulative delay. Live inputs cannot retime that printed mix.
+                if (!(tracks[edge.to]->frozen() && tracks[edge.to]->frozenBuf))
+                    target.inputLatency = std::max(target.inputLatency, node.outputLatency);
             }
         }
     }
@@ -467,7 +483,9 @@ void Engine::prepareMainAudio(Graph& graph) const {
             && prev->ownLatency == node.ownLatency && prev->effectLatency == node.effectLatency && prev->edges.size() == node.edges.size();
         for (size_t e = 0; e < node.edges.size(); ++e) {
             auto& edge = node.edges[e];
-            edge.delaySamples = (edge.to == tracks.size() ? plan->masterLatency : plan->nodes[edge.to].inputLatency) - node.outputLatency;
+            const bool frozenTarget = edge.to < tracks.size() && tracks[edge.to]->frozen() && tracks[edge.to]->frozenBuf;
+            edge.delaySamples = frozenTarget ? 0 : std::max(0,
+                (edge.to == tracks.size() ? plan->masterLatency : plan->nodes[edge.to].inputLatency) - node.outputLatency);
             const int32_t targetId = edge.to == tracks.size() ? kMasterTrackId : plan->nodes[edge.to].id;
             if (prev && old) for (const auto& pe : prev->edges) {
                 const int32_t oldTargetId = pe.to == old->nodes.size() ? kMasterTrackId : old->nodes[pe.to].id;

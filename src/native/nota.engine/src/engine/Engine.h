@@ -1855,7 +1855,7 @@ class Engine {
     }
     std::shared_ptr<Track> cloneTrack(const Track& t) const;
     static bool mainAudioOrder(const Graph& graph, std::vector<size_t>& order);
-    static bool needsMainAudioPlan(const Graph& graph);
+    bool needsMainAudioPlan(const Graph& graph) const;
     static void mergeRoutingSends(std::vector<RoutingSendChange>& into, const std::vector<RoutingSendChange>& later);
     void restoreRoutingSends(Graph& graph, const std::vector<RoutingSendChange>& changes, bool after) const;
     void captureInverseRoutingSends(UndoEntry& inverse, const UndoEntry& entry, bool after) const;
@@ -1906,7 +1906,7 @@ class Engine {
     void republishCcRoutes(int32_t trackId); // after a live CC target change: publish its route
     bool ccRoutesUsed_ = false;         // no Arp has had a CC target yet: undo / redo skip the walk
     bool ccDestsSet_ = false;           // no CC target was ever set: publishes skip syncCcRoutes
-    static int32_t trackLatency(const Track& t);
+    int32_t trackLatency(const Track& t) const;
     std::shared_ptr<Instrument> cloneInstrument(const Track& src) const; // duplicateTrack helper
     std::shared_ptr<Instrument> cloneInstrumentFrom(const Instrument& src) const;
     std::shared_ptr<Instrument> cloneInstrumentBody(const Instrument& src) const;
@@ -3088,7 +3088,7 @@ class Engine {
         // Pass 1: indices of the leaves rendered on the pool this block (dispatched alone,
         // so the job's ticket count is its real work).
         std::vector<int> parIdx;
-        std::vector<uint8_t> mainSolo, mainOwnSolo, mainDone;
+        std::vector<uint8_t> mainSolo, mainOwnSolo, mainDone, mainCapture;
         std::vector<size_t> mainPending, mainReady, mainDispatch;
         // Pre-resolved route slot per track index, rebuilt only when the immutable routing Graph changes.
         const Graph* cachedRouteGraph = nullptr;
@@ -3166,6 +3166,8 @@ class Engine {
     std::vector<float> freezeCaptureBuf_; // interleaved stereo target
     int64_t freezeCapFrames_ = 0;         // capacity in frames
     int64_t freezeCursor_ = 0;            // frames written so far
+    int32_t freezeCaptureRoutingLatency_ = -1;
+    double freezeCaptureLatencyRate_ = 0.0;
     double freezeCaptureSpb_ = 0.0;       // samples-per-beat at capture
     std::shared_ptr<const Track::FrozenTiming> freezeCaptureTiming_;
     // Sample rate every node was last prepared at (propagateSampleRate). The offline render

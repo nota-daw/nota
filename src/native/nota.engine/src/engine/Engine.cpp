@@ -1056,6 +1056,8 @@ std::shared_ptr<Track> Engine::cloneTrack(const Track& t) const {
     nt->setFrozen(t.frozen());           // M7: freeze state + buffer (shared by pointer)
     nt->frozenBuf = t.frozenBuf;
     nt->frozenSpb = t.frozenSpb;
+    nt->frozenRoutingLatency = t.frozenRoutingLatency;
+    nt->frozenLatencyRate = t.frozenLatencyRate;
     nt->frozenTiming = t.frozenTiming;
     nt->name = t.name; // UI metadata
     nt->colorIndex = t.colorIndex;
@@ -1126,6 +1128,7 @@ void Engine::ensureRenderScratch(size_t tracks, int32_t minFrames) {
     s->mainSolo.assign(cap, 0);
     s->mainOwnSolo.assign(cap, 0);
     s->mainDone.assign(cap, 0);
+    s->mainCapture.assign(cap, 0);
     s->mainPending.assign(cap, 0);
     s->mainReady.assign(cap, 0);
     s->mainDispatch.assign(cap, 0);

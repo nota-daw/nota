@@ -472,6 +472,12 @@ if (args.Length >= 1 && args[0] == "--engine-integration")
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Length >= 1 && args[0] == "--routing-freeze")
+{
+    foreach (var (ok, label) in RoutingFreezeTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "ROUTING FREEZE PASSED" : $"ROUTING FREEZE FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Explicit main routing DAG worker/parity checks alone.
 if (args.Length >= 1 && args[0] == "--main-routing")
 {
