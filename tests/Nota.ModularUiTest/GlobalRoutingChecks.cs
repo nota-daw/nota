@@ -105,9 +105,51 @@ static class GlobalRoutingChecks
         window.Close(); pump();
     }
 
+    private static void BoundaryActivity(Action<bool, string> check, Action pump)
+    {
+        using var engine = new NotaEngine();
+        int source = engine.AddInstrumentTrack(), receiver = engine.AddAudioTrack(), bus = engine.AddReturnTrack();
+        engine.SetTrackMainOutput(source, receiver);
+        int send = engine.TrackReturnIndex(bus); engine.SetTrackSend(source, send, 0.5f);
+        var view = new ModularView(engine);
+        var window = new Window { Width = 1000, Height = 650, Content = view };
+        window.Show(); view.ShowGlobal(); pump();
+        void CaptureActivity(string state)
+        {
+            if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is not { Length: > 0 } shots) return;
+            Directory.CreateDirectory(shots); pump();
+            using var frame = window.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(shots, "boundary-activity-" + state + ".png"));
+        }
+        var block = new float[256];
+        engine.RenderOffline(block, 128, 48000);
+        view.Tick(true);
+        var main = view.EdgeList.Single(e => e.Global is { Kind: GlobalRouteKind.Main } r && r.From.Address.Track == source);
+        var sendEdge = view.EdgeList.Single(e => e.Global is { Kind: GlobalRouteKind.Send } r && r.From.Address.Track == source);
+        check(main.Activity == 0 && sendEdge.Activity == 0,
+            "Global silent main/send cables remain inactive even when the UI reports playback");
+        CaptureActivity("silent");
+        engine.TrackNoteOn(source, 60, 0.9f);
+        for (int i = 0; i < 4; ++i) engine.RenderOffline(block, 128, 48000);
+        view.Tick(false);
+        check(main.Activity > 0.001f && sendEdge.Activity == main.Activity * 0.5f,
+            "Global main/send activity follows actual stopped live audio and the send gain");
+        CaptureActivity("live");
+        engine.SetTrackSend(source, send, 0); engine.RenderOffline(block, 128, 48000); view.Tick(false);
+        check(sendEdge.Activity == 0 && main.Activity > 0.001f,
+            "a send fader at zero immediately clears cable activity without muting the main cable");
+        engine.SetTrackMute(source, true); engine.RenderOffline(block, 128, 48000); view.Tick(false);
+        check(main.Activity == 0 && sendEdge.Activity == 0,
+            "Global boundary activity clears on actual muted output");
+        check(view.EdgeList.Where(e => e.Global?.Kind == GlobalRouteKind.Fixed).All(e => e.Activity is null),
+            "internal cables do not borrow another endpoint's boundary meter");
+        window.Close(); pump();
+    }
+
     public static void Run(Action<bool, string> check, Action pump)
     {
         MultipleMidiSources(check, pump);
+        BoundaryActivity(check, pump);
         using var engine = new NotaEngine();
         int track = engine.AddInstrumentTrack();
         engine.SetTrackName(track, "Rack owner");

@@ -375,6 +375,7 @@ public sealed partial class ModularView : UserControl
     {
         if (_globalInspectorAccess is { IsCurrent: false }) Rebuild();
         PollGlobalTopology();
+        PollGlobalBoundaryActivity();
         for (int i = 0; i < _liveKnobs.Count; i++) _liveKnobs[i]();
         for (int i = 0; i < _instLiveViz.Count; i++) _instLiveViz[i]();   // card graphs (synth envelopes, …)
         _pulse = playing ? (_pulse + 0.06) % 1.0 : 0;
@@ -2386,6 +2387,7 @@ public sealed partial class ModularView : UserControl
         public int ModInputField = -1; // modulator→modulator input edge: the To.ModId field to clear on remove (10/11)
         public string Tip = "";
         public GlobalEdge? Global;
+        public float? Activity; // null until this endpoint has an authoritative signal measurement
         public int FromPort = -1, ToPort = -1;
         public bool IsCv => FromKind == PortKind.Cv;
         public GEdge(GNode from, PortKind fromKind, GNode to, PortKind toKind)
@@ -2514,6 +2516,8 @@ public sealed partial class ModularView : UserControl
                 double width = ((cv ? 1.5 : audio ? 3 : 2) + (hot ? 1 : 0)) * sc;
                 double opacity = 1.0;
                 if (e.Global is null && audio && _v.Pulse > 0) opacity = 0.6 + 0.4 * (0.5 + 0.5 * Math.Sin(_v.Pulse * Math.PI * 2));
+                if (e.Global is not null && e.Activity is { } activity && !hot)
+                    opacity = 0.35 + 0.65 * Math.Clamp((20 * Math.Log10(Math.Max(1e-5, activity)) + 60) / 60, 0, 1);
                 var pen = new Pen(stroke, width) { LineCap = PenLineCap.Round };
                 if (cv) pen.DashStyle = new DashStyle(new double[] { 4, 4 }, -_v.CvPhase * 24);   // dash-flow
                 var geo = new StreamGeometry();

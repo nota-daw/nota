@@ -23,6 +23,30 @@ public sealed partial class ModularView
     private ModularGlobalGraph? _globalGraph, _polledGlobalGraph;
     private int _globalPollTicks;
 
+    private readonly Dictionary<int, float> _globalOutputPeaks = new();
+
+    private void PollGlobalBoundaryActivity()
+    {
+        if (!_global) return;
+        _globalOutputPeaks.Clear();
+        foreach (var edge in _edgeList)
+        {
+            edge.Activity = null;
+            if (edge.Global is not { Kind: GlobalRouteKind.Main or GlobalRouteKind.Send } route) continue;
+            if (route.From.Missing || route.To.Missing) { edge.Activity = 0; continue; }
+            int track = route.From.Address.Track;
+            if (!_globalOutputPeaks.TryGetValue(track, out float peak))
+            {
+                peak = route.From.TrackId == _engine.RoutingObjectId(track, -1, -1, 4, -1)
+                    && _engine.TryGetTrackMeter(track, out var meter) && float.IsFinite(meter.Peak)
+                    ? Math.Max(0, meter.Peak) : 0;
+                _globalOutputPeaks.Add(track, peak);
+            }
+            if (route.Kind == GlobalRouteKind.Send) peak *= Math.Max(0, _engine.GetTrackSend(track, route.RouteIndex));
+            edge.Activity = peak;
+        }
+    }
+
     private void PollGlobalTopology()
     {
         // Host ticks at 30 Hz. Avoid replacing pointer-captured controls mid-gesture;
