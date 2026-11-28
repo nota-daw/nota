@@ -716,6 +716,9 @@ public sealed partial class NotaEngine
     public void RequestRoutingKeyActivity()
     { ThrowIfDisposed(); NativeMethods.RequestRoutingKeyActivity(_handle); }
 
+    public void RoutingOutputActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi)
+    { ThrowIfDisposed(); NativeMethods.RoutingOutputActivity(_handle, trackId, rackAddress, chain, kind, slot, identity, out peak, out midi); }
+
     public void RoutingKeyActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi)
     { ThrowIfDisposed(); NativeMethods.RoutingKeyActivity(_handle, trackId, rackAddress, chain, kind, slot, identity, out peak, out midi); }
 

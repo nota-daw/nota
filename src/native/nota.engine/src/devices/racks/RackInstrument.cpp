@@ -162,6 +162,7 @@ void RackInstrument::blockMidi(const MidiEv* evs, int n, int32_t frames, double 
             if (!d) continue;
             int out = 0;
             d->process(a, m, b, out, 1024, frames, beatStart, spb, playing);
+            RoutingOutputScope::midi(d->outputActivity, out);
             std::swap(a, b);
             m = out;
         }
@@ -468,10 +469,14 @@ void RackInstrument::renderChunk(RackState& st, float* out, int32_t frames, int3
         } else {
             c.instrument->render(dst, frames);
         }
+        RoutingOutputScope::audio(c.instrument->outputActivity, dst, frames);
         if (silent && !tap) return;
         if (tap) addTap(tap->pre + tapAt, dst, frames); // Pre: the chain before its inserts
         for (auto& d : c.devices)
-            if (d && !d->bypassed()) d->process(dst, frames);
+            if (d) {
+                if (!d->bypassed()) d->process(dst, frames);
+                RoutingOutputScope::audio(d->outputActivity, dst, frames);
+            }
         const float g = c.ctl->gain.load(std::memory_order_relaxed);
         const float pan = c.ctl->pan.load(std::memory_order_relaxed);
         const float pl = g * (pan > 0.0f ? 1.0f - pan : 1.0f);
@@ -538,7 +543,9 @@ void RackInstrument::renderChunk(RackState& st, float* out, int32_t frames, int3
     const bool fanOut = !overflow && (nWork >= 5 || (nWork >= 3 && nChainDevs >= 3)) && allParallel &&
                         parallelArena_.slotCount() >= nWork && parallelArena_.capacityFrames() >= frames;
     if (fanOut) {
+        const uint32_t meterBlock = RoutingOutputScope::block();
         dsp::RenderExecutor::parallelFor(nWork, true, [&](int32_t w) {
+            const RoutingOutputScope outputScope(meterBlock);
             const ChainWork& cw = work[static_cast<size_t>(w)];
             renderChainAudio(cw.ci, *cw.chain, parallelArena_.buffer(w), cw.tap, cw.silent);
         });

@@ -141,8 +141,41 @@ static class GlobalRoutingChecks
         engine.SetTrackMute(source, true); engine.RenderOffline(block, 128, 48000); view.Tick(false);
         check(main.Activity == 0 && sendEdge.Activity == 0,
             "Global boundary activity clears on actual muted output");
-        check(view.EdgeList.Where(e => e.Global?.Kind == GlobalRouteKind.Fixed).All(e => e.Activity is null),
-            "internal cables do not borrow another endpoint's boundary meter");
+        window.Close(); pump();
+    }
+
+    private static void FixedCableActivity(Action<bool, string> check, Action pump)
+    {
+        using var engine = new NotaEngine { HybridBuffering = HybridBufferMode.Off };
+        int track = engine.AddInstrumentTrack(), chord = engine.AddMidiEffect(track, 1);
+        int rack = engine.AddBuiltinDevice(track, 5);
+        int child = engine.RackDevAddChainDevice(track, rack, 0, 4);
+        engine.RackDevSetDryWet(track, rack, 1);
+        engine.RackDevChainDeviceParamSet(track, rack, 0, child, 6, 1); // Utility Mute
+        var view = new ModularView(engine);
+        var window = new Window { Width = 1000, Height = 650, Content = view };
+        window.Show(); view.ShowGlobal(); pump();
+        var fixedEdges = view.EdgeList.Where(e => e.Global?.Kind == GlobalRouteKind.Fixed).ToArray();
+        var midi = fixedEdges.Single(e => e.From.Global is { Address.Kind: GlobalNodeKind.MidiEffect, Address.Slot: var slot } && slot == chord);
+        var localMidi = fixedEdges.Single(e => e.From.Global?.Address.Kind == GlobalNodeKind.Input
+            && e.From.Global.Address.Track == track);
+        var processorIn = fixedEdges.Single(e => e.From.Global?.Address.Kind == GlobalNodeKind.Instrument);
+        var processorOut = fixedEdges.Single(e => e.From.Global is { Address.Kind: GlobalNodeKind.AudioEffect, Address.Chain: 0 });
+        var rackOut = fixedEdges.Single(e => e.From.Global?.Address.Kind == GlobalNodeKind.RackOutput);
+        var block = new float[512];
+        engine.RenderOffline(block, 256, 48000); view.Tick(true);
+        check(midi.Activity == 0 && processorIn.Activity == 0 && processorOut.Activity == 0,
+            "fixed device cables stay still on a silent project");
+        engine.TrackNoteOn(track, 60, 0.9f);
+        for (int i = 0; i < 4; ++i) engine.RenderOffline(block, 256, 48000);
+        view.Tick(false);
+        check(localMidi.Activity == 1 && midi.Activity == 1 && processorIn.Activity > 0.001f && processorOut.Activity == 0 && rackOut.Activity == 0,
+            "fixed MIDI and audio cables show stopped live input before a muted rack child and silence after it");
+        engine.RackDevChainDeviceParamSet(track, rack, 0, child, 6, 0);
+        for (int i = 0; i < 16; ++i) engine.RenderOffline(block, 256, 48000);
+        view.Tick(false);
+        check(processorOut.Activity > 0.001f && rackOut.Activity > 0.001f,
+            "the internal child and rack output cables follow their own resumed audio");
         window.Close(); pump();
     }
 
@@ -177,6 +210,7 @@ static class GlobalRoutingChecks
     {
         MultipleMidiSources(check, pump);
         BoundaryActivity(check, pump);
+        FixedCableActivity(check, pump);
         MidiCableActivity(check, pump);
         using var engine = new NotaEngine();
         int track = engine.AddInstrumentTrack();

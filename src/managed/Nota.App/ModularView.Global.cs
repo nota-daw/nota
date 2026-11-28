@@ -34,15 +34,27 @@ public sealed partial class ModularView
         _globalOutputPeaks.Clear();
         _globalMidiSerials.Clear();
         long now = Stopwatch.GetTimestamp();
-        bool requestedKeys = false;
+        bool requestedActivity = false;
         foreach (var edge in _edgeList)
         {
             edge.Activity = null;
             if (edge.Global is not { } route) continue;
+            if (route.Kind == GlobalRouteKind.Fixed && (route.From.OutputMeterOwner ?? route.From) is { } device
+                && (!route.From.IsRackInput || route.FromPort == "bypass")
+                && device.Address.Kind is GlobalNodeKind.Input or GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)
+            {
+                if (!requestedActivity) { _engine.RequestRoutingKeyActivity(); requestedActivity = true; }
+                var address = device.Address;
+                _engine.RoutingOutputActivity(address.Track, address.Rack, address.Chain, (int)address.Kind, address.Slot,
+                    device.ObjectId, out float outputPeak, out ulong outputMidi);
+                if (edge.FromKind == PortKind.Midi) UpdateMidiActivity(edge, outputMidi, now);
+                else edge.Activity = float.IsFinite(outputPeak) ? Math.Max(0, outputPeak) : 0;
+                continue;
+            }
             if (route.Kind == GlobalRouteKind.Sidechain)
             {
                 if (route.From.Missing || route.To.Missing || route.To.Bypassed) { edge.Activity = 0; continue; }
-                if (!requestedKeys) { _engine.RequestRoutingKeyActivity(); requestedKeys = true; }
+                if (!requestedActivity) { _engine.RequestRoutingKeyActivity(); requestedActivity = true; }
                 var address = route.To.Address;
                 _engine.RoutingKeyActivity(address.Track, address.Rack, address.Chain, (int)address.Kind, address.Slot,
                     route.To.ObjectId, out float keyPeak, out ulong keyMidi);

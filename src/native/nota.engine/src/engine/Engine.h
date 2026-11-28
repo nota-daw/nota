@@ -857,6 +857,8 @@ class Engine {
     void requestKeyActivity() noexcept { keyActivityRequested_.store(true, std::memory_order_relaxed); }
     void addressedKeyActivity(int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
         uint64_t identity, float& peak, uint64_t& midi) const;
+    void addressedOutputActivity(int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        uint64_t identity, float& peak, uint64_t& midi) const;
     bool sidechainConsumer(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
         Device*& d, Instrument*& i) const;
 

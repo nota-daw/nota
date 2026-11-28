@@ -34,6 +34,8 @@ internal sealed class GlobalNode(string key, string title, string owner, GlobalA
     public string Detail { get; set; } = "";
     public string PersistenceSuffix { get; set; } = "";
     public bool Missing { get; set; }
+    public bool IsRackInput { get; set; }
+    public GlobalNode? OutputMeterOwner { get; set; }
     public List<GlobalPort> Ports { get; } = new();
     public GlobalNode Port(string key, PortKind signal, bool output, GlobalRouteKind purpose = GlobalRouteKind.Fixed, string? label = null, int parameter = -1)
     {
@@ -202,6 +204,7 @@ internal sealed class ModularGlobalGraph
 
     private (GlobalNode In, GlobalNode Out) Rack(GlobalNode input, IRackAccess access, int rack, bool inst, bool midi, ref int x, int row)
     {
+        input.IsRackInput = true;
         if (inst)
         {
             input.Ports.RemoveAll(p => p.Output && p.Key == "audio");
@@ -213,6 +216,7 @@ internal sealed class ModularGlobalGraph
             ":rack-output:" + input.Address.Kind, input.Key + ":rack-output")
             .Port(midi ? "midi" : "audio", midi ? PortKind.Midi : PortKind.Audio, false)
             .Port(midi ? "midi" : "audio", midi ? PortKind.Midi : PortKind.Audio, true);
+        output.OutputMeterOwner = input;
         _layoutDependencies.Add((input, output)); // an empty/silent rack still lays out left-to-right
         int mode = access.RackMode();
         input.Detail = RackKindProfile.For(access.Kind).ModeLabel(mode);

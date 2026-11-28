@@ -206,6 +206,7 @@ void MidiRack::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int ma
             if (!d) continue;
             int m = 0;
             d->process(a, n, b, m, kMaxEvents, frames, beatStart, spb, playing);
+            RoutingOutputScope::midi(d->outputActivity, m);
             std::swap(a, b);
             n = m;
         }

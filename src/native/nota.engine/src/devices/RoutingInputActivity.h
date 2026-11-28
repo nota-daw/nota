@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include "dsp/core/RenderExecutor.h"
+#include "dsp/math/SimdAudio.h"
+
 #include <atomic>
 #include <bit>
 #include <cstdint>
@@ -28,6 +31,29 @@ class RoutingInputActivity {
   private:
     std::atomic<uint64_t> audio_{0};
     std::atomic<uint64_t> midi_{0};
+};
+
+// A render task inherits the current callback stamp. Separate anticipative
+// workers have no stamp, so audio prepared for later does not light a cable.
+class RoutingOutputScope {
+  public:
+    explicit RoutingOutputScope(uint32_t block) noexcept : previous_(dsp::RenderExecutor::setRoutingActivityBlock(block)) {}
+    ~RoutingOutputScope() { dsp::RenderExecutor::setRoutingActivityBlock(previous_); }
+    RoutingOutputScope(const RoutingOutputScope&) = delete;
+    RoutingOutputScope& operator=(const RoutingOutputScope&) = delete;
+    static uint32_t block() noexcept { return dsp::RenderExecutor::routingActivityBlock(); }
+    static void audio(RoutingInputActivity& meter, const float* samples, int32_t frames) noexcept {
+        if (const uint32_t stamp = block()) meter.observeAudio(stamp, simd_audio::peakAbs(samples, frames * 2));
+    }
+    static void planar(RoutingInputActivity& meter, const float* left, const float* right, int32_t frames) noexcept {
+        if (const uint32_t stamp = block())
+            meter.observeAudio(stamp, std::max(simd_audio::peakAbs(left, frames), simd_audio::peakAbs(right, frames)));
+    }
+    static void midi(RoutingInputActivity& meter, int count) noexcept {
+        if (count > 0 && block()) meter.observeMidi();
+    }
+  private:
+    uint32_t previous_;
 };
 
 } // namespace nota

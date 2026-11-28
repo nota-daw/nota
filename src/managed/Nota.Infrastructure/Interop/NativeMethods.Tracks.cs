@@ -23,6 +23,9 @@ internal static partial class NativeMethods
     internal static partial int TrackMidiSourceAt(IntPtr engine, int track, int index);
     [LibraryImport(Lib, EntryPoint = "nota_routing_request_key_activity")]
     internal static partial void RequestRoutingKeyActivity(IntPtr engine);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_output_activity")]
+    internal static partial void RoutingOutputActivity(IntPtr engine, int track, int rack, int chain, int kind,
+        int slot, ulong identity, out float peak, out ulong midi);
     [LibraryImport(Lib, EntryPoint = "nota_routing_key_activity")]
     internal static partial void RoutingKeyActivity(IntPtr engine, int track, int rack, int chain, int kind,
         int slot, ulong identity, out float peak, out ulong midi);

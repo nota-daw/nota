@@ -220,6 +220,31 @@ void Engine::addressedKeyActivity(int32_t t, int32_t rack, int32_t chain, int32_
         peak = input.peak(completedKeyActivityBlock_.load(std::memory_order_relaxed));
 }
 
+void Engine::addressedOutputActivity(int32_t t, int32_t rack, int32_t chain, int32_t kind,
+    int32_t slot, uint64_t identity, float& peak, uint64_t& midi) const {
+    peak = 0;
+    midi = 0;
+    if (!identity || routingObjectId(t, rack, chain, kind, slot) != identity) return;
+    const RoutingInputActivity* activity = nullptr;
+    if (kind == 4 && chain == -1) {
+        if (auto track = findTrackAuthoring(t)) activity = &track->liveHeld->routingInputActivity;
+    } else if (kind == 2) {
+        if (chain >= 0) {
+            if (auto* d = rackChainMidiAt(t, rack, chain, slot)) activity = &d->outputActivity;
+        } else if (auto track = findTrackAuthoring(t); track && slot >= 0 && static_cast<size_t>(slot) < track->midiEffects.size()) {
+            if (const auto& d = track->midiEffects[slot]) activity = &d->outputActivity;
+        }
+    } else {
+        Device* device; Instrument* instrument;
+        if (sidechainConsumer(t, rack, chain, kind, slot, device, instrument))
+            activity = device ? &device->outputActivity : &instrument->outputActivity;
+    }
+    if (!activity) return;
+    midi = activity->midiSerial();
+    if (authoring_->routingRevision == completedKeyActivityRevision_.load(std::memory_order_acquire))
+        peak = activity->peak(completedKeyActivityBlock_.load(std::memory_order_relaxed));
+}
+
 bool Engine::addressedSidechain(int32_t t, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
     SidechainSettings& settings) const {
     Device* d; Instrument* i;

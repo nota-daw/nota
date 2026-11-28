@@ -64,6 +64,14 @@ void nota_routing_key_activity(const NotaEngine* e, int32_t track, int32_t rack,
     if (e) CENG(e)->addressedKeyActivity(track, rack, chain, kind, slot, identity, *peak, *midi);
 }
 
+void nota_routing_output_activity(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain,
+    int32_t kind, int32_t slot, uint64_t identity, float* peak, uint64_t* midi) {
+    if (!peak || !midi) return;
+    *peak = 0;
+    *midi = 0;
+    if (e) CENG(e)->addressedOutputActivity(track, rack, chain, kind, slot, identity, *peak, *midi);
+}
+
 int32_t nota_routing_sidechain_kind(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot) {
     return e ? CENG(e)->addressedSidechainKind(track, rack, chain, kind, slot) : 0;
 }

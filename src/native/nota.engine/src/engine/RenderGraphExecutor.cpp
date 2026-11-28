@@ -223,6 +223,7 @@ uint32_t RenderGraphExecutor::collectChainSidechainNeeds(
 void RenderGraphExecutor::runLeafDeviceList(Engine& eng, Graph* g, Track& t, float* buf, int32_t wid, int32_t frames,
     double blockStart, double spb, bool playing, const TransportInfo& ti,
     dsp::PlanarStereoBuffer* overridePlanar) {
+    const RoutingOutputScope outputScope(overridePlanar ? 0 : eng.keyActivityBlock_);
     const int32_t nd = static_cast<int32_t>(t.devices.size());
     dsp::PlanarStereoBuffer* planar = nullptr;
     if (overridePlanar && overridePlanar->readyFor(frames)) {
@@ -234,7 +235,11 @@ void RenderGraphExecutor::runLeafDeviceList(Engine& eng, Graph* g, Track& t, flo
 
     for (int32_t i = 0; i < nd; ++i) {
         auto& d = t.devices[static_cast<size_t>(i)];
-        if (!d || d->bypassed()) continue;
+        if (!d) continue;
+        if (d->bypassed()) {
+            RoutingOutputScope::audio(d->outputActivity, buf, frames);
+            continue;
+        }
 
         if (planar && d->prefersPlanar()) {
             int32_t activePlanar = 0;
@@ -250,11 +255,16 @@ void RenderGraphExecutor::runLeafDeviceList(Engine& eng, Graph* g, Track& t, flo
                 const dsp::PlanarAudioSpan span = planar->span(frames);
                 for (int32_t k = i; k < end; ++k) {
                     auto& dk = t.devices[static_cast<size_t>(k)];
-                    if (!dk || dk->bypassed()) continue;
+                    if (!dk) continue;
+                    if (dk->bypassed()) {
+                        RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
+                        continue;
+                    }
                     eng.feedDeviceKey(g, *dk, t.id(), frames, overridePlanar == nullptr);
                     if (spb > 0.0) dk->setTransport(blockStart / spb, spb, playing);
                     dk->setTransportInfo(ti);
                     dk->processPlanar(span, frames);
+                    RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
                 }
                 planar->interleaveTo(buf, frames);
                 i = end - 1;
@@ -266,6 +276,7 @@ void RenderGraphExecutor::runLeafDeviceList(Engine& eng, Graph* g, Track& t, flo
         if (spb > 0.0) d->setTransport(blockStart / spb, spb, playing);
         d->setTransportInfo(ti);
         d->process(buf, frames);
+        RoutingOutputScope::audio(d->outputActivity, buf, frames);
     }
 }
 
@@ -1459,6 +1470,8 @@ bool RenderGraphExecutor::canSleepTail(const Track& track, int64_t quiet, int64_
 void RenderGraphExecutor::processDeviceChain(Engine& eng, Graph* g, Track& t, float* buf, int32_t wid, int32_t frames,
     double blockStart, double spb, bool playing, const TransportInfo& ti, bool frozenActive,
     dsp::PlanarStereoBuffer* overridePlanar) {
+    if (!overridePlanar && !frozenActive && eng.keyActivityBlock_ && t.type() != TrackType::Instrument)
+        t.liveHeld->routingInputActivity.observeAudio(eng.keyActivityBlock_, simd_audio::peakAbs(buf, frames * 2));
     if (!frozenActive && !t.devices.empty())
         runLeafDeviceList(eng, g, t, buf, wid, frames, blockStart, spb, playing, ti, overridePlanar);
     if (!g->mainAudio && !frozenActive && t.pdc) t.pdc->process(buf, frames);

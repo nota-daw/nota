@@ -369,6 +369,7 @@ int Engine::applyMidiEffects(
         if (!md) continue;
         int outN = 0;
         md->process(a, n, b, outN, 1024, frames, beatStart, spb, playing);
+        RoutingOutputScope::midi(md->outputActivity, outN);
         std::swap(a, b);
         n = outN;
     }
@@ -1819,6 +1820,7 @@ int Engine::computeInstrumentMidi(Track& t, MidiEv* evs, int32_t frames, double 
         }
     }
 
+    RoutingOutputScope::midi(t.liveHeld->routingInputActivity, n);
     // MIDI FX chain (arpeggiator etc.): transform the note events before the
     // instrument. Driven by the transport beat when playing, else the device's own
     // clock. The chain may consume/generate events, so re-sort afterwards.
@@ -2371,6 +2373,7 @@ int Engine::computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, double spb
 
     std::sort(evs, evs + n, midiEvLess);
 
+    RoutingOutputScope::midi(t.liveHeld->routingInputActivity, n);
     // MIDI FX chain (arpeggiator etc.) on the slot's own loop clock.
     if (!t.midiEffects.empty()) {
         MidiEv scratch[1024];
@@ -3044,12 +3047,17 @@ void Engine::processMasterPiece(Graph& g, float* out, int32_t n, double spb, dou
         }
     }
     for (auto& d : master.devices) {
-        if (!d || d->bypassed()) continue;
+        if (!d) continue;
+        if (d->bypassed()) {
+            RoutingOutputScope::audio(d->outputActivity, out, n);
+            continue;
+        }
         if (spb > 0.0) d->setTransport(beat, chunkSpb, rolling);
         feedMasterKey(g, *d, n);
         if (auto* rack = d->asRack(); rack && rack->hasSidechainChild())
             rack->forEachChildDevice([&](Device& child) { feedMasterKey(g, child, n); });
         d->process(out, n);
+        RoutingOutputScope::audio(d->outputActivity, out, n);
     }
     if (snap) masterPanSnap(startPan, g.panLaw); // from where the playhead landed
     masterPanStage(out, n, pan, g.panLaw);
@@ -3071,6 +3079,7 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
         keyActivityBlock_ = nextKeyActivityBlock_;
         keyActivityFramesLeft_ -= numFrames;
     }
+    const RoutingOutputScope outputScope(keyActivityBlock_);
     const SidechainSlots slots = g ? g->sidechainSlots : SidechainSlots{};
     for (int s = 0; s < kMaxRoutes; ++s) if (slots.keys[s] != renderSidechainSlots_.keys[s]) {
         // A reused slot must never expose its previous source's delayed audio.
@@ -3330,6 +3339,8 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
     // read per chunk, as track lanes are per segment, however long the call (export).
     // Fast path: no devices, no lanes, centred and nothing ramping — the master is a wire, as it
     // was before the pan stage, and the per-block cost stays what it was (perf gate).
+    if (keyActivityBlock_ && g && g->masterTrack)
+        RoutingOutputScope::audio(g->masterTrack->liveHeld->routingInputActivity, out, numFrames);
     const bool masterWire = !g || !g->masterTrack ||
         (g->masterTrack->devices.empty() && g->masterTrack->automation.empty() && g->masterTrack->pan() == 0.0f &&
          masterPanG_[0] == 1.0f && masterPanG_[1] == 0.0f && masterPanG_[2] == 0.0f && masterPanG_[3] == 1.0f);
@@ -3546,6 +3557,7 @@ void Engine::publishTrackTapRings(int32_t frames) {
 // advance in the serial pre-pass, never here.
 bool Engine::renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph* g, int32_t frames, double blockStart,
     double spb, bool playing, const TransportInfo& ti, bool arrangementActive, size_t trackIdx) {
+    const RoutingOutputScope outputScope(keyActivityBlock_);
     // 1) Render the track's dry stereo (pre-fader).
     switch (w.path) {
     case LeafPath::Frozen: fillFrozen(t, dst, frames, blockStart, spb); return true;
@@ -3554,7 +3566,10 @@ bool Engine::renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph* g, in
         feedInstrumentKeys(g, t, frames); // a Session clip plays the same instrument: its keys too
         feedPartTaps(t); // a Session clip plays the same pads: their keys too (specs/050)
         renderSessionSlotRaw(t, dst, frames, spb, g, blockStart);
-        if (t.instrument) t.instrument->setPartTaps(nullptr, 0);
+        if (t.instrument) {
+            RoutingOutputScope::audio(t.instrument->outputActivity, dst, frames);
+            t.instrument->setPartTaps(nullptr, 0);
+        }
         sessionPostRender(t, frames / spb);
         return true;
     case LeafPath::SessionAudio:
@@ -3568,7 +3583,10 @@ bool Engine::renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph* g, in
         }
         feedPartTaps(t);
         const bool wroteAudio = renderInstrumentRaw(g, t, dst, frames, blockStart, spb, playing, trackIdx);
-        if (t.instrument) t.instrument->setPartTaps(nullptr, 0);
+        if (t.instrument) {
+            RoutingOutputScope::audio(t.instrument->outputActivity, dst, frames);
+            t.instrument->setPartTaps(nullptr, 0);
+        }
         return wroteAudio;
     }
     case LeafPath::AudioClips: renderTrackAudioClipsRaw(t, dst, frames, blockStart, spb); return true;

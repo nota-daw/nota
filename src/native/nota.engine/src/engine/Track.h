@@ -298,6 +298,7 @@ class Track {
     // Shared by every version of the track (edits, undo) and with no other track, so it
     // follows the track whatever happens to its instrument. Audio thread only.
     struct LiveHeld {
+        RoutingInputActivity routingInputActivity; // shared telemetry for the track boundary
         MidiFanIn fanIn;
         MidiFanIn captureFanIn; // input capture is independent of instrument voices/mute/bypass
         std::array<float, kCtlCount> outputControl{}, outputControlStart{};
