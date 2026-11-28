@@ -8875,6 +8875,9 @@ Console.WriteLine("-- Nota Random --");
     double d = 0; for (int i = 0; i < r1.Length; i++) d += Math.Abs(r1[i] - r2[i]);
     Check(d < 1e-3, $"Locked seed is reproducible across runs (Σ|Δ| {d:0.000})");
 
+    // End the Skip fixture before checking that each distribution is audible.
+    SetByName(e, t, 0, "Skip", 0f);
+    SetByName(e, t, 0, "Note Range", 7f);
     // Each distribution + per-bar rate renders finite.
     void Fin(string tag, Action cfg) { cfg(); var b = Render(); bool fin = true; foreach (var s in b) if (!float.IsFinite(s) || Math.Abs(s) > 8f) { fin = false; break; } Check(fin && Rms(b, 40000) > 0.001f, $"{tag} renders finite + audible"); }
     Fin("Even dist", () => { SetByName(e, t, 0, "Locked", 0f); SetByName(e, t, 0, "Dist", 1f); });
