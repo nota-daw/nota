@@ -20,11 +20,31 @@ namespace Nota.App;
 
 public sealed partial class ModularView
 {
-    private ModularGlobalGraph? _globalGraph;
+    private ModularGlobalGraph? _globalGraph, _polledGlobalGraph;
+    private int _globalPollTicks;
+
+    private void PollGlobalTopology()
+    {
+        // Host ticks at 30 Hz. Avoid replacing pointer-captured controls mid-gesture;
+        // the next eligible poll catches every authoritative change, including undo
+        // and edits made through Mixer, another window or MCP.
+        if (!_global || _connecting || _nodeDrag || _panning || ++_globalPollTicks < 8) return;
+        _globalPollTicks = 0;
+        var next = GlobalProjection();
+        if (_globalGraph is not null && _globalGraph.HasSameTopologyAs(next))
+        {
+            for (int i = 0; i < next.Nodes.Count; ++i) _globalGraph.Nodes[i].Detail = next.Nodes[i].Detail;
+            return;
+        }
+        _polledGlobalGraph = next;
+        try { Rebuild(); }
+        finally { _polledGlobalGraph = null; }
+    }
 
     private void RebuildGlobal()
     {
-        _globalGraph = GlobalProjection();
+        _globalGraph = _polledGlobalGraph ?? GlobalProjection();
+        _globalPollTicks = 0;
         var nodes = new Dictionary<GlobalNode, GNode>();
         int rows = _globalGraph.Nodes.Count == 0 ? 1 : _globalGraph.Nodes.Max(n => Math.Max(n.Ports.Count(p => p.Output), n.Ports.Count(p => !p.Output)));
         double rowHeight = Math.Max(190, HeaderH + rows * PortRow + 70);
@@ -102,7 +122,7 @@ public sealed partial class ModularView
         return header;
     }
 
-    private static Control GlobalDescription(GlobalNode node)
+    private Control GlobalDescription(GlobalNode node)
     {
         var stack = new StackPanel { Margin = new Thickness(10, 6), Spacing = 3 };
         stack.Children.Add(new TextBlock
@@ -110,11 +130,19 @@ public sealed partial class ModularView
             Text = node.Owner, FontSize = 10, Foreground = Text2,
             TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 240,
         });
-        if (node.Detail.Length > 0) stack.Children.Add(new TextBlock
+        var detail = new TextBlock
         {
-            Text = node.Detail, FontSize = 10, Foreground = Text3,
+            Text = node.Detail, IsVisible = node.Detail.Length > 0, FontSize = 10, Foreground = Text3,
             TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 240,
-        });
+        };
+        stack.Children.Add(detail);
+        void RefreshDetail()
+        {
+            if (detail.Text == node.Detail) return;
+            detail.Text = node.Detail; detail.IsVisible = node.Detail.Length > 0;
+            ToolTip.SetTip(stack, node.Owner + (node.Detail.Length > 0 ? "\n" + node.Detail : "") + "\n" + Loc.T("modular.global_open_track"));
+        }
+        _liveKnobs.Add(RefreshDetail);
         ToolTip.SetTip(stack, node.Owner + (node.Detail.Length > 0 ? "\n" + node.Detail : "") + "\n" + Loc.T("modular.global_open_track"));
         return new Border { Child = stack, BorderBrush = Divider, BorderThickness = new Thickness(0, 1, 0, 0) };
     }

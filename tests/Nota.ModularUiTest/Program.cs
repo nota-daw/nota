@@ -284,6 +284,7 @@ if (Environment.GetEnvironmentVariable("NOTA_MODULAR_SHOTS") is { Length: > 0 } 
 }
 
 GlobalRoutingChecks.Run(Check, Pump);
+GlobalPollingChecks.Run(Check, Pump);
 GlobalRoutingChecks.LargeGraph(Check, Pump);
 if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } globalShots)
 {

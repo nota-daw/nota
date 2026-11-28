@@ -374,6 +374,7 @@ public sealed partial class ModularView : UserControl
     public void Tick(bool playing)
     {
         if (_globalInspectorAccess is { IsCurrent: false }) Rebuild();
+        PollGlobalTopology();
         for (int i = 0; i < _liveKnobs.Count; i++) _liveKnobs[i]();
         for (int i = 0; i < _instLiveViz.Count; i++) _instLiveViz[i]();   // card graphs (synth envelopes, …)
         _pulse = playing ? (_pulse + 0.06) % 1.0 : 0;

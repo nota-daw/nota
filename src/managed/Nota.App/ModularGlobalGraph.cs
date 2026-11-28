@@ -75,6 +75,29 @@ internal sealed class ModularGlobalGraph
         return graph;
     }
 
+    // Display-only values (rack selector/mix/gain and cable level) are refreshed
+    // without replacing controls. All endpoint identities, ownership and port
+    // shapes take part in the exact comparison; no hash can hide a changed route.
+    public bool HasSameTopologyAs(ModularGlobalGraph other)
+    {
+        if (Nodes.Count != other.Nodes.Count || Edges.Count != other.Edges.Count) return false;
+        for (int i = 0; i < Nodes.Count; ++i)
+        {
+            var a = Nodes[i]; var b = other.Nodes[i];
+            if (a.Key != b.Key || a.ObjectId != b.ObjectId || a.TrackId != b.TrackId || a.Address != b.Address
+                || a.Title != b.Title || a.Owner != b.Owner || a.Bypassed != b.Bypassed || a.Missing != b.Missing
+                || !a.Ports.SequenceEqual(b.Ports)) return false;
+        }
+        for (int i = 0; i < Edges.Count; ++i)
+        {
+            var a = Edges[i]; var b = other.Edges[i];
+            if (a.From.Key != b.From.Key || a.To.Key != b.To.Key || a.FromPort != b.FromPort || a.ToPort != b.ToPort
+                || a.Kind != b.Kind || a.RouteIndex != b.RouteIndex || a.SourcePart != b.SourcePart || a.TapPre != b.TapPre
+                || a.ModInputField != b.ModInputField || a.Identity != b.Identity || a.Parameter != b.Parameter) return false;
+        }
+        return true;
+    }
+
     private GlobalNode Node(GlobalAddress a, string name, string owner, int column, int row, string suffix = "", string? runtimeKey = null)
     {
         ulong id = a.Kind is GlobalNodeKind.Input or GlobalNodeKind.Output ? _engine.RoutingObjectId(a.Track, -1, -1, 4, -1)

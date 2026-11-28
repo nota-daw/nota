@@ -693,6 +693,20 @@ static class GlobalRoutingChecks
             for (int j = i + 1; j < view.Nodes.Count; j++)
                 overlap |= new Rect(view.Nodes[i].World, view.Nodes[i].View.Bounds.Size).Intersects(new Rect(view.Nodes[j].World, view.Nodes[j].View.Bounds.Size));
         check(devices >= 256 && !overlap, $"32-track Global with nested rack and {devices} devices automatically lays out without node overlaps");
+        engine.ClearUndoHistory();
+        var firstNode = view.Nodes[0];
+        var samples = new List<double>();
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (int poll = 0; poll < 10; ++poll)
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int tick = 0; tick < 8; ++tick) view.Tick(false);
+            samples.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        samples.Sort();
+        check(ReferenceEquals(firstNode, view.Nodes[0]) && !engine.CanUndo,
+            $"unchanged {devices}-device Global polls preserve realized controls/history (median {samples[5]:F2} ms/poll, {allocated / 10240.0:F0} KiB/poll)");
         var search = view.GetVisualDescendants().OfType<TextBox>().First(b => b.PlaceholderText == Loc.T("modular.global_search"));
         search.Text = "Large track 31"; pump();
         check(view.Nodes.Single(n => n.Selected).Global?.Owner == "Large track 31" && view.Scale >= 0.85,
