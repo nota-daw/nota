@@ -25,6 +25,7 @@ static class GlobalSidechainChecks
         e.SetTrackName(source, "Parts"); e.RackSetChainName(source, part, "Layer");
         e.SetTrackName(other, "Other"); e.SetTrackName(target, "Receiver");
         int master = e.MasterTrackId, masterRack = e.AddBuiltinDevice(master, 5);
+        int masterMidi = e.AddBuiltinDevice(master, 27);
         int masterChain = e.RackDevAddChain(master, masterRack, -1);
         int masterChild = e.RackDevAddChainDevice(master, masterRack, masterChain, 1);
         var view = new ModularView(e); var window = new Window { Width = 1200, Height = 800, Content = view };
@@ -116,6 +117,12 @@ static class GlobalSidechainChecks
             && masterKey.Source == source && Cable(master, masterChild, masterChain).Global!.From.Address.Track == source
             && e.Undo() && !e.CanUndo,
             "Global patches the actual audio detector inside a Master Audio Effect Rack");
+        view.Refresh(); pump(); e.ClearUndoHistory();
+        Drag(Output(source, true), "midi", Detector(master, masterMidi), zoom: 0.45);
+        check(e.DeviceSidechainKey(master, masterMidi) == new SidechainKey(source, -1)
+            && Cable(master, masterMidi).FromKind == ModularView.PortKind.Midi
+            && e.Undo() && !e.CanUndo,
+            "Global patches a MIDI source into the square Master MIDI-key port");
         check(Detector(rack, -1, flux, -1, true).Global!.Ports.Any(p => p.Key == "key"),
             "a listening instrument inside a rack exposes its real detector port");
         view.Refresh(); pump();

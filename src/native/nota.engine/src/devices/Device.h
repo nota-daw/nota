@@ -301,6 +301,7 @@ class Device {
     // returns true; the engine then hands it the sidechain source track's post-FX note
     // events for the block (offsets within the block) right before process(). Audio thread.
     virtual bool wantsMidiKey() const { return false; }
+    virtual bool canSwitchSidechainSignal() const { return false; }
     // A note display can consume its MIDI key even when its audio chain is skipped. A device
     // returning true must hold a HeldMidiKeyReader, or the render never asks it.
     virtual bool wantsMidiKeyWhenSilent() const { return false; }

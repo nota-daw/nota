@@ -9,6 +9,7 @@
 
 #include "Automation.h"
 #include "Modulation.h"
+#include "devices/MidiDevice.h"
 
 #include <array>
 #include <cstdint>
@@ -24,6 +25,14 @@ class MidiDevice;
 class Instrument;
 class RackCore;
 
+struct MasterMidiSlice {
+    MidiKeyNotes start;
+    uint32_t eventOffset = 0;
+    uint16_t count = 0;
+    int16_t endMask = 0;
+    bool playable = false;
+};
+
 class RenderRoutingPlan {
   public:
     static constexpr int32_t kMaxGroups = 16;
@@ -32,10 +41,18 @@ class RenderRoutingPlan {
         struct Segment { int32_t off; double samples; bool rolling, jump; };
         std::vector<Segment> segments;
         std::vector<float> cv, audioKeys;
-        void prepare(size_t frames, size_t writes, size_t keys) {
+        std::vector<MasterMidiSlice> midi;
+        std::vector<MidiEv> midiEvents;
+        // An entire source segment can contribute at most 1024 events. Reserve additional
+        // room for event bursts over split callbacks, without multiplying that ceiling
+        // by the worst-case number of one-sample segments.
+        static size_t eventCapacity(size_t frames, size_t midiKeys) { return (1024 + 4 * frames) * midiKeys; }
+        void prepare(size_t frames, size_t writes, size_t keys, size_t midiKeys) {
             segments.resize(frames);
             cv.resize(frames * writes);
             audioKeys.resize(frames * keys * 2);
+            midi.resize(frames * midiKeys);
+            midiEvents.resize(eventCapacity(frames, midiKeys));
         }
     };
 

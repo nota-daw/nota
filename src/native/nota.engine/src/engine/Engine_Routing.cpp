@@ -76,11 +76,16 @@ void Engine::prepareSidechainRouting(Graph& g) const {
     }
     if (g.masterTrack) {
         auto masterDevice = [&](const Device& d) {
-            if (!d.acceptsSidechain() || d.wantsMidiKey()) return;
+            if (!d.acceptsSidechain() && !d.wantsMidiKey()) return;
             const auto key = sidechainSettings(g, d);
             claim(key.source, key.part);
             const int32_t slot = g.sidechainSlots.find(key.source, key.part);
-            if (slot >= 0) (key.pre ? g.sidechainSlots.masterPre : g.sidechainSlots.masterPost) |= uint32_t{1} << slot;
+            if (slot < 0) return;
+            const uint32_t bit = uint32_t{1} << slot;
+            if (!d.wantsMidiKey() || d.canSwitchSidechainSignal())
+                (key.pre ? g.sidechainSlots.masterPre : g.sidechainSlots.masterPost) |= bit;
+            if (!key.part && (d.wantsMidiKey() || d.canSwitchSidechainSignal()))
+                g.sidechainSlots.masterMidi |= bit;
         };
         for (const auto& d : g.masterTrack->devices) if (d) {
             masterDevice(*d);
@@ -164,7 +169,7 @@ int32_t Engine::setSidechainSettings(Device* d, Instrument* i, const SidechainSe
         if (t->type() == TrackType::Audio && t->monitor()) check(t->recordInputSource(), 0);
     }
     if (candidate->masterTrack) {
-        auto masterDevice = [&](const Device& d) { if (d.acceptsSidechain() && !d.wantsMidiKey()) device(d); };
+        auto masterDevice = [&](const Device& d) { if (d.acceptsSidechain() || d.wantsMidiKey()) device(d); };
         for (const auto& c : candidate->masterTrack->devices) if (c) {
             masterDevice(*c);
             if (auto* rack = c->asRack()) rack->forEachChildDevice(masterDevice);
@@ -194,7 +199,7 @@ bool Engine::sidechainConsumer(int32_t trackId, int32_t rackAddress, int32_t cha
 int32_t Engine::addressedSidechainKind(int32_t t, int32_t rack, int32_t chain, int32_t kind, int32_t slot) const {
     Device* d; Instrument* i;
     if (!sidechainConsumer(t, rack, chain, kind, slot, d, i)) return 0;
-    if (t == kMasterTrackId && (!d || d->wantsMidiKey())) return 0;
+    if (t == kMasterTrackId && !d) return 0;
     if (d) return d->wantsMidiKey() ? 2 : d->acceptsSidechain() ? 1 : 0;
     return i && i->acceptsSidechain() ? 1 : 0;
 }
@@ -210,7 +215,7 @@ int32_t Engine::setAddressedSidechain(int32_t t, int32_t rack, int32_t chain, in
     int32_t source, int32_t part, int32_t pre, float gain, float mix) {
     Device* d; Instrument* i;
     if (!sidechainConsumer(t, rack, chain, kind, slot, d, i)
-        || (t == kMasterTrackId && (!d || d->wantsMidiKey()))
+        || (t == kMasterTrackId && !d)
         || (d && !d->acceptsSidechain() && !d->wantsMidiKey()) || (i && !i->acceptsSidechain())
         || (d && d->wantsMidiKey() && part >= 0)) return -1;
     uint64_t id = 0;

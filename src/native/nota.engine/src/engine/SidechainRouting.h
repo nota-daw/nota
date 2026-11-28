@@ -30,6 +30,7 @@ struct SidechainSlots {
     // Prepared with the graph. Every consumer in a cycle reads the prior segment,
     // regardless of which independent DSP job happens to run first.
     std::array<uint32_t, capacity> previousMasks{};
+    uint32_t masterMidi = 0; // whole instrument tracks whose MIDI wire feeds Master
     uint32_t masterPre = 0, masterPost = 0; // taps retained until the Master chain runs
     int32_t count = 0;
     uint32_t previousMask(int32_t consumerTrack) const {

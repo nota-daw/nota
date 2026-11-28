@@ -82,9 +82,104 @@ internal static class SidechainRoutingTests
         finally { File.Delete(bed); File.Delete(key); }
     }
 
+    private static IEnumerable<(bool, string)> MasterMidi()
+    {
+        const int rate = 48000, split = 4096;
+        string wav = Path.Combine(Path.GetTempPath(), "nota-master-midi-key-" + Guid.NewGuid().ToString("N") + ".wav");
+        WavWriter.WriteStereo(wav, 2, rate, i =>
+        {
+            double sample = 0.12 * Math.Sin(Math.Tau * 277.18263 * i / rate);
+            return (sample, sample);
+        });
+        try
+        {
+            (float[] Pcm, bool Route, int EndMask) Render(bool nested, bool joined, bool realtime, bool firstPitchChanged)
+            {
+                using var e = new NotaEngine { HybridBuffering = HybridBufferMode.Off };
+                int master = e.MasterTrackId, bed = e.AddAudioTrack(), source = e.AddInstrumentTrack();
+                e.SetMetronome(false); e.AddAudioClip(bed, wav, 0); e.SetTrackMute(source, true);
+                double boundary = split / 24000.0;
+                int midi = e.AddMidiClip(source, 0, 2);
+                e.SetClipNotes(source, midi, [new NotaNote(firstPitchChanged ? 67 : 60, 0, boundary, 0.8f),
+                    new NotaNote(62, boundary, 0.6, 0.8f)]);
+                int rack = -1, chain = -1, color;
+                if (nested)
+                {
+                    rack = e.AddBuiltinDevice(master, 5); chain = 0;
+                    color = e.RackDevAddChainDevice(master, rack, chain, 27);
+                    e.RackDevChainDeviceParamSet(master, rack, chain, color, 3, 0);
+                }
+                else
+                {
+                    color = e.AddBuiltinDevice(master, 27);
+                    e.DeviceSetParam(master, color, 3, 0);
+                }
+                e.ClearUndoHistory();
+                var key = new RoutingSidechain(source, -1, false, 0, 1);
+                bool route = e.RoutingSidechainKind(master, rack, chain, 1, color) == 2
+                    && e.SetRoutingSidechain(master, rack, chain, 1, color, key) == 0
+                    && e.SetRoutingSidechain(master, rack, chain, 1, color, key with { Part = 0 }) == -1
+                    && e.Undo() && !e.CanUndo && e.Redo();
+                if (joined && !realtime && !firstPitchChanged)
+                {
+                    string bundle = Path.ChangeExtension(wav, ".nota");
+                    try
+                    {
+                        var warnings = new List<string>();
+                        ProjectService.Save(ProjectService.Capture(e, new TransportState(120, 0, false, false), warnings), bundle, e);
+                        using var restored = new NotaEngine();
+                        warnings.AddRange(ProjectService.Apply(ProjectService.Load(bundle), restored, bundle));
+                        route &= warnings.Count == 0 && restored.TryGetTrackInfo(1, out var info)
+                            && restored.TryGetRoutingSidechain(restored.MasterTrackId, rack, chain, 1, color, out var restoredKey)
+                            && restoredKey == key with { Source = info.Id };
+                    }
+                    finally { if (Directory.Exists(bundle)) Directory.Delete(bundle, true); }
+                }
+                int Mask()
+                {
+                    var scope = new float[1027];
+                    int written = nested ? e.RackDevChainDeviceScope(master, rack, chain, color, scope, scope.Length)
+                        : e.DeviceScope(master, color, scope, scope.Length);
+                    return written == scope.Length ? (int)scope[^1] : -1;
+                }
+                e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(boundary, 90)]);
+                e.RenderOffline(new float[split * 2], split, rate);
+                e.Seek(0); e.Play();
+                float[] Step(int frames)
+                {
+                    var pcm = new float[frames * 2];
+                    if (realtime) e.RenderDeviceBlock(pcm, frames);
+                    else e.RenderOffline(pcm, frames, rate);
+                    return pcm;
+                }
+                var output = joined ? Step(split * 2) : Step(split).Concat(Step(split)).ToArray();
+                int held = Mask();
+                e.StopTransport(); Step(256);
+                e.TrackNoteOn(source, 67, 0.9f); Step(256); bool stoppedLive = Mask() == 1 << 7;
+                e.TrackNoteOff(source, 67); Step(256);
+                return (output, route && stoppedLive && Mask() == 0, held);
+            }
+
+            foreach (bool nested in new[] { false, true })
+            {
+                var joined = Render(nested, true, false, false);
+                var separate = Render(nested, false, false, false);
+                var live = Render(nested, true, true, false);
+                var differentKey = Render(nested, true, false, true);
+                float Delta(float[] other) => joined.Pcm.Zip(other, (a, b) => Math.Abs(a - b)).Max();
+                float splitDiff = Delta(separate.Pcm), liveDiff = Delta(live.Pcm), keyDiff = Delta(differentKey.Pcm);
+                yield return (joined.Route && separate.Route && live.Route && joined.EndMask == 1 << 2
+                    && splitDiff < 1e-6f && liveDiff < 1e-6f && keyDiff > 0.001f,
+                    $"Master {(nested ? "rack child" : "root device")} MIDI key changes the rendered audio at the right segment and survives save/load and stopped live input (mask {joined.EndMask}, split {splitDiff:G3}, live {liveDiff:G3}, pitch {keyDiff:G3})");
+            }
+        }
+        finally { File.Delete(wav); }
+    }
+
     public static IEnumerable<(bool, string)> Run()
     {
         foreach (var result in MasterAudio()) yield return result;
+        foreach (var result in MasterMidi()) yield return result;
         using (var e = new NotaEngine())
         {
             int source = e.AddInstrumentRackTrack(), pad = e.RackAddChain(source, 0);

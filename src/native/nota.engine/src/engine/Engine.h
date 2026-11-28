@@ -63,6 +63,7 @@ class WavetableSynth;
 class RackCore;       // shared rack guts (RackInstrument / RackDevice; see RackCore.h)
 class ClipWarpStream; // offline warp-cache builder (WarpStream.h); held by unique_ptr in wb_
 class RenderGraphExecutor;
+struct MasterMidiSlice;
 class HybridBufferController;
 
 class Engine {
@@ -1816,7 +1817,10 @@ class Engine {
     void replayMasterCv(const RenderRoutingPlan& plan, const float* values);
     const float* masterAudioKeys_ = nullptr;
     size_t masterAudioKeyStride_ = 0;
-    void feedMasterAudioKey(const Graph& g, Device& device, int32_t frames);
+    const MasterMidiSlice* masterMidiKeys_ = nullptr;
+    const MidiEv* masterMidiEvents_ = nullptr;
+    void feedMasterKey(const Graph& g, Device& device, int32_t frames);
+    size_t captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity);
     float* masterCvCapture_ = nullptr; // current render segment; null outside deferred Master processing
 
     // CV modulation (Phase 3): swing modulated device params around their base for
