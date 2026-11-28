@@ -3504,14 +3504,6 @@ void Engine::feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, 
     });
 }
 
-// Step 2/2b for Pass 1: delegated cleanly to RenderGraphExecutor::processDeviceChain
-// (contiguous planar FX stretch optimization + PDC).
-void Engine::processLeafDevices(Track& t, float* buf, const LeafWork& w, Graph* g, int32_t frames, double blockStart,
-    double spb, bool playing, const TransportInfo& ti) {
-    RenderGraphExecutor::processDeviceChain(*this, g, t, buf, pool_ ? pool_->workerCount() : 0, frames, blockStart,
-        spb, playing, ti, w.frozenActive);
-}
-
 void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart, bool playing,
     double spb) {
     if (g->mainAudio) mixMainAudio(g, out, frames, blockStart, elapsedStart, playing, spb);
@@ -3702,6 +3694,7 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
         const size_t stride = (size_t)frames * 2;
         const bool parallelOk = rs_->leafBuf.size() >= ntracks * stride * 2 && (uint64_t)frames * 2 <= mixTmp_.size() &&
                                 rs_->leafWork.size() >= ntracks;
+        if (!parallelOk || rs_->mainReady.size() < ntracks || rs_->mainDispatch.size() < ntracks) return;
         const int32_t capTrackId = freezeCaptureTrackId_.load(std::memory_order_relaxed);
         if (g->mainAudio) {
             const auto& plan = *g->mainAudio;
@@ -3838,22 +3831,6 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
                 w.postTapMuted = true;
             }
 
-            // Parallel eligibility is an instance's processing contract, not its
-            // hosted identity: independent audited VST3 adapters own their state
-            // just like built-ins. Unknown formats and hosted-containing racks
-            // remain serial. Shared-queue writers (record queues are SPSC) must
-            // stay on the caller regardless of processor capability.
-            bool eligible = parallelOk;
-            // Incoming MIDI capture is finished in the serial pre-pass. A
-            // receiver's instrument render no longer writes shared take queues.
-            if (eligible && t.instrument && !t.instrument->supportsParallelRender()) eligible = false;
-            if (eligible)
-                for (auto& d : t.devices)
-                    if (d && !d->bypassed() && !d->supportsParallelRender()) {
-                        eligible = false;
-                        break;
-                    }
-            w.eligible = eligible;
         }
 
         auto leafKeyNeeds = [&](const Track& t, const LeafWork& w) {
@@ -3893,138 +3870,201 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
                 rs_->mainDone[i] = 0;
                 rs_->leafWork[i].keyNeeds = leafKeyNeeds(*g->tracks[i], rs_->leafWork[i]);
             }
-            for (size_t step = 0; step < ntracks; ++step) {
-                if (!plan.valid) break; // a rejected/invalid restored graph must never feed back
-                size_t li = ntracks, fallback = ntracks;
-                uint32_t freshMask = 0;
-                for (int slot = 0, n = renderSidechainSlots_.count; slot < n; ++slot)
-                    if (routeFresh_[slot]) freshMask |= 1u << slot;
-                // Prefer ready sidechain producers. A main dependency has priority; a key
-                // cycle falls back to its previous-block tap, matching existing semantics.
-                for (size_t candidate : plan.order) {
-                    if (rs_->mainDone[candidate] || rs_->mainPending[candidate] != 0) continue;
-                    if (fallback == ntracks) fallback = candidate;
-                    const uint32_t previous = renderSidechainSlots_.previousMask(g->tracks[candidate]->id());
-                    if ((rs_->leafWork[candidate].keyNeeds & ~previous & ~freshMask) == 0) { li = candidate; break; }
-                }
-                if (li == ntracks) li = fallback;
-                if (li == ntracks) break;
-                rs_->mainDone[li] = 1;
-                const auto& node = plan.nodes[li];
-                for (const auto& edge : node.edges) if (edge.to < ntracks) --rs_->mainPending[edge.to];
+            const bool offline = !deviceBlock_;
+            int totalJobs = 0, completedJobs = 0;
+            int64_t poolPhaseNs = 0;
+            for (size_t i = 0; i < ntracks; ++i) {
+                const Track& t = *g->tracks[i];
+                LeafWork& w = rs_->leafWork[i];
+                const bool group = t.type() == TrackType::Group, bus = group || t.type() == TrackType::Return;
+                const int gi = group ? slotOf(t.id()) : -1;
+                const bool muted = group ? gi < 0 || grpFeedMute[gi] : t.mute() && !(cueOn && t.cue());
+                w.preRendered = bus ? !muted : w.path != LeafPath::Skip; // active for this immutable segment
+                w.eligible = w.preRendered && parallelOk && !w.capturing && RenderGraphExecutor::canProcessTrackParallel(t);
+                if (w.eligible) ++totalJobs;
+            }
+            const auto parallel = RenderGraphExecutor::beginParallelSegment(*this, frames, srLaw, totalJobs, offline);
+            const auto executorHost = pool_->executorHost();
+            auto renderMainNode = [&](size_t li, int wid) {
                 Track& t = *g->tracks[li];
                 LeafWork& w = rs_->leafWork[li];
-                const bool group = t.type() == TrackType::Group;
-                const bool ret = t.type() == TrackType::Return;
-                const bool bus = group || ret;
-                const int gi = group ? slotOf(t.id()) : -1;
-                const bool busMute = group ? gi < 0 || grpFeedMute[gi] : t.mute() && !(cueOn && t.cue());
-                const bool run = bus ? !busMute : w.path != LeafPath::Skip;
-                const int routeSlot = renderRouteSlotForTrack(t.id());
-                auto fresh = [&] {
-                    // Part taps are populated by their instrument along with its track.
-                    for (int slot = 0, n = renderSidechainSlots_.count; slot < n; ++slot)
-                        if (renderSidechainSlots_.keys[slot].track == t.id()) routeFresh_[slot] = true;
-                };
-                if (!run) {
-                    if (node.ownDelay) { std::fill_n(scratch_.data(), stride, 0.0f); node.ownDelay->process(scratch_.data(), frames); }
-                    for (const auto& edge : node.edges) if (edge.delay) {
-                        std::fill_n(scratch_.data(), stride, 0.0f); edge.delay->process(scratch_.data(), frames);
-                    }
-                    fresh(); continue;
-                }
+                const auto& node = plan.nodes[li];
+                const bool bus = t.type() == TrackType::Group || t.type() == TrackType::Return;
+                const auto start = !offline ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+                w.wid = wid;
                 float* pre = leafBase(li, stride);
                 float* post = pre + stride;
                 if (bus) std::fill_n(pre, stride, 0.0f);
                 else {
-                    renderLeafDry(t, pre, w, g, frames, blockStart, spb, playing, ti, arrangementActive);
+                    renderLeafDry(t, pre, w, g, frames, blockStart, spb, playing, ti, arrangementActive, li);
                     if (anySolo && !rs_->mainOwnSolo[li] && w.toMix && !w.capturing && !w.feeding && !w.cue)
-                        std::fill_n(pre, stride, 0.0f); // incoming solo route, not this bus's own clips
+                        std::fill_n(pre, stride, 0.0f);
                 }
                 if (node.ownDelay) node.ownDelay->process(pre, frames);
                 simd_audio::addStereoScaled(pre, post, 1.0f, 1.0f, frames);
-                const bool tapMuted = bus ? (group ? grpMuteE[gi] : t.mute()) : w.postTapMuted;
-                if (routeSlot >= 0 && !(bus && tapMuted))
-                    simd_audio::addStereoScaled(routeBusPreNext_[routeSlot].data(), pre, 1.0f, 1.0f, frames);
                 std::copy_n(pre, stride, post);
-                // A bus has no baked-in frozen chain. Leaves retain their normal freeze path.
-                if (bus) {
-                    LeafWork busWork;
-                    processLeafDevices(t, post, busWork, g, frames, blockStart, spb, playing, ti);
-                } else processLeafDevices(t, post, w, g, frames, blockStart, spb, playing, ti);
-                if (!bus && w.capturing) {
-                    int64_t c = freezeCursor_;
-                    for (int32_t f = 0; f < frames && c < freezeCapFrames_; ++f, ++c) {
-                        freezeCaptureBuf_[c * 2] = post[f * 2]; freezeCaptureBuf_[c * 2 + 1] = post[f * 2 + 1];
+                RenderGraphExecutor::processDeviceChain(*this, g, t, post, wid, frames, blockStart, spb, playing, ti,
+                    !bus && w.frozenActive);
+                if (!offline) w.workNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - start).count();
+            };
+            for (size_t completed = 0; completed < ntracks;) {
+                if (!plan.valid) break;
+                size_t fallback = ntracks, readyCount = 0;
+                uint32_t freshMask = 0;
+                for (int slot = 0, n = renderSidechainSlots_.count; slot < n; ++slot)
+                    if (routeFresh_[slot]) freshMask |= 1u << slot;
+                // A wave reads only taps published by earlier waves. Feedback keys
+                // explicitly read the prior segment; a main/key scheduling conflict
+                // falls back to one main-ready node, also using its previous key.
+                for (size_t candidate : plan.order) {
+                    if (rs_->mainDone[candidate] || rs_->mainPending[candidate] != 0) continue;
+                    if (fallback == ntracks) fallback = candidate;
+                    const uint32_t previous = renderSidechainSlots_.previousMask(g->tracks[candidate]->id());
+                    if ((rs_->leafWork[candidate].keyNeeds & ~previous & ~freshMask) == 0)
+                        rs_->mainReady[readyCount++] = candidate;
+                }
+                if (!readyCount && fallback != ntracks) rs_->mainReady[readyCount++] = fallback;
+                if (!readyCount) break;
+                int dispatchCount = 0;
+                for (size_t i = 0; i < readyCount; ++i) {
+                    const size_t li = rs_->mainReady[i];
+                    if (rs_->leafWork[li].eligible) {
+                        rs_->mainDispatch[static_cast<size_t>(dispatchCount++)] = li;
+                        rs_->parIdx[static_cast<size_t>(completedJobs++)] = static_cast<int>(li);
                     }
-                    freezeCursor_ = c;
                 }
-                if (cueOn && t.cue()) simd_audio::addStereoScaled(cueSeg_, post, 1.0f, 1.0f, frames);
-                const bool cueOnly = bus ? t.mute() : w.cueOnly;
-                const bool toMix = bus ? !cueOnly : w.toMix && !cueOnly;
-                const float vol = t.volume(), pan = std::clamp(t.pan(), -1.0f, 1.0f);
-                if (group) {
-                    // Grouping remains unity at centre; receiving audio tracks keep the
-                    // normal channel pan law, independently of their visual group membership.
-                    simd_audio::scaleStereo(mixTmp_.data(), post,
-                        (pan <= 0 ? 1.0f : 1.0f - pan) * vol, (pan >= 0 ? 1.0f : 1.0f + pan) * vol, frames);
-                } else {
-                    const render_detail::PanStage ps(pan, vol, panLawTo_, panLawFrom_, panLawPos_, panLawStep);
-                    if (!ps.cross) simd_audio::scaleStereo(mixTmp_.data(), post, ps.to.ll, ps.to.rr, frames);
-                    else for (int32_t f = 0; f < frames; ++f)
-                        ps.apply(f, post[f * 2], post[f * 2 + 1], mixTmp_[f * 2], mixTmp_[f * 2 + 1]);
-                }
-                if (routeSlot >= 0 && !tapMuted && !cueOnly)
-                    simd_audio::addStereoScaled(routeBusNext_[routeSlot].data(), mixTmp_.data(), 1.0f, 1.0f, frames);
-                const bool tapRec = recSrc > 0 && t.id() == recSrc && !tapMuted && !cueOnly;
-                int64_t dropped = 0;
-                if (tapRec) for (int32_t f = 0; f < frames; ++f)
-                    if (!internalQueue_.push(InputFrame{mixTmp_[f * 2], mixTmp_[f * 2 + 1]})) ++dropped;
-                if (dropped) inputDroppedFrames_.fetch_add(dropped, std::memory_order_relaxed);
-                for (const auto& edge : node.edges) {
-                    bool outsideCuedAncestor = false;
-                    for (int parent = slotOf(t.groupId()), hops = 0; parent >= 0 && hops < kMaxGroups; ++hops) {
-                        if (cueOn && grpT[parent]->mute() && grpT[parent]->cue()) {
-                            const bool inside = edge.to < ntracks && (g->tracks[edge.to]->id() == grpId[parent]
-                                || isUnderGroup(*g, *g->tracks[edge.to], grpId[parent]));
-                            if (!inside) { outsideCuedAncestor = true; break; }
+                {
+                    // Reuse the parent's nested rack/voice executor only for a lone
+                    // node: concurrent tracks must not contend on its shared SubSlot.
+                    const bool allowSub = readyCount == 1 && (offline || rtParallel_) && pool_->workerCount() > 0;
+                    const dsp::RenderExecutor::ScopedHost scope(&executorHost, allowSub);
+                    if (dispatchCount > 0) {
+                        const auto start = !offline ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+                        auto job = [&](int wid, int index) { renderMainNode(rs_->mainDispatch[static_cast<size_t>(index)], wid); };
+                        if (dispatchCount == 1) job(pool_->workerCount(), 0);
+                        else {
+                            const int helpers = parallel.helpers <= 0 ? parallel.helpers : std::min(parallel.helpers, dispatchCount - 1);
+                            pool_->dispatch(dispatchCount, [&](int wid, int index) { job(wid, index); }, helpers);
                         }
-                        parent = slotOf(grpParent[parent]);
+                        if (!offline) poolPhaseNs += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now() - start).count();
                     }
-                    const bool emit = toMix && !outsideCuedAncestor;
-                    const float gain = !emit ? 0.0f : edge.sendBus < 0 ? 1.0f : t.send(edge.sendBus);
-                    // Always clock a prepared delay (also at level zero) so reopening a
-                    // connection cannot replay audio held from before it was disconnected.
-                    simd_audio::scaleStereo(scratch_.data(), mixTmp_.data(), gain, gain, frames);
-                    if (edge.delay) edge.delay->process(scratch_.data(), frames);
-                    float* destination = edge.to == ntracks ? out : leafBase(edge.to, stride) + stride;
-                    if (emit) simd_audio::addStereoScaled(destination, scratch_.data(), 1.0f, 1.0f, frames);
+                    for (size_t i = 0; i < readyCount; ++i) {
+                        const size_t li = rs_->mainReady[i];
+                        const auto& w = rs_->leafWork[li];
+                        if (w.preRendered && !w.eligible) renderMainNode(li, pool_->workerCount());
+                    }
                 }
-                if (!bus) {
-                    if (w.path == LeafPath::Tail && !node.incoming) {
-                        auto& quiet = t.tailQuiet();
-                        if (simd_audio::peakAbs(post, frames * 2) > kTailFloor) quiet = 0;
-                        else quiet += frames;
-                        if (quiet > 0) {
-                            if (RenderGraphExecutor::canSleepTail(t, quiet, static_cast<int64_t>(kTailQuietSeconds * srLaw))
-                                || quiet >= static_cast<int64_t>(kTailMaxQuietSeconds * srLaw)) quiet = -1;
+                // Only this serial pass writes merge destinations, route taps, Cue,
+                // freeze and recording queues. Reducing in prepared order keeps
+                // serial and parallel renders sample-identical.
+                for (size_t ready = 0; ready < readyCount; ++ready) {
+                    const size_t li = rs_->mainReady[ready];
+                    rs_->mainDone[li] = 1;
+                    const auto& node = plan.nodes[li];
+                    for (const auto& edge : node.edges) if (edge.to < ntracks) --rs_->mainPending[edge.to];
+                    Track& t = *g->tracks[li];
+                    LeafWork& w = rs_->leafWork[li];
+                    const bool group = t.type() == TrackType::Group;
+                    const bool ret = t.type() == TrackType::Return;
+                    const bool bus = group || ret;
+                    const int gi = group ? slotOf(t.id()) : -1;
+                    const bool run = w.preRendered;
+                    const int routeSlot = renderRouteSlotForTrack(t.id());
+                    auto fresh = [&] {
+                        // Part taps are populated by their instrument along with its track.
+                        for (int slot = 0, n = renderSidechainSlots_.count; slot < n; ++slot)
+                            if (renderSidechainSlots_.keys[slot].track == t.id()) routeFresh_[slot] = true;
+                    };
+                    if (!run) {
+                        if (node.ownDelay) { std::fill_n(scratch_.data(), stride, 0.0f); node.ownDelay->process(scratch_.data(), frames); }
+                        for (const auto& edge : node.edges) if (edge.delay) {
+                            std::fill_n(scratch_.data(), stride, 0.0f); edge.delay->process(scratch_.data(), frames);
                         }
-                    } else if (node.incoming || w.path == LeafPath::AudioClips || w.path == LeafPath::SessionAudio || w.path == LeafPath::Monitor)
-                        t.tailQuiet() = 0;
-                }
-                if (toMix && !tapMuted) {
-                    float pkL = 0, pkR = 0;
-                    double sqL = 0, sqR = 0, sLR = 0;
-                    for (int32_t f = 0; f < frames; ++f) {
-                        const float l = mixTmp_[f * 2], r = mixTmp_[f * 2 + 1];
-                        pkL = std::max(pkL, std::fabs(l)); pkR = std::max(pkR, std::fabs(r));
-                        sqL += l * (double)l; sqR += r * (double)r; sLR += l * (double)r;
+                        fresh(); continue;
                     }
-                    t.stereoFold(sqL, sqR, sLR, frames, stereoA);
-                    t.setMeter(pkL, pkR, static_cast<float>(std::sqrt(sqL / frames)), static_cast<float>(std::sqrt(sqR / frames)));
-                } else { t.setMeter(0, 0, 0, 0); t.stereoFold(0, 0, 0, frames, stereoA); }
-                fresh();
+                    float* pre = leafBase(li, stride);
+                    float* post = pre + stride;
+                    const bool tapMuted = bus ? (group ? grpMuteE[gi] : t.mute()) : w.postTapMuted;
+                    if (routeSlot >= 0 && !(bus && tapMuted))
+                        simd_audio::addStereoScaled(routeBusPreNext_[routeSlot].data(), pre, 1.0f, 1.0f, frames);
+                    if (!bus && w.capturing) {
+                        int64_t c = freezeCursor_;
+                        for (int32_t f = 0; f < frames && c < freezeCapFrames_; ++f, ++c) {
+                            freezeCaptureBuf_[c * 2] = post[f * 2]; freezeCaptureBuf_[c * 2 + 1] = post[f * 2 + 1];
+                        }
+                        freezeCursor_ = c;
+                    }
+                    if (cueOn && t.cue()) simd_audio::addStereoScaled(cueSeg_, post, 1.0f, 1.0f, frames);
+                    const bool cueOnly = bus ? t.mute() : w.cueOnly;
+                    const bool toMix = bus ? !cueOnly : w.toMix && !cueOnly;
+                    const float vol = t.volume(), pan = std::clamp(t.pan(), -1.0f, 1.0f);
+                    if (group) {
+                        // Grouping remains unity at centre; receiving audio tracks keep the
+                        // normal channel pan law, independently of their visual group membership.
+                        simd_audio::scaleStereo(mixTmp_.data(), post,
+                            (pan <= 0 ? 1.0f : 1.0f - pan) * vol, (pan >= 0 ? 1.0f : 1.0f + pan) * vol, frames);
+                    } else {
+                        const render_detail::PanStage ps(pan, vol, panLawTo_, panLawFrom_, panLawPos_, panLawStep);
+                        if (!ps.cross) simd_audio::scaleStereo(mixTmp_.data(), post, ps.to.ll, ps.to.rr, frames);
+                        else for (int32_t f = 0; f < frames; ++f)
+                            ps.apply(f, post[f * 2], post[f * 2 + 1], mixTmp_[f * 2], mixTmp_[f * 2 + 1]);
+                    }
+                    if (routeSlot >= 0 && !tapMuted && !cueOnly)
+                        simd_audio::addStereoScaled(routeBusNext_[routeSlot].data(), mixTmp_.data(), 1.0f, 1.0f, frames);
+                    const bool tapRec = recSrc > 0 && t.id() == recSrc && !tapMuted && !cueOnly;
+                    int64_t dropped = 0;
+                    if (tapRec) for (int32_t f = 0; f < frames; ++f)
+                        if (!internalQueue_.push(InputFrame{mixTmp_[f * 2], mixTmp_[f * 2 + 1]})) ++dropped;
+                    if (dropped) inputDroppedFrames_.fetch_add(dropped, std::memory_order_relaxed);
+                    for (const auto& edge : node.edges) {
+                        bool outsideCuedAncestor = false;
+                        for (int parent = slotOf(t.groupId()), hops = 0; parent >= 0 && hops < kMaxGroups; ++hops) {
+                            if (cueOn && grpT[parent]->mute() && grpT[parent]->cue()) {
+                                const bool inside = edge.to < ntracks && (g->tracks[edge.to]->id() == grpId[parent]
+                                    || isUnderGroup(*g, *g->tracks[edge.to], grpId[parent]));
+                                if (!inside) { outsideCuedAncestor = true; break; }
+                            }
+                            parent = slotOf(grpParent[parent]);
+                        }
+                        const bool emit = toMix && !outsideCuedAncestor;
+                        const float gain = !emit ? 0.0f : edge.sendBus < 0 ? 1.0f : t.send(edge.sendBus);
+                        // Always clock a prepared delay (also at level zero) so reopening a
+                        // connection cannot replay audio held from before it was disconnected.
+                        simd_audio::scaleStereo(scratch_.data(), mixTmp_.data(), gain, gain, frames);
+                        if (edge.delay) edge.delay->process(scratch_.data(), frames);
+                        float* destination = edge.to == ntracks ? out : leafBase(edge.to, stride) + stride;
+                        if (emit) simd_audio::addStereoScaled(destination, scratch_.data(), 1.0f, 1.0f, frames);
+                    }
+                    if (!bus) {
+                        if (w.path == LeafPath::Tail && !node.incoming) {
+                            auto& quiet = t.tailQuiet();
+                            if (simd_audio::peakAbs(post, frames * 2) > kTailFloor) quiet = 0;
+                            else quiet += frames;
+                            if (quiet > 0) {
+                                if (RenderGraphExecutor::canSleepTail(t, quiet, static_cast<int64_t>(kTailQuietSeconds * srLaw))
+                                    || quiet >= static_cast<int64_t>(kTailMaxQuietSeconds * srLaw)) quiet = -1;
+                            }
+                        } else if (node.incoming || w.path == LeafPath::AudioClips || w.path == LeafPath::SessionAudio || w.path == LeafPath::Monitor)
+                            t.tailQuiet() = 0;
+                    }
+                    if (toMix && !tapMuted) {
+                        float pkL = 0, pkR = 0;
+                        double sqL = 0, sqR = 0, sLR = 0;
+                        for (int32_t f = 0; f < frames; ++f) {
+                            const float l = mixTmp_[f * 2], r = mixTmp_[f * 2 + 1];
+                            pkL = std::max(pkL, std::fabs(l)); pkR = std::max(pkR, std::fabs(r));
+                            sqL += l * (double)l; sqR += r * (double)r; sLR += l * (double)r;
+                        }
+                        t.stereoFold(sqL, sqR, sLR, frames, stereoA);
+                        t.setMeter(pkL, pkR, static_cast<float>(std::sqrt(sqL / frames)), static_cast<float>(std::sqrt(sqR / frames)));
+                    } else { t.setMeter(0, 0, 0, 0); t.stereoFold(0, 0, 0, frames, stereoA); }
+                    fresh();
+                }
+                completed += readyCount;
             }
+            RenderGraphExecutor::endParallelSegment(*this, parallel, poolPhaseNs, completedJobs);
         }
         RenderGraphExecutor::finalizeRoutingSegment(*this, out, frames, recSrc, panLawStep);
     }

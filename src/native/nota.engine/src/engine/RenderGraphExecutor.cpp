@@ -99,7 +99,7 @@ void settleInactiveBus(Track& t, const float* buf, int32_t frames, double sr, fl
         quiet = -1;
 }
 
-bool canProcessTrackParallel(const Track& t) {
+bool trackSupportsParallel(const Track& t) {
     if (t.instrument && !t.instrument->supportsParallelRender()) return false;
     for (const auto& d : t.devices)
         if (d && !d->bypassed() && !d->supportsParallelRender()) return false;
@@ -758,38 +758,8 @@ void RenderGraphExecutor::runLeafWaves(MixContext& ctx, const int32_t* slotLeaf,
         levelEnd[L] = m;
     }
 
-    const double periodNs = 1e9 * ctx.frames / std::max(1.0, ctx.sr);
-    const double roomNs = std::max(0.25 * periodNs, periodNs - eng.serialNs_);
-    int helpers = -1;
-    if (!ctx.offline) {
-        helpers = 0;
-        if (eng.rtParallel_ && (eng.rtParallelLeftNs_ -= periodNs) <= 0) {
-            if (eng.parWorkNs_ <= roomNs * Engine::kRtExitHysteresis &&
-                eng.leafWorkNs_ <= roomNs * Engine::kRtExitHysteresis) {
-                eng.rtParallel_ = false;
-                eng.leafWorkNs_ = eng.parWorkNs_;
-                eng.rtProbeLeftNs_ = Engine::kRtProbeSeconds * 1e9;
-            } else {
-                eng.rtParallelLeftNs_ = eng.rtHoldNs_;
-            }
-        }
-        if (eng.rtParallel_) {
-            const double work = static_cast<double>(std::max(eng.leafWorkNs_, eng.sizeWorkNs_));
-            const double target = Engine::kRtSizeLoad * roomNs;
-            int threads = static_cast<int>(std::ceil(work / target));
-            const double peak = std::min(work, static_cast<double>(eng.leafPeakNs_));
-            if (peak > 0.0) {
-                const int available = std::min(m, eng.pool_->workerCount() + 1);
-                if (peak < target) {
-                    const double needed = std::ceil((work - peak) / (target - peak));
-                    threads = std::max(threads, static_cast<int>(std::min(static_cast<double>(available), needed)));
-                } else {
-                    threads = std::max(threads, available);
-                }
-            }
-            helpers = std::clamp(threads - 1, 1, std::max(1, m - 1));
-        }
-    }
+    const auto parallel = beginParallelSegment(eng, ctx.frames, ctx.sr, m, ctx.offline);
+    const int helpers = parallel.helpers;
 
     // Allow nested rack/synth sub-parallelism only for single-leaf waves;
     // multi-track waves already fan out across workers and would contend on the single SubSlot.
@@ -871,27 +841,69 @@ void RenderGraphExecutor::runLeafWaves(MixContext& ctx, const int32_t* slotLeaf,
         if (staged) finishLevel(L);
     }
 
-    if (!ctx.offline && m > 0) {
+    endParallelSegment(eng, parallel, poolPhaseNs, m);
+}
+
+RenderGraphExecutor::ParallelSegment RenderGraphExecutor::beginParallelSegment(
+    Engine& eng, int32_t frames, double sampleRate, int jobs, bool offline) {
+    const double periodNs = 1e9 * frames / std::max(1.0, sampleRate);
+    const double roomNs = std::max(0.25 * periodNs, periodNs - eng.serialNs_);
+    int helpers = -1;
+    if (!offline) {
+        helpers = 0;
+        if (eng.rtParallel_ && (eng.rtParallelLeftNs_ -= periodNs) <= 0) {
+            if (eng.parWorkNs_ <= roomNs * Engine::kRtExitHysteresis &&
+                eng.leafWorkNs_ <= roomNs * Engine::kRtExitHysteresis) {
+                eng.rtParallel_ = false;
+                eng.leafWorkNs_ = eng.parWorkNs_;
+                eng.rtProbeLeftNs_ = Engine::kRtProbeSeconds * 1e9;
+            } else {
+                eng.rtParallelLeftNs_ = eng.rtHoldNs_;
+            }
+        }
+        if (eng.rtParallel_) {
+            const double work = static_cast<double>(std::max(eng.leafWorkNs_, eng.sizeWorkNs_));
+            const double target = Engine::kRtSizeLoad * roomNs;
+            int threads = static_cast<int>(std::ceil(work / target));
+            const double peak = std::min(work, static_cast<double>(eng.leafPeakNs_));
+            if (peak > 0.0) {
+                const int available = std::min(jobs, eng.pool_->workerCount() + 1);
+                if (peak < target) {
+                    const double needed = std::ceil((work - peak) / (target - peak));
+                    threads = std::max(threads, static_cast<int>(std::min(static_cast<double>(available), needed)));
+                } else {
+                    threads = std::max(threads, available);
+                }
+            }
+            helpers = std::clamp(threads - 1, 1, std::max(1, jobs - 1));
+        }
+    }
+
+    return {offline, frames, sampleRate, roomNs, helpers};
+}
+
+void RenderGraphExecutor::endParallelSegment(Engine& eng, const ParallelSegment& segment, int64_t phaseNs, int jobs) {
+    if (!segment.offline && jobs > 0) {
         int64_t work = 0;
         int64_t peak = 0;
         bool alone = true;
-        for (int j = 0; j < m; ++j) {
+        for (int j = 0; j < jobs; ++j) {
             const Engine::LeafWork& w = eng.rs_->leafWork[static_cast<size_t>(eng.rs_->parIdx[static_cast<size_t>(j)])];
             work += w.workNs;
             peak = std::max(peak, w.workNs);
             alone = alone && w.wid == eng.pool_->workerCount();
         }
         eng.leafPeakNs_ += (peak - eng.leafPeakNs_) / 16;
-        eng.phaseNs_ += static_cast<double>(poolPhaseNs);
+        eng.phaseNs_ += static_cast<double>(phaseNs);
         if (eng.rtParallel_) {
             eng.parWorkNs_ += (work - eng.parWorkNs_) / 16;
         } else {
-            const bool probeMissed = eng.rtProbeLeftNs_ > 0 && static_cast<double>(work) > roomNs;
+            const bool probeMissed = eng.rtProbeLeftNs_ > 0 && static_cast<double>(work) > segment.roomNs;
             if (alone) {
                 eng.leafWorkNs_ += (work - eng.leafWorkNs_) / 16;
-                eng.rtOverBudgetStreak_ = static_cast<double>(work) > roomNs ? eng.rtOverBudgetStreak_ + 1 : 0;
+                eng.rtOverBudgetStreak_ = static_cast<double>(work) > segment.roomNs ? eng.rtOverBudgetStreak_ + 1 : 0;
             }
-            if (probeMissed || eng.rtOverBudgetStreak_ >= 2 || (alone && eng.leafWorkNs_ > roomNs)) {
+            if (probeMissed || eng.rtOverBudgetStreak_ >= 2 || (alone && eng.leafWorkNs_ > segment.roomNs)) {
                 if (probeMissed) eng.rtHoldNs_ = std::min(2.0 * eng.rtHoldNs_, Engine::kRtMaxHoldSeconds * 1e9);
                 eng.rtParallel_ = true;
                 eng.rtParallelLeftNs_ = eng.rtHoldNs_;
@@ -901,12 +913,14 @@ void RenderGraphExecutor::runLeafWaves(MixContext& ctx, const int32_t* slotLeaf,
                 eng.parWorkNs_ = eng.leafWorkNs_;
                 eng.sizeWorkNs_ = eng.leafWorkNs_;
                 eng.overrunShare_ = 0.0;
-            } else if (eng.rtProbeLeftNs_ > 0 && (eng.rtProbeLeftNs_ -= ctx.frames / std::max(1.0, ctx.sr) * 1e9) <= 0) {
+            } else if (eng.rtProbeLeftNs_ > 0 && (eng.rtProbeLeftNs_ -= segment.frames / std::max(1.0, segment.sampleRate) * 1e9) <= 0) {
                 eng.rtHoldNs_ = Engine::kRtHoldSeconds * 1e9;
             }
         }
     }
 }
+
+bool RenderGraphExecutor::canProcessTrackParallel(const Track& track) { return trackSupportsParallel(track); }
 
 void RenderGraphExecutor::reduceLeavesAndMeterInputs(MixContext& ctx, const int32_t* slotLeaf) {
     Engine& eng = ctx.eng;

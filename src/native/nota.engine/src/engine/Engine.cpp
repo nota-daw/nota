@@ -1127,6 +1127,8 @@ void Engine::ensureRenderScratch(size_t tracks, int32_t minFrames) {
     s->mainOwnSolo.assign(cap, 0);
     s->mainDone.assign(cap, 0);
     s->mainPending.assign(cap, 0);
+    s->mainReady.assign(cap, 0);
+    s->mainDispatch.assign(cap, 0);
     s->trackRouteSlot.assign(cap, -1);
     scratchHist_.publish(std::move(s));
 }

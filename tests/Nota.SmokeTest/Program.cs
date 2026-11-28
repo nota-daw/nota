@@ -472,6 +472,13 @@ if (args.Length >= 1 && args[0] == "--engine-integration")
     return failures == 0 ? 0 : 1;
 }
 
+// Explicit main routing DAG worker/parity checks alone.
+if (args.Length >= 1 && args[0] == "--main-routing")
+{
+    foreach (var (ok, label) in MainRoutingParallelTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "MAIN ROUTING PASSED" : $"MAIN ROUTING FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Render pool performance guards alone: `--perf`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--perf")
 {

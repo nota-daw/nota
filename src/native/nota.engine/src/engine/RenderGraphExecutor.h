@@ -105,6 +105,17 @@ class RenderGraphExecutor {
     // previous-block taps, internal capture and pan-law progress in one place.
     static void finalizeRoutingSegment(Engine& eng, float* out, int32_t frames, int32_t recordSource, float panLawStep);
 
+    struct ParallelSegment {
+        bool offline;
+        int32_t frames;
+        double sampleRate, roomNs;
+        int helpers;
+    };
+    static ParallelSegment beginParallelSegment(Engine& eng, int32_t frames, double sampleRate, int jobs, bool offline);
+    // Jobs are listed in RenderScratch::parIdx and each LeafWork holds its own timing.
+    static void endParallelSegment(Engine& eng, const ParallelSegment& segment, int64_t phaseNs, int jobs);
+    static bool canProcessTrackParallel(const Track& track);
+
     static bool hasLiveDevices(const Track& track);
     static bool canSleepTail(const Track& track, int64_t quiet, int64_t threshold);
     static void processDeviceChain(Engine& eng, Graph* g, Track& t, float* buf, int32_t wid, int32_t frames,

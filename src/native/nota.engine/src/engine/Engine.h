@@ -3089,7 +3089,7 @@ class Engine {
         // so the job's ticket count is its real work).
         std::vector<int> parIdx;
         std::vector<uint8_t> mainSolo, mainOwnSolo, mainDone;
-        std::vector<size_t> mainPending;
+        std::vector<size_t> mainPending, mainReady, mainDispatch;
         // Pre-resolved route slot per track index, rebuilt only when the immutable routing Graph changes.
         const Graph* cachedRouteGraph = nullptr;
         uint64_t cachedRoutingRevision = 0;
@@ -3147,8 +3147,7 @@ class Engine {
     // Returns true when dst may contain non-zero dry audio; false guarantees all samples are zeros.
     bool renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph* g, int32_t frames, double blockStart, double spb,
         bool playing, const TransportInfo& ti, bool arrangementActive, size_t trackIdx = SIZE_MAX);
-    void processLeafDevices(Track& t, float* buf, const LeafWork& w, Graph* g, int32_t frames, double blockStart,
-        double spb, bool playing, const TransportInfo& ti);
+
     // Fork-join pool for parallel Pass 1 leaf renders (constructed on the
     // message thread; workers park when idle).
     // Replaced only while the device is stopped (setRenderThreads), so the audio
