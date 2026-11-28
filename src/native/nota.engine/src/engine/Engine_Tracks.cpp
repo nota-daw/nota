@@ -142,6 +142,7 @@ bool Engine::restoreRetainedAudioTiming(int32_t trackId, int32_t clipIndex, cons
     restored.retainedStartBeat = restored.startBeat = startBeat;
     restored.retainedTiming = restored.captureTiming(std::move(map), timing.original_start_beat,
         timing.flat_bpm, timing.start_seconds, timing.end_seconds);
+    hasRetainedAudioTiming_ = true;
     republishWithTrackRaw(trackId, std::move(next));
     return true;
 }
@@ -3362,7 +3363,7 @@ int32_t Engine::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         const TempoMap* carveMap = tempoMap();
         double carveSpb = spb;
         double splitSeconds = 0.0;
-        AudioClip original;
+        std::optional<AudioClip> original;
         if (timing) {
             splitSeconds = beatToSeconds(atBeat);
             if (splitSeconds <= timing->startSeconds || splitSeconds >= timing->endSeconds) return -1;
@@ -3373,8 +3374,8 @@ int32_t Engine::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
             local = originalBeatAt(splitSeconds) - timing->originalStartBeat;
             display = originalBeatAt(timing->endSeconds) - timing->originalStartBeat;
             if (local <= 0.0 || local >= display) return -1;
-            original = src;
-            original.startBeat = timing->originalStartBeat;
+            original.emplace(src);
+            original->startBeat = timing->originalStartBeat;
             carveMap = timing->map.get();
             carveSpb = devSR * 60.0 / timing->flatBpm;
         }
@@ -3382,7 +3383,7 @@ int32_t Engine::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         // split over the beat window (not lengthFrames, which warp ignores) and a reversed
         // clip's halves keep the audio each one sounded. Each warped half also gets its own
         // stretch cache, since the stretcher's seek state is per-clip.
-        const AudioClip& carve = timing ? original : src;
+        const AudioClip& carve = original ? *original : src;
         const bool retainedWarp = timing && timing->map && src.warpEnabled;
         AudioClip left = audioCarveLeft(carve, local, carveSpb, devSR, carveMap, !retainedWarp);
         AudioClip right = audioCarveRight(carve, local, carveSpb, devSR, carveMap, !retainedWarp);

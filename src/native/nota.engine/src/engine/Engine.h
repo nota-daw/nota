@@ -1934,6 +1934,7 @@ class Engine {
     Transport transport_;
 
     std::shared_ptr<Graph> authoring_;
+    bool hasRetainedAudioTiming_ = false; // monotonic within a project, including its undo history
     struct TempoMappingEdit {
         std::shared_ptr<Graph> baseline;
         std::shared_ptr<const TempoMap> original;
@@ -2340,7 +2341,7 @@ class Engine {
     // `dst` for the block at blockStart samples on the clip's timeline. Adds; never clears.
     // Mapped = on the tempo map's clock (blockStart is the elapsed-sample clock). The
     // unmapped instantiation is the plain fixed-tempo path, with no tempo-map test in it.
-    template <bool Mapped = false>
+    template <bool Mapped = false, bool Retained = false>
     void mixAudioClip(
         const AudioClip& clip, float* dst, int32_t frames, double blockStart, double spb, float extraGain,
         const Transport& clock, bool forceSyncFill = false);

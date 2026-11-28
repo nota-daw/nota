@@ -1058,6 +1058,7 @@ bool Engine::finishTempoMapping(uint64_t handle, bool commit) {
     auto graph = std::make_shared<Graph>(*authoring_);
     graph->masterTrack = std::move(master);
     retainAudioTimingForMapping(*graph, *candidate);
+    hasRetainedAudioTiming_ = true;
     publish(std::move(graph));
     return true;
 }

@@ -1082,7 +1082,7 @@ bool graphNeedsRoutingPlan(const Graph& g) noexcept {
 void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     // A different edit supersedes a detached tempo preview, including undo/redo.
     if (tempoMappingEdit_.baseline) tempoMappingEdit_ = {};
-    if (g && !restored) for (size_t i = 0; i < g->tracks.size(); ++i) {
+    if (g && !restored && hasRetainedAudioTiming_) for (size_t i = 0; i < g->tracks.size(); ++i) {
         auto& track = g->tracks[i];
         if (authoring_ && i < authoring_->tracks.size() && authoring_->tracks[i] == track) continue;
         if (std::none_of(track->clips.begin(), track->clips.end(),
@@ -1798,6 +1798,7 @@ void Engine::reset() {
     auto empty = std::make_shared<Graph>();
     empty->masterTrack = std::make_shared<Track>(kMasterTrackId, TrackType::Audio);
     publishRaw(std::move(empty));
+    hasRetainedAudioTiming_ = false;
     panLawSnap_.store(true, std::memory_order_release); // a new project takes its law at once
     nextTrackId_ = 1;
     clearUndoHistory();
