@@ -3454,10 +3454,11 @@ void Engine::feedPartTaps(const Track& t) {
 // whose part is gone (specs/050), silence: a detector handed nullptr keys off its own input,
 // and the key is shown as missing, not as Internal. This block's tap once the source has
 // written it (routeFresh_, #676), else the previous block's.
-const float* Engine::keyBuffer(int32_t src, uint64_t part, bool pre) const {
+const float* Engine::keyBuffer(int32_t src, uint64_t part, bool pre, int32_t consumerTrack) const {
     const int32_t s = renderRouteSlotFor(src, part);
     if (s >= 0) {
-        if (routeFresh_[s]) return pre ? routeBusPreNext_[s].data() : routeBusNext_[s].data();
+        if (routeFresh_[s] && !(renderSidechainSlots_.previousMask(consumerTrack) & (uint32_t{1} << s)))
+            return pre ? routeBusPreNext_[s].data() : routeBusNext_[s].data();
         return pre ? routeBusPre_[s].data() : routeBus_[s].data();
     }
     return part != 0 ? silentKey_.data() : nullptr;
@@ -3470,9 +3471,9 @@ void Engine::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t fram
     const auto key = sidechainSettings(*g, d);
     const int32_t src = key.source;
     d.setRenderedSidechain(src, key.gain);
-    d.setSidechain(src >= 0 ? keyBuffer(src, key.part, key.pre != 0) : nullptr, frames);
+    d.setSidechain(src >= 0 ? keyBuffer(src, key.part, key.pre != 0, ownTrackId) : nullptr, frames);
     const int32_t slot = renderRouteSlotFor(src, key.part);
-    d.setSidechainLate(slot >= 0 && !routeFresh_[slot]);
+    d.setSidechainLate(slot >= 0 && (!routeFresh_[slot] || (renderSidechainSlots_.previousMask(ownTrackId) & (uint32_t{1} << slot))));
     if (src >= 0 && d.wantsMidiKey()) feedMidiKey(g, d, src);
     else if (d.wantsOwnMidiKey()) feedMidiKey(g, d, ownTrackId);
     else if (d.wantsMidiKey()) d.setMidiKeyBlock({});
@@ -3486,7 +3487,7 @@ void Engine::feedInstrumentKeys(Graph* g, Track& t, int32_t frames) {
     if (!t.instrument) return;
     const auto key = sidechainSettings(*g, *t.instrument);
     t.instrument->setRenderedSidechain(key.source);
-    t.instrument->setSidechain(key.source >= 0 ? keyBuffer(key.source, key.part, false) : nullptr, frames);
+    t.instrument->setSidechain(key.source >= 0 ? keyBuffer(key.source, key.part, false, t.id()) : nullptr, frames);
     if (auto* r = t.instrument->asRack()) feedRackChildKeys(g, *r, t.id(), frames);
 }
 
@@ -3498,7 +3499,7 @@ void Engine::feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, 
     r.forEachChildInstrument([&](Instrument& i) {
         const auto key = sidechainSettings(*g, i);
         i.setRenderedSidechain(key.source);
-        i.setSidechain(key.source >= 0 ? keyBuffer(key.source, key.part, false) : nullptr, frames);
+        i.setSidechain(key.source >= 0 ? keyBuffer(key.source, key.part, false, ownTrackId) : nullptr, frames);
         if (auto* nested = i.asRack()) feedRackChildKeys(g, *nested, ownTrackId, frames);
     });
 }
@@ -3903,7 +3904,8 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
                 for (size_t candidate : plan.order) {
                     if (rs_->mainDone[candidate] || rs_->mainPending[candidate] != 0) continue;
                     if (fallback == ntracks) fallback = candidate;
-                    if ((rs_->leafWork[candidate].keyNeeds & ~freshMask) == 0) { li = candidate; break; }
+                    const uint32_t previous = renderSidechainSlots_.previousMask(g->tracks[candidate]->id());
+                    if ((rs_->leafWork[candidate].keyNeeds & ~previous & ~freshMask) == 0) { li = candidate; break; }
                 }
                 if (li == ntracks) li = fallback;
                 if (li == ntracks) break;

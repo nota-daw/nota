@@ -414,6 +414,41 @@ internal static class GlobalRoutingTests
             yield return (customSelfKey.Take(1024).All(x => x == 0) && customSelfKey.Skip(1024).Max(Math.Abs) > 0.01f
                 && Difference(customSelfKey, legacySelfKey) < 1e-7,
                 "custom main routing publishes previous-block pre taps for self-key detectors, matching legacy audio");
+            foreach (bool reverse in new[] { false, true })
+            foreach (bool nested in new[] { false, true })
+            {
+                void CyclicKeys(NotaEngine e, int source, int receiver)
+                {
+                    e.AddAudioClip(receiver, wav, 0);
+                    foreach (var pair in new[] { (source, receiver), (receiver, source) })
+                    {
+                        if (nested && pair.Item1 == receiver)
+                        {
+                            int rack = e.AddBuiltinDevice(receiver, 5), chain = e.RackDevAddChain(receiver, rack, 0);
+                            // A newly inserted rack already has a passthrough chain.
+                            // Isolate the detector branch rather than summing that dry audio.
+                            for (int c = 0; c < e.RackDevChainCount(receiver, rack); ++c)
+                                if (c != chain) e.RackDevSetChainMute(receiver, rack, c, true);
+                            int comp = e.RackDevAddChainDevice(receiver, rack, chain, 1);
+                            e.RackDevChainDeviceParamSet(receiver, rack, chain, comp, 7, 0);
+                            e.RackDevChainDeviceParamSet(receiver, rack, chain, comp, 15, 1);
+                            e.SetRoutingSidechain(receiver, rack, chain, 1, comp, new(pair.Item2, -1, true, 0, 1));
+                        }
+                        else
+                        {
+                            int comp = e.AddBuiltinDevice(pair.Item1, 1);
+                            e.DeviceSetParam(pair.Item1, comp, 7, 0); e.DeviceSetParam(pair.Item1, comp, 15, 1);
+                            e.SetDeviceSidechainSource(pair.Item1, comp, pair.Item2); e.SetDeviceSidechainTapPre(pair.Item1, comp, true);
+                        }
+                    }
+                    if (reverse) e.MoveTrack(source, 0);
+                }
+                var legacyCycle = Render(CyclicKeys);
+                var customCycle = Render((e, source, receiver) => { CyclicKeys(e, source, receiver); e.SetTrackMainOutput(source, e.MasterTrackId); });
+                yield return (customCycle.Take(1024).All(x => x == 0) && customCycle.Skip(1024).Max(Math.Abs) > 0.01f
+                    && Difference(customCycle, legacyCycle) < 1e-7,
+                    $"both sides of a cyclic audio sidechain read previous-block taps independently of track order (reverse={reverse}, nested={nested}, first={customCycle.Take(1024).Max(Math.Abs):G3}, late={customCycle.Skip(1024).Max(Math.Abs):G3}, diff={Difference(customCycle, legacyCycle):G3})");
+            }
             var legacyPan = Render((e, source, receiver) => e.SetPanLaw(PanLaw.Stereo));
             var customPan = Render((e, source, receiver) => { e.SetTrackMainOutput(source, e.MasterTrackId); e.SetPanLaw(PanLaw.Stereo); });
             yield return (Difference(customPan, legacyPan) < 1e-7,

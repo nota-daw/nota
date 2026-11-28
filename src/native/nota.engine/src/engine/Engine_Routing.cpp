@@ -76,6 +76,38 @@ void Engine::prepareSidechainRouting(Graph& g) const {
     }
     for (const auto& t : g.tracks)
         if (t->type() == TrackType::Audio && t->armed() && !t->monitor() && t->recordInputSource() > 0) claim(t->recordInputSource(), 0);
+
+    // Resolve configured audio-key feedback once on the authoring thread. A
+    // consumer can produce several track/part slots, all rendered in one DSP
+    // job, so each of its slots carries the same direct dependencies. MIDI keys
+    // already exist after the prepass and are not audio scheduling dependencies.
+    const int count = g.sidechainSlots.count;
+    if (!count) return;
+    std::array<uint32_t, SidechainSlots::capacity> dependencies{}, reach{};
+    auto dependency = [&](int32_t consumer, const SidechainSettings& settings) {
+        const int source = g.sidechainSlots.find(settings.source, settings.part);
+        if (source < 0) return;
+        for (int slot = 0; slot < count; ++slot)
+            if (g.sidechainSlots.keys[slot].track == consumer) dependencies[slot] |= uint32_t{1} << source;
+    };
+    for (const auto& t : g.tracks) {
+        auto depDevice = [&](const Device& d) { if (!d.wantsMidiKey()) dependency(t->id(), sidechainSettings(g, d)); };
+        auto depInstrument = [&](const Instrument& i) { dependency(t->id(), sidechainSettings(g, i)); };
+        auto depChildren = [&](auto&& self, const RackCore& rack) -> void {
+            rack.forEachChildDevice(depDevice);
+            rack.forEachChildInstrument([&](Instrument& i) { depInstrument(i); if (auto* nested = i.asRack()) self(self, *nested); });
+        };
+        if (t->instrument) { depInstrument(*t->instrument); if (auto* rack = t->instrument->asRack()) depChildren(depChildren, *rack); }
+        for (const auto& d : t->devices) if (d) { depDevice(*d); if (auto* rack = d->asRack()) depChildren(depChildren, *rack); }
+    }
+    reach = dependencies;
+    for (int via = 0; via < count; ++via)
+        for (int slot = 0; slot < count; ++slot)
+            if (reach[slot] & (uint32_t{1} << via)) reach[slot] |= reach[via];
+    for (int slot = 0; slot < count; ++slot)
+        for (int source = 0; source < count; ++source)
+            if ((dependencies[slot] & (uint32_t{1} << source)) && (reach[source] & (uint32_t{1} << slot)))
+                g.sidechainSlots.previousMasks[slot] |= uint32_t{1} << source;
 }
 
 int32_t Engine::setSidechainSettings(Device* d, Instrument* i, const SidechainSettings& settings, bool checkpoint) {

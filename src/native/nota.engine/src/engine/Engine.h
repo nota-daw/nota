@@ -3276,7 +3276,7 @@ class Engine {
     void advanceMonitorLag(int32_t frames);    // audio thread, before any read this segment
     void publishTrackTapRings(int32_t frames); // audio thread, after the taps are filled
     void feedPartTaps(const Track& t);                                  // audio thread
-    const float* keyBuffer(int32_t src, uint64_t part, bool pre) const; // audio thread
+    const float* keyBuffer(int32_t src, uint64_t part, bool pre, int32_t consumerTrack) const; // audio thread
     int32_t routeSlotFor(int32_t trackId, uint64_t part) const {
         return authoring_ ? authoring_->sidechainSlots.find(trackId, part) : -1;
     }
