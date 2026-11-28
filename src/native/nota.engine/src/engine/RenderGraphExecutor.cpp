@@ -663,12 +663,18 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
         }
     }
 
-    if (!ctx.offline && eng.hybrid_ && eng.hybrid_->beginRtActive()) {
+    if (!ctx.offline) prepareHybridLeaves(eng, g, ctx.frames, ctx.blockStart, ctx.capTrackId, ctx.recSrc, ctx.parallelOk);
+}
+
+void RenderGraphExecutor::prepareHybridLeaves(Engine& eng, Graph* g, int32_t frames, double blockStart,
+    int32_t captureTrack, int32_t recordSource, bool buffersReady) {
+    const size_t ntracks = g->tracks.size(), stride = static_cast<size_t>(frames) * 2;
+    if (eng.hybrid_ && eng.hybrid_->beginRtActive()) {
         int32_t liveCount = 0;
         int32_t antCount = 0;
         for (size_t li = 0; li < ntracks; ++li) {
             Engine::LeafWork& w = eng.rs_->leafWork[li];
-            const Track* tr = ctx.g->tracks[li].get();
+            const Track* tr = g->tracks[li].get();
             if (!tr || tr->type() == TrackType::Group || tr->type() == TrackType::Return) continue;
             if (!w.t || w.path == Engine::LeafPath::Skip) {
                 ++liveCount;
@@ -679,20 +685,22 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
                                     w.path == Engine::LeafPath::Frozen);
             const bool feedsKey = eng.trackFeedsRoute(w.t->id());
             bool feedsMidiKey = false;
-            for (const auto& other : ctx.g->tracks) {
+            for (const auto& other : g->tracks) {
                 if (other && other->hasMidiSource(w.t->id())) {
                     feedsMidiKey = true;
                     break;
                 }
             }
-            if (canAnt && eng.hybrid_->isTrackAnticipativeEligible(
-                              *ctx.g, *w.t, ctx.capTrackId, ctx.recSrc, w.keyNeeds, feedsKey || feedsMidiKey)) {
+            const bool incoming = g->mainAudio && g->mainAudio->nodes[li].incoming && !w.frozenActive;
+            const bool capturingPath = g->mainAudio && eng.rs_->mainCapture[li];
+            if (canAnt && !incoming && !capturingPath && eng.hybrid_->isTrackAnticipativeEligible(
+                              *g, *w.t, captureTrack, recordSource, w.keyNeeds, feedsKey || feedsMidiKey)) {
                 w.hybridEligible = true;
                 ++antCount;
-                if (ctx.parallelOk) {
+                if (buffersReady) {
                     float* base = eng.leafBase(li, stride);
                     bool dropTick = false;
-                    if (eng.hybrid_->tryConsumePreRendered(li, w.t->id(), ctx.blockStart, ctx.frames, base + stride,
+                    if (eng.hybrid_->tryConsumePreRendered(li, w.t->id(), blockStart, frames, base + stride,
                             dropTick)) {
                         w.hybridServed = true;
                         w.preRendered = true;
@@ -707,7 +715,12 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
                 }
             } else {
                 ++liveCount;
-                eng.hybrid_->reclaimOwnershipRt(li, w.t->id());
+                if (!eng.hybrid_->reclaimOwnershipRt(li, w.t->id()) && buffersReady) {
+                    // Never run a live processor concurrently with an in-flight
+                    // anticipative chunk. Reclaim is nonblocking on the callback.
+                    w.hybridDropTick = true; w.preRendered = true; w.eligible = false;
+                    std::fill_n(eng.leafBase(li, stride), stride * 2, 0.0f);
+                }
             }
         }
         eng.hybrid_->setTrackCountsRt(liveCount, antCount);
@@ -1468,12 +1481,7 @@ void RenderGraphExecutor::mixGraph(Engine& eng, Graph* g, float* out, int32_t fr
     }
 
     const double srLaw = eng.transport_.sampleRate() > 0 ? eng.transport_.sampleRate() : 44100.0;
-    if (eng.hybrid_ && eng.deviceBlock_) {
-        const bool hybridPool = eng.pool_ && eng.pool_->workerCount() > 0;
-        eng.hybrid_->beginRtBlock(g, blockStart, frames, spb, srLaw,
-            playing && eng.arrangementActive_.load(std::memory_order_relaxed) && !eng.countInActive_,
-            eng.transport_.isLooping(), eng.transport_.loopStartSamples(), eng.transport_.loopEndSamples(), hybridPool);
-    }
+    beginHybridSegment(eng, g, frames, blockStart, spb, srLaw, playing);
     if (spb > 0.0) {
         if (g->hasAutomation) eng.applyAutomation(g, blockStart / spb, (blockStart + frames) / spb);
         if (g->hasModulators || g->hasCvLinks) {
@@ -1520,4 +1528,13 @@ void RenderGraphExecutor::mixGraph(Engine& eng, Graph* g, float* out, int32_t fr
     finalizeMixBlock(ctx);
 }
 
+void RenderGraphExecutor::beginHybridSegment(Engine& eng, Graph* g, int32_t frames, double blockStart,
+    double spb, double sampleRate, bool playing) {
+    if (eng.hybrid_ && eng.deviceBlock_) {
+        const bool hybridPool = eng.pool_ && eng.pool_->workerCount() > 0;
+        eng.hybrid_->beginRtBlock(g, blockStart, frames, spb, sampleRate,
+            playing && eng.arrangementActive_.load(std::memory_order_relaxed) && !eng.countInActive_,
+            eng.transport_.isLooping(), eng.transport_.loopStartSamples(), eng.transport_.loopEndSamples(), hybridPool);
+    }
+}
 } // namespace nota

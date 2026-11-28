@@ -3533,6 +3533,7 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
         const double srLaw = transport_.sampleRate() > 0 ? transport_.sampleRate() : 44100.0;
         const float panLawStep = static_cast<float>(1.0 / (0.010 * srLaw));
         const float stereoA = cachedStereoBlockStep(frames, srLaw); // Stereo Map averages (specs/008)
+        RenderGraphExecutor::beginHybridSegment(*this, g, frames, blockStart, spb, srLaw, playing);
 
         // Automation (M9): read-mode block-rate eval — write each active lane's
         // value into its target atomic before the mix reads it. Always runs (also
@@ -3877,6 +3878,7 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
                 rs_->leafWork[i].keyNeeds = leafKeyNeeds(*g->tracks[i], rs_->leafWork[i]);
             }
             const bool offline = !deviceBlock_;
+            if (!offline) RenderGraphExecutor::prepareHybridLeaves(*this, g, frames, blockStart, capTrackId, recSrc, parallelOk);
             int totalJobs = 0, completedJobs = 0;
             int64_t poolPhaseNs = 0;
             for (size_t i = 0; i < ntracks; ++i) {
@@ -3886,7 +3888,8 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
                 const int gi = group ? slotOf(t.id()) : -1;
                 const bool muted = group ? gi < 0 || grpFeedMute[gi] : t.mute() && !(cueOn && t.cue());
                 w.preRendered = bus ? !muted : w.path != LeafPath::Skip; // active for this immutable segment
-                w.eligible = w.preRendered && parallelOk && !w.capturing && RenderGraphExecutor::canProcessTrackParallel(t);
+                w.eligible = w.preRendered && parallelOk && !w.capturing && !w.hybridServed && !w.hybridDropTick
+                    && RenderGraphExecutor::canProcessTrackParallel(t);
                 if (w.eligible) ++totalJobs;
             }
             const auto parallel = RenderGraphExecutor::beginParallelSegment(*this, frames, srLaw, totalJobs, offline);
@@ -3961,7 +3964,7 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
                     for (size_t i = 0; i < readyCount; ++i) {
                         const size_t li = rs_->mainReady[i];
                         const auto& w = rs_->leafWork[li];
-                        if (w.preRendered && !w.eligible) renderMainNode(li, pool_->workerCount());
+                        if (w.preRendered && !w.eligible && !w.hybridServed && !w.hybridDropTick) renderMainNode(li, pool_->workerCount());
                     }
                 }
                 // Only this serial pass writes merge destinations, route taps, Cue,
@@ -3997,6 +4000,8 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
                     const bool tapMuted = bus ? (group ? grpMuteE[gi] : t.mute()) : w.postTapMuted;
                     if (routeSlot >= 0 && !(bus && tapMuted))
                         simd_audio::addStereoScaled(routeBusPreNext_[routeSlot].data(), pre, 1.0f, 1.0f, frames);
+                    if (!offline && w.hybridEligible && !w.hybridServed && !w.hybridDropTick && hybrid_)
+                        hybrid_->handoffToWorkerAfterRtBlock(li, t.id(), blockStart + frames);
                     if (!bus && w.capturing) {
                         int64_t c = freezeCursor_;
                         for (int32_t f = 0; f < frames && c < freezeCapFrames_; ++f, ++c) {

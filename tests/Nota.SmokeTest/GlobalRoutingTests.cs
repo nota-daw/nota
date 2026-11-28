@@ -97,6 +97,7 @@ internal static class GlobalRoutingTests
         foreach (var result in AudioRendering()) yield return result;
         foreach (var result in MainRoutingParallelTests.Run()) yield return result;
         foreach (var result in RoutingFreezeTests.Run()) yield return result;
+        foreach (var result in MainRoutingHybridTests.Run()) yield return result;
         using var identities = new NotaEngine();
         int original = identities.AddAudioTrack();
         ulong trackIdentity = identities.RoutingObjectId(original, -1, -1, 4, -1);

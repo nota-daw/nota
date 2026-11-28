@@ -311,7 +311,10 @@ bool HybridBufferController::beginRtBlock(const Graph* g, double blockStart, int
 bool HybridBufferController::isRtBlockWorkerServed(size_t li, int32_t trackId) const noexcept {
     if (!rtBlockActive_.load(std::memory_order_relaxed) || li >= slots_.size()) return false;
     const TrackSlot& sl = *slots_[li];
-    return sl.trackId == trackId && sl.blockServed.load(std::memory_order_acquire);
+    // A reclaimed worker can still be finishing its current chunk. Do not step
+    // the same MIDI processors on RT until it has released their shared state.
+    return sl.trackId == trackId && (sl.blockServed.load(std::memory_order_acquire)
+        || sl.workerBusy.load(std::memory_order_acquire));
 }
 
 bool HybridBufferController::tryConsumePreRendered(
@@ -323,6 +326,9 @@ bool HybridBufferController::tryConsumePreRendered(
     if (sl.trackId != trackId) return false;
     const uint64_t curEpoch = epoch_.load(std::memory_order_acquire);
     if (sl.owner.load(std::memory_order_acquire) != static_cast<uint8_t>(Owner::Worker)) {
+        // Reclaim only changes ownership; a previous worker chunk may still be
+        // running. Keep dropping rather than entering its DSP concurrently.
+        outDropTick = sl.workerBusy.load(std::memory_order_acquire);
         return false;
     }
 

@@ -472,6 +472,12 @@ if (args.Length >= 1 && args[0] == "--engine-integration")
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Length >= 1 && args[0] == "--main-hybrid")
+{
+    foreach (var (ok, label) in MainRoutingHybridTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "MAIN HYBRID PASSED" : $"MAIN HYBRID FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 if (args.Length >= 1 && args[0] == "--routing-freeze")
 {
     foreach (var (ok, label) in RoutingFreezeTests.Run()) Check(ok, label);

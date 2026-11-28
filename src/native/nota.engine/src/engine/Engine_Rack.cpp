@@ -1189,6 +1189,7 @@ void Engine::rackChainInstrumentParamSet(int32_t t, int32_t di, int32_t c, int32
     auto* r = rackCoreAt(t, di);
     Instrument* inst = r ? r->chainInstrument(c) : nullptr;
     if (!inst) return;
+    if (hybrid_) hybrid_->invalidate(true);
     inst->pluginParamSet(p, v);
     routeNestedCvBaseEdit(t, di, c, -1, p, v);   // a grouped, CV-linked instrument (specs/044)
 }
@@ -1491,19 +1492,24 @@ void Engine::rackChainDeviceParamSet(int32_t t, int32_t di, int32_t c, int32_t d
         setLatencyConfigurationParam(*dev, p, v);
         return;
     }
+    if (hybrid_) hybrid_->invalidate(true);
     dev->setParam(p, v);
     routeNestedCvBaseEdit(t, di, c, d, p, v);   // a grouped, CV-linked device (specs/044)
 }
 void Engine::rackChainMidiParamSet(int32_t t, int32_t di, int32_t c, int32_t i, int32_t p, float v) {
     MidiDevice* m = rackChainMidiAt(t, di, c, i);
     if (!m) return;
+    if (hybrid_) hybrid_->invalidate(true);
     m->setParam(p, v);
     routeNestedCvBaseEdit(t, di, c, RackCore::midiTarget(i), p, v);
 }
 void Engine::rackSetChainDeviceBypassed(int32_t t, int32_t di, int32_t c, int32_t d, bool b) {
     auto* r = rackCoreAt(t, di);
     Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
-    if (dev) dev->setBypassed(b);
+    if (dev) {
+        if (hybrid_) hybrid_->invalidate(true);
+        dev->setBypassed(b);
+    }
 }
 bool Engine::rackChainDeviceBypassed(int32_t t, int32_t di, int32_t c, int32_t d) const {
     auto* r = rackCoreAt(t, di);
