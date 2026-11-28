@@ -2565,12 +2565,20 @@ void Engine::mixAudioClip(
                 dst[(dstOff + j) * 2] += l * g;
                 dst[(dstOff + j) * 2 + 1] += r * g;
             }
-            for (int32_t j = head; j < tail; ++j) {
-                const int64_t ci = reverseRead ? wc.frames - 1 - (cacheBase + j) : cacheBase + j;
-                if (ci < 0 || ci >= wc.frames) continue;
-                const float l = csamp[ci * 2], r = csamp[ci * 2 + 1];
-                dst[(dstOff + j) * 2] += l * g;
-                dst[(dstOff + j) * 2 + 1] += r * g;
+            const int32_t bodyEnd = static_cast<int32_t>(std::min<int64_t>(tail, wc.frames - cacheBase));
+            if (head < bodyEnd) {
+                // Clamp once after rounding the overlap to frames. The
+                // sustain body then needs no per-frame bounds checks.
+                const auto mixBody = [&]<int stride>(const float* source) {
+                    float* output = dst + (dstOff + head) * 2;
+                    for (int32_t j = 0; j < bodyEnd - head; ++j) {
+                        output[j * 2] += source[j * stride] * g;
+                        output[j * 2 + 1] += source[j * stride + 1] * g;
+                    }
+                };
+                const int64_t first = cacheBase + head;
+                if (reverseRead) mixBody.operator()<-2>(csamp + (wc.frames - 1 - first) * 2);
+                else mixBody.operator()<2>(csamp + first * 2);
             }
             for (int32_t j = tail; j < segLen; ++j) {
                 const int64_t ci = reverseRead ? wc.frames - 1 - (cacheBase + j) : cacheBase + j;

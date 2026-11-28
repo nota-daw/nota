@@ -2337,6 +2337,8 @@ class Engine {
     double roundedTakeBeats(double beats) const;
     double audioClipBeats(const AudioClip& c) const;
     void syncSessionAudioSlot(Track& t, int32_t clipIndex) const;
+    bool splitRetainedAudioClip(Track& track, int32_t clipIndex, const AudioClip& source,
+        double atBeat, double sampleRate);
     // Mix one audio clip (warp cache / resampled source, envelopes, ADSR, edge fades) into
     // `dst` for the block at blockStart samples on the clip's timeline. Adds; never clears.
     // Mapped = on the tempo map's clock (blockStart is the elapsed-sample clock). The
