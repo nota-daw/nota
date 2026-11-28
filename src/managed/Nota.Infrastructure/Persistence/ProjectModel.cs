@@ -84,6 +84,10 @@ public sealed class MasterDto
     /// <summary>Master pan (specs/099), −1..1; null = centre (and older files).</summary>
     public float? Pan { get; set; }
 
+    /// <summary>Master-owned CV sources and links (v37); absent in older projects.</summary>
+    public List<ModulatorDto>? Modulators { get; set; }
+    public List<CvLinkDto>? CvLinks { get; set; }
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
@@ -247,7 +251,7 @@ public sealed class CvLinkDto
     public int SourceDevice { get; set; } = -1;     // param source: device/param on the owner track
     public int SourceParam { get; set; } = -1;
     public int TargetKind { get; set; }             // 0 device, 1 instrument, 2 MIDI-FX
-    /// <summary>Target track as a doc-list index (survives id reassignment); -1 = the modulator's own track.</summary>
+    /// <summary>Target track as a doc-list index (survives id reassignment); -1 = own track, -2 = Master (v37).</summary>
     public int TargetTrack { get; set; } = -1;
     public int Device { get; set; } = -1;
     public int Param { get; set; } = -1;

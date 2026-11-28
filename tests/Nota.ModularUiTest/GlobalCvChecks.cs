@@ -171,6 +171,23 @@ static class GlobalCvChecks
         check(e.CvLinkCount(owner) == 2 && e.CvLinkTargetKind(owner, 1) == 2 && e.CvLinkDevice(owner, 1) == midi
             && e.Undo() && !e.CanUndo,
             "a Global CV picker addresses a top-level MIDI effect separately from its instrument");
+        int master = e.MasterTrackId, masterFx = e.AddBuiltinDevice(master, 4), masterMod = e.ModulatorAdd(master, 0);
+        Refresh(); e.ClearUndoHistory();
+        Drag(Mod(lfo), "cv", Node(master, GlobalNodeKind.AudioEffect, masterFx)); Pick(e.DeviceParamName(master, masterFx, 0));
+        check(e.CvLinkCount(owner) == 2 && e.CvLinkTargetTrack(owner, 1) == master
+            && e.Undo() && !e.CanUndo,
+            "a real Global pointer patch reaches a Master parameter in one undo step");
+        Refresh(); e.ClearUndoHistory();
+        Drag(Node(master, GlobalNodeKind.Modulator, masterMod), "cv", Fx(first)); Pick(e.DeviceParamName(target, first, 0));
+        check(e.CvLinkCount(master) == 1 && e.CvLinkTargetTrack(master, 0) == target
+            && e.Undo() && !e.CanUndo,
+            "Master-owned modulator output dots can start CV patches without exposing a Master audio feedback output");
+        Refresh(); e.ClearUndoHistory();
+        view.ExposeGlobalCvParameter(Node(master, GlobalNodeKind.AudioEffect, masterFx).Global!, 0);
+        Drag(Node(master, GlobalNodeKind.AudioEffect, masterFx), "param:0", Fx(first)); Pick(e.DeviceParamName(target, first, 0));
+        check(e.CvLinkCount(master) == 1 && e.CvLinkSourceKind(master, 0) == 1 && e.CvLinkSourceDevice(master, 0) == masterFx
+            && e.Undo() && !e.CanUndo,
+            "an exposed Master effect parameter patches an ordinary target with native undo");
         Refresh(); inspector = Inspect(Cable(secondId));
         if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } directory)
         { using var frame = window.CaptureRenderedFrame(); frame?.Save(Path.Combine(directory, "cv-inspector.png")); }

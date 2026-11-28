@@ -43,7 +43,7 @@ public sealed partial class ModularView
 
     internal bool ExposeGlobalCvParameter(GlobalNode node, int parameter)
     {
-        if (node.Address.Kind != GlobalNodeKind.AudioEffect || node.Address.Track == _engine.MasterTrackId
+        if (node.Address.Kind != GlobalNodeKind.AudioEffect
             || !IsGlobalCvParameter(node, parameter)) return false;
         if (!_globalExposedCv.TryGetValue(node.Key, out var parameters)) _globalExposedCv[node.Key] = parameters = new();
         if (parameters.Add(parameter)) Rebuild();
@@ -52,7 +52,7 @@ public sealed partial class ModularView
 
     private bool IsGlobalCvTarget(GlobalNode from, GlobalPort? output, GlobalNode target)
         => output is { Output: true, Signal: PortKind.Cv, Purpose: GlobalRouteKind.Cv }
-            && target.Address.Track != _engine.MasterTrackId && (target.Address.Kind is GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect
+            && (target.Address.Kind is GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect
                 || from.Address.Kind == GlobalNodeKind.Modulator && target.Address.Kind == GlobalNodeKind.Modulator
                     && from.Address.Track == target.Address.Track && from.Address.Slot != target.Address.Slot
                     && target.Ports.Any(p => !p.Output && p.Signal == PortKind.Cv));
@@ -127,7 +127,7 @@ public sealed partial class ModularView
         var entries = new List<ParamPickerEntry>();
         foreach (var node in onlyTarget is null ? GlobalProjection().Nodes : new[] { onlyTarget }.AsEnumerable())
         {
-            if (node.Address.Track == _engine.MasterTrackId || node.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) continue;
+            if (node.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) continue;
             var access = new GlobalDeviceAccess(_engine, node); var seen = ParamPickerModel.NewSeen(); bool headed = false;
             string group = node.Owner + " / " + node.Title;
             for (int p = 0; p < access.Count; ++p)

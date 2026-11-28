@@ -227,7 +227,7 @@ static bool sameCvSource(const CvLink& a, const CvLink& b) {
 
 bool Engine::buildRoutingCv(int32_t owner, const NotaCvRoute& r, CvLink& result) const {
     auto source = findTrackAuthoring(owner), target = findTrackAuthoring(r.target_track < 0 ? owner : r.target_track);
-    if (owner == kMasterTrackId || r.target_track == kMasterTrackId || !source || !target || (r.source_kind != 0 && r.source_kind != 1) || r.target_kind < 0 || r.target_kind > 2
+    if (!source || !target || (r.source_kind != 0 && r.source_kind != 1) || r.target_kind < 0 || r.target_kind > 2
         || r.source_chain < -1 || r.target_chain < -1 || !std::isfinite(r.depth) || r.depth < -1 || r.depth > 1
         || r.mode < 0 || r.mode > 2) return false;
     auto path = [&](const Track& track, int host, int chain, uint64_t& uid, uint64_t& outer) {
@@ -270,7 +270,7 @@ bool Engine::buildRoutingCv(int32_t owner, const NotaCvRoute& r, CvLink& result)
         result.targetChainUid, result.targetSlot, result.targetOuterUid);
     // A second source uses the target's established centre, not its current
     // modulated atomic value. Each owner stores self as -1, normalize for comparison.
-    for (const auto& track : authoring_->tracks) for (const auto& existing : track->cvLinks) {
+    for (const auto& track : authoring_->allTracks()) for (const auto& existing : track->cvLinks) {
         auto normalized = existing;
         normalized.targetTrack = (existing.targetTrack < 0 ? track->id() : existing.targetTrack) == owner ? -1
             : (existing.targetTrack < 0 ? track->id() : existing.targetTrack);
@@ -313,7 +313,7 @@ void Engine::restoreRemovedCvTargets(const Graph& next) {
         for (const auto& t : next.tracks) if (t->id() == id) return t.get();
         return id == kMasterTrackId ? next.masterTrack.get() : nullptr;
     };
-    for (const auto& owner : authoring_->tracks) for (const auto& link : owner->cvLinks) {
+    for (const auto& owner : authoring_->allTracks()) for (const auto& link : owner->cvLinks) {
         const auto* newOwner = trackIn(owner->id());
         const CvLink* retained = nullptr;
         if (newOwner) for (const auto& candidate : newOwner->cvLinks)
@@ -568,7 +568,7 @@ bool Engine::paramModulated(int32_t targetKind, int32_t trackId, int32_t device,
     if (!authoring_) return false;
     // Modulated if any track's link targets (kind, trackId, device, param) — including
     // cross-track links owned by another track.
-    for (auto& op : authoring_->tracks) {
+    for (auto& op : authoring_->allTracks()) {
         const int32_t owner = op->id();
         for (auto& l : op->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? owner : l.targetTrack;
@@ -583,7 +583,7 @@ bool Engine::paramModulated(int32_t targetKind, int32_t trackId, int32_t device,
 // modulation each block). Called from the param setters; returns nothing.
 void Engine::routeCvBaseEdit(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float value) {
     if (!authoring_) return;
-    for (auto& op : authoring_->tracks) {
+    for (auto& op : authoring_->allTracks()) {
         const int32_t owner = op->id();
         for (auto& l : op->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? owner : l.targetTrack;
@@ -598,7 +598,7 @@ void Engine::routeNestedCvBaseEdit(int32_t trackId, int32_t rack, int32_t chain,
     const auto* r = rackCoreAt(trackId, rack);
     const uint64_t uid = r ? r->chainBaseUid(chain) : 0;
     if (!uid) return;
-    for (auto& op : authoring_->tracks) {
+    for (auto& op : authoring_->allTracks()) {
         const int32_t owner = op->id();
         for (auto& l : op->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? owner : l.targetTrack;
@@ -611,7 +611,7 @@ void Engine::routeNestedCvBaseEdit(int32_t trackId, int32_t rack, int32_t chain,
 
 bool Engine::cvBaseValue(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float& out) const {
     if (!authoring_) return false;
-    for (auto& op : authoring_->tracks) {
+    for (auto& op : authoring_->allTracks()) {
         const int32_t owner = op->id();
         for (auto& l : op->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? owner : l.targetTrack;
@@ -644,7 +644,7 @@ void Engine::remapCvLinksAfterDeviceChange(int32_t track, int32_t removedIndex, 
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *authoring_);
     g->tracks.reserve(authoring_->tracks.size());
-    for (auto& ot : authoring_->tracks) {
+    for (auto& ot : authoring_->allTracks()) {
         const bool ownerIsEdited = ot->id() == track;
         bool needs = false;
         for (auto& l : ot->cvLinks) {
@@ -656,7 +656,7 @@ void Engine::remapCvLinksAfterDeviceChange(int32_t track, int32_t removedIndex, 
             }
         }
         if (!needs) {
-            g->tracks.push_back(ot);
+            if (ot->id() == kMasterTrackId) g->masterTrack = ot; else g->tracks.push_back(ot);
             continue;
         }
         auto nt = cloneTrack(*ot);
@@ -695,7 +695,7 @@ void Engine::remapCvLinksAfterDeviceChange(int32_t track, int32_t removedIndex, 
         }
         nt->cvLinks = std::move(kept);
         anyChange = true;
-        g->tracks.push_back(nt);
+        if (nt->id() == kMasterTrackId) g->masterTrack = nt; else g->tracks.push_back(nt);
     }
     if (anyChange) publishRaw(std::move(g)); // no extra undo step: part of the device edit
 }
@@ -703,7 +703,7 @@ void Engine::remapCvLinksAfterDeviceChange(int32_t track, int32_t removedIndex, 
 // ---- block-rate apply / restore (audio thread, called from mixGraph) -------
 
 void Engine::applyModulation(Graph* g, double beat, double timeSec) {
-    for (auto& tptr : g->tracks) {
+    for (auto& tptr : g->allTracks()) {
         Track& t = *tptr;
         if (t.cvLinks.empty()) continue;
         for (auto& link : t.cvLinks) {
@@ -731,7 +731,7 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
             Track* tgt = &t;
             if (link.targetTrack >= 0) {
                 tgt = nullptr;
-                for (auto& op : g->tracks)
+                for (auto& op : g->allTracks())
                     if (op->id() == link.targetTrack) {
                         tgt = op.get();
                         break;
@@ -766,7 +766,7 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
 }
 
 void Engine::updateModulators(Graph* g, double beat, double timeSec, double dt) {
-    for (auto& tptr : g->tracks) {
+    for (auto& tptr : g->allTracks()) {
         Track& t = *tptr;
         // Stateful sources first (env / MIDI / ADSR smooth into envValue).
         for (auto& m : t.modulators) {

@@ -18,6 +18,7 @@
 #include "SidechainRouting.h"
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace nota {
@@ -71,6 +72,25 @@ struct Graph {
     // so it stays out of the arrangement/mixer track lists. The render runs the full mix
     // through its device chain before the master fader.
     std::shared_ptr<Track> masterTrack;
+    // Modulation can be owned by or target the Master, which deliberately stays out
+    // of the arrangement's track list. Traverse both without temporary storage on RT.
+    template <bool Const> struct AllTracks {
+        using G = std::conditional_t<Const, const Graph, Graph>;
+        G& graph;
+        struct Iterator {
+            G* graph;
+            size_t index;
+            decltype(auto) operator*() const {
+                return index < graph->tracks.size() ? (graph->tracks[index]) : (graph->masterTrack);
+            }
+            Iterator& operator++() { ++index; return *this; }
+            bool operator==(const Iterator&) const = default;
+        };
+        Iterator begin() const { return {&graph, 0}; }
+        Iterator end() const { return {&graph, graph.tracks.size() + (graph.masterTrack ? 1 : 0)}; }
+    };
+    AllTracks<false> allTracks() { return {*this}; }
+    AllTracks<true> allTracks() const { return {*this}; }
     // Project pan law (specs/006). In the snapshot so undo/redo restore it; Balance is the
     // engine default (and every project before format v21).
     PanLaw panLaw = PanLaw::Balance;

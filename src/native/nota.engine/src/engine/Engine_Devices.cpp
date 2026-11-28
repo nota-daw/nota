@@ -1058,7 +1058,7 @@ int32_t Engine::transferDevice(int32_t srcId, int32_t family, int32_t index, int
     // A link to the moved device stays behind: CV links that target it or read it.
     if (!keepSource && !inst) {
         const auto tk = static_cast<int32_t>(midi ? CvTargetKind::MidiFx : CvTargetKind::Device);
-        for (auto& ot : authoring_->tracks)
+        for (auto& ot : authoring_->allTracks())
             for (auto& l : ot->cvLinks) {
                 const int32_t tgt = l.targetTrack < 0 ? ot->id() : l.targetTrack;
                 if ((tgt == srcId && l.targetKind == tk && l.targetDevice == index)

@@ -24,8 +24,9 @@ public sealed partial class ModularView
         && _engine.RoutingObjectId(node.Address.Track, -1, -1, 4, -1) == node.TrackId;
 
     private bool CanStartGlobalMain(GNode node, int output)
-        => node.Global is { Missing: false } g && g.Address.Track != _engine.MasterTrackId
+        => node.Global is { Missing: false } g
             && g.Ports.Where(p => p.Output).ElementAtOrDefault(output) is { } port
+            && (g.Address.Track != _engine.MasterTrackId || port is { Signal: PortKind.Cv, Purpose: GlobalRouteKind.Cv })
             && (port is { Signal: PortKind.Cv, Purpose: GlobalRouteKind.Cv }
                 || port is { Signal: PortKind.Midi, Purpose: GlobalRouteKind.Midi }
                 || port is { Signal: PortKind.Audio, Purpose: GlobalRouteKind.Sidechain }

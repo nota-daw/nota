@@ -47,7 +47,7 @@ public sealed class ProjectService
     /// v35 (specs/103) adds FollowBypass on Session slots.
     /// v36 (specs/115) adds MidiInputs on tracks, ExternalMidi on instruments and the project's
     /// MidiOutputRoles.
-    /// v37 (#1110) adds independent MainOutput and internal MidiFromTracks lists.
+    /// v37 (#1110) adds independent MainOutput, internal MidiFromTracks lists and Master CV routing.
     public const int CurrentFormatVersion = 37;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
@@ -387,62 +387,10 @@ public sealed class ProjectService
             // Automation lanes (M9-A4; plugin-param lanes carry a stable id, M9-B4).
             t.Automation.AddRange(CaptureLanes(engine, ti.Id));
 
-            // CV modulation (Phase 3): LFO sources + links to device params.
-            int modCount = engine.ModulatorCount(ti.Id);
-            for (int m = 0; m < modCount; m++)
-            {
-                int id = engine.ModulatorIdAt(ti.Id, m);
-                t.Modulators.Add(new ModulatorDto
-                {
-                    Id = id,
-                    Kind = engine.ModulatorKind(ti.Id, id),
-                    Waveform = (int)engine.ModulatorGet(ti.Id, id, 0),
-                    TempoSync = engine.ModulatorGet(ti.Id, id, 1) > 0.5f,
-                    RateHz = engine.ModulatorGet(ti.Id, id, 2),
-                    RateSyncBeats = engine.ModulatorGet(ti.Id, id, 3),
-                    Depth = engine.ModulatorGet(ti.Id, id, 4),
-                    Phase = engine.ModulatorGet(ti.Id, id, 5),
-                    Attack = engine.ModulatorGet(ti.Id, id, 6),
-                    Release = engine.ModulatorGet(ti.Id, id, 7),
-                    Decay = engine.ModulatorGet(ti.Id, id, 8),
-                    Sustain = engine.ModulatorGet(ti.Id, id, 9),
-                    InputA = (int)engine.ModulatorGet(ti.Id, id, 10),
-                    InputB = (int)engine.ModulatorGet(ti.Id, id, 11),
-                    MathOffset = engine.ModulatorGet(ti.Id, id, 12),
-                    ScopeWindowMs = engine.ModulatorGet(ti.Id, id, 13),
-                    ScopeSync = engine.ModulatorGet(ti.Id, id, 14) > 0.5f,
-                    ScopeWindowBeats = engine.ModulatorGet(ti.Id, id, 15),
-                    ScopeZoom = (int)engine.ModulatorGet(ti.Id, id, 16),
-                    ScopeTrigger = (int)engine.ModulatorGet(ti.Id, id, 17),
-                    ScopeHeight = engine.ModulatorGet(ti.Id, id, 18),
-                });
-            }
-            int cvCount = engine.CvLinkCount(ti.Id);
-            for (int c = 0; c < cvCount; c++)
-            {
-                int tgtId = engine.CvLinkTargetTrack(ti.Id, c);   // -1 = self
-                var path = engine.CvLinkPath(ti.Id, c);
-                t.CvLinks.Add(new CvLinkDto
-                {
-                    SourceChain = path.SourceChain >= 0 ? path.SourceChain : null,
-                    SourceSlot = path.SourceChain >= 0 ? path.SourceSlot : null,
-                    TargetChain = path.TargetChain >= 0 ? path.TargetChain : null,
-                    TargetSlot = path.TargetChain >= 0 ? path.TargetSlot : null,
-                    Source = engine.CvLinkSource(ti.Id, c),
-                    SourceKind = engine.CvLinkSourceKind(ti.Id, c),
-                    SourceDevice = engine.CvLinkSourceDevice(ti.Id, c),
-                    SourceParam = engine.CvLinkSourceParam(ti.Id, c),
-                    TargetKind = engine.CvLinkTargetKind(ti.Id, c),
-                    TargetTrack = tgtId >= 0 && idToIndex.TryGetValue(tgtId, out var tix) ? tix : -1,
-                    Device = engine.CvLinkDevice(ti.Id, c),
-                    Param = engine.CvLinkParam(ti.Id, c),
-                    Depth = engine.CvLinkDepth(ti.Id, c),
-                    Mode = engine.CvLinkMode(ti.Id, c),
-                    Base = engine.CvLinkBase(ti.Id, c),
-                });
-            }
-
+            CaptureCv(engine, ti.Id, idToIndex, out var modulators, out var cvLinks);
+            t.Modulators = modulators; t.CvLinks = cvLinks;
             SaveNestedLinks(engine, ti.Id, t, idToIndex);
+
             doc.Tracks.Add(t);
         }
 
@@ -452,11 +400,14 @@ public sealed class ProjectService
 
         // Master effect chain + its name/colour.
         int masterId = engine.MasterTrackId;
+        CaptureCv(engine, masterId, idToIndex, out var masterMods, out var masterCv);
         doc.Master = new MasterDto
         {
             Name = engine.GetTrackName(masterId) is { Length: > 0 } mName ? mName : null,
             ColorIndex = engine.GetTrackColorIndex(masterId),
             Devices = CaptureDevices(engine, masterId, doc, idToIndex, warnings, "Master"),
+            Modulators = masterMods.Count > 0 ? masterMods : null,
+            CvLinks = masterCv.Count > 0 ? masterCv : null,
             NestedSidechains = NestedLinks(engine, masterId, idToIndex).Item1,   // keys inside the master's racks
             Automation = CaptureLanes(engine, masterId) is { Count: > 0 } masterLanes ? masterLanes : null,
             Pan = engine.MasterPan is var mPan && mPan != 0f ? mPan : null,
@@ -465,7 +416,117 @@ public sealed class ProjectService
         return doc;
     }
 
-    // A track's (or the master's) automation lanes, as saved (M9-A4; plug-in lanes by stable id).
+    // CV sources are owned identically by ordinary tracks and the Master.
+    private static void RestoreCvSources(IAudioEngine engine, int id, List<ModulatorDto> modulators,
+        List<CvLinkDto> links, List<(int owner, CvLinkDto dto, int modId)> cvLinkDeferred, List<string> warnings)
+    {
+        var modIdMap = new Dictionary<int, int>();
+        foreach (var m in modulators)
+        {
+            int newId = engine.ModulatorAdd(id, m.Kind);
+            if (newId < 0) { warnings.Add("Couldn't recreate a modulator."); continue; }
+            modIdMap[m.Id] = newId;
+            engine.ModulatorSet(id, newId, 0, m.Waveform);
+            engine.ModulatorSet(id, newId, 1, m.TempoSync ? 1f : 0f);
+            engine.ModulatorSet(id, newId, 2, m.RateHz);
+            engine.ModulatorSet(id, newId, 3, m.RateSyncBeats);
+            engine.ModulatorSet(id, newId, 4, m.Depth);
+            engine.ModulatorSet(id, newId, 5, m.Phase);
+            engine.ModulatorSet(id, newId, 6, m.Attack);
+            engine.ModulatorSet(id, newId, 7, m.Release);
+            engine.ModulatorSet(id, newId, 8, m.Decay);
+            engine.ModulatorSet(id, newId, 9, m.Sustain);
+            if (m.Kind == 6)   // Scope view settings (specs/047)
+            {
+                engine.ModulatorSet(id, newId, 13, m.ScopeWindowMs);
+                engine.ModulatorSet(id, newId, 14, m.ScopeSync ? 1f : 0f);
+                engine.ModulatorSet(id, newId, 15, m.ScopeWindowBeats);
+                engine.ModulatorSet(id, newId, 16, m.ScopeZoom);
+                engine.ModulatorSet(id, newId, 17, m.ScopeTrigger);
+                engine.ModulatorSet(id, newId, 18, m.ScopeHeight);
+            }
+        }
+        // Math/Scope inputs reference other modulators by id → remap after all exist.
+        foreach (var m in modulators)
+        {
+            if (m.Kind == 5 && modIdMap.TryGetValue(m.Id, out int mathId))
+            {
+                engine.ModulatorSet(id, mathId, 10, modIdMap.TryGetValue(m.InputA, out var ia) ? ia : -1);
+                engine.ModulatorSet(id, mathId, 11, modIdMap.TryGetValue(m.InputB, out var ib) ? ib : -1);
+                engine.ModulatorSet(id, mathId, 12, m.MathOffset);
+            }
+            else if (m.Kind == 6 && modIdMap.TryGetValue(m.Id, out int scopeId))
+                engine.ModulatorSet(id, scopeId, 10, modIdMap.TryGetValue(m.InputA, out var sa) ? sa : -1);
+        }
+        // Links are deferred: a cross-track target may be a track created later. Param
+        // sources need no modulator; modulator sources remap the saved id.
+        foreach (var l in links)
+            if (l.SourceKind == 1) cvLinkDeferred.Add((id, l, -1));
+            else if (modIdMap.TryGetValue(l.Source, out int src)) cvLinkDeferred.Add((id, l, src));
+    }
+
+
+    private static void CaptureCv(IAudioEngine engine, int owner, Dictionary<int, int> idToIndex,
+        out List<ModulatorDto> modulators, out List<CvLinkDto> links)
+    {
+        modulators = new(); links = new();
+        int modCount = engine.ModulatorCount(owner);
+        for (int m = 0; m < modCount; m++)
+        {
+            int id = engine.ModulatorIdAt(owner, m);
+            modulators.Add(new ModulatorDto
+            {
+                Id = id,
+                Kind = engine.ModulatorKind(owner, id),
+                Waveform = (int)engine.ModulatorGet(owner, id, 0),
+                TempoSync = engine.ModulatorGet(owner, id, 1) > 0.5f,
+                RateHz = engine.ModulatorGet(owner, id, 2),
+                RateSyncBeats = engine.ModulatorGet(owner, id, 3),
+                Depth = engine.ModulatorGet(owner, id, 4),
+                Phase = engine.ModulatorGet(owner, id, 5),
+                Attack = engine.ModulatorGet(owner, id, 6),
+                Release = engine.ModulatorGet(owner, id, 7),
+                Decay = engine.ModulatorGet(owner, id, 8),
+                Sustain = engine.ModulatorGet(owner, id, 9),
+                InputA = (int)engine.ModulatorGet(owner, id, 10),
+                InputB = (int)engine.ModulatorGet(owner, id, 11),
+                MathOffset = engine.ModulatorGet(owner, id, 12),
+                ScopeWindowMs = engine.ModulatorGet(owner, id, 13),
+                ScopeSync = engine.ModulatorGet(owner, id, 14) > 0.5f,
+                ScopeWindowBeats = engine.ModulatorGet(owner, id, 15),
+                ScopeZoom = (int)engine.ModulatorGet(owner, id, 16),
+                ScopeTrigger = (int)engine.ModulatorGet(owner, id, 17),
+                ScopeHeight = engine.ModulatorGet(owner, id, 18),
+            });
+        }
+        int cvCount = engine.CvLinkCount(owner);
+        for (int c = 0; c < cvCount; c++)
+        {
+            int tgtId = engine.CvLinkTargetTrack(owner, c);   // -1 = self
+            var path = engine.CvLinkPath(owner, c);
+            links.Add(new CvLinkDto
+            {
+                SourceChain = path.SourceChain >= 0 ? path.SourceChain : null,
+                SourceSlot = path.SourceChain >= 0 ? path.SourceSlot : null,
+                TargetChain = path.TargetChain >= 0 ? path.TargetChain : null,
+                TargetSlot = path.TargetChain >= 0 ? path.TargetSlot : null,
+                Source = engine.CvLinkSource(owner, c),
+                SourceKind = engine.CvLinkSourceKind(owner, c),
+                SourceDevice = engine.CvLinkSourceDevice(owner, c),
+                SourceParam = engine.CvLinkSourceParam(owner, c),
+                TargetKind = engine.CvLinkTargetKind(owner, c),
+                TargetTrack = tgtId == engine.MasterTrackId ? -2 : tgtId >= 0 && idToIndex.TryGetValue(tgtId, out var tix) ? tix : -1,
+                Device = engine.CvLinkDevice(owner, c),
+                Param = engine.CvLinkParam(owner, c),
+                Depth = engine.CvLinkDepth(owner, c),
+                Mode = engine.CvLinkMode(owner, c),
+                Base = engine.CvLinkBase(owner, c),
+            });
+        }
+
+    }
+
+
     private static List<AutomationLaneDto> CaptureLanes(IAudioEngine engine, int trackId)
     {
         var lanes = new List<AutomationLaneDto>();
@@ -1076,68 +1137,7 @@ public sealed class ProjectService
             // Automation lanes (M9-A4). Devices are already rebuilt above.
             ApplyLanes(engine, id, t.Automation, warnings);
 
-            // CV modulation (Phase 3). Devices are rebuilt above, so link device
-            // indices resolve. Saved modulator ids are remapped to the fresh ids.
-            var modIdMap = new Dictionary<int, int>();
-            foreach (var m in t.Modulators)
-            {
-                int newId = engine.ModulatorAdd(id, m.Kind);
-                if (newId < 0) { warnings.Add("Couldn't recreate a modulator."); continue; }
-                modIdMap[m.Id] = newId;
-                engine.ModulatorSet(id, newId, 0, m.Waveform);
-                engine.ModulatorSet(id, newId, 1, m.TempoSync ? 1f : 0f);
-                engine.ModulatorSet(id, newId, 2, m.RateHz);
-                engine.ModulatorSet(id, newId, 3, m.RateSyncBeats);
-                engine.ModulatorSet(id, newId, 4, m.Depth);
-                engine.ModulatorSet(id, newId, 5, m.Phase);
-                engine.ModulatorSet(id, newId, 6, m.Attack);
-                engine.ModulatorSet(id, newId, 7, m.Release);
-                engine.ModulatorSet(id, newId, 8, m.Decay);
-                engine.ModulatorSet(id, newId, 9, m.Sustain);
-                if (m.Kind == 6)   // Scope view settings (specs/047)
-                {
-                    engine.ModulatorSet(id, newId, 13, m.ScopeWindowMs);
-                    engine.ModulatorSet(id, newId, 14, m.ScopeSync ? 1f : 0f);
-                    engine.ModulatorSet(id, newId, 15, m.ScopeWindowBeats);
-                    engine.ModulatorSet(id, newId, 16, m.ScopeZoom);
-                    engine.ModulatorSet(id, newId, 17, m.ScopeTrigger);
-                    engine.ModulatorSet(id, newId, 18, m.ScopeHeight);
-                }
-            }
-            // Math/Scope inputs reference other modulators by id → remap after all exist.
-            foreach (var m in t.Modulators)
-            {
-                if (m.Kind == 5 && modIdMap.TryGetValue(m.Id, out int mathId))
-                {
-                    engine.ModulatorSet(id, mathId, 10, modIdMap.TryGetValue(m.InputA, out var ia) ? ia : -1);
-                    engine.ModulatorSet(id, mathId, 11, modIdMap.TryGetValue(m.InputB, out var ib) ? ib : -1);
-                    engine.ModulatorSet(id, mathId, 12, m.MathOffset);
-                }
-                else if (m.Kind == 6 && modIdMap.TryGetValue(m.Id, out int scopeId))
-                    engine.ModulatorSet(id, scopeId, 10, modIdMap.TryGetValue(m.InputA, out var sa) ? sa : -1);
-            }
-            // Links are deferred: a cross-track target may be a track created later. Param
-            // sources need no modulator; modulator sources remap the saved id.
-            foreach (var l in t.CvLinks)
-                if (l.SourceKind == 1) cvLinkDeferred.Add((id, l, -1));
-                else if (modIdMap.TryGetValue(l.Source, out int src)) cvLinkDeferred.Add((id, l, src));
-        }
-
-        // CV links (Phase 3/5/14) — resolved after every track exists so cross-track
-        // targets (a doc-index into the track list) map to their created ids.
-        foreach (var (owner, l, modId) in cvLinkDeferred)
-        {
-            int targetTrack = l.TargetTrack >= 0 && l.TargetTrack < newTrackIds.Count ? newTrackIds[l.TargetTrack] : -1;
-            int idx = l.SourceChain is not null || l.TargetChain is not null   // reaching into a rack (specs/044)
-                ? engine.CvLinkAddNested(owner, l.SourceKind, modId, l.SourceDevice, l.SourceChain ?? -1, l.SourceSlot ?? -1, l.SourceParam,
-                                         l.TargetKind, targetTrack, l.Device, l.TargetChain ?? -1, l.TargetSlot ?? -1, l.Param)
-                : l.SourceKind == 1
-                ? engine.CvLinkAddFromParamToTarget(owner, l.SourceDevice, l.SourceParam, l.TargetKind, targetTrack, l.Device, l.Param)
-                : engine.CvLinkAddToTarget(owner, modId, l.TargetKind, targetTrack, l.Device, l.Param);
-            if (idx < 0) { warnings.Add("Couldn't recreate a CV link."); continue; }
-            engine.SetCvLinkDepth(owner, idx, l.Depth);
-            engine.SetCvLinkMode(owner, idx, l.Mode);
-            engine.SetCvLinkBase(owner, idx, l.Base);   // override the auto-captured base with the saved one
+            RestoreCvSources(engine, id, t.Modulators, t.CvLinks, cvLinkDeferred, warnings);
         }
 
         // Master effect chain + its name/colour (before sidechain resolution so master
@@ -1149,10 +1149,28 @@ public sealed class ProjectService
             if (md.ColorIndex >= 0) engine.SetTrackColorIndex(masterId, md.ColorIndex);
             engine.SetMasterPan(md.Pan is { } mp && float.IsFinite(mp) ? mp : 0f);
             ApplyDevices(engine, masterId, md.Devices, bundleDir, scDeferred, warnings);
+            RestoreCvSources(engine, masterId, md.Modulators ?? new(), md.CvLinks ?? new(), cvLinkDeferred, warnings);
             foreach (var n in md.NestedSidechains ?? new())
                 if (n.Source >= 0) nestedScDeferred.Add((masterId, n));
             // Master lanes other than Tempo (applied first, above), now that its devices exist.
             ApplyLanes(engine, masterId, (md.Automation ?? new()).Where(l => l.Target != (int)AutomationTarget.Tempo), warnings);
+        }
+
+        // CV links (Phase 3/5/14) — resolved after every track exists so cross-track
+        // targets (a doc-index into the track list) map to their created ids.
+        foreach (var (owner, l, modId) in cvLinkDeferred)
+        {
+            int targetTrack = l.TargetTrack == -2 ? engine.MasterTrackId : l.TargetTrack >= 0 && l.TargetTrack < newTrackIds.Count ? newTrackIds[l.TargetTrack] : -1;
+            int idx = l.SourceChain is not null || l.TargetChain is not null   // reaching into a rack (specs/044)
+                ? engine.CvLinkAddNested(owner, l.SourceKind, modId, l.SourceDevice, l.SourceChain ?? -1, l.SourceSlot ?? -1, l.SourceParam,
+                                         l.TargetKind, targetTrack, l.Device, l.TargetChain ?? -1, l.TargetSlot ?? -1, l.Param)
+                : l.SourceKind == 1
+                ? engine.CvLinkAddFromParamToTarget(owner, l.SourceDevice, l.SourceParam, l.TargetKind, targetTrack, l.Device, l.Param)
+                : engine.CvLinkAddToTarget(owner, modId, l.TargetKind, targetTrack, l.Device, l.Param);
+            if (idx < 0) { warnings.Add("Couldn't recreate a CV link."); continue; }
+            engine.SetCvLinkDepth(owner, idx, l.Depth);
+            engine.SetCvLinkMode(owner, idx, l.Mode);
+            engine.SetCvLinkBase(owner, idx, l.Base);   // override the auto-captured base with the saved one
         }
 
         // Sidechain wiring, now that every track exists (Phase B). Source is a doc index.

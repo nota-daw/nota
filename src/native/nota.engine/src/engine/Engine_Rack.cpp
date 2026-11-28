@@ -461,20 +461,20 @@ void Engine::publishWithRefMap(int32_t trackId, std::shared_ptr<Track> nt, const
     inheritGraphLevel(*g, *authoring_);
     if (trackId == kMasterTrackId) g->masterTrack = nt;
     g->tracks.reserve(authoring_->tracks.size());
-    for (auto& t : authoring_->tracks) {
+    for (auto& t : authoring_->allTracks()) {
         if (t->id() == trackId) {
-            g->tracks.push_back(nt);
+            if (nt->id() == kMasterTrackId) g->masterTrack = nt; else g->tracks.push_back(nt);
             continue;
         }
         bool targets = false;
         for (auto& l : t->cvLinks) targets |= l.targetTrack == trackId;
         if (!targets) {
-            g->tracks.push_back(t);
+            if (t->id() == kMasterTrackId) g->masterTrack = t; else g->tracks.push_back(t);
             continue;
         }
         auto ot = cloneTrack(*t);
         rewriteLinks(*ot, false);
-        g->tracks.push_back(ot);
+        if (ot->id() == kMasterTrackId) g->masterTrack = ot; else g->tracks.push_back(ot);
     }
     publish(std::move(g));
 }
@@ -769,7 +769,7 @@ void Engine::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Neste
         const auto* rack = root && root->instrument ? root->instrument->asRack() : nullptr;
         const uint64_t outer = rack ? rack->chainBaseUid(kNestedRackBase - host) : 0;
         auto graph = std::make_shared<Graph>(*authoring_);
-        for (auto& track : graph->tracks) {
+        for (auto& track : graph->allTracks()) {
             bool touches = false;
             for (const auto& l : track->cvLinks) touches |= (track->id() == trackId && l.sourceOuterUid == outer)
                 || ((l.targetTrack < 0 ? track->id() : l.targetTrack) == trackId && l.targetOuterUid == outer);
@@ -794,7 +794,7 @@ void Engine::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Neste
     inheritGraphLevel(*g, *authoring_);
     g->tracks.reserve(authoring_->tracks.size());
     bool any = false;
-    for (auto& ot : authoring_->tracks) {
+    for (auto& ot : authoring_->allTracks()) {
         const bool own = ot->id() == trackId;
         auto cvTouches = [&](const CvLink& l) {
             const int32_t tgt = l.targetTrack < 0 ? ot->id() : l.targetTrack;
@@ -804,7 +804,7 @@ void Engine::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Neste
         bool needs = own;   // the edited track: its lanes, Arps (also inside racks) and links
         for (auto& l : ot->cvLinks) needs |= cvTouches(l);
         if (!needs) {
-            g->tracks.push_back(ot);
+            if (ot->id() == kMasterTrackId) g->masterTrack = ot; else g->tracks.push_back(ot);
             continue;
         }
         auto nt = cloneTrack(*ot);
@@ -874,7 +874,7 @@ void Engine::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Neste
         }
         nt->cvLinks = std::move(keptLinks);
         any = true;
-        g->tracks.push_back(nt);
+        if (nt->id() == kMasterTrackId) g->masterTrack = nt; else g->tracks.push_back(nt);
     }
     if (any) publishRaw(std::move(g)); // no extra undo step: part of the rack edit
     else recomputeRouting(); // source parts / keyed children may have disappeared

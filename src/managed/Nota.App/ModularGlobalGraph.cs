@@ -358,7 +358,7 @@ internal sealed class ModularGlobalGraph
             }
             else Missing(source, n, "key", PortKind.Audio, GlobalRouteKind.Sidechain, part, pre);
         }
-        foreach (var t in tracks)
+        foreach (var t in tracks.Append(new NotaTrackInfo { Id = _engine.MasterTrackId }))
         {
             for (int i = 0; i < _engine.CvLinkCount(t.Id); i++)
             {

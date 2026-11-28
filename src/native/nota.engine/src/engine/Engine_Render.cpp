@@ -2999,6 +2999,9 @@ void Engine::processBlock(float* out, float* cue, int32_t numFrames) {
         deviceBlock_ && backend_ ? std::max(numFrames, backend_->bufferFrames()) : numFrames);
     masterRmsL_.store(numFrames ? static_cast<float>(std::sqrt(msqL / numFrames)) : 0.0f, std::memory_order_relaxed);
     masterRmsR_.store(numFrames ? static_cast<float>(std::sqrt(msqR / numFrames)) : 0.0f, std::memory_order_relaxed);
+    if (g && g->masterTrack && !g->masterTrack->modulators.empty()) g->masterTrack->setMeter(mpkL, mpkR,
+        numFrames ? static_cast<float>(std::sqrt(msqL / numFrames)) : 0.0f,
+        numFrames ? static_cast<float>(std::sqrt(msqR / numFrames)) : 0.0f);
     cueSeg_ = nullptr;
     if (cue) finishCue(cue, numFrames);
 }

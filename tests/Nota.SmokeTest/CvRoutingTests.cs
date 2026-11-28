@@ -11,6 +11,7 @@ internal static class CvRoutingTests
     private static CvRouting Route(int mod, int track, int device) => new(0, mod, -1, -1, -1, -1, 0, track, device, -1, -1, 0, 1, 2);
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (var result in MasterCvRoutingTests.Run()) yield return result;
         using (var e = new NotaEngine())
         {
             int owner = e.AddAudioTrack(), target = e.AddAudioTrack();
