@@ -305,29 +305,6 @@ public sealed partial class BrowserView : UserControl
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         });
 
-        // --- Search (style guide): 30 high, corner 7, the well; a 16px icon, the placeholder in
-        // ink 3, the match count on the right in ink 3; an orange edge while typing ---
-        _search = new TextBox
-        {
-            Watermark = Loc.T("browser.search"),
-            BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent,
-            FontSize = NotaType.Body,
-            Padding = new Thickness(0),
-            VerticalContentAlignment = VerticalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Classes = { "search" },
-        };
-        _search.TextChanged += (_, _) => { ApplyFilter(_active); };
-        _search.GotFocus += (_, _) => _searchWrap!.BindResource(Border.BorderBrushProperty, "Brush.Accent");
-        _search.LostFocus += (_, _) => _searchWrap!.BorderBrush = Brushes.Transparent;
-        // Esc leaves the search (the query stays) so the keyboard goes back to the app.
-        _search.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Escape) return;
-            TopLevel.GetTopLevel(_search)?.FocusManager?.Focus(null);
-            e.Handled = true;
-        };
         _matchCount = new TextBlock
         {
             FontSize = NotaType.Caption,
@@ -335,25 +312,17 @@ public sealed partial class BrowserView : UserControl
             Margin = new Thickness(6, 0, 0, 0),
         };
         _matchCount.BindResource(TextBlock.ForegroundProperty, "Brush.TextTertiary");
-        var searchIcon = RailIcon(GlyphKind.Search, 16, "Brush.TextTertiary");
-        searchIcon.VerticalAlignment = VerticalAlignment.Center;
-        searchIcon.Margin = new Thickness(0, 0, 8, 0);
-        var searchGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-        searchGrid.Children.Add(searchIcon);
-        Grid.SetColumn(_search, 1);
-        searchGrid.Children.Add(_search);
-        Grid.SetColumn(_matchCount, 2);
-        searchGrid.Children.Add(_matchCount);
-        _searchWrap = new Border
+        var search = new SearchField(Loc.T("browser.search"), _matchCount);
+        _searchWrap = search;
+        _search = search.Input;
+        _search.TextChanged += (_, _) => ApplyFilter(_active);
+        // Esc leaves the search (the query stays) so the keyboard goes back to the app.
+        _search.KeyDown += (_, e) =>
         {
-            Height = NotaSize.Search,
-            CornerRadius = NotaRadius.Group,
-            BorderThickness = new Thickness(1),
-            BorderBrush = Brushes.Transparent,
-            Padding = new Thickness(9, 0, 10, 0),
-            Child = searchGrid,
+            if (e.Key != Key.Escape) return;
+            TopLevel.GetTopLevel(_search)?.FocusManager?.Focus(null);
+            e.Handled = true;
         };
-        _searchWrap.BindResource(Border.BackgroundProperty, "Brush.Well");
 
         // Sort & view options — the row's shape, sectioning and tag management.
         _optionsBtn = BuildOptionsButton();

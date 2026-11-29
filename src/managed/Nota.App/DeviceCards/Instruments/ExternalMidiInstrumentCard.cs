@@ -10,7 +10,9 @@ using System;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
 using static Nota.App.DeviceCardKit;
@@ -29,46 +31,83 @@ internal sealed class ExternalMidiInstrumentCard : IInstrumentCard
         int track = ctx.TrackId;
         var dest = engine.GetExternalMidi(track) ?? new ExternalMidiDestination("", 1);
 
-        var output = TextButton(OutputText(engine, dest));
-        output.HorizontalAlignment = HorizontalAlignment.Stretch;
-        output.PointerPressed += (_, e) =>
+        var status = new TextBlock
         {
-            if (!e.GetCurrentPoint(output).Properties.IsLeftButtonPressed) return;
-            e.Handled = true;
-            OutputMenu(ctx, dest).ShowAt(output);
+            Text = StatusText(engine, track), TextWrapping = TextWrapping.Wrap,
+            FontSize = NotaType.DeviceBody, Foreground = NotaPalette.TextSecondary,
+            VerticalAlignment = VerticalAlignment.Center,
         };
-
-        var channel = TextButton(ChannelText(dest.Channel));
-        channel.HorizontalAlignment = HorizontalAlignment.Stretch;
-        channel.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(channel).Properties.IsLeftButtonPressed) return;
-            e.Handled = true;
-            ChannelMenu(ctx, dest).ShowAt(channel);
-        };
-
-        var status = (TextBlock)Hint(StatusText(engine, track, dest));
-        status.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        string shown = status.Text ?? "";
         ctx.AddDeviceRefresher(() =>
         {
-            string now = StatusText(engine, track, dest);
-            if (now == shown) return;
-            shown = now;
-            status.Text = now;
+            string now = StatusText(engine, track);
+            if (status.Text != now) status.Text = now;
         });
 
+        var connection = new DockPanel();
+        var portIcon = new Glyph(GlyphKind.MidiPort, 14)
+        {
+            Foreground = NotaPalette.TextTertiary, Margin = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        DockPanel.SetDock(portIcon, Dock.Left);
+        connection.Children.Add(portIcon);
+        connection.Children.Add(status);
         var body = new StackPanel
         {
-            Spacing = 10, VerticalAlignment = VerticalAlignment.Center,
+            Spacing = NotaSpace.DeviceInsetWide,
             Children =
             {
-                Labeled(Loc.T("device.external_midi.output"), output),
-                Labeled(Loc.T("device.external_midi.channel"), channel),
-                status,
+                DestinationField(Loc.T("device.external_midi.output"), OutputText(engine, dest), () => OutputMenu(ctx, dest)),
+                DestinationField(Loc.T("device.external_midi.channel"), ChannelText(dest.Channel), () => ChannelMenu(ctx, dest)),
+                new Border
+                {
+                    BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 1, 0, 0),
+                    Padding = new Thickness(0, NotaSpace.DeviceInsetWide, 0, 0), Child = connection,
+                },
             },
         };
-        return new Border { Padding = new Thickness(14, 10), Child = Section(body) };
+        var section = Section(body);
+        section.Padding = new Thickness(12);
+        return new Border
+        {
+            Padding = new Thickness(12), VerticalAlignment = VerticalAlignment.Center, Child = section,
+        };
+    }
+
+    private static Control DestinationField(string label, string value, Func<MenuFlyout> menu)
+    {
+        var content = new DockPanel();
+        var chevron = new Glyph(GlyphKind.ChevronDown, 8)
+        {
+            Foreground = NotaPalette.TextTertiary, Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        DockPanel.SetDock(chevron, Dock.Right);
+        content.Children.Add(chevron);
+        content.Children.Add(new TextBlock
+        {
+            Text = value, FontSize = NotaType.DeviceValue, Foreground = NotaPalette.TextPrimary,
+            TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+        });
+        var button = new Button
+        {
+            Classes = { "chip" }, Content = content, Height = NotaSize.Dropdown, MinHeight = 0,
+            CornerRadius = NotaRadius.Field, Padding = new Thickness(8, 0),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
+        AutomationProperties.SetName(button, label + ", " + value);
+        ToolTip.SetTip(button, value);
+        button.Click += (_, _) => menu().ShowAt(button);
+
+        return new StackPanel
+        {
+            Spacing = NotaSpace.DeviceHair,
+            Children =
+            {
+                new TextBlock { Text = label, FontSize = NotaType.RowLabel, Foreground = NotaPalette.TextSecondary },
+                button,
+            },
+        };
     }
 
     // ---- text ------------------------------------------------------------------------------
@@ -87,7 +126,7 @@ internal sealed class ExternalMidiInstrumentCard : IInstrumentCard
     internal static string ChannelText(int channel) =>
         channel == ExternalMidiDestination.KeepChannels ? Loc.T("device.external_midi.keep_channels") : Loc.F("device.external_midi.channel_n", channel);
 
-    private static string StatusText(IAudioEngine engine, int track, ExternalMidiDestination d)
+    private static string StatusText(IAudioEngine engine, int track)
     {
         int s = engine.ExternalMidiStatus(track);
         string text = s switch

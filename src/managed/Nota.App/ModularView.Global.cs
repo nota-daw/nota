@@ -275,10 +275,11 @@ public sealed partial class ModularView
 
     private Control GlobalToolbar()
     {
-        _globalTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, IsVisible = _global };
-        _globalSearch = new TextBox { Width = 180, Height = 26, PlaceholderText = Loc.T("modular.global_search") };
+        _globalTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, IsVisible = _global };
+        var search = new SearchField(Loc.T("modular.global_search")) { Width = 180 };
+        _globalSearch = search.Input;
         _globalSearch.TextChanged += (_, _) => SearchGlobal();
-        _globalTools.Children.Add(_globalSearch);
+        _globalTools.Children.Add(search);
         ToggleButton Filter(string label, bool initial, Action<bool> set)
         {
             var button = new ToggleButton { Content = label, IsChecked = initial, Classes = { "seg" }, Height = 26, Padding = new Thickness(6, 0) };
