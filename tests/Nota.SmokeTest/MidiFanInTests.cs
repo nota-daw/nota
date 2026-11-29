@@ -216,6 +216,23 @@ internal static class MidiFanInTests
         }
         using (var e = Setup(out int a, out int b, out int d))
         {
+            e.AddMidiEffect(a, 1); // Chord expands the input into several independently released pitches.
+            e.TrackNoteOn(a, 60, 0.8f); e.TrackNoteOn(b, 84, 0.7f); Advance(e, 0.25);
+            int[] pitches = Read(e).Where(x => x.Length == 3 && (x[0] & 0xf0) == 0x90 && x[2] > 0 && x[1] != 84)
+                .Select(x => (int)x[1]).Distinct().ToArray();
+            int rack = e.GroupDevices(a, 0, 1, false, -1, 0);
+            Tick(e); var duringGroup = Read(e);
+            e.TrackNoteOff(a, 60); Tick(e); var release = Read(e);
+            yield return (rack < -2 && pitches.Length > 1 && duringGroup.Length == 0
+                && pitches.All(p => release.Count(x => Off(x, p)) == 1)
+                && !release.Any(x => Off(x, 84) || On(x, 84)),
+                $"grouping a live Chord keeps its expanded output sounding and releases it on the original key-up ({pitches.Length} pitches, {duringGroup.Length} edit messages, {release.Length} release messages)");
+            e.TrackNoteOff(b, 84); Tick(e);
+            yield return (Read(e).Count(x => Off(x, 84)) == 1,
+                "another source releases normally after a held chord is grouped");
+        }
+        using (var e = Setup(out int a, out int b, out int d))
+        {
             e.TrackNoteOn(a, 60, 0.8f); e.TrackNoteOn(b, 64, 0.7f); Tick(e);
             var starts = Read(e);
             yield return (starts.Count(x => On(x, 60)) == 1 && starts.Count(x => On(x, 64)) == 1

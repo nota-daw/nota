@@ -47,6 +47,20 @@ std::shared_ptr<MidiDevice> MidiRack::clone() const {
     return r;
 }
 
+bool MidiRack::isNeutralWrapper() const {
+    const auto* st = live();
+    return st && isNeutralWrapper(*st);
+}
+
+bool MidiRack::isNeutralWrapper(const RackState& st) const {
+    if (bypassed() || st.chains.size() != 1 || rackMode() != 0 || !rackThru() || !rackMerge()) return false;
+    const auto& z = *st.chains.front().ctl;
+    constexpr auto order = std::memory_order_relaxed;
+    return !z.mute.load(order) && z.transpose.load(order) == 0 && z.velScale.load(order) == 1.0f
+        && z.keyLo.load(order) == 0 && z.keyHi.load(order) == 127
+        && z.velLo.load(order) == 0 && z.velHi.load(order) == 127;
+}
+
 uint64_t MidiRack::structureOf(const RackState& st) const {
     // Chains and their MIDI effects, by identity: a fork for an undoable edit shares the
     // devices, so it keeps the signature; adding, removing or moving anything changes it.
@@ -141,6 +155,8 @@ void MidiRack::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int ma
     for (int32_t c = 0; c < nChains; ++c)
         if (st->chains[c].ctl->solo.load(std::memory_order_relaxed)) anySolo = true;
     const bool select = rackMode() == 2;
+    const bool releasesInheritedNotes = groupedProcessors_ && isNeutralWrapper(*st);
+    constexpr int16_t kInheritedRelease = -2;
     const int32_t selector = static_cast<int32_t>(std::lround(chainSelect() * 127.0f));
 
     // 1. Route the input in time order (a note-off before a note-on at the same sample): a
@@ -184,6 +200,7 @@ void MidiRack::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int ma
         } else {
             // The note-off goes where its note-on went, even if the key comes back in this block.
             evMask_[i] = rt.route[p];
+            if (!evMask_[i] && !rt.thru[p] && releasesInheritedNotes) evMask_[i] = 1;
             rt.route[p] = 0;
             if (rt.thru[p]) {
                 rt.thru[p] = false;
@@ -231,7 +248,12 @@ void MidiRack::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int ma
                 activity = 1.0f;
             } else {
                 const int32_t q = rt.outPitch[c][src];
-                if (q < 0) continue; // never started (silent chain) or already ended
+                if (q < 0) {
+                    // The moved effect still owns this output pitch. Let the
+                    // release through if there is no output owned by this rack.
+                    if (releasesInheritedNotes) pool(ev, kInheritedRelease);
+                    continue;
+                }
                 rt.outPitch[c][src] = -1;
                 ev.pitch = q;
             }
@@ -246,7 +268,14 @@ void MidiRack::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int ma
         if (before(y.ev, x.ev)) return false;
         return x.seq < y.seq;
     });
-    for (int i = 0; i < nPool; ++i) emitMerged(pool_[i].ev, out, nOut, maxOut);
+    for (int i = 0; i < nPool; ++i) {
+        const auto& tagged = pool_[i];
+        if (tagged.chain != kInheritedRelease) {
+            emitMerged(tagged.ev, out, nOut, maxOut);
+        } else if (!rt.held[std::clamp(tagged.ev.pitch, 0, 127)] && nOut < maxOut) {
+            out[nOut++] = tagged.ev;
+        }
+    }
 }
 
 void MidiRack::reset() {

@@ -1314,16 +1314,10 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
             std::vector<const MidiDevice*> flat;
             for (const auto& device : pipeline) {
                 const auto* rack = dynamic_cast<const MidiRack*>(device.get());
-                if (rack && !rack->bypassed() && rack->chainCount() == 1 && rack->rackMode() == 0
-                    && !rack->chainMute(0) && rack->chainTranspose(0) == 0 && rack->chainVelScale(0) == 1.0f
-                    && rack->rackThru() && rack->rackMerge()) {
-                    int32_t lo, hi, vlo, vhi;
-                    rack->chainZone(0, lo, hi, vlo, vhi);
-                    if (lo == 0 && hi == 127 && vlo == 0 && vhi == 127) {
-                        for (int32_t j = 0, n = rack->chainMidiDeviceCount(0); j < n; ++j)
-                            flat.push_back(rack->chainMidiDeviceAt(0, j));
-                        continue;
-                    }
+                if (rack && rack->isNeutralWrapper()) {
+                    for (int32_t j = 0, n = rack->chainMidiDeviceCount(0); j < n; ++j)
+                        flat.push_back(rack->chainMidiDeviceAt(0, j));
+                    continue;
                 }
                 flat.push_back(device.get());
             }

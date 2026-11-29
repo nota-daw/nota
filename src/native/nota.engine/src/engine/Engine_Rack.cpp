@@ -549,6 +549,7 @@ int32_t Engine::groupDevices(int32_t trackId, int32_t midiFirst, int32_t midiCou
         result = -1;
     } else if (midiCount) {
         auto rack = std::make_shared<MidiRack>();
+        rack->adoptGroupedProcessors();
         freshRack = rack.get();
         rack->setSampleRate(sr, kMaxBlock);
         const int32_t c = rack->chainCount() > 0 ? 0 : rack->addChain(-1); // a MIDI Effect Rack starts with one
