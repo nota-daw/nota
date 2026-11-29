@@ -1,0 +1,3 @@
+14886401bc08229800ad700a6dfccc140c89a1a1
+x86_64 arm64
+6f311872ae1b5108e73e89bac59ab6d2749134e2dbdcd12773234271c6a477a9  /tmp/nota-1110-evidence/current-14886401-lib/libnota_engine.dylib

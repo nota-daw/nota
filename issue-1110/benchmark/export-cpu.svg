@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="960" height="440" fill="#fcfcfb"/>
+<text x="64" y="34" font-size="18" font-weight="600" fill="#0b0b0b">CPU work during an export</text>
+<text x="64" y="56" font-size="13" fill="#52514e">CPU time summed over all threads, per second of audio. Lower uses less energy.</text>
+<rect x="64" y="70" width="12" height="12" rx="3" fill="#2a78d6"/>
+<text x="82" y="80" font-size="13" fill="#52514e">PR #1109 fd0a9c53</text>
+<rect x="221.5" y="70" width="12" height="12" rx="3" fill="#eb6834"/>
+<text x="239.5" y="80" font-size="13" fill="#52514e">Global 14886401</text>
+<line x1="64" x2="936" y1="384.0" y2="384.0" stroke="#c3c2b7" stroke-width="1"/>
+<text x="56" y="388.0" font-size="12" fill="#898781" text-anchor="end">0</text>
+<line x1="64" x2="936" y1="312.0" y2="312.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="316.0" font-size="12" fill="#898781" text-anchor="end">100</text>
+<line x1="64" x2="936" y1="240.0" y2="240.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="244.0" font-size="12" fill="#898781" text-anchor="end">200</text>
+<line x1="64" x2="936" y1="168.0" y2="168.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="172.0" font-size="12" fill="#898781" text-anchor="end">300</text>
+<line x1="64" x2="936" y1="96.0" y2="96.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="100.0" font-size="12" fill="#898781" text-anchor="end">400</text>
+<text x="14" y="240" font-size="12" fill="#898781" transform="rotate(-90 14 240)" text-anchor="middle">CPU ms per second of audio</text>
+<path d="M132.0,384.0 V323.3 Q132.0,319.3 136.0,319.3 H168.0 Q172.0,319.3 172.0,323.3 V384.0 Z" fill="#2a78d6"/>
+<text x="152.0" y="314.3" font-size="11" fill="#52514e" text-anchor="middle">89.9</text>
+<path d="M174.0,384.0 V321.1 Q174.0,317.1 178.0,317.1 H210.0 Q214.0,317.1 214.0,321.1 V384.0 Z" fill="#eb6834"/>
+<text x="194.0" y="312.1" font-size="11" fill="#52514e" text-anchor="middle">92.9</text>
+<text x="173.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">16 audio tracks</text>
+<path d="M350.0,384.0 V369.1 Q350.0,365.1 354.0,365.1 H386.0 Q390.0,365.1 390.0,369.1 V384.0 Z" fill="#2a78d6"/>
+<text x="370.0" y="360.1" font-size="11" fill="#52514e" text-anchor="middle">26.2</text>
+<path d="M392.0,384.0 V363.4 Q392.0,359.4 396.0,359.4 H428.0 Q432.0,359.4 432.0,363.4 V384.0 Z" fill="#eb6834"/>
+<text x="412.0" y="354.4" font-size="11" fill="#52514e" text-anchor="middle">34.1</text>
+<text x="391.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">16 synth tracks</text>
+<path d="M568.0,384.0 V167.8 Q568.0,163.8 572.0,163.8 H604.0 Q608.0,163.8 608.0,167.8 V384.0 Z" fill="#2a78d6"/>
+<text x="588.0" y="158.8" font-size="11" fill="#52514e" text-anchor="middle">306</text>
+<path d="M610.0,384.0 V170.5 Q610.0,166.5 614.0,166.5 H646.0 Q650.0,166.5 650.0,170.5 V384.0 Z" fill="#eb6834"/>
+<text x="630.0" y="161.5" font-size="11" fill="#52514e" text-anchor="middle">302</text>
+<text x="609.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">64 audio tracks</text>
+<path d="M786.0,384.0 V322.3 Q786.0,318.3 790.0,318.3 H822.0 Q826.0,318.3 826.0,322.3 V384.0 Z" fill="#2a78d6"/>
+<text x="806.0" y="313.3" font-size="11" fill="#52514e" text-anchor="middle">91.3</text>
+<path d="M828.0,384.0 V321.8 Q828.0,317.8 832.0,317.8 H864.0 Q868.0,317.8 868.0,321.8 V384.0 Z" fill="#eb6834"/>
+<text x="848.0" y="312.8" font-size="11" fill="#52514e" text-anchor="middle">92.0</text>
+<text x="827.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">16 sidechained tracks</text>
+</svg>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="960" height="440" fill="#fcfcfb"/>
+<text x="64" y="34" font-size="18" font-weight="600" fill="#0b0b0b">Export and freeze render time</text>
+<text x="64" y="56" font-size="13" fill="#52514e">Render time per second of audio, 8192-frame chunks with 2 ms between them (the app's exporter). Lower is faster.</text>
+<rect x="64" y="70" width="12" height="12" rx="3" fill="#2a78d6"/>
+<text x="82" y="80" font-size="13" fill="#52514e">PR #1109 fd0a9c53</text>
+<rect x="221.5" y="70" width="12" height="12" rx="3" fill="#eb6834"/>
+<text x="239.5" y="80" font-size="13" fill="#52514e">Global 14886401</text>
+<line x1="64" x2="936" y1="384.0" y2="384.0" stroke="#c3c2b7" stroke-width="1"/>
+<text x="56" y="388.0" font-size="12" fill="#898781" text-anchor="end">0</text>
+<line x1="64" x2="936" y1="312.0" y2="312.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="316.0" font-size="12" fill="#898781" text-anchor="end">10</text>
+<line x1="64" x2="936" y1="240.0" y2="240.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="244.0" font-size="12" fill="#898781" text-anchor="end">20</text>
+<line x1="64" x2="936" y1="168.0" y2="168.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="172.0" font-size="12" fill="#898781" text-anchor="end">30</text>
+<line x1="64" x2="936" y1="96.0" y2="96.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="100.0" font-size="12" fill="#898781" text-anchor="end">40</text>
+<text x="14" y="240" font-size="12" fill="#898781" transform="rotate(-90 14 240)" text-anchor="middle">ms per second of audio</text>
+<path d="M132.0,384.0 V298.0 Q132.0,294.0 136.0,294.0 H168.0 Q172.0,294.0 172.0,298.0 V384.0 Z" fill="#2a78d6"/>
+<text x="152.0" y="289.0" font-size="11" fill="#52514e" text-anchor="middle">12.5</text>
+<path d="M174.0,384.0 V293.7 Q174.0,289.7 178.0,289.7 H210.0 Q214.0,289.7 214.0,293.7 V384.0 Z" fill="#eb6834"/>
+<text x="194.0" y="284.7" font-size="11" fill="#52514e" text-anchor="middle">13.1</text>
+<text x="173.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">16 audio tracks</text>
+<path d="M350.0,384.0 V349.8 Q350.0,345.8 354.0,345.8 H386.0 Q390.0,345.8 390.0,349.8 V384.0 Z" fill="#2a78d6"/>
+<text x="370.0" y="340.8" font-size="11" fill="#52514e" text-anchor="middle">5.3</text>
+<path d="M392.0,384.0 V329.0 Q392.0,325.0 396.0,325.0 H428.0 Q432.0,325.0 432.0,329.0 V384.0 Z" fill="#eb6834"/>
+<text x="412.0" y="320.0" font-size="11" fill="#52514e" text-anchor="middle">8.2</text>
+<text x="391.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">16 synth tracks</text>
+<path d="M568.0,384.0 V125.9 Q568.0,121.9 572.0,121.9 H604.0 Q608.0,121.9 608.0,125.9 V384.0 Z" fill="#2a78d6"/>
+<text x="588.0" y="116.9" font-size="11" fill="#52514e" text-anchor="middle">36.4</text>
+<path d="M610.0,384.0 V128.8 Q610.0,124.8 614.0,124.8 H646.0 Q650.0,124.8 650.0,128.8 V384.0 Z" fill="#eb6834"/>
+<text x="630.0" y="119.8" font-size="11" fill="#52514e" text-anchor="middle">36.0</text>
+<text x="609.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">64 audio tracks</text>
+<path d="M786.0,384.0 V261.3 Q786.0,257.3 790.0,257.3 H822.0 Q826.0,257.3 826.0,261.3 V384.0 Z" fill="#2a78d6"/>
+<text x="806.0" y="252.3" font-size="11" fill="#52514e" text-anchor="middle">17.6</text>
+<path d="M828.0,384.0 V259.8 Q828.0,255.8 832.0,255.8 H864.0 Q868.0,255.8 868.0,259.8 V384.0 Z" fill="#eb6834"/>
+<text x="848.0" y="250.8" font-size="11" fill="#52514e" text-anchor="middle">17.8</text>
+<text x="827.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">16 sidechained tracks</text>
+</svg>

@@ -1,0 +1,7 @@
+date: 2026-11-29T09:40:22Z
+os: Darwin 25.6.0 arm64
+cpu: Apple M4 Max, 14 threads
+macos: 26.6.2
+runs: 3
+build: parent=/tmp/nota-1110-evidence/parent-fd0a-lib
+build: current=/tmp/nota-1110-evidence/current-14886401-lib

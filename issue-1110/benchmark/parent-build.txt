@@ -1,0 +1,4 @@
+commit: fd0a9c53d2447d9b667128212c553323fd4bde14
+config: Release; arm64;x86_64; AppleClang21; Ninja; pinned dependency sources reused, separate build outputs
+sha256: b06bafc05adb14ccff5d3465d231c5288d526dae888ff12e7f26f39a50fe6c6d
+log: /tmp/nota-1110-parent-fd0a-clean-native.log
