@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "RoutingInputActivity.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -60,6 +62,8 @@ inline uint64_t nextDeviceLineage() {
 
 class Device {
   public:
+    RoutingInputActivity outputActivity;
+    RoutingInputActivity keyActivity; // transient input telemetry
     // The rack behind this device, if it is one (specs/044): a virtual call where the audio
     // thread walks rack chains every block, instead of a dynamic_cast per device.
     virtual const RackCore* asRack() const { return nullptr; }
@@ -301,6 +305,7 @@ class Device {
     // returns true; the engine then hands it the sidechain source track's post-FX note
     // events for the block (offsets within the block) right before process(). Audio thread.
     virtual bool wantsMidiKey() const { return false; }
+    virtual bool canSwitchSidechainSignal() const { return false; }
     // A note display can consume its MIDI key even when its audio chain is skipped. A device
     // returning true must hold a HeldMidiKeyReader, or the render never asks it.
     virtual bool wantsMidiKeyWhenSilent() const { return false; }
@@ -319,6 +324,23 @@ class Device {
     //  - mix: dry/wet of this device's effect (0 = bypass-ish, 1 = full);
     //  - tapPre: which point on the source track the engine taps (0 = post-FX
     //    post-fader, 1 = pre-FX pre-fader). Read by the engine, not the device.
+    // Captured from the immutable graph immediately before process. The legacy
+    // stored values remain clone/preset defaults, never changed by route edits.
+    void setRenderedSidechain(int32_t source, float gain, float mix) {
+        scRenderedGain_ = gain;
+        scRenderedMix_ = mix;
+        scRenderedSource_.store(source, std::memory_order_relaxed);
+    }
+    int32_t renderedSidechainSource() const {
+        const int32_t source = scRenderedSource_.load(std::memory_order_relaxed);
+        return source == -2 ? sidechainSourceTrackId() : source;
+    }
+    float renderedSidechainGain() const {
+        return scRenderedSource_.load(std::memory_order_relaxed) == -2 ? sidechainGainDb() : scRenderedGain_;
+    }
+    float renderedSidechainMix() const {
+        return scRenderedSource_.load(std::memory_order_relaxed) == -2 ? sidechainMix() : scRenderedMix_;
+    }
     float sidechainGainDb() const { return scGainDb_.load(std::memory_order_relaxed); }
     void setSidechainGainDb(float db) { scGainDb_.store(db, std::memory_order_relaxed); }
     float sidechainMix() const { return scMix_.load(std::memory_order_relaxed); }
@@ -383,6 +405,9 @@ class Device {
     bool folded_ = false;
     int32_t presetTag_ = 0;
     EditorPreview preview_;
+    std::atomic<int32_t> scRenderedSource_{-2};
+    float scRenderedGain_ = 0;
+    float scRenderedMix_ = 1;
     std::atomic<float> scGainDb_{0.0f};
     std::atomic<float> scMix_{1.0f};
     std::atomic<int32_t> scTapPre_{0};

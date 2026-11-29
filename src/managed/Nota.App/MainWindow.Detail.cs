@@ -105,8 +105,9 @@ public partial class MainWindow
             else if (ti.IsInstrument)
             {
                 parts.Add("instrument");
-                int src = Engine.GetTrackMidiSource(trackId);
-                if (src > 0) parts.Add(Loc.T("main.detail.midi_from") + (ChipTrackInfo(src, out _) ? ChipTrackName(src) : Loc.T("common.removed_track")));
+                var sources = Engine.GetTrackMidiSources(trackId);
+                if (sources.Length > 0) parts.Add(Loc.T("main.detail.midi_from") + string.Join(", ", sources.Select(src =>
+                    ChipTrackInfo(src, out _) ? ChipTrackName(src) : Loc.T("common.removed_track"))));
             }
             else
             {

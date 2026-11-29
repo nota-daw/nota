@@ -264,8 +264,12 @@ own window — see
   column or right of the last column it starts a new track.
 - **Modular View** — a signal-graph editor for the track's chain: MIDI FX → instrument →
   effects shown as nodes you can bypass, duplicate, delete and reorder right on the
-  canvas, plus a **Global view** that shows tracks as islands with cross-track
-  connections. A device node shows the device's own card, playable in place, at the size
+  canvas. **Global** shows devices and rack internals across tracks, groups, returns and
+  Master. Patch **Main**, **Send**, MIDI, sidechain and CV at labelled ports. Inspect,
+  reconnect or remove cables with undo. See activity on routed signal paths, search by
+  device or track, filter by signal or selected path, and open Modular in its own window.
+  Global node positions are layout only; the track's audio inserts stay linear.
+  A Track device node shows the device's own card, playable in place, at the size
   its header's **XS · S · L** chip picks — XS is a compact, expandable parameter list; a
   card that comes in S starts at S, otherwise at L. Sizes and positions are saved with the
   project, independent of Detail's card size. Its centrepiece is **CV modulation** — drag a
@@ -375,16 +379,16 @@ own window — see
 - **Reordering** by dragging the name row (with an accent insertion line); returns stay
   after regular tracks; the group hierarchy is saved with the project.
 - **Routing**:
-  - Input (record source) and output (to master, a bus, or a group).
-  - **MIDI routing between tracks** — an instrument track can take MIDI from another
-    instrument track ("MIDI In") and play the same material through its own device
-    (layering). The source's MIDI output is passed on **after its MIDI effects**, so an
-    arpeggiator or other MIDI FX drives the receiver. Selectors live in the track header,
-    the mixer channel I/O, and the context menu. A muted source keeps sending MIDI.
-    Recording on the receiver prints the incoming MIDI into a clip. Saved with the
-    project. Switching MIDI In (to None, to another track, or by removing the source) while
-    a note is held ends the notes the old route started, and only those; a removed source
-    shows as **Removed track** until undo brings it back.
+  - Input (record source) and **Main** output — route to an audio track, group, return or
+    Master, or disconnect. Main and parallel sends are separate from group membership.
+  - **MIDI routing between tracks** — an instrument can combine several post-MIDI-FX
+    track sources with its hardware input. A muted source keeps sending MIDI. Sustain
+    is shared while any source holds it, and disconnecting a source releases its own
+    notes and controllers. The receiving track records notes and per-note expression
+    into a clip. Selectors live in the track header, Mixer and Global. Routes are saved
+    with the project; missing endpoints stay visible.
+    Hybrid Auto processes tracks with MIDI effects in real time so routing edits can
+    pick up their sounding notes.
   - **Send/Return** buses (sends to returns) with a return list.
   - **Sidechain keys** — a device's key (and Nota Flux's React) listens to another track, or
     to one pad of a Drum Rack, one chain of an Instrument Rack or one voice of Nota Rhythm on

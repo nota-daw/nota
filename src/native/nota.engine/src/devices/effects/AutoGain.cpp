@@ -205,7 +205,7 @@ void AutoGain::process(float* buf, int32_t frames) {
     }
 
     const float* sc = (scBuf_ && scFrames_ >= frames) ? scBuf_ : nullptr;
-    const bool useSc = sc != nullptr && scTrackId_.load(std::memory_order_relaxed) >= 0;
+    const bool useSc = sc != nullptr && renderedSidechainSource() >= 0;
     if (!useSc) scPrimed_ = false;
 
     // Idle skip: silent key on settled gains leaves the buffer untouched. The
@@ -459,11 +459,11 @@ std::string AutoGain::deviceText(int32_t id) const {
     static const char* scaleNm[3] = {"momentary 400 ms", "short-term 3 s", "integrated (gated)"};
     char b[1400];
     const bool autoOn = get(Auto) >= 0.5f, safe = get(Safe) >= 0.5f, fast = get(Response) < 0.5f;
-    const bool ref = scTrackId_.load(std::memory_order_relaxed) >= 0;
+    const bool ref = renderedSidechainSource() >= 0;
     if (id == 0) {
         std::string s;
         if (ref)
-            std::snprintf(b, sizeof b, "target = the reference track (%d)", scTrackId_.load(std::memory_order_relaxed));
+            std::snprintf(b, sizeof b, "target = the reference track (%d)", renderedSidechainSource());
         else
             std::snprintf(b, sizeof b, "target %.1f LUFS", -36.0f + get(Target) * 36.0f);
         s += b;

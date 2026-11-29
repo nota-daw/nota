@@ -160,9 +160,9 @@ internal static class ParamPickerPanel
                 Console.Error.WriteLine($"[picker] {model.Entries.Count} entries shown in {sw.Elapsed.TotalMilliseconds:0.0}\u2009ms"),
                 Avalonia.Threading.DispatcherPriority.Background);
         };
-        flyout.Closed += (_, _) => { if (Last is { } l && l.Flyout == flyout) Last = null; };
+        flyout.Closed += (_, _) => { done = true; if (Last is { } l && l.Flyout == flyout) Last = null; };
         Sync();
-        Last = (model, p => { done = true; flyout.Hide(); onPick(p); }, flyout);
+        Last = (model, p => { if (done || !flyout.IsOpen) return; done = true; flyout.Hide(); onPick(p); }, flyout);
         flyout.ShowAt(anchor, showAtPointer: atPointer);
         return flyout;
     }

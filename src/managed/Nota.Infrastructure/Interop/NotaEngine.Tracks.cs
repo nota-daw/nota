@@ -706,6 +706,66 @@ public sealed partial class NotaEngine
     public void SetMonitorInputForTest(double sampleRate, int blockFrames)
     { ThrowIfDisposed(); NativeMethods.EngineSetMonitorInputTest(_handle, sampleRate, blockFrames); }
 
+    /// <inheritdoc/>
+    public ulong RoutingMidiOutputSerial(int trackId, ulong identity)
+    { ThrowIfDisposed(); return NativeMethods.RoutingMidiOutputSerial(_handle, trackId, identity); }
+
+    public ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot)
+    { ThrowIfDisposed(); return NativeMethods.RoutingObjectId(_handle, trackId, rackAddress, chain, kind, slot); }
+
+    public void RequestRoutingKeyActivity()
+    { ThrowIfDisposed(); NativeMethods.RequestRoutingKeyActivity(_handle); }
+
+    public void RoutingOutputActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi)
+    { ThrowIfDisposed(); NativeMethods.RoutingOutputActivity(_handle, trackId, rackAddress, chain, kind, slot, identity, out peak, out midi); }
+
+    public void RoutingKeyActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi)
+    { ThrowIfDisposed(); NativeMethods.RoutingKeyActivity(_handle, trackId, rackAddress, chain, kind, slot, identity, out peak, out midi); }
+
+    public int RoutingSidechainKind(int trackId, int rackAddress, int chain, int kind, int slot)
+    { ThrowIfDisposed(); return NativeMethods.RoutingSidechainKind(_handle, trackId, rackAddress, chain, kind, slot); }
+    public int SetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, RoutingSidechain settings)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.SetRoutingSidechain(_handle, trackId, rackAddress, chain, kind, slot,
+            settings.Source, settings.Part, settings.TapPre ? 1 : 0, settings.GainDb, settings.Mix);
+    }
+    public bool TryGetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, out RoutingSidechain settings)
+    {
+        ThrowIfDisposed();
+        bool ok = NativeMethods.RoutingSidechain(_handle, trackId, rackAddress, chain, kind, slot,
+            out int source, out int part, out int pre, out float gain, out float mix) != 0;
+        settings = new(source, part, pre != 0, gain, mix); return ok;
+    }
+
+    public MainOutputResult SetTrackMainOutput(int trackId, int destination)
+    { ThrowIfDisposed(); return NativeMethods.SetTrackMainOutput(_handle, trackId, destination); }
+    public int GetTrackMainOutput(int trackId)
+    { ThrowIfDisposed(); return NativeMethods.TrackMainOutput(_handle, trackId); }
+
+    public bool SetTrackSendConnections(int trackId, int[] returnTrackIds, float[] levels)
+    {
+        ThrowIfDisposed(); ArgumentNullException.ThrowIfNull(returnTrackIds); ArgumentNullException.ThrowIfNull(levels);
+        return returnTrackIds.Length == levels.Length
+            && NativeMethods.SetTrackSendConnections(_handle, trackId, returnTrackIds, levels, returnTrackIds.Length) == NativeMethods.NotaResult.Ok;
+    }
+    public bool SetTrackSendConnection(int trackId, int returnTrackId, float level)
+        => SetTrackSendConnections(trackId, [returnTrackId], [level]);
+
+    public bool SetTrackMidiSources(int trackId, int[] sourceTrackIds)
+    {
+        ThrowIfDisposed(); ArgumentNullException.ThrowIfNull(sourceTrackIds);
+        return NativeMethods.SetTrackMidiSources(_handle, trackId, sourceTrackIds, sourceTrackIds.Length) == NativeMethods.NotaResult.Ok;
+    }
+    public int[] GetTrackMidiSources(int trackId)
+    {
+        ThrowIfDisposed();
+        int count = NativeMethods.TrackMidiSourceCount(_handle, trackId);
+        var ids = new int[count];
+        for (int i = 0; i < count; i++) ids[i] = NativeMethods.TrackMidiSourceAt(_handle, trackId, i);
+        return ids;
+    }
+
     /// <summary>Sets an instrument track's MIDI input source (receive that track's MIDI; -1 = off).</summary>
     public void SetTrackMidiSource(int trackId, int sourceTrackId)
     { ThrowIfDisposed(); NativeMethods.TrackSetMidiSource(_handle, trackId, sourceTrackId); }

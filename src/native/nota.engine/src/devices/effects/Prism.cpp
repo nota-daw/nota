@@ -171,7 +171,7 @@ void Prism::process(float* buf, int32_t frames) {
     if (solo >= 0 && !active[solo]) solo = -1;
 
     const float* sc = (scBuf_ && scFrames_ >= frames) ? scBuf_ : nullptr;
-    const float scGain = std::pow(10.0f, sidechainGainDb() / 20.0f);
+    const float scGain = std::pow(10.0f, renderedSidechainGain() / 20.0f);
 
     struct BandCfg {
         float thrA, slopeA, atkA, relA, relFast, relSlow, slowAtk, gain, thrB, slopeB, atkB, relB, floor, knee;

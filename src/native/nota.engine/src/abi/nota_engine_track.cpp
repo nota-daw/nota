@@ -17,6 +17,80 @@
 
 extern "C" {
 
+NotaResult nota_track_set_send_connections(NotaEngine* e, int32_t track, const int32_t* returns, const float* levels, int32_t count) {
+    if (!e || count < 0 || count > nota::kMaxReturns || (count > 0 && (!returns || !levels))) return NOTA_ERR_INVALID_ARG;
+    std::vector<std::pair<int32_t, float>> sends;
+    for (int32_t i = 0; i < count; ++i) sends.emplace_back(returns[i], levels[i]);
+    return ENG(e)->setTrackSendConnections(track, sends) ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+}
+
+NotaMainOutputResult nota_track_set_main_output(NotaEngine* e, int32_t track, int32_t destination) {
+    return e ? static_cast<NotaMainOutputResult>(ENG(e)->setTrackMainOutput(track, destination)) : NOTA_MAIN_OUTPUT_INVALID_SOURCE;
+}
+int32_t nota_track_main_output(const NotaEngine* e, int32_t track) {
+    return e ? CENG(e)->trackMainOutput(track) : -3;
+}
+
+NotaResult nota_track_set_midi_sources(NotaEngine* e, int32_t track, const int32_t* sources, int32_t count) {
+    if (!e || count < 0 || count > 256 || (count > 0 && !sources)) return NOTA_ERR_INVALID_ARG;
+    std::vector<int32_t> ids;
+    if (count > 0) ids.assign(sources, sources + count);
+    return ENG(e)->setTrackMidiSources(track, ids) ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+}
+int32_t nota_track_midi_source_count(const NotaEngine* e, int32_t track) {
+    return e ? CENG(e)->trackMidiSourceCount(track) : 0;
+}
+int32_t nota_track_midi_source_at(const NotaEngine* e, int32_t track, int32_t index) {
+    return e ? CENG(e)->trackMidiSourceAt(track, index) : -1;
+}
+
+uint64_t nota_routing_object_id(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot) {
+    return e ? CENG(e)->routingObjectId(track, rack, chain, kind, slot) : 0;
+}
+
+uint64_t nota_routing_midi_output_serial(const NotaEngine* e, int32_t track, uint64_t identity) {
+    return e ? CENG(e)->routingMidiOutputSerial(track, identity) : 0;
+}
+
+void nota_routing_request_key_activity(NotaEngine* e) {
+    if (e) ENG(e)->requestKeyActivity();
+}
+
+void nota_routing_key_activity(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain,
+    int32_t kind, int32_t slot, uint64_t identity, float* peak, uint64_t* midi) {
+    if (!peak || !midi) return;
+    *peak = 0;
+    *midi = 0;
+    if (e) CENG(e)->addressedKeyActivity(track, rack, chain, kind, slot, identity, *peak, *midi);
+}
+
+void nota_routing_output_activity(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain,
+    int32_t kind, int32_t slot, uint64_t identity, float* peak, uint64_t* midi) {
+    if (!peak || !midi) return;
+    *peak = 0;
+    *midi = 0;
+    if (e) CENG(e)->addressedOutputActivity(track, rack, chain, kind, slot, identity, *peak, *midi);
+}
+
+int32_t nota_routing_sidechain_kind(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot) {
+    return e ? CENG(e)->addressedSidechainKind(track, rack, chain, kind, slot) : 0;
+}
+int32_t nota_routing_set_sidechain(NotaEngine* e, int32_t track, int32_t rack, int32_t chain, int32_t kind,
+    int32_t slot, int32_t source, int32_t part, int32_t pre, float gain, float mix) {
+    return e ? ENG(e)->setAddressedSidechain(track, rack, chain, kind, slot, source, part, pre, gain, mix) : -1;
+}
+int32_t nota_routing_sidechain(const NotaEngine* e, int32_t track, int32_t rack, int32_t chain, int32_t kind,
+    int32_t slot, int32_t* source, int32_t* part, int32_t* pre, float* gain, float* mix) {
+    nota::SidechainSettings settings;
+    if (!e || !CENG(e)->addressedSidechain(track, rack, chain, kind, slot, settings)) return 0;
+    if (source) *source = settings.source;
+    if (part) *part = settings.source < 0 ? -1 : CENG(e)->partIndexOf(settings.source, settings.part);
+    if (pre) *pre = settings.pre;
+    if (gain) *gain = settings.gain;
+    if (mix) *mix = settings.mix;
+    return 1;
+}
+
 // ---- Tracks & clips -------------------------------------------------------
 
 int32_t nota_engine_add_audio_track(NotaEngine* e) {

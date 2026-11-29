@@ -8,6 +8,19 @@
 
 extern "C" {
 
+int32_t nota_routing_set_cv(NotaEngine* e, int32_t owner, uint64_t id, const NotaCvRoute* route) {
+    return e && route ? ENG(e)->setRoutingCv(owner, id, *route) : -1;
+}
+uint64_t nota_routing_cv_id(const NotaEngine* e, int32_t owner, int32_t index) {
+    return e ? CENG(e)->routingCvId(owner, index) : 0;
+}
+int32_t nota_routing_remove_cv(NotaEngine* e, int32_t owner, uint64_t id) {
+    return e && ENG(e)->removeRoutingCv(owner, id) ? 1 : 0;
+}
+int32_t nota_routing_set_mod_input(NotaEngine* e, int32_t track, int32_t target, int32_t field, int32_t source) {
+    return e && ENG(e)->setRoutingModInput(track, target, field, source) ? 1 : 0;
+}
+
 int32_t nota_engine_modulation_selftest(NotaEngine* e) {
     return (e && ENG(e)->modulationSelfTest()) ? 1 : 0;
 }

@@ -3,7 +3,7 @@
 //
 // MIDI routes (specs/115 US3): a side panel beside the Mixer's strips that lists every instrument
 // track's MIDI routes in one place — what it listens to (every input, or ports with their
-// channels), the track it takes MIDI from, and where an External MIDI track sends — with every
+// channels), every internal source, and where an External MIDI track sends — with every
 // port, role or track that isn't there marked. Filter by a source or a destination; click a row
 // to pick its track. Read-only (FR-021): opening, filtering or closing it changes nothing.
 // A flat panel of the shell (DESIGN.md): rows on the panel, split by rules, no depth.
@@ -76,7 +76,8 @@ public sealed class MidiRoutesPanel : UserControl
         FillFilters();
         var rows = MidiRoutesQuery.Rows(_engine, Key(_source, _sourceKeys), Key(_dest, _destKeys));
         string sig = string.Join("|", rows.Select(r => $"{r.TrackId}:{r.TrackName}:{r.TrackColorIndex}:{r.AllInputs}:{r.AllInputsChannels}:" +
-            string.Join(",", r.Inputs.Select(i => $"{i.Key}/{i.Name}/{i.Detail}/{i.Availability}")) + $":{r.MidiFrom}:{r.InstrumentName}:{r.Destination}"));
+            string.Join(",", r.Inputs.Select(i => $"{i.Key}/{i.Name}/{i.Detail}/{i.Availability}")) +
+            $":{string.Join(",", r.MidiSources)}:{r.InstrumentName}:{r.Destination}"));
         if (!force && sig == _shown) return;
         _shown = sig;
         _rows.Children.Clear();
@@ -103,7 +104,8 @@ public sealed class MidiRoutesPanel : UserControl
         foreach (var r in all)
         {
             foreach (var i in r.Inputs) if (sources.All(s => s.Key != i.Key)) sources.Add((i.Key, i.Name));
-            if (r.MidiFrom is { } f && sources.All(s => s.Key != f.Key)) sources.Add((f.Key, f.Name.Length > 0 ? f.Name : Loc.T("midi_input.from_removed_track")));
+            foreach (var f in r.MidiSources)
+                if (sources.All(s => s.Key != f.Key)) sources.Add((f.Key, f.Name.Length > 0 ? f.Name : Loc.T("midi_input.from_removed_track")));
         }
         var dests = new List<(string Key, string Name)>();
         foreach (var r in all)
@@ -116,7 +118,9 @@ public sealed class MidiRoutesPanel : UserControl
     {
         var want = new List<string?> { null };
         want.AddRange(items.Select(i => (string?)i.Key));
-        if (want.SequenceEqual(keys)) return;
+        var labels = new List<string> { any };
+        labels.AddRange(items.Select(i => i.Name));
+        if (want.SequenceEqual(keys) && labels.SequenceEqual(c.Items.OfType<string>())) return;
         string? cur = Key(c, keys);
         _filling = true;
         keys.Clear();
@@ -145,7 +149,7 @@ public sealed class MidiRoutesPanel : UserControl
                 ? Loc.F("midi_routes.all_inputs_channels", r.AllInputsChannels) : Loc.T("midi_input.all_inputs"), RouteAvailability.Available));
         foreach (var i in r.Inputs)
             lines.Children.Add(Line(Loc.T("midi_routes.in"), i.Detail.Length > 0 ? Loc.F("midi_input.ports.device_channels", i.Name, i.Detail) : i.Name, i.Availability));
-        if (r.MidiFrom is { } f)
+        foreach (var f in r.MidiSources)
             lines.Children.Add(Line(Loc.T("midi_routes.from"), f.Name.Length > 0 ? f.Name : Loc.T("midi_input.from_removed_track"), f.Availability));
         // Out: the track's own instrument, or External MIDI's port or role and channel.
         if (r.Destination is { } d)

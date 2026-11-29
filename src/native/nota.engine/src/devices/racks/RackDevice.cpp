@@ -133,7 +133,10 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
                 continue;
             }
             for (auto& d : c.devices)
-                if (d && !d->bypassed()) d->process(acc, frames);
+                if (d) {
+                    if (!d->bypassed()) d->process(acc, frames);
+                    RoutingOutputScope::audio(d->outputActivity, acc, frames);
+                }
             const float g = c.ctl->gain.load(std::memory_order_relaxed);
             float peak = 0.0f;
             for (int32_t i = 0; i < frames; ++i) {
@@ -172,7 +175,10 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
         auto runSequentialChain = [&](RackChain& c, float lg, float rg) {
             std::memcpy(scratch, input, sizeof(float) * frames * 2);
             for (auto& d : c.devices)
-                if (d && !d->bypassed()) d->process(scratch, frames);
+                if (d) {
+                    if (!d->bypassed()) d->process(scratch, frames);
+                    RoutingOutputScope::audio(d->outputActivity, scratch, frames);
+                }
             mixChainBuffer(c, scratch, lg, rg);
         };
 
@@ -218,12 +224,17 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
             const bool fanOut = !overflow && (nActive >= 5 || (nActive >= 3 && nChainDevs >= 3)) && allParallel &&
                                 parallelArena_.slotCount() >= nActive && parallelArena_.capacityFrames() >= frames;
             if (fanOut) {
+                const uint32_t meterBlock = RoutingOutputScope::block();
                 dsp::RenderExecutor::parallelFor(nActive, true, [&](int32_t k) {
+                    const RoutingOutputScope outputScope(meterBlock);
                     RackChain& c = *work[static_cast<size_t>(k)].chain;
                     float* bufSlot = parallelArena_.buffer(k);
                     std::memcpy(bufSlot, input, sizeof(float) * frames * 2);
                     for (auto& d : c.devices)
-                        if (d && !d->bypassed()) d->process(bufSlot, frames);
+                        if (d) {
+                            if (!d->bypassed()) d->process(bufSlot, frames);
+                            RoutingOutputScope::audio(d->outputActivity, bufSlot, frames);
+                        }
                 });
                 for (int32_t k = 0; k < nActive; ++k) {
                     const ActiveChain& w = work[static_cast<size_t>(k)];

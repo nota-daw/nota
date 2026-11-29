@@ -152,6 +152,7 @@ class Shutter : public Device {
     void setTransport(double beatStart, double samplesPerBeat, bool playing) override;
 
     // Pattern retrigger: this track's notes (or the key track's) when Retrig is on.
+    bool canSwitchSidechainSignal() const override { return true; }
     bool wantsMidiKey() const override { return get(PatRetrig) >= 0.5f && patTarget() > 0; }
     bool wantsOwnMidiKey() const override { return wantsMidiKey(); }
     void setMidiKey(const MidiEv* evs, int32_t n) override {

@@ -23,6 +23,18 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Modular Global routing** (#1110). See the devices and rack chains across tracks,
+  groups, returns and Master. Patch **Main**, **Send**, MIDI, sidechain and CV from the
+  ports, inspect or disconnect a cable, and undo routing edits. Key and send activity
+  follows the signal, including live input with transport stopped.
+  - Search devices and tracks, filter cables by signal or selected path, arrange the
+    saved graph view, or open Modular in its own window. Dragging Global nodes changes
+    the layout; audio inserts keep their linear order.
+  - Feed an instrument from several MIDI tracks and its hardware inputs. Sustain is
+    shared across sources. A source disconnect releases its own notes and controllers,
+    and the receiving track can record the routed notes and their expression.
+    Hybrid Auto keeps tracks with MIDI effects in real time so new cables pick up
+    the notes already sounding after those effects.
 - **External MIDI: play a hardware or software synth from a track** (specs/115, #690). A new
   built-in instrument, picked like any other (browser, **Replace…**), sends what the track
   plays — clips in the Arrangement and Session, live input, after the track's MIDI effects,

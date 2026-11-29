@@ -61,6 +61,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 namespace nota {
@@ -774,7 +775,7 @@ std::shared_ptr<Instrument> Engine::cloneInstrument(const Track& src) const {
 
 std::shared_ptr<Instrument> Engine::cloneInstrumentFrom(const Instrument& src) const {
     auto c = cloneInstrumentBody(src);
-    if (c) c->presetTag = src.presetTag; // the preset it was loaded from (specs/048)
+    if (c) { copySidechainSettings(src, *c); c->presetTag = src.presetTag; } // the preset it was loaded from (specs/048)
     return c;
 }
 
@@ -887,11 +888,7 @@ std::shared_ptr<Device> Engine::cloneDevice(const Device& src) const {
     d->setFolded(src.folded());
     d->setPresetTag(src.presetTag()); // the preset it was loaded from (specs/048)
     d->setEditorPreview(src.editorPreview()); // shared bytes: the same picture (specs/046)
-    d->setSidechainSourceTrackId(src.sidechainSourceTrackId()); // a keyed device keeps its key
-    d->setSidechainPart(src.sidechainPart());
-    d->setSidechainTapPre(src.sidechainTapPre());
-    d->setSidechainGainDb(src.sidechainGainDb());
-    d->setSidechainMix(src.sidechainMix());
+    copySidechainSettings(src, *d);
     return d;
 }
 
@@ -1064,7 +1061,7 @@ int32_t Engine::transferDevice(int32_t srcId, int32_t family, int32_t index, int
     // A link to the moved device stays behind: CV links that target it or read it.
     if (!keepSource && !inst) {
         const auto tk = static_cast<int32_t>(midi ? CvTargetKind::MidiFx : CvTargetKind::Device);
-        for (auto& ot : authoring_->tracks)
+        for (auto& ot : authoring_->allTracks())
             for (auto& l : ot->cvLinks) {
                 const int32_t tgt = l.targetTrack < 0 ? ot->id() : l.targetTrack;
                 if ((tgt == srcId && l.targetKind == tk && l.targetDevice == index)
@@ -1083,7 +1080,7 @@ int32_t Engine::transferDevice(int32_t srcId, int32_t family, int32_t index, int
         auto& sd = src->devices[index];
         std::shared_ptr<Device> dev = keepSource ? cloneDevice(*sd) : sd;
         if (!dev) return -3;
-        if (dev->sidechainSourceTrackId() == dstId) {
+        if (sidechainSettings(*authoring_, *dev).source == dstId) {
             if (dev == sd) {
                 dev = cloneDevice(*sd);
                 if (dev) dev->inheritLineage(sd->lineage()); // the moved device itself, not a copy
@@ -1174,6 +1171,10 @@ int32_t Engine::transferDevice(int32_t srcId, int32_t family, int32_t index, int
     }
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *authoring_);
+    if (family == 0 && (flags & kTransferSidechainCleared) && g->sidechainOverrides) {
+        auto routes = std::make_shared<SidechainOverrides>(*g->sidechainOverrides);
+        routes->devices.erase(nd->devices[at]->lineage()); g->sidechainOverrides = std::move(routes);
+    }
     if (srcId == kMasterTrackId && ns) g->masterTrack = ns;
     if (dstId == kMasterTrackId) g->masterTrack = nd;
     g->tracks.reserve(authoring_->tracks.size());
@@ -1410,7 +1411,6 @@ bool Engine::removeMidiEffect(int32_t trackId, int32_t index) {
     nt->midiEffects.erase(nt->midiEffects.begin() + index);
     remapAutomationAfterDeviceChange(*nt, true, index, -1, -1);
     republishWithTrack(trackId, nt);
-    if (nt->instrument) nt->instrument->allNotesOff(); // drop any arp-driven voices
     return true;
 }
 
@@ -1481,7 +1481,14 @@ bool Engine::midiEffectSetState(int32_t t, int32_t i, const uint8_t* data, int32
     return true;
 }
 void Engine::setMidiEffectBypassed(int32_t t, int32_t i, bool b) {
-    if (auto* m = midiDeviceAt(t, i)) m->setBypassed(b);
+    auto track = findTrackAuthoring(t);
+    auto* m = midiDeviceAt(t, i);
+    if (!track || !m || m->bypassed() == b) return;
+    m->setBypassed(b);
+    // Coalesce even an off/on pair between callbacks. DSP and ownership resets
+    // run on the render thread; the setter never touches a playing instrument.
+    track->liveHeld->requestedMidiBypassRevision.fetch_add(1, std::memory_order_release);
+    if (hybrid_) hybrid_->invalidate(true);
 }
 bool Engine::midiEffectBypassed(int32_t t, int32_t i) const {
     auto* m = midiDeviceAt(t, i);
@@ -1724,15 +1731,14 @@ std::string Engine::deviceText(int32_t trackId, int32_t deviceIndex, int32_t id)
 
 void Engine::setDeviceSidechainSource(int32_t trackId, int32_t deviceIndex, int32_t sourceTrackId) {
     if (auto* d = deviceAt(trackId, deviceIndex)) {
-        d->setSidechainSourceTrackId(sourceTrackId);
-        d->setSidechainPart(0); // a whole-track key
+        auto key = sidechainSettings(*authoring_, *d); key.source = sourceTrackId; key.part = 0;
+        setSidechainSettings(d, nullptr, key, false);
     }
-    recomputeRouting();
 }
 
 int32_t Engine::deviceSidechainSource(int32_t trackId, int32_t deviceIndex) const {
     auto* d = deviceAt(trackId, deviceIndex);
-    return d ? d->sidechainSourceTrackId() : -1;
+    return d ? sidechainSettings(*authoring_, *d).source : -1;
 }
 
 bool Engine::deviceAcceptsSidechain(int32_t trackId, int32_t deviceIndex) const {
@@ -1741,39 +1747,44 @@ bool Engine::deviceAcceptsSidechain(int32_t trackId, int32_t deviceIndex) const 
 }
 
 void Engine::setDeviceSidechainGain(int32_t trackId, int32_t deviceIndex, float db) {
-    if (auto* d = deviceAt(trackId, deviceIndex)) d->setSidechainGainDb(db);
+    if (auto* d = deviceAt(trackId, deviceIndex)) {
+        auto key = sidechainSettings(*authoring_, *d); key.gain = db; setSidechainSettings(d, nullptr, key, false);
+    }
 }
 float Engine::deviceSidechainGain(int32_t trackId, int32_t deviceIndex) const {
     auto* d = deviceAt(trackId, deviceIndex);
-    return d ? d->sidechainGainDb() : 0.0f;
+    return d ? sidechainSettings(*authoring_, *d).gain : 0.0f;
 }
 void Engine::setDeviceSidechainMix(int32_t trackId, int32_t deviceIndex, float mix) {
-    if (auto* d = deviceAt(trackId, deviceIndex)) d->setSidechainMix(mix);
+    if (auto* d = deviceAt(trackId, deviceIndex)) {
+        auto key = sidechainSettings(*authoring_, *d); key.mix = std::clamp(mix, 0.0f, 1.0f); setSidechainSettings(d, nullptr, key, false);
+    }
 }
 float Engine::deviceSidechainMix(int32_t trackId, int32_t deviceIndex) const {
     auto* d = deviceAt(trackId, deviceIndex);
-    return d ? d->sidechainMix() : 1.0f;
+    return d ? sidechainSettings(*authoring_, *d).mix : 1.0f;
 }
 void Engine::setDeviceSidechainTapPre(int32_t trackId, int32_t deviceIndex, int32_t pre) {
-    if (auto* d = deviceAt(trackId, deviceIndex)) d->setSidechainTapPre(pre);
+    if (auto* d = deviceAt(trackId, deviceIndex)) {
+        auto key = sidechainSettings(*authoring_, *d); key.pre = pre ? 1 : 0; setSidechainSettings(d, nullptr, key, false);
+    }
 }
 int32_t Engine::deviceSidechainTapPre(int32_t trackId, int32_t deviceIndex) const {
     auto* d = deviceAt(trackId, deviceIndex);
-    return d ? d->sidechainTapPre() : 0;
+    return d ? sidechainSettings(*authoring_, *d).pre : 0;
 }
 
 // Instrument sidechain ("React", Nota Flux): route a listening instrument to a source track.
 void Engine::setInstrumentSidechainSource(int32_t trackId, int32_t sourceTrackId) {
     auto t = findTrackAuthoring(trackId);
     if (t && t->instrument) {
-        t->instrument->setSidechainSourceTrackId(sourceTrackId);
-        t->instrument->setSidechainPart(0); // a whole-track key
+        auto key = sidechainSettings(*authoring_, *t->instrument); key.source = sourceTrackId; key.part = 0;
+        setSidechainSettings(nullptr, t->instrument.get(), key, false);
     }
-    recomputeRouting();
 }
 int32_t Engine::instrumentSidechainSource(int32_t trackId) const {
     auto t = findTrackAuthoring(trackId);
-    return t && t->instrument ? t->instrument->sidechainSourceTrackId() : -1;
+    return t && t->instrument ? sidechainSettings(*authoring_, *t->instrument).source : -1;
 }
 bool Engine::instrumentAcceptsSidechain(int32_t trackId) const {
     auto t = findTrackAuthoring(trackId);
@@ -1785,82 +1796,7 @@ bool Engine::instrumentAcceptsSidechain(int32_t trackId) const {
 // instrument pointers are stable across snapshots, so the table the audio thread reads
 // stays valid).
 void Engine::recomputeRouting() {
-    // Compute candidate slot assignments first; if identical to live table, skip atomic clears
-    // and avoid invalidating audio-thread routeSlot caches unnecessarily.
-    struct Candidate {
-        int32_t src = -1;
-        uint64_t part = 0;
-    };
-    Candidate nextList[kMaxRoutes];
-    int32_t next = 0;
-
-    auto exists = [&](int32_t id, uint64_t part) {
-        for (auto& t : authoring_->tracks)
-            if (t->id() == id) return part == 0 || (t->instrument && t->instrument->partIndex(part) >= 0);
-        return false;
-    };
-    auto already = [&](int32_t src, uint64_t part) {
-        for (int32_t s = 0; s < next; ++s)
-            if (nextList[s].src == src && nextList[s].part == part) return true;
-        return false;
-    };
-    auto claim = [&](int32_t src, uint64_t part) {
-        if (src < 0 || next >= kMaxRoutes || already(src, part) || !exists(src, part)) return;
-        nextList[next++] = {src, part};
-    };
-    forEachRouteKey([&](int32_t src, uint64_t part) { claim(src, part); });
-
-    const int32_t used = routeSlotCount_.load(std::memory_order_relaxed);
-    if (next == used) {
-        bool unchanged = true;
-        for (int32_t s = 0; s < used; ++s) {
-            if (routeSlotTrackId_[s].load(std::memory_order_relaxed) != nextList[s].src ||
-                routeSlotPart_[s].load(std::memory_order_relaxed) != nextList[s].part) {
-                unchanged = false;
-                break;
-            }
-        }
-        if (unchanged) return;
-    }
-
-    routeSlotCount_.store(0, std::memory_order_release);
-    for (int32_t s = 0; s < used; ++s) routeSlotTrackId_[s].store(-1, std::memory_order_relaxed);
-    for (int32_t s = 0; s < next; ++s) {
-        routeSlotPart_[s].store(nextList[s].part, std::memory_order_relaxed);
-        routeSlotTrackId_[s].store(nextList[s].src, std::memory_order_relaxed);
-    }
-    routeSlotCount_.store(next, std::memory_order_release);
-    routingEpoch_.fetch_add(1, std::memory_order_release);
-}
-
-// Every route a consumer asks for, in claim order: track instruments and devices (and keyed
-// children inside their racks, specs/044), then a monitoring audio track's input source.
-// Meter-only keys (an armed audio track that isn't monitoring, #352) come after every audible
-// one, so with the pool full arming a track never takes a route a device or monitor hears.
-template <typename Fn>
-void Engine::forEachRouteKey(Fn&& fn, bool meters) const {
-    for (auto& t : authoring_->tracks) {
-        auto children = [&](const RackCore& r) {
-            r.forEachChildDevice([&](Device& c) { fn(c.sidechainSourceTrackId(), c.sidechainPart()); });
-            r.forEachChildInstrument([&](Instrument& i) { fn(i.sidechainSourceTrackId(), i.sidechainPart()); });
-        };
-        if (t->instrument) {
-            fn(t->instrument->sidechainSourceTrackId(), t->instrument->sidechainPart());
-            if (auto* r = t->instrument->asRack()) children(*r);
-        }
-        for (auto& d : t->devices)
-            if (d) {
-                fn(d->sidechainSourceTrackId(), d->sidechainPart());
-                if (auto* r = d->asRack()) children(*r);
-            }
-        // A monitoring audio track hears its source track's post-fader tap.
-        if (t->type() == TrackType::Audio && t->monitor() && t->recordInputSource() > 0)
-            fn(t->recordInputSource(), uint64_t{0});
-    }
-    if (!meters) return;
-    for (auto& t : authoring_->tracks) // an armed one meters it (#352): last, see above
-        if (t->type() == TrackType::Audio && t->armed() && !t->monitor() && t->recordInputSource() > 0)
-            fn(t->recordInputSource(), uint64_t{0});
+    if (authoring_) publishRaw(std::make_shared<Graph>(*authoring_));
 }
 
 // ---- Sidechain sub-sources (specs/050) -------------------------------------------------
@@ -1900,39 +1836,10 @@ bool Engine::partIdAt(int32_t sourceTrackId, int32_t index, uint64_t* part) cons
 // (rather than counting free slots) lets a consumer move to another source while the pool is
 // full when it was its old source's only listener.
 template <typename Consumer>
-int32_t Engine::applySidechainKey(Consumer& c, int32_t src, uint64_t part, bool routed) {
-    if (!routed) { // the master's devices are never fed a key (their key is only kept): no route to check
-        c.setSidechainSourceTrackId(src);
-        c.setSidechainPart(part);
-        recomputeRouting();
-        return 0;
-    }
-    const int32_t oldSrc = c.sidechainSourceTrackId();
-    const uint64_t oldPart = c.sidechainPart();
-    std::pair<int32_t, uint64_t> before[kMaxRoutes];
-    const int32_t nBefore = routeSlotCount_.load(std::memory_order_relaxed);
-    for (int32_t s = 0; s < nBefore; ++s)
-        before[s] = {routeSlotTrackId_[s].load(std::memory_order_relaxed), routeSlotPart_[s].load(std::memory_order_relaxed)};
-    c.setSidechainSourceTrackId(src);
-    c.setSidechainPart(part);
-    recomputeRouting();
-    bool kept = routeSlotFor(src, part) >= 0;
-    // Does a device, instrument or monitor still listen to a key? A route only an armed track's
-    // meter reads may go (#352); so may the old key's when this was its only listener.
-    auto heard = [&](int32_t ts, uint64_t ps) {
-        bool h = false;
-        forEachRouteKey([&](int32_t t, uint64_t p) { h = h || (t == ts && p == ps); }, false);
-        return h;
-    };
-    for (int32_t s = 0; kept && s < nBefore; ++s) {
-        const auto [t, p] = before[s];
-        if (routeSlotFor(t, p) < 0 && heard(t, p)) kept = false; // every other route must stay
-    }
-    if (kept) return 0;
-    c.setSidechainSourceTrackId(oldSrc);
-    c.setSidechainPart(oldPart);
-    recomputeRouting();
-    return -2;
+int32_t Engine::applySidechainKey(Consumer& c, int32_t src, uint64_t part, bool) {
+    auto settings = sidechainSettings(*authoring_, c); settings.source = src; settings.part = part;
+    if constexpr (std::is_same_v<Consumer, Device>) return setSidechainSettings(&c, nullptr, settings, false);
+    else return setSidechainSettings(nullptr, &c, settings, false);
 }
 
 // Rack children (Engine_Rack.cpp) set their keys through the same check.
@@ -1956,9 +1863,9 @@ int32_t Engine::setDeviceSidechainKey(int32_t trackId, int32_t deviceIndex, int3
 bool Engine::deviceSidechainKey(int32_t trackId, int32_t deviceIndex, int32_t* source, int32_t* part) const {
     auto* d = deviceAt(trackId, deviceIndex);
     if (!d) return false;
-    const int32_t src = d->sidechainSourceTrackId();
+    const auto key = sidechainSettings(*authoring_, *d); const int32_t src = key.source;
     if (source) *source = src;
-    if (part) *part = src < 0 ? -1 : partIndexOf(src, d->sidechainPart());
+    if (part) *part = src < 0 ? -1 : partIndexOf(src, key.part);
     return true;
 }
 
@@ -1977,17 +1884,14 @@ int32_t Engine::setInstrumentSidechainKey(int32_t trackId, int32_t sourceTrackId
 bool Engine::instrumentSidechainKey(int32_t trackId, int32_t* source, int32_t* part) const {
     auto t = findTrackAuthoring(trackId);
     if (!t || !t->instrument) return false;
-    const int32_t src = t->instrument->sidechainSourceTrackId();
+    const auto key = sidechainSettings(*authoring_, *t->instrument); const int32_t src = key.source;
     if (source) *source = src;
-    if (part) *part = src < 0 ? -1 : partIndexOf(src, t->instrument->sidechainPart());
+    if (part) *part = src < 0 ? -1 : partIndexOf(src, key.part);
     return true;
 }
 
 int32_t Engine::sidechainRoutesFree() const {
-    int32_t n = 0;
-    for (auto& s : routeSlotTrackId_)
-        if (s.load(std::memory_order_relaxed) < 0) ++n;
-    return n;
+    return kMaxRoutes - (authoring_ ? authoring_->sidechainSlots.count : 0);
 }
 
 bool Engine::sidechainRouteInUse(int32_t sourceTrackId, int32_t part) const {
@@ -2141,7 +2045,13 @@ bool Engine::trackDeviceFolded(int32_t trackId, int32_t deviceIndex) const {
 
 // --- plugin delay compensation (M3-7) --------------------------------------
 
-int32_t Engine::trackLatency(const Track& t) {
+int32_t Engine::trackLatency(const Track& t) const {
+    if (t.frozen() && t.frozenBuf && t.frozenRoutingLatency >= 0) {
+        const double sr = transport_.sampleRate();
+        const double ratio = sr > 0 && t.frozenLatencyRate > 0 ? sr / t.frozenLatencyRate : 1.0;
+        return static_cast<int32_t>(std::clamp(std::round(t.frozenRoutingLatency * ratio), 0.0,
+            static_cast<double>(std::numeric_limits<int32_t>::max())));
+    }
     int32_t lat = t.instrument ? t.instrument->latencySamples() : 0;
     for (const auto& d : t.devices)
         if (d) lat += d->latencySamples();
@@ -2155,6 +2065,12 @@ int32_t Engine::trackLatencySamples(int32_t trackId) const {
 
 // Delay every track by (maxLatency - itsOwnLatency) so all outputs stay aligned.
 void Engine::recomputePdc(bool resetChangedDelays) {
+    if (authoring_->mainAudio || needsMainAudioPlan(*authoring_)) {
+        auto g = std::make_shared<Graph>(*authoring_);
+        prepareMainAudio(*g);
+        if (g->mainAudio != authoring_->mainAudio) publishRaw(std::move(g));
+        return;
+    }
     const size_t n = authoring_->tracks.size();
     std::array<int32_t, 512> stackLat{};
     std::vector<int32_t> heapLat;

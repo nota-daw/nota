@@ -530,6 +530,15 @@ public readonly record struct SidechainKey(int Source, int Part)
     public static readonly SidechainKey None = new(-1, WholeTrack);
 }
 
+/// <summary>Complete CV route edit. SourceKind: 0 modulator, 1 effect parameter;
+/// TargetKind: 0 effect, 1 instrument, 2 MIDI effect. Chain -1 is track level.</summary>
+public readonly record struct CvRouting(int SourceKind, int SourceMod, int SourceDevice, int SourceChain, int SourceSlot,
+    int SourceParam, int TargetKind, int TargetTrack, int TargetDevice, int TargetChain, int TargetSlot, int TargetParam,
+    float Depth = 1, int Mode = 0);
+
+/// <summary>Complete addressed sidechain key/settings captured by a routing transaction.</summary>
+public readonly record struct RoutingSidechain(int Source, int Part, bool TapPre, float GainDb, float Mix);
+
 /// <summary>Why nota_track_group_devices refused a run (specs/044).</summary>
 public enum GroupRefusal
 {

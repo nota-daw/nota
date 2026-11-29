@@ -139,6 +139,9 @@ public static class ProjectMigrations
         // v35 -> v36 (specs/115): tracks gain MidiInputs (absent = the legacy single input still
         // applies), instruments ExternalMidi, the project MidiOutputRoles — all optional, no-op.
         new Migration(35, _ => { }),
+        // v36 -> v37 (#1110): optional MainOutput, MidiFromTracks and Master CV sources/links.
+        // Absence retains Group/Master audio, the scalar MIDI source and no Master CV; no tree rewrite.
+        new Migration(36, _ => { }),
     };
 
     private static void MigrateTempoPoints(JsonObject root)

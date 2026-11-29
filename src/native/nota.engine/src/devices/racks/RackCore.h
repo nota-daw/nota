@@ -233,7 +233,8 @@ class RackCore {
     // Copies a chain right after itself: children rebuilt from the rack blob (so hosted plugins,
     // Sampler audio and MIDI effects come along), its controls, and copies of its mappings.
     // Returns the new chain index or -1.
-    int32_t duplicateChain(int32_t chain);
+    using CopyExternalLinks = std::function<void(const RackChain&, RackChain&)>;
+    int32_t duplicateChain(int32_t chain, const CopyExternalLinks& copyLinks = {});
     bool setChainInstrument(int32_t chain, int32_t instKind);
     // Puts a ready instrument at the head of a chain, keeping the chain's devices, MIDI effects,
     // controls and mappings (a chain Mosaic's new program, a nested Drum Rack's fork). specs/041.
@@ -673,7 +674,9 @@ class RackCore {
                 if (!c.devices.empty()) {
                     hasChild = true;
                     for (const auto& d : c.devices) {
-                        if (d && (d->acceptsSidechain() || d->asRack() != nullptr)) hasSidechain = true;
+                        // Hosted effects need the graph's mix even if their sidechain bus
+                        // is still loading or unavailable.
+                        if (d && (d->acceptsSidechain() || d->asRack() != nullptr || d->hostsPlugin())) hasSidechain = true;
                     }
                 }
                 if (!c.midiDevices.empty()) hasChild = true;

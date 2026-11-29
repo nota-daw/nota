@@ -1152,7 +1152,23 @@ int32_t Engine::addReturnTrack() {
 }
 
 void Engine::setTrackSend(int32_t id, int32_t bus, float level) {
-    if (auto t = findTrackAuthoring(id)) t->setSend(bus, level);
+    if (!std::isfinite(level) || bus < 0 || bus >= kMaxReturns) return;
+    if (auto t = findTrackAuthoring(id)) {
+        // Levels remain undo-free. A zero/nonzero membership change prepares a new DAG
+        // for advanced routing and checks cycles before publication. Default leaf sends
+        // retain their atomic fader path.
+        if ((level != 0) != (t->send(bus) != 0) && (authoring_->mainAudio || t->type() == TrackType::Group || t->type() == TrackType::Return)) {
+            auto nt = cloneTrack(*t);
+            nt->setSend(bus, level);
+            Graph candidate = *authoring_;
+            for (auto& tt : candidate.tracks) if (tt->id() == id) tt = nt;
+            std::vector<size_t> order;
+            if (!mainAudioOrder(candidate, order)) return;
+            republishWithTrackRaw(id, nt); // topology prepared before the new edge can render
+            return;
+        }
+        t->setSend(bus, level);
+    }
 }
 float Engine::trackSend(int32_t id, int32_t bus) const {
     auto t = findTrackAuthoring(id);
@@ -3994,10 +4010,12 @@ std::shared_ptr<Track> Engine::deepCloneTrack(const Track& src, int32_t newId, b
     nt->setCue(src.cue());
     nt->setReturnIndex(src.returnIndex());
     nt->setGroupId(src.groupId()); // keep membership on duplicate (paste resets to top-level)
+    nt->setMainOutput(src.mainOutput());
     nt->setRecordInputSource(src.recordInputSource());
     nt->setInput(src.inputFirst(), src.inputWidth());
     nt->setMonitor(src.monitor());
     nt->setMidiFromTrackId(src.midiFromTrackId());
+    nt->copyMidiSourcesFrom(src);
     nt->copyMidiInputFrom(src);                                       // MIDI input filter (specs/086, specs/115)
     nt->setMidiOffsetMs(src.midiOffsetMs());
     nt->articulationTable = src.articulationTable;   // the map goes with the instrument, content or not
@@ -4034,7 +4052,7 @@ std::shared_ptr<Track> Engine::deepCloneTrack(const Track& src, int32_t newId, b
 
 int32_t Engine::duplicateTrack(int32_t trackId) {
     auto src = findTrackAuthoring(trackId);
-    if (!src) return -1;
+    if (!src || src->type() == TrackType::Return || trackId == kMasterTrackId) return -1;
     const int32_t newId = nextTrackId_++;
     auto nt = deepCloneTrack(*src, newId);
 
@@ -4046,6 +4064,8 @@ int32_t Engine::duplicateTrack(int32_t trackId) {
         g->tracks.push_back(t);
         if (t->id() == trackId) g->tracks.push_back(nt);
     }
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return -1;
     publish(std::move(g));
     recomputePdc();
     return newId;
@@ -4081,6 +4101,8 @@ int32_t Engine::addTrackLike(int32_t trackId) {
         g->tracks.push_back(authoring_->tracks[i]);
         if (static_cast<std::ptrdiff_t>(i) == lastRegular) g->tracks.push_back(nt);
     }
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return -1;
     publish(std::move(g));
     recomputePdc();
     return newId;
@@ -4163,6 +4185,13 @@ int32_t Engine::createGroup(const int32_t* ids, int32_t n) {
     auto grp = std::make_shared<Track>(gid, TrackType::Group);
     grp->setGroupId(parent);
     auto isMember = [&](int32_t id) { return std::find(members.begin(), members.end(), id) != members.end(); };
+    // Selecting a parent after one of its children must not nest that parent
+    // inside its own new child, even when explicit audio outputs hide the cycle.
+    for (int32_t a = parent; a >= 0;) {
+        if (isMember(a)) return -1;
+        auto ancestor = findTrackAuthoring(a);
+        a = ancestor ? ancestor->groupId() : -1;
+    }
 
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *authoring_);
@@ -4182,6 +4211,8 @@ int32_t Engine::createGroup(const int32_t* ids, int32_t n) {
         }
     }
     if (!placed) g->tracks.push_back(grp);
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return -1;
     publish(std::move(g));
     recomputePdc();
     return gid;
@@ -4190,8 +4221,6 @@ int32_t Engine::createGroup(const int32_t* ids, int32_t n) {
 bool Engine::ungroup(int32_t groupId) {
     auto grp = findTrackAuthoring(groupId);
     if (!grp || grp->type() != TrackType::Group) return false;
-    for (auto& d : grp->devices)
-        if (d) d->closeEditor();           // its plugin windows shouldn't linger
     const int32_t parent = grp->groupId(); // children reparent up one level
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *authoring_);
@@ -4205,6 +4234,10 @@ bool Engine::ungroup(int32_t groupId) {
         } else
             g->tracks.push_back(t);
     }
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return false;
+    for (auto& d : grp->devices)
+        if (d) d->closeEditor(); // close only after the edit has been accepted
     publish(std::move(g));
     recomputePdc();
     return true;
@@ -4235,6 +4268,8 @@ bool Engine::setTrackGroup(int32_t trackId, int32_t groupId) {
         } else
             g->tracks.push_back(tt);
     }
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return false;
     publish(std::move(g));
     recomputePdc();
     return true;
@@ -4275,19 +4310,15 @@ void Engine::compactReturns(Graph& g) const {
         if (old >= 0 && old < kMaxReturns) remap[old] = n++;
     }
     for (auto& t : g.tracks) {
+        int32_t newReturnIndex = t->returnIndex();
         if (t->type() == TrackType::Return) {
             const int32_t old = t->returnIndex();
-            const int32_t idx = (old >= 0 && old < kMaxReturns) ? remap[old] : -1;
-            if (idx < 0 || idx == old) continue;
-            auto nt = cloneTrack(*t);
-            nt->setReturnIndex(idx);
-            t = std::move(nt);
-            continue;
+            newReturnIndex = (old >= 0 && old < kMaxReturns) ? remap[old] : -1;
         }
         float sends[kMaxReturns] = {};
         for (int32_t b = 0; b < kMaxReturns; ++b)
             if (remap[b] >= 0) sends[remap[b]] = t->send(b);
-        bool changed = false;
+        bool changed = newReturnIndex != t->returnIndex();
         for (int32_t b = 0; b < kMaxReturns; ++b)
             if (sends[b] != t->send(b)) changed = true;
         // Send lanes (specs/072) follow their bus too; a lane to a deleted bus goes.
@@ -4298,6 +4329,7 @@ void Engine::compactReturns(Graph& g) const {
             if (l.target == AutomationTarget::Send && !l.nested() && busOf(l) != l.deviceIndex) changed = true;
         if (!changed) continue;
         auto nt = cloneTrack(*t);
+        nt->setReturnIndex(newReturnIndex);
         for (int32_t b = 0; b < kMaxReturns; ++b) nt->setSend(b, sends[b]);
         bool anySendLane = false;
         for (const auto& l : nt->automation)
@@ -4326,6 +4358,14 @@ std::vector<int32_t> Engine::insertTrackClones(
         auto nt = deepCloneTrack(*s, remap[s->id()]);
         auto it = remap.find(s->groupId());
         nt->setGroupId(it != remap.end() ? it->second : keepParent ? s->groupId() : rootParent);
+        if (auto output = remap.find(s->mainOutput()); output != remap.end()) nt->setMainOutput(output->second);
+        std::vector<int32_t> midiSources;
+        for (int32_t i = 0; i < s->midiSourceCount(); ++i) {
+            const int32_t source = s->midiSourceAt(i);
+            auto mapped = remap.find(source);
+            midiSources.push_back(mapped == remap.end() ? source : mapped->second);
+        }
+        nt->setMidiSources(midiSources);
         clones.push_back(nt);
         newIds.push_back(nt->id());
     }
@@ -4351,6 +4391,8 @@ std::vector<int32_t> Engine::insertTrackClones(
             }
     }
     g->tracks.insert(g->tracks.begin() + insertAt, clones.begin(), clones.end());
+    std::vector<size_t> order;
+    if (!mainAudioOrder(*g, order)) return {};
     publish(std::move(g));
     recomputePdc();
     return newIds;
@@ -4614,9 +4656,11 @@ int32_t Engine::clipNoteCount(int32_t trackId, int32_t clipIndex) const {
 
 // --- freeze (M7) -----------------------------------------------------------
 // Frozen-audio blob layout: [double frozenSpb][int64 frameCount] then frameCount
-// interleaved-stereo float samples. Small, self-describing; version-free (any change
-// bumps the whole project format).
+// interleaved-stereo float samples, optional mapped-clock header and FRT1 routing
+// footer. Older readers ignore trailing bytes; old blobs without a footer remain valid.
 namespace {
+constexpr uint32_t kFreezeRoutingMagic = 0x31545246; // FRT1 optional footer; legacy readers ignore trailing bytes
+constexpr int kFreezeRoutingBytes = sizeof(uint32_t) + sizeof(int32_t) + sizeof(double);
 constexpr int kFreezeHeaderBytes = static_cast<int>(sizeof(double) + sizeof(int64_t));
 // Negative spb distinguishes a mapped freeze from legacy PCM. FTM2 (specs/099) stores
 // {beat, bpm, incomingBpm, curve}; FTM1 (#568 builds) stored the old step/linear/Bezier
@@ -4648,6 +4692,11 @@ int64_t Engine::beginFreeze(int32_t trackId, double lengthBeats, double tailSec,
     freezeCapFrames_ = frames;
     freezeCursor_ = 0;
     freezeCaptureSpb_ = spb;
+    freezeCaptureLatencyRate_ = sr;
+    freezeCaptureRoutingLatency_ = static_cast<int32_t>(std::min<int64_t>(
+        static_cast<int64_t>(trackLatency(*t)) + (t->pdc ? t->pdc->delay() : 0), std::numeric_limits<int32_t>::max()));
+    if (authoring_->mainAudio) for (const auto& node : authoring_->mainAudio->nodes)
+        if (node.id == trackId) { freezeCaptureRoutingLatency_ = node.outputLatency; break; }
     freezeCaptureTiming_.reset();
     if (tempoMap() || startBeat != 0.0)
         freezeCaptureTiming_ = std::make_shared<const Track::FrozenTiming>(
@@ -4668,11 +4717,16 @@ void Engine::endFreeze(int32_t trackId) {
     auto nt = cloneTrack(*old);
     nt->frozenBuf = buf; // shared_ptr<vector> → shared_ptr<const vector>
     nt->frozenSpb = freezeCaptureSpb_;
+    nt->frozenRoutingLatency = freezeCaptureRoutingLatency_;
+    nt->frozenLatencyRate = freezeCaptureLatencyRate_;
     nt->frozenTiming = std::move(freezeCaptureTiming_);
     nt->setFrozen(true);
     republishWithTrackRaw(trackId, std::move(nt)); // a view toggle, not an undo step
+    recomputePdc(); // the print's baked cumulative latency replaces its live chain latency
     freezeCapFrames_ = 0;
     freezeCursor_ = 0;
+    freezeCaptureRoutingLatency_ = -1;
+    freezeCaptureLatencyRate_ = 0;
 }
 
 void Engine::cancelFreeze() {
@@ -4681,6 +4735,8 @@ void Engine::cancelFreeze() {
     freezeCapFrames_ = 0;
     freezeCursor_ = 0;
     freezeCaptureTiming_.reset();
+    freezeCaptureRoutingLatency_ = -1;
+    freezeCaptureLatencyRate_ = 0;
 }
 
 int64_t Engine::takeFreezeCapture(float* out, int64_t capFrames) {
@@ -4697,8 +4753,11 @@ void Engine::unfreeze(int32_t trackId) {
     nt->setFrozen(false);
     nt->frozenBuf.reset();
     nt->frozenSpb = 0.0;
+    nt->frozenRoutingLatency = -1;
+    nt->frozenLatencyRate = 0;
     nt->frozenTiming.reset();
     republishWithTrackRaw(trackId, std::move(nt));
+    recomputePdc();
 }
 
 bool Engine::trackFrozen(int32_t trackId) const {
@@ -4714,7 +4773,9 @@ int32_t Engine::freezeGetState(int32_t trackId, uint8_t* out, int32_t cap) const
     const auto* timing = t->frozenTiming.get();
     const uint32_t count = timing && timing->map ? static_cast<uint32_t>(timing->map->points.size()) : 0;
     const int64_t header = kFreezeHeaderBytes + (timing ? kFreezeMapHeaderBytes + count * kFreezePointBytes : 0);
-    const int64_t size = header + frames * 2 * static_cast<int64_t>(sizeof(float));
+    const int64_t pcmBytes = frames * 2 * static_cast<int64_t>(sizeof(float));
+    const bool routing = t->frozenRoutingLatency >= 0 && t->frozenLatencyRate > 0;
+    const int64_t size = header + pcmBytes + (routing ? kFreezeRoutingBytes : 0);
     if (size > std::numeric_limits<int32_t>::max()) return 0; // 2 GB cap
     if (out && cap >= size) {
         const double spb = timing ? -t->frozenSpb : t->frozenSpb;
@@ -4729,7 +4790,13 @@ int32_t Engine::freezeGetState(int32_t trackId, uint8_t* out, int32_t cap) const
                 std::memcpy(cursor, values, sizeof(values)); cursor += sizeof(values);
             }
         }
-        std::memcpy(out + header, buf.data(), static_cast<size_t>(frames) * 2 * sizeof(float));
+        std::memcpy(out + header, buf.data(), static_cast<size_t>(pcmBytes));
+        if (routing) {
+            uint8_t* footer = out + header + pcmBytes;
+            std::memcpy(footer, &kFreezeRoutingMagic, sizeof(uint32_t));
+            std::memcpy(footer + sizeof(uint32_t), &t->frozenRoutingLatency, sizeof(int32_t));
+            std::memcpy(footer + sizeof(uint32_t) + sizeof(int32_t), &t->frozenLatencyRate, sizeof(double));
+        }
     }
     return static_cast<int32_t>(size);
 }
@@ -4780,14 +4847,29 @@ void Engine::freezeSetState(int32_t trackId, const uint8_t* data, int32_t size) 
         spb = -spb;
     }
     if (frames > (size - header) / (2 * static_cast<int64_t>(sizeof(float)))) return;
+    int32_t routingLatency = -1;
+    double routingRate = 0;
+    const int64_t footerOffset = header + frames * 2 * static_cast<int64_t>(sizeof(float));
+    if (size - footerOffset >= static_cast<int64_t>(sizeof(uint32_t))) {
+        uint32_t magic = 0; std::memcpy(&magic, data + footerOffset, sizeof(magic));
+        if (magic == kFreezeRoutingMagic) {
+            if (size - footerOffset < kFreezeRoutingBytes) return;
+            std::memcpy(&routingLatency, data + footerOffset + sizeof(uint32_t), sizeof(routingLatency));
+            std::memcpy(&routingRate, data + footerOffset + sizeof(uint32_t) + sizeof(int32_t), sizeof(routingRate));
+            if (routingLatency < 0 || !std::isfinite(routingRate) || routingRate <= 0) return;
+        }
+    }
     auto buf = std::make_shared<std::vector<float>>(static_cast<size_t>(frames) * 2);
     std::memcpy(buf->data(), data + header, static_cast<size_t>(frames) * 2 * sizeof(float));
     auto nt = cloneTrack(*old);
     nt->frozenBuf = buf;
     nt->frozenSpb = spb;
+    nt->frozenRoutingLatency = routingLatency;
+    nt->frozenLatencyRate = routingRate;
     nt->frozenTiming = std::move(timing);
     nt->setFrozen(true);
     republishWithTrackRaw(trackId, std::move(nt));
+    recomputePdc();
 }
 
 } // namespace nota

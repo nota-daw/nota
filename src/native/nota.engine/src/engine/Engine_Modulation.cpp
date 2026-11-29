@@ -15,6 +15,7 @@
 #include "ParamResolve.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace nota {
 
@@ -91,7 +92,25 @@ float Engine::modulatorGet(int32_t trackId, int32_t modId, int32_t field) const 
     return 0.0f;
 }
 
+bool Engine::setRoutingModInput(int32_t trackId, int32_t target, int32_t field, int32_t source) {
+    auto old = findTrackAuthoring(trackId);
+    if (!old || (field != 10 && field != 11) || source < -1 || source == target) return false;
+    const int kind = modulatorKind(trackId, target);
+    if ((kind != 5 && kind != 6) || (kind == 6 && field != 10)
+        || (source >= 0 && modulatorKind(trackId, source) < 0)) return false;
+    if (modulatorGet(trackId, target, field) == source) return true;
+    auto track = cloneTrack(*old);
+    track->modulators.write();
+    modulatorPtr(*track, target)->set(static_cast<ModField>(field), static_cast<float>(source));
+    republishWithTrack(trackId, std::move(track)); return true;
+}
+
 void Engine::modulatorSet(int32_t trackId, int32_t modId, int32_t field, float value) {
+    if (field == 10 || field == 11) {
+        if (std::isfinite(value) && value >= -1 && static_cast<double>(value) <= INT32_MAX)
+            setRoutingModInput(trackId, modId, field, static_cast<int32_t>(std::lround(value)));
+        return;
+    }
     auto t = findTrackAuthoring(trackId);
     if (!t) return;
     if (auto* m = modulatorPtr(*t, modId)) m->set(static_cast<ModField>(field), value);
@@ -113,10 +132,34 @@ float Engine::modulatorValue(int32_t trackId, int32_t modId) const {
 
 // ---- modulation target read/write (device / instrument / MIDI-FX) ----------
 
+// A nested Drum Rack is addressed by the containing chain's stable UID as
+// well as its pad UID. Its encoded UI host is recomputed after outer reorders.
+static const RackCore* cvRack(const Track& t, int32_t host, uint64_t outer) {
+    if (!outer) return rackAtHost(t, host);
+    auto* root = t.instrument ? t.instrument->asRack() : nullptr;
+    auto* child = root ? root->childInstrument(outer) : nullptr;
+    return child ? child->asRack() : nullptr;
+}
+static int32_t cvHost(const Track& t, int32_t host, uint64_t outer) {
+    if (!outer) return host;
+    auto* root = t.instrument ? t.instrument->asRack() : nullptr;
+    const int32_t index = root ? root->chainIndexOfUid(outer) : -1;
+    return index >= 0 ? Engine::kNestedRackBase - index : Engine::kNestedRackBase + 1;
+}
+static ParamOwner cvNested(const Track& t, int32_t host, uint64_t chain, int32_t slot, uint64_t outer) {
+    ParamOwner result;
+    auto* rack = cvRack(t, host, outer);
+    if (!rack) return result;
+    if (slot >= 0) result.device = rack->childDevice(chain, slot);
+    else if (RackCore::isMidiTarget(slot)) result.midi = rack->childMidi(chain, slot);
+    else if (slot == -1) result.instrument = rack->childInstrument(chain);
+    return result;
+}
+
 // The owner of a link's target: a track-level device, the instrument or a MIDI effect,
 // or (uid != 0, specs/044) a child of the rack at `dev`. Reads the published graph only.
-static ParamOwner targetOwner(Track& t, int32_t kind, int32_t dev, uint64_t uid, int32_t slot) {
-    if (uid != 0) return resolveNested(t, dev, uid, slot);
+static ParamOwner targetOwner(Track& t, int32_t kind, int32_t dev, uint64_t uid, int32_t slot, uint64_t outer = 0) {
+    if (uid != 0) return cvNested(t, dev, uid, slot, outer);
     ParamOwner o;
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument)) o.instrument = t.instrument.get();
     else if (kind == static_cast<int32_t>(CvTargetKind::MidiFx)) {
@@ -127,8 +170,8 @@ static ParamOwner targetOwner(Track& t, int32_t kind, int32_t dev, uint64_t uid,
 }
 
 // True if (kind, dev, param) names a live target on track t.
-static bool targetValid(Track& t, int32_t kind, int32_t dev, int32_t param, uint64_t uid = 0, int32_t slot = -1) {
-    const ParamOwner o = targetOwner(t, kind, dev, uid, slot);
+static bool targetValid(Track& t, int32_t kind, int32_t dev, int32_t param, uint64_t uid = 0, int32_t slot = -1, uint64_t outer = 0) {
+    const ParamOwner o = targetOwner(t, kind, dev, uid, slot, outer);
     if (param < 0) return false;
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument))
         return o.instrument && param < o.instrument->pluginParamCount();
@@ -139,18 +182,18 @@ static bool targetValid(Track& t, int32_t kind, int32_t dev, int32_t param, uint
 // (specs/113): its params don't exist yet, so targetValid can't tell. The link is kept; the
 // audio thread's targetValid skips it until the plug-in attaches, and a save keeps it. Message
 // thread only (the load state is).
-static bool targetValidOrPending(Track& t, int32_t kind, int32_t dev, int32_t param, uint64_t uid = 0, int32_t slot = -1) {
-    if (targetValid(t, kind, dev, param, uid, slot)) return true;
+static bool targetValidOrPending(Track& t, int32_t kind, int32_t dev, int32_t param, uint64_t uid = 0, int32_t slot = -1, uint64_t outer = 0) {
+    if (targetValid(t, kind, dev, param, uid, slot, outer)) return true;
     if (param < 0 || kind != static_cast<int32_t>(CvTargetKind::Instrument)) return false;
-    const ParamOwner o = targetOwner(t, kind, dev, uid, slot);
+    const ParamOwner o = targetOwner(t, kind, dev, uid, slot, outer);
     return o.instrument && o.instrument->pluginLoadState() != 0;
 }
 // Current value + range of a target (instrument params are normalized 0..1). Call after targetValid.
 static float targetGet(Track& t, int32_t kind, int32_t dev, int32_t param, float& mn, float& mx, uint64_t uid = 0,
-    int32_t slot = -1) {
+    int32_t slot = -1, uint64_t outer = 0) {
     mn = 0.0f;
     mx = 1.0f;
-    const ParamOwner o = targetOwner(t, kind, dev, uid, slot);
+    const ParamOwner o = targetOwner(t, kind, dev, uid, slot, outer);
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument))
         return o.instrument ? o.instrument->pluginParamGet(param) : 0.0f;
     if (kind == static_cast<int32_t>(CvTargetKind::MidiFx)) {
@@ -164,14 +207,147 @@ static float targetGet(Track& t, int32_t kind, int32_t dev, int32_t param, float
     mx = o.device->paramMax(param);
     return o.device->getParam(param);
 }
-static void targetSet(Track& t, int32_t kind, int32_t dev, int32_t param, float v, uint64_t uid = 0, int32_t slot = -1) {
-    const ParamOwner o = targetOwner(t, kind, dev, uid, slot);
+static void targetSet(Track& t, int32_t kind, int32_t dev, int32_t param, float v, uint64_t uid = 0, int32_t slot = -1, uint64_t outer = 0) {
+    const ParamOwner o = targetOwner(t, kind, dev, uid, slot, outer);
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument)) {
         if (o.instrument) o.instrument->pluginParamSet(param, v);
     } else if (kind == static_cast<int32_t>(CvTargetKind::MidiFx)) {
         if (o.midi) o.midi->setParam(param, v);
     } else if (o.device)
         o.device->setLiveParam(param, v);
+}
+
+static bool sameCvTarget(const CvLink& a, const CvLink& b) {
+    return a.targetKind == b.targetKind && a.targetTrack == b.targetTrack && a.targetChainUid == b.targetChainUid
+        && a.targetOuterUid == b.targetOuterUid && a.targetSlot == b.targetSlot
+        && ((a.targetKind == 1 && !a.targetChainUid) || a.targetOuterUid || a.targetDevice == b.targetDevice)
+        && a.targetParam == b.targetParam;
+}
+static bool sameCvSource(const CvLink& a, const CvLink& b) {
+    return a.sourceKind == b.sourceKind && (a.sourceKind == 0 ? a.sourceModId == b.sourceModId
+        : a.sourceParam == b.sourceParam && a.sourceChainUid == b.sourceChainUid && a.sourceOuterUid == b.sourceOuterUid
+            && a.sourceSlot == b.sourceSlot && (a.sourceOuterUid || a.sourceDevice == b.sourceDevice));
+}
+
+bool Engine::buildRoutingCv(int32_t owner, const NotaCvRoute& r, CvLink& result) const {
+    auto source = findTrackAuthoring(owner), target = findTrackAuthoring(r.target_track < 0 ? owner : r.target_track);
+    if (!source || !target || (r.source_kind != 0 && r.source_kind != 1) || r.target_kind < 0 || r.target_kind > 2
+        || r.source_chain < -1 || r.target_chain < -1 || !std::isfinite(r.depth) || r.depth < -1 || r.depth > 1
+        || r.mode < 0 || r.mode > 2) return false;
+    auto path = [&](const Track& track, int host, int chain, uint64_t& uid, uint64_t& outer) {
+        uid = outer = 0;
+        if (chain < 0) return true;
+        auto* rack = rackCoreAt(track.id(), host);
+        uid = rack ? rack->chainBaseUid(chain) : 0;
+        if (isNestedRack(host)) {
+            auto* root = track.instrument ? track.instrument->asRack() : nullptr;
+            outer = root ? root->chainBaseUid(kNestedRackBase - host) : 0;
+            if (!outer) return false;
+        }
+        return uid != 0;
+    };
+    if (r.source_kind == 0) {
+        if (modulatorKind(owner, r.source_mod) < 0) return false;
+        result.sourceModId = r.source_mod;
+    } else {
+        if (!path(*source, r.source_device, r.source_chain, result.sourceChainUid, result.sourceOuterUid)) return false;
+        const auto from = targetOwner(*source, 0, r.source_device, result.sourceChainUid, r.source_slot, result.sourceOuterUid);
+        if (!from.device || r.source_param < 0 || r.source_param >= from.device->paramCount()
+            || from.device->isLatencyConfigurationParam(r.source_param)) return false;
+        result.sourceDevice = r.source_device; result.sourceParam = r.source_param;
+        result.sourceSlot = result.sourceChainUid ? r.source_slot : -1;
+    }
+    result.sourceKind = r.source_kind;
+    result.targetKind = r.target_kind; result.targetTrack = target->id() == owner ? -1 : target->id();
+    result.targetDevice = r.target_kind == 1 && r.target_chain < 0 ? -1 : r.target_device;
+    result.targetParam = r.target_param;
+    if (!path(*target, result.targetDevice, r.target_chain, result.targetChainUid, result.targetOuterUid)) return false;
+    result.targetSlot = result.targetChainUid ? r.target_slot : -1;
+    if (result.sourceKind == 1 && result.targetKind == 0 && target->id() == owner
+        && result.sourceOuterUid == result.targetOuterUid && result.sourceChainUid == result.targetChainUid
+        && result.sourceSlot == result.targetSlot && (result.sourceOuterUid || result.sourceDevice == result.targetDevice)
+        && result.sourceParam == result.targetParam) return false;
+    if (!targetValid(*target, result.targetKind, result.targetDevice, result.targetParam,
+        result.targetChainUid, result.targetSlot, result.targetOuterUid)) return false;
+    float mn, mx;
+    float base = targetGet(*target, result.targetKind, result.targetDevice, result.targetParam, mn, mx,
+        result.targetChainUid, result.targetSlot, result.targetOuterUid);
+    // A second source uses the target's established centre, not its current
+    // modulated atomic value. Each owner stores self as -1, normalize for comparison.
+    for (const auto& track : authoring_->allTracks()) for (const auto& existing : track->cvLinks) {
+        auto normalized = existing;
+        normalized.targetTrack = (existing.targetTrack < 0 ? track->id() : existing.targetTrack) == owner ? -1
+            : (existing.targetTrack < 0 ? track->id() : existing.targetTrack);
+        if (sameCvTarget(normalized, result)) { base = existing.base.load(std::memory_order_relaxed); break; }
+    }
+    result.base.store(base, std::memory_order_relaxed);
+    result.depth.store(r.depth, std::memory_order_relaxed); result.mode.store(r.mode, std::memory_order_relaxed);
+    return true;
+}
+
+int32_t Engine::setRoutingCv(int32_t owner, uint64_t linkId, const NotaCvRoute& route) {
+    auto old = findTrackAuthoring(owner); if (!old) return -1;
+    int index = -1;
+    if (linkId) {
+        for (size_t n = 0; n < old->cvLinks.size(); ++n) if (old->cvLinks[n].identity == linkId) { index = int(n); break; }
+        if (index < 0) return -1;
+    }
+    CvLink next;
+    if (!buildRoutingCv(owner, route, next)) return -1;
+    for (size_t n = 0; n < old->cvLinks.size(); ++n) {
+        const auto& existing = old->cvLinks[n];
+        if (sameCvSource(existing, next) && sameCvTarget(existing, next)) {
+            if (int(n) != index) return linkId ? -2 : int(n);
+            if (existing.depth.load(std::memory_order_relaxed) == route.depth
+                && existing.mode.load(std::memory_order_relaxed) == route.mode) return index;
+        }
+    }
+    auto track = cloneTrack(*old);
+    if (index >= 0) {
+        const auto& before = old->cvLinks[index]; next.identity = before.identity;
+        if (sameCvTarget(before, next)) next.base.store(before.base.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        else restoreLinkTarget(owner, before);
+        track->cvLinks.write()[index] = next;
+    } else { index = int(track->cvLinks.size()); track->cvLinks.write().push_back(next); }
+    republishWithTrack(owner, std::move(track)); return index;
+}
+
+void Engine::restoreRemovedCvTargets(const Graph& next) {
+    auto trackIn = [&](int32_t id) -> Track* {
+        for (const auto& t : next.tracks) if (t->id() == id) return t.get();
+        return id == kMasterTrackId ? next.masterTrack.get() : nullptr;
+    };
+    for (const auto& owner : authoring_->allTracks()) for (const auto& link : owner->cvLinks) {
+        const auto* newOwner = trackIn(owner->id());
+        const CvLink* retained = nullptr;
+        if (newOwner) for (const auto& candidate : newOwner->cvLinks)
+            if (candidate.identity == link.identity) { retained = &candidate; break; }
+        if (retained && retained->targetKind == link.targetKind && retained->targetParam == link.targetParam) {
+            auto currentTrack = findTrackAuthoring(link.targetTrack < 0 ? owner->id() : link.targetTrack);
+            auto* restoredTrack = trackIn(retained->targetTrack < 0 ? owner->id() : retained->targetTrack);
+            if (currentTrack && restoredTrack) {
+                auto before = targetOwner(*currentTrack, link.targetKind, link.targetDevice, link.targetChainUid, link.targetSlot, link.targetOuterUid);
+                auto after = targetOwner(*restoredTrack, retained->targetKind, retained->targetDevice,
+                    retained->targetChainUid, retained->targetSlot, retained->targetOuterUid);
+                if ((before.device && before.device == after.device) || (before.midi && before.midi == after.midi)
+                    || (before.instrument && before.instrument == after.instrument)) continue;
+            }
+        }
+        restoreLinkTarget(owner->id(), link);
+    }
+}
+
+uint64_t Engine::routingCvId(int32_t owner, int32_t index) const {
+    auto track = findTrackAuthoring(owner);
+    return track && index >= 0 && index < int(track->cvLinks.size()) ? track->cvLinks[index].identity : 0;
+}
+
+bool Engine::removeRoutingCv(int32_t owner, uint64_t linkId) {
+    auto track = findTrackAuthoring(owner);
+    if (!track || !linkId) return false;
+    for (size_t n = 0; n < track->cvLinks.size(); ++n) if (track->cvLinks[n].identity == linkId)
+        return removeCvLink(owner, int(n));
+    return false;
 }
 
 // Generalized link creation. Source: modulator or param. Target: device / instrument / MIDI-FX.
@@ -222,23 +398,30 @@ int32_t Engine::addNestedCvLink(int32_t trackId, int32_t sourceKind, int32_t mod
     const int32_t tgt = targetTrack < 0 ? trackId : targetTrack;
     auto tgtTrack = findTrackAuthoring(tgt);
     if (!tgtTrack) return -1;
-    const uint64_t su = srcChain >= 0 ? nestedChainUid(trackId, srcDev, srcChain) : 0;
-    const uint64_t tu = tgtChain >= 0 ? nestedChainUid(tgt, targetDevice, tgtChain) : 0;
+    const auto* sr = srcChain >= 0 ? rackCoreAt(trackId, srcDev) : nullptr;
+    const auto* tr = tgtChain >= 0 ? rackCoreAt(tgt, targetDevice) : nullptr;
+    const uint64_t su = sr ? sr->chainBaseUid(srcChain) : 0;
+    const uint64_t tu = tr ? tr->chainBaseUid(tgtChain) : 0;
+    const auto* sourceRoot = old->instrument ? old->instrument->asRack() : nullptr;
+    const auto* targetRoot = tgtTrack->instrument ? tgtTrack->instrument->asRack() : nullptr;
+    const uint64_t so = isNestedRack(srcDev) && srcChain >= 0 && sourceRoot ? sourceRoot->chainBaseUid(kNestedRackBase - srcDev) : 0;
+    const uint64_t to = isNestedRack(targetDevice) && tgtChain >= 0 && targetRoot ? targetRoot->chainBaseUid(kNestedRackBase - targetDevice) : 0;
     if ((srcChain >= 0 && !su) || (tgtChain >= 0 && !tu)) return -1;
     if (sourceKind == static_cast<int32_t>(CvSourceKind::Param) && !su
         && (srcDev < 0 || srcDev >= static_cast<int32_t>(old->devices.size())))
         return -1;
     if (sourceKind == static_cast<int32_t>(CvSourceKind::Param)) {
-        const auto source = targetOwner(*old, 0, srcDev, su, srcSlot);
+        const auto source = targetOwner(*old, 0, srcDev, su, srcSlot, so);
         if (source.device && source.device->isLatencyConfigurationParam(srcParam)) return -1;
     }
-    if (!targetValidOrPending(*tgtTrack, targetKind, targetDevice, targetParam, tu, tgtSlot)) return -1;
+    if (!targetValidOrPending(*tgtTrack, targetKind, targetDevice, targetParam, tu, tgtSlot, to)) return -1;
     auto nt = cloneTrack(*old);
     CvLink l;
     l.sourceKind = sourceKind;
     l.sourceModId = modId;
     l.sourceDevice = srcDev;
     l.sourceParam = srcParam;
+    l.sourceOuterUid = so; l.targetOuterUid = to;
     l.sourceChainUid = su;
     l.sourceSlot = su ? srcSlot : -1;
     l.targetKind = targetKind;
@@ -248,7 +431,7 @@ int32_t Engine::addNestedCvLink(int32_t trackId, int32_t sourceKind, int32_t mod
     l.targetChainUid = tu;
     l.targetSlot = tu ? tgtSlot : -1;
     float mn, mx;
-    l.base.store(targetGet(*tgtTrack, targetKind, targetDevice, targetParam, mn, mx, tu, tgtSlot), std::memory_order_relaxed);
+    l.base.store(targetGet(*tgtTrack, targetKind, targetDevice, targetParam, mn, mx, tu, tgtSlot, to), std::memory_order_relaxed);
     auto& links = nt->cvLinks.write();
     links.push_back(l);
     const int32_t idx = static_cast<int32_t>(links.size()) - 1;
@@ -262,9 +445,12 @@ bool Engine::cvLinkPath(int32_t trackId, int32_t index, int32_t* srcChain, int32
     if (!t || index < 0 || index >= static_cast<int32_t>(t->cvLinks.size())) return false;
     const CvLink& l = t->cvLinks[index];
     const int32_t tgt = l.targetTrack < 0 ? trackId : l.targetTrack;
-    if (srcChain) *srcChain = l.sourceChainUid ? nestedChainIndex(trackId, l.sourceDevice, l.sourceChainUid) : -1;
+    const auto target = findTrackAuthoring(tgt);
+    const auto* sr = cvRack(*t, l.sourceDevice, l.sourceOuterUid);
+    const auto* tr = target ? cvRack(*target, l.targetDevice, l.targetOuterUid) : nullptr;
+    if (srcChain) *srcChain = l.sourceChainUid ? (sr ? sr->chainIndexOfUid(l.sourceChainUid) : -2) : -1;
     if (srcSlot) *srcSlot = l.sourceChainUid ? l.sourceSlot : -1;
-    if (tgtChain) *tgtChain = l.targetChainUid ? nestedChainIndex(tgt, l.targetDevice, l.targetChainUid) : -1;
+    if (tgtChain) *tgtChain = l.targetChainUid ? (tr ? tr->chainIndexOfUid(l.targetChainUid) : -2) : -1;
     if (tgtSlot) *tgtSlot = l.targetChainUid ? l.targetSlot : -1;
     return true;
 }
@@ -294,9 +480,9 @@ int32_t Engine::addCvLinkFromParamToTarget(int32_t trackId, int32_t srcDevice, i
 void Engine::restoreLinkTarget(int32_t ownerTrack, const CvLink& l) {
     const int32_t tgt = l.targetTrack < 0 ? ownerTrack : l.targetTrack;
     if (auto tt = findTrackAuthoring(tgt))
-        if (targetValid(*tt, l.targetKind, l.targetDevice, l.targetParam, l.targetChainUid, l.targetSlot))
+        if (targetValid(*tt, l.targetKind, l.targetDevice, l.targetParam, l.targetChainUid, l.targetSlot, l.targetOuterUid))
             targetSet(*tt, l.targetKind, l.targetDevice, l.targetParam, l.base.load(std::memory_order_relaxed),
-                l.targetChainUid, l.targetSlot);
+                l.targetChainUid, l.targetSlot, l.targetOuterUid);
 }
 
 bool Engine::removeCvLink(int32_t trackId, int32_t index) {
@@ -330,7 +516,8 @@ int32_t Engine::cvLinkSourceKind(int32_t trackId, int32_t index) const {
 }
 int32_t Engine::cvLinkSourceDevice(int32_t trackId, int32_t index) const {
     auto* l = linkAt(findTrackAuthoring(trackId), index);
-    return l ? l->sourceDevice : -1;
+    auto t = findTrackAuthoring(trackId);
+    return l && t ? cvHost(*t, l->sourceDevice, l->sourceOuterUid) : -1;
 }
 int32_t Engine::cvLinkSourceParam(int32_t trackId, int32_t index) const {
     auto* l = linkAt(findTrackAuthoring(trackId), index);
@@ -346,7 +533,8 @@ int32_t Engine::cvLinkTargetTrack(int32_t trackId, int32_t index) const {
 }
 int32_t Engine::cvLinkDevice(int32_t trackId, int32_t index) const {
     auto* l = linkAt(findTrackAuthoring(trackId), index);
-    return l ? l->targetDevice : -1;
+    auto t = l ? findTrackAuthoring(l->targetTrack < 0 ? trackId : l->targetTrack) : nullptr;
+    return l && t ? cvHost(*t, l->targetDevice, l->targetOuterUid) : -1;
 }
 int32_t Engine::cvLinkParam(int32_t trackId, int32_t index) const {
     auto* l = linkAt(findTrackAuthoring(trackId), index);
@@ -387,7 +575,7 @@ bool Engine::paramModulated(int32_t targetKind, int32_t trackId, int32_t device,
     if (!authoring_) return false;
     // Modulated if any track's link targets (kind, trackId, device, param) — including
     // cross-track links owned by another track.
-    for (auto& op : authoring_->tracks) {
+    for (auto& op : authoring_->allTracks()) {
         const int32_t owner = op->id();
         for (auto& l : op->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? owner : l.targetTrack;
@@ -402,7 +590,7 @@ bool Engine::paramModulated(int32_t targetKind, int32_t trackId, int32_t device,
 // modulation each block). Called from the param setters; returns nothing.
 void Engine::routeCvBaseEdit(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float value) {
     if (!authoring_) return;
-    for (auto& op : authoring_->tracks) {
+    for (auto& op : authoring_->allTracks()) {
         const int32_t owner = op->id();
         for (auto& l : op->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? owner : l.targetTrack;
@@ -414,13 +602,14 @@ void Engine::routeCvBaseEdit(int32_t targetKind, int32_t trackId, int32_t device
 
 void Engine::routeNestedCvBaseEdit(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float value) {
     if (!authoring_) return;
-    const uint64_t uid = nestedChainUid(trackId, rack, chain);
+    const auto* r = rackCoreAt(trackId, rack);
+    const uint64_t uid = r ? r->chainBaseUid(chain) : 0;
     if (!uid) return;
-    for (auto& op : authoring_->tracks) {
+    for (auto& op : authoring_->allTracks()) {
         const int32_t owner = op->id();
         for (auto& l : op->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? owner : l.targetTrack;
-            if (tgt == trackId && l.targetChainUid == uid && l.targetDevice == rack && l.targetSlot == slot
+            if (tgt == trackId && l.targetChainUid == uid && cvHost(*findTrackAuthoring(tgt), l.targetDevice, l.targetOuterUid) == rack && l.targetSlot == slot
                 && l.targetParam == param)
                 l.base.store(value, std::memory_order_relaxed);
         }
@@ -429,7 +618,7 @@ void Engine::routeNestedCvBaseEdit(int32_t trackId, int32_t rack, int32_t chain,
 
 bool Engine::cvBaseValue(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float& out) const {
     if (!authoring_) return false;
-    for (auto& op : authoring_->tracks) {
+    for (auto& op : authoring_->allTracks()) {
         const int32_t owner = op->id();
         for (auto& l : op->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? owner : l.targetTrack;
@@ -462,7 +651,7 @@ void Engine::remapCvLinksAfterDeviceChange(int32_t track, int32_t removedIndex, 
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *authoring_);
     g->tracks.reserve(authoring_->tracks.size());
-    for (auto& ot : authoring_->tracks) {
+    for (auto& ot : authoring_->allTracks()) {
         const bool ownerIsEdited = ot->id() == track;
         bool needs = false;
         for (auto& l : ot->cvLinks) {
@@ -474,7 +663,7 @@ void Engine::remapCvLinksAfterDeviceChange(int32_t track, int32_t removedIndex, 
             }
         }
         if (!needs) {
-            g->tracks.push_back(ot);
+            if (ot->id() == kMasterTrackId) g->masterTrack = ot; else g->tracks.push_back(ot);
             continue;
         }
         auto nt = cloneTrack(*ot);
@@ -488,7 +677,7 @@ void Engine::remapCvLinksAfterDeviceChange(int32_t track, int32_t removedIndex, 
             const bool nestedTgt = l.targetChainUid != 0;
             const bool tgtOnChain = nestedTgt ? (midi ? isMidiHost(l.targetDevice) : l.targetDevice >= 0)
                                               : l.targetKind == chainKind;
-            if (tgt == track && tgtOnChain) {
+            if (!l.targetOuterUid && tgt == track && tgtOnChain) {
                 int32_t idx = nestedTgt && midi ? midiHostIndex(l.targetDevice) : l.targetDevice;
                 if (removedIndex >= 0) {
                     if (idx == removedIndex) drop = true;
@@ -500,7 +689,7 @@ void Engine::remapCvLinksAfterDeviceChange(int32_t track, int32_t removedIndex, 
             }
             // Source index fix-up (param source lives on the owner = edited track; a nested source
             // inside the Instrument Rack has no chain index to follow).
-            if (!drop && !midi && ownerIsEdited && l.sourceKind == static_cast<int32_t>(CvSourceKind::Param)
+            if (!l.sourceOuterUid && !drop && !midi && ownerIsEdited && l.sourceKind == static_cast<int32_t>(CvSourceKind::Param)
                 && (l.sourceChainUid == 0 || l.sourceDevice >= 0)) {
                 if (removedIndex >= 0) {
                     if (l.sourceDevice == removedIndex) drop = true;
@@ -513,7 +702,7 @@ void Engine::remapCvLinksAfterDeviceChange(int32_t track, int32_t removedIndex, 
         }
         nt->cvLinks.replace(std::move(kept));
         anyChange = true;
-        g->tracks.push_back(nt);
+        if (nt->id() == kMasterTrackId) g->masterTrack = nt; else g->tracks.push_back(nt);
     }
     if (anyChange) publishRaw(std::move(g)); // no extra undo step: part of the device edit
 }
@@ -558,6 +747,17 @@ float combineCvValue(const CvLink& link, float base, float mv, float mn, float s
 
 } // namespace
 
+void Engine::replayMasterCv(const RenderRoutingPlan& plan, const float* values) {
+    for (size_t i : plan.masterCvLinks()) {
+        const auto& entry = plan.cvLinks()[i];
+        const float value = values[entry.masterWrite];
+        if (!std::isfinite(value)) continue;
+        const auto& link = entry.ownerTrack->cvLinks[static_cast<size_t>(entry.linkIndex)];
+        targetSet(*entry.targetTrack, entry.targetKind, entry.targetDevice, entry.targetParam, value,
+            entry.targetChainUid, entry.targetSlot, link.targetOuterUid);
+    }
+}
+
 void Engine::applyModulation(Graph* g, double beat, double timeSec) {
     if (const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr) {
         for (const auto& e : plan->cvLinks()) {
@@ -567,7 +767,12 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
             const CvLink& link = e.ownerTrack->cvLinks[static_cast<size_t>(e.linkIndex)];
             float mv = 0.0f;
             if (e.sourceIsParam) {
-                if (!readCompiledSourceParam(e, mv)) continue;
+                if (link.sourceOuterUid) {
+                    auto* device = cvNested(*e.ownerTrack, link.sourceDevice, link.sourceChainUid, link.sourceSlot, link.sourceOuterUid).device;
+                    if (!device || link.sourceParam < 0 || link.sourceParam >= device->paramCount()) continue;
+                    const float min = device->paramMin(link.sourceParam), span = device->paramMax(link.sourceParam) - min;
+                    mv = span > 1e-9f ? (device->getParam(link.sourceParam) - min) / span : 0;
+                } else if (!readCompiledSourceParam(e, mv)) continue;
             } else {
                 if (!e.sourceMod) continue;
                 mv = e.sourceMod->eval(beat, timeSec);
@@ -576,7 +781,7 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
             const float base = link.base.load(std::memory_order_relaxed);
             const auto& dst = e.destParam;
             using Kind = RenderRoutingPlan::CompiledParamEndpoint::Kind;
-            const bool nestedFresh = !dst.nested || (dst.rack && dst.rack->liveGeneration() == dst.expectedRackGen);
+            const bool nestedFresh = !link.targetOuterUid && (!dst.nested || (dst.rack && dst.rack->liveGeneration() == dst.expectedRackGen));
             if (nestedFresh) {
                 if (dst.kind == Kind::Invalid) continue;
                 const float clamped = combineCvValue(link, base, mv, dst.minVal, dst.spanVal);
@@ -591,24 +796,28 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
                     break;
                 case Kind::DeviceGeneric:
                 case Kind::NestedRackDeviceGeneric:
-                    if (dst.device) dst.device->setLiveParam(dst.paramIndex, clamped);
+                    if (dst.device) {
+                        dst.device->setLiveParam(dst.paramIndex, clamped);
+                        if (masterCvCapture_ && e.masterWrite >= 0) masterCvCapture_[e.masterWrite] = clamped;
+                    }
                     break;
                 default: break;
                 }
                 continue;
             }
 
-            if (!targetValid(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, e.targetChainUid, e.targetSlot))
+            if (!targetValid(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, e.targetChainUid, e.targetSlot, link.targetOuterUid))
                 continue;
             float mn, mx;
-            targetGet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, mn, mx, e.targetChainUid, e.targetSlot);
+            targetGet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, mn, mx, e.targetChainUid, e.targetSlot, link.targetOuterUid);
             const float clamped = combineCvValue(link, base, mv, mn, mx - mn);
-            targetSet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, clamped, e.targetChainUid, e.targetSlot);
+            targetSet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, clamped, e.targetChainUid, e.targetSlot, link.targetOuterUid);
+            if (masterCvCapture_ && e.masterWrite >= 0) masterCvCapture_[e.masterWrite] = clamped;
         }
         return;
     }
 
-    for (auto& tptr : g->tracks) {
+    for (auto& tptr : g->allTracks()) {
         Track& t = *tptr;
         if (t.cvLinks.empty()) continue;
         for (auto& link : t.cvLinks) {
@@ -616,7 +825,7 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
             float mv;
             if (link.sourceKind == static_cast<int32_t>(CvSourceKind::Param)) {
                 const int32_t sd = link.sourceDevice, sp = link.sourceParam;
-                Device* sdev = link.sourceChainUid != 0 ? resolveNested(t, sd, link.sourceChainUid, link.sourceSlot).device
+                Device* sdev = link.sourceChainUid != 0 ? cvNested(t, sd, link.sourceChainUid, link.sourceSlot, link.sourceOuterUid).device
                              : sd >= 0 && sd < static_cast<int32_t>(t.devices.size()) ? t.devices[sd].get()
                                                                                        : nullptr;
                 if (!sdev || sp < 0 || sp >= sdev->paramCount()) continue;
@@ -636,7 +845,7 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
             Track* tgt = &t;
             if (link.targetTrack >= 0) {
                 tgt = nullptr;
-                for (auto& op : g->tracks)
+                for (auto& op : g->allTracks())
                     if (op->id() == link.targetTrack) {
                         tgt = op.get();
                         break;
@@ -646,13 +855,13 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
             const int32_t tk = link.targetKind, di = link.targetDevice, pi = link.targetParam;
             const uint64_t tu = link.targetChainUid;
             const int32_t ts = link.targetSlot;
-            if (!targetValid(*tgt, tk, di, pi, tu, ts)) continue;
+            if (!targetValid(*tgt, tk, di, pi, tu, ts, link.targetOuterUid)) continue;
 
             // Swing around the stored base (the target atomic holds the live modulated
             // value continuously — no per-block restore — so the UI shows it smoothly).
             const float base = link.base.load(std::memory_order_relaxed);
             float mn, mx;
-            targetGet(*tgt, tk, di, pi, mn, mx, tu, ts);
+            targetGet(*tgt, tk, di, pi, mn, mx, tu, ts, link.targetOuterUid);
             const float span = mx - mn;
             const float ld = link.depth.load(std::memory_order_relaxed);
             float v;
@@ -665,7 +874,7 @@ void Engine::applyModulation(Graph* g, double beat, double timeSec) {
             }
             default: v = base + ld * mv * span; break; // Add
             }
-            targetSet(*tgt, tk, di, pi, std::clamp(v, mn, mx), tu, ts);
+            targetSet(*tgt, tk, di, pi, std::clamp(v, mn, mx), tu, ts, link.targetOuterUid);
         }
     }
 }
@@ -703,9 +912,10 @@ void Engine::updateModulators(Graph* g, double beat, double timeSec, double dt) 
         for (int32_t idx : plan->modulatorTrackIndices())
             if (idx >= 0 && static_cast<size_t>(idx) < g->tracks.size() && g->tracks[static_cast<size_t>(idx)])
                 updateTrack(*g->tracks[static_cast<size_t>(idx)]);
+        if (g->masterTrack && !g->masterTrack->modulators.empty()) updateTrack(*g->masterTrack);
         return;
     }
-    for (auto& tptr : g->tracks) updateTrack(*tptr);
+    for (auto& tptr : g->allTracks()) updateTrack(*tptr);
 }
 
 int32_t Engine::modulatorScope(int32_t trackId, int32_t modId, float* values, float* dts, int32_t cap) const {

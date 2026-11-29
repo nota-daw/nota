@@ -450,6 +450,20 @@ NOTA_API int32_t nota_track_modulator_scope(const NotaEngine* engine, int32_t tr
  * settings: 13 window ms (50..8000), 14 sync, 15 window beats (0.25..32), 16 zoom (1/2/4/8),
  * 17 trigger (0 free, 1 rising), 18 trace height px (76..320). */
 NOTA_API int32_t nota_track_modulator_scope_timed(const NotaEngine* engine, int32_t track_id, int32_t mod_id, float* values, float* dts, int32_t cap);
+// Complete checked CV edit. Chain -1 is track-level; a nested Drum Rack host
+// uses the existing rack addressing. link_id 0 adds; otherwise it reconnects /
+// changes settings of that stable link on owner_track. Returns index, -1 invalid,
+// -2 duplicate reconnect. Rejected edits preserve graph and undo history.
+typedef struct NotaCvRoute {
+    int32_t source_kind, source_mod, source_device, source_chain, source_slot, source_param;
+    int32_t target_kind, target_track, target_device, target_chain, target_slot, target_param;
+    float depth;
+    int32_t mode;
+} NotaCvRoute;
+NOTA_API int32_t nota_routing_set_cv(NotaEngine* engine, int32_t owner_track, uint64_t link_id, const NotaCvRoute* route);
+NOTA_API uint64_t nota_routing_cv_id(const NotaEngine* engine, int32_t owner_track, int32_t index);
+NOTA_API int32_t nota_routing_remove_cv(NotaEngine* engine, int32_t owner_track, uint64_t link_id);
+NOTA_API int32_t nota_routing_set_mod_input(NotaEngine* engine, int32_t track, int32_t target_mod, int32_t field, int32_t source_mod);
 NOTA_API int32_t nota_track_add_cv_link(NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t device_index, int32_t param_index);
 /* Cross-track: modulator on track_id modulates a param on target_track (-1 = self). */
 NOTA_API int32_t nota_track_add_cv_link_to(NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t target_track, int32_t device_index, int32_t param_index);
@@ -1392,6 +1406,39 @@ NOTA_API int32_t nota_track_instrument_kind(const NotaEngine* engine, int32_t tr
  * undo; a new, replaced, pasted or copied instrument has another. 0 = no instrument. Compare it,
  * don't decode it. */
 NOTA_API int64_t nota_track_instrument_id(const NotaEngine* engine, int32_t track_id);
+// Stable live identity for Global routing nodes. chain=-1 addresses the track; otherwise
+// rack_address uses RackDev addressing. kind: 0 instrument, 1 audio FX, 2 MIDI FX, 3 chain,
+// 4 track boundary (chain=-1, slot ignored), 5 modulator (chain=-1, slot=mod id). Track identity survives structural clones,
+// but changes on duplication or project reset even when a numeric track id is reused.
+// Missing/invalid objects return 0. UI persistence remaps these process-local ids on load.
+NOTA_API uint64_t nota_routing_object_id(const NotaEngine* engine, int32_t track_id,
+    int32_t rack_address, int32_t chain, int32_t kind, int32_t slot);
+// Monotonic post-MIDI-FX event block count for the given track boundary identity.
+NOTA_API uint64_t nota_routing_midi_output_serial(const NotaEngine* engine, int32_t track_id, uint64_t identity);
+// Request a short detector telemetry window and read a cable's actual input.
+NOTA_API void nota_routing_request_key_activity(NotaEngine* engine);
+NOTA_API void nota_routing_key_activity(const NotaEngine* engine, int32_t track, int32_t rack, int32_t chain,
+    int32_t kind, int32_t slot, uint64_t identity, float* peak, uint64_t* midi_serial);
+NOTA_API void nota_routing_output_activity(const NotaEngine* engine, int32_t track, int32_t rack, int32_t chain,
+    int32_t kind, int32_t slot, uint64_t identity, float* peak, uint64_t* midi_serial);
+// Addressed sidechain transaction: kind 0 instrument / 1 audio effect; chain -1
+// top level, otherwise rack_address uses RackDev addressing (including nested Drum Rack).
+// Returns 0 success, -1 invalid endpoint/settings, -2 full route pool; failure is a
+// no-op. One graph snapshot/undo step includes key, tap, gain and mix. No DSP clone.
+// Detector signal capability: 0 unavailable, 1 audio, 2 post-FX MIDI key.
+NOTA_API int32_t nota_routing_sidechain_kind(const NotaEngine* engine, int32_t track_id,
+    int32_t rack_address, int32_t chain, int32_t kind, int32_t slot);
+NOTA_API int32_t nota_routing_set_sidechain(NotaEngine* engine, int32_t track_id, int32_t rack_address,
+    int32_t chain, int32_t kind, int32_t slot, int32_t source, int32_t part, int32_t pre, float gain_db, float mix);
+NOTA_API int32_t nota_routing_sidechain(const NotaEngine* engine, int32_t track_id, int32_t rack_address,
+    int32_t chain, int32_t kind, int32_t slot, int32_t* source, int32_t* part, int32_t* pre, float* gain_db, float* mix);
+// Checked parallel send connection commands. Targets are Return track ids, never bus
+// indices. A batch (at most 4 unique targets) is one undo step; 0 disconnects. Non-finite,
+// stale or cyclic edits change neither routing nor history. Signed levels retain the
+// existing send-gain behavior. Ordinary mixer
+// send-level faders remain undo-free; this command records explicit cable edits.
+NOTA_API NotaResult nota_track_set_send_connections(NotaEngine* engine, int32_t track_id,
+    const int32_t* return_track_ids, const float* levels, int32_t count);
 /* 1 if the track's instrument responds to per-note expression (MPE), else 0. */
 NOTA_API int32_t nota_track_instrument_supports_mpe(const NotaEngine* engine, int32_t track_id);
 /* Built-in device kind (0=EQ,1=Comp,2=Reverb,3=Delay,4=Utility) or -1 for a
@@ -1986,6 +2033,27 @@ NOTA_API void       nota_engine_set_monitor_input_test(NotaEngine* engine, doubl
  * (source_track_id = -1 turns it off). */
 NOTA_API NotaResult nota_track_set_midi_source(NotaEngine* engine, int32_t track_id, int32_t source_track_id);
 NOTA_API int32_t    nota_track_get_midi_source(NotaEngine* engine, int32_t track_id);
+// Internal post-MIDI-FX source list (up to 256), separate from hardware MIDI input ports.
+// Checked changes are one undo step. Duplicate, missing and incompatible/self sources
+// are rejected without changing routing or history. Mutual links retain one-hop semantics.
+// The legacy setter replaces this list.
+// Main destination: -2 follows the owning Group/Master (legacy), -1 disconnects the
+// main cable, otherwise a track id (including Master). Instrument inputs accept MIDI,
+// not another track's main audio. Rejected edits leave both route and history intact.
+typedef enum NotaMainOutputResult {
+    NOTA_MAIN_OUTPUT_OK = 0,
+    NOTA_MAIN_OUTPUT_INVALID_SOURCE = 1,
+    NOTA_MAIN_OUTPUT_INVALID_DESTINATION = 2,
+    NOTA_MAIN_OUTPUT_INCOMPATIBLE_DESTINATION = 3,
+    NOTA_MAIN_OUTPUT_CYCLE = 4
+} NotaMainOutputResult;
+NOTA_API NotaMainOutputResult nota_track_set_main_output(NotaEngine* engine, int32_t track_id, int32_t destination);
+// Returns the configured destination (-2/-1/id), or -3 for a missing source/Master.
+NOTA_API int32_t nota_track_main_output(const NotaEngine* engine, int32_t track_id);
+
+NOTA_API NotaResult nota_track_set_midi_sources(NotaEngine* engine, int32_t track_id, const int32_t* sources, int32_t count);
+NOTA_API int32_t nota_track_midi_source_count(const NotaEngine* engine, int32_t track_id);
+NOTA_API int32_t nota_track_midi_source_at(const NotaEngine* engine, int32_t track_id, int32_t index);
 /* Track-level MIDI playback offset in ms (negative = earlier). Non-destructive; clamped to +-2000. */
 NOTA_API NotaResult nota_track_set_midi_offset_ms(NotaEngine* engine, int32_t track_id, double ms);
 NOTA_API double     nota_track_get_midi_offset_ms(NotaEngine* engine, int32_t track_id);

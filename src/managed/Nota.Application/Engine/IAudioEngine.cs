@@ -446,7 +446,40 @@ public interface IAudioEngine : IDisposable
     /// <summary>Set an instrument track's MIDI input source — receive another instrument track's
     /// MIDI output ("MIDI In"). sourceTrackId = -1 turns it off.</summary>
     void SetTrackMidiSource(int trackId, int sourceTrackId);
+    /// <summary>Stable live identity for Global nodes: kind 0 instrument, 1 audio effect,
+    /// 2 MIDI effect, 3 rack chain, 4 track boundary (chain -1, slot ignored), 5 modulator (slot=mod id).
+    /// Track boundaries retain identity across edits, but not duplication/project reset.
+    /// chain -1 addresses the track; otherwise rackAddress follows
+    /// RackDev addressing. Missing objects return 0. Identities survive edits/reorders/undo,
+    /// but are remapped through document addresses when saving/loading a layout.</summary>
+    ulong RoutingMidiOutputSerial(int trackId, ulong identity);
+    ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot);
+    /// <summary>Detector signal: 0 unavailable, 1 audio, 2 post-effect MIDI key.</summary>
+    void RequestRoutingKeyActivity();
+    void RoutingOutputActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi);
+    void RoutingKeyActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi);
+    int RoutingSidechainKind(int trackId, int rackAddress, int chain, int kind, int slot);
+    /// <summary>Atomic undoable sidechain edit: 0 success, -1 invalid, -2 route pool full.</summary>
+    int SetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, RoutingSidechain settings);
+    bool TryGetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, out RoutingSidechain settings);
+
     int GetTrackMidiSource(int trackId);
+    /// <summary>Internal post-MIDI-FX source tracks (not hardware input ports). The legacy
+    /// single-source setter replaces this list. Invalid/self/duplicate entries are rejected
+    /// without changing state; accepted edits are one undo step. Mutual links are one-hop only. Maximum 256 sources.</summary>
+    bool SetTrackMidiSources(int trackId, int[] sourceTrackIds);
+    int[] GetTrackMidiSources(int trackId);
+    /// <summary>Main audio destination: -2 follows Group/Master, -1 disconnects only the
+    /// main output, otherwise an Audio/Group/Return/Master track id. A rejected edit leaves
+    /// routing and history unchanged; an accepted change is one undo step.</summary>
+    MainOutputResult SetTrackMainOutput(int trackId, int destination);
+    /// <summary>Configured main destination, or -3 if the source does not exist/is Master.</summary>
+    int GetTrackMainOutput(int trackId);
+    /// <summary>Checked explicit send cable edits (Return track ids, finite levels; 0 disconnects).
+    /// Up to 4 unique targets are applied atomically in one undo step. Ordinary send-level
+    /// faders remain undo-free. Rejection leaves all previous routes and history unchanged.</summary>
+    bool SetTrackSendConnections(int trackId, int[] returnTrackIds, float[] levels);
+    bool SetTrackSendConnection(int trackId, int returnTrackId, float level);
     /// <summary>Track-level MIDI playback offset in ms (negative = notes play earlier). Playback only:
     /// the notes in the clips do not move. Clamped to ±2000 ms.</summary>
     void SetTrackMidiOffsetMs(int trackId, double ms);
@@ -1685,6 +1718,12 @@ public interface IAudioEngine : IDisposable
     PresetTag? PresetTagInfo(int tag);
     /// <summary>1 when a sound parameter moved away from the preset's values, 0 when not, -1 with no tag.</summary>
     int DevicePresetModified(int trackId, PresetSurface surface, int index);
+    /// <summary>One checked, undoable CV transaction. Identity 0 adds; otherwise replaces the stable link.
+    /// Returns index, -1 invalid, -2 duplicate reconnect. A duplicate add leaves history unchanged.</summary>
+    int SetRoutingCv(int ownerTrack, ulong linkIdentity, CvRouting route);
+    ulong RoutingCvId(int ownerTrack, int index);
+    bool RemoveRoutingCv(int ownerTrack, ulong linkIdentity);
+    bool SetRoutingModInput(int trackId, int targetMod, int field, int sourceMod);
     int CvLinkAdd(int trackId, int modId, int deviceIndex, int paramIndex);
     /// <summary>Cross-track link: modulator on trackId modulates a param on targetTrack (-1 = self).</summary>
     int CvLinkAddTo(int trackId, int modId, int targetTrack, int deviceIndex, int paramIndex);

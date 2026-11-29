@@ -126,9 +126,8 @@ internal sealed class TrackInspectorView : UserControl
         }
         if (ti.IsInstrument)
         {
-            int src = _engine.GetTrackMidiSource(id);
-            sb.Append(src);
-            if (src > 0) sb.Append(TrackNames.Of(_engine, src));
+            foreach (int src in _engine.GetTrackMidiSources(id))
+                sb.Append(src).Append(':').Append(TrackNames.Of(_engine, src)).Append(';');
             foreach (var c in _timeline.MidiSourceChoices(id))
                 sb.Append('|').Append(c.Id).Append('=').Append(c.Name);
             // The articulation map (specs/085): an undo, the MCP or another view can change it.
@@ -300,14 +299,19 @@ internal sealed class TrackInspectorView : UserControl
 
     private Control MidiFromRow(int id)
     {
-        int cur = _engine.GetTrackMidiSource(id);
+        var sources = _engine.GetTrackMidiSources(id);
+        int cur = sources.Length > 1 ? MidiInputPick.KeepInternalSources : sources.FirstOrDefault(-1);
         var choices = new List<(int Id, string Name)> { (-1, Loc.T("common.none")) };
         choices.AddRange(_timeline.MidiSourceChoices(id));
         // A source that was removed shows as such (#504), not as None.
-        string label = choices.FirstOrDefault(c => c.Id == cur).Name
-            ?? (cur > 0 ? Loc.T("common.removed_track") : Loc.T("common.none"));
+        string label = MidiInputPick.InternalSourcesLabel(_engine, id, choices);
+        if (sources.Length > 1) choices.Insert(0, (MidiInputPick.KeepInternalSources, label));
         var chip = SessionView.Chip(label, false, a =>
-            SessionView.Pick(a, choices.Select(c => (c.Id, c.Name)), v => v == cur, v => { _engine.SetTrackMidiSource(id, v); Edited(); }));
+            SessionView.Pick(a, choices.Select(c => (c.Id, c.Name)), v => v == cur, v =>
+            {
+                if (v == MidiInputPick.KeepInternalSources) return;
+                _engine.SetTrackMidiSource(id, v); Edited();
+            }));
         ToolTip.SetTip(chip, Loc.T("track_inspector.play_another_instrument_tracks_midi"));
         return SessionView.Row(Loc.T("track_inspector.midi_from"), chip);
     }

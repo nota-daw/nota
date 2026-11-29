@@ -31,10 +31,32 @@ internal static class MidiRoutingTests
         foreach (var r in KeepChannelsIsMpe()) yield return r;
         foreach (var r in EightArpTracksDropNothing()) yield return r;
         foreach (var r in RoutesOverview()) yield return r;
+        foreach (var r in MultipleSourceOverview()) yield return r;
         foreach (var r in OutputRoleRebind()) yield return r;
     }
 
     // ---- US3: the MIDI routes overview --------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> MultipleSourceOverview()
+    {
+        using var e = Engine();
+        int a = e.AddInstrumentTrack(), b = e.AddInstrumentTrack(), d = e.AddInstrumentTrack();
+        e.SetTrackName(a, "Alpha"); e.SetTrackName(b, "Beta"); e.SetTrackMidiSources(d, [a, b]); e.ClearUndoHistory();
+        var row = Nota.Application.Midi.MidiRoutesQuery.Rows(e).Single(r => r.TrackId == d);
+        yield return (row.MidiSources.Select(s => s.Key).SequenceEqual(new[] { "track:" + a, "track:" + b })
+            && row.MidiFrom == row.MidiSources[0] && !row.HasMissing
+            && Nota.Application.Midi.MidiRoutesQuery.Rows(e, "track:" + b).Select(r => r.TrackId).SequenceEqual(new[] { d }) && !e.CanUndo,
+            "MIDI routes lists and filters every internal source while retaining the first-source compatibility field");
+        var tools = new Nota.Mcp.Tools.MidiTools(e, new SyncDispatch(), new NoRefresh());
+        var exposed = tools.GetMidiRoutes(source: "track:" + b).GetAwaiter().GetResult().Single();
+        yield return (exposed.TrackId == d && exposed.MidiSources.Select(s => s.Name).SequenceEqual(new[] { "Alpha", "Beta" })
+            && exposed.MidiFrom?.Name == "Alpha", "get_midi_routes exposes the complete source list and can filter by its second source");
+        e.RemoveTrack(b); e.ClearUndoHistory();
+        var missing = Nota.Application.Midi.MidiRoutesQuery.Rows(e).Single(r => r.TrackId == d);
+        yield return (missing.HasMissing && missing.MidiSources[0].Availability == Nota.Application.Midi.RouteAvailability.Available
+            && missing.MidiSources[1].Availability == Nota.Application.Midi.RouteAvailability.Missing && !e.CanUndo,
+            "a missing nonprimary MIDI source remains visible and marks the routes row missing without changing history");
+    }
 
     // Story 3: A on a controller channel, B taking MIDI from A, C on another port, D sending out —
     // one row each; filters by source and destination; a missing port flagged; names follow

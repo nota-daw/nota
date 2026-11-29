@@ -53,6 +53,7 @@
 #include <unordered_map>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace nota {
@@ -63,6 +64,7 @@ class WavetableSynth;
 class RackCore;       // shared rack guts (RackInstrument / RackDevice; see RackCore.h)
 class ClipWarpStream; // offline warp-cache builder (WarpStream.h); held by unique_ptr in wb_
 class RenderGraphExecutor;
+struct MasterMidiSlice;
 class HybridBufferController;
 
 class Engine {
@@ -279,6 +281,10 @@ class Engine {
     void modulatorSet(int32_t trackId, int32_t modId, int32_t field, float value);
     float modulatorValue(int32_t trackId, int32_t modId) const;                            // live output for viz
     int32_t modulatorScope(int32_t trackId, int32_t modId, float* values, float* dts, int32_t cap) const; // CV scope history, newest cap entries
+    int32_t setRoutingCv(int32_t owner, uint64_t linkId, const NotaCvRoute& route);
+    uint64_t routingCvId(int32_t owner, int32_t index) const;
+    bool removeRoutingCv(int32_t owner, uint64_t linkId);
+    bool setRoutingModInput(int32_t track, int32_t target, int32_t field, int32_t source);
     int32_t addCvLink(int32_t trackId, int32_t modId, int32_t device, int32_t param);
     // Cross-track: the modulator lives on trackId; the target param is on targetTrack
     // (-1 = trackId itself). The link is owned by the modulator's track.
@@ -555,6 +561,9 @@ class Engine {
     int32_t createGroup(const int32_t* ids, int32_t n);   // group these tracks; returns group id
     bool ungroup(int32_t groupId);                        // dissolve; children reparent up one level
     bool setTrackGroup(int32_t trackId, int32_t groupId); // move track into groupId (-1 = top-level)
+    enum class MainOutputResult : int32_t { Ok, InvalidSource, InvalidDestination, IncompatibleDestination, Cycle };
+    MainOutputResult setTrackMainOutput(int32_t trackId, int32_t destination);
+    int32_t trackMainOutput(int32_t trackId) const;
 
     // Multi-track ops (arrangement header multi-selection). A set expands to every descendant
     // of each group in it and keeps engine order; each op is one snapshot / undo step.
@@ -565,7 +574,8 @@ class Engine {
 
     // --- send/return buses (M6-1) ---
     int32_t addReturnTrack();                                     // aux bus: device chain -> master
-    void setTrackSend(int32_t trackId, int32_t bus, float level); // post-fader send (atomic)
+    void setTrackSend(int32_t trackId, int32_t bus, float level); // authoring: atomic level, prepared topology on zero crossings
+    bool setTrackSendConnections(int32_t trackId, const std::vector<std::pair<int32_t, float>>& sends);
     float trackSend(int32_t trackId, int32_t bus) const;
     int32_t returnTrackCount() const;                // number of return buses in use
     int32_t trackReturnIndex(int32_t trackId) const; // bus slot for a return track, else -1
@@ -831,6 +841,28 @@ class Engine {
     // -2=track has no instrument (audio/return). Message thread only.
     int32_t trackInstrumentKind(int32_t trackId) const;
     int64_t trackInstrumentId(int32_t trackId) const; // nota_track_instrument_id (specs/043)
+    uint64_t routingMidiOutputSerial(int32_t trackId, uint64_t identity) const;
+    uint64_t routingObjectId(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot) const;
+    SidechainSettings sidechainSettings(const Graph& g, const Device& d) const;
+    SidechainSettings sidechainSettings(const Graph& g, const Instrument& i) const;
+    void prepareSidechainRouting(Graph& g) const;
+    void copySidechainSettings(const Device& src, Device& dst) const;
+    void copySidechainSettings(const Instrument& src, Instrument& dst) const;
+    void copyRackSidechainSettings(const RackCore& src, const RackCore& dst) const;
+    int32_t setSidechainSettings(Device* d, Instrument* i, const SidechainSettings& settings, bool checkpoint);
+    int32_t addressedSidechainKind(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot) const;
+    int32_t setAddressedSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        int32_t source, int32_t part, int32_t pre, float gain, float mix);
+    bool addressedSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        SidechainSettings& settings) const;
+    void requestKeyActivity() noexcept { keyActivityRequested_.store(true, std::memory_order_relaxed); }
+    void addressedKeyActivity(int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        uint64_t identity, float& peak, uint64_t& midi) const;
+    void addressedOutputActivity(int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        uint64_t identity, float& peak, uint64_t& midi) const;
+    bool sidechainConsumer(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        Device*& d, Instrument*& i) const;
+
     bool trackInstrumentSupportsMpe(int32_t trackId) const; // per-note expression (MPE)
     // Built-in device kind for save (see Device::builtinKind), or -1 for a
     // hosted plugin. Message thread only.
@@ -1119,9 +1151,6 @@ class Engine {
     bool partIdAt(int32_t sourceTrackId, int32_t index, uint64_t* part) const;
     template <typename Consumer>
     int32_t applySidechainKey(Consumer& c, int32_t src, uint64_t part, bool routed = true);
-    // meters = false leaves out the meter-only keys (an armed, unmonitored audio track, #352).
-    template <typename Fn>
-    void forEachRouteKey(Fn&& fn, bool meters = true) const;
     // Open/close a hosted plugin's native GUI. deviceIndex < 0 = the instrument;
     // otherwise the effect at that chain position. Message thread only.
     void openTrackEditor(int32_t trackId, int32_t deviceIndex);
@@ -1513,6 +1542,9 @@ class Engine {
     bool monitorSharedClockSelfTest();
     // MIDI routing: forward an instrument track's MIDI to another instrument track (-1 = off).
     void setTrackMidiSource(int32_t trackId, int32_t sourceTrackId);
+    bool setTrackMidiSources(int32_t trackId, const std::vector<int32_t>& sources);
+    int32_t trackMidiSourceCount(int32_t trackId) const;
+    int32_t trackMidiSourceAt(int32_t trackId, int32_t index) const;
     int32_t trackMidiSource(int32_t trackId) const;
     // Track-level MIDI playback offset (ms, negative = earlier). Not destructive: note positions
     // are unchanged; the scheduler shifts them. Clamped to +-2000 ms.
@@ -1708,6 +1740,7 @@ class Engine {
     // splits a block at loop boundaries and calls this per segment.
     void mixGraph(Graph* g, float* out, int32_t frames, double blockStartSamples, double elapsedStartSamples,
         bool playing, double spb);
+    void mixMainAudio(Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart, bool playing, double spb);
     void renderMonitorInput(Graph* g, const Track& t, float* dst, int32_t frames); // live input monitoring
     void drainCommands(Graph* g);
     // #480: withdraw the queued Session launches cancels aimed at (CancelSessionLaunch), on the
@@ -1715,7 +1748,7 @@ class Engine {
     void applyLaunchCancel(Graph* g, const Command& c);
     // Is `t` inside group `groupId` (at any depth)? Walks the parent ids; no allocation.
     static bool isUnderGroup(const Graph& g, const Track& t, int32_t groupId);
-    void drainLiveMidi(double blockStartBeat, bool playing);
+    void drainLiveMidi(Graph* g, double blockStartBeat, bool playing);
     // Renders raw MIDI + expression into dst and returns true if non-silent output may have been produced.
     bool renderInstrumentRaw(
         Graph* g, Track& t, float* dst, int32_t frames, double blockStart, double spb, bool playing,
@@ -1728,17 +1761,34 @@ class Engine {
     // A track's own post-MIDI-FX events (gather + drum swing + its MIDI FX chain), run once.
     int computeInstrumentMidi(Track& t, MidiEv* evs, int32_t frames, double blockStart, double spb, bool playing,
         bool arrangementActive, ExprEv* xev = nullptr, int* xn = nullptr, const Graph* g = nullptr,
-        size_t trackIdx = SIZE_MAX);
-    // Pre-pass: fill rs_->blockMidi/blockMidiN for every non-session instrument track.
+        size_t trackIdx = SIZE_MAX, bool routingBookOnly = false);
+    void prepareSessionMidi(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
+    int computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, double spb, ExprEv* xev, int& xn);
+    bool sessionMidiMonitoring(const Track& t) const;
+    // Pre-pass: fill rs_->blockMidi/blockMidiN for Arrangement and Session instruments.
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
+    void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn,
+        double blockStart, double spb, bool playing, MidiFanIn* captureInput = nullptr);
+    // Serial routed capture reuses these source identities in emitted-event order.
+    struct {
+        std::array<MidiNoteBook::Origin, 1024> notes;
+        std::array<MidiNoteBook::Origin, 1024> expression;
+    } captureOrigins_;
+    void captureRoutedInputs(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
     // Hand a MIDI-keyed device its source track's notes for this block (from rs_->blockMidi).
-    void feedMidiKey(Graph* g, Device& d, int32_t srcTrackId);
+    void feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool measure = true);
     // Sidechain / MIDI key for a device and, for a rack, its chain children (specs/044).
-    void feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames);
+    void feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames, bool measure = true);
     void feedInstrumentKeys(Graph* g, Track& t, int32_t frames);
-    void feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, int32_t frames);
-    void renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double spb);
+    void feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, int32_t frames, bool measure = true);
+    void observeAudioKey(RoutingInputActivity& activity, const float* input, int32_t frames);
+    std::atomic<bool> keyActivityRequested_{false};
+    std::atomic<uint32_t> completedKeyActivityBlock_{0};
+    std::atomic<uint64_t> completedKeyActivityRevision_{0};
+    uint32_t keyActivityBlock_ = 0, nextKeyActivityBlock_ = 0;
+    int32_t keyActivityFramesLeft_ = 0;
+    void renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double spb, Graph* g = nullptr, double blockStart = 0);
     // Session P0 (audio thread): queue a follow action / Repeat retrigger before the launch
     // request applies, and after rendering advance the player + end a one-shot slot.
     void sessionPreApply(Track& t, double blockBeats);
@@ -1746,7 +1796,8 @@ class Engine {
     int32_t followTarget(const Track& t, int32_t cur, FollowAction a);
     uint32_t followRng_ = 0x9E3779B9u; // audio-thread RNG for follow-action chance / Any / Other
     int applyMidiEffects(
-        Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb, bool playing);
+        Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb, bool playing,
+        bool trackOutputOwnership = true);
     void applyMidiCcRouting(Track& t, const Graph* g = nullptr, size_t trackIdx = SIZE_MAX);
     void renderSessionAudioSlotRaw(Track& t, float* dst, int32_t frames, double spb); // M5-4
     void renderAudioClipsRaw(
@@ -1779,7 +1830,16 @@ class Engine {
     static const TrackLane* masterPanLane(const Track& master); // the playing master Pan lane, or null
     void masterPanStage(float* out, int32_t frames, float pan, PanLaw law); // specs/099, audio thread
     void masterPanSnap(float pan, PanLaw law); // the stage's gains jump to `pan` (no ramp)
+    void processMasterPiece(Graph& g, float* out, int32_t frames, double spb, double sample, bool playing, bool snap);
     void processMasterChain(Graph& g, float* out, int32_t numFrames, double spb, int32_t nAnchors); // specs/099
+    void replayMasterCv(const RenderRoutingPlan& plan, const float* values);
+    const float* masterAudioKeys_ = nullptr;
+    size_t masterAudioKeyStride_ = 0;
+    const MasterMidiSlice* masterMidiKeys_ = nullptr;
+    const MidiEv* masterMidiEvents_ = nullptr;
+    void feedMasterKey(const Graph& g, Device& device, int32_t frames);
+    size_t captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity);
+    float* masterCvCapture_ = nullptr; // current render segment; null outside deferred Master processing
 
     // CV modulation (Phase 3): swing modulated device params around their base for
     // this block, then restore the base afterwards (RT; called inside mixGraph).
@@ -1794,6 +1854,8 @@ class Engine {
     void routeNestedCvBaseEdit(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float value);
     // The base a CV link holds for this target, if one targets it (what a UI edit sets).
     bool cvBaseValue(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float& out) const;
+    void restoreRemovedCvTargets(const Graph& next);
+    bool buildRoutingCv(int32_t owner, const NotaCvRoute& route, CvLink& result) const;
     int32_t addCvLinkFull(int32_t trackId, int32_t sourceKind, int32_t modId, int32_t srcDev, int32_t srcParam,
         int32_t targetKind, int32_t targetTrack, int32_t targetDevice, int32_t targetParam);
     const Modulator* modulatorPtr(const Track& t, int32_t modId);
@@ -1821,6 +1883,14 @@ class Engine {
         return transport_.hasTempoMap() ? blockStart + transport_.samplesAtBeat(beat) - transport_.playheadSamples() : beat * spb;
     }
     std::shared_ptr<Track> cloneTrack(const Track& t) const;
+    static bool mainAudioOrder(const Graph& graph, std::vector<size_t>& order);
+    bool needsMainAudioPlan(const Graph& graph) const;
+    static void mergeRoutingSends(std::vector<RoutingSendChange>& into, const std::vector<RoutingSendChange>& later);
+    void restoreRoutingSends(Graph& graph, const std::vector<RoutingSendChange>& changes, bool after) const;
+    void captureInverseRoutingSends(UndoEntry& inverse, const UndoEntry& entry, bool after) const;
+    void captureRoutingSendSnapshot(UndoEntry& entry) const;
+    bool repairRoutingFeedback(Graph& graph, const UndoEntry& target, UndoEntry& inverse, bool after) const;
+    void prepareMainAudio(Graph& graph) const;
     // Articulation timelines (specs/085), kept current by publishRaw.
     static bool articulationsCurrent(const Track& t);
     static void settleArticulations(Track& t);
@@ -1865,7 +1935,7 @@ class Engine {
     void republishCcRoutes(int32_t trackId); // after a live CC target change: publish its route
     bool ccRoutesUsed_ = false;         // no Arp has had a CC target yet: undo / redo skip the walk
     bool ccDestsSet_ = false;           // no CC target was ever set: publishes skip syncCcRoutes
-    static int32_t trackLatency(const Track& t);
+    int32_t trackLatency(const Track& t) const;
     std::shared_ptr<Instrument> cloneInstrument(const Track& src) const; // duplicateTrack helper
     std::shared_ptr<Instrument> cloneInstrumentFrom(const Instrument& src) const;
     std::shared_ptr<Instrument> cloneInstrumentBody(const Instrument& src) const;
@@ -1977,14 +2047,16 @@ class Engine {
     mutable std::mutex exprMx_; // the expression store
     std::unordered_map<int32_t, std::shared_ptr<const NoteExpr>> exprStore_;
     int32_t nextExprId_ = 1;
-    // Expression of notes still being recorded, keyed by (pitch, start) — message thread.
-    std::map<std::pair<int32_t, double>, NoteExpr> pendingExpr_;
+    // (lane/pitch, onset, routed token) distinguishes simultaneous notes from separate sources.
+    std::map<std::tuple<int32_t, double, uint64_t>, NoteExpr> pendingExpr_;
     void collectRecordedExpr();
-    void attachRecordedExpr(Note& n, int32_t pitch, double startBeat);
+    void attachRecordedExpr(Note& n, int32_t pitch, double startBeat, uint64_t token);
     ControlEventQueue midiControl_; // incoming CC/note-on for MIDI-learn (AR-6)
     Transport transport_;
 
     std::shared_ptr<Graph> authoring_;
+    uint64_t nextGraphRevision_ = 0; // authoring thread only
+    uint64_t nextMidiPipelineRevision_ = 0;
     // The graph the audio thread renders. A replaced one is freed once two renders have
     // finished after it, on the message thread (deleted tracks' plug-ins with it).
     SnapshotHistory<Graph> graphHist_;
@@ -2646,7 +2718,7 @@ class Engine {
     // recording capture (audio thread): pending note-ons awaiting note-off.
     bool prevRecording_ = false;
     // One per MIDI take lane (specs/086): every armed instrument track records its own notes.
-    // pending*: live-input note-ons awaiting their note-off. recRouted*: the note pairing of
+    // pending*: live-input note-ons awaiting their note-off. routedNotes: polyphonic pairing of
     // routed-in MIDI ("MIDI In"), apart from the live input so the two don't clobber each other.
     struct RtMidiLane {
         int32_t trackId = -1; // the track this state belongs to (a change clears it)
@@ -2654,14 +2726,14 @@ class Engine {
         double pendingStart[128] = {};
         float pendingVel[128] = {};
         int8_t pendingSource[128] = {}, pendingChannel[128] = {}; // where the note came from (its off must too)
-        bool recRoutedActive[128] = {};
-        double recRoutedStart[128] = {};
-        float recRoutedVel[128] = {};
+        MidiNoteBook routedNotes;
+        bool routedInput = false, routedLive = false;
+        double routedEnd = 0;
         void clear() {
             for (int i = 0; i < 128; ++i) {
                 pendingActive[i] = false;
-                recRoutedActive[i] = false;
             }
+            routedNotes.clear(); routedLive = false;
         }
     };
     std::array<RtMidiLane, 16> rtMidiLanes_{};
@@ -2669,7 +2741,6 @@ class Engine {
     MidiInputFilter rtLaneFilter_[16] = {};
     bool laneTakes(int32_t lane, const MidiEvent& e) const; // audio thread, this block's lanes
     int32_t midiLaneOfRt(int32_t trackId) const;           // audio thread: lane recording this track, or -1
-    void captureRoutedNotes(int32_t lane, const MidiEv* evs, int n, double blockStart, double spb, double clockOffset);
     void captureLiveExpr(); // recorded MPE (drainLiveMidi), on each lane's clock
     // Live keys down, tracked whether or not a take records, so keys already held when
     // Record is pressed join the take from where they started (#56). pressBeat is NaN for a
@@ -2679,16 +2750,7 @@ class Engine {
     float livePressVel_[128] = {};
     int32_t livePressTrack_[128] = {};
     int8_t livePressSource_[128] = {}, livePressChannel_[128] = {}; // its input (specs/086)
-    // Routed MIDI ("MIDI In") sounding into an armed destination, tracked whether or not a take
-    // records, so notes already held on the source when Record is pressed join the take too.
-    // routedOwner_ is the destination the arrays describe.
-    bool routedDown_[128] = {};
-    double routedPressBeat_[128] = {};
-    float routedPressVel_[128] = {};
-    int32_t routedOwner_ = -1;
-    bool routedSeedFromNow_ = false; // the take was retried: held routed notes start now (specs/078)
-    bool routedSeedPending_ = false; // a take just started: seed after this block's routed events
-    void trackRoutedDown(int32_t ownerId, const MidiEv* evs, int n, double blockStart, double spb, bool timed);
+    bool routedSeedFromNow_ = false; // a retried take seeds held routed notes at its new start
     // Capture clock: during a count-in the transport holds still, so notes are timed back
     // from the take start (negative offsets — before 1.1 when the take starts there).
     double countInClockOffset() const {
@@ -2919,14 +2981,9 @@ class Engine {
     // the ones addressed to it, then the release of what it was sounding if it was disarmed
     // and no longer takes live input. Returns the new count.
     int liveNotesFor(const Track& t, bool untargeted, bool targeted, bool stillTakes, MidiEv* evs, int n);
-    // The note-offs of the notes a track's MIDI In started and can no longer end (#504),
-    // appended to evs (as many as fit); clears those it appended. Returns the new count.
-    static int releaseRouted(Track::LiveHeld& held, MidiEv* evs, int n);
     // Whether a live event reaches track t (armed / audition, or addressed to it).
     bool takesLiveEvent(const Track& t, const MidiEvent& e) const;
     bool passesMidiInput(const Track& t, const MidiEvent& e) const;
-    // Apply the live expression that reaches `t` (and its MIDI source track) to `inst`.
-    void applyLiveExpression(Graph* g, const Track& t, Instrument& inst) const;
     std::atomic<int32_t> auditionTrackId_{-1}; // live notes also play this track (pad audition)
     // Currently-held live-input pitches (computer keyboard + MIDI), independent of track
     // routing, so the piano roll can highlight the key you're pressing. 128 bits, set/cleared
@@ -3060,9 +3117,11 @@ class Engine {
         // Pass 1: indices of the leaves rendered on the pool this block (dispatched alone,
         // so the job's ticket count is its real work).
         std::vector<int> parIdx;
-        // Pre-resolved route slot per track index, rebuilt only when routingEpoch_ or Graph changes.
+        std::vector<uint8_t> mainSolo, mainOwnSolo, mainDone, mainCapture;
+        std::vector<size_t> mainPending, mainReady, mainDispatch;
+        // Pre-resolved route slot per track index, rebuilt only when the immutable routing Graph changes.
         const Graph* cachedRouteGraph = nullptr;
-        uint64_t cachedRoutingEpoch = 0;
+        uint64_t cachedRoutingRevision = 0;
         std::vector<int32_t> trackRouteSlot;
     };
     // Pass 1 with a device (audio thread state). Measured: spreading a block that fits the
@@ -3117,8 +3176,7 @@ class Engine {
     // Returns true when dst may contain non-zero dry audio; false guarantees all samples are zeros.
     bool renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph* g, int32_t frames, double blockStart, double spb,
         bool playing, const TransportInfo& ti, bool arrangementActive, size_t trackIdx = SIZE_MAX);
-    void processLeafDevices(Track& t, float* buf, const LeafWork& w, Graph* g, int32_t frames, double blockStart,
-        double spb, bool playing, const TransportInfo& ti);
+
     // Fork-join pool for parallel Pass 1 leaf renders (constructed on the
     // message thread; workers park when idle).
     // Replaced only while the device is stopped (setRenderThreads), so the audio
@@ -3137,6 +3195,8 @@ class Engine {
     std::vector<float> freezeCaptureBuf_; // interleaved stereo target
     int64_t freezeCapFrames_ = 0;         // capacity in frames
     int64_t freezeCursor_ = 0;            // frames written so far
+    int32_t freezeCaptureRoutingLatency_ = -1;
+    double freezeCaptureLatencyRate_ = 0.0;
     double freezeCaptureSpb_ = 0.0;       // samples-per-beat at capture
     std::shared_ptr<const Track::FrozenTiming> freezeCaptureTiming_;
     // Sample rate every node was last prepared at (propagateSampleRate). The offline render
@@ -3221,14 +3281,8 @@ class Engine {
     static constexpr int32_t kMaxRoutes = kSidechainRoutes;
     std::array<std::vector<float>, kMaxRoutes> routeBus_, routeBusNext_;       // post-FX (post-fader)
     std::array<std::vector<float>, kMaxRoutes> routeBusPre_, routeBusPreNext_; // pre-FX (pre-fader)
-    std::atomic<int32_t> routeSlotTrackId_[kMaxRoutes]; // which source track each slot mirrors (-1 = free)
-    std::atomic<uint64_t> routeSlotPart_[kMaxRoutes];   // which part of it (0 = the whole track)
-    // recomputeRouting fills slots 0..count-1 in order, so lookups scan only the used ones — a
-    // project without sidechains pays one load per lookup, and these run several times per
-    // track per block. A reroute racing a block can mis-key that one block (as it always could:
-    // the table is cleared and refilled in place), never touch a buffer out of range.
-    std::atomic<int32_t> routeSlotCount_{0};
-    std::atomic<uint64_t> routingEpoch_{1};
+    // The graph captured for this render block owns a complete route table.
+    SidechainSlots renderSidechainSlots_;
     std::vector<float> silentKey_; // kMaxBlock stereo zeros: the key of a part that is gone
     // Monitoring a track (#563): a detector can live with routeBus_'s "previous segment" view,
     // an ear can't — segments vary in length (a device that converts the rate, a loop seam), and
@@ -3252,23 +3306,15 @@ class Engine {
     void advanceMonitorLag(int32_t frames);    // audio thread, before any read this segment
     void publishTrackTapRings(int32_t frames); // audio thread, after the taps are filled
     void feedPartTaps(const Track& t);                                  // audio thread
-    const float* keyBuffer(int32_t src, uint64_t part, bool pre) const; // audio thread
-    // Audio + message thread.
+    const float* keyBuffer(int32_t src, uint64_t part, bool pre, int32_t consumerTrack) const; // audio thread
     int32_t routeSlotFor(int32_t trackId, uint64_t part) const {
-        const int32_t n = routeSlotCount_.load(std::memory_order_acquire);
-        for (int32_t s = 0; s < n; ++s)
-            if (routeSlotTrackId_[s].load(std::memory_order_relaxed) == trackId &&
-                routeSlotPart_[s].load(std::memory_order_relaxed) == part)
-                return s;
-        return -1;
+        return authoring_ ? authoring_->sidechainSlots.find(trackId, part) : -1;
     }
-    int32_t routeSlotForTrack(int32_t trackId) const { return routeSlotFor(trackId, 0); }
-    // Whether any slot (whole track or one of its parts) mirrors this track: it keeps rendering
-    // while muted or solo-gated, for its taps.
+    int32_t renderRouteSlotFor(int32_t trackId, uint64_t part) const { return renderSidechainSlots_.find(trackId, part); }
+    int32_t renderRouteSlotForTrack(int32_t trackId) const { return renderRouteSlotFor(trackId, 0); }
     bool trackFeedsRoute(int32_t trackId) const {
-        const int32_t n = routeSlotCount_.load(std::memory_order_acquire);
-        for (int32_t s = 0; s < n; ++s)
-            if (routeSlotTrackId_[s].load(std::memory_order_relaxed) == trackId) return true;
+        for (int32_t s = 0; s < renderSidechainSlots_.count; ++s)
+            if (renderSidechainSlots_.keys[s].track == trackId) return true;
         return false;
     }
 

@@ -72,8 +72,8 @@ public sealed partial class MixerView : UserControl
     // Section heights per layout (specs/070): the height fitting is the same for both.
     private sealed record StripMetrics(double Width, double Header, double Io, double Sends, double Pan,
         double FaderMin, double FaderComfort, double FaderMax, double FaderPad, double Buttons);
-    private static readonly StripMetrics Regular = new(154, 24, 34, 42, 38, 72, 120, 190, 16, 28);
-    private static readonly StripMetrics CompactMetrics = new(72, 24, 18, 42, 22, 72, 120, 220, 8, 66);
+    private static readonly StripMetrics Regular = new(154, 24, 40, 42, 38, 72, 120, 190, 16, 28);
+    private static readonly StripMetrics CompactMetrics = new(72, 24, 22, 42, 22, 72, 120, 220, 8, 66);
     private StripMetrics M => _compact ? CompactMetrics : Regular;
     private double FaderMax => M.FaderMax;
     private double FaderMin => M.FaderMin;
@@ -998,10 +998,10 @@ public sealed partial class MixerView : UserControl
 
     private Control IoRow(string io1, string io2) => new Border
     {
-        Height = 34, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
+        Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
         Child = new StackPanel
         {
-            Spacing = 2,
+            Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 new TextBlock { Text = io1, FontSize = 8, Foreground = TextTertiary },
@@ -1049,16 +1049,17 @@ public sealed partial class MixerView : UserControl
         if (compact)   // one line: the selector alone, its label in the tooltip (specs/070)
         {
             cb.Height = 14;
+            cb.VerticalAlignment = VerticalAlignment.Center;
             cb.Padding = new Thickness(1, 0);   // the arrow column keeps 32 px of the 62; leave the text what is left
             ToolTip.SetTip(cb, Loc.T("mixer.midi_in"));
-            return new Border { Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4, 2), Child = cb };
+            return new Border { Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4, 0), Child = cb };
         }
         return new Border
         {
-            Height = 34, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
+            Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
             Child = new StackPanel
             {
-                Spacing = 2,
+                Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
                     new TextBlock { Text = Loc.T("mixer.midi_in"), FontSize = 8, Foreground = TextTertiary },

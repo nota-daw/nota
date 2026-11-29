@@ -14,8 +14,11 @@
 
 #include "Track.h"
 #include "TempoMap.h"
+#include "MainAudioPlan.h"
+#include "SidechainRouting.h"
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace nota {
@@ -57,6 +60,7 @@ struct TimeRegion {
 };
 
 struct Graph {
+    uint64_t routingRevision = 0; // unique publication stamp, never serialized
     std::shared_ptr<const TempoMap> tempoMap;
     std::vector<std::shared_ptr<Track>> tracks;
     int32_t sceneCount = 8; // Session view rows (M5)
@@ -71,6 +75,25 @@ struct Graph {
     // so it stays out of the arrangement/mixer track lists. The render runs the full mix
     // through its device chain before the master fader.
     std::shared_ptr<Track> masterTrack;
+    // Modulation can be owned by or target the Master, which deliberately stays out
+    // of the arrangement's track list. Traverse both without temporary storage on RT.
+    template <bool Const> struct AllTracks {
+        using G = std::conditional_t<Const, const Graph, Graph>;
+        G& graph;
+        struct Iterator {
+            G* graph;
+            size_t index;
+            decltype(auto) operator*() const {
+                return index < graph->tracks.size() ? (graph->tracks[index]) : (graph->masterTrack);
+            }
+            Iterator& operator++() { ++index; return *this; }
+            bool operator==(const Iterator&) const = default;
+        };
+        Iterator begin() const { return {&graph, 0}; }
+        Iterator end() const { return {&graph, graph.tracks.size() + (graph.masterTrack ? 1 : 0)}; }
+    };
+    AllTracks<false> allTracks() { return {*this}; }
+    AllTracks<true> allTracks() const { return {*this}; }
     // Project pan law (specs/006). In the snapshot so undo/redo restore it; Balance is the
     // engine default (and every project before format v21).
     PanLaw panLaw = PanLaw::Balance;
@@ -82,12 +105,18 @@ struct Graph {
     // republishes them with the new output in the same graph — one undo step.
     // Shared and immutable: copying the graph for an edit copies a pointer (null while there are none).
     std::shared_ptr<const std::vector<MidiOutputRole>> midiRoles;
+    // Null retains the established flat/group render fast path. A custom main destination
+    // uses this prepared DAG; changing a canvas position never changes it.
+    std::shared_ptr<MainAudioPlan> mainAudio;
+    std::shared_ptr<const SidechainOverrides> sidechainOverrides;
+    SidechainSlots sidechainSlots;
     // Precompiled routing, bus ancestry, and compiled param endpoints built in publishRaw().
     std::shared_ptr<const RenderRoutingPlan> routingPlan;
     // Precomputed presence flags set in Engine::publishRaw() to skip empty passes cleanly.
     bool hasAutomation = false;
     bool hasModulators = false;
     bool hasCvLinks = false;
+    bool hasMidiCaptureMerge = false; // includes prepared receivers whose routes were removed
 };
 
 // Graph-level fields (everything except `tracks`). A fresh graph built from scratch must

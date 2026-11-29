@@ -113,9 +113,13 @@ void DrumRack::renderChunk(RackState& st, float* out, int32_t frames, int32_t ta
     auto renderPad = [&](RackChain& c, float* dst, const PartTap* tap, bool silent) {
         std::memset(dst, 0, sizeof(float) * frames * 2);
         c.instrument->render(dst, frames);
+        RoutingOutputScope::audio(c.instrument->outputActivity, dst, frames);
         if (tap) addTap(tap->pre + tapAt, dst, frames); // Pre: the raw hit, before inserts and decay
         for (auto& d : c.devices)
-            if (d && !d->bypassed()) d->process(dst, frames);
+            if (d) {
+                if (!d->bypassed()) d->process(dst, frames);
+                RoutingOutputScope::audio(d->outputActivity, dst, frames);
+            }
         const float g = c.ctl->gain.load(std::memory_order_relaxed);
         const float pan = c.ctl->pan.load(std::memory_order_relaxed);
         const float dec = c.ctl->decay.load(std::memory_order_relaxed);
@@ -199,7 +203,9 @@ void DrumRack::renderChunk(RackState& st, float* out, int32_t frames, int32_t ta
     const bool fanOut = !overflow && (nWork >= 5 || (nWork >= 3 && nChainDevs >= 3)) && allParallel &&
                         parallelArena_.slotCount() >= nWork && parallelArena_.capacityFrames() >= frames;
     if (fanOut) {
+        const uint32_t meterBlock = RoutingOutputScope::block();
         dsp::RenderExecutor::parallelFor(nWork, true, [&](int32_t w) {
+            const RoutingOutputScope outputScope(meterBlock);
             const PadWork& pw = work[static_cast<size_t>(w)];
             renderPad(*pw.chain, parallelArena_.buffer(w), pw.tap, pw.silent);
         });
@@ -216,8 +222,12 @@ void DrumRack::renderChunk(RackState& st, float* out, int32_t frames, int32_t ta
             if (!tap) {
                 std::memset(scratch, 0, sizeof(float) * frames * 2);
                 c.instrument->render(scratch, frames);
+                RoutingOutputScope::audio(c.instrument->outputActivity, scratch, frames);
                 for (auto& d : c.devices)
-                    if (d && !d->bypassed()) d->process(scratch, frames);
+                    if (d) {
+                        if (!d->bypassed()) d->process(scratch, frames);
+                        RoutingOutputScope::audio(d->outputActivity, scratch, frames);
+                    }
                 const float g = c.ctl->gain.load(std::memory_order_relaxed);
                 const float pan = c.ctl->pan.load(std::memory_order_relaxed);
                 const float dec = c.ctl->decay.load(std::memory_order_relaxed);

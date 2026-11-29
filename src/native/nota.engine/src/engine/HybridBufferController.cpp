@@ -48,7 +48,7 @@ bool trackHasNonMixerAutomation(const Track& t) {
 
 bool trackParticipatesInModulation(const Graph& g, const Track& t) {
     if (!t.modulators.empty() || !t.cvLinks.empty()) return true;
-    for (const auto& src : g.tracks) {
+    for (const auto& src : g.allTracks()) {
         if (!src) continue;
         for (const CvLink& link : src->cvLinks) {
             const int32_t targetTid = link.targetTrack < 0 ? src->id() : link.targetTrack;
@@ -201,11 +201,15 @@ bool HybridBufferController::isTrackAnticipativeEligible(
     if (g.tempoMap) return false; // dynamic tempo maps render exact block boundaries on RT
     if (t.type() != TrackType::Audio && t.type() != TrackType::Instrument) return false;
     if (t.armed() || t.monitor()) return false;
+    // MIDI effects have held keys and delayed events. A newly patched route
+    // needs their present state, which can't be recovered from ahead-of-time
+    // processing. Ordinary instruments can still use cached audio.
+    if (!t.midiEffects.empty()) return false;
     if (t.id() == capTrackId || t.id() == recSrc) return false;
     if (t.sessionPlayer && t.sessionPlayer->playing.load(std::memory_order_relaxed) >= 0) return false;
-    if (t.midiFromTrackId() >= 0) return false;
+    if (t.midiSourceCount() > 0 || (t.liveHeld && t.liveHeld->fanIn.hasSources())) return false;
     if (t.liveHeld && ((t.liveHeld->bits[0] | t.liveHeld->bits[1]) != 0 ||
-                          (t.liveHeld->routedBits[0] | t.liveHeld->routedBits[1]) != 0 || t.liveHeld->release))
+                          t.liveHeld->fanIn.hasSources() || t.liveHeld->release))
         return false;
     if (keyNeeds != 0 || feedsKey) return false;
     if (t.pdc && !t.pdc->isIdle()) return false;
@@ -293,7 +297,7 @@ bool HybridBufferController::beginRtBlock(const Graph* g, double blockStart, int
         const Track* t = g->tracks[i].get();
         if (!t || sl.trackId != t->id()) continue;
         // Guard against marking live tracks early before classifyLeaves runs.
-        if (t->armed() || t->monitor() || t->midiFromTrackId() >= 0 ||
+        if (t->armed() || t->monitor() || t->midiSourceCount() > 0 || (t->liveHeld && t->liveHeld->fanIn.hasSources()) ||
             (t->sessionPlayer && t->sessionPlayer->playing.load(std::memory_order_relaxed) >= 0))
             continue;
         // Mark early if Worker currently owns this track cleanly for `curEpoch` covering [segStart, segEnd)
@@ -311,7 +315,10 @@ bool HybridBufferController::beginRtBlock(const Graph* g, double blockStart, int
 bool HybridBufferController::isRtBlockWorkerServed(size_t li, int32_t trackId) const noexcept {
     if (!rtBlockActive_.load(std::memory_order_relaxed) || li >= slots_.size()) return false;
     const TrackSlot& sl = *slots_[li];
-    return sl.trackId == trackId && sl.blockServed.load(std::memory_order_acquire);
+    // A reclaimed worker can still be finishing its current chunk. Do not step
+    // the same MIDI processors on RT until it has released their shared state.
+    return sl.trackId == trackId && (sl.blockServed.load(std::memory_order_acquire)
+        || sl.workerBusy.load(std::memory_order_acquire));
 }
 
 bool HybridBufferController::tryConsumePreRendered(
@@ -323,21 +330,17 @@ bool HybridBufferController::tryConsumePreRendered(
     if (sl.trackId != trackId) return false;
     const uint64_t curEpoch = epoch_.load(std::memory_order_acquire);
     if (sl.owner.load(std::memory_order_acquire) != static_cast<uint8_t>(Owner::Worker)) {
+        // Reclaim only changes ownership; a previous worker chunk may still be
+        // running. Keep dropping rather than entering its DSP concurrently.
+        outDropTick = sl.workerBusy.load(std::memory_order_acquire);
         return false;
     }
 
     const int64_t segStart = static_cast<int64_t>(std::llround(blockStart));
     const int64_t segEnd = segStart + frames;
-    const uint64_t s1 = sl.seq.load(std::memory_order_acquire);
-    if ((s1 & 1u) != 0) {
-        cacheMisses_.fetch_add(1, std::memory_order_relaxed);
-        sl.cooldownBlocks = 8;
-        outDropTick = !reclaimOwnershipRt(li, trackId);
-        return false;
-    }
     const uint64_t slEpoch = sl.epoch.load(std::memory_order_acquire);
-    const int64_t r0 = sl.readStartSample.load(std::memory_order_acquire);
     const int64_t w1 = sl.writeEndSample.load(std::memory_order_acquire);
+    const int64_t r0 = sl.readStartSample.load(std::memory_order_acquire);
     if (slEpoch != curEpoch || segStart < r0 || segEnd > w1) {
         cacheMisses_.fetch_add(1, std::memory_order_relaxed);
         sl.cooldownBlocks = 8;
@@ -345,15 +348,19 @@ bool HybridBufferController::tryConsumePreRendered(
         return false;
     }
 
-    // Lock-free circular copy out of kRingFrames power-of-two ring.
+    // A worker appending later samples does not invalidate this published range.
+    // The slots themselves are atomic because a worker may wrap and overwrite
+    // them while this copy is in progress; the retained-range check then rejects it.
+    static_assert(std::atomic_ref<float>::is_always_lock_free);
+    static_assert(std::atomic_ref<float>::required_alignment <= alignof(float));
     constexpr int64_t kMask = kRingFrames - 1;
     for (int32_t i = 0; i < frames; ++i) {
         const size_t idx = static_cast<size_t>((segStart + i) & kMask) * 2;
-        dstPost[static_cast<size_t>(i) * 2] = sl.ringBuf[idx];
-        dstPost[static_cast<size_t>(i) * 2 + 1] = sl.ringBuf[idx + 1];
+        dstPost[static_cast<size_t>(i) * 2] = std::atomic_ref<float>(sl.ringBuf[idx]).load(std::memory_order_relaxed);
+        dstPost[static_cast<size_t>(i) * 2 + 1] = std::atomic_ref<float>(sl.ringBuf[idx + 1]).load(std::memory_order_relaxed);
     }
     std::atomic_thread_fence(std::memory_order_acquire);
-    if (sl.seq.load(std::memory_order_acquire) != s1 || sl.epoch.load(std::memory_order_acquire) != curEpoch ||
+    if (epoch_.load(std::memory_order_acquire) != curEpoch || sl.epoch.load(std::memory_order_acquire) != curEpoch ||
         sl.readStartSample.load(std::memory_order_acquire) > segStart) {
         cacheMisses_.fetch_add(1, std::memory_order_relaxed);
         sl.cooldownBlocks = 8;
@@ -394,24 +401,22 @@ bool HybridBufferController::writeRingChunk(
     TrackSlot& sl, uint64_t epoch, int64_t chunkStart, int32_t frames, const float* src) noexcept {
     if (frames <= 0 || frames > kChunkFrames) return false;
     constexpr int64_t kMask = kRingFrames - 1;
-    const uint64_t s = sl.seq.load(std::memory_order_relaxed);
-    sl.seq.store(s + 1, std::memory_order_release);
-    std::atomic_thread_fence(std::memory_order_release);
-
     const int64_t newEnd = chunkStart + frames;
     const int64_t minValid = newEnd - kRingFrames;
     if (sl.readStartSample.load(std::memory_order_relaxed) < minValid)
         sl.readStartSample.store(minValid, std::memory_order_release);
+    // If the reader observes an overwritten sample, its acquire fence also
+    // observes the advanced retained-range boundary and rejects that copy.
+    std::atomic_thread_fence(std::memory_order_release);
 
     for (int32_t i = 0; i < frames; ++i) {
         const size_t idx = static_cast<size_t>((chunkStart + i) & kMask) * 2;
-        sl.ringBuf[idx] = src[static_cast<size_t>(i) * 2];
-        sl.ringBuf[idx + 1] = src[static_cast<size_t>(i) * 2 + 1];
+        std::atomic_ref<float>(sl.ringBuf[idx]).store(src[static_cast<size_t>(i) * 2], std::memory_order_relaxed);
+        std::atomic_ref<float>(sl.ringBuf[idx + 1]).store(src[static_cast<size_t>(i) * 2 + 1], std::memory_order_relaxed);
     }
     sl.epoch.store(epoch, std::memory_order_relaxed);
     sl.writeEndSample.store(newEnd, std::memory_order_release);
     sl.nextWorkerSample.store(newEnd, std::memory_order_release);
-    sl.seq.store(s + 2, std::memory_order_release);
     return true;
 }
 

@@ -287,20 +287,24 @@ void setLaneRef(TrackLane& l, const Ref& r) {
     l.deviceIndex = r.uid ? hostOf(r) : r.idx;
 }
 Ref cvTargetRef(const CvLink& l) {
+    if (l.targetOuterUid) return {2, -1, l.targetOuterUid, -1};
     if (l.targetChainUid) return hostRef(l.targetDevice, l.targetChainUid, l.targetSlot);
     if (l.targetKind == static_cast<int32_t>(CvTargetKind::Instrument)) return {2, -1};
     return {l.targetKind == static_cast<int32_t>(CvTargetKind::MidiFx) ? 1 : 0, l.targetDevice};
 }
 void setCvTargetRef(CvLink& l, const Ref& r) {
+    if (l.targetOuterUid) { l.targetOuterUid = r.uid; if (!r.uid) l.targetDevice = -1; return; }
     l.targetChainUid = r.uid;
     l.targetSlot = r.uid ? r.slot : -1;
     l.targetDevice = r.uid ? hostOf(r) : r.idx;
 }
 Ref cvSourceRef(const CvLink& l) {
     if (l.sourceKind != static_cast<int32_t>(CvSourceKind::Param)) return {};
+    if (l.sourceOuterUid) return {2, -1, l.sourceOuterUid, -1};
     return l.sourceChainUid ? hostRef(l.sourceDevice, l.sourceChainUid, l.sourceSlot) : Ref{0, l.sourceDevice};
 }
 void setCvSourceRef(CvLink& l, const Ref& r) {
+    if (l.sourceOuterUid) { l.sourceOuterUid = r.uid; if (!r.uid) l.sourceDevice = -1; return; }
     l.sourceChainUid = r.uid;
     l.sourceSlot = r.uid ? r.slot : -1;
     l.sourceDevice = r.uid ? hostOf(r) : r.idx;
@@ -458,20 +462,20 @@ void Engine::publishWithRefMap(int32_t trackId, std::shared_ptr<Track> nt, const
     inheritGraphLevel(*g, *authoring_);
     if (trackId == kMasterTrackId) g->masterTrack = nt;
     g->tracks.reserve(authoring_->tracks.size());
-    for (auto& t : authoring_->tracks) {
+    for (auto& t : authoring_->allTracks()) {
         if (t->id() == trackId) {
-            g->tracks.push_back(nt);
+            if (nt->id() == kMasterTrackId) g->masterTrack = nt; else g->tracks.push_back(nt);
             continue;
         }
         bool targets = false;
         for (auto& l : t->cvLinks) targets |= l.targetTrack == trackId;
         if (!targets) {
-            g->tracks.push_back(t);
+            if (t->id() == kMasterTrackId) g->masterTrack = t; else g->tracks.push_back(t);
             continue;
         }
         auto ot = cloneTrack(*t);
         rewriteLinks(*ot, false);
-        g->tracks.push_back(ot);
+        if (ot->id() == kMasterTrackId) g->masterTrack = ot; else g->tracks.push_back(ot);
     }
     publish(std::move(g));
 }
@@ -545,6 +549,7 @@ int32_t Engine::groupDevices(int32_t trackId, int32_t midiFirst, int32_t midiCou
         result = -1;
     } else if (midiCount) {
         auto rack = std::make_shared<MidiRack>();
+        rack->adoptGroupedProcessors();
         freshRack = rack.get();
         rack->setSampleRate(sr, kMaxBlock);
         const int32_t c = rack->chainCount() > 0 ? 0 : rack->addChain(-1); // a MIDI Effect Rack starts with one
@@ -712,115 +717,86 @@ bool Engine::rackChainMidiSetCcDest(int32_t t, int32_t host, int32_t chain, int3
 }
 bool Engine::rackChainAcceptsSidechain(int32_t t, int32_t host, int32_t chain, int32_t slot) const {
     auto* r = rackCoreAt(t, host);
-    if (!r || isNestedRack(host) || slot < 0) return false;
-    Device* d = r->chainDeviceAt(chain, slot);
+    auto* d = r && slot >= 0 ? r->chainDeviceAt(chain, slot) : nullptr;
     return d && d->acceptsSidechain();
 }
+
 bool Engine::rackChainSidechain(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t* src,
     int32_t* tapPre, float* gainDb, float* mix) const {
-    auto* r = rackCoreAt(t, host);
-    if (!r || isNestedRack(host)) return false;
-    if (slot >= 0) {
-        Device* d = r->chainDeviceAt(chain, slot);
-        if (!d) return false;
-        if (src) *src = d->sidechainSourceTrackId();
-        if (tapPre) *tapPre = d->sidechainTapPre();
-        if (gainDb) *gainDb = d->sidechainGainDb();
-        if (mix) *mix = d->sidechainMix();
-        return true;
-    }
-    Instrument* in = r->chainInstrument(chain);
-    if (!in) return false;
-    if (src) *src = in->sidechainSourceTrackId();
-    if (tapPre) *tapPre = 0;
-    if (gainDb) *gainDb = 0.0f;
-    if (mix) *mix = 1.0f;
+    SidechainSettings key;
+    if (!addressedSidechain(t, host, chain, slot < 0 ? 0 : 1, slot, key)) return false;
+    if (src) *src = key.source;
+    if (tapPre) *tapPre = key.pre;
+    if (gainDb) *gainDb = key.gain;
+    if (mix) *mix = key.mix;
     return true;
 }
-// Keys go through the same route-pool check as a track device's (specs/050): one that would
-// need a route the pool can't give — or would push out another listener's — is refused with -2
-// and the key, tap, gain and mix are left as they were.
+
 int32_t Engine::rackChainSetSidechain(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t src,
     int32_t tapPre, float gainDb, float mix) {
     return rackChainSetKey(t, host, chain, slot, src, -1, tapPre, gainDb, mix);
 }
-// Source and part in one step, so only the final key is checked against the pool (a whole-track
-// key on the way to a part could be refused while the part itself already has a route).
+
 int32_t Engine::rackChainSetKey(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t src, int32_t part,
     int32_t tapPre, float gainDb, float mix) {
-    auto* r = rackCoreAt(t, host);
-    if (!r || isNestedRack(host)) return -1;
-    Device* d = slot >= 0 ? r->chainDeviceAt(chain, slot) : nullptr;
-    Instrument* in = slot < 0 ? r->chainInstrument(chain) : nullptr;
-    if (!d && !in) return -1;
-    int32_t rc = 0;
-    if (src < 0) {
-        if (d) {
-            d->setSidechainSourceTrackId(-1);
-            d->setSidechainPart(0);
-        } else {
-            in->setSidechainSourceTrackId(-1);
-            in->setSidechainPart(0);
-        }
-        recomputeRouting();
-    } else {
-        uint64_t id = 0;
-        if (!findTrackAuthoring(src) || !partIdAt(src, part, &id)) return -1;
-        if (d && part >= 0 && d->wantsMidiKey()) return -1; // a MIDI key takes whole tracks only
-        const bool routed = t != kMasterTrackId;
-        rc = d ? applySidechainKey(*d, src, id, routed) : applySidechainKey(*in, src, id, routed);
-    }
-    if (rc == 0 && d) { // shaping follows the key only once the key is in
-        d->setSidechainTapPre(tapPre);
-        d->setSidechainGainDb(gainDb);
-        d->setSidechainMix(mix);
-    }
-    return rc;
-}
-// The part of a chain child's key (specs/050), as an index on its source track (-1 whole
-// track, -2 gone). For save / load, after rackChainSetSidechain.
-bool Engine::rackChainSidechainPart(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t* part) const {
-    auto* r = rackCoreAt(t, host);
-    if (!r || isNestedRack(host)) return false;
-    int32_t src = -1;
+    Device* d; Instrument* i;
+    if (!sidechainConsumer(t, host, chain, slot < 0 ? 0 : 1, slot, d, i)
+        || (d && part >= 0 && d->wantsMidiKey())) return -1;
     uint64_t id = 0;
-    if (slot >= 0) {
-        Device* d = r->chainDeviceAt(chain, slot);
-        if (!d) return false;
-        src = d->sidechainSourceTrackId();
-        id = d->sidechainPart();
-    } else {
-        Instrument* in = r->chainInstrument(chain);
-        if (!in) return false;
-        src = in->sidechainSourceTrackId();
-        id = in->sidechainPart();
-    }
-    if (part) *part = src < 0 ? -1 : partIndexOf(src, id);
+    if (src >= 0 && !partIdAt(src, part, &id)) return -1;
+    return setSidechainSettings(d, i, {src, id, tapPre, gainDb, mix}, false);
+}
+
+bool Engine::rackChainSidechainPart(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t* part) const {
+    SidechainSettings key;
+    if (!addressedSidechain(t, host, chain, slot < 0 ? 0 : 1, slot, key)) return false;
+    if (part) *part = key.source < 0 ? -1 : partIndexOf(key.source, key.part);
     return true;
 }
+
 int32_t Engine::rackChainSetSidechainPart(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t part) {
-    auto* r = rackCoreAt(t, host);
-    if (!r || isNestedRack(host)) return -1;
-    Device* d = slot >= 0 ? r->chainDeviceAt(chain, slot) : nullptr;
-    Instrument* in = slot < 0 ? r->chainInstrument(chain) : nullptr;
-    if (!d && !in) return -1;
-    const int32_t src = d ? d->sidechainSourceTrackId() : in->sidechainSourceTrackId();
-    uint64_t id = 0;
-    if (src < 0 || !partIdAt(src, part, &id)) return -1;
-    if (d && part >= 0 && d->wantsMidiKey()) return -1; // a MIDI key takes whole tracks only
-    const bool routed = t != kMasterTrackId;
-    return d ? applySidechainKey(*d, src, id, routed) : applySidechainKey(*in, src, id, routed);
+    Device* d; Instrument* i;
+    if (!sidechainConsumer(t, host, chain, slot < 0 ? 0 : 1, slot, d, i)
+        || (d && part >= 0 && d->wantsMidiKey())) return -1;
+    auto key = d ? sidechainSettings(*authoring_, *d) : sidechainSettings(*authoring_, *i);
+    if (key.source < 0 || !partIdAt(key.source, part, &key.part)) return -1;
+    return setSidechainSettings(d, i, key, false);
 }
 
 // ---- nested addresses follow rack edits (specs/044) -----------------------
 void Engine::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const NestedMap& map) {
-    if (!authoring_ || isNestedRack(host)) return; // paths reach one rack level only
+    if (!authoring_) return;
+    if (isNestedRack(host)) {
+        const auto root = findTrackAuthoring(trackId);
+        const auto* rack = root && root->instrument ? root->instrument->asRack() : nullptr;
+        const uint64_t outer = rack ? rack->chainBaseUid(kNestedRackBase - host) : 0;
+        auto graph = std::make_shared<Graph>(*authoring_);
+        for (auto& track : graph->allTracks()) {
+            bool touches = false;
+            for (const auto& l : track->cvLinks) touches |= (track->id() == trackId && l.sourceOuterUid == outer)
+                || ((l.targetTrack < 0 ? track->id() : l.targetTrack) == trackId && l.targetOuterUid == outer);
+            if (!outer || !touches) continue;
+            track = cloneTrack(*track);
+            std::erase_if(track->cvLinks.write(), [&](CvLink& l) {
+                if (l.sourceOuterUid == outer && track->id() == trackId) {
+                    auto [uid, slot] = map(l.sourceChainUid, l.sourceSlot);
+                    if (!uid) return true; l.sourceChainUid = uid; l.sourceSlot = slot;
+                }
+                if (l.targetOuterUid == outer && (l.targetTrack < 0 ? track->id() : l.targetTrack) == trackId) {
+                    auto [uid, slot] = map(l.targetChainUid, l.targetSlot);
+                    if (!uid) return true; l.targetChainUid = uid; l.targetSlot = slot;
+                }
+                return false;
+            });
+        }
+        publishRaw(std::move(graph)); return;
+    }
     auto into = [&](uint64_t uid, int32_t dev) { return uid != 0 && dev == host; };
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *authoring_);
     g->tracks.reserve(authoring_->tracks.size());
     bool any = false;
-    for (auto& ot : authoring_->tracks) {
+    for (auto& ot : authoring_->allTracks()) {
         const bool own = ot->id() == trackId;
         auto cvTouches = [&](const CvLink& l) {
             const int32_t tgt = l.targetTrack < 0 ? ot->id() : l.targetTrack;
@@ -830,7 +806,7 @@ void Engine::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Neste
         bool needs = own;   // the edited track: its lanes, Arps (also inside racks) and links
         for (auto& l : ot->cvLinks) needs |= cvTouches(l);
         if (!needs) {
-            g->tracks.push_back(ot);
+            if (ot->id() == kMasterTrackId) g->masterTrack = ot; else g->tracks.push_back(ot);
             continue;
         }
         auto nt = cloneTrack(*ot);
@@ -876,6 +852,14 @@ void Engine::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Neste
         keptLinks.reserve(nt->cvLinks.size());
         for (CvLink l : nt->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? nt->id() : l.targetTrack;
+            if (host == -1 && tgt == trackId && l.targetOuterUid) {
+                const auto [uid, slot] = map(l.targetOuterUid, -1);
+                if (!uid) continue; l.targetOuterUid = uid;
+            }
+            if (host == -1 && own && l.sourceOuterUid) {
+                const auto [uid, slot] = map(l.sourceOuterUid, -1);
+                if (!uid) continue; l.sourceOuterUid = uid;
+            }
             if (tgt == trackId && into(l.targetChainUid, l.targetDevice)) {
                 const auto [u, sl] = map(l.targetChainUid, l.targetSlot);
                 if (u == 0) continue;
@@ -892,9 +876,10 @@ void Engine::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Neste
         }
         nt->cvLinks.replace(std::move(keptLinks));
         any = true;
-        g->tracks.push_back(nt);
+        if (nt->id() == kMasterTrackId) g->masterTrack = nt; else g->tracks.push_back(nt);
     }
     if (any) publishRaw(std::move(g)); // no extra undo step: part of the rack edit
+    else recomputeRouting(); // source parts / keyed children may have disappeared
 }
 
 // Slot maps for the common chain edits: a child removed at `idx`, moved within its chain,
@@ -958,7 +943,11 @@ int32_t Engine::rackDuplicateChain(int32_t t, int32_t di, int32_t c) {
             if (r->chainMidiDeviceCount(j) > 0 && j + 1 >= RackInstrument::kMaxMidiChains) return -1;
     }
     auto* fork = rackForEdit(t, di);
-    const int32_t at = fork ? fork->duplicateChain(c) : -1;
+    const int32_t at = fork ? fork->duplicateChain(c, [&](const RackCore::RackChain& src, RackCore::RackChain& dst) {
+        if (src.instrument && dst.instrument) copySidechainSettings(*src.instrument, *dst.instrument);
+        for (size_t d = 0, n = std::min(src.devices.size(), dst.devices.size()); d < n; ++d)
+            if (src.devices[d] && dst.devices[d]) copySidechainSettings(*src.devices[d], *dst.devices[d]);
+    }) : -1;
     if (at < 0) return at;
     // The copy keeps its children's keys and Arp targets: give them their routes.
     recomputeRouting();
@@ -1201,6 +1190,7 @@ void Engine::rackChainInstrumentParamSet(int32_t t, int32_t di, int32_t c, int32
     auto* r = rackCoreAt(t, di);
     Instrument* inst = r ? r->chainInstrument(c) : nullptr;
     if (!inst) return;
+    if (hybrid_) hybrid_->invalidate(true);
     inst->pluginParamSet(p, v);
     routeNestedCvBaseEdit(t, di, c, -1, p, v);   // a grouped, CV-linked instrument (specs/044)
 }
@@ -1503,19 +1493,24 @@ void Engine::rackChainDeviceParamSet(int32_t t, int32_t di, int32_t c, int32_t d
         setLatencyConfigurationParam(*dev, p, v);
         return;
     }
+    if (hybrid_) hybrid_->invalidate(true);
     dev->setParam(p, v);
     routeNestedCvBaseEdit(t, di, c, d, p, v);   // a grouped, CV-linked device (specs/044)
 }
 void Engine::rackChainMidiParamSet(int32_t t, int32_t di, int32_t c, int32_t i, int32_t p, float v) {
     MidiDevice* m = rackChainMidiAt(t, di, c, i);
     if (!m) return;
+    if (hybrid_) hybrid_->invalidate(true);
     m->setParam(p, v);
     routeNestedCvBaseEdit(t, di, c, RackCore::midiTarget(i), p, v);
 }
 void Engine::rackSetChainDeviceBypassed(int32_t t, int32_t di, int32_t c, int32_t d, bool b) {
     auto* r = rackCoreAt(t, di);
     Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
-    if (dev) dev->setBypassed(b);
+    if (dev) {
+        if (hybrid_) hybrid_->invalidate(true);
+        dev->setBypassed(b);
+    }
 }
 bool Engine::rackChainDeviceBypassed(int32_t t, int32_t di, int32_t c, int32_t d) const {
     auto* r = rackCoreAt(t, di);

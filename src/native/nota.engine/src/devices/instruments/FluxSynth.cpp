@@ -311,7 +311,7 @@ FluxSynth::World FluxSynth::blend(double x, double y) {
 
 void FluxSynth::analyzeSidechain(int32_t frames) {
     double sumSq = 0.0, sumHi = 0.0;
-    hasSource_ = scTrackId_.load(std::memory_order_relaxed) >= 0;
+    hasSource_ = renderedSidechainSource() >= 0;
     if (hasSource_ && scBuf_ && scFrames_ > 0) {
         const int n = std::min(frames, scFrames_);
         scActiveBlock_ = !dsp::SilenceGate::isBufferSilent(

@@ -247,7 +247,7 @@ void RackCore::copyExternalLinks(const RackChain& src, RackChain& dst) {
         }
 }
 
-int32_t RackCore::duplicateChain(int32_t chain) {
+int32_t RackCore::duplicateChain(int32_t chain, const CopyExternalLinks& copyLinks) {
     if (chain < 0 || chain >= chainCount()) return -1;
     // Rebuild the chain from this rack's own blob in a scratch rack: the blob already knows
     // how to recreate every child kind with all of its state.
@@ -260,6 +260,7 @@ int32_t RackCore::duplicateChain(int32_t chain) {
     const int32_t at = chain + 1;
     RackChain& copy = tmp.authoring_->chains[chain];
     copyExternalLinks(ns->chains[chain], copy);
+    if (copyLinks) copyLinks(ns->chains[chain], copy);
     ns->chains.insert(ns->chains.begin() + at, std::move(copy));
     std::vector<MacroMapping> copies;
     for (auto& m : ns->mappings) {

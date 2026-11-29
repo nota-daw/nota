@@ -90,6 +90,17 @@ internal static class MidiInputPick
 
     /// <summary>Entry.FromTrack of the "ports and channels" entry: the track keeps its list.</summary>
     public const int KeepList = -2;
+    public const int KeepInternalSources = -3;
+
+    public static string InternalSourcesLabel(IAudioEngine engine, int trackId, IEnumerable<(int Id, string Name)> instruments)
+    {
+        var sources = engine.GetTrackMidiSources(trackId);
+        if (sources.Length == 0) return Loc.T("common.none");
+        var names = instruments.ToDictionary(t => t.Id, t => t.Name);
+        return string.Join(", ", sources.Select(id => names.TryGetValue(id, out var name)
+            ? string.IsNullOrEmpty(name) ? Loc.F("common.track_n", id) : name
+            : Loc.T("common.removed_track")));
+    }
 
     /// <summary>The compact selectors' list: the live inputs (the current one with its channel),
     /// then "From" each other instrument track; and which entry is current. A MIDI In track that
@@ -99,6 +110,9 @@ internal static class MidiInputPick
     {
         var cur = engine.GetTrackMidiInput(trackId);
         int from = engine.GetTrackMidiSource(trackId);
+        var fromTracks = engine.GetTrackMidiSources(trackId);
+        var instrumentList = instruments.ToArray();
+        bool multiple = fromTracks.Length > 1;
         var items = new List<Entry>();
         int current = 0;
         foreach (var d in Devices(engine, trackId))
@@ -114,13 +128,21 @@ internal static class MidiInputPick
             items.Add(new Entry(cur.Uid, KeepList, ports));
         }
         bool listed = from <= 0;
-        foreach (var (id, name) in instruments)
+        foreach (var (id, name) in instrumentList)
         {
             if (id == trackId) continue;
-            if (id == from) { current = items.Count; listed = true; }
+            if (!multiple && id == from) { current = items.Count; listed = true; }
             items.Add(new Entry(cur.Uid, id, Loc.F("midi_input.from_track", name)));
         }
-        if (!listed)
+        if (multiple)
+        {
+            current = items.Count;
+            var names = instrumentList.ToDictionary(t => t.Id, t => t.Name);
+            string label = string.Join(" · ", fromTracks.Select(id => names.TryGetValue(id, out var name)
+                ? Loc.F("midi_input.from_track", name) : Loc.T("midi_input.from_removed_track")));
+            items.Add(new Entry(cur.Uid, KeepInternalSources, label));
+        }
+        else if (!listed)
         {
             current = items.Count;
             items.Add(new Entry(cur.Uid, from, Loc.T("midi_input.from_removed_track")));
@@ -131,6 +153,7 @@ internal static class MidiInputPick
     /// <summary>Applies a compact entry: a live input clears MIDI from; a track sets it.</summary>
     public static void Apply(IAudioEngine engine, int trackId, Entry e)
     {
+        if (e.FromTrack == KeepInternalSources) return;
         if (e.FromTrack == KeepList)
         {
             engine.SetTrackMidiSource(trackId, -1);
