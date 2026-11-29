@@ -321,7 +321,7 @@ public static class PresetService
                             && doc.NamedParams.TryGetValue(pid, out var v))
                             engine.PluginParamSet(t, -1, i, v);
                 }
-                LoadTwinPatterns(doc, engine, t);
+                if (doc.BuiltinKind == Nota.Application.Twin.TwinMatrix.Kind) LoadTwinPatterns(doc, engine, t);
                 if (doc.BuiltinKind == 5) return LoadAuroraTables(doc, engine, t, undoable: false);
                 if (doc.BuiltinKind is 3 or 4)
                 {
@@ -329,7 +329,7 @@ public static class PresetService
                     return LoadRackGrainSamples(doc, engine, t);
                 }
                 string mw = LoadMosaicProgram(doc, engine, t);
-                return mw.Length > 0 ? mw : LoadGrainSample(doc, engine, t);
+                return mw.Length > 0 ? mw : LoadGrainSample(doc, (path, root) => engine.SetTrackGrainSample(t, path, root));
             }
             case "plugin-effect":
             {
@@ -355,21 +355,19 @@ public static class PresetService
         }
     }
 
-    // A Nota Grain factory preset plays its own source: render it on first use, then load it.
-    private static string LoadGrainSource(PresetDocument doc, IAudioEngine engine, int trackId)
+    internal static string LoadGrainSample(PresetDocument doc, Func<string, int, bool> setSample)
     {
-        if (doc.BuiltinKind != 10 || string.IsNullOrEmpty(doc.GrainSource)) return "";
+        if (doc.BuiltinKind != 10) return "";
+        if (!string.IsNullOrEmpty(doc.GrainSample))
+            return File.Exists(doc.GrainSample) && setSample(doc.GrainSample, doc.GrainRootNote ?? 60)
+                ? "" : Loc.F("persistence.preset.couldnt_load_the_sample", Path.GetFileName(doc.GrainSample));
+
+        // Factory presets render their source on first use.
+        if (string.IsNullOrEmpty(doc.GrainSource)) return "";
         var src = Grain.GrainSources.ById(doc.GrainSource);
         var path = Grain.GrainSourceLibrary.Ensure(doc.GrainSource);
         if (src is null || path is null) return Loc.F("persistence.preset.couldnt_prepare_the_sample", doc.GrainSource);
-        return engine.SetTrackGrainSample(trackId, path, src.Root) ? "" : Loc.F("persistence.preset.couldnt_load_the_sample", src.Name);
-    }
-
-    private static string LoadGrainSample(PresetDocument doc, IAudioEngine engine, int trackId)
-    {
-        if (doc.BuiltinKind != 10 || string.IsNullOrEmpty(doc.GrainSample)) return LoadGrainSource(doc, engine, trackId);
-        return File.Exists(doc.GrainSample) && engine.SetTrackGrainSample(trackId, doc.GrainSample, doc.GrainRootNote ?? 60)
-            ? "" : Loc.F("persistence.preset.couldnt_load_the_sample", Path.GetFileName(doc.GrainSample));
+        return setSample(path, src.Root) ? "" : Loc.F("persistence.preset.couldnt_load_the_sample", src.Name);
     }
 
     private static List<RackGrainSample>? CaptureRackGrainSamples(IAudioEngine engine, int trackId, int deviceIndex)
@@ -395,12 +393,13 @@ public static class PresetService
     private static string LoadRackGrainSamples(PresetDocument doc, IAudioEngine engine, int trackId)
     {
         if (doc.RackGrainSamples is not { Count: > 0 }) return "";
+        string? warning = null;
         foreach (var grain in doc.RackGrainSamples)
         {
             if (!File.Exists(grain.Sample) || !engine.RackDevChainGrainSetSample(trackId, grain.DeviceIndex, grain.Chain, grain.Sample, grain.RootNote))
-                return Loc.F("persistence.preset.couldnt_load_the_sample", Path.GetFileName(grain.Sample));
+                warning ??= Loc.F("persistence.preset.couldnt_load_the_sample", Path.GetFileName(grain.Sample));
         }
-        return "";
+        return warning ?? "";
     }
 
     // A built-in instrument's parameters in place: the named ones, every other one back to its
@@ -589,6 +588,8 @@ public static class PresetService
                 int kind = engine.TrackInstrumentKind(trackId);
                 if (kind is 3 or 4 && doc.BuiltinKind == kind)
                 {
+                    if (kind == 4 && engine is RackChainEngineProxy chain && engine is not NestedRackEngineProxy)
+                        engine = NestedRackEngineProxy.Create(chain.Inner, chain.Chain);
                     engine.BeginUndoGroup();
                     try
                     {
@@ -614,15 +615,15 @@ public static class PresetService
                     engine.PluginParamSet(trackId, -1, i, v);
                 }
                 if (kind == Nota.Application.Twin.TwinMatrix.Kind) LoadTwinPatterns(doc, engine, trackId, undoable: true);
-                return kind == 10 ? LoadGrainSample(doc, engine, trackId)
+                return kind == 10 ? LoadGrainSample(doc, (path, root) => engine.SetTrackGrainSample(trackId, path, root))
                      : kind == MosaicModel.Kind ? LoadMosaicProgram(doc, engine, trackId) : "";
             }
             case "builtin-effect":
             {
                 if (deviceIndex < 0) return Loc.T("persistence.preset.not_an_effect");
-                if (engine.TrackDeviceBuiltinKind(trackId, deviceIndex) == 5 && doc.BuiltinKind == 5)
+                if (engine.TrackDeviceBuiltinKind(trackId, deviceIndex) == 5 && doc.BuiltinKind == 5 && !string.IsNullOrEmpty(doc.StateBase64))
                 {
-                    if (!string.IsNullOrEmpty(doc.StateBase64) && engine.RackDevCheckpoint(trackId, deviceIndex)) ApplyState(engine, trackId, deviceIndex, doc.StateBase64);
+                    if (engine.RackDevCheckpoint(trackId, deviceIndex)) ApplyState(engine, trackId, deviceIndex, doc.StateBase64);
                     return "";
                 }
                 int pc = engine.DeviceParamCount(trackId, deviceIndex);

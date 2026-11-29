@@ -201,7 +201,7 @@ public sealed partial class NotaEngine
     {
         ThrowIfDisposed();
         bool ok = NativeMethods.RackDevChainGrainSetSample(_handle, trackId, deviceIndex, chain, path, rootNote) == 0;
-        if (ok && RackDevChainGrainInfo(trackId, deviceIndex, chain, out var info)) RememberSampleName(info.SampleId, path);
+        if (ok && RackDevChainGrainInfo(trackId, deviceIndex, chain, out var info)) RememberSampleName(info.SampleId, path, keepBundleCopy: true);
         return ok;
     }
     public bool RackDevChainGrainInfo(int trackId, int deviceIndex, int chain, out NotaSamplerInfo info)
