@@ -674,7 +674,9 @@ class RackCore {
                 if (!c.devices.empty()) {
                     hasChild = true;
                     for (const auto& d : c.devices) {
-                        if (d && (d->acceptsSidechain() || d->asRack() != nullptr)) hasSidechain = true;
+                        // Hosted effects need the graph's mix even if their sidechain bus
+                        // is still loading or unavailable.
+                        if (d && (d->acceptsSidechain() || d->asRack() != nullptr || d->hostsPlugin())) hasSidechain = true;
                     }
                 }
                 if (!c.midiDevices.empty()) hasChild = true;

@@ -3088,10 +3088,13 @@ size_t Engine::captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* e
 }
 
 void Engine::feedMasterKey(const Graph& g, Device& d, int32_t frames) {
-    if ((!d.acceptsSidechain() && !d.wantsMidiKey()) || d.bypassed()) return;
+    if (d.bypassed()) return;
+    const bool wantsKey = d.acceptsSidechain() || d.wantsMidiKey();
+    if (!wantsKey && !d.hostsPlugin()) return;
     const auto key = sidechainSettings(g, d);
+    d.setRenderedSidechain(key.source, key.gain, key.mix);
+    if (!wantsKey) return;
     const int32_t slot = renderRouteSlotFor(key.source, key.part);
-    d.setRenderedSidechain(key.source, key.gain);
     if (d.wantsMidiKey()) {
         const auto mask = renderSidechainSlots_.masterMidi;
         if (slot >= 0 && masterMidiKeys_ && (mask & (uint32_t{1} << slot))) {
@@ -3733,7 +3736,7 @@ void Engine::observeAudioKey(RoutingInputActivity& activity, const float* input,
 void Engine::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames, bool measure) {
     const auto key = sidechainSettings(*g, d);
     const int32_t src = key.source;
-    d.setRenderedSidechain(src, key.gain);
+    d.setRenderedSidechain(src, key.gain, key.mix);
     const float* input = src >= 0 ? keyBuffer(src, key.part, key.pre != 0, ownTrackId) : nullptr;
     d.setSidechain(input, frames);
     if (measure && input && !d.wantsMidiKey()) observeAudioKey(d.keyActivity, input, frames);
@@ -3941,7 +3944,7 @@ void Engine::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStar
             if (!silentKeys) return;
             const auto feed = [&](Device& d) {
                 const auto key = sidechainSettings(*g, d); const int32_t source = key.source;
-                d.setRenderedSidechain(source, key.gain);
+                d.setRenderedSidechain(source, key.gain, key.mix);
                 if (source >= 0 && d.wantsMidiKeyWhenSilent() && !d.bypassed()) feedMidiKey(g, d, source);
             };
             for (auto& d : t.devices)

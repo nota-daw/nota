@@ -196,7 +196,7 @@ void PluginEffect::invokePluginBlock(int32_t frames, const float* scBuf, int32_t
     // Feed the sidechain input bus (Phase C) if the engine handed us a source
     // this block; otherwise it stays silent (cleared by caller before loading main channels).
     if (hasSidechain_ && scBuf != nullptr && scFrames >= frames && scChanOffset_ >= 0) {
-        const float scGain = fast_math::dbToLin(sidechainGainDb()); // Phase D (was std::pow)
+        const float scGain = fast_math::dbToLin(renderedSidechainGain()); // Phase D (was std::pow)
         if (scNumChans_ >= 2 && scChanOffset_ + 1 < nc) {
             float* sl = storage_.getWritePointer(scChanOffset_);
             float* sr = storage_.getWritePointer(scChanOffset_ + 1);
@@ -230,7 +230,8 @@ bool PluginEffect::processPiece(float* buf, int32_t frames, const float* scBuf, 
     const float* ol = nullptr;
     const float* orr = nullptr;
     invokePluginBlock(frames, scBuf, scFrames, ptrs, ol, orr);
-    simd_audio::interleaveStereoWetDryMix(buf, ol, orr, frames, sidechainMix(), 1.0f - sidechainMix());
+    const float mix = renderedSidechainMix();
+    simd_audio::interleaveStereoWetDryMix(buf, ol, orr, frames, mix, 1.0f - mix);
     return dsp::SilenceGate::isBufferSilent(buf, frames * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
 }
 
@@ -248,7 +249,8 @@ bool PluginEffect::processPlanarPiece(
     const float* ol = nullptr;
     const float* orr = nullptr;
     invokePluginBlock(frames, scBuf, scFrames, ptrs, ol, orr);
-    simd_audio::mixPlanarWetDry(dstL, dstR, ol, orr, frames, sidechainMix(), 1.0f - sidechainMix());
+    const float mix = renderedSidechainMix();
+    simd_audio::mixPlanarWetDry(dstL, dstR, ol, orr, frames, mix, 1.0f - mix);
     return dsp::SilenceGate::isBufferSilent(dstL, frames, dsp::SilenceGate::kDefaultReleaseThreshold) &&
            dsp::SilenceGate::isBufferSilent(dstR, frames, dsp::SilenceGate::kDefaultReleaseThreshold);
 }

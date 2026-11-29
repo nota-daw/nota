@@ -89,6 +89,16 @@ internal static class GlobalRoutingTests
         yield return (identity != 0 && engine.RoutingObjectId(receiver, -1, -1, 2, 1) == identity
             && engine.RoutingObjectId(receiver, -1, -1, 2, 9999) == 0,
             "Global MIDI device identity survives reorder; stale slots do not resolve to another device");
+        int replacement = engine.AddInstrumentTrack();
+        engine.RemoveTrack(b);
+        yield return (engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { a, b })
+            && engine.SetTrackMidiSources(receiver, [b]) && engine.SetTrackMidiSources(receiver, [b, replacement])
+            && engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b, replacement }),
+            "MIDI edits can remove and add live cables alongside a deleted source");
+        yield return (engine.SetTrackMidiSources(receiver, [replacement])
+            && !engine.SetTrackMidiSources(receiver, [b, replacement])
+            && engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { replacement }),
+            "removing a dangling MIDI cable does not allow it to be added again");
         foreach (var result in Persistence()) yield return result;
         foreach (var result in SendConnections()) yield return result;
         foreach (var result in FeedbackHistory()) yield return result;

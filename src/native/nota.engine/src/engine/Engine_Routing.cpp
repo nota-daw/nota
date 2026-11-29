@@ -582,9 +582,11 @@ bool Engine::setTrackMidiSources(int32_t trackId, const std::vector<int32_t>& so
     auto t = findTrackAuthoring(trackId);
     if (!t || t->type() != TrackType::Instrument || sources.size() > Track::kMaxMidiSources) return false;
     for (size_t i = 0; i < sources.size(); ++i) {
-        auto source = findTrackAuthoring(sources[i]);
-        if (!source || source->type() != TrackType::Instrument || sources[i] == trackId
-            || std::find(sources.begin(), sources.begin() + i, sources[i]) != sources.begin() + i) return false;
+        const int32_t id = sources[i];
+        if (id == trackId || std::find(sources.begin(), sources.begin() + i, id) != sources.begin() + i) return false;
+        auto source = findTrackAuthoring(id);
+        // Keep an existing dangling cable when editing the receiver's other sources.
+        if (source ? source->type() != TrackType::Instrument : !t->hasMidiSource(id)) return false;
     }
     // One-hop routing reads only each source's OWN post-FX stream. Mutual track links
     // therefore do not feed a merged stream back into itself; preserving them keeps older

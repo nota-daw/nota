@@ -461,7 +461,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
         if (!silentKeys) return;
         const auto feed = [&](Device& d) {
             const auto key = eng.sidechainSettings(*g, d);
-            const int32_t source = key.source; d.setRenderedSidechain(source, key.gain);
+            const int32_t source = key.source; d.setRenderedSidechain(source, key.gain, key.mix);
             if (source >= 0 && d.wantsMidiKeyWhenSilent() && !d.bypassed()) eng.feedMidiKey(g, d, source);
         };
         for (auto& d : t.devices)
