@@ -57,6 +57,7 @@ class NOTA_ENGINE_CORE_API Engine::Device {
 
     int32_t getState(uint8_t* out, int32_t cap) const;
     int32_t pluginGetState(uint8_t* out, int32_t cap) const;
+    int32_t pluginGetState(uint8_t* out, int32_t cap, bool includeEditorPreviews) const;
     std::vector<uint8_t> midiGetState() const;
     bool setState(const uint8_t* data, int32_t size, bool checkpoint = false);
     bool pluginSetState(const uint8_t* data, int32_t size);

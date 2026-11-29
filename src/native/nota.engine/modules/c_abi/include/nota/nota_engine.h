@@ -2783,6 +2783,9 @@ NOTA_API void       nota_editor_keys_push(int32_t code, int32_t down);
  * thread. Project-file persistence itself lands with the .nota format (M7-6). */
 NOTA_API int32_t    nota_plugin_get_state(const NotaEngine* engine, int32_t track_id, int32_t device_index,
                                           uint8_t* out, int32_t capacity);
+/* State capture for project comparison. Rack blobs omit embedded editor pictures. */
+NOTA_API int32_t nota_plugin_get_state_without_previews(
+    const NotaEngine* engine, int32_t track_id, int32_t device_index, uint8_t* out, int32_t capacity);
 NOTA_API NotaResult nota_plugin_set_state(NotaEngine* engine, int32_t track_id, int32_t device_index,
                                           const uint8_t* data, int32_t size);
 

@@ -40,5 +40,40 @@ internal static class CeilingTruePeakTests
             }
         }
         finally { if (File.Exists(path)) File.Delete(path); }
+
+        float RenderTail(bool withTransient)
+        {
+            const int block = 257;
+            WavWriter.WriteStereo(path, 1.0, 44100, i =>
+            {
+                double amplitude = withTransient && i < 256 ? 0.95 : 0.55;
+                double sample = amplitude * Math.Sin(2 * Math.PI * i / 32);
+                return (sample, sample);
+            });
+            using var e = new NotaEngine();
+            int t = e.AddAudioTrack();
+            e.AddAudioClip(t, path, 0);
+            int d = e.AddBuiltinDevice(t, 14);
+            e.DeviceSetParam(t, d, 1, 6);
+            e.DeviceSetParam(t, d, 4, 1); // Punch
+            e.DeviceSetParam(t, d, 7, 1);
+            e.Play();
+            var buf = new float[block * 2];
+            float peak = 0f;
+            for (int n = 0; n < 44000; n += block)
+            {
+                e.RenderOffline(buf, block);
+                if (n > 35000) peak = Math.Max(peak, buf.Max(x => Math.Abs(x)));
+            }
+            return peak;
+        }
+        try
+        {
+            float plain = RenderTail(withTransient: false);
+            float afterTransient = RenderTail(withTransient: true);
+            yield return (plain > 0.55f && Math.Abs(plain - afterTransient) < 0.02f,
+                $"#1088 quieter above-ceiling tone recovers after the transient ({plain:F3} / {afterTransient:F3})");
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
     }
 }

@@ -129,6 +129,23 @@ internal static class PluginPreviewTests
             int rEq = re.AddBuiltinDevice(rt, Eq);
             re.SetPluginPreview(rt, rEq, b);
             bool wrapped = re.WrapDeviceInRack(rt, rEq) >= 0 && re.TrackDeviceBuiltinKind(rt, 0) != Eq;
+            var transport = new TransportState(120, 1, false, false);
+            var store = new ProjectStore();
+            byte[] previousState = re.GetPluginState(rt, 0);
+            string saved = store.Fingerprint(re, transport);
+            bool refreshed = re.UngroupRack(rt, DeviceFamily.Audio, 0, out _) >= 0
+                             && re.SetPluginPreview(rt, 0, a)
+                             && re.WrapDeviceInRack(rt, 0) >= 0;
+            yield return (refreshed && !Same(re.GetPluginState(rt, 0), previousState)
+                          && store.Fingerprint(re, transport) == saved,
+                "fingerprint: refreshing only a rack child's editor picture leaves the project clean");
+            float oldValue = re.RackDevChainDeviceParamGet(rt, 0, 0, 0, 0);
+            float maxValue = re.RackDevChainDeviceParamMax(rt, 0, 0, 0, 0);
+            float newValue = oldValue == maxValue ? re.RackDevChainDeviceParamMin(rt, 0, 0, 0, 0) : maxValue;
+            re.RackDevChainDeviceParamSet(rt, 0, 0, 0, 0, newValue);
+            yield return (store.Fingerprint(re, transport) != saved,
+                "fingerprint: a rack child's settings still make the project dirty");
+            re.SetPluginState(rt, 0, previousState);
             int copy = re.DuplicateDevice(rt, 0);
             bool dupBack = copy == 1 && re.UngroupRack(rt, DeviceFamily.Audio, 1, out _) >= 0
                            && re.TrackDeviceBuiltinKind(rt, 1) == Eq && Same(re.GetPluginPreview(rt, 1), b);

@@ -63,7 +63,9 @@ void Ceiling::setSampleRate(double sr, int32_t /*maxBlock*/) {
     for (auto& m : tpDet_) m.reset();
     for (auto& m : tpGuard_) m.reset();
     tpGuardPeak_ = 0.0f;
-    tpGuardHold_ = 0;
+    tpGuardWindow_.resize(static_cast<size_t>(laMax_ + 2 * kTpDelay));
+    tpGuardHead_ = tpGuardSize_ = 0;
+    tpGuardSample_ = 0;
     tpGuardActive_ = false;
     tpFilteredActive_ = false;
     for (auto& s : hpZ_) s[0] = s[1] = 0.0f;
@@ -95,8 +97,22 @@ float Ceiling::softClip(float x, float ceil, float amt) {
     return x + amt * (s - x);
 }
 
-NOTA_ALWAYS_INLINE float Ceiling::truePeak(int c, float x) {
-    return tpOut_[static_cast<size_t>(c)].push(x);
+float Ceiling::applyTruePeakGuard(float peak, int protectionSamples, float release) {
+    // The front is the strongest peak still contributing to the output. A
+    // quieter peak gets its own window without extending an older one.
+    const size_t capacity = tpGuardWindow_.size();
+    const uint64_t sample = tpGuardSample_++;
+    while (
+        tpGuardSize_ > 0 && sample - tpGuardWindow_[tpGuardHead_].sample > static_cast<uint64_t>(protectionSamples)) {
+        tpGuardHead_ = (tpGuardHead_ + 1) % capacity;
+        --tpGuardSize_;
+    }
+    while (tpGuardSize_ > 0 && tpGuardWindow_[(tpGuardHead_ + tpGuardSize_ - 1) % capacity].value <= peak)
+        --tpGuardSize_;
+    tpGuardWindow_[(tpGuardHead_ + tpGuardSize_) % capacity] = {peak, sample};
+    ++tpGuardSize_;
+    tpGuardPeak_ = std::max(tpGuardWindow_[tpGuardHead_].value, tpGuardPeak_ * release);
+    return tpGuardPeak_;
 }
 
 float Ceiling::tpDetect(int c, float x) {
@@ -185,7 +201,7 @@ void Ceiling::process(float* buf, int32_t frames) {
     if (tpMode != tpGuardActive_) {
         tpGuardActive_ = tpMode;
         tpGuardPeak_ = 0.0f;
-        tpGuardHold_ = 0;
+        tpGuardHead_ = tpGuardSize_ = 0;
         tpGuard_[0].reset();
         tpGuard_[1].reset();
     }
@@ -236,7 +252,12 @@ void Ceiling::process(float* buf, int32_t frames) {
             }
             if (++cN_ >= lvlCellN_) pushSilentCell(relEff);
         }
-        env_ = env_ * static_cast<float>(std::pow(relC, frames));
+        const auto decay = static_cast<float>(std::pow(relC, frames));
+        env_ *= decay;
+        if (tpMode) {
+            tpGuardPeak_ *= decay;
+            tpGuardSample_ += static_cast<uint64_t>(frames);
+        }
         scBuf_ = nullptr;
         inPeak_.store(-120.0f, std::memory_order_relaxed);
         outPeak_.store(-120.0f, std::memory_order_relaxed);
@@ -246,6 +267,7 @@ void Ceiling::process(float* buf, int32_t frames) {
     }
 
     float inPk = 0.0f, outPk = 0.0f, tpPk = 0.0f, maxGr = 0.0f;
+    const auto& tpCoefficients = dsp::TruePeakMeter::coefs();
 
     // Dispatch true-peak mode once per block so its safety path adds no
     // per-sample branches or detector work to sample-peak limiting.
@@ -317,14 +339,9 @@ void Ceiling::process(float* buf, int32_t frames) {
         // The meter and the auto release read the linked gain (as before #1088), now
         // including the guard; sample-peak mode keeps its exact pre-guard behaviour.
         if constexpr (tpMode) {
-            const float guard = std::max(guardL, guardR);
-            tpGuardPeak_ = std::max(tpGuardPeak_, guard);
-            if (guard > ceilLin) tpGuardHold_ = la + 2 * kTpDelay;
-            else if (tpGuardHold_ > 0)
-                --tpGuardHold_;
-            else
-                tpGuardPeak_ *= static_cast<float>(relC);
-            const float safe = tpGuardPeak_ > ceilLin ? ceilLin / tpGuardPeak_ : 1.0f;
+            const float guard =
+                applyTruePeakGuard(std::max(guardL, guardR), la + 2 * kTpDelay, static_cast<float>(relC));
+            const float safe = guard > ceilLin ? ceilLin / guard : 1.0f;
             gL = std::min(gL, safe);
             gR = std::min(gR, safe);
             const float linkedGain = std::min(gain, safe);
@@ -362,7 +379,7 @@ void Ceiling::process(float* buf, int32_t frames) {
 
         const float aOut = std::max(std::fabs(ol), std::fabs(or_));
         outPk = std::max(outPk, aOut);
-        tpPk = std::max(tpPk, std::max(truePeak(0, ol), truePeak(1, or_)));
+        tpPk = std::max(tpPk, std::max(tpOut_[0].push(ol, tpCoefficients), tpOut_[1].push(or_, tpCoefficients)));
 
         // Level window cell.
         cIn_ = std::max(cIn_, aIn);
