@@ -34,6 +34,9 @@ exempt.
   `.claude/skills/`: edit a skill there, then run `scripts/sync-agent-skills.sh`.
 - Before any pull request: `scripts/build.sh` (or the Linux/Windows siblings) must pass;
   it runs the smoke test that drives the engine end-to-end.
+- Use [`<nota/math/Constants.h>`](src/native/nota.engine/modules/math/include/nota/math/Constants.h)
+  for mathematical constants in native C++. Match the precision of the surrounding DSP
+  expression and preserve existing rounding when replacing a literal.
 - **Native engine readability & architecture gates** ([`ARCHITECTURE.md`](ARCHITECTURE.md),
   [`.specify/memory/constitution.md`](.specify/memory/constitution.md), [`.clangd`](.clangd)):
   keep strict `PUBLIC include/` vs `PRIVATE src/` module boundaries (`test_headers_compile`

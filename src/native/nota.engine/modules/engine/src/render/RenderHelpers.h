@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/EnginePrelude.h"
+#include <nota/math/Constants.h>
 #include "model/Graph.h"
 #include "model/EngineTypes.h"
 #include "model/ArticulationSchedule.h"
@@ -15,7 +16,6 @@
 
 namespace nota::detail {
 namespace render_internal {
-using render_detail::kTwoPi;
 constexpr float kToneGain = 0.2f;
 constexpr float kMetroGain = 0.5f;
 
@@ -25,8 +25,8 @@ constexpr float kMetroGain = 0.5f;
 inline render_detail::PanGains masterPanGains(float pan, PanLaw law) {
     if (pan == 0.0f) return {1.0f, 0.0f, 0.0f, 1.0f};
     render_detail::PanGains k = render_detail::computePanGains(pan, 1.0f, law);
-    constexpr float kRoot2 = 1.41421356f;
-    k = {std::min(1.0f, k.ll * kRoot2), k.lr * kRoot2, k.rl * kRoot2, std::min(1.0f, k.rr * kRoot2)};
+    k = {std::min(1.0f, k.ll * nota::math::sqrt2<float>), k.lr * nota::math::sqrt2<float>,
+        k.rl * nota::math::sqrt2<float>, std::min(1.0f, k.rr * nota::math::sqrt2<float>)};
     return k;
 }
 

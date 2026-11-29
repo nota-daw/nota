@@ -34,6 +34,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include <nota/math/Constants.h>
 #include "common/DeviceMath.h"
 #include "nota/dsp/rt/Parameter.h"
 #include "nota/dsp/primitives/Oversampler.h"
@@ -178,7 +179,6 @@ class Forge : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr uint64_t kIdleSamples = 16384; // hangover before sleep
     // Longest memory past the input: HIIR oversampling ringing plus the contractive
     // self-feedback / one-pole states (all sub-millisecond); 1024 is generous.
@@ -241,12 +241,13 @@ class Forge : public Device {
     template <class Fn> static float harmonics(Fn&& fn, float tiltDb, float* outDb, float& odd, float& even) {
         constexpr int M = 64;
         float ys[M];
-        for (int i = 0; i < M; ++i) ys[i] = fn(0.5f * static_cast<float>(std::sin(2.0 * kPi * i / M)));
+        for (int i = 0; i < M; ++i)
+            ys[i] = fn(0.5f * static_cast<float>(std::sin(2.0 * nota::math::pi<double> * i / M)));
         float h[kHarm + 1] = {};
         for (int kk = 1; kk <= kHarm + 1; ++kk) {
             double re = 0, im = 0;
             for (int i = 0; i < M; ++i) {
-                const double a = 2.0 * kPi * kk * i / M;
+                const double a = 2.0 * nota::math::pi<double> * kk * i / M;
                 re += ys[i] * std::cos(a);
                 im += ys[i] * std::sin(a);
             }

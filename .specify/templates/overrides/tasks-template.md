@@ -21,7 +21,7 @@ description: "Task list template for feature implementation"
 
 ## Path Conventions
 
-- **Engine (C++)**: `src/native/nota.engine/` (public C ABI: `include/nota/nota_engine.h`; modular shared libraries under `modules/{math,media,dsp,devices,pluginscanner,pluginhost,io,engine,c_abi}/`; JUCE confined to `modules/pluginhost/` and `modules/pluginscanner/src/backends/juce/`, Objective-C++ in `*_mac.mm`)
+- **Engine (C++)**: `src/native/nota.engine/` (public C ABI: `modules/c_abi/include/nota/nota_engine.h`; modular shared libraries under `modules/{math,media,dsp,devices,pluginscanner,pluginhost,io,engine,c_abi}/`; JUCE confined to `modules/pluginhost/` and `modules/pluginscanner/src/backends/juce/`, Objective-C++ in `*_mac.mm`)
 - **Managed app (C#)**: `src/managed/<Project>/`
 - **UI (Avalonia)**: `src/managed/Nota.Presentation/`
 - **Tests**: `tests/Nota.SmokeTest/` — the end-to-end gate every PR must pass

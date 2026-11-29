@@ -4,6 +4,7 @@
 // Nota Lens implementation.
 
 #include "Lens.h"
+#include <nota/math/Constants.h>
 
 #include <algorithm>
 #include <atomic>
@@ -404,7 +405,7 @@ void Lens::setParam(int32_t i, float v) {
 void Lens::kInit() {
     { // stage 1: high shelf, +4 dB at 1681.97 Hz
         const double f0 = 1681.974450955533, Q = 0.7071752369554196, G = 3.999843853973347;
-        const double K = std::tan(kPi * f0 / sr_), Vh = std::pow(10.0, G / 20.0);
+        const double K = std::tan(nota::math::pi<double> * f0 / sr_), Vh = std::pow(10.0, G / 20.0);
         const double Vb = std::pow(Vh, 0.4996667741545416);
         const double a0 = 1 + K / Q + K * K;
         kb_[0] = {(Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0,
@@ -412,7 +413,7 @@ void Lens::kInit() {
     }
     { // stage 2: high pass at 38.14 Hz
         const double f0 = 38.13547087602444, Q = 0.5003270373238773;
-        const double K = std::tan(kPi * f0 / sr_);
+        const double K = std::tan(nota::math::pi<double> * f0 / sr_);
         const double a0 = 1 + K / Q + K * K;
         kb_[1] = {1.0 / a0, -2.0 / a0, 1.0 / a0, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0};
     }
@@ -599,7 +600,7 @@ void Lens::analyzeSpectrum(double dt) const {
 void Lens::buildWindow(int kind, int n) const {
     double sum = 0;
     for (int i = 0; i < n; ++i) {
-        const double x = 2 * kPi * i / (n - 1);
+        const double x = 2 * nota::math::pi<double> * i / (n - 1);
         double w;
         switch (kind) {
         case 1: // Blackman-Harris

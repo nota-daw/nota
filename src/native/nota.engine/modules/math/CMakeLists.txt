@@ -6,6 +6,7 @@ nota_add_shared_module(nota_math
     OUTPUT_NAME nota_math
     EXPORT_MACRO NOTA_MATH
     PUBLIC_HEADERS
+        include/nota/math/Constants.h
         include/nota/math/Export.h
         include/nota/math/CpuFeatures.h
         include/nota/math/SimdVec.h

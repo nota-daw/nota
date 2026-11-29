@@ -8,6 +8,7 @@
 // so the skip is bit-exact — see process()).
 
 #include "Vintage.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include "nota/dsp/rt/RtAttributes.h"
@@ -115,8 +116,9 @@ void Vintage::process(float* buf, int32_t frames) {
     const double bandHz = bandFor(P);
     Biquad::Coef toneC = Biquad::highShelf(sr_, tiltHz, tiltDb);
     Biquad::Coef bumpC = Biquad::lowShelf(sr_, 90.0, bumpDb);
-    Biquad::Coef bandC = bandHz > 0 ? Biquad::lowpass(sr_, bandHz, 0.707) : Biquad::Coef{};
-    Biquad::Coef hpC = Biquad::highpass(sr_, md.hpHz, 0.707);
+    Biquad::Coef bandC =
+        bandHz > 0 ? Biquad::lowpass(sr_, bandHz, nota::math::rounded::invSqrt2To3Places<double>) : Biquad::Coef{};
+    Biquad::Coef hpC = Biquad::highpass(sr_, md.hpHz, nota::math::rounded::invSqrt2To3Places<double>);
     Biquad::Coef lowC = Biquad::lowShelf(sr_, 120.0, (P.low - 0.5) * 24.0);
     Biquad::Coef highC = Biquad::highShelf(sr_, 6000.0, (P.high - 0.5) * 24.0);
     for (int c = 0; c < 2; ++c) {
@@ -145,7 +147,8 @@ void Vintage::process(float* buf, int32_t frames) {
     const float hissLvl = P.noise * md.noiseMul * (1.0f + P.wear) * 0.05f;
     const float crkAmt = P.crackle * md.crackleMul * (1.0f + 2.0f * P.wear);
     const float crkProb = crkAmt * 0.0012f;
-    const float hissHpA = static_cast<float>(std::exp(-2.0 * kPi * expMap(get(HissHp), 20.0, 2000.0) / sr_));
+    const float hissHpA =
+        static_cast<float>(std::exp(-2.0 * nota::math::pi<double> * expMap(get(HissHp), 20.0, 2000.0) / sr_));
     const float envAtt = static_cast<float>(std::exp(-1.0 / (0.005 * sr_)));
     const float envRel = static_cast<float>(std::exp(-1.0 / (0.150 * sr_)));
     const double msA = std::exp(-1.0 / (0.3 * sr_)); // auto-comp RMS window
@@ -215,18 +218,21 @@ void Vintage::process(float* buf, int32_t frames) {
         double centsW = 0.0, centsF = 0.0;
         if (modOn) {
             const double fl = 1.0 + flutWander * flutNoise_;
-            const double sW = std::sin(2.0 * kPi * wowPh_), sF = std::sin(2.0 * kPi * flutPh_);
+            const double sW = std::sin(2.0 * nota::math::pi<double> * wowPh_),
+                         sF = std::sin(2.0 * nota::math::pi<double> * flutPh_);
             wl = readFrac(0, baseDelay + wowSamp * sW + flutSamp * fl * sF);
             if (stereoOff > 0.0) {
-                const double sWr = std::sin(2.0 * kPi * (wowPh_ + stereoOff)),
-                             sFr = std::sin(2.0 * kPi * (flutPh_ + stereoOff));
+                const double sWr = std::sin(2.0 * nota::math::pi<double> * (wowPh_ + stereoOff)),
+                             sFr = std::sin(2.0 * nota::math::pi<double> * (flutPh_ + stereoOff));
                 wr = readFrac(1, baseDelay + wowSamp * sWr + flutSamp * fl * sFr);
             } else {
                 wr = readFrac(1, baseDelay + wowSamp * sW + flutSamp * fl * sF);
             }
             // Pitch = the read head's speed: 1 − dD/dn. In cents ≈ −1731 · dD/dn.
-            centsW = -1731.2 * wowSamp * 2.0 * kPi * wowInc * std::cos(2.0 * kPi * wowPh_);
-            centsF = -1731.2 * flutSamp * fl * 2.0 * kPi * flutInc * std::cos(2.0 * kPi * flutPh_);
+            centsW = -1731.2 * wowSamp * 2.0 * nota::math::pi<double> * wowInc *
+                     std::cos(2.0 * nota::math::pi<double> * wowPh_);
+            centsF = -1731.2 * flutSamp * fl * 2.0 * nota::math::pi<double> * flutInc *
+                     std::cos(2.0 * nota::math::pi<double> * flutPh_);
         }
         feedPk = std::max(feedPk, std::max(std::fabs(wl), std::fabs(wr)));
         dw_ = (dw_ + 1) & (kDelay - 1);
@@ -533,7 +539,7 @@ double Vintage::bandFor(const Params& P) const {
 }
 
 double Vintage::depthCents(double seconds, double hz) {
-    const double slope = seconds * 2.0 * kPi * hz; // peak dD/dt (s/s)
+    const double slope = seconds * 2.0 * nota::math::pi<double> * hz; // peak dD/dt (s/s)
     return slope > 1e-9 ? 1200.0 * std::log2(1.0 + std::min(slope, 0.5)) : 0.0;
 }
 
@@ -580,11 +586,11 @@ float Vintage::saturate(int shape, float pre, float bias, float biasDC) {
 void Vintage::harmonics(const Curve& cv, float a, double* h) {
     constexpr int N = 128;
     float y[N];
-    for (int n = 0; n < N; ++n) y[n] = cv.eval(a * static_cast<float>(std::sin(2.0 * kPi * n / N)));
+    for (int n = 0; n < N; ++n) y[n] = cv.eval(a * static_cast<float>(std::sin(2.0 * nota::math::pi<double> * n / N)));
     for (int k = 1; k <= 7; ++k) {
         double re = 0.0, im = 0.0;
         for (int n = 0; n < N; ++n) {
-            const double w = 2.0 * kPi * k * n / N;
+            const double w = 2.0 * nota::math::pi<double> * k * n / N;
             re += y[n] * std::cos(w);
             im += y[n] * std::sin(w);
         }
@@ -621,7 +627,7 @@ Vintage::Biquad::Coef Vintage::Biquad::norm(double b0, double b1, double b2, dou
 
 double Vintage::Biquad::w0(double sr, double f) {
     f = std::clamp(f, 10.0, sr * 0.45);
-    return 2.0 * kPi * f / sr;
+    return 2.0 * nota::math::pi<double> * f / sr;
 }
 
 Vintage::Biquad::Coef Vintage::Biquad::lowpass(double sr, double f, double q) {
@@ -636,16 +642,16 @@ Vintage::Biquad::Coef Vintage::Biquad::highpass(double sr, double f, double q) {
 
 Vintage::Biquad::Coef Vintage::Biquad::lowShelf(double sr, double f, double dB) {
     if (std::fabs(dB) < 1e-3) return Coef{};
-    double w = w0(sr, f), cw = std::cos(w), a = std::sin(w) / (2.0 * 0.707), A = std::pow(10.0, dB / 40.0),
-           s = 2 * std::sqrt(A) * a;
+    double w = w0(sr, f), cw = std::cos(w), a = std::sin(w) / (2.0 * nota::math::rounded::invSqrt2To3Places<double>),
+           A = std::pow(10.0, dB / 40.0), s = 2 * std::sqrt(A) * a;
     return norm(A * ((A + 1) - (A - 1) * cw + s), 2 * A * ((A - 1) - (A + 1) * cw), A * ((A + 1) - (A - 1) * cw - s),
         (A + 1) + (A - 1) * cw + s, -2 * ((A - 1) + (A + 1) * cw), (A + 1) + (A - 1) * cw - s);
 }
 
 Vintage::Biquad::Coef Vintage::Biquad::highShelf(double sr, double f, double dB) {
     if (std::fabs(dB) < 1e-3) return Coef{};
-    double w = w0(sr, f), cw = std::cos(w), a = std::sin(w) / (2.0 * 0.707), A = std::pow(10.0, dB / 40.0),
-           s = 2 * std::sqrt(A) * a;
+    double w = w0(sr, f), cw = std::cos(w), a = std::sin(w) / (2.0 * nota::math::rounded::invSqrt2To3Places<double>),
+           A = std::pow(10.0, dB / 40.0), s = 2 * std::sqrt(A) * a;
     return norm(A * ((A + 1) + (A - 1) * cw + s), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - s),
         (A + 1) - (A - 1) * cw + s, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - s);
 }

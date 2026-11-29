@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "nota/dsp/primitives/SvfFilter.h"
+#include <nota/math/Constants.h>
 
 #include "nota/dsp/rt/RtAttributes.h"
 
@@ -15,7 +16,7 @@ void Lr4Splitter::setSampleRate(double sr) noexcept {
 }
 
 void Lr4Splitter::setCutoff(float fc) NOTA_RT_SAFE {
-    constexpr float kButterworthQ = 0.70710678f;
+    constexpr float kButterworthQ = nota::math::invSqrt2<float>;
     lp1_.setParams(fc, kButterworthQ, SvfFilter::Mode::LowPass);
     lp2_.setParams(fc, kButterworthQ, SvfFilter::Mode::LowPass);
     hp1_.setParams(fc, kButterworthQ, SvfFilter::Mode::HighPass);

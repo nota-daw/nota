@@ -4,6 +4,7 @@
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
 #include "clips/ClipOps.h"
+#include <nota/math/Constants.h>
 #include "core/EngineRuntime.h"
 #include "session/SessionOps.h"
 #include "model/Graph.h"
@@ -490,13 +491,13 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
             const int32_t kb = std::min(kD, s), ka = std::min(kD, numFrames - s);
             for (int32_t m = 0; m < kb; ++m) { // fade out into the seam
                 const double gN =
-                    0.5 - 0.5 * std::cos(render_detail::kTwoPi * 0.5 * static_cast<double>(kb - m) / (kb + 1));
+                    0.5 - 0.5 * std::cos(nota::math::tau<double> * 0.5 * static_cast<double>(kb - m) / (kb + 1));
                 out[static_cast<size_t>((s - kb + m) * 2)] *= static_cast<float>(gN);
                 out[static_cast<size_t>((s - kb + m) * 2 + 1)] *= static_cast<float>(gN);
             }
             for (int32_t m = 0; m < ka; ++m) { // fade in out of the seam
                 const double gN =
-                    0.5 - 0.5 * std::cos(render_detail::kTwoPi * 0.5 * static_cast<double>(m + 1) / (ka + 1));
+                    0.5 - 0.5 * std::cos(nota::math::tau<double> * 0.5 * static_cast<double>(m + 1) / (ka + 1));
                 out[static_cast<size_t>((s + m) * 2)] *= static_cast<float>(gN);
                 out[static_cast<size_t>((s + m) * 2 + 1)] *= static_cast<float>(gN);
             }

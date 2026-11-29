@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "ColorHelpers.h"
+#include <nota/math/Constants.h>
 #include <memory>
 #include <iterator>
 #include <cstdlib>
@@ -104,7 +105,7 @@ void Color::BassSpectrum::prepare(double sr, const ViewEdges& edges) {
     fft.resize(kFftSize);
     double windowSum = 0;
     for (int i = 0; i < windowSize; ++i) {
-        window[static_cast<size_t>(i)] = float(.5 - .5 * std::cos(tau * i / windowSize));
+        window[static_cast<size_t>(i)] = float(.5 - .5 * std::cos(nota::math::tau<double> * i / windowSize));
         windowSum += window[static_cast<size_t>(i)];
     }
     // Match the short analysis's coherent gain before blending the two powers.
@@ -454,7 +455,7 @@ double Color::Envelope::run(double input, double attack, double release) {
 }
 
 float Color::pole(double ms) const {
-    return float(std::exp(-tau * 1000 / (sr_ * ms)));
+    return float(std::exp(-nota::math::tau<double> * 1000 / (sr_ * ms)));
 }
 
 void Color::prepareNoteTunings(NoteTunings& tunings, double cents) {
@@ -465,7 +466,7 @@ void Color::prepareNoteTunings(NoteTunings& tunings, double cents) {
                                       : noteTunings_[static_cast<size_t>(i)].frequency * ratio;
         if (tuning.frequency >= .49 * sr_) continue;
         // Match BiquadCascade's angular convention for its RBJ coefficients.
-        const double omega = 2.0 * 3.14159265358979 * tuning.frequency / sr_;
+        const double omega = 2.0 * nota::math::rounded::piTo14Places * tuning.frequency / sr_;
         tuning.sinOmega = std::sin(omega);
         tuning.cosOmega = std::cos(omega);
         tuning.inputNotch = dsp::BiquadCascade::notch(sr_, tuning.frequency, inputNotchQ);

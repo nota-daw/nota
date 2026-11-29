@@ -7,6 +7,7 @@
 // pointer or loop — while silent stretches auto-sleep via isIdle().
 
 #include "Forge.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <string>
@@ -105,15 +106,16 @@ void Forge::process(float* buf, int32_t frames) {
     os_.setActive(factor);
     const double osr = sr_ * factor;
 
-    const float toneCoef = static_cast<float>(std::exp(-2.0 * kPi * 700.0 / sr_)); // master tilt (base rate)
+    const float toneCoef =
+        static_cast<float>(std::exp(-2.0 * nota::math::pi<double> * 700.0 / sr_)); // master tilt (base rate)
     const float envAtt = static_cast<float>(std::exp(-1.0 / (0.005 * sr_)));
     const float envRel = static_cast<float>(std::exp(-1.0 / (0.15 * sr_)));
     const float msCoef = static_cast<float>(std::exp(-1.0 / (0.3 * sr_)));
     const float lvlRel = static_cast<float>(std::exp(-1.0 / (0.08 * sr_)));
     Core k;
-    k.tiltCoef = static_cast<float>(std::exp(-2.0 * kPi * 800.0 / osr)); // per-stage tilt pivot
-    k.loCoef = static_cast<float>(std::exp(-2.0 * kPi * kXoLo / osr));
-    k.hiCoef = static_cast<float>(std::exp(-2.0 * kPi * kXoHi / osr));
+    k.tiltCoef = static_cast<float>(std::exp(-2.0 * nota::math::pi<double> * 800.0 / osr)); // per-stage tilt pivot
+    k.loCoef = static_cast<float>(std::exp(-2.0 * nota::math::pi<double> * kXoLo / osr));
+    k.hiCoef = static_cast<float>(std::exp(-2.0 * nota::math::pi<double> * kXoHi / osr));
 
     if (frames > maxFrames_) frames = maxFrames_;
 
@@ -148,8 +150,8 @@ void Forge::process(float* buf, int32_t frames) {
             phase -= std::floor(phase);
         } else
             phase = lfoPhase_;
-        const float lfo =
-            static_cast<float>(0.5 + 0.5 * std::sin(2.0 * kPi * phase)); // 0..1 (verbatim std::: control-rate steering)
+        const float lfo = static_cast<float>(
+            0.5 + 0.5 * std::sin(2.0 * nota::math::pi<double> * phase)); // 0..1 (verbatim std::: control-rate steering)
         lfoLive_.store(lfo, std::memory_order_relaxed);
 
         const float xl = buf[i * 2], xr = buf[i * 2 + 1];

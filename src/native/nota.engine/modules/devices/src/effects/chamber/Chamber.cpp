@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "Chamber.h"
+#include <nota/math/Constants.h>
 #include "ChamberKernel.h"
 #include "common/DeviceMath.h"
 #include "effects/chamber/ChamberIrSynth.h"
@@ -29,7 +30,8 @@ namespace nota {
 
 Chamber::Chamber() {
     static const float def[kNumParams] = {
-        0.5f, 0.35f, 1.0f, 1.0f, 0.70710678f, 0.0f, // blend · dry/wet · conv · algo · dry level · routing
+        0.5f, 0.35f, 1.0f, 1.0f, nota::math::invSqrt2<float>,
+        0.0f, // blend · dry/wet · conv · algo · dry level · routing
         0.0f, 0.0f, 1.0f, 0.0f, 0.5f, 0.2f, 0.0f, 0.0f,
         1.0f, // IR · start · decay · attack · size · predelay · sync · reverse · true stereo
         0.0f, 0.588f, 0.5f, 0.7f, 0.613f, 0.2f, 0.0f, 0.6f,
@@ -238,8 +240,8 @@ void Chamber::process(float* buf, int32_t frames) {
         static_cast<float>(std::exp(-1.0 / (chamber::expMap(get(DuckRelease), 20.0, 2000.0) * 0.001 * sr)));
     const float duckAtk = static_cast<float>(std::exp(-1.0 / (0.003 * sr)));
     const float gc = std::sqrt(1.0f - blend), ga = std::sqrt(blend);
-    const float wetMix = wetOnly ? 1.0f : std::sin(mix * static_cast<float>(chamber::kPi) * 0.5f);
-    const float dryMix = wetOnly ? 0.0f : std::cos(mix * static_cast<float>(chamber::kPi) * 0.5f) * dryLvl;
+    const float wetMix = wetOnly ? 1.0f : std::sin(mix * static_cast<float>(nota::math::pi<double>) * 0.5f);
+    const float dryMix = wetOnly ? 0.0f : std::cos(mix * static_cast<float>(nota::math::pi<double>) * 0.5f) * dryLvl;
     const float sm = static_cast<float>(1.0 - std::exp(-1.0 / (0.015 * sr)));
     const float preGlide = static_cast<float>(1.0 - std::exp(-1.0 / (0.03 * sr)));
     const int lat = cur_ ? cur_->latency : 0;
@@ -299,7 +301,8 @@ void Chamber::process(float* buf, int32_t frames) {
                 if (cur_) cur_->process(tL_, tR_, cL_, cR_, n);
                 for (int i = 0; i < n; ++i) {
                     const float a = std::clamp(static_cast<float>(xfPos_++ - xfWarm_) / kXfLen, 0.0f, 1.0f);
-                    const float gn = std::sin(a * 1.5707963f), go = std::cos(a * 1.5707963f);
+                    const float gn = std::sin(a * nota::math::rounded::halfPiTo7Places),
+                                go = std::cos(a * nota::math::rounded::halfPiTo7Places);
                     cL_[i] = cL_[i] * gn + xL_[i] * go;
                     cR_[i] = cR_[i] * gn + xR_[i] * go;
                 }

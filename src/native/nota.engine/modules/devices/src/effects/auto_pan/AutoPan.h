@@ -142,8 +142,6 @@ class AutoPan : public Device {
     }
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
-
     float get(int i) const { return p_[i].load(std::memory_order_relaxed); }
     static double expMap(float v, double lo, double hi) {
         return lo * std::pow(hi / lo, std::clamp(static_cast<double>(v), 0.0, 1.0));

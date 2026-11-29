@@ -27,6 +27,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include <nota/math/Constants.h>
 #include "nota/dsp/primitives/LevelHistory.h"
 
 #include <algorithm>
@@ -125,8 +126,6 @@ class Reverb : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
-    static constexpr double kTwoPi = 6.283185307179586;
     static constexpr float kMaxSize = 1.6f;
 
     static constexpr float kSpanGlide = 0.002f;     // per-sample delay-length smoothing (~11 ms @ 44.1k)
@@ -149,7 +148,7 @@ class Reverb : public Device {
     static float dryGain(float v) { return 2.0f * v * v; }
     static float decayPeak(float held, float now) { return now > held ? now : held * 0.82f; }
     float onePole(double hz) const {
-        return static_cast<float>(1.0 - std::exp(-kTwoPi * std::clamp(hz, 5.0, sr_ * 0.45) / sr_));
+        return static_cast<float>(1.0 - std::exp(-nota::math::tau<double> * std::clamp(hz, 5.0, sr_ * 0.45) / sr_));
     }
 
     // Fractional read `delay` samples behind the pre-delay write head (0 = the sample just written).

@@ -467,7 +467,6 @@ class Pentad final : public Instrument {
   private:
     static constexpr int kChunk = 64;
     static constexpr int kMaxOs = 4;
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr float kStageDrive = 0.35f; // OTA stage saturation (colour)
     static constexpr float kLoopDrive = 2.0f;   // resonance-loop saturation (self-osc level)
 

@@ -6,6 +6,7 @@
 // feedback loop. Silent combs auto-sleep via isIdle().
 
 #include "Flanger.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 
@@ -245,9 +246,12 @@ int32_t Flanger::scopeRead(float* out, int32_t maxSamples) const {
     t[S_TauMin] = static_cast<float>(bms * (1.0 - kDepthScale * dep));
     t[S_TauMax] = static_cast<float>(bms * (1.0 + kDepthScale * dep));
     const Comb cb = comb();
-    t[S_NotchHz] = static_cast<float>(cb.notchTheta / (2.0 * kPi) / (std::max(1e-6f, t[S_TauL]) * 0.001));
-    t[S_NotchMinHz] = static_cast<float>(cb.notchTheta / (2.0 * kPi) / (std::max(1e-6f, t[S_TauMax]) * 0.001));
-    t[S_NotchMaxHz] = static_cast<float>(cb.notchTheta / (2.0 * kPi) / (std::max(1e-6f, t[S_TauMin]) * 0.001));
+    t[S_NotchHz] =
+        static_cast<float>(cb.notchTheta / (2.0 * nota::math::pi<double>) / (std::max(1e-6f, t[S_TauL]) * 0.001));
+    t[S_NotchMinHz] =
+        static_cast<float>(cb.notchTheta / (2.0 * nota::math::pi<double>) / (std::max(1e-6f, t[S_TauMax]) * 0.001));
+    t[S_NotchMaxHz] =
+        static_cast<float>(cb.notchTheta / (2.0 * nota::math::pi<double>) / (std::max(1e-6f, t[S_TauMin]) * 0.001));
     t[S_NullDb] = static_cast<float>(cb.nullDb);
     t[S_PeakDb] = static_cast<float>(cb.peakDb);
     t[S_DivBeats] = static_cast<float>(kDivBeats[divIndex()]);
@@ -368,15 +372,15 @@ double Flanger::combMagSigned(double dry, double wet, double fb, double c, doubl
 Flanger::Comb Flanger::comb() const {
     const double mix = std::clamp(static_cast<double>(get(Mix)), 0.0, 1.0), fb = feedback();
     const double dry = std::min(1.0, 2.0 * (1.0 - mix)), wet = std::min(1.0, 2.0 * mix);
-    double best = kPi, bm = 1e9;
+    double best = nota::math::pi<double>, bm = 1e9;
     for (int i = 1; i <= 180; ++i) {
-        const double th = i / 180.0 * 2.0 * kPi, m = combMag(dry, wet, fb, th);
+        const double th = i / 180.0 * 2.0 * nota::math::pi<double>, m = combMag(dry, wet, fb, th);
         if (m < bm) {
             bm = m;
             best = th;
         }
     }
-    const double pk = combMag(dry, wet, fb, fb >= 0.0 ? 0.0 : kPi);
+    const double pk = combMag(dry, wet, fb, fb >= 0.0 ? 0.0 : nota::math::pi<double>);
     return {best, 20.0 * std::log10(std::max(bm, 1e-4)), 20.0 * std::log10(std::max(pk, 1e-4))};
 }
 
@@ -387,7 +391,7 @@ const char* Flanger::modeWord() const {
 
 double Flanger::lfo(int wave, double p) {
     const double f = p - std::floor(p);
-    if (wave == 0) return std::sin(2.0 * kPi * f);
+    if (wave == 0) return std::sin(2.0 * nota::math::pi<double> * f);
     if (wave == 1) return f < 0.25 ? 4.0 * f : f < 0.75 ? 2.0 - 4.0 * f : 4.0 * f - 4.0;
     const double g = f + 0.5;
     return 2.0 * (g - std::floor(g)) - 1.0;

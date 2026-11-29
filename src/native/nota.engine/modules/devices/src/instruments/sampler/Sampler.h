@@ -155,7 +155,6 @@ class Sampler final : public Instrument, public dsp::capabilities::ISampleInstru
     }
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr uint64_t kIdleSamples = 16384;            // hangover before sleep
     enum class Stage { Attack, Decay, Sustain, Release, Off }; // Off: the release ended
     struct Voice {

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "nota/dsp/Export.h"
+#include <nota/math/Constants.h>
 #include "nota/dsp/rt/RtAttributes.h"
 
 #include <algorithm>
@@ -97,14 +98,14 @@ class NOTA_DSP_API BiquadCascade {
     void processBlock(float* buf, int32_t frames, BiquadChannel ch) NOTA_RT_SAFE;
 
     static BiquadCoeffs lowpass(double sr, double f0, double q) NOTA_RT_SAFE {
-        const double w0 = 2.0 * 3.14159265358979 * f0 / sr;
+        const double w0 = 2.0 * nota::math::rounded::piTo14Places * f0 / sr;
         const double cw = std::cos(w0);
         const double sw = std::sin(w0);
         const double alpha = sw / (2.0 * q);
         return norm((1.0 - cw) / 2.0, 1.0 - cw, (1.0 - cw) / 2.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha);
     }
     static BiquadCoeffs highpass(double sr, double f0, double q) NOTA_RT_SAFE {
-        const double w0 = 2.0 * 3.14159265358979 * f0 / sr;
+        const double w0 = 2.0 * nota::math::rounded::piTo14Places * f0 / sr;
         const double cw = std::cos(w0);
         const double sw = std::sin(w0);
         const double alpha = sw / (2.0 * q);
@@ -112,7 +113,7 @@ class NOTA_DSP_API BiquadCascade {
     }
     static BiquadCoeffs bell(double sr, double f0, double gainDb, double q) NOTA_RT_SAFE {
         const double A = std::pow(10.0, gainDb / 40.0);
-        const double w0 = 2.0 * 3.14159265358979 * f0 / sr;
+        const double w0 = 2.0 * nota::math::rounded::piTo14Places * f0 / sr;
         const double cw = std::cos(w0);
         const double sw = std::sin(w0);
         const double alpha = sw / (2.0 * q);
@@ -120,10 +121,10 @@ class NOTA_DSP_API BiquadCascade {
     }
     static BiquadCoeffs lowShelf(double sr, double f0, double gainDb) NOTA_RT_SAFE {
         const double A = std::pow(10.0, gainDb / 40.0);
-        const double w0 = 2.0 * 3.14159265358979 * f0 / sr;
+        const double w0 = 2.0 * nota::math::rounded::piTo14Places * f0 / sr;
         const double cw = std::cos(w0);
         const double sw = std::sin(w0);
-        const double alpha = sw / 2.0 * std::sqrt(2.0);
+        const double alpha = sw / 2.0 * nota::math::sqrt2<double>;
         const double tsa = 2.0 * std::sqrt(A) * alpha;
         return norm(A * ((A + 1.0) - (A - 1.0) * cw + tsa), 2.0 * A * ((A - 1.0) - (A + 1.0) * cw),
             A * ((A + 1.0) - (A - 1.0) * cw - tsa), (A + 1.0) + (A - 1.0) * cw + tsa,
@@ -131,31 +132,31 @@ class NOTA_DSP_API BiquadCascade {
     }
     static BiquadCoeffs highShelf(double sr, double f0, double gainDb) NOTA_RT_SAFE {
         const double A = std::pow(10.0, gainDb / 40.0);
-        const double w0 = 2.0 * 3.14159265358979 * f0 / sr;
+        const double w0 = 2.0 * nota::math::rounded::piTo14Places * f0 / sr;
         const double cw = std::cos(w0);
         const double sw = std::sin(w0);
-        const double alpha = sw / 2.0 * std::sqrt(2.0);
+        const double alpha = sw / 2.0 * nota::math::sqrt2<double>;
         const double tsa = 2.0 * std::sqrt(A) * alpha;
         return norm(A * ((A + 1.0) + (A - 1.0) * cw + tsa), -2.0 * A * ((A - 1.0) + (A + 1.0) * cw),
             A * ((A + 1.0) + (A - 1.0) * cw - tsa), (A + 1.0) - (A - 1.0) * cw + tsa,
             2.0 * ((A - 1.0) - (A + 1.0) * cw), (A + 1.0) - (A - 1.0) * cw - tsa);
     }
     static BiquadCoeffs notch(double sr, double f0, double q) NOTA_RT_SAFE {
-        const double w0 = 2.0 * 3.14159265358979 * f0 / sr;
+        const double w0 = 2.0 * nota::math::rounded::piTo14Places * f0 / sr;
         const double cw = std::cos(w0);
         const double sw = std::sin(w0);
         const double alpha = sw / (2.0 * q);
         return norm(1.0, -2.0 * cw, 1.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha);
     }
     static BiquadCoeffs allpass(double sr, double f0, double q) NOTA_RT_SAFE {
-        const double w0 = 2.0 * 3.14159265358979 * f0 / sr;
+        const double w0 = 2.0 * nota::math::rounded::piTo14Places * f0 / sr;
         const double cw = std::cos(w0);
         const double sw = std::sin(w0);
         const double alpha = sw / (2.0 * q);
         return norm(1.0 - alpha, -2.0 * cw, 1.0 + alpha, 1.0 + alpha, -2.0 * cw, 1.0 - alpha);
     }
     static BiquadCoeffs bandpass(double sr, double f0, double q) NOTA_RT_SAFE {
-        const double w0 = 2.0 * 3.14159265358979 * f0 / sr;
+        const double w0 = 2.0 * nota::math::rounded::piTo14Places * f0 / sr;
         const double cw = std::cos(w0);
         const double sw = std::sin(w0);
         const double alpha = sw / (2.0 * q);

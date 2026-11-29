@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "nota/dsp/Device.h"
+#include <nota/math/Constants.h>
 #include "nota/dsp/DeviceRegistry.h"
 #include "nota/dsp/EditorPreview.h"
 #include "nota/dsp/Instrument.h"
@@ -170,7 +171,7 @@ void testDspPrimitivesAndWavetable() {
     // Biquad + SVF + Ladder + DelayLine + Oversampler + TruePeakMeter
     nota::dsp::BiquadCascade eq;
     eq.setStages(1);
-    eq.setSection(0, nota::dsp::BiquadCascade::lowpass(48000.0, 1000.0, 0.7071));
+    eq.setSection(0, nota::dsp::BiquadCascade::lowpass(48000.0, 1000.0, nota::math::rounded::invSqrt2To4Places));
     std::array<float, 64> stereo{};
     stereo[0] = 1.0f;
     stereo[1] = 1.0f;
@@ -206,7 +207,7 @@ void testDspPrimitivesAndWavetable() {
     constexpr uint32_t kRing = 4096u;
     std::vector<float> ring(kRing, 0.0f);
     for (uint32_t i = 0; i < kRing; ++i) {
-        ring[i] = std::sin(2.0f * 3.14159265f * 1000.0f * static_cast<float>(i) / 48000.0f);
+        ring[i] = std::sin(2.0f * nota::math::pi<float> * 1000.0f * static_cast<float>(i) / 48000.0f);
     }
     spec.analyse(ring.data(), kRing - 1u, kRing, 0.0, false);
     CHECK(spec.valid());
@@ -226,7 +227,7 @@ void testDspPrimitivesAndWavetable() {
     // WavetableAsset round-trip
     std::vector<float> cycle(2048, 0.0f);
     for (std::size_t i = 0; i < cycle.size(); ++i) {
-        cycle[i] = std::sin(2.0f * 3.14159265f * static_cast<float>(i) / 2048.0f);
+        cycle[i] = std::sin(2.0f * nota::math::pi<float> * static_cast<float>(i) / 2048.0f);
     }
     std::shared_ptr<const nota::dsp::WavetableAsset> wt;
     const int32_t res = nota::dsp::WavetableAsset::buildFromMono(

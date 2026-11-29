@@ -15,7 +15,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <memory>
-#include <numbers>
+#include <nota/math/Constants.h>
 #include <string>
 #include <vector>
 
@@ -92,7 +92,6 @@ std::vector<float> makeMusicalTestSignal(double sr, double seconds, double bpm) 
     const int64_t frames = static_cast<int64_t>(sr * seconds);
     const int64_t beatSamples = static_cast<int64_t>(sr * 60.0 / bpm);
     std::vector<float> pcm(static_cast<size_t>(frames) * 2, 0.0f);
-    const float twoPi = 2.0f * std::numbers::pi_v<float>;
     for (int64_t i = 0; i < frames; ++i) {
         const float t = static_cast<float>(static_cast<double>(i) / sr);
         const int64_t inBeat = i % beatSamples;
@@ -101,9 +100,10 @@ std::vector<float> makeMusicalTestSignal(double sr, double seconds, double bpm) 
         const float hitEnv = inBeat < static_cast<int64_t>(sr * 0.015)
                                  ? (1.0f - static_cast<float>(inBeat) / static_cast<float>(sr * 0.015))
                                  : 0.0f;
-        const float chord = chordEnv * (0.25f * std::sin(twoPi * 261.63f * t) + 0.20f * std::sin(twoPi * 329.63f * t) +
-                                           0.18f * std::sin(twoPi * 392.00f * t));
-        const float hit = 0.35f * hitEnv * std::sin(twoPi * 110.0f * t);
+        const float chord = chordEnv * (0.25f * std::sin(nota::math::tau<float> * 261.63f * t) +
+                                           0.20f * std::sin(nota::math::tau<float> * 329.63f * t) +
+                                           0.18f * std::sin(nota::math::tau<float> * 392.00f * t));
+        const float hit = 0.35f * hitEnv * std::sin(nota::math::tau<float> * 110.0f * t);
         const float sig = chord + hit;
         pcm[static_cast<size_t>(i) * 2] = sig * 0.85f;
         pcm[static_cast<size_t>(i) * 2 + 1] = sig * 0.65f;

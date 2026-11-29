@@ -4,6 +4,7 @@
 // Preset audition rig — see Audition.h.
 
 #include "io/Audition.h"
+#include <nota/math/Constants.h>
 
 #include <algorithm>
 #include <atomic>
@@ -32,7 +33,6 @@ namespace {
 
 constexpr int32_t kBlock = 256;
 constexpr int32_t kMaxEvents = 1024;
-constexpr double kPi = 3.141592653589793;
 
 // Note-offs before note-ons at a tie, so a same-pitch retrigger releases first.
 bool evLess(const MidiEv& a, const MidiEv& b) {
@@ -52,7 +52,8 @@ std::shared_ptr<SampleBuffer> keysTone(double sr) {
         const double t = static_cast<double>(i) / sr;
         double v = 0.0;
         for (int k = 1; k <= 8; ++k) // brighter partials die faster
-            v += std::sin(2.0 * kPi * f0 * k * (1.0 + 0.0004 * k * k) * t) * std::exp(-t * (1.2 + 0.9 * k)) / k;
+            v += std::sin(2.0 * nota::math::pi<double> * f0 * k * (1.0 + 0.0004 * k * k) * t) *
+                 std::exp(-t * (1.2 + 0.9 * k)) / k;
         const double attack = std::min(1.0, t / 0.004);
         s->samples[static_cast<size_t>(i)] = static_cast<float>(v * 0.42 * attack);
     }

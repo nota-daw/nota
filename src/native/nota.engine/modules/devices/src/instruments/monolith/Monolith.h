@@ -181,8 +181,6 @@ class Monolith final : public Instrument {
     void render(float* out, int32_t frames) override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
-    static constexpr double kTwoPi = 6.283185307179586;
     static constexpr int kUni = 7;
 
     enum class Stage { Attack, Decay, Sustain, Release, Off };

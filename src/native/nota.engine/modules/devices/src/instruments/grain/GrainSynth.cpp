@@ -6,6 +6,7 @@
 // auto-sleep via isIdle() after a hangover.
 
 #include "GrainSynth.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <vector>
@@ -174,10 +175,11 @@ void GrainSynth::render(float* out, int32_t frames) {
     const float aS = get(Sustain);
     const double volume = get(Volume);
     const double panv = (get(Pan) - 0.5) * 2.0;
-    const double gpL = std::cos((panv + 1.0) * 0.25 * kPi), gpR = std::sin((panv + 1.0) * 0.25 * kPi);
+    const double gpL = std::cos((panv + 1.0) * 0.25 * nota::math::pi<double>),
+                 gpR = std::sin((panv + 1.0) * 0.25 * nota::math::pi<double>);
     // The block's filter target; g and k ease toward it per sample (~5 ms), so a cutoff turned
     // quickly sweeps instead of stepping at each block (an audible click).
-    const double fgT = std::tan(kPi * std::min(fbase, sampleRate_ * 0.49) / sampleRate_);
+    const double fgT = std::tan(nota::math::pi<double> * std::min(fbase, sampleRate_ * 0.49) / sampleRate_);
     if (fgSm_ < 0.0) {
         fgSm_ = fgT;
         fkSm_ = fk;
@@ -256,8 +258,8 @@ void GrainSynth::render(float* out, int32_t frames) {
                     g->rate = std::pow(2.0, semis / 12.0) * srcRatio;
                     double pan = 0.5 + (spread * 0.5 + panRand * 0.5) * (rnd() * 2.0 - 1.0);
                     pan = std::clamp(pan, 0.0, 1.0);
-                    g->gL = static_cast<float>(std::cos(pan * 0.5 * kPi));
-                    g->gR = static_cast<float>(std::sin(pan * 0.5 * kPi));
+                    g->gL = static_cast<float>(std::cos(pan * 0.5 * nota::math::pi<double>));
+                    g->gR = static_cast<float>(std::sin(pan * 0.5 * nota::math::pi<double>));
                     g->pan = static_cast<float>(pan);
                     g->active = true;
                 }
@@ -404,11 +406,11 @@ std::shared_ptr<SampleBuffer> GrainSynth::makeDefaultSample(double sr) {
         double v = 0.0;
         for (int k = 1; k <= 6; ++k) {
             const double amp = 1.0 / k;
-            const double det = 1.0 + 0.002 * std::sin(2.0 * kPi * 0.3 * t * k); // slow drift
-            v += amp * std::sin(2.0 * kPi * f0 * k * det * t);
+            const double det = 1.0 + 0.002 * std::sin(2.0 * nota::math::pi<double> * 0.3 * t * k); // slow drift
+            v += amp * std::sin(2.0 * nota::math::pi<double> * f0 * k * det * t);
         }
-        const double env =
-            0.5 - 0.5 * std::cos(2.0 * kPi * std::min(1.0, static_cast<double>(i) / (0.05 * sr))); // fade-in
+        const double env = 0.5 - 0.5 * std::cos(2.0 * nota::math::pi<double> *
+                                                std::min(1.0, static_cast<double>(i) / (0.05 * sr))); // fade-in
         s->samples[static_cast<size_t>(i)] =
             static_cast<float>(v * 0.16 * (static_cast<double>(i) < 0.05 * sr ? env : 1.0));
     }

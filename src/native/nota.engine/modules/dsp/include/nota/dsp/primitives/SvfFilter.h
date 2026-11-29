@@ -6,6 +6,7 @@
 #pragma once
 
 #include "nota/dsp/Export.h"
+#include <nota/math/Constants.h>
 #include "nota/dsp/rt/RtAttributes.h"
 #include "nota/math/FastMath.h"
 
@@ -59,19 +60,19 @@ class NOTA_DSP_API SvfFilter {
   private:
     double sr_ = 44100.0;
     float fc_ = 1000.0f;
-    float q_ = 0.70710678f;
+    float q_ = nota::math::invSqrt2<float>;
     float gainDb_ = 0.0f;
     Mode mode_ = Mode::LowPass;
     double a1_ = 0.0;
     double a2_ = 0.0;
     double a3_ = 0.0;
-    double k_ = 1.41421356;
+    double k_ = nota::math::rounded::sqrt2To8Places;
     float linGain_ = 1.0f;
     double ic1_ = 0.0;
     double ic2_ = 0.0;
 
     void update() NOTA_RT_SAFE {
-        const float x = 3.14159265358979f * fc_ / static_cast<float>(sr_);
+        const float x = nota::math::pi<float> * fc_ / static_cast<float>(sr_);
         const double g = static_cast<double>(math::tanPrewarp(x));
         k_ = 1.0 / static_cast<double>(q_);
         a1_ = 1.0 / (1.0 + g * (g + k_));

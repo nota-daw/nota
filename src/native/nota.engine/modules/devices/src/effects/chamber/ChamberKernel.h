@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Chamber.h"
+#include <nota/math/Constants.h>
 #include "common/DeviceMath.h"
 #include "nota/dsp/primitives/Convolution.h"
 #include <algorithm>
@@ -79,7 +80,7 @@ class ConvKernel {
                 a = b = scratch_.data();
             } else if (monoIn_) {
                 float* s = scratch_.data();
-                for (int i = 0; i < m; ++i) s[i] = (inL[off + i] + inR[off + i]) * 0.70710678f;
+                for (int i = 0; i < m; ++i) s[i] = (inL[off + i] + inR[off + i]) * nota::math::invSqrt2<float>;
                 a = b = s;
             } else {
                 a = inL + off;

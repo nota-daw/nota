@@ -31,6 +31,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include <nota/math/Constants.h>
 #include <cstdint>
 #include <nota/dsp/capabilities/IWavetableInstrument.h>
 #include "common/EnvShape.h"
@@ -248,7 +249,6 @@ class WavetableSynth final : public Instrument, public dsp::capabilities::IWavet
     void render(float* out, int32_t frames) override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846, kTwoPi = 6.283185307179586, kHalfPi = kPi * 0.5;
     static constexpr int kBanks = 4, kFrames = 16, kTableSize = 2048, kUnison = 7, kVoices = 16;
     static constexpr int kRevCombs = 4, kRevAll = 2;
 
@@ -333,7 +333,7 @@ class WavetableSynth final : public Instrument, public dsp::capabilities::IWavet
         switch (wave) {
         case 1: return ph < 0.5 ? 1.0f : -1.0f;
         case 2: return static_cast<float>(4.0 * std::fabs(ph - 0.5) - 1.0);
-        default: return static_cast<float>(std::sin(kTwoPi * ph));
+        default: return static_cast<float>(std::sin(nota::math::tau<double> * ph));
         }
     }
 

@@ -186,7 +186,6 @@ class AutoShift : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr int kBuf = 16384; // audio / output ring (power of two)
     static constexpr int64_t kMask = kBuf - 1;
     static constexpr int kWinMax = 4096; // largest analysis window

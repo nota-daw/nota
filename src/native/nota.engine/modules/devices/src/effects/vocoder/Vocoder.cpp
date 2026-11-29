@@ -4,6 +4,7 @@
 // Nota Vocoder implementation.
 
 #include "effects/vocoder/Vocoder.h"
+#include <nota/math/Constants.h>
 
 #include <algorithm>
 #include <atomic>
@@ -104,10 +105,10 @@ void Vocoder::process(float* buf, int32_t frames) {
     const bool tiltGlides = glides(tiltS_, tiltT);
     const bool pitchGlides = glides(pitchS_, pitchT);
     const bool mixGlides = glides(mixS_, mixT);
-    constexpr double halfPi = 1.5707963267948966;
     double sawHz = std::exp2(pitchS_);
     double tiltHigh = std::pow(10.0, tiltS_ / 40.0), tiltLow = 1.0 / tiltHigh;
-    double dryGain = std::cos(mixS_ * halfPi), wetGain = std::sin(mixS_ * halfPi);
+    double dryGain = std::cos(mixS_ * nota::math::halfPi<double>),
+           wetGain = std::sin(mixS_ * nota::math::halfPi<double>);
 
     for (int32_t i = 0; i < frames; ++i) {
         if (--ctrl_ <= 0) { // control rate: params → band layout
@@ -142,8 +143,8 @@ void Vocoder::process(float* buf, int32_t frames) {
         uvS_ += (uvT - uvS_) * smA;
         if (mixGlides) {
             mixS_ += (mixT - mixS_) * smA;
-            dryGain = std::cos(mixS_ * halfPi);
-            wetGain = std::sin(mixS_ * halfPi);
+            dryGain = std::cos(mixS_ * nota::math::halfPi<double>);
+            wetGain = std::sin(mixS_ * nota::math::halfPi<double>);
         }
         gainS_ += (gainT - gainS_) * smA;
         modGS_ += (modG - modGS_) * smA;
@@ -316,7 +317,7 @@ float Vocoder::disp(double v) { // 0..1 over −54 … 0 dB (rectified level)
 
 Vocoder::Coef Vocoder::bp(double f, double q, double sr) {
     Coef c;
-    const double g = std::tan(3.141592653589793 * std::min(f, 0.49 * sr) / sr);
+    const double g = std::tan(nota::math::pi<double> * std::min(f, 0.49 * sr) / sr);
     c.k = 1.0 / q;
     c.a1 = 1.0 / (1.0 + g * (g + c.k));
     c.a2 = g * c.a1;
@@ -378,8 +379,8 @@ void Vocoder::reset() {
     tiltZL_ = tiltZR_ = 0.0;
     sawPh_ = 0.0;
     uvHf_ = uvAll_ = carEnv_ = agc_ = 0.0;
-    uvHpA_ = 1.0 / (1.0 + 2.0 * 3.141592653589793 * 4000.0 / sr_);
-    tiltA_ = std::exp(-2.0 * 3.141592653589793 * 1000.0 / sr_);
+    uvHpA_ = 1.0 / (1.0 + 2.0 * nota::math::pi<double> * 4000.0 / sr_);
+    tiltA_ = std::exp(-2.0 * nota::math::pi<double> * 1000.0 / sr_);
     ctrl_ = 0;
     snap_ = true;
     ducking_ = false;

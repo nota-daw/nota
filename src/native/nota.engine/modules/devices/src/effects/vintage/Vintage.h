@@ -133,7 +133,6 @@ class Vintage : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr int kDelay = 2048; // power of two (pitch-mod ring)
     static constexpr double kBaseDelayS = 0.006;
     static constexpr double kHistMs = 4.0;

@@ -4,6 +4,7 @@
 // Nota Random implementation.
 
 #include "MidiRandom.h"
+#include <nota/math/Constants.h>
 #include <memory>
 #include <cstring>
 #include <cstdint>
@@ -100,7 +101,7 @@ float MidiRandom::draw(int dist, uint32_t& s, float& walk) {
         return walk;
     }
     const float a = std::max(u01(s), 1e-9f), b = u01(s);
-    const float g = std::sqrt(-2.0f * std::log(a)) * std::cos(6.2831853f * b);
+    const float g = std::sqrt(-2.0f * std::log(a)) * std::cos(nota::math::tau<float> * b);
     return std::clamp(g / 2.6f, -1.0f, 1.0f);
 }
 

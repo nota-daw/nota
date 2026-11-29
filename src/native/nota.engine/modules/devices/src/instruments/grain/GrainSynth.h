@@ -142,8 +142,6 @@ class GrainSynth final : public Instrument, public dsp::capabilities::ISampleIns
     }
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
-    static constexpr double kTwoPi = 6.283185307179586;
     static constexpr uint64_t kIdleSamples = 16384; // hangover before sleep
     static constexpr int kVoices = 8;
     static constexpr int kGrains = 12;

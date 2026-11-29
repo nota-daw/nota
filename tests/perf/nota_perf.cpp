@@ -12,6 +12,7 @@
 //   nota_perf run <id> [seconds]        prints: id <TAB> label <TAB> wall_ms_per_s <TAB> peak
 
 #include "nota/nota_engine.h"
+#include <nota/math/Constants.h>
 #include <utility>
 #include <system_error>
 #include <ratio>
@@ -172,15 +173,16 @@ std::string warpTestWav() {
     const auto path =
         (std::filesystem::temp_directory_path() / ("nota_perf_warp_" + std::to_string(std::random_device{}()) + ".wav"))
             .string();
-    constexpr double kTwoPi = 6.283185307179586;
     const int sr = 48000, frames = sr * 8;
     std::vector<int16_t> pcm((size_t)frames * 2);
     uint32_t rnd = 1;
     for (int i = 0; i < frames; ++i) {
         const double t = (double)i / sr;
         rnd = rnd * 1664525u + 1013904223u;
-        const double v = 0.25 * (std::sin(kTwoPi * 220 * t) + std::sin(kTwoPi * 277 * t) + std::sin(kTwoPi * 330 * t)) +
-                         0.05 * ((double)(rnd >> 8) / (1 << 24) - 0.5);
+        const double v =
+            0.25 * (std::sin(nota::math::tau<double> * 220 * t) + std::sin(nota::math::tau<double> * 277 * t) +
+                       std::sin(nota::math::tau<double> * 330 * t)) +
+            0.05 * ((double)(rnd >> 8) / (1 << 24) - 0.5);
         pcm[(size_t)i * 2] = pcm[(size_t)i * 2 + 1] = (int16_t)(std::clamp(v, -1.0, 1.0) * 32000);
     }
     std::ofstream f(path, std::ios::binary);

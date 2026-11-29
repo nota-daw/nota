@@ -7,6 +7,7 @@
 // auto-sleep via isIdle() (no RNG state anywhere, so the skip is exact).
 
 #include "Amp.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include "nota/dsp/rt/RtAttributes.h"
@@ -76,7 +77,7 @@ void Amp::process(float* buf, int32_t frames) {
     const float gateThr = P.gate > 0.001f ? std::pow(10.0f, (-75.0f + P.gate * 55.0f) / 20.0f) : 0.0f;
     const double msA = std::exp(-1.0 / (0.3 * sr_)); // auto-comp RMS window
     const float compA = static_cast<float>(std::exp(-1.0 / (0.05 * sr_)));
-    const float dcR = static_cast<float>(std::exp(-2.0 * kPi * 8.0 / sr_));
+    const float dcR = static_cast<float>(std::exp(-2.0 * nota::math::pi<double> * 8.0 / sr_));
 
     for (int c = 0; c < 2; ++c) {
         preHP_[c].set(ch.preHP);
@@ -487,7 +488,7 @@ Amp::Shaper Amp::shaperFor(const Params& P) {
 Amp::Chain Amp::chainFor(const Params& P, double sr) {
     const AmpModel& md = kModel[P.model];
     Chain c;
-    c.preHP = Biquad::highpass(sr, md.preHpHz, 0.707);
+    c.preHP = Biquad::highpass(sr, md.preHpHz, nota::math::rounded::invSqrt2To3Places<double>);
     c.bright = Biquad::highShelf(sr, 2500.0, P.bright ? 6.0 * (1.0 - 0.7 * P.g01) : 0.0);
     c.bass = Biquad::lowShelf(sr, 110.0, (P.bass - 5.0f) / 5.0f * 12.0f);
     c.mid = Biquad::peak(sr, P.midHz, (P.middle - 5.0f) / 5.0f * 10.0f, 0.70);
@@ -497,21 +498,23 @@ Amp::Chain Amp::chainFor(const Params& P, double sr) {
     c.cabOn = P.cabOn;
     c.cabLpHz = std::clamp(md.cabLpHz * kCabLp[P.cab] * kMicLp[P.mic] * (1.0 - P.axis * 0.45), 800.0, sr * 0.45);
     c.cabHpHz = md.cabHpHz * kCabHp[P.cab];
-    c.cabHP = Biquad::highpass(sr, c.cabHpHz, 0.707);
-    c.cabLP = Biquad::lowpass(sr, c.cabLpHz, 0.707);
+    c.cabHP = Biquad::highpass(sr, c.cabHpHz, nota::math::rounded::invSqrt2To3Places<double>);
+    c.cabLP = Biquad::lowpass(sr, c.cabLpHz, nota::math::rounded::invSqrt2To3Places<double>);
     c.cabRes = Biquad::peak(sr, kCabResHz[P.cab], kCabResDb[P.cab], 1.4);
     c.cabPk = Biquad::peak(sr, kCabPkHz[P.cab], kCabPkDb[P.cab] * (1.0 - 0.6 * P.axis), 1.0);
     const double halvings = std::log2(5.0 / std::max(1.0, P.distCm)); // > 0 closer than 5 cm
     c.prox = Biquad::lowShelf(sr, 150.0, std::clamp(kMicProx[P.mic] * halvings, -6.0, 9.0));
     c.distSh = Biquad::highShelf(sr, 5000.0, std::min(0.0, halvings) * 2.0);
     c.edge = Biquad::highShelf(sr, 3000.0, (P.edge ? -4.5 : 0.0) - 6.0 * P.axis); // edge + off-axis beaming
-    c.lowCut = P.lowCutHz > 0 ? Biquad::highpass(sr, P.lowCutHz, 0.707) : Chain::C{};
-    c.highCut = P.highCutHz > 0 ? Biquad::lowpass(sr, P.highCutHz, 0.707) : Chain::C{};
+    c.lowCut =
+        P.lowCutHz > 0 ? Biquad::highpass(sr, P.lowCutHz, nota::math::rounded::invSqrt2To3Places<double>) : Chain::C{};
+    c.highCut =
+        P.highCutHz > 0 ? Biquad::lowpass(sr, P.highCutHz, nota::math::rounded::invSqrt2To3Places<double>) : Chain::C{};
     return c;
 }
 
 double Amp::magDb(const Chain::C& c, double sr, double hz) {
-    const double w = 2.0 * kPi * std::min(hz, sr * 0.499) / sr;
+    const double w = 2.0 * nota::math::pi<double> * std::min(hz, sr * 0.499) / sr;
     const std::complex<double> z1 = std::polar(1.0, -w), z2 = z1 * z1;
     const std::complex<double> num =
         static_cast<double>(c.b0) + static_cast<double>(c.b1) * z1 + static_cast<double>(c.b2) * z2;
@@ -538,8 +541,8 @@ void Amp::harmonics(const Shaper& sh, float a, double* h) {
         double c[kDft], s[kDft];
         Tw() {
             for (int n = 0; n < kDft; ++n) {
-                c[n] = std::cos(2.0 * kPi * n / kDft);
-                s[n] = std::sin(2.0 * kPi * n / kDft);
+                c[n] = std::cos(2.0 * nota::math::pi<double> * n / kDft);
+                s[n] = std::sin(2.0 * nota::math::pi<double> * n / kDft);
             }
         }
     } tw;
@@ -575,7 +578,7 @@ Amp::Biquad::Coef Amp::Biquad::norm(double b0, double b1, double b2, double a0, 
 
 double Amp::Biquad::w0(double sr, double f) {
     f = std::clamp(f, 10.0, sr * 0.45);
-    return 2.0 * kPi * f / sr;
+    return 2.0 * nota::math::pi<double> * f / sr;
 }
 
 Amp::Biquad::Coef Amp::Biquad::lowpass(double sr, double f, double q) {
@@ -596,16 +599,16 @@ Amp::Biquad::Coef Amp::Biquad::peak(double sr, double f, double dB, double q) {
 
 Amp::Biquad::Coef Amp::Biquad::lowShelf(double sr, double f, double dB) {
     if (std::fabs(dB) < 1e-3) return Coef{};
-    double w = w0(sr, f), cw = std::cos(w), a = std::sin(w) / (2.0 * 0.707), A = std::pow(10.0, dB / 40.0),
-           s = 2 * std::sqrt(A) * a;
+    double w = w0(sr, f), cw = std::cos(w), a = std::sin(w) / (2.0 * nota::math::rounded::invSqrt2To3Places<double>),
+           A = std::pow(10.0, dB / 40.0), s = 2 * std::sqrt(A) * a;
     return norm(A * ((A + 1) - (A - 1) * cw + s), 2 * A * ((A - 1) - (A + 1) * cw), A * ((A + 1) - (A - 1) * cw - s),
         (A + 1) + (A - 1) * cw + s, -2 * ((A - 1) + (A + 1) * cw), (A + 1) + (A - 1) * cw - s);
 }
 
 Amp::Biquad::Coef Amp::Biquad::highShelf(double sr, double f, double dB) {
     if (std::fabs(dB) < 1e-3) return Coef{};
-    double w = w0(sr, f), cw = std::cos(w), a = std::sin(w) / (2.0 * 0.707), A = std::pow(10.0, dB / 40.0),
-           s = 2 * std::sqrt(A) * a;
+    double w = w0(sr, f), cw = std::cos(w), a = std::sin(w) / (2.0 * nota::math::rounded::invSqrt2To3Places<double>),
+           A = std::pow(10.0, dB / 40.0), s = 2 * std::sqrt(A) * a;
     return norm(A * ((A + 1) + (A - 1) * cw + s), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - s),
         (A + 1) - (A - 1) * cw + s, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - s);
 }

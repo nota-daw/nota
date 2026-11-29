@@ -7,6 +7,7 @@
 // envelope paths stay std-exact (fast-sin there cost -56 dB — reverted).
 
 #include "VoltSynth.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <vector>
@@ -361,10 +362,10 @@ void VoltSynth::render(float* out, int32_t frames) {
     const float aS = get(Sustain);
 
     const float p1 = bipF(Amp1Pan), p2 = bipF(Amp2Pan);
-    const float p1L = std::cos((p1 + 1.0f) * 0.25f * static_cast<float>(kPi)),
-                p1R = std::sin((p1 + 1.0f) * 0.25f * static_cast<float>(kPi));
-    const float p2L = std::cos((p2 + 1.0f) * 0.25f * static_cast<float>(kPi)),
-                p2R = std::sin((p2 + 1.0f) * 0.25f * static_cast<float>(kPi));
+    const float p1L = std::cos((p1 + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>)),
+                p1R = std::sin((p1 + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>));
+    const float p2L = std::cos((p2 + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>)),
+                p2R = std::sin((p2 + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>));
     const float l1 = get(Amp1Level), l2 = get(Amp2Level);
 
     // LFOs: shape + depth + optional tempo sync.
@@ -430,8 +431,8 @@ void VoltSynth::render(float* out, int32_t frames) {
     const float velAmp = get(VelAmp), velFilt = get(VelFilter);
     const float volume = get(Volume);
     const float outPan = bipF(OutPan);
-    const float opL = std::cos((outPan + 1.0f) * 0.25f * static_cast<float>(kPi)),
-                opR = std::sin((outPan + 1.0f) * 0.25f * static_cast<float>(kPi));
+    const float opL = std::cos((outPan + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>)),
+                opR = std::sin((outPan + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>));
 
     // Pitch-bend wheel, in the range the patch declares (1..12 semitones).
     const double bendMul = std::exp2((get(Bend) - 0.5) * 2.0 * wheelRange() / 12.0);
@@ -472,7 +473,7 @@ void VoltSynth::render(float* out, int32_t frames) {
         lfoPhase1_ += lfo1Inc;
         lfoPhase2_ += lfo2Inc;
         // Vibrato kept std-exact (reverted: fast-sin cost -56 dB).
-        const double vibv = std::sin(kTwoPi * vibPhase_);
+        const double vibv = std::sin(nota::math::tau<double> * vibPhase_);
         vibPhase_ += vibInc;
         if (vibPhase_ >= 1.0) vibPhase_ -= 1.0;
         const double vibMult = vibCents > 0.0 ? std::exp2(vibCents * vibv / 1200.0) : 1.0;
@@ -621,12 +622,14 @@ void VoltSynth::render(float* out, int32_t frames) {
         }
         if (oDrive) {
             // Bass's output saturation, measured against a centred voice (amp pan −3 dB).
-            outL = static_cast<float>(std::tanh(outL * kSqrt2 * oDrv) * oDrvNorm / kSqrt2);
-            outR = static_cast<float>(std::tanh(outR * kSqrt2 * oDrv) * oDrvNorm / kSqrt2);
+            outL = static_cast<float>(
+                std::tanh(outL * nota::math::sqrt2<float> * oDrv) * oDrvNorm / nota::math::sqrt2<float>);
+            outR = static_cast<float>(
+                std::tanh(outR * nota::math::sqrt2<float> * oDrv) * oDrvNorm / nota::math::sqrt2<float>);
         }
         const float mL = outL * volume * 0.5f, mR = outR * volume * 0.5f;
-        out[i * 2] += mL * opL * kSqrt2;
-        out[i * 2 + 1] += mR * opR * kSqrt2;
+        out[i * 2] += mL * opL * nota::math::sqrt2<float>;
+        out[i * 2 + 1] += mR * opR * nota::math::sqrt2<float>;
     }
     activeVoices_.store(countActive(), std::memory_order_relaxed);
     {
@@ -692,7 +695,7 @@ int32_t VoltSynth::scopeRead(float* out, int32_t maxN) const {
 }
 
 void VoltSynth::setSvf(double& a1, double& a2, double& a3, double fc, double k) const {
-    const double g = std::tan(kPi * fc / sampleRate_);
+    const double g = std::tan(nota::math::pi<double> * fc / sampleRate_);
     a1 = 1.0 / (1.0 + g * (g + k));
     a2 = g * a1;
     a3 = g * a2;

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "automation/Modulation.h"
+#include <nota/math/Constants.h>
 #include <cstdint>
 #include <cstddef>
 #include <cmath>
@@ -200,7 +201,7 @@ float Modulator::eval(double beat, double timeSec) const {
         w = static_cast<float>(static_cast<double>(n) / 4294967295.0) * 2.0f - 1.0f;
         break;
     }
-    default: w = std::sin(static_cast<float>(p) * 6.28318530718f); break; // sine
+    default: w = std::sin(static_cast<float>(p) * nota::math::tau<float>); break; // sine
     }
     return w * depth.load(std::memory_order_relaxed);
 }

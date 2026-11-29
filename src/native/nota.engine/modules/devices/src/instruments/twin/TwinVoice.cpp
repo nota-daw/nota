@@ -4,6 +4,7 @@
 // Nota Twin — the voice's per-sample path (see TwinVoice.h).
 
 #include "instruments/twin/TwinVoice.h"
+#include <nota/math/Constants.h>
 #include "instruments/pentad/Pentad.h"
 #include "common/DeviceMath.h"
 
@@ -68,7 +69,7 @@ inline float oscStep(pentad::Osc& o, double dt, float duty, const WaveGains& w, 
 
 // Metal: a sine folder on the oscillator, first-order antiderivative anti-aliasing.
 inline float fold(float x, float drive, double& x1, float& f1) {
-    const float a = 1.5707963f * drive;
+    const float a = nota::math::rounded::halfPiTo7Places * drive;
     const float F = (1.0f - std::cos(a * x)) / a;
     const double dx = x - x1;
     const float y =
@@ -121,8 +122,8 @@ void voiceControl(Voice& V, const PartCtl& c, double sr) {
     // Detune, Spread and Pan move a held chord too, not just the next note.
     V.rDet.to(V.stackU * c.uniDetune * 0.5f, snap);
     const float pan = std::clamp(V.panPos * c.spread + c.pan, -1.0f, 1.0f);
-    V.rPanL.to(std::cos((pan + 1.0f) * 0.78539816f), snap);
-    V.rPanR.to(std::sin((pan + 1.0f) * 0.78539816f), snap);
+    V.rPanL.to(std::cos((pan + 1.0f) * nota::math::quarterPi<float>), snap);
+    V.rPanR.to(std::sin((pan + 1.0f) * nota::math::quarterPi<float>), snap);
     V.fresh = false;
 }
 

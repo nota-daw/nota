@@ -8,6 +8,7 @@
 // std::-exact). Silent voices auto-sleep via isIdle() after a hangover.
 
 #include "Keys.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <vector>
@@ -355,10 +356,10 @@ void Keys::strike(Voice& v, float vel, bool fresh) {
         for (int k = 1; k <= kMaxModes; ++k) {
             const double r = k * std::sqrt(1.0 + B * k * k);
             if (f0 * r >= nyq) break;
-            const double wu = std::sin(static_cast<float>(k) * keys::kPi * 0.2),
-                         wl = std::sin(static_cast<float>(k) * keys::kPi * 0.34);
+            const double wu = std::sin(static_cast<float>(k) * nota::math::pi<float> * 0.2),
+                         wl = std::sin(static_cast<float>(k) * nota::math::pi<float> * 0.34);
             const double pw = pos == 0 ? wu : pos == 2 ? wl : 0.6 * (wu + wl);
-            double a = std::sin(static_cast<float>(k) * keys::kPi * 0.12) / k * pw * 3.0 *
+            double a = std::sin(static_cast<float>(k) * nota::math::pi<float> * 0.12) / k * pw * 3.0 *
                        std::pow(brightF, 0.5 * std::log2(static_cast<double>(k)));
             if (k <= 2) a *= 0.5 + 0.5 * bodyF;
             add(r, a, 1.0 / (1.0 + 0.012 * k * k * (1.6 - get(Bright))));
@@ -372,7 +373,7 @@ void Keys::strike(Voice& v, float vel, bool fresh) {
         const double f = f0 * ms[i].ratio;
         if (f >= nyq || f <= 0.0 || std::fabs(ms[i].amp) < 1e-5) continue;
         const int m = v.nModes++;
-        const double w = 2.0 * 3.141592653589793 * f / sr_;
+        const double w = 2.0 * nota::math::pi<double> * f / sr_;
         const double R = std::exp(-1.0 / (ms[i].tau * sr_));
         const double tauD = std::min(ms[i].tau, damp / std::sqrt(ms[i].ratio));
         v.w[m] = static_cast<float>(w);
@@ -394,7 +395,7 @@ void Keys::strike(Voice& v, float vel, bool fresh) {
     v.vel = vel;
     v.pulseN = pulseN;
     v.pulsePos = 0;
-    v.pulseK = static_cast<float>(3.141592653589793 / (2.0 * pulseN)); // Σ pulse = 1
+    v.pulseK = static_cast<float>(nota::math::pi<double> / (2.0 * pulseN)); // Σ pulse = 1
     v.drive = 0.75f * std::pow(std::max(vel, 0.02f), 0.9f);
     v.level = static_cast<float>(1.0 + age * 0.25 * keys::keyRand(p, 2));
     v.symOff = age * 0.15f * keys::keyRand(p, 3);
@@ -404,7 +405,7 @@ void Keys::strike(Voice& v, float vel, bool fresh) {
     v.hnDec = static_cast<float>(std::exp(-1.0 / ((0.004 + 0.006 * (1.0 - hard)) * sr_)));
     v.hnG = vel * (1.0f + age);
     v.hnF = static_cast<float>(std::tan(
-        3.141592653589793 * std::min(1500.0 * std::pow(2.0, (p - 60) / 24.0) * (0.5 + hard), sr_ * 0.4) / sr_));
+        nota::math::pi<double> * std::min(1500.0 * std::pow(2.0, (p - 60) / 24.0) * (0.5 + hard), sr_ * 0.4) / sr_));
     if (fresh) {
         v.hnIc1 = v.hnIc2 = 0.0f;
         v.rnEnv = 0.0f;
@@ -434,7 +435,7 @@ void Keys::damp(Voice& v) {
 
 void Keys::retune(Voice& v, float bend) {
     const float mul = std::exp2(bend / 12.0f);
-    const float wMax = keys::kPi * 0.98f;
+    const float wMax = nota::math::pi<float> * 0.98f;
     for (int m = 0; m < v.nModes; ++m) {
         const float w = v.w[m] * mul;
         const float R = v.damped ? v.Rd[m] : v.R[m];
@@ -459,7 +460,7 @@ void Keys::renderVoice(Voice& v, float* mono, int n, int /*model*/, float sym, f
     const keys::PickupShape pickup = keys::pickupShape(dist, v.model);
     const float killStep = 1.0f / static_cast<float>(killLen());
     const float invNorm = 1.0f / pnorm;
-    const float relLp = 1.0f - std::exp(-2.0f * keys::kPi * 700.0f / static_cast<float>(sr_));
+    const float relLp = 1.0f - std::exp(-2.0f * nota::math::pi<float> * 700.0f / static_cast<float>(sr_));
     for (int i = 0; i < n; ++i) {
         v.ex.tick(exAdd, exprCoef);
         if (--v.ctl <= 0) {
@@ -608,10 +609,10 @@ float Keys::renderFx(const float* mono, float* out, int n) {
     const float chMixT = chOn ? get(ChorusMix) : 0.0f;
     const float vol = volumeGain(get(Volume));
     const float pan = (get(Pan) - 0.5f) * 2.0f;
-    const float panL = std::cos((pan + 1.0f) * 0.25f * keys::kPi) * 1.41421356f;
-    const float panR = std::sin((pan + 1.0f) * 0.25f * keys::kPi) * 1.41421356f;
+    const float panL = std::cos((pan + 1.0f) * 0.25f * nota::math::pi<float>) * nota::math::sqrt2<float>;
+    const float panR = std::sin((pan + 1.0f) * 0.25f * nota::math::pi<float>) * nota::math::sqrt2<float>;
     const float sm = 1.0f - std::exp(-1.0f / (0.01f * static_cast<float>(sr)));
-    const float dcR = 1.0f - static_cast<float>(2.0 * 3.141592653589793 * 12.0 / sr);
+    const float dcR = 1.0f - static_cast<float>(2.0 * nota::math::pi<double> * 12.0 / sr);
     const float chBase = static_cast<float>(0.007 * sr), chDepth = static_cast<float>(0.0025 * sr);
     const double chInc1 = 0.52 / sr, chInc2 = 0.63 / sr;
     // The tremolo shaper's denominator is constant: hoist its reciprocal (downstream
@@ -639,7 +640,8 @@ float Keys::renderFx(const float* mono, float* out, int n) {
         float l = x, r = x;
         if (sDepth_ > 1e-4f) {
             const float sh =
-                fast_math::tanhPrecise(2.2f * std::sin(static_cast<float>(lfo_) * 2.0f * keys::kPi)) * invTanh22;
+                fast_math::tanhPrecise(2.2f * std::sin(static_cast<float>(lfo_) * 2.0f * nota::math::pi<float>)) *
+                invTanh22;
             if (stereo) {
                 l *= 1.0f - sDepth_ * (1.0f + sh) * 0.5f;
                 r *= 1.0f - sDepth_ * (1.0f - sh) * 0.5f;
@@ -661,8 +663,8 @@ float Keys::renderFx(const float* mono, float* out, int n) {
                 const float ph = static_cast<float>(phLfo_) + static_cast<float>(c) * 0.25f;
                 const float tri = 1.0f - 2.0f * std::fabs(ph - std::floor(ph) - 0.5f) * 2.0f; // −1..1
                 const float fc = 700.0f * std::exp2(tri * 1.7f * phDepth);
-                const float t =
-                    std::tan(keys::kPi * std::min(fc, static_cast<float>(sr) * 0.4f) / static_cast<float>(sr));
+                const float t = std::tan(
+                    nota::math::pi<float> * std::min(fc, static_cast<float>(sr) * 0.4f) / static_cast<float>(sr));
                 const float a = (t - 1.0f) / (t + 1.0f);
                 float in = (c ? r : l) + phFb_[c] * 0.35f;
                 for (int s = 0; s < 4; ++s) {
@@ -685,8 +687,9 @@ float Keys::renderFx(const float* mono, float* out, int n) {
             if (chL1_ >= 1.0) chL1_ -= 1.0;
             chL2_ += chInc2;
             if (chL2_ >= 1.0) chL2_ -= 1.0;
-            const float dL = chBase + chDepth * std::sin(static_cast<float>(chL1_) * 2.0f * keys::kPi);
-            const float dR = chBase + chDepth * std::sin(static_cast<float>(chL2_) * 2.0f * keys::kPi + 1.7f);
+            const float dL = chBase + chDepth * std::sin(static_cast<float>(chL1_) * 2.0f * nota::math::pi<float>);
+            const float dR =
+                chBase + chDepth * std::sin(static_cast<float>(chL2_) * 2.0f * nota::math::pi<float> + 1.7f);
             const float wl = readCh(0, dL), wr = readCh(1, dR);
             l = l * (1.0f - 0.5f * sCh_) + wl * 0.7f * sCh_;
             r = r * (1.0f - 0.5f * sCh_) + wr * 0.7f * sCh_;

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "Consort.h"
+#include <nota/math/Constants.h>
 #include <cstring>
 #include <cstdint>
 #include <cstddef>
@@ -128,12 +129,12 @@ void Consort::renderSpan(float* out, int n) {
         const float ph = static_cast<float>(lfoPh_);
         float lfo;
         switch (lfoW) {
-        case 0: lfo = std::sin(ph * 6.2831853f); break;
+        case 0: lfo = std::sin(ph * nota::math::tau<float>); break;
         case 1: lfo = 2.0f * ph - 1.0f; break;
         case 2: lfo = 1.0f - 2.0f * ph; break;
         case 3: lfo = ph < 0.5f ? 1.0f : -1.0f; break;
         case 4: lfo = lfoRnd1_; break;
-        default: lfo = lfoRnd0_ + (lfoRnd1_ - lfoRnd0_) * (0.5f - 0.5f * std::cos(ph * 3.14159265f)); break;
+        default: lfo = lfoRnd0_ + (lfoRnd1_ - lfoRnd0_) * (0.5f - 0.5f * std::cos(ph * nota::math::pi<float>)); break;
         }
         lfoVal_ = lfo;
         lfoPh_ += lfoInc * (gd[0] != 0.0f ? pentad::exp2f(std::clamp(gd[0], -8.0f, 8.0f)) : 1.0f);
@@ -370,7 +371,6 @@ void Consort::renderVoice(Voice& V, int n, const VoiceCtl& c, float* outL, float
     const bool fNative = rcEnvNative(c.fShape), aNative = rcEnvNative(c.aShape);
     const float velA = (1.0f - c.velVca * 0.85f * (1.0f - V.vel)) * c.voiceGain;
     const int os = c.os;
-    const float kPiF = static_cast<float>(kPi);
     const bool g1p = c.patched[DstGate1], g2p = c.patched[DstGate2];
     const bool filtInP = c.patched[DstFiltIn], vcaInP = c.patched[DstVcaIn], extInP = c.patched[DstExtIn];
     const bool anyCab = c.nCab > 0;
@@ -531,9 +531,9 @@ void Consort::renderVoice(Voice& V, int n, const VoiceCtl& c, float* outL, float
             const float cA = V.pCa + (ca - V.pCa) * t + d[DstCut1];
             const float cB = V.pCb + (cb - V.pCb) * t + d[DstCut2];
             const float gA = pentad::tanPrewarp(
-                kPiF * std::clamp(pentad::exp2f(cA), 8.0f, c.cutMax) * static_cast<float>(c.invFsOs));
+                nota::math::pi<float> * std::clamp(pentad::exp2f(cA), 8.0f, c.cutMax) * static_cast<float>(c.invFsOs));
             const float gB = pentad::tanPrewarp(
-                kPiF * std::clamp(pentad::exp2f(cB), 8.0f, c.cutMax) * static_cast<float>(c.invFsOs));
+                nota::math::pi<float> * std::clamp(pentad::exp2f(cB), 8.0f, c.cutMax) * static_cast<float>(c.invFsOs));
             float yl, yr;
             if (c.fmode == 0) {
                 yl = yr = V.fb.tick(V.fa.tick(x, gA, kk, c.comp, true), gB, kk, c.comp, false);
@@ -622,8 +622,8 @@ void Consort::processDelay(int n, const float* P) {
         const float tsec = dlyTimeCur_[ch] > 0.0f ? dlyTimeCur_[ch] / static_cast<float>(dlyRate_) : baseT;
         const float fclk = 8192.0f / (2.0f * std::max(tsec, 0.005f));
         const float bw = std::clamp(0.42f * fclk, 600.0f, digital ? 16000.0f : 11000.0f);
-        gPre[ch] = std::tan(static_cast<float>(kPi) * std::min(bw, static_cast<float>(dlyRate_) * 0.45f) /
-                            static_cast<float>(dlyRate_));
+        gPre[ch] = std::tan(static_cast<float>(nota::math::pi<double>) *
+                            std::min(bw, static_cast<float>(dlyRate_) * 0.45f) / static_cast<float>(dlyRate_));
     }
     const float envA = 1.0f - static_cast<float>(std::exp(-1.0 / (0.002 * dlyRate_)));
     const float envR = 1.0f - static_cast<float>(std::exp(-1.0 / (0.030 * dlyRate_)));

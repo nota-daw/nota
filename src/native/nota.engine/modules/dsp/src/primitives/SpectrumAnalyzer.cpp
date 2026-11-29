@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "nota/dsp/primitives/SpectrumAnalyzer.h"
+#include <nota/math/Constants.h>
 #include "nota/math/Fft.h"
 
 #include <algorithm>
@@ -11,11 +12,7 @@
 #include <cstdint>
 
 namespace nota::dsp {
-namespace {
-
-constexpr double kPi = 3.14159265358979323846;
-
-} // namespace
+namespace {} // namespace
 
 void SpectrumAnalyzer::prepare(double sampleRate) {
     sr_ = sampleRate > 0.0 ? sampleRate : 44100.0;
@@ -48,7 +45,8 @@ void SpectrumAnalyzer::prepare(double sampleRate) {
         if (k1 - k0 < 2) continue;
         for (int32_t k = k0; k <= k1; ++k) {
             const double d = std::log2(static_cast<double>(k) * binHz / f) / kHalfOct;
-            weights_.push_back(static_cast<float>(0.5 + 0.5 * std::cos(kPi * std::clamp(d, -1.0, 1.0))));
+            weights_.push_back(
+                static_cast<float>(0.5 + 0.5 * std::cos(nota::math::pi<double> * std::clamp(d, -1.0, 1.0))));
         }
         p.count = k1 - k0 + 1;
     }
