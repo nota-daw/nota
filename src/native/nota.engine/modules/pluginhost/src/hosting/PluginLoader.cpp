@@ -3,8 +3,10 @@
 
 #include "hosting/PluginLoader.h"
 
-#include "hosting/IPluginFormatHost.h"
 #include "nota/core/ConfigFile.h"
+#include "nota/core/Utf8Path.h"
+#include "nota/dsp/PluginContracts.h"
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <algorithm>
 #include <chrono>
@@ -13,9 +15,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <filesystem>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -29,36 +34,50 @@ double secondsSince(Clock::time_point t) {
     return t == Clock::time_point{} ? 0.0 : std::chrono::duration<double>(Clock::now() - t).count();
 }
 
-std::string idOf(const juce::PluginDescription& d) {
-    return d.createIdentifierString().toStdString();
+const std::string& idOf(const dsp::PluginDescriptor& d) {
+    return d.identifier;
 }
 
-void logLoad(const juce::PluginDescription& d, const char* step, double secs, const std::string& what) {
-    std::fprintf(stderr, "[nota plugin] '%s' (%s, %s): %s after %.1f s in %s\n", d.name.toRawUTF8(),
-        d.pluginFormatName.toRawUTF8(), d.fileOrIdentifier.toRawUTF8(), what.c_str(), secs, step);
+void logLoad(const dsp::PluginDescriptor& d, const char* step, double secs, const std::string& what) {
+    std::fprintf(stderr, "[nota plugin] '%s' (%s, %s): %s after %.1f s in %s\n", d.name.c_str(), d.formatName.c_str(),
+        d.fileOrIdentifier.c_str(), what.c_str(), secs, step);
 }
 
-juce::File guardFile(const char* name) {
-    if (const std::string over = core::cfgfile::dataDirOverride(); !over.empty()) {
-        juce::File dir{juce::CharPointer_UTF8(over.c_str())};
-        dir.createDirectory();
-        return dir.getChildFile(name);
-    }
-    if (const char* env = std::getenv("NOTA_DATA_DIR"); env != nullptr && *env != '\0') {
-        juce::File dir{juce::CharPointer_UTF8(env)};
-        dir.createDirectory();
-        return dir.getChildFile(name);
-    }
+std::string trimAscii(std::string s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n'))
+        s.erase(s.begin());
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.pop_back();
+    return s;
+}
+
+std::string guardFile(const char* name) {
+    std::string dir = core::cfgfile::dataDir();
 #if defined(__APPLE__)
-    auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                   .getChildFile("Application Support")
-                   .getChildFile("Nota");
-    dir.createDirectory();
-    return dir.getChildFile(name);
+    if (dir.empty()) {
+        if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+            dir = core::pathToUtf8(core::utf8ToPath(home) / "Library" / "Application Support" / "Nota");
+        }
+    }
+#elif defined(_WIN32)
+    if (dir.empty()) {
+        if (const wchar_t* appData = ::_wgetenv(L"APPDATA"); appData != nullptr && *appData != L'\0') {
+            dir = core::pathToUtf8(std::filesystem::path(appData) / L"Nota");
+        }
+    }
 #else
-    const std::string dir = core::cfgfile::dataDir();
-    return dir.empty() ? juce::File{} : juce::File{juce::CharPointer_UTF8(dir.c_str())}.getChildFile(name);
+    if (dir.empty()) {
+        if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg != nullptr && *xdg != '\0') {
+            dir = core::pathToUtf8(core::utf8ToPath(xdg) / "nota");
+        } else if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+            dir = core::pathToUtf8(core::utf8ToPath(home) / ".local" / "share" / "nota");
+        }
+    }
 #endif
+    if (dir.empty()) return {};
+    const auto dirPath = core::utf8ToPath(dir);
+    std::error_code ec;
+    std::filesystem::create_directories(dirPath, ec);
+    return core::pathToUtf8(dirPath / name);
 }
 
 constexpr const char* kLoadingFile = "plugin-loading.txt";
@@ -134,8 +153,9 @@ std::chrono::milliseconds PluginLoader::timeout() {
     return std::chrono::seconds(30);
 }
 
-std::shared_ptr<LoadTicket> PluginLoader::request(const juce::PluginDescription& desc, LoadTicket::Finish finish) {
-    auto t = std::make_shared<LoadTicket>(desc, std::move(finish));
+std::shared_ptr<LoadTicket> PluginLoader::request(
+    const dsp::PluginDescriptor& desc, PluginHostBackendRegistry& registry, LoadTicket::Finish finish) {
+    auto t = std::make_shared<LoadTicket>(desc, &registry, std::move(finish));
     active_.push_back(t);
     if (autoloadScope_ > 0 && frozen(idOf(desc))) {
         fail(*t, LoadReason::FrozeNota);
@@ -201,7 +221,10 @@ void PluginLoader::run(std::shared_ptr<WorkerState> state) {
         }
         const auto t0 = Clock::now();
         std::string err;
-        const bool ok = sharedFormatHost().preloadBinary(t->desc, err);
+        bool ok = true;
+        if (t->registry != nullptr) {
+            if (auto backend = t->registry->findForPlugin(t->desc)) { ok = backend->preloadBinary(t->desc, err); }
+        }
         const double secs = secondsSince(t0);
         if (!ok) {
             logLoad(t->desc, "the binary load", secs, "binary preload failed (" + err + "); the main thread will try");
@@ -284,7 +307,7 @@ PluginLoader::Serviced PluginLoader::service() {
     }
 
     const auto now = Clock::now();
-    const std::string currentName = current ? current->desc.name.toStdString() : std::string{};
+    const std::string currentName = current ? current->desc.name : std::string{};
     active_.erase(
         std::remove_if(active_.begin(), active_.end(), [](const std::weak_ptr<LoadTicket>& w) { return w.expired(); }),
         active_.end());
@@ -304,7 +327,7 @@ PluginLoader::Serviced PluginLoader::service() {
             if (t->state_ == LoadState::Loading && t->deadline_ != Clock::time_point{} && now > t->deadline_) {
                 t->state_ = LoadState::NotResponding;
                 t->reason_ = LoadReason::NotResponding;
-                t->reasonArg_ = t->desc.name.toStdString();
+                t->reasonArg_ = t->desc.name;
                 logLoad(t->desc, "the binary load", secondsSince(t->started_), "not responding");
             }
         }
@@ -377,21 +400,30 @@ void PluginLoader::cancel(const std::shared_ptr<LoadTicket>& t) {
 }
 
 void PluginLoader::readLeftoverRecord() {
-    const juce::File froze = guardFile(kFrozeFile);
-    if (froze == juce::File{}) return;
-    juce::StringArray ids;
-    ids.addLines(froze.loadFileAsString());
-    for (const auto& id : ids) {
-        if (id.trim().isNotEmpty()) frozenIds_.insert(id.trim().toStdString());
+    const std::string froze = guardFile(kFrozeFile);
+    if (froze.empty()) return;
+    {
+        std::istringstream iss(core::cfgfile::readFile(froze));
+        std::string line;
+        while (std::getline(iss, line)) {
+            const std::string trimmed = trimAscii(std::move(line));
+            if (!trimmed.empty()) frozenIds_.insert(trimmed);
+        }
     }
-    const juce::File loading = guardFile(kLoadingFile);
-    if (!loading.existsAsFile()) return;
-    juce::StringArray rec;
-    rec.addLines(loading.loadFileAsString());
-    loading.deleteFile();
-    if (rec.isEmpty() || rec[0].trim().isEmpty()) return;
-    setFrozen(rec[0].trim().toStdString(), true);
-    frozenNotice_ = (rec.size() > 1 && rec[1].trim().isNotEmpty() ? rec[1] : rec[0]).trim().toStdString();
+    const std::string loading = guardFile(kLoadingFile);
+    std::error_code ec;
+    if (loading.empty() || !std::filesystem::is_regular_file(loading, ec)) return;
+
+    std::vector<std::string> rec;
+    {
+        std::istringstream iss(core::cfgfile::readFile(loading));
+        std::string line;
+        while (std::getline(iss, line)) rec.push_back(trimAscii(std::move(line)));
+    }
+    std::filesystem::remove(loading, ec);
+    if (rec.empty() || rec[0].empty()) return;
+    setFrozen(rec[0], true);
+    frozenNotice_ = (rec.size() > 1 && !rec[1].empty()) ? rec[1] : rec[0];
     std::fprintf(stderr, "[nota plugin] '%s' was loading when Nota last ended; it won't load on project open\n",
         frozenNotice_.c_str());
 }
@@ -401,23 +433,27 @@ void PluginLoader::setFrozen(const std::string& id, bool on) {
     if (on) frozenIds_.insert(id);
     else
         frozenIds_.erase(id);
-    const juce::File froze = guardFile(kFrozeFile);
-    if (froze == juce::File{}) return;
-    juce::String text;
-    for (const auto& f : frozenIds_) text << juce::String::fromUTF8(f.c_str()) << "\n";
-    froze.replaceWithText(text);
+    const std::string froze = guardFile(kFrozeFile);
+    if (froze.empty()) return;
+    std::string text;
+    for (const auto& f : frozenIds_) {
+        text.append(f);
+        text.push_back('\n');
+    }
+    core::cfgfile::writeFileAtomic(froze, text);
 }
 
 void PluginLoader::beginMainThreadStep(const LoadTicket& t) {
-    const juce::File loading = guardFile(kLoadingFile);
-    if (loading != juce::File{}) {
-        loading.replaceWithText(juce::String::fromUTF8(idOf(t.desc).c_str()) + "\n" + t.desc.name + "\n");
-    }
+    const std::string loading = guardFile(kLoadingFile);
+    if (!loading.empty()) core::cfgfile::writeFileAtomic(loading, idOf(t.desc) + "\n" + t.desc.name + "\n");
 }
 
 void PluginLoader::endMainThreadStep() {
-    const juce::File loading = guardFile(kLoadingFile);
-    if (loading != juce::File{}) loading.deleteFile();
+    const std::string loading = guardFile(kLoadingFile);
+    if (!loading.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(loading, ec);
+    }
 }
 
 std::string PluginLoader::takeFrozenNotice() {

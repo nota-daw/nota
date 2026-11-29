@@ -49,8 +49,15 @@ public readonly record struct StoreProgress(double Fraction, string Message);
 /// searches; callers rescan the catalog after <see cref="InstallAsync"/> / <see cref="Uninstall"/>.</summary>
 public interface IPluginStore
 {
+    /// <summary>Root folder holding Nota's per-format user plug-in folders (e.g. &lt;data&gt;/plugins).</summary>
+    string PluginsRootDir => Path.GetDirectoryName(PluginsDir) ?? PluginsDir;
+
     /// <summary>Folder that holds installed VST3 bundles, one subfolder per plugin id.</summary>
     string PluginsDir { get; }
+
+    /// <summary>Nota's managed plug-in folder for <paramref name="format"/> (e.g.
+    /// <c>plugins/VST3</c>, <c>plugins/VST2</c>), or null when <paramref name="format"/> is invalid.</summary>
+    string? PluginsDirFor(string format);
 
     /// <summary>The registry's plugins (newest version each). Served from the on-disk cache unless
     /// <paramref name="refresh"/> is set or the cache is older than a day; falls back to the cache
@@ -76,3 +83,44 @@ public interface IPluginStore
 public class StoreException(string message, Exception? inner = null) : Exception(message, inner);
 
 public sealed class PluginStoreException(string message, Exception? inner = null) : StoreException(message, inner);
+
+/// <summary>Maintains Nota's per-format user plug-in folders (e.g. &lt;data&gt;/plugins/VST3,
+/// &lt;data&gt;/plugins/VST2) in the catalog across startup and "Restore defaults".</summary>
+public static class PluginStoreScanPaths
+{
+    public static void Ensure(IPluginCatalog catalog, IPluginStore store)
+    {
+        var formats = catalog.Formats.Where(f => f.IsFileBased).Select(f => f.Id).ToList();
+        if (formats.Count == 0) formats.Add("VST3");
+        foreach (var format in formats)
+            EnsureFormatDir(catalog, store, format);
+    }
+
+    public static int RestoreDefaults(IPluginCatalog catalog, IPluginStore store, string format = "VST3")
+    {
+        int added = catalog.RestoreDefaultScanPaths(format);
+        if (store.PluginsDirFor(format) is { } userDir)
+        {
+            CreateDirBestEffort(userDir);
+            int before = catalog.ScanPathCountFor(format);
+            catalog.AddScanPathFor(format, userDir);
+            added += Math.Max(0, catalog.ScanPathCountFor(format) - before);
+        }
+        return added;
+    }
+
+    private static void EnsureFormatDir(IPluginCatalog catalog, IPluginStore store, string format)
+    {
+        if (store.PluginsDirFor(format) is not { } dir) return;
+        if (catalog.IsScanPathRemovedFor(format, dir)) return;
+        CreateDirBestEffort(dir);
+        for (int i = 0, n = catalog.ScanPathCountFor(format); i < n; i++)
+            if (string.Equals(catalog.ScanPathFor(format, i), dir, StringComparison.Ordinal)) return;
+        catalog.AddScanPathFor(format, dir);
+    }
+
+    private static void CreateDirBestEffort(string dir)
+    {
+        try { Directory.CreateDirectory(dir); } catch { /* best-effort */ }
+    }
+}

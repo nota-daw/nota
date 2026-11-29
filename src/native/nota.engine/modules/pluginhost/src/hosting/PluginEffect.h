@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include "hosting/NotaPlayHead.h"
 #include "hosting/PluginCommon.h"
 #include "hosting/PluginEditorWindow.h"
 #include "nota/dsp/Device.h"
@@ -11,9 +10,10 @@
 #include "nota/dsp/rt/AudioSpan.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/dsp/rt/TransportInfo.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
 
-#include <juce_audio_processors/juce_audio_processors.h>
-
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -24,12 +24,12 @@ namespace nota::pluginhost::detail {
 
 class LoadTicket;
 
-class PluginEffect final : public dsp::Device, private juce::AudioProcessorListener {
+class PluginEffect final : public dsp::Device, private IHostedPluginListener {
   public:
-    PluginEffect(std::unique_ptr<juce::AudioPluginInstance> p, double sr, int maxBlock,
+    PluginEffect(std::unique_ptr<IHostedPluginInstance> p, double sr, int32_t maxBlock,
+        std::weak_ptr<dsp::IPluginCatalog> catalog = {}, PluginHostBackendRegistry* registry = nullptr);
+    PluginEffect(const dsp::PluginDescriptor& desc, double sr, int32_t maxBlock, PluginHostBackendRegistry& registry,
         std::weak_ptr<dsp::IPluginCatalog> catalog = {});
-    PluginEffect(
-        const juce::PluginDescription& desc, double sr, int maxBlock, std::weak_ptr<dsp::IPluginCatalog> catalog = {});
     ~PluginEffect() override;
 
     const char* displayName() const override { return name_.empty() ? "Plugin" : name_.c_str(); }
@@ -46,7 +46,7 @@ class PluginEffect final : public dsp::Device, private juce::AudioProcessorListe
 
     void process(float* buf, int32_t frames) override;
     void processPlanar(dsp::PlanarAudioSpan io, int32_t frames) override;
-    void setTransportInfo(const dsp::TransportInfo& ti) override { playHead_.info = ti; }
+    void setTransportInfo(const dsp::TransportInfo& ti) override { transport_ = ti; }
 
     void openEditor() override;
     void closeEditor() override;
@@ -88,11 +88,10 @@ class PluginEffect final : public dsp::Device, private juce::AudioProcessorListe
     std::shared_ptr<dsp::Device> clone() const override;
 
   private:
-    bool attach(std::unique_ptr<juce::AudioPluginInstance> p);
-    void audioProcessorParameterChanged(juce::AudioProcessor*, int index, float) override;
-    void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int index) override;
-    void audioProcessorParameterChangeGestureEnd(juce::AudioProcessor*, int index) override;
-    void audioProcessorChanged(juce::AudioProcessor*, const juce::AudioProcessorListener::ChangeDetails&) override {}
+    bool attach(std::unique_ptr<IHostedPluginInstance> p);
+    void onParameterChanged(int32_t index, float normalizedValue) override;
+    void onGestureBegin(int32_t index) override;
+    void onGestureEnd(int32_t index) override;
 
     template <typename PieceFn>
     void runProcessGate(bool mainInSilent, int32_t frames, const float* sc, int32_t scFrames, PieceFn&& runPiece);
@@ -102,30 +101,31 @@ class PluginEffect final : public dsp::Device, private juce::AudioProcessorListe
         const float*& outL, const float*& outR);
     void refreshGateConfig(double sr) noexcept;
 
-    juce::PluginDescription desc_;
+    dsp::PluginDescriptor desc_;
     std::weak_ptr<dsp::IPluginCatalog> catalog_;
+    PluginHostBackendRegistry* registry_ = nullptr;
     std::vector<uint8_t> pendingState_;
     std::shared_ptr<LoadTicket> load_;
-    std::unique_ptr<juce::AudioPluginInstance> plugin_;
+    std::unique_ptr<IHostedPluginInstance> plugin_;
     double sr_ = 44100.0;
-    int requestedBlock_ = 512;
-    int maxBlock_ = 512;
+    int32_t requestedBlock_ = 512;
+    int32_t maxBlock_ = 512;
     std::string name_;
-    juce::AudioBuffer<float> storage_;
+    std::array<std::vector<float>, kMaxChans> storage_;
+    std::array<float*, kMaxChans> storagePtrs_{};
+    int32_t activeStorageChans_ = 0;
     std::vector<float> spare_;
     bool stereoIn_ = true;
     bool stereoOut_ = true;
-    int chanFloor_ = 0;
+    int32_t chanFloor_ = 0;
     bool hasSidechain_ = false;
-    int scChanOffset_ = -1;
-    int scNumChans_ = 0;
+    int32_t scChanOffset_ = -1;
+    int32_t scNumChans_ = 0;
     std::atomic<int32_t> scTrackId_{-1};
     const float* scBuf_ = nullptr;
     int32_t scFrames_ = 0;
-    juce::MidiBuffer empty_;
     EditorHost editor_;
-    NotaPlayHead playHead_;
-    WorkgroupLink workgroup_;
+    dsp::TransportInfo transport_{};
     dsp::SilenceGate gate_;
     std::atomic<bool> live_{false};
     std::atomic<bool> hasTail_{false};

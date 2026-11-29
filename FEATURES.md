@@ -29,12 +29,12 @@ Contents
 
 - **Multi-output audio interfaces**: every backend opens all of the device's outputs (up
   to 64), so Main and Cue can play on any two pairs.
-- **macOS** (≥ 12.0, arm64 + x86_64): CoreAudio, CoreMIDI, **AU + VST3**
+- **macOS** (≥ 12.0, arm64 + x86_64): CoreAudio, CoreMIDI, **AU + VST3 + VST2**
   hosting. Distributed as a separate `.dmg` for Apple Silicon and for Intel (ad-hoc signed).
 - **Windows** (x64): WASAPI (shared + **exclusive mode** for minimum latency) or **ASIO**
-  (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3** hosting. Distributed as an Inno Setup installer
+  (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2** hosting. Distributed as an Inno Setup installer
   (`Nota-Setup-<version>-x64.exe`; arm64 is also built).
-- **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3** hosting.
+- **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2** hosting.
   Distributed as a portable **AppImage** (`Nota-<version>-<arch>`) that runs on any distro
   with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+). On **NixOS** (or any
   Linux with Nix) `nix run github:nota-daw/nota` builds and runs a Nix package from the
@@ -1413,7 +1413,7 @@ audio effects after it keep running and keep their settings; saved with the proj
 
 ## Plugin hosting
 
-- **AU** (macOS) and **VST3** (all platforms) — instruments and effects.
+- **AU** (macOS), **VST3**, and **VST2** (all platforms) — instruments and effects.
 - **Loading in the background**: an inserted plugin (and every plugin in a project being
   opened, a preset or a copy) is in the chain at once — an effect passes audio through, an
   instrument is silent — while its binary loads off the UI thread, so a plugin that hangs while
@@ -1421,12 +1421,14 @@ audio effects after it keep running and keep their settings; saved with the proj
   one that couldn't load keeps its saved settings and offers **Try again**. A plugin Nota stopped
   while loading is named at the next start and comes up as "couldn't load" in projects until
   tried again.
-- **Scanning** and a catalogue of installed plugins (a separate `nota-scanworker`), scan
-  paths in Preferences — the system's standard VST3 folders listed as removable `Default`
-  entries, with **Restore defaults** — and Rescan. Four plugins load at a time, each with a time limit
-  (a stuck one is retried alone, then skipped); progress shows as "312 of 1,000"; results
-  are saved as the scan goes; plugins that failed are skipped until they change or a Rescan;
-  each scan writes `logs/plugin-scan.log`.
+- **Scanning** and a catalogue of installed plugins (a separate `nota-scanworker`), per-format
+  scan paths in Settings — the system's standard VST3 and VST2 folders (including `VST_PATH`
+  for VST2) plus Nota's `<data>/plugins/VST3` and `<data>/plugins/VST2` folders listed as
+  removable `Default` entries, with **Restore defaults** — and Rescan.
+  Removing a default folder stops scanning it and prunes its plug-ins on rescan. Four plugins
+  load at a time, each with a time limit (a stuck one is retried alone, then skipped); progress
+  shows as "312 of 1,000"; results are saved as the scan goes; plugins that failed are skipped
+  until they change or a Rescan; each scan writes `logs/plugin-scan.log`.
 - **Downloads** (Settings → Downloads, formerly Get Plug-ins) — open-source VST3 plugins
   from the [Nota plugin registry](https://github.com/nota-daw/nota-plugins-registry)
   (Surge XT, Dexed, Dragonfly Reverb, CHOW Tape Model, Stochas …), installed, updated and
@@ -1454,9 +1456,10 @@ audio effects after it keep running and keep their settings; saved with the proj
   window that opens on top and focused, and closes when the device is removed). Adding a
   plug-in by hand opens its window straight away (Preferences → Plug-ins → Open plug-in
   window on insert, on by default); loading a project, undo and paste don't.
-- **Multi-core rendering**: independent VST3 instrument and effect tracks render in
-  parallel on the engine's worker threads, keeping half of each buffer free for playing;
-  other formats, plug-ins inside racks and armed tracks render on the audio thread.
+- **Multi-core rendering**: independent VST3 and VST2 instrument and effect tracks (plus
+  vetted macOS AU plug-ins) render in parallel on the engine's worker threads, keeping half of
+  each buffer free for playing; plug-ins inside racks and armed tracks render on the audio
+  thread.
 - **State save and restore** in the project, and **bypass**.
 - **PDC** — plugin delay compensation (including a toggle in the Audio Effect Rack).
 - **Transport sync** — plugins receive tempo, position, play state and loop boundaries
@@ -1492,7 +1495,7 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **A compact index**: single-line rows, sectioned into **Built-in** and **Plug-ins** with
   counts, so it is clear where Nota's own devices end and the scanned plug-ins begin. Built-in devices show their short name ("Aurora" — search still matches
   "Nota Aurora"), and the device type sits at the right edge as a quiet tag (a plug-in's
-  tag names its format and vendor, which tells the AU and VST3 builds of one plug-in
+  tag names its format and vendor, which tells the AU, VST3 and VST2 builds of one plug-in
   apart). The name always wins the room: the tag gives way rather than truncating it.
 - **Factory presets in folders**: a built-in device expands into category folders — Pads /
   Bass / Leads / Keys & Plucks … for instruments, Vocals / Drums / Mix & Bus / Mastering /
@@ -1612,7 +1615,7 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Command palette (⌘⇧P / Ctrl+Shift+P)** — one search field for everything, from any
   window and any focus (a text field included): every menu and view command (with its
   shortcut), every track including returns and the master, built-in devices, scanned
-  VST3 / AU plug-ins (vendor and format shown), factory and user presets, drum kits, and —
+  VST3 / VST2 / AU plug-ins (vendor and format shown), factory and user presets, drum kits, and —
   when opened from Modular — Modular nodes (LFO, Envelope Follower, MIDI → CV, ADSR, Macro,
   Math, Scope). The chosen item goes **where the palette was opened**: in Devices next to the
   selected card, in Modular onto the shown track (a node unconnected, at the pointer or the
@@ -1785,8 +1788,9 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Gamepads** (macOS): enable gamepad input (notes and mapped controls); the controller
   list updates on hot-plug, with a live activity indicator beside each pad that names the
   note played or the control driven.
-- **Plug-ins**: scan paths (the OS-standard VST3 folders as `Default` entries, **Restore
-  defaults**), Rescan, **Open plug-in window on insert**.
+- **Plug-ins**: format switcher (**VST3** / **VST2**) with per-format scan paths (the
+  OS-standard folders as `Default` entries, **Restore defaults**), Rescan, **Open plug-in
+  window on insert**.
 - **Updates**: automatic update checks on/off, the last check and **Check now**.
 - **Downloads**: Plug-ins, Sample Packs and AI Models (see [Plugin hosting](#plugin-hosting)).
 - **Library**: **Sample folders** — the list the browser's Files tab shows (Add folder…,
@@ -1912,8 +1916,8 @@ Coverage:
 - **Sidechain**: `list_sidechain_sources` (tracks with their pads / chains / voices and the free
   routes), `set_device_sidechain` / `get_device_sidechain` with a `sourcePart`, and Nota
   Flux's React with `set_instrument_sidechain` / `get_instrument_sidechain`.
-- **Plugins**: list the AU/VST3 catalogue, look up by id, add as an instrument or insert
-  effect, open and close the editor, read and write parameters and state.
+- **Plugins**: list the AU/VST3/VST2 catalogue, look up by id, add as an instrument or
+  insert effect, open and close the editor, read and write parameters and state.
 - **Presets**: factory (list, apply to a new track or in place) and user (list, apply,
   save); `read_preset_state` reads a device's loaded preset and whether it has changed.
 - **Audio Effect Rack**: snapshot, Parallel/Series/Select mode, dry/wet, volume,

@@ -27,7 +27,9 @@ ScopedEditorKeyMonitor installEditorKeyMonitor(void* nsViewHandle, EditorKeyCall
 bool captureEditorImage(void* nsViewHandle, int bx, int by, int bw, int bh, int shortSide, int longSide,
     std::vector<uint8_t>& outBgraPremul, int& outWidth, int& outHeight);
 
-bool preloadVst3Bundle(const std::string& utf8Path, bool isDir, std::string& error);
+void* createPluginContainerNsView(int32_t width, int32_t height);
+void releasePluginContainerNsView(void* nsViewHandle);
+
 bool preloadAudioUnitComponent(const std::string& componentId, std::string& error);
 
 } // namespace nota::pluginhost::detail::mac

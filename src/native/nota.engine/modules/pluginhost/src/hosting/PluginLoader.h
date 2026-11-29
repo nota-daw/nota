@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// PluginLoader — background binary preloader + freeze guard so plugin loads never block the UI.
+// PluginLoader — background binary preloader + freeze guard so plug-in loads never block the UI.
 
 #pragma once
 
-#include <juce_audio_processors/juce_audio_processors.h>
+#include "nota/dsp/PluginContracts.h"
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <chrono>
 #include <cstdint>
@@ -51,13 +52,15 @@ class LoadTicket {
   public:
     using Finish = std::function<bool(std::string& error)>;
 
-    LoadTicket(const juce::PluginDescription& d, Finish f) : desc(d), finish(std::move(f)) {}
+    LoadTicket(dsp::PluginDescriptor d, PluginHostBackendRegistry* reg, Finish f)
+        : desc(std::move(d)), registry(reg), finish(std::move(f)) {}
 
     LoadState state() const { return state_; }
     LoadReason reason() const { return reason_; }
     const std::string& reasonArg() const { return reasonArg_; }
 
-    const juce::PluginDescription desc;
+    const dsp::PluginDescriptor desc;
+    PluginHostBackendRegistry* const registry;
 
   private:
     friend class PluginLoader;
@@ -79,7 +82,8 @@ class PluginLoader {
   public:
     static PluginLoader& instance();
 
-    std::shared_ptr<LoadTicket> request(const juce::PluginDescription& desc, LoadTicket::Finish finish);
+    std::shared_ptr<LoadTicket> request(
+        const dsp::PluginDescriptor& desc, PluginHostBackendRegistry& registry, LoadTicket::Finish finish);
 
     struct Serviced {
         int32_t changed = 0;
@@ -101,25 +105,24 @@ class PluginLoader {
 
     PluginLoader();
     ~PluginLoader();
-    static void run(std::shared_ptr<WorkerState> state);
+
     void enqueue(const std::shared_ptr<LoadTicket>& t);
     void fail(LoadTicket& t, LoadReason reason, std::string arg = {});
-    void finishOne(const std::shared_ptr<LoadTicket>& t, Serviced& s);
     std::vector<std::shared_ptr<LoadTicket>> poisonLocked();
-
+    void finishOne(const std::shared_ptr<LoadTicket>& t, Serviced& s);
+    bool frozen(const std::string& id) const { return frozenIds_.count(id) != 0; }
     void readLeftoverRecord();
-    bool frozen(const std::string& id) const { return frozenIds_.count(id) > 0; }
     void setFrozen(const std::string& id, bool on);
     void beginMainThreadStep(const LoadTicket& t);
     void endMainThreadStep();
+    static void run(std::shared_ptr<WorkerState> state);
 
-    std::vector<std::weak_ptr<LoadTicket>> active_;
     std::shared_ptr<WorkerState> state_;
-
-    int autoloadScope_ = 0;
-    std::set<std::string> frozenIds_;
-    std::string frozenNotice_;
     std::thread thread_;
+    std::vector<std::weak_ptr<LoadTicket>> active_;
+    std::set<std::string> frozenIds_;
+    int autoloadScope_ = 0;
+    std::string frozenNotice_;
 };
 
 } // namespace nota::pluginhost::detail

@@ -8,6 +8,7 @@
 #include "nota/pluginscanner/wire/ScanWireCodec.h"
 
 #include "nota/core/ConfigFile.h"
+#include "nota/core/Utf8Path.h"
 
 #include <chrono>
 #include <cstdint>
@@ -226,8 +227,8 @@ void testCatalogMigrationMissingCleanupAndScanPaths() {
 
     // Backfill default scan paths from mock CLAP backend.
     catalog->loadScanPathsOnce();
-    NOTA_CHECK(catalog->scanPathCount() == 1);
-    NOTA_CHECK(catalog->scanPathAt(0) == tmp.string());
+    NOTA_CHECK(catalog->scanPathCountFor("CLAP") == 1);
+    NOTA_CHECK(catalog->scanPathAtFor("CLAP", 0) == tmp.string());
 
     // Simulate bundle deletion on disk for the mock backend and run backend-agnostic cleanup.
     mockClap->setExisting({});
@@ -258,10 +259,13 @@ void testBuiltinFormatRegistrationAndScannerState() {
     nota::pluginscanner::registerBuiltinFormatBackends();
     const auto formats = nota::pluginscanner::PluginFormatRegistry::instance().listFormats();
     bool hasVst3 = false;
+    bool hasVst2 = false;
     for (const auto& f : formats) {
-        if (f.id == "VST3" && f.kind == nota::dsp::PluginFormatKind::Vst3) hasVst3 = true;
+        if (f.id == "VST3" && f.kind == nota::dsp::PluginFormatKind::Vst3 && f.isFileBased) hasVst3 = true;
+        if (f.id == "VST2" && f.kind == nota::dsp::PluginFormatKind::Vst2 && f.isFileBased) hasVst2 = true;
     }
     NOTA_CHECK(hasVst3);
+    NOTA_CHECK(hasVst2);
 
     const auto tmp = makeTempDir("nota-test-pluginscanner-state");
     nota::pluginscanner::PluginFormatRegistry emptyReg;
@@ -273,6 +277,135 @@ void testBuiltinFormatRegistrationAndScannerState() {
     std::filesystem::remove_all(tmp);
 }
 
+void testPerFormatScanPathIsolationAndRemovedExclusion() {
+    const auto tmp = makeTempDir("nota-test-pluginscanner-isolation");
+    nota::pluginscanner::registerBuiltinFormatBackends();
+    auto cat = nota::pluginscanner::createCatalog(&nota::pluginscanner::PluginFormatRegistry::instance(), tmp.string());
+
+    const std::string customVst3 = (tmp / "custom-vst3").string();
+    const std::string customVst2 = (tmp / "custom-vst2").string();
+    std::filesystem::create_directories(customVst3);
+    std::filesystem::create_directories(customVst2);
+
+    cat->loadScanPathsOnce();
+    const int32_t vst3Before = cat->scanPathCountFor("VST3");
+    const int32_t vst2Before = cat->scanPathCountFor("VST2");
+
+    NOTA_CHECK(cat->addScanPathFor("VST2", customVst2));
+    NOTA_CHECK(cat->scanPathCountFor("VST2") == vst2Before + 1);
+    NOTA_CHECK(cat->scanPathCountFor("VST3") == vst3Before); // VST3 untouched
+    NOTA_CHECK(std::filesystem::exists(tmp / "scanpaths-vst2.txt"));
+
+    NOTA_CHECK(cat->addScanPathFor("VST3", customVst3));
+    NOTA_CHECK(cat->scanPathCountFor("VST3") == vst3Before + 1);
+    NOTA_CHECK(std::filesystem::exists(tmp / "scanpaths.txt"));
+
+    // Verify removed defaults are NOT discovered by JUCE VST3 backend (bug fix).
+    if (vst3Before > 0) {
+        const std::string def0 = cat->scanPathAtFor("VST3", 0);
+        NOTA_CHECK(cat->removeScanPathFor("VST3", 0));
+        NOTA_CHECK(cat->isScanPathRemovedFor("VST3", def0));
+        NOTA_CHECK(!cat->isScanPathRemovedFor("VST2", def0));
+        const auto vst3Backend = nota::pluginscanner::PluginFormatRegistry::instance().find("VST3");
+        NOTA_CHECK(vst3Backend != nullptr);
+        const auto candidates = vst3Backend->discoverCandidates(cat->scanPathsFor("VST3"), {});
+        for (const auto& c : candidates) { NOTA_CHECK(c.rfind(def0, 0) != 0); }
+        NOTA_CHECK(cat->restoreDefaultScanPaths("VST3") == 1);
+    }
+
+#if defined(NOTA_TEST_VST2_PROBE_DIR) && defined(NOTA_TEST_SCANWORKER)
+    const std::filesystem::path probeDir(NOTA_TEST_VST2_PROBE_DIR);
+    if (std::filesystem::exists(probeDir) && std::filesystem::exists(NOTA_TEST_SCANWORKER)) {
+        auto scanCat =
+            nota::pluginscanner::createCatalog(&nota::pluginscanner::PluginFormatRegistry::instance(), tmp.string());
+        auto scanner = nota::pluginscanner::createScanner(
+            scanCat, &nota::pluginscanner::PluginFormatRegistry::instance(), NOTA_TEST_SCANWORKER);
+        const int32_t found = scanner->scanDirectory(probeDir.string());
+        NOTA_CHECK(found >= 1);
+        nota::dsp::PluginDescriptor d;
+        bool foundProbe = false;
+        for (int32_t i = 0; i < scanCat->count(); ++i) {
+            if (scanCat->descriptorAt(i, d) && d.formatName == "VST2" && d.name == "Nota VST2 Probe") {
+                foundProbe = true;
+                NOTA_CHECK(d.format == nota::dsp::PluginFormatKind::Vst2);
+                NOTA_CHECK(d.isInstrument);
+                NOTA_CHECK(!d.identifier.empty());
+                break;
+            }
+        }
+        NOTA_CHECK(foundProbe);
+    }
+#endif
+
+#if defined(NOTA_TEST_VST2_PROBE_DIR)
+    {
+        const auto probeSrcDir = nota::core::utf8ToPath(NOTA_TEST_VST2_PROBE_DIR);
+        std::filesystem::path probeSrc;
+        std::error_code ec;
+        if (std::filesystem::is_directory(probeSrcDir, ec)) {
+            for (const auto& entry : std::filesystem::directory_iterator(probeSrcDir, ec)) {
+                const auto ext = nota::core::pathToUtf8(entry.path().extension());
+                if (ext == ".vst" || ext == ".dll" || ext == ".so") {
+                    probeSrc = entry.path();
+                    break;
+                }
+            }
+        }
+        if (!probeSrc.empty()) {
+            const auto utf8Dir = tmp / nota::core::utf8ToPath("VST2_Café_żółć");
+            std::filesystem::create_directories(utf8Dir, ec);
+            const auto utf8Plugin =
+                utf8Dir / nota::core::utf8ToPath("Nota_Café_żółć" + nota::core::pathToUtf8(probeSrc.extension()));
+            std::filesystem::copy(probeSrc, utf8Plugin,
+                std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
+            NOTA_CHECK(!ec);
+
+            auto vst2 = nota::pluginscanner::PluginFormatRegistry::instance().find("VST2");
+            NOTA_CHECK(vst2 != nullptr);
+            if (vst2) {
+                const auto found = vst2->discoverCandidates({nota::core::pathToUtf8(utf8Dir)}, "");
+                NOTA_CHECK(found.size() == 1);
+                if (!found.empty()) {
+                    NOTA_CHECK(vst2->candidateExists(found[0]));
+                    const auto mtime = std::filesystem::last_write_time(utf8Plugin, ec);
+                    NOTA_CHECK(!ec);
+                    const int64_t expectedTs = static_cast<int64_t>(
+                        std::chrono::duration_cast<std::chrono::milliseconds>(mtime.time_since_epoch()).count());
+                    const int64_t actualTs = vst2->candidateTimestampMs(found[0]);
+                    NOTA_CHECK(actualTs != 0);
+                    NOTA_CHECK(actualTs == expectedTs);
+                    NOTA_CHECK(vst2->candidateDisplayName(found[0]) == "Nota_Café_żółć");
+                    std::vector<nota::dsp::PluginDescriptor> descs;
+                    NOTA_CHECK(vst2->probeInWorker(found[0], descs));
+                    NOTA_CHECK(!descs.empty());
+                    if (!descs.empty()) {
+                        NOTA_CHECK(descs[0].fileOrIdentifier == found[0]);
+
+                        const auto utf8Cfg = tmp / nota::core::utf8ToPath("cfg_Café_żółć");
+                        std::filesystem::create_directories(utf8Cfg, ec);
+                        auto utf8Cat = nota::pluginscanner::createCatalog(
+                            &nota::pluginscanner::PluginFormatRegistry::instance(), nota::core::pathToUtf8(utf8Cfg));
+                        utf8Cat->addDescriptor(descs[0]);
+                        utf8Cat->save();
+                        NOTA_CHECK(std::filesystem::exists(utf8Cfg / "plugins.xml", ec));
+
+                        auto reloadedUtf8Cat = nota::pluginscanner::createCatalog(
+                            &nota::pluginscanner::PluginFormatRegistry::instance(), nota::core::pathToUtf8(utf8Cfg));
+                        reloadedUtf8Cat->loadOnce();
+                        NOTA_CHECK(reloadedUtf8Cat->count() == 1);
+                        nota::dsp::PluginDescriptor reloadedDesc;
+                        NOTA_CHECK(reloadedUtf8Cat->descriptorAt(0, reloadedDesc));
+                        NOTA_CHECK(reloadedDesc.fileOrIdentifier == found[0]);
+                    }
+                }
+            }
+        }
+    }
+#endif
+
+    std::filesystem::remove_all(tmp);
+}
+
 } // namespace
 
 int main() {
@@ -280,5 +413,6 @@ int main() {
     testScanWireCodecRoundTripAndNoisyOutput();
     testCatalogMigrationMissingCleanupAndScanPaths();
     testBuiltinFormatRegistrationAndScannerState();
+    testPerFormatScanPathIsolationAndRemovedExclusion();
     return 0;
 }

@@ -7,70 +7,71 @@
 #include "hosting/PluginLoader.h"
 #include "nota/dsp/Device.h"
 #include "nota/dsp/EditorPreview.h"
-#include "nota/dsp/rt/SilenceGate.h"
-#include "nota/dsp/rt/AudioSpan.h"
 #include "nota/dsp/PluginContracts.h"
+#include "nota/dsp/rt/AudioSpan.h"
+#include "nota/dsp/rt/SilenceGate.h"
 #include "nota/math/FastMath.h"
 #include "nota/math/StereoOps.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <algorithm>
-#include <string>
-#include <memory>
-#include <cstdint>
-#include <cstddef>
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace nota::pluginhost::detail {
 
-PluginEffect::PluginEffect(
-    std::unique_ptr<juce::AudioPluginInstance> p, double sr, int maxBlock, std::weak_ptr<dsp::IPluginCatalog> catalog)
-    : catalog_(std::move(catalog)) {
-    empty_.ensureSize(256);
+PluginEffect::PluginEffect(std::unique_ptr<IHostedPluginInstance> p, double sr, int32_t maxBlock,
+    std::weak_ptr<dsp::IPluginCatalog> catalog, PluginHostBackendRegistry* registry)
+    : catalog_(std::move(catalog)), registry_(registry != nullptr ? registry : &PluginHostBackendRegistry::instance()) {
     editor_.onPreview = [this](
                             std::vector<uint8_t> jpeg) { setEditorPreview(dsp::EditorPreview::make(std::move(jpeg))); };
     editor_.onOpenChanged = [this](bool open) { gate_.setHoldAwake(open); };
     sr_ = sr;
     requestedBlock_ = maxBlock;
-    maxBlock_ = juce::jmin(maxBlock, kPluginMaxBlock);
+    maxBlock_ = std::min(maxBlock, kPluginMaxBlock);
     if (p) attach(std::move(p));
 }
 
-PluginEffect::PluginEffect(
-    const juce::PluginDescription& desc, double sr, int maxBlock, std::weak_ptr<dsp::IPluginCatalog> catalog)
-    : desc_(desc), catalog_(std::move(catalog)) {
-    empty_.ensureSize(256);
+PluginEffect::PluginEffect(const dsp::PluginDescriptor& desc, double sr, int32_t maxBlock,
+    PluginHostBackendRegistry& registry, std::weak_ptr<dsp::IPluginCatalog> catalog)
+    : desc_(desc), catalog_(std::move(catalog)), registry_(&registry) {
     editor_.onPreview = [this](
                             std::vector<uint8_t> jpeg) { setEditorPreview(dsp::EditorPreview::make(std::move(jpeg))); };
     editor_.onOpenChanged = [this](bool open) { gate_.setHoldAwake(open); };
-    name_ = desc.name.toStdString();
+    name_ = desc.name;
     sr_ = sr;
     requestedBlock_ = maxBlock;
-    maxBlock_ = juce::jmin(maxBlock, kPluginMaxBlock);
-    load_ = PluginLoader::instance().request(desc_, [this](std::string& error) {
-        auto inst = createPluginInstance(desc_, sr_, juce::jmin(requestedBlock_, kPluginMaxBlock), &error);
+    maxBlock_ = std::min(maxBlock, kPluginMaxBlock);
+    load_ = PluginLoader::instance().request(desc_, *registry_, [this](std::string& error) {
+        auto inst =
+            createHostedPluginInstance(*registry_, desc_, sr_, std::min(requestedBlock_, kPluginMaxBlock), &error);
         return inst != nullptr && attach(std::move(inst));
     });
 }
 
 PluginEffect::~PluginEffect() {
     if (load_) PluginLoader::instance().cancel(load_);
-    if (plugin_) plugin_->removeListener(this);
+    if (plugin_) plugin_->setListener(nullptr);
 }
 
-bool PluginEffect::attach(std::unique_ptr<juce::AudioPluginInstance> p) {
+bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
     if (!p || plugin_) return false;
     plugin_ = std::move(p);
-    name_ = plugin_->getName().toStdString();
+    name_ = plugin_->name();
     setSampleRate(sr_, requestedBlock_);
     if (!pendingState_.empty()) {
-        writeState(plugin_.get(), pendingState_.data(), static_cast<int32_t>(pendingState_.size()));
+        plugin_->setState(pendingState_.data(), static_cast<int32_t>(pendingState_.size()));
         std::vector<uint8_t>().swap(pendingState_);
         refreshGateConfig(sr_);
     }
-    plugin_->addListener(this);
-    parallelRender_.store(isParallelRenderSafe(plugin_.get()), std::memory_order_relaxed);
+    plugin_->setListener(this);
+    parallelRender_.store(plugin_->isParallelRenderSafe(), std::memory_order_relaxed);
     live_.store(true, std::memory_order_release);
     return true;
 }
@@ -94,56 +95,37 @@ void PluginEffect::pluginLoadAction(int32_t action) {
 void PluginEffect::setSampleRate(double sr, int32_t maxBlock) {
     sr_ = sr;
     requestedBlock_ = maxBlock;
-    maxBlock_ = juce::jmin(maxBlock, kPluginMaxBlock);
+    maxBlock_ = std::min(maxBlock, kPluginMaxBlock);
     if (!plugin_) return;
-    hasSidechain_ = false;
-    scChanOffset_ = -1;
-    scNumChans_ = 0;
-    if (plugin_->getBusCount(true) >= 2) {
-        auto layout = plugin_->getBusesLayout();
-        if (plugin_->getBusCount(true) > 0) layout.inputBuses.getReference(0) = juce::AudioChannelSet::stereo();
-        if (plugin_->getBusCount(false) > 0) layout.outputBuses.getReference(0) = juce::AudioChannelSet::stereo();
-        layout.inputBuses.getReference(1) = juce::AudioChannelSet::stereo();
-        if (plugin_->setBusesLayout(layout)) {
-            hasSidechain_ = true;
-        } else {
-            layout.inputBuses.getReference(1) = juce::AudioChannelSet::mono();
-            if (plugin_->setBusesLayout(layout)) hasSidechain_ = true;
-        }
+
+    plugin_->configureBuses(true);
+    plugin_->prepare(sr, maxBlock_);
+    hasSidechain_ = plugin_->hasSidechain();
+    scChanOffset_ = plugin_->sidechainChannelOffset();
+    scNumChans_ = plugin_->sidechainChannelCount();
+
+    activeStorageChans_ =
+        std::clamp(std::max({2, plugin_->totalInputChannelCount(), plugin_->totalOutputChannelCount()}), 2, kMaxChans);
+    for (int32_t c = 0; c < activeStorageChans_; ++c) {
+        storage_[static_cast<size_t>(c)].assign(static_cast<size_t>(maxBlock_), 0.0f);
+        storagePtrs_[static_cast<size_t>(c)] = storage_[static_cast<size_t>(c)].data();
     }
-    if (!hasSidechain_) {
-        if (plugin_->getBusCount(true) > 0) plugin_->setChannelLayoutOfBus(true, 0, juce::AudioChannelSet::stereo());
-        if (plugin_->getBusCount(false) > 0) plugin_->setChannelLayoutOfBus(false, 0, juce::AudioChannelSet::stereo());
-    }
-    enableEveryBus(*plugin_);
-    logBuses(*plugin_);
-    plugin_->setRateAndBufferSizeDetails(sr, maxBlock_);
-    plugin_->prepareToPlay(sr, maxBlock_);
-    const int chans =
-        juce::jmax(2, juce::jmax(plugin_->getTotalNumInputChannels(), plugin_->getTotalNumOutputChannels()));
-    storage_.setSize(chans, maxBlock_);
-    stereoIn_ = plugin_->getBusCount(true) > 0 && plugin_->getChannelCountOfBus(true, 0) > 1;
-    stereoOut_ = plugin_->getBusCount(false) > 0 && plugin_->getChannelCountOfBus(false, 0) > 1;
+    stereoIn_ = plugin_->mainInputChannelCount() > 1;
+    stereoOut_ = plugin_->mainOutputChannelCount() > 1;
     spare_.assign(static_cast<size_t>(maxBlock_), 0.0f);
-    chanFloor_ = minProcessChannels(*plugin_);
-    if (hasSidechain_ && plugin_->getBus(true, 1) != nullptr) {
-        scChanOffset_ = plugin_->getChannelIndexInProcessBlockBuffer(true, 1, 0);
-        scNumChans_ = plugin_->getBus(true, 1)->getNumberOfChannels();
-    }
-    plugin_->setPlayHead(&playHead_);
-    workgroup_.bind(*plugin_);
+    chanFloor_ = plugin_->minProcessChannels(kNoAllocChans);
     refreshGateConfig(sr);
 }
 
 void PluginEffect::refreshGateConfig(double sr) noexcept {
-    const double tailSec = plugin_ ? plugin_->getTailLengthSeconds() : 0.0;
+    const double tailSec = plugin_ ? plugin_->tailSeconds() : 0.0;
     hasTail_.store(plugin_ != nullptr && tailSec > 0.0, std::memory_order_relaxed);
     gate_.prepare(sr);
     gate_.setPluginTailSeconds(tailSec);
 }
 
 int32_t PluginEffect::latencySamples() const {
-    return live_.load(std::memory_order_acquire) ? plugin_->getLatencySamples() : 0;
+    return live_.load(std::memory_order_acquire) ? plugin_->latencySamples() : 0;
 }
 
 template <typename PieceFn>
@@ -157,14 +139,14 @@ void PluginEffect::runProcessGate(
     if (skip && mainInSilent && !scInActive) return;
 
     bool outputSilent = true;
-    const double sr = plugin_->getSampleRate();
+    const double sr = plugin_->sampleRate();
     for (int32_t off = 0; off < frames;) {
-        const int32_t n = juce::jmin(frames - off, maxBlock_);
+        const int32_t n = std::min(frames - off, maxBlock_);
         if (!runPiece(off, n, sc != nullptr ? sc + static_cast<size_t>(off) * 2u : nullptr, scFrames - off)) {
             outputSilent = false;
         }
         off += n;
-        if (off < frames) advanceTransport(playHead_.info, n, sr);
+        if (off < frames) advanceTransport(transport_, n, sr);
     }
     gate_.observe(!mainInSilent || scInActive || !outputSilent, frames, gateEpoch);
 }
@@ -200,36 +182,35 @@ void PluginEffect::processPlanar(dsp::PlanarAudioSpan io, int32_t frames) {
 
 void PluginEffect::invokePluginBlock(int32_t frames, const float* scBuf, int32_t scFrames, float* (&ptrs)[kMaxChans],
     const float*& outL, const float*& outR) {
-    const int nc = juce::jmin(storage_.getNumChannels(), kMaxChans);
     if (hasSidechain_ && scBuf != nullptr && scFrames >= frames && scChanOffset_ >= 0) {
         const float scGain = math::dbToLin(sidechainGainDb());
-        if (scNumChans_ >= 2 && scChanOffset_ + 1 < nc) {
-            float* sl = storage_.getWritePointer(scChanOffset_);
-            float* sr = storage_.getWritePointer(scChanOffset_ + 1);
-            for (int i = 0; i < frames; ++i) {
+        if (scNumChans_ >= 2 && scChanOffset_ + 1 < activeStorageChans_) {
+            float* sl = storage_[static_cast<size_t>(scChanOffset_)].data();
+            float* sr = storage_[static_cast<size_t>(scChanOffset_ + 1)].data();
+            for (int32_t i = 0; i < frames; ++i) {
                 sl[i] = scBuf[i * 2] * scGain;
                 sr[i] = scBuf[i * 2 + 1] * scGain;
             }
-        } else if (scNumChans_ == 1 && scChanOffset_ < nc) {
-            float* sm = storage_.getWritePointer(scChanOffset_);
-            for (int i = 0; i < frames; ++i) sm[i] = 0.5f * (scBuf[i * 2] + scBuf[i * 2 + 1]) * scGain;
+        } else if (scNumChans_ == 1 && scChanOffset_ < activeStorageChans_) {
+            float* sm = storage_[static_cast<size_t>(scChanOffset_)].data();
+            for (int32_t i = 0; i < frames; ++i) sm[i] = 0.5f * (scBuf[i * 2] + scBuf[i * 2 + 1]) * scGain;
         }
     }
 
-    juce::AudioBuffer<float> block(
-        ptrs, pluginChannelPtrs(*plugin_, storage_, spare_.data(), frames, chanFloor_, ptrs), frames);
-    empty_.clear();
-    workgroup_.update();
-    plugin_->processBlock(block, empty_);
+    const int32_t totalChans = pluginChannelPtrs(plugin_->totalInputChannelCount(), plugin_->totalOutputChannelCount(),
+        storagePtrs_.data(), activeStorageChans_, spare_.data(), frames, chanFloor_, ptrs);
+    plugin_->process(ptrs, totalChans, frames, nullptr, 0, &transport_);
 
-    outL = block.getReadPointer(0);
-    outR = stereoOut_ ? block.getReadPointer(1) : outL;
+    outL = totalChans > 0 ? ptrs[0] : spare_.data();
+    outR = (stereoOut_ && totalChans > 1) ? ptrs[1] : outL;
 }
 
 bool PluginEffect::processPiece(float* buf, int32_t frames, const float* scBuf, int32_t scFrames) {
-    storage_.clear(0, frames);
-    float* l = storage_.getWritePointer(0);
-    float* r = stereoIn_ ? storage_.getWritePointer(1) : spare_.data();
+    for (int32_t c = 0; c < activeStorageChans_; ++c) {
+        std::fill_n(storage_[static_cast<size_t>(c)].data(), frames, 0.0f);
+    }
+    float* l = storage_[0].data();
+    float* r = stereoIn_ ? storage_[1].data() : spare_.data();
     math::deinterleave(l, r, buf, frames);
 
     float* ptrs[kMaxChans];
@@ -241,11 +222,13 @@ bool PluginEffect::processPiece(float* buf, int32_t frames, const float* scBuf, 
 }
 
 bool PluginEffect::processPlanarPiece(float* dstL, float* dstR, int32_t frames, const float* scBuf, int32_t scFrames) {
-    storage_.clear(0, frames);
-    float* l = storage_.getWritePointer(0);
+    for (int32_t c = 0; c < activeStorageChans_; ++c) {
+        std::fill_n(storage_[static_cast<size_t>(c)].data(), frames, 0.0f);
+    }
+    float* l = storage_[0].data();
     std::copy_n(dstL, frames, l);
     if (stereoIn_) {
-        float* r = storage_.getWritePointer(1);
+        float* r = storage_[1].data();
         std::copy_n(dstR, frames, r);
     }
 
@@ -267,13 +250,13 @@ void PluginEffect::closeEditor() {
 }
 
 std::vector<uint8_t> PluginEffect::getState() const {
-    return plugin_ ? readState(plugin_.get()) : pendingState_;
+    return plugin_ ? plugin_->getState() : pendingState_;
 }
 
 void PluginEffect::setState(const uint8_t* data, int32_t size) {
     if (plugin_) {
-        writeState(plugin_.get(), data, size);
-        const double sr = plugin_->getSampleRate() > 0 ? plugin_->getSampleRate() : sr_;
+        plugin_->setState(data, size);
+        const double sr = plugin_->sampleRate() > 0.0 ? plugin_->sampleRate() : sr_;
         refreshGateConfig(sr);
     } else if (data != nullptr && size > 0) {
         pendingState_.assign(data, data + size);
@@ -281,36 +264,36 @@ void PluginEffect::setState(const uint8_t* data, int32_t size) {
 }
 
 std::string PluginEffect::pluginIdentifier() const {
-    if (plugin_) return plugin_->getPluginDescription().createIdentifierString().toStdString();
-    return desc_.name.isNotEmpty() ? desc_.createIdentifierString().toStdString() : std::string{};
+    if (plugin_) return plugin_->identifier();
+    return desc_.identifier;
 }
 
 int32_t PluginEffect::pluginParamCount() const {
-    return live_.load(std::memory_order_acquire) ? paramCountImpl(plugin_.get()) : 0;
+    return live_.load(std::memory_order_acquire) ? plugin_->paramCount() : 0;
 }
 std::string PluginEffect::pluginParamId(int32_t i) const {
-    return paramIdImpl(plugin_.get(), i);
+    return plugin_ ? plugin_->paramId(i) : std::string{};
 }
 std::string PluginEffect::pluginParamName(int32_t i) const {
-    return paramNameImpl(plugin_.get(), i);
+    return plugin_ ? plugin_->paramName(i) : std::string{};
 }
 std::string PluginEffect::pluginParamText(int32_t i) const {
-    return paramTextImpl(plugin_.get(), i);
+    return plugin_ ? plugin_->paramText(i) : std::string{};
 }
 float PluginEffect::pluginParamDefault(int32_t i) const {
-    return paramDefaultImpl(plugin_.get(), i);
+    return plugin_ ? plugin_->paramDefault(i) : 0.0f;
 }
 float PluginEffect::pluginParamGet(int32_t i) const {
-    return live_.load(std::memory_order_acquire) ? paramGetImpl(plugin_.get(), i) : 0.0f;
+    return live_.load(std::memory_order_acquire) ? plugin_->paramGet(i) : 0.0f;
 }
 void PluginEffect::pluginParamSet(int32_t i, float v) {
     if (live_.load(std::memory_order_acquire)) {
-        paramSetImpl(plugin_.get(), i, v);
+        plugin_->paramSet(i, v);
         gate_.wake();
     }
 }
 int32_t PluginEffect::pluginParamIndexOfId(const std::string& id) const {
-    return paramIndexOfIdImpl(plugin_.get(), id);
+    return plugin_ ? plugin_->paramIndexOfId(id) : -1;
 }
 int32_t PluginEffect::lastTouchedPluginParam() {
     return lastTouched_.exchange(-1, std::memory_order_relaxed);
@@ -325,40 +308,41 @@ int32_t PluginEffect::takePluginGestureEnd() {
 int32_t PluginEffect::sidechainSourceTrackId() const {
     return scTrackId_.load(std::memory_order_relaxed);
 }
-
 void PluginEffect::setSidechainSourceTrackId(int32_t id) {
     scTrackId_.store(id, std::memory_order_relaxed);
 }
-
 void PluginEffect::setSidechain(const float* interleaved, int32_t frames) {
     scBuf_ = interleaved;
     scFrames_ = frames;
 }
 
 std::shared_ptr<dsp::Device> PluginEffect::clone() const {
-    juce::PluginDescription desc = desc_;
-    if (desc.name.isEmpty()) {
+    dsp::PluginDescriptor desc = desc_;
+    if (desc.name.empty() || desc.identifier.empty()) {
         if (!plugin_) return nullptr;
         desc = catalogDescriptionOf(catalog_.lock(), *plugin_);
     }
-    auto d = std::make_shared<PluginEffect>(desc, sr_, requestedBlock_, catalog_);
+    auto& reg = registry_ != nullptr ? *registry_ : PluginHostBackendRegistry::instance();
+    auto c = std::make_shared<PluginEffect>(desc, sr_, requestedBlock_, reg, catalog_);
     const auto st = getState();
-    if (!st.empty()) d->setState(st.data(), static_cast<int32_t>(st.size()));
-    d->setSidechainSourceTrackId(scTrackId_.load(std::memory_order_relaxed));
-    d->setSleepMode(sleepMode());
-    return d;
+    if (!st.empty()) c->setState(st.data(), static_cast<int32_t>(st.size()));
+    c->setSleepMode(sleepMode());
+    c->setSidechainGainDb(sidechainGainDb());
+    c->setSidechainMix(sidechainMix());
+    c->setSidechainSourceTrackId(sidechainSourceTrackId());
+    return c;
 }
 
-void PluginEffect::audioProcessorParameterChanged(juce::AudioProcessor*, int index, float) {
+void PluginEffect::onParameterChanged(int32_t index, float) {
     lastTouched_.store(index, std::memory_order_relaxed);
     gate_.wake();
 }
 
-void PluginEffect::audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int index) {
+void PluginEffect::onGestureBegin(int32_t index) {
     gestureBegin_.store(index, std::memory_order_relaxed);
 }
 
-void PluginEffect::audioProcessorParameterChangeGestureEnd(juce::AudioProcessor*, int index) {
+void PluginEffect::onGestureEnd(int32_t index) {
     gestureEnd_.store(index, std::memory_order_relaxed);
 }
 

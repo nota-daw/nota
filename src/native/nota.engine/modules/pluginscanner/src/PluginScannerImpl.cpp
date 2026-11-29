@@ -4,6 +4,7 @@
 #include "nota/pluginscanner/PluginScannerImpl.h"
 
 #include "nota/pluginscanner/IPluginFormatBackend.h"
+#include "nota/core/Utf8Path.h"
 #include "nota/dsp/PluginContracts.h"
 #include "nota/pluginscanner/OutOfProcessScanner.h"
 #include "nota/pluginscanner/PluginFormatRegistry.h"
@@ -63,7 +64,7 @@ class ScanLog {
     explicit ScanLog(const std::string& path) {
         if (path.empty()) return;
         std::error_code ec;
-        const std::filesystem::path fsPath(path);
+        const std::filesystem::path fsPath = core::utf8ToPath(path);
         if (fsPath.has_parent_path()) { std::filesystem::create_directories(fsPath.parent_path(), ec); }
         stream_.open(fsPath, std::ios::out | std::ios::trunc);
     }
@@ -167,14 +168,16 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
 
     catalog_->removeMissingByBackends();
 
-    const std::vector<std::string> userScanPaths = catalog_->scanPaths();
+    const auto backends = registry_->orderedBackends();
     std::vector<ProbeJob> probes;
-    for (const auto& backend : registry_->orderedBackends()) {
+    for (const auto& backend : backends) {
         if (!backend) continue;
         // Single-folder scan only inspects file-based formats; skip registry backends cleanly.
         if (!onlyDirStr.empty() && !backend->isFileBased()) continue;
         const std::string formatId = backend->descriptor().id;
-        const std::vector<std::string> discovered = backend->discoverCandidates(userScanPaths, onlyDirStr);
+        const std::vector<std::string> formatPaths =
+            backend->isFileBased() ? catalog_->scanPathsFor(formatId) : std::vector<std::string>{};
+        const std::vector<std::string> discovered = backend->discoverCandidates(formatPaths, onlyDirStr);
         const std::vector<std::string> unknown = catalog_->unknownCandidates(formatId, discovered);
         log.line(formatId + ": " + std::to_string(discovered.size()) + " found, " + std::to_string(unknown.size()) +
                  " to probe");

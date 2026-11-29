@@ -32,18 +32,6 @@ OSType fourCharOsType(const std::string& s) noexcept {
     return t;
 }
 
-std::string cfStringToUtf8(CFStringRef str) {
-    if (str == nullptr) return {};
-    const CFIndex len = CFStringGetLength(str);
-    const CFIndex maxSize = CFStringGetMaximumSizeForEncoding(len, kCFStringEncodingUTF8) + 1;
-    std::string out(static_cast<size_t>(maxSize), '\0');
-    if (CFStringGetCString(str, out.data(), maxSize, kCFStringEncodingUTF8)) {
-        out.resize(std::strlen(out.c_str()));
-        return out;
-    }
-    return {};
-}
-
 } // namespace
 
 void cacheCurrentApplication() {
@@ -103,26 +91,6 @@ void invokeWorkgroupObserver(void* observerBlock, void* osWorkgroup) {
         ctx.workgroup = static_cast<os_workgroup_t>(osWorkgroup);
         reinterpret_cast<AURenderContextObserver>(observerBlock)(&ctx);
     }
-}
-
-bool preloadVst3Bundle(const std::string& utf8Path, bool isDir, std::string& error) {
-    CFURLRef url = CFURLCreateFromFileSystemRepresentation(
-        nullptr, reinterpret_cast<const UInt8*>(utf8Path.c_str()), static_cast<CFIndex>(utf8Path.size()), isDir);
-    if (url == nullptr) return true;
-    CFBundleRef bundle = CFBundleCreate(kCFAllocatorDefault, url);
-    CFRelease(url);
-    if (bundle == nullptr) return true;
-    CFErrorRef err = nullptr;
-    if (CFBundleLoadExecutableAndReturnError(bundle, &err)) return true;
-    error = "the bundle's executable didn't load";
-    if (err != nullptr) {
-        if (CFStringRef why = CFErrorCopyFailureReason(err)) {
-            error = cfStringToUtf8(why);
-            CFRelease(why);
-        }
-        CFRelease(err);
-    }
-    return false;
 }
 
 bool preloadAudioUnitComponent(const std::string& componentId, std::string& error) {

@@ -11,6 +11,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <string>
 #include <vector>
 
 namespace {
@@ -169,12 +171,56 @@ void testAuditionRig() {
     nota_audition_destroy(rig);
 }
 
+void testPluginFormatsAndPerFormatScanPaths() {
+    const auto tmp = std::filesystem::temp_directory_path() / "nota_c_abi_plugin_formats_test";
+    std::filesystem::remove_all(tmp);
+    std::filesystem::create_directories(tmp);
+    nota_set_data_dir(tmp.string().c_str());
+
+    const int32_t fmtCount = nota_pluginhost_format_count();
+    expect(fmtCount >= 2, "C ABI reports at least VST3 and VST2 formats");
+    bool sawVst3 = false;
+    bool sawVst2 = false;
+    for (int32_t i = 0; i < fmtCount; ++i) {
+        const char* id = nota_pluginhost_format_id(i);
+        expect(id != nullptr, "nota_pluginhost_format_id non-null");
+        if (id != nullptr) {
+            const std::string s(id);
+            if (s == "VST3") {
+                sawVst3 = true;
+                expect(nota_pluginhost_format_is_file_based(id) == 1, "VST3 is file-based");
+            }
+            if (s == "VST2") {
+                sawVst2 = true;
+                expect(nota_pluginhost_format_is_file_based(id) == 1, "VST2 is file-based");
+            }
+            expect(nota_pluginhost_format_display_name(id) != nullptr, "format has display name");
+        }
+    }
+    expect(sawVst3 && sawVst2, "VST3 and VST2 are both exposed over C ABI");
+    expect(nota_pluginhost_format_id(fmtCount) == nullptr, "out-of-range format id returns null");
+
+    const std::string extraVst2 = (tmp / "custom-vst2").string();
+    std::filesystem::create_directories(extraVst2);
+    const int32_t vst3Before = nota_pluginhost_scan_path_count_for("VST3");
+    const int32_t vst2Before = nota_pluginhost_scan_path_count_for("VST2");
+    expect(
+        nota_pluginhost_add_scan_path_for("VST2", extraVst2.c_str()) == NOTA_OK, "add_scan_path_for adds VST2 folder");
+    expect(nota_pluginhost_scan_path_count_for("VST2") == vst2Before + 1, "VST2 scan path count incremented");
+    expect(nota_pluginhost_scan_path_count_for("VST3") == vst3Before, "VST3 scan path count isolated from VST2");
+    expect(nota_pluginhost_add_scan_path_for("CLAP", extraVst2.c_str()) == NOTA_ERR_INVALID_ARG,
+        "unregistered format returns INVALID_ARG");
+
+    std::filesystem::remove_all(tmp);
+}
+
 } // namespace
 
 int main() {
     testLifecycleTransportAndSelftests();
     testRenderPresetSurfacesAndAurora();
     testAuditionRig();
+    testPluginFormatsAndPerFormatScanPaths();
     if (gFailures != 0) {
         std::fprintf(stderr, "test_c_abi: %d failures\n", gFailures);
         return 1;
