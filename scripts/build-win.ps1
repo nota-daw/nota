@@ -39,4 +39,4 @@ $env:NOTA_DATA_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ("nota-default-
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll --default-scan-paths-upgrade (Resolve-Path "$Native/nota-scanworker.exe").Path
 Remove-Item Env:NOTA_DATA_DIR
 
-Write-Host "==> Done. Run the app with: dotnet run --project src/managed/Nota.App"
+Write-Host "==> Done. Launch Nota with pwsh scripts/run.ps1"

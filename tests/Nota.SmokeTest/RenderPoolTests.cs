@@ -41,7 +41,7 @@ internal static class RenderPoolTests
     }
 
     // `tracks` audio tracks, each a noise clip through a Reverb — real DSP on every track.
-    private static NotaEngine AudioSession(int tracks, int renderThreads)
+    private static NotaEngine AudioSession(int tracks, int renderThreads, List<int>? trackIds = null)
     {
         var e = new NotaEngine();
         if (renderThreads >= 0) e.RenderThreads = renderThreads;
@@ -51,6 +51,7 @@ internal static class RenderPoolTests
             int t = e.AddAudioTrack();
             e.AddAudioClip(t, clip, 0.0);
             e.AddBuiltinDevice(t, 2); // Reverb
+            trackIds?.Add(t);
         }
         var b = new float[Block * 2];
         e.RenderOffline(b, Block, Rate); // prepare every node at the rate
@@ -203,6 +204,21 @@ internal static class RenderPoolTests
                 $"overloaded: {lateWarm} of {blocks} blocks late with render threads after warm-up (<= 1 %)");
             yield return TimingBudget.Check(true, burst <= 4,
                 $"overloaded: at most {burst} late blocks within 50 ms (<= 4: no bursts when the pool re-checks the load)");
+
+            // 3c. Returning to solo once the overload clears (keeping > 8 leaves when available to cover
+            //     the untimed multi-leaf solo fast path and the rtParallel_ -> solo hysteresis exit).
+            var trackIds = new List<int>(overloadTracks);
+            using (var e = AudioSession(overloadTracks, par, trackIds))
+            {
+                var joined = Measure(e, 0.5, paced: true, block: Small);
+                int keep = overloadTracks > 16 ? 16 : Math.Clamp(overloadTracks / 4, 2, overloadTracks);
+                for (int i = trackIds.Count - 1; i >= keep; i--)
+                    e.RemoveTrack(trackIds[i]);
+                Measure(e, 3.2, paced: true, block: Block);
+                var parked = Measure(e, 1.0, paced: true, block: Block);
+                yield return (joined.Threads > 0.02 && parked.Threads < 0.02,
+                    $"overload relief ({overloadTracks} @ 64f -> {keep} @ 512f): workers joined ({joined.Threads * 1000:0.0} ms), then exited & parked ({parked.Threads * 1000:0.0} ms)");
+            }
         }
 
         // 4. Bounce (blocks back-to-back): CPU work bounded, and never slower than one thread.

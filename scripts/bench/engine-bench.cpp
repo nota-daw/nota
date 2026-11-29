@@ -31,6 +31,7 @@
 #include "nota/nota_engine.h"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -50,7 +51,8 @@ double processCpuSeconds() {
 }
 
 int usage() {
-    std::fprintf(stderr, "usage: engine-bench idle | engine-bench <audio|inst|keyed|rack|ceiling> <tracks> <offline|rt|export> <clip.wav> [block]\n");
+    std::fprintf(stderr, "usage: engine-bench idle | engine-bench <audio|inst|keyed|rack|ceiling> <tracks> "
+                         "<offline|rt|export> <clip.wav> [block]\n");
     return 2;
 }
 
@@ -79,8 +81,9 @@ int main(int argc, char** argv) {
     const int tracks = std::atoi(argv[2]);
     const std::string mode = argv[3];
     const char* clip = argv[4];
-    if ((scenario != "audio" && scenario != "inst" && scenario != "keyed" && scenario != "rack" && scenario != "ceiling") || (mode != "offline" && mode != "rt" && mode != "export") ||
-        tracks <= 0)
+    if ((scenario != "audio" && scenario != "inst" && scenario != "keyed" && scenario != "rack" &&
+            scenario != "ceiling") ||
+        (mode != "offline" && mode != "rt" && mode != "export") || tracks <= 0)
         return usage();
 
     int32_t key = -1; // keyed: the first track
@@ -97,10 +100,12 @@ int main(int argc, char** argv) {
             } else if (scenario == "ceiling") {
                 const int32_t limiter = nota_track_add_builtin_device(e, t, 14);
                 nota_device_set_param(e, t, limiter, 7, 1.0f);
-            } else nota_track_add_builtin_device(e, t, 2); // Reverb
+            } else
+                nota_track_add_builtin_device(e, t, 2); // Reverb
             if (scenario == "keyed") {
                 if (i == 0) key = t;
-                else nota_device_set_sidechain_source(e, t, nota_track_add_builtin_device(e, t, 1), key); // Compressor
+                else
+                    nota_device_set_sidechain_source(e, t, nota_track_add_builtin_device(e, t, 1), key); // Compressor
             }
         } else {
             const int32_t t = nota_engine_add_instrument_track(e);
