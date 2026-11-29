@@ -526,6 +526,81 @@ bool ClipOps::setClipSourceRegion(int32_t trackId, int32_t clipIndex, double off
     return true;
 }
 
+bool ClipOps::splitRetainedAudioClip(Track& track, int32_t clipIndex, const AudioClip& src, double atBeat, double devSR) {
+    const auto* timing = src.retainedTiming.get();
+    if (!timing || !std::isfinite(atBeat) || atBeat <= src.startBeat) return false;
+    const double splitSeconds = rt_.beatToSeconds(atBeat);
+    if (splitSeconds <= timing->startSeconds || splitSeconds >= timing->endSeconds) return false;
+    auto originalBeatAt = [&](double seconds) {
+        return timing->map ? timing->map->beatAt(seconds)
+                           : timing->originalStartBeat + (seconds - timing->startSeconds) * timing->flatBpm / 60.0;
+    };
+    const double local = originalBeatAt(splitSeconds) - timing->originalStartBeat;
+    const double display = originalBeatAt(timing->endSeconds) - timing->originalStartBeat;
+    if (local <= 0.0 || local >= display) return false;
+    AudioClip original = src;
+    original.startBeat = timing->originalStartBeat;
+    const auto* map = timing->map.get();
+    const double spb = devSR * 60.0 / timing->flatBpm;
+    const bool mappedWarp = map && src.warpEnabled;
+    if (mappedWarp) configureTempoWarp(original, timing->map, devSR, true);
+    AudioClip left = mappedWarp ? audioCarveLeft<false>(original, local, spb, devSR, map)
+                                : audioCarveLeft(original, local, spb, devSR, map);
+    AudioClip right = mappedWarp ? audioCarveRight<false>(original, local, spb, devSR, map)
+                                 : audioCarveRight(original, local, spb, devSR, map);
+    left.retainedStartBeat = left.startBeat = src.startBeat;
+    right.retainedStartBeat = right.startBeat = atBeat;
+    left.retainedTiming = left.captureTiming(timing->map, timing->originalStartBeat,
+        timing->flatBpm, timing->startSeconds, splitSeconds);
+    right.retainedTiming = right.captureTiming(timing->map, timing->originalStartBeat + local,
+        timing->flatBpm, splitSeconds, timing->endSeconds);
+    if (src.warpEnabled) {
+        if (mappedWarp) {
+            configureTempoWarp(left, timing->map, devSR, true);
+            configureTempoWarp(right, timing->map, devSR, true);
+            const auto* sourceCache = original.tempoWarpCache();
+            if (sourceCache && sourceCache->frames > 0) {
+                const int64_t cutFrame = std::clamp<int64_t>(
+                    std::llround(splitSeconds * devSR) - std::llround(timing->startSeconds * devSR), 0,
+                    sourceCache->frames);
+                auto slice = [&](const AudioClip& piece, int64_t offset, int64_t frames) {
+                    auto cache = std::make_shared<WarpCache>();
+                    cache->frames = frames;
+                    cache->devSR = sourceCache->devSR;
+                    cache->spb = sourceCache->spb;
+                    cache->inputs = sourceCache->inputs;
+                    cache->inputs.playStart = piece.warpPlayStart;
+                    cache->inputs.playEnd = piece.warpPlayEndEff();
+                    cache->samples.assign(sourceCache->data() + offset * 2,
+                        sourceCache->data() + (offset + frames) * 2);
+                    return std::shared_ptr<const WarpCache>(std::move(cache));
+                };
+                left.tempoWarp = std::make_shared<const AudioClip::TempoWarp>(AudioClip::TempoWarp{
+                    slice(left, 0, cutFrame), timing->map, timing->originalStartBeat, left.reversed});
+                right.tempoWarp = std::make_shared<const AudioClip::TempoWarp>(AudioClip::TempoWarp{
+                    slice(right, cutFrame, sourceCache->frames - cutFrame), timing->map,
+                    timing->originalStartBeat + local, right.reversed});
+            }
+        } else {
+            configureClipWarp(left, spb, devSR);
+            configureClipWarp(right, spb, devSR);
+        }
+    }
+    if (audioCarriesState(src)) {
+        carryAudioPiece(left, src, 0.0, local);
+        carryAudioPiece(right, src, local, display);
+    }
+    if (splitFades_) {
+        const double fade = splitFadeBeats();
+        raiseSplitEdge(left, false, true, fade, local);
+        raiseSplitEdge(right, true, false, fade, display - local);
+    }
+    auto& clips = track.clips.write();
+    clips[static_cast<size_t>(clipIndex)] = std::move(left);
+    clips.insert(clips.begin() + clipIndex + 1, std::move(right));
+    return true;
+}
+
 int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old) return -1;
@@ -553,6 +628,11 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         // The old graph owns an immutable source throughout the split. Reading it
         // avoids copying its markers, envelopes and cache ownership a third time.
         const AudioClip& src = old->clips[static_cast<size_t>(clipIndex)];
+        if (src.retainedTiming) {
+            if (!splitRetainedAudioClip(*nt, clipIndex, src, atBeat, devSR)) return -1;
+            rt_.republishWithTrack(trackId, nt);
+            return clipIndex + 1;
+        }
         const double display = audioDisplayLenBeats(src, spb, devSR, rt_.tempoMap());
         const double local = atBeat - src.startBeat;
         if (local <= 0.0 || local >= display) return -1;

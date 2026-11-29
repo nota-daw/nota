@@ -43,6 +43,12 @@ inline double audioLenBeats(const AudioClip& c, double spb, double devSR, const 
 // unwarped uses the source region.
 inline double audioDisplayLenBeats(const AudioClip& c, double spb, double devSR, const TempoMap* map = nullptr,
     double fromBeat = std::numeric_limits<double>::quiet_NaN()) {
+    if (c.retainedTiming) {
+        const double start = std::isnan(fromBeat) ? c.startBeat : fromBeat;
+        const double duration = c.retainedTiming->endSeconds - c.retainedTiming->startSeconds;
+        return map ? map->beatAt(map->secondsAt(start) + duration) - start
+                   : (devSR > 0 && spb > 0 ? duration * devSR / spb : 0.0);
+    }
     if (c.warpEnabled && c.warpMarkers.size() >= 2 && c.warpBeats > 0.0) return c.warpPlayLen();
     return audioLenBeats(c, spb, devSR, map, fromBeat);
 }
@@ -148,6 +154,7 @@ inline MidiClip midiCarveRight(const MidiClip& src, double startLocal) { // keep
 }
 // Both carves work in PLAYED time, so a reversed clip mirrors: its audible head is the
 // region's end, so keeping the first beats keeps the region's tail and vice versa.
+template <bool prepareWarp = true>
 inline AudioClip audioCarveLeft(
     const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map = nullptr) {
     AudioClip left = src;
@@ -159,7 +166,7 @@ inline AudioClip audioCarveLeft(
         } else {
             left.warpPlayEnd = src.warpPlayStart + endLocal;
         }
-        buildWarpCache(left, spb, devSR);
+        if constexpr (prepareWarp) buildWarpCache(left, spb, devSR);
     } else {
         const int64_t keep = static_cast<int64_t>(audioBeatsToSrcFrames(src, endLocal, spb, devSR, map));
         if (src.reversed)
@@ -168,6 +175,7 @@ inline AudioClip audioCarveLeft(
     }
     return left;
 }
+template <bool prepareWarp = true>
 inline AudioClip audioCarveRight(
     const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map = nullptr) {
     AudioClip right = src;
@@ -182,7 +190,7 @@ inline AudioClip audioCarveRight(
             right.warpPlayStart = src.warpPlayStart + startLocal;
             right.warpPlayEnd = src.warpPlayEndEff();
         }
-        buildWarpCache(right, spb, devSR);
+        if constexpr (prepareWarp) buildWarpCache(right, spb, devSR);
     } else {
         const int64_t cut = static_cast<int64_t>(audioBeatsToSrcFrames(src, startLocal, spb, devSR, map));
         if (!src.reversed) // reversed drops the region's tail instead, so the offset stays

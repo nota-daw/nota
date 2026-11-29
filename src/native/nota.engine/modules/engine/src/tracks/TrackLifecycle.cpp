@@ -139,6 +139,10 @@ bool TrackOps::clipInfo(int32_t trackId, int32_t clipIndex, ClipInfo* out) const
     // Warped clips hold a fixed musical length = the trimmed play window; unwarped
     // length depends on tempo.
     if (c.warpEnabled && c.warpBeats > 0.0) {
+        if (c.retainedTiming) {
+            out->lengthBeats = rt_.secondsToBeat(c.retainedTiming->endSeconds) - c.startBeat;
+            return true;
+        }
         out->lengthBeats = c.warpPlayLen();
         return true;
     }

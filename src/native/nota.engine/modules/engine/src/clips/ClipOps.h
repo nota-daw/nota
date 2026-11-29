@@ -57,6 +57,8 @@ class ClipOps {
         int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints, float* outRms = nullptr) const;
     int32_t getClipWarpPeaksRange(int32_t trackId, int32_t clipIndex, double beat0, double beat1, float* outMinMax,
         int32_t maxPoints, float* outRms = nullptr) const;
+    int32_t getRetainedWarpPeaks(int32_t trackId, int32_t clipIndex, double from, double to, float* outMinMax,
+        int32_t maxPoints, float* outRms = nullptr) const;
     int32_t getClipSourcePeaksRange(int32_t trackId, int32_t clipIndex, double frame0, double frame1, float* outMinMax,
         int32_t maxPoints, float* outRms = nullptr) const;
 
@@ -167,6 +169,7 @@ class ClipOps {
     void resetWarpCursor() { wb_ = {}; }
 
   private:
+    bool splitRetainedAudioClip(Track& track, int32_t clipIndex, const AudioClip& src, double atBeat, double devSR);
     static std::shared_ptr<SampleBuffer> chainSampleById(const RackCore* rack, int64_t sampleId, int depth);
     std::vector<TrackLane> captureClipAutomation(const Track& t, double start, double end) const;
     void applyClipAutomation(Track& nt, int32_t trackId, const std::vector<TrackLane>& snips, double placedStart,

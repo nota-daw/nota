@@ -56,7 +56,7 @@ bool tempoWarpPlan(const AudioClip& c, const std::shared_ptr<const TempoMap>& ma
     WarpInputs& renderInputs, int64_t& frames) {
     if (!map || !c.warpEnabled || !c.sample || c.warpMarkers.size() < 2 || devSR <= 0) return false;
     const double from = c.warpPlayStart, to = c.warpPlayEndEff();
-    const double origin = map->secondsAt(c.startBeat);
+    const double origin = map->secondsAt(c.warpTimingStart());
     const double length = to - from;
     std::vector<double> beats{0, length};
     for (const auto& p : c.warpMarkers)
@@ -80,7 +80,7 @@ bool tempoWarpPlan(const AudioClip& c, const std::shared_ptr<const TempoMap>& ma
         // The virtual source advances forwards while its reader walks PCM backwards.
         // Reverse musical positions before stretching, rather than mirroring elapsed time.
         renderInputs.markers.push_back({c.reversed ? static_cast<double>(c.sample->frames) - src : src,
-            map->secondsAt(c.startBeat + local) - origin});
+            map->secondsAt(c.warpTimingStart() + local) - origin});
     }
     renderInputs.warpBeats = renderInputs.markers.back().beat;
     renderInputs.playStart = 0;
@@ -249,7 +249,7 @@ void ClipOps::configureClipWarp(AudioClip& c, double spb, double devSR) {
 void ClipOps::configureTempoWarp(AudioClip& c, const std::shared_ptr<const TempoMap>& map, double devSR, bool force) {
     if (!map || !c.warpEnabled || !c.sample || c.warpMarkers.size() < 2 || devSR <= 0) return;
     const auto inputs = warpInputsOf(c, devSR, devSR);
-    if (c.tempoWarpCache() && c.tempoWarp->map == map && c.tempoWarp->startBeat == c.startBeat &&
+    if (c.tempoWarpCache() && c.tempoWarp->map == map && c.tempoWarp->startBeat == c.warpTimingStart() &&
         c.tempoWarp->reversed == c.reversed && c.tempoWarpCache()->inputs == inputs)
         return;
     if (deferWarpBuild_ && !force) return;
@@ -263,7 +263,7 @@ void ClipOps::configureTempoWarp(AudioClip& c, const std::shared_ptr<const Tempo
     cache->samples.assign(static_cast<size_t>(frames) * 2, 0.0f);
     renderWarpWindow(renderInputs, *c.sample, cache->samples.data(), frames, nullptr, nullptr, c.reversed);
     c.tempoWarp = std::make_shared<const AudioClip::TempoWarp>(
-        AudioClip::TempoWarp{std::move(cache), map, c.startBeat, c.reversed});
+        AudioClip::TempoWarp{std::move(cache), map, c.warpTimingStart(), c.reversed});
 }
 
 bool ClipOps::warpNeedsBuild(const AudioClip& c, bool arrangement) const {
@@ -558,7 +558,14 @@ void ClipOps::reconfigureAllWarpStreams(double spb, double devSR) {
             }
         if (hasWarpedClip) {
             for (auto& c : nt->clips.write())
-                if (c.warpEnabled && c.sample) configureClipWarp(c, spb, devSR);
+                if (c.warpEnabled && c.sample) {
+                    if (!c.retainedTiming) configureClipWarp(c, spb, devSR);
+                    else if (const auto& map = c.warpTimingMap(rt_.authoring_->tempoMap)) {
+                        configureTempoWarp(c, map, devSR, true);
+                    } else {
+                        configureClipWarp(c, devSR * 60.0 / c.retainedTiming->flatBpm, devSR);
+                    }
+                }
         }
         bool hasWarpedSlot = false;
         for (const auto& sl : nt->sessionSlots)

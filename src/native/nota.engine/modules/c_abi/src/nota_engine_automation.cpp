@@ -6,12 +6,14 @@
 #include "nota/nota_engine.h"
 #include "nota/engine/ModelTypes.h"
 #include "nota/engine/Engine.h"
+#include "nota/engine/Transport.h"
 #include "nota_engine_internal.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -229,6 +231,36 @@ NotaResult nota_engine_master_volume_automation_set_live(NotaEngine* e, const No
     return nota::c_abi::eng(e).mixer().setMasterVolumeAutomation(v.empty() ? nullptr : v.data(), count, true)
                ? NOTA_OK
                : NOTA_ERR_INVALID_ARG;
+}
+
+uint64_t nota_tempo_mapping_begin(NotaEngine* e, double beat) {
+    return e ? nota::c_abi::eng(e).transport().beginTempoMapping(beat) : 0;
+}
+NotaResult nota_tempo_mapping_preview(
+    NotaEngine* e, uint64_t handle, double destinationSeconds, NotaTempoMappingPreview* out) {
+    if (!e || !out) return NOTA_ERR_INVALID_ARG;
+    nota::engine::TempoMappingPreview preview;
+    if (!nota::c_abi::eng(e).transport().previewTempoMapping(handle, destinationSeconds, preview))
+        return NOTA_ERR_INVALID_ARG;
+    *out = {preview.seconds, preview.minimumSeconds, preview.maximumSeconds, preview.bpmBefore, preview.bpmAfter};
+    return NOTA_OK;
+}
+NotaResult nota_tempo_mapping_finish(NotaEngine* e, uint64_t handle, int32_t commit) {
+    return e && nota::c_abi::eng(e).transport().finishTempoMapping(handle, commit != 0)
+        ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+}
+double nota_tempo_mapping_convert(const NotaEngine* e, uint64_t handle, double value, int32_t toBeat) {
+    return e ? nota::c_abi::ceng(e).transport().convertTempoMapping(handle, value, toBeat != 0)
+             : std::numeric_limits<double>::quiet_NaN();
+}
+int32_t nota_tempo_mapping_points(const NotaEngine* e, uint64_t handle, NotaAutomationPoint* points, int32_t cap) {
+    if (!e || cap < 0) return 0;
+    auto& transport = nota::c_abi::ceng(e).transport();
+    if (!points) return transport.tempoMappingPoints(handle, nullptr, cap);
+    std::vector<nota::engine::AutomationPointData> tmp(static_cast<size_t>(cap));
+    const int32_t n = transport.tempoMappingPoints(handle, tmp.data(), cap);
+    for (int32_t i = 0; i < std::min(n, cap); ++i) points[i] = {tmp[i].beat, tmp[i].value, tmp[i].curve};
+    return n;
 }
 
 } // extern "C"

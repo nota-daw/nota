@@ -343,6 +343,7 @@ class EngineRuntime {
     bool joinedEdgesRestored_ = false;
     int32_t nextTakeGroup_ = 0;
     double authoringBpm_ = 120.0; // UI/authoring BPM prior to audio-thread apply
+    bool hasRetainedAudioTiming_ = false; // stays set while retained clips may exist in undo history
     double beatsPerSourceFrame(double sampleRate) const;
     double authoringSamplesPerBeat() const;
     bool loopEnabled_ = false;
@@ -407,7 +408,7 @@ class EngineRuntime {
     double recordSessionLen_ = 0.0; // #503 resolved length, beats (0 = open-ended)
     bool recordSessionOwnLen_ = false;
     bool takeLengthReached_ = false;
-    template <bool Mapped = false>
+    template <bool Mapped = false, bool Retained = false>
     void mixAudioClip(const AudioClip& clip, float* dst, int32_t frames, double blockStart, double spb, float extraGain,
         const Transport& clock, bool forceSyncFill = false);
     std::array<std::atomic<int32_t>, kMaxMidiTakeLanes> midiLaneTrack_{}; // specs/086

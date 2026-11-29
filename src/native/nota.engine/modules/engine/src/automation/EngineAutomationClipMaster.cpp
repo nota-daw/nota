@@ -129,6 +129,135 @@ int32_t AutomationOps::tempoLaneSelfTest() {
     return 0;
 }
 
+bool AutomationOps::tempoMappingCurrent() const {
+    const auto& edit = tempoMappingEdit_;
+    return edit.baseline && edit.baseline == rt_.authoring_ && edit.bpm == rt_.authoringBpm_ &&
+        edit.beatsPerBar == rt_.transport_.beatsPerBar() * 4.0 / rt_.transport_.timeSigDenom();
+}
+
+uint64_t AutomationOps::beginTempoMapping(double beat) {
+    if (!rt_.authoring_ || !rt_.authoring_->masterTrack || !std::isfinite(beat) || beat <= 0 || beat > 1e8 ||
+        tempoMappingCurrent()) return 0;
+    tempoMappingEdit_ = {};
+    auto original = rt_.authoring_->tempoMap;
+    if (!original) {
+        if (rt_.authoringBpm_ < TempoMap::kMinBpm || rt_.authoringBpm_ > TempoMap::kMaxBpm) return 0;
+        original = TempoMap::fromLane({{0, static_cast<float>(rt_.authoringBpm_), 0}});
+    }
+    const double beatsPerBar = rt_.transport_.beatsPerBar() * 4.0 / rt_.transport_.timeSigDenom();
+    if (!original || !original->mapBoundary(beat, original->secondsAt(beat), beatsPerBar)) return 0;
+    tempoMappingEdit_ = {rt_.authoring_, std::move(original), {}, beat, rt_.authoringBpm_, beatsPerBar};
+    tempoMappingFinished_ = false;
+    if (++tempoMappingHandle_ == 0) ++tempoMappingHandle_;
+    return tempoMappingHandle_;
+}
+
+bool AutomationOps::previewTempoMapping(uint64_t handle, double seconds, engine::TempoMappingPreview& out) {
+    if (handle != tempoMappingHandle_ || !tempoMappingCurrent()) return false;
+    auto& edit = tempoMappingEdit_;
+    auto result = edit.original->mapBoundary(edit.beat, seconds, edit.beatsPerBar);
+    if (!result) return false;
+    std::shared_ptr<const TempoMap> candidate;
+    if (result->seconds != edit.original->secondsAt(edit.beat)) {
+        candidate = TempoMap::fromLane(result->lane);
+        if (!candidate || std::abs(candidate->secondsAt(result->rightAnchorBeat) - result->rightAnchorSeconds) >
+                1.0 / std::max(1.0, rt_.transport_.sampleRate())) return false;
+    }
+    edit.candidate = std::move(candidate);
+    out = {result->seconds, result->minimumSeconds, result->maximumSeconds, result->bpmBefore, result->bpmAfter};
+    return true;
+}
+
+bool AutomationOps::finishTempoMapping(uint64_t handle, bool commit) {
+    if (!handle || handle != tempoMappingHandle_) return false;
+    if (!tempoMappingEdit_.baseline) return tempoMappingFinished_;
+    const bool current = tempoMappingCurrent();
+    auto candidate = std::move(tempoMappingEdit_.candidate);
+    tempoMappingEdit_ = {};
+    tempoMappingFinished_ = !commit || current;
+    if (!commit) return true;
+    if (!current) return false;
+    if (!candidate) return true;
+    auto master = rt_.cloneTrack(*rt_.authoring_->masterTrack);
+    auto& lanes = master->automation.write();
+    auto lane = std::find_if(lanes.begin(), lanes.end(), [](const TrackLane& l) {
+        return l.target == AutomationTarget::Tempo;
+    });
+    if (lane == lanes.end()) {
+        lanes.emplace_back();
+        lane = std::prev(lanes.end());
+        lane->target = AutomationTarget::Tempo;
+    }
+    lane->points = candidate->source;
+    auto graph = std::make_shared<Graph>(*rt_.authoring_);
+    graph->masterTrack = std::move(master);
+    retainAudioTimingForMapping(*graph, *candidate);
+    rt_.hasRetainedAudioTiming_ = true;
+    rt_.publish(std::move(graph));
+    return true;
+}
+
+double AutomationOps::convertTempoMapping(uint64_t handle, double value, bool toBeat) const {
+    if (handle != tempoMappingHandle_ || !tempoMappingCurrent() || !std::isfinite(value))
+        return std::numeric_limits<double>::quiet_NaN();
+    const auto& edit = tempoMappingEdit_;
+    const auto& map = edit.candidate ? edit.candidate : edit.original;
+    return toBeat ? map->beatAt(value) : map->secondsAt(value);
+}
+
+int32_t AutomationOps::tempoMappingPoints(uint64_t handle, engine::AutomationPointData* points, int32_t cap) const {
+    if (handle != tempoMappingHandle_ || !tempoMappingCurrent() || cap < 0) return 0;
+    const auto& edit = tempoMappingEdit_;
+    const auto& source = (edit.candidate ? edit.candidate : edit.original)->source;
+    const auto count = static_cast<int32_t>(source.size());
+    if (!points) return count;
+    const auto copied = std::min(count, cap);
+    for (int32_t i = 0; i < copied; ++i) points[i] = {source[i].beat, source[i].value, source[i].curve};
+    return copied;
+}
+
+void AutomationOps::retainAudioTimingForMapping(Graph& graph, const TempoMap& destination) const {
+    const auto original = rt_.authoring_->tempoMap;
+    const auto originalSeconds = [&](double beat) {
+        return original ? original->secondsAt(beat) : beat * 60.0 / rt_.authoringBpm_;
+    };
+    for (auto& track : graph.tracks) {
+        std::shared_ptr<Track> updated;
+        if (track->type() == TrackType::Audio && track->frozen() && track->frozenBuf &&
+            (!track->frozenTiming || track->frozenTiming->playbackBpm == 0.0)) {
+            updated = rt_.cloneTrack(*track);
+            auto timing = track->frozenTiming ? *track->frozenTiming : Track::FrozenTiming{};
+            if (timing.sampleRate <= 0.0) timing.sampleRate = rt_.transport_.sampleRate();
+            timing.playbackMap = original;
+            timing.playbackBpm = rt_.authoringBpm_;
+            updated->frozenTiming = std::make_shared<const Track::FrozenTiming>(std::move(timing));
+        }
+        for (size_t i = 0; i < track->clips.size(); ++i) {
+            const auto& clip = track->clips[i];
+            auto timing = clip.retainedTiming;
+            if (!timing) {
+                if (!clip.sample || clip.sample->sourceSampleRate <= 0) continue;
+                const double start = originalSeconds(clip.startBeat);
+                const double end = clip.warpEnabled
+                    ? originalSeconds(clip.startBeat + clip.warpPlayLen())
+                    : start + static_cast<double>(clip.effectiveLength()) /
+                        (clip.sample->sourceSampleRate * clip.pitchRatio());
+                if (!std::isfinite(start) || !std::isfinite(end) || end <= start) continue;
+                timing = clip.captureTiming(original, clip.startBeat, rt_.authoringBpm_, start, end);
+            }
+            if (!updated) updated = rt_.cloneTrack(*track);
+            auto& mapped = updated->clips.write()[i];
+            mapped.retainedStartBeat = mapped.startBeat = destination.beatAt(timing->startSeconds);
+            mapped.retainedTiming = std::move(timing);
+        }
+        if (updated) {
+            for (auto& take : updated->takes.write()) take.originBeat = destination.beatAt(originalSeconds(take.originBeat));
+            track = std::move(updated);
+            graph.routingPlan.reset();
+        }
+    }
+}
+
 // --- master-volume automation (graph-level, M9 follow-up) ------------------
 
 int32_t AutomationOps::masterVolumeAutomationCount() const {

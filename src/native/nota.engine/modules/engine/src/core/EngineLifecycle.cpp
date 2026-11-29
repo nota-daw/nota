@@ -334,6 +334,19 @@ bool graphNeedsRoutingPlan(const Graph& g) noexcept {
 } // namespace
 
 void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
+    if (g && !restored && hasRetainedAudioTiming_ && authoring_) {
+        for (size_t i = 0; i < g->tracks.size(); ++i) {
+            if (i >= authoring_->tracks.size() || authoring_->tracks[i] == g->tracks[i]) continue;
+            const auto& track = g->tracks[i];
+            if (std::none_of(track->clips.begin(), track->clips.end(),
+                    [](const AudioClip& clip) { return clip.retainedGeometryChanged(); })) continue;
+            auto updated = cloneTrack(*track);
+            for (auto& clip : updated->clips.write())
+                if (clip.retainedGeometryChanged()) clip.retainedTiming.reset();
+            g->tracks[i] = std::move(updated);
+            g->routingPlan.reset();
+        }
+    }
     if (g && !restored &&
         (!authoring_ || g->masterTrack != authoring_->masterTrack || g->tempoMap != authoring_->tempoMap))
         deriveTempoMap(*g); // specs/099: the master Tempo lane is the tempo
@@ -393,15 +406,17 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     }
     // A mapped stretch is prepared before publication, never in render. Reuse it
     // across unrelated edits; clone only the tracks whose cache identity changed.
-    if (g && g->tempoMap)
+    if (g)
         for (auto& t : g->tracks) {
             bool copied = false;
             for (size_t i = 0; i < t->clips.size(); ++i) {
                 const auto& c = t->clips[i];
                 if (!c.warpEnabled || !c.sample) continue;
+                const auto& map = c.warpTimingMap(g->tempoMap);
+                if (!map) continue; // retained flat timing uses its ordinary warp cache
                 const auto* cache = c.tempoWarpCache();
-                if (cache && c.tempoWarp->map == g->tempoMap && cache->devSR == transport_.sampleRate() &&
-                    c.tempoWarp->startBeat == c.startBeat && c.tempoWarp->reversed == c.reversed &&
+                if (cache && c.tempoWarp->map == map && cache->devSR == transport_.sampleRate() &&
+                    c.tempoWarp->startBeat == c.warpTimingStart() && c.tempoWarp->reversed == c.reversed &&
                     cache->inputs.sample == c.sample.get() && cache->inputs.markers == c.warpMarkers &&
                     cache->inputs.playStart == c.warpPlayStart && cache->inputs.playEnd == c.warpPlayEndEff() &&
                     cache->inputs.pitch == c.pitchSemitones && cache->inputs.mode == c.warpMode)
@@ -411,7 +426,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
                     g->routingPlan.reset();
                     copied = true;
                 }
-                clips().configureTempoWarp(t->clips.write()[i], g->tempoMap, transport_.sampleRate());
+                clips().configureTempoWarp(t->clips.write()[i], map, transport_.sampleRate());
             }
         }
     if (g && authoring_ && transport_.uiIsPlaying()) releaseVanishedClipNotes(*authoring_, *g);
@@ -542,6 +557,7 @@ void EngineRuntime::reset() {
     activeWrites_.clear();
     overrides_.clear();
     autoRecord_.store(false, std::memory_order_relaxed);
+    hasRetainedAudioTiming_ = false;
     // Publish an empty graph (no undo checkpoint — a load is a fresh baseline)
     // and reset the id counter and history. A fresh master effect chain comes with it.
     auto empty = std::make_shared<Graph>();
