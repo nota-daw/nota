@@ -8887,6 +8887,7 @@ Console.WriteLine("-- Nota Random --");
     SetByName(e, t, 0, "Note Range", 5f);
     int t2 = e.DuplicateTrack(t);
     Check(t2 > 0 && Math.Abs(GetByName(e, t2, 0, "Note Range") - 5f) < 1e-3, "duplicate track clones Random params");
+    if (t2 > 0) e.RemoveTrack(t2); // Subsequent onset checks listen to the original track only.
 
     // Reset to a clean state: every dimension off, per note, Gauss, unlocked.
     void Clean()
