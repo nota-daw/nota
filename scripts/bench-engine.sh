@@ -38,7 +38,7 @@ w.close()
 EOF
 
 cxx="${CXX:-c++}"
-flags=(-std=c++20 -O2 -I"$root/src/native/nota.engine/include")
+flags=(-std=c++20 -O2 -I"$root/src/native/nota.engine/modules/c_abi/include")
 [ "$(uname)" = "Darwin" ] && flags+=(-mmacosx-version-min=12.0)
 
 labels=()

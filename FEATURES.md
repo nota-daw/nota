@@ -1009,7 +1009,7 @@ audio effects after it keep running and keep their settings; saved with the proj
   Wheel-Mod (LFO ↔ noise), 5/10/16 voices, round-robin or oldest-note stealing,
   Poly/Unison/Mono, poly unison stacks, glide, the Release switch, and **Vintage Drift**
   (seeded per-voice spread — a render is identical for the same seed, so freezing is
-  exact). 40 factory presets. Also builds as a standalone VST3 for other hosts.
+  exact). 40 factory presets.
 - **Nota Twin** — morphing analog poly, 4–12 voices: every sound control has a **side A and a
   side B**, and **Morph** sweeps the whole sound between them, effects and modulation depths
   included. Two oscillators running triangle → saw → square with a Metal folder, sync and FM;
@@ -1941,9 +1941,10 @@ Coverage:
 - **Semantic versioning** with a single source of truth (`VERSION`), a changelog in Keep a
   Changelog format, and `vX.Y.Z` git tags.
 - **License**: AGPL-3.0-only.
-- **Building**: `scripts/build.sh` (macOS), `scripts/build-win.ps1` (Windows),
-  `scripts/build-linux.sh` (Linux); packaging via `bundle-mac.sh`, `package-dmg.sh`,
-  `package-win.ps1`, `package-linux.sh`.
+- **Building** uses `./scripts/build.sh` on macOS and Linux and `scripts/build-win.ps1`
+  on Windows. Launch a local build with `./scripts/run.sh` on macOS and Linux or
+  `pwsh scripts/run.ps1` on Windows. Packaging uses `bundle-mac.sh`, `package-dmg.sh`,
+  `package-win.ps1`, and `package-linux.sh`.
 - **Release CI**: a GitHub Actions workflow builds and packages every target (x64 + arm64
   across macOS, Windows and Linux) on a `vX.Y.Z` release tag, and drafts the GitHub release
   with the matching `CHANGELOG.md` section as its body.

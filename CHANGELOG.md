@@ -23,11 +23,18 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- Launch a local build with `./scripts/run.sh` on macOS and Linux or `pwsh scripts/run.ps1`
+  on Windows. (#1136)
 - **Engine performance (#1050, specs/115)**: Introduced polymorphic `AudioSource` / `MemoryAudioSource` / `StreamingAudioSource` disk streaming (`Media`) with wait-free seqlock page rings (`kPageFrames = 8192`, `kRingPages = 32`), pinned head pages, sleep-on-idle `StreamingIoScheduler` (`0.0%` idle CPU), bounded-memory peak/RMS overview scanning, `AudioImportJob` streaming threshold support, and `nota_sample_read` extraction (auto-streaming WAV/FLAC/MP3 files above `16 MiB` decoded PCM threshold while keeping `AR-6` audio-thread safety); plus opt-in `HybridBufferController` (`HybridBufferMode::Auto`) pre-rendering non-live Arrangement tracks in `1024`-frame background chunks while keeping record-armed, monitored, live-MIDI, Session, sidechain, and mixer/fader controls at hardware buffer latency with epoch-based instant invalidation.
 - **Engine performance (#1050, specs/115)**: Extracted DAG wave scheduler and device-chain executor into `RenderGraphExecutor` (shrinking `Engine_Render.cpp`), added cache-aligned `JobSlot` and lock-free ABA-safe cooperative sub-task execution (`AudioThreadPool` + `dsp::RenderExecutor`) powering parallel Group depth/key waves and Return key waves with deterministic index reduction, intra-track multi-chain rack parallelism (`RackInstrument`, `DrumRack`, `RackDevice` via `ChainScratchBank`), deterministic polyphonic synth voice batching (`WavetableSynth`, `Twin`, `Consort` via `PolyVoiceScheduler`), contiguous planar `PluginEffect` chains (`AudioBufferView` / `PlanarStereoBuffer` eliminating intermediate deinterleave/interleave passes), vetted macOS AudioUnit parallel rendering (`hosting::isParallelRenderSafe`), and over-budget RT hysteresis + fast 2-block attack with zero offline `steady_clock` overhead.
 - **Engine performance (#1050, specs/115)**: Copy-on-Write (`CowSlice`) backing for track clip/automation/slot snapshots with incremental `publishRaw()` / single-pass `recomputePdc()` / unchanged `recomputeRouting()` skipping, session-sized `StereoScratchArena` & `RenderScratch` buffers (`2048` live frames growing safely for offline bounces), `Eq` per-band coefficient caching + `double2` stereo SIMD filter chains (`float64x2_t` NEON / `__m128d` SSE2), clean header-only `Simd` (`complexMulAdd`, `dot`, `maxAbs`, `peakAndSumSquares`) + `SimdAudio` + `accumulatePackedSpectrum` (`Chamber`, `Convolution`), `-fno-math-errno`, and Release ThinLTO.
 
 ### Changed
+- `./scripts/build.sh` detects macOS or Linux and runs that platform's build and smoke
+  tests. (#1136)
+- **Modular C++20 native engine & optional C ABI boundary** (#1116, specs/116-modular-engine) split the monolithic native engine into 9 self-contained CMake shared-library modules under `src/native/nota.engine/modules/` (`math`, `media`, `dsp`, `devices`, `pluginscanner`, `pluginhost`, `io`, `engine`, and optional `c_abi` toggled via `NOTA_BUILD_C_ABI`):
+  - Pure C++20 consumers can link `nota::engine` (`libnota_engine_core`) and sibling modules directly through header-isolated OOP handles (`nota::Engine` via `<nota/engine/NotaEngine.h>`) with `-DNOTA_BUILD_C_ABI=OFF`, while P/Invoke consumers keep the unchanged `nota_*` symbol contract through `nota::c_abi` (`libnota_engine`).
+  - Replaced legacy plugin scanning with format-agnostic `IPluginFormatBackend` / `PluginFormatRegistry` + `nota_pluginscanner` / `nota-scanworker`, separated codecs into `AudioCodecRegistry` (`nota_media`), separated audio/MIDI/gamepad drivers into `nota_io`, and updated `.csproj` / platform packaging scripts to stage sibling `nota_*.{dll,dylib,so}` libraries alongside `nota_engine`.
 - **Timeline indexing and precompiled render routing plans** (#1050, specs/115) replace linear
   per-block arrangement scans and track-graph lookups with immutable snapshot indices.
   Per-track `TimelineIndex` structures resolve active MIDI/audio clips, overlapping notes, and
@@ -54,6 +61,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Presets:** Drum Rack, Instrument Rack and Audio Effect Rack now save and recall their
   complete chains, devices, macros and mappings; Nota Grain user presets also restore their
   referenced sample and root note (#1044).
+
+### Removed
+- **Standalone `Nota Pentad` VST3 wrapper (#1116, specs/116-modular-engine)**: Removed the unused `plugins/pentad/` VST3 build target (`NOTA_BUILD_PENTAD_VST3`) while keeping the built-in Nota Pentad synthesizer (`kind = 14`) and `nota-render-probe`.
 
 ## [0.61.1] — 2026-11-24
 
