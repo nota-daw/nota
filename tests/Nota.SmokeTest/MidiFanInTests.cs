@@ -128,6 +128,7 @@ internal static class MidiFanInTests
         foreach (var result in ExpressionOwnership()) yield return result;
         foreach (var result in Session()) yield return result;
         foreach (var result in Recording()) yield return result;
+        foreach (var result in RecordExpressionOwners()) yield return result;
         foreach (var result in RecordingLifecycle()) yield return result;
         using (var e = new NotaEngine())
         {
@@ -325,6 +326,63 @@ internal static class MidiFanInTests
             e.SetTrackMidiSources(d, [b]); Tick(e);
             yield return (!Read(e).Any(x => Cc(x, 64, 0)),
                 "atomic source replacement between held pedals never emits a transient sustain-up");
+        }
+    }
+
+    private static IEnumerable<(bool, string)> RecordExpressionOwners()
+    {
+        foreach (string mode in new[] { "Arrangement", "Session", "held before REC" })
+        {
+            using var e = new NotaEngine();
+            e.SetBpm(120); e.SetMetronome(false); e.SetCountIn(0); e.SetLaunchQuant(0);
+            int a = e.AddInstrumentTrack(), b = e.AddInstrumentTrack(), target = e.AddInstrumentTrack();
+            e.SetTrackMute(a, true); e.SetTrackMute(b, true);
+            e.SetTrackArmed(target, true); e.SetTrackMidiSources(target, [a, b]);
+            // Identical pitch and sample position. Only source and note token distinguish the curves.
+            if (mode == "Session")
+            {
+                foreach (var (source, velocity, bend) in new[] { (a, 0.4f, 4f), (b, 0.8f, -6f) })
+                {
+                    e.AddSessionMidiClip(source, 0, 4);
+                    var note = new NotaNote(60, 0.25, 1, velocity)
+                    {
+                        ExprId = e.CreateNoteExpression([new(NoteExpressionDim.Bend, 0, bend)])
+                    };
+                    e.SetSessionNotes(source, 0, [note]);
+                }
+                e.Play(); e.LaunchScene(0); Tick(e);
+                e.RecordSessionSlot(target, 0);
+            }
+            else
+            {
+                e.SetClipNotes(a, e.AddMidiClip(a, 0, 4), [new NotaNote(60, 0.25, 1, 0.4f)]);
+                e.SetClipNotes(b, e.AddMidiClip(b, 0, 4), [new NotaNote(60, 0.25, 1, 0.8f)]);
+                e.Seek(0); Tick(e);
+                if (mode == "Arrangement") e.SetRecording(true);
+                else e.Play();
+            }
+            Advance(e, 0.5);
+            if (mode != "Session")
+            {
+                e.TrackNoteExpression(a, 60, NoteExpressionDim.Bend, 4);
+                e.TrackNoteExpression(b, 60, NoteExpressionDim.Bend, -6);
+            }
+            Advance(e, 0.25);
+            if (mode == "held before REC") e.SetRecording(true);
+            Advance(e, 0.75);
+            if (mode == "Session") e.StopSessionRecord();
+            else e.SetRecording(false);
+            Tick(e);
+            var notes = (mode == "Session" ? e.GetSessionNotes(target, 0) : e.GetClipNotes(target, 0))
+                .OrderBy(n => n.Velocity).ToArray();
+            float Bend(NotaNote note) => note.ExprId == 0 ? float.NaN : e.GetNoteExpression(note.ExprId)
+                .Where(p => p.Dim == NoteExpressionDim.Bend).Select(p => p.Value).DefaultIfEmpty(float.NaN).Last();
+            float aBend = notes.Length == 2 ? Bend(notes[0]) : float.NaN;
+            float bBend = notes.Length == 2 ? Bend(notes[1]) : float.NaN;
+            string detail = string.Join(", ", notes.Select(n => $"{n.Pitch}@{n.StartBeat:G17}"));
+            yield return (notes.Length == 2 && notes.All(n => n.Pitch == 60)
+                && notes[0].StartBeat == notes[1].StartBeat && Math.Abs(aBend - 4) < 1e-5f && Math.Abs(bBend + 6) < 1e-5f,
+                $"recording {mode} attaches separate expression to sources with the same pitch and onset ({detail}, bends {aBend:G9}/{bBend:G9})");
         }
     }
 

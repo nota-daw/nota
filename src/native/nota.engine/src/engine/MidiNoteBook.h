@@ -10,15 +10,27 @@ namespace nota {
 class MidiNoteBook {
 public:
     static constexpr int capacity = 1024;
-    struct Note { int pitch; double start; float velocity; uint64_t token; };
+    struct Origin {
+        uint64_t track;
+        uint64_t epoch;
+        bool operator==(const Origin&) const = default;
+    };
+    struct Note { int pitch; double start; float velocity; uint64_t token; Origin origin; };
     int size() const { return size_; }
     void clear() { size_ = 0; }
     Note& at(int i) { return notes_[i]; }
     const Note& at(int i) const { return notes_[i]; }
-    uint64_t add(int pitch, double start, float velocity, uint64_t token = 0) {
+    uint64_t add(int pitch, double start, float velocity, uint64_t token = 0, Origin origin = {}) {
         if (size_ == capacity) return 0;
         if (!token) token = ++serial_;
-        notes_[size_++] = {pitch, start, velocity, token}; return token;
+        notes_[size_++] = {pitch, start, velocity, token, origin}; return token;
+    }
+    const Note* latest(int pitch, Origin origin) const {
+        const Note* best = nullptr;
+        for (int i = 0; i < size_; ++i)
+            if (notes_[i].pitch == pitch && notes_[i].origin == origin && (!best || notes_[i].token > best->token))
+                best = &notes_[i];
+        return best;
     }
     bool contains(uint64_t token) const {
         for (int i = 0; i < size_; ++i) if (notes_[i].token == token) return true;

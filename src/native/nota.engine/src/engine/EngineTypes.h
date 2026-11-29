@@ -45,6 +45,7 @@ struct RecordedNote {
     int32_t pass = 0;
     uint32_t epoch = 0; // take attempt it belongs to (specs/078): stamped by the audio thread
     int32_t lane = 0;   // the MIDI take lane (track) it records into (specs/086)
+    uint64_t routedToken = 0; // simultaneous routed notes may share the pitch and onset
 };
 using RecordedQueue = SpscRingBuffer<RecordedNote, 1024>;
 // A recorded note's expression sample (audio -> message): the note is identified by its pitch
@@ -57,6 +58,7 @@ struct RecordedExpr {
     float value;
     uint32_t epoch = 0; // take attempt (specs/078)
     int32_t lane = 0;   // MIDI take lane (specs/086)
+    uint64_t routedToken = 0;
 };
 using RecordedExprQueue = SpscRingBuffer<RecordedExpr, 1u << 14>;
 // A recorded controller sample (audio -> message): at an absolute beat of the take (a Session

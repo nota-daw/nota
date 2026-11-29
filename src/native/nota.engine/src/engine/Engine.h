@@ -53,6 +53,7 @@
 #include <unordered_map>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace nota {
@@ -1769,6 +1770,11 @@ class Engine {
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
     void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn,
         double blockStart, double spb, bool playing, MidiFanIn* captureInput = nullptr);
+    // Serial routed capture reuses these source identities in emitted-event order.
+    struct {
+        std::array<MidiNoteBook::Origin, 1024> notes;
+        std::array<MidiNoteBook::Origin, 1024> expression;
+    } captureOrigins_;
     void captureRoutedInputs(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
     // Hand a MIDI-keyed device its source track's notes for this block (from rs_->blockMidi).
     void feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool measure = true);
@@ -2040,10 +2046,10 @@ class Engine {
     mutable std::mutex exprMx_; // the expression store
     std::unordered_map<int32_t, std::shared_ptr<const NoteExpr>> exprStore_;
     int32_t nextExprId_ = 1;
-    // Expression of notes still being recorded, keyed by (pitch, start) — message thread.
-    std::map<std::pair<int32_t, double>, NoteExpr> pendingExpr_;
+    // (lane/pitch, onset, routed token) distinguishes simultaneous notes from separate sources.
+    std::map<std::tuple<int32_t, double, uint64_t>, NoteExpr> pendingExpr_;
     void collectRecordedExpr();
-    void attachRecordedExpr(Note& n, int32_t pitch, double startBeat);
+    void attachRecordedExpr(Note& n, int32_t pitch, double startBeat, uint64_t token);
     ControlEventQueue midiControl_; // incoming CC/note-on for MIDI-learn (AR-6)
     Transport transport_;
 
