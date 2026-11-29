@@ -150,6 +150,7 @@ class RackOps {
     // instrument is swapped for another; 0 for a bad address.
     int64_t chainId(int32_t trackId, int32_t deviceIndex, int32_t chain) const;
     // Load a sample into a chain's Nota Grain (a factory Grain preset's source), one undo step.
+    bool chainGrainInfo(int32_t trackId, int32_t deviceIndex, int32_t chain, SamplerInfo& out) const;
     bool chainGrainSetSample(
         int32_t trackId, int32_t deviceIndex, int32_t chain, const std::string& path, int32_t rootNote);
     // Whether a chain of the rack at (trackId, deviceIndex) may take instrument `kind`.

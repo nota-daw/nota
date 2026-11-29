@@ -115,6 +115,7 @@ class NOTA_ENGINE_CORE_API Engine::RackChain {
     float midiParamMin(int32_t slot, int32_t param) const;
     float midiParamMax(int32_t slot, int32_t param) const;
     float midiParamGet(int32_t slot, int32_t param) const;
+    bool grainInfo(engine::SamplerInfo& out) const;
     bool grainSetSample(const std::string& path, int32_t rootNote = 60);
     int32_t midiLastIn(int32_t slot) const;
     int32_t midiLastOut(int32_t slot) const;

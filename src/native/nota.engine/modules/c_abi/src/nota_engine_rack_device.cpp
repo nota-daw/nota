@@ -37,6 +37,14 @@ int32_t nota_rackdev_duplicate_chain(NotaEngine* e, int32_t t, int32_t di, int32
     return e ? nota::c_abi::rackHandle(nota::c_abi::eng(e), t, di).duplicateChain(chain) : -1;
 }
 
+int32_t nota_rackdev_chain_grain_info(const NotaEngine* e, int32_t t, int32_t di, int32_t c, NotaSamplerInfo* out) {
+    if (!e || !out) return 0;
+    nota::engine::SamplerInfo info{};
+    if (!nota::c_abi::rackHandle(nota::c_abi::ceng(e), t, di).chain(c).grainInfo(info)) return 0;
+    *out = {info.sampleId, info.rootNote, info.loop};
+    return 1;
+}
+
 NotaResult nota_rackdev_chain_grain_set_sample(
     NotaEngine* e, int32_t t, int32_t di, int32_t c, const char* path, int32_t root) {
     if (!e || !path) return NOTA_ERR_INVALID_ARG;

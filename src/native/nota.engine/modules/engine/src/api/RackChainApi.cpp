@@ -251,6 +251,13 @@ float Engine::RackChain::samplerPlayPosition() const {
     int32_t ci = -1;
     return resolve(p, di, ci) ? p->runtime.racks().chainSamplerPlayPosition(trackId_, di, ci) : -1.0f;
 }
+bool Engine::RackChain::grainInfo(engine::SamplerInfo& out) const {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t di = -1;
+    int32_t ci = -1;
+    return resolve(p, di, ci) && p->runtime.racks().chainGrainInfo(trackId_, di, ci, out);
+}
+
 bool Engine::RackChain::grainSetSample(const std::string& path, int32_t rootNote) {
     std::shared_ptr<Engine::Impl> p;
     int32_t di = -1;

@@ -399,6 +399,17 @@ bool RackOps::chainGrainSetSample(int32_t t, int32_t di, int32_t c, const std::s
     return fr && fr->replaceChainInstrument(c, std::move(fresh));
 }
 
+bool RackOps::chainGrainInfo(int32_t t, int32_t di, int32_t c, SamplerInfo& out) const {
+    auto* r = coreAt(t, di);
+    const auto* inst = r ? r->chainInstrument(c) : nullptr;
+    if (!inst || inst->kind() != static_cast<int32_t>(devices::InstrumentKind::GrainSynth)) return false;
+    const auto* grain = dynamic_cast<const dsp::capabilities::ISampleInstrument*>(inst);
+    if (!grain) return false;
+    const auto sample = grain->sample();
+    out = {sample ? sample->id : 0, grain->rootNote(), 0};
+    return true;
+}
+
 std::string RackOps::chainMosaicProgram(int32_t t, int32_t di, int32_t c) const {
     auto* r = coreAt(t, di);
     auto* m = r ? dynamic_cast<const dsp::capabilities::IMosaicInstrument*>(r->chainInstrument(c)) : nullptr;
