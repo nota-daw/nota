@@ -387,6 +387,8 @@ own window — see
     notes and controllers. The receiving track records notes and per-note expression
     into a clip. Selectors live in the track header, Mixer and Global. Routes are saved
     with the project; missing endpoints stay visible.
+    Hybrid Auto processes tracks with MIDI effects in real time so routing edits can
+    pick up their sounding notes.
   - **Send/Return** buses (sends to returns) with a return list.
   - **Sidechain keys** — a device's key (and Nota Flux's React) listens to another track, or
     to one pad of a Drum Rack, one chain of an Instrument Rack or one voice of Nota Rhythm on

@@ -63,6 +63,9 @@ class MidiRack final : public MidiDevice, public RackCore {
     // for a key that went down before the wrapper existed.
     void adoptGroupedProcessors() { groupedProcessors_ = true; }
     bool isNeutralWrapper() const;
+    void prepareGroupedOutput(bool trackHasHeldOutput);
+    bool takeGroupedOutputReset();
+
 
     // Live note activity of a chain, 0..1 (decays), for the card's chain rows.
     float chainActivity(int32_t c) const { return chainMeter(c); }
@@ -76,6 +79,8 @@ class MidiRack final : public MidiDevice, public RackCore {
         uint8_t held[128] = {};                // merged output: how many sources hold each pitch
         uint8_t rawHeld[128] = {};             // notes passed on untouched while bypassed
         bool bypassed = false;                 // the last block ran bypassed
+        bool inheritedOutput = false;          // the outer pipeline already had held output at adoption
+        bool resetInheritedOutput = false;     // chain was replaced before those keys came up
         uint64_t structure = 0;                // chains + devices the tables were filled for
         Runtime() { clearOut(); }
         void clearOut() {

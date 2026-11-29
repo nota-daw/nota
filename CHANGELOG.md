@@ -33,6 +33,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - Feed an instrument from several MIDI tracks and its hardware inputs. Sustain is
     shared across sources. A source disconnect releases its own notes and controllers,
     and the receiving track can record the routed notes and their expression.
+    Hybrid Auto keeps tracks with MIDI effects in real time so new cables pick up
+    the notes already sounding after those effects.
 - **External MIDI: play a hardware or software synth from a track** (specs/115, #690). A new
   built-in instrument, picked like any other (browser, **Replace…**), sends what the track
   plays — clips in the Arrangement and Session, live input, after the track's MIDI effects,

@@ -201,6 +201,10 @@ bool HybridBufferController::isTrackAnticipativeEligible(
     if (g.tempoMap) return false; // dynamic tempo maps render exact block boundaries on RT
     if (t.type() != TrackType::Audio && t.type() != TrackType::Instrument) return false;
     if (t.armed() || t.monitor()) return false;
+    // MIDI effects have held keys and delayed events. A newly patched route
+    // needs their present state, which can't be recovered from ahead-of-time
+    // processing. Ordinary instruments can still use cached audio.
+    if (!t.midiEffects.empty()) return false;
     if (t.id() == capTrackId || t.id() == recSrc) return false;
     if (t.sessionPlayer && t.sessionPlayer->playing.load(std::memory_order_relaxed) >= 0) return false;
     if (t.midiSourceCount() > 0 || (t.liveHeld && t.liveHeld->fanIn.hasSources())) return false;

@@ -1761,7 +1761,7 @@ class Engine {
     // A track's own post-MIDI-FX events (gather + drum swing + its MIDI FX chain), run once.
     int computeInstrumentMidi(Track& t, MidiEv* evs, int32_t frames, double blockStart, double spb, bool playing,
         bool arrangementActive, ExprEv* xev = nullptr, int* xn = nullptr, const Graph* g = nullptr,
-        size_t trackIdx = SIZE_MAX);
+        size_t trackIdx = SIZE_MAX, bool routingBookOnly = false);
     void prepareSessionMidi(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
     int computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, double spb, ExprEv* xev, int& xn);
     bool sessionMidiMonitoring(const Track& t) const;
@@ -1796,7 +1796,8 @@ class Engine {
     int32_t followTarget(const Track& t, int32_t cur, FollowAction a);
     uint32_t followRng_ = 0x9E3779B9u; // audio-thread RNG for follow-action chance / Any / Other
     int applyMidiEffects(
-        Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb, bool playing);
+        Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb, bool playing,
+        bool trackOutputOwnership = true);
     void applyMidiCcRouting(Track& t, const Graph* g = nullptr, size_t trackIdx = SIZE_MAX);
     void renderSessionAudioSlotRaw(Track& t, float* dst, int32_t frames, double spb); // M5-4
     void renderAudioClipsRaw(

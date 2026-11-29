@@ -14,6 +14,7 @@
 #include "dsp/core/ScopedNoDenormals.h"
 #include "dsp/math/SimdAudio.h"
 #include "devices/racks/DrumRack.h"
+#include "devices/racks/MidiRack.h"
 #include "ParamResolve.h"
 #include "devices/racks/RackDevice.h"
 #include "devices/racks/RackInstrument.h"
@@ -362,17 +363,23 @@ void Engine::clipCtlEndResets(const MidiClip& clip, double clipStartS, double cl
 // passthrough). Ping-pongs between evs and scratch (both size >= 1024); the final
 // list is left in evs. beatStart is the block's beat position for the active clock.
 int Engine::applyMidiEffects(
-    Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb, bool playing) {
+    Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb, bool playing,
+    bool trackOutputOwnership) {
     MidiEv* a = evs;
     MidiEv* b = scratch;
+    bool resetOutput = false;
     for (auto& md : t.midiEffects) {
         if (!md) continue;
         int outN = 0;
+        auto* rack = trackOutputOwnership && md->midiKind() == MidiRack::kKind ? static_cast<MidiRack*>(md.get()) : nullptr;
+        if (rack) rack->prepareGroupedOutput(t.liveHeld->midiKey.mask != 0);
         md->process(a, n, b, outN, 1024, frames, beatStart, spb, playing);
+        if (rack) resetOutput |= rack->takeGroupedOutputReset();
         RoutingOutputScope::midi(md->outputActivity, outN);
         std::swap(a, b);
         n = outN;
     }
+    if (resetOutput) t.liveHeld->resetMidiOutput();
     if (a != evs)
         for (int i = 0; i < n; ++i) evs[i] = a[i];
     return n;
@@ -1777,12 +1784,13 @@ bool Engine::passesMidiInput(const Track& t, const MidiEvent& e) const {
 // its own MIDI FX chain. This is what feeds the track's instrument and, via routing, any
 // destination it forwards to — so the FX (arp etc.) run exactly once per block.
 int Engine::computeInstrumentMidi(Track& t, MidiEv* evs, int32_t frames, double blockStart, double spb, bool playing,
-    bool arrangementActive, ExprEv* xev, int* xn, const Graph* g, size_t trackIdx) {
+    bool arrangementActive, ExprEv* xev, int* xn, const Graph* g, size_t trackIdx, bool routingBookOnly) {
     // Arrangement clips gather only when the Arrangement is active; live input (armed/audition)
     // is independent, so a session-only jam still lets you play instruments live.
     if (xn) *xn = 0;
     int n = gatherInstrumentNotes(t, evs, 0, frames, blockStart, spb, playing && arrangementActive, xev, xn);
     std::sort(evs, evs + n, midiEvLess);
+    if (routingBookOnly) return n;
 
     // Drum Rack swing + humanize: nudge note-on sample offsets. Off-beat 1/16 hits
     // are pushed late by swing; humanize adds a small random jitter. The instrument
@@ -1886,7 +1894,11 @@ void Engine::computeBlockMidi(
             if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
             continue;
         }
-        if (hybridActive && hybrid_->isRtBlockWorkerServed(i, t.id())) continue;
+        const bool workerOwnsInstrument = hybridActive && hybrid_->isRtBlockWorkerServed(i, t.id());
+        if (workerOwnsInstrument && !t.midiEffects.empty()) continue; // a graph edit may still be reclaiming the worker
+        // The worker caches audio ahead of this callback. Keep the source's
+        // current note/controller book in audible time for a new MIDI cable.
+        // Scheduling a track without MIDI FX doesn't step any shared processors.
         auto& output = *t.liveHeld;
         const uint64_t bypassRevision = output.requestedMidiBypassRevision.load(std::memory_order_acquire);
         if (output.renderedMidiPipelineRevision != t.midiPipelineRevision || output.renderedMidiBypassRevision != bypassRevision) {
@@ -1925,7 +1937,13 @@ void Engine::computeBlockMidi(
         }
         rs_->blockMidiN[i] = sessionActive
             ? computeSessionMidi(t, buf.data(), frames, spb, xbuf.data(), rs_->blockExprN[i])
-            : computeInstrumentMidi(t, buf.data(), frames, blockStart, spb, playing, arrangementActive, xbuf.data(), &rs_->blockExprN[i], g, i);
+            : computeInstrumentMidi(t, buf.data(), frames, blockStart, spb, playing, arrangementActive,
+                xbuf.data(), &rs_->blockExprN[i], g, i, workerOwnsInstrument);
+        if (output.blockOutputEpoch != output.outputEpoch) {
+            output.blockOutputEpoch = output.outputEpoch;
+            output.outputStartHasControls = false;
+            output.expressivePitchesStart = {};
+        }
         // Live expression joins the same source-owned wire once; forwarding it
         // separately would bypass pedal ownership and duplicate routed CCs.
         int& xn = rs_->blockExprN[i];
@@ -2687,7 +2705,7 @@ void Engine::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t trackI
     std::sort(midiScratch, midiScratch + n, midiEvLess);
     if (!t.midiEffects.empty()) {
         MidiEv fxScratch[1024];
-        n = applyMidiEffects(t, midiScratch, n, fxScratch, frames, blockStart / spb, spb, true);
+        n = applyMidiEffects(t, midiScratch, n, fxScratch, frames, blockStart / spb, spb, true, /*trackOutputOwnership=*/false);
         applyMidiCcRouting(t, g, trackIdx);
         std::sort(midiScratch, midiScratch + n, midiEvLess);
     } else if (t.instrument && t.instrument->asRack()) {

@@ -122,8 +122,60 @@ internal static class MidiFanInTests
             $"connecting to a held note restores its source expression on attach/reconnect and a new note starts neutral (first {first:G3}, again {reconnect:G3}, fresh {fresh:G3})");
     }
 
+    private static IEnumerable<(bool, string)> HybridOwnershipHandback()
+    {
+        foreach (var (mode, withEffect) in new[]
+        {
+            (HybridBufferMode.Off, false), (HybridBufferMode.Auto, false),
+            (HybridBufferMode.Off, true), (HybridBufferMode.Auto, true)
+        })
+        {
+            using var e = new NotaEngine { RenderThreads = 4, HybridBuffering = mode };
+            e.SetBpm(120); e.SetMetronome(false);
+            int source = e.AddVoltSynthTrack(), destination = e.AddExternalMidiTrack();
+            if (withEffect) e.AddMidiEffect(source, 1);
+            int clip = e.AddMidiClip(source, 0, 8);
+            var note = new NotaNote(60, 0, 2, 0.8f)
+            {
+                ExprId = e.CreateNoteExpression([new(NoteExpressionDim.Pressure, 0, 0.5f)])
+            };
+            e.SetClipNotes(source, clip, [note]);
+            e.SetMidiClipController(source, clip, 64, [new AutomationPoint(0, 1), new AutomationPoint(4, 0)]);
+            e.MidiTestPortAdd(Port); e.SetExternalMidi(destination, "test:" + Port, 3);
+            e.SetTrackArmed(destination, true); // Only the source may contribute to cache telemetry.
+            var buffer = new float[256];
+            e.RenderOffline(buffer, 128, 48000); e.Seek(0); e.Play();
+            void Render(int blocks)
+            {
+                for (int i = 0; i < blocks; ++i)
+                {
+                    e.RenderDeviceBlock(buffer, 128); e.Poll();
+                    if (mode == HybridBufferMode.Auto && i % 4 == 0) Thread.Sleep(i == 0 ? 25 : 4);
+                }
+            }
+            Render(36);
+            var before = e.GetHybridStats(); Read(e);
+            e.SetTrackMidiSources(destination, [source]); Render(12);
+            var connected = Read(e);
+            int[] pitches = connected.Where(bytes => bytes.Length == 3 && On(bytes, bytes[1]))
+                .Select(bytes => (int)bytes[1]).Distinct().ToArray();
+            e.SetTrackMidiSources(destination, []); Render(12);
+            var disconnected = Read(e);
+            bool correctOwnership = mode == HybridBufferMode.Off || (withEffect
+                ? before.AnticipativeTracks == 0 && before.CacheHits == 0
+                : before.AnticipativeTracks == 1 && before.CacheHits > 0);
+            bool chasedPressure = connected.Any(x => x.Length == 3 && (x[0] & 0xf0) == 0xa0 && x[1] == 60 && x[2] == 64);
+            yield return (correctOwnership && chasedPressure
+                && pitches.Length == (withEffect ? 4 : 1) && connected.Count(x => Cc(x, 64, 127)) == 1
+                && pitches.All(p => disconnected.Count(x => Off(x, p)) == 1)
+                && disconnected.Count(x => Cc(x, 64, 0)) == 1,
+                $"{mode}, MIDI FX {withEffect}: connecting chases held pitches, pressure and pedal, and removing the route releases them (cached tracks={before.AnticipativeTracks}, hits={before.CacheHits}, pitches={pitches.Length}, pressure={chasedPressure}, down={connected.Count(x => Cc(x, 64, 127))}, up={disconnected.Count(x => Cc(x, 64, 0))})");
+        }
+    }
+
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (var result in HybridOwnershipHandback()) yield return result;
         yield return ChaseExpression();
         foreach (var result in ExpressionOwnership()) yield return result;
         foreach (var result in Session()) yield return result;
@@ -230,6 +282,25 @@ internal static class MidiFanInTests
             e.TrackNoteOff(b, 84); Tick(e);
             yield return (Read(e).Count(x => Off(x, 84)) == 1,
                 "another source releases normally after a held chord is grouped");
+        }
+        foreach (bool remove in new[] { false, true })
+        {
+            using var e = Setup(out int a, out int b, out int d);
+            e.AddMidiEffect(a, 1);
+            e.TrackNoteOn(a, 60, 0.8f); e.TrackNoteOn(b, 84, 0.7f); Advance(e, 0.25);
+            int[] pitches = Read(e).Where(x => x.Length == 3 && On(x, x[1]) && x[1] != 84)
+                .Select(x => (int)x[1]).Distinct().ToArray();
+            e.GroupDevices(a, 0, 1, false, -1, 0);
+            Tick(e); Read(e);
+            bool edited = true;
+            if (remove) edited = e.MidiRackChainDeviceRemove(a, 0, 0, 0);
+            else e.MidiRackSetChainTranspose(a, 0, 0, 12);
+            Tick(e); var edit = Read(e);
+            e.TrackNoteOff(a, 60); Tick(e); var release = Read(e);
+            e.TrackNoteOff(b, 84); Tick(e); var other = Read(e);
+            yield return (edited && pitches.Length == 4 && pitches.All(p => (remove ? edit : release).Count(x => Off(x, p)) == 1)
+                && !edit.Concat(release).Any(x => Off(x, 84) || On(x, 84)) && other.Count(x => Off(x, 84)) == 1,
+                $"reconfiguring a just-grouped MIDI rack (remove processor={remove}) releases its original output and leaves the other source held ({edit.Length} edit messages, {release.Length} release messages)");
         }
         using (var e = Setup(out int a, out int b, out int d))
         {

@@ -61,6 +61,17 @@ bool MidiRack::isNeutralWrapper(const RackState& st) const {
         && z.velLo.load(order) == 0 && z.velHi.load(order) == 127;
 }
 
+void MidiRack::prepareGroupedOutput(bool trackHasHeldOutput) {
+    if (!groupedProcessors_) return;
+    if (rt_->structure == 0 || !trackHasHeldOutput) rt_->inheritedOutput = trackHasHeldOutput;
+}
+
+bool MidiRack::takeGroupedOutputReset() {
+    const bool required = rt_->resetInheritedOutput;
+    rt_->resetInheritedOutput = false;
+    return required;
+}
+
 uint64_t MidiRack::structureOf(const RackState& st) const {
     // Chains and their MIDI effects, by identity: a fork for an undoable edit shares the
     // devices, so it keeps the signature; adding, removing or moving anything changes it.
@@ -92,6 +103,8 @@ void MidiRack::emitMerged(const MidiEv& ev, MidiEv* out, int& nOut, int maxOut) 
 
 void MidiRack::cutAll(const RackState& st, MidiEv* out, int& nOut, int maxOut) {
     auto& rt = *rt_;
+    rt.resetInheritedOutput |= rt.inheritedOutput;
+    rt.inheritedOutput = false;
     for (int32_t p = 0; p < 128; ++p) {
         while (rt.held[p] > 0) {
             if (nOut < maxOut) out[nOut++] = MidiEv{0, false, p, 0.0f};
@@ -155,7 +168,7 @@ void MidiRack::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int ma
     for (int32_t c = 0; c < nChains; ++c)
         if (st->chains[c].ctl->solo.load(std::memory_order_relaxed)) anySolo = true;
     const bool select = rackMode() == 2;
-    const bool releasesInheritedNotes = groupedProcessors_ && isNeutralWrapper(*st);
+    const bool releasesInheritedNotes = rt.inheritedOutput && nChains == 1;
     constexpr int16_t kInheritedRelease = -2;
     const int32_t selector = static_cast<int32_t>(std::lround(chainSelect() * 127.0f));
 
@@ -284,6 +297,7 @@ void MidiRack::reset() {
     std::memset(rt.thru, 0, sizeof(rt.thru));
     std::memset(rt.held, 0, sizeof(rt.held));
     std::memset(rt.rawHeld, 0, sizeof(rt.rawHeld));
+    rt.inheritedOutput = rt.resetInheritedOutput = false;
     rt.clearOut();
     RackState* st = live();
     if (!st) return;
