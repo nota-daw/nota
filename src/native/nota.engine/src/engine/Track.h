@@ -311,6 +311,31 @@ class Track {
         std::atomic<uint64_t> midiOutputSerial{0}; // post-FX event blocks, read by Modular
         std::atomic<uint64_t> requestedMidiBypassRevision{0};
         std::array<float, 128> outputVelocity{}, outputVelocityStart{};
+        struct OutputExpression {
+            uint8_t dimensions = 0;
+            std::array<float, kExprDims> values{};
+        };
+        std::array<OutputExpression, 128> outputExpression{}, outputExpressionStart{};
+        std::array<uint64_t, 2> expressivePitches{}, expressivePitchesStart{};
+        void snapshotOutputExpression() {
+            expressivePitchesStart = expressivePitches;
+            for (size_t word = 0; word < expressivePitches.size(); ++word)
+                for (uint64_t bits = expressivePitches[word]; bits; bits &= bits - 1) {
+                    const size_t pitch = word * 64 + std::countr_zero(bits);
+                    outputExpressionStart[pitch] = outputExpression[pitch];
+                }
+        }
+        void rememberOutputExpression(int pitch, int dim, float value) {
+            auto& state = outputExpression[pitch];
+            const auto bit = uint64_t{1} << (pitch % 64);
+            if (!(expressivePitches[pitch / 64] & bit)) state.dimensions = 0;
+            expressivePitches[pitch / 64] |= bit;
+            state.dimensions |= uint8_t{1} << dim;
+            state.values[dim] = value;
+        }
+        void forgetOutputExpression(int pitch) {
+            expressivePitches[pitch / 64] &= ~(uint64_t{1} << (pitch % 64));
+        }
         uint64_t bits[2] = {0, 0};
         // Where each held note came from (its off must too): up to four inputs per pitch (two
         // keyboards on one key sound one note, ended by the last to let go — specs/115).
@@ -338,6 +363,7 @@ class Track {
             if (!pendingOutputReset) return;
             pendingOutputReset = false;
             midiKey = {};
+            expressivePitches = {};
             outputControlSeen.fill(false);
             outputHasControls = false;
         }

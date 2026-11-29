@@ -83,8 +83,48 @@ internal static class MidiFanInTests
         }
     }
 
+    private static (bool, string) ChaseExpression()
+    {
+        (float[] First, float[] Reconnected, float[] Fresh) Render(bool explicitExpression)
+        {
+            using var e = new NotaEngine();
+            int source = e.AddInstrumentTrack(), target = e.AddVoltSynthTrack();
+            e.SetTrackMute(source, true);
+            float[] Step()
+            {
+                var audio = new float[2048];
+                e.RenderOffline(audio, 1024, 48000);
+                return audio;
+            }
+
+            e.TrackNoteOn(source, 60, 0.8f); Step();
+            e.TrackNoteExpression(source, 60, NoteExpressionDim.Bend, 9); Step();
+            e.SetTrackMidiSources(target, [source]);
+            if (explicitExpression) e.TrackNoteExpression(source, 60, NoteExpressionDim.Bend, 9);
+            var first = Step();
+            e.SetTrackMidiSources(target, []); Step();
+            e.TrackNoteExpression(source, 60, NoteExpressionDim.Bend, -7); Step();
+            e.SetTrackMidiSources(target, [source]);
+            if (explicitExpression) e.TrackNoteExpression(source, 60, NoteExpressionDim.Bend, -7);
+            var reconnected = Step();
+            e.TrackNoteOff(source, 60); Step();
+            e.TrackNoteOn(source, 60, 0.8f);
+            if (explicitExpression) e.TrackNoteExpression(source, 60, NoteExpressionDim.Bend, 0);
+            return (first, reconnected, Step());
+        }
+        var chased = Render(false);
+        var explicitValues = Render(true);
+        float Delta(float[] x, float[] y) => x.Zip(y, (a, b) => Math.Abs(a - b)).Max();
+        float first = Delta(chased.First, explicitValues.First);
+        float reconnect = Delta(chased.Reconnected, explicitValues.Reconnected);
+        float fresh = Delta(chased.Fresh, explicitValues.Fresh);
+        return (first == 0 && reconnect == 0 && fresh == 0 && chased.First.Max(Math.Abs) > 0.001f,
+            $"connecting to a held note restores its source expression on attach/reconnect and a new note starts neutral (first {first:G3}, again {reconnect:G3}, fresh {fresh:G3})");
+    }
+
     public static IEnumerable<(bool, string)> Run()
     {
+        yield return ChaseExpression();
         foreach (var result in ExpressionOwnership()) yield return result;
         foreach (var result in Session()) yield return result;
         foreach (var result in Recording()) yield return result;

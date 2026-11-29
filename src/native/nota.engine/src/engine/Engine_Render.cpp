@@ -1901,14 +1901,18 @@ void Engine::computeBlockMidi(
         const bool sessionActive = t.sessionPlayer && t.sessionPlayer->playing.load(std::memory_order_relaxed) >= 0
             && !(t.frozen() && t.frozenBuf) && t.id() != freezeCaptureTrackId_.load(std::memory_order_relaxed);
         const bool timeline = playing && arrangementActive && !sessionActive;
-        if (t.liveHeld->midiKeyArrangement && !timeline) held = {};
-        t.liveHeld->midiKeyArrangement = timeline;
+        if (output.midiKeyArrangement && !timeline) {
+            held = {};
+            output.expressivePitches = {};
+        }
+        output.midiKeyArrangement = timeline;
         if (output.outputHasControls || output.outputStartHasControls) {
             output.outputControlStart = output.outputControl;
             output.outputControlStartSeen = output.outputControlSeen;
             output.outputStartHasControls = output.outputHasControls;
         }
         if (held.mask) output.outputVelocityStart = output.outputVelocity;
+        output.snapshotOutputExpression();
         auto& buf = rs_->blockMidi[i];
         if (buf.size() < 1024) {
             rs_->blockMidiStart[i] = {};
@@ -1950,16 +1954,30 @@ void Engine::computeBlockMidi(
         if (t.frozen() && t.frozenBuf) {
             rs_->blockMidiN[i] = xn = 0;
             if (held.mask) held = {};
+            output.expressivePitches = {};
+            output.expressivePitchesStart = {};
             if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
         } else {
             if (rs_->blockMidiN[i] > 0 || xn > 0)
                 output.midiOutputSerial.fetch_add(1, std::memory_order_relaxed);
             if (held.mask || rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = held;
+            // Keep a post-FX per-pitch snapshot for a cable connected on the
+            // next block. Same-offset notes precede their opening expression.
+            int expression = 0;
+            auto remember = [&](const ExprEv& ev) {
+                if (ev.pitch >= 0 && ev.pitch < 128 && ev.dim >= 0 && ev.dim < kExprDims && held.held[ev.pitch])
+                    output.rememberOutputExpression(ev.pitch, ev.dim, ev.value);
+            };
             for (int k = 0; k < rs_->blockMidiN[i]; ++k) {
-                held.apply(buf[k]);
-                if (buf[k].on && buf[k].pitch >= 0 && buf[k].pitch < 128)
-                    output.outputVelocity[buf[k].pitch] = buf[k].vel;
+                const auto& ev = buf[k];
+                while (expression < xn && xbuf[expression].off < ev.off) remember(xbuf[expression++]);
+                if (ev.pitch < 0 || ev.pitch >= 128) continue;
+                const bool wasHeld = held.held[ev.pitch] != 0;
+                held.apply(ev);
+                if (!wasHeld || !held.held[ev.pitch]) output.forgetOutputExpression(ev.pitch);
+                if (ev.on && ev.vel > 0) output.outputVelocity[ev.pitch] = ev.vel;
             }
+            while (expression < xn) remember(xbuf[expression++]);
         }
     }
 }
@@ -2101,7 +2119,7 @@ void Engine::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* x
     };
     auto perNote = [&](int pitch, int dim, float value) {
         if (captureInput) return true;
-        if (xn >= kMaxBlockExpr) return false;
+        if (initializing || xn >= kMaxBlockExpr) return false;
         xev[xn++] = {at, pitch, dim, value}; return true;
     };
     merge.drain(note, control);
@@ -2149,6 +2167,16 @@ void Engine::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* x
                 const auto& start = rs_->blockMidiStart[j];
                 for (int p = 0; p < 128; ++p) for (uint16_t k = 0; k < start.held[p] && n < 1024; ++k)
                     merge.note(*owner, p, true, source.liveHeld->outputVelocityStart[p], note);
+                if (!captureInput) {
+                    const auto& output = *source.liveHeld;
+                    for (size_t word = 0; word < output.expressivePitchesStart.size(); ++word)
+                        for (uint64_t bits = output.expressivePitchesStart[word]; bits; bits &= bits - 1) {
+                            const int pitch = static_cast<int>(word * 64 + std::countr_zero(bits));
+                            const auto& state = output.outputExpressionStart[pitch];
+                            for (int dim = 0; dim < kExprDims; ++dim) if (state.dimensions & (uint8_t{1} << dim))
+                                merge.express(*owner, pitch, dim, state.values[dim], perNote);
+                        }
+                }
                 for (int c = 0; c < kCtlCount; ++c) if (source.liveHeld->outputControlStartSeen[c])
                     merge.control(*owner, c, source.liveHeld->outputControlStart[c], control);
             }
