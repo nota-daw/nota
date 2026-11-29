@@ -774,9 +774,12 @@ static class GlobalRoutingChecks
     public static void LargeGraph(Action<bool, string> check, Action pump)
     {
         using var engine = new NotaEngine();
+        int audibleTrack = -1;
+        engine.SetMetronome(false);
         for (int i = 0; i < 32; i++)
         {
-            int t = i == 0 ? engine.AddInstrumentTrack() : engine.AddAudioTrack();
+            int t = i == 0 ? engine.AddInstrumentTrack() : i == 31 ? engine.AddVoltSynthTrack() : engine.AddAudioTrack();
+            if (i == 31) audibleTrack = t;
             engine.SetTrackName(t, $"Large track {i + 1}");
             for (int d = 0; d < 8; d++) engine.AddBuiltinDevice(t, d % 2 == 0 ? 1 : 4);
             if (i == 0)
@@ -797,6 +800,12 @@ static class GlobalRoutingChecks
             for (int j = i + 1; j < view.Nodes.Count; j++)
                 overlap |= new Rect(view.Nodes[i].World, view.Nodes[i].View.Bounds.Size).Intersects(new Rect(view.Nodes[j].World, view.Nodes[j].View.Bounds.Size));
         check(devices >= 256 && !overlap, $"32-track Global with nested rack and {devices} devices automatically lays out without node overlaps");
+        if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } shots)
+        {
+            Directory.CreateDirectory(shots);
+            using var frame = window.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(shots, "large-global-fit.png"));
+        }
         engine.ClearUndoHistory();
         var firstNode = view.Nodes[0];
         var samples = new List<double>();
@@ -815,6 +824,72 @@ static class GlobalRoutingChecks
         search.Text = "Large track 31"; pump();
         check(view.Nodes.Single(n => n.Selected).Global?.Owner == "Large track 31" && view.Scale >= 0.85,
             "large-project search brings the requested track to a usable zoom");
+        if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } directory)
+        {
+            search.Text = "Large track 1"; pump();
+            using (var frame = window.CaptureRenderedFrame())
+                frame?.Save(Path.Combine(directory, "large-global-rack.png"));
+            CheckNavigationWhilePlaying(engine, audibleTrack, window, view, check, pump);
+        }
         window.Close(); pump();
+    }
+
+    private static void CheckNavigationWhilePlaying(NotaEngine engine, int track, Window window, ModularView view,
+        Action<bool, string> check, Action pump)
+    {
+        const int frames = 512, sampleRate = 48000;
+        double budgetMs = 1000.0 * frames / sampleRate;
+        var block = new float[frames * 2];
+        engine.RenderOffline(block, frames, sampleRate);
+        engine.Play(); engine.TrackNoteOn(track, 60, 0.8f);
+        for (int i = 0; i < 12; ++i) engine.RenderDeviceBlock(block, frames);
+        var initialPan = view.Pan;
+        double initialScale = view.Scale;
+        var zoom = view.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Content, "+"));
+        using var stop = new CancellationTokenSource();
+        using var running = new ManualResetEventSlim();
+        var render = Task.Factory.StartNew(() =>
+        {
+            int count = 0, silent = 0, late = 0;
+            double worstMs = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!stop.IsCancellationRequested)
+            {
+                double blockStart = clock.Elapsed.TotalMilliseconds;
+                engine.RenderDeviceBlock(block, frames);
+                double elapsed = clock.Elapsed.TotalMilliseconds - blockStart;
+                worstMs = Math.Max(worstMs, elapsed);
+                if (elapsed > budgetMs) ++late;
+                if (block.Any(x => !float.IsFinite(x)) || !block.Any(x => Math.Abs(x) > 1e-4f)) ++silent;
+                ++count; running.Set();
+                double remaining = count * budgetMs - clock.Elapsed.TotalMilliseconds;
+                if (remaining >= 1) Thread.Sleep((int)remaining);
+            }
+            return (count, silent, late, worstMs);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            if (!running.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Global audio callback did not start.");
+            for (int i = 0; i < 12; ++i)
+            {
+                var from = new Point(500, 300);
+                var to = from + new Vector(i % 2 == 0 ? 25 : -15, 8);
+                window.MouseMove(from);
+                window.MouseDown(from, MouseButton.Middle);
+                window.MouseMove(to);
+                window.MouseUp(to, MouseButton.Middle);
+                if (i == 4) zoom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                view.Tick(true); pump();
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            render.GetAwaiter().GetResult();
+            engine.TrackNoteOff(track, 60); engine.StopTransport();
+        }
+        var result = render.Result;
+        check(view.Pan != initialPan && view.Scale > initialScale && result.count >= 32 && result.silent == 0 && result.late == 0,
+            $"large Global pointer navigation and zoom keep audio flowing ({result.count} blocks, {result.silent} silent, {result.late} late, max {result.worstMs:F2} ms / {budgetMs:F2} ms)");
     }
 }
