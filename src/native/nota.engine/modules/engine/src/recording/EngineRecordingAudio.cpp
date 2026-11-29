@@ -4,6 +4,7 @@
 // RecordingOps — capture abort/stop/finish, lane materialisation, loop takes, peaks, and recording self-tests.
 
 #include "clips/ClipOps.h"
+#include <nota/math/Constants.h>
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "tracks/TrackOps.h"
@@ -508,7 +509,8 @@ bool RecordingOps::audioRecordSelfTest() {
     constexpr int32_t kFrames = 4410; // 0.1 s
     std::vector<float> sig(static_cast<size_t>(kFrames) * 2);
     for (int32_t i = 0; i < kFrames; ++i) {
-        const float v = 0.5f * static_cast<float>(std::sin(2.0 * 3.14159265358979 * 440.0 * i / 44100.0));
+        const float v =
+            0.5f * static_cast<float>(std::sin(2.0 * nota::math::rounded::piTo14Places * 440.0 * i / 44100.0));
         sig[static_cast<size_t>(i) * 2] = v;
         sig[static_cast<size_t>(i) * 2 + 1] = v;
     }
@@ -595,7 +597,8 @@ bool RecordingOps::sessionAudioRecordSelfTest() {
     constexpr int32_t kFrames = 4410; // 0.1 s
     std::vector<float> sig(static_cast<size_t>(kFrames) * 2);
     for (int32_t i = 0; i < kFrames; ++i) {
-        const float v = 0.5f * static_cast<float>(std::sin(2.0 * 3.14159265358979 * 440.0 * i / 44100.0));
+        const float v =
+            0.5f * static_cast<float>(std::sin(2.0 * nota::math::rounded::piTo14Places * 440.0 * i / 44100.0));
         sig[static_cast<size_t>(i) * 2] = v;
         sig[static_cast<size_t>(i) * 2 + 1] = v;
     }

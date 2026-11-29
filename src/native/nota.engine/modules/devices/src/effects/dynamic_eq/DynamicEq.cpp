@@ -7,6 +7,7 @@
 // silent stretches auto-sleep via the isIdle() contract.
 
 #include "DynamicEq.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <string>
@@ -84,7 +85,8 @@ void DynamicEq::setSampleRate(double sr, int32_t /*maxBlock*/) {
     tBuf_.assign(static_cast<size_t>(fftN_), 0.0f);
     fBuf_.assign(static_cast<size_t>(fftN_) / 2, {});
     for (int i = 0; i < fftN_; ++i)
-        win_[static_cast<size_t>(i)] = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * 3.14159265358979 * i / fftN_));
+        win_[static_cast<size_t>(i)] =
+            static_cast<float>(0.5 - 0.5 * std::cos(2.0 * nota::math::rounded::piTo14Places * i / fftN_));
     lastAnaS_ = -1.0;
     lastAnaW_ = 0;
     anaValid_ = false;

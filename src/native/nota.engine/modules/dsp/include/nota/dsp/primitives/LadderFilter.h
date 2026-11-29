@@ -6,6 +6,7 @@
 #pragma once
 
 #include "nota/dsp/Export.h"
+#include <nota/math/Constants.h>
 #include "nota/dsp/rt/RtAttributes.h"
 #include "nota/math/FastMath.h"
 
@@ -24,8 +25,9 @@ class NOTA_DSP_API LadderFilter {
     void setParams(float fc, float reso) NOTA_RT_SAFE {
         const double srOs = sr_ * static_cast<double>(os_);
         const double fpole = std::min<double>(static_cast<double>(fc) * 1.35, srOs * 0.45);
-        const double f = 1.0 - static_cast<double>(math::exp2f(
-                                   static_cast<float>(-2.0 * 3.14159265358979 * 1.4426950408889634 * fpole / srOs)));
+        const double f =
+            1.0 - static_cast<double>(math::exp2f(static_cast<float>(
+                      -2.0 * nota::math::rounded::piTo14Places * nota::math::log2e<double> * fpole / srOs)));
         f_ = std::clamp(f, 0.0, 0.995);
         reso_ = std::clamp<double>(static_cast<double>(reso), 0.0, 1.0);
         fb_ = reso_ * criticalFeedback(f_) * 1.04;

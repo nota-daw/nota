@@ -6,6 +6,7 @@
 // via isIdle() under the flight-time rule (see process()).
 
 #include "Shutter.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 
@@ -619,7 +620,7 @@ float Shutter::Svf::run(float x, St& s, bool high) const {
 
 Shutter::Svf Shutter::svf(double hz) const {
     Svf f;
-    f.g = static_cast<float>(std::tan(kPi * std::clamp(hz, 5.0, sr_ * 0.45) / sr_));
+    f.g = static_cast<float>(std::tan(nota::math::pi<double> * std::clamp(hz, 5.0, sr_ * 0.45) / sr_));
     f.a1 = 1.0f / (1.0f + f.g * (f.g + f.k));
     f.a2 = f.g * f.a1;
     f.a3 = f.g * f.a2;

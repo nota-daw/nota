@@ -4,6 +4,7 @@
 // End-to-end C ABI verification tests for `libnota_engine` (`modules/c_abi/`).
 
 #include "nota/nota_engine.h"
+#include <nota/math/Constants.h>
 
 #include <cmath>
 #include <cstddef>
@@ -103,7 +104,8 @@ void testRenderPresetSurfacesAndAurora() {
     expect(auroraTrack > 0, "nota_engine_add_wavetable_synth_track creates Aurora track");
 
     std::vector<float> frame(2048, 0.0f);
-    for (size_t i = 0; i < frame.size(); ++i) frame[i] = std::sin(static_cast<float>(i) * 6.2831853f / 2048.0f) * 0.5f;
+    for (size_t i = 0; i < frame.size(); ++i)
+        frame[i] = std::sin(static_cast<float>(i) * nota::math::tau<float> / 2048.0f) * 0.5f;
     NotaAuroraTable* table = nullptr;
     expect(nota_aurora_table_from_frames(frame.data(), 1, "Sine", 1, &table) == NOTA_AURORA_OK && table != nullptr,
         "nota_aurora_table_from_frames builds single-cycle table");

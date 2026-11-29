@@ -5,6 +5,7 @@
 // stay std::-exact. Silent voices auto-sleep via isIdle() after a hangover.
 
 #include "Sampler.h"
+#include <nota/math/Constants.h>
 #include <utility>
 #include <string>
 #include <memory>
@@ -205,8 +206,8 @@ void Sampler::render(float* out, int32_t frames) {
                        static_cast<float>(std::pow(10.0, gainDb(pn_[Gain].load(std::memory_order_relaxed)) / 20.0)) *
                        pn_[Output].load(std::memory_order_relaxed);
     const double pan = pn_[Pan].load(std::memory_order_relaxed) * 2.0 - 1.0;
-    const float gl = static_cast<float>(std::cos((pan + 1.0) * kPi / 4.0));
-    const float gr = static_cast<float>(std::sin((pan + 1.0) * kPi / 4.0));
+    const float gl = static_cast<float>(std::cos((pan + 1.0) * nota::math::pi<double> / 4.0));
+    const float gr = static_cast<float>(std::sin((pan + 1.0) * nota::math::pi<double> / 4.0));
 
     const float atkRate = static_cast<float>(1.0 / (secOf(Attack, 0.0005, 4.0) * sampleRate_));
     const float decRate = static_cast<float>(1.0 / (secOf(Decay, 0.002, 6.0) * sampleRate_));
@@ -249,7 +250,7 @@ void Sampler::render(float* out, int32_t frames) {
                     if (kTrack > 0.0) fc *= std::pow(2.0, kTrack * (v.note - root) / 12.0);
                     if (envOn) fc *= std::pow(2.0, envOct * v.env);
                     v.cutoff = std::clamp(fc, 20.0, sampleRate_ * 0.49);
-                    const double g = std::tan(kPi * v.cutoff / sampleRate_);
+                    const double g = std::tan(nota::math::pi<double> * v.cutoff / sampleRate_);
                     a1 = 1.0 / (1.0 + g * (g + k));
                     a2 = g * a1;
                     a3 = g * a2;

@@ -135,6 +135,7 @@ if(NOTA_BUILD_RENDER_PROBE)
         COPY_PLUGIN_AFTER_BUILD FALSE
         VST3_AUTO_MANIFEST FALSE)
     target_sources(nota-render-probe PRIVATE tests/RenderProbe.cpp)
+    target_include_directories(nota-render-probe PRIVATE $<TARGET_PROPERTY:nota::math,INTERFACE_INCLUDE_DIRECTORIES>)
     target_link_libraries(nota-render-probe PRIVATE juce::juce_audio_processors
         juce::juce_recommended_config_flags)
     target_compile_definitions(nota-render-probe PRIVATE JUCE_USE_CURL=0

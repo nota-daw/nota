@@ -161,8 +161,6 @@ class OperatorSynth final : public Instrument {
     int32_t scopeRead(float* outv, int32_t maxN) const override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
-    static constexpr double kTwoPi = 6.283185307179586;
     static constexpr int kVoices = 12;
     static constexpr double kFmIndex = 6.0; // modulator output → phase-mod depth (cycles)
 

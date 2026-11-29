@@ -129,8 +129,6 @@ class FluxSynth final : public Instrument {
     void render(float* out, int32_t frames) override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
-    static constexpr double kTwoPi = 6.283185307179586;
     // Motion sync cycle length in beats: 1/1, 1/2, 1/4, 1/8, 1/8T, 1/16.
     static constexpr double kMotBeats[6] = {4.0, 2.0, 1.0, 0.5, 1.0 / 3.0, 0.25};
 

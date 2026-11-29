@@ -82,8 +82,6 @@ struct RhythmVoiceDsp {
     uint32_t rng_ = 0x1234567u;
 
   private:
-    static constexpr double kTwoPi = 6.283185307179586;
-
     // One mono sample for voice v, advancing its state. Params denormalized inline.
     float voiceSample(int v, const Params& p);
 };

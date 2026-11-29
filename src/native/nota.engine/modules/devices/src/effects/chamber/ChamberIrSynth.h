@@ -18,8 +18,6 @@
 namespace nota {
 namespace chamber {
 
-constexpr double kPi = 3.14159265358979323846;
-
 struct Rng {
     uint32_t s;
     explicit Rng(uint32_t seed) : s(seed ? seed : 0x9E3779B9u) {}

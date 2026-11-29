@@ -129,7 +129,6 @@ class Amp : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr int kModels = 7, kCabs = 5, kMics = 3;
     static constexpr int kHarm = 96, kDft = 256;
     static constexpr double kAliasHz = 2500.0;

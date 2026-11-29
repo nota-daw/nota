@@ -6,6 +6,7 @@
 // key-ring index, auto-sleep with look-ahead advance.
 
 #include "Compressor.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <string>
@@ -120,10 +121,10 @@ void Compressor::process(float* buf, int32_t frames) {
     const float q = std::clamp(get(ScQ), 0.5f, 4.0f);
     const bool hpOn = hpHz > 20.5f, lpOn = lpHz < 19999.0f;
     const float hpk = 1.0f / q, lpk = hpk;
-    const float hpg =
-        static_cast<float>(std::tan(3.14159265358979 * std::clamp(static_cast<double>(hpHz), 5.0, sr * 0.45) / sr));
-    const float lpg =
-        static_cast<float>(std::tan(3.14159265358979 * std::clamp(static_cast<double>(lpHz), 5.0, sr * 0.45) / sr));
+    const float hpg = static_cast<float>(
+        std::tan(nota::math::rounded::piTo14Places * std::clamp(static_cast<double>(hpHz), 5.0, sr * 0.45) / sr));
+    const float lpg = static_cast<float>(
+        std::tan(nota::math::rounded::piTo14Places * std::clamp(static_cast<double>(lpHz), 5.0, sr * 0.45) / sr));
     for (auto& c : ch_) {
         c.hp.setCoeffs(1.0f / (1.0f + hpg * (hpg + hpk)), hpg / (1.0f + hpg * (hpg + hpk)),
             hpg * hpg / (1.0f + hpg * (hpg + hpk)), hpk);
@@ -190,7 +191,7 @@ void Compressor::process(float* buf, int32_t frames) {
                 const float rmsLvl = std::sqrt(s.rmsE);
                 // Auto: RMS scaled to a sine's peak for the body, with the raw peak still able
                 // to catch a transient that stands well above it.
-                det = detMode == 1 ? rmsLvl : std::max(rmsLvl * 1.41421356f, pk * 0.5f);
+                det = detMode == 1 ? rmsLvl : std::max(rmsLvl * nota::math::sqrt2<float>, pk * 0.5f);
             }
 
             if (det > s.env) {

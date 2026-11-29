@@ -109,7 +109,6 @@ class AutoGain : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr double kFloor = 1e-12;
     // −70 LUFS as a K-weighted mean square (LUFS = −0.691 + 10 log10 ms).
     static constexpr double kGateMs = 1.1724653045822964e-7;

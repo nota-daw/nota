@@ -40,6 +40,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include <nota/math/Constants.h>
 
 #include <algorithm>
 #include <atomic>
@@ -173,13 +174,12 @@ class Chorus : public Device {
     // read head's speed is 1 − dτ/dt.
     static double centsAt(double depMs, double rateHz, double p);
     static double maxCents(double depMs, double rateHz) {
-        return 1200.0 * std::log2(1.0 + depMs * 0.001 * 2.0 * kPi * rateHz);
+        return 1200.0 * std::log2(1.0 + depMs * 0.001 * 2.0 * nota::math::pi<double> * rateHz);
     }
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
-    static constexpr double kCentre = 0.70710678118654752; // the centre voice into each side (−3 dB)
-    static constexpr double kEnsNorm = 1.0 / 1.4142135623730951;
+    static constexpr double kCentre = nota::math::invSqrt2<double>; // the centre voice into each side (−3 dB)
+    static constexpr double kEnsNorm = 1.0 / nota::math::sqrt2<double>;
     static constexpr int kBuf = 16384; // ≥ 21 ms at 768 kHz
     static constexpr int kMask = kBuf - 1;
     static constexpr uint64_t kIdleSamples = 16384; // hangover before sleep
@@ -226,7 +226,7 @@ class Chorus : public Device {
     int mode_ = 0;
     double fade_ = 1.0;
     double amountS_ = 0.4, fbS_ = 0.0, offS_ = 0.5, widthS_ = 1.0, warmS_ = 0.0, dryS_ = 1.0, wetS_ = 1.0;
-    double hpS_ = 0.0, hpG_ = 0.0, hpK_ = 1.4142135623730951, hpA1_ = 1.0, lpA_ = 1.0;
+    double hpS_ = 0.0, hpG_ = 0.0, hpK_ = nota::math::sqrt2<double>, hpA1_ = 1.0, lpA_ = 1.0;
     Svf hpL_, hpR_;
     double lpL_ = 0.0, lpR_ = 0.0;
     double beatStart_ = 0.0, spb_ = 0.0, barBeats_ = 4.0;

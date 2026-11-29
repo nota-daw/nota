@@ -6,6 +6,7 @@
 #pragma once
 
 #include "nota/math/Export.h"
+#include <nota/math/Constants.h>
 #include "nota/math/SimdVec.h"
 
 #include <algorithm>
@@ -22,7 +23,7 @@ NOTA_ALWAYS_INLINE float exp2f(float x) NOTA_RT_SAFE {
     const float fi = std::floor(x);
     const float f = x - fi;
     const float p =
-        1.0f + f * (0.69314718f +
+        1.0f + f * (ln2<float> +
                        f * (0.24022651f + f * (0.05550411f + f * (0.00961813f + f * (0.00133336f + f * 0.00015404f)))));
     const int32_t e = static_cast<int32_t>(fi) + 127;
     const uint32_t bits = static_cast<uint32_t>(e) << 23;
@@ -92,7 +93,7 @@ NOTA_ALWAYS_INLINE Vec4f exp2(Vec4f x) NOTA_RT_SAFE {
     p = Vec4f::fmadd(f, p, Vec4f::splat(0.00961813f));
     p = Vec4f::fmadd(f, p, Vec4f::splat(0.05550411f));
     p = Vec4f::fmadd(f, p, Vec4f::splat(0.24022651f));
-    p = Vec4f::fmadd(f, p, Vec4f::splat(0.69314718f));
+    p = Vec4f::fmadd(f, p, Vec4f::splat(ln2<float>));
     p = Vec4f::fmadd(f, p, Vec4f::splat(1.0f));
     const Vec4i e = fi.truncateToInt() + Vec4i::splat(127);
     const Vec4f s = Vec4f::fromIntBits(Vec4i::shiftLeft<23>(e));

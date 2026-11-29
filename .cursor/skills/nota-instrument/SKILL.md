@@ -76,7 +76,7 @@ lighter path — see the end of this section.**
 `modules/devices/src/DeviceIds.cpp`, register the factory in
 `modules/devices/src/Registration.cpp` (`DeviceRegistry::instance()` replaces legacy switches —
 no edits to `Engine` track creation or `RackCore` needed unless exposing a dedicated C ABI
-helper in `modules/c_abi/src/nota_engine_track.cpp` and `include/nota/nota_engine.h`).
+helper in `modules/c_abi/src/nota_engine_track.cpp` and `modules/c_abi/include/nota/nota_engine.h`).
 
 **Managed:** `NativeMethods.Tracks.cs` (`[LibraryImport]`), `NotaEngine.Tracks.cs`
 (wrapper), `IAudioEngine.cs` (interface); `Nota.Application/Palette/BuiltinDeviceCatalog.cs`

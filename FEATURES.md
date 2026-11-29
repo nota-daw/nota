@@ -1938,9 +1938,10 @@ Coverage:
 - **Semantic versioning** with a single source of truth (`VERSION`), a changelog in Keep a
   Changelog format, and `vX.Y.Z` git tags.
 - **License**: AGPL-3.0-only.
-- **Building**: `scripts/build.sh` (macOS), `scripts/build-win.ps1` (Windows),
-  `scripts/build-linux.sh` (Linux); packaging via `bundle-mac.sh`, `package-dmg.sh`,
-  `package-win.ps1`, `package-linux.sh`.
+- **Building** uses `./scripts/build.sh` on macOS and Linux and `scripts/build-win.ps1`
+  on Windows. Launch a local build with `./scripts/run.sh` on macOS and Linux or
+  `pwsh scripts/run.ps1` on Windows. Packaging uses `bundle-mac.sh`, `package-dmg.sh`,
+  `package-win.ps1`, and `package-linux.sh`.
 - **Release CI**: a GitHub Actions workflow builds and packages every target (x64 + arm64
   across macOS, Windows and Linux) on a `vX.Y.Z` release tag, and drafts the GitHub release
   with the matching `CHANGELOG.md` section as its body.

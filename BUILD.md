@@ -32,16 +32,21 @@ a package with `-DFETCHCONTENT_SOURCE_DIR_<NAME>=<dir>`.
 ## Quick start
 
 ```bash
-scripts/build.sh
+./scripts/build.sh
 ```
 
-The script builds the native engine (universal arm64 + x86_64), builds the managed side,
-and runs the smoke test.
+The script detects macOS or Linux and runs `scripts/build.macos.sh` or `scripts/build-linux.sh`.
+Both scripts build the native engine and managed solution, then run the smoke and scanner
+checks. The macOS engine is a universal arm64 + x86_64 binary.
 
 ## Running the app
 
+Once you have built the native engine, launch the managed app in Release configuration.
+The scripts pass their arguments to Nota.
+
 ```bash
-dotnet run --project src/managed/Nota.App
+./scripts/run.sh      # macOS or Linux
+pwsh scripts/run.ps1  # Windows
 ```
 
 ## Performance gate
@@ -84,7 +89,7 @@ newer commit, so both engines run the same scenarios.
 `scripts/stress-test.py` measures how much DSP headroom the engine has as a project
 grows: it ramps from 1 to 80 tracks — each with the Volt instrument plus EQ-8,
 Compressor and Auto Filter — recording DSP load and process CPU at every step while
-the transport plays. Results accumulate in `scripts/stress-test-results.csv`.
+the transport plays. Each completed run overwrites `scripts/stress-test-results.csv` locally.
 
 It drives the app through MCP, so Nota must be running first with the MCP server
 enabled (Preferences → Appearance → AI control; `127.0.0.1:3900`):
@@ -101,7 +106,6 @@ before measuring, so a full run takes several minutes.
 
 ```
 src/native/nota.engine/        # Modular C++20 engine + optional C ABI (libnota_engine.*)
-  include/nota/nota_engine.h   # the public C ABI contract
   cmake/                       # shared module helpers (NotaModuleHelpers.cmake) & CPM deps
   modules/
     core/                      # config file I/O, editor key queue (`nota_core`)
@@ -114,6 +118,7 @@ src/native/nota.engine/        # Modular C++20 engine + optional C ABI (libnota_
     io/                        # audio, MIDI, MPE, ASIO session, gamepad drivers (`nota_io`)
     engine/                    # Engine core, render, transport, session, OOP C++ API (`nota_engine_core`)
     c_abi/                     # optional pure-C P/Invoke wrapper (`nota_engine`, NOTA_BUILD_C_ABI=ON)
+      include/nota/nota_engine.h  # the public C ABI contract
   tests/                       # per-module CTest suites, header-compile checks, C++ OOP & C ABI tests
 src/managed/Nota.Domain/       # pure domain types
 src/managed/Nota.Application/  # ports (interfaces) and use cases
@@ -126,7 +131,7 @@ tests/Nota.SmokeTest/          # end-to-end check: C# -> C ABI -> engine -> audi
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these fit together and the rules that
 govern the boundary between them. Native convention: every module publishes self-contained
-headers under `modules/<name>/include/nota/<name>/` and keeps private implementation details
+headers under `modules/<name>/include/` and keeps private implementation details
 under `modules/<name>/src/` with hidden symbol visibility, explicit export macros (`AGPL`
 SPDX two-line header on every file), and CMake-generated symbol export filters
 (`NotaModuleHelpers.cmake`). `nota_pluginhost` and `pluginscanner/src/backends/juce/` own
@@ -210,7 +215,7 @@ sudo apt install build-essential cmake ninja-build libasound2-dev libx11-dev \
 ### Quick start
 
 ```bash
-scripts/build-linux.sh    # native (PulseAudio/ALSA + RtMidi/ALSA) + managed + smoke
+./scripts/build.sh        # native (PulseAudio/ALSA + RtMidi/ALSA) + managed + smoke
 scripts/package-linux.sh  # portable AppImage in dist/
 ```
 

@@ -6,6 +6,7 @@
 // voice-based auto-sleep with a quiet hangover (isIdle/hasTail/wake).
 
 #include "instruments/pentad/Pentad.h"
+#include <nota/math/Constants.h>
 #include <vector>
 #include <string>
 #include <memory>
@@ -670,9 +671,10 @@ void Pentad::renderChunk(float* out, int n) {
         // Pan: unison stacks fan out across the field, poly voices on a golden-ratio spread.
         float pos = V.stackN > 1 ? (2.0f * static_cast<float>(V.stackIdx) / static_cast<float>(V.stackN - 1) - 1.0f)
                                  : (2.0f * static_cast<float>(std::fmod(0.5 + v * 0.61803398875, 1.0)) - 1.0f);
-        const float ang = (std::clamp(c.spread * pos, -1.0f, 1.0f) + 1.0f) * 0.25f * static_cast<float>(kPi);
-        V.panL = std::cos(ang) * 1.41421356f;
-        V.panR = std::sin(ang) * 1.41421356f;
+        const float ang =
+            (std::clamp(c.spread * pos, -1.0f, 1.0f) + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>);
+        V.panL = std::cos(ang) * nota::math::sqrt2<float>;
+        V.panR = std::sin(ang) * nota::math::sqrt2<float>;
         renderVoice(V, n, c);
         if (V.active) ++active;
     }
@@ -725,7 +727,6 @@ void Pentad::renderVoice(Voice& V, int n, const VoiceCtl& c) {
     const float velA = (1.0f - c.velAmp * (1.0f - V.vel)) * stackGain;
     const float velF = 1.0f - c.velFilt * (1.0f - V.vel);
     const int os = c.os;
-    const float kPiF = static_cast<float>(kPi);
     const bool audioCut = c.pmFilt && c.sawB + c.triB + c.pulB > 0.0f;
     float* L = osL_;
     float* R = osR_;
@@ -808,7 +809,7 @@ void Pentad::renderVoice(Voice& V, int n, const VoiceCtl& c) {
         if (c.pmFilt) cut += gPmE_[i] * 6.0f * fe;
         cut += V.ex.slide() * 2.0f + V.ex.pressure() * exprAtCut_;
         const float fc = std::clamp(exp2f(cut), 8.0f, c.cutMax);
-        const float g = tanPrewarp(kPiF * fc * static_cast<float>(c.invFsOs));
+        const float g = tanPrewarp(nota::math::pi<float> * fc * static_cast<float>(c.invFsOs));
         const float pwA = gPwA_[i] + (c.pmPwA ? gPmE_[i] * 0.5f * fe : 0.0f) + c.drift * 0.02f * V.oPw;
         const float pwB = gPwB_[i];
         const float amp = (V.aenv * velA + 3e-5f) * fadeG * gVol_[i] * (1.0f + 0.5f * V.ex.pressure());
@@ -887,7 +888,8 @@ void Pentad::renderVoice(Voice& V, int n, const VoiceCtl& c) {
             float gg;
             if (audioCut) {
                 const float cc = V.pCut + (cut - V.pCut) * t + cutB * bOut;
-                gg = tanPrewarp(kPiF * std::clamp(exp2f(cc), 8.0f, c.cutMax) * static_cast<float>(c.invFsOs));
+                gg = tanPrewarp(
+                    nota::math::pi<float> * std::clamp(exp2f(cc), 8.0f, c.cutMax) * static_cast<float>(c.invFsOs));
             } else
                 gg = V.pG + (g - V.pG) * t;
             float G[4], S[4];

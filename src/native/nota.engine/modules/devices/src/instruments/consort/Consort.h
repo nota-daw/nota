@@ -521,7 +521,6 @@ class Consort final : public Instrument {
     static constexpr int kChunk = 64;
     static constexpr int kMaxOs = 4;
     static constexpr int kDlyLen = 1 << 17; // per channel, at a line rate ≤ 50 kHz
-    static constexpr double kPi = 3.14159265358979323846;
 
     struct Voice {
         bool active = false, gate = false, retrig = false;

@@ -125,8 +125,6 @@ class Synth final : public Instrument {
 
   private:
     NOTA_NOINLINE bool renderBlock(float* out, int32_t frames);
-    static constexpr double kPi = 3.14159265358979323846;
-    static constexpr double kSqrt2 = 1.41421356237309504880; // equal-power pan back to unity at centre
     static constexpr int kMaxUnison = 7;
     static constexpr int kHeldStack = 16;
     static constexpr float kWheelRange = 2.0f; // a keyboard's pitch wheel, semitones

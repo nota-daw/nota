@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "nota/dsp/rt/Parameter.h"
+#include <nota/math/Constants.h>
 
 #include "nota/dsp/rt/RtAttributes.h"
 #include "nota/math/FastMath.h"
@@ -57,7 +58,7 @@ float paramNormalize(float plain, float minV, float maxV, ParamMapping mapping) 
 void OnePoleSmoother::setSampleRate(double sr, double timeMs) NOTA_RT_SAFE {
     const double rate = sr > 0.0 ? sr : 44100.0;
     const double t = timeMs > 0.0 ? timeMs * 0.001 : 0.010;
-    const float x = static_cast<float>(-1.0 / (rate * t) * 1.44269504089);
+    const float x = static_cast<float>(-1.0 / (rate * t) * nota::math::rounded::log2eTo11Places);
     coeff_ = 1.0f - math::exp2f(x);
     if (!(coeff_ >= 0.0f && coeff_ <= 1.0f)) coeff_ = 0.01f;
 }

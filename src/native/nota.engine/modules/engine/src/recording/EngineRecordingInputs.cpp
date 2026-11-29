@@ -4,6 +4,7 @@
 // RecordingOps — track arming, capture channels/layout, live input monitoring, and sinc resampler.
 
 #include "clips/ClipOps.h"
+#include <nota/math/Constants.h>
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "model/EngineTypes.h"
@@ -408,7 +409,7 @@ size_t RecordingOps::readMonitorRing(float* dst, size_t want, bool& adopted, boo
 // process (thread-safe static init); control thread only.
 const float* RecordingOps::monitorSincTable() {
     static const std::vector<float> table = [] {
-        constexpr double kBeta = 7.0, kPi = 3.14159265358979323846;
+        constexpr double kBeta = 7.0;
         auto i0 = [](double x) { // modified Bessel function of the first kind, order 0
             double sum = 1.0, term = 1.0;
             for (int k = 1; k < 64 && term > 1e-12 * sum; ++k) {
@@ -422,7 +423,7 @@ const float* RecordingOps::monitorSincTable() {
         for (int32_t k = 0; k <= n; ++k) {
             const double x = static_cast<double>(k) / kSincTable;
             const double r = x / kSincZeros;
-            const double sinc = k == 0 ? 1.0 : std::sin(kPi * x) / (kPi * x);
+            const double sinc = k == 0 ? 1.0 : std::sin(nota::math::pi<double> * x) / (nota::math::pi<double> * x);
             t[static_cast<size_t>(k)] =
                 static_cast<float>(sinc * i0(kBeta * std::sqrt(std::max(0.0, 1.0 - r * r))) / i0(kBeta));
         }

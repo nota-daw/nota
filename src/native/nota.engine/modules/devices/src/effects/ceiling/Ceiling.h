@@ -121,7 +121,6 @@ class Ceiling : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr int kHistBins = 800; // −70.0 … +10.0 LUFS at 0.1 LU
     static constexpr double kHistLo = -70.0;
     static constexpr uint64_t kIdleSamples = 16384; // hangover before sleep

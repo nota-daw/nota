@@ -144,7 +144,6 @@ class BeatRepeat : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr double kGridStraight[4] = {1.0, 0.5, 0.25, 0.125};
     static constexpr uint64_t kIdleSamples = 16384; // hangover before sleep
 

@@ -7,6 +7,7 @@
 // isIdle() after a hangover; release tails and one-shot ends are honored before sleep.
 
 #include "Mosaic.h"
+#include <nota/math/Constants.h>
 #include <vector>
 #include <string>
 #include <mutex>
@@ -440,7 +441,7 @@ void Mosaic::render(float* out, int32_t frames) {
                     const double slide = (v.ex.cur[ExprSlide] - 0.5) * 2.0; // −1..+1
                     fc *= std::pow(2.0, slide * (mpeSlide - 0.5) * 8.0);    // ±2 oct at the extremes
                     v.cutoff = std::clamp(fc, 20.0, sr_ * 0.49);
-                    const double g = std::tan(kPi * v.cutoff / sr_);
+                    const double g = std::tan(nota::math::pi<double> * v.cutoff / sr_);
                     a1 = 1.0 / (1.0 + g * (g + k));
                     a2 = g * a1;
                     a3 = g * a2;
@@ -625,11 +626,11 @@ float Mosaic::xfadeGain(int x, int inLo, int inHi, int outLo, int outHi) {
     double g = 1.0;
     if (inLo >= 0 && inHi > inLo) {
         if (x <= inLo) return 0.0f;
-        if (x < inHi) g *= std::sin(0.5 * kPi * (x - inLo) / double(inHi - inLo));
+        if (x < inHi) g *= std::sin(0.5 * nota::math::pi<double> * (x - inLo) / double(inHi - inLo));
     }
     if (outLo >= 0 && outHi > outLo) {
         if (x >= outHi) return 0.0f;
-        if (x > outLo) g *= std::cos(0.5 * kPi * (x - outLo) / double(outHi - outLo));
+        if (x > outLo) g *= std::cos(0.5 * nota::math::pi<double> * (x - outLo) / double(outHi - outLo));
     }
     return static_cast<float>(g);
 }
@@ -728,8 +729,8 @@ void Mosaic::spawn(const mosaic::Program& p, int32_t pitch, int vel7, float velo
         const double zg = std::pow(10.0, (z.gainDb + gr.gainDb) / 20.0);
         v.level = static_cast<float>(zg) * xg * velGain * relGain;
         const double pn = std::clamp(masterPan + z.pan, -1.0, 1.0);
-        v.gl = static_cast<float>(std::cos((pn + 1.0) * kPi / 4.0));
-        v.gr = static_cast<float>(std::sin((pn + 1.0) * kPi / 4.0));
+        v.gl = static_cast<float>(std::cos((pn + 1.0) * nota::math::pi<double> / 4.0));
+        v.gr = static_cast<float>(std::sin((pn + 1.0) * nota::math::pi<double> / 4.0));
         v.env = release ? 1.0f : 0.0f; // a release sample starts at its own level
         v.stage = Stage::Attack;
         v.shape = {};

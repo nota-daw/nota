@@ -16,7 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
-#include <numbers>
+#include <nota/math/Constants.h>
 #include <vector>
 
 namespace {
@@ -166,8 +166,7 @@ int testFastMathFftAndWindowing() {
     std::vector<float> re(kN / 2), im(kN / 2), back(kN);
     for (int32_t i = 0; i < kN; ++i) {
         in[static_cast<size_t>(i)] =
-            0.7f * std::sin(2.0f * std::numbers::pi_v<float> * 5.0f * static_cast<float>(i) / static_cast<float>(kN)) +
-            0.2f;
+            0.7f * std::sin(nota::math::tau<float> * 5.0f * static_cast<float>(i) / static_cast<float>(kN)) + 0.2f;
     }
     fft.forward(in.data(), re.data(), im.data());
     fft.inverse(re.data(), im.data(), back.data());

@@ -6,6 +6,7 @@
 // modulator sine and the ball trajectory stay std::-exact (pitch / trigger timing).
 
 #include "PendulumSynth.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <vector>
@@ -218,7 +219,7 @@ void PendulumSynth::render(float* out, int32_t frames) {
     const double detCents = get(Detune) * 14.0; // ±cents on the partner
     const double detUp = std::exp2(detCents / 1200.0), detDn = std::exp2(-detCents / 1200.0);
     const float volume = get(Volume);
-    const double lpCoef = 1.0 - std::exp(-2.0 * kPi * toneCut / sampleRate_);
+    const double lpCoef = 1.0 - std::exp(-2.0 * nota::math::pi<double> * toneCut / sampleRate_);
     const int wave = std::clamp(static_cast<int>(std::lround(get(Wave) * 4.0f)), 0, 4);
     const double hi = 0.3 + static_cast<double>(get(Bright)); // upper-partial gain (0.3..1.3)
     const double fmAmt = static_cast<double>(get(FM)) * 2.5;  // phase-modulation index
@@ -301,7 +302,8 @@ void PendulumSynth::render(float* out, int32_t frames) {
                 }
             }
 
-            double fm = fmAmt > 0.0 ? fmAmt * std::sin(kTwoPi * v.phM) : 0.0; // phase bend → pitch: std::-exact
+            double fm = fmAmt > 0.0 ? fmAmt * std::sin(nota::math::tau<double> * v.phM)
+                                    : 0.0; // phase bend → pitch: std::-exact
             v.phM += v.incM;
             if (v.phM >= 1.0) v.phM -= 1.0;
             double a = osc(wave, v.phA + fm, hi), c = osc(wave, v.phB + fm, hi);
@@ -361,11 +363,11 @@ int PendulumSynth::snapToScale(int pitch, int root, int scale) {
 double PendulumSynth::position(double ph, int type) {
     const double tri = 1.0 - 2.0 * std::fabs(ph - 0.5);
     switch (type) {
-    case 1: return 0.5 - 0.5 * std::cos(kTwoPi * ph);
+    case 1: return 0.5 - 0.5 * std::cos(nota::math::tau<double> * ph);
     case 2: return tri * tri * (3.0 - 2.0 * tri); // smoothstep(tri)
     case 3: {
         double b = 1.0 - std::pow(1.0 - tri, 2.0); // ease-out with a bounce ripple
-        return std::clamp(b + 0.06 * std::sin(kTwoPi * 3.0 * tri) * (1.0 - tri), 0.0, 1.0);
+        return std::clamp(b + 0.06 * std::sin(nota::math::tau<double> * 3.0 * tri) * (1.0 - tri), 0.0, 1.0);
     }
     default: return tri;
     }

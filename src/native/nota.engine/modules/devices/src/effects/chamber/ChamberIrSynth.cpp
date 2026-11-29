@@ -6,6 +6,7 @@
 // stays std::-exact (recirculating-loop guard).
 
 #include "effects/chamber/ChamberIrSynth.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 
@@ -25,7 +26,7 @@ double expMap(double v, double lo, double hi) {
     return lo * std::pow(hi / lo, std::clamp(v, 0.0, 1.0));
 }
 float onePole(double hz, double sr) {
-    return static_cast<float>(1.0 - std::exp(-2.0 * kPi * std::clamp(hz, 1.0, sr * 0.49) / sr));
+    return static_cast<float>(1.0 - std::exp(-2.0 * nota::math::pi<double> * std::clamp(hz, 1.0, sr * 0.49) / sr));
 }
 float flush(float x) {
     return std::fabs(x) < 1e-20f ? 0.0f : x;
@@ -140,7 +141,8 @@ void synthSpring(std::vector<float>& out, const IrSpec& s, double sr, int c, Rng
     float apX[kAp] = {}, apY[kAp] = {};
     const float a = 0.72f;
     float lp = 0.0f, hp = 0.0f, hpPrev = 0.0f;
-    const float lpC = onePole(4200.0, sr), hpC = static_cast<float>(std::exp(-2.0 * kPi * 140.0 / sr));
+    const float lpC = onePole(4200.0, sr),
+                hpC = static_cast<float>(std::exp(-2.0 * nota::math::pi<double> * 140.0 / sr));
     const int64_t splash = static_cast<int64_t>(0.02 * sr);
     for (int64_t i = 0; i < n; ++i) {
         const float x = (i == 0 ? 1.0f : 0.0f) + (i < splash ? rng.bi() * 0.03f : 0.0f);
@@ -172,7 +174,7 @@ void synthMetal(std::vector<float>& out, const IrSpec& s, double sr, Rng& rng) {
         const double rtm = (s.rtLow + (s.rtHigh - s.rtLow) * tn) * (0.6 + 0.8 * rng.uni());
         const double k = std::exp(-6.907755 / (rtm * sr));
         const double amp = (0.3 + 0.7 * rng.uni()) * 0.27;
-        const double ph = rng.uni() * 2.0 * kPi, w0 = 2.0 * kPi * f / sr;
+        const double ph = rng.uni() * 2.0 * nota::math::pi<double>, w0 = 2.0 * nota::math::pi<double> * f / sr;
         const double cr = std::cos(w0) * k, ci = std::sin(w0) * k;
         double zr = std::cos(ph) * amp, zi = std::sin(ph) * amp;
         for (int64_t i = 0; i < n; ++i) {
@@ -279,8 +281,8 @@ std::vector<std::vector<float>> shapeIr(
             v[static_cast<size_t>(i)] = (((c3 * f + c2) * f + c1) * f + x0) * norm;
         }
         for (int64_t i = 0; i < fadeOut; ++i) {
-            const float g =
-                0.5f - 0.5f * std::cos(static_cast<float>(kPi) * static_cast<float>(i) / static_cast<float>(fadeOut));
+            const float g = 0.5f - 0.5f * std::cos(static_cast<float>(nota::math::pi<double>) * static_cast<float>(i) /
+                                                   static_cast<float>(fadeOut));
             v[static_cast<size_t>(m - 1 - i)] *= g;
         }
         if (sh.reverse) std::reverse(v.begin(), v.end());

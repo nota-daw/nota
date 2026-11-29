@@ -49,13 +49,14 @@ CompileFlags:
   CompilationDatabase: None
   Add:
     - -std=c++20
-    - -I../../src/native/nota.engine/include
+    - -I../../src/native/nota.engine/modules/c_abi/include
+    - -I../../src/native/nota.engine/modules/math/include
     - -Wall
     - -Wextra
 
 ---
 If:
-  PathMatch: src/native/nota\.engine/include/.*\.h
+  PathMatch: src/native/nota\.engine/modules/c_abi/include/.*\.h
 CompileFlags:
   Remove:
     - -Wnon-virtual-dtor
@@ -67,6 +68,13 @@ Diagnostics:
       - modernize-*
       - cppcoreguidelines-*
       - performance-*
+
+---
+If:
+  PathMatch: src/native/nota\.engine/cmake/lame/config\.h
+Diagnostics:
+  ClangTidy:
+    Remove: modernize-use-using
 
 ---
 If:

@@ -200,7 +200,6 @@ class Lens : public Device {
     }
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr int kRing = 32768; // power of two, per channel
     static constexpr int kMaxFft = 16384;
     static constexpr int kMaxWin = 16384;  // longest scope window we keep raw

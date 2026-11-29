@@ -7,6 +7,7 @@
 // (tanhPrecise); auto-sleep with look-ahead advance and live loudness.
 
 #include "Ceiling.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <string>
@@ -99,7 +100,8 @@ float Ceiling::tpDetect(int c, float x) {
 
 void Ceiling::computeHp(float hz) {
     hpHz_ = hz;
-    const double w = 2.0 * kPi * hz / sr_, cw = std::cos(w), al = std::sin(w) / (2.0 * 0.7071);
+    const double w = 2.0 * nota::math::pi<double> * hz / sr_, cw = std::cos(w),
+                 al = std::sin(w) / (2.0 * nota::math::rounded::invSqrt2To4Places);
     const double a0 = 1.0 + al;
     hb0_ = static_cast<float>((1.0 + cw) / 2.0 / a0);
     hb1_ = static_cast<float>(-(1.0 + cw) / a0);
@@ -130,7 +132,7 @@ void Ceiling::computeKWeighting() {
     // Stage 1: high-shelf. Stage 2: high-pass. ITU-R BS.1770-4 prototypes.
     {
         double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
-        double K = std::tan(kPi * f0 / sr_);
+        double K = std::tan(nota::math::pi<double> * f0 / sr_);
         double Vh = std::pow(10.0, G / 20.0), Vb = std::pow(Vh, 0.4996667741545416);
         double a0 = 1.0 + K / Q + K * K;
         b0_[0] = static_cast<float>((Vh + Vb * K / Q + K * K) / a0);
@@ -141,7 +143,7 @@ void Ceiling::computeKWeighting() {
     }
     {
         double f0 = 38.13547087602444, Q = 0.5003270373238773;
-        double K = std::tan(kPi * f0 / sr_);
+        double K = std::tan(nota::math::pi<double> * f0 / sr_);
         double a0 = 1.0 + K / Q + K * K;
         a1_[1] = static_cast<float>(2.0 * (K * K - 1.0) / a0);
         a2_[1] = static_cast<float>((1.0 - K / Q + K * K) / a0);

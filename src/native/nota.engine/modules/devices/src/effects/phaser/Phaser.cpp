@@ -6,6 +6,7 @@
 // feedback loop. Silent chains auto-sleep via isIdle().
 
 #include "Phaser.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 
@@ -250,8 +251,11 @@ int32_t Phaser::scopeRead(float* out, int32_t maxSamples) const {
     t[S_NotchMaxHz] = static_cast<float>(firstNotchHz(t[S_FcMax], n, fb, sr));
     const double mix = std::clamp(static_cast<double>(get(Mix)), 0.0, 1.0);
     const double dry = std::min(1.0, 2.0 * (1.0 - mix)), wet = std::min(1.0, 2.0 * mix);
-    t[S_NullDb] = static_cast<float>(20.0 * std::log10(std::max(mag(dry, wet, fb, fb < 0.0 ? 2.0 * kPi : kPi), 1e-4)));
-    t[S_PeakDb] = static_cast<float>(20.0 * std::log10(std::max(mag(dry, wet, fb, fb >= 0.0 ? 0.0 : kPi), 1e-4)));
+    t[S_NullDb] = static_cast<float>(
+        20.0 * std::log10(std::max(
+                   mag(dry, wet, fb, fb < 0.0 ? 2.0 * nota::math::pi<double> : nota::math::pi<double>), 1e-4)));
+    t[S_PeakDb] = static_cast<float>(
+        20.0 * std::log10(std::max(mag(dry, wet, fb, fb >= 0.0 ? 0.0 : nota::math::pi<double>), 1e-4)));
     t[S_DivBeats] = static_cast<float>(kDivBeats[divIndex()]);
     t[S_BarBeats] = barA_.load(std::memory_order_relaxed);
     t[S_Cpu] = readScopeCpuLoad();
@@ -378,18 +382,18 @@ double Phaser::mag(double dry, double wet, double fb, double th) {
 
 double Phaser::phaseLag(double f, double fc, int n, double sr) {
     const double nyq = 0.5 * sr;
-    const double tf = std::tan(kPi * std::min(f, nyq * 0.9999) / sr),
-                 tc = std::tan(kPi * std::min(fc, nyq * 0.9999) / sr);
+    const double tf = std::tan(nota::math::pi<double> * std::min(f, nyq * 0.9999) / sr),
+                 tc = std::tan(nota::math::pi<double> * std::min(fc, nyq * 0.9999) / sr);
     return n * 2.0 * std::atan(tf / std::max(tc, 1e-9));
 }
 
 double Phaser::freqAtLag(double th, double fc, int n, double sr) {
-    const double tc = std::tan(kPi * std::min(fc, 0.49999 * sr) / sr);
-    return sr / kPi * std::atan(tc * std::tan(th / (2.0 * n)));
+    const double tc = std::tan(nota::math::pi<double> * std::min(fc, 0.49999 * sr) / sr);
+    return sr / nota::math::pi<double> * std::atan(tc * std::tan(th / (2.0 * n)));
 }
 
 double Phaser::firstNotchHz(double fc, int n, double fb, double sr) {
-    return freqAtLag(fb < 0.0 ? 2.0 * kPi : kPi, fc, n, sr);
+    return freqAtLag(fb < 0.0 ? 2.0 * nota::math::pi<double> : nota::math::pi<double>, fc, n, sr);
 }
 
 const char* Phaser::modeWord() const {
@@ -398,7 +402,7 @@ const char* Phaser::modeWord() const {
 }
 
 double Phaser::coef(double fc) const {
-    const double t = std::tan(kPi * fc / sr_);
+    const double t = std::tan(nota::math::pi<double> * fc / sr_);
     return (t - 1.0) / (t + 1.0);
 }
 
@@ -421,7 +425,7 @@ inline double Phaser::chain(double* s, double a, double x, double fb) const {
 
 double Phaser::lfo(int wave, double p) {
     const double f = p - std::floor(p);
-    if (wave == 0) return std::sin(2.0 * kPi * f);
+    if (wave == 0) return std::sin(2.0 * nota::math::pi<double> * f);
     if (wave == 1) return f < 0.25 ? 4.0 * f : f < 0.75 ? 2.0 - 4.0 * f : 4.0 * f - 4.0;
     const double g = f + 0.5;
     return 2.0 * (g - std::floor(g)) - 1.0;

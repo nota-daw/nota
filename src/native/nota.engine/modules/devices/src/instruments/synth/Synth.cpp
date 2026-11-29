@@ -5,6 +5,7 @@
 // auto-sleep (isIdle/hasTail/wake). DSP verbatim — bit-identical null.
 
 #include "Synth.h"
+#include <nota/math/Constants.h>
 #include <vector>
 #include <string>
 #include <memory>
@@ -194,8 +195,8 @@ bool Synth::renderBlock(float* out, int32_t frames) {
 
     // Static pan (equal power) and the block's amplitude scale.
     const double pan = (pn_[Pan].load(std::memory_order_relaxed) - 0.5) * 2.0;
-    const double panL = std::sqrt(0.5 * (1.0 - pan)) * kSqrt2;
-    const double panR = std::sqrt(0.5 * (1.0 + pan)) * kSqrt2;
+    const double panL = std::sqrt(0.5 * (1.0 - pan)) * nota::math::sqrt2<double>;
+    const double panR = std::sqrt(0.5 * (1.0 + pan)) * nota::math::sqrt2<double>;
     float exAdd[kExprDims];
     gexpr_.offsets(kWheelRange, exAdd);
 
@@ -268,7 +269,7 @@ bool Synth::renderBlock(float* out, int32_t frames) {
                 if (coefEnv < 0.0 || (moving && --coefAge <= 0)) {
                     const double octs = filEnv * v.env * 4.0 + exOcts; // ±4 octaves + MPE
                     const double fc = std::clamp(baseCut * std::pow(2.0, octs), 20.0, 20000.0);
-                    const double g = std::tan(kPi * std::min(fc, sampleRate_ * 0.49) / sampleRate_);
+                    const double g = std::tan(nota::math::pi<double> * std::min(fc, sampleRate_ * 0.49) / sampleRate_);
                     k = 2.0 - 1.94 * reso; // 2 = no res
                     a1 = 1.0 / (1.0 + g * (g + k));
                     a2 = g * a1;
@@ -300,10 +301,10 @@ void Synth::wake() {
 
 double Synth::oscSample(int wave, double phase, double pw) {
     switch (wave) {
-    case 1: return phase < pw ? 1.0 : -1.0;            // square / pulse
-    case 2: return 4.0 * std::fabs(phase - 0.5) - 1.0; // triangle
-    case 3: return std::sin(2.0 * kPi * phase);        // sine
-    default: return 2.0 * phase - 1.0;                 // saw
+    case 1: return phase < pw ? 1.0 : -1.0;                        // square / pulse
+    case 2: return 4.0 * std::fabs(phase - 0.5) - 1.0;             // triangle
+    case 3: return std::sin(2.0 * nota::math::pi<double> * phase); // sine
+    default: return 2.0 * phase - 1.0;                             // saw
     }
 }
 

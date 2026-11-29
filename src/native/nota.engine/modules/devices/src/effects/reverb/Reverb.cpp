@@ -6,6 +6,7 @@
 // excluded — Freeze never sleeps).
 
 #include "Reverb.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 
@@ -126,8 +127,8 @@ void Reverb::process(float* buf, int32_t frames) {
 
         const double lc = expMap(clamp01(LowCut), 20.0, 1000.0);
         const double hc = expMap(clamp01(HighCut), 1000.0, 20000.0);
-        cachedHpCoef_ = static_cast<float>(std::exp(-2.0 * kPi * lc / sr_));
-        cachedLpCoef_ = static_cast<float>(1.0 - std::exp(-2.0 * kPi * hc / sr_));
+        cachedHpCoef_ = static_cast<float>(std::exp(-2.0 * nota::math::pi<double> * lc / sr_));
+        cachedLpCoef_ = static_cast<float>(1.0 - std::exp(-2.0 * nota::math::pi<double> * hc / sr_));
         cachedVintC_ = onePole(7000.0);
         cachedMonoC_ = onePole(expMap(clamp01(BassMono), 30.0, 500.0));
         cachedMonoOn_ = clamp01(BassMono) > 0.001f;
