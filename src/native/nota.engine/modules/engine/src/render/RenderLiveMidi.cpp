@@ -96,9 +96,15 @@ void EngineRuntime::clipCtlEvents(const MidiClip& clip, double clipStartS, doubl
             if (off >= end || off >= frames) break;
             if (off >= first) out[n++] = ExprEv{static_cast<int32_t>(off), -1, dim, p.value};
         }
-        if (!ctlIsSwitch(c.ctl) && c.movesIn(beatAt(first), beatAt(end)))
-            for (int32_t off = (first / kStep + 1) * kStep; off < end && n < cap; off += kStep)
+        if (!ctlIsSwitch(c.ctl) && c.movesIn(beatAt(first), beatAt(end))) {
+            // Use the clip-relative grid so even 32- and 64-frame blocks can carry ramp values.
+            const double elapsed = blockStart + first - clipStartS;
+            const int32_t gridFirst = first + static_cast<int32_t>(std::ceil(elapsed / kStep) * kStep - elapsed);
+            for (int32_t off = gridFirst; off < end && n < cap; off += kStep) {
+                if (entry && off == first) continue;
                 if (beatAt(off) >= firstBeat) out[n++] = ExprEv{off, -1, dim, c.valueAt(beatAt(off))};
+            }
+        }
     }
 }
 

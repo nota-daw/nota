@@ -32,6 +32,8 @@
 
 namespace nota::devices {
 
+class RackCompensation;
+
 class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
   public:
     static constexpr int32_t kNumMacros = 8;
@@ -68,6 +70,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
         std::vector<std::shared_ptr<dsp::MidiDevice>> midiDevices;
         std::shared_ptr<ChainControls> ctl = std::make_shared<ChainControls>();
         std::string name;
+        std::shared_ptr<RackCompensation> compensation;
     };
 
     struct MacroMapping {
@@ -101,6 +104,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
         bool hasSidechainChild = false;
         std::vector<RackChain> chains;
         std::vector<MacroMapping> mappings;
+        std::shared_ptr<RackCompensation> dryCompensation;
     };
 
     struct PluginFactory {
@@ -416,6 +420,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
     void forkFrom(const RackCore& o);
 
     std::vector<uint8_t> serialize() const;
+    std::vector<uint8_t> serialize(bool includeEditorPreviews) const;
     void deserialize(const uint8_t* data, int32_t size);
 
     static std::shared_ptr<dsp::Instrument> makeInstrument(int32_t kind);
@@ -523,6 +528,8 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
     void prepareParallelScratch(const RackState* st, int32_t minFrames);
     dsp::ChainScratchBank parallelArena_;
 
+    virtual void prepareRackState(RackState&) {}
+
   private:
     NOTA_NOINLINE void forwardTransportSlow(RackState& st, const dsp::TransportInfo& ti);
     NOTA_NOINLINE void forwardTempoSlow(RackState& st, double beatStart, double spb, bool playing);
@@ -552,6 +559,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
             }
             ns->hasChildren = hasChild;
             ns->hasSidechainChild = hasSidechain;
+            prepareRackState(*ns);
             propagateTelemetry(*ns);
             prepareParallelScratch(ns.get(), maxBlock_);
         }

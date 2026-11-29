@@ -165,7 +165,8 @@ class DeviceOps {
     bool trackEditorOpen(int32_t trackId, int32_t deviceIndex) const;
     EditorPreview trackEditorPreview(int32_t trackId, int32_t deviceIndex) const;
     bool setTrackEditorPreview(int32_t trackId, int32_t deviceIndex, EditorPreview p);
-    int32_t getPluginState(int32_t trackId, int32_t deviceIndex, uint8_t* out, int32_t cap) const;
+    int32_t getPluginState(
+        int32_t trackId, int32_t deviceIndex, uint8_t* out, int32_t cap, bool includeEditorPreviews = true) const;
     bool setPluginState(int32_t trackId, int32_t deviceIndex, const uint8_t* data, int32_t size);
     void setTrackDeviceBypassed(int32_t trackId, int32_t deviceIndex, bool bypassed);
     bool trackDeviceBypassed(int32_t trackId, int32_t deviceIndex) const;

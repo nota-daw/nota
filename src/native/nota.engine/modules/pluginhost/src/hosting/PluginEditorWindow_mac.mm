@@ -59,9 +59,10 @@ ScopedEditorKeyMonitor installEditorKeyMonitor(void* nsViewHandle, EditorKeyCall
                                            chars.length > 0 ? static_cast<int32_t>([chars characterAtIndex:0]) : 0;
                                        const int code = static_cast<int>(ev.keyCode);
                                        const bool isKeyDown = (ev.type == NSEventTypeKeyDown);
-                                       const bool hasMods = (ev.modifierFlags & (NSEventModifierFlagCommand |
-                                                                                    NSEventModifierFlagControl |
-                                                                                    NSEventModifierFlagOption)) != 0;
+                                       const bool hasMods =
+                                           (ev.modifierFlags &
+                                               (NSEventModifierFlagCommand | NSEventModifierFlagControl |
+                                                   NSEventModifierFlagOption | NSEventModifierFlagShift)) != 0;
 
                                        if (isKeyDown && !hasMods && takesTyping(ev.window.firstResponder)) {
                                            return ev;

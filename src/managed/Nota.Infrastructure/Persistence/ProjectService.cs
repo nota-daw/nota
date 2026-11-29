@@ -66,7 +66,7 @@ public sealed class ProjectService
     /// <paramref name="contentNames"/> = false names binaries by session id instead of by
     /// content hash — cheap, for change detection only; such a document must not be saved.</summary>
     public static ProjectDocument Capture(IAudioEngine engine, TransportState transport, List<string> warnings,
-                                         bool contentNames = true)
+                                         bool contentNames = true, bool includeEditorPreviews = true)
     {
         var doc = new ProjectDocument
         {
@@ -167,7 +167,7 @@ public sealed class ProjectService
                     else
                     {
                         instDto.PluginId = pid;
-                        instDto.State = RegisterBlob(doc, engine.GetPluginState(ti.Id, -1));
+                        instDto.State = RegisterBlob(doc, engine.GetPluginState(ti.Id, -1, includeEditorPreviews));
                     }
                 }
                 else if (kind == 5)   // Nota Aurora: the blob without its tables, which go to samples/
@@ -177,7 +177,7 @@ public sealed class ProjectService
                 }
                 else   // every other built-in instrument (Synth/Physical/Volt/Instrument
                 {      // Rack/Drum Rack/Flux) persists its state blob — the load path rebuilds from it.
-                    instDto.State = RegisterBlob(doc, engine.GetPluginState(ti.Id, -1));
+                    instDto.State = RegisterBlob(doc, engine.GetPluginState(ti.Id, -1, includeEditorPreviews));
                 }
                 // Nota Rhythm Phase 2: bundle each sample-source voice's one-shot separately
                 // (the state blob holds only the source flags, not the audio).
@@ -203,7 +203,8 @@ public sealed class ProjectService
                 instDto.Folded = engine.DeviceFolded(ti.Id, -1);
                 instDto.Bypassed = engine.DeviceBypassed(ti.Id, -1);
                 instDto.Preset = CapturePresetTag(engine, ti.Id, PresetSurface.Instrument, -1);
-                instDto.Preview = RegisterBlob(doc, engine.GetPluginPreview(ti.Id, -1));   // a plug-in's window picture (specs/046)
+                if (includeEditorPreviews)
+                    instDto.Preview = RegisterBlob(doc, engine.GetPluginPreview(ti.Id, -1));
                 t.Instrument = instDto;
             }
 
@@ -227,7 +228,7 @@ public sealed class ProjectService
             }
 
             // Devices: built-in parameters, or hosted-plugin identity + state.
-            t.Devices.AddRange(CaptureDevices(engine, ti.Id, doc, idToIndex, warnings, $"Track {i + 1}"));
+            t.Devices.AddRange(CaptureDevices(engine, ti.Id, doc, idToIndex, warnings, $"Track {i + 1}", includeEditorPreviews));
 
             // Freeze (M7): bundle the frozen-audio blob so the track re-opens frozen.
             if (engine.IsTrackFrozen(ti.Id))
@@ -404,7 +405,7 @@ public sealed class ProjectService
         {
             Name = engine.GetTrackName(masterId) is { Length: > 0 } mName ? mName : null,
             ColorIndex = engine.GetTrackColorIndex(masterId),
-            Devices = CaptureDevices(engine, masterId, doc, idToIndex, warnings, "Master"),
+            Devices = CaptureDevices(engine, masterId, doc, idToIndex, warnings, "Master", includeEditorPreviews),
             NestedSidechains = NestedLinks(engine, masterId, idToIndex).Item1,   // keys inside the master's racks
             Automation = CaptureLanes(engine, masterId) is { Count: > 0 } masterLanes ? masterLanes : null,
             Pan = engine.MasterPan is var mPan && mPan != 0f ? mPan : null,
@@ -486,7 +487,8 @@ public sealed class ProjectService
     }
 
     private static List<DeviceDto> CaptureDevices(IAudioEngine engine, int trackId, ProjectDocument doc,
-                                                  Dictionary<int, int> idToIndex, List<string> warnings, string label)
+                                                  Dictionary<int, int> idToIndex, List<string> warnings, string label,
+                                                  bool includeEditorPreviews)
     {
         var list = new List<DeviceDto>();
         int deviceCount = engine.TrackDeviceCount(trackId);
@@ -513,11 +515,11 @@ public sealed class ProjectService
                     continue;
                 }
                 dev.PluginId = pid;
-                dev.State = RegisterBlob(doc, engine.GetPluginState(trackId, d));
+                dev.State = RegisterBlob(doc, engine.GetPluginState(trackId, d, includeEditorPreviews));
             }
             else if (bk == 5) // Audio Effect Rack: structural blob
             {
-                dev.State = RegisterBlob(doc, engine.GetPluginState(trackId, d));
+                dev.State = RegisterBlob(doc, engine.GetPluginState(trackId, d, includeEditorPreviews));
             }
             else // built-in: generic params (+ an optional state blob, e.g. the looper's PCM)
             {
@@ -527,7 +529,7 @@ public sealed class ProjectService
                 dev.State = RegisterBlob(doc, engine.DeviceGetState(trackId, d));
             }
             dev.Preset = CapturePresetTag(engine, trackId, PresetSurface.Effect, d);
-            dev.Preview = RegisterBlob(doc, engine.GetPluginPreview(trackId, d));   // a plug-in's window picture (specs/046)
+            if (includeEditorPreviews) dev.Preview = RegisterBlob(doc, engine.GetPluginPreview(trackId, d));
             list.Add(dev);
         }
         return list;

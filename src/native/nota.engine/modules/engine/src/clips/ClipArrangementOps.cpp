@@ -571,9 +571,17 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
             raiseSplitEdge(left, false, true, fade, local);
             raiseSplitEdge(right, true, false, fade, display - local);
         }
-        auto& ac = nt->clips.write();
-        ac[static_cast<size_t>(clipIndex)] = std::move(left);
-        ac.insert(ac.begin() + clipIndex + 1, std::move(right));
+        // Build the detached slice at its final size. Copy-on-write plus insert
+        // would copy the source clip again and reallocate its containing vector.
+        const auto& clips = old->clips.read();
+        const auto split = clips.begin() + clipIndex;
+        std::vector<AudioClip> next;
+        next.reserve(clips.size() + 1);
+        for (auto it = clips.begin(); it != split; ++it) next.push_back(*it);
+        next.push_back(std::move(left));
+        next.push_back(std::move(right));
+        for (auto it = split + 1; it != clips.end(); ++it) next.push_back(*it);
+        nt->clips.replace(std::move(next));
     }
     rt_.republishWithTrack(trackId, nt);
     return clipIndex + 1;

@@ -11,13 +11,13 @@
 #pragma once
 
 #include "common/DeviceMath.h"
-#include "common/DeviceMath.h"
 #include "nota/dsp/rt/Parameter.h"
 #include "nota/dsp/primitives/TruePeakMeter.h"
 
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -134,8 +134,6 @@ class Ceiling : public Device {
     static float db(float lin) { return lin > 1e-6f ? 20.0f * std::log10(lin) : -120.0f; }
     static float lufs(double ms) { return ms > 1e-10 ? static_cast<float>(-0.691 + 10.0 * std::log10(ms)) : -120.0f; }
 
-    // Output true-peak meter.
-    float truePeak(int c, float x);
     // Detector true peak (before the look-ahead, so the gain is down before the over arrives).
     float tpDetect(int c, float x);
 
@@ -162,6 +160,18 @@ class Ceiling : public Device {
     float b0_[2] = {}, b1_[2] = {}, b2_[2] = {}, a1_[2] = {}, a2_[2] = {};
     float z1_[2][2] = {}, z2_[2][2] = {};
     dsp::TruePeakMeter tpOut_[2], tpDet_[2];
+    dsp::TruePeakMeter tpGuard_[2];
+    float tpGuardPeak_ = 0.0f;
+    struct GuardPeak {
+        float value = 0.0f;
+        uint64_t sample = 0;
+    };
+    std::vector<GuardPeak> tpGuardWindow_;
+    std::size_t tpGuardHead_ = 0, tpGuardSize_ = 0;
+    uint64_t tpGuardSample_ = 0;
+    float applyTruePeakGuard(float peak, int protectionSamples, float release);
+    bool tpGuardActive_ = false;
+    bool tpFilteredActive_ = false;
     float hb0_ = 1.0f, hb1_ = 0.0f, hb2_ = 0.0f, ha1_ = 0.0f, ha2_ = 0.0f, hpHz_ = -1.0f;
     std::array<std::array<float, 2>, 4> hpZ_{};
     // Auto-sleep hangover.

@@ -480,14 +480,19 @@ int32_t RackOps::chainDeviceCount(int32_t t, int32_t di, int32_t c) const {
 int32_t RackOps::addChainDevice(int32_t t, int32_t di, int32_t c, int32_t k) {
     auto* r = coreAt(t, di);
     if (!r || c < 0 || c >= r->chainCount() || !dsp::DeviceRegistry::hasChainEffect(k)) return -1;
-    return forEdit(t, di)->addChainDevice(c, k);
+    const int32_t added = forEdit(t, di)->addChainDevice(c, k);
+    if (added >= 0) rt_.devices().recomputePdc();
+    return added;
 }
 bool RackOps::removeChainDevice(int32_t t, int32_t di, int32_t c, int32_t d) {
     auto* r = coreAt(t, di);
     if (!r || d < 0 || d >= r->chainDeviceCount(c)) return false;
     const uint64_t uid = r->chainBaseUid(c);
     const bool ok = forEdit(t, di)->removeChainDevice(c, d);
-    if (ok) remapNestedAfterRackEdit(t, di, slotRemoved(uid, d, false));
+    if (ok) {
+        remapNestedAfterRackEdit(t, di, slotRemoved(uid, d, false));
+        rt_.devices().recomputePdc();
+    }
     return ok;
 }
 bool RackOps::moveChainDevice(int32_t t, int32_t di, int32_t c, int32_t from, int32_t to) {

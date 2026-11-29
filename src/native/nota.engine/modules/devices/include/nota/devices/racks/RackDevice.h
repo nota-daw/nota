@@ -53,7 +53,7 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
     }
     bool isIdle() const override {
         if (requiresActiveProcessing() || hasPendingRetire()) return false;
-        return chainsIdle(false);
+        return chainsIdle(false) && (!hasChildren() || latencySamples() == 0);
     }
     void wake() override { wakeChains(false); }
     void setSleepMode(dsp::PluginSleepMode mode) override {
@@ -79,6 +79,7 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
     std::shared_ptr<dsp::Device> clone() const override;
 
   private:
+    void prepareRackState(RackState& state) override;
     NOTA_NOINLINE void processActive(RackState& st, float* buf, int32_t frames);
     NOTA_NOINLINE void processEmptySingleChain(RackState& st, float* buf, int32_t frames);
     NOTA_NOINLINE void processChunk(RackState& st, float* buf, int32_t frames);

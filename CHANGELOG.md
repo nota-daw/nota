@@ -61,6 +61,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Presets:** Drum Rack, Instrument Rack and Audio Effect Rack now save and recall their
   complete chains, devices, macros and mappings; Nota Grain user presets also restore their
   referenced sample and root note (#1044).
+- **Duplicate Time preserves automation steps and MIDI controller ramps** (#1071, #1072).
+- **MIDI clip controller ramps play at small audio buffer sizes** (#1073).
+- **MP3 exports keep their timing and duration on gapless-aware import** (#1074).
+- **Leaving a project notices plug-in state changes** (#1055).
+- **A failed recovery keeps its snapshot for another attempt** (#1035).
+- **WAV files named `.wave` import and preview** (#1003).
+- **Shift-modified keys stay with hosted plug-in editors** (#989).
+- **Audio Effect Rack aligns its parallel chains and dry path** when latency compensation is on (#1084).
+- **Nota Ceiling catches short inter-sample peaks** with True Peak enabled (#1088).
 
 ### Removed
 - **Standalone `Nota Pentad` VST3 wrapper (#1116, specs/116-modular-engine)**: Removed the unused `plugins/pentad/` VST3 build target (`NOTA_BUILD_PENTAD_VST3`) while keeping the built-in Nota Pentad synthesizer (`kind = 14`) and `nota-render-probe`.

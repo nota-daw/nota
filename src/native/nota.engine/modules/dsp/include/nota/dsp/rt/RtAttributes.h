@@ -73,6 +73,15 @@
 #endif
 #endif
 
+// Keep the less common mode's loop separate from the default render loop.
+#ifndef NOTA_NOINLINE_LAMBDA
+#if defined(__GNUC__) || defined(__clang__)
+#define NOTA_NOINLINE_LAMBDA __attribute__((noinline))
+#else
+#define NOTA_NOINLINE_LAMBDA
+#endif
+#endif
+
 namespace nota::dsp {
 inline constexpr std::size_t kCacheLineSize = 64;
 } // namespace nota::dsp

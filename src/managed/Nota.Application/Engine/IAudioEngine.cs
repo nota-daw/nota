@@ -877,6 +877,8 @@ public interface IAudioEngine : IDisposable
     /// arrays (down = 1); returns how many (#221).</summary>
     int DrainEditorKeys(int[] tokenChars, byte[] down);
     byte[] GetPluginState(int trackId, int deviceIndex);
+    byte[] GetPluginState(int trackId, int deviceIndex, bool includeEditorPreviews)
+        => GetPluginState(trackId, deviceIndex);
     void SetPluginState(int trackId, int deviceIndex, byte[] data);
     /// <summary>Editor preview (specs/046): the plug-in window's last look as JPEG, kept on the device;
     /// set returns false for an unknown device, serial is 0 when there is none.</summary>

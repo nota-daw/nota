@@ -778,6 +778,13 @@ int32_t nota_plugin_get_state(
              : 0;
 }
 
+int32_t nota_plugin_get_state_without_previews(
+    const NotaEngine* e, int32_t track_id, int32_t device_index, uint8_t* out, int32_t capacity) {
+    return e ? nota::c_abi::deviceOrInst(nota::c_abi::ceng(e), track_id, device_index)
+                   .pluginGetState(out, capacity, false)
+             : 0;
+}
+
 NotaResult nota_plugin_set_state(
     NotaEngine* e, int32_t track_id, int32_t device_index, const uint8_t* data, int32_t size) {
     if (!e) return NOTA_ERR_INVALID_ARG;

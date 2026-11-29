@@ -531,7 +531,8 @@ bool RackOps::selfTest() {
 // through; two parallel Utility chains sum; mute silences a chain; the blob
 // round-trips chain structure.
 bool RackOps::deviceSelfTest() {
-    RackDevice rack;
+    auto rackStorage = std::make_unique<RackDevice>();
+    auto& rack = *rackStorage;
     rack.setSampleRate(44100.0, RackCore::kMaxBlock);
 
     const int32_t frames = 256;
@@ -564,10 +565,88 @@ bool RackOps::deviceSelfTest() {
 
     // Blob round-trips the two-chain structure onto a fresh rack.
     auto blob = rack.getState();
-    RackDevice rk2;
+    auto rk2Storage = std::make_unique<RackDevice>();
+    auto& rk2 = *rk2Storage;
     rk2.setSampleRate(44100.0, RackCore::kMaxBlock);
     rk2.setState(blob.data(), static_cast<int32_t>(blob.size()));
     if (rk2.chainCount() != 2 || rk2.chainDeviceCount(0) != 1 || !rk2.chainMute(1)) return false;
+
+    // #1084: parallel paths and the dry branch align with a delayed wet path.
+    for (int chains : {1, 2, 5})
+        for (int block : {32, 257}) {
+            const bool dryMix = chains == 1;
+            auto storage = std::make_unique<RackDevice>();
+            auto& r = *storage;
+            r.setSampleRate(48000, 257);
+            for (int i = 0; i < chains; ++i) r.addChain(-1);
+            const int delayed = chains - 1;
+            if (r.addChainDevice(delayed, 1) != 0) return false;
+            auto* comp = r.chainDeviceAt(delayed, 0);
+            if (!comp) return false;
+            comp->setParam(1, 1.0f); // unity ratio
+            comp->setParam(7, 2.0f); // 96 samples
+            if (r.latencySamples() != 96) return false;
+            if (dryMix) r.setRackDryWet(0.5f);
+            std::vector<float> impulse(static_cast<size_t>(block) * 2, 0.0f);
+            float atInput = 0.0f, atDelayed = 0.0f;
+            for (int start = 0; start < 257 * 2; start += block) {
+                std::fill(impulse.begin(), impulse.end(), 0.0f);
+                if (start <= 32 && start + block > 32) {
+                    const auto index = static_cast<size_t>(32 - start) * 2;
+                    impulse[index] = impulse[index + 1] = 0.25f;
+                }
+                r.process(impulse.data(), block);
+                if (start <= 32 && start + block > 32) atInput = impulse[static_cast<size_t>(32 - start) * 2];
+                if (start <= 128 && start + block > 128) atDelayed = impulse[static_cast<size_t>(128 - start) * 2];
+            }
+            const float expected = 0.25f * static_cast<float>(chains);
+            if (std::fabs(atInput) > 1e-5f || std::fabs(atDelayed - expected) > 1e-3f) return false;
+        }
+    {
+        auto storage = std::make_unique<RackDevice>();
+        auto& r = *storage;
+        r.setSampleRate(48000, 257);
+        r.addChain(-1);
+        r.addChain(-1);
+        r.addChainDevice(1, 1);
+        auto* comp = r.chainDeviceAt(1, 0);
+        if (!comp) return false;
+        comp->setParam(1, 1.0f);
+        comp->setParam(7, 2.0f);
+        r.setRackPdc(false);
+        std::vector<float> impulse(257 * 2, 0.0f);
+        impulse[32 * 2] = impulse[32 * 2 + 1] = 0.25f;
+        r.process(impulse.data(), 257);
+        if (r.latencySamples() != 0 || std::fabs(impulse[32 * 2] - 0.25f) > 1e-3f ||
+            std::fabs(impulse[128 * 2] - 0.25f) > 1e-3f)
+            return false;
+    }
+    {
+        auto sourceStorage = std::make_unique<RackDevice>();
+        auto& source = *sourceStorage;
+        source.setSampleRate(48000, 32);
+        source.addChain(-1);
+        source.addChain(-1);
+        source.addChainDevice(1, 1);
+        auto* comp = source.chainDeviceAt(1, 0);
+        if (!comp) return false;
+        comp->setParam(1, 1.0f);
+        comp->setParam(7, 2.0f);
+        float buffer[64]{};
+        buffer[16 * 2] = buffer[16 * 2 + 1] = 0.25f;
+        source.process(buffer, 32);
+        auto forkStorage = std::make_unique<RackDevice>();
+        auto& fork = *forkStorage;
+        fork.setSampleRate(48000, 32);
+        fork.forkFrom(source);
+        float delayed = 0.0f;
+        for (int start = 32; start <= 96; start += 32) {
+            std::fill(std::begin(buffer), std::end(buffer), 0.0f);
+            fork.process(buffer, 32);
+            if (start == 96) delayed = buffer[16 * 2];
+        }
+        if (std::fabs(delayed - 0.5f) > 1e-3f) return false;
+    }
     return true;
 }
 

@@ -26,7 +26,9 @@ class NOTA_DSP_API TruePeakMeter {
     float push(float x) NOTA_RT_SAFE;
     float detect(float x) NOTA_RT_SAFE;
 
-    static const std::array<std::array<float, kTaps>, 3>& coefs() noexcept;
+    using Coefficients = std::array<std::array<float, kTaps>, 3>;
+    static const Coefficients& coefs() noexcept;
+    float push(float x, const Coefficients& coefs) NOTA_RT_SAFE;
 
   private:
     alignas(16) std::array<float, 32> hist_{};
@@ -34,12 +36,15 @@ class NOTA_DSP_API TruePeakMeter {
 };
 
 inline float TruePeakMeter::push(float x) NOTA_RT_SAFE {
+    return push(x, coefs());
+}
+
+NOTA_ALWAYS_INLINE float TruePeakMeter::push(float x, const Coefficients& c) NOTA_RT_SAFE {
     const std::size_t idx = static_cast<std::size_t>(w_);
     hist_[idx] = x;
     hist_[idx + 16u] = x;
     w_ = (w_ + 1) & 15;
     const float* win = hist_.data() + w_;
-    const auto& c = coefs();
     float pk = win[kDelay - 1] < 0.0f ? -win[kDelay - 1] : win[kDelay - 1];
     for (std::size_t p = 0; p < 3u; ++p) {
         const float acc = math::dot16(c[p].data(), win);

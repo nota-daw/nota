@@ -86,7 +86,7 @@ bool PluginEditorWindow::keyPressed(const juce::KeyPress& key) {
     return false;
 #else
     const auto mods = key.getModifiers();
-    if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;
+    if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown() || mods.isShiftDown()) return false;
     const int32_t ch = editorKeyCode(key);
     if (!core::editorkeys::claims(ch)) return false;
     if (held_.count(key.getKeyCode()) == 0) {
