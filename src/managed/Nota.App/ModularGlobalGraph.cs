@@ -441,7 +441,7 @@ internal sealed class ModularGlobalGraph
             var input = _inputs[row.TrackId];
             if (row.AllInputs)
             {
-                var from = Node(new(row.TrackId, -1, -1, GlobalNodeKind.Endpoint, -1), Loc.T("modular.global_midi_source"), input.Owner, -1, input.Row, ":all");
+                var from = Node(new(row.TrackId, -1, -1, GlobalNodeKind.Endpoint, -1), Loc.T("midi_input.all_inputs"), input.Owner, -1, input.Row, ":all");
                 from.Detail = row.AllInputsChannels;
                 from.Port("midi", PortKind.Midi, true, GlobalRouteKind.Hardware);
                 Link(from, "midi", input, "midi", GlobalRouteKind.Hardware);

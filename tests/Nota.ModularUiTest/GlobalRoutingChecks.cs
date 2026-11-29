@@ -31,6 +31,9 @@ static class GlobalRoutingChecks
         check(graph.Edges.Where(e => e.Kind == GlobalRouteKind.Midi && e.To.Address.Track == receiver)
             .Select(e => e.From.Address.Track).Order().SequenceEqual(new[] { a, b }),
             "Global projects every source in a MIDI fan-in list as a separate instrument cable");
+        check(graph.Nodes.Any(n => n.Title == Loc.T("midi_input.all_inputs") && n.Address.Kind == GlobalNodeKind.Endpoint)
+            && graph.Nodes.Any(n => n.Title == Loc.T("modular.global_midi_source") && n.Address.Kind == GlobalNodeKind.Input),
+            "Global distinguishes the all-hardware source from each track's MIDI input");
         var pick = MidiInputPick.Compact(engine, receiver, new[] { (a, "Alpha"), (b, "Beta"), (receiver, "Receiver") });
         var current = pick.Items[pick.Current];
         check(current.FromTrack == MidiInputPick.KeepInternalSources && current.Label.Contains("Alpha") && current.Label.Contains("Beta"),
@@ -826,7 +829,7 @@ static class GlobalRoutingChecks
             "large-project search brings the requested track to a usable zoom");
         if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } directory)
         {
-            search.Text = "Large track 1"; pump();
+            search.Text = "Drum Rack"; pump();
             using (var frame = window.CaptureRenderedFrame())
                 frame?.Save(Path.Combine(directory, "large-global-rack.png"));
             CheckNavigationWhilePlaying(engine, audibleTrack, window, view, check, pump);
