@@ -641,8 +641,16 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         // split over the beat window (not lengthFrames, which warp ignores) and a reversed
         // clip's halves keep the audio each one sounded. Each warped half also gets its own
         // stretch cache, since the stretcher's seek state is per-clip.
-        AudioClip left = audioCarveLeft(src, local, spb, devSR, rt_.tempoMap());
-        AudioClip right = audioCarveRight(src, local, spb, devSR, rt_.tempoMap());
+        // Reserve the final size and carve the two copies directly in their destination.
+        const auto& clips = old->clips.read();
+        const auto split = clips.begin() + clipIndex;
+        std::vector<AudioClip> next;
+        next.reserve(clips.size() + 1);
+        for (auto it = clips.begin(); it != split; ++it) next.push_back(*it);
+        auto& left = next.emplace_back(src);
+        auto& right = next.emplace_back(src);
+        audioCarveLeftInto(left, src, local, spb, devSR, rt_.tempoMap());
+        audioCarveRightInto(right, src, local, spb, devSR, rt_.tempoMap());
         if (audioCarriesState(src)) { // each half plays its own part of the envelopes (#467)
             carryAudioPiece(left, src, 0.0, local);
             carryAudioPiece(right, src, local, display);
@@ -652,15 +660,6 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
             raiseSplitEdge(left, false, true, fade, local);
             raiseSplitEdge(right, true, false, fade, display - local);
         }
-        // Build the detached slice at its final size. Copy-on-write plus insert
-        // would copy the source clip again and reallocate its containing vector.
-        const auto& clips = old->clips.read();
-        const auto split = clips.begin() + clipIndex;
-        std::vector<AudioClip> next;
-        next.reserve(clips.size() + 1);
-        for (auto it = clips.begin(); it != split; ++it) next.push_back(*it);
-        next.push_back(std::move(left));
-        next.push_back(std::move(right));
         for (auto it = split + 1; it != clips.end(); ++it) next.push_back(*it);
         nt->clips.replace(std::move(next));
     }

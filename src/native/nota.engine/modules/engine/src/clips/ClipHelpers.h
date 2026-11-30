@@ -154,9 +154,8 @@ inline MidiClip midiCarveRight(const MidiClip& src, double startLocal) { // keep
 // Both carves work in PLAYED time, so a reversed clip mirrors: its audible head is the
 // region's end, so keeping the first beats keeps the region's tail and vice versa.
 template <bool prepareWarp = true>
-inline AudioClip audioCarveLeft(
-    const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map = nullptr) {
-    AudioClip left = src;
+inline void audioCarveLeftInto(
+    AudioClip& left, const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map) {
     left.adsr.release = 0.0; // the cut is a new, hard end: the tail's release stays with the right piece
     if (src.warpEnabled && src.warpMarkers.size() >= 2 && src.warpBeats > 0.0) {
         if (src.reversed) {
@@ -172,12 +171,18 @@ inline AudioClip audioCarveLeft(
             left.sourceOffsetFrames = src.sourceOffsetFrames + static_cast<double>(src.effectiveLength() - keep);
         left.lengthFrames = keep;
     }
+}
+
+template <bool prepareWarp = true>
+inline AudioClip audioCarveLeft(
+    const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map = nullptr) {
+    AudioClip left = src;
+    audioCarveLeftInto<prepareWarp>(left, src, endLocal, spb, devSR, map);
     return left;
 }
 template <bool prepareWarp = true>
-inline AudioClip audioCarveRight(
-    const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map = nullptr) {
-    AudioClip right = src;
+inline void audioCarveRightInto(
+    AudioClip& right, const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map) {
     right.startBeat = src.startBeat + startLocal;
     right.adsr.attack = 0.0;
     right.adsr.decay = 0.0; // the head's attack/decay stay with the left piece
@@ -196,6 +201,13 @@ inline AudioClip audioCarveRight(
             right.sourceOffsetFrames = src.sourceOffsetFrames + static_cast<double>(cut);
         right.lengthFrames = src.effectiveLength() - cut;
     }
+}
+
+template <bool prepareWarp = true>
+inline AudioClip audioCarveRight(
+    const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map = nullptr) {
+    AudioClip right = src;
+    audioCarveRightInto<prepareWarp>(right, src, startLocal, spb, devSR, map);
     return right;
 }
 // What a carve leaves out, for a piece cut from `src` over clip-local [a,b]: the clip's
