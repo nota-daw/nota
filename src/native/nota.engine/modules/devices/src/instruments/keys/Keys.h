@@ -40,6 +40,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include <nota/math/Constants.h>
 #include "nota/dsp/Instrument.h"
 
 #include <algorithm>
@@ -54,8 +55,6 @@
 namespace nota {
 
 namespace keys {
-
-constexpr float kPi = 3.14159265358979f;
 
 // The PICKUP transfer curve, shared with the editor's graph (KeysModel.cs mirrors it):
 // x = tine displacement (−1..1 at full scale), sym −1..1, dist 0..1, model 0..3.
@@ -124,23 +123,24 @@ struct Biquad {
         a2 = static_cast<float>(A2 / A0);
     }
     void lowpass(double fc, double q, double sr) {
-        const double w = 2.0 * 3.141592653589793 * std::min(fc, sr * 0.45) / sr, c = std::cos(w),
+        const double w = 2.0 * nota::math::pi<double> * std::min(fc, sr * 0.45) / sr, c = std::cos(w),
                      al = std::sin(w) / (2.0 * q);
         norm((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al);
     }
     void highpass(double fc, double q, double sr) {
-        const double w = 2.0 * 3.141592653589793 * std::min(fc, sr * 0.45) / sr, c = std::cos(w),
+        const double w = 2.0 * nota::math::pi<double> * std::min(fc, sr * 0.45) / sr, c = std::cos(w),
                      al = std::sin(w) / (2.0 * q);
         norm((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al);
     }
     void peak(double fc, double q, double db, double sr) {
-        const double A = std::pow(10.0, db / 40.0), w = 2.0 * 3.141592653589793 * std::min(fc, sr * 0.45) / sr;
+        const double A = std::pow(10.0, db / 40.0), w = 2.0 * nota::math::pi<double> * std::min(fc, sr * 0.45) / sr;
         const double c = std::cos(w), al = std::sin(w) / (2.0 * q);
         norm(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
     }
     void shelf(double fc, double db, double sr, bool high) {
-        const double A = std::pow(10.0, db / 40.0), w = 2.0 * 3.141592653589793 * std::min(fc, sr * 0.45) / sr;
-        const double c = std::cos(w), s = std::sin(w), al = s / 2.0 * std::sqrt(2.0), sq = 2.0 * std::sqrt(A) * al;
+        const double A = std::pow(10.0, db / 40.0), w = 2.0 * nota::math::pi<double> * std::min(fc, sr * 0.45) / sr;
+        const double c = std::cos(w), s = std::sin(w), al = s / 2.0 * nota::math::sqrt2<double>,
+                     sq = 2.0 * std::sqrt(A) * al;
         if (high)
             norm(A * ((A + 1) + (A - 1) * c + sq), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sq),
                 (A + 1) - (A - 1) * c + sq, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sq);

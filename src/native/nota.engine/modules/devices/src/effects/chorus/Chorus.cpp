@@ -6,6 +6,7 @@
 // warmth tanh sits inside the feedback loop. Silent loops auto-sleep via isIdle().
 
 #include "Chorus.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 
@@ -157,20 +158,21 @@ void Chorus::process(float* buf, int32_t frames) {
         if ((i & 15) == 0) {
             if (hpOn) {
                 hpS_ = hpS_ > 0.0 ? hpS_ + 16.0 * sm * (hpHz - hpS_) : hpHz;
-                const double g = std::tan(kPi * std::min(hpS_, sr_ * 0.45) / sr_);
+                const double g = std::tan(nota::math::pi<double> * std::min(hpS_, sr_ * 0.45) / sr_);
                 hpG_ = g;
-                hpK_ = 1.4142135623730951;
+                hpK_ = nota::math::sqrt2<double>;
                 hpA1_ = 1.0 / (1.0 + g * (g + hpK_));
             } else {
                 hpS_ = 0.0;
             }
             const double lpHz = 20000.0 * std::pow(0.125, warmS_); // 20 kHz … 2.5 kHz
-            lpA_ = 1.0 - std::exp(-2.0 * kPi * std::min(lpHz, sr_ * 0.45) / sr_);
+            lpA_ = 1.0 - std::exp(-2.0 * nota::math::pi<double> * std::min(lpHz, sr_ * 0.45) / sr_);
         }
 
         const double base = kBaseMs[mode_], dep = kDepMs[mode_] * amountS_;
         const int nv = mode_ == 1 ? 3 : 2;
-        for (int v = 0; v < nv; ++v) tau[v] = base + dep * std::sin(2.0 * kPi * (frac_ + voicePhase(mode_, v, offS_)));
+        for (int v = 0; v < nv; ++v)
+            tau[v] = base + dep * std::sin(2.0 * nota::math::pi<double> * (frac_ + voicePhase(mode_, v, offS_)));
         if (nv == 2) tau[2] = 0.0;
 
         const float xL = buf[i * 2], xR = buf[i * 2 + 1];
@@ -443,7 +445,8 @@ std::string Chorus::deviceText(int32_t id) const {
 }
 
 double Chorus::centsAt(double depMs, double rateHz, double p) {
-    const double dt = depMs * 0.001 * 2.0 * kPi * rateHz * std::cos(2.0 * kPi * p);
+    const double dt =
+        depMs * 0.001 * 2.0 * nota::math::pi<double> * rateHz * std::cos(2.0 * nota::math::pi<double> * p);
     return 1200.0 * std::log2(std::max(1.0 - dt, 0.01));
 }
 

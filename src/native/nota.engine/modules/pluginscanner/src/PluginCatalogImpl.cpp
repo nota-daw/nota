@@ -3,13 +3,15 @@
 
 #include "nota/pluginscanner/PluginCatalogImpl.h"
 
-#include "nota/dsp/PluginContracts.h"
 #include "nota/core/ConfigFile.h"
+#include "nota/core/Utf8Path.h"
+#include "nota/dsp/PluginContracts.h"
 #include "nota/pluginscanner/PluginFormatRegistry.h"
 #include "nota/pluginscanner/PluginScannerModule.h"
 #include "xml/SimpleXml.h"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
@@ -18,8 +20,8 @@
 #include <mutex>
 #include <shared_mutex>
 #include <sstream>
-#include <string_view>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -29,24 +31,49 @@ namespace {
 
 bool isAbsolutePluginPath(const std::string& path) {
     if (path.empty()) return false;
-    return std::filesystem::path(path).is_absolute();
+    return core::utf8ToPath(path).is_absolute();
 }
 
 int64_t filesystemStampMs(const std::string& path) {
     if (!isAbsolutePluginPath(path)) return 0;
     std::error_code ec;
-    const std::filesystem::path p(path);
+    const std::filesystem::path p = core::utf8ToPath(path);
     if (!std::filesystem::exists(p, ec)) return 0;
     const auto ftime = std::filesystem::last_write_time(p, ec);
     if (ec) return 0;
-    // Match epoch-independent invalidation semantics: any mtime change invalidates failed cache.
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(ftime.time_since_epoch());
     return static_cast<int64_t>(ms.count());
 }
 
 std::filesystem::path childIfDirNonEmpty(const std::string& dir, const char* name) {
     if (dir.empty()) return {};
-    return std::filesystem::path(dir) / name;
+    return core::utf8ToPath(dir) / name;
+}
+
+std::string lowerAscii(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char ch : s) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    return out;
+}
+
+std::string scanPathsFileName(std::string_view formatId) {
+    // Preserve scanpaths.txt for VST3 (specs/099 upgrade compatibility); scope all others per format.
+    if (formatId.empty() || formatId == "VST3") return "scanpaths.txt";
+    return "scanpaths-" + lowerAscii(formatId) + ".txt";
+}
+
+std::string removedScanPathsFileName(std::string_view formatId) {
+    if (formatId.empty() || formatId == "VST3") return "scanpaths-removed.txt";
+    return "scanpaths-" + lowerAscii(formatId) + "-removed.txt";
+}
+
+bool pathIsInsideDir(std::string_view filePath, std::string_view dir) {
+    if (dir.empty() || filePath.size() < dir.size()) return false;
+    if (filePath.compare(0, dir.size(), dir) != 0) return false;
+    if (filePath.size() == dir.size()) return true;
+    const char sep = filePath[dir.size()];
+    return dir.back() == '/' || dir.back() == '\\' || sep == '/' || sep == '\\';
 }
 
 bool descriptorsMatchDuplicate(const dsp::PluginDescriptor& a, const dsp::PluginDescriptor& b) noexcept {
@@ -78,7 +105,11 @@ void writeLinesFile(const std::filesystem::path& filePath, const std::vector<std
     if (filePath.empty()) return;
     std::error_code ec;
     if (filePath.has_parent_path()) { std::filesystem::create_directories(filePath.parent_path(), ec); }
-    (void)core::cfgfile::writeFileAtomic(filePath.string(), joinLines(lines));
+    (void)core::cfgfile::writeFileAtomic(core::pathToUtf8(filePath), joinLines(lines));
+}
+
+bool containsString(const std::vector<std::string>& vec, const std::string& val) {
+    return std::find(vec.begin(), vec.end(), val) != vec.end();
 }
 
 } // namespace
@@ -90,10 +121,16 @@ PluginCatalogImpl::PluginCatalogImpl(
 
 PluginCatalogImpl::~PluginCatalogImpl() = default;
 
+bool PluginCatalogImpl::isSupportedFileBasedFormat(const std::string& formatId) const {
+    if (formatId.empty()) return false;
+    const auto backend = registry_->find(formatId);
+    return backend && backend->isFileBased();
+}
+
 std::string PluginCatalogImpl::effectiveSupportDir() const {
     if (!supportDirOverride_.empty()) {
         std::error_code ec;
-        std::filesystem::create_directories(supportDirOverride_, ec);
+        std::filesystem::create_directories(core::utf8ToPath(supportDirOverride_), ec);
         return supportDirOverride_;
     }
     return supportDirPath();
@@ -102,7 +139,7 @@ std::string PluginCatalogImpl::effectiveSupportDir() const {
 std::string PluginCatalogImpl::scanLogPath() const {
     const std::string dir = effectiveSupportDir();
     if (dir.empty()) return {};
-    return (std::filesystem::path(dir) / "logs" / "plugin-scan.log").string();
+    return core::pathToUtf8(core::utf8ToPath(dir) / "logs" / "plugin-scan.log");
 }
 
 void PluginCatalogImpl::ensureCatalogLoadedIfAuto() const {
@@ -146,7 +183,6 @@ int32_t PluginCatalogImpl::indexOfIdLocked(const char* identifier) const {
         if (entries_[i].identifier == want) return static_cast<int32_t>(i);
     }
 
-    // Fallback: "<format>-<name>-<hex path hash>-<hex uid>" when moved across paths.
     const size_t uidDash = want.rfind('-');
     if (uidDash == std::string_view::npos || uidDash == 0) return -1;
     const size_t hashDash = want.substr(0, uidDash).rfind('-');
@@ -207,92 +243,97 @@ bool PluginCatalogImpl::descriptorOfId(const char* identifier, dsp::PluginDescri
     return true;
 }
 
-std::vector<std::string> PluginCatalogImpl::scanPaths() const {
-    ensureScanPathsLoadedIfAuto();
-    std::shared_lock<std::shared_mutex> lock(mutex_);
-    return scanPaths_;
+std::vector<dsp::PluginFormatDescriptor> PluginCatalogImpl::supportedFormats() const {
+    return registry_->listFormats();
 }
 
-void PluginCatalogImpl::addScanPath(const std::string& dir) {
-    if (dir.empty()) return;
+std::vector<std::string> PluginCatalogImpl::scanPathsFor(const std::string& formatId) const {
+    if (!isSupportedFileBasedFormat(formatId)) return {};
+    ensureScanPathsLoadedIfAuto();
+    std::shared_lock<std::shared_mutex> lock(mutex_);
+    if (const auto it = scanStates_.find(formatId); it != scanStates_.end()) return it->second.scanPaths;
+    return {};
+}
+
+bool PluginCatalogImpl::addScanPathFor(const std::string& formatId, const std::string& dir) {
+    if (dir.empty() || !isSupportedFileBasedFormat(formatId)) return false;
     ensureScanPathsLoadedIfAuto();
     bool unblocked = false;
     bool appended = false;
     {
         std::unique_lock<std::shared_mutex> lock(mutex_);
-        for (auto it = removedScanPaths_.begin(); it != removedScanPaths_.end(); ++it) {
-            if (*it == dir) {
-                removedScanPaths_.erase(it);
-                unblocked = true;
-                break;
-            }
+        auto& st = scanStates_[formatId];
+        const auto remIt = std::find(st.removedScanPaths.begin(), st.removedScanPaths.end(), dir);
+        if (remIt != st.removedScanPaths.end()) {
+            st.removedScanPaths.erase(remIt);
+            unblocked = true;
         }
-        bool known = false;
-        for (const auto& p : scanPaths_) {
-            if (p == dir) {
-                known = true;
-                break;
-            }
-        }
-        if (!known) {
-            scanPaths_.push_back(dir);
+        if (!containsString(st.scanPaths, dir)) {
+            st.scanPaths.push_back(dir);
             appended = true;
         }
     }
-    if (unblocked) saveRemoved();
-    if (appended) saveScanPaths();
+    if (unblocked) saveRemovedFor(formatId);
+    if (appended) saveScanPathsFor(formatId);
+    return true;
 }
 
-bool PluginCatalogImpl::removeScanPath(int32_t index) {
+bool PluginCatalogImpl::removeScanPathFor(const std::string& formatId, int32_t index) {
+    if (!isSupportedFileBasedFormat(formatId)) return false;
     ensureScanPathsLoadedIfAuto();
     std::string gone;
     {
         std::unique_lock<std::shared_mutex> lock(mutex_);
-        if (index < 0 || index >= static_cast<int32_t>(scanPaths_.size())) return false;
-        gone = scanPaths_[static_cast<size_t>(index)];
-        scanPaths_.erase(scanPaths_.begin() + index);
+        auto it = scanStates_.find(formatId);
+        if (it == scanStates_.end()) return false;
+        auto& paths = it->second.scanPaths;
+        if (index < 0 || index >= static_cast<int32_t>(paths.size())) return false;
+        gone = paths[static_cast<size_t>(index)];
+        paths.erase(paths.begin() + index);
     }
-    saveScanPaths();
+    saveScanPathsFor(formatId);
     if (!gone.empty()) {
         bool fresh = false;
         {
             std::unique_lock<std::shared_mutex> lock(mutex_);
-            bool known = false;
-            for (const auto& p : removedScanPaths_) {
-                if (p == gone) {
-                    known = true;
-                    break;
-                }
-            }
-            if (!known) {
-                removedScanPaths_.push_back(gone);
+            auto& rem = scanStates_[formatId].removedScanPaths;
+            if (!containsString(rem, gone)) {
+                rem.push_back(gone);
                 fresh = true;
             }
         }
-        if (fresh) saveRemoved();
+        if (fresh) saveRemovedFor(formatId);
     }
     return true;
 }
 
-int32_t PluginCatalogImpl::scanPathCount() const {
+int32_t PluginCatalogImpl::scanPathCountFor(const std::string& formatId) const {
+    if (!isSupportedFileBasedFormat(formatId)) return 0;
     ensureScanPathsLoadedIfAuto();
     std::shared_lock<std::shared_mutex> lock(mutex_);
-    return static_cast<int32_t>(scanPaths_.size());
+    if (const auto it = scanStates_.find(formatId); it != scanStates_.end()) {
+        return static_cast<int32_t>(it->second.scanPaths.size());
+    }
+    return 0;
 }
 
-std::string PluginCatalogImpl::scanPathAt(int32_t index) const {
+std::string PluginCatalogImpl::scanPathAtFor(const std::string& formatId, int32_t index) const {
+    if (!isSupportedFileBasedFormat(formatId)) return {};
     ensureScanPathsLoadedIfAuto();
     std::shared_lock<std::shared_mutex> lock(mutex_);
-    if (index < 0 || index >= static_cast<int32_t>(scanPaths_.size())) return {};
-    return scanPaths_[static_cast<size_t>(index)];
+    const auto it = scanStates_.find(formatId);
+    if (it == scanStates_.end()) return {};
+    const auto& paths = it->second.scanPaths;
+    if (index < 0 || index >= static_cast<int32_t>(paths.size())) return {};
+    return paths[static_cast<size_t>(index)];
 }
 
-bool PluginCatalogImpl::isScanPathRemoved(const std::string& dir) const {
-    if (dir.empty()) return false;
+bool PluginCatalogImpl::isScanPathRemovedFor(const std::string& formatId, const std::string& dir) const {
+    if (dir.empty() || !isSupportedFileBasedFormat(formatId)) return false;
     ensureScanPathsLoadedIfAuto();
     std::shared_lock<std::shared_mutex> lock(mutex_);
-    for (const auto& p : removedScanPaths_) {
-        if (p == dir) return true;
+    if (const auto it = scanStates_.find(formatId); it != scanStates_.end()) {
+        return containsString(it->second.removedScanPaths, dir);
     }
     return false;
 }
@@ -303,50 +344,38 @@ std::vector<std::string> PluginCatalogImpl::defaultScanPathsFor(const char* form
     if (!backend) return {};
     std::vector<std::string> out;
     for (const auto& path : backend->defaultSearchPaths()) {
-        if (path.empty()) continue;
-        bool known = false;
-        for (const auto& existing : out) {
-            if (existing == path) {
-                known = true;
-                break;
-            }
-        }
-        if (!known) out.push_back(path);
+        if (!path.empty() && !containsString(out, path)) out.push_back(path);
     }
     return out;
 }
 
 int32_t PluginCatalogImpl::restoreDefaultScanPaths(const char* format) {
+    if (format == nullptr || *format == '\0') return 0;
+    const std::string formatId(format);
+    if (!isSupportedFileBasedFormat(formatId)) return 0;
     ensureScanPathsLoadedIfAuto();
     const auto defaults = defaultScanPathsFor(format);
     if (defaults.empty()) return 0;
+
     int32_t added = 0;
     bool unblocked = false;
     {
         std::unique_lock<std::shared_mutex> lock(mutex_);
+        auto& st = scanStates_[formatId];
         for (const auto& p : defaults) {
-            for (auto it = removedScanPaths_.begin(); it != removedScanPaths_.end(); ++it) {
-                if (*it == p) {
-                    removedScanPaths_.erase(it);
-                    unblocked = true;
-                    break;
-                }
+            const auto remIt = std::find(st.removedScanPaths.begin(), st.removedScanPaths.end(), p);
+            if (remIt != st.removedScanPaths.end()) {
+                st.removedScanPaths.erase(remIt);
+                unblocked = true;
             }
-            bool known = false;
-            for (const auto& q : scanPaths_) {
-                if (q == p) {
-                    known = true;
-                    break;
-                }
-            }
-            if (!known) {
-                scanPaths_.push_back(p);
+            if (!containsString(st.scanPaths, p)) {
+                st.scanPaths.push_back(p);
                 ++added;
             }
         }
     }
-    if (unblocked) saveRemoved();
-    if (added > 0) saveScanPaths();
+    if (unblocked) saveRemovedFor(formatId);
+    if (added > 0) saveScanPathsFor(formatId);
     return added;
 }
 
@@ -375,6 +404,22 @@ void PluginCatalogImpl::removeMissingByBackends() {
     for (auto it = entries_.begin(); it != entries_.end();) {
         const auto backend = registry_->find(it->formatName);
         if (backend && !backend->candidateExists(it->fileOrIdentifier)) {
+            it = entries_.erase(it);
+            continue;
+        }
+        bool inRemovedFolder = false;
+        if (backend && backend->isFileBased()) {
+            if (const auto stIt = scanStates_.find(it->formatName); stIt != scanStates_.end()) {
+                const auto& rem = stIt->second.removedScanPaths;
+                const auto& active = stIt->second.scanPaths;
+                const bool matchesRemoved = std::any_of(rem.begin(), rem.end(),
+                    [&](const std::string& d) { return pathIsInsideDir(it->fileOrIdentifier, d); });
+                const bool matchesActive = std::any_of(active.begin(), active.end(),
+                    [&](const std::string& d) { return pathIsInsideDir(it->fileOrIdentifier, d); });
+                inRemovedFolder = matchesRemoved && !matchesActive;
+            }
+        }
+        if (inRemovedFolder) {
             it = entries_.erase(it);
         } else {
             ++it;
@@ -446,7 +491,7 @@ void PluginCatalogImpl::loadOnce() {
 
     const auto file = childIfDirNonEmpty(dir, "plugins.xml");
     if (file.empty()) return;
-    const std::string content = core::cfgfile::readFile(file.string());
+    const std::string content = core::cfgfile::readFile(core::pathToUtf8(file));
     if (content.empty()) return;
 
     detail::XmlNode root;
@@ -485,7 +530,7 @@ void PluginCatalogImpl::save() const {
     std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n";
     xml += root.toString(0);
     xml.push_back('\n');
-    (void)core::cfgfile::writeFileAtomic(file.string(), xml);
+    (void)core::cfgfile::writeFileAtomic(core::pathToUtf8(file), xml);
 }
 
 void PluginCatalogImpl::loadFailedOnce() {
@@ -496,7 +541,7 @@ void PluginCatalogImpl::loadFailedOnce() {
 
     const auto file = childIfDirNonEmpty(dir, "scan-failed.txt");
     if (file.empty()) return;
-    const std::string content = core::cfgfile::readFile(file.string());
+    const std::string content = core::cfgfile::readFile(core::pathToUtf8(file));
     if (content.empty()) return;
 
     for (const auto& line : splitLines(content, false)) {
@@ -523,77 +568,99 @@ void PluginCatalogImpl::saveFailed() const {
     writeLinesFile(file, lines);
 }
 
+void PluginCatalogImpl::loadFormatScanStateLocked(
+    const std::string& dir, const IPluginFormatBackend& backend, bool& outChanged) {
+    const std::string formatId = backend.descriptor().id;
+    auto& st = scanStates_[formatId];
+    if (st.loaded) return;
+    st.loaded = true;
+
+    if (!dir.empty()) {
+        const std::string pathsName = scanPathsFileName(formatId);
+        const auto pathsFile = childIfDirNonEmpty(dir, pathsName.c_str());
+        if (const std::string content = core::cfgfile::readFile(core::pathToUtf8(pathsFile)); !content.empty()) {
+            for (auto& line : splitLines(content, true)) {
+                if (!containsString(st.scanPaths, line)) st.scanPaths.push_back(std::move(line));
+            }
+        }
+        const std::string removedName = removedScanPathsFileName(formatId);
+        const auto removedFile = childIfDirNonEmpty(dir, removedName.c_str());
+        if (const std::string content = core::cfgfile::readFile(core::pathToUtf8(removedFile)); !content.empty()) {
+            for (auto& line : splitLines(content, true)) {
+                if (!containsString(st.removedScanPaths, line)) st.removedScanPaths.push_back(std::move(line));
+            }
+        }
+    }
+
+    if (!backend.hasDefaultScanPathBackfill()) return;
+    for (const auto& path : backend.defaultSearchPaths()) {
+        if (path.empty()) continue;
+        if (containsString(st.removedScanPaths, path)) continue;
+        if (!containsString(st.scanPaths, path)) {
+            st.scanPaths.push_back(path);
+            outChanged = true;
+        }
+    }
+}
+
 void PluginCatalogImpl::loadScanPathsOnce() {
     const std::string dir = effectiveSupportDir();
-    bool changed = false;
+    std::vector<std::string> changedFormats;
     {
         std::unique_lock<std::shared_mutex> lock(mutex_);
         if (scanPathsLoaded_) return;
         scanPathsLoaded_ = true;
 
-        if (!dir.empty()) {
-            const auto pathsFile = childIfDirNonEmpty(dir, "scanpaths.txt");
-            if (const std::string content = core::cfgfile::readFile(pathsFile.string()); !content.empty()) {
-                for (auto& line : splitLines(content, true)) { scanPaths_.push_back(std::move(line)); }
-            }
-            if (!removedLoaded_) {
-                removedLoaded_ = true;
-                const auto removedFile = childIfDirNonEmpty(dir, "scanpaths-removed.txt");
-                if (const std::string content = core::cfgfile::readFile(removedFile.string()); !content.empty()) {
-                    for (auto& line : splitLines(content, true)) { removedScanPaths_.push_back(std::move(line)); }
-                }
-            }
-        }
-
         for (const auto& backend : registry_->orderedBackends()) {
-            if (!backend || !backend->hasDefaultScanPathBackfill()) continue;
-            for (const auto& path : backend->defaultSearchPaths()) {
-                if (path.empty()) continue;
-                bool skipped = false;
-                for (const auto& removed : removedScanPaths_) {
-                    if (removed == path) {
-                        skipped = true;
-                        break;
-                    }
-                }
-                if (skipped) continue;
-                bool known = false;
-                for (const auto& existing : scanPaths_) {
-                    if (existing == path) {
-                        known = true;
-                        break;
-                    }
-                }
-                if (!known) {
-                    scanPaths_.push_back(path);
-                    changed = true;
-                }
-            }
+            if (!backend || !backend->isFileBased()) continue;
+            bool changed = false;
+            loadFormatScanStateLocked(dir, *backend, changed);
+            if (changed) changedFormats.push_back(backend->descriptor().id);
         }
     }
-    if (changed) saveScanPaths();
+    for (const auto& fmt : changedFormats) saveScanPathsFor(fmt);
+}
+
+void PluginCatalogImpl::saveScanPathsFor(const std::string& formatId) const {
+    const std::string fileName = scanPathsFileName(formatId);
+    const auto file = childIfDirNonEmpty(effectiveSupportDir(), fileName.c_str());
+    if (file.empty()) return;
+    std::vector<std::string> copy;
+    {
+        std::shared_lock<std::shared_mutex> lock(mutex_);
+        if (const auto it = scanStates_.find(formatId); it != scanStates_.end()) copy = it->second.scanPaths;
+    }
+    writeLinesFile(file, copy);
+}
+
+void PluginCatalogImpl::saveRemovedFor(const std::string& formatId) const {
+    const std::string fileName = removedScanPathsFileName(formatId);
+    const auto file = childIfDirNonEmpty(effectiveSupportDir(), fileName.c_str());
+    if (file.empty()) return;
+    std::vector<std::string> copy;
+    {
+        std::shared_lock<std::shared_mutex> lock(mutex_);
+        if (const auto it = scanStates_.find(formatId); it != scanStates_.end()) copy = it->second.removedScanPaths;
+    }
+    writeLinesFile(file, copy);
 }
 
 void PluginCatalogImpl::saveScanPaths() const {
-    const auto file = childIfDirNonEmpty(effectiveSupportDir(), "scanpaths.txt");
-    if (file.empty()) return;
-    std::vector<std::string> copy;
+    std::vector<std::string> formats;
     {
         std::shared_lock<std::shared_mutex> lock(mutex_);
-        copy = scanPaths_;
+        for (const auto& [fmt, _] : scanStates_) formats.push_back(fmt);
     }
-    writeLinesFile(file, copy);
+    for (const auto& fmt : formats) saveScanPathsFor(fmt);
 }
 
 void PluginCatalogImpl::saveRemoved() const {
-    const auto file = childIfDirNonEmpty(effectiveSupportDir(), "scanpaths-removed.txt");
-    if (file.empty()) return;
-    std::vector<std::string> copy;
+    std::vector<std::string> formats;
     {
         std::shared_lock<std::shared_mutex> lock(mutex_);
-        copy = removedScanPaths_;
+        for (const auto& [fmt, _] : scanStates_) formats.push_back(fmt);
     }
-    writeLinesFile(file, copy);
+    for (const auto& fmt : formats) saveRemovedFor(fmt);
 }
 
 } // namespace nota::pluginscanner

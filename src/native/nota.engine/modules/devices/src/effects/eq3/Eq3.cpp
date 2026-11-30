@@ -5,6 +5,7 @@
 // FastMath; auto-sleep on silent stretches (short SVF memory, no tail).
 
 #include "Eq3.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <string>
@@ -87,7 +88,7 @@ std::string Eq3::hz(double f) {
 }
 
 Eq3::Coeffs Eq3::coeffsFor(double fc, double k) const {
-    const double g = std::tan(3.14159265358979 * fc / sr_);
+    const double g = std::tan(nota::math::rounded::piTo14Places * fc / sr_);
     const double a1 = 1.0 / (1.0 + g * (g + k));
     return {a1, g * a1, g * (g * a1), k};
 }
@@ -137,7 +138,7 @@ void Eq3::process(float* buf, int32_t frames) {
     const int nSec = lr8 ? 4 : 2;
     Coeffs c1[kMaxSec], c2[kMaxSec];
     for (int s = 0; s < nSec; ++s) {
-        const double k = lr8 ? (s % 2 == 0 ? 1.8477590650 : 0.7653668647) : 1.4142135624; // 1/Q
+        const double k = lr8 ? (s % 2 == 0 ? 1.8477590650 : 0.7653668647) : nota::math::rounded::sqrt2To10Places; // 1/Q
         c1[s] = coeffsFor(f1, k);
         c2[s] = coeffsFor(f2, k);
     }

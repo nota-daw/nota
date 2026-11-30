@@ -164,7 +164,6 @@ class Utility : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     // Hangover before sleep: past the 3 s measurement windows so the ride holds.
     static constexpr double kIdleSec = 4.0;
 

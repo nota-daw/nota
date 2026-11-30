@@ -3,6 +3,8 @@
 
 #include "nota/core/ConfigFile.h"
 
+#include "nota/core/Utf8Path.h"
+
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -49,7 +51,7 @@ std::string dataDir() {
 }
 
 std::string readFile(std::string_view path) {
-    std::ifstream in(std::filesystem::path(path), std::ios::binary);
+    std::ifstream in(utf8ToPath(path), std::ios::binary);
     if (!in) return {};
     std::ostringstream ss;
     ss << in.rdbuf();
@@ -57,8 +59,9 @@ std::string readFile(std::string_view path) {
 }
 
 bool writeFileAtomic(std::string_view path, std::string_view content) {
-    std::string p(path);
-    std::string tmp = p + ".tmp";
+    const std::string pUtf8(path);
+    const std::filesystem::path p = utf8ToPath(pUtf8);
+    const std::filesystem::path tmp = utf8ToPath(pUtf8 + ".tmp");
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out) return false;

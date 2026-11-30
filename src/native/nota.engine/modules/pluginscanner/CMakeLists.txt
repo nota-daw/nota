@@ -59,6 +59,30 @@ if(NOT MSVC)
         COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow;-Wnon-virtual-dtor;-Woverloaded-virtual;-Wnull-dereference;-Wformat=2;$<$<BOOL:${NOTA_STRICT_WARNINGS_AS_ERRORS}>:-Werror>")
 endif()
 
+# Private JUCE-free VST2 scan backend built over clean-room Xaymar/vst2sdk v0.4.0.
+add_library(nota_pluginscanner_vst2 STATIC
+    src/backends/vst2/Vst2ScanBackend.cpp
+)
+nota_apply_common_target_settings(nota_pluginscanner_vst2)
+nota_enable_strict_cxx(nota_pluginscanner_vst2)
+set_target_properties(nota_pluginscanner_vst2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(nota_pluginscanner_vst2
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_include_directories(nota_pluginscanner_vst2 SYSTEM PRIVATE
+    "${vst2sdk_SOURCE_DIR}/include"
+)
+target_link_libraries(nota_pluginscanner_vst2
+    PRIVATE
+        nota::core
+        nota::dsp
+)
+if(WIN32)
+    target_link_libraries(nota_pluginscanner_vst2 PRIVATE advapi32)
+endif()
+
 set(NOTA_PLUGINSCANNER_SOURCES
     src/xml/SimpleXml.cpp
     src/PluginFormatRegistry.cpp
@@ -83,6 +107,7 @@ target_link_libraries(nota_pluginscanner
     PRIVATE
         nota::core
         nota_pluginscanner_juce
+        nota_pluginscanner_vst2
 )
 if(APPLE)
     target_link_libraries(nota_pluginscanner PRIVATE "-framework CoreAudioKit")

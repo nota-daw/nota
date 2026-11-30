@@ -14,10 +14,16 @@ public sealed class PluginCatalog : IPluginCatalog
     public string? Description(int index) => NotaEngine.PluginDescription(index);
     public string? Id(int index) => NotaEngine.PluginId(index);
     public int IndexOfId(string identifier) => NotaEngine.PluginIndexOfId(identifier);
+    public IReadOnlyList<PluginFormatInfo> Formats => NotaEngine.PluginFormats();
     public void AddScanPath(string dir) => NotaEngine.AddScanPath(dir);
     public void RemoveScanPath(int index) => NotaEngine.RemoveScanPath(index);
     public int ScanPathCount => NotaEngine.ScanPathCount;
     public string? ScanPath(int index) => NotaEngine.ScanPath(index);
+    public void AddScanPathFor(string format, string dir) => NotaEngine.AddScanPathFor(format, dir);
+    public void RemoveScanPathFor(string format, int index) => NotaEngine.RemoveScanPathFor(format, index);
+    public int ScanPathCountFor(string format) => NotaEngine.ScanPathCountFor(format);
+    public string? ScanPathFor(string format, int index) => NotaEngine.ScanPathFor(format, index);
+    public bool IsScanPathRemovedFor(string format, string dir) => NotaEngine.IsScanPathRemovedFor(format, dir);
     public int DefaultScanPathCount(string format) => NotaEngine.DefaultScanPathCount(format);
     public string? DefaultScanPath(string format, int index) => NotaEngine.DefaultScanPath(format, index);
     public int RestoreDefaultScanPaths(string format) => NotaEngine.RestoreDefaultScanPaths(format);

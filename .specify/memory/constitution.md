@@ -26,7 +26,7 @@ dropouts here. The full rules: [`ARCHITECTURE.md`](../../ARCHITECTURE.md#archite
 ### II. Boundary Discipline (NON-NEGOTIABLE)
 
 Only a pure C ABI crosses the managed/native boundary (AR-7) — no C++ types, no
-exceptions; extend `src/native/nota.engine/include/nota/nota_engine.h` rather than working around
+exceptions; extend `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` rather than working around
 it. Inside the native engine, modules enforce `PUBLIC include/` vs `PRIVATE src/` isolation
 across an acyclic DAG (`ARCHITECTURE.md`). JUCE stays confined to `modules/pluginhost/` and
 `modules/pluginscanner/src/backends/juce/` with hidden visibility and `0` exported `juce::*`
@@ -82,7 +82,7 @@ defined in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#native-module-readability-a
 
 ## Quality Gates
 
-- `scripts/build.sh` (macOS; `scripts/build-linux.sh`, `scripts/build-win.ps1`) must exit
+- `scripts/build.sh` (macOS and Linux) or `scripts/build-win.ps1` (Windows) must exit
   green — it builds native + managed and runs the smoke test.
 - Native engine edit gates ([`ARCHITECTURE.md`](../../ARCHITECTURE.md#native-module-readability-and-formatting-gates),
   [`.clangd`](../../.clangd)):
@@ -95,7 +95,7 @@ defined in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#native-module-readability-a
     symbols from `nota_pluginhost`/`nota_pluginscanner`, and zero `clangd` missing/unused-include
     diagnostics must pass.
 - `/speckit-converge` must report **Converged** before a spec-driven change is submitted.
-- New public API surface at the C ABI boundary is reflected in `src/native/nota.engine/include/nota/nota_engine.h` and
+- New public API surface at the C ABI boundary is reflected in `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` and
   covered by the smoke test.
 
 ## Governance

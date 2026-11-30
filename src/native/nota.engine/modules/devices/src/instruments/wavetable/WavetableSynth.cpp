@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "WavetableSynth.h"
+#include <nota/math/Constants.h>
 #include "WavetableInternals.h"
 #include "common/DeviceMath.h"
 #include <vector>
@@ -90,7 +91,7 @@ void WavetableSynth::allNotesOff() {
 }
 
 NOTA_ALWAYS_INLINE void WavetableSynth::setSvf(SvfCoef& c, double fc, double k) const {
-    double g = std::tan(kPi * fc / sampleRate_);
+    double g = std::tan(nota::math::pi<double> * fc / sampleRate_);
     c.a1 = 1.0 / (1.0 + g * (g + k));
     c.a2 = g * c.a1;
     c.a3 = g * c.a2;
@@ -216,7 +217,7 @@ NOTA_ALWAYS_INLINE double WavetableSynth::lfoValue(int shape, double ph, float s
     case 2: return ph < 0.5 ? 1 : -1;
     case 3: return sh;
     // Sine LFO: REVERTED to std:: (measured -44.8 dB with fast_math::sin).
-    default: return std::sin(kTwoPi * ph);
+    default: return std::sin(nota::math::tau<double> * ph);
     }
 }
 
@@ -229,7 +230,7 @@ NOTA_ALWAYS_INLINE float WavetableSynth::driveSample(int mode, float x, float am
         return y / (1.0f - 1.0f / (d * 0.7f + 2.0f));
     }
     case 2: {
-        float y = std::sin(static_cast<float>(kHalfPi) * std::clamp(x * d, -3.0f, 3.0f));
+        float y = std::sin(static_cast<float>(nota::math::halfPi<double>) * std::clamp(x * d, -3.0f, 3.0f));
         return y * 0.8f;
     }
     default: return fast_math::tanhPrecise(x * d) * invNorm;
@@ -566,7 +567,7 @@ WavetableSynth::BlockScalars WavetableSynth::snapshotBlockParams(int32_t frames,
         a.uniPanL[u] = fast_math::cos(pan01);
         a.uniPanR[u] = fast_math::sin(pan01);
     }
-    s.uniNorm = 1.41421356f / std::sqrt(static_cast<float>(s.uniN));
+    s.uniNorm = nota::math::sqrt2<float> / std::sqrt(static_cast<float>(s.uniN));
     s.uniMaxDet = 1.0;
     for (int u = 0; u < s.uniN; ++u) s.uniMaxDet = std::max(s.uniMaxDet, a.uniDetF[u]);
     s.stereoUni = s.uniN > 1 && uniSpread > 1e-6f;
@@ -638,8 +639,8 @@ WavetableSynth::BlockScalars WavetableSynth::snapshotBlockParams(int32_t frames,
     s.maxCutoffHz = sampleRate_ * 0.49;
 
     const float outPan = (get(OutPan) - 0.5f) * 2.0f;
-    s.opL = std::cos((outPan + 1.0f) * 0.25f * static_cast<float>(kPi));
-    s.opR = std::sin((outPan + 1.0f) * 0.25f * static_cast<float>(kPi));
+    s.opL = std::cos((outPan + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>));
+    s.opR = std::sin((outPan + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>));
 
     s.driveOn = get(FxDriveOn) > 0.5f;
     s.chorusOn = get(FxChorusOn) > 0.5f;
@@ -732,8 +733,8 @@ float WavetableSynth::harmAmp(int bank, float t, int n) {
         return std::exp(-x * x) + (n == 1 ? 0.15f : 0.0f);
     }
     default:
-        return (1.0f / static_cast<float>(n)) *
-               std::fabs(std::cos(static_cast<float>(kPi) * static_cast<float>(n) * (0.25f + 0.75f * t)));
+        return (1.0f / static_cast<float>(n)) * std::fabs(std::cos(static_cast<float>(nota::math::pi<double>) *
+                                                                   static_cast<float>(n) * (0.25f + 0.75f * t)));
     }
 }
 
@@ -753,7 +754,7 @@ const float* WavetableSynth::sharedTables() {
                     const double ph = static_cast<double>(j) / kTableSize;
                     double acc = 0;
                     for (int n = 1; n <= nMax; ++n)
-                        if (amp[n] > 1e-5f) acc += amp[n] * std::sin(2.0 * kPi * n * ph);
+                        if (amp[n] > 1e-5f) acc += amp[n] * std::sin(2.0 * nota::math::pi<double> * n * ph);
                     p[j] = static_cast<float>(acc);
                     peak = std::max(peak, std::fabs(p[j]));
                 }
@@ -778,7 +779,7 @@ void WavetableSynth::chorus(float l, float r, float amt, int voices, double rate
     // Delay-time LFO — REVERTED to std:: (measured ≈ −51 dB with fast_math::sin: a
     // 0.2-sample tap error on full-band wavetable content is audible in the null).
     auto tap = [&](double phase) {
-        double d = (0.008 + 0.006 * std::sin(kTwoPi * (phase - std::floor(phase)))) * sampleRate_;
+        double d = (0.008 + 0.006 * std::sin(nota::math::tau<double> * (phase - std::floor(phase)))) * sampleRate_;
         double rp = chorusW_ - d;
         while (rp < 0) rp += sz;
         int i0 = static_cast<int>(rp);

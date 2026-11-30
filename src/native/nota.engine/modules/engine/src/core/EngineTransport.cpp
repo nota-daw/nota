@@ -135,11 +135,13 @@ bool EngineRuntime::setBpm(double bpm) {
             for (size_t i = 0; i < authoring_->tracks.size(); ++i) {
                 const auto& track = authoring_->tracks[i];
                 if (std::none_of(track->clips.begin(), track->clips.end(),
-                        [](const AudioClip& clip) { return static_cast<bool>(clip.retainedTiming); })) continue;
+                        [](const AudioClip& clip) { return static_cast<bool>(clip.retainedTiming); }))
+                    continue;
                 if (!adjusted) adjusted = std::make_shared<Graph>(*authoring_);
                 auto updated = cloneTrack(*track);
                 for (auto& clip : updated->clips.write())
-                    if (clip.retainedTiming) clip.retainedStartBeat = clip.startBeat = clip.retainedTiming->startSeconds * bpm / 60.0;
+                    if (clip.retainedTiming)
+                        clip.retainedStartBeat = clip.startBeat = clip.retainedTiming->startSeconds * bpm / 60.0;
                 adjusted->tracks[i] = std::move(updated);
             }
             if (adjusted) {

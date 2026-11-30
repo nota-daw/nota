@@ -30,8 +30,9 @@ nota_enable_strict_cxx(nota_engine)
 
 target_compile_definitions(nota_engine PRIVATE NOTA_ENGINE_EXPORTS)
 
+set(NOTA_C_ABI_INCLUDE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(nota_engine
-    PUBLIC  "${CMAKE_SOURCE_DIR}/include"
+    PUBLIC  "${NOTA_C_ABI_INCLUDE_ROOT}"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 
@@ -48,12 +49,12 @@ target_link_libraries(nota_engine
 )
 
 nota_apply_symbol_export_filter(nota_engine
-    MACOS_EXPORTS        "${CMAKE_SOURCE_DIR}/nota_exports.txt"
-    LINUX_VERSION_SCRIPT "${CMAKE_SOURCE_DIR}/nota_exports.map"
+    C_PREFIXES nota_
+    VERSION_NODE NOTA
 )
 
 nota_register_public_headers(
     TARGET nota_engine
-    INCLUDE_ROOT "${CMAKE_SOURCE_DIR}/include"
-    HEADERS "${CMAKE_SOURCE_DIR}/include/nota/nota_engine.h"
+    INCLUDE_ROOT "${NOTA_C_ABI_INCLUDE_ROOT}"
+    HEADERS "${NOTA_C_ABI_INCLUDE_ROOT}/nota/nota_engine.h"
 )

@@ -7,6 +7,7 @@
 // when no RNG path can fire, so the skip is bit-exact — see process()).
 
 #include "Crush.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 
@@ -66,7 +67,8 @@ void Crush::setSampleRate(double sr, int32_t /*maxBlock*/) {
     fIn_.assign(static_cast<size_t>(fftN_) / 2, {});
     fOut_.assign(static_cast<size_t>(fftN_) / 2, {});
     for (int i = 0; i < fftN_; ++i)
-        win_[static_cast<size_t>(i)] = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * kPi * i / fftN_));
+        win_[static_cast<size_t>(i)] =
+            static_cast<float>(0.5 - 0.5 * std::cos(2.0 * nota::math::pi<double> * i / fftN_));
     lastAnaS_ = -1.0;
     lastAnaW_ = 0;
     anaValid_ = false;
@@ -118,7 +120,7 @@ void Crush::process(float* buf, int32_t frames) {
 
     // Post filter: 1-pole lowpass, exp 200..20000 Hz.
     const double filtHz = expMap(filtV, 200.0, 20000.0);
-    const float filtCoef = static_cast<float>(std::exp(-2.0 * kPi * filtHz / sr_));
+    const float filtCoef = static_cast<float>(std::exp(-2.0 * nota::math::pi<double> * filtHz / sr_));
     const float filtGain = 1.0f - filtCoef;
 
     // Anti-alias: 4th-order Butterworth LP at the reduced rate's Nyquist (two biquads).
@@ -129,7 +131,7 @@ void Crush::process(float* buf, int32_t frames) {
 
     const float dithAmp = dither * 0.5f * invScale; // triangular PDF, ±0.5 LSB at full
     const float nfAmp = nf * 0.003f;                // noise floor
-    const float dcR = static_cast<float>(std::exp(-2.0 * kPi * 10.0 / sr_));
+    const float dcR = static_cast<float>(std::exp(-2.0 * nota::math::pi<double> * 10.0 / sr_));
     const double msC = 1.0 - std::exp(-1.0 / (0.300 * sr_)); // 300 ms RMS
     const float gSlew = static_cast<float>(1.0 - std::exp(-1.0 / (0.050 * sr_)));
 
@@ -474,7 +476,8 @@ void Crush::computeAa(double hz) {
     aaHz_ = hz;
     static const double qs[2] = {0.54119610, 1.30656296};
     for (int s = 0; s < 2; ++s) {
-        const double wv = 2.0 * kPi * hz / sr_, cw = std::cos(wv), al = std::sin(wv) / (2.0 * qs[s]), a0 = 1.0 + al;
+        const double wv = 2.0 * nota::math::pi<double> * hz / sr_, cw = std::cos(wv), al = std::sin(wv) / (2.0 * qs[s]),
+                     a0 = 1.0 + al;
         auto& q = aaC_[s];
         q.b0 = static_cast<float>((1.0 - cw) / 2.0 / a0);
         q.b1 = static_cast<float>((1.0 - cw) / a0);

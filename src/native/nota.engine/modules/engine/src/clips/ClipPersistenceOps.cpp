@@ -341,13 +341,13 @@ int32_t ClipOps::getClipWarpPeaksRange(int32_t trackId, int32_t clipIndex, doubl
     return warpPeaksRange(clip, outMinMax, outRms, maxPoints, beat0, beat1, kRangePeaksCap);
 }
 
-int32_t ClipOps::getRetainedWarpPeaks(int32_t trackId, int32_t clipIndex, double from, double to,
-    float* outMinMax, int32_t maxPoints, float* outRms) const {
+int32_t ClipOps::getRetainedWarpPeaks(int32_t trackId, int32_t clipIndex, double from, double to, float* outMinMax,
+    int32_t maxPoints, float* outRms) const {
     const auto track = rt_.findTrackAuthoring(trackId);
     const auto* clip = track && clipIndex >= 0 ? audioClipRef(*track, clipIndex) : nullptr;
     if (!clip || !clip->warpEnabled || !clip->retainedTiming || !std::isfinite(from) || !std::isfinite(to)) return 0;
-    return warpPeaksRange(*clip, outMinMax, outRms, maxPoints, std::clamp(from, 0.0, 1.0),
-        std::clamp(to, 0.0, 1.0), kRangePeaksCap, clip->retainedTiming.get());
+    return warpPeaksRange(*clip, outMinMax, outRms, maxPoints, std::clamp(from, 0.0, 1.0), std::clamp(to, 0.0, 1.0),
+        kRangePeaksCap, clip->retainedTiming.get());
 }
 
 int32_t ClipOps::getClipSourcePeaksRange(int32_t trackId, int32_t clipIndex, double frame0, double frame1,

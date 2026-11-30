@@ -32,6 +32,7 @@ compile_commands.json
 # Nota project bundles created during testing
 *.nota/
 dist/
+/scripts/stress-test-results.csv
 
 # Devenv
 .devenv/

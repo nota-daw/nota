@@ -204,10 +204,11 @@ int32_t Engine::Clip::retainedAudioTiming(
     auto p = impl_.lock();
     return p ? detail::EngineApiAccess::retainedAudioTiming(p->runtime, trackId_, index_, out, points, cap) : -1;
 }
-bool Engine::Clip::restoreRetainedAudioTiming(const engine::RetainedAudioTimingInfo& timing,
-    const engine::AutomationPointData* points, int32_t count) {
+bool Engine::Clip::restoreRetainedAudioTiming(
+    const engine::RetainedAudioTimingInfo& timing, const engine::AutomationPointData* points, int32_t count) {
     auto p = impl_.lock();
-    return p && detail::EngineApiAccess::restoreRetainedAudioTiming(p->runtime, trackId_, index_, timing, points, count);
+    return p &&
+           detail::EngineApiAccess::restoreRetainedAudioTiming(p->runtime, trackId_, index_, timing, points, count);
 }
 int32_t Engine::Clip::retainedWarpPeaks(double from, double to, float* peaks, int32_t count, float* rms) const {
     auto p = impl_.lock();

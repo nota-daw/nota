@@ -60,7 +60,9 @@ void RackOps::chainDeviceParamSet(int32_t t, int32_t di, int32_t c, int32_t d, i
         rt_.devices().setLatencyConfigurationParam(*dev, p, v);
         return;
     }
+    const int32_t previousLatency = dev->latencySamples();
     dev->setParam(p, v);
+    if (dev->latencySamples() != previousLatency) rt_.devices().recomputePdc();
     rt_.automation().routeNestedCvBaseEdit(t, di, c, d, p, v); // a grouped, CV-linked device (specs/044)
 }
 void RackOps::chainMidiParamSet(int32_t t, int32_t di, int32_t c, int32_t i, int32_t p, float v) {
@@ -72,7 +74,10 @@ void RackOps::chainMidiParamSet(int32_t t, int32_t di, int32_t c, int32_t i, int
 void RackOps::setChainDeviceBypassed(int32_t t, int32_t di, int32_t c, int32_t d, bool b) {
     auto* r = coreAt(t, di);
     Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
-    if (dev) dev->setBypassed(b);
+    if (dev) {
+        dev->setBypassed(b);
+        rt_.devices().recomputePdc();
+    }
 }
 bool RackOps::chainDeviceBypassed(int32_t t, int32_t di, int32_t c, int32_t d) const {
     auto* r = coreAt(t, di);
@@ -114,10 +119,16 @@ void RackOps::setChainPan(int32_t t, int32_t di, int32_t c, float v) {
     if (auto* r = coreAt(t, di)) r->setChainPan(c, v);
 }
 void RackOps::setChainMute(int32_t t, int32_t di, int32_t c, bool b) {
-    if (auto* r = coreAt(t, di)) r->setChainMute(c, b);
+    if (auto* r = coreAt(t, di)) {
+        r->setChainMute(c, b);
+        rt_.devices().recomputePdc();
+    }
 }
 void RackOps::setChainSolo(int32_t t, int32_t di, int32_t c, bool b) {
-    if (auto* r = coreAt(t, di)) r->setChainSolo(c, b);
+    if (auto* r = coreAt(t, di)) {
+        r->setChainSolo(c, b);
+        rt_.devices().recomputePdc();
+    }
 }
 float RackOps::chainGain(int32_t t, int32_t di, int32_t c) const {
     auto* r = coreAt(t, di);
@@ -175,7 +186,10 @@ float RackOps::humanize(int32_t t, int32_t di) const {
 
 // ---- Audio Effect Rack routing + output stage ----------------------------
 void RackOps::setMode(int32_t t, int32_t di, int32_t m) {
-    if (auto* r = coreAt(t, di)) r->setRackMode(m);
+    if (auto* r = coreAt(t, di)) {
+        r->setRackMode(m);
+        rt_.devices().recomputePdc();
+    }
 }
 int32_t RackOps::mode(int32_t t, int32_t di) const {
     auto* r = coreAt(t, di);
@@ -189,7 +203,10 @@ float RackOps::dryWet(int32_t t, int32_t di) const {
     return r ? r->rackDryWet() : 1.0f;
 }
 void RackOps::setPdc(int32_t t, int32_t di, bool b) {
-    if (auto* r = coreAt(t, di)) r->setRackPdc(b);
+    if (auto* r = coreAt(t, di)) {
+        r->setRackPdc(b);
+        rt_.devices().recomputePdc();
+    }
 }
 bool RackOps::pdc(int32_t t, int32_t di) const {
     auto* r = coreAt(t, di);

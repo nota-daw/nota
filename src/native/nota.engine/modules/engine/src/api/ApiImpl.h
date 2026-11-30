@@ -71,10 +71,12 @@ struct EngineApiAccess {
         const engine::RetainedAudioTimingInfo& timing, const engine::AutomationPointData* points, int32_t count) {
         const auto track = rt.findTrackAuthoring(trackId);
         const auto* clip = track && clipIndex >= 0 ? audioClipRef(*track, clipIndex) : nullptr;
-        if (!clip || !std::isfinite(timing.originalStartBeat) || timing.originalStartBeat < 0 || timing.originalStartBeat > 1e8 ||
-            !(timing.flatBpm >= 1 && timing.flatBpm <= 999) || !std::isfinite(timing.startSeconds) || timing.startSeconds < 0 ||
-            !std::isfinite(timing.endSeconds) || timing.endSeconds <= timing.startSeconds || count < 0 ||
-            count > 2 * static_cast<int32_t>(TempoMap::kMaxPoints) || (count > 0 && !points)) return false;
+        if (!clip || !std::isfinite(timing.originalStartBeat) || timing.originalStartBeat < 0 ||
+            timing.originalStartBeat > 1e8 || !(timing.flatBpm >= 1 && timing.flatBpm <= 999) ||
+            !std::isfinite(timing.startSeconds) || timing.startSeconds < 0 || !std::isfinite(timing.endSeconds) ||
+            timing.endSeconds <= timing.startSeconds || count < 0 ||
+            count > 2 * static_cast<int32_t>(TempoMap::kMaxPoints) || (count > 0 && !points))
+            return false;
         std::shared_ptr<const TempoMap> map;
         if (count > 0) {
             std::vector<AutomationPoint> lane;
@@ -94,16 +96,17 @@ struct EngineApiAccess {
         auto next = rt.cloneTrack(*track);
         auto& restored = *audioClipWrite(*next, clipIndex);
         restored.retainedStartBeat = restored.startBeat = startBeat;
-        restored.retainedTiming = restored.captureTiming(std::move(map), timing.originalStartBeat,
-            timing.flatBpm, timing.startSeconds, timing.endSeconds);
+        restored.retainedTiming = restored.captureTiming(
+            std::move(map), timing.originalStartBeat, timing.flatBpm, timing.startSeconds, timing.endSeconds);
         auto graph = std::make_shared<Graph>(*rt.authoring_);
-        for (size_t i = 0; i < graph->tracks.size(); ++i) if (graph->tracks[i]->id() == trackId) {
-            graph->tracks[i] = std::move(next);
-            graph->routingPlan.reset();
-            rt.hasRetainedAudioTiming_ = true;
-            rt.publishRaw(std::move(graph));
-            return true;
-        }
+        for (size_t i = 0; i < graph->tracks.size(); ++i)
+            if (graph->tracks[i]->id() == trackId) {
+                graph->tracks[i] = std::move(next);
+                graph->routingPlan.reset();
+                rt.hasRetainedAudioTiming_ = true;
+                rt.publishRaw(std::move(graph));
+                return true;
+            }
         return false;
     }
 

@@ -6,6 +6,7 @@
 // fast_math::sin). The pitch-defining sub-oscillator sine stays std::-exact.
 
 #include "FluxSynth.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <vector>
@@ -179,7 +180,8 @@ bool FluxSynth::renderBlock(float* out, int32_t frames) {
     motionPhase_ -= std::floor(motionPhase_);
     // Slow vector drift — not pitch, so the fast sine is transparent here.
     const double dx = motion * 0.14 * fast_math::sin(static_cast<float>(motionPhase_));
-    const double dy = motion * 0.14 * fast_math::sin(static_cast<float>(motionPhase_ * 0.5 + 1.2 / kTwoPi));
+    const double dy =
+        motion * 0.14 * fast_math::sin(static_cast<float>(motionPhase_ * 0.5 + 1.2 / nota::math::tau<double>));
 
     // ---- 3) Effective vector (base + motion + React) → four-world blend -
     double vx = get(VecX) + dx + (vecReact ? react * 0.32 : 0.0);
@@ -260,7 +262,7 @@ bool FluxSynth::renderBlock(float* out, int32_t frames) {
             if (v.phM >= 1.0) v.phM -= 1.0;
 
             // Sub (sine, one octave down — pitch-defining, stays std::-exact).
-            const double sub = std::sin(kTwoPi * v.phS) * subLvl;
+            const double sub = std::sin(nota::math::tau<double> * v.phS) * subLvl;
             v.phS += inc * 0.5;
             if (v.phS >= 1.0) v.phS -= 1.0;
 
@@ -405,7 +407,7 @@ void FluxSynth::advanceEnv(float& env, Stage& st, float atk, float dec, float su
 }
 
 void FluxSynth::setSvf(double& a1, double& a2, double& a3, double fc, double k) const {
-    const double g = std::tan(kPi * fc / sampleRate_);
+    const double g = std::tan(nota::math::pi<double> * fc / sampleRate_);
     a1 = 1.0 / (1.0 + g * (g + k));
     a2 = g * a1;
     a3 = g * a2;

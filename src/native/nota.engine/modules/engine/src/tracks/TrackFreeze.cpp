@@ -32,8 +32,8 @@ constexpr int kFreezeHeaderBytes = static_cast<int>(sizeof(double) + sizeof(int6
 // Negative spb distinguishes a mapped freeze from legacy PCM. FTM2 (specs/099) stores
 // {beat, bpm, incomingBpm, curve}; FTM1 (#568 builds) stored the old step/linear/Bezier
 // points and is read back approximately (Bezier segments as linear).
-constexpr uint32_t kFreezeMapMagicV1 = 0x314d5446; // FTM1
-constexpr uint32_t kFreezeMapMagic = 0x324d5446;   // FTM2
+constexpr uint32_t kFreezeMapMagicV1 = 0x314d5446;    // FTM1
+constexpr uint32_t kFreezeMapMagic = 0x324d5446;      // FTM2
 constexpr uint32_t kFreezeRetainedMagic = 0x334d5446; // FTM3
 constexpr int kFreezeMapHeaderBytes = 2 * sizeof(uint32_t) + 2 * sizeof(double);
 constexpr int kFreezeRetainedHeaderBytes = sizeof(uint32_t) + sizeof(double);
@@ -128,10 +128,10 @@ int32_t TrackOps::freezeGetState(int32_t trackId, uint8_t* out, int32_t cap) con
     const auto* timing = t->frozenTiming.get();
     const uint32_t count = timing && timing->map ? static_cast<uint32_t>(timing->map->points.size()) : 0;
     const bool retained = timing && timing->playbackBpm > 0;
-    const uint32_t playbackCount = retained && timing->playbackMap
-        ? static_cast<uint32_t>(timing->playbackMap->points.size()) : 0;
+    const uint32_t playbackCount =
+        retained && timing->playbackMap ? static_cast<uint32_t>(timing->playbackMap->points.size()) : 0;
     const int64_t header = kFreezeHeaderBytes + (timing ? kFreezeMapHeaderBytes + count * kFreezePointBytes : 0) +
-        (retained ? kFreezeRetainedHeaderBytes + playbackCount * kFreezePointBytes : 0);
+                           (retained ? kFreezeRetainedHeaderBytes + playbackCount * kFreezePointBytes : 0);
     const int64_t size = header + frames * 2 * static_cast<int64_t>(sizeof(float));
     if (size > std::numeric_limits<int32_t>::max()) return 0; // 2 GB cap
     if (out && cap >= size) {
@@ -194,8 +194,8 @@ void TrackOps::freezeSetState(int32_t trackId, const uint8_t* data, int32_t size
         read(start);
         const bool v1 = magic == kFreezeMapMagicV1;
         const bool retained = magic == kFreezeRetainedMagic;
-        if ((magic != kFreezeMapMagic && !v1 && !retained) || count > TempoMap::kMaxPoints || !std::isfinite(sr) || sr <= 0 ||
-            !std::isfinite(start) || start < 0)
+        if ((magic != kFreezeMapMagic && !v1 && !retained) || count > TempoMap::kMaxPoints || !std::isfinite(sr) ||
+            sr <= 0 || !std::isfinite(start) || start < 0)
             return;
         header += kFreezeMapHeaderBytes + static_cast<int64_t>(count) * (v1 ? kFreezePointBytesV1 : kFreezePointBytes);
         if (header > size || frames > (size - header) / (2 * static_cast<int64_t>(sizeof(float)))) return;

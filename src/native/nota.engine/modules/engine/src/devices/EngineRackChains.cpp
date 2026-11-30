@@ -399,6 +399,17 @@ bool RackOps::chainGrainSetSample(int32_t t, int32_t di, int32_t c, const std::s
     return fr && fr->replaceChainInstrument(c, std::move(fresh));
 }
 
+bool RackOps::chainGrainInfo(int32_t t, int32_t di, int32_t c, SamplerInfo& out) const {
+    auto* r = coreAt(t, di);
+    const auto* inst = r ? r->chainInstrument(c) : nullptr;
+    if (!inst || inst->kind() != static_cast<int32_t>(devices::InstrumentKind::GrainSynth)) return false;
+    const auto* grain = dynamic_cast<const dsp::capabilities::ISampleInstrument*>(inst);
+    if (!grain) return false;
+    const auto sample = grain->sample();
+    out = {sample ? sample->id : 0, grain->rootNote(), 0};
+    return true;
+}
+
 std::string RackOps::chainMosaicProgram(int32_t t, int32_t di, int32_t c) const {
     auto* r = coreAt(t, di);
     auto* m = r ? dynamic_cast<const dsp::capabilities::IMosaicInstrument*>(r->chainInstrument(c)) : nullptr;
@@ -469,14 +480,19 @@ int32_t RackOps::chainDeviceCount(int32_t t, int32_t di, int32_t c) const {
 int32_t RackOps::addChainDevice(int32_t t, int32_t di, int32_t c, int32_t k) {
     auto* r = coreAt(t, di);
     if (!r || c < 0 || c >= r->chainCount() || !dsp::DeviceRegistry::hasChainEffect(k)) return -1;
-    return forEdit(t, di)->addChainDevice(c, k);
+    const int32_t added = forEdit(t, di)->addChainDevice(c, k);
+    if (added >= 0) rt_.devices().recomputePdc();
+    return added;
 }
 bool RackOps::removeChainDevice(int32_t t, int32_t di, int32_t c, int32_t d) {
     auto* r = coreAt(t, di);
     if (!r || d < 0 || d >= r->chainDeviceCount(c)) return false;
     const uint64_t uid = r->chainBaseUid(c);
     const bool ok = forEdit(t, di)->removeChainDevice(c, d);
-    if (ok) remapNestedAfterRackEdit(t, di, slotRemoved(uid, d, false));
+    if (ok) {
+        remapNestedAfterRackEdit(t, di, slotRemoved(uid, d, false));
+        rt_.devices().recomputePdc();
+    }
     return ok;
 }
 bool RackOps::moveChainDevice(int32_t t, int32_t di, int32_t c, int32_t from, int32_t to) {

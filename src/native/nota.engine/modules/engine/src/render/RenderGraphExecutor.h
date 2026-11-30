@@ -10,6 +10,7 @@
 #pragma once
 
 #include "core/EnginePrelude.h"
+#include <nota/math/Constants.h>
 
 #include "nota/dsp/rt/PlanarStereoBuffer.h"
 #include "model/Graph.h"
@@ -28,14 +29,12 @@ class Track;
 
 namespace render_detail {
 
-constexpr double kTwoPi = 6.283185307179586;
-
 struct PanGains {
     float ll, lr, rl, rr;
 };
 
 inline PanGains computePanGains(float pan, float vol, PanLaw law) noexcept {
-    const double theta = (pan + 1.0) * (kTwoPi / 8.0);
+    const double theta = (pan + 1.0) * (nota::math::tau<double> / 8.0);
     const double c = std::cos(theta);
     const double s = std::sin(theta);
     if (law == PanLaw::Balance) return {static_cast<float>(c) * vol, 0.0f, 0.0f, static_cast<float>(s) * vol};

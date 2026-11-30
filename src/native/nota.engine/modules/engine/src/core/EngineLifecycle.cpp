@@ -339,7 +339,8 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
             if (i >= authoring_->tracks.size() || authoring_->tracks[i] == g->tracks[i]) continue;
             const auto& track = g->tracks[i];
             if (std::none_of(track->clips.begin(), track->clips.end(),
-                    [](const AudioClip& clip) { return clip.retainedGeometryChanged(); })) continue;
+                    [](const AudioClip& clip) { return clip.retainedGeometryChanged(); }))
+                continue;
             auto updated = cloneTrack(*track);
             for (auto& clip : updated->clips.write())
                 if (clip.retainedGeometryChanged()) clip.retainedTiming.reset();

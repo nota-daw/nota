@@ -18,6 +18,10 @@
 
 namespace nota::devices {
 std::vector<uint8_t> RackCore::serialize() const {
+    return serialize(true);
+}
+
+std::vector<uint8_t> RackCore::serialize(bool includeEditorPreviews) const {
     RackState* st = live();
     std::vector<uint8_t> b;
     putU32(b, kMagic);
@@ -77,7 +81,11 @@ std::vector<uint8_t> RackCore::serialize() const {
         // v4: kind -1 = hosted plugin instrument OR no instrument; the id (empty
         // for none) lets the factory rebuild it. Built-ins (>=0) need no id.
         if (ik == -1) putString(b, c.instrument ? c.instrument->pluginIdentifier() : std::string{});
-        std::vector<uint8_t> is = c.instrument ? c.instrument->getState() : std::vector<uint8_t>{};
+        std::vector<uint8_t> is;
+        if (c.instrument) {
+            const auto* rack = includeEditorPreviews ? nullptr : c.instrument->asRack();
+            is = rack ? rack->serialize(false) : c.instrument->getState();
+        }
         putU32(b, static_cast<uint32_t>(is.size()));
         b.insert(b.end(), is.begin(), is.end());
         if (ik == 1) { // Sampler payload (blob v3): self-contained sample
@@ -131,12 +139,16 @@ std::vector<uint8_t> RackCore::serialize() const {
             putU32(b, n);
             if (n > 0) b.insert(b.end(), p.jpeg->begin(), p.jpeg->end());
         };
-        putPreview(c.instrument ? c.instrument->editorPreview : EditorPreview{});
-        for (auto& d : c.devices) putPreview(d ? d->editorPreview() : EditorPreview{});
+        putPreview(includeEditorPreviews && c.instrument ? c.instrument->editorPreview : EditorPreview{});
+        for (auto& d : c.devices) putPreview(includeEditorPreviews && d ? d->editorPreview() : EditorPreview{});
         // v11: each built-in device's state blob (an EQ-8's band labels, a looper's take, a
         // nested rack); a hosted plug-in's went in above. 0 = none.
         for (auto& d : c.devices) {
-            std::vector<uint8_t> ds = d && d->builtinKind() >= 0 ? d->getState() : std::vector<uint8_t>{};
+            std::vector<uint8_t> ds;
+            if (d && d->builtinKind() >= 0) {
+                const auto* rack = includeEditorPreviews ? nullptr : d->asRack();
+                ds = rack ? rack->serialize(false) : d->getState();
+            }
             putU32(b, static_cast<uint32_t>(ds.size()));
             b.insert(b.end(), ds.begin(), ds.end());
         }

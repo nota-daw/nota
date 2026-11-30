@@ -4,8 +4,10 @@
 #include "nota/pluginscanner/PluginScannerModule.h"
 
 #include "backends/juce/JucePluginFormatBackend.h"
+#include "backends/vst2/Vst2ScanBackend.h"
 #include "nota/dsp/PluginContracts.h"
 #include "nota/core/ConfigFile.h"
+#include "nota/core/Utf8Path.h"
 #include "nota/pluginscanner/wire/ScanWireCodec.h"
 #include "nota/pluginscanner/PluginScannerImpl.h"
 #include "nota/pluginscanner/PluginFormatRegistry.h"
@@ -45,26 +47,38 @@ namespace {
 
 void registerBuiltinFormatBackends() {
     static std::once_flag once;
-    std::call_once(once, [] { detail::registerJuceFormatBackends(PluginFormatRegistry::instance()); });
+    std::call_once(once, [] {
+        detail::registerJuceFormatBackends(PluginFormatRegistry::instance());
+        detail::registerVst2FormatBackend(PluginFormatRegistry::instance());
+    });
 }
 
 std::string supportDirPath() {
     if (const std::string over = core::cfgfile::dataDirOverride(); !over.empty()) {
         std::error_code ec;
-        std::filesystem::create_directories(over, ec);
+        std::filesystem::create_directories(core::utf8ToPath(over), ec);
         return over;
     }
+#if defined(_WIN32)
+    if (const wchar_t* w = ::_wgetenv(L"NOTA_DATA_DIR"); w != nullptr && *w != L'\0') {
+        const std::filesystem::path p(w);
+        std::error_code ec;
+        std::filesystem::create_directories(p, ec);
+        return core::pathToUtf8(p);
+    }
+#else
     if (const char* env = std::getenv("NOTA_DATA_DIR"); env != nullptr && *env != '\0') {
         std::error_code ec;
-        std::filesystem::create_directories(env, ec);
+        std::filesystem::create_directories(core::utf8ToPath(env), ec);
         return std::string(env);
     }
+#endif
 #if defined(__APPLE__)
     if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
         const auto dir = std::filesystem::path(home) / "Library" / "Application Support" / "Nota";
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
-        return dir.string();
+        return core::pathToUtf8(dir);
     }
 #endif
     return core::cfgfile::dataDir();

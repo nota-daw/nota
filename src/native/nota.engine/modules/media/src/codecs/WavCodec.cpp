@@ -167,7 +167,7 @@ void registerWavCodec(AudioCodecRegistry& reg) {
     AudioCodecDescriptor desc;
     desc.formatId = "wav";
     desc.displayName = "WAV (PCM / IEEE Float)";
-    desc.extensions = {"wav"};
+    desc.extensions = {"wav", "wave"};
     desc.canDecode = true;
     desc.canEncode = true;
     reg.registerDecoder(desc, [] { return std::make_unique<WavDecoder>(); });

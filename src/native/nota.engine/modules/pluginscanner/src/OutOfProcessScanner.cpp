@@ -5,6 +5,7 @@
 
 #include "nota/pluginscanner/OutOfProcessScanner.h"
 
+#include "nota/core/Utf8Path.h"
 #include "nota/dsp/PluginContracts.h"
 #include "nota/pluginscanner/wire/ScanWireCodec.h"
 
@@ -344,7 +345,7 @@ OutOfProcessScanner::OutOfProcessScanner(std::string workerPath, int timeoutMs) 
 bool OutOfProcessScanner::workerAvailable() const noexcept {
     if (workerPath_.empty()) return false;
     std::error_code ec;
-    return std::filesystem::is_regular_file(std::filesystem::path(workerPath_), ec);
+    return std::filesystem::is_regular_file(core::utf8ToPath(workerPath_), ec);
 }
 
 std::vector<dsp::PluginDescriptor> OutOfProcessScanner::scanDescriptions(

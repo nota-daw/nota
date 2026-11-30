@@ -7,6 +7,7 @@
 // delay advances through zeros).
 
 #include "AutoGain.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <string>
@@ -125,7 +126,7 @@ float AutoGain::kweight(KW& s, float x) {
 void AutoGain::computeKWeighting() {
     {
         double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
-        double K = std::tan(kPi * f0 / sr_);
+        double K = std::tan(nota::math::pi<double> * f0 / sr_);
         double Vh = std::pow(10.0, G / 20.0), Vb = std::pow(Vh, 0.4996667741545416);
         double a0 = 1.0 + K / Q + K * K;
         b0_[0] = static_cast<float>((Vh + Vb * K / Q + K * K) / a0);
@@ -136,7 +137,7 @@ void AutoGain::computeKWeighting() {
     }
     {
         double f0 = 38.13547087602444, Q = 0.5003270373238773;
-        double K = std::tan(kPi * f0 / sr_);
+        double K = std::tan(nota::math::pi<double> * f0 / sr_);
         double a0 = 1.0 + K / Q + K * K;
         a1_[1] = static_cast<float>(2.0 * (K * K - 1.0) / a0);
         a2_[1] = static_cast<float>((1.0 - K / Q + K * K) / a0);

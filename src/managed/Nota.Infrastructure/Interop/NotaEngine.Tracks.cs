@@ -922,26 +922,29 @@ public sealed partial class NotaEngine
     // Source names of loaded samples (the native buffer keeps only the audio).
     private readonly Dictionary<long, string> _sampleNames = new();
 
-    private void RememberSampleName(long sampleId, string path)
+    private void RememberSampleName(long sampleId, string path, bool keepBundleCopy = false)
     {
         if (sampleId == 0) return;
         lock (_sampleNames) _sampleNames[sampleId] = System.IO.Path.GetFileNameWithoutExtension(path);
-        RememberSampleSource(sampleId, path);
+        RememberSampleSource(sampleId, path, keepBundleCopy);
     }
 
     // Where each loaded sample came from on disk (spec 092, #581): Locate finds the file a
-    // clip was made from, and the project keeps the path across a reload. A project's own
-    // copy (…/X.nota/samples/…) isn't a source: loading a project restores the real one.
+    // clip was made from, and the project keeps the path across a reload. Grain also needs
+    // a usable reference to the bundle copy when a preset is saved after reopening a project.
     private readonly Dictionary<long, string> _sampleSources = new();
 
-    private void RememberSampleSource(long sampleId, string path)
+    private void RememberSampleSource(long sampleId, string path, bool keepBundleCopy = false)
     {
-        if (sampleId == 0 || string.IsNullOrEmpty(path) || IsBundleCopy(path)) return;
+        if (sampleId == 0 || string.IsNullOrEmpty(path)) return;
         string full;
         try { full = System.IO.Path.GetFullPath(path); } catch { return; }
-        // Freezes, stems and other renders are written to the temp folder and loaded from
-        // there: a scratch file, not a source anyone should be led back to.
-        if (Nota.Application.Browser.SampleFolderRules.IsSameOrInside(full, System.IO.Path.GetTempPath())) return;
+        if (IsBundleCopy(full))
+        {
+            if (!keepBundleCopy) return;
+        }
+        else if (Nota.Application.Browser.SampleFolderRules.IsSameOrInside(full, System.IO.Path.GetTempPath()))
+            return;   // Scratch files from freezes, stems and other renders are transient.
         lock (_sampleSources) _sampleSources[sampleId] = full;
     }
 
@@ -1332,7 +1335,12 @@ public sealed partial class NotaEngine
     { ThrowIfDisposed(); return NativeMethods.InstrumentSetStateUndoable(_handle, trackId, data, data.Length) != 0; }
 
     public bool SetTrackGrainSample(int trackId, string path, int rootNote = 60)
-    { ThrowIfDisposed(); return NativeMethods.SetTrackGrainSample(_handle, trackId, path, rootNote) != 0; }
+    {
+        ThrowIfDisposed();
+        bool ok = NativeMethods.SetTrackGrainSample(_handle, trackId, path, rootNote) != 0;
+        if (ok && TryGetGrainInfo(trackId, out var info)) RememberSampleName(info.SampleId, path, keepBundleCopy: true);
+        return ok;
+    }
 
     public bool SetTrackGrainRoot(int trackId, int rootNote)
     { ThrowIfDisposed(); return NativeMethods.SetTrackGrainRoot(_handle, trackId, rootNote) != 0; }

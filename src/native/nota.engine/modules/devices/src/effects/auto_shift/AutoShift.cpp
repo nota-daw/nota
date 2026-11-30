@@ -7,6 +7,7 @@
 // scale); silent stretches auto-sleep via isIdle() under the flight-time rule.
 
 #include "AutoShift.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <utility>
@@ -57,8 +58,8 @@ void AutoShift::setSampleRate(double sr, int32_t /*maxBlock*/) {
     hop_ = sr_ >= 88200.0 ? 512 : 256;
     baseWin_ = sr_ >= 88200.0 ? 2048 : 1024;
     for (int k = 0; k < kFftMax / 2; ++k) {
-        twC_[static_cast<size_t>(k)] = static_cast<float>(std::cos(-2.0 * kPi * k / kFftMax));
-        twS_[static_cast<size_t>(k)] = static_cast<float>(std::sin(-2.0 * kPi * k / kFftMax));
+        twC_[static_cast<size_t>(k)] = static_cast<float>(std::cos(-2.0 * nota::math::pi<double> * k / kFftMax));
+        twS_[static_cast<size_t>(k)] = static_cast<float>(std::sin(-2.0 * nota::math::pi<double> * k / kFftMax));
     }
     lvlA_ = 1.0 - std::exp(-1.0 / (0.08 * sr_));
     lvlB_ = 1.0 - std::exp(-1.0 / (0.05 * sr_));
@@ -812,7 +813,7 @@ void AutoShift::grain(double s, double P, double r, double fr, bool snap, int64_
     const double invH = 1.0 / halfOut;
     for (int64_t k = k0; k <= k1; ++k) {
         const double u = static_cast<double>(k) - s;
-        const float w = static_cast<float>(0.5 + 0.5 * std::cos(kPi * u * invH));
+        const float w = static_cast<float>(0.5 + 0.5 * std::cos(nota::math::pi<double> * u * invH));
         const double x = A + u * fr;
         const int64_t xi = static_cast<int64_t>(std::floor(x));
         const float fx = static_cast<float>(x - static_cast<double>(xi));

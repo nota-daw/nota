@@ -4,6 +4,7 @@
 // Tests for nota::devices module: registration, slugs, capabilities, racks & DSP self-tests.
 
 #include "nota/devices/DeviceIds.h"
+#include <nota/math/Constants.h>
 #include "nota/devices/Register.h"
 #include "nota/devices/racks/DrumRack.h"
 #include "nota/devices/racks/MidiRack.h"
@@ -157,7 +158,7 @@ void testCapabilities() {
         expect(wcap != nullptr, "WavetableSynth exposes IWavetableInstrument");
         std::vector<float> sine(static_cast<size_t>(nota::dsp::WavetableAsset::kSize), 0.0f);
         for (size_t i = 0; i < sine.size(); ++i)
-            sine[i] = std::sin(2.0f * 3.14159265f * static_cast<float>(i) / static_cast<float>(sine.size()));
+            sine[i] = std::sin(2.0f * nota::math::pi<float> * static_cast<float>(i) / static_cast<float>(sine.size()));
         std::shared_ptr<const nota::dsp::WavetableAsset> asset;
         const auto rc = nota::dsp::WavetableAsset::buildFromFrames(
             sine.data(), 1, "TestSine", nota::dsp::WavetableAsset::SingleCycle, asset);

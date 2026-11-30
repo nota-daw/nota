@@ -20,14 +20,13 @@
 #include <cstdint>
 #include <cstddef>
 #include <complex>
-#include <numbers>
+#include <nota/math/Constants.h>
 #include <utility>
 #include <vector>
 
 namespace nota {
 namespace color_detail {
-constexpr double tau = 2 * std::numbers::pi;
-constexpr double butterworthQ = std::numbers::sqrt2 / 2;
+constexpr double butterworthQ = nota::math::sqrt2<double> / 2;
 constexpr double inputNotchQ = 16, rejectNotchQ = 12.5;
 constexpr float silence = 3.16227766e-5f;               // -90 dBFS peak.
 constexpr double resonanceCurve = 1.736965594166206;    // log(.3) / log(.5).
@@ -49,19 +48,21 @@ inline double wrapPhase(double phase) {
 #if defined(NOTA_SIMD_NEON) || defined(NOTA_SIMD_FMA)
     // The configured hops and ratios keep both phase increments below this bound.
     if (std::abs(phase) < 8192.) {
-        const double revolutions = phase * (1 / tau);
+        const double revolutions = phase * (1 / nota::math::tau<double>);
 #if defined(NOTA_SIMD_NEON)
         const double turns = vget_lane_f64(vrndn_f64(vdup_n_f64(revolutions)), 0);
-        const double wrapped = std::fma(-turns, tau, phase);
+        const double wrapped = std::fma(-turns, nota::math::tau<double>, phase);
 #else
         const auto turns = _mm_round_sd(_mm_setzero_pd(), _mm_set_sd(revolutions), _MM_FROUND_TO_NEAREST_INT);
-        const double wrapped = _mm_cvtsd_f64(_mm_fnmadd_sd(turns, _mm_set_sd(tau), _mm_set_sd(phase)));
+        const double wrapped =
+            _mm_cvtsd_f64(_mm_fnmadd_sd(turns, _mm_set_sd(nota::math::tau<double>), _mm_set_sd(phase)));
 #endif
         // Resolve quotient rounding near a half-turn with the exact remainder operation.
-        if (std::abs(wrapped) < std::numbers::pi - 1e-11) return wrapped == 0. ? std::copysign(0., phase) : wrapped;
+        if (std::abs(wrapped) < nota::math::pi<double> - 1e-11)
+            return wrapped == 0. ? std::copysign(0., phase) : wrapped;
     }
 #endif
-    return std::remainder(phase, tau);
+    return std::remainder(phase, nota::math::tau<double>);
 }
 
 inline float cubic(float a, float b, float c, float d, float frac) {
@@ -108,7 +109,7 @@ struct Color::PreShifter {
         for (auto& channel : analysisPhase) channel.resize(static_cast<size_t>(size / 2));
         for (auto& channel : synthesisPhase) channel.resize(static_cast<size_t>(size / 2));
         for (int i = 0; i < size; ++i)
-            window[static_cast<size_t>(i)] = float(std::sqrt(.5 - .5 * std::cos(tau * i / size)));
+            window[static_cast<size_t>(i)] = float(std::sqrt(.5 - .5 * std::cos(nota::math::tau<double> * i / size)));
         pole = float(std::exp(-1 / (.015 * sampleRate)));
         reset();
     }
@@ -161,7 +162,7 @@ struct Color::PreShifter {
                 const double phase = std::arg(spectrum[static_cast<size_t>(k)]);
                 if (first) synthesisPhase[static_cast<size_t>(ch)][static_cast<size_t>(k)] = phase;
                 else {
-                    const double advance = (tau / 4) * k;
+                    const double advance = (nota::math::tau<double> / 4) * k;
                     const double delta =
                         wrapPhase(phase - analysisPhase[static_cast<size_t>(ch)][static_cast<size_t>(k)] - advance);
                     synthesisPhase[static_cast<size_t>(ch)][static_cast<size_t>(k)] = wrapPhase(

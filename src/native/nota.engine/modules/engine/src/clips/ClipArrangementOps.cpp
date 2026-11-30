@@ -526,7 +526,8 @@ bool ClipOps::setClipSourceRegion(int32_t trackId, int32_t clipIndex, double off
     return true;
 }
 
-bool ClipOps::splitRetainedAudioClip(Track& track, int32_t clipIndex, const AudioClip& src, double atBeat, double devSR) {
+bool ClipOps::splitRetainedAudioClip(
+    Track& track, int32_t clipIndex, const AudioClip& src, double atBeat, double devSR) {
     const auto* timing = src.retainedTiming.get();
     if (!timing || !std::isfinite(atBeat) || atBeat <= src.startBeat) return false;
     const double splitSeconds = rt_.beatToSeconds(atBeat);
@@ -550,19 +551,19 @@ bool ClipOps::splitRetainedAudioClip(Track& track, int32_t clipIndex, const Audi
                                  : audioCarveRight(original, local, spb, devSR, map);
     left.retainedStartBeat = left.startBeat = src.startBeat;
     right.retainedStartBeat = right.startBeat = atBeat;
-    left.retainedTiming = left.captureTiming(timing->map, timing->originalStartBeat,
-        timing->flatBpm, timing->startSeconds, splitSeconds);
-    right.retainedTiming = right.captureTiming(timing->map, timing->originalStartBeat + local,
-        timing->flatBpm, splitSeconds, timing->endSeconds);
+    left.retainedTiming =
+        left.captureTiming(timing->map, timing->originalStartBeat, timing->flatBpm, timing->startSeconds, splitSeconds);
+    right.retainedTiming = right.captureTiming(
+        timing->map, timing->originalStartBeat + local, timing->flatBpm, splitSeconds, timing->endSeconds);
     if (src.warpEnabled) {
         if (mappedWarp) {
             configureTempoWarp(left, timing->map, devSR, true);
             configureTempoWarp(right, timing->map, devSR, true);
             const auto* sourceCache = original.tempoWarpCache();
             if (sourceCache && sourceCache->frames > 0) {
-                const int64_t cutFrame = std::clamp<int64_t>(
-                    std::llround(splitSeconds * devSR) - std::llround(timing->startSeconds * devSR), 0,
-                    sourceCache->frames);
+                const int64_t cutFrame =
+                    std::clamp<int64_t>(std::llround(splitSeconds * devSR) - std::llround(timing->startSeconds * devSR),
+                        0, sourceCache->frames);
                 auto slice = [&](const AudioClip& piece, int64_t offset, int64_t frames) {
                     auto cache = std::make_shared<WarpCache>();
                     cache->frames = frames;
@@ -571,15 +572,15 @@ bool ClipOps::splitRetainedAudioClip(Track& track, int32_t clipIndex, const Audi
                     cache->inputs = sourceCache->inputs;
                     cache->inputs.playStart = piece.warpPlayStart;
                     cache->inputs.playEnd = piece.warpPlayEndEff();
-                    cache->samples.assign(sourceCache->data() + offset * 2,
-                        sourceCache->data() + (offset + frames) * 2);
+                    cache->samples.assign(
+                        sourceCache->data() + offset * 2, sourceCache->data() + (offset + frames) * 2);
                     return std::shared_ptr<const WarpCache>(std::move(cache));
                 };
                 left.tempoWarp = std::make_shared<const AudioClip::TempoWarp>(AudioClip::TempoWarp{
                     slice(left, 0, cutFrame), timing->map, timing->originalStartBeat, left.reversed});
-                right.tempoWarp = std::make_shared<const AudioClip::TempoWarp>(AudioClip::TempoWarp{
-                    slice(right, cutFrame, sourceCache->frames - cutFrame), timing->map,
-                    timing->originalStartBeat + local, right.reversed});
+                right.tempoWarp = std::make_shared<const AudioClip::TempoWarp>(
+                    AudioClip::TempoWarp{slice(right, cutFrame, sourceCache->frames - cutFrame), timing->map,
+                        timing->originalStartBeat + local, right.reversed});
             }
         } else {
             configureClipWarp(left, spb, devSR);
@@ -651,9 +652,17 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
             raiseSplitEdge(left, false, true, fade, local);
             raiseSplitEdge(right, true, false, fade, display - local);
         }
-        auto& ac = nt->clips.write();
-        ac[static_cast<size_t>(clipIndex)] = std::move(left);
-        ac.insert(ac.begin() + clipIndex + 1, std::move(right));
+        // Build the detached slice at its final size. Copy-on-write plus insert
+        // would copy the source clip again and reallocate its containing vector.
+        const auto& clips = old->clips.read();
+        const auto split = clips.begin() + clipIndex;
+        std::vector<AudioClip> next;
+        next.reserve(clips.size() + 1);
+        for (auto it = clips.begin(); it != split; ++it) next.push_back(*it);
+        next.push_back(std::move(left));
+        next.push_back(std::move(right));
+        for (auto it = split + 1; it != clips.end(); ++it) next.push_back(*it);
+        nt->clips.replace(std::move(next));
     }
     rt_.republishWithTrack(trackId, nt);
     return clipIndex + 1;

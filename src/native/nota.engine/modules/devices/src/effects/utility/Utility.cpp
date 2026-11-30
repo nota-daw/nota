@@ -6,6 +6,7 @@
 // in hangover form (see process()).
 
 #include "Utility.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 
@@ -62,7 +63,8 @@ void Utility::setSampleRate(double sr, int32_t /*maxBlock*/) {
     fr_.assign(static_cast<size_t>(fftN_) / 2, {});
     winSum_ = 0.0;
     for (int i = 0; i < fftN_; ++i) {
-        win_[static_cast<size_t>(i)] = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * kPi * i / fftN_));
+        win_[static_cast<size_t>(i)] =
+            static_cast<float>(0.5 - 0.5 * std::cos(2.0 * nota::math::pi<double> * i / fftN_));
         winSum_ += win_[static_cast<size_t>(i)];
     }
     lastAnaS_ = -1.0;
@@ -515,8 +517,9 @@ void Utility::setCrossover(float hz, int slope) {
     const bool reset = slope != curSlope_;
     curMonoHz_ = hz;
     curSlope_ = slope;
-    lpCoef_ = 1.0f - std::exp(-2.0f * static_cast<float>(kPi) * hz / static_cast<float>(sr_));
-    const double w0 = 2.0 * kPi * hz / sr_, cw = std::cos(w0), al = std::sin(w0) / (2.0 * 0.70710678);
+    lpCoef_ = 1.0f - std::exp(-2.0f * static_cast<float>(nota::math::pi<double>) * hz / static_cast<float>(sr_));
+    const double w0 = 2.0 * nota::math::pi<double> * hz / sr_, cw = std::cos(w0),
+                 al = std::sin(w0) / (2.0 * nota::math::rounded::invSqrt2To8Places);
     const double a0 = 1.0 + al;
     for (auto* q : {&hp1_, &hp2_}) {
         q->b0 = static_cast<float>((1.0 + cw) / 2.0 / a0);
@@ -550,7 +553,7 @@ float Utility::kweight(KW& s, float x) const {
 void Utility::computeKWeighting() {
     {
         const double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
-        const double K = std::tan(kPi * f0 / sr_);
+        const double K = std::tan(nota::math::pi<double> * f0 / sr_);
         const double Vh = std::pow(10.0, G / 20.0), Vb = std::pow(Vh, 0.4996667741545416);
         const double a0 = 1.0 + K / Q + K * K;
         kb0_[0] = static_cast<float>((Vh + Vb * K / Q + K * K) / a0);
@@ -561,7 +564,7 @@ void Utility::computeKWeighting() {
     }
     {
         const double f0 = 38.13547087602444, Q = 0.5003270373238773;
-        const double K = std::tan(kPi * f0 / sr_);
+        const double K = std::tan(nota::math::pi<double> * f0 / sr_);
         const double a0 = 1.0 + K / Q + K * K;
         ka1_[1] = static_cast<float>(2.0 * (K * K - 1.0) / a0);
         ka2_[1] = static_cast<float>((1.0 - K / Q + K * K) / a0);

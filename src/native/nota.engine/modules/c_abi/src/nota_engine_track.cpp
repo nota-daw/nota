@@ -626,7 +626,8 @@ int32_t nota_clip_get_retained_audio_timing(const NotaEngine* e, int32_t trackId
     if (n < 0) return n;
     *out = {info.originalStartBeat, info.flatBpm, info.startSeconds, info.endSeconds};
     for (int32_t i = 0; points && i < std::min(n, cap); ++i)
-        points[i] = {tmp[static_cast<size_t>(i)].beat, tmp[static_cast<size_t>(i)].value, tmp[static_cast<size_t>(i)].curve};
+        points[i] = {
+            tmp[static_cast<size_t>(i)].beat, tmp[static_cast<size_t>(i)].value, tmp[static_cast<size_t>(i)].curve};
     return n;
 }
 NotaResult nota_clip_restore_retained_audio_timing(NotaEngine* e, int32_t trackId, int32_t clipIndex,
@@ -637,15 +638,20 @@ NotaResult nota_clip_restore_retained_audio_timing(NotaEngine* e, int32_t trackI
         tmp.reserve(static_cast<size_t>(count));
         for (int32_t i = 0; i < count; ++i) tmp.push_back({points[i].beat, points[i].value, points[i].curve});
     }
-    const nota::engine::RetainedAudioTimingInfo info{timing->original_start_beat, timing->flat_bpm,
-        timing->start_seconds, timing->end_seconds};
-    return nota::c_abi::trackHandle(nota::c_abi::eng(e), trackId).clip(clipIndex)
-        .restoreRetainedAudioTiming(info, tmp.empty() ? nullptr : tmp.data(), count) ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+    const nota::engine::RetainedAudioTimingInfo info{
+        timing->original_start_beat, timing->flat_bpm, timing->start_seconds, timing->end_seconds};
+    return nota::c_abi::trackHandle(nota::c_abi::eng(e), trackId)
+                   .clip(clipIndex)
+                   .restoreRetainedAudioTiming(info, tmp.empty() ? nullptr : tmp.data(), count)
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
 }
-int32_t nota_clip_retained_warp_peaks(const NotaEngine* e, int32_t trackId, int32_t clipIndex,
-    double from, double to, float* peaks, int32_t count, float* rms) {
-    return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), trackId).clip(clipIndex)
-        .retainedWarpPeaks(from, to, peaks, count, rms) : 0;
+int32_t nota_clip_retained_warp_peaks(const NotaEngine* e, int32_t trackId, int32_t clipIndex, double from, double to,
+    float* peaks, int32_t count, float* rms) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), trackId)
+                   .clip(clipIndex)
+                   .retainedWarpPeaks(from, to, peaks, count, rms)
+             : 0;
 }
 
 } // extern "C"

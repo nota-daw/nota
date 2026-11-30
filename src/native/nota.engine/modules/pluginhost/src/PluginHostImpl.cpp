@@ -3,26 +3,27 @@
 
 #include "nota/pluginhost/PluginHostImpl.h"
 
+#include "backends/juce/JuceHostBackend.h"
 #include "hosting/MacBridges.h"
 #include "hosting/PluginCommon.h"
 #include "hosting/PluginEffect.h"
 #include "hosting/PluginInstrument.h"
 #include "hosting/PluginLoader.h"
-#include "nota/dsp/PluginContracts.h"
-#include "nota/dsp/Instrument.h"
 #include "nota/dsp/Device.h"
+#include "nota/dsp/Instrument.h"
+#include "nota/dsp/PluginContracts.h"
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <atomic>
 #include <cstdint>
-#include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
-
 #include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
 
 #if defined(__linux__) || defined(__FreeBSD__)
+#include <cstdlib>
 namespace juce::detail {
 bool dispatchNextMessageOnSystemQueue(bool returnIfNoPendingMessages);
 }
@@ -56,21 +57,42 @@ class SpikeWindow final : public juce::DocumentWindow {
 std::atomic<bool> g_juceGuiReady{false};
 std::mutex g_guiMutex;
 
+struct JuceShutdownGuard {
+    ~JuceShutdownGuard() {
+        if (juce::MessageManager::getInstanceWithoutCreating() != nullptr) { juce::shutdownJuce_GUI(); }
+    }
+};
+
 void ensureJuceGui() {
     const std::lock_guard<std::mutex> lock(g_guiMutex);
-    // Prime JUCE's DeletedAtShutdown registry before constructing juceGui so LIFO teardown destroys
-    // juceGui first (running deleteAll()) before the registry storage itself is destroyed.
-    if (!g_juceGuiReady.load(std::memory_order_relaxed)) {
-        struct DeletedAtShutdownPrimer final : juce::DeletedAtShutdown {};
-        const DeletedAtShutdownPrimer primer;
-        (void)primer;
-    }
-    static juce::ScopedJuceInitialiser_GUI juceGui;
-    (void)juceGui;
-    g_juceGuiReady.store(true, std::memory_order_release);
+    if (g_juceGuiReady.load(std::memory_order_acquire)) return;
+
+    juce::initialiseJuce_GUI();
 #if defined(__APPLE__)
     detail::mac::cacheCurrentApplication();
 #endif
+
+    // Prime Desktop, LookAndFeel, ShutdownDetector::getListeners(), and static LeakCounters
+    // BEFORE registering JuceShutdownGuard so process teardown runs shutdownJuce_GUI() first.
+#if defined(__linux__) || defined(__FreeBSD__)
+    const bool hasDisplay = std::getenv("DISPLAY") != nullptr || std::getenv("WAYLAND_DISPLAY") != nullptr;
+#else
+    constexpr bool hasDisplay = true;
+#endif
+    if (hasDisplay) {
+        (void)juce::Desktop::getInstance();
+        (void)juce::LookAndFeel::getDefaultLookAndFeel();
+        {
+            juce::DocumentWindow primer("nota-primer", juce::Colours::black, 0);
+            primer.setSize(1, 1);
+            const juce::Image primeImg(juce::Image::ARGB, 1, 1, true);
+            (void)primeImg;
+        }
+    }
+
+    static JuceShutdownGuard shutdownGuard;
+    (void)shutdownGuard;
+    g_juceGuiReady.store(true, std::memory_order_release);
 }
 
 SpikeWindow* sharedSpikeWindow() {
@@ -80,7 +102,14 @@ SpikeWindow* sharedSpikeWindow() {
 
 } // namespace
 
-PluginHostImpl::PluginHostImpl(std::shared_ptr<dsp::IPluginCatalog> catalog) : catalog_(std::move(catalog)) {}
+PluginHostImpl::PluginHostImpl(std::shared_ptr<dsp::IPluginCatalog> catalog, PluginHostBackendRegistry* registry)
+    : catalog_(std::move(catalog)), registry_(registry) {
+    if (registry_ == nullptr) {
+        registerBuiltinHostBackends();
+        registry_ = &PluginHostBackendRegistry::instance();
+    }
+}
+
 PluginHostImpl::~PluginHostImpl() = default;
 
 void PluginHostImpl::setCatalog(std::shared_ptr<dsp::IPluginCatalog> catalog) {
@@ -93,39 +122,43 @@ std::shared_ptr<dsp::IPluginCatalog> PluginHostImpl::catalog() const {
     return catalog_;
 }
 
+PluginHostBackendRegistry& PluginHostImpl::backendRegistry() const noexcept {
+    return registry_ != nullptr ? *registry_ : PluginHostBackendRegistry::instance();
+}
+
 std::shared_ptr<dsp::Instrument> PluginHostImpl::createInstrument(
     int32_t catalogIndex, double sampleRate, int32_t maxBlock) {
     const auto cat = catalog();
-    juce::PluginDescription desc;
+    dsp::PluginDescriptor desc;
     if (!detail::catalogDescriptionByIndex(cat, catalogIndex, true, desc)) return nullptr;
     ensureJuceGui();
-    return std::make_shared<detail::PluginInstrument>(desc, sampleRate, maxBlock, cat);
+    return std::make_shared<detail::PluginInstrument>(desc, sampleRate, maxBlock, backendRegistry(), cat);
 }
 
 std::shared_ptr<dsp::Device> PluginHostImpl::createEffect(int32_t catalogIndex, double sampleRate, int32_t maxBlock) {
     const auto cat = catalog();
-    juce::PluginDescription desc;
+    dsp::PluginDescriptor desc;
     if (!detail::catalogDescriptionByIndex(cat, catalogIndex, false, desc)) return nullptr;
     ensureJuceGui();
-    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, cat);
+    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), cat);
 }
 
 std::shared_ptr<dsp::Instrument> PluginHostImpl::createInstrumentById(
     const std::string& identifier, double sampleRate, int32_t maxBlock) {
     const auto cat = catalog();
-    juce::PluginDescription desc;
+    dsp::PluginDescriptor desc;
     if (!detail::catalogDescriptionById(cat, identifier, true, desc)) return nullptr;
     ensureJuceGui();
-    return std::make_shared<detail::PluginInstrument>(desc, sampleRate, maxBlock, cat);
+    return std::make_shared<detail::PluginInstrument>(desc, sampleRate, maxBlock, backendRegistry(), cat);
 }
 
 std::shared_ptr<dsp::Device> PluginHostImpl::createEffectById(
     const std::string& identifier, double sampleRate, int32_t maxBlock) {
     const auto cat = catalog();
-    juce::PluginDescription desc;
+    dsp::PluginDescriptor desc;
     if (!detail::catalogDescriptionById(cat, identifier, false, desc)) return nullptr;
     ensureJuceGui();
-    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, cat);
+    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), cat);
 }
 
 dsp::PluginLoadsServiced PluginHostImpl::servicePluginLoads() {
@@ -146,7 +179,7 @@ std::string PluginHostImpl::takeFrozenPluginNotice() {
 }
 
 void PluginHostImpl::setAudioWorkgroup(void* workgroup) {
-    detail::setCurrentAudioWorkgroup(workgroup);
+    detail::setJuceAudioWorkgroup(workgroup);
 }
 
 void PluginHostImpl::pumpMessageThreadIfNeeded() {

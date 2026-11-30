@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "nota/dsp/primitives/Convolution.h"
+#include <nota/math/Constants.h>
 
 #include "nota/math/BufferOps.h"
 #include "nota/math/Fft.h"
@@ -347,7 +348,7 @@ void ConvKernel::process(const float* inL, const float* inR, float* outL, float*
             a = b = d.scratch.data();
         } else if (d.monoIn) {
             float* s = d.scratch.data();
-            for (int32_t i = 0; i < m; ++i) s[i] = (inL[off + i] + inR[off + i]) * 0.70710678f;
+            for (int32_t i = 0; i < m; ++i) s[i] = (inL[off + i] + inR[off + i]) * nota::math::invSqrt2<float>;
             a = b = s;
         } else {
             a = inL + off;

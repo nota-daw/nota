@@ -226,7 +226,8 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
     const double sr = clock.sampleRate();
     double startSamples;
     if constexpr (retained) startSamples = timing->startSeconds * sr;
-    else if constexpr (mapped) startSamples = clock.samplesAtBeat(clip.startBeat);
+    else if constexpr (mapped)
+        startSamples = clock.samplesAtBeat(clip.startBeat);
     else
         startSamples = clip.startBeat * spb;
     // Clip envelopes (M9 follow-up): 0..1 volume + -1..1 pan curves in clip-local
@@ -244,7 +245,8 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
     auto applyEnv = [&](double p, float& l, float& r) {
         double b;
         if constexpr (retained) b = retainedLocalBeat(p / sr);
-        else if constexpr (mapped) b = clock.beatAtSamples(p) - clip.startBeat;
+        else if constexpr (mapped)
+            b = clock.beatAtSamples(p) - clip.startBeat;
         else
             b = (p - startSamples) / spb;
         if (hasAdsr) {
@@ -286,13 +288,16 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
         const int64_t startF = std::llround(startSamples);
         double endAt;
         if constexpr (retained) endAt = timing->endSeconds * sr;
-        else if constexpr (mapped) endAt = clock.samplesAtBeat(clip.startBeat + clip.warpPlayLen());
+        else if constexpr (mapped)
+            endAt = clock.samplesAtBeat(clip.startBeat + clip.warpPlayLen());
         else
             endAt = startSamples + clip.warpPlayLen() * spb;
         const int64_t endF = std::min<int64_t>(startF + wc.frames, std::llround(endAt));
         const double clipDeviceLen = static_cast<double>(endF - startF);
-        if constexpr (retained) lenBeats = timing->map ? clip.warpPlayLen() : clipDeviceLen * timing->flatBpm / (60.0 * sr);
-        else if constexpr (mapped) lenBeats = clip.warpPlayLen();
+        if constexpr (retained)
+            lenBeats = timing->map ? clip.warpPlayLen() : clipDeviceLen * timing->flatBpm / (60.0 * sr);
+        else if constexpr (mapped)
+            lenBeats = clip.warpPlayLen();
         else
             lenBeats = clipDeviceLen / spb;
         const double ovStart = std::max(blockStart, static_cast<double>(startF));
@@ -375,7 +380,8 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
     const int64_t len = clip.effectiveLength();
     const double clipDeviceLen = static_cast<double>(len) / ratio;
     if constexpr (retained) lenBeats = retainedLocalBeat((startSamples + clipDeviceLen) / sr);
-    else if constexpr (mapped) lenBeats = clock.beatAtSamples(startSamples + clipDeviceLen) - clip.startBeat;
+    else if constexpr (mapped)
+        lenBeats = clock.beatAtSamples(startSamples + clipDeviceLen) - clip.startBeat;
     else
         lenBeats = clipDeviceLen / spb;
 
@@ -445,14 +451,15 @@ void EngineRuntime::fillFrozen(Track& t, float* dst, int32_t frames, double bloc
     const double sr = transport_.sampleRate();
     for (int32_t i = 0; i < frames; ++i) {
         const double seconds = ((mappedClock ? elapsed : blockStart) + i) / sr;
-        const double beat = retained && !sameRetainedMap
-            ? timing->playbackMap ? timing->playbackMap->beatAt(seconds) : seconds * timing->playbackBpm / 60.0
-            : !sameMap && mappedClock ? transport_.beatAtSamples(elapsed + i) : (blockStart + i) / spb;
-        const double srcF = timing && timing->map
-                                ? sameRetainedMap ? seconds * timing->sampleRate - origin
-                                    : sameMap && !retained ? (elapsed + i) * timing->sampleRate / sr - origin
-                                    : timing->map->secondsAt(beat) * timing->sampleRate - origin
-                                : (beat - (timing ? timing->startBeat : 0.0)) * t.frozenSpb;
+        const double beat = retained && !sameRetainedMap ? timing->playbackMap ? timing->playbackMap->beatAt(seconds)
+                                                                               : seconds * timing->playbackBpm / 60.0
+                            : !sameMap && mappedClock    ? transport_.beatAtSamples(elapsed + i)
+                                                         : (blockStart + i) / spb;
+        const double srcF = timing && timing->map ? sameRetainedMap ? seconds * timing->sampleRate - origin
+                                                    : sameMap && !retained
+                                                        ? (elapsed + i) * timing->sampleRate / sr - origin
+                                                        : timing->map->secondsAt(beat) * timing->sampleRate - origin
+                                                  : (beat - (timing ? timing->startBeat : 0.0)) * t.frozenSpb;
         const int64_t i0 = static_cast<int64_t>(srcF);
         if (srcF < 0.0 || i0 >= n) {
             dst[i * 2] = 0.0f;

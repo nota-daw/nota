@@ -40,6 +40,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include <nota/math/Constants.h>
 
 #include <algorithm>
 #include <array>
@@ -186,14 +187,13 @@ class Shutter : public Device {
     enum { A_ResetMeters = 0, A_Window = 1 };
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr int kLookMs[3] = {0, 1, 5};
     // Hangover before sleep: the look-ahead flight time plus detector/meter settling.
     static constexpr uint64_t kIdleSamples = 16384;
 
     // TPT state-variable filter (Q = 0.707) for the key band-pass.
     struct Svf {
-        float g = 0.0f, k = 1.41421356f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+        float g = 0.0f, k = nota::math::sqrt2<float>, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
         struct St {
             float ic1 = 0.0f, ic2 = 0.0f;
         };

@@ -342,7 +342,7 @@ class EngineRuntime {
     int32_t nextTakeId_ = 0; // AudioTake::id (specs/067); never reused
     bool joinedEdgesRestored_ = false;
     int32_t nextTakeGroup_ = 0;
-    double authoringBpm_ = 120.0; // UI/authoring BPM prior to audio-thread apply
+    double authoringBpm_ = 120.0;         // UI/authoring BPM prior to audio-thread apply
     bool hasRetainedAudioTiming_ = false; // stays set while retained clips may exist in undo history
     double beatsPerSourceFrame(double sampleRate) const;
     double authoringSamplesPerBeat() const;

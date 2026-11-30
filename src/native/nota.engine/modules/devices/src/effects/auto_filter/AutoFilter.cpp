@@ -7,6 +7,7 @@
 // is block-decimated, and silent stretches auto-sleep via isIdle().
 
 #include "AutoFilter.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <string>
@@ -130,11 +131,11 @@ float AutoFilter::filterOne(int ch, float xin, float drive, float driveGain, flo
 
 double AutoFilter::lfoValue(int wave, float morph, double ph) const {
     switch (wave) {
-    case 0: return std::sin(2.0 * 3.14159265358979 * ph);          // sine
-    case 1: return 4.0 * std::fabs(ph - 0.5) - 1.0;                // triangle
-    case 2: return 2.0 * ph - 1.0;                                 // saw
-    case 3: return ph < (0.5 + (morph - 0.0) * 0.49) ? 1.0 : -1.0; // square (PWM via morph)
-    default: return shHeld_;                                       // sample & hold
+    case 0: return std::sin(2.0 * nota::math::rounded::piTo14Places * ph); // sine
+    case 1: return 4.0 * std::fabs(ph - 0.5) - 1.0;                        // triangle
+    case 2: return 2.0 * ph - 1.0;                                         // saw
+    case 3: return ph < (0.5 + (morph - 0.0) * 0.49) ? 1.0 : -1.0;         // square (PWM via morph)
+    default: return shHeld_;                                               // sample & hold
     }
 }
 
@@ -370,8 +371,8 @@ void AutoFilter::process(float* buf, int32_t frames) {
         controlChunk(co, beat, sync, doRetrig, envBip, offset, stPhase, lfoWave, lfoMorph, divBeats, retrig, lfoDep,
             smCoef, baseOct, resBase, glide, toFreq, toRes, nyq);
         const double k = 1.0 / (0.5 + co.resN * 14.5);
-        const double gL = std::tan(3.14159265358979 * co.fcL / sr_);
-        const double gR = std::tan(3.14159265358979 * co.fcR / sr_);
+        const double gL = std::tan(nota::math::rounded::piTo14Places * co.fcL / sr_);
+        const double gR = std::tan(nota::math::rounded::piTo14Places * co.fcR / sr_);
         svf_[0].setCoeffs(1.0 / (1.0 + gL * (gL + k)), gL / (1.0 + gL * (gL + k)), gL * gL / (1.0 + gL * (gL + k)), k);
         svf_[1].setCoeffs(1.0 / (1.0 + gL * (gL + k)), gL / (1.0 + gL * (gL + k)), gL * gL / (1.0 + gL * (gL + k)), k);
         svf_[2].setCoeffs(1.0 / (1.0 + gR * (gR + k)), gR / (1.0 + gR * (gR + k)), gR * gR / (1.0 + gR * (gR + k)), k);

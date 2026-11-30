@@ -7,6 +7,7 @@
 // fast_math::tanhPrecise.
 
 #include "instruments/rhythm/RhythmVoiceDsp.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <cstdint>
@@ -105,7 +106,7 @@ float RhythmVoiceDsp::voiceSample(int v, const Params& p) {
         float f = base * (1.0f + vc.pitchEnv * pdrop);
         vc.ph += static_cast<double>(f) * invSr;
         if (vc.ph >= 1.0) vc.ph -= 1.0;
-        float s = static_cast<float>(std::sin(kTwoPi * vc.ph));
+        float s = static_cast<float>(std::sin(nota::math::tau<double> * vc.ph));
         float click = (vc.env > 0.6f ? (noiseF() * 2.0f - 1.0f) : 0.0f) * punch * 0.6f;
         s = fast_math::tanhPrecise((s + click) * (1.0f + drive * 4.0f));
         vc.pitchEnv *= decayCoef(0.03f + 0.05f * tune, sampleRate);
@@ -119,8 +120,8 @@ float RhythmVoiceDsp::voiceSample(int v, const Params& p) {
         if (vc.ph >= 1.0) vc.ph -= 1.0;
         vc.ph2 += static_cast<double>(f1 * 1.6f) * invSr;
         if (vc.ph2 >= 1.0) vc.ph2 -= 1.0;
-        float body =
-            0.5f * (static_cast<float>(std::sin(kTwoPi * vc.ph)) + static_cast<float>(std::sin(kTwoPi * vc.ph2)));
+        float body = 0.5f * (static_cast<float>(std::sin(nota::math::tau<double> * vc.ph)) +
+                                static_cast<float>(std::sin(nota::math::tau<double> * vc.ph2)));
         float n = noiseF() * 2.0f - 1.0f;
         vc.hp = 0.85f * (vc.hp + n - vc.hpPrev);
         vc.hpPrev = n;                                   // high-passed noise
@@ -147,7 +148,7 @@ float RhythmVoiceDsp::voiceSample(int v, const Params& p) {
     }
     case 3: { // Rim — band-passed noise click
         float n = noiseF() * 2.0f - 1.0f + (vc.env > 0.7f ? 1.0f : 0.0f);
-        float g = std::tan(static_cast<float>(3.14159265f * expMap(tune, 900.0f, 2600.0f) * invSr));
+        float g = std::tan(static_cast<float>(nota::math::pi<float> * expMap(tune, 900.0f, 2600.0f) * invSr));
         float a1 = 1.0f / (1.0f + g * (g + 0.6f));
         float hp = (n - (0.6f + g) * vc.bp - vc.bp2) * a1;
         float bpv = g * hp + vc.bp;
@@ -183,8 +184,8 @@ float RhythmVoiceDsp::voiceSample(int v, const Params& p) {
         if (vc.ph >= 1.0) vc.ph -= 1.0;
         vc.ph2 += static_cast<double>(fc * (1.0f + tone * 2.5f)) * invSr;
         if (vc.ph2 >= 1.0) vc.ph2 -= 1.0;
-        float s =
-            static_cast<float>(std::sin(kTwoPi * vc.ph)) * static_cast<float>(std::sin(kTwoPi * vc.ph2)); // ring mod
+        float s = static_cast<float>(std::sin(nota::math::tau<double> * vc.ph)) *
+                  static_cast<float>(std::sin(nota::math::tau<double> * vc.ph2)); // ring mod
         s = fast_math::tanhPrecise(
             s * (1.0f + drive * 3.0f) + punch * (noiseF() * 2.0f - 1.0f) * (vc.env > 0.7f ? 0.5f : 0.0f));
         vc.env *= decayCoef(expMap(decay, 0.05f, 0.6f), sampleRate);

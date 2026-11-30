@@ -8,6 +8,7 @@
 // -31 dB at full depth — reverted).
 
 #include "BassSynth.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <vector>
@@ -386,7 +387,7 @@ void BassSynth::release(Voice& v) {
 }
 
 void BassSynth::setSvf(double& a1, double& a2, double& a3, double fc, double k) const {
-    const double g = std::tan(kPi * fc / sampleRate_);
+    const double g = std::tan(nota::math::pi<double> * fc / sampleRate_);
     a1 = 1.0 / (1.0 + g * (g + k));
     a2 = g * a1;
     a3 = g * a2;
@@ -450,7 +451,9 @@ double BassSynth::lfoValue(int wave, double ph, float sh) {
     case 2: return 2.0 * ph - 1.0;
     case 3: return ph < 0.5 ? 1.0 : -1.0;
     case 4: return sh;
-    default: return std::sin(kTwoPi * ph); // LFO kept std-exact: reverted, fast-sin cost -31 dB at full depth
+    default:
+        return std::sin(
+            nota::math::tau<double> * ph); // LFO kept std-exact: reverted, fast-sin cost -31 dB at full depth
     }
 }
 

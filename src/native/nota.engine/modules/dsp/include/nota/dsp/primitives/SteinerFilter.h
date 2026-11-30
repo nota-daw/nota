@@ -6,6 +6,7 @@
 #pragma once
 
 #include "nota/dsp/rt/RtAttributes.h"
+#include <nota/math/Constants.h>
 #include "nota/math/FastMath.h"
 
 #include <algorithm>
@@ -26,7 +27,8 @@ class SteinerFilter {
     }
 
     float prewarp(float fc) const NOTA_RT_SAFE {
-        const float w = 3.14159265f * std::clamp(fc, 10.0f, static_cast<float>(sr_ * 0.45)) / static_cast<float>(sr_);
+        const float w =
+            nota::math::pi<float> * std::clamp(fc, 10.0f, static_cast<float>(sr_ * 0.45)) / static_cast<float>(sr_);
         return math::tanPrewarp(w);
     }
 

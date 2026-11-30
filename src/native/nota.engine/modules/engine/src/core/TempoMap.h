@@ -24,8 +24,13 @@ class TempoMap {
     static constexpr size_t kMaxPoints = 4096;
     // incomingBpm is the tempo arriving at `beat` from the previous segment (a jump when it
     // differs from bpm); curve shapes the segment from this point to the next.
-    struct Point { double beat, bpm, incomingBpm; float curve; };
-    struct Node { double beat, seconds; };
+    struct Point {
+        double beat, bpm, incomingBpm;
+        float curve;
+    };
+    struct Node {
+        double beat, seconds;
+    };
     struct TimeMapping {
         std::vector<AutomationPoint> lane;
         double seconds;
@@ -128,20 +133,19 @@ class TempoMap {
     // Call on the authoring thread with the original map for every preview.
     std::optional<TimeMapping> mapBoundary(double beat, double destinationSeconds, double beatsPerBar) const {
         constexpr double minBeatGap = 1e-6;
-        if (!std::isfinite(beat) || beat < minBeatGap || beat > 1e8 ||
-            !std::isfinite(destinationSeconds) || !std::isfinite(beatsPerBar) || beatsPerBar <= 0)
+        if (!std::isfinite(beat) || beat < minBeatGap || beat > 1e8 || !std::isfinite(destinationSeconds) ||
+            !std::isfinite(beatsPerBar) || beatsPerBar <= 0)
             return std::nullopt;
 
-        const auto at = std::lower_bound(points.begin(), points.end(), beat,
-            [](const Point& p, double b) { return p.beat < b; });
+        const auto at =
+            std::lower_bound(points.begin(), points.end(), beat, [](const Point& p, double b) { return p.beat < b; });
         if (at == points.begin()) return std::nullopt;
         const auto& left = *std::prev(at);
-        const auto right = std::upper_bound(at, points.end(), beat,
-            [](double b, const Point& p) { return b < p.beat; });
-        const double rightBeat = right == points.end()
-            ? (std::floor(beat / beatsPerBar) + 1) * beatsPerBar : right->beat;
-        if (beat - left.beat < minBeatGap || rightBeat - beat < minBeatGap || rightBeat > 1e8)
-            return std::nullopt;
+        const auto right =
+            std::upper_bound(at, points.end(), beat, [](double b, const Point& p) { return b < p.beat; });
+        const double rightBeat =
+            right == points.end() ? (std::floor(beat / beatsPerBar) + 1) * beatsPerBar : right->beat;
+        if (beat - left.beat < minBeatGap || rightBeat - beat < minBeatGap || rightBeat > 1e8) return std::nullopt;
 
         const double leftSeconds = secondsAt(left.beat);
         const double rightSeconds = secondsAt(rightBeat);
@@ -172,21 +176,20 @@ class TempoMap {
         lane.reserve(2 * candidate.size());
         for (const auto& point : candidate) {
             if (!source.empty() && (point.beat < left.beat || point.beat > rightBeat)) continue;
-            if (point.incomingBpm != point.bpm)
-                lane.push_back({point.beat, static_cast<float>(point.incomingBpm), 0});
+            if (point.incomingBpm != point.bpm) lane.push_back({point.beat, static_cast<float>(point.incomingBpm), 0});
             lane.push_back({point.beat, static_cast<float>(point.bpm), point.curve});
         }
         if (!source.empty()) {
-            auto first = std::lower_bound(source.begin(), source.end(), left.beat,
-                [](const AutomationPoint& p, double b) { return p.beat < b; });
-            auto last = std::partition_point(first, source.end(),
-                [&](const AutomationPoint& p) { return p.beat - rightBeat < minBeatGap; });
+            auto first = std::lower_bound(
+                source.begin(), source.end(), left.beat, [](const AutomationPoint& p, double b) { return p.beat < b; });
+            auto last = std::partition_point(
+                first, source.end(), [&](const AutomationPoint& p) { return p.beat - rightBeat < minBeatGap; });
             lane.insert(lane.begin(), source.begin(), first);
             lane.insert(lane.end(), last, source.end());
         }
         if (lane.size() > 2 * kMaxPoints) return std::nullopt;
-        return TimeMapping{std::move(lane), leftSeconds + before / bpmBefore, lo, hi,
-            bpmBefore, bpmAfter, rightBeat, rightSeconds};
+        return TimeMapping{
+            std::move(lane), leftSeconds + before / bpmBefore, lo, hi, bpmBefore, bpmAfter, rightBeat, rightSeconds};
     }
 
     double clockBpm(double beat) const {

@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace nota::dsp {
@@ -44,10 +45,39 @@ enum class PluginFormatKind : int32_t {
 
 struct PluginFormatDescriptor {
     PluginFormatKind kind = PluginFormatKind::Unknown;
-    std::string id;          // Canonical backend key: "VST3", "AudioUnit", "CLAP", ...
+    std::string id;          // Canonical backend key: "VST3", "AudioUnit", "VST2", "CLAP", "LV2"
     std::string displayName; // Human-readable label
     bool supportsInProcessScan = false;
     bool supportsOutOfProcessScan = true;
+    bool isFileBased = true; // True for folder-scanned formats (VST3, VST2, LV2, CLAP); false for AU
+};
+
+[[nodiscard]] inline PluginFormatDescriptor vst3FormatDescriptor() {
+    return {PluginFormatKind::Vst3, "VST3", "VST3", false, true, true};
+}
+
+[[nodiscard]] inline PluginFormatDescriptor audioUnitFormatDescriptor() {
+    return {PluginFormatKind::AudioUnit, "AudioUnit", "Audio Unit", false, true, false};
+}
+
+[[nodiscard]] inline PluginFormatDescriptor vst2FormatDescriptor() {
+    return {PluginFormatKind::Vst2, "VST2", "VST2", false, true, true};
+}
+
+[[nodiscard]] inline PluginFormatKind pluginFormatKindFromId(std::string_view id) noexcept {
+    if (id == "VST3") return PluginFormatKind::Vst3;
+    if (id == "AudioUnit" || id == "AU") return PluginFormatKind::AudioUnit;
+    if (id == "CLAP") return PluginFormatKind::Clap;
+    if (id == "LV2") return PluginFormatKind::Lv2;
+    if (id == "VST2" || id == "VST") return PluginFormatKind::Vst2;
+    return PluginFormatKind::Unknown;
+}
+
+/// Real-time safe fixed-size MIDI 1.0 event packet shared with hosted plug-in instances (AR-6).
+struct HostedMidiEvent {
+    int32_t samplePosition = 0;
+    uint8_t numBytes = 0;
+    uint8_t data[4] = {};
 };
 
 struct PluginDescriptor {
@@ -97,12 +127,13 @@ class NOTA_DSP_API IPluginCatalog {
     virtual bool descriptorAt(int32_t index, PluginDescriptor& out) const = 0;
     virtual bool descriptorOfId(const char* identifier, PluginDescriptor& out) const = 0;
 
-    virtual std::vector<std::string> scanPaths() const = 0;
-    virtual void addScanPath(const std::string& dir) = 0;
-    virtual bool removeScanPath(int32_t index) = 0;
-    virtual int32_t scanPathCount() const = 0;
-    virtual std::string scanPathAt(int32_t index) const = 0;
-    virtual bool isScanPathRemoved(const std::string& dir) const = 0;
+    virtual std::vector<PluginFormatDescriptor> supportedFormats() const = 0;
+    virtual std::vector<std::string> scanPathsFor(const std::string& formatId) const = 0;
+    virtual bool addScanPathFor(const std::string& formatId, const std::string& dir) = 0;
+    virtual bool removeScanPathFor(const std::string& formatId, int32_t index) = 0;
+    virtual int32_t scanPathCountFor(const std::string& formatId) const = 0;
+    virtual std::string scanPathAtFor(const std::string& formatId, int32_t index) const = 0;
+    virtual bool isScanPathRemovedFor(const std::string& formatId, const std::string& dir) const = 0;
     virtual int32_t restoreDefaultScanPaths(const char* format) = 0;
 
     virtual int32_t failedCount() const = 0;

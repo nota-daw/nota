@@ -125,7 +125,6 @@ class Crush : public Device {
     int modeIndex() const { return std::clamp(static_cast<int>(std::lround(get(Mode) * 2.0f)), 0, 2); }
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr uint64_t kIdleSamples = 16384; // hangover before sleep
     static constexpr uint64_t kMaxFlight = 4096;    // hold + post/DC filter ring across rates
 

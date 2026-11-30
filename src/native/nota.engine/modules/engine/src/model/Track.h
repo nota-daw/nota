@@ -122,17 +122,17 @@ struct AudioClip {
     double retainedStartBeat = 0.0;
     std::shared_ptr<const RetainedTiming> captureTiming(std::shared_ptr<const class TempoMap> map,
         double originalStartBeat, double flatBpm, double startSeconds, double endSeconds) const {
-        return std::make_shared<const RetainedTiming>(RetainedTiming{std::move(map), originalStartBeat,
-            flatBpm, startSeconds, endSeconds, sample.get(), sourceOffsetFrames, lengthFrames, pitchSemitones,
-            warpEnabled, warpPlayStart, warpPlayEnd, warpBeats, warpMarkers});
+        return std::make_shared<const RetainedTiming>(RetainedTiming{std::move(map), originalStartBeat, flatBpm,
+            startSeconds, endSeconds, sample.get(), sourceOffsetFrames, lengthFrames, pitchSemitones, warpEnabled,
+            warpPlayStart, warpPlayEnd, warpBeats, warpMarkers});
     }
     bool retainedGeometryChanged() const {
         const auto* t = retainedTiming.get();
         return t && (retainedStartBeat != startBeat || t->sample != sample.get() ||
-            t->sourceOffsetFrames != sourceOffsetFrames || t->lengthFrames != lengthFrames ||
-            t->pitchSemitones != pitchSemitones || t->warpEnabled != warpEnabled ||
-            t->warpPlayStart != warpPlayStart || t->warpPlayEnd != warpPlayEnd ||
-            t->warpBeats != warpBeats || t->markers != warpMarkers);
+                        t->sourceOffsetFrames != sourceOffsetFrames || t->lengthFrames != lengthFrames ||
+                        t->pitchSemitones != pitchSemitones || t->warpEnabled != warpEnabled ||
+                        t->warpPlayStart != warpPlayStart || t->warpPlayEnd != warpPlayEnd ||
+                        t->warpBeats != warpBeats || t->markers != warpMarkers);
     }
     const std::shared_ptr<const class TempoMap>& warpTimingMap(
         const std::shared_ptr<const class TempoMap>& projectMap) const {

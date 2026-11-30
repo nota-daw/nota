@@ -6,6 +6,7 @@
 // boundaries keep firing Chance rolls, which consume the RNG).
 
 #include "BeatRepeat.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <string>
@@ -506,7 +507,7 @@ void BeatRepeat::beginPass(int p) {
     double q = std::sqrt(n2) / (n2 - 1.0);
     const int type = idx(FilterType, 3);
     if (type != 1) q = std::max(0.5, q);
-    fG_ = std::tan(kPi * std::min(passHz_, sr_ * 0.45) / sr_);
+    fG_ = std::tan(nota::math::pi<double> * std::min(passHz_, sr_ * 0.45) / sr_);
     fK_ = 1.0 / q;
     fA1_ = 1.0 / (1.0 + fG_ * (fG_ + fK_));
     fType_ = type;

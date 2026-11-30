@@ -176,7 +176,6 @@ class Phaser : public Device {
     static double firstNotchHz(double fc, int n, double fb, double sr);
 
   private:
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr uint64_t kIdleSamples = 16384; // hangover before sleep
 
     const char* modeWord() const;

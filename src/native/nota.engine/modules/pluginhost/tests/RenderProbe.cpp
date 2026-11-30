@@ -6,6 +6,7 @@
 // a reentrant process call poisons the output instead of silently passing a test.
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <nota/math/Constants.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -87,8 +88,8 @@ class RenderProbe final : public juce::AudioProcessor {
             for (int k = 0; k < work; ++k) state_ = std::sin(state_ + 0.01);
             const bool sounding = std::any_of(notes_.begin(), notes_.end(), [](bool n) { return n; });
             const float tone = sounding ? static_cast<float>(0.04 * std::sin(phase_)) : 0.0f;
-            phase_ += 6.283185307179586 * juce::MidiMessage::getMidiNoteInHertz(pitch_) / rate_;
-            if (phase_ >= 6.283185307179586) phase_ -= 6.283185307179586;
+            phase_ += nota::math::tau<double> * juce::MidiMessage::getMidiNoteInHertz(pitch_) / rate_;
+            if (phase_ >= nota::math::tau<double>) phase_ -= nota::math::tau<double>;
             const float side = buffer.getNumChannels() > 2 ? buffer.getReadPointer(2)[i] * 0.1f : 0.0f;
             for (int c = 0; c < std::min(2, buffer.getNumChannels()); ++c) {
                 buffer.getWritePointer(c)[i] =

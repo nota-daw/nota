@@ -5,6 +5,7 @@
 // auto-sleep (isIdle/hasTail/wake). DSP verbatim — bit-identical null.
 
 #include "Monolith.h"
+#include <nota/math/Constants.h>
 #include <vector>
 #include <string>
 #include <memory>
@@ -271,8 +272,8 @@ void Monolith::render(float* out, int32_t frames) {
         double s = uN > 1 ? (2.0 * u / (uN - 1) - 1.0) : 0.0; // -1..+1
         uMult[u] = std::exp2(uCents * s / 1200.0);
         float p = 0.5f + 0.5f * static_cast<float>(s) * static_cast<float>(get(UniDetune)); // spread pan with detune
-        uPanL[u] = std::cos(p * 0.5f * static_cast<float>(kPi));
-        uPanR[u] = std::sin(p * 0.5f * static_cast<float>(kPi));
+        uPanL[u] = std::cos(p * 0.5f * static_cast<float>(nota::math::pi<double>));
+        uPanR[u] = std::sin(p * 0.5f * static_cast<float>(nota::math::pi<double>));
     }
     const float uGain = 1.0f / std::sqrt(static_cast<float>(uN));
 
@@ -348,7 +349,8 @@ void Monolith::render(float* out, int32_t frames) {
             mixL += s * uPanL[u];
             mixR += s * uPanR[u];
         }
-        float mix = (mixL * 0.70711f + mixR * 0.70711f) * uGain; // collapse to mono into one ladder
+        float mix = (mixL * nota::math::rounded::invSqrt2To5Places + mixR * nota::math::rounded::invSqrt2To5Places) *
+                    uGain; // collapse to mono into one ladder
 
         // Feedback / overload: previous output back into the filter input, soft-clipped.
         mix += static_cast<float>(fbState_) * feedAmt * 0.9f;
@@ -468,7 +470,7 @@ float Monolith::noise() {
 void Monolith::ladderSet(double fc, double reso) {
     const double srOs = sampleRate_ * 2.0;
     const double fpole = std::min(fc * 1.35, srOs * 0.45);
-    ladderF_ = std::clamp(1.0 - std::exp(-kTwoPi * fpole / srOs), 0.0, 0.995);
+    ladderF_ = std::clamp(1.0 - std::exp(-nota::math::tau<double> * fpole / srOs), 0.0, 0.995);
     ladderReso_ = std::clamp(reso, 0.0, 1.0);
     ladderFb_ = ladderReso_ * 4.2; // → self-oscillation at max
 }

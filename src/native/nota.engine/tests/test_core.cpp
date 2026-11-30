@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "nota/core/ConfigFile.h"
+#include "nota/core/DynamicModule.h"
 #include "nota/core/EditorKeys.h"
+#include "nota/core/Utf8Path.h"
 
 #include <array>
 #include <cstdint>
@@ -60,10 +62,74 @@ void testEditorKeys() {
     CHECK(!nota::core::editorkeys::claims('a'));
 }
 
+void testDynamicModule() {
+    nota::core::DynamicModule mod;
+    CHECK(!mod.isLoaded());
+    std::string err;
+    CHECK(!mod.open("", false, err));
+    CHECK(!err.empty());
+    CHECK(!mod.open("/nonexistent/nota_missing_plugin.vst", true, err));
+    CHECK(!err.empty());
+    CHECK(!nota::core::DynamicModule::preload("/nonexistent/nota_missing_plugin.vst", false, err));
+    CHECK(!err.empty());
+    CHECK(mod.symbol("VSTPluginMain") == nullptr);
+
+#if defined(NOTA_TEST_VST2_PROBE_DIR)
+    std::error_code ec;
+    const std::filesystem::path probeDir(NOTA_TEST_VST2_PROBE_DIR);
+    if (std::filesystem::exists(probeDir, ec)) {
+        for (const auto& entry : std::filesystem::directory_iterator(probeDir, ec)) {
+            const std::filesystem::path p = entry.path();
+            const bool isDir = entry.is_directory(ec);
+            if (!nota::core::DynamicModule::preload(p.string(), isDir, err)) {
+                CHECK(false);
+                continue;
+            }
+            nota::core::DynamicModule loaded;
+            CHECK(loaded.open(p.string(), isDir, err));
+            CHECK(loaded.isLoaded());
+            CHECK(loaded.symbol("VSTPluginMain") != nullptr);
+            nota::core::DynamicModule moved(std::move(loaded));
+            CHECK(!loaded.isLoaded());
+            CHECK(moved.isLoaded());
+            CHECK(moved.symbol("VSTPluginMain") != nullptr);
+            moved.close();
+            CHECK(!moved.isLoaded());
+            break;
+        }
+    }
+#endif
+}
+
+void testUtf8Path() {
+    const auto base = std::filesystem::temp_directory_path() / nota::core::utf8ToPath("nota_core_test_utf8_Café_żółć");
+    std::filesystem::remove_all(base);
+
+    const std::string baseUtf8 = nota::core::pathToUtf8(base);
+    CHECK(!nota::core::isDirectoryUtf8(baseUtf8));
+    CHECK(!nota::core::isDirectoryUtf8(""));
+
+    const auto nested = nota::core::utf8ToPath(baseUtf8 + "/sub_é_łódź");
+    std::filesystem::create_directories(nested);
+    const std::string nestedUtf8 = nota::core::pathToUtf8(nested);
+    CHECK(nota::core::isDirectoryUtf8(baseUtf8));
+    CHECK(nota::core::isDirectoryUtf8(nestedUtf8));
+
+    const std::string cfgUtf8 = nestedUtf8 + "/plügïn_é.json";
+    CHECK(nota::core::cfgfile::writeFileAtomic(cfgUtf8, "{\"utf8\":true}\n"));
+    CHECK(nota::core::cfgfile::readFile(cfgUtf8) == "{\"utf8\":true}\n");
+    CHECK(!nota::core::isDirectoryUtf8(cfgUtf8));
+    CHECK(nota::core::pathToUtf8(nota::core::utf8ToPath("Café/plügïn_é_żółć.dll")) == "Café/plügïn_é_żółć.dll");
+
+    std::filesystem::remove_all(base);
+}
+
 } // namespace
 
 int main() {
     testConfigFile();
     testEditorKeys();
+    testUtf8Path();
+    testDynamicModule();
     return gFail == 0 ? 0 : 1;
 }

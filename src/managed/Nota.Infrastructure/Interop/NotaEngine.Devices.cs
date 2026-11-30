@@ -460,12 +460,18 @@ public sealed partial class NotaEngine
 
     /// <summary>Reads a hosted plugin's opaque state blob (for project save). Empty for built-ins.</summary>
     public byte[] GetPluginState(int trackId, int deviceIndex)
+        => GetPluginState(trackId, deviceIndex, includeEditorPreviews: true);
+
+    public byte[] GetPluginState(int trackId, int deviceIndex, bool includeEditorPreviews)
     {
         ThrowIfDisposed();
-        int size = NativeMethods.PluginGetState(_handle, trackId, deviceIndex, null, 0);
+        int Read(byte[]? buffer, int capacity) => includeEditorPreviews
+            ? NativeMethods.PluginGetState(_handle, trackId, deviceIndex, buffer, capacity)
+            : NativeMethods.PluginGetStateWithoutPreviews(_handle, trackId, deviceIndex, buffer, capacity);
+        int size = Read(null, 0);
         if (size <= 0) return Array.Empty<byte>();
         var buf = new byte[size];
-        NativeMethods.PluginGetState(_handle, trackId, deviceIndex, buf, size);
+        Read(buf, size);
         return buf;
     }
 

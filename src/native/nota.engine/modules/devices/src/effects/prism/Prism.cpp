@@ -7,6 +7,7 @@
 // auto-sleep via isIdle() (look-ahead lines advance through zeros).
 
 #include "Prism.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include <cstdint>
@@ -20,9 +21,9 @@ namespace prism {
 
 // Butterworth-Q TPT coefficients (Cytomic form, k = √2), verbatim from coef().
 XCoe xcoef(double hz, double sr) {
-    const double g = std::tan(kPi * std::clamp(hz, 10.0, sr * 0.45) / sr);
+    const double g = std::tan(nota::math::pi<double> * std::clamp(hz, 10.0, sr * 0.45) / sr);
     XCoe c;
-    c.a1 = static_cast<float>(1.0 / (1.0 + g * (g + kSqrt2)));
+    c.a1 = static_cast<float>(1.0 / (1.0 + g * (g + nota::math::sqrt2<float>)));
     c.a2 = static_cast<float>(g * c.a1);
     c.a3 = static_cast<float>(g * c.a2);
     return c;
@@ -41,8 +42,8 @@ void prism::Splitter::reset() {
 }
 
 void prism::Splitter::setXovers(const XCoe& k1, const XCoe& k2) {
-    for (auto* s : {&a1, &b1, &c1}) s->setCoeffs(k1.a1, k1.a2, k1.a3, kSqrt2);
-    for (auto* s : {&ap2, &a2, &b2, &c2}) s->setCoeffs(k2.a1, k2.a2, k2.a3, kSqrt2);
+    for (auto* s : {&a1, &b1, &c1}) s->setCoeffs(k1.a1, k1.a2, k1.a3, nota::math::sqrt2<float>);
+    for (auto* s : {&ap2, &a2, &b2, &c2}) s->setCoeffs(k2.a1, k2.a2, k2.a3, nota::math::sqrt2<float>);
 }
 
 void prism::Splitter::run(float x, int nb, float out[3]) {
@@ -54,7 +55,7 @@ void prism::Splitter::run(float x, int nb, float out[3]) {
     }
     float bp, lp, hp, notch;
     a1.processAll(x, lp, bp, hp, notch);
-    const float hpx = x - kSqrt2 * bp - lp;
+    const float hpx = x - nota::math::sqrt2<float> * bp - lp;
     float lb, ll, lh, ln;
     b1.processAll(lp, ll, lb, lh, ln);
     const float low = ll;
@@ -69,10 +70,10 @@ void prism::Splitter::run(float x, int nb, float out[3]) {
     }
     float ab, al, ah, an;
     ap2.processAll(low, al, ab, ah, an);
-    out[0] = low - 2.0f * kSqrt2 * ab;
+    out[0] = low - 2.0f * nota::math::sqrt2<float> * ab;
     float b2b, b2l, b2h, b2n;
     a2.processAll(rest, b2l, b2b, b2h, b2n);
-    const float hp2 = rest - kSqrt2 * b2b - b2l;
+    const float hp2 = rest - nota::math::sqrt2<float> * b2b - b2l;
     float mb, ml, mh, mn;
     b2.processAll(b2l, ml, mb, mh, mn);
     out[1] = ml;

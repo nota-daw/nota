@@ -363,6 +363,10 @@ internal static partial class NativeMethods
     internal static partial int PluginGetState(IntPtr engine, int trackId, int deviceIndex,
                                                [Out] byte[]? outBuffer, int capacity);
 
+    [LibraryImport(Lib, EntryPoint = "nota_plugin_get_state_without_previews")]
+    internal static partial int PluginGetStateWithoutPreviews(IntPtr engine, int trackId, int deviceIndex,
+                                                              [Out] byte[]? outBuffer, int capacity);
+
     [LibraryImport(Lib, EntryPoint = "nota_plugin_set_state")]
     internal static partial NotaResult PluginSetState(IntPtr engine, int trackId, int deviceIndex,
                                                       [In] byte[] data, int size);

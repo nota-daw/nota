@@ -11,6 +11,7 @@
 // excluded); kernel hand-off runs before the skip so IR re-shapes land.
 
 #include "Chamber.h"
+#include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
 #include "nota/dsp/primitives/Hadamard.h"
@@ -49,7 +50,7 @@ void Algo::prepare(double sr) {
             flip_[s][i] = r.uni() < 0.5f ? -1.0f : 1.0f;
         }
     for (int i = 0; i < N; ++i) {
-        const double ph = 2.0 * kPi * i / N;
+        const double ph = 2.0 * nota::math::pi<double> * i / N;
         lfoC_[i] = static_cast<float>(std::cos(ph));
         lfoS_[i] = static_cast<float>(std::sin(ph));
     }
@@ -117,7 +118,7 @@ void Algo::process(const float* inL, const float* inR, float* outL, float* outR,
     const float dmix = std::clamp(p.diffuse * (p.mode == 2 ? 0.6f : 1.0f), 0.0f, 1.0f);
     const float glide = static_cast<float>(1.0 - std::exp(-1.0 / (0.12 * sr)));
     const float md = p.depth * static_cast<float>(0.0011 * sr) * (p.vintage ? 2.0f : 1.0f);
-    const double w0 = 2.0 * kPi * std::clamp(static_cast<double>(p.rate), 0.01, 20.0) / sr;
+    const double w0 = 2.0 * nota::math::pi<double> * std::clamp(static_cast<double>(p.rate), 0.01, 20.0) / sr;
     const float rc = static_cast<float>(std::cos(w0)), rs = static_cast<float>(std::sin(w0));
     const float hc = onePole(p.vintage ? std::min(mc.hiCut, 8500.0f) : mc.hiCut, sr);
     const float vin = onePole(6500.0, sr);
@@ -249,22 +250,24 @@ void Biquad::set(double B0, double B1, double B2, double A0, double A1, double A
     a2 = static_cast<float>(A2 / A0);
 }
 void Biquad::hp(double f, double sr) {
-    const double w = 2 * kPi * f / sr, c = std::cos(w), al = std::sin(w) / (2 * 0.7071);
+    const double w = 2 * nota::math::pi<double> * f / sr, c = std::cos(w),
+                 al = std::sin(w) / (2 * nota::math::rounded::invSqrt2To4Places);
     set((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al);
 }
 void Biquad::lp(double f, double sr) {
-    const double w = 2 * kPi * f / sr, c = std::cos(w), al = std::sin(w) / (2 * 0.7071);
+    const double w = 2 * nota::math::pi<double> * f / sr, c = std::cos(w),
+                 al = std::sin(w) / (2 * nota::math::rounded::invSqrt2To4Places);
     set((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al);
 }
 void Biquad::lowShelf(double f, double db, double sr) {
-    const double A = std::pow(10.0, db / 40.0), w = 2 * kPi * f / sr, c = std::cos(w),
-                 al = std::sin(w) / 2 * std::sqrt(2.0), sa = 2 * std::sqrt(A) * al;
+    const double A = std::pow(10.0, db / 40.0), w = 2 * nota::math::pi<double> * f / sr, c = std::cos(w),
+                 al = std::sin(w) / 2 * nota::math::sqrt2<double>, sa = 2 * std::sqrt(A) * al;
     set(A * ((A + 1) - (A - 1) * c + sa), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) + (A - 1) * c - sa),
         (A + 1) + (A - 1) * c + sa, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sa);
 }
 void Biquad::highShelf(double f, double db, double sr) {
-    const double A = std::pow(10.0, db / 40.0), w = 2 * kPi * f / sr, c = std::cos(w),
-                 al = std::sin(w) / 2 * std::sqrt(2.0), sa = 2 * std::sqrt(A) * al;
+    const double A = std::pow(10.0, db / 40.0), w = 2 * nota::math::pi<double> * f / sr, c = std::cos(w),
+                 al = std::sin(w) / 2 * nota::math::sqrt2<double>, sa = 2 * std::sqrt(A) * al;
     set(A * ((A + 1) + (A - 1) * c + sa), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sa),
         (A + 1) - (A - 1) * c + sa, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sa);
 }

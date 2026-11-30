@@ -7,6 +7,7 @@
 // (params, analyzer, blob-irrelevant text) is verbatim.
 
 #include "Eq.h"
+#include <nota/math/Constants.h>
 
 #include "nota/dsp/primitives/BiquadCascade.h"
 #include "nota/dsp/primitives/SpectrumAnalyzer.h"
@@ -20,11 +21,7 @@
 #include <vector>
 
 namespace nota {
-namespace {
-
-constexpr double kPi = 3.14159265358979323846;
-
-} // namespace
+namespace {} // namespace
 
 Eq::Eq() {
     // Four musically-spread bands enabled and flat; the rest are ready but off.
@@ -96,7 +93,7 @@ int Eq::buildBand(dsp::BiquadCoeffs* out, int type, int slope, double sr, double
     if ((type == LowCut || type == HighCut) && slope > 0) {
         double bq[4];
         const int n = dsp::BiquadCascade::butterworthQs(bq, slope);
-        const double res = q / 0.70710678;
+        const double res = q / nota::math::rounded::invSqrt2To8Places;
         for (int k = 0; k < n; ++k) {
             const double qk = k == n - 1 ? clampd(bq[k] * res, 0.1, 40.0) : bq[k];
             out[k] =
@@ -134,7 +131,7 @@ double Eq::averageDb(const bool* on, const int* ty, const int* ch, const dsp::Bi
     for (int i = 0; i < N; ++i) {
         const double f = 20.0 * std::pow(1000.0, (i + 0.5) / N);
         if (f >= sr * 0.49) continue;
-        const double w = 2.0 * kPi * f / sr;
+        const double w = 2.0 * nota::math::pi<double> * f / sr;
         double m = 0.0;
         for (int b = 0; b < kBands; ++b) {
             if (!on[b] || ch[b] == ChSide || !hasGain(ty[b])) continue;

@@ -5,6 +5,7 @@
 // block-decimated spectrum ring (every 4th sample — scope-only, PCM-transparent).
 
 #include "OperatorSynth.h"
+#include <nota/math/Constants.h>
 #include <vector>
 #include <string>
 #include <memory>
@@ -276,7 +277,7 @@ void OperatorSynth::render(float* out, int32_t frames) {
     bool settledV[kVoices];
     for (int vi = 0; vi < kVoices; ++vi) {
         const double cut = keyTrk > 0.0 ? fbase * std::exp2(keyTrk * (voices_[vi].pitch - 60) / 12.0) : fbase;
-        fgV[vi] = std::tan(kPi * std::clamp(cut, 20.0, sampleRate_ * 0.49) * invSr);
+        fgV[vi] = std::tan(nota::math::pi<double> * std::clamp(cut, 20.0, sampleRate_ * 0.49) * invSr);
         Voice& v = voices_[vi];
         if (v.fgSm < 0.0) {
             v.fgSm = fgV[vi];
@@ -418,7 +419,7 @@ int32_t OperatorSynth::spectrumRead(float* outv, int32_t maxN) const {
             mag[k] = 0.0;
             continue;
         }
-        const double w = 2.0 * kPi * freq / sr;
+        const double w = 2.0 * nota::math::pi<double> * freq / sr;
         const double cw = 2.0 * std::cos(w);
         double s0 = 0.0, s1 = 0.0, s2 = 0.0;
         for (int n = 0; n < kRing; ++n) {
@@ -450,7 +451,7 @@ double OperatorSynth::waveform(int w, double ph) {
         double f = ph - std::floor(ph);
         return f < 0.5 ? 1.0 : -1.0;
     } // square
-    default: return std::sin(kTwoPi * ph); // sine (pitch-defining: stays std::-exact)
+    default: return std::sin(nota::math::tau<double> * ph); // sine (pitch-defining: stays std::-exact)
     }
 }
 

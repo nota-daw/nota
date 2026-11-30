@@ -21,7 +21,60 @@
 
 namespace nota::devices {
 
+// Prepared on the message thread; process and invalidation never allocate.
+// Match the engine's existing compensation limit (65535 samples).
+class RackCompensation {
+  public:
+    static constexpr int kCapacity = 65536;
+    RackCompensation() : ring_(kCapacity * 2, 0.0f) {}
+    void invalidate() { valid_ = 0; }
+    void process(float* buf, int frames, int delay) {
+        delay = std::clamp(delay, 0, kCapacity - 1);
+        if (delay != delay_) {
+            delay_ = delay;
+            valid_ = 0;
+        }
+        if (delay == 0) return;
+        for (int i = 0; i < frames; ++i) {
+            const float l = buf[i * 2], r = buf[i * 2 + 1];
+            int read = pos_ - delay;
+            if (read < 0) read += kCapacity;
+            const auto readIndex = static_cast<size_t>(read * 2);
+            const auto writeIndex = static_cast<size_t>(pos_ * 2);
+            buf[i * 2] = valid_ >= delay ? ring_[readIndex] : 0.0f;
+            buf[i * 2 + 1] = valid_ >= delay ? ring_[readIndex + 1] : 0.0f;
+            ring_[writeIndex] = l;
+            ring_[writeIndex + 1] = r;
+            pos_ = (pos_ + 1) % kCapacity;
+            if (valid_ < kCapacity) ++valid_;
+        }
+    }
+
+  private:
+    std::vector<float> ring_;
+    int pos_ = 0, valid_ = 0, delay_ = 0;
+};
+
 namespace {
+
+int chainLatency(const RackCore::RackChain& chain) {
+    int latency = 0;
+    for (const auto& device : chain.devices)
+        if (device && !device->bypassed()) latency += std::max(0, device->latencySamples());
+    return latency;
+}
+
+int rackLatency(const RackCore::RackState& state, bool series, bool anySolo) {
+    int wetLatency = 0;
+    for (const auto& chain : state.chains) {
+        if (series && (chain.ctl->mute.load(std::memory_order_relaxed) ||
+                          (anySolo && !chain.ctl->solo.load(std::memory_order_relaxed))))
+            continue;
+        const int latency = chainLatency(chain);
+        wetLatency = series ? wetLatency + latency : std::max(wetLatency, latency);
+    }
+    return wetLatency;
+}
 
 inline float computeChainSelector(const float* buf, int32_t frames, float manualSel, bool follow) noexcept {
     if (!follow) return manualSel;
@@ -43,6 +96,17 @@ inline void chainStereoGains(const RackCore::RackChain& c, float& lg, float& rg)
 } // namespace
 
 RackDevice::~RackDevice() = default;
+
+void RackDevice::prepareRackState(RackState& state) {
+    if (!state.hasChildren) {
+        state.dryCompensation.reset();
+        for (auto& chain : state.chains) chain.compensation.reset();
+        return;
+    }
+    if (!state.dryCompensation) state.dryCompensation = std::make_shared<RackCompensation>();
+    for (auto& chain : state.chains)
+        if (!chain.compensation) chain.compensation = std::make_shared<RackCompensation>();
+}
 
 void RackDevice::process(float* buf, int32_t frames) {
     const auto done = renderScope();
@@ -126,6 +190,9 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
             break;
         }
 
+    const int wetLatency = st.hasChildren && pdc_.load(std::memory_order_relaxed)
+        ? rackLatency(st, mode == 1, anySolo) : 0;
+
     // Select-mode selector position: manual, or driven by the input level.
     const float sel = computeChainSelector(input, frames, chainSelect_.load(std::memory_order_relaxed),
         mode == 2 && selFollow_.load(std::memory_order_relaxed));
@@ -135,6 +202,7 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
         // Series: one running buffer flows through each chain in order.
         std::memcpy(acc, input, sizeof(float) * static_cast<size_t>(frames) * 2);
         for (auto& c : st.chains) {
+            if (c.compensation) c.compensation->invalidate();
             const bool solo = c.ctl->solo.load(std::memory_order_relaxed);
             const bool mute = c.ctl->mute.load(std::memory_order_relaxed);
             if (mute || (anySolo && !solo)) {
@@ -167,7 +235,8 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
             }
             return true;
         };
-        auto mixChainBuffer = [&](RackChain& c, const float* __restrict src, float lg, float rg) {
+        auto mixChainBuffer = [&](RackChain& c, float* __restrict src, float lg, float rg) {
+            if (c.compensation) c.compensation->process(src, frames, wetLatency > 0 ? wetLatency - chainLatency(c) : 0);
             float peak = 0.0f;
             for (int32_t i = 0; i < frames; ++i) {
                 const float l = src[i * 2] * lg, r = src[i * 2 + 1] * rg;
@@ -188,6 +257,7 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
         if (st.chains.size() < 3) {
             for (auto& c : st.chains) {
                 if (!chainSelected(c)) {
+                    if (c.compensation) c.compensation->invalidate();
                     c.ctl->meter.store(0.0f, std::memory_order_relaxed);
                     continue;
                 }
@@ -209,6 +279,7 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
 
             for (auto& c : st.chains) {
                 if (!chainSelected(c)) {
+                    if (c.compensation) c.compensation->invalidate();
                     c.ctl->meter.store(0.0f, std::memory_order_relaxed);
                     continue;
                 }
@@ -254,23 +325,20 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
         }
     }
 
-    // Rack output stage: dry/wet mix against the input, then rack gain.
+    // Rack output stage: align dry with the wet paths before mixing.
+    if (st.dryCompensation) st.dryCompensation->process(input, frames, wetLatency);
     const float wet = dw, dry = 1.0f - dw;
     for (int32_t i = 0; i < frames * 2; ++i) buf[i] = (input[i] * dry + acc[i] * wet) * gain;
 }
 
 int32_t RackDevice::latencySamples() const {
     if (!pdc_.load(std::memory_order_relaxed)) return 0;
-    if (mode_.load(std::memory_order_relaxed) == 1) {
-        RackState* st = live();
-        if (!st) return 0;
-        int32_t lat = 0;
-        for (auto& c : st->chains)
-            for (auto& d : c.devices)
-                if (d) lat += d->latencySamples();
-        return lat;
-    }
-    return maxChainLatency();
+    const RackState* st = live();
+    if (!st || !st->hasChildren) return 0;
+    const bool series = mode_.load(std::memory_order_relaxed) == 1;
+    const bool anySolo = series && std::any_of(st->chains.begin(), st->chains.end(),
+                                       [](const RackChain& c) { return c.ctl->solo.load(std::memory_order_relaxed); });
+    return rackLatency(*st, series, anySolo);
 }
 
 std::shared_ptr<Device> RackDevice::clone() const {

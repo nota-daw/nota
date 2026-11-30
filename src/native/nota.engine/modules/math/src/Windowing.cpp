@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <numbers>
+#include <nota/math/Constants.h>
 
 namespace nota::math {
 
@@ -17,9 +17,8 @@ void Windowing::fillHann(float* dst, int32_t count, bool periodic) noexcept {
         return;
     }
     const double denom = static_cast<double>(periodic ? count : count - 1);
-    const double twoPi = 2.0 * std::numbers::pi;
     for (int32_t i = 0; i < count; ++i) {
-        const double phase = twoPi * static_cast<double>(i) / denom;
+        const double phase = tau<double> * static_cast<double>(i) / denom;
         dst[i] = static_cast<float>(0.5 * (1.0 - std::cos(phase)));
     }
 }
@@ -31,9 +30,8 @@ void Windowing::fillBlackman(float* dst, int32_t count, bool periodic) noexcept 
         return;
     }
     const double denom = static_cast<double>(periodic ? count : count - 1);
-    const double twoPi = 2.0 * std::numbers::pi;
     for (int32_t i = 0; i < count; ++i) {
-        const double p = twoPi * static_cast<double>(i) / denom;
+        const double p = tau<double> * static_cast<double>(i) / denom;
         dst[i] = static_cast<float>(0.42 - 0.5 * std::cos(p) + 0.08 * std::cos(2.0 * p));
     }
 }
@@ -74,13 +72,13 @@ void Windowing::fillKaiserSinc(float* dst, int32_t taps, double cutoffRatio, dou
     }
     const double mid = 0.5 * static_cast<double>(taps - 1);
     const double invI0 = 1.0 / besselI0(beta);
-    const double pi = std::numbers::pi;
     double sum = 0.0;
     for (int32_t i = 0; i < taps; ++i) {
         const double x = static_cast<double>(i) - mid;
         const double norm = x / mid;
         const double win = besselI0(beta * std::sqrt(std::max(0.0, 1.0 - norm * norm))) * invI0;
-        const double sinc = (std::abs(x) < 1.0e-12) ? cutoffRatio : std::sin(pi * cutoffRatio * x) / (pi * x);
+        const double sinc =
+            (std::abs(x) < 1.0e-12) ? cutoffRatio : std::sin(pi<double> * cutoffRatio * x) / (pi<double> * x);
         const double v = sinc * win;
         dst[i] = static_cast<float>(v);
         sum += v;

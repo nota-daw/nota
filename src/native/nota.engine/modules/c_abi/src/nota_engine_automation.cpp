@@ -246,8 +246,8 @@ NotaResult nota_tempo_mapping_preview(
     return NOTA_OK;
 }
 NotaResult nota_tempo_mapping_finish(NotaEngine* e, uint64_t handle, int32_t commit) {
-    return e && nota::c_abi::eng(e).transport().finishTempoMapping(handle, commit != 0)
-        ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+    return e && nota::c_abi::eng(e).transport().finishTempoMapping(handle, commit != 0) ? NOTA_OK
+                                                                                        : NOTA_ERR_INVALID_ARG;
 }
 double nota_tempo_mapping_convert(const NotaEngine* e, uint64_t handle, double value, int32_t toBeat) {
     return e ? nota::c_abi::ceng(e).transport().convertTempoMapping(handle, value, toBeat != 0)

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
+#include <nota/math/Constants.h>
 
 #include "nota/media/AudioFile.h"
 
@@ -24,7 +25,6 @@ namespace nota::dsp {
 namespace {
 
 using Cx = std::complex<double>;
-constexpr double kTwoPi = 6.283185307179586;
 constexpr double kSilentPeak = 0.001;
 constexpr int32_t kSeam = 32;
 
@@ -77,7 +77,7 @@ void fftPow2(std::vector<Cx>& a, bool inverse) {
         if (i < j) std::swap(a[i], a[j]);
     }
     for (std::size_t len = 2; len <= n; len <<= 1u) {
-        const double ang = (inverse ? kTwoPi : -kTwoPi) / static_cast<double>(len);
+        const double ang = (inverse ? nota::math::tau<double> : -nota::math::tau<double>) / static_cast<double>(len);
         const Cx wlen(std::cos(ang), std::sin(ang));
         const std::size_t half = len >> 1u;
         for (std::size_t i = 0; i < n; i += len) {
@@ -105,7 +105,8 @@ void spectrum(const float* x, int32_t n, int32_t k, std::vector<Cx>& out) {
     for (int32_t b = 0; b < k; ++b) {
         Cx acc{};
         for (int32_t i = 0; i < n; ++i) {
-            const double ph = -kTwoPi * static_cast<double>(b) * static_cast<double>(i) / static_cast<double>(n);
+            const double ph =
+                -nota::math::tau<double> * static_cast<double>(b) * static_cast<double>(i) / static_cast<double>(n);
             acc += static_cast<double>(x[i]) * Cx(std::cos(ph), std::sin(ph));
         }
         out[static_cast<std::size_t>(b)] = acc;
@@ -236,7 +237,8 @@ int32_t WavetableAsset::buildFromMono(const float* mono, int64_t n, int32_t decl
             for (int32_t i = 0; i < kSeam; ++i) {
                 const int64_t src = best + kSize + i;
                 if (src >= n) break;
-                const double w = (static_cast<double>(i) + 0.5) / static_cast<double>(kSeam) * (kTwoPi / 4.0);
+                const double w =
+                    (static_cast<double>(i) + 0.5) / static_cast<double>(kSeam) * (nota::math::tau<double> / 4.0);
                 dst[i] = static_cast<float>(
                     static_cast<double>(dst[i]) * std::sin(w) + static_cast<double>(mono[src]) * std::cos(w));
             }

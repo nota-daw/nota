@@ -195,9 +195,8 @@ See [`README.md`](README.md) for prerequisites and per-platform build commands, 
 [`BUILD.md`](BUILD.md) for details. In short:
 
 ```bash
-scripts/build.sh          # macOS   — native + managed + smoke test
+./scripts/build.sh         # macOS or Linux — native + managed + smoke test
 pwsh scripts/build-win.ps1  # Windows (Developer PowerShell for VS 2022)
-scripts/build-linux.sh    # Linux
 dotnet run --project src/managed/Nota.App
 ```
 

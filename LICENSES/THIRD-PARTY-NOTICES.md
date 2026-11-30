@@ -154,3 +154,12 @@ SOFTWARE.
 
 
 Additional source notice: Copyright (c) 2020 Hayati Ayguen.
+
+## Xaymar vst2sdk
+Clean-room VST 2.x interface header (`v0.4.0`). Copyright © Xaymar.
+Licensed under the **BSD 3-Clause License**. Used privately by the native VST2 scan
+and host backends; no Steinberg VST2 SDK headers are used or redistributed.
+<https://github.com/Xaymar/vst2sdk>
+
+"VST" is a registered trademark of Steinberg Media Technologies GmbH; Nota uses the
+term solely as the format identifier/label for plug-in compatibility.

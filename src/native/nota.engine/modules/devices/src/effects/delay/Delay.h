@@ -9,6 +9,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include <nota/math/Constants.h>
 #include "nota/dsp/primitives/LevelHistory.h"
 #include "nota/dsp/primitives/DelayLine.h"
 
@@ -105,7 +106,6 @@ class Delay : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
-    static constexpr double kTwoPi = 6.283185307179586;
     static constexpr uint64_t kIdleSamples = 16384; // hangover before sleep
 
     // A Schroeder allpass: lossless, so a frozen loop neither grows nor decays.
@@ -136,7 +136,7 @@ class Delay : public Device {
     static float dryGain(float v) { return 2.0f * v * v; }
     static float decayPeak(float held, float now) { return now > held ? now : held * 0.82f; }
     float onePole(double hz) const {
-        return static_cast<float>(1.0 - std::exp(-kTwoPi * std::clamp(hz, 5.0, sr_ * 0.45) / sr_));
+        return static_cast<float>(1.0 - std::exp(-nota::math::tau<double> * std::clamp(hz, 5.0, sr_ * 0.45) / sr_));
     }
 
     int divIndex(int p) const {

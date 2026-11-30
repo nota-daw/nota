@@ -41,7 +41,6 @@ engine embeddable and the UI replaceable.
 | `src/managed/Nota.Presentation` | View-models. |
 | `src/managed/Nota.App` | Avalonia views, windows, device cards, input handling. Composition root. |
 | `src/managed/Nota.Mcp` | MCP server so an AI agent can drive the app. Off unless enabled in Preferences. |
-| `src/native/nota.engine/include/nota` | The public C ABI header — the managed interop contract (`nota_engine.h`). |
 | `src/native/nota.engine/modules/core` | Process-wide non-DSP runtime support (config file I/O, data directory resolution, editor key forwarding queue) (`nota_core`). |
 | `src/native/nota.engine/modules/math` | SIMD vector ops, FastMath, complex/FFT, windowing (`nota_math`). |
 | `src/native/nota.engine/modules/media` | Sample buffers, streaming playback, tempo/warp, codecs (`FLAC`, `LAME`), import (`nota_media`). |
@@ -51,7 +50,7 @@ engine embeddable and the UI replaceable.
 | `src/native/nota.engine/modules/pluginhost` | JUCE-based VST3/AU hosting, play-head, editor windows, plugin device adapters (`nota_pluginhost`). |
 | `src/native/nota.engine/modules/io` | Audio, MIDI, MPE, ASIO session, and gamepad hardware drivers (`nota_io`). |
 | `src/native/nota.engine/modules/engine` | Engine graph/transport/render/mixer/session/recording domain services + OOP C++20 API (`nota_engine_core`). |
-| `src/native/nota.engine/modules/c_abi` | Optional thin `nota_*` C ABI wrapper delegating to `nota_engine_core` (`nota_engine`). |
+| `src/native/nota.engine/modules/c_abi` | Optional `nota_*` C ABI wrapper (`nota_engine`) and its public interop header (`include/nota/nota_engine.h`). |
 | `src/native/nota.engine/vendor` | Vendored third-party sources (see `LICENSES/third-party.md`). |
 | `tests/Nota.SmokeTest` | End-to-end smoke test driven through the C ABI. |
 | `scripts` | Per-platform build and packaging scripts. |
@@ -76,16 +75,14 @@ engine internals.
 
 ## The C ABI boundary
 
-`src/native/nota.engine/include/nota/nota_engine.h` is the entire contract. The managed
+`src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` is the entire contract. The managed
 side reaches it only through `Nota.Infrastructure/Interop`. The ABI is sliced across
 several translation units by concern: `nota_engine_core.cpp`, `_audio`, `_track`,
 `_device`, `_rack`, `_session`, `_automation`, `_modulation`.
 
-Symbol export is deliberately tight. On macOS and Linux only the `nota_*` C ABI is
-exported (via `nota_exports.map` / `nota_exports.txt`). This is not cosmetic: with JUCE's
-weak symbols visible, the dynamic loader can coalesce our JUCE against a hosted plugin's
-own JUCE, so the plugin allocates with its JUCE and frees with ours — a heap corruption
-that crashes when a plugin builds its editor.
+CMake generates the linker filters that expose the `nota_*` C ABI on macOS and Linux.
+Restricting exports keeps the dynamic loader from coalescing visible weak symbols with
+those in hosted plugins, which can cause heap corruption when a plugin opens its editor.
 
 ## Audio engine
 

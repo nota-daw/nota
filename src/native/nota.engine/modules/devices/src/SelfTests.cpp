@@ -4,6 +4,7 @@
 // SelfTests — runtime verification helpers for built-in effects, SIMD math & ring-buffer wrapping.
 
 #include "nota/devices/Register.h"
+#include <nota/math/Constants.h>
 
 #include "effects/compressor/Compressor.h"
 #include "effects/delay/Delay.h"
@@ -35,12 +36,11 @@ bool reverbCombWrapSelfTest() {
 bool runBuiltinFxSelfTest() {
     constexpr int N = 2048;
     constexpr double sr = 44100.0;
-    constexpr double kPi = 3.14159265358979323846;
 
     auto sine = [&](std::vector<float>& b, double f) {
         b.assign(static_cast<size_t>(N) * 2u, 0.0f);
         for (int i = 0; i < N; ++i) {
-            const float s = 0.3f * static_cast<float>(std::sin(2.0 * kPi * f * i / sr));
+            const float s = 0.3f * static_cast<float>(std::sin(2.0 * nota::math::pi<double> * f * i / sr));
             b[static_cast<size_t>(i) * 2u] = s;
             b[static_cast<size_t>(i) * 2u + 1u] = s;
         }
@@ -122,7 +122,7 @@ bool runBuiltinFxSelfTest() {
 
     const double aliasHz = sr - 3.0 * (0.3 * sr);
     auto goertzel = [&](const std::vector<float>& b, double f) {
-        const double w = 2.0 * kPi * f / sr;
+        const double w = 2.0 * nota::math::pi<double> * f / sr;
         const double cw = std::cos(w);
         const double coef = 2.0 * cw;
         const double sw = std::sin(w);
@@ -251,7 +251,7 @@ bool runBuiltinFxSelfTest() {
         cfgBand(2, 1.0f, Eq::Bell, 1200.0f, 5.5f, 1.4f, 0);
         cfgBand(3, 1.0f, Eq::Notch, 3500.0f, 0.0f, 3.0f, 0);
         cfgBand(4, 1.0f, Eq::HighShelf, 7500.0f, 2.5f, 0.7f, 0);
-        cfgBand(5, 1.0f, Eq::HighCut, 14000.0f, 0.0f, 0.707f, 1);
+        cfgBand(5, 1.0f, Eq::HighCut, 14000.0f, 0.0f, nota::math::rounded::invSqrt2To3Places<float>, 1);
         cfgBand(6, 0.0f, Eq::Bell, 800.0f, 0.0f, 0.7f, 0);
         cfgBand(7, 0.0f, Eq::Bell, 5000.0f, 0.0f, 0.7f, 0);
 
@@ -262,7 +262,7 @@ bool runBuiltinFxSelfTest() {
             if ((ty == Eq::LowCut || ty == Eq::HighCut) && slope > 0) {
                 double bq[4];
                 const int n = dsp::BiquadCascade::butterworthQs(bq, slope);
-                const double res = q0 / 0.70710678;
+                const double res = q0 / nota::math::rounded::invSqrt2To8Places;
                 for (int k = 0; k < n; ++k) {
                     const double qk = std::clamp(k == n - 1 ? bq[k] * res : bq[k], 0.1, 40.0);
                     dsp::BiquadSection s;
@@ -290,17 +290,19 @@ bool runBuiltinFxSelfTest() {
         pushBandRef(Eq::Bell, 1200.0, 5.5, 1.4, 0);
         pushBandRef(Eq::Notch, 3500.0, 0.0, 3.0, 0);
         pushBandRef(Eq::HighShelf, 7500.0, 2.5, 0.7, 0);
-        pushBandRef(Eq::HighCut, 14000.0, 0.0, 0.707, 1);
+        pushBandRef(Eq::HighCut, 14000.0, 0.0, nota::math::rounded::invSqrt2To3Places<double>, 1);
 
         double maxDiff = 0.0;
         for (int blk = 0; blk < 4; ++blk) {
             std::vector<float> test(512u * 2u), ref(512u * 2u);
             for (int i = 0; i < 512; ++i) {
                 const int idx = blk * 512 + i;
-                const float sl = 0.25f * static_cast<float>(std::sin(2.0 * kPi * 1100.0 * idx / sr)) +
-                                 0.15f * static_cast<float>(std::sin(2.0 * kPi * 240.0 * idx / sr));
-                const float rr = 0.20f * static_cast<float>(std::cos(2.0 * kPi * 6000.0 * idx / sr)) +
-                                 0.10f * static_cast<float>(std::sin(2.0 * kPi * 3500.0 * idx / sr));
+                const float sl =
+                    0.25f * static_cast<float>(std::sin(2.0 * nota::math::pi<double> * 1100.0 * idx / sr)) +
+                    0.15f * static_cast<float>(std::sin(2.0 * nota::math::pi<double> * 240.0 * idx / sr));
+                const float rr =
+                    0.20f * static_cast<float>(std::cos(2.0 * nota::math::pi<double> * 6000.0 * idx / sr)) +
+                    0.10f * static_cast<float>(std::sin(2.0 * nota::math::pi<double> * 3500.0 * idx / sr));
                 test[static_cast<size_t>(i) * 2u] = sl;
                 test[static_cast<size_t>(i) * 2u + 1u] = rr;
                 double l = sl;

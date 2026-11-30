@@ -251,10 +251,13 @@ int32_t Engine::Device::getState(uint8_t* out, int32_t cap) const {
     return p->runtime.devices().deviceGetState(trackId_, idx, out, cap);
 }
 int32_t Engine::Device::pluginGetState(uint8_t* out, int32_t cap) const {
+    return pluginGetState(out, cap, true);
+}
+int32_t Engine::Device::pluginGetState(uint8_t* out, int32_t cap, bool includeEditorPreviews) const {
     std::shared_ptr<Engine::Impl> p;
     int32_t idx = -1;
     if (!resolve(p, idx) || family_ == engine::DeviceFamily::MidiEffect) return 0;
-    return p->runtime.devices().getPluginState(trackId_, idx, out, cap);
+    return p->runtime.devices().getPluginState(trackId_, idx, out, cap, includeEditorPreviews);
 }
 std::vector<uint8_t> Engine::Device::midiGetState() const {
     std::shared_ptr<Engine::Impl> p;

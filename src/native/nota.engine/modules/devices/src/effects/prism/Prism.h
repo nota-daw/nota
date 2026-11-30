@@ -19,9 +19,6 @@ namespace nota {
 
 namespace prism {
 
-constexpr double kPi = 3.14159265358979323846;
-constexpr float kSqrt2 = 1.41421356f;
-
 // Butterworth-Q TPT coefficients (Cytomic form, k = √2).
 struct XCoe {
     float a1 = 1, a2 = 0, a3 = 0;

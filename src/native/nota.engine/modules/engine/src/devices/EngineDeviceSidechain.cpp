@@ -353,15 +353,19 @@ bool DeviceOps::setTrackEditorPreview(int32_t trackId, int32_t deviceIndex, Edit
     return true;
 }
 
-int32_t DeviceOps::getPluginState(int32_t trackId, int32_t deviceIndex, uint8_t* out, int32_t cap) const {
+int32_t DeviceOps::getPluginState(
+    int32_t trackId, int32_t deviceIndex, uint8_t* out, int32_t cap, bool includeEditorPreviews) const {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return 0;
     std::vector<uint8_t> v;
-    if (deviceIndex < 0) {
-        if (t->instrument) v = t->instrument->getState();
-    } else if (deviceIndex < static_cast<int32_t>(t->devices.size())) {
-        if (t->devices[static_cast<size_t>(deviceIndex)]) v = t->devices[static_cast<size_t>(deviceIndex)]->getState();
-    }
+    auto captureState = [includeEditorPreviews](const auto& device) {
+        if (!device) return std::vector<uint8_t>{};
+        const auto* rack = includeEditorPreviews ? nullptr : device->asRack();
+        return rack ? rack->serialize(false) : device->getState();
+    };
+    if (deviceIndex < 0) v = captureState(t->instrument);
+    else if (deviceIndex < static_cast<int32_t>(t->devices.size()))
+        v = captureState(t->devices[static_cast<size_t>(deviceIndex)]);
     if (out && cap >= static_cast<int32_t>(v.size())) std::copy(v.begin(), v.end(), out);
     return static_cast<int32_t>(v.size());
 }

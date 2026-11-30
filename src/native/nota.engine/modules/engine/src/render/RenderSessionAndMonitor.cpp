@@ -4,6 +4,7 @@
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
 #include "core/EngineRuntime.h"
+#include <nota/math/Constants.h>
 #include "session/SessionOps.h"
 #include "model/Track.h"
 #include "model/MidiClip.h"
@@ -457,8 +458,8 @@ void EngineRuntime::renderClick(float* out, float* cue, int32_t i, int clickLen,
         cue[i * 2] += s;
         cue[i * 2 + 1] += s;
     }
-    clickPhase_ += render_detail::kTwoPi * clickFreq_ / sr;
-    if (clickPhase_ >= render_detail::kTwoPi) clickPhase_ -= render_detail::kTwoPi;
+    clickPhase_ += nota::math::tau<double> * clickFreq_ / sr;
+    if (clickPhase_ >= nota::math::tau<double>) clickPhase_ -= nota::math::tau<double>;
     --clickRemaining_;
 }
 
@@ -522,7 +523,7 @@ void EngineRuntime::renderTone(float* out, int32_t numFrames) {
         tonePhase_ = 0.0;
         return;
     }
-    const double inc = render_detail::kTwoPi * static_cast<double>(frequency_) / sr;
+    const double inc = nota::math::tau<double> * static_cast<double>(frequency_) / sr;
     const float step = static_cast<float>(1.0 / (sr * 0.01)); // ~10 ms fade in/out
     for (int32_t i = 0; i < numFrames; ++i) {
         toneLevel_ = target > toneLevel_ ? std::min(target, toneLevel_ + step) : std::max(target, toneLevel_ - step);
@@ -530,7 +531,7 @@ void EngineRuntime::renderTone(float* out, int32_t numFrames) {
         out[i * 2] += s;
         out[i * 2 + 1] += s;
         tonePhase_ += inc;
-        if (tonePhase_ >= render_detail::kTwoPi) tonePhase_ -= render_detail::kTwoPi;
+        if (tonePhase_ >= nota::math::tau<double>) tonePhase_ -= nota::math::tau<double>;
     }
 }
 

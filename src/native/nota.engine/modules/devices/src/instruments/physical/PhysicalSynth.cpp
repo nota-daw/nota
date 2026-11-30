@@ -7,6 +7,7 @@
 // voice and a silent block).
 
 #include "PhysicalSynth.h"
+#include <nota/math/Constants.h>
 #include <vector>
 #include <string>
 #include <memory>
@@ -240,8 +241,8 @@ void PhysicalSynth::render(float* out, int32_t frames) {
     const float relCoef = static_cast<float>(std::exp(-1.0 / (expMap(1.0 - get(NoteOff), 0.006, 4.0) * sampleRate_)));
     const float volume = get(Volume);
     const float pan = (get(Pan) - 0.5f) * 2.0f;
-    const float gl = std::cos((pan + 1.0f) * 0.25f * static_cast<float>(kPi));
-    const float gr = std::sin((pan + 1.0f) * 0.25f * static_cast<float>(kPi));
+    const float gl = std::cos((pan + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>));
+    const float gr = std::sin((pan + 1.0f) * 0.25f * static_cast<float>(nota::math::pi<double>));
     float exAdd[kExprDims];
     gexpr_.offsets(kWheelRange, exAdd);
 
@@ -356,7 +357,7 @@ void PhysicalSynth::render(float* out, int32_t frames) {
 }
 
 void PhysicalSynth::retune(Bank& b, double mul, double ring) const {
-    const double wMax = kPi * 0.98;
+    const double wMax = nota::math::pi<double> * 0.98;
     for (int m = 0; m < kModes; ++m) {
         if (b.amp[m] == 0.0) continue;
         const double w = b.w[m] * mul;
@@ -368,7 +369,7 @@ void PhysicalSynth::retune(Bank& b, double mul, double ring) const {
 }
 
 float PhysicalSynth::svf(double& ic1, double& ic2, double fc, double k, double in, int type) const {
-    const double g = std::tan(kPi * fc / sampleRate_);
+    const double g = std::tan(nota::math::pi<double> * fc / sampleRate_);
     const double a1 = 1.0 / (1.0 + g * (g + k));
     const double v3 = in - ic2;
     const double v1 = a1 * ic1 + a1 * g * v3;
@@ -435,7 +436,8 @@ PhysicalSynth::Mode PhysicalSynth::modeOf(
     md.ratio = std::pow(ratioOf(type, m) * (1.0 + stretch * m), ratioExp);
     md.tau = std::max(0.01, baseDecay * std::pow(matRoll, m));
     // Amplitude: bright tilt × strike-position comb (mode excited ∝ |sin|).
-    md.amp = std::pow(brightRoll, m) * (0.3 + 0.7 * std::fabs(std::sin((m + 1) * kPi * (0.02 + 0.96 * hit))));
+    md.amp = std::pow(brightRoll, m) *
+             (0.3 + 0.7 * std::fabs(std::sin((m + 1) * nota::math::pi<double> * (0.02 + 0.96 * hit))));
     return md;
 }
 
@@ -452,7 +454,7 @@ void PhysicalSynth::buildBank(Bank& b, double f0, int type, float decay, float m
             continue;
         }
         const double R = std::exp(-1.0 / (md.tau * sampleRate_));
-        const double w = kTwoPi * f / sampleRate_;
+        const double w = nota::math::tau<double> * f / sampleRate_;
         b.a1[m] = 2.0 * R * std::cos(w);
         b.a2[m] = R * R;
         // The sin(w) input gain normalises the resonator so its struck peak ≈ amp,

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "effects/color/Color.h"
+#include <nota/math/Constants.h>
 #include "ColorHelpers.h"
 #include <utility>
 #include <cstdlib>
@@ -26,9 +27,10 @@ void Color::setSampleRate(double sr, int32_t) {
         config.bins = config.size / 2;
         config.fft.resize(config.size);
         for (int i = 0; i < config.size; ++i)
-            config.window[static_cast<size_t>(i)] = float(std::sqrt(.5 - .5 * std::cos(tau * i / config.size)));
+            config.window[static_cast<size_t>(i)] =
+                float(std::sqrt(.5 - .5 * std::cos(nota::math::tau<double> * i / config.size)));
         for (int k = 0; k < config.bins; ++k)
-            config.phaseAdvance[static_cast<size_t>(k)] = tau * k * config.hop / config.size;
+            config.phaseAdvance[static_cast<size_t>(k)] = nota::math::tau<double> * k * config.hop / config.size;
         config.onsetPole = static_cast<float>(std::pow(pole(10), config.hop));
         config.gateOpen = float(1 - std::exp(-config.hop / (.005 * sr_)));
         config.gateClose = float(1 - std::exp(-config.hop / (.050 * sr_)));

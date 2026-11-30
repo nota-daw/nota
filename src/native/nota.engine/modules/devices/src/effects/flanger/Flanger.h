@@ -159,7 +159,6 @@ class Flanger : public Device {
 
   private:
     static double combMagSigned(double dry, double wet, double fb, double c, double s);
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr int kBuf = 16384; // ≥ 15.4 ms at 768 kHz
     static constexpr int kMask = kBuf - 1;
     static constexpr uint64_t kIdleSamples = 16384; // hangover before sleep

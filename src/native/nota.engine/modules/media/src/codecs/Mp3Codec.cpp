@@ -134,6 +134,12 @@ class Mp3Encoder final : public IAudioEncoder {
             if (n < 0 ||
                 (n > 0 && std::fwrite(mp3Buf_.data(), 1, static_cast<size_t>(n), file_) != static_cast<size_t>(n)))
                 ok = false;
+            if (ok) {
+                const size_t tagSize = lame_get_lametag_frame(gfp_, mp3Buf_.data(), mp3Buf_.size());
+                ok = tagSize <= mp3Buf_.size() &&
+                     (tagSize == 0 || (std::fseek(file_, 0, SEEK_SET) == 0 &&
+                                          std::fwrite(mp3Buf_.data(), 1, tagSize, file_) == tagSize));
+            }
         }
         if (file_) {
             if (std::fclose(file_) != 0 && ok) ok = false;

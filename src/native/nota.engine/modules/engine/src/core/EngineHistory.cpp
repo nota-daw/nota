@@ -4,6 +4,7 @@
 // EngineRuntime — lifecycle, audio/MIDI device config, preview, tone/transport setters, immutable-graph publish/clone/undo/reset, post-fader meters. Definitions of the rest of the class live in the sibling Engine_*.cpp slices.
 
 #include "core/EnginePrelude.h"
+#include <nota/math/Constants.h>
 #include "core/EngineRuntime.h"
 #include "recording/RecordingOps.h"
 #include "model/Track.h"
@@ -298,7 +299,7 @@ StereoMeasure deriveStereo(int32_t id, float eL, float eR, float eLR) {
     const double l = std::max(0.0f, eL), r = std::max(0.0f, eR), sum = l + r;
     if (sum > 1e-20) m.levelDb = static_cast<float>(10.0 * std::log10(sum * 0.5));
     if (sum > 1e-20)
-        m.balance = static_cast<float>(std::atan2(std::sqrt(r), std::sqrt(l)) * (4.0 / 3.14159265358979323846) - 1.0);
+        m.balance = static_cast<float>(std::atan2(std::sqrt(r), std::sqrt(l)) * (4.0 / nota::math::pi<double>)-1.0);
     if (l > 1e-12 && r > 1e-12) m.correlation = static_cast<float>(std::clamp(eLR / std::sqrt(l * r), -1.0, 1.0));
     m.width = std::clamp(1.0f - m.correlation, 0.0f, 1.0f);
     return m;
@@ -444,17 +445,19 @@ void EngineRuntime::deriveTempoMap(Graph& g) const {
     for (auto& t : g.tracks) {
         if (!shared(t)) { // this edit's own clone: its placement stands, except retained audio time anchors
             for (auto& clip : t->clips.write())
-                if (clip.retainedTiming) clip.retainedStartBeat = clip.startBeat = toBeat(clip.retainedTiming->startSeconds);
+                if (clip.retainedTiming)
+                    clip.retainedStartBeat = clip.startBeat = toBeat(clip.retainedTiming->startSeconds);
             for (auto& take : t->takes.write()) take.tempoMap = g.tempoMap;
             continue;
         }
-        if (t->takes.empty() &&
-            std::none_of(t->clips.begin(), t->clips.end(), [](const auto& c) { return !c.warpEnabled || c.retainedTiming; }))
+        if (t->takes.empty() && std::none_of(t->clips.begin(), t->clips.end(),
+                                    [](const auto& c) { return !c.warpEnabled || c.retainedTiming; }))
             continue;
         t = cloneTrack(*t);
         for (auto& c : t->clips.write()) {
             if (c.retainedTiming) c.retainedStartBeat = c.startBeat = toBeat(c.retainedTiming->startSeconds);
-            else if (!c.warpEnabled) c.startBeat = toBeat(beatToSeconds(c.startBeat));
+            else if (!c.warpEnabled)
+                c.startBeat = toBeat(beatToSeconds(c.startBeat));
         }
         for (auto& take : t->takes.write()) {
             take.originBeat = toBeat(beatToSeconds(take.originBeat));
