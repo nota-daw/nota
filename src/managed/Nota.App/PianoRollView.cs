@@ -1578,6 +1578,26 @@ public sealed partial class PianoRollView : UserControl
     internal bool WheelVelocity(int hit, double notches)
     {
         if (hit < 0 || hit >= _notes.Count || IsLocked(hit) || !VelocityWheel.Enabled(VelocityWheelMultiplier)) return false;
+        if (HasPendingDraw)
+        {
+            // A draw commit can reload the roll, reorder notes and change the clip origin.
+            var clip = _set.Clips[_owner[hit]];
+            var note = _notes[hit];
+            double start = _set.Origin + note.StartBeat;
+            FlushPendingDraw();
+            hit = -1;
+            for (int i = _notes.Count - 1; i >= 0; i--)
+            {
+                var owner = _set.Clips[_owner[i]];
+                if (owner.TrackId != clip.TrackId || owner.ClipIndex != clip.ClipIndex || IsLocked(i)) continue;
+                var candidate = _notes[i];
+                if (candidate.Pitch != note.Pitch || Math.Abs(_set.Origin + candidate.StartBeat - start) >= 1e-9 ||
+                    Math.Abs(candidate.LengthBeats - note.LengthBeats) >= 1e-9) continue;
+                hit = i;
+                break;
+            }
+            if (hit < 0) return true;
+        }
         ApplyVelocityWheel(hit, _velWheel.Steps(notches, VelocityWheelReversed, VelocityWheelMultiplier));
         return true;
     }
@@ -1585,6 +1605,7 @@ public sealed partial class PianoRollView : UserControl
     internal void WheelSelectionVelocity(double notches, bool coarse)
     {
         if (_gridControl.IsEditingNotes) return;
+        _gridControl.FlushPendingDraw();
         int hit = _selection.FirstOrDefault(i => i >= 0 && i < _notes.Count && !IsLocked(i), -1);
         if (hit < 0) return;
         int steps = _selectionVelWheel.Steps(notches, reversed: false, multiplier: 1);
