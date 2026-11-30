@@ -468,7 +468,7 @@ int64_t ClipOps::warpBuildPoll() {
                           c->reversed == wj_->reverseSource && warpInputsOf(*c, devSR, devSR) == wj_->cache->inputs
                     : warpInputsOf(*c, spb, devSR) == wj_->cache->inputs);
         if (!valid) wj_->cancel.store(true, std::memory_order_relaxed);
-        if (valid && !wj_->finished.load(std::memory_order_acquire)) return warpBuildRemainingFrames();
+        if (!wj_->finished.load(std::memory_order_acquire)) return std::max<int64_t>(1, warpBuildRemainingFrames());
         if (wj_->thread.joinable()) wj_->thread.join();
         if (valid && !wj_->cancel.load(std::memory_order_relaxed)) {
             auto nt = rt_.cloneTrack(*rt_.findTrackAuthoring(wj_->trackId));
@@ -512,7 +512,7 @@ int64_t ClipOps::warpBuildPoll() {
         j->finished.store(true, std::memory_order_release);
     });
     wj_ = std::move(job);
-    return warpBuildRemainingFrames();
+    return std::max<int64_t>(1, warpBuildRemainingFrames());
 }
 
 // Rebuild every warped clip's offline stretch cache for the given tempo + device rate.

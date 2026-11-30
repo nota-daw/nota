@@ -82,6 +82,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+- **Long MP3 imports finish faster** and background warp builds complete before the import reports success (#1146).
 - **Nota starts on Linux with a saved audio device in GCC 16 builds** (#1143).
 - **Removing a default VST3 scan folder no longer scans it implicitly (#1138)**:
   `JucePluginFormatBackend::discoverCandidates` now scans only the caller-provided active
