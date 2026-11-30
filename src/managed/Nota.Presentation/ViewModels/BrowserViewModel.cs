@@ -60,6 +60,13 @@ public sealed class BrowserItem : INotifyPropertyChanged
     public required string Name { get; init; }
     public required BrowserItemKind Kind { get; init; }
     public int CatalogIndex { get; init; } = -1; // plugins
+    public string PluginId { get; init; } = "";
+    public int ResolvePluginIndex(PluginAvailability? plugins)
+    {
+        if (plugins is null) return CatalogIndex;
+        if (PluginId.Length > 0) return plugins.EnabledIndex(PluginId);
+        return plugins.CanInsert(CatalogIndex) ? CatalogIndex : -1;
+    }
     public int BuiltinKind { get; init; } = -1;   // effects: 0=EQ,1=Compressor,2=Reverb,3=Delay,4=Utility · instruments: 0=Synth,2=Physical,5=Aurora
     public string Sub { get; init; } = "";        // type / manufacturer / folder
     public string Format { get; init; } = "";     // plug-ins: "VST3" / "AU" (Sub carries the vendor)
@@ -172,6 +179,7 @@ public sealed partial class BrowserViewModel : ObservableObject
     private static readonly string[] SampleExts = { ".wav", ".flac", ".mp3" };
 
     private readonly IPluginCatalog _catalog;
+    private readonly PluginAvailability _plugins;
     private readonly IPresetLibrary _presets;
     private readonly IMosaicPacks? _mosaic;
     private readonly IFactoryPresets _factory;
@@ -262,12 +270,15 @@ public sealed partial class BrowserViewModel : ObservableObject
     public BrowserViewModel(IPluginCatalog catalog, IPresetLibrary presets, IFactoryPresets factory,
                             ISettingsService? settings = null, IBrowserLibrary? library = null,
                             IDrumKits? kits = null, ISampleIndex? sampleIndex = null, IMosaicPacks? mosaic = null,
-                            Nota.Application.Browser.IProjectSummaries? projectSummaries = null)
+                            Nota.Application.Browser.IProjectSummaries? projectSummaries = null,
+                            PluginAvailability? plugins = null)
     {
         _projectSummaries = projectSummaries;
         _mosaic = mosaic;
         _index = sampleIndex;
         _catalog = catalog;
+        _plugins = plugins ?? new PluginAvailability(catalog, settings);
+        _plugins.Changed += RefreshPluginDevices;
         _presets = presets;
         _factory = factory;
         _kits = kits;
@@ -334,7 +345,7 @@ public sealed partial class BrowserViewModel : ObservableObject
     public int Scan(string workerPath)
     {
         int n = _catalog.Scan(workerPath);
-        Rebuild();
+        RefreshPluginCatalog();
         return n;
     }
 
@@ -442,21 +453,36 @@ public sealed partial class BrowserViewModel : ObservableObject
                 foreach (var c in d.Children) { c.IsExpanded = false; foreach (var cc in c.Children) cc.IsExpanded = false; }
             }
 
-        int count = _catalog.Count;
-        for (int i = 0; i < count; i++)
+        RebuildPluginRows();
+        RebuildSamples();
+        RebuildProjects();
+        RebuildPresets();
+        DevicesRebuilt?.Invoke();
+    }
+
+    public void RefreshPluginCatalog()
+    {
+        RefreshPluginDevices();
+        PluginCatalogChanged?.Invoke();
+    }
+
+    private void RefreshPluginDevices()
+    {
+        RebuildPluginRows();
+        DevicesRebuilt?.Invoke();
+    }
+
+    private void RebuildPluginRows()
+    {
+        _instrTree.RemoveAll(d => d.Kind == BrowserItemKind.PluginInstrument);
+        _fxTree.RemoveAll(d => d.Kind == BrowserItemKind.PluginEffect);
+        foreach (var plugin in _plugins.Entries())
         {
-            var desc = _catalog.Description(i) ?? "";
-            // "Name | Format | inst|fx | Manufacturer"
-            var parts = desc.Split('|');
-            string name = parts.Length > 0 ? parts[0].Trim() : desc;
-            string fmt = parts.Length > 1 ? parts[1].Trim() : "";
-            string vendor = parts.Length > 3 ? parts[3].Trim() : "";
-            if (vendor == "?") vendor = "";
-            string category = parts.Length > 4 ? parts[4].Trim() : "";   // VST3 sub-categories / AU type
-            bool isInstrument = desc.Contains("| inst |");
+            string fmt = plugin.Format;
+            string vendor = plugin.Vendor;
             var item = new BrowserItem
             {
-                Name = name,
+                Name = plugin.Name,
                 // The row's right-edge tag. Format first: the same plug-in is often installed
                 // in two formats, and those rows are otherwise identical. The vendor follows,
                 // and is what gets trimmed when the panel is narrow.
@@ -464,12 +490,13 @@ public sealed partial class BrowserViewModel : ObservableObject
                     : vendor.Length > 0 ? vendor : fmt,
                 Format = fmt,
                 Vendor = vendor,
-                Category = category,
-                DeviceCategory = DeviceCategories.ForPlugin(isInstrument, category),
-                Kind = isInstrument ? BrowserItemKind.PluginInstrument : BrowserItemKind.PluginEffect,
-                CatalogIndex = i,
+                Category = plugin.Category,
+                DeviceCategory = DeviceCategories.ForPlugin(plugin.IsInstrument, plugin.Category),
+                Kind = plugin.IsInstrument ? BrowserItemKind.PluginInstrument : BrowserItemKind.PluginEffect,
+                CatalogIndex = plugin.Index,
+                PluginId = plugin.Id,
             };
-            (isInstrument ? _instrTree : _fxTree).Add(item);
+            (plugin.IsInstrument ? _instrTree : _fxTree).Add(item);
         }
 
         // A rescan can take away the picked category's last device (an uninstalled plug-in
@@ -478,10 +505,6 @@ public sealed partial class BrowserViewModel : ObservableObject
             if (_categoryFilter[t].Length > 0 && !CategoriesOn(t).Contains(_categoryFilter[t])) _categoryFilter[t] = "";
 
         RebuildDeviceTabs();
-        RebuildSamples();
-        RebuildProjects();
-        RebuildPresets();
-        DevicesRebuilt?.Invoke();
     }
 
     // --- the command palette's view of the library -------------------------------------
@@ -494,8 +517,9 @@ public sealed partial class BrowserViewModel : ObservableObject
     /// <summary>The user's saved presets: category folder → device folder → preset.</summary>
     public IReadOnlyList<BrowserItem> UserPresetTree => _presetTree;
 
-    /// <summary>After <see cref="Rebuild"/> (plug-in rescan, folder change) — the palette re-indexes devices.</summary>
+    /// <summary>When device choices change, the palette re-indexes them.</summary>
     public event Action? DevicesRebuilt;
+    public event Action? PluginCatalogChanged;
     /// <summary>After the user presets were re-listed (saved / deleted / folder change).</summary>
     public event Action? PresetsRebuilt;
 

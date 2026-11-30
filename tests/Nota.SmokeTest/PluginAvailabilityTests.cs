@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+using Nota.Application;
+using Nota.Infrastructure;
+using Nota.Presentation;
+
+namespace Nota.SmokeTest;
+
+internal static class PluginAvailabilityTests
+{
+    public static IEnumerable<(bool ok, string label)> Run()
+    {
+        var catalog = new FakePluginCatalog(
+            "Synth | VST3 | inst | Vendor",
+            "synth | VST2 | inst | VENDOR",
+            "Synth | VST2 | fx | Vendor",
+            "Ambiguous | VST3 | fx | Vendor",
+            "Ambiguous | VST3 | fx | Vendor",
+            "Ambiguous | VST2 | fx | Vendor",
+            "Unknown | VST3 | fx | ?",
+            "Unknown | VST2 | fx | ?",
+            "Synth | VST2 | inst | Another vendor")
+        {
+            Formats = [new("VST2", "VST2", true), new("VST3", "VST3", true)],
+        };
+        var work = Directory.CreateTempSubdirectory("nota-plugin-availability-");
+        try
+        {
+            string path = Path.Combine(work.FullName, "settings.json");
+            File.WriteAllText(path, "{}");
+            var settings = new SettingsService(path);
+            var plugins = new PluginAvailability(catalog, settings);
+            var browser = new BrowserViewModel(catalog, new EmptyPresetLibrary(), new FactoryPresetCatalog(), settings, plugins: plugins);
+            string vst3 = catalog.Id(0)!;
+            string vst2 = catalog.Id(1)!;
+
+            var initial = plugins.ReviewDuplicates();
+            yield return (plugins.Entries().Count() == catalog.Count && initial.Count == 1
+                && initial[0].Disabled.Id == vst2 && initial[0].Preferred.Id == vst3,
+                "plugin availability: old settings enable every entry, review matches exact product not ambiguous candidates");
+
+            var staleChoice = browser.InstrumentTree.Single(e => e.PluginId == vst3);
+            plugins.SetEnabled(vst3, false);
+            yield return (!browser.InstrumentTree.Any(e => e.PluginId == vst3) && staleChoice.ResolvePluginIndex(plugins) < 0
+                && plugins.Entries(includeDisabled: true).Count() == catalog.Count && catalog.IndexOfId(vst3) == 0,
+                "plugin availability: disable refreshes browser and stale choice, retaining settings and restoration lookups");
+            yield return (plugins.ReviewDuplicates().Count == 0 && !plugins.ApplyDuplicates(initial) && plugins.IsEnabled(vst2),
+                "plugin availability: stale proposal cannot disable the only remaining variant");
+
+            plugins.SetEnabled(vst3, true);
+            plugins.SetEnabled(catalog.Id(4)!, false);
+            plugins.MoveFormat(1, 0);
+            var revised = plugins.ReviewDuplicates();
+            yield return (browser.InstrumentTree.Any(e => e.PluginId == vst3) && revised.Count == 1
+                && revised[0].Disabled.Id == vst3 && revised[0].Preferred.Id == vst2 && plugins.IsEnabled(vst3),
+                "plugin availability: change order and preview without changing checkboxes or matching ambiguous formats");
+
+            yield return (plugins.ApplyDuplicates(revised) && !plugins.IsEnabled(vst3) && plugins.IsEnabled(vst2)
+                && !plugins.IsEnabled(catalog.Id(4)!) && plugins.ReviewDuplicates().Count == 0,
+                "plugin availability: confirmation disables only the reviewed lower-ranked entries");
+
+            var restarted = new PluginAvailability(catalog, new SettingsService(path));
+            browser.Scan("unused");
+            yield return (!restarted.IsEnabled(vst3) && restarted.IsEnabled(vst2)
+                && restarted.FormatPriority()[0].Id == "VST2" && !browser.InstrumentTree.Any(e => e.PluginId == vst3),
+                "plugin availability: disabled IDs and format priority survive rescanning and settings reload");
+        }
+        finally { work.Delete(recursive: true); }
+    }
+}
