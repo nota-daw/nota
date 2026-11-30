@@ -877,6 +877,8 @@ public interface IAudioEngine : IDisposable
     /// arrays (down = 1); returns how many (#221).</summary>
     int DrainEditorKeys(int[] tokenChars, byte[] down);
     byte[] GetPluginState(int trackId, int deviceIndex);
+    byte[] GetPluginState(int trackId, int deviceIndex, bool includeEditorPreviews)
+        => GetPluginState(trackId, deviceIndex);
     void SetPluginState(int trackId, int deviceIndex, byte[] data);
     /// <summary>Editor preview (specs/046): the plug-in window's last look as JPEG, kept on the device;
     /// set returns false for an unknown device, serial is 0 when there is none.</summary>
@@ -1203,6 +1205,8 @@ public interface IAudioEngine : IDisposable
     long RackDevChainId(int trackId, int deviceIndex, int chain);
     /// <summary>Loads a sample into a chain's Nota Grain (a Grain preset's source); one undo step.</summary>
     bool RackDevChainGrainSetSample(int trackId, int deviceIndex, int chain, string path, int rootNote = 60);
+    /// <summary>A chain Nota Grain's sample id and root note. False if it isn't Nota Grain.</summary>
+    bool RackDevChainGrainInfo(int trackId, int deviceIndex, int chain, out NotaSamplerInfo info);
     bool RackDevChainDeviceCopy(int trackId, int deviceIndex, int chain, int index);
     bool RackDevChainMidiCopy(int trackId, int deviceIndex, int chain, int index);
     int RackDevChainDevicePaste(int trackId, int deviceIndex, int chain, int atIndex);

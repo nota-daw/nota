@@ -48,7 +48,19 @@ public sealed class PluginStore : IPluginStore
         _installed = LoadInstalled();
     }
 
+    public string PluginsRootDir => _root;
+
     public string PluginsDir { get; }
+
+    public string? PluginsDirFor(string format)
+    {
+        if (string.IsNullOrWhiteSpace(format) || format.IndexOfAny(['/', '\\']) >= 0
+            || format.Contains("..", StringComparison.Ordinal))
+            return null;
+        return string.Equals(format, "VST3", StringComparison.Ordinal)
+            ? PluginsDir
+            : Path.Combine(_root, format);
+    }
 
     private string InstalledPath => Path.Combine(_root, "installed.json");
 

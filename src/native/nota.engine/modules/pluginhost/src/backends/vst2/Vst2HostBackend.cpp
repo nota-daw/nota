@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+#include "backends/vst2/Vst2HostBackend.h"
+
+#include "backends/vst2/Vst2PluginInstance.h"
+#include "nota/core/DynamicModule.h"
+#include "nota/core/Utf8Path.h"
+#include "nota/dsp/PluginContracts.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
+#include "nota/pluginhost/IPluginHostBackend.h"
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+namespace nota::pluginhost::detail {
+namespace {
+
+class Vst2HostBackend final : public IPluginHostBackend {
+  public:
+    dsp::PluginFormatDescriptor descriptor() const override { return dsp::vst2FormatDescriptor(); }
+
+    bool supports(const dsp::PluginDescriptor& plugin) const override {
+        return plugin.format == dsp::PluginFormatKind::Vst2 || plugin.formatName == "VST2" ||
+               plugin.formatName == "VST";
+    }
+
+    bool preloadBinary(const dsp::PluginDescriptor& plugin, std::string& error) const override {
+        if (plugin.fileOrIdentifier.empty()) return true;
+        return core::DynamicModule::preload(
+            plugin.fileOrIdentifier, core::isDirectoryUtf8(plugin.fileOrIdentifier), error);
+    }
+
+    std::unique_ptr<IHostedPluginInstance> createInstance(const dsp::PluginDescriptor& plugin, double sampleRate,
+        int32_t maxBlockSize, std::string* error) const override {
+        return vst2::createVst2PluginInstance(plugin, sampleRate, maxBlockSize, error);
+    }
+};
+
+} // namespace
+
+void registerVst2HostBackend(PluginHostBackendRegistry& registry) {
+    registry.registerBackend(std::make_shared<Vst2HostBackend>());
+}
+
+} // namespace nota::pluginhost::detail

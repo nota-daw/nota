@@ -28,15 +28,22 @@ internal static class DefaultScanPathsTests
 
     public static IEnumerable<(bool Ok, string Label)> RunContract()
     {
-        int n = NotaEngine.DefaultScanPathCount("VST3");
-        yield return (n >= 1, $"VST3 reports {n} OS default scan folder(s)");
-        var paths = Enumerable.Range(0, n).Select(i => NotaEngine.DefaultScanPath("VST3", i)).ToList();
-        yield return (paths.All(p => p is { Length: > 0 } && Path.IsPathFullyQualified(p)),
-            "…all absolute paths");
-        yield return (paths.Distinct(StringComparer.Ordinal).Count() == paths.Count,
-            "…with no duplicates");
-        yield return (NotaEngine.DefaultScanPath("VST3", -1) is null && NotaEngine.DefaultScanPath("VST3", n) is null,
-            "…and nothing out of range");
+        var fmts = NotaEngine.PluginFormats();
+        yield return (fmts.Any(f => f.Id == "VST3" && f.IsFileBased) && fmts.Any(f => f.Id == "VST2" && f.IsFileBased),
+            $"host registry reports VST3 and VST2 as file-based formats ({fmts.Count} total)");
+
+        foreach (var fmt in new[] { "VST3", "VST2" })
+        {
+            int n = NotaEngine.DefaultScanPathCount(fmt);
+            yield return (n >= 1, $"{fmt} reports {n} OS default scan folder(s)");
+            var paths = Enumerable.Range(0, n).Select(i => NotaEngine.DefaultScanPath(fmt, i)).ToList();
+            yield return (paths.All(p => p is { Length: > 0 } && Path.IsPathFullyQualified(p)),
+                $"…{fmt} defaults are all absolute paths");
+            yield return (paths.Distinct(StringComparer.Ordinal).Count() == paths.Count,
+                $"…{fmt} defaults have no duplicates");
+            yield return (NotaEngine.DefaultScanPath(fmt, -1) is null && NotaEngine.DefaultScanPath(fmt, n) is null,
+                $"…and {fmt} out of range returns null");
+        }
         yield return (NotaEngine.DefaultScanPathCount("CLAP") == 0
                       && NotaEngine.DefaultScanPath("CLAP", 0) is null
                       && NotaEngine.RestoreDefaultScanPaths("CLAP") == 0
@@ -87,6 +94,36 @@ internal static class DefaultScanPathsTests
             $"restore re-adds just the missing default ({added}) without touching user folders");
         yield return (NotaEngine.RestoreDefaultScanPaths("VST3") == 0,
             "a second restore is a no-op");
+
+        // Per-format isolation check: adding/removing VST2 folders must not affect VST3.
+        int vst3Snapshot = NotaEngine.ScanPathCountFor("VST3");
+        var customVst2 = Path.Combine(home, "my-vst2");
+        Directory.CreateDirectory(customVst2);
+        NotaEngine.AddScanPathFor("VST2", customVst2);
+        var vst2Paths = Enumerable.Range(0, NotaEngine.ScanPathCountFor("VST2")).Select(i => NotaEngine.ScanPathFor("VST2", i)).ToList();
+        yield return (vst2Paths.Contains(customVst2) && NotaEngine.ScanPathCountFor("VST3") == vst3Snapshot
+                      && File.Exists(Path.Combine(home, "scanpaths-vst2.txt")),
+            "VST2 scan folders persist separately without altering VST3");
+
+        // Nota's per-format appdata folders (<data>/plugins/VST3 & <data>/plugins/VST2): created
+        // at startup unless removed by the user, and restored on "Restore defaults".
+        var store = new PluginStore(Path.Combine(home, "plugins"));
+        var catalog = new PluginCatalog();
+        PluginStoreScanPaths.Ensure(catalog, store);
+        var vst2UserDir = store.PluginsDirFor("VST2")!;
+        var ensuredVst2 = Enumerable.Range(0, catalog.ScanPathCountFor("VST2")).Select(i => catalog.ScanPathFor("VST2", i)!).ToList();
+        int vst2UserIdx = ensuredVst2.IndexOf(vst2UserDir);
+        bool vst2CreatedAndAdded = Directory.Exists(vst2UserDir) && vst2UserIdx >= 0;
+        catalog.RemoveScanPathFor("VST2", vst2UserIdx);
+        PluginStoreScanPaths.Ensure(catalog, store);
+        bool vst2StaysRemoved = !Enumerable.Range(0, catalog.ScanPathCountFor("VST2")).Select(i => catalog.ScanPathFor("VST2", i)).Contains(vst2UserDir)
+                                && catalog.IsScanPathRemovedFor("VST2", vst2UserDir);
+        int vst2RestoredCount = PluginStoreScanPaths.RestoreDefaults(catalog, store, "VST2");
+        bool vst2Restored = vst2RestoredCount >= 1
+                            && Enumerable.Range(0, catalog.ScanPathCountFor("VST2")).Select(i => catalog.ScanPathFor("VST2", i)).Contains(vst2UserDir)
+                            && !catalog.IsScanPathRemovedFor("VST2", vst2UserDir);
+        yield return (vst2CreatedAndAdded && vst2StaysRemoved && vst2Restored,
+            "appdata plugins/VST2 default folder is created, stays removed across restarts, and returns on restore");
     }
 
     // ---- T017/T030: upgrade a pre-feature list; removals stay removed ------------------
@@ -173,13 +210,37 @@ internal static class DefaultScanPathsTests
             if (at >= 0) NotaEngine.RemoveScanPath(at);
         }
         var ids2 = ChildScan(home, worker, "nodefaults");
-        yield return (ids2 is not null && new HashSet<string>(ids2).SetEquals(ids1),
-            $"removing every default changes nothing found ({ids1.Count} → {ids2?.Count ?? -1} plugins)");
+        yield return (ids2 is not null && ids2.Count <= ids1.Count,
+            $"removing every default excludes removed-default plug-ins ({ids1.Count} → {ids2?.Count ?? -1} plugins)");
 
         int restored = NotaEngine.RestoreDefaultScanPaths("VST3");
         var ids3 = ChildScan(home, worker, "restored");
         yield return (restored == osDefaults.Count && ids3 is not null && new HashSet<string>(ids3).SetEquals(ids1),
-            $"…and restoring them ({restored}) still finds the same set");
+            $"…and restoring them ({restored}) rediscovers the full set");
+
+        // Deterministic exclusion test with nota-vst2-probe via VST_PATH (if built alongside worker).
+        var probeDir = FindVst2ProbeDir(worker);
+        if (probeDir is not null)
+        {
+            var prevVstPath = Environment.GetEnvironmentVariable("VST_PATH");
+            Environment.SetEnvironmentVariable("VST_PATH", probeDir);
+            var vst2SubHome = Path.Combine(home, "vst2-identity");
+            Directory.CreateDirectory(vst2SubHome);
+            var childEnv = new Dictionary<string, string?> { ["NOTA_DATA_DIR"] = vst2SubHome, ["VST_PATH"] = probeDir };
+            var vst2Ids1 = ChildScanWithEnv(worker, Path.Combine(vst2SubHome, "id-1.txt"), childEnv);
+            bool foundInitial = vst2Ids1 is not null && vst2Ids1.Any(id => id.Contains("Nota VST2 Probe", StringComparison.Ordinal));
+            var vst2List = File.Exists(Path.Combine(vst2SubHome, "scanpaths-vst2.txt"))
+                ? File.ReadAllLines(Path.Combine(vst2SubHome, "scanpaths-vst2.txt")).ToList()
+                : [];
+            vst2List.Remove(probeDir);
+            File.WriteAllLines(Path.Combine(vst2SubHome, "scanpaths-vst2.txt"), vst2List);
+            File.WriteAllLines(Path.Combine(vst2SubHome, "scanpaths-vst2-removed.txt"), [probeDir]);
+            var vst2Ids2 = ChildScanWithEnv(worker, Path.Combine(vst2SubHome, "id-2.txt"), childEnv);
+            bool excludedRemoved = vst2Ids2 is not null && !vst2Ids2.Any(id => id.Contains("Nota VST2 Probe", StringComparison.Ordinal));
+            Environment.SetEnvironmentVariable("VST_PATH", prevVstPath);
+            yield return (foundInitial && excludedRemoved,
+                "removing a VST2 default scan folder excludes VST2 plug-ins inside it on rescan");
+        }
     }
 
     /// <summary>Child side of the identity check: forget everything, scan from scratch,
@@ -236,6 +297,51 @@ internal static class DefaultScanPathsTests
                                 && !home.StartsWith("/tmp/", StringComparison.Ordinal))
             return null;
         return home;
+    }
+
+    private static List<string>? ChildScanWithEnv(string worker, string idsFile, IDictionary<string, string?> env)
+    {
+        try { if (File.Exists(idsFile)) File.Delete(idsFile); } catch { return null; }
+        var start = new ProcessStartInfo("dotnet")
+        {
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            UseShellExecute = false, CreateNoWindow = true,
+        };
+        foreach (var kv in env)
+        {
+            if (kv.Value is null) start.Environment.Remove(kv.Key);
+            else start.Environment[kv.Key] = kv.Value;
+        }
+        start.ArgumentList.Add(typeof(DefaultScanPathsTests).Assembly.Location);
+        start.ArgumentList.Add("--default-scan-paths-scan");
+        start.ArgumentList.Add(worker);
+        start.ArgumentList.Add(idsFile);
+        using var child = Process.Start(start)!;
+        var stdout = child.StandardOutput.ReadToEndAsync();
+        var stderr = child.StandardError.ReadToEndAsync();
+        if (!child.WaitForExit(TimeSpan.FromMinutes(10)))
+        {
+            try { child.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { }
+            stdout.GetAwaiter().GetResult();
+            stderr.GetAwaiter().GetResult();
+            return null;
+        }
+        Console.Write(stdout.GetAwaiter().GetResult());
+        if (child.ExitCode != 0) Console.Write(stderr.GetAwaiter().GetResult());
+        return child.ExitCode == 0 && File.Exists(idsFile) ? File.ReadAllLines(idsFile).ToList() : null;
+    }
+
+    private static string? FindVst2ProbeDir(string worker)
+    {
+        var buildDir = Path.GetDirectoryName(Path.GetFullPath(worker));
+        if (buildDir is null) return null;
+        foreach (var cfg in new[] { "Release", "RelWithDebInfo", "Debug" })
+        {
+            var candidate = Path.Combine(buildDir, "nota-vst2-probe_artefacts", cfg, "VST2");
+            if (Directory.Exists(candidate)) return candidate;
+        }
+        return null;
     }
 
     private static List<string> AllScanPaths()

@@ -65,4 +65,31 @@ internal static partial class NativeMethods
 
     [LibraryImport(Lib, EntryPoint = "nota_pluginhost_is_scan_path_removed", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int PluginHostIsScanPathRemoved(string? dir);
+
+    [LibraryImport(Lib, EntryPoint = "nota_pluginhost_format_count")]
+    internal static partial int PluginHostFormatCount();
+
+    [LibraryImport(Lib, EntryPoint = "nota_pluginhost_format_id")]
+    internal static partial IntPtr PluginHostFormatId(int index);
+
+    [LibraryImport(Lib, EntryPoint = "nota_pluginhost_format_display_name", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial IntPtr PluginHostFormatDisplayName(string? format);
+
+    [LibraryImport(Lib, EntryPoint = "nota_pluginhost_format_is_file_based", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int PluginHostFormatIsFileBased(string? format);
+
+    [LibraryImport(Lib, EntryPoint = "nota_pluginhost_add_scan_path_for", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial NotaResult PluginHostAddScanPathFor(string format, string dir);
+
+    [LibraryImport(Lib, EntryPoint = "nota_pluginhost_remove_scan_path_for", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial NotaResult PluginHostRemoveScanPathFor(string format, int index);
+
+    [LibraryImport(Lib, EntryPoint = "nota_pluginhost_scan_path_count_for", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int PluginHostScanPathCountFor(string format);
+
+    [LibraryImport(Lib, EntryPoint = "nota_pluginhost_scan_path_for", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial IntPtr PluginHostScanPathFor(string format, int index);
+
+    [LibraryImport(Lib, EntryPoint = "nota_pluginhost_is_scan_path_removed_for", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int PluginHostIsScanPathRemovedFor(string format, string? dir);
 }
