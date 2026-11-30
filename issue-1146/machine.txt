@@ -1,0 +1,8 @@
+date: 2026-11-30T22:10:17Z
+os: Darwin 27.2.0 arm64
+cpu: Apple M2, 8 threads
+macos: 27.2.1
+runs: 3
+build: last-good=/tmp/nota-1146-last-good/src/native/nota.engine/build
+build: before=/tmp/nota-1146-before/src/native/nota.engine/build
+build: after=/Users/rafal/Projects/daw/nota/src/native/nota.engine/build-release
