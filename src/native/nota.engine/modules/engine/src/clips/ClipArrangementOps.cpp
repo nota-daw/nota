@@ -579,10 +579,10 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         const auto split = clips.begin() + clipIndex;
         std::vector<AudioClip> next;
         next.reserve(clips.size() + 1);
-        for (auto it = clips.begin(); it != split; ++it) next.push_back(*it);
+        next.insert(next.end(), clips.begin(), split);
         next.push_back(std::move(left));
         next.push_back(std::move(right));
-        for (auto it = split + 1; it != clips.end(); ++it) next.push_back(*it);
+        next.insert(next.end(), split + 1, clips.end());
         nt->clips.replace(std::move(next));
     }
     rt_.republishWithTrack(trackId, nt);

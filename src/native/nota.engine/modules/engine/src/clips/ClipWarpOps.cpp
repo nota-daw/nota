@@ -138,7 +138,7 @@ bool reuseWarpCache(AudioClip& c, double spb, double devSR) {
     if (from < in.playStart - eps || to > in.playEnd + eps) return false;
     // The offset is taken from the cache that owns the samples, not added up slice by
     // slice, so repeated splits don't each round and drift off the original audio.
-    std::shared_ptr<const WarpCache> root = old.base ? old.base : c.warpCache;
+    const auto& root = old.base ? old.base : c.warpCache;
     // Both ends are rounded on the owner's frame grid, so neighbouring slices meet exactly.
     const int64_t offset = std::clamp<int64_t>(std::llround((from - root->inputs.playStart) * spb), 0, root->frames);
     const int64_t end = std::clamp<int64_t>(std::llround((to - root->inputs.playStart) * spb), offset, root->frames);
@@ -148,8 +148,10 @@ bool reuseWarpCache(AudioClip& c, double spb, double devSR) {
     slice->frames = frames;
     slice->spb = old.spb;
     slice->devSR = old.devSR;
-    slice->inputs = warpInputsOf(c, spb, devSR);
-    slice->base = std::move(root);
+    slice->inputs = in;
+    slice->inputs.playStart = from;
+    slice->inputs.playEnd = to;
+    slice->base = root;
     slice->baseOffset = offset;
     c.warpCache = std::move(slice);
     return true;
