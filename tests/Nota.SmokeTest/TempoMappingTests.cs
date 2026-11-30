@@ -144,6 +144,56 @@ internal static class TempoMappingTests
                 frozenBefore.Zip(frozenAfter).Max(pair => Math.Abs(pair.First - pair.Second)) < .001f &&
                 frozenBefore.Zip(frozenRestored).Max(pair => Math.Abs(pair.First - pair.Second)) < .001f,
                 "time mapping: frozen audio retains its rendered timing after remap and state reload");
+
+            foreach (bool variableTempo in new[] { false, true })
+            {
+                using var source = new NotaEngine();
+                source.SetBpm(100);
+                source.RenderOffline(new float[2], 1, SampleRate);
+                if (variableTempo)
+                {
+                    int tempo = source.AddAutomationLane(source.MasterTrackId, AutomationTarget.Tempo, -1, -1);
+                    source.SetAutomationPoints(source.MasterTrackId, tempo,
+                        [new(0, 100), new(6, 100), new(6, 150), new(12, 150)]);
+                }
+                int track = source.AddAudioTrack();
+                source.AddAudioClip(track, input, 4);
+                source.SetClipWarp(track, 0, true, 5);
+                source.SetClipWarpLength(track, 0, 4);
+                var expected = Render(source);
+                ulong mapping = source.BeginTempoMapping(5);
+                bool moved = source.TryPreviewTempoMapping(mapping, source.BeatToSeconds(5) + .25, out _) &&
+                    source.FinishTempoMapping(mapping, true) &&
+                    source.TryGetClipInfo(track, 0, out var shifted) && Math.Abs(shifted.StartBeat - 4) > .01;
+                string file = Path.Combine(dir, $"deferred-{variableTempo}.nota");
+                var saved = ProjectService.Capture(source, new TransportState(100, 1, false, false), new List<string>());
+                ProjectService.Save(saved, file, source);
+
+                foreach (bool background in new[] { false, true })
+                {
+                    using var loaded = new NotaEngine();
+                    loaded.RenderOffline(new float[2], 1, SampleRate);
+                    loaded.SetDeferWarpBuild(true);
+                    var loadWarnings = ProjectService.Apply(ProjectService.Load(file), loaded, file);
+                    loaded.SetDeferWarpBuild(false);
+                    long remaining = loaded.WarpBuildRemaining;
+                    var timeout = System.Diagnostics.Stopwatch.StartNew();
+                    while (remaining > 0 && timeout.Elapsed < TimeSpan.FromSeconds(5))
+                    {
+                        remaining = background ? loaded.WarpBuildPoll() : loaded.WarpBuildStep(16384);
+                        if (background && remaining > 0) Thread.Sleep(1);
+                    }
+                    string method = background ? "background" : "incremental";
+                    string timing = variableTempo ? "tempo lane" : "flat tempo";
+                    yield return (moved && loadWarnings.Count == 0 && remaining == 0 &&
+                        loaded.WarpBuildPoll() == 0 && loaded.WarpBuildRemaining == 0,
+                        $"time mapping: {method} warp rebuild settles after reopening a clip retained from {timing}");
+                    var actual = Render(loaded);
+                    yield return (loadWarnings.Count == 0 && expected.Any(x => Math.Abs(x) > .01f) &&
+                        expected.Zip(actual).Max(pair => Math.Abs(pair.First - pair.Second)) < .001f,
+                        $"time mapping: {method} warp rebuild from {timing} preserves playback samples");
+                }
+            }
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

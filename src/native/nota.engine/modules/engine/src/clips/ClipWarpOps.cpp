@@ -56,13 +56,14 @@ bool tempoWarpPlan(const AudioClip& c, const std::shared_ptr<const TempoMap>& ma
     WarpInputs& renderInputs, int64_t& frames) {
     if (!map || !c.warpEnabled || !c.sample || c.warpMarkers.size() < 2 || devSR <= 0) return false;
     const double from = c.warpPlayStart, to = c.warpPlayEndEff();
-    const double origin = map->secondsAt(c.warpTimingStart());
+    const double start = c.warpTimingStart();
+    const double origin = map->secondsAt(start);
     const double length = to - from;
     std::vector<double> beats{0, length};
     for (const auto& p : c.warpMarkers)
         if (p.beat > from && p.beat < to) beats.push_back(c.reversed ? to - p.beat : p.beat - from);
     for (const auto& n : map->nodes) {
-        const double b = n.beat - c.startBeat;
+        const double b = n.beat - start;
         if (b > 0 && b < length) beats.push_back(b);
     }
     std::sort(beats.begin(), beats.end());
@@ -79,8 +80,8 @@ bool tempoWarpPlan(const AudioClip& c, const std::shared_ptr<const TempoMap>& ma
             p.beat == q.beat ? p.srcFrame : p.srcFrame + (q.srcFrame - p.srcFrame) * (b - p.beat) / (q.beat - p.beat);
         // The virtual source advances forwards while its reader walks PCM backwards.
         // Reverse musical positions before stretching, rather than mirroring elapsed time.
-        renderInputs.markers.push_back({c.reversed ? static_cast<double>(c.sample->frames) - src : src,
-            map->secondsAt(c.warpTimingStart() + local) - origin});
+        renderInputs.markers.push_back(
+            {c.reversed ? static_cast<double>(c.sample->frames) - src : src, map->secondsAt(start + local) - origin});
     }
     renderInputs.warpBeats = renderInputs.markers.back().beat;
     renderInputs.playStart = 0;
@@ -266,16 +267,20 @@ void ClipOps::configureTempoWarp(AudioClip& c, const std::shared_ptr<const Tempo
         AudioClip::TempoWarp{std::move(cache), map, c.warpTimingStart(), c.reversed});
 }
 
+std::shared_ptr<const TempoMap> ClipOps::warpBuildMap(const AudioClip& c, bool arrangement) const {
+    return arrangement && rt_.authoring_ ? c.warpTimingMap(rt_.authoring_->tempoMap) : nullptr;
+}
+
 bool ClipOps::warpNeedsBuild(const AudioClip& c, bool arrangement) const {
-    const double spb = rt_.transport_.samplesPerBeat(), devSR = rt_.transport_.sampleRate();
-    if (arrangement && rt_.authoring_ && rt_.authoring_->tempoMap) {
+    const double devSR = rt_.transport_.sampleRate();
+    if (const auto map = warpBuildMap(c, arrangement)) {
         WarpInputs renderInputs;
         int64_t frames = 0;
-        if (!tempoWarpPlan(c, rt_.authoring_->tempoMap, devSR, renderInputs, frames)) return false;
-        return !c.tempoWarpCache() || c.tempoWarp->map != rt_.authoring_->tempoMap ||
-               c.tempoWarp->startBeat != c.startBeat || c.tempoWarp->reversed != c.reversed ||
-               !(c.tempoWarpCache()->inputs == warpInputsOf(c, devSR, devSR));
+        if (!tempoWarpPlan(c, map, devSR, renderInputs, frames)) return false;
+        return !c.tempoWarpCache() || c.tempoWarp->map != map || c.tempoWarp->startBeat != c.warpTimingStart() ||
+               c.tempoWarp->reversed != c.reversed || !(c.tempoWarpCache()->inputs == warpInputsOf(c, devSR, devSR));
     }
+    const double spb = c.warpTimingSamplesPerBeat(rt_.transport_.samplesPerBeat(), devSR);
     if (warpCacheFrames(c, spb, devSR) <= 0) return false;
     return !c.warpCache || !(c.warpCache->inputs == warpInputsOf(c, spb, devSR));
 }
@@ -318,13 +323,12 @@ const AudioClip* ClipOps::warpBuildTargetClip() const {
     const AudioClip* cp = audioClipRef(*t, wb_.clipIndex); // an arrangement clip or a session slot's
     if (!cp) return nullptr;
     const AudioClip& c = *cp;
-    if (!wb_.cache || !warpNeedsBuild(c, wb_.clipIndex >= 0)) return nullptr;
-    if (wb_.tempoMap) {
-        if (!rt_.authoring_ || rt_.authoring_->tempoMap != wb_.tempoMap || c.startBeat != wb_.tempoStartBeat ||
-            c.reversed != wb_.reverseSource ||
-            !(warpInputsOf(c, rt_.transport_.sampleRate(), rt_.transport_.sampleRate()) == wb_.cache->inputs))
-            return nullptr;
-    } else if (!(warpInputsOf(c, rt_.transport_.samplesPerBeat(), rt_.transport_.sampleRate()) == wb_.cache->inputs))
+    const bool arrangement = wb_.clipIndex >= 0;
+    if (!wb_.cache || warpBuildMap(c, arrangement) != wb_.tempoMap || !warpNeedsBuild(c, arrangement)) return nullptr;
+    const double devSR = rt_.transport_.sampleRate();
+    const double spb = wb_.tempoMap ? devSR : c.warpTimingSamplesPerBeat(rt_.transport_.samplesPerBeat(), devSR);
+    if ((wb_.tempoMap && (c.warpTimingStart() != wb_.tempoStartBeat || c.reversed != wb_.reverseSource)) ||
+        !(warpInputsOf(c, spb, devSR) == wb_.cache->inputs))
         return nullptr;
     return &c;
 }
@@ -341,13 +345,13 @@ int64_t ClipOps::warpBuildRemainingFrames() const {
             if (warpNeedsBuild(c)) {
                 WarpInputs renderInputs;
                 int64_t frames = 0;
-                sum +=
-                    rt_.authoring_->tempoMap && tempoWarpPlan(c, rt_.authoring_->tempoMap, devSR, renderInputs, frames)
-                        ? frames
-                        : warpCacheFrames(c, spb, devSR);
+                sum += tempoWarpPlan(c, warpBuildMap(c, true), devSR, renderInputs, frames)
+                           ? frames
+                           : warpCacheFrames(c, c.warpTimingSamplesPerBeat(spb, devSR), devSR);
             }
         for (auto& sl : t->sessionSlots)
-            if (sl.hasClip && warpNeedsBuild(sl.audio, false)) sum += warpCacheFrames(sl.audio, spb, devSR);
+            if (sl.hasClip && warpNeedsBuild(sl.audio, false))
+                sum += warpCacheFrames(sl.audio, sl.audio.warpTimingSamplesPerBeat(spb, devSR), devSR);
     }
     // The in-progress clip is still un-cached above, so its full length was counted —
     // subtract what's already rendered so the bar reflects real progress.
@@ -374,19 +378,20 @@ int64_t ClipOps::warpBuildStep(int32_t maxFrames) {
             const AudioClip* target = nextWarpBuildTarget(tid, ci);
             if (!target) break; // nothing left to build
             int64_t frames = 0;
-            wb_.tempoMap = ci >= 0 ? rt_.authoring_->tempoMap : nullptr; // Session slots: ordinary cache
-            wb_.tempoStartBeat = wb_.tempoMap ? target->startBeat : -1.0;
+            wb_.tempoMap = warpBuildMap(*target, ci >= 0);
+            wb_.tempoStartBeat = wb_.tempoMap ? target->warpTimingStart() : -1.0;
             wb_.reverseSource = wb_.tempoMap && target->reversed;
             if (wb_.tempoMap) tempoWarpPlan(*target, wb_.tempoMap, devSR, wb_.renderInputs, frames);
             else {
-                frames = warpCacheFrames(*target, spb, devSR);
-                wb_.renderInputs = warpInputsOf(*target, spb, devSR);
+                const double clipSpb = target->warpTimingSamplesPerBeat(spb, devSR);
+                frames = warpCacheFrames(*target, clipSpb, devSR);
+                wb_.renderInputs = warpInputsOf(*target, clipSpb, devSR);
             }
             wb_.cache = std::make_shared<WarpCache>();
             wb_.cache->frames = frames;
-            wb_.cache->spb = wb_.tempoMap ? devSR : spb;
+            wb_.cache->spb = wb_.renderInputs.spb;
             wb_.cache->devSR = devSR;
-            wb_.cache->inputs = warpInputsOf(*target, wb_.tempoMap ? devSR : spb, devSR);
+            wb_.cache->inputs = warpInputsOf(*target, wb_.cache->spb, devSR);
             wb_.cache->samples.assign(static_cast<size_t>(frames) * 2, 0.0f);
             wb_.stream = std::make_unique<ClipWarpStream>();
             wb_.stream->configure(target->sample->channels, target->warpMode, target->pitchSemitones,
@@ -461,12 +466,12 @@ int64_t ClipOps::warpBuildPoll() {
         const AudioClip* c = nullptr;
         if (auto t = rt_.findTrackAuthoring(wj_->trackId); t && t->type() == TrackType::Audio)
             c = audioClipRef(*t, wj_->clipIndex);
+        const bool arrangement = wj_->clipIndex >= 0;
         const bool valid =
-            c && warpNeedsBuild(*c, wj_->clipIndex >= 0) &&
-            (wj_->tempoMap
-                    ? rt_.authoring_->tempoMap == wj_->tempoMap && c->startBeat == wj_->tempoStartBeat &&
-                          c->reversed == wj_->reverseSource && warpInputsOf(*c, devSR, devSR) == wj_->cache->inputs
-                    : warpInputsOf(*c, spb, devSR) == wj_->cache->inputs);
+            c && warpBuildMap(*c, arrangement) == wj_->tempoMap && warpNeedsBuild(*c, arrangement) &&
+            (wj_->tempoMap ? c->warpTimingStart() == wj_->tempoStartBeat && c->reversed == wj_->reverseSource &&
+                                 warpInputsOf(*c, devSR, devSR) == wj_->cache->inputs
+                           : warpInputsOf(*c, c->warpTimingSamplesPerBeat(spb, devSR), devSR) == wj_->cache->inputs);
         if (!valid) wj_->cancel.store(true, std::memory_order_relaxed);
         if (valid && !wj_->finished.load(std::memory_order_acquire)) return warpBuildRemainingFrames();
         if (wj_->thread.joinable()) wj_->thread.join();
@@ -490,19 +495,20 @@ int64_t ClipOps::warpBuildPoll() {
     auto job = std::make_unique<WarpJob>();
     job->trackId = tid;
     job->clipIndex = ci;
-    job->sample = target->sample;                                 // keeps the buffer alive for the worker
-    job->tempoMap = ci >= 0 ? rt_.authoring_->tempoMap : nullptr; // Session slots: ordinary cache
-    job->tempoStartBeat = job->tempoMap ? target->startBeat : -1.0;
+    job->sample = target->sample; // keeps the buffer alive for the worker
+    job->tempoMap = warpBuildMap(*target, ci >= 0);
+    job->tempoStartBeat = job->tempoMap ? target->warpTimingStart() : -1.0;
     job->reverseSource = job->tempoMap && target->reversed;
     job->cache = std::make_shared<WarpCache>();
     if (job->tempoMap) tempoWarpPlan(*target, job->tempoMap, devSR, job->renderInputs, job->cache->frames);
     else {
-        job->cache->frames = warpCacheFrames(*target, spb, devSR);
-        job->renderInputs = warpInputsOf(*target, spb, devSR);
+        const double clipSpb = target->warpTimingSamplesPerBeat(spb, devSR);
+        job->cache->frames = warpCacheFrames(*target, clipSpb, devSR);
+        job->renderInputs = warpInputsOf(*target, clipSpb, devSR);
     }
-    job->cache->spb = job->tempoMap ? devSR : spb;
+    job->cache->spb = job->renderInputs.spb;
     job->cache->devSR = devSR;
-    job->cache->inputs = warpInputsOf(*target, job->tempoMap ? devSR : spb, devSR);
+    job->cache->inputs = warpInputsOf(*target, job->cache->spb, devSR);
     WarpJob* j = job.get();
     job->thread = std::thread([j] {
         WarpCache& wc = *j->cache;

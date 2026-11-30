@@ -164,6 +164,7 @@ class ClipOps {
     void configureTempoWarp(AudioClip& c, const std::shared_ptr<const TempoMap>& map, double devSR, bool force = false);
     void reconfigureAllWarpStreams();
     void reconfigureAllWarpStreams(double spb, double devSR);
+    std::shared_ptr<const TempoMap> warpBuildMap(const AudioClip& c, bool arrangement) const;
     bool warpNeedsBuild(const AudioClip& c, bool arrangement = true) const;
     void cancelWarpJob();
     void resetWarpCursor() { wb_ = {}; }
