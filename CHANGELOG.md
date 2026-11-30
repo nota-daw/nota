@@ -82,6 +82,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+- **Nota starts on Linux with a saved audio device in GCC 16 builds** (#1143).
 - **Removing a default VST3 scan folder no longer scans it implicitly (#1138)**:
   `JucePluginFormatBackend::discoverCandidates` now scans only the caller-provided active
   folder list instead of re-injecting JUCE's built-in defaults, and removing a default scan

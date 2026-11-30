@@ -68,6 +68,15 @@ internal static class LinuxDesktopTests
             yield return (started && eng.SampleRate > 0,
                 $"audio: the engine starts ({(eng.AudioSilentFallback ? "silent stand-in" : "device")}, {eng.SampleRate:0} Hz)");
             eng.Stop();
+
+            // A saved UID must round-trip through the same getter used at desktop startup (#1143).
+            var outputs = NotaEngine.AudioOutputDevices();
+            if (outputs.Count > 0)
+            {
+                string chosen = outputs[^1].Uid;
+                eng.SetAudioOutputDevice(chosen);
+                yield return (eng.EffectiveOutputUid() == chosen, "audio: a selected output device keeps its UID");
+            }
         }
     }
 }
