@@ -14,10 +14,11 @@ namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
 public sealed class PluginTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IPluginCatalog catalog,
-                                ISettingsService? settings = null)
+                                ISettingsService? settings = null, PluginAvailability? availability = null)
     : EngineTools(engine, dispatch, refresh)
 {
     private readonly IPluginCatalog _cat = catalog;
+    private readonly PluginAvailability _availability = availability ?? new(catalog, settings);
 
     // Recorded for "Add track ▸ Recent" (spec 034), like an add from the browser.
     private void RecordRecent(int catalogIndex, int trackId)
@@ -30,16 +31,16 @@ public sealed class PluginTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public sealed record Param(int Index, string Id, string Name, float Value);
 
     [McpServerTool(Name = "list_plugins"), Description(
-        "List the scanned AU/VST3 plugins (catalog index, stable id, description \"Name | Format | inst|fx | Vendor\"). "
+        "List the enabled scanned plugins (catalog index, stable id, description \"Name | Format | inst|fx | Vendor | Category\"). "
         + "Use the index with add_plugin_instrument / add_plugin_effect.")]
-    public Task<PluginEntry[]> ListPlugins() => Read(() =>
-    {
-        int n = _cat.Count;
-        var list = new List<PluginEntry>(n);
-        for (int i = 0; i < n; i++)
-            list.Add(new PluginEntry(i, _cat.Id(i) ?? "", _cat.Description(i) ?? ""));
-        return list.ToArray();
-    });
+    public Task<PluginEntry[]> ListPlugins() => Read(() => _availability.Entries()
+        .Select(entry =>
+        {
+            string kind = entry.IsInstrument ? "inst" : "fx";
+            string vendor = entry.Vendor.Length == 0 ? "?" : entry.Vendor;
+            return new PluginEntry(entry.Index, entry.Id,
+                $"{entry.Name} | {entry.Format} | {kind} | {vendor} | {entry.Category.Replace('|', '/')}");
+        }).ToArray());
 
     [McpServerTool(Name = "find_plugin"), Description("Find a plugin's catalog index by its stable id (-1 if not installed).")]
     public Task<int> FindPlugin(string identifier) => Read(() => _cat.IndexOfId(identifier));
@@ -47,6 +48,7 @@ public sealed class PluginTools(IAudioEngine engine, IEngineDispatch dispatch, I
     [McpServerTool(Name = "add_plugin_instrument"), Description("Add a new track whose instrument is the hosted plugin at the given catalog index. Returns the track id (0 on failure).")]
     public Task<int> AddPluginInstrument(int catalogIndex) => Mutate(() =>
     {
+        if (!_availability.CanInsert(catalogIndex)) return 0;
         int t = E.AddPluginInstrumentTrack(catalogIndex);
         if (t > 0) RecordRecent(catalogIndex, t);
         return t;
@@ -55,12 +57,14 @@ public sealed class PluginTools(IAudioEngine engine, IEngineDispatch dispatch, I
     [McpServerTool(Name = "set_track_instrument_plugin"), Description("Replace a track's instrument with the hosted plugin at the given catalog index.")]
     public Task SetTrackInstrumentPlugin(int trackId, int catalogIndex) => Mutate(() =>
     {
+        if (!_availability.CanInsert(catalogIndex)) return;
         E.SetTrackInstrumentPlugin(trackId, catalogIndex);
         RecordRecent(catalogIndex, trackId);
     });
 
     [McpServerTool(Name = "add_plugin_effect"), Description("Add a hosted plugin as an insert effect on a track. Returns the new device index (-1 on failure).")]
-    public Task<int> AddPluginEffect(int trackId, int catalogIndex) => Mutate(() => E.AddTrackEffectPlugin(trackId, catalogIndex));
+    public Task<int> AddPluginEffect(int trackId, int catalogIndex)
+        => Mutate(() => _availability.CanInsert(catalogIndex) ? E.AddTrackEffectPlugin(trackId, catalogIndex) : -1);
 
     [McpServerTool(Name = "open_plugin_editor"), Description("Open the plugin's native editor window (deviceIndex -1 = the track instrument).")]
     public Task OpenPluginEditor(int trackId, int deviceIndex) => Mutate(() => E.OpenPluginEditor(trackId, deviceIndex));

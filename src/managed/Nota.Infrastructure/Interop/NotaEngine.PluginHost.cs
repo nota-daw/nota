@@ -68,6 +68,18 @@ public sealed partial class NotaEngine
     public static string? PluginDescription(int index)
         => Marshal.PtrToStringUTF8(NativeMethods.PluginHostPluginDesc(index));
 
+    internal static PluginCatalogEntry? ReadPluginEntry(int index)
+    {
+        if (NativeMethods.PluginHostPluginEntry(index, out var native) != NativeMethods.NotaResult.Ok) return null;
+        string id = Utf8(native.Identifier);
+        if (id.Length == 0) return null;
+        string vendor = Utf8(native.Vendor).Trim();
+        return new(index, id, Utf8(native.Name).Trim(), Utf8(native.Format), vendor == "?" ? "" : vendor,
+            Utf8(native.Category), native.IsInstrument != 0);
+
+        static string Utf8(IntPtr value) => Marshal.PtrToStringUTF8(value) ?? "";
+    }
+
     /// <summary>Stable identifier for a catalog entry (for project save), or null (M7-6c).</summary>
     public static string? PluginId(int index)
         => Marshal.PtrToStringUTF8(NativeMethods.PluginHostPluginId(index));

@@ -23,6 +23,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Plug-in visibility in Settings** (#1140). Enable or disable individual scanned
+  plug-ins, rank formats and review which duplicates to deactivate. Saved projects
+  still load the original plug-in formats.
 - **VST2 plug-in scanning and hosting (#1138)** via clean-room `Xaymar/vst2sdk` `v0.4.0`
   (`BSD-3-Clause`, isolated behind private `nota::pluginscanner` and `nota::pluginhost`
   backends with `0` leaked VST2/JUCE symbols):

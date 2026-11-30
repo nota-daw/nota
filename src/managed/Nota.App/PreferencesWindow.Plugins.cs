@@ -179,6 +179,7 @@ public sealed partial class PreferencesWindow
         });
 
         return Sections(
+            PluginManagementSection(),
             Section(Loc.T("preferences.plug_in_window"), 10, openOnInsert,
                 Caption(Loc.T("preferences.adding_a_plug_in_from"))),
             Section(Loc.T("preferences.plugin_scan_folders"), 10,

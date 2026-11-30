@@ -21,6 +21,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
@@ -35,6 +36,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
 
     private readonly DeviceCardContext _ctx = ctx;
     private IAudioEngine E => _ctx.Engine;
+    private static PluginAvailability? RackPlugins => App.Services?.GetService<PluginAvailability>();
     // A Drum Rack nested in an Instrument Rack chain, shown through NestedRackEngineProxy
     // (specs/041): no kit timing and no MIDI Learn targets of its own.
     private bool Nested => E is NestedRackEngineProxy;
@@ -185,18 +187,17 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
             mi.Click += (_, _) => { a.AddChainDevice(sc, kk); _ctx.RequestRebuild(); };
             f.Items.Add(mi);
         }
-        if (a.HostsPlugins && App.Services?.GetService(typeof(Nota.Application.IPluginCatalog)) is Nota.Application.IPluginCatalog cat && cat.Count > 0)
+        if (a.HostsPlugins && RackPlugins is { } plugins)
         {
-            var sub = new MenuItem { Header = "Plug-ins" };
-            for (int i = 0; i < cat.Count; i++)
+            var sub = new MenuItem { Header = Loc.T("device_chain.move.plug_ins") };
+            foreach (var entry in plugins.Entries().Where(p => !p.IsInstrument))
             {
-                var desc = cat.Description(i) ?? "";
-                if (desc.Contains("| inst |")) continue;   // instruments aren't effects
-                var parts = desc.Split('|');
-                string nm = parts.Length > 0 ? parts[0].Trim() : desc;
-                int idx = i;
-                var mi = new MenuItem { Header = nm };
-                mi.Click += (_, _) => { if (a.AddPluginChainDevice(sc, idx) >= 0) _ctx.RequestRebuild(); };
+                var mi = new MenuItem { Header = $"{entry.Name} ({entry.Format})" };
+                mi.Click += (_, _) =>
+                {
+                    int index = plugins.EnabledIndex(entry.Id);
+                    if (index >= 0 && a.AddPluginChainDevice(sc, index) >= 0) _ctx.RequestRebuild();
+                };
                 sub.Items.Add(mi);
             }
             if (sub.Items.Count > 0) { f.Items.Add(new Separator()); f.Items.Add(sub); }
@@ -704,7 +705,11 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
     {
         if (item.Kind == Nota.Presentation.BrowserItemKind.PluginEffect && !a.HostsPlugins) return;
         if (item.Kind == Nota.Presentation.BrowserItemKind.BuiltinEffect) a.AddChainDevice(chain, item.BuiltinKind);
-        else if (item.Kind == Nota.Presentation.BrowserItemKind.PluginEffect) a.AddPluginChainDevice(chain, item.CatalogIndex);
+        else if (item.Kind == Nota.Presentation.BrowserItemKind.PluginEffect)
+        {
+            int index = item.ResolvePluginIndex(RackPlugins);
+            if (index >= 0) a.AddPluginChainDevice(chain, index);
+        }
         _ctx.RequestRebuild();
     }
 
