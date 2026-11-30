@@ -27,6 +27,7 @@
 - [x] T008 Update `CHANGELOG.md`, `FEATURES.md` and the English and Russian Settings manual pages.
 - [x] T009 Run formatting, native and managed verification, and convergence.
 - [x] T010 Keep the Settings page stationary at the catalogue and preview scroll limits in `PreferencesWindow.PluginManagement.cs` (FR-001).
+- [x] T011 Warm up and repeat the complete warped split/undo cycle in `tests/perf/nota_perf.cpp` for the PR performance check.
 
 ## Verification
 

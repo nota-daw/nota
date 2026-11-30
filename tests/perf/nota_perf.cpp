@@ -527,21 +527,34 @@ int run(const std::string& id, double seconds) {
         if (auto set = reinterpret_cast<SetSplitFades>(dlsym(RTLD_DEFAULT, "nota_engine_set_split_fades"))) set(e, 0);
 #endif
         constexpr int kEdits = 8;
-        // Warm-up, not measured: one split + undo first, so the counted edits don't include the
-        // first-call costs (lazy symbol binding, function-local statics). Those depend on the
-        // library's size and layout rather than on the edit path, and they made this tiny
-        // scenario move by a percent or two when unrelated code was added. The clip is back as
-        // it was after the undo.
-        nota_clip_split(e, gWarpTrack, 0, 1.0);
-        nota_engine_undo(e);
+        constexpr int kCycles = 16;
+        const auto splitAndUndo = [&] {
+            for (int i = 0; i < kEdits; ++i)
+                if (nota_clip_split(e, gWarpTrack, i, 1.5 + i * 1.75) < 0) return false;
+            for (int i = 0; i < kEdits; ++i)
+                if (nota_engine_undo(e) != NOTA_OK) return false;
+            return true;
+        };
+        // Prime every edit in the cycle, including the history and allocation paths for
+        // multiple pieces. Repeating the warmed cycle reduces the effect of one-off work
+        // on this small instruction count. Every cycle restores the original clip.
+        if (!splitAndUndo()) {
+            std::fprintf(stderr, "nota_perf: warped split/undo warm-up failed\n");
+            nota_engine_destroy(e);
+            return 2;
+        }
         const auto t0 = std::chrono::steady_clock::now();
         CALLGRIND_START_INSTRUMENTATION;
-        for (int i = 0; i < kEdits; ++i) nota_clip_split(e, gWarpTrack, i, 1.5 + i * 1.75);
-        for (int i = 0; i < kEdits; ++i) nota_engine_undo(e);
+        bool ok = true;
+        for (int i = 0; i < kCycles && ok; ++i) ok = splitAndUndo();
         CALLGRIND_STOP_INSTRUMENTATION;
         const auto t1 = std::chrono::steady_clock::now();
         nota_engine_destroy(e);
-        const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / (2 * kEdits);
+        if (!ok) {
+            std::fprintf(stderr, "nota_perf: warped split/undo measurement failed\n");
+            return 2;
+        }
+        const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / (2 * kEdits * kCycles);
         std::printf("%s\t%s\t%.3f\t%.4f\n", id.c_str(), label.c_str(), ms, 0.0);
         return 0;
     }
