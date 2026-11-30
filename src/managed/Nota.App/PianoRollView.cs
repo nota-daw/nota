@@ -751,6 +751,7 @@ public sealed partial class PianoRollView : UserControl
     /// that edits a single clip without a <see cref="ClipSet"/>.</summary>
     public void SetNotes(IEnumerable<NotaNote> notes, double lengthBeats)
     {
+        _gridControl.CancelDuplicateBeforeReload();
         var list = notes.ToList();
         _set = ClipSet.Single(-1, -1, 0, Math.Max(1, lengthBeats));
         _slotBrushes.Clear();
@@ -763,6 +764,7 @@ public sealed partial class PianoRollView : UserControl
     public void SetClips(ClipSet set, IReadOnlyList<ClipNotes> perClip, Func<int, ISolidColorBrush> brushOf,
         bool keepSelection = false)
     {
+        _gridControl.CancelDuplicateBeforeReload();
         // A track-mode set refreshed for the same track (a clip drawn, split, pasted; undo)
         // keeps the zoom, scroll and note selection the user is working with (specs/059).
         bool keepView = _set.TrackMode && set.TrackMode && _pixelsPerBeat > 0
@@ -3138,6 +3140,11 @@ public sealed partial class PianoRollView : UserControl
             _dragMoved = Math.Abs(scale - 1) > 1e-9;
             _o.Invalidate();
             _o.Changed?.Invoke();
+        }
+
+        internal void CancelDuplicateBeforeReload()
+        {
+            if (_drag == Mode.Duplicate) CancelDuplicate();
         }
 
         private void CancelDuplicate()
