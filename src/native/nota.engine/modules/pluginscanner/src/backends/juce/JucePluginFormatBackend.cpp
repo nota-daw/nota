@@ -83,7 +83,7 @@ class JucePluginFormatBackend final : public IPluginFormatBackend {
   public:
     explicit JucePluginFormatBackend(
         dsp::PluginFormatKind kind, std::string id, std::string displayName, bool fileBased, bool backfillDefaults)
-        : descriptor_{kind, std::move(id), std::move(displayName), false, true}, fileBased_(fileBased),
+        : descriptor_{kind, std::move(id), std::move(displayName), false, true, fileBased}, fileBased_(fileBased),
           backfillDefaults_(backfillDefaults) {}
 
     dsp::PluginFormatDescriptor descriptor() const override { return descriptor_; }
@@ -116,13 +116,14 @@ class JucePluginFormatBackend final : public IPluginFormatBackend {
             // Single-folder store scan: only file-based formats apply; registry formats (AU) skip it.
             if (!fileBased_) return out;
             search.add(juce::File(juce::CharPointer_UTF8(onlyDir.c_str())));
+        } else if (fileBased_) {
+            // File-based formats search strictly the catalog's configured folders so removed
+            // defaults stay excluded until restored explicitly.
+            for (const auto& dir : searchPaths) {
+                if (!dir.empty()) { search.addIfNotAlreadyThere(juce::File(juce::CharPointer_UTF8(dir.c_str()))); }
+            }
         } else {
             search = format->getDefaultLocationsToSearch();
-            if (fileBased_) {
-                for (const auto& dir : searchPaths) {
-                    if (!dir.empty()) { search.addIfNotAlreadyThere(juce::File(juce::CharPointer_UTF8(dir.c_str()))); }
-                }
-            }
         }
 
         const auto ids = format->searchPathsForPlugins(search, true, false);

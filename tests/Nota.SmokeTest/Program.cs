@@ -827,6 +827,13 @@ if (args.Length >= 3 && args[0] == "--hosted-plugin")
     Console.WriteLine(failures == 0 ? "HOSTED PLUGIN PASSED" : $"HOSTED PLUGIN FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 3 && args[0] == "--hosted-vst2-plugin")
+{
+    Console.WriteLine("-- hosted VST2 probe plug-in --");
+    foreach (var (ok, label) in HostedPluginTests.RunVst2Probe(args[1], args[2])) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "HOSTED VST2 PLUGIN PASSED" : $"HOSTED VST2 PLUGIN FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Drum Rack one-shot pads, pad audition, warp off/on alone: `--pad-warp`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--pad-warp")
 {

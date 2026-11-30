@@ -109,4 +109,27 @@ public sealed partial class NotaEngine
     /// and the store ensure skip it; an explicit add still brings it back).</summary>
     public static bool IsScanPathRemoved(string dir)
         => NativeMethods.PluginHostIsScanPathRemoved(dir) != 0;
+
+    /// <summary>Formats exposed by the native plug-in host backend registry.</summary>
+    public static IReadOnlyList<Nota.Application.PluginFormatInfo> PluginFormats()
+    {
+        int count = NativeMethods.PluginHostFormatCount();
+        var list = new List<Nota.Application.PluginFormatInfo>(Math.Max(0, count));
+        for (int i = 0; i < count; i++)
+        {
+            if (Marshal.PtrToStringUTF8(NativeMethods.PluginHostFormatId(i)) is not { Length: > 0 } id) continue;
+            var display = Marshal.PtrToStringUTF8(NativeMethods.PluginHostFormatDisplayName(id)) ?? id;
+            bool fileBased = NativeMethods.PluginHostFormatIsFileBased(id) != 0;
+            list.Add(new Nota.Application.PluginFormatInfo(id, display, fileBased));
+        }
+        return list;
+    }
+
+    public static void AddScanPathFor(string format, string dir) => Check(NativeMethods.PluginHostAddScanPathFor(format, dir));
+    public static void RemoveScanPathFor(string format, int index) => Check(NativeMethods.PluginHostRemoveScanPathFor(format, index));
+    public static int ScanPathCountFor(string format) => NativeMethods.PluginHostScanPathCountFor(format);
+    public static string? ScanPathFor(string format, int index)
+        => Marshal.PtrToStringUTF8(NativeMethods.PluginHostScanPathFor(format, index));
+    public static bool IsScanPathRemovedFor(string format, string dir)
+        => NativeMethods.PluginHostIsScanPathRemovedFor(format, dir) != 0;
 }

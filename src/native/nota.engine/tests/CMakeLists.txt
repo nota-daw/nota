@@ -53,7 +53,7 @@ add_executable(test_pluginhost
 )
 nota_apply_common_target_settings(test_pluginhost)
 nota_enable_strict_cxx(test_pluginhost)
-target_link_libraries(test_pluginhost PRIVATE nota::pluginhost nota::dsp nota::math)
+target_link_libraries(test_pluginhost PRIVATE nota::pluginhost nota::dsp nota::math nota::core)
 add_test(NAME nota_pluginhost COMMAND test_pluginhost)
 
 add_executable(test_io
@@ -126,4 +126,22 @@ if(NOTA_BUILD_C_ABI)
     target_include_directories(test_c_abi PRIVATE $<TARGET_PROPERTY:nota::math,INTERFACE_INCLUDE_DIRECTORIES>)
     target_link_libraries(test_c_abi PRIVATE nota::c_abi)
     add_test(NAME nota_c_abi COMMAND test_c_abi)
+endif()
+
+set(_test_vst2_probe_dir "${CMAKE_BINARY_DIR}/nota-vst2-probe_artefacts/$<CONFIG>/VST2")
+set(_test_vst3_probe_dir "${CMAKE_BINARY_DIR}/nota-render-probe_artefacts/$<CONFIG>/VST3")
+foreach(_probe_test IN ITEMS test_core test_pluginscanner test_pluginhost test_c_abi)
+    if(TARGET ${_probe_test})
+        target_compile_definitions(${_probe_test} PRIVATE
+            NOTA_TEST_SCANWORKER="$<TARGET_FILE:nota-scanworker>"
+            NOTA_TEST_VST2_PROBE_DIR="${_test_vst2_probe_dir}"
+            NOTA_TEST_VST3_PROBE_DIR="${_test_vst3_probe_dir}"
+        )
+        if(TARGET nota-vst2-probe)
+            add_dependencies(${_probe_test} nota-vst2-probe)
+        endif()
+    endif()
+endforeach()
+if(TARGET test_pluginscanner AND TARGET nota-scanworker)
+    add_dependencies(test_pluginscanner nota-scanworker)
 endif()

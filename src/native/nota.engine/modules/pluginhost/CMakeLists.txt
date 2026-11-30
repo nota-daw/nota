@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Nota in-process plugin hosting module: JUCE VST3/AU hosting, background binary loader,
-# editor windows & screen snapshots, and host workgroup integration. Never depends on pluginscanner.
+# Nota in-process plugin hosting module: public backend API, JUCE VST3/AU backend,
+# native clean-room VST2 backend (Xaymar/vst2sdk), background loader & editors. Never depends on pluginscanner.
 
 set(NOTA_PLUGINHOST_PUBLIC_HEADERS
     include/nota/pluginhost/Export.h
+    include/nota/pluginhost/IHostedPluginInstance.h
+    include/nota/pluginhost/IPluginHostBackend.h
+    include/nota/pluginhost/PluginHostBackendRegistry.h
     include/nota/pluginhost/PluginHostImpl.h
     include/nota/pluginhost/PluginHostModule.h
 )
@@ -19,10 +22,11 @@ if(APPLE)
     list(APPEND NOTA_HOST_JUCE_DEFS JUCE_PLUGINHOST_AU=1)
 endif()
 
-# Private JUCE compilation unit holder so third-party JUCE .cpp/.mm sources build without
-# Nota's strict -Werror flags, while our own hosting C++ sources remain strictly checked.
+# Private JUCE backend compilation unit holder so third-party JUCE sources build without Nota's
+# strict -Werror flags while our own hosting C++ sources remain strictly checked.
 add_library(nota_pluginhost_juce STATIC
-    src/hosting/JuceFormatHost.cpp
+    src/backends/juce/JuceHostBackend.cpp
+    src/hosting/NotaPlayHead.cpp
 )
 nota_apply_common_target_settings(nota_pluginhost_juce)
 set_target_properties(nota_pluginhost_juce PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -34,9 +38,11 @@ target_include_directories(nota_pluginhost_juce
 )
 target_link_libraries(nota_pluginhost_juce
     PRIVATE
+        nota::core
         nota::dsp
         juce::juce_audio_processors
         juce::juce_gui_basics
+        juce::juce_gui_extra
         juce::juce_recommended_config_flags
 )
 if(APPLE)
@@ -50,14 +56,37 @@ if(NOTA_ENABLE_SANITIZERS)
     endif()
 endif()
 if(NOT MSVC)
-    set_source_files_properties(src/hosting/JuceFormatHost.cpp PROPERTIES
+    set_source_files_properties(src/backends/juce/JuceHostBackend.cpp src/hosting/NotaPlayHead.cpp PROPERTIES
         COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow;-Wnon-virtual-dtor;-Woverloaded-virtual;-Wnull-dereference;-Wformat=2;$<$<BOOL:${NOTA_STRICT_WARNINGS_AS_ERRORS}>:-Werror>")
 endif()
 
+# Private JUCE-free VST2 backend built over clean-room Xaymar/vst2sdk v0.4.0.
+add_library(nota_pluginhost_vst2 STATIC
+    src/backends/vst2/Vst2HostBackend.cpp
+    src/backends/vst2/Vst2PluginInstance.cpp
+    src/backends/vst2/Vst2StateCodec.cpp
+)
+nota_apply_common_target_settings(nota_pluginhost_vst2)
+nota_enable_strict_cxx(nota_pluginhost_vst2)
+set_target_properties(nota_pluginhost_vst2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(nota_pluginhost_vst2
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_include_directories(nota_pluginhost_vst2 SYSTEM PRIVATE
+    "${vst2sdk_SOURCE_DIR}/include"
+)
+target_link_libraries(nota_pluginhost_vst2
+    PRIVATE
+        nota::core
+        nota::dsp
+)
+
 set(NOTA_PLUGINHOST_SOURCES
+    src/PluginHostBackendRegistry.cpp
     src/PluginHostImpl.cpp
     src/PluginHostModule.cpp
-    src/hosting/NotaPlayHead.cpp
     src/hosting/PluginCommon.cpp
     src/hosting/EditorSnapshot.cpp
     src/hosting/PluginEditorWindow.cpp
@@ -92,11 +121,13 @@ target_compile_definitions(nota_pluginhost PRIVATE
     ${NOTA_HOST_JUCE_DEFS}
     $<TARGET_PROPERTY:juce::juce_audio_processors,INTERFACE_COMPILE_DEFINITIONS>
     $<TARGET_PROPERTY:juce::juce_gui_basics,INTERFACE_COMPILE_DEFINITIONS>
+    $<TARGET_PROPERTY:juce::juce_gui_extra,INTERFACE_COMPILE_DEFINITIONS>
 )
 
 target_include_directories(nota_pluginhost SYSTEM PRIVATE
     $<TARGET_PROPERTY:juce::juce_audio_processors,INTERFACE_INCLUDE_DIRECTORIES>
     $<TARGET_PROPERTY:juce::juce_gui_basics,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:juce::juce_gui_extra,INTERFACE_INCLUDE_DIRECTORIES>
 )
 
 target_link_libraries(nota_pluginhost
@@ -106,6 +137,7 @@ target_link_libraries(nota_pluginhost
     PRIVATE
         nota::core
         nota_pluginhost_juce
+        nota_pluginhost_vst2
 )
 if(APPLE)
     target_link_libraries(nota_pluginhost PRIVATE
@@ -117,7 +149,7 @@ if(APPLE)
     )
 endif()
 
-# --- Deterministic VST3/AU render test fixture ------------------------------
+# --- Deterministic VST3/AU/VST2 render test fixtures -------------------------
 option(NOTA_BUILD_RENDER_PROBE "Build the hosted render-pool test plugin" ON)
 if(NOTA_BUILD_RENDER_PROBE)
     set(NOTA_RENDER_PROBE_FORMATS VST3)
@@ -156,6 +188,50 @@ if(NOTA_BUILD_RENDER_PROBE)
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${CMAKE_CURRENT_BINARY_DIR}/nota-render-probe_artefacts/$<CONFIG>/AU"
                 "${CMAKE_BINARY_DIR}/nota-render-probe_artefacts/$<CONFIG>/AU"
+        )
+    endif()
+
+    # Clean-room VST2 test probe (zero JUCE, built directly on Xaymar/vst2sdk v0.4.0).
+    add_library(nota-vst2-probe MODULE tests/Vst2Probe.cpp)
+    nota_apply_common_target_settings(nota-vst2-probe)
+    nota_enable_strict_cxx(nota-vst2-probe)
+    target_include_directories(nota-vst2-probe PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        $<TARGET_PROPERTY:nota::math,INTERFACE_INCLUDE_DIRECTORIES>
+    )
+    target_include_directories(nota-vst2-probe SYSTEM PRIVATE
+        "${vst2sdk_SOURCE_DIR}/include"
+    )
+    set_target_properties(nota-vst2-probe PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "nota-vst2-probe"
+    )
+    if(APPLE)
+        set_target_properties(nota-vst2-probe PROPERTIES
+            BUNDLE TRUE
+            BUNDLE_EXTENSION "vst"
+            MACOSX_BUNDLE_BUNDLE_NAME "Nota VST2 Probe"
+            MACOSX_BUNDLE_GUI_IDENTIFIER "com.nota.vst2probe"
+            MACOSX_BUNDLE_BUNDLE_VERSION "1.0.0"
+            MACOSX_BUNDLE_SHORT_VERSION_STRING "1.0.0"
+        )
+    endif()
+    set(_vst2_probe_out "${CMAKE_BINARY_DIR}/nota-vst2-probe_artefacts/$<CONFIG>/VST2")
+    if(APPLE)
+        add_custom_command(TARGET nota-vst2-probe POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${_vst2_probe_out}"
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${_vst2_probe_out}/$<TARGET_BUNDLE_DIR_NAME:nota-vst2-probe>"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "$<TARGET_BUNDLE_DIR:nota-vst2-probe>"
+                "${_vst2_probe_out}/$<TARGET_BUNDLE_DIR_NAME:nota-vst2-probe>"
+        )
+    else()
+        add_custom_command(TARGET nota-vst2-probe POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${_vst2_probe_out}"
+            COMMAND ${CMAKE_COMMAND} -E rm -f "${_vst2_probe_out}/$<TARGET_FILE_NAME:nota-vst2-probe>"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:nota-vst2-probe>"
+                "${_vst2_probe_out}/$<TARGET_FILE_NAME:nota-vst2-probe>"
         )
     endif()
 endif()

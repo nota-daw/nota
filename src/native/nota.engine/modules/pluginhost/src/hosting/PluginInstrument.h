@@ -3,20 +3,20 @@
 
 #pragma once
 
-#include "hosting/NotaPlayHead.h"
 #include "hosting/PluginCommon.h"
 #include "hosting/PluginEditorWindow.h"
 #include "nota/dsp/Instrument.h"
 #include "nota/dsp/PluginContracts.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/dsp/rt/TransportInfo.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
 
-#include <juce_audio_processors/juce_audio_processors.h>
-
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,12 +25,12 @@ namespace nota::pluginhost::detail {
 
 class LoadTicket;
 
-class PluginInstrument final : public dsp::Instrument, private juce::AudioProcessorListener {
+class PluginInstrument final : public dsp::Instrument, private IHostedPluginListener {
   public:
-    PluginInstrument(std::unique_ptr<juce::AudioPluginInstance> p, double sr, int maxBlock,
-        std::weak_ptr<dsp::IPluginCatalog> catalog = {});
-    PluginInstrument(
-        const juce::PluginDescription& desc, double sr, int maxBlock, std::weak_ptr<dsp::IPluginCatalog> catalog = {});
+    PluginInstrument(std::unique_ptr<IHostedPluginInstance> p, double sr, int32_t maxBlock,
+        std::weak_ptr<dsp::IPluginCatalog> catalog = {}, PluginHostBackendRegistry* registry = nullptr);
+    PluginInstrument(const dsp::PluginDescriptor& desc, double sr, int32_t maxBlock,
+        PluginHostBackendRegistry& registry, std::weak_ptr<dsp::IPluginCatalog> catalog = {});
     ~PluginInstrument() override;
 
     const char* displayName() const override { return name_.empty() ? "Plugin" : name_.c_str(); }
@@ -54,7 +54,7 @@ class PluginInstrument final : public dsp::Instrument, private juce::AudioProces
     bool takesArticulations() const override { return true; }
 
     void render(float* out, int32_t frames) override;
-    void setTransportInfo(const dsp::TransportInfo& ti) override { playHead_.info = ti; }
+    void setTransportInfo(const dsp::TransportInfo& ti) override { transport_ = ti; }
 
     void openEditor() override;
     void closeEditor() override;
@@ -91,45 +91,49 @@ class PluginInstrument final : public dsp::Instrument, private juce::AudioProces
 
     std::shared_ptr<dsp::Instrument> clone() const override;
 
-    static int u7(float v) { return juce::jlimit(0, 127, static_cast<int>(std::lround(v * 127.0f))); }
-    int chan() {
-        const int c = eventChannel >= 1 && eventChannel <= 16 ? eventChannel : 1;
+    static uint8_t u7(float v) {
+        return static_cast<uint8_t>(std::clamp(static_cast<int32_t>(std::lround(v * 127.0f)), 0, 127));
+    }
+    int32_t chan() {
+        const int32_t c = eventChannel >= 1 && eventChannel <= 16 ? eventChannel : 1;
         usedChannels_ |= static_cast<uint16_t>(1u << (c - 1));
         return c;
     }
 
   private:
-    bool attach(std::unique_ptr<juce::AudioPluginInstance> p);
-    void audioProcessorParameterChanged(juce::AudioProcessor*, int index, float) override;
-    void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int index) override;
-    void audioProcessorParameterChangeGestureEnd(juce::AudioProcessor*, int index) override;
-    void audioProcessorChanged(juce::AudioProcessor*, const juce::AudioProcessorListener::ChangeDetails&) override {}
+    bool attach(std::unique_ptr<IHostedPluginInstance> p);
+    void onParameterChanged(int32_t index, float normalizedValue) override;
+    void onGestureBegin(int32_t index) override;
+    void onGestureEnd(int32_t index) override;
 
+    void pushMidiEvent(uint8_t status, uint8_t data1, uint8_t data2, uint8_t numBytes, int32_t offset) noexcept;
     void trackNoteOn(int32_t pitch, float velocity) noexcept;
     void trackNoteOff(int32_t pitch) noexcept;
     void prepare(double sr);
     void refreshGateConfig(double sr) noexcept;
-    bool renderPiece(float* out, int32_t frames, juce::MidiBuffer& midi);
+    bool renderPiece(float* out, int32_t frames, const std::vector<dsp::HostedMidiEvent>& midi);
 
-    juce::PluginDescription desc_;
+    dsp::PluginDescriptor desc_;
     std::weak_ptr<dsp::IPluginCatalog> catalog_;
+    PluginHostBackendRegistry* registry_ = nullptr;
     std::vector<uint8_t> pendingState_;
     std::shared_ptr<LoadTicket> load_;
-    std::unique_ptr<juce::AudioPluginInstance> plugin_;
+    std::unique_ptr<IHostedPluginInstance> plugin_;
     double sr_ = 44100.0;
-    int maxBlock_ = 512;
+    int32_t maxBlock_ = 512;
     std::string name_;
-    juce::AudioBuffer<float> storage_;
+    std::array<std::vector<float>, kMaxChans> storage_;
+    std::array<float*, kMaxChans> storagePtrs_{};
+    int32_t activeStorageChans_ = 0;
     std::vector<float> spare_;
     bool stereoOut_ = true;
-    int chanFloor_ = 0;
-    juce::MidiBuffer pending_;
-    juce::MidiBuffer piece_;
+    int32_t chanFloor_ = 0;
+    std::vector<dsp::HostedMidiEvent> pending_;
+    std::vector<dsp::HostedMidiEvent> piece_;
     uint16_t usedChannels_ = 1u;
     GuiNoteQueue guiNotes_;
     EditorHost editor_;
-    NotaPlayHead playHead_;
-    WorkgroupLink workgroup_;
+    dsp::TransportInfo transport_{};
     dsp::SilenceGate gate_;
     uint8_t noteCounts_[128]{};
     int32_t heldNotesCount_ = 0;

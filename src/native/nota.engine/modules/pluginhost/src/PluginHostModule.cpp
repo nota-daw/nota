@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "nota/pluginhost/PluginHostModule.h"
-#include "nota/pluginhost/PluginHostImpl.h"
+
 #include "nota/dsp/PluginContracts.h"
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
+#include "nota/pluginhost/PluginHostImpl.h"
 
 #include <cstdint>
 #include <memory>
@@ -11,8 +13,9 @@
 
 namespace nota::pluginhost {
 
-std::shared_ptr<PluginHostImpl> createPluginHost(std::shared_ptr<dsp::IPluginCatalog> catalog) {
-    return std::make_shared<PluginHostImpl>(std::move(catalog));
+std::shared_ptr<PluginHostImpl> createPluginHost(
+    std::shared_ptr<dsp::IPluginCatalog> catalog, PluginHostBackendRegistry* registry) {
+    return std::make_shared<PluginHostImpl>(std::move(catalog), registry);
 }
 
 std::shared_ptr<PluginHostImpl> sharedPluginHostPtr() {

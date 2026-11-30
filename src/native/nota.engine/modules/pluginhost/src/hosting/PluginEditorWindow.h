@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// PluginEditorWindow — hosts JUCE editors, native OS child views (VST2/CLAP/LV2), or generic parameter UI.
 
 #pragma once
 
 #include "nota/dsp/rt/SpscRingBuffer.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
 
-#include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <atomic>
@@ -30,7 +32,7 @@ class PluginEditorWindow : public juce::DocumentWindow {
     std::function<void(int32_t)> onNoteOff;
     std::function<void()> onHide;
 
-    explicit PluginEditorWindow(juce::AudioPluginInstance& p);
+    explicit PluginEditorWindow(IHostedPluginInstance& p);
     ~PluginEditorWindow() override;
 
     void closeButtonPressed() override {
@@ -54,7 +56,6 @@ class PluginEditorWindow : public juce::DocumentWindow {
 
     std::map<int, int32_t> held_;
     std::shared_ptr<void> keyMonitor_;
-    std::unique_ptr<juce::GenericAudioProcessorEditor> genericEditor_;
 };
 
 struct EditorHost {
@@ -66,7 +67,7 @@ struct EditorHost {
     std::function<void(std::vector<uint8_t>)> onPreview;
     std::function<void(bool)> onOpenChanged;
 
-    void open(juce::AudioPluginInstance& p);
+    void open(IHostedPluginInstance& p);
     void close();
     bool isOpen() const noexcept { return open_.load(std::memory_order_acquire); }
     void setSimulatedOpenForTest(bool open) { applyOpenState(open); }

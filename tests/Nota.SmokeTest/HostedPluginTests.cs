@@ -99,4 +99,34 @@ internal static class HostedPluginTests
         yield return (rms > 1e-3 && late > 1e-3 && diff < 1e-5,
             $"a 16384-frame block plays in pieces like 512-frame blocks, notes in place (maxdiff {diff:G3}, rms {rms:F4})");
     }
+
+    public static IEnumerable<(bool ok, string label)> RunVst2Probe(string vst2Dir, string scanWorker)
+    {
+        NotaEngine.AddScanPathFor("VST2", vst2Dir);
+        int n = NotaEngine.ScanPlugins(scanWorker, vst2Dir, true);
+        int idx = -1;
+        for (int i = 0; i < n; i++)
+            if (NotaEngine.PluginDescription(i)?.StartsWith("Nota VST2 Probe", StringComparison.Ordinal) == true) idx = i;
+        yield return (idx >= 0, $"Nota VST2 Probe discovered via VST2 scan path ({n} plug-ins)");
+        if (idx < 0) yield break;
+
+        using var e = new NotaEngine();
+        e.SetBpm(128);
+        int t = e.AddPluginInstrumentTrack(idx);
+        e.WaitPluginLoads(30000);
+        e.PluginParamSet(t, -1, 1, 0.8f);
+        e.AddMidiClip(t, 0.0, 2.0);
+        e.SetClipNotes(t, 0, [new NotaNote(69, 0.0, 1.0, 0.9f)]);
+        var audio = new float[2048 * 2];
+        e.Seek(0.0);
+        e.Play();
+        e.RenderOffline(audio, 2048);
+        e.StopTransport();
+        double peak = audio.Max(s => Math.Abs(s));
+        int[] dup = e.DuplicateTracks([t]);
+        e.WaitPluginLoads(30000);
+        int d = dup.Length == 1 ? dup[0] : -1;
+        yield return (peak > 1e-3 && d > 0 && Math.Abs(e.PluginParamGet(d, -1, 1) - 0.8f) < 1e-4,
+            $"VST2 instrument renders MIDI note (peak {peak:F4}) and duplicates with chunk state");
+    }
 }

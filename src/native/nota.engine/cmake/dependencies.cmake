@@ -96,3 +96,14 @@ if(WIN32)
         DOWNLOAD_ONLY YES
     )
 endif()
+
+# Xaymar clean-room VST 2.x SDK v0.4.0 (commit 339d4f31590bf77c0d0d248e09a380ac6285e069,
+# BSD-3-Clause, LICENSES/third-party.md note 9). Header-only (include/vst.h); consumed
+# privately by modules/pluginscanner/src/backends/vst2 and modules/pluginhost/src/backends/vst2.
+CPMAddPackage(
+    NAME vst2sdk
+    VERSION 0.4.0
+    URL "https://github.com/Xaymar/vst2sdk/archive/refs/tags/v0.4.0.tar.gz"
+    URL_HASH "SHA256=3a665e2899bc19eda90b72b062dcdb419c83784cc9d339a18400fd93881b0ced"
+    DOWNLOAD_ONLY YES
+)

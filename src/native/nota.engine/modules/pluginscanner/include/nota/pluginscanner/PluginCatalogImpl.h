@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // PluginCatalogImpl — thread-safe, format-agnostic plugin catalog implementing IPluginCatalog.
-// Preserves lossless legacy plugins.xml compatibility alongside scanpaths & failed-candidate tracking.
+// Preserves lossless legacy plugins.xml compatibility alongside per-format scanpaths & failed tracking.
 
 #pragma once
 
@@ -11,6 +11,7 @@
 #include "nota/pluginscanner/PluginFormatRegistry.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <shared_mutex>
 #include <string>
@@ -35,12 +36,13 @@ class NOTA_PLUGINSCANNER_API PluginCatalogImpl final : public dsp::IPluginCatalo
     bool descriptorAt(int32_t index, dsp::PluginDescriptor& out) const override;
     bool descriptorOfId(const char* identifier, dsp::PluginDescriptor& out) const override;
 
-    std::vector<std::string> scanPaths() const override;
-    void addScanPath(const std::string& dir) override;
-    bool removeScanPath(int32_t index) override;
-    int32_t scanPathCount() const override;
-    std::string scanPathAt(int32_t index) const override;
-    bool isScanPathRemoved(const std::string& dir) const override;
+    std::vector<dsp::PluginFormatDescriptor> supportedFormats() const override;
+    std::vector<std::string> scanPathsFor(const std::string& formatId) const override;
+    bool addScanPathFor(const std::string& formatId, const std::string& dir) override;
+    bool removeScanPathFor(const std::string& formatId, int32_t index) override;
+    int32_t scanPathCountFor(const std::string& formatId) const override;
+    std::string scanPathAtFor(const std::string& formatId, int32_t index) const override;
+    bool isScanPathRemovedFor(const std::string& formatId, const std::string& dir) const override;
     int32_t restoreDefaultScanPaths(const char* format) override;
 
     int32_t failedCount() const override;
@@ -69,7 +71,17 @@ class NOTA_PLUGINSCANNER_API PluginCatalogImpl final : public dsp::IPluginCatalo
     std::string scanLogPath() const;
 
   private:
+    struct FormatScanState {
+        std::vector<std::string> scanPaths;
+        std::vector<std::string> removedScanPaths;
+        bool loaded = false;
+    };
+
+    bool isSupportedFileBasedFormat(const std::string& formatId) const;
     int32_t indexOfIdLocked(const char* identifier) const;
+    void loadFormatScanStateLocked(const std::string& dir, const IPluginFormatBackend& backend, bool& outChanged);
+    void saveScanPathsFor(const std::string& formatId) const;
+    void saveRemovedFor(const std::string& formatId) const;
     void ensureCatalogLoadedIfAuto() const;
     void ensureScanPathsLoadedIfAuto() const;
     void ensureFailedLoadedIfAuto() const;
@@ -80,12 +92,10 @@ class NOTA_PLUGINSCANNER_API PluginCatalogImpl final : public dsp::IPluginCatalo
 
     mutable std::shared_mutex mutex_;
     std::vector<dsp::PluginDescriptor> entries_;
-    std::vector<std::string> scanPaths_;
-    std::vector<std::string> removedScanPaths_;
+    std::map<std::string, FormatScanState, std::less<>> scanStates_;
     std::map<std::string, int64_t> failed_;
     bool catalogLoaded_ = false;
     bool scanPathsLoaded_ = false;
-    bool removedLoaded_ = false;
     bool failedLoaded_ = false;
 };
 

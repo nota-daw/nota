@@ -24,7 +24,7 @@ internal static class NotaText
         ["LFO"] = "LFO", ["EQ"] = "EQ", ["ADSR"] = "ADSR", ["AHDSR"] = "AHDSR", ["MIDI"] = "MIDI",
         ["MPE"] = "MPE", ["CV"] = "CV", ["FM"] = "FM", ["AM"] = "AM", ["PM"] = "PM", ["RM"] = "RM",
         ["HP"] = "HP", ["LP"] = "LP", ["BP"] = "BP", ["HPF"] = "HPF", ["LPF"] = "LPF", ["BPF"] = "BPF",
-        ["XY"] = "XY", ["VST"] = "VST", ["VST3"] = "VST3", ["AU"] = "AU", ["CLAP"] = "CLAP",
+        ["XY"] = "XY", ["VST"] = "VST", ["VST2"] = "VST2", ["VST3"] = "VST3", ["AU"] = "AU", ["CLAP"] = "CLAP", ["LV2"] = "LV2",
         ["DC"] = "DC", ["RMS"] = "RMS", ["FX"] = "FX", ["AI"] = "AI", ["MCP"] = "MCP",
         ["PDC"] = "PDC", ["DSP"] = "DSP", ["CPU"] = "CPU", ["ID"] = "ID", ["UI"] = "UI",
         ["IR"] = "IR", ["FFT"] = "FFT", ["DJ"] = "DJ", ["OSC"] = "Osc", ["ENV"] = "Env",

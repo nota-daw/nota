@@ -32,7 +32,7 @@ if(CMAKE_EXPORT_COMPILE_COMMANDS AND NOT WIN32)
 endif()
 
 # Reuse already-fetched CPM dependency sources when configuring sibling preset dirs (e.g. build-dev).
-foreach(_nota_dep IN ITEMS dr_libs flac hiir juce lame miniaudio nlohmann_json pffft rtmidi signalsmith_linear signalsmith_stretch)
+foreach(_nota_dep IN ITEMS dr_libs flac hiir juce lame miniaudio nlohmann_json pffft rtmidi signalsmith_linear signalsmith_stretch vst2sdk)
     string(TOUPPER "${_nota_dep}" _nota_dep_upper)
     if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_${_nota_dep_upper} AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/build/_deps/${_nota_dep}-src")
         set(FETCHCONTENT_SOURCE_DIR_${_nota_dep_upper} "${CMAKE_CURRENT_SOURCE_DIR}/build/_deps/${_nota_dep}-src" CACHE PATH "" FORCE)
