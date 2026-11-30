@@ -338,12 +338,21 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
                 dst[(dstOff + j) * 2] += l * g;
                 dst[(dstOff + j) * 2 + 1] += r * g;
             }
-            for (int32_t j = head; j < tail; ++j) {
-                const int64_t ci = reverseRead ? wc.frames - 1 - (cacheBase + j) : cacheBase + j;
-                if (ci < 0 || ci >= wc.frames) continue;
-                const float l = csamp[ci * 2], r = csamp[ci * 2 + 1];
-                dst[(dstOff + j) * 2] += l * g;
-                dst[(dstOff + j) * 2 + 1] += r * g;
+            const int32_t bodyEnd = static_cast<int32_t>(std::min<int64_t>(tail, wc.frames - cacheBase));
+            if (head < bodyEnd) {
+                // The overlap starts at or after startF. Clamp the other end once
+                // so the unity-sustain body needs no per-frame cache bounds checks.
+                const auto mixBody = [&]<int stride>(const float* source) {
+                    float* output = dst + (dstOff + head) * 2;
+                    for (int32_t j = 0; j < bodyEnd - head; ++j) {
+                        output[j * 2] += source[j * stride] * g;
+                        output[j * 2 + 1] += source[j * stride + 1] * g;
+                    }
+                };
+                const int64_t first = cacheBase + head;
+                if (reverseRead) mixBody.template operator()<-2>(csamp + (wc.frames - 1 - first) * 2);
+                else
+                    mixBody.template operator()<2>(csamp + first * 2);
             }
             for (int32_t j = tail; j < segLen; ++j) {
                 const int64_t ci = reverseRead ? wc.frames - 1 - (cacheBase + j) : cacheBase + j;

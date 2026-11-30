@@ -407,7 +407,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     }
     // A mapped stretch is prepared before publication, never in render. Reuse it
     // across unrelated edits; clone only the tracks whose cache identity changed.
-    if (g)
+    if (g && (g->tempoMap || hasRetainedAudioTiming_))
         for (auto& t : g->tracks) {
             bool copied = false;
             for (size_t i = 0; i < t->clips.size(); ++i) {
