@@ -16738,6 +16738,7 @@ foreach (var (ok, label) in RecentInstrumentsTests.Run()) Check(ok, label);
 // --- get plug-ins: registry index, install/uninstall from local archives ---
 Console.WriteLine("-- get plug-ins: registry store --");
 foreach (var (ok, label) in PluginStoreTests.Run()) Check(ok, label);
+foreach (var (ok, label) in PluginAvailabilityTests.Run()) Check(ok, label);
 
 // --- get samples: sample registry index, pack install/uninstall from local archives ---
 Console.WriteLine("-- get samples: sample registry store --");

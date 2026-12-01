@@ -1431,6 +1431,9 @@ audio effects after it keep running and keep their settings; saved with the proj
   load at a time, each with a time limit (a stuck one is retried alone, then skipped); progress
   shows as "312 of 1,000"; results are saved as the scan goes; plugins that failed are skipped
   until they change or a Rescan; each scan writes `logs/plugin-scan.log`.
+- **Plug-in visibility** in Settings. Enable or disable installed variants by name,
+  vendor, format and type. Rank formats and review duplicate deactivations before
+  applying them. Saved projects retain access to every installed variant.
 - **Downloads** (Settings → Downloads, formerly Get Plug-ins) — open-source VST3 plugins
   from the [Nota plugin registry](https://github.com/nota-daw/nota-plugins-registry)
   (Surge XT, Dexed, Dragonfly Reverb, CHOW Tape Model, Stochas …), installed, updated and
@@ -1792,7 +1795,7 @@ audio effects after it keep running and keep their settings; saved with the proj
   note played or the control driven.
 - **Plug-ins**: format switcher (**VST3** / **VST2**) with per-format scan paths (the
   OS-standard folders as `Default` entries, **Restore defaults**), Rescan, **Open plug-in
-  window on insert**.
+  window on insert**, plug-in visibility and format priority.
 - **Updates**: automatic update checks on/off, the last check and **Check now**.
 - **Downloads**: Plug-ins, Sample Packs and AI Models (see [Plugin hosting](#plugin-hosting)).
 - **Library**: **Sample folders** — the list the browser's Files tab shows (Add folder…,
@@ -1918,7 +1921,7 @@ Coverage:
 - **Sidechain**: `list_sidechain_sources` (tracks with their pads / chains / voices and the free
   routes), `set_device_sidechain` / `get_device_sidechain` with a `sourcePart`, and Nota
   Flux's React with `set_instrument_sidechain` / `get_instrument_sidechain`.
-- **Plugins**: list the AU/VST3/VST2 catalogue, look up by id, add as an instrument or
+- **Plugins**: list enabled AU/VST3/VST2 plug-ins, look up by id, add as an instrument or
   insert effect, open and close the editor, read and write parameters and state.
 - **Presets**: factory (list, apply to a new track or in place) and user (list, apply,
   save); `read_preset_state` reads a device's loaded preset and whether it has changed.

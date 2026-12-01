@@ -36,6 +36,20 @@ internal static partial class NativeMethods
     [LibraryImport(Lib, EntryPoint = "nota_pluginhost_plugin_desc")]
     internal static partial IntPtr PluginHostPluginDesc(int index);
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct CatalogEntry
+    {
+        public IntPtr Identifier;
+        public IntPtr Name;
+        public IntPtr Format;
+        public IntPtr Vendor;
+        public IntPtr Category;
+        public int IsInstrument;
+    }
+
+    [LibraryImport(Lib, EntryPoint = "nota_pluginhost_plugin_entry")]
+    internal static partial NotaResult PluginHostPluginEntry(int index, out CatalogEntry entry);
+
     [LibraryImport(Lib, EntryPoint = "nota_pluginhost_plugin_id")]
     internal static partial IntPtr PluginHostPluginId(int index);
 

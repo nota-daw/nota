@@ -59,7 +59,7 @@ internal static class PluginScan
             }
         }
         int n = await scan;
-        main.Browser.Rebuild();
+        main.Browser.RefreshPluginCatalog();
         return n;
     }
 

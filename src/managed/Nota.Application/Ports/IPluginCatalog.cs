@@ -6,6 +6,10 @@ namespace Nota.Application;
 /// <summary>Describes an available plug-in hosting format (VST3, AU, VST2, LV2, CLAP).</summary>
 public readonly record struct PluginFormatInfo(string Id, string DisplayName, bool IsFileBased);
 
+/// <summary>Metadata read together with its stable ID and current engine index.</summary>
+public sealed record PluginCatalogEntry(int Index, string Id, string Name, string Format, string Vendor,
+    string Category, bool IsInstrument);
+
 /// <summary>The scanned AU/VST3/VST2 plugin catalog and its per-format user scan paths. Wraps
 /// the engine's process-wide plugin host so ViewModels stay Infrastructure-free.</summary>
 public interface IPluginCatalog
@@ -28,6 +32,8 @@ public interface IPluginCatalog
     string? Id(int index);
     /// <summary>Catalog index whose identifier matches, or -1 if not installed.</summary>
     int IndexOfId(string identifier);
+    /// <summary>Structured metadata for one entry, or null if the index is unavailable.</summary>
+    PluginCatalogEntry? Entry(int index);
 
     /// <summary>Formats supported by the engine's plug-in host registry.</summary>
     IReadOnlyList<PluginFormatInfo> Formats => [new("VST3", "VST3", true)];

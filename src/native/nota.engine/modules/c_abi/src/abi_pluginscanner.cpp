@@ -6,6 +6,7 @@
 
 #include "nota/nota_engine.h"
 
+#include "nota/dsp/PluginContracts.h"
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 #include "nota/pluginhost/PluginHostModule.h"
 #include "nota/pluginscanner/PluginScannerModule.h"
@@ -59,6 +60,21 @@ extern "C" NOTA_API const char* nota_pluginhost_plugin_desc(int32_t index) {
     thread_local std::string line;
     line = catalog.descLine(index);
     return line.empty() ? nullptr : line.c_str();
+}
+
+extern "C" NOTA_API NotaResult nota_pluginhost_plugin_entry(int32_t index, NotaPluginCatalogEntry* entry) {
+    if (entry == nullptr) return NOTA_ERR_INVALID_ARG;
+    *entry = {};
+    try {
+        auto& catalog = nota::pluginscanner::sharedCatalog();
+        catalog.loadOnce();
+        thread_local nota::dsp::PluginDescriptor descriptor;
+        if (!catalog.descriptorAt(index, descriptor)) return NOTA_ERR_INVALID_ARG;
+        const char* format = descriptor.formatName == "VST" ? "VST2" : descriptor.formatName.c_str();
+        *entry = {descriptor.identifier.c_str(), descriptor.name.c_str(), format, descriptor.manufacturerName.c_str(),
+            descriptor.category.c_str(), descriptor.isInstrument ? 1 : 0};
+        return NOTA_OK;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
 }
 
 extern "C" NOTA_API const char* nota_pluginhost_plugin_id(int32_t index) {

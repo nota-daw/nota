@@ -32,6 +32,7 @@ internal static class PaletteTests
         public int Scan(string workerPath) => Rows.Length;
         public int Count => Rows.Length;
         public string? Description(int index) => index >= 0 && index < Rows.Length ? Rows[index] : null;
+        public PluginCatalogEntry? Entry(int index) => FakePluginCatalog.Parse(index, Id(index), Description(index));
         public string? Id(int index) => $"fake:{index}";
         public int IndexOfId(string identifier) => -1;
         public void AddScanPath(string dir) { }

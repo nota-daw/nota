@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+#include <nota/io/audio/AudioIoTypes.h>
+#include <nota/io/audio/IAudioDriver.h>
+#include <nota/io/audio/IAudioInputStream.h>
+#include <nota/io/audio/IAudioOutputStream.h>
+#include <nota/io/audio/OutputRouter.h>
+#include <cstdint>
+#include <string_view>
 #if defined(_WIN32) || defined(__linux__)
 
 #include "audio/drivers/AudioDrivers.h"
@@ -13,6 +20,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <memory>
 
 namespace nota::io::audio {
 namespace {
@@ -278,8 +286,12 @@ class MiniaudioDriver final : public IAudioDriver {
     std::string effectiveDeviceUid(std::string_view uid, bool inputScope) const override {
         std::vector<ma_device_info> infos;
         if (!enumerateMiniaudio(inputScope, infos)) return {};
-        for (const auto& info : infos) {
-            if (!uid.empty() && idToUid(info.id) == uid) return std::string(uid);
+        if (!uid.empty()) {
+            for (const auto& info : infos) {
+                auto deviceUid = idToUid(info.id);
+                // Reuse the matching string to avoid a GCC 16 miscompile when copying the view (#1143).
+                if (deviceUid == uid) return deviceUid;
+            }
         }
         for (const auto& info : infos) {
             if (info.isDefault) return idToUid(info.id);
