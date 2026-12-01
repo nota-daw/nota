@@ -27,3 +27,9 @@ Restore logical MP3 decoder position tracking and efficient contiguous reads, ma
 ## Risks & Considerations
 
 MP3 decoder delay and padding affect logical frame offsets. Streamed playback must retain existing real-time safety and waveform accuracy. Cancellation and concurrent imports must not publish stale warp caches.
+
+## Follow-up, 2026-12-01
+
+The entire Arrangement window can intermittently stop responding while importing. Clip placement synchronously primes the stream, and waveform requests on the UI thread can reach synchronous page reads through the peak and RMS queries. On a synthetic 130-second MP3, the waveform request faulted in 736 pages synchronously. A stalled file read therefore blocks window events as well as progress.
+
+Prime the stream in the import job, collect the final peak and RMS overview on the first decode even when a cached preview is available, and have Arrangement and the clip editor use that overview for streamed waveforms.

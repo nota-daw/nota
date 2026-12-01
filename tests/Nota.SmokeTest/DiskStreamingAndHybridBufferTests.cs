@@ -241,14 +241,39 @@ internal static class DiskStreamingAndHybridBufferTests
         e.TryGetAudioClipInfo(t, clip, out var info);
 
         bool streamed = e.IsSampleStreaming(info.SampleId);
+        var statsBeforePeaks = e.GetStreamingStats();
+        const int displayBuckets = 2048;
+        var peaks = new float[displayBuckets * 2];
+        var rms = new float[displayBuckets];
+        bool displays = e.GetClipPeaks(t, clip, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
+            && e.GetClipSourcePeaks(t, clip, peaks, displayBuckets, useOverview: true) == displayBuckets
+            && e.GetClipSourcePeaksRange(t, clip, 48000, 96000, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
+            && peaks.Max(Math.Abs) > 0.05 && rms.Max() > 0.01;
+        e.SetDeferWarpBuild(true);
+        try { displays &= e.AutoWarpClipAtBpm(t, clip, 100) > 0; }
+        finally { e.SetDeferWarpBuild(false); }
+        displays &= e.GetClipPeaks(t, clip, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
+            && e.GetClipWarpFullPeaks(t, clip, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
+            && e.GetClipWarpPeaksRange(t, clip, 5, 9, peaks, displayBuckets, rms, useOverview: true) == displayBuckets
+            && peaks.Max(Math.Abs) > 0.05 && rms.Max() > 0.01
+            && e.GetStreamingStats().PagesServedSync == statsBeforePeaks.PagesServedSync;
+        e.SetClipWarp(t, clip, false, -1);
+
+        // Arrangement import also refreshes Session, which can display an existing streamed slot.
+        bool sessionDisplays = e.AddSessionAudioFile(t, 0, longWav);
+        var statsBeforeSession = e.GetStreamingStats();
+        sessionDisplays &= e.GetSessionSlotPeaks(t, 0, peaks, 44) == 44
+            && peaks.Take(88).Max(Math.Abs) > 0.05
+            && e.GetStreamingStats().PagesServedSync == statsBeforeSession.PagesServedSync;
+
         e.Seek(10.0);
         e.Play();
         var pcm = new float[512 * 2];
         e.RenderOffline(pcm, 512, Rate);
         double peak = pcm.Max(Math.Abs);
 
-        bool ok = clip >= 0 && pkCount == 64 && streamed && peak > 0.05;
-        return (ok, $"background AudioImportJob streaming (>16 MiB auto-stream={streamed}, peaks={pkCount}, peak={peak:0.000})");
+        bool ok = clip >= 0 && pkCount == 64 && streamed && displays && sessionDisplays && peak > 0.05;
+        return (ok, $"background AudioImportJob streaming (>16 MiB auto-stream={streamed}, peaks={pkCount}, display without sync reads={displays}, Session without sync reads={sessionDisplays}, peak={peak:0.000})");
     }
 
     private static (bool Ok, string Label) CheckHybridLiveBypassAndLookaheadHits(string longWav)

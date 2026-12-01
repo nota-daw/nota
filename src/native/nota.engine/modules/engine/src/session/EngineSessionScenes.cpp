@@ -431,7 +431,7 @@ void SessionOps::serviceSessionFollow() {
 
 // Peaks of an audio slot's take (whole sample) for the grid / inspector preview.
 int32_t SessionOps::sessionSlotPeaks(int32_t trackId, int32_t scene, float* outMinMax, int32_t maxPoints) const {
-    return rt_.clips().getClipPeaks(trackId, sessionClipIndex(scene), outMinMax, maxPoints);
+    return rt_.clips().getClipPeaks(trackId, sessionClipIndex(scene), outMinMax, maxPoints, nullptr, true);
 }
 
 // --- Session P0: audio thread ---------------------------------------------------

@@ -27,3 +27,9 @@ The MP3 decoder tracks its logical frame position, allowing contiguous streaming
 ## Deviations from Assessment
 
 None.
+
+## Follow-up, 2026-12-01
+
+Streamed import jobs now prime playback on their worker and keep the peak and RMS overview built during decode. Clip placement uses the prepared buffer. Arrangement and the clip editor opt into overview reads for streamed samples. Session and take previews also use the overview when Arrangement refreshes them. The clip waveform API offers exact queries and an overview option. At high zoom, displayed streamed waveforms use 512-frame blocks.
+
+Regression checks cover import with a cached preview, waveform levels for warped and unwarped clips without synchronous page reads, and playback matching the synchronous warp immediately after the first completed poll.

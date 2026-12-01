@@ -49,16 +49,16 @@ class ClipOps {
     bool clipAdsr(int32_t trackId, int32_t clipIndex, engine::ClipAdsr* out) const;
     bool setClipAdsr(int32_t trackId, int32_t clipIndex, const engine::ClipAdsr& adsr);
     bool setClipActive(int32_t trackId, int32_t clipIndex, bool active);
-    int32_t getClipPeaks(
-        int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints, float* outRms = nullptr) const;
-    int32_t getClipSourcePeaks(
-        int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints, float* outRms = nullptr) const;
-    int32_t getClipWarpFullPeaks(
-        int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints, float* outRms = nullptr) const;
+    int32_t getClipPeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
+        float* outRms = nullptr, bool useOverview = false) const;
+    int32_t getClipSourcePeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
+        float* outRms = nullptr, bool useOverview = false) const;
+    int32_t getClipWarpFullPeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
+        float* outRms = nullptr, bool useOverview = false) const;
     int32_t getClipWarpPeaksRange(int32_t trackId, int32_t clipIndex, double beat0, double beat1, float* outMinMax,
-        int32_t maxPoints, float* outRms = nullptr) const;
+        int32_t maxPoints, float* outRms = nullptr, bool useOverview = false) const;
     int32_t getClipSourcePeaksRange(int32_t trackId, int32_t clipIndex, double frame0, double frame1, float* outMinMax,
-        int32_t maxPoints, float* outRms = nullptr) const;
+        int32_t maxPoints, float* outRms = nullptr, bool useOverview = false) const;
 
     // --- arrangement geometry & editing -------------------------------------
     bool moveClip(int32_t trackId, int32_t clipIndex, double newStartBeat);

@@ -202,6 +202,22 @@ int testCodecsRoundTripImportStreamAnalysisAndWarp() {
     }
     CHECK(job->buffer() && job->decodedFrames() == totalFrames);
 
+    // A cached preview must finish with measured peaks and RMS while staying streamed.
+    auto seeded = nota::media::AudioImportJob::open(flacPath.string(), 0.0, streamOpts);
+    CHECK(seeded != nullptr);
+    const auto& measured = job->buffer();
+    std::vector<float> preview(measured->peakTable.size(), 0.0f);
+    CHECK(seeded->seedPeakTable(preview.data(), static_cast<int64_t>(preview.size())));
+    while (!seeded->done()) CHECK(seeded->step(10000) >= 0);
+    const auto& finished = seeded->buffer();
+    CHECK(finished && finished->isStreaming() && finished->frames == totalFrames);
+    CHECK(finished->peakTable == measured->peakTable);
+    CHECK(finished->rmsTable == measured->rmsTable);
+    const auto syncReads = finished->source->runtimeStats().pagesServedSync;
+    CHECK(seeded->peaks(page.data(), 2048) == 2048);
+    CHECK(finished->source->runtimeStats().pagesServedSync == syncReads);
+    seeded.reset();
+
     // Tempo + analysis
     const double bpm = job->detectTempo();
     CHECK(bpm >= 118.0 && bpm <= 122.0);

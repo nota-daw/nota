@@ -16283,24 +16283,15 @@ Console.WriteLine("-- background audio import --");
             long guard3 = 0;
             var bgw = System.Diagnostics.Stopwatch.StartNew();
             while (ie.WarpBuildPoll() > 0 && ++guard3 < 100000) Thread.Sleep(1);
-            Check(ie.WarpBuildRemaining == 0, $"bg warp: worker build installed ({bgw.ElapsedMilliseconds} ms, {guard3} polls)");
+            Check(guard3 < 100000 && ie.WarpBuildRemaining == 0, $"bg warp: worker build installed ({bgw.ElapsedMilliseconds} ms, {guard3} polls)");
             se.SetClipWarpMarkers(st2, sc2, src2, beats2);   // synchronous reference
             se.Stop(); se.Seek(0); se.Play();
             var ba = new float[8192 * 2]; var bb = new float[8192 * 2];
             se.RenderOffline(bb, 8192);
-            // The worker install lands via republish; give the fresh cache a moment
-            // to become audible instead of racing a still-installing build.
-            double bd = double.MaxValue;
-            for (int retry = 0; retry < 50; retry++)
-            {
-                ie.WarpBuildPoll();
-                ie.Stop(); ie.Seek(0); ie.Play();
-                ie.RenderOffline(ba, 8192);
-                bd = 0; for (int i = 0; i < ba.Length; i++) bd = Math.Max(bd, Math.Abs(ba[i] - bb[i]));
-                if (Rms(ba, 8192) > 0.001f && bd < 1e-5) break;
-                Thread.Sleep(20);
-            }
-            Check(Rms(ba, 8192) > 0.001f && bd < 1e-5, $"bg warp: plays identically to the synchronous rebuild (max diff {bd:E1})");
+            ie.Stop(); ie.Seek(0); ie.Play();
+            ie.RenderOffline(ba, 8192);
+            double bd = 0; for (int i = 0; i < ba.Length; i++) bd = Math.Max(bd, Math.Abs(ba[i] - bb[i]));
+            Check(Rms(ba, 8192) > 0.001f && bd < 1e-5, $"bg warp: the first zero from poll gives the synchronous result (max diff {bd:E1})");
             // An edit while a build runs supersedes it: the stale result is dropped, not installed.
             ie.SetDeferWarpBuild(true);
             ie.SetClipWarpMarkers(ct, cc, src2, mb[..mk]);
@@ -16314,7 +16305,7 @@ Console.WriteLine("-- background audio import --");
             ie.Stop(); ie.Seek(0); ie.Play();
             ie.RenderOffline(ba, 8192);
             bd = 0; for (int i = 0; i < ba.Length; i++) bd = Math.Max(bd, Math.Abs(ba[i] - bb[i]));
-            Check(ie.WarpBuildRemaining == 0 && bd < 1e-5, $"bg warp: a superseded build is dropped, the latest edit wins (max diff {bd:E1})");
+            Check(guard3 < 100000 && ie.WarpBuildRemaining == 0 && bd < 1e-5, $"bg warp: a superseded build is dropped, the latest edit wins (max diff {bd:E1})");
         }
 
         // Analysis cache: content fingerprint + round trip in a project's analysis/ folder.
