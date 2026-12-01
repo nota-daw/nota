@@ -82,6 +82,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+- **Warp preserves streamed audio when rebuilt during playback** (#1149).
 - **Arrangement stays responsive while placing imported audio and drawing streamed waveforms** (#1146).
 - **Long MP3 imports finish faster** and background warp builds complete before the import reports success (#1146).
 - **Nota starts on Linux with a saved audio device in GCC 16 builds** (#1143).
