@@ -1940,7 +1940,7 @@ public sealed partial class ArrangementView
             var rms = new float[buckets];
             if (ai.WarpEnabled != 0 && ai.WarpBeats > 0)
             {
-                int n = eng.GetClipWarpFullPeaks(trackId, clipIndex, peaks, buckets, rms);
+                int n = eng.GetClipWarpFullPeaks(trackId, clipIndex, peaks, buckets, rms, useOverview: true);
                 if (n <= 0) return;
                 _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = true;
                 _rpMTotal = ai.WarpBeats;
@@ -1950,7 +1950,7 @@ public sealed partial class ArrangementView
             else
             {
                 if (ai.SampleId == 0 || !eng.TryGetSampleInfo(ai.SampleId, out var si) || si.Frames <= 0) return;
-                int n = eng.GetClipSourcePeaks(trackId, clipIndex, peaks, buckets, rms);
+                int n = eng.GetClipSourcePeaks(trackId, clipIndex, peaks, buckets, rms, useOverview: true);
                 if (n <= 0) return;
                 _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = false;
                 _rpMTotal = si.Frames;
@@ -1986,8 +1986,8 @@ public sealed partial class ArrangementView
                     _rpDetail ??= new float[8192 * 2];
                     _rpDetailRms ??= new float[8192];
                     _rpDetailCount = _rpWarped
-                        ? eng.GetClipWarpPeaksRange(_rpTrack, _rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms)
-                        : eng.GetClipSourcePeaksRange(_rpTrack, _rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms);
+                        ? eng.GetClipWarpPeaksRange(_rpTrack, _rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true)
+                        : eng.GetClipSourcePeaksRange(_rpTrack, _rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true);
                     (_rpDetailM0, _rpDetailM1) = (lm0, lm1);
                 }
                 if (_rpDetailCount > 0) (pk, rms, count, m0, m1) = (_rpDetail, _rpDetailRms, _rpDetailCount, lm0, lm1);
@@ -2170,14 +2170,14 @@ public sealed partial class ArrangementView
             if (ai.WarpEnabled != 0 && ai.WarpBeats > 0)
             {
                 double ps = ai.WarpPlayStart, pe = ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats;
-                got = eng.GetClipWarpPeaksRange(trackId, c.ClipIndex, ps + a * (pe - ps), ps + b * (pe - ps), buf, n, rms);
+                got = eng.GetClipWarpPeaksRange(trackId, c.ClipIndex, ps + a * (pe - ps), ps + b * (pe - ps), buf, n, rms, useOverview: true);
             }
             else
             {
                 double len = ai.LengthFrames;
                 if (len <= 0 && eng.TryGetSampleInfo(ai.SampleId, out var si)) len = si.Frames - ai.SourceOffsetFrames;
                 if (len <= 0) return false;
-                got = eng.GetClipSourcePeaksRange(trackId, c.ClipIndex, ai.SourceOffsetFrames + a * len, ai.SourceOffsetFrames + b * len, buf, n, rms);
+                got = eng.GetClipSourcePeaksRange(trackId, c.ClipIndex, ai.SourceOffsetFrames + a * len, ai.SourceOffsetFrames + b * len, buf, n, rms, useOverview: true);
             }
             if (got <= 0) return false;
             if (rev)

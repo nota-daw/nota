@@ -788,11 +788,12 @@ own window — see
   transient detection. Trim brackets, warp markers and envelope points snap to the clip
   editors' snap grid. Warping runs in the background (the track shows "Processing…" and a
   re-warped clip plays its previous version until the new one is ready), so long files
-  don't stall the app. The clip editor redraws the visible waveform at screen resolution,
-  down to single samples, and its ruler — in the clip's arrangement position, bars or time,
-  warped or not — thins or adds bars, beats and 16ths with the zoom. Click or drag the ruler,
-  or drag the playhead line, to move the playhead (snapped on a warped clip, ⌥ free); the
-  playhead shows while stopped too.
+  don't stall the app. The clip editor redraws the visible waveform at screen resolution.
+  In-memory clips show individual samples at high zoom. Streamed clips use the waveform
+  overview prepared during decode so drawing does not wait for disk reads. The ruler follows
+  the clip's arrangement position in bars or time and shows finer divisions as you zoom.
+  Click or drag the ruler, or drag the playhead line, to move the playhead (snapped on a
+  warped clip, ⌥ free). The playhead shows while stopped too.
   - **Tempo** next to the Warp switch: the tempo the audio was recorded at — drag it or type
     it; **÷2** / **×2** fix a half- or double-time detection. Warp markers keep their relative
     timing; on an unwarped clip a tempo turns Warp on. One undo step each.

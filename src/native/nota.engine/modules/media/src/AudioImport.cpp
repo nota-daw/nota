@@ -96,19 +96,17 @@ int32_t AudioImportJob::step(int64_t maxFrames) {
         const int64_t blockStartFrame = before - streamCarryFrames_;
         const int64_t totalChunkFrames = streamCarryFrames_ + got;
         const int64_t fullBlocks = totalChunkFrames / SampleBuffer::kPeakBlock;
-        if (!seeded_) {
-            for (int64_t bi = 0; bi < fullBlocks; ++bi) {
-                const int64_t blkIdx = blockStartFrame / SampleBuffer::kPeakBlock + bi;
-                if (blkIdx < 0 || blkIdx >= b.peakBlocks()) continue;
-                const float* ptr = streamScratch_.data() + static_cast<size_t>(bi * SampleBuffer::kPeakBlock) * ch;
-                float mn = 0.0f;
-                float mx = 0.0f;
-                float meanSq = 0.0f;
-                SampleBuffer::computeBlockPeakAndMeanSq(ptr, b.channels, SampleBuffer::kPeakBlock, mn, mx, meanSq);
-                b.peakTable[static_cast<size_t>(blkIdx) * 2] = mn;
-                b.peakTable[static_cast<size_t>(blkIdx) * 2 + 1] = mx;
-                b.rmsTable[static_cast<size_t>(blkIdx)] = meanSq;
-            }
+        for (int64_t bi = 0; bi < fullBlocks; ++bi) {
+            const int64_t blkIdx = blockStartFrame / SampleBuffer::kPeakBlock + bi;
+            if (blkIdx < 0 || blkIdx >= b.peakBlocks()) continue;
+            const float* ptr = streamScratch_.data() + static_cast<size_t>(bi * SampleBuffer::kPeakBlock) * ch;
+            float mn = 0.0f;
+            float mx = 0.0f;
+            float meanSq = 0.0f;
+            SampleBuffer::computeBlockPeakAndMeanSq(ptr, b.channels, SampleBuffer::kPeakBlock, mn, mx, meanSq);
+            b.peakTable[static_cast<size_t>(blkIdx) * 2] = mn;
+            b.peakTable[static_cast<size_t>(blkIdx) * 2 + 1] = mx;
+            b.rmsTable[static_cast<size_t>(blkIdx)] = meanSq;
         }
         const int64_t rem = totalChunkFrames - fullBlocks * SampleBuffer::kPeakBlock;
         if (rem > 0) {
@@ -130,7 +128,7 @@ void AudioImportJob::finish() {
     SampleBuffer& b = *buf_;
     if (streaming_) {
         if (decoded_ < b.frames) b.frames = decoded_;
-        if (!seeded_ && streamCarryFrames_ > 0 && b.peakBlocks() > 0) {
+        if (streamCarryFrames_ > 0 && b.peakBlocks() > 0) {
             const int64_t lastBlk = b.peakBlocks() - 1;
             float mn = 0.0f;
             float mx = 0.0f;
@@ -141,13 +139,16 @@ void AudioImportJob::finish() {
             b.peakTable[static_cast<size_t>(lastBlk) * 2 + 1] = mx;
             b.rmsTable[static_cast<size_t>(lastBlk)] = meanSq;
         }
+        b.peakTable.resize(static_cast<size_t>(b.peakBlocks() * 2));
+        b.rmsTable.resize(static_cast<size_t>(b.peakBlocks()));
         streamCarry_.clear();
         streamCarry_.shrink_to_fit();
         streamScratch_.clear();
         streamScratch_.shrink_to_fit();
         if (dec_) dec_->close();
         dec_.reset();
-        b.source = StreamingAudioSource::open(path_, seeded_ ? &b.peakTable : nullptr, seeded_ ? &b.rmsTable : nullptr);
+        b.source = StreamingAudioSource::open(path_);
+        if (b.source) b.source->primeAround(0);
         done_ = true;
         return;
     }
@@ -169,7 +170,7 @@ int32_t AudioImportJob::peaks(float* out, int32_t maxPoints) const {
     const SampleBuffer& b = *buf_;
     if (b.frames <= 0) return 0;
     const int32_t buckets = static_cast<int32_t>(std::min<int64_t>(maxPoints, b.frames));
-    const bool fromTable = (seeded_ || streaming_) && !done_;
+    const bool fromTable = streaming_ || (seeded_ && !done_);
     const int64_t ready = done_ ? b.frames : decoded_;
     for (int32_t i = 0; i < buckets; ++i) {
         const int64_t f0 = b.frames * i / buckets;

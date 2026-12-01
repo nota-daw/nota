@@ -244,7 +244,7 @@ int32_t RecordingOps::takePeaks(int32_t trackId, int32_t index, float* outMinMax
     for (int32_t b = 0; b < buckets; ++b) {
         const int64_t begin = base + b * per;
         float mn, mx;
-        k.sample->peakRange(begin, begin + per, mn, mx);
+        k.sample->displayLevels(begin, begin + per, mn, mx);
         outMinMax[b * 2] = mn;
         outMinMax[b * 2 + 1] = mx;
     }

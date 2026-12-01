@@ -5,6 +5,7 @@
 #include "nota/media/AudioCodecTypes.h"
 #include "nota/media/AudioFile.h"
 #include "nota/media/AudioImport.h"
+#include "nota/media/IAudioDecoder.h"
 #include "nota/media/SampleAnalysis.h"
 #include "nota/media/StreamingAudioSource.h"
 #include "nota/media/Warp.h"
@@ -168,6 +169,20 @@ int testCodecsRoundTripImportStreamAnalysisAndWarp() {
     auto mp3Buf = nota::media::decodeAudioFile(mp3Path.string());
     CHECK(mp3Buf && mp3Buf->frames > totalFrames - 4096 && mp3Buf->channels == 2);
 
+    // Compare sequential and random page reads with a full gapless decode.
+    auto mp3Decoder = reg.openDecoder(mp3Path.string());
+    CHECK(mp3Decoder != nullptr);
+    std::vector<float> page(8192 * 2);
+    for (const int64_t frame :
+        {int64_t{0}, int64_t{8192}, int64_t{16384}, int64_t{100000}, int64_t{32768}, int64_t{40960}}) {
+        CHECK(mp3Decoder->seekToFrame(frame));
+        CHECK(mp3Decoder->readFrames(8192, page.data()) == 8192);
+        for (int64_t i = 0; i < 8192 * 2; ++i)
+            CHECK(
+                std::fabs(page[static_cast<size_t>(i)] - mp3Buf->samples[static_cast<size_t>(frame * 2 + i)]) < 1e-6f);
+    }
+    mp3Decoder.reset();
+
     // Streaming round-trip
     nota::media::AudioDecodeOptions streamOpts;
     streamOpts.policy = nota::media::SampleLoadPolicy::StreamAlways;
@@ -186,6 +201,22 @@ int testCodecsRoundTripImportStreamAnalysisAndWarp() {
         CHECK(rc >= 0);
     }
     CHECK(job->buffer() && job->decodedFrames() == totalFrames);
+
+    // A cached preview must finish with measured peaks and RMS while staying streamed.
+    auto seeded = nota::media::AudioImportJob::open(flacPath.string(), 0.0, streamOpts);
+    CHECK(seeded != nullptr);
+    const auto& measured = job->buffer();
+    std::vector<float> preview(measured->peakTable.size(), 0.0f);
+    CHECK(seeded->seedPeakTable(preview.data(), static_cast<int64_t>(preview.size())));
+    while (!seeded->done()) CHECK(seeded->step(10000) >= 0);
+    const auto& finished = seeded->buffer();
+    CHECK(finished && finished->isStreaming() && finished->frames == totalFrames);
+    CHECK(finished->peakTable == measured->peakTable);
+    CHECK(finished->rmsTable == measured->rmsTable);
+    const auto syncReads = finished->source->runtimeStats().pagesServedSync;
+    CHECK(seeded->peaks(page.data(), 2048) == 2048);
+    CHECK(finished->source->runtimeStats().pagesServedSync == syncReads);
+    seeded.reset();
 
     // Tempo + analysis
     const double bpm = job->detectTempo();

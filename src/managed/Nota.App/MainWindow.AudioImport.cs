@@ -234,7 +234,7 @@ public partial class MainWindow
     private async Task PollWarpBuildAsync(Func<bool>? alive = null, Action<long>? progress = null)
     {
         long remaining;
-        while ((remaining = Engine.WarpBuildPoll()) > 0 && (alive?.Invoke() ?? true))
+        while ((alive?.Invoke() ?? true) && (remaining = Engine.WarpBuildPoll()) > 0)
         {
             progress?.Invoke(remaining);
             await Task.Delay(WarpPollMs);
