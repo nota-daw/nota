@@ -26,6 +26,8 @@ internal static class DiskStreamingAndHybridBufferTests
             yield return CheckStreamingMemoryReductionAndParity(longWav);
             yield return CheckRtAsyncStreamingNoUnderruns(longWav);
             yield return CheckAudioImportStreaming(longWav);
+            yield return CheckStreamedWarpDuringPlayback(longWav, 3, "Complex");
+            yield return CheckStreamedWarpDuringPlayback(longWav, 5, "RePitch");
             yield return CheckHybridLiveBypassAndLookaheadHits(longWav);
             yield return CheckHybridInvalidationAndParity(longWav);
         }
@@ -274,6 +276,65 @@ internal static class DiskStreamingAndHybridBufferTests
 
         bool ok = clip >= 0 && pkCount == 64 && streamed && displays && sessionDisplays && peak > 0.05;
         return (ok, $"background AudioImportJob streaming (>16 MiB auto-stream={streamed}, peaks={pkCount}, display without sync reads={displays}, Session without sync reads={sessionDisplays}, peak={peak:0.000})");
+    }
+
+    private static (bool Ok, string Label) CheckStreamedWarpDuringPlayback(string longWav, int mode, string modeName)
+    {
+        using var stopped = new NotaEngine { SampleLoadPolicy = SampleLoadPolicy.Auto, RenderThreads = 0 };
+        using var playing = new NotaEngine { SampleLoadPolicy = SampleLoadPolicy.Auto, RenderThreads = 0 };
+
+        bool BuildWarp(NotaEngine engine, bool transportRunning)
+        {
+            engine.SetBpm(120);
+            engine.RenderOffline(new float[128], 64, Rate);
+            int track = engine.AddAudioTrack();
+            int clip = engine.AddAudioClip(track, longWav, 0);
+            if (clip < 0 || !engine.TryGetAudioClipInfo(track, clip, out var info)
+                || !engine.IsSampleStreaming(info.SampleId)) return false;
+            if (transportRunning) engine.Play();
+
+            engine.SetDeferWarpBuild(true);
+            try
+            {
+                if (engine.AutoWarpClipAtBpm(track, clip, 100) <= 0) return false;
+                engine.SetClipWarp(track, clip, true, mode);
+            }
+            finally { engine.SetDeferWarpBuild(false); }
+
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (engine.WarpBuildPoll() > 0)
+            {
+                if (elapsed.Elapsed.TotalSeconds > 30) return false;
+                Thread.Sleep(1);
+            }
+            engine.Stop();
+            engine.Seek(0);
+            engine.Play();
+            return true;
+        }
+
+        if (!BuildWarp(stopped, false) || !BuildWarp(playing, true))
+            return (false, $"streamed {modeName} warp cache builds with the transport running or stopped");
+
+        const int block = 8000;
+        var expected = new float[block * 2];
+        var actual = new float[block * 2];
+        double maxDiff = 0;
+        float minPeak = float.MaxValue;
+        for (int i = 0; i < 37 * Rate / block; i++)
+        {
+            stopped.RenderOffline(expected, block, Rate);
+            playing.RenderOffline(actual, block, Rate);
+            float peak = 0;
+            for (int sample = 0; sample < actual.Length; sample++)
+            {
+                peak = Math.Max(peak, Math.Abs(actual[sample]));
+                maxDiff = Math.Max(maxDiff, Math.Abs(actual[sample] - expected[sample]));
+            }
+            minPeak = Math.Min(minPeak, peak);
+        }
+        bool ok = maxDiff < 1e-5 && minPeak > 0.02f;
+        return (ok, $"streamed {modeName} warp matches stopped transport during playback (max diff {maxDiff:E1}, min block peak {minPeak:0.000})");
     }
 
     private static (bool Ok, string Label) CheckHybridLiveBypassAndLookaheadHits(string longWav)

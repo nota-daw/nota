@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "nota/media/Warp.h"
+#include "nota/media/AudioCodecRegistry.h"
+#include "nota/media/IAudioDecoder.h"
 #include "nota/media/SampleBuffer.h"
 
 #include <memory>
@@ -23,6 +25,65 @@ constexpr int kMaxBlock = 16384;
 constexpr double kMaxRatio = 4.0;
 constexpr double kNoPos = -1e18;
 
+// Cache building runs off the audio callback. A private decoder gives it complete PCM
+// without competing with playback for pages or inheriting its silence-on-miss policy.
+class WarpSampleReader {
+  public:
+    void setSample(const SampleBuffer& sample) {
+        if (sample_ == &sample) return;
+        sample_ = &sample;
+        fallbackHint_ = -1;
+        for (auto& block : blocks_) block.first = -1;
+        decoder_ = sample.isStreaming() ? AudioCodecRegistry::instance().openDecoder(sample.source->path()) : nullptr;
+        if (decoder_ && decoder_->info().channels != sample.channels) decoder_.reset();
+    }
+
+    std::array<float, 2> stereo(int64_t frame) {
+        if (frame < 0 || frame >= sample_->frames) return {};
+        if (!decoder_) {
+            std::array<float, 2> pair{};
+            sample_->readStereoFast(frame, fallbackHint_, true, pair[0], pair[1]);
+            return pair;
+        }
+
+        const int64_t index = frame / kFramesPerBlock;
+        auto& block = blocks_[static_cast<size_t>(index) % blocks_.size()];
+        const int64_t first = index * kFramesPerBlock;
+        if (block.first != first) load(block, first);
+        const int64_t offset = frame - first;
+        if (offset >= block.frames) return {};
+        const auto* pcm = block.pcm.data() + offset * sample_->channels;
+        return {pcm[0], sample_->channels > 1 ? pcm[1] : pcm[0]};
+    }
+
+  private:
+    static constexpr int64_t kFramesPerBlock = 16384;
+    struct Block {
+        int64_t first = -1;
+        int64_t frames = 0;
+        std::vector<float> pcm;
+    };
+
+    void load(Block& block, int64_t first) {
+        block.first = first;
+        block.frames = 0;
+        if (!decoder_->seekToFrame(first)) return;
+        const int64_t count = std::min(kFramesPerBlock, sample_->frames - first);
+        block.pcm.resize(static_cast<size_t>(count * sample_->channels));
+        while (block.frames < count) {
+            const auto got =
+                decoder_->readFrames(count - block.frames, block.pcm.data() + block.frames * sample_->channels);
+            if (got <= 0) break;
+            block.frames += got;
+        }
+    }
+
+    const SampleBuffer* sample_ = nullptr;
+    std::unique_ptr<IAudioDecoder> decoder_;
+    std::array<Block, 2> blocks_;
+    int32_t fallbackHint_ = -1;
+};
+
 void configureForMode(signalsmith::stretch::SignalsmithStretch<float>& st, WarpMode mode, int channels, double sr) {
     const int ch = std::max(1, channels);
     switch (mode) {
@@ -39,6 +100,7 @@ void configureForMode(signalsmith::stretch::SignalsmithStretch<float>& st, WarpM
 
 struct ClipWarpStream::Impl {
     signalsmith::stretch::SignalsmithStretch<float> st;
+    WarpSampleReader reader;
     std::array<std::vector<float>, 2> in, out;
     std::array<float*, 2> inPtr{}, outPtr{};
     int channels = 0;
@@ -80,11 +142,11 @@ struct ClipWarpStream::Impl {
     }
 
     void readSource(const SampleBuffer& src, int64_t start, int n) {
-        const int srcCh = src.channels;
         for (int i = 0; i < n; ++i) {
             const int64_t f = reverseSource ? src.frames - 1 - (start + i) : start + i;
-            in[0][static_cast<size_t>(i)] = src.at(f, 0);
-            if (channels == 2) in[1][static_cast<size_t>(i)] = src.at(f, srcCh >= 2 ? 1 : 0);
+            const auto [left, right] = reader.stereo(f);
+            in[0][static_cast<size_t>(i)] = left;
+            if (channels == 2) in[1][static_cast<size_t>(i)] = right;
         }
     }
 };
@@ -110,6 +172,7 @@ void ClipWarpStream::configure(
     d.expectedOutPos = kNoPos;
     d.fedInt = 0;
     d.lead = 0.0;
+    d.reader = {};
 
     const int cap = d.inputCap();
     for (size_t c = 0; c < 2; ++c) {
@@ -140,19 +203,17 @@ void ClipWarpStream::render(float* out, int frames, double outStartSamples, cons
     Impl& d = *d_;
     if (frames <= 0 || markers.size() < 2 || spb <= 0.0) return;
     if (!d.ready.load(std::memory_order_acquire)) return;
+    d.reader.setSample(src);
 
     if (d.rePitch) {
-        const int srcCh = src.channels;
         for (int i = 0; i < frames; ++i) {
             const double sp = Impl::srcAtOutput(outStartSamples + i, markers, warpBeats, spb);
             const int64_t i0 = static_cast<int64_t>(sp);
             const double frac = sp - static_cast<double>(i0);
             const int64_t a = d.reverseSource ? src.frames - 1 - i0 : i0;
             const int64_t b = d.reverseSource ? a - 1 : a + 1;
-            const float l0 = src.at(a, 0);
-            const float l1 = src.at(b, 0);
-            const float r0 = src.at(a, srcCh >= 2 ? 1 : 0);
-            const float r1 = src.at(b, srcCh >= 2 ? 1 : 0);
+            const auto [l0, r0] = d.reader.stereo(a);
+            const auto [l1, r1] = d.reader.stereo(b);
             out[i * 2] += static_cast<float>(l0 + (l1 - l0) * frac) * gain;
             out[i * 2 + 1] += static_cast<float>(r0 + (r1 - r0) * frac) * gain;
         }
