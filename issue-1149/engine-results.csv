@@ -1,0 +1,7 @@
+label,run,scenario,tracks,mode,block,cpu_ms_per_s,wall_ms_per_s,cpu_pct,misses
+before,1,audio,1,offline,512,7.7,7.8,98.6,0
+after,1,audio,1,offline,512,7.8,8.0,98.5,0
+before,2,audio,1,offline,512,7.7,7.9,97.9,0
+after,2,audio,1,offline,512,7.6,7.7,98.8,0
+before,3,audio,1,offline,512,7.7,7.8,98.8,0
+after,3,audio,1,offline,512,7.8,7.9,98.7,0
