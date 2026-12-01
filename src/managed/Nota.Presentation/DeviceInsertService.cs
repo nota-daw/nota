@@ -73,13 +73,16 @@ public sealed class DeviceInsertService
     private readonly IFactoryPresets _factory;
     private readonly IPresetStore? _presets;
     private readonly IDrumKits? _kits;
+    private readonly PluginAvailability? _plugins;
 
-    public DeviceInsertService(IAudioEngine engine, IFactoryPresets factory, IPresetStore? presets, IDrumKits? kits)
+    public DeviceInsertService(IAudioEngine engine, IFactoryPresets factory, IPresetStore? presets, IDrumKits? kits,
+        PluginAvailability? plugins = null)
     {
         _engine = engine;
         _factory = factory;
         _presets = presets;
         _kits = kits;
+        _plugins = plugins;
     }
 
     private const string FactoryPrefix = "factory:", KitPrefix = "kit:", RhythmKitPrefix = "rhythmkit:";
@@ -142,7 +145,12 @@ public sealed class DeviceInsertService
     public int CreateInstrumentTrack(BrowserItem item, double beat)
     {
         int t;
-        if (item.Kind == BrowserItemKind.PluginInstrument) t = _engine.AddPluginInstrumentTrack(item.CatalogIndex);
+        if (item.Kind == BrowserItemKind.PluginInstrument)
+        {
+            int index = item.ResolvePluginIndex(_plugins);
+            if (index < 0) return 0;
+            t = _engine.AddPluginInstrumentTrack(index);
+        }
         else
         {
             t = item.BuiltinKind switch
@@ -182,7 +190,12 @@ public sealed class DeviceInsertService
             if (!_engine.SetTrackBuiltinInstrument(trackId, item.BuiltinKind)) return false;
             if (item.BuiltinKind == RhythmModel.Kind && _kits is not null) _kits.LoadInto(_engine, trackId, _kits.DefaultRhythmKit, out _);
         }
-        else if (item.Kind == BrowserItemKind.PluginInstrument) _engine.SetTrackInstrumentPlugin(trackId, item.CatalogIndex);
+        else if (item.Kind == BrowserItemKind.PluginInstrument)
+        {
+            int index = item.ResolvePluginIndex(_plugins);
+            if (index < 0) return false;
+            _engine.SetTrackInstrumentPlugin(trackId, index);
+        }
         else return false;
         InstrumentAdded?.Invoke(item);
         return true;
@@ -337,13 +350,13 @@ public sealed class DeviceInsertService
                 return Done(t, Loc.F("device_insert.added_pad", item.Name));
             }
             case BrowserItemKind.PluginInstrument when kind == 3:      // Instrument Rack → plugin chain
-                return _engine.RackAddPluginInstrumentChain(t, item.CatalogIndex) < 0
+                return _engine.RackAddPluginInstrumentChain(t, item.ResolvePluginIndex(_plugins)) < 0
                     ? InsertResult.Fail(Loc.F("common.couldnt_load", item.Name)) : Done(t, Loc.F("device_insert.added_chain", item.Name));
             case BrowserItemKind.PluginInstrument when kind == 4:      // Drum Rack → plugin pad
             {
                 int note = NextFreeDrumPad(t);
                 if (note < 0) return InsertResult.Fail(Loc.T("device_insert.all_16_pads_are_used"));
-                int c = _engine.RackAddPluginInstrumentChain(t, item.CatalogIndex);
+                int c = _engine.RackAddPluginInstrumentChain(t, item.ResolvePluginIndex(_plugins));
                 if (c < 0) return InsertResult.Fail(Loc.F("common.couldnt_load", item.Name));
                 _engine.RackSetChainTriggerNote(t, c, note);
                 return Done(t, Loc.F("device_insert.added_pad", item.Name));
@@ -436,7 +449,7 @@ public sealed class DeviceInsertService
     private int AddEffect(BrowserItem item, int t) => item.Kind switch
     {
         BrowserItemKind.BuiltinEffect => _engine.AddBuiltinDevice(t, item.BuiltinKind),
-        BrowserItemKind.PluginEffect => _engine.AddTrackEffectPlugin(t, item.CatalogIndex),
+        BrowserItemKind.PluginEffect => _engine.AddTrackEffectPlugin(t, item.ResolvePluginIndex(_plugins)),
         _ => _engine.AddMidiEffect(t, item.BuiltinKind),
     };
 

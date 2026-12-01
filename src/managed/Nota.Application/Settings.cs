@@ -179,6 +179,8 @@ public sealed class Settings
     /// <summary>Adding a plug-in by hand (browser, drag & drop, palette) opens its editor window
     /// right away (#250). On by default; Preferences → Plug-ins.</summary>
     public bool OpenPluginWindowOnInsert { get; set; } = true;
+    public HashSet<string> DisabledPluginIds { get; set; } = [];
+    public List<string> PluginFormatPriority { get; set; } = [];
 
     // --- browser view options (the ⋮ button next to the browser search) ------
     /// <summary>Show each row's type as a quiet tag on the right edge of the browser list.</summary>

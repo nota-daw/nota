@@ -30,6 +30,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   modifier drags, quantize with Q, split and join with rebindable shortcuts, mute notes,
   edit selection readouts inline, adjust velocity with the wheel, pan with the middle
   mouse button, and snap to dotted divisions.
+- **Plug-in visibility in Settings** (#1140). Enable or disable individual scanned
+  plug-ins, rank formats and review which duplicates to deactivate. Saved projects
+  still load the original plug-in formats.
 - **VST2 plug-in scanning and hosting (#1138)** via clean-room `Xaymar/vst2sdk` `v0.4.0`
   (`BSD-3-Clause`, isolated behind private `nota::pluginscanner` and `nota::pluginhost`
   backends with `0` leaked VST2/JUCE symbols):
@@ -86,6 +89,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+- **Nota starts on Linux with a saved audio device in GCC 16 builds** (#1143).
 - **Removing a default VST3 scan folder no longer scans it implicitly (#1138)**:
   `JucePluginFormatBackend::discoverCandidates` now scans only the caller-provided active
   folder list instead of re-injecting JUCE's built-in defaults, and removing a default scan

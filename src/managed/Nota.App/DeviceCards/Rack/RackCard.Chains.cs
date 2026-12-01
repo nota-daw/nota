@@ -300,6 +300,12 @@ internal sealed partial class RackCardView
     private bool RcAccepts(BrowserItem it, out string why)
     {
         why = "";
+        if (it.Kind is BrowserItemKind.PluginInstrument or BrowserItemKind.PluginEffect
+            && it.ResolvePluginIndex(RackPlugins) < 0)
+        {
+            why = Loc.F("common.couldnt_load", it.Name);
+            return false;
+        }
         if (it.Kind == BrowserItemKind.Preset)
         {
             var pr = RcResolvePreset(it);
@@ -415,7 +421,11 @@ internal sealed partial class RackCardView
             c = a.AddChain(it.BuiltinKind);
             if (c >= 0 && a.ChainInstrumentKind(c) != it.BuiltinKind) { a.RemoveChain(c); c = -1; _ctx.Status(Loc.F("device.rack.chains.cant_go_in_a_rack", it.Name)); }
         }
-        else if (it.Kind == BrowserItemKind.PluginInstrument) c = a.AddPluginInstrumentChain(it.CatalogIndex);
+        else if (it.Kind == BrowserItemKind.PluginInstrument)
+        {
+            int index = it.ResolvePluginIndex(RackPlugins);
+            if (index >= 0) c = a.AddPluginInstrumentChain(index);
+        }
         else
         {
             E.BeginUndoGroup(); // the new chain and what lands on it are one step

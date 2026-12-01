@@ -3252,6 +3252,19 @@ NOTA_API int32_t nota_pluginhost_plugin_count(void);
  * The pointer is owned by the engine and valid until the next call. */
 NOTA_API const char* nota_pluginhost_plugin_desc(int32_t index);
 
+typedef struct NotaPluginCatalogEntry {
+    const char* identifier;
+    const char* name;
+    const char* format;
+    const char* vendor;
+    const char* category;
+    int32_t is_instrument;
+} NotaPluginCatalogEntry;
+
+/* Copy metadata from one catalog entry. Returns NOTA_OK on success. The
+ * borrowed UTF-8 strings are valid until the next metadata call on this thread. */
+NOTA_API NotaResult nota_pluginhost_plugin_entry(int32_t index, NotaPluginCatalogEntry* entry);
+
 /* Stable identifier for catalog entry `index` (JUCE createIdentifierString),
  * used by project save to reference a plugin across machines/scans. UTF-8,
  * owned by the engine, valid until the next call. NULL if out of range. */

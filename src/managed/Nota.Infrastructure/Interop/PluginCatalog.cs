@@ -14,6 +14,7 @@ public sealed class PluginCatalog : IPluginCatalog
     public string? Description(int index) => NotaEngine.PluginDescription(index);
     public string? Id(int index) => NotaEngine.PluginId(index);
     public int IndexOfId(string identifier) => NotaEngine.PluginIndexOfId(identifier);
+    public PluginCatalogEntry? Entry(int index) => NotaEngine.ReadPluginEntry(index);
     public IReadOnlyList<PluginFormatInfo> Formats => NotaEngine.PluginFormats();
     public void AddScanPath(string dir) => NotaEngine.AddScanPath(dir);
     public void RemoveScanPath(int index) => NotaEngine.RemoveScanPath(index);
