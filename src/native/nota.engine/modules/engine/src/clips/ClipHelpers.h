@@ -261,6 +261,9 @@ inline void midiOverwriteRange(std::vector<MidiClip>& clips, double ns, double n
     }
     clips.swap(out);
 }
+// Take one side of a cut through a retained clip, expressed on the current timeline.
+AudioClip carveRetainedAudio(const AudioClip& src, double cutBeat, double cutSeconds, bool keepLeft, double devSR);
+
 inline void audioOverwriteRange(
     std::vector<AudioClip>& clips, double ns, double ne, double spb, double devSR, const TempoMap* map = nullptr) {
     std::vector<AudioClip> out;
@@ -270,6 +273,12 @@ inline void audioOverwriteRange(
         const double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, map);
         if (ce <= ns + eps || cs >= ne - eps) {
             out.push_back(c);
+            continue;
+        }
+        if (c.retainedTiming) {
+            const auto secondsAt = [&](double beat) { return map ? map->secondsAt(beat) : beat * spb / devSR; };
+            if (ns > cs + eps) out.push_back(carveRetainedAudio(c, ns, secondsAt(ns), true, devSR));
+            if (ne < ce - eps) out.push_back(carveRetainedAudio(c, ne, secondsAt(ne), false, devSR));
             continue;
         }
         const bool carry = audioCarriesState(c);

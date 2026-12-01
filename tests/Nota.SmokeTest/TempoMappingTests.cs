@@ -108,6 +108,38 @@ internal static class TempoMappingTests
                 "time mapping: shared stem restore retains audio timing");
             e.SetClipActive(stemTrack, stem, false);
 
+            int firstFrame = (int)Math.Round(start * SampleRate);
+            int lastFrame = (int)Math.Round(end * SampleRate);
+            int peak = Enumerable.Range(firstFrame, lastFrame - firstFrame)
+                .MaxBy(frame => Math.Abs(mappedPcm[frame * 2]));
+            const int halfCut = SampleRate / 40;
+            int cutStart = Math.Max(firstFrame + 1, peak - halfCut);
+            int cutEnd = Math.Min(lastFrame - 1, peak + halfCut);
+            double cutStartBeat = e.SecondsToBeat((double)cutStart / SampleRate);
+            double cutEndBeat = e.SecondsToBeat((double)cutEnd / SampleRate);
+            foreach (bool overwrite in new[] { false, true })
+            {
+                bool edited = overwrite
+                    ? e.PasteAudioFrames(audio, new float[2 * (cutEnd - cutStart)], cutEnd - cutStart,
+                        cutStartBeat, "Silent overwrite") >= 0
+                    : e.DeleteClipsInRange([audio], cutStartBeat, cutEndBeat);
+                var editedPcm = Render(e);
+                bool keptSamples = true;
+                for (int i = 0; i < editedPcm.Length; ++i)
+                {
+                    float expected = i / 2 >= cutStart && i / 2 < cutEnd ? 0 : mappedPcm[i];
+                    keptSamples &= Math.Abs(editedPcm[i] - expected) < .001f;
+                }
+                bool HasPiece(double from, double to) => Enumerable.Range(0, overwrite ? 4 : 3).Any(i =>
+                    e.TryGetRetainedAudioTiming(audio, i, out var piece, out _) &&
+                    SameTime(piece.StartSeconds, from) && SameTime(piece.EndSeconds, to));
+                bool edges = HasPiece(start, (double)cutStart / SampleRate) &&
+                    HasPiece((double)cutEnd / SampleRate, end);
+                bool undone = e.Undo();
+                yield return (edited && edges && keptSamples && Math.Abs(mappedPcm[peak * 2]) > .01f && undone,
+                    $"time mapping: range {(overwrite ? "overwrite" : "delete")} preserves reversed warped remainders");
+            }
+
             e.SplitFades = false;
             double cutSeconds = (start + end) / 2;
             int split = e.SplitClip(audio, 0, e.SecondsToBeat(cutSeconds));

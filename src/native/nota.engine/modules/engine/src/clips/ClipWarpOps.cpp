@@ -4,6 +4,7 @@
 // EngineRuntime — tracks, mixer strips, send/return buses, arrangement clips (geometry + move/trim/split/duplicate/delete), MIDI clips & notes, and audio-clip/sample persistence.
 
 #include "core/EnginePrelude.h"
+#include "clips/ClipHelpers.h"
 #include "clips/ClipOps.h"
 #include "core/EngineRuntime.h"
 #include "session/SessionOps.h"
@@ -219,6 +220,62 @@ void buildWarpCache(AudioClip& c, double spb, double devSR) {
     // path produced, minus the RT cost. Gain changes don't invalidate the cache.
     renderWarpWindow(cache->inputs, *c.sample, cache->samples.data(), frames);
     c.warpCache = std::move(cache);
+}
+
+AudioClip clip_helpers::carveRetainedAudio(
+    const AudioClip& src, double cutBeat, double cutSeconds, bool keepLeft, double devSR) {
+    const auto& timing = *src.retainedTiming;
+    const auto localAt = [&](double seconds) {
+        return timing.map ? timing.map->beatAt(seconds) - timing.originalStartBeat
+                          : (seconds - timing.startSeconds) * timing.flatBpm / 60.0;
+    };
+    const double cut = localAt(cutSeconds);
+    const double spb = src.warpTimingSamplesPerBeat(0.0, devSR);
+    AudioClip original = src;
+    original.startBeat = timing.originalStartBeat;
+    AudioClip piece = keepLeft ? audioCarveLeft<false>(original, cut, spb, devSR, timing.map.get())
+                               : audioCarveRight<false>(original, cut, spb, devSR, timing.map.get());
+    piece.retainedStartBeat = piece.startBeat = keepLeft ? src.startBeat : cutBeat;
+    const double originalStart = timing.originalStartBeat + (keepLeft ? 0.0 : cut);
+    piece.retainedTiming = piece.captureTiming(timing.map, originalStart, timing.flatBpm,
+        keepLeft ? timing.startSeconds : cutSeconds, keepLeft ? cutSeconds : timing.endSeconds);
+    carryAudioPiece(piece, src, keepLeft ? 0.0 : cut, keepLeft ? cut : localAt(timing.endSeconds));
+
+    if (!src.warpEnabled) return piece;
+    const double cacheSpb = timing.map ? devSR : spb;
+    const WarpCache* oldCache = timing.map ? src.tempoWarpCache() : src.warpCache.get();
+    const bool currentMap = !timing.map || (src.tempoWarp && src.tempoWarp->map == timing.map &&
+                                               src.tempoWarp->startBeat == timing.originalStartBeat &&
+                                               src.tempoWarp->reversed == src.reversed);
+    if (!currentMap || !oldCache || oldCache->frames <= 0 ||
+        !(oldCache->inputs == warpInputsOf(src, cacheSpb, devSR))) {
+        if (timing.map)
+            piece.tempoWarp.reset(); // publication prepares the piece if the source had no usable mapped cache
+        else
+            buildWarpCache(piece, spb, devSR);
+        return piece;
+    }
+
+    // The flat cache stores forward samples. The mapped cache already has the direction baked in.
+    const int64_t edge = std::clamp<int64_t>(
+        std::llround(cutSeconds * devSR) - std::llround(timing.startSeconds * devSR), 0, oldCache->frames);
+    const bool reverseRead = !timing.map && src.reversed;
+    const int64_t boundary = reverseRead ? oldCache->frames - edge : edge;
+    const bool keepPrefix = keepLeft != reverseRead;
+    const int64_t from = keepPrefix ? 0 : boundary;
+    const int64_t to = keepPrefix ? boundary : oldCache->frames;
+    auto cache = std::make_shared<WarpCache>();
+    cache->frames = to - from;
+    cache->devSR = devSR;
+    cache->spb = cacheSpb;
+    cache->inputs = warpInputsOf(piece, cacheSpb, devSR);
+    cache->samples.assign(oldCache->data() + from * 2, oldCache->data() + to * 2);
+    if (timing.map)
+        piece.tempoWarp = std::make_shared<const AudioClip::TempoWarp>(
+            AudioClip::TempoWarp{std::move(cache), timing.map, originalStart, piece.reversed});
+    else
+        piece.warpCache = std::move(cache);
+    return piece;
 }
 
 void seedNeutralWarp(AudioClip& c, double spb, double devSR) {
