@@ -82,6 +82,7 @@ struct NoteData {
     float velocity = 0.8f;
     int32_t exprId = 0;
     int32_t articulationId = 0;
+    bool muted = false;
 };
 
 struct ClipAdsr {

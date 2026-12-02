@@ -63,6 +63,7 @@ class NOTA_MEDIA_API ClipWarpStream {
         int channels, WarpMode mode, float pitchSemitones, double srcSR, double devSR, bool reverseSource = false);
     bool ready() const;
 
+    // Offline cache rendering may read streamed PCM from disk.
     void render(float* out, int frames, double outStartSamples, const std::vector<WarpMarker>& markers,
         double warpBeats, const SampleBuffer& src, double spb, double devSR, float gain);
 

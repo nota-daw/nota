@@ -50,6 +50,7 @@ typedef struct NotaNoteData {
                             * copy or resize the note — the expression travels with it. */
     int32_t articulation_id; /* stable articulation id in the track's articulation map, 0 = none.
                               * Keep it when you move, copy or resize the note. */
+    int32_t muted;           /* 0 = audible, 1 = muted */
 } NotaNoteData;
 
 /* One breakpoint of a note's recorded expression (MPE). dim: 0 bend (semitones), 1 pressure
@@ -829,6 +830,8 @@ NOTA_API int32_t nota_clip_get_source_peaks_range(const NotaEngine* engine, int3
 #define NOTA_CLIP_LEVELS_WARP_FULL 2    /* nota_clip_get_warp_full_peaks */
 #define NOTA_CLIP_LEVELS_WARP_RANGE 3   /* nota_clip_get_warp_peaks_range */
 #define NOTA_CLIP_LEVELS_SOURCE_RANGE 4 /* nota_clip_get_source_peaks_range */
+/* OR with a view to use precomputed waveform blocks for streamed clips without disk I/O. */
+#define NOTA_CLIP_LEVELS_OVERVIEW 0x100
 NOTA_API int32_t nota_clip_get_levels(const NotaEngine* engine, int32_t track_id, int32_t clip_index, int32_t view,
     double a, double b, float* out_min_max, float* out_rms, int32_t max_points);
 

@@ -170,29 +170,42 @@ bool Engine::Clip::setNotesLive(const engine::NoteData* notes, int32_t count) {
     return p ? p->runtime.clips().setClipNotesLive(trackId_, index_, notes, count) : false;
 }
 int32_t Engine::Clip::peaks(engine::ClipPeakMode mode, float* outMinMax, int32_t maxPoints, float* outRms) const {
+    return peaks(mode, outMinMax, maxPoints, outRms, false);
+}
+int32_t Engine::Clip::peaks(
+    engine::ClipPeakMode mode, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const {
     auto p = impl_.lock();
     if (!p) return 0;
     switch (mode) {
     case engine::ClipPeakMode::Played:
-        return p->runtime.clips().getClipPeaks(trackId_, index_, outMinMax, maxPoints, outRms);
+        return p->runtime.clips().getClipPeaks(trackId_, index_, outMinMax, maxPoints, outRms, useOverview);
     case engine::ClipPeakMode::Source:
-        return p->runtime.clips().getClipSourcePeaks(trackId_, index_, outMinMax, maxPoints, outRms);
+        return p->runtime.clips().getClipSourcePeaks(trackId_, index_, outMinMax, maxPoints, outRms, useOverview);
     case engine::ClipPeakMode::WarpFull:
-        return p->runtime.clips().getClipWarpFullPeaks(trackId_, index_, outMinMax, maxPoints, outRms);
+        return p->runtime.clips().getClipWarpFullPeaks(trackId_, index_, outMinMax, maxPoints, outRms, useOverview);
     default: return 0;
     }
 }
 int32_t Engine::Clip::warpPeaksRange(
     double beat0, double beat1, float* outMinMax, int32_t maxPoints, float* outRms) const {
+    return warpPeaksRange(beat0, beat1, outMinMax, maxPoints, outRms, false);
+}
+int32_t Engine::Clip::warpPeaksRange(
+    double beat0, double beat1, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const {
     auto p = impl_.lock();
-    return p ? p->runtime.clips().getClipWarpPeaksRange(trackId_, index_, beat0, beat1, outMinMax, maxPoints, outRms)
+    return p ? p->runtime.clips().getClipWarpPeaksRange(
+                   trackId_, index_, beat0, beat1, outMinMax, maxPoints, outRms, useOverview)
              : 0;
 }
 int32_t Engine::Clip::sourcePeaksRange(
     double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms) const {
+    return sourcePeaksRange(frame0, frame1, outMinMax, maxPoints, outRms, false);
+}
+int32_t Engine::Clip::sourcePeaksRange(
+    double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const {
     auto p = impl_.lock();
     return p ? p->runtime.clips().getClipSourcePeaksRange(
-                   trackId_, index_, frame0, frame1, outMinMax, maxPoints, outRms)
+                   trackId_, index_, frame0, frame1, outMinMax, maxPoints, outRms, useOverview)
              : 0;
 }
 int32_t Engine::Clip::audioMono(float* out, int32_t maxFrames, double* outSr) const {

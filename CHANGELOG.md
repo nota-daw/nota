@@ -25,6 +25,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ### Added
 - **Tempo mapping (#1129)**: Ctrl-drag a beat or bar in the master Tempo lane to align
   the musical grid with a recording. Audio keeps its timing and MIDI follows the tempo map.
+- **Piano Roll (#1121)**: Drag either boundary in the ruler to resize an Arrangement MIDI clip.
+  Optional Auto expand grows the clip to fit notes placed beyond its bounds. Scroll left
+  to draw before the clip start. Adding and shaping a note and any clip growth undo together.
+- **Piano Roll (#1122)**: Draw notes with a single click, duplicate and stretch with
+  modifier drags, quantize with Q, split and join with rebindable shortcuts, mute notes,
+  edit selection readouts inline, adjust velocity with the wheel, pan with the middle
+  mouse button, and snap to dotted divisions.
 - **Plug-in visibility in Settings** (#1140). Enable or disable individual scanned
   plug-ins, rank formats and review which duplicates to deactivate. Saved projects
   still load the original plug-in formats.
@@ -84,6 +91,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+- **Warp preserves streamed audio when rebuilt during playback** (#1149).
+- **Arrangement stays responsive while placing imported audio and drawing streamed waveforms** (#1146).
+- **Long MP3 imports finish faster** and background warp builds complete before the import reports success (#1146).
 - **Nota starts on Linux with a saved audio device in GCC 16 builds** (#1143).
 - **Removing a default VST3 scan folder no longer scans it implicitly (#1138)**:
   `JucePluginFormatBackend::discoverCandidates` now scans only the caller-provided active

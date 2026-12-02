@@ -17,6 +17,7 @@
 #include <lame.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -41,6 +42,7 @@ class Mp3Decoder final : public IAudioDecoder {
         info_.sampleRate = static_cast<double>(mp3_.sampleRate);
         info_.totalFrames = static_cast<int64_t>(drmp3_get_pcm_frame_count(&mp3_));
         drmp3_seek_to_pcm_frame(&mp3_, 0);
+        cursorFrame_ = 0;
         info_.nativeFormat = SampleFormat::Float32;
         info_.seekable = info_.totalFrames > 0;
         info_.codecId = "mp3";
@@ -52,6 +54,7 @@ class Mp3Decoder final : public IAudioDecoder {
         drmp3_uninit(&mp3_);
         open_ = false;
         info_ = {};
+        cursorFrame_ = -1;
     }
 
     bool isOpen() const noexcept override { return open_; }
@@ -59,18 +62,36 @@ class Mp3Decoder final : public IAudioDecoder {
 
     bool seekToFrame(int64_t frame) override {
         if (!open_) return false;
-        return drmp3_seek_to_pcm_frame(&mp3_, static_cast<drmp3_uint64>(std::max<int64_t>(0, frame))) == DRMP3_TRUE;
+        frame = std::max<int64_t>(0, frame);
+        if (cursorFrame_ < 0 || frame < cursorFrame_) {
+            if (drmp3_seek_to_pcm_frame(&mp3_, 0) != DRMP3_TRUE) {
+                cursorFrame_ = -1;
+                return false;
+            }
+            cursorFrame_ = 0;
+        }
+        std::array<float, 4096 * 2> scratch;
+        while (cursorFrame_ < frame) {
+            const auto skip = static_cast<drmp3_uint64>(std::min<int64_t>(4096, frame - cursorFrame_));
+            const auto skipped = drmp3_read_pcm_frames_f32(&mp3_, skip, scratch.data());
+            cursorFrame_ += static_cast<int64_t>(skipped);
+            if (skipped != skip) return false;
+        }
+        return true;
     }
 
     int64_t readFrames(int64_t maxFrames, float* interleavedOut) override {
         if (!open_ || !interleavedOut || maxFrames <= 0) return 0;
-        return static_cast<int64_t>(
+        const auto read = static_cast<int64_t>(
             drmp3_read_pcm_frames_f32(&mp3_, static_cast<drmp3_uint64>(maxFrames), interleavedOut));
+        if (cursorFrame_ >= 0) cursorFrame_ += read;
+        return read;
     }
 
   private:
     drmp3 mp3_{};
     bool open_ = false;
+    int64_t cursorFrame_ = -1;
     AudioStreamInfo info_{};
 };
 

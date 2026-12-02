@@ -62,10 +62,16 @@ class NOTA_ENGINE_CORE_API Engine::Clip {
     bool setNotesLive(const engine::NoteData* notes, int32_t count);
 
     int32_t peaks(engine::ClipPeakMode mode, float* outMinMax, int32_t maxPoints, float* outRms = nullptr) const;
+    int32_t peaks(
+        engine::ClipPeakMode mode, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const;
     int32_t warpPeaksRange(
         double beat0, double beat1, float* outMinMax, int32_t maxPoints, float* outRms = nullptr) const;
+    int32_t warpPeaksRange(
+        double beat0, double beat1, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const;
     int32_t sourcePeaksRange(
         double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms = nullptr) const;
+    int32_t sourcePeaksRange(
+        double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const;
     int32_t audioMono(float* out, int32_t maxFrames, double* outSr) const;
     int32_t retainedAudioTiming(
         engine::RetainedAudioTimingInfo& out, engine::AutomationPointData* points, int32_t cap) const;

@@ -14,6 +14,12 @@ void Check(bool cond, string label)
     if (!cond) failures++;
 }
 
+if (args.Contains("--poly-voice-parity"))
+{
+    foreach (var (ok, label) in RenderDagParallelTests.CheckPolySynthVoiceBatchParity()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 static float Rms(float[] buf, int frames)
 {
     double sum = 0;
@@ -27,6 +33,60 @@ static float MonoRms(float[] buf)
     double sum = 0;
     for (int i = 0; i < buf.Length; i++) sum += buf[i] * (double)buf[i];
     return (float)Math.Sqrt(sum / buf.Length);
+}
+
+void CheckMidiClipTrim()
+{
+    using (var trim = new NotaEngine())
+    {
+        int track = trim.AddInstrumentTrack();
+        int clip = trim.AddMidiClip(track, 4, 4);
+        trim.SetClipNotes(track, clip, [new Nota.Application.NotaNote(60, 0.5, 2, 0.8f)]);
+        foreach (var kind in new[] { Nota.Application.MidiClipEnvelope.Velocity, Nota.Application.MidiClipEnvelope.Volume })
+            trim.SetMidiClipEnvelope(track, clip, kind, [new Nota.Application.AutomationPoint(0.5, 0.4f), new Nota.Application.AutomationPoint(2, 0.8f)]);
+        trim.TrimClip(track, clip, 5, 3);
+        Check(trim.GetClipNotes(track, clip).Single().StartBeat == -0.5, "MIDI trim retains hidden note starts");
+        foreach (var kind in new[] { Nota.Application.MidiClipEnvelope.Velocity, Nota.Application.MidiClipEnvelope.Volume })
+        {
+            var points = trim.GetMidiClipEnvelope(track, clip, kind);
+            Check(points.Length == 2 && points[0].Beat == -0.5 && points[1].Beat == 1,
+                $"MIDI trim retains and rebases {kind} envelope");
+        }
+        trim.TrimClip(track, clip, 4, 4);
+        Check(trim.GetMidiClipEnvelope(track, clip, Nota.Application.MidiClipEnvelope.Volume)[0].Beat == 0.5,
+            "MIDI re-extension restores hidden envelope timing");
+        trim.BeginUndoGroup();
+        try
+        {
+            trim.TrimClip(track, clip, 3, 6);
+            trim.SetClipNotes(track, clip,
+                [new Nota.Application.NotaNote(60, 1.5, 2, 0.8f), new Nota.Application.NotaNote(64, 0, 6, 0.8f)]);
+        }
+        finally { trim.EndUndoGroup(); }
+        Check(trim.TryGetClipInfo(track, clip, out var expanded) && expanded.StartBeat == 3 && expanded.LengthBeats == 6
+            && trim.GetClipNotes(track, clip).Any(note => note.StartBeat + note.LengthBeats == 6),
+            "MIDI expansion contains the entire edited note");
+        trim.Undo();
+        Check(trim.TryGetClipInfo(track, clip, out var before) && before.StartBeat == 4 && before.LengthBeats == 4
+            && trim.GetClipNotes(track, clip).Single().StartBeat == 0.5,
+            "MIDI expansion undoes bounds and notes together");
+        trim.Redo();
+        Check(trim.TryGetClipInfo(track, clip, out var after) && after.StartBeat == 3 && after.LengthBeats == 6
+            && trim.GetClipNotes(track, clip).Length == 2,
+            "MIDI expansion redoes bounds and notes together");
+    }
+}
+
+if (args.Contains("--midi-clip-trim"))
+{
+    CheckMidiClipTrim();
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--midi-tool-note-mute"))
+{
+    Check(ArticulationEngineTests.SpanPreservesMute(), "MIDI Span preserves mute and metadata on selected and unselected notes");
+    return failures == 0 ? 0 : 1;
 }
 
 Console.WriteLine($"engine v{NotaEngine.Version}");
@@ -16284,24 +16344,15 @@ Console.WriteLine("-- background audio import --");
             long guard3 = 0;
             var bgw = System.Diagnostics.Stopwatch.StartNew();
             while (ie.WarpBuildPoll() > 0 && ++guard3 < 100000) Thread.Sleep(1);
-            Check(ie.WarpBuildRemaining == 0, $"bg warp: worker build installed ({bgw.ElapsedMilliseconds} ms, {guard3} polls)");
+            Check(guard3 < 100000 && ie.WarpBuildRemaining == 0, $"bg warp: worker build installed ({bgw.ElapsedMilliseconds} ms, {guard3} polls)");
             se.SetClipWarpMarkers(st2, sc2, src2, beats2);   // synchronous reference
             se.Stop(); se.Seek(0); se.Play();
             var ba = new float[8192 * 2]; var bb = new float[8192 * 2];
             se.RenderOffline(bb, 8192);
-            // The worker install lands via republish; give the fresh cache a moment
-            // to become audible instead of racing a still-installing build.
-            double bd = double.MaxValue;
-            for (int retry = 0; retry < 50; retry++)
-            {
-                ie.WarpBuildPoll();
-                ie.Stop(); ie.Seek(0); ie.Play();
-                ie.RenderOffline(ba, 8192);
-                bd = 0; for (int i = 0; i < ba.Length; i++) bd = Math.Max(bd, Math.Abs(ba[i] - bb[i]));
-                if (Rms(ba, 8192) > 0.001f && bd < 1e-5) break;
-                Thread.Sleep(20);
-            }
-            Check(Rms(ba, 8192) > 0.001f && bd < 1e-5, $"bg warp: plays identically to the synchronous rebuild (max diff {bd:E1})");
+            ie.Stop(); ie.Seek(0); ie.Play();
+            ie.RenderOffline(ba, 8192);
+            double bd = 0; for (int i = 0; i < ba.Length; i++) bd = Math.Max(bd, Math.Abs(ba[i] - bb[i]));
+            Check(Rms(ba, 8192) > 0.001f && bd < 1e-5, $"bg warp: the first zero from poll gives the synchronous result (max diff {bd:E1})");
             // An edit while a build runs supersedes it: the stale result is dropped, not installed.
             ie.SetDeferWarpBuild(true);
             ie.SetClipWarpMarkers(ct, cc, src2, mb[..mk]);
@@ -16315,7 +16366,7 @@ Console.WriteLine("-- background audio import --");
             ie.Stop(); ie.Seek(0); ie.Play();
             ie.RenderOffline(ba, 8192);
             bd = 0; for (int i = 0; i < ba.Length; i++) bd = Math.Max(bd, Math.Abs(ba[i] - bb[i]));
-            Check(ie.WarpBuildRemaining == 0 && bd < 1e-5, $"bg warp: a superseded build is dropped, the latest edit wins (max diff {bd:E1})");
+            Check(guard3 < 100000 && ie.WarpBuildRemaining == 0 && bd < 1e-5, $"bg warp: a superseded build is dropped, the latest edit wins (max diff {bd:E1})");
         }
 
         // Analysis cache: content fingerprint + round trip in a project's analysis/ folder.
@@ -16619,6 +16670,7 @@ foreach (var (ok, label) in UserDirsTests.Run()) Check(ok, label);
 Console.WriteLine("-- articulations --");
 foreach (var (ok, label) in ArticulationImportTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationFileTests.Run()) Check(ok, label);
+CheckMidiClipTrim();
 foreach (var (ok, label) in ArticulationEngineTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationManagerTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationUiTests.Run()) Check(ok, label);

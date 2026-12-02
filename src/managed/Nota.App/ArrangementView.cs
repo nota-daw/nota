@@ -1250,7 +1250,7 @@ public sealed partial class ArrangementView : UserControl
                         const int buckets = 2048;
                         var peaks = new float[buckets * 2];
                         var rms = new float[buckets];
-                        cvm.PeakCount = eng.GetClipPeaks(ti.Id, c, peaks, buckets, rms);
+                        cvm.PeakCount = eng.GetClipPeaks(ti.Id, c, peaks, buckets, rms, useOverview: true);
                         cvm.Peaks = peaks;
                         cvm.Rms = rms;
                     }

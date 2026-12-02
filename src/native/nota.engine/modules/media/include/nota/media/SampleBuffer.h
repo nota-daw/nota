@@ -99,6 +99,8 @@ struct NOTA_MEDIA_API SampleBuffer {
     void fillSentinel(int64_t b0, int64_t b1);
     void peakRange(int64_t f0, int64_t f1, float& mn, float& mx) const;
     float rmsRange(int64_t f0, int64_t f1) const;
+    // Streamed displays can use the decoded overview without faulting in PCM pages.
+    void displayLevels(int64_t f0, int64_t f1, float& mn, float& mx, float* rms = nullptr) const;
 
   private:
     void scanRange(int64_t f0, int64_t f1, float& mn, float& mx) const;

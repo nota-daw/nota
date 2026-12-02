@@ -100,7 +100,7 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
         const double clipEnd = (clip.startBeat + clip.lengthBeats) * spb;
         const bool hasVel = !clip.velocityEnvelope.points.empty();
         auto handleNote = [&](const Note& note) {
-            if (note.startBeat >= clip.lengthBeats || note.startBeat + note.lengthBeats <= 0.0) return;
+            if (note.muted || note.startBeat >= clip.lengthBeats || note.startBeat + note.lengthBeats <= 0.0) return;
             const double shiftS =
                 artTable ? trackShiftS + articulationOffsetMs(artTable, note.articulation) * msToS : trackShiftS;
             const double onS = clipStart + std::max(0.0, note.startBeat) * spb + shiftS;

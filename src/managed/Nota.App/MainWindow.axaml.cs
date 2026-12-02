@@ -393,7 +393,7 @@ public partial class MainWindow : Window
         {
             _recordPreview.Update(vm.Engine);
             Timeline.Refresh(rebuildHeaders: false);
-            ReloadEditorNotes();
+            ReloadEditorNotes(recordingRefresh: true);
         };
         // The take ended: drop the preview and redraw once so no growing note lingers.
         vm.PlayheadUpdated += _ =>
@@ -401,7 +401,7 @@ public partial class MainWindow : Window
             if (!_recordPreview.Active || vm.Engine.IsRecording) return;
             _recordPreview.Clear();
             Timeline.Refresh(rebuildHeaders: false);
-            ReloadEditorNotes();
+            ReloadEditorNotes(recordingRefresh: true);
         };
         // Hit Record with nothing armed → auto-arm the selected/last track (M-fix).
         vm.Transport.RecordArmTarget = () => Timeline.RecordArmTarget();

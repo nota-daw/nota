@@ -130,6 +130,37 @@ float SampleBuffer::rmsRange(int64_t f0, int64_t f1) const {
     return static_cast<float>(std::sqrt(sum / static_cast<double>(f1 - f0)));
 }
 
+void SampleBuffer::displayLevels(int64_t f0, int64_t f1, float& mn, float& mx, float* rms) const {
+    if (!isStreaming()) {
+        peakRange(f0, f1, mn, mx);
+        if (rms) *rms = rmsRange(f0, f1);
+        return;
+    }
+
+    f0 = std::max<int64_t>(0, f0);
+    f1 = std::min(frames, f1);
+    mn = mx = 0.0f;
+    if (rms) *rms = 0.0f;
+    if (f1 <= f0 || !hasPeakTable()) return;
+
+    mn = 1.0f;
+    mx = -1.0f;
+    double sum = 0.0;
+    const bool includeRms = rms && hasRmsTable();
+    for (int64_t block = f0 / kPeakBlock; block <= (f1 - 1) / kPeakBlock; ++block) {
+        const auto index = static_cast<size_t>(block);
+        mn = std::min(mn, peakTable[index * 2]);
+        mx = std::max(mx, peakTable[index * 2 + 1]);
+        if (includeRms) {
+            const int64_t begin = std::max(f0, block * kPeakBlock);
+            const int64_t end = std::min(f1, (block + 1) * kPeakBlock);
+            sum += static_cast<double>(rmsTable[index]) * static_cast<double>(end - begin);
+        }
+    }
+    if (mn > mx) mn = mx = 0.0f;
+    if (includeRms) *rms = static_cast<float>(std::sqrt(sum / static_cast<double>(f1 - f0)));
+}
+
 double SampleBuffer::scanSquares(int64_t f0, int64_t f1) const {
     double sum = 0.0;
     int32_t hint = -1;
