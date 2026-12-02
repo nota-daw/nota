@@ -25,6 +25,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ### Added
 - **Tempo mapping (#1129)**: Ctrl-drag a beat or bar in the master Tempo lane to align
   the musical grid with a recording. Audio keeps its timing and MIDI follows the tempo map.
+- **Detached Piano Roll (#1123)**: Use the Devices toolbar toggle to give the note grid
+  and velocity lane more room. The detached window remembers its own Devices setting,
+  also available under Settings → Editing.
 - **Piano Roll (#1121)**: Drag either boundary in the ruler to resize an Arrangement MIDI clip.
   Optional Auto expand grows the clip to fit notes placed beyond its bounds. Scroll left
   to draw before the clip start. Adding and shaping a note and any clip growth undo together.

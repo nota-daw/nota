@@ -256,6 +256,8 @@ public sealed class Settings
     /// <summary>Piano-roll note audition (#46): notes sound while they are placed, clicked or
     /// dragged. The speaker chip in the clip editor's header; on by default.</summary>
     public bool PianoRollAudition { get; set; } = true;
+
+    public bool DetachedDetailShowDevices { get; set; } = true;
     /// <summary>Piano-roll notes in their articulation's colour instead of the track's (specs/085,
     /// FR-015). The palette chip in the clip editor's header; off by default.</summary>
     public bool PianoRollNoteColorByArticulation { get; set; }
