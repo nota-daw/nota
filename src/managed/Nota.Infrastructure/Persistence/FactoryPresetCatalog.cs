@@ -1561,7 +1561,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         //      2 = 48 dB/oct. Channel: 0 St, 1 Mid, 2 Side, 3 L, 4 R. Globals: Scale %, Output dB,
         //      Auto Gain. The first four keep the names of the original EQ-8 presets.
         const int HP = 0, LS = 1, BL = 2, NT = 3, HS = 4, LP = 5, S12 = 0, S24 = 1, S48 = 2, M = 1, SD = 2, L = 3, R = 4;
-        Eq8("Init", B(1, LS, 100, 0, 0.7f), B(2, BL, 300, 0, 0.7f), B(3, BL, 2000, 0, 0.7f), B(4, HS, 8000, 0, 0.7f));
+        Eq8("Init", B(2, LS, 100, 0, 0.7f), B(3, BL, 300, 0, 0.7f), B(5, BL, 2000, 0, 0.7f), B(7, HS, 8000, 0, 0.7f));
         Section("Tone Shaping");
         Eq8("Bass Boost", B(1, LS, 110, 5, 0.7f));
         Eq8("Air & Presence", B(3, BL, 3000, 2.5f, 0.7f), B(4, HS, 9000, 5, 0.7f));

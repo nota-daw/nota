@@ -325,8 +325,7 @@ public sealed class MidiLearnService
     {
         var t = m.Target;
         if (t.Kind == MidiTargetKind.DeviceParam &&
-            DeviceView.IsConfigurationParam(_engine.DeviceParamName(t.TrackId, t.DeviceIndex, t.ParamIndex),
-                _engine.TrackDeviceBuiltinKind(t.TrackId, t.DeviceIndex))) return;
+            DeviceView.IsConfigurationParam(_engine, t.TrackId, t.DeviceIndex, t.ParamIndex)) return;
         if (t.IsButton)
         {
             // Crossing the half-way point. Latch on the edge: a swept CC or a squeezed

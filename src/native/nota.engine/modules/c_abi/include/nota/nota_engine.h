@@ -2528,6 +2528,14 @@ NOTA_API NotaResult nota_device_set_param(
 /* Live gain reduction (dB, >=0) of a dynamics device (built-in Compressor); 0 otherwise. */
 NOTA_API float nota_device_gain_reduction(const NotaEngine* engine, int32_t track_id, int32_t device_index);
 
+/* Orthogonal parameter role bitmask returned by nota_device_param_flags /
+ * nota_builtin_device_param_flags. */
+#define NOTA_PARAM_SOUND 0u
+#define NOTA_PARAM_EDITOR_VIEW (1u << 0)
+#define NOTA_PARAM_DISPLAY_STATE (1u << 1)
+#define NOTA_PARAM_CONFIG (1u << 2)
+#define NOTA_PARAM_NO_PRESET (1u << 3)
+
 /* Factory-default parameter values (double-click reset). */
 NOTA_API float nota_device_param_default(
     const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t param_index);
@@ -2536,6 +2544,10 @@ NOTA_API float nota_midi_effect_param_default(
     const NotaEngine* engine, int32_t track_id, int32_t index, int32_t param_index);
 /* Default of a built-in effect kind's parameter, independent of any instance (rack chain devices). */
 NOTA_API float nota_builtin_device_param_default(const NotaEngine* engine, int32_t kind, int32_t param_index);
+/* Parameter role flags (NOTA_PARAM_*) for a track device or built-in effect kind. */
+NOTA_API uint32_t nota_device_param_flags(
+    const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t param_index);
+NOTA_API uint32_t nota_builtin_device_param_flags(const NotaEngine* engine, int32_t kind, int32_t param_index);
 
 /* Real-time analyzer feed: copies up to max_samples of the device's live readings
  * into out, returning the count written. Each device defines its own layout (e.g.

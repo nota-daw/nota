@@ -475,7 +475,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         string dnm = a.ChainDeviceName(sc, d);
         int kind = a.ChainDeviceBuiltinKind(sc, d);
         int[] parameters = Enumerable.Range(0, a.ChainDeviceParamCount(sc, d))
-            .Where(p => DeviceView.IsSoundParam(a.ChainDeviceParamName(sc, d, p), kind)).ToArray();
+            .Where(p => DeviceView.IsSoundParam(E, kind, p)).ToArray();
         OpenParamWindow(anchor, dnm, parameters.Length, p => RackDeviceParamRow(a, sc, d, parameters[p]),
             () => DeviceStatus(a, sc, d), ChainDeviceBypass(a, sc, d));
     }
@@ -650,8 +650,8 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
                 int kind = a.ChainDeviceBuiltinKind(c, d);
                 for (int p = 0; p < dpc; p++)
                 {
+                    if (!DeviceView.IsSoundParam(E, kind, p)) continue;
                     string name = a.ChainDeviceParamName(c, d, p);
-                    if (!DeviceView.IsSoundParam(name, kind)) continue;
                     int cc = c, dd = d, pp = p;
                     float lo = a.ChainDeviceParamMin(c, d, p), hi = a.ChainDeviceParamMax(c, d, p);
                     var pit = new MenuItem { Header = name };
@@ -894,6 +894,7 @@ internal class RackChainDeviceEngineProxy : System.Reflection.DispatchProxy
             case nameof(Nota.Application.IAudioEngine.DeviceGetParam):     return Access.ChainDeviceParamGet(Chain, Dev, (int)args![2]!);
             case nameof(Nota.Application.IAudioEngine.DeviceSetParam):     Access.ChainDeviceParamSet(Chain, Dev, (int)args![2]!, (float)args![3]!); return null;
             case nameof(Nota.Application.IAudioEngine.DeviceParamDefault): return Kind >= 0 ? Inner.BuiltinDeviceParamDefault(Kind, (int)args![2]!) : Access.ChainDeviceParamGet(Chain, Dev, (int)args![2]!);
+            case nameof(Nota.Application.IAudioEngine.DeviceParamFlags):   return Kind >= 0 ? Inner.BuiltinDeviceParamFlags(Kind, (int)args![2]!) : Nota.Application.DeviceParamFlags.Sound;
             case nameof(Nota.Application.IAudioEngine.DeviceName):         return Access.ChainDeviceName(Chain, Dev);
             case nameof(Nota.Application.IAudioEngine.DeviceBypassed):     return Access.ChainDeviceBypassed(Chain, Dev);
             case nameof(Nota.Application.IAudioEngine.SetDeviceBypassed):  Access.SetChainDeviceBypassed(Chain, Dev, (bool)args![2]!); return null;
@@ -947,10 +948,11 @@ internal class RackChainDeviceEngineProxy : System.Reflection.DispatchProxy
     private Nota.Application.NestedSidechain? Key(int track)
         => Access.RackAddress is int ra ? Inner.RackChainSidechain(track, ra, Chain, Dev) : null;
 
-    // Shaping changes keep the source and its part: the whole key is set again in one step.
+    // Shaping changes keep the source and its part, creating a default key entry when none existed yet.
     private void SetKey(int track, Func<Nota.Application.NestedSidechain, Nota.Application.NestedSidechain> change)
     {
-        if (Access.RackAddress is not int ra || Key(track) is not { } k) return;
+        if (Access.RackAddress is not int ra) return;
+        var k = Key(track) ?? new Nota.Application.NestedSidechain(-1, false, 0f, 1f);
         int part = k.SourceTrack > 0 ? Inner.RackChainSidechainPart(track, ra, Chain, Dev) : Nota.Application.SidechainKey.WholeTrack;
         Inner.RackChainSetSidechainKey(track, ra, Chain, Dev, change(k), part);
     }

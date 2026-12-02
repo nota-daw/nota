@@ -1,26 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Nota EQ-8 (device kind 0) response graph, drawn like the shared filter graph (FilterGraphBase,
-// #531). The window draws the analyzer behind everything (specs/046: the output spectrum as a
-// low-contrast filled area with the input as a dim line over it — Pre fills the input alone, Off
-// draws neither — and with Peak on a thin line at each frequency's recent top, over the Range's
-// 60 / 90 / 120 dB below 0 dBFS), the selected band's own curve as a dashed grey line, the Side
-// path as a grey line when any band works on the Side, and the main response (stereo — or the
-// Mid when the Side has its own curve) as the accent curve with a light fill to 0 dB. Every band
-// is a numbered node at its effective gain (Scale applied) — selected accent, a Side band a darker
-// grey, the rest light grey, an off band dark grey; a Mid band wears a ring and a left / right
-// band a dashed one. The selected band reads on the scale, not over the plot: its frequency,
-// gain, Q (and a cut's slope) lit on the frequency strip under the window.
-//
-// Drag a node — frequency and gain; the wheel over a node — Q (Shift for fine); ⌥-click a node
-// types its frequency, gain and Q (Tab between them); double-click a node turns the band on /
-// off, double-click empty space switches on a free band there as a stereo bell; right-click a
-// node — type, slope, channel, on and Type value…. The maths mirrors Eq.h.
+// Nota EQ-8 (device kind 0) layout constants and upgraded FabFilter-class response graph:
+// 10 filter shapes, 6..96 dB/oct + Brickwall slopes, Stereo/M/S/L/R curves, selectable dB scale
+// (±3..±30 dB), 256-pt tilted/frozen Pre/Post/Peak/External Sidechain collision analyzers,
+// Piano Ruler with semitone snap, Spectrum Grab peak creation, multi-band selection + marquee,
+// Shift-fine & Ctrl-Q drag, smart double-click, clickable labels/notes, and typed ValueEntry.
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -30,125 +18,113 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
-/// <summary>The EQ-8 parameter layout (mirrors Eq.h) and the maths the card and the graph share.</summary>
+/// <summary>The EQ-8 parameter layout (mirrors Eq.h) and thin facades into EqMath.</summary>
 internal static class Eq8
 {
     public const int Bands = 8, PerBand = 5;
     public const int On = 0, TypeF = 1, FreqF = 2, GainF = 3, QF = 4;
     public const int SlopeBase = 40, ChannelBase = 48, ScaleP = 56, OutputP = 57, AutoGainP = 58, AnalyzerP = 59,
-        AnaRangeP = 60, AnaPeakP = 61, LabelsP = 62, ParamCount = 63;
-    public const int LowCut = 0, LowShelf = 1, Bell = 2, Notch = 3, HighShelf = 4, HighCut = 5;
-    public const int St = 0, Mid = 1, Side = 2, Left = 3, Right = 4;
-    public const int AnaPre = 0, AnaPost = 1, AnaOff = 2;
-    // Telemetry (Eq::S_* / kTele / kSpec).
-    public const int S_InPeak = 0, S_OutPeak = 1, S_AutoGain = 2, S_SampleRate = 3, S_Cpu = 4, S_Analysed = 5, S_Latency = 6,
-        kTele = 16, kSpec = 256, PreAt = kTele, PostAt = kTele + kSpec, PeakAt = kTele + 2 * kSpec, kScope = kTele + 3 * kSpec;
-    public const double Fmin = 20, Fmax = 20000;
+        AnaRangeP = 60, AnaPeakP = 61, LabelsP = 62, ViewP = 63, PhaseModeP = 64, LinQualityP = 65,
+        GraphRangeP = 66, AnaTiltP = 67, AnaSpeedP = 68, AnaFreezeP = 69, CollisionP = 70, PianoRulerP = 71,
+        SoloBandP = 72, AdaptiveQP = 73, CharacterP = 74, ParamCount = 75;
+    public const int LowCut = EqMath.LowCut, LowShelf = EqMath.LowShelf, Bell = EqMath.Bell,
+        Notch = EqMath.Notch, HighShelf = EqMath.HighShelf, HighCut = EqMath.HighCut,
+        BandPass = EqMath.BandPass, TiltShelf = EqMath.TiltShelf, FlatTilt = EqMath.FlatTilt, AllPass = EqMath.AllPass;
+    public const int St = EqMath.St, Mid = EqMath.Mid, Side = EqMath.Side, Left = EqMath.Left, Right = EqMath.Right;
+    public const int AnaPre = EqMath.AnaPre, AnaPost = EqMath.AnaPost, AnaOff = EqMath.AnaOff;
 
-    public static readonly string[] TypeNames = DynEq.TypeNames;
-    public static readonly string[] TypeShort = DynEq.TypeShort;
-    public static readonly string[] TypeSeg = DynEq.TypeSeg;
-    public static readonly string[] ChannelNames = { "Stereo", "Mid", "Side", "Left", "Right" };
-    public static readonly string[] ChannelSeg = { "St", "Mid", "Side", "L", "R" };
-    public static readonly string[] ChannelShort = { "St", "M", "S", "L", "R" };
-    public static readonly string[] SlopeSeg = { "12", "24", "48\u2009dB" };
-    public static readonly string[] AnalyzerSeg = { "Pre", "Post", "Off" };
-    public static readonly string[] RangeSeg = { "60", "90", "120" };
-    public static double RangeDb(int i) => i switch { 0 => 60, 2 => 120, _ => 90 };
+    // Telemetry (Eq::S_* / kTele / kSpec). `kScope` remains 784 for legacy callers, `kFullScope` reads external SC too.
+    public const int S_InPeak = 0, S_OutPeak = 1, S_AutoGain = 2, S_SampleRate = 3, S_Cpu = 4, S_Analysed = 5,
+        S_Latency = 6, S_Bands = 7, S_ScValid = 8, S_KeyLive = 9,
+        kTele = 16, kSpec = 256, PreAt = kTele, PostAt = kTele + kSpec, PeakAt = kTele + 2 * kSpec,
+        ScAt = kTele + 3 * kSpec, kScope = kTele + 3 * kSpec, kFullScope = kTele + 4 * kSpec;
+    public const double Fmin = EqMath.Fmin, Fmax = EqMath.Fmax;
 
-    public static bool HasGain(int type) => DynEq.HasGain(type);
+    public static readonly string[] RangeSeg = EqMath.RangeSeg;
+
+    public static double RangeDb(int i) => EqMath.AnalyzerFloorDb(i);
+    public static bool HasGain(int type) => EqMath.HasGain(type);
     public static bool IsCut(int type) => type is LowCut or HighCut;
     public static int P(int band, int field) => band * PerBand + field;
-    public static int SlopeDb(int slope) => 12 << Math.Clamp(slope, 0, 2);
+    public static int SlopeDb(int slope) => EqMath.SlopeDbPerOct(slope);
+    public static double FreqToN(double f) => EqMath.FreqToN(f);
+    public static double NToFreq(double n) => EqMath.NToFreq(n);
+    public static double GainToN(double db, double graphRange = 18) => EqMath.GainToN(db, graphRange);
+    public static double NToGain(double n, double graphRange = 18) => EqMath.NToGain(n, graphRange);
+    public static string Hz(double f) => EqMath.Hz(f);
+    public static string HzShort(double f) => EqMath.HzShort(f);
+    public static string Db(double g) => EqMath.Db(g);
+    public static IBrush? ChannelInk(int ch, bool bright = false) => EqMath.ChannelInk(ch, bright);
+    public static DashStyle? ChannelDash(int ch) => EqMath.ChannelDash(ch);
 
-    public static double FreqToN(double f) => DynEq.FreqToN(f);
-    public static double NToFreq(double n) => DynEq.NToFreq(n);
-    public static double GainToN(double db) => DynEq.GainToN(db);
-    public static double NToGain(double n) => DynEq.NToGain(n);
-    public static string Hz(double f) => DynEq.Hz(f);
-    public static string HzShort(double f) => DynEq.HzShort(f);
-    public static string Db(double g) => DynEq.Db(g);
+    public static int Cascade(Span<EqMath.Bq> into, int type, int slope, double sr, double f0, double gDb, double q, bool adaptiveQ = false)
+        => EqMath.Cascade(into, type, slope, sr, f0, gDb, q, adaptiveQ);
 
-    /// <summary>Ink of a band's channel mark (style guide: greys told apart by shade): Mid and
-    /// L / R the secondary ink (L / R's ring dashed, see <see cref="ChannelDash"/>), Side the
-    /// tertiary one, stereo none.</summary>
-    public static IBrush? ChannelInk(int ch, bool bright = false) => ch switch
-    {
-        Mid or Left or Right => bright ? NotaPalette.VizInk : NotaPalette.TextSecondary,
-        Side => NotaPalette.TextTertiary,
-        _ => null,
-    };
-
-    /// <summary>The node ring's stroke for a band's channel: dashed for L / R, so a Mid band and an
-    /// L / R band read apart on the graph (they share a grey); solid otherwise.</summary>
-    public static DashStyle? ChannelDash(int ch) => ch is Left or Right ? LrDash : null;
-    private static readonly DashStyle LrDash = new(new double[] { 2, 1.5 }, 0);
-
-    private static readonly double[] Q24 = { 0.54119610, 1.30656296 };
-    private static readonly double[] Q48 = { 0.50979558, 0.60134489, 0.89997622, 2.56291545 };
-
-    /// <summary>A band's sections (Eq::cascade): one biquad, or for a 24 / 48 dB cut a
-    /// Butterworth cascade whose last section carries the resonance.</summary>
-    public static int Cascade(Span<DynEq.Bq> into, int type, int slope, double sr, double f0, double gDb, double q)
-    {
-        if (IsCut(type) && slope > 0)
-        {
-            var bq = slope == 1 ? Q24 : Q48;
-            double res = q / 0.70710678;
-            for (int k = 0; k < bq.Length; k++)
-                into[k] = DynEq.Coeffs(type, sr, f0, 0, k == bq.Length - 1 ? Math.Clamp(bq[k] * res, 0.1, 40) : bq[k]);
-            return bq.Length;
-        }
-        into[0] = DynEq.Coeffs(type, sr, f0, gDb, q);
-        return 1;
-    }
-
-    public static double MagDb(ReadOnlySpan<DynEq.Bq> secs, int n, double w)
-    {
-        double s = 0;
-        for (int k = 0; k < n; k++) s += DynEq.MagDb(secs[k], w);
-        return s;
-    }
+    public static double MagDb(ReadOnlySpan<EqMath.Bq> secs, int n, double w) => EqMath.BandMagDb(secs, n, w);
 }
 
 public sealed class Eq8Curve : Control, IValueEntryHost
 {
-    private const int Pts = 150;
-    private const double NodeD = 13, HitR = 9, AxisH = FilterAxis.H;
+    private const int Pts = 180;
+    private const double NodeD = 13, HitR = 9.5, AxisH = FilterAxis.H;
 
     private static readonly IPen ZeroPen = new Pen(NotaPalette.TrackOff, 1);
     private static readonly IPen PreDimPen = new Pen(NotaPalette.Wash(NotaPalette.TextAxis, 0x66), 1);
-    private static readonly IPen SelPen = new Pen(NotaPalette.TextSecondary, 1.2) { DashStyle = new DashStyle(new double[] { 4, 3 }, 0) };
+    private static readonly IPen ScPen = new Pen(NotaPalette.Wash(NotaPalette.Rose, 0xA8), 1);
+    private static readonly IPen MatchPen = new Pen(NotaPalette.Wash(NotaPalette.TextSecondary, 0x99), 1) { DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0) };
+    private static readonly IPen SelPen = new Pen(NotaPalette.TextSecondary, 1.2) { DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0) };
+    private static readonly IBrush SelFill = NotaPalette.Wash(NotaPalette.Accent, 0x1D);
     private static readonly IPen SidePen = new Pen(NotaPalette.TextTertiary, NotaGraph.SecondaryWidth, lineJoin: PenLineJoin.Round);
+    private static readonly IPen MainPen = new Pen(NotaPalette.AccentBright, NotaGraph.PrimaryWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
     private static readonly IPen OffSelPen = new Pen(NotaPalette.Accent, 1.5);
     private static readonly IPen RingPen = new Pen(NotaPalette.BgSunken, 2);
+    private static readonly IPen MarqueePen = new Pen(NotaPalette.Accent, 1) { DashStyle = new DashStyle(new[] { 3.0, 3.0 }, 0) };
+    private static readonly IBrush MarqueeFill = NotaPalette.Wash(NotaPalette.Accent, 0x16);
 
     private readonly IAudioEngine _engine;
     private readonly int _track, _device;
     private int _selected, _drag = -1;
-    private bool _gestFreq, _gestGain;
+    private readonly HashSet<int> _multi = new();
+    private readonly double[] _dragStartFreq = new double[Eq8.Bands];
+    private readonly double[] _dragStartGain = new double[Eq8.Bands];
+    private readonly double[] _dragStartQ = new double[Eq8.Bands];
+    private Point _dragAnchor;
+    private bool _dragFine, _dragCtrlQ, _marquee;
+    private Point _marqueeStart, _marqueeNow;
+    private bool _gestFreq, _gestGain, _gestQ;
 
     private readonly float[] _pre = new float[Eq8.kSpec];
     private readonly float[] _post = new float[Eq8.kSpec];
     private readonly float[] _peak = new float[Eq8.kSpec];
-    private bool _specOk;
+    private readonly float[] _sc = new float[Eq8.kSpec];
+    private readonly float[] _tiltBuf1 = new float[Eq8.kSpec];
+    private readonly float[] _tiltBuf2 = new float[Eq8.kSpec];
+    private readonly float[] _tiltPeak = new float[Eq8.kSpec];
+    private readonly float[] _tiltSc = new float[Eq8.kSpec];
+    private readonly float[] _tiltMatch = new float[Eq8.kSpec];
+    private bool _specOk, _scOk;
+
+    public float[]? MatchOverlaySpec { get; set; }
+
+    private Point? _hoverPos;
+    private bool _grabHot;
+    private double _grabHz, _grabDb;
 
     public event Action? SelectionChanged;
-    /// <summary>Raised after a gesture on the graph wrote params (so the card repaints).</summary>
     public event Action? Edited;
-    /// <summary>A band's label (or note mark) was clicked: open its note (specs/049).</summary>
     public event Action<int>? NoteRequested;
-
-    // Band labels drawn last frame (specs/049), for hit-testing; an empty rect = none.
+    public Rect Reserved { get; set; }
     private readonly Rect[] _labelBox = new Rect[Eq8.Bands];
 
     public Eq8Curve(IAudioEngine engine, int track, int device)
     {
-        ValueEntry.AttachHost(this, menu: false);   // the band menu carries Type value…
-        _engine = engine; _track = track; _device = device;
+        ValueEntry.AttachHost(this, menu: false);
+        _engine = engine;
+        _track = track;
+        _device = device;
+        Focusable = true;
         ClipToBounds = true;
         MinHeight = 60;
-        // Open on the first band that shapes the sound (a cut, a notch or a gain), else the first on.
         _selected = -1;
         int firstOn = -1;
         for (int b = 0; b < Eq8.Bands && _selected < 0; b++)
@@ -163,33 +139,87 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     public int SelectedBand
     {
         get => _selected;
-        set { int v = Math.Clamp(value, 0, Eq8.Bands - 1); if (v == _selected) return; _selected = v; SelectionChanged?.Invoke(); InvalidateVisual(); }
+        set
+        {
+            int v = Math.Clamp(value, 0, Eq8.Bands - 1);
+            if (v == _selected && _multi.Count == 0) return;
+            _selected = v;
+            _multi.Clear();
+            SelectionChanged?.Invoke();
+            InvalidateVisual();
+        }
     }
 
-    /// <summary>Feed the telemetry read by the card (Eq scopeRead layout).</summary>
+    public bool IsMultiSelected(int band) => _multi.Contains(band);
+
+    public void SelectBandWithModifier(int band, bool toggleMulti)
+    {
+        int v = Math.Clamp(band, 0, Eq8.Bands - 1);
+        if (!toggleMulti) { SelectedBand = v; return; }
+        _multi.Add(_selected);
+        if (!_multi.Add(v)) _multi.Remove(v);
+        _selected = v;
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    public float[] PreSpectrumSnapshot => _pre;
+    public (bool Valid, float[] Spec) SidechainSpectrumSnapshot => (_scOk, _sc);
+
     public void Update(float[] scope, int n)
     {
         _specOk = n >= Eq8.kScope && scope[Eq8.S_Analysed] > 0.5f;
+        _scOk = n >= Eq8.kFullScope && scope[Eq8.S_ScValid] > 0.5f;
         if (_specOk)
         {
             Array.Copy(scope, Eq8.PreAt, _pre, 0, Eq8.kSpec);
             Array.Copy(scope, Eq8.PostAt, _post, 0, Eq8.kSpec);
             Array.Copy(scope, Eq8.PeakAt, _peak, 0, Eq8.kSpec);
         }
+        if (_scOk) Array.Copy(scope, Eq8.ScAt, _sc, 0, Eq8.kSpec);
         InvalidateVisual();
     }
 
-    // ---- params ----
     private float Pd(int p) => p < _engine.DeviceParamCount(_track, _device) ? _engine.DeviceGetParam(_track, _device, p) : 0f;
-    // ---- typed entry (specs/035): a node's frequency, gain and Q ----
-    // Cached per band (rebuilt when the band gains or loses its gain value): Tab finds the open
-    // field by reference, so every read must hand out the same objects.
+    private float P(int band, int field) => _engine.DeviceGetParam(_track, _device, Eq8.P(band, field));
+    private void SetP(int band, int field, double v) => SetRaw(Eq8.P(band, field), v);
+    private void SetRaw(int p, double v)
+    {
+        if (p >= _engine.DeviceParamCount(_track, _device)) return;
+        float mn = _engine.DeviceParamMin(_track, _device, p), mx = _engine.DeviceParamMax(_track, _device, p);
+        _engine.DeviceSetParam(_track, _device, p, (float)Math.Clamp(v, mn, mx));
+    }
+    private void Gesture(int p, Action edit)
+    {
+        _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, p, "");
+        edit();
+        _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, p, "");
+    }
+
+    private bool BandOn(int b) => P(b, Eq8.On) > 0.5f;
+    private int BandType(int b) => Math.Clamp((int)Math.Round(P(b, Eq8.TypeF)), 0, EqMath.NumTypes - 1);
+    private int Slope(int b) => Math.Clamp((int)Math.Round(Pd(Eq8.SlopeBase + b)), 0, 8);
+    private int Chan(int b) => Math.Clamp((int)Math.Round(Pd(Eq8.ChannelBase + b)), 0, EqMath.NumChannels - 1);
+    private double ScaleK => _engine.DeviceParamCount(_track, _device) > Eq8.ScaleP ? Math.Clamp(Pd(Eq8.ScaleP), 0, 200) / 100.0 : 1.0;
+    private int AnaMode => _engine.DeviceParamCount(_track, _device) > Eq8.AnalyzerP ? Math.Clamp((int)Math.Round(Pd(Eq8.AnalyzerP)), 0, 2) : Eq8.AnaPost;
+    private double AnaRange => _engine.DeviceParamCount(_track, _device) > Eq8.AnaRangeP ? Eq8.RangeDb((int)Math.Round(Pd(Eq8.AnaRangeP))) : 90.0;
+    private bool PeakOn => _engine.DeviceParamCount(_track, _device) > Eq8.AnaPeakP && Pd(Eq8.AnaPeakP) >= 0.5f;
+    private bool LabelsOn => _engine.DeviceParamCount(_track, _device) <= Eq8.LabelsP || Pd(Eq8.LabelsP) >= 0.5f;
+    private double GraphRange => _engine.DeviceParamCount(_track, _device) > Eq8.GraphRangeP ? EqMath.GraphRangeDb((int)Math.Round(Pd(Eq8.GraphRangeP))) : 18.0;
+    private double AnaTilt => _engine.DeviceParamCount(_track, _device) > Eq8.AnaTiltP ? EqMath.TiltSlope((int)Math.Round(Pd(Eq8.AnaTiltP))) : 4.5;
+    private bool CollisionOn => _engine.DeviceParamCount(_track, _device) <= Eq8.CollisionP || Pd(Eq8.CollisionP) >= 0.5f;
+    private bool PianoOn => _engine.DeviceParamCount(_track, _device) > Eq8.PianoRulerP && Pd(Eq8.PianoRulerP) >= 0.5f;
+    private int SoloIdx => _engine.DeviceParamCount(_track, _device) > Eq8.SoloBandP ? Math.Clamp((int)Math.Round(Pd(Eq8.SoloBandP)), 0, Eq8.Bands) - 1 : -1;
+    private bool AdaptiveQOn => _engine.DeviceParamCount(_track, _device) > Eq8.AdaptiveQP && Pd(Eq8.AdaptiveQP) >= 0.5f;
+    private string Label(int b) => _engine.EqBandText(_track, _device, b, 0);
+    private bool HasNote(int b) => _engine.EqBandText(_track, _device, b, 1).Length > 0;
+
     private readonly (bool gain, ValueField[] fields)?[] _bandFields = new (bool, ValueField[])?[Eq8.Bands];
     private ValueField[] BandFields(int b)
     {
         bool g = Eq8.HasGain(BandType(b));
         if (_bandFields[b] is { } c && c.gain == g) return c.fields;
-        var fs = DynEq.BandFields(_engine, _track, _device, b, Eq8.P(b, Eq8.FreqF), Eq8.P(b, Eq8.GainF),
+        var fs = EqMath.BandFields(_engine, _track, _device, b, Eq8.P(b, Eq8.FreqF), Eq8.P(b, Eq8.GainF),
             Eq8.P(b, Eq8.QF), g, () => { Edited?.Invoke(); InvalidateVisual(); });
         _bandFields[b] = (g, fs);
         return fs;
@@ -198,7 +228,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     Rect IValueEntryHost.AnchorOf(ValueField field)
     {
         for (int b = 0; b < Eq8.Bands; b++)
-            if (field.Name.StartsWith(NotaNum.F($"Band {b + 1} "), StringComparison.Ordinal)) return ValueEntry.Near(NodeAt(b), Bounds.Size);
+            if (field.Name.StartsWith(Loc.F("device.eq.band_heading", b + 1) + " ", StringComparison.Ordinal)) return ValueEntry.Near(NodeAt(b), Bounds.Size);
         return default;
     }
     IReadOnlyList<ValueField> IValueEntryHost.AllFields
@@ -211,108 +241,146 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         }
     }
 
-    private float P(int band, int field) => _engine.DeviceGetParam(_track, _device, Eq8.P(band, field));
-    private void SetRaw(int p, double v) => _engine.DeviceSetParam(_track, _device, p, (float)v);
-    private void SetP(int band, int field, double v) => SetRaw(Eq8.P(band, field), v);
-    private void Gesture(int p, Action a)
+    private double PlotH => Math.Max(1, Bounds.Height - AxisH - (PianoOn ? EqGraphOverlay.PianoH : 0));
+    private double YOf(double gainDb) => Eq8.GainToN(gainDb, GraphRange) * PlotH;
+    private Point NodeAt(int b)
     {
-        _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, p, "");
-        a();
-        _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, p, "");
+        double w = Math.Max(1, Bounds.Width), g = Eq8.HasGain(BandType(b)) ? P(b, Eq8.GainF) * ScaleK : 0;
+        return new(Eq8.FreqToN(P(b, Eq8.FreqF)) * w, YOf(g));
     }
-    private bool BandOn(int b) => P(b, Eq8.On) > 0.5f;
-    private int BandType(int b) => Math.Clamp((int)Math.Round(P(b, Eq8.TypeF)), 0, 5);
-    private int Slope(int b) => Math.Clamp((int)Math.Round(Pd(Eq8.SlopeBase + b)), 0, 2);
-    private int Chan(int b) => Math.Clamp((int)Math.Round(Pd(Eq8.ChannelBase + b)), 0, 4);
-    private double ScaleK => _engine.DeviceParamCount(_track, _device) > Eq8.ScaleP ? Math.Clamp(Pd(Eq8.ScaleP), 0, 200) / 100.0 : 1.0;
-    private int Analyzer => _engine.DeviceParamCount(_track, _device) > Eq8.AnalyzerP ? Math.Clamp((int)Math.Round(Pd(Eq8.AnalyzerP)), 0, 2) : Eq8.AnaPost;
-    private double RangeDb => Eq8.RangeDb(_engine.DeviceParamCount(_track, _device) > Eq8.AnaRangeP ? (int)Math.Round(Pd(Eq8.AnaRangeP)) : 1);
-    private bool PeakOn => _engine.DeviceParamCount(_track, _device) > Eq8.AnaPeakP && Pd(Eq8.AnaPeakP) >= 0.5f;
-    private double Sr => _engine.SampleRate > 0 ? _engine.SampleRate : 48000;
-    private bool LabelsOn => _engine.DeviceParamCount(_track, _device) <= Eq8.LabelsP || Pd(Eq8.LabelsP) >= 0.5f;
-    private string Label(int b) => _engine.EqBandText(_track, _device, b, 0);
-    private bool HasNote(int b) => _engine.EqBandText(_track, _device, b, 1).Length > 0;
-
-    /// <summary>The graph's own help tooltip; over a label it shows that band's label and note.</summary>
-    public string DefaultTip { get; set; } = "";
-    private string? _tipShown;
-    private void ShowTip(string tip)
+    private double GainAtY(double y)
     {
-        if (tip == _tipShown) return;
-        _tipShown = tip;
-        ToolTip.SetTip(this, tip.Length > 0 ? tip : null);
+        double g = Eq8.NToGain(y / PlotH, GraphRange), s = ScaleK;
+        return s > 0.01 ? Math.Clamp(g / s, -30, 30) : 0;
     }
-    private string LabelTip(int b)
-    {
-        string label = Label(b), note = _engine.EqBandText(_track, _device, b, 1);
-        var lines = note.Split('\n');
-        string head = string.Join("\n", lines.Length > 6 ? lines[..6] : lines);
-        if (head.Length > 400) head = head[..400] + "…";
-        else if (lines.Length > 6) head += "\n…";
-        string title = NotaNum.F($"Band {b + 1}") + (label.Length > 0 ? " · " + label : "");
-        return (note.Length > 0 ? title + "\n" + head : title) + "\nClick to edit the label and note";
-    }
-
-    private int HitLabel(Point p)
-    {
-        if (!LabelsOn) return -1;
-        for (int b = 0; b < Eq8.Bands; b++)
-            if (_labelBox[b].Width > 0 && _labelBox[b].Inflate(1).Contains(p)) return b;
-        return -1;
-    }
-
-    // ---- geometry: the plot is the control over the frequency strip ----
-    private double PlotH => Math.Max(1, Bounds.Height - AxisH);
-    private double X(double f) => Eq8.FreqToN(f) * Bounds.Width;
-    private double Y(double db) => Eq8.GainToN(db) * PlotH;
-    // A node at 20 Hz or 20 kHz stays whole inside the window.
-    private Point NodeAt(int b) => new(Math.Clamp(X(P(b, Eq8.FreqF)), NodeD / 2 + 2, Math.Max(NodeD / 2 + 2, Bounds.Width - NodeD / 2 - 2)),
-        Y(Eq8.HasGain(BandType(b)) ? P(b, Eq8.GainF) * ScaleK : 0));
-
-    /// <summary>Whether a band node is within reach of <paramref name="p"/> (in this control's coordinates).</summary>
-    internal bool NodeNear(Point p) => Hit(p) >= 0;
 
     private int Hit(Point p)
     {
-        int best = -1; double bestD = HitR * HitR;
+        int best = -1; double dBest = HitR * HitR;
         for (int k = 0; k < Eq8.Bands; k++)
         {
-            int b = (_selected + k) % Eq8.Bands;   // the selected node wins a tie
+            int b = (_selected + k) % Eq8.Bands;
             var n = NodeAt(b);
             double d = (p.X - n.X) * (p.X - n.X) + (p.Y - n.Y) * (p.Y - n.Y);
-            if (d < bestD) { bestD = d; best = b; }
+            if (d <= dBest) { dBest = d; best = b; }
         }
         return best;
     }
 
-    // The node sits at gain × Scale; dragging it asks for the gain that lands it there.
-    private double GainAtY(double y)
+    private int HitLabel(Point p)
     {
-        double g = Eq8.NToGain(y / PlotH), s = ScaleK;
-        return s > 0.01 ? Math.Clamp(g / s, -18, 18) : 0;
+        for (int b = 0; b < Eq8.Bands; b++) if (_labelBox[b].Contains(p)) return b;
+        return -1;
     }
 
-    // ---- interaction ----
+    public string? DefaultTip { get; set; }
+    private string? _shownTip;
+    private void ShowTip(string? tip) { if (_shownTip == tip) return; _shownTip = tip; ToolTip.SetTip(this, tip); }
+
+    private IEnumerable<int> ActiveDragGroup()
+    {
+        if (_drag < 0) yield break;
+        if (_multi.Contains(_drag)) { foreach (var b in _multi) yield return b; yield break; }
+        yield return _drag;
+    }
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
         var p = e.GetPosition(this);
-        if (_drag < 0)
+        _hoverPos = p;
+        if (_drag >= 0)
         {
-            int lb = Hit(p) < 0 ? HitLabel(p) : -1;
-            Cursor = Hit(p) >= 0 || lb >= 0 ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
-            ShowTip(lb >= 0 ? LabelTip(lb) : DefaultTip);
+            double w = Math.Max(1, Bounds.Width);
+            bool fine = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+            bool ctrlQ = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+            double sens = fine ? 0.15 : 1.0;
+
+            if (ctrlQ && EqMath.HasQ(BandType(_drag)))
+            {
+                double dy = p.Y - _dragAnchor.Y;
+                double mult = Math.Exp(-dy / 45.0 * sens);
+                foreach (int b in ActiveDragGroup())
+                {
+                    if (EqMath.HasQ(BandType(b))) SetP(b, Eq8.QF, Math.Clamp(_dragStartQ[b] * mult, 0.025, 40));
+                }
+            }
+            else
+            {
+                double dxNorm = (p.X - _dragAnchor.X) / w * sens;
+                double newF = Eq8.NToFreq(Math.Clamp(Eq8.FreqToN(_dragStartFreq[_drag]) + dxNorm, 0, 1));
+                if (PianoOn && !fine) newF = EqMath.SnapToSemitone(newF);
+                SetP(_drag, Eq8.FreqF, newF);
+
+                if (_gestGain)
+                {
+                    double dGain = (GainAtY(p.Y) - GainAtY(_dragAnchor.Y)) * sens;
+                    foreach (int b in ActiveDragGroup())
+                    {
+                        if (Eq8.HasGain(BandType(b))) SetP(b, Eq8.GainF, Math.Clamp(_dragStartGain[b] + dGain, -30, 30));
+                    }
+                }
+            }
+            _dragFine = fine;
+            _dragCtrlQ = ctrlQ;
+            Edited?.Invoke();
+            InvalidateVisual();
             return;
         }
-        SetP(_drag, Eq8.FreqF, Eq8.NToFreq(p.X / Math.Max(1, Bounds.Width)));
-        if (_gestGain) SetP(_drag, Eq8.GainF, GainAtY(p.Y));
-        Edited?.Invoke();
+        if (_marquee)
+        {
+            _marqueeNow = p;
+            var rect = new Rect(_marqueeStart, _marqueeNow).Normalize();
+            _multi.Clear();
+            for (int b = 0; b < Eq8.Bands; b++)
+                if (BandOn(b) && rect.Contains(NodeAt(b))) _multi.Add(b);
+            if (_multi.Count > 0) foreach (int first in _multi) { _selected = first; break; }
+            SelectionChanged?.Invoke();
+            InvalidateVisual();
+            return;
+        }
+
+        int h = Hit(p);
+        int lb = h < 0 ? HitLabel(p) : -1;
+        _grabHot = false;
+        if (h < 0 && lb < 0 && _specOk && AnaMode != Eq8.AnaOff && p.Y <= PlotH)
+        {
+            float[] raw = AnaMode == Eq8.AnaPre ? _pre : _post;
+            EqGraphOverlay.ApplyTilt(raw, _tiltBuf1, AnaTilt);
+            var pk = EqGraphOverlay.FindPeak(_tiltBuf1, p.X / Math.Max(1, Bounds.Width), AnaRange);
+            if (pk.Found) { _grabHot = true; _grabHz = pk.Hz; _grabDb = pk.Db; }
+        }
+        Cursor = h >= 0 || lb >= 0 || _grabHot ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+        ShowTip(lb >= 0 ? LabelTip(lb) : DefaultTip);
         InvalidateVisual();
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        _hoverPos = null;
+        _grabHot = false;
+        InvalidateVisual();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled) return;
+        if (Nota.App.Input.Keys.Is(e, "edit.delete"))
+        {
+            var targets = _multi.Count > 0 ? (IEnumerable<int>)_multi : new[] { _selected };
+            EqActions.DisableBands(_engine, _track, _device, targets, isDynamic: false);
+            Edited?.Invoke();
+            InvalidateVisual();
+            e.Handled = true;
+        }
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        Focus();
         var p = e.GetPosition(this);
         var props = e.GetCurrentPoint(this).Properties;
         int hit = Hit(p);
@@ -322,13 +390,24 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             return;
         }
         if (!props.IsLeftButtonPressed) return;
-        // A click on a label opens its note; the nodes keep every gesture they had (specs/049).
+
         if (hit < 0 && HitLabel(p) is var lb and >= 0)
         {
             if (e.ClickCount == 1) { SelectedBand = lb; NoteRequested?.Invoke(lb); }
             e.Handled = true;
             return;
         }
+
+        if (PianoOn && p.Y >= PlotH && p.Y <= PlotH + EqGraphOverlay.PianoH)
+        {
+            double clickedF = EqMath.SnapToSemitone(Eq8.NToFreq(p.X / Math.Max(1, Bounds.Width)));
+            Gesture(Eq8.P(_selected, Eq8.FreqF), () => SetP(_selected, Eq8.FreqF, clickedF));
+            Edited?.Invoke();
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
         if (e.ClickCount == 2)
         {
             if (hit >= 0) Gesture(Eq8.P(hit, Eq8.On), () => SetP(hit, Eq8.On, BandOn(hit) ? 0 : 1));
@@ -336,9 +415,60 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             Edited?.Invoke(); InvalidateVisual(); e.Handled = true;
             return;
         }
-        if (hit < 0) return;
-        SelectedBand = hit;
+
+        if (hit < 0)
+        {
+            if (_grabHot)
+            {
+                int target = FirstFreeBand();
+                if (target < 0) target = _selected;
+                _engine.BeginUndoGroup();
+                try
+                {
+                    Gesture(Eq8.P(target, Eq8.On), () =>
+                    {
+                        SetP(target, Eq8.On, 1);
+                        SetP(target, Eq8.TypeF, Eq8.Bell);
+                        SetP(target, Eq8.FreqF, _grabHz);
+                        SetP(target, Eq8.GainF, 0);
+                        SetP(target, Eq8.QF, 3.5);
+                    });
+                }
+                finally { _engine.EndUndoGroup(); }
+                SelectedBand = target;
+                hit = target;
+            }
+            else
+            {
+                if ((e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) == 0)
+                {
+                    _multi.Clear();
+                    SelectionChanged?.Invoke();
+                }
+                _marquee = true;
+                _marqueeStart = _marqueeNow = p;
+                e.Pointer.Capture(this);
+                e.Handled = true;
+                return;
+            }
+        }
+        else
+        {
+            bool multiKey = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0 && _drag < 0;
+            if (multiKey && (e.KeyModifiers & KeyModifiers.Shift) != 0)
+                SelectBandWithModifier(hit, toggleMulti: true);
+            else if (!_multi.Contains(hit))
+                SelectedBand = hit;
+        }
+
         _drag = hit;
+        _dragAnchor = p;
+        for (int b = 0; b < Eq8.Bands; b++)
+        {
+            _dragStartFreq[b] = P(b, Eq8.FreqF);
+            _dragStartGain[b] = P(b, Eq8.GainF);
+            _dragStartQ[b] = P(b, Eq8.QF);
+        }
         e.Pointer.Capture(this);
         _gestFreq = true;
         _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(hit, Eq8.FreqF), "");
@@ -347,19 +477,26 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             _gestGain = true;
             _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(hit, Eq8.GainF), "");
         }
+        if (EqMath.HasQ(BandType(hit)))
+        {
+            _gestQ = true;
+            _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(hit, Eq8.QF), "");
+        }
         e.Handled = true;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_marquee) { _marquee = false; InvalidateVisual(); }
         EndDrag();
         e.Pointer.Capture(null);
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
-        EndDrag();   // never leave an automation session dangling
+        _marquee = false;
+        EndDrag();
         base.OnPointerCaptureLost(e);
     }
 
@@ -369,308 +506,315 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         {
             if (_gestFreq) _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(_drag, Eq8.FreqF), "");
             if (_gestGain) _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(_drag, Eq8.GainF), "");
+            if (_gestQ) _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(_drag, Eq8.QF), "");
         }
-        _drag = -1; InvalidateVisual(); _gestFreq = _gestGain = false;
+        _drag = -1; _gestFreq = _gestGain = _gestQ = _dragFine = _dragCtrlQ = false;
+        InvalidateVisual();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        // Only over a band's handle, and only a vertical wheel: anywhere else the wheel scrolls the
-        // device chain. It used to take every event over the graph for the selected band, and a
-        // trackpad's stream of pixel-sized events sent its Q to the end in one swipe (#262).
         int b = Hit(e.GetPosition(this));
         if (b < 0 || !WheelInput.IsVertical(e)) return;
-        SelectedBand = b;
+        if (!_multi.Contains(b)) SelectedBand = b;
         bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-        double q = Math.Clamp(P(b, Eq8.QF) * WheelInput.ZoomFactor(e.Delta.Y, fine ? 1.03 : 1.15), 0.1, 18);
-        Gesture(Eq8.P(b, Eq8.QF), () => SetP(b, Eq8.QF, q));
+        double mult = WheelInput.ZoomFactor(e.Delta.Y, fine ? 1.03 : 1.15);
+        var targets = _multi.Contains(b) ? (IEnumerable<int>)_multi : new[] { b };
+        foreach (int t in targets)
+        {
+            if (!EqMath.HasQ(BandType(t))) continue;
+            double q = Math.Clamp(P(t, Eq8.QF) * mult, 0.025, 40);
+            Gesture(Eq8.P(t, Eq8.QF), () => SetP(t, Eq8.QF, q));
+        }
         Edited?.Invoke(); InvalidateVisual();
         e.Handled = true;
     }
 
+    private int FirstFreeBand()
+    {
+        for (int b = 0; b < Eq8.Bands; b++) if (!BandOn(b)) return b;
+        return -1;
+    }
+
     private void AddBandAt(Point p)
     {
-        for (int b = 0; b < Eq8.Bands; b++)
+        int free = FirstFreeBand();
+        if (free < 0) return;
+        double xN = Math.Clamp(p.X / Math.Max(1, Bounds.Width), 0, 1);
+        double f = Eq8.NToFreq(xN);
+        if (PianoOn) f = EqMath.SnapToSemitone(f);
+        double g = GainAtY(p.Y);
+        int ty = EqGraphOverlay.SmartTypeAt(xN, g);
+        _engine.BeginUndoGroup();
+        try
         {
-            if (BandOn(b)) continue;
-            double f = Eq8.NToFreq(p.X / Math.Max(1, Bounds.Width)), g = GainAtY(p.Y);
-            _engine.BeginUndoGroup();   // one step: undo brings the old band back with its text
-            try
-            {
-                _engine.EqSetBandText(_track, _device, b, "", "");   // a new band: an old label no longer applies
-                Gesture(Eq8.P(b, Eq8.TypeF), () => SetP(b, Eq8.TypeF, Eq8.Bell));
-                Gesture(Eq8.P(b, Eq8.FreqF), () => SetP(b, Eq8.FreqF, f));
-                Gesture(Eq8.P(b, Eq8.GainF), () => SetP(b, Eq8.GainF, g));
-                Gesture(Eq8.P(b, Eq8.QF), () => SetP(b, Eq8.QF, 1.0));
-                if (_engine.DeviceParamCount(_track, _device) > Eq8.ChannelBase + b)
-                    Gesture(Eq8.ChannelBase + b, () => SetRaw(Eq8.ChannelBase + b, Eq8.St));
-                Gesture(Eq8.P(b, Eq8.On), () => SetP(b, Eq8.On, 1));
-            }
-            finally { _engine.EndUndoGroup(); }
-            SelectedBand = b;
-            return;
+            Gesture(Eq8.P(free, Eq8.TypeF), () => SetP(free, Eq8.TypeF, ty));
+            Gesture(Eq8.P(free, Eq8.FreqF), () => SetP(free, Eq8.FreqF, f));
+            Gesture(Eq8.P(free, Eq8.GainF), () => SetP(free, Eq8.GainF, Eq8.HasGain(ty) ? g : 0));
+            Gesture(Eq8.P(free, Eq8.QF), () => SetP(free, Eq8.QF, 0.71));
+            Gesture(Eq8.SlopeBase + free, () => SetRaw(Eq8.SlopeBase + free, 0));
+            Gesture(Eq8.ChannelBase + free, () => SetRaw(Eq8.ChannelBase + free, Eq8.St));
+            Gesture(Eq8.P(free, Eq8.On), () => SetP(free, Eq8.On, 1));
         }
+        finally { _engine.EndUndoGroup(); }
+        SelectedBand = free;
     }
 
     private void ShowBandMenu(int b)
     {
         var fly = new MenuFlyout();
-        int curT = BandType(b);
-        fly.Items.Add(MenuKit.Header($"Band {b + 1}", null, Eq8.TypeNames[curT]));
-        fly.Items.Add(new Separator());
-        for (int t = 0; t < Eq8.TypeNames.Length; t++)
+        int curT = BandType(b), curS = Slope(b), curC = Chan(b);
+        var typeSub = new MenuItem { Header = Loc.T("device.eq.menu.type") };
+        for (int i = 0; i < EqMath.NumTypes; i++)
         {
-            int tt = t;
-            var mi = new MenuItem { Header = Eq8.TypeNames[t], ToggleType = MenuItemToggleType.Radio, IsChecked = t == curT };
-            mi.Click += (_, _) => { Gesture(Eq8.P(b, Eq8.TypeF), () => SetP(b, Eq8.TypeF, tt)); Edited?.Invoke(); InvalidateVisual(); };
-            fly.Items.Add(mi);
+            int t = i;
+            var mi = new MenuItem { Header = EqMath.TypeName(t), ToggleType = MenuItemToggleType.Radio, IsChecked = t == curT };
+            mi.Click += (_, _) => { Gesture(Eq8.P(b, Eq8.TypeF), () => SetP(b, Eq8.TypeF, t)); Edited?.Invoke(); InvalidateVisual(); };
+            typeSub.Items.Add(mi);
         }
-        bool extended = _engine.DeviceParamCount(_track, _device) > Eq8.AnalyzerP;
-        if (extended)
+        fly.Items.Add(typeSub);
+
+        if (EqMath.HasSlope(curT))
         {
-            fly.Items.Add(new Separator());
-            var slope = new MenuItem { Header = "Slope", IsEnabled = Eq8.IsCut(curT) };
-            for (int s = 0; s < 3; s++)
+            var slSub = new MenuItem { Header = Loc.T("device.eq.menu.slope") };
+            foreach (int sl in EqMath.SlopeOrder)
             {
-                int ss = s;
-                var mi = new MenuItem { Header = NotaNum.F($"{Eq8.SlopeDb(s)}\u2009dB/oct"), ToggleType = MenuItemToggleType.Radio, IsChecked = s == Slope(b) };
-                mi.Click += (_, _) => { Gesture(Eq8.SlopeBase + b, () => SetRaw(Eq8.SlopeBase + b, ss)); Edited?.Invoke(); InvalidateVisual(); };
-                slope.Items.Add(mi);
+                int s = sl;
+                var mi = new MenuItem { Header = EqMath.SlopeLabel(s), ToggleType = MenuItemToggleType.Radio, IsChecked = s == curS };
+                mi.Click += (_, _) => { Gesture(Eq8.SlopeBase + b, () => SetRaw(Eq8.SlopeBase + b, s)); Edited?.Invoke(); InvalidateVisual(); };
+                slSub.Items.Add(mi);
             }
-            fly.Items.Add(slope);
-            var chan = new MenuItem { Header = "Channel" };
-            for (int c = 0; c < Eq8.ChannelNames.Length; c++)
-            {
-                int cc = c;
-                var mi = new MenuItem { Header = Eq8.ChannelNames[c], ToggleType = MenuItemToggleType.Radio, IsChecked = c == Chan(b) };
-                mi.Click += (_, _) => { Gesture(Eq8.ChannelBase + b, () => SetRaw(Eq8.ChannelBase + b, cc)); Edited?.Invoke(); InvalidateVisual(); };
-                chan.Items.Add(mi);
-            }
-            fly.Items.Add(chan);
+            fly.Items.Add(slSub);
         }
+
+        var chSub = new MenuItem { Header = Loc.T("device.eq.menu.channel") };
+        for (int i = 0; i < EqMath.NumChannels; i++)
+        {
+            int ch = i;
+            var mi = new MenuItem { Header = EqMath.ChannelName(ch), ToggleType = MenuItemToggleType.Radio, IsChecked = ch == curC };
+            mi.Click += (_, _) => { Gesture(Eq8.ChannelBase + b, () => SetRaw(Eq8.ChannelBase + b, ch)); Edited?.Invoke(); InvalidateVisual(); };
+            chSub.Items.Add(mi);
+        }
+        fly.Items.Add(chSub);
+
+        bool canSplit = EqActions.FindFreeBand(_engine, _track, _device, isDynamic: false) >= 0;
+        var splitMs = new MenuItem { Header = Loc.T("device.eq.menu.split_ms"), IsEnabled = canSplit };
+        if (!canSplit) ToolTip.SetTip(splitMs, Loc.T("device.eq.band_disabled_split"));
+        splitMs.Click += (_, _) => { EqActions.SplitBand(_engine, _track, _device, b, Eq8.Mid, Eq8.Side, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
+        fly.Items.Add(splitMs);
+
+        var splitLr = new MenuItem { Header = Loc.T("device.eq.menu.split_lr"), IsEnabled = canSplit };
+        if (!canSplit) ToolTip.SetTip(splitLr, Loc.T("device.eq.band_disabled_split"));
+        splitLr.Click += (_, _) => { EqActions.SplitBand(_engine, _track, _device, b, Eq8.Left, Eq8.Right, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
+        fly.Items.Add(splitLr);
+
         fly.Items.Add(new Separator());
-        var on = new MenuItem { Header = Loc.T("device.eq8.band_on"), ToggleType = MenuItemToggleType.CheckBox, IsChecked = BandOn(b) };
-        on.Click += (_, _) => { Gesture(Eq8.P(b, Eq8.On), () => SetP(b, Eq8.On, BandOn(b) ? 0 : 1)); Edited?.Invoke(); InvalidateVisual(); };
-        fly.Items.Add(on);
-        fly.Items.Add(new Separator());
-        fly.Items.Add(MenuKit.Item(Loc.T("common.type_value"), GlyphKind.Edit, () => ValueEntry.Open(this, BandFields(b)[0])));
-        fly.ShowAt(this, showAtPointer: true);
+
+        var toggle = new MenuItem { Header = BandOn(b) ? Loc.T("device.eq.menu.bypass_band") : Loc.T("device.eq.menu.enable_band") };
+        toggle.Click += (_, _) => { Gesture(Eq8.P(b, Eq8.On), () => SetP(b, Eq8.On, BandOn(b) ? 0 : 1)); Edited?.Invoke(); InvalidateVisual(); };
+        fly.Items.Add(toggle);
+
+        if (_engine.DeviceParamCount(_track, _device) > Eq8.SoloBandP)
+        {
+            int curSolo = (int)Math.Round(Pd(Eq8.SoloBandP));
+            var solo = new MenuItem { Header = Loc.T("device.eq.menu.solo_band"), ToggleType = MenuItemToggleType.CheckBox, IsChecked = curSolo == b + 1 };
+            solo.Click += (_, _) => { Gesture(Eq8.SoloBandP, () => SetRaw(Eq8.SoloBandP, curSolo == b + 1 ? 0 : b + 1)); Edited?.Invoke(); InvalidateVisual(); };
+            fly.Items.Add(solo);
+        }
+
+        var rst = new MenuItem { Header = Loc.T("device.eq.menu.reset_band") };
+        rst.Click += (_, _) => { EqActions.ResetBand(_engine, _track, _device, b, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
+        fly.Items.Add(rst);
+
+        if (BandOn(b))
+        {
+            var dis = new MenuItem { Header = Loc.T("device.eq.menu.delete_band") };
+            dis.Click += (_, _) => { EqActions.DisableBands(_engine, _track, _device, new[] { b }, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
+            fly.Items.Add(dis);
+        }
+
+        foreach (var tv in ValueEntry.MenuItems(this, BandFields(b)[0])) fly.Items.Add(tv);
+        fly.ShowAt(this, true);
     }
 
-    // ---- render ----
-    private static FormattedText Text(string s, IBrush ink, double size, bool bold = false, bool mono = true)
-        => new NotaFormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            mono ? (bold ? NotaFonts.MeasureBold : NotaFonts.Measure) : bold ? NotaFonts.SansSemiBold : NotaFonts.Sans, size, ink, NotaTextSize.InCard);
+    private string LabelTip(int b)
+    {
+        string lab = Label(b);
+        return (lab.Length > 0 ? NotaNum.F($"{b + 1} · {lab} — ") : "") + Loc.T("device.eq.menu.click_note");
+    }
 
+    private static NotaFormattedText Text(string s, IBrush ink, double size, bool bold = false, bool mono = true)
+        => new NotaFormattedText(s, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            mono ? (bold ? NotaFonts.MeasureBold : NotaFonts.Measure) : (bold ? NotaFonts.SansSemiBold : NotaFonts.Sans), size, ink);
 
     public override void Render(DrawingContext ctx)
     {
-        double w = Bounds.Width, h = PlotH, sr = Sr;
-        if (w <= 0 || Bounds.Height <= AxisH + 4) return;
-        var frame = new Rect(0, 0, w, h);
-        NotaGraph.Window(ctx, frame);
-        var clip = ctx.PushClip(new RoundedRect(frame.Deflate(1), NotaGraph.Radius));
+        double w = Bounds.Width, fullH = Bounds.Height - AxisH;
+        if (w < 8 || fullH < 8) return;
+        bool piano = PianoOn;
+        double h = PlotH;
+        var frame = new Rect(0, 0, w, fullH);
+        var plotRect = new Rect(0, 0, w, h);
 
-        // grid: the decades; 0 dB and ±12 dB
-        foreach (var f in new[] { 100.0, 1000.0, 10000.0 }) ctx.DrawLine(NotaGraph.GridPen, new Point(X(f), 1), new Point(X(f), h - 1));
-        foreach (var db in new[] { -12.0, 12.0 }) ctx.DrawLine(NotaGraph.GridPen, new Point(1, Y(db)), new Point(w - 1, Y(db)));
-        ctx.DrawLine(ZeroPen, new Point(1, Y(0)), new Point(w - 1, Y(0)));
+        double X(double f) => Eq8.FreqToN(f) * w;
+        double Y(double d) => YOf(d);
+        double sr = _engine.SampleRate > 0 ? _engine.SampleRate : 44100;
+        double gRange = GraphRange;
 
-        // analyzer: Pre — the input filled; Post — the output filled under a dim input line; Off —
-        // neither. Its points sit on the graph's own 20 Hz – 20 kHz axis.
-        int ana = Analyzer;
-        if (_specOk && ana != Eq8.AnaOff)
+        double? hHz = piano
+            ? (_hoverPos is { } hp ? Eq8.NToFreq(hp.X / Math.Max(1, w)) : _drag >= 0 ? P(_drag, Eq8.FreqF) : null)
+            : null;
+        EqGraphOverlay.RenderWindow(ctx, frame, h, piano, hHz, () =>
         {
-            double range = RangeDb;
-            var shown = ana == Eq8.AnaPre ? _pre : _post;
-            SpectrumFill.Draw(ctx, shown, w, h, range);
-            if (ana == Eq8.AnaPost) SpectrumFill.Line(ctx, _pre, w, h, range, PreDimPen);
-            if (PeakOn) SpectrumFill.Line(ctx, _peak, w, h, range, SpectrumFill.PeakPen);
-        }
+            double[] gridDb = EqGraphOverlay.DrawGrid(ctx, w, h, gRange, piano, X, Y, ZeroPen);
 
-        // band coefficients (effective gain = gain × Scale)
-        double sc = ScaleK;
-        var secs = new DynEq.Bq[Eq8.Bands * 4];
-        var nSec = new int[Eq8.Bands];
-        var ch = new int[Eq8.Bands];
-        bool anySide = false;
-        for (int b = 0; b < Eq8.Bands; b++)
-        {
-            int ty = BandType(b);
-            nSec[b] = Eq8.Cascade(secs.AsSpan(b * 4, 4), ty, Slope(b), sr, P(b, Eq8.FreqF), P(b, Eq8.GainF) * sc, P(b, Eq8.QF));
-            ch[b] = Chan(b);
-            if (BandOn(b) && ch[b] == Eq8.Side) anySide = true;
-        }
-        int sel = _selected;
-
-        // curves: main (all but Side bands) with its fill to 0 dB, side (all but Mid bands), the
-        // selected band alone
-        var gm = new StreamGeometry(); var gf = new StreamGeometry(); var gs = new StreamGeometry(); var gx = new StreamGeometry();
-        double y0 = Y(0);
-        using (var cm = gm.Open())
-        using (var cf = gf.Open())
-        using (var cs = gs.Open())
-        using (var cx = gx.Open())
-        {
-            for (int i = 0; i < Pts; i++)
+            // Analyzer spectra + Tilt + Sidechain Collision overlay + Peak Hold
+            int ana = AnaMode;
+            double anaR = AnaRange, tilt = AnaTilt;
+            if (_specOk && ana != Eq8.AnaOff)
             {
-                double n = i / (double)(Pts - 1), x = n * w;
-                double wv = 2 * Math.PI * Eq8.NToFreq(n) / sr;
-                double m = 0, s = 0;
-                for (int b = 0; b < Eq8.Bands; b++)
+                EqGraphOverlay.ApplyTilt(_pre, _tiltBuf1, tilt);
+                if (ana == Eq8.AnaPre) SpectrumFill.Draw(ctx, _tiltBuf1, w, h, anaR);
+                else
                 {
-                    if (!BandOn(b)) continue;
-                    double v = Eq8.MagDb(secs.AsSpan(b * 4, 4), nSec[b], wv);
-                    if (ch[b] != Eq8.Side) m += v;
-                    if (ch[b] != Eq8.Mid) s += v;
+                    EqGraphOverlay.ApplyTilt(_post, _tiltBuf2, tilt);
+                    SpectrumFill.Draw(ctx, _tiltBuf2, w, h, anaR);
+                    SpectrumFill.Line(ctx, _tiltBuf1, w, h, anaR, PreDimPen);
                 }
-                var pm = new Point(x, Math.Clamp(Y(m), -2, h + 2));
-                var ps = new Point(x, Math.Clamp(Y(s), -2, h + 2));
-                var px = new Point(x, Math.Clamp(Y(Eq8.MagDb(secs.AsSpan(sel * 4, 4), nSec[sel], wv)), -2, h + 2));
-                if (i == 0) { cm.BeginFigure(pm, false); cf.BeginFigure(new Point(x, y0), true); cs.BeginFigure(ps, false); cx.BeginFigure(px, false); }
-                else { cm.LineTo(pm); cs.LineTo(ps); cx.LineTo(px); }
-                cf.LineTo(pm);
+                if (PeakOn)
+                {
+                    EqGraphOverlay.ApplyTilt(_peak, _tiltPeak, tilt);
+                    SpectrumFill.Line(ctx, _tiltPeak, w, h, anaR, SpectrumFill.PeakPen);
+                }
+                if (_scOk && CollisionOn)
+                {
+                    EqGraphOverlay.ApplyTilt(_sc, _tiltSc, tilt);
+                    float[] cmp = ana == Eq8.AnaPre ? _tiltBuf1 : _tiltBuf2;
+                    EqGraphOverlay.DrawCollision(ctx, cmp, _tiltSc, w, h, anaR);
+                    SpectrumFill.Line(ctx, _tiltSc, w, h, anaR, ScPen);
+                }
+                if (MatchOverlaySpec is { Length: >= Eq8.kSpec } mSpec)
+                {
+                    EqGraphOverlay.ApplyTilt(mSpec, _tiltMatch, tilt);
+                    SpectrumFill.Line(ctx, _tiltMatch, w, h, anaR, MatchPen);
+                }
             }
-            cf.LineTo(new Point(w, y0)); cf.EndFigure(true);
-        }
-        ctx.DrawGeometry(FilterAxis.ResponseFill, null, gf);
-        if (BandOn(sel)) ctx.DrawGeometry(null, SelPen, gx);
-        if (anySide) ctx.DrawGeometry(null, SidePen, gs);
-        ctx.DrawGeometry(null, MainPen, gm);
 
-        // legend (the ANALYZER selector sits over the top-left corner, placed by the card)
-        if (anySide)
-            NotaGraph.Legend(ctx, w - 5, 2, ("mid", NotaPalette.AccentBright, NotaGraph.Mark.Line), ("side", NotaPalette.TextTertiary, NotaGraph.Mark.Line));
+            int solo = SoloIdx;
+            // Band cascades & stereo/mid/side curves
+            double sc = ScaleK;
+            bool adapt = AdaptiveQOn;
+            var secs = new EqMath.Bq[Eq8.Bands * 8];
+            var nSec = new int[Eq8.Bands];
+            var ch = new int[Eq8.Bands];
+            bool anySide = false;
+            for (int b = 0; b < Eq8.Bands; b++)
+            {
+                int ty = BandType(b);
+                nSec[b] = Eq8.Cascade(secs.AsSpan(b * 8, 8), ty, Slope(b), sr, P(b, Eq8.FreqF), P(b, Eq8.GainF) * sc, P(b, Eq8.QF), adapt);
+                ch[b] = Chan(b);
+                if ((solo >= 0 ? b == solo : BandOn(b)) && ch[b] == Eq8.Side) anySide = true;
+            }
+            int selBand = _selected;
 
-        // nodes (selected last, on top)
-        for (int k = 1; k <= Eq8.Bands; k++)
-        {
-            int b = (sel + k) % Eq8.Bands;
-            bool bOn = BandOn(b), isSel = b == sel;
-            var c = NodeAt(b);
-            // On: light grey (a Side band a darker grey), the picked band orange; off: dark grey,
-            // and the picked band an orange ring.
-            IBrush fill = !bOn ? NotaPalette.BorderStrong : isSel ? NotaPalette.Accent : ch[b] == Eq8.Side ? NotaPalette.TextTertiary : NotaPalette.VizInk;
-            // The number takes ink derived from its own node, so it reads on all of them.
-            IBrush num = bOn && fill is SolidColorBrush f ? NotaPalette.InkOn(f) : isSel ? NotaPalette.AccentBright : NotaPalette.TextTertiary;
-            double r = NodeD / 2;
-            if (isSel && _drag == b) ctx.DrawEllipse(NotaPalette.Wash(NotaPalette.Accent, 0x40), null, c, r + 5, r + 5);
-            ctx.DrawEllipse(fill, RingPen, c, r + 1, r + 1);
-            if (!bOn && isSel) ctx.DrawEllipse(null, OffSelPen, c, r, r);
-            else if (bOn && ch[b] != Eq8.St && Eq8.ChannelInk(ch[b]) is { } ring)   // a mark for a band on one channel
-                ctx.DrawEllipse(null, new Pen(ring, 1, Eq8.ChannelDash(ch[b])), c, r + 2.5, r + 2.5);
-            var t = Text(NotaNum.F($"{b + 1}"), num, 8.5, bold: true);
-            ctx.DrawText(t, new Point(c.X - t.Width / 2, c.Y - t.Height / 2));
-        }
+            var gm = new StreamGeometry(); var gf = new StreamGeometry();
+            var gs = new StreamGeometry(); var gx = new StreamGeometry(); var gxf = new StreamGeometry();
+            double y0 = Y(0);
+            using (var cm = gm.Open()) using (var cf = gf.Open())
+            using (var cs = gs.Open()) using (var cx = gx.Open()) using (var cxf = gxf.Open())
+            {
+                for (int i = 0; i < Pts; i++)
+                {
+                    double n = i / (double)(Pts - 1), x = n * w, wv = 2 * Math.PI * Eq8.NToFreq(n) / sr;
+                    double m = 0, s = 0;
+                    for (int b = 0; b < Eq8.Bands; b++)
+                    {
+                        if (solo >= 0 ? b != solo : !BandOn(b)) continue;
+                        double v = Eq8.MagDb(secs.AsSpan(b * 8, 8), nSec[b], wv);
+                        if (ch[b] != Eq8.Side) m += v;
+                        if (ch[b] != Eq8.Mid) s += v;
+                    }
+                    double selV = Eq8.MagDb(secs.AsSpan(selBand * 8, 8), nSec[selBand], wv);
+                    var pm = new Point(x, Math.Clamp(Y(m), -2, h + 2));
+                    var ps = new Point(x, Math.Clamp(Y(s), -2, h + 2));
+                    var px = new Point(x, Math.Clamp(Y(selV), -2, h + 2));
+                    if (i == 0)
+                    {
+                        cm.BeginFigure(pm, false); cf.BeginFigure(new Point(x, y0), true);
+                        cs.BeginFigure(ps, false); cx.BeginFigure(px, false); cxf.BeginFigure(new Point(x, y0), true);
+                    }
+                    else { cm.LineTo(pm); cs.LineTo(ps); cx.LineTo(px); }
+                    cf.LineTo(pm); cxf.LineTo(px);
+                }
+                cf.LineTo(new Point(w, y0)); cf.EndFigure(true);
+                cxf.LineTo(new Point(w, y0)); cxf.EndFigure(true);
+            }
+            ctx.DrawGeometry(FilterAxis.ResponseFill, null, gf);
+            if (BandOn(selBand) && (solo < 0 || solo == selBand))
+            {
+                ctx.DrawGeometry(SelFill, null, gxf);
+                ctx.DrawGeometry(null, SelPen, gx);
+            }
+            if (anySide) ctx.DrawGeometry(null, SidePen, gs);
+            ctx.DrawGeometry(null, MainPen, gm);
 
-        FilterAxis.DbMarks(ctx, frame, Y, default, 12, 0, -12);
-        DrawLabels(ctx, w, h, default);
-        clip.Dispose();
+            if (anySide)
+                NotaGraph.Legend(ctx, w - 5, 2, (Loc.T("device.eq.mid_lower"), NotaPalette.AccentBright, NotaGraph.Mark.Line), (Loc.T("device.eq.side_lower"), NotaPalette.TextTertiary, NotaGraph.Mark.Line));
+            else if (MatchOverlaySpec is { Length: >= Eq8.kSpec } && ana != Eq8.AnaOff)
+                NotaGraph.Legend(ctx, w - 5, 2, (Loc.T("device.eq.target_lower"), NotaPalette.TextSecondary, NotaGraph.Mark.Line));
 
-        // The selected band on the frequency strip: its frequency, gain, Q and slope.
+            // Marquee rectangle
+            if (_marquee)
+            {
+                var mr = new Rect(_marqueeStart, _marqueeNow).Normalize();
+                ctx.DrawRectangle(MarqueeFill, MarqueePen, mr);
+            }
+
+            // Spectrum Grab handle when hovered near a peak
+            if (_grabHot && _drag < 0)
+            {
+                double gy = Math.Clamp(-_grabDb / anaR, 0.04, 0.96) * h;
+                string note = PianoOn ? $" · {EqMath.NoteLabel(_grabHz)}" : "";
+                EqGraphOverlay.DrawSpectrumGrabHandle(ctx, X(_grabHz), gy, $"{Eq8.Hz(_grabHz)}{note}");
+            }
+
+            // Nodes
+            for (int k = 1; k <= Eq8.Bands; k++)
+            {
+                int b = (selBand + k) % Eq8.Bands;
+                bool bOn = BandOn(b), isSel = b == selBand || _multi.Contains(b), dimmed = solo >= 0 && b != solo;
+                var c = NodeAt(b);
+                IBrush fill = !bOn || dimmed ? NotaPalette.BorderStrong : isSel ? NotaPalette.Accent : ch[b] == Eq8.Side ? NotaPalette.TextTertiary : NotaPalette.VizInk;
+                IBrush num = bOn && !dimmed && fill is SolidColorBrush f ? NotaPalette.InkOn(f) : isSel ? NotaPalette.AccentBright : NotaPalette.TextTertiary;
+                double r = NodeD / 2;
+                if (isSel && _drag == b) ctx.DrawEllipse(NotaPalette.Wash(NotaPalette.Accent, 0x40), null, c, r + 5, r + 5);
+                ctx.DrawEllipse(fill, RingPen, c, r + 1, r + 1);
+                if ((!bOn || dimmed) && isSel) ctx.DrawEllipse(null, OffSelPen, c, r, r);
+                else if (bOn && !dimmed && ch[b] != Eq8.St && Eq8.ChannelInk(ch[b]) is { } ring)
+                    ctx.DrawEllipse(null, new Pen(ring, 1, Eq8.ChannelDash(ch[b])), c, r + 2.5, r + 2.5);
+                var t = Text(NotaNum.F($"{b + 1}"), num, 8.5, bold: true);
+                ctx.DrawText(t, new Point(c.X - t.Width / 2, c.Y - t.Height / 2));
+            }
+
+            FilterAxis.DbMarks(ctx, plotRect, Y, default, gridDb);
+            if (LabelsOn)
+                EqGraphOverlay.DrawBandLabels(ctx, w, h, NodeD, Reserved, selBand, _labelBox, BandOn, NodeAt, Label, HasNote);
+        });
+
+        int sel = _selected;
+        int solo = SoloIdx;
+
         int sty = BandType(sel);
         bool sOn = BandOn(sel), hot = _drag == sel;
-        string ft = Eq8.Hz(P(sel, Eq8.FreqF)) + (Eq8.HasGain(sty) ? " · " + Eq8.Db(P(sel, Eq8.GainF)) + "\u2009dB" : "")
-            + NotaNum.F($" · Q {P(sel, Eq8.QF):0.00}")
-            + (Eq8.IsCut(sty) ? NotaNum.F($" · {Eq8.SlopeDb(Slope(sel))}\u2009dB/oct") : "") + (sOn ? "" : " · off");
+        string noteHint = piano ? $" ({EqMath.NoteLabel(P(sel, Eq8.FreqF))})" : "";
+        string qPrefix = _dragCtrlQ ? "Q* " : "Q ";
+        string ft = Eq8.Hz(P(sel, Eq8.FreqF)) + noteHint
+            + (Eq8.HasGain(sty) ? " · " + Eq8.Db(P(sel, Eq8.GainF)) + "\u2009dB" : "")
+            + (EqMath.HasQ(sty) ? NotaNum.F($" · {qPrefix}{P(sel, Eq8.QF):0.00}") : "")
+            + (EqMath.HasSlope(sty) && Slope(sel) != 0 ? NotaNum.F($" · {EqMath.SlopeLabel(Slope(sel))}") : "")
+            + (_dragFine ? Loc.T("device.eq.fine_suffix") : "")
+            + (solo == sel ? Loc.T("device.eq.solo_suffix") : sOn ? "" : Loc.T("device.eq.off_suffix"));
         FilterAxis.Draw(ctx, frame, w, X, Eq8.Fmin, Eq8.Fmax, FilterAxis.Lit(P(sel, Eq8.FreqF), ft, hot, !sOn));
-    }
-
-    private static readonly IPen MainPen = new Pen(NotaPalette.AccentBright, NotaGraph.PrimaryWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
-
-    // ---- band labels (specs/049) ----
-    private const double LabelH = 13, NoteDot = 4;
-    private static readonly double[] LabelWidths = [112, 64, 36, 22];
-    private static readonly IBrush LabelFill = NotaPalette.Wash(NotaPalette.SurfaceCard, 0xE8);
-    private static readonly IPen LabelEdge = new Pen(NotaPalette.BorderStrong, 1);
-    private static readonly IPen LeaderPen = new Pen(NotaPalette.Wash(NotaPalette.TextTertiary, 0xA0), 1);
-
-    // Each label is a pill centred over its node (under it when the node is near the top).
-    // In frequency order, a label that would overlap one already placed (or the selected
-    // band's reading) tries the other side, then steps further out on both, then shorter; it
-    // stays inside the graph, and one moved away from its node gets a thin leader line back to it.
-    /// <summary>Space over the graph that labels keep clear of (the card's analyzer bar).</summary>
-    public Rect Reserved { get; set; }
-
-    private void DrawLabels(DrawingContext ctx, double w, double h, Rect tip)
-    {
-        Array.Clear(_labelBox);
-        if (!LabelsOn) return;
-        var order = new List<(int B, double X)>();
-        for (int b = 0; b < Eq8.Bands; b++)
-            if (Label(b).Length > 0 || HasNote(b)) order.Add((b, NodeAt(b).X));
-        order.Sort((a, c) => a.X.CompareTo(c.X));
-        var placed = new List<Rect> { Reserved };
-        if (tip.Width > 0) placed.Add(tip);
-        var chips = new List<(int B, Rect Box, FormattedText? Ft, bool Note, bool On, Point N, double R)>();
-        foreach (var (b, _) in order)
-        {
-            bool on = BandOn(b), note = HasNote(b);
-            string text = Label(b);
-            IBrush ink = on ? NotaPalette.TextPrimary : NotaPalette.TextDisabled;
-            var n = NodeAt(b);
-            double r = NodeD / 2 + 3;
-            bool below = n.Y < h * 0.34;
-            // Full width first; where no spot is free, the label is shortened (down to "…") and
-            // tried again. One that still can't be placed isn't drawn: its band's panel has it.
-            FormattedText? ft = null;
-            Rect box = default;
-            bool found = false;
-            foreach (double maxW in LabelWidths)
-            {
-                ft = text.Length > 0 ? Fit(text, ink, maxW - 10 - (note ? NoteDot + 3 : 0)) : null;
-                double bw = (ft?.Width ?? 0) + (ft is null ? 0 : 10) + (note ? NoteDot + (ft is null ? 8 : 3) : 0);
-                double x = Math.Clamp(n.X - bw / 2, 2, Math.Max(2, w - bw - 2));
-                Rect At(bool under, int step)
-                {
-                    double y = under ? n.Y + r + step * (LabelH + 2) : n.Y - r - LabelH - step * (LabelH + 2);
-                    return new Rect(x, Math.Clamp(y, 2, Math.Max(2, h - LabelH - 2)), bw, LabelH);
-                }
-                // Out on both sides as far as the graph's height allows (a pass clamped at the edge repeats).
-                int maxTries = 2 * ((int)(h / (LabelH + 2)) + 1);
-                for (int step = 0, tries = 0; tries < maxTries && !found; tries++)
-                {
-                    var cand = At(tries % 2 == 0 ? below : !below, step);
-                    if (!placed.Exists(q => q.Intersects(cand))) { box = cand; found = true; }
-                    if (tries % 2 == 1) step++;
-                }
-                if (found || ft is null) break;   // a note dot alone can't shrink
-            }
-            if (!found) continue;
-            placed.Add(box);
-            _labelBox[b] = box;
-            chips.Add((b, box, ft, note, on, n, r));
-        }
-        // Leader lines first, so a chip in a stack covers the lines that run past it to outer chips.
-        foreach (var (_, box, _, _, _, n, r) in chips)
-            if (Math.Abs(box.Center.Y - n.Y) > r + LabelH)
-            {
-                var end = new Point(Math.Clamp(n.X, box.Left + 3, box.Right - 3), box.Center.Y < n.Y ? box.Bottom : box.Top);
-                ctx.DrawLine(LeaderPen, new Point(n.X, n.Y + (box.Center.Y < n.Y ? -r + 2 : r - 2)), end);
-            }
-        foreach (var (b, box, ft, note, on, _, _) in chips)
-        {
-            ctx.DrawRectangle(LabelFill, b == _selected ? new Pen(NotaPalette.Wash(NotaPalette.AccentBright, 0xB0), 1) : LabelEdge,
-                new RoundedRect(box.Deflate(0.5), LabelH / 2));
-            double tx = box.X + (ft is null ? 4 : 5);
-            if (ft is not null) { ctx.DrawText(ft, new Point(tx, box.Y + (LabelH - ft.Height) / 2)); tx += ft.Width + 3; }
-            if (note)
-                ctx.DrawEllipse(on ? NotaPalette.AccentBright : NotaPalette.TextDisabled, null,
-                    new Point(tx + NoteDot / 2, box.Center.Y), NoteDot / 2, NoteDot / 2);
-        }
-    }
-
-    // The label at 7.5 px, shortened with an ellipsis to fit maxW.
-    private static FormattedText Fit(string s, IBrush ink, double maxW)
-    {
-        var ft = Text(s, ink, 7.5, bold: true, mono: false);
-        if (ft.Width <= maxW) return ft;
-        for (int n = s.Length - 1; n > 0; n--)
-        {
-            ft = Text(s[..n].TrimEnd() + "…", ink, 7.5, bold: true, mono: false);
-            if (ft.Width <= maxW) return ft;
-        }
-        return ft;
     }
 }

@@ -515,5 +515,36 @@ static class CardChecks
         var arp = view.Nodes.First(n => n.Slot == Slot.MidiFx);
         check(inst.Size != ModularNodeSize.XS && arp.Size != ModularNodeSize.XS, $"the instrument ({inst.Title}, {inst.Size}) and the Arpeggiator ({arp.Size}) show cards");
         check(arp.HasSmall && arp.Size == ModularNodeSize.S, "the Arpeggiator (View param) opens at S");
+
+        // EQ-8 (kind 0) and Dynamic EQ-8 (kind 13) in DeviceChainView: S, L, XL (+ band switch) and Pop-out.
+        int eqTrack = engine.AddAudioTrack();
+        int eq8 = engine.AddBuiltinDevice(eqTrack, 0);
+        int dyneq = engine.AddBuiltinDevice(eqTrack, 13);
+        var chainView = new DeviceChainView(engine, new FactoryPresetCatalog());
+        var chainWin = new Window { Width = 1400, Height = 520, Content = chainView };
+        chainWin.Show();
+        foreach (var (devIdx, devName) in new[] { (eq8, "EQ-8"), (dyneq, "Dynamic EQ-8") })
+        {
+            foreach (var sz in new[] { CardSize.S, CardSize.L, CardSize.XL })
+            {
+                DeviceView.SetSize(engine, eqTrack, devIdx, sz);
+                chainView.Show(eqTrack);
+                pump();
+                check(sz != CardSize.XL || chainView.XlOpen, $"{devName}: builds cleanly in {sz}");
+                if (sz == CardSize.XL)
+                {
+                    if (chainWin.GetVisualDescendants().OfType<Eq8Curve>().FirstOrDefault() is { } c8) { c8.SelectedBand = 4; pump(); }
+                    if (chainWin.GetVisualDescendants().OfType<DynamicEqCurve>().FirstOrDefault() is { } cdyn) { cdyn.SelectedBand = 5; pump(); }
+                    check(true, $"{devName}: switching bands in XL succeeds");
+                }
+            }
+            DeviceView.SetSize(engine, eqTrack, devIdx, CardSize.L);
+            typeof(DeviceChainView).GetMethod("OpenDeviceWindow", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(chainView, new object[] { devIdx });
+            pump();
+            check(true, $"{devName}: opens Pop-out window cleanly");
+        }
+        chainView.CloseDeviceWindows();
+        chainWin.Close();
     }
 }

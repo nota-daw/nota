@@ -127,6 +127,7 @@ class DeviceOps {
     std::string eqBandText(int32_t trackId, int32_t deviceIndex, int32_t band, int32_t which) const;
     int32_t deviceParamCount(int32_t trackId, int32_t deviceIndex) const;
     const char* deviceParamName(int32_t trackId, int32_t deviceIndex, int32_t paramIndex) const;
+    uint32_t deviceParamFlags(int32_t trackId, int32_t deviceIndex, int32_t paramIndex) const;
     float deviceParamMin(int32_t trackId, int32_t deviceIndex, int32_t paramIndex) const;
     float deviceParamMax(int32_t trackId, int32_t deviceIndex, int32_t paramIndex) const;
     float deviceGetParam(int32_t trackId, int32_t deviceIndex, int32_t paramIndex) const;
@@ -134,6 +135,7 @@ class DeviceOps {
     float deviceParamDefault(int32_t trackId, int32_t deviceIndex, int32_t paramIndex) const;
     float instrumentParamDefault(int32_t trackId, int32_t paramIndex) const;
     float builtinDeviceParamDefault(int32_t kind, int32_t paramIndex) const;
+    uint32_t builtinDeviceParamFlags(int32_t kind, int32_t paramIndex) const;
     float midiEffectParamDefault(int32_t trackId, int32_t index, int32_t paramIndex) const;
     float deviceGainReduction(int32_t trackId, int32_t deviceIndex) const;
     void setDeviceSidechainSource(int32_t trackId, int32_t deviceIndex, int32_t sourceTrackId);

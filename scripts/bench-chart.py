@@ -34,7 +34,10 @@ SERIES = ["#2a78d6", "#eb6834", "#1baf7a"]
 SURFACE, INK, INK2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
 
-SCEN_NAME = {"audio": "audio", "inst": "synth", "keyed": "sidechained", "rack": "effect rack", "ceiling": "true-peak limiter"}
+SCEN_NAME = {
+    "audio": "audio", "inst": "synth", "keyed": "sidechained", "rack": "effect rack",
+    "ceiling": "true-peak limiter", "eq": "EQ-8", "dyneq": "Dynamic EQ-8",
+}
 
 
 def group_name(scenario, tracks, block="512", mode=""):

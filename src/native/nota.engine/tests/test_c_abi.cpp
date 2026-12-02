@@ -214,6 +214,54 @@ void testPluginFormatsAndPerFormatScanPaths() {
     std::filesystem::remove_all(tmp);
 }
 
+void testDeviceParamFlags() {
+    NotaEngine* eng = nota_engine_create();
+    expect(eng != nullptr, "nota_engine_create for param flags test");
+    if (!eng) return;
+
+    const int32_t t = nota_engine_add_audio_track(eng);
+    const int32_t eq = nota_track_add_builtin_device(eng, t, 0);     // EQ-8
+    const int32_t color = nota_track_add_builtin_device(eng, t, 27); // Color
+    expect(t > 0 && eq >= 0 && color >= 0, "add EQ-8 and Color tracks/devices");
+
+    auto findParam = [&](int32_t dev, const char* target) -> int32_t {
+        const int32_t n = nota_device_param_count(eng, t, dev);
+        for (int32_t i = 0; i < n; ++i)
+            if (std::strcmp(nota_device_param_name(eng, t, dev, i), target) == 0) return i;
+        return -1;
+    };
+
+    const int32_t eqView = findParam(eq, "View");
+    const int32_t eqLabels = findParam(eq, "Labels");
+    const int32_t eqSolo = findParam(eq, "Solo Band");
+    const int32_t eqCollision = findParam(eq, "Collision");
+    const int32_t eqOut = findParam(eq, "Output");
+    expect(nota_device_param_flags(eng, t, eq, eqView) == NOTA_PARAM_EDITOR_VIEW, "C ABI EQ View flag");
+    expect(nota_device_param_flags(eng, t, eq, eqLabels) == NOTA_PARAM_DISPLAY_STATE, "C ABI EQ Labels flag");
+    expect(nota_device_param_flags(eng, t, eq, eqSolo) == NOTA_PARAM_DISPLAY_STATE, "C ABI EQ Solo Band flag");
+    expect(nota_device_param_flags(eng, t, eq, eqCollision) == NOTA_PARAM_DISPLAY_STATE, "C ABI EQ Collision flag");
+    expect(nota_device_param_flags(eng, t, eq, eqOut) == NOTA_PARAM_SOUND, "C ABI EQ Output flag");
+    expect(nota_builtin_device_param_flags(eng, 0, eqLabels) == NOTA_PARAM_DISPLAY_STATE,
+        "C ABI builtin EQ Labels flag matches instance");
+
+    nota_track_device_set_preset_tag(eng, t, 0, eq, "eq.test", "EQ Test", nullptr, 0);
+    nota_device_set_param(eng, t, eq, eqLabels, 0.0f);
+    nota_device_set_param(eng, t, eq, eqCollision, 1.0f);
+    nota_device_set_param(eng, t, eq, eqSolo, 1.0f);
+    expect(nota_track_device_preset_modified(eng, t, 0, eq) == 0,
+        "display state params (Labels/Collision/Solo Band) do not mark preset dirty");
+
+    const int32_t colFft = findParam(color, "FFT size");
+    const int32_t colGate = findParam(color, "Gate");
+    const int32_t colPre = findParam(color, "Pre enabled");
+    expect(nota_device_param_flags(eng, t, color, colFft) == (NOTA_PARAM_CONFIG | NOTA_PARAM_NO_PRESET),
+        "C ABI Color FFT size flag");
+    expect(nota_device_param_flags(eng, t, color, colGate) == NOTA_PARAM_CONFIG, "C ABI Color Gate flag");
+    expect(nota_builtin_device_param_flags(eng, 27, colPre) == NOTA_PARAM_CONFIG, "C ABI Color Pre enabled flag");
+
+    nota_engine_destroy(eng);
+}
+
 } // namespace
 
 int main() {
@@ -221,6 +269,7 @@ int main() {
     testRenderPresetSurfacesAndAurora();
     testAuditionRig();
     testPluginFormatsAndPerFormatScanPaths();
+    testDeviceParamFlags();
     if (gFailures != 0) {
         std::fprintf(stderr, "test_c_abi: %d failures\n", gFailures);
         return 1;
