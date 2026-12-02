@@ -1,0 +1,2 @@
+Machine: AMD Ryzen 9 7900X 12-Core Processor, Microsoft Windows 11 Pro.
+Develop: 3bb3b16d83a6f51e9c36718634b2a6c6855f5c19. Feature: c7ee75b93a59ac9fe076dddd7b7ed1ec80d9f281.
