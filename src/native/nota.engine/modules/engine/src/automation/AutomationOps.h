@@ -11,6 +11,7 @@
 #include "model/EngineTypes.h"
 #include "nota/dsp/rt/AutomationTypes.h"
 #include "nota/engine/ModelTypes.h"
+#include "nota/engine/Transport.h"
 
 #include <cstdint>
 #include <string>
@@ -19,6 +20,7 @@
 namespace nota::detail {
 
 class EngineRuntime;
+class TempoMap;
 struct CvLink;
 struct Graph;
 struct Modulator;
@@ -31,7 +33,12 @@ class AutomationOps {
     // --- parameter automation (M9) ---
     // Device-free: interpolation + block-rate apply write the target atomic.
     bool automationSelfTest();
-    int32_t tempoLaneSelfTest();        // specs/099: master Tempo lane -> tempo map; 0 = pass, else the failed check
+    int32_t tempoLaneSelfTest(); // specs/099: master Tempo lane -> tempo map; 0 = pass, else the failed check
+    uint64_t beginTempoMapping(double beat);
+    bool previewTempoMapping(uint64_t handle, double seconds, engine::TempoMappingPreview& out);
+    bool finishTempoMapping(uint64_t handle, bool commit);
+    double convertTempoMapping(uint64_t handle, double value, bool toBeat) const;
+    int32_t tempoMappingPoints(uint64_t handle, engine::AutomationPointData* points, int32_t cap) const;
     int32_t masterAutomationSelfTest(); // specs/099: master Pan / device lanes; 0 = pass, else the failed check
     bool automationCurveSelfTest();     // M9-D: per-segment curvature shaping
 
@@ -191,6 +198,20 @@ class AutomationOps {
     std::vector<TrackLane> deviceLanes(const Track& t, int32_t family, int32_t index) const;
 
   private:
+    struct TempoMappingEdit {
+        std::shared_ptr<Graph> baseline;
+        std::shared_ptr<const class TempoMap> original;
+        std::shared_ptr<const class TempoMap> candidate;
+        double beat = 0.0;
+        double bpm = 0.0;
+        double beatsPerBar = 0.0;
+    };
+    bool tempoMappingCurrent() const;
+    void retainAudioTimingForMapping(Graph& graph, const TempoMap& destination) const;
+    TempoMappingEdit tempoMappingEdit_;
+    uint64_t tempoMappingHandle_ = 0;
+    bool tempoMappingFinished_ = false;
+
     float modOutput(Track& t, int32_t modId, double beat, double timeSec);
     void restoreLinkTarget(int32_t ownerTrack, const CvLink& l); // drive target param back to base
     int32_t addCvLinkFull(int32_t trackId, int32_t sourceKind, int32_t modId, int32_t srcDev, int32_t srcParam,

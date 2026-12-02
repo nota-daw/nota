@@ -5,6 +5,7 @@
 
 #include "nota/engine/Engine.h"
 #include "nota/engine/Export.h"
+#include "nota/engine/ModelTypes.h"
 
 #include <cstdint>
 #include <memory>
@@ -34,6 +35,14 @@ struct TransportSnapshot {
     double elapsedSeconds = 0.0;
     int32_t playing = 0;
     int32_t looping = 0;
+};
+
+struct TempoMappingPreview {
+    double seconds = 0.0;
+    double minimumSeconds = 0.0;
+    double maximumSeconds = 0.0;
+    double bpmBefore = 0.0;
+    double bpmAfter = 0.0;
 };
 
 } // namespace nota::engine
@@ -84,6 +93,11 @@ class NOTA_ENGINE_CORE_API Engine::Transport {
     double bpmAt(double beat) const;
     double beatToSeconds(double beat) const;
     double secondsToBeat(double seconds) const;
+    uint64_t beginTempoMapping(double beat);
+    bool previewTempoMapping(uint64_t handle, double destinationSeconds, engine::TempoMappingPreview& out);
+    bool finishTempoMapping(uint64_t handle, bool commit);
+    double convertTempoMapping(uint64_t handle, double value, bool toBeat) const;
+    int32_t tempoMappingPoints(uint64_t handle, engine::AutomationPointData* points, int32_t cap) const;
 
   private:
     std::weak_ptr<Engine::Impl> impl_;

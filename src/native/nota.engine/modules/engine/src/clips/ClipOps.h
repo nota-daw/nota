@@ -57,6 +57,8 @@ class ClipOps {
         float* outRms = nullptr, bool useOverview = false) const;
     int32_t getClipWarpPeaksRange(int32_t trackId, int32_t clipIndex, double beat0, double beat1, float* outMinMax,
         int32_t maxPoints, float* outRms = nullptr, bool useOverview = false) const;
+    int32_t getRetainedWarpPeaks(int32_t trackId, int32_t clipIndex, double from, double to, float* outMinMax,
+        int32_t maxPoints, float* outRms = nullptr) const;
     int32_t getClipSourcePeaksRange(int32_t trackId, int32_t clipIndex, double frame0, double frame1, float* outMinMax,
         int32_t maxPoints, float* outRms = nullptr, bool useOverview = false) const;
 
@@ -162,11 +164,13 @@ class ClipOps {
     void configureTempoWarp(AudioClip& c, const std::shared_ptr<const TempoMap>& map, double devSR, bool force = false);
     void reconfigureAllWarpStreams();
     void reconfigureAllWarpStreams(double spb, double devSR);
+    std::shared_ptr<const TempoMap> warpBuildMap(const AudioClip& c, bool arrangement) const;
     bool warpNeedsBuild(const AudioClip& c, bool arrangement = true) const;
     void cancelWarpJob();
     void resetWarpCursor() { wb_ = {}; }
 
   private:
+    bool splitRetainedAudioClip(Track& track, int32_t clipIndex, const AudioClip& src, double atBeat, double devSR);
     static std::shared_ptr<SampleBuffer> chainSampleById(const RackCore* rack, int64_t sampleId, int depth);
     std::vector<TrackLane> captureClipAutomation(const Track& t, double start, double end) const;
     void applyClipAutomation(Track& nt, int32_t trackId, const std::vector<TrackLane>& snips, double placedStart,

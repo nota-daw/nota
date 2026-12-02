@@ -20,6 +20,14 @@ public readonly record struct ClickPatternPreset(int ClickCount, ulong ClickAcce
 
 public sealed record ClickSounds(string? Normal = null, string? Strong = null);
 
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct TempoMappingPreview(double Seconds, double MinimumSeconds,
+    double MaximumSeconds, double BpmBefore, double BpmAfter);
+
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct RetainedAudioTiming(double OriginalStartBeat, double FlatBpm,
+    double StartSeconds, double EndSeconds);
+
 /// <summary>What <see cref="IAudioEngine.RetryTake"/> did (specs/078).</summary>
 public enum RetryTakeResult
 {

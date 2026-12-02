@@ -43,6 +43,12 @@ inline double audioLenBeats(const AudioClip& c, double spb, double devSR, const 
 // unwarped uses the source region.
 inline double audioDisplayLenBeats(const AudioClip& c, double spb, double devSR, const TempoMap* map = nullptr,
     double fromBeat = std::numeric_limits<double>::quiet_NaN()) {
+    if (c.retainedTiming) {
+        const double start = std::isnan(fromBeat) ? c.startBeat : fromBeat;
+        const double duration = c.retainedTiming->endSeconds - c.retainedTiming->startSeconds;
+        return map ? map->beatAt(map->secondsAt(start) + duration) - start
+                   : (devSR > 0 && spb > 0 ? duration * devSR / spb : 0.0);
+    }
     if (c.warpEnabled && c.warpMarkers.size() >= 2 && c.warpBeats > 0.0) return c.warpPlayLen();
     return audioLenBeats(c, spb, devSR, map, fromBeat);
 }
@@ -147,9 +153,9 @@ inline MidiClip midiCarveRight(const MidiClip& src, double startLocal) { // keep
 }
 // Both carves work in PLAYED time, so a reversed clip mirrors: its audible head is the
 // region's end, so keeping the first beats keeps the region's tail and vice versa.
-inline AudioClip audioCarveLeft(
-    const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map = nullptr) {
-    AudioClip left = src;
+template <bool prepareWarp = true>
+inline void audioCarveLeftInto(
+    AudioClip& left, const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map) {
     left.adsr.release = 0.0; // the cut is a new, hard end: the tail's release stays with the right piece
     if (src.warpEnabled && src.warpMarkers.size() >= 2 && src.warpBeats > 0.0) {
         if (src.reversed) {
@@ -158,18 +164,25 @@ inline AudioClip audioCarveLeft(
         } else {
             left.warpPlayEnd = src.warpPlayStart + endLocal;
         }
-        buildWarpCache(left, spb, devSR);
+        if constexpr (prepareWarp) buildWarpCache(left, spb, devSR);
     } else {
         const int64_t keep = static_cast<int64_t>(audioBeatsToSrcFrames(src, endLocal, spb, devSR, map));
         if (src.reversed)
             left.sourceOffsetFrames = src.sourceOffsetFrames + static_cast<double>(src.effectiveLength() - keep);
         left.lengthFrames = keep;
     }
+}
+
+template <bool prepareWarp = true>
+inline AudioClip audioCarveLeft(
+    const AudioClip& src, double endLocal, double spb, double devSR, const TempoMap* map = nullptr) {
+    AudioClip left = src;
+    audioCarveLeftInto<prepareWarp>(left, src, endLocal, spb, devSR, map);
     return left;
 }
-inline AudioClip audioCarveRight(
-    const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map = nullptr) {
-    AudioClip right = src;
+template <bool prepareWarp = true>
+inline void audioCarveRightInto(
+    AudioClip& right, const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map) {
     right.startBeat = src.startBeat + startLocal;
     right.adsr.attack = 0.0;
     right.adsr.decay = 0.0; // the head's attack/decay stay with the left piece
@@ -181,13 +194,20 @@ inline AudioClip audioCarveRight(
             right.warpPlayStart = src.warpPlayStart + startLocal;
             right.warpPlayEnd = src.warpPlayEndEff();
         }
-        buildWarpCache(right, spb, devSR);
+        if constexpr (prepareWarp) buildWarpCache(right, spb, devSR);
     } else {
         const int64_t cut = static_cast<int64_t>(audioBeatsToSrcFrames(src, startLocal, spb, devSR, map));
         if (!src.reversed) // reversed drops the region's tail instead, so the offset stays
             right.sourceOffsetFrames = src.sourceOffsetFrames + static_cast<double>(cut);
         right.lengthFrames = src.effectiveLength() - cut;
     }
+}
+
+template <bool prepareWarp = true>
+inline AudioClip audioCarveRight(
+    const AudioClip& src, double startLocal, double spb, double devSR, const TempoMap* map = nullptr) {
+    AudioClip right = src;
+    audioCarveRightInto<prepareWarp>(right, src, startLocal, spb, devSR, map);
     return right;
 }
 // What a carve leaves out, for a piece cut from `src` over clip-local [a,b]: the clip's
@@ -241,6 +261,9 @@ inline void midiOverwriteRange(std::vector<MidiClip>& clips, double ns, double n
     }
     clips.swap(out);
 }
+// Take one side of a cut through a retained clip, expressed on the current timeline.
+AudioClip carveRetainedAudio(const AudioClip& src, double cutBeat, double cutSeconds, bool keepLeft, double devSR);
+
 inline void audioOverwriteRange(
     std::vector<AudioClip>& clips, double ns, double ne, double spb, double devSR, const TempoMap* map = nullptr) {
     std::vector<AudioClip> out;
@@ -250,6 +273,12 @@ inline void audioOverwriteRange(
         const double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, map);
         if (ce <= ns + eps || cs >= ne - eps) {
             out.push_back(c);
+            continue;
+        }
+        if (c.retainedTiming) {
+            const auto secondsAt = [&](double beat) { return map ? map->secondsAt(beat) : beat * spb / devSR; };
+            if (ns > cs + eps) out.push_back(carveRetainedAudio(c, ns, secondsAt(ns), true, devSR));
+            if (ne < ce - eps) out.push_back(carveRetainedAudio(c, ne, secondsAt(ne), false, devSR));
             continue;
         }
         const bool carry = audioCarriesState(c);

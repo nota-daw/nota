@@ -212,6 +212,21 @@ int32_t Engine::Clip::audioMono(float* out, int32_t maxFrames, double* outSr) co
     auto p = impl_.lock();
     return p ? p->runtime.devices().clipAudioMono(trackId_, index_, out, maxFrames, outSr) : 0;
 }
+int32_t Engine::Clip::retainedAudioTiming(
+    engine::RetainedAudioTimingInfo& out, engine::AutomationPointData* points, int32_t cap) const {
+    auto p = impl_.lock();
+    return p ? detail::EngineApiAccess::retainedAudioTiming(p->runtime, trackId_, index_, out, points, cap) : -1;
+}
+bool Engine::Clip::restoreRetainedAudioTiming(
+    const engine::RetainedAudioTimingInfo& timing, const engine::AutomationPointData* points, int32_t count) {
+    auto p = impl_.lock();
+    return p &&
+           detail::EngineApiAccess::restoreRetainedAudioTiming(p->runtime, trackId_, index_, timing, points, count);
+}
+int32_t Engine::Clip::retainedWarpPeaks(double from, double to, float* peaks, int32_t count, float* rms) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.clips().getRetainedWarpPeaks(trackId_, index_, from, to, peaks, count, rms) : 0;
+}
 int32_t Engine::Clip::takeId() const {
     auto p = impl_.lock();
     return p ? p->runtime.recorder().clipTakeId(trackId_, index_) : 0;

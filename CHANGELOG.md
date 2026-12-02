@@ -33,6 +33,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   The count-in follows the starting region’s meter and click pattern.
 - **Grid accents (#588)**: Choose which subdivisions get thicker grid lines in Arrangement
   and Piano Roll for each meter region. Set them in the metronome editor's Options tab.
+- **Tempo mapping (#1129)**: Ctrl-drag a beat or bar in the master Tempo lane to align
+  the musical grid with a recording. Audio keeps its timing and MIDI follows the tempo map.
 - **Detached Piano Roll (#1123)**: Use the Devices toolbar toggle to give the note grid
   and velocity lane more room. The detached window remembers its own Devices setting,
   also available under Settings → Editing.

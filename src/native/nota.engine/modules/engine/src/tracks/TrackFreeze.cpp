@@ -32,9 +32,11 @@ constexpr int kFreezeHeaderBytes = static_cast<int>(sizeof(double) + sizeof(int6
 // Negative spb distinguishes a mapped freeze from legacy PCM. FTM2 (specs/099) stores
 // {beat, bpm, incomingBpm, curve}; FTM1 (#568 builds) stored the old step/linear/Bezier
 // points and is read back approximately (Bezier segments as linear).
-constexpr uint32_t kFreezeMapMagicV1 = 0x314d5446; // FTM1
-constexpr uint32_t kFreezeMapMagic = 0x324d5446;   // FTM2
+constexpr uint32_t kFreezeMapMagicV1 = 0x314d5446;    // FTM1
+constexpr uint32_t kFreezeMapMagic = 0x324d5446;      // FTM2
+constexpr uint32_t kFreezeRetainedMagic = 0x334d5446; // FTM3
 constexpr int kFreezeMapHeaderBytes = 2 * sizeof(uint32_t) + 2 * sizeof(double);
+constexpr int kFreezeRetainedHeaderBytes = sizeof(uint32_t) + sizeof(double);
 constexpr int kFreezePointBytesV1 = 8 * sizeof(double);
 constexpr int kFreezePointBytes = 4 * sizeof(double); // explicit fields, never native struct padding
 } // namespace
@@ -125,7 +127,11 @@ int32_t TrackOps::freezeGetState(int32_t trackId, uint8_t* out, int32_t cap) con
     const int64_t frames = static_cast<int64_t>(buf.size() / 2);
     const auto* timing = t->frozenTiming.get();
     const uint32_t count = timing && timing->map ? static_cast<uint32_t>(timing->map->points.size()) : 0;
-    const int64_t header = kFreezeHeaderBytes + (timing ? kFreezeMapHeaderBytes + count * kFreezePointBytes : 0);
+    const bool retained = timing && timing->playbackBpm > 0;
+    const uint32_t playbackCount =
+        retained && timing->playbackMap ? static_cast<uint32_t>(timing->playbackMap->points.size()) : 0;
+    const int64_t header = kFreezeHeaderBytes + (timing ? kFreezeMapHeaderBytes + count * kFreezePointBytes : 0) +
+                           (retained ? kFreezeRetainedHeaderBytes + playbackCount * kFreezePointBytes : 0);
     const int64_t size = header + frames * 2 * static_cast<int64_t>(sizeof(float));
     if (size > std::numeric_limits<int32_t>::max()) return 0; // 2 GB cap
     if (out && cap >= size) {
@@ -138,16 +144,24 @@ int32_t TrackOps::freezeGetState(int32_t trackId, uint8_t* out, int32_t cap) con
                 std::memcpy(cursor, &value, sizeof(value));
                 cursor += sizeof(value);
             };
-            write(kFreezeMapMagic);
-            write(count);
-            write(timing->sampleRate);
-            write(timing->startBeat);
-            if (timing->map)
-                for (const auto& p : timing->map->points) {
+            auto writeMap = [&](const std::shared_ptr<const TempoMap>& map) {
+                if (!map) return;
+                for (const auto& p : map->points) {
                     const double values[] = {p.beat, p.bpm, p.incomingBpm, static_cast<double>(p.curve)};
                     std::memcpy(cursor, values, sizeof(values));
                     cursor += sizeof(values);
                 }
+            };
+            write(retained ? kFreezeRetainedMagic : kFreezeMapMagic);
+            write(count);
+            write(timing->sampleRate);
+            write(timing->startBeat);
+            writeMap(timing->map);
+            if (retained) {
+                write(playbackCount);
+                write(timing->playbackBpm);
+                writeMap(timing->playbackMap);
+            }
         }
         std::memcpy(out + header, buf.data(), static_cast<size_t>(frames) * 2 * sizeof(float));
     }
@@ -179,8 +193,9 @@ void TrackOps::freezeSetState(int32_t trackId, const uint8_t* data, int32_t size
         read(sr);
         read(start);
         const bool v1 = magic == kFreezeMapMagicV1;
-        if ((magic != kFreezeMapMagic && !v1) || count > TempoMap::kMaxPoints || !std::isfinite(sr) || sr <= 0 ||
-            !std::isfinite(start) || start < 0)
+        const bool retained = magic == kFreezeRetainedMagic;
+        if ((magic != kFreezeMapMagic && !v1 && !retained) || count > TempoMap::kMaxPoints || !std::isfinite(sr) ||
+            sr <= 0 || !std::isfinite(start) || start < 0)
             return;
         header += kFreezeMapHeaderBytes + static_cast<int64_t>(count) * (v1 ? kFreezePointBytesV1 : kFreezePointBytes);
         if (header > size || frames > (size - header) / (2 * static_cast<int64_t>(sizeof(float)))) return;
@@ -210,7 +225,29 @@ void TrackOps::freezeSetState(int32_t trackId, const uint8_t* data, int32_t size
         }
         if (!points.empty() && !TempoMap::valid(points)) return;
         auto map = points.empty() ? nullptr : std::make_shared<const TempoMap>(std::move(points));
-        timing = std::make_shared<const Track::FrozenTiming>(Track::FrozenTiming{std::move(map), sr, start});
+        Track::FrozenTiming parsed{std::move(map), sr, start};
+        if (retained) {
+            if (size - header < kFreezeRetainedHeaderBytes) return;
+            uint32_t playbackCount = 0;
+            read(playbackCount);
+            read(parsed.playbackBpm);
+            if (playbackCount > TempoMap::kMaxPoints || !(parsed.playbackBpm >= 1 && parsed.playbackBpm <= 999)) return;
+            header += kFreezeRetainedHeaderBytes + static_cast<int64_t>(playbackCount) * kFreezePointBytes;
+            if (header > size || frames > (size - header) / (2 * static_cast<int64_t>(sizeof(float)))) return;
+            std::vector<TempoMap::Point> playback;
+            playback.reserve(playbackCount);
+            for (uint32_t i = 0; i < playbackCount; ++i) {
+                double v[4];
+                std::memcpy(v, cursor, sizeof(v));
+                cursor += sizeof(v);
+                playback.push_back({v[0], v[1], v[2], static_cast<float>(v[3])});
+            }
+            if (!playback.empty()) {
+                if (!TempoMap::valid(playback)) return;
+                parsed.playbackMap = std::make_shared<const TempoMap>(std::move(playback));
+            }
+        }
+        timing = std::make_shared<const Track::FrozenTiming>(std::move(parsed));
         spb = -spb;
     }
     if (frames > (size - header) / (2 * static_cast<int64_t>(sizeof(float)))) return;

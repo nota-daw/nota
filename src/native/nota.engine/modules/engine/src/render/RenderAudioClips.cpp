@@ -212,13 +212,22 @@ void EngineRuntime::renderAudioClipsAt(
 
 // One clip of renderAudioClipsRaw — shared with Session audio slots, which loop a clip on
 // their own clock (renderSessionAudioSlotRaw).
-template <bool mapped>
+template <bool mapped, bool retained>
 void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t frames, double blockStart, double spb,
     float extraGain, const Transport& clock, bool forceSyncFill) {
     if (!clip.active) return; // deactivated clip (key 0): stays on the timeline but silent
+    if constexpr (!retained) {
+        if (clip.retainedTiming) {
+            mixAudioClip<false, true>(clip, dst, frames, blockStart, spb, extraGain, clock, forceSyncFill);
+            return;
+        }
+    }
+    const auto* timing = retained ? clip.retainedTiming.get() : nullptr;
     const double sr = clock.sampleRate();
     double startSamples;
-    if constexpr (mapped) startSamples = clock.samplesAtBeat(clip.startBeat);
+    if constexpr (retained) startSamples = timing->startSeconds * sr;
+    else if constexpr (mapped)
+        startSamples = clock.samplesAtBeat(clip.startBeat);
     else
         startSamples = clip.startBeat * spb;
     // Clip envelopes (M9 follow-up): 0..1 volume + -1..1 pan curves in clip-local
@@ -229,9 +238,15 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
     const bool hasAdsr = !clip.adsr.isIdentity();
     const bool hasEnv = hasVol || hasPan || hasAdsr;
     double lenBeats = 0.0; // played length (beats) for the ADSR release — set per path below
+    auto retainedLocalBeat = [&](double seconds) {
+        return timing->map ? timing->map->beatAt(seconds) - timing->originalStartBeat
+                           : (seconds - timing->startSeconds) * timing->flatBpm / 60.0;
+    };
     auto applyEnv = [&](double p, float& l, float& r) {
         double b;
-        if constexpr (mapped) b = clock.beatAtSamples(p) - clip.startBeat;
+        if constexpr (retained) b = retainedLocalBeat(p / sr);
+        else if constexpr (mapped)
+            b = clock.beatAtSamples(p) - clip.startBeat;
         else
             b = (p - startSamples) / spb;
         if (hasAdsr) {
@@ -257,26 +272,32 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
     // at the device rate, so there is no realtime stretch here — just a memcpy-cheap
     // read (no per-clip-start priming spike). The clip's on-timeline length is the
     // cache's frame count (both are warpPlayLen×spb once rebuilt for the tempo).
+    const bool mappedCache = retained ? static_cast<bool>(timing->map) : mapped;
     const WarpCache* readyCache;
-    if constexpr (mapped) readyCache = clip.tempoWarpCache();
+    if (mappedCache) readyCache = clip.tempoWarpCache();
     else
         readyCache = clip.warpCache.get();
     if (clip.warpEnabled && readyCache && readyCache->frames > 0) {
         const WarpCache& wc = *readyCache;
         bool reverseRead = clip.reversed;
-        if constexpr (mapped) reverseRead = clip.reversed != clip.tempoWarp->reversed;
+        if (mappedCache && clip.tempoWarp) reverseRead = clip.reversed != clip.tempoWarp->reversed;
         // A stale cache (an edit's rebuild still running in the background) keeps playing,
         // clipped to the clip's new played length so it never spills past the clip's end.
         // Both edges sit on whole frames rounded from the timeline (not start + a rounded
         // length), so clips that meet — the halves of a split — leave no frame between them.
         const int64_t startF = std::llround(startSamples);
         double endAt;
-        if constexpr (mapped) endAt = clock.samplesAtBeat(clip.startBeat + clip.warpPlayLen());
+        if constexpr (retained) endAt = timing->endSeconds * sr;
+        else if constexpr (mapped)
+            endAt = clock.samplesAtBeat(clip.startBeat + clip.warpPlayLen());
         else
             endAt = startSamples + clip.warpPlayLen() * spb;
         const int64_t endF = std::min<int64_t>(startF + wc.frames, std::llround(endAt));
         const double clipDeviceLen = static_cast<double>(endF - startF);
-        if constexpr (mapped) lenBeats = clip.warpPlayLen();
+        if constexpr (retained)
+            lenBeats = timing->map ? clip.warpPlayLen() : clipDeviceLen * timing->flatBpm / (60.0 * sr);
+        else if constexpr (mapped)
+            lenBeats = clip.warpPlayLen();
         else
             lenBeats = clipDeviceLen / spb;
         const double ovStart = std::max(blockStart, static_cast<double>(startF));
@@ -294,7 +315,7 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
         // a body loop that reloaded its pointers cost another +3.6%. The extra sample on
         // each edge covers a rounding step; a body sample it pulls in has sustain gain 1.
         // Every other clip takes the original loop below, unchanged.
-        if (!mapped && hasAdsr && clip.adsr.sustain >= 1.0f && !hasVol && !hasPan) {
+        if (!mapped && !retained && hasAdsr && clip.adsr.sustain >= 1.0f && !hasVol && !hasPan) {
             int32_t head = 0, tail = segLen;
             if (clip.adsr.attack > 0.0) {
                 const double n = startSamples + clip.adsr.attack * spb + 1.0 - ovStart; // j < n
@@ -317,12 +338,21 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
                 dst[(dstOff + j) * 2] += l * g;
                 dst[(dstOff + j) * 2 + 1] += r * g;
             }
-            for (int32_t j = head; j < tail; ++j) {
-                const int64_t ci = reverseRead ? wc.frames - 1 - (cacheBase + j) : cacheBase + j;
-                if (ci < 0 || ci >= wc.frames) continue;
-                const float l = csamp[ci * 2], r = csamp[ci * 2 + 1];
-                dst[(dstOff + j) * 2] += l * g;
-                dst[(dstOff + j) * 2 + 1] += r * g;
+            const int32_t bodyEnd = static_cast<int32_t>(std::min<int64_t>(tail, wc.frames - cacheBase));
+            if (head < bodyEnd) {
+                // The overlap starts at or after startF. Clamp the other end once
+                // so the unity-sustain body needs no per-frame cache bounds checks.
+                const auto mixBody = [&]<int stride>(const float* source) {
+                    float* output = dst + (dstOff + head) * 2;
+                    for (int32_t j = 0; j < bodyEnd - head; ++j) {
+                        output[j * 2] += source[j * stride] * g;
+                        output[j * 2 + 1] += source[j * stride + 1] * g;
+                    }
+                };
+                const int64_t first = cacheBase + head;
+                if (reverseRead) mixBody.template operator()<-2>(csamp + (wc.frames - 1 - first) * 2);
+                else
+                    mixBody.template operator()<2>(csamp + first * 2);
             }
             for (int32_t j = tail; j < segLen; ++j) {
                 const int64_t ci = reverseRead ? wc.frames - 1 - (cacheBase + j) : cacheBase + j;
@@ -358,7 +388,9 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
     const double ratio = sb.sourceSampleRate / sr * clip.pitchRatio();
     const int64_t len = clip.effectiveLength();
     const double clipDeviceLen = static_cast<double>(len) / ratio;
-    if constexpr (mapped) lenBeats = clock.beatAtSamples(startSamples + clipDeviceLen) - clip.startBeat;
+    if constexpr (retained) lenBeats = retainedLocalBeat((startSamples + clipDeviceLen) / sr);
+    else if constexpr (mapped)
+        lenBeats = clock.beatAtSamples(startSamples + clipDeviceLen) - clip.startBeat;
     else
         lenBeats = clipDeviceLen / spb;
 
@@ -423,12 +455,20 @@ void EngineRuntime::fillFrozen(Track& t, float* dst, int32_t frames, double bloc
     const double elapsed = transport_.playheadSamples();
     const double origin = timing && timing->map ? timing->map->secondsAt(timing->startBeat) * timing->sampleRate : 0.0;
     const bool sameMap = timing && timing->map && timing->map.get() == transport_.tempoMap();
+    const bool retained = timing && timing->playbackBpm > 0.0;
+    const bool sameRetainedMap = retained && timing->map && timing->map == timing->playbackMap;
+    const double sr = transport_.sampleRate();
     for (int32_t i = 0; i < frames; ++i) {
-        const double beat = !sameMap && mappedClock ? transport_.beatAtSamples(elapsed + i) : (blockStart + i) / spb;
-        const double srcF = timing && timing->map
-                                ? sameMap ? (elapsed + i) * timing->sampleRate / transport_.sampleRate() - origin
-                                          : timing->map->secondsAt(beat) * timing->sampleRate - origin
-                                : (beat - (timing ? timing->startBeat : 0.0)) * t.frozenSpb;
+        const double seconds = ((mappedClock ? elapsed : blockStart) + i) / sr;
+        const double beat = retained && !sameRetainedMap ? timing->playbackMap ? timing->playbackMap->beatAt(seconds)
+                                                                               : seconds * timing->playbackBpm / 60.0
+                            : !sameMap && mappedClock    ? transport_.beatAtSamples(elapsed + i)
+                                                         : (blockStart + i) / spb;
+        const double srcF = timing && timing->map ? sameRetainedMap ? seconds * timing->sampleRate - origin
+                                                    : sameMap && !retained
+                                                        ? (elapsed + i) * timing->sampleRate / sr - origin
+                                                        : timing->map->secondsAt(beat) * timing->sampleRate - origin
+                                                  : (beat - (timing ? timing->startBeat : 0.0)) * t.frozenSpb;
         const int64_t i0 = static_cast<int64_t>(srcF);
         if (srcF < 0.0 || i0 >= n) {
             dst[i * 2] = 0.0f;

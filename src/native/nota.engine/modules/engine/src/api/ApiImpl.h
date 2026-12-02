@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/EngineRuntime.h"
+#include "core/TempoMap.h"
 #include "model/Track.h"
 #include "nota/devices/racks/RackCore.h"
 #include "nota/dsp/Device.h"
@@ -42,6 +43,70 @@ struct EngineApiAccess {
             return sessionSceneOfClip(clipIndex) >= 0 && scene < t->sessionSlots.size() &&
                    t->sessionSlots[scene].hasClip;
         }
+        return false;
+    }
+
+    static int32_t retainedAudioTiming(const EngineRuntime& rt, int32_t trackId, int32_t clipIndex,
+        engine::RetainedAudioTimingInfo& out, engine::AutomationPointData* points, int32_t cap) {
+        if (cap < 0) return -1;
+        const auto track = rt.findTrackAuthoring(trackId);
+        const auto* clip = track && clipIndex >= 0 ? audioClipRef(*track, clipIndex) : nullptr;
+        if (!clip || !clip->retainedTiming) return -1;
+        const auto& timing = *clip->retainedTiming;
+        out = {timing.originalStartBeat, timing.flatBpm, timing.startSeconds, timing.endSeconds};
+        if (!timing.map) return 0;
+        int32_t n = 0;
+        auto append = [&](double beat, double bpm, float curve) {
+            if (points && n < cap) points[n] = {beat, static_cast<float>(bpm), curve};
+            ++n;
+        };
+        for (const auto& point : timing.map->points) {
+            if (point.incomingBpm != point.bpm) append(point.beat, point.incomingBpm, 0.0f);
+            append(point.beat, point.bpm, point.curve);
+        }
+        return points ? std::min(n, cap) : n;
+    }
+
+    static bool restoreRetainedAudioTiming(EngineRuntime& rt, int32_t trackId, int32_t clipIndex,
+        const engine::RetainedAudioTimingInfo& timing, const engine::AutomationPointData* points, int32_t count) {
+        const auto track = rt.findTrackAuthoring(trackId);
+        const auto* clip = track && clipIndex >= 0 ? audioClipRef(*track, clipIndex) : nullptr;
+        if (!clip || !std::isfinite(timing.originalStartBeat) || timing.originalStartBeat < 0 ||
+            timing.originalStartBeat > 1e8 || !(timing.flatBpm >= 1 && timing.flatBpm <= 999) ||
+            !std::isfinite(timing.startSeconds) || timing.startSeconds < 0 || !std::isfinite(timing.endSeconds) ||
+            timing.endSeconds <= timing.startSeconds || count < 0 ||
+            count > 2 * static_cast<int32_t>(TempoMap::kMaxPoints) || (count > 0 && !points))
+            return false;
+        std::shared_ptr<const TempoMap> map;
+        if (count > 0) {
+            std::vector<AutomationPoint> lane;
+            lane.reserve(static_cast<size_t>(count));
+            for (int32_t i = 0; i < count; ++i) {
+                const auto& p = points[i];
+                if (!std::isfinite(p.beat) || p.beat < 0 || (i && p.beat < points[i - 1].beat) ||
+                    !(p.value >= TempoMap::kMinBpm && p.value <= TempoMap::kMaxBpm) || !(p.curve >= -1 && p.curve <= 1))
+                    return false;
+                lane.push_back({p.beat, p.value, p.curve});
+            }
+            map = TempoMap::fromLane(lane);
+            if (!map) return false;
+        }
+        const double startBeat = rt.secondsToBeat(timing.startSeconds), endBeat = rt.secondsToBeat(timing.endSeconds);
+        if (!std::isfinite(startBeat) || !std::isfinite(endBeat) || endBeat <= startBeat || endBeat > 1e8) return false;
+        auto next = rt.cloneTrack(*track);
+        auto& restored = *audioClipWrite(*next, clipIndex);
+        restored.retainedStartBeat = restored.startBeat = startBeat;
+        restored.retainedTiming = restored.captureTiming(
+            std::move(map), timing.originalStartBeat, timing.flatBpm, timing.startSeconds, timing.endSeconds);
+        auto graph = std::make_shared<Graph>(*rt.authoring_);
+        for (size_t i = 0; i < graph->tracks.size(); ++i)
+            if (graph->tracks[i]->id() == trackId) {
+                graph->tracks[i] = std::move(next);
+                graph->routingPlan.reset();
+                rt.hasRetainedAudioTiming_ = true;
+                rt.publishRaw(std::move(graph));
+                return true;
+            }
         return false;
     }
 
