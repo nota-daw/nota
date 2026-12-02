@@ -279,7 +279,10 @@ internal static class FilterAxis
         foreach (var f in new[] { lo, 50, 100, 200, 500, 1000, 2000, 5000, 10000, hi })
         {
             if (f < lo * 0.999 || f > hi * 1.001 || (f != lo && f < lo * 1.6) || (f != hi && f > hi / 1.6)) continue;
-            var t = NotaGraph.AxisText(NotaNum.Hz(f));
+            string lbl = f >= 999.5 && Math.Abs(f / 1000.0 - Math.Round(f / 1000.0)) < 0.025
+                ? NotaNum.Str(Math.Round(f / 1000.0), "0") + NotaNum.Thin + "k"
+                : NotaNum.Hz(f);
+            var t = NotaGraph.AxisText(lbl);
             double x = xOf(f), tx = Math.Clamp(x - t.Width / 2, 0, w - t.Width);
             var box = new Rect(tx - 2, r.Bottom + 1, t.Width + 4, H - 1);
             if (tx <= lastRight + 3 || taken.Exists(q => q.Intersects(box))) continue;

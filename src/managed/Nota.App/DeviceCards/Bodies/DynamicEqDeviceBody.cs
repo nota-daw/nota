@@ -94,16 +94,14 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
         int Src() => engine.DeviceSidechainSource(track, di);
         void ShowKeyMenu(Control at) => EqActions.ShowSidechainMenu(at, engine, track, di, () => { ctx.NotifyChanged(); RefreshAll(); });
 
-        void OpenNote(int b, Control anchor, bool atPointer)
-            => EqBodyChrome.OpenNoteFlyout(engine, track, di, b, TypeOf(b), anchor, atPointer, RefreshAll);
-        if (textOk) curve.NoteRequested += b => OpenNote(b, curve, atPointer: true);
+        string LabelOf(int b) => engine.EqBandText(track, di, b, 0);
+        void SetLabel(int b, string label) { engine.EqSetBandText(track, di, b, label, ""); RefreshAll(); }
 
         dock = new EqBottomDock(
             engine, track, di,
             () => Sel(), b => curve.IsMultiSelected(b), (b, multi) => curve.SelectBandWithModifier(b, multi),
             b => DynEq.P(b, DynEq.On), b => DynEq.P(b, DynEq.TypeF), b => DynEq.P(b, DynEq.FreqF),
-            b => DynEq.P(b, DynEq.GainF), b => DynEq.P(b, DynEq.QF),
-            b => DynEq.SlopeBase + b, b => DynEq.ChannelBase + b, DynEq.SoloP,
+            b => DynEq.ChannelBase + b, DynEq.SoloP,
             () => DynMaster(),
             b =>
             {
@@ -111,15 +109,8 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 return IsDyn(b) && r > 0.05 ? (float)Math.Clamp(Math.Abs(curve.Gr(b)) / r, 0, 1) : 0f;
             },
             b => DirInk(b),
-            textOk, b => engine.EqBandText(track, di, b, 1), (b, anchor) => OpenNote(b, anchor, atPointer: false), RefreshAll,
-            onTypeApplied: (b, ty) =>
-            {
-                if (!DynEq.HasGain(ty) && ModeOf(b) != DynEq.Static) DynamicEqCurve.SetMode(engine, track, di, b, DynEq.Static);
-                SetP(DynEq.P(b, DynEq.TypeF), ty);
-            });
-
-        curve.DefaultTip = Loc.T("device.dynamic_eq.drag_a_node_frequency_and") + Loc.T("device.dynamic_eq.double_click_empty_space_a");
-        ToolTip.SetTip(curve, curve.DefaultTip);
+            textOk, LabelOf, SetLabel, () => { curve.Focusable = true; curve.Focus(); }, RefreshAll);
+        if (textOk) curve.LabelFocusRequested += _ => dock.FocusLabel();
 
         var (anaBar, anaSync) = EqBodyChrome.BuildTopOverlayBar(
             engine, track, di, curve, r => { if (r != curve.Reserved) { curve.Reserved = r; curve.InvalidateVisual(); } },
@@ -135,6 +126,11 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
         dynSw.Margin = new Thickness(5, 3);
         Learn(dynSw, DynEq.DynamicsP);
         ToolTip.SetTip(dynSw, Loc.T("device.dynamic_eq.dynamic_off_parks_every_band"));
+        dynSw.LayoutUpdated += (_, _) =>
+        {
+            double r = dynSw.Bounds.Width > 0 ? dynSw.Margin.Right + dynSw.Bounds.Width + 6 : 0;
+            if (Math.Abs(r - curve.TopRightReserved) > 0.5) { curve.TopRightReserved = r; curve.InvalidateVisual(); }
+        };
         readouts.Add(dynSync);
 
         Control GraphPanel() => new RuleSection
@@ -181,7 +177,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 bool on = BandOn(b);
                 badge.Background = on ? AccentBright : NotaPalette.TextAxis;
                 badgeTxt.Foreground = on ? OnAccent : TextTertiary;
-                name.Text = EqMath.TypeName(TypeOf(b));
+                name.Text = Loc.F("device.eq.band_heading", b + 1);
                 name.Foreground = on ? TextPrimary : TextTertiary;
             });
             var head = new DockPanel { Height = 20, Margin = new Thickness(8, 0), Children = { Docked(onSw, Dock.Right), badge, name } };
@@ -221,6 +217,21 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                         liveLabel: () => TypeOf(b) is DynEq.LowCut or DynEq.HighCut ? NotaText.Label(Loc.T("device.eq.reso")) : "Q", inactive: () => !EqMath.HasQ(TypeOf(b))), 2),
                 },
             };
+
+            // Per-band Shape + Slope dropdowns directly under Freq / Gain / Q
+            var (typeSlopeRow, typeSlopeSync) = EqBodyChrome.BuildTypeAndSlopeRow(
+                () => TypeOf(b),
+                () => Math.Clamp((int)Math.Round(P(DynEq.SlopeBase + b)), 0, EqMath.SlopeOrder.Length - 1),
+                () => BandOn(b),
+                ty =>
+                {
+                    if (!DynEq.HasGain(ty) && ModeOf(b) != DynEq.Static) DynamicEqCurve.SetMode(engine, track, di, b, DynEq.Static);
+                    SetP(DynEq.P(b, DynEq.TypeF), ty);
+                    RefreshAll();
+                },
+                s => { SetP(DynEq.SlopeBase + b, s); RefreshAll(); });
+            Learn(typeSlopeRow, DynEq.P(b, DynEq.TypeF));
+            bandReadouts.Add(typeSlopeSync);
 
             // Dynamics mode + Auto Thresh pill
             var modeSeg = Segments(DynEq.ModeNames, () => ModeOf(b), i =>
@@ -342,14 +353,14 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 var atkRow = DynSlider(Loc.T("common.attack"), pAtk, () => DynEq.Ms(B(b, DynEq.AtkF)), Loc.T("device.dynamic_eq.attack_how_fast_the_band"));
                 var relRow = DynSlider(Loc.T("common.release"), pRel, () => DynEq.Ms(B(b, DynEq.RelF)), Loc.T("device.dynamic_eq.release_how_fast_it_returns"));
                 var kneeRow = DynSlider(Loc.T("device.dynamic_eq.knee"), pKnee, () => NotaNum.F($"{P(pKnee):0}\u2009dB"), Loc.T("device.dynamic_eq.knee_tip"));
-                var phSeg = Segments(new[] { Loc.T("device.eq.phase.zero"), Loc.T("device.eq.phase.natural") }, PhaseOf,
-                    i => { SetP(DynEq.PhaseModeP, i); RefreshAll(); }, out var phSync, padX: 4);
+                var (phBtn, phSync) = EqBodyChrome.BuildDropdown(new[] { Loc.T("device.eq.phase.zero"), Loc.T("device.eq.phase.natural") }, PhaseOf,
+                    i => { SetP(DynEq.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"), height: 18);
                 var lookSw = Switch(Loc.T("device.dynamic_eq.lookahead"), LookaheadOn,
                     () => { SetP(DynEq.LookaheadP, LookaheadOn() ? 0 : 1); RefreshAll(); }, out var lookSync);
                 ToolTip.SetTip(lookSw, Loc.T("device.dynamic_eq.lookahead_tip"));
                 bandReadouts.Add(() => { phSync(); lookSync(); });
                 var keyRow = new DockPanel { Children = { Docked(Caps(Loc.T("device.dynamic_eq.key")), Dock.Left), new Border { HorizontalAlignment = HorizontalAlignment.Right, Child = KeySegControl() } } };
-                var engRow = new DockPanel { Children = { Docked(lookSw, Dock.Right), phSeg } };
+                var engRow = new DockPanel { Children = { Docked(lookSw, Dock.Right), new Border { Margin = new Thickness(0, 0, 6, 0), Child = phBtn } } };
                 return new StackPanel { Spacing = 5, Children = { atkRow, relRow, kneeRow, keyRow, engRow } };
             }
 
@@ -426,34 +437,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
             Control panelBody;
             if (showFullInline)
             {
-                var xlStack = new StackPanel { Spacing = 5, Margin = new Thickness(8, 5, 8, 5), Children = { knobs, modeRow, threshRow, rangeRow, timingSlot } };
-                if (textOk)
-                {
-                    string LabelOf(int k) => engine.EqBandText(track, di, k, 0);
-                    string NoteOf(int k) => engine.EqBandText(track, di, k, 1);
-                    void SetText(int k, string lb, string nt) { engine.EqSetBandText(track, di, k, lb, nt); RefreshAll(); }
-                    var labBox = new TextBox
-                    {
-                        Text = LabelOf(b), MaxLength = 24, AcceptsReturn = true, FontSize = 9, MinHeight = 18, Height = 18,
-                        Padding = new Thickness(4, 1), VerticalContentAlignment = VerticalAlignment.Center, PlaceholderText = Loc.T("device.eq.name_this_band"),
-                    };
-                    EqBodyChrome.FlattenLabel(labBox);
-                    labBox.LostFocus += (_, _) => { if ((labBox.Text ?? "") != LabelOf(b)) SetText(b, labBox.Text ?? "", NoteOf(b)); };
-                    var noteBox = new TextBox
-                    {
-                        Text = NoteOf(b), MaxLength = 2000, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-                        FontSize = 9, Height = 36, Padding = new Thickness(4, 2),
-                        PlaceholderText = Loc.T("device.eq.what_this_band_is_for"),
-                    };
-                    noteBox.LostFocus += (_, _) => { if ((noteBox.Text ?? "") != NoteOf(b)) SetText(b, LabelOf(b), noteBox.Text ?? ""); };
-                    bandReadouts.Add(() =>
-                    {
-                        if (!labBox.IsFocused && (labBox.Text ?? "") != LabelOf(b)) labBox.Text = LabelOf(b);
-                        if (!noteBox.IsFocused && (noteBox.Text ?? "") != NoteOf(b)) noteBox.Text = NoteOf(b);
-                    });
-                    xlStack.Children.Add(new DockPanel { Children = { Docked(new Border { Width = 42, Child = Caps(Loc.T("device.eq.label_watermark")) }, Dock.Left), labBox } });
-                    xlStack.Children.Add(noteBox);
-                }
+                var xlStack = new StackPanel { Spacing = 5, Margin = new Thickness(8, 5, 8, 5), Children = { knobs, typeSlopeRow, modeRow, threshRow, rangeRow, timingSlot } };
 
                 // Inline Sidechain Key track selector + live telemetry readout
                 var scBtn = EqActions.BuildSidechainDropdown(engine, track, di, () => { ctx.NotifyChanged(); RefreshAll(); }, out var scSync);
@@ -478,11 +462,11 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
             {
                 var body = new Grid
                 {
-                    RowDefinitions = new RowDefinitions("Auto,*,Auto,*,Auto,2,Auto,*,Auto,*,Auto"),
+                    RowDefinitions = new RowDefinitions("Auto,*,Auto,*,Auto,*,Auto,*,Auto,*,Auto,*,Auto"),
                     Margin = new Thickness(8, 5, 8, 5),
                 };
                 void Row(Control c, int r) { Grid.SetRow(c, r); body.Children.Add(c); }
-                Row(knobs, 0); Row(modeRow, 2); Row(threshRow, 4); Row(rangeRow, 6); Row(timingSlot, 8); Row(outRow, 10);
+                Row(knobs, 0); Row(typeSlopeRow, 2); Row(modeRow, 4); Row(threshRow, 6); Row(rangeRow, 8); Row(timingSlot, 10); Row(outRow, 12);
                 panelBody = body;
             }
 
@@ -493,7 +477,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
 
         Control LargeBody()
         {
-            var right = new RuleSection { Width = showFullInline ? 228 : 186, Child = bandHost };
+            var right = new RuleSection { Width = showFullInline ? 228 : 198, Child = bandHost };
             DockPanel.SetDock(right, Dock.Right);
             bandHost.Content = BandPanel(Sel());
             curve.SelectionChanged += () => { bandHost.Content = BandPanel(Sel()); RefreshAll(); };

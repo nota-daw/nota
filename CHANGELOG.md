@@ -24,23 +24,25 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 - **EQ-8 & Dynamic EQ-8 Pro Redesign (#1151)**. Overhauled both **Nota EQ-8** and **Nota
-  Dynamic EQ-8** with an Ableton EQ Eight-style 2-row bottom dock (8 band slots plus
-  10 vector filter-shape buttons, Slope `6..96 dB/oct + Brickwall`, `St/M/S/L/R` channel,
-  Solo audition headphones button, `SC` external key picker, and Band Notes), shared
-  analog-matched Vicanek DSP eliminating Nyquist frequency cramping (`Zero Latency`),
-  `2×` `Natural Phase` oversampling, `Linear Phase` UPOLS FIR (`Low/Med/High/Max` with
-  PDC on EQ-8), `10` shapes (`Low cut`, `Low shelf`, `Bell`, `Notch`, `High shelf`,
-  `High cut`, `Band pass`, `Tilt shelf`, `Flat tilt`, `All pass`), extended `±30 dB` gain
-  and `0.025..40` Q ranges, `Adaptive Q`, `Warm` subtle harmonic saturation with DC block,
-  perceptual `Auto Gain`, `Spectrum Grab`, `Piano Ruler` with semitone snapping, selectable
-  `±3..±30 dB` graph scaling, `4.5 dB/oct` analyzer tilt, `Slow/Med/Fast` analyzer speed &
-  freeze, external `Sidechain Collision` highlighting, `EQ Match` (`EQ-8`, multi-frame
-  capture, cross-track reference bank, `Pink −4.5 dB` target, `0–200 %` `Amount`,
-  `Balanced/Adaptive` fit, dashed ref overlay curve), `Auto Threshold`, adjustable `Knee`,
-  `Range` graph handle, `3 ms Lookahead` PDC, and user-preset `Labels & Notes`
-  (`Dynamic EQ-8`), responsive `XL`/`Pop-out` right inspector panels, `Split mid / side` &
-  `Split L / R` actions, graph gesture rows in **Settings → Shortcuts**, `set_dynamic_eq`
-  MCP tool, and Rack chain sidechain reset fix.
+  Dynamic EQ-8** with a 2-row bottom band dock (8 separated band cards with channel
+  color coding, `Stereo / Mid / Side / Left / Right` dropdown, inline Band Label input,
+  and bottom-right `Listen` solo button) plus per-band `Type` (10 shapes with icons +
+  labels) and `Slope` (`6..96 dB/oct + 24th-order Brickwall` on cuts, `6..48 dB/oct` on
+  shelves/bells) dropdowns on the right panel, hover-only graph frequency/gain readout,
+  cursor-locked vertical knob dragging, and a `Phase` mode dropdown (`Zero latency /
+  Natural phase / Linear phase`). Added shared analog-matched Vicanek DSP eliminating
+  Nyquist cramping, `2×` `Natural Phase` oversampling, `Linear Phase` UPOLS FIR
+  (`Low/Med/High/Max` with PDC on EQ-8), extended `±30 dB` gain and `0.025..40` Q ranges,
+  `Adaptive Q`, `Warm` subtle harmonic saturation with DC block, perceptual `Auto Gain`,
+  `Spectrum Grab`, `Piano Ruler` with semitone snapping, selectable `±3..±30 dB` graph
+  scaling, `8192/16384`-pt `1/8`-oct FFT analyzer with `4.5 dB/oct` tilt, `Slow/Med/Fast`
+  speed & freeze, external `Sidechain Collision` highlighting, `EQ Match` (`EQ-8`,
+  multi-frame capture, cross-track reference bank, `Pink −4.5 dB` target, `0–200 %`
+  `Amount`, `Balanced/Adaptive` fit, dashed ref overlay curve), `Auto Threshold`,
+  adjustable `Knee`, `Range` graph handle, `3 ms Lookahead` PDC, UTF-8 `Labels` persisted in
+  projects & user presets (`Dynamic EQ-8`), responsive `XL`/`Pop-out` right inspector
+  panels, `Split mid / side` & `Split L / R` actions, graph gesture rows in **Settings →
+  Shortcuts**, `set_dynamic_eq` MCP tool, and Rack chain sidechain reset fix.
 - **Time Signature Track (#588)**: Add, move, edit, or delete meter markers by bar below Sections.
   Double-click empty space on the lane to open the marker editor at the nearest bar.
   Show or hide the lane beside Assistant. Transport, Arrangement, Piano Roll, and the default

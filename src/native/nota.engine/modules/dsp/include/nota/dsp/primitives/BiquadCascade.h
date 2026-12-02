@@ -47,7 +47,7 @@ enum class BiquadChannel : uint8_t { Stereo = 0, Left = 1, Right = 2, Mid = 3, S
 
 class NOTA_DSP_API BiquadCascade {
   public:
-    static constexpr int32_t kMaxSections = 8;
+    static constexpr int32_t kMaxSections = 12;
     static constexpr int32_t kBlock = 64;
 
     BiquadCascade() = default;

@@ -114,6 +114,7 @@ public sealed class Knob : Control
     private double _value;
     private bool _drag;
     private double _lastY;
+    private PlatformPointerLock? _pointerLock;
 
     public event Action<double>? ValueChanged;
     public event Action? GestureBegin;
@@ -187,6 +188,8 @@ public sealed class Knob : Control
         }
         _drag = true;
         _lastY = e.GetPosition(this).Y;
+        _pointerLock?.Dispose();
+        _pointerLock = PlatformPointerLock.TryStart(this);
         e.Pointer.Capture(this);
         GestureBegin?.Invoke();
         e.Handled = true;
@@ -195,10 +198,18 @@ public sealed class Knob : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         if (!_drag) return;
-        double y = e.GetPosition(this).Y;
-        double dy = _lastY - y;                       // up = increase
-        _lastY = y;
-        if (dy == 0) return;
+        double dy;
+        if (_pointerLock is { } lk)
+        {
+            if (!lk.ConsumeDeltaY(out dy)) return;
+        }
+        else
+        {
+            double y = e.GetPosition(this).Y;
+            dy = _lastY - y;                       // up = increase
+            _lastY = y;
+            if (dy == 0) return;
+        }
         // Fine adjust: hold Ctrl (Windows/Linux), ⌘ or Shift — 10× finer (macOS turns
         // Ctrl+click into a right-click, so Cmd/Shift cover it there).
         bool fine = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0;
@@ -212,6 +223,8 @@ public sealed class Knob : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        _pointerLock?.Dispose();
+        _pointerLock = null;
         if (_drag) GestureEnd?.Invoke();
         _drag = false;
         e.Pointer.Capture(null);
@@ -220,9 +233,18 @@ public sealed class Knob : Control
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
+        _pointerLock?.Dispose();
+        _pointerLock = null;
         // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
         if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
         base.OnPointerCaptureLost(e);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _pointerLock?.Dispose();
+        _pointerLock = null;
+        base.OnDetachedFromVisualTree(e);
     }
 
     // Under the pointer the knob is live: its arc takes the accent (120ms is the button

@@ -19,17 +19,22 @@ namespace Nota.App;
 /// for Nota EQ-8 and Nota Dynamic EQ-8 (mirrors native EqFilterBank.h/.cpp).</summary>
 internal static class EqMath
 {
-    public const int Bands = 8;
+    public const int Bands = 8, MaxSections = 12;
     public const int LowCut = 0, LowShelf = 1, Bell = 2, Notch = 3, HighShelf = 4, HighCut = 5,
         BandPass = 6, TiltShelf = 7, FlatTilt = 8, AllPass = 9, NumTypes = 10;
     public const int St = 0, Mid = 1, Side = 2, Left = 3, Right = 4, NumChannels = 5;
     public const int AnaPre = 0, AnaPost = 1, AnaOff = 2;
     public const double Fmin = 20.0, Fmax = 20000.0;
 
-    // UI display order for Slope (maps legacy 0=12, 1=24, 2=48 + extended 3=6, 4=18, 5=36, 6=72, 7=96, 8=Brick).
+    // UI display order for Slope (maps legacy 0=12, 1=24, 2=48 + extended 3=6, 4=18, 5=36, 6=72, 7=96, 8=Brickwall).
     public static readonly int[] SlopeOrder = { 3, 0, 4, 1, 5, 2, 6, 7, 8 };
+    public static readonly int[] ShelfBellSlopes = { 3, 0, 4, 1, 5, 2 };
     public static readonly double[] GraphRanges = { 3.0, 6.0, 12.0, 18.0, 30.0 };
     public static readonly double[] TiltDbPerOct = { 0.0, 1.5, 3.0, 4.5, 6.0 };
+
+    public static int[] SlopesForType(int type) => type is LowCut or HighCut
+        ? SlopeOrder
+        : HasSlope(type) ? ShelfBellSlopes : Array.Empty<int>();
 
     public static string TypeName(int type) => Math.Clamp(type, 0, NumTypes - 1) switch
     {
@@ -54,23 +59,9 @@ internal static class EqMath
         _ => Loc.T("device.eq.ch.stereo"),
     };
 
-    public static string ChannelSeg(int ch) => Math.Clamp(ch, 0, NumChannels - 1) switch
-    {
-        Mid => Loc.T("device.eq.ch.mid"),
-        Side => Loc.T("device.eq.ch.side"),
-        Left => Loc.T("device.eq.ch_short.l"),
-        Right => Loc.T("device.eq.ch_short.r"),
-        _ => Loc.T("device.eq.ch_short.st"),
-    };
+    public static string ChannelSeg(int ch) => ChannelName(ch);
 
-    public static string ChannelBadge(int ch) => Math.Clamp(ch, 0, NumChannels - 1) switch
-    {
-        Mid => "M",
-        Side => "S",
-        Left => Loc.T("device.eq.ch_short.l"),
-        Right => Loc.T("device.eq.ch_short.r"),
-        _ => "",
-    };
+    public static string ChannelBadge(int ch) => ch == St ? "" : ChannelName(ch);
 
     public static string[] AnalyzerSegments() => new[]
     {
@@ -95,7 +86,8 @@ internal static class EqMath
         5 => 36,
         2 => 48,
         6 => 72,
-        7 or 8 => 96,
+        7 => 96,
+        8 => 144,
         _ => 12,
     };
 
@@ -110,15 +102,23 @@ internal static class EqMath
     public static double NToGain(double n, double rangeDb) => Math.Clamp((0.5 - n) / 0.45 * rangeDb, -30, 30);
 
     public static string Hz(double f) => f < 1000 ? NotaNum.F($"{f:0}\u2009Hz") : NotaNum.F($"{f / 1000:0.00}\u2009kHz");
-    public static string HzShort(double f) => f < 1000 ? NotaNum.F($"{f:0}") : f < 10000 ? NotaNum.F($"{f / 1000:0.0}k") : NotaNum.F($"{f / 1000:0}k");
+    public static string HzShort(double f)
+    {
+        if (f < 999.5) return NotaNum.F($"{f:0}");
+        double k = f / 1000.0;
+        if (k >= 9.95 || Math.Abs(k - Math.Round(k)) < 0.025) return NotaNum.F($"{Math.Round(k):0}k");
+        return NotaNum.F($"{k:0.0}k");
+    }
     public static string Db(double g) => NotaNum.F($"{g:+0.0;\u22120.0;0.0}");
     public static string Ms(double v) => v < 10 ? NotaNum.F($"{v:0.0}\u2009ms") : NotaNum.F($"{v:0}\u2009ms");
 
     private static readonly DashStyle LrDash = new(new[] { 2.0, 1.5 }, 0);
     public static IBrush? ChannelInk(int ch, bool bright = false) => ch switch
     {
-        Mid or Left or Right => bright ? NotaPalette.VizInk : NotaPalette.TextSecondary,
-        Side => NotaPalette.TextTertiary,
+        Mid => bright ? NotaPalette.TealBright : NotaPalette.Teal,
+        Side => NotaPalette.Steel,
+        Left => NotaPalette.Sage,
+        Right => bright ? NotaPalette.RoseBright : NotaPalette.Rose,
         _ => null,
     };
     public static DashStyle? ChannelDash(int ch) => ch is Left or Right ? LrDash : null;
@@ -290,7 +290,8 @@ internal static class EqMath
         5 => 6,
         2 => 8,
         6 => 12,
-        7 or 8 => 16,
+        7 => 16,
+        8 => 24,
         _ => 2,
     };
 
@@ -317,13 +318,16 @@ internal static class EqMath
         {
             bool hp = type == LowCut;
             int order = SlopeToOrder(slope);
-            Span<double> bq = stackalloc double[8];
+            Span<double> bq = stackalloc double[MaxSections];
             int pairs = ButterworthQs(order, bq, out bool hasFirst), idx = 0;
             if (hasFirst) into[idx++] = hp ? FirstOrderHP(safeSr, safeF0) : FirstOrderLP(safeSr, safeF0);
             double res = safeQ / 0.70710678;
-            for (int k = 0; k < pairs && idx < 8; k++)
+            bool brick = slope == 8;
+            for (int k = 0; k < pairs && idx < MaxSections; k++)
             {
-                double qk = k == pairs - 1 ? Math.Clamp(bq[k] * res * (slope == 8 ? 1.18 : 1.0), 0.025, 40) : bq[k];
+                double qk = k == pairs - 1
+                    ? Math.Clamp(bq[k] * res * (brick ? 1.25 : 1.0), 0.025, 40)
+                    : brick && k == pairs - 2 ? Math.Clamp(bq[k] * 1.15, 0.025, 40) : bq[k];
                 into[idx++] = hp ? VicanekHP(safeSr, safeF0, qk) : VicanekLP(safeSr, safeF0, qk);
             }
             return idx;
@@ -342,7 +346,7 @@ internal static class EqMath
                 }
                 return 1;
             }
-            Span<double> bq = stackalloc double[8];
+            Span<double> bq = stackalloc double[MaxSections];
             int pairs = Math.Max(1, ButterworthQs(order, bq, out bool hasFirst)), idx = 0;
             double gPer = gDb / (pairs + (hasFirst ? 1 : 0)), res = Math.Clamp(safeQ, 0.1, 20) / 0.70710678;
             if (hasFirst)
@@ -351,7 +355,7 @@ internal static class EqMath
                 if (type != LowShelf) { double m = Math.Pow(10, type == TiltShelf ? gPer / 40 : gPer / 20); c = new(c.B0 * m, c.B1 * m, 0, c.A1, 0); }
                 into[idx++] = c;
             }
-            for (int k = 0; k < pairs && idx < 8; k++)
+            for (int k = 0; k < pairs && idx < MaxSections; k++)
             {
                 double qk = pairs == 1 ? safeQ : Math.Clamp(bq[k] * (k == pairs - 1 ? res : 1.0), 0.1, 20);
                 into[idx++] = type == LowShelf ? VicanekLS(safeSr, safeF0, gPer, qk)
@@ -416,6 +420,26 @@ internal static class EqMath
         double m2 = 1;
         for (int s = 0; s < n; s++) m2 *= MagSq(secs[s], w);
         return 10 * Math.Log10(Math.Max(m2, 1e-24));
+    }
+
+    public static double LinearPhaseBrickwallDb(bool isLowCut, double fc, double sr, double freqHz)
+    {
+        double binStep = sr / 2048.0;
+        double trans = Math.Max(binStep * 1.5, fc * 0.015);
+        double h;
+        if (isLowCut)
+        {
+            if (freqHz <= fc - trans) h = 0.0;
+            else if (freqHz >= fc + trans) h = 1.0;
+            else h = 0.5 - 0.5 * Math.Cos(Math.PI * (freqHz - (fc - trans)) / (2.0 * trans));
+        }
+        else
+        {
+            if (freqHz >= fc + trans) h = 0.0;
+            else if (freqHz <= fc - trans) h = 1.0;
+            else h = 0.5 + 0.5 * Math.Cos(Math.PI * (freqHz - (fc - trans)) / (2.0 * trans));
+        }
+        return 20.0 * Math.Log10(Math.Max(h, 1e-12));
     }
 
     public static ValueField[] BandFields(IAudioEngine e, int track, int device, int band, int freqP, int gainP, int qP,
@@ -683,6 +707,53 @@ internal static class EqGraphOverlay
         return (true, hz, bestVal);
     }
 
+    private static readonly IPen[] ChannelCurvePens =
+    {
+        new Pen(NotaPalette.AccentBright, NotaGraph.PrimaryWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round),
+        new Pen(NotaPalette.TealBright, NotaGraph.SecondaryWidth, lineJoin: PenLineJoin.Round),
+        new Pen(NotaPalette.Steel, NotaGraph.SecondaryWidth, lineJoin: PenLineJoin.Round),
+        new Pen(NotaPalette.Sage, NotaGraph.SecondaryWidth, lineJoin: PenLineJoin.Round) { DashStyle = new DashStyle(new[] { 3.0, 2.0 }, 0) },
+        new Pen(NotaPalette.RoseBright, NotaGraph.SecondaryWidth, lineJoin: PenLineJoin.Round) { DashStyle = new DashStyle(new[] { 3.0, 2.0 }, 0) },
+    };
+
+    public static IPen ChannelCurvePen(int ch) => ChannelCurvePens[Math.Clamp(ch, 0, ChannelCurvePens.Length - 1)];
+
+    public static void DrawChannelLegend(
+        DrawingContext ctx,
+        double right,
+        bool hasStereo,
+        bool hasMid,
+        bool hasSide,
+        bool hasLeft,
+        bool hasRight,
+        bool hasMatch = false)
+    {
+        var items = new List<(string Label, IBrush Ink, NotaGraph.Mark Mark)>();
+        if (hasMid || hasSide || hasLeft || hasRight)
+        {
+            if (hasStereo) items.Add((EqMath.ChannelName(EqMath.St), NotaPalette.AccentBright, NotaGraph.Mark.Line));
+            if (hasMid) items.Add((EqMath.ChannelName(EqMath.Mid), NotaPalette.TealBright, NotaGraph.Mark.Line));
+            if (hasSide) items.Add((EqMath.ChannelName(EqMath.Side), NotaPalette.Steel, NotaGraph.Mark.Line));
+            if (hasLeft) items.Add((EqMath.ChannelName(EqMath.Left), NotaPalette.Sage, NotaGraph.Mark.Dashed));
+            if (hasRight) items.Add((EqMath.ChannelName(EqMath.Right), NotaPalette.RoseBright, NotaGraph.Mark.Dashed));
+        }
+        if (hasMatch)
+            items.Add((Loc.T("device.eq.target_lower"), NotaPalette.TextSecondary, NotaGraph.Mark.Line));
+        if (items.Count > 0)
+            NotaGraph.Legend(ctx, right, 4, items.ToArray());
+    }
+
+    public static void DrawHoverReadout(DrawingContext ctx, double w, double h, double freqHz, double? gainDb, bool piano)
+    {
+        if (w < 60 || h < 24) return;
+        string text = EqMath.Hz(freqHz) + (piano ? $" ({EqMath.NoteLabel(freqHz)})" : "")
+            + (gainDb is { } gdb ? " · " + EqMath.Db(gdb) + "\u2009dB" : "");
+        var ft = NotaGraph.AxisText(text, NotaPalette.TextSecondary);
+        double x = Math.Max(4, w - ft.Width - 6);
+        double y = Math.Max(4, h - ft.Height - 4);
+        NotaGraph.PlateText(ctx, ft, new Point(x, y));
+    }
+
     public static void DrawSpectrumGrabHandle(DrawingContext ctx, double x, double y, string text)
     {
         ctx.DrawEllipse(GrabFill, GrabPen, new Point(x, y), 4.5, 4.5);
@@ -703,7 +774,7 @@ internal static class EqGraphOverlay
         _ => EqMath.Bell,
     };
 
-    private const double LabelH = 13, NoteDot = 4;
+    private const double LabelH = 13;
     private static readonly double[] LabelWidths = { 112, 64, 36, 22 };
     private static readonly IBrush LabelFill = NotaPalette.Wash(NotaPalette.SurfaceCard, 0xE8);
     private static readonly IPen LabelEdge = new Pen(NotaPalette.BorderStrong, 1);
@@ -735,19 +806,18 @@ internal static class EqGraphOverlay
         Rect[] labelBoxesOut,
         Func<int, bool> bandOn,
         Func<int, Point> nodeAt,
-        Func<int, string> getLabel,
-        Func<int, bool> hasNote)
+        Func<int, string> getLabel)
     {
         Array.Clear(labelBoxesOut);
         var order = new List<(int B, double X)>();
         for (int b = 0; b < EqMath.Bands; b++)
-            if (getLabel(b).Length > 0 || hasNote(b)) order.Add((b, nodeAt(b).X));
+            if (getLabel(b).Length > 0) order.Add((b, nodeAt(b).X));
         order.Sort((a, c) => a.X.CompareTo(c.X));
         var placed = new List<Rect> { reserved };
-        var chips = new List<(int B, Rect Box, NotaFormattedText? Ft, bool Note, bool On, Point N, double R)>();
+        var chips = new List<(int B, Rect Box, NotaFormattedText Ft, Point N, double R)>();
         foreach (var (b, _) in order)
         {
-            bool on = bandOn(b), note = hasNote(b);
+            bool on = bandOn(b);
             string text = getLabel(b);
             IBrush ink = on ? NotaPalette.TextPrimary : NotaPalette.TextDisabled;
             var n = nodeAt(b);
@@ -758,8 +828,8 @@ internal static class EqGraphOverlay
             bool found = false;
             foreach (double maxW in LabelWidths)
             {
-                ft = text.Length > 0 ? FitLabel(text, ink, maxW - 10 - (note ? NoteDot + 3 : 0)) : null;
-                double bw = (ft?.Width ?? 0) + (ft is null ? 0 : 10) + (note ? NoteDot + (ft is null ? 8 : 3) : 0);
+                ft = FitLabel(text, ink, maxW - 10);
+                double bw = ft.Width + 10;
                 double x = Math.Clamp(n.X - bw / 2, 2, Math.Max(2, w - bw - 2));
                 Rect At(bool under, int step)
                 {
@@ -773,14 +843,14 @@ internal static class EqGraphOverlay
                     if (!placed.Exists(q => q.Intersects(cand))) { box = cand; found = true; }
                     if (tries % 2 == 1) step++;
                 }
-                if (found || ft is null) break;
+                if (found) break;
             }
-            if (!found) continue;
+            if (!found || ft is null) continue;
             placed.Add(box);
             labelBoxesOut[b] = box;
-            chips.Add((b, box, ft, note, on, n, r));
+            chips.Add((b, box, ft, n, r));
         }
-        foreach (var (_, box, _, _, _, n, r) in chips)
+        foreach (var (_, box, _, n, r) in chips)
         {
             if (Math.Abs(box.Center.Y - n.Y) > r + LabelH)
             {
@@ -788,15 +858,11 @@ internal static class EqGraphOverlay
                 ctx.DrawLine(LeaderPen, new Point(n.X, n.Y + (box.Center.Y < n.Y ? -r + 2 : r - 2)), end);
             }
         }
-        foreach (var (b, box, ft, note, on, _, _) in chips)
+        foreach (var (b, box, ft, _, _) in chips)
         {
             ctx.DrawRectangle(LabelFill, b == selected ? new Pen(NotaPalette.Wash(NotaPalette.AccentBright, 0xB0), 1) : LabelEdge,
                 new RoundedRect(box.Deflate(0.5), LabelH / 2));
-            double tx = box.X + (ft is null ? 4 : 5);
-            if (ft is not null) { ctx.DrawText(ft, new Point(tx, box.Y + (LabelH - ft.Height) / 2)); tx += ft.Width + 3; }
-            if (note)
-                ctx.DrawEllipse(on ? NotaPalette.AccentBright : NotaPalette.TextDisabled, null,
-                    new Point(tx + NoteDot / 2, box.Center.Y), NoteDot / 2, NoteDot / 2);
+            ctx.DrawText(ft, new Point(box.X + 5, box.Y + (LabelH - ft.Height) / 2));
         }
     }
 }

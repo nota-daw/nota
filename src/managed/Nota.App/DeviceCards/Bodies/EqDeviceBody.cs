@@ -80,8 +80,7 @@ internal sealed class EqDeviceBody : IDeviceBody
         int LinQualOf() => Math.Clamp((int)Math.Round(P(Eq8.LinQualityP)), 0, 3);
         bool textOk = engine is not System.Reflection.DispatchProxy || engine is CardSizeEngineProxy;
         string LabelOf(int b) => engine.EqBandText(track, di, b, 0);
-        string NoteOf(int b) => engine.EqBandText(track, di, b, 1);
-        void SetText(int b, string label, string note) { engine.EqSetBandText(track, di, b, label, note); RefreshAll(); }
+        void SetLabel(int b, string label) { engine.EqSetBandText(track, di, b, label, ""); RefreshAll(); }
 
         static TextBlock Caps(string t, IBrush? c = null, double fs = NotaType.KnobLabel) => new()
         { Text = NotaText.Label(t), FontSize = fs, FontWeight = FontWeight.Medium, Foreground = c ?? TextTertiary, VerticalAlignment = VerticalAlignment.Center };
@@ -90,21 +89,14 @@ internal sealed class EqDeviceBody : IDeviceBody
         static T Docked<T>(T c, Dock d) where T : Control { DockPanel.SetDock(c, d); return c; }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
 
-        void OpenNote(int b, Control anchor, bool atPointer)
-            => EqBodyChrome.OpenNoteFlyout(engine, track, di, b, TypeOf(b), anchor, atPointer, RefreshAll);
-        if (textOk) curve.NoteRequested += b => OpenNote(b, curve, atPointer: true);
-
         dock = new EqBottomDock(
             engine, track, di,
             () => Sel(), b => curve.IsMultiSelected(b), (b, multi) => curve.SelectBandWithModifier(b, multi),
             b => Eq8.P(b, Eq8.On), b => Eq8.P(b, Eq8.TypeF), b => Eq8.P(b, Eq8.FreqF),
-            b => Eq8.P(b, Eq8.GainF), b => Eq8.P(b, Eq8.QF),
-            b => Eq8.SlopeBase + b, b => Eq8.ChannelBase + b, Eq8.SoloBandP,
+            b => Eq8.ChannelBase + b, Eq8.SoloBandP,
             null, null, null,
-            textOk, b => NoteOf(b), (b, anchor) => OpenNote(b, anchor, atPointer: false), RefreshAll);
-
-        curve.DefaultTip = Loc.T("device.eq.drag_a_node_frequency_and") + Loc.T("device.eq.double_click_empty_space_a");
-        ToolTip.SetTip(curve, curve.DefaultTip);
+            textOk, LabelOf, SetLabel, () => { curve.Focusable = true; curve.Focus(); }, RefreshAll);
+        if (textOk) curve.LabelFocusRequested += _ => dock.FocusLabel();
 
         var (anaBar, anaSync) = EqBodyChrome.BuildTopOverlayBar(
             engine, track, di, curve, r => { if (r != curve.Reserved) { curve.Reserved = r; curve.InvalidateVisual(); } },
@@ -131,6 +123,11 @@ internal sealed class EqDeviceBody : IDeviceBody
                 spec => { curve.MatchOverlaySpec = spec; curve.InvalidateVisual(); },
                 () => ctx.NotifyChanged(), RefreshAll);
             e.Handled = true;
+        };
+        matchBtn.LayoutUpdated += (_, _) =>
+        {
+            double r = matchBtn.Bounds.Width > 0 ? matchBtn.Margin.Right + matchBtn.Bounds.Width + 6 : 0;
+            if (Math.Abs(r - curve.TopRightReserved) > 0.5) { curve.TopRightReserved = r; curve.InvalidateVisual(); }
         };
 
         Control GraphPanel() => new RuleSection
@@ -173,7 +170,7 @@ internal sealed class EqDeviceBody : IDeviceBody
                 bool on = BandOn(b);
                 badge.Background = on ? AccentBright : NotaPalette.TextAxis;
                 badgeTxt.Foreground = on ? OnAccent : TextTertiary;
-                name.Text = EqMath.TypeName(TypeOf(b));
+                name.Text = Loc.F("device.eq.band_heading", b + 1);
                 name.Foreground = on ? TextPrimary : TextTertiary;
             });
             var head = new DockPanel { Height = 20, Margin = new Thickness(8, 0), Children = { Docked(onSw, Dock.Right), badge, name } };
@@ -215,37 +212,27 @@ internal sealed class EqDeviceBody : IDeviceBody
                 },
             };
 
-            // Label inline edit
-            var labelField = new TextBox
-            {
-                Text = LabelOf(b), MaxLength = 24, AcceptsReturn = true, FontSize = 9, MinHeight = 18, Height = 18,
-                Padding = new Thickness(4, 1), VerticalContentAlignment = VerticalAlignment.Center, PlaceholderText = Loc.T("device.eq.name_this_band"),
-            };
-            void Unfocus() { curve.Focusable = true; curve.Focus(); }
-            void CommitLabel() { if ((labelField.Text ?? "") != LabelOf(b)) SetText(b, labelField.Text ?? "", NoteOf(b)); }
-            labelField.LostFocus += (_, _) => CommitLabel();
-            labelField.AddHandler(InputElement.KeyDownEvent, (_, ke) =>
-            {
-                if (ke.Key == Avalonia.Input.Key.Enter) { CommitLabel(); ke.Handled = true; Unfocus(); }
-                else if (ke.Key == Avalonia.Input.Key.Escape) { labelField.Text = LabelOf(b); ke.Handled = true; Unfocus(); }
-            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-            EqBodyChrome.FlattenLabel(labelField);
-            ToolTip.SetTip(labelField, Loc.T("device.eq.label_a_short_name_shown"));
-            bandReadouts.Add(() => { if (!labelField.IsFocused && (labelField.Text ?? "") != LabelOf(b)) labelField.Text = LabelOf(b); });
-            var labelRow = new DockPanel { IsVisible = textOk, Children = { Docked(new Border { Width = 38, Child = Caps(Loc.T("device.eq.label_watermark")) }, Dock.Left), labelField } };
+            // Per-band Shape + Slope dropdowns directly under Freq / Gain / Q
+            var (typeSlopeRow, typeSlopeSync) = EqBodyChrome.BuildTypeAndSlopeRow(
+                () => TypeOf(b),
+                () => Math.Clamp((int)Math.Round(P(Eq8.SlopeBase + b)), 0, EqMath.SlopeOrder.Length - 1),
+                () => BandOn(b),
+                t => { SetP(Eq8.P(b, Eq8.TypeF), t); RefreshAll(); },
+                s => { SetP(Eq8.SlopeBase + b, s); RefreshAll(); });
+            Learn(typeSlopeRow, Eq8.P(b, Eq8.TypeF));
+            bandReadouts.Add(typeSlopeSync);
 
-            // Phase Mode + Linear Quality + Adaptive Q + Character Warm
+            // Phase Mode Dropdown + Linear Quality + Adaptive Q + Character Warm
             string[] phaseLabels = { Loc.T("device.eq.phase.zero"), Loc.T("device.eq.phase.natural"), Loc.T("device.eq.phase.linear") };
-            var phaseSeg = Segments(phaseLabels, PhaseOf, i => { SetP(Eq8.PhaseModeP, i); RefreshAll(); }, out var phaseSync, padX: 4);
-            Learn(phaseSeg, Eq8.PhaseModeP);
-            ToolTip.SetTip(phaseSeg, Loc.T("device.eq.phase_tip"));
+            var (phaseBtn, phaseSync) = EqBodyChrome.BuildDropdown(phaseLabels, PhaseOf, i => { SetP(Eq8.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"), height: 18);
+            Learn(phaseBtn, Eq8.PhaseModeP);
             bandReadouts.Add(phaseSync);
 
             string[] qualLabels = { Loc.T("device.eq.qual.low"), Loc.T("device.eq.qual.med"), Loc.T("device.eq.qual.high"), Loc.T("device.eq.qual.max") };
             var qualTxt = Mono("", 8, TextPrimary);
             var qualBtn = new Border
             {
-                Height = 16, Padding = new Thickness(5, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
+                Height = 18, Padding = new Thickness(5, 0), Margin = new Thickness(4, 0, 0, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
                 Background = Sunken, BorderBrush = BorderDef, Cursor = new Cursor(StandardCursorType.Hand), Child = qualTxt,
             };
             ToolTip.SetTip(qualBtn, Loc.T("device.eq.linear_quality_tip"));
@@ -264,7 +251,7 @@ internal sealed class EqDeviceBody : IDeviceBody
             var phaseRow = new Border
             {
                 BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 4, 0, 0),
-                Child = new DockPanel { Children = { Docked(qualBtn, Dock.Right), Docked(new Border { Width = 38, Child = Caps(Loc.T("device.eq.phase_label")) }, Dock.Left), phaseSeg } },
+                Child = new DockPanel { Children = { Docked(qualBtn, Dock.Right), Docked(new Border { Width = 38, Child = Caps(Loc.T("device.eq.phase_label")) }, Dock.Left), phaseBtn } },
             };
 
             var adaptBtn = Switch(Loc.T("device.eq.adaptive_q"), AdaptQOn, () => { SetP(Eq8.AdaptiveQP, AdaptQOn() ? 0 : 1); RefreshAll(); }, out var adaptSync);
@@ -315,19 +302,7 @@ internal sealed class EqDeviceBody : IDeviceBody
             Control panelBody;
             if (showFullInline)
             {
-                var xlStack = new StackPanel { Spacing = 6, Margin = new Thickness(8, 6, 8, 6), Children = { knobs, labelRow } };
-                if (textOk)
-                {
-                    var noteBox = new TextBox
-                    {
-                        Text = NoteOf(b), MaxLength = 2000, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-                        FontSize = 9, Height = 44, Padding = new Thickness(4, 2),
-                        PlaceholderText = Loc.T("device.eq.what_this_band_is_for"),
-                    };
-                    noteBox.LostFocus += (_, _) => { if ((noteBox.Text ?? "") != NoteOf(b)) SetText(b, LabelOf(b), noteBox.Text ?? ""); };
-                    bandReadouts.Add(() => { if (!noteBox.IsFocused && (noteBox.Text ?? "") != NoteOf(b)) noteBox.Text = NoteOf(b); });
-                    xlStack.Children.Add(noteBox);
-                }
+                var xlStack = new StackPanel { Spacing = 6, Margin = new Thickness(8, 6, 8, 6), Children = { knobs, typeSlopeRow } };
 
                 // Inline Sidechain source selector & live In/Out/AutoGain meter readout
                 var scPickBtn = EqActions.BuildSidechainDropdown(engine, track, di, () => { ctx.NotifyChanged(); RefreshAll(); }, out var scSync);
@@ -370,7 +345,7 @@ internal sealed class EqDeviceBody : IDeviceBody
                     Margin = new Thickness(8, 5, 8, 5),
                 };
                 void Row(Control c, int r) { Grid.SetRow(c, r); body.Children.Add(c); }
-                Row(knobs, 0); Row(labelRow, 2); Row(phaseRow, 4); Row(optsRow, 6); Row(sliders, 8);
+                Row(knobs, 0); Row(typeSlopeRow, 2); Row(phaseRow, 4); Row(optsRow, 6); Row(sliders, 8);
                 panelBody = body;
             }
 
@@ -381,7 +356,7 @@ internal sealed class EqDeviceBody : IDeviceBody
 
         Control LargeBody()
         {
-            var right = new RuleSection { Width = showFullInline ? 228 : 186, Child = bandHost };
+            var right = new RuleSection { Width = showFullInline ? 228 : 198, Child = bandHost };
             DockPanel.SetDock(right, Dock.Right);
             bandHost.Content = BandPanel(Sel());
             curve.SelectionChanged += () => { bandHost.Content = BandPanel(Sel()); RefreshAll(); };

@@ -62,7 +62,7 @@ internal static class DynEq
 
 public sealed class DynamicEqCurve : Control, IValueEntryHost
 {
-    private const int Pts = 180;
+    private const int Pts = 360;
     private const double NodeD = 13, HitR = 9.5, AxisH = FilterAxis.H;
 
     private static readonly IPen ZeroPen = new Pen(NotaPalette.TrackOff, 1);
@@ -70,7 +70,6 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
     private static readonly IPen ScPen = new Pen(NotaPalette.Wash(NotaPalette.Rose, 0xA8), 1);
     private static readonly IPen SelPen = new Pen(NotaPalette.TextSecondary, 1.2) { DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0) };
     private static readonly IBrush SelFill = NotaPalette.Wash(NotaPalette.Accent, 0x1D);
-    private static readonly IPen SidePen = new Pen(NotaPalette.TextTertiary, NotaGraph.SecondaryWidth, lineJoin: PenLineJoin.Round);
     private static readonly IPen MainPen = new Pen(NotaPalette.AccentBright, NotaGraph.PrimaryWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
     private static readonly IPen StaticPen = new Pen(NotaPalette.TextTertiary, 1.2) { DashStyle = new DashStyle(new[] { 3.0, 3.0 }, 0) };
     private static readonly IPen OffSelPen = new Pen(NotaPalette.Accent, 1.5);
@@ -110,8 +109,9 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
 
     public event Action? SelectionChanged;
     public event Action? Edited;
-    public event Action<int>? NoteRequested;
+    public event Action<int>? LabelFocusRequested;
     public Rect Reserved { get; set; }
+    public double TopRightReserved { get; set; }
     private readonly Rect[] _labelBox = new Rect[DynEq.Bands];
 
     public DynamicEqCurve(IAudioEngine engine, int track, int device)
@@ -219,7 +219,6 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
     private bool CollisionOn => _engine.DeviceParamCount(_track, _device) <= DynEq.CollisionP || Pd(DynEq.CollisionP) >= 0.5f;
     private bool PianoOn => _engine.DeviceParamCount(_track, _device) > DynEq.PianoRulerP && Pd(DynEq.PianoRulerP) >= 0.5f;
     private string Label(int b) => _engine.EqBandText(_track, _device, b, 0);
-    private bool HasNote(int b) => _engine.EqBandText(_track, _device, b, 1).Length > 0;
 
     private readonly (bool gain, ValueField[] fields)?[] _bandFields = new (bool, ValueField[])?[DynEq.Bands];
     private ValueField[] BandFields(int b)
@@ -289,16 +288,6 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             if (d <= rSq) { rSq = d; best = b; }
         }
         return best;
-    }
-
-    public string? DefaultTip { get; set; }
-    private string? _shownTip;
-    private void ShowTip(string? tip) { if (_shownTip == tip) return; _shownTip = tip; ToolTip.SetTip(this, tip); }
-
-    private string LabelTip(int b)
-    {
-        string lab = Label(b);
-        return (lab.Length > 0 ? NotaNum.F($"{b + 1} · {lab} — ") : "") + Loc.T("device.eq.menu.click_note");
     }
 
     private IEnumerable<int> ActiveDragGroup()
@@ -394,7 +383,6 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         bool onPiano = h < 0 && rh < 0 && lb < 0 && PianoOn && p.Y >= PlotH && p.Y <= PlotH + EqGraphOverlay.PianoH;
         Cursor = rh >= 0 ? new Cursor(StandardCursorType.SizeNorthSouth)
             : (h >= 0 || lb >= 0 || _grabHot || onPiano ? new Cursor(StandardCursorType.Hand) : Cursor.Default);
-        ShowTip(lb >= 0 ? LabelTip(lb) : DefaultTip);
         InvalidateVisual();
     }
 
@@ -438,7 +426,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         if (!props.IsLeftButtonPressed) return;
         if (hit < 0 && rangeHit < 0 && HitLabel(p) is var lb and >= 0)
         {
-            if (e.ClickCount == 1) { SelectedBand = lb; NoteRequested?.Invoke(lb); }
+            if (e.ClickCount == 1) { SelectedBand = lb; LabelFocusRequested?.Invoke(lb); }
             e.Handled = true;
             return;
         }
@@ -679,7 +667,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         if (EqMath.HasSlope(curT))
         {
             var slSub = new MenuItem { Header = Loc.T("device.eq.menu.slope") };
-            foreach (int sl in EqMath.SlopeOrder)
+            foreach (int sl in EqMath.SlopesForType(curT))
             {
                 int s = sl;
                 var mi = new MenuItem { Header = EqMath.SlopeLabel(s), ToggleType = MenuItemToggleType.Radio, IsChecked = s == curS };
@@ -797,69 +785,116 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             }
 
             int solo = Solo;
-            var stSecs = new EqMath.Bq[DynEq.Bands * 8];
-            var lvSecs = new EqMath.Bq[DynEq.Bands * 8];
+            const int maxSec = EqMath.MaxSections;
+            var stSecs = new EqMath.Bq[DynEq.Bands * maxSec];
+            var lvSecs = new EqMath.Bq[DynEq.Bands * maxSec];
             var nStSec = new int[DynEq.Bands];
             var nLvSec = new int[DynEq.Bands];
             var ch = new int[DynEq.Bands];
-            bool anySide = false;
+            bool hasStereo = false, hasMid = false, hasSide = false, hasLeft = false, hasRight = false;
             for (int b = 0; b < DynEq.Bands; b++)
             {
                 int ty = BandType(b), sl = Slope(b);
                 double f0 = P(b, DynEq.FreqF), q = P(b, DynEq.QF);
                 double gStatic = DynEq.HasGain(ty) ? P(b, DynEq.GainF) : 0;
                 double gLive = DynEq.HasGain(ty) ? gStatic + (IsDyn(b) ? _gr[b] : 0) : 0;
-                nStSec[b] = EqMath.Cascade(stSecs.AsSpan(b * 8, 8), ty, sl, sr, f0, gStatic, q);
-                nLvSec[b] = EqMath.Cascade(lvSecs.AsSpan(b * 8, 8), ty, sl, sr, f0, gLive, q);
+                nStSec[b] = EqMath.Cascade(stSecs.AsSpan(b * maxSec, maxSec), ty, sl, sr, f0, gStatic, q);
+                nLvSec[b] = EqMath.Cascade(lvSecs.AsSpan(b * maxSec, maxSec), ty, sl, sr, f0, gLive, q);
                 ch[b] = Chan(b);
-                if (BandOn(b) && ch[b] == DynEq.Side) anySide = true;
+                if (solo >= 0 ? b == solo : BandOn(b))
+                {
+                    switch (ch[b])
+                    {
+                        case DynEq.Mid: hasMid = true; break;
+                        case DynEq.Side: hasSide = true; break;
+                        case DynEq.Left: hasLeft = true; break;
+                        case DynEq.Right: hasRight = true; break;
+                        default: hasStereo = true; break;
+                    }
+                }
             }
+            bool anyChanSplit = hasMid || hasSide || hasLeft || hasRight;
             int selBand = _selected;
             bool anyMoving = false;
             for (int b = 0; b < DynEq.Bands; b++) if (BandOn(b) && IsDyn(b) && Math.Abs(_gr[b]) > 0.05f) anyMoving = true;
 
             var gm = new StreamGeometry(); var gf = new StreamGeometry(); var gst = new StreamGeometry();
-            var gs = new StreamGeometry(); var gx = new StreamGeometry(); var gxf = new StreamGeometry();
+            var gMid = hasMid ? new StreamGeometry() : null;
+            var gSide = hasSide ? new StreamGeometry() : null;
+            var gLeft = hasLeft ? new StreamGeometry() : null;
+            var gRight = hasRight ? new StreamGeometry() : null;
+            var gx = new StreamGeometry(); var gxf = new StreamGeometry();
             double y0 = Y(0);
             using (var cm = gm.Open()) using (var cf = gf.Open()) using (var ct = gst.Open())
-            using (var cs = gs.Open()) using (var cx = gx.Open()) using (var cxf = gxf.Open())
+            using (var cmid = gMid?.Open()) using (var cside = gSide?.Open())
+            using (var cleft = gLeft?.Open()) using (var cright = gRight?.Open())
+            using (var cx = gx.Open()) using (var cxf = gxf.Open())
             {
                 for (int i = 0; i < Pts; i++)
                 {
                     double n = i / (double)(Pts - 1), x = n * w, wv = 2 * Math.PI * DynEq.NToFreq(n) / sr;
-                    double lSum = 0, stSum = 0, sideSum = 0;
+                    double lSt = 0, lMid = 0, lSide = 0, lLeft = 0, lRight = 0, stSum = 0;
                     for (int b = 0; b < DynEq.Bands; b++)
                     {
                         if (solo >= 0 ? b != solo : !BandOn(b)) continue;
-                        double lv = EqMath.BandMagDb(lvSecs.AsSpan(b * 8, 8), nLvSec[b], wv);
-                        double st = EqMath.BandMagDb(stSecs.AsSpan(b * 8, 8), nStSec[b], wv);
-                        if (ch[b] != DynEq.Side) { lSum += lv; stSum += st; }
-                        if (ch[b] != DynEq.Mid) sideSum += lv;
+                        double lv = EqMath.BandMagDb(lvSecs.AsSpan(b * maxSec, maxSec), nLvSec[b], wv);
+                        double st = EqMath.BandMagDb(stSecs.AsSpan(b * maxSec, maxSec), nStSec[b], wv);
+                        stSum += st;
+                        switch (ch[b])
+                        {
+                            case DynEq.Mid: lMid += lv; break;
+                            case DynEq.Side: lSide += lv; break;
+                            case DynEq.Left: lLeft += lv; break;
+                            case DynEq.Right: lRight += lv; break;
+                            default: lSt += lv; break;
+                        }
                     }
-                    double selV = EqMath.BandMagDb(lvSecs.AsSpan(selBand * 8, 8), nLvSec[selBand], wv);
-                    var pm = new Point(x, Math.Clamp(Y(lSum), -2, h + 2));
+                    double fillDb = hasStereo || !anyChanSplit ? lSt : (hasMid ? lSt + lMid : hasLeft ? lSt + lLeft : hasRight ? lSt + lRight : lSt + lSide);
+                    double selV = EqMath.BandMagDb(lvSecs.AsSpan(selBand * maxSec, maxSec), nLvSec[selBand], wv);
+                    var pm = new Point(x, Math.Clamp(Y(lSt), -2, h + 2));
+                    var pFill = new Point(x, Math.Clamp(Y(fillDb), -2, h + 2));
                     var pt = new Point(x, Math.Clamp(Y(stSum), -2, h + 2));
-                    var ps = new Point(x, Math.Clamp(Y(sideSum), -2, h + 2));
                     var px = new Point(x, Math.Clamp(Y(selV), -2, h + 2));
                     if (i == 0)
                     {
                         cm.BeginFigure(pm, false); cf.BeginFigure(new Point(x, y0), true); ct.BeginFigure(pt, false);
-                        cs.BeginFigure(ps, false); cx.BeginFigure(px, false); cxf.BeginFigure(new Point(x, y0), true);
+                        cmid?.BeginFigure(new Point(x, Math.Clamp(Y(lSt + lMid), -2, h + 2)), false);
+                        cside?.BeginFigure(new Point(x, Math.Clamp(Y(lSt + lSide), -2, h + 2)), false);
+                        cleft?.BeginFigure(new Point(x, Math.Clamp(Y(lSt + lLeft), -2, h + 2)), false);
+                        cright?.BeginFigure(new Point(x, Math.Clamp(Y(lSt + lRight), -2, h + 2)), false);
+                        cx.BeginFigure(px, false); cxf.BeginFigure(new Point(x, y0), true);
                     }
-                    else { cm.LineTo(pm); ct.LineTo(pt); cs.LineTo(ps); cx.LineTo(px); }
-                    cf.LineTo(pm); cxf.LineTo(px);
+                    else
+                    {
+                        cm.LineTo(pm); ct.LineTo(pt);
+                        cmid?.LineTo(new Point(x, Math.Clamp(Y(lSt + lMid), -2, h + 2)));
+                        cside?.LineTo(new Point(x, Math.Clamp(Y(lSt + lSide), -2, h + 2)));
+                        cleft?.LineTo(new Point(x, Math.Clamp(Y(lSt + lLeft), -2, h + 2)));
+                        cright?.LineTo(new Point(x, Math.Clamp(Y(lSt + lRight), -2, h + 2)));
+                        cx.LineTo(px);
+                    }
+                    cf.LineTo(pFill); cxf.LineTo(px);
                 }
                 cf.LineTo(new Point(w, y0)); cf.EndFigure(true);
                 cxf.LineTo(new Point(w, y0)); cxf.EndFigure(true);
             }
             ctx.DrawGeometry(FilterAxis.ResponseFill, null, gf);
-            if (BandOn(selBand) && (solo < 0 || solo == selBand)) { ctx.DrawGeometry(SelFill, null, gxf); ctx.DrawGeometry(null, SelPen, gx); }
+            if (BandOn(selBand) && (solo < 0 || solo == selBand))
+            {
+                var chSel = EqMath.ChannelInk(ch[selBand], bright: true);
+                var sFill = chSel is SolidColorBrush cb ? NotaPalette.Wash(cb, 0x24) : SelFill;
+                var sPen = chSel is not null ? new Pen(chSel, 1.2, new DashStyle(new[] { 4.0, 3.0 }, 0)) : SelPen;
+                ctx.DrawGeometry(sFill, null, gxf);
+                ctx.DrawGeometry(null, sPen, gx);
+            }
             if (anyMoving) ctx.DrawGeometry(null, StaticPen, gst);
-            if (anySide) ctx.DrawGeometry(null, SidePen, gs);
-            ctx.DrawGeometry(null, MainPen, gm);
+            if (hasStereo || !anyChanSplit) ctx.DrawGeometry(null, MainPen, gm);
+            if (gMid is not null) ctx.DrawGeometry(null, EqGraphOverlay.ChannelCurvePen(DynEq.Mid), gMid);
+            if (gSide is not null) ctx.DrawGeometry(null, EqGraphOverlay.ChannelCurvePen(DynEq.Side), gSide);
+            if (gLeft is not null) ctx.DrawGeometry(null, EqGraphOverlay.ChannelCurvePen(DynEq.Left), gLeft);
+            if (gRight is not null) ctx.DrawGeometry(null, EqGraphOverlay.ChannelCurvePen(DynEq.Right), gRight);
 
-            if (anySide)
-                NotaGraph.Legend(ctx, w - 5, 2, (Loc.T("device.eq.mid_lower"), NotaPalette.AccentBright, NotaGraph.Mark.Line), (Loc.T("device.eq.side_lower"), NotaPalette.TextTertiary, NotaGraph.Mark.Line));
+            EqGraphOverlay.DrawChannelLegend(ctx, w - Math.Max(5, TopRightReserved), hasStereo, hasMid, hasSide, hasLeft, hasRight);
 
             // Dynamic range whiskers, outer dynamic engagement halos, & live gain dots
             for (int b = 0; b < DynEq.Bands; b++)
@@ -895,38 +930,31 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
                 int b = (selBand + k) % DynEq.Bands;
                 bool bOn = BandOn(b), isSel = b == selBand || _multi.Contains(b), dimmed = solo >= 0 && b != solo;
                 var c = NodeAt(b);
-                IBrush fill = !bOn || dimmed ? NotaPalette.BorderStrong : isSel ? NotaPalette.Accent : ch[b] == DynEq.Side ? NotaPalette.TextTertiary : NotaPalette.VizInk;
+                var chInk = EqMath.ChannelInk(ch[b], isSel);
+                IBrush fill = !bOn || dimmed ? NotaPalette.BorderStrong : isSel ? NotaPalette.Accent : chInk ?? NotaPalette.VizInk;
                 IBrush num = bOn && !dimmed && fill is SolidColorBrush f ? NotaPalette.InkOn(f) : isSel ? NotaPalette.AccentBright : NotaPalette.TextTertiary;
                 double r = NodeD / 2;
                 if (isSel && _drag == b) ctx.DrawEllipse(NotaPalette.Wash(NotaPalette.Accent, 0x40), null, c, r + 5, r + 5);
                 ctx.DrawEllipse(fill, RingPen, c, r + 1, r + 1);
                 if ((!bOn || dimmed) && isSel) ctx.DrawEllipse(null, OffSelPen, c, r, r);
-                else if (bOn && !dimmed && ch[b] != DynEq.St && Eq8.ChannelInk(ch[b]) is { } ring)
-                    ctx.DrawEllipse(null, new Pen(ring, 1, Eq8.ChannelDash(ch[b])), c, r + 2.5, r + 2.5);
+                else if (bOn && !dimmed && ch[b] != DynEq.St && chInk is { } ring)
+                    ctx.DrawEllipse(null, new Pen(ring, isSel ? 1.5 : 1.0, Eq8.ChannelDash(ch[b])), c, r + 2.5, r + 2.5);
                 var t = Text(NotaNum.F($"{b + 1}"), num, 8.5, bold: true);
                 ctx.DrawText(t, new Point(c.X - t.Width / 2, c.Y - t.Height / 2));
             }
 
             FilterAxis.DbMarks(ctx, plotRect, Y, default, gridDb);
             if (LabelsOn)
-                EqGraphOverlay.DrawBandLabels(ctx, w, h, NodeD, Reserved, selBand, _labelBox, BandOn, NodeAt, Label, HasNote);
+                EqGraphOverlay.DrawBandLabels(ctx, w, h, NodeD, Reserved, selBand, _labelBox, BandOn, NodeAt, Label);
+            if (_hoverPos is { } hov && hov.X >= 0 && hov.X <= w && hov.Y >= 0 && hov.Y <= fullH)
+            {
+                bool inPlot = hov.Y <= h;
+                double hovHz = piano && !inPlot ? EqGraphOverlay.PianoHzAt(hov, w, h) : DynEq.NToFreq(hov.X / Math.Max(1, w));
+                double? hovDb = inPlot ? Math.Clamp(DynEq.NToGain(hov.Y / Math.Max(1, h), gRange), -gRange, gRange) : null;
+                EqGraphOverlay.DrawHoverReadout(ctx, w, h, hovHz, hovDb, piano);
+            }
         });
 
-        int sel = _selected;
-        int solo = Solo;
-
-        int sty = BandType(sel);
-        bool sOn = BandOn(sel), hot = _drag == sel || _dragRange == sel;
-        string noteHint = piano ? $" ({EqMath.NoteLabel(P(sel, DynEq.FreqF))})" : "";
-        string dyn = IsDyn(sel) && Math.Abs(_gr[sel]) > 0.05f ? " (" + Loc.T("device.dynamic_eq.now") + " " + DynEq.Db(_gr[sel]) + "\u2009dB)" : "";
-        string rngHint = _dragRange == sel ? Loc.T("device.dynamic_eq.range_suffix") + DynEq.Db(P(sel, DynEq.RangeF)) + "\u2009dB" : "";
-        string qPrefix = _dragCtrlQ ? "Q* " : "Q ";
-        string ft = DynEq.Hz(P(sel, DynEq.FreqF)) + noteHint
-            + (DynEq.HasGain(sty) ? " · " + DynEq.Db(P(sel, DynEq.GainF)) + "\u2009dB" + dyn + rngHint : "")
-            + (EqMath.HasQ(sty) ? NotaNum.F($" · {qPrefix}{P(sel, DynEq.QF):0.00}") : "")
-            + (EqMath.HasSlope(sty) && Slope(sel) != 0 ? NotaNum.F($" · {EqMath.SlopeLabel(Slope(sel))}") : "")
-            + (_dragFine ? Loc.T("device.eq.fine_suffix") : "")
-            + (solo == sel ? Loc.T("device.eq.solo_suffix") : sOn ? "" : Loc.T("device.eq.off_suffix"));
-        FilterAxis.Draw(ctx, frame, w, X, DynEq.Fmin, DynEq.Fmax, FilterAxis.Lit(P(sel, DynEq.FreqF), ft, hot, !sOn));
+        FilterAxis.Draw(ctx, frame, w, X, DynEq.Fmin, DynEq.Fmax);
     }
 }

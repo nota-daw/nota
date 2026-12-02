@@ -65,7 +65,7 @@ internal static class Eq8
 
 public sealed class Eq8Curve : Control, IValueEntryHost
 {
-    private const int Pts = 180;
+    private const int Pts = 360;
     private const double NodeD = 13, HitR = 9.5, AxisH = FilterAxis.H;
 
     private static readonly IPen ZeroPen = new Pen(NotaPalette.TrackOff, 1);
@@ -74,7 +74,6 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     private static readonly IPen MatchPen = new Pen(NotaPalette.Wash(NotaPalette.TextSecondary, 0x99), 1) { DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0) };
     private static readonly IPen SelPen = new Pen(NotaPalette.TextSecondary, 1.2) { DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0) };
     private static readonly IBrush SelFill = NotaPalette.Wash(NotaPalette.Accent, 0x1D);
-    private static readonly IPen SidePen = new Pen(NotaPalette.TextTertiary, NotaGraph.SecondaryWidth, lineJoin: PenLineJoin.Round);
     private static readonly IPen MainPen = new Pen(NotaPalette.AccentBright, NotaGraph.PrimaryWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
     private static readonly IPen OffSelPen = new Pen(NotaPalette.Accent, 1.5);
     private static readonly IPen RingPen = new Pen(NotaPalette.BgSunken, 2);
@@ -112,8 +111,9 @@ public sealed class Eq8Curve : Control, IValueEntryHost
 
     public event Action? SelectionChanged;
     public event Action? Edited;
-    public event Action<int>? NoteRequested;
+    public event Action<int>? LabelFocusRequested;
     public Rect Reserved { get; set; }
+    public double TopRightReserved { get; set; }
     private readonly Rect[] _labelBox = new Rect[Eq8.Bands];
 
     public Eq8Curve(IAudioEngine engine, int track, int device)
@@ -209,10 +209,10 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     private double AnaTilt => _engine.DeviceParamCount(_track, _device) > Eq8.AnaTiltP ? EqMath.TiltSlope((int)Math.Round(Pd(Eq8.AnaTiltP))) : 4.5;
     private bool CollisionOn => _engine.DeviceParamCount(_track, _device) <= Eq8.CollisionP || Pd(Eq8.CollisionP) >= 0.5f;
     private bool PianoOn => _engine.DeviceParamCount(_track, _device) > Eq8.PianoRulerP && Pd(Eq8.PianoRulerP) >= 0.5f;
+    private int PhaseOf() => _engine.DeviceParamCount(_track, _device) > Eq8.PhaseModeP ? Math.Clamp((int)Math.Round(Pd(Eq8.PhaseModeP)), 0, 2) : 0;
     private int SoloIdx => _engine.DeviceParamCount(_track, _device) > Eq8.SoloBandP ? Math.Clamp((int)Math.Round(Pd(Eq8.SoloBandP)), 0, Eq8.Bands) - 1 : -1;
     private bool AdaptiveQOn => _engine.DeviceParamCount(_track, _device) > Eq8.AdaptiveQP && Pd(Eq8.AdaptiveQP) >= 0.5f;
     private string Label(int b) => _engine.EqBandText(_track, _device, b, 0);
-    private bool HasNote(int b) => _engine.EqBandText(_track, _device, b, 1).Length > 0;
 
     private readonly (bool gain, ValueField[] fields)?[] _bandFields = new (bool, ValueField[])?[Eq8.Bands];
     private ValueField[] BandFields(int b)
@@ -272,10 +272,6 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         for (int b = 0; b < Eq8.Bands; b++) if (_labelBox[b].Contains(p)) return b;
         return -1;
     }
-
-    public string? DefaultTip { get; set; }
-    private string? _shownTip;
-    private void ShowTip(string? tip) { if (_shownTip == tip) return; _shownTip = tip; ToolTip.SetTip(this, tip); }
 
     private IEnumerable<int> ActiveDragGroup()
     {
@@ -352,7 +348,6 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         }
         bool onPiano = h < 0 && lb < 0 && PianoOn && p.Y >= PlotH && p.Y <= PlotH + EqGraphOverlay.PianoH;
         Cursor = h >= 0 || lb >= 0 || _grabHot || onPiano ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
-        ShowTip(lb >= 0 ? LabelTip(lb) : DefaultTip);
         InvalidateVisual();
     }
 
@@ -394,7 +389,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
 
         if (hit < 0 && HitLabel(p) is var lb and >= 0)
         {
-            if (e.ClickCount == 1) { SelectedBand = lb; NoteRequested?.Invoke(lb); }
+            if (e.ClickCount == 1) { SelectedBand = lb; LabelFocusRequested?.Invoke(lb); }
             e.Handled = true;
             return;
         }
@@ -579,7 +574,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         if (EqMath.HasSlope(curT))
         {
             var slSub = new MenuItem { Header = Loc.T("device.eq.menu.slope") };
-            foreach (int sl in EqMath.SlopeOrder)
+            foreach (int sl in EqMath.SlopesForType(curT))
             {
                 int s = sl;
                 var mi = new MenuItem { Header = EqMath.SlopeLabel(s), ToggleType = MenuItemToggleType.Radio, IsChecked = s == curS };
@@ -637,12 +632,6 @@ public sealed class Eq8Curve : Control, IValueEntryHost
 
         foreach (var tv in ValueEntry.MenuItems(this, BandFields(b)[0])) fly.Items.Add(tv);
         fly.ShowAt(this, true);
-    }
-
-    private string LabelTip(int b)
-    {
-        string lab = Label(b);
-        return (lab.Length > 0 ? NotaNum.F($"{b + 1} · {lab} — ") : "") + Loc.T("device.eq.menu.click_note");
     }
 
     private static NotaFormattedText Text(string s, IBrush ink, double size, bool bold = false, bool mono = true)
@@ -704,48 +693,94 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             int solo = SoloIdx;
             // Band cascades & stereo/mid/side curves
             double sc = ScaleK;
-            bool adapt = AdaptiveQOn;
-            var secs = new EqMath.Bq[Eq8.Bands * 8];
+            bool adapt = AdaptiveQOn, linBrick = PhaseOf() == 2;
+            const int maxSec = EqMath.MaxSections;
+            var secs = new EqMath.Bq[Eq8.Bands * maxSec];
             var nSec = new int[Eq8.Bands];
+            var tyB = new int[Eq8.Bands];
+            var slB = new int[Eq8.Bands];
             var ch = new int[Eq8.Bands];
-            bool anySide = false;
+            bool hasStereo = false, hasMid = false, hasSide = false, hasLeft = false, hasRight = false;
             for (int b = 0; b < Eq8.Bands; b++)
             {
-                int ty = BandType(b);
-                nSec[b] = Eq8.Cascade(secs.AsSpan(b * 8, 8), ty, Slope(b), sr, P(b, Eq8.FreqF), P(b, Eq8.GainF) * sc, P(b, Eq8.QF), adapt);
+                int ty = BandType(b), sl = Slope(b);
+                tyB[b] = ty; slB[b] = sl;
+                nSec[b] = Eq8.Cascade(secs.AsSpan(b * maxSec, maxSec), ty, sl, sr, P(b, Eq8.FreqF), P(b, Eq8.GainF) * sc, P(b, Eq8.QF), adapt);
                 ch[b] = Chan(b);
-                if ((solo >= 0 ? b == solo : BandOn(b)) && ch[b] == Eq8.Side) anySide = true;
+                if (solo >= 0 ? b == solo : BandOn(b))
+                {
+                    switch (ch[b])
+                    {
+                        case Eq8.Mid: hasMid = true; break;
+                        case Eq8.Side: hasSide = true; break;
+                        case Eq8.Left: hasLeft = true; break;
+                        case Eq8.Right: hasRight = true; break;
+                        default: hasStereo = true; break;
+                    }
+                }
             }
+            bool anyChanSplit = hasMid || hasSide || hasLeft || hasRight;
             int selBand = _selected;
+            double EvalBand(int b, double fPt, double wv)
+            {
+                if (linBrick && slB[b] == 8 && tyB[b] is Eq8.LowCut or Eq8.HighCut)
+                    return EqMath.LinearPhaseBrickwallDb(tyB[b] == Eq8.LowCut, P(b, Eq8.FreqF), sr, fPt);
+                return Eq8.MagDb(secs.AsSpan(b * maxSec, maxSec), nSec[b], wv);
+            }
 
             var gm = new StreamGeometry(); var gf = new StreamGeometry();
-            var gs = new StreamGeometry(); var gx = new StreamGeometry(); var gxf = new StreamGeometry();
+            var gMid = hasMid ? new StreamGeometry() : null;
+            var gSide = hasSide ? new StreamGeometry() : null;
+            var gLeft = hasLeft ? new StreamGeometry() : null;
+            var gRight = hasRight ? new StreamGeometry() : null;
+            var gx = new StreamGeometry(); var gxf = new StreamGeometry();
             double y0 = Y(0);
             using (var cm = gm.Open()) using (var cf = gf.Open())
-            using (var cs = gs.Open()) using (var cx = gx.Open()) using (var cxf = gxf.Open())
+            using (var cmid = gMid?.Open()) using (var cside = gSide?.Open())
+            using (var cleft = gLeft?.Open()) using (var cright = gRight?.Open())
+            using (var cx = gx.Open()) using (var cxf = gxf.Open())
             {
                 for (int i = 0; i < Pts; i++)
                 {
-                    double n = i / (double)(Pts - 1), x = n * w, wv = 2 * Math.PI * Eq8.NToFreq(n) / sr;
-                    double m = 0, s = 0;
+                    double n = i / (double)(Pts - 1), x = n * w, fPt = Eq8.NToFreq(n), wv = 2 * Math.PI * fPt / sr;
+                    double st = 0, mid = 0, side = 0, left = 0, right = 0;
                     for (int b = 0; b < Eq8.Bands; b++)
                     {
                         if (solo >= 0 ? b != solo : !BandOn(b)) continue;
-                        double v = Eq8.MagDb(secs.AsSpan(b * 8, 8), nSec[b], wv);
-                        if (ch[b] != Eq8.Side) m += v;
-                        if (ch[b] != Eq8.Mid) s += v;
+                        double v = EvalBand(b, fPt, wv);
+                        switch (ch[b])
+                        {
+                            case Eq8.Mid: mid += v; break;
+                            case Eq8.Side: side += v; break;
+                            case Eq8.Left: left += v; break;
+                            case Eq8.Right: right += v; break;
+                            default: st += v; break;
+                        }
                     }
-                    double selV = Eq8.MagDb(secs.AsSpan(selBand * 8, 8), nSec[selBand], wv);
-                    var pm = new Point(x, Math.Clamp(Y(m), -2, h + 2));
-                    var ps = new Point(x, Math.Clamp(Y(s), -2, h + 2));
+                    double fillDb = hasStereo || !anyChanSplit ? st : (hasMid ? st + mid : hasLeft ? st + left : hasRight ? st + right : st + side);
+                    double selV = EvalBand(selBand, fPt, wv);
+                    var pm = new Point(x, Math.Clamp(Y(st), -2, h + 2));
+                    var pFill = new Point(x, Math.Clamp(Y(fillDb), -2, h + 2));
                     var px = new Point(x, Math.Clamp(Y(selV), -2, h + 2));
                     if (i == 0)
                     {
                         cm.BeginFigure(pm, false); cf.BeginFigure(new Point(x, y0), true);
-                        cs.BeginFigure(ps, false); cx.BeginFigure(px, false); cxf.BeginFigure(new Point(x, y0), true);
+                        cmid?.BeginFigure(new Point(x, Math.Clamp(Y(st + mid), -2, h + 2)), false);
+                        cside?.BeginFigure(new Point(x, Math.Clamp(Y(st + side), -2, h + 2)), false);
+                        cleft?.BeginFigure(new Point(x, Math.Clamp(Y(st + left), -2, h + 2)), false);
+                        cright?.BeginFigure(new Point(x, Math.Clamp(Y(st + right), -2, h + 2)), false);
+                        cx.BeginFigure(px, false); cxf.BeginFigure(new Point(x, y0), true);
                     }
-                    else { cm.LineTo(pm); cs.LineTo(ps); cx.LineTo(px); }
-                    cf.LineTo(pm); cxf.LineTo(px);
+                    else
+                    {
+                        cm.LineTo(pm);
+                        cmid?.LineTo(new Point(x, Math.Clamp(Y(st + mid), -2, h + 2)));
+                        cside?.LineTo(new Point(x, Math.Clamp(Y(st + side), -2, h + 2)));
+                        cleft?.LineTo(new Point(x, Math.Clamp(Y(st + left), -2, h + 2)));
+                        cright?.LineTo(new Point(x, Math.Clamp(Y(st + right), -2, h + 2)));
+                        cx.LineTo(px);
+                    }
+                    cf.LineTo(pFill); cxf.LineTo(px);
                 }
                 cf.LineTo(new Point(w, y0)); cf.EndFigure(true);
                 cxf.LineTo(new Point(w, y0)); cxf.EndFigure(true);
@@ -753,16 +788,20 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             ctx.DrawGeometry(FilterAxis.ResponseFill, null, gf);
             if (BandOn(selBand) && (solo < 0 || solo == selBand))
             {
-                ctx.DrawGeometry(SelFill, null, gxf);
-                ctx.DrawGeometry(null, SelPen, gx);
+                var chSel = Eq8.ChannelInk(ch[selBand], bright: true);
+                var sFill = chSel is SolidColorBrush cb ? NotaPalette.Wash(cb, 0x24) : SelFill;
+                var sPen = chSel is not null ? new Pen(chSel, 1.2, new DashStyle(new[] { 4.0, 3.0 }, 0)) : SelPen;
+                ctx.DrawGeometry(sFill, null, gxf);
+                ctx.DrawGeometry(null, sPen, gx);
             }
-            if (anySide) ctx.DrawGeometry(null, SidePen, gs);
-            ctx.DrawGeometry(null, MainPen, gm);
+            if (hasStereo || !anyChanSplit) ctx.DrawGeometry(null, MainPen, gm);
+            if (gMid is not null) ctx.DrawGeometry(null, EqGraphOverlay.ChannelCurvePen(Eq8.Mid), gMid);
+            if (gSide is not null) ctx.DrawGeometry(null, EqGraphOverlay.ChannelCurvePen(Eq8.Side), gSide);
+            if (gLeft is not null) ctx.DrawGeometry(null, EqGraphOverlay.ChannelCurvePen(Eq8.Left), gLeft);
+            if (gRight is not null) ctx.DrawGeometry(null, EqGraphOverlay.ChannelCurvePen(Eq8.Right), gRight);
 
-            if (anySide)
-                NotaGraph.Legend(ctx, w - 5, 2, (Loc.T("device.eq.mid_lower"), NotaPalette.AccentBright, NotaGraph.Mark.Line), (Loc.T("device.eq.side_lower"), NotaPalette.TextTertiary, NotaGraph.Mark.Line));
-            else if (MatchOverlaySpec is { Length: >= Eq8.kSpec } && ana != Eq8.AnaOff)
-                NotaGraph.Legend(ctx, w - 5, 2, (Loc.T("device.eq.target_lower"), NotaPalette.TextSecondary, NotaGraph.Mark.Line));
+            bool hasMatchLegend = MatchOverlaySpec is { Length: >= Eq8.kSpec } && ana != Eq8.AnaOff;
+            EqGraphOverlay.DrawChannelLegend(ctx, w - Math.Max(5, TopRightReserved), hasStereo, hasMid, hasSide, hasLeft, hasRight, hasMatchLegend);
 
             // Marquee rectangle
             if (_marquee)
@@ -785,36 +824,31 @@ public sealed class Eq8Curve : Control, IValueEntryHost
                 int b = (selBand + k) % Eq8.Bands;
                 bool bOn = BandOn(b), isSel = b == selBand || _multi.Contains(b), dimmed = solo >= 0 && b != solo;
                 var c = NodeAt(b);
-                IBrush fill = !bOn || dimmed ? NotaPalette.BorderStrong : isSel ? NotaPalette.Accent : ch[b] == Eq8.Side ? NotaPalette.TextTertiary : NotaPalette.VizInk;
+                var chInk = Eq8.ChannelInk(ch[b], isSel);
+                IBrush fill = !bOn || dimmed ? NotaPalette.BorderStrong : isSel ? NotaPalette.Accent : chInk ?? NotaPalette.VizInk;
                 IBrush num = bOn && !dimmed && fill is SolidColorBrush f ? NotaPalette.InkOn(f) : isSel ? NotaPalette.AccentBright : NotaPalette.TextTertiary;
                 double r = NodeD / 2;
                 if (isSel && _drag == b) ctx.DrawEllipse(NotaPalette.Wash(NotaPalette.Accent, 0x40), null, c, r + 5, r + 5);
                 ctx.DrawEllipse(fill, RingPen, c, r + 1, r + 1);
                 if ((!bOn || dimmed) && isSel) ctx.DrawEllipse(null, OffSelPen, c, r, r);
-                else if (bOn && !dimmed && ch[b] != Eq8.St && Eq8.ChannelInk(ch[b]) is { } ring)
-                    ctx.DrawEllipse(null, new Pen(ring, 1, Eq8.ChannelDash(ch[b])), c, r + 2.5, r + 2.5);
+                else if (bOn && !dimmed && ch[b] != Eq8.St && chInk is { } ring)
+                    ctx.DrawEllipse(null, new Pen(ring, isSel ? 1.5 : 1.0, Eq8.ChannelDash(ch[b])), c, r + 2.5, r + 2.5);
                 var t = Text(NotaNum.F($"{b + 1}"), num, 8.5, bold: true);
                 ctx.DrawText(t, new Point(c.X - t.Width / 2, c.Y - t.Height / 2));
             }
 
             FilterAxis.DbMarks(ctx, plotRect, Y, default, gridDb);
             if (LabelsOn)
-                EqGraphOverlay.DrawBandLabels(ctx, w, h, NodeD, Reserved, selBand, _labelBox, BandOn, NodeAt, Label, HasNote);
+                EqGraphOverlay.DrawBandLabels(ctx, w, h, NodeD, Reserved, selBand, _labelBox, BandOn, NodeAt, Label);
+            if (_hoverPos is { } hov && hov.X >= 0 && hov.X <= w && hov.Y >= 0 && hov.Y <= fullH)
+            {
+                bool inPlot = hov.Y <= h;
+                double hovHz = piano && !inPlot ? EqGraphOverlay.PianoHzAt(hov, w, h) : Eq8.NToFreq(hov.X / Math.Max(1, w));
+                double? hovDb = inPlot ? Math.Clamp(Eq8.NToGain(hov.Y / Math.Max(1, h), gRange), -gRange, gRange) : null;
+                EqGraphOverlay.DrawHoverReadout(ctx, w, h, hovHz, hovDb, piano);
+            }
         });
 
-        int sel = _selected;
-        int solo = SoloIdx;
-
-        int sty = BandType(sel);
-        bool sOn = BandOn(sel), hot = _drag == sel;
-        string noteHint = piano ? $" ({EqMath.NoteLabel(P(sel, Eq8.FreqF))})" : "";
-        string qPrefix = _dragCtrlQ ? "Q* " : "Q ";
-        string ft = Eq8.Hz(P(sel, Eq8.FreqF)) + noteHint
-            + (Eq8.HasGain(sty) ? " · " + Eq8.Db(P(sel, Eq8.GainF)) + "\u2009dB" : "")
-            + (EqMath.HasQ(sty) ? NotaNum.F($" · {qPrefix}{P(sel, Eq8.QF):0.00}") : "")
-            + (EqMath.HasSlope(sty) && Slope(sel) != 0 ? NotaNum.F($" · {EqMath.SlopeLabel(Slope(sel))}") : "")
-            + (_dragFine ? Loc.T("device.eq.fine_suffix") : "")
-            + (solo == sel ? Loc.T("device.eq.solo_suffix") : sOn ? "" : Loc.T("device.eq.off_suffix"));
-        FilterAxis.Draw(ctx, frame, w, X, Eq8.Fmin, Eq8.Fmax, FilterAxis.Lit(P(sel, Eq8.FreqF), ft, hot, !sOn));
+        FilterAxis.Draw(ctx, frame, w, X, Eq8.Fmin, Eq8.Fmax);
     }
 }

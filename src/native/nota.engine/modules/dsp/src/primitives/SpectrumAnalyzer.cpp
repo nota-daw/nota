@@ -43,10 +43,17 @@ void SpectrumAnalyzer::prepare(double sampleRate) {
         p.k0 = k0;
         p.first = static_cast<int32_t>(weights_.size());
         if (k1 - k0 < 2) continue;
+        double wSum = 0.0;
         for (int32_t k = k0; k <= k1; ++k) {
             const double d = std::log2(static_cast<double>(k) * binHz / f) / kHalfOct;
-            weights_.push_back(
-                static_cast<float>(0.5 + 0.5 * std::cos(nota::math::pi<double> * std::clamp(d, -1.0, 1.0))));
+            const double w = 0.5 + 0.5 * std::cos(nota::math::pi<double> * std::clamp(d, -1.0, 1.0));
+            weights_.push_back(static_cast<float>(w));
+            wSum += w;
+        }
+        const double wIdeal = 0.5 * (f * edge - f / edge) / binHz;
+        if (wSum > 1e-12) {
+            const float corr = static_cast<float>(wIdeal / wSum);
+            for (int32_t k = 0; k < k1 - k0 + 1; ++k) weights_[static_cast<std::size_t>(p.first + k)] *= corr;
         }
         p.count = k1 - k0 + 1;
     }

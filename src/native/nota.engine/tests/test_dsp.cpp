@@ -204,7 +204,7 @@ void testDspPrimitivesAndWavetable() {
     // SpectrumAnalyzer 1 kHz sine peak
     nota::dsp::SpectrumAnalyzer spec;
     spec.prepare(48000.0);
-    constexpr uint32_t kRing = 4096u;
+    const uint32_t kRing = static_cast<uint32_t>(spec.fftSize());
     std::vector<float> ring(kRing, 0.0f);
     for (uint32_t i = 0; i < kRing; ++i) {
         ring[i] = std::sin(2.0f * nota::math::pi<float> * 1000.0f * static_cast<float>(i) / 48000.0f);
@@ -216,6 +216,53 @@ void testDspPrimitivesAndWavetable() {
         if (spec.curve()[i] > spec.curve()[maxIdx]) maxIdx = i;
     }
     CHECK(maxIdx > 100 && maxIdx < 180);
+
+    // SpectrumAnalyzer pink noise flatness (100 Hz - 15 kHz) matching 8192-pt / 1/8-oct resolution
+    nota::dsp::SpectrumAnalyzer pinkSpec;
+    pinkSpec.prepare(44100.0);
+    const uint32_t pRing = static_cast<uint32_t>(pinkSpec.fftSize());
+    std::vector<float> pBuf(pRing, 0.0f);
+    std::vector<double> pSum(static_cast<std::size_t>(nota::dsp::SpectrumAnalyzer::kPoints), 0.0);
+    uint32_t rng = 0x12345678u;
+    double b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    uint32_t wPos = 0;
+    const int kFrames = 30;
+    for (int f = 0; f < kFrames; ++f) {
+        const int hop = f == 0 ? static_cast<int>(pRing) : 1470;
+        for (int i = 0; i < hop; ++i) {
+            rng = rng * 1664525u + 1013904223u;
+            double white = (static_cast<double>(rng) / 4294967296.0) * 2.0 - 1.0;
+            b0 = 0.99886 * b0 + white * 0.0555179;
+            b1 = 0.99332 * b1 + white * 0.0750759;
+            b2 = 0.96900 * b2 + white * 0.1538520;
+            b3 = 0.86650 * b3 + white * 0.3104856;
+            b4 = 0.55000 * b4 + white * 0.5329522;
+            b5 = -0.7616 * b5 - white * 0.0168980;
+            double pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.05;
+            b6 = white * 0.115926;
+            pBuf[wPos & (pRing - 1u)] = static_cast<float>(pink);
+            ++wPos;
+        }
+        pinkSpec.analyse(pBuf.data(), pRing - 1u, wPos, 0.033, false);
+        for (int32_t i = 0; i < nota::dsp::SpectrumAnalyzer::kPoints; ++i)
+            pSum[static_cast<std::size_t>(i)] += pinkSpec.curve()[i];
+    }
+    double pMin = 1e9, pMax = -1e9;
+    std::vector<double> pBand;
+    for (int32_t i = 0; i < nota::dsp::SpectrumAnalyzer::kPoints; ++i) {
+        double hz = nota::dsp::SpectrumAnalyzer::kLo *
+                    std::pow(nota::dsp::SpectrumAnalyzer::kHi / nota::dsp::SpectrumAnalyzer::kLo,
+                        static_cast<double>(i) / static_cast<double>(nota::dsp::SpectrumAnalyzer::kPoints - 1));
+        if (hz >= 100.0 && hz <= 15000.0) {
+            double v = pSum[static_cast<std::size_t>(i)] / kFrames;
+            pMin = std::min(pMin, v);
+            pMax = std::max(pMax, v);
+            pBand.push_back(v);
+        }
+    }
+    std::sort(pBand.begin(), pBand.end());
+    double pMid = pBand[pBand.size() / 2u];
+    CHECK((pMin - pMid) > -3.0 && (pMax - pMid) < 3.0);
 
     // PolyVoiceManager
     nota::dsp::PolyVoiceManager<nota::dsp::SynthVoice, 8> pvm;

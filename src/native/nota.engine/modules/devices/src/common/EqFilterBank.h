@@ -14,7 +14,7 @@
 namespace nota::devices {
 
 struct EqFilterBank {
-    static constexpr int kMaxSections = dsp::BiquadCascade::kMaxSections; // 8 stages (up to 96 dB/oct)
+    static constexpr int kMaxSections = dsp::BiquadCascade::kMaxSections; // 12 stages (up to 144 dB/oct Brickwall)
     static constexpr int kNumShapes = 10;
     static constexpr int kNumSlopes = 9;
 

@@ -372,6 +372,21 @@ bool runBuiltinFxSelfTest() {
                 mid13k < -2.5 || cut20k > -2.0) {
                 eqProOk = false;
             }
+            // Steep cut slopes (72 dB/oct, 96 dB/oct, Brickwall) must diverge clearly in stopband attenuation.
+            dsp::BiquadCoeffs hp72[devices::EqFilterBank::kMaxSections]{};
+            dsp::BiquadCoeffs hp96[devices::EqFilterBank::kMaxSections]{};
+            dsp::BiquadCoeffs hpBr[devices::EqFilterBank::kMaxSections]{};
+            const int n72 = devices::EqFilterBank::buildBand(
+                hp72, Eq::LowCut, devices::EqFilterBank::Slope72, 44100.0, 1000.0, 0.0, 0.70710678);
+            const int n96 = devices::EqFilterBank::buildBand(
+                hp96, Eq::LowCut, devices::EqFilterBank::Slope96, 44100.0, 1000.0, 0.0, 0.70710678);
+            const int nBr = devices::EqFilterBank::buildBand(
+                hpBr, Eq::LowCut, devices::EqFilterBank::SlopeBrickwall, 44100.0, 1000.0, 0.0, 0.70710678);
+            const double wSub = nota::math::tau<double> * 707.0 / 44100.0;
+            const double d72 = devices::EqFilterBank::bandMagDb(hp72, n72, wSub);
+            const double d96 = devices::EqFilterBank::bandMagDb(hp96, n96, wSub);
+            const double dBr = devices::EqFilterBank::bandMagDb(hpBr, nBr, wSub);
+            if (n72 != 6 || n96 != 8 || nBr != 12 || !(d96 < d72 - 4.0) || !(dBr < d96 - 6.0)) { eqProOk = false; }
         }
 
         // Character: Warm produces measurable non-linear harmonics with negligible DC offset.

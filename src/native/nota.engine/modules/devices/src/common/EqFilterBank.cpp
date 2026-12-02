@@ -231,7 +231,7 @@ int slopeToOrder(int slope) NOTA_RT_SAFE {
     case EqFilterBank::Slope48: return 8;
     case EqFilterBank::Slope72: return 12;
     case EqFilterBank::Slope96: return 16;
-    case EqFilterBank::SlopeBrickwall: return 16;
+    case EqFilterBank::SlopeBrickwall: return 24;
     default: return 2;
     }
 }
@@ -244,11 +244,13 @@ int buildCut(dsp::BiquadCoeffs* out, bool isHp, int slope, double sr, double f0,
     int idx = 0;
     if (hasFirst) { out[idx++] = isHp ? firstOrderHP(sr, f0) : firstOrderLP(sr, f0); }
     const double res = std::max(q, 0.025) / math::rounded::invSqrt2To8Places;
+    const bool brick = slope == EqFilterBank::SlopeBrickwall;
     for (int k = 0; k < pairs && idx < EqFilterBank::kMaxSections; ++k) {
         double qk = bq[k];
         if (k == pairs - 1) {
-            const double bump = (slope == EqFilterBank::SlopeBrickwall) ? 1.18 : 1.0;
-            qk = std::clamp(qk * res * bump, 0.025, 40.0);
+            qk = std::clamp(qk * res * (brick ? 1.25 : 1.0), 0.025, 40.0);
+        } else if (brick && k == pairs - 2) {
+            qk = std::clamp(qk * 1.15, 0.025, 40.0);
         }
         out[idx++] = isHp ? vicanekHighpass(sr, f0, qk) : vicanekLowpass(sr, f0, qk);
     }
