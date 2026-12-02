@@ -786,6 +786,7 @@ public partial class MainWindow
         {
             LaneSettings = _vm.Settings,
             BeatsPerBar = Timeline.BeatsPerBar,   // bar lines and bar steps match the arrangement
+            ProjectMeterGrid = Timeline.ProjectMeterGrid,
             // Each clip whose notes changed, as one undo step. The roll can outlive a clip: the
             // track/clip may have been removed, shifted by a lower-index delete, undone, or
             // replaced by a project load while this editor stayed on screen. Pushing a stale

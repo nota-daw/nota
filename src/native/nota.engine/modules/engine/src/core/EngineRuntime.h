@@ -44,9 +44,14 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+namespace nota::engine {
+struct MeterMarker;
+}
 
 namespace nota::detail {
 
@@ -158,6 +163,8 @@ class EngineRuntime {
     bool setBpm(double bpm);
     double bpm() const;
     void setTimeSignature(int num, int denom);
+    bool setClickSound(bool strong, const std::string& path);
+    bool setMeterMarkers(std::span<const engine::MeterMarker> markers);
     void setLoop(bool enabled, double startBeat, double endBeat);
     void setMetronome(bool on);
     void seekBeats(double beat);
@@ -223,6 +230,7 @@ class EngineRuntime {
     static const TrackLane* masterTempoLane(const Graph& g);
     bool tempoAutomated() const;
     const TempoMap* tempoMap() const { return authoring_ ? authoring_->tempoMap.get() : nullptr; }
+    const MeterMap* meterMap() const { return authoring_ ? authoring_->meterMap.get() : nullptr; }
     double beatToSeconds(double beat) const {
         return tempoMap() ? tempoMap()->secondsAt(beat) : beat * 60.0 / authoringBpm_;
     }
@@ -279,11 +287,12 @@ class EngineRuntime {
         double blockStart, double spb, double sr, MidiEv* midiScratch, ExprEv* exprScratch, ArtEv* artScratch);
     void renderAudioClipsAt(const std::vector<AudioClip>& clips, float* dst, int32_t frames, const Transport& clock);
     void fillFrozen(Track& t, float* dst, int32_t frames, double blockStart, double spb); // M7 freeze playback
-    void renderMetronome(float* out, int32_t numFrames, double blockStartSamples);
-    bool renderCountIn(float* out, int32_t numFrames, double spb);
+    void renderMetronome(const Graph* graph, float* out, int32_t numFrames, double blockStartSamples);
+    bool renderCountIn(const Graph* graph, float* out, int32_t numFrames, double spb);
     void endCountIn();
     void launchCountInSlot();
-    void renderClick(float* out, float* cue, int32_t i, int clickLen, double sr, int32_t dest, float gain);
+    void renderClick(
+        const Graph* graph, float* out, float* cue, int32_t i, int clickLen, double sr, int32_t dest, float gain);
     void finishCue(float* cue, int32_t numFrames); // specs/089
     void renderTone(float* out, int32_t numFrames);
     void masterPanStage(float* out, int32_t frames, float pan, PanLaw law); // specs/099
@@ -511,10 +520,17 @@ class EngineRuntime {
     bool countInActive_ = false; // clicking the count-in; the transport starts when it runs out
     double countInPos_ = 0.0;    // beats clicked so far
     double countInTotal_ = 0.0;  // beats to click
-    int64_t lastCountInBeat_ = -1;
+    int32_t countInDenominator_ = 4;
+    double countInPulsesPerBeat_ = 1.0;
+    Transport::ClickPosition countInPattern_{0.0, 0, 4};
+    int64_t lastCountInPulse_ = -1;
     int clickRemaining_ = 0;
     double clickPhase_ = 0.0;
     double clickFreq_ = 1000.0;
+    int64_t clickSampleId_ = 0;
+    double clickSamplePosition_ = 0.0;
+    std::shared_ptr<const SampleBuffer> normalClick_, strongClick_;
+    void triggerClick(const Graph* graph, bool strong, int clickLen);
 
     // recording capture (audio thread)
     bool prevRecording_ = false;
@@ -538,7 +554,7 @@ class EngineRuntime {
     bool routedSeedPending_ = false;
     void trackRoutedDown(int32_t ownerId, const MidiEv* evs, int n, double blockStart, double spb, bool timed);
     double countInClockOffset() const {
-        const double denom = static_cast<double>(std::max(1, transport_.timeSigDenom()));
+        const double denom = static_cast<double>(countInDenominator_);
         return countInActive_ ? -(countInTotal_ - countInPos_) * 4.0 / denom : 0.0;
     }
     std::atomic<uint32_t> heldSeq_{0}; // held-note preview seqlock (UI reads, RT writes)

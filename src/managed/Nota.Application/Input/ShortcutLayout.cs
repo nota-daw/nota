@@ -54,6 +54,9 @@ public static class ShortcutLayout
             [grid] =
             [
                 F(Loc.T("preferences.alt_while_dragging"), Loc.T("preferences.move_freely_ignoring_the_grid")),
+                F(Loc.T("preferences.drag_meter_marker"), Loc.T("preferences.drag_meter_marker_help")),
+                F(Loc.T("preferences.right_click_meter_track"), Loc.T("preferences.right_click_meter_track_help")),
+                F(Loc.T("preferences.double_click_meter_track"), Loc.T("preferences.double_click_meter_track_help")),
                 F(Loc.T("preferences.audio_clip_editor_on_adsr"), Loc.T("preferences.cmd_1_5_act_on_the_arrangement")),
             ],
             [session] =

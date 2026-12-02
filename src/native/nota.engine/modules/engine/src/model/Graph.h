@@ -24,6 +24,7 @@
 namespace nota::detail {
 
 class RenderRoutingPlan;
+class MeterMap;
 
 // How a track's / return's pan is applied to a stereo signal (specs/006). Balance drops
 // the far channel as the pan moves; Stereo folds it into the near side. Identical for
@@ -50,6 +51,8 @@ struct TimeRegion {
 
 struct Graph {
     std::shared_ptr<const TempoMap> tempoMap;
+    std::shared_ptr<const MeterMap> meterMap;
+    std::shared_ptr<const nota::media::SampleBuffer> normalClick, strongClick;
     std::vector<std::shared_ptr<Track>> tracks;
     int32_t sceneCount = 8; // Session view rows (M5)
     // Scene names / colours / tempo / follow (Session P0). May be shorter than sceneCount

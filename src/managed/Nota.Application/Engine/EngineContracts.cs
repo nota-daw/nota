@@ -11,6 +11,15 @@ using System.Runtime.InteropServices;
 
 namespace Nota.Application;
 
+/// <summary>A time signature beginning at a zero-based bar number.</summary>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public readonly record struct MeterMarker(int Bar, int Numerator, int Denominator, int ClickCount = 0, ulong ClickAccents = 0,
+    int GridCount = 0, uint GridAccents = 0);
+
+public readonly record struct ClickPatternPreset(int ClickCount, ulong ClickAccents, ClickSounds? Sounds = null);
+
+public sealed record ClickSounds(string? Normal = null, string? Strong = null);
+
 /// <summary>What <see cref="IAudioEngine.RetryTake"/> did (specs/078).</summary>
 public enum RetryTakeResult
 {

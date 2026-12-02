@@ -6,15 +6,42 @@
 #include "core/EnginePrelude.h"
 #include "clips/ClipOps.h"
 #include "core/EngineRuntime.h"
+#include "core/MeterMap.h"
 #include "recording/RecordingOps.h"
 #include "session/SessionOps.h"
 #include "session/SessionPlayer.h"
+#include "model/Graph.h"
 
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <memory>
+#include <span>
+#include <utility>
 
 namespace nota::detail {
+
+bool EngineRuntime::setClickSound(bool strong, const std::string& path) {
+    if (!authoring_) return false;
+    auto sample = path.empty() ? nullptr : decodeAudioFile(path);
+    if (!path.empty() && (!sample || sample->samples.empty() || sample->sourceSampleRate <= 0.0)) return false;
+    auto graph = std::make_shared<Graph>(*authoring_);
+    (strong ? strongClick_ : normalClick_) = std::move(sample);
+    publishRaw(std::move(graph));
+    return true;
+}
+
+bool EngineRuntime::setMeterMarkers(std::span<const engine::MeterMarker> markers) {
+    if (!authoring_) return false;
+    auto map = MeterMap::build(markers);
+    if (!markers.empty() && !map) return false;
+    if (markers.empty() && !authoring_->meterMap) return true;
+    auto graph = std::make_shared<Graph>(*authoring_);
+    graph->meterMap = map ? std::make_shared<const MeterMap>(std::move(*map)) : nullptr;
+    pushUndo();
+    publishRaw(std::move(graph));
+    return true;
+}
 
 // --- debug tone ------------------------------------------------------------
 void EngineRuntime::setToneEnabled(bool enabled) {
@@ -76,7 +103,9 @@ void EngineRuntime::startCountIn(int32_t bars) {
     captureGate_.store(false, std::memory_order_relaxed);
     // Mirror it now so a poll before the audio thread picks the command up already sees
     // the count-in (Play pressed again = stop, not a second start).
-    uiCountIn_.store(static_cast<double>(bars) * transport_.beatsPerBar(), std::memory_order_relaxed);
+    const auto* map = meterMap();
+    const int beatsPerBar = map ? map->atBeat(transport_.uiPositionBeats()).marker.numerator : transport_.beatsPerBar();
+    uiCountIn_.store(static_cast<double>(bars) * beatsPerBar, std::memory_order_relaxed);
     if (!enqueueTransportStart(bars)) {
         uiCountIn_.store(0.0, std::memory_order_relaxed);
         captureGate_.store(true, std::memory_order_release);

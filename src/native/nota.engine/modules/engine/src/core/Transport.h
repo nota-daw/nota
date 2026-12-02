@@ -15,6 +15,8 @@
 
 namespace nota::detail {
 
+class MeterMap;
+
 class Transport {
   public:
     void setSampleRate(double sr) {
@@ -62,6 +64,12 @@ class Transport {
         return changed;
     }
     void detachTempoMap() { map_ = nullptr; }
+    bool attachMeterMap(const MeterMap* map) {
+        const bool changed = lastMeterMap_ != map;
+        meterMap_ = lastMeterMap_ = map;
+        return changed;
+    }
+    void detachMeterMap() { meterMap_ = nullptr; }
     bool hasTempoMap() const { return map_ != nullptr; }
     double samplesAtBeat(double beat) const { return map_ ? mappedSamplesAtBeat(beat) : beat * fixedSpb_; }
     double beatAtSamples(double sample) const { return map_ ? mappedBeatAtSamples(sample) : sample / fixedSpb_; }
@@ -116,7 +124,21 @@ class Transport {
     }
     double loopStartSamples() const { return samplesAtBeat(loopStartBeat_); }
     double loopEndSamples() const { return samplesAtBeat(loopEndBeat_); }
-    int timeSigDenom() const { return tsDenom_; }
+    struct ClickPosition {
+        double localPulse;
+        int64_t firstPulse;
+        int pulsesPerBar;
+        bool custom = false;
+        uint64_t accents = 0;
+
+        int accentAt(int64_t local) const {
+            const auto subdivision = local % pulsesPerBar;
+            return custom ? static_cast<int>((accents >> (subdivision * 2)) & 3) : subdivision == 0 ? 2 : 1;
+        }
+    };
+    ClickPosition clickPosition(double beat) const {
+        return meterMap_ ? mappedClickPosition(beat) : ClickPosition{beat * tsDenom_ / 4.0, 0, tsNum_};
+    }
 
     // Per-block transport snapshot for hosted plugins (AudioPlayHead sync). Built
     // from this block's start position (samples); everything else is live state.
@@ -156,6 +178,9 @@ class Transport {
     double fixedSpb_ = 22050.0;         // fixed tempo: recompute only on sample-rate/BPM changes
     const TempoMap* map_ = nullptr;     // only dereferenced during a protected render
     const TempoMap* lastMap_ = nullptr; // identity only, never dereferenced
+    const MeterMap* meterMap_ = nullptr;
+    const MeterMap* lastMeterMap_ = nullptr; // identity only
+    ClickPosition mappedClickPosition(double beat) const;
     int tsNum_ = 4, tsDenom_ = 4;
     bool playing_ = false;
     double playheadSamples_ = 0.0;

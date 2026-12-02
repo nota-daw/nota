@@ -122,8 +122,15 @@ if (args.Contains("--issue-1071"))
     Check(Math.Abs(At(6.5) - At(10.5)) < 1e-4, $"#1071 repeated duplicate ({At(6.5)} / {At(10.5)})");
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--meter"))
+{
+    foreach (var (ok, label) in MeterMapTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--tempo"))
 {
+    foreach (var (ok, label) in MeterMapTests.Run()) Check(ok, label);
     using (var tempoLane = new NotaEngine())
     {
         int failed = tempoLane.TempoLaneSelfTest();
@@ -16555,6 +16562,7 @@ using (var tempoLane = new NotaEngine())
     int failed = tempoLane.TempoLaneSelfTest();
     Check(failed == 0, $"tempo lane: the master Tempo lane drives the tempo map (engine self-test, failed check {failed})");
 }
+foreach (var (ok, label) in MeterMapTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMapTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMigrationTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MasterTempoLaneTests.Run()) Check(ok, label);

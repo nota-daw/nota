@@ -306,9 +306,13 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     const SnapshotHistory<Graph>::RenderScope graphScope(graphHist_);
     Graph* g = graphHist_.live();
     const bool tempoChanged = transport_.attachTempoMap(g ? g->tempoMap.get() : nullptr);
+    const bool meterChanged = transport_.attachMeterMap(g ? g->meterMap.get() : nullptr);
     struct TempoScope {
         Transport& t;
-        ~TempoScope() { t.detachTempoMap(); }
+        ~TempoScope() {
+            t.detachTempoMap();
+            t.detachMeterMap();
+        }
     } tempoScope{transport_};
     if (tempoChanged && transport_.isPlaying()) seekedThisBlock_ = seekedWhileRolling_ = true;
     drainCommands(g);
@@ -375,11 +379,15 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     // notes that began before the playhead but are still held get re-triggered at the
     // jump point — otherwise a note you start in the middle of stays silent.
     bool chase = playing && (!renderWasPlaying_ || seeked);
-    if (chase) {
-        const double b = transport_.positionBeats() * transport_.timeSigDenom() / 4.0;
+    if (chase || meterChanged) {
+        const auto position = transport_.clickPosition(transport_.positionBeats());
+        const double b = position.localPulse;
         const auto whole = static_cast<int64_t>(std::floor(b));
-        lastBeatEmitted_ = b - static_cast<double>(whole) < 1e-8 ? whole - 1 : whole;
-        clickRemaining_ = 0;
+        lastBeatEmitted_ = position.firstPulse + (b - static_cast<double>(whole) < 1e-8 ? whole - 1 : whole);
+        if (chase) {
+            clickRemaining_ = 0;
+            clickSampleId_ = 0;
+        }
     }
     renderWasPlaying_ = playing;
 
@@ -410,9 +418,8 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
             if (spb > 0.0)
                 onLoopWrap(g, transport_.beatAtSamples(transport_.loopStartSamples()),
                     transport_.beatAtSamples(seamEndSamples_));
-            lastBeatEmitted_ =
-                static_cast<int64_t>(std::ceil(transport_.positionBeats() * transport_.timeSigDenom() / 4.0 - 1e-8)) -
-                1;
+            const auto position = transport_.clickPosition(transport_.positionBeats());
+            lastBeatEmitted_ = position.firstPulse + static_cast<int64_t>(std::ceil(position.localPulse - 1e-8)) - 1;
             seamOffs_ = true;
             chase = true;
             if (nLoopSeams < 16) loopSeams[nLoopSeams++] = done; // declick this seam below
@@ -424,7 +431,7 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         }
         // End the segment where the count-in runs out, so the transport rolls on that sample.
         if (countInActive_ && spb > 0.0) {
-            const double left = (countInTotal_ - countInPos_) * spb * 4.0 / std::max(1, transport_.timeSigDenom());
+            const double left = (countInTotal_ - countInPos_) * spb * 4.0 / countInDenominator_;
             if (left < seg) seg = std::max(1, static_cast<int32_t>(std::lround(left)));
         }
         const double segStart = transport_.playheadSamples();
@@ -463,9 +470,9 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
             session().reportPassEvents(g, musicalStart / localSpb, seg / localSpb);
         chaseNotes_ = chase = seamOffs_ = false;
         bool countInDone = false;
-        if (playing) renderMetronome(out + done * 2, seg, segStart);
+        if (playing) renderMetronome(g, out + done * 2, seg, segStart);
         else if (countInActive_)
-            countInDone = renderCountIn(out + done * 2, seg, spb);
+            countInDone = renderCountIn(g, out + done * 2, seg, spb);
         transport_.advanceBy(seg);
         done += seg;
         if (countInDone) {
@@ -473,9 +480,10 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
             endCountIn();
             launchCountInSlot();
             // Let the metronome click the beat we launch on (not when starting mid-beat).
-            const double b = transport_.positionBeats() * transport_.timeSigDenom() / 4.0;
+            const auto position = transport_.clickPosition(transport_.positionBeats());
+            const double b = position.localPulse;
             const int64_t fb = static_cast<int64_t>(std::floor(b));
-            lastBeatEmitted_ = (b - static_cast<double>(fb) < 1e-6) ? fb - 1 : fb;
+            lastBeatEmitted_ = position.firstPulse + ((b - static_cast<double>(fb) < 1e-6) ? fb - 1 : fb);
             playing = chase = renderWasPlaying_ = true;
         }
     }

@@ -227,8 +227,15 @@ void EngineRuntime::drainCommands(Graph* g) {
             if (c.i0 > 0 && !transport_.isPlaying()) { // count-in first (i0 = bars)
                 countInActive_ = true;
                 countInPos_ = 0.0;
-                countInTotal_ = static_cast<double>(c.i0) * std::max(1, transport_.beatsPerBar());
-                lastCountInBeat_ = -1;
+                const auto meter = transport_.transportInfo(transport_.playheadSamples());
+                countInDenominator_ = std::max(1, meter.tsDenom);
+                const int beatsPerBar = std::max(1, meter.tsNum);
+                countInPattern_ = transport_.clickPosition(meter.ppqPosition);
+                countInPulsesPerBeat_ = static_cast<double>(countInPattern_.pulsesPerBar) / beatsPerBar;
+                countInTotal_ = static_cast<double>(c.i0) * beatsPerBar;
+                lastCountInPulse_ = -1;
+                clickRemaining_ = 0;
+                clickSampleId_ = 0;
                 uiCountIn_.store(countInTotal_, std::memory_order_relaxed);
                 // Shut the capture here too, in command order: a Stop queued just before (a
                 // retried take, #521) reopened the gate startCountIn() had shut.

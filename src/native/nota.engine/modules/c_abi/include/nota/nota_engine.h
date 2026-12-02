@@ -668,7 +668,24 @@ NOTA_API double nota_tempo_seconds_to_beat(const NotaEngine* engine, double seco
 NOTA_API double nota_tempo_bpm_at(const NotaEngine* engine, double beat);
 NOTA_API double nota_transport_bpm(const NotaEngine* engine);
 NOTA_API NotaResult nota_transport_set_time_signature(NotaEngine* engine, int32_t num, int32_t denom);
+
+typedef struct NotaMeterMarker {
+    int32_t bar;
+    int32_t numerator;
+    int32_t denominator;
+    int32_t click_count;
+    uint64_t click_accents;
+    int32_t grid_count;
+    uint32_t grid_accents;
+} NotaMeterMarker;
+
+// Markers use increasing zero-based bar indices and start at bar zero.
+// An empty list restores the legacy single-signature transport setting.
+NOTA_API NotaResult nota_transport_set_meter_markers(NotaEngine* engine, const NotaMeterMarker* markers, int32_t count);
+NOTA_API int32_t nota_transport_meter_marker_count(const NotaEngine* engine);
+NOTA_API NotaResult nota_transport_meter_marker(const NotaEngine* engine, int32_t index, NotaMeterMarker* out);
 NOTA_API NotaResult nota_transport_set_loop(NotaEngine* engine, int32_t enabled, double start_beat, double end_beat);
+NOTA_API NotaResult nota_transport_set_click_sound(NotaEngine* engine, int32_t strong, const char* path);
 NOTA_API NotaResult nota_transport_set_metronome(NotaEngine* engine, int32_t enabled);
 NOTA_API NotaResult nota_transport_seek(NotaEngine* engine, double beat);
 /* UI polls these (lock-free reads of the mirrored transport state). */

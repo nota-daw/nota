@@ -223,6 +223,9 @@ public sealed class Settings
     public int ArrangementClipLabels { get; set; } = 1;
     /// <summary>Show the song-structure (sections) lane over the ruler.</summary>
     public bool ArrangementShowSections { get; set; } = true;
+    public bool ArrangementShowMeterTrack { get; set; } = true;
+    public ClickSounds MetronomeSounds { get; set; } = new();
+    public Dictionary<string, ClickPatternPreset> MetronomePatterns { get; set; } = new();
     /// <summary>The arrangement's track-header column sits on the right of the lanes (#72);
     /// off = on the left. View ▸ Track headers on the right, or Settings → Appearance.</summary>
     public bool ArrangementHeadersRight { get; set; }

@@ -45,6 +45,7 @@ internal enum GlyphKind
     Menu,                          // the transport bar's Menu key: the whole app menu on Windows / Linux (#518)
     More,                          // the transport bar's overflow key: what the bar had no room for (#520)
     Assistant,                     // the Assistant panel's key: a speech bubble with a question mark (specs/098)
+    MeterTrack,
 }
 
 internal sealed class Glyph : Control
@@ -504,6 +505,7 @@ internal sealed class Glyph : Control
         [GlyphKind.Action] = ("M5 7 L10 12 L5 17 M12 17 H19", null),
         // Three rules, the last short (a track).
         [GlyphKind.Track] = ("M4 7 H20 M4 12 H20 M4 17 H13", null),
+        [GlyphKind.MeterTrack] = ("M4 6 H20 M4 18 H20 M7 6 V18 M12 6 V14 M16 6 V14", null),
         // A box with a knob (a device).
         [GlyphKind.Device] = ("M4 5 H20 V19 H4 ZM9 12 A3 3 0 1 0 15 12 A3 3 0 1 0 9 12", null),
         // A bookmark (a preset).

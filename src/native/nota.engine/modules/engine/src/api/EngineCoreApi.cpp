@@ -5,6 +5,7 @@
 
 #include "clips/ClipOps.h"
 #include "core/EngineRuntime.h"
+#include "core/MeterMap.h"
 #include "io/IoOps.h"
 #include "tracks/TrackOps.h"
 #include "recording/RecordingOps.h"
@@ -155,6 +156,35 @@ double Engine::Transport::bpm() const {
 }
 void Engine::Transport::setTimeSignature(int32_t num, int32_t denom) {
     if (auto p = impl_.lock()) p->runtime.setTimeSignature(num, denom);
+}
+
+bool Engine::Transport::setClickSound(bool strong, const std::string& path) {
+    if (auto p = impl_.lock()) return p->runtime.setClickSound(strong, path);
+    return false;
+}
+
+bool Engine::Transport::setMeterMarkers(std::span<const engine::MeterMarker> markers) {
+    if (auto p = impl_.lock()) return p->runtime.setMeterMarkers(markers);
+    return false;
+}
+
+int32_t Engine::Transport::meterMarkerCount() const {
+    if (auto p = impl_.lock())
+        if (const auto* map = p->runtime.meterMap()) return static_cast<int32_t>(map->regions().size());
+    return 0;
+}
+
+bool Engine::Transport::meterMarker(int32_t index, engine::MeterMarker& out) const {
+    if (auto p = impl_.lock()) {
+        if (const auto* map = p->runtime.meterMap()) {
+            const auto regions = map->regions();
+            if (index >= 0 && static_cast<size_t>(index) < regions.size()) {
+                out = regions[static_cast<size_t>(index)].marker;
+                return true;
+            }
+        }
+    }
+    return false;
 }
 void Engine::Transport::setLoop(bool enabled, double startBeat, double endBeat) {
     if (auto p = impl_.lock()) p->runtime.setLoop(enabled, startBeat, endBeat);

@@ -53,6 +53,17 @@ on a pool of render threads, export and freeze use every core, and an idle engin
 
 ## Project and transport
 
+- **Time Signature Track**: Add meter markers at bar boundaries in the lane below Sections.
+  Double-click empty space or right-click the lane to add a marker. Click a marker to edit
+  or delete it, or drag it to another bar.
+  Show or hide the lane with the toolbar button beside Assistant. The transport readout,
+  Arrangement and Piano Roll grids, and default metronome follow the project's meters.
+- **Metronome click patterns**: Right-click the metronome, choose the number of subdivisions,
+  and assign strong, normal or muted clicks for the active meter region. Use built-in patterns
+  for common groupings or save and reuse your own. Import audio for the Normal and Strong
+  voices in the **Sounds** tab, and recall both sounds with saved presets.
+- **Meter grid accents**: Choose subdivisions for thick vertical lines per meter region in
+  the metronome editor's **Options** tab. Arrangement and Piano Roll use the saved markings.
 - **Tempo automation**: tempo is a lane on the master track — pick **Tempo** in the
   master row's target pill (next to Volume) and draw it like any automation: points,
   curved segments for smooth ramps, two points on one beat for an instant change, marquee,
@@ -115,7 +126,8 @@ on a pool of render threads, export and freeze use every core, and an idle engin
   loop seam keep sounding and release tails ring into the next pass; an arpeggiator keeps its
   pattern going across the seam. The loop wraps only a playhead that plays into its end:
   playback (or recording) started past the loop end carries on.
-- **Metronome** and **count-in** before recording, Session slot takes from stop included (notes played on the count-in are recorded).
+- **Metronome** and **count-in** before recording, including Session slot takes from stop.
+  Count-in uses the starting meter region’s bar length and click pattern, and notes played during it are recorded.
   The click goes to Main, to Cue (past the master chain, never to the audience) or to both,
   at its own level (**Settings → Outputs**).
 - **Discard and retry take** (⌘. / Ctrl+., Transport menu, palette, MCP `retry_take`): drops

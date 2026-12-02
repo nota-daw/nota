@@ -98,7 +98,34 @@ public sealed partial class NotaEngine : IAudioEngine
     public void SetBpm(double bpm) { ThrowIfDisposed(); if (IsTempoAutomated) return; Check(NativeMethods.SetBpm(_handle, bpm)); }
     public double Bpm { get { ThrowIfDisposed(); return NativeMethods.TransportBpm(_handle); } }
     public void SetTimeSignature(int num, int denom) { ThrowIfDisposed(); Check(NativeMethods.SetTimeSignature(_handle, num, denom)); }
+
+    public unsafe bool SetMeterMarkers(ReadOnlySpan<MeterMarker> markers)
+    {
+        ThrowIfDisposed();
+        fixed (MeterMarker* pointer = markers)
+        {
+            var result = NativeMethods.SetMeterMarkers(_handle, pointer, markers.Length);
+            if (result == NativeMethods.NotaResult.InvalidArg) return false;
+            Check(result);
+            return true;
+        }
+    }
+
+    public MeterMarker[] GetMeterMarkers()
+    {
+        ThrowIfDisposed();
+        var markers = new MeterMarker[NativeMethods.MeterMarkerCount(_handle)];
+        for (int i = 0; i < markers.Length; i++)
+            Check(NativeMethods.GetMeterMarker(_handle, i, out markers[i]));
+        return markers;
+    }
     public void SetLoop(bool enabled, double startBeat, double endBeat) { ThrowIfDisposed(); Check(NativeMethods.SetLoop(_handle, enabled ? 1 : 0, startBeat, endBeat)); }
+    public bool SetClickSound(bool strong, string? path)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.SetClickSound(_handle, strong ? 1 : 0, path ?? "") == NativeMethods.NotaResult.Ok;
+    }
+
     public void SetMetronome(bool enabled) { ThrowIfDisposed(); Check(NativeMethods.SetMetronome(_handle, enabled ? 1 : 0)); }
     public void Seek(double beat) { ThrowIfDisposed(); Check(NativeMethods.Seek(_handle, beat)); }
 

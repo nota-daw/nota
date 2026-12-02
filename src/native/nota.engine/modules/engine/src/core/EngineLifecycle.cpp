@@ -334,6 +334,11 @@ bool graphNeedsRoutingPlan(const Graph& g) noexcept {
 } // namespace
 
 void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
+    if (g && (g->normalClick != normalClick_ || g->strongClick != strongClick_)) {
+        if (restored) g = std::make_shared<Graph>(*g);
+        g->normalClick = normalClick_;
+        g->strongClick = strongClick_;
+    }
     if (g && !restored &&
         (!authoring_ || g->masterTrack != authoring_->masterTrack || g->tempoMap != authoring_->tempoMap))
         deriveTempoMap(*g); // specs/099: the master Tempo lane is the tempo
