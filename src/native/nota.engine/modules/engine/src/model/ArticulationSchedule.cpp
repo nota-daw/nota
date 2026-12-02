@@ -240,6 +240,7 @@ bool keyHeldAcross(
         if (held) return;
         const double end = placementTime(c, p, p.lengthBeats);
         for (const Note& note : p.clip->notes) {
+            if (note.muted) continue;
             if (&note == self && p.order == selfOrder) continue;
             if (note.startBeat >= p.lengthBeats || note.startBeat + note.lengthBeats <= 0.0) continue;
             const ArticulationEntry* e = c.table.resolve(note.articulation);
@@ -325,6 +326,7 @@ void scheduleAll(Writer& w, const Ctx& c, const Window& win, const Emit& emit, c
     emit([&](const Placement& p) {
         const double end = placementTime(c, p, p.lengthBeats);
         for (const Note& note : p.clip->notes) {
+            if (note.muted) continue;
             if (note.startBeat >= p.lengthBeats || note.startBeat + note.lengthBeats <= 0.0) continue;
             const ArticulationEntry* e = c.table.resolve(note.articulation);
             if (!e || e->trigger != ArticulationTrigger::Momentary) continue;
@@ -416,7 +418,7 @@ int scheduleSlotArticulations(const MidiClip& slotClip, double loopBeats, bool l
         maxShift = std::max(maxShift, c.trackShift + e.offsetMs * c.msToS);
     double tail = 0.0;
     for (const Note& note : slotClip.notes)
-        if (note.startBeat >= 0.0 && note.startBeat < loopBeats)
+        if (!note.muted && note.startBeat >= 0.0 && note.startBeat < loopBeats)
             tail = std::max(tail, (note.startBeat + note.lengthBeats - loopBeats) * b.spb);
     const double late = std::max(0.0, maxShift) + std::max(c.hold, tail);
     const double early = c.trackShift + c.lo; // the earliest trigger relative to its note's grid time

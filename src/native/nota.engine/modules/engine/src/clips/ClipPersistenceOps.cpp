@@ -555,6 +555,7 @@ Note ClipOps::noteFromData(const NoteData& d) const {
     n.lengthBeats = d.lengthBeats;
     n.velocity = d.velocity;
     n.articulation = d.articulationId > 0 ? d.articulationId : 0;
+    n.muted = d.muted;
     if (d.exprId > 0) {
         std::lock_guard<std::mutex> lk(exprMx_);
         auto it = exprStore_.find(d.exprId);
@@ -573,6 +574,7 @@ void ClipOps::noteToData(const Note& n, NoteData& d) {
     d.velocity = n.velocity;
     d.exprId = n.expr ? n.exprId : 0;
     d.articulationId = n.articulation;
+    d.muted = n.muted;
 }
 
 // --- articulation maps (specs/085) ---------------------------------------------------------

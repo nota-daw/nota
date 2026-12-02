@@ -54,7 +54,8 @@ int EngineRuntime::gatherInstrumentNotes(
                 if constexpr (Shifted)
                     shiftS = artTable ? trackShiftS + articulationOffsetMs(artTable, note.articulation) * msToS
                                       : trackShiftS;
-                if (note.startBeat >= clip.lengthBeats || note.startBeat + note.lengthBeats <= 0.0) return;
+                if (note.muted || note.startBeat >= clip.lengthBeats || note.startBeat + note.lengthBeats <= 0.0)
+                    return;
                 auto at = [&](double clipBeat) {
                     if constexpr (Mapped) return renderSampleAtBeat(clip.startBeat + clipBeat, blockStart, spb);
                     else

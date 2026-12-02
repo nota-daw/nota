@@ -116,11 +116,11 @@ inline int32_t copyByteVector(const std::vector<uint8_t>& v, uint8_t* out, int32
 }
 
 inline engine::NoteData toCppNote(const NotaNoteData& n) noexcept {
-    return {n.pitch, n.start_beat, n.length_beats, n.velocity, n.expr_id, n.articulation_id};
+    return {n.pitch, n.start_beat, n.length_beats, n.velocity, n.expr_id, n.articulation_id, n.muted != 0};
 }
 
 inline NotaNoteData toCNote(const engine::NoteData& n) noexcept {
-    return {n.pitch, n.startBeat, n.lengthBeats, n.velocity, n.exprId, n.articulationId};
+    return {n.pitch, n.startBeat, n.lengthBeats, n.velocity, n.exprId, n.articulationId, n.muted ? 1 : 0};
 }
 
 inline engine::AutomationPointData toCppAutoPoint(const NotaAutomationPoint& p) noexcept {

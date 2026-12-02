@@ -28,6 +28,48 @@ const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingF
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
 
+if (args.Contains("--piano-roll-recording-drags"))
+{
+    foreach (bool session in new[] { false, true })
+    foreach (bool stretch in new[] { false, true })
+    {
+        var original = new NotaNote(60, 1, 1, 0.5f);
+        var recorded = new NotaNote(62, 0.25, 0.25, 0.75f);
+        NotaNote[]? committed = null;
+        var roll = new PianoRollView
+        {
+            Commit = notes => committed = notes.ToArray(),
+            CommitClips = session ? null : (clips, _) => committed = clips.Single().Notes.ToArray(),
+        };
+        roll.SetClipIdentity(1, session ? -2 : 0);
+        var clips = Nota.Application.Editing.ClipSet.Single(1, 0, 0, 4);
+        void LoadNotes(NotaNote[] notes, bool recordingRefresh = false)
+        {
+            if (session) roll.SetNotes(notes, 4, recordingRefresh);
+            else roll.SetClips(clips, [new(1, 0, notes)], _ => Avalonia.Media.Brushes.Blue,
+                recordingRefresh: recordingRefresh);
+        }
+        LoadNotes([original]);
+        var host = new Window { Width = 1000, Height = 600, Content = roll };
+        host.Show(); Pump();
+        var grid = Prop<Control>(roll, "_gridControl");
+        double x = (double)Invoke(grid, "BeatToX", stretch ? 2.0 : 1.5)!;
+        double y = (double)Invoke(grid, "PitchToY", 60)!;
+        var from = grid.TranslatePoint(new Point(x + (stretch ? -2 : 0), y + 2), host)!.Value;
+        var to = from + (stretch ? new Vector(70, 0) : new Vector(0, -25));
+        var modifiers = stretch ? Avalonia.Input.RawInputModifiers.Alt : Avalonia.Input.RawInputModifiers.None;
+        host.MouseDown(from, Avalonia.Input.MouseButton.Left, modifiers);
+        host.MouseMove(to, modifiers | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        LoadNotes([recorded, original], recordingRefresh: true);
+        host.MouseUp(to, Avalonia.Input.MouseButton.Left, modifiers);
+        Check(committed is { Length: 2 } && NotaNote.Same(committed[0], recorded) && committed[1].Pitch == 60
+            && (stretch ? committed[1].LengthBeats > original.LengthBeats : committed[1].Velocity > original.Velocity),
+            $"{(session ? "Session" : "Arrangement")} {(stretch ? "stretch" : "velocity")} drag survives a recording reload before release");
+        host.Close(); Pump();
+    }
+    return failures == 0 ? 0 : 1;
+}
+
 // ---- picker model (T006) -----------------------------------------------------------------
 {
     var seen = ParamPickerModel.NewSeen();

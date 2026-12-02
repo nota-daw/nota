@@ -59,7 +59,7 @@ void EngineRuntime::renderSessionSlotRaw(Track& t, float* dst, int32_t frames, d
     const ArticulationTable* artTable = t.articulationTable.get();
     const double trackMs = t.midiOffsetMs();
     for (const Note& note : s.midi.notes) {
-        if (note.startBeat < 0.0 || note.startBeat >= L) continue;
+        if (note.muted || note.startBeat < 0.0 || note.startBeat >= L) continue;
         const double shiftS =
             artTable ? (trackMs + articulationOffsetMs(artTable, note.articulation)) * msToS : trackMs * msToS;
         const double shiftBeats = shiftS / spb;
