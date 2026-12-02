@@ -14,6 +14,12 @@ void Check(bool cond, string label)
     if (!cond) failures++;
 }
 
+if (args.Contains("--poly-voice-parity"))
+{
+    foreach (var (ok, label) in RenderDagParallelTests.CheckPolySynthVoiceBatchParity()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 static float Rms(float[] buf, int frames)
 {
     double sum = 0;
