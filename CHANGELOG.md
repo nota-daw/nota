@@ -23,6 +23,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Detached Piano Roll (#1123)**: Use the Devices toolbar toggle to give the note grid
+  and velocity lane more room. The detached window remembers its own Devices setting,
+  also available under Settings → Editing.
 - **Piano Roll (#1121)**: Drag either boundary in the ruler to resize an Arrangement MIDI clip.
   Optional Auto expand grows the clip to fit notes placed beyond its bounds. Scroll left
   to draw before the clip start. Adding and shaping a note and any clip growth undo together.
