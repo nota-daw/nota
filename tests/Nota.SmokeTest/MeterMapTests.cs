@@ -96,12 +96,15 @@ internal static class MeterMapTests
         {
             var strongPath = Path.Combine(clickDirectory.FullName, "strong.wav");
             var normalPath = Path.Combine(clickDirectory.FullName, "normal.wav");
+            var longPath = Path.Combine(clickDirectory.FullName, "long.wav");
             WavWriter.WriteSine(strongPath, .02, 500, 24000);
             WavWriter.WriteSine(normalPath, .02, 100, 48000);
+            WavWriter.WriteSine(longPath, 2.1, 100, 48000);
             engine.StopTransport();
             engine.SetMeterMarkers([patterns[0]]);
             bool soundsLoaded = engine.SetClickSound(true, strongPath) && engine.SetClickSound(false, normalPath);
-            bool invalidRejected = !engine.SetClickSound(true, strongPath + ".missing");
+            bool invalidRejected = !engine.SetClickSound(true, strongPath + ".missing") &&
+                !engine.SetClickSound(true, longPath);
             engine.Seek(0);
             engine.Play();
             Array.Clear(samples);

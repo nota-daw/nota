@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <new>
 #include <string>
 #include <utility>
@@ -350,10 +351,28 @@ NotaResult nota_transport_set_loop(NotaEngine* e, int32_t enabled, double s, dou
     return NOTA_OK;
 }
 
-NotaResult nota_transport_set_click_sound(NotaEngine* e, int32_t strong, const char* path) {
-    if (!e || !path || (strong != 0 && strong != 1)) return NOTA_ERR_INVALID_ARG;
+struct NotaClickSound {
+    std::shared_ptr<const nota::media::SampleBuffer> sample;
+};
+
+NotaClickSound* nota_click_sound_prepare(const char* path) {
+    if (!path || !*path) return nullptr;
     try {
-        return nota::c_abi::eng(e).transport().setClickSound(strong != 0, path) ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+        auto sample = nota::Engine::Transport::prepareClickSound(path);
+        return sample ? std::make_unique<NotaClickSound>(NotaClickSound{std::move(sample)}).release() : nullptr;
+    } catch (...) { return nullptr; }
+}
+
+void nota_click_sound_destroy(NotaClickSound* sound) {
+    std::unique_ptr<NotaClickSound> owned(sound);
+}
+
+NotaResult nota_transport_set_click_sound(NotaEngine* e, int32_t strong, const NotaClickSound* sound) {
+    if (!e || (strong != 0 && strong != 1)) return NOTA_ERR_INVALID_ARG;
+    try {
+        return nota::c_abi::eng(e).transport().setClickSound(strong != 0, sound ? sound->sample : nullptr)
+                   ? NOTA_OK
+                   : NOTA_ERR_INVALID_ARG;
     } catch (...) { return NOTA_ERR_INVALID_ARG; }
 }
 

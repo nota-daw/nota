@@ -102,8 +102,14 @@ internal static partial class NativeMethods
     [LibraryImport(Lib, EntryPoint = "nota_transport_loop_record_mode")]
     internal static partial int LoopRecordMode(IntPtr engine);
 
-    [LibraryImport(Lib, EntryPoint = "nota_transport_set_click_sound", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial NotaResult SetClickSound(IntPtr engine, int strong, string path);
+    [LibraryImport(Lib, EntryPoint = "nota_click_sound_prepare", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial IntPtr PrepareClickSound(string path);
+
+    [LibraryImport(Lib, EntryPoint = "nota_click_sound_destroy")]
+    internal static partial void DestroyClickSound(IntPtr sound);
+
+    [LibraryImport(Lib, EntryPoint = "nota_transport_set_click_sound")]
+    internal static partial NotaResult SetClickSound(IntPtr engine, int strong, IntPtr sound);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_metronome")]
     internal static partial NotaResult SetMetronome(IntPtr engine, int enabled);

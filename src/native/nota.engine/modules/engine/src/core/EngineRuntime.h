@@ -163,7 +163,7 @@ class EngineRuntime {
     bool setBpm(double bpm);
     double bpm() const;
     void setTimeSignature(int num, int denom);
-    bool setClickSound(bool strong, const std::string& path);
+    bool setClickSound(bool strong, std::shared_ptr<const SampleBuffer> sample);
     bool setMeterMarkers(std::span<const engine::MeterMarker> markers);
     void setLoop(bool enabled, double startBeat, double endBeat);
     void setMetronome(bool on);

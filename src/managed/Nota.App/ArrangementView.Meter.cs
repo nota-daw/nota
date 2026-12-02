@@ -30,6 +30,14 @@ public sealed partial class ArrangementView
     internal event Action? MeterGridChanged;
     private bool _showMeterTrack = true;
     private bool _meterTrackCollapsed;
+    private Action? _cancelMeterDrag;
+
+    private bool CancelMeterDrag()
+    {
+        if (_cancelMeterDrag is not { } cancel) return false;
+        cancel();
+        return true;
+    }
 
     public bool ShowMeterTrack
     {
@@ -126,6 +134,7 @@ public sealed partial class ArrangementView
     {
         var markers = _engine?.GetMeterMarkers() ?? [];
         if (markers.SequenceEqual(_meterMarkers)) return;
+        CancelMeterDrag();
         _meterMarkers = markers;
         _meterGrid = markers.Length == 0 ? null : new MeterGrid(markers);
         _meterLane.Children.Clear();
@@ -156,8 +165,19 @@ public sealed partial class ArrangementView
         button.AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (!e.GetCurrentPoint(button).Properties.IsLeftButtonPressed) return;
+            CancelMeterDrag();
             skipClick = false;
-            if (marker.Bar > 0) pressedX = e.GetPosition(_meterLane).X;
+            if (marker.Bar <= 0) return;
+            pressedX = e.GetPosition(_meterLane).X;
+            _cancelMeterDrag = () =>
+            {
+                pressedX = null;
+                skipClick = dragging;
+                dragging = false;
+                targetBar = marker.Bar;
+                _cancelMeterDrag = null;
+                PositionMeterMarkers();
+            };
         }, RoutingStrategies.Tunnel);
         button.AddHandler(PointerMovedEvent, (_, e) =>
         {
@@ -172,7 +192,9 @@ public sealed partial class ArrangementView
         }, RoutingStrategies.Tunnel);
         button.AddHandler(PointerReleasedEvent, (_, _) =>
         {
+            if (pressedX is null) return;
             pressedX = null;
+            _cancelMeterDrag = null;
             if (!dragging) return;
             dragging = false;
             skipClick = true;
@@ -191,14 +213,8 @@ public sealed partial class ArrangementView
                     .OrderBy(m => m.Bar).ToArray());
             });
         }, RoutingStrategies.Tunnel);
-        button.PointerCaptureLost += (_, _) =>
-        {
-            pressedX = null;
-            if (!dragging) return;
-            dragging = false;
-            targetBar = marker.Bar;
-            PositionMeterMarkers();
-        };
+        // macOS can lose capture before the ordinary button-up reaches the marker.
+        // Escape and window deactivation cancel through CancelActiveGesture instead.
     }
 
     private void PositionMeterMarkers()
@@ -211,6 +227,7 @@ public sealed partial class ArrangementView
 
     private void LayoutMeterRow()
     {
+        if (!_showMeterTrack || _meterTrackCollapsed) CancelMeterDrag();
         _meterRow.IsVisible = _showMeterTrack;
         _meterRow.Height = _meterTrackCollapsed ? MeterTrackCollapsedHeight : MeterTrackHeight;
         _meterLane.IsVisible = _showMeterTrack && !_meterTrackCollapsed;

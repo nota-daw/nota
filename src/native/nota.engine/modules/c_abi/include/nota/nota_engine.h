@@ -717,7 +717,10 @@ NOTA_API NotaResult nota_transport_set_meter_markers(NotaEngine* engine, const N
 NOTA_API int32_t nota_transport_meter_marker_count(const NotaEngine* engine);
 NOTA_API NotaResult nota_transport_meter_marker(const NotaEngine* engine, int32_t index, NotaMeterMarker* out);
 NOTA_API NotaResult nota_transport_set_loop(NotaEngine* engine, int32_t enabled, double start_beat, double end_beat);
-NOTA_API NotaResult nota_transport_set_click_sound(NotaEngine* engine, int32_t strong, const char* path);
+typedef struct NotaClickSound NotaClickSound;
+NOTA_API NotaClickSound* nota_click_sound_prepare(const char* path);
+NOTA_API void nota_click_sound_destroy(NotaClickSound* sound);
+NOTA_API NotaResult nota_transport_set_click_sound(NotaEngine* engine, int32_t strong, const NotaClickSound* sound);
 NOTA_API NotaResult nota_transport_set_metronome(NotaEngine* engine, int32_t enabled);
 NOTA_API NotaResult nota_transport_seek(NotaEngine* engine, double beat);
 /* UI polls these (lock-free reads of the mirrored transport state). */

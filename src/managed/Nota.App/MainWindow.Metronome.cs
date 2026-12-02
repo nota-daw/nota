@@ -4,6 +4,7 @@
 using System;
 using System.Linq;
 using System.IO;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -30,7 +31,7 @@ public partial class MainWindow
         var body = new ContentControl();
         var marker = Timeline.MeterAtPlayhead();
         var sounds = new MetronomeSoundsPanel(this, vm);
-        var pattern = new ClickPatternEditor(marker, vm.Settings, Timeline.SetClickPattern, sounds.Load);
+        var pattern = new ClickPatternEditor(marker, vm.Settings, Timeline.SetClickPattern, clickSounds => _ = sounds.LoadAsync(clickSounds));
         var options = BuildMetronomeOptions(vm, marker, Timeline.SetGridAccents);
         panel.Children.Add(ClipEditorKit.Segments(
             [Loc.T("metronome.pattern"), Loc.T("metronome.sounds"), Loc.T("metronome.options")], 0,
@@ -149,7 +150,7 @@ public partial class MainWindow
         private readonly MainWindowViewModel _vm;
         private readonly TextBlock _normalName = new() { TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
         private readonly TextBlock _strongName = new() { TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
-        private readonly TextBlock _error = new() { Text = Loc.T("metronome.sound_load_failed"), IsVisible = false };
+        private readonly TextBlock _error = new() { Text = Loc.T("metronome.sound_load_failed"), IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
 
         public MetronomeSoundsPanel(MainWindow owner, MainWindowViewModel vm)
         {
@@ -173,6 +174,7 @@ public partial class MainWindow
             choose.Click += async (_, _) =>
             {
                 string? copied = null;
+                IsEnabled = false;
                 try
                 {
                     var title = Loc.T("metronome.choose_sound");
@@ -183,10 +185,18 @@ public partial class MainWindow
                     });
                     if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
                     var directory = Path.Combine(NotaPaths.DataDir, "metronome", Guid.NewGuid().ToString("N"));
-                    Directory.CreateDirectory(directory);
                     copied = Path.Combine(directory, Path.GetFileName(path));
-                    File.Copy(path, copied);
-                    if (SetSound(strong, copied)) copied = null;
+                    string destination = copied;
+                    bool imported = await Task.Run(() =>
+                    {
+                        // Bound the copy as well as the native decoded duration.
+                        if (new FileInfo(path).Length > 32 * 1024 * 1024) return false;
+                        Directory.CreateDirectory(directory);
+                        File.Copy(path, destination);
+                        return true;
+                    });
+                    if (!imported) _error.IsVisible = true;
+                    else if (await SetSound(strong, copied)) copied = null;
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -194,6 +204,7 @@ public partial class MainWindow
                 }
                 finally
                 {
+                    IsEnabled = true;
                     if (copied is not null)
                     {
                         try { File.Delete(copied); }
@@ -202,20 +213,19 @@ public partial class MainWindow
                     }
                 }
             };
-            reset.Click += (_, _) => SetSound(strong, null);
+            reset.Click += async (_, _) => await SetSound(strong, null);
             return row;
         }
 
-        public void Load(ClickSounds sounds)
+        public async Task LoadAsync(ClickSounds sounds)
         {
-            bool normal = SetSound(false, sounds.Normal);
-            bool strong = SetSound(true, sounds.Strong);
-            _error.IsVisible = !normal || !strong;
+            var result = await Task.WhenAll(SetSound(false, sounds.Normal), SetSound(true, sounds.Strong));
+            _error.IsVisible = !result[0] || !result[1];
         }
 
-        private bool SetSound(bool strong, string? path)
+        private async Task<bool> SetSound(bool strong, string? path)
         {
-            _error.IsVisible = !_vm.Engine.SetClickSound(strong, path);
+            _error.IsVisible = !await _vm.Engine.SetClickSoundAsync(strong, path);
             if (_error.IsVisible) return false;
             var sounds = _vm.Settings.Current.MetronomeSounds;
             _vm.Settings.Current.MetronomeSounds = strong ? sounds with { Strong = path } : sounds with { Normal = path };

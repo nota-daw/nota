@@ -21,10 +21,8 @@
 
 namespace nota::detail {
 
-bool EngineRuntime::setClickSound(bool strong, const std::string& path) {
+bool EngineRuntime::setClickSound(bool strong, std::shared_ptr<const SampleBuffer> sample) {
     if (!authoring_) return false;
-    auto sample = path.empty() ? nullptr : decodeAudioFile(path);
-    if (!path.empty() && (!sample || sample->samples.empty() || sample->sourceSampleRate <= 0.0)) return false;
     auto graph = std::make_shared<Graph>(*authoring_);
     (strong ? strongClick_ : normalClick_) = std::move(sample);
     publishRaw(std::move(graph));

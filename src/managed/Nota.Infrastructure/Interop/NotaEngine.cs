@@ -120,10 +120,39 @@ public sealed partial class NotaEngine : IAudioEngine
         return markers;
     }
     public void SetLoop(bool enabled, double startBeat, double endBeat) { ThrowIfDisposed(); Check(NativeMethods.SetLoop(_handle, enabled ? 1 : 0, startBeat, endBeat)); }
+    private readonly int[] _clickSoundRequests = new int[2];
+
     public bool SetClickSound(bool strong, string? path)
     {
         ThrowIfDisposed();
-        return NativeMethods.SetClickSound(_handle, strong ? 1 : 0, path ?? "") == NativeMethods.NotaResult.Ok;
+        int voice = strong ? 1 : 0;
+        int request = Interlocked.Increment(ref _clickSoundRequests[voice]);
+        var sound = path is null ? IntPtr.Zero : NativeMethods.PrepareClickSound(path);
+        return PublishClickSound(voice, request, path, sound);
+    }
+
+    // Start from the authoring thread. Only the detached sample decode runs on the worker.
+    public async Task<bool> SetClickSoundAsync(bool strong, string? path)
+    {
+        ThrowIfDisposed();
+        int voice = strong ? 1 : 0;
+        int request = Interlocked.Increment(ref _clickSoundRequests[voice]);
+        var sound = path is null ? IntPtr.Zero : await Task.Run(() => NativeMethods.PrepareClickSound(path));
+        return PublishClickSound(voice, request, path, sound);
+    }
+
+    private bool PublishClickSound(int voice, int request, string? path, IntPtr sound)
+    {
+        try
+        {
+            return _handle != IntPtr.Zero && request == Volatile.Read(ref _clickSoundRequests[voice]) &&
+                (path is null || sound != IntPtr.Zero) &&
+                NativeMethods.SetClickSound(_handle, voice, sound) == NativeMethods.NotaResult.Ok;
+        }
+        finally
+        {
+            if (sound != IntPtr.Zero) NativeMethods.DestroyClickSound(sound);
+        }
     }
 
     public void SetMetronome(bool enabled) { ThrowIfDisposed(); Check(NativeMethods.SetMetronome(_handle, enabled ? 1 : 0)); }

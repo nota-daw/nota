@@ -13,6 +13,10 @@
 #include <string>
 #include <utility>
 
+namespace nota::media {
+struct SampleBuffer;
+}
+
 namespace nota::engine {
 
 struct MeterMarker {
@@ -65,7 +69,8 @@ class NOTA_ENGINE_CORE_API Engine::Transport {
     bool setBpm(double bpm);
     double bpm() const;
     void setTimeSignature(int32_t num, int32_t denom);
-    bool setClickSound(bool strong, const std::string& path);
+    static std::shared_ptr<const media::SampleBuffer> prepareClickSound(const std::string& path);
+    bool setClickSound(bool strong, std::shared_ptr<const media::SampleBuffer> sample);
     bool setMeterMarkers(std::span<const engine::MeterMarker> markers);
     int32_t meterMarkerCount() const;
     bool meterMarker(int32_t index, engine::MeterMarker& out) const;

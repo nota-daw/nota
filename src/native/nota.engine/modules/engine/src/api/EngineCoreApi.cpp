@@ -29,6 +29,9 @@
 #include "nota/engine/Transport.h"
 #include "render/HybridBufferController.h"
 #include "nota/media/AudioCodecTypes.h"
+#include "nota/media/AudioCodecRegistry.h"
+#include "nota/media/IAudioDecoder.h"
+#include "nota/media/SampleBuffer.h"
 #include "nota/engine/Types.h"
 #include "nota/pluginhost/PluginHostImpl.h"
 #include "nota/pluginhost/PluginHostModule.h"
@@ -159,8 +162,34 @@ void Engine::Transport::setTimeSignature(int32_t num, int32_t denom) {
     if (auto p = impl_.lock()) p->runtime.setTimeSignature(num, denom);
 }
 
-bool Engine::Transport::setClickSound(bool strong, const std::string& path) {
-    if (auto p = impl_.lock()) return p->runtime.setClickSound(strong, path);
+std::shared_ptr<const media::SampleBuffer> Engine::Transport::prepareClickSound(const std::string& path) {
+    constexpr double maxSeconds = 2.0;
+    constexpr double maxRate = 384000.0;
+    constexpr int maxChannels = 8;
+    auto decoder = media::AudioCodecRegistry::instance().openDecoder(path);
+    if (!decoder) return {};
+    const auto info = decoder->info();
+    if (!info.valid() || info.sampleRate > maxRate || info.channels > maxChannels) return {};
+    const auto maxFrames = static_cast<int64_t>(maxSeconds * info.sampleRate);
+    if (info.totalFrames > maxFrames) return {};
+    const auto capacity = info.totalFrames > 0 ? info.totalFrames + 1 : maxFrames + 1;
+    auto sample = std::make_shared<media::SampleBuffer>();
+    sample->channels = info.channels;
+    sample->sourceSampleRate = info.sampleRate;
+    sample->samples.resize(static_cast<size_t>(capacity) * info.channels);
+    while (sample->frames < capacity) {
+        const auto read =
+            decoder->readFrames(capacity - sample->frames, sample->samples.data() + sample->frames * info.channels);
+        if (read <= 0) break;
+        sample->frames += read;
+    }
+    if (sample->frames <= 0 || sample->frames > maxFrames) return {};
+    sample->samples.resize(static_cast<size_t>(sample->frames) * info.channels);
+    return sample;
+}
+
+bool Engine::Transport::setClickSound(bool strong, std::shared_ptr<const media::SampleBuffer> sample) {
+    if (auto p = impl_.lock()) return p->runtime.setClickSound(strong, std::move(sample));
     return false;
 }
 

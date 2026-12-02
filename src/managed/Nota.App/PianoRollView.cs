@@ -685,14 +685,15 @@ public sealed partial class PianoRollView : UserControl
         return Math.Ceiling(Math.Max(0, -beat) / period) * period;
     }
 
-    private IEnumerable<double> EditorGridLines(double from, double to, double step)
+    private IEnumerable<double> EditorGridLines(double from, double to, GridStep gridStep)
     {
         if (_projectMeterGrid is { } meter)
         {
-            foreach (double beat in meter.Lines(from + RulerOrigin, to + RulerOrigin, _ => step))
+            foreach (double beat in meter.Lines(from + RulerOrigin, to + RulerOrigin, region => gridStep.Beats(region.BarLength)))
                 yield return beat - RulerOrigin;
             yield break;
         }
+        double step = gridStep.Beats(_beatsPerBar);
         double offset = GridOffset(from, step);
         foreach (double beat in SnapGrid.GridLines(from + offset, to + offset, step, _beatsPerBar))
             yield return beat - offset;
@@ -1917,7 +1918,7 @@ public sealed partial class PianoRollView : UserControl
         var draw = SnapGridState.Draw;
         var lines = _projectMeterGrid?.Lines(ScrollBeats + RulerOrigin, viewEnd + RulerOrigin,
             region => draw.Beats(region.BarLength)).Select(beat => beat - RulerOrigin)
-            ?? EditorGridLines(ScrollBeats, viewEnd, draw.Beats(_beatsPerBar));
+            ?? EditorGridLines(ScrollBeats, viewEnd, draw);
         foreach (double b in lines)
         {
             double x = BeatToX(b) + 0.5;
@@ -3185,8 +3186,9 @@ public sealed partial class PianoRollView : UserControl
                     // Stay on-grid at clip and duration limits. If no grid line
                     // fits, preserve the original gesture state.
                     double limit = Math.Clamp(edge, lo, hi);
-                    double step = _o.SnapStep;
-                    edge = _o.EditorGridLines(Math.Max(lo, limit - step), Math.Min(hi, limit + step), step)
+                    var gridStep = _o.SnapGridState.Snap;
+                    double step = _o._projectMeterGrid?.Regions.Max(region => gridStep.Beats(region.BarLength)) ?? _o.SnapStep;
+                    edge = _o.EditorGridLines(Math.Max(lo, limit - step), Math.Min(hi, limit + step), gridStep)
                         .Where(beat => beat >= lo && beat <= hi)
                         .OrderBy(beat => Math.Abs(beat - limit))
                         .DefaultIfEmpty(_stretchEdge).First();

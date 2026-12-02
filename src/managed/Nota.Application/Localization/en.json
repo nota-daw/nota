@@ -3678,7 +3678,7 @@
     "metronome.clear_grid_accents": "Clear grid accents",
     "metronome.choose_sound": "Choose audio file",
     "metronome.built_in_sound": "Built-in click",
-    "metronome.sound_load_failed": "Could not load the click sound.",
+    "metronome.sound_load_failed": "Could not load the click sound. Choose a clip up to 2 seconds.",
     "metronome.options": "Options",
     "metronome.count_in": "Count-in",
     "metronome.count_in_off": "Off",
