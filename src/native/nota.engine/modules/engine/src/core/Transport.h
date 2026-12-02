@@ -124,6 +124,7 @@ class Transport {
     }
     double loopStartSamples() const { return samplesAtBeat(loopStartBeat_); }
     double loopEndSamples() const { return samplesAtBeat(loopEndBeat_); }
+    int timeSigDenom() const { return tsDenom_; }
     struct ClickPosition {
         double localPulse;
         int64_t firstPulse;
