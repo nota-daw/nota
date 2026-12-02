@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="960" height="440" fill="#fcfcfb"/>
+<text x="64" y="34" font-size="18" font-weight="600" fill="#0b0b0b">Offline render (bounce) time</text>
+<text x="64" y="56" font-size="13" fill="#52514e">Wall-clock time per second of audio, 512-frame blocks back-to-back. Lower is faster.</text>
+<rect x="64" y="70" width="12" height="12" rx="3" fill="#2a78d6"/>
+<text x="82" y="80" font-size="13" fill="#52514e">Before (develop)</text>
+<rect x="214.0" y="70" width="12" height="12" rx="3" fill="#eb6834"/>
+<text x="232.0" y="80" font-size="13" fill="#52514e">After (#1151)</text>
+<line x1="64" x2="936" y1="384.0" y2="384.0" stroke="#c3c2b7" stroke-width="1"/>
+<text x="56" y="388.0" font-size="12" fill="#898781" text-anchor="end">0</text>
+<line x1="64" x2="936" y1="312.0" y2="312.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="316.0" font-size="12" fill="#898781" text-anchor="end">5</text>
+<line x1="64" x2="936" y1="240.0" y2="240.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="244.0" font-size="12" fill="#898781" text-anchor="end">10</text>
+<line x1="64" x2="936" y1="168.0" y2="168.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="172.0" font-size="12" fill="#898781" text-anchor="end">15</text>
+<line x1="64" x2="936" y1="96.0" y2="96.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="100.0" font-size="12" fill="#898781" text-anchor="end">20</text>
+<text x="14" y="240" font-size="12" fill="#898781" transform="rotate(-90 14 240)" text-anchor="middle">ms per second of audio</text>
+<path d="M168.3,384.0 V151.8 Q168.3,147.8 172.3,147.8 H204.3 Q208.3,147.8 208.3,151.8 V384.0 Z" fill="#2a78d6"/>
+<text x="188.3" y="142.8" font-size="11" fill="#52514e" text-anchor="middle">16.4</text>
+<path d="M210.3,384.0 V157.6 Q210.3,153.6 214.3,153.6 H246.3 Q250.3,153.6 250.3,157.6 V384.0 Z" fill="#eb6834"/>
+<text x="230.3" y="148.6" font-size="11" fill="#52514e" text-anchor="middle">16.0</text>
+<text x="209.3" y="406" font-size="13" fill="#52514e" text-anchor="middle">8 audio tracks</text>
+<path d="M459.0,384.0 V354.9 Q459.0,350.9 463.0,350.9 H495.0 Q499.0,350.9 499.0,354.9 V384.0 Z" fill="#2a78d6"/>
+<text x="479.0" y="345.9" font-size="11" fill="#52514e" text-anchor="middle">2.3</text>
+<path d="M501.0,384.0 V352.0 Q501.0,348.0 505.0,348.0 H537.0 Q541.0,348.0 541.0,352.0 V384.0 Z" fill="#eb6834"/>
+<text x="521.0" y="343.0" font-size="11" fill="#52514e" text-anchor="middle">2.5</text>
+<text x="500.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">8 EQ-8 tracks</text>
+<path d="M749.7,384.0 V262.7 Q749.7,258.7 753.7,258.7 H785.7 Q789.7,258.7 789.7,262.7 V384.0 Z" fill="#2a78d6"/>
+<text x="769.7" y="253.7" font-size="11" fill="#52514e" text-anchor="middle">8.7</text>
+<path d="M791.7,384.0 V258.4 Q791.7,254.4 795.7,254.4 H827.7 Q831.7,254.4 831.7,258.4 V384.0 Z" fill="#eb6834"/>
+<text x="811.7" y="249.4" font-size="11" fill="#52514e" text-anchor="middle">9.0</text>
+<text x="790.7" y="406" font-size="13" fill="#52514e" text-anchor="middle">8 Dynamic EQ-8 tracks</text>
+</svg>
