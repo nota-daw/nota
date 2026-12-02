@@ -749,20 +749,20 @@ public sealed partial class PianoRollView : UserControl
 
     /// <summary>Loads one clip's notes (clip-local beats); the Session slot editor and anything
     /// that edits a single clip without a <see cref="ClipSet"/>.</summary>
-    public void SetNotes(IEnumerable<NotaNote> notes, double lengthBeats)
+    public void SetNotes(IEnumerable<NotaNote> notes, double lengthBeats, bool recordingRefresh = false)
     {
         _gridControl.CancelDuplicateBeforeReload();
         var list = notes.ToList();
         _set = ClipSet.Single(-1, -1, 0, Math.Max(1, lengthBeats));
         _slotBrushes.Clear();
-        Load(list, Enumerable.Repeat(0, list.Count), Math.Max(1, lengthBeats));
+        Load(list, Enumerable.Repeat(0, list.Count), Math.Max(1, lengthBeats), recordingRefresh);
     }
 
     /// <summary>Loads a set of clips (specs/029): <paramref name="perClip"/> holds each clip's
     /// notes in its own beats; <paramref name="brushOf"/> gives a track's colour. A set of one is
     /// exactly the single-clip editor.</summary>
     public void SetClips(ClipSet set, IReadOnlyList<ClipNotes> perClip, Func<int, ISolidColorBrush> brushOf,
-        bool keepSelection = false)
+        bool keepSelection = false, bool recordingRefresh = false)
     {
         _gridControl.CancelDuplicateBeforeReload();
         // A track-mode set refreshed for the same track (a clip drawn, split, pasted; undo)
@@ -780,9 +780,9 @@ public sealed partial class PianoRollView : UserControl
         // Multi-clip view state is not remembered per clip: fit the span, then show the active clip.
         if (set.IsMulti) _clipKey = (int.MinValue, int.MinValue);
         _keepViewOnLoad = keepView;
-        try { Load(notes, owners, Math.Max(1, set.SpanBeats)); }
+        try { Load(notes, owners, Math.Max(1, set.SpanBeats), recordingRefresh); }
         finally { _keepViewOnLoad = false; }
-        if (kept is not null) RestoreSelection(kept);
+        if (kept is not null && !_gridControl.HasValueDrag) RestoreSelection(kept);
         if (rescroll) _pendingScrollTo = set.EditorStart(set.Active);
         ActiveClipChanged?.Invoke();
     }
@@ -855,7 +855,7 @@ public sealed partial class PianoRollView : UserControl
     private int _auditionTrack = -1;
     private int TrackOfSlot(int slot) => slot >= 0 && slot < _set.Count ? _set.Clips[slot].TrackId : -1;
 
-    private void Load(IEnumerable<NotaNote> notes, IEnumerable<int> owners, double lengthBeats)
+    private void Load(IEnumerable<NotaNote> notes, IEnumerable<int> owners, double lengthBeats, bool recordingRefresh)
     {
         // A reload ends any preview in flight; the backup and its owners go together, or the
         // next preview would pair a fresh backup with the old owners and index past it (#648).
@@ -894,6 +894,7 @@ public sealed partial class PianoRollView : UserControl
         _ctlLane.OnClipReloaded(sameController);
         foreach (var item in _controllerLanes) item.Lane.OnClipReloaded(sameController);
         _ctlClip = (_set.ActiveClip.TrackId, _set.ActiveClip.ClipIndex);
+        var dragPreview = _gridControl.NotePreviewBeforeReload(recordingRefresh);
         ReplaceAll(notes, owners);
         // What the engine holds is what was just loaded, before a held burst's velocities go
         // back on top: they were never pushed, so closing the burst must still find them new.
@@ -920,6 +921,7 @@ public sealed partial class PianoRollView : UserControl
         _selection.Clear();
         _strip.Relayout();
         if (burstVel is null) RememberCommitted();
+        if (dragPreview is not null) _gridControl.RestoreNotePreview(dragPreview);
         _saveAfterApply = false;   // a zoom queued on the previous clip must not save onto this one
 
         // Restore this clip's saved scroll/zoom if we've edited it before; otherwise fit the
@@ -930,11 +932,12 @@ public sealed partial class PianoRollView : UserControl
         // fitted or zoomed by hand. The saved height is the keyboard's, for unfolding.
         bool reload = _clipKey.Item1 != int.MinValue && _clipKey == _loadedKey;
         _loadedKey = _clipKey;
-        bool keepKitRows = (reload && _fold && _rowsArePads) || _keepViewOnLoad;
+        bool keepView = _keepViewOnLoad || _gridControl.HasValueDrag;
+        bool keepKitRows = (reload && _fold && _rowsArePads) || keepView;
         if (!keepKitRows) _rowH = saved ? Math.Clamp(vs.RowH, MinRowH, MaxRowH) : DefaultRowH;
         _keys.Height = RangeH;
         _gridControl.Height = RangeH;
-        if (_keepViewOnLoad)
+        if (keepView)
         {
             // The same track's clips refreshed: stay where the user is (the span may have changed).
             _scrollBeats = Math.Clamp(_scrollBeats, MinScrollBeats, MaxScrollBeats);
@@ -2813,6 +2816,11 @@ public sealed partial class PianoRollView : UserControl
                     Cursor = VelocityCursor; _cursorKind = 3;
                 }
                 else { _drag = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 ? Mode.Duplicate : Mode.Move; _duplicateStarted = false; _grabBeat = XToBeat(p.X) - _o._notes[hit].StartBeat; _rowGrab = 0; Cursor = MoveCursor; _cursorKind = 2; }
+                if (HasValueDrag)
+                {
+                    _dragClips = _o._set.Clips.ToArray();
+                    _dragOrigin = _o._set.Origin;
+                }
                 _lastGrid = p;
                 _o.Invalidate(); _o.Changed?.Invoke();
             }
@@ -3145,6 +3153,71 @@ public sealed partial class PianoRollView : UserControl
         internal void CancelDuplicateBeforeReload()
         {
             if (_drag == Mode.Duplicate) CancelDuplicate();
+        }
+
+        private OpenClip[] _dragClips = Array.Empty<OpenClip>();
+        private double _dragOrigin;
+        internal bool HasValueDrag => _drag is Mode.Velocity or Mode.Stretch;
+
+        internal Dictionary<int, NotaNote>? NotePreviewBeforeReload(bool recordingRefresh)
+        {
+            if (!HasValueDrag) return null;
+            if (recordingRefresh && _dragOrigin == _o._set.Origin)
+                return _orig.Keys.ToDictionary(index => index, index => _o._notes[index]);
+            DiscardNotePreview();
+            return null;
+        }
+
+        internal void RestoreNotePreview(Dictionary<int, NotaNote> preview)
+        {
+            // A take can insert notes before the selection or renumber owner slots. Match each
+            // original once, so the preview and the next pointer move target the same notes.
+            var targets = new Dictionary<(int Owner, NotaNote Note), Queue<int>>();
+            foreach (int oldIndex in preview.Keys.OrderBy(index => index))
+            {
+                var clip = _dragClips[_preDragOwners[oldIndex]];
+                int owner = _o._set.IndexOf(clip.TrackId, clip.ClipIndex);
+                if (!_o._set.IsEditable(owner) || _o._set.Clips[owner].StartBeat != clip.StartBeat ||
+                    (_drag == Mode.Stretch && _o._set.Clips[owner].LengthBeats < clip.LengthBeats))
+                {
+                    DiscardNotePreview();
+                    return;
+                }
+                var key = (owner, _preDrag[oldIndex]);
+                if (!targets.TryGetValue(key, out var indices)) targets[key] = indices = new();
+                indices.Enqueue(oldIndex);
+            }
+            var remapped = new Dictionary<int, int>();
+            for (int i = 0; i < _o._notes.Count && remapped.Count < preview.Count; i++)
+            {
+                if (targets.TryGetValue((_o._owner[i], _o._notes[i]), out var indices) &&
+                    indices.TryDequeue(out int oldIndex)) remapped.Add(oldIndex, i);
+            }
+            if (remapped.Count != preview.Count)
+            {
+                DiscardNotePreview();
+                return;
+            }
+
+            _preDrag.Clear(); _preDrag.AddRange(_o._notes);
+            _preDragOwners.Clear(); _preDragOwners.AddRange(_o._owner);
+            _dragClips = _o._set.Clips.ToArray();
+            _orig.Clear();
+            _primary = remapped[_primary];
+            foreach (var (oldIndex, index) in remapped)
+            {
+                var note = _preDrag[index];
+                _orig[index] = (note.StartBeat, note.Pitch, note.LengthBeats, _preDragOwners[index]);
+                _o._selection.Add(index);
+                _o._notes[index] = preview[oldIndex];
+            }
+        }
+
+        private void DiscardNotePreview()
+        {
+            _dragMoved = false;
+            _o.StopAudition();
+            EndDrag();
         }
 
         private void CancelDuplicate()

@@ -77,6 +77,12 @@ if (args.Contains("--midi-clip-trim"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--midi-tool-note-mute"))
+{
+    Check(ArticulationEngineTests.SpanPreservesMute(), "MIDI Span preserves mute and metadata on selected and unselected notes");
+    return failures == 0 ? 0 : 1;
+}
+
 Console.WriteLine($"engine v{NotaEngine.Version}");
 if (args.Contains("--issue-1088"))
 {

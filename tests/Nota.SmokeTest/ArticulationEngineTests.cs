@@ -64,6 +64,8 @@ internal static class ArticulationEngineTests
         };
         var selection = new[] { 0, 1 };
 
+        yield return (SpanPreservesMute(), "MIDI Span preserves mute and metadata on selected and unselected notes");
+
         int lost = 0;
         string firstLost = "";
         foreach (var tool in MidiToolCatalog.All)
@@ -84,6 +86,21 @@ internal static class ArticulationEngineTests
         var arp = MidiToolRunner.Apply(MidiTransforms.Arpeggiate, clip[..2], null, MidiTransforms.Arpeggiate.NewSettings(), ctx);
         bool byChordNote = arp.Count > 2 && arp.All(n => n.ArticulationId == ((n.Pitch % 12) == 0 ? 1 : (n.Pitch % 12) == 4 ? 2 : -1));
         yield return (byChordNote, $"articulations: each arpeggio step plays the articulation of the chord note it came from ({arp.Count} notes)");
+    }
+
+    internal static bool SpanPreservesMute()
+    {
+        var ctx = new MidiToolContext { LengthBeats = 4, Grid = 0.25, ScaleMask = MidiScales.MaskAt(0) };
+        var muted = new[]
+        {
+            new NotaNote(60, 0, 1, 0.8f) { Muted = 1, ExprId = 4, ArticulationId = 1 },
+            new NotaNote(72, 2, 1, 0.8f) { Muted = 1 },
+        };
+        var span = MidiTransforms.Span.NewSettings();
+        span.Set("mode", 2);
+        var resized = MidiToolRunner.Apply(MidiTransforms.Span, muted, new[] { 0 }, span, ctx);
+        return resized.Count == 2 && resized[0].LengthBeats == 0.25 && resized[0].Muted == 1
+            && resized[0].ExprId == 4 && resized[0].ArticulationId == 1 && NotaNote.Same(resized[1], muted[1]);
     }
 
     // A map on a track (T016–T023): the engine validates the table, keeps the map JSON, undoes and

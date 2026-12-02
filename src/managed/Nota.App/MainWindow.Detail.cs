@@ -1256,7 +1256,7 @@ public partial class MainWindow
     private bool ClipEditorShown(Control editor)
         => ReferenceEquals(ClipDetailHost.Content, editor) && (DetailFloating || DetailPanel.IsVisible);
 
-    private void ReloadEditorNotes(bool keepSelection = false)
+    private void ReloadEditorNotes(bool keepSelection = false, bool recordingRefresh = false)
     {
         _patternView?.Reload();   // the step grid is a second view of the same notes
         if (_vm is null || _editorRoll is null) return;
@@ -1266,7 +1266,7 @@ public partial class MainWindow
             if (_sessionSlotTrack <= 0 || _sessionSlotScene < 0) return;
             double slotLen = Engine.SessionSlotLength(_sessionSlotTrack, _sessionSlotScene);
             _editorRoll.SetNotes(Engine.GetSessionNotes(_sessionSlotTrack, _sessionSlotScene),
-                slotLen > 0 ? slotLen : _editorRoll.LengthBeats);
+                slotLen > 0 ? slotLen : _editorRoll.LengthBeats, recordingRefresh);
             return;
         }
         // Every open clip, as the engine now holds it (undo/redo, recording); clips that are
@@ -1281,7 +1281,7 @@ public partial class MainWindow
         foreach (var c in set.Clips.ToList())
             if (Engine.TryGetClipInfo(c.TrackId, c.ClipIndex, out var info))
                 set.UpdateGeometry(c.TrackId, c.ClipIndex, info.StartBeat, info.LengthBeats > 0 ? info.LengthBeats : c.LengthBeats);
-        roll.SetClips(set, ClipNotesOf(set), TrackBrush, keepSelection);
+        roll.SetClips(set, ClipNotesOf(set), TrackBrush, keepSelection, recordingRefresh);
         // The roll shows the recording take: draw its held notes too (#56).
         bool take = _recordPreview is { Active: true, SessionScene: < 0 } rp
                     && set.IndexOf(rp.TrackId, rp.TakeClipIndex) >= 0;
