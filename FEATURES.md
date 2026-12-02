@@ -1754,8 +1754,10 @@ audio effects after it keep running and keep their settings; saved with the proj
   from **Open editor** on its card. Settings → Editing → **Open the detail panel when
   you select a track or clip** makes every selection open it.
 - **Devices/Clip panel in its own window** — the ⧉ button in the bottom panel's header
-  detaches it (the selected clip's piano roll on top, the device chain below, both at
-  once). The content moves across as-is: edits, meters and graphs all keep working live.
+  detaches it with the clip editor above the device chain. Use **Devices** in the detached
+  Piano Roll toolbar to hide the chain and make room for the note grid and velocity lane.
+  The choice is remembered independently of the main window and is available under
+  Settings → Editing → Piano roll. Devices keep processing audio while hidden.
 - **Clip editor fills the window** — the expand button in the bottom panel's header (Clip
   and Pattern tabs), View → Clip editor fills the window or ⌘⇧F / Ctrl+Shift+F folds away
   the browser, the main view and a docked Mixer; the same again brings back the split.

@@ -31,6 +31,21 @@ public sealed partial class PreferencesWindow
             settings.Save();
         });
 
+        var detachedDevices = (StackPanel)SwitchRow(Loc.T("preferences.show_devices_in_detached_editor"),
+            settings?.Current.DetachedDetailShowDevices ?? true, on =>
+            {
+                if (settings is null || settings.Current.DetachedDetailShowDevices == on) return;
+                settings.Current.DetachedDetailShowDevices = on;
+                settings.Save();
+            });
+        if (settings is not null)
+        {
+            var toggle = (ToggleSwitch)detachedDevices.Children[0];
+            void Follow() => toggle.IsOn = settings.Current.DetachedDetailShowDevices;
+            detachedDevices.AttachedToVisualTree += (_, _) => { settings.Changed += Follow; Follow(); };
+            detachedDevices.DetachedFromVisualTree += (_, _) => settings.Changed -= Follow;
+        }
+
         // Detail panel (#308): a selection opens a closed panel only when this is on.
         var openOnSelect = SwitchRow(Loc.T("preferences.open_the_detail_panel_when"), settings?.Current.OpenDetailOnSelect ?? false, on =>
         {
@@ -49,7 +64,7 @@ public sealed partial class PreferencesWindow
 
         return Sections(
             Section(Loc.T("common.piano_roll"), 10, labelAll,
-                Caption(Loc.T("preferences.shows_every_note_name_c"))),
+                Caption(Loc.T("preferences.shows_every_note_name_c")), detachedDevices),
             Section(Loc.T("preferences.arrangement"), 10, splitFades,
                 Caption(Loc.T("preferences.splitting_an_audio_clip_adds"))),
             Section(Loc.T("preferences.session"), 10,
