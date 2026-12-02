@@ -108,6 +108,51 @@ internal static class TempoMappingTests
                 "time mapping: shared stem restore retains audio timing");
             e.SetClipActive(stemTrack, stem, false);
 
+            foreach (string operation in new[] { "move", "move across tracks", "move block", "duplicate" })
+            {
+                e.BeginUndoGroup();
+                string failure = "";
+                try
+                {
+                    int source = e.AddAudioTrack();
+                    int mapped = AudioClipState.Restore(e, source, shape, input);
+                    int destination = operation == "move across tracks" ? e.AddAudioTrack() : source;
+                    double landing = operation == "duplicate" ? after.StartBeat + after.LengthBeats : 13;
+                    int tail = e.PasteAudioFrames(destination, new float[SampleRate * 8], SampleRate * 4,
+                        landing, "Destination audio");
+                    if (mapped < 0 || tail < 0)
+                    {
+                        failure = "fixture setup failed";
+                    }
+                    else
+                    {
+                        switch (operation)
+                        {
+                            case "move": e.MoveClip(source, mapped, landing); break;
+                            case "move across tracks": e.MoveClipToTrack(source, mapped, destination, landing); break;
+                            case "move block": e.MoveClipBlock([(source, mapped, destination, landing)]); break;
+                            case "duplicate": e.DuplicateClip(source, mapped); break;
+                        }
+                        double boundary = landing + original.LengthBeats;
+                        bool keptTail = false, placedClip = false;
+                        for (int i = 0; e.TryGetClipInfo(destination, i, out var clip); ++i)
+                        {
+                            if (e.GetClipName(destination, i) == "Destination audio")
+                                keptTail |= Math.Abs(clip.StartBeat - boundary) < 1e-6;
+                            else
+                                placedClip |= Math.Abs(clip.StartBeat - landing) < 1e-6 &&
+                                    Math.Abs(clip.LengthBeats - original.LengthBeats) < 1e-6 &&
+                                    !e.HasRetainedAudioTiming(destination, i);
+                        }
+                        if (!keptTail || !placedClip) failure = "destination trim differs from placed clip bounds";
+                    }
+                }
+                finally { e.EndUndoGroup(); }
+                bool undone = e.Undo();
+                yield return (failure.Length == 0 && undone,
+                    $"time mapping: {operation} cuts only the placed warp span {failure}".TrimEnd());
+            }
+
             int firstFrame = (int)Math.Round(start * SampleRate);
             int lastFrame = (int)Math.Round(end * SampleRate);
             int peak = Enumerable.Range(firstFrame, lastFrame - firstFrame)
@@ -192,6 +237,7 @@ internal static class TempoMappingTests
                 source.AddAudioClip(track, input, 4);
                 source.SetClipWarp(track, 0, true, 5);
                 source.SetClipWarpLength(track, 0, 4);
+                if (!variableTempo) source.SetClipReverse(track, 0, true);
                 var expected = Render(source);
                 ulong mapping = source.BeginTempoMapping(5);
                 bool moved = source.TryPreviewTempoMapping(mapping, source.BeatToSeconds(5) + .25, out _) &&
@@ -224,6 +270,20 @@ internal static class TempoMappingTests
                     yield return (loadWarnings.Count == 0 && expected.Any(x => Math.Abs(x) > .01f) &&
                         expected.Zip(actual).Max(pair => Math.Abs(pair.First - pair.Second)) < .001f,
                         $"time mapping: {method} warp rebuild from {timing} preserves playback samples");
+                }
+
+                if (!variableTempo)
+                {
+                    source.SplitFades = false;
+                    bool hasTiming = source.TryGetRetainedAudioTiming(track, 0, out var timing, out _);
+                    double middle = (timing.StartSeconds + timing.EndSeconds) / 2;
+                    double quarter = (timing.StartSeconds + middle) / 2;
+                    bool splitTwice = source.SplitClip(track, 0, source.SecondsToBeat(middle)) == 1 &&
+                        source.SplitClip(track, 0, source.SecondsToBeat(quarter)) == 1;
+                    var actual = Render(source);
+                    yield return (hasTiming && splitTwice && expected.Any(x => Math.Abs(x) > .01f) &&
+                        expected.Zip(actual).Max(pair => Math.Abs(pair.First - pair.Second)) < .001f,
+                        "time mapping: repeated flat-tempo reverse splits preserve playback samples");
                 }
             }
         }

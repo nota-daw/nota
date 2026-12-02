@@ -245,7 +245,7 @@ AudioClip clip_helpers::carveRetainedAudio(
 
     if (!src.warpEnabled) return piece;
     const double cacheSpb = timing.map ? devSR : spb;
-    const WarpCache* oldCache = timing.map ? src.tempoWarpCache() : src.warpCache.get();
+    const auto oldCache = timing.map ? (src.tempoWarp ? src.tempoWarp->cache : nullptr) : src.warpCache;
     const bool currentMap = !timing.map || (src.tempoWarp && src.tempoWarp->map == timing.map &&
                                                src.tempoWarp->startBeat == timing.originalStartBeat &&
                                                src.tempoWarp->reversed == src.reversed);
@@ -271,7 +271,8 @@ AudioClip clip_helpers::carveRetainedAudio(
     cache->devSR = devSR;
     cache->spb = cacheSpb;
     cache->inputs = warpInputsOf(piece, cacheSpb, devSR);
-    cache->samples.assign(oldCache->data() + from * 2, oldCache->data() + to * 2);
+    cache->base = oldCache->base ? oldCache->base : oldCache;
+    cache->baseOffset = oldCache->baseOffset + from;
     if (timing.map)
         piece.tempoWarp = std::make_shared<const AudioClip::TempoWarp>(
             AudioClip::TempoWarp{std::move(cache), timing.map, originalStart, piece.reversed});
