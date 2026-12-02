@@ -586,9 +586,10 @@ AudioClip ClipOps::consolidateAudioClips(const std::vector<AudioClip>& clips, do
         src.push_back(c);
         // Consolidation must capture deferred clips too. Build only this private copy;
         // the live graph and its background cache job keep their existing state.
-        if (rt_.tempoMap()) configureTempoWarp(src.back(), rt_.authoring_->tempoMap, devSR, true);
-        else if (warpNeedsBuild(src.back(), false))
-            buildWarpCache(src.back(), spb, devSR);
+        auto& copy = src.back();
+        if (const auto map = warpBuildMap(copy, true)) configureTempoWarp(copy, map, devSR, true);
+        else if (warpNeedsBuild(copy, true))
+            buildWarpCache(copy, copy.warpTimingSamplesPerBeat(spb, devSR), devSR);
     }
     std::sort(src.begin(), src.end(), [](const AudioClip& x, const AudioClip& y) { return x.startBeat < y.startBeat; });
 

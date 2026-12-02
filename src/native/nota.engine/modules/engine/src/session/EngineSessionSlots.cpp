@@ -232,6 +232,9 @@ SessionSlot SessionOps::slotFromAudioClip(const AudioClip& a) {
     s.hasClip = true;
     s.audio = a;
     s.audio.startBeat = 0.0;
+    // Session loops use a local beat clock, independent of the Arrangement placement.
+    s.audio.retainedTiming.reset();
+    s.audio.tempoWarp.reset();
     s.audio.active = true;
     if (rt_.clips().warpNeedsBuild(s.audio, false)) // a stale cache, or a copied clip narrowed to the slot
         rt_.clips().configureClipWarp(s.audio, rt_.transport_.samplesPerBeat(), rt_.transport_.sampleRate());

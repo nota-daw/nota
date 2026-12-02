@@ -272,6 +272,29 @@ internal static class TempoMappingTests
                         $"time mapping: {method} warp rebuild from {timing} preserves playback samples");
                 }
 
+                // Bypass the new clip's warp to hear the samples written by the bounce.
+                source.BeginUndoGroup();
+                bool consolidated = source.ConsolidateRange([track], 0, source.SecondsToBeat(6));
+                if (consolidated)
+                    source.SetClipWarp(track, source.LastPlacedClips().Single().clipIndex, false, -1);
+                source.EndUndoGroup();
+                var bounced = Render(source);
+                bool restoredSource = consolidated && source.Undo();
+                var bounceDiff = expected.Zip(bounced).Max(pair => Math.Abs(pair.First - pair.Second));
+                yield return (moved && restoredSource && bounceDiff < .001f,
+                    $"time mapping: consolidation preserves audio retained from {(variableTempo ? "a tempo lane" : "flat tempo")}");
+
+                bool copied = source.ArrangementAudioClipToSession(track, 0, 0);
+                source.SetLaunchQuant(0);
+                source.Seek(0);
+                source.LaunchSlot(track, 0);
+                var loop = new float[SampleRate * 4];
+                source.RenderOffline(loop, loop.Length / 2, SampleRate);
+                bool playing = source.SessionSlotState(track, 0) == 3;
+                source.StopTransport();
+                yield return (moved && copied && playing && loop.Any(x => Math.Abs(x) > .01f),
+                    $"time mapping: Session plays audio copied from {(variableTempo ? "a tempo lane" : "flat tempo")}");
+
                 if (!variableTempo)
                 {
                     source.SplitFades = false;
