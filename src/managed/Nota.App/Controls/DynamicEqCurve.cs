@@ -391,8 +391,9 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             var pk = EqGraphOverlay.FindPeak(_tilt1, p.X / Math.Max(1, Bounds.Width), AnaRange);
             if (pk.Found) { _grabHot = true; _grabHz = pk.Hz; _grabDb = pk.Db; }
         }
+        bool onPiano = h < 0 && rh < 0 && lb < 0 && PianoOn && p.Y >= PlotH && p.Y <= PlotH + EqGraphOverlay.PianoH;
         Cursor = rh >= 0 ? new Cursor(StandardCursorType.SizeNorthSouth)
-            : (h >= 0 || lb >= 0 || _grabHot ? new Cursor(StandardCursorType.Hand) : Cursor.Default);
+            : (h >= 0 || lb >= 0 || _grabHot || onPiano ? new Cursor(StandardCursorType.Hand) : Cursor.Default);
         ShowTip(lb >= 0 ? LabelTip(lb) : DefaultTip);
         InvalidateVisual();
     }
@@ -443,7 +444,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         }
         if (PianoOn && p.Y >= PlotH && p.Y <= PlotH + EqGraphOverlay.PianoH)
         {
-            double clickedF = EqMath.SnapToSemitone(DynEq.NToFreq(p.X / Math.Max(1, Bounds.Width)));
+            double clickedF = EqGraphOverlay.PianoHzAt(p, Math.Max(1, Bounds.Width), PlotH);
             Gesture(DynEq.P(_selected, DynEq.FreqF), () => SetP(_selected, DynEq.FreqF, clickedF));
             Edited?.Invoke();
             InvalidateVisual();
@@ -763,10 +764,9 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         double sr = _engine.SampleRate > 0 ? _engine.SampleRate : 44100;
         double gRange = GraphRange;
 
-        double? hHz = piano
-            ? (_hoverPos is { } hp ? DynEq.NToFreq(hp.X / Math.Max(1, w)) : _drag >= 0 ? P(_drag, DynEq.FreqF) : null)
-            : null;
-        EqGraphOverlay.RenderWindow(ctx, frame, h, piano, hHz, () =>
+        Point? pHover = piano ? (_drag >= 0 ? new Point(X(P(_drag, DynEq.FreqF)), h * 0.5) : _hoverPos) : null;
+        double? pActive = piano && BandOn(_selected) ? P(_selected, DynEq.FreqF) : null;
+        EqGraphOverlay.RenderWindow(ctx, frame, h, piano, pHover, pActive, () =>
         {
             double[] gridDb = EqGraphOverlay.DrawGrid(ctx, w, h, gRange, piano, X, Y, ZeroPen);
 

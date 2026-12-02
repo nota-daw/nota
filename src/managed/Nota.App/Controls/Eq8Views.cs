@@ -350,7 +350,8 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             var pk = EqGraphOverlay.FindPeak(_tiltBuf1, p.X / Math.Max(1, Bounds.Width), AnaRange);
             if (pk.Found) { _grabHot = true; _grabHz = pk.Hz; _grabDb = pk.Db; }
         }
-        Cursor = h >= 0 || lb >= 0 || _grabHot ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+        bool onPiano = h < 0 && lb < 0 && PianoOn && p.Y >= PlotH && p.Y <= PlotH + EqGraphOverlay.PianoH;
+        Cursor = h >= 0 || lb >= 0 || _grabHot || onPiano ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
         ShowTip(lb >= 0 ? LabelTip(lb) : DefaultTip);
         InvalidateVisual();
     }
@@ -400,7 +401,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
 
         if (PianoOn && p.Y >= PlotH && p.Y <= PlotH + EqGraphOverlay.PianoH)
         {
-            double clickedF = EqMath.SnapToSemitone(Eq8.NToFreq(p.X / Math.Max(1, Bounds.Width)));
+            double clickedF = EqGraphOverlay.PianoHzAt(p, Math.Max(1, Bounds.Width), PlotH);
             Gesture(Eq8.P(_selected, Eq8.FreqF), () => SetP(_selected, Eq8.FreqF, clickedF));
             Edited?.Invoke();
             InvalidateVisual();
@@ -662,10 +663,9 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         double sr = _engine.SampleRate > 0 ? _engine.SampleRate : 44100;
         double gRange = GraphRange;
 
-        double? hHz = piano
-            ? (_hoverPos is { } hp ? Eq8.NToFreq(hp.X / Math.Max(1, w)) : _drag >= 0 ? P(_drag, Eq8.FreqF) : null)
-            : null;
-        EqGraphOverlay.RenderWindow(ctx, frame, h, piano, hHz, () =>
+        Point? pHover = piano ? (_drag >= 0 ? new Point(X(P(_drag, Eq8.FreqF)), h * 0.5) : _hoverPos) : null;
+        double? pActive = piano && BandOn(_selected) ? P(_selected, Eq8.FreqF) : null;
+        EqGraphOverlay.RenderWindow(ctx, frame, h, piano, pHover, pActive, () =>
         {
             double[] gridDb = EqGraphOverlay.DrawGrid(ctx, w, h, gRange, piano, X, Y, ZeroPen);
 

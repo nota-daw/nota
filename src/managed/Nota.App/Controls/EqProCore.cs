@@ -438,18 +438,29 @@ internal static class EqMath
 /// <summary>Shared visual overlays and interactive helpers for EQ-8 and Dynamic EQ-8 graphs.</summary>
 internal static class EqGraphOverlay
 {
-    public const double PianoH = 12;
+    public const double PianoH = 19;
+    private const double BlackHalfSt = 0.39;
+    private static readonly (int Note, double LeftOff, double RightOff)[] WhiteLayout =
+    {
+        (0, -0.5, 1.0),   // C
+        (2,  1.0, 3.0),   // D
+        (4,  3.0, 4.5),   // E
+        (5,  4.5, 6.0),   // F
+        (7,  6.0, 8.0),   // G
+        (9,  8.0, 10.0),  // A
+        (11, 10.0, 11.5), // B
+    };
+    private static readonly int[] BlackOffsets = { 1, 3, 6, 8, 10 };
     private static readonly IBrush CollisionFill = NotaPalette.Wash(NotaPalette.Rose, 0x3A);
-    private static readonly IBrush WhiteKey = NotaPalette.Wash(NotaPalette.TextPrimary, 0x16);
-    private static readonly IBrush BlackKey = NotaPalette.Wash(NotaPalette.BgSunken, 0xC0);
     private static readonly IBrush GrabFill = NotaPalette.AccentSubtle;
-    private static readonly IPen PianoBorder = new Pen(NotaPalette.GraphBorder, 0.8);
+    private static readonly IPen PianoBorder = new Pen(NotaPalette.GraphBorder, 1.0);
+    private static readonly IPen PianoSeam = new Pen(NotaPalette.BgSunken, 1.0);
     private static readonly IPen GrabPen = new Pen(NotaPalette.AccentBright, 1.2);
     private static readonly IPen AxisZeroPen = new Pen(NotaPalette.TextTertiary, 0.8);
 
     /// <summary>Render a recessed EQ graph window with its plot strictly clipped inside the 1px border
     /// (and above any active Piano Ruler) before stroking the perimeter frame cleanly on top.</summary>
-    public static void RenderWindow(DrawingContext ctx, Rect frame, double h, bool piano, double? hoverHz, Action drawPlot)
+    public static void RenderWindow(DrawingContext ctx, Rect frame, double h, bool piano, Point? hoverPos, double? activeHz, Action drawPlot)
     {
         NotaGraph.Window(ctx, frame, () =>
         {
@@ -457,7 +468,7 @@ internal static class EqGraphOverlay
             {
                 using (ctx.PushClip(new Rect(1, 1, Math.Max(0, frame.Width - 2), Math.Max(0, h - 1))))
                     drawPlot();
-                DrawPiano(ctx, frame.Width, h, hoverHz);
+                DrawPiano(ctx, frame.Width, h, hoverPos, activeHz);
             }
             else
             {
@@ -510,35 +521,145 @@ internal static class EqGraphOverlay
         }
     }
 
-    /// <summary>Draw the interactive Piano Ruler along the bottom of the graph.</summary>
-    public static void DrawPiano(DrawingContext ctx, double w, double yTop, double? hoverHz)
+    private static (double MinM, double SpanM) MidiAxisSpan()
     {
-        var strip = new Rect(0, yTop, w, PianoH);
-        ctx.FillRectangle(NotaPalette.BgSunken, strip);
-        ctx.DrawLine(PianoBorder, new Point(1, yTop + 0.5), new Point(Math.Max(1, w - 1), yTop + 0.5));
-        for (int midi = 16; midi <= 124; midi++)
+        double minM = EqMath.FreqToMidi(EqMath.Fmin), maxM = EqMath.FreqToMidi(EqMath.Fmax);
+        return (minM, maxM - minM);
+    }
+
+    private static double BlackRowHeight() => Math.Round((PianoH - 1) * 0.54);
+
+    /// <summary>Resolve the visual piano key at pointer <paramref name="p"/> to its exact semitone MIDI note.</summary>
+    public static int PianoMidiAt(Point p, double w, double yTop)
+    {
+        var (minM, spanM) = MidiAxisSpan();
+        double safeW = Math.Max(1, w);
+        double MidiOfX(double x) => minM + Math.Clamp(x / safeW, 0, 1) * spanM;
+        double XOfMidi(double m) => (m - minM) / spanM * safeW;
+
+        double mCur = MidiOfX(p.X);
+        int octCenter = (int)Math.Floor(mCur / 12.0);
+        if (p.Y - (yTop + 1) <= BlackRowHeight())
         {
-            int note = midi % 12;
-            bool isBlack = note is 1 or 3 or 6 or 8 or 10;
-            double fL = EqMath.MidiToFreq(midi - 0.5), fR = EqMath.MidiToFreq(midi + 0.5);
-            if (fR < EqMath.Fmin || fL > EqMath.Fmax) continue;
-            double x0 = EqMath.FreqToN(Math.Max(fL, EqMath.Fmin)) * w;
-            double x1 = EqMath.FreqToN(Math.Min(fR, EqMath.Fmax)) * w;
-            if (x1 - x0 < 0.8) continue;
-            var kr = new Rect(x0, yTop + 1, Math.Max(1, x1 - x0), isBlack ? PianoH * 0.6 : PianoH - 1);
-            ctx.FillRectangle(isBlack ? BlackKey : WhiteKey, kr);
-            if (!isBlack && x1 - x0 > 3) ctx.DrawLine(PianoBorder, new Point(x1, yTop + 1), new Point(x1, yTop + PianoH));
-            if (note == 0 && x1 - x0 > 4)
+            for (int oct = octCenter - 1; oct <= octCenter + 1; oct++)
             {
-                var lb = NotaGraph.AxisText($"C{midi / 12 - 1}", NotaPalette.TextTertiary);
-                if (x0 + lb.Width < w) ctx.DrawText(lb, new Point(x0 + 1, yTop + 1));
+                int baseM = oct * 12;
+                foreach (int bOff in BlackOffsets)
+                {
+                    int bm = baseM + bOff;
+                    if (p.X >= XOfMidi(bm - BlackHalfSt) && p.X <= XOfMidi(bm + BlackHalfSt)) return bm;
+                }
             }
         }
-        if (hoverHz is { } hz && hz >= EqMath.Fmin && hz <= EqMath.Fmax)
+        for (int oct = octCenter - 1; oct <= octCenter + 1; oct++)
         {
-            double xn = EqMath.FreqToN(hz) * w;
-            ctx.DrawLine(GrabPen, new Point(xn, yTop + 1), new Point(xn, yTop + PianoH - 1));
+            int baseM = oct * 12;
+            foreach (var (note, lOff, rOff) in WhiteLayout)
+                if (mCur >= baseM + lOff && mCur < baseM + rOff) return baseM + note;
         }
+        return (int)Math.Round(mCur);
+    }
+
+    /// <summary>Snap pointer <paramref name="p"/> inside the Piano Ruler to its exact semitone frequency.</summary>
+    public static double PianoHzAt(Point p, double w, double yTop)
+        => Math.Clamp(EqMath.MidiToFreq(PianoMidiAt(p, w, yTop)), EqMath.Fmin, EqMath.Fmax);
+
+    /// <summary>Draw the interactive Piano Ruler along the bottom of the graph.</summary>
+    public static void DrawPiano(DrawingContext ctx, double w, double yTop, Point? hoverPos, double? activeHz)
+    {
+        if (w < 8) return;
+        var (minM, spanM) = MidiAxisSpan();
+        double XOfMidi(double m) => (m - minM) / spanM * w;
+        double MidiOfX(double x) => minM + Math.Clamp(x / Math.Max(1, w), 0, 1) * spanM;
+
+        double innerTop = yTop + 1, innerH = PianoH - 1, blackH = BlackRowHeight();
+        int octLo = (int)Math.Floor(minM / 12.0) - 1, octHi = (int)Math.Ceiling((minM + spanM) / 12.0);
+
+        int? litMidi = null;
+        bool pointerInPiano = hoverPos is { } hp0 && hp0.Y >= yTop && hp0.Y <= yTop + PianoH;
+        double? hoverExactX = null;
+        if (hoverPos is { } hp)
+        {
+            if (pointerInPiano) litMidi = PianoMidiAt(hp, w, yTop);
+            else if (hp.Y >= 0 && hp.Y < yTop)
+            {
+                hoverExactX = Math.Clamp(hp.X, 1, w - 1);
+                litMidi = (int)Math.Round(MidiOfX(hp.X));
+            }
+        }
+
+        using (ctx.PushClip(new Rect(0, innerTop, w, innerH + 2)))
+        {
+            // White key bed + hovered white key tint
+            ctx.FillRectangle(NotaPalette.MiniKeyWhite, new Rect(0, innerTop, w, innerH + 2));
+            if (litMidi is { } lm)
+            {
+                int oct = (int)Math.Floor(lm / 12.0), baseM = oct * 12;
+                foreach (var (note, lOff, rOff) in WhiteLayout)
+                {
+                    if (baseM + note != lm) continue;
+                    double wx0 = XOfMidi(baseM + lOff), wx1 = XOfMidi(baseM + rOff);
+                    ctx.FillRectangle(NotaPalette.AccentSoft, new Rect(wx0, innerTop, Math.Max(1, wx1 - wx0), innerH + 2));
+                    break;
+                }
+            }
+
+            // Crisp 1px white-key dividers aligned to pixel grid
+            for (int oct = octLo; oct <= octHi; oct++)
+            {
+                int baseM = oct * 12;
+                foreach (var (_, _, rOff) in WhiteLayout)
+                {
+                    double xr = XOfMidi(baseM + rOff);
+                    if (xr < 1.5 || xr > w - 1.5) continue;
+                    double xs = Math.Round(xr) + 0.5;
+                    ctx.DrawLine(PianoSeam, new Point(xs, innerTop), new Point(xs, innerTop + innerH + 1));
+                }
+            }
+
+            // Clear C-octave labels in the unobstructed lower apron
+            double apronTop = innerTop + blackH, apronH = innerH - blackH, lastRight = -4;
+            for (int oct = octLo; oct <= octHi; oct++)
+            {
+                int cMidi = oct * 12, octNum = oct - 1;
+                if (octNum < 0) continue;
+                var ft = new NotaFormattedText($"C{octNum}", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    NotaFonts.SansMedium, NotaType.Axis, NotaPalette.TextSecondary, NotaTextSize.InCard);
+                double tx = Math.Round(XOfMidi(cMidi - 0.5)) + 2.0;
+                if (tx < 3 || tx + ft.Width > w - 3 || tx <= lastRight + 4) continue;
+                IBrush plate = litMidi == cMidi ? NotaPalette.AccentSoft : NotaPalette.MiniKeyWhite;
+                ctx.FillRectangle(plate, new Rect(tx - 0.5, apronTop, ft.Width + 1.0, apronH + 1));
+                ctx.DrawText(ft, new Point(tx, Math.Round(apronTop + (apronH - ft.Height) / 2.0 - 0.5)));
+                lastRight = tx + ft.Width;
+            }
+
+            // Black keys (C#, D#, F#, G#, A#) centered symmetrically over sharp frequencies
+            for (int oct = octLo; oct <= octHi; oct++)
+            {
+                int baseM = oct * 12;
+                foreach (int bOff in BlackOffsets)
+                {
+                    int bm = baseM + bOff;
+                    double bx0 = XOfMidi(bm - BlackHalfSt), bx1 = XOfMidi(bm + BlackHalfSt);
+                    if (bx1 < 0 || bx0 > w) continue;
+                    double bw = Math.Max(1.5, bx1 - bx0), kr = Math.Min(1.5, bw * 0.28);
+                    IBrush fill = litMidi == bm ? NotaPalette.Accent : NotaPalette.MiniKeyBlack;
+                    ctx.DrawRectangle(fill, null, new Rect(bx0, innerTop - kr, bw, blackH + kr), kr, kr);
+                }
+            }
+
+            // Selected band pitch tick + plot cursor hairline
+            if (activeHz is { } ahz && ahz >= EqMath.Fmin && ahz <= EqMath.Fmax)
+            {
+                double ax = XOfMidi(EqMath.FreqToMidi(ahz));
+                if (ax >= 1 && ax <= w - 1)
+                    ctx.FillRectangle(NotaPalette.Accent, new Rect(ax - 1.0, innerTop, 2.0, 4.0));
+            }
+            if (hoverExactX is { } hx)
+                ctx.DrawLine(GrabPen, new Point(hx, innerTop), new Point(hx, innerTop + innerH));
+        }
+
+        ctx.DrawLine(PianoBorder, new Point(1, yTop + 0.5), new Point(Math.Max(1, w - 1), yTop + 0.5));
     }
 
     /// <summary>Find strongest spectral peak near cursor X for Spectrum Grab.</summary>
