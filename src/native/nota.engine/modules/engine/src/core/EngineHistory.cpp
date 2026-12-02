@@ -443,16 +443,22 @@ void EngineRuntime::deriveTempoMap(Graph& g) const {
         return g.tempoMap ? g.tempoMap->beatAt(seconds) : seconds * authoringBpm_ / 60.0;
     };
     for (auto& t : g.tracks) {
-        if (!shared(t)) { // this edit's own clone: its placement stands, its takes follow the map
+        if (!shared(t)) { // this edit's own clone: its placement stands, except retained audio time anchors
+            for (auto& clip : t->clips.write())
+                if (clip.retainedTiming)
+                    clip.retainedStartBeat = clip.startBeat = toBeat(clip.retainedTiming->startSeconds);
             for (auto& take : t->takes.write()) take.tempoMap = g.tempoMap;
             continue;
         }
-        if (t->takes.empty() &&
-            std::none_of(t->clips.begin(), t->clips.end(), [](const auto& c) { return !c.warpEnabled; }))
+        if (t->takes.empty() && std::none_of(t->clips.begin(), t->clips.end(),
+                                    [](const auto& c) { return !c.warpEnabled || c.retainedTiming; }))
             continue;
         t = cloneTrack(*t);
-        for (auto& c : t->clips.write())
-            if (!c.warpEnabled) c.startBeat = toBeat(beatToSeconds(c.startBeat));
+        for (auto& c : t->clips.write()) {
+            if (c.retainedTiming) c.retainedStartBeat = c.startBeat = toBeat(c.retainedTiming->startSeconds);
+            else if (!c.warpEnabled)
+                c.startBeat = toBeat(beatToSeconds(c.startBeat));
+        }
         for (auto& take : t->takes.write()) {
             take.originBeat = toBeat(beatToSeconds(take.originBeat));
             take.tempoMap = g.tempoMap;

@@ -99,6 +99,13 @@ struct AutomationPointData {
     float curve = 0.0f;
 };
 
+struct RetainedAudioTimingInfo {
+    double originalStartBeat = 0.0;
+    double flatBpm = 120.0;
+    double startSeconds = 0.0;
+    double endSeconds = 0.0;
+};
+
 struct ExprPointData {
     int32_t dim = 0;
     float beat = 0.0f;

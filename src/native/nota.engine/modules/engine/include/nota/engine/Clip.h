@@ -73,6 +73,11 @@ class NOTA_ENGINE_CORE_API Engine::Clip {
     int32_t sourcePeaksRange(
         double frame0, double frame1, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview) const;
     int32_t audioMono(float* out, int32_t maxFrames, double* outSr) const;
+    int32_t retainedAudioTiming(
+        engine::RetainedAudioTimingInfo& out, engine::AutomationPointData* points, int32_t cap) const;
+    bool restoreRetainedAudioTiming(
+        const engine::RetainedAudioTimingInfo& timing, const engine::AutomationPointData* points, int32_t count);
+    int32_t retainedWarpPeaks(double from, double to, float* peaks, int32_t count, float* rms) const;
 
     int32_t takeId() const;
     bool setTakeId(int32_t takeId);

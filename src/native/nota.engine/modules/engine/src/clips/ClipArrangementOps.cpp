@@ -29,6 +29,12 @@ namespace nota::detail {
 
 using namespace nota::detail::clip_helpers;
 
+// Match publication's timing before carving the destination or moving automation.
+static void placeAudioClip(AudioClip& clip, double startBeat) {
+    clip.startBeat = startBeat;
+    if (clip.retainedGeometryChanged()) clip.retainedTiming.reset();
+}
+
 void ClipOps::overwriteAudioClipsInRange(std::vector<AudioClip>& clips, double ns, double ne, double spb) {
     // The caller measured ns/ne with `spb`. Comp and a loop take use the authoring tempo;
     // a recording that just stopped uses the same clock as the clip it is about to place.
@@ -101,7 +107,7 @@ bool ClipOps::moveClip(int32_t trackId, int32_t clipIndex, double newStartBeat) 
         AudioClip moved = ac[static_cast<size_t>(clipIndex)];
         oldStart = moved.startBeat;
         sourceLen = audioDisplayLenBeats(moved, spb, devSR, rt_.tempoMap());
-        moved.startBeat = newStartBeat;
+        placeAudioClip(moved, newStartBeat);
         ac.erase(ac.begin() + clipIndex);
         len = audioDisplayLenBeats(moved, spb, devSR, rt_.tempoMap());
         audioOverwriteRange(ac, newStartBeat, newStartBeat + len, spb, devSR, rt_.tempoMap());
@@ -149,7 +155,7 @@ bool ClipOps::moveClipToTrack(int32_t srcTrackId, int32_t clipIndex, int32_t sou
         AudioClip clip = sac[static_cast<size_t>(clipIndex)]; // copy before erasing
         oldStart = clip.startBeat;
         sourceLen = audioDisplayLenBeats(clip, spb, devSR, rt_.tempoMap());
-        clip.startBeat = newStartBeat;
+        placeAudioClip(clip, newStartBeat);
         sac.erase(sac.begin() + clipIndex);
         len = audioDisplayLenBeats(clip, spb, devSR, rt_.tempoMap());
         auto& dac = ndst->clips.write();
@@ -257,8 +263,8 @@ bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves) {
             it.ac = src.clips[static_cast<size_t>(m.clipIndex)];
             it.oldStart = it.ac.startBeat;
             it.sourceLen = audioDisplayLenBeats(it.ac, spb, devSR, rt_.tempoMap());
-            it.len = audioDisplayLenBeats(it.ac, spb, devSR, rt_.tempoMap(), it.newStart);
-            it.ac.startBeat = it.newStart;
+            placeAudioClip(it.ac, it.newStart);
+            it.len = audioDisplayLenBeats(it.ac, spb, devSR, rt_.tempoMap());
         }
         it.layoutMatch = it.sameTrack || tracksDeviceLayoutMatch(src, *clones[m.dstTrackId]);
         const bool follow =
@@ -528,6 +534,36 @@ bool ClipOps::setClipSourceRegion(int32_t trackId, int32_t clipIndex, double off
     return true;
 }
 
+bool ClipOps::splitRetainedAudioClip(
+    Track& track, int32_t clipIndex, const AudioClip& src, double atBeat, double devSR) {
+    const auto* timing = src.retainedTiming.get();
+    if (!timing || !std::isfinite(atBeat) || atBeat <= src.startBeat) return false;
+    const double splitSeconds = rt_.beatToSeconds(atBeat);
+    if (splitSeconds <= timing->startSeconds || splitSeconds >= timing->endSeconds) return false;
+    auto originalBeatAt = [&](double seconds) {
+        return timing->map ? timing->map->beatAt(seconds)
+                           : timing->originalStartBeat + (seconds - timing->startSeconds) * timing->flatBpm / 60.0;
+    };
+    const double local = originalBeatAt(splitSeconds) - timing->originalStartBeat;
+    const double display = originalBeatAt(timing->endSeconds) - timing->originalStartBeat;
+    if (local <= 0.0 || local >= display) return false;
+    AudioClip left = carveRetainedAudio(src, atBeat, splitSeconds, true, devSR);
+    AudioClip right = carveRetainedAudio(src, atBeat, splitSeconds, false, devSR);
+    if (timing->map && src.warpEnabled) {
+        configureTempoWarp(left, timing->map, devSR, true);
+        configureTempoWarp(right, timing->map, devSR, true);
+    }
+    if (splitFades_) {
+        const double fade = splitFadeBeats();
+        raiseSplitEdge(left, false, true, fade, local);
+        raiseSplitEdge(right, true, false, fade, display - local);
+    }
+    auto& clips = track.clips.write();
+    clips[static_cast<size_t>(clipIndex)] = std::move(left);
+    clips.insert(clips.begin() + clipIndex + 1, std::move(right));
+    return true;
+}
+
 int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old) return -1;
@@ -555,6 +591,11 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         // The old graph owns an immutable source throughout the split. Reading it
         // avoids copying its markers, envelopes and cache ownership a third time.
         const AudioClip& src = old->clips[static_cast<size_t>(clipIndex)];
+        if (src.retainedTiming) {
+            if (!splitRetainedAudioClip(*nt, clipIndex, src, atBeat, devSR)) return -1;
+            rt_.republishWithTrack(trackId, nt);
+            return clipIndex + 1;
+        }
         const double display = audioDisplayLenBeats(src, spb, devSR, rt_.tempoMap());
         const double local = atBeat - src.startBeat;
         if (local <= 0.0 || local >= display) return -1;
@@ -562,8 +603,16 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         // split over the beat window (not lengthFrames, which warp ignores) and a reversed
         // clip's halves keep the audio each one sounded. Each warped half also gets its own
         // stretch cache, since the stretcher's seek state is per-clip.
-        AudioClip left = audioCarveLeft(src, local, spb, devSR, rt_.tempoMap());
-        AudioClip right = audioCarveRight(src, local, spb, devSR, rt_.tempoMap());
+        // Reserve the final size and carve the two copies directly in their destination.
+        const auto& clips = old->clips.read();
+        const auto split = clips.begin() + clipIndex;
+        std::vector<AudioClip> next;
+        next.reserve(clips.size() + 1);
+        for (auto it = clips.begin(); it != split; ++it) next.push_back(*it);
+        auto& left = next.emplace_back(src);
+        auto& right = next.emplace_back(src);
+        audioCarveLeftInto(left, src, local, spb, devSR, rt_.tempoMap());
+        audioCarveRightInto(right, src, local, spb, devSR, rt_.tempoMap());
         if (audioCarriesState(src)) { // each half plays its own part of the envelopes (#467)
             carryAudioPiece(left, src, 0.0, local);
             carryAudioPiece(right, src, local, display);
@@ -573,16 +622,7 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
             raiseSplitEdge(left, false, true, fade, local);
             raiseSplitEdge(right, true, false, fade, display - local);
         }
-        // Build the detached slice at its final size. Copy-on-write plus insert
-        // would copy the source clip again and reallocate its containing vector.
-        const auto& clips = old->clips.read();
-        const auto split = clips.begin() + clipIndex;
-        std::vector<AudioClip> next;
-        next.reserve(clips.size() + 1);
-        next.insert(next.end(), clips.begin(), split);
-        next.push_back(std::move(left));
-        next.push_back(std::move(right));
-        next.insert(next.end(), split + 1, clips.end());
+        for (auto it = split + 1; it != clips.end(); ++it) next.push_back(*it);
         nt->clips.replace(std::move(next));
     }
     rt_.republishWithTrack(trackId, nt);
@@ -612,14 +652,14 @@ int32_t ClipOps::duplicateClip(int32_t trackId, int32_t clipIndex) {
     } else {
         if (clipIndex < 0 || clipIndex >= static_cast<int32_t>(nt->clips.size())) return -1;
         AudioClip d = nt->clips[static_cast<size_t>(clipIndex)];
-        const double len = audioDisplayLenBeats(d, spb, devSR, rt_.tempoMap());
+        const double sourceLen = audioDisplayLenBeats(d, spb, devSR, rt_.tempoMap());
         const double srcStart = d.startBeat;
-        auto snips = captureClipAutomation(*nt, srcStart, srcStart + len);
-        d.startBeat = srcStart + len;
+        auto snips = captureClipAutomation(*nt, srcStart, srcStart + sourceLen);
+        placeAudioClip(d, srcStart + sourceLen);
+        const double len = audioDisplayLenBeats(d, spb, devSR, rt_.tempoMap());
         {
             auto& ac = nt->clips.write();
-            audioOverwriteRange(ac, d.startBeat, d.startBeat + audioDisplayLenBeats(d, spb, devSR, rt_.tempoMap()), spb,
-                devSR, rt_.tempoMap());
+            audioOverwriteRange(ac, d.startBeat, d.startBeat + len, spb, devSR, rt_.tempoMap());
             if (d.warpEnabled) configureClipWarp(d, spb, devSR); // shares the source's cache when it's current
             ac.push_back(d);
         }

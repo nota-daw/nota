@@ -23,6 +23,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Tempo mapping (#1129)**: Ctrl-drag a beat or bar in the master Tempo lane to align
+  the musical grid with a recording. Audio keeps its timing and MIDI follows the tempo map.
 - **Detached Piano Roll (#1123)**: Use the Devices toolbar toggle to give the note grid
   and velocity lane more room. The detached window remembers its own Devices setting,
   also available under Settings → Editing.

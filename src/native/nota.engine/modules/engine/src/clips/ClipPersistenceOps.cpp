@@ -206,7 +206,7 @@ static void readClipLevels(
 // marker map (time-stretch preserves the amplitude envelope). Shared by the played
 // window (getClipPeaks) and the full-material view (getClipWarpFullPeaks).
 static int32_t warpPeaksRange(const AudioClip& clip, float* out, float* outRms, int32_t maxPoints, double beat0,
-    double beat1, bool useOverview, int32_t cap = 2048) {
+    double beat1, bool useOverview, int32_t cap = 2048, const AudioClip::RetainedTiming* timing = nullptr) {
     if (!out || maxPoints <= 0 || !clip.sample) return 0;
     const auto& m = clip.warpMarkers;
     if (m.size() < 2) return 0;
@@ -225,9 +225,16 @@ static int32_t warpPeaksRange(const AudioClip& clip, float* out, float* outRms, 
             }
         return m.back().srcFrame;
     };
+    auto timingBeat = [&](double value) {
+        if (!timing) return value;
+        const double seconds = timing->startSeconds + value * (timing->endSeconds - timing->startSeconds);
+        const double local = timing->map ? timing->map->beatAt(seconds) - timing->originalStartBeat
+                                         : (seconds - timing->startSeconds) * timing->flatBpm / 60.0;
+        return clip.reversed ? clip.warpPlayEndEff() - local : clip.warpPlayStart + local;
+    };
     for (int32_t b = 0; b < buckets; ++b) {
-        int64_t s0 = static_cast<int64_t>(srcAtBeat(beat0 + span * b / buckets));
-        int64_t s1 = static_cast<int64_t>(srcAtBeat(beat0 + span * (b + 1) / buckets));
+        int64_t s0 = static_cast<int64_t>(srcAtBeat(timingBeat(beat0 + span * b / buckets)));
+        int64_t s1 = static_cast<int64_t>(srcAtBeat(timingBeat(beat0 + span * (b + 1) / buckets)));
         if (s1 < s0) std::swap(s0, s1);
         float mn, mx;
         readClipLevels(sb, s0, s1 + 1, useOverview, mn, mx, outRms ? outRms + b : nullptr);
@@ -265,6 +272,9 @@ int32_t ClipOps::getClipPeaks(
     const bool warped = clip.warpEnabled && m.size() >= 2 && clip.warpBeats > 0.0;
 
     if (warped) { // peaks over the PLAYED window (what the arrangement shows/plays)
+        if (clip.retainedTiming)
+            return warpPeaksRange(
+                clip, outMinMax, outRms, maxPoints, 0.0, 1.0, useOverview, 2048, clip.retainedTiming.get());
         const int32_t n =
             warpPeaksRange(clip, outMinMax, outRms, maxPoints, clip.warpPlayStart, clip.warpPlayEndEff(), useOverview);
         if (clip.reversed) reversePeaks(outMinMax, outRms, n);
@@ -339,6 +349,15 @@ int32_t ClipOps::getClipWarpPeaksRange(int32_t trackId, int32_t clipIndex, doubl
     beat0 = std::clamp(beat0, 0.0, clip.warpBeats);
     beat1 = std::clamp(beat1, 0.0, clip.warpBeats);
     return warpPeaksRange(clip, outMinMax, outRms, maxPoints, beat0, beat1, useOverview, kRangePeaksCap);
+}
+
+int32_t ClipOps::getRetainedWarpPeaks(int32_t trackId, int32_t clipIndex, double from, double to, float* outMinMax,
+    int32_t maxPoints, float* outRms) const {
+    const auto track = rt_.findTrackAuthoring(trackId);
+    const auto* clip = track && clipIndex >= 0 ? audioClipRef(*track, clipIndex) : nullptr;
+    if (!clip || !clip->warpEnabled || !clip->retainedTiming || !std::isfinite(from) || !std::isfinite(to)) return 0;
+    return warpPeaksRange(*clip, outMinMax, outRms, maxPoints, std::clamp(from, 0.0, 1.0), std::clamp(to, 0.0, 1.0),
+        false, kRangePeaksCap, clip->retainedTiming.get());
 }
 
 int32_t ClipOps::getClipSourcePeaksRange(int32_t trackId, int32_t clipIndex, double frame0, double frame1,

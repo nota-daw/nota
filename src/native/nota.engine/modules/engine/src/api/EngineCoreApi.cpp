@@ -38,6 +38,7 @@
 #include <memory>
 #include <cstdint>
 #include <cstddef>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -222,6 +223,27 @@ double Engine::Transport::beatToSeconds(double beat) const {
 double Engine::Transport::secondsToBeat(double seconds) const {
     auto p = impl_.lock();
     return p ? p->runtime.secondsToBeat(seconds) : 0.0;
+}
+uint64_t Engine::Transport::beginTempoMapping(double beat) {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().beginTempoMapping(beat) : 0;
+}
+bool Engine::Transport::previewTempoMapping(uint64_t handle, double seconds, engine::TempoMappingPreview& out) {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().previewTempoMapping(handle, seconds, out);
+}
+bool Engine::Transport::finishTempoMapping(uint64_t handle, bool commit) {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().finishTempoMapping(handle, commit);
+}
+double Engine::Transport::convertTempoMapping(uint64_t handle, double value, bool toBeat) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().convertTempoMapping(handle, value, toBeat)
+             : std::numeric_limits<double>::quiet_NaN();
+}
+int32_t Engine::Transport::tempoMappingPoints(uint64_t handle, engine::AutomationPointData* points, int32_t cap) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().tempoMappingPoints(handle, points, cap) : 0;
 }
 
 // ---- Mixer -----------------------------------------------------------------
