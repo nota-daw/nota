@@ -108,6 +108,11 @@ void RenderGraphExecutor::runLeafWaves(MixContext& ctx, const int32_t* slotLeaf,
                     threads = std::max(threads, available);
                 }
             }
+            // When independent leaves each use most of a lane's target, batching two on
+            // that lane loses headroom. Use the measured parallel task work for small
+            // waves, which otherwise keep their lower solo sizing estimate until a miss.
+            if (!staged && m <= eng.pool_->workerCount() + 1 && static_cast<double>(eng.parWorkNs_) > m * target * 0.5)
+                threads = m;
             helpers = std::clamp(threads - 1, 1, std::max(1, m - 1));
         }
     }
