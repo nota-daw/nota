@@ -84,6 +84,15 @@ struct RtMidiLane {
             if (routedNotes.at(i).pitch == p) return true;
         return false;
     }
+    // The other order: a routed note let go while the player's own key on that pitch is still
+    // down. Monitoring holds the merged voice until the last owner lets go, so the routed
+    // recording ends with that key (closeRecordedNote), not at its own release.
+    static constexpr int kRoutedWaiting = 64;
+    std::array<MidiNoteBook::Note, kRoutedWaiting> routedWaiting{};
+    int routedWaitingN = 0;
+    bool localHolds(int p) const {
+        return pendingActive[p] && !((localWaits[static_cast<size_t>(p >> 6)] >> (p & 63)) & 1u);
+    }
     int ownerOf(int p, int source, int channel) const {
         for (int o = 0; o < ownerN[p]; ++o)
             if (ownerSrc[p][o] == source && ownerCh[p][o] == channel) return o;
@@ -109,6 +118,7 @@ struct RtMidiLane {
             ownerN[i] = 0;
         }
         routedNotes.clear();
+        routedWaitingN = 0;
         routedLive = false;
         localWaits = {};
     }

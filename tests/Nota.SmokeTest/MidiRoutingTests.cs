@@ -38,6 +38,7 @@ internal static class MidiRoutingTests
         foreach (var r in NoteHeardOnlyWhileMutedDoesNotHold()) yield return r;
         foreach (var r in NoteLetGoWhileMutedDoesNotHold()) yield return r;
         foreach (var r in RemovedInputLiftsEveryPedal()) yield return r;
+        foreach (var r in TwoInputsHoldOnePedal()) yield return r;
         foreach (var r in EightArpTracksDropNothing()) yield return r;
         foreach (var r in RoutesOverview()) yield return r;
         foreach (var r in MultipleSourceOverview()) yield return r;
@@ -684,6 +685,38 @@ internal static class MidiRoutingTests
         bool sent66 = Last(66, out bool up66), sent67 = Last(67, out bool up67);
         yield return (sent66 && up66 && sent67 && up67,
             $"sostenuto and soft pedal held on a removed input go up ({Hex(msgs)})");
+    }
+
+    // Two inputs hold sustain on one track: one letting go leaves it down; the last lifts it.
+    private static IEnumerable<(bool, string)> TwoInputsHoldOnePedal()
+    {
+        using var e = Engine();
+        int keys = e.MidiTestPortAdd("Keys"), pads = e.MidiTestPortAdd("Pads");
+        int t = External(e, "X", 1);
+        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[]
+        {
+            new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys"),
+            new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads"),
+        }));
+        TrackArm.Set(e, t, true, additive: false);
+        Beats(e, 0.1);
+        e.MidiTestInject(keys, new byte[] { 0xB0, 64, 127 });
+        e.MidiTestInject(pads, new byte[] { 0xB0, 64, 127 });
+        Beats(e, 0.1);
+        e.MidiTestInject(keys, new byte[] { 0xB0, 64, 0 });
+        Beats(e, 0.1);
+        bool LastSustainUp(List<MidiSentMessage> msgs) // true when the last CC64 sent is a pedal-up
+        {
+            int i = msgs.FindLastIndex(m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64);
+            return i >= 0 && msgs[i].Bytes[2] < 64;
+        }
+        var first = e.MidiTestOutputRead("X").ToList();
+        yield return (first.Any(m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64) && !LastSustainUp(first),
+            $"sustain one input lets go stays down while another holds it ({Hex(first)})");
+        e.MidiTestInject(pads, new byte[] { 0xB0, 64, 0 });
+        Beats(e, 0.1);
+        var last = e.MidiTestOutputRead("X").ToList();
+        yield return (LastSustainUp(last), $"the last input letting go lifts the shared sustain ({Hex(last)})");
     }
 
     // SC-005: eight External MIDI tracks with Nota Arp for a minute lose no message.

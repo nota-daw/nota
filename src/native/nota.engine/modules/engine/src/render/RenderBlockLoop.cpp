@@ -250,6 +250,10 @@ void EngineRuntime::onLoopWrap(Graph* g, double loopStartBeat, double loopEndBea
             auto& note = L.routedNotes.at(i);
             split(k, note.pitch, note.start, note.velocity, note.token);
         }
+        for (int i = 0; i < L.routedWaitingN; ++i) {
+            auto& note = L.routedWaiting[static_cast<size_t>(i)];
+            split(k, note.pitch, note.start, note.velocity, note.token);
+        }
         // Controllers being replaced over a range stop at the pass end (specs/020).
         RecordedCtl x{-1, loopEndBeat, 0.0f, recordPass_};
         x.lane = k;

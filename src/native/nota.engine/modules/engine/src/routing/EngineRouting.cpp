@@ -416,6 +416,9 @@ void EngineRuntime::restoreRoutingSends(Graph& graph, const std::vector<RoutingS
                 break;
             }
     }
+    // A compiled plan points at the tracks it was built from (automation, CV, modulators):
+    // the clones need a fresh one, or playback reads tracks history may free.
+    if (!cloned.empty()) graph.routingPlan.reset();
 }
 
 void EngineRuntime::captureInverseRoutingSends(UndoEntry& inverse, const UndoEntry& entry, bool after) const {
@@ -513,6 +516,7 @@ bool EngineRuntime::repairRoutingFeedback(Graph& graph, const UndoEntry& target,
             if (!cloned[source]) {
                 graph.tracks[source] = cloneTrack(*graph.tracks[source]);
                 cloned[source] = true;
+                graph.routingPlan.reset(); // it points at the track just replaced
             }
             graph.tracks[source]->setSend(bus, 0);
             auto change = std::find_if(inverse.routingSends.begin(), inverse.routingSends.end(),

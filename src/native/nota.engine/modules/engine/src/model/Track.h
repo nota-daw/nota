@@ -406,11 +406,14 @@ class Track {
         }
         std::array<std::array<uint16_t, 17>, 3> pedalOwners{};
         uint8_t pedalRelease = 0;
-        void notePedal(int controller, int source, int channel, bool down) {
+        // Returns whether the instrument should hear this value: a pedal let go on one input
+        // while another still holds it down stays down (one pedal must not cancel another).
+        bool notePedal(int controller, int source, int channel, bool down) {
             const int pedal = pedalIndex(controller);
-            if (pedal < 0 || source < -1 || source >= 16 || channel < 0 || channel > 15) return;
+            if (pedal < 0 || source < -1 || source >= 16 || channel < 0 || channel > 15) return true;
             auto& m = pedalOwners[static_cast<size_t>(pedal)][static_cast<size_t>(source + 1)];
             m = static_cast<uint16_t>(down ? m | (1u << channel) : m & ~(1u << channel));
+            return down || !pedalHeld(pedal);
         }
         bool pedalHeld(int pedal) const {
             for (uint16_t m : pedalOwners[static_cast<size_t>(pedal)])

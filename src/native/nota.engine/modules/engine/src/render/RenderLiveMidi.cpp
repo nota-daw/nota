@@ -339,6 +339,10 @@ void EngineRuntime::publishHeldSnapshot(double nowBeat) {
             const auto& note = L.routedNotes.at(i);
             put(note.pitch, 1, note.start, note.velocity);
         }
+        for (int i = 0; i < L.routedWaitingN; ++i) {
+            const auto& note = L.routedWaiting[static_cast<size_t>(i)];
+            put(note.pitch, 1, note.start, note.velocity);
+        }
     }
     heldCount_.store(n, std::memory_order_relaxed);
     heldNow_.store(nowBeat, std::memory_order_relaxed);
@@ -449,14 +453,15 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
         if (!rec && prevRecording_)
             for (int k = 0; k < int(rtMidiLanes_.size()); ++k) {
                 auto& L = rtMidiLanes_[k];
-                for (int i = 0; i < L.routedNotes.size(); ++i) {
-                    const auto& note = L.routedNotes.at(i);
+                auto close = [&](const MidiNoteBook::Note& note) {
                     RecordedNote rn{
                         note.pitch, note.start, std::max(0.0, L.routedEnd - note.start), note.velocity, recordPass_};
                     rn.lane = k;
                     rn.routedToken = note.token;
                     pushRecorded(rn);
-                }
+                };
+                for (int i = 0; i < L.routedNotes.size(); ++i) close(L.routedNotes.at(i));
+                for (int i = 0; i < L.routedWaitingN; ++i) close(L.routedWaiting[static_cast<size_t>(i)]);
             }
         for (auto& L : rtMidiLanes_) L.clear();
     }
@@ -662,6 +667,21 @@ void EngineRuntime::closeRecordedNote(int32_t lane, int pitch) {
     RecordedNote rn{pitch, L.pendingStart[pitch], len, L.pendingVel[pitch], recordPass_};
     rn.lane = lane;
     pushRecorded(rn);
+    // Routed notes on this pitch released while this key held the voice end with it.
+    for (int i = 0; i < L.routedWaitingN;) {
+        const auto& waiting = L.routedWaiting[static_cast<size_t>(i)];
+        if (waiting.pitch != pitch) {
+            ++i;
+            continue;
+        }
+        double length = rtLaneNow_[lane] - waiting.start;
+        if (rtLaneSlot_[lane] && length < 0.0) length += rtLaneSlotLen_[lane];
+        RecordedNote routed{pitch, waiting.start, std::max(0.0, length), waiting.velocity, recordPass_};
+        routed.lane = lane;
+        routed.routedToken = waiting.token;
+        pushRecorded(routed);
+        L.routedWaiting[static_cast<size_t>(i)] = L.routedWaiting[static_cast<size_t>(--L.routedWaitingN)];
+    }
     L.pendingActive[pitch] = false;
     L.ownerN[pitch] = 0;
     L.localWaits[static_cast<size_t>(pitch >> 6)] &= ~(1ull << (pitch & 63));

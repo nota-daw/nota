@@ -608,7 +608,8 @@ void EngineRuntime::computeBlockMidi(
                                                    ((e.trackId < 0 && passesMidiInput(t, e)) || e.trackId == t.id())
                                              : takesLiveEvent(t, e);
             if (!takes) continue;
-            if (e.trackId < 0) pedals.notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f);
+            if (e.trackId < 0 && !pedals.notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
+                continue; // another input still holds this pedal down
             xbuf[xn++] = {0, e.pitch, e.expr, e.velocity};
         }
         // Stable in-place ordering: no stable_sort temporary allocation on RT.
@@ -810,6 +811,12 @@ void EngineRuntime::captureRoutedInputs(Graph* g, int32_t frames, double blockSt
                 if (!held.release(event.pitch, released)) continue;
                 MidiNoteBook::Note recorded;
                 if (take && take->routedNotes.remove(released.token, recorded)) {
+                    // The player's own key on this pitch still sounds the merged voice: the
+                    // routed note ends when that key does.
+                    if (take->localHolds(recorded.pitch) && take->routedWaitingN < RtMidiLane::kRoutedWaiting) {
+                        take->routedWaiting[static_cast<size_t>(take->routedWaitingN++)] = recorded;
+                        continue;
+                    }
                     double length = beat - recorded.start;
                     if (rtLaneSlot_[lane] && length < 0) length += rtLaneSlotLen_[lane];
                     RecordedNote rn{
@@ -1102,8 +1109,9 @@ bool EngineRuntime::renderInstrumentRaw(
             for (int k = 0; k < liveExprCount_; ++k) {
                 const auto& e = liveExpr_[k];
                 if (!takesLiveEvent(t, e)) continue;
-                if (t.liveHeld && e.trackId < 0)
-                    t.liveHeld->notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f);
+                if (t.liveHeld && e.trackId < 0 &&
+                    !t.liveHeld->notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
+                    continue; // another input still holds this pedal down
                 deliverExpr(*inst, e.pitch, e.expr, e.velocity);
             }
         });
