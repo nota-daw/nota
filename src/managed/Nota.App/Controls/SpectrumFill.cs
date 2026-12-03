@@ -15,8 +15,9 @@ namespace Nota.App;
 
 internal static class SpectrumFill
 {
-    private static readonly IBrush Fill = NotaPalette.Wash(NotaPalette.TextAxis, 0x2E);
-    private static readonly IPen Edge = new Pen(NotaPalette.Wash(NotaPalette.TextAxis, 0x8C), 1, lineJoin: PenLineJoin.Round);
+    private static readonly IBrush Fill = NotaPalette.Wash(NotaPalette.TextAxis, 0x36);
+    private static readonly IPen Edge = new Pen(NotaPalette.Wash(NotaPalette.TextSecondary, 0xB2), 1.1, lineJoin: PenLineJoin.Round);
+    public static readonly IPen PrePen = new Pen(NotaPalette.Wash(NotaPalette.TextAxis, 0x40), 1, lineJoin: PenLineJoin.Round);
     public static readonly IPen PeakPen = new Pen(NotaPalette.Wash(NotaPalette.TextAxis, 0xB0), 1, lineJoin: PenLineJoin.Round);
 
     private static double Y(float db, double h, double range) => Math.Clamp(-db / range, 0, 1) * h;

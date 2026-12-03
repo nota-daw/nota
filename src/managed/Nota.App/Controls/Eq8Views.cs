@@ -69,7 +69,6 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     private const double NodeD = 13, HitR = 9.5, AxisH = FilterAxis.H;
 
     private static readonly IPen ZeroPen = new Pen(NotaPalette.TrackOff, 1);
-    private static readonly IPen PreDimPen = new Pen(NotaPalette.Wash(NotaPalette.TextAxis, 0x66), 1);
     private static readonly IPen ScPen = new Pen(NotaPalette.Wash(NotaPalette.Rose, 0xA8), 1);
     private static readonly IPen MatchPen = new Pen(NotaPalette.Wash(NotaPalette.TextSecondary, 0x99), 1) { DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0) };
     private static readonly IPen SelPen = new Pen(NotaPalette.TextSecondary, 1.2) { DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0) };
@@ -668,8 +667,8 @@ public sealed class Eq8Curve : Control, IValueEntryHost
                 else
                 {
                     EqGraphOverlay.ApplyTilt(_post, _tiltBuf2, tilt);
+                    SpectrumFill.Line(ctx, _tiltBuf1, w, h, anaR, SpectrumFill.PrePen);
                     SpectrumFill.Draw(ctx, _tiltBuf2, w, h, anaR);
-                    SpectrumFill.Line(ctx, _tiltBuf1, w, h, anaR, PreDimPen);
                 }
                 if (PeakOn)
                 {

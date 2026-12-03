@@ -108,7 +108,7 @@ internal static class DeviceCardKit
     // An on/off switch with its word 5 to the right (always a word, never an icon; 8 in
     // ink 2, sentence case). Left button toggles; right-click bubbles to the CV menu.
     // `sync` repaints from `get` — register it with the card's live-follow refreshers.
-    internal static Border Switch(string label, Func<bool> get, Action toggle, out Action sync, Func<bool>? dim = null, Func<string>? liveLabel = null)
+    internal static Border Switch(string label, Func<bool> get, Action toggle, out Action sync, Func<bool>? dim = null, Func<string>? liveLabel = null, double labelSpacing = 5)
     {
         var track = new SwitchTrack();
         var txt = new TextBlock
@@ -116,7 +116,7 @@ internal static class DeviceCardKit
             Text = NotaText.Label(label), FontSize = NotaType.DeviceCaption,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { track } };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = labelSpacing, VerticalAlignment = VerticalAlignment.Center, Children = { track } };
         if (label.Length > 0 || liveLabel is not null) row.Children.Add(txt);
         var host = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = row };
         void Paint()

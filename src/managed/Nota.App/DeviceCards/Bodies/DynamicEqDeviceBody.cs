@@ -298,7 +298,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                     val.Foreground = op ? TextPrimary : TextDisabled;
                     lbl.Foreground = op ? TextTertiary : TextDisabled;
                 });
-                var g = new Grid { ColumnDefinitions = new ColumnDefinitions("42,*,42"), ColumnSpacing = 4, Height = 12 };
+                var g = new Grid { ColumnDefinitions = new ColumnDefinitions("36,*,38"), ColumnSpacing = 3, Height = 12 };
                 g.Children.Add(lbl);
                 g.Children.Add(Col(trk, 1));
                 g.Children.Add(Col(valueCtl ?? val, 2));
@@ -354,7 +354,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 var relRow = DynSlider(Loc.T("common.release"), pRel, () => DynEq.Ms(B(b, DynEq.RelF)), Loc.T("device.dynamic_eq.release_how_fast_it_returns"));
                 var kneeRow = DynSlider(Loc.T("device.dynamic_eq.knee"), pKnee, () => NotaNum.F($"{P(pKnee):0}\u2009dB"), Loc.T("device.dynamic_eq.knee_tip"));
                 var (phBtn, phSync) = EqBodyChrome.BuildDropdown(new[] { Loc.T("device.eq.phase.zero"), Loc.T("device.eq.phase.natural") }, PhaseOf,
-                    i => { SetP(DynEq.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"), height: 18);
+                    i => { SetP(DynEq.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"), height: 20);
                 var lookSw = Switch(Loc.T("device.dynamic_eq.lookahead"), LookaheadOn,
                     () => { SetP(DynEq.LookaheadP, LookaheadOn() ? 0 : 1); RefreshAll(); }, out var lookSync);
                 ToolTip.SetTip(lookSw, Loc.T("device.dynamic_eq.lookahead_tip"));
@@ -375,7 +375,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 var timingChev = new Glyph(GlyphKind.ChevronDown, 7) { Foreground = TextSecondary };
                 var timingBtn = new Border
                 {
-                    Height = 18, Padding = new Thickness(6, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
+                    Height = 20, Padding = new Thickness(6, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
                     Background = Sunken, BorderBrush = BorderDef, Cursor = new Cursor(StandardCursorType.Hand),
                     Child = new DockPanel
                     {
@@ -429,7 +429,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 4, 0, 0),
                 Child = new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("42,*,42"), ColumnSpacing = 4, Height = 12,
+                    ColumnDefinitions = new ColumnDefinitions("36,*,38"), ColumnSpacing = 3, Height = 12,
                     Children = { Caps(Loc.T("common.output")), Col(outTrk, 1), Col(outVal, 2) },
                 },
             };

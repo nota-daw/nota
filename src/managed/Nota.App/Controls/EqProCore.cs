@@ -1004,7 +1004,7 @@ internal static class EqActions
         DockPanel.SetDock(chev, Avalonia.Controls.Dock.Right);
         var btn = new Avalonia.Controls.Border
         {
-            Height = 18, Padding = new Thickness(6, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
+            Height = 20, Padding = new Thickness(6, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
             Background = DeviceCardKit.Sunken, BorderBrush = DeviceCardKit.BorderDef, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
             Child = new Avalonia.Controls.DockPanel { Children = { chev, txt } },
         };

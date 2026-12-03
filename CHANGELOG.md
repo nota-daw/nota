@@ -33,8 +33,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Natural phase / Linear phase`). Added shared analog-matched Vicanek DSP eliminating
   Nyquist cramping, `2×` `Natural Phase` oversampling, `Linear Phase` UPOLS FIR
   (`Low/Med/High/Max` with PDC on EQ-8), extended `±30 dB` gain and `0.025..40` Q ranges,
-  `Adaptive Q`, `Warm` subtle harmonic saturation with DC block, perceptual `Auto Gain`,
-  `Spectrum Grab`, `Piano Ruler` with semitone snapping, selectable `±3..±30 dB` graph
+  `Adaptive Q`, `Saturation` subtle harmonic saturation with DC block, square `A` Auto Gain
+  button beside `Output`, `Spectrum Grab`, `Piano Ruler` with semitone snapping, selectable `±3..±30 dB` graph
   scaling, `8192/16384`-pt `1/8`-oct FFT analyzer with `4.5 dB/oct` tilt, `Slow/Med/Fast`
   speed & freeze, external `Sidechain Collision` highlighting, `EQ Match` (`EQ-8`,
   multi-frame capture, cross-track reference bank, `Pink −4.5 dB` target, `0–200 %`

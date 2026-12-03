@@ -222,9 +222,9 @@ internal sealed class EqDeviceBody : IDeviceBody
             Learn(typeSlopeRow, Eq8.P(b, Eq8.TypeF));
             bandReadouts.Add(typeSlopeSync);
 
-            // Phase Mode Dropdown + Linear Quality + Adaptive Q + Character Warm
+            // Phase Mode Dropdown + Linear Quality + Adaptive Q + Saturation
             string[] phaseLabels = { Loc.T("device.eq.phase.zero"), Loc.T("device.eq.phase.natural"), Loc.T("device.eq.phase.linear") };
-            var (phaseBtn, phaseSync) = EqBodyChrome.BuildDropdown(phaseLabels, PhaseOf, i => { SetP(Eq8.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"), height: 18);
+            var (phaseBtn, phaseSync) = EqBodyChrome.BuildDropdown(phaseLabels, PhaseOf, i => { SetP(Eq8.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"), height: 20);
             Learn(phaseBtn, Eq8.PhaseModeP);
             bandReadouts.Add(phaseSync);
 
@@ -232,7 +232,7 @@ internal sealed class EqDeviceBody : IDeviceBody
             var qualTxt = Mono("", 8, TextPrimary);
             var qualBtn = new Border
             {
-                Height = 18, Padding = new Thickness(5, 0), Margin = new Thickness(4, 0, 0, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
+                Height = 20, Padding = new Thickness(5, 0), Margin = new Thickness(4, 0, 0, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
                 Background = Sunken, BorderBrush = BorderDef, Cursor = new Cursor(StandardCursorType.Hand), Child = qualTxt,
             };
             ToolTip.SetTip(qualBtn, Loc.T("device.eq.linear_quality_tip"));
@@ -251,22 +251,47 @@ internal sealed class EqDeviceBody : IDeviceBody
             var phaseRow = new Border
             {
                 BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 4, 0, 0),
-                Child = new DockPanel { Children = { Docked(qualBtn, Dock.Right), Docked(new Border { Width = 38, Child = Caps(Loc.T("device.eq.phase_label")) }, Dock.Left), phaseBtn } },
+                Child = new DockPanel { Children = { Docked(qualBtn, Dock.Right), Docked(new Border { Width = 33, Margin = new Thickness(0, 0, 3, 0), Child = Caps(Loc.T("device.eq.phase_label")) }, Dock.Left), phaseBtn } },
             };
 
-            var adaptBtn = Switch(Loc.T("device.eq.adaptive_q"), AdaptQOn, () => { SetP(Eq8.AdaptiveQP, AdaptQOn() ? 0 : 1); RefreshAll(); }, out var adaptSync);
+            var adaptBtn = Switch(Loc.T("device.eq.adaptive_q"), AdaptQOn, () => { SetP(Eq8.AdaptiveQP, AdaptQOn() ? 0 : 1); RefreshAll(); }, out var adaptSync, labelSpacing: 3);
             Learn(adaptBtn, Eq8.AdaptiveQP);
             ToolTip.SetTip(adaptBtn, Loc.T("device.eq.adaptive_q_tip"));
-            var warmBtn = Switch(Loc.T("device.eq.warm"), WarmOn, () => { SetP(Eq8.CharacterP, WarmOn() ? 0 : 1); RefreshAll(); }, out var warmSync);
+            var warmBtn = Switch(Loc.T("device.eq.warm"), WarmOn, () => { SetP(Eq8.CharacterP, WarmOn() ? 0 : 1); RefreshAll(); }, out var warmSync, labelSpacing: 3);
             Learn(warmBtn, Eq8.CharacterP);
             ToolTip.SetTip(warmBtn, Loc.T("device.eq.character_tip"));
-            var autoSw = Switch(Loc.T("common.auto"), AutoOn, () => { SetP(Eq8.AutoGainP, AutoOn() ? 0 : 1); RefreshAll(); }, out var autoSync);
-            Learn(autoSw, Eq8.AutoGainP);
-            ToolTip.SetTip(autoSw, Loc.T("device.eq.auto_gain_adds_the_opposite"));
-            bandReadouts.Add(() => { adaptSync(); warmSync(); autoSync(); });
-            var optsRow = new UniformGrid { Columns = 3, Margin = new Thickness(0, 1, 0, 0), Children = { adaptBtn, warmBtn, autoSw } };
 
-            Control SliderRow(string label, int p, Func<string> fmt, string tip, double def)
+            var autoTxt = new TextBlock
+            {
+                Text = Loc.T("device.eq.auto_short"), FontSize = 7.5, FontWeight = FontWeight.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+            var autoBtn = new Border
+            {
+                Width = 14, Height = 14, CornerRadius = NotaRadius.Switch, BorderThickness = new Thickness(1),
+                Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = autoTxt,
+            };
+            Learn(autoBtn, Eq8.AutoGainP);
+            ToolTip.SetTip(autoBtn, Loc.T("device.eq.auto_gain_adds_the_opposite"));
+            autoBtn.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(autoBtn).Properties.IsLeftButtonPressed) return;
+                SetP(Eq8.AutoGainP, AutoOn() ? 0 : 1);
+                RefreshAll();
+                e.Handled = true;
+            };
+            bandReadouts.Add(() =>
+            {
+                adaptSync();
+                warmSync();
+                bool on = AutoOn();
+                autoBtn.Background = on ? NotaPalette.AccentSoft : Sunken;
+                autoBtn.BorderBrush = on ? Brass : BorderDef;
+                autoTxt.Foreground = on ? AccentBright : TextSecondary;
+            });
+            var optsRow = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 1, 0, 0), Children = { Docked(warmBtn, Dock.Right), Docked(adaptBtn, Dock.Left) } };
+
+            Control SliderRow(string label, int p, Func<string> fmt, string tip, double def, Control? midAccessory = null)
             {
                 var trk = new SliderTrack { Bipolar = true, Ink = Teal, Reset = () => { SetP(p, (float)def); RefreshAll(); } };
                 trk.Changed += v => { Raw(p, (float)(mn[p] + v * (mx[p] - mn[p]))); RefreshAll(); };
@@ -283,10 +308,23 @@ internal sealed class EqDeviceBody : IDeviceBody
                     val.Text = fmt();
                     val.Foreground = Math.Abs(P(p) - def) > 0.05 ? TextPrimary : TextSecondary;
                 });
-                var g = new Grid { ColumnDefinitions = new ColumnDefinitions("38,*,42"), ColumnSpacing = 4, Height = 12 };
+                var g = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions(midAccessory is not null ? "33,*,Auto,38" : "33,*,38"),
+                    ColumnSpacing = 3,
+                    Height = 14,
+                };
                 g.Children.Add(Caps(label));
                 g.Children.Add(Col(trk, 1));
-                g.Children.Add(Col(val, 2));
+                if (midAccessory is not null)
+                {
+                    g.Children.Add(Col(midAccessory, 2));
+                    g.Children.Add(Col(val, 3));
+                }
+                else
+                {
+                    g.Children.Add(Col(val, 2));
+                }
                 return g;
             }
             var sliders = new StackPanel
@@ -295,7 +333,7 @@ internal sealed class EqDeviceBody : IDeviceBody
                 Children =
                 {
                     SliderRow(Loc.T("device.eq.scale"), Eq8.ScaleP, () => NotaNum.F($"{P(Eq8.ScaleP):0}\u2009%"), Loc.T("device.eq.scale_multiplies_every_shelf_and"), 100),
-                    SliderRow(Loc.T("common.output"), Eq8.OutputP, () => Eq8.Db(P(Eq8.OutputP)) + "\u2009dB", Loc.T("device.eq.output_the_level_after_the"), 0),
+                    SliderRow(Loc.T("common.output"), Eq8.OutputP, () => Eq8.Db(P(Eq8.OutputP)) + "\u2009dB", Loc.T("device.eq.output_the_level_after_the"), 0, autoBtn),
                 },
             };
 

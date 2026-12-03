@@ -463,7 +463,7 @@ internal static class EqBodyChrome
         Func<int> getIndex,
         Action<int> setIndex,
         string tip,
-        double height = 18)
+        double height = 20)
     {
         var txt = new TextBlock { FontSize = 8.5, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         var chev = new Glyph(GlyphKind.ChevronDown, 6) { Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
