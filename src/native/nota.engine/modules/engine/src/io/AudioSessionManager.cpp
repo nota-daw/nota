@@ -151,7 +151,14 @@ void IoOps::openMidiInput() {
                          int32_t d2) { onMidiMessage(source, status, channel, d1, d2); },
         [this](int32_t source, const uint8_t* data, int32_t len) { onMidiSysex(source, data, len); },
         midiConfig_.disabledInputUids);
-    midiSourceUids_ = midiInput_->sourceUids(); // tracks filter by source index (specs/086)
+    auto uids = midiInput_->sourceUids(); // tracks filter by source index (specs/086)
+    // An index that now names another device (one before it was disabled or unplugged): the keys
+    // and pedals held under the old indices can't be told apart any more, so they end (specs/115).
+    bool moved = uids.size() < midiSourceUids_.size();
+    for (size_t i = 0; i < std::min(uids.size(), midiSourceUids_.size()) && !moved; ++i)
+        moved = uids[i] != midiSourceUids_[i];
+    midiSourceUids_ = std::move(uids);
+    if (moved) rt_.midiSourceLayoutGen_.fetch_add(1, std::memory_order_release);
     rt_.resolveAllMidiInputs(); // indices move when inputs come and go: every track picks its list up again by uid
 }
 

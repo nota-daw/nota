@@ -705,9 +705,12 @@ class EngineRuntime {
     int liveReleaseCount_ = 0;
     int liveNotesFor(const Track& t, bool untargeted, bool targeted, bool stillTakes, MidiEv* evs, int n);
     bool takesLiveEvent(const Track& t, const MidiEvent& e) const;
-    void followSilentPedals(Track& t); // a skipped External MIDI track keeps its held pedals current
+    void followSilentPedals(Graph* g, Track& t, double blockStart, double spb, bool playing); // a skipped External MIDI track keeps its held pedals current
     bool passesMidiInput(const Track& t, const MidiEvent& e) const;
     std::atomic<int32_t> auditionTrackId_{-1};
+    // Bumped when the MIDI inputs reopen with an index naming another device (IoOps::openMidiInput):
+    // live keys and pedals held under the old indices end on each track's next render.
+    std::atomic<uint32_t> midiSourceLayoutGen_{0};
     std::atomic<float> liveCtl_[kCtlCount]{};
     std::atomic<uint32_t> liveCtlTouch_[kCtlCount]{};
     LiveCtlIn liveCtlIn_[kCtlInputs][kCtlCount]; // input 0 = none, 1 + s = MIDI source s

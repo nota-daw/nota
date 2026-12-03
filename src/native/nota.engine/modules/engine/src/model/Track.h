@@ -380,21 +380,35 @@ class Track {
         int8_t ownerSrc[128][kOwners] = {}, ownerCh[128][kOwners] = {};
         uint8_t ownerN[128] = {};
         uint32_t inputGen = 0; // the track's input generation the owners were last checked against
-        // Who holds this track's sustain pedal down: per input (0 = no device, 1 + s = MIDI source
-        // s) a bit per channel, kept apart from held keys so a pedal still down after its keys
-        // went up is ended when its input is taken off (specs/115 FR-005). pedalRelease asks the
-        // block's live-controller pass to send the pedal up through the instrument's controller path.
-        std::array<uint16_t, 17> pedalOwners{};
-        bool pedalRelease = false;
-        void notePedal(int source, int channel, bool down) {
-            if (source < -1 || source >= static_cast<int>(pedalOwners.size()) - 1 || channel < 0 || channel > 15) return;
-            auto& m = pedalOwners[static_cast<size_t>(source + 1)];
+        uint32_t sourceLayoutGen = 0; // the MIDI input index layout the owners were recorded under
+        // Who holds this track's pedals down (sustain CC64, sostenuto CC66, soft CC67): per pedal
+        // and input (0 = no device, 1 + s = MIDI source s) a bit per channel, kept apart from held
+        // keys so a pedal still down after its keys went up is ended when its input is taken off
+        // (specs/115 FR-005). pedalRelease (a bit per pedal) asks the block's live-controller pass
+        // to send those pedals up through the instrument's controller path.
+        static constexpr std::array<int, 3> kPedalControllers{64, 66, 67};
+        static constexpr int pedalIndex(int controller) {
+            return controller == 64 ? 0 : controller == 66 ? 1 : controller == 67 ? 2 : -1;
+        }
+        std::array<std::array<uint16_t, 17>, 3> pedalOwners{};
+        uint8_t pedalRelease = 0;
+        void notePedal(int controller, int source, int channel, bool down) {
+            const int pedal = pedalIndex(controller);
+            if (pedal < 0 || source < -1 || source >= 16 || channel < 0 || channel > 15) return;
+            auto& m = pedalOwners[static_cast<size_t>(pedal)][static_cast<size_t>(source + 1)];
             m = static_cast<uint16_t>(down ? m | (1u << channel) : m & ~(1u << channel));
         }
-        bool pedalHeld() const {
-            for (uint16_t m : pedalOwners)
+        bool pedalHeld(int pedal) const {
+            for (uint16_t m : pedalOwners[static_cast<size_t>(pedal)])
                 if (m) return true;
             return false;
+        }
+        // The pedals an input change let go, once each: emit(controller) per pedal, then cleared.
+        template <class Emit>
+        void takePedalReleases(Emit&& emit) {
+            for (int pedal = 0; pedal < 3; ++pedal)
+                if ((pedalRelease >> pedal) & 1u) emit(kPedalControllers[static_cast<size_t>(pedal)]);
+            pedalRelease = 0;
         }
         bool release = false;
         int64_t tailQuiet = -1; // see tailQuiet() above

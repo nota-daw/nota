@@ -193,15 +193,12 @@ void EngineRuntime::renderSessionSlotRaw(Track& t, float* dst, int32_t frames, d
     }
     playEvents(*inst, dst, frames, evs, n, xev, xn, aev, an, p, spb, true, [&] { // the slot's own loop clock
         if (g || !monitoring) return;
-        if (t.liveHeld && t.liveHeld->pedalRelease) {
-            t.liveHeld->pedalRelease = false;
-            deliverExpr(*inst, -1, kCtlDimBase + kCtlSustain, 0.0f);
-        }
+        if (t.liveHeld) t.liveHeld->takePedalReleases([&](int cc) { deliverExpr(*inst, -1, kCtlDimBase + cc, 0.0f); });
         for (int i = 0; i < liveExprCount_; ++i) {
             const MidiEvent& e = liveExpr_[i];
             if (!((e.trackId < 0 && passesMidiInput(t, e)) || e.trackId == t.id())) continue;
-            if (t.liveHeld && e.expr == kCtlDimBase + kCtlSustain && e.trackId < 0)
-                t.liveHeld->notePedal(e.source, e.channel, e.velocity >= 0.5f);
+            if (t.liveHeld && e.trackId < 0)
+                t.liveHeld->notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f);
             deliverExpr(*inst, e.pitch, e.expr, e.velocity);
         }
     });

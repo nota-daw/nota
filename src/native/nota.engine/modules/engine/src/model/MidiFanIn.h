@@ -57,18 +57,26 @@ public:
         local = {};
         if (auto* s = sources()) for (auto& owner : s->owners) if (owner.track >= 0) owner = {};
         totals_.fill(0); voices_.fill(0); pendingOff_.fill(0);
-        effective_.fill(0); pendingControl_.fill(false); serial_ = 0; enabled_ = false;
+        effective_.fill(0); pendingControl_.fill(false); pending_ = false; serial_ = 0; enabled_ = false;
         expressionOwner_.fill(nullptr); pendingExpression_.fill(0); pendingPitches_.fill(0); noteOrder_ = 0;
     }
 
     template <class Note, class Control>
     void drain(Note&& note, Control&& control) {
-        for (int p = 0; p < 128; ++p) while (pendingOff_[p]) {
-            if (!note(p, false, 0.0f)) break;
-            --pendingOff_[p];
+        if (!pending_) return; // the usual block: nothing was held back by a full buffer
+        bool left = false;
+        for (int p = 0; p < 128; ++p) {
+            while (pendingOff_[p]) {
+                if (!note(p, false, 0.0f)) break;
+                --pendingOff_[p];
+            }
+            left = left || pendingOff_[p];
         }
-        for (int c = 0; c < kCtlCount; ++c)
+        for (int c = 0; c < kCtlCount; ++c) {
             if (pendingControl_[c] && control(c, effective_[c])) pendingControl_[c] = false;
+            left = left || pendingControl_[c];
+        }
+        pending_ = left;
     }
 
     template <class Emit>
@@ -152,6 +160,7 @@ public:
         if (next != effective_[ctl] || !enabled_) {
             effective_[ctl] = next;
             pendingControl_[ctl] = !emit(ctl, next);
+            pending_ = pending_ || pendingControl_[ctl];
         }
     }
 
@@ -173,7 +182,10 @@ public:
             inspect(local);
             if (auto* s = sources()) for (const auto& o : s->owners) if (o.track >= 0) inspect(o);
             if (c == kCtlSustain && enabled_) next = pedalDown() ? 1.0f : 0.0f;
-            if (next != effective_[c]) { effective_[c] = next; pendingControl_[c] = !control(c, next); }
+            if (next != effective_[c]) {
+                effective_[c] = next; pendingControl_[c] = !control(c, next);
+                pending_ = pending_ || pendingControl_[c];
+            }
         }
     }
 
@@ -220,7 +232,7 @@ private:
         uint32_t count = one ? std::min(voices_[p], 1u) : voices_[p];
         voices_[p] -= count;
         while (count) {
-            if (!emit(p, false, velocity)) { pendingOff_[p] += count; break; }
+            if (!emit(p, false, velocity)) { pendingOff_[p] += count; pending_ = true; break; }
             --count;
         }
     }
@@ -229,6 +241,7 @@ private:
     std::array<uint32_t, 128> totals_{}, voices_{}, pendingOff_{};
     std::array<float, kCtlCount> effective_{};
     std::array<bool, kCtlCount> pendingControl_{};
+    bool pending_ = false; // any pendingOff_ / pendingControl_ set: drain() has work
     std::array<Owner*, 128> expressionOwner_{};
     std::array<uint8_t, 128> pendingExpression_{};
     std::array<uint64_t, 2> pendingPitches_{};

@@ -74,6 +74,15 @@ struct RtMidiLane {
     MidiNoteBook routedNotes;
     bool routedInput = false, routedLive = false;
     double routedEnd = 0;
+    // A live note its inputs let go while a routed-in note on the same pitch still sounds: the
+    // merged voice monitoring plays goes on, so the recorded note waits for that routed note to
+    // end too (specs/115 FR-004: recorded equals monitored).
+    std::array<uint64_t, 2> localWaits{};
+    bool routedHolds(int p) const {
+        for (int i = 0; i < routedNotes.size(); ++i)
+            if (routedNotes.at(i).pitch == p) return true;
+        return false;
+    }
     int ownerOf(int p, int source, int channel) const {
         for (int o = 0; o < ownerN[p]; ++o)
             if (ownerSrc[p][o] == source && ownerCh[p][o] == channel) return o;
@@ -100,6 +109,7 @@ struct RtMidiLane {
         }
         routedNotes.clear();
         routedLive = false;
+        localWaits = {};
     }
 };
 

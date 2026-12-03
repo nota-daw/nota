@@ -76,6 +76,9 @@ class MidiOutService {
   private:
     struct Book {
         std::array<std::array<uint64_t, 2>, 16> notes{}; // sounding pitches per channel
+        // Note Ons still open per channel and pitch: two routed sources can each send one, and a
+        // synth may keep a voice for each, so a release sends that many Note Offs (specs/115).
+        std::array<std::array<uint8_t, 128>, 16> ons{};
         std::array<uint8_t, 16> pedals{};                 // bit 0 CC64, 1 CC66, 2 CC67 down
         uint16_t usedChannels = 0;                        // every channel sent on since the last reset
         bool any() const;

@@ -511,6 +511,7 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
                 if (!laneTakes(k, e) && (e.on || owner < 0)) continue;
                 if (e.on) {
                     if (!rtLaneLive_[k]) continue; // its slot hasn't started yet
+                    L.localWaits[static_cast<size_t>(p >> 6)] &= ~(1ull << (p & 63)); // pressed again: held anew
                     if (L.pendingActive[p]) {
                         // Already sounding for another input: that input joins the one note.
                         // The only holder pressing again restarts it, as the instrument hears.
@@ -530,6 +531,10 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
                     if (owner >= 0) L.dropOwner(p, owner);
                     else if (L.ownerN[p] > 0) continue; // let go on an input that doesn't hold it
                     if (L.ownerN[p] > 0) continue;       // another input still holds the key
+                    if (L.routedInput && L.routedHolds(p)) { // a routed note keeps the voice sounding
+                        L.localWaits[static_cast<size_t>(p >> 6)] |= 1ull << (p & 63);
+                        continue;
+                    }
                     closeRecordedNote(k, p);
                 }
             }
@@ -635,6 +640,7 @@ void EngineRuntime::closeRecordedNote(int32_t lane, int pitch) {
     pushRecorded(rn);
     L.pendingActive[pitch] = false;
     L.ownerN[pitch] = 0;
+    L.localWaits[static_cast<size_t>(pitch >> 6)] &= ~(1ull << (pitch & 63));
 }
 
 int32_t EngineRuntime::midiLaneOfRt(int32_t trackId) const {

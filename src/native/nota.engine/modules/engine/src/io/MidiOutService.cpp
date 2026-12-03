@@ -42,6 +42,7 @@ bool MidiOutService::Book::any() const {
 
 void MidiOutService::Book::clear() {
     for (auto& n : notes) n = {0, 0};
+    for (auto& n : ons) n = {};
     pedals.fill(0);
     usedChannels = 0;
 }
@@ -222,8 +223,14 @@ void MidiOutService::deliver(Entry& e, const OutMidiEv& ev) {
     const int d1 = ev.len > 1 ? ev.b[1] & 0x7F : 0, d2 = ev.len > 2 ? ev.b[2] & 0x7F : 0;
     auto& bits = b.notes[static_cast<size_t>(ch)][static_cast<size_t>(d1 >> 6)];
     const uint64_t bit = 1ull << (d1 & 63);
-    if (s == 0x90 && d2 > 0) bits |= bit;
-    else if (s == 0x80 || s == 0x90) bits &= ~bit;
+    auto& ons = b.ons[static_cast<size_t>(ch)][static_cast<size_t>(d1)];
+    if (s == 0x90 && d2 > 0) {
+        bits |= bit;
+        if (ons < 255) ++ons;
+    } else if (s == 0x80 || s == 0x90) {
+        if (ons > 0) --ons;
+        if (ons == 0) bits &= ~bit;
+    }
     else if (s == 0xB0) {
         auto pedal = [&](int mask) {
             if (d2 >= 64) b.pedals[static_cast<size_t>(ch)] = static_cast<uint8_t>(b.pedals[static_cast<size_t>(ch)] | mask);
@@ -232,7 +239,10 @@ void MidiOutService::deliver(Entry& e, const OutMidiEv& ev) {
         if (d1 == 64) pedal(1);
         else if (d1 == 66) pedal(2);
         else if (d1 == 67) pedal(4);
-        else if (d1 == 120 || d1 == 123) b.notes[static_cast<size_t>(ch)] = {0, 0};
+        else if (d1 == 120 || d1 == 123) {
+            b.notes[static_cast<size_t>(ch)] = {0, 0};
+            b.ons[static_cast<size_t>(ch)] = {};
+        }
     }
 }
 
@@ -252,8 +262,13 @@ bool MidiOutService::releaseBook(const std::string& uid, Book& b) {
         for (int w = 0; w < 2; ++w)
             for (int k = 0; k < 64; ++k)
                 if ((notes[static_cast<size_t>(w)] >> k) & 1u) {
+                    // One Note Off for each Note On still open, so no voice of a repeated note stays on.
+                    auto& ons = b.ons[static_cast<size_t>(ch)][static_cast<size_t>(w * 64 + k)];
                     const uint8_t m[3] = {static_cast<uint8_t>(0x80 | ch), static_cast<uint8_t>(w * 64 + k), 0};
-                    if (!sendRaw(uid, m, 3, 0)) return false;
+                    do {
+                        if (!sendRaw(uid, m, 3, 0)) return false;
+                        if (ons > 0) --ons;
+                    } while (ons > 0);
                     notes[static_cast<size_t>(w)] &= ~(1ull << k);
                 }
         static constexpr uint8_t kPedalCc[3] = {64, 66, 67};

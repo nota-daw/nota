@@ -33,6 +33,9 @@ internal static class MidiRoutingTests
         foreach (var r in MutedKeySourceSendsNothing()) yield return r;
         foreach (var r in UnmuteRestoresHeldPedal()) yield return r;
         foreach (var r in PedalLetGoWhileMutedStaysUp()) yield return r;
+        foreach (var r in SharedPedalStaysDownThroughMute()) yield return r;
+        foreach (var r in RepeatedNoteOnsAllEnd()) yield return r;
+        foreach (var r in RemovedInputLiftsEveryPedal()) yield return r;
         foreach (var r in EightArpTracksDropNothing()) yield return r;
         foreach (var r in RoutesOverview()) yield return r;
         foreach (var r in MultipleSourceOverview()) yield return r;
@@ -525,6 +528,95 @@ internal static class MidiRoutingTests
         bool up = lastPedal >= 0 && msgs[lastPedal].Bytes[2] < 64;
         yield return (on >= 0 && up, $"a pedal let go while muted stays up on unmute ({Hex(msgs)})");
         e.MidiTestInject(src, new byte[] { 0x80, 60, 0 });
+    }
+
+    // A pedal two MIDI sources hold: the track's own player lets go while it is muted, but the
+    // routed-in source still holds it, so the unmute presses it again before the next note.
+    private static IEnumerable<(bool, string)> SharedPedalStaysDownThroughMute()
+    {
+        using var e = Engine();
+        int keys = e.MidiTestPortAdd("Keys"), pads = e.MidiTestPortAdd("Pads");
+        int s = e.AddInstrumentTrack();
+        e.SetTrackMidiInputs(s, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads") }));
+        int t = External(e, "X", 1);
+        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
+        e.SetTrackMidiSources(t, [s]);
+        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e, s, true, additive: true);
+        Beats(e, 0.1);
+        e.MidiTestInject(keys, new byte[] { 0xB0, 64, 127 });
+        e.MidiTestInject(pads, new byte[] { 0xB0, 64, 127 });
+        Beats(e, 0.1);
+        e.SetTrackMute(t, true);
+        Beats(e, 0.1);
+        e.MidiTestInject(keys, new byte[] { 0xB0, 64, 0 });
+        Beats(e, 0.1);
+        e.SetTrackMute(t, false);
+        Beats(e, 0.1);
+        e.MidiTestInject(keys, new byte[] { 0x90, 60, 100 });
+        Beats(e, 0.1);
+        var msgs = e.MidiTestOutputRead("X").ToList();
+        int on = msgs.FindIndex(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
+        int lastPedal = msgs.FindLastIndex(on < 0 ? msgs.Count - 1 : on,
+            m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64);
+        bool down = lastPedal >= 0 && msgs[lastPedal].Bytes[2] >= 64;
+        yield return (on >= 0 && down, $"a pedal another source still holds stays down through a mute ({Hex(msgs)})");
+        e.MidiTestInject(keys, new byte[] { 0x80, 60, 0 });
+        e.MidiTestInject(pads, new byte[] { 0xB0, 64, 0 });
+    }
+
+    // Two sources press one pitch: however many Note Ons reached the output, a mute sends as many
+    // Note Offs, so a synth that keeps a voice per Note On is left with none.
+    private static IEnumerable<(bool, string)> RepeatedNoteOnsAllEnd()
+    {
+        using var e = Engine();
+        int keys = e.MidiTestPortAdd("Keys"), pads = e.MidiTestPortAdd("Pads");
+        int s = e.AddInstrumentTrack();
+        e.SetTrackMidiInputs(s, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads") }));
+        int t = External(e, "X", 1);
+        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
+        e.SetTrackMidiSources(t, [s]);
+        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e, s, true, additive: true);
+        Beats(e, 0.1);
+        e.MidiTestInject(keys, new byte[] { 0x90, 60, 100 });
+        e.MidiTestInject(pads, new byte[] { 0x90, 60, 100 });
+        Beats(e, 0.1);
+        e.SetTrackMute(t, true);
+        Beats(e, 0.25);
+        var msgs = e.MidiTestOutputRead("X").ToList();
+        int ons = msgs.Count(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
+        yield return (ons > 0 && Unpaired(msgs) == 0,
+            $"every Note On two sources sent on one pitch ends at a mute ({ons} on; {Hex(msgs)})");
+        e.MidiTestInject(keys, new byte[] { 0x80, 60, 0 });
+        e.MidiTestInject(pads, new byte[] { 0x80, 60, 0 });
+    }
+
+    // Sostenuto and soft pedal held on an input that is taken off the list go up, as sustain does.
+    private static IEnumerable<(bool, string)> RemovedInputLiftsEveryPedal()
+    {
+        using var e = Engine();
+        int keys = e.MidiTestPortAdd("Keys");
+        e.MidiTestPortAdd("Pads");
+        int t = External(e, "X", 1);
+        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
+        TrackArm.Set(e, t, true, additive: false);
+        Beats(e, 0.1);
+        e.MidiTestInject(keys, new byte[] { 0xB0, 66, 127 });
+        e.MidiTestInject(keys, new byte[] { 0xB0, 67, 127 });
+        Beats(e, 0.1);
+        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads") }));
+        Beats(e, 0.1);
+        var msgs = e.MidiTestOutputRead("X").ToList();
+        bool Last(int cc, out bool up)
+        {
+            int i = msgs.FindLastIndex(m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == cc);
+            up = i >= 0 && msgs[i].Bytes[2] < 64;
+            return i >= 0;
+        }
+        bool sent66 = Last(66, out bool up66), sent67 = Last(67, out bool up67);
+        yield return (sent66 && up66 && sent67 && up67,
+            $"sostenuto and soft pedal held on a removed input go up ({Hex(msgs)})");
     }
 
     // SC-005: eight External MIDI tracks with Nota Arp for a minute lose no message.

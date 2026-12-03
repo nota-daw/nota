@@ -301,7 +301,7 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                 }
                 t.tailQuiet() = -1; // muted: its tail is gone, not saved for the unmute
                 if (!frozenActive) feedSilentMidiKeys(t);
-                followSilentPedals(t);
+                followSilentPedals(g, t, blockStart, spb, playing);
                 t.setMeter(0, 0, 0, 0);
                 t.stereoFold(0, 0, 0, frames, stereoA);
                 continue;
