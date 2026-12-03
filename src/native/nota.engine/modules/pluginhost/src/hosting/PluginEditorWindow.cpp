@@ -392,11 +392,13 @@ PluginEditorWindow::PluginEditorWindow(IHostedPluginInstance& p)
           juce::Colours::black, juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton) {
     setUsingNativeTitleBar(true);
     setSize(400, 300);
+    // On X11 this recreates the desktop peer, so set it before embedding any native editor windows.
+    setAlwaysOnTop(true);
 
-    bool resizable = true;
+    bool editorResizable = true;
     if (auto* juceInst = static_cast<juce::AudioPluginInstance*>(p.nativeJuceInstance())) {
         auto content = std::make_unique<JuceWrapperContent>(*juceInst);
-        resizable = content->editorResizable();
+        editorResizable = content->editorResizable();
         setContentOwned(content.release(), true);
     } else if (p.hasEditor()) {
         setContentOwned(new NativeEditorContainer(p), true);
@@ -404,13 +406,12 @@ PluginEditorWindow::PluginEditorWindow(IHostedPluginInstance& p)
         setContentOwned(new GenericHostedPluginEditor(p), true);
     }
 
-    setResizable(resizable, false);
+    setResizable(editorResizable, false);
     setTopLeftPosition(80, 80);
     juce::Process::makeForegroundProcess();
 #if defined(__APPLE__)
     mac::activateApplication();
 #endif
-    setAlwaysOnTop(true);
     setVisible(true);
     toFront(true);
     installKeyMonitor();

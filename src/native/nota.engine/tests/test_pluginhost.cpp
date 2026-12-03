@@ -28,6 +28,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(__linux__) || defined(__FreeBSD__)
+#include <X11/Xlib.h>
+#endif
+
 namespace {
 
 #define NOTA_CHECK(cond)                                                                                               \
@@ -258,6 +262,9 @@ class MockClapHostBackend final : public nota::pluginhost::IPluginHostBackend {
 bool hasDesktopDisplay() noexcept {
 #if defined(__APPLE__) || defined(_WIN32)
     return true;
+#elif defined(__linux__) || defined(__FreeBSD__)
+    const std::unique_ptr<Display, decltype(&XCloseDisplay)> display(XOpenDisplay(nullptr), XCloseDisplay);
+    return display != nullptr;
 #else
     return std::getenv("DISPLAY") != nullptr || std::getenv("WAYLAND_DISPLAY") != nullptr;
 #endif
@@ -321,20 +328,27 @@ void testInjectedCustomBackendWithoutSdkCoupling() {
         NOTA_CHECK(edInst != nullptr);
         waitLoaded(*edHost, [&] { return edInst->pluginLoadState(); });
 
-        edInst->openEditor();
-        NOTA_CHECK(edInst->editorOpen());
-        NOTA_CHECK(counters.attachCount == 1);
-        NOTA_CHECK(counters.lastParentHandle != nullptr);
-
-        edInst->closeEditor();
-        NOTA_CHECK(!edInst->editorOpen());
-        NOTA_CHECK(counters.detachCount == 1);
-
-        edInst->openEditor();
-        NOTA_CHECK(edInst->editorOpen());
-        NOTA_CHECK(counters.attachCount == 2);
-        edInst->closeEditor();
-        NOTA_CHECK(counters.detachCount == 2);
+#if defined(__linux__) || defined(__FreeBSD__)
+        const std::unique_ptr<Display, decltype(&XCloseDisplay)> display(XOpenDisplay(nullptr), XCloseDisplay);
+        NOTA_CHECK(display != nullptr);
+#endif
+        for (int openCount = 1; openCount <= 2; ++openCount) {
+            edInst->openEditor();
+            NOTA_CHECK(edInst->editorOpen());
+            NOTA_CHECK(counters.attachCount == openCount);
+            NOTA_CHECK(counters.lastParentHandle != nullptr);
+#if defined(__linux__) || defined(__FreeBSD__)
+            // A non-null XID can refer to a window destroyed during desktop peer recreation.
+            const auto parentWindow = reinterpret_cast<Window>(counters.lastParentHandle);
+            XWindowAttributes attributes{};
+            NOTA_CHECK(XGetWindowAttributes(display.get(), parentWindow, &attributes) != 0);
+            // The window manager may still be mapping the top-level ancestor.
+            NOTA_CHECK(attributes.map_state != IsUnmapped);
+#endif
+            edInst->closeEditor();
+            NOTA_CHECK(!edInst->editorOpen());
+            NOTA_CHECK(counters.detachCount == openCount);
+        }
     }
 }
 

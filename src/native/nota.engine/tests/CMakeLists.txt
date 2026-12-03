@@ -63,6 +63,10 @@ add_executable(test_pluginhost
 nota_apply_common_target_settings(test_pluginhost)
 nota_enable_strict_cxx(test_pluginhost)
 target_link_libraries(test_pluginhost PRIVATE nota::pluginhost nota::dsp nota::math nota::core)
+if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$")
+    find_package(X11 REQUIRED)
+    target_link_libraries(test_pluginhost PRIVATE X11::X11)
+endif()
 add_test(NAME nota_pluginhost COMMAND test_pluginhost)
 
 add_executable(test_io
