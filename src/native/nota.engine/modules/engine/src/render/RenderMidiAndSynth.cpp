@@ -313,9 +313,9 @@ bool EngineRuntime::takesLiveEvent(const Track& t, const MidiEvent& e) const {
 // A silent External MIDI track skipped this block (muted, solo-gated, keying nothing): its synth
 // hears nothing, but the pedals pressed or let go meanwhile still decide what an unmute presses
 // again. With a graph the pedals go through the merge's controller ownership as when audible, so
-// a pedal another MIDI source still holds stays down. Only pedals: the notes the synth never
-// hears are not booked as voices in the merge. The instrument is silenced, so only its pedal
-// state changes.
+// a pedal another MIDI source still holds stays down. Notes are not booked as voices in the merge
+// (the synth never hears them), but a key held from before the mute and let go meanwhile leaves
+// it. The instrument is silenced, so only its pedal state changes.
 void EngineRuntime::followSilentPedals(Graph* g, Track& t) {
     if (!t.instrument || t.instrument->kind() != devices::ExternalMidi::kKind) return;
     Instrument& inst = *t.instrument;
@@ -328,6 +328,7 @@ void EngineRuntime::followSilentPedals(Graph* g, Track& t) {
             if (pedal(ctl)) deliverExpr(inst, -1, kCtlDimBase + ctl, value);
             return true;
         };
+        const auto discard = [](int, bool, float) { return true; };
         // Each source's pedals from this block's pre-pass, under the owner the merge already
         // knows it by (a source the merge hasn't met yet is chased in full on the unmute).
         const size_t nt = std::min(g->tracks.size(), rs_->blockExprN.size());
@@ -350,6 +351,12 @@ void EngineRuntime::followSilentPedals(Graph* g, Track& t) {
                 const int ctl = expression[k].dim - kCtlDimBase;
                 if (pedal(ctl)) merge.control(*owner, ctl, expression[k].value, emit);
             }
+            // A key an owner held from before the mute and lets go meanwhile leaves the book, so
+            // it can't hold a note on its pitch after the unmute. The synth's own notes already
+            // ended when it went silent, so the merge's Note Offs go nowhere.
+            const MidiEv* notes = rs_->blockMidi[j].data();
+            for (int k = 0; k < rs_->blockMidiN[j]; ++k)
+                if (!notes[k].on) merge.note(*owner, notes[k].pitch, false, notes[k].vel, discard);
         }
         return;
     }

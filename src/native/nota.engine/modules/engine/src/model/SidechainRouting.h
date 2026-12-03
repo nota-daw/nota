@@ -37,6 +37,7 @@ struct SidechainSlots {
     uint32_t masterMidi = 0;                // whole instrument tracks whose MIDI wire feeds Master
     uint32_t masterPre = 0, masterPost = 0; // taps retained until the Master chain runs
     int32_t count = 0;
+    bool operator==(const SidechainSlots&) const = default;
     uint32_t previousMask(int32_t consumerTrack) const {
         uint32_t mask = 0;
         for (int32_t i = 0; i < count; ++i)

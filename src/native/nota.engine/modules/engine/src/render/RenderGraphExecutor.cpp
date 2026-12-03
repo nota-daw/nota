@@ -177,9 +177,9 @@ void RenderGraphExecutor::initGroupsAndBuses(MixContext& ctx) {
 
     // A reclaimed Graph address can be reused; the publication stamp also invalidates
     // index-to-slot caches when the allocator returns the same pointer for a new graph.
-    if (eng.rs_->cachedRouteGraph != g || eng.rs_->cachedRoutingRevision != g->routingRevision) {
+    if (eng.rs_->cachedRouteGraph != g || eng.rs_->cachedRoutingRevision != g->routingRevision.load()) {
         eng.rs_->cachedRouteGraph = g;
-        eng.rs_->cachedRoutingRevision = g->routingRevision;
+        eng.rs_->cachedRoutingRevision = g->routingRevision.load();
         const size_t cap = std::min(ntracks, eng.rs_->trackRouteSlot.size());
         for (size_t i = 0; i < cap; ++i)
             eng.rs_->trackRouteSlot[i] = g->tracks[i] ? eng.renderRouteSlotForTrack(g->tracks[i]->id()) : -1;

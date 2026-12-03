@@ -36,6 +36,7 @@ internal static class MidiRoutingTests
         foreach (var r in SharedPedalStaysDownThroughMute()) yield return r;
         foreach (var r in RepeatedNoteOnsAllEnd()) yield return r;
         foreach (var r in NoteHeardOnlyWhileMutedDoesNotHold()) yield return r;
+        foreach (var r in NoteLetGoWhileMutedDoesNotHold()) yield return r;
         foreach (var r in RemovedInputLiftsEveryPedal()) yield return r;
         foreach (var r in EightArpTracksDropNothing()) yield return r;
         foreach (var r in RoutesOverview()) yield return r;
@@ -623,6 +624,39 @@ internal static class MidiRoutingTests
         bool off = on >= 0 && msgs.Skip(on + 1).Any(m => IsOff(m.Bytes) && m.Bytes[1] == 60);
         yield return (off, $"a routed note pressed only while muted doesn't hold the next note on its pitch ({Hex(msgs)})");
         e.MidiTestInject(pads, new byte[] { 0x80, 60, 0 });
+    }
+
+    // A routed note held from before the mute and let go while muted no longer holds its pitch:
+    // after the unmute, the player's own note on that pitch ends with its own Note Off.
+    private static IEnumerable<(bool, string)> NoteLetGoWhileMutedDoesNotHold()
+    {
+        using var e = Engine();
+        int keys = e.MidiTestPortAdd("Keys"), pads = e.MidiTestPortAdd("Pads");
+        int s = e.AddInstrumentTrack();
+        e.SetTrackMidiInputs(s, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads") }));
+        int t = External(e, "X", 1);
+        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
+        e.SetTrackMidiSources(t, [s]);
+        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e, s, true, additive: true);
+        Beats(e, 0.1);
+        e.MidiTestInject(pads, new byte[] { 0x90, 60, 100 });
+        Beats(e, 0.1);
+        e.SetTrackMute(t, true);
+        Beats(e, 0.1);
+        e.MidiTestInject(pads, new byte[] { 0x80, 60, 0 });
+        Beats(e, 0.1);
+        e.SetTrackMute(t, false);
+        Beats(e, 0.1);
+        e.MidiTestOutputRead("X");
+        e.MidiTestInject(keys, new byte[] { 0x90, 60, 100 });
+        Beats(e, 0.1);
+        e.MidiTestInject(keys, new byte[] { 0x80, 60, 0 });
+        Beats(e, 0.1);
+        var msgs = e.MidiTestOutputRead("X").ToList();
+        int on = msgs.FindIndex(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
+        bool off = on >= 0 && msgs.Skip(on + 1).Any(m => IsOff(m.Bytes) && m.Bytes[1] == 60);
+        yield return (off, $"a routed note let go while muted doesn't hold the next note on its pitch ({Hex(msgs)})");
     }
 
     // Sostenuto and soft pedal held on an input that is taken off the list go up, as sustain does.

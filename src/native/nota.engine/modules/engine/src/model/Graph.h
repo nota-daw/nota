@@ -18,6 +18,7 @@
 #include "core/TempoMap.h"
 #include "model/MainAudioPlan.h"
 #include "model/SidechainRouting.h"
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -63,8 +64,25 @@ struct TimeRegion {
     bool drop = false;
 };
 
+// A graph's publication stamp. Undo and redo stamp a restored snapshot again without copying
+// it, while a render may still be reading the stamp it had: hence relaxed atomic, and copyable.
+class PublicationStamp {
+  public:
+    PublicationStamp() = default;
+    PublicationStamp(const PublicationStamp& other) : value_(other.load()) {}
+    PublicationStamp& operator=(const PublicationStamp& other) {
+        store(other.load());
+        return *this;
+    }
+    uint64_t load() const { return value_.load(std::memory_order_relaxed); }
+    void store(uint64_t value) { value_.store(value, std::memory_order_relaxed); }
+
+  private:
+    std::atomic<uint64_t> value_{0};
+};
+
 struct Graph {
-    uint64_t routingRevision = 0; // unique publication stamp, never serialized
+    PublicationStamp routingRevision; // unique publication stamp, never serialized
     std::shared_ptr<const TempoMap> tempoMap;
     std::shared_ptr<const MeterMap> meterMap;
     std::shared_ptr<const nota::media::SampleBuffer> normalClick, strongClick;

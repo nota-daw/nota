@@ -655,7 +655,7 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     if (cue) finishCue(cue, numFrames);
     if (keyActivityBlock_ || completedKeyActivityBlock_.load(std::memory_order_relaxed)) {
         completedKeyActivityBlock_.store(keyActivityBlock_, std::memory_order_relaxed);
-        completedKeyActivityRevision_.store(g ? g->routingRevision : 0, std::memory_order_release);
+        completedKeyActivityRevision_.store(g ? g->routingRevision.load() : 0, std::memory_order_release);
     }
 }
 

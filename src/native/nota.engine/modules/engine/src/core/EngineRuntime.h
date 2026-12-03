@@ -254,7 +254,7 @@ class EngineRuntime {
     uint64_t routingObjectId(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot) const;
     SidechainSettings sidechainSettings(const Graph& g, const Device& d) const;
     SidechainSettings sidechainSettings(const Graph& g, const Instrument& i) const;
-    void prepareSidechainRouting(Graph& g) const;
+    SidechainSlots sidechainSlotsFor(const Graph& g) const;
     void copySidechainSettings(const Device& src, Device& dst) const;
     void copySidechainSettings(const Instrument& src, Instrument& dst) const;
     void copyRackSidechainSettings(const RackCore& src, const RackCore& dst) const;

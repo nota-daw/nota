@@ -356,8 +356,19 @@ bool graphNeedsRoutingPlan(const Graph& g) noexcept {
 } // namespace
 
 void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
-    if (g && restored) g = std::make_shared<Graph>(*g); // derived plans never mutate a retained history snapshot
+    // A restored snapshot (undo, redo, take retry) was published before and a render may still
+    // be walking it: derived state never changes it in place. It is copied the first time
+    // something on it would change, and only then (most undos change nothing: perf gate
+    // edit-warp-split). `snapshot` keeps it alive for references taken before the copy.
+    std::shared_ptr<Graph> snapshot;
+    auto own = [&] {
+        if (!g || !restored || snapshot) return;
+        snapshot = g;
+        g = std::make_shared<Graph>(*snapshot);
+        if (authoring_ == snapshot) authoring_ = g;
+    };
     if (g && (g->normalClick != normalClick_ || g->strongClick != strongClick_)) {
+        own();
         g->normalClick = normalClick_;
         g->strongClick = strongClick_;
     }
@@ -390,17 +401,26 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
                 if (old == t) return true;
             return authoring_->masterTrack && authoring_->masterTrack == t;
         };
-        auto settle = [&](std::shared_ptr<Track>& t) {
-            if (!t || !recorder().mayHaveTakeJoins(*t) || shared(t)) return;
+        auto settle = [&](const std::shared_ptr<Track>& t) -> std::shared_ptr<Track> {
+            if (!t || !recorder().mayHaveTakeJoins(*t) || shared(t)) return nullptr;
             if (!restored) {
                 recorder().settleTakeJoins(*t);
             } else if (!recorder().takeJoinsSettled(*t)) {
-                t = cloneTrack(*t);
-                recorder().settleTakeJoins(*t);
+                auto fresh = cloneTrack(*t);
+                recorder().settleTakeJoins(*fresh);
+                return fresh;
             }
+            return nullptr;
         };
-        for (auto& t : g->tracks) settle(t);
-        settle(g->masterTrack);
+        for (size_t i = 0; i < g->tracks.size(); ++i)
+            if (auto fresh = settle(g->tracks[i])) {
+                own();
+                g->tracks[i] = std::move(fresh);
+            }
+        if (auto fresh = settle(g->masterTrack)) {
+            own();
+            g->masterTrack = std::move(fresh);
+        }
     }
     // A pipeline edit invalidates its old post-FX note ownership. Stamp a fresh
     // immutable revision, including undo/redo, without writing to a retained Track.
@@ -439,14 +459,15 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
             if (processors(before) == processors(after)) continue;
             auto fresh = cloneTrack(*t);
             fresh->midiPipelineRevision = ++nextMidiPipelineRevision_;
-            t = std::move(fresh);
+            own();
+            g->tracks[index] = std::move(fresh);
             // The restored plan holds raw pointers to the track just replaced: it is rebuilt on
             // publish, as on the other restore-time clone paths below.
             g->routingPlan.reset();
         }
     // Ensure every track has a session slot per scene (M5). Only grows freshly
     // added tracks (already-sized tracks are a no-op), so no race with audio.
-    g->hasMidiCaptureMerge = false;
+    bool captureMerge = false;
     for (auto& t : g->tracks) {
         if (static_cast<int32_t>(t->sessionSlots.size()) < g->sceneCount)
             t->sessionSlots.write().resize(static_cast<size_t>(g->sceneCount));
@@ -454,7 +475,11 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
             t->liveHeld->fanIn.prepare();
             t->liveHeld->captureFanIn.prepare();
         }
-        g->hasMidiCaptureMerge |= t->liveHeld->captureFanIn.sources() != nullptr;
+        captureMerge |= t->liveHeld->captureFanIn.sources() != nullptr;
+    }
+    if (g->hasMidiCaptureMerge != captureMerge) {
+        own();
+        g->hasMidiCaptureMerge = captureMerge;
     }
     // Articulation timelines (specs/085) follow each clip's notes and its track's table. The same
     // rule as the take joins above: a track the playing graph shares is the audio thread's and
@@ -475,17 +500,21 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
                 continue; // O(1) track/shared check first
             }
             if (restored) {
-                t = cloneTrack(*t);
+                auto fresh = cloneTrack(*t);
+                own();
+                g->tracks[idx] = std::move(fresh);
                 g->routingPlan.reset();
             }
-            settleArticulations(*t);
+            settleArticulations(*g->tracks[idx]);
         }
     }
     // A mapped stretch is prepared before publication, never in render. Reuse it
     // across unrelated edits; clone only the tracks whose cache identity changed.
+    std::vector<std::shared_ptr<Track>> retired; // the clips read below stay alive past their clone
     if (g && (g->tempoMap || hasRetainedAudioTiming_))
-        for (auto& t : g->tracks) {
+        for (size_t ti = 0; ti < g->tracks.size(); ++ti) {
             bool copied = false;
+            const auto* t = g->tracks[ti].get();
             for (size_t i = 0; i < t->clips.size(); ++i) {
                 const auto& c = t->clips[i];
                 if (!c.warpEnabled || !c.sample) continue;
@@ -499,19 +528,31 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
                     cache->inputs.pitch == c.pitchSemitones && cache->inputs.mode == c.warpMode)
                     continue;
                 if (!copied) {
-                    t = cloneTrack(*t);
+                    auto fresh = cloneTrack(*t);
+                    own();
+                    retired.push_back(std::exchange(g->tracks[ti], std::move(fresh)));
+                    t = g->tracks[ti].get();
                     g->routingPlan.reset();
                     copied = true;
                 }
-                clips().configureTempoWarp(t->clips.write()[i], map, transport_.sampleRate());
+                clips().configureTempoWarp(g->tracks[ti]->clips.write()[i], map, transport_.sampleRate());
             }
         }
     if (g && authoring_ && transport_.uiIsPlaying()) releaseVanishedClipNotes(*authoring_, *g);
     if (g && restored && authoring_) automation().restoreRemovedCvTargets(*g);
     if (g && authoring_) devices().giveUpVanishedPluginLoads(*authoring_, *g);
     if (g) {
-        prepareMainAudio(*g);
-        prepareSidechainRouting(*g);
+        if (needsMainAudioPlan(*g)) {
+            own();
+            prepareMainAudio(*g);
+        } else if (g->mainAudio) {
+            own();
+            g->mainAudio.reset();
+        }
+        if (auto slots = sidechainSlotsFor(*g); !(slots == g->sidechainSlots)) {
+            own();
+            g->sidechainSlots = slots;
+        }
     }
     const bool returningToFlat = g && !g->mainAudio && authoring_ && authoring_->mainAudio;
     if (g) {
@@ -577,8 +618,12 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         }
         if (g->masterTrack && (!prevGraph || prevGraph->masterTrack != g->masterTrack)) g->masterTrack->sealContent();
         if (!graphNeedsRoutingPlan(*g)) {
-            g->routingPlan.reset();
+            if (g->routingPlan) {
+                own();
+                g->routingPlan.reset();
+            }
         } else if (!restored || !g->routingPlan) {
+            own();
             g->routingPlan =
                 RenderRoutingPlan::build(*g, prevGraph ? prevGraph->routingPlan.get() : nullptr, kMaxBlock);
         }
@@ -591,11 +636,14 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
             anyMod |= !t->modulators.empty();
             anyCv |= !t->cvLinks.empty();
         }
-        g->hasAutomation = anyAuto;
-        g->hasModulators = anyMod;
-        g->hasCvLinks = anyCv;
+        if (g->hasAutomation != anyAuto || g->hasModulators != anyMod || g->hasCvLinks != anyCv) {
+            own();
+            g->hasAutomation = anyAuto;
+            g->hasModulators = anyMod;
+            g->hasCvLinks = anyCv;
+        }
     }
-    if (g) g->routingRevision = ++nextGraphRevision_;
+    if (g) g->routingRevision.store(++nextGraphRevision_);
     graphHist_.publish(g); // frees the graphs no render can still be walking
     if (hybrid_ && hybrid_->mode() != HybridBufferMode::Off) hybrid_->onGraphChanged(g);
     busState_.requestInvalidate();

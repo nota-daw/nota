@@ -62,18 +62,18 @@ void EngineRuntime::copyRackSidechainSettings(const RackCore& src, const RackCor
 
 // Authoring only. A complete, bounded slot plan travels with its graph, so a
 // reroute cannot change the table underneath an older block or its workers.
-void EngineRuntime::prepareSidechainRouting(Graph& g) const {
-    g.sidechainSlots = {};
+SidechainSlots EngineRuntime::sidechainSlotsFor(const Graph& g) const {
+    SidechainSlots slots;
     auto claim = [&](int32_t source, uint64_t part) {
-        if (source < 0 || g.sidechainSlots.find(source, part) >= 0) return;
+        if (source < 0 || slots.find(source, part) >= 0) return;
         bool exists = false;
         for (const auto& t : g.tracks)
             if (t->id() == source) {
                 exists = !part || (t->instrument && t->instrument->partIndex(part) >= 0);
                 break;
             }
-        if (!exists || g.sidechainSlots.count == SidechainSlots::capacity) return;
-        g.sidechainSlots.keys[g.sidechainSlots.count++] = {source, part};
+        if (!exists || slots.count == SidechainSlots::capacity) return;
+        slots.keys[slots.count++] = {source, part};
     };
     auto device = [&](const Device& d) {
         const auto c = sidechainSettings(g, d);
@@ -108,12 +108,12 @@ void EngineRuntime::prepareSidechainRouting(Graph& g) const {
             if (!d.acceptsSidechain() && !d.wantsMidiKey()) return;
             const auto key = sidechainSettings(g, d);
             claim(key.source, key.part);
-            const int32_t slot = g.sidechainSlots.find(key.source, key.part);
+            const int32_t slot = slots.find(key.source, key.part);
             if (slot < 0) return;
             const uint32_t bit = uint32_t{1} << slot;
             if (!d.wantsMidiKey() || d.canSwitchSidechainSignal())
-                (key.pre ? g.sidechainSlots.masterPre : g.sidechainSlots.masterPost) |= bit;
-            if (!key.part && (d.wantsMidiKey() || d.canSwitchSidechainSignal())) g.sidechainSlots.masterMidi |= bit;
+                (key.pre ? slots.masterPre : slots.masterPost) |= bit;
+            if (!key.part && (d.wantsMidiKey() || d.canSwitchSidechainSignal())) slots.masterMidi |= bit;
         };
         for (const auto& d : g.masterTrack->devices)
             if (d) {
@@ -130,14 +130,14 @@ void EngineRuntime::prepareSidechainRouting(Graph& g) const {
     // consumer can produce several track/part slots, all rendered in one DSP
     // job, so each of its slots carries the same direct dependencies. MIDI keys
     // already exist after the prepass and are not audio scheduling dependencies.
-    const int count = g.sidechainSlots.count;
-    if (!count) return;
+    const int count = slots.count;
+    if (!count) return slots;
     std::array<uint32_t, SidechainSlots::capacity> dependencies{}, reach{};
     auto dependency = [&](int32_t consumer, const SidechainSettings& settings) {
-        const int source = g.sidechainSlots.find(settings.source, settings.part);
+        const int source = slots.find(settings.source, settings.part);
         if (source < 0) return;
         for (int slot = 0; slot < count; ++slot)
-            if (g.sidechainSlots.keys[slot].track == consumer) dependencies[slot] |= uint32_t{1} << source;
+            if (slots.keys[slot].track == consumer) dependencies[slot] |= uint32_t{1} << source;
     };
     for (const auto& t : g.tracks) {
         auto depDevice = [&](const Device& d) {
@@ -168,7 +168,8 @@ void EngineRuntime::prepareSidechainRouting(Graph& g) const {
     for (int slot = 0; slot < count; ++slot)
         for (int source = 0; source < count; ++source)
             if ((dependencies[slot] & (uint32_t{1} << source)) && (reach[source] & (uint32_t{1} << slot)))
-                g.sidechainSlots.previousMasks[slot] |= uint32_t{1} << source;
+                slots.previousMasks[slot] |= uint32_t{1} << source;
+    return slots;
 }
 
 int32_t EngineRuntime::setSidechainSettings(
@@ -201,7 +202,7 @@ int32_t EngineRuntime::setSidechainSettings(
         bindings->instruments[i->uid()] = desired;
     auto candidate = std::make_shared<Graph>(*authoring_);
     candidate->sidechainOverrides = std::move(bindings);
-    prepareSidechainRouting(*candidate);
+    candidate->sidechainSlots = sidechainSlotsFor(*candidate);
     // Keep every audible old listener, allowing a full pool to reuse the old
     // key's slot when this consumer was its last listener. Meter-only keys yield.
     bool fits = true;
@@ -296,7 +297,7 @@ void EngineRuntime::addressedKeyActivity(int32_t t, int32_t rack, int32_t chain,
     // The MIDI serial is a pulse sequence, not a level. Retain it across graph
     // publications so a caller can establish a baseline for a newly drawn wire.
     midi = input.midiSerial();
-    if (authoring_->routingRevision == completedKeyActivityRevision_.load(std::memory_order_acquire))
+    if (authoring_->routingRevision.load() == completedKeyActivityRevision_.load(std::memory_order_acquire))
         peak = input.peak(completedKeyActivityBlock_.load(std::memory_order_relaxed));
 }
 
@@ -323,7 +324,7 @@ void EngineRuntime::addressedOutputActivity(int32_t t, int32_t rack, int32_t cha
     }
     if (!activity) return;
     midi = activity->midiSerial();
-    if (authoring_->routingRevision == completedKeyActivityRevision_.load(std::memory_order_acquire))
+    if (authoring_->routingRevision.load() == completedKeyActivityRevision_.load(std::memory_order_acquire))
         peak = activity->peak(completedKeyActivityBlock_.load(std::memory_order_relaxed));
 }
 
