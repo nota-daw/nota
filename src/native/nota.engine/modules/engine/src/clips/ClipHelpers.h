@@ -240,6 +240,9 @@ inline bool audioCarriesState(const AudioClip& c) {
     return !c.volumeEnvelope.points.empty() || !c.panEnvelope.points.empty();
 }
 
+inline MidiClip midiSlice(const MidiClip& c, double ns, double ne);
+inline AudioClip audioSlice(const AudioClip& c, double ns, double ne, double spb, double devSR, const TempoMap* map);
+
 inline void midiOverwriteRange(std::vector<MidiClip>& clips, double ns, double ne) {
     std::vector<MidiClip> out;
     out.reserve(clips.size() + 2);
@@ -250,6 +253,11 @@ inline void midiOverwriteRange(std::vector<MidiClip>& clips, double ns, double n
             out.push_back(c);
             continue;
         } // no overlap
+        if (c.loopRegion) {
+            if (ns > cs + eps) out.push_back(midiSlice(c, cs, ns));
+            if (ne < ce - eps) out.push_back(midiSlice(c, ne, ce));
+            continue;
+        }
         const bool carry = midiCarriesState(c);
         if (ns > cs + eps) { // left remainder
             out.push_back(midiCarveLeft(c, ns - cs));
@@ -277,20 +285,8 @@ inline void audioOverwriteRange(
             continue;
         }
         if (c.loop) {
-            if (ns > cs + eps) {
-                AudioClip left = c;
-                left.editLoop().duration = ns - cs;
-                out.push_back(std::move(left));
-            }
-            if (ne < ce - eps) {
-                AudioClip right = c;
-                right.startBeat = ne;
-                auto& loop = right.editLoop();
-                loop.duration = ce - ne;
-                loop.region.offset += ne - cs;
-                if (loop.timing) loop.timing->offset += ne - cs;
-                out.push_back(std::move(right));
-            }
+            if (ns > cs + eps) out.push_back(audioSlice(c, cs, ns, spb, devSR, map));
+            if (ne < ce - eps) out.push_back(audioSlice(c, ne, ce, spb, devSR, map));
             continue;
         }
         if (c.retainedTiming) {

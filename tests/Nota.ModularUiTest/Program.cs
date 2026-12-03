@@ -149,6 +149,15 @@ if (args.Contains("--arrangement-clip-loop"))
         "loop joints round both edges and stay connected through the middle");
 
     Check(midiEngine.GetClipNotes(midi, clip).Length == 1, "looping keeps a single editable note source");
+    Check(midiEngine.DeleteClipsInRange([midi], 2.25, 4.25)
+        && midiEngine.GetArrangementClipLoop(midi, 0) == (0.0, 2.0, 0.0)
+        && midiEngine.GetArrangementClipLoop(midi, 1) == (0.0, 2.0, 3.25)
+        && midiEngine.GetClipNotes(midi, 1).Single().Pitch == 60,
+        "clearing time keeps both MIDI remainders looping their original notes and phase");
+    Check(midiEngine.Undo(), "undo restores the MIDI clip after the overwrite");
+    arrangement.Refresh();
+    Pump();
+
     var document = ProjectService.Capture(midiEngine, new TransportState(120, 1, false, false), new List<string>());
     Check(document.Tracks.Any(t => t.MidiClips.Any(c => c.Loop is { Begin: 0, End: 2, Offset: 0 })),
         "the project captures MIDI loop timing");
@@ -323,6 +332,23 @@ if (args.Contains("--arrangement-clip-loop"))
     double EnergyAt(int i) => originalAudio.Skip(i * 960).Take(960).Sum(value => Math.Abs(value));
     Check(EnergyAt(10) > 1 && EnergyAt(60) > 1 && EnergyAt(110) > 1 && EnergyAt(135) < 0.01,
         "offline audio plays the original, repeat and partial repeat, then stops");
+    Check(audioEngine.DeleteClipsInRange([audio], 0.75, 1.75)
+        && audioEngine.GetArrangementClipLoop(audio, 1) == (0.0, 1.0, 1.75),
+        "clearing time preserves the original audio loop phase");
+    var overwrittenAudio = RenderAudioLoop(audioEngine);
+    Check(originalAudio.Take(36000).Zip(overwrittenAudio, (a, b) => Math.Abs(a - b)).Max() < 1e-5
+        && originalAudio.Skip(84000).Zip(overwrittenAudio.Skip(84000), (a, b) => Math.Abs(a - b)).Max() < 1e-5,
+        "audio outside an overwritten range retains its original fade and samples");
+    Check(audioEngine.Undo(), "undo restores the audio clip after the overwrite");
+
+    var corner = new Rect(94, 88, 6, 12);
+    var frame = new AdsrFrame(0, 100, 20, 95, 2.5, corner);
+    var lowSustain = new ClipAdsr { Sustain = 0.02f };
+    var release = ClipAdsrKit.ReleasePt(frame, lowSustain);
+    Check(ClipAdsrKit.Hit(new Point(99, 94), frame, lowSustain) == AdsrHandle.None
+        && ClipAdsrKit.Hit(release, frame, lowSustain) == AdsrHandle.Release,
+        "audio loop corner keeps priority and the zero-release handle remains reachable");
+
     int rightAudio = audioEngine.SplitClip(audio, audioClip, 1.25);
     Check(rightAudio == 1
         && audioEngine.TryGetClipInfo(audio, 0, out var leftAudioInfo) && leftAudioInfo.LengthBeats == 1.25

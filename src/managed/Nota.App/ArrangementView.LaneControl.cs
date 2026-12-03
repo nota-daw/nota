@@ -98,6 +98,7 @@ public sealed partial class ArrangementView
         private readonly WaveformPainter _painter = new();
         private double _rpDetailM0, _rpDetailM1;
         private const double EdgePx = 6;
+        private const double LoopCornerHeight = 12;
 
         // ADSR handles on audio clips (shown on hover / selection). A drag previews on the
         // ClipVM and commits one engine edit (one undo step) on release.
@@ -115,11 +116,15 @@ public sealed partial class ArrangementView
         private AdsrFrame AdsrFrameOf(ClipVM c, int row)
         {
             double top = RowTop(row) + 2 + BandH, bottom = RowTop(row) + RowH(row) - 2;
-            return new AdsrFrame(_o.BeatToX(c.StartBeat), _o.BeatToX(c.StartBeat + c.LengthBeats),
-                                 top + 4, bottom - 3, c.LengthBeats);
+            double right = _o.BeatToX(c.StartBeat + c.LengthBeats);
+            return new AdsrFrame(_o.BeatToX(c.StartBeat), right,
+                                 top + 4, bottom - 3, c.LengthBeats, LoopCornerOf(right, row));
         }
 
-        // The ADSR handle under `p` on an audio clip (lanes view, not automation).
+        private Rect LoopCornerOf(double right, int row)
+            => new(right - EdgePx, RowTop(row) + RowH(row) - LoopCornerHeight, EdgePx, LoopCornerHeight);
+
+        // The ADSR handle under p on an audio clip (lanes view, not automation).
         private (TrackVM track, ClipVM clip, int row, AdsrHandle handle)? HitAdsr(Point p)
         {
             int row = _o.RowAtY(p.Y);
@@ -1080,7 +1085,7 @@ public sealed partial class ArrangementView
             if (x1 - pos.X <= EdgePx)
             {
                 int row = _o.RowAtY(pos.Y);
-                if (row >= 0 && _o._tracks[row] == track && pos.Y >= RowTop(row) + RowH(row) - 12)
+                if (row >= 0 && _o._tracks[row] == track && LoopCornerOf(x1, row).Contains(pos))
                     return Drag.Loop;
             }
             if (pos.X - x0 <= EdgePx) return Drag.TrimL;
