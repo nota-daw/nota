@@ -152,6 +152,7 @@ class DynamicEq : public Device, public dsp::capabilities::ISlotAnnotationDevice
     static constexpr int kCtrl = 16;
     static constexpr int kMaxOsBlock = 4096;
     static constexpr int kMaxLookahead = 768; // > 3 ms @ 192 kHz
+    static constexpr int kMidChunk = 512;
     static constexpr double kGlideS = 0.02;
     static constexpr uint64_t kIdleSamples = 16384;
 
@@ -186,6 +187,30 @@ class DynamicEq : public Device, public dsp::capabilities::ISlotAnnotationDevice
     int32_t lookaheadSamples_ = 132;
     int32_t maxOsBlock_ = kMaxOsBlock;
     std::atomic<float> p_[kNumParams] = {};
+    std::atomic<uint32_t> paramGen_{1};
+    uint32_t cachedGen_ = 0;
+    double cachedSr_ = -1.0, cachedDspSr_ = -1.0;
+    double cachedGlideC_ = 0.0, cachedDetC_ = 0.0, cachedAutoC_ = 0.0;
+    double cachedFallSr_ = -1.0;
+    int32_t cachedFallFrames_ = -1;
+    float cachedFall_ = 1.0f;
+    bool cachedAllExt_ = false, cachedDynMaster_ = true, cachedLookOn_ = false;
+    double cachedOutGain_ = 1.0;
+    int cachedPhase_ = 0, cachedSolo_ = -1;
+    bool cachedOn_[kBands] = {}, cachedDyn_[kBands] = {}, cachedHasGain_[kBands] = {};
+    bool cachedKeyExt_[kBands] = {}, cachedAutoThr_[kBands] = {}, glMoving_[kBands] = {};
+    bool bandSettled_[kBands] = {};
+    int cachedMode_[kBands] = {}, cachedType_[kBands] = {}, cachedSlope_[kBands] = {}, cachedCh_[kBands] = {};
+    dsp::BiquadChannel cachedRt_[kBands] = {};
+    double cachedTf_[kBands] = {}, cachedTg_[kBands] = {}, cachedTq_[kBands] = {};
+    double cachedF0_[kBands] = {}, cachedGStat_[kBands] = {}, cachedQ_[kBands] = {};
+    double cachedThr_[kBands] = {}, cachedRange_[kBands] = {}, cachedInvKnee_[kBands] = {};
+    double cachedAtkC_[kBands] = {}, cachedRelC_[kBands] = {};
+    int act_[kBands] = {}, nAct_ = 0;
+    int detAct_[kBands] = {}, nDetAct_ = 0;
+    bool anyDyn_ = false, anyAutoThr_ = false, anyNonStereo_ = false, anyKeyExt_ = false, anyMoving_ = false;
+    bool scRingHasData_ = false;
+    uint32_t scZeroedSamples_ = 0;
     dsp::BiquadCascade bands_[kBands];
     dsp::BiquadCascade soloCascade_;
     dsp::BiquadSection detSect_[kBands];

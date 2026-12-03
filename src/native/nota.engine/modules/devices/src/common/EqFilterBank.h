@@ -9,6 +9,8 @@
 #include <nota/dsp/primitives/BiquadCascade.h>
 #include <nota/dsp/rt/RtAttributes.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 namespace nota::devices {
@@ -52,9 +54,19 @@ struct EqFilterBank {
         ChRight = 4,
     };
 
-    static dsp::BiquadChannel routing(int ch) noexcept;
-    static bool shapeUsesGain(int type) noexcept;
-    static bool shapeUsesQ(int type) noexcept;
+    static inline dsp::BiquadChannel routing(int ch) noexcept {
+        switch (ch) {
+        case ChMid: return dsp::BiquadChannel::Mid;
+        case ChSide: return dsp::BiquadChannel::Side;
+        case ChLeft: return dsp::BiquadChannel::Left;
+        case ChRight: return dsp::BiquadChannel::Right;
+        default: return dsp::BiquadChannel::Stereo;
+        }
+    }
+    static inline bool shapeUsesGain(int type) noexcept {
+        return type == LowShelf || type == Bell || type == HighShelf || type == TiltShelf || type == FlatTilt;
+    }
+    static inline bool shapeUsesQ(int type) noexcept { return type != FlatTilt; }
     static int slopeDbPerOct(int slope) noexcept;
 
     /// Build `1..kMaxSections` zero-latency analog-matched biquads into `out`.
@@ -81,11 +93,45 @@ struct EqFilterBank {
         const int* nSec, int bands, double sr) NOTA_RT_SAFE;
 
     /// Write mid-summed interleaved stereo frames (optionally scaled) into a power-of-two analyzer ring buffer.
-    static void writeMidRing(
-        float* ring, uint32_t mask, uint32_t w0, const float* buf, int32_t frames, float gain = 1.0f) noexcept;
+    static inline void writeMidRing(
+        float* ring, uint32_t mask, uint32_t w0, const float* buf, int32_t frames, float gain = 1.0f) noexcept {
+        if (!ring || !buf || frames <= 0) return;
+        const uint32_t cap = mask + 1u;
+        int32_t count = frames;
+        uint32_t startW = w0;
+        const float* src = buf;
+        if (static_cast<uint32_t>(frames) > cap) {
+            const int32_t skip = frames - static_cast<int32_t>(cap);
+            src += static_cast<size_t>(skip) * 2u;
+            startW += static_cast<uint32_t>(skip);
+            count = static_cast<int32_t>(cap);
+        }
+        const float scale = 0.5f * gain;
+        const uint32_t idx = startW & mask;
+        const uint32_t first = std::min<uint32_t>(static_cast<uint32_t>(count), cap - idx);
+        for (uint32_t i = 0; i < first; ++i)
+            ring[idx + i] = scale * (src[static_cast<size_t>(i) * 2u] + src[static_cast<size_t>(i) * 2u + 1u]);
+        const uint32_t rest = static_cast<uint32_t>(count) - first;
+        for (uint32_t i = 0; i < rest; ++i) {
+            const size_t s = (static_cast<size_t>(first) + static_cast<size_t>(i)) * 2u;
+            ring[i] = scale * (src[s] + src[s + 1u]);
+        }
+    }
 
     /// Zero-fill `frames` slots (clamped safely to ring capacity) in a power-of-two analyzer ring buffer.
-    static void clearRing(float* ring, uint32_t mask, uint32_t w0, int32_t frames) noexcept;
+    static inline void clearRing(float* ring, uint32_t mask, uint32_t w0, int32_t frames) noexcept {
+        if (!ring || frames <= 0) return;
+        const uint32_t cap = mask + 1u;
+        if (static_cast<uint32_t>(frames) >= cap) {
+            std::fill_n(ring, cap, 0.0f);
+            return;
+        }
+        const uint32_t idx = w0 & mask;
+        const uint32_t first = std::min<uint32_t>(static_cast<uint32_t>(frames), cap - idx);
+        std::fill_n(ring + idx, first, 0.0f);
+        const uint32_t rest = static_cast<uint32_t>(frames) - first;
+        if (rest > 0u) std::fill_n(ring, rest, 0.0f);
+    }
 };
 
 } // namespace nota::devices

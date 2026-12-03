@@ -533,6 +533,64 @@ bool runBuiltinFxSelfTest() {
                 eqProOk = false;
             }
         }
+
+        // paramGen_ cache invalidation: mid-stream setParam updates after steady-state blocks must apply cleanly.
+        {
+            constexpr int nFrames = 512;
+            auto runSineRms = [&](auto& dev, int blocks) -> double {
+                double rms = 0.0;
+                for (int blk = 0; blk < blocks; ++blk) {
+                    std::vector<float> sb(static_cast<size_t>(nFrames) * 2u);
+                    for (int i = 0; i < nFrames; ++i) {
+                        const int idx = blk * nFrames + i;
+                        const float v =
+                            0.5f * static_cast<float>(std::sin(nota::math::tau<double> * 1000.0 * idx / sr));
+                        sb[static_cast<size_t>(i) * 2u] = sb[static_cast<size_t>(i) * 2u + 1u] = v;
+                    }
+                    dev.process(sb.data(), nFrames);
+                    if (blk == blocks - 1) {
+                        double sq = 0.0;
+                        for (float x : sb) sq += static_cast<double>(x) * x;
+                        rms = std::sqrt(sq / static_cast<double>(sb.size()));
+                    }
+                }
+                return rms;
+            };
+
+            Eq eqGen;
+            eqGen.setSampleRate(sr, nFrames);
+            const double eqFlatRms = runSineRms(eqGen, 6);
+            eqGen.setParam(1 * Eq::kPerBand + Eq::On, 1.0f);
+            eqGen.setParam(1 * Eq::kPerBand + Eq::Type, static_cast<float>(Eq::Bell));
+            eqGen.setParam(1 * Eq::kPerBand + Eq::Freq, 1000.0f);
+            eqGen.setParam(1 * Eq::kPerBand + Eq::Gain, -12.0f);
+            const double eqCutRms = runSineRms(eqGen, 8);
+            eqGen.setParam(1 * Eq::kPerBand + Eq::Gain, 0.0f);
+            const double eqRestoredRms = runSineRms(eqGen, 8);
+            if (!(eqFlatRms > 0.3 && eqCutRms < eqFlatRms * 0.45 && eqRestoredRms > eqFlatRms * 0.9)) {
+                eqProOk = false;
+            }
+
+            DynamicEq deqGen;
+            deqGen.setSampleRate(sr, nFrames);
+            const double deqFlatRms = runSineRms(deqGen, 6);
+            deqGen.setParam(DynamicEq::Dynamics, 1.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::On, 1.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Type, static_cast<float>(DynamicEq::Bell));
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Freq, 1000.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Mode, static_cast<float>(DynamicEq::DynAbove));
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Thresh, -30.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Range, -12.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Attack, 1.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Release, 20.0f);
+            const double deqDuckRms = runSineRms(deqGen, 8);
+            float tele[DynamicEq::kTele]{};
+            const int32_t teleN = deqGen.scopeRead(tele, DynamicEq::kTele);
+            if (teleN != DynamicEq::kTele || !(deqFlatRms > 0.3 && deqDuckRms < deqFlatRms * 0.65) ||
+                !(tele[DynamicEq::S_Gain + 1] < -3.0f) || !(tele[DynamicEq::S_OutPeak] > -40.0f)) {
+                eqProOk = false;
+            }
+        }
     }
 
     return p4Ok && eqProOk && flat > in * 0.7 && flat < in * 1.3 && cut < in * 0.7 && cut > in * 0.02 &&

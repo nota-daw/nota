@@ -138,8 +138,10 @@ float DynamicEq::getParam(int32_t i) const {
 }
 
 void DynamicEq::setParam(int32_t i, float v) {
-    if (i >= 0 && i < kNumParams && std::isfinite(v))
+    if (i >= 0 && i < kNumParams && std::isfinite(v)) {
         p_[i].store(std::clamp(v, paramMin(i), paramMax(i)), std::memory_order_relaxed);
+        paramGen_.fetch_add(1, std::memory_order_release);
+    }
     wake();
 }
 

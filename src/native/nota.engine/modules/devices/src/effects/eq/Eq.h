@@ -176,8 +176,6 @@ class Eq : public Device, public dsp::capabilities::ISlotAnnotationDevice {
 
     static int buildBand(
         dsp::BiquadCoeffs* out, int type, int slope, double sr, double f0, double gainDb, double q, bool adaptiveQ);
-    static void runFlatStereoChain(
-        float* buf, int32_t frames, dsp::BiquadSection* chL, dsp::BiquadSection* chR, int n) noexcept;
     void processBlockZeroOrNatural(float* buf, int32_t frames, bool natural, int soloIdx, const bool* on, const int* ty,
         const int* ch, const int* sl, const double* tF, const double* tG, const double* tQ, bool adaptiveQ);
 
@@ -204,6 +202,26 @@ class Eq : public Device, public dsp::capabilities::ISlotAnnotationDevice {
     double sr_ = 44100.0;
     int32_t maxOsBlock_ = kMaxOsBlock;
     std::atomic<float> p_[kNumParams] = {};
+    std::atomic<uint32_t> paramGen_{1};
+    uint32_t cachedGen_ = 0;
+    double cachedSr_ = -1.0;
+    double cachedFallSr_ = -1.0;
+    int32_t cachedFallFrames_ = -1;
+    float cachedFall_ = 1.0f;
+    double cachedGlideSr_ = -1.0;
+    double cachedGlide_ = 0.0;
+    double cachedScale_ = 1.0, cachedOutTarget_ = 1.0;
+    int cachedPhase_ = PhaseZero, cachedLinQual_ = devices::EqLinearPhase::Med, cachedSoloIdx_ = -1;
+    bool cachedAdaptiveQ_ = false, cachedWarm_ = false, cachedAutoOn_ = false;
+    bool cachedOn_[kBands] = {};
+    int cachedTy_[kBands] = {}, cachedCh_[kBands] = {}, cachedSl_[kBands] = {};
+    double cachedTf_[kBands] = {}, cachedTg_[kBands] = {}, cachedTq_[kBands] = {};
+    int act_[kBands] = {}, nAct_ = 0;
+    dsp::BiquadChannel rt_[kBands] = {};
+    bool allStereo_ = true;
+    bool anyMoving_ = false;
+    bool scRingHasData_ = false;
+    uint32_t scZeroedSamples_ = 0;
     dsp::BiquadCascade bands_[kBands];
     dsp::BiquadCascade soloCascade_;
     BandCache bandCache_[kBands]{};

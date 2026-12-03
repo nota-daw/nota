@@ -69,7 +69,17 @@ void DynamicEq::setSampleRate(double sr, int32_t maxBlock) {
         dynDb_[b] = 0.0;
         lvlDisp_[b] = -120.0;
         lastChannel_[b] = channelOf(b);
+        bandSettled_[b] = false;
+        glMoving_[b] = false;
     }
+    cachedGen_ = 0;
+    cachedSr_ = -1.0;
+    cachedDspSr_ = -1.0;
+    cachedFallSr_ = -1.0;
+    cachedFallFrames_ = -1;
+    anyMoving_ = false;
+    scRingHasData_ = false;
+    scZeroedSamples_ = 0;
     lastPhase_ = static_cast<int>(std::lround(get(PhaseMode)));
     lastSoloKey_ = -1;
     lastLookahead_ = get(Lookahead) >= 0.5f;

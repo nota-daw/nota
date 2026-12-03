@@ -61,6 +61,14 @@ void Eq::setSampleRate(double sr, int32_t maxBlock) {
     soloCascade_.reset();
     for (auto& bc : bandCache_) bc = BandCache{};
     for (auto& c : cfgKey_) c = -1;
+    cachedGen_ = 0;
+    cachedSr_ = -1.0;
+    cachedFallSr_ = -1.0;
+    cachedFallFrames_ = -1;
+    cachedGlideSr_ = -1.0;
+    anyMoving_ = false;
+    scRingHasData_ = false;
+    scZeroedSamples_ = 0;
     lastPhase_ = phaseMode();
     lastSoloKey_ = -1;
     wasSolo_ = false;
