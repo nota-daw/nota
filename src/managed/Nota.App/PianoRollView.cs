@@ -629,7 +629,9 @@ public sealed partial class PianoRollView : UserControl
         if (_gridControl.Dragging) return;
         double h0 = RowH;
         double minimum = MinimumRowH;
-        double chosen = h <= minimum ? 0 : Math.Min(h, MaximumRowH);
+        // A resize can lower the ceiling below the current zoom. Let the user step down from it.
+        double maximum = Math.Max(h0, MaximumRowH);
+        double chosen = h <= minimum ? 0 : Math.Min(h, maximum);
         double h1 = Math.Max(chosen, minimum);
         if (chosen == _rowH) return;
         if (h1 == h0 && chosen != 0 && _rowH == 0) return;

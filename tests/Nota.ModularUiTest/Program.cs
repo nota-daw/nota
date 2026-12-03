@@ -106,6 +106,22 @@ if (args.Contains("--piano-roll-viewport"))
             && scroll.Extent.Height > scroll.Viewport.Height
             && Close(keys.Bounds.Height, grid.Bounds.Height),
             $"{mode}: a small folded rack zooms in above its fitted height");
+        Invoke(roll, "ZoomRowsAt", 10.0, scroll.Viewport.Height / 2);
+        Pump();
+        double zoomedPadHeight = Prop<double>(roll, "RowH");
+        lane.Height += scroll.Viewport.Height / 2;
+        Pump();
+        Check(Prop<double>(roll, "MaximumRowH") < zoomedPadHeight,
+            $"{mode}: narrowing the viewport lowers the zoom ceiling below the current height");
+        Invoke(roll, "ZoomRowsAt", 1.25, scroll.Viewport.Height / 2);
+        Pump();
+        Check(Close(Prop<double>(roll, "RowH"), zoomedPadHeight),
+            $"{mode}: zoom-in never shrinks a folded rack after resizing");
+        Invoke(roll, "ZoomRowsAt", 0.9, scroll.Viewport.Height / 2);
+        Pump();
+        Check(Close(Prop<double>(roll, "RowH"), zoomedPadHeight * 0.9),
+            $"{mode}: zoom-out steps down from above the new ceiling");
+
         Invoke(roll, "ZoomRowsAt", 0.01, scroll.Viewport.Height / 2);
         Pump();
         Check(Close(scroll.Extent.Height, scroll.Viewport.Height),

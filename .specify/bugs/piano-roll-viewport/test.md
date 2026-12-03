@@ -21,3 +21,5 @@ The UI tests passed headlessly with the freshly built Windows Release engine. Ma
 The Windows build script passed with a fresh native build, including the scanner self-test, the full managed smoke suite, and both plug-in scan checks.
 
 The review follow-up passed 36 headless checks. The docked and detached tests zoomed a fitted three-pad rack above 36 pixels per row, returned to the fit, and restored the previous keyboard zoom after unfolding.
+
+A second review regression shrinks the viewport while a folded rack is above its new zoom ceiling. The old build failed both directional checks in each host. The fixed build passed all 42 viewport checks, preserving the current height on zoom-in and stepping down normally on zoom-out.
