@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -386,7 +387,10 @@ void EngineRuntime::publishTrackTapRings(int32_t frames) {
 // advance in the serial pre-pass, never here.
 bool EngineRuntime::renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph* g, int32_t frames, double blockStart,
     double spb, bool playing, const TransportInfo& ti, [[maybe_unused]] bool arrangementActive, size_t trackIdx) {
-    const RoutingOutputScope outputScope(keyActivityBlock_);
+    // The activity probe runs for a moment after a UI request: an ordinary block never touches its
+    // thread-local stamp (perf gate).
+    std::optional<RoutingOutputScope> outputScope;
+    if (keyActivityBlock_) outputScope.emplace(keyActivityBlock_);
     // 1) Render the track's dry stereo (pre-fader).
     switch (w.path) {
     case LeafPath::Frozen: fillFrozen(t, dst, frames, blockStart, spb); return true;
@@ -396,7 +400,7 @@ bool EngineRuntime::renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph
         feedPartTaps(t);                  // a Session clip plays the same pads: their keys too (specs/050)
         renderSessionSlotRaw(t, dst, frames, spb, g, blockStart);
         if (t.instrument) {
-            RoutingOutputScope::audio(t.instrument->outputActivity, dst, frames);
+            if (keyActivityBlock_) RoutingOutputScope::audio(t.instrument->outputActivity, dst, frames);
             t.instrument->setPartTaps(nullptr, 0);
         }
         session().sessionPostRender(t, frames / spb);
@@ -413,7 +417,7 @@ bool EngineRuntime::renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph
         feedPartTaps(t);
         const bool wroteAudio = renderInstrumentRaw(g, t, dst, frames, blockStart, spb, playing, trackIdx);
         if (t.instrument) {
-            RoutingOutputScope::audio(t.instrument->outputActivity, dst, frames);
+            if (keyActivityBlock_) RoutingOutputScope::audio(t.instrument->outputActivity, dst, frames);
             t.instrument->setPartTaps(nullptr, 0);
         }
         return wroteAudio;
@@ -482,9 +486,11 @@ void EngineRuntime::feedInstrumentKeys(Graph* g, Track& t, int32_t frames) {
     if (!t.instrument) return;
     const auto key = sidechainSettings(*g, *t.instrument);
     t.instrument->setRenderedSidechain(key.source);
-    const float* input = key.source >= 0 ? keyBuffer(key.source, key.part, false, t.id()) : nullptr;
-    t.instrument->setSidechain(input, frames);
-    if (input) observeAudioKey(t.instrument->keyActivity, input, frames);
+    if (key.source >= 0) { // without a key there is nothing to hand over (Flux drops its buffer after each block)
+        const float* input = keyBuffer(key.source, key.part, false, t.id());
+        t.instrument->setSidechain(input, frames);
+        observeAudioKey(t.instrument->keyActivity, input, frames);
+    }
     if (auto* r = t.instrument->asRack()) feedRackChildKeys(g, *r, t.id(), frames);
 }
 

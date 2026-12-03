@@ -336,7 +336,7 @@ class EngineRuntime {
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
     void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn, double blockStart, double spb,
-        bool playing, MidiFanIn* captureInput = nullptr);
+        bool playing, MidiFanIn* captureInput = nullptr, size_t selfIndex = SIZE_MAX);
     // Serial routed capture reuses these source identities in emitted-event order.
     struct {
         std::array<MidiNoteBook::Origin, 1024> notes;
@@ -782,6 +782,8 @@ class EngineRuntime {
     std::array<std::vector<float>, kMaxRoutes> routeBusPre_, routeBusPreNext_;
     // The graph captured for this render block owns a complete route table.
     SidechainSlots renderSidechainSlots_;
+    const Graph* slotsGraph_ = nullptr; // the publication renderSidechainSlots_ was taken from
+    uint64_t slotsRevision_ = 0;
     std::vector<float> silentKey_;
     std::array<std::vector<float>, kMaxRoutes> trackTapRing_;
     int32_t trackTapRingTrack_[kMaxRoutes];

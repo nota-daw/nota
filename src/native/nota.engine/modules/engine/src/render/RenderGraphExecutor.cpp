@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -80,7 +81,10 @@ uint32_t RenderGraphExecutor::collectChainSidechainNeeds(
 void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track& t, float* buf, int32_t wid,
     int32_t frames, double blockStart, double spb, bool playing, const TransportInfo& ti,
     dsp::PlanarStereoBuffer* overridePlanar) {
-    const RoutingOutputScope outputScope(overridePlanar ? 0 : eng.keyActivityBlock_);
+    // The activity probe runs for a moment after a UI request: an ordinary block never touches its
+    // thread-local stamp (perf gate).
+    std::optional<RoutingOutputScope> outputScope;
+    if (eng.keyActivityBlock_) outputScope.emplace(overridePlanar ? 0 : eng.keyActivityBlock_);
     const int32_t nd = static_cast<int32_t>(t.devices.size());
     dsp::PlanarStereoBuffer* planar = nullptr;
     if (overridePlanar && overridePlanar->readyFor(frames)) {
@@ -94,7 +98,7 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
         auto& d = t.devices[static_cast<size_t>(i)];
         if (!d) continue;
         if (d->bypassed()) {
-            RoutingOutputScope::audio(d->outputActivity, buf, frames);
+            if (eng.keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, buf, frames);
             continue;
         }
 
@@ -114,14 +118,16 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
                     auto& dk = t.devices[static_cast<size_t>(k)];
                     if (!dk) continue;
                     if (dk->bypassed()) {
-                        RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
+                        if (eng.keyActivityBlock_)
+                            RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
                         continue;
                     }
                     eng.feedDeviceKey(g, *dk, t.id(), frames, overridePlanar == nullptr);
                     if (spb > 0.0) dk->setTransport(blockStart / spb, spb, playing);
                     dk->setTransportInfo(ti);
                     dk->processPlanar(span, frames);
-                    RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
+                    if (eng.keyActivityBlock_)
+                        RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
                 }
                 planar->interleaveTo(buf, frames);
                 i = end - 1;
@@ -133,7 +139,7 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
         if (spb > 0.0) d->setTransport(blockStart / spb, spb, playing);
         d->setTransportInfo(ti);
         d->process(buf, frames);
-        RoutingOutputScope::audio(d->outputActivity, buf, frames);
+        if (eng.keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, buf, frames);
     }
 }
 

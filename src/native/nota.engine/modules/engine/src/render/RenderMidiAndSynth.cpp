@@ -772,7 +772,7 @@ void EngineRuntime::captureRoutedInputs(Graph* g, int32_t frames, double blockSt
 }
 
 void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn, double blockStart,
-    double spb, bool playing, MidiFanIn* captureInput) {
+    double spb, bool playing, MidiFanIn* captureInput, size_t selfIndex) {
     auto& live = *t.liveHeld;
     auto& merge = captureInput ? *captureInput : live.fanIn;
     if (!captureInput && live.routedInstUid != t.instrument->uid()) {
@@ -851,7 +851,11 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
     };
     Stream streams[Track::kMaxMidiSources + 1];
     int count = 0;
-    for (size_t j = 0; j < nt && count < Track::kMaxMidiSources + 1; ++j) {
+    // A receiver that never took a route reads only its own stream: no walk over every track for
+    // every track (perf gate mix-32). The caller's index is a hint, checked before it is trusted.
+    size_t first = 0;
+    if (!books && !captureInput && selfIndex < nt && g->tracks[selfIndex].get() == &t) first = selfIndex;
+    for (size_t j = first; j < nt && count < Track::kMaxMidiSources + 1; ++j) {
         const auto& source = *g->tracks[j];
         const bool self = &source == &t;
         if (self && captureInput) continue;
@@ -903,6 +907,7 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
         }
         streams[count++] = {
             0, 0, owner, rs_->blockMidi[j].data(), rs_->blockMidiN[j], rs_->blockExpr[j].data(), rs_->blockExprN[j]};
+        if (!books) break; // without books no other track is a source: this was the receiver's own
     }
     ExprEv localLive[kMaxLiveExpr];
     if (captureInput) {
@@ -984,7 +989,7 @@ bool EngineRuntime::renderInstrumentRaw(
     ExprEv xev[kMaxBlockExpr];
     int xn = 0;
     if (g) {
-        gatherMergedMidi(g, t, evs, n, xev, xn, blockStart, spb, playing);
+        gatherMergedMidi(g, t, evs, n, xev, xn, blockStart, spb, playing, nullptr, trackIdx);
     } else {
         n = computeInstrumentMidi(t, evs, frames, blockStart, spb, playing,
             arrangementActive_.load(std::memory_order_relaxed), xev, &xn); // fallback: no graph

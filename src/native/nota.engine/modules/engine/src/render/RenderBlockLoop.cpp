@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -306,15 +307,23 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         keyActivityBlock_ = nextKeyActivityBlock_;
         keyActivityFramesLeft_ -= numFrames;
     }
-    const RoutingOutputScope outputScope(keyActivityBlock_);
-    const SidechainSlots slots = g ? g->sidechainSlots : SidechainSlots{};
-    for (int s = 0; s < kMaxRoutes; ++s)
-        if (slots.keys[s] != renderSidechainSlots_.keys[s]) {
-            // A reused slot must never expose its previous source's delayed audio.
-            std::fill(routeBus_[s].begin(), routeBus_[s].end(), 0.0f);
-            std::fill(routeBusPre_[s].begin(), routeBusPre_[s].end(), 0.0f);
-        }
-    renderSidechainSlots_ = slots;
+    // The activity probe runs for a moment after a UI request: an ordinary block never touches its
+    // thread-local stamp (perf gate).
+    std::optional<RoutingOutputScope> outputScope;
+    if (keyActivityBlock_) outputScope.emplace(keyActivityBlock_);
+    // The slot table changes only with a publication: an ordinary block neither copies nor compares it.
+    if (g != slotsGraph_ || (g && g->routingRevision.load() != slotsRevision_)) {
+        slotsGraph_ = g;
+        slotsRevision_ = g ? g->routingRevision.load() : 0;
+        const SidechainSlots slots = g ? g->sidechainSlots : SidechainSlots{};
+        for (int s = 0; s < kMaxRoutes; ++s)
+            if (slots.keys[s] != renderSidechainSlots_.keys[s]) {
+                // A reused slot must never expose its previous source's delayed audio.
+                std::fill(routeBus_[s].begin(), routeBus_[s].end(), 0.0f);
+                std::fill(routeBusPre_[s].begin(), routeBusPre_[s].end(), 0.0f);
+            }
+        renderSidechainSlots_ = slots;
+    }
     const bool tempoChanged = transport_.attachTempoMap(g ? g->tempoMap.get() : nullptr);
     const bool meterChanged = transport_.attachMeterMap(g ? g->meterMap.get() : nullptr);
     struct TempoScope {
@@ -765,7 +774,7 @@ void EngineRuntime::processMasterPiece(
     for (auto& d : master.devices) {
         if (!d) continue;
         if (d->bypassed()) {
-            RoutingOutputScope::audio(d->outputActivity, out, n);
+            if (keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, out, n);
             continue;
         }
         if (spb > 0.0) d->setTransport(beat, chunkSpb, rolling);
@@ -773,7 +782,7 @@ void EngineRuntime::processMasterPiece(
         if (auto* rack = d->asRack(); rack && rack->hasSidechainChild())
             rack->forEachChildDevice([&](Device& child) { feedMasterKey(g, child, n); });
         d->process(out, n);
-        RoutingOutputScope::audio(d->outputActivity, out, n);
+        if (keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, out, n);
     }
     if (snap) masterPanSnap(startPan, g.panLaw); // from where the playhead landed
     masterPanStage(out, n, pan, g.panLaw);
