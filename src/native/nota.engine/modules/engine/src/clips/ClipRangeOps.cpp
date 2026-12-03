@@ -253,6 +253,7 @@ double ClipOps::duplicateRange(const std::vector<int32_t>& trackIds, double star
                 double cs = c.startBeat, ce = cs + c.lengthBeats;
                 if (ce > start + eps && cs < end - eps) {
                     auto s = midiSlice(c, start, end);
+                    s.sourceId = 0;
                     s.startBeat += len;
                     slices.push_back(std::move(s));
                 }
@@ -267,6 +268,7 @@ double ClipOps::duplicateRange(const std::vector<int32_t>& trackIds, double star
                 double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, rt_.tempoMap());
                 if (ce > start + eps && cs < end - eps) {
                     auto s = audioSlice(c, start, end, spb, devSR, rt_.tempoMap());
+                    s.sourceId = 0;
                     const double sourceLen = audioDisplayLenBeats(s, spb, devSR, rt_.tempoMap());
                     s.startBeat += len;
                     changedSpan |= std::abs(audioDisplayLenBeats(s, spb, devSR, rt_.tempoMap()) - sourceLen) > eps;
@@ -372,6 +374,7 @@ bool ClipOps::insertTimeInto(Graph& g, double at, double len, bool duplicate) {
                 const double cs = c.startBeat, ce = cs + c.lengthBeats;
                 if (duplicate && ce > src + eps && cs < at - eps) {
                     auto s = midiSlice(c, src, at);
+                    s.sourceId = 0;
                     s.startBeat += len;
                     copies.push_back(std::move(s));
                 }
@@ -402,6 +405,7 @@ bool ClipOps::insertTimeInto(Graph& g, double at, double len, bool duplicate) {
                 const double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, rt_.tempoMap());
                 if (duplicate && ce > src + eps && cs < at - eps) {
                     auto s = audioSlice(c, src, at, spb, devSR, rt_.tempoMap());
+                    s.sourceId = 0;
                     s.startBeat += len;
                     copies.push_back(std::move(s));
                 }

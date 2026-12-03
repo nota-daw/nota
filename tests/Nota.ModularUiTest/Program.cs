@@ -252,6 +252,30 @@ if (args.Contains("--arrangement-clip-loop"))
     Check(midiEnergy.Skip(80).Take(10).Max() > 0.1 && midiEnergy.Skip(178).Take(7).Max() > 0.1
         && midiEnergy.Skip(203).Max() < 0.01, "offline MIDI plays the looped note and releases it at the partial end");
 
+    using var rangeEngine = new NotaEngine();
+    int rangeTrack = rangeEngine.AddInstrumentTrack();
+    int rangeSource = rangeEngine.AddMidiClip(rangeTrack, 4, 2);
+    rangeEngine.SetClipNotes(rangeTrack, rangeSource, [new NotaNote(60, 0.5, 1, 0.8f)]);
+    rangeEngine.SetArrangementClipLoop(rangeTrack, rangeSource, 0, 2, 0.5, 4, checkpoint: true);
+    rangeEngine.RestoreClipSourceId(rangeTrack, rangeSource, 90210);
+    bool HasIndependentRangeCopy(double beat) =>
+        rangeEngine.TryGetClipInfo(rangeTrack, 1, out var info)
+        && info.StartBeat == beat && info.LengthBeats == 4
+        && rangeEngine.GetArrangementClipLoop(rangeTrack, 1) == (0.0, 2.0, 0.5)
+        && rangeEngine.GetClipSourceId(rangeTrack, rangeSource) == 90210
+        && rangeEngine.GetClipSourceId(rangeTrack, 1) == 0;
+    Check(rangeEngine.CopyRange([rangeTrack], 0, 12) && rangeEngine.PasteClipBlock(20, rangeTrack) >= 0
+        && HasIndependentRangeCopy(24), "copying and pasting a MIDI loop range preserves surrounding silence");
+    Check(rangeEngine.Undo(), "undo removes the pasted loop");
+    Check(rangeEngine.DuplicateRange([rangeTrack], 0, 12) == 12 && HasIndependentRangeCopy(16),
+        "duplicating a MIDI loop range preserves gaps and detaches the duplicate");
+    Check(rangeEngine.Undo(), "undo removes the duplicated range");
+    Check(rangeEngine.InsertTime(12, 12, duplicate: true) && HasIndependentRangeCopy(16),
+        "Duplicate Time preserves gaps and detaches the copied MIDI loop");
+    rangeEngine.SetClipNotes(rangeTrack, 1, [new NotaNote(72, 0.5, 1, 0.8f)]);
+    Check(rangeEngine.GetClipNotes(rangeTrack, rangeSource).Single().Pitch == 60,
+        "editing a range copy leaves the original linked source untouched");
+
     using var audioEngine = new NotaEngine();
     audioEngine.SetBpm(120);
     Directory.CreateDirectory(scratch);

@@ -318,18 +318,18 @@ inline void audioOverwriteRange(
 // (carryMidiPiece / carryAudioPiece, #467). (The carves themselves stay lean: a split is a
 // hot edit, perf-gate edit-warp-split.)
 inline MidiClip midiSlice(const MidiClip& c, double ns, double ne) {
-    if (c.loopRegion) {
-        MidiClip piece = c;
-        const double offset = ns - c.startBeat;
-        piece.startBeat = ns;
-        piece.lengthBeats = ne - ns;
-        piece.loopRegion->offset += offset;
-        if (!c.volumeEnvelope.points.empty())
-            piece.volumeEnvelope.points = laneSliceExact(c.volumeEnvelope, offset, ne - c.startBeat);
-        return piece;
-    }
     const double cs = c.startBeat, ce = cs + c.lengthBeats;
     const double a = std::max(cs, ns), b = std::min(ce, ne);
+    if (c.loopRegion) {
+        MidiClip piece = c;
+        const double offset = a - cs;
+        piece.startBeat = a;
+        piece.lengthBeats = b - a;
+        piece.loopRegion->offset += offset;
+        if (!c.volumeEnvelope.points.empty())
+            piece.volumeEnvelope.points = laneSliceExact(c.volumeEnvelope, offset, b - cs);
+        return piece;
+    }
     MidiClip r = midiCarveLeft(midiCarveRight(c, a - cs), b - a);
     r.active = c.active;
     if (!c.velocityEnvelope.points.empty()) {
