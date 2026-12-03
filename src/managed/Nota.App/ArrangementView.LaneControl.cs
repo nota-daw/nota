@@ -2469,20 +2469,29 @@ public sealed partial class ArrangementView
             double amp = r.Height / 2 - 1;
             if (ClipLoopForDrawing(c) is { } loop && loop.End > loop.Begin)
             {
+                double sourceSpan = c.PeakSourceSpan;
+                if (sourceSpan <= 0) return;
+                double envelopeOffset = c.AudioLoopTiming?.Offset ?? 0;
+                double envelopeDuration = c.AudioLoopTiming?.Duration ?? c.LengthBeats;
+                double anchor = c.StartBeat - envelopeOffset;
+                double anchorSeconds = c.Warped ? 0 : _o.AudioPeakSeconds(anchor);
                 var loopGeometry = new StreamGeometry();
                 using (var columns = loopGeometry.Open())
                 {
                     double period = loop.End - loop.Begin;
                     double left = Math.Max(r.X, 0);
                     double right = Math.Min(r.Right, Bounds.Width);
-                    var envelope = c.Adsr.Fit(c.LengthBeats);
+                    var envelope = c.Adsr;
                     ForEachWaveColumn(r.X, left, right, (_, _, x) =>
                     {
                         double local = Math.Max(0, _o.XToBeat(x + 0.5) - c.StartBeat);
                         double phase = (local + loop.Offset) % period;
                         if (phase < 0) phase += period;
-                        int bucket = Math.Clamp((int)((loop.Begin + phase) / loop.End * c.PeakCount), 0, c.PeakCount - 1);
-                        float gain = c.Gain * (float)envelope.GainAt(local, c.LengthBeats);
+                        double sourceBeat = loop.Begin + phase;
+                        double sourcePosition = c.Warped ? sourceBeat : _o.AudioPeakSeconds(anchor + sourceBeat) - anchorSeconds;
+                        if (sourcePosition < 0 || sourcePosition >= sourceSpan) return;
+                        int bucket = Math.Min(c.PeakCount - 1, (int)(sourcePosition / sourceSpan * c.PeakCount));
+                        float gain = c.Gain * (float)envelope.GainAt(local + envelopeOffset, envelopeDuration);
                         AddWaveColumn(columns, x, mid, amp, Math.Clamp(c.Peaks[bucket * 2] * gain, -1f, 1f),
                             Math.Clamp(c.Peaks[bucket * 2 + 1] * gain, -1f, 1f));
                     });

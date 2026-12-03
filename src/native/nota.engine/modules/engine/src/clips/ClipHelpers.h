@@ -318,6 +318,16 @@ inline void audioOverwriteRange(
 // (carryMidiPiece / carryAudioPiece, #467). (The carves themselves stay lean: a split is a
 // hot edit, perf-gate edit-warp-split.)
 inline MidiClip midiSlice(const MidiClip& c, double ns, double ne) {
+    if (c.loopRegion) {
+        MidiClip piece = c;
+        const double offset = ns - c.startBeat;
+        piece.startBeat = ns;
+        piece.lengthBeats = ne - ns;
+        piece.loopRegion->offset += offset;
+        if (!c.volumeEnvelope.points.empty())
+            piece.volumeEnvelope.points = laneSliceExact(c.volumeEnvelope, offset, ne - c.startBeat);
+        return piece;
+    }
     const double cs = c.startBeat, ce = cs + c.lengthBeats;
     const double a = std::max(cs, ns), b = std::min(ce, ne);
     MidiClip r = midiCarveLeft(midiCarveRight(c, a - cs), b - a);
@@ -336,6 +346,17 @@ inline AudioClip audioSlice(
     const AudioClip& c, double ns, double ne, double spb, double devSR, const TempoMap* map = nullptr) {
     const double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, map);
     const double a = std::max(cs, ns), b = std::min(ce, ne);
+    if (c.loopRegion) {
+        AudioClip piece = c;
+        const double offset = a - cs;
+        piece.startBeat = a;
+        piece.loopDuration = b - a;
+        piece.loopRegion->offset += offset;
+        if (!piece.loopTiming)
+            piece.loopTiming = AudioClip::LoopTiming{0.0, c.loopDuration, (c.fadeHead ? 1 : 0) | (c.fadeTail ? 2 : 0)};
+        piece.loopTiming->offset += offset;
+        return piece;
+    }
     // Carve only the edges that are cut: a carve resets that edge's ADSR stages (attack and
     // decay at a new head, release at a new tail), and a piece that keeps the clip's own start
     // or end keeps the user's fade there.

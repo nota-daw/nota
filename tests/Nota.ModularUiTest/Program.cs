@@ -188,6 +188,16 @@ if (args.Contains("--arrangement-clip-loop"))
         "one undo restores the phase before slipping");
     arrangement.Refresh();
 
+    int rightMidi = midiEngine.SplitClip(midi, clip, 3.25);
+    Check(rightMidi == 1
+        && midiEngine.TryGetClipInfo(midi, 0, out var leftMidiInfo) && leftMidiInfo.LengthBeats == 2.25
+        && midiEngine.TryGetClipInfo(midi, rightMidi, out var rightMidiInfo)
+        && rightMidiInfo.StartBeat == 3.25 && Math.Abs(rightMidiInfo.LengthBeats - 2.25) < 0.01
+        && midiEngine.GetArrangementClipLoop(midi, rightMidi) == (0.0, 2.0, 2.25)
+        && midiEngine.GetClipNotes(midi, rightMidi).Single().StartBeat == 0.5,
+        "splitting MIDI divides the arrangement duration and keeps the source notes and phase");
+    Check(midiEngine.Undo(), "undo restores the MIDI loop after splitting");
+
     int unique = midiEngine.MakeClipLoopOccurrenceUnique(midi, clip, 4.0);
     Check(unique == 1
         && midiEngine.TryGetClipInfo(midi, unique, out var isolated)
@@ -289,6 +299,16 @@ if (args.Contains("--arrangement-clip-loop"))
     double EnergyAt(int i) => originalAudio.Skip(i * 960).Take(960).Sum(value => Math.Abs(value));
     Check(EnergyAt(10) > 1 && EnergyAt(60) > 1 && EnergyAt(110) > 1 && EnergyAt(135) < 0.01,
         "offline audio plays the original, repeat and partial repeat, then stops");
+    int rightAudio = audioEngine.SplitClip(audio, audioClip, 1.25);
+    Check(rightAudio == 1
+        && audioEngine.TryGetClipInfo(audio, 0, out var leftAudioInfo) && leftAudioInfo.LengthBeats == 1.25
+        && audioEngine.TryGetClipInfo(audio, rightAudio, out var rightAudioInfo)
+        && rightAudioInfo.StartBeat == 1.25 && rightAudioInfo.LengthBeats == 1.25
+        && audioEngine.GetArrangementClipLoop(audio, rightAudio) == (0.0, 1.0, 1.25)
+        && originalAudio.Zip(RenderAudioLoop(audioEngine), (a, b) => Math.Abs(a - b)).Max() < 1e-5,
+        "splitting audio preserves the loop phase and rendered sound across the split");
+    Check(audioEngine.Undo(), "undo restores the audio loop after splitting");
+
     int uniqueAudio = audioEngine.MakeClipLoopOccurrenceUnique(audio, audioClip, 2.25);
     Check(uniqueAudio == 1 && audioEngine.TryGetClipInfo(audio, uniqueAudio, out var partialAudio)
         && partialAudio.StartBeat == 2.0 && partialAudio.LengthBeats == 0.5,
@@ -303,6 +323,13 @@ if (args.Contains("--arrangement-clip-loop"))
     var savedSplit = RenderAudioLoop(reopenedUniqueAudio);
     Check(originalAudio.Zip(savedSplit, (a, b) => Math.Abs(a - b)).Max() < 1e-5,
         "the isolated audio repeat preserves its sound after save and reopen");
+    Check(audioEngine.SetArrangementClipLoop(audio, 0, 0.125, 0.5, 0, 2, checkpoint: true),
+        "a shorter audio source window can be looped");
+    var audioArrangement = new ArrangementView { Engine = audioEngine };
+    var audioVm = Invoke(audioArrangement, "FindClipVM", audio, 0);
+    Check(audioVm is not null && Math.Abs(Prop<double>(audioVm, "PeakSourceSpan") - 0.5) < 1e-9,
+        "loop waveform peaks retain the full half-second source span when loop bounds are narrower");
+
     return failures == 0 ? 0 : 1;
 }
 

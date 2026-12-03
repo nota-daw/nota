@@ -1271,6 +1271,16 @@ public sealed partial class ArrangementView : UserControl
                     {
                         cvm.Warped = ai.WarpEnabled != 0 && ai.WarpBeats > 0;
                         cvm.RetainedWarpTiming = cvm.Warped && eng.HasRetainedAudioTiming(ti.Id, c);
+                        if (cvm.Warped)
+                            cvm.PeakSourceSpan = (ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats) - ai.WarpPlayStart;
+                        else if (eng.TryGetSampleInfo(ai.SampleId, out var sample) && sample.SampleRate > 0)
+                        {
+                            double frames = sample.Frames - ai.SourceOffsetFrames;
+                            if (ai.LengthFrames > 0) frames = Math.Min(frames, ai.LengthFrames);
+                            cvm.PeakSourceSpan = frames / sample.SampleRate / Math.Pow(2, ai.PitchSemitones / 12.0);
+                        }
+                        if (cvm.ArrangementLoop is not null)
+                            cvm.AudioLoopTiming = eng.GetAudioLoopTiming(ti.Id, c);
                         cvm.Gain = ai.Gain;
                         cvm.Adsr = eng.GetClipAdsr(ti.Id, c);
                         cvm.TakeId = eng.ClipTakeId(ti.Id, c);

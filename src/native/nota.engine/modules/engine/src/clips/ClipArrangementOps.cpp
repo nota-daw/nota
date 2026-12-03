@@ -641,9 +641,10 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         if (local <= 0 || local >= src.lengthBeats) return -1;
         // The overwrite's carves, so the halves keep the clip's name, and its deactivation
         // and envelopes come along (#467).
-        MidiClip left = midiCarveLeft(src, local);
-        MidiClip right = midiCarveRight(src, local);
-        if (midiCarriesState(src)) {
+        MidiClip left = src.loopRegion ? midiSlice(src, src.startBeat, atBeat) : midiCarveLeft(src, local);
+        MidiClip right =
+            src.loopRegion ? midiSlice(src, atBeat, src.startBeat + src.lengthBeats) : midiCarveRight(src, local);
+        if (!src.loopRegion && midiCarriesState(src)) {
             carryMidiPiece(left, src, 0.0, local);
             carryMidiPiece(right, src, local, src.lengthBeats);
         }
@@ -657,6 +658,17 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         // The old graph owns an immutable source throughout the split. Reading it
         // avoids copying its markers, envelopes and cache ownership a third time.
         const AudioClip& src = old->clips[static_cast<size_t>(clipIndex)];
+        if (src.loopRegion) {
+            const double end = src.startBeat + src.loopDuration;
+            if (!(atBeat > src.startBeat && atBeat < end)) return -1;
+            auto left = audioSlice(src, src.startBeat, atBeat, spb, devSR, rt_.tempoMap());
+            auto right = audioSlice(src, atBeat, end, spb, devSR, rt_.tempoMap());
+            auto& clips = nt->clips.write();
+            clips[static_cast<size_t>(clipIndex)] = std::move(left);
+            clips.insert(clips.begin() + clipIndex + 1, std::move(right));
+            rt_.republishWithTrack(trackId, nt);
+            return clipIndex + 1;
+        }
         if (src.retainedTiming) {
             if (!splitRetainedAudioClip(*nt, clipIndex, src, atBeat, devSR)) return -1;
             rt_.republishWithTrack(trackId, nt);
