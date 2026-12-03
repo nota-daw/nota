@@ -13,6 +13,7 @@ internal sealed class EmptyPluginCatalog : IPluginCatalog
     public int Scan(string workerPath) => 0;
     public int Count => 0;
     public string? Description(int index) => null;
+    public PluginCatalogEntry? Entry(int index) => null;
     public string? Id(int index) => null;
     public int IndexOfId(string identifier) => -1;
     public void AddScanPath(string dir) { }
@@ -66,6 +67,8 @@ internal sealed class FakePluginCatalog(params string[] initial) : IPluginCatalo
     public int Scan(string workerPath) => descriptions.Length;
     public int Count => descriptions.Length;
     public string? Description(int index) => index >= 0 && index < descriptions.Length ? descriptions[index] : null;
+    public PluginCatalogEntry? Entry(int index) => Parse(index, Id(index), Description(index));
+    public IReadOnlyList<PluginFormatInfo> Formats { get; init; } = [new("VST3", "VST3", true)];
     public string? Id(int index) => index >= 0 && index < descriptions.Length ? $"fake:{index}" : null;
     public int IndexOfId(string identifier)
         => identifier.StartsWith("fake:", StringComparison.Ordinal) && int.TryParse(identifier[5..], out var i) && i < descriptions.Length ? i : -1;
@@ -73,4 +76,13 @@ internal sealed class FakePluginCatalog(params string[] initial) : IPluginCatalo
     public void RemoveScanPath(int index) { }
     public int ScanPathCount => 0;
     public string? ScanPath(int index) => null;
+
+    internal static PluginCatalogEntry? Parse(int index, string? id, string? description)
+    {
+        if (id is null || description is null) return null;
+        var fields = description.Split('|', 5, StringSplitOptions.TrimEntries);
+        if (fields.Length < 4) return null;
+        return new(index, id, fields[0], fields[1], fields[3] == "?" ? "" : fields[3],
+            fields.Length == 5 ? fields[4] : "", fields[2] == "inst");
+    }
 }

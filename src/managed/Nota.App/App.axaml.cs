@@ -48,6 +48,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton<ILogSink, LogSink>();
         services.AddSingleton<ISettingsService, SettingsService>();
         services.AddSingleton<IPluginCatalog, PluginCatalog>();
+        services.AddSingleton<PluginAvailability>();
         services.AddSingleton<IPluginStore, PluginStore>();
         services.AddSingleton<ISampleStore, SampleStore>();
         services.AddSingleton<ISampleAnalyzer, SampleAnalyzer>();

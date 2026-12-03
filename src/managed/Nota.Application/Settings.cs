@@ -164,6 +164,7 @@ public sealed class Settings
     /// <summary>The arrangement's grid: Auto · Medium, snap on by default.</summary>
     public Nota.Application.Editing.GridSetting ArrangementGrid { get; set; } = Nota.Application.Editing.GridSetting.DefaultArrangement;
     /// <summary>The piano roll's grid, independent of the arrangement's.</summary>
+    public bool AutoExpandMidiClip { get; set; }
     public Nota.Application.Editing.GridSetting PianoRollGrid { get; set; } = Nota.Application.Editing.GridSetting.DefaultPianoRoll;
     /// <summary>The piano roll's Quantize (and clip tools') step — its own value, so the
     /// result never depends on the zoom. 1/16 by default.</summary>
@@ -185,6 +186,8 @@ public sealed class Settings
     /// <summary>Adding a plug-in by hand (browser, drag & drop, palette) opens its editor window
     /// right away (#250). On by default; Preferences → Plug-ins.</summary>
     public bool OpenPluginWindowOnInsert { get; set; } = true;
+    public HashSet<string> DisabledPluginIds { get; set; } = [];
+    public List<string> PluginFormatPriority { get; set; } = [];
 
     // --- browser view options (the ⋮ button next to the browser search) ------
     /// <summary>Show each row's type as a quiet tag on the right edge of the browser list.</summary>
@@ -227,6 +230,9 @@ public sealed class Settings
     public int ArrangementClipLabels { get; set; } = 1;
     /// <summary>Show the song-structure (sections) lane over the ruler.</summary>
     public bool ArrangementShowSections { get; set; } = true;
+    public bool ArrangementShowMeterTrack { get; set; } = true;
+    public ClickSounds MetronomeSounds { get; set; } = new();
+    public Dictionary<string, ClickPatternPreset> MetronomePatterns { get; set; } = new();
     /// <summary>The arrangement's track-header column sits on the right of the lanes (#72);
     /// off = on the left. View ▸ Track headers on the right, or Settings → Appearance.</summary>
     public bool ArrangementHeadersRight { get; set; }
@@ -260,6 +266,8 @@ public sealed class Settings
     /// <summary>Piano-roll note audition (#46): notes sound while they are placed, clicked or
     /// dragged. The speaker chip in the clip editor's header; on by default.</summary>
     public bool PianoRollAudition { get; set; } = true;
+
+    public bool DetachedDetailShowDevices { get; set; } = true;
     /// <summary>Piano-roll notes in their articulation's colour instead of the track's (specs/085,
     /// FR-015). The palette chip in the clip editor's header; off by default.</summary>
     public bool PianoRollNoteColorByArticulation { get; set; }

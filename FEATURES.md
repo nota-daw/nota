@@ -29,12 +29,12 @@ Contents
 
 - **Multi-output audio interfaces**: every backend opens all of the device's outputs (up
   to 64), so Main and Cue can play on any two pairs.
-- **macOS** (≥ 12.0, arm64 + x86_64): CoreAudio, CoreMIDI, **AU + VST3**
+- **macOS** (≥ 12.0, arm64 + x86_64): CoreAudio, CoreMIDI, **AU + VST3 + VST2**
   hosting. Distributed as a separate `.dmg` for Apple Silicon and for Intel (ad-hoc signed).
 - **Windows** (x64): WASAPI (shared + **exclusive mode** for minimum latency) or **ASIO**
-  (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3** hosting. Distributed as an Inno Setup installer
+  (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2** hosting. Distributed as an Inno Setup installer
   (`Nota-Setup-<version>-x64.exe`; arm64 is also built).
-- **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3** hosting.
+- **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2** hosting.
   Distributed as a portable **AppImage** (`Nota-<version>-<arch>`) that runs on any distro
   with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+). On **NixOS** (or any
   Linux with Nix) `nix run github:nota-daw/nota` builds and runs a Nix package from the
@@ -53,6 +53,17 @@ on a pool of render threads, export and freeze use every core, and an idle engin
 
 ## Project and transport
 
+- **Time Signature Track**: Add meter markers at bar boundaries in the lane below Sections.
+  Double-click empty space or right-click the lane to add a marker. Click a marker to edit
+  or delete it, or drag it to another bar.
+  Show or hide the lane with the toolbar button beside Assistant. The transport readout,
+  Arrangement and Piano Roll grids, and default metronome follow the project's meters.
+- **Metronome click patterns**: Right-click the metronome, choose the number of subdivisions,
+  and assign strong, normal or muted clicks for the active meter region. Use built-in patterns
+  for common groupings or save and reuse your own. Import audio for the Normal and Strong
+  voices in the **Sounds** tab, and recall both sounds with saved presets.
+- **Meter grid accents**: Choose subdivisions for thick vertical lines per meter region in
+  the metronome editor's **Options** tab. Arrangement and Piano Roll use the saved markings.
 - **Tempo automation**: tempo is a lane on the master track — pick **Tempo** in the
   master row's target pill (next to Volume) and draw it like any automation: points,
   curved segments for smooth ramps, two points on one beat for an instant change, marquee,
@@ -60,6 +71,8 @@ on a pool of render threads, export and freeze use every core, and an idle engin
   MIDI, warped audio, freeze, bounce and export follow it; unwarped audio keeps its time.
   While automated, the transport BPM field shows the tempo under the playhead (read-only).
   Projects from the earlier tempo track open with the same timing.
+  Ctrl-drag a beat or bar in the master Tempo lane to align the grid to audio without
+  moving or stretching it. MIDI follows the mapped grid, and the edit undoes in one step.
 
 - **Project**: create / open / save (`.nota`), autosaves, undo/redo for every editing
   operation — including volume, pan and master-volume moves and the parameters of effects,
@@ -115,7 +128,8 @@ on a pool of render threads, export and freeze use every core, and an idle engin
   loop seam keep sounding and release tails ring into the next pass; an arpeggiator keeps its
   pattern going across the seam. The loop wraps only a playhead that plays into its end:
   playback (or recording) started past the loop end carries on.
-- **Metronome** and **count-in** before recording, Session slot takes from stop included (notes played on the count-in are recorded).
+- **Metronome** and **count-in** before recording, including Session slot takes from stop.
+  Count-in uses the starting meter region’s bar length and click pattern, and notes played during it are recorded.
   The click goes to Main, to Cue (past the master chain, never to the audience) or to both,
   at its own level (**Settings → Outputs**).
 - **Discard and retry take** (⌘. / Ctrl+., Transport menu, palette, MCP `retry_take`): drops
@@ -435,6 +449,7 @@ own window — see
   its own step (1/32 … 1/2, triplets; independent of the zoom) and strength; a velocity
   editor; transposing the selection. The clip's settings (start, length, loop, quantize,
   transpose, the selection) sit in one strip above the notes, so the notes get the full width.
+  - Click empty space to draw a note, drag empty space to select notes, or double-click an existing note to delete it.
   - A note drawn takes the length and velocity of the note last touched (clicked, moved,
     resized or velocity-changed); before any note is touched, one grid step at velocity 0.8.
   - **Shape a note as you place it** (#45): keep the button down after the double-click and
@@ -454,8 +469,25 @@ own window — see
     The roll shows the playhead while stopped, where playback will start, and its ruler
     reads the clip's arrangement position (a clip at bar 9 starts at 9). A Session slot
     plays on its own loop clock, so its editor counts from the slot's start and doesn't seek.
+  - Hold Cmd/Ctrl and drag a note's center to move copies of the selection.
+  - Drag either clip boundary in the Piano Roll ruler to resize an Arrangement MIDI clip.
+    Hold Alt/Option to bypass snapping, or press Escape to cancel.
+  - Enable **Auto expand** in the clip settings strip to grow an Arrangement MIDI clip
+    when a note is placed or stretched beyond its boundaries. Scroll left of the clip
+    to draw earlier notes. The clip and note edit undo together.
   - Drag a note's left edge to move its start (the end stays put); stacked notes keep
     separate velocity stems (grab a stem by its cap, ⇧-click to add it to the selection).
+  - Drag the upper part of a note to adjust selected note velocities together.
+  - Scroll over the selection velocity readout to adjust the selected notes by one step,
+    or hold Shift for ten steps. The notes keep their velocity differences up to the range limit.
+  - Right-click selected notes to mute or unmute them. Muted notes remain editable and
+    their mute state is saved with the project.
+  - Click a value in the selection strip to type a precise edit. Single notes show pitch,
+    start, length and velocity. Multiple notes keep the pitch and velocity range readouts,
+    which can apply a new value to the selection.
+  - Right-click a note to split it at the pointer, or press I to split selected notes at
+    the playhead. Press N to join compatible selected notes in the same clip.
+  - Middle-button drag pans in time and pitch. The Piano Roll grid offers dotted divisions.
   - **Reset velocity**: double-click a velocity stem, or right-click it → **Reset velocity**, to put
     the note — or the whole selection, when the note is selected — back to the default velocity
     (0.8); one undo step. Notes already at the default and a reference clip's notes are left alone.
@@ -466,6 +498,8 @@ own window — see
     in the arrangement.
   - ⌘C / ⌘V pastes the copy selected, on top of the copied notes, ready to move off with
     the arrows or the mouse.
+  - Press Q in the Piano Roll to snap selected note starts to the Quantize resolution,
+    even when pointer snapping is off.
   - Keyboard: ←/→ move by the grid, ↑/↓ by a semitone (⇧ an octave), ⇧←/⇧→ shorten or
     lengthen by the grid, ⌥↑/⌥↓ change velocity by 10 (⌥⇧ by 1).
   - ⇧ + wheel over a note changes the velocity of the selection (or of that note when it
@@ -802,11 +836,12 @@ own window — see
   transient detection. Trim brackets, warp markers and envelope points snap to the clip
   editors' snap grid. Warping runs in the background (the track shows "Processing…" and a
   re-warped clip plays its previous version until the new one is ready), so long files
-  don't stall the app. The clip editor redraws the visible waveform at screen resolution,
-  down to single samples, and its ruler — in the clip's arrangement position, bars or time,
-  warped or not — thins or adds bars, beats and 16ths with the zoom. Click or drag the ruler,
-  or drag the playhead line, to move the playhead (snapped on a warped clip, ⌥ free); the
-  playhead shows while stopped too.
+  don't stall the app. The clip editor redraws the visible waveform at screen resolution.
+  In-memory clips show individual samples at high zoom. Streamed clips use the waveform
+  overview prepared during decode so drawing does not wait for disk reads. The ruler follows
+  the clip's arrangement position in bars or time and shows finer divisions as you zoom.
+  Click or drag the ruler, or drag the playhead line, to move the playhead (snapped on a
+  warped clip, ⌥ free). The playhead shows while stopped too.
   - **Tempo** next to the Warp switch: the tempo the audio was recorded at — drag it or type
     it; **÷2** / **×2** fix a half- or double-time detection. Warp markers keep their relative
     timing; on an unwarped clip a tempo turns Warp on. One undo step each.
@@ -1023,7 +1058,7 @@ audio effects after it keep running and keep their settings; saved with the proj
   Wheel-Mod (LFO ↔ noise), 5/10/16 voices, round-robin or oldest-note stealing,
   Poly/Unison/Mono, poly unison stacks, glide, the Release switch, and **Vintage Drift**
   (seeded per-voice spread — a render is identical for the same seed, so freezing is
-  exact). 40 factory presets. Also builds as a standalone VST3 for other hosts.
+  exact). 40 factory presets.
 - **Nota Twin** — morphing analog poly, 4–12 voices: every sound control has a **side A and a
   side B**, and **Morph** sweeps the whole sound between them, effects and modulation depths
   included. Two oscillators running triangle → saw → square with a Metal folder, sync and FM;
@@ -1395,7 +1430,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   A chain can hold **Nota Mosaic** (its full editor, program saved with the rack) or a **Drum
   Rack** — one level deep — whose card opens in a window with its pads, macros and factory kits;
   outer macros can drive its macros. MCP `get_rack` with `nestedChain` reads it. A new rack
-  starts empty: drop an instrument or a preset on it for the first chain.
+  starts empty: drop an instrument or a preset on it for the first chain. User presets retain
+  the complete rack: chains, devices, zones, macros and mappings.
 - **Nota Drum Rack** — 4×4 pads (banks C1–C4, up to 64 pads), Pads, Mixer, Chain and Macro views,
   per-pad Volume/Pan/Tune/Decay, named pads (rename, re-choke or remove from a pad's
   right-click menu), choke groups (monophonic cut), Swing/Humanize, hot-swap, a pad
@@ -1404,7 +1440,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   with draggable ranges per receiver. A pad plays Nota Sampler, a built-in synth or Nota Mosaic.
   A **kit picker** in the
   card header loads any factory kit in place and names the kit a rack holds. Its clips can
-  be stepped in the detail panel's **Pattern** tab (see below).
+  be stepped in the detail panel's **Pattern** tab (see below). User presets retain the kit's
+  pads, chains, devices, macros and mappings.
 - **25 factory kits** under Nota Drum Rack and Nota Rhythm in the browser and in their cards' kit pickers:
   *Volta* (warm analog boom), *Kompakt* (punchy analog house), *Micron* (small vintage
   rhythm box), *Linnwood* (80s PCM machine), *Atelier* (acoustic studio kit), *Cellar*
@@ -1425,7 +1462,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   selector (dragged, mapped to a macro, or following the input level) picks the chains whose
   select range holds it; Dry/wet, Gain, latency compensation; the add menu lists built-in
   effects and a Plug-ins submenu. ⌘G on selected audio effects groups them into a new rack
-  (**Group into rack**); ⌘⇧G puts a one-chain rack's devices back.
+  (**Group into rack**); ⌘⇧G puts a one-chain rack's devices back. User presets retain the
+  complete chain and macro setup.
 - **Nota MIDI Effect Rack** — a MIDI effect with up to 16 chains of MIDI effects (Arp, Chord,
   Scale, Length, Velocity, Random). Each chain takes the notes its key and velocity zone lets in
   (or, in Select mode, the chains whose select range holds the selector), can transpose them
@@ -1439,7 +1477,7 @@ audio effects after it keep running and keep their settings; saved with the proj
 
 ## Plugin hosting
 
-- **AU** (macOS) and **VST3** (all platforms) — instruments and effects.
+- **AU** (macOS), **VST3**, and **VST2** (all platforms) — instruments and effects.
 - **Loading in the background**: an inserted plugin (and every plugin in a project being
   opened, a preset or a copy) is in the chain at once — an effect passes audio through, an
   instrument is silent — while its binary loads off the UI thread, so a plugin that hangs while
@@ -1447,12 +1485,17 @@ audio effects after it keep running and keep their settings; saved with the proj
   one that couldn't load keeps its saved settings and offers **Try again**. A plugin Nota stopped
   while loading is named at the next start and comes up as "couldn't load" in projects until
   tried again.
-- **Scanning** and a catalogue of installed plugins (a separate `nota-scanworker`), scan
-  paths in Preferences — the system's standard VST3 folders listed as removable `Default`
-  entries, with **Restore defaults** — and Rescan. Four plugins load at a time, each with a time limit
-  (a stuck one is retried alone, then skipped); progress shows as "312 of 1,000"; results
-  are saved as the scan goes; plugins that failed are skipped until they change or a Rescan;
-  each scan writes `logs/plugin-scan.log`.
+- **Scanning** and a catalogue of installed plugins (a separate `nota-scanworker`), per-format
+  scan paths in Settings — the system's standard VST3 and VST2 folders (including `VST_PATH`
+  for VST2) plus Nota's `<data>/plugins/VST3` and `<data>/plugins/VST2` folders listed as
+  removable `Default` entries, with **Restore defaults** — and Rescan.
+  Removing a default folder stops scanning it and prunes its plug-ins on rescan. Four plugins
+  load at a time, each with a time limit (a stuck one is retried alone, then skipped); progress
+  shows as "312 of 1,000"; results are saved as the scan goes; plugins that failed are skipped
+  until they change or a Rescan; each scan writes `logs/plugin-scan.log`.
+- **Plug-in visibility** in Settings. Enable or disable installed variants by name,
+  vendor, format and type. Rank formats and review duplicate deactivations before
+  applying them. Saved projects retain access to every installed variant.
 - **Downloads** (Settings → Downloads, formerly Get Plug-ins) — open-source VST3 plugins
   from the [Nota plugin registry](https://github.com/nota-daw/nota-plugins-registry)
   (Surge XT, Dexed, Dragonfly Reverb, CHOW Tape Model, Stochas …), installed, updated and
@@ -1480,9 +1523,10 @@ audio effects after it keep running and keep their settings; saved with the proj
   window that opens on top and focused, and closes when the device is removed). Adding a
   plug-in by hand opens its window straight away (Preferences → Plug-ins → Open plug-in
   window on insert, on by default); loading a project, undo and paste don't.
-- **Multi-core rendering**: independent VST3 instrument and effect tracks render in
-  parallel on the engine's worker threads, keeping half of each buffer free for playing;
-  other formats, plug-ins inside racks and armed tracks render on the audio thread.
+- **Multi-core rendering**: independent VST3 and VST2 instrument and effect tracks (plus
+  vetted macOS AU plug-ins) render in parallel on the engine's worker threads, keeping half of
+  each buffer free for playing; plug-ins inside racks and armed tracks render on the audio
+  thread.
 - **State save and restore** in the project, and **bypass**.
 - **PDC** — plugin delay compensation (including a toggle in the Audio Effect Rack).
 - **Transport sync** — plugins receive tempo, position, play state and loop boundaries
@@ -1518,7 +1562,7 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **A compact index**: single-line rows, sectioned into **Built-in** and **Plug-ins** with
   counts, so it is clear where Nota's own devices end and the scanned plug-ins begin. Built-in devices show their short name ("Aurora" — search still matches
   "Nota Aurora"), and the device type sits at the right edge as a quiet tag (a plug-in's
-  tag names its format and vendor, which tells the AU and VST3 builds of one plug-in
+  tag names its format and vendor, which tells the AU, VST3 and VST2 builds of one plug-in
   apart). The name always wins the room: the tag gives way rather than truncating it.
 - **Factory presets in folders**: a built-in device expands into category folders — Pads /
   Bass / Leads / Keys & Plucks … for instruments, Vocals / Drums / Mix & Bus / Mastering /
@@ -1638,7 +1682,7 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Command palette (⌘⇧P / Ctrl+Shift+P)** — one search field for everything, from any
   window and any focus (a text field included): every menu and view command (with its
   shortcut), every track including returns and the master, built-in devices, scanned
-  VST3 / AU plug-ins (vendor and format shown), factory and user presets, drum kits, and —
+  VST3 / VST2 / AU plug-ins (vendor and format shown), factory and user presets, drum kits, and —
   when opened from Modular — Modular nodes (LFO, Envelope Follower, MIDI → CV, ADSR, Macro,
   Math, Scope). The chosen item goes **where the palette was opened**: in Devices next to the
   selected card, in Modular onto the shown track (a node unconnected, at the pointer or the
@@ -1753,8 +1797,10 @@ audio effects after it keep running and keep their settings; saved with the proj
   from **Open editor** on its card. Settings → Editing → **Open the detail panel when
   you select a track or clip** makes every selection open it.
 - **Devices/Clip panel in its own window** — the ⧉ button in the bottom panel's header
-  detaches it (the selected clip's piano roll on top, the device chain below, both at
-  once). The content moves across as-is: edits, meters and graphs all keep working live.
+  detaches it with the clip editor above the device chain. Use **Devices** in the detached
+  Piano Roll toolbar to hide the chain and make room for the note grid and velocity lane.
+  The choice is remembered independently of the main window and is available under
+  Settings → Editing → Piano roll. Devices keep processing audio while hidden.
 - **Clip editor fills the window** — the expand button in the bottom panel's header (Clip
   and Pattern tabs), View → Clip editor fills the window or ⌘⇧F / Ctrl+Shift+F folds away
   the browser, the main view and a docked Mixer; the same again brings back the split.
@@ -1812,8 +1858,9 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Gamepads** (macOS): enable gamepad input (notes and mapped controls); the controller
   list updates on hot-plug, with a live activity indicator beside each pad that names the
   note played or the control driven.
-- **Plug-ins**: scan paths (the OS-standard VST3 folders as `Default` entries, **Restore
-  defaults**), Rescan, **Open plug-in window on insert**.
+- **Plug-ins**: format switcher (**VST3** / **VST2**) with per-format scan paths (the
+  OS-standard folders as `Default` entries, **Restore defaults**), Rescan, **Open plug-in
+  window on insert**, plug-in visibility and format priority.
 - **Updates**: automatic update checks on/off, the last check and **Check now**.
 - **Downloads**: Plug-ins, Sample Packs and AI Models (see [Plugin hosting](#plugin-hosting)).
 - **Library**: **Sample folders** — the list the browser's Files tab shows (Add folder…,
@@ -1939,8 +1986,8 @@ Coverage:
 - **Sidechain**: `list_sidechain_sources` (tracks with their pads / chains / voices and the free
   routes), `set_device_sidechain` / `get_device_sidechain` with a `sourcePart`, and Nota
   Flux's React with `set_instrument_sidechain` / `get_instrument_sidechain`.
-- **Plugins**: list the AU/VST3 catalogue, look up by id, add as an instrument or insert
-  effect, open and close the editor, read and write parameters and state.
+- **Plugins**: list enabled AU/VST3/VST2 plug-ins, look up by id, add as an instrument or
+  insert effect, open and close the editor, read and write parameters and state.
 - **Presets**: factory (list, apply to a new track or in place) and user (list, apply,
   save); `read_preset_state` reads a device's loaded preset and whether it has changed.
 - **Audio Effect Rack**: snapshot, Parallel/Series/Select mode, dry/wet, volume,
@@ -1971,9 +2018,10 @@ Coverage:
 - **Semantic versioning** with a single source of truth (`VERSION`), a changelog in Keep a
   Changelog format, and `vX.Y.Z` git tags.
 - **License**: AGPL-3.0-only.
-- **Building**: `scripts/build.sh` (macOS), `scripts/build-win.ps1` (Windows),
-  `scripts/build-linux.sh` (Linux); packaging via `bundle-mac.sh`, `package-dmg.sh`,
-  `package-win.ps1`, `package-linux.sh`.
+- **Building** uses `./scripts/build.sh` on macOS and Linux and `scripts/build-win.ps1`
+  on Windows. Launch a local build with `./scripts/run.sh` on macOS and Linux or
+  `pwsh scripts/run.ps1` on Windows. Packaging uses `bundle-mac.sh`, `package-dmg.sh`,
+  `package-win.ps1`, and `package-linux.sh`.
 - **Release CI**: a GitHub Actions workflow builds and packages every target (x64 + arm64
   across macOS, Windows and Linux) on a `vX.Y.Z` release tag, and drafts the GitHub release
   with the matching `CHANGELOG.md` section as its body.

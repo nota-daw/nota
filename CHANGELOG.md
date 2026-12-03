@@ -69,6 +69,50 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   `rename_midi_output_role`, `rebind_midi_output_role`, `delete_midi_output_role`;
   `set_track_midi_input` / `get_track_midi_input` take and report a list of ports with their
   channels.
+- **Time Signature Track (#588)**: Add, move, edit, or delete meter markers by bar below Sections.
+  Double-click empty space on the lane to open the marker editor at the nearest bar.
+  Show or hide the lane beside Assistant. Transport, Arrangement, Piano Roll, and the default
+  metronome click follow the project's meter changes.
+- **Metronome patterns (#588)**: Right-click the metronome to edit strong, normal and muted
+  subdivisions for the current meter region, choose a built-in pattern, save presets or set the count-in.
+  Import separate Normal and Strong click sounds in the Sounds tab for playback and count-in.
+  The count-in follows the starting region’s meter and click pattern.
+- **Grid accents (#588)**: Choose which subdivisions get thicker grid lines in Arrangement
+  and Piano Roll for each meter region. Set them in the metronome editor's Options tab.
+- **Tempo mapping (#1129)**: Ctrl-drag a beat or bar in the master Tempo lane to align
+  the musical grid with a recording. Audio keeps its timing and MIDI follows the tempo map.
+- **Detached Piano Roll (#1123)**: Use the Devices toolbar toggle to give the note grid
+  and velocity lane more room. The detached window remembers its own Devices setting,
+  also available under Settings → Editing.
+- **Piano Roll (#1121)**: Drag either boundary in the ruler to resize an Arrangement MIDI clip.
+  Optional Auto expand grows the clip to fit notes placed beyond its bounds. Scroll left
+  to draw before the clip start. Adding and shaping a note and any clip growth undo together.
+- **Piano Roll (#1122)**: Draw notes with a single click, duplicate and stretch with
+  modifier drags, quantize with Q, split and join with rebindable shortcuts, mute notes,
+  edit selection readouts inline, adjust velocity with the wheel, pan with the middle
+  mouse button, and snap to dotted divisions.
+- **Plug-in visibility in Settings** (#1140). Enable or disable individual scanned
+  plug-ins, rank formats and review which duplicates to deactivate. Saved projects
+  still load the original plug-in formats.
+- **VST2 plug-in scanning and hosting (#1138)** via clean-room `Xaymar/vst2sdk` `v0.4.0`
+  (`BSD-3-Clause`, isolated behind private `nota::pluginscanner` and `nota::pluginhost`
+  backends with `0` leaked VST2/JUCE symbols):
+  - Added out-of-process VST2 discovery and scanning (`nota-scanworker`) across standard
+    OS locations (`~/Library/Audio/Plug-Ins/VST`, `/Library/Audio/Plug-Ins/VST`, Windows
+    registry/`Steinberg\VstPlugins`/`Common Files\VST2`, Linux `~/.vst` and
+    `/usr/{local/,}lib/vst`, plus `VST_PATH`), user folders, and VST2 container/shell
+    plug-ins, verified by a clean-room `nota-vst2-probe` target.
+  - Added native VST2 hosting (32-bit float processing, MIDI input, host playhead/tempo
+    sync, parameter get/set, opaque chunk and bank/program state persistence, PDC latency
+    reporting, and native child-view editor embedding with generic parameter fallback).
+  - Split **Settings → Plug-ins** with a format switcher (`VST3` | `VST2`, populated from
+    registered file-based formats) for independent per-format scan folders (`scanpaths.txt`
+    for VST3, `scanpaths-<format>.txt` for additional formats) including Nota's appdata
+    `<data>/plugins/VST3` and `<data>/plugins/VST2` default folders, backed by generic
+    format-discovery and per-format scan-path C ABI functions (`nota_pluginhost_format_*`,
+    `nota_pluginhost_*_scan_path*_for`).
+- Launch a local build with `./scripts/run.sh` on macOS and Linux or `pwsh scripts/run.ps1`
+  on Windows. (#1136)
 - **Engine performance (#1050, specs/115)**: Introduced polymorphic `AudioSource` / `MemoryAudioSource` / `StreamingAudioSource` disk streaming (`Media`) with wait-free seqlock page rings (`kPageFrames = 8192`, `kRingPages = 32`), pinned head pages, sleep-on-idle `StreamingIoScheduler` (`0.0%` idle CPU), bounded-memory peak/RMS overview scanning, `AudioImportJob` streaming threshold support, and `nota_sample_read` extraction (auto-streaming WAV/FLAC/MP3 files above `16 MiB` decoded PCM threshold while keeping `AR-6` audio-thread safety); plus opt-in `HybridBufferController` (`HybridBufferMode::Auto`) pre-rendering non-live Arrangement tracks in `1024`-frame background chunks while keeping record-armed, monitored, live-MIDI, Session, sidechain, and mixer/fader controls at hardware buffer latency with epoch-based instant invalidation.
 - **Engine performance (#1050, specs/115)**: Extracted DAG wave scheduler and device-chain executor into `RenderGraphExecutor` (shrinking `Engine_Render.cpp`), added cache-aligned `JobSlot` and lock-free ABA-safe cooperative sub-task execution (`AudioThreadPool` + `dsp::RenderExecutor`) powering parallel Group depth/key waves and Return key waves with deterministic index reduction, intra-track multi-chain rack parallelism (`RackInstrument`, `DrumRack`, `RackDevice` via `ChainScratchBank`), deterministic polyphonic synth voice batching (`WavetableSynth`, `Twin`, `Consort` via `PolyVoiceScheduler`), contiguous planar `PluginEffect` chains (`AudioBufferView` / `PlanarStereoBuffer` eliminating intermediate deinterleave/interleave passes), vetted macOS AudioUnit parallel rendering (`hosting::isParallelRenderSafe`), and over-budget RT hysteresis + fast 2-block attack with zero offline `steady_clock` overhead.
 - **Engine performance (#1050, specs/115)**: Copy-on-Write (`CowSlice`) backing for track clip/automation/slot snapshots with incremental `publishRaw()` / single-pass `recomputePdc()` / unchanged `recomputeRouting()` skipping, session-sized `StereoScratchArena` & `RenderScratch` buffers (`2048` live frames growing safely for offline bounces), `Eq` per-band coefficient caching + `double2` stereo SIMD filter chains (`float64x2_t` NEON / `__m128d` SSE2), clean header-only `Simd` (`complexMulAdd`, `dot`, `maxAbs`, `peakAndSumSquares`) + `SimdAudio` + `accumulatePackedSpectrum` (`Chamber`, `Convolution`), `-fno-math-errno`, and Release ThinLTO.
@@ -78,6 +122,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   each MIDI output, so a port that is both works on Windows, which opens an output for one
   program part at a time.
 - Projects are saved as format 36; earlier projects open unchanged.
+- **Universal plug-in host backend registry & shared module loader (#1138)** refactored
+  `nota::pluginhost` onto an SDK-agnostic `IHostedPluginInstance` / `IPluginHostBackend` /
+  `PluginHostBackendRegistry` abstraction matching `nota::pluginscanner`, moved OS dynamic
+  library loading into `nota::core::DynamicModule`, and consolidated canonical plug-in
+  format metadata and `HostedMidiEvent` contracts in `nota::dsp::PluginContracts` in
+  preparation for future LV2 (`#74`) and CLAP (`#75`) backends.
+- `./scripts/build.sh` detects macOS or Linux and runs that platform's build and smoke
+  tests. (#1136)
+- **Modular C++20 native engine & optional C ABI boundary** (#1116, specs/116-modular-engine) split the monolithic native engine into 9 self-contained CMake shared-library modules under `src/native/nota.engine/modules/` (`math`, `media`, `dsp`, `devices`, `pluginscanner`, `pluginhost`, `io`, `engine`, and optional `c_abi` toggled via `NOTA_BUILD_C_ABI`):
+  - Pure C++20 consumers can link `nota::engine` (`libnota_engine_core`) and sibling modules directly through header-isolated OOP handles (`nota::Engine` via `<nota/engine/NotaEngine.h>`) with `-DNOTA_BUILD_C_ABI=OFF`, while P/Invoke consumers keep the unchanged `nota_*` symbol contract through `nota::c_abi` (`libnota_engine`).
+  - Replaced legacy plugin scanning with format-agnostic `IPluginFormatBackend` / `PluginFormatRegistry` + `nota_pluginscanner` / `nota-scanworker`, separated codecs into `AudioCodecRegistry` (`nota_media`), separated audio/MIDI/gamepad drivers into `nota_io`, and updated `.csproj` / platform packaging scripts to stage sibling `nota_*.{dll,dylib,so}` libraries alongside `nota_engine`.
 - **Timeline indexing and precompiled render routing plans** (#1050, specs/115) replace linear
   per-block arrangement scans and track-graph lookups with immutable snapshot indices.
   Per-track `TimelineIndex` structures resolve active MIDI/audio clips, overlapping notes, and
@@ -103,7 +158,31 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   inputs; a 17th used to share the 16th's place, so a track listening to one heard the other
   (and their half-sent messages could mix). Now an input past the limit isn't connected, and
   Settings ▸ MIDI and MCP `list_midi_devices` say so — switch another off to use it.
+- **Warp preserves streamed audio when rebuilt during playback** (#1149).
+- **Arrangement stays responsive while placing imported audio and drawing streamed waveforms** (#1146).
+- **Long MP3 imports finish faster** and background warp builds complete before the import reports success (#1146).
+- **Nota starts on Linux with a saved audio device in GCC 16 builds** (#1143).
+- **Removing a default VST3 scan folder no longer scans it implicitly (#1138)**:
+  `JucePluginFormatBackend::discoverCandidates` now scans only the caller-provided active
+  folder list instead of re-injecting JUCE's built-in defaults, and removing a default scan
+  folder prunes previously cached plug-ins inside that directory on rescan.
+- **Scrollbars stay thin and themed on hover (#1113)**: Replaced Avalonia `FluentTheme`'s `ScrollBar` template with a dedicated Nota `ControlTheme` in `NotaTheme.axaml` (9 px track with 0 minimum constraints, 5 px rounded pill thumb, transparent track with no arrow buttons, and hidden `ScrollViewer` corner separator), so hovering or expanding a scrollbar only transitions the thumb colour instead of widening to 16 px with unstyled Fluent track, arrow, and thumb fills.
 - **Open VST3 and AudioUnit plugin editor keep-awake (#1050)**: Native VST3 and AudioUnit plugin UIs no longer freeze when the plugin goes silent, sits on a stopped audio track, muted track, group/return bus, or nested rack, or runs inside the Hybrid anticipative pool (`SilenceGate::holdAwake_`, lock-free `EditorHost::open_`, track/bus/rack active-editor propagation, and live Hybrid bypass without overwriting `PluginSleepMode`).
+- **Presets:** Drum Rack, Instrument Rack and Audio Effect Rack now save and recall their
+  complete chains, devices, macros and mappings; Nota Grain user presets also restore their
+  referenced sample and root note (#1044).
+- **Duplicate Time preserves automation steps and MIDI controller ramps** (#1071, #1072).
+- **MIDI clip controller ramps play at small audio buffer sizes** (#1073).
+- **MP3 exports keep their timing and duration on gapless-aware import** (#1074).
+- **Leaving a project notices plug-in state changes** (#1055).
+- **A failed recovery keeps its snapshot for another attempt** (#1035).
+- **WAV files named `.wave` import and preview** (#1003).
+- **Shift-modified keys stay with hosted plug-in editors** (#989).
+- **Audio Effect Rack aligns its parallel chains and dry path** when latency compensation is on (#1084).
+- **Nota Ceiling catches short inter-sample peaks** with True Peak enabled (#1088).
+
+### Removed
+- **Standalone `Nota Pentad` VST3 wrapper (#1116, specs/116-modular-engine)**: Removed the unused `plugins/pentad/` VST3 build target (`NOTA_BUILD_PENTAD_VST3`) while keeping the built-in Nota Pentad synthesizer (`kind = 14`) and `nota-render-probe`.
 
 ## [0.61.1] — 2026-11-24
 

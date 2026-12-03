@@ -21,6 +21,7 @@ public enum ToolbarPart
     Automation,
     Mixer,          // the Mixer show / hide key (#516)
     Assistant,      // the Assistant panel key (specs/098)
+    MeterTrack,
     TimeSignature,
     MidiLearn,      // the MIDI learn chip — the panel goes with its last chip
     Grid,
@@ -47,6 +48,7 @@ public static class ToolbarOverflow
         ToolbarPart.Automation,
         ToolbarPart.Mixer,
         ToolbarPart.Assistant,
+        ToolbarPart.MeterTrack,
         ToolbarPart.TimeSignature,
         ToolbarPart.MidiLearn,
         ToolbarPart.Grid,
@@ -71,6 +73,7 @@ public static class ToolbarOverflow
         ToolbarPart.Automation,
         ToolbarPart.Mixer,
         ToolbarPart.Assistant,
+        ToolbarPart.MeterTrack,
         ToolbarPart.MidiLearn,
         ToolbarPart.Remote,
         ToolbarPart.RemoteLabel,

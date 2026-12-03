@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+#include "hosting/PluginInstrument.h"
+
+#include "hosting/PluginCommon.h"
+#include "hosting/PluginEditorWindow.h"
+#include "hosting/PluginLoader.h"
+#include "nota/dsp/EditorPreview.h"
+#include "nota/dsp/Instrument.h"
+#include "nota/dsp/PluginContracts.h"
+#include "nota/dsp/rt/MidiControllerTypes.h"
+#include "nota/dsp/rt/SilenceGate.h"
+#include "nota/math/StereoOps.h"
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace nota::pluginhost::detail {
+namespace {
+
+constexpr size_t kMidiReserve = 4096;
+
+bool isMidiReleaseEvent(uint8_t status, uint8_t data1, uint8_t data2) noexcept {
+    const uint8_t type = static_cast<uint8_t>(status & 0xF0u);
+    if (type == 0x80u) return true;
+    if (type == 0x90u) return data2 == 0u;
+    if (type == 0xB0u) {
+        if (data1 == 120u || data1 == 123u) return true;
+        if ((data1 == 64u || data1 == 66u || data1 == 69u) && data2 < 64u) return true;
+    }
+    return false;
+}
+
+bool isEvictableNonNoteEvent(const dsp::HostedMidiEvent& ev) noexcept {
+    const uint8_t status = ev.data[0];
+    const uint8_t type = static_cast<uint8_t>(status & 0xF0u);
+    return type != 0x80u && type != 0x90u && !isMidiReleaseEvent(status, ev.data[1], ev.data[2]);
+}
+
+void appendMidiPreservingReleases(std::vector<dsp::HostedMidiEvent>& dst, const dsp::HostedMidiEvent& ev) noexcept {
+    if (dst.size() < dst.capacity()) {
+        dst.push_back(ev);
+        return;
+    }
+    if (!isMidiReleaseEvent(ev.data[0], ev.data[1], ev.data[2])) return;
+
+    // Overflow guard (AR-6: zero heap allocation): evict the most recent non-release event (preferring
+    // CC/expression over NoteOn) so trailing note-offs and pedal releases still reach the plug-in in order.
+    size_t victim = dst.size();
+    for (size_t i = dst.size(); i > 0; --i) {
+        const auto& candidate = dst[i - 1];
+        if (isEvictableNonNoteEvent(candidate)) {
+            victim = i - 1;
+            break;
+        }
+        if (victim == dst.size() && !isMidiReleaseEvent(candidate.data[0], candidate.data[1], candidate.data[2])) {
+            victim = i - 1;
+        }
+    }
+    if (victim >= dst.size()) return;
+    dst.erase(dst.begin() + static_cast<std::ptrdiff_t>(victim));
+    dst.push_back(ev);
+}
+
+} // namespace
+
+PluginInstrument::PluginInstrument(std::unique_ptr<IHostedPluginInstance> p, double sr, int32_t maxBlock,
+    std::weak_ptr<dsp::IPluginCatalog> catalog, PluginHostBackendRegistry* registry)
+    : PluginInstrument(dsp::PluginDescriptor{}, sr, maxBlock,
+          registry != nullptr ? *registry : PluginHostBackendRegistry::instance(), std::move(catalog)) {
+    if (p) attach(std::move(p));
+}
+
+PluginInstrument::PluginInstrument(const dsp::PluginDescriptor& desc, double sr, int32_t maxBlock,
+    PluginHostBackendRegistry& registry, std::weak_ptr<dsp::IPluginCatalog> catalog)
+    : desc_(desc), catalog_(std::move(catalog)), registry_(&registry), sr_(sr),
+      maxBlock_(std::min(maxBlock, kPluginMaxBlock)) {
+    pending_.reserve(kMidiReserve);
+    piece_.reserve(kMidiReserve);
+    name_ = desc.name;
+    editor_.onNoteOn = [this](int32_t pitch, float vel) {
+        guiNotes_.push({true, pitch, vel});
+        gate_.wake();
+    };
+    editor_.onNoteOff = [this](int32_t pitch) {
+        guiNotes_.push({false, pitch, 0.0f});
+        gate_.wake();
+    };
+    editor_.onPreview = [this](
+                            std::vector<uint8_t> jpeg) { editorPreview = dsp::EditorPreview::make(std::move(jpeg)); };
+    editor_.onOpenChanged = [this](bool open) { gate_.setHoldAwake(open); };
+    if (desc.name.empty() && desc.identifier.empty()) return;
+    load_ = PluginLoader::instance().request(desc_, *registry_, [this](std::string& error) {
+        auto inst = createHostedPluginInstance(*registry_, desc_, sr_, maxBlock_, &error);
+        return inst != nullptr && attach(std::move(inst));
+    });
+}
+
+PluginInstrument::~PluginInstrument() {
+    if (load_) PluginLoader::instance().cancel(load_);
+    if (plugin_) plugin_->setListener(nullptr);
+}
+
+bool PluginInstrument::attach(std::unique_ptr<IHostedPluginInstance> p) {
+    if (!p || plugin_) return false;
+    plugin_ = std::move(p);
+    name_ = plugin_->name();
+    prepare(sr_);
+    if (!pendingState_.empty()) {
+        plugin_->setState(pendingState_.data(), static_cast<int32_t>(pendingState_.size()));
+        std::vector<uint8_t>().swap(pendingState_);
+        refreshGateConfig(sr_);
+    }
+    plugin_->setListener(this);
+    parallelRender_.store(plugin_->isParallelRenderSafe(), std::memory_order_relaxed);
+    live_.store(true, std::memory_order_release);
+    return true;
+}
+
+int32_t PluginInstrument::pluginLoadState() const {
+    return load_ ? static_cast<int32_t>(load_->state()) : 0;
+}
+
+int32_t PluginInstrument::pluginLoadReasonCode() const {
+    return load_ ? static_cast<int32_t>(load_->reason()) : 0;
+}
+
+std::string PluginInstrument::pluginLoadReasonArg() const {
+    return load_ ? load_->reasonArg() : std::string{};
+}
+
+void PluginInstrument::pluginLoadAction(int32_t action) {
+    if (load_) PluginLoader::instance().act(load_, static_cast<LoadAction>(action));
+}
+
+void PluginInstrument::setSampleRate(double sr) {
+    sr_ = sr;
+    if (plugin_) prepare(sr);
+}
+
+void PluginInstrument::pushMidiEvent(
+    uint8_t status, uint8_t data1, uint8_t data2, uint8_t numBytes, int32_t offset) noexcept {
+    appendMidiPreservingReleases(
+        pending_, dsp::HostedMidiEvent{std::max(0, offset), numBytes, {status, data1, data2, 0}});
+}
+
+void PluginInstrument::trackNoteOn(int32_t pitch, float velocity) noexcept {
+    if (velocity <= 0.0f) {
+        trackNoteOff(pitch);
+        return;
+    }
+    if (pitch < 0 || pitch >= 128) return;
+    if (noteCounts_[pitch] < 255 && noteCounts_[pitch]++ == 0) ++heldNotesCount_;
+}
+
+void PluginInstrument::trackNoteOff(int32_t pitch) noexcept {
+    if (pitch < 0 || pitch >= 128) return;
+    if (noteCounts_[pitch] > 0 && --noteCounts_[pitch] == 0) --heldNotesCount_;
+}
+
+void PluginInstrument::noteOn(int32_t pitch, float velocity) {
+    const uint8_t ch = static_cast<uint8_t>(chan() - 1);
+    const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
+    pushMidiEvent(static_cast<uint8_t>(0x90u | ch), note, u7(velocity), 3, eventOffset);
+    trackNoteOn(pitch, velocity);
+    gate_.wake();
+}
+
+void PluginInstrument::noteOff(int32_t pitch) {
+    const uint8_t ch = static_cast<uint8_t>(chan() - 1);
+    const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
+    pushMidiEvent(static_cast<uint8_t>(0x80u | ch), note, 0, 3, eventOffset);
+    trackNoteOff(pitch);
+    gate_.wake();
+}
+
+void PluginInstrument::allNotesOff() {
+    for (int32_t c = 1; c <= 16; ++c) {
+        if (((usedChannels_ >> (c - 1)) & 1u) != 0u) {
+            pushMidiEvent(static_cast<uint8_t>(0xB0u | static_cast<uint8_t>(c - 1)), 123, 0, 3, eventOffset);
+        }
+    }
+    heldNotesCount_ = 0;
+    std::memset(noteCounts_, 0, sizeof(noteCounts_));
+    sustainDown_ = false;
+    gate_.wake();
+}
+
+void PluginInstrument::noteExpression(int32_t pitch, int32_t dim, float value) {
+    if (pitch >= 0 && dim == 1) {
+        const uint8_t ch = static_cast<uint8_t>(chan() - 1);
+        const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
+        pushMidiEvent(static_cast<uint8_t>(0xA0u | ch), note, u7(value), 3, eventOffset);
+    }
+    gate_.wake();
+}
+
+void PluginInstrument::programChange(int32_t program) {
+    if (program >= 0 && program < 128) {
+        const uint8_t ch = static_cast<uint8_t>(chan() - 1);
+        pushMidiEvent(static_cast<uint8_t>(0xC0u | ch), static_cast<uint8_t>(program), 0, 2, eventOffset);
+    }
+    gate_.wake();
+}
+
+void PluginInstrument::controller(int32_t ctl, float value) {
+    if (ctl == dsp::kCtlSustain) sustainDown_ = (value >= 0.5f);
+    const uint8_t ch = static_cast<uint8_t>(chan() - 1);
+    if (ctl == dsp::kCtlPitchWheel) {
+        const int32_t v = std::clamp(static_cast<int32_t>(std::lround((value + 1.0f) * 8191.5f)), 0, 16383);
+        pushMidiEvent(static_cast<uint8_t>(0xE0u | ch), static_cast<uint8_t>(v & 0x7F),
+            static_cast<uint8_t>((v >> 7) & 0x7F), 3, eventOffset);
+    } else if (ctl == dsp::kCtlChannelPressure) {
+        pushMidiEvent(static_cast<uint8_t>(0xD0u | ch), u7(value), 0, 2, eventOffset);
+    } else if (ctl >= 0 && ctl < 128) {
+        pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), static_cast<uint8_t>(ctl), u7(value), 3, eventOffset);
+    }
+    gate_.wake();
+}
+
+void PluginInstrument::render(float* out, int32_t frames) {
+    if (!live_.load(std::memory_order_acquire)) {
+        for (GuiNote g; guiNotes_.pop(g);) {}
+        pending_.clear();
+        return;
+    }
+    if (frames <= 0) return;
+
+    for (GuiNote g; guiNotes_.pop(g);) {
+        const uint8_t note = static_cast<uint8_t>(std::clamp(g.pitch, 0, 127));
+        if (g.on) {
+            pushMidiEvent(0x90u, note, u7(g.velocity), 3, 0);
+            trackNoteOn(g.pitch, g.velocity);
+        } else {
+            pushMidiEvent(0x80u, note, 0, 3, 0);
+            trackNoteOff(g.pitch);
+        }
+    }
+
+    bool skip = false;
+    const uint32_t gateEpoch = gate_.beginBlock(&skip);
+    if (skip && pending_.empty()) return;
+
+    bool allPiecesSilent = true;
+    if (frames <= maxBlock_) {
+        allPiecesSilent = renderPiece(out, frames, pending_);
+    } else {
+        const double sr = plugin_->sampleRate();
+        for (int32_t off = 0; off < frames; off += maxBlock_) {
+            const int32_t n = std::min(frames - off, maxBlock_);
+            const bool last = off + n >= frames;
+            piece_.clear();
+            for (const auto& m : pending_) {
+                const int32_t pos = std::max(0, m.samplePosition);
+                if (pos >= off && (pos < off + n || last)) {
+                    dsp::HostedMidiEvent sliced = m;
+                    sliced.samplePosition = std::min(pos - off, n - 1);
+                    appendMidiPreservingReleases(piece_, sliced);
+                }
+            }
+            if (!renderPiece(out + static_cast<size_t>(off) * 2u, n, piece_)) allPiecesSilent = false;
+            advanceTransport(transport_, n, sr);
+        }
+    }
+    pending_.clear();
+    gate_.observe(heldNotesCount_ > 0 || sustainDown_ || !allPiecesSilent, frames, gateEpoch);
+}
+
+bool PluginInstrument::renderPiece(float* out, int32_t frames, const std::vector<dsp::HostedMidiEvent>& midi) {
+    for (int32_t c = 0; c < activeStorageChans_; ++c) {
+        std::fill_n(storage_[static_cast<size_t>(c)].data(), frames, 0.0f);
+    }
+    float* ptrs[kMaxChans];
+    const int32_t totalChans = pluginChannelPtrs(plugin_->totalInputChannelCount(), plugin_->totalOutputChannelCount(),
+        storagePtrs_.data(), activeStorageChans_, spare_.data(), frames, chanFloor_, ptrs);
+    plugin_->process(ptrs, totalChans, frames, midi.data(), static_cast<int32_t>(midi.size()), &transport_);
+    const float* l = totalChans > 0 ? ptrs[0] : spare_.data();
+    const float* r = (stereoOut_ && totalChans > 1) ? ptrs[1] : l;
+    const bool silent =
+        dsp::SilenceGate::isBufferSilent(l, frames, dsp::SilenceGate::kDefaultReleaseThreshold) &&
+        (!stereoOut_ || dsp::SilenceGate::isBufferSilent(r, frames, dsp::SilenceGate::kDefaultReleaseThreshold));
+    math::interleaveAdd(out, l, r, frames);
+    return silent;
+}
+
+void PluginInstrument::openEditor() {
+    if (plugin_) editor_.open(*plugin_);
+}
+
+void PluginInstrument::closeEditor() {
+    editor_.close();
+}
+
+std::vector<uint8_t> PluginInstrument::getState() const {
+    return plugin_ ? plugin_->getState() : pendingState_;
+}
+
+void PluginInstrument::setState(const uint8_t* data, int32_t size) {
+    if (plugin_) {
+        plugin_->setState(data, size);
+        const double sr = plugin_->sampleRate() > 0.0 ? plugin_->sampleRate() : sr_;
+        refreshGateConfig(sr);
+    } else if (data != nullptr && size > 0) {
+        pendingState_.assign(data, data + size);
+    }
+}
+
+std::string PluginInstrument::pluginIdentifier() const {
+    if (plugin_) return plugin_->identifier();
+    return desc_.identifier;
+}
+
+int32_t PluginInstrument::latencySamples() const {
+    return live_.load(std::memory_order_acquire) ? plugin_->latencySamples() : 0;
+}
+
+int32_t PluginInstrument::pluginParamCount() const {
+    return live_.load(std::memory_order_acquire) ? plugin_->paramCount() : 0;
+}
+std::string PluginInstrument::pluginParamId(int32_t i) const {
+    return plugin_ ? plugin_->paramId(i) : std::string{};
+}
+std::string PluginInstrument::pluginParamName(int32_t i) const {
+    return plugin_ ? plugin_->paramName(i) : std::string{};
+}
+std::string PluginInstrument::pluginParamText(int32_t i) const {
+    return plugin_ ? plugin_->paramText(i) : std::string{};
+}
+float PluginInstrument::pluginParamDefault(int32_t i) const {
+    return plugin_ ? plugin_->paramDefault(i) : 0.0f;
+}
+float PluginInstrument::pluginParamGet(int32_t i) const {
+    return live_.load(std::memory_order_acquire) ? plugin_->paramGet(i) : 0.0f;
+}
+void PluginInstrument::pluginParamSet(int32_t i, float v) {
+    if (live_.load(std::memory_order_acquire)) {
+        plugin_->paramSet(i, v);
+        gate_.wake();
+    }
+}
+int32_t PluginInstrument::pluginParamIndexOfId(const std::string& id) const {
+    return plugin_ ? plugin_->paramIndexOfId(id) : -1;
+}
+int32_t PluginInstrument::lastTouchedPluginParam() {
+    return lastTouched_.exchange(-1, std::memory_order_relaxed);
+}
+int32_t PluginInstrument::takePluginGestureBegin() {
+    return gestureBegin_.exchange(-1, std::memory_order_relaxed);
+}
+int32_t PluginInstrument::takePluginGestureEnd() {
+    return gestureEnd_.exchange(-1, std::memory_order_relaxed);
+}
+
+std::shared_ptr<dsp::Instrument> PluginInstrument::clone() const {
+    dsp::PluginDescriptor desc = desc_;
+    if (desc.name.empty() || desc.identifier.empty()) {
+        if (!plugin_) return nullptr;
+        desc = catalogDescriptionOf(catalog_.lock(), *plugin_);
+    }
+    auto& reg = registry_ != nullptr ? *registry_ : PluginHostBackendRegistry::instance();
+    auto c = std::make_shared<PluginInstrument>(desc, sr_, maxBlock_, reg, catalog_);
+    const auto st = getState();
+    if (!st.empty()) c->setState(st.data(), static_cast<int32_t>(st.size()));
+    c->setSleepMode(sleepMode());
+    return c;
+}
+
+void PluginInstrument::onParameterChanged(int32_t index, float) {
+    lastTouched_.store(index, std::memory_order_relaxed);
+    gate_.wake();
+}
+
+void PluginInstrument::onGestureBegin(int32_t index) {
+    gestureBegin_.store(index, std::memory_order_relaxed);
+}
+
+void PluginInstrument::onGestureEnd(int32_t index) {
+    gestureEnd_.store(index, std::memory_order_relaxed);
+}
+
+void PluginInstrument::prepare(double sr) {
+    plugin_->configureBuses(false);
+    plugin_->prepare(sr, maxBlock_);
+    activeStorageChans_ =
+        std::clamp(std::max({2, plugin_->totalInputChannelCount(), plugin_->totalOutputChannelCount()}), 2, kMaxChans);
+    for (int32_t c = 0; c < activeStorageChans_; ++c) {
+        storage_[static_cast<size_t>(c)].assign(static_cast<size_t>(maxBlock_), 0.0f);
+        storagePtrs_[static_cast<size_t>(c)] = storage_[static_cast<size_t>(c)].data();
+    }
+    stereoOut_ = plugin_->mainOutputChannelCount() > 1;
+    spare_.assign(static_cast<size_t>(maxBlock_), 0.0f);
+    chanFloor_ = plugin_->minProcessChannels(kNoAllocChans);
+    refreshGateConfig(sr);
+}
+
+void PluginInstrument::refreshGateConfig(double sr) noexcept {
+    const double tailSec = plugin_ ? plugin_->tailSeconds() : 0.0;
+    hasTail_.store(plugin_ != nullptr && tailSec > 0.0, std::memory_order_relaxed);
+    gate_.prepare(sr);
+    gate_.setPluginTailSeconds(tailSec);
+}
+
+} // namespace nota::pluginhost::detail

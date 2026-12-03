@@ -261,6 +261,108 @@
           </Style>
         </Style>
       </ControlTheme>
+
+      <!-- ===== Scrollbars (spec 010 / #1113) ===================================
+           A thin 5px muted pill on a transparent 9px track, with no Fluent arrow
+           buttons, track fill, or 16px hover expansion: state changes only the
+           thumb's colour over 120ms ease-out. -->
+      <ControlTheme x:Key="NotaScrollBarPageButton" TargetType="RepeatButton">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="VerticalAlignment" Value="Stretch"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="{TemplateBinding Background}"/>
+          </ControlTemplate>
+        </Setter>
+      </ControlTheme>
+
+      <ControlTheme x:Key="NotaScrollBarThumb" TargetType="Thumb">
+        <Setter Property="Background" Value="{DynamicResource Brush.Rule}"/>
+        <Setter Property="CornerRadius" Value="{StaticResource Radius.Group}"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="Transparent">
+              <Border Name="PART_Thumb"
+                      Background="{TemplateBinding Background}"
+                      CornerRadius="{TemplateBinding CornerRadius}"
+                      Margin="2">
+                <Border.Transitions>
+                  <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut"/>
+                  </Transitions>
+                </Border.Transitions>
+              </Border>
+            </Border>
+          </ControlTemplate>
+        </Setter>
+      </ControlTheme>
+
+      <ControlTheme x:Key="{x:Type ScrollBar}" TargetType="ScrollBar">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Style Selector="^:vertical">
+          <Setter Property="Width" Value="9"/>
+          <Setter Property="Template">
+            <ControlTemplate>
+              <Border Background="{TemplateBinding Background}">
+                <Track Minimum="{TemplateBinding Minimum}"
+                       Maximum="{TemplateBinding Maximum}"
+                       ViewportSize="{TemplateBinding ViewportSize}"
+                       Orientation="{TemplateBinding Orientation}"
+                       IsDirectionReversed="True"
+                       Value="{TemplateBinding Value, Mode=TwoWay}">
+                  <Track.DecreaseButton>
+                    <RepeatButton Name="PART_PageUpButton" Theme="{StaticResource NotaScrollBarPageButton}"/>
+                  </Track.DecreaseButton>
+                  <Track.IncreaseButton>
+                    <RepeatButton Name="PART_PageDownButton" Theme="{StaticResource NotaScrollBarPageButton}"/>
+                  </Track.IncreaseButton>
+                  <Track.Thumb>
+                    <Thumb Theme="{StaticResource NotaScrollBarThumb}" MinHeight="20"/>
+                  </Track.Thumb>
+                </Track>
+              </Border>
+            </ControlTemplate>
+          </Setter>
+        </Style>
+        <Style Selector="^:horizontal">
+          <Setter Property="Height" Value="9"/>
+          <Setter Property="Template">
+            <ControlTemplate>
+              <Border Background="{TemplateBinding Background}">
+                <Track Minimum="{TemplateBinding Minimum}"
+                       Maximum="{TemplateBinding Maximum}"
+                       ViewportSize="{TemplateBinding ViewportSize}"
+                       Orientation="{TemplateBinding Orientation}"
+                       Value="{TemplateBinding Value, Mode=TwoWay}">
+                  <Track.DecreaseButton>
+                    <RepeatButton Name="PART_PageUpButton" Theme="{StaticResource NotaScrollBarPageButton}"/>
+                  </Track.DecreaseButton>
+                  <Track.IncreaseButton>
+                    <RepeatButton Name="PART_PageDownButton" Theme="{StaticResource NotaScrollBarPageButton}"/>
+                  </Track.IncreaseButton>
+                  <Track.Thumb>
+                    <Thumb Theme="{StaticResource NotaScrollBarThumb}" MinWidth="20"/>
+                  </Track.Thumb>
+                </Track>
+              </Border>
+            </ControlTemplate>
+          </Setter>
+        </Style>
+        <Style Selector="^:pointerover /template/ Thumb, ^ /template/ Thumb:pointerover">
+          <Setter Property="Background" Value="{DynamicResource Brush.TextFaint}"/>
+        </Style>
+        <Style Selector="^ /template/ Thumb:pressed">
+          <Setter Property="Background" Value="{DynamicResource Brush.TextMuted}"/>
+        </Style>
+        <Style Selector="^:disabled /template/ Thumb">
+          <Setter Property="IsVisible" Value="False"/>
+        </Style>
+      </ControlTheme>
     </ResourceDictionary>
   </Styles.Resources>
 
@@ -901,6 +1003,26 @@
     <Setter Property="Fill" Value="{DynamicResource Brush.TextDisabled}"/>
   </Style>
 
+  <!-- A table cell where the column header labels the checkbox. -->
+  <Style Selector="CheckBox.table-check">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border x:Name="CheckCell" Width="16" Height="16" VerticalAlignment="Center"
+                CornerRadius="{StaticResource Radius.Switch}" BorderThickness="1"
+                BorderBrush="{DynamicResource Brush.BorderStrong}" Background="{DynamicResource Brush.Well}">
+          <app:Glyph x:Name="CheckMark" Kind="Check" Size="12" IsVisible="False"
+                     Foreground="{TemplateBinding Foreground}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox.table-check:checked /template/ app|Glyph#CheckMark">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="CheckBox.table-check:focus-visible /template/ Border#CheckCell">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+  </Style>
+
   <!-- ===== Form text field: 26 high, 9 padding, corner 6, 12.5 on the well =====
        No border; focus is a 1px orange outline. Opt-in via Classes="field" — the plain
        TextBox stays the Fluent default so inline editors (rename popups, macro names) keep
@@ -953,6 +1075,9 @@
     <Setter Property="BorderThickness" Value="0,0,0,1"/>
     <Setter Property="CornerRadius" Value="0"/>
     <Setter Property="MinHeight" Value="0"/>
+  </Style>
+  <Style Selector="TextBox.value.plain /template/ Border#PART_BorderElement, TextBox.value.plain:pointerover /template/ Border#PART_BorderElement, TextBox.value.plain:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderThickness" Value="0"/>
   </Style>
   <Style Selector="TextBox.value.solid /template/ Border#PART_BorderElement, TextBox.value.solid:pointerover /template/ Border#PART_BorderElement, TextBox.value.solid:focus /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="{DynamicResource Brush.SurfaceRaised}"/>
@@ -1196,13 +1321,13 @@
   <!-- ===== Browser list (compact index rows, mockup 1a) ===== -->
   <!-- Single-line 24px rows, full-bleed: the selection ground and its accent left edge run
        to both margins, so the list reads as one column rather than a stack of chips. -->
-  <Style Selector="ListBox.browser">
+  <Style Selector="ListBox.browser, ListBox.plugin-table">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="CornerRadius" Value="0"/>
     <Setter Property="Padding" Value="0"/>
   </Style>
-  <Style Selector="ListBox.browser ListBoxItem">
+  <Style Selector="ListBox.browser ListBoxItem, ListBox.plugin-table ListBoxItem">
     <Setter Property="Padding" Value="0"/>
     <Setter Property="MinHeight" Value="0"/>
     <Setter Property="CornerRadius" Value="0"/>
@@ -1408,31 +1533,12 @@
     <Setter Property="FontSize" Value="10.5"/>
   </Style>
 
-  <!-- ===== Scrollbars: a thin muted thumb on a transparent track ===== -->
-  <Style Selector="ScrollBar">
+  <!-- ===== Scrollbars =====
+       ScrollBar takes its own Nota ControlTheme (above in Styles.Resources) so Fluent's
+       16px hover expansion, track box and arrow buttons never appear. Keep ScrollViewer's
+       corner square hidden when both bars show. -->
+  <Style Selector="ScrollViewer /template/ Panel#PART_ScrollBarsSeparator">
     <Setter Property="Background" Value="Transparent"/>
-  </Style>
-  <Style Selector="ScrollBar:vertical">
-    <Setter Property="Width" Value="9"/>
-  </Style>
-  <Style Selector="ScrollBar:horizontal">
-    <Setter Property="Height" Value="9"/>
-  </Style>
-  <Style Selector="ScrollBar /template/ Thumb">
-    <Setter Property="Background" Value="{DynamicResource Brush.Rule}"/>
-    <Setter Property="CornerRadius" Value="{StaticResource Radius.Group}"/>
-    <Setter Property="MinWidth" Value="5"/>
-    <Setter Property="MinHeight" Value="5"/>
-  </Style>
-  <Style Selector="ScrollBar:pointerover /template/ Thumb">
-    <Setter Property="Background" Value="{DynamicResource Brush.TextFaint}"/>
-  </Style>
-  <Style Selector="ScrollBar /template/ Thumb:pressed">
-    <Setter Property="Background" Value="{DynamicResource Brush.TextMuted}"/>
-  </Style>
-  <!-- Track buttons (the little arrows) are noise at this scale — hide them. -->
-  <Style Selector="ScrollBar /template/ RepeatButton">
-    <Setter Property="Opacity" Value="0"/>
-    <Setter Property="IsHitTestVisible" Value="False"/>
+    <Setter Property="IsVisible" Value="False"/>
   </Style>
 </Styles>

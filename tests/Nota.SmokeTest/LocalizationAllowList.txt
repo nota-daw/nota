@@ -2053,7 +2053,6 @@ Nota.App/DeviceCards/Rack/RackCardView.cs	Nota Vocoder	# data: device parameter,
 Nota.App/DeviceCards/Rack/RackCardView.cs	Nota Volt	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/RackCardView.cs	Params	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/RackCardView.cs	Plug	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Rack/RackCardView.cs	Plug-ins	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/RackCardView.cs	Removed	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/RackKindProfile.cs	Output	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/RackKindProfile.cs	Parallel	# data: device parameter, port and value names and live readouts of their values (FR-004)

@@ -127,6 +127,8 @@ public sealed class TransportDto
     public double? LoopEnd { get; set; }
     public int TimeSigNumerator { get; set; } = 4;
     public int TimeSigDenominator { get; set; } = 4;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MeterMarker[]? MeterMarkers { get; set; }
     /// <summary>The project key ("Am", "Eb"); null = none set. Loops dropped in can be
     /// transposed to it.</summary>
     public string? Key { get; set; }
@@ -510,6 +512,7 @@ public sealed class AudioClipDto
     public double WarpPlayStart { get; set; }  // warped clip trim window start (beats, v11)
     public double WarpPlayEnd { get; set; }    // warped clip trim window end (0 = full, v11)
     public bool Reversed { get; set; }         // plays back-to-front (v19); default false
+    public RetainedAudioTimingDto? RetainedTiming { get; set; } // optional absolute playback timing after tempo mapping
     public ClipAdsrDto? Adsr { get; set; }     // ADSR amplitude shape (v20); null = identity
     public int? TakeId { get; set; }           // the AudioTakeDto.Id this comp section came from (v29)
     // Ends that play at full level where take sections meet: 1 head, 2 tail (v29, optional;
@@ -520,6 +523,15 @@ public sealed class AudioClipDto
     public string? Source { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class RetainedAudioTimingDto
+{
+    public double OriginalStartBeat { get; set; }
+    public double FlatBpm { get; set; }
+    public double StartSeconds { get; set; }
+    public double EndSeconds { get; set; }
+    public AutomationPointDto[]? TempoPoints { get; set; }
 }
 
 /// <summary>One pass of an Arrangement loop recording (v29, specs/067). `Id` is file-local:
@@ -715,13 +727,16 @@ public sealed class NoteDto
     /// <summary>The note's articulation: an id in its track's articulation map (omitted = none). v30.</summary>
     public int? Articulation { get; set; }
 
+    public bool? Muted { get; set; }
+
     public NoteDto() { }
     public NoteDto(NotaNote n)
     {
         Pitch = n.Pitch; Start = n.StartBeat; Length = n.LengthBeats; Velocity = n.Velocity;
         Articulation = n.ArticulationId > 0 ? n.ArticulationId : null;
+        Muted = n.Muted != 0 ? true : null;
     }
-    public NotaNote ToNote() => new(Pitch, Start, Length, Velocity) { ArticulationId = Articulation is > 0 ? Articulation.Value : 0 };
+    public NotaNote ToNote() => new(Pitch, Start, Length, Velocity) { ArticulationId = Articulation is > 0 ? Articulation.Value : 0, Muted = Muted == true ? 1 : 0 };
 }
 
 /// <summary>A note's recorded expression: per dimension a flat [beat, value, beat, value…] list,

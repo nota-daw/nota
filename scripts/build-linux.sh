@@ -60,4 +60,4 @@ NOTA_DATA_DIR="$(mktemp -d /tmp/nota-default-paths-XXXX)" dotnet tests/Nota.Smok
 NOTA_DATA_DIR="$(mktemp -d /tmp/nota-default-paths-up-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \
   --default-scan-paths-upgrade "$PWD/${NATIVE}/nota-scanworker"
 
-echo "==> Done. Run the app with: dotnet run --project src/managed/Nota.App"
+echo "==> Done. Launch Nota with ./scripts/run.sh"

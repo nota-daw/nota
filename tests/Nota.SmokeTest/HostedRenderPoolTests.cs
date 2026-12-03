@@ -257,6 +257,18 @@ internal static class HostedRenderPoolTests
                 yield return (measured.WorkerMs < 15, $"light VST3 device workload leaves helpers parked ({measured.WorkerMs:0.0} ms CPU)");
             }
 
+            using (var recovery = Session(catalog, 4, 2048))
+            {
+                var joined = Measure(recovery, true, 120, warmup: 40);
+                for (int i = 0; i < recovery.TrackCount; i++)
+                    if (recovery.TryGetTrackInfo(i, out var tr))
+                        recovery.PluginParamSet(tr.Id, -1, Param(recovery, tr.Id, -1, "Work"), 0f);
+                Measure(recovery, true, 320, block: 512, warmup: 0);
+                var parked = Measure(recovery, true, 60, block: 512, warmup: 0);
+                yield return (joined.WorkerMs > 1 && parked.WorkerMs < 15,
+                    $"VST3 workload relief exits parallel mode and re-parks helpers ({joined.WorkerMs:0.0} ms -> {parked.WorkerMs:0.0} ms)");
+            }
+
             using (var oneHeavy = Session(catalog, 0, 1024, tracks: 1))
             using (var fourHeavy = Session(catalog, 4, 1024))
             {
@@ -269,18 +281,33 @@ internal static class HostedRenderPoolTests
                 Console.WriteLine("HOSTED_HEADROOM " + JsonSerializer.Serialize(new { frames = 512, one, four }));
             }
 
-            using (var rack = new NotaEngine { RenderThreads = 4 })
+            using (var rackSerial = new NotaEngine { RenderThreads = 0 })
+            using (var rackParallel = new NotaEngine { RenderThreads = 4 })
             {
-                rack.RenderOffline(new float[Block * 2], Block, Rate);
-                int t = rack.AddInstrumentRackTrack();
-                rack.RackAddPluginInstrumentChain(t, catalog);
-                rack.WaitPluginLoads(60000);
-                int clip = rack.AddMidiClip(t, 0, 16);
-                rack.SetClipNotes(t, clip, [new NotaNote(60, 0, 8, 0.8f)]); rack.Play();
-                double cpu = rack.RenderThreadsCpuSeconds;
-                var samples = Render(rack, 64);
-                yield return (samples.Any(v => Math.Abs(v) > 0.001) && rack.RenderThreadsCpuSeconds - cpu < 0.01,
-                    "hosted instrument rack retains serial fallback and audible output");
+                static float[] RunHostedRack(NotaEngine rack, int cat, out double workerDelta)
+                {
+                    rack.RenderOffline(new float[Block * 2], Block, Rate);
+                    int t = rack.AddInstrumentRackTrack();
+                    rack.RackAddPluginInstrumentChain(t, cat);
+                    rack.WaitPluginLoads(60000);
+                    int clip = rack.AddMidiClip(t, 0, 16);
+                    rack.SetClipNotes(t, clip, [new NotaNote(60, 0, 8, 0.8f)]);
+                    rack.Play();
+                    double cpu = rack.RenderThreadsCpuSeconds;
+                    var outSamples = new float[64 * Block * 2];
+                    var blk = new float[Block * 2];
+                    for (int i = 0; i < 64; i++)
+                    {
+                        rack.RenderDeviceBlock(blk, Block);
+                        blk.CopyTo(outSamples, i * Block * 2);
+                    }
+                    workerDelta = rack.RenderThreadsCpuSeconds - cpu;
+                    return outSamples;
+                }
+                var a = RunHostedRack(rackSerial, catalog, out _);
+                var b = RunHostedRack(rackParallel, catalog, out double rackWorkers);
+                yield return (a.Any(v => Math.Abs(v) > 0.001) && a.SequenceEqual(b) && rackWorkers < 0.01,
+                    "hosted instrument rack retains serial fallback and sample-identical device output");
             }
 
             foreach (var result in SleepGateChecks(catalog)) yield return result;

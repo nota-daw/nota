@@ -89,6 +89,7 @@
             <NativeMenuItem Header="{app:T 'main.clip_editor_fills_the_window'}" app:Commands.Id="view.maximizeDetail" ToggleType="CheckBox"/>
             <NativeMenuItem Header="{app:T 'main.toggle_overview'}" app:Commands.Id="view.toggleOverview"/>
             <NativeMenuItem Header="{app:T 'main.toggle_sections'}" app:Commands.Id="view.toggleSections"/>
+            <NativeMenuItem Header="{app:T 'main.toggle_meter_track'}" app:Commands.Id="view.toggleMeterTrack"/>
             <NativeMenuItem Header="{app:T 'main.toggle_full_screen'}" app:Commands.Id="view.fullscreen"/>
             <NativeMenuItem Header="{app:T 'main.show_menu_bar'}" app:Commands.Id="view.menuBar" ToggleType="CheckBox"/>
             <NativeMenuItemSeparator/>
@@ -345,6 +346,11 @@
           <!-- Assistant: answers from the manual and Show me (specs/098). Runs view.assistant. -->
           <ToggleButton x:Name="AssistantToggle" Classes="tp-icon" Click="OnToggleAssistantButton">
             <app:Glyph Kind="Assistant" Size="16"/>
+          </ToggleButton>
+          <ToggleButton x:Name="MeterTrackToggle" Classes="tp-icon" Click="OnToggleMeterTrackButton"
+                        ToolTip.Tip="{app:T 'main.toggle_meter_track'}"
+                        AutomationProperties.Name="{app:T 'main.toggle_meter_track'}">
+            <app:Glyph Kind="MeterTrack" Size="16"/>
           </ToggleButton>
           <!-- Shown only while a hand-moved control has taken a lane over from
                playback (M9-C); one click hands every overridden lane back. -->

@@ -7,6 +7,7 @@
 // 0 vs N worker threads (#1050).
 
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Nota.Application;
 using Nota.Infrastructure;
 
@@ -227,12 +228,12 @@ internal static class RenderDagParallelTests
     }
 
     // Single-track heavy polyphony across Aurora (Wavetable), Twin, and Consort matches 0 vs 4 threads sample-for-sample.
-    private static IEnumerable<(bool Ok, string Label)> CheckPolySynthVoiceBatchParity()
+    internal static IEnumerable<(bool Ok, string Label)> CheckPolySynthVoiceBatchParity()
     {
-        static NotaNote[] ChordNotes(int count, int basePitch = 48)
+        static NotaNote[] ChordNotes(int count, int basePitch, double lengthBeats = 2.0)
         {
             var notes = new NotaNote[count];
-            for (int i = 0; i < count; i++) notes[i] = new NotaNote(basePitch + i * 2, 0.0, 2.0, 0.7f);
+            for (int i = 0; i < count; i++) notes[i] = new NotaNote(basePitch + i * 2, 0.0, lengthBeats, 0.7f);
             return notes;
         }
 
@@ -240,21 +241,28 @@ internal static class RenderDagParallelTests
         {
             static (float[] Pcm, double WorkerMs) RenderAurora(int threads)
             {
+                const int frames = 512, blocks = 768, bpm = 120;
+                // A short render can report zero worker CPU time on Windows. Sustain all
+                // 12 voices beyond the measurement window so every block can batch them.
+                double chordBeats = Math.Ceiling((double)frames * blocks / Rate * bpm / 60) + 1;
                 using var e = new NotaEngine { RenderThreads = threads };
-                e.RenderOffline(new float[512 * 2], 512, Rate);
-                e.SetBpm(120);
+                e.RenderOffline(new float[frames * 2], frames, Rate);
+                e.SetBpm(bpm);
                 int t = e.AddWavetableSynthTrack();
-                int clip = e.AddMidiClip(t, 0.0, 4.0);
-                e.SetClipNotes(t, clip, ChordNotes(12, 42));
+                int clip = e.AddMidiClip(t, 0.0, chordBeats);
+                e.SetClipNotes(t, clip, ChordNotes(12, 42, chordBeats));
                 e.Seek(0.0);
                 e.Play();
-                return RenderOfflineMeasured(e, 512, 48);
+                return RenderOfflineMeasured(e, frames, blocks);
             }
 
             var w0 = RenderAurora(0);
             var w4 = RenderAurora(4);
-            bool ok = w0.Pcm.All(float.IsFinite) && PeakOf(w0.Pcm) > 0.01 && w0.Pcm.SequenceEqual(w4.Pcm) && w4.WorkerMs > 0.0;
-            yield return (ok, $"Aurora (Wavetable) 12-voice parallel batch parity (0 vs 4 threads bit-identical, peak={PeakOf(w0.Pcm):0.000}, worker={w4.WorkerMs:0.0} ms)");
+            bool finite = w0.Pcm.All(float.IsFinite) && w4.Pcm.All(float.IsFinite);
+            double peak = PeakOf(w0.Pcm);
+            bool identical = MemoryMarshal.AsBytes(w0.Pcm.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(w4.Pcm.AsSpan()));
+            bool ok = finite && peak > 0.01 && identical && w4.WorkerMs > 0.0;
+            yield return (ok, $"Aurora (Wavetable) 12-voice parallel batch parity (finite={finite}, identical={identical}, peak={peak:0.000}, worker={w4.WorkerMs:G17} ms)");
         }
 
         // 2) Twin (10 active voices)

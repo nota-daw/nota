@@ -43,6 +43,17 @@ internal static partial class NativeMethods
     [LibraryImport(Lib, EntryPoint = "nota_routing_object_id")]
     internal static partial ulong RoutingObjectId(IntPtr engine, int track, int rack, int chain, int kind, int slot);
 
+    [LibraryImport(Lib, EntryPoint = "nota_clip_get_retained_audio_timing")]
+    internal static partial int GetRetainedAudioTiming(IntPtr engine, int trackId, int clipIndex,
+        out RetainedAudioTiming timing, [Out] AutomationPoint[]? points, int cap);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clip_restore_retained_audio_timing")]
+    internal static partial NotaResult RestoreRetainedAudioTiming(IntPtr engine, int trackId, int clipIndex,
+        in RetainedAudioTiming timing, [In] AutomationPoint[] points, int count);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clip_retained_warp_peaks")]
+    internal static partial int RetainedWarpPeaks(IntPtr engine, int trackId, int clipIndex,
+        double from, double to, [Out] float[] peaks, int count, [Out] float[] rms);
     [LibraryImport(Lib, EntryPoint = "nota_engine_add_audio_track")]
     internal static partial int AddAudioTrack(IntPtr engine);
 
@@ -519,11 +530,11 @@ internal static partial class NativeMethods
                                                         [Out] float[] outMinMax, int maxPoints);
 
     internal const int ClipLevelsPlayed = 0, ClipLevelsSource = 1, ClipLevelsWarpFull = 2,
-                       ClipLevelsWarpRange = 3, ClipLevelsSourceRange = 4;   // NOTA_CLIP_LEVELS_*
+                       ClipLevelsWarpRange = 3, ClipLevelsSourceRange = 4, ClipLevelsOverview = 0x100;   // NOTA_CLIP_LEVELS_*
 
     [LibraryImport(Lib, EntryPoint = "nota_clip_get_levels")]
     internal static partial int ClipGetLevels(IntPtr engine, int trackId, int clipIndex, int view, double a, double b,
-                                              [Out] float[] outMinMax, [Out] float[] outRms, int maxPoints);
+                                              [Out] float[] outMinMax, [Out] float[]? outRms, int maxPoints);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_add_instrument_track")]
     internal static partial int AddInstrumentTrack(IntPtr engine);

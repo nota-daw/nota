@@ -802,8 +802,10 @@ internal sealed partial class RackCardView
                 if (added >= 0) a.SetChainTriggerNote(added, note);
                 break;
             case Nota.Presentation.BrowserItemKind.PluginInstrument:
+                int index = item.ResolvePluginIndex(RackPlugins);
+                if (index < 0) return;
                 if (existing >= 0) a.RemoveChain(existing);
-                added = E.RackAddPluginInstrumentChain(T, item.CatalogIndex);
+                added = E.RackAddPluginInstrumentChain(T, index);
                 if (added >= 0) E.RackSetChainTriggerNote(T, added, note);
                 break;
             default:

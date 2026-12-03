@@ -81,7 +81,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         }),
         (Loc.T("preferences.plug_ins"), new[]
         {
-            new Page("Plug-ins", Loc.T("preferences.plug_ins"), Loc.T("preferences.where_nota_looks_for_vst3"), GlyphKind.Plug),
+            new Page("Plug-ins", Loc.T("preferences.plug_ins"), Loc.T("preferences.where_nota_looks_for_plugins"), GlyphKind.Plug),
             new Page("Downloads", Loc.T("preferences.downloads"), Loc.T("preferences.plug_ins_sample_packs_and"), GlyphKind.Downloads),
         }),
         (Loc.T("preferences.general"), new[]
@@ -858,125 +858,7 @@ public sealed partial class PreferencesWindow : NotaWindow
                 Caption(Loc.T("preferences.any_button_can_be_mapped"))));
     }
 
-    // ---- Plug-ins ---------------------------------------------------------
-
-    private Control PluginsPane()
-    {
-        var list = new StackPanel();
-        var well = new Border
-        {
-            Background = Sunken, BorderBrush = Divider, BorderThickness = new Thickness(1),
-            CornerRadius = NotaRadius.Group, Padding = new Thickness(4), MinHeight = 132, Child = list,
-        };
-        var addBtn = Btn(Loc.T("preferences.add_folder"));
-        var removeBtn = Btn(Loc.T("preferences.remove"));
-        var restoreBtn = Btn(Loc.T("preferences.restore_defaults"));
-
-        // Nota's own install folder (Downloads) and the OS-standard VST3 locations
-        // are always searched — re-added at startup, so they are tagged.
-        bool IsDefault(string? path)
-        {
-            if (string.Equals(path, _store.PluginsDir, StringComparison.Ordinal)) return true;
-            for (int i = 0, n = _catalog.DefaultScanPathCount("VST3"); i < n; i++)
-                if (string.Equals(path, _catalog.DefaultScanPath("VST3", i), StringComparison.Ordinal)) return true;
-            return false;
-        }
-
-        void RenderFolders()
-        {
-            list.Children.Clear();
-            int n = _catalog.ScanPathCount;
-            if (_selFolder >= n) _selFolder = n - 1;
-            for (int i = 0; i < n; i++)
-            {
-                int idx = i;
-                var path = _catalog.ScanPath(i) ?? "?";
-                bool sel = i == _selFolder;
-                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-                grid.Children.Add(new TextBlock
-                {
-                    Text = path, FontSize = 10, FontFamily = NotaFonts.ValuesFamily, Foreground = sel ? TextPrimary : TextSecondary,
-                    VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-                var tag = new TextBlock { Text = IsDefault(path) ? Loc.T("preferences.default") : "", FontSize = 9, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center };
-                Grid.SetColumn(tag, 1);
-                grid.Children.Add(tag);
-                var row = new Border
-                {
-                    Height = 28, Padding = new Thickness(8, 0), CornerRadius = NotaRadius.Field,
-                    Background = sel ? AccentSubtle : Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Child = grid,
-                };
-                row.PointerPressed += (_, _) => { _selFolder = idx; RenderFolders(); };
-                list.Children.Add(row);
-            }
-            removeBtn.IsEnabled = _selFolder >= 0 && _selFolder < n;
-        }
-        RenderFolders();
-
-        addBtn.Click += async (_, _) =>
-        {
-            Activate();
-            var folders = await this.PickFoldersAsync(new FolderPickerOpenOptions { Title = Loc.T("preferences.add_plugin_scan_folder"), AllowMultiple = false });
-            if (folders.Count == 0) return;
-            var path = folders[0].TryGetLocalPath();
-            if (path is null) return;
-            _catalog.AddScanPath(path);
-            _selFolder = _catalog.ScanPathCount - 1;
-            RenderFolders();
-        };
-        removeBtn.Click += (_, _) =>
-        {
-            if (_selFolder < 0 || _selFolder >= _catalog.ScanPathCount) return;
-            _catalog.RemoveScanPath(_selFolder);
-            _selFolder = Math.Max(0, _selFolder - 1);
-            RenderFolders();
-        };
-        restoreBtn.Click += (_, _) =>
-        {
-            PluginScan.RestoreDefaultScanPaths(_catalog, _store);
-            _selFolder = _catalog.ScanPathCount - 1;
-            RenderFolders();
-        };
-
-        var rescanStatus = new TextBlock { FontSize = 10, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-        var rescan = Btn(Loc.T("preferences.rescan_plugins"));
-        rescan.Click += async (_, _) =>
-        {
-            if (_main is null) { rescanStatus.Text = Loc.T("preferences.plugin_scanning_is_unavailable_in"); return; }
-            rescan.IsEnabled = false;
-            rescan.Content = Loc.T("preferences.scanning");
-            int folders = _catalog.ScanPathCount;
-            rescanStatus.Text = Loc.Plural("preferences.searching_folders", folders);
-            try
-            {
-                // An explicit Rescan also retries plugins that failed before.
-                var progress = new Progress<PluginScanProgress>(p => rescanStatus.Text = PluginScan.Describe(p));
-                int? n = await PluginScan.RescanAsync(_main, progress, retryFailed: true);
-                int failed = _catalog.FailedCount;
-                rescanStatus.Text = n is not { } c ? Loc.T("preferences.scanner_worker_not_found")
-                    : Loc.Plural("preferences.found_plugins", c) +
-                      (failed > 0 ? Loc.F("preferences.couldnt_be_loaded_see_plugin", failed) : "");
-            }
-            finally { rescan.IsEnabled = true; rescan.Content = Loc.T("preferences.rescan_plugins"); }
-        };
-
-        var settings = App.Services.GetRequiredService<ISettingsService>();
-        var openOnInsert = SwitchRow(Loc.T("preferences.open_plug_in_window_on"), settings.Current.OpenPluginWindowOnInsert, on =>
-        {
-            settings.Current.OpenPluginWindowOnInsert = on;
-            settings.Save();
-        });
-
-        return Sections(
-            Section(Loc.T("preferences.plug_in_window"), 10, openOnInsert,
-                Caption(Loc.T("preferences.adding_a_plug_in_from"))),
-            Section(Loc.T("preferences.plugin_scan_folders"), 10,
-                well,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { addBtn, removeBtn, restoreBtn } },
-                Caption(Loc.T("preferences.folders_are_searched_for"))),
-            Section(Loc.T("preferences.scan"), 10,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Children = { rescan, rescanStatus } }));
-    }
+    // ---- Plug-ins -> PreferencesWindow.Plugins.cs ------------------------
 
     // ---- Library ----------------------------------------------------------
 

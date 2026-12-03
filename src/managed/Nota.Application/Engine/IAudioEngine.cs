@@ -46,8 +46,12 @@ public interface IAudioEngine : IDisposable
     double SecondsToBeat(double seconds);
     double TempoAt(double beat);
     void SetTimeSignature(int num, int denom);
+    bool SetMeterMarkers(ReadOnlySpan<MeterMarker> markers);
+    MeterMarker[] GetMeterMarkers();
     void SetLoop(bool enabled, double startBeat, double endBeat);
     void SetMetronome(bool enabled);
+    bool SetClickSound(bool strong, string? path);
+    Task<bool> SetClickSoundAsync(bool strong, string? path);
     void Seek(double beat);
     double PositionBeats { get; }
     /// <summary>Display-only rendered-block snapshot. False before rendering or during publication.</summary>
@@ -522,15 +526,15 @@ public interface IAudioEngine : IDisposable
     void SetFreezeState(int trackId, byte[] data);
 
     // Each peaks call also fills outRms (one RMS level per bucket, the waveform's body) when given.
-    int GetClipPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null);
+    int GetClipPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false);
     /// <summary>Peaks over the whole sample (ignores the trimmed region) for the clip editor's Start/End brackets.</summary>
-    int GetClipSourcePeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null);
+    int GetClipSourcePeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false);
     /// <summary>Peaks over the full warped material (ignores the trim window) for the warped-clip Start/End brackets.</summary>
-    int GetClipWarpFullPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null);
+    int GetClipWarpFullPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false);
     /// <summary>Peaks over warped beats [beat0, beat1] of the full material, file order (≤ 8192 points) — the zoomed clip editor's detail.</summary>
-    int GetClipWarpPeaksRange(int trackId, int clipIndex, double beat0, double beat1, float[] outMinMax, int maxPoints, float[]? outRms = null);
+    int GetClipWarpPeaksRange(int trackId, int clipIndex, double beat0, double beat1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false);
     /// <summary>Peaks over source frames [frame0, frame1) of the whole sample (≤ 8192 points) — the zoomed clip editor's detail.</summary>
-    int GetClipSourcePeaksRange(int trackId, int clipIndex, double frame0, double frame1, float[] outMinMax, int maxPoints, float[]? outRms = null);
+    int GetClipSourcePeaksRange(int trackId, int clipIndex, double frame0, double frame1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false);
 
     // --- Instrument tracks, MIDI clips & notes -----------------------------
     int AddInstrumentTrack();
@@ -933,6 +937,8 @@ public interface IAudioEngine : IDisposable
     /// arrays (down = 1); returns how many (#221).</summary>
     int DrainEditorKeys(int[] tokenChars, byte[] down);
     byte[] GetPluginState(int trackId, int deviceIndex);
+    byte[] GetPluginState(int trackId, int deviceIndex, bool includeEditorPreviews)
+        => GetPluginState(trackId, deviceIndex);
     void SetPluginState(int trackId, int deviceIndex, byte[] data);
     /// <summary>Editor preview (specs/046): the plug-in window's last look as JPEG, kept on the device;
     /// set returns false for an unknown device, serial is 0 when there is none.</summary>
@@ -1259,6 +1265,8 @@ public interface IAudioEngine : IDisposable
     long RackDevChainId(int trackId, int deviceIndex, int chain);
     /// <summary>Loads a sample into a chain's Nota Grain (a Grain preset's source); one undo step.</summary>
     bool RackDevChainGrainSetSample(int trackId, int deviceIndex, int chain, string path, int rootNote = 60);
+    /// <summary>A chain Nota Grain's sample id and root note. False if it isn't Nota Grain.</summary>
+    bool RackDevChainGrainInfo(int trackId, int deviceIndex, int chain, out NotaSamplerInfo info);
     bool RackDevChainDeviceCopy(int trackId, int deviceIndex, int chain, int index);
     bool RackDevChainMidiCopy(int trackId, int deviceIndex, int chain, int index);
     int RackDevChainDevicePaste(int trackId, int deviceIndex, int chain, int atIndex);
@@ -1429,6 +1437,10 @@ public interface IAudioEngine : IDisposable
 
     // --- Audio persistence (M7-6b) -----------------------------------------
     bool TryGetAudioClipInfo(int trackId, int clipIndex, out NotaAudioClipInfo info);
+    bool TryGetRetainedAudioTiming(int trackId, int clipIndex, out RetainedAudioTiming timing, out AutomationPoint[] points);
+    bool HasRetainedAudioTiming(int trackId, int clipIndex);
+    int GetRetainedWarpPeaks(int trackId, int clipIndex, double from, double to, float[] peaks, int count, float[] rms);
+    bool RestoreRetainedAudioTiming(int trackId, int clipIndex, RetainedAudioTiming timing, AutomationPoint[] points);
     int AddAudioClipEx(int trackId, string path, double startBeat, double sourceOffsetFrames, long lengthFrames, float gain);
 
     // --- Take lanes (specs/067) --------------------------------------------
@@ -1651,6 +1663,11 @@ public interface IAudioEngine : IDisposable
     /// <summary>Set a lane's points without an undo checkpoint — for real-time updates while
     /// dragging a point (the caller checkpoints once at drag start, commits via the undo path on release).</summary>
     void SetAutomationPointsLive(int trackId, int laneIndex, AutomationPoint[] points);
+    ulong BeginTempoMapping(double beat);
+    bool TryPreviewTempoMapping(ulong handle, double destinationSeconds, out TempoMappingPreview preview);
+    bool FinishTempoMapping(ulong handle, bool commit);
+    double ConvertTempoMapping(ulong handle, double value, bool toBeat);
+    AutomationPoint[] GetTempoMappingPoints(ulong handle);
     void RemoveAutomationLane(int trackId, int laneIndex);
     /// <summary>Master-volume automation (graph-level, not tied to a track).</summary>
     AutomationPoint[] GetMasterVolumeAutomation();

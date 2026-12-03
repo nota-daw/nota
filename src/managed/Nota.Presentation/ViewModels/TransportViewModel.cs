@@ -10,12 +10,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Application.Editing;
 
 namespace Nota.Presentation;
 
 public partial class TransportViewModel(IAudioEngine engine) : ObservableObject
 {
     private readonly IAudioEngine _engine = engine;
+
+    public MeterGrid? ProjectMeterGrid { get; set; }
 
     // A bar is the time signature's numerator in beats, as the metronome counts it (#405).
     private int BeatsPerBar => Math.Max(1, TimeSigNumerator);
@@ -142,9 +145,8 @@ public partial class TransportViewModel(IAudioEngine engine) : ObservableObject
     private string FormatRange(double startBeat, double endBeat) => $"{BarBeat(startBeat)}–{BarBeat(endBeat)}";   // closed: plain numbers
     private string BarBeat(double beat)
     {
-        int bar = (int)(beat / BeatsPerBar) + 1;
-        int b = (int)(beat % BeatsPerBar) + 1;
-        return $"{bar}.{b}";
+        var (bar, pulse) = MusicalPosition(beat);
+        return $"{bar}.{(int)pulse + 1}";
     }
 
     partial void OnRecordOnChanged(bool value)
@@ -302,7 +304,7 @@ public partial class TransportViewModel(IAudioEngine engine) : ObservableObject
         double countIn = _engine.CountInBeats;
         bool wasCounting = IsCountingIn;
         IsCountingIn = countIn > 0;
-        if (IsCountingIn) PositionText = CountInText(countIn);
+        if (IsCountingIn) PositionText = CountInText(countIn, beats);
         else UpdatePositionText(beats);
         if (IsCountingIn != wasCounting) PositionUnitText = IsCountingIn ? Loc.T("transport.count_in") : ShowTimeDisplay ? Loc.T("transport.time") : Loc.T("transport.bars");
         IsPlaying = _engine.IsPlaying || IsCountingIn;   // the Play button lights from the first click
@@ -338,14 +340,24 @@ public partial class TransportViewModel(IAudioEngine engine) : ObservableObject
     }
 
     /// <summary>The count-in as negative bars counting up to the start: −2.1 … −2.4, −1.1 … −1.4.</summary>
-    private string CountInText(double remainingBeats)
+    private string CountInText(double remainingBeats, double destination)
     {
-        int bpb = Math.Max(1, TimeSigNumerator);
+        int bpb = ProjectMeterGrid?.AtBeat(destination).Marker.Numerator ?? BeatsPerBar;
         int left = (int)Math.Ceiling(remainingBeats - 1e-6);   // beats left, the sounding one included
         if (left < 1) left = 1;
         int bar = (left + bpb - 1) / bpb;
         int beat = bpb - (left - 1) % bpb;
         return $"\u2212{bar}.{beat}";
+    }
+
+    private (int Bar, double Pulse) MusicalPosition(double beats)
+    {
+        if (ProjectMeterGrid is not { } grid)
+            return ((int)(beats / BeatsPerBar) + 1, beats % BeatsPerBar);
+        var region = grid.AtBeat(beats);
+        int bar = grid.BarAtBeat(beats);
+        double pulse = Math.Max(0, beats - grid.BeatAtBar(bar)) / region.BeatLength;
+        return (bar + 1, pulse);
     }
 
     private void UpdatePositionText(double beats)
@@ -360,10 +372,9 @@ public partial class TransportViewModel(IAudioEngine engine) : ObservableObject
         }
         else
         {
-            int bar = (int)(beats / BeatsPerBar) + 1;
-            int beatInBar = (int)(beats % BeatsPerBar) + 1;
-            int ticks = (int)((beats - Math.Floor(beats)) * 100);
-            PositionText = $"{bar}.{beatInBar}.{ticks:00}";
+            var (bar, pulse) = MusicalPosition(beats);
+            int ticks = (int)((pulse - Math.Floor(pulse)) * 100);
+            PositionText = $"{bar}.{(int)pulse + 1}.{ticks:00}";
         }
     }
 }

@@ -280,10 +280,15 @@ public partial class MainWindow : Window
         ApplyBpmEditable();
 
         // Time signature: numerator drags 1–16; denominator snaps to a power of two.
-        var tsNum = new DragNumber(vm.Transport.TimeSigNumerator, 1, 16, 0.5, "0", fontSize: NotaType.Readout);
-        tsNum.ValueChanged += v => vm.Transport.TimeSigNumerator = (int)Math.Round(v);
+        var tsNum = new DragNumber(vm.Transport.TimeSigNumerator, 1, 32, 0.5, "0", fontSize: NotaType.Readout);
+        tsNum.ValueChanged += v =>
+        {
+            int n = Math.Min(16, (int)Math.Round(v));
+            tsNum.Value = n;
+            vm.Transport.TimeSigNumerator = n;
+        };
         TimeSigNumHost.Children.Add(tsNum);
-        var tsDen = new DragNumber(vm.Transport.TimeSigDenominator, 1, 16, 0.5, "0", fontSize: NotaType.Readout);
+        var tsDen = new DragNumber(vm.Transport.TimeSigDenominator, 1, 32, 0.5, "0", fontSize: NotaType.Readout);
         tsDen.ValueChanged += v =>
         {
             int d = NearestPow2(v);
@@ -291,6 +296,28 @@ public partial class MainWindow : Window
             vm.Transport.TimeSigDenominator = d;
         };
         TimeSigDenHost.Children.Add(tsDen);
+
+        void ShowActiveMeter()
+        {
+            var active = Timeline.ProjectMeterGrid?.AtBeat(Timeline.PlayheadBeats).Marker;
+            bool editable = !active.HasValue;
+            if (tsNum.IsEnabled != editable)
+            {
+                tsNum.IsEnabled = tsDen.IsEnabled = editable;
+                ToolTip.SetTip(TimeSigCell, editable ? Loc.T("main.set_the_time_signature_drag")
+                    : Loc.T("arrangement.meter.transport_owned"));
+            }
+            int numerator = active?.Numerator ?? vm.Transport.TimeSigNumerator;
+            int denominator = active?.Denominator ?? vm.Transport.TimeSigDenominator;
+            if (tsNum.Value != numerator) tsNum.Value = numerator;
+            if (tsDen.Value != denominator) tsDen.Value = denominator;
+        }
+        vm.Transport.ProjectMeterGrid = Timeline.ProjectMeterGrid;
+        Timeline.MeterGridChanged += () =>
+        {
+            vm.Transport.ProjectMeterGrid = Timeline.ProjectMeterGrid;
+            ShowActiveMeter();
+        };
 
         vm.Transport.PropertyChanged += (_, e) =>
         {
@@ -307,11 +334,11 @@ public partial class MainWindow : Window
                 masterVol.Value = vm.Transport.MasterVolume;
             else if (e.PropertyName == nameof(vm.Transport.TimeSigNumerator))
             {
-                tsNum.Value = vm.Transport.TimeSigNumerator;
+                ShowActiveMeter();
                 ApplyMeter(vm.Transport.TimeSigNumerator);   // bar lines and bar numbers follow (#405)
             }
             else if (e.PropertyName == nameof(vm.Transport.TimeSigDenominator))
-            { tsDen.Value = vm.Transport.TimeSigDenominator; Timeline.TimeSignatureDenominator = vm.Transport.TimeSigDenominator; Timeline.Refresh(); }
+            { ShowActiveMeter(); Timeline.TimeSignatureDenominator = vm.Transport.TimeSigDenominator; Timeline.Refresh(); }
             else if (e.PropertyName == nameof(vm.Transport.KeyCode)) ShowProjectKey();
             // Every ruler reads in the read-out's unit, bars or time (#275).
             else if (e.PropertyName == nameof(vm.Transport.ShowTimeDisplay)) RulerDisplay.Set(vm.Transport.ShowTimeDisplay);
@@ -337,6 +364,7 @@ public partial class MainWindow : Window
                 && _detailWindow is not { IsVisible: true, WindowState: not WindowState.Minimized }) return;
             LearnOverlay.Refresh();  // keep highlights over rebuilt cards while armed
             Timeline.SetPlayhead(beats, preserveDisplay: _playheadFrameOwner is not null);
+            if (Timeline.ProjectMeterGrid is not null) ShowActiveMeter();
             _masterMeter?.Push(vm.Engine.MasterMeter());
             Timeline.UpdateMeters();                                   // per-track headers (M6-2)
             Timeline.RefreshAutomationLive();                          // show writes live (M9-C)
@@ -396,7 +424,7 @@ public partial class MainWindow : Window
         {
             _recordPreview.Update(vm.Engine);
             Timeline.Refresh(rebuildHeaders: false);
-            ReloadEditorNotes();
+            ReloadEditorNotes(recordingRefresh: true);
         };
         // The take ended: drop the preview and redraw once so no growing note lingers.
         vm.PlayheadUpdated += _ =>
@@ -404,7 +432,7 @@ public partial class MainWindow : Window
             if (!_recordPreview.Active || vm.Engine.IsRecording) return;
             _recordPreview.Clear();
             Timeline.Refresh(rebuildHeaders: false);
-            ReloadEditorNotes();
+            ReloadEditorNotes(recordingRefresh: true);
         };
         // Hit Record with nothing armed → auto-arm the selected/last track (M-fix).
         vm.Transport.RecordArmTarget = () => Timeline.RecordArmTarget();
@@ -426,6 +454,12 @@ public partial class MainWindow : Window
         // Arrangement view options (View menu) persist the same way.
         Timeline.ClipLabels = (ClipLabelMode)Math.Clamp(vm.Settings.Current.ArrangementClipLabels, 0, 2);
         Timeline.ShowSections = vm.Settings.Current.ArrangementShowSections;
+        Timeline.ShowMeterTrack = vm.Settings.Current.ArrangementShowMeterTrack;
+        MeterTrackToggle.IsChecked = Timeline.ShowMeterTrack;
+        Timeline.MeterGridChanged += () =>
+        {
+            if (_editorRoll is { IsSessionSlot: false } roll) roll.ProjectMeterGrid = Timeline.ProjectMeterGrid;
+        };
         // The piano roll's note audition (speaker chip) persists too.
         PianoRollView.AuditionEnabled = vm.Settings.Current.PianoRollAudition;
         PianoRollView.AuditionToggled -= OnAuditionToggled;
@@ -439,6 +473,8 @@ public partial class MainWindow : Window
         // The piano roll's key labels (every note, not just C) persist the same way.
         PianoRollView.SetLabelAllNotes(vm.Settings.Current.PianoRollLabelAllNotes);
         vm.Settings.Changed += () => PianoRollView.SetLabelAllNotes(vm.Settings.Current.PianoRollLabelAllNotes);
+        _ = vm.Engine.SetClickSoundAsync(false, vm.Settings.Current.MetronomeSounds.Normal);
+        _ = vm.Engine.SetClickSoundAsync(true, vm.Settings.Current.MetronomeSounds.Strong);
         vm.Transport.CountInBars = Math.Clamp(vm.Settings.Current.CountInBars, 0, 4);
         vm.Transport.LoopRecordReplace = vm.Settings.Current.LoopRecordReplace;
         SetArmOnSelect(vm.Settings.Current.ArmOnSelect);
@@ -866,28 +902,10 @@ public partial class MainWindow : Window
         KeyLabel.BindResource(TextBlock.ForegroundProperty, k is null ? "Brush.TextTertiary" : "Brush.TextPrimary");
     }
 
-    private static readonly (int Bars, string Label)[] CountInSteps =
-        [(0, "No count-in"), (1, "Count-in: 1 bar"), (2, "Count-in: 2 bars"), (4, "Count-in: 4 bars")];
-
-    // Right-click on the metronome: how many bars of clicks precede Play / Record from stop.
-    // The count-in sounds whether or not the metronome itself is on.
     private void OnMetronomeContext(object? sender, ContextRequestedEventArgs e)
     {
         e.Handled = true;
-        if (_vm is not { } vm) return;
-        var f = new MenuFlyout();
-        foreach (var (bars, label) in CountInSteps)
-        {
-            var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = vm.Transport.CountInBars == bars };
-            mi.Click += (_, _) =>
-            {
-                vm.Transport.CountInBars = bars;
-                vm.Settings.Current.CountInBars = bars;
-                vm.Settings.Save();
-            };
-            f.Items.Add(mi);
-        }
-        f.ShowAt(MetronomeBtn);
+        ShowMetronomeEditor();
     }
 
     // The transport meter shows DSP load (what predicts dropouts); its tooltip adds the whole
@@ -1139,6 +1157,9 @@ public partial class MainWindow : Window
     // The Automation button only shows/edits the lanes: there are no record modes.
     // Recording is contextual — with the transport record engaged, moving a control
     // writes its lane (a mouse gesture stops on release, a hardware control latches).
+    private void OnToggleMeterTrackButton(object? sender, RoutedEventArgs e) =>
+        _commands.Run("view.toggleMeterTrack");
+
     private void OnToggleAutomation(object? sender, RoutedEventArgs e)
         => Timeline.AutomationMode = AutomationToggle.IsChecked == true;
 

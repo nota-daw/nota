@@ -205,10 +205,13 @@ JUCE-free.
 ```bash
 git clone https://github.com/nota-daw/nota.git
 cd nota
-scripts/build.sh            # Build on macOS.
-scripts/build-linux.sh      # Build on Linux (on NixOS: `nix develop` first).
-scripts/build-win.ps1       # Build on Windows.
-dotnet run --project src/managed/Nota.App
+# macOS or Linux (on NixOS, run `nix develop` first)
+./scripts/build.sh
+./scripts/run.sh
+
+# Windows (Developer PowerShell for VS 2022)
+pwsh scripts/build-win.ps1
+pwsh scripts/run.ps1
 ```
 
 - [`BUILD.md`](BUILD.md) — prerequisites per platform, manual builds, packaging installers

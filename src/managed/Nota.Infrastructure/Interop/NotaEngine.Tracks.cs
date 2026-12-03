@@ -874,54 +874,58 @@ public sealed partial class NotaEngine
     }
 
     /// <summary>Fetches waveform peaks (min,max pairs) for a clip. Returns the number of buckets written.</summary>
-    public int GetClipPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null)
+    public int GetClipPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     {
         ThrowIfDisposed();
-        return outRms is null
+        return outRms is null && !useOverview
             ? NativeMethods.ClipGetPeaks(_handle, trackId, clipIndex, outMinMax, maxPoints)
-            : Levels(NativeMethods.ClipLevelsPlayed, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms);
+            : Levels(NativeMethods.ClipLevelsPlayed, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms, useOverview);
     }
 
     /// <summary>Fetches peaks over the whole sample (ignores the clip's trimmed region) for the clip editor.</summary>
-    public int GetClipSourcePeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null)
+    public int GetClipSourcePeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     {
         ThrowIfDisposed();
-        return outRms is null
+        return outRms is null && !useOverview
             ? NativeMethods.ClipGetSourcePeaks(_handle, trackId, clipIndex, outMinMax, maxPoints)
-            : Levels(NativeMethods.ClipLevelsSource, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms);
+            : Levels(NativeMethods.ClipLevelsSource, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms, useOverview);
     }
 
     /// <summary>Fetches peaks over the full warped material (ignores the trim window) for the clip editor.</summary>
-    public int GetClipWarpFullPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null)
+    public int GetClipWarpFullPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     {
         ThrowIfDisposed();
-        return outRms is null
+        return outRms is null && !useOverview
             ? NativeMethods.ClipGetWarpFullPeaks(_handle, trackId, clipIndex, outMinMax, maxPoints)
-            : Levels(NativeMethods.ClipLevelsWarpFull, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms);
+            : Levels(NativeMethods.ClipLevelsWarpFull, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms, useOverview);
     }
 
     /// <summary>Peaks over warped beats [beat0, beat1] of the full material (zoomed clip editor).</summary>
-    public int GetClipWarpPeaksRange(int trackId, int clipIndex, double beat0, double beat1, float[] outMinMax, int maxPoints, float[]? outRms = null)
+    public int GetClipWarpPeaksRange(int trackId, int clipIndex, double beat0, double beat1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     {
         ThrowIfDisposed();
-        return outRms is null
+        return outRms is null && !useOverview
             ? NativeMethods.ClipGetWarpPeaksRange(_handle, trackId, clipIndex, beat0, beat1, outMinMax, maxPoints)
-            : Levels(NativeMethods.ClipLevelsWarpRange, trackId, clipIndex, beat0, beat1, outMinMax, maxPoints, outRms);
+            : Levels(NativeMethods.ClipLevelsWarpRange, trackId, clipIndex, beat0, beat1, outMinMax, maxPoints, outRms, useOverview);
     }
 
     /// <summary>Peaks over source frames [frame0, frame1) of the whole sample (zoomed clip editor).</summary>
-    public int GetClipSourcePeaksRange(int trackId, int clipIndex, double frame0, double frame1, float[] outMinMax, int maxPoints, float[]? outRms = null)
+    public int GetClipSourcePeaksRange(int trackId, int clipIndex, double frame0, double frame1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     {
         ThrowIfDisposed();
-        return outRms is null
+        return outRms is null && !useOverview
             ? NativeMethods.ClipGetSourcePeaksRange(_handle, trackId, clipIndex, frame0, frame1, outMinMax, maxPoints)
-            : Levels(NativeMethods.ClipLevelsSourceRange, trackId, clipIndex, frame0, frame1, outMinMax, maxPoints, outRms);
+            : Levels(NativeMethods.ClipLevelsSourceRange, trackId, clipIndex, frame0, frame1, outMinMax, maxPoints, outRms, useOverview);
     }
 
     // Both buffers must hold maxPoints buckets; the native side writes past neither.
-    private int Levels(int view, int trackId, int clipIndex, double a, double b, float[] outMinMax, int maxPoints, float[] outRms)
-        => NativeMethods.ClipGetLevels(_handle, trackId, clipIndex, view, a, b, outMinMax, outRms,
-                                       System.Math.Min(maxPoints, System.Math.Min(outMinMax.Length / 2, outRms.Length)));
+    private int Levels(int view, int trackId, int clipIndex, double a, double b, float[] outMinMax, int maxPoints, float[]? outRms, bool useOverview)
+    {
+        int capacity = Math.Min(maxPoints, outMinMax.Length / 2);
+        if (outRms is not null) capacity = Math.Min(capacity, outRms.Length);
+        if (useOverview) view |= NativeMethods.ClipLevelsOverview;
+        return NativeMethods.ClipGetLevels(_handle, trackId, clipIndex, view, a, b, outMinMax, outRms, capacity);
+    }
 
     // --- Instrument tracks, MIDI clips & notes -----------------------------
 
@@ -1019,26 +1023,29 @@ public sealed partial class NotaEngine
     // Source names of loaded samples (the native buffer keeps only the audio).
     private readonly Dictionary<long, string> _sampleNames = new();
 
-    private void RememberSampleName(long sampleId, string path)
+    private void RememberSampleName(long sampleId, string path, bool keepBundleCopy = false)
     {
         if (sampleId == 0) return;
         lock (_sampleNames) _sampleNames[sampleId] = System.IO.Path.GetFileNameWithoutExtension(path);
-        RememberSampleSource(sampleId, path);
+        RememberSampleSource(sampleId, path, keepBundleCopy);
     }
 
     // Where each loaded sample came from on disk (spec 092, #581): Locate finds the file a
-    // clip was made from, and the project keeps the path across a reload. A project's own
-    // copy (…/X.nota/samples/…) isn't a source: loading a project restores the real one.
+    // clip was made from, and the project keeps the path across a reload. Grain also needs
+    // a usable reference to the bundle copy when a preset is saved after reopening a project.
     private readonly Dictionary<long, string> _sampleSources = new();
 
-    private void RememberSampleSource(long sampleId, string path)
+    private void RememberSampleSource(long sampleId, string path, bool keepBundleCopy = false)
     {
-        if (sampleId == 0 || string.IsNullOrEmpty(path) || IsBundleCopy(path)) return;
+        if (sampleId == 0 || string.IsNullOrEmpty(path)) return;
         string full;
         try { full = System.IO.Path.GetFullPath(path); } catch { return; }
-        // Freezes, stems and other renders are written to the temp folder and loaded from
-        // there: a scratch file, not a source anyone should be led back to.
-        if (Nota.Application.Browser.SampleFolderRules.IsSameOrInside(full, System.IO.Path.GetTempPath())) return;
+        if (IsBundleCopy(full))
+        {
+            if (!keepBundleCopy) return;
+        }
+        else if (Nota.Application.Browser.SampleFolderRules.IsSameOrInside(full, System.IO.Path.GetTempPath()))
+            return;   // Scratch files from freezes, stems and other renders are transient.
         lock (_sampleSources) _sampleSources[sampleId] = full;
     }
 
@@ -1140,6 +1147,32 @@ public sealed partial class NotaEngine
     // --- Audio persistence (M7-6b) -----------------------------------------
 
     /// <summary>Full geometry of an audio clip. False if the clip at that index isn't audio.</summary>
+    public bool HasRetainedAudioTiming(int trackId, int clipIndex)
+    { ThrowIfDisposed(); return NativeMethods.GetRetainedAudioTiming(_handle, trackId, clipIndex, out _, null, 0) >= 0; }
+
+    public int GetRetainedWarpPeaks(int trackId, int clipIndex, double from, double to, float[] peaks, int count, float[] rms)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.RetainedWarpPeaks(_handle, trackId, clipIndex, from, to, peaks,
+            Math.Min(count, Math.Min(peaks.Length / 2, rms.Length)), rms);
+    }
+
+    public bool TryGetRetainedAudioTiming(int trackId, int clipIndex, out RetainedAudioTiming timing, out AutomationPoint[] points)
+    {
+        ThrowIfDisposed();
+        int count = NativeMethods.GetRetainedAudioTiming(_handle, trackId, clipIndex, out timing, null, 0);
+        points = count > 0 ? new AutomationPoint[count] : Array.Empty<AutomationPoint>();
+        return count >= 0 && (count == 0 ||
+            NativeMethods.GetRetainedAudioTiming(_handle, trackId, clipIndex, out timing, points, count) == count);
+    }
+
+    public bool RestoreRetainedAudioTiming(int trackId, int clipIndex, RetainedAudioTiming timing, AutomationPoint[] points)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.RestoreRetainedAudioTiming(_handle, trackId, clipIndex, in timing, points, points.Length)
+            == NativeMethods.NotaResult.Ok;
+    }
+
     public bool TryGetAudioClipInfo(int trackId, int clipIndex, out NotaAudioClipInfo info)
     { ThrowIfDisposed(); return NativeMethods.GetAudioClipInfo(_handle, trackId, clipIndex, out info) != 0; }
 
@@ -1403,7 +1436,12 @@ public sealed partial class NotaEngine
     { ThrowIfDisposed(); return NativeMethods.InstrumentSetStateUndoable(_handle, trackId, data, data.Length) != 0; }
 
     public bool SetTrackGrainSample(int trackId, string path, int rootNote = 60)
-    { ThrowIfDisposed(); return NativeMethods.SetTrackGrainSample(_handle, trackId, path, rootNote) != 0; }
+    {
+        ThrowIfDisposed();
+        bool ok = NativeMethods.SetTrackGrainSample(_handle, trackId, path, rootNote) != 0;
+        if (ok && TryGetGrainInfo(trackId, out var info)) RememberSampleName(info.SampleId, path, keepBundleCopy: true);
+        return ok;
+    }
 
     public bool SetTrackGrainRoot(int trackId, int rootNote)
     { ThrowIfDisposed(); return NativeMethods.SetTrackGrainRoot(_handle, trackId, rootNote) != 0; }
