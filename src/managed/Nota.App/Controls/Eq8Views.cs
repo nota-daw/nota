@@ -272,6 +272,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
 
     private int HitLabel(Point p)
     {
+        if (!LabelsOn) return -1;
         for (int b = 0; b < Eq8.Bands; b++) if (_labelBox[b].Contains(p)) return b;
         return -1;
     }
@@ -721,7 +722,9 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             int solo = SoloIdx;
             // Band cascades & stereo/mid/side curves
             double sc = ScaleK;
-            bool adapt = AdaptiveQOn, linBrick = PhaseOf() == 2;
+            int phase = PhaseOf();
+            bool adapt = AdaptiveQOn, linBrick = phase == 2;
+            double evalSr = phase == 1 ? sr * 2.0 : sr;
             int linQual = LinQuality;
             const int maxSec = EqMath.MaxSections;
             var secs = new EqMath.Bq[Eq8.Bands * maxSec];
@@ -734,7 +737,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             {
                 int ty = BandType(b), sl = Slope(b);
                 tyB[b] = ty; slB[b] = sl;
-                nSec[b] = Eq8.Cascade(secs.AsSpan(b * maxSec, maxSec), ty, sl, sr, P(b, Eq8.FreqF), P(b, Eq8.GainF) * sc, P(b, Eq8.QF), adapt);
+                nSec[b] = Eq8.Cascade(secs.AsSpan(b * maxSec, maxSec), ty, sl, evalSr, P(b, Eq8.FreqF), P(b, Eq8.GainF) * sc, P(b, Eq8.QF), adapt);
                 ch[b] = Chan(b);
                 if (solo >= 0 ? b == solo : BandOn(b))
                 {
@@ -771,7 +774,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             {
                 for (int i = 0; i < Pts; i++)
                 {
-                    double n = i / (double)(Pts - 1), x = n * w, fPt = Eq8.NToFreq(n), wv = 2 * Math.PI * fPt / sr;
+                    double n = i / (double)(Pts - 1), x = n * w, fPt = Eq8.NToFreq(n), wv = 2 * Math.PI * fPt / evalSr;
                     double st = 0, mid = 0, side = 0, left = 0, right = 0;
                     for (int b = 0; b < Eq8.Bands; b++)
                     {
@@ -869,6 +872,8 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             FilterAxis.DbMarks(ctx, plotRect, Y, default, gridDb);
             if (LabelsOn)
                 EqGraphOverlay.DrawBandLabels(ctx, w, h, NodeD, Reserved, selBand, _labelBox, BandOn, NodeAt, Label);
+            else
+                Array.Clear(_labelBox);
             if (_hoverPos is { } hov && hov.X >= 0 && hov.X <= w && hov.Y >= 0 && hov.Y <= fullH)
             {
                 bool inPlot = hov.Y <= h;

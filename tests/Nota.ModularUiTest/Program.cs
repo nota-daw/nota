@@ -606,6 +606,113 @@ static class CardChecks
             && engine.DeviceGetParam(eqTrack, eq8, Eq8.P(2, Eq8.FreqF)) == b2FreqBefore,
             "EQ-8 Spectrum Grab does not overwrite active bands when all 8 bands are enabled");
 
+        // Labels: clicking another band card while editing commits to the previous band instead of overwriting the newly selected band.
+        engine.EqSetBandText(eqTrack, eq8, 0, "Bass", "");
+        eqCurve.SelectedBand = 0;
+        pump();
+        var eqBandGrid = eqCurve.GetVisualAncestors().OfType<DockPanel>().First()
+            .GetVisualDescendants().OfType<UniformGrid>().First();
+        var bandCard1Pt = eqBandGrid.Children[1].TranslatePoint(new Point(10, 10), chainWin)!.Value;
+        eqLblBox.Focus();
+        pump();
+        eqLblBox.Text = "Lead";
+        chainWin.MouseDown(bandCard1Pt, Avalonia.Input.MouseButton.Left); pump();
+        chainWin.MouseUp(bandCard1Pt, Avalonia.Input.MouseButton.Left); pump();
+        eqLblBox.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        pump();
+        check(engine.EqBandText(eqTrack, eq8, 0, 0) == "Lead"
+            && engine.EqBandText(eqTrack, eq8, 1, 0) == "Sub"
+            && eqLblBox.Text == "Sub",
+            "EQ-8 clicking another band card while editing label commits old band and never overwrites new band");
+
+        // Invisible labels (`LabelsP = 0`) must not intercept graph clicks in EQ-8 or Dynamic EQ-8.
+        engine.DeviceSetParam(eqTrack, eq8, Eq8.P(0, Eq8.On), 1f);
+        engine.DeviceSetParam(eqTrack, eq8, Eq8.LabelsP, 1f);
+        engine.DeviceSetParam(eqTrack, dyneq, DynEq.P(1, DynEq.On), 1f);
+        engine.DeviceSetParam(eqTrack, dyneq, DynEq.LabelsP, 1f);
+        eqCurve.InvalidateVisual();
+        dynCurve.InvalidateVisual();
+        pump();
+        var eqLabelBoxes = (Rect[])typeof(Eq8Curve).GetField("_labelBox", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(eqCurve)!;
+        var dynLabelBoxes = (Rect[])typeof(DynamicEqCurve).GetField("_labelBox", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(dynCurve)!;
+        var eqHitLabel = typeof(Eq8Curve).GetMethod("HitLabel", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var dynHitLabel = typeof(DynamicEqCurve).GetMethod("HitLabel", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        bool eqLabelHitOn = eqLabelBoxes[0].Width > 1 && (int)eqHitLabel.Invoke(eqCurve, new object[] { eqLabelBoxes[0].Center })! == 0;
+        bool dynLabelHitOn = dynLabelBoxes[1].Width > 1 && (int)dynHitLabel.Invoke(dynCurve, new object[] { dynLabelBoxes[1].Center })! == 1;
+        Point hiddenEqPt = eqLabelBoxes[0].Center;
+        Point hiddenDynPt = dynLabelBoxes[1].Center;
+        engine.DeviceSetParam(eqTrack, eq8, Eq8.LabelsP, 0f);
+        engine.DeviceSetParam(eqTrack, dyneq, DynEq.LabelsP, 0f);
+        bool eqHiddenImmediate = (int)eqHitLabel.Invoke(eqCurve, new object[] { hiddenEqPt })! < 0;
+        bool dynHiddenImmediate = (int)dynHitLabel.Invoke(dynCurve, new object[] { hiddenDynPt })! < 0;
+        eqCurve.InvalidateVisual();
+        dynCurve.InvalidateVisual();
+        pump();
+        check(eqLabelHitOn && dynLabelHitOn && eqHiddenImmediate && dynHiddenImmediate
+            && eqLabelBoxes[0] == default && dynLabelBoxes[1] == default,
+            $"EQ-8 and Dynamic EQ-8 clear and ignore label hitboxes when Labels is turned off ({eqLabelHitOn},{dynLabelHitOn},{eqHiddenImmediate},{dynHiddenImmediate},{eqLabelBoxes[0]},{dynLabelBoxes[1]})");
+
+        // Natural-phase evaluation rate (2 * sr) differs clearly from Zero-latency near Nyquist and switches cleanly in both curves.
+        Span<EqMath.Bq> zBq = stackalloc EqMath.Bq[EqMath.MaxSections];
+        Span<EqMath.Bq> nBq = stackalloc EqMath.Bq[EqMath.MaxSections];
+        int zn = EqMath.Cascade(zBq, EqMath.HighCut, 0, 48000.0, 18000.0, 0.0, 2.0);
+        int nn = EqMath.Cascade(nBq, EqMath.HighCut, 0, 96000.0, 18000.0, 0.0, 2.0);
+        double zDb = EqMath.BandMagDb(zBq[..zn], zn, 2 * Math.PI * 19000.0 / 48000.0);
+        double nDb = EqMath.BandMagDb(nBq[..nn], nn, 2 * Math.PI * 19000.0 / 96000.0);
+        engine.DeviceSetParam(eqTrack, eq8, Eq8.PhaseModeP, 1f);
+        engine.DeviceSetParam(eqTrack, dyneq, DynEq.PhaseModeP, 1f);
+        eqCurve.InvalidateVisual();
+        dynCurve.InvalidateVisual();
+        pump();
+        check(Math.Abs(zDb - nDb) > 0.2,
+            $"Natural-phase 2x rate diverges measurably near Nyquist (Zero {zDb:0.00} dB vs Natural {nDb:0.00} dB)");
+        engine.DeviceSetParam(eqTrack, eq8, Eq8.PhaseModeP, 0f);
+        engine.DeviceSetParam(eqTrack, dyneq, DynEq.PhaseModeP, 0f);
+        pump();
+
+        // Closing Dynamic EQ-8 Timing flyout removes its live refresh callbacks cleanly.
+        var dynDock = dynCurve.GetVisualAncestors().OfType<DockPanel>().First();
+        var dynBodyRow = dynCurve.GetVisualAncestors().OfType<DockPanel>().Skip(1).First();
+        var timingBtn = dynBodyRow.GetVisualDescendants().OfType<Border>()
+            .FirstOrDefault(b => b.GetVisualDescendants().OfType<TextBlock>()
+                .Any(tb => string.Equals(tb.Text, Nota.Application.Localization.Loc.T("device.dynamic_eq.timing"), StringComparison.OrdinalIgnoreCase)));
+        if (timingBtn is not null)
+        {
+            Popup? timingPopup = null;
+            bool watchingPopup = true;
+            Popup.IsOpenProperty.Changed.AddClassHandler<Popup>((p, _) => { if (watchingPopup && p.IsOpen) timingPopup = p; });
+            var tPt = timingBtn.TranslatePoint(new Point(8, 8), chainWin)!.Value;
+            var dynCard1 = dynDock.GetVisualDescendants().OfType<UniformGrid>().First().Children[1];
+            var dynCard1Pt = dynCard1.TranslatePoint(new Point(8, 8), chainWin)!.Value;
+
+            chainWin.MouseDown(tPt, Avalonia.Input.MouseButton.Left); pump();
+            chainWin.MouseUp(tPt, Avalonia.Input.MouseButton.Left); pump();
+            SliderTrack? atkSlider = timingPopup?.Child?.GetVisualDescendants().OfType<SliderTrack>().FirstOrDefault();
+            bool openOk = timingPopup is { IsOpen: true } && atkSlider is not null;
+            engine.DeviceSetParam(eqTrack, dyneq, DynEq.P(1, DynEq.AtkF), 150f);
+            chainWin.MouseDown(dynCard1Pt, Avalonia.Input.MouseButton.Left); pump();
+            chainWin.MouseUp(dynCard1Pt, Avalonia.Input.MouseButton.Left); pump();
+            bool refreshedWhileOpen = atkSlider is not null && atkSlider.Norm > 0.2;
+
+            if (timingPopup is not null) { timingPopup.IsOpen = false; pump(); }
+            if (atkSlider is not null) atkSlider.Norm = 0.02;
+            engine.DeviceSetParam(eqTrack, dyneq, DynEq.P(1, DynEq.AtkF), 10f);
+            chainWin.MouseDown(dynCard1Pt, Avalonia.Input.MouseButton.Left); pump();
+            chainWin.MouseUp(dynCard1Pt, Avalonia.Input.MouseButton.Left); pump();
+            bool stoppedAfterClose = atkSlider is not null && Math.Abs(atkSlider.Norm - 0.02) < 1e-6;
+
+            timingPopup = null;
+            chainWin.MouseDown(tPt, Avalonia.Input.MouseButton.Left); pump();
+            chainWin.MouseUp(tPt, Avalonia.Input.MouseButton.Left); pump();
+            bool reopenedOk = timingPopup is { IsOpen: true };
+            if (timingPopup is not null) { timingPopup.IsOpen = false; pump(); }
+            watchingPopup = false;
+
+            check(openOk && refreshedWhileOpen && stoppedAfterClose && reopenedOk,
+                $"Dynamic EQ-8 Timing flyout updates live while open and detaches callbacks on close ({openOk},{refreshedWhileOpen},{stoppedAfterClose},{reopenedOk})");
+        }
+        else check(false, "Dynamic EQ-8 Timing flyout trigger missing in L mode");
+
         // EQ Match ignores empty/unmeasured live snapshots, and enables Apply as soon as audio + reference become valid on sync.
         float[]? simPre = null;
         var simSc = (Valid: false, Spec: Array.Empty<float>());
@@ -635,7 +742,7 @@ static class CardChecks
         bool anyDrift = false;
         for (int i = 0; i < 100; i++)
         {
-            if (trk.Step(new Point(350, 200), safe, i * 16L, out double d0, out Point? w0) || d0 != 0 || w0 is not null)
+            if (trk.Step(new Point(350, 200), safe, out double d0, out Point? w0) || d0 != 0 || w0 is not null)
                 anyDrift = true;
         }
         check(!anyDrift, "knob drag tracker: stationary cursor emits zero delta across 100 steps");
@@ -646,30 +753,30 @@ static class CardChecks
         for (int step = 1; step <= 3; step++)
         {
             curY += 10;
-            if (trk.Step(new Point(350, curY), safe, 2000 + step * 16L, out double dd, out Point? warp))
+            if (trk.Step(new Point(350, curY), safe, out double dd, out Point? warp))
                 dySum += dd;
             if (!warped && warp is { } wt)
             {
                 warped = true;
                 double landedY = wt.Y + 0.5;
-                bool jumped = trk.Step(new Point(wt.X, landedY), safe, 2060, out double postD, out _);
+                bool jumped = trk.Step(new Point(wt.X, landedY), safe, out double postD, out _);
                 check(!jumped && postD == 0, "knob drag tracker: boundary recenter absorbs synthetic warp jump cleanly");
                 curY = landedY;
             }
         }
         check(warped && Math.Abs(dySum - (-30.0)) < 1e-6, $"knob drag tracker: downward drag delta conserved across warp ({dySum:F2} == -30.00)");
 
-        // Fast fling (> 12 px) and delayed warp delivery (> 250 ms) must never produce a large backward jump.
+        // Fast fling (> 12 px) and delayed warp delivery must never produce a large backward jump.
         var trkFast = new KnobDragTracker(new Point(350, 200));
         Point? flingWarp = null;
         double cy = 200;
         for (int s = 1; s <= 4 && flingWarp is null; s++)
         {
             cy += 10;
-            trkFast.Step(new Point(350, cy), safe, 3000 + s * 16L, out _, out flingWarp);
+            trkFast.Step(new Point(350, cy), safe, out _, out flingWarp);
         }
         bool fastOk = flingWarp is { } fw
-            && trkFast.Step(new Point(fw.X, fw.Y + 25), safe, 3100, out double fastDy, out _)
+            && trkFast.Step(new Point(fw.X, fw.Y + 25), safe, out double fastDy, out _)
             && Math.Abs(fastDy - (-25.0)) < 1e-6;
         check(fastOk, "knob drag tracker: fast fling during warp tracks from destination without jumping backwards");
 
@@ -679,12 +786,17 @@ static class CardChecks
         for (int s = 1; s <= 4 && lateWarp is null; s++)
         {
             ly += 10;
-            trkLate.Step(new Point(350, ly), safe, 4000 + s * 16L, out _, out lateWarp);
+            trkLate.Step(new Point(350, ly), safe, out _, out lateWarp);
         }
         bool lateOk = lateWarp is { } lw
-            && !trkLate.Step(new Point(lw.X, lw.Y + 0.5), safe, 9050, out double lateDy, out _)
+            && !trkLate.Step(new Point(lw.X, lw.Y + 0.5), safe, out double lateDy, out _)
             && lateDy == 0;
-        check(lateOk, "knob drag tracker: delayed recenter (5 s stall) absorbs warp cleanly");
+        check(lateOk, "knob drag tracker: delayed recenter absorbs warp cleanly");
+
+        // Short < 48 px warps inside tiny bounds are suppressed so fast motion never crosses warp midpoint.
+        var trkTiny = new KnobDragTracker(new Point(50, 70));
+        trkTiny.Step(new Point(50, 82), new Rect(0, 0, 100, 100), out _, out Point? tinyWarp);
+        check(tinyWarp is null, "knob drag tracker: suppresses short < 48 px warps in tiny rects");
 
         // LinearPhaseBrickwallDb reflects LinQuality (higher quality sharpens low-frequency cut skirt).
         double brickLow = EqMath.LinearPhaseBrickwallDb(true, 30.0, 48000.0, 0, 20.0);

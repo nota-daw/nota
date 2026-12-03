@@ -448,6 +448,28 @@ int EqFilterBank::buildSoloBand(
     return 0; // TiltShelf / FlatTilt: pass full band
 }
 
+void EqFilterBank::processSoloBlock(dsp::BiquadCascade& cascade, int& lastSoloKey, float* buf, int32_t frames,
+    int soloIdx, int ty, int sl, int ch, double sr, double f0, double q) NOTA_RT_SAFE {
+    if (!buf || frames <= 0) return;
+    dsp::BiquadCoeffs soloC[kMaxSections]{};
+    const int soloN = buildSoloBand(soloC, ty, sl, sr, f0, q);
+    const int key = soloIdx * 1024 + soloN * 64 + ty * 4 + ch;
+    if (lastSoloKey != key) {
+        cascade.reset();
+        lastSoloKey = key;
+    }
+    cascade.setStages(soloN);
+    for (int k = 0; k < soloN; ++k) cascade.setSection(k, soloC[k]);
+    const auto route = routing(ch);
+    for (int32_t i = 0; i < frames; ++i) {
+        double l = buf[static_cast<size_t>(i) * 2u];
+        double r = buf[static_cast<size_t>(i) * 2u + 1u];
+        cascade.processSoloFrame(l, r, route);
+        buf[static_cast<size_t>(i) * 2u] = static_cast<float>(l);
+        buf[static_cast<size_t>(i) * 2u + 1u] = static_cast<float>(r);
+    }
+}
+
 double EqFilterBank::magSq(const dsp::BiquadCoeffs& k, double w) NOTA_RT_SAFE {
     const double cw = std::cos(w);
     const double c2 = 2.0 * cw * cw - 1.0;

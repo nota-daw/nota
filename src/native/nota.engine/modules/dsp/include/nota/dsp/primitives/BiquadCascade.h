@@ -95,6 +95,36 @@ class NOTA_DSP_API BiquadCascade {
         }
     }
 
+    /// Audition only the routed channel component, muting the complementary channel/component.
+    void processSoloFrame(double& l, double& r, BiquadChannel ch) NOTA_RT_SAFE {
+        switch (ch) {
+        case BiquadChannel::Stereo:
+            l = runBank(0, l);
+            r = runBank(1, r);
+            break;
+        case BiquadChannel::Left:
+            l = runBank(0, l);
+            r = 0.0;
+            break;
+        case BiquadChannel::Right:
+            l = 0.0;
+            r = runBank(1, r);
+            break;
+        case BiquadChannel::Mid: {
+            const double m = runBank(0, (l + r) * 0.5);
+            l = m;
+            r = m;
+            break;
+        }
+        case BiquadChannel::Side: {
+            const double s = runBank(0, (l - r) * 0.5);
+            l = s;
+            r = -s;
+            break;
+        }
+        }
+    }
+
     void processBlock(float* buf, int32_t frames, BiquadChannel ch) NOTA_RT_SAFE;
 
     static BiquadCoeffs lowpass(double sr, double f0, double q) NOTA_RT_SAFE {

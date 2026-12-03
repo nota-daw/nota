@@ -21,9 +21,8 @@ internal sealed class KnobDragTracker
 
     public KnobDragTracker(Point startPos) => _lastPos = startPos;
 
-    public bool Step(Point pos, Rect safeRect, long nowMs, out double dy, out Point? warpTo)
+    public bool Step(Point pos, Rect safeRect, out double dy, out Point? warpTo)
     {
-        _ = nowMs;
         warpTo = null;
         if (_warpTarget is { } wt)
         {
@@ -60,7 +59,8 @@ internal sealed class KnobDragTracker
             if (nearEdge)
             {
                 var target = new Point(Math.Round(safeRect.Center.X), Math.Round(safeRect.Center.Y));
-                if (Math.Abs(pos.X - target.X) >= 24 || Math.Abs(pos.Y - target.Y) >= 24)
+                double minJump = Math.Max(48.0, Math.Min(safeRect.Width, safeRect.Height) * 0.25);
+                if (Math.Max(Math.Abs(pos.X - target.X), Math.Abs(pos.Y - target.Y)) >= minJump)
                 {
                     _warpTarget = target;
                     warpTo = target;
@@ -134,27 +134,26 @@ internal sealed class PlatformPointerLock : IDisposable
 
         Point pos = e.GetPosition(_topLevel);
         Rect safeRect = SafeWindowRect();
-        long nowMs = Environment.TickCount64;
-        bool moved = _tracker.Step(pos, safeRect, nowMs, out dy, out Point? warpTo);
+        bool moved = _tracker.Step(pos, safeRect, out dy, out Point? warpTo);
         if (warpTo is { } wt) WarpToTlPoint(wt);
         return moved;
     }
 
     private Rect SafeWindowRect()
     {
-        var r = new Rect(0, 0, _topLevel.Bounds.Width, _topLevel.Bounds.Height);
+        // While Pointer.Capture is held, pointer coordinates continue uninterrupted across the full monitor;
+        // warping at screen bounds rather than small device/popup window bounds keeps warps far (~400+ px)
+        // from screen center so rapid drags never cross the warp midpoint.
         if (_topLevel is Window w && w.Screens.ScreenFromVisual(w) is { } scr)
         {
             Point tlPt = w.PointToClient(scr.WorkingArea.TopLeft);
             Point brPt = w.PointToClient(scr.WorkingArea.BottomRight);
-            double x0 = Math.Max(r.Left, Math.Min(tlPt.X, brPt.X));
-            double y0 = Math.Max(r.Top, Math.Min(tlPt.Y, brPt.Y));
-            double x1 = Math.Min(r.Right, Math.Max(tlPt.X, brPt.X));
-            double y1 = Math.Min(r.Bottom, Math.Max(tlPt.Y, brPt.Y));
-            if (x1 > x0 + 20 && y1 > y0 + 20)
-                r = new Rect(x0, y0, x1 - x0, y1 - y0);
+            double x0 = Math.Min(tlPt.X, brPt.X), y0 = Math.Min(tlPt.Y, brPt.Y);
+            double x1 = Math.Max(tlPt.X, brPt.X), y1 = Math.Max(tlPt.Y, brPt.Y);
+            if (x1 > x0 + 180 && y1 > y0 + 180)
+                return new Rect(x0, y0, x1 - x0, y1 - y0);
         }
-        return r;
+        return new Rect(0, 0, _topLevel.Bounds.Width, _topLevel.Bounds.Height);
     }
 
     private void WarpToTlPoint(Point wt)

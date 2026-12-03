@@ -105,28 +105,6 @@ void Eq::runFlatStereoChain(
 #endif
 }
 
-void Eq::processSolo(float* buf, int32_t frames, int soloIdx, int ty, int sl, int ch, double sr, double f0, double q) {
-    dsp::BiquadCoeffs soloC[kMaxSec]{};
-    const int soloN = devices::EqFilterBank::buildSoloBand(soloC, ty, sl, sr, f0, q);
-    const int key = soloIdx * 1024 + soloN * 64 + ty * 4 + ch;
-    if (lastSoloKey_ != key) {
-        soloCascade_.reset();
-        lastSoloKey_ = key;
-    }
-    if (soloN <= 0) return;
-
-    soloCascade_.setStages(soloN);
-    for (int k = 0; k < soloN; ++k) soloCascade_.setSection(k, soloC[k]);
-    const auto route = devices::EqFilterBank::routing(ch);
-    for (int32_t i = 0; i < frames; ++i) {
-        double l = buf[static_cast<size_t>(i) * 2];
-        double r = buf[static_cast<size_t>(i) * 2 + 1];
-        soloCascade_.processFrame(l, r, route);
-        buf[static_cast<size_t>(i) * 2] = static_cast<float>(l);
-        buf[static_cast<size_t>(i) * 2 + 1] = static_cast<float>(r);
-    }
-}
-
 void Eq::process(float* buf, int32_t frames) {
     if (!buf || frames <= 0) return;
     const auto cpuTimer = blockTimer(frames, sr_);
@@ -305,7 +283,8 @@ void Eq::process(float* buf, int32_t frames) {
     auto runSolo = [&]() {
         const double soloF = clampd(bp(soloIdx, Freq), 20.0, sr * 0.49);
         const double soloQ = clampd(bp(soloIdx, Q), 0.025, 40.0);
-        processSolo(buf, frames, soloIdx, typeOf(soloIdx), slopeOf(soloIdx), channelOf(soloIdx), sr, soloF, soloQ);
+        devices::EqFilterBank::processSoloBlock(soloCascade_, lastSoloKey_, buf, frames, soloIdx, typeOf(soloIdx),
+            slopeOf(soloIdx), channelOf(soloIdx), sr, soloF, soloQ);
     };
 
     if (phase == PhaseLinear) {

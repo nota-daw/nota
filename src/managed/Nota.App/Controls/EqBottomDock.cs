@@ -76,6 +76,7 @@ internal sealed class EqBottomDock
             return tb;
         }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
+        Action? commitBeforeBandSwitch = null;
 
         // ---- Row 1: 8 distinct band selector cards ----
         var bandGrid = new UniformGrid { Rows = 1, Height = 26, Margin = new Thickness(4, 2, 4, 2) };
@@ -131,6 +132,7 @@ internal sealed class EqBottomDock
                 var props = e.GetCurrentPoint(cell).Properties;
                 if (!props.IsLeftButtonPressed) return;
                 bool multi = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+                if (bb != getSelected()) commitBeforeBandSwitch?.Invoke();
                 if (e.ClickCount == 2)
                     SetP(paramOn(bb), P(paramOn(bb)) > 0.5f ? 0f : 1f);
                 selectBand(bb, multi);
@@ -223,19 +225,47 @@ internal sealed class EqBottomDock
         };
         EqBodyChrome.FlattenLabel(labelBox);
         ToolTip.SetTip(labelBox, Loc.T("device.eq.label_a_short_name_shown"));
+        int? editingBand = null;
         if (textOk)
         {
-            void CommitLabel()
+            void CommitLabel(int b)
             {
-                int b = getSelected();
                 string next = labelBox.Text ?? "";
                 if (next != getLabelText(b)) setLabelText(b, next);
             }
-            labelBox.LostFocus += (_, _) => CommitLabel();
+            commitBeforeBandSwitch = () =>
+            {
+                if (!labelBox.IsFocused) return;
+                int owner = editingBand ?? getSelected();
+                editingBand = null;
+                CommitLabel(owner);
+                onLabelExit();
+            };
+            labelBox.GotFocus += (_, _) => editingBand = getSelected();
+            labelBox.LostFocus += (_, _) =>
+            {
+                int owner = editingBand ?? getSelected();
+                editingBand = null;
+                CommitLabel(owner);
+            };
             labelBox.AddHandler(InputElement.KeyDownEvent, (_, ke) =>
             {
-                if (ke.Key == Key.Enter) { CommitLabel(); ke.Handled = true; onLabelExit(); }
-                else if (ke.Key == Key.Escape) { labelBox.Text = getLabelText(getSelected()); ke.Handled = true; onLabelExit(); }
+                if (ke.Key == Key.Enter)
+                {
+                    int owner = editingBand ?? getSelected();
+                    editingBand = null;
+                    CommitLabel(owner);
+                    ke.Handled = true;
+                    onLabelExit();
+                }
+                else if (ke.Key == Key.Escape)
+                {
+                    int owner = editingBand ?? getSelected();
+                    editingBand = null;
+                    labelBox.Text = getLabelText(owner);
+                    ke.Handled = true;
+                    onLabelExit();
+                }
             }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         }
         _labelBox = labelBox;
@@ -267,11 +297,26 @@ internal sealed class EqBottomDock
         {
             chanSync();
 
-            if (textOk && !labelBox.IsFocused)
+            if (textOk)
             {
                 int b = getSelected();
-                string curLbl = getLabelText(b);
-                if ((labelBox.Text ?? "") != curLbl) labelBox.Text = curLbl;
+                if (labelBox.IsFocused)
+                {
+                    if (editingBand is { } eb && eb != b)
+                    {
+                        string pending = labelBox.Text ?? "";
+                        editingBand = b;
+                        if (pending != getLabelText(eb)) setLabelText(eb, pending);
+                        string curLbl = getLabelText(b);
+                        if ((labelBox.Text ?? "") != curLbl) labelBox.Text = curLbl;
+                    }
+                }
+                else
+                {
+                    editingBand = null;
+                    string curLbl = getLabelText(b);
+                    if ((labelBox.Text ?? "") != curLbl) labelBox.Text = curLbl;
+                }
             }
 
             int bSel = getSelected();

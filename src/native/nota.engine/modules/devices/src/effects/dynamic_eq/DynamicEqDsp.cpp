@@ -222,25 +222,8 @@ void DynamicEq::process(float* buf, int32_t frames) {
 
         float* chunk = buf + off * 2;
         if (solo >= 0) {
-            dsp::BiquadCoeffs soloC[kMaxSec]{};
-            const int soloN =
-                devices::EqFilterBank::buildSoloBand(soloC, type[solo], slope[solo], sr, f0[solo], q[solo]);
-            const int soloKey = solo * 1024 + soloN * 64 + type[solo] * 4 + ch[solo];
-            if (lastSoloKey_ != soloKey) {
-                soloCascade_.reset();
-                lastSoloKey_ = soloKey;
-            }
-            if (soloN > 0) {
-                soloCascade_.setStages(soloN);
-                for (int k = 0; k < soloN; ++k) soloCascade_.setSection(k, soloC[k]);
-                const auto route = devices::EqFilterBank::routing(ch[solo]);
-                for (int32_t i = 0; i < m; ++i) {
-                    double l = chunk[i * 2], r = chunk[i * 2 + 1];
-                    soloCascade_.processFrame(l, r, route);
-                    chunk[i * 2] = static_cast<float>(l);
-                    chunk[i * 2 + 1] = static_cast<float>(r);
-                }
-            }
+            devices::EqFilterBank::processSoloBlock(
+                soloCascade_, lastSoloKey_, chunk, m, solo, type[solo], slope[solo], ch[solo], sr, f0[solo], q[solo]);
         } else {
             if (lastSoloKey_ >= 0) {
                 soloCascade_.reset();

@@ -180,7 +180,6 @@ class Eq : public Device, public dsp::capabilities::ISlotAnnotationDevice {
         float* buf, int32_t frames, dsp::BiquadSection* chL, dsp::BiquadSection* chR, int n) noexcept;
     void processBlockZeroOrNatural(float* buf, int32_t frames, bool natural, int soloIdx, const bool* on, const int* ty,
         const int* ch, const int* sl, const double* tF, const double* tG, const double* tQ, bool adaptiveQ);
-    void processSolo(float* buf, int32_t frames, int soloIdx, int ty, int sl, int ch, double sr, double f0, double q);
 
     bool analyse() const;
     int analyzerMode() const { return std::clamp(static_cast<int>(std::lround(get(Analyzer))), 0, 2); }

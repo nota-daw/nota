@@ -274,7 +274,8 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
 
             bool DynOp() => IsDyn(b);
             Control DynSlider(string label, int p, Func<string> fmt, string tip, Func<double>? getN = null, Action<double>? setN = null,
-                Func<double>? marker = null, Func<IBrush?>? ink = null, Action? reset = null, Control? valueCtl = null, Func<bool>? forceDim = null)
+                Func<double>? marker = null, Func<IBrush?>? ink = null, Action? reset = null, Control? valueCtl = null, Func<bool>? forceDim = null,
+                List<Action>? syncTarget = null)
             {
                 getN ??= () => ToN(p, P(p));
                 setN ??= n => Raw(p, (float)FromN(p, n));
@@ -287,7 +288,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 var val = Mono(fmt(), 8, TextPrimary); val.TextAlignment = TextAlignment.Right; val.HorizontalAlignment = HorizontalAlignment.Right;
                 if (valueCtl is null) ValueEntry.Attach(val, getN, setN, fmt, () => Begin(p), () => End(p), RefreshAll, control: trk);
                 var lbl = Caps(label);
-                bandReadouts.Add(() =>
+                (syncTarget ?? bandReadouts).Add(() =>
                 {
                     bool op = DynOp() && !(forceDim?.Invoke() ?? false);
                     if (!trk.Dragging) trk.Norm = getN();
@@ -326,7 +327,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 setN: n => { float sgn = Rng() > 0 || (Math.Abs(Rng()) < 0.05f && ModeOf(b) == DynEq.Lift) ? 1 : -1; Raw(pRange, sgn * (float)(Math.Clamp(n, 0, 1) * 30.0)); },
                 ink: () => DirInk(b), reset: () => SetP(pRange, ModeOf(b) == DynEq.Lift ? 6 : -6), valueCtl: flip);
 
-            Control KeySegControl()
+            Control KeySegControl(List<Action>? syncTarget = null)
             {
                 var ks = Segments(new[] { "Self", "Ext" }, () => KeyExt(b) ? 1 : 0, i =>
                 {
@@ -344,22 +345,23 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 }, out var keySync);
                 Learn(ks, pKey);
                 ToolTip.SetTip(ks, Loc.T("device.dynamic_eq.key_self_the_band_listens"));
-                bandReadouts.Add(keySync);
+                (syncTarget ?? bandReadouts).Add(keySync);
                 return ks;
             }
 
-            Control BuildTimingAndEngineControls()
+            Control BuildTimingAndEngineControls(List<Action>? syncTarget = null)
             {
-                var atkRow = DynSlider(Loc.T("common.attack"), pAtk, () => DynEq.Ms(B(b, DynEq.AtkF)), Loc.T("device.dynamic_eq.attack_how_fast_the_band"));
-                var relRow = DynSlider(Loc.T("common.release"), pRel, () => DynEq.Ms(B(b, DynEq.RelF)), Loc.T("device.dynamic_eq.release_how_fast_it_returns"));
-                var kneeRow = DynSlider(Loc.T("device.dynamic_eq.knee"), pKnee, () => NotaNum.F($"{P(pKnee):0}\u2009dB"), Loc.T("device.dynamic_eq.knee_tip"));
+                var sink = syncTarget ?? bandReadouts;
+                var atkRow = DynSlider(Loc.T("common.attack"), pAtk, () => DynEq.Ms(B(b, DynEq.AtkF)), Loc.T("device.dynamic_eq.attack_how_fast_the_band"), syncTarget: sink);
+                var relRow = DynSlider(Loc.T("common.release"), pRel, () => DynEq.Ms(B(b, DynEq.RelF)), Loc.T("device.dynamic_eq.release_how_fast_it_returns"), syncTarget: sink);
+                var kneeRow = DynSlider(Loc.T("device.dynamic_eq.knee"), pKnee, () => NotaNum.F($"{P(pKnee):0}\u2009dB"), Loc.T("device.dynamic_eq.knee_tip"), syncTarget: sink);
                 var (phBtn, phSync) = Dropdown(new[] { Loc.T("device.eq.phase.zero"), Loc.T("device.eq.phase.natural") }, PhaseOf,
                     i => { SetP(DynEq.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"));
                 var lookSw = Switch(Loc.T("device.dynamic_eq.lookahead"), LookaheadOn,
                     () => { SetP(DynEq.LookaheadP, LookaheadOn() ? 0 : 1); RefreshAll(); }, out var lookSync);
                 ToolTip.SetTip(lookSw, Loc.T("device.dynamic_eq.lookahead_tip"));
-                bandReadouts.Add(() => { phSync(); lookSync(); });
-                var keyRow = new DockPanel { Children = { Docked(Caps(Loc.T("device.dynamic_eq.key")), Dock.Left), new Border { HorizontalAlignment = HorizontalAlignment.Right, Child = KeySegControl() } } };
+                sink.Add(() => { phSync(); lookSync(); });
+                var keyRow = new DockPanel { Children = { Docked(Caps(Loc.T("device.dynamic_eq.key")), Dock.Left), new Border { HorizontalAlignment = HorizontalAlignment.Right, Child = KeySegControl(sink) } } };
                 var engRow = new DockPanel { Children = { Docked(lookSw, Dock.Right), new Border { Margin = new Thickness(0, 0, 6, 0), Child = phBtn } } };
                 return new StackPanel { Spacing = 5, Children = { atkRow, relRow, kneeRow, keyRow, engRow } };
             }
@@ -381,12 +383,23 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                     },
                     () =>
                     {
+                        var flySyncs = new List<Action>();
                         var fly = new Flyout
                         {
                             Placement = PlacementMode.LeftEdgeAlignedTop,
-                            Content = new Border { Width = 210, Padding = new Thickness(6), Child = BuildTimingAndEngineControls() },
+                            Content = new Border { Width = 210, Padding = new Thickness(6), Child = BuildTimingAndEngineControls(flySyncs) },
                         };
-                        for (int i = 0; i < bandReadouts.Count; i++) bandReadouts[i]();
+                        void SyncFly()
+                        {
+                            for (int i = 0; i < flySyncs.Count; i++) flySyncs[i]();
+                        }
+                        SyncFly();
+                        fly.Opened += (_, _) =>
+                        {
+                            if (!bandReadouts.Contains(SyncFly)) bandReadouts.Add(SyncFly);
+                            SyncFly();
+                        };
+                        fly.Closed += (_, _) => bandReadouts.Remove(SyncFly);
                         return fly;
                     },
                     Loc.T("device.dynamic_eq.timing_tip"));

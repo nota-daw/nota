@@ -209,6 +209,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
     private int Slope(int b) => Math.Clamp((int)Math.Round(Pd(DynEq.SlopeBase + b)), 0, 8);
     private int Chan(int b) => Math.Clamp((int)Math.Round(Pd(DynEq.ChannelBase + b)), 0, EqMath.NumChannels - 1);
     private int ModeOf(int b) => Math.Clamp((int)Math.Round(P(b, DynEq.ModeF)), 0, 2);
+    private int PhaseOf() => _engine.DeviceParamCount(_track, _device) > DynEq.PhaseModeP ? Math.Clamp((int)Math.Round(Pd(DynEq.PhaseModeP)), 0, 1) : 0;
     private bool DynMaster => Pd(DynEq.DynamicsP) >= 0.5f;
     private bool IsDyn(int b) => DynMaster && BandOn(b) && DynEq.HasGain(BandType(b)) && ModeOf(b) != DynEq.Static;
     private int Solo => Math.Clamp((int)Math.Round(Pd(DynEq.SoloP)), 0, DynEq.Bands) - 1;
@@ -272,6 +273,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
 
     private int HitLabel(Point p)
     {
+        if (!LabelsOn) return -1;
         for (int b = 0; b < DynEq.Bands; b++) if (_labelBox[b].Contains(p)) return b;
         return -1;
     }
@@ -828,6 +830,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             }
 
             int solo = Solo;
+            double evalSr = PhaseOf() == 1 ? sr * 2.0 : sr;
             const int maxSec = EqMath.MaxSections;
             var stSecs = new EqMath.Bq[DynEq.Bands * maxSec];
             var lvSecs = new EqMath.Bq[DynEq.Bands * maxSec];
@@ -841,8 +844,8 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
                 double f0 = P(b, DynEq.FreqF), q = P(b, DynEq.QF);
                 double gStatic = DynEq.HasGain(ty) ? P(b, DynEq.GainF) : 0;
                 double gLive = DynEq.HasGain(ty) ? gStatic + (IsDyn(b) ? _gr[b] : 0) : 0;
-                nStSec[b] = EqMath.Cascade(stSecs.AsSpan(b * maxSec, maxSec), ty, sl, sr, f0, gStatic, q);
-                nLvSec[b] = EqMath.Cascade(lvSecs.AsSpan(b * maxSec, maxSec), ty, sl, sr, f0, gLive, q);
+                nStSec[b] = EqMath.Cascade(stSecs.AsSpan(b * maxSec, maxSec), ty, sl, evalSr, f0, gStatic, q);
+                nLvSec[b] = EqMath.Cascade(lvSecs.AsSpan(b * maxSec, maxSec), ty, sl, evalSr, f0, gLive, q);
                 ch[b] = Chan(b);
                 if (solo >= 0 ? b == solo : BandOn(b))
                 {
@@ -875,7 +878,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             {
                 for (int i = 0; i < Pts; i++)
                 {
-                    double n = i / (double)(Pts - 1), x = n * w, wv = 2 * Math.PI * DynEq.NToFreq(n) / sr;
+                    double n = i / (double)(Pts - 1), x = n * w, wv = 2 * Math.PI * DynEq.NToFreq(n) / evalSr;
                     double lSt = 0, lMid = 0, lSide = 0, lLeft = 0, lRight = 0, stSum = 0;
                     for (int b = 0; b < DynEq.Bands; b++)
                     {
@@ -989,6 +992,8 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             FilterAxis.DbMarks(ctx, plotRect, Y, default, gridDb);
             if (LabelsOn)
                 EqGraphOverlay.DrawBandLabels(ctx, w, h, NodeD, Reserved, selBand, _labelBox, BandOn, NodeAt, Label);
+            else
+                Array.Clear(_labelBox);
             if (_hoverPos is { } hov && hov.X >= 0 && hov.X <= w && hov.Y >= 0 && hov.Y <= fullH)
             {
                 bool inPlot = hov.Y <= h;

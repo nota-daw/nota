@@ -64,6 +64,10 @@ struct EqFilterBank {
     /// Build audition bandpass/cut sections for soloing a band (returns 0 if full-band passthrough).
     static int buildSoloBand(dsp::BiquadCoeffs* out, int type, int slope, double sr, double f0, double q) NOTA_RT_SAFE;
 
+    /// Audition a solo band over an interleaved stereo buffer, isolating its routed channel component.
+    static void processSoloBlock(dsp::BiquadCascade& cascade, int& lastSoloKey, float* buf, int32_t frames, int soloIdx,
+        int ty, int sl, int ch, double sr, double f0, double q) NOTA_RT_SAFE;
+
     /// Build a single 2nd-order filter section for quick evaluation or modulation.
     static dsp::BiquadCoeffs buildOne(int type, double sr, double f0, double gainDb, double q) NOTA_RT_SAFE;
 

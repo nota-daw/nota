@@ -482,6 +482,57 @@ bool runBuiltinFxSelfTest() {
         for (int32_t i = 1920; i < 2048; ++i)
             tailR = std::max(tailR, std::fabs(settleSt[static_cast<size_t>(i) * 2u + 1u]));
         if (tailR > 1.0e-4f) eqProOk = false;
+
+        // Channel-specific Listen / Solo must isolate ONLY the band's routed component in both EQ-8 and Dynamic EQ-8.
+        auto checkSoloIsolation = [&](auto& eqDev, int perBand, int chBase, int soloParam,
+                                      bool tiltPassthrough) -> bool {
+            eqDev.setSampleRate(sr, 512);
+            eqDev.setParam(perBand + 2, 1000.0f); // Freq
+            eqDev.setParam(perBand + 4, 0.71f);   // Q
+            eqDev.setParam(soloParam, 2.0f);      // Solo band 1 (index 1)
+            if (tiltPassthrough) eqDev.setParam(perBand + 1, static_cast<float>(Eq::FlatTilt));
+
+            constexpr int nFrames = 512;
+            auto runTest = [&](int chRoute, float inL, float inR, float& outL, float& outR) {
+                eqDev.setParam(chBase + 1, static_cast<float>(chRoute));
+                std::vector<float> sb(nFrames * 2u);
+                for (int i = 0; i < nFrames; ++i) {
+                    const float env = static_cast<float>(std::sin(nota::math::tau<double> * 1000.0 * i / sr));
+                    sb[static_cast<size_t>(i) * 2u] = inL * env;
+                    sb[static_cast<size_t>(i) * 2u + 1u] = inR * env;
+                }
+                eqDev.process(sb.data(), nFrames);
+                outL = outR = 0.0f;
+                for (int i = 64; i < nFrames; ++i) {
+                    outL = std::max(outL, std::fabs(sb[static_cast<size_t>(i) * 2u]));
+                    outR = std::max(outR, std::fabs(sb[static_cast<size_t>(i) * 2u + 1u]));
+                }
+            };
+            float oL = 0.0f, oR = 0.0f;
+            // Side solo on pure Mid input must produce silence; Side solo on pure Side must pass cleanly.
+            runTest(Eq::ChSide, 0.5f, 0.5f, oL, oR);
+            if (oL > 1.0e-5f || oR > 1.0e-5f) return false;
+            runTest(Eq::ChSide, 0.5f, -0.5f, oL, oR);
+            if (oL < 0.05f || oR < 0.05f) return false;
+            // Mid solo on pure Side input must produce silence; Left/Right must mute the opposite channel.
+            runTest(Eq::ChMid, 0.5f, -0.5f, oL, oR);
+            if (oL > 1.0e-5f || oR > 1.0e-5f) return false;
+            runTest(Eq::ChLeft, 0.4f, 0.7f, oL, oR);
+            if (oL < 0.05f || oR > 1.0e-5f) return false;
+            runTest(Eq::ChRight, 0.7f, 0.4f, oL, oR);
+            if (oL > 1.0e-5f || oR < 0.05f) return false;
+            return true;
+        };
+        {
+            Eq eqSoloCh;
+            DynamicEq deqSoloCh;
+            Eq eqSoloTilt;
+            if (!checkSoloIsolation(eqSoloCh, Eq::kPerBand, Eq::ChannelBase, Eq::SoloBand, false) ||
+                !checkSoloIsolation(deqSoloCh, DynamicEq::kPerBand, DynamicEq::ChannelBase, DynamicEq::Solo, false) ||
+                !checkSoloIsolation(eqSoloTilt, Eq::kPerBand, Eq::ChannelBase, Eq::SoloBand, true)) {
+                eqProOk = false;
+            }
+        }
     }
 
     return p4Ok && eqProOk && flat > in * 0.7 && flat < in * 1.3 && cut < in * 0.7 && cut > in * 0.02 &&
