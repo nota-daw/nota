@@ -70,6 +70,8 @@ void DynamicEq::setSampleRate(double sr, int32_t maxBlock) {
         lvlDisp_[b] = -120.0;
         lastChannel_[b] = channelOf(b);
         bandSettled_[b] = false;
+        cachedAtkMs_[b] = 0.0;
+        cachedRelMs_[b] = 0.0;
         glMoving_[b] = false;
     }
     cachedGen_ = 0;

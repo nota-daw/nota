@@ -205,6 +205,7 @@ class DynamicEq : public Device, public dsp::capabilities::ISlotAnnotationDevice
     double cachedTf_[kBands] = {}, cachedTg_[kBands] = {}, cachedTq_[kBands] = {};
     double cachedF0_[kBands] = {}, cachedGStat_[kBands] = {}, cachedQ_[kBands] = {};
     double cachedThr_[kBands] = {}, cachedRange_[kBands] = {}, cachedInvKnee_[kBands] = {};
+    double cachedAtkMs_[kBands] = {}, cachedRelMs_[kBands] = {};
     double cachedAtkC_[kBands] = {}, cachedRelC_[kBands] = {};
     int act_[kBands] = {}, nAct_ = 0;
     int detAct_[kBands] = {}, nDetAct_ = 0;

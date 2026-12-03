@@ -79,7 +79,11 @@ void DynamicEq::process(float* buf, int32_t frames) {
             cachedGlideC_ = 1.0 - std::exp(-static_cast<double>(kCtrl) / (kGlideS * sr));
             cachedDetC_ = stdCoef(0.005, sr);
             cachedAutoC_ = stdCoef(1.2, sr);
-            for (bool& s : bandSettled_) s = false;
+            for (int b = 0; b < kBands; ++b) {
+                bandSettled_[b] = false;
+                cachedAtkMs_[b] = 0.0;
+                cachedRelMs_[b] = 0.0;
+            }
         }
 
         const bool allExt = get(Sidechain) >= 0.5f;
@@ -153,9 +157,15 @@ void DynamicEq::process(float* buf, int32_t frames) {
             cachedRange_[b] = range;
             cachedAutoThr_[b] = autoThr;
             cachedInvKnee_[b] = 1.0 / knee;
-            if (!cfgSame || cachedMode_[b] != mode) {
-                cachedAtkC_[b] = stdCoef(clampd(bp(b, Attack), 0.1, 300.0) * 0.001, sr);
-                cachedRelC_[b] = stdCoef(clampd(bp(b, Release), 5.0, 2000.0) * 0.001, sr);
+            const double atkMs = clampd(bp(b, Attack), 0.1, 300.0);
+            if (atkMs != cachedAtkMs_[b]) {
+                cachedAtkMs_[b] = atkMs;
+                cachedAtkC_[b] = stdCoef(atkMs * 0.001, sr);
+            }
+            const double relMs = clampd(bp(b, Release), 5.0, 2000.0);
+            if (relMs != cachedRelMs_[b]) {
+                cachedRelMs_[b] = relMs;
+                cachedRelC_[b] = stdCoef(relMs * 0.001, sr);
             }
             cachedKeyExt_[b] = allExt || get(KeyBase + b) >= 0.5f;
 
@@ -192,9 +202,11 @@ void DynamicEq::process(float* buf, int32_t frames) {
             cachedGStat_[b] = gStat;
             cachedQ_[b] = q;
 
+            const bool wasDyn = cachedDyn_[b];
             const bool dyn = dynMaster && hasGain && mode != DynOff && solo < 0;
             cachedDyn_[b] = dyn;
             if (!dyn) dynDb_[b] = 0.0;
+            if (!cfgSame || dyn || wasDyn != dyn) bandSettled_[b] = false;
 
             detAct_[nextDet++] = b;
             if (on) act_[nextAct++] = b;

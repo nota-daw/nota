@@ -537,14 +537,13 @@ bool runBuiltinFxSelfTest() {
         // paramGen_ cache invalidation: mid-stream setParam updates after steady-state blocks must apply cleanly.
         {
             constexpr int nFrames = 512;
-            auto runSineRms = [&](auto& dev, int blocks) -> double {
+            auto runBurstRms = [&](auto& dev, int blocks, float amp) -> double {
                 double rms = 0.0;
                 for (int blk = 0; blk < blocks; ++blk) {
                     std::vector<float> sb(static_cast<size_t>(nFrames) * 2u);
                     for (int i = 0; i < nFrames; ++i) {
                         const int idx = blk * nFrames + i;
-                        const float v =
-                            0.5f * static_cast<float>(std::sin(nota::math::tau<double> * 1000.0 * idx / sr));
+                        const float v = amp * static_cast<float>(std::sin(nota::math::tau<double> * 1000.0 * idx / sr));
                         sb[static_cast<size_t>(i) * 2u] = sb[static_cast<size_t>(i) * 2u + 1u] = v;
                     }
                     dev.process(sb.data(), nFrames);
@@ -559,21 +558,21 @@ bool runBuiltinFxSelfTest() {
 
             Eq eqGen;
             eqGen.setSampleRate(sr, nFrames);
-            const double eqFlatRms = runSineRms(eqGen, 6);
+            const double eqFlatRms = runBurstRms(eqGen, 6, 0.5f);
             eqGen.setParam(1 * Eq::kPerBand + Eq::On, 1.0f);
             eqGen.setParam(1 * Eq::kPerBand + Eq::Type, static_cast<float>(Eq::Bell));
             eqGen.setParam(1 * Eq::kPerBand + Eq::Freq, 1000.0f);
             eqGen.setParam(1 * Eq::kPerBand + Eq::Gain, -12.0f);
-            const double eqCutRms = runSineRms(eqGen, 8);
+            const double eqCutRms = runBurstRms(eqGen, 8, 0.5f);
             eqGen.setParam(1 * Eq::kPerBand + Eq::Gain, 0.0f);
-            const double eqRestoredRms = runSineRms(eqGen, 8);
+            const double eqRestoredRms = runBurstRms(eqGen, 8, 0.5f);
             if (!(eqFlatRms > 0.3 && eqCutRms < eqFlatRms * 0.45 && eqRestoredRms > eqFlatRms * 0.9)) {
                 eqProOk = false;
             }
 
             DynamicEq deqGen;
             deqGen.setSampleRate(sr, nFrames);
-            const double deqFlatRms = runSineRms(deqGen, 6);
+            const double deqFlatRms = runBurstRms(deqGen, 6, 0.5f);
             deqGen.setParam(DynamicEq::Dynamics, 1.0f);
             deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::On, 1.0f);
             deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Type, static_cast<float>(DynamicEq::Bell));
@@ -583,11 +582,71 @@ bool runBuiltinFxSelfTest() {
             deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Range, -12.0f);
             deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Attack, 1.0f);
             deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Release, 20.0f);
-            const double deqDuckRms = runSineRms(deqGen, 8);
+            const double deqDuckRms = runBurstRms(deqGen, 8, 0.5f);
             float tele[DynamicEq::kTele]{};
             const int32_t teleN = deqGen.scopeRead(tele, DynamicEq::kTele);
             if (teleN != DynamicEq::kTele || !(deqFlatRms > 0.3 && deqDuckRms < deqFlatRms * 0.65) ||
                 !(tele[DynamicEq::S_Gain + 1] < -3.0f) || !(tele[DynamicEq::S_OutPeak] > -40.0f)) {
+                eqProOk = false;
+            }
+
+            // DynamicEq cache invariants with fixed band geometry (On/Type/Slope/Channel/Freq/Gain/Q unchanged):
+            // 1) Switching settled Static -> Duck applies slow Attack (300 ms), then editing Attack -> 0.1 ms / Release -> 5 ms takes effect.
+            // 2) Switching Duck -> DynOff or Dynamics = 0 immediately rebuilds static filter coefficients cleanly.
+            DynamicEq deqCache;
+            deqCache.setSampleRate(sr, nFrames);
+            deqCache.setParam(DynamicEq::Dynamics, 1.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::On, 1.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Type, static_cast<float>(DynamicEq::Bell));
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Freq, 1000.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Gain, 0.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Q, 1.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Mode, static_cast<float>(DynamicEq::DynOff));
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Thresh, -30.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Range, -12.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Attack, 300.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Release, 2000.0f);
+            const double cacheStaticRms = runBurstRms(deqCache, 6, 0.5f);
+
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Mode, static_cast<float>(DynamicEq::DynAbove));
+            (void)runBurstRms(deqCache, 1, 0.5f);
+            float teleSlow[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleSlow, DynamicEq::kTele);
+
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Attack, 0.1f);
+            const double cacheDuckRms = runBurstRms(deqCache, 2, 0.5f);
+            float teleFast[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleFast, DynamicEq::kTele);
+
+            // Let signal drop below threshold with Release = 2000 ms vs 5 ms to confirm Release edits apply.
+            (void)runBurstRms(deqCache, 2, 0.001f);
+            float teleSlowRel[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleSlowRel, DynamicEq::kTele);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Release, 5.0f);
+            (void)runBurstRms(deqCache, 4, 0.001f);
+            float teleFastRel[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleFastRel, DynamicEq::kTele);
+
+            (void)runBurstRms(deqCache, 3, 0.5f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Mode, static_cast<float>(DynamicEq::DynOff));
+            const double cacheModeOffRms = runBurstRms(deqCache, 2, 0.5f);
+            float teleModeOff[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleModeOff, DynamicEq::kTele);
+
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Mode, static_cast<float>(DynamicEq::DynAbove));
+            const double cacheReduckRms = runBurstRms(deqCache, 3, 0.5f);
+            deqCache.setParam(DynamicEq::Dynamics, 0.0f);
+            const double cacheDynOffRms = runBurstRms(deqCache, 2, 0.5f);
+            float teleDynOff[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleDynOff, DynamicEq::kTele);
+
+            if (!(cacheStaticRms > 0.3 && teleSlow[DynamicEq::S_Gain + 1] > -3.0f &&
+                    teleFast[DynamicEq::S_Gain + 1] < teleSlow[DynamicEq::S_Gain + 1] - 4.0f &&
+                    cacheDuckRms < cacheStaticRms * 0.65 &&
+                    teleFastRel[DynamicEq::S_Gain + 1] > teleSlowRel[DynamicEq::S_Gain + 1] + 2.0f &&
+                    cacheModeOffRms > cacheStaticRms * 0.95 && std::fabs(teleModeOff[DynamicEq::S_Gain + 1]) < 1e-5f &&
+                    cacheReduckRms < cacheStaticRms * 0.65 && cacheDynOffRms > cacheStaticRms * 0.95 &&
+                    std::fabs(teleDynOff[DynamicEq::S_Gain + 1]) < 1e-5f)) {
                 eqProOk = false;
             }
         }
