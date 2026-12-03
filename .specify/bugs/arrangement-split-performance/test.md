@@ -1,5 +1,5 @@
 # Arrangement split performance verification
 
-- Windows Release build and smoke suite passed, including the isolated hosted VST3 suite.
-- Arrangement clip loop and clip copy headless checks passed.
-- Linux instruction counts and Linux VST3 child-process exit require CI.
+- Windows Release build, smoke suite, scanner checks and viewport regression passed.
+- The focused warp tests passed. Both halves, range-cut remainders and six repeated splits at 123 BPM were sample-identical to the original playback.
+- Linux instruction-count verification requires the benchmark on CI.
