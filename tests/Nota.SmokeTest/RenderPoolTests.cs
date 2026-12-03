@@ -95,8 +95,12 @@ internal static class RenderPoolTests
             }
             if (paced)
             {
-                double ahead = (i + 1) * period - wall.Elapsed.TotalSeconds;
-                if (ahead > 0.0005) Thread.Sleep(TimeSpan.FromSeconds(ahead));
+                // Sleep truncates fractional milliseconds. Spin the final fraction so a
+                // short block does not turn into a zero-delay render loop on Windows.
+                double next = (i + 1) * period;
+                double ahead = next - wall.Elapsed.TotalSeconds;
+                if (ahead > 0.002) Thread.Sleep(TimeSpan.FromSeconds(ahead - 0.001));
+                while (wall.Elapsed.TotalSeconds < next) Thread.SpinWait(20);
             }
         }
         double threads = e.RenderThreadsCpuSeconds - workers0;
