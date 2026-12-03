@@ -48,8 +48,9 @@ int EngineRuntime::gatherInstrumentNotes(
         const TimelineIndex* idx = (spb > 0.0) ? t.timelineIndex.get() : nullptr;
 
         auto gatherMode = [&]<bool Shifted, bool Mapped, bool Looping>() {
-            auto appendNote = [&](const MidiClip& clip, double clipStart, double clipEnd, bool clipActive, bool hasVel,
-                                  const Note& note, double sourceBegin, double sourceEnd, double timelineOrigin) {
+            auto appendNote = [&]<bool LoopOccurrence = false, bool SeamOnly = false>(const MidiClip& clip,
+                                  double clipStart, double clipEnd, bool clipActive, bool hasVel, const Note& note,
+                                  double sourceBegin, double sourceEnd, double timelineOrigin) {
                 double shiftS = 0.0;
                 if constexpr (Shifted)
                     shiftS = artTable ? trackShiftS + articulationOffsetMs(artTable, note.articulation) * msToS
@@ -66,13 +67,18 @@ int EngineRuntime::gatherInstrumentNotes(
                 if (nominalOff > clipEnd) nominalOff = clipEnd;
                 const double onS = Shifted ? nominalOn + shiftS : nominalOn;
                 const double offS = Shifted ? nominalOff + shiftS : nominalOff;
+                if constexpr (SeamOnly) {
+                    if (onS < seamEnd && offS >= seamEnd && n < 1024) evs[n++] = {0, false, note.pitch, 0.0f, 0.0f};
+                    return;
+                }
                 float vel = note.velocity;
                 if (hasVel) vel *= std::clamp(clip.velocityEnvelope.valueAt(note.startBeat), 0.0f, 1.0f);
                 if (clipActive && onS >= blockStart && onS < blockStart + frames && n < 1024)
                     evs[n++] = {static_cast<int32_t>(onS - blockStart), true, note.pitch, vel,
                         static_cast<float>((offS - onS) / spb)};
-                if (seamOffs_ && onS < seamEnd && offS >= seamEnd && n < 1024)
-                    evs[n++] = {0, false, note.pitch, 0.0f, 0.0f};
+                if constexpr (!LoopOccurrence)
+                    if (seamOffs_ && onS < seamEnd && offS >= seamEnd && n < 1024)
+                        evs[n++] = {0, false, note.pitch, 0.0f, 0.0f};
                 if (chaseNotes_ && clipActive && onS < blockStart && offS > blockStart && n < 1024)
                     evs[n++] = {0, true, note.pitch, vel, 0.0f};
                 if (offS >= blockStart && offS < blockStart + frames && n < 1024)
@@ -82,7 +88,8 @@ int EngineRuntime::gatherInstrumentNotes(
                         *xn, kMaxBlockExpr, tmap, tsr, tplay, timelineOrigin + note.startBeat, shiftS);
             };
 
-            [[maybe_unused]] auto appendLoop = [&](const MidiClip& clip, double qStart, double qEnd) {
+            [[maybe_unused]] auto appendLoop = [&]<bool SeamOnly = false>(
+                                                   const MidiClip& clip, double qStart, double qEnd) {
                 double cursor = std::max(0.0, qStart - clip.startBeat);
                 const double limit = qEnd - clip.startBeat;
                 const bool hasVel = !clip.velocityEnvelope.points.empty();
@@ -96,13 +103,23 @@ int EngineRuntime::gatherInstrumentNotes(
                     const double startSample = renderSampleAtBeat(start, blockStart, spb);
                     const double endSample = renderSampleAtBeat(end, blockStart, spb);
                     for (const Note& note : clip.notes)
-                        appendNote(clip, startSample, endSample, clip.active, hasVel, note, span->sourceBegin,
-                            sourceEnd, start - span->sourceBegin);
+                        appendNote.template operator()<true, SeamOnly>(clip, startSample, endSample, clip.active,
+                            hasVel, note, span->sourceBegin, sourceEnd, start - span->sourceBegin);
                     cursor = span->instanceEnd;
                 }
             };
-            const double minShiftMs = t.midiOffsetMs() + (idx ? idx->minArtOffsetMs() : 0.0);
-            const double maxShiftMs = t.midiOffsetMs() + (idx ? idx->maxArtOffsetMs() : 0.0);
+            double minArtMs = idx ? idx->minArtOffsetMs() : 0.0;
+            double maxArtMs = idx ? idx->maxArtOffsetMs() : 0.0;
+            if constexpr (Looping && Shifted) {
+                if (seamOffs_ && !idx && artTable) {
+                    for (const auto& entry : artTable->entries()) {
+                        minArtMs = std::min(minArtMs, entry.offsetMs);
+                        maxArtMs = std::max(maxArtMs, entry.offsetMs);
+                    }
+                }
+            }
+            const double minShiftMs = t.midiOffsetMs() + minArtMs;
+            const double maxShiftMs = t.midiOffsetMs() + maxArtMs;
             const double maxBps = Mapped ? (TimelineIndex::kMaxConservTempoBpm / 60.0) : (tsr / spb);
             const double maxBeatsPerMs = std::max(maxBps, tsr / spb) / 1000.0;
             const double padBefore = std::max(0.0, maxShiftMs) * maxBeatsPerMs + 0.05;
@@ -151,6 +168,12 @@ int EngineRuntime::gatherInstrumentNotes(
                 for (const MidiClip& clip : t.midiClips.read()) {
                     if constexpr (Looping) {
                         if (clip.loopRegion) {
+                            if (seamOffs_) {
+                                // The old repeat can be far from the new playhead. Only
+                                // release crossing notes here, then chase the new window.
+                                const double seamBeat = transport_.beatAtSamples(seamEndSamples_);
+                                appendLoop.template operator()<true>(clip, seamBeat - padBefore, seamBeat + padAfter);
+                            }
                             appendLoop(clip, qStart, qEnd);
                             continue;
                         }
