@@ -608,6 +608,17 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
                 if (rtMidiLanes_[static_cast<size_t>(k)].trackId < 0 || !rtLaneLive_[k] || rtMidiLanes_[k].routedInput)
                     continue;
                 const float v = laneStartCtl(k, c);
+                if (Track::LiveHeld::pedalIndex(c) >= 0) // the inputs holding it down, for their releases
+                    for (int32_t i = 0; i < kCtlInputs; ++i) {
+                        const LiveCtlIn& in = liveCtlIn_[i][c];
+                        const int32_t channel = in.channel.load(std::memory_order_relaxed);
+                        if (in.stamp.load(std::memory_order_relaxed) == 0 ||
+                            in.value.load(std::memory_order_relaxed) < 0.5f ||
+                            !rtLaneFilter_[k].accepts(i - 1, channel))
+                            continue;
+                        Track::LiveHeld::notePedalIn(
+                            rtMidiLanes_[static_cast<size_t>(k)].pedalOwners, c, i - 1, channel, true);
+                    }
                 if (v == kCtlRest) continue;
                 RecordedCtl x{c, rtLaneSlot_[k] ? rtLaneNow_[k] : blockStartBeat, v, recordPass_};
                 x.lane = k;
@@ -621,6 +632,10 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
             if (ex.expr < kCtlDimBase) continue;
             for (int32_t k = 0; k < rtMidiLaneCount_; ++k) {
                 if (!rtLaneLive_[k] || !laneTakes(k, ex) || rtMidiLanes_[k].routedInput) continue;
+                // A pedal another input still holds down stays down in the take, as it sounded.
+                if (ex.trackId < 0 && !Track::LiveHeld::notePedalIn(rtMidiLanes_[static_cast<size_t>(k)].pedalOwners,
+                                          ex.expr - kCtlDimBase, ex.source, ex.channel, ex.velocity >= 0.5f))
+                    continue;
                 RecordedCtl x{ex.expr - kCtlDimBase, rtLaneNow_[k], ex.velocity, recordPass_};
                 x.lane = k;
                 pushRecordedCtl(x);
@@ -649,13 +664,23 @@ float EngineRuntime::laneStartCtl(int32_t lane, int32_t ctl) const {
         v = in.value.load(std::memory_order_relaxed);
     };
     if (liveCtlTrack_[ctl].channel.load(std::memory_order_relaxed) == tid) take(liveCtlTrack_[ctl]);
+    // A pedal is down while any accepted input holds it, as monitoring plays it (notePedal):
+    // the latest pedal-up on one input doesn't lift a pedal another input still holds.
+    const bool pedal = Track::LiveHeld::pedalIndex(ctl) >= 0;
+    uint32_t bestDown = 0;
+    float down = kCtlRest;
     for (int32_t i = 0; i < kCtlInputs; ++i) {
         const int32_t src = i - 1; // as laneTakes: no device passes the all-inputs filter only
         const LiveCtlIn& in = liveCtlIn_[i][ctl];
-        if (in.stamp.load(std::memory_order_relaxed) <= best) continue;
-        if (!f.accepts(src, in.channel.load(std::memory_order_relaxed))) continue;
-        take(in);
+        const uint32_t st = in.stamp.load(std::memory_order_relaxed);
+        if (st == 0 || !f.accepts(src, in.channel.load(std::memory_order_relaxed))) continue;
+        if (pedal && st > bestDown && in.value.load(std::memory_order_relaxed) >= 0.5f) {
+            bestDown = st;
+            down = in.value.load(std::memory_order_relaxed);
+        }
+        if (st > best) take(in);
     }
+    if (pedal && bestDown && v < 0.5f) return down;
     return v;
 }
 

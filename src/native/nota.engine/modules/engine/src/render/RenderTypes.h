@@ -79,6 +79,9 @@ struct RtMidiLane {
     // merged voice monitoring plays goes on, so the recorded note waits for that routed note to
     // end too (specs/115 FR-004: recorded equals monitored).
     std::array<uint64_t, 2> localWaits{};
+    // Which of the lane's inputs hold each pedal, as Track::LiveHeld keeps them for monitoring:
+    // a pedal let go on one input while another holds it isn't recorded as going up.
+    Track::LiveHeld::PedalOwners pedalOwners{};
     bool routedHolds(int p) const {
         for (int i = 0; i < routedNotes.size(); ++i)
             if (routedNotes.at(i).pitch == p) return true;
@@ -121,6 +124,7 @@ struct RtMidiLane {
         routedWaitingN = 0;
         routedLive = false;
         localWaits = {};
+        pedalOwners = {};
     }
 };
 

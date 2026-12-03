@@ -404,22 +404,28 @@ class Track {
         static constexpr int pedalIndex(int controller) {
             return controller == 64 ? 0 : controller == 66 ? 1 : controller == 67 ? 2 : -1;
         }
-        std::array<std::array<uint16_t, 17>, 3> pedalOwners{};
+        using PedalOwners = std::array<std::array<uint16_t, 17>, 3>;
+        PedalOwners pedalOwners{};
         uint8_t pedalRelease = 0;
         // Returns whether the instrument should hear this value: a pedal let go on one input
         // while another still holds it down stays down (one pedal must not cancel another).
-        bool notePedal(int controller, int source, int channel, bool down) {
+        // Shared with the take lanes (RtMidiLane), so a recording keeps the pedal monitoring played.
+        static bool notePedalIn(PedalOwners& owners, int controller, int source, int channel, bool down) {
             const int pedal = pedalIndex(controller);
             if (pedal < 0 || source < -1 || source >= 16 || channel < 0 || channel > 15) return true;
-            auto& m = pedalOwners[static_cast<size_t>(pedal)][static_cast<size_t>(source + 1)];
+            auto& m = owners[static_cast<size_t>(pedal)][static_cast<size_t>(source + 1)];
             m = static_cast<uint16_t>(down ? m | (1u << channel) : m & ~(1u << channel));
-            return down || !pedalHeld(pedal);
+            return down || !pedalHeldIn(owners, pedal);
         }
-        bool pedalHeld(int pedal) const {
-            for (uint16_t m : pedalOwners[static_cast<size_t>(pedal)])
+        static bool pedalHeldIn(const PedalOwners& owners, int pedal) {
+            for (uint16_t m : owners[static_cast<size_t>(pedal)])
                 if (m) return true;
             return false;
         }
+        bool notePedal(int controller, int source, int channel, bool down) {
+            return notePedalIn(pedalOwners, controller, source, channel, down);
+        }
+        bool pedalHeld(int pedal) const { return pedalHeldIn(pedalOwners, pedal); }
         // The pedals an input change let go, once each: emit(controller) per pedal, then cleared.
         template <class Emit> void takePedalReleases(Emit&& emit) {
             if (!pedalRelease) return;

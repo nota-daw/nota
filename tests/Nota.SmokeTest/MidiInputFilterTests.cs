@@ -31,6 +31,7 @@ internal static class MidiInputFilterTests
         foreach (var r in SessionSlotsRetry()) yield return r;
         foreach (var r in SessionFirstSlotStops()) yield return r;
         foreach (var r in PedalSeedsItsOwnTrack()) yield return r;
+        foreach (var r in SharedPedalRecordsAsHeard()) yield return r;
         foreach (var r in SessionSceneInsertFollows()) yield return r;
         foreach (var r in SeventeenthPortNeverShares()) yield return r;
         foreach (var r in TwoPortsTheirOwnChannels()) yield return r;
@@ -630,6 +631,41 @@ internal static class MidiInputFilterTests
         bool pHas = e.GetMidiClipControllers(p, 0).Contains(MidiController.Sustain);
         bool qHas = ClipCount(e, q) > 0 && e.GetMidiClipControllers(q, 0).Contains(MidiController.Sustain);
         yield return (pHas && !qHas, $"a pedal held on one keyboard seeds only the take of the track that listens to it (p {pHas}, q {qHas})");
+    }
+
+    // Two keyboards hold sustain (one already down when Record is pressed): one letting go leaves
+    // the pedal down in the take, as it sounded; it goes up only when the last one lets go.
+    private static IEnumerable<(bool, string)> SharedPedalRecordsAsHeard()
+    {
+        using var e = Engine();
+        int p = Instrument(e);
+        e.SetTrackArmed(p, true);
+        e.PushMidiForTest(0, 0xB0, 0, MidiController.Sustain, 127);
+        e.PushMidiForTest(1, 0xB0, 0, MidiController.Sustain, 127);
+        Beats(e, 0.05);
+        Record(e, () =>
+        {
+            HwTap(e, 0, 0, 60);
+            e.PushMidiForTest(0, 0xB0, 0, MidiController.Sustain, 0);   // the other keyboard still holds it
+            Beats(e, 0.25);
+            e.PushMidiForTest(1, 0xB0, 0, MidiController.Sustain, 0);   // up
+            Beats(e, 0.25);
+            e.PushMidiForTest(0, 0xB0, 0, MidiController.Sustain, 127); // down
+            Beats(e, 0.1);
+            e.PushMidiForTest(1, 0xB0, 0, MidiController.Sustain, 127);
+            Beats(e, 0.1);
+            e.PushMidiForTest(1, 0xB0, 0, MidiController.Sustain, 0);   // keyboard 0 still holds it
+            Beats(e, 0.25);
+            e.PushMidiForTest(0, 0xB0, 0, MidiController.Sustain, 0);   // up
+            Beats(e, 0.25);
+        });
+        var sus = ClipCount(e, p) > 0 ? e.GetMidiClipController(p, 0, MidiController.Sustain) : Array.Empty<AutomationPoint>();
+        int ups = 0;
+        for (int i = 1; i < sus.Length; i++)
+            if (sus[i - 1].Value >= 0.5f && sus[i].Value < 0.5f) ups++;
+        bool startsDown = sus.Length > 0 && sus[0].Value >= 0.5f;
+        yield return (startsDown && ups == 2 && sus[^1].Value < 0.5f,
+            $"a pedal two keyboards hold records up only when the last lets go ({string.Join(" ", sus.Select(x => $"{x.Beat:0.00}:{x.Value:0.0}"))})");
     }
 
     // A scene row inserted above the slots while they record: their notes follow them to the
