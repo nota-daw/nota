@@ -17,7 +17,6 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Application.Midi;
@@ -76,7 +75,7 @@ public sealed class MidiRoutesPanel : UserControl
 
     private void UpdateTicking(bool force)
     {
-        bool shown = IsVisible && this.GetVisualRoot() is not null;
+        bool shown = IsVisible && TopLevel.GetTopLevel(this) is not null;
         if (!shown) { _tick.Stop(); return; }
         Refresh(force);
         if (!_tick.IsEnabled) _tick.Start();
