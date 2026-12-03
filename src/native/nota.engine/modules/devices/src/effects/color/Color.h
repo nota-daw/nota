@@ -49,10 +49,10 @@ class Color final : public Device {
     int32_t builtinKind() const override { return 27; }
     int32_t paramCount() const override { return kNumParams; }
     const char* paramName(int32_t i) const override;
+    uint32_t paramFlags(int32_t i) const override;
     float getParam(int32_t i) const override;
     void setParam(int32_t i, float v) override;
     bool isLatencyConfigurationParam(int32_t i) const override { return i == FftSize || i == Gate || i == PreEnabled; }
-    bool isPresetParam(int32_t i) const override { return i != FftSize; }
     bool acceptsSidechain() const override { return true; }
     bool wantsMidiKey() const override { return true; }
     bool wantsMidiKeyWhenSilent() const override { return true; }

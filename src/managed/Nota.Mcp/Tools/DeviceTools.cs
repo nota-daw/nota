@@ -1259,27 +1259,85 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         });
 
     public sealed record DynEqBand(int Band, bool On, string Type, double FreqHz, double GainDb, double Q, string Mode, double ThresholdDb,
-        double RangeDb, double AttackMs, double ReleaseMs, string Key, bool Dynamic, double LevelDb, double GainNowDb, double ResponseDb);
+        double RangeDb, double AttackMs, double ReleaseMs, string Key, bool Dynamic, double LevelDb, double GainNowDb, double ResponseDb,
+        bool AutoThresh, double KneeDb, int SlopeDbPerOct, string Label, string Note);
     public sealed record DynEqSpectrumBand(double Hz, double Db);
     public sealed record DynEqReading(string Summary, string Live, bool Dynamics, int SoloBand, double OutputDb, int KeyTrackId, bool KeyLive,
-        double InputPeakDb, double OutputPeakDb, double SampleRate, DynEqBand[] Bands, bool SpectrumValid, DynEqSpectrumBand[] Spectrum);
+        double InputPeakDb, double OutputPeakDb, double SampleRate, DynEqBand[] Bands, bool SpectrumValid, DynEqSpectrumBand[] Spectrum,
+        string PhaseMode, bool Lookahead, int LatencySamples, string Analyzer, int AnalyzerRangeDb, bool AnalyzerPeak, string AnalyzerSpeed);
 
-    private static readonly string[] DynEqTypes = { "Low cut", "Low shelf", "Bell", "Notch", "High shelf", "High cut" };
-    private static readonly string[] DynEqModes = { "Static", "Duck", "Lift" };
-
-    [McpServerTool(Name = "read_dynamic_eq"), Description(
-        "Read what a Nota Dynamic EQ-8 (built-in effect kind 13 — eight-band EQ where each band can react to level) is doing right "
-        + "now: the Dynamic master switch, the soloed band (0 = none), output, the key track routed (−1 none) and whether its signal "
-        + "arrives, in / out peaks; per band: on, type, frequency, static gain, Q, mode (Static / Duck — acts above the threshold / "
-        + "Lift — acts below it), threshold, signed range (negative cuts, positive boosts), attack / release, key (Self / Ext), "
-        + "whether it is dynamic now, its detector level (dBFS), the gain it adds now (dB) and the band's static response at its "
-        + "own frequency; plus the output spectrum in 24 log bands (dB). Levels read −120 while silent; they move only while audio "
-        + "runs through the track. get_device_text id 2 explains the parameter layout.")]
-    public Task<DynEqReading> ReadDynamicEq(int trackId, int deviceIndex) => Read(() =>
+    private static readonly string[] DynEqTypes =
     {
+        "Low cut", "Low shelf", "Bell", "Notch", "High shelf", "High cut",
+        "Band pass", "Tilt shelf", "Flat tilt", "All pass",
+    };
+    private static readonly string[] DynEqModes = { "Static", "Duck", "Lift" };
+    private static readonly string[] EqSpeedNames = { "Slow", "Medium", "Fast" };
+    private static readonly string[] EqQualityNames = { "Low", "Med", "High", "Max" };
+    private static readonly string[] EqPhaseNames = { "Zero", "Natural", "Linear" };
+    private static readonly string[] EqCharNames = { "Clean", "Warm" };
+    private static readonly double[] EqTiltDb = { 0.0, 1.5, 3.0, 4.5, 6.0 };
+
+    private static int Idx(string[] names, string v, string what)
+    {
+        int i = Array.FindIndex(names, s => string.Equals(s, v.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (i < 0) throw new ArgumentException($"{what} must be one of: {string.Join(", ", names)}");
+        return i;
+    }
+
+    private void WriteEqParam(int trackId, int deviceIndex, int pc, int p, double value)
+    {
+        if (p < 0 || p >= pc) return;
+        E.BeginAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
+        E.DeviceSetParam(trackId, deviceIndex, p, (float)value);
+        E.EndAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
+    }
+
+    private static int SlopeToParam(int slopeDb) => slopeDb switch
+    {
+        6 => 3, 12 => 0, 18 => 4, 24 => 1, 36 => 5, 48 => 2, 72 => 6, 96 => 7,
+        _ => throw new ArgumentException("slope is 6, 12, 18, 24, 36, 48, 72 or 96"),
+    };
+    private static int ParamToSlopeDb(int slParam) => slParam switch
+    {
+        3 => 6, 0 => 12, 4 => 18, 1 => 24, 5 => 36, 2 => 48, 6 => 72, 7 or 8 => 96, _ => 12,
+    };
+
+    private static int TiltToParam(double tiltDb)
+    {
+        int best = -1;
+        for (int i = 0; i < EqTiltDb.Length; i++)
+            if (Math.Abs(EqTiltDb[i] - tiltDb) < 0.05) { best = i; break; }
+        if (best < 0) throw new ArgumentException("analyzerTiltDb must be 0, 1.5, 3.0, 4.5 or 6.0");
+        return best;
+    }
+
+    private DynEqBand DynEqBandRead(int trackId, int deviceIndex, int b, float[]? sc, int n)
+    {
+        float V(int i) => sc is not null && n > i ? sc[i] : 0f;
+        float Db(int i) => sc is not null && n > i ? sc[i] : -120f;
+        static double R1(double v) => Math.Round(v, 1);
+        int pc = E.DeviceParamCount(trackId, deviceIndex);
+        float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : 0f;
+        int o = b * 10, ty = Math.Clamp((int)Math.Round(Pm(o + 1)), 0, 9), md = Math.Clamp((int)Math.Round(Pm(o + 5)), 0, 2);
+        bool on = Pm(o) > 0.5f, gain = ty is 1 or 2 or 4 or 7 or 8, hasSlope = ty is 0 or 1 or 2 or 4 or 5 or 7;
+        bool ext = Pm(81) >= 0.5f || Pm(84 + b) >= 0.5f;
+        bool dyn = pc <= 83 || Pm(83) >= 0.5f;
+        bool isDyn = dyn && on && gain && md != 0;
+        return new DynEqBand(b + 1, on, DynEqTypes[ty], Math.Round(Pm(o + 2)), gain ? R1(Pm(o + 3)) : 0, Math.Round(Pm(o + 4), 2),
+            gain ? DynEqModes[md] : "Static", R1(Pm(o + 6)), R1(Pm(o + 7)), Math.Round(Pm(o + 8), 1), Math.Round(Pm(o + 9)), ext ? "Ext" : "Self",
+            isDyn, R1(Db(8 + b)), isDyn ? R1(V(b)) : 0, gain ? R1(Pm(o + 3) + (isDyn ? V(b) : 0)) : 0,
+            pc > 109 + b && Pm(109 + b) >= 0.5f, pc > 117 + b ? R1(Pm(117 + b)) : 6.0,
+            hasSlope ? ParamToSlopeDb((int)Math.Round(pc > 93 + b ? Pm(93 + b) : 0f)) : 12,
+            E.EqBandText(trackId, deviceIndex, b, 0), E.EqBandText(trackId, deviceIndex, b, 1));
+    }
+
+    private DynEqReading DynEqRead(int trackId, int deviceIndex, bool spectrum)
+    {
+        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 13) throw new ArgumentException("not a Nota Dynamic EQ-8 (kind 13)");
         const int tele = 32, spec = 96;
         var sc = new float[tele + spec];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = E.DeviceScope(trackId, deviceIndex, sc, spectrum ? sc.Length : tele);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
@@ -1287,17 +1345,9 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : 0f;
         bool dyn = pc <= 83 || Pm(83) >= 0.5f;
         var bands = new DynEqBand[8];
-        for (int b = 0; b < 8; b++)
-        {
-            int o = b * 10, ty = Math.Clamp((int)Math.Round(Pm(o + 1)), 0, 5), md = Math.Clamp((int)Math.Round(Pm(o + 5)), 0, 2);
-            bool on = Pm(o) > 0.5f, gain = ty is 1 or 2 or 4, ext = Pm(81) >= 0.5f || Pm(84 + b) >= 0.5f;
-            bool isDyn = dyn && on && gain && md != 0;
-            bands[b] = new DynEqBand(b + 1, on, DynEqTypes[ty], Math.Round(Pm(o + 2)), gain ? R1(Pm(o + 3)) : 0, Math.Round(Pm(o + 4), 2),
-                gain ? DynEqModes[md] : "Static", R1(Pm(o + 6)), R1(Pm(o + 7)), Math.Round(Pm(o + 8), 1), Math.Round(Pm(o + 9)), ext ? "Ext" : "Self",
-                isDyn, R1(Db(8 + b)), isDyn ? R1(V(b)) : 0, gain ? R1(Pm(o + 3) + (isDyn ? V(b) : 0)) : 0);
-        }
+        for (int b = 0; b < 8; b++) bands[b] = DynEqBandRead(trackId, deviceIndex, b, sc, n);
         var sp = new List<DynEqSpectrumBand>();
-        bool valid = n >= sc.Length && V(18) > 0.5f;
+        bool valid = spectrum && n >= sc.Length && V(18) > 0.5f;
         if (valid)
             for (int k = 0; k < 24; k++)
             {
@@ -1305,39 +1355,55 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
                 for (int b = 4 * k; b < 4 * k + 4; b++) pw += Math.Pow(10, sc[tele + b] / 10);
                 sp.Add(new DynEqSpectrumBand(Math.Round(20 * Math.Pow(1000, (k + 0.5) / 24)), R1(Math.Max(-120, 10 * Math.Log10(Math.Max(1e-12, pw))))));
             }
+        string ph = pc > 134 && Pm(134) >= 0.5f ? "Natural" : "Zero";
+        bool look = pc > 135 && Pm(135) >= 0.5f;
+        string ana = Eq8Analyzer[Math.Clamp((int)Math.Round(pc > 125 ? Pm(125) : 1f), 0, 2)];
+        int anaRng = Eq8RangeDb[Math.Clamp((int)Math.Round(pc > 126 ? Pm(126) : 1f), 0, 2)];
+        bool anaPk = pc > 127 && Pm(127) >= 0.5f;
+        string spd = EqSpeedNames[Math.Clamp((int)Math.Round(pc > 136 ? Pm(136) : 1f), 0, 2)];
         return new DynEqReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1), dyn,
             Math.Clamp((int)Math.Round(Pm(82)), 0, 8), R1(Pm(80)), E.DeviceSidechainSource(trackId, deviceIndex), V(21) > 0.5f,
-            R1(Db(19)), R1(Db(20)), V(16), bands, valid, sp.ToArray());
-    });
+            R1(Db(19)), R1(Db(20)), V(16), bands, valid, sp.ToArray(),
+            ph, look, (int)Math.Round(V(23)), ana, anaRng, anaPk, spd);
+    }
+
+    [McpServerTool(Name = "read_dynamic_eq"), Description(
+        "Read what a Nota Dynamic EQ-8 (built-in effect kind 13 — eight-band EQ where each band can react to level) is doing right "
+        + "now: the Dynamic master switch, the soloed band (0 = none), output, the key track routed (−1 none) and whether its signal "
+        + "arrives, in / out peaks, phase mode, lookahead PDC; per band: on, type, frequency, static gain, Q, mode (Static / Duck — acts above the threshold / "
+        + "Lift — acts below it), threshold, signed range (negative cuts, positive boosts), attack / release, key (Self / Ext), auto-threshold, knee, slope, label/note, "
+        + "whether it is dynamic now, its detector level (dBFS), the gain it adds now (dB) and the band's static response at its "
+        + "own frequency; plus the output spectrum in 24 log bands (dB). Levels read −120 while silent; they move only while audio "
+        + "runs through the track. get_device_text id 2 explains the parameter layout.")]
+    public Task<DynEqReading> ReadDynamicEq(int trackId, int deviceIndex) => Read(() => DynEqRead(trackId, deviceIndex, true));
 
     [McpServerTool(Name = "set_dynamic_eq_band"), Description(
         "Edit one band of a Nota Dynamic EQ-8 (built-in effect kind 13) in one call — only the fields you pass change. type: "
-        + "\"Low cut\" | \"Low shelf\" | \"Bell\" | \"Notch\" | \"High shelf\" | \"High cut\" (only shelves and bells take gain and "
-        + "dynamics). mode: \"Static\" | \"Duck\" (acts as the band's level rises above the threshold) | \"Lift\" (acts as it falls "
-        + "below it). rangeDb is signed: negative cuts, positive boosts (a Duck normally cuts, a Lift boosts; the other sign is "
-        + "upward / downward expansion); full engagement is 6 dB past the threshold. key: \"Self\" or \"Ext\" (the key track — "
-        + "route one with set_device_sidechain). Each change is recorded like a hand edit. Returns the band as read back.")]
+        + "\"Low cut\" | \"Low shelf\" | \"Bell\" | \"Notch\" | \"High shelf\" | \"High cut\" | \"Band pass\" | \"Tilt shelf\" | \"Flat tilt\" | \"All pass\". "
+        + "mode: \"Static\" | \"Duck\" (acts as the band's level rises above the threshold) | \"Lift\" (acts as it falls "
+        + "below it). rangeDb is signed: negative cuts, positive boosts; kneeDb 0..18; slope 6..96 (or brickwall true). key: \"Self\" or \"Ext\" "
+        + "(route track with set_device_sidechain). label/note attach text to the band. Returns the band as read back.")]
     public Task<DynEqBand> SetDynamicEqBand(int trackId, int deviceIndex, [Description("Band 1..8")] int band,
-        bool? on = null, string? type = null, [Description("20..20000 Hz")] double? freqHz = null, [Description("−18..+18 dB")] double? gainDb = null,
-        [Description("0.1..18")] double? q = null, string? mode = null, [Description("−60..+6 dBFS")] double? thresholdDb = null,
-        [Description("−18..+18 dB")] double? rangeDb = null, [Description("0.1..300 ms")] double? attackMs = null,
-        [Description("5..2000 ms")] double? releaseMs = null, string? key = null) => Mutate(() =>
+        bool? on = null, string? type = null, [Description("20..20000 Hz")] double? freqHz = null, [Description("−30..+30 dB")] double? gainDb = null,
+        [Description("0.025..40")] double? q = null, string? mode = null, [Description("−60..+6 dBFS")] double? thresholdDb = null,
+        [Description("−30..+30 dB")] double? rangeDb = null, [Description("0.1..300 ms")] double? attackMs = null,
+        [Description("5..2000 ms")] double? releaseMs = null, string? key = null,
+        [Description("6, 12, 18, 24, 36, 48, 72 or 96")] int? slope = null, string? channel = null,
+        bool? autoThresh = null, [Description("0..18 dB")] double? kneeDb = null, bool? brickwall = null,
+        [Description("Band label ≤ 24 chars")] string? label = null, [Description("Band note ≤ 2000 chars")] string? note = null) => Mutate(() =>
     {
+        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 13) throw new ArgumentException("not a Nota Dynamic EQ-8 (kind 13)");
         if (band < 1 || band > 8) throw new ArgumentException("band is 1..8");
-        int o = (band - 1) * 10;
-        void S(int p, double v)
-        {
-            E.BeginAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
-            E.DeviceSetParam(trackId, deviceIndex, p, (float)v);
-            E.EndAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
-        }
-        int Idx(string[] names, string v, string what)
-        {
-            int i = Array.FindIndex(names, s => string.Equals(s, v.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (i < 0) throw new ArgumentException($"{what} must be one of: {string.Join(", ", names)}");
-            return i;
-        }
-        if (type is not null) S(o + 1, Idx(DynEqTypes, type, "type"));
+        int o = (band - 1) * 10, pc = E.DeviceParamCount(trackId, deviceIndex);
+        void S(int p, double v) => WriteEqParam(trackId, deviceIndex, pc, p, v);
+        int? tyP = type is null ? null : Idx(DynEqTypes, type, "type");
+        int? mdP = mode is null ? null : Idx(DynEqModes, mode, "mode");
+        int? slP = brickwall == true ? 8 : slope is { } sl ? SlopeToParam(sl) : null;
+        int? chP = channel is null ? null : Idx(Eq8Channels, channel, "channel");
+        if (label is not null || note is not null)
+            E.EqSetBandText(trackId, deviceIndex, band - 1, label ?? E.EqBandText(trackId, deviceIndex, band - 1, 0),
+                note ?? E.EqBandText(trackId, deviceIndex, band - 1, 1));
+        if (tyP is { } tv) S(o + 1, tv);
         if (freqHz is { } f) S(o + 2, f);
         if (gainDb is { } g) S(o + 3, g);
         if (q is { } qq) S(o + 4, qq);
@@ -1345,7 +1411,11 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         if (rangeDb is { } r) S(o + 7, r);
         if (attackMs is { } a) S(o + 8, a);
         if (releaseMs is { } rl) S(o + 9, rl);
-        if (mode is not null) S(o + 5, Idx(DynEqModes, mode, "mode"));
+        if (mdP is { } mv) S(o + 5, mv);
+        if (slP is { } sv) S(93 + band - 1, sv);
+        if (chP is { } cv) S(101 + band - 1, cv);
+        if (autoThresh is { } at) S(109 + band - 1, at ? 1 : 0);
+        if (kneeDb is { } kn) S(117 + band - 1, Math.Clamp(kn, 0, 18));
         if (key is not null)
         {
             bool ext = Idx(new[] { "Self", "Ext" }, key, "key") == 1;
@@ -1357,14 +1427,47 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
             S(84 + band - 1, ext ? 1 : 0);
         }
         if (on is { } onv) S(o, onv ? 1 : 0);
-        int ty = Math.Clamp((int)Math.Round(E.DeviceGetParam(trackId, deviceIndex, o + 1)), 0, 5);
-        int md = Math.Clamp((int)Math.Round(E.DeviceGetParam(trackId, deviceIndex, o + 5)), 0, 2);
-        bool gain = ty is 1 or 2 or 4;
-        float Pm(int p) => E.DeviceGetParam(trackId, deviceIndex, p);
-        bool isDyn = Pm(83) >= 0.5f && Pm(o) > 0.5f && gain && md != 0;
-        return new DynEqBand(band, Pm(o) > 0.5f, DynEqTypes[ty], Math.Round(Pm(o + 2)), gain ? Math.Round(Pm(o + 3), 1) : 0, Math.Round(Pm(o + 4), 2),
-            gain ? DynEqModes[md] : "Static", Math.Round(Pm(o + 6), 1), Math.Round(Pm(o + 7), 1), Math.Round(Pm(o + 8), 1), Math.Round(Pm(o + 9)),
-            Pm(81) >= 0.5f || Pm(84 + band - 1) >= 0.5f ? "Ext" : "Self", isDyn, -120, 0, gain ? Math.Round(Pm(o + 3), 1) : 0);
+        return DynEqBandRead(trackId, deviceIndex, band - 1, null, 0);
+    });
+
+    [McpServerTool(Name = "set_dynamic_eq"), Description(
+        "Set the global controls of a Nota Dynamic EQ-8 (built-in effect kind 13): dynamics master switch, soloBand (0=off, 1..8), "
+        + "outputDb (±18), phaseMode (\"Zero\" | \"Natural\"), lookahead (3 ms PDC), analyzer (\"Pre\" | \"Post\" | \"Off\"), "
+        + "analyzerRangeDb (60/90/120), analyzerPeak, analyzerSpeed (\"Slow\" | \"Medium\" | \"Fast\"), analyzerTiltDb (0/1.5/3/4.5/6), "
+        + "analyzerFreeze, collision, pianoRuler, labels.")]
+    public Task<DynEqReading> SetDynamicEq(int trackId, int deviceIndex, bool? dynamics = null,
+        [Description("0 = off, 1..8 = solo band")] int? soloBand = null, [Description("−18..+18 dB")] double? outputDb = null,
+        string? phaseMode = null, bool? lookahead = null, string? analyzer = null, [Description("60, 90 or 120")] int? analyzerRangeDb = null,
+        bool? analyzerPeak = null, string? analyzerSpeed = null, double? analyzerTiltDb = null, bool? analyzerFreeze = null,
+        bool? collision = null, bool? pianoRuler = null, bool? labels = null) => Mutate(() =>
+    {
+        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 13) throw new ArgumentException("not a Nota Dynamic EQ-8 (kind 13)");
+        int pc = E.DeviceParamCount(trackId, deviceIndex);
+        void S(int p, double v) => WriteEqParam(trackId, deviceIndex, pc, p, v);
+        if (outputDb is { } od) S(80, Math.Clamp(od, -18, 18));
+        if (soloBand is { } sb) S(82, Math.Clamp(sb, 0, 8));
+        if (dynamics is { } dy) S(83, dy ? 1 : 0);
+        if (analyzer is not null) S(125, Idx(Eq8Analyzer, analyzer, "analyzer"));
+        if (analyzerRangeDb is { } rd)
+        {
+            int ri = Array.IndexOf(Eq8RangeDb, rd);
+            if (ri < 0) throw new ArgumentException("analyzerRangeDb must be 60, 90 or 120");
+            S(126, ri);
+        }
+        if (analyzerPeak is { } ap) S(127, ap ? 1 : 0);
+        if (analyzerTiltDb is { } td) S(128, TiltToParam(td));
+        if (analyzerFreeze is { } af) S(129, af ? 1 : 0);
+        if (collision is { } cl) S(130, cl ? 1 : 0);
+        if (pianoRuler is { } pr) S(132, pr ? 1 : 0);
+        if (labels is { } lb) S(133, lb ? 1 : 0);
+        if (phaseMode is not null)
+        {
+            int pIdx = Idx(new[] { "Zero", "Natural" }, phaseMode.Replace(" latency", "", StringComparison.OrdinalIgnoreCase).Replace(" phase", "", StringComparison.OrdinalIgnoreCase), "phaseMode");
+            S(134, pIdx);
+        }
+        if (lookahead is { } lk) S(135, lk ? 1 : 0);
+        if (analyzerSpeed is not null) S(136, Idx(EqSpeedNames, analyzerSpeed, "analyzerSpeed"));
+        return DynEqRead(trackId, deviceIndex, false);
     });
 
     public sealed record Eq3Band(string Band, double GainDb, bool Killed, double LevelDb, double GainNowDb);
@@ -1478,7 +1581,8 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         int SlopeDbPerOct, string Channel, string Label, string Note);
     public sealed record Eq8Reading(string Summary, string Live, double ScalePercent, double OutputDb, bool AutoGain, double AutoGainNowDb,
         string Analyzer, int AnalyzerRangeDb, bool AnalyzerPeak, double InputPeakDb, double OutputPeakDb, double SampleRate, Eq8Band[] Bands,
-        bool SpectrumValid, DynEqSpectrumBand[] InputSpectrum, DynEqSpectrumBand[] OutputSpectrum);
+        bool SpectrumValid, DynEqSpectrumBand[] InputSpectrum, DynEqSpectrumBand[] OutputSpectrum,
+        string PhaseMode, string LinearQuality, bool AdaptiveQ, string Character, int SoloBand, bool Collision, int SidechainSourceTrackId, int LatencySamples);
 
     private static readonly string[] Eq8Channels = { "Stereo", "Mid", "Side", "Left", "Right" };
     private static readonly string[] Eq8Analyzer = { "Pre", "Post", "Off" };
@@ -1505,12 +1609,12 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         int pc = E.DeviceParamCount(trackId, deviceIndex);
         float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : p == 56 ? 100f : 0f;
-        int o = b * 5, ty = Math.Clamp((int)Math.Round(Pm(o + 1)), 0, 5);
-        bool gain = ty is 1 or 2 or 4, cut = ty is 0 or 5;
+        int o = b * 5, ty = Math.Clamp((int)Math.Round(Pm(o + 1)), 0, 9);
+        bool gain = ty is 1 or 2 or 4 or 7 or 8, hasSlope = ty is 0 or 1 or 2 or 4 or 5 or 7;
         double scale = Math.Clamp(Pm(56), 0, 200) / 100;
         return new Eq8Band(b + 1, Pm(o) > 0.5f, DynEqTypes[ty], Math.Round(Pm(o + 2)), gain ? Math.Round(Pm(o + 3), 1) : 0,
             gain ? Math.Round(Pm(o + 3) * scale, 1) : 0, Math.Round(Pm(o + 4), 2),
-            cut ? 12 << Math.Clamp((int)Math.Round(Pm(40 + b)), 0, 2) : 12, Eq8Channels[Math.Clamp((int)Math.Round(Pm(48 + b)), 0, 4)],
+            hasSlope ? ParamToSlopeDb((int)Math.Round(Pm(40 + b))) : 12, Eq8Channels[Math.Clamp((int)Math.Round(Pm(48 + b)), 0, 4)],
             E.EqBandText(trackId, deviceIndex, b, 0), E.EqBandText(trackId, deviceIndex, b, 1));
     }
 
@@ -1532,93 +1636,75 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return new Eq8Reading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1), R1(Pm(56)), R1(Pm(57)),
             Pm(58) >= 0.5f, R1(V(2)), Eq8Analyzer[Math.Clamp((int)Math.Round(Pm(59)), 0, 2)],
             Eq8RangeDb[Math.Clamp((int)Math.Round(pc > 60 ? Pm(60) : 1f), 0, 2)], Pm(61) >= 0.5f, R1(Db(0)), R1(Db(1)), V(3), bands,
-            valid, Spec(tele), Spec(tele + spec));
+            valid, Spec(tele), Spec(tele + spec),
+            EqPhaseNames[Math.Clamp((int)Math.Round(pc > 64 ? Pm(64) : 0f), 0, 2)],
+            EqQualityNames[Math.Clamp((int)Math.Round(pc > 65 ? Pm(65) : 1f), 0, 3)],
+            pc > 73 && Pm(73) >= 0.5f, EqCharNames[pc > 74 && Pm(74) >= 0.5f ? 1 : 0],
+            Math.Clamp((int)Math.Round(pc > 72 ? Pm(72) : 0f), 0, 8),
+            pc <= 70 || Pm(70) >= 0.5f, E.DeviceSidechainSource(trackId, deviceIndex), (int)Math.Round(V(6)));
     }
 
     [McpServerTool(Name = "read_eq8"), Description(
         "Read a Nota EQ-8 (built-in effect kind 0 — eight-band parametric EQ): Scale (% applied to every shelf and bell gain), "
         + "output, whether Auto gain is on and the gain it adds now, the analyzer mode the card shows (Pre / Post / Off) with its range "
-        + "(60 / 90 / 120 dB) and peak hold, in / out "
-        + "peaks; per band: on, type, frequency, gain, the effective gain after Scale, Q (the resonance on the cuts), slope "
-        + "(12 / 24 / 48 dB/oct, cuts only), channel (Stereo / Mid / Side / Left / Right) and the user's label and note for "
-        + "the band (what it is for; \"\" when none); plus the input and output spectra "
-        + "in 24 log bands (dB, the loudest 1/6-octave reading in each). Levels read −120 while silent; they move only while audio runs through the track. "
+        + "(60 / 90 / 120 dB) and peak hold, phaseMode (Zero/Natural/Linear), linearQuality, adaptiveQ, character (Clean/Warm), soloBand, "
+        + "sidechain source, in / out peaks; per band: on, type, frequency, gain, the effective gain after Scale, Q, slope "
+        + "(6..96 dB/oct + Brickwall), channel (Stereo / Mid / Side / Left / Right) and label / note; plus 24-band Input/Output spectra. "
         + "set_eq8_band edits a band, set_eq8 the globals.")]
     public Task<Eq8Reading> ReadEq8(int trackId, int deviceIndex) => Read(() => Eq8Read(trackId, deviceIndex, true));
 
     [McpServerTool(Name = "set_eq8_band"), Description(
         "Edit one band of a Nota EQ-8 (built-in effect kind 0) in one call — only the fields you pass change; each change is "
-        + "recorded like a hand edit. type: \"Low cut\" | \"Low shelf\" | \"Bell\" | \"Notch\" | \"High shelf\" | \"High cut\" "
-        + "(only shelves and bells take gain). slope: 12, 24 or 48 dB/oct (cuts only). channel: \"Stereo\" | \"Mid\" | \"Side\" | "
+        + "recorded like a hand edit. type: Low cut | Low shelf | Bell | Notch | High shelf | High cut | Band pass | Tilt shelf | Flat tilt | All pass. "
+        + "slope: 6, 12, 18, 24, 36, 48, 72 or 96 dB/oct (or brickwall true). channel: \"Stereo\" | \"Mid\" | \"Side\" | "
         + "\"Left\" | \"Right\". Setting any field of an off band does not switch it on — pass on true. label (≤ 24 characters, one "
         + "line) and note (≤ 2000, multiline) are the band's text shown on the card; \"\" clears one. Returns the band as read back.")]
     public Task<Eq8Band> SetEq8Band(int trackId, int deviceIndex, [Description("Band 1..8")] int band,
-        bool? on = null, string? type = null, [Description("20..20000 Hz")] double? freqHz = null, [Description("−18..+18 dB")] double? gainDb = null,
-        [Description("0.1..18 (0.71 = flat on the cuts)")] double? q = null, [Description("12, 24 or 48")] int? slope = null,
+        bool? on = null, string? type = null, [Description("20..20000 Hz")] double? freqHz = null, [Description("−30..+30 dB")] double? gainDb = null,
+        [Description("0.025..40 (0.71 = flat on the cuts)")] double? q = null, [Description("6, 12, 18, 24, 36, 48, 72 or 96")] int? slope = null,
         string? channel = null, [Description("The band's label, ≤ 24 characters")] string? label = null,
-        [Description("The band's note, ≤ 2000 characters")] string? note = null) => Mutate(() =>
+        [Description("The band's note, ≤ 2000 characters")] string? note = null, bool? brickwall = null) => Mutate(() =>
     {
         if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 0) throw new ArgumentException("not a Nota EQ-8 (kind 0)");
         if (band < 1 || band > 8) throw new ArgumentException("band is 1..8");
         int o = (band - 1) * 5, pc = E.DeviceParamCount(trackId, deviceIndex);
-        void S(int p, double v)
-        {
-            if (p >= pc) return;
-            E.BeginAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
-            E.DeviceSetParam(trackId, deviceIndex, p, (float)v);
-            E.EndAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
-        }
-        int Idx(string[] names, string v, string what)
-        {
-            int i = Array.FindIndex(names, s => string.Equals(s, v.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (i < 0) throw new ArgumentException($"{what} must be one of: {string.Join(", ", names)}");
-            return i;
-        }
-        // Check every argument before changing anything, so a refused call leaves the band as it was.
+        void S(int p, double v) => WriteEqParam(trackId, deviceIndex, pc, p, v);
         int? ti = type is null ? null : Idx(DynEqTypes, type, "type");
         int? ci = channel is null ? null : Idx(Eq8Channels, channel, "channel");
-        if (slope is { } bad && bad is not (12 or 24 or 48)) throw new ArgumentException("slope is 12, 24 or 48");
+        int? slParam = brickwall == true ? 8 : slope is { } slVal ? SlopeToParam(slVal) : null;
         if (label is not null || note is not null)
             E.EqSetBandText(trackId, deviceIndex, band - 1, label ?? E.EqBandText(trackId, deviceIndex, band - 1, 0),
                 note ?? E.EqBandText(trackId, deviceIndex, band - 1, 1));
         if (ti is { } tv) S(o + 1, tv);
         if (freqHz is { } f) S(o + 2, Math.Clamp(f, 20, 20000));
-        if (gainDb is { } g) S(o + 3, Math.Clamp(g, -18, 18));
-        if (q is { } qq) S(o + 4, Math.Clamp(qq, 0.1, 18));
-        if (slope is { } sl) S(40 + band - 1, sl == 12 ? 0 : sl == 24 ? 1 : 2);
+        if (gainDb is { } g) S(o + 3, Math.Clamp(g, -30, 30));
+        if (q is { } qq) S(o + 4, Math.Clamp(qq, 0.025, 40));
+        if (slParam is { } sp) S(40 + band - 1, sp);
         if (ci is { } cv) S(48 + band - 1, cv);
         if (on is { } onv) S(o, onv ? 1 : 0);
         return Eq8BandRead(trackId, deviceIndex, band - 1);
     });
 
     [McpServerTool(Name = "set_eq8"), Description(
-        "Set the global controls of a Nota EQ-8 (built-in effect kind 0) — only the fields you pass change; each change is recorded "
-        + "like a hand edit. scalePercent 0..200 multiplies every shelf and bell gain (100 = as set, 0 = flat). outputDb ±12. "
-        + "autoGain adds the opposite of the average level of the shelves and bells (cuts and notches do not count; ±12 dB max). analyzer \"Pre\" | \"Post\" | \"Off\" picks the "
-        + "spectrum the card draws; analyzerRangeDb 60, 90 or 120 sets how far below 0 dBFS its bottom edge is; analyzerPeak "
-        + "turns its peak-hold line on. All three are display only. Returns the device as read back (without the spectra).")]
+        "Set the global controls of a Nota EQ-8 (built-in effect kind 0) — only the fields you pass change. scalePercent 0..200 multiplies gains. "
+        + "outputDb ±24. autoGain compensates active level. analyzer \"Pre\" | \"Post\" | \"Off\", analyzerRangeDb 60/90/120, analyzerPeak bool, "
+        + "phaseMode \"Zero\" | \"Natural\" | \"Linear\", linearQuality \"Low\" | \"Med\" | \"High\" | \"Max\", adaptiveQ bool, "
+        + "character \"Clean\" | \"Warm\", soloBand 0..8, collision bool, analyzerTiltDb 0/1.5/3/4.5/6, analyzerSpeed \"Slow\" | \"Medium\" | \"Fast\", "
+        + "analyzerFreeze bool, pianoRuler bool, labels bool.")]
     public Task<Eq8Reading> SetEq8(int trackId, int deviceIndex, [Description("0..200 %")] double? scalePercent = null,
-        [Description("−12..+12 dB")] double? outputDb = null, bool? autoGain = null, string? analyzer = null,
-        [Description("60, 90 or 120")] int? analyzerRangeDb = null, bool? analyzerPeak = null) => Mutate(() =>
+        [Description("−24..+24 dB")] double? outputDb = null, bool? autoGain = null, string? analyzer = null,
+        [Description("60, 90 or 120")] int? analyzerRangeDb = null, bool? analyzerPeak = null,
+        string? phaseMode = null, string? linearQuality = null, bool? adaptiveQ = null, string? character = null,
+        [Description("0 = off, 1..8 = solo band")] int? soloBand = null, bool? collision = null, double? analyzerTiltDb = null,
+        string? analyzerSpeed = null, bool? analyzerFreeze = null, bool? pianoRuler = null, bool? labels = null) => Mutate(() =>
     {
         if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 0) throw new ArgumentException("not a Nota EQ-8 (kind 0)");
         int pc = E.DeviceParamCount(trackId, deviceIndex);
-        void S(int p, double v)
-        {
-            if (p >= pc) return;
-            E.BeginAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
-            E.DeviceSetParam(trackId, deviceIndex, p, (float)v);
-            E.EndAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
-        }
+        void S(int p, double v) => WriteEqParam(trackId, deviceIndex, pc, p, v);
         if (scalePercent is { } sp) S(56, Math.Clamp(sp, 0, 200));
-        if (outputDb is { } od) S(57, Math.Clamp(od, -12, 12));
+        if (outputDb is { } od) S(57, Math.Clamp(od, -24, 24));
         if (autoGain is { } ag) S(58, ag ? 1 : 0);
-        if (analyzer is not null)
-        {
-            int i = Array.FindIndex(Eq8Analyzer, s => string.Equals(s, analyzer.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (i < 0) throw new ArgumentException("analyzer must be Pre, Post or Off");
-            S(59, i);
-        }
+        if (analyzer is not null) S(59, Idx(Eq8Analyzer, analyzer, "analyzer"));
         if (analyzerRangeDb is { } rd)
         {
             int i = Array.IndexOf(Eq8RangeDb, rd);
@@ -1626,6 +1712,21 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
             S(60, i);
         }
         if (analyzerPeak is { } ap) S(61, ap ? 1 : 0);
+        if (labels is { } lb) S(62, lb ? 1 : 0);
+        if (phaseMode is not null)
+        {
+            int pIdx = Idx(EqPhaseNames, phaseMode.Replace(" latency", "", StringComparison.OrdinalIgnoreCase).Replace(" phase", "", StringComparison.OrdinalIgnoreCase), "phaseMode");
+            S(64, pIdx);
+        }
+        if (linearQuality is not null) S(65, Idx(EqQualityNames, linearQuality, "linearQuality"));
+        if (analyzerTiltDb is { } td) S(67, TiltToParam(td));
+        if (analyzerSpeed is not null) S(68, Idx(EqSpeedNames, analyzerSpeed, "analyzerSpeed"));
+        if (analyzerFreeze is { } af) S(69, af ? 1 : 0);
+        if (collision is { } cl) S(70, cl ? 1 : 0);
+        if (pianoRuler is { } pr) S(71, pr ? 1 : 0);
+        if (soloBand is { } sb) S(72, Math.Clamp(sb, 0, 8));
+        if (adaptiveQ is { } aq) S(73, aq ? 1 : 0);
+        if (character is not null) S(74, Idx(EqCharNames, character, "character"));
         return Eq8Read(trackId, deviceIndex, false);
     });
 

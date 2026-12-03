@@ -715,6 +715,7 @@ class EngineRuntime {
 
     IoOps io_{*this};
     mutable std::unordered_map<int32_t, std::vector<float>> instrumentDefaults_;
+    mutable std::unordered_map<int32_t, std::vector<uint32_t>> builtinParamFlags_;
 
     // specs/099 audio-thread state, kept last to preserve buffer alignment
     float masterPanG_[4] = {1.0f, 0.0f, 0.0f, 1.0f};

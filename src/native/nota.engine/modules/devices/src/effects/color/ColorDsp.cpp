@@ -52,6 +52,17 @@ const char* Color::paramName(int32_t i) const {
     return i >= 0 && i < kNumParams ? names[i] : "";
 }
 
+uint32_t Color::paramFlags(int32_t i) const {
+    switch (i) {
+    case View:
+    case RetiredMode: return dsp::kParamEditorView;
+    case FftSize: return dsp::kParamConfig | dsp::kParamNoPreset;
+    case Gate:
+    case PreEnabled: return dsp::kParamConfig;
+    default: return dsp::kParamSound;
+    }
+}
+
 float Color::getParam(int32_t i) const {
     return i >= 0 && i < kNumParams ? p_[static_cast<size_t>(i)].load(std::memory_order_relaxed) : 0;
 }

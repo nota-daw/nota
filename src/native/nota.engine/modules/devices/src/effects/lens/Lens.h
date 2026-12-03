@@ -161,6 +161,7 @@ class Lens : public Device {
 
     int32_t paramCount() const override { return kNumParams; }
     const char* paramName(int32_t i) const override;
+    uint32_t paramFlags(int32_t i) const override;
     float paramMin(int32_t /*i*/) const override { return 0.0f; }
     float paramMax(int32_t i) const override { return i == View ? 2.0f : 1.0f; } // View: 0 = L, 1 = S, 2 = XL (#540)
     float getParam(int32_t i) const override;

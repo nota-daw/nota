@@ -81,72 +81,118 @@ internal static class TrackSnapshotArenaSimdTests
     private static void AddScalarEqBand(
         List<ScalarBiquad> chain, int type, double sr, double f0, double gainDb, double q, int slope)
     {
-        static ScalarBiquad MakeOne(int ty, double sampleRate, double freq, double gDb, double qq)
+        static double ClampW0(double sampleRate, double freq)
         {
-            double w0 = 2.0 * Math.PI * freq / sampleRate;
-            double cw = Math.Cos(w0), sw = Math.Sin(w0);
-            double b0, b1, b2, a0, a1, a2;
-            if (ty == 0 || ty == 5) // LowCut (HPF) / HighCut (LPF)
-            {
-                double alpha = sw / (2.0 * Math.Max(0.05, qq));
-                if (ty == 0) { b0 = (1.0 + cw) * 0.5; b1 = -(1.0 + cw); b2 = (1.0 + cw) * 0.5; }
-                else { b0 = (1.0 - cw) * 0.5; b1 = 1.0 - cw; b2 = (1.0 - cw) * 0.5; }
-                a0 = 1.0 + alpha; a1 = -2.0 * cw; a2 = 1.0 - alpha;
-            }
-            else if (ty == 3) // Notch
-            {
-                double alpha = sw / (2.0 * Math.Max(0.05, qq));
-                b0 = 1.0; b1 = -2.0 * cw; b2 = 1.0;
-                a0 = 1.0 + alpha; a1 = -2.0 * cw; a2 = 1.0 - alpha;
-            }
-            else if (ty == 2) // Bell
-            {
-                double a = Math.Pow(10.0, gDb / 40.0);
-                double alpha = sw / (2.0 * Math.Max(0.05, qq));
-                b0 = 1.0 + alpha * a; b1 = -2.0 * cw; b2 = 1.0 - alpha * a;
-                a0 = 1.0 + alpha / a; a1 = -2.0 * cw; a2 = 1.0 - alpha / a;
-            }
-            else // LowShelf (1) / HighShelf (4)
-            {
-                double a = Math.Pow(10.0, gDb / 40.0);
-                double beta = Math.Sqrt(2.0 * a);
-                double ap1 = a + 1.0, am1 = a - 1.0;
-                if (ty == 1)
-                {
-                    b0 = a * (ap1 - am1 * cw + beta * sw);
-                    b1 = 2.0 * a * (am1 - ap1 * cw);
-                    b2 = a * (ap1 - am1 * cw - beta * sw);
-                    a0 = ap1 + am1 * cw + beta * sw;
-                    a1 = -2.0 * (am1 + ap1 * cw);
-                    a2 = ap1 + am1 * cw - beta * sw;
-                }
-                else
-                {
-                    b0 = a * (ap1 + am1 * cw + beta * sw);
-                    b1 = -2.0 * a * (am1 + ap1 * cw);
-                    b2 = a * (ap1 + am1 * cw - beta * sw);
-                    a0 = ap1 - am1 * cw + beta * sw;
-                    a1 = 2.0 * (am1 - ap1 * cw);
-                    a2 = ap1 - am1 * cw - beta * sw;
-                }
-            }
-            return new ScalarBiquad { B0 = b0 / a0, B1 = b1 / a0, B2 = b2 / a0, A1 = a1 / a0, A2 = a2 / a0 };
+            double safeSr = sampleRate > 1.0 ? sampleRate : 44100.0;
+            double r = Math.Clamp(freq / safeSr, 1e-5, 0.49);
+            return Math.Max(1e-4, 2.0 * Math.PI * r);
         }
 
-        if ((type == 0 || type == 5) && slope > 0)
+        static void VicanekDen(double w0, double qq, out double a1, out double a2)
         {
-            double[] qs = slope == 1
-                ? [0.54119610, 1.30656296]
-                : [0.50979558, 0.60134489, 0.89997622, 2.56291545];
-            double res = q / 0.70710678;
-            for (int k = 0; k < qs.Length; k++)
+            double inv2Q = 0.5 / Math.Max(qq, 0.025);
+            double e1 = Math.Exp(-inv2Q * w0);
+            a1 = inv2Q <= 1.0
+                ? -2.0 * e1 * Math.Cos(Math.Sqrt(1.0 - inv2Q * inv2Q) * w0)
+                : -2.0 * e1 * Math.Cosh(Math.Sqrt(inv2Q * inv2Q - 1.0) * w0);
+            a2 = e1 * e1;
+        }
+
+        static ScalarBiquad FinalizeB012(double a1, double a2, double B0, double B1, double B2)
+        {
+            double s0 = Math.Sqrt(Math.Max(B0, 1e-30));
+            double s1 = Math.Sqrt(Math.Max(B1, 1e-30));
+            double W = 0.5 * (s0 + s1), D = 0.5 * (s0 - s1);
+            double cB2 = Math.Max(B2, -0.999999 * W * W);
+            double b0 = 0.5 * (W + Math.Sqrt(Math.Max(0.0, W * W + cB2)));
+            return new ScalarBiquad { B0 = b0, B1 = D, B2 = W - b0, A1 = a1, A2 = a2 };
+        }
+
+        static ScalarBiquad VicanekHP(double sampleRate, double freq, double qq)
+        {
+            double w0 = ClampW0(sampleRate, freq);
+            VicanekDen(w0, qq, out double a1, out double a2);
+            double A0 = (1.0 + a1 + a2) * (1.0 + a1 + a2), A1 = (1.0 - a1 + a2) * (1.0 - a1 + a2), A2 = -4.0 * a2;
+            double half = Math.Sin(0.5 * w0), s1 = Math.Max(half * half, 1e-12), s0 = 1.0 - s1, s2 = 4.0 * s0 * s1;
+            double b0 = Math.Max(qq, 0.025) * Math.Sqrt(Math.Max(A0 * s0 + A1 * s1 + A2 * s2, 1e-24)) / (4.0 * s1);
+            return new ScalarBiquad { B0 = b0, B1 = -2.0 * b0, B2 = b0, A1 = a1, A2 = a2 };
+        }
+
+        static ScalarBiquad VicanekBell(double sampleRate, double freq, double gDb, double qq)
+        {
+            if (Math.Abs(gDb) < 1e-6) return new ScalarBiquad();
+            bool cut = gDb < 0.0;
+            double G = Math.Pow(10.0, Math.Abs(gDb) / 20.0), qc = Math.Max(qq, 0.025), w0 = ClampW0(sampleRate, freq);
+            VicanekDen(w0, qc, out double a1, out double a2);
+            double A0 = (1.0 + a1 + a2) * (1.0 + a1 + a2), A1 = (1.0 - a1 + a2) * (1.0 - a1 + a2), A2 = -4.0 * a2;
+            double half = Math.Sin(0.5 * w0), s1 = half * half, s0 = 1.0 - s1, s2 = Math.Max(4.0 * s0 * s1, 1e-18);
+            double u = Math.PI / Math.Max(w0, 1e-6), u2 = u * u, bBase = (1.0 - u2) * (1.0 - u2);
+            double B0 = A0;
+            double B1 = A1 * (bBase + (G * u / qc) * (G * u / qc)) / Math.Max(bBase + (u / qc) * (u / qc), 1e-18);
+            double B2 = (G * G * (A0 * s0 + A1 * s1 + A2 * s2) - B0 * s0 - B1 * s1) / s2;
+            var c = FinalizeB012(a1, a2, B0, B1, B2);
+            return cut ? new ScalarBiquad { B0 = 1.0 / c.B0, B1 = c.A1 / c.B0, B2 = c.A2 / c.B0, A1 = c.B1 / c.B0, A2 = c.B2 / c.B0 } : c;
+        }
+
+        static ScalarBiquad VicanekLowShelf(double sampleRate, double freq, double gDb, double qq)
+        {
+            if (Math.Abs(gDb) < 1e-6) return new ScalarBiquad();
+            bool cut = gDb < 0.0;
+            double G = Math.Pow(10.0, Math.Abs(gDb) / 20.0), g4 = Math.Pow(G, 0.25);
+            double qc = Math.Clamp(qq, 0.1, 20.0), w0 = ClampW0(sampleRate, freq), wp = w0 / g4;
+            VicanekDen(wp, qc, out double a1, out double a2);
+            double A0 = (1.0 + a1 + a2) * (1.0 + a1 + a2), A1 = (1.0 - a1 + a2) * (1.0 - a1 + a2), A2 = -4.0 * a2;
+            double Ha2(double w)
             {
-                double qk = Math.Clamp(k == qs.Length - 1 ? qs[k] * res : qs[k], 0.1, 40.0);
-                chain.Add(MakeOne(type, sr, f0, 0.0, qk));
+                double rz = w / (w0 * g4), rp = w / wp;
+                double num = (1.0 - rz * rz) * (1.0 - rz * rz) + (rz / qc) * (rz / qc);
+                double den = (1.0 - rp * rp) * (1.0 - rp * rp) + (rp / qc) * (rp / qc);
+                return (G * G) * num / Math.Max(den, 1e-24);
+            }
+            double B0 = A0 * G * G, B1 = A1 * Ha2(Math.PI);
+            double half = Math.Sin(0.5 * w0), s1 = half * half, s0 = 1.0 - s1, s2 = Math.Max(4.0 * s0 * s1, 1e-18);
+            double B2 = (Ha2(w0) * (A0 * s0 + A1 * s1 + A2 * s2) - B0 * s0 - B1 * s1) / s2;
+            var c = FinalizeB012(a1, a2, B0, B1, B2);
+            return cut ? new ScalarBiquad { B0 = 1.0 / c.B0, B1 = c.A1 / c.B0, B2 = c.A2 / c.B0, A1 = c.B1 / c.B0, A2 = c.B2 / c.B0 } : c;
+        }
+
+        static ScalarBiquad VicanekHighShelf(double sampleRate, double freq, double gDb, double qq)
+        {
+            if (Math.Abs(gDb) < 1e-6) return new ScalarBiquad();
+            var c = VicanekLowShelf(sampleRate, freq, -gDb, qq);
+            double G = Math.Pow(10.0, gDb / 20.0);
+            return new ScalarBiquad { B0 = c.B0 * G, B1 = c.B1 * G, B2 = c.B2 * G, A1 = c.A1, A2 = c.A2 };
+        }
+
+        if (type == 0)
+        {
+            int pairs = slope == 1 ? 2 : slope == 2 ? 4 : 1;
+            double[] qs = slope == 1
+                ? [0.5 / Math.Cos(Math.PI * 1.0 / 8.0), 0.5 / Math.Cos(Math.PI * 3.0 / 8.0)]
+                : slope == 2
+                    ? [0.5 / Math.Cos(Math.PI * 1.0 / 16.0), 0.5 / Math.Cos(Math.PI * 3.0 / 16.0), 0.5 / Math.Cos(Math.PI * 5.0 / 16.0), 0.5 / Math.Cos(Math.PI * 7.0 / 16.0)]
+                    : [0.5 / Math.Cos(Math.PI * 1.0 / 4.0)];
+            double res = Math.Max(q, 0.025) / 0.70710678;
+            for (int k = 0; k < pairs; k++)
+            {
+                double qk = k == pairs - 1 ? Math.Clamp(qs[k] * res, 0.025, 40.0) : qs[k];
+                chain.Add(VicanekHP(sr, f0, qk));
             }
             return;
         }
-        chain.Add(MakeOne(type, sr, f0, gainDb, q));
+        if (type == 3)
+        {
+            double w0 = 2.0 * Math.PI * f0 / sr, cw = Math.Cos(w0), alpha = Math.Sin(w0) / (2.0 * Math.Max(0.025, q));
+            double a0 = 1.0 + alpha;
+            chain.Add(new ScalarBiquad { B0 = 1.0 / a0, B1 = -2.0 * cw / a0, B2 = 1.0 / a0, A1 = -2.0 * cw / a0, A2 = (1.0 - alpha) / a0 });
+            return;
+        }
+        chain.Add(type switch
+        {
+            1 => VicanekLowShelf(sr, f0, gainDb, q),
+            2 => VicanekBell(sr, f0, gainDb, q),
+            _ => VicanekHighShelf(sr, f0, gainDb, q),
+        });
     }
 
     // CoW multi-track session: untouched tracks share immutable CowSlice storage across edits,

@@ -139,6 +139,7 @@ class NOTA_ENGINE_CORE_API Engine::Parameter {
     float defaultValue() const;
     std::string id() const;
     std::string name() const;
+    uint32_t flags() const;
     std::string text() const;
     int32_t steps() const;
     std::string stepText(int32_t step) const;
