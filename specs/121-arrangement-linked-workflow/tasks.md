@@ -1,5 +1,9 @@
 # Implementation tasks
 
+The initial delivery is scoped in issue #1162. Follow-up requirements for shared audio edits,
+MIDI event handling, editor selections, instance controls, crossfades, and broader verification
+are tracked in #1163. The checklist below preserves the original plan and its checkpoints.
+
 ## Setup
 
 - [x] T001 Verify approval, resolve the loop-handle location and prepare the feature worktree and spec.
