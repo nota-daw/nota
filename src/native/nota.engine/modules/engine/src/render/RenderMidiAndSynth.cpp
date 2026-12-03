@@ -168,7 +168,7 @@ int EngineRuntime::gatherInstrumentNotes(
                 for (const MidiClip& clip : t.midiClips.read()) {
                     if constexpr (Looping) {
                         if (clip.loopRegion) {
-                            if (seamOffs_) {
+                            if (seamOffs_ && clip.active) {
                                 // The old repeat can be far from the new playhead. Only
                                 // release crossing notes here, then chase the new window.
                                 const double seamBeat = transport_.beatAtSamples(seamEndSamples_);

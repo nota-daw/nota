@@ -24,6 +24,7 @@ internal static class LoopSeamTests
         foreach (var r in ReleaseTail()) yield return r;
         foreach (var r in ClipNoteAcrossEnd()) yield return r;
         foreach (var r in RepeatedClipNoteAcrossEnd()) yield return r;
+        foreach (var r in InactiveRepeatWithHeldKey()) yield return r;
         foreach (var r in Arpeggiator()) yield return r;
         foreach (var r in RecordAcrossSeam()) yield return r;
         foreach (var r in RoutedAcrossSeam()) yield return r;
@@ -113,6 +114,34 @@ internal static class LoopSeamTests
             yield return (sounding > 1e-3 && after < 1e-4 && position < 1.0,
                 $"loop seam: a later clip repeat releases at beat {end} (rms {sounding:F4} → {after:F6})");
         }
+    }
+
+    private static IEnumerable<(bool, string)> InactiveRepeatWithHeldKey()
+    {
+        using var e = Looped(out int t);
+        e.PluginParamSet(t, -1, SynthRelease, 0.0f);
+        e.SetLoop(true, 0.0, 3.5);
+        int clip = e.AddMidiClip(t, 0.0, 2.0);
+        e.SetClipNotes(t, clip, [new NotaNote(60, 1.0, 1.0, 0.9f)]);
+        if (!e.SetArrangementClipLoop(t, clip, 0.0, 2.0, 0.0, 6.0, checkpoint: true))
+        {
+            yield return (false, "loop seam: could not prepare the inactive repeating clip");
+            yield break;
+        }
+
+        e.SetClipActive(t, clip, false);
+        e.Seek(2.75);
+        Beats(e, 0.01);
+        e.Play();
+        e.NoteOn(60, 0.8f);
+        float sounding = Beats(e, 0.6);
+        Beats(e, 0.35);
+        float after = Beats(e, 0.25);
+        double position = e.PositionBeats;
+        e.NoteOff(60);
+        e.StopTransport();
+        yield return (sounding > 1e-3 && after > sounding * 0.5 && position < 1.0,
+            $"loop seam: an inactive repeat leaves a same-pitch live key held (rms {sounding:F4} → {after:F4})");
     }
 
     // A note released just before the loop end rings out its release tail into the next pass.
