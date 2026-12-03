@@ -1172,9 +1172,8 @@ public sealed partial class ArrangementView
         {
             var loop = clip.ArrangementLoop ?? (0.0, clip.LengthBeats, 0.0);
             var form = new StackPanel { Spacing = 6, MinWidth = 220 };
-            TextBox AddField(string key, double? value)
+            TextBox AddField(string label, double? value)
             {
-                string label = Loc.T(key);
                 var box = new TextBox { Text = value?.ToString("G", CultureInfo.CurrentCulture) };
                 Avalonia.Automation.AutomationProperties.SetName(box, label);
                 form.Children.Add(new TextBlock { Text = label });
@@ -1182,10 +1181,10 @@ public sealed partial class ArrangementView
                 return box;
             }
 
-            var begin = AddField("arrangement.loop_source_start", loop.Item1);
-            var end = AddField("arrangement.loop_source_end", loop.Item2);
-            var offset = AddField("arrangement.loop_offset_beats", loop.Item3);
-            var repeats = AddField("arrangement.loop_repeat_count", null);
+            var begin = AddField(Loc.T("arrangement.loop_source_start"), loop.Item1);
+            var end = AddField(Loc.T("arrangement.loop_source_end"), loop.Item2);
+            var offset = AddField(Loc.T("arrangement.loop_offset_beats"), loop.Item3);
+            var repeats = AddField(Loc.T("arrangement.loop_repeat_count"), null);
             repeats.PlaceholderText = Loc.T("arrangement.loop_keep_length");
             var error = new TextBlock { IsVisible = false, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 };
             form.Children.Add(error);
