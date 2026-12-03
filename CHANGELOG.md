@@ -124,6 +124,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+- **VST2 plug-in editors render correctly on Linux** (#1169).
 - **Piano Roll (#1160)**: The keyboard and note grid fill the pitch viewport at minimum
   zoom. The zoom and scroll limits follow the Event Lane height in docked and detached editors.
 - **Warp preserves streamed audio when rebuilt during playback** (#1149).
