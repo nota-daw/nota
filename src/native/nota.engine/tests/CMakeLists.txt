@@ -16,6 +16,15 @@ nota_enable_strict_cxx(test_math)
 target_link_libraries(test_math PRIVATE nota::math)
 add_test(NAME nota_math COMMAND test_math)
 
+add_executable(test_meter_map test_meter_map.cpp)
+nota_apply_common_target_settings(test_meter_map)
+nota_enable_strict_cxx(test_meter_map)
+target_include_directories(test_meter_map PRIVATE
+    "${PROJECT_SOURCE_DIR}/modules/engine/src"
+    "${PROJECT_SOURCE_DIR}/modules/engine/include"
+)
+add_test(NAME nota_meter_map COMMAND test_meter_map)
+
 add_executable(test_media
     test_media.cpp
 )

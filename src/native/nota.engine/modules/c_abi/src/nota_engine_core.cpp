@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <new>
 #include <string>
 #include <utility>
@@ -319,10 +320,60 @@ NotaResult nota_transport_set_time_signature(NotaEngine* e, int32_t num, int32_t
     return NOTA_OK;
 }
 
+NotaResult nota_transport_set_meter_markers(NotaEngine* e, const NotaMeterMarker* markers, int32_t count) {
+    if (!e || count < 0 || (count > 0 && !markers)) return NOTA_ERR_INVALID_ARG;
+    try {
+        std::vector<nota::engine::MeterMarker> values;
+        values.reserve(static_cast<size_t>(count));
+        for (int32_t i = 0; i < count; ++i)
+            values.push_back({markers[i].bar, markers[i].numerator, markers[i].denominator, markers[i].click_count,
+                markers[i].click_accents, markers[i].grid_count, markers[i].grid_accents});
+        return nota::c_abi::eng(e).transport().setMeterMarkers(values) ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
+}
+
+int32_t nota_transport_meter_marker_count(const NotaEngine* e) {
+    return e ? nota::c_abi::ceng(e).transport().meterMarkerCount() : 0;
+}
+
+NotaResult nota_transport_meter_marker(const NotaEngine* e, int32_t index, NotaMeterMarker* out) {
+    if (!e || !out) return NOTA_ERR_INVALID_ARG;
+    nota::engine::MeterMarker marker{};
+    if (!nota::c_abi::ceng(e).transport().meterMarker(index, marker)) return NOTA_ERR_INVALID_ARG;
+    *out = {marker.bar, marker.numerator, marker.denominator, marker.clickCount, marker.clickAccents, marker.gridCount,
+        marker.gridAccents};
+    return NOTA_OK;
+}
+
 NotaResult nota_transport_set_loop(NotaEngine* e, int32_t enabled, double s, double en) {
     if (!e) return NOTA_ERR_INVALID_ARG;
     nota::c_abi::eng(e).transport().setLoop(enabled != 0, s, en);
     return NOTA_OK;
+}
+
+struct NotaClickSound {
+    std::shared_ptr<const nota::media::SampleBuffer> sample;
+};
+
+NotaClickSound* nota_click_sound_prepare(const char* path) {
+    if (!path || !*path) return nullptr;
+    try {
+        auto sample = nota::Engine::Transport::prepareClickSound(path);
+        return sample ? std::make_unique<NotaClickSound>(NotaClickSound{std::move(sample)}).release() : nullptr;
+    } catch (...) { return nullptr; }
+}
+
+void nota_click_sound_destroy(NotaClickSound* sound) {
+    std::unique_ptr<NotaClickSound> owned(sound);
+}
+
+NotaResult nota_transport_set_click_sound(NotaEngine* e, int32_t strong, const NotaClickSound* sound) {
+    if (!e || (strong != 0 && strong != 1)) return NOTA_ERR_INVALID_ARG;
+    try {
+        return nota::c_abi::eng(e).transport().setClickSound(strong != 0, sound ? sound->sample : nullptr)
+                   ? NOTA_OK
+                   : NOTA_ERR_INVALID_ARG;
+    } catch (...) { return NOTA_ERR_INVALID_ARG; }
 }
 
 NotaResult nota_transport_set_metronome(NotaEngine* e, int32_t enabled) {

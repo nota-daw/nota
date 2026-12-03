@@ -179,12 +179,13 @@ public sealed partial class ArrangementView
             // Bar numbers in mono 7. The almanac labels every 4 bars at its base scale
             // (16px a bar); zoomed in far enough that a single bar has room, every bar is named.
             double barLength = _o.TempoAxis ? _o.TempoBarLength : _o._beatsPerBar;
-            int firstBar = (int)Math.Floor(_o.XToBeat(0) / barLength);
-            double barPx = _o.BeatToX((firstBar + 1) * barLength) - _o.BeatToX(firstBar * barLength);
+            double BarBeat(int bar) => _o._meterGrid?.BeatAtBar(bar) ?? bar * barLength;
+            int firstBar = _o._meterGrid?.BarAtBeat(_o.XToBeat(0)) ?? (int)Math.Floor(_o.XToBeat(0) / barLength);
+            double barPx = _o.BeatToX(BarBeat(firstBar + 1)) - _o.BeatToX(BarBeat(firstBar));
             int labelEvery = barPx >= 40 ? 1 : 4;
             for (int bar = firstBar; ; bar++)
             {
-                double beat = bar * barLength;
+                double beat = BarBeat(bar);
                 double x = _o.BeatToX(beat);
                 if (x > w) break;
                 if (x < 0) continue;

@@ -7,6 +7,7 @@ namespace nota::detail {
 
 void inheritGraphLevel(Graph& dst, const Graph& src) {
     dst.tempoMap = src.tempoMap;
+    dst.meterMap = src.meterMap;
     dst.sceneCount = src.sceneCount;
     dst.scenes = src.scenes;
     dst.masterVolume = src.masterVolume;

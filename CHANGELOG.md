@@ -23,6 +23,16 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Time Signature Track (#588)**: Add, move, edit, or delete meter markers by bar below Sections.
+  Double-click empty space on the lane to open the marker editor at the nearest bar.
+  Show or hide the lane beside Assistant. Transport, Arrangement, Piano Roll, and the default
+  metronome click follow the project's meter changes.
+- **Metronome patterns (#588)**: Right-click the metronome to edit strong, normal and muted
+  subdivisions for the current meter region, choose a built-in pattern, save presets or set the count-in.
+  Import separate Normal and Strong click sounds in the Sounds tab for playback and count-in.
+  The count-in follows the starting region’s meter and click pattern.
+- **Grid accents (#588)**: Choose which subdivisions get thicker grid lines in Arrangement
+  and Piano Roll for each meter region. Set them in the metronome editor's Options tab.
 - **Tempo mapping (#1129)**: Ctrl-drag a beat or bar in the master Tempo lane to align
   the musical grid with a recording. Audio keeps its timing and MIDI follows the tempo map.
 - **Detached Piano Roll (#1123)**: Use the Devices toolbar toggle to give the note grid

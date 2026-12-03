@@ -89,6 +89,14 @@ public partial class MainWindow
         B("view.popOutDetail", () => OnToggleDetailWindow(this, e));
         B("view.toggleOverview", () => OnMenuToggleOverview(this, e));
         B("view.toggleSections", () => OnMenuToggleSections(this, e));
+        B("view.toggleMeterTrack", () =>
+        {
+            Timeline.ShowMeterTrack = !Timeline.ShowMeterTrack;
+            MeterTrackToggle.IsChecked = Timeline.ShowMeterTrack;
+            if (_vm is not { } vm) return;
+            vm.Settings.Current.ArrangementShowMeterTrack = Timeline.ShowMeterTrack;
+            vm.Settings.Save();
+        });
         B("edit.resetSectionName", () => { string status = Timeline.ResetSectionNameAtPlayhead(); if (_vm is not null) _vm.StatusText = status; });
         B("edit.moveSectionEarlier", () => SectionStatus(Timeline.MoveSectionAtPlayhead(later: false)));
         B("edit.moveSectionLater", () => SectionStatus(Timeline.MoveSectionAtPlayhead(later: true)));

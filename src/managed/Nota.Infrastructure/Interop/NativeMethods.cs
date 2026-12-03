@@ -75,6 +75,15 @@ internal static partial class NativeMethods
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_time_signature")]
     internal static partial NotaResult SetTimeSignature(IntPtr engine, int num, int denom);
 
+    [LibraryImport(Lib, EntryPoint = "nota_transport_set_meter_markers")]
+    internal static unsafe partial NotaResult SetMeterMarkers(IntPtr engine, MeterMarker* markers, int count);
+
+    [LibraryImport(Lib, EntryPoint = "nota_transport_meter_marker_count")]
+    internal static partial int MeterMarkerCount(IntPtr engine);
+
+    [LibraryImport(Lib, EntryPoint = "nota_transport_meter_marker")]
+    internal static partial NotaResult GetMeterMarker(IntPtr engine, int index, out MeterMarker marker);
+
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_loop")]
     internal static partial NotaResult SetLoop(IntPtr engine, int enabled, double startBeat, double endBeat);
 
@@ -92,6 +101,15 @@ internal static partial class NativeMethods
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_loop_record_mode")]
     internal static partial int LoopRecordMode(IntPtr engine);
+
+    [LibraryImport(Lib, EntryPoint = "nota_click_sound_prepare", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial IntPtr PrepareClickSound(string path);
+
+    [LibraryImport(Lib, EntryPoint = "nota_click_sound_destroy")]
+    internal static partial void DestroyClickSound(IntPtr sound);
+
+    [LibraryImport(Lib, EntryPoint = "nota_transport_set_click_sound")]
+    internal static partial NotaResult SetClickSound(IntPtr engine, int strong, IntPtr sound);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_metronome")]
     internal static partial NotaResult SetMetronome(IntPtr engine, int enabled);

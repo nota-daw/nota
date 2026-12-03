@@ -156,6 +156,7 @@ public sealed partial class ArrangementView
     // ignores the clip snap grid (which is often finer than a bar).
     private double SnapBar(double beat)
     {
+        if (_meterGrid is { } meter) return meter.BeatAtBar(meter.BarAtBeat(beat, nearest: true));
         double bar = Math.Max(1, _beatsPerBar);
         return Math.Max(0, Math.Round(beat / bar) * bar);
     }

@@ -51,6 +51,7 @@ public partial class MainWindow
         ToolbarPart.Automation => [AutomationToggle],   // ⌘⇧A
         ToolbarPart.Mixer => [MixerToggle],             // View ▸ Mixer, ⌘⇧M
         ToolbarPart.Assistant => [AssistantToggle],     // View ▸ Assistant, ⌘⇧H
+        ToolbarPart.MeterTrack => [MeterTrackToggle],
         ToolbarPart.TimeSignature => [TimeSigCell],     // set once per project
         ToolbarPart.MidiLearn => [RemotePanel],         // MIDI learn (the panel goes with its last chip)
         ToolbarPart.Grid => [GridSep, SnapChip],        // the grid; snapping itself stays switchable

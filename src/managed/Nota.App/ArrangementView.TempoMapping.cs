@@ -20,6 +20,7 @@ public sealed partial class ArrangementView
     private double _mappingOrigin, _mappingScale, _mappingPressX, _mappingStartSeconds;
     private double _mappingScrollBeat, _mappingBar, _mappingSnapStep;
     private bool _mappingSnap;
+    private GridStep _mappingGridStep;
     private TempoMappingPreview _mappingLimits;
     private TempoMappingPreview? _mappingPreview;
     private AutoPt[]? _mappingPoints;
@@ -28,6 +29,13 @@ public sealed partial class ArrangementView
 
     private double MappingBoundary(double x)
     {
+        if (_meterGrid is { } meter)
+        {
+            double from = Math.Max(0, XToBeat(x - 8)), to = XToBeat(x + 8);
+            return meter.Lines(from, to, region => _pixelsPerBeat >= 30 ? region.BeatLength : region.BarLength)
+                .Where(beat => beat > 0 && Math.Abs(BeatToX(beat) - x) <= 8)
+                .OrderBy(beat => Math.Abs(BeatToX(beat) - x)).FirstOrDefault();
+        }
         double under = XToBeat(x);
         double beat = Math.Round(under / TempoBarLength) * TempoBarLength;
         double whole = Math.Round(under);
@@ -50,8 +58,11 @@ public sealed partial class ArrangementView
             engine.FinishTempoMapping(handle, false);
             return false;
         }
-        _mappingSnap = SnapGridState.SnapOn;
-        _mappingSnapStep = SnapStepBeats;
+        var snap = SnapGridState;
+        _mappingSnap = snap.SnapOn;
+        _mappingGridStep = snap.Snap;
+        _mappingSnapStep = _meterGrid?.Regions.Max(region => _mappingGridStep.Beats(region.BarLength))
+            ?? SnapStepBeats;
         _mappingBar = GridBarLength;
         _mappingScrollBeat = _scrollBeats;
         _mappingEngine = engine;
@@ -68,8 +79,10 @@ public sealed partial class ArrangementView
         {
             double edge = engine.SecondsToBeat(Math.Clamp(desired, _mappingLimits.MinimumSeconds, _mappingLimits.MaximumSeconds));
             double best = _mappingStartSeconds, error = Math.Abs(best - desired);
-            foreach (double beat in SnapGrid.GridLines(Math.Max(0, edge - _mappingSnapStep),
-                         edge + _mappingSnapStep, _mappingSnapStep, _mappingBar))
+            double from = Math.Max(0, edge - _mappingSnapStep), to = edge + _mappingSnapStep;
+            var lines = _meterGrid?.Lines(from, to, region => _mappingGridStep.Beats(region.BarLength))
+                ?? SnapGrid.GridLines(from, to, _mappingSnapStep, _mappingBar);
+            foreach (double beat in lines)
             {
                 double seconds = engine.BeatToSeconds(beat);
                 double distance = Math.Abs(seconds - desired);

@@ -9,9 +9,25 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <string>
 #include <utility>
 
+namespace nota::media {
+struct SampleBuffer;
+}
+
 namespace nota::engine {
+
+struct MeterMarker {
+    int32_t bar;
+    int32_t numerator;
+    int32_t denominator;
+    int32_t clickCount = 0;    // zero gives the meter's usual downbeat and beats
+    uint64_t clickAccents = 0; // two bits per subdivision: muted, normal, strong
+    int32_t gridCount = 0;
+    uint32_t gridAccents = 0;
+};
 
 struct TransportSnapshot {
     double startBeat = 0.0;
@@ -53,6 +69,11 @@ class NOTA_ENGINE_CORE_API Engine::Transport {
     bool setBpm(double bpm);
     double bpm() const;
     void setTimeSignature(int32_t num, int32_t denom);
+    static std::shared_ptr<const media::SampleBuffer> prepareClickSound(const std::string& path);
+    bool setClickSound(bool strong, std::shared_ptr<const media::SampleBuffer> sample);
+    bool setMeterMarkers(std::span<const engine::MeterMarker> markers);
+    int32_t meterMarkerCount() const;
+    bool meterMarker(int32_t index, engine::MeterMarker& out) const;
     void setLoop(bool enabled, double startBeat, double endBeat);
     bool loopEnabled() const;
     double loopStart() const;

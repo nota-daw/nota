@@ -156,6 +156,10 @@ public partial class MainWindow
                 case ToolbarPart.Assistant:
                     yield return Check(Loc.T("assistant.title"), AssistantToggle.IsChecked == true, "view.assistant", MenuKit.Bound("view.assistant"));
                     break;
+                case ToolbarPart.MeterTrack:
+                    yield return Check(Loc.T("arrangement.meter.track"), Timeline.ShowMeterTrack, "view.toggleMeterTrack",
+                                       MenuKit.Bound("view.toggleMeterTrack"));
+                    break;
                 case ToolbarPart.MidiLearn:
                     yield return Check(Loc.T("main.transport_overflow.midi_learn"), MidiLearnBtn.IsChecked == true,
                                        "view.midiLearn", MenuKit.Bound("view.midiLearn"));
@@ -225,8 +229,16 @@ public partial class MainWindow
         return mi;
     }
 
-    private static MenuItem TimeSignatureEntry(MainWindowViewModel vm)
+    private MenuItem TimeSignatureEntry(MainWindowViewModel vm)
     {
+        if (Timeline.ProjectMeterGrid is { } grid)
+        {
+            var marker = grid.AtBeat(Timeline.PlayheadBeats).Marker;
+            var active = MenuKit.ValueItem(Loc.T("main.transport_overflow.time_signature"), null,
+                string.Create(NotaNum.Culture, $"{marker.Numerator}/{marker.Denominator}"));
+            active.IsEnabled = false;
+            return active;
+        }
         int num = vm.Transport.TimeSigNumerator, den = vm.Transport.TimeSigDenominator;
         var mi = MenuKit.ValueItem(Loc.T("main.transport_overflow.time_signature"), null, $"{num}/{den}");
         var list = new List<(int Num, int Den)>(CommonTimeSignatures);

@@ -46,8 +46,12 @@ public interface IAudioEngine : IDisposable
     double SecondsToBeat(double seconds);
     double TempoAt(double beat);
     void SetTimeSignature(int num, int denom);
+    bool SetMeterMarkers(ReadOnlySpan<MeterMarker> markers);
+    MeterMarker[] GetMeterMarkers();
     void SetLoop(bool enabled, double startBeat, double endBeat);
     void SetMetronome(bool enabled);
+    bool SetClickSound(bool strong, string? path);
+    Task<bool> SetClickSoundAsync(bool strong, string? path);
     void Seek(double beat);
     double PositionBeats { get; }
     /// <summary>Display-only rendered-block snapshot. False before rendering or during publication.</summary>

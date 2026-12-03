@@ -399,6 +399,7 @@ public sealed partial class PianoRollView : UserControl
     private static readonly IPen RowLine = new Pen(NotaPalette.GridSubBeat, 1);
     private static readonly IPen RowOctaveLine = new Pen(NotaPalette.BorderDefault, 1);
     private static readonly IPen BeatPen = new Pen(NotaPalette.GraphBorder, 1);
+    private static readonly IPen GridAccentPen = new Pen(NotaPalette.BorderStrong, 2);
     private static readonly IPen BarPen = new Pen(NotaPalette.BorderStrong, 1);
     private static readonly IPen SubBeatPen = new Pen(NotaPalette.GridSubBeat, 1);   // sub-beat grid (finer than a beat)
     private static readonly IBrush AccentBright = NotaPalette.AccentBright;
@@ -644,6 +645,12 @@ public sealed partial class PianoRollView : UserControl
     /// numbers follow the time signature.</summary>
     public int BeatsPerBar { get => _beatsPerBar; set { if (value > 0 && value != _beatsPerBar) { _beatsPerBar = value; Invalidate(); } } }
     private int _beatsPerBar = 4;
+    private MeterGrid? _projectMeterGrid;
+    internal MeterGrid? ProjectMeterGrid
+    {
+        get => _projectMeterGrid;
+        set { _projectMeterGrid = value; Invalidate(); }
+    }
 
     /// <summary>The app-wide grid state this roll reads (its setting and the Quantize step).</summary>
     internal EditorGrids Grids => EditorGrids.Shared;
@@ -664,6 +671,8 @@ public sealed partial class PianoRollView : UserControl
     {
         var g = SnapGridState;
         if (!g.SnapOn) return b;
+        if (_projectMeterGrid is { } meter && b + RulerOrigin >= 0)
+            return meter.Snap(b + RulerOrigin, g.Snap) - RulerOrigin;
         double step = g.Snap.Beats(_beatsPerBar);
         double offset = AutoExpand ? GridOffset(b, step) : 0;
         return SnapGrid.SnapBeat(b + offset, step, _beatsPerBar) - offset;
@@ -676,8 +685,15 @@ public sealed partial class PianoRollView : UserControl
         return Math.Ceiling(Math.Max(0, -beat) / period) * period;
     }
 
-    private IEnumerable<double> EditorGridLines(double from, double to, double step)
+    private IEnumerable<double> EditorGridLines(double from, double to, GridStep gridStep)
     {
+        if (_projectMeterGrid is { } meter)
+        {
+            foreach (double beat in meter.Lines(from + RulerOrigin, to + RulerOrigin, region => gridStep.Beats(region.BarLength)))
+                yield return beat - RulerOrigin;
+            yield break;
+        }
+        double step = gridStep.Beats(_beatsPerBar);
         double offset = GridOffset(from, step);
         foreach (double beat in SnapGrid.GridLines(from + offset, to + offset, step, _beatsPerBar))
             yield return beat - offset;
@@ -1899,12 +1915,21 @@ public sealed partial class PianoRollView : UserControl
         double ppb = _pixelsPerBeat;
         if (ppb <= 0) return;
         double viewEnd = Math.Min(_lengthBeats, ScrollBeats + w / ppb);
-        double step = SnapGridState.Draw.Beats(_beatsPerBar);
-        foreach (double b in EditorGridLines(ScrollBeats, viewEnd, step))
+        var draw = SnapGridState.Draw;
+        var lines = _projectMeterGrid?.Lines(ScrollBeats + RulerOrigin, viewEnd + RulerOrigin,
+            region => draw.Beats(region.BarLength)).Select(beat => beat - RulerOrigin)
+            ?? EditorGridLines(ScrollBeats, viewEnd, draw);
+        foreach (double b in lines)
         {
             double x = BeatToX(b) + 0.5;
             ctx.DrawLine(GridPen(b), new Point(x, 0), new Point(x, h));
         }
+        if (_projectMeterGrid is { } accents)
+            foreach (double beat in accents.AccentLines(ScrollBeats + RulerOrigin, viewEnd + RulerOrigin, ppb))
+            {
+                double x = BeatToX(beat - RulerOrigin) + 0.5;
+                ctx.DrawLine(GridAccentPen, new Point(x, 0), new Point(x, h));
+            }
     }
 
     // Coarser step for ruler labels (needs room for text); never finer than a 1/16.
@@ -1920,6 +1945,15 @@ public sealed partial class PianoRollView : UserControl
     // Line weight for a vertical grid line at beat b: bar > beat > sub-beat.
     internal IPen GridPen(double b)
     {
+        if (_projectMeterGrid is { } meter)
+        {
+            double beat = b + RulerOrigin;
+            var region = meter.AtBeat(beat);
+            double offset = beat - region.StartBeat;
+            double bar = offset / region.BarLength, pulse = offset / region.BeatLength;
+            if (Math.Abs(bar - Math.Round(bar)) < 1e-6) return BarPen;
+            return Math.Abs(pulse - Math.Round(pulse)) < 1e-6 ? BeatPen : SubBeatPen;
+        }
         if (Math.Abs(b / _beatsPerBar - Math.Round(b / _beatsPerBar)) < 1e-6) return BarPen;
         if (Math.Abs(b - Math.Round(b)) < 1e-6) return BeatPen;
         return SubBeatPen;
@@ -1929,6 +1963,13 @@ public sealed partial class PianoRollView : UserControl
     internal string GridLabel(double b)
     {
         b += RulerOrigin;
+        if (_projectMeterGrid is { } meter)
+        {
+            int barIndex = meter.BarAtBeat(b);
+            var region = meter.AtBeat(b);
+            double pulse = (b - meter.BeatAtBar(barIndex)) / region.BeatLength;
+            return string.Create(NotaNum.Culture, $"{barIndex + 1}.{(int)Math.Floor(pulse + 1e-9) + 1}");
+        }
         int bar = (int)Math.Floor(b / _beatsPerBar) + 1;
         double inBar = b - Math.Floor(b / _beatsPerBar) * _beatsPerBar;
         int beat = (int)Math.Floor(inBar) + 1;
@@ -2180,6 +2221,21 @@ public sealed partial class PianoRollView : UserControl
             double origin = _o.RulerOrigin;
             double bpm = _o.Bpm?.Invoke() ?? 0;
             if (RulerDisplay.ShowTime && bpm > 0) RenderTime(ctx, h, ppb, viewEnd, origin, bpm);
+            else if (_o._projectMeterGrid is { } meter)
+            {
+                foreach (double beat in meter.Lines(_o.ScrollBeats + origin, viewEnd + origin,
+                    region => ppb * region.BeatLength >= 30 ? region.BeatLength : region.BarLength))
+                {
+                    double b = beat - origin;
+                    double x = _o.BeatToX(b);
+                    var pen = _o.GridPen(b);
+                    ctx.DrawLine(pen, new Point(x + 0.5, 0), new Point(x + 0.5, h));
+                    if (b >= _o._lengthBeats - 1e-9) continue;
+                    var ft = new NotaFormattedText(_o.GridLabel(b), NotaNum.Culture, FlowDirection.LeftToRight,
+                        NumFace, 9, pen == BarPen ? RulerBarText : LabelText);
+                    ctx.DrawText(ft, new Point(x + 4, h - 5 - ft.Height));
+                }
+            }
             else
             {
                 // Label every beat while there is room for "12.4", else bars only. Ticks stay on
@@ -3130,8 +3186,9 @@ public sealed partial class PianoRollView : UserControl
                     // Stay on-grid at clip and duration limits. If no grid line
                     // fits, preserve the original gesture state.
                     double limit = Math.Clamp(edge, lo, hi);
-                    double step = _o.SnapStep;
-                    edge = _o.EditorGridLines(Math.Max(lo, limit - step), Math.Min(hi, limit + step), step)
+                    var gridStep = _o.SnapGridState.Snap;
+                    double step = _o._projectMeterGrid?.Regions.Max(region => gridStep.Beats(region.BarLength)) ?? _o.SnapStep;
+                    edge = _o.EditorGridLines(Math.Max(lo, limit - step), Math.Min(hi, limit + step), gridStep)
                         .Where(beat => beat >= lo && beat <= hi)
                         .OrderBy(beat => Math.Abs(beat - limit))
                         .DefaultIfEmpty(_stretchEdge).First();

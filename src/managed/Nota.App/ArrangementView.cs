@@ -541,14 +541,17 @@ public sealed partial class ArrangementView : UserControl
         footerSeam.BindResource(Border.BackgroundProperty, "Brush.Seam");
 
         var root = new DockPanel();
+        _meterRow = BuildMeterRow();
         DockPanel.SetDock(_overviewRow, Dock.Top);
         DockPanel.SetDock(_sectionsRow, Dock.Top);
+        DockPanel.SetDock(_meterRow, Dock.Top);
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(bottom, Dock.Bottom);
         DockPanel.SetDock(_footerScroller, Dock.Bottom);
         DockPanel.SetDock(footerSeam, Dock.Bottom);
         root.Children.Add(_overviewRow);   // Overview sits above the ruler
         root.Children.Add(_sectionsRow);   // …then the named song sections
+        root.Children.Add(_meterRow);
         root.Children.Add(top);
         root.Children.Add(bottom);
         root.Children.Add(_footerScroller);
@@ -1092,6 +1095,7 @@ public sealed partial class ArrangementView : UserControl
 
     private void Redraw()
     {
+        PositionMeterMarkers();
         _ruler.InvalidateVisual();
         _sectionsLane.InvalidateVisual();   // spans follow scroll + zoom
         _lanes.InvalidateVisual();
@@ -1152,7 +1156,11 @@ public sealed partial class ArrangementView : UserControl
                 foreach (var c in t.Clips)
                     if (!c.IsMidi && c.Peaks is not null) oldClips[(t.Id, c.ClipIndex)] = c;
         }
-        if (rebuildHeaders) ReloadSections();   // sections live in the engine's project (specs/016)
+        if (rebuildHeaders)
+        {
+            ReloadSections();   // sections live in the engine's project (specs/016)
+            ReloadMeters();
+        }
         if (!movedOnly) ReloadTempo();
         _tracks.Clear();
         _returns.Clear();
@@ -1613,7 +1621,8 @@ public sealed partial class ArrangementView : UserControl
     internal double Snap(double beat)
     {
         var g = SnapGridState;
-        return g.SnapOn ? SnapGrid.SnapBeat(beat, g.Snap.Beats(GridBarLength), GridBarLength) : beat;
+        if (!g.SnapOn) return beat;
+        return _meterGrid?.Snap(beat, g.Snap) ?? SnapGrid.SnapBeat(beat, g.Snap.Beats(GridBarLength), GridBarLength);
     }
 
     /// <summary>Snap unless Alt is held (Alt = free/fine positioning). Reads the live
@@ -1902,11 +1911,11 @@ public sealed partial class ArrangementView : UserControl
     /// <summary>Esc: cancel an in-progress lane gesture if one is active (no model change),
     /// otherwise clear any selection (req 1.2.6 / 2.11). Returns true if it did something.</summary>
     /// <summary>Abort any in-progress lane gesture with no model change (window focus loss).</summary>
-    public void CancelActiveGesture() { _lanes.CancelGesture(); _footerLanes.CancelGesture(); CancelSectionsGesture(); }
+    public void CancelActiveGesture() { _lanes.CancelGesture(); _footerLanes.CancelGesture(); CancelSectionsGesture(); CancelMeterDrag(); }
 
     internal bool EscapePressed()
     {
-        if (_lanes.CancelGesture() | _footerLanes.CancelGesture() | CancelSectionsGesture()) return true;
+        if (_lanes.CancelGesture() | _footerLanes.CancelGesture() | CancelSectionsGesture() | CancelMeterDrag()) return true;
         bool had = _sel.Count > 0 || SelTrackId > 0 || HasAutoSelection || HasTimeSelection;
         if (HasAutoSelection) ClearAutoSelection();
         if (HasTimeSelection) ClearTimeSelection();
@@ -3618,6 +3627,7 @@ public sealed partial class ArrangementView : UserControl
     private static readonly IBrush LaneBgB = NotaPalette.LaneB; // Brush.LaneB
     private static readonly IBrush ChromeBg = NotaPalette.BgSunken; // Brush.BgSunken
     private static readonly IPen BeatPen = new Pen(NotaPalette.GridBeat, 1); // Brush.GridBeat
+    private static readonly IPen GridAccentPen = new Pen(NotaPalette.GridBar, 2);
     private static readonly IPen BarPen = new Pen(NotaPalette.GridBar, 1);   // Brush.GridBar
     // Phrase lines (specs/092): a step above the bar line, a neutral grey moved from the bar
     // line toward the tertiary text — derived, so it follows every theme (user themes too) without
@@ -3851,16 +3861,36 @@ public sealed partial class ArrangementView : UserControl
     private void DrawGrid(DrawingContext ctx, double w, double h)
     {
         if (_pixelsPerBeat <= 0) return;
-        double step = SnapGridState.Draw.Beats(GridBarLength);
+        var draw = SnapGridState.Draw;
+        double step = draw.Beats(GridBarLength);
         double bar = TempoAxis ? TempoBarLength : _beatsPerBar > 0 ? _beatsPerBar : 4;
         double first = XToBeat(0), last = XToBeat(w);
-        foreach (double b in SnapGrid.GridLines(first, last, step, GridBarLength))
+        var lines = _meterGrid?.Lines(first, last, region => draw.Beats(region.BarLength))
+            ?? SnapGrid.GridLines(first, last, step, GridBarLength);
+        foreach (double b in lines)
         {
             double x = BeatToX(b);
-            var pen = PhraseLines.IsPhraseLine(b, _phraseBars, GridBarLength) ? PhrasePen
-                : IsWhole(b / bar) ? BarPen : IsWhole(b) ? BeatPen : SubBeatPen;
+            IPen pen;
+            if (_meterGrid is { } meter)
+            {
+                var region = meter.AtBeat(b);
+                double offset = b - region.StartBeat;
+                bool barLine = IsWhole(offset / region.BarLength);
+                pen = barLine && PhraseLines.StartsPhrase(meter.BarAtBeat(b), _phraseBars) ? PhrasePen
+                    : barLine ? BarPen : IsWhole(offset / region.BeatLength) ? BeatPen : SubBeatPen;
+            }
+            else
+                pen = PhraseLines.IsPhraseLine(b, _phraseBars, GridBarLength) ? PhrasePen
+                    : IsWhole(b / bar) ? BarPen : IsWhole(b) ? BeatPen : SubBeatPen;
             ctx.DrawLine(pen, new Point(x, 0), new Point(x, h));
         }
+
+        if (_meterGrid is { } accents)
+            foreach (double beat in accents.AccentLines(first, last, _pixelsPerBeat))
+            {
+                double x = BeatToX(beat);
+                ctx.DrawLine(GridAccentPen, new Point(x, 0), new Point(x, h));
+            }
 
         static bool IsWhole(double v) => Math.Abs(v - Math.Round(v)) < 1e-6;
     }

@@ -83,6 +83,7 @@ public sealed class ProjectService
                 LoopEnd = engine.LoopEnd > engine.LoopStart ? engine.LoopEnd : null,
                 TimeSigNumerator = transport.TimeSigNumerator,
                 TimeSigDenominator = transport.TimeSigDenominator,
+                MeterMarkers = engine.GetMeterMarkers() is { Length: > 0 } markers ? markers : null,
                 Key = Nota.Application.Samples.MusicalKey.FromCode(transport.Key)?.Short,
             },
             Mixer = new MixerDto
@@ -654,6 +655,10 @@ public sealed class ProjectService
     {
         var warnings = new List<string>();
         engine.Reset();
+        if (doc.Transport.TimeSigNumerator > 0 && doc.Transport.TimeSigDenominator > 0)
+            engine.SetTimeSignature(doc.Transport.TimeSigNumerator, doc.Transport.TimeSigDenominator);
+        if (doc.Transport.MeterMarkers is { Length: > 0 } markers && !engine.SetMeterMarkers(markers))
+            warnings.Add("The project's time-signature markers could not be loaded.");
 
         // The saved tempo before any clip (specs/067): take lanes lay their comp out on it, so a
         // section the user moved isn't mistaken for one still on its take when the UI's tempo lands.

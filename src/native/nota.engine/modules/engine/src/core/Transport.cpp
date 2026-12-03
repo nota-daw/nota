@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "core/Transport.h"
+#include "core/MeterMap.h"
 #include "core/EnginePrelude.h"
 
 #include <atomic>
@@ -42,12 +43,26 @@ void Transport::advanceBy(int32_t frames) {
     publish();
 }
 
+Transport::ClickPosition Transport::mappedClickPosition(double beat) const {
+    const auto& region = meterMap_->atBeat(beat + 1e-10);
+    if (region.marker.clickCount > 0)
+        return {std::max(0.0, beat - region.startBeat) * region.pulsesPerBar() / region.beatsPerBar(),
+            region.startPulse, region.pulsesPerBar(), true, region.marker.clickAccents};
+    return {std::max(0.0, beat - region.startBeat) * region.marker.denominator / 4.0, region.startPulse,
+        region.marker.numerator};
+}
+
 TransportInfo Transport::transportInfo(double blockStartSamples) const {
     TransportInfo ti;
     ti.bpm = bpm();
     ti.tsNum = tsNum_;
     ti.tsDenom = tsDenom_;
     ti.ppqPosition = beatAtSamples(blockStartSamples);
+    if (meterMap_) {
+        const auto& meter = meterMap_->atBeat(ti.ppqPosition + 1e-10).marker;
+        ti.tsNum = meter.numerator;
+        ti.tsDenom = meter.denominator;
+    }
     ti.timeInSamples = static_cast<int64_t>(blockStartSamples);
     ti.timeInSeconds = sampleRate_ > 0.0 ? blockStartSamples / sampleRate_ : 0.0;
     ti.isPlaying = playing_;

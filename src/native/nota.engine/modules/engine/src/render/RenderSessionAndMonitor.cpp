@@ -446,27 +446,51 @@ void EngineRuntime::processLeafDevices(Track& t, float* buf, const LeafWork& w, 
         *this, g, t, buf, pool_ ? pool_->workerCount() : 0, frames, blockStart, spb, playing, ti, w.frozenActive);
 }
 
-void EngineRuntime::renderClick(float* out, float* cue, int32_t i, int clickLen, double sr, int32_t dest, float gain) {
-    if (clickRemaining_ <= 0) return;
-    const float env = static_cast<float>(clickRemaining_) / static_cast<float>(clickLen);
-    const float s = static_cast<float>(std::sin(clickPhase_)) * env * kMetroGain * gain;
-    if (dest != 1) {
-        out[i * 2] += s;
-        out[i * 2 + 1] += s;
-    }
-    if (dest != 0 && cue) {
-        cue[i * 2] += s;
-        cue[i * 2 + 1] += s;
-    }
-    clickPhase_ += nota::math::tau<double> * clickFreq_ / sr;
-    if (clickPhase_ >= nota::math::tau<double>) clickPhase_ -= nota::math::tau<double>;
-    --clickRemaining_;
+void EngineRuntime::triggerClick(const Graph* graph, bool strong, int clickLen) {
+    clickFreq_ = strong ? 1500.0 : 1000.0;
+    clickPhase_ = 0.0;
+    clickRemaining_ = clickLen;
+    const auto* sample = graph ? (strong ? graph->strongClick : graph->normalClick).get() : nullptr;
+    clickSampleId_ = sample ? sample->id : 0;
+    clickSamplePosition_ = 0.0;
 }
 
-void EngineRuntime::renderMetronome(float* out, int32_t numFrames, double blockStartSamples) {
+void EngineRuntime::renderClick(
+    const Graph* graph, float* out, float* cue, int32_t i, int clickLen, double sr, int32_t dest, float gain) {
+    float left, right;
+    if (clickSampleId_) {
+        const auto* sample = graph ? (clickFreq_ == 1500.0 ? graph->strongClick : graph->normalClick).get() : nullptr;
+        if (!sample || sample->id != clickSampleId_ || clickSamplePosition_ >= static_cast<double>(sample->frames))
+            return;
+        const auto frame = static_cast<int64_t>(clickSamplePosition_);
+        sample->readStereo(frame, left, right);
+        float nextLeft, nextRight;
+        sample->readStereo(frame + 1, nextLeft, nextRight);
+        const auto fraction = static_cast<float>(clickSamplePosition_ - static_cast<double>(frame));
+        left = (left + (nextLeft - left) * fraction) * gain;
+        right = (right + (nextRight - right) * fraction) * gain;
+        clickSamplePosition_ += sample->sourceSampleRate / sr;
+    } else {
+        if (clickRemaining_ <= 0) return;
+        const float env = static_cast<float>(clickRemaining_) / static_cast<float>(clickLen);
+        left = right = static_cast<float>(std::sin(clickPhase_)) * env * kMetroGain * gain;
+        clickPhase_ += nota::math::tau<double> * clickFreq_ / sr;
+        if (clickPhase_ >= nota::math::tau<double>) clickPhase_ -= nota::math::tau<double>;
+        --clickRemaining_;
+    }
+    if (dest != 1) {
+        out[i * 2] += left;
+        out[i * 2 + 1] += right;
+    }
+    if (dest != 0 && cue) {
+        cue[i * 2] += left;
+        cue[i * 2 + 1] += right;
+    }
+}
+
+void EngineRuntime::renderMetronome(const Graph* graph, float* out, int32_t numFrames, double blockStartSamples) {
     if (!transport_.metronomeEnabled()) return;
     const double sr = transport_.sampleRate();
-    const int beatsPerBar = transport_.beatsPerBar();
     const int clickLen = static_cast<int>(0.03 * sr);
     const int32_t dest = clickDest_.load(std::memory_order_relaxed);
     const float gain = clickGain_.load(std::memory_order_relaxed);
@@ -474,42 +498,48 @@ void EngineRuntime::renderMetronome(float* out, int32_t numFrames, double blockS
     for (int32_t i = 0; i < numFrames; ++i) {
         const double p = blockStartSamples + i;
         if (p >= 0.0) {
-            const int64_t beat =
-                static_cast<int64_t>(transport_.beatAtSamples(p) * transport_.timeSigDenom() / 4.0 + 1e-10);
+            const auto position = transport_.clickPosition(transport_.beatAtSamples(p));
+            const auto local = static_cast<int64_t>(position.localPulse + 1e-10);
+            const int64_t beat = position.firstPulse + local;
             if (beat != lastBeatEmitted_) {
                 lastBeatEmitted_ = beat;
-                clickRemaining_ = clickLen;
-                clickPhase_ = 0.0;
-                clickFreq_ = (beat % beatsPerBar == 0) ? 1500.0 : 1000.0;
+                const int accent = position.accentAt(local);
+                if (accent != 0) triggerClick(graph, accent == 2, clickLen);
+                else {
+                    clickSampleId_ = 0;
+                    clickRemaining_ = 0;
+                }
             }
         }
-        renderClick(out, cueSeg_, i, clickLen, sr, dest, gain);
+        renderClick(graph, out, cueSeg_, i, clickLen, sr, dest, gain);
     }
 }
 
-// Count-in clicks: same voice as the metronome, accent on each bar's first beat. Sounds
+// Count-in uses the destination region's pattern, starting at its first subdivision. Sounds
 // regardless of the metronome switch; the transport is stopped meanwhile.
-bool EngineRuntime::renderCountIn(float* out, int32_t numFrames, double spb) {
+bool EngineRuntime::renderCountIn(const Graph* graph, float* out, int32_t numFrames, double spb) {
     const double sr = transport_.sampleRate();
-    const int beatsPerBar = std::max(1, transport_.beatsPerBar());
     const int clickLen = static_cast<int>(0.03 * sr);
     // countInPos_ is expressed in the signature's beat unit so 6/8 clicks six
     // eighth notes while recorded pickup positions remain quarter-note beats.
-    const double inc = spb > 0.0 ? transport_.timeSigDenom() / (4.0 * spb) : 0.0;
+    const double inc = spb > 0.0 ? countInDenominator_ / (4.0 * spb) : 0.0;
     const int32_t dest = clickDest_.load(std::memory_order_relaxed);
     const float gain = clickGain_.load(std::memory_order_relaxed);
 
     for (int32_t i = 0; i < numFrames; ++i) {
         if (countInPos_ < countInTotal_) {
-            const int64_t beat = static_cast<int64_t>(countInPos_ + 1e-9);
-            if (beat != lastCountInBeat_) {
-                lastCountInBeat_ = beat;
-                clickRemaining_ = clickLen;
-                clickPhase_ = 0.0;
-                clickFreq_ = (beat % beatsPerBar == 0) ? 1500.0 : 1000.0;
+            const auto pulse = static_cast<int64_t>(countInPos_ * countInPulsesPerBeat_ + 1e-9);
+            if (pulse != lastCountInPulse_) {
+                lastCountInPulse_ = pulse;
+                const int accent = countInPattern_.accentAt(pulse);
+                if (accent != 0) triggerClick(graph, accent == 2, clickLen);
+                else {
+                    clickSampleId_ = 0;
+                    clickRemaining_ = 0;
+                }
             }
         }
-        renderClick(out, cueSeg_, i, clickLen, sr, dest, gain);
+        renderClick(graph, out, cueSeg_, i, clickLen, sr, dest, gain);
         countInPos_ += inc;
     }
     uiCountIn_.store(std::max(0.0, countInTotal_ - countInPos_), std::memory_order_relaxed);
