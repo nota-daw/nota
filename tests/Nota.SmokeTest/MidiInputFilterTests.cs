@@ -32,6 +32,7 @@ internal static class MidiInputFilterTests
         foreach (var r in SessionFirstSlotStops()) yield return r;
         foreach (var r in PedalSeedsItsOwnTrack()) yield return r;
         foreach (var r in SharedPedalRecordsAsHeard()) yield return r;
+        foreach (var r in RemovedPedalOwnerLeavesTheTake()) yield return r;
         foreach (var r in SessionSceneInsertFollows()) yield return r;
         foreach (var r in SeventeenthPortNeverShares()) yield return r;
         foreach (var r in TwoPortsTheirOwnChannels()) yield return r;
@@ -666,6 +667,29 @@ internal static class MidiInputFilterTests
         bool startsDown = sus.Length > 0 && sus[0].Value >= 0.5f;
         yield return (startsDown && ups == 2 && sus[^1].Value < 0.5f,
             $"a pedal two keyboards hold records up only when the last lets go ({string.Join(" ", sus.Select(x => $"{x.Beat:0.00}:{x.Value:0.0}"))})");
+    }
+
+    // Two keyboards hold sustain in a take; one is taken off the track's inputs, then the other
+    // lets go: the take's pedal goes up there, as monitoring's did.
+    private static IEnumerable<(bool, string)> RemovedPedalOwnerLeavesTheTake()
+    {
+        using var e = Engine();
+        int p = Instrument(e);
+        e.SetTrackArmed(p, true);
+        Record(e, () =>
+        {
+            HwTap(e, 0, 0, 60);
+            e.PushMidiForTest(0, 0xB0, 0, MidiController.Sustain, 127);
+            e.PushMidiForTest(1, 0xB0, 0, MidiController.Sustain, 127);
+            Beats(e, 0.25);
+            e.SetTrackMidiInputSourceForTest(p, 1, 0); // keyboard 0 is taken off
+            Beats(e, 0.25);
+            e.PushMidiForTest(1, 0xB0, 0, MidiController.Sustain, 0);
+            Beats(e, 0.25);
+        });
+        var sus = ClipCount(e, p) > 0 ? e.GetMidiClipController(p, 0, MidiController.Sustain) : Array.Empty<AutomationPoint>();
+        yield return (sus.Any(x => x.Value >= 0.5f) && sus.Length > 0 && sus[^1].Value < 0.5f,
+            $"a pedal whose other holder was taken off goes up in the take when the last lets go ({string.Join(" ", sus.Select(x => $"{x.Beat:0.00}:{x.Value:0.0}"))})");
     }
 
     // A scene row inserted above the slots while they record: their notes follow them to the

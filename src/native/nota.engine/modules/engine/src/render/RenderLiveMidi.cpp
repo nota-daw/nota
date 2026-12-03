@@ -405,11 +405,31 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
         }
         rtLaneJustLive_[k] = rec && rtLaneLive_[k] && !rtLaneWasLive_[k];
         rtLaneWasLive_[k] = rec && rtLaneLive_[k];
+        // Pedal owners leave with their input, as in liveNotesFor: a pedal its last owner leaves
+        // goes up in the take where monitoring sends it up.
+        auto dropPedalOwners = [&](auto&& gone) {
+            for (int pedal = 0; pedal < 3; ++pedal) {
+                auto& owners = L.pedalOwners[static_cast<size_t>(pedal)];
+                const bool was = Track::LiveHeld::pedalHeldIn(L.pedalOwners, pedal);
+                for (size_t i = 0; i < owners.size(); ++i)
+                    for (int c = 0; c < 16; ++c)
+                        if (((owners[i] >> c) & 1u) && gone(static_cast<int>(i) - 1, c))
+                            owners[i] = static_cast<uint16_t>(owners[i] & ~(1u << c));
+                if (!was || Track::LiveHeld::pedalHeldIn(L.pedalOwners, pedal) || !rec || !timed || !rtLaneLive_[k] ||
+                    L.routedInput)
+                    continue;
+                RecordedCtl up{
+                    Track::LiveHeld::kPedalControllers[static_cast<size_t>(pedal)], rtLaneNow_[k], 0.0f, recordPass_};
+                up.lane = k;
+                pushRecordedCtl(up);
+            }
+        };
         // The lane's input filter changed (specs/115 FR-005): as monitoring does, a note whose
         // every input is no longer listed ends now, and only that one.
         const MidiInputFilter& lf = rtLaneFilter_[k];
         if (L.ownersFilter.allMask != lf.allMask || L.ownersFilter.mask != lf.mask) {
             L.ownersFilter = lf;
+            dropPedalOwners([&](int source, int channel) { return !lf.accepts(source, channel); });
             for (int p = 0; p < 128; ++p) {
                 if (!L.pendingActive[p] || L.ownerN[p] == 0) continue;
                 for (int o = L.ownerN[p] - 1; o >= 0; --o)
@@ -424,6 +444,7 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
         // (liveNotesFor), a note held only by device inputs under the old layout ends now.
         if (const uint32_t layout = midiSourceLayoutGen_.load(std::memory_order_acquire); L.sourceLayoutGen != layout) {
             L.sourceLayoutGen = layout;
+            dropPedalOwners([](int source, int) { return source >= 0; });
             for (int p = 0; p < 128; ++p) {
                 if (!L.pendingActive[p] || L.ownerN[p] == 0) continue;
                 for (int o = L.ownerN[p] - 1; o >= 0; --o)
