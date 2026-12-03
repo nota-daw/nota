@@ -19,3 +19,5 @@ The UI tests passed headlessly with the freshly built Windows Release engine. Ma
 ## Full smoke suite
 
 The Windows build script passed with a fresh native build, including the scanner self-test, the full managed smoke suite, and both plug-in scan checks.
+
+The review follow-up passed 36 headless checks. The docked and detached tests zoomed a fitted three-pad rack above 36 pixels per row, returned to the fit, and restored the previous keyboard zoom after unfolding.

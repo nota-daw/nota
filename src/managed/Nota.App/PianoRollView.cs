@@ -181,6 +181,8 @@ public sealed partial class PianoRollView : UserControl
     private double _rowH = DefaultRowH;   // chosen height, or 0 to fit the pitch range
     private double _pitchViewportHeight;
     private double MinimumRowH => _pitchViewportHeight > 0 ? _pitchViewportHeight / _rows.Count : MinRowH;
+    // Small folded racks can start above the normal zoom ceiling when fitted.
+    private double MaximumRowH => Math.Max(MaxRowH, MinimumRowH * (MaxRowH / DefaultRowH));
     internal double RowH => Math.Max(_rowH, MinimumRowH);
 
     // The notes on screen, in editor beats (specs/029): beats from the open clip set's origin —
@@ -627,7 +629,7 @@ public sealed partial class PianoRollView : UserControl
         if (_gridControl.Dragging) return;
         double h0 = RowH;
         double minimum = MinimumRowH;
-        double chosen = h <= minimum ? 0 : Math.Min(h, MaxRowH);
+        double chosen = h <= minimum ? 0 : Math.Min(h, MaximumRowH);
         double h1 = Math.Max(chosen, minimum);
         if (chosen == _rowH) return;
         if (h1 == h0 && chosen != 0 && _rowH == 0) return;
@@ -667,7 +669,7 @@ public sealed partial class PianoRollView : UserControl
             foreach (var n in _notes) { if (n.Pitch < minP) minP = n.Pitch; if (n.Pitch > maxP) maxP = n.Pitch; }
             h = vh / (_rows.NearestRow(minP) - _rows.NearestRow(maxP) + 1 + 2);
         }
-        _rowH = h <= MinimumRowH ? 0 : Math.Min(h, MaxRowH);
+        _rowH = h <= MinimumRowH ? 0 : Math.Min(h, MaximumRowH);
         UpdatePitchExtent();
         _pendingVOffset = null; _pendingCenter = true;
         _saveAfterApply = true;

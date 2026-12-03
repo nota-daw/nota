@@ -99,6 +99,17 @@ if (args.Contains("--piano-roll-viewport"))
         Check(Close(scroll.Extent.Height, scroll.Viewport.Height)
             && Close(keys.Bounds.Height, grid.Bounds.Height),
             $"{mode}: a fitted drum rack fills the shared pitch viewport");
+        double fittedPadHeight = Prop<double>(roll, "RowH");
+        Invoke(roll, "ZoomRowsAt", 1.25, scroll.Viewport.Height / 2);
+        Pump();
+        Check(fittedPadHeight > 36 && Close(Prop<double>(roll, "RowH"), fittedPadHeight * 1.25)
+            && scroll.Extent.Height > scroll.Viewport.Height
+            && Close(keys.Bounds.Height, grid.Bounds.Height),
+            $"{mode}: a small folded rack zooms in above its fitted height");
+        Invoke(roll, "ZoomRowsAt", 0.01, scroll.Viewport.Height / 2);
+        Pump();
+        Check(Close(scroll.Extent.Height, scroll.Viewport.Height),
+            $"{mode}: the small folded rack zooms back to its fit");
         roll.SetFold(false);
         Pump();
         Check(Close(Prop<double>(roll, "RowH"), 18),
