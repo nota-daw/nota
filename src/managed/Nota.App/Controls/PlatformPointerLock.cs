@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Locks and hides the OS cursor during vertical knob drag so adjusting Freq, Gain, Q, or
-// other device knobs keeps the mouse anchored at the knob until release (with automatic
-// safe fallback to unconstrained relative drag in headless / unsupported environments).
+// Hides the OS cursor during vertical knob drag, reads pure TopLevel relative pointer deltas
+// without per-frame warping (preventing subpixel / DPI warp-echo drift), recenters only at
+// window/screen boundaries, and restores the cursor back onto the knob upon release.
 
 using System;
 using System.Runtime.InteropServices;
@@ -13,73 +13,161 @@ using Avalonia.Input;
 
 namespace Nota.App;
 
+/// <summary>Stateful tracker computing drift-free pointer deltas and boundary-only recenter warps.</summary>
+internal sealed class KnobDragTracker
+{
+    private Point _lastPos, _warpFrom;
+    private Point? _warpTarget;
+    private long _warpMs;
+
+    public KnobDragTracker(Point startPos) => _lastPos = startPos;
+
+    public bool Step(Point pos, Rect safeRect, long nowMs, out double dy, out Point? warpTo)
+    {
+        warpTo = null;
+        if (_warpTarget is { } wt)
+        {
+            if (nowMs - _warpMs > 250)
+            {
+                _warpTarget = null;
+            }
+            else if (Math.Abs(pos.X - wt.X) <= 12 && Math.Abs(pos.Y - wt.Y) <= 12
+                && (Math.Abs(pos.Y - _warpFrom.Y) >= 16 || Math.Abs(pos.X - _warpFrom.X) >= 16))
+            {
+                // Absorb the single synthetic jump produced by a boundary recenter warp.
+                _lastPos = pos;
+                _warpTarget = null;
+                dy = 0;
+                return false;
+            }
+        }
+
+        dy = _lastPos.Y - pos.Y; // up = increase
+        double dx = pos.X - _lastPos.X;
+        _lastPos = pos;
+
+        if (!_warpTarget.HasValue && safeRect.Width >= 90 && safeRect.Height >= 90)
+        {
+            double mx = Math.Clamp(safeRect.Width * 0.16, 24, 48);
+            double my = Math.Clamp(safeRect.Height * 0.16, 24, 48);
+            bool nearEdge = (pos.Y <= safeRect.Top + my && dy > 0)
+                || (pos.Y >= safeRect.Bottom - my && dy < 0)
+                || (pos.X <= safeRect.Left + mx && dx < 0)
+                || (pos.X >= safeRect.Right - mx && dx > 0);
+            if (nearEdge)
+            {
+                var target = new Point(Math.Round(safeRect.Center.X), Math.Round(safeRect.Center.Y));
+                if (Math.Abs(pos.X - target.X) >= 24 || Math.Abs(pos.Y - target.Y) >= 24)
+                {
+                    _warpTarget = target;
+                    _warpFrom = pos;
+                    _warpMs = nowMs;
+                    warpTo = target;
+                }
+            }
+        }
+
+        return Math.Abs(dy) > 1e-6;
+    }
+}
+
 internal sealed class PlatformPointerLock : IDisposable
 {
     private readonly Control _owner;
+    private readonly TopLevel _topLevel;
     private readonly double _scale;
-    private readonly int _anchorX, _anchorY;
-    private readonly double _macAnchorX, _macAnchorY;
+    private readonly Point _startTl;
+    private readonly double _startMacX, _startMacY;
+    private readonly int _startWinX, _startWinY;
+    private readonly KnobDragTracker _tracker;
     private readonly Cursor? _prevCursor;
     private readonly bool _isMac, _isWin;
     private bool _disposed;
 
-    private PlatformPointerLock(Control owner, double scale, double macX, double macY, int winX, int winY, bool isMac, bool isWin)
+    private PlatformPointerLock(
+        Control owner, TopLevel tl, double scale, Point startTl,
+        double macX, double macY, int winX, int winY, bool isMac, bool isWin)
     {
         _owner = owner;
+        _topLevel = tl;
         _scale = Math.Max(1.0, scale);
-        _macAnchorX = macX;
-        _macAnchorY = macY;
-        _anchorX = winX;
-        _anchorY = winY;
+        _startTl = startTl;
+        _startMacX = macX;
+        _startMacY = macY;
+        _startWinX = winX;
+        _startWinY = winY;
+        _tracker = new KnobDragTracker(startTl);
         _isMac = isMac;
         _isWin = isWin;
         _prevCursor = owner.Cursor;
         owner.Cursor = new Cursor(StandardCursorType.None);
     }
 
-    public static PlatformPointerLock? TryStart(Control owner)
+    public static PlatformPointerLock? TryStart(Control owner, PointerPressedEventArgs press)
     {
         var tl = TopLevel.GetTopLevel(owner);
         var handle = tl?.TryGetPlatformHandle();
         if (tl is null || handle is null || handle.Handle == IntPtr.Zero) return null;
         string? desc = handle.HandleDescriptor;
+        Point startTl = press.GetPosition(tl);
 
         if (OperatingSystem.IsMacOS() && desc is "NSView" or "NSWindow")
         {
             if (!TryGetMacCursor(out double mx, out double my)) return null;
             _ = CGDisplayHideCursor(0);
-            return new PlatformPointerLock(owner, tl.RenderScaling, mx, my, 0, 0, isMac: true, isWin: false);
+            return new PlatformPointerLock(owner, tl, tl.RenderScaling, startTl, mx, my, 0, 0, isMac: true, isWin: false);
         }
         if (OperatingSystem.IsWindows() && desc is "HWND")
         {
             if (!GetCursorPos(out var pt)) return null;
             _ = ShowCursor(false);
-            return new PlatformPointerLock(owner, tl.RenderScaling, 0, 0, pt.X, pt.Y, isMac: false, isWin: true);
+            return new PlatformPointerLock(owner, tl, tl.RenderScaling, startTl, 0, 0, pt.X, pt.Y, isMac: false, isWin: true);
         }
         return null;
     }
 
-    public bool ConsumeDeltaY(out double dy)
+    public bool TryConsumeDeltaY(PointerEventArgs e, out double dy)
     {
         dy = 0;
         if (_disposed) return false;
+
+        Point pos = e.GetPosition(_topLevel);
+        Rect safeRect = SafeWindowRect();
+        long nowMs = Environment.TickCount64;
+        bool moved = _tracker.Step(pos, safeRect, nowMs, out dy, out Point? warpTo);
+        if (warpTo is { } wt) WarpToTlPoint(wt);
+        return moved;
+    }
+
+    private Rect SafeWindowRect()
+    {
+        var r = new Rect(0, 0, _topLevel.Bounds.Width, _topLevel.Bounds.Height);
+        if (_topLevel is Window w && w.Screens.ScreenFromVisual(w) is { } scr)
+        {
+            Point tlPt = w.PointToClient(scr.WorkingArea.TopLeft);
+            Point brPt = w.PointToClient(scr.WorkingArea.BottomRight);
+            double x0 = Math.Max(r.Left, Math.Min(tlPt.X, brPt.X));
+            double y0 = Math.Max(r.Top, Math.Min(tlPt.Y, brPt.Y));
+            double x1 = Math.Min(r.Right, Math.Max(tlPt.X, brPt.X));
+            double y1 = Math.Min(r.Bottom, Math.Max(tlPt.Y, brPt.Y));
+            if (x1 > x0 + 20 && y1 > y0 + 20)
+                r = new Rect(x0, y0, x1 - x0, y1 - y0);
+        }
+        return r;
+    }
+
+    private void WarpToTlPoint(Point wt)
+    {
         if (_isMac)
         {
-            if (!TryGetMacCursor(out double cx, out double cy)) return false;
-            dy = _macAnchorY - cy;
-            if (Math.Abs(dy) < 0.01 && Math.Abs(cx - _macAnchorX) < 0.01) return false;
-            WarpMac(_macAnchorX, _macAnchorY);
-            return Math.Abs(dy) >= 0.01;
+            WarpMac(_startMacX + (wt.X - _startTl.X), _startMacY + (wt.Y - _startTl.Y));
         }
-        if (_isWin)
+        else if (_isWin)
         {
-            if (!GetCursorPos(out var pt)) return false;
-            dy = (_anchorY - pt.Y) / _scale;
-            if (Math.Abs(dy) < 0.01 && pt.X == _anchorX) return false;
-            _ = SetCursorPos(_anchorX, _anchorY);
-            return Math.Abs(dy) >= 0.01;
+            int wx = _startWinX + (int)Math.Round((wt.X - _startTl.X) * _scale);
+            int wy = _startWinY + (int)Math.Round((wt.Y - _startTl.Y) * _scale);
+            _ = SetCursorPos(wx, wy);
         }
-        return false;
     }
 
     public void Dispose()
@@ -89,12 +177,12 @@ internal sealed class PlatformPointerLock : IDisposable
         _owner.Cursor = _prevCursor;
         if (_isMac)
         {
-            WarpMac(_macAnchorX, _macAnchorY);
+            WarpMac(_startMacX, _startMacY);
             _ = CGDisplayShowCursor(0);
         }
         else if (_isWin)
         {
-            _ = SetCursorPos(_anchorX, _anchorY);
+            _ = SetCursorPos(_startWinX, _startWinY);
             _ = ShowCursor(true);
         }
     }

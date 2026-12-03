@@ -189,7 +189,7 @@ public sealed class Knob : Control
         _drag = true;
         _lastY = e.GetPosition(this).Y;
         _pointerLock?.Dispose();
-        _pointerLock = PlatformPointerLock.TryStart(this);
+        _pointerLock = PlatformPointerLock.TryStart(this, e);
         e.Pointer.Capture(this);
         GestureBegin?.Invoke();
         e.Handled = true;
@@ -201,7 +201,7 @@ public sealed class Knob : Control
         double dy;
         if (_pointerLock is { } lk)
         {
-            if (!lk.ConsumeDeltaY(out dy)) return;
+            if (!lk.TryConsumeDeltaY(e, out dy)) return;
         }
         else
         {
@@ -223,25 +223,29 @@ public sealed class Knob : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        bool wasDragging = _drag;
+        _drag = false;
         _pointerLock?.Dispose();
         _pointerLock = null;
-        if (_drag) GestureEnd?.Invoke();
-        _drag = false;
         e.Pointer.Capture(null);
+        if (wasDragging) GestureEnd?.Invoke();
         InvalidateVisual();
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
+        bool wasDragging = _drag;
+        _drag = false;
         _pointerLock?.Dispose();
         _pointerLock = null;
         // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
+        if (wasDragging) { GestureEnd?.Invoke(); InvalidateVisual(); }
         base.OnPointerCaptureLost(e);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _drag = false;
         _pointerLock?.Dispose();
         _pointerLock = null;
         base.OnDetachedFromVisualTree(e);

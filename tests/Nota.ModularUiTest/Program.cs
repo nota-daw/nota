@@ -546,5 +546,36 @@ static class CardChecks
         }
         chainView.CloseDeviceWindows();
         chainWin.Close();
+
+        // Knob drag tracker: stationary holds produce 0 delta; boundary recenter warps absorb subpixel jumps cleanly.
+        var trk = new KnobDragTracker(new Point(350, 200));
+        var safe = new Rect(0, 0, 700, 260);
+        double dySum = 0;
+        bool anyDrift = false;
+        for (int i = 0; i < 100; i++)
+        {
+            if (trk.Step(new Point(350, 200), safe, i * 16L, out double d0, out Point? w0) || d0 != 0 || w0 is not null)
+                anyDrift = true;
+        }
+        check(!anyDrift, "knob drag tracker: stationary cursor emits zero delta across 100 steps");
+        // Drag down to bottom edge -> triggers warp back to center; landing with +0.5 px Retina offset adds zero drift,
+        // and continuing downward preserves exact total delta.
+        bool warped = false;
+        double curY = 200;
+        for (int step = 1; step <= 3; step++)
+        {
+            curY += 10;
+            if (trk.Step(new Point(350, curY), safe, 2000 + step * 16L, out double dd, out Point? warp))
+                dySum += dd;
+            if (!warped && warp is { } wt)
+            {
+                warped = true;
+                double landedY = wt.Y + 0.5;
+                bool jumped = trk.Step(new Point(wt.X, landedY), safe, 2060, out double postD, out _);
+                check(!jumped && postD == 0, "knob drag tracker: boundary recenter absorbs synthetic warp jump cleanly");
+                curY = landedY;
+            }
+        }
+        check(warped && Math.Abs(dySum - (-30.0)) < 1e-6, $"knob drag tracker: downward drag delta conserved across warp ({dySum:F2} == -30.00)");
     }
 }
