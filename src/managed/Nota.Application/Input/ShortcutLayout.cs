@@ -112,6 +112,13 @@ public static class ShortcutLayout
                 F(Loc.T("preferences.drag_a_selected_devices_header"), Loc.T("preferences.move_the_selected_devices_of")),
                 F(Loc.T("preferences.drag_a_device_onto_a"), Loc.T("preferences.move_it_there_out_of")),
                 F(Loc.T("preferences.drag_a_device_onto_a_2"), Loc.T("preferences.copy_it_there")),
+                F(Loc.T("preferences.eq_double_click"), Loc.T("preferences.eq_double_click_desc")),
+                F(Loc.T("preferences.eq_ctrl_drag"), Loc.T("preferences.eq_adjust_q")),
+                F(Loc.T("preferences.eq_shift_drag"), Loc.T("preferences.eq_fine_drag")),
+                F(Loc.T("preferences.eq_alt_drag"), Loc.T("preferences.eq_adjust_range")),
+                F(Loc.T("preferences.eq_shift_select"), Loc.T("preferences.eq_multi_select")),
+                F(Loc.T("preferences.eq_spectrum_grab"), Loc.T("preferences.eq_spectrum_grab_desc")),
+                F(Loc.T("preferences.eq_focus_delete"), Loc.T("preferences.eq_delete_band")),
             ],
             [modular] =
             [

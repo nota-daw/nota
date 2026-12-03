@@ -5098,7 +5098,7 @@ Check(m4Dry > 1e-4f, $"instrument audible (rms={m4Dry:0.0000})");
 int eqDev = engine.AddBuiltinDevice(fxT, 0); // 0 = EQ-8 (flat by default = passthrough)
 Check(eqDev >= 0, "add built-in EQ-8");
 Check(engine.DeviceName(fxT, eqDev) == "Nota EQ-8", "EQ-8 device name");
-Check(engine.DeviceParamCount(fxT, eqDev) == 64, "EQ-8 exposes 64 params (8 bands × 5, slopes, channels, globals, analyzer range and peak, labels, view)");
+Check(engine.DeviceParamCount(fxT, eqDev) == 75, "EQ-8 exposes 75 params (8 bands × 5, slopes, channels, globals, analyzer, phase/pro-q options, view)");
 engine.Seek(0);
 engine.RenderOffline(buf, frames);
 Check(Rms(buf, frames) > 1e-4f, $"audio flows through flat EQ-8 (rms={Rms(buf, frames):0.0000})");
@@ -5841,7 +5841,7 @@ Console.WriteLine("-- Nota Dynamic EQ-8 --");
     Check(de.DeviceName(dt, dd) == "Nota Dynamic EQ-8", $"name is Nota Dynamic EQ-8 (got '{de.DeviceName(dt, dd)}')");
     Check(de.TrackDeviceBuiltinKind(dt, dd) == 13, $"builtin kind is 13 (got {de.TrackDeviceBuiltinKind(dt, dd)})");
     int dpc = de.DeviceParamCount(dt, dd);
-    Check(dpc == 93, $"Dynamic EQ-8 exposes 93 params, View appended (got {dpc})");
+    Check(dpc == 137, $"Dynamic EQ-8 exposes 137 params (got {dpc})");
     string[] fields = { "On", "Type", "Freq", "Gain", "Q", "Mode", "Thr", "Rng", "Atk", "Rel" };
     bool layoutOk = true;
     for (int b = 0; b < 8; b++) for (int f = 0; f < 10; f++) layoutOk &= de.DeviceParamName(dt, dd, b * 10 + f) == $"{b + 1} {fields[f]}";
@@ -5929,6 +5929,26 @@ Console.WriteLine("-- Nota Dynamic EQ-8 --");
     try { dqtools.SetDynamicEqBand(dt, dd, 6, mode: "Sideways").Wait(); } catch { threw = true; }
     Check(threw, "set_dynamic_eq_band rejects an unknown mode");
     dqtools.SetDynamicEqBand(dt, dd, 6, on: false, key: "Self").Wait();
+    var dg = dqtools.SetDynamicEq(dt, dd, phaseMode: "Natural", lookahead: true, analyzerSpeed: "Fast", collision: false).Result;
+    Check(dg.PhaseMode == "Natural" && dg.Lookahead && dg.LatencySamples > 100 && dg.AnalyzerSpeed == "Fast"
+          && de.DeviceGetParam(dt, dd, 136) == 2f && de.DeviceGetParam(dt, dd, 130) == 0f,
+          $"MCP set_dynamic_eq configures phase ({dg.PhaseMode}), lookahead ({dg.LatencySamples} smp) and analyzer speed ({dg.AnalyzerSpeed})");
+    dqtools.SetDynamicEq(dt, dd, phaseMode: "Zero", lookahead: false, analyzerSpeed: "Medium", collision: true).Wait();
+
+    // Extended Dynamic EQ-8 features: Lookahead 3 ms PDC, 256-pt extended scope, M/S/L/R channel & Slope.
+    de.DeviceSetParam(dt, dd, 135, 1f); // Lookahead on
+    var laScope = new float[32 + 4 * 256];
+    int laGot = de.DeviceScope(dt, dd, laScope, laScope.Length);
+    Check(laGot == laScope.Length && laScope[22] == 256f && laScope[23] > 100f && Finite(Render(8192)),
+          $"Dynamic EQ-8 Lookahead reports PDC latency ({laScope[23]:F0} smp) and extended {laScope[22]:F0}-pt scope");
+    de.DeviceSetParam(dt, dd, 135, 0f);
+    de.DeviceSetParam(dt, dd, 93, 6f);   // Slope 72 dB/oct
+    de.DeviceSetParam(dt, dd, 102, 2f);  // Side channel
+    de.DeviceSetParam(dt, dd, 117, 12f); // Knee 12 dB
+    de.DeviceSetParam(dt, dd, 109, 1f);  // Band 1 Auto Thresh
+    de.DeviceSetParam(dt, dd, 134, 1f);  // Natural Phase 2x
+    Check(Finite(Render(8192)), "Dynamic EQ-8 extended Slope / Channel / Auto Thresh / Knee / Natural Phase render finite");
+    de.DeviceSetParam(dt, dd, 134, 0f); de.DeviceSetParam(dt, dd, 109, 0f); de.DeviceSetParam(dt, dd, 93, 0f); de.DeviceSetParam(dt, dd, 102, 0f); de.DeviceSetParam(dt, dd, 117, 6f);
 
     // Clone: duplicate track preserves params, the appended ones too.
     de.DeviceSetParam(dt, dd, 33, 4.5f);   // band 4 Gain
@@ -7914,7 +7934,7 @@ Console.WriteLine("-- EQ-8 --");
     engine.AddMidiClip(et, 0.0, 4.0);
     engine.SetClipNotes(et, 0, new[] { new NotaNote(69, 0.0, 3.0, 0.9f) });   // A4 = 440 Hz + harmonics
     int eq = engine.AddBuiltinDevice(et, 0);
-    Check(engine.DeviceParamCount(et, eq) == 64, "EQ-8 has 64 params on a fresh track");
+    Check(engine.DeviceParamCount(et, eq) == 75, "EQ-8 has 75 params on a fresh track");
 
     // Band 3 (index 2) is a bell; param base = 2*5. On=+0, Type=+1, Freq=+2, Gain=+3, Q=+4.
     int b2 = 2 * 5;
@@ -8045,6 +8065,7 @@ Console.WriteLine("-- EQ-8 --");
     int qtD = qe.DuplicateTrack(qt); int qdD = qe.TrackDeviceCount(qtD) - 1;
     Check(qtD > 0 && qe.DeviceGetParam(qtD, qdD, SlopeB + 7) == 2 && qe.DeviceGetParam(qtD, qdD, ChanB) == 1 && Math.Abs(qe.DeviceGetParam(qtD, qdD, Scale) - 75) < 1e-3,
           "duplicate track clones EQ-8 slope, channel and scale");
+    qe.SetTrackMute(qtD, true);
     int lane = qe.AddAutomationLane(qt, AutomationTarget.DeviceParam, qd, Scale);
     Check(lane >= 0, "add EQ-8 Scale automation lane");
     qe.SetAutomationPoints(qt, lane, new[] { new AutomationPoint(0.0, 0f), new AutomationPoint(2.0, 200f) });
@@ -8072,6 +8093,56 @@ Console.WriteLine("-- EQ-8 --");
     Check(ma.AnalyzerRangeDb == 120 && ma.AnalyzerPeak && qe.DeviceGetParam(qt, qd, 60) == 2 && qe.DeviceGetParam(qt, qd, 61) == 1,
           $"MCP set_eq8 sets the analyzer range and peak hold ({ma.AnalyzerRangeDb} dB, peak {ma.AnalyzerPeak})");
     tools.SetEq8(qt, qd, analyzerRangeDb: 90, analyzerPeak: false).GetAwaiter().GetResult();
+    var mPro = tools.SetEq8(qt, qd, phaseMode: "Linear", linearQuality: "High", adaptiveQ: true, character: "Warm",
+        analyzerTiltDb: 3.0, analyzerSpeed: "Fast", collision: true, pianoRuler: true, labels: true).Result;
+    int EqParam(string nm) => Enumerable.Range(0, qe.DeviceParamCount(qt, qd))
+        .First(i => qe.DeviceParamName(qt, qd, i) == nm);
+    Check(mPro.PhaseMode == "Linear" && mPro.LinearQuality == "High" && mPro.AdaptiveQ && mPro.Character == "Warm"
+          && mPro.Collision && mPro.LatencySamples == 2048
+          && DeviceView.IsSnapshotExcludedParam(qe, qt, qd, EqParam("Analyzer"))
+          && DeviceView.IsSnapshotExcludedParam(qe, qt, qd, EqParam("Analyzer Tilt"))
+          && DeviceView.IsSnapshotExcludedParam(qe, qt, qd, EqParam("Collision"))
+          && DeviceView.IsSnapshotExcludedParam(qe, qt, qd, EqParam("Labels"))
+          && !DeviceView.IsSnapshotExcludedParam(qe, qt, qd, Output),
+          $"MCP set_eq8 Pro options ({mPro.PhaseMode}/{mPro.LinearQuality}, Warm={mPro.Character}, AdaptQ={mPro.AdaptiveQ}) and A/B snapshot exclusion");
+    tools.SetEq8(qt, qd, phaseMode: "Zero", linearQuality: "Med", adaptiveQ: false, character: "Clean",
+        analyzerTiltDb: 4.5, analyzerSpeed: "Medium", pianoRuler: false).GetAwaiter().GetResult();
+
+    // Extended EQ-8 Pro features: 6..96 dB/oct + Brick slopes, 10 shapes, Linear Phase PDC & Natural Phase.
+    qe.DeviceSetParam(qt, qd, Scale, 100f);
+    qe.DeviceSetParam(qt, qd, Output, 0f);
+    qe.DeviceSetParam(qt, qd, AutoG, 0f);
+    for (int b = 0; b < 8; b++)
+    {
+        qe.DeviceSetParam(qt, qd, b * 5 + On, 0f);
+        qe.DeviceSetParam(qt, qd, ChanB + b, 0f);
+        qe.DeviceSetParam(qt, qd, SlopeB + b, 0f);
+    }
+    Band(0, 1, 0, 880, 0, 0.71f, 3); double s6 = Level() - dry;   // 6 dB/oct
+    qe.DeviceSetParam(qt, qd, SlopeB, 4); double s18 = Level() - dry; // 18 dB/oct
+    qe.DeviceSetParam(qt, qd, SlopeB, 6); double s72 = Level() - dry; // 72 dB/oct
+    Check(s6 < -3.0 && s18 < s6 - 6.0 && s72 < s18 - 20.0,
+          $"EQ-8 extended slopes steepen cleanly: 6={s6:F1} / 18={s18:F1} / 72={s72:F1} dB");
+    Band(0, 1, 7, 1000, 12, 0.71f, 0); double tiltCut = Level() - dry; // TiltShelf @ 1k (+12 boosts above, cuts 440 below)
+    Band(0, 1, 9, 440, 0, 1.0f, 0); double allPassLvl = Level() - dry; // AllPass unity magnitude
+    Check(tiltCut < -2.0 && Math.Abs(allPassLvl) < 0.3,
+          $"EQ-8 TiltShelf & AllPass magnitude: tilt@440={tiltCut:+0.0}, allpass={allPassLvl:+0.0} dB");
+    Band(0, 0, 2, 440, 0, 1);
+    qe.DeviceSetParam(qt, qd, 64, 2f); // Linear Phase, Med (1024)
+    var lpSc = new float[16];
+    qe.DeviceScope(qt, qd, lpSc, 16);
+    double lpFlat = Level() - dry;
+    Check(Math.Abs(lpSc[6] - 1024f) < 1f && Math.Abs(lpFlat) < 0.2,
+          $"EQ-8 Linear Phase reports {lpSc[6]:F0} smp latency and passes unity ({lpFlat:+0.00} dB)");
+    qe.DeviceSetParam(qt, qd, 64, 1f); // Natural Phase 2x
+    Check(Math.Abs(Level() - dry) < 0.2, "EQ-8 Natural Phase 2x passes unity");
+    qe.DeviceSetParam(qt, qd, 64, 0f); // restore Zero Latency
+    Band(0, 1, 2, 2000, 6, 4);
+    qe.DeviceSetParam(qt, qd, 72, 1f); // Band 1 Solo (attenuates 440 Hz via bandpass at 2000 Hz)
+    double soloAtten = Level() - dry;
+    qe.DeviceSetParam(qt, qd, 72, 0f);
+    Band(0, 0, 2, 440, 0, 1);
+    Check(soloAtten < -10.0, $"EQ-8 Band Solo auditions isolated region ({soloAtten:+0.0} dB @ 440 Hz)");
 
     // An original-EQ-8 preset (the 40 band params only) keeps the appended params at their defaults.
     var legacy = new PresetDocument { Type = "builtin-effect", BuiltinKind = 0, NamedParams = new Dictionary<string, float> { ["1 Type"] = 1f, ["1 Freq"] = 110f, ["1 Gain"] = 5f } };

@@ -201,6 +201,10 @@ public sealed partial class NotaEngine
 
     public float BuiltinDeviceParamDefault(int kind, int paramIndex)
     { ThrowIfDisposed(); return NativeMethods.BuiltinDeviceParamDefault(_handle, kind, paramIndex); }
+    public DeviceParamFlags DeviceParamFlags(int trackId, int deviceIndex, int paramIndex)
+    { ThrowIfDisposed(); return (DeviceParamFlags)NativeMethods.DeviceParamFlags(_handle, trackId, deviceIndex, paramIndex); }
+    public DeviceParamFlags BuiltinDeviceParamFlags(int kind, int paramIndex)
+    { ThrowIfDisposed(); return (DeviceParamFlags)NativeMethods.BuiltinDeviceParamFlags(_handle, kind, paramIndex); }
     public float InstrumentParamDefault(int trackId, int paramIndex)
     { ThrowIfDisposed(); return NativeMethods.InstrumentParamDefault(_handle, trackId, paramIndex); }
     public float MidiEffectParamDefault(int trackId, int index, int paramIndex)

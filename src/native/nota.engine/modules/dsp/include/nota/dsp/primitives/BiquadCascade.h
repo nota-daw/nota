@@ -47,7 +47,7 @@ enum class BiquadChannel : uint8_t { Stereo = 0, Left = 1, Right = 2, Mid = 3, S
 
 class NOTA_DSP_API BiquadCascade {
   public:
-    static constexpr int32_t kMaxSections = 8;
+    static constexpr int32_t kMaxSections = 12;
     static constexpr int32_t kBlock = 64;
 
     BiquadCascade() = default;
@@ -90,6 +90,36 @@ class NOTA_DSP_API BiquadCascade {
             const double f = runBank(0, (l - r) * 0.5);
             l = mid + f;
             r = mid - f;
+            break;
+        }
+        }
+    }
+
+    /// Audition only the routed channel component, muting the complementary channel/component.
+    void processSoloFrame(double& l, double& r, BiquadChannel ch) NOTA_RT_SAFE {
+        switch (ch) {
+        case BiquadChannel::Stereo:
+            l = runBank(0, l);
+            r = runBank(1, r);
+            break;
+        case BiquadChannel::Left:
+            l = runBank(0, l);
+            r = 0.0;
+            break;
+        case BiquadChannel::Right:
+            l = 0.0;
+            r = runBank(1, r);
+            break;
+        case BiquadChannel::Mid: {
+            const double m = runBank(0, (l + r) * 0.5);
+            l = m;
+            r = m;
+            break;
+        }
+        case BiquadChannel::Side: {
+            const double s = runBank(0, (l - r) * 0.5);
+            l = s;
+            r = -s;
             break;
         }
         }

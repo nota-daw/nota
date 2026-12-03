@@ -87,9 +87,10 @@ public static class PresetService
             int pc = engine.DeviceParamCount(trackId, deviceIndex);
             doc.NamedParams = new Dictionary<string, float>(pc);
             for (int i = 0; i < pc; i++)
-                if (engine.DeviceParamName(trackId, deviceIndex, i) is var pn && DeviceView.IsSoundParam(pn))
+                if (DeviceView.IsPresetParam(engine, trackId, deviceIndex, i) &&
+                    engine.DeviceParamName(trackId, deviceIndex, i) is var pn)
                     doc.NamedParams[pn] = engine.DeviceGetParam(trackId, deviceIndex, i);
-            if (bk == EqKind) doc.BandText = CaptureBandText(engine, trackId, deviceIndex);
+            if (SupportsBandText(bk)) doc.BandText = CaptureBandText(engine, trackId, deviceIndex);
             if (bk == 5) doc.StateBase64 = Convert.ToBase64String(engine.GetPluginState(trackId, deviceIndex));
             return doc;
         }
@@ -230,11 +231,10 @@ public static class PresetService
         bool isColor = engine.TrackDeviceBuiltinKind(track, device) == 27;
         for (int i = 0; i < count; i++)
         {
-            string name = engine.DeviceParamName(track, device, i);
-            if (!DeviceView.IsSoundParam(name)) continue;
+            if (!DeviceView.IsPresetParam(engine, track, device, i)) continue;
             if (i < doc.Params.Length)
                 engine.DeviceSetParam(track, device, i, doc.Params[i]);
-            else if (isColor && name is ("Mute low" or "Mute high" or "Pre" or "Post" or DeviceView.ColorPreEnabledParamName))
+            else if (isColor && engine.DeviceParamName(track, device, i) is ("Mute low" or "Mute high" or "Pre" or "Post" or "Pre enabled"))
                 engine.DeviceSetParam(track, device, i, engine.DeviceParamDefault(track, device, i));
         }
     }
@@ -259,14 +259,15 @@ public static class PresetService
                 if (EffectNamed(doc, doc.BuiltinKind) is { Count: > 0 } named)
                 {
                     for (int i = 0; i < pc; i++)
-                        if (engine.DeviceParamName(targetTrackId, di, i) is var name && DeviceView.IsSoundParam(name) &&
+                        if (DeviceView.IsPresetParam(engine, targetTrackId, di, i) &&
+                            engine.DeviceParamName(targetTrackId, di, i) is var name &&
                             named.TryGetValue(name, out var v))
                             engine.DeviceSetParam(targetTrackId, di, i, v);
                 }
                 else
                     ApplyEffectPositional(doc, engine, targetTrackId, di, pc);
                 LegacyRange(doc, engine, targetTrackId, di);
-                if (doc.BuiltinKind == EqKind) ApplyBandText(doc.BandText, engine, targetTrackId, di);
+                if (SupportsBandText(doc.BuiltinKind)) ApplyBandText(doc.BandText, engine, targetTrackId, di);
                 if (doc.BuiltinKind == 5) ApplyState(engine, targetTrackId, di, doc.StateBase64);
                 return "";
             }
@@ -519,14 +520,16 @@ public static class PresetService
         {
             int pc = engine.DeviceParamCount(trackId, deviceIndex);
             for (int i = 0; i < pc; i++)
-                if (DeviceView.IsSoundParam(engine.DeviceParamName(trackId, deviceIndex, i)))
+                if (DeviceView.IsPresetParam(engine, trackId, deviceIndex, i))
                     engine.DeviceSetParam(trackId, deviceIndex, i, engine.DeviceParamDefault(trackId, deviceIndex, i));
-            if (engine.TrackDeviceBuiltinKind(trackId, deviceIndex) == EqKind) ApplyBandText(null, engine, trackId, deviceIndex);
+            if (SupportsBandText(engine.TrackDeviceBuiltinKind(trackId, deviceIndex))) ApplyBandText(null, engine, trackId, deviceIndex);
         }
         return "";
     }
 
-    private const int EqKind = 0;   // Nota EQ-8
+    private const int EqKind = 0;       // Nota EQ-8
+    private const int DynEqKind = 13;   // Nota Dynamic EQ-8
+    private static bool SupportsBandText(int builtinKind) => builtinKind == EqKind || builtinKind == DynEqKind;
 
     /// <summary>An EQ-8's band labels and notes for a preset (specs/049); null when it has none.</summary>
     private static List<PresetBandText>? CaptureBandText(IAudioEngine engine, int trackId, int deviceIndex)
@@ -633,7 +636,8 @@ public static class PresetService
                     // so switching presets never inherits leftovers from the previous one.
                     // The card size (View, #531) is editor state: the card keeps its S / L size.
                     for (int i = 0; i < pc; i++)
-                        if (engine.DeviceParamName(trackId, deviceIndex, i) is var pn && DeviceView.IsSoundParam(pn))
+                        if (DeviceView.IsPresetParam(engine, trackId, deviceIndex, i) &&
+                            engine.DeviceParamName(trackId, deviceIndex, i) is var pn)
                             engine.DeviceSetParam(trackId, deviceIndex, i,
                                 named.TryGetValue(pn, out var v) ? v : engine.DeviceParamDefault(trackId, deviceIndex, i));
                 }
@@ -643,7 +647,7 @@ public static class PresetService
                 }
                 LegacyRange(doc, engine, trackId, deviceIndex);
                 // The preset's band labels replace the device's (none for a factory preset).
-                if (engine.TrackDeviceBuiltinKind(trackId, deviceIndex) == EqKind) ApplyBandText(doc.BandText, engine, trackId, deviceIndex);
+                if (SupportsBandText(engine.TrackDeviceBuiltinKind(trackId, deviceIndex))) ApplyBandText(doc.BandText, engine, trackId, deviceIndex);
                 return "";
             }
             case "builtin-midi-effect":

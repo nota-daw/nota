@@ -18,16 +18,16 @@ internal static class ColorTests
         int track = e.AddAudioTrack(), di = e.AddBuiltinDevice(track, Kind);
         yield return (di >= 0 && e.DeviceName(track, di) == "Nota Color" && e.DeviceParamCount(track, di) == ParamCount &&
             e.TrackLatencySamples(track) == 1024 && e.DeviceParamDefault(track, di, FftSize) == .5f &&
-            e.DeviceParamName(track, di, FftSize) == DeviceView.FftSizeParamName &&
+            e.DeviceParamName(track, di, FftSize) == "FFT size" &&
             e.DeviceGetParam(track, di, Pre) == .5f && e.DeviceGetParam(track, di, Post) == .5f &&
             e.DeviceGetParam(track, di, PreEnabled) == 0,
             "Nota Color defaults to a 1024-sample FFT with neutral Pre and Post");
         yield return (e.DeviceGetParam(track, di, 21) == 0 && e.DeviceGetParam(track, di, 22) == 0 &&
             Math.Abs(e.DeviceGetParam(track, di, 23) - .25f) < 1e-6, "Nota Color Morph and Gate default off with -60 dBFS threshold");
-        yield return (DeviceView.IsSnapshotExcludedParam(e.DeviceParamName(track, di, View)) &&
-            DeviceView.IsSnapshotExcludedParam(e.DeviceParamName(track, di, FftSize)) &&
-            !DeviceView.IsSnapshotExcludedParam(e.DeviceParamName(track, di, Gate)) &&
-            !DeviceView.IsSnapshotExcludedParam(e.DeviceParamName(track, di, PreEnabled)),
+        yield return (DeviceView.IsSnapshotExcludedParam(e, track, di, View) &&
+            DeviceView.IsSnapshotExcludedParam(e, track, di, FftSize) &&
+            !DeviceView.IsSnapshotExcludedParam(e, track, di, Gate) &&
+            !DeviceView.IsSnapshotExcludedParam(e, track, di, PreEnabled),
             "Nota Color A/B includes sound switches but keeps View and FFT size");
         foreach (int param in new[] { FftSize, Gate, PreEnabled })
         {
@@ -111,10 +111,10 @@ internal static class ColorTests
         var saved = PresetService.Capture(e, track, di, "Muted bands");
         yield return (saved?.NamedParams is { } captured && captured.GetValueOrDefault("Mute low") == 1 &&
             captured.GetValueOrDefault("Mute high") == 1 && !captured.ContainsKey("View") && !captured.ContainsKey("") &&
-            captured.GetValueOrDefault(DeviceView.ColorGateParamName) == 1 &&
-            captured.GetValueOrDefault(DeviceView.ColorPreEnabledParamName) == 1 &&
+            captured.GetValueOrDefault("Gate") == 1 &&
+            captured.GetValueOrDefault("Pre enabled") == 1 &&
             captured.GetValueOrDefault("Pre") == expected[Pre] && captured.GetValueOrDefault("Post") == expected[Post] &&
-            captured.ContainsKey("Gate threshold") && !captured.ContainsKey(DeviceView.FftSizeParamName),
+            captured.ContainsKey("Gate threshold") && !captured.ContainsKey("FFT size"),
             "Nota Color presets capture Gate, sidebands and Pre/Post settings");
         DeviceView.SetSize(e, track, di, CardSize.L);
         e.DeviceSetParam(track, di, MuteLow, 0);
@@ -162,7 +162,7 @@ internal static class ColorTests
                 $"Nota Color applies a legacy {count}-slot preset and restores both sidebands");
         }
         var named = new PresetDocument { Type = "builtin-effect", BuiltinKind = Kind,
-            NamedParams = new() { ["Mode"] = 1f, ["Morph"] = .4f, [DeviceView.FftSizeParamName] = 1f } };
+            NamedParams = new() { ["Mode"] = 1f, ["Morph"] = .4f, ["FFT size"] = 1f } };
         yield return (PresetService.ApplyInPlace(named, e, track, di).Length == 0 &&
             Math.Abs(e.DeviceGetParam(track, di, 21) - .4f) < 1e-6 && e.DeviceGetParam(track, di, RetiredMode) == 0 &&
             e.DeviceGetParam(track, di, FftSize) == 0, "Nota Color applies only sound parameters from a preset");

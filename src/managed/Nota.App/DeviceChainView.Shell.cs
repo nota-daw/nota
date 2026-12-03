@@ -137,7 +137,7 @@ public sealed partial class DeviceChainView
         int view = k == ChainKind.Instrument ? Nota.Application.InstrumentView.Index(_engine, _trackId)
             : k == ChainKind.Effect ? Nota.Application.DeviceView.Index(_engine, _trackId, di) : -1;   // A/B keeps the card size
         bool ApplyIndex(int i) => i != view && (k != ChainKind.Effect ||
-            !DeviceView.IsSnapshotExcludedParam(_engine.DeviceParamName(_trackId, di, i)));
+            !DeviceView.IsSnapshotExcludedParam(_engine, _trackId, di, i));
         // One undo step for the whole switch (specs/016).
         var targets = new List<MixTarget>(n);
         for (int i = 0; i < n; i++)

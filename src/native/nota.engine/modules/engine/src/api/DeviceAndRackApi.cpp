@@ -660,6 +660,12 @@ std::string Engine::Parameter::name() const {
                         : p->runtime.devices().deviceParamName(trackId_, dev, paramIndex_);
     return n ? std::string(n) : std::string{};
 }
+uint32_t Engine::Parameter::flags() const {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t dev = -1;
+    if (!resolve(p, dev) || plugin_ || family_ != engine::DeviceFamily::AudioEffect) return 0u;
+    return p->runtime.devices().deviceParamFlags(trackId_, dev, paramIndex_);
+}
 std::string Engine::Parameter::text() const {
     std::shared_ptr<Engine::Impl> p;
     int32_t dev = -1;

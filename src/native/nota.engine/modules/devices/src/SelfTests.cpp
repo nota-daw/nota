@@ -6,8 +6,10 @@
 #include "nota/devices/Register.h"
 #include <nota/math/Constants.h>
 
+#include "common/EqFilterBank.h"
 #include "effects/compressor/Compressor.h"
 #include "effects/delay/Delay.h"
+#include "effects/dynamic_eq/DynamicEq.h"
 #include "effects/eq/Eq.h"
 #include "effects/forge/Forge.h"
 #include "effects/reverb/Reverb.h"
@@ -25,6 +27,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 namespace nota::devices {
@@ -259,28 +262,11 @@ bool runBuiltinFxSelfTest() {
         auto pushBandRef = [&](int ty, double f, double g, double q, int slope) {
             const float f0 = math::exp2f(math::log2f(static_cast<float>(f)));
             const float q0 = math::exp2f(math::log2f(static_cast<float>(q)));
-            if ((ty == Eq::LowCut || ty == Eq::HighCut) && slope > 0) {
-                double bq[4];
-                const int n = dsp::BiquadCascade::butterworthQs(bq, slope);
-                const double res = q0 / nota::math::rounded::invSqrt2To8Places;
-                for (int k = 0; k < n; ++k) {
-                    const double qk = std::clamp(k == n - 1 ? bq[k] * res : bq[k], 0.1, 40.0);
-                    dsp::BiquadSection s;
-                    s.c = ty == Eq::LowCut ? dsp::BiquadCascade::highpass(sr, f0, qk)
-                                           : dsp::BiquadCascade::lowpass(sr, f0, qk);
-                    refL.push_back(s);
-                    refR.push_back(s);
-                }
-            } else {
+            dsp::BiquadCoeffs coeffs[devices::EqFilterBank::kMaxSections]{};
+            const int n = devices::EqFilterBank::buildBand(coeffs, ty, slope, sr, f0, g, q0);
+            for (int k = 0; k < n; ++k) {
                 dsp::BiquadSection s;
-                switch (ty) {
-                case Eq::LowCut: s.c = dsp::BiquadCascade::highpass(sr, f0, q0); break;
-                case Eq::LowShelf: s.c = dsp::BiquadCascade::lowShelf(sr, f0, g); break;
-                case Eq::Notch: s.c = dsp::BiquadCascade::notch(sr, f0, q0); break;
-                case Eq::HighShelf: s.c = dsp::BiquadCascade::highShelf(sr, f0, g); break;
-                case Eq::HighCut: s.c = dsp::BiquadCascade::lowpass(sr, f0, q0); break;
-                default: s.c = dsp::BiquadCascade::bell(sr, f0, g, q0); break;
-                }
+                s.c = coeffs[k];
                 refL.push_back(s);
                 refR.push_back(s);
             }
@@ -321,9 +307,354 @@ bool runBuiltinFxSelfTest() {
         p4Ok = p4Ok && maxDiff < 1.0e-6;
     }
 
-    return p4Ok && flat > in * 0.7 && flat < in * 1.3 && cut < in * 0.7 && cut > in * 0.02 && comp > in * 0.1 &&
-           compGr > 0.5f && rev > in * 0.02 && del > in * 0.3 && util > in * 1.5 && forgeRms > 0.05 &&
-           std::isfinite(forgeRms) && alias8 < alias1 * 0.3;
+    bool eqProOk = true;
+    {
+        auto measureToneGainDb = [&](int phaseMode, bool withBell) -> double {
+            Eq eq;
+            eq.setSampleRate(sr, 512);
+            eq.setParam(Eq::PhaseMode, static_cast<float>(phaseMode));
+            eq.setParam(Eq::LinQuality, 1.0f); // Med = 1024 smp
+            if (withBell) {
+                eq.setParam(2 * Eq::kPerBand + Eq::On, 1.0f);
+                eq.setParam(2 * Eq::kPerBand + Eq::Type, static_cast<float>(Eq::Bell));
+                eq.setParam(2 * Eq::kPerBand + Eq::Freq, 1000.0f);
+                eq.setParam(2 * Eq::kPerBand + Eq::Gain, 6.0f);
+                eq.setParam(2 * Eq::kPerBand + Eq::Q, 1.0f);
+            }
+            constexpr int blk = 512;
+            constexpr int blks = 40; // ~0.46s so UPOLS latency (1024) settles completely
+            double inSq = 0.0, outSq = 0.0;
+            int phase = 0;
+            for (int b = 0; b < blks; ++b) {
+                std::vector<float> buf(static_cast<size_t>(blk) * 2u);
+                for (int i = 0; i < blk; ++i) {
+                    const float s = 0.25f * static_cast<float>(std::sin(nota::math::tau<double> * 1000.0 * phase / sr));
+                    buf[static_cast<size_t>(i) * 2u] = s;
+                    buf[static_cast<size_t>(i) * 2u + 1u] = s;
+                    if (b >= 12) inSq += static_cast<double>(s) * s;
+                    ++phase;
+                }
+                eq.process(buf.data(), blk);
+                if (b >= 12) {
+                    for (int i = 0; i < blk; ++i) {
+                        const double y =
+                            0.5 * (buf[static_cast<size_t>(i) * 2u] + buf[static_cast<size_t>(i) * 2u + 1u]);
+                        outSq += y * y;
+                    }
+                }
+            }
+            return 10.0 * std::log10((outSq + 1.0e-30) / (inSq + 1.0e-30));
+        };
+        const double lpFlat = measureToneGainDb(Eq::PhaseLinear, false);
+        const double lpBell = measureToneGainDb(Eq::PhaseLinear, true);
+        const double npFlat = measureToneGainDb(Eq::PhaseNatural, false);
+        if (!std::isfinite(lpFlat) || std::fabs(lpFlat) > 0.05 || !std::isfinite(lpBell) ||
+            std::fabs(lpBell - 6.0) > 0.35 || !std::isfinite(npFlat) || std::fabs(npFlat) > 0.05) {
+            eqProOk = false;
+        }
+        // HighCut lowpass must attenuate far above cutoff and avoid near-Nyquist notch dip at 20 kHz.
+        {
+            dsp::BiquadCoeffs lp1k[devices::EqFilterBank::kMaxSections]{};
+            const int n1k = devices::EqFilterBank::buildBand(
+                lp1k, Eq::HighCut, devices::EqFilterBank::Slope12, 44100.0, 1000.0, 0.0, 0.70710678);
+            const double pass1k =
+                devices::EqFilterBank::bandMagDb(lp1k, n1k, nota::math::tau<double> * 1000.0 / 44100.0);
+            const double stop20k =
+                devices::EqFilterBank::bandMagDb(lp1k, n1k, nota::math::tau<double> * 20000.0 / 44100.0);
+            dsp::BiquadCoeffs lp20k[devices::EqFilterBank::kMaxSections]{};
+            const int n20k = devices::EqFilterBank::buildBand(
+                lp20k, Eq::HighCut, devices::EqFilterBank::Slope12, 44100.0, 20000.0, 0.0, 0.70710678);
+            const double mid13k =
+                devices::EqFilterBank::bandMagDb(lp20k, n20k, nota::math::tau<double> * 13000.0 / 44100.0);
+            const double cut20k =
+                devices::EqFilterBank::bandMagDb(lp20k, n20k, nota::math::tau<double> * 20000.0 / 44100.0);
+            if (!std::isfinite(pass1k) || pass1k < -4.0 || pass1k > -2.0 || stop20k > -45.0 || !std::isfinite(mid13k) ||
+                mid13k < -2.5 || cut20k > -2.0) {
+                eqProOk = false;
+            }
+            // Steep cut slopes (72 dB/oct, 96 dB/oct, Brickwall) must diverge clearly in stopband attenuation.
+            dsp::BiquadCoeffs hp72[devices::EqFilterBank::kMaxSections]{};
+            dsp::BiquadCoeffs hp96[devices::EqFilterBank::kMaxSections]{};
+            dsp::BiquadCoeffs hpBr[devices::EqFilterBank::kMaxSections]{};
+            const int n72 = devices::EqFilterBank::buildBand(
+                hp72, Eq::LowCut, devices::EqFilterBank::Slope72, 44100.0, 1000.0, 0.0, 0.70710678);
+            const int n96 = devices::EqFilterBank::buildBand(
+                hp96, Eq::LowCut, devices::EqFilterBank::Slope96, 44100.0, 1000.0, 0.0, 0.70710678);
+            const int nBr = devices::EqFilterBank::buildBand(
+                hpBr, Eq::LowCut, devices::EqFilterBank::SlopeBrickwall, 44100.0, 1000.0, 0.0, 0.70710678);
+            const double wSub = nota::math::tau<double> * 707.0 / 44100.0;
+            const double d72 = devices::EqFilterBank::bandMagDb(hp72, n72, wSub);
+            const double d96 = devices::EqFilterBank::bandMagDb(hp96, n96, wSub);
+            const double dBr = devices::EqFilterBank::bandMagDb(hpBr, nBr, wSub);
+            if (n72 != 6 || n96 != 8 || nBr != 12 || !(d96 < d72 - 4.0) || !(dBr < d96 - 6.0)) { eqProOk = false; }
+        }
+
+        // Character: Warm produces measurable non-linear harmonics with negligible DC offset.
+        Eq eqWarm;
+        eqWarm.setSampleRate(sr, 512);
+        eqWarm.setParam(Eq::Character, 1.0f);
+        double dcSum = 0.0, diffSq = 0.0;
+        const double warmFreq = sr / 32.0; // Exact integer cycle count per 512-frame block.
+        for (int b = 0; b < 32; ++b) {
+            std::vector<float> buf(1024u);
+            std::vector<float> dry(1024u);
+            for (int i = 0; i < 512; ++i) {
+                const int idx = b * 512 + i;
+                const float s = 0.7f * static_cast<float>(std::sin(nota::math::tau<double> * warmFreq * idx / sr));
+                buf[static_cast<size_t>(i) * 2u] = buf[static_cast<size_t>(i) * 2u + 1u] = s;
+                dry[static_cast<size_t>(i) * 2u] = dry[static_cast<size_t>(i) * 2u + 1u] = s;
+            }
+            eqWarm.process(buf.data(), 512);
+            if (b >= 16) {
+                for (size_t k = 0; k < buf.size(); ++k) {
+                    if (!std::isfinite(buf[k])) eqProOk = false;
+                    dcSum += buf[k];
+                    const double d = buf[k] - dry[k];
+                    diffSq += d * d;
+                }
+            }
+        }
+        const double meanDc = std::fabs(dcSum / (16.0 * 1024.0));
+        const double warmRmsDiff = std::sqrt(diffSq / (16.0 * 1024.0));
+        if (!std::isfinite(meanDc) || meanDc > 2.0e-4 || warmRmsDiff < 1.0e-4) { eqProOk = false; }
+
+        // Dynamic EQ-8 exposes 137 params including Analyzer Speed (136) and solo band helper works cleanly.
+        DynamicEq deq;
+        if (deq.paramCount() != 137 || std::fabs(deq.getParam(DynamicEq::AnaSpeed) - 1.0f) > 1e-4f ||
+            std::string(deq.paramName(DynamicEq::AnaSpeed)) != "Analyzer Speed") {
+            eqProOk = false;
+        }
+        dsp::BiquadCoeffs soloC[devices::EqFilterBank::kMaxSections]{};
+        if (devices::EqFilterBank::buildSoloBand(soloC, Eq::Bell, 0, sr, 1000.0, 1.0) != 1 ||
+            devices::EqFilterBank::buildSoloBand(soloC, Eq::LowCut, 2, sr, 120.0, 0.71) <= 0) {
+            eqProOk = false;
+        }
+
+        // Linear Phase + Solo must preserve latencySamples() alignment and FDL history across solo exit.
+        Eq eqLinSolo;
+        eqLinSolo.setSampleRate(sr, 512);
+        eqLinSolo.setParam(Eq::PhaseMode, static_cast<float>(Eq::PhaseLinear));
+        eqLinSolo.setParam(Eq::LinQuality, static_cast<float>(devices::EqLinearPhase::Low));
+        eqLinSolo.setParam(Eq::SoloBand, 3.0f);
+        eqLinSolo.setParam(2 * Eq::kPerBand + Eq::Freq, 1000.0f);
+        eqLinSolo.setParam(2 * Eq::kPerBand + Eq::Q, 0.71f);
+        const int32_t linLat = eqLinSolo.latencySamples(); // 512
+        std::vector<float> imp(static_cast<size_t>(linLat) * 4u, 0.0f);
+        imp[0] = imp[1] = 1.0f;
+        eqLinSolo.process(imp.data(), linLat * 2);
+        float maxBefore = 0.0f, maxAfter = 0.0f;
+        for (int32_t i = 0; i < linLat; ++i)
+            maxBefore = std::max(maxBefore, std::fabs(imp[static_cast<size_t>(i) * 2u]));
+        for (int32_t i = linLat; i < linLat + 128; ++i)
+            maxAfter = std::max(maxAfter, std::fabs(imp[static_cast<size_t>(i) * 2u]));
+        if (linLat != 512 || maxBefore > 1.0e-5f || maxAfter < 0.02f) eqProOk = false;
+
+        // EqLinearPhase routing fade: Mid/Side -> Stereo crossfade keeps old bank's LR cross-terms during blend
+        // and clears LR/RL on the new Stereo bank so future switches never leak stale cross-channel responses.
+        devices::EqLinearPhase lp;
+        lp.prepare(sr);
+        lp.setQuality(devices::EqLinearPhase::Low);
+        bool rOn[Eq::kBands]{true};
+        int rTy[Eq::kBands]{Eq::LowShelf}, rSl[Eq::kBands]{0}, rCh[Eq::kBands]{Eq::ChMid}, rSec[Eq::kBands]{1};
+        double rF[Eq::kBands]{1000.0}, rG[Eq::kBands]{12.0}, rQ[Eq::kBands]{0.71};
+        dsp::BiquadCoeffs rC[Eq::kBands][devices::EqFilterBank::kMaxSections]{};
+        rSec[0] = devices::EqFilterBank::buildBand(rC[0], rTy[0], rSl[0], sr, rF[0], rG[0], rQ[0]);
+        lp.updateKernels(rOn, rTy, rSl, rCh, rF, rG, rQ, rC, rSec, Eq::kBands, 1.0);
+        // Warm FDL past 512-sample latency with L=0.5, R=0 (Mid gain creates cross-channel signal in R).
+        std::vector<float> lrFade(1024u * 2u, 0.0f);
+        for (int32_t i = 0; i < 1024; ++i) lrFade[static_cast<size_t>(i) * 2u] = 0.5f;
+        lp.process(lrFade.data(), 1024);
+        // Switch band to Stereo; first processed block crossfades old Mid bank -> new Stereo bank.
+        rCh[0] = Eq::ChStereo;
+        lp.updateKernels(rOn, rTy, rSl, rCh, rF, rG, rQ, rC, rSec, Eq::kBands, 1.0);
+        std::vector<float> fadeBlk(256u * 2u, 0.0f);
+        for (int32_t i = 0; i < 256; ++i) fadeBlk[static_cast<size_t>(i) * 2u] = 0.5f;
+        lp.process(fadeBlk.data(), 256);
+        float maxFadeR = 0.0f;
+        for (int32_t i = 0; i < 128; ++i)
+            maxFadeR = std::max(maxFadeR, std::fabs(fadeBlk[static_cast<size_t>(i) * 2u + 1u]));
+        if (maxFadeR < 0.02f) eqProOk = false;
+        // Settle Stereo output across 2048 frames: R must return to 0 with no residual cross-talk.
+        std::vector<float> settleSt(2048u * 2u, 0.0f);
+        for (int32_t i = 0; i < 2048; ++i) settleSt[static_cast<size_t>(i) * 2u] = 0.5f;
+        lp.process(settleSt.data(), 2048);
+        float tailR = 0.0f;
+        for (int32_t i = 1920; i < 2048; ++i)
+            tailR = std::max(tailR, std::fabs(settleSt[static_cast<size_t>(i) * 2u + 1u]));
+        if (tailR > 1.0e-4f) eqProOk = false;
+
+        // Channel-specific Listen / Solo must isolate ONLY the band's routed component in both EQ-8 and Dynamic EQ-8.
+        auto checkSoloIsolation = [&](auto& eqDev, int perBand, int chBase, int soloParam,
+                                      bool tiltPassthrough) -> bool {
+            eqDev.setSampleRate(sr, 512);
+            eqDev.setParam(perBand + 2, 1000.0f); // Freq
+            eqDev.setParam(perBand + 4, 0.71f);   // Q
+            eqDev.setParam(soloParam, 2.0f);      // Solo band 1 (index 1)
+            if (tiltPassthrough) eqDev.setParam(perBand + 1, static_cast<float>(Eq::FlatTilt));
+
+            constexpr int nFrames = 512;
+            auto runTest = [&](int chRoute, float inL, float inR, float& outL, float& outR) {
+                eqDev.setParam(chBase + 1, static_cast<float>(chRoute));
+                std::vector<float> sb(nFrames * 2u);
+                for (int i = 0; i < nFrames; ++i) {
+                    const float env = static_cast<float>(std::sin(nota::math::tau<double> * 1000.0 * i / sr));
+                    sb[static_cast<size_t>(i) * 2u] = inL * env;
+                    sb[static_cast<size_t>(i) * 2u + 1u] = inR * env;
+                }
+                eqDev.process(sb.data(), nFrames);
+                outL = outR = 0.0f;
+                for (int i = 64; i < nFrames; ++i) {
+                    outL = std::max(outL, std::fabs(sb[static_cast<size_t>(i) * 2u]));
+                    outR = std::max(outR, std::fabs(sb[static_cast<size_t>(i) * 2u + 1u]));
+                }
+            };
+            float oL = 0.0f, oR = 0.0f;
+            // Side solo on pure Mid input must produce silence; Side solo on pure Side must pass cleanly.
+            runTest(Eq::ChSide, 0.5f, 0.5f, oL, oR);
+            if (oL > 1.0e-5f || oR > 1.0e-5f) return false;
+            runTest(Eq::ChSide, 0.5f, -0.5f, oL, oR);
+            if (oL < 0.05f || oR < 0.05f) return false;
+            // Mid solo on pure Side input must produce silence; Left/Right must mute the opposite channel.
+            runTest(Eq::ChMid, 0.5f, -0.5f, oL, oR);
+            if (oL > 1.0e-5f || oR > 1.0e-5f) return false;
+            runTest(Eq::ChLeft, 0.4f, 0.7f, oL, oR);
+            if (oL < 0.05f || oR > 1.0e-5f) return false;
+            runTest(Eq::ChRight, 0.7f, 0.4f, oL, oR);
+            if (oL > 1.0e-5f || oR < 0.05f) return false;
+            return true;
+        };
+        {
+            Eq eqSoloCh;
+            DynamicEq deqSoloCh;
+            Eq eqSoloTilt;
+            if (!checkSoloIsolation(eqSoloCh, Eq::kPerBand, Eq::ChannelBase, Eq::SoloBand, false) ||
+                !checkSoloIsolation(deqSoloCh, DynamicEq::kPerBand, DynamicEq::ChannelBase, DynamicEq::Solo, false) ||
+                !checkSoloIsolation(eqSoloTilt, Eq::kPerBand, Eq::ChannelBase, Eq::SoloBand, true)) {
+                eqProOk = false;
+            }
+        }
+
+        // paramGen_ cache invalidation: mid-stream setParam updates after steady-state blocks must apply cleanly.
+        {
+            constexpr int nFrames = 512;
+            auto runBurstRms = [&](auto& dev, int blocks, float amp) -> double {
+                double rms = 0.0;
+                for (int blk = 0; blk < blocks; ++blk) {
+                    std::vector<float> sb(static_cast<size_t>(nFrames) * 2u);
+                    for (int i = 0; i < nFrames; ++i) {
+                        const int idx = blk * nFrames + i;
+                        const float v = amp * static_cast<float>(std::sin(nota::math::tau<double> * 1000.0 * idx / sr));
+                        sb[static_cast<size_t>(i) * 2u] = sb[static_cast<size_t>(i) * 2u + 1u] = v;
+                    }
+                    dev.process(sb.data(), nFrames);
+                    if (blk == blocks - 1) {
+                        double sq = 0.0;
+                        for (float x : sb) sq += static_cast<double>(x) * x;
+                        rms = std::sqrt(sq / static_cast<double>(sb.size()));
+                    }
+                }
+                return rms;
+            };
+
+            Eq eqGen;
+            eqGen.setSampleRate(sr, nFrames);
+            const double eqFlatRms = runBurstRms(eqGen, 6, 0.5f);
+            eqGen.setParam(1 * Eq::kPerBand + Eq::On, 1.0f);
+            eqGen.setParam(1 * Eq::kPerBand + Eq::Type, static_cast<float>(Eq::Bell));
+            eqGen.setParam(1 * Eq::kPerBand + Eq::Freq, 1000.0f);
+            eqGen.setParam(1 * Eq::kPerBand + Eq::Gain, -12.0f);
+            const double eqCutRms = runBurstRms(eqGen, 8, 0.5f);
+            eqGen.setParam(1 * Eq::kPerBand + Eq::Gain, 0.0f);
+            const double eqRestoredRms = runBurstRms(eqGen, 8, 0.5f);
+            if (!(eqFlatRms > 0.3 && eqCutRms < eqFlatRms * 0.45 && eqRestoredRms > eqFlatRms * 0.9)) {
+                eqProOk = false;
+            }
+
+            DynamicEq deqGen;
+            deqGen.setSampleRate(sr, nFrames);
+            const double deqFlatRms = runBurstRms(deqGen, 6, 0.5f);
+            deqGen.setParam(DynamicEq::Dynamics, 1.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::On, 1.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Type, static_cast<float>(DynamicEq::Bell));
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Freq, 1000.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Mode, static_cast<float>(DynamicEq::DynAbove));
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Thresh, -30.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Range, -12.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Attack, 1.0f);
+            deqGen.setParam(1 * DynamicEq::kPerBand + DynamicEq::Release, 20.0f);
+            const double deqDuckRms = runBurstRms(deqGen, 8, 0.5f);
+            float tele[DynamicEq::kTele]{};
+            const int32_t teleN = deqGen.scopeRead(tele, DynamicEq::kTele);
+            if (teleN != DynamicEq::kTele || !(deqFlatRms > 0.3 && deqDuckRms < deqFlatRms * 0.65) ||
+                !(tele[DynamicEq::S_Gain + 1] < -3.0f) || !(tele[DynamicEq::S_OutPeak] > -40.0f)) {
+                eqProOk = false;
+            }
+
+            // DynamicEq cache invariants with fixed band geometry (On/Type/Slope/Channel/Freq/Gain/Q unchanged):
+            // 1) Switching settled Static -> Duck applies slow Attack (300 ms), then editing Attack -> 0.1 ms / Release -> 5 ms takes effect.
+            // 2) Switching Duck -> DynOff or Dynamics = 0 immediately rebuilds static filter coefficients cleanly.
+            DynamicEq deqCache;
+            deqCache.setSampleRate(sr, nFrames);
+            deqCache.setParam(DynamicEq::Dynamics, 1.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::On, 1.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Type, static_cast<float>(DynamicEq::Bell));
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Freq, 1000.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Gain, 0.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Q, 1.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Mode, static_cast<float>(DynamicEq::DynOff));
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Thresh, -30.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Range, -12.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Attack, 300.0f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Release, 2000.0f);
+            const double cacheStaticRms = runBurstRms(deqCache, 6, 0.5f);
+
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Mode, static_cast<float>(DynamicEq::DynAbove));
+            (void)runBurstRms(deqCache, 1, 0.5f);
+            float teleSlow[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleSlow, DynamicEq::kTele);
+
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Attack, 0.1f);
+            const double cacheDuckRms = runBurstRms(deqCache, 2, 0.5f);
+            float teleFast[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleFast, DynamicEq::kTele);
+
+            // Let signal drop below threshold with Release = 2000 ms vs 5 ms to confirm Release edits apply.
+            (void)runBurstRms(deqCache, 2, 0.001f);
+            float teleSlowRel[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleSlowRel, DynamicEq::kTele);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Release, 5.0f);
+            (void)runBurstRms(deqCache, 4, 0.001f);
+            float teleFastRel[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleFastRel, DynamicEq::kTele);
+
+            (void)runBurstRms(deqCache, 3, 0.5f);
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Mode, static_cast<float>(DynamicEq::DynOff));
+            const double cacheModeOffRms = runBurstRms(deqCache, 2, 0.5f);
+            float teleModeOff[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleModeOff, DynamicEq::kTele);
+
+            deqCache.setParam(1 * DynamicEq::kPerBand + DynamicEq::Mode, static_cast<float>(DynamicEq::DynAbove));
+            const double cacheReduckRms = runBurstRms(deqCache, 3, 0.5f);
+            deqCache.setParam(DynamicEq::Dynamics, 0.0f);
+            const double cacheDynOffRms = runBurstRms(deqCache, 2, 0.5f);
+            float teleDynOff[DynamicEq::kTele]{};
+            deqCache.scopeRead(teleDynOff, DynamicEq::kTele);
+
+            if (!(cacheStaticRms > 0.3 && teleSlow[DynamicEq::S_Gain + 1] > -3.0f &&
+                    teleFast[DynamicEq::S_Gain + 1] < teleSlow[DynamicEq::S_Gain + 1] - 4.0f &&
+                    cacheDuckRms < cacheStaticRms * 0.65 &&
+                    teleFastRel[DynamicEq::S_Gain + 1] > teleSlowRel[DynamicEq::S_Gain + 1] + 2.0f &&
+                    cacheModeOffRms > cacheStaticRms * 0.95 && std::fabs(teleModeOff[DynamicEq::S_Gain + 1]) < 1e-5f &&
+                    cacheReduckRms < cacheStaticRms * 0.65 && cacheDynOffRms > cacheStaticRms * 0.95 &&
+                    std::fabs(teleDynOff[DynamicEq::S_Gain + 1]) < 1e-5f)) {
+                eqProOk = false;
+            }
+        }
+    }
+
+    return p4Ok && eqProOk && flat > in * 0.7 && flat < in * 1.3 && cut < in * 0.7 && cut > in * 0.02 &&
+           comp > in * 0.1 && compGr > 0.5f && rev > in * 0.02 && del > in * 0.3 && util > in * 1.5 &&
+           forgeRms > 0.05 && std::isfinite(forgeRms) && alias8 < alias1 * 0.3;
 }
 
 } // namespace nota::devices

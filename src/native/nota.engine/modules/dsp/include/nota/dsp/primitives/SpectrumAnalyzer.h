@@ -21,7 +21,7 @@ class NOTA_DSP_API SpectrumAnalyzer {
     static constexpr double kLo = 20.0;
     static constexpr double kHi = 20000.0;
     static constexpr float kFloorDb = -150.0f;
-    static constexpr double kHalfOct = 1.0 / 6.0;
+    static constexpr double kHalfOct = 1.0 / 8.0;
     static constexpr double kRiseS = 0.020;
     static constexpr double kFallDbPerS = 20.0 / 0.3;
     static constexpr double kPeakHoldS = 1.5;
@@ -30,7 +30,7 @@ class NOTA_DSP_API SpectrumAnalyzer {
     static constexpr double kStalledMaxS = 0.25;
     static constexpr float kPeakSlopeDb = 2.0f;
 
-    static int32_t fftSizeFor(double sampleRate) noexcept { return sampleRate > 50000.0 ? 8192 : 4096; }
+    static int32_t fftSizeFor(double sampleRate) noexcept { return sampleRate > 50000.0 ? 16384 : 8192; }
 
     void prepare(double sampleRate);
     void reset();
