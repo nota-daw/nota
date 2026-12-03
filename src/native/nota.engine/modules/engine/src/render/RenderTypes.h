@@ -194,6 +194,7 @@ struct RenderScratch {
     std::vector<std::vector<nota::dsp::MidiEv>> blockMidi;
     std::vector<int> blockMidiN;
     std::vector<nota::dsp::MidiKeyNotes> blockMidiStart;
+    std::vector<uint64_t> blockMidiStartSerial; // the LiveHeld::midiKeySerial each start copies; 0 = empty
     std::vector<std::vector<ExprEv>> blockExpr;
     std::vector<int> blockExprN;
     std::vector<int> parIdx;

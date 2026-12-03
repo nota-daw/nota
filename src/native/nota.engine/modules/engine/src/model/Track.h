@@ -348,6 +348,20 @@ class Track {
         std::atomic<uint64_t> midiOutputSerial{0}; // post-FX event blocks, read by Modular
         std::atomic<uint64_t> requestedMidiBypassRevision{0};
         std::array<float, 128> outputVelocity{}, outputVelocityStart{};
+        std::array<uint64_t, 2> outputVelocityChanged{}; // pitches whose velocity the start lacks
+        // Copy only the velocities the last block changed: the start then matches the output.
+        void snapshotOutputVelocity() {
+            for (size_t word = 0; word < outputVelocityChanged.size(); ++word)
+                for (uint64_t bits = outputVelocityChanged[word]; bits; bits &= bits - 1) {
+                    const size_t pitch = word * 64 + std::countr_zero(bits);
+                    outputVelocityStart[pitch] = outputVelocity[pitch];
+                }
+            outputVelocityChanged = {};
+        }
+        void setOutputVelocity(int pitch, float velocity) {
+            outputVelocity[static_cast<size_t>(pitch)] = velocity;
+            outputVelocityChanged[static_cast<size_t>(pitch) / 64] |= uint64_t{1} << (pitch % 64);
+        }
         struct OutputExpression {
             uint8_t dimensions = 0;
             std::array<float, kExprDims> values{};
@@ -416,6 +430,18 @@ class Track {
             fanIn.clear(); // the voices were ended elsewhere
         }
         MidiKeyNotes midiKey; // post-MIDI-FX, shared across edits to the track
+        // Changes with every edit of midiKey, unique across books, so a block-start copy of an
+        // unchanged book is skipped (perf gate). 0: never changed, so empty.
+        uint64_t midiKeySerial = 0;
+        void touchMidiKey() {
+            static std::atomic<uint64_t> clock{0};
+            midiKeySerial = clock.fetch_add(1, std::memory_order_relaxed) + 1;
+        }
+        void clearMidiKey() {
+            if (!midiKey.mask) return;
+            midiKey = {};
+            touchMidiKey();
+        }
         bool midiKeyArrangement = false;
         void resetMidiOutput() {
             ++outputEpoch;
@@ -429,7 +455,7 @@ class Track {
         void applyMidiOutputReset() {
             if (!pendingOutputReset) return;
             pendingOutputReset = false;
-            midiKey = {};
+            clearMidiKey();
             expressivePitches = {};
             outputControlSeen.fill(false);
             outputHasControls = false;

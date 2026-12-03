@@ -53,6 +53,8 @@ class MidiFanIn {
         return false;
     }
     float effectiveControl(int ctl) const { return effective_[ctl]; }
+    bool pendingOutput() const { return pending_; } // offs or controllers a full buffer held back
+    bool pendingExpression() const { return (pendingPitches_[0] | pendingPitches_[1]) != 0; }
     void setMerged(bool enabled) { enabled_ = enabled; } // audio thread, from its graph snapshot
     Owner local;
 

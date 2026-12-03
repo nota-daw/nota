@@ -435,12 +435,14 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     const size_t midiKeyCount = std::popcount(renderSidechainSlots_.masterMidi);
     const size_t keyStride = static_cast<size_t>(numFrames) * 2;
     auto* masterTimeline = plan ? plan->masterTimeline() : nullptr;
-    RenderRoutingPlan::MasterTimeline offlineTimeline;
+    // Built only for an offline block larger than the plan prepared: an ordinary block
+    // constructs and destroys none of its buffers (perf gate).
+    std::optional<RenderRoutingPlan::MasterTimeline> offlineTimeline;
     if (masterTimeline && !deviceBlock_ &&
         (static_cast<size_t>(numFrames) > masterTimeline->segments.size() ||
             keyCount * keyStride > masterTimeline->audioKeys.size())) {
-        offlineTimeline.prepare(static_cast<size_t>(numFrames), cvWrites, keyCount, midiKeyCount);
-        masterTimeline = &offlineTimeline;
+        offlineTimeline.emplace().prepare(static_cast<size_t>(numFrames), cvWrites, keyCount, midiKeyCount);
+        masterTimeline = &*offlineTimeline;
     }
     if (masterTimeline && keyCount * keyStride > masterTimeline->audioKeys.size()) masterTimeline = nullptr;
     size_t masterSegments = 0, masterMidiCursor = 0;

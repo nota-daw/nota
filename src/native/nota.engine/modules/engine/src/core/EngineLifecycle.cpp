@@ -212,6 +212,7 @@ void EngineRuntime::ensureRenderScratch(size_t tracks, int32_t minFrames) {
     s->blockMidi.assign(cap, std::vector<MidiEv>(1024, MidiEv{}));
     s->blockMidiN.assign(cap, 0);
     s->blockMidiStart.resize(cap);
+    s->blockMidiStartSerial.resize(cap);
     s->blockExpr.assign(cap, std::vector<ExprEv>(kMaxBlockExpr));
     s->blockExprN.assign(cap, 0);
     s->parIdx.assign(cap, 0);

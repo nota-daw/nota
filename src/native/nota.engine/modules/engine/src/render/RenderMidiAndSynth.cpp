@@ -33,6 +33,52 @@
 
 namespace nota::detail {
 
+namespace {
+// A receiver that never took a MIDI route has no source books and plays only its own pre-pass
+// stream. The same fan-in calls the general merge makes for that one stream, in the same order,
+// without its per-source setup (perf gate). False: the general merge has work to do.
+bool gatherOwnMidi(Track& t, const MidiEv* notes, int noteCount, const ExprEv* exprs, int exprCount, MidiEv* evs,
+    int& n, ExprEv* xev, int& xn) {
+    auto& live = *t.liveHeld;
+    auto& merge = live.fanIn;
+    if (merge.sources() || t.midiSourceCount() > 0 || merge.pendingOutput() || merge.pendingExpression() ||
+        live.routedInstUid != t.instrument->uid() || live.receiverLocalEpoch != live.blockOutputEpoch)
+        return false;
+    merge.setMerged(false);
+    int32_t at = 0;
+    float duration = 0;
+    auto note = [&](int p, bool on, float value) {
+        if (n >= 1024) return false;
+        evs[n++] = {at, on, p, value, on ? duration : 0};
+        return true;
+    };
+    auto expression = [&](int pitch, int dim, float value) {
+        if (xn >= kMaxBlockExpr) return false;
+        xev[xn++] = {at, pitch, dim, value};
+        return true;
+    };
+    auto control = [&](int c, float value) { return expression(-1, kCtlDimBase + c, value); };
+    // Notes go first at a tie, as in the general merge.
+    for (int k = 0, x = 0; k < noteCount || x < exprCount;) {
+        if (x < exprCount && (k >= noteCount || exprs[x].off < notes[k].off)) {
+            const auto& e = exprs[x++];
+            at = e.off;
+            if (e.dim >= kCtlDimBase) merge.control(merge.local, e.dim - kCtlDimBase, e.value, control);
+            else
+                merge.express(merge.local, e.pitch, e.dim, e.value, expression);
+        } else {
+            const auto& e = notes[k++];
+            at = e.off;
+            duration = e.dur;
+            merge.note(merge.local, e.pitch, e.on, e.vel, note);
+            merge.flushExpression(e.pitch, expression);
+        }
+    }
+    if (t.instrument->bypassed()) merge.clear();
+    return true;
+}
+} // namespace
+
 // Append a track's own note events (clips while playing + live input when armed/auditioned).
 int EngineRuntime::gatherInstrumentNotes(
     Track& t, MidiEv* evs, int n, int32_t frames, double blockStart, double spb, bool playing, ExprEv* xev, int* xn) {
@@ -471,6 +517,7 @@ void EngineRuntime::computeBlockMidi(
         for (size_t i = 0; i < have; ++i) {
             rs_->blockMidiN[i] = 0;
             rs_->blockMidiStart[i] = {};
+            rs_->blockMidiStartSerial[i] = 0;
             rs_->blockExprN[i] = 0;
         }
         return;
@@ -484,6 +531,7 @@ void EngineRuntime::computeBlockMidi(
         // touch their large shared LiveHeld storage on the ordinary audio fast path.
         if (t.type() != TrackType::Instrument) {
             if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
+            rs_->blockMidiStartSerial[i] = 0;
             continue;
         }
         const bool workerOwnsInstrument = hybridActive && hybrid_->isRtBlockWorkerServed(i, t.id());
@@ -509,7 +557,7 @@ void EngineRuntime::computeBlockMidi(
                                    t.id() != freezeCaptureTrackId_.load(std::memory_order_relaxed);
         const bool timeline = playing && arrangementActive && !sessionActive;
         if (output.midiKeyArrangement && !timeline) {
-            held = {};
+            output.clearMidiKey();
             output.expressivePitches = {};
         }
         output.midiKeyArrangement = timeline;
@@ -518,16 +566,18 @@ void EngineRuntime::computeBlockMidi(
             output.outputControlStartSeen = output.outputControlSeen;
             output.outputStartHasControls = output.outputHasControls;
         }
-        if (held.mask) output.outputVelocityStart = output.outputVelocity;
+        output.snapshotOutputVelocity();
         output.snapshotOutputExpression();
         auto& buf = rs_->blockMidi[i];
         if (buf.size() < 1024) {
             rs_->blockMidiStart[i] = {};
+            rs_->blockMidiStartSerial[i] = 0;
             continue;
         } // unreachable: pre-sized
         auto& xbuf = rs_->blockExpr[i];
         if (xbuf.size() < static_cast<size_t>(kMaxBlockExpr)) {
             rs_->blockMidiStart[i] = {};
+            rs_->blockMidiStartSerial[i] = 0;
             continue;
         }
         rs_->blockMidiN[i] = sessionActive
@@ -579,13 +629,20 @@ void EngineRuntime::computeBlockMidi(
         // so a new connection can chase keys already down without re-running FX.
         if (t.frozen() && t.frozenBuf) {
             rs_->blockMidiN[i] = xn = 0;
-            if (held.mask) held = {};
+            output.clearMidiKey();
             output.expressivePitches = {};
             output.expressivePitchesStart = {};
             if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
+            rs_->blockMidiStartSerial[i] = 0;
         } else {
             if (rs_->blockMidiN[i] > 0 || xn > 0) output.midiOutputSerial.fetch_add(1, std::memory_order_relaxed);
-            if (held.mask || rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = held;
+            // The start is the book before this block's events. Copied only when the book
+            // changed since the slot last took it (a slot may hold another track after an edit).
+            if (rs_->blockMidiStartSerial[i] != output.midiKeySerial) {
+                rs_->blockMidiStart[i] = held;
+                rs_->blockMidiStartSerial[i] = output.midiKeySerial;
+            }
+            if (rs_->blockMidiN[i] > 0) output.touchMidiKey();
             // Keep a post-FX per-pitch snapshot for a cable connected on the
             // next block. Same-offset notes precede their opening expression.
             int expression = 0;
@@ -600,7 +657,7 @@ void EngineRuntime::computeBlockMidi(
                 const bool wasHeld = held.held[ev.pitch] != 0;
                 held.apply(ev);
                 if (!wasHeld || !held.held[ev.pitch]) output.forgetOutputExpression(ev.pitch);
-                if (ev.on && ev.vel > 0) output.outputVelocity[ev.pitch] = ev.vel;
+                if (ev.on && ev.vel > 0) output.setOutputVelocity(ev.pitch, ev.vel);
             }
             while (expression < xn) remember(xbuf[expression++]);
         }
@@ -989,7 +1046,11 @@ bool EngineRuntime::renderInstrumentRaw(
     ExprEv xev[kMaxBlockExpr];
     int xn = 0;
     if (g) {
-        gatherMergedMidi(g, t, evs, n, xev, xn, blockStart, spb, playing, nullptr, trackIdx);
+        const bool own = trackIdx < std::min(g->tracks.size(), rs_->blockMidiN.size()) &&
+                         g->tracks[trackIdx].get() == &t &&
+                         gatherOwnMidi(t, rs_->blockMidi[trackIdx].data(), rs_->blockMidiN[trackIdx],
+                             rs_->blockExpr[trackIdx].data(), rs_->blockExprN[trackIdx], evs, n, xev, xn);
+        if (!own) gatherMergedMidi(g, t, evs, n, xev, xn, blockStart, spb, playing, nullptr, trackIdx);
     } else {
         n = computeInstrumentMidi(t, evs, frames, blockStart, spb, playing,
             arrangementActive_.load(std::memory_order_relaxed), xev, &xn); // fallback: no graph
