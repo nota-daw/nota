@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -226,6 +227,57 @@ void testRacksAndHelpers() {
     expect(twinParamFromV1(600) > 600, "twinParamFromV1 shifts post-v1 indices");
     expect(reverbCombWrapSelfTest(), "Reverb comb wrap self-test passes");
     expect(runBuiltinFxSelfTest(), "Built-in FX + SIMD self-test passes");
+
+    {
+        auto findFlag = [](nota::dsp::Device& dev, const char* target) -> uint32_t {
+            for (int32_t i = 0; i < dev.paramCount(); ++i)
+                if (std::strcmp(dev.paramName(i), target) == 0) return dev.paramFlags(i);
+            return 0xffffffffu;
+        };
+        auto eq = DeviceRegistry::createAudioEffect(static_cast<int32_t>(AudioEffectKind::Eq));
+        expect(eq != nullptr, "create Eq for paramFlags");
+        if (eq) {
+            expect(findFlag(*eq, "View") == nota::dsp::kParamEditorView, "Eq View flag");
+            expect(findFlag(*eq, "Analyzer") == nota::dsp::kParamDisplayState, "Eq Analyzer flag");
+            expect(findFlag(*eq, "Solo Band") == (nota::dsp::kParamDisplayState | nota::dsp::kParamNoPreset),
+                "Eq Solo Band flag");
+            expect(findFlag(*eq, "Phase Mode") == nota::dsp::kParamConfig, "Eq Phase Mode flag");
+            expect(findFlag(*eq, "Linear Quality") == nota::dsp::kParamConfig, "Eq Linear Quality flag");
+            expect(findFlag(*eq, "Labels") == nota::dsp::kParamDisplayState, "Eq Labels flag");
+            expect(findFlag(*eq, "Analyzer Tilt") == nota::dsp::kParamDisplayState, "Eq Analyzer Tilt flag");
+            expect(findFlag(*eq, "Output") == nota::dsp::kParamSound, "Eq Output sound flag");
+        }
+        auto dyn = DeviceRegistry::createAudioEffect(static_cast<int32_t>(AudioEffectKind::DynamicEq));
+        if (dyn) {
+            expect(findFlag(*dyn, "View") == nota::dsp::kParamEditorView, "DynEq View flag");
+            expect(findFlag(*dyn, "Solo") == (nota::dsp::kParamDisplayState | nota::dsp::kParamNoPreset),
+                "DynEq Solo flag");
+            expect(findFlag(*dyn, "Lookahead") == nota::dsp::kParamConfig, "DynEq Lookahead flag");
+            expect(findFlag(*dyn, "Collision") == nota::dsp::kParamDisplayState, "DynEq Collision flag");
+            expect(findFlag(*dyn, "Piano Ruler") == nota::dsp::kParamDisplayState, "DynEq Piano Ruler flag");
+            expect(findFlag(*dyn, "Output") == nota::dsp::kParamSound, "DynEq Output sound flag");
+        }
+        auto color = DeviceRegistry::createAudioEffect(static_cast<int32_t>(AudioEffectKind::Color));
+        if (color) {
+            expect(findFlag(*color, "View") == nota::dsp::kParamEditorView, "Color View flag");
+            expect(findFlag(*color, "") == nota::dsp::kParamEditorView, "Color retired slot flag");
+            expect(findFlag(*color, "FFT size") == (nota::dsp::kParamConfig | nota::dsp::kParamNoPreset),
+                "Color FFT size flag");
+            expect(findFlag(*color, "Gate") == nota::dsp::kParamConfig, "Color Gate flag");
+            expect(findFlag(*color, "Pre enabled") == nota::dsp::kParamConfig, "Color Pre enabled flag");
+            expect(findFlag(*color, "Mix") == nota::dsp::kParamSound, "Color Mix sound flag");
+        }
+        auto lens = DeviceRegistry::createAudioEffect(static_cast<int32_t>(AudioEffectKind::Lens));
+        if (lens) {
+            expect(findFlag(*lens, "View") == nota::dsp::kParamEditorView, "Lens View flag");
+            expect(findFlag(*lens, "Graph") == nota::dsp::kParamDisplayState, "Lens Graph flag");
+        }
+        auto prism = DeviceRegistry::createAudioEffect(static_cast<int32_t>(AudioEffectKind::Prism));
+        if (prism) {
+            expect(findFlag(*prism, "View") == nota::dsp::kParamEditorView, "Prism View flag");
+            expect(findFlag(*prism, "Solo") == nota::dsp::kParamDisplayState, "Prism Solo flag");
+        }
+    }
 }
 
 } // namespace

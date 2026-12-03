@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Nota EQ-8 audio-thread DSP: SIMD stereo cascade, parameter glide, and gain/meter stage.
+// Nota EQ-8 audio-thread DSP: SIMD stereo cascade, 2x Natural Phase, UPOLS Linear Phase,
+// Solo bandpass audition, Adaptive Q, Character warmth, Perceptual AutoGain, and Pre/Post/Sc rings.
 
 #include "Eq.h"
-
 #include "common/DeviceMath.h"
+#include "common/EqFilterBank.h"
+#include "common/EqSimdChain.h"
 #include "nota/dsp/primitives/BiquadCascade.h"
+#include <nota/math/Constants.h>
 
 #include <algorithm>
 #include <atomic>
@@ -15,131 +18,47 @@
 #include <cstdint>
 
 namespace nota {
+namespace {
 
-void Eq::writeMidRing(float* ring, uint32_t mask, uint32_t w0, const float* buf, int32_t frames) noexcept {
-    if (!ring || frames <= 0) return;
-    const uint32_t idx = w0 & mask;
-    const uint32_t cap = mask + 1u;
-    const uint32_t first = std::min<uint32_t>(static_cast<uint32_t>(frames), cap - idx);
-    for (uint32_t i = 0; i < first; ++i)
-        ring[idx + i] = 0.5f * (buf[static_cast<size_t>(i) * 2] + buf[static_cast<size_t>(i) * 2 + 1]);
-    const int32_t rest = frames - static_cast<int32_t>(first);
-    for (int32_t i = 0; i < rest; ++i) {
-        const size_t s = (static_cast<size_t>(first) + static_cast<size_t>(i)) * 2;
-        ring[static_cast<uint32_t>(i) & mask] = 0.5f * (buf[s] + buf[s + 1]);
-    }
+inline float warmShape(float x) noexcept {
+    // Subtle ~-72 dB second + third harmonic console warmth when Character == Warm (followed by DC blocker).
+    const float clamped = std::clamp(x, -2.0f, 2.0f);
+    return clamped - 0.0020f * clamped * clamped * clamped + 0.0012f * clamped * clamped;
 }
 
-void Eq::runFlatStereoChain(
-    float* buf, int32_t frames, dsp::BiquadSection* chL, dsp::BiquadSection* chR, int n) noexcept {
-    if (frames <= 0 || n <= 0) return;
-#if defined(NOTA_SIMD_NEON)
-    alignas(16) float64x2_t z1[kBands * kMaxSec];
-    alignas(16) float64x2_t z2[kBands * kMaxSec];
-    for (int k = 0; k < n; ++k) {
-        const double z1v[2] = {chL[k].z1, chR[k].z1};
-        const double z2v[2] = {chL[k].z2, chR[k].z2};
-        z1[k] = vld1q_f64(z1v);
-        z2[k] = vld1q_f64(z2v);
-    }
-    for (int32_t i = 0; i < frames; ++i) {
-        float64x2_t x = vcvt_f64_f32(vld1_f32(buf + static_cast<size_t>(i) * 2));
-        for (int k = 0; k < n; ++k) {
-            const dsp::BiquadCoeffs& cf = chL[k].c;
-            const float64x2_t y = vfmaq_n_f64(z1[k], x, cf.b0);
-            const float64x2_t nz1 = vaddq_f64(vfmsq_n_f64(z2[k], y, cf.a1), vmulq_n_f64(x, cf.b1));
-            const float64x2_t nz2 = vfmsq_n_f64(vmulq_n_f64(x, cf.b2), y, cf.a2);
-            z1[k] = nz1;
-            z2[k] = nz2;
-            x = y;
-        }
-        vst1_f32(buf + static_cast<size_t>(i) * 2, vcvt_f32_f64(x));
-    }
-    for (int k = 0; k < n; ++k) {
-        double z1v[2], z2v[2];
-        vst1q_f64(z1v, z1[k]);
-        vst1q_f64(z2v, z2[k]);
-        chL[k].z1 = z1v[0];
-        chR[k].z1 = z1v[1];
-        chL[k].z2 = z2v[0];
-        chR[k].z2 = z2v[1];
-    }
-#elif defined(NOTA_SIMD_SSE)
-    alignas(16) __m128d z1[kBands * kMaxSec];
-    alignas(16) __m128d z2[kBands * kMaxSec];
-    for (int k = 0; k < n; ++k) {
-        z1[k] = _mm_set_pd(chR[k].z1, chL[k].z1);
-        z2[k] = _mm_set_pd(chR[k].z2, chL[k].z2);
-    }
-    for (int32_t i = 0; i < frames; ++i) {
-        __m128d x = _mm_cvtps_pd(
-            _mm_castsi128_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(buf + static_cast<size_t>(i) * 2))));
-        for (int k = 0; k < n; ++k) {
-            const dsp::BiquadCoeffs& cf = chL[k].c;
-            const __m128d y = _mm_add_pd(_mm_mul_pd(_mm_set1_pd(cf.b0), x), z1[k]);
-            const __m128d nz1 =
-                _mm_add_pd(_mm_sub_pd(_mm_mul_pd(_mm_set1_pd(cf.b1), x), _mm_mul_pd(_mm_set1_pd(cf.a1), y)), z2[k]);
-            const __m128d nz2 = _mm_sub_pd(_mm_mul_pd(_mm_set1_pd(cf.b2), x), _mm_mul_pd(_mm_set1_pd(cf.a2), y));
-            z1[k] = nz1;
-            z2[k] = nz2;
-            x = y;
-        }
-        _mm_storel_pi(reinterpret_cast<__m64*>(buf + static_cast<size_t>(i) * 2), _mm_cvtpd_ps(x));
-    }
-    for (int k = 0; k < n; ++k) {
-        alignas(16) double z1v[2], z2v[2];
-        _mm_store_pd(z1v, z1[k]);
-        _mm_store_pd(z2v, z2[k]);
-        chL[k].z1 = z1v[0];
-        chR[k].z1 = z1v[1];
-        chL[k].z2 = z2v[0];
-        chR[k].z2 = z2v[1];
-    }
-#else
-    for (int32_t i = 0; i < frames; ++i) {
-        double l = buf[static_cast<size_t>(i) * 2], r = buf[static_cast<size_t>(i) * 2 + 1];
-        for (int k = 0; k < n; ++k) {
-            l = chL[k].run(l);
-            r = chR[k].run(r);
-        }
-        buf[static_cast<size_t>(i) * 2] = static_cast<float>(l);
-        buf[static_cast<size_t>(i) * 2 + 1] = static_cast<float>(r);
-    }
-#endif
-}
+} // namespace
 
 void Eq::process(float* buf, int32_t frames) {
-    if (frames <= 0) return;
+    if (!buf || frames <= 0) return;
     const auto cpuTimer = blockTimer(frames, sr_);
     const double sr = sr_;
-    const double scale = clampd(get(Scale), 0.0, 200.0) / 100.0;
+    const float* sc = (scBuf_ && scFrames_ >= frames) ? scBuf_ : nullptr;
+    const double scGain = sc ? fast_math::dbToLin(renderedSidechainGain()) : 0.0;
 
-    // Idle skip: silent input on a settled device leaves the buffer (already
-    // silent) untouched; analyzer rings still get zeros so spectra decay.
-    const bool inSilent = simd_audio::isSilent(buf, frames * 2);
+    if (cachedFallSr_ != sr || cachedFallFrames_ != frames) {
+        const double blockS = static_cast<double>(frames) / sr;
+        cachedFall_ = static_cast<float>(std::exp(-blockS / 0.3));
+        cachedFallSr_ = sr;
+        cachedFallFrames_ = frames;
+    }
+    const float fall = cachedFall_;
+
     uint32_t w0 = ringW_.load(std::memory_order_relaxed);
     const bool ringOk0 = !ring_[0].empty();
-    if (inSilent && idle_) {
+    if (idle_ && simd_audio::isSilent(buf, frames * 2) && (sc == nullptr || simd_audio::isSilent(sc, frames * 2))) {
+        scBuf_ = nullptr;
+        scFrames_ = 0;
+        keyLive_.store(sc ? 1.0f : 0.0f, std::memory_order_relaxed);
         if (ringOk0) {
-            const uint32_t cap = ringMask_ + 1u;
-            if (static_cast<uint32_t>(frames) >= cap) {
-                std::fill(ring_[0].begin(), ring_[0].end(), 0.0f);
-                std::fill(ring_[1].begin(), ring_[1].end(), 0.0f);
-            } else {
-                const uint32_t idx = w0 & ringMask_;
-                const uint32_t first = std::min<uint32_t>(static_cast<uint32_t>(frames), cap - idx);
-                std::fill_n(ring_[0].data() + idx, first, 0.0f);
-                std::fill_n(ring_[1].data() + idx, first, 0.0f);
-                const int32_t rest = frames - static_cast<int32_t>(first);
-                if (rest > 0) {
-                    std::fill_n(ring_[0].data(), rest, 0.0f);
-                    std::fill_n(ring_[1].data(), rest, 0.0f);
-                }
+            devices::EqFilterBank::clearRing(ring_[0].data(), ringMask_, w0, frames);
+            devices::EqFilterBank::clearRing(ring_[1].data(), ringMask_, w0, frames);
+            if (scRingHasData_) {
+                devices::EqFilterBank::clearRing(ring_[2].data(), ringMask_, w0, frames);
+                scZeroedSamples_ += static_cast<uint32_t>(frames);
+                if (scZeroedSamples_ > ringMask_) scRingHasData_ = false;
             }
             ringW_.store(w0 + static_cast<uint32_t>(frames), std::memory_order_release);
         }
-        const double blockS = frames / sr;
-        const float fall = static_cast<float>(std::exp(-blockS / 0.3));
         inPk_ *= fall;
         outPk_ *= fall;
         inPkA_.store(db(inPk_), std::memory_order_relaxed);
@@ -147,195 +66,288 @@ void Eq::process(float* buf, int32_t frames) {
         return;
     }
 
-    // Per-band config + coefficient cascades (cached across blocks when params & scale are static).
-    bool on[kBands];
-    int ty[kBands], ch[kBands], sl[kBands], nSec[kBands];
-    double tF[kBands], tG[kBands], tQ[kBands]; // glide targets: log2 Hz, dB, log2 Q
-    bool moving = false;
-    for (int b = 0; b < kBands; ++b) {
-        BandCache& bc = bandCache_[b];
-        const float rawOn = bp(b, On);
-        const float rawType = bp(b, Type);
-        const float rawFreq = bp(b, Freq);
-        const float rawGain = bp(b, Gain);
-        const float rawQ = bp(b, Q);
-        const float rawSlope = get(SlopeBase + b);
-        const float rawCh = get(ChannelBase + b);
-        const bool hit = bc.valid && bc.sr == sr && bc.scale == scale && bc.rawOn == rawOn && bc.rawType == rawType &&
-                         bc.rawFreq == rawFreq && bc.rawGain == rawGain && bc.rawQ == rawQ && bc.rawSlope == rawSlope &&
-                         bc.rawCh == rawCh;
-        if (!hit) {
-            bc.valid = true;
-            bc.settled = false;
-            bc.sr = sr;
-            bc.scale = scale;
-            bc.rawOn = rawOn;
-            bc.rawType = rawType;
-            bc.rawFreq = rawFreq;
-            bc.rawGain = rawGain;
-            bc.rawQ = rawQ;
-            bc.rawSlope = rawSlope;
-            bc.rawCh = rawCh;
-            bc.on = rawOn > 0.5f;
-            bc.ty = std::clamp(static_cast<int>(std::lround(rawType)), 0, kNumTypes - 1);
-            bc.sl = std::clamp(static_cast<int>(std::lround(rawSlope)), 0, 2);
-            bc.ch = std::clamp(static_cast<int>(std::lround(rawCh)), 0, kNumChannels - 1);
-            bc.tF = fast_math::log2f(static_cast<float>(clampd(rawFreq, 20.0, sr * 0.49)));
-            bc.tG = clampd(rawGain, -18.0, 18.0) * scale;
-            bc.tQ = fast_math::log2f(static_cast<float>(clampd(rawQ, 0.1, 18.0)));
+    const uint32_t g0 = paramGen_.load(std::memory_order_acquire);
+    if (g0 != cachedGen_ || cachedSr_ != sr || anyMoving_) {
+        const double scale = clampd(get(Scale), 0.0, 200.0) / 100.0;
+        const int phase = phaseMode();
+        const int linQual = linQuality();
+        const bool adaptiveQ = get(AdaptiveQ) >= 0.5f;
+        const bool warm = get(Character) >= 0.5f;
+        const int soloIdx = std::clamp(static_cast<int>(std::lround(get(SoloBand))), 0, kBands) - 1;
+        cachedScale_ = scale;
+        cachedPhase_ = phase;
+        cachedLinQual_ = linQual;
+        cachedAdaptiveQ_ = adaptiveQ;
+        cachedWarm_ = warm;
+        cachedSoloIdx_ = soloIdx;
+
+        if (phase != lastPhase_) {
+            if (phase == PhaseLinear) {
+                linPhase_.reset();
+                linDirty_ = true;
+            }
+            os_.setActive(phase == PhaseNatural ? 2 : 1);
+            for (auto& c : cfgKey_) c = -1;
+            for (auto& bc : bandCache_) bc.valid = false;
+            lastPhase_ = phase;
         }
-        on[b] = bc.on;
-        if (!on[b]) {
-            cfgKey_[b] = -1;
-            bc.settled = false;
-            continue;
+        if (phase == PhaseLinear && linQual != lastLinQuality_) {
+            linPhase_.setQuality(linQual);
+            linPhase_.reset();
+            lastLinQuality_ = linQual;
+            linDirty_ = true;
         }
-        ty[b] = bc.ty;
-        ch[b] = bc.ch;
-        sl[b] = bc.sl;
-        tF[b] = bc.tF;
-        tG[b] = bc.tG;
-        tQ[b] = bc.tQ;
-        const bool fresh = !primed_ || cfgKey_[b] < 0;
-        if (fresh) {
-            glF_[b] = tF[b];
-            glG_[b] = tG[b];
-            glQ_[b] = tQ[b];
-            bc.settled = false;
-        } // fresh: no glide in
-        const bool bandMoving = glF_[b] != tF[b] || glG_[b] != tG[b] || glQ_[b] != tQ[b];
-        glMoving_[b] = bandMoving;
-        moving |= bandMoving;
-        if (bc.settled && !bandMoving && !fresh) {
-            nSec[b] = bc.nSec;
-            continue;
+
+        const double dspSr = (phase == PhaseNatural) ? sr * 2.0 : sr;
+        int nextAct = 0;
+        bool allSt = true;
+        bool anyMov = false;
+        for (int b = 0; b < kBands; ++b) {
+            BandCache& bc = bandCache_[b];
+            const float rawOn = bp(b, On);
+            const float rawType = bp(b, Type);
+            const float rawFreq = bp(b, Freq);
+            const float rawGain = bp(b, Gain);
+            const float rawQ = bp(b, Q);
+            const float rawSlope = get(SlopeBase + b);
+            const float rawCh = get(ChannelBase + b);
+            const bool hit = bc.valid && bc.sr == dspSr && bc.scale == scale && bc.rawAdaptiveQ == adaptiveQ &&
+                             bc.rawOn == rawOn && bc.rawType == rawType && bc.rawFreq == rawFreq &&
+                             bc.rawGain == rawGain && bc.rawQ == rawQ && bc.rawSlope == rawSlope && bc.rawCh == rawCh;
+            if (!hit) {
+                bc.valid = true;
+                bc.settled = false;
+                bc.sr = dspSr;
+                bc.scale = scale;
+                bc.rawAdaptiveQ = adaptiveQ;
+                bc.rawOn = rawOn;
+                bc.rawType = rawType;
+                bc.rawFreq = rawFreq;
+                bc.rawGain = rawGain;
+                bc.rawQ = rawQ;
+                bc.rawSlope = rawSlope;
+                bc.rawCh = rawCh;
+                bc.on = rawOn > 0.5f;
+                bc.ty = std::clamp(static_cast<int>(std::lround(rawType)), 0, kNumTypes - 1);
+                bc.sl = std::clamp(static_cast<int>(std::lround(rawSlope)), 0, devices::EqFilterBank::kNumSlopes - 1);
+                bc.ch = std::clamp(static_cast<int>(std::lround(rawCh)), 0, kNumChannels - 1);
+                bc.tF = fast_math::log2f(static_cast<float>(clampd(rawFreq, 20.0, sr * 0.49)));
+                bc.tG = clampd(rawGain, -30.0, 30.0) * scale;
+                bc.tQ = fast_math::log2f(static_cast<float>(clampd(rawQ, 0.025, 40.0)));
+                linDirty_ = true;
+            }
+            cachedOn_[b] = bc.on;
+            if (!bc.on) {
+                cfgKey_[b] = -1;
+                bc.settled = false;
+                glMoving_[b] = false;
+                continue;
+            }
+            cachedTy_[b] = bc.ty;
+            cachedCh_[b] = bc.ch;
+            cachedSl_[b] = bc.sl;
+            cachedTf_[b] = bc.tF;
+            cachedTg_[b] = bc.tG;
+            cachedTq_[b] = bc.tQ;
+            act_[nextAct++] = b;
+            const auto r = devices::EqFilterBank::routing(bc.ch);
+            rt_[b] = r;
+            if (r != dsp::BiquadChannel::Stereo) allSt = false;
+
+            const bool fresh = !primed_ || cfgKey_[b] < 0;
+            if (fresh) {
+                glF_[b] = bc.tF;
+                glG_[b] = bc.tG;
+                glQ_[b] = bc.tQ;
+                bc.settled = false;
+            }
+            const bool bandMoving = glF_[b] != bc.tF || glG_[b] != bc.tG || glQ_[b] != bc.tQ;
+            glMoving_[b] = bandMoving;
+            anyMov |= bandMoving;
+            if (bc.settled && !bandMoving && !fresh) continue;
+
+            dsp::BiquadCoeffs cb[kMaxSec];
+            const int nSec = buildBand(cb, bc.ty, bc.sl, dspSr, fast_math::exp2f(static_cast<float>(glF_[b])), glG_[b],
+                fast_math::exp2f(static_cast<float>(glQ_[b])), adaptiveQ);
+            bc.nSec = nSec;
+            const int key = nSec * 10 + bc.ch;
+            if (key != cfgKey_[b]) {
+                bands_[b].reset();
+                cfgKey_[b] = key;
+            }
+            bands_[b].setStages(nSec);
+            for (int k = 0; k < nSec; ++k) bands_[b].setSection(k, cb[k]);
+            if (!bandMoving) {
+                for (int k = 0; k < nSec; ++k) bc.coeffs[k] = cb[k];
+                bc.settled = true;
+            } else {
+                bc.settled = false;
+            }
         }
-        dsp::BiquadCoeffs cb[kMaxSec];
-        nSec[b] = buildBand(cb, ty[b], sl[b], sr, fast_math::exp2f(static_cast<float>(glF_[b])), glG_[b],
-            fast_math::exp2f(static_cast<float>(glQ_[b])));
-        bc.nSec = nSec[b];
-        // A band whose cascade length or channel changes starts clean (its old state means
-        // something else); a type or frequency move keeps it, as the original EQ-8 did.
-        const int key = nSec[b] * 10 + ch[b];
-        if (key != cfgKey_[b]) {
-            bands_[b].reset();
-            cfgKey_[b] = key;
+        nAct_ = nextAct;
+        allStereo_ = allSt;
+        anyMoving_ = anyMov;
+
+        const bool autoOn = get(AutoGain) >= 0.5f;
+        cachedAutoOn_ = autoOn;
+        if (autoOn) {
+            bool moved = autoSr_ != sr || autoLastAdaptive_ != adaptiveQ;
+            for (int i = 0; i < kAutoKeys && !moved; ++i) moved = autoKey_[i] != get(i);
+            if (moved) {
+                for (int i = 0; i < kAutoKeys; ++i) autoKey_[i] = get(i);
+                autoSr_ = sr;
+                autoLastAdaptive_ = adaptiveQ;
+                dsp::BiquadCoeffs ct[kBands][kMaxSec];
+                int ctSec[kBands]{};
+                for (int a = 0; a < nextAct; ++a) {
+                    const int b = act_[a];
+                    ctSec[b] = buildBand(ct[b], cachedTy_[b], cachedSl_[b], sr,
+                        fast_math::exp2f(static_cast<float>(cachedTf_[b])), cachedTg_[b],
+                        fast_math::exp2f(static_cast<float>(cachedTq_[b])), adaptiveQ);
+                }
+                autoDb_ =
+                    clampd(-devices::EqFilterBank::averageDb(cachedOn_, cachedTy_, cachedCh_, ct, ctSec, kBands, sr),
+                        -12.0, 12.0);
+            }
         }
-        bands_[b].setStages(nSec[b]);
-        for (int k = 0; k < nSec[b]; ++k) bands_[b].setSection(k, cb[k]);
-        if (!bandMoving) {
-            for (int k = 0; k < nSec[b]; ++k) bc.coeffs[k] = cb[k];
-            bc.settled = true;
-        } else {
-            bc.settled = false;
+        cachedOutTarget_ = fast_math::dbToLin(static_cast<float>(clampd(get(Output), -24.0, 24.0)));
+        if (paramGen_.load(std::memory_order_acquire) == g0) {
+            cachedGen_ = g0;
+            cachedSr_ = sr;
         }
     }
 
-    // Auto gain: the opposite of the average curve level, re-measured only when a param moves.
-    const bool autoOn = get(AutoGain) >= 0.5f;
-    if (autoOn) {
-        bool moved = autoSr_ != sr;
-        for (int i = 0; i < kAutoKeys && !moved; ++i) moved = autoKey_[i] != get(i);
-        if (moved) {
-            for (int i = 0; i < kAutoKeys; ++i) autoKey_[i] = get(i);
-            autoSr_ = sr;
-            dsp::BiquadCoeffs ct[kBands][kMaxSec]; // measured at the targets, not mid-glide
-            for (int b = 0; b < kBands; ++b) {
-                if (!on[b]) continue;
-                const BandCache& bc = bandCache_[b];
-                if (bc.settled) {
-                    for (int k = 0; k < bc.nSec; ++k) ct[b][k] = bc.coeffs[k];
-                } else {
-                    buildBand(ct[b], ty[b], sl[b], sr, fast_math::exp2f(static_cast<float>(tF[b])), tG[b],
-                        fast_math::exp2f(static_cast<float>(tQ[b])));
-                }
-            }
-            autoDb_ = clampd(-averageDb(on, ty, ch, ct, sr), -12.0, 12.0);
-        }
-    }
-    const double autoTarget = autoOn ? fast_math::dbToLin(static_cast<float>(autoDb_)) : 1.0;
-    const double outTarget = fast_math::dbToLin(static_cast<float>(clampd(get(Output), -12.0, 12.0)));
+    const double autoTarget = cachedAutoOn_ ? fast_math::dbToLin(static_cast<float>(autoDb_)) : 1.0;
+    const double outTarget = cachedOutTarget_;
     if (!primed_) {
         autoCur_ = autoTarget;
         outCur_ = outTarget;
         primed_ = true;
     }
-    const double glide = 1.0 - std::exp(-1.0 / (0.02 * sr));                         // ~20 ms, click-free
-    const double glideC = 1.0 - std::exp(-static_cast<double>(kCtrl) / (0.02 * sr)); // the same, per control step
 
-    // Pre-pass: input peak (SIMD) + pre ring (the filter pass overwrites the buffer).
-    const float inPk = simd_audio::peakAbs(buf, frames * 2);
-    if (ringOk0) writeMidRing(ring_[0].data(), ringMask_, w0, buf, frames);
-
-    // Bands in series, sample-major: every frame runs through all active bands before
-    // the next, so the out-of-order core overlaps the bands' recurrences across frames
-    // (band-major passes are each bound by one biquad's latency). Gliding bands rebuild
-    // their coefficients every kCtrl frames.
-    int act[kBands], nAct = 0;
-    dsp::BiquadChannel rt[kBands];
-    for (int b = 0; b < kBands; ++b)
-        if (on[b]) {
-            rt[b] = routing(ch[b]);
-            act[nAct++] = b;
+    const float inPk = devices::writeMidRingWithPeak(ringOk0 ? ring_[0].data() : nullptr, ringMask_, w0, buf, frames);
+    const bool inSilent = (inPk <= 1.0e-5f) && simd_audio::isSilent(buf, frames * 2);
+    if (ringOk0) {
+        if (sc) {
+            devices::EqFilterBank::writeMidRing(ring_[2].data(), ringMask_, w0, sc, frames, static_cast<float>(scGain));
+            scRingHasData_ = true;
+            scZeroedSamples_ = 0;
+        } else if (scRingHasData_) {
+            devices::EqFilterBank::clearRing(ring_[2].data(), ringMask_, w0, frames);
+            scZeroedSamples_ += static_cast<uint32_t>(frames);
+            if (scZeroedSamples_ > ringMask_) scRingHasData_ = false;
         }
-    bool flat = !moving;
-    for (int a = 0; a < nAct && flat; ++a) flat = rt[act[a]] == dsp::BiquadChannel::Stereo;
-    if (flat) {
-        // Common case — every active band Stereo and none gliding: run L/R in lockstep via
-        // double2 SIMD from a contiguous copy, then store the filter state back.
-        dsp::BiquadSection chL[kBands * kMaxSec], chR[kBands * kMaxSec];
-        int n = 0;
-        for (int a = 0; a < nAct; ++a) {
-            dsp::BiquadCascade& bc = bands_[act[a]];
-            for (int k = 0; k < bc.stages(); ++k, ++n) {
-                chL[n] = bc.bank(0)[k];
-                chR[n] = bc.bank(1)[k];
+    }
+    keyLive_.store(sc ? 1.0f : 0.0f, std::memory_order_relaxed);
+    scBuf_ = nullptr;
+    scFrames_ = 0;
+
+    const int phase = cachedPhase_;
+    const int soloIdx = cachedSoloIdx_;
+    auto runSolo = [&]() {
+        const double soloF = clampd(bp(soloIdx, Freq), 20.0, sr * 0.49);
+        const double soloQ = clampd(bp(soloIdx, Q), 0.025, 40.0);
+        devices::EqFilterBank::processSoloBlock(soloCascade_, lastSoloKey_, buf, frames, soloIdx, typeOf(soloIdx),
+            slopeOf(soloIdx), channelOf(soloIdx), sr, soloF, soloQ);
+    };
+
+    if (phase == PhaseLinear) {
+        const bool soloActive = soloIdx >= 0;
+        if (soloActive != wasSolo_) {
+            linDirty_ = true;
+            wasSolo_ = soloActive;
+        }
+        if (soloActive) {
+            if (linDirty_) {
+                bool offBands[kBands]{};
+                int dummyI[kBands]{};
+                double dummyD[kBands]{};
+                dsp::BiquadCoeffs dummyC[kBands][kMaxSec]{};
+                linPhase_.updateKernels(
+                    offBands, dummyI, dummyI, dummyI, dummyD, dummyD, dummyD, dummyC, dummyI, kBands, cachedScale_);
+                linDirty_ = false;
             }
-        }
-        if (n > 0) {
-            runFlatStereoChain(buf, frames, chL, chR, n);
-            n = 0;
-            for (int a = 0; a < nAct; ++a) {
-                dsp::BiquadCascade& bc = bands_[act[a]];
-                for (int k = 0; k < bc.stages(); ++k, ++n) {
-                    bc.bank(0)[k] = chL[n];
-                    bc.bank(1)[k] = chR[n];
+            linPhase_.process(buf, frames);
+            runSolo();
+        } else {
+            if (lastSoloKey_ >= 0) {
+                soloCascade_.reset();
+                lastSoloKey_ = -1;
+            }
+            if (linDirty_ || anyMoving_) {
+                const double linGlide = anyMoving_ ? (1.0 - std::exp(-static_cast<double>(frames) / (0.02 * sr))) : 0.0;
+                double curF[kBands]{}, curG[kBands]{}, curQ[kBands]{};
+                dsp::BiquadCoeffs curCoeffs[kBands][kMaxSec];
+                int curSec[kBands]{};
+                bool anyStill = false;
+                for (int a = 0; a < nAct_; ++a) {
+                    const int b = act_[a];
+                    if (glMoving_[b]) {
+                        glF_[b] = settle(glF_[b] + (cachedTf_[b] - glF_[b]) * linGlide, cachedTf_[b], 1e-5);
+                        glG_[b] = settle(glG_[b] + (cachedTg_[b] - glG_[b]) * linGlide, cachedTg_[b], 1e-4);
+                        glQ_[b] = settle(glQ_[b] + (cachedTq_[b] - glQ_[b]) * linGlide, cachedTq_[b], 1e-5);
+                        glMoving_[b] = glF_[b] != cachedTf_[b] || glG_[b] != cachedTg_[b] || glQ_[b] != cachedTq_[b];
+                        linDirty_ = true;
+                        anyStill |= glMoving_[b];
+                    }
+                    curF[b] = fast_math::exp2f(static_cast<float>(glF_[b]));
+                    curG[b] = glG_[b];
+                    curQ[b] = fast_math::exp2f(static_cast<float>(glQ_[b]));
+                    curSec[b] = buildBand(
+                        curCoeffs[b], cachedTy_[b], cachedSl_[b], sr, curF[b], curG[b], curQ[b], cachedAdaptiveQ_);
+                }
+                anyMoving_ = anyStill;
+                if (linDirty_) {
+                    linPhase_.updateKernels(cachedOn_, cachedTy_, cachedSl_, cachedCh_, curF, curG, curQ, curCoeffs,
+                        curSec, kBands, cachedScale_);
+                    linDirty_ = false;
                 }
             }
+            linPhase_.process(buf, frames);
         }
-    }
-    for (int32_t off = 0; off < frames && !flat; off += kCtrl) {
-        const int32_t m = off + kCtrl <= frames ? kCtrl : frames - off;
-        for (int a = 0; a < nAct; ++a) {
-            const int b = act[a];
-            if (!glMoving_[b]) continue;
-            glF_[b] = settle(glF_[b] + (tF[b] - glF_[b]) * glideC, tF[b], 1e-5);
-            glG_[b] = settle(glG_[b] + (tG[b] - glG_[b]) * glideC, tG[b], 1e-4);
-            glQ_[b] = settle(glQ_[b] + (tQ[b] - glQ_[b]) * glideC, tQ[b], 1e-5);
-            dsp::BiquadCoeffs cb[kMaxSec];
-            const int n = buildBand(cb, ty[b], sl[b], sr, fast_math::exp2f(static_cast<float>(glF_[b])), glG_[b],
-                fast_math::exp2f(static_cast<float>(glQ_[b])));
-            bands_[b].setStages(n);
-            for (int k = 0; k < n; ++k) bands_[b].setSection(k, cb[k]);
-            glMoving_[b] = glF_[b] != tF[b] || glG_[b] != tG[b] || glQ_[b] != tQ[b];
-            if (!glMoving_[b]) {
-                bandCache_[b].nSec = n;
-                for (int k = 0; k < n; ++k) bandCache_[b].coeffs[k] = cb[k];
-                bandCache_[b].settled = true;
+    } else {
+        wasSolo_ = false;
+        if (soloIdx >= 0) {
+            runSolo();
+        } else {
+            if (lastSoloKey_ >= 0) {
+                soloCascade_.reset();
+                lastSoloKey_ = -1;
             }
-            moving = moving || glMoving_[b];
-        }
-        float* p = buf + off * 2;
-        for (int32_t i = 0; i < m; ++i) {
-            double l = p[i * 2], r = p[i * 2 + 1];
-            for (int a = 0; a < nAct; ++a) bands_[act[a]].processFrame(l, r, rt[act[a]]);
-            p[i * 2] = static_cast<float>(l);
-            p[i * 2 + 1] = static_cast<float>(r);
+            if (phase == PhaseZero && allStereo_ && !anyMoving_) {
+                devices::runFlatStereoCascades<kBands, kMaxSec>(buf, frames, bands_, act_, nAct_);
+            } else {
+                for (int32_t chunkOff = 0; chunkOff < frames; chunkOff += maxOsBlock_) {
+                    const int32_t cf = std::min(frames - chunkOff, maxOsBlock_);
+                    processBlockZeroOrNatural(buf + chunkOff * 2, cf, phase == PhaseNatural, soloIdx, cachedOn_,
+                        cachedTy_, cachedCh_, cachedSl_, cachedTf_, cachedTg_, cachedTq_, cachedAdaptiveQ_);
+                }
+                anyMoving_ = false;
+                for (int a = 0; a < nAct_; ++a) anyMoving_ |= glMoving_[act_[a]];
+            }
         }
     }
-    (void)moving;
 
-    // Gain stage: smoothed auto/output gains, output peak, post ring.
+    if (cachedWarm_) {
+        if (!lastWarm_) {
+            warmDcY1_[0] = warmDcY1_[1] = 0.0f;
+            lastWarm_ = true;
+        }
+        // ~10 Hz DC-estimate subtraction strips even-harmonic DC bias with flat passband gain.
+        const float alpha = static_cast<float>(std::clamp((math::tau<double> * 10.0) / sr, 1.0e-5, 0.05));
+        for (int32_t i = 0; i < frames; ++i) {
+            for (int c = 0; c < 2; ++c) {
+                const int32_t idx = i * 2 + c;
+                const float x = warmShape(buf[idx]);
+                const float dc = warmDcY1_[c] + alpha * (x - warmDcY1_[c]);
+                warmDcY1_[c] = dc;
+                buf[idx] = x - dc;
+            }
+        }
+    } else {
+        lastWarm_ = false;
+    }
+
     float outPk = 0.0f;
     const bool gainRamping = std::fabs(autoTarget - autoCur_) >= 1e-12 || std::fabs(outTarget - outCur_) >= 1e-12;
     if (!gainRamping) {
@@ -343,9 +355,13 @@ void Eq::process(float* buf, int32_t frames) {
         outCur_ = outTarget;
         const float g = static_cast<float>(autoCur_ * outCur_);
         if (std::fabs(g - 1.0f) > 1e-7f) simd_audio::scaleStereo(buf, buf, g, g, frames);
-        outPk = simd_audio::peakAbs(buf, frames * 2);
-        if (ringOk0) writeMidRing(ring_[1].data(), ringMask_, w0, buf, frames);
+        outPk = devices::writeMidRingWithPeak(ringOk0 ? ring_[1].data() : nullptr, ringMask_, w0, buf, frames);
     } else {
+        if (cachedGlideSr_ != sr) {
+            cachedGlide_ = 1.0 - std::exp(-1.0 / (0.02 * sr));
+            cachedGlideSr_ = sr;
+        }
+        const double glide = cachedGlide_;
         uint32_t w = w0;
         for (int32_t i = 0; i < frames; ++i) {
             autoCur_ += (autoTarget - autoCur_) * glide;
@@ -362,20 +378,104 @@ void Eq::process(float* buf, int32_t frames) {
     }
     if (ringOk0) ringW_.store(w0 + static_cast<uint32_t>(frames), std::memory_order_release);
 
-    // Sleep tracking: silent in + silent out accumulates the hangover.
     if (inSilent && outPk <= 1.0e-5f) quietSamples_ += static_cast<uint64_t>(frames);
     else
         quietSamples_ = 0;
     idle_ = quietSamples_ > kIdleSamples;
 
-    const double blockS = frames > 0 ? frames / sr : 0.0;
     if (resetPk_.exchange(false, std::memory_order_acquire)) inPk_ = outPk_ = 0.0f;
-    const float fall = static_cast<float>(std::exp(-blockS / 0.3));
     inPk_ = std::max(inPk, inPk_ * fall);
     outPk_ = std::max(outPk, outPk_ * fall);
     inPkA_.store(db(inPk_), std::memory_order_relaxed);
     outPkA_.store(db(outPk_), std::memory_order_relaxed);
-    autoA_.store(autoOn ? static_cast<float>(autoDb_) : 0.0f, std::memory_order_relaxed);
+    autoA_.store(cachedAutoOn_ ? static_cast<float>(autoDb_) : 0.0f, std::memory_order_relaxed);
+}
+
+void Eq::processBlockZeroOrNatural(float* buf, int32_t frames, bool natural, int /*soloIdx*/, const bool* /*on*/,
+    const int* ty, const int* /*ch*/, const int* sl, const double* tF, const double* tG, const double* tQ,
+    bool adaptiveQ) {
+    if (nAct_ == 0) return;
+
+    if (!natural && allStereo_ && !anyMoving_) {
+        devices::runFlatStereoCascades<kBands, kMaxSec>(buf, frames, bands_, act_, nAct_);
+        return;
+    }
+
+    const double dspSr = natural ? sr_ * 2.0 : sr_;
+    const double glideC = anyMoving_ ? (1.0 - std::exp(-static_cast<double>(kCtrl) / (0.02 * dspSr))) : 0.0;
+
+    if (!natural) {
+        for (int32_t off = 0; off < frames; off += kCtrl) {
+            const int32_t m = std::min(kCtrl, frames - off);
+            if (anyMoving_) {
+                for (int a = 0; a < nAct_; ++a) {
+                    const int b = act_[a];
+                    if (!glMoving_[b]) continue;
+                    glF_[b] = settle(glF_[b] + (tF[b] - glF_[b]) * glideC, tF[b], 1e-5);
+                    glG_[b] = settle(glG_[b] + (tG[b] - glG_[b]) * glideC, tG[b], 1e-4);
+                    glQ_[b] = settle(glQ_[b] + (tQ[b] - glQ_[b]) * glideC, tQ[b], 1e-5);
+                    dsp::BiquadCoeffs cb[kMaxSec];
+                    const int n = buildBand(cb, ty[b], sl[b], dspSr, fast_math::exp2f(static_cast<float>(glF_[b])),
+                        glG_[b], fast_math::exp2f(static_cast<float>(glQ_[b])), adaptiveQ);
+                    bands_[b].setStages(n);
+                    for (int k = 0; k < n; ++k) bands_[b].setSection(k, cb[k]);
+                    glMoving_[b] = glF_[b] != tF[b] || glG_[b] != tG[b] || glQ_[b] != tQ[b];
+                    if (!glMoving_[b]) {
+                        bandCache_[b].nSec = n;
+                        for (int k = 0; k < n; ++k) bandCache_[b].coeffs[k] = cb[k];
+                        bandCache_[b].settled = true;
+                    }
+                }
+            }
+            float* p = buf + off * 2;
+            for (int32_t i = 0; i < m; ++i) {
+                double l = p[i * 2], r = p[i * 2 + 1];
+                for (int a = 0; a < nAct_; ++a) {
+                    const int b = act_[a];
+                    bands_[b].processFrame(l, r, rt_[b]);
+                }
+                p[i * 2] = static_cast<float>(l);
+                p[i * 2 + 1] = static_cast<float>(r);
+            }
+        }
+        return;
+    }
+
+    int subCounter = 0;
+    bool moving = anyMoving_;
+    os_.process(buf, frames, [&](float& l, float& r, int32_t) noexcept {
+        if ((subCounter & (kCtrl - 1)) == 0 && moving) {
+            bool anyStill = false;
+            for (int a = 0; a < nAct_; ++a) {
+                const int b = act_[a];
+                if (!glMoving_[b]) continue;
+                glF_[b] = settle(glF_[b] + (tF[b] - glF_[b]) * glideC, tF[b], 1e-5);
+                glG_[b] = settle(glG_[b] + (tG[b] - glG_[b]) * glideC, tG[b], 1e-4);
+                glQ_[b] = settle(glQ_[b] + (tQ[b] - glQ_[b]) * glideC, tQ[b], 1e-5);
+                dsp::BiquadCoeffs cb[kMaxSec];
+                const int n = buildBand(cb, ty[b], sl[b], dspSr, fast_math::exp2f(static_cast<float>(glF_[b])), glG_[b],
+                    fast_math::exp2f(static_cast<float>(glQ_[b])), adaptiveQ);
+                bands_[b].setStages(n);
+                for (int k = 0; k < n; ++k) bands_[b].setSection(k, cb[k]);
+                glMoving_[b] = glF_[b] != tF[b] || glG_[b] != tG[b] || glQ_[b] != tQ[b];
+                if (!glMoving_[b]) {
+                    bandCache_[b].nSec = n;
+                    for (int k = 0; k < n; ++k) bandCache_[b].coeffs[k] = cb[k];
+                    bandCache_[b].settled = true;
+                }
+                anyStill |= glMoving_[b];
+            }
+            moving = anyStill;
+        }
+        ++subCounter;
+        double dl = l, dr = r;
+        for (int a = 0; a < nAct_; ++a) {
+            const int b = act_[a];
+            bands_[b].processFrame(dl, dr, rt_[b]);
+        }
+        l = static_cast<float>(dl);
+        r = static_cast<float>(dr);
+    });
 }
 
 } // namespace nota

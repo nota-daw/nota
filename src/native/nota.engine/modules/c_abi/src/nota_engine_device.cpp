@@ -11,6 +11,7 @@
 #include "nota_engine_internal.h"
 
 #include "nota/devices/Register.h"
+#include "nota/dsp/Device.h"
 #include "nota/dsp/EditorPreview.h"
 #include "nota/dsp/primitives/CompensationDelay.h"
 #include "nota/dsp/primitives/SpectrumAnalyzer.h"
@@ -364,6 +365,21 @@ float nota_midi_effect_param_default(const NotaEngine* e, int32_t t, int32_t i, 
 float nota_builtin_device_param_default(const NotaEngine* e, int32_t kind, int32_t p) {
     return e ? nota::c_abi::ceng(e).tracks().master().devices().builtinParamDefault(kind, p) : 0.0f;
 }
+
+uint32_t nota_device_param_flags(const NotaEngine* e, int32_t t, int32_t d, int32_t p) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), t).devices().device(d).parameter(p).flags()
+             : NOTA_PARAM_SOUND;
+}
+
+uint32_t nota_builtin_device_param_flags(const NotaEngine* e, int32_t kind, int32_t p) {
+    return e ? nota::c_abi::ceng(e).tracks().master().devices().builtinParamFlags(kind, p) : NOTA_PARAM_SOUND;
+}
+
+static_assert(NOTA_PARAM_SOUND == nota::dsp::kParamSound);
+static_assert(NOTA_PARAM_EDITOR_VIEW == nota::dsp::kParamEditorView);
+static_assert(NOTA_PARAM_DISPLAY_STATE == nota::dsp::kParamDisplayState);
+static_assert(NOTA_PARAM_CONFIG == nota::dsp::kParamConfig);
+static_assert(NOTA_PARAM_NO_PRESET == nota::dsp::kParamNoPreset);
 
 int32_t nota_device_scope(
     const NotaEngine* e, int32_t track_id, int32_t device_index, float* out, int32_t max_samples) {

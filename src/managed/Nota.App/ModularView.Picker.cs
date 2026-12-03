@@ -42,8 +42,8 @@ public sealed partial class ModularView
     private bool IsExcludedParam(int track, int kind, int device, int param)
         => kind == 1 ? InstrumentView.IsViewParam(_engine.PluginParamId(track, -1, param))
          : kind == 2 ? _engine.MidiEffectParamName(track, device, param) == DeviceView.ParamName
-         : _engine.TrackDeviceBuiltinKind(track, device) is var builtinKind && builtinKind >= 0
-                     ? !DeviceView.IsSoundParam(_engine.DeviceParamName(track, device, param), builtinKind)
+         : _engine.TrackDeviceBuiltinKind(track, device) >= 0
+                     ? !DeviceView.IsSoundParam(_engine, track, device, param)
                      : _engine.DeviceParamName(track, device, param) == DeviceView.ParamName;
 
     // One device's parameters as picker entries (optionally under a heading named after it).

@@ -24,10 +24,9 @@
 namespace nota::detail {
 
 namespace {
-// View settings are not part of the sound: the card size, EQ-8's analyzer, Lens's graph.
+// View settings are not part of the sound (for surfaces without DeviceParamFlag metadata).
 bool isViewParam(const std::string& name) {
-    return name == "View" || name == "view" || name == "Graph" || name == "Analyzer" || name == "Analyzer Range" ||
-           name == "Analyzer Peak";
+    return name == "View" || name == "view";
 }
 constexpr float kTolerance = 1e-4f; // of the param's range
 } // namespace
@@ -167,7 +166,13 @@ int32_t DeviceOps::presetModified(int32_t trackId, int32_t surface, int32_t inde
         } else {
             name = rt_.automation().pluginParamId(trackId, -1, p);
         }
-        if (isViewParam(name) || (!hosted && dev && !dev->isPresetParam(p))) continue;
+        if (surface == 0 && !hosted && dev) {
+            if ((dev->paramFlags(p) & (dsp::kParamEditorView | dsp::kParamDisplayState | dsp::kParamNoPreset)) != 0 ||
+                !dev->isPresetParam(p))
+                continue;
+        } else if (isViewParam(name)) {
+            continue;
+        }
         const float span = std::max(1e-6f, std::fabs(hi - lo));
         if (std::fabs(now[i] - tag->base[i]) > kTolerance * span) return 1;
     }

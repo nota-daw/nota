@@ -42,6 +42,16 @@ struct NOTA_DSP_API HeldMidiKeyReader {
 NOTA_DSP_API bool heldMidiKeysRead() noexcept;
 NOTA_DSP_API uint64_t nextDeviceLineage() noexcept;
 
+// Orthogonal role bits classifying each built-in audio effect parameter for presets,
+// A/B snapshots, automation, MIDI Learn, and picker UIs.
+enum DeviceParamFlag : uint32_t {
+    kParamSound = 0,
+    kParamEditorView = 1u << 0,   // UI card size or retired empty slot ("View", "")
+    kParamDisplayState = 1u << 1, // Visualiser / audition UI (saved in presets, skipped by A/B & dirty check)
+    kParamConfig = 1u << 2,       // Structural audio setup (excluded from automation, MIDI learn, and pickers)
+    kParamNoPreset = 1u << 3,     // Host/runtime setting excluded from presets & A/B snapshots
+};
+
 class NOTA_DSP_API Device {
   public:
     RoutingInputActivity outputActivity;
@@ -89,7 +99,10 @@ class NOTA_DSP_API Device {
     virtual float getParam(int32_t /*index*/) const { return 0.0f; }
     virtual void setParam(int32_t /*index*/, float /*value*/) {}
     virtual bool isLatencyConfigurationParam(int32_t /*index*/) const { return false; }
-    virtual bool isPresetParam(int32_t /*index*/) const { return true; }
+    virtual uint32_t paramFlags(int32_t index) const;
+    virtual bool isPresetParam(int32_t index) const {
+        return (paramFlags(index) & (kParamEditorView | kParamNoPreset)) == 0;
+    }
     void setLiveParam(int32_t index, float value) {
         if (!isLatencyConfigurationParam(index)) setParam(index, value);
     }

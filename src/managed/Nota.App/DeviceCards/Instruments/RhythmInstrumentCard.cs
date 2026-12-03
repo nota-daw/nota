@@ -807,9 +807,9 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
                 var fx = new MenuItem { Header = Loc.F("device.rhythm.every", dname, Loc.Plural("device.rhythm.voices", holders.Count)) };
                 for (int p = 0; p < e.RhythmVoiceDeviceParamCount(track, v0, d0); p++)
                 {
+                    if (!DeviceView.IsSoundParam(e, kind, p)) continue;
                     int pp = p;
                     string name = e.RhythmVoiceDeviceParamName(track, v0, d0, p);
-                    if (!DeviceView.IsSoundParam(name, kind)) continue;
                     var mi = new MenuItem { Header = name };
                     mi.Click += (_, _) =>
                     {
@@ -847,8 +847,8 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
                     int kind = e.RhythmVoiceDeviceBuiltinKind(track, v, d);
                     for (int p = 0; p < dpc; p++)
                     {
+                        if (!DeviceView.IsSoundParam(e, kind, p)) continue;
                         string name = e.RhythmVoiceDeviceParamName(track, v, d, p);
-                        if (!DeviceView.IsSoundParam(name, kind)) continue;
                         dev.Items.Add(MacroPanel.Target(this, name, macro, v, d, p,
                             e.RhythmVoiceDeviceParamMin(track, v, d, p), e.RhythmVoiceDeviceParamMax(track, v, d, p), changed,
                             MacroPanel.IsMapped(this, macro, v, d, p)));

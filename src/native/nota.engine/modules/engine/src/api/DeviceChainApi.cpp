@@ -61,6 +61,10 @@ float Engine::DeviceChain::builtinParamDefault(int32_t kind, int32_t paramIndex)
     auto p = impl_.lock();
     return p ? p->runtime.devices().builtinDeviceParamDefault(kind, paramIndex) : 0.0f;
 }
+uint32_t Engine::DeviceChain::builtinParamFlags(int32_t kind, int32_t paramIndex) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().builtinDeviceParamFlags(kind, paramIndex) : 0u;
+}
 bool Engine::DeviceChain::move(int32_t fromIndex, int32_t toIndex) {
     auto p = impl_.lock();
     return p ? p->runtime.devices().moveDevice(trackId_, fromIndex, toIndex) : false;

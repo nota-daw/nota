@@ -664,7 +664,7 @@ internal sealed partial class RackCardView
             : RackKeyParams.Resolve(family, kind, P.Count, P.Name);
         var rows = new StackPanel { Spacing = 2 };
         foreach (int p in shown)
-            if (slot != RcSlot.Effect || DeviceView.IsSoundParam(P.Name(p), kind))
+            if (slot != RcSlot.Effect || DeviceView.IsSoundParam(E, kind, p))
                 rows.Children.Add(RcParamRow(c, target, P, p));
         Control body = _rs.Mapping
             ? new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }

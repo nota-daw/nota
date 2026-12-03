@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 
 namespace nota::dsp {
 namespace {
@@ -45,6 +46,14 @@ void Device::setSleepMode(PluginSleepMode mode) {
     const bool prev = countedNeverSleep_.exchange(never, std::memory_order_acq_rel);
     if (prev != never) adjustNeverSleepDevices(never ? 1 : -1);
     wake();
+}
+
+uint32_t Device::paramFlags(int32_t index) const {
+    if (index < 0 || index >= paramCount()) return kParamSound;
+    const char* nm = paramName(index);
+    if (!nm || !nm[0]) return kParamEditorView;
+    if (std::strcmp(nm, "View") == 0 || std::strcmp(nm, "view") == 0) return kParamEditorView;
+    return kParamSound;
 }
 
 } // namespace nota::dsp

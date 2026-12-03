@@ -1067,9 +1067,9 @@ internal sealed partial class RackCardView
                 var fx = new MenuItem { Header = Loc.F("device.rack.drum.every", dname, Loc.Plural("device.rack.drum.pads", holders.Count)) };
                 for (int p = 0; p < a.ChainDeviceParamCount(c0, d0); p++)
                 {
+                    if (!DeviceView.IsSoundParam(v.E, kind, p)) continue;
                     int pp = p;
                     string name = a.ChainDeviceParamName(c0, d0, p);
-                    if (!DeviceView.IsSoundParam(name, kind)) continue;
                     var mi = new MenuItem { Header = name };
                     mi.Click += (_, _) =>
                     {
@@ -1113,8 +1113,8 @@ internal sealed partial class RackCardView
                     int kind = a.ChainDeviceBuiltinKind(c, d);
                     for (int p = 0; p < dpc; p++)
                     {
+                        if (!DeviceView.IsSoundParam(v.E, kind, p)) continue;
                         string name = a.ChainDeviceParamName(c, d, p);
-                        if (!DeviceView.IsSoundParam(name, kind)) continue;
                         dev.Items.Add(MacroPanel.Target(this, name, macro, c, d, p,
                             a.ChainDeviceParamMin(c, d, p), a.ChainDeviceParamMax(c, d, p), changed, MacroPanel.IsMapped(this, macro, c, d, p)));
                     }

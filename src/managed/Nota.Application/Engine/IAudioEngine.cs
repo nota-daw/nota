@@ -803,6 +803,9 @@ public interface IAudioEngine : IDisposable
     float DeviceParamDefault(int trackId, int deviceIndex, int paramIndex);
     /// <summary>Factory default of a built-in effect KIND's parameter (rack chain devices).</summary>
     float BuiltinDeviceParamDefault(int kind, int paramIndex);
+    /// <summary>Orthogonal parameter role flags for a track device or built-in effect kind.</summary>
+    DeviceParamFlags DeviceParamFlags(int trackId, int deviceIndex, int paramIndex);
+    DeviceParamFlags BuiltinDeviceParamFlags(int kind, int paramIndex);
     float InstrumentParamDefault(int trackId, int paramIndex);
     float MidiEffectParamDefault(int trackId, int index, int paramIndex);
 

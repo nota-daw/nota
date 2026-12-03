@@ -26,6 +26,7 @@ internal static class EqLabelTests
             foreach (var r in Copies()) yield return r;
             foreach (var r in Project()) yield return r;
             foreach (var r in Presets()) yield return r;
+            foreach (var r in DynamicEqPresets()) yield return r;
             foreach (var r in Sound(tmp)) yield return r;
         }
         finally { foreach (var f in tmp) try { File.Delete(f); } catch (IOException) { } }
@@ -45,9 +46,9 @@ internal static class EqLabelTests
     {
         var (e, t, d) = NewEq();
         using var _ = e;
-        yield return (e.DeviceParamCount(t, d) == 64 && e.DeviceParamName(t, d, LabelsP) == "Labels" && e.DeviceGetParam(t, d, LabelsP) == 1f
+        yield return (e.DeviceParamCount(t, d) == 75 && e.DeviceParamName(t, d, LabelsP) == "Labels" && e.DeviceGetParam(t, d, LabelsP) == 1f
                       && e.DeviceGetState(t, d).Length == 0 && L(e, t, d, 0) == "",
-            "EQ-8 appends Labels (on by default); a fresh EQ-8 has no labels and saves no state");
+            "EQ-8 exposes 75 params including Labels (on by default); a fresh EQ-8 has no labels and saves no state");
 
         bool set = e.EqSetBandText(t, d, 3, "  Resonance ", "Narrow cut for the ring.\nDon't go past −6 dB.");
         yield return (set && L(e, t, d, 3) == "Resonance" && N(e, t, d, 3) == "Narrow cut for the ring.\nDon't go past −6 dB."
@@ -171,9 +172,11 @@ internal static class EqLabelTests
         using var _ = e;
         e.EqSetBandText(t, d, 1, "Body", "Warmth around 300 Hz");
         e.DeviceSetParam(t, d, 1 * 5 + 3, 3f);
+        e.DeviceSetParam(t, d, 72, 2f);   // Solo Band 2 active during save must NOT be captured
         var doc = PresetService.Capture(e, t, d, "Vocal");
-        yield return (doc?.BandText is { Count: 1 } bt && bt[0].Band == 2 && bt[0].Label == "Body",
-            "a user preset of an EQ-8 saves its band labels and notes");
+        yield return (doc?.BandText is { Count: 1 } bt && bt[0].Band == 2 && bt[0].Label == "Body"
+                      && doc.NamedParams is not null && !doc.NamedParams.ContainsKey("Solo Band"),
+            "a user preset of an EQ-8 saves its band labels and notes without capturing Solo Band");
 
         // Through the file format, then onto a new EQ-8 and in place onto another one.
         string json = System.Text.Json.JsonSerializer.Serialize(doc);
@@ -203,10 +206,37 @@ internal static class EqLabelTests
 
         float freqBefore = e.DeviceGetParam(t, d, 2 * 5 + 2);
         bool refused = false;
-        try { tools.SetEq8Band(t, d, 3, label: "Changed", freqHz: 5000, slope: 36).GetAwaiter().GetResult(); }
+        try { tools.SetEq8Band(t, d, 3, label: "Changed", freqHz: 5000, slope: 19).GetAwaiter().GetResult(); }
         catch (ArgumentException) { refused = true; }
         yield return (refused && L(e, t, d, 2) == "Presence" && e.DeviceGetParam(t, d, 2 * 5 + 2) == freqBefore,
             "a refused set_eq8_band (bad slope) changes neither the text nor the params");
+    }
+
+    private static IEnumerable<(bool, string)> DynamicEqPresets()
+    {
+        using var e = new NotaEngine();
+        int t = e.AddAudioTrack();
+        int d = e.AddBuiltinDevice(t, 13);
+        e.EqSetBandText(t, d, 2, "Box Cut", "Tame 300 Hz room buildup.");
+        e.DeviceSetParam(t, d, 82, 3f);   // Solo active during save must NOT be captured
+        var doc = PresetService.Capture(e, t, d, "User DynEq");
+        yield return (doc?.BandText is { Count: 1 } bt && bt[0].Band == 3 && bt[0].Label == "Box Cut"
+                      && doc.NamedParams is not null && !doc.NamedParams.ContainsKey("Solo"),
+            "Dynamic EQ-8 user preset captures band labels and notes without capturing Solo");
+
+        int d2 = e.AddBuiltinDevice(t, 13);
+        e.EqSetBandText(t, d2, 4, "Old", "stale");
+        PresetService.ApplyInPlace(doc!, e, t, d2);
+        bool loadedOk = L(e, t, d2, 2) == "Box Cut" && N(e, t, d2, 2) == "Tame 300 Hz room buildup." && L(e, t, d2, 4) == "";
+        PresetService.ResetInPlace(e, t, d2, false);
+        yield return (loadedOk && L(e, t, d2, 2) == "",
+            "Dynamic EQ-8 ApplyInPlace restores band text and Init clears it");
+
+        var tools = new Nota.Mcp.Tools.DeviceTools(e, new SyncDispatch(), new NoRefresh());
+        var b = tools.SetDynamicEqBand(t, d, 4, autoThresh: true, kneeDb: 12, label: "Ess", note: "De-ess vocal").GetAwaiter().GetResult();
+        var read = tools.ReadDynamicEq(t, d).GetAwaiter().GetResult();
+        yield return (b.AutoThresh && Math.Abs(b.KneeDb - 12) < 0.05 && b.Label == "Ess" && read.Bands[3].Note == "De-ess vocal",
+            "MCP set_dynamic_eq_band sets AutoThresh, Knee, Label, Note and read_dynamic_eq reports them");
     }
 
     private static IEnumerable<(bool, string)> Sound(List<string> tmp)

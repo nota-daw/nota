@@ -14,6 +14,8 @@ set(NOTA_DEVICES_PUBLIC_HEADERS
 )
 
 set(NOTA_DEVICES_SOURCES
+    src/common/EqFilterBank.cpp
+    src/common/EqLinearPhase.cpp
     src/DeviceIds.cpp
     src/Registration.cpp
     src/SelfTests.cpp
@@ -35,6 +37,8 @@ set(NOTA_DEVICES_SOURCES
     src/effects/crush/Crush.cpp
     src/effects/delay/Delay.cpp
     src/effects/dynamic_eq/DynamicEq.cpp
+    src/effects/dynamic_eq/DynamicEqDsp.cpp
+    src/effects/dynamic_eq/DynamicEqParams.cpp
     src/effects/eq/Eq.cpp
     src/effects/eq/EqDsp.cpp
     src/effects/eq/EqParams.cpp

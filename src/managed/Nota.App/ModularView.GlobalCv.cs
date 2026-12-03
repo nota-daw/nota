@@ -38,7 +38,7 @@ public sealed partial class ModularView
             a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot, parameter);
         if (a.Kind != GlobalNodeKind.AudioEffect) return access.Name(parameter) != DeviceView.ParamName;
         int kind = _engine.RackDevChainDeviceBuiltinKind(a.Track, a.Rack, a.Chain, a.Slot);
-        return kind < 0 ? access.Name(parameter) != DeviceView.ParamName : DeviceView.IsSoundParam(access.Name(parameter), kind);
+        return kind < 0 ? access.Name(parameter) != DeviceView.ParamName : DeviceView.IsSoundParam(_engine, kind, parameter);
     }
 
     internal bool ExposeGlobalCvParameter(GlobalNode node, int parameter)

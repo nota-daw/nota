@@ -434,6 +434,14 @@ const char* Prism::paramName(int32_t i) const {
     return (i >= 0 && i < kNumParams) ? nm[i] : "";
 }
 
+uint32_t Prism::paramFlags(int32_t i) const {
+    switch (i) {
+    case View: return dsp::kParamEditorView;
+    case Solo: return dsp::kParamDisplayState;
+    default: return dsp::kParamSound;
+    }
+}
+
 float Prism::getParam(int32_t i) const {
     return (i >= 0 && i < kNumParams) ? p_[i].load(std::memory_order_relaxed) : 0.0f;
 }

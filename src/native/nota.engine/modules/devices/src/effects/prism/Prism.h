@@ -152,6 +152,7 @@ class Prism final : public Device {
     int32_t builtinKind() const override { return 21; }
     int32_t paramCount() const override { return kNumParams; }
     const char* paramName(int32_t i) const override;
+    uint32_t paramFlags(int32_t i) const override;
     float paramMin(int32_t) const override { return 0.0f; }
     float paramMax(int32_t) const override { return 1.0f; }
     float getParam(int32_t i) const override;

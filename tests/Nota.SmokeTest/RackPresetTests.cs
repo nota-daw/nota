@@ -176,6 +176,7 @@ public class PresetRecallSpy : DispatchProxy
             case nameof(IAudioEngine.TrackDeviceBuiltinKind): return 5;
             case nameof(IAudioEngine.DeviceParamCount): return 1;
             case nameof(IAudioEngine.DeviceParamName): return "Macro 1";
+            case nameof(IAudioEngine.DeviceParamFlags): return DeviceParamFlags.Sound;
             case nameof(IAudioEngine.DeviceSetParam): LegacyParameter = (float)args![3]!; return null;
             default: throw new NotSupportedException(method.Name);
         }

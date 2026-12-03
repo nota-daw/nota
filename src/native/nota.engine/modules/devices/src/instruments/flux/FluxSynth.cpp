@@ -146,7 +146,7 @@ void FluxSynth::allNotesOff() {
 }
 
 bool FluxSynth::hasActiveSidechainSignal(int32_t frames) const noexcept {
-    return scTrackId_.load(std::memory_order_relaxed) >= 0 && scBuf_ != nullptr && scFrames_ > 0 &&
+    return renderedSidechainSource() >= 0 && scBuf_ != nullptr && scFrames_ > 0 &&
            !dsp::SilenceGate::isBufferSilent(
                scBuf_, std::min(frames, scFrames_) * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
 }

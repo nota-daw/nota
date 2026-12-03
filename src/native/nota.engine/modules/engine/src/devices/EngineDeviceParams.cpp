@@ -37,6 +37,20 @@ float DeviceOps::builtinDeviceParamDefault(int32_t kind, int32_t p) const {
     auto fresh = dsp::DeviceRegistry::createChainEffect(kind);
     return fresh ? fresh->getParam(p) : 0.0f;
 }
+uint32_t DeviceOps::builtinDeviceParamFlags(int32_t kind, int32_t p) const {
+    auto it = rt_.builtinParamFlags_.find(kind);
+    if (it == rt_.builtinParamFlags_.end()) {
+        auto fresh = dsp::DeviceRegistry::createAudioEffect(kind);
+        std::vector<uint32_t> flags;
+        if (fresh) {
+            const int32_t n = fresh->paramCount();
+            flags.resize(static_cast<size_t>(std::max<int32_t>(0, n)));
+            for (int32_t i = 0; i < n; ++i) flags[static_cast<size_t>(i)] = fresh->paramFlags(i);
+        }
+        it = rt_.builtinParamFlags_.emplace(kind, std::move(flags)).first;
+    }
+    return p >= 0 && static_cast<size_t>(p) < it->second.size() ? it->second[static_cast<size_t>(p)] : 0u;
+}
 float DeviceOps::instrumentParamDefault(int32_t t, int32_t p) const {
     auto tr = rt_.findTrackAuthoring(t);
     if (!tr || !tr->instrument) return 0.0f;
@@ -78,6 +92,10 @@ int32_t DeviceOps::deviceParamCount(int32_t trackId, int32_t deviceIndex) const 
 const char* DeviceOps::deviceParamName(int32_t trackId, int32_t deviceIndex, int32_t paramIndex) const {
     auto* d = deviceAt(trackId, deviceIndex);
     return d ? d->paramName(paramIndex) : "";
+}
+uint32_t DeviceOps::deviceParamFlags(int32_t trackId, int32_t deviceIndex, int32_t paramIndex) const {
+    auto* d = deviceAt(trackId, deviceIndex);
+    return d ? d->paramFlags(paramIndex) : 0u;
 }
 float DeviceOps::deviceParamMin(int32_t trackId, int32_t deviceIndex, int32_t paramIndex) const {
     auto* d = deviceAt(trackId, deviceIndex);

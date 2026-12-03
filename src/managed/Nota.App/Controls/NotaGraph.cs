@@ -14,6 +14,7 @@
 // Chroma only where shade cannot carry it, in a fixed order: viz ink · teal · rose · blue.
 // They never mean state — the accent alone does.
 
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Avalonia;
@@ -60,6 +61,19 @@ internal static class NotaGraph
     {
         var inner = r.Deflate(0.5);
         ctx.DrawRectangle(Ground, FramePen, new RoundedRect(inner, Radius));
+    }
+
+    /// <summary>The window with its interior clipped strictly inside the 1px frame and the rule
+    /// stroked once cleanly over the perimeter so grid lines, spectra, curves or edge nodes
+    /// never break the border.</summary>
+    public static void Window(DrawingContext ctx, Rect r, Action drawInside)
+    {
+        var borderRect = new RoundedRect(r.Deflate(0.5), Radius);
+        ctx.DrawRectangle(Ground, null, borderRect);
+        var inner = new RoundedRect(r.Deflate(1), Math.Max(0, Radius - 0.5));
+        using (ctx.PushClip(inner))
+            drawInside();
+        ctx.DrawRectangle(null, FramePen, borderRect);
     }
 
     /// <summary>An axis label at the column-head size, faint ink. Text size leaves it alone (devices'
