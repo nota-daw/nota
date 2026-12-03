@@ -43,7 +43,7 @@ inline double audioLenBeats(const AudioClip& c, double spb, double devSR, const 
 // unwarped uses the source region.
 inline double audioDisplayLenBeats(const AudioClip& c, double spb, double devSR, const TempoMap* map = nullptr,
     double fromBeat = std::numeric_limits<double>::quiet_NaN()) {
-    if (c.loopRegion) return c.loopDuration;
+    if (c.loop) return c.loop->duration;
     if (c.retainedTiming) {
         const double start = std::isnan(fromBeat) ? c.startBeat : fromBeat;
         const double duration = c.retainedTiming->endSeconds - c.retainedTiming->startSeconds;
@@ -276,17 +276,19 @@ inline void audioOverwriteRange(
             out.push_back(c);
             continue;
         }
-        if (c.loopRegion) {
+        if (c.loop) {
             if (ns > cs + eps) {
                 AudioClip left = c;
-                left.loopDuration = ns - cs;
+                left.editLoop().duration = ns - cs;
                 out.push_back(std::move(left));
             }
             if (ne < ce - eps) {
                 AudioClip right = c;
                 right.startBeat = ne;
-                right.loopDuration = ce - ne;
-                right.loopRegion->offset += ne - cs;
+                auto& loop = right.editLoop();
+                loop.duration = ce - ne;
+                loop.region.offset += ne - cs;
+                if (loop.timing) loop.timing->offset += ne - cs;
                 out.push_back(std::move(right));
             }
             continue;
@@ -346,15 +348,16 @@ inline AudioClip audioSlice(
     const AudioClip& c, double ns, double ne, double spb, double devSR, const TempoMap* map = nullptr) {
     const double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, map);
     const double a = std::max(cs, ns), b = std::min(ce, ne);
-    if (c.loopRegion) {
+    if (c.loop) {
         AudioClip piece = c;
         const double offset = a - cs;
         piece.startBeat = a;
-        piece.loopDuration = b - a;
-        piece.loopRegion->offset += offset;
-        if (!piece.loopTiming)
-            piece.loopTiming = AudioClip::LoopTiming{0.0, c.loopDuration, (c.fadeHead ? 1 : 0) | (c.fadeTail ? 2 : 0)};
-        piece.loopTiming->offset += offset;
+        auto& loop = piece.editLoop();
+        loop.duration = b - a;
+        loop.region.offset += offset;
+        if (!loop.timing)
+            loop.timing = AudioClip::LoopTiming{0.0, c.loop->duration, (c.fadeHead ? 1 : 0) | (c.fadeTail ? 2 : 0)};
+        loop.timing->offset += offset;
         return piece;
     }
     // Carve only the edges that are cut: a carve resets that edge's ADSR stages (attack and

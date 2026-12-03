@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <string>
 #include <vector>
@@ -164,16 +165,25 @@ struct AudioClip {
     bool fadeHead = true;
     bool fadeTail = true;
 
-    std::optional<ClipLoopRegion> loopRegion;
-    double loopDuration = 0.0;
-    // Split loop pieces retain the original playback clock and outer fade envelope.
+    // Loop metadata is allocated only for looping clips and shared by immutable snapshots.
     struct LoopTiming {
         double offset;
         double duration;
         int32_t fades;
     };
-    std::optional<LoopTiming> loopTiming;
-    double loopAnchor() const { return loopRegion && loopTiming ? startBeat - loopTiming->offset : startBeat; }
+    struct LoopState {
+        ClipLoopRegion region{};
+        double duration = 0.0;
+        std::optional<LoopTiming> timing;
+    };
+    std::shared_ptr<const LoopState> loop;
+    LoopState& editLoop() {
+        auto edited = loop ? std::make_shared<LoopState>(*loop) : std::make_shared<LoopState>();
+        loop = edited;
+        return *edited;
+    }
+    const ClipLoopRegion* audioLoopRegion() const { return loop ? &loop->region : nullptr; }
+    double loopAnchor() const { return loop && loop->timing ? startBeat - loop->timing->offset : startBeat; }
     int64_t effectiveLength() const;
     // Played warp window (beats). Default (0/0) is the whole warp [0, warpBeats].
     double warpPlayEndEff() const { return warpPlayEnd > 0.0 ? std::min(warpPlayEnd, warpBeats) : warpBeats; }

@@ -25,6 +25,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -415,7 +416,8 @@ bool ClipOps::arrangementClipLoop(
     const auto index = static_cast<size_t>(clipIndex);
     const bool midi = track->type() == TrackType::Instrument;
     if (index >= (midi ? track->midiClips.size() : track->clips.size())) return false;
-    const auto& loop = midi ? track->midiClips[index].loopRegion : track->clips[index].loopRegion;
+    const auto& midiRegion = midi ? track->midiClips[index].loopRegion : std::optional<ClipLoopRegion>{};
+    const auto* loop = midi ? (midiRegion ? &*midiRegion : nullptr) : track->clips[index].audioLoopRegion();
     if (!loop) return false;
     begin = loop->sourceBegin;
     end = loop->sourceEnd;
@@ -448,7 +450,8 @@ bool ClipOps::setArrangementClipLoop(
             if (i != index && other >= start + previous && other < newEnd) return false;
         }
     }
-    const auto& region = midi ? old->midiClips[index].loopRegion : old->clips[index].loopRegion;
+    const auto& midiRegion = midi ? old->midiClips[index].loopRegion : std::optional<ClipLoopRegion>{};
+    const auto* region = midi ? (midiRegion ? &*midiRegion : nullptr) : old->clips[index].audioLoopRegion();
     if (region && region->sourceBegin == begin && region->sourceEnd == end && region->offset == offset &&
         previous == duration)
         return true;
@@ -459,8 +462,9 @@ bool ClipOps::setArrangementClipLoop(
         edited.lengthBeats = duration;
     } else {
         auto& edited = next->clips.write()[index];
-        edited.loopRegion = ClipLoopRegion{begin, end, offset};
-        edited.loopDuration = duration;
+        auto& loop = edited.editLoop();
+        loop.region = ClipLoopRegion{begin, end, offset};
+        loop.duration = duration;
     }
     if (checkpoint) rt_.pushUndo();
     rt_.republishWithTrackRaw(trackId, next);
@@ -474,11 +478,12 @@ int32_t ClipOps::makeLoopOccurrenceUnique(int32_t trackId, int32_t clipIndex, do
     const auto index = static_cast<size_t>(clipIndex);
     if (index >= (midi ? old->midiClips.size() : old->clips.size())) return -1;
     const auto next = rt_.cloneTrack(*old);
-    const auto split = [&](auto& clips, auto durationOf, auto setDuration, auto preserveTiming) -> int32_t {
+    const auto split = [&](auto& clips, auto regionOf, auto durationOf, auto slice, auto setOffset) -> int32_t {
         const auto original = clips[index];
-        if (!original.loopRegion) return -1;
+        const auto* region = regionOf(original);
+        if (!region) return -1;
         const double duration = durationOf(original);
-        const auto occurrence = original.loopRegion->occurrence(duration, beat - original.startBeat);
+        const auto occurrence = region->occurrence(duration, beat - original.startBeat);
         if (!occurrence) return -1;
         const bool before = occurrence->instanceBegin > 0.0;
         const bool after = occurrence->instanceEnd < duration;
@@ -495,16 +500,12 @@ int32_t ClipOps::makeLoopOccurrenceUnique(int32_t trackId, int32_t clipIndex, do
             while (used.contains(source)) ++source;
         }
         auto piece = [&](double begin, double end, uint64_t sourceId) {
-            auto result = original;
-            preserveTiming(result, begin);
-            result.startBeat += begin;
-            setDuration(result, end - begin);
-            result.loopRegion->offset += begin;
+            auto result = slice(original, original.startBeat + begin, original.startBeat + end);
             result.sourceId = sourceId;
             return result;
         };
         auto unique = piece(occurrence->instanceBegin, occurrence->instanceEnd, 0);
-        unique.loopRegion->offset = occurrence->sourceBegin - original.loopRegion->sourceBegin;
+        setOffset(unique, occurrence->sourceBegin - region->sourceBegin);
         auto at = clips.begin() + clipIndex;
         if (before) {
             *at = piece(0.0, occurrence->instanceBegin, source);
@@ -514,24 +515,25 @@ int32_t ClipOps::makeLoopOccurrenceUnique(int32_t trackId, int32_t clipIndex, do
         }
         if (after) {
             auto rest = piece(occurrence->instanceEnd, duration, source);
-            rest.loopRegion->offset = 0.0;
+            setOffset(rest, 0.0);
             clips.insert(at + 1, std::move(rest));
         }
         return clipIndex + (before ? 1 : 0);
     };
     const int32_t result =
         midi ? split(
-                   next->midiClips.write(), [](const MidiClip& c) { return c.lengthBeats; },
-                   [](MidiClip& c, double duration) { c.lengthBeats = duration; }, [](MidiClip&, double) {})
+                   next->midiClips.write(),
+                   [](const MidiClip& c) -> const ClipLoopRegion* { return c.loopRegion ? &*c.loopRegion : nullptr; },
+                   [](const MidiClip& c) { return c.lengthBeats; }, clip_helpers::midiSlice,
+                   [](MidiClip& c, double offset) { c.loopRegion->offset = offset; })
              : split(
-                   next->clips.write(), [](const AudioClip& c) { return c.loopDuration; },
-                   [](AudioClip& c, double duration) { c.loopDuration = duration; },
-                   [](AudioClip& c, double begin) {
-                       if (!c.loopTiming)
-                           c.loopTiming =
-                               AudioClip::LoopTiming{0.0, c.loopDuration, (c.fadeHead ? 1 : 0) | (c.fadeTail ? 2 : 0)};
-                       c.loopTiming->offset += begin;
-                   });
+                   next->clips.write(), [](const AudioClip& c) { return c.audioLoopRegion(); },
+                   [](const AudioClip& c) { return c.loop->duration; },
+                   [&](const AudioClip& c, double begin, double end) {
+                       return clip_helpers::audioSlice(
+                           c, begin, end, rt_.transport_.samplesPerBeat(), rt_.transport_.sampleRate(), rt_.tempoMap());
+                   },
+                   [](AudioClip& c, double offset) { c.editLoop().region.offset = offset; });
     if (result < 0) return -1;
     rt_.pushUndo();
     rt_.republishWithTrackRaw(trackId, next);
@@ -542,8 +544,9 @@ bool ClipOps::audioLoopTiming(
     int32_t trackId, int32_t clipIndex, double& offset, double& duration, int32_t& fades) const {
     const auto track = rt_.findTrackAuthoring(trackId);
     if (!track || clipIndex < 0 || static_cast<size_t>(clipIndex) >= track->clips.size()) return false;
-    const auto& timing = track->clips[static_cast<size_t>(clipIndex)].loopTiming;
-    if (!timing) return false;
+    const auto& loop = track->clips[static_cast<size_t>(clipIndex)].loop;
+    if (!loop || !loop->timing) return false;
+    const auto& timing = loop->timing;
     offset = timing->offset;
     duration = timing->duration;
     fades = timing->fades;
@@ -557,9 +560,9 @@ bool ClipOps::restoreAudioLoopTiming(
         !std::isfinite(duration) || duration <= 0.0)
         return false;
     const auto index = static_cast<size_t>(clipIndex);
-    if (!old->clips[index].loopRegion) return false;
+    if (!old->clips[index].loop) return false;
     auto next = rt_.cloneTrack(*old);
-    next->clips.write()[index].loopTiming = AudioClip::LoopTiming{offset, duration, fades & 3};
+    next->clips.write()[index].editLoop().timing = AudioClip::LoopTiming{offset, duration, fades & 3};
     rt_.republishWithTrackRaw(trackId, next);
     return true;
 }

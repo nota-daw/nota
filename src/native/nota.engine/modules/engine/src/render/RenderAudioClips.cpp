@@ -235,8 +235,8 @@ void mixLoopedAudio(const AudioClip& clip, float* dst, int32_t frames, double bl
     if (spb <= 0.0 || !clip.sample) return;
     const auto& source = *clip.sample;
     const double sr = clock.sampleRate();
-    const auto& loop = *clip.loopRegion;
-    const double duration = clip.loopDuration;
+    const auto& loop = clip.loop->region;
+    const double duration = clip.loop->duration;
     const auto* cache = clock.hasTempoMap() ? clip.tempoWarpCache() : clip.warpCache.get();
     if (clip.warpEnabled && (!cache || cache->frames <= 0)) return;
     const auto* retained = clip.retainedTiming.get();
@@ -260,7 +260,7 @@ void mixLoopedAudio(const AudioClip& clip, float* dst, int32_t frames, double bl
     };
     const double start = atBeat(clip.startBeat);
     const double end = atBeat(clip.startBeat + duration);
-    const auto* timing = clip.loopTiming ? &*clip.loopTiming : nullptr;
+    const auto* timing = clip.loop->timing ? &*clip.loop->timing : nullptr;
     const double envelopeStart = timing ? atBeat(clip.loopAnchor()) : start;
     const double envelopeEnd = timing ? atBeat(clip.loopAnchor() + timing->duration) : end;
     const bool fadeHead = timing ? (timing->fades & 1) != 0 : clip.fadeHead;
@@ -327,7 +327,7 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
     float extraGain, const Transport& clock, bool forceSyncFill) {
     if (!clip.active) return; // deactivated clip (key 0): stays on the timeline but silent
     if constexpr (!retained) {
-        if (clip.loopRegion) {
+        if (clip.loop) {
             mixLoopedAudio(clip, dst, frames, blockStart, spb, extraGain, clock, forceSyncFill || !deviceBlock_);
             return;
         }

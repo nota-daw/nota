@@ -79,6 +79,7 @@ std::shared_ptr<const TimelineIndex> TimelineIndex::buildForTrack(const Track& t
             entry.active = clip.active;
             entry.hasVolumeEnvelope = clip.active && !clip.volumeEnvelope.points.empty();
             entry.hasControllers = clip.active && !clip.controllers.empty();
+            if (clip.loopRegion) idx->hasMidiLoops_ = true;
             if (entry.hasVolumeEnvelope) idx->anyMidiVolumeEnvelope_ = true;
 
             const size_t nn = clip.notes.size();
@@ -165,9 +166,9 @@ std::shared_ptr<const TimelineIndex> TimelineIndex::buildForTrack(const Track& t
             AudioClipEntry entry;
             entry.originalIndex = static_cast<int32_t>(ci);
             entry.startBeat = clip.startBeat;
-            if (clip.loopRegion) {
+            if (clip.loop) {
                 entry.warped = true;
-                entry.warpLenBeats = clip.loopDuration;
+                entry.warpLenBeats = clip.loop->duration;
             } else if (clip.retainedTiming) {
                 entry.unwarpedSec = clip.retainedTiming->endSeconds - clip.retainedTiming->startSeconds;
             } else if (clip.warpEnabled) {

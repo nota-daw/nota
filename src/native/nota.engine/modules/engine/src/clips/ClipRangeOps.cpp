@@ -141,7 +141,7 @@ bool ClipOps::splitClipsAtRange(const std::vector<int32_t>& trackIds, double sta
                 double a = cs;
                 auto pushPiece = [&](double from, double to) {
                     AudioClip piece = audioSlice(c, from, to, spb, devSR, rt_.tempoMap());
-                    if (!c.loopRegion && fadeBeats > 0.0)
+                    if (!c.loop && fadeBeats > 0.0)
                         raiseSplitEdge(piece, from > cs + eps, to < ce - eps, fadeBeats, to - from);
                     out.push_back(std::move(piece));
                 };

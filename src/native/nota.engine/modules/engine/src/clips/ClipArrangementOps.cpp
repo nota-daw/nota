@@ -454,10 +454,13 @@ bool ClipOps::trimClip(int32_t trackId, int32_t clipIndex, double newStartBeat, 
     } else {
         if (!audioClipRef(*old, clipIndex)) return false;
         AudioClip& c = (*audioClipWrite(*nt, clipIndex));
-        if (c.loopRegion) {
-            c.loopRegion->offset += newStartBeat - c.startBeat;
+        if (c.loop) {
+            auto& loop = c.editLoop();
+            const double delta = newStartBeat - c.startBeat;
+            loop.region.offset += delta;
+            if (loop.timing) loop.timing->offset += delta;
             c.startBeat = newStartBeat;
-            c.loopDuration = newLengthBeats;
+            loop.duration = newLengthBeats;
             rt_.republishWithTrack(trackId, nt);
             return true;
         }
@@ -498,10 +501,13 @@ bool ClipOps::resizeAudioClip(int32_t trackId, int32_t clipIndex, double newStar
     const double devSR = rt_.transport_.sampleRate();
     auto nt = rt_.cloneTrack(*old);
     AudioClip& c = (*audioClipWrite(*nt, clipIndex));
-    if (c.loopRegion) {
-        c.loopRegion->offset += newStartBeat - c.startBeat;
+    if (c.loop) {
+        auto& loop = c.editLoop();
+        const double delta = newStartBeat - c.startBeat;
+        loop.region.offset += delta;
+        if (loop.timing) loop.timing->offset += delta;
         c.startBeat = newStartBeat;
-        c.loopDuration = newLengthBeats;
+        loop.duration = newLengthBeats;
         rt_.republishWithTrack(trackId, nt);
         return true;
     }
@@ -658,8 +664,8 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         // The old graph owns an immutable source throughout the split. Reading it
         // avoids copying its markers, envelopes and cache ownership a third time.
         const AudioClip& src = old->clips[static_cast<size_t>(clipIndex)];
-        if (src.loopRegion) {
-            const double end = src.startBeat + src.loopDuration;
+        if (src.loop) {
+            const double end = src.startBeat + src.loop->duration;
             if (!(atBeat > src.startBeat && atBeat < end)) return -1;
             auto left = audioSlice(src, src.startBeat, atBeat, spb, devSR, rt_.tempoMap());
             auto right = audioSlice(src, atBeat, end, spb, devSR, rt_.tempoMap());

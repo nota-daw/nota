@@ -234,7 +234,7 @@ SessionSlot SessionOps::slotFromAudioClip(const AudioClip& a) {
     s.hasClip = true;
     s.audio = a;
     s.audio.sourceId = 0;
-    s.audio.loopRegion.reset();
+    s.audio.loop.reset();
     s.audio.startBeat = 0.0;
     // Session loops use a local beat clock, independent of the Arrangement placement.
     s.audio.retainedTiming.reset();

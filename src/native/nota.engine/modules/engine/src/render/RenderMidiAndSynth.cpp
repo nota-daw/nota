@@ -47,7 +47,7 @@ int EngineRuntime::gatherInstrumentNotes(
         const bool unshifted = !artTable && trackShiftS == 0.0;
         const TimelineIndex* idx = (spb > 0.0) ? t.timelineIndex.get() : nullptr;
 
-        auto gatherMode = [&]<bool Shifted, bool Mapped>() {
+        auto gatherMode = [&]<bool Shifted, bool Mapped, bool Looping>() {
             auto appendNote = [&](const MidiClip& clip, double clipStart, double clipEnd, bool clipActive, bool hasVel,
                                   const Note& note, double sourceBegin, double sourceEnd, double timelineOrigin) {
                 double shiftS = 0.0;
@@ -82,7 +82,7 @@ int EngineRuntime::gatherInstrumentNotes(
                         *xn, kMaxBlockExpr, tmap, tsr, tplay, timelineOrigin + note.startBeat, shiftS);
             };
 
-            auto appendLoop = [&](const MidiClip& clip, double qStart, double qEnd) {
+            [[maybe_unused]] auto appendLoop = [&](const MidiClip& clip, double qStart, double qEnd) {
                 double cursor = std::max(0.0, qStart - clip.startBeat);
                 const double limit = qEnd - clip.startBeat;
                 const bool hasVel = !clip.velocityEnvelope.points.empty();
@@ -127,18 +127,21 @@ int EngineRuntime::gatherInstrumentNotes(
                 }
                 idx->forEachMidiClipInWindow(qStart, qEnd, -1.0, [&](int32_t ci) {
                     const MidiClip& clip = t.midiClips[static_cast<size_t>(ci)];
-                    if (clip.loopRegion) {
-                        appendLoop(clip, qStart, qEnd);
-                        return;
+                    if constexpr (Looping) {
+                        if (clip.loopRegion) {
+                            appendLoop(clip, qStart, qEnd);
+                            return;
+                        }
                     }
                     const bool clipActive = clip.active;
                     const double clipStart = renderSampleAtBeat(clip.startBeat, blockStart, spb);
                     const double clipEnd = renderSampleAtBeat(clip.startBeat + clip.lengthBeats, blockStart, spb);
                     const bool hasVel = !clip.velocityEnvelope.points.empty();
+                    const Note* notes = clip.notes.data();
                     idx->forEachNoteInClip(
                         ci, qStart - clip.startBeat, qEnd - clip.startBeat, -1.0, [&](int32_t noteIdx) {
                             appendNote(clip, clipStart, clipEnd, clipActive, hasVel,
-                                clip.notes[static_cast<size_t>(noteIdx)], 0.0, clip.lengthBeats, clip.startBeat);
+                                notes[static_cast<size_t>(noteIdx)], 0.0, clip.lengthBeats, clip.startBeat);
                         });
                     if (xev && clipActive && !clip.controllers.empty())
                         clipCtlEvents(clip, clipStart, clipEnd, blockStart, frames, spb, chaseNotes_, xev, *xn,
@@ -146,9 +149,11 @@ int EngineRuntime::gatherInstrumentNotes(
                 });
             } else {
                 for (const MidiClip& clip : t.midiClips.read()) {
-                    if (clip.loopRegion) {
-                        appendLoop(clip, qStart, qEnd);
-                        continue;
+                    if constexpr (Looping) {
+                        if (clip.loopRegion) {
+                            appendLoop(clip, qStart, qEnd);
+                            continue;
+                        }
                     }
                     const bool clipActive = clip.active;
                     const double clipStart = renderSampleAtBeat(clip.startBeat, blockStart, spb);
@@ -165,15 +170,25 @@ int EngineRuntime::gatherInstrumentNotes(
                 }
             }
         };
-        if (mapped) {
-            if (unshifted) gatherMode.template operator()<false, true>();
-            else
-                gatherMode.template operator()<true, true>();
-        } else if (unshifted) {
-            gatherMode.template operator()<false, false>();
-        } else {
-            gatherMode.template operator()<true, false>();
-        }
+        auto dispatch = [&]<bool Looping>() {
+            if (mapped) {
+                if (unshifted) gatherMode.template operator()<false, true, Looping>();
+                else
+                    gatherMode.template operator()<true, true, Looping>();
+            } else if (unshifted) {
+                gatherMode.template operator()<false, false, Looping>();
+            } else {
+                gatherMode.template operator()<true, false, Looping>();
+            }
+        };
+        // Published tracks carry the flag in their timeline index. Keep the ordinary
+        // note scanner specialized so loop windows do not affect its inner loops.
+        const bool looping = idx ? idx->hasMidiLoops()
+                                 : std::any_of(t.midiClips.begin(), t.midiClips.end(),
+                                       [](const MidiClip& clip) { return clip.loopRegion.has_value(); });
+        if (looping) dispatch.template operator()<true>();
+        else
+            dispatch.template operator()<false>();
     }
     // Notes a loop record replace removed from this track's take: release them (once), unless
     // the player is holding that key live.
