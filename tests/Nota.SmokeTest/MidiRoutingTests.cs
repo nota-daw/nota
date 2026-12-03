@@ -32,6 +32,7 @@ internal static class MidiRoutingTests
         foreach (var r in KeepChannelsSharedPitch()) yield return r;
         foreach (var r in MutedKeySourceSendsNothing()) yield return r;
         foreach (var r in UnmuteRestoresHeldPedal()) yield return r;
+        foreach (var r in PedalLetGoWhileMutedStaysUp()) yield return r;
         foreach (var r in EightArpTracksDropNothing()) yield return r;
         foreach (var r in RoutesOverview()) yield return r;
         foreach (var r in MultipleSourceOverview()) yield return r;
@@ -497,6 +498,33 @@ internal static class MidiRoutingTests
             $"unmute presses a held pedal again before the next note ({Hex(msgs)})");
         e.MidiTestInject(src, new byte[] { 0x80, 60, 0 });
         e.MidiTestInject(src, new byte[] { 0xB0, 64, 0 });
+    }
+
+    // A pedal let go while the track was muted (and skipped: no key, no Cue) stays up on unmute.
+    private static IEnumerable<(bool, string)> PedalLetGoWhileMutedStaysUp()
+    {
+        using var e = Engine();
+        int src = e.MidiTestPortAdd("Keys");
+        int t = External(e, "X", 1);
+        TrackArm.Set(e, t, true, additive: false);
+        Beats(e, 0.1);
+        e.MidiTestInject(src, new byte[] { 0xB0, 64, 127 });
+        Beats(e, 0.1);
+        e.SetTrackMute(t, true);
+        Beats(e, 0.1);
+        e.MidiTestInject(src, new byte[] { 0xB0, 64, 0 });
+        Beats(e, 0.1);
+        e.SetTrackMute(t, false);
+        Beats(e, 0.1);
+        e.MidiTestInject(src, new byte[] { 0x90, 60, 100 });
+        Beats(e, 0.1);
+        var msgs = e.MidiTestOutputRead("X").ToList();
+        int on = msgs.FindIndex(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
+        int lastPedal = msgs.FindLastIndex(on < 0 ? msgs.Count - 1 : on,
+            m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64);
+        bool up = lastPedal >= 0 && msgs[lastPedal].Bytes[2] < 64;
+        yield return (on >= 0 && up, $"a pedal let go while muted stays up on unmute ({Hex(msgs)})");
+        e.MidiTestInject(src, new byte[] { 0x80, 60, 0 });
     }
 
     // SC-005: eight External MIDI tracks with Nota Arp for a minute lose no message.

@@ -369,6 +369,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
             }
             t.tailQuiet() = -1;
             if (!frozenActive) feedSilentMidiKeys(t);
+            eng.followSilentPedals(t);
             t.setMeter(0, 0, 0, 0);
             t.stereoFold(0, 0, 0, ctx.frames, ctx.stereoA);
             markSkipped();

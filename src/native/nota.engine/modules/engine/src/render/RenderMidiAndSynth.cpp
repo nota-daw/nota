@@ -15,6 +15,7 @@
 #include "core/TempoMap.h"
 #include "model/TimelineIndex.h"
 #include "core/EnginePrelude.h"
+#include "nota/devices/ExternalMidi.h"
 #include "nota/devices/racks/DrumRack.h"
 #include "model/ParamResolve.h"
 #include "session/SessionPlayer.h"
@@ -272,6 +273,21 @@ int EngineRuntime::liveNotesFor(const Track& t, bool untargeted, bool targeted, 
 bool EngineRuntime::takesLiveEvent(const Track& t, const MidiEvent& e) const {
     if (e.trackId >= 0) return e.trackId == t.id();
     return (t.armed() && passesMidiInput(t, e)) || t.id() == auditionTrackId_.load(std::memory_order_relaxed);
+}
+
+// A silent External MIDI track skipped this block (muted, solo-gated, keying nothing): its synth
+// hears nothing, but the pedals the player presses or lets go meanwhile still decide what an
+// unmute presses again. The instrument is silenced here, so only its pedal state changes.
+void EngineRuntime::followSilentPedals(Track& t) {
+    if (!t.instrument || t.instrument->kind() != devices::ExternalMidi::kKind) return;
+    Instrument& inst = *t.instrument;
+    if (t.liveHeld && t.liveHeld->pedalRelease) deliverExpr(inst, -1, kCtlDimBase + kCtlSustain, 0.0f);
+    for (int k = 0; k < liveExprCount_; ++k) {
+        const auto& e = liveExpr_[k];
+        const int32_t ctl = e.expr - kCtlDimBase;
+        if ((ctl == kCtlSustain || ctl == 66 || ctl == 67) && takesLiveEvent(t, e))
+            deliverExpr(inst, -1, e.expr, e.velocity);
+    }
 }
 
 // An untargeted live event reaches an armed track only through its MIDI input filter

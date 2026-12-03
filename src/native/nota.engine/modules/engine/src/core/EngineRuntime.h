@@ -705,6 +705,7 @@ class EngineRuntime {
     int liveReleaseCount_ = 0;
     int liveNotesFor(const Track& t, bool untargeted, bool targeted, bool stillTakes, MidiEv* evs, int n);
     bool takesLiveEvent(const Track& t, const MidiEvent& e) const;
+    void followSilentPedals(Track& t); // a skipped External MIDI track keeps its held pedals current
     bool passesMidiInput(const Track& t, const MidiEvent& e) const;
     std::atomic<int32_t> auditionTrackId_{-1};
     std::atomic<float> liveCtl_[kCtlCount]{};
