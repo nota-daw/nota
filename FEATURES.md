@@ -164,6 +164,10 @@ own window — see
   and **Make unique** unlinks the chosen clip.
   Drag the bottom-right corner of a clip to loop its audio or MIDI source through the new end.
   **Make this repeat unique** isolates the repeat under the pointer for independent editing.
+  **Loop settings** edits the source bounds and offset and accepts an exact repeat count.
+  Option-drag (Alt-drag on Windows and Linux) slips a looped clip without moving it.
+  The clip menu can reset the offset or use an Arrangement time selection as the loop region.
+  The clip menu selects or unlinks all instances of the same source. **Consolidate loops** turns MIDI repeats into notes.
   A selected time range (⇧-drag) copies, cuts, duplicates and deletes with ⌘C / ⌘X / ⌘D /
   Delete — just the covered part of each track, cut at the range edges; ⌘V pastes clips or a
   range at the playhead onto the track clicked last (a range replaces what it lands on).

@@ -35,6 +35,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Arrangement clip loops (#1162)**: Drag the bottom-right corner of an audio or MIDI
   clip to repeat its source. Loop lengths and offsets are saved with the project.
   Use **Make this repeat unique** in the clip menu to isolate one repeat for editing.
+- **Arrangement loop settings (#1162)**: Set source bounds, a playback offset, and an
+  optional exact repeat count. Alt-drag a looped clip body to slip its source, use
+  **Reset loop offset** to return to the source start, or set a loop from an Arrangement time selection.
+- **Arrangement loop group actions (#1162)**: Select every clip linked to the same source
+  or make the group independent in one undo step. Consolidating a MIDI loop writes its playable repeats as notes.
 - **Time Signature Track (#588)**: Add, move, edit, or delete meter markers by bar below Sections.
   Double-click empty space on the lane to open the marker editor at the nearest bar.
   Show or hide the lane beside Assistant. Transport, Arrangement, Piano Roll, and the default

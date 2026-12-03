@@ -162,6 +162,32 @@ if (args.Contains("--arrangement-clip-loop"))
         && reopenedLoopProject.TryGetClipInfo(restoredTrack.Id, clip, out var restoredClip)
         && Math.Abs(restoredClip.LengthBeats - 4.5) < 0.01, "MIDI loop bounds and length survive save and reopen");
 
+    Check((bool)Invoke(lanes, "ApplyLoopSettings", midi, clip, 0.25, 1.75, -0.25, 4.5)!
+        && midiEngine.GetArrangementClipLoop(midi, clip) == (0.25, 1.75, -0.25)
+        && midiEngine.TryGetClipInfo(midi, clip, out var editedLoopClip)
+        && editedLoopClip.StartBeat == 1 && Math.Abs(editedLoopClip.LengthBeats - 4.5) < 0.01,
+        "editing the source bounds and offset keeps the clip position and selected duration");
+    Check(midiEngine.Undo(), "one undo restores the original loop settings");
+    arrangement.Refresh();
+    Point SlipAt(double beat) => lanes.TranslatePoint(
+        new Point((double)Invoke(arrangement, "BeatToX", beat)!, rowBottom - 20), host)!.Value;
+    var slipModifier = Avalonia.Input.RawInputModifiers.Alt;
+    host.MouseDown(SlipAt(1.75), Avalonia.Input.MouseButton.Left, slipModifier);
+    host.MouseMove(SlipAt(2.25), slipModifier | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    Pump();
+    Check(midiEngine.GetArrangementClipLoop(midi, clip) == (0.0, 2.0, 0.0),
+        "slip preview leaves the stored loop phase alone");
+    host.MouseUp(SlipAt(2.25), Avalonia.Input.MouseButton.Left, slipModifier);
+    Pump();
+    var slipped = midiEngine.GetArrangementClipLoop(midi, clip);
+    Check(slipped is { } slippedLoop && Math.Abs(slippedLoop.Offset - 1.5) < 0.01
+        && midiEngine.TryGetClipInfo(midi, clip, out var slippedClip)
+        && slippedClip.StartBeat == 1 && Math.Abs(slippedClip.LengthBeats - 4.5) < 0.01,
+        "Alt-drag wraps the loop offset without moving or resizing the clip");
+    Check(midiEngine.Undo() && midiEngine.GetArrangementClipLoop(midi, clip) == (0.0, 2.0, 0.0),
+        "one undo restores the phase before slipping");
+    arrangement.Refresh();
+
     int unique = midiEngine.MakeClipLoopOccurrenceUnique(midi, clip, 4.0);
     Check(unique == 1
         && midiEngine.TryGetClipInfo(midi, unique, out var isolated)
@@ -172,12 +198,32 @@ if (args.Contains("--arrangement-clip-loop"))
         && midiEngine.TryGetClipInfo(midi, 2, out var trailing)
         && trailing.StartBeat == 5 && Math.Abs(trailing.LengthBeats - 0.5) < 0.01,
         "making the middle repeat unique preserves the linked neighbors and partial tail");
+    Invoke(lanes, "EditLinkedGroup", midi, 0, false);
+    Check((bool)Invoke(arrangement, "IsSelected", midi, 0)!
+        && (bool)Invoke(arrangement, "IsSelected", midi, 2)!
+        && !(bool)Invoke(arrangement, "IsSelected", midi, unique)!,
+        "select all linked clips selects the group and skips its independent repeat");
+    Invoke(lanes, "EditLinkedGroup", midi, 0, true);
+    Check(midiEngine.GetClipSourceId(midi, 0) == 0 && midiEngine.GetClipSourceId(midi, 2) == 0,
+        "make all unique unlinks the whole group");
+    Check(midiEngine.Undo() && midiEngine.GetClipSourceId(midi, 0) != 0
+        && midiEngine.GetClipSourceId(midi, 0) == midiEngine.GetClipSourceId(midi, 2),
+        "one undo restores the whole source group");
+
     midiEngine.SetClipNotes(midi, unique, [new NotaNote(72, 0.5, 1.0, 0.8f)]);
     Check(midiEngine.GetClipNotes(midi, 0).Single().Pitch == 60
         && midiEngine.GetClipNotes(midi, 2).Single().Pitch == 60,
         "editing the unique repeat leaves both neighbors intact");
     Check(midiEngine.Undo() && midiEngine.Undo() && !midiEngine.TryGetClipInfo(midi, 1, out _),
         "one undo removes the repeat split after undoing the note edit");
+
+    Check(midiEngine.SetArrangementClipLoop(midi, clip, 0, 2, 0, 4.75, checkpoint: true)
+        && midiEngine.ConsolidateRange([midi], 1.0, 5.75), "consolidating the loop succeeds");
+    var flattenedNotes = midiEngine.GetClipNotes(midi, 0).OrderBy(note => note.StartBeat).ToArray();
+    Check(flattenedNotes.Select(note => note.StartBeat).SequenceEqual(new[] { 0.5, 2.5, 4.5 })
+        && flattenedNotes[^1].LengthBeats == 0.25 && midiEngine.GetArrangementClipLoop(midi, 0) is null,
+        "consolidation writes each MIDI repeat as notes and clips the final note");
+    Check(midiEngine.Undo() && midiEngine.Undo(), "consolidation and the loop length edit are undoable");
 
     Check(midiEngine.Undo() && midiEngine.GetArrangementClipLoop(midi, clip) is null, "one undo removes the loop");
     host.Close();
