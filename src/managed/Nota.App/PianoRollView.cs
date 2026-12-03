@@ -152,7 +152,7 @@ public sealed partial class PianoRollView : UserControl
 
     // --- per-clip view persistence (scroll/zoom don't reset when you re-enter a clip) ------
     // RowH is the keyboard's row height; PadRowH a folded kit's, when zoomed by hand (null: fitted).
-    private readonly record struct ViewState(double Ppb, double Scroll, double VOffset, bool HasV, double RowH, double? PadRowH = null);
+    private readonly record struct ViewState(double Ppb, double Scroll, double TopRow, bool HasV, double RowH, double? PadRowH = null);
     private static readonly Dictionary<(int, int), ViewState> s_view = new();
     private (int, int) _clipKey = (int.MinValue, int.MinValue);
     private (int, int) _loadedKey = (int.MinValue, int.MinValue);   // the clip Load last showed
@@ -178,8 +178,12 @@ public sealed partial class PianoRollView : UserControl
     // Full note labels need room for the 8pt mono name: below this height the
     // keys column falls back to C-only labels so zoomed-out rows stay legible.
     private const double MinLabelRowH = 10;
-    private double _rowH = DefaultRowH;
-    internal double RowH => _rowH;
+    private double _rowH = DefaultRowH;   // chosen height, or 0 to fit the pitch range
+    private double _pitchViewportHeight;
+    private double MinimumRowH => _pitchViewportHeight > 0 ? _pitchViewportHeight / _rows.Count : MinRowH;
+    // Small folded racks can start above the normal zoom ceiling when fitted.
+    private double MaximumRowH => Math.Max(MaxRowH, MinimumRowH * (MaxRowH / DefaultRowH));
+    internal double RowH => Math.Max(_rowH, MinimumRowH);
 
     // The notes on screen, in editor beats (specs/029): beats from the open clip set's origin —
     // the clip's own beats when one clip is open. _owner[i] is note i's clip (its ClipSet slot);
@@ -280,6 +284,7 @@ public sealed partial class PianoRollView : UserControl
     private readonly VelocityLane _vel;
     private readonly Border _velHost;
     private readonly Border _overlayHost = new() { IsVisible = false, ClipToBounds = true };
+    private readonly Grid _pitchBody;
     private readonly ScrollViewer _bodyScroll;
     private readonly ScrollBar _hScroll;
 
@@ -418,7 +423,11 @@ public sealed partial class PianoRollView : UserControl
     private static readonly IBrush PressureShade = NotaPalette.Wash(NotaPalette.SurfaceAbyss, 0x66);
     private static Typeface NumFace => NotaFonts.Measure;   // values role (spec 091): read live
 
-    private double RangeH => _rows.Count * RowH;
+    // Division followed by multiplication can round down at the zoom floor.
+    private double RangeH => RowH == MinimumRowH && _pitchViewportHeight > 0
+        ? _pitchViewportHeight : _rows.Count * RowH;
+
+    private void UpdatePitchExtent() => _pitchBody.Height = RangeH;
 
     public PianoRollView()
     {
@@ -426,8 +435,8 @@ public sealed partial class PianoRollView : UserControl
         // scrolled past the left edge don't bleed over the fixed keyboard + label gutter.
         _ruler = new RulerLane(this) { ClipToBounds = true };
         _strip = new ClipStrip(this) { ClipToBounds = true, IsVisible = false, Height = ClipStrip.RowH };
-        _keys = new KeysColumn(this) { Height = RangeH };
-        _gridControl = new NoteGrid(this) { Height = RangeH, ClipToBounds = true };
+        _keys = new KeysColumn(this) { ClipToBounds = true };
+        _gridControl = new NoteGrid(this) { ClipToBounds = true };
         _gridPlayhead = new PlayheadLayer(this);
         _rulerPlayhead = new PlayheadLayer(this);
         _vel = new VelocityLane(this) { ClipToBounds = true };
@@ -440,8 +449,14 @@ public sealed partial class PianoRollView : UserControl
         _velHost = new Border { BorderBrush = Divider, BorderThickness = new Thickness(0, 1, 0, 0), Child = _vel };
 
         // Body: keys pinned left, grid fills; both scroll vertically together.
-        // Top-aligned: zoomed out past the viewport, the 88 rows stay pinned to the top.
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions($"{KeysW},*"), VerticalAlignment = VerticalAlignment.Top };
+        // Keep the shared extent in the same coordinates as pitch drawing and hit-testing.
+        var body = _pitchBody = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions($"{KeysW},*"),
+            VerticalAlignment = VerticalAlignment.Top,
+            UseLayoutRounding = false,
+            Height = RangeH,
+        };
         _keyColumns.Add(body.ColumnDefinitions[0]);
         body.Children.Add(_keys);
         Avalonia.Controls.Grid.SetColumn(_gridControl, 1);
@@ -451,7 +466,7 @@ public sealed partial class PianoRollView : UserControl
         _bodyScroll = new ScrollViewer
         {
             Content = body,
-            Background = Bg,   // the well below the rows when they don't fill the viewport
+            Background = Bg,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             // A press focuses the note grid (it takes the keys); the grid is taller than the
@@ -528,8 +543,11 @@ public sealed partial class PianoRollView : UserControl
 
         // Persist vertical scroll per clip; apply a pending restore once the body is laid out.
         _bodyScroll.ScrollChanged += (_, _) => { if (!_restoringView) SaveView(); };
-        _bodyScroll.LayoutUpdated += (_, _) => ApplyPendingVOffset();
-        _bodyScroll.SizeChanged += (_, e) => { if (e.HeightChanged) RefitPadsOnResize(); };
+        _bodyScroll.LayoutUpdated += (_, _) =>
+        {
+            UpdatePitchViewport();
+            ApplyPendingVOffset();
+        };
 
         // Poll the pressed key(s) ~40 Hz while the editor is on screen.
         AttachedToVisualTree += (_, _) =>
@@ -568,16 +586,32 @@ public sealed partial class PianoRollView : UserControl
         if (_clipKey.Item1 == int.MinValue || _pixelsPerBeat <= 0) return;
         // A fitted kit's height is refit on reopening; keep the keyboard's own for unfolding.
         double? padRowH = _fold && _rowsArePads && !_padFit ? _rowH : null;
-        s_view[_clipKey] = new ViewState(_pixelsPerBeat, _scrollBeats, _bodyScroll.Offset.Y, true, _rowHBeforePadFit ?? _rowH, padRowH);
+        double topRow = Math.Max(0, _pendingVOffset ?? _bodyScroll.Offset.Y) / RowH;
+        s_view[_clipKey] = new ViewState(_pixelsPerBeat, _scrollBeats, topRow, true, _rowHBeforePadFit ?? _rowH, padRowH);
+    }
+
+    private void UpdatePitchViewport()
+    {
+        double height = _bodyScroll.Viewport.Height;
+        if (height <= 0 || height == _pitchViewportHeight) return;
+
+        double previousRowH = RowH;
+        bool hadViewport = _pitchViewportHeight > 0;
+        double oldFocus = _pitchViewportHeight / 2;
+        double top = _pendingVOffset ?? _bodyScroll.Offset.Y;
+        _pitchViewportHeight = height;
+        UpdatePitchExtent();
+        if (!_pendingCenter && (hadViewport || RowH != previousRowH))
+            _pendingVOffset = (top + oldFocus) * RowH / previousRowH - (hadViewport ? height / 2 : 0);
+        Invalidate();
     }
 
     private void ApplyPendingVOffset()
     {
         if (_pendingVOffset is null && !_pendingCenter) return;
         if (_bodyScroll.Viewport.Height <= 0) return;   // not laid out yet; LayoutUpdated retries
-        // After a vertical zoom-in the extent only grows on the next layout pass; an offset
-        // set before that would be clamped to the old, shorter range.
-        if (_bodyScroll.Extent.Height < RangeH - 0.5) return;
+        // Wait for the viewer to arrange the new extent before setting the offset.
+        if (Math.Abs(_bodyScroll.Extent.Height - RangeH) > 1e-6) return;
         double vy = _pendingCenter ? CenterOffsetForNotes() : _pendingVOffset!.Value;
         _pendingVOffset = null; _pendingCenter = false;
         double maxY = Math.Max(0, RangeH - _bodyScroll.Viewport.Height);
@@ -588,18 +622,24 @@ public sealed partial class PianoRollView : UserControl
     }
 
     /// <summary>Sets the row height, keeping the pitch at <paramref name="viewportY"/> (in
-    /// the body viewport) where it is. Clamped to 6–36 px; ignored mid note-gesture so a
+    /// the body viewport) where it is, within the zoom bounds. Ignored mid note-gesture so a
     /// drag never lands on a pitch the user didn't point at. View state only — no undo.</summary>
     internal void SetRowHeightAt(double h, double viewportY)
     {
         if (_gridControl.Dragging) return;
-        double h0 = _rowH, h1 = Math.Clamp(h, MinRowH, MaxRowH);
-        if (Math.Abs(h1 - h0) < 1e-9) return;
+        double h0 = RowH;
+        double minimum = MinimumRowH;
+        // A resize can lower the ceiling below the current zoom. Let the user step down from it.
+        double maximum = Math.Max(h0, MaximumRowH);
+        double chosen = h <= minimum ? 0 : Math.Min(h, maximum);
+        double h1 = Math.Max(chosen, minimum);
+        if (chosen == _rowH) return;
+        if (h1 == h0 && chosen != 0 && _rowH == 0) return;
+        _rowH = chosen;
+        if (h1 == h0) { SaveView(); return; }
         PadRowsZoomed();   // a fitted kit keeps the height the user chose (a clamped no-op doesn't count)
         double c = (_pendingVOffset ?? _bodyScroll.Offset.Y) + viewportY;
-        _rowH = h1;
-        _keys.Height = RangeH;
-        _gridControl.Height = RangeH;
+        UpdatePitchExtent();
         _pendingCenter = false;
         _pendingVOffset = c * h1 / h0 - viewportY;
         _saveAfterApply = true;
@@ -608,7 +648,9 @@ public sealed partial class PianoRollView : UserControl
         SaveView();
     }
 
-    internal void ZoomRowsAt(double factor, double viewportY) => SetRowHeightAt(_rowH * factor, viewportY);
+    private double FilledRowHeight => RowH - Math.Min(1, RowH / 3);
+
+    internal void ZoomRowsAt(double factor, double viewportY) => SetRowHeightAt(RowH * factor, viewportY);
 
     /// <summary>⌘⌥ (Ctrl+Alt) + wheel: the vertical-zoom wheel, checked before ⌘ + wheel.</summary>
     private static bool IsRowZoomWheel(KeyModifiers m)
@@ -622,16 +664,15 @@ public sealed partial class PianoRollView : UserControl
         if (_gridControl.Dragging) return;
         double vh = _bodyScroll.Viewport.Height;
         double h = DefaultRowH;
-        if (_rowsArePads && vh > 0) h = Math.Min(MaxPadRowH, vh / _rows.Count);
+        if (_rowsArePads) h = 0;
         else if (_notes.Count > 0 && vh > 0)
         {
             int minP = int.MaxValue, maxP = int.MinValue;
             foreach (var n in _notes) { if (n.Pitch < minP) minP = n.Pitch; if (n.Pitch > maxP) maxP = n.Pitch; }
             h = vh / (_rows.NearestRow(minP) - _rows.NearestRow(maxP) + 1 + 2);
         }
-        _rowH = Math.Clamp(h, MinRowH, MaxRowH);
-        _keys.Height = RangeH;
-        _gridControl.Height = RangeH;
+        _rowH = h <= MinimumRowH ? 0 : Math.Min(h, MaximumRowH);
+        UpdatePitchExtent();
         _pendingVOffset = null; _pendingCenter = true;
         _saveAfterApply = true;
         ApplyPendingVOffset();
@@ -950,9 +991,8 @@ public sealed partial class PianoRollView : UserControl
         _loadedKey = _clipKey;
         bool keepView = _keepViewOnLoad || _gridControl.HasValueDrag;
         bool keepKitRows = (reload && _fold && _rowsArePads) || keepView;
-        if (!keepKitRows) _rowH = saved ? Math.Clamp(vs.RowH, MinRowH, MaxRowH) : DefaultRowH;
-        _keys.Height = RangeH;
-        _gridControl.Height = RangeH;
+        if (!keepKitRows) _rowH = saved ? vs.RowH : DefaultRowH;
+        UpdatePitchExtent();
         if (keepView)
         {
             // The same track's clips refreshed: stay where the user is (the span may have changed).
@@ -964,7 +1004,7 @@ public sealed partial class PianoRollView : UserControl
         {
             _pixelsPerBeat = Math.Clamp(vs.Ppb, MinPpb, MaxPpb);
             _scrollBeats = Math.Max(MinScrollBeats, vs.Scroll);
-            _pendingVOffset = vs.VOffset; _pendingCenter = false;
+            _pendingVOffset = vs.TopRow * RowH; _pendingCenter = false;
         }
         else
         {
@@ -2385,7 +2425,8 @@ public sealed partial class PianoRollView : UserControl
                     else if (!_o.InScale(p)) ctx.FillRectangle(OutScaleWash, new Rect(0, y, w, RowH));
                 }
                 bool octave = rows.IsChromatic ? p % 12 == 0 : r == rows.Count - 1 || rows.PitchAt(r + 1) / 12 != p / 12;
-                ctx.DrawLine(octave ? KeyOctaveLine : KeyLine, new Point(0, y + RowH - 0.5), new Point(w, y + RowH - 0.5));
+                double boundary = y + RowH - Math.Min(0.5, RowH / 2);
+                ctx.DrawLine(octave ? KeyOctaveLine : KeyLine, new Point(0, boundary), new Point(w, boundary));
                 if (labelAll || p % 12 == 0) DrawKeyLabel(ctx, p, y, w, KeyLabel);
             }
             // Currently-pressed keys (computer keyboard / MIDI): light the key solid + label it.
@@ -2394,14 +2435,14 @@ public sealed partial class PianoRollView : UserControl
                 {
                     if (!_o.HasRow(hp)) continue;
                     double y = _o.PitchY(hp);
-                    ctx.FillRectangle(HeldKeyFill, new Rect(0, y, w, RowH - 1));
+                    ctx.FillRectangle(HeldKeyFill, new Rect(0, y, w, _o.FilledRowHeight));
                     DrawKeyLabel(ctx, hp, y, w, KeyLabelOnAccent);
                 }
             // The key the roll itself is sounding (a pressed key, an auditioned note).
             if (_o._auditionPitch >= MinPitch && !_o._held.Contains(_o._auditionPitch) && _o.HasRow(_o._auditionPitch))
             {
                 double y = _o.PitchY(_o._auditionPitch);
-                ctx.FillRectangle(HeldKeyFill, new Rect(0, y, w, RowH - 1));
+                ctx.FillRectangle(HeldKeyFill, new Rect(0, y, w, _o.FilledRowHeight));
                 DrawKeyLabel(ctx, _o._auditionPitch, y, w, KeyLabelOnAccent);
             }
             // Hovered key: highlight it and label its note name (works for black keys too,
@@ -2409,7 +2450,7 @@ public sealed partial class PianoRollView : UserControl
             if (_hover >= MinPitch && _hover != _o._auditionPitch && _o.HasRow(_hover))
             {
                 double hy = _o.PitchY(_hover);
-                ctx.FillRectangle(KeyHover, new Rect(0, hy, w, RowH - 1));
+                ctx.FillRectangle(KeyHover, new Rect(0, hy, w, _o.FilledRowHeight));
                 DrawKeyLabel(ctx, _hover, hy, w, KeyLabelHot);
             }
         }
@@ -2420,6 +2461,7 @@ public sealed partial class PianoRollView : UserControl
         {
             // The axis size once a row has room for it (the default 12px row does); down to the
             // type floor on squeezed rows.
+            if (RowH < NotaType.Floor / 2) return;
             double size = Math.Clamp(RowH - 2, NotaType.Floor, NotaType.Axis);
             string? pad = _o._rows.Label(_o._rows.NearestRow(pitch));
             if (pad is not null)
@@ -2551,7 +2593,8 @@ public sealed partial class PianoRollView : UserControl
                     else ctx.FillRectangle(OutScaleWash, new Rect(0, y, w, RowH));
                 }
                 bool octave = rows.IsChromatic ? p % 12 == 0 : r == rows.Count - 1 || rows.PitchAt(r + 1) / 12 != p / 12;
-                ctx.DrawLine(octave ? RowOctaveLine : RowLine, new Point(0, y + RowH - 0.5), new Point(w, y + RowH - 0.5));
+                double boundary = y + RowH - Math.Min(0.5, RowH / 2);
+                ctx.DrawLine(octave ? RowOctaveLine : RowLine, new Point(0, boundary), new Point(w, boundary));
             }
             // Played-key rows: a faint wash across the grid so you see where the pressed note sits.
             if (_o._held.Count > 0)
@@ -2572,14 +2615,19 @@ public sealed partial class PianoRollView : UserControl
                 double x = BeatToX(n.StartBeat), y = PitchToY(n.Pitch);
                 double nw = Math.Max(3, n.LengthBeats * ppb);
                 bool sel = _o._selection.Contains(i);
-                var r = new Rect(x, y, Math.Max(2, nw - 1), RowH - 1);
+                var r = new Rect(x, y, Math.Max(2, nw - 1), _o.FilledRowHeight);
                 bool muted = n.Muted != 0;
                 if (_o.IsGhost(i))   // a tool's preview: brass outline over the clip's own notes
                 {
-                    ctx.DrawRectangle(muted ? MutedNoteFill() : GhostFill, GhostEdge, r.Deflate(0.5), NotaRadius.FineValue, NotaRadius.FineValue);
+                    var outline = r.Deflate(Math.Min(0.5, r.Height / 4));
+                    ctx.DrawRectangle(muted ? MutedNoteFill() : GhostFill, GhostEdge, outline, NotaRadius.FineValue, NotaRadius.FineValue);
                     continue;
                 }
-                if (sel) ctx.DrawRectangle(muted ? MutedNoteFill() : NoteSel, NoteSelEdge, r.Deflate(0.5), NotaRadius.FineValue, NotaRadius.FineValue);
+                if (sel)
+                {
+                    var outline = r.Deflate(Math.Min(0.5, r.Height / 4));
+                    ctx.DrawRectangle(muted ? MutedNoteFill() : NoteSel, NoteSelEdge, outline, NotaRadius.FineValue, NotaRadius.FineValue);
+                }
                 else
                 {
                     // Track colour, quieter the softer the note — and, with several clips open,
@@ -2614,7 +2662,7 @@ public sealed partial class PianoRollView : UserControl
                 // Resize-edge affordance: a bright bar on the edge a drag would trim.
                 bool edgeHi = ((_drag == Mode.Resize || _drag == Mode.ResizeLeft || (_drag == Mode.Place && _placeKind == PlaceDragKind.Length)) && sel)
                               || (_drag == Mode.None && _hoverNote == i && !_o.IsLocked(i));
-                if (edgeHi)
+                if (edgeHi && RowH > 3)
                 {
                     bool left = _drag == Mode.ResizeLeft || (_drag == Mode.None && _hoverLeft);
                     ctx.FillRectangle(EdgeHighlight, new Rect(left ? x : x + r.Width - 2.5, y + 1, 2.5, RowH - 3));
@@ -2625,7 +2673,7 @@ public sealed partial class PianoRollView : UserControl
             if (_doomed.Count > 0)
             {
                 foreach (var (d, dc) in _doomed)
-                    ctx.DrawRectangle(null, new Pen(new SolidColorBrush(dc), 1, DashStyle.Dash), d.Deflate(0.5), NotaRadius.FineValue, NotaRadius.FineValue);
+                    ctx.DrawRectangle(null, new Pen(new SolidColorBrush(dc), 1, DashStyle.Dash), d.Deflate(Math.Min(0.5, d.Height / 4)), NotaRadius.FineValue, NotaRadius.FineValue);
                 _doomed.Clear();
             }
             // Keys held into the recording take (#56): from the key-down to the capture clock,
@@ -2639,7 +2687,7 @@ public sealed partial class PianoRollView : UserControl
                     if (hx + hw < 0 || hx > w) continue;
                     var c = _o._trackColor;
                     double p = rp.Progress(hn.Pitch, hn.StartBeat);
-                    var hr = new Rect(hx, PitchToY(hn.Pitch), Math.Max(2, hw - 1), RowH - 1);
+                    var hr = new Rect(hx, PitchToY(hn.Pitch), Math.Max(2, hw - 1), _o.FilledRowHeight);
                     ctx.FillRectangle(p < 1 ? RecordPreview.AppearBrush(c, p)
                         : new SolidColorBrush(Color.FromArgb((byte)(255 * (0.45 + 0.55 * Math.Clamp(hn.Velocity, 0, 1))), c.R, c.G, c.B)), hr, (float)NotaRadius.FineValue);
                 }
