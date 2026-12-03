@@ -31,6 +31,7 @@ internal static class MidiRoutingTests
         foreach (var r in KeepChannelsIsMpe()) yield return r;
         foreach (var r in KeepChannelsSharedPitch()) yield return r;
         foreach (var r in MutedKeySourceSendsNothing()) yield return r;
+        foreach (var r in UnmuteRestoresHeldPedal()) yield return r;
         foreach (var r in EightArpTracksDropNothing()) yield return r;
         foreach (var r in RoutesOverview()) yield return r;
         foreach (var r in MultipleSourceOverview()) yield return r;
@@ -467,6 +468,35 @@ internal static class MidiRoutingTests
         bool silent = !muted.Any(m => IsOn(m.Bytes));
         yield return (before && released && silent,
             $"a muted External MIDI track that keys a device releases its note and sends no new one (before {before}, released {released}; {Hex(muted)})");
+    }
+
+    // A pedal held through a mute: the mute releases it at the synth, the unmute presses it again
+    // before the next note, so that note sustains.
+    private static IEnumerable<(bool, string)> UnmuteRestoresHeldPedal()
+    {
+        using var e = Engine();
+        int src = e.MidiTestPortAdd("Keys");
+        int t = External(e, "X", 1);
+        int d = e.AddAudioTrack();
+        e.SetDeviceSidechainSource(d, e.AddBuiltinDevice(d, 1), t); // keeps the muted track rendering
+        TrackArm.Set(e, t, true, additive: false);
+        Beats(e, 0.1);
+        e.MidiTestInject(src, new byte[] { 0xB0, 64, 127 });
+        Beats(e, 0.1);
+        e.SetTrackMute(t, true);
+        Beats(e, 0.25);
+        e.SetTrackMute(t, false);
+        Beats(e, 0.1);
+        e.MidiTestInject(src, new byte[] { 0x90, 60, 100 });
+        Beats(e, 0.1);
+        var msgs = e.MidiTestOutputRead("X").ToList();
+        int up = msgs.FindLastIndex(m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64 && m.Bytes[2] < 64);
+        int down = msgs.FindLastIndex(m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64 && m.Bytes[2] >= 64);
+        int on = msgs.FindIndex(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
+        yield return (up >= 0 && down > up && on > down,
+            $"unmute presses a held pedal again before the next note ({Hex(msgs)})");
+        e.MidiTestInject(src, new byte[] { 0x80, 60, 0 });
+        e.MidiTestInject(src, new byte[] { 0xB0, 64, 0 });
     }
 
     // SC-005: eight External MIDI tracks with Nota Arp for a minute lose no message.

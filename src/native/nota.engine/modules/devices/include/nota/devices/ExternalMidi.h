@@ -140,6 +140,9 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     std::array<uint8_t, 16> exprDirty_{}; // member channels whose bend, pressure or slide left neutral
     bool mpeConfigured_ = false;
     bool silenced_ = false; // audio thread
+    // Pedals the player holds now, per channel (bit 0 CC64, 1 CC66, 2 CC67): kept while silenced,
+    // so an unmute presses again what the silencing released at the synth.
+    std::array<uint8_t, 16> pedalsHeld_{};
 };
 
 } // namespace nota::devices

@@ -90,7 +90,15 @@ void ExternalMidi::flushFromAudio() {
 
 void ExternalMidi::setSilenced(bool silenced) {
     if (silenced && !silenced_) flushFromAudio();
+    const bool unmuted = !silenced && silenced_;
     silenced_ = silenced;
+    if (!unmuted) return;
+    // Going silent released the pedals at the synth; one the player still holds goes down again
+    // before any new note, or what they play next would not sustain.
+    static constexpr uint8_t kPedalCc[3] = {64, 66, 67};
+    for (uint8_t ch = 0; ch < 16; ++ch)
+        for (int p = 0; p < 3; ++p)
+            if ((pedalsHeld_[ch] >> p) & 1u) push(static_cast<uint8_t>(0xB0 | ch), kPedalCc[p], 127, 3);
 }
 
 void ExternalMidi::allNotesOff() { pendingFlush_.store(true, std::memory_order_release); }
@@ -208,6 +216,11 @@ void ExternalMidi::controller(int32_t ctl, float value) {
     } else if (ctl == kCtlChannelPressure) {
         push(static_cast<uint8_t>(0xD0 | ch), u7(value), 0, 2);
     } else if (ctl >= 0 && ctl < 128) {
+        const int pedal = ctl == 64 ? 0 : ctl == 66 ? 1 : ctl == 67 ? 2 : -1;
+        if (pedal >= 0) { // tracked while silenced too: an unmute restores it (setSilenced)
+            const auto bit = static_cast<uint8_t>(1u << pedal);
+            pedalsHeld_[ch] = static_cast<uint8_t>(value >= 0.5f ? pedalsHeld_[ch] | bit : pedalsHeld_[ch] & ~bit);
+        }
         push(static_cast<uint8_t>(0xB0 | ch), static_cast<uint8_t>(ctl), u7(value), 3);
     }
 }
