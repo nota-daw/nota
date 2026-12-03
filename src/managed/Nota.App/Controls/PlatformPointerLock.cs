@@ -18,12 +18,12 @@ internal sealed class KnobDragTracker
 {
     private Point _lastPos;
     private Point? _warpTarget;
-    private long _warpMs;
 
     public KnobDragTracker(Point startPos) => _lastPos = startPos;
 
     public bool Step(Point pos, Rect safeRect, long nowMs, out double dy, out Point? warpTo)
     {
+        _ = nowMs;
         warpTo = null;
         if (_warpTarget is { } wt)
         {
@@ -31,8 +31,8 @@ internal sealed class KnobDragTracker
             double distToLastSq = (pos.X - _lastPos.X) * (pos.X - _lastPos.X) + (pos.Y - _lastPos.Y) * (pos.Y - _lastPos.Y);
             if (distToWarpSq < distToLastSq)
             {
-                // The cursor landed near/past the warp destination: rebase to `wt` rather than subtracting
-                // `_lastPos`, so fast motion during a warp or a UI stall never creates a huge backward jump.
+                // The cursor landed near/past the warp destination: rebase unconditionally to `wt`
+                // regardless of elapsed delay or fast motion, preventing any backward jump.
                 _lastPos = pos;
                 _warpTarget = null;
                 if (Math.Abs(pos.X - wt.X) <= 1.5 && Math.Abs(pos.Y - wt.Y) <= 1.5)
@@ -43,8 +43,6 @@ internal sealed class KnobDragTracker
                 dy = wt.Y - pos.Y;
                 return Math.Abs(dy) > 1e-6;
             }
-            if (nowMs - _warpMs > 400)
-                _warpTarget = null;
         }
 
         dy = _lastPos.Y - pos.Y; // up = increase
@@ -65,7 +63,6 @@ internal sealed class KnobDragTracker
                 if (Math.Abs(pos.X - target.X) >= 24 || Math.Abs(pos.Y - target.Y) >= 24)
                 {
                     _warpTarget = target;
-                    _warpMs = nowMs;
                     warpTo = target;
                 }
             }

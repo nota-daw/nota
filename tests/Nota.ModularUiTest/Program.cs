@@ -606,16 +606,25 @@ static class CardChecks
             && engine.DeviceGetParam(eqTrack, eq8, Eq8.P(2, Eq8.FreqF)) == b2FreqBefore,
             "EQ-8 Spectrum Grab does not overwrite active bands when all 8 bands are enabled");
 
-        // EQ Match ignores empty/unmeasured live snapshots.
+        // EQ Match ignores empty/unmeasured live snapshots, and enables Apply as soon as audio + reference become valid on sync.
+        float[]? simPre = null;
+        var simSc = (Valid: false, Spec: Array.Empty<float>());
         var matchState = new Eq8MatchState();
         var matchPanel = Eq8MatchHelper.BuildMatchPanel(engine, eqTrack, eq8, matchState,
-            () => null, () => (false, Array.Empty<float>()), _ => { }, () => { }, () => { });
+            () => simPre, () => simSc, _ => { }, () => { }, () => { }, out var syncMatchStatus);
         var capBtn = matchPanel.GetVisualDescendants().OfType<Button>().First();
         capBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         pump();
-        bool applyDisabled = !matchPanel.GetVisualDescendants().OfType<Button>().Last().IsEnabled;
-        check(matchState.SourceSpec is null && applyDisabled,
-            "EQ Match refuses capture and disables Apply before valid audio measurement");
+        var matchBtns = matchPanel.GetVisualDescendants().OfType<Button>().ToList();
+        var applyFitBtn = matchBtns[^1];
+        var matchScBtn = matchBtns[^2];
+        bool disabledInitially = !applyFitBtn.IsEnabled && !matchScBtn.IsEnabled && matchState.SourceSpec is null;
+        simPre = new float[Eq8.kSpec];
+        Array.Fill(simPre, -24f);
+        simSc = (true, (float[])simPre.Clone());
+        syncMatchStatus();
+        check(disabledInitially && applyFitBtn.IsEnabled && matchScBtn.IsEnabled,
+            "EQ Match refuses empty capture and enables Apply buttons live once audio/sidechain arrive");
 
         chainWin.Close();
 
@@ -673,9 +682,9 @@ static class CardChecks
             trkLate.Step(new Point(350, ly), safe, 4000 + s * 16L, out _, out lateWarp);
         }
         bool lateOk = lateWarp is { } lw
-            && !trkLate.Step(new Point(lw.X, lw.Y + 0.5), safe, 4450, out double lateDy, out _)
+            && !trkLate.Step(new Point(lw.X, lw.Y + 0.5), safe, 9050, out double lateDy, out _)
             && lateDy == 0;
-        check(lateOk, "knob drag tracker: delayed recenter (> 250 ms) absorbs warp cleanly");
+        check(lateOk, "knob drag tracker: delayed recenter (5 s stall) absorbs warp cleanly");
 
         // LinearPhaseBrickwallDb reflects LinQuality (higher quality sharpens low-frequency cut skirt).
         double brickLow = EqMath.LinearPhaseBrickwallDb(true, 30.0, 48000.0, 0, 20.0);

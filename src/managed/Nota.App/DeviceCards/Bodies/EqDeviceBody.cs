@@ -346,9 +346,11 @@ internal sealed class EqDeviceBody : IDeviceBody
                 var scPickBtn = EqActions.BuildSidechainDropdown(engine, track, di, () => { ctx.NotifyChanged(); RefreshAll(); }, out var scSync);
                 var meterTxt = Mono("", 8, TextSecondary);
                 meterTxt.HorizontalAlignment = HorizontalAlignment.Right;
+                Action? matchSync = null;
                 bandReadouts.Add(() =>
                 {
                     scSync();
+                    matchSync?.Invoke();
                     string autoS = AutoOn() ? " · " + Loc.F("device.eq.auto_gain_live", Eq8.Db(scope[Eq8.S_AutoGain]) + "\u2009dB") : "";
                     meterTxt.Text = scN >= Eq8.kTele
                         ? NotaNum.F($"{Eq8.Db(scope[Eq8.S_InPeak])} / {Eq8.Db(scope[Eq8.S_OutPeak])}\u2009dBFS{autoS}")
@@ -366,7 +368,7 @@ internal sealed class EqDeviceBody : IDeviceBody
                     Child = Eq8MatchHelper.BuildMatchPanel(engine, track, di, matchState,
                         () => curve.PreSpectrumSnapshot, () => curve.SidechainSpectrumSnapshot,
                         spec => { curve.MatchOverlaySpec = spec; curve.InvalidateVisual(); },
-                        () => ctx.NotifyChanged(), RefreshAll, compact: true),
+                        () => ctx.NotifyChanged(), RefreshAll, out matchSync, compact: true),
                 });
                 panelBody = new ScrollViewer
                 {

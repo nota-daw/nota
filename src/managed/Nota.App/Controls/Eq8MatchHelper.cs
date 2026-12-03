@@ -164,6 +164,7 @@ internal static class Eq8MatchHelper
         Action<float[]?> setOverlay,
         Action onSidechainPicked,
         Action onApplied,
+        out Action syncStatus,
         bool compact = false)
     {
         var status = new TextBlock { FontSize = 8.5, Foreground = TextSecondary, TextWrapping = TextWrapping.Wrap };
@@ -174,9 +175,15 @@ internal static class Eq8MatchHelper
             return Loc.T("device.eq.match.ready");
         }
 
+        float[]? shownOverlay = null;
+        bool overlayInit = false;
         void SyncOverlay()
         {
-            setOverlay(Eq8MatchBank.PreviewRef ? state.RefSpec : null);
+            var next = Eq8MatchBank.PreviewRef ? state.RefSpec : null;
+            if (overlayInit && ReferenceEquals(shownOverlay, next)) return;
+            overlayInit = true;
+            shownOverlay = next;
+            setOverlay(next);
         }
 
         var capSrcBtn = new Button { FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
@@ -199,7 +206,8 @@ internal static class Eq8MatchHelper
                 : state.LocalRefSpec is not null ? Loc.T("device.eq.match.ready")
                 : Eq8MatchBank.SharedRefSpec is not null ? (Eq8MatchBank.SharedRefLabel ?? Loc.T("device.eq.match.ready"))
                 : sc.Valid ? Loc.T("device.eq.match.sidechain_name") : Loc.T("device.eq.match.none");
-            status.Text = Loc.F("device.eq.match.status", srcTxt, refTxt);
+            string nextStatus = Loc.F("device.eq.match.status", srcTxt, refTxt);
+            if (status.Text != nextStatus) status.Text = nextStatus;
             bool canApplySrc = hasSrc || livePre is not null;
             matchScBtn.IsEnabled = canApplySrc && sc.Valid;
             applyBtn.IsEnabled = canApplySrc && (state.RefSpec is not null || sc.Valid);
@@ -353,6 +361,7 @@ internal static class Eq8MatchHelper
         };
 
         UpdateStatus();
+        syncStatus = UpdateStatus;
         var panel = new StackPanel
         {
             Spacing = compact ? 3 : 4,
@@ -384,7 +393,9 @@ internal static class Eq8MatchHelper
         Action onSidechainPicked,
         Action onApplied)
     {
-        var content = BuildMatchPanel(engine, track, device, state, getLivePre, getSidechain, setOverlay, onSidechainPicked, onApplied);
+        var content = BuildMatchPanel(engine, track, device, state, getLivePre, getSidechain, setOverlay, onSidechainPicked, onApplied, out var syncStatus);
+        var liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        liveTimer.Tick += (_, _) => syncStatus();
         var fly = new Flyout
         {
             Placement = PlacementMode.BottomEdgeAlignedRight,
@@ -398,6 +409,9 @@ internal static class Eq8MatchHelper
                 },
             },
         };
+        fly.Closed += (_, _) => liveTimer.Stop();
+        content.DetachedFromVisualTree += (_, _) => liveTimer.Stop();
+        liveTimer.Start();
         fly.ShowAt(anchor);
     }
 }
