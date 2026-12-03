@@ -158,6 +158,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   inputs; a 17th used to share the 16th's place, so a track listening to one heard the other
   (and their half-sent messages could mix). Now an input past the limit isn't connected, and
   Settings ▸ MIDI and MCP `list_midi_devices` say so — switch another off to use it.
+- **Piano Roll (#1160)**: The keyboard and note grid fill the pitch viewport at minimum
+  zoom. The zoom and scroll limits follow the Event Lane height in docked and detached editors.
 - **Warp preserves streamed audio when rebuilt during playback** (#1149).
 - **Arrangement stays responsive while placing imported audio and drawing streamed waveforms** (#1146).
 - **Long MP3 imports finish faster** and background warp builds complete before the import reports success (#1146).
