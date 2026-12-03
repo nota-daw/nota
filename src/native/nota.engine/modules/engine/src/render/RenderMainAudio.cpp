@@ -39,7 +39,8 @@ using namespace render_detail;
 
 // Explicit main destinations retain their prepared dependency graph. The default
 // Group/Return route uses the shared parent executor below.
-void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart, bool playing, double spb) {
+void EngineRuntime::mixMainAudio(
+    Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart, bool playing, double spb) {
     {
         // Pan law (specs/006): a change of the live law starts a 10 ms crossfade of the pan
         // gains; flipping back mid-fade reverses it from where it is, so nothing jumps. A law
@@ -65,7 +66,8 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
         // Automation (M9): read-mode block-rate eval — write each active lane's
         // value into its target atomic before the mix reads it. Always runs (also
         // when stopped: the playhead is static, so scrub shows automation too).
-        if (spb > 0.0 && g->hasAutomation) automation().applyAutomation(g, blockStart / spb, (blockStart + frames) / spb);
+        if (spb > 0.0 && g->hasAutomation)
+            automation().applyAutomation(g, blockStart / spb, (blockStart + frames) / spb);
 
         // CV modulation (Phase 3): drive modulated device params to base∘mod for this
         // segment. The device atomic holds the live modulated value continuously (no
@@ -73,14 +75,16 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
         if (spb > 0.0) {
             const double srMod = transport_.sampleRate() > 0 ? transport_.sampleRate() : 44100.0;
             if (g->hasModulators)
-                automation().updateModulators(g, blockStart / spb, elapsedStart / srMod, frames / srMod); // stateful + Math
+                automation().updateModulators(
+                    g, blockStart / spb, elapsedStart / srMod, frames / srMod); // stateful + Math
             if (g->hasCvLinks) automation().applyModulation(g, blockStart / spb, elapsedStart / srMod);
         }
 
         // Transport snapshot for this segment: pushed to every instrument/device
         // before it runs so hosted plugins drive their own tempo-synced behaviour off
         // the DAW clock (AudioPlayHead). Built-ins ignore it; racks forward to children.
-        const TransportInfo ti = transport_.transportInfo(transport_.hasTempoMap() ? transport_.playheadSamples() : blockStart);
+        const TransportInfo ti =
+            transport_.transportInfo(transport_.hasTempoMap() ? transport_.playheadSamples() : blockStart);
 
         // Internal resampling (record from another track/send/master): tap the source's
         // post-fader output into the input ring while a take is rolling.
@@ -199,7 +203,8 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
         const auto feedSilentMidiKeys = [&](Track& t) {
             if (!silentKeys) return;
             const auto feed = [&](Device& d) {
-                const auto key = sidechainSettings(*g, d); const int32_t source = key.source;
+                const auto key = sidechainSettings(*g, d);
+                const int32_t source = key.source;
                 d.setRenderedSidechain(source, key.gain, key.mix);
                 if (source >= 0 && d.wantsMidiKeyWhenSilent() && !d.bypassed()) feedMidiKey(g, d, source);
             };
@@ -231,17 +236,19 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                 rs_->mainOwnSolo[i] = leafSolo(*g->tracks[i]);
                 rs_->mainCapture[i] = g->tracks[i]->id() == capTrackId;
             }
-            if (capTrackId >= 0) for (auto it = plan.order.rbegin(); it != plan.order.rend(); ++it)
-                for (const auto& edge : plan.nodes[*it].edges)
-                    if (edge.to < ntracks && rs_->mainCapture[edge.to]) rs_->mainCapture[*it] = 1;
+            if (capTrackId >= 0)
+                for (auto it = plan.order.rbegin(); it != plan.order.rend(); ++it)
+                    for (const auto& edge : plan.nodes[*it].edges)
+                        if (edge.to < ntracks && rs_->mainCapture[edge.to]) rs_->mainCapture[*it] = 1;
             // A soloed receiving bus hears its sources; a soloed source can reach its
             // receiving buses without making those buses' own clips audible.
             for (auto it = plan.order.rbegin(); it != plan.order.rend(); ++it)
                 for (const auto& edge : plan.nodes[*it].edges)
                     if (edge.to < ntracks && rs_->mainOwnSolo[edge.to]) rs_->mainOwnSolo[*it] = 1;
             std::copy_n(rs_->mainOwnSolo.data(), ntracks, rs_->mainSolo.data());
-            for (size_t i : plan.order) for (const auto& edge : plan.nodes[i].edges)
-                if (edge.to < ntracks && rs_->mainSolo[i]) rs_->mainSolo[edge.to] = 1;
+            for (size_t i : plan.order)
+                for (const auto& edge : plan.nodes[i].edges)
+                    if (edge.to < ntracks && rs_->mainSolo[i]) rs_->mainSolo[edge.to] = 1;
         }
         for (size_t li = 0; li < ntracks; ++li) {
             Track& t = *g->tracks[li];
@@ -274,8 +281,8 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
             // muted or solo-gated one still renders — for the Cue tap only.
             const bool cueing = cueOn && t.cue();
 
-            const bool sessionActive = t.sessionPlayer && !frozenActive && !capturing && !monitoring
-                && t.sessionPlayer->playing.load(std::memory_order_relaxed) >= 0;
+            const bool sessionActive = t.sessionPlayer && !frozenActive && !capturing && !monitoring &&
+                                       t.sessionPlayer->playing.load(std::memory_order_relaxed) >= 0;
             // An External MIDI synth is heard through hardware: a track that can't be heard sends it
             // nothing, and going quiet releases what it holds (specs/115 FR-010). Its MIDI still feeds
             // the tracks that take it (the MIDI pre-pass), and a key still renders here.
@@ -301,7 +308,7 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                 }
                 t.tailQuiet() = -1; // muted: its tail is gone, not saved for the unmute
                 if (!frozenActive) feedSilentMidiKeys(t);
-                followSilentPedals(g, t, blockStart, spb, playing);
+                followSilentPedals(g, t);
                 t.setMeter(0, 0, 0, 0);
                 t.stereoFold(0, 0, 0, frames, stereoA);
                 continue;
@@ -336,7 +343,8 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                 w.path = LeafPath::Instrument;
             } else if (playing && arrangementActive) {
                 w.path = LeafPath::AudioClips;
-            } else if ((g->mainAudio && g->mainAudio->nodes[li].incoming) || (t.tailQuiet() >= 0 && RenderGraphExecutor::hasLiveDevices(t))) {
+            } else if ((g->mainAudio && g->mainAudio->nodes[li].incoming) ||
+                       (t.tailQuiet() >= 0 && RenderGraphExecutor::hasLiveDevices(t))) {
                 w.path = LeafPath::Tail; // its effects ring out on silence (#449)
             } else {
                 t.tailQuiet() = -1;
@@ -364,7 +372,6 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                 w.tapRec = false;
                 w.postTapMuted = true;
             }
-
         }
 
         auto leafKeyNeeds = [&](const Track& t, const LeafWork& w) {
@@ -376,19 +383,27 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
             };
             auto children = [&](auto&& self, const RackCore& r) -> void { // as feedRackChildKeys hands them out
                 r.forEachChildDevice([&](Device& c) {
-                    if (!c.bypassed() && !c.asRack()) { auto key = sidechainSettings(*g, c); add(key.source, key.part); }
+                    if (!c.bypassed() && !c.asRack()) {
+                        auto key = sidechainSettings(*g, c);
+                        add(key.source, key.part);
+                    }
                 });
-                r.forEachChildInstrument([&](Instrument& i) { auto key = sidechainSettings(*g, i); add(key.source, key.part);
-                    if (auto* nested = i.asRack()) self(self, *nested); });
+                r.forEachChildInstrument([&](Instrument& i) {
+                    auto key = sidechainSettings(*g, i);
+                    add(key.source, key.part);
+                    if (auto* nested = i.asRack()) self(self, *nested);
+                });
             };
             if (t.instrument && (w.path == LeafPath::Instrument || w.path == LeafPath::SessionInst)) {
-                auto key = sidechainSettings(*g, *t.instrument); add(key.source, key.part);
+                auto key = sidechainSettings(*g, *t.instrument);
+                add(key.source, key.part);
                 if (auto* r = t.instrument->asRack()) children(children, *r);
             }
             if (!w.frozenActive)
                 for (auto& d : t.devices)
                     if (d && !d->bypassed()) {
-                        auto key = sidechainSettings(*g, *d); add(key.source, key.part);
+                        auto key = sidechainSettings(*g, *d);
+                        add(key.source, key.part);
                         if (auto* r = d->asRack()) children(children, *r);
                     }
             return mask;
@@ -405,7 +420,8 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                 rs_->leafWork[i].keyNeeds = leafKeyNeeds(*g->tracks[i], rs_->leafWork[i]);
             }
             const bool offline = !deviceBlock_;
-            if (!offline) RenderGraphExecutor::prepareHybridLeaves(*this, g, frames, blockStart, capTrackId, recSrc, parallelOk);
+            if (!offline)
+                RenderGraphExecutor::prepareHybridLeaves(*this, g, frames, blockStart, capTrackId, recSrc, parallelOk);
             int totalJobs = 0, completedJobs = 0;
             int64_t poolPhaseNs = 0;
             for (size_t i = 0; i < ntracks; ++i) {
@@ -415,8 +431,8 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                 const int gi = group ? slotOf(t.id()) : -1;
                 const bool muted = group ? gi < 0 || grpFeedMute[gi] : t.mute() && !(cueOn && t.cue());
                 w.preRendered = bus ? !muted : w.path != LeafPath::Skip; // active for this immutable segment
-                w.eligible = w.preRendered && parallelOk && !w.capturing && !w.hybridServed && !w.hybridDropTick
-                    && RenderGraphExecutor::canProcessTrackParallel(t);
+                w.eligible = w.preRendered && parallelOk && !w.capturing && !w.hybridServed && !w.hybridDropTick &&
+                             RenderGraphExecutor::canProcessTrackParallel(t);
                 if (w.eligible) ++totalJobs;
             }
             const auto parallel = RenderGraphExecutor::beginParallelSegment(*this, frames, srLaw, totalJobs, offline);
@@ -426,7 +442,8 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                 LeafWork& w = rs_->leafWork[li];
                 const auto& node = plan.nodes[li];
                 const bool bus = t.type() == TrackType::Group || t.type() == TrackType::Return;
-                const auto start = !offline ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+                const auto start =
+                    !offline ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
                 w.wid = wid;
                 float* pre = leafBase(li, stride);
                 float* post = pre + stride;
@@ -441,10 +458,12 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                 // routes. Adding the live sum would print those sources twice.
                 if (!w.frozenActive) simd_audio::addStereoScaled(pre, post, 1.0f, 1.0f, frames);
                 std::copy_n(pre, stride, post);
-                RenderGraphExecutor::processDeviceChain(*this, g, t, post, wid, frames, blockStart, spb, playing, ti,
-                    !bus && w.frozenActive);
-                if (!offline) w.workNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                    std::chrono::steady_clock::now() - start).count();
+                RenderGraphExecutor::processDeviceChain(
+                    *this, g, t, post, wid, frames, blockStart, spb, playing, ti, !bus && w.frozenActive);
+                if (!offline)
+                    w.workNs =
+                        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start)
+                            .count();
             };
             for (size_t completed = 0; completed < ntracks;) {
                 if (!plan.valid) break;
@@ -478,20 +497,27 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                     const bool allowSub = readyCount == 1 && (offline || rtParallel_) && pool_->workerCount() > 0;
                     const dsp::RenderExecutor::ScopedHost scope(&executorHost, allowSub);
                     if (dispatchCount > 0) {
-                        const auto start = !offline ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-                        auto job = [&](int wid, int index) { renderMainNode(rs_->mainDispatch[static_cast<size_t>(index)], wid); };
+                        const auto start =
+                            !offline ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+                        auto job = [&](int wid, int index) {
+                            renderMainNode(rs_->mainDispatch[static_cast<size_t>(index)], wid);
+                        };
                         if (dispatchCount == 1) job(pool_->workerCount(), 0);
                         else {
-                            const int helpers = parallel.helpers <= 0 ? parallel.helpers : std::min(parallel.helpers, dispatchCount - 1);
+                            const int helpers = parallel.helpers <= 0 ? parallel.helpers
+                                                                      : std::min(parallel.helpers, dispatchCount - 1);
                             pool_->dispatch(dispatchCount, [&](int wid, int index) { job(wid, index); }, helpers);
                         }
-                        if (!offline) poolPhaseNs += std::chrono::duration_cast<std::chrono::nanoseconds>(
-                            std::chrono::steady_clock::now() - start).count();
+                        if (!offline)
+                            poolPhaseNs += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now() - start)
+                                               .count();
                     }
                     for (size_t i = 0; i < readyCount; ++i) {
                         const size_t li = rs_->mainReady[i];
                         const auto& w = rs_->leafWork[li];
-                        if (w.preRendered && !w.eligible && !w.hybridServed && !w.hybridDropTick) renderMainNode(li, pool_->workerCount());
+                        if (w.preRendered && !w.eligible && !w.hybridServed && !w.hybridDropTick)
+                            renderMainNode(li, pool_->workerCount());
                     }
                 }
                 // Only this serial pass writes merge destinations, route taps, Cue,
@@ -501,7 +527,8 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                     const size_t li = rs_->mainReady[ready];
                     rs_->mainDone[li] = 1;
                     const auto& node = plan.nodes[li];
-                    for (const auto& edge : node.edges) if (edge.to < ntracks) --rs_->mainPending[edge.to];
+                    for (const auto& edge : node.edges)
+                        if (edge.to < ntracks) --rs_->mainPending[edge.to];
                     Track& t = *g->tracks[li];
                     LeafWork& w = rs_->leafWork[li];
                     const bool group = t.type() == TrackType::Group;
@@ -516,11 +543,17 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                             if (renderSidechainSlots_.keys[slot].track == t.id()) routeFresh_[slot] = true;
                     };
                     if (!run) {
-                        if (node.ownDelay) { std::fill_n(scratch_.data(), stride, 0.0f); node.ownDelay->process(scratch_.data(), frames); }
-                        for (const auto& edge : node.edges) if (edge.delay) {
-                            std::fill_n(scratch_.data(), stride, 0.0f); edge.delay->process(scratch_.data(), frames);
+                        if (node.ownDelay) {
+                            std::fill_n(scratch_.data(), stride, 0.0f);
+                            node.ownDelay->process(scratch_.data(), frames);
                         }
-                        fresh(); continue;
+                        for (const auto& edge : node.edges)
+                            if (edge.delay) {
+                                std::fill_n(scratch_.data(), stride, 0.0f);
+                                edge.delay->process(scratch_.data(), frames);
+                            }
+                        fresh();
+                        continue;
                     }
                     float* pre = leafBase(li, stride);
                     float* post = pre + stride;
@@ -532,7 +565,8 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                     if (!bus && w.capturing) {
                         int64_t c = freezeCursor_;
                         for (int32_t f = 0; f < frames && c < freezeCapFrames_; ++f, ++c) {
-                            freezeCaptureBuf_[c * 2] = post[f * 2]; freezeCaptureBuf_[c * 2 + 1] = post[f * 2 + 1];
+                            freezeCaptureBuf_[c * 2] = post[f * 2];
+                            freezeCaptureBuf_[c * 2 + 1] = post[f * 2 + 1];
                         }
                         freezeCursor_ = c;
                     }
@@ -543,33 +577,40 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                     if (group) {
                         // Grouping remains unity at centre; receiving audio tracks keep the
                         // normal channel pan law, independently of their visual group membership.
-                        simd_audio::scaleStereo(mixTmp_.data(), post,
-                            (pan <= 0 ? 1.0f : 1.0f - pan) * vol, (pan >= 0 ? 1.0f : 1.0f + pan) * vol, frames);
+                        simd_audio::scaleStereo(mixTmp_.data(), post, (pan <= 0 ? 1.0f : 1.0f - pan) * vol,
+                            (pan >= 0 ? 1.0f : 1.0f + pan) * vol, frames);
                     } else {
                         const render_detail::PanStage ps(pan, vol, panLawTo_, panLawFrom_, panLawPos_, panLawStep);
                         if (!ps.cross) simd_audio::scaleStereo(mixTmp_.data(), post, ps.to.ll, ps.to.rr, frames);
-                        else for (int32_t f = 0; f < frames; ++f)
-                            ps.apply(f, post[f * 2], post[f * 2 + 1], mixTmp_[f * 2], mixTmp_[f * 2 + 1]);
+                        else
+                            for (int32_t f = 0; f < frames; ++f)
+                                ps.apply(f, post[f * 2], post[f * 2 + 1], mixTmp_[f * 2], mixTmp_[f * 2 + 1]);
                     }
                     if (routeSlot >= 0 && !tapMuted && !cueOnly)
-                        simd_audio::addStereoScaled(routeBusNext_[routeSlot].data(), mixTmp_.data(), 1.0f, 1.0f, frames);
+                        simd_audio::addStereoScaled(
+                            routeBusNext_[routeSlot].data(), mixTmp_.data(), 1.0f, 1.0f, frames);
                     const bool tapRec = recSrc > 0 && t.id() == recSrc && !tapMuted && !cueOnly;
                     int64_t dropped = 0;
-                    if (tapRec) for (int32_t f = 0; f < frames; ++f)
-                        if (!internalQueue_.push(InputFrame{mixTmp_[f * 2], mixTmp_[f * 2 + 1]})) ++dropped;
+                    if (tapRec)
+                        for (int32_t f = 0; f < frames; ++f)
+                            if (!internalQueue_.push(InputFrame{mixTmp_[f * 2], mixTmp_[f * 2 + 1]})) ++dropped;
                     if (dropped) inputDroppedFrames_.fetch_add(dropped, std::memory_order_relaxed);
                     for (const auto& edge : node.edges) {
                         bool outsideCuedAncestor = false;
                         for (int parent = slotOf(t.groupId()), hops = 0; parent >= 0 && hops < kMaxGroups; ++hops) {
                             if (cueOn && grpT[parent]->mute() && grpT[parent]->cue()) {
-                                const bool inside = edge.to < ntracks && (g->tracks[edge.to]->id() == grpId[parent]
-                                    || isUnderGroup(*g, *g->tracks[edge.to], grpId[parent]));
-                                if (!inside) { outsideCuedAncestor = true; break; }
+                                const bool inside =
+                                    edge.to < ntracks && (g->tracks[edge.to]->id() == grpId[parent] ||
+                                                             isUnderGroup(*g, *g->tracks[edge.to], grpId[parent]));
+                                if (!inside) {
+                                    outsideCuedAncestor = true;
+                                    break;
+                                }
                             }
                             parent = slotOf(grpParent[parent]);
                         }
-                        const bool captureEdge = rs_->mainCapture[li] && edge.to < ntracks && rs_->mainCapture[edge.to]
-                            && !tapMuted && !cueOnly;
+                        const bool captureEdge = rs_->mainCapture[li] && edge.to < ntracks &&
+                                                 rs_->mainCapture[edge.to] && !tapMuted && !cueOnly;
                         const bool emit = (toMix || captureEdge) && !outsideCuedAncestor;
                         const float gain = !emit ? 0.0f : edge.sendBus < 0 ? 1.0f : t.send(edge.sendBus);
                         // Always clock a prepared delay (also at level zero) so reopening a
@@ -583,12 +624,16 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                         if (w.path == LeafPath::Tail && !node.incoming) {
                             auto& quiet = t.tailQuiet();
                             if (simd_audio::peakAbs(post, frames * 2) > kTailFloor) quiet = 0;
-                            else quiet += frames;
+                            else
+                                quiet += frames;
                             if (quiet > 0) {
-                                if (RenderGraphExecutor::canSleepTail(t, quiet, static_cast<int64_t>(kTailQuietSeconds * srLaw))
-                                    || quiet >= static_cast<int64_t>(kTailMaxQuietSeconds * srLaw)) quiet = -1;
+                                if (RenderGraphExecutor::canSleepTail(
+                                        t, quiet, static_cast<int64_t>(kTailQuietSeconds * srLaw)) ||
+                                    quiet >= static_cast<int64_t>(kTailMaxQuietSeconds * srLaw))
+                                    quiet = -1;
                             }
-                        } else if (node.incoming || w.path == LeafPath::AudioClips || w.path == LeafPath::SessionAudio || w.path == LeafPath::Monitor)
+                        } else if (node.incoming || w.path == LeafPath::AudioClips ||
+                                   w.path == LeafPath::SessionAudio || w.path == LeafPath::Monitor)
                             t.tailQuiet() = 0;
                     }
                     if (toMix && !tapMuted) {
@@ -596,12 +641,19 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                         double sqL = 0, sqR = 0, sLR = 0;
                         for (int32_t f = 0; f < frames; ++f) {
                             const float l = mixTmp_[f * 2], r = mixTmp_[f * 2 + 1];
-                            pkL = std::max(pkL, std::fabs(l)); pkR = std::max(pkR, std::fabs(r));
-                            sqL += l * (double)l; sqR += r * (double)r; sLR += l * (double)r;
+                            pkL = std::max(pkL, std::fabs(l));
+                            pkR = std::max(pkR, std::fabs(r));
+                            sqL += l * (double)l;
+                            sqR += r * (double)r;
+                            sLR += l * (double)r;
                         }
                         t.stereoFold(sqL, sqR, sLR, frames, stereoA);
-                        t.setMeter(pkL, pkR, static_cast<float>(std::sqrt(sqL / frames)), static_cast<float>(std::sqrt(sqR / frames)));
-                    } else { t.setMeter(0, 0, 0, 0); t.stereoFold(0, 0, 0, frames, stereoA); }
+                        t.setMeter(pkL, pkR, static_cast<float>(std::sqrt(sqL / frames)),
+                            static_cast<float>(std::sqrt(sqR / frames)));
+                    } else {
+                        t.setMeter(0, 0, 0, 0);
+                        t.stereoFold(0, 0, 0, frames, stereoA);
+                    }
                     fresh();
                 }
                 completed += readyCount;

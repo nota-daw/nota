@@ -24,22 +24,28 @@ struct SidechainOverrides {
 
 struct SidechainSlots {
     static constexpr int32_t capacity = 16;
-    struct Key { int32_t track = -1; uint64_t part = 0; bool operator==(const Key&) const = default; };
+    struct Key {
+        int32_t track = -1;
+        uint64_t part = 0;
+        bool operator==(const Key&) const = default;
+    };
     std::array<Key, capacity> keys{};
     // Per producer slot: direct audio key edges within its feedback component.
     // Prepared with the graph. Every consumer in a cycle reads the prior segment,
     // regardless of which independent DSP job happens to run first.
     std::array<uint32_t, capacity> previousMasks{};
-    uint32_t masterMidi = 0; // whole instrument tracks whose MIDI wire feeds Master
+    uint32_t masterMidi = 0;                // whole instrument tracks whose MIDI wire feeds Master
     uint32_t masterPre = 0, masterPost = 0; // taps retained until the Master chain runs
     int32_t count = 0;
     uint32_t previousMask(int32_t consumerTrack) const {
         uint32_t mask = 0;
-        for (int32_t i = 0; i < count; ++i) if (keys[i].track == consumerTrack) mask |= previousMasks[i];
+        for (int32_t i = 0; i < count; ++i)
+            if (keys[i].track == consumerTrack) mask |= previousMasks[i];
         return mask;
     }
     int32_t find(int32_t track, uint64_t part) const {
-        for (int32_t i = 0; i < count; ++i) if (keys[i] == Key{track, part}) return i;
+        for (int32_t i = 0; i < count; ++i)
+            if (keys[i] == Key{track, part}) return i;
         return -1;
     }
 };

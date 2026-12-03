@@ -92,7 +92,10 @@ struct Graph {
             decltype(auto) operator*() const {
                 return index < graph->tracks.size() ? (graph->tracks[index]) : (graph->masterTrack);
             }
-            Iterator& operator++() { ++index; return *this; }
+            Iterator& operator++() {
+                ++index;
+                return *this;
+            }
             bool operator==(const Iterator&) const = default;
         };
         Iterator begin() const { return {&graph, 0}; }

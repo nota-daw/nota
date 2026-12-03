@@ -54,8 +54,9 @@ class AutomationOps {
     int32_t modulatorKind(int32_t trackId, int32_t modId) const;
     float modulatorGet(int32_t trackId, int32_t modId, int32_t field) const;
     void modulatorSet(int32_t trackId, int32_t modId, int32_t field, float value);
-    float modulatorValue(int32_t trackId, int32_t modId) const;                            // live output for viz
-    int32_t modulatorScope(int32_t trackId, int32_t modId, float* values, float* dts, int32_t cap) const; // CV scope history, newest cap entries
+    float modulatorValue(int32_t trackId, int32_t modId) const; // live output for viz
+    int32_t modulatorScope(int32_t trackId, int32_t modId, float* values, float* dts,
+        int32_t cap) const; // CV scope history, newest cap entries
     int32_t setRoutingCv(int32_t owner, uint64_t linkId, const CvRouteSpec& route);
     uint64_t routingCvId(int32_t owner, int32_t index) const;
     bool removeRoutingCv(int32_t owner, uint64_t linkId);

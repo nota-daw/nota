@@ -315,7 +315,7 @@ int32_t RecordingOps::trackMidiInputSource(int32_t trackId) const {
 int32_t RecordingOps::trackMidiInputChannel(int32_t trackId) const {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return 0;
-    const uint16_t m = t->midiInputAll ? t->midiInputAllChannels
+    const uint16_t m = t->midiInputAll              ? t->midiInputAllChannels
                        : t->midiInputRoutes.empty() ? MidiInputFilter::kAllChannels
                                                     : t->midiInputRoutes.front().channels;
     if (m == MidiInputFilter::kAllChannels || m == 0) return 0;

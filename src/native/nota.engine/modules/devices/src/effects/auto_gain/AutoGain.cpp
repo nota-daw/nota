@@ -469,8 +469,7 @@ std::string AutoGain::deviceText(int32_t id) const {
     const bool ref = renderedSidechainSource() >= 0;
     if (id == 0) {
         std::string s;
-        if (ref)
-            std::snprintf(b, sizeof b, "target = the reference track (%d)", renderedSidechainSource());
+        if (ref) std::snprintf(b, sizeof b, "target = the reference track (%d)", renderedSidechainSource());
         else
             std::snprintf(b, sizeof b, "target %.1f LUFS", -36.0f + get(Target) * 36.0f);
         s += b;

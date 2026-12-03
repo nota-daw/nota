@@ -54,6 +54,7 @@ class RoutingOutputScope {
     static void midi(RoutingInputActivity& meter, int count) noexcept {
         if (count > 0 && block()) meter.observeMidi();
     }
+
   private:
     uint32_t previous_;
 };

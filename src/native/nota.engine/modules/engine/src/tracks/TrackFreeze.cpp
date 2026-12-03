@@ -24,7 +24,6 @@
 
 namespace nota::detail {
 
-
 // --- freeze (M7) -----------------------------------------------------------
 // Frozen-audio blob layout: [double frozenSpb][int64 frameCount] then frameCount
 // interleaved-stereo float samples, optional mapped-clock header and FRT1 routing
@@ -69,9 +68,9 @@ int64_t TrackOps::beginFreeze(int32_t trackId, double lengthBeats, double tailSe
     rt_.freezeCursor_ = 0;
     rt_.freezeCaptureSpb_ = spb;
     rt_.freezeCaptureLatencyRate_ = sr;
-    rt_.freezeCaptureRoutingLatency_ = static_cast<int32_t>(std::min<int64_t>(
-        static_cast<int64_t>(rt_.devices().trackLatency(*t)) + (t->pdc ? t->pdc->delay() : 0),
-        std::numeric_limits<int32_t>::max()));
+    rt_.freezeCaptureRoutingLatency_ = static_cast<int32_t>(
+        std::min<int64_t>(static_cast<int64_t>(rt_.devices().trackLatency(*t)) + (t->pdc ? t->pdc->delay() : 0),
+            std::numeric_limits<int32_t>::max()));
     if (rt_.authoring_->mainAudio)
         for (const auto& node : rt_.authoring_->mainAudio->nodes)
             if (node.id == trackId) {

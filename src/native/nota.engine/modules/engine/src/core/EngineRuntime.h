@@ -262,15 +262,15 @@ class EngineRuntime {
     int32_t addressedSidechainKind(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot) const;
     int32_t setAddressedSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
         int32_t source, int32_t part, int32_t pre, float gain, float mix);
-    bool addressedSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
-        SidechainSettings& settings) const;
+    bool addressedSidechain(
+        int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot, SidechainSettings& settings) const;
     void requestKeyActivity() noexcept { keyActivityRequested_.store(true, std::memory_order_relaxed); }
-    void addressedKeyActivity(int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
-        uint64_t identity, float& peak, uint64_t& midi) const;
+    void addressedKeyActivity(int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot, uint64_t identity,
+        float& peak, uint64_t& midi) const;
     void addressedOutputActivity(int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
         uint64_t identity, float& peak, uint64_t& midi) const;
-    bool sidechainConsumer(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
-        Device*& d, Instrument*& i) const;
+    bool sidechainConsumer(
+        int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot, Device*& d, Instrument*& i) const;
     // External MIDI (specs/115): a track that plays a synth over a MIDI output. Setting the
     // destination makes a new instance (one undo step); the old one, leaving the graph, releases
     // its notes at its output. uid "" = no destination; channel 1-16, or 0 = Keep channels.
@@ -319,7 +319,8 @@ class EngineRuntime {
     void drainCommands(Graph* g);
     void applyLaunchCancel(Graph* g, const Command& c); // #480: cancel queued Session launches
     static bool isUnderGroup(const Graph& g, const Track& t, int32_t groupId);
-    void mixMainAudio(Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart, bool playing, double spb);
+    void mixMainAudio(
+        Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart, bool playing, double spb);
     void drainLiveMidi(Graph* g, double blockStartBeat, bool playing);
     bool renderInstrumentRaw(Graph* g, Track& t, float* dst, int32_t frames, double blockStart, double spb,
         bool playing, size_t trackIdx = SIZE_MAX);
@@ -334,8 +335,8 @@ class EngineRuntime {
     // Pre-pass: fill rs_->blockMidi/blockMidiN for Arrangement and Session instruments.
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
-    void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn,
-        double blockStart, double spb, bool playing, MidiFanIn* captureInput = nullptr);
+    void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn, double blockStart, double spb,
+        bool playing, MidiFanIn* captureInput = nullptr);
     // Serial routed capture reuses these source identities in emitted-event order.
     struct {
         std::array<MidiNoteBook::Origin, 1024> notes;
@@ -354,7 +355,8 @@ class EngineRuntime {
     std::atomic<uint64_t> completedKeyActivityRevision_{0};
     uint32_t keyActivityBlock_ = 0, nextKeyActivityBlock_ = 0;
     int32_t keyActivityFramesLeft_ = 0;
-    void renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double spb, Graph* g = nullptr, double blockStart = 0);
+    void renderSessionSlotRaw(
+        Track& t, float* dst, int32_t frames, double spb, Graph* g = nullptr, double blockStart = 0);
     int applyMidiEffects(Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb,
         bool playing, bool trackOutputOwnership = true);
     void applyMidiCcRouting(Track& t, const Graph* g = nullptr, size_t trackIdx = SIZE_MAX);
@@ -520,7 +522,7 @@ class EngineRuntime {
     template <bool Mapped = false, bool Retained = false>
     void mixAudioClip(const AudioClip& clip, float* dst, int32_t frames, double blockStart, double spb, float extraGain,
         const Transport& clock, bool forceSyncFill = false);
-    std::array<std::atomic<int32_t>, kMaxMidiTakeLanes> midiLaneTrack_{}; // specs/086
+    std::array<std::atomic<int32_t>, kMaxMidiTakeLanes> midiLaneTrack_{};   // specs/086
     std::array<AtomicMidiInputFilter, kMaxMidiTakeLanes> midiLaneFilter_{}; // specs/115
     std::atomic<int32_t> midiLaneCount_{0};
     std::vector<MidiTakeLane> midiLanes_;
@@ -705,7 +707,7 @@ class EngineRuntime {
     int liveReleaseCount_ = 0;
     int liveNotesFor(const Track& t, bool untargeted, bool targeted, bool stillTakes, MidiEv* evs, int n);
     bool takesLiveEvent(const Track& t, const MidiEvent& e) const;
-    void followSilentPedals(Graph* g, Track& t, double blockStart, double spb, bool playing); // a skipped External MIDI track keeps its held pedals current
+    void followSilentPedals(Graph* g, Track& t); // a skipped External MIDI track keeps its held pedals current
     bool passesMidiInput(const Track& t, const MidiEvent& e) const;
     std::atomic<int32_t> auditionTrackId_{-1};
     // Bumped when the MIDI inputs reopen with an index naming another device (IoOps::openMidiInput):
@@ -795,7 +797,9 @@ class EngineRuntime {
     int32_t routeSlotFor(int32_t trackId, uint64_t part) const {
         return authoring_ ? authoring_->sidechainSlots.find(trackId, part) : -1;
     }
-    int32_t renderRouteSlotFor(int32_t trackId, uint64_t part) const { return renderSidechainSlots_.find(trackId, part); }
+    int32_t renderRouteSlotFor(int32_t trackId, uint64_t part) const {
+        return renderSidechainSlots_.find(trackId, part);
+    }
     int32_t renderRouteSlotForTrack(int32_t trackId) const { return renderRouteSlotFor(trackId, 0); }
     bool trackFeedsRoute(int32_t trackId) const {
         for (int32_t s = 0; s < renderSidechainSlots_.count; ++s)

@@ -220,7 +220,9 @@ namespace {
 std::atomic<uint32_t> gTestPortsGen{0};
 } // namespace
 
-uint32_t IoOps::testPortsGeneration() { return gTestPortsGen.load(std::memory_order_relaxed); }
+uint32_t IoOps::testPortsGeneration() {
+    return gTestPortsGen.load(std::memory_order_relaxed);
+}
 
 bool IoOps::deliverTestMidi(const std::string& outputUid, const uint8_t* data, int32_t len, uint64_t dueNs) {
     if (outputUid.rfind("test:", 0) != 0 || !data || len <= 0) return false;
@@ -246,8 +248,8 @@ bool IoOps::removeTestMidiPort(const std::string& name) {
     return false;
 }
 
-int32_t IoOps::readTestMidiOutput(const std::string& name, uint8_t* bytes, int32_t bytesCap, uint64_t* dueNs,
-    int32_t* lens, int32_t maxMsgs) {
+int32_t IoOps::readTestMidiOutput(
+    const std::string& name, uint8_t* bytes, int32_t bytesCap, uint64_t* dueNs, int32_t* lens, int32_t maxMsgs) {
     if (!bytes || !lens || maxMsgs <= 0 || bytesCap <= 0) return 0;
     rt_.midiOut_.pump(); // what External MIDI tracks rendered, delivered now (offline renders don't wait)
     std::lock_guard lk(testPortsMx_);
@@ -290,7 +292,8 @@ int32_t IoOps::addTestMidiPort(const std::string& name) {
         std::lock_guard lk(testPortsMx_);
         for (const auto& t : testMidiPorts_)
             if (t->name == name) {
-                if (t->removed.exchange(false)) gTestPortsGen.fetch_add(1, std::memory_order_relaxed); // plugged back in
+                if (t->removed.exchange(false))
+                    gTestPortsGen.fetch_add(1, std::memory_order_relaxed); // plugged back in
                 return t->source;
             }
     }

@@ -78,12 +78,11 @@ void EngineRuntime::render(float* out, float* cue, int32_t numFrames) {
         // External MIDI (specs/115): this block's first frame is heard now plus the output
         // latency, so the synth's notes are sent to land with Nota's own sound.
         const double rate = transport_.sampleRate() > 0.0 ? transport_.sampleRate() : 48000.0;
-        const auto now = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(t0.time_since_epoch()).count());
+        const auto now =
+            static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(t0.time_since_epoch()).count());
         midiClock_.sampleRate.store(rate, std::memory_order_relaxed);
         midiClock_.realtime.store(true, std::memory_order_relaxed);
-        midiClock_.blockNs.store(
-            now + static_cast<uint64_t>(std::max(0, io_.audioOutputLatencyFrames()) * 1e9 / rate),
+        midiClock_.blockNs.store(now + static_cast<uint64_t>(std::max(0, io_.audioOutputLatencyFrames()) * 1e9 / rate),
             std::memory_order_relaxed);
         midiClock_.serial.fetch_add(1, std::memory_order_release);
     }
@@ -167,7 +166,8 @@ void EngineRuntime::renderOffline(float* out, int32_t frames) {
     // messages are stamped on that count and sent at once (tests read them back).
     midiClock_.sampleRate.store(sr, std::memory_order_relaxed);
     midiClock_.realtime.store(false, std::memory_order_relaxed);
-    midiClock_.blockNs.store(static_cast<uint64_t>(static_cast<double>(offlineFrames_) * 1e9 / sr), std::memory_order_relaxed);
+    midiClock_.blockNs.store(
+        static_cast<uint64_t>(static_cast<double>(offlineFrames_) * 1e9 / sr), std::memory_order_relaxed);
     midiClock_.serial.fetch_add(1, std::memory_order_release);
     offlineFrames_ += static_cast<uint64_t>(std::max(0, frames));
     processBlock(out, nullptr, frames); // no Cue in a bounce (specs/089 FR-016)
@@ -232,7 +232,8 @@ void EngineRuntime::onLoopWrap(Graph* g, double loopStartBeat, double loopEndBea
     auto split = [&](int32_t lane, int32_t pitch, double& start, float vel, uint64_t token = 0) {
         const double head = loopEndBeat - start;
         RecordedNote rn{pitch, start, head, vel, recordPass_};
-        rn.lane = lane; rn.routedToken = token;
+        rn.lane = lane;
+        rn.routedToken = token;
         if (head >= kMinHead) pushRecorded(rn);
         start = loopStartBeat;
     };
@@ -241,7 +242,8 @@ void EngineRuntime::onLoopWrap(Graph* g, double loopStartBeat, double loopEndBea
         for (int p = 0; p < 128; ++p)
             if (L.pendingActive[p]) split(k, p, L.pendingStart[p], L.pendingVel[p]);
         for (int i = 0; i < L.routedNotes.size(); ++i) {
-            auto& note = L.routedNotes.at(i); split(k, note.pitch, note.start, note.velocity, note.token);
+            auto& note = L.routedNotes.at(i);
+            split(k, note.pitch, note.start, note.velocity, note.token);
         }
         // Controllers being replaced over a range stop at the pass end (specs/020).
         RecordedCtl x{-1, loopEndBeat, 0.0f, recordPass_};
@@ -306,11 +308,12 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     }
     const RoutingOutputScope outputScope(keyActivityBlock_);
     const SidechainSlots slots = g ? g->sidechainSlots : SidechainSlots{};
-    for (int s = 0; s < kMaxRoutes; ++s) if (slots.keys[s] != renderSidechainSlots_.keys[s]) {
-        // A reused slot must never expose its previous source's delayed audio.
-        std::fill(routeBus_[s].begin(), routeBus_[s].end(), 0.0f);
-        std::fill(routeBusPre_[s].begin(), routeBusPre_[s].end(), 0.0f);
-    }
+    for (int s = 0; s < kMaxRoutes; ++s)
+        if (slots.keys[s] != renderSidechainSlots_.keys[s]) {
+            // A reused slot must never expose its previous source's delayed audio.
+            std::fill(routeBus_[s].begin(), routeBus_[s].end(), 0.0f);
+            std::fill(routeBusPre_[s].begin(), routeBusPre_[s].end(), 0.0f);
+        }
     renderSidechainSlots_ = slots;
     const bool tempoChanged = transport_.attachTempoMap(g ? g->tempoMap.get() : nullptr);
     const bool meterChanged = transport_.attachMeterMap(g ? g->meterMap.get() : nullptr);
@@ -344,7 +347,7 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
                     tptr->liveHeld->resetMidiOutput();
                     tptr->instrument->allNotesOff();
                     if (tptr->liveHeld) tptr->liveHeld->forgetRouted(); // #504
-                    releaseHeldControllers(*tptr->instrument); // a clip's pedal / wheel (specs/020)
+                    releaseHeldControllers(*tptr->instrument);          // a clip's pedal / wheel (specs/020)
                     for (auto& md : tptr->midiEffects)
                         if (md) md->reset(); // flush arp held/pending
                 }
@@ -424,8 +427,9 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     const size_t keyStride = static_cast<size_t>(numFrames) * 2;
     auto* masterTimeline = plan ? plan->masterTimeline() : nullptr;
     RenderRoutingPlan::MasterTimeline offlineTimeline;
-    if (masterTimeline && !deviceBlock_ && (static_cast<size_t>(numFrames) > masterTimeline->segments.size()
-        || keyCount * keyStride > masterTimeline->audioKeys.size())) {
+    if (masterTimeline && !deviceBlock_ &&
+        (static_cast<size_t>(numFrames) > masterTimeline->segments.size() ||
+            keyCount * keyStride > masterTimeline->audioKeys.size())) {
         offlineTimeline.prepare(static_cast<size_t>(numFrames), cvWrites, keyCount, midiKeyCount);
         masterTimeline = &offlineTimeline;
     }
@@ -433,10 +437,12 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     size_t masterSegments = 0, masterMidiCursor = 0;
     size_t masterCapacity = masterTimeline ? masterTimeline->segments.size() : 0;
     if (masterCapacity && cvWrites) masterCapacity = std::min(masterCapacity, masterTimeline->cv.size() / cvWrites);
-    if (masterCapacity && midiKeyCount) masterCapacity = std::min(masterCapacity, masterTimeline->midi.size() / midiKeyCount);
+    if (masterCapacity && midiKeyCount)
+        masterCapacity = std::min(masterCapacity, masterTimeline->midi.size() / midiKeyCount);
     while (done < numFrames) {
         transport_.rejoinLoop(); // a clock change put a played-on playhead back in the loop
-        if (playing && transport_.wrapsAtLoopEnd() && transport_.playheadSamples() >= transport_.loopEndSamples() - 0.5) {
+        if (playing && transport_.wrapsAtLoopEnd() &&
+            transport_.playheadSamples() >= transport_.loopEndSamples() - 0.5) {
             // No voice flush here: clip notes crossing the loop end get note-offs in the next
             // segment (seamOffs_), so live-held keys keep sounding and tails ring out (#29).
             seamEndSamples_ = transport_.playheadSamples();
@@ -585,9 +591,10 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     // was before the pan stage, and the per-block cost stays what it was (perf gate).
     if (keyActivityBlock_ && g && g->masterTrack)
         RoutingOutputScope::audio(g->masterTrack->liveHeld->routingInputActivity, out, numFrames);
-    const bool masterWire = !g || !g->masterTrack ||
+    const bool masterWire =
+        !g || !g->masterTrack ||
         (g->masterTrack->devices.empty() && g->masterTrack->automation.empty() && g->masterTrack->pan() == 0.0f &&
-         masterPanG_[0] == 1.0f && masterPanG_[1] == 0.0f && masterPanG_[2] == 0.0f && masterPanG_[3] == 1.0f);
+            masterPanG_[0] == 1.0f && masterPanG_[1] == 0.0f && masterPanG_[2] == 0.0f && masterPanG_[3] == 1.0f);
     if (masterSegments) {
         for (size_t i = 0; i < masterSegments; ++i) {
             const auto& segment = masterTimeline->segments[i];
@@ -601,13 +608,14 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
                 masterMidiKeys_ = masterTimeline->midi.data() + i * midiKeyCount;
                 masterMidiEvents_ = masterTimeline->midiEvents.data();
             }
-            processMasterPiece(*g, out + segment.off * 2, end - segment.off, spb,
-                segment.samples, segment.rolling, segment.jump);
+            processMasterPiece(
+                *g, out + segment.off * 2, end - segment.off, spb, segment.samples, segment.rolling, segment.jump);
         }
         masterAudioKeys_ = nullptr;
         masterMidiKeys_ = nullptr;
         masterMidiEvents_ = nullptr;
-    } else if (!masterWire) processMasterChain(*g, out, numFrames, spb, nAnchors);
+    } else if (!masterWire)
+        processMasterChain(*g, out, numFrames, spb, nAnchors);
 
     const float mv = masterVolume_.load(std::memory_order_relaxed);
     float mpkL = 0.0f, mpkR = 0.0f;
@@ -640,8 +648,9 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         deviceBlock_ && io_.backend_ ? std::max(numFrames, io_.backend_->bufferFrames()) : numFrames);
     masterRmsL_.store(render_detail::rmsFromSquareSum(msqL, numFrames), std::memory_order_relaxed);
     masterRmsR_.store(render_detail::rmsFromSquareSum(msqR, numFrames), std::memory_order_relaxed);
-    if (g && g->masterTrack && !g->masterTrack->modulators.empty()) g->masterTrack->setMeter(mpkL, mpkR,
-        render_detail::rmsFromSquareSum(msqL, numFrames), render_detail::rmsFromSquareSum(msqR, numFrames));
+    if (g && g->masterTrack && !g->masterTrack->modulators.empty())
+        g->masterTrack->setMeter(mpkL, mpkR, render_detail::rmsFromSquareSum(msqL, numFrames),
+            render_detail::rmsFromSquareSum(msqR, numFrames));
     cueSeg_ = nullptr;
     if (cue) finishCue(cue, numFrames);
     if (keyActivityBlock_ || completedKeyActivityBlock_.load(std::memory_order_relaxed)) {
@@ -655,7 +664,8 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
 void EngineRuntime::mixGraph(
     Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart, bool playing, double spb) {
     if (g->mainAudio) mixMainAudio(g, out, frames, blockStart, elapsedStart, playing, spb);
-    else RenderGraphExecutor::mixGraph(*this, g, out, frames, blockStart, elapsedStart, playing, spb);
+    else
+        RenderGraphExecutor::mixGraph(*this, g, out, frames, blockStart, elapsedStart, playing, spb);
 }
 
 // The click goes to Main, Cue or both (specs/089), at kMetroGain × the click level. A click
@@ -676,7 +686,8 @@ size_t EngineRuntime::captureMasterMidi(
         if (!dst->playable) continue;
         dst->start = rs_->blockMidiStart[static_cast<size_t>(index)];
         dst->endMask = static_cast<int16_t>(track->liveHeld->midiKey.mask);
-        const size_t count = std::min(static_cast<size_t>(rs_->blockMidiN[static_cast<size_t>(index)]), capacity - cursor);
+        const size_t count =
+            std::min(static_cast<size_t>(rs_->blockMidiN[static_cast<size_t>(index)]), capacity - cursor);
         if (count) std::copy_n(rs_->blockMidi[static_cast<size_t>(index)].data(), count, events + cursor);
         dst->count = static_cast<uint16_t>(count);
         cursor += count;
@@ -723,7 +734,8 @@ void EngineRuntime::feedMasterKey(const Graph& g, Device& d, int32_t frames) {
 
 // One piece of the Master chain between transport anchors: lanes, devices (with their keys)
 // and the pan stage.
-void EngineRuntime::processMasterPiece(Graph& g, float* out, int32_t n, double spb, double s0, bool rolling, bool snap) {
+void EngineRuntime::processMasterPiece(
+    Graph& g, float* out, int32_t n, double spb, double s0, bool rolling, bool snap) {
     Track& master = *g.masterTrack;
     const bool mappedMaster = transport_.hasTempoMap();
     const bool lanes = !master.automation.empty();

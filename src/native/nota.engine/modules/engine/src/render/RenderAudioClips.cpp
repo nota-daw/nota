@@ -153,11 +153,11 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
             processClip(t.midiClips[ci], static_cast<int32_t>(ci), false, 0.0, 0.0);
     }
 
-
     std::sort(midiScratch, midiScratch + n, midiEvLess);
     if (!t.midiEffects.empty()) {
         MidiEv fxScratch[1024];
-        n = applyMidiEffects(t, midiScratch, n, fxScratch, frames, blockStart / spb, spb, true, /*trackOutputOwnership=*/false);
+        n = applyMidiEffects(
+            t, midiScratch, n, fxScratch, frames, blockStart / spb, spb, true, /*trackOutputOwnership=*/false);
         applyMidiCcRouting(t, g, trackIdx);
         std::sort(midiScratch, midiScratch + n, midiEvLess);
     } else if (t.instrument && t.instrument->asRack()) {

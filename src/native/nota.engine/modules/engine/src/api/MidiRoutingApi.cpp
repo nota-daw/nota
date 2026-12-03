@@ -108,7 +108,8 @@ void Engine::MidiRouting::outputActivity(int32_t trackId, int32_t rack, int32_t 
 
 // ---- Sidechain keys -----------------------------------------------------------
 
-int32_t Engine::MidiRouting::sidechainKind(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot) const {
+int32_t Engine::MidiRouting::sidechainKind(
+    int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot) const {
     auto p = impl_.lock();
     return p ? p->runtime.addressedSidechainKind(trackId, rack, chain, kind, slot) : 0;
 }

@@ -83,11 +83,15 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             float mv = 0.0f;
             if (e.sourceIsParam) {
                 if (link.sourceOuterUid) {
-                    auto* device = cvNested(*e.ownerTrack, link.sourceDevice, link.sourceChainUid, link.sourceSlot, link.sourceOuterUid).device;
+                    auto* device = cvNested(
+                        *e.ownerTrack, link.sourceDevice, link.sourceChainUid, link.sourceSlot, link.sourceOuterUid)
+                                       .device;
                     if (!device || link.sourceParam < 0 || link.sourceParam >= device->paramCount()) continue;
-                    const float min = device->paramMin(link.sourceParam), span = device->paramMax(link.sourceParam) - min;
+                    const float min = device->paramMin(link.sourceParam),
+                                span = device->paramMax(link.sourceParam) - min;
                     mv = span > 1e-9f ? (device->getParam(link.sourceParam) - min) / span : 0;
-                } else if (!readCompiledSourceParam(e, mv)) continue;
+                } else if (!readCompiledSourceParam(e, mv))
+                    continue;
             } else {
                 if (!e.sourceMod) continue;
                 mv = e.sourceMod->eval(beat, timeSec);
@@ -96,7 +100,8 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             const float base = link.base.load(std::memory_order_relaxed);
             const auto& dst = e.destParam;
             using Kind = RenderRoutingPlan::CompiledParamEndpoint::Kind;
-            const bool nestedFresh = !link.targetOuterUid && (!dst.nested || (dst.rack && dst.rack->liveGeneration() == dst.expectedRackGen));
+            const bool nestedFresh = !link.targetOuterUid &&
+                                     (!dst.nested || (dst.rack && dst.rack->liveGeneration() == dst.expectedRackGen));
             if (nestedFresh) {
                 if (dst.kind == Kind::Invalid) continue;
                 const float clamped = combineCvValue(link, base, mv, dst.minVal, dst.spanVal);
@@ -121,12 +126,15 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
                 continue;
             }
 
-            if (!targetValid(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, e.targetChainUid, e.targetSlot, link.targetOuterUid))
+            if (!targetValid(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, e.targetChainUid,
+                    e.targetSlot, link.targetOuterUid))
                 continue;
             float mn, mx;
-            targetGet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, mn, mx, e.targetChainUid, e.targetSlot, link.targetOuterUid);
+            targetGet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, mn, mx, e.targetChainUid,
+                e.targetSlot, link.targetOuterUid);
             const float clamped = combineCvValue(link, base, mv, mn, mx - mn);
-            targetSet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, clamped, e.targetChainUid, e.targetSlot, link.targetOuterUid);
+            targetSet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, clamped, e.targetChainUid,
+                e.targetSlot, link.targetOuterUid);
             if (rt_.masterCvCapture_ && e.masterWrite >= 0) rt_.masterCvCapture_[e.masterWrite] = clamped;
         }
         return;
@@ -140,9 +148,11 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             float mv;
             if (link.sourceKind == static_cast<int32_t>(CvSourceKind::Param)) {
                 const int32_t sd = link.sourceDevice, sp = link.sourceParam;
-                Device* sdev = link.sourceChainUid != 0 ? cvNested(t, sd, link.sourceChainUid, link.sourceSlot, link.sourceOuterUid).device
-                    : sd >= 0 && sd < static_cast<int32_t>(t.devices.size()) ? t.devices[static_cast<size_t>(sd)].get()
-                                                                             : nullptr;
+                Device* sdev = link.sourceChainUid != 0
+                                   ? cvNested(t, sd, link.sourceChainUid, link.sourceSlot, link.sourceOuterUid).device
+                               : sd >= 0 && sd < static_cast<int32_t>(t.devices.size())
+                                   ? t.devices[static_cast<size_t>(sd)].get()
+                                   : nullptr;
                 if (!sdev || sp < 0 || sp >= sdev->paramCount()) continue;
                 const float smn = sdev->paramMin(sp), smx = sdev->paramMax(sp), sspan = smx - smn;
                 mv = sspan > 1e-9f ? (sdev->getParam(sp) - smn) / sspan : 0.0f; // 0..1

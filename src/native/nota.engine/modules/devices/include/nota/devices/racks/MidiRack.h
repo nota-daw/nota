@@ -51,7 +51,10 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
     void setState(const uint8_t* data, int32_t size) override { deserialize(data, size); }
     std::shared_ptr<dsp::MidiDevice> clone() const override;
 
-    void shareRuntimeWith(const MidiRack& o) { rt_ = o.rt_; groupedProcessors_ = o.groupedProcessors_; }
+    void shareRuntimeWith(const MidiRack& o) {
+        rt_ = o.rt_;
+        groupedProcessors_ = o.groupedProcessors_;
+    }
 
     // Grouping moves live devices into this wrapper, so they may receive a key-up
     // for a key that went down before the wrapper existed.

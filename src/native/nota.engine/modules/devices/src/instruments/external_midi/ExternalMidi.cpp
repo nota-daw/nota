@@ -22,9 +22,13 @@ using namespace nota::dsp;
 std::atomic<int32_t> ExternalMidi::sLive{0};
 
 namespace {
-uint8_t u7(float v) { return static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(v * 127.0f)), 0, 127)); }
+uint8_t u7(float v) {
+    return static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(v * 127.0f)), 0, 127));
+}
 // −1..+1 → a 14-bit pitch-bend value.
-int bend14(float v) { return std::clamp(static_cast<int>(std::lround((v + 1.0f) * 8191.5f)), 0, 16383); }
+int bend14(float v) {
+    return std::clamp(static_cast<int>(std::lround((v + 1.0f) * 8191.5f)), 0, 16383);
+}
 } // namespace
 
 ExternalMidi::ExternalMidi(std::string outputUid, int32_t channel, std::string outputName, std::string roleId)
@@ -101,7 +105,9 @@ void ExternalMidi::setSilenced(bool silenced) {
             if ((pedalsHeld_[ch] >> p) & 1u) push(static_cast<uint8_t>(0xB0 | ch), kPedalCc[p], 127, 3);
 }
 
-void ExternalMidi::allNotesOff() { pendingFlush_.store(true, std::memory_order_release); }
+void ExternalMidi::allNotesOff() {
+    pendingFlush_.store(true, std::memory_order_release);
+}
 
 void ExternalMidi::render(float* out, int32_t frames) {
     takePendingFlush();
@@ -113,7 +119,8 @@ void ExternalMidi::render(float* out, int32_t frames) {
 // ---- channels ------------------------------------------------------------------------------
 
 uint8_t ExternalMidi::master() const {
-    if (eventChannel >= 1 && eventChannel <= 16) return static_cast<uint8_t>(eventChannel - 1); // an articulation's channel
+    if (eventChannel >= 1 && eventChannel <= 16)
+        return static_cast<uint8_t>(eventChannel - 1); // an articulation's channel
     return channel_ == kKeepChannels ? 0 : static_cast<uint8_t>(channel_ - 1);
 }
 
@@ -157,8 +164,8 @@ void ExternalMidi::noteOn(int32_t pitch, float velocity) {
                     break;
                 }
             const uint8_t ch = lru_[pick];
-            std::rotate(lru_.begin() + static_cast<std::ptrdiff_t>(pick), lru_.begin() + static_cast<std::ptrdiff_t>(pick) + 1,
-                lru_.end());
+            std::rotate(lru_.begin() + static_cast<std::ptrdiff_t>(pick),
+                lru_.begin() + static_cast<std::ptrdiff_t>(pick) + 1, lru_.end());
             mpeChan_[p] = ch;
             if (chanUse_[ch]++ == 0) neutralExpression(ch); // a shared channel keeps its sounding note's expression
         }
@@ -185,8 +192,10 @@ void ExternalMidi::noteOffVelocity(int32_t pitch, float velocity) {
 void ExternalMidi::noteExpression(int32_t pitch, int32_t dim, float value) {
     if (pitch < 0) { // instrument-wide: the wheel (−1..+1), channel pressure, slide
         if (dim == ExprBend) controller(kCtlPitchWheel, value);
-        else if (dim == ExprPressure) controller(kCtlChannelPressure, value);
-        else if (dim == ExprSlide) controller(74, value);
+        else if (dim == ExprPressure)
+            controller(kCtlChannelPressure, value);
+        else if (dim == ExprSlide)
+            controller(74, value);
         return;
     }
     if (pitch > 127) return;

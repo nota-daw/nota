@@ -378,9 +378,9 @@ std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(
     const size_t midiKeys = std::popcount(graph.sidechainSlots.masterMidi);
     if (writes || keys || midiKeys) {
         const auto* old = previous ? previous->masterTimeline() : nullptr;
-        if (old && old->segments.size() >= maxFrames && old->cv.size() >= maxFrames * writes
-            && old->audioKeys.size() >= maxFrames * keys * 2 && old->midi.size() >= maxFrames * midiKeys
-            && old->midiEvents.size() >= MasterTimeline::eventCapacity(maxFrames, midiKeys)) {
+        if (old && old->segments.size() >= maxFrames && old->cv.size() >= maxFrames * writes &&
+            old->audioKeys.size() >= maxFrames * keys * 2 && old->midi.size() >= maxFrames * midiKeys &&
+            old->midiEvents.size() >= MasterTimeline::eventCapacity(maxFrames, midiKeys)) {
             plan->masterTimeline_ = previous->masterTimeline_;
         } else {
             plan->masterTimeline_ = std::make_shared<MasterTimeline>();

@@ -64,9 +64,9 @@ bool MidiRack::isNeutralWrapper(const RackState& st) const {
     if (bypassed() || st.chains.size() != 1 || rackMode() != 0 || !rackThru() || !rackMerge()) return false;
     const auto& z = *st.chains.front().ctl;
     constexpr auto order = std::memory_order_relaxed;
-    return !z.mute.load(order) && z.transpose.load(order) == 0 && z.velScale.load(order) == 1.0f
-        && z.keyLo.load(order) == 0 && z.keyHi.load(order) == 127
-        && z.velLo.load(order) == 0 && z.velHi.load(order) == 127;
+    return !z.mute.load(order) && z.transpose.load(order) == 0 && z.velScale.load(order) == 1.0f &&
+           z.keyLo.load(order) == 0 && z.keyHi.load(order) == 127 && z.velLo.load(order) == 0 &&
+           z.velHi.load(order) == 127;
 }
 
 void MidiRack::prepareGroupedOutput(bool trackHasHeldOutput) {

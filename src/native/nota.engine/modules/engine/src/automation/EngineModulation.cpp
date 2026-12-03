@@ -99,13 +99,14 @@ bool AutomationOps::setRoutingModInput(int32_t trackId, int32_t target, int32_t 
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || (field != 10 && field != 11) || source < -1 || source == target) return false;
     const int kind = modulatorKind(trackId, target);
-    if ((kind != 5 && kind != 6) || (kind == 6 && field != 10)
-        || (source >= 0 && modulatorKind(trackId, source) < 0)) return false;
+    if ((kind != 5 && kind != 6) || (kind == 6 && field != 10) || (source >= 0 && modulatorKind(trackId, source) < 0))
+        return false;
     if (modulatorGet(trackId, target, field) == source) return true;
     auto track = rt_.cloneTrack(*old);
     for (auto& m : track->modulators.write())
         if (m.id == target) m.set(static_cast<ModField>(field), static_cast<float>(source));
-    rt_.republishWithTrack(trackId, std::move(track)); return true;
+    rt_.republishWithTrack(trackId, std::move(track));
+    return true;
 }
 
 void AutomationOps::modulatorSet(int32_t trackId, int32_t modId, int32_t field, float value) {
@@ -136,22 +137,26 @@ float AutomationOps::modulatorValue(int32_t trackId, int32_t modId) const {
 // ---- modulation target read/write (device / instrument / MIDI-FX) ----------
 
 static bool sameCvTarget(const CvLink& a, const CvLink& b) {
-    return a.targetKind == b.targetKind && a.targetTrack == b.targetTrack && a.targetChainUid == b.targetChainUid
-        && a.targetOuterUid == b.targetOuterUid && a.targetSlot == b.targetSlot
-        && ((a.targetKind == 1 && !a.targetChainUid) || a.targetOuterUid || a.targetDevice == b.targetDevice)
-        && a.targetParam == b.targetParam;
+    return a.targetKind == b.targetKind && a.targetTrack == b.targetTrack && a.targetChainUid == b.targetChainUid &&
+           a.targetOuterUid == b.targetOuterUid && a.targetSlot == b.targetSlot &&
+           ((a.targetKind == 1 && !a.targetChainUid) || a.targetOuterUid || a.targetDevice == b.targetDevice) &&
+           a.targetParam == b.targetParam;
 }
 static bool sameCvSource(const CvLink& a, const CvLink& b) {
-    return a.sourceKind == b.sourceKind && (a.sourceKind == 0 ? a.sourceModId == b.sourceModId
-        : a.sourceParam == b.sourceParam && a.sourceChainUid == b.sourceChainUid && a.sourceOuterUid == b.sourceOuterUid
-            && a.sourceSlot == b.sourceSlot && (a.sourceOuterUid || a.sourceDevice == b.sourceDevice));
+    return a.sourceKind == b.sourceKind &&
+           (a.sourceKind == 0 ? a.sourceModId == b.sourceModId
+                              : a.sourceParam == b.sourceParam && a.sourceChainUid == b.sourceChainUid &&
+                                    a.sourceOuterUid == b.sourceOuterUid && a.sourceSlot == b.sourceSlot &&
+                                    (a.sourceOuterUid || a.sourceDevice == b.sourceDevice));
 }
 
 bool AutomationOps::buildRoutingCv(int32_t owner, const CvRouteSpec& r, CvLink& result) const {
-    auto source = rt_.findTrackAuthoring(owner), target = rt_.findTrackAuthoring(r.target_track < 0 ? owner : r.target_track);
-    if (!source || !target || (r.source_kind != 0 && r.source_kind != 1) || r.target_kind < 0 || r.target_kind > 2
-        || r.source_chain < -1 || r.target_chain < -1 || !std::isfinite(r.depth) || r.depth < -1 || r.depth > 1
-        || r.mode < 0 || r.mode > 2) return false;
+    auto source = rt_.findTrackAuthoring(owner),
+         target = rt_.findTrackAuthoring(r.target_track < 0 ? owner : r.target_track);
+    if (!source || !target || (r.source_kind != 0 && r.source_kind != 1) || r.target_kind < 0 || r.target_kind > 2 ||
+        r.source_chain < -1 || r.target_chain < -1 || !std::isfinite(r.depth) || r.depth < -1 || r.depth > 1 ||
+        r.mode < 0 || r.mode > 2)
+        return false;
     auto path = [&](const Track& track, int host, int chain, uint64_t& uid, uint64_t& outer) {
         uid = outer = 0;
         if (chain < 0) return true;
@@ -169,45 +174,63 @@ bool AutomationOps::buildRoutingCv(int32_t owner, const CvRouteSpec& r, CvLink& 
         result.sourceModId = r.source_mod;
     } else {
         if (!path(*source, r.source_device, r.source_chain, result.sourceChainUid, result.sourceOuterUid)) return false;
-        const auto from = targetOwner(*source, 0, r.source_device, result.sourceChainUid, r.source_slot, result.sourceOuterUid);
-        if (!from.device || r.source_param < 0 || r.source_param >= from.device->paramCount()
-            || from.device->isLatencyConfigurationParam(r.source_param)) return false;
-        result.sourceDevice = r.source_device; result.sourceParam = r.source_param;
+        const auto from =
+            targetOwner(*source, 0, r.source_device, result.sourceChainUid, r.source_slot, result.sourceOuterUid);
+        if (!from.device || r.source_param < 0 || r.source_param >= from.device->paramCount() ||
+            from.device->isLatencyConfigurationParam(r.source_param))
+            return false;
+        result.sourceDevice = r.source_device;
+        result.sourceParam = r.source_param;
         result.sourceSlot = result.sourceChainUid ? r.source_slot : -1;
     }
     result.sourceKind = r.source_kind;
-    result.targetKind = r.target_kind; result.targetTrack = target->id() == owner ? -1 : target->id();
+    result.targetKind = r.target_kind;
+    result.targetTrack = target->id() == owner ? -1 : target->id();
     result.targetDevice = r.target_kind == 1 && r.target_chain < 0 ? -1 : r.target_device;
     result.targetParam = r.target_param;
     if (!path(*target, result.targetDevice, r.target_chain, result.targetChainUid, result.targetOuterUid)) return false;
     result.targetSlot = result.targetChainUid ? r.target_slot : -1;
-    if (result.sourceKind == 1 && result.targetKind == 0 && target->id() == owner
-        && result.sourceOuterUid == result.targetOuterUid && result.sourceChainUid == result.targetChainUid
-        && result.sourceSlot == result.targetSlot && (result.sourceOuterUid || result.sourceDevice == result.targetDevice)
-        && result.sourceParam == result.targetParam) return false;
-    if (!targetValid(*target, result.targetKind, result.targetDevice, result.targetParam,
-        result.targetChainUid, result.targetSlot, result.targetOuterUid)) return false;
+    if (result.sourceKind == 1 && result.targetKind == 0 && target->id() == owner &&
+        result.sourceOuterUid == result.targetOuterUid && result.sourceChainUid == result.targetChainUid &&
+        result.sourceSlot == result.targetSlot &&
+        (result.sourceOuterUid || result.sourceDevice == result.targetDevice) &&
+        result.sourceParam == result.targetParam)
+        return false;
+    if (!targetValid(*target, result.targetKind, result.targetDevice, result.targetParam, result.targetChainUid,
+            result.targetSlot, result.targetOuterUid))
+        return false;
     float mn, mx;
     float base = targetGet(*target, result.targetKind, result.targetDevice, result.targetParam, mn, mx,
         result.targetChainUid, result.targetSlot, result.targetOuterUid);
     // A second source uses the target's established centre, not its current
     // modulated atomic value. Each owner stores self as -1, normalize for comparison.
-    for (const auto& track : rt_.authoring_->allTracks()) for (const auto& existing : track->cvLinks) {
-        auto normalized = existing;
-        normalized.targetTrack = (existing.targetTrack < 0 ? track->id() : existing.targetTrack) == owner ? -1
-            : (existing.targetTrack < 0 ? track->id() : existing.targetTrack);
-        if (sameCvTarget(normalized, result)) { base = existing.base.load(std::memory_order_relaxed); break; }
-    }
+    for (const auto& track : rt_.authoring_->allTracks())
+        for (const auto& existing : track->cvLinks) {
+            auto normalized = existing;
+            normalized.targetTrack = (existing.targetTrack < 0 ? track->id() : existing.targetTrack) == owner
+                                         ? -1
+                                         : (existing.targetTrack < 0 ? track->id() : existing.targetTrack);
+            if (sameCvTarget(normalized, result)) {
+                base = existing.base.load(std::memory_order_relaxed);
+                break;
+            }
+        }
     result.base.store(base, std::memory_order_relaxed);
-    result.depth.store(r.depth, std::memory_order_relaxed); result.mode.store(r.mode, std::memory_order_relaxed);
+    result.depth.store(r.depth, std::memory_order_relaxed);
+    result.mode.store(r.mode, std::memory_order_relaxed);
     return true;
 }
 
 int32_t AutomationOps::setRoutingCv(int32_t owner, uint64_t linkId, const CvRouteSpec& route) {
-    auto old = rt_.findTrackAuthoring(owner); if (!old) return -1;
+    auto old = rt_.findTrackAuthoring(owner);
+    if (!old) return -1;
     int index = -1;
     if (linkId) {
-        for (size_t n = 0; n < old->cvLinks.size(); ++n) if (old->cvLinks[n].identity == linkId) { index = int(n); break; }
+        for (size_t n = 0; n < old->cvLinks.size(); ++n)
+            if (old->cvLinks[n].identity == linkId) {
+                index = int(n);
+                break;
+            }
         if (index < 0) return -1;
     }
     CvLink next;
@@ -216,55 +239,74 @@ int32_t AutomationOps::setRoutingCv(int32_t owner, uint64_t linkId, const CvRout
         const auto& existing = old->cvLinks[n];
         if (sameCvSource(existing, next) && sameCvTarget(existing, next)) {
             if (int(n) != index) return linkId ? -2 : int(n);
-            if (existing.depth.load(std::memory_order_relaxed) == route.depth
-                && existing.mode.load(std::memory_order_relaxed) == route.mode) return index;
+            if (existing.depth.load(std::memory_order_relaxed) == route.depth &&
+                existing.mode.load(std::memory_order_relaxed) == route.mode)
+                return index;
         }
     }
     auto track = rt_.cloneTrack(*old);
     if (index >= 0) {
-        const auto& before = old->cvLinks[static_cast<size_t>(index)]; next.identity = before.identity;
-        if (sameCvTarget(before, next)) next.base.store(before.base.load(std::memory_order_relaxed), std::memory_order_relaxed);
-        else restoreLinkTarget(owner, before);
+        const auto& before = old->cvLinks[static_cast<size_t>(index)];
+        next.identity = before.identity;
+        if (sameCvTarget(before, next))
+            next.base.store(before.base.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        else
+            restoreLinkTarget(owner, before);
         track->cvLinks.write()[static_cast<size_t>(index)] = next;
-    } else { index = int(track->cvLinks.size()); track->cvLinks.write().push_back(next); }
-    rt_.republishWithTrack(owner, std::move(track)); return index;
+    } else {
+        index = int(track->cvLinks.size());
+        track->cvLinks.write().push_back(next);
+    }
+    rt_.republishWithTrack(owner, std::move(track));
+    return index;
 }
 
 void AutomationOps::restoreRemovedCvTargets(const Graph& next) {
     auto trackIn = [&](int32_t id) -> Track* {
-        for (const auto& t : next.tracks) if (t->id() == id) return t.get();
+        for (const auto& t : next.tracks)
+            if (t->id() == id) return t.get();
         return id == kMasterTrackId ? next.masterTrack.get() : nullptr;
     };
-    for (const auto& owner : rt_.authoring_->allTracks()) for (const auto& link : owner->cvLinks) {
-        const auto* newOwner = trackIn(owner->id());
-        const CvLink* retained = nullptr;
-        if (newOwner) for (const auto& candidate : newOwner->cvLinks)
-            if (candidate.identity == link.identity) { retained = &candidate; break; }
-        if (retained && retained->targetKind == link.targetKind && retained->targetParam == link.targetParam) {
-            auto currentTrack = rt_.findTrackAuthoring(link.targetTrack < 0 ? owner->id() : link.targetTrack);
-            auto* restoredTrack = trackIn(retained->targetTrack < 0 ? owner->id() : retained->targetTrack);
-            if (currentTrack && restoredTrack) {
-                auto before = targetOwner(*currentTrack, link.targetKind, link.targetDevice, link.targetChainUid, link.targetSlot, link.targetOuterUid);
-                auto after = targetOwner(*restoredTrack, retained->targetKind, retained->targetDevice,
-                    retained->targetChainUid, retained->targetSlot, retained->targetOuterUid);
-                if ((before.device && before.device == after.device) || (before.midi && before.midi == after.midi)
-                    || (before.instrument && before.instrument == after.instrument)) continue;
+    for (const auto& owner : rt_.authoring_->allTracks())
+        for (const auto& link : owner->cvLinks) {
+            const auto* newOwner = trackIn(owner->id());
+            const CvLink* retained = nullptr;
+            if (newOwner)
+                for (const auto& candidate : newOwner->cvLinks)
+                    if (candidate.identity == link.identity) {
+                        retained = &candidate;
+                        break;
+                    }
+            if (retained && retained->targetKind == link.targetKind && retained->targetParam == link.targetParam) {
+                auto currentTrack = rt_.findTrackAuthoring(link.targetTrack < 0 ? owner->id() : link.targetTrack);
+                auto* restoredTrack = trackIn(retained->targetTrack < 0 ? owner->id() : retained->targetTrack);
+                if (currentTrack && restoredTrack) {
+                    auto before = targetOwner(*currentTrack, link.targetKind, link.targetDevice, link.targetChainUid,
+                        link.targetSlot, link.targetOuterUid);
+                    auto after = targetOwner(*restoredTrack, retained->targetKind, retained->targetDevice,
+                        retained->targetChainUid, retained->targetSlot, retained->targetOuterUid);
+                    if ((before.device && before.device == after.device) ||
+                        (before.midi && before.midi == after.midi) ||
+                        (before.instrument && before.instrument == after.instrument))
+                        continue;
+                }
             }
+            restoreLinkTarget(owner->id(), link);
         }
-        restoreLinkTarget(owner->id(), link);
-    }
 }
 
 uint64_t AutomationOps::routingCvId(int32_t owner, int32_t index) const {
     auto track = rt_.findTrackAuthoring(owner);
-    return track && index >= 0 && index < int(track->cvLinks.size()) ? track->cvLinks[static_cast<size_t>(index)].identity : 0;
+    return track && index >= 0 && index < int(track->cvLinks.size())
+               ? track->cvLinks[static_cast<size_t>(index)].identity
+               : 0;
 }
 
 bool AutomationOps::removeRoutingCv(int32_t owner, uint64_t linkId) {
     auto track = rt_.findTrackAuthoring(owner);
     if (!track || !linkId) return false;
-    for (size_t n = 0; n < track->cvLinks.size(); ++n) if (track->cvLinks[n].identity == linkId)
-        return removeCvLink(owner, int(n));
+    for (size_t n = 0; n < track->cvLinks.size(); ++n)
+        if (track->cvLinks[n].identity == linkId) return removeCvLink(owner, int(n));
     return false;
 }
 
@@ -324,8 +366,11 @@ int32_t AutomationOps::addNestedCvLink(int32_t trackId, int32_t sourceKind, int3
     const uint64_t tu = tr ? tr->chainBaseUid(tgtChain) : 0;
     const auto* sourceRoot = old->instrument ? old->instrument->asRack() : nullptr;
     const auto* targetRoot = tgtTrack->instrument ? tgtTrack->instrument->asRack() : nullptr;
-    const uint64_t so = isNestedRack(srcDev) && srcChain >= 0 && sourceRoot ? sourceRoot->chainBaseUid(kNestedRackBase - srcDev) : 0;
-    const uint64_t to = isNestedRack(targetDevice) && tgtChain >= 0 && targetRoot ? targetRoot->chainBaseUid(kNestedRackBase - targetDevice) : 0;
+    const uint64_t so =
+        isNestedRack(srcDev) && srcChain >= 0 && sourceRoot ? sourceRoot->chainBaseUid(kNestedRackBase - srcDev) : 0;
+    const uint64_t to = isNestedRack(targetDevice) && tgtChain >= 0 && targetRoot
+                            ? targetRoot->chainBaseUid(kNestedRackBase - targetDevice)
+                            : 0;
     if ((srcChain >= 0 && !su) || (tgtChain >= 0 && !tu)) return -1;
     if (sourceKind == static_cast<int32_t>(CvSourceKind::Param) && !su &&
         (srcDev < 0 || srcDev >= static_cast<int32_t>(old->devices.size())))
@@ -341,7 +386,8 @@ int32_t AutomationOps::addNestedCvLink(int32_t trackId, int32_t sourceKind, int3
     l.sourceModId = modId;
     l.sourceDevice = srcDev;
     l.sourceParam = srcParam;
-    l.sourceOuterUid = so; l.targetOuterUid = to;
+    l.sourceOuterUid = so;
+    l.targetOuterUid = to;
     l.sourceChainUid = su;
     l.sourceSlot = su ? srcSlot : -1;
     l.targetKind = targetKind;
@@ -351,7 +397,8 @@ int32_t AutomationOps::addNestedCvLink(int32_t trackId, int32_t sourceKind, int3
     l.targetChainUid = tu;
     l.targetSlot = tu ? tgtSlot : -1;
     float mn, mx;
-    l.base.store(targetGet(*tgtTrack, targetKind, targetDevice, targetParam, mn, mx, tu, tgtSlot, to), std::memory_order_relaxed);
+    l.base.store(targetGet(*tgtTrack, targetKind, targetDevice, targetParam, mn, mx, tu, tgtSlot, to),
+        std::memory_order_relaxed);
     auto& links = nt->cvLinks.write();
     links.push_back(l);
     const int32_t idx = static_cast<int32_t>(links.size()) - 1;
@@ -400,7 +447,8 @@ int32_t AutomationOps::addCvLinkFromParamToTarget(int32_t trackId, int32_t srcDe
 void AutomationOps::restoreLinkTarget(int32_t ownerTrack, const CvLink& l) {
     const int32_t tgt = l.targetTrack < 0 ? ownerTrack : l.targetTrack;
     if (auto tt = rt_.findTrackAuthoring(tgt))
-        if (targetValid(*tt, l.targetKind, l.targetDevice, l.targetParam, l.targetChainUid, l.targetSlot, l.targetOuterUid))
+        if (targetValid(
+                *tt, l.targetKind, l.targetDevice, l.targetParam, l.targetChainUid, l.targetSlot, l.targetOuterUid))
             targetSet(*tt, l.targetKind, l.targetDevice, l.targetParam, l.base.load(std::memory_order_relaxed),
                 l.targetChainUid, l.targetSlot, l.targetOuterUid);
 }
@@ -532,9 +580,9 @@ void AutomationOps::routeNestedCvBaseEdit(
         const int32_t owner = op->id();
         for (auto& l : op->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? owner : l.targetTrack;
-            if (tgt == trackId && l.targetChainUid == uid
-                && cvHost(*rt_.findTrackAuthoring(tgt), l.targetDevice, l.targetOuterUid) == rack && l.targetSlot == slot &&
-                l.targetParam == param)
+            if (tgt == trackId && l.targetChainUid == uid &&
+                cvHost(*rt_.findTrackAuthoring(tgt), l.targetDevice, l.targetOuterUid) == rack &&
+                l.targetSlot == slot && l.targetParam == param)
                 l.base.store(value, std::memory_order_relaxed);
         }
     }
@@ -590,7 +638,9 @@ void AutomationOps::remapCvLinksAfterDeviceChange(
             }
         }
         if (!needs) {
-            if (ot->id() == kMasterTrackId) g->masterTrack = ot; else g->tracks.push_back(ot);
+            if (ot->id() == kMasterTrackId) g->masterTrack = ot;
+            else
+                g->tracks.push_back(ot);
             continue;
         }
         auto nt = rt_.cloneTrack(*ot);
@@ -602,8 +652,8 @@ void AutomationOps::remapCvLinksAfterDeviceChange(
             const int32_t tgt = l.targetTrack < 0 ? nt->id() : l.targetTrack;
             // A target inside a rack (specs/044) follows the rack: targetDevice is its address.
             const bool nestedTgt = l.targetChainUid != 0;
-            const bool tgtOnChain = nestedTgt ? (midi ? isMidiHost(l.targetDevice) : l.targetDevice >= 0)
-                                              : l.targetKind == chainKind;
+            const bool tgtOnChain =
+                nestedTgt ? (midi ? isMidiHost(l.targetDevice) : l.targetDevice >= 0) : l.targetKind == chainKind;
             if (!l.targetOuterUid && tgt == track && tgtOnChain) {
                 int32_t idx = nestedTgt && midi ? midiHostIndex(l.targetDevice) : l.targetDevice;
                 if (removedIndex >= 0) {
@@ -616,8 +666,9 @@ void AutomationOps::remapCvLinksAfterDeviceChange(
             }
             // Source index fix-up (param source lives on the owner = edited track; a nested source
             // inside the Instrument Rack has no chain index to follow).
-            if (!l.sourceOuterUid && !drop && !midi && ownerIsEdited && l.sourceKind == static_cast<int32_t>(CvSourceKind::Param)
-                && (l.sourceChainUid == 0 || l.sourceDevice >= 0)) {
+            if (!l.sourceOuterUid && !drop && !midi && ownerIsEdited &&
+                l.sourceKind == static_cast<int32_t>(CvSourceKind::Param) &&
+                (l.sourceChainUid == 0 || l.sourceDevice >= 0)) {
                 if (removedIndex >= 0) {
                     if (l.sourceDevice == removedIndex) drop = true;
                     else if (l.sourceDevice > removedIndex)
@@ -629,7 +680,9 @@ void AutomationOps::remapCvLinksAfterDeviceChange(
         }
         nt->cvLinks.replace(std::move(kept));
         anyChange = true;
-        if (nt->id() == kMasterTrackId) g->masterTrack = nt; else g->tracks.push_back(nt);
+        if (nt->id() == kMasterTrackId) g->masterTrack = nt;
+        else
+            g->tracks.push_back(nt);
     }
     if (anyChange) rt_.publishRaw(std::move(g)); // no extra undo step: part of the device edit
 }

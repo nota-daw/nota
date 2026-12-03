@@ -309,9 +309,10 @@ int32_t RackOps::chainSetSidechain(
 
 int32_t RackOps::chainSetKey(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t src, int32_t part,
     int32_t tapPre, float gainDb, float mix) {
-    Device* d; Instrument* i;
-    if (!rt_.sidechainConsumer(t, host, chain, slot < 0 ? 0 : 1, slot, d, i)
-        || (d && part >= 0 && d->wantsMidiKey())) return -1;
+    Device* d;
+    Instrument* i;
+    if (!rt_.sidechainConsumer(t, host, chain, slot < 0 ? 0 : 1, slot, d, i) || (d && part >= 0 && d->wantsMidiKey()))
+        return -1;
     uint64_t id = 0;
     if (src >= 0 && !rt_.devices().partIdAt(src, part, &id)) return -1;
     return rt_.setSidechainSettings(d, i, {src, id, tapPre, gainDb, mix}, false);
@@ -325,9 +326,10 @@ bool RackOps::chainSidechainPart(int32_t t, int32_t host, int32_t chain, int32_t
 }
 
 int32_t RackOps::chainSetSidechainPart(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t part) {
-    Device* d; Instrument* i;
-    if (!rt_.sidechainConsumer(t, host, chain, slot < 0 ? 0 : 1, slot, d, i)
-        || (d && part >= 0 && d->wantsMidiKey())) return -1;
+    Device* d;
+    Instrument* i;
+    if (!rt_.sidechainConsumer(t, host, chain, slot < 0 ? 0 : 1, slot, d, i) || (d && part >= 0 && d->wantsMidiKey()))
+        return -1;
     auto key = d ? rt_.sidechainSettings(*rt_.authoring_, *d) : rt_.sidechainSettings(*rt_.authoring_, *i);
     if (key.source < 0 || !rt_.devices().partIdAt(key.source, part, &key.part)) return -1;
     return rt_.setSidechainSettings(d, i, key, false);
@@ -343,23 +345,29 @@ void RackOps::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Nest
         auto graph = std::make_shared<Graph>(*rt_.authoring_);
         for (auto& track : graph->allTracks()) {
             bool touches = false;
-            for (const auto& l : track->cvLinks) touches |= (track->id() == trackId && l.sourceOuterUid == outer)
-                || ((l.targetTrack < 0 ? track->id() : l.targetTrack) == trackId && l.targetOuterUid == outer);
+            for (const auto& l : track->cvLinks)
+                touches |= (track->id() == trackId && l.sourceOuterUid == outer) ||
+                           ((l.targetTrack < 0 ? track->id() : l.targetTrack) == trackId && l.targetOuterUid == outer);
             if (!outer || !touches) continue;
             track = rt_.cloneTrack(*track);
             std::erase_if(track->cvLinks.write(), [&](CvLink& l) {
                 if (l.sourceOuterUid == outer && track->id() == trackId) {
                     auto [uid, slot] = map(l.sourceChainUid, l.sourceSlot);
-                    if (!uid) return true; l.sourceChainUid = uid; l.sourceSlot = slot;
+                    if (!uid) return true;
+                    l.sourceChainUid = uid;
+                    l.sourceSlot = slot;
                 }
                 if (l.targetOuterUid == outer && (l.targetTrack < 0 ? track->id() : l.targetTrack) == trackId) {
                     auto [uid, slot] = map(l.targetChainUid, l.targetSlot);
-                    if (!uid) return true; l.targetChainUid = uid; l.targetSlot = slot;
+                    if (!uid) return true;
+                    l.targetChainUid = uid;
+                    l.targetSlot = slot;
                 }
                 return false;
             });
         }
-        rt_.publishRaw(std::move(graph)); return;
+        rt_.publishRaw(std::move(graph));
+        return;
     }
     auto into = [&](uint64_t uid, int32_t dev) { return uid != 0 && dev == host; };
     auto g = std::make_shared<Graph>();
@@ -376,7 +384,9 @@ void RackOps::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Nest
         bool needs = own; // the edited track: its lanes, Arps (also inside racks) and links
         for (auto& l : ot->cvLinks) needs |= cvTouches(l);
         if (!needs) {
-            if (ot->id() == kMasterTrackId) g->masterTrack = ot; else g->tracks.push_back(ot);
+            if (ot->id() == kMasterTrackId) g->masterTrack = ot;
+            else
+                g->tracks.push_back(ot);
             continue;
         }
         auto nt = rt_.cloneTrack(*ot);
@@ -426,11 +436,13 @@ void RackOps::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Nest
             const int32_t tgt = l.targetTrack < 0 ? nt->id() : l.targetTrack;
             if (host == -1 && tgt == trackId && l.targetOuterUid) {
                 const auto [uid, slot] = map(l.targetOuterUid, -1);
-                if (!uid) continue; l.targetOuterUid = uid;
+                if (!uid) continue;
+                l.targetOuterUid = uid;
             }
             if (host == -1 && own && l.sourceOuterUid) {
                 const auto [uid, slot] = map(l.sourceOuterUid, -1);
-                if (!uid) continue; l.sourceOuterUid = uid;
+                if (!uid) continue;
+                l.sourceOuterUid = uid;
             }
             if (tgt == trackId && into(l.targetChainUid, l.targetDevice)) {
                 const auto [u, sl] = map(l.targetChainUid, l.targetSlot);
@@ -448,10 +460,13 @@ void RackOps::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Nest
         }
         nt->cvLinks.replace(std::move(keptLinks));
         any = true;
-        if (nt->id() == kMasterTrackId) g->masterTrack = nt; else g->tracks.push_back(nt);
+        if (nt->id() == kMasterTrackId) g->masterTrack = nt;
+        else
+            g->tracks.push_back(nt);
     }
     if (any) rt_.publishRaw(std::move(g)); // no extra undo step: part of the rack edit
-    else rt_.devices().recomputeRouting(); // source parts / keyed children may have disappeared
+    else
+        rt_.devices().recomputeRouting(); // source parts / keyed children may have disappeared
 }
 
 // Device-free self-test for the rack core (kept from Phase 1; now exercises the

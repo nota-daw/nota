@@ -190,8 +190,8 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
             break;
         }
 
-    const int wetLatency = st.hasChildren && pdc_.load(std::memory_order_relaxed)
-        ? rackLatency(st, mode == 1, anySolo) : 0;
+    const int wetLatency =
+        st.hasChildren && pdc_.load(std::memory_order_relaxed) ? rackLatency(st, mode == 1, anySolo) : 0;
 
     // Select-mode selector position: manual, or driven by the input level.
     const float sel = computeChainSelector(input, frames, chainSelect_.load(std::memory_order_relaxed),

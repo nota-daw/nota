@@ -77,8 +77,8 @@ class NOTA_ENGINE_CORE_API Engine::MidiRouting {
     int32_t sidechainKind(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot) const;
     int32_t setSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot, int32_t source,
         int32_t part, int32_t pre, float gain, float mix);
-    bool sidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
-        engine::SidechainInfo& out) const;
+    bool sidechain(
+        int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot, engine::SidechainInfo& out) const;
 
     // CV routes
     int32_t setCv(int32_t owner, uint64_t id, const engine::CvRouteSpec& route);
@@ -88,8 +88,8 @@ class NOTA_ENGINE_CORE_API Engine::MidiRouting {
 
     // External MIDI and output roles
     int32_t addExternalMidiTrack();
-    bool setExternalMidi(int32_t trackId, const std::string& uid, int32_t channel, const std::string& name,
-        const std::string& roleId);
+    bool setExternalMidi(
+        int32_t trackId, const std::string& uid, int32_t channel, const std::string& name, const std::string& roleId);
     bool externalMidi(int32_t trackId, engine::ExternalMidiInfo& out) const;
     int32_t externalMidiStatus(int32_t trackId) const;
     uint32_t externalMidiDropped(int32_t trackId) const;
@@ -103,8 +103,8 @@ class NOTA_ENGINE_CORE_API Engine::MidiRouting {
     std::vector<engine::MidiOutputRow> outputRows() const;
     int32_t addTestPort(const std::string& name); // and every listed input picks it up
     bool removeTestPort(const std::string& name);
-    int32_t readTestOutput(const std::string& name, uint8_t* bytes, int32_t bytesCap, uint64_t* dueNs, int32_t* lens,
-        int32_t maxMsgs);
+    int32_t readTestOutput(
+        const std::string& name, uint8_t* bytes, int32_t bytesCap, uint64_t* dueNs, int32_t* lens, int32_t maxMsgs);
 
   private:
     std::weak_ptr<Engine::Impl> impl_;

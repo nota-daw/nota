@@ -36,7 +36,11 @@ class RenderRoutingPlan {
     static constexpr int32_t kMaxGroups = 16;
     // At most one segment per sample. Prepared on the authoring thread.
     struct MasterTimeline {
-        struct Segment { int32_t off; double samples; bool rolling, jump; };
+        struct Segment {
+            int32_t off;
+            double samples;
+            bool rolling, jump;
+        };
         std::vector<Segment> segments;
         std::vector<float> cv, audioKeys;
         std::vector<MasterMidiSlice> midi;
@@ -136,7 +140,8 @@ class RenderRoutingPlan {
         CompiledParamEndpoint target;
     };
 
-    static std::shared_ptr<const RenderRoutingPlan> build(const Graph& graph, const RenderRoutingPlan* previous, size_t maxFrames);
+    static std::shared_ptr<const RenderRoutingPlan> build(
+        const Graph& graph, const RenderRoutingPlan* previous, size_t maxFrames);
 
     int32_t trackCount() const noexcept { return trackCount_; }
     int32_t returnCount() const noexcept { return returnCount_; }

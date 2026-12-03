@@ -62,7 +62,11 @@ Ref cvTargetRef(const CvLink& l) {
     return {l.targetKind == static_cast<int32_t>(CvTargetKind::MidiFx) ? 1 : 0, l.targetDevice};
 }
 void setCvTargetRef(CvLink& l, const Ref& r) {
-    if (l.targetOuterUid) { l.targetOuterUid = r.uid; if (!r.uid) l.targetDevice = -1; return; }
+    if (l.targetOuterUid) {
+        l.targetOuterUid = r.uid;
+        if (!r.uid) l.targetDevice = -1;
+        return;
+    }
     l.targetChainUid = r.uid;
     l.targetSlot = r.uid ? r.slot : -1;
     l.targetDevice = r.uid ? hostOf(r) : r.idx;
@@ -73,7 +77,11 @@ Ref cvSourceRef(const CvLink& l) {
     return l.sourceChainUid ? hostRef(l.sourceDevice, l.sourceChainUid, l.sourceSlot) : Ref{0, l.sourceDevice};
 }
 void setCvSourceRef(CvLink& l, const Ref& r) {
-    if (l.sourceOuterUid) { l.sourceOuterUid = r.uid; if (!r.uid) l.sourceDevice = -1; return; }
+    if (l.sourceOuterUid) {
+        l.sourceOuterUid = r.uid;
+        if (!r.uid) l.sourceDevice = -1;
+        return;
+    }
     l.sourceChainUid = r.uid;
     l.sourceSlot = r.uid ? r.slot : -1;
     l.sourceDevice = r.uid ? hostOf(r) : r.idx;
@@ -237,18 +245,24 @@ void RackOps::publishWithRefMap(
     g->tracks.reserve(rt_.authoring_->tracks.size());
     for (auto& t : rt_.authoring_->allTracks()) {
         if (t->id() == trackId) {
-            if (nt->id() == kMasterTrackId) g->masterTrack = nt; else g->tracks.push_back(nt);
+            if (nt->id() == kMasterTrackId) g->masterTrack = nt;
+            else
+                g->tracks.push_back(nt);
             continue;
         }
         bool targets = false;
         for (auto& l : t->cvLinks) targets |= l.targetTrack == trackId;
         if (!targets) {
-            if (t->id() == kMasterTrackId) g->masterTrack = t; else g->tracks.push_back(t);
+            if (t->id() == kMasterTrackId) g->masterTrack = t;
+            else
+                g->tracks.push_back(t);
             continue;
         }
         auto ot = rt_.cloneTrack(*t);
         rewriteLinks(*ot, false);
-        if (ot->id() == kMasterTrackId) g->masterTrack = ot; else g->tracks.push_back(ot);
+        if (ot->id() == kMasterTrackId) g->masterTrack = ot;
+        else
+            g->tracks.push_back(ot);
     }
     rt_.publish(std::move(g));
 }

@@ -17,7 +17,7 @@
 namespace nota::detail {
 
 class MidiFanIn {
-public:
+  public:
     static constexpr int kSources = 256;
     struct PitchExpression {
         uint32_t noteOrder = 0;
@@ -33,7 +33,10 @@ public:
         std::array<float, kCtlCount> controls{};
         std::array<uint64_t, kCtlCount> stamps{};
     };
-    struct Sources { std::array<Owner, kSources> owners; MidiNoteBook heldCapture; };
+    struct Sources {
+        std::array<Owner, kSources> owners;
+        MidiNoteBook heldCapture;
+    };
 
     // One-time lazy publication, independent of graph versions. Never replace
     // or free this allocation while the owning LiveHeld can be rendered.
@@ -44,7 +47,9 @@ public:
     }
     Sources* sources() { return sources_.load(std::memory_order_acquire); }
     bool hasSources() {
-        if (auto* s = sources()) for (auto& o : s->owners) if (o.track >= 0) return true;
+        if (auto* s = sources())
+            for (auto& o : s->owners)
+                if (o.track >= 0) return true;
         return false;
     }
     float effectiveControl(int ctl) const { return effective_[ctl]; }
@@ -55,14 +60,24 @@ public:
     // authoring publication pointer intact; only audio-owned state is reset.
     void clear() {
         local = {};
-        if (auto* s = sources()) for (auto& owner : s->owners) if (owner.track >= 0) owner = {};
-        totals_.fill(0); voices_.fill(0); pendingOff_.fill(0);
-        effective_.fill(0); pendingControl_.fill(false); pending_ = false; serial_ = 0; enabled_ = false;
-        expressionOwner_.fill(nullptr); pendingExpression_.fill(0); pendingPitches_.fill(0); noteOrder_ = 0;
+        if (auto* s = sources())
+            for (auto& owner : s->owners)
+                if (owner.track >= 0) owner = {};
+        totals_.fill(0);
+        voices_.fill(0);
+        pendingOff_.fill(0);
+        effective_.fill(0);
+        pendingControl_.fill(false);
+        pending_ = false;
+        serial_ = 0;
+        enabled_ = false;
+        expressionOwner_.fill(nullptr);
+        pendingExpression_.fill(0);
+        pendingPitches_.fill(0);
+        noteOrder_ = 0;
     }
 
-    template <class Note, class Control>
-    void drain(Note&& note, Control&& control) {
+    template <class Note, class Control> void drain(Note&& note, Control&& control) {
         if (!pending_) return; // the usual block: nothing was held back by a full buffer
         bool left = false;
         for (int p = 0; p < 128; ++p) {
@@ -79,8 +94,7 @@ public:
         pending_ = left;
     }
 
-    template <class Emit>
-    void note(Owner& owner, int pitch, bool on, float velocity, Emit&& emit) {
+    template <class Emit> void note(Owner& owner, int pitch, bool on, float velocity, Emit&& emit) {
         if (pitch < 0 || pitch >= 128) return;
         auto& own = owner.notes[pitch];
         const bool merged = enabled_;
@@ -98,21 +112,21 @@ public:
             owner.expression[pitch].noteOrder = ++noteOrder_;
             chooseExpressionOwner(pitch, &owner);
             ++voices_[pitch];
-            ++own; ++totals_[pitch];
+            ++own;
+            ++totals_[pitch];
         } else {
             if (!own) {
                 if (!merged) emit(pitch, false, velocity); // preserve ordinary track semantics
                 return;
             }
-            --own; --totals_[pitch];
-            if (!own && expressionOwner_[pitch] == &owner)
-                chooseExpressionOwner(pitch, mostRecentOwner(pitch));
+            --own;
+            --totals_[pitch];
+            if (!own && expressionOwner_[pitch] == &owner) chooseExpressionOwner(pitch, mostRecentOwner(pitch));
             if (!merged || totals_[pitch] == 0) releaseVoices(pitch, velocity, !merged && totals_[pitch] > 0, emit);
         }
     }
 
-    template <class Emit>
-    void express(Owner& owner, int pitch, int dim, float value, Emit&& emit) {
+    template <class Emit> void express(Owner& owner, int pitch, int dim, float value, Emit&& emit) {
         if (pitch < 0 || pitch >= 128 || dim < 0 || dim >= kExprDims) {
             emit(pitch, dim, value);
             return;
@@ -123,16 +137,17 @@ public:
             state.mask |= uint8_t{1} << dim;
         }
         if (!enabled_ || (owner.notes[pitch] && expressionOwner_[pitch] == &owner)) {
-            if (!emit(pitch, dim, value) && owner.notes[pitch])
-                markExpression(pitch, uint8_t{1} << dim);
+            if (!emit(pitch, dim, value) && owner.notes[pitch]) markExpression(pitch, uint8_t{1} << dim);
         }
     }
 
-    template <class Emit>
-    void flushExpression(int pitch, Emit&& emit) {
+    template <class Emit> void flushExpression(int pitch, Emit&& emit) {
         if (pitch < 0 || pitch >= 128 || !pendingExpression_[pitch]) return;
         auto* owner = expressionOwner_[pitch];
-        if (!owner) { clearExpression(pitch); return; }
+        if (!owner) {
+            clearExpression(pitch);
+            return;
+        }
         const auto& state = owner->expression[pitch];
         for (int dim = 0; dim < kExprDims; ++dim) {
             const uint8_t bit = uint8_t{1} << dim;
@@ -143,15 +158,13 @@ public:
         if (!pendingExpression_[pitch]) clearExpression(pitch);
     }
 
-    template <class Emit>
-    void flushExpressions(Emit&& emit) {
+    template <class Emit> void flushExpressions(Emit&& emit) {
         for (size_t word = 0; word < pendingPitches_.size(); ++word)
             for (uint64_t bits = pendingPitches_[word]; bits; bits &= bits - 1)
                 flushExpression(static_cast<int>(word * 64 + std::countr_zero(bits)), emit);
     }
 
-    template <class Emit>
-    void control(Owner& owner, int ctl, float value, Emit&& emit) {
+    template <class Emit> void control(Owner& owner, int ctl, float value, Emit&& emit) {
         if (ctl < 0 || ctl >= kCtlCount) return;
         owner.controls[ctl] = value;
         owner.stamps[ctl] = ++serial_;
@@ -164,39 +177,48 @@ public:
         }
     }
 
-    template <class Note, class Control>
-    void remove(Owner& owner, Note&& note, Control&& control) {
-        for (int p = 0; p < 128; ++p) if (owner.notes[p]) {
-            totals_[p] -= owner.notes[p]; owner.notes[p] = 0;
-            if (expressionOwner_[p] == &owner) chooseExpressionOwner(p, mostRecentOwner(p));
-            if (totals_[p] == 0) releaseVoices(p, 0, false, note);
-        }
+    template <class Note, class Control> void remove(Owner& owner, Note&& note, Control&& control) {
+        for (int p = 0; p < 128; ++p)
+            if (owner.notes[p]) {
+                totals_[p] -= owner.notes[p];
+                owner.notes[p] = 0;
+                if (expressionOwner_[p] == &owner) chooseExpressionOwner(p, mostRecentOwner(p));
+                if (totals_[p] == 0) releaseVoices(p, 0, false, note);
+            }
         auto oldStamps = owner.stamps;
         owner = {};
-        for (int c = 0; c < kCtlCount; ++c) if (oldStamps[c]) {
-            float next = 0;
-            uint64_t stamp = 0;
-            auto inspect = [&](const Owner& o) {
-                if (o.stamps[c] > stamp) { stamp = o.stamps[c]; next = o.controls[c]; }
-            };
-            inspect(local);
-            if (auto* s = sources()) for (const auto& o : s->owners) if (o.track >= 0) inspect(o);
-            if (c == kCtlSustain && enabled_) next = pedalDown() ? 1.0f : 0.0f;
-            if (next != effective_[c]) {
-                effective_[c] = next; pendingControl_[c] = !control(c, next);
-                pending_ = pending_ || pendingControl_[c];
+        for (int c = 0; c < kCtlCount; ++c)
+            if (oldStamps[c]) {
+                float next = 0;
+                uint64_t stamp = 0;
+                auto inspect = [&](const Owner& o) {
+                    if (o.stamps[c] > stamp) {
+                        stamp = o.stamps[c];
+                        next = o.controls[c];
+                    }
+                };
+                inspect(local);
+                if (auto* s = sources())
+                    for (const auto& o : s->owners)
+                        if (o.track >= 0) inspect(o);
+                if (c == kCtlSustain && enabled_) next = pedalDown() ? 1.0f : 0.0f;
+                if (next != effective_[c]) {
+                    effective_[c] = next;
+                    pendingControl_[c] = !control(c, next);
+                    pending_ = pending_ || pendingControl_[c];
+                }
             }
-        }
     }
 
-private:
+  private:
     Owner* mostRecentOwner(int pitch) {
         if (!totals_[pitch]) return nullptr;
         auto* winner = local.notes[pitch] ? &local : nullptr;
-        if (auto* storage = sources()) for (auto& candidate : storage->owners)
-            if (candidate.notes[pitch] &&
-                (!winner || candidate.expression[pitch].noteOrder > winner->expression[pitch].noteOrder))
-                winner = &candidate;
+        if (auto* storage = sources())
+            for (auto& candidate : storage->owners)
+                if (candidate.notes[pitch] &&
+                    (!winner || candidate.expression[pitch].noteOrder > winner->expression[pitch].noteOrder))
+                    winner = &candidate;
         return winner;
     }
 
@@ -216,23 +238,30 @@ private:
     void chooseExpressionOwner(int pitch, Owner* next) {
         const auto* previous = expressionOwner_[pitch];
         expressionOwner_[pitch] = next;
-        if (!next) { clearExpression(pitch); return; }
+        if (!next) {
+            clearExpression(pitch);
+            return;
+        }
         if (enabled_ || (previous && previous != &local))
             markExpression(pitch, next->expression[pitch].mask | (previous ? previous->expression[pitch].mask : 0));
     }
 
     bool pedalDown() {
         if (local.stamps[kCtlSustain] && local.controls[kCtlSustain] >= 0.5f) return true;
-        if (auto* s = sources()) for (const auto& o : s->owners)
-            if (o.track >= 0 && o.stamps[kCtlSustain] && o.controls[kCtlSustain] >= 0.5f) return true;
+        if (auto* s = sources())
+            for (const auto& o : s->owners)
+                if (o.track >= 0 && o.stamps[kCtlSustain] && o.controls[kCtlSustain] >= 0.5f) return true;
         return false;
     }
-    template <class Emit>
-    void releaseVoices(int p, float velocity, bool one, Emit&& emit) {
+    template <class Emit> void releaseVoices(int p, float velocity, bool one, Emit&& emit) {
         uint32_t count = one ? std::min(voices_[p], 1u) : voices_[p];
         voices_[p] -= count;
         while (count) {
-            if (!emit(p, false, velocity)) { pendingOff_[p] += count; pending_ = true; break; }
+            if (!emit(p, false, velocity)) {
+                pendingOff_[p] += count;
+                pending_ = true;
+                break;
+            }
             --count;
         }
     }

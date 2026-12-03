@@ -217,8 +217,8 @@ bool HybridBufferController::isTrackAnticipativeEligible(
     if (t.id() == capTrackId || t.id() == recSrc) return false;
     if (t.sessionPlayer && t.sessionPlayer->playing.load(std::memory_order_relaxed) >= 0) return false;
     if (t.midiSourceCount() > 0 || (t.liveHeld && t.liveHeld->fanIn.hasSources())) return false;
-    if (t.liveHeld && ((t.liveHeld->bits[0] | t.liveHeld->bits[1]) != 0 ||
-                          t.liveHeld->fanIn.hasSources() || t.liveHeld->release))
+    if (t.liveHeld &&
+        ((t.liveHeld->bits[0] | t.liveHeld->bits[1]) != 0 || t.liveHeld->fanIn.hasSources() || t.liveHeld->release))
         return false;
     if (keyNeeds != 0 || feedsKey) return false;
     if (t.pdc && !t.pdc->isIdle()) return false;
@@ -309,7 +309,8 @@ bool HybridBufferController::beginRtBlock(const Graph* g, double blockStart, int
         const Track* t = g->tracks[i].get();
         if (!t || sl.trackId != t->id()) continue;
         // Guard against marking live tracks early before classifyLeaves runs.
-        if (t->armed() || t->monitor() || t->midiSourceCount() > 0 || (t->liveHeld && t->liveHeld->fanIn.hasSources()) ||
+        if (t->armed() || t->monitor() || t->midiSourceCount() > 0 ||
+            (t->liveHeld && t->liveHeld->fanIn.hasSources()) ||
             (t->sessionPlayer && t->sessionPlayer->playing.load(std::memory_order_relaxed) >= 0))
             continue;
         // Mark early if Worker currently owns this track cleanly for `curEpoch` covering [segStart, segEnd)
@@ -329,8 +330,8 @@ bool HybridBufferController::isRtBlockWorkerServed(size_t li, int32_t trackId) c
     const TrackSlot& sl = *slots_[li];
     // A reclaimed worker can still be finishing its current chunk. Do not step
     // the same MIDI processors on RT until it has released their shared state.
-    return sl.trackId == trackId && (sl.blockServed.load(std::memory_order_acquire)
-        || sl.workerBusy.load(std::memory_order_acquire));
+    return sl.trackId == trackId &&
+           (sl.blockServed.load(std::memory_order_acquire) || sl.workerBusy.load(std::memory_order_acquire));
 }
 
 bool HybridBufferController::tryConsumePreRendered(
@@ -368,7 +369,8 @@ bool HybridBufferController::tryConsumePreRendered(
     for (int32_t i = 0; i < frames; ++i) {
         const size_t idx = static_cast<size_t>((segStart + i) & kMask) * 2;
         dstPost[static_cast<size_t>(i) * 2] = std::atomic_ref<float>(sl.ringBuf[idx]).load(std::memory_order_relaxed);
-        dstPost[static_cast<size_t>(i) * 2 + 1] = std::atomic_ref<float>(sl.ringBuf[idx + 1]).load(std::memory_order_relaxed);
+        dstPost[static_cast<size_t>(i) * 2 + 1] =
+            std::atomic_ref<float>(sl.ringBuf[idx + 1]).load(std::memory_order_relaxed);
     }
     std::atomic_thread_fence(std::memory_order_acquire);
     if (epoch_.load(std::memory_order_acquire) != curEpoch || sl.epoch.load(std::memory_order_acquire) != curEpoch ||
@@ -423,7 +425,8 @@ bool HybridBufferController::writeRingChunk(
     for (int32_t i = 0; i < frames; ++i) {
         const size_t idx = static_cast<size_t>((chunkStart + i) & kMask) * 2;
         std::atomic_ref<float>(sl.ringBuf[idx]).store(src[static_cast<size_t>(i) * 2], std::memory_order_relaxed);
-        std::atomic_ref<float>(sl.ringBuf[idx + 1]).store(src[static_cast<size_t>(i) * 2 + 1], std::memory_order_relaxed);
+        std::atomic_ref<float>(sl.ringBuf[idx + 1])
+            .store(src[static_cast<size_t>(i) * 2 + 1], std::memory_order_relaxed);
     }
     sl.epoch.store(epoch, std::memory_order_relaxed);
     sl.writeEndSample.store(newEnd, std::memory_order_release);

@@ -441,7 +441,8 @@ int32_t Color::scopeRead(float* out, int32_t max) const {
                          ? spectrumView_[static_cast<size_t>(i)].load(std::memory_order_relaxed)
                          : tunedView_[static_cast<size_t>(i - kSpectrumBins)].load(std::memory_order_relaxed);
     if (max > 2 + 2 * kSpectrumBins) {
-        out[2 + 2 * kSpectrumBins] = renderedSidechainSource() >= 0 ? float(midiMaskView_.load(std::memory_order_relaxed)) : 0.f;
+        out[2 + 2 * kSpectrumBins] =
+            renderedSidechainSource() >= 0 ? float(midiMaskView_.load(std::memory_order_relaxed)) : 0.f;
         return 3 + 2 * kSpectrumBins;
     }
     return 2 + count;

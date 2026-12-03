@@ -79,15 +79,15 @@ class MidiOutService {
         // Note Ons still open per channel and pitch: two routed sources can each send one, and a
         // synth may keep a voice for each, so a release sends that many Note Offs (specs/115).
         std::array<std::array<uint8_t, 128>, 16> ons{};
-        std::array<uint8_t, 16> pedals{};                 // bit 0 CC64, 1 CC66, 2 CC67 down
-        uint16_t usedChannels = 0;                        // every channel sent on since the last reset
+        std::array<uint8_t, 16> pedals{}; // bit 0 CC64, 1 CC66, 2 CC67 down
+        uint16_t usedChannels = 0;        // every channel sent on since the last reset
         bool any() const;
         void clear();
     };
     struct Entry {
         int32_t trackId = -1;
         std::shared_ptr<ExternalMidi> inst;
-        std::string uid;      // the output this instance was made for
+        std::string uid; // the output this instance was made for
         bool inGraph = true;
         int64_t leftAtMs = 0; // when it left the graph
         bool available = false;
@@ -113,7 +113,7 @@ class MidiOutService {
     void release(Entry& e);
     bool releaseBook(const std::string& uid, Book& b); // false: a send failed, the rest is still booked
     void retire(Entry& e);                             // the entry is going: an unsent book becomes an orphan
-    bool sendMpeConfig(Entry& e); // false: a send failed, the setup stays pending
+    bool sendMpeConfig(Entry& e);                      // false: a send failed, the setup stays pending
     void reconnect(const std::vector<Entry*>& back);
     void checkPresence(bool force);
     bool sendRaw(const std::string& uid, const uint8_t* data, int32_t len, uint64_t dueNs);

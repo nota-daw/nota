@@ -71,6 +71,7 @@ struct RtMidiLane {
     int8_t ownerSrc[128][kOwners] = {}, ownerCh[128][kOwners] = {};
     uint8_t ownerN[128] = {};
     MidiInputFilter ownersFilter{}; // the lane filter the owners were last checked against
+    uint32_t sourceLayoutGen = 0;   // the MIDI input index layout the owners were recorded under
     MidiNoteBook routedNotes;
     bool routedInput = false, routedLive = false;
     double routedEnd = 0;

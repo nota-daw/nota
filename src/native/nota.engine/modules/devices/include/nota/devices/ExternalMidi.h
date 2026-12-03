@@ -41,8 +41,8 @@ struct MidiRenderClock {
 // One message (or a flush) on its way to the MIDI out thread.
 struct OutMidiEv {
     uint64_t dueNs = 0;
-    uint8_t len = 0;       // 1..3 bytes; 0 = a flush: release what this route holds now
-    uint8_t realtime = 0;  // dueNs is wall time (wait for it) rather than counted frames
+    uint8_t len = 0;      // 1..3 bytes; 0 = a flush: release what this route holds now
+    uint8_t realtime = 0; // dueNs is wall time (wait for it) rather than counted frames
     uint8_t b[3] = {0, 0, 0};
 };
 
@@ -59,7 +59,8 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     static constexpr std::array<std::array<uint8_t, 3>, 5> kMpeConfig{
         {{0xB0, 101, 0}, {0xB0, 100, 6}, {0xB0, 6, 15}, {0xB0, 101, 127}, {0xB0, 100, 127}}};
 
-    explicit ExternalMidi(std::string outputUid = {}, int32_t channel = 1, std::string outputName = {}, std::string roleId = {});
+    explicit ExternalMidi(
+        std::string outputUid = {}, int32_t channel = 1, std::string outputName = {}, std::string roleId = {});
     ~ExternalMidi() override { sLive.fetch_sub(1, std::memory_order_relaxed); }
 
     // Instances alive anywhere (graph, undo history, the MIDI out thread): while there are none, a
@@ -69,7 +70,7 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     int32_t kind() const override { return kKind; }
     const char* displayName() const override { return "External MIDI"; }
     bool takesTimedEvents() const override { return true; }
-    bool handlesSustain() const override { return true; }    // the synth gets CC64 itself
+    bool handlesSustain() const override { return true; }     // the synth gets CC64 itself
     bool takesArticulations() const override { return true; } // keyswitches, programs: it's a real synth
     bool supportsMpe() const override { return true; }
     bool supportsAheadRender() const override { return false; } // stamped with the device block's clock
@@ -92,7 +93,7 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     const std::string& outputUid() const { return uid_; }
     const std::string& outputName() const { return name_; } // as saved: shown while the output is missing
     const std::string& roleId() const { return role_; }     // the project output role it follows, "" = a port (US4)
-    int32_t channel() const { return channel_; } // 1..16, or kKeepChannels
+    int32_t channel() const { return channel_; }            // 1..16, or kKeepChannels
 
     // Engine wiring (message thread, before the instance is published).
     void attachClock(const MidiRenderClock* clock) { clock_.store(clock, std::memory_order_release); }

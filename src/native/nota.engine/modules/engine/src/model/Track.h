@@ -370,16 +370,14 @@ class Track {
             state.dimensions |= uint8_t{1} << dim;
             state.values[dim] = value;
         }
-        void forgetOutputExpression(int pitch) {
-            expressivePitches[pitch / 64] &= ~(uint64_t{1} << (pitch % 64));
-        }
+        void forgetOutputExpression(int pitch) { expressivePitches[pitch / 64] &= ~(uint64_t{1} << (pitch % 64)); }
         uint64_t bits[2] = {0, 0};
         // Where each held note came from (its off must too): up to four inputs per pitch (two
         // keyboards on one key sound one note, ended by the last to let go — specs/115).
         static constexpr int kOwners = 4;
         int8_t ownerSrc[128][kOwners] = {}, ownerCh[128][kOwners] = {};
         uint8_t ownerN[128] = {};
-        uint32_t inputGen = 0; // the track's input generation the owners were last checked against
+        uint32_t inputGen = 0;        // the track's input generation the owners were last checked against
         uint32_t sourceLayoutGen = 0; // the MIDI input index layout the owners were recorded under
         // Who holds this track's pedals down (sustain CC64, sostenuto CC66, soft CC67): per pedal
         // and input (0 = no device, 1 + s = MIDI source s) a bit per channel, kept apart from held
@@ -404,8 +402,7 @@ class Track {
             return false;
         }
         // The pedals an input change let go, once each: emit(controller) per pedal, then cleared.
-        template <class Emit>
-        void takePedalReleases(Emit&& emit) {
+        template <class Emit> void takePedalReleases(Emit&& emit) {
             for (int pedal = 0; pedal < 3; ++pedal)
                 if ((pedalRelease >> pedal) & 1u) emit(kPedalControllers[static_cast<size_t>(pedal)]);
             pedalRelease = 0;
@@ -425,7 +422,10 @@ class Track {
             pendingOutputReset = true;
             applyMidiOutputReset();
         }
-        void deferMidiOutputReset() { ++outputEpoch; pendingOutputReset = true; }
+        void deferMidiOutputReset() {
+            ++outputEpoch;
+            pendingOutputReset = true;
+        }
         void applyMidiOutputReset() {
             if (!pendingOutputReset) return;
             pendingOutputReset = false;
@@ -547,7 +547,7 @@ class Track {
     bool hasMidiSource(int32_t source) const {
         if (source < 0) return false;
         return midiSources_.empty() ? midiFromTrackId() == source
-            : std::find(midiSources_.begin(), midiSources_.end(), source) != midiSources_.end();
+                                    : std::find(midiSources_.begin(), midiSources_.end(), source) != midiSources_.end();
     }
     void setMidiSources(const std::vector<int32_t>& sources) {
         midiSources_ = sources;
@@ -664,8 +664,8 @@ class Track {
                             // and clip edits; group tracks only, never read by the audio thread
 
     // Stable across snapshots (voice/DSP state must survive structural edits).
-    std::shared_ptr<Instrument> instrument;               // instrument tracks
-    uint64_t midiPipelineRevision = 0; // immutable published chain order/identity, compared by the MIDI prepass
+    std::shared_ptr<Instrument> instrument; // instrument tracks
+    uint64_t midiPipelineRevision = 0;      // immutable published chain order/identity, compared by the MIDI prepass
     std::vector<std::shared_ptr<MidiDevice>> midiEffects; // MIDI FX chain, before the instrument
     std::vector<std::shared_ptr<Device>> devices;         // insert effect chain (M3)
 
@@ -716,8 +716,8 @@ class Track {
     int32_t returnIndex_ = -1;                                          // >=0 for return tracks
     int32_t groupId_ = -1;                                              // parent Group track id, or -1 (top-level)
     int32_t mainOutput_ = kMainLegacy;
-    std::atomic<int32_t> recordInputSource_{0};                         // 0 hardware, -1 master, >0 source track id
-    std::atomic<int32_t> inputFirst_{0};                                // hardware input (#340, specs/086)
+    std::atomic<int32_t> recordInputSource_{0}; // 0 hardware, -1 master, >0 source track id
+    std::atomic<int32_t> inputFirst_{0};        // hardware input (#340, specs/086)
     std::atomic<int32_t> inputWidth_{2};
     std::atomic<bool> monitor_{false};      // live input monitoring (audio tracks)
     std::atomic<double> midiOffsetMs_{0.0}; // track MIDI playback offset (ms)

@@ -44,8 +44,8 @@ struct RecordedNote {
     double lengthBeats;
     float velocity;
     int32_t pass = 0;
-    uint32_t epoch = 0; // take attempt it belongs to (specs/078): stamped by the audio thread
-    int32_t lane = 0;   // the MIDI take lane (track) it records into (specs/086)
+    uint32_t epoch = 0;       // take attempt it belongs to (specs/078): stamped by the audio thread
+    int32_t lane = 0;         // the MIDI take lane (track) it records into (specs/086)
     uint64_t routedToken = 0; // simultaneous routed notes may share the pitch and onset
 };
 using RecordedQueue = SpscRingBuffer<RecordedNote, 1024>;

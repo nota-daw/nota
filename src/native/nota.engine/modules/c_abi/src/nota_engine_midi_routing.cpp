@@ -88,8 +88,8 @@ uint16_t nota_track_midi_input_all_channels(const NotaEngine* e, int32_t trackId
     nota::engine::MidiInputListInfo list;
     return e && ceng(e).midiRouting().midiInputs(trackId, list) ? list.allChannels : 0;
 }
-int32_t nota_track_midi_input_at(const NotaEngine* e, int32_t trackId, int32_t index, int32_t field, char* out,
-    int32_t cap, uint16_t* mask) {
+int32_t nota_track_midi_input_at(
+    const NotaEngine* e, int32_t trackId, int32_t index, int32_t field, char* out, int32_t cap, uint16_t* mask) {
     nota::engine::MidiInputListInfo list;
     if (!e || !ceng(e).midiRouting().midiInputs(trackId, list) || list.all || index < 0 ||
         index >= static_cast<int32_t>(list.routes.size()))
@@ -158,8 +158,7 @@ int32_t nota_routing_set_cv(NotaEngine* e, int32_t owner, uint64_t id, const Not
     if (!e || !route) return -1;
     const nota::engine::CvRouteSpec spec{route->source_kind, route->source_mod, route->source_device,
         route->source_chain, route->source_slot, route->source_param, route->target_kind, route->target_track,
-        route->target_device, route->target_chain, route->target_slot, route->target_param, route->depth,
-        route->mode};
+        route->target_device, route->target_chain, route->target_slot, route->target_param, route->depth, route->mode};
     return eng(e).midiRouting().setCv(owner, id, spec);
 }
 uint64_t nota_routing_cv_id(const NotaEngine* e, int32_t owner, int32_t index) {
@@ -199,8 +198,8 @@ int32_t nota_external_midi_status(const NotaEngine* e, int32_t trackId) {
 uint32_t nota_external_midi_dropped(const NotaEngine* e, int32_t trackId) {
     return e ? ceng(e).midiRouting().externalMidiDropped(trackId) : 0;
 }
-NotaResult nota_midi_roles_set(NotaEngine* e, const char* const* ids, const char* const* names,
-    const char* const* uids, const char* const* outNames, int32_t count) {
+NotaResult nota_midi_roles_set(NotaEngine* e, const char* const* ids, const char* const* names, const char* const* uids,
+    const char* const* outNames, int32_t count) {
     if (!e || count < 0 || (count > 0 && (!ids || !names))) return NOTA_ERR_INVALID_ARG;
     std::vector<nota::engine::MidiOutputRoleSpec> roles;
     roles.reserve(static_cast<size_t>(count));

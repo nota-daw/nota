@@ -115,8 +115,8 @@ class RenderGraphExecutor {
     // Jobs are listed in RenderScratch::parIdx and each LeafWork holds its own timing.
     static void endParallelSegment(EngineRuntime& eng, const ParallelSegment& segment, int64_t phaseNs, int jobs);
     static bool canProcessTrackParallel(const Track& track);
-    static void beginHybridSegment(EngineRuntime& eng, Graph* g, int32_t frames, double blockStart, double spb,
-        double sampleRate, bool playing);
+    static void beginHybridSegment(
+        EngineRuntime& eng, Graph* g, int32_t frames, double blockStart, double spb, double sampleRate, bool playing);
     static void prepareHybridLeaves(EngineRuntime& eng, Graph* g, int32_t frames, double blockStart,
         int32_t captureTrack, int32_t recordSource, bool buffersReady);
 

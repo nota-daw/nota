@@ -659,7 +659,7 @@ std::shared_ptr<Device> DeviceOps::cloneDevice(const Device& src) const {
     }
     d->setBypassed(src.bypassed());
     d->setFolded(src.folded());
-    d->setPresetTag(src.presetTag()); // the preset it was loaded from (specs/048)
+    d->setPresetTag(src.presetTag());         // the preset it was loaded from (specs/048)
     d->setEditorPreview(src.editorPreview()); // shared bytes: the same picture (specs/046)
     rt_.copySidechainSettings(src, *d);
     return d;

@@ -111,8 +111,8 @@ class IoOps {
     // it again by name brings both back on the same source). Read: drain the messages sent to
     // its output, each with the time it was due (ns on the engine's render clock).
     bool removeTestMidiPort(const std::string& name);
-    int32_t readTestMidiOutput(const std::string& name, uint8_t* bytes, int32_t bytesCap, uint64_t* dueNs,
-        int32_t* lens, int32_t maxMsgs);
+    int32_t readTestMidiOutput(
+        const std::string& name, uint8_t* bytes, int32_t bytesCap, uint64_t* dueNs, int32_t* lens, int32_t maxMsgs);
     // Called by whoever delivers to a "test:" output (the MIDI out thread, midiSend): false when
     // there is no such port or it is removed. Any thread but the audio thread.
     bool deliverTestMidi(const std::string& outputUid, const uint8_t* data, int32_t len, uint64_t dueNs);
@@ -173,7 +173,7 @@ class IoOps {
     std::array<MpeInput, MidiInput::kMaxSources> mpeInputs_;
     MidiSurface midiSurface_;
     std::vector<std::unique_ptr<TestMidiPort>> testMidiPorts_; // grows only; guarded by testPortsMx_
-    mutable std::mutex testPortsMx_;                          // message + MIDI out threads, never audio
+    mutable std::mutex testPortsMx_;                           // message + MIDI out threads, never audio
     std::vector<MidiInput::PortInfo> midiPortRows_;
     std::vector<io::midi::MidiDeviceInfo> midiOutputRows_;
 

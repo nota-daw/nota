@@ -46,11 +46,16 @@ int32_t RackOps::duplicateChain(int32_t t, int32_t di, int32_t c) {
             if (r->chainMidiDeviceCount(j) > 0 && j + 1 >= RackInstrument::kMaxMidiChains) return -1;
     }
     auto* fork = forEdit(t, di);
-    const int32_t at = fork ? fork->duplicateChain(c, [&](const RackCore::RackChain& src, RackCore::RackChain& dst) {
-        if (src.instrument && dst.instrument) rt_.copySidechainSettings(*src.instrument, *dst.instrument);
-        for (size_t d = 0, n = std::min(src.devices.size(), dst.devices.size()); d < n; ++d)
-            if (src.devices[d] && dst.devices[d]) rt_.copySidechainSettings(*src.devices[d], *dst.devices[d]);
-    }) : -1;
+    const int32_t at =
+        fork ? fork->duplicateChain(c,
+                   [&](const RackCore::RackChain& src, RackCore::RackChain& dst) {
+                       if (src.instrument && dst.instrument)
+                           rt_.copySidechainSettings(*src.instrument, *dst.instrument);
+                       for (size_t d = 0, n = std::min(src.devices.size(), dst.devices.size()); d < n; ++d)
+                           if (src.devices[d] && dst.devices[d])
+                               rt_.copySidechainSettings(*src.devices[d], *dst.devices[d]);
+                   })
+             : -1;
     if (at < 0) return at;
     // The copy keeps its children's keys and Arp targets: give them their routes.
     rt_.devices().recomputeRouting();

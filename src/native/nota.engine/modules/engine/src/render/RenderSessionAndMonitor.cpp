@@ -136,7 +136,8 @@ int EngineRuntime::computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, dou
 // Renders the playing Session slot's MIDI (looped) through the instrument into
 // `dst` (zeroed here), on its own loop clock. M5-2. With a graph, the slot's MIDI was
 // computed in the pre-pass and merges with its routed sources (specs/115).
-void EngineRuntime::renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double spb, Graph* g, double blockStart) {
+void EngineRuntime::renderSessionSlotRaw(
+    Track& t, float* dst, int32_t frames, double spb, Graph* g, double blockStart) {
     for (int32_t i = 0; i < frames * 2; ++i) dst[i] = 0.0f;
     Instrument* inst = t.instrument.get();
     auto& sp = *t.sessionPlayer;
@@ -341,7 +342,6 @@ void EngineRuntime::advanceMonitorLag(int32_t frames) {
     monitorFadeLen_ = lag < was ? fade : std::min(fade, was);
 }
 
-
 // Append this segment's post-fader taps to the monitoring rings (#563). A slot that now mirrors
 // another source starts from silence rather than the old source's frames.
 void EngineRuntime::publishTrackTapRings(int32_t frames) {
@@ -393,7 +393,7 @@ bool EngineRuntime::renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph
     case LeafPath::Monitor: renderMonitorInput(g, t, dst, frames); return true;
     case LeafPath::SessionInst:
         feedInstrumentKeys(g, t, frames); // a Session clip plays the same instrument: its keys too
-        feedPartTaps(t); // a Session clip plays the same pads: their keys too (specs/050)
+        feedPartTaps(t);                  // a Session clip plays the same pads: their keys too (specs/050)
         renderSessionSlotRaw(t, dst, frames, spb, g, blockStart);
         if (t.instrument) {
             RoutingOutputScope::audio(t.instrument->outputActivity, dst, frames);
@@ -449,7 +449,8 @@ void EngineRuntime::feedPartTaps(const Track& t) {
 const float* EngineRuntime::keyBuffer(int32_t src, uint64_t part, bool pre, int32_t consumerTrack) const {
     const int32_t s = renderRouteSlotFor(src, part);
     if (s >= 0) {
-        if (routeFresh_[static_cast<size_t>(s)] && !(renderSidechainSlots_.previousMask(consumerTrack) & (uint32_t{1} << s)))
+        if (routeFresh_[static_cast<size_t>(s)] &&
+            !(renderSidechainSlots_.previousMask(consumerTrack) & (uint32_t{1} << s)))
             return pre ? routeBusPreNext_[static_cast<size_t>(s)].data() : routeBusNext_[static_cast<size_t>(s)].data();
         return pre ? routeBusPre_[static_cast<size_t>(s)].data() : routeBus_[static_cast<size_t>(s)].data();
     }
@@ -464,10 +465,13 @@ void EngineRuntime::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32
     d.setSidechain(input, frames);
     if (measure && input && !d.wantsMidiKey()) observeAudioKey(d.keyActivity, input, frames);
     const int32_t slot = renderRouteSlotFor(src, key.part);
-    d.setSidechainLate(slot >= 0 && (!routeFresh_[slot] || (renderSidechainSlots_.previousMask(ownTrackId) & (uint32_t{1} << slot))));
+    d.setSidechainLate(
+        slot >= 0 && (!routeFresh_[slot] || (renderSidechainSlots_.previousMask(ownTrackId) & (uint32_t{1} << slot))));
     if (src >= 0 && d.wantsMidiKey()) feedMidiKey(g, d, src, measure);
-    else if (d.wantsOwnMidiKey()) feedMidiKey(g, d, ownTrackId, false);
-    else if (d.wantsMidiKey()) d.setMidiKeyBlock({});
+    else if (d.wantsOwnMidiKey())
+        feedMidiKey(g, d, ownTrackId, false);
+    else if (d.wantsMidiKey())
+        d.setMidiKeyBlock({});
     if (auto* r = d.asRack()) feedRackChildKeys(g, *r, ownTrackId, frames, measure);
 }
 
@@ -498,8 +502,6 @@ void EngineRuntime::feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTr
         if (auto* nested = i.asRack()) feedRackChildKeys(g, *nested, ownTrackId, frames, measure);
     });
 }
-
-
 
 void EngineRuntime::triggerClick(const Graph* graph, bool strong, int clickLen) {
     clickFreq_ = strong ? 1500.0 : 1000.0;

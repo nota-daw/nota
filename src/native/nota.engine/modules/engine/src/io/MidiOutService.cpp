@@ -25,13 +25,16 @@ namespace nota::detail {
 namespace {
 uint64_t steadyNs() {
     return static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count());
 }
-int64_t steadyMs() { return static_cast<int64_t>(steadyNs() / 1000000); }
+int64_t steadyMs() {
+    return static_cast<int64_t>(steadyNs() / 1000000);
+}
 
-constexpr int64_t kGoneGraceMs = 100;      // a render may still be playing a graph the instance was in
-constexpr int64_t kPresenceEveryMs = 250;  // how often a missing device is looked for
-constexpr uint64_t kSendAheadNs = 500000;  // send this close to due (the loop wakes every ~1 ms)
+constexpr int64_t kGoneGraceMs = 100;     // a render may still be playing a graph the instance was in
+constexpr int64_t kPresenceEveryMs = 250; // how often a missing device is looked for
+constexpr uint64_t kSendAheadNs = 500000; // send this close to due (the loop wakes every ~1 ms)
 } // namespace
 
 bool MidiOutService::Book::any() const {
@@ -49,7 +52,9 @@ void MidiOutService::Book::clear() {
 
 MidiOutService::MidiOutService() = default;
 
-MidiOutService::~MidiOutService() { stop(); }
+MidiOutService::~MidiOutService() {
+    stop();
+}
 
 void MidiOutService::setTestHooks(Sender testSend, Present testPresent) {
     std::lock_guard lk(mx_);
@@ -230,15 +235,18 @@ void MidiOutService::deliver(Entry& e, const OutMidiEv& ev) {
     } else if (s == 0x80 || s == 0x90) {
         if (ons > 0) --ons;
         if (ons == 0) bits &= ~bit;
-    }
-    else if (s == 0xB0) {
+    } else if (s == 0xB0) {
         auto pedal = [&](int mask) {
-            if (d2 >= 64) b.pedals[static_cast<size_t>(ch)] = static_cast<uint8_t>(b.pedals[static_cast<size_t>(ch)] | mask);
-            else b.pedals[static_cast<size_t>(ch)] = static_cast<uint8_t>(b.pedals[static_cast<size_t>(ch)] & ~mask);
+            if (d2 >= 64)
+                b.pedals[static_cast<size_t>(ch)] = static_cast<uint8_t>(b.pedals[static_cast<size_t>(ch)] | mask);
+            else
+                b.pedals[static_cast<size_t>(ch)] = static_cast<uint8_t>(b.pedals[static_cast<size_t>(ch)] & ~mask);
         };
         if (d1 == 64) pedal(1);
-        else if (d1 == 66) pedal(2);
-        else if (d1 == 67) pedal(4);
+        else if (d1 == 66)
+            pedal(2);
+        else if (d1 == 67)
+            pedal(4);
         else if (d1 == 120 || d1 == 123) {
             b.notes[static_cast<size_t>(ch)] = {0, 0};
             b.ons[static_cast<size_t>(ch)] = {};
@@ -330,7 +338,8 @@ void MidiOutService::reconnect(const std::vector<Entry*>& back) {
         if (!used.count(it->uid)) outputs_.erase(it->uid); // a stale handle from before the unplug
         used[it->uid] = static_cast<uint16_t>(used[it->uid] | it->book.usedChannels);
         if (releaseBook(it->uid, it->book)) it = orphans_.erase(it);
-        else ++it;
+        else
+            ++it;
     }
     for (const auto& [uid, mask] : used)
         for (int ch = 0; ch < 16; ++ch) {
@@ -368,7 +377,8 @@ void MidiOutService::checkPresence(bool force) {
         if (e.uid.empty()) continue;
         const bool here = present(e.uid);
         if (here && !e.available) back.push_back(&e);
-        else if (!here && e.available) e.available = false; // gone: what it holds stays booked for its return
+        else if (!here && e.available)
+            e.available = false; // gone: what it holds stays booked for its return
         e.inst->status.store(here ? 1 : 2, std::memory_order_relaxed);
     }
     const bool orphanBack =

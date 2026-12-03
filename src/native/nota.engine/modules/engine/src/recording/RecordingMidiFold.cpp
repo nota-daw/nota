@@ -310,8 +310,9 @@ void RecordingOps::collectRecordedExpr() {
     RecordedExpr x;
     while (rt_.recordedExpr_.pop(x)) {
         if (x.epoch != takeEpoch_) continue; // a discarded take's (specs/078)
-        auto& curve = pendingExpr_[{exprKey(x.lane, x.pitch), x.startBeat, x.routedToken}].dim[x.dim]; // per lane (specs/086)
-        if (!curve.empty() && x.beat <= curve.back().beat) curve.back().value = x.value; // same instant
+        auto& curve =
+            pendingExpr_[{exprKey(x.lane, x.pitch), x.startBeat, x.routedToken}].dim[x.dim]; // per lane (specs/086)
+        if (!curve.empty() && x.beat <= curve.back().beat) curve.back().value = x.value;     // same instant
         else
             curve.push_back({x.beat, x.value});
     }

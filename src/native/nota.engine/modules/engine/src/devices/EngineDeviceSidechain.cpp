@@ -144,13 +144,13 @@ void DeviceOps::recomputeRouting() {
 // source on an early device could otherwise push out a later device's. Re-deriving the table
 // (rather than counting free slots) lets a consumer move to another source while the pool is
 // full when it was its old source's only listener.
-template <typename Consumer>
-int32_t DeviceOps::applySidechainKey(Consumer& c, int32_t src, uint64_t part, bool) {
+template <typename Consumer> int32_t DeviceOps::applySidechainKey(Consumer& c, int32_t src, uint64_t part, bool) {
     auto settings = rt_.sidechainSettings(*rt_.authoring_, c);
     settings.source = src;
     settings.part = part;
     if constexpr (std::is_same_v<Consumer, Device>) return rt_.setSidechainSettings(&c, nullptr, settings, false);
-    else return rt_.setSidechainSettings(nullptr, &c, settings, false);
+    else
+        return rt_.setSidechainSettings(nullptr, &c, settings, false);
 }
 
 // Rack children (Engine_Rack.cpp) set their keys through the same check.
@@ -373,8 +373,8 @@ int32_t DeviceOps::trackLatency(const Track& t) const {
     if (t.frozen() && t.frozenBuf && t.frozenRoutingLatency >= 0) {
         const double sr = rt_.transport_.sampleRate();
         const double ratio = sr > 0 && t.frozenLatencyRate > 0 ? sr / t.frozenLatencyRate : 1.0;
-        return static_cast<int32_t>(std::clamp(std::round(t.frozenRoutingLatency * ratio), 0.0,
-            static_cast<double>(std::numeric_limits<int32_t>::max())));
+        return static_cast<int32_t>(std::clamp(
+            std::round(t.frozenRoutingLatency * ratio), 0.0, static_cast<double>(std::numeric_limits<int32_t>::max())));
     }
     int32_t lat = t.instrument ? t.instrument->latencySamples() : 0;
     for (const auto& d : t.devices)

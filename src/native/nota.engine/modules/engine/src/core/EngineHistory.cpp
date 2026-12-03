@@ -53,7 +53,7 @@ void EngineRuntime::pushUndo() {
     ++undoPushCount_;
     if (undoStack_.size() > kMaxUndoDepth) {
         undoStack_.erase(undoStack_.begin());
-        if (undoGroupDepth_ > 0 && undoGroupBase_ > 0) --undoGroupBase_; // keep the group's anchor
+        if (undoGroupDepth_ > 0 && undoGroupBase_ > 0) --undoGroupBase_;               // keep the group's anchor
         if (takeAttempt_.active && takeAttempt_.undoBase > 0) --takeAttempt_.undoBase; // specs/078
         if (sessionPass_.active && passUndoBase_ > 0) --passUndoBase_;                 // #971: the pass's anchor
     }
@@ -80,7 +80,10 @@ bool EngineRuntime::undo() {
             if (!e.routingSends.empty()) restoreRoutingSends(*e.graph, e.routingSends, false);
             if (needsMainAudioPlan(*e.graph) && e.graph == originalGraph) e.graph = std::make_shared<Graph>(*e.graph);
             if (!repairRoutingFeedback(*e.graph, e, redoStack_.back(), false)) {
-                redoStack_.pop_back(); e.graph = originalGraph; undoStack_.push_back(std::move(e)); return false;
+                redoStack_.pop_back();
+                e.graph = originalGraph;
+                undoStack_.push_back(std::move(e));
+                return false;
             }
             publishRaw(std::move(e.graph), true);
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
@@ -167,7 +170,10 @@ bool EngineRuntime::redo() {
             if (!e.routingSends.empty()) restoreRoutingSends(*e.graph, e.routingSends, true);
             if (needsMainAudioPlan(*e.graph) && e.graph == originalGraph) e.graph = std::make_shared<Graph>(*e.graph);
             if (!repairRoutingFeedback(*e.graph, e, undoStack_.back(), true)) {
-                undoStack_.pop_back(); e.graph = originalGraph; redoStack_.push_back(std::move(e)); return false;
+                undoStack_.pop_back();
+                e.graph = originalGraph;
+                redoStack_.push_back(std::move(e));
+                return false;
             }
             publishRaw(std::move(e.graph), true);
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change

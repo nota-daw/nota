@@ -215,9 +215,9 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
     nt->setMonitor(src.monitor());
     nt->setMidiFromTrackId(src.midiFromTrackId());
     nt->copyMidiSourcesFrom(src);
-    nt->copyMidiInputFrom(src);                                       // MIDI input filter (specs/086, specs/115)
+    nt->copyMidiInputFrom(src); // MIDI input filter (specs/086, specs/115)
     nt->setMidiOffsetMs(src.midiOffsetMs());
-    nt->articulationTable = src.articulationTable;   // the map goes with the instrument, content or not
+    nt->articulationTable = src.articulationTable; // the map goes with the instrument, content or not
     nt->articulationMapJson = src.articulationMapJson;
     for (int b = 0; b < kMaxReturns; ++b) nt->setSend(b, src.send(b));
     if (withContent) {

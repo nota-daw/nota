@@ -209,7 +209,8 @@ float Modulator::eval(double beat, double timeSec) const {
 
 CvLink& CvLink::operator=(const CvLink& o) {
     identity = o.identity;
-    sourceOuterUid = o.sourceOuterUid; targetOuterUid = o.targetOuterUid;
+    sourceOuterUid = o.sourceOuterUid;
+    targetOuterUid = o.targetOuterUid;
     sourceKind = o.sourceKind;
     sourceModId = o.sourceModId;
     sourceDevice = o.sourceDevice;

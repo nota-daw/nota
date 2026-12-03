@@ -126,16 +126,16 @@ void EngineRuntime::clipCtlEndResets(const MidiClip& clip, double clipStartS, do
 // Runs the block's sorted note events through the track's MIDI FX chain (bypass =
 // passthrough). Ping-pongs between evs and scratch (both size >= 1024); the final
 // list is left in evs. beatStart is the block's beat position for the active clock.
-int EngineRuntime::applyMidiEffects(
-    Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb, bool playing,
-    bool trackOutputOwnership) {
+int EngineRuntime::applyMidiEffects(Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart,
+    double spb, bool playing, bool trackOutputOwnership) {
     MidiEv* a = evs;
     MidiEv* b = scratch;
     bool resetOutput = false;
     for (auto& md : t.midiEffects) {
         if (!md) continue;
         int outN = 0;
-        auto* rack = trackOutputOwnership && md->midiKind() == MidiRack::kKind ? static_cast<MidiRack*>(md.get()) : nullptr;
+        auto* rack =
+            trackOutputOwnership && md->midiKind() == MidiRack::kKind ? static_cast<MidiRack*>(md.get()) : nullptr;
         if (rack) rack->prepareGroupedOutput(t.liveHeld->midiKey.mask != 0);
         md->process(a, n, b, outN, 1024, frames, beatStart, spb, playing);
         if (rack) resetOutput |= rack->takeGroupedOutputReset();
@@ -336,7 +336,8 @@ void EngineRuntime::publishHeldSnapshot(double nowBeat) {
         for (int p = 0; p < 128; ++p)
             if (L.pendingActive[p]) put(p, 0, L.pendingStart[p], L.pendingVel[p]);
         for (int i = 0; i < L.routedNotes.size(); ++i) {
-            const auto& note = L.routedNotes.at(i); put(note.pitch, 1, note.start, note.velocity);
+            const auto& note = L.routedNotes.at(i);
+            put(note.pitch, 1, note.start, note.velocity);
         }
     }
     heldCount_.store(n, std::memory_order_relaxed);
@@ -376,9 +377,12 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
             rtLaneWasLive_[k] = false;
         }
         L.routedInput = false;
-        if (g) for (const auto& track : g->tracks) if (track->id() == tid) {
-            L.routedInput = track->midiSourceCount() > 0 || track->liveHeld->captureFanIn.hasSources(); break;
-        }
+        if (g)
+            for (const auto& track : g->tracks)
+                if (track->id() == tid) {
+                    L.routedInput = track->midiSourceCount() > 0 || track->liveHeld->captureFanIn.hasSources();
+                    break;
+                }
         rtLaneFilter_[k] = midiLaneFilter_[static_cast<size_t>(k)].load();
         // The lane's clock: the take's (the first slot, or the transport); a Session slot that
         // joined the take (specs/086) times on its own loop and records once it plays.
@@ -408,7 +412,21 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
                     if (L.ownerSrc[p][o] != kTargetedOwner && !lf.accepts(L.ownerSrc[p][o], L.ownerCh[p][o]))
                         L.dropOwner(p, o);
                 if (L.ownerN[p] == 0 && rec && timed) closeRecordedNote(k, p);
-                else if (L.ownerN[p] == 0) L.pendingActive[p] = false;
+                else if (L.ownerN[p] == 0)
+                    L.pendingActive[p] = false;
+            }
+        }
+        // The inputs reopened with an index naming another device: as monitoring does
+        // (liveNotesFor), a note held only by device inputs under the old layout ends now.
+        if (const uint32_t layout = midiSourceLayoutGen_.load(std::memory_order_acquire); L.sourceLayoutGen != layout) {
+            L.sourceLayoutGen = layout;
+            for (int p = 0; p < 128; ++p) {
+                if (!L.pendingActive[p] || L.ownerN[p] == 0) continue;
+                for (int o = L.ownerN[p] - 1; o >= 0; --o)
+                    if (L.ownerSrc[p][o] >= 0) L.dropOwner(p, o);
+                if (L.ownerN[p] == 0 && rec && timed) closeRecordedNote(k, p);
+                else if (L.ownerN[p] == 0)
+                    L.pendingActive[p] = false;
             }
         }
     }
@@ -428,14 +446,18 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
     // start, not at a press beat from the take that was thrown away.
     routedSeedFromNow_ = restarted;
     if (rec != prevRecording_ || restarted) {
-        if (!rec && prevRecording_) for (int k = 0; k < int(rtMidiLanes_.size()); ++k) {
-            auto& L = rtMidiLanes_[k];
-            for (int i = 0; i < L.routedNotes.size(); ++i) {
-                const auto& note = L.routedNotes.at(i);
-                RecordedNote rn{note.pitch, note.start, std::max(0.0, L.routedEnd - note.start), note.velocity, recordPass_};
-                rn.lane = k; rn.routedToken = note.token; pushRecorded(rn);
+        if (!rec && prevRecording_)
+            for (int k = 0; k < int(rtMidiLanes_.size()); ++k) {
+                auto& L = rtMidiLanes_[k];
+                for (int i = 0; i < L.routedNotes.size(); ++i) {
+                    const auto& note = L.routedNotes.at(i);
+                    RecordedNote rn{
+                        note.pitch, note.start, std::max(0.0, L.routedEnd - note.start), note.velocity, recordPass_};
+                    rn.lane = k;
+                    rn.routedToken = note.token;
+                    pushRecorded(rn);
+                }
             }
-        }
         for (auto& L : rtMidiLanes_) L.clear();
     }
     if (takeStarted) { // a new take: pass 0, the loop record mode as set now
@@ -510,7 +532,7 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
                 const int owner = L.pendingActive[p] ? L.ownerOf(p, src, e.channel) : -1;
                 if (!laneTakes(k, e) && (e.on || owner < 0)) continue;
                 if (e.on) {
-                    if (!rtLaneLive_[k]) continue; // its slot hasn't started yet
+                    if (!rtLaneLive_[k]) continue;                                    // its slot hasn't started yet
                     L.localWaits[static_cast<size_t>(p >> 6)] &= ~(1ull << (p & 63)); // pressed again: held anew
                     if (L.pendingActive[p]) {
                         // Already sounding for another input: that input joins the one note.
@@ -529,8 +551,9 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
                     if (!rtLaneSlot_[k]) triggerPassReplace();
                 } else if (L.pendingActive[p]) {
                     if (owner >= 0) L.dropOwner(p, owner);
-                    else if (L.ownerN[p] > 0) continue; // let go on an input that doesn't hold it
-                    if (L.ownerN[p] > 0) continue;       // another input still holds the key
+                    else if (L.ownerN[p] > 0)
+                        continue;                            // let go on an input that doesn't hold it
+                    if (L.ownerN[p] > 0) continue;           // another input still holds the key
                     if (L.routedInput && L.routedHolds(p)) { // a routed note keeps the voice sounding
                         L.localWaits[static_cast<size_t>(p >> 6)] |= 1ull << (p & 63);
                         continue;
@@ -577,7 +600,8 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
         for (int32_t c = 0; c < kCtlCount; ++c) {
             if (ctlIsReserved(c) || liveCtlTouch_[c].load(std::memory_order_relaxed) == 0) continue; // never moved
             for (int32_t k = 0; k < rtMidiLaneCount_; ++k) {
-                if (rtMidiLanes_[static_cast<size_t>(k)].trackId < 0 || !rtLaneLive_[k] || rtMidiLanes_[k].routedInput) continue;
+                if (rtMidiLanes_[static_cast<size_t>(k)].trackId < 0 || !rtLaneLive_[k] || rtMidiLanes_[k].routedInput)
+                    continue;
                 const float v = laneStartCtl(k, c);
                 if (v == kCtlRest) continue;
                 RecordedCtl x{c, rtLaneSlot_[k] ? rtLaneNow_[k] : blockStartBeat, v, recordPass_};
@@ -673,6 +697,5 @@ void EngineRuntime::captureLiveExpr() {
         }
     }
 }
-
 
 } // namespace nota::detail

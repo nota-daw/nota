@@ -45,18 +45,32 @@ uint32_t RenderGraphExecutor::collectChainSidechainNeeds(
     auto walkRackChildren = [&](const RackCore& r) {
         if (!r.hasSidechainChild()) return;
         r.forEachChildDevice([&](Device& c) {
-            if (!c.bypassed() && !c.asRack()) { const auto key = eng.sidechainSettings(g, c); add(key.source, key.part); }
+            if (!c.bypassed() && !c.asRack()) {
+                const auto key = eng.sidechainSettings(g, c);
+                add(key.source, key.part);
+            }
         });
-        r.forEachChildInstrument([&](Instrument& i) { { const auto key = eng.sidechainSettings(g, i); add(key.source, key.part); } });
+        r.forEachChildInstrument([&](Instrument& i) {
+            {
+                const auto key = eng.sidechainSettings(g, i);
+                add(key.source, key.part);
+            }
+        });
     };
     if (includeInstrument && t.instrument) {
-        { const auto key = eng.sidechainSettings(g, *t.instrument); add(key.source, key.part); }
+        {
+            const auto key = eng.sidechainSettings(g, *t.instrument);
+            add(key.source, key.part);
+        }
         if (const auto* r = t.instrument->asRack()) walkRackChildren(*r);
     }
     if (includeDevices) {
         for (const auto& d : t.devices)
             if (d && !d->bypassed()) {
-                { const auto key = eng.sidechainSettings(g, *d); add(key.source, key.part); }
+                {
+                    const auto key = eng.sidechainSettings(g, *d);
+                    add(key.source, key.part);
+                }
                 if (const auto* r = d->asRack()) walkRackChildren(*r);
             }
     }
@@ -147,7 +161,8 @@ bool RenderGraphExecutor::instrumentLeafCanSkip(
             if (!t.instrument->offSettled.load(std::memory_order_relaxed)) return false;
         } else {
             if (!t.instrument->isIdle() || t.instrument->needsIdleRender()) return false;
-            if (t.instrument->acceptsSidechain() && ctx.eng.sidechainSettings(*ctx.g, *t.instrument).source >= 0) return false;
+            if (t.instrument->acceptsSidechain() && ctx.eng.sidechainSettings(*ctx.g, *t.instrument).source >= 0)
+                return false;
         }
     }
     if (chainRest(t) != ChainRest::Settled) return false;
@@ -308,7 +323,8 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
         if (!silentKeys) return;
         const auto feed = [&](Device& d) {
             const auto key = eng.sidechainSettings(*g, d);
-            const int32_t source = key.source; d.setRenderedSidechain(source, key.gain, key.mix);
+            const int32_t source = key.source;
+            d.setRenderedSidechain(source, key.gain, key.mix);
             if (source >= 0 && d.wantsMidiKeyWhenSilent() && !d.bypassed()) eng.feedMidiKey(g, d, source);
         };
         for (auto& d : t.devices)
@@ -369,7 +385,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
             }
             t.tailQuiet() = -1;
             if (!frozenActive) feedSilentMidiKeys(t);
-            eng.followSilentPedals(g, t, ctx.blockStart, ctx.spb, ctx.playing);
+            eng.followSilentPedals(g, t);
             t.setMeter(0, 0, 0, 0);
             t.stereoFold(0, 0, 0, ctx.frames, ctx.stereoA);
             markSkipped();
@@ -478,8 +494,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
             LeafWork& w = eng.rs_->leafWork[li];
             if (!w.t || w.path == LeafPath::Skip) continue;
             for (int s = 0; s < ctx.nRoutes; ++s)
-                if (eng.renderSidechainSlots_.keys[s].track == w.t->id())
-                    slotLeaf[s] = static_cast<int>(li);
+                if (eng.renderSidechainSlots_.keys[s].track == w.t->id()) slotLeaf[s] = static_cast<int>(li);
         }
         if (ctx.parallelOk) {
             if (ctx.plan) {
@@ -600,8 +615,8 @@ void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int
     finalizeMixBlock(ctx);
 }
 
-void RenderGraphExecutor::beginHybridSegment(EngineRuntime& eng, Graph* g, int32_t frames, double blockStart,
-    double spb, double sampleRate, bool playing) {
+void RenderGraphExecutor::beginHybridSegment(
+    EngineRuntime& eng, Graph* g, int32_t frames, double blockStart, double spb, double sampleRate, bool playing) {
     if (eng.hybrid_ && eng.deviceBlock_) {
         const bool hybridPool = eng.pool_ && eng.pool_->workerCount() > 0;
         eng.hybrid_->beginRtBlock(g, blockStart, frames, spb, sampleRate,
@@ -793,7 +808,8 @@ bool RenderGraphExecutor::hasLiveDevices(const Track& track) {
 bool RenderGraphExecutor::canSleepTail(const Track& track, int64_t quiet, int64_t threshold) {
     if (render_detail::trackRequiresActiveProcessing(track)) return false;
     const auto rest = render_detail::chainRest(track);
-    return rest == render_detail::ChainRest::Settled || (rest == render_detail::ChainRest::Opaque && quiet >= threshold);
+    return rest == render_detail::ChainRest::Settled ||
+           (rest == render_detail::ChainRest::Opaque && quiet >= threshold);
 }
 
-} // namespace nota
+} // namespace nota::detail
