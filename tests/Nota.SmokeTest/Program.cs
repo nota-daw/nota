@@ -14,6 +14,18 @@ void Check(bool cond, string label)
     if (!cond) failures++;
 }
 
+if (args is ["--serum2-vst3", var serumCatalog])
+{
+    Serum2AdapterTests.RunReal(serumCatalog, Check);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args is ["--serum2-adapter"])
+{
+    Serum2AdapterTests.Run(Check);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--poly-voice-parity"))
 {
     foreach (var (ok, label) in RenderDagParallelTests.CheckPolySynthVoiceBatchParity()) Check(ok, label);
@@ -15379,6 +15391,7 @@ Console.WriteLine("-- multi-track set ops --");
 
 // ============ MCP tools drive the engine ================================
 Console.WriteLine("-- MCP tools --");
+Serum2AdapterTests.Run(Check);
 {
     using var mcpEng = new NotaEngine();
     mcpEng.SetBpm(120); mcpEng.SetTimeSignature(4, 4);
