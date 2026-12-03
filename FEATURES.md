@@ -1899,6 +1899,7 @@ AI control (MCP); it is off by default. Every edit goes through undo and
 appears in the UI immediately.
 
 Coverage:
+- **Serum 2 VST3**: discover live instruments, inspect categorized parameters with host display metadata, and make undoable named edits to verified controls.
 - **Transport**: play/stop, tempo, time signature, loop, metronome, loop record mode
   (`set_loop_record_mode`; `get_transport` reports it), discard and retry the take being
   recorded (`retry_take`).

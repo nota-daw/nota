@@ -23,6 +23,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+
+- Inspect Serum 2 VST3 patches by category and edit supported controls by name through Nota MCP (#1166).
 - **Time Signature Track (#588)**: Add, move, edit, or delete meter markers by bar below Sections.
   Double-click empty space on the lane to open the marker editor at the nearest bar.
   Show or hide the lane beside Assistant. Transport, Arrangement, Piano Roll, and the default
