@@ -276,6 +276,11 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
 
             const bool sessionActive = t.sessionPlayer && !frozenActive && !capturing && !monitoring
                 && t.sessionPlayer->playing.load(std::memory_order_relaxed) >= 0;
+            // An External MIDI synth is heard through hardware: a track that can't be heard sends it
+            // nothing, and going quiet releases what it holds (specs/115 FR-010). Its MIDI still feeds
+            // the tracks that take it (the MIDI pre-pass), and a key still renders here.
+            if (t.instrument && t.instrument->kind() == ExternalMidi::kKind)
+                static_cast<ExternalMidi&>(*t.instrument).setSilenced(!audible);
             if (!audible && !capturing && !feeding && !keying && !cueing) {
                 // Silent this block, but a playing slot keeps its place in the loop, so it is
                 // in time again when the track is unmuted (and follow actions keep counting).
@@ -295,19 +300,12 @@ void EngineRuntime::mixMainAudio(Graph* g, float* out, int32_t frames, double bl
                     session().sessionPostRender(t, frames / spb);
                 }
                 t.tailQuiet() = -1; // muted: its tail is gone, not saved for the unmute
-                // An External MIDI track's synth would keep sounding what the clips started:
-                // let it go once, on going silent (specs/115 FR-010).
-                if (t.instrument && t.instrument->kind() == ExternalMidi::kKind && !t.externalSilentFlushed) {
-                    static_cast<ExternalMidi&>(*t.instrument).flushFromAudio();
-                    t.externalSilentFlushed = true;
-                }
                 if (!frozenActive) feedSilentMidiKeys(t);
                 t.setMeter(0, 0, 0, 0);
                 t.stereoFold(0, 0, 0, frames, stereoA);
                 continue;
             }
             t.sessionSilentReleased = false;
-            t.externalSilentFlushed = false;
             w.audible = audible;
             w.capturing = capturing;
             w.feeding = feeding;

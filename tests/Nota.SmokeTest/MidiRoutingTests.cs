@@ -29,6 +29,8 @@ internal static class MidiRoutingTests
         foreach (var r in TwoRoutesOneChannel()) yield return r;
         foreach (var r in MissingOutputSendsNothing()) yield return r;
         foreach (var r in KeepChannelsIsMpe()) yield return r;
+        foreach (var r in KeepChannelsSharedPitch()) yield return r;
+        foreach (var r in MutedKeySourceSendsNothing()) yield return r;
         foreach (var r in EightArpTracksDropNothing()) yield return r;
         foreach (var r in RoutesOverview()) yield return r;
         foreach (var r in MultipleSourceOverview()) yield return r;
@@ -412,6 +414,59 @@ internal static class MidiRoutingTests
         bool on5 = after.Any(m => IsOn(m.Bytes) && m.Bytes[1] == 67 && (m.Bytes[0] & 0x0F) == 4);
         yield return (released && on5, $"…switched to channel 5: the member channels' notes end, the next note plays on 5 ({Hex(after)})");
         foreach (var b in new byte[][] { [0x81, 60, 0], [0x82, 64, 0], [0x81, 67, 0] }) e.MidiTestInject(src, b);
+    }
+
+    // Two ports hold one pitch: each Note On is owed its Note Off on the member channel it went
+    // out on, so the channel stays the note's until the last release.
+    private static IEnumerable<(bool, string)> KeepChannelsSharedPitch()
+    {
+        using var e = Engine();
+        int a = e.MidiTestPortAdd("KeysA"), b = e.MidiTestPortAdd("KeysB");
+        int t = External(e, "X", 0);
+        TrackArm.Set(e, t, true, additive: false);
+        Beats(e, 0.1);
+        e.MidiTestInject(a, new byte[] { 0x91, 60, 100 });
+        Beats(e, 0.1);
+        e.MidiTestInject(b, new byte[] { 0x91, 60, 100 });
+        Beats(e, 0.1);
+        e.MidiTestInject(a, new byte[] { 0x81, 60, 0 });
+        Beats(e, 0.1);
+        e.MidiTestInject(b, new byte[] { 0x81, 60, 0 });
+        Beats(e, 0.25);
+        var msgs = e.MidiTestOutputRead("X");
+        var ons = msgs.Where(m => IsOn(m.Bytes) && m.Bytes[1] == 60).ToList();
+        var offs = msgs.Where(m => IsOff(m.Bytes) && m.Bytes[1] == 60).ToList();
+        int ch = ons.Count > 0 ? ons[0].Bytes[0] & 0x0F : -1;
+        bool same = ch > 0 && ons.All(m => (m.Bytes[0] & 0x0F) == ch) && offs.Count == ons.Count
+                    && offs.All(m => (m.Bytes[0] & 0x0F) == ch);
+        yield return (same && Unpaired(msgs) == 0,
+            $"Keep channels: two ports on one pitch keep its member channel until the last Note Off ({Hex(msgs)})");
+    }
+
+    // A muted External MIDI track that keys another track's device still renders for the key, but
+    // its synth hears nothing: the held note ends at the mute and no new one goes out.
+    private static IEnumerable<(bool, string)> MutedKeySourceSendsNothing()
+    {
+        using var e = Engine();
+        int t = External(e, "X", 1);
+        e.AddMidiClip(t, 0.0, 8.0);
+        e.SetClipNotes(t, 0, new[] { new NotaNote(60, 0.0, 1.5, 0.8f), new NotaNote(62, 2.0, 1.0, 0.8f) });
+        int d = e.AddAudioTrack();
+        int keyed = e.AddBuiltinDevice(d, 1);
+        e.SetDeviceSidechainSource(d, keyed, t);
+        e.Play();
+        Beats(e, 1.0);
+        bool before = e.MidiTestOutputRead("X").Any(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
+        e.SetTrackMute(t, true);
+        Beats(e, 3.0);
+        e.StopTransport();
+        Beats(e, 0.25);
+        var muted = e.MidiTestOutputRead("X");
+        bool released = muted.Any(m => IsOff(m.Bytes) && m.Bytes[1] == 60)
+                        || muted.Any(m => (m.Bytes[0] & 0xF0) == 0xB0 && m.Bytes.Length == 3 && m.Bytes[1] == 123);
+        bool silent = !muted.Any(m => IsOn(m.Bytes));
+        yield return (before && released && silent,
+            $"a muted External MIDI track that keys a device releases its note and sends no new one (before {before}, released {released}; {Hex(muted)})");
     }
 
     // SC-005: eight External MIDI tracks with Nota Arp for a minute lose no message.

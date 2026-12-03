@@ -98,6 +98,9 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     void attachClock(const MidiRenderClock* clock) { clock_.store(clock, std::memory_order_release); }
     // A flush from the audio thread itself, pushed at once (a track going silent).
     void flushFromAudio();
+    // Audio thread, every block: the track can't be heard (muted, solo-gated). Nothing reaches
+    // the synth while silenced; going silent releases what it holds (specs/115 FR-010).
+    void setSilenced(bool silenced);
 
     // The MIDI out thread's side.
     dsp::SpscRingBuffer<OutMidiEv, kRingSize>& ring() { return ring_; }
@@ -131,10 +134,12 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     // Keep channels (MPE lower zone): each sounding pitch's member channel (0 = none), how many
     // sounding notes share each channel, and the member channels in least-recently-freed order.
     std::array<uint8_t, 128> mpeChan_{};
+    std::array<uint8_t, 128> mpeCount_{}; // note-ons still owed a note-off, per pitch (sources share pitches)
     std::array<uint8_t, 16> chanUse_{};
     std::array<uint8_t, 15> lru_{};
     std::array<uint8_t, 16> exprDirty_{}; // member channels whose bend, pressure or slide left neutral
     bool mpeConfigured_ = false;
+    bool silenced_ = false; // audio thread
 };
 
 } // namespace nota::devices

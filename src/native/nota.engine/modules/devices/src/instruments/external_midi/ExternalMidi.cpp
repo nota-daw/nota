@@ -53,6 +53,7 @@ uint64_t ExternalMidi::dueNow() {
 
 void ExternalMidi::push(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
     takePendingFlush();
+    if (silenced_) return; // a track that can't be heard sends the synth nothing
     if (channel_ == kKeepChannels && !mpeConfigured_) sendMpeConfig();
     OutMidiEv e;
     e.dueNs = dueNow();
@@ -74,6 +75,7 @@ void ExternalMidi::pushFlush() {
     if (!ring_.push(e)) dropped.fetch_add(1, std::memory_order_relaxed);
     // The MIDI out thread releases what it sent; the channels are free again here.
     mpeChan_.fill(0);
+    mpeCount_.fill(0);
     chanUse_.fill(0);
 }
 
@@ -84,6 +86,11 @@ void ExternalMidi::takePendingFlush() {
 void ExternalMidi::flushFromAudio() {
     pendingFlush_.store(false, std::memory_order_relaxed);
     pushFlush();
+}
+
+void ExternalMidi::setSilenced(bool silenced) {
+    if (silenced && !silenced_) flushFromAudio();
+    silenced_ = silenced;
 }
 
 void ExternalMidi::allNotesOff() { pendingFlush_.store(true, std::memory_order_release); }
@@ -129,8 +136,10 @@ void ExternalMidi::neutralExpression(uint8_t ch) {
 void ExternalMidi::noteOn(int32_t pitch, float velocity) {
     if (pitch < 0 || pitch > 127) return;
     takePendingFlush();
+    if (silenced_) return; // nothing sent, nothing to book
     if (channel_ == kKeepChannels && eventChannel == 0) {
         const auto p = static_cast<size_t>(pitch);
+        if (mpeCount_[p] < 255) ++mpeCount_[p];
         if (mpeChan_[p] == 0) {
             // The member channel freed longest ago that no note uses; all busy: share the oldest.
             size_t pick = 0;
@@ -154,7 +163,10 @@ void ExternalMidi::noteOffVelocity(int32_t pitch, float velocity) {
     if (pitch < 0 || pitch > 127) return;
     push(static_cast<uint8_t>(0x80 | chanFor(pitch)), static_cast<uint8_t>(pitch), u7(velocity), 3);
     if (channel_ == kKeepChannels && eventChannel == 0) {
+        // Several sources can hold one pitch (MIDI fan-in): each note-on is owed its note-off on
+        // the same member channel, so the channel is freed only with the last of them.
         const auto p = static_cast<size_t>(pitch);
+        if (mpeCount_[p] > 0 && --mpeCount_[p] > 0) return;
         if (const uint8_t ch = mpeChan_[p]; ch != 0) {
             mpeChan_[p] = 0;
             if (chanUse_[ch] > 0) --chanUse_[ch];

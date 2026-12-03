@@ -351,6 +351,11 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
                 !frozenActive && !capturing && !monitoring && sp->playing.load(std::memory_order_relaxed) >= 0;
         }
         const bool keepEditorAlive = !frozenActive && trackHasOpenEditor(t, ctx.anyOpenEditor);
+        // An External MIDI synth is heard through hardware: a track that can't be heard sends it
+        // nothing, and going quiet releases what it holds (specs/115 FR-010). Its MIDI still feeds
+        // the tracks that take it (the MIDI pre-pass), and a key still renders here.
+        if (t.instrument && t.instrument->kind() == ExternalMidi::kKind)
+            static_cast<ExternalMidi&>(*t.instrument).setSilenced(!audible);
         if (!audible && !capturing && !feeding && !keying && !cueing && !keepEditorAlive) {
             if (sessionActive) {
                 if (t.instrument && !t.sessionSilentReleased) {
@@ -363,12 +368,6 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
                 eng.session().sessionPostRender(t, ctx.frames / ctx.spb);
             }
             t.tailQuiet() = -1;
-            // An External MIDI track's synth would keep sounding what the clips started: let it
-            // go once, on going silent (specs/115 FR-010).
-            if (t.instrument && t.instrument->kind() == ExternalMidi::kKind && !t.externalSilentFlushed) {
-                static_cast<ExternalMidi&>(*t.instrument).flushFromAudio();
-                t.externalSilentFlushed = true;
-            }
             if (!frozenActive) feedSilentMidiKeys(t);
             t.setMeter(0, 0, 0, 0);
             t.stereoFold(0, 0, 0, ctx.frames, ctx.stereoA);
@@ -377,7 +376,6 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
         }
 
         t.sessionSilentReleased = false;
-        t.externalSilentFlushed = false;
         LeafPath path = LeafPath::Skip;
         if (frozenActive) {
             if (!ctx.playing) {

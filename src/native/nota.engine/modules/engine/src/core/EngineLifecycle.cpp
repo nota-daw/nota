@@ -550,8 +550,14 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     // External MIDI exists (every edit publishes: perf gate edit-warp-split).
     if (g && (ExternalMidi::liveCount() != 0 || externalMidiRouted_)) syncExternalMidi(*g);
     if (g && restored) { // undo / redo: a restored input list meets the ports open now (specs/115)
-        for (auto& t : g->tracks)
-            if (t && t->type() == TrackType::Instrument && !t->midiInputAll) t->setMidiInput(resolveMidiInput(*t));
+        for (auto& t : g->tracks) {
+            if (!t || t->type() != TrackType::Instrument) continue;
+            if (!t->midiInputAll) t->setMidiInput(resolveMidiInput(*t));
+            // A take in progress records what the restored inputs let in, as monitoring does,
+            // All inputs included: the lane keeps its own copy of the filter.
+            if (const int32_t k = recorder_.midiLaneOf(t->id()); k >= 0)
+                midiLaneFilter_[static_cast<size_t>(k)].store(t->midiInput());
+        }
     }
     if (g) {
         for (size_t i = 0; i < g->tracks.size(); ++i) {

@@ -321,9 +321,6 @@ class Track {
     // A silent Session track released its instrument's notes on going silent (#343), so it
     // isn't sent again every block. Audio thread only.
     bool sessionSilentReleased = false;
-    // A silent (muted, solo-gated) External MIDI track flushed its notes on going silent
-    // (specs/115 FR-010): its clips move on without their note-offs reaching it. Audio thread only.
-    bool externalSilentFlushed = false;
 
     // Effects on an audio track ring out after the track stops sounding (#449): -1 when there
     // is no tail to play, else how long (frames) the chain's output has been silent. Set to 0
