@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -577,6 +578,8 @@ public sealed partial class ArrangementView : UserControl
         island.BindResource(Border.BackgroundProperty, "Brush.BgApp");   // lanes sit on the ground
         island.BindResource(Border.BorderBrushProperty, "Brush.BorderDefault");
         Content = island;
+        AddHandler(PointerWheelChangedEvent, OnTrackZoomWheel, RoutingStrategies.Tunnel);
+        DetachedFromVisualTree += (_, _) => StopTrackZoom();
     }
 
     public IAudioEngine? Engine
@@ -1217,6 +1220,8 @@ public sealed partial class ArrangementView : UserControl
                         StartBeat = ci.StartBeat,
                         LengthBeats = ci.LengthBeats,
                         IsMidi = ci.IsMidi,
+                        SharesSource = eng.GetClipSourceId(ti.Id, c) != 0,
+                        ArrangementLoop = eng.GetArrangementClipLoop(ti.Id, c),
                         Active = ci.IsActive,
                         Name = eng.GetClipName(ti.Id, c),
                     };

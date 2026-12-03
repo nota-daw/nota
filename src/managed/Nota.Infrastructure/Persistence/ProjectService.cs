@@ -243,8 +243,12 @@ public sealed class ProjectService
                     if (!engine.TryGetClipInfo(ti.Id, c, out var ci) || !ci.IsMidi) continue;
                     var vel = engine.GetMidiClipEnvelope(ti.Id, c, MidiClipEnvelope.Velocity);   // v10
                     var vol = engine.GetMidiClipEnvelope(ti.Id, c, MidiClipEnvelope.Volume);
+                    ulong sourceId = engine.GetClipSourceId(ti.Id, c);
                     t.MidiClips.Add(new MidiClipDto
                     {
+                        Loop = engine.GetArrangementClipLoop(ti.Id, c) is { } loop
+                            ? new ArrangementClipLoopDto(loop.Begin, loop.End, loop.Offset) : null,
+                        ClipSourceId = sourceId == 0 ? null : sourceId,
                         Name = engine.GetClipName(ti.Id, c) is { Length: > 0 } mn ? mn : null,
                         Active = ci.IsActive,
                         StartBeat = ci.StartBeat,
@@ -264,6 +268,13 @@ public sealed class ProjectService
                     string? rel = RegisterSample(doc, engine, ac.SampleId, warnings);
                     if (rel == null) continue;
                     var dto = AudioClipState.Capture(engine, ti.Id, c, ac);
+                    ulong sourceId = engine.GetClipSourceId(ti.Id, c);
+                    if (sourceId != 0) dto.ClipSourceId = sourceId;
+                    if (engine.GetArrangementClipLoop(ti.Id, c) is { } loop &&
+                        engine.TryGetClipInfo(ti.Id, c, out var clipInfo))
+                        dto.Loop = new ArrangementClipLoopDto(loop.Begin, loop.End, loop.Offset, clipInfo.LengthBeats);
+                    if (dto.Loop is not null && engine.GetAudioLoopTiming(ti.Id, c) is { } timing)
+                        dto.LoopTiming = new AudioLoopTimingDto(timing.Offset, timing.Duration, timing.Fades);
                     dto.Sample = rel;
                     dto.Source = SourceOf(engine, ac.SampleId);
                     int take = engine.ClipTakeId(ti.Id, c);
@@ -908,6 +919,10 @@ public sealed class ProjectService
                 if (c.VolumeEnvelope is { Length: > 0 } vo)
                     engine.SetMidiClipEnvelope(id, ci, MidiClipEnvelope.Volume, System.Array.ConvertAll(vo, p => p.ToPoint()));
                 ApplyControllers(c.Controllers, warnings, (ctl, pts) => engine.SetMidiClipController(id, ci, ctl, pts));
+                if (c.Loop is { } loop)
+                    engine.SetArrangementClipLoop(id, ci, loop.Begin, loop.End, loop.Offset, c.LengthBeats, checkpoint: false);
+                if (c.ClipSourceId is ulong sourceId && sourceId != 0)
+                    engine.RestoreClipSourceId(id, ci, sourceId);
             }
 
             // Takes before clips: a comp section is re-linked to its take (and shares its buffer).
@@ -933,6 +948,12 @@ public sealed class ProjectService
             {
                 int ci = AudioClipState.Restore(engine, id, ac, ResolveInBundle(bundleDir, ac.Sample), warnings.Add);
                 if (ci < 0) { warnings.Add($"Couldn't reload audio clip \"{ac.Sample}\"."); continue; }
+                if (ac.Loop is { Duration: double duration } loop)
+                    engine.SetArrangementClipLoop(id, ci, loop.Begin, loop.End, loop.Offset, duration, checkpoint: false);
+                if (ac.LoopTiming is { } timing)
+                    engine.RestoreAudioLoopTiming(id, ci, timing.Offset, timing.Duration, timing.Fades);
+                if (ac.ClipSourceId is ulong sourceId && sourceId != 0)
+                    engine.RestoreClipSourceId(id, ci, sourceId);
                 if (ac.TakeId is int oldTake && takeIds.TryGetValue(oldTake, out int newTake))
                     engine.SetClipTakeId(id, ci, newTake);
                 if (ac.JoinedEdges is int je && je != 0) joinedEdges.Add((ci, je));

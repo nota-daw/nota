@@ -226,6 +226,7 @@ int32_t ClipOps::pasteClip(int32_t sourceTrackId, double atBeat) {
     const bool sameTrack = sourceTrackId == clipboardAutoTrack_;
     if (clipboardKind_ == 1) {
         MidiClip m = clipboardMidi_;
+        m.sourceId = 0;
         m.startBeat = placeMidiNonOverlap(*nt, start, m.lengthBeats);
         nt->midiClips.write().push_back(m);
         applyClipAutomation(*nt, sourceTrackId, clipboardAuto_, m.startBeat, m.lengthBeats, sameTrack);
@@ -233,6 +234,7 @@ int32_t ClipOps::pasteClip(int32_t sourceTrackId, double atBeat) {
         return static_cast<int32_t>(nt->midiClips.size()) - 1;
     }
     AudioClip a = clipboardAudio_;
+    a.sourceId = 0;
     a.startBeat = placeAudioNonOverlap(*nt, a, start, spb, devSR, rt_.tempoMap());
     const double len = audioDisplayLenBeats(a, spb, devSR, rt_.tempoMap());
     if (a.warpEnabled) configureClipWarp(a, spb, devSR);
@@ -375,11 +377,13 @@ void ClipOps::placeBlock(const std::vector<BlockClip>& items, double placedStart
         int32_t newIdx;
         if (b.kind == 1) {
             MidiClip m = b.midi;
+            m.sourceId = 0;
             m.startBeat = start;
             nt.midiClips.write().push_back(m);
             newIdx = static_cast<int32_t>(nt.midiClips.size()) - 1;
         } else {
             AudioClip a = b.audio;
+            a.sourceId = 0;
             a.startBeat = start;
             if (a.warpEnabled) configureClipWarp(a, spb, devSR); // reuses the copied cache when it is current
             nt.clips.write().push_back(a);

@@ -4,6 +4,7 @@
 // ClipOps — audio/sample persistence, waveform peaks, track/clip UI metadata, MIDI notes, MPE store, and articulation maps.
 
 #include "clips/ClipOps.h"
+#include "clips/ClipHelpers.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "session/SessionOps.h"
@@ -11,6 +12,7 @@
 #include "model/Graph.h"
 #include "model/MidiClip.h"
 #include "model/Track.h"
+#include "model/TrackContent.h"
 #include "nota/devices/racks/RackCore.h" // IWYU pragma: keep
 #include "nota/dsp/capabilities/IMosaicInstrument.h"
 #include "nota/dsp/capabilities/IRhythmInstrument.h"
@@ -397,6 +399,188 @@ int32_t copyStr(const std::string& s, char* out, int32_t cap) {
 }
 } // namespace
 
+uint64_t ClipOps::clipSourceId(int32_t trackId, int32_t clipIndex) const {
+    auto t = rt_.findTrackAuthoring(trackId);
+    if (!t || clipIndex < 0) return 0;
+    const auto index = static_cast<size_t>(clipIndex);
+    if (t->type() == TrackType::Instrument) return index < t->midiClips.size() ? t->midiClips[index].sourceId : 0;
+    if (t->type() == TrackType::Audio) return index < t->clips.size() ? t->clips[index].sourceId : 0;
+    return 0;
+}
+
+bool ClipOps::arrangementClipLoop(
+    int32_t trackId, int32_t clipIndex, double& begin, double& end, double& offset) const {
+    const auto track = rt_.findTrackAuthoring(trackId);
+    if (!track || clipIndex < 0) return false;
+    const auto index = static_cast<size_t>(clipIndex);
+    const bool midi = track->type() == TrackType::Instrument;
+    if (index >= (midi ? track->midiClips.size() : track->clips.size())) return false;
+    const auto& loop = midi ? track->midiClips[index].loopRegion : track->clips[index].loopRegion;
+    if (!loop) return false;
+    begin = loop->sourceBegin;
+    end = loop->sourceEnd;
+    offset = loop->offset;
+    return true;
+}
+
+bool ClipOps::setArrangementClipLoop(
+    int32_t trackId, int32_t clipIndex, double begin, double end, double offset, double duration, bool checkpoint) {
+    if (begin < 0.0 || !std::isfinite(begin) || !std::isfinite(end) || end <= begin || !std::isfinite(offset) ||
+        !std::isfinite(duration) || duration <= 0.0)
+        return false;
+    const auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || clipIndex < 0) return false;
+    const auto index = static_cast<size_t>(clipIndex);
+    const bool midi = old->type() == TrackType::Instrument;
+    if (index >= (midi ? old->midiClips.size() : old->clips.size())) return false;
+    const double spb = rt_.transport_.samplesPerBeat();
+    const double sr = rt_.transport_.sampleRate();
+    const auto* map = rt_.tempoMap();
+    const double start = midi ? old->midiClips[index].startBeat : old->clips[index].startBeat;
+    const double previous =
+        midi ? old->midiClips[index].lengthBeats : clip_helpers::audioDisplayLenBeats(old->clips[index], spb, sr, map);
+    const double newEnd = start + duration;
+    if (!std::isfinite(newEnd)) return false;
+    if (checkpoint && duration > previous) {
+        const size_t count = midi ? old->midiClips.size() : old->clips.size();
+        for (size_t i = 0; i < count; ++i) {
+            const double other = midi ? old->midiClips[i].startBeat : old->clips[i].startBeat;
+            if (i != index && other >= start + previous && other < newEnd) return false;
+        }
+    }
+    const auto& region = midi ? old->midiClips[index].loopRegion : old->clips[index].loopRegion;
+    if (region && region->sourceBegin == begin && region->sourceEnd == end && region->offset == offset &&
+        previous == duration)
+        return true;
+    auto next = rt_.cloneTrack(*old);
+    if (midi) {
+        auto& edited = next->midiClips.write()[index];
+        edited.loopRegion = ClipLoopRegion{begin, end, offset};
+        edited.lengthBeats = duration;
+    } else {
+        auto& edited = next->clips.write()[index];
+        edited.loopRegion = ClipLoopRegion{begin, end, offset};
+        edited.loopDuration = duration;
+    }
+    if (checkpoint) rt_.pushUndo();
+    rt_.republishWithTrackRaw(trackId, next);
+    return true;
+}
+
+int32_t ClipOps::makeLoopOccurrenceUnique(int32_t trackId, int32_t clipIndex, double beat) {
+    const auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || clipIndex < 0) return -1;
+    const bool midi = old->type() == TrackType::Instrument;
+    const auto index = static_cast<size_t>(clipIndex);
+    if (index >= (midi ? old->midiClips.size() : old->clips.size())) return -1;
+    const auto next = rt_.cloneTrack(*old);
+    const auto split = [&](auto& clips, auto durationOf, auto setDuration, auto preserveTiming) -> int32_t {
+        const auto original = clips[index];
+        if (!original.loopRegion) return -1;
+        const double duration = durationOf(original);
+        const auto occurrence = original.loopRegion->occurrence(duration, beat - original.startBeat);
+        if (!occurrence) return -1;
+        const bool before = occurrence->instanceBegin > 0.0;
+        const bool after = occurrence->instanceEnd < duration;
+        if (!before && !after && original.sourceId == 0) return -1;
+
+        uint64_t source = original.sourceId;
+        if (before && after && source == 0) {
+            std::set<uint64_t> used;
+            for (const auto& track : rt_.authoring_->tracks) {
+                for (const auto& clip : track->midiClips) used.insert(clip.sourceId);
+                for (const auto& clip : track->clips) used.insert(clip.sourceId);
+            }
+            source = 1;
+            while (used.contains(source)) ++source;
+        }
+        auto piece = [&](double begin, double end, uint64_t sourceId) {
+            auto result = original;
+            preserveTiming(result, begin);
+            result.startBeat += begin;
+            setDuration(result, end - begin);
+            result.loopRegion->offset += begin;
+            result.sourceId = sourceId;
+            return result;
+        };
+        auto unique = piece(occurrence->instanceBegin, occurrence->instanceEnd, 0);
+        unique.loopRegion->offset = occurrence->sourceBegin - original.loopRegion->sourceBegin;
+        auto at = clips.begin() + clipIndex;
+        if (before) {
+            *at = piece(0.0, occurrence->instanceBegin, source);
+            at = clips.insert(at + 1, std::move(unique));
+        } else {
+            *at = std::move(unique);
+        }
+        if (after) {
+            auto rest = piece(occurrence->instanceEnd, duration, source);
+            rest.loopRegion->offset = 0.0;
+            clips.insert(at + 1, std::move(rest));
+        }
+        return clipIndex + (before ? 1 : 0);
+    };
+    const int32_t result =
+        midi ? split(
+                   next->midiClips.write(), [](const MidiClip& c) { return c.lengthBeats; },
+                   [](MidiClip& c, double duration) { c.lengthBeats = duration; }, [](MidiClip&, double) {})
+             : split(
+                   next->clips.write(), [](const AudioClip& c) { return c.loopDuration; },
+                   [](AudioClip& c, double duration) { c.loopDuration = duration; },
+                   [](AudioClip& c, double begin) {
+                       if (!c.loopTiming)
+                           c.loopTiming =
+                               AudioClip::LoopTiming{0.0, c.loopDuration, (c.fadeHead ? 1 : 0) | (c.fadeTail ? 2 : 0)};
+                       c.loopTiming->offset += begin;
+                   });
+    if (result < 0) return -1;
+    rt_.pushUndo();
+    rt_.republishWithTrackRaw(trackId, next);
+    return result;
+}
+
+bool ClipOps::audioLoopTiming(
+    int32_t trackId, int32_t clipIndex, double& offset, double& duration, int32_t& fades) const {
+    const auto track = rt_.findTrackAuthoring(trackId);
+    if (!track || clipIndex < 0 || static_cast<size_t>(clipIndex) >= track->clips.size()) return false;
+    const auto& timing = track->clips[static_cast<size_t>(clipIndex)].loopTiming;
+    if (!timing) return false;
+    offset = timing->offset;
+    duration = timing->duration;
+    fades = timing->fades;
+    return true;
+}
+
+bool ClipOps::restoreAudioLoopTiming(
+    int32_t trackId, int32_t clipIndex, double offset, double duration, int32_t fades) {
+    const auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || clipIndex < 0 || static_cast<size_t>(clipIndex) >= old->clips.size() || !std::isfinite(offset) ||
+        !std::isfinite(duration) || duration <= 0.0)
+        return false;
+    const auto index = static_cast<size_t>(clipIndex);
+    if (!old->clips[index].loopRegion) return false;
+    auto next = rt_.cloneTrack(*old);
+    next->clips.write()[index].loopTiming = AudioClip::LoopTiming{offset, duration, fades & 3};
+    rt_.republishWithTrackRaw(trackId, next);
+    return true;
+}
+
+bool ClipOps::restoreClipSourceId(int32_t trackId, int32_t clipIndex, uint64_t sourceId, bool checkpoint) {
+    auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || clipIndex < 0) return false;
+    const auto index = static_cast<size_t>(clipIndex);
+    if (old->type() != TrackType::Audio && old->type() != TrackType::Instrument) return false;
+    const bool midi = old->type() == TrackType::Instrument;
+    if (index >= (midi ? old->midiClips.size() : old->clips.size())) return false;
+    if ((midi ? old->midiClips[index].sourceId : old->clips[index].sourceId) == sourceId) return true;
+    auto next = rt_.cloneTrack(*old);
+    if (midi) next->midiClips.write()[index].sourceId = sourceId;
+    else
+        next->clips.write()[index].sourceId = sourceId;
+    if (checkpoint) rt_.pushUndo();
+    rt_.republishWithTrackRaw(trackId, next);
+    return true;
+}
+
 bool ClipOps::setClipName(int32_t trackId, int32_t clipIndex, const std::string& name) {
     // A Session slot (SessionClip index, MIDI or audio): its name is the slot's.
     if (const int32_t scene = sessionSceneOfClip(clipIndex); scene >= 0)
@@ -494,26 +678,51 @@ int32_t ClipOps::addMidiClip(int32_t trackId, double startBeat, double lengthBea
 }
 
 bool ClipOps::setClipNotes(int32_t trackId, int32_t clipIndex, const NoteData* notes, int32_t count) {
-    auto old = rt_.findTrackAuthoring(trackId);
-    if (!old || clipIndex < 0 || clipIndex >= static_cast<int32_t>(old->midiClips.size())) return false;
-    auto nt = rt_.cloneTrack(*old);
-    MidiClip& clip = nt->midiClips.write()[static_cast<size_t>(clipIndex)];
-    clip.notes.clear();
-    clip.notes.reserve(static_cast<size_t>(count));
-    for (int32_t i = 0; i < count; ++i) { clip.notes.push_back(noteFromData(notes[i])); }
-    rt_.republishWithTrack(trackId, nt);
-    return true;
+    return replaceClipNotes(trackId, clipIndex, notes, count, true);
 }
 
 bool ClipOps::setClipNotesLive(int32_t trackId, int32_t clipIndex, const NoteData* notes, int32_t count) {
+    // The UI seeds one undo checkpoint for the entire live gesture.
+    return replaceClipNotes(trackId, clipIndex, notes, count, false);
+}
+
+bool ClipOps::replaceClipNotes(
+    int32_t trackId, int32_t clipIndex, const NoteData* notes, int32_t count, bool checkpoint) {
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || clipIndex < 0 || clipIndex >= static_cast<int32_t>(old->midiClips.size())) return false;
-    auto nt = rt_.cloneTrack(*old);
-    MidiClip& clip = nt->midiClips.write()[static_cast<size_t>(clipIndex)];
-    clip.notes.clear();
-    clip.notes.reserve(static_cast<size_t>(count));
-    for (int32_t i = 0; i < count; ++i) { clip.notes.push_back(noteFromData(notes[i])); }
-    rt_.republishWithTrackRaw(trackId, nt); // no undo checkpoint — the UI seeds one per gesture
+    if (count < 0 || (count > 0 && !notes)) return false;
+    const auto index = static_cast<size_t>(clipIndex);
+    std::vector<Note> replacement;
+    replacement.reserve(static_cast<size_t>(count));
+    for (int32_t i = 0; i < count; ++i) { replacement.push_back(noteFromData(notes[i])); }
+
+    const uint64_t sourceId = old->midiClips[index].sourceId;
+    if (sourceId == 0) {
+        auto next = rt_.cloneTrack(*old);
+        next->midiClips.write()[index].notes.replace(std::move(replacement));
+        if (checkpoint) rt_.pushUndo();
+        rt_.republishWithTrackRaw(trackId, std::move(next));
+        return true;
+    }
+
+    // Give every instance the same immutable note payload in one graph publication.
+    const CowSlice<Note> shared(std::move(replacement));
+    auto graph = std::make_shared<Graph>();
+    inheritGraphLevel(*graph, *rt_.authoring_);
+    graph->tracks.reserve(rt_.authoring_->tracks.size());
+    const auto linked = [sourceId](const MidiClip& clip) { return clip.sourceId == sourceId; };
+    for (const auto& track : rt_.authoring_->tracks) {
+        if (!std::any_of(track->midiClips.begin(), track->midiClips.end(), linked)) {
+            graph->tracks.push_back(track);
+            continue;
+        }
+        auto next = rt_.cloneTrack(*track);
+        for (auto& clip : next->midiClips.write())
+            if (linked(clip)) clip.notes = shared;
+        graph->tracks.push_back(std::move(next));
+    }
+    if (checkpoint) rt_.pushUndo();
+    rt_.publishRaw(std::move(graph));
     return true;
 }
 

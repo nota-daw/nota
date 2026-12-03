@@ -59,6 +59,8 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     bool hasClipboard() const;
 
     bool moveClipBlock(const std::vector<engine::ClipMoveSpec>& moves);
+    bool moveClipBlock(const std::vector<engine::ClipMoveSpec>& moves, bool copy);
+    bool linkClipBlock(const std::vector<engine::ClipMoveSpec>& moves);
     bool copyClipBlock(const std::vector<std::pair<int32_t, int32_t>>& selection);
     bool cutClipBlock(const std::vector<std::pair<int32_t, int32_t>>& selection);
     int32_t pasteClipBlock(double atBeat, int32_t destTrackId);
@@ -89,6 +91,7 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     std::optional<engine::PresetTagInfo> presetTagData(int32_t tag) const;
 
   private:
+    bool placeClipBlock(const std::vector<engine::ClipMoveSpec>& moves, bool copy, bool linked);
     std::weak_ptr<Engine::Impl> impl_;
 };
 

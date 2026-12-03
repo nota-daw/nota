@@ -269,17 +269,21 @@ void SessionOps::writePassTrack(int32_t trackId, const std::vector<const PlayedS
         if (nt->type() == TrackType::Instrument) {
             MidiClip w = unrollSlotMidi(s.midi, L, s.loop, *sp);
             w.name = s.name;
-            for (Note& n : w.notes) // a held note's re-based expression
-                if (n.expr && n.exprId == 0) n.exprId = rt_.clips().storeNoteExpr(n.expr);
+            if (!w.notes.empty())
+                for (Note& n : w.notes.write()) // a held note's re-based expression
+                    if (n.expr && n.exprId == 0) n.exprId = rt_.clips().storeNoteExpr(n.expr);
             for (const Note& tn : takeNotes)
                 if (tn.startBeat >= a - 1e-9 && tn.startBeat < b - 1e-9) {
                     Note n = tn;
                     n.startBeat = tn.startBeat - a;
                     n.lengthBeats = std::min(tn.lengthBeats, b - tn.startBeat);
-                    w.notes.push_back(std::move(n));
+                    w.notes.write().push_back(std::move(n));
                 }
-            std::stable_sort(
-                w.notes.begin(), w.notes.end(), [](const Note& x, const Note& y) { return x.startBeat < y.startBeat; });
+            if (w.notes.size() > 1) {
+                auto& notes = w.notes.write();
+                std::stable_sort(
+                    notes.begin(), notes.end(), [](const Note& x, const Note& y) { return x.startBeat < y.startBeat; });
+            }
             // The take's controller moves over the span: from its first move on, a moved
             // controller follows the take (as a recorded move replaces from there), the slot's
             // curve before that.

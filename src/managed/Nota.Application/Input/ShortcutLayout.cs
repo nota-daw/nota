@@ -50,6 +50,10 @@ public static class ShortcutLayout
             [
                 F(Loc.T("tempo.time_mapping_gesture"), Loc.T("tempo.time_mapping_help")),
                 F(Loc.T("preferences.drag_below_the_last_track"), Loc.T("preferences.move_the_clips_to_a")),
+                F(Loc.T("preferences.duplicate_arrangement_clip_drag"), Loc.T("preferences.duplicate_arrangement_clip_drag_help")),
+                F(Loc.T("preferences.link_arrangement_clip_drag"), Loc.T("preferences.link_arrangement_clip_drag_help")),
+                F(Loc.T("preferences.arrangement_clip_loop_drag"), Loc.T("preferences.arrangement_clip_loop_drag_help")),
+                F(Loc.T("preferences.arrangement_track_zoom_wheel"), Loc.T("preferences.zoom_arrangement_track_heights")),
                 F("⇧-click   ⌘-click", Loc.T("preferences.select_a_range_of_tracks")),
             ],
             [grid] =

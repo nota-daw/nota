@@ -154,12 +154,21 @@ bool Engine::TrackCollection::hasClipboard() const {
     return p ? p->runtime.tracks().hasTrackClipboard() : false;
 }
 bool Engine::TrackCollection::moveClipBlock(const std::vector<engine::ClipMoveSpec>& moves) {
+    return moveClipBlock(moves, false);
+}
+bool Engine::TrackCollection::moveClipBlock(const std::vector<engine::ClipMoveSpec>& moves, bool copy) {
+    return placeClipBlock(moves, copy, false);
+}
+bool Engine::TrackCollection::linkClipBlock(const std::vector<engine::ClipMoveSpec>& moves) {
+    return placeClipBlock(moves, true, true);
+}
+bool Engine::TrackCollection::placeClipBlock(const std::vector<engine::ClipMoveSpec>& moves, bool copy, bool linked) {
     auto p = impl_.lock();
     if (!p) return false;
     std::vector<detail::ClipMoveReq> reqs;
     reqs.reserve(moves.size());
     for (const auto& m : moves) reqs.push_back({m.srcTrackId, m.clipIndex, m.dstTrackId, m.newStartBeat});
-    return p->runtime.clips().moveClipBlock(reqs);
+    return p->runtime.clips().moveClipBlock(reqs, copy, linked);
 }
 bool Engine::TrackCollection::copyClipBlock(const std::vector<std::pair<int32_t, int32_t>>& selection) {
     auto p = impl_.lock();

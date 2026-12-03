@@ -1,0 +1,7 @@
+# Verification quickstart
+
+1. Open the Arrangement with tracks of different heights and scroll vertically. Scroll up then down with Ctrl+Alt held above a visible track. Verify the same row point remains anchored until a scroll bound, the heights scale about their originals, and horizontal zoom and playhead stay put. Repeat over a track header and verify only that track changes. Repeat over the ruler and empty space below the tracks to verify all track heights change.
+2. Create MIDI and audio clips on multiple tracks and duplicate a selection with Ctrl-drag. Check the placement preview, timing, compatible tracks, per-clip properties, cancel and undo. Ctrl+Shift-drag and edit shared content from either copy.
+3. At several zoom levels, drag the top-right audio release handle, right edge and bottom-right loop handle. Check that each starts the intended mode. Extend through a partial repeat, double-click a repeat and make one occurrence unique. Compare playback before and after Make Unique.
+4. Repeat a three-beat clip over four bars, slip its offset and set a crossfade for audio. Exercise seek, live playback, bounce, tempo changes, persistence and undo. Verify that a note crossing the loop end releases correctly.
+5. Run Shortcut, localization and relevant Arrangement tests, then the platform build including the smoke suite. Compare uninterrupted playback of representative projects with manually duplicated and linked material at the same buffer size.

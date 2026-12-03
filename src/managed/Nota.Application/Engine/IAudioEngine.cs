@@ -239,6 +239,10 @@ public interface IAudioEngine : IDisposable
     /// clips that stay put, never each other; same-track clips keep their index. One undo
     /// step; <see cref="LastPlacedClips"/> reports each new position in request order.</summary>
     bool MoveClipBlock((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves);
+    /// <summary>Copies a block to explicit destinations in one undo step, leaving the sources intact.</summary>
+    bool CopyClipBlockAt((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves);
+    /// <summary>Duplicates clips at explicit destinations as members of their sources' link groups.</summary>
+    bool LinkClipBlockAt((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves);
     void TrimClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
     /// <summary>Grid resize for an audio clip (grid-relative): warped clips (or unwarped
     /// clips dragged past their source length) stretch; unwarped clips within source
@@ -376,6 +380,14 @@ public interface IAudioEngine : IDisposable
     /// <summary>Sets/gets a clip's user-facing name (empty = default).</summary>
     void SetClipName(int trackId, int clipIndex, string name);
     string GetClipName(int trackId, int clipIndex);
+    ulong GetClipSourceId(int trackId, int clipIndex);
+    (double Begin, double End, double Offset)? GetArrangementClipLoop(int trackId, int clipIndex);
+    bool SetArrangementClipLoop(int trackId, int clipIndex, double begin, double end, double offset, double duration, bool checkpoint);
+    bool RestoreClipSourceId(int trackId, int clipIndex, ulong sourceId);
+    (double Offset, double Duration, int Fades)? GetAudioLoopTiming(int trackId, int clipIndex);
+    bool RestoreAudioLoopTiming(int trackId, int clipIndex, double offset, double duration, int fades);
+    int MakeClipLoopOccurrenceUnique(int trackId, int clipIndex, double beat);
+    bool MakeClipUnique(int trackId, int clipIndex);
     /// <summary>Sets/gets a track's user-facing name (empty = default).</summary>
     void SetTrackName(int trackId, string name);
     string GetTrackName(int trackId);

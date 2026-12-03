@@ -536,7 +536,7 @@ MidiClip consolidateMidiClips(const std::vector<MidiClip>& clips, double s, doub
             m.lengthBeats = std::min(cs + n.startBeat + n.lengthBeats, ce) - on;
             if (m.lengthBeats <= 0.0) continue;
             if (hasVel) m.velocity = n.velocity * std::clamp(c->velocityEnvelope.valueAt(n.startBeat), 0.0f, 1.0f);
-            out.notes.push_back(m);
+            out.notes.write().push_back(m);
         }
     }
     out.volumeEnvelope = stitchEnvelopes(spans, s, e);

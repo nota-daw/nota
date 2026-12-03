@@ -186,7 +186,7 @@ bool RecordingOps::foldSessionLane(MidiTakeLane& l, int32_t lane, const std::vec
         }
         n.velocity = r.velocity;
         attachRecordedExpr(n, exprKey(lane, r.pitch), r.startBeat);
-        s.midi.notes.push_back(n);
+        s.midi.notes.write().push_back(n);
     }
     foldRecordedCtl(s.midi, L);
     rt_.ctlStopPending_ = false;
@@ -243,7 +243,7 @@ bool RecordingOps::foldMidiLane(MidiTakeLane& l, int32_t lane, const std::vector
             const double newStart = std::max(0.0, r.startBeat);
             const double delta = clip.startBeat - newStart;
             if (delta > 0.0) {
-                for (auto& o : clip.notes) o.startBeat += delta;
+                for (auto& o : clip.notes.write()) o.startBeat += delta;
                 clip.lengthBeats += delta;
                 clip.startBeat = newStart;
             }
@@ -254,7 +254,7 @@ bool RecordingOps::foldMidiLane(MidiTakeLane& l, int32_t lane, const std::vector
         n.lengthBeats = r.lengthBeats > 0.0 ? r.lengthBeats : 0.1;
         n.velocity = r.velocity;
         attachRecordedExpr(n, exprKey(lane, r.pitch), r.startBeat);
-        clip.notes.push_back(n);
+        clip.notes.write().push_back(n);
         takeNotes_.push_back({r.pitch, r.startBeat, r.pass});
         // Grow the clip so freshly recorded notes fall inside it (gating in
         // renderInstrumentRaw drops notes past lengthBeats).
@@ -265,7 +265,7 @@ bool RecordingOps::foldMidiLane(MidiTakeLane& l, int32_t lane, const std::vector
     // Replace: remove the notes this take recorded on earlier passes — matched by pitch and
     // absolute start, so notes the clip held before the take (or the user drew) stay.
     if (replacePending) {
-        auto& notes = clip.notes;
+        auto& notes = clip.notes.write();
         for (size_t i = 0; i < notes.size();) {
             const double abs = clip.startBeat + notes[i].startBeat;
             auto it = std::find_if(takeNotes_.begin(), takeNotes_.end(), [&](const TakeNote& k) {
@@ -432,7 +432,7 @@ void RecordingOps::commitCtlRun(MidiClip& clip, int32_t ctl, double slotLen, boo
             const double newStart = std::max(0.0, minAbs);
             const double delta = clip.startBeat - newStart;
             if (delta > 0.0) {
-                for (auto& o : clip.notes) o.startBeat += delta;
+                for (auto& o : clip.notes.write()) o.startBeat += delta;
                 clip.shiftControllers(delta);
                 clip.lengthBeats += delta;
                 clip.startBeat = newStart;

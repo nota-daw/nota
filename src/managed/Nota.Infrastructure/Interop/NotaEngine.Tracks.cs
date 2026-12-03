@@ -113,12 +113,29 @@ public sealed partial class NotaEngine
     /// that stay put, never each other; same-track clips keep their index. One undo step;
     /// <see cref="LastPlacedClips"/> reports each clip's new position in request order.</summary>
     public bool MoveClipBlock((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves)
+        => EditClipBlock(moves, ClipBlockEdit.Move);
+
+    public bool CopyClipBlockAt((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves)
+        => EditClipBlock(moves, ClipBlockEdit.Copy);
+
+    public bool LinkClipBlockAt((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves)
+        => EditClipBlock(moves, ClipBlockEdit.Link);
+
+    private enum ClipBlockEdit { Move, Copy, Link }
+
+    private bool EditClipBlock((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves, ClipBlockEdit edit)
     {
         ThrowIfDisposed();
         if (moves.Length == 0) return false;
         var t = new int[moves.Length]; var c = new int[moves.Length]; var d = new int[moves.Length]; var s = new double[moves.Length];
         for (int i = 0; i < moves.Length; i++) (t[i], c[i], d[i], s[i]) = moves[i];
-        return NativeMethods.ClipsBlockMove(_handle, t, c, d, s, moves.Length) == NativeMethods.NotaResult.Ok;
+        var result = edit switch
+        {
+            ClipBlockEdit.Copy => NativeMethods.ClipsBlockCopyAt(_handle, t, c, d, s, moves.Length),
+            ClipBlockEdit.Link => NativeMethods.ClipsBlockLinkAt(_handle, t, c, d, s, moves.Length),
+            _ => NativeMethods.ClipsBlockMove(_handle, t, c, d, s, moves.Length),
+        };
+        return result == NativeMethods.NotaResult.Ok;
     }
 
     /// <summary>Trims/resizes a clip to a new start + length in beats.</summary>
@@ -467,6 +484,49 @@ public sealed partial class NotaEngine
     /// <summary>Gets a clip's user-facing name (empty when unset).</summary>
     public string GetClipName(int trackId, int clipIndex)
     { ThrowIfDisposed(); return ReadNativeString((b, c) => NativeMethods.ClipGetName(_handle, trackId, clipIndex, b, c)); }
+
+    public ulong GetClipSourceId(int trackId, int clipIndex)
+    { ThrowIfDisposed(); return NativeMethods.ClipSourceId(_handle, trackId, clipIndex); }
+
+    public (double Begin, double End, double Offset)? GetArrangementClipLoop(int trackId, int clipIndex)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipGetArrangementLoop(_handle, trackId, clipIndex, out double begin,
+            out double end, out double offset) != 0 ? (begin, end, offset) : null;
+    }
+
+    public bool SetArrangementClipLoop(int trackId, int clipIndex, double begin, double end, double offset, double duration, bool checkpoint)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipSetArrangementLoop(_handle, trackId, clipIndex, begin, end, offset, duration,
+            checkpoint ? 1 : 0) == NativeMethods.NotaResult.Ok;
+    }
+
+    public bool RestoreClipSourceId(int trackId, int clipIndex, ulong sourceId)
+    { ThrowIfDisposed(); return NativeMethods.ClipRestoreSourceId(_handle, trackId, clipIndex, sourceId) == NativeMethods.NotaResult.Ok; }
+
+    public (double Offset, double Duration, int Fades)? GetAudioLoopTiming(int trackId, int clipIndex)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipAudioLoopTiming(_handle, trackId, clipIndex, out double offset,
+            out double duration, out int fades) != 0 ? (offset, duration, fades) : null;
+    }
+
+    public bool RestoreAudioLoopTiming(int trackId, int clipIndex, double offset, double duration, int fades)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipRestoreAudioLoopTiming(_handle, trackId, clipIndex, offset, duration, fades)
+            == NativeMethods.NotaResult.Ok;
+    }
+
+    public int MakeClipLoopOccurrenceUnique(int trackId, int clipIndex, double beat)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipMakeLoopOccurrenceUnique(_handle, trackId, clipIndex, beat);
+    }
+
+    public bool MakeClipUnique(int trackId, int clipIndex)
+    { ThrowIfDisposed(); return NativeMethods.ClipMakeUnique(_handle, trackId, clipIndex) == NativeMethods.NotaResult.Ok; }
 
     /// <summary>Sets a track's user-facing name.</summary>
     public void SetTrackName(int trackId, string name)

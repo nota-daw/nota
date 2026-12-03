@@ -436,10 +436,15 @@ public sealed class SamplerDto
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
+public sealed record AudioLoopTimingDto(double Offset, double Duration, int Fades);
+
 /// <summary>A placed audio clip (arrangement) or a session take. `Sample` is a
 /// bundle-relative path into <c>samples/</c>.</summary>
 public sealed class AudioClipDto
 {
+    public AudioLoopTimingDto? LoopTiming { get; set; }
+    public ArrangementClipLoopDto? Loop { get; set; }
+    public ulong? ClipSourceId { get; set; }
     public string Sample { get; set; } = "";
     public string? Name { get; set; }
     public bool Active { get; set; } = true;   // clip deactivate / key 0 (v17); default true = plays
@@ -575,8 +580,12 @@ public sealed class DeviceDto
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
+public sealed record ArrangementClipLoopDto(double Begin, double End, double Offset, double? Duration = null);
+
 public sealed class MidiClipDto
 {
+    public ArrangementClipLoopDto? Loop { get; set; }
+    public ulong? ClipSourceId { get; set; }
     public string? Name { get; set; }
     public bool Active { get; set; } = true;   // clip deactivate / key 0 (v17); default true = plays
     public double StartBeat { get; set; }

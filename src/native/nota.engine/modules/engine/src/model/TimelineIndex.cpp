@@ -165,7 +165,10 @@ std::shared_ptr<const TimelineIndex> TimelineIndex::buildForTrack(const Track& t
             AudioClipEntry entry;
             entry.originalIndex = static_cast<int32_t>(ci);
             entry.startBeat = clip.startBeat;
-            if (clip.retainedTiming) {
+            if (clip.loopRegion) {
+                entry.warped = true;
+                entry.warpLenBeats = clip.loopDuration;
+            } else if (clip.retainedTiming) {
                 entry.unwarpedSec = clip.retainedTiming->endSeconds - clip.retainedTiming->startSeconds;
             } else if (clip.warpEnabled) {
                 entry.warped = true;

@@ -7,9 +7,12 @@
 
 #pragma once
 
+#include "model/ClipLoopRegion.h"
+
 #include "core/EnginePrelude.h"
 
 #include "model/ArticulationTable.h"
+#include "model/TrackContent.h"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -59,7 +62,8 @@ struct MidiClip {
     double startBeat = 0.0;   // timeline position of the clip
     double lengthBeats = 4.0; // clip length (for looping later; unused in M2)
     bool active = true;       // clip deactivate (key 0): false = stays but silent
-    std::vector<Note> notes;
+    uint64_t sourceId = 0;    // project-scoped link group, 0 for independent content
+    CowSlice<Note> notes;     // immutable backing shared until an editor explicitly writes
     // Clip envelopes (M9 follow-up): clip-local beats, value 0..1. Velocity scales
     // each note's velocity at note-on; volume scales the instrument output per
     // sample during the clip. Empty = no envelope (fast path).
@@ -73,6 +77,7 @@ struct MidiClip {
     // edited directly. Null when the track has no map. A copied clip carries its source's until
     // the publish replaces it.
     std::shared_ptr<const ArticulationTimeline> articulations;
+    std::optional<ClipLoopRegion> loopRegion; // Arrangement occurrence timing, when enabled
 
     const ControllerCurve* controller(int32_t ctl) const {
         for (const auto& c : controllers)

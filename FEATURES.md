@@ -158,6 +158,12 @@ own window — see
   selected clips by the grid step (⌥← / ⌥→ by a 64th), ⌥↑ / ⌥↓ move them to the next track
   that takes them; clips dropped below the last track make a **New track** per source track,
   with the same instrument, devices and mix.
+  Command-drag (Ctrl-drag on Windows and Linux) on a clip body previews independent copies
+  of the selection. Drop them on compatible tracks with timing and track spacing preserved.
+  Add Shift when starting the drag to create linked copies. Linked MIDI clips share note edits,
+  and **Make unique** unlinks the chosen clip.
+  Drag the bottom-right corner of a clip to loop its audio or MIDI source through the new end.
+  **Make this repeat unique** isolates the repeat under the pointer for independent editing.
   A selected time range (⇧-drag) copies, cuts, duplicates and deletes with ⌘C / ⌘X / ⌘D /
   Delete — just the covered part of each track, cut at the range edges; ⌘V pastes clips or a
   range at the playhead onto the track clicked last (a range replaces what it lands on).
@@ -167,6 +173,8 @@ own window — see
   An **Overview** strip above the ruler shows the whole project in miniature with the
   visible span as a window over it — drag it to scroll, drag its edges (or drag vertically)
   to zoom, double-click to fit the project.
+  Command+Option (Ctrl+Alt on Windows and Linux) plus the mouse wheel resizes a track
+  when the pointer is over its header, or scales all tracks elsewhere in Arrangement.
   - **Sections** — a lane between the Overview and the ruler names spans of the song
     (Intro, Verse, Drop). Drag the empty lane to mark one, click it to jump the playhead
     there, double-click to rename, ⌥-drag its body to move the marker alone and drag its

@@ -23,6 +23,18 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Arrangement track zoom (#1162)**: Scroll with Command+Option (Ctrl+Alt on
+  Windows and Linux) over a track header to resize that track, or anywhere else in
+  Arrangement to scale all track heights. Track heights ease between wheel steps.
+- **Arrangement clip duplication (#1162)**: Command-drag (Ctrl-drag on Windows and Linux)
+  a clip body to preview and place independent audio or MIDI copies on compatible tracks.
+- **Linked Arrangement copies (#1162)**: Add Shift while starting a Command-drag
+  (Ctrl-drag on Windows and Linux) to place linked copies. MIDI note edits follow the link,
+  and the link indicator and source IDs persist when the project is reopened. Use
+  **Make unique** in a clip's menu to unlink that clip in one undoable step.
+- **Arrangement clip loops (#1162)**: Drag the bottom-right corner of an audio or MIDI
+  clip to repeat its source. Loop lengths and offsets are saved with the project.
+  Use **Make this repeat unique** in the clip menu to isolate one repeat for editing.
 - **Time Signature Track (#588)**: Add, move, edit, or delete meter markers by bar below Sections.
   Double-click empty space on the lane to open the marker editor at the nearest bar.
   Show or hide the lane beside Assistant. Transport, Arrangement, Piano Roll, and the default

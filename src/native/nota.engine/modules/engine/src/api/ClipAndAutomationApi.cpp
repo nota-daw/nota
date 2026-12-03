@@ -62,6 +62,39 @@ std::string Engine::Clip::name() const {
     s.resize(static_cast<size_t>(len));
     return s;
 }
+uint64_t Engine::Clip::sourceId() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.clips().clipSourceId(trackId_, index_) : 0;
+}
+bool Engine::Clip::arrangementLoop(double& begin, double& end, double& offset) const {
+    auto p = impl_.lock();
+    return p && p->runtime.clips().arrangementClipLoop(trackId_, index_, begin, end, offset);
+}
+bool Engine::Clip::setArrangementLoop(double begin, double end, double offset, double duration, bool checkpoint) {
+    auto p = impl_.lock();
+    return p && p->runtime.clips().setArrangementClipLoop(trackId_, index_, begin, end, offset, duration, checkpoint);
+}
+bool Engine::Clip::restoreSourceId(uint64_t id) {
+    auto p = impl_.lock();
+    return p && p->runtime.clips().restoreClipSourceId(trackId_, index_, id);
+}
+bool Engine::Clip::audioLoopTiming(double& offset, double& duration, int32_t& fades) const {
+    auto p = impl_.lock();
+    return p && p->runtime.clips().audioLoopTiming(trackId_, index_, offset, duration, fades);
+}
+bool Engine::Clip::restoreAudioLoopTiming(double offset, double duration, int32_t fades) {
+    auto p = impl_.lock();
+    return p && p->runtime.clips().restoreAudioLoopTiming(trackId_, index_, offset, duration, fades);
+}
+int32_t Engine::Clip::makeLoopOccurrenceUnique(double beat) {
+    auto p = impl_.lock();
+    return p ? p->runtime.clips().makeLoopOccurrenceUnique(trackId_, index_, beat) : -1;
+}
+bool Engine::Clip::makeUnique() {
+    auto p = impl_.lock();
+    return p && p->runtime.clips().clipSourceId(trackId_, index_) != 0 &&
+           p->runtime.clips().restoreClipSourceId(trackId_, index_, 0, true);
+}
 bool Engine::Clip::setName(const std::string& name) {
     auto p = impl_.lock();
     return p ? p->runtime.clips().setClipName(trackId_, index_, name) : false;

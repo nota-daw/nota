@@ -89,6 +89,8 @@ public sealed partial class ArrangementView
         public double StartBeat;
         public double LengthBeats;
         public bool IsMidi;
+        public bool SharesSource;
+        public (double Begin, double End, double Offset)? ArrangementLoop;
         public bool Warped; // peak buckets are uniform in beats, rather than elapsed seconds
         public bool RetainedWarpTiming;
         public bool Active = true;   // false = deactivated (key 0): stays but silent + greyed
@@ -119,5 +121,11 @@ public sealed partial class ArrangementView
         /// of a run. Only these carry a name on the lane (design 1a), so a repeated pattern
         /// reads as one block. Computed in <c>Refresh</c>.</summary>
         public bool RunStart = true;
+        public ClipVM CopyForPreview(bool linked)
+        {
+            var preview = (ClipVM)MemberwiseClone();
+            preview.SharesSource = linked;
+            return preview;
+        }
     }
 }

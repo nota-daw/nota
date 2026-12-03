@@ -122,13 +122,30 @@ NotaResult nota_clip_move_to_track(
                : NOTA_ERR_INVALID_ARG;
 }
 
-NotaResult nota_clips_block_move(NotaEngine* e, const int32_t* track_ids, const int32_t* clip_indices,
-    const int32_t* dest_track_ids, const double* new_starts, int32_t n) {
+static NotaResult editClipBlock(NotaEngine* e, const int32_t* track_ids, const int32_t* clip_indices,
+    const int32_t* dest_track_ids, const double* new_starts, int32_t n, bool copy, bool linked = false) {
     if (!e || !track_ids || !clip_indices || !dest_track_ids || !new_starts || n <= 0) return NOTA_ERR_INVALID_ARG;
     std::vector<nota::engine::ClipMoveSpec> moves;
     moves.reserve(static_cast<size_t>(n));
     for (int32_t i = 0; i < n; ++i) moves.push_back({track_ids[i], clip_indices[i], dest_track_ids[i], new_starts[i]});
-    return nota::c_abi::eng(e).tracks().moveClipBlock(moves) ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+    auto tracks = nota::c_abi::eng(e).tracks();
+    const bool changed = linked ? tracks.linkClipBlock(moves) : tracks.moveClipBlock(moves, copy);
+    return changed ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+}
+
+NotaResult nota_clips_block_move(NotaEngine* e, const int32_t* track_ids, const int32_t* clip_indices,
+    const int32_t* dest_track_ids, const double* new_starts, int32_t n) {
+    return editClipBlock(e, track_ids, clip_indices, dest_track_ids, new_starts, n, false);
+}
+
+NotaResult nota_clips_block_copy_at(NotaEngine* e, const int32_t* track_ids, const int32_t* clip_indices,
+    const int32_t* dest_track_ids, const double* new_starts, int32_t n) {
+    return editClipBlock(e, track_ids, clip_indices, dest_track_ids, new_starts, n, true);
+}
+
+NotaResult nota_clips_block_link_at(NotaEngine* e, const int32_t* track_ids, const int32_t* clip_indices,
+    const int32_t* dest_track_ids, const double* new_starts, int32_t n) {
+    return editClipBlock(e, track_ids, clip_indices, dest_track_ids, new_starts, n, true, true);
 }
 
 NotaResult nota_clip_trim(
@@ -500,6 +517,56 @@ NotaResult nota_clip_set_name(NotaEngine* e, int32_t track_id, int32_t clip_inde
     return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id)
                    .clip(clip_index)
                    .setName(name ? std::string(name) : std::string{})
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
+}
+
+uint64_t nota_clip_source_id(NotaEngine* e, int32_t track_id, int32_t clip_index) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).clip(clip_index).sourceId() : 0;
+}
+
+NotaResult nota_clip_restore_source_id(NotaEngine* e, int32_t track_id, int32_t clip_index, uint64_t source_id) {
+    return e && nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).clip(clip_index).restoreSourceId(source_id)
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
+}
+
+int32_t nota_clip_get_arrangement_loop(
+    NotaEngine* e, int32_t track_id, int32_t clip_index, double* begin, double* end, double* offset) {
+    return e && begin && end && offset &&
+           nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id)
+               .clip(clip_index)
+               .arrangementLoop(*begin, *end, *offset);
+}
+NotaResult nota_clip_set_arrangement_loop(NotaEngine* e, int32_t track_id, int32_t clip_index, double begin, double end,
+    double offset, double duration, int32_t checkpoint) {
+    return e && nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id)
+                       .clip(clip_index)
+                       .setArrangementLoop(begin, end, offset, duration, checkpoint != 0)
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
+}
+int32_t nota_clip_audio_loop_timing(
+    NotaEngine* e, int32_t track_id, int32_t clip_index, double* offset, double* duration, int32_t* fades) {
+    return e && offset && duration && fades &&
+           nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id)
+               .clip(clip_index)
+               .audioLoopTiming(*offset, *duration, *fades);
+}
+NotaResult nota_clip_restore_audio_loop_timing(
+    NotaEngine* e, int32_t track_id, int32_t clip_index, double offset, double duration, int32_t fades) {
+    return e && nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id)
+                       .clip(clip_index)
+                       .restoreAudioLoopTiming(offset, duration, fades)
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
+}
+int32_t nota_clip_make_loop_occurrence_unique(NotaEngine* e, int32_t track_id, int32_t clip_index, double beat) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).clip(clip_index).makeLoopOccurrenceUnique(beat)
+             : -1;
+}
+NotaResult nota_clip_make_unique(NotaEngine* e, int32_t track_id, int32_t clip_index) {
+    return e && nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).clip(clip_index).makeUnique()
                ? NOTA_OK
                : NOTA_ERR_INVALID_ARG;
 }

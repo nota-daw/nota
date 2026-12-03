@@ -49,19 +49,19 @@ int EngineRuntime::gatherInstrumentNotes(
 
         auto gatherMode = [&]<bool Shifted, bool Mapped>() {
             auto appendNote = [&](const MidiClip& clip, double clipStart, double clipEnd, bool clipActive, bool hasVel,
-                                  const Note& note) {
+                                  const Note& note, double sourceBegin, double sourceEnd, double timelineOrigin) {
                 double shiftS = 0.0;
                 if constexpr (Shifted)
                     shiftS = artTable ? trackShiftS + articulationOffsetMs(artTable, note.articulation) * msToS
                                       : trackShiftS;
-                if (note.muted || note.startBeat >= clip.lengthBeats || note.startBeat + note.lengthBeats <= 0.0)
+                if (note.muted || note.startBeat >= sourceEnd || note.startBeat + note.lengthBeats <= sourceBegin)
                     return;
                 auto at = [&](double clipBeat) {
-                    if constexpr (Mapped) return renderSampleAtBeat(clip.startBeat + clipBeat, blockStart, spb);
+                    if constexpr (Mapped) return renderSampleAtBeat(timelineOrigin + clipBeat, blockStart, spb);
                     else
-                        return clipStart + clipBeat * spb;
+                        return clipStart + (clipBeat - sourceBegin) * spb;
                 };
-                const double nominalOn = at(std::max(0.0, note.startBeat));
+                const double nominalOn = at(std::max(sourceBegin, note.startBeat));
                 double nominalOff = at(note.startBeat + note.lengthBeats);
                 if (nominalOff > clipEnd) nominalOff = clipEnd;
                 const double onS = Shifted ? nominalOn + shiftS : nominalOn;
@@ -79,22 +79,42 @@ int EngineRuntime::gatherInstrumentNotes(
                     evs[n++] = {static_cast<int32_t>(offS - blockStart), false, note.pitch, 0.0f, 0.0f};
                 if (xev && note.expr && clipActive)
                     noteExprEvents(note, at(note.startBeat) + shiftS - blockStart, offS - blockStart, frames, spb, xev,
-                        *xn, kMaxBlockExpr, tmap, tsr, tplay, clip.startBeat + note.startBeat, shiftS);
+                        *xn, kMaxBlockExpr, tmap, tsr, tplay, timelineOrigin + note.startBeat, shiftS);
             };
 
+            auto appendLoop = [&](const MidiClip& clip, double qStart, double qEnd) {
+                double cursor = std::max(0.0, qStart - clip.startBeat);
+                const double limit = qEnd - clip.startBeat;
+                const bool hasVel = !clip.velocityEnvelope.points.empty();
+                // Bound the work even if a source interval is shorter than a sample.
+                for (int i = 0; i < 1024 && cursor < limit && n < 1024; ++i) {
+                    const auto span = clip.loopRegion->occurrence(clip.lengthBeats, cursor);
+                    if (!span) break;
+                    const double start = clip.startBeat + span->instanceBegin;
+                    const double end = clip.startBeat + span->instanceEnd;
+                    const double sourceEnd = span->sourceBegin + (span->instanceEnd - span->instanceBegin);
+                    const double startSample = renderSampleAtBeat(start, blockStart, spb);
+                    const double endSample = renderSampleAtBeat(end, blockStart, spb);
+                    for (const Note& note : clip.notes)
+                        appendNote(clip, startSample, endSample, clip.active, hasVel, note, span->sourceBegin,
+                            sourceEnd, start - span->sourceBegin);
+                    cursor = span->instanceEnd;
+                }
+            };
+            const double minShiftMs = t.midiOffsetMs() + (idx ? idx->minArtOffsetMs() : 0.0);
+            const double maxShiftMs = t.midiOffsetMs() + (idx ? idx->maxArtOffsetMs() : 0.0);
+            const double maxBps = Mapped ? (TimelineIndex::kMaxConservTempoBpm / 60.0) : (tsr / spb);
+            const double maxBeatsPerMs = std::max(maxBps, tsr / spb) / 1000.0;
+            const double padBefore = std::max(0.0, maxShiftMs) * maxBeatsPerMs + 0.05;
+            const double padAfter = std::max(0.0, -minShiftMs) * maxBeatsPerMs + 0.05;
+            const double b0 = (Mapped && tmap) ? tmap->beatAt(tplay / tsr) : blockStart / spb;
+            const double b1 = (Mapped && tmap) ? tmap->beatAt((tplay + frames) / tsr) : (blockStart + frames) / spb;
+            const double rawStart = std::min(b0, b1);
+            const double rawEnd = std::max(b0, b1);
+            const double qStart = rawStart - padBefore;
+            const double qEnd = rawEnd + padAfter;
+
             if (idx && !seamOffs_) {
-                const double minShiftMs = t.midiOffsetMs() + idx->minArtOffsetMs();
-                const double maxShiftMs = t.midiOffsetMs() + idx->maxArtOffsetMs();
-                const double maxBps = Mapped ? (TimelineIndex::kMaxConservTempoBpm / 60.0) : (tsr / spb);
-                const double maxBeatsPerMs = std::max(maxBps, tsr / spb) / 1000.0;
-                const double padBefore = std::max(0.0, maxShiftMs) * maxBeatsPerMs + 0.05;
-                const double padAfter = std::max(0.0, -minShiftMs) * maxBeatsPerMs + 0.05;
-                const double b0 = (Mapped && tmap) ? tmap->beatAt(tplay / tsr) : blockStart / spb;
-                const double b1 = (Mapped && tmap) ? tmap->beatAt((tplay + frames) / tsr) : (blockStart + frames) / spb;
-                const double rawStart = std::min(b0, b1);
-                const double rawEnd = std::max(b0, b1);
-                const double qStart = rawStart - padBefore;
-                const double qEnd = rawEnd + padAfter;
 
                 if (xev) {
                     idx->forEachMidiClipInWindow(rawStart - 0.05, rawEnd + 0.05, -1.0, [&](int32_t ci) {
@@ -107,14 +127,18 @@ int EngineRuntime::gatherInstrumentNotes(
                 }
                 idx->forEachMidiClipInWindow(qStart, qEnd, -1.0, [&](int32_t ci) {
                     const MidiClip& clip = t.midiClips[static_cast<size_t>(ci)];
+                    if (clip.loopRegion) {
+                        appendLoop(clip, qStart, qEnd);
+                        return;
+                    }
                     const bool clipActive = clip.active;
                     const double clipStart = renderSampleAtBeat(clip.startBeat, blockStart, spb);
                     const double clipEnd = renderSampleAtBeat(clip.startBeat + clip.lengthBeats, blockStart, spb);
                     const bool hasVel = !clip.velocityEnvelope.points.empty();
                     idx->forEachNoteInClip(
                         ci, qStart - clip.startBeat, qEnd - clip.startBeat, -1.0, [&](int32_t noteIdx) {
-                            appendNote(
-                                clip, clipStart, clipEnd, clipActive, hasVel, clip.notes[static_cast<size_t>(noteIdx)]);
+                            appendNote(clip, clipStart, clipEnd, clipActive, hasVel,
+                                clip.notes[static_cast<size_t>(noteIdx)], 0.0, clip.lengthBeats, clip.startBeat);
                         });
                     if (xev && clipActive && !clip.controllers.empty())
                         clipCtlEvents(clip, clipStart, clipEnd, blockStart, frames, spb, chaseNotes_, xev, *xn,
@@ -122,13 +146,19 @@ int EngineRuntime::gatherInstrumentNotes(
                 });
             } else {
                 for (const MidiClip& clip : t.midiClips.read()) {
+                    if (clip.loopRegion) {
+                        appendLoop(clip, qStart, qEnd);
+                        continue;
+                    }
                     const bool clipActive = clip.active;
                     const double clipStart = renderSampleAtBeat(clip.startBeat, blockStart, spb);
                     const double clipEnd = renderSampleAtBeat(clip.startBeat + clip.lengthBeats, blockStart, spb);
                     if (xev && clipActive && !clip.controllers.empty())
                         clipCtlEndResets(clip, clipStart, clipEnd, blockStart, frames, xev, *xn, kMaxBlockExpr);
                     const bool hasVel = !clip.velocityEnvelope.points.empty();
-                    for (const Note& note : clip.notes) appendNote(clip, clipStart, clipEnd, clipActive, hasVel, note);
+                    for (const Note& note : clip.notes)
+                        appendNote(
+                            clip, clipStart, clipEnd, clipActive, hasVel, note, 0.0, clip.lengthBeats, clip.startBeat);
                     if (xev && clipActive && !clip.controllers.empty())
                         clipCtlEvents(clip, clipStart, clipEnd, blockStart, frames, spb, chaseNotes_, xev, *xn,
                             kMaxBlockExpr, tmap, tsr, tplay);

@@ -43,6 +43,7 @@ inline double audioLenBeats(const AudioClip& c, double spb, double devSR, const 
 // unwarped uses the source region.
 inline double audioDisplayLenBeats(const AudioClip& c, double spb, double devSR, const TempoMap* map = nullptr,
     double fromBeat = std::numeric_limits<double>::quiet_NaN()) {
+    if (c.loopRegion) return c.loopDuration;
     if (c.retainedTiming) {
         const double start = std::isnan(fromBeat) ? c.startBeat : fromBeat;
         const double duration = c.retainedTiming->endSeconds - c.retainedTiming->startSeconds;
@@ -133,7 +134,7 @@ inline MidiClip midiCarveLeft(const MidiClip& src, double endLocal) { // keep [s
     r.startBeat = src.startBeat;
     r.lengthBeats = endLocal;
     for (const auto& n : src.notes)
-        if (n.startBeat < endLocal) r.notes.push_back(n);
+        if (n.startBeat < endLocal) r.notes.write().push_back(n);
     r.sliceControllersFrom(src, 0.0, endLocal);
     return r;
 }
@@ -146,7 +147,7 @@ inline MidiClip midiCarveRight(const MidiClip& src, double startLocal) { // keep
         if (n.startBeat >= startLocal) {
             Note m = n;
             m.startBeat -= startLocal;
-            r.notes.push_back(m);
+            r.notes.write().push_back(m);
         }
     r.sliceControllersFrom(src, startLocal, r.lengthBeats);
     return r;
@@ -273,6 +274,21 @@ inline void audioOverwriteRange(
         const double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, map);
         if (ce <= ns + eps || cs >= ne - eps) {
             out.push_back(c);
+            continue;
+        }
+        if (c.loopRegion) {
+            if (ns > cs + eps) {
+                AudioClip left = c;
+                left.loopDuration = ns - cs;
+                out.push_back(std::move(left));
+            }
+            if (ne < ce - eps) {
+                AudioClip right = c;
+                right.startBeat = ne;
+                right.loopDuration = ce - ne;
+                right.loopRegion->offset += ne - cs;
+                out.push_back(std::move(right));
+            }
             continue;
         }
         if (c.retainedTiming) {

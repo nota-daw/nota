@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace nota::detail {
@@ -99,12 +100,13 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
         const double clipStart = clip.startBeat * spb;
         const double clipEnd = (clip.startBeat + clip.lengthBeats) * spb;
         const bool hasVel = !clip.velocityEnvelope.points.empty();
-        auto handleNote = [&](const Note& note) {
-            if (note.muted || note.startBeat >= clip.lengthBeats || note.startBeat + note.lengthBeats <= 0.0) return;
+        auto handleNote = [&](const Note& note, double sourceBegin, double sourceEnd, double start, double end) {
+            if (note.muted || note.startBeat >= sourceEnd || note.startBeat + note.lengthBeats <= sourceBegin) return;
             const double shiftS =
                 artTable ? trackShiftS + articulationOffsetMs(artTable, note.articulation) * msToS : trackShiftS;
-            const double onS = clipStart + std::max(0.0, note.startBeat) * spb + shiftS;
-            const double offS = std::min(clipEnd, clipStart + (note.startBeat + note.lengthBeats) * spb) + shiftS;
+            const double origin = start - sourceBegin * spb;
+            const double onS = origin + std::max(sourceBegin, note.startBeat) * spb + shiftS;
+            const double offS = std::min(end, origin + (note.startBeat + note.lengthBeats) * spb) + shiftS;
             float vel = note.velocity;
             if (hasVel) vel *= std::clamp(clip.velocityEnvelope.valueAt(note.startBeat), 0.0f, 1.0f);
             if (clipActive && onS >= blockStart && onS < blockStart + frames && n < 1024)
@@ -113,14 +115,28 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
             if (offS >= blockStart && offS < blockStart + frames && n < 1024)
                 midiScratch[n++] = {static_cast<int32_t>(offS - blockStart), false, note.pitch, 0.0f, 0.0f};
             if (note.expr && clipActive)
-                noteExprEvents(note, clipStart + note.startBeat * spb + shiftS - blockStart, offS - blockStart, frames,
+                noteExprEvents(note, origin + note.startBeat * spb + shiftS - blockStart, offS - blockStart, frames,
                     spb, exprScratch, xn, kMaxBlockExpr);
         };
+        if (clip.loopRegion) {
+            double cursor = std::max(0.0, clipLocalStartB);
+            for (int i = 0; i < 1024 && cursor < clipLocalEndB && n < 1024; ++i) {
+                const auto span = clip.loopRegion->occurrence(clip.lengthBeats, cursor);
+                if (!span) break;
+                const double sourceEnd = span->sourceBegin + (span->instanceEnd - span->instanceBegin);
+                const double start = (clip.startBeat + span->instanceBegin) * spb;
+                const double end = (clip.startBeat + span->instanceEnd) * spb;
+                for (const Note& note : clip.notes) handleNote(note, span->sourceBegin, sourceEnd, start, end);
+                cursor = span->instanceEnd;
+            }
+            return;
+        }
         if (indexedNotes && idx) {
-            idx->forEachNoteInClip(clipIdx, clipLocalStartB, clipLocalEndB, -1.0,
-                [&](int32_t noteIdx) { handleNote(clip.notes[static_cast<size_t>(noteIdx)]); });
+            idx->forEachNoteInClip(clipIdx, clipLocalStartB, clipLocalEndB, -1.0, [&](int32_t noteIdx) {
+                handleNote(clip.notes[static_cast<size_t>(noteIdx)], 0.0, clip.lengthBeats, clipStart, clipEnd);
+            });
         } else {
-            for (const Note& note : clip.notes) handleNote(note);
+            for (const Note& note : clip.notes) handleNote(note, 0.0, clip.lengthBeats, clipStart, clipEnd);
         }
         if (clipActive)
             clipCtlEvents(clip, clipStart, clipEnd, blockStart, frames, spb, false, exprScratch, xn, kMaxBlockExpr);
@@ -149,8 +165,11 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
             if (clip.active)
                 clipCtlEndResets(clip, clip.startBeat * spb, (clip.startBeat + clip.lengthBeats) * spb, blockStart,
                     frames, exprScratch, xn, kMaxBlockExpr);
-        for (size_t ci = 0; ci < t.midiClips.size(); ++ci)
-            processClip(t.midiClips[ci], static_cast<int32_t>(ci), false, 0.0, 0.0);
+        for (size_t ci = 0; ci < t.midiClips.size(); ++ci) {
+            const auto& clip = t.midiClips[ci];
+            processClip(clip, static_cast<int32_t>(ci), false, blockStart / spb - clip.startBeat - 0.05,
+                (blockStart + frames) / spb - clip.startBeat + 0.05);
+        }
     }
 
     std::sort(midiScratch, midiScratch + n, midiEvLess);
@@ -210,6 +229,97 @@ void EngineRuntime::renderAudioClipsAt(
     }
 }
 
+namespace {
+void mixLoopedAudio(const AudioClip& clip, float* dst, int32_t frames, double blockStart, double spb, float extraGain,
+    const Transport& clock, bool allowSyncFill) {
+    if (spb <= 0.0 || !clip.sample) return;
+    const auto& source = *clip.sample;
+    const double sr = clock.sampleRate();
+    const auto& loop = *clip.loopRegion;
+    const double duration = clip.loopDuration;
+    const auto* cache = clock.hasTempoMap() ? clip.tempoWarpCache() : clip.warpCache.get();
+    if (clip.warpEnabled && (!cache || cache->frames <= 0)) return;
+    const auto* retained = clip.retainedTiming.get();
+    const auto atBeat = [&](double beat) { return clock.hasTempoMap() ? clock.samplesAtBeat(beat) : beat * spb; };
+    const auto beatAt = [&](double sample) { return clock.hasTempoMap() ? clock.beatAtSamples(sample) : sample / spb; };
+    const auto sourceSamples = [&](double beat) {
+        if (retained && retained->map)
+            return (retained->map->secondsAt(retained->originalStartBeat + beat) - retained->startSeconds) * sr;
+        if (retained) return beat * sr * 60.0 / retained->flatBpm;
+        return atBeat(clip.loopAnchor() + beat) - atBeat(clip.loopAnchor());
+    };
+    const auto sourceFrame = [&](double beat) {
+        const double progress = sourceSamples(beat);
+        if (clip.warpEnabled) {
+            const bool reversed = clip.reversed != (clock.hasTempoMap() && clip.tempoWarp && clip.tempoWarp->reversed);
+            return reversed ? static_cast<double>(cache->frames - 1) - progress : progress;
+        }
+        const double ratio = source.sourceSampleRate / sr * clip.pitchRatio();
+        return clip.sourceOffsetFrames +
+               (clip.reversed ? static_cast<double>(clip.effectiveLength() - 1) - progress * ratio : progress * ratio);
+    };
+    const double start = atBeat(clip.startBeat);
+    const double end = atBeat(clip.startBeat + duration);
+    const auto* timing = clip.loopTiming ? &*clip.loopTiming : nullptr;
+    const double envelopeStart = timing ? atBeat(clip.loopAnchor()) : start;
+    const double envelopeEnd = timing ? atBeat(clip.loopAnchor() + timing->duration) : end;
+    const bool fadeHead = timing ? (timing->fades & 1) != 0 : clip.fadeHead;
+    const bool fadeTail = timing ? (timing->fades & 2) != 0 : clip.fadeTail;
+    const double frameLo = clip.warpEnabled ? 0.0 : clip.sourceOffsetFrames;
+    const double frameHi = clip.warpEnabled ? static_cast<double>(cache->frames - 1)
+                                            : frameLo + static_cast<double>(clip.effectiveLength() - 1);
+    if (frameHi < frameLo) return;
+    std::optional<ClipLoopSpan> span;
+    int32_t slot = -1;
+    for (int32_t i = 0; i < frames; ++i) {
+        const double sample = blockStart + i;
+        if (sample < start || sample >= end) continue;
+        const double local = std::max(0.0, beatAt(sample) - clip.startBeat);
+        if (!span || local >= span->instanceEnd) {
+            span = loop.occurrence(duration, local);
+            if (!span) continue;
+            if (!clip.warpEnabled && source.isStreaming()) {
+                const double last = std::min(span->instanceEnd, beatAt(blockStart + frames) - clip.startBeat);
+                const double a =
+                    std::clamp(sourceFrame(span->sourceBegin + local - span->instanceBegin), frameLo, frameHi);
+                const double b =
+                    std::clamp(sourceFrame(span->sourceBegin + last - span->instanceBegin), frameLo, frameHi);
+                source.source->preparePlaybackWindow(static_cast<int64_t>(std::min(a, b)),
+                    static_cast<int64_t>(std::max(a, b)) + 1, clip.reversed, allowSyncFill);
+            }
+        }
+        const double phase = span->sourceBegin + local - span->instanceBegin;
+        const double pos = sourceFrame(phase);
+        if (pos < frameLo || pos > frameHi) continue;
+        const auto a = static_cast<int64_t>(pos);
+        const auto b = std::min(a + 1, static_cast<int64_t>(frameHi));
+        float l0, l1, r0, r1;
+        if (clip.warpEnabled) {
+            const float* pcm = cache->data();
+            l0 = pcm[a * 2];
+            r0 = pcm[a * 2 + 1];
+            l1 = pcm[b * 2];
+            r1 = pcm[b * 2 + 1];
+        } else {
+            source.readStereoFast(a, slot, allowSyncFill, l0, r0);
+            source.readStereoFast(b, slot, allowSyncFill, l1, r1);
+        }
+        const double fraction = pos - static_cast<double>(a);
+        const float volume =
+            clip.volumeEnvelope.points.empty() ? 1.0f : std::clamp(clip.volumeEnvelope.valueAt(phase), 0.0f, 1.0f);
+        const float pan =
+            clip.panEnvelope.points.empty() ? 0.0f : std::clamp(clip.panEnvelope.valueAt(phase), -1.0f, 1.0f);
+        const float gain =
+            clip.gain * extraGain * volume *
+            clip.adsr.gainAt(local + (timing ? timing->offset : 0.0), timing ? timing->duration : duration) *
+            static_cast<float>(
+                audioClipEdgeGain(sample - envelopeStart, envelopeEnd - envelopeStart, sr, fadeHead, fadeTail));
+        dst[i * 2] += static_cast<float>(l0 + (l1 - l0) * fraction) * gain * (1.0f - std::max(0.0f, pan));
+        dst[i * 2 + 1] += static_cast<float>(r0 + (r1 - r0) * fraction) * gain * (1.0f + std::min(0.0f, pan));
+    }
+}
+} // namespace
+
 // One clip of renderAudioClipsRaw — shared with Session audio slots, which loop a clip on
 // their own clock (renderSessionAudioSlotRaw).
 template <bool mapped, bool retained>
@@ -217,6 +327,10 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
     float extraGain, const Transport& clock, bool forceSyncFill) {
     if (!clip.active) return; // deactivated clip (key 0): stays on the timeline but silent
     if constexpr (!retained) {
+        if (clip.loopRegion) {
+            mixLoopedAudio(clip, dst, frames, blockStart, spb, extraGain, clock, forceSyncFill || !deviceBlock_);
+            return;
+        }
         if (clip.retainedTiming) {
             mixAudioClip<false, true>(clip, dst, frames, blockStart, spb, extraGain, clock, forceSyncFill);
             return;
