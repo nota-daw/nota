@@ -74,7 +74,8 @@ const char* DynamicEq::paramName(int32_t i) const {
 uint32_t DynamicEq::paramFlags(int32_t i) const {
     switch (i) {
     case View: return dsp::kParamEditorView;
-    case Solo:
+    case Lookahead: return dsp::kParamConfig;
+    case Solo: return dsp::kParamDisplayState | dsp::kParamNoPreset;
     case Analyzer:
     case AnaRange:
     case AnaPeak:

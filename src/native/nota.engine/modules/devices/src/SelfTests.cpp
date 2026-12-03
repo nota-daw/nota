@@ -429,6 +429,59 @@ bool runBuiltinFxSelfTest() {
             devices::EqFilterBank::buildSoloBand(soloC, Eq::LowCut, 2, sr, 120.0, 0.71) <= 0) {
             eqProOk = false;
         }
+
+        // Linear Phase + Solo must preserve latencySamples() alignment and FDL history across solo exit.
+        Eq eqLinSolo;
+        eqLinSolo.setSampleRate(sr, 512);
+        eqLinSolo.setParam(Eq::PhaseMode, static_cast<float>(Eq::PhaseLinear));
+        eqLinSolo.setParam(Eq::LinQuality, static_cast<float>(devices::EqLinearPhase::Low));
+        eqLinSolo.setParam(Eq::SoloBand, 3.0f);
+        eqLinSolo.setParam(2 * Eq::kPerBand + Eq::Freq, 1000.0f);
+        eqLinSolo.setParam(2 * Eq::kPerBand + Eq::Q, 0.71f);
+        const int32_t linLat = eqLinSolo.latencySamples(); // 512
+        std::vector<float> imp(static_cast<size_t>(linLat) * 4u, 0.0f);
+        imp[0] = imp[1] = 1.0f;
+        eqLinSolo.process(imp.data(), linLat * 2);
+        float maxBefore = 0.0f, maxAfter = 0.0f;
+        for (int32_t i = 0; i < linLat; ++i)
+            maxBefore = std::max(maxBefore, std::fabs(imp[static_cast<size_t>(i) * 2u]));
+        for (int32_t i = linLat; i < linLat + 128; ++i)
+            maxAfter = std::max(maxAfter, std::fabs(imp[static_cast<size_t>(i) * 2u]));
+        if (linLat != 512 || maxBefore > 1.0e-5f || maxAfter < 0.02f) eqProOk = false;
+
+        // EqLinearPhase routing fade: Mid/Side -> Stereo crossfade keeps old bank's LR cross-terms during blend
+        // and clears LR/RL on the new Stereo bank so future switches never leak stale cross-channel responses.
+        devices::EqLinearPhase lp;
+        lp.prepare(sr);
+        lp.setQuality(devices::EqLinearPhase::Low);
+        bool rOn[Eq::kBands]{true};
+        int rTy[Eq::kBands]{Eq::LowShelf}, rSl[Eq::kBands]{0}, rCh[Eq::kBands]{Eq::ChMid}, rSec[Eq::kBands]{1};
+        double rF[Eq::kBands]{1000.0}, rG[Eq::kBands]{12.0}, rQ[Eq::kBands]{0.71};
+        dsp::BiquadCoeffs rC[Eq::kBands][devices::EqFilterBank::kMaxSections]{};
+        rSec[0] = devices::EqFilterBank::buildBand(rC[0], rTy[0], rSl[0], sr, rF[0], rG[0], rQ[0]);
+        lp.updateKernels(rOn, rTy, rSl, rCh, rF, rG, rQ, rC, rSec, Eq::kBands, 1.0);
+        // Warm FDL past 512-sample latency with L=0.5, R=0 (Mid gain creates cross-channel signal in R).
+        std::vector<float> lrFade(1024u * 2u, 0.0f);
+        for (int32_t i = 0; i < 1024; ++i) lrFade[static_cast<size_t>(i) * 2u] = 0.5f;
+        lp.process(lrFade.data(), 1024);
+        // Switch band to Stereo; first processed block crossfades old Mid bank -> new Stereo bank.
+        rCh[0] = Eq::ChStereo;
+        lp.updateKernels(rOn, rTy, rSl, rCh, rF, rG, rQ, rC, rSec, Eq::kBands, 1.0);
+        std::vector<float> fadeBlk(256u * 2u, 0.0f);
+        for (int32_t i = 0; i < 256; ++i) fadeBlk[static_cast<size_t>(i) * 2u] = 0.5f;
+        lp.process(fadeBlk.data(), 256);
+        float maxFadeR = 0.0f;
+        for (int32_t i = 0; i < 128; ++i)
+            maxFadeR = std::max(maxFadeR, std::fabs(fadeBlk[static_cast<size_t>(i) * 2u + 1u]));
+        if (maxFadeR < 0.02f) eqProOk = false;
+        // Settle Stereo output across 2048 frames: R must return to 0 with no residual cross-talk.
+        std::vector<float> settleSt(2048u * 2u, 0.0f);
+        for (int32_t i = 0; i < 2048; ++i) settleSt[static_cast<size_t>(i) * 2u] = 0.5f;
+        lp.process(settleSt.data(), 2048);
+        float tailR = 0.0f;
+        for (int32_t i = 1920; i < 2048; ++i)
+            tailR = std::max(tailR, std::fabs(settleSt[static_cast<size_t>(i) * 2u + 1u]));
+        if (tailR > 1.0e-4f) eqProOk = false;
     }
 
     return p4Ok && eqProOk && flat > in * 0.7 && flat < in * 1.3 && cut < in * 0.7 && cut > in * 0.02 &&

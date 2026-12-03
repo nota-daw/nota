@@ -238,8 +238,13 @@ void testDeviceParamFlags() {
     const int32_t eqOut = findParam(eq, "Output");
     expect(nota_device_param_flags(eng, t, eq, eqView) == NOTA_PARAM_EDITOR_VIEW, "C ABI EQ View flag");
     expect(nota_device_param_flags(eng, t, eq, eqLabels) == NOTA_PARAM_DISPLAY_STATE, "C ABI EQ Labels flag");
-    expect(nota_device_param_flags(eng, t, eq, eqSolo) == NOTA_PARAM_DISPLAY_STATE, "C ABI EQ Solo Band flag");
+    expect(nota_device_param_flags(eng, t, eq, eqSolo) == (NOTA_PARAM_DISPLAY_STATE | NOTA_PARAM_NO_PRESET),
+        "C ABI EQ Solo Band flag");
     expect(nota_device_param_flags(eng, t, eq, eqCollision) == NOTA_PARAM_DISPLAY_STATE, "C ABI EQ Collision flag");
+    expect(nota_device_param_flags(eng, t, eq, findParam(eq, "Phase Mode")) == NOTA_PARAM_CONFIG,
+        "C ABI EQ Phase Mode config flag");
+    expect(nota_device_param_flags(eng, t, eq, findParam(eq, "Linear Quality")) == NOTA_PARAM_CONFIG,
+        "C ABI EQ Linear Quality config flag");
     expect(nota_device_param_flags(eng, t, eq, eqOut) == NOTA_PARAM_SOUND, "C ABI EQ Output flag");
     expect(nota_builtin_device_param_flags(eng, 0, eqLabels) == NOTA_PARAM_DISPLAY_STATE,
         "C ABI builtin EQ Labels flag matches instance");

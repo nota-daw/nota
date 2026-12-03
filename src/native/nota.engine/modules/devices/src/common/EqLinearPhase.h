@@ -67,7 +67,7 @@ class EqLinearPhase {
     int numParts_ = 15;
     int activeBank_ = 0;
     bool crossfadeNextBlock_ = false;
-    bool hasMatrix_ = false;
+    bool bankHasMatrix_[2]{};
     bool initialized_ = false;
 
     // Partition FFT + synthesis FFTs (one per power-of-2 quality size up to 16384, pre-allocated in prepare)

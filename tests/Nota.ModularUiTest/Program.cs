@@ -545,6 +545,78 @@ static class CardChecks
             check(true, $"{devName}: opens Pop-out window cleanly");
         }
         chainView.CloseDeviceWindows();
+
+        // Review fixes regression checks (band note preservation, multi-band drag freq + undo, full-band Spectrum Grab guard, empty Match capture).
+        DeviceView.SetSize(engine, eqTrack, eq8, CardSize.L);
+        DeviceView.SetSize(engine, eqTrack, dyneq, CardSize.L);
+        engine.EqSetBandText(eqTrack, eq8, 1, "Body", "Keep this note");
+        engine.EqSetBandText(eqTrack, dyneq, 1, "Warmth", "Keep dyn note");
+        chainView.Show(eqTrack);
+        pump();
+
+        var eqCurve = chainWin.GetVisualDescendants().OfType<Eq8Curve>().First();
+        var dynCurve = chainWin.GetVisualDescendants().OfType<DynamicEqCurve>().First();
+        eqCurve.SelectedBand = 1;
+        dynCurve.SelectedBand = 1;
+        pump();
+
+        // Rename band 2 in EqBottomDock -> Note must stay intact.
+        var eqLblBox = eqCurve.GetVisualAncestors().OfType<DockPanel>().First().GetVisualDescendants().OfType<TextBox>().First();
+        eqLblBox.Text = "Sub";
+        eqLblBox.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        var dynLblBox = dynCurve.GetVisualAncestors().OfType<DockPanel>().First().GetVisualDescendants().OfType<TextBox>().First();
+        dynLblBox.Text = "Punch";
+        dynLblBox.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        pump();
+        check(engine.EqBandText(eqTrack, eq8, 1, 0) == "Sub" && engine.EqBandText(eqTrack, eq8, 1, 1) == "Keep this note",
+            "EQ-8 rename preserves saved band note");
+        check(engine.EqBandText(eqTrack, dyneq, 1, 0) == "Punch" && engine.EqBandText(eqTrack, dyneq, 1, 1) == "Keep dyn note",
+            "Dynamic EQ-8 rename preserves saved band note");
+
+        // Multi-band drag shifts frequency on every selected band and undoes atomically.
+        float f1Before = engine.DeviceGetParam(eqTrack, eq8, Eq8.P(1, Eq8.FreqF));
+        float f2Before = engine.DeviceGetParam(eqTrack, eq8, Eq8.P(2, Eq8.FreqF));
+        eqCurve.SelectedBand = 1;
+        eqCurve.SelectBandWithModifier(2, toggleMulti: true);
+        pump();
+        var n1Pt = (Point)typeof(Eq8Curve).GetMethod("NodeAt", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(eqCurve, new object[] { 1 })!;
+        var eqWinPt1 = eqCurve.TranslatePoint(n1Pt, chainWin)!.Value;
+        chainWin.MouseDown(eqWinPt1, Avalonia.Input.MouseButton.Left); pump();
+        chainWin.MouseMove(new Point(eqWinPt1.X + 45, eqWinPt1.Y - 10), Avalonia.Input.RawInputModifiers.LeftMouseButton); pump();
+        chainWin.MouseUp(new Point(eqWinPt1.X + 45, eqWinPt1.Y - 10), Avalonia.Input.MouseButton.Left); pump();
+        float f1After = engine.DeviceGetParam(eqTrack, eq8, Eq8.P(1, Eq8.FreqF));
+        float f2After = engine.DeviceGetParam(eqTrack, eq8, Eq8.P(2, Eq8.FreqF));
+        bool multiMoved = f1After > f1Before * 1.05f && f2After > f2Before * 1.05f;
+        bool multiUndid = engine.Undo()
+            && Math.Abs(engine.DeviceGetParam(eqTrack, eq8, Eq8.P(1, Eq8.FreqF)) - f1Before) < 0.01f
+            && Math.Abs(engine.DeviceGetParam(eqTrack, eq8, Eq8.P(2, Eq8.FreqF)) - f2Before) < 0.01f;
+        check(multiMoved && multiUndid, "EQ-8 multi-band drag moves all grouped frequencies and undoes atomically");
+
+        // Spectrum Grab refuses to overwrite _selected when all 8 bands are active.
+        for (int b = 0; b < Eq8.Bands; b++) engine.DeviceSetParam(eqTrack, eq8, Eq8.P(b, Eq8.On), 1f);
+        eqCurve.SelectedBand = 2;
+        float b2TypeBefore = engine.DeviceGetParam(eqTrack, eq8, Eq8.P(2, Eq8.TypeF));
+        float b2FreqBefore = engine.DeviceGetParam(eqTrack, eq8, Eq8.P(2, Eq8.FreqF));
+        typeof(Eq8Curve).GetField("_grabHot", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(eqCurve, true);
+        typeof(Eq8Curve).GetField("_grabHz", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(eqCurve, 6500.0);
+        var emptyPt = eqCurve.TranslatePoint(new Point(20, 20), chainWin)!.Value;
+        chainWin.MouseDown(emptyPt, Avalonia.Input.MouseButton.Left); pump();
+        chainWin.MouseUp(emptyPt, Avalonia.Input.MouseButton.Left); pump();
+        check(engine.DeviceGetParam(eqTrack, eq8, Eq8.P(2, Eq8.TypeF)) == b2TypeBefore
+            && engine.DeviceGetParam(eqTrack, eq8, Eq8.P(2, Eq8.FreqF)) == b2FreqBefore,
+            "EQ-8 Spectrum Grab does not overwrite active bands when all 8 bands are enabled");
+
+        // EQ Match ignores empty/unmeasured live snapshots.
+        var matchState = new Eq8MatchState();
+        var matchPanel = Eq8MatchHelper.BuildMatchPanel(engine, eqTrack, eq8, matchState,
+            () => null, () => (false, Array.Empty<float>()), _ => { }, () => { }, () => { });
+        var capBtn = matchPanel.GetVisualDescendants().OfType<Button>().First();
+        capBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        pump();
+        bool applyDisabled = !matchPanel.GetVisualDescendants().OfType<Button>().Last().IsEnabled;
+        check(matchState.SourceSpec is null && applyDisabled,
+            "EQ Match refuses capture and disables Apply before valid audio measurement");
+
         chainWin.Close();
 
         // Knob drag tracker: stationary holds produce 0 delta; boundary recenter warps absorb subpixel jumps cleanly.
@@ -577,5 +649,37 @@ static class CardChecks
             }
         }
         check(warped && Math.Abs(dySum - (-30.0)) < 1e-6, $"knob drag tracker: downward drag delta conserved across warp ({dySum:F2} == -30.00)");
+
+        // Fast fling (> 12 px) and delayed warp delivery (> 250 ms) must never produce a large backward jump.
+        var trkFast = new KnobDragTracker(new Point(350, 200));
+        Point? flingWarp = null;
+        double cy = 200;
+        for (int s = 1; s <= 4 && flingWarp is null; s++)
+        {
+            cy += 10;
+            trkFast.Step(new Point(350, cy), safe, 3000 + s * 16L, out _, out flingWarp);
+        }
+        bool fastOk = flingWarp is { } fw
+            && trkFast.Step(new Point(fw.X, fw.Y + 25), safe, 3100, out double fastDy, out _)
+            && Math.Abs(fastDy - (-25.0)) < 1e-6;
+        check(fastOk, "knob drag tracker: fast fling during warp tracks from destination without jumping backwards");
+
+        var trkLate = new KnobDragTracker(new Point(350, 200));
+        Point? lateWarp = null;
+        double ly = 200;
+        for (int s = 1; s <= 4 && lateWarp is null; s++)
+        {
+            ly += 10;
+            trkLate.Step(new Point(350, ly), safe, 4000 + s * 16L, out _, out lateWarp);
+        }
+        bool lateOk = lateWarp is { } lw
+            && !trkLate.Step(new Point(lw.X, lw.Y + 0.5), safe, 4450, out double lateDy, out _)
+            && lateDy == 0;
+        check(lateOk, "knob drag tracker: delayed recenter (> 250 ms) absorbs warp cleanly");
+
+        // LinearPhaseBrickwallDb reflects LinQuality (higher quality sharpens low-frequency cut skirt).
+        double brickLow = EqMath.LinearPhaseBrickwallDb(true, 30.0, 48000.0, 0, 20.0);
+        double brickMax = EqMath.LinearPhaseBrickwallDb(true, 30.0, 48000.0, 3, 20.0);
+        check(brickMax < brickLow - 6.0, $"EQ-8 LinearPhaseBrickwallDb sharpens with quality (Low {brickLow:0.0} dB vs Max {brickMax:0.0} dB)");
     }
 }

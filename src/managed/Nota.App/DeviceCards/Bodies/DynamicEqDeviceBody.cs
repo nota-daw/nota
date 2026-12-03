@@ -95,7 +95,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
         void ShowKeyMenu(Control at) => EqActions.ShowSidechainMenu(at, engine, track, di, () => { ctx.NotifyChanged(); RefreshAll(); });
 
         string LabelOf(int b) => engine.EqBandText(track, di, b, 0);
-        void SetLabel(int b, string label) { engine.EqSetBandText(track, di, b, label, ""); RefreshAll(); }
+        void SetLabel(int b, string label) { engine.EqSetBandText(track, di, b, label, engine.EqBandText(track, di, b, 1)); RefreshAll(); }
 
         dock = new EqBottomDock(
             engine, track, di,

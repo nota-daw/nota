@@ -43,19 +43,22 @@ internal static class Eq8MatchHelper
     private const int SpecN = Eq8.kSpec;
 
     /// <summary>Synthesize an ideal pink −4.5 dB/oct target spectrum anchored around 1 kHz level of `srcSpec`.</summary>
-    public static float[] BuildPinkTarget(float[] srcSpec)
+    public static float[] BuildPinkTarget(float[]? srcSpec)
     {
         var dst = new float[SpecN];
         double anchorDb = -36.0;
-        int cnt = 0;
-        double sum = 0;
-        for (int i = SpecN / 3; i < (SpecN * 2) / 3 && i < srcSpec.Length; i++)
+        if (srcSpec is not null)
         {
-            if (srcSpec[i] <= -95f) continue;
-            sum += srcSpec[i];
-            cnt++;
+            int cnt = 0;
+            double sum = 0;
+            for (int i = SpecN / 3; i < (SpecN * 2) / 3 && i < srcSpec.Length; i++)
+            {
+                if (srcSpec[i] <= -95f) continue;
+                sum += srcSpec[i];
+                cnt++;
+            }
+            if (cnt > 0) anchorDb = sum / cnt;
         }
-        if (cnt > 0) anchorDb = sum / cnt;
         for (int i = 0; i < SpecN; i++)
         {
             double f = EqMath.NToFreq(i / (double)(SpecN - 1));
@@ -156,7 +159,7 @@ internal static class Eq8MatchHelper
         int track,
         int device,
         Eq8MatchState state,
-        Func<float[]> getLivePre,
+        Func<float[]?> getLivePre,
         Func<(bool Valid, float[] Spec)> getSidechain,
         Action<float[]?> setOverlay,
         Action onSidechainPicked,
@@ -176,10 +179,20 @@ internal static class Eq8MatchHelper
             setOverlay(Eq8MatchBank.PreviewRef ? state.RefSpec : null);
         }
 
+        var capSrcBtn = new Button { FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
+        var capRefBtn = new Button { FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
+        var pinkBtn = new Button { Content = Loc.T("device.eq.match.pink_target"), FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
+        var clearBtn = new Button { Content = Loc.T("device.eq.match.reset"), FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
+        var matchScBtn = new Button { Content = Loc.T("device.eq.match.apply_sidechain"), FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
+        var applyBtn = new Button { Content = Loc.T("device.eq.match.apply_fit"), FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
+        Action? scSync = null;
+
         void UpdateStatus()
         {
+            var livePre = getLivePre();
             bool hasSrc = state.SourceSpec is not null;
             var sc = getSidechain();
+            scSync?.Invoke();
             string srcTxt = state.IsCapturingSource ? Loc.T("device.eq.match.capturing")
                 : hasSrc ? Loc.T("device.eq.match.ready") : Loc.T("device.eq.match.none");
             string refTxt = state.IsCapturingRef ? Loc.T("device.eq.match.capturing")
@@ -187,15 +200,11 @@ internal static class Eq8MatchHelper
                 : Eq8MatchBank.SharedRefSpec is not null ? (Eq8MatchBank.SharedRefLabel ?? Loc.T("device.eq.match.ready"))
                 : sc.Valid ? Loc.T("device.eq.match.sidechain_name") : Loc.T("device.eq.match.none");
             status.Text = Loc.F("device.eq.match.status", srcTxt, refTxt);
+            bool canApplySrc = hasSrc || livePre is not null;
+            matchScBtn.IsEnabled = canApplySrc && sc.Valid;
+            applyBtn.IsEnabled = canApplySrc && (state.RefSpec is not null || sc.Valid);
             SyncOverlay();
         }
-
-        var capSrcBtn = new Button { FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
-        var capRefBtn = new Button { FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
-        var pinkBtn = new Button { Content = Loc.T("device.eq.match.pink_target"), FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
-        var clearBtn = new Button { Content = Loc.T("device.eq.match.reset"), FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
-        var matchScBtn = new Button { Content = Loc.T("device.eq.match.apply_sidechain"), FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
-        var applyBtn = new Button { Content = Loc.T("device.eq.match.apply_fit"), FontSize = 8.5, Height = 20, Padding = new Thickness(6, 0) };
 
         DispatcherTimer? capTimer = null;
         void StopCapture()
@@ -215,9 +224,9 @@ internal static class Eq8MatchHelper
             StopCapture();
             var acc = new double[SpecN];
             int count = 0;
-            void AddFrame(float[] frame)
+            void AddFrame(float[]? frame)
             {
-                if (frame.Length < SpecN) return;
+                if (frame is null || frame.Length < SpecN) return;
                 bool any = false;
                 for (int i = 0; i < SpecN; i++) if (frame[i] > -130f) { any = true; break; }
                 if (!any) return;
@@ -279,7 +288,7 @@ internal static class Eq8MatchHelper
             UpdateStatus();
         };
 
-        var scPickBtn = EqActions.BuildSidechainDropdown(engine, track, device, () => { UpdateStatus(); onSidechainPicked(); }, out var _);
+        var scPickBtn = EqActions.BuildSidechainDropdown(engine, track, device, () => { UpdateStatus(); onSidechainPicked(); }, out scSync);
 
         // Amount slider (0..200%, default 75%)
         var amtVal = new TextBlock { FontSize = 8, Foreground = TextPrimary, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -323,11 +332,12 @@ internal static class Eq8MatchHelper
         {
             StopCapture();
             var sc = getSidechain();
-            if (!sc.Valid) return;
+            var src = state.SourceSpec ?? getLivePre();
+            if (!sc.Valid || src is null) { UpdateStatus(); return; }
             state.LocalRefSpec = (float[])sc.Spec.Clone();
             Eq8MatchBank.SharedRefSpec = (float[])sc.Spec.Clone();
             Eq8MatchBank.SharedRefLabel = TrackTag(engine, engine.DeviceSidechainSource(track, device));
-            ApplyMatch(engine, track, device, state.SourceSpec ?? getLivePre(), sc.Spec, Eq8MatchBank.AmountFraction, Eq8MatchBank.AdaptivePeakMode);
+            ApplyMatch(engine, track, device, src, sc.Spec, Eq8MatchBank.AmountFraction, Eq8MatchBank.AdaptivePeakMode);
             UpdateStatus();
             onApplied();
         };
@@ -336,7 +346,7 @@ internal static class Eq8MatchHelper
             StopCapture();
             var src = state.SourceSpec ?? getLivePre();
             var rf = state.RefSpec ?? (getSidechain().Valid ? getSidechain().Spec : null);
-            if (rf is null) return;
+            if (src is null || rf is null) { UpdateStatus(); return; }
             ApplyMatch(engine, track, device, src, rf, Eq8MatchBank.AmountFraction, Eq8MatchBank.AdaptivePeakMode);
             UpdateStatus();
             onApplied();
@@ -368,7 +378,7 @@ internal static class Eq8MatchHelper
         int track,
         int device,
         Eq8MatchState state,
-        Func<float[]> getLivePre,
+        Func<float[]?> getLivePre,
         Func<(bool Valid, float[] Spec)> getSidechain,
         Action<float[]?> setOverlay,
         Action onSidechainPicked,

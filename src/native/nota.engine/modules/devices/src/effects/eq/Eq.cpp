@@ -63,6 +63,7 @@ void Eq::setSampleRate(double sr, int32_t maxBlock) {
     for (auto& c : cfgKey_) c = -1;
     lastPhase_ = phaseMode();
     lastSoloKey_ = -1;
+    wasSolo_ = false;
     linDirty_ = true;
     autoSr_ = -1.0;
     autoDb_ = 0.0;

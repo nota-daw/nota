@@ -172,9 +172,11 @@ internal static class EqLabelTests
         using var _ = e;
         e.EqSetBandText(t, d, 1, "Body", "Warmth around 300 Hz");
         e.DeviceSetParam(t, d, 1 * 5 + 3, 3f);
+        e.DeviceSetParam(t, d, 72, 2f);   // Solo Band 2 active during save must NOT be captured
         var doc = PresetService.Capture(e, t, d, "Vocal");
-        yield return (doc?.BandText is { Count: 1 } bt && bt[0].Band == 2 && bt[0].Label == "Body",
-            "a user preset of an EQ-8 saves its band labels and notes");
+        yield return (doc?.BandText is { Count: 1 } bt && bt[0].Band == 2 && bt[0].Label == "Body"
+                      && doc.NamedParams is not null && !doc.NamedParams.ContainsKey("Solo Band"),
+            "a user preset of an EQ-8 saves its band labels and notes without capturing Solo Band");
 
         // Through the file format, then onto a new EQ-8 and in place onto another one.
         string json = System.Text.Json.JsonSerializer.Serialize(doc);
@@ -216,9 +218,11 @@ internal static class EqLabelTests
         int t = e.AddAudioTrack();
         int d = e.AddBuiltinDevice(t, 13);
         e.EqSetBandText(t, d, 2, "Box Cut", "Tame 300 Hz room buildup.");
+        e.DeviceSetParam(t, d, 82, 3f);   // Solo active during save must NOT be captured
         var doc = PresetService.Capture(e, t, d, "User DynEq");
-        yield return (doc?.BandText is { Count: 1 } bt && bt[0].Band == 3 && bt[0].Label == "Box Cut",
-            "Dynamic EQ-8 user preset captures band labels and notes");
+        yield return (doc?.BandText is { Count: 1 } bt && bt[0].Band == 3 && bt[0].Label == "Box Cut"
+                      && doc.NamedParams is not null && !doc.NamedParams.ContainsKey("Solo"),
+            "Dynamic EQ-8 user preset captures band labels and notes without capturing Solo");
 
         int d2 = e.AddBuiltinDevice(t, 13);
         e.EqSetBandText(t, d2, 4, "Old", "stale");

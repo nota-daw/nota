@@ -80,7 +80,7 @@ internal sealed class EqDeviceBody : IDeviceBody
         int LinQualOf() => Math.Clamp((int)Math.Round(P(Eq8.LinQualityP)), 0, 3);
         bool textOk = engine is not System.Reflection.DispatchProxy || engine is CardSizeEngineProxy;
         string LabelOf(int b) => engine.EqBandText(track, di, b, 0);
-        void SetLabel(int b, string label) { engine.EqSetBandText(track, di, b, label, ""); RefreshAll(); }
+        void SetLabel(int b, string label) { engine.EqSetBandText(track, di, b, label, engine.EqBandText(track, di, b, 1)); RefreshAll(); }
 
         static TextBlock Caps(string t, IBrush? c = null, double fs = NotaType.KnobLabel) => new()
         { Text = NotaText.Label(t), FontSize = fs, FontWeight = FontWeight.Medium, Foreground = c ?? TextTertiary, VerticalAlignment = VerticalAlignment.Center };

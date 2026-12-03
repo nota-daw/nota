@@ -88,7 +88,10 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
     private Point _dragAnchor;
     private bool _dragFine, _dragCtrlQ, _marquee;
     private Point _marqueeStart, _marqueeNow;
-    private bool _gestFreq, _gestGain, _gestQ, _gestRange;
+    private readonly bool[] _gestFreqB = new bool[DynEq.Bands];
+    private readonly bool[] _gestGainB = new bool[DynEq.Bands];
+    private readonly bool[] _gestQB = new bool[DynEq.Bands];
+    private bool _gestGainAny, _gestRange, _gestRangeMode, _dragUndoOpen;
 
     private readonly float[] _gr = new float[DynEq.Bands];
     private readonly float[] _lvl = new float[DynEq.Bands];
@@ -310,6 +313,11 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             if (ModeOf(_dragRange) == DynEq.Static && Math.Abs(p.Y - _dragAnchor.Y) > 3)
             {
                 int targetMode = dRng < 0 ? DynEq.Duck : DynEq.Lift;
+                if (!_gestRangeMode)
+                {
+                    _gestRangeMode = true;
+                    _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(_dragRange, DynEq.ModeF), "");
+                }
                 SetRaw(DynEq.P(_dragRange, DynEq.ModeF), targetMode);
             }
             SetP(_dragRange, DynEq.RangeF, nextRng);
@@ -339,14 +347,21 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
                 double dxNorm = (p.X - _dragAnchor.X) / w * sens;
                 double newF = DynEq.NToFreq(Math.Clamp(DynEq.FreqToN(_dragStartFreq[_drag]) + dxNorm, 0, 1));
                 if (PianoOn && !fine) newF = EqMath.SnapToSemitone(newF);
-                SetP(_drag, DynEq.FreqF, newF);
+                double appliedDx = DynEq.FreqToN(newF) - DynEq.FreqToN(_dragStartFreq[_drag]);
+                foreach (int b in ActiveDragGroup())
+                {
+                    double nextF = b == _drag
+                        ? newF
+                        : DynEq.NToFreq(Math.Clamp(DynEq.FreqToN(_dragStartFreq[b]) + appliedDx, 0, 1));
+                    SetP(b, DynEq.FreqF, nextF);
+                }
 
-                if (_gestGain)
+                if (_gestGainAny)
                 {
                     double dGain = (DynEq.NToGain(p.Y / PlotH, gR) - DynEq.NToGain(_dragAnchor.Y / PlotH, gR)) * sens;
                     foreach (int b in ActiveDragGroup())
                     {
-                        if (DynEq.HasGain(BandType(b))) SetP(b, DynEq.GainF, Math.Clamp(_dragStartGain[b] + dGain, -30, 30));
+                        if (_gestGainB[b] && DynEq.HasGain(BandType(b))) SetP(b, DynEq.GainF, Math.Clamp(_dragStartGain[b] + dGain, -30, 30));
                     }
                 }
             }
@@ -372,7 +387,7 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         int h = Hit(p), rh = h < 0 ? HitRangeHandle(p) : -1, lb = (h < 0 && rh < 0) ? HitLabel(p) : -1;
         _hoverRangeHandle = rh;
         _grabHot = false;
-        if (h < 0 && rh < 0 && lb < 0 && _specOk && AnaMode != EqMath.AnaOff && p.Y <= PlotH)
+        if (h < 0 && rh < 0 && lb < 0 && _specOk && AnaMode != EqMath.AnaOff && p.Y <= PlotH && FirstFreeBand() >= 0)
         {
             float[] raw = AnaMode == EqMath.AnaPre ? _pre : _post;
             EqGraphOverlay.ApplyTilt(raw, _tilt1, AnaTilt);
@@ -453,6 +468,8 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             _dragRange = rb;
             _dragAnchor = p;
             _dragStartRange = P(rb, DynEq.RangeF);
+            _engine.BeginUndoGroup();
+            _dragUndoOpen = true;
             _gestRange = true;
             _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(rb, DynEq.RangeF), "");
             e.Pointer.Capture(this);
@@ -461,28 +478,28 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
         }
         if (hit < 0)
         {
-            if (_grabHot)
+            if (_grabHot && FirstFreeBand() is var target and >= 0)
             {
-                int free = FirstFreeBand();
-                int target = free >= 0 ? free : _selected;
                 _engine.BeginUndoGroup();
                 try
                 {
-                    Gesture(DynEq.P(target, DynEq.On), () =>
-                    {
-                        SetP(target, DynEq.On, 1);
-                        SetP(target, DynEq.TypeF, DynEq.Bell);
-                        SetP(target, DynEq.FreqF, _grabHz);
-                        SetP(target, DynEq.GainF, 0);
-                        SetP(target, DynEq.QF, 3.5);
-                    });
+                    Gesture(DynEq.P(target, DynEq.TypeF), () => SetP(target, DynEq.TypeF, DynEq.Bell));
+                    Gesture(DynEq.P(target, DynEq.FreqF), () => SetP(target, DynEq.FreqF, _grabHz));
+                    Gesture(DynEq.P(target, DynEq.GainF), () => SetP(target, DynEq.GainF, 0));
+                    Gesture(DynEq.P(target, DynEq.QF), () => SetP(target, DynEq.QF, 3.5));
+                    Gesture(DynEq.P(target, DynEq.ModeF), () => SetP(target, DynEq.ModeF, DynEq.Static));
+                    Gesture(DynEq.SlopeBase + target, () => SetRaw(DynEq.SlopeBase + target, 0));
+                    Gesture(DynEq.ChannelBase + target, () => SetRaw(DynEq.ChannelBase + target, DynEq.St));
+                    Gesture(DynEq.P(target, DynEq.On), () => SetP(target, DynEq.On, 1));
                 }
                 finally { _engine.EndUndoGroup(); }
+                _grabHot = false;
                 SelectedBand = target;
                 hit = target;
             }
             else
             {
+                _grabHot = false;
                 if ((e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) == 0)
                 {
                     _multi.Clear();
@@ -511,19 +528,32 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             _dragStartQ[b] = P(b, DynEq.QF);
         }
         e.Pointer.Capture(this);
-        _gestFreq = true;
-        _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(hit, DynEq.FreqF), "");
-        if (DynEq.HasGain(BandType(hit)))
+        _engine.BeginUndoGroup();
+        _dragUndoOpen = true;
+        _gestGainAny = false;
+        foreach (int b in ActiveDragGroup())
         {
-            _gestGain = true;
-            _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(hit, DynEq.GainF), "");
-        }
-        if (EqMath.HasQ(BandType(hit)))
-        {
-            _gestQ = true;
-            _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(hit, DynEq.QF), "");
+            _gestFreqB[b] = true;
+            _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(b, DynEq.FreqF), "");
+            if (DynEq.HasGain(BandType(b)))
+            {
+                _gestGainB[b] = true;
+                _gestGainAny = true;
+                _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(b, DynEq.GainF), "");
+            }
+            if (EqMath.HasQ(BandType(b)))
+            {
+                _gestQB[b] = true;
+                _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(b, DynEq.QF), "");
+            }
         }
         e.Handled = true;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        EndDrag();
+        base.OnDetachedFromVisualTree(e);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -543,16 +573,20 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
 
     private void EndDrag()
     {
-        if (_dragRange >= 0 && _gestRange)
-            _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(_dragRange, DynEq.RangeF), "");
-        if (_drag >= 0)
+        if (_dragRange >= 0)
         {
-            if (_gestFreq) _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(_drag, DynEq.FreqF), "");
-            if (_gestGain) _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(_drag, DynEq.GainF), "");
-            if (_gestQ) _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(_drag, DynEq.QF), "");
+            if (_gestRange) _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(_dragRange, DynEq.RangeF), "");
+            if (_gestRangeMode) _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(_dragRange, DynEq.ModeF), "");
         }
+        for (int b = 0; b < DynEq.Bands; b++)
+        {
+            if (_gestFreqB[b]) { _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(b, DynEq.FreqF), ""); _gestFreqB[b] = false; }
+            if (_gestGainB[b]) { _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(b, DynEq.GainF), ""); _gestGainB[b] = false; }
+            if (_gestQB[b]) { _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, DynEq.P(b, DynEq.QF), ""); _gestQB[b] = false; }
+        }
+        if (_dragUndoOpen) { _dragUndoOpen = false; _engine.EndUndoGroup(); }
         _drag = -1; _dragRange = -1;
-        _gestFreq = _gestGain = _gestQ = _gestRange = _dragFine = _dragCtrlQ = false;
+        _gestGainAny = _gestRange = _gestRangeMode = _dragFine = _dragCtrlQ = false;
         InvalidateVisual();
     }
 
@@ -580,11 +614,16 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
             double mult = WheelInput.ZoomFactor(e.Delta.Y, fine ? 1.03 : 1.15);
             var targets = _multi.Contains(b) ? (IEnumerable<int>)_multi : new[] { b };
-            foreach (int t in targets)
+            _engine.BeginUndoGroup();
+            try
             {
-                if (!EqMath.HasQ(BandType(t))) continue;
-                Gesture(DynEq.P(t, DynEq.QF), () => SetP(t, DynEq.QF, Math.Clamp(P(t, DynEq.QF) * mult, 0.025, 40)));
+                foreach (int t in targets)
+                {
+                    if (!EqMath.HasQ(BandType(t))) continue;
+                    Gesture(DynEq.P(t, DynEq.QF), () => SetP(t, DynEq.QF, Math.Clamp(P(t, DynEq.QF) * mult, 0.025, 40)));
+                }
             }
+            finally { _engine.EndUndoGroup(); }
         }
         Edited?.Invoke(); InvalidateVisual();
         e.Handled = true;
@@ -655,8 +694,13 @@ public sealed class DynamicEqCurve : Control, IValueEntryHost
             var mi = new MenuItem { Header = EqMath.TypeName(t), ToggleType = MenuItemToggleType.Radio, IsChecked = t == curT };
             mi.Click += (_, _) =>
             {
-                Gesture(DynEq.P(b, DynEq.TypeF), () => SetP(b, DynEq.TypeF, t));
-                if (!DynEq.HasGain(t) && curM != DynEq.Static) SetMode(_engine, _track, _device, b, DynEq.Static);
+                _engine.BeginUndoGroup();
+                try
+                {
+                    Gesture(DynEq.P(b, DynEq.TypeF), () => SetP(b, DynEq.TypeF, t));
+                    if (!DynEq.HasGain(t) && curM != DynEq.Static) SetMode(_engine, _track, _device, b, DynEq.Static);
+                }
+                finally { _engine.EndUndoGroup(); }
                 Edited?.Invoke(); InvalidateVisual();
             };
             typeSub.Items.Add(mi);

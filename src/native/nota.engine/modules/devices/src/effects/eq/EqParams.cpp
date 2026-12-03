@@ -66,6 +66,9 @@ const char* Eq::paramName(int32_t i) const {
 uint32_t Eq::paramFlags(int32_t i) const {
     switch (i) {
     case View: return dsp::kParamEditorView;
+    case PhaseMode:
+    case LinQuality: return dsp::kParamConfig;
+    case SoloBand: return dsp::kParamDisplayState | dsp::kParamNoPreset;
     case Analyzer:
     case AnaRange:
     case AnaPeak:
@@ -75,8 +78,7 @@ uint32_t Eq::paramFlags(int32_t i) const {
     case AnaSpeed:
     case AnaFreeze:
     case Collision:
-    case PianoRuler:
-    case SoloBand: return dsp::kParamDisplayState;
+    case PianoRuler: return dsp::kParamDisplayState;
     default: return dsp::kParamSound;
     }
 }

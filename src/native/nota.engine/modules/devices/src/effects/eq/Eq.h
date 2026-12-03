@@ -211,6 +211,7 @@ class Eq : public Device, public dsp::capabilities::ISlotAnnotationDevice {
     int cfgKey_[kBands] = {};
     int lastPhase_ = PhaseZero;
     int lastSoloKey_ = -1;
+    bool wasSolo_ = false;
     bool linDirty_ = true;
     int lastLinQuality_ = devices::EqLinearPhase::Med;
     float autoKey_[kAutoKeys] = {};

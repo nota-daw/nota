@@ -421,9 +421,10 @@ internal static class EqMath
         return 10 * Math.Log10(Math.Max(m2, 1e-24));
     }
 
-    public static double LinearPhaseBrickwallDb(bool isLowCut, double fc, double sr, double freqHz)
+    public static double LinearPhaseBrickwallDb(bool isLowCut, double fc, double sr, int linQuality, double freqHz)
     {
-        double binStep = sr / 2048.0;
+        int synthN = linQuality switch { 0 => 2048, 1 => 4096, 2 => 8192, _ => 16384 };
+        double binStep = sr / synthN;
         double trans = Math.Max(binStep * 1.5, fc * 0.015);
         double h;
         if (isLowCut)
@@ -1003,12 +1004,14 @@ internal static class EqActions
 
     public static Control BuildSidechainDropdown(IAudioEngine engine, int track, int device, Action notifyAndRefresh, out Action sync)
     {
+        Action? selfSync = null;
         var (btn, doSync) = DeviceCardKit.Dropdown(
             () => engine.DeviceSidechainSource(track, device) >= 0
                 ? SidechainSourcePicker.Name(engine, engine.DeviceSidechainKey(track, device))
                 : Loc.T("device.eq.no_sidechain"),
-            fly => PopulateSidechainMenu(fly, engine, track, device, notifyAndRefresh),
+            fly => PopulateSidechainMenu(fly, engine, track, device, () => { selfSync?.Invoke(); notifyAndRefresh(); }),
             Loc.T("device.eq.sidechain_tip"));
+        selfSync = doSync;
         sync = doSync;
         return btn;
     }

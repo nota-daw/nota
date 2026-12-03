@@ -144,7 +144,7 @@ void EqLinearPhase::updateKernels(const bool* bandOn, const int* bandType, const
             break;
         }
     }
-    hasMatrix_ = anyMixMatrix;
+    bankHasMatrix_[nextBank] = anyMixMatrix;
 
     const double binStep = sr_ / static_cast<double>(synthN);
     for (int k = 0; k <= halfBins; ++k) {
@@ -236,7 +236,10 @@ void EqLinearPhase::updateKernels(const bool* bandOn, const int* bandType, const
         buildChannelKernel(nextBank, numParts_, synthN, firLen, centerTap, 3, brickMag_[3].data());
     } else {
         for (int p = 0; p < numParts_; ++p) {
-            kernelBank_[nextBank][static_cast<size_t>(p)].rr = kernelBank_[nextBank][static_cast<size_t>(p)].ll;
+            auto& dst = kernelBank_[nextBank][static_cast<size_t>(p)];
+            dst.rr = dst.ll;
+            dst.lr.fill({});
+            dst.rl.fill({});
         }
     }
 
@@ -256,7 +259,7 @@ void EqLinearPhase::runPartitionBlock(int bankIdx, float* outL, float* outR) NOT
         const std::complex<float>* xr = fdlR_.data() + offset;
         const auto& kn = kernelBank_[bankIdx][static_cast<size_t>(p)];
 
-        if (!hasMatrix_) {
+        if (!bankHasMatrix_[bankIdx]) {
             // Packed bin 0 stores real DC in .real() and real Nyquist in .imag() — real products don't mix!
             accSpecL_[0] += std::complex<float>{xl[0].real() * kn.ll[0].real(), xl[0].imag() * kn.ll[0].imag()};
             accSpecR_[0] += std::complex<float>{xr[0].real() * kn.rr[0].real(), xr[0].imag() * kn.rr[0].imag()};

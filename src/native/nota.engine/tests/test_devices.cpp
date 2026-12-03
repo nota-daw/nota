@@ -239,7 +239,10 @@ void testRacksAndHelpers() {
         if (eq) {
             expect(findFlag(*eq, "View") == nota::dsp::kParamEditorView, "Eq View flag");
             expect(findFlag(*eq, "Analyzer") == nota::dsp::kParamDisplayState, "Eq Analyzer flag");
-            expect(findFlag(*eq, "Solo Band") == nota::dsp::kParamDisplayState, "Eq Solo Band flag");
+            expect(findFlag(*eq, "Solo Band") == (nota::dsp::kParamDisplayState | nota::dsp::kParamNoPreset),
+                "Eq Solo Band flag");
+            expect(findFlag(*eq, "Phase Mode") == nota::dsp::kParamConfig, "Eq Phase Mode flag");
+            expect(findFlag(*eq, "Linear Quality") == nota::dsp::kParamConfig, "Eq Linear Quality flag");
             expect(findFlag(*eq, "Labels") == nota::dsp::kParamDisplayState, "Eq Labels flag");
             expect(findFlag(*eq, "Analyzer Tilt") == nota::dsp::kParamDisplayState, "Eq Analyzer Tilt flag");
             expect(findFlag(*eq, "Output") == nota::dsp::kParamSound, "Eq Output sound flag");
@@ -247,7 +250,9 @@ void testRacksAndHelpers() {
         auto dyn = DeviceRegistry::createAudioEffect(static_cast<int32_t>(AudioEffectKind::DynamicEq));
         if (dyn) {
             expect(findFlag(*dyn, "View") == nota::dsp::kParamEditorView, "DynEq View flag");
-            expect(findFlag(*dyn, "Solo") == nota::dsp::kParamDisplayState, "DynEq Solo flag");
+            expect(findFlag(*dyn, "Solo") == (nota::dsp::kParamDisplayState | nota::dsp::kParamNoPreset),
+                "DynEq Solo flag");
+            expect(findFlag(*dyn, "Lookahead") == nota::dsp::kParamConfig, "DynEq Lookahead flag");
             expect(findFlag(*dyn, "Collision") == nota::dsp::kParamDisplayState, "DynEq Collision flag");
             expect(findFlag(*dyn, "Piano Ruler") == nota::dsp::kParamDisplayState, "DynEq Piano Ruler flag");
             expect(findFlag(*dyn, "Output") == nota::dsp::kParamSound, "DynEq Output sound flag");

@@ -302,16 +302,35 @@ void Eq::process(float* buf, int32_t frames) {
     scBuf_ = nullptr;
     scFrames_ = 0;
 
-    if (soloIdx >= 0) {
+    auto runSolo = [&]() {
         const double soloF = clampd(bp(soloIdx, Freq), 20.0, sr * 0.49);
         const double soloQ = clampd(bp(soloIdx, Q), 0.025, 40.0);
         processSolo(buf, frames, soloIdx, typeOf(soloIdx), slopeOf(soloIdx), channelOf(soloIdx), sr, soloF, soloQ);
-    } else {
-        if (lastSoloKey_ >= 0) {
-            soloCascade_.reset();
-            lastSoloKey_ = -1;
+    };
+
+    if (phase == PhaseLinear) {
+        const bool soloActive = soloIdx >= 0;
+        if (soloActive != wasSolo_) {
+            linDirty_ = true;
+            wasSolo_ = soloActive;
         }
-        if (phase == PhaseLinear) {
+        if (soloActive) {
+            if (linDirty_) {
+                bool offBands[kBands]{};
+                int dummyI[kBands]{};
+                double dummyD[kBands]{};
+                dsp::BiquadCoeffs dummyC[kBands][kMaxSec]{};
+                linPhase_.updateKernels(
+                    offBands, dummyI, dummyI, dummyI, dummyD, dummyD, dummyD, dummyC, dummyI, kBands, scale);
+                linDirty_ = false;
+            }
+            linPhase_.process(buf, frames);
+            runSolo();
+        } else {
+            if (lastSoloKey_ >= 0) {
+                soloCascade_.reset();
+                lastSoloKey_ = -1;
+            }
             const double linGlide = 1.0 - std::exp(-static_cast<double>(frames) / (0.02 * sr));
             double curF[kBands]{}, curG[kBands]{}, curQ[kBands]{};
             dsp::BiquadCoeffs curCoeffs[kBands][kMaxSec];
@@ -335,7 +354,16 @@ void Eq::process(float* buf, int32_t frames) {
                 linDirty_ = false;
             }
             linPhase_.process(buf, frames);
+        }
+    } else {
+        wasSolo_ = false;
+        if (soloIdx >= 0) {
+            runSolo();
         } else {
+            if (lastSoloKey_ >= 0) {
+                soloCascade_.reset();
+                lastSoloKey_ = -1;
+            }
             for (int32_t chunkOff = 0; chunkOff < frames; chunkOff += maxOsBlock_) {
                 const int32_t cf = std::min(frames - chunkOff, maxOsBlock_);
                 processBlockZeroOrNatural(

@@ -16,7 +16,7 @@ namespace Nota.App;
 /// <summary>Stateful tracker computing drift-free pointer deltas and boundary-only recenter warps.</summary>
 internal sealed class KnobDragTracker
 {
-    private Point _lastPos, _warpFrom;
+    private Point _lastPos;
     private Point? _warpTarget;
     private long _warpMs;
 
@@ -27,19 +27,24 @@ internal sealed class KnobDragTracker
         warpTo = null;
         if (_warpTarget is { } wt)
         {
-            if (nowMs - _warpMs > 250)
+            double distToWarpSq = (pos.X - wt.X) * (pos.X - wt.X) + (pos.Y - wt.Y) * (pos.Y - wt.Y);
+            double distToLastSq = (pos.X - _lastPos.X) * (pos.X - _lastPos.X) + (pos.Y - _lastPos.Y) * (pos.Y - _lastPos.Y);
+            if (distToWarpSq < distToLastSq)
             {
-                _warpTarget = null;
-            }
-            else if (Math.Abs(pos.X - wt.X) <= 12 && Math.Abs(pos.Y - wt.Y) <= 12
-                && (Math.Abs(pos.Y - _warpFrom.Y) >= 16 || Math.Abs(pos.X - _warpFrom.X) >= 16))
-            {
-                // Absorb the single synthetic jump produced by a boundary recenter warp.
+                // The cursor landed near/past the warp destination: rebase to `wt` rather than subtracting
+                // `_lastPos`, so fast motion during a warp or a UI stall never creates a huge backward jump.
                 _lastPos = pos;
                 _warpTarget = null;
-                dy = 0;
-                return false;
+                if (Math.Abs(pos.X - wt.X) <= 1.5 && Math.Abs(pos.Y - wt.Y) <= 1.5)
+                {
+                    dy = 0;
+                    return false;
+                }
+                dy = wt.Y - pos.Y;
+                return Math.Abs(dy) > 1e-6;
             }
+            if (nowMs - _warpMs > 400)
+                _warpTarget = null;
         }
 
         dy = _lastPos.Y - pos.Y; // up = increase
@@ -60,7 +65,6 @@ internal sealed class KnobDragTracker
                 if (Math.Abs(pos.X - target.X) >= 24 || Math.Abs(pos.Y - target.Y) >= 24)
                 {
                     _warpTarget = target;
-                    _warpFrom = pos;
                     _warpMs = nowMs;
                     warpTo = target;
                 }
