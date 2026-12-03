@@ -1,0 +1,11 @@
+build,run,offline_render_ms
+before,1,41.283
+after,1,41.448
+before,2,42.983
+after,2,40.960
+before,3,42.920
+after,3,41.201
+before,4,42.276
+after,4,40.221
+before,5,42.057
+after,5,37.324
