@@ -52,6 +52,12 @@ class ExternalMidi final : public Instrument {
     static constexpr int32_t kRingSize = 4096;
     static constexpr float kMpeBendRange = 48.0f; // MPE's default per-note pitch-bend range, semitones
 
+    // The MPE Configuration Message (RPN 6 on channel 1: a lower zone of 15 member channels, then
+    // RPN null), 3 bytes each. The instance sends it before its first message; the MIDI out thread
+    // sends it again whenever the output (re)appears, since what was queued meanwhile went nowhere.
+    static constexpr std::array<std::array<uint8_t, 3>, 5> kMpeConfig{
+        {{0xB0, 101, 0}, {0xB0, 100, 6}, {0xB0, 6, 15}, {0xB0, 101, 127}, {0xB0, 100, 127}}};
+
     explicit ExternalMidi(std::string outputUid = {}, int32_t channel = 1, std::string outputName = {}, std::string roleId = {});
     ~ExternalMidi() override { sLive.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -65,6 +71,7 @@ class ExternalMidi final : public Instrument {
     bool handlesSustain() const override { return true; }    // the synth gets CC64 itself
     bool takesArticulations() const override { return true; } // keyswitches, programs: it's a real synth
     bool supportsMpe() const override { return true; }
+    bool supportsAheadRender() const override { return false; } // stamped with the device block's clock
     void setSampleRate(double sr) override { sr_ = sr > 0.0 ? sr : 48000.0; }
 
     void noteOn(int32_t pitch, float velocity) override;
@@ -105,6 +112,7 @@ class ExternalMidi final : public Instrument {
     uint64_t dueNow();
     void takePendingFlush();
     void sendMpeConfig();
+    void neutralExpression(uint8_t ch);
 
     std::string uid_;
     std::string name_;
@@ -124,6 +132,7 @@ class ExternalMidi final : public Instrument {
     std::array<uint8_t, 128> mpeChan_{};
     std::array<uint8_t, 16> chanUse_{};
     std::array<uint8_t, 15> lru_{};
+    std::array<uint8_t, 16> exprDirty_{}; // member channels whose bend, pressure or slide left neutral
     bool mpeConfigured_ = false;
 };
 

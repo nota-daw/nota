@@ -57,7 +57,8 @@ internal static class MidiInputPick
     public static string? ListLabel(IAudioEngine engine, int trackId)
     {
         var l = engine.GetTrackMidiInputs(trackId);
-        if (l.All || l.Routes.Count == 0) return null;
+        if (l.All) return null;
+        if (l.Routes.Count == 0) return Loc.T("midi_input.no_input");
         if (l.Routes.Count > 1) return Loc.F("midi_input.ports.n_ports", l.Routes.Count);
         var r = l.Routes[0];
         var chs = r.ChannelList;

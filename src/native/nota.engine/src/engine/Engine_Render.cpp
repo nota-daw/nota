@@ -1296,6 +1296,20 @@ void Engine::drainLiveMidi(Graph* g, double blockStartBeat, bool playing) {
         }
         rtLaneJustLive_[k] = rec && rtLaneLive_[k] && !rtLaneWasLive_[k];
         rtLaneWasLive_[k] = rec && rtLaneLive_[k];
+        // The lane's input filter changed (specs/115 FR-005): as monitoring does, a note whose
+        // every input is no longer listed ends now, and only that one.
+        const MidiInputFilter& lf = rtLaneFilter_[k];
+        if (L.ownersFilter.allMask != lf.allMask || L.ownersFilter.mask != lf.mask) {
+            L.ownersFilter = lf;
+            for (int p = 0; p < 128; ++p) {
+                if (!L.pendingActive[p] || L.ownerN[p] == 0) continue;
+                for (int o = L.ownerN[p] - 1; o >= 0; --o)
+                    if (L.ownerSrc[p][o] != kTargetedOwner && !lf.accepts(L.ownerSrc[p][o], L.ownerCh[p][o]))
+                        L.dropOwner(p, o);
+                if (L.ownerN[p] == 0 && rec && timed) closeRecordedNote(k, p);
+                else if (L.ownerN[p] == 0) L.pendingActive[p] = false;
+            }
+        }
     }
     // A retried Session MIDI take begins when its slot has relaunched: until then what is
     // played carries the old epoch and stays out (specs/078).
@@ -1385,26 +1399,37 @@ void Engine::drainLiveMidi(Graph* g, double blockStartBeat, bool playing) {
         if (rec && timed && valid)
             for (int32_t k = 0; k < rtMidiLaneCount_; ++k) {
                 RtMidiLane& L = rtMidiLanes_[static_cast<size_t>(k)];
-                // A note the lane holds ends on its off from the input that played it, even if the
-                // lane's input changed since.
-                if (!laneTakes(k, e) && (e.on || !L.pendingActive[e.pitch] || L.pendingSource[e.pitch] != e.source ||
-                                            L.pendingChannel[e.pitch] != e.channel))
-                    continue;
+                const int p = e.pitch;
+                // Who the note belongs to, by the rules monitoring plays it by (liveNotesFor): a
+                // track-addressed event is the lane's own; two inputs on one key are one note,
+                // started by the first press and ended by the last input to let go. A note the
+                // lane holds ends on its off from an input that holds it, even if the lane's
+                // input changed since.
+                const int src = e.trackId >= 0 ? kTargetedOwner : e.source;
+                const int owner = L.pendingActive[p] ? L.ownerOf(p, src, e.channel) : -1;
+                if (!laneTakes(k, e) && (e.on || owner < 0)) continue;
                 if (e.on) {
                     if (!rtLaneLive_[k]) continue; // its slot hasn't started yet
-                    L.pendingActive[e.pitch] = true;
-                    L.pendingStart[e.pitch] = rtLaneNow_[k];
-                    L.pendingVel[e.pitch] = e.velocity;
-                    L.pendingSource[e.pitch] = e.source;
-                    L.pendingChannel[e.pitch] = e.channel;
+                    if (L.pendingActive[p]) {
+                        // Already sounding for another input: that input joins the one note.
+                        // The only holder pressing again restarts it, as the instrument hears.
+                        if (owner < 0 || L.ownerN[p] > 1) {
+                            L.addOwner(p, src, e.channel);
+                            continue;
+                        }
+                        closeRecordedNote(k, p);
+                    }
+                    L.pendingActive[p] = true;
+                    L.pendingStart[p] = rtLaneNow_[k];
+                    L.pendingVel[p] = e.velocity;
+                    L.ownerN[p] = 0;
+                    L.addOwner(p, src, e.channel);
                     if (!rtLaneSlot_[k]) triggerPassReplace();
-                } else if (L.pendingActive[e.pitch]) {
-                    double len = rtLaneNow_[k] - L.pendingStart[e.pitch];
-                    if (rtLaneSlot_[k] && len < 0.0) len += rtLaneSlotLen_[k]; // wrapped past the loop end
-                    RecordedNote rn{e.pitch, L.pendingStart[e.pitch], len, L.pendingVel[e.pitch], recordPass_};
-                    rn.lane = k;
-                    pushRecorded(rn);
-                    L.pendingActive[e.pitch] = false;
+                } else if (L.pendingActive[p]) {
+                    if (owner >= 0) L.dropOwner(p, owner);
+                    else if (L.ownerN[p] > 0) continue; // let go on an input that doesn't hold it
+                    if (L.ownerN[p] > 0) continue;       // another input still holds the key
+                    closeRecordedNote(k, p);
                 }
             }
     }
@@ -1430,8 +1455,8 @@ void Engine::drainLiveMidi(Graph* g, double blockStartBeat, bool playing) {
                 L.pendingStart[p] =
                     (rtLaneSlot_[k] || restarted || std::isnan(livePressBeat_[p])) ? rtLaneNow_[k] : livePressBeat_[p];
                 L.pendingVel[p] = livePressVel_[p];
-                L.pendingSource[p] = held.source;
-                L.pendingChannel[p] = held.channel;
+                L.ownerN[p] = 0;
+                L.addOwner(p, held.trackId >= 0 ? kTargetedOwner : held.source, held.channel);
             }
         }
     if (rec && timed && liveExprCount_ > 0) captureLiveExpr(); // on each lane's clock
@@ -1465,6 +1490,18 @@ void Engine::drainLiveMidi(Graph* g, double blockStartBeat, bool playing) {
                 pushRecordedCtl(x);
             }
         }
+}
+
+void Engine::closeRecordedNote(int32_t lane, int pitch) {
+    RtMidiLane& L = rtMidiLanes_[static_cast<size_t>(lane)];
+    if (!L.pendingActive[pitch]) return;
+    double len = rtLaneNow_[lane] - L.pendingStart[pitch];
+    if (rtLaneSlot_[lane] && len < 0.0) len += rtLaneSlotLen_[lane]; // wrapped past the loop end
+    RecordedNote rn{pitch, L.pendingStart[pitch], len, L.pendingVel[pitch], recordPass_};
+    rn.lane = lane;
+    pushRecorded(rn);
+    L.pendingActive[pitch] = false;
+    L.ownerN[pitch] = 0;
 }
 
 // Does this block's lane `lane` record `e`? A track-addressed event only on its own track's
@@ -1660,12 +1697,12 @@ int Engine::liveNotesFor(const Track& t, bool untargeted, bool targeted, bool st
     Track::LiveHeld* held = t.liveHeld.get();
     // The input filter changed since the held notes were last checked (specs/115 FR-005): a note
     // whose every input is no longer listed ends now — the key may never come up on an input the
-    // track still hears — and its input's held pedal goes up with it. Notes another listed input
-    // also holds, and other tracks' notes, are untouched.
+    // track still hears. A sustain pedal held on an input that is taken off goes up too, whether
+    // or not keys are still down (unless a listed input still holds it). Notes another listed
+    // input also holds, and other tracks' notes, are untouched.
     if (held && held->inputGen != t.midiInputGen()) {
         held->inputGen = t.midiInputGen();
         const MidiInputFilter f = t.midiInput();
-        bool pedalGone = false;
         for (int p = 0; p < 128 && n < 1024; ++p) {
             if (!((held->bits[p >> 6] >> (p & 63)) & 1u)) continue;
             int k = 0;
@@ -1674,9 +1711,6 @@ int Engine::liveNotesFor(const Track& t, bool untargeted, bool targeted, bool st
                 if (f.accepts(s, c)) {
                     held->ownerSrc[p][k] = s;
                     held->ownerCh[p][k++] = c;
-                } else if (s >= 0 && s < MidiInput::kMaxSources) {
-                    const LiveCtlIn& sus = liveCtlIn_[1 + s][64];
-                    pedalGone |= sus.value.load(std::memory_order_relaxed) >= 0.5f && sus.channel.load(std::memory_order_relaxed) == c;
                 }
             }
             if (k == 0 && held->ownerN[p] > 0) {
@@ -1685,7 +1719,14 @@ int Engine::liveNotesFor(const Track& t, bool untargeted, bool targeted, bool st
             }
             held->ownerN[p] = static_cast<uint8_t>(k);
         }
-        if (pedalGone && t.instrument) t.instrument->controller(64, 0.0f);
+        bool pedalGone = false;
+        for (size_t i = 0; i < held->pedalOwners.size(); ++i)
+            for (int c = 0; c < 16; ++c)
+                if (((held->pedalOwners[i] >> c) & 1u) && !f.accepts(static_cast<int>(i) - 1, c)) {
+                    held->pedalOwners[i] = static_cast<uint16_t>(held->pedalOwners[i] & ~(1u << c));
+                    pedalGone = true;
+                }
+        if (pedalGone && !held->pedalHeld()) held->pedalRelease = true; // sent with the block's live controllers
     }
     for (int i = 0; i < liveCount_ && n < 1024; ++i) {
         const MidiEvent& le = liveEvents_[i];
@@ -1947,12 +1988,22 @@ void Engine::computeBlockMidi(
         // Live expression joins the same source-owned wire once; forwarding it
         // separately would bypass pedal ownership and duplicate routed CCs.
         int& xn = rs_->blockExprN[i];
+        Track::LiveHeld& pedals = *t.liveHeld;
+        // An input that held the pedal was taken off (liveNotesFor): the pedal goes up first,
+        // through the same wire, so the instrument's sustain bookkeeping and routes see it.
+        if (pedals.pedalRelease && xn < kMaxBlockExpr) {
+            pedals.pedalRelease = false;
+            xbuf[xn++] = {0, -1, kCtlDimBase + kCtlSustain, 0.0f};
+        }
         for (int k = 0; k < liveExprCount_ && xn < kMaxBlockExpr; ++k) {
             const auto& e = liveExpr_[k];
             const bool takes = sessionActive
                 ? sessionMidiMonitoring(t) && ((e.trackId < 0 && passesMidiInput(t, e)) || e.trackId == t.id())
                 : takesLiveEvent(t, e);
-            if (takes) xbuf[xn++] = {0, e.pitch, e.expr, e.velocity};
+            if (!takes) continue;
+            if (e.expr == kCtlDimBase + kCtlSustain && e.trackId < 0)
+                pedals.notePedal(e.source, e.channel, e.velocity >= 0.5f);
+            xbuf[xn++] = {0, e.pitch, e.expr, e.velocity};
         }
         // Stable in-place ordering: no stable_sort temporary allocation on RT.
         for (int k = 1; k < xn; ++k) {
@@ -2346,9 +2397,17 @@ bool Engine::renderInstrumentRaw(
         an = scheduleArticulations(t.midiClips.read(), *t.articulationTable, ab, aev, kMaxBlockArt);
     }
     const bool wroteAudio = playEvents(*inst, dst, frames, evs, n, xev, xn, aev, an, spb > 0.0 ? blockStart / spb : 0.0, spb, playing, [&] {
-        if (!g) for (int k = 0; k < liveExprCount_; ++k) {
+        if (g) return;
+        if (t.liveHeld && t.liveHeld->pedalRelease) {
+            t.liveHeld->pedalRelease = false;
+            deliverExpr(*inst, -1, kCtlDimBase + kCtlSustain, 0.0f);
+        }
+        for (int k = 0; k < liveExprCount_; ++k) {
             const auto& e = liveExpr_[k];
-            if (takesLiveEvent(t, e)) deliverExpr(*inst, e.pitch, e.expr, e.velocity);
+            if (!takesLiveEvent(t, e)) continue;
+            if (t.liveHeld && e.expr == kCtlDimBase + kCtlSustain && e.trackId < 0)
+                t.liveHeld->notePedal(e.source, e.channel, e.velocity >= 0.5f);
+            deliverExpr(*inst, e.pitch, e.expr, e.velocity);
         }
     });
     if (!wroteAudio) return false;
@@ -2537,9 +2596,17 @@ void Engine::renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double s
     }
     playEvents(*inst, dst, frames, evs, n, xev, xn, aev, an, p, spb, true, [&] { // the slot's own loop clock
         if (g || !monitoring) return;
-        for (int i = 0; i < liveExprCount_; ++i)
-            if ((liveExpr_[i].trackId < 0 && passesMidiInput(t, liveExpr_[i])) || liveExpr_[i].trackId == t.id())
-                deliverExpr(*inst, liveExpr_[i].pitch, liveExpr_[i].expr, liveExpr_[i].velocity);
+        if (t.liveHeld && t.liveHeld->pedalRelease) {
+            t.liveHeld->pedalRelease = false;
+            deliverExpr(*inst, -1, kCtlDimBase + kCtlSustain, 0.0f);
+        }
+        for (int i = 0; i < liveExprCount_; ++i) {
+            const MidiEvent& e = liveExpr_[i];
+            if (!((e.trackId < 0 && passesMidiInput(t, e)) || e.trackId == t.id())) continue;
+            if (t.liveHeld && e.expr == kCtlDimBase + kCtlSustain && e.trackId < 0)
+                t.liveHeld->notePedal(e.source, e.channel, e.velocity >= 0.5f);
+            deliverExpr(*inst, e.pitch, e.expr, e.velocity);
+        }
     });
     sp.localBeats = p + db;
 }
@@ -3103,8 +3170,9 @@ void Engine::feedMasterKey(const Graph& g, Device& d, int32_t frames) {
             d.setMidiKeyBlock({key.source, masterMidiEvents_ + slice.eventOffset, slice.count,
                 slice.playable ? &slice.start : nullptr, slice.endMask});
         } else d.setMidiKeyBlock({key.source});
-        d.setSidechain(nullptr, frames);
-        return;
+        // A device that takes both (Shutter with MIDI pattern retrigger) still gets its audio
+        // key below, as on a track: MIDI restarts the pattern, the audio drives the gate.
+        // canSwitchSidechainSignal() is what reserves it a Master audio row too.
     }
     const float* input = key.part ? silentKey_.data() : nullptr;
     if (slot >= 0 && masterAudioKeys_) {
@@ -3116,7 +3184,7 @@ void Engine::feedMasterKey(const Graph& g, Device& d, int32_t frames) {
         }
     }
     d.setSidechain(input, frames);
-    observeAudioKey(d.keyActivity, input, frames);
+    if (!d.wantsMidiKey()) observeAudioKey(d.keyActivity, input, frames);
     d.setSidechainLate(false);
 }
 

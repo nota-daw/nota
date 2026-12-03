@@ -107,11 +107,17 @@ uint8_t ExternalMidi::chanFor(int32_t pitch) const {
 // The MPE Configuration Message (RPN 6) on channel 1: a lower zone of 15 member channels.
 void ExternalMidi::sendMpeConfig() {
     mpeConfigured_ = true;
-    push(0xB0, 101, 0, 3);
-    push(0xB0, 100, 6, 3);
-    push(0xB0, 6, 15, 3);
-    push(0xB0, 101, 127, 3); // RPN null: later data entry goes nowhere
-    push(0xB0, 100, 127, 3);
+    for (const auto& m : kMpeConfig) push(m[0], m[1], m[2], 3); // ends in RPN null: later data entry goes nowhere
+}
+
+// A member channel handed to a new note starts from neutral: bend centred, no pressure, slide at
+// its middle. Only a channel an earlier note moved needs it.
+void ExternalMidi::neutralExpression(uint8_t ch) {
+    if (ch >= exprDirty_.size() || !exprDirty_[ch]) return;
+    exprDirty_[ch] = 0;
+    push(static_cast<uint8_t>(0xE0 | ch), 0x00, 0x40, 3);
+    push(static_cast<uint8_t>(0xD0 | ch), 0, 0, 2);
+    push(static_cast<uint8_t>(0xB0 | ch), 74, 64, 3);
 }
 
 // ---- events --------------------------------------------------------------------------------
@@ -133,7 +139,7 @@ void ExternalMidi::noteOn(int32_t pitch, float velocity) {
             std::rotate(lru_.begin() + static_cast<std::ptrdiff_t>(pick), lru_.begin() + static_cast<std::ptrdiff_t>(pick) + 1,
                 lru_.end());
             mpeChan_[p] = ch;
-            ++chanUse_[ch];
+            if (chanUse_[ch]++ == 0) neutralExpression(ch); // a shared channel keeps its sounding note's expression
         }
     }
     const uint8_t v = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(velocity * 127.0f)), 1, 127));
@@ -163,6 +169,7 @@ void ExternalMidi::noteExpression(int32_t pitch, int32_t dim, float value) {
     const bool member = channel_ == kKeepChannels && eventChannel == 0 && mpeChan_[static_cast<size_t>(pitch)] != 0;
     const uint8_t ch = chanFor(pitch);
     if (member) { // the note's own channel carries its expression (MPE)
+        exprDirty_[ch] = 1;
         if (dim == ExprBend) {
             const int b = bend14(std::clamp(value / kMpeBendRange, -1.0f, 1.0f));
             push(static_cast<uint8_t>(0xE0 | ch), static_cast<uint8_t>(b & 0x7F), static_cast<uint8_t>(b >> 7), 3);

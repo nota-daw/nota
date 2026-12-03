@@ -1327,6 +1327,9 @@ void Engine::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         auto fresh = cloneTrack(*t);
         fresh->midiPipelineRevision = ++nextMidiPipelineRevision_;
         t = std::move(fresh);
+        // The restored plan holds raw pointers to the track just replaced: it is rebuilt on
+        // publish, as on the other restore-time clone paths below.
+        g->routingPlan.reset();
     }
     // Ensure every track has a session slot per scene (M5). Only grows freshly
     // added tracks (already-sized tracks are a no-op), so no race with audio.

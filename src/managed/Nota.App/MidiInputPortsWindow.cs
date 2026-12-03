@@ -94,6 +94,8 @@ public sealed class MidiInputPortsWindow : NotaWindow
             _rows.Children.Add(new TextBlock { Text = Loc.T("midi_input.ports.none"), Foreground = NotaPalette.TextTertiary, FontSize = 10 });
             return;
         }
+        if (!cur.All && cur.Routes.Count == 0)
+            _rows.Children.Add(new TextBlock { Text = Loc.T("midi_input.ports.no_input"), Foreground = NotaPalette.TextSecondary, FontSize = 11, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
         foreach (var (uid, name, state) in ports) _rows.Children.Add(Row(cur, uid, name, state));
     }
 
@@ -130,7 +132,8 @@ public sealed class MidiInputPortsWindow : NotaWindow
         return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { title, cells } };
     }
 
-    // One channel of one port on or off. Leaving no channel anywhere goes back to All inputs.
+    // One channel of one port on or off. Turning the last one off leaves no input at all, never
+    // every input: All inputs is its own button.
     private void Toggle(string uid, string name, int channel, bool on)
     {
         var cur = _engine.GetTrackMidiInputs(_trackId);
@@ -145,7 +148,8 @@ public sealed class MidiInputPortsWindow : NotaWindow
             else routes[at] = routes[at] with { Channels = m };
         }
         else if (m != 0) routes.Add(new MidiInputRoute(uid, m, name));
-        Apply(routes.Count == 0 ? MidiInputList.Everything : new MidiInputList(false, MidiInputRoute.AllChannels, routes));
+        Apply(new MidiInputList(false, MidiInputRoute.AllChannels, routes));
+        if (routes.Count == 0 || at < 0) Rebuild(); // the no-input line comes and goes
     }
 
     private void Apply(MidiInputList list)

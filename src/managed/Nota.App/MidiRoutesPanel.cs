@@ -17,6 +17,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Application.Midi;
@@ -66,15 +67,27 @@ public sealed class MidiRoutesPanel : UserControl
             Child = dock,
         };
         _tick.Tick += (_, _) => Refresh();
-        AttachedToVisualTree += (_, _) => { Refresh(force: true); _tick.Start(); };
+        // Only a panel on screen re-reads the routes (each read lists the hardware): the Mixer
+        // keeps it attached while it is hidden.
+        AttachedToVisualTree += (_, _) => UpdateTicking(force: true);
         DetachedFromVisualTree += (_, _) => _tick.Stop();
+        PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateTicking(force: true); };
+    }
+
+    private void UpdateTicking(bool force)
+    {
+        bool shown = IsVisible && this.GetVisualRoot() is not null;
+        if (!shown) { _tick.Stop(); return; }
+        Refresh(force);
+        if (!_tick.IsEnabled) _tick.Start();
     }
 
     /// <summary>Re-reads the routes; redraws only when something changed (names, ports, routes).</summary>
     public void Refresh(bool force = false)
     {
-        FillFilters();
-        var rows = MidiRoutesQuery.Rows(_engine, Key(_source, _sourceKeys), Key(_dest, _destKeys));
+        var all = MidiRoutesQuery.Rows(_engine); // one listing per refresh: the filter menus and the list share it
+        FillFilters(all);
+        var rows = MidiRoutesQuery.Filter(all, _engine.MidiRoles(), Key(_source, _sourceKeys), Key(_dest, _destKeys));
         string sig = string.Join("|", rows.Select(r => $"{r.TrackId}:{r.TrackName}:{r.TrackColorIndex}:{r.AllInputs}:{r.AllInputsChannels}:" +
             string.Join(",", r.Inputs.Select(i => $"{i.Key}/{i.Name}/{i.Detail}/{i.Availability}")) +
             $":{string.Join(",", r.MidiSources)}:{r.InstrumentName}:{r.Destination}"));
@@ -97,9 +110,8 @@ public sealed class MidiRoutesPanel : UserControl
 
     // Sources: every port any track lists, then every track another takes MIDI from. Destinations:
     // the outputs and roles External MIDI tracks send to.
-    private void FillFilters()
+    private void FillFilters(IReadOnlyList<MidiRouteRow> all)
     {
-        var all = MidiRoutesQuery.Rows(_engine);
         var sources = new List<(string Key, string Name)>();
         foreach (var r in all)
         {
@@ -147,6 +159,8 @@ public sealed class MidiRoutesPanel : UserControl
         if (r.AllInputs)
             lines.Children.Add(Line(Loc.T("midi_routes.in"), r.AllInputsChannels.Length > 0
                 ? Loc.F("midi_routes.all_inputs_channels", r.AllInputsChannels) : Loc.T("midi_input.all_inputs"), RouteAvailability.Available));
+        else if (r.Inputs.Count == 0)
+            lines.Children.Add(Line(Loc.T("midi_routes.in"), Loc.T("midi_input.no_input"), RouteAvailability.Available));
         foreach (var i in r.Inputs)
             lines.Children.Add(Line(Loc.T("midi_routes.in"), i.Detail.Length > 0 ? Loc.F("midi_input.ports.device_channels", i.Name, i.Detail) : i.Name, i.Availability));
         foreach (var f in r.MidiSources)

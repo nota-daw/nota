@@ -165,7 +165,8 @@ public sealed class ProjectService
                 // specs/115: a list when it is more than one port on one channel (or all).
                 var list = engine.GetTrackMidiInputs(ti.Id);
                 static bool OneOrAll(ushort m) => m == MidiInputRoute.AllChannels || (m != 0 && (m & (m - 1)) == 0);
-                if (!list.All && (list.Routes.Count > 1 || list.Routes.Any(r => !OneOrAll(r.Channels))))
+                // No port at all (every channel turned off) is saved as an empty list: no input.
+                if (!list.All && (list.Routes.Count != 1 || list.Routes.Any(r => !OneOrAll(r.Channels))))
                 {
                     var ports = engine.MidiPorts();
                     t.MidiInputs = list.Routes.Select(r => new MidiInputRouteDto
@@ -978,7 +979,7 @@ public sealed class ProjectService
             if (t.MidiFromTracks is { } internalSources) midiFromDeferred.Add((id, internalSources));
             else if (t.MidiFrom >= 0) midiFromDeferred.Add((id, [t.MidiFrom]));
             if (t.MainOutput is { } mainOutput) mainOutputDeferred.Add((id, mainOutput));
-            if (t.MidiInputs is { Count: > 0 } ins)    // specs/115: a list of ports, each on its channels
+            if (t.MidiInputs is { } ins)    // specs/115: a list of ports, each on its channels; empty = no input
             {
                 var routes = new List<MidiInputRoute>();
                 foreach (var r in ins)

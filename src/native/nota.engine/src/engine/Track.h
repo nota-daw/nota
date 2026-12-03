@@ -343,6 +343,22 @@ class Track {
         int8_t ownerSrc[128][kOwners] = {}, ownerCh[128][kOwners] = {};
         uint8_t ownerN[128] = {};
         uint32_t inputGen = 0; // the track's input generation the owners were last checked against
+        // Who holds this track's sustain pedal down: per input (0 = no device, 1 + s = MIDI source
+        // s) a bit per channel, kept apart from held keys so a pedal still down after its keys
+        // went up is ended when its input is taken off (specs/115 FR-005). pedalRelease asks the
+        // block's live-controller pass to send the pedal up through the instrument's controller path.
+        std::array<uint16_t, 17> pedalOwners{};
+        bool pedalRelease = false;
+        void notePedal(int source, int channel, bool down) {
+            if (source < -1 || source >= static_cast<int>(pedalOwners.size()) - 1 || channel < 0 || channel > 15) return;
+            auto& m = pedalOwners[static_cast<size_t>(source + 1)];
+            m = static_cast<uint16_t>(down ? m | (1u << channel) : m & ~(1u << channel));
+        }
+        bool pedalHeld() const {
+            for (uint16_t m : pedalOwners)
+                if (m) return true;
+            return false;
+        }
         bool release = false;
         int64_t tailQuiet = -1; // see tailQuiet() above
         // Which instrument owns the receiver's delivered MIDI books. Structural

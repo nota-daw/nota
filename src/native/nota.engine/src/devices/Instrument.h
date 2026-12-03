@@ -325,6 +325,11 @@ class Instrument {
     // Unknown hosted instruments and hosted-containing racks remain serial.
     virtual bool supportsParallelRender() const { return !hostsPlugin(); }
 
+    // False when what this instrument does in a block has to happen in that block's own time,
+    // never ahead of it on the hybrid buffer's worker: External MIDI stamps its messages with the
+    // current device block's clock, so rendered early its synth would hear them early.
+    virtual bool supportsAheadRender() const { return true; }
+
     // Human-readable name (built-in "Synth"/"Sampler", or the hosted plugin's name).
     // Used to label the track. Message thread only.
     virtual const char* displayName() const { return "Instrument"; }

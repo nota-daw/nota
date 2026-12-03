@@ -90,6 +90,9 @@ void MidiOutService::stop() {
             if (e.available) release(e);
         }
         entries_.clear();
+        for (auto& o : orphans_)
+            if (present(o.uid)) releaseBook(o.uid, o.book);
+        orphans_.clear();
     }
     cv_.notify_all();
     if (thread_.joinable()) thread_.join();
@@ -118,10 +121,12 @@ void MidiOutService::setRoutes(std::vector<Route> routes) {
                 drainEntry(*it);
                 sendDue(*it, true, steadyNs());
                 if (it->available) release(*it);
+                retire(*it);
                 it->book.clear();
                 it->uid = it->inst->outputUid();
                 it->available = !it->uid.empty() && present(it->uid);
                 it->inst->status.store(it->uid.empty() ? 0 : it->available ? 1 : 2, std::memory_order_relaxed);
+                if (it->available) sendMpeConfig(*it); // the instance set it up at the old output
             }
             continue;
         }
@@ -147,7 +152,7 @@ bool MidiOutService::sendControl(const std::string& uid, const uint8_t* data, in
 
 void MidiOutService::pump() {
     std::lock_guard lk(mx_);
-    if (entries_.empty()) return;
+    if (entries_.empty() && orphans_.empty()) return;
     checkPresence(true);
     pumpLocked(true);
 }
@@ -155,7 +160,7 @@ void MidiOutService::pump() {
 // ---- the loop --------------------------------------------------------------------------------
 
 void MidiOutService::pumpLocked(bool everything) {
-    if (entries_.empty()) return;
+    if (entries_.empty() && orphans_.empty()) return;
     checkPresence(false);
     const uint64_t nowNs = steadyNs();
     const int64_t nowMs = static_cast<int64_t>(nowNs / 1000000);
@@ -170,6 +175,7 @@ void MidiOutService::pumpLocked(bool everything) {
             drainEntry(*it);
             sendDue(*it, true, nowNs);
             if (it->available) release(*it);
+            retire(*it);
             it = entries_.erase(it);
         } else {
             ++it;
@@ -229,23 +235,42 @@ void MidiOutService::deliver(Entry& e, const OutMidiEv& ev) {
 // Note Offs for every note this route still sounds, and its pedals up — on the channels it
 // played them on, at the output it played them to.
 void MidiOutService::release(Entry& e) {
-    auto& b = e.book;
+    if (releaseBook(e.uid, e.book)) return;
+    e.available = false; // unplugged mid-release: the rest waits for the return (FR-011)
+    e.inst->status.store(2, std::memory_order_relaxed);
+}
+
+// A message leaves the book only once it was sent: a failed send stops here, and what is still
+// booked is released when the output comes back.
+bool MidiOutService::releaseBook(const std::string& uid, Book& b) {
     for (int ch = 0; ch < 16; ++ch) {
+        auto& notes = b.notes[static_cast<size_t>(ch)];
         for (int w = 0; w < 2; ++w)
             for (int k = 0; k < 64; ++k)
-                if ((b.notes[static_cast<size_t>(ch)][static_cast<size_t>(w)] >> k) & 1u) {
+                if ((notes[static_cast<size_t>(w)] >> k) & 1u) {
                     const uint8_t m[3] = {static_cast<uint8_t>(0x80 | ch), static_cast<uint8_t>(w * 64 + k), 0};
-                    sendRaw(e.uid, m, 3, 0);
+                    if (!sendRaw(uid, m, 3, 0)) return false;
+                    notes[static_cast<size_t>(w)] &= ~(1ull << k);
                 }
         static constexpr uint8_t kPedalCc[3] = {64, 66, 67};
+        auto& pedals = b.pedals[static_cast<size_t>(ch)];
         for (int p = 0; p < 3; ++p)
-            if ((b.pedals[static_cast<size_t>(ch)] >> p) & 1u) {
+            if ((pedals >> p) & 1u) {
                 const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | ch), kPedalCc[p], 0};
-                sendRaw(e.uid, m, 3, 0);
+                if (!sendRaw(uid, m, 3, 0)) return false;
+                pedals = static_cast<uint8_t>(pedals & ~(1u << p));
             }
-        b.notes[static_cast<size_t>(ch)] = {0, 0};
-        b.pedals[static_cast<size_t>(ch)] = 0;
     }
+    return true;
+}
+
+void MidiOutService::retire(Entry& e) {
+    if (!e.uid.empty() && e.book.any()) orphans_.push_back(Orphan{e.uid, e.book});
+}
+
+void MidiOutService::sendMpeConfig(const Entry& e) {
+    if (!e.inst || e.inst->channel() != ExternalMidi::kKeepChannels) return;
+    for (const auto& m : ExternalMidi::kMpeConfig) sendRaw(e.uid, m.data(), 3, 0);
 }
 
 // Devices came back (FR-011, clarification Q4). Every route that sent to one first releases what
@@ -263,7 +288,21 @@ void MidiOutService::reconnect(const std::vector<Entry*>& back) {
         outputs_.erase(e->uid); // a stale handle from before the unplug
         used[e->uid] = static_cast<uint16_t>(used[e->uid] | e->book.usedChannels);
         release(*e);
+        if (!e->available) continue; // gone again: the rest stays booked
         e->book.clear();
+        // Its MPE setup was queued while the output was missing and never arrived.
+        sendMpeConfig(*e);
+    }
+    // Routes that left while their output was missing: their releases go out now.
+    for (auto it = orphans_.begin(); it != orphans_.end();) {
+        if (!present(it->uid)) {
+            ++it;
+            continue;
+        }
+        if (!used.count(it->uid)) outputs_.erase(it->uid); // a stale handle from before the unplug
+        used[it->uid] = static_cast<uint16_t>(used[it->uid] | it->book.usedChannels);
+        if (releaseBook(it->uid, it->book)) it = orphans_.erase(it);
+        else ++it;
     }
     for (const auto& [uid, mask] : used)
         for (int ch = 0; ch < 16; ++ch) {
@@ -304,7 +343,9 @@ void MidiOutService::checkPresence(bool force) {
         else if (!here && e.available) e.available = false; // gone: what it holds stays booked for its return
         e.inst->status.store(here ? 1 : 2, std::memory_order_relaxed);
     }
-    if (!back.empty()) reconnect(back);
+    const bool orphanBack =
+        std::any_of(orphans_.begin(), orphans_.end(), [this](const Orphan& o) { return present(o.uid); });
+    if (!back.empty() || orphanBack) reconnect(back);
 }
 
 bool MidiOutService::present(const std::string& uid) {

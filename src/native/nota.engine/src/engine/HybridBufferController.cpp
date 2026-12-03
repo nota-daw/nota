@@ -29,7 +29,8 @@ bool deviceHasDynamicKeyOrNonParallel(const Device& d) {
                 blocked = true;
         });
         r->forEachChildInstrument([&](const Instrument& i) {
-            if (!i.supportsParallelRender() || i.sidechainSourceTrackId() >= 0) blocked = true;
+            if (!i.supportsParallelRender() || !i.supportsAheadRender() || i.sidechainSourceTrackId() >= 0)
+                blocked = true;
         });
         if (blocked) return true;
     }
@@ -215,7 +216,7 @@ bool HybridBufferController::isTrackAnticipativeEligible(
     if (t.pdc && !t.pdc->isIdle()) return false;
     if (trackHasNonMixerAutomation(t) || trackParticipatesInModulation(g, t)) return false;
     if (t.instrument) {
-        if (!t.instrument->supportsParallelRender()) return false;
+        if (!t.instrument->supportsParallelRender() || !t.instrument->supportsAheadRender()) return false;
         if (t.instrument->editorOpen()) return false;
         if (t.instrument->sidechainSourceTrackId() >= 0) return false;
         if (const auto* r = t.instrument->asRack()) {
@@ -227,7 +228,9 @@ bool HybridBufferController::isTrackAnticipativeEligible(
                     blocked = true;
             });
             r->forEachChildInstrument([&](const Instrument& i) {
-                if (!i.supportsParallelRender() || i.sidechainSourceTrackId() >= 0 || i.editorOpen()) blocked = true;
+                if (!i.supportsParallelRender() || !i.supportsAheadRender() || i.sidechainSourceTrackId() >= 0 ||
+                    i.editorOpen())
+                    blocked = true;
             });
             if (blocked) return false;
         }

@@ -2725,13 +2725,38 @@ class Engine {
         bool pendingActive[128] = {};
         double pendingStart[128] = {};
         float pendingVel[128] = {};
-        int8_t pendingSource[128] = {}, pendingChannel[128] = {}; // where the note came from (its off must too)
+        // The inputs holding each pending note, as monitoring keeps them (Track::LiveHeld): two
+        // inputs on one key record one note, from the first press to the last input letting go.
+        static constexpr int kOwners = 4;
+        int8_t ownerSrc[128][kOwners] = {}, ownerCh[128][kOwners] = {};
+        uint8_t ownerN[128] = {};
+        MidiInputFilter ownersFilter{}; // the lane filter the owners were last checked against
         MidiNoteBook routedNotes;
         bool routedInput = false, routedLive = false;
         double routedEnd = 0;
+        int ownerOf(int p, int source, int channel) const {
+            for (int o = 0; o < ownerN[p]; ++o)
+                if (ownerSrc[p][o] == source && ownerCh[p][o] == channel) return o;
+            return -1;
+        }
+        void addOwner(int p, int source, int channel) {
+            if (ownerOf(p, source, channel) >= 0) return;
+            if (ownerN[p] == kOwners) dropOwner(p, 0); // the oldest makes room
+            ownerSrc[p][ownerN[p]] = static_cast<int8_t>(source);
+            ownerCh[p][ownerN[p]] = static_cast<int8_t>(channel);
+            ++ownerN[p];
+        }
+        void dropOwner(int p, int o) {
+            for (int m = o + 1; m < ownerN[p]; ++m) {
+                ownerSrc[p][m - 1] = ownerSrc[p][m];
+                ownerCh[p][m - 1] = ownerCh[p][m];
+            }
+            --ownerN[p];
+        }
         void clear() {
             for (int i = 0; i < 128; ++i) {
                 pendingActive[i] = false;
+                ownerN[i] = 0;
             }
             routedNotes.clear(); routedLive = false;
         }
@@ -2740,6 +2765,9 @@ class Engine {
     int32_t rtMidiLaneCount_ = 0; // this block's lanes (drainLiveMidi)
     MidiInputFilter rtLaneFilter_[16] = {};
     bool laneTakes(int32_t lane, const MidiEvent& e) const; // audio thread, this block's lanes
+    static constexpr int kTargetedOwner = -2;               // a lane note's owner: a track-addressed event
+    // Ends lane `lane`'s pending note `pitch` now, on the lane's clock (audio thread).
+    void closeRecordedNote(int32_t lane, int pitch);
     int32_t midiLaneOfRt(int32_t trackId) const;           // audio thread: lane recording this track, or -1
     void captureLiveExpr(); // recorded MPE (drainLiveMidi), on each lane's clock
     // Live keys down, tracked whether or not a take records, so keys already held when

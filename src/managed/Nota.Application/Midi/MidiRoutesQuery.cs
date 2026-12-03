@@ -90,13 +90,27 @@ public static class MidiRoutesQuery
             var row = new MidiRouteRow(ti.Id, names[ti.Id], engine.GetTrackColorIndex(ti.Id),
                 list.All, list.All ? ChannelsText(list.AllChannels) : "", inputs, from.FirstOrDefault(), engine.DeviceName(ti.Id, -1), dest)
                 { MidiSources = from };
+            rows.Add(row);
+        }
+        return Filter(rows, roles, source, destination);
+    }
+
+    /// <summary>The rows of an earlier <see cref="Rows"/> call that pass the filters (see there), so
+    /// one hardware listing serves both the filter menus and the list.</summary>
+    public static IReadOnlyList<MidiRouteRow> Filter(IReadOnlyList<MidiRouteRow> rows, IReadOnlyList<MidiOutputRole> roles,
+        string? source, string? destination)
+    {
+        if (source is not { Length: > 0 } && destination is not { Length: > 0 }) return rows;
+        var kept = new List<MidiRouteRow>();
+        foreach (var row in rows)
+        {
             if (source is { Length: > 0 } && !(row.Inputs.Any(x => x.Key == source) || row.MidiSources.Any(x => x.Key == source) || (row.AllInputs && source == "all"))) continue;
             // A port matches the tracks sent to it directly and those following a role bound to it.
             bool toDest = row.Destination is { } rd && (rd.Key == destination ||
                           (rd.Key.StartsWith("role:", StringComparison.Ordinal) && roles.FirstOrDefault(r => "role:" + r.Id == rd.Key)?.OutputUid == destination));
             if (destination is { Length: > 0 } && !toDest) continue;
-            rows.Add(row);
+            kept.Add(row);
         }
-        return rows;
+        return kept;
     }
 }

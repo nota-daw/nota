@@ -88,6 +88,12 @@ class MidiOutService {
         Book book;
         std::deque<OutMidiEv> pending; // drained, not yet due
     };
+    // What a route that is gone (removed, rerouted) still held at an output that was missing at
+    // the time: kept until that output returns and the releases reach it (FR-011).
+    struct Orphan {
+        std::string uid;
+        Book book;
+    };
 
     void ensureThread();
     void run();
@@ -95,7 +101,12 @@ class MidiOutService {
     void drainEntry(Entry& e);
     void sendDue(Entry& e, bool everything, uint64_t nowNs);
     void deliver(Entry& e, const OutMidiEv& ev);
+    // Releases what `e` holds at its output; on a failed send the entry goes unavailable and the
+    // unsent rest stays booked for the output's return.
     void release(Entry& e);
+    bool releaseBook(const std::string& uid, Book& b); // false: a send failed, the rest is still booked
+    void retire(Entry& e);                             // the entry is going: an unsent book becomes an orphan
+    void sendMpeConfig(const Entry& e);
     void reconnect(const std::vector<Entry*>& back);
     void checkPresence(bool force);
     bool sendRaw(const std::string& uid, const uint8_t* data, int32_t len, uint64_t dueNs);
@@ -108,6 +119,7 @@ class MidiOutService {
     bool running_ = false;
     bool quit_ = false;
     std::vector<Entry> entries_;
+    std::vector<Orphan> orphans_;
     std::map<std::string, std::unique_ptr<MidiOutput>> outputs_; // by uid
     std::vector<std::string> presentUids_;                       // real outputs, as last listed
     uint32_t presentGen_ = 0;
