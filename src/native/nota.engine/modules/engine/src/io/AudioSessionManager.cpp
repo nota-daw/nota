@@ -181,8 +181,16 @@ void IoOps::onMidiMessage(int32_t source, int32_t status, int32_t channel, int32
 
 int32_t IoOps::midiSourceOfUid(const std::string& uid) const {
     if (uid.empty()) return -1;
+    // Only a uid exactly one open port has: two ports with one name (RtMidi names are uids)
+    // can't be told apart, so a saved route plays neither rather than whichever comes first
+    // (the picker shows it as ambiguous, not used).
+    int32_t found = -1;
     for (size_t i = 0; i < midiSourceUids_.size(); ++i)
-        if (midiSourceUids_[i] == uid) return static_cast<int32_t>(i);
+        if (midiSourceUids_[i] == uid) {
+            if (found >= 0) return -1;
+            found = static_cast<int32_t>(i);
+        }
+    if (found >= 0) return found;
     if (uid.rfind("source:", 0) == 0) { // a bare index (setTrackMidiInput)
         const int32_t s = std::atoi(uid.c_str() + 7);
         return s >= 0 && s < MidiInput::kMaxSources ? s : -1;

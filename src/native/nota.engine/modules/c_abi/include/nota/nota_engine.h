@@ -2129,7 +2129,8 @@ NOTA_API uint16_t nota_track_midi_input_all_channels(const NotaEngine* engine, i
 NOTA_API int32_t nota_track_midi_input_at(const NotaEngine* engine, int32_t track_id, int32_t index, int32_t field,
     char* out, int32_t cap, uint16_t* mask_out);
 /* The source index of a connected MIDI input by its uid (nota_midi_input_device_uid);
- * -1 when it is not connected or switched off. Indices change when the inputs re-open. */
+ * -1 when it is not connected, switched off, or the uid of more than one open input (which one
+ * is meant is unknown). Indices change when the inputs re-open. */
 NOTA_API int32_t nota_midi_source_of_uid(const NotaEngine* engine, const char* uid);
 /* Tests: feed a channel-voice message as if hardware source `source` sent it (status high
  * nibble 0x80/0x90/0xA0/0xB0/0xD0/0xE0, channel 0-15). */

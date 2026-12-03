@@ -198,12 +198,12 @@ internal sealed class ExternalMidiInstrumentCard : IInstrumentCard
         {
             int ch = c;
             f.Items.Add(MenuKit.Item(ChannelText(ch), d.Channel == ch ? GlyphKind.Check : null,
-                () => Set(ctx, d.OutputUid, d.OutputName, ch)));
+                () => SetChannel(ctx, ch)));
         }
         f.Items.Add(new Separator());
         f.Items.Add(MenuKit.Item(ChannelText(ExternalMidiDestination.KeepChannels),
             d.Channel == ExternalMidiDestination.KeepChannels ? GlyphKind.Check : null,
-            () => Set(ctx, d.OutputUid, d.OutputName, ExternalMidiDestination.KeepChannels)));
+            () => SetChannel(ctx, ExternalMidiDestination.KeepChannels)));
         return f;
     }
 
@@ -212,9 +212,16 @@ internal sealed class ExternalMidiInstrumentCard : IInstrumentCard
     {
         var cur = ctx.Engine.GetExternalMidi(ctx.TrackId);
         if (cur is { } c && c.OutputUid == uid && c.Channel == channel && c.RoleId.Length == 0) return;
-        // Changing only the channel keeps a role; picking a port leaves it.
-        bool keepRole = cur is { RoleId.Length: > 0 } r && r.OutputUid == uid && r.Channel != channel;
-        ctx.Engine.SetExternalMidi(ctx.TrackId, uid, channel, name, keepRole ? cur!.Value.RoleId : "");
+        ctx.Engine.SetExternalMidi(ctx.TrackId, uid, channel, name, "");
+        ctx.NotifyChanged();
+        ctx.RequestRebuild();
+    }
+
+    // A channel pick changes only the channel: the output, and any role the track follows, stay.
+    private static void SetChannel(DeviceCardContext ctx, int channel)
+    {
+        if (ctx.Engine.GetExternalMidi(ctx.TrackId) is not { } cur || cur.Channel == channel) return;
+        ctx.Engine.SetExternalMidi(ctx.TrackId, cur.OutputUid, channel, cur.OutputName, cur.RoleId);
         ctx.NotifyChanged();
         ctx.RequestRebuild();
     }

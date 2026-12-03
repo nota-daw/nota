@@ -113,7 +113,7 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     uint8_t chanFor(int32_t pitch) const; // the channel (0..15) a note's messages go on
     uint8_t master() const;               // the channel for instrument-wide messages
     void push(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len);
-    void pushFlush();
+    bool pushFlush(); // false: the ring was full and the flush stays pending
     uint64_t dueNow();
     void takePendingFlush();
     void sendMpeConfig();

@@ -58,6 +58,11 @@ uint64_t ExternalMidi::dueNow() {
 void ExternalMidi::push(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
     takePendingFlush();
     if (silenced_) return; // a track that can't be heard sends the synth nothing
+    // A release the full ring could not take yet goes out first: nothing may overtake it.
+    if (pendingFlush_.load(std::memory_order_acquire)) {
+        dropped.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     if (channel_ == kKeepChannels && !mpeConfigured_) sendMpeConfig();
     OutMidiEv e;
     e.dueNs = dueNow();
@@ -70,17 +75,23 @@ void ExternalMidi::push(uint8_t s, uint8_t d1, uint8_t d2, uint8_t len) {
     if (!ring_.push(e)) dropped.fetch_add(1, std::memory_order_relaxed);
 }
 
-void ExternalMidi::pushFlush() {
+bool ExternalMidi::pushFlush() {
     OutMidiEv e;
     e.dueNs = dueNow();
     const MidiRenderClock* c = clock_.load(std::memory_order_relaxed);
     e.realtime = c && c->realtime.load(std::memory_order_relaxed) ? 1 : 0;
     e.len = 0;
-    if (!ring_.push(e)) dropped.fetch_add(1, std::memory_order_relaxed);
+    if (!ring_.push(e)) {
+        // A full ring must not lose the release of notes already queued: it stays pending,
+        // retried each block before any new message, and the channel books stay as they are.
+        pendingFlush_.store(true, std::memory_order_release);
+        return false;
+    }
     // The MIDI out thread releases what it sent; the channels are free again here.
     mpeChan_.fill(0);
     mpeCount_.fill(0);
     chanUse_.fill(0);
+    return true;
 }
 
 void ExternalMidi::takePendingFlush() {
