@@ -353,8 +353,8 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
                 var atkRow = DynSlider(Loc.T("common.attack"), pAtk, () => DynEq.Ms(B(b, DynEq.AtkF)), Loc.T("device.dynamic_eq.attack_how_fast_the_band"));
                 var relRow = DynSlider(Loc.T("common.release"), pRel, () => DynEq.Ms(B(b, DynEq.RelF)), Loc.T("device.dynamic_eq.release_how_fast_it_returns"));
                 var kneeRow = DynSlider(Loc.T("device.dynamic_eq.knee"), pKnee, () => NotaNum.F($"{P(pKnee):0}\u2009dB"), Loc.T("device.dynamic_eq.knee_tip"));
-                var (phBtn, phSync) = EqBodyChrome.BuildDropdown(new[] { Loc.T("device.eq.phase.zero"), Loc.T("device.eq.phase.natural") }, PhaseOf,
-                    i => { SetP(DynEq.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"), height: 20);
+                var (phBtn, phSync) = Dropdown(new[] { Loc.T("device.eq.phase.zero"), Loc.T("device.eq.phase.natural") }, PhaseOf,
+                    i => { SetP(DynEq.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"));
                 var lookSw = Switch(Loc.T("device.dynamic_eq.lookahead"), LookaheadOn,
                     () => { SetP(DynEq.LookaheadP, LookaheadOn() ? 0 : 1); RefreshAll(); }, out var lookSync);
                 ToolTip.SetTip(lookSw, Loc.T("device.dynamic_eq.lookahead_tip"));
@@ -371,41 +371,26 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
             }
             else
             {
-                var timingVal = Mono("", 8, TextSecondary);
-                var timingChev = new Glyph(GlyphKind.ChevronDown, 7) { Foreground = TextSecondary };
-                var timingBtn = new Border
-                {
-                    Height = 20, Padding = new Thickness(6, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
-                    Background = Sunken, BorderBrush = BorderDef, Cursor = new Cursor(StandardCursorType.Hand),
-                    Child = new DockPanel
+                var (timingBtn, timingSync) = FlyoutDropdown(
+                    Caps(Loc.T("device.dynamic_eq.timing")),
+                    () =>
                     {
-                        Children =
-                        {
-                            Docked(Caps(Loc.T("device.dynamic_eq.timing")), Dock.Left),
-                            Docked(timingChev, Dock.Right),
-                            new Border { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 4, 0), Child = timingVal },
-                        },
+                        string la = LookaheadOn() ? "\u2009·\u2009" + Loc.T("device.dynamic_eq.lookahead") : "";
+                        string ky = KeyExt(b) ? "\u2009·\u2009" + Loc.T("arrangement.ext") : "";
+                        return $"{DynEq.Ms(B(b, DynEq.AtkF))}/{DynEq.Ms(B(b, DynEq.RelF))}{ky}{la}";
                     },
-                };
-                ToolTip.SetTip(timingBtn, Loc.T("device.dynamic_eq.timing_tip"));
-                timingBtn.PointerPressed += (_, e) =>
-                {
-                    if (!e.GetCurrentPoint(timingBtn).Properties.IsLeftButtonPressed) return;
-                    var fly = new Flyout
+                    () =>
                     {
-                        Placement = PlacementMode.LeftEdgeAlignedTop,
-                        Content = new Border { Width = 210, Padding = new Thickness(6), Child = BuildTimingAndEngineControls() },
-                    };
-                    fly.ShowAt(timingBtn);
-                    for (int i = 0; i < bandReadouts.Count; i++) bandReadouts[i]();
-                    e.Handled = true;
-                };
-                bandReadouts.Add(() =>
-                {
-                    string la = LookaheadOn() ? "\u2009·\u2009" + Loc.T("device.dynamic_eq.lookahead") : "";
-                    string ky = KeyExt(b) ? "\u2009·\u2009" + Loc.T("arrangement.ext") : "";
-                    timingVal.Text = $"{DynEq.Ms(B(b, DynEq.AtkF))}/{DynEq.Ms(B(b, DynEq.RelF))}{ky}{la}";
-                });
+                        var fly = new Flyout
+                        {
+                            Placement = PlacementMode.LeftEdgeAlignedTop,
+                            Content = new Border { Width = 210, Padding = new Thickness(6), Child = BuildTimingAndEngineControls() },
+                        };
+                        for (int i = 0; i < bandReadouts.Count; i++) bandReadouts[i]();
+                        return fly;
+                    },
+                    Loc.T("device.dynamic_eq.timing_tip"));
+                bandReadouts.Add(timingSync);
                 timingSlot = timingBtn;
             }
 

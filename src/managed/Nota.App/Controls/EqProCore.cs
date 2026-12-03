@@ -106,8 +106,7 @@ internal static class EqMath
     {
         if (f < 999.5) return NotaNum.F($"{f:0}");
         double k = f / 1000.0;
-        if (k >= 9.95 || Math.Abs(k - Math.Round(k)) < 0.025) return NotaNum.F($"{Math.Round(k):0}k");
-        return NotaNum.F($"{k:0.0}k");
+        return k >= 9.95 ? NotaNum.F($"{k:0}k") : NotaNum.F($"{k:0.0}k");
     }
     public static string Db(double g) => NotaNum.F($"{g:+0.0;\u22120.0;0.0}");
     public static string Ms(double v) => v < 10 ? NotaNum.F($"{v:0.0}\u2009ms") : NotaNum.F($"{v:0}\u2009ms");
@@ -980,9 +979,8 @@ internal static class EqActions
         return key.Source >= 0 ? SidechainSourcePicker.Name(e, key) : Loc.T("device.eq.sidechain_button");
     }
 
-    public static void ShowSidechainMenu(Control anchor, IAudioEngine engine, int track, int device, Action notifyAndRefresh)
+    public static void PopulateSidechainMenu(MenuFlyout fly, IAudioEngine engine, int track, int device, Action notifyAndRefresh)
     {
-        var fly = new MenuFlyout();
         var none = new Avalonia.Controls.MenuItem
         {
             Header = Loc.T("device.eq.no_sidechain"),
@@ -994,35 +992,24 @@ internal static class EqActions
         fly.Items.Add(new Avalonia.Controls.Separator());
         foreach (var row in SidechainSourcePicker.MenuRows(engine, track, device, notifyAndRefresh))
             fly.Items.Add(SidechainSourcePicker.MenuItemFor(row));
+    }
+
+    public static void ShowSidechainMenu(Control anchor, IAudioEngine engine, int track, int device, Action notifyAndRefresh)
+    {
+        var fly = new MenuFlyout();
+        PopulateSidechainMenu(fly, engine, track, device, notifyAndRefresh);
         fly.ShowAt(anchor);
     }
 
     public static Control BuildSidechainDropdown(IAudioEngine engine, int track, int device, Action notifyAndRefresh, out Action sync)
     {
-        var txt = new TextBlock { FontSize = 8.5, Foreground = DeviceCardKit.TextPrimary, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-        var chev = new Glyph(GlyphKind.ChevronDown, 7) { Foreground = DeviceCardKit.TextSecondary, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-        DockPanel.SetDock(chev, Avalonia.Controls.Dock.Right);
-        var btn = new Avalonia.Controls.Border
-        {
-            Height = 20, Padding = new Thickness(6, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
-            Background = DeviceCardKit.Sunken, BorderBrush = DeviceCardKit.BorderDef, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
-            Child = new Avalonia.Controls.DockPanel { Children = { chev, txt } },
-        };
-        void RefreshText()
-        {
-            txt.Text = engine.DeviceSidechainSource(track, device) >= 0
+        var (btn, doSync) = DeviceCardKit.Dropdown(
+            () => engine.DeviceSidechainSource(track, device) >= 0
                 ? SidechainSourcePicker.Name(engine, engine.DeviceSidechainKey(track, device))
-                : Loc.T("device.eq.no_sidechain");
-        }
-        RefreshText();
-        sync = RefreshText;
-        Avalonia.Controls.ToolTip.SetTip(btn, Loc.T("device.eq.sidechain_tip"));
-        btn.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed) return;
-            ShowSidechainMenu(btn, engine, track, device, () => { RefreshText(); notifyAndRefresh(); });
-            e.Handled = true;
-        };
+                : Loc.T("device.eq.no_sidechain"),
+            fly => PopulateSidechainMenu(fly, engine, track, device, notifyAndRefresh),
+            Loc.T("device.eq.sidechain_tip"));
+        sync = doSync;
         return btn;
     }
 }

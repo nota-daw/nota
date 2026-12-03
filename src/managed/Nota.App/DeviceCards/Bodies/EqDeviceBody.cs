@@ -224,7 +224,7 @@ internal sealed class EqDeviceBody : IDeviceBody
 
             // Phase Mode Dropdown + Linear Quality + Adaptive Q + Saturation
             string[] phaseLabels = { Loc.T("device.eq.phase.zero"), Loc.T("device.eq.phase.natural"), Loc.T("device.eq.phase.linear") };
-            var (phaseBtn, phaseSync) = EqBodyChrome.BuildDropdown(phaseLabels, PhaseOf, i => { SetP(Eq8.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"), height: 20);
+            var (phaseBtn, phaseSync) = Dropdown(phaseLabels, PhaseOf, i => { SetP(Eq8.PhaseModeP, i); RefreshAll(); }, Loc.T("device.eq.phase_tip"));
             Learn(phaseBtn, Eq8.PhaseModeP);
             bandReadouts.Add(phaseSync);
 

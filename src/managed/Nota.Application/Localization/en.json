@@ -1296,7 +1296,7 @@
     "device.eq.menu.tilt": "Analyzer tilt",
     "device.eq.menu.type": "Shape",
     "device.eq.meters": "Meters",
-    "device.eq.name_this_band": "Name this band",
+    "device.eq.name_this_band": "Band label on graph",
     "device.eq.no_sidechain": "No sidechain",
     "device.eq.output_the_level_after_the": "Output — the level after the EQ, ±24 dB",
     "device.eq.phase.linear": "Linear phase",

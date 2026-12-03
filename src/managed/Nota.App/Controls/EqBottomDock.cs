@@ -179,49 +179,40 @@ internal sealed class EqBottomDock
 
         // ---- Row 2: Color-coded Channel dropdown + Inline Band Label (left), Listen solo toggle (right) ----
         var chanDot = new Ellipse { Width = 6, Height = 6, VerticalAlignment = VerticalAlignment.Center };
-        var chanTxt = new TextBlock { FontSize = 8.5, VerticalAlignment = VerticalAlignment.Center };
-        var chanChev = new Glyph(GlyphKind.ChevronDown, 6) { Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
-        var chanBtn = new Border
-        {
-            Height = 20, MinWidth = 74, Padding = new Thickness(6, 0), CornerRadius = NotaRadius.Cell,
-            BorderThickness = new Thickness(1), Background = Sunken, BorderBrush = BorderDef,
-            Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
-            Child = new DockPanel
+        var (chanBtn, chanSync) = Dropdown(
+            () => EqMath.ChannelName(Math.Clamp((int)Math.Round(P(paramChannel(getSelected()))), 0, EqMath.NumChannels - 1)),
+            fly =>
             {
-                Children =
+                int b = getSelected();
+                int curCh = Math.Clamp((int)Math.Round(P(paramChannel(b))), 0, EqMath.NumChannels - 1);
+                for (int c = 0; c < EqMath.NumChannels; c++)
                 {
-                    EqBodyChrome.Docked(chanChev, Dock.Right),
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Margin = new Thickness(0, 0, 5, 0), Children = { chanDot, chanTxt } },
-                },
+                    int cCopy = c;
+                    var dot = new Ellipse
+                    {
+                        Width = 6, Height = 6, VerticalAlignment = VerticalAlignment.Center,
+                        Fill = EqMath.ChannelInk(cCopy, bright: true) ?? TextSecondary,
+                    };
+                    var itemHdr = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal, Spacing = 6,
+                        Children = { dot, new TextBlock { Text = EqMath.ChannelName(cCopy), VerticalAlignment = VerticalAlignment.Center } },
+                    };
+                    var mi = new MenuItem { Header = itemHdr, ToggleType = MenuItemToggleType.Radio, IsChecked = cCopy == curCh };
+                    mi.Click += (_, _) => { SetP(paramChannel(b), cCopy); refreshAll(); };
+                    fly.Items.Add(mi);
+                }
             },
-        };
-        ToolTip.SetTip(chanBtn, Loc.T("device.eq.channel_st_both_channels_mid"));
-        chanBtn.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(chanBtn).Properties.IsLeftButtonPressed) return;
-            int b = getSelected();
-            int curCh = Math.Clamp((int)Math.Round(P(paramChannel(b))), 0, EqMath.NumChannels - 1);
-            var fly = new MenuFlyout();
-            for (int c = 0; c < EqMath.NumChannels; c++)
+            Loc.T("device.eq.channel_st_both_channels_mid"),
+            leading: chanDot,
+            paint: (txt, _) =>
             {
-                int cCopy = c;
-                var dot = new Ellipse
-                {
-                    Width = 6, Height = 6, VerticalAlignment = VerticalAlignment.Center,
-                    Fill = EqMath.ChannelInk(cCopy, bright: true) ?? TextSecondary,
-                };
-                var itemHdr = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 6,
-                    Children = { dot, new TextBlock { Text = EqMath.ChannelName(cCopy), VerticalAlignment = VerticalAlignment.Center } },
-                };
-                var mi = new MenuItem { Header = itemHdr, ToggleType = MenuItemToggleType.Radio, IsChecked = cCopy == curCh };
-                mi.Click += (_, _) => { SetP(paramChannel(b), cCopy); refreshAll(); };
-                fly.Items.Add(mi);
-            }
-            fly.ShowAt(chanBtn);
-            e.Handled = true;
-        };
+                int ch = Math.Clamp((int)Math.Round(P(paramChannel(getSelected()))), 0, EqMath.NumChannels - 1);
+                var chInk = EqMath.ChannelInk(ch, bright: true);
+                chanDot.Fill = chInk ?? TextSecondary;
+                txt.Foreground = ch == EqMath.St ? TextPrimary : chInk ?? TextPrimary;
+            },
+            minWidth: 74);
 
         var labelBox = new TextBox
         {
@@ -274,21 +265,18 @@ internal sealed class EqBottomDock
 
         _syncs.Add(() =>
         {
-            int b = getSelected();
-            int ch = Math.Clamp((int)Math.Round(P(paramChannel(b))), 0, EqMath.NumChannels - 1);
-            var chInk = EqMath.ChannelInk(ch, bright: true);
-            chanDot.Fill = chInk ?? TextSecondary;
-            chanTxt.Text = EqMath.ChannelName(ch);
-            chanTxt.Foreground = ch == EqMath.St ? TextPrimary : chInk ?? TextPrimary;
+            chanSync();
 
             if (textOk && !labelBox.IsFocused)
             {
+                int b = getSelected();
                 string curLbl = getLabelText(b);
                 if ((labelBox.Text ?? "") != curLbl) labelBox.Text = curLbl;
             }
 
+            int bSel = getSelected();
             int curSolo = (int)Math.Round(P(soloParam));
-            bool soloActive = curSolo == b + 1;
+            bool soloActive = curSolo == bSel + 1;
             soloBtn.Background = soloActive ? NotaPalette.AccentSoft : Sunken;
             soloBtn.BorderBrush = soloActive ? Brass : BorderDef;
             soloIcon.Foreground = soloActive ? AccentBright : (curSolo > 0 ? TextTertiary : TextSecondary);
@@ -351,158 +339,75 @@ internal static class EqBodyChrome
         Action<int> setSlope)
     {
         var typePath = new Path { Width = 14, Height = 8, Stretch = Stretch.Uniform, StrokeThickness = 1.3, VerticalAlignment = VerticalAlignment.Center };
-        var typeTxt = new TextBlock { FontSize = 8.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        var typeChev = new Glyph(GlyphKind.ChevronDown, 6) { Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
-        var typeBtn = new Border
-        {
-            Height = 20, Padding = new Thickness(6, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
-            Background = Sunken, BorderBrush = BorderDef, Cursor = new Cursor(StandardCursorType.Hand),
-            Child = new DockPanel
+        var (typeBtn, typeSync) = Dropdown(
+            () => EqMath.TypeName(getType()),
+            fly =>
             {
-                Children =
+                int curTy = getType();
+                for (int t = 0; t < EqMath.NumTypes; t++)
                 {
-                    Docked(new Border { Margin = new Thickness(0, 0, 5, 0), Child = typePath }, Dock.Left),
-                    Docked(new Border { Margin = new Thickness(4, 0, 0, 0), Child = typeChev }, Dock.Right),
-                    typeTxt,
-                },
+                    int tt = t;
+                    var icon = new Path
+                    {
+                        Data = Glyph.FilterShapes[tt], Width = 15, Height = 9, Stretch = Stretch.Uniform,
+                        StrokeThickness = 1.4, Stroke = tt == curTy ? AccentBright : TextSecondary, VerticalAlignment = VerticalAlignment.Center,
+                    };
+                    var hdr = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal, Spacing = 7,
+                        Children = { icon, new TextBlock { Text = EqMath.TypeName(tt), VerticalAlignment = VerticalAlignment.Center } },
+                    };
+                    var mi = new MenuItem { Header = hdr, ToggleType = MenuItemToggleType.Radio, IsChecked = tt == curTy };
+                    mi.Click += (_, _) =>
+                    {
+                        setType(tt);
+                        int[] allowed = EqMath.SlopesForType(tt);
+                        if (allowed.Length > 0 && !allowed.Contains(getSlope())) setSlope(0);
+                    };
+                    fly.Items.Add(mi);
+                }
             },
-        };
-        ToolTip.SetTip(typeBtn, Loc.T("device.eq.type_tip"));
-        typeBtn.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(typeBtn).Properties.IsLeftButtonPressed) return;
-            int curTy = getType();
-            var fly = new MenuFlyout();
-            for (int t = 0; t < EqMath.NumTypes; t++)
+            Loc.T("device.eq.type_tip"),
+            leading: typePath,
+            paint: (txt, _) =>
             {
-                int tt = t;
-                var icon = new Path
-                {
-                    Data = Glyph.FilterShapes[tt], Width = 15, Height = 9, Stretch = Stretch.Uniform,
-                    StrokeThickness = 1.4, Stroke = tt == curTy ? AccentBright : TextSecondary, VerticalAlignment = VerticalAlignment.Center,
-                };
-                var hdr = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 7,
-                    Children = { icon, new TextBlock { Text = EqMath.TypeName(tt), VerticalAlignment = VerticalAlignment.Center } },
-                };
-                var mi = new MenuItem { Header = hdr, ToggleType = MenuItemToggleType.Radio, IsChecked = tt == curTy };
-                mi.Click += (_, _) =>
-                {
-                    setType(tt);
-                    int[] allowed = EqMath.SlopesForType(tt);
-                    if (allowed.Length > 0 && !allowed.Contains(getSlope())) setSlope(0);
-                };
-                fly.Items.Add(mi);
-            }
-            fly.ShowAt(typeBtn);
-            e.Handled = true;
-        };
+                int ty = getType();
+                bool on = getBandOn();
+                typePath.Data = Glyph.FilterShapes[ty];
+                typePath.Stroke = on ? AccentBright : TextTertiary;
+                txt.Foreground = on ? TextPrimary : TextTertiary;
+            });
 
-        var slopeTxt = new TextBlock { FontSize = 8.5, VerticalAlignment = VerticalAlignment.Center };
-        var slopeChev = new Glyph(GlyphKind.ChevronDown, 6) { VerticalAlignment = VerticalAlignment.Center };
-        var slopeBtn = new Border
-        {
-            Height = 20, MinWidth = 68, Padding = new Thickness(6, 0), CornerRadius = NotaRadius.Cell,
-            BorderThickness = new Thickness(1), Background = Sunken, BorderBrush = BorderDef,
-            Cursor = new Cursor(StandardCursorType.Hand),
-            Child = new DockPanel
+        var (slopeBtn, slopeSync) = Dropdown(
+            () => EqMath.HasSlope(getType()) ? EqMath.SlopeLabel(getSlope()) : "—",
+            fly =>
             {
-                Children =
+                int[] allowed = EqMath.SlopesForType(getType());
+                int curSl = getSlope();
+                foreach (int sl in allowed)
                 {
-                    Docked(new Border { Margin = new Thickness(4, 0, 0, 0), Child = slopeChev }, Dock.Right),
-                    slopeTxt,
-                },
+                    int sCopy = sl;
+                    var mi = new MenuItem { Header = EqMath.SlopeLabel(sCopy), ToggleType = MenuItemToggleType.Radio, IsChecked = sCopy == curSl };
+                    mi.Click += (_, _) => setSlope(sCopy);
+                    fly.Items.Add(mi);
+                }
             },
-        };
-        ToolTip.SetTip(slopeBtn, Loc.T("device.eq.slope_all_octaves"));
-        slopeBtn.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(slopeBtn).Properties.IsLeftButtonPressed) return;
-            int ty = getType();
-            int[] allowed = EqMath.SlopesForType(ty);
-            if (allowed.Length == 0) return;
-            int curSl = getSlope();
-            var fly = new MenuFlyout();
-            foreach (int sl in allowed)
-            {
-                int sCopy = sl;
-                var mi = new MenuItem { Header = EqMath.SlopeLabel(sCopy), ToggleType = MenuItemToggleType.Radio, IsChecked = sCopy == curSl };
-                mi.Click += (_, _) => setSlope(sCopy);
-                fly.Items.Add(mi);
-            }
-            fly.ShowAt(slopeBtn);
-            e.Handled = true;
-        };
+            Loc.T("device.eq.slope_all_octaves"),
+            disabled: () => !EqMath.HasSlope(getType()),
+            minWidth: 68);
 
         void Sync()
         {
-            int ty = getType(), sl = getSlope();
-            bool on = getBandOn(), hasSl = EqMath.HasSlope(ty);
-            typePath.Data = Glyph.FilterShapes[ty];
-            typePath.Stroke = on ? AccentBright : TextTertiary;
-            typeTxt.Text = EqMath.TypeName(ty);
-            typeTxt.Foreground = on ? TextPrimary : TextTertiary;
-
-            slopeTxt.Text = hasSl ? EqMath.SlopeLabel(sl) : "—";
-            slopeTxt.Foreground = hasSl ? TextPrimary : TextDisabled;
-            slopeChev.Foreground = hasSl ? TextSecondary : TextDisabled;
-            Inactive.Set(slopeBtn, !hasSl);
+            typeSync();
+            slopeSync();
         }
-        Sync();
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4, Height = 20 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4, Height = DropdownH };
         grid.Children.Add(typeBtn);
         Grid.SetColumn(slopeBtn, 1);
         grid.Children.Add(slopeBtn);
         return (grid, Sync);
     }
-
-    public static (Border Button, Action Sync) BuildDropdown(
-        string[] options,
-        Func<int> getIndex,
-        Action<int> setIndex,
-        string tip,
-        double height = 20)
-    {
-        var txt = new TextBlock { FontSize = 8.5, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        var chev = new Glyph(GlyphKind.ChevronDown, 6) { Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
-        var btn = new Border
-        {
-            Height = height, Padding = new Thickness(6, 0), CornerRadius = NotaRadius.Cell,
-            BorderThickness = new Thickness(1), Background = Sunken, BorderBrush = BorderDef,
-            Cursor = new Cursor(StandardCursorType.Hand),
-            Child = new DockPanel
-            {
-                Children =
-                {
-                    Docked(new Border { Margin = new Thickness(4, 0, 0, 0), Child = chev }, Dock.Right),
-                    txt,
-                },
-            },
-        };
-        ToolTip.SetTip(btn, tip);
-        btn.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed) return;
-            int cur = Math.Clamp(getIndex(), 0, options.Length - 1);
-            var fly = new MenuFlyout();
-            for (int i = 0; i < options.Length; i++)
-            {
-                int idx = i;
-                var mi = new MenuItem { Header = options[idx], ToggleType = MenuItemToggleType.Radio, IsChecked = idx == cur };
-                mi.Click += (_, _) => setIndex(idx);
-                fly.Items.Add(mi);
-            }
-            fly.ShowAt(btn);
-            e.Handled = true;
-        };
-        void Sync() => txt.Text = options[Math.Clamp(getIndex(), 0, options.Length - 1)];
-        Sync();
-        return (btn, Sync);
-    }
-
-    internal static Control Docked(Control c, Dock d) { DockPanel.SetDock(c, d); return c; }
 
     public static (Control Bar, Action Sync) BuildTopOverlayBar(
         IAudioEngine engine,
