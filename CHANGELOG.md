@@ -104,6 +104,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+- **Piano Roll (#1160)**: The keyboard and note grid fill the pitch viewport at minimum
+  zoom. The zoom and scroll limits follow the Event Lane height in docked and detached editors.
 - **Warp preserves streamed audio when rebuilt during playback** (#1149).
 - **Arrangement stays responsive while placing imported audio and drawing streamed waveforms** (#1146).
 - **Long MP3 imports finish faster** and background warp builds complete before the import reports success (#1146).
