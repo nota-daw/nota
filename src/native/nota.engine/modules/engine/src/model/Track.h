@@ -351,6 +351,7 @@ class Track {
         std::array<uint64_t, 2> outputVelocityChanged{}; // pitches whose velocity the start lacks
         // Copy only the velocities the last block changed: the start then matches the output.
         void snapshotOutputVelocity() {
+            if (!(outputVelocityChanged[0] | outputVelocityChanged[1])) return; // nothing played (perf gate)
             for (size_t word = 0; word < outputVelocityChanged.size(); ++word)
                 for (uint64_t bits = outputVelocityChanged[word]; bits; bits &= bits - 1) {
                     const size_t pitch = word * 64 + std::countr_zero(bits);
@@ -370,6 +371,7 @@ class Track {
         std::array<uint64_t, 2> expressivePitches{}, expressivePitchesStart{};
         void snapshotOutputExpression() {
             expressivePitchesStart = expressivePitches;
+            if (!(expressivePitches[0] | expressivePitches[1])) return; // nothing expressive held (perf gate)
             for (size_t word = 0; word < expressivePitches.size(); ++word)
                 for (uint64_t bits = expressivePitches[word]; bits; bits &= bits - 1) {
                     const size_t pitch = word * 64 + std::countr_zero(bits);
@@ -417,6 +419,7 @@ class Track {
         }
         // The pedals an input change let go, once each: emit(controller) per pedal, then cleared.
         template <class Emit> void takePedalReleases(Emit&& emit) {
+            if (!pedalRelease) return;
             for (int pedal = 0; pedal < 3; ++pedal)
                 if ((pedalRelease >> pedal) & 1u) emit(kPedalControllers[static_cast<size_t>(pedal)]);
             pedalRelease = 0;

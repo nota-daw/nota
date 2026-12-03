@@ -18,6 +18,7 @@
 #include "core/EnginePrelude.h"
 #include "session/SessionPlayer.h"
 #include "session/SessionPass.h"
+#include "nota/devices/ExternalMidi.h"
 #include "nota/devices/racks/RackCore.h"
 
 #include <algorithm>
@@ -75,7 +76,8 @@ void EngineRuntime::render(float* out, float* cue, int32_t numFrames) {
     const auto t0 = std::chrono::steady_clock::now();
     deviceBlock_ = true; // a deadline, whatever the gap since the last block
     phaseNs_ = 0.0;
-    {
+    // Only an External MIDI instance reads the clock: with none, a block publishes nothing (perf gate).
+    if (ExternalMidi::liveCount() != 0) {
         // External MIDI (specs/115): this block's first frame is heard now plus the output
         // latency, so the synth's notes are sent to land with Nota's own sound.
         const double rate = transport_.sampleRate() > 0.0 ? transport_.sampleRate() : 48000.0;
@@ -165,11 +167,13 @@ void EngineRuntime::renderOffline(float* out, int32_t frames) {
     deviceBlock_ = false; // export/freeze: no deadline, every render thread
     // External MIDI (specs/115): an offline render counts frames, it doesn't run in real time —
     // messages are stamped on that count and sent at once (tests read them back).
-    midiClock_.sampleRate.store(sr, std::memory_order_relaxed);
-    midiClock_.realtime.store(false, std::memory_order_relaxed);
-    midiClock_.blockNs.store(
-        static_cast<uint64_t>(static_cast<double>(offlineFrames_) * 1e9 / sr), std::memory_order_relaxed);
-    midiClock_.serial.fetch_add(1, std::memory_order_release);
+    if (ExternalMidi::liveCount() != 0) {
+        midiClock_.sampleRate.store(sr, std::memory_order_relaxed);
+        midiClock_.realtime.store(false, std::memory_order_relaxed);
+        midiClock_.blockNs.store(
+            static_cast<uint64_t>(static_cast<double>(offlineFrames_) * 1e9 / sr), std::memory_order_relaxed);
+        midiClock_.serial.fetch_add(1, std::memory_order_release);
+    }
     offlineFrames_ += static_cast<uint64_t>(std::max(0, frames));
     processBlock(out, nullptr, frames); // no Cue in a bounce (specs/089 FR-016)
 }
@@ -429,27 +433,33 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     SegAnchor* const anchors = segAnchors_;
     int32_t nAnchors = 0;
     const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr;
-    const size_t cvWrites = plan ? plan->masterCvLinks().size() : 0;
-    const uint32_t masterPre = renderSidechainSlots_.masterPre, masterPost = renderSidechainSlots_.masterPost;
-    const size_t keyCount = std::popcount(masterPre) + std::popcount(masterPost);
-    const size_t midiKeyCount = std::popcount(renderSidechainSlots_.masterMidi);
-    const size_t keyStride = static_cast<size_t>(numFrames) * 2;
     auto* masterTimeline = plan ? plan->masterTimeline() : nullptr;
+    // A plan has a master timeline only when something feeds the master (CV, audio or MIDI
+    // keys): an ordinary block counts and sizes nothing here (perf gate).
+    size_t cvWrites = 0, keyCount = 0, midiKeyCount = 0, keyStride = 0, masterCapacity = 0;
+    uint32_t masterPre = 0, masterPost = 0;
     // Built only for an offline block larger than the plan prepared: an ordinary block
     // constructs and destroys none of its buffers (perf gate).
     std::optional<RenderRoutingPlan::MasterTimeline> offlineTimeline;
-    if (masterTimeline && !deviceBlock_ &&
-        (static_cast<size_t>(numFrames) > masterTimeline->segments.size() ||
-            keyCount * keyStride > masterTimeline->audioKeys.size())) {
-        offlineTimeline.emplace().prepare(static_cast<size_t>(numFrames), cvWrites, keyCount, midiKeyCount);
-        masterTimeline = &*offlineTimeline;
+    if (masterTimeline) {
+        cvWrites = plan->masterCvLinks().size();
+        masterPre = renderSidechainSlots_.masterPre;
+        masterPost = renderSidechainSlots_.masterPost;
+        keyCount = std::popcount(masterPre) + std::popcount(masterPost);
+        midiKeyCount = std::popcount(renderSidechainSlots_.masterMidi);
+        keyStride = static_cast<size_t>(numFrames) * 2;
+        if (!deviceBlock_ && (static_cast<size_t>(numFrames) > masterTimeline->segments.size() ||
+                                 keyCount * keyStride > masterTimeline->audioKeys.size())) {
+            offlineTimeline.emplace().prepare(static_cast<size_t>(numFrames), cvWrites, keyCount, midiKeyCount);
+            masterTimeline = &*offlineTimeline;
+        }
+        if (keyCount * keyStride > masterTimeline->audioKeys.size()) masterTimeline = nullptr;
+        masterCapacity = masterTimeline ? masterTimeline->segments.size() : 0;
+        if (masterCapacity && cvWrites) masterCapacity = std::min(masterCapacity, masterTimeline->cv.size() / cvWrites);
+        if (masterCapacity && midiKeyCount)
+            masterCapacity = std::min(masterCapacity, masterTimeline->midi.size() / midiKeyCount);
     }
-    if (masterTimeline && keyCount * keyStride > masterTimeline->audioKeys.size()) masterTimeline = nullptr;
     size_t masterSegments = 0, masterMidiCursor = 0;
-    size_t masterCapacity = masterTimeline ? masterTimeline->segments.size() : 0;
-    if (masterCapacity && cvWrites) masterCapacity = std::min(masterCapacity, masterTimeline->cv.size() / cvWrites);
-    if (masterCapacity && midiKeyCount)
-        masterCapacity = std::min(masterCapacity, masterTimeline->midi.size() / midiKeyCount);
     while (done < numFrames) {
         transport_.rejoinLoop(); // a clock change put a played-on playhead back in the loop
         if (playing && transport_.wrapsAtLoopEnd() &&

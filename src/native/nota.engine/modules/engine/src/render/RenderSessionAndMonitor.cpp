@@ -484,12 +484,16 @@ void EngineRuntime::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32
 // Rack's chains theirs (specs/044). Audio thread.
 void EngineRuntime::feedInstrumentKeys(Graph* g, Track& t, int32_t frames) {
     if (!t.instrument) return;
-    const auto key = sidechainSettings(*g, *t.instrument);
-    t.instrument->setRenderedSidechain(key.source);
-    if (key.source >= 0) { // without a key there is nothing to hand over (Flux drops its buffer after each block)
-        const float* input = keyBuffer(key.source, key.part, false, t.id());
-        t.instrument->setSidechain(input, frames);
-        observeAudioKey(t.instrument->keyActivity, input, frames);
+    // Only an instrument that takes a key has one to look up (perf gate: one call, not a settings
+    // lookup, for every other instrument every block).
+    if (t.instrument->acceptsSidechain()) {
+        const auto key = sidechainSettings(*g, *t.instrument);
+        t.instrument->setRenderedSidechain(key.source);
+        if (key.source >= 0) { // without a key there is nothing to hand over (Flux drops its buffer after each block)
+            const float* input = keyBuffer(key.source, key.part, false, t.id());
+            t.instrument->setSidechain(input, frames);
+            observeAudioKey(t.instrument->keyActivity, input, frames);
+        }
     }
     if (auto* r = t.instrument->asRack()) feedRackChildKeys(g, *r, t.id(), frames);
 }

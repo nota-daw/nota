@@ -572,7 +572,7 @@ void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int
     }
 
     const double srLaw = eng.transport_.sampleRate() > 0 ? eng.transport_.sampleRate() : 44100.0;
-    beginHybridSegment(eng, g, frames, blockStart, spb, srLaw, playing);
+    if (eng.hybrid_ && eng.deviceBlock_) beginHybridSegment(eng, g, frames, blockStart, spb, srLaw, playing);
     if (spb > 0.0) {
         if (g->hasAutomation) eng.automation().applyAutomation(g, blockStart / spb, (blockStart + frames) / spb);
         if (g->hasModulators || g->hasCvLinks) {
@@ -606,7 +606,7 @@ void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int
     initGroupsAndBuses(ctx);
     eng.prepareSessionMidi(g, frames, blockStart, spb, playing);
     eng.computeBlockMidi(g, frames, blockStart, spb, playing, ctx.arrangementActive);
-    eng.captureRoutedInputs(g, frames, blockStart, spb, playing);
+    if (g->hasMidiCaptureMerge) eng.captureRoutedInputs(g, frames, blockStart, spb, playing);
 
     int32_t slotLeaf[kMaxRoutes];
     int32_t maxLevel = 0;
@@ -805,9 +805,6 @@ void RenderGraphExecutor::endParallelSegment(
     }
 }
 
-bool RenderGraphExecutor::canProcessTrackParallel(const Track& track) {
-    return render_detail::canProcessTrackParallel(track);
-}
 bool RenderGraphExecutor::hasLiveDevices(const Track& track) {
     return render_detail::hasLiveDevice(track);
 }

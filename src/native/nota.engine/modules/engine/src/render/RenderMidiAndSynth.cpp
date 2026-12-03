@@ -45,6 +45,10 @@ bool gatherOwnMidi(Track& t, const MidiEv* notes, int noteCount, const ExprEv* e
         live.routedInstUid != t.instrument->uid() || live.receiverLocalEpoch != live.blockOutputEpoch)
         return false;
     merge.setMerged(false);
+    if (noteCount == 0 && exprCount == 0) { // most blocks play nothing new (perf gate)
+        if (t.instrument->bypassed()) merge.clear();
+        return true;
+    }
     int32_t at = 0;
     float duration = 0;
     auto note = [&](int p, bool on, float value) {

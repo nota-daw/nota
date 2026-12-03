@@ -61,7 +61,8 @@ void EngineRuntime::mixMainAudio(
         const double srLaw = transport_.sampleRate() > 0 ? transport_.sampleRate() : 44100.0;
         const float panLawStep = static_cast<float>(1.0 / (0.010 * srLaw));
         const float stereoA = cachedStereoBlockStep(frames, srLaw); // Stereo Map averages (specs/008)
-        RenderGraphExecutor::beginHybridSegment(*this, g, frames, blockStart, spb, srLaw, playing);
+        if (hybrid_ && deviceBlock_)
+            RenderGraphExecutor::beginHybridSegment(*this, g, frames, blockStart, spb, srLaw, playing);
 
         // Automation (M9): read-mode block-rate eval — write each active lane's
         // value into its target atomic before the mix reads it. Always runs (also
@@ -196,7 +197,7 @@ void EngineRuntime::mixMainAudio(
         // MIDI pre-pass: each instrument track's post-FX output for this block, so the render
         // below can feed instruments their own notes plus any routed-in source's notes.
         computeBlockMidi(g, frames, blockStart, spb, playing, arrangementActive);
-        captureRoutedInputs(g, frames, blockStart, spb, playing);
+        if (g->hasMidiCaptureMerge) captureRoutedInputs(g, frames, blockStart, spb, playing);
         // Only a device holding a HeldMidiKeyReader wants its key while silent: with none, a
         // silent track's chain is not walked at all (audio-tails-8 in the perf gate).
         const bool silentKeys = heldMidiKeysRead();
@@ -432,7 +433,7 @@ void EngineRuntime::mixMainAudio(
                 const bool muted = group ? gi < 0 || grpFeedMute[gi] : t.mute() && !(cueOn && t.cue());
                 w.preRendered = bus ? !muted : w.path != LeafPath::Skip; // active for this immutable segment
                 w.eligible = w.preRendered && parallelOk && !w.capturing && !w.hybridServed && !w.hybridDropTick &&
-                             RenderGraphExecutor::canProcessTrackParallel(t);
+                             render_detail::canProcessTrackParallel(t);
                 if (w.eligible) ++totalJobs;
             }
             const auto parallel = RenderGraphExecutor::beginParallelSegment(*this, frames, srLaw, totalJobs, offline);
