@@ -88,6 +88,7 @@ class MidiOutService {
         bool inGraph = true;
         int64_t leftAtMs = 0; // when it left the graph
         bool available = false;
+        bool mpePending = false; // its MPE setup goes before its next real-time message
         Book book;
         std::deque<OutMidiEv> pending; // drained, not yet due
     };
@@ -109,7 +110,7 @@ class MidiOutService {
     void release(Entry& e);
     bool releaseBook(const std::string& uid, Book& b); // false: a send failed, the rest is still booked
     void retire(Entry& e);                             // the entry is going: an unsent book becomes an orphan
-    void sendMpeConfig(const Entry& e);
+    bool sendMpeConfig(Entry& e); // false: a send failed, the setup stays pending
     void reconnect(const std::vector<Entry*>& back);
     void checkPresence(bool force);
     bool sendRaw(const std::string& uid, const uint8_t* data, int32_t len, uint64_t dueNs);

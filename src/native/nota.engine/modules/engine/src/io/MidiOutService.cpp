@@ -125,7 +125,7 @@ void MidiOutService::setRoutes(std::vector<Route> routes) {
                 it->uid = it->inst->outputUid();
                 it->available = !it->uid.empty() && present(it->uid);
                 it->inst->status.store(it->uid.empty() ? 0 : it->available ? 1 : 2, std::memory_order_relaxed);
-                if (it->available) sendMpeConfig(*it); // the instance set it up at the old output
+                it->mpePending = it->available; // the instance set it up at the old output
             }
             continue;
         }
@@ -206,6 +206,11 @@ void MidiOutService::deliver(Entry& e, const OutMidiEv& ev) {
     // An offline render (an export, a bounce) is not a performance: a real synth hears nothing of
     // it. Only test ports take it — that is how the smoke test reads what a track sends.
     if (!ev.realtime && e.uid.rfind("test:", 0) != 0) return;
+    if (e.mpePending && !sendMpeConfig(e)) {
+        e.available = false; // unplugged: the setup goes again on the return
+        e.inst->status.store(2, std::memory_order_relaxed);
+        return;
+    }
     if (!sendRaw(e.uid, ev.b, ev.len, ev.dueNs)) {
         e.available = false; // unplugged: keep the book for the return (FR-011)
         e.inst->status.store(2, std::memory_order_relaxed);
@@ -267,9 +272,17 @@ void MidiOutService::retire(Entry& e) {
     if (!e.uid.empty() && e.book.any()) orphans_.push_back(Orphan{e.uid, e.book});
 }
 
-void MidiOutService::sendMpeConfig(const Entry& e) {
-    if (!e.inst || e.inst->channel() != ExternalMidi::kKeepChannels) return;
-    for (const auto& m : ExternalMidi::kMpeConfig) sendRaw(e.uid, m.data(), 3, 0);
+// The MPE setup a route owes its output after a reroute or a return, sent just before the route's
+// next message that may reach it: never from an export, which is not a performance (deliver).
+bool MidiOutService::sendMpeConfig(Entry& e) {
+    e.mpePending = false;
+    if (!e.inst || e.inst->channel() != ExternalMidi::kKeepChannels) return true;
+    for (const auto& m : ExternalMidi::kMpeConfig)
+        if (!sendRaw(e.uid, m.data(), 3, 0)) {
+            e.mpePending = true;
+            return false;
+        }
+    return true;
 }
 
 // Devices came back (FR-011, clarification Q4). Every route that sent to one first releases what
@@ -289,8 +302,9 @@ void MidiOutService::reconnect(const std::vector<Entry*>& back) {
         release(*e);
         if (!e->available) continue; // gone again: the rest stays booked
         e->book.clear();
-        // Its MPE setup was queued while the output was missing and never arrived.
-        sendMpeConfig(*e);
+        // Its MPE setup was queued while the output was missing and never arrived: it goes
+        // before the route's next real-time message. Releases above are separate and go now.
+        e->mpePending = true;
     }
     // Routes that left while their output was missing: their releases go out now.
     for (auto it = orphans_.begin(); it != orphans_.end();) {
