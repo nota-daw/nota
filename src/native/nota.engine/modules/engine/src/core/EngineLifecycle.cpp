@@ -7,6 +7,7 @@
 #include "core/AudioThreadPool.h"
 #include "clips/ClipOps.h"
 #include "core/EngineRuntime.h"
+#include "core/TempoMap.h"
 #include "recording/RecordingOps.h"
 #include "session/SessionOps.h"
 #include "render/HybridBufferController.h"
@@ -28,6 +29,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <cstdint>
 #include <cstddef>
@@ -248,15 +250,57 @@ void EngineRuntime::releaseVanishedClipNotes(const Graph& before, const Graph& a
         double on, off;
     };
     // The notes a track's clips sound within the window around the playhead, in absolute beats.
-    const auto around = [&](const Track& t, std::vector<Span>& out) {
+    const auto around = [&](const Track& t, const TempoMap* map, std::vector<Span>& out) {
+        const double secondsPerBeat = 60.0 / transport_.uiBpm();
+        const auto secondsAt = [&](double beat) { return map ? map->secondsAt(beat) : beat * secondsPerBeat; };
+        const auto beatAt = [&](double seconds) { return map ? map->beatAt(seconds) : seconds / secondsPerBeat; };
+        const double trackOffsetMs = t.midiOffsetMs();
+        const auto* articulations = t.articulationTable.get();
+        double minOffsetMs = trackOffsetMs, maxOffsetMs = trackOffsetMs;
+        if (articulations) {
+            for (const auto& entry : articulations->entries()) {
+                minOffsetMs = std::min(minOffsetMs, trackOffsetMs + entry.offsetMs);
+                maxOffsetMs = std::max(maxOffsetMs, trackOffsetMs + entry.offsetMs);
+            }
+        }
+        const double repeatBegin = beatAt(secondsAt(pos) - 0.001 * std::max(0.0, maxOffsetMs));
+        const double repeatEnd = beatAt(secondsAt(pos + kAhead) - 0.001 * std::min(0.0, minOffsetMs));
         for (const MidiClip& clip : t.midiClips) {
-            const double end = clip.startBeat + clip.lengthBeats;
-            if (clip.startBeat > pos + kWindow || end < pos - kWindow) continue;
-            for (const Note& n : clip.notes) {
-                if (n.pitch < 0 || n.pitch >= 128 || n.startBeat >= clip.lengthBeats) continue;
-                const double on = clip.startBeat + std::max(0.0, n.startBeat);
-                const double off = std::min(end, clip.startBeat + n.startBeat + n.lengthBeats);
-                if (off > on && on <= pos + kWindow && off >= pos - kWindow) out.push_back({n.pitch, on, off});
+            if (!clip.active) continue;
+            const double start = clip.startBeat, end = start + clip.lengthBeats;
+            if (!clip.loopRegion) {
+                if (start > pos + kWindow || end < pos - kWindow) continue;
+                for (const Note& n : clip.notes) {
+                    if (n.muted || n.pitch < 0 || n.pitch >= 128 || n.startBeat >= clip.lengthBeats) continue;
+                    const double on = start + std::max(0.0, n.startBeat);
+                    const double off = std::min(end, start + n.startBeat + n.lengthBeats);
+                    if (off > on && on <= pos + kWindow && off >= pos - kWindow) out.push_back({n.pitch, on, off});
+                }
+                continue;
+            }
+
+            // A clip edit compares the repeats near the playhead, in played time.
+            // Include the preceding occurrence when its note-off meets the boundary.
+            double cursor =
+                std::max(0.0, std::nextafter(repeatBegin - start, -std::numeric_limits<double>::infinity()));
+            for (int i = 0; i < 1024 && cursor <= repeatEnd - start; ++i) {
+                const auto span = clip.loopRegion->occurrence(clip.lengthBeats, cursor);
+                if (!span) break;
+                const double duration = span->instanceEnd - span->instanceBegin;
+                const double sourceEnd = span->sourceBegin + duration;
+                const double origin = start + span->instanceBegin - span->sourceBegin;
+                for (const Note& n : clip.notes) {
+                    if (n.muted || n.pitch < 0 || n.pitch >= 128 || n.startBeat >= sourceEnd ||
+                        n.startBeat + n.lengthBeats <= span->sourceBegin)
+                        continue;
+                    const auto* entry = articulations ? articulations->resolve(n.articulation) : nullptr;
+                    const double shift = 0.001 * (trackOffsetMs + (entry ? entry->offsetMs : 0.0));
+                    const double on = beatAt(secondsAt(origin + std::max(n.startBeat, span->sourceBegin)) + shift);
+                    const double off =
+                        beatAt(secondsAt(origin + std::min(n.startBeat + n.lengthBeats, sourceEnd)) + shift);
+                    if (off > on && on <= pos + kAhead && off >= pos) out.push_back({n.pitch, on, off});
+                }
+                cursor = span->instanceEnd;
             }
         }
     };
@@ -280,10 +324,10 @@ void EngineRuntime::releaseVanishedClipNotes(const Graph& before, const Graph& a
         if (same || !now || old->midiClips.sharesStorageWith(now->midiClips))
             continue; // untouched, or gone with its instrument
         was.clear();
-        around(*old, was);
+        around(*old, before.tempoMap.get(), was);
         if (was.empty()) continue;
         is.clear();
-        around(*now, is);
+        around(*now, after.tempoMap.get(), is);
         // Only a note the edit took away counts: one still there as it was (a rename, an edit
         // elsewhere) releases nothing. A vanished note's pitch is let go unless the edited
         // track holds that pitch right now — a later note of the pitch doesn't keep it ringing.
