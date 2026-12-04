@@ -578,6 +578,9 @@ public partial class MainWindow
         private int _level;
         private bool _playing;
 
+        // Take the Button theme and the Button / Button.ghost styles, which match by style key.
+        protected override Type StyleKeyOverride => typeof(Button);
+
         public BeatCell(int index, int level)
         {
             _index = index;
