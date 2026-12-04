@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Application;
+using Nota.Application.Editing;
 using Nota.Infrastructure;
 using Nota.Presentation;
 using static Nota.App.ModularView;
@@ -394,6 +395,35 @@ if (args.Contains("--arrangement-clip-copy"))
         "an edit from a stale linked copy does not restore a note deleted earlier");
     Check(MainWindow.MergeLinkedNoteEdits([c4, c4], [([c4, c4], [c4], 0.0), ([c4, c4], [c4], 0.0)]).Length == 1,
         "the same deletion across linked copies removes one source occurrence");
+
+    var linkedRoll = new PianoRollView { HasOpenLinkedCopies = () => true };
+    var linkedSet = new ClipSet([new OpenClip(1, 0, 0, 4), new OpenClip(2, 0, 4, 4)], 1, 0);
+    ClipNotes[] originalCopies = [new(1, 0, [c4]), new(2, 0, [c4])];
+    static Avalonia.Media.ISolidColorBrush ClipBrush(int _) => Avalonia.Media.Brushes.Gray;
+    linkedRoll.SetClips(linkedSet, originalCopies, ClipBrush);
+    linkedRoll.CommitClips = (changed, _) =>
+    {
+        var notes = changed[0].Notes;
+        linkedRoll.SetClips(linkedSet, [new(1, 0, notes), new(2, 0, notes)], ClipBrush,
+            keepSelection: true, keepPlacement: true);
+    };
+    Prop<HashSet<int>>(linkedRoll, "_selection").Add(0);
+    Check(linkedRoll.CopySelection() && linkedRoll.PasteClipboard() && linkedRoll.SettlePlacement()
+        && linkedRoll.SourceNotes.Count == 2,
+        "refreshing linked copies after paste preserves the pending overwrite of an identical note");
+
+    NotaNote[] heard = [c4];
+    linkedRoll.PreviewLinkedClips = (changed, baseline) =>
+        heard = MainWindow.MergeLinkedNoteEdits([c4],
+            changed.Select(c => (baseline.First(b => b.TrackId == c.TrackId).Notes, c.Notes, 0.0)));
+    linkedRoll.RestoreLinkedPreview = () => heard = [c4];
+    linkedRoll.ShowPreview([new ClipNotes(1, 0, [e4]), new ClipNotes(2, 0, [e4])]);
+    Check(heard.SequenceEqual([e4]), "linked tool preview streams one shared edit");
+    linkedRoll.ShowPreview([new ClipNotes(1, 0, [c4])]);
+    Check(heard.SequenceEqual([c4]), "a revised tool preview can return to the original notes");
+    linkedRoll.ShowPreview([new ClipNotes(2, 0, [e4])]);
+    linkedRoll.CancelPreview();
+    Check(heard.SequenceEqual([c4]), "canceling a linked tool preview restores the audible notes");
 
     using var arrangementEngine = new NotaEngine();
     int first = arrangementEngine.AddInstrumentTrack();

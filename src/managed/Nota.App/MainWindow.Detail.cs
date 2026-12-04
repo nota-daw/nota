@@ -782,6 +782,16 @@ public partial class MainWindow
         _editorRoll?.StopAudition();   // its note ends on its own track (#649)
         var set = new ClipSet(open, activeTrack, activeClip, Timeline.BeatsPerBar, trackMode);
         int heardOn = -1;   // the track the roll's sounding note went to
+        var previewOriginals = new List<ClipNotes>();
+        void RestorePreview()
+        {
+            if (previewOriginals.Count == 0) return;
+            foreach (var clip in previewOriginals)
+                if (Engine.TryGetClipInfo(clip.TrackId, clip.ClipIndex, out var info) && info.IsMidi)
+                    Engine.SetClipNotesLive(clip.TrackId, clip.ClipIndex, clip.Notes.ToArray());
+            previewOriginals.Clear();
+            Timeline.Refresh(rebuildHeaders: false);
+        }
         PianoRollView roll = null!;
         roll = new PianoRollView
         {
@@ -804,6 +814,21 @@ public partial class MainWindow
                 ReloadEditorNotes();
             },
             HasOpenLinkedCopies = () => roll.Clips.Count > 1 && OpenLinkedSources(roll).Count > 0,
+            RestoreLinkedPreview = RestorePreview,
+            ForgetLinkedPreview = previewOriginals.Clear,
+            PreviewLinkedClips = (changed, baseline) =>
+            {
+                RestorePreview();
+                var live = LiveClips(roll, changed);
+                if (live is null) return;
+                foreach (var clip in CombineLinkedNoteEdits(roll, live, baseline, OpenLinkedSources(roll)))
+                {
+                    previewOriginals.Add(new ClipNotes(clip.TrackId, clip.ClipIndex,
+                        Engine.GetClipNotes(clip.TrackId, clip.ClipIndex)));
+                    Engine.SetClipNotesLive(clip.TrackId, clip.ClipIndex, clip.Notes.ToArray());
+                }
+                Timeline.Refresh(rebuildHeaders: false);
+            },
             CommitClips = (changed, drawBaseline) =>
             {
                 var live = LiveClips(roll, changed);
@@ -861,7 +886,7 @@ public partial class MainWindow
                 finally { Engine.EndUndoGroup(); }
                 Timeline.Refresh();
                 if ((reloadLinked || reload && drawBaseline is not null) && ReferenceEquals(roll, _editorRoll))
-                    ReloadEditorNotes(keepSelection: true);
+                    ReloadEditorNotes(keepSelection: true, keepPlacement: true);
                 else if (reload) Dispatcher.UIThread.Post(() =>
                 {
                     if (ReferenceEquals(roll, _editorRoll)) ReloadEditorNotes();
@@ -1330,7 +1355,7 @@ public partial class MainWindow
     private bool ClipEditorShown(Control editor)
         => ReferenceEquals(ClipDetailHost.Content, editor) && (DetailFloating || DetailPanel.IsVisible);
 
-    private void ReloadEditorNotes(bool keepSelection = false, bool recordingRefresh = false)
+    private void ReloadEditorNotes(bool keepSelection = false, bool recordingRefresh = false, bool keepPlacement = false)
     {
         _patternView?.Reload();   // the step grid is a second view of the same notes
         if (_vm is null || _editorRoll is null) return;
@@ -1355,7 +1380,7 @@ public partial class MainWindow
         foreach (var c in set.Clips.ToList())
             if (Engine.TryGetClipInfo(c.TrackId, c.ClipIndex, out var info))
                 set.UpdateGeometry(c.TrackId, c.ClipIndex, info.StartBeat, info.LengthBeats > 0 ? info.LengthBeats : c.LengthBeats);
-        roll.SetClips(set, ClipNotesOf(set), TrackBrush, keepSelection, recordingRefresh);
+        roll.SetClips(set, ClipNotesOf(set), TrackBrush, keepSelection, recordingRefresh, keepPlacement);
         // The roll shows the recording take: draw its held notes too (#56).
         bool take = _recordPreview is { Active: true, SessionScene: < 0 } rp
                     && set.IndexOf(rp.TrackId, rp.TakeClipIndex) >= 0;
