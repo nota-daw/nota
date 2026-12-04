@@ -183,7 +183,7 @@ public partial class MainWindow
             ("prefs.audio", "Audio"), ("prefs.outputs", "Outputs"), ("prefs.inputs", "Inputs"), ("prefs.midi", "MIDI"),
             ("prefs.gamepads", "Gamepads"), ("prefs.remote", "Remote"), ("prefs.mcp", "MCP"),
             ("prefs.plugins", "Plug-ins"), ("prefs.downloads", "Downloads"),
-            ("prefs.appearance", "Appearance"), ("prefs.language", "Language"), ("prefs.editing", "Editing"),
+            ("prefs.appearance", "Appearance"), ("prefs.graphics", "Graphics"), ("prefs.language", "Language"), ("prefs.editing", "Editing"),
             ("prefs.library", "Library"), ("prefs.shortcuts", "Shortcuts"), ("prefs.updates", "Updates"),
         })
             B(id, () => ShowPreferencesPage(page));

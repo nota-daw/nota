@@ -23,6 +23,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Graphics preferences** (#1172). **Preferences → Graphics** chooses how Nota draws:
+  **Automatic** (as before), a specific GPU method (ANGLE (Direct3D), OpenGL, Metal, EGL,
+  GLX or Vulkan, experimental; each OS lists its own), or **CPU**. On Windows you can also
+  pick the **graphics card** (power saving or high performance) and the **frame
+  presentation** (low latency or compatibility). Changes apply after a restart, and the
+  page shows what Nota is actually drawing with.
+  - A method that can't start falls back to the next one, and finally to the CPU.
+  - Start Nota with `--safe-graphics` (or set `NOTA_SAFE_GRAPHICS=1`) to draw with the
+    CPU whatever is saved, when the window stays black or Nota closes on start-up.
+  - If a start with custom graphics settings never shows its window, the next start goes
+    back to Automatic and says so.
 - **Arrangement track zoom (#1162)**: Scroll with Command+Option (Ctrl+Alt on
   Windows and Linux) over a track header to resize that track, or anywhere else in
   Arrangement to scale all track heights. Track heights ease between wheel steps.

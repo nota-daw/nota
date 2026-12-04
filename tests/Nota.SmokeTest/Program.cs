@@ -247,6 +247,8 @@ if (args.Contains("--hosted-au-pool"))
     foreach (var (ok, label) in Nota.SmokeTest.DesignTokenCheck.RunAppearance()) Check(ok, label);
     Console.WriteLine("-- design: accent --");
     foreach (var (ok, label) in Nota.SmokeTest.DesignTokenCheck.RunAccent()) Check(ok, label);
+    Console.WriteLine("-- graphics: rendering preferences --");
+    foreach (var (ok, label) in Nota.SmokeTest.GraphicsChoiceCheck.Run()) Check(ok, label);
     Console.WriteLine("-- design: interface scale --");
     foreach (var (ok, label) in Nota.SmokeTest.DesignTokenCheck.RunInterfaceScale()) Check(ok, label);
     Console.WriteLine("-- localization: language --");

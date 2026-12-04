@@ -109,6 +109,17 @@ public partial class MainWindow
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
 
+        // The last start with custom graphics settings never drew a frame, so this one started on
+        // Automatic and put the settings back (spec 121, FR-015). Say so once, and offer the page.
+        if (GraphicsStartup.Current?.FellBackFrom is { } failed)
+        {
+            var open = await new ConfirmWindow(
+                Loc.T("graphics.fallback.title"),
+                Loc.F("graphics.fallback.body", PreferencesWindow.GraphicsChoiceLabel(failed)),
+                Loc.T("graphics.fallback.open"), Loc.T("graphics.fallback.ok")).ShowDialog<bool>(this);
+            if (open) ShowPreferencesPage("Graphics");
+        }
+
         // Look for a newer release now and once a day (unless Settings → Updates says not to);
         // the start screen and the status bar show what it finds.
         AppUpdates.Shared.Start();

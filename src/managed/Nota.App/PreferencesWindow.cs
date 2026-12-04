@@ -87,6 +87,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         (Loc.T("preferences.general"), new[]
         {
             new Page("Appearance", Loc.T("preferences.appearance"), Loc.T("preferences.appearance_subtitle"), GlyphKind.Appearance),
+            new Page("Graphics", Loc.T("preferences.graphics"), Loc.T("preferences.graphics_subtitle"), GlyphKind.Options),
             new Page("Language", Loc.T("preferences.language"), Loc.T("preferences.language_subtitle"), GlyphKind.Globe),
             new Page("Editing", Loc.T("preferences.editing"), Loc.T("preferences.editing_subtitle"), GlyphKind.Edit),
             new Page("Library", Loc.T("preferences.library"), Loc.T("preferences.content_folders_and_version_history"), GlyphKind.Library),
@@ -326,6 +327,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         "MCP" => McpPane(),
         "Plug-ins" => PluginsPane(),
         "Appearance" => AppearancePane(),
+        "Graphics" => GraphicsPane(),
         "Language" => LanguagePane(),
         "Editing" => EditingPane(),
         "Library" => LibraryPane(),
