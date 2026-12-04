@@ -7,11 +7,12 @@
 // exports — keep it to long-standing ABI).
 //
 //   engine-bench idle
-//   engine-bench <audio|inst|keyed|rack|ceiling|eq|dyneq> <tracks> <offline|rt|export> <clip.wav> [block]
+//   engine-bench <audio|inst|consort|pentad|keyed|rack|ceiling|eq|dyneq> <tracks> <offline|rt|export> <clip.wav> [block]
 //
 // idle     — engine created, nothing playing: process CPU over 5 s (% of one core).
 // audio    — <tracks> audio tracks, each a WAV clip + Reverb.
 // inst     — <tracks> instrument tracks (Nota Synth), each a MIDI clip of chords.
+// consort / pentad — sparse notes with silent gaps and late note-ons in 64-frame blocks.
 // keyed    — audio tracks as above; every track after the first also gets a Compressor keyed
 //            off the first (sidechain pumping: the keyed tracks render after their key, #676).
 // rack     — audio tracks with parallel chains and 2 ms compressor lookahead.
@@ -53,8 +54,9 @@ double processCpuSeconds() {
 }
 
 int usage() {
-    std::fprintf(stderr, "usage: engine-bench idle | engine-bench <audio|inst|keyed|rack|ceiling|eq|dyneq> <tracks> "
-                         "<offline|rt|export> <clip.wav> [block]\n");
+    std::fprintf(stderr,
+        "usage: engine-bench idle | engine-bench <audio|inst|consort|pentad|keyed|rack|ceiling|eq|dyneq> <tracks> "
+        "<offline|rt|export> <clip.wav> [block]\n");
     return 2;
 }
 
@@ -83,10 +85,14 @@ int main(int argc, char** argv) {
     const int tracks = std::atoi(argv[2]);
     const std::string mode = argv[3];
     const char* clip = argv[4];
-    if ((scenario != "audio" && scenario != "inst" && scenario != "keyed" && scenario != "rack" &&
+    const bool sleepWake = scenario == "consort" || scenario == "pentad";
+    if ((!sleepWake && scenario != "audio" && scenario != "inst" && scenario != "keyed" && scenario != "rack" &&
             scenario != "ceiling" && scenario != "eq" && scenario != "dyneq") ||
         (mode != "offline" && mode != "rt" && mode != "export") || tracks <= 0)
         return usage();
+
+    const int rate = 48000, seconds = 10;
+    if (sleepWake) nota_transport_set_bpm(e, 120.0);
 
     int32_t key = -1; // keyed: the first track
     for (int i = 0; i < tracks; ++i) {
@@ -140,6 +146,22 @@ int main(int argc, char** argv) {
                 else
                     nota_device_set_sidechain_source(e, t, nota_track_add_builtin_device(e, t, 1), key); // Compressor
             }
+        } else if (sleepWake) {
+            const int32_t t =
+                scenario == "consort" ? nota_engine_add_consort_track(e) : nota_engine_add_pentad_track(e);
+            const int32_t c = nota_track_add_midi_clip(e, t, 0.0, 32.0);
+            std::vector<NotaNoteData> notes;
+            // At 120 BPM and 48 kHz, each even beat starts on a 64-frame boundary.
+            constexpr double lateOffsetBeats = 58.0 / (rate / 2);
+            for (int beat = 4; beat < 32; beat += 4) {
+                NotaNoteData note{};
+                note.pitch = 46 + (i % 12);
+                note.start_beat = beat + lateOffsetBeats;
+                note.length_beats = 0.25;
+                note.velocity = 0.38f;
+                notes.push_back(note);
+            }
+            nota_clip_set_notes(e, t, c, notes.data(), static_cast<int32_t>(notes.size()));
         } else {
             const int32_t t = nota_engine_add_instrument_track(e);
             const int32_t c = nota_track_add_midi_clip(e, t, 0.0, 32.0);
@@ -159,7 +181,7 @@ int main(int argc, char** argv) {
     }
 
     const bool chunked = mode == "export";
-    const int block = argc > 5 ? std::atoi(argv[5]) : chunked ? 8192 : 512, rate = 48000, seconds = 10;
+    const int block = argc > 5 ? std::atoi(argv[5]) : chunked ? 8192 : 512;
     if (block <= 0) return usage();
     std::vector<float> buf((size_t)block * 2);
     nota_engine_render_offline_at(e, buf.data(), block, rate); // prepares every node at the rate

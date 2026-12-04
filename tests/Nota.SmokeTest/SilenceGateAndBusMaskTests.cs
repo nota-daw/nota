@@ -201,6 +201,42 @@ internal static class SilenceGateAndBusMaskTests
         return (true, "built-in synths sleep, wake, Auto/Never, and multi-thread parity");
     }
 
+    private static (bool ok, string label) CheckLateNoteAfterSleep(string name, Func<NotaEngine, int> add)
+    {
+        const int frames = 64, samplesPerBeat = Rate / 2;
+        const int startBeat = 4, noteOffset = frames - 6, pitch = 46;
+        const double noteLength = 0.25;
+        var buffer = new float[frames * 2];
+        using var engine = new NotaEngine { RenderThreads = 0 };
+        int track = add(engine);
+        engine.SetBpm(120);
+        int clip = engine.AddMidiClip(track, startBeat, 1);
+        engine.SetClipNotes(track, clip, [new NotaNote(pitch, (double)noteOffset / samplesPerBeat, noteLength, 0.38f)]);
+        engine.RenderOffline(buffer, frames, Rate);
+        engine.Seek(0);
+        engine.Play();
+
+        // Beat 4 starts on a buffer boundary. The sleeping synth must account for the
+        // 58 silent frames before note-on so the next buffer does not look like a seek.
+        const int noteBlock = startBeat * samplesPerBeat / frames;
+        const int offBlock = noteBlock + (noteOffset + (int)(noteLength * samplesPerBeat)) / frames;
+        float peak = 0;
+        for (int block = 0; block <= offBlock; block++)
+        {
+            engine.RenderOffline(buffer, frames, Rate);
+            if (block < noteBlock || block >= offBlock) continue;
+            if (engine.InstrumentVoiceCount(track) != 1)
+                return (false, $"{name} lost the sustained note {block - noteBlock} blocks after note-on");
+            if (block > noteBlock)
+                foreach (float sample in buffer)
+                    peak = Math.Max(peak, Math.Abs(sample));
+        }
+
+        var held = new int[1];
+        return (peak > 0.005f && engine.InstrumentHeldNotes(track, held) == 0,
+            $"{name} sustains a late-block note after auto-sleep through its scheduled note-off (#1176)");
+    }
+
     private static (bool ok, string label) CheckRackAndArpSleep()
     {
         NotaEngine MakeRackSession(int threads, PluginSleepMode mode)
@@ -331,6 +367,8 @@ internal static class SilenceGateAndBusMaskTests
     {
         yield return CheckSleepModeApiContract();
         yield return CheckBuiltInSynthsParityAndWake();
+        yield return CheckLateNoteAfterSleep("Consort", e => e.AddConsortTrack());
+        yield return CheckLateNoteAfterSleep("Pentad", e => e.AddPentadTrack());
         yield return CheckRackAndArpSleep();
         yield return CheckGroupAndReturnBusMask();
     }
