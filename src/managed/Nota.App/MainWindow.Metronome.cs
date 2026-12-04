@@ -564,8 +564,9 @@ public partial class MainWindow
     }
 
     /// <summary>One click of the pattern: a bar in a well whose height is its accent (tall =
-    /// strong, half = normal, a stub = muted), its number under it. The click sounding now is
-    /// drawn in solid orange (live). A click steps strong → normal → muted; right-click picks.</summary>
+    /// strong, half = normal, a stub = muted) and its colour too (orange, muted orange, grey),
+    /// its number under it. The click sounding now is drawn in heading ink. A click steps
+    /// strong → normal → muted; right-click picks.</summary>
     private sealed class BeatCell : Button
     {
         private const double WellH = 34, Inset = 3;
@@ -619,7 +620,9 @@ public partial class MainWindow
             set { _playing = value; Paint(); }
         }
 
-        private void Paint() => _bar.BindResource(Border.BackgroundProperty, _playing ? "Brush.Accent"
-            : _level switch { 2 => "Brush.TextPrimary", 1 => "Brush.TextTertiary", _ => "Brush.TextDisabled" });
+        // Strong in the accent, normal in the muted accent, muted a grey stub; the click
+        // sounding now is drawn in heading ink so it stands out from the orange bars.
+        private void Paint() => _bar.BindResource(Border.BackgroundProperty, _playing ? "Brush.TextHeading"
+            : _level switch { 2 => "Brush.Accent", 1 => "Brush.AccentEdge", _ => "Brush.TextDisabled" });
     }
 }
