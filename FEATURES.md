@@ -1861,7 +1861,8 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Updates**: automatic update checks on/off, the last check and **Check now**.
 - **Downloads** includes Plug-ins, Sample Packs, AI Models and Themes. Preview and
   install public registry themes for **Appearance** without signing in.
-- **Connections** connects GitHub for the current session. A user theme's card menu
+- **Connections** connects GitHub and keeps the connection in the system's password store
+  (for the session only where there is none). A user theme's card menu
   submits the theme to the public registry and shows the pull request.
 - **Library**: **Sample folders** — the list the browser's Files tab shows (Add folder…,
   drop folders, Set as default, Rename, Show, Remove) — and the Projects folder. Without an

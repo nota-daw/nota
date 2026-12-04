@@ -6,6 +6,7 @@ using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -42,7 +43,9 @@ public sealed partial class PreferencesWindow
             codeRow.IsVisible = false;
             code.Text = "";
             status.Text = account is not null ? Loc.F("preferences.connections.signed_in", account.Login)
-                : available ? Loc.T("preferences.connections.permission") : Loc.T("preferences.connections.unavailable");
+                : !available ? Loc.T("preferences.connections.unavailable")
+                : GitHubThemeRegistry.RemembersConnection ? Loc.T("preferences.connections.permission")
+                : Loc.T("preferences.connections.permission_session");
         }
 
         connect.Click += async (_, _) =>
@@ -81,11 +84,20 @@ public sealed partial class PreferencesWindow
         cancel.Click += (_, _) => pending?.Cancel();
         pane.DetachedFromVisualTree += (_, _) => pending?.Cancel();
         ShowState();
+        // A connection saved in an earlier session: check it with GitHub before showing it.
+        var restore = GitHubThemeRegistry.RestoreAsync();
+        if (!restore.IsCompleted && GitHubThemeRegistry.ConnectedAccount is null)
+        {
+            connect.IsEnabled = false;
+            status.Text = Loc.T("preferences.connections.checking");
+            restore.ContinueWith(_ => { if (pending is null) ShowState(); }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
         return pane;
     }
 
     private async void OpenThemeSubmission(NotaColourTheme theme)
     {
+        await GitHubThemeRegistry.RestoreAsync();
         if (GitHubThemeRegistry.ConnectedAccount is not { } account)
         {
             ShowPage("Connections");
