@@ -34,8 +34,13 @@ public sealed class ThemeRegistry : IThemeRegistry
 
     public async Task<IReadOnlyList<RegistryTheme>> FetchAsync(bool refresh = false, CancellationToken ct = default)
     {
-        var json = await _registry.FetchIndexAsync(refresh, j => Parse(j), ct).ConfigureAwait(false);
-        try { return Parse(json); }
+        // A damaged index (bad JSON, "themes" missing or not an array) is a StoreException wherever
+        // it is noticed: in the check before caching, or when reading the cached copy.
+        try
+        {
+            var json = await _registry.FetchIndexAsync(refresh, j => Parse(j), ct).ConfigureAwait(false);
+            return Parse(json);
+        }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
         {
             throw new StoreException(Loc.T("theme_store.index_damaged"), e);

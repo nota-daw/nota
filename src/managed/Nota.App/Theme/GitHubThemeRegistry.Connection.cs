@@ -29,27 +29,58 @@ internal static partial class GitHubThemeRegistry
     // is none, the connection lasts for the session only.
     private const string SecretAccount = "github";
     private static Task? _restore;
-    private static Task _secretWork = Task.CompletedTask;   // store writes, one after another, off the UI thread
+    private static Task _secretWork = Task.CompletedTask;   // store changes, one after another, off the UI thread
+    private static int _changes;                             // Connect / Disconnect count (UI thread)
 
-    /// <summary>Whether the connection outlives the session on this system.</summary>
-    internal static bool RemembersConnection => SecretStore.IsAvailable;
+    /// <summary>Whether this system has a password store to keep the connection in.</summary>
+    internal static bool HasSecretStore => SecretStore.IsAvailable;
 
-    internal static void Connect(Account account)
+    /// <summary>Whether the current connection is saved and will outlive the session: false when
+    /// there is no store or the store refused the token.</summary>
+    internal static bool ConnectionSaved { get; private set; }
+
+    /// <summary>Connects and saves the token; the result says whether the save worked.</summary>
+    internal static async Task<bool> ConnectAsync(Account account)
     {
+        _changes++;
         ConnectedAccount = account;
+        ConnectionSaved = false;
         var token = account.Token;
-        QueueSecretWork(() => SecretStore.Write(SecretAccount, token));
+        bool saved = await QueueSecretWork(() => SecretStore.Write(SecretAccount, token));
+        if (ReferenceEquals(ConnectedAccount, account)) ConnectionSaved = saved;
+        return saved;
     }
 
-    internal static void Disconnect()
+    /// <summary>Disconnects and waits until the saved token is gone, so a restart right after
+    /// cannot bring the account back. False when the store would not delete it.</summary>
+    internal static Task<bool> DisconnectAsync()
     {
         ConnectedAccount = null;
-        QueueSecretWork(() => SecretStore.Delete(SecretAccount));
+        ConnectionSaved = false;
+        _changes++;
+        _restore = Task.CompletedTask;   // nothing to restore this session
+        return QueueSecretWork(() => SecretStore.Delete(SecretAccount));
     }
 
-    private static void QueueSecretWork(Action work) =>
-        _secretWork = _secretWork.ContinueWith(_ => work(), CancellationToken.None,
+    /// <summary>GitHub refused the token (revoked or expired): drop the connection and its saved copy.</summary>
+    internal static Task ForgetRevokedAsync(Account account) =>
+        ReferenceEquals(ConnectedAccount, account) ? DisconnectAsync() : Task.CompletedTask;
+
+    /// <summary>Waits (up to <paramref name="timeout"/>) for saves and deletions still running, so
+    /// quitting right after Connect or Disconnect keeps what the user did.</summary>
+    internal static void FlushSecretWork(TimeSpan timeout)
+    {
+        try { _secretWork.Wait(timeout); }
+        catch (AggregateException) { }
+    }
+
+    private static Task<bool> QueueSecretWork(Func<bool> work)
+    {
+        var next = _secretWork.ContinueWith(_ => work(), CancellationToken.None,
             TaskContinuationOptions.None, TaskScheduler.Default);
+        _secretWork = next;
+        return next;
+    }
 
     /// <summary>Reconnects with the saved token once per session: asks GitHub who it belongs to,
     /// and forgets it when GitHub no longer accepts it (revoked, expired). Offline, the token is
@@ -59,6 +90,7 @@ internal static partial class GitHubThemeRegistry
     private static async Task RestoreCoreAsync()
     {
         if (ConnectedAccount is not null) return;
+        int changes = _changes;   // a Connect or Disconnect while this runs wins over it
         var token = await Task.Run(() => SecretStore.Read(SecretAccount));
         if (string.IsNullOrEmpty(token)) return;
         try
@@ -67,10 +99,14 @@ internal static partial class GitHubThemeRegistry
                 allowed: System.Net.HttpStatusCode.Unauthorized);
             if (identity is null)
             {
-                await Task.Run(() => SecretStore.Delete(SecretAccount));
+                if (changes == _changes) await QueueSecretWork(() => SecretStore.Delete(SecretAccount));
                 return;
             }
-            ConnectedAccount ??= new(identity.RootElement.GetProperty("login").GetString()!, token);
+            if (ConnectedAccount is null && changes == _changes)
+            {
+                ConnectedAccount = new(identity.RootElement.GetProperty("login").GetString()!, token);
+                ConnectionSaved = true;
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException
             or InvalidDataException or InvalidOperationException or KeyNotFoundException)

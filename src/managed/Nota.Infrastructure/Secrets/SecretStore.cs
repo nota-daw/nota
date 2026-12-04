@@ -26,8 +26,8 @@ public static class SecretStore
     /// <summary>Saves (or replaces) the secret; false when the store refused it.</summary>
     public static bool Write(string account, string secret) => Guard(() => Backend?.Write(account, secret) ?? false);
 
-    /// <summary>Forgets the secret, if there is one.</summary>
-    public static void Delete(string account) => Guard(() => { Backend?.Delete(account); return 0; });
+    /// <summary>Forgets the secret; true when none is left (also when there was none, or no store).</summary>
+    public static bool Delete(string account) => Backend is null || Guard(() => Backend.Delete(account));
 
     internal const string Service = "Nota";
 
@@ -35,7 +35,7 @@ public static class SecretStore
     {
         try { return action(); }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or System.ComponentModel.Win32Exception
-                                  or InvalidOperationException or IOException)
+                                  or InvalidOperationException or IOException or System.Runtime.InteropServices.MarshalDirectiveException)
         {
             return default;
         }
@@ -46,5 +46,5 @@ internal interface ISecretBackend
 {
     string? Read(string account);
     bool Write(string account, string secret);
-    void Delete(string account);
+    bool Delete(string account);
 }

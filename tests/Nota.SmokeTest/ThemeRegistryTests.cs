@@ -51,6 +51,17 @@ internal static class ThemeRegistryTests
             try { new ThemeRegistry(Path.Combine(tmp, "cache"), file).FetchAsync().GetAwaiter().GetResult(); }
             catch (StoreException) { damaged = true; }
             yield return (damaged, "…a damaged index is a StoreException to show in place, nothing else thrown at the UI");
+
+            bool StoreErrorFor(string json, string cache)
+            {
+                File.WriteAllText(file, json);
+                try { new ThemeRegistry(Path.Combine(tmp, cache), file).FetchAsync().GetAwaiter().GetResult(); }
+                catch (StoreException) { return true; }
+                return false;
+            }
+            yield return (StoreErrorFor("""{ "schema": 1 }""", "cache-missing")
+                          && StoreErrorFor("""{ "schema": 1, "themes": 5 }""", "cache-wrong-type"),
+                "…so is an index whose themes list is missing or not a list");
         }
         finally
         {

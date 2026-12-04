@@ -231,6 +231,8 @@ public partial class App : Avalonia.Application
             desktop.Exit += (_, _) => AppUpdates.Shared.CancelAll();
             // A Settings → Downloads install still running when the app quits is abandoned.
             desktop.Exit += (_, _) => DownloadJobs.Shared.CancelAll();
+            // A GitHub connect / disconnect still saving to the password store finishes before the app goes.
+            desktop.Exit += (_, _) => GitHubThemeRegistry.FlushSecretWork(TimeSpan.FromSeconds(5));
             // A language change asked for a restart (Preferences → Appearance): start again once gone.
             desktop.Exit += (_, _) => AppRestart.RunPending();
 

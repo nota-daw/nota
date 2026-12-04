@@ -42,9 +42,11 @@ public sealed partial class PreferencesWindow
             disconnect.IsVisible = account is not null;
             codeRow.IsVisible = false;
             code.Text = "";
-            status.Text = account is not null ? Loc.F("preferences.connections.signed_in", account.Login)
+            status.Text = account is not null
+                    ? GitHubThemeRegistry.ConnectionSaved ? Loc.F("preferences.connections.signed_in", account.Login)
+                    : Loc.F("preferences.connections.signed_in_session", account.Login)
                 : !available ? Loc.T("preferences.connections.unavailable")
-                : GitHubThemeRegistry.RemembersConnection ? Loc.T("preferences.connections.permission")
+                : GitHubThemeRegistry.HasSecretStore ? Loc.T("preferences.connections.permission")
                 : Loc.T("preferences.connections.permission_session");
         }
 
@@ -64,7 +66,7 @@ public sealed partial class PreferencesWindow
                 status.Text = Loc.T("preferences.connections.enter_code");
                 var account = await GitHubThemeRegistry.FinishAuthorizationAsync(challenge, attempt.Token);
                 attempt.Token.ThrowIfCancellationRequested();
-                if (account is not null) GitHubThemeRegistry.Connect(account);
+                if (account is not null) await GitHubThemeRegistry.ConnectAsync(account);   // ShowState says whether it was saved
                 else feedback = Loc.T("preferences.connections.incomplete");
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException
@@ -79,7 +81,14 @@ public sealed partial class PreferencesWindow
                 if (feedback is not null) status.Text = feedback;
             }
         };
-        disconnect.Click += (_, _) => { GitHubThemeRegistry.Disconnect(); ShowState(); };
+        disconnect.Click += async (_, _) =>
+        {
+            disconnect.IsEnabled = false;
+            bool forgotten = await GitHubThemeRegistry.DisconnectAsync();
+            disconnect.IsEnabled = true;
+            ShowState();
+            if (!forgotten) status.Text = Loc.T("preferences.connections.forget_failed");
+        };
         browser.Click += (_, _) => _ = Launcher.LaunchUriAsync(GitHubThemeRegistry.VerificationPage);
         cancel.Click += (_, _) => pending?.Cancel();
         pane.DetachedFromVisualTree += (_, _) => pending?.Cancel();
@@ -133,6 +142,13 @@ public sealed partial class PreferencesWindow
                     : Loc.T("preferences.theme_registry.submitted");
                 if (pullRequest is not null) submit.Content = Loc.T("preferences.theme_registry.view_pr");
                 else submit.IsVisible = false;
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                // GitHub no longer accepts the token (revoked or expired): forget it and ask to reconnect.
+                await GitHubThemeRegistry.ForgetRevokedAsync(account);
+                details.Text = Loc.T("preferences.theme_registry.reconnect");
+                submit.IsVisible = false;
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException or FormatException
                 or InvalidOperationException or System.Collections.Generic.KeyNotFoundException or OperationCanceledException)

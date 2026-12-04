@@ -61,5 +61,5 @@ internal sealed class LinuxSecretTool : ISecretBackend
     public bool Write(string account, string secret) =>
         Run(secret, ["store", $"--label={SecretStore.Service} ({account})", .. Attributes(account)]).Exit == 0;
 
-    public void Delete(string account) => Run(null, ["clear", .. Attributes(account)]);
+    public bool Delete(string account) => Run(null, ["clear", .. Attributes(account)]).Exit == 0 || Read(account) is null;
 }
