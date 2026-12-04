@@ -22,6 +22,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+## [0.62.1] — 2026-12-04
+
 ### Added
 - **Community themes** (#1178). Open **Settings → Downloads → Themes** to preview and
   install themes for **Appearance** without signing in. **Downloads** has its own
