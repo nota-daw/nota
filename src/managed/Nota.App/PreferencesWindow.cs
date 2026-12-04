@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // Settings (nota-design/Nota Settings.html): 880×640 with a 188px sidebar grouped as
-// Devices (Audio / MIDI / Gamepads / Remote), Plug-ins (Plug-ins / Downloads: plug-ins + sample packs)
+// Devices, Remote control, Plug-ins, Downloads, and General
 // and General (Library / Appearance / Shortcuts), and a content pane per section under a
 // title + subtitle header. Audio device / sample-rate / buffer are persisted natively (audio.json)
 // and applied by restarting the backend (MainWindowViewModel.ApplyAudioSettings); scan
@@ -82,6 +82,9 @@ public sealed partial class PreferencesWindow : NotaWindow
         (Loc.T("preferences.plug_ins"), new[]
         {
             new Page("Plug-ins", Loc.T("preferences.plug_ins"), Loc.T("preferences.where_nota_looks_for_plugins"), GlyphKind.Plug),
+        }),
+        (Loc.T("preferences.downloads"), new[]
+        {
             new Page("Downloads", Loc.T("preferences.downloads"), Loc.T("preferences.plug_ins_sample_packs_and"), GlyphKind.Downloads),
         }),
         (Loc.T("preferences.general"), new[]
@@ -92,6 +95,7 @@ public sealed partial class PreferencesWindow : NotaWindow
             new Page("Editing", Loc.T("preferences.editing"), Loc.T("preferences.editing_subtitle"), GlyphKind.Edit),
             new Page("Library", Loc.T("preferences.library"), Loc.T("preferences.content_folders_and_version_history"), GlyphKind.Library),
             new Page("Shortcuts", Loc.T("preferences.shortcuts"), Loc.T("preferences.shortcuts_subtitle"), GlyphKind.Shortcuts),
+            new Page("Connections", Loc.T("preferences.connections.title"), Loc.T("preferences.connections.subtitle"), GlyphKind.Globe),
             new Page("Updates", Loc.T("preferences.updates"), Loc.T("preferences.new_versions_of_nota"), GlyphKind.Update),
         }),
     };
@@ -331,6 +335,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         "Language" => LanguagePane(),
         "Editing" => EditingPane(),
         "Library" => LibraryPane(),
+        "Connections" => ConnectionsPane(),
         "Updates" => UpdatesPane(),
         _ => ShortcutsPane(),
     };
@@ -936,7 +941,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     // User themes (spec 087) join the rows after the built-ins. The page re-reads the themes
     // folder each time it opens and on Reload, and rebuilds itself when the folder or the worn
     // theme changes from elsewhere (an MCP client), so it always shows what is true.
-    private static Control ThemePicker()
+    private Control ThemePicker()
     {
         if (!NotaThemeService.InScope) NotaThemes.ReloadUser();
         var host = new ContentControl();
@@ -950,7 +955,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         return host;
     }
 
-    private static (Control Content, Action Show) BuildThemePicker()
+    private (Control Content, Action Show) BuildThemePicker()
     {
         var settings = App.Services.GetRequiredService<ISettingsService>();
         var darkCards = ThemeCards(NotaThemeKind.Dark);
@@ -1027,7 +1032,7 @@ public sealed partial class PreferencesWindow : NotaWindow
 
     // The themes of one kind as cards in a row: the preview in a frame that takes the
     // accent when chosen (colour only; the frame is always 2 px), the name under it.
-    private static ListBox ThemeCards(NotaThemeKind kind)
+    private ListBox ThemeCards(NotaThemeKind kind)
     {
         var list = new ListBox
         {
@@ -1039,7 +1044,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         };
         // No sideways scrolling, so the wrap panel gets the page's width to wrap at.
         ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        list.ItemTemplate = new FuncDataTemplate<NotaColourTheme>((t, _) => t is null ? new TextBlock() : ThemeCard(t));
+        list.ItemTemplate = new FuncDataTemplate<NotaColourTheme>((t, _) => t is null ? new TextBlock() : ThemeCard(t, OpenThemeSubmission));
         return list;
     }
 

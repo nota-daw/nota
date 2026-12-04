@@ -23,6 +23,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Community themes** (#1178). Open **Settings → Downloads → Themes** to preview and
+  install themes for **Appearance** without signing in. **Downloads** has its own
+  category. Connect GitHub in **Settings → Connections** to submit a user theme for
+  review from its card menu in **Appearance**.
 - **Graphics preferences** (#1172). **Preferences → Graphics** chooses how Nota draws:
   **Automatic** (as before), a specific GPU method (ANGLE (Direct3D), OpenGL, Metal, EGL,
   GLX or Vulkan, experimental; each OS lists its own), or **CPU**. On Windows you can also
