@@ -175,10 +175,13 @@ MidiClip unrollSlotMidi(const MidiClip& slot, double L, bool loop, const PlayedS
                 w.lengthBeats = std::min(n.lengthBeats, len - w.startBeat);
             }
             w.velocity = std::clamp(n.velocity * span.gain, 0.0f, 1.0f);
-            c.notes.push_back(std::move(w));
+            c.notes.write().push_back(std::move(w));
         }
-    std::stable_sort(
-        c.notes.begin(), c.notes.end(), [](const Note& a, const Note& b) { return a.startBeat < b.startBeat; });
+    if (c.notes.size() > 1) {
+        auto& notes = c.notes.write();
+        std::stable_sort(
+            notes.begin(), notes.end(), [](const Note& a, const Note& b) { return a.startBeat < b.startBeat; });
+    }
     for (const auto& cv : slot.controllers) {
         if (!cv || cv->points.empty()) continue;
         auto pts = tilePoints(cv->points, [&](double b) { return cv->valueAt(b); }, L, reps, span);
@@ -228,7 +231,7 @@ int32_t sessionPassSelfTest() {
         b.pitch = 62;
         b.startBeat = 1.0;
         b.lengthBeats = 3.0;
-        s.notes = {a, b};
+        s.notes.replace({a, b});
         PlayedSpan sp;
         sp.start = 10.0;
         sp.end = 14.0;
@@ -253,7 +256,7 @@ int32_t sessionPassSelfTest() {
         a.startBeat = 0.0;
         a.lengthBeats = 3.0;
         a.velocity = 0.5f;
-        s.notes = {a};
+        s.notes.replace({a});
         PlayedSpan sp;
         sp.start = 10.0;
         sp.end = 14.0;

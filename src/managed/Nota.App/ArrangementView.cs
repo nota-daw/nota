@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -577,6 +578,8 @@ public sealed partial class ArrangementView : UserControl
         island.BindResource(Border.BackgroundProperty, "Brush.BgApp");   // lanes sit on the ground
         island.BindResource(Border.BorderBrushProperty, "Brush.BorderDefault");
         Content = island;
+        AddHandler(PointerWheelChangedEvent, OnTrackZoomWheel, RoutingStrategies.Tunnel);
+        DetachedFromVisualTree += (_, _) => StopTrackZoom();
     }
 
     public IAudioEngine? Engine
@@ -1217,6 +1220,8 @@ public sealed partial class ArrangementView : UserControl
                         StartBeat = ci.StartBeat,
                         LengthBeats = ci.LengthBeats,
                         IsMidi = ci.IsMidi,
+                        SharesSource = eng.GetClipSourceId(ti.Id, c) != 0,
+                        ArrangementLoop = eng.GetArrangementClipLoop(ti.Id, c),
                         Active = ci.IsActive,
                         Name = eng.GetClipName(ti.Id, c),
                     };
@@ -1266,6 +1271,16 @@ public sealed partial class ArrangementView : UserControl
                     {
                         cvm.Warped = ai.WarpEnabled != 0 && ai.WarpBeats > 0;
                         cvm.RetainedWarpTiming = cvm.Warped && eng.HasRetainedAudioTiming(ti.Id, c);
+                        if (cvm.Warped)
+                            cvm.PeakSourceSpan = (ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats) - ai.WarpPlayStart;
+                        else if (eng.TryGetSampleInfo(ai.SampleId, out var sample) && sample.SampleRate > 0)
+                        {
+                            double frames = sample.Frames - ai.SourceOffsetFrames;
+                            if (ai.LengthFrames > 0) frames = Math.Min(frames, ai.LengthFrames);
+                            cvm.PeakSourceSpan = frames / sample.SampleRate / Math.Pow(2, ai.PitchSemitones / 12.0);
+                        }
+                        if (cvm.ArrangementLoop is not null)
+                            cvm.AudioLoopTiming = eng.GetAudioLoopTiming(ti.Id, c);
                         cvm.Gain = ai.Gain;
                         cvm.Adsr = eng.GetClipAdsr(ti.Id, c);
                         cvm.TakeId = eng.ClipTakeId(ti.Id, c);
@@ -2280,19 +2295,30 @@ public sealed partial class ArrangementView : UserControl
         return any;
     }
 
+    /// <summary>Drop any tool preview before an edit changes clip indices or copies or replaces a source.</summary>
+    public event Action? ClipSourcesChanging;
+
+    internal void MakeClipsUnique(IReadOnlyList<(int Track, int Clip)> members)
+    {
+        if (_engine is not { } engine || members.Count == 0) return;
+        ClipSourcesChanging?.Invoke();
+        OneUndoStep(() =>
+        {
+            foreach (var (track, clip) in members)
+                engine.MakeClipUnique(track, clip);
+        });
+        Refresh();
+    }
+
     /// <summary>Runs <paramref name="edit"/>, which removes clips, and tells the open editors
     /// where the rest went: a removal shifts the later clips of a track down an index, and an
     /// editor still on the old index would show — and edit — a clip that is gone or another one
     /// (#647). The removal is passed on as a block move, so an undo or redo of it takes the
     /// editors along too.</summary>
-    /// <summary>Clips are about to be removed: a clip tool's preview is dropped first, while the
-    /// indices it would put the clip's own notes back under still name its clips.</summary>
-    public event Action? ClipsRemoving;
-
     internal void RemovingClips(IEnumerable<int> touched, Action edit)
     {
         // The rows, and the touched tracks besides (a folded group's children have no row).
-        ClipsRemoving?.Invoke();
+        ClipSourcesChanging?.Invoke();
         var tracks = _tracks.Select(t => t.Id).Concat(touched).Where(id => id > 0).Distinct().ToList();
         var before = ClipStartsOf(tracks);
         edit();

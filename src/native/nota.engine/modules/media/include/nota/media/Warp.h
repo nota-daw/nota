@@ -49,6 +49,18 @@ struct WarpCache {
     std::shared_ptr<const WarpCache> base;
     int64_t baseOffset = 0;
 
+    // Flat split views share their owner's immutable marker list as well as its PCM.
+    // Mapped views can still carry their own markers.
+    const std::vector<WarpMarker>& inputMarkers() const {
+        return base && inputs.markers.empty() ? base->inputs.markers : inputs.markers;
+    }
+
+    bool matchesInputs(const WarpInputs& other) const {
+        return inputs.sample == other.sample && inputs.warpBeats == other.warpBeats &&
+               inputs.playStart == other.playStart && inputs.playEnd == other.playEnd && inputs.mode == other.mode &&
+               inputs.pitch == other.pitch && inputs.spb == other.spb && inputs.devSR == other.devSR &&
+               inputMarkers() == other.markers;
+    }
     const float* data() const { return base ? base->samples.data() + baseOffset * 2 : samples.data(); }
 };
 

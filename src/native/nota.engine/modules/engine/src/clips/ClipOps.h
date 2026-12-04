@@ -65,7 +65,7 @@ class ClipOps {
     // --- arrangement geometry & editing -------------------------------------
     bool moveClip(int32_t trackId, int32_t clipIndex, double newStartBeat);
     bool moveClipToTrack(int32_t srcTrackId, int32_t clipIndex, int32_t sourceTrackId, double newStartBeat);
-    bool moveClipBlock(const std::vector<ClipMoveReq>& moves);
+    bool moveClipBlock(const std::vector<ClipMoveReq>& moves, bool copy, bool linked);
     bool trimClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats);
     bool resizeAudioClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats);
     bool setClipSourceRegion(int32_t trackId, int32_t clipIndex, double offsetFrames, int64_t lengthFrames);
@@ -118,6 +118,14 @@ class ClipOps {
 
     // --- clip / track metadata, MIDI notes, MPE store & articulation --------
     bool setClipName(int32_t trackId, int32_t clipIndex, const std::string& name);
+    uint64_t clipSourceId(int32_t trackId, int32_t clipIndex) const;
+    bool arrangementClipLoop(int32_t trackId, int32_t clipIndex, double& begin, double& end, double& offset) const;
+    bool setArrangementClipLoop(
+        int32_t trackId, int32_t clipIndex, double begin, double end, double offset, double duration, bool checkpoint);
+    bool audioLoopTiming(int32_t trackId, int32_t clipIndex, double& offset, double& duration, int32_t& fades) const;
+    bool restoreAudioLoopTiming(int32_t trackId, int32_t clipIndex, double offset, double duration, int32_t fades);
+    int32_t makeLoopOccurrenceUnique(int32_t trackId, int32_t clipIndex, double beat);
+    bool restoreClipSourceId(int32_t trackId, int32_t clipIndex, uint64_t sourceId, bool checkpoint = false);
     int32_t clipName(int32_t trackId, int32_t clipIndex, char* out, int32_t cap) const;
     bool setTrackName(int32_t trackId, const std::string& name);
     int32_t trackName(int32_t trackId, char* out, int32_t cap) const;
@@ -170,6 +178,7 @@ class ClipOps {
     void resetWarpCursor() { wb_ = {}; }
 
   private:
+    bool replaceClipNotes(int32_t trackId, int32_t clipIndex, const NoteData* notes, int32_t count, bool checkpoint);
     bool splitRetainedAudioClip(Track& track, int32_t clipIndex, const AudioClip& src, double atBeat, double devSR);
     static std::shared_ptr<SampleBuffer> chainSampleById(const RackCore* rack, int64_t sampleId, int depth);
     std::vector<TrackLane> captureClipAutomation(const Track& t, double start, double end) const;

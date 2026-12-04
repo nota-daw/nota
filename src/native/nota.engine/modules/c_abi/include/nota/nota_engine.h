@@ -1872,6 +1872,12 @@ NOTA_API NotaResult nota_clip_move_to_track(
  * nota_clips_last_placed then reports each clip's new (track, index) in request order. */
 NOTA_API NotaResult nota_clips_block_move(NotaEngine* engine, const int32_t* track_ids, const int32_t* clip_indices,
     const int32_t* dest_track_ids, const double* new_starts, int32_t n);
+/* Independently copy a block to explicit destinations. Drops that overlap a source are rejected. */
+NOTA_API NotaResult nota_clips_block_copy_at(NotaEngine* engine, const int32_t* track_ids, const int32_t* clip_indices,
+    const int32_t* dest_track_ids, const double* new_starts, int32_t n);
+/* Copy to explicit destinations while keeping or creating a shared source ID for each source clip. */
+NOTA_API NotaResult nota_clips_block_link_at(NotaEngine* engine, const int32_t* track_ids, const int32_t* clip_indices,
+    const int32_t* dest_track_ids, const double* new_starts, int32_t n);
 NOTA_API NotaResult nota_clip_trim(
     NotaEngine* engine, int32_t track_id, int32_t clip_index, double new_start_beat, double new_length_beats);
 /* Grid resize for an audio clip (grid-relative): warped clips (or unwarped clips
@@ -2053,6 +2059,24 @@ NOTA_API int32_t nota_session_slots_to_arrangement(NotaEngine* engine, const int
  * get_* write up to cap-1 chars + NUL into out and return the full length. */
 NOTA_API NotaResult nota_clip_set_name(NotaEngine* engine, int32_t track_id, int32_t clip_index, const char* name_utf8);
 NOTA_API int32_t nota_clip_get_name(NotaEngine* engine, int32_t track_id, int32_t clip_index, char* out, int32_t cap);
+/* Arrangement source identity. Zero denotes an independent clip. Restore does not add undo history. */
+NOTA_API uint64_t nota_clip_source_id(NotaEngine* engine, int32_t track_id, int32_t clip_index);
+NOTA_API NotaResult nota_clip_restore_source_id(
+    NotaEngine* engine, int32_t track_id, int32_t clip_index, uint64_t source_id);
+/* Arrangement audio or MIDI loop region in source beats, with a signed playback offset. */
+NOTA_API int32_t nota_clip_get_arrangement_loop(
+    NotaEngine* engine, int32_t track_id, int32_t clip_index, double* begin, double* end, double* offset);
+NOTA_API NotaResult nota_clip_set_arrangement_loop(NotaEngine* engine, int32_t track_id, int32_t clip_index,
+    double begin, double end, double offset, double duration, int32_t checkpoint);
+/* Persists the playback timing retained by a split audio loop. */
+NOTA_API int32_t nota_clip_audio_loop_timing(
+    NotaEngine* engine, int32_t track_id, int32_t clip_index, double* offset, double* duration, int32_t* fades);
+NOTA_API NotaResult nota_clip_restore_audio_loop_timing(
+    NotaEngine* engine, int32_t track_id, int32_t clip_index, double offset, double duration, int32_t fades);
+/* Makes the occurrence under a timeline beat independent. Returns its clip index or -1. */
+NOTA_API int32_t nota_clip_make_loop_occurrence_unique(
+    NotaEngine* engine, int32_t track_id, int32_t clip_index, double beat);
+NOTA_API NotaResult nota_clip_make_unique(NotaEngine* engine, int32_t track_id, int32_t clip_index);
 NOTA_API NotaResult nota_track_set_name(NotaEngine* engine, int32_t track_id, const char* name_utf8);
 NOTA_API int32_t nota_track_get_name(NotaEngine* engine, int32_t track_id, char* out, int32_t cap);
 NOTA_API NotaResult nota_track_set_color(NotaEngine* engine, int32_t track_id, int32_t color_index);

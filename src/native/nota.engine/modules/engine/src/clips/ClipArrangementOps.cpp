@@ -217,7 +217,7 @@ bool ClipOps::moveClipToTrack(int32_t srcTrackId, int32_t clipIndex, int32_t sou
     return true;
 }
 
-bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves) {
+bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves, bool copy, bool linked) {
     lastPlaced_.clear();
     lastMoveKeptDeviceAuto_ = false;
     if (moves.empty() || !rt_.authoring_) return false;
@@ -231,6 +231,7 @@ bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves) {
         auto dst = rt_.findTrackAuthoring(m.dstTrackId);
         if (!src || !dst || src->type() != dst->type() || src->type() == TrackType::Return) return false;
         if (m.srcTrackId == kMasterTrackId || m.dstTrackId == kMasterTrackId) return false;
+        if (copy && (!std::isfinite(m.newStartBeat) || m.newStartBeat < 0)) return false;
         const size_t n = src->type() == TrackType::Instrument ? src->midiClips.size() : src->clips.size();
         if (m.clipIndex < 0 || m.clipIndex >= static_cast<int32_t>(n)) return false;
         if (!seen.emplace(m.srcTrackId, m.clipIndex).second) return false; // same clip twice
@@ -266,6 +267,11 @@ bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves) {
             placeAudioClip(it.ac, it.newStart);
             it.len = audioDisplayLenBeats(it.ac, spb, devSR, rt_.tempoMap());
         }
+        if (copy && !linked) {
+            if (it.midi) it.mc.sourceId = 0;
+            else
+                it.ac.sourceId = 0;
+        }
         it.layoutMatch = it.sameTrack || tracksDeviceLayoutMatch(src, *clones[m.dstTrackId]);
         const bool follow =
             !automationLock_ && it.sourceLen > 1e-6 && (!it.sameTrack || std::abs(it.newStart - it.oldStart) > 1e-9);
@@ -278,6 +284,33 @@ bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves) {
     // ranges. Cross-track arrivals are appended afterwards.
     std::map<int32_t, std::vector<std::pair<double, double>>> incoming; // dst track → landing ranges
     for (const auto& it : items) incoming[it.req->dstTrackId].emplace_back(it.newStart, it.newStart + it.len);
+    // A copy may replace unrelated material, but its landing must leave all its sources intact.
+    if (copy) {
+        for (const auto& it : items) {
+            const auto landing = incoming.find(it.req->srcTrackId);
+            if (landing == incoming.end()) continue;
+            for (const auto& [start, end] : landing->second)
+                if (start < it.oldStart + it.sourceLen - 1e-9 && end > it.oldStart + 1e-9) return false;
+        }
+    }
+    if (linked) {
+        // Reuse the source ID of an existing group. Allocate new IDs from the same project
+        // namespace, including any IDs restored from a bundle.
+        std::set<uint64_t> usedIds;
+        for (const auto& track : rt_.authoring_->tracks) {
+            for (const auto& clip : track->midiClips)
+                if (clip.sourceId != 0) usedIds.insert(clip.sourceId);
+            for (const auto& clip : track->clips)
+                if (clip.sourceId != 0) usedIds.insert(clip.sourceId);
+        }
+        uint64_t candidate = 1;
+        for (auto& it : items) {
+            auto& sourceId = it.midi ? it.mc.sourceId : it.ac.sourceId;
+            if (sourceId != 0) continue;
+            while (usedIds.contains(candidate)) ++candidate;
+            sourceId = candidate++;
+        }
+    }
     std::map<std::pair<int32_t, int32_t>, size_t> itemOf; // (src track, index) → item
     for (size_t i = 0; i < items.size(); ++i) itemOf[{items[i].req->srcTrackId, items[i].req->clipIndex}] = i;
     std::vector<int32_t> newIndex(items.size(), -1);
@@ -290,6 +323,15 @@ bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves) {
             for (int32_t ci = 0; ci < static_cast<int32_t>(clips.size()); ++ci) {
                 auto f = itemOf.find({tid, ci});
                 if (f != itemOf.end()) {
+                    if (copy) {
+                        auto original = clips[static_cast<size_t>(ci)];
+                        if (linked) {
+                            const auto& item = items[f->second];
+                            original.sourceId = item.midi ? item.mc.sourceId : item.ac.sourceId;
+                        }
+                        out.push_back(std::move(original));
+                        continue;
+                    }
                     auto& it = items[f->second];
                     if (!it.sameTrack) continue; // leaves this track
                     newIndex[f->second] = static_cast<int32_t>(out.size());
@@ -314,7 +356,7 @@ bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves) {
     }
     for (size_t i = 0; i < items.size(); ++i) {
         auto& it = items[i];
-        if (it.sameTrack) continue;
+        if (!copy && it.sameTrack) continue;
         Track& dst = *clones[it.req->dstTrackId];
         if (it.midi) {
             dst.midiClips.write().push_back(it.mc);
@@ -330,7 +372,7 @@ bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves) {
     // differing device layouts carry only Volume/Pan; device/plugin points stay behind.
     constexpr double eps = 1e-6;
     for (auto& it : items) {
-        if (it.snips.empty()) continue;
+        if (copy || it.snips.empty()) continue;
         Track& src = *clones[it.req->srcTrackId];
         if (it.layoutMatch) {
             removeAutomationInRange(src, it.oldStart, it.oldStart + it.sourceLen);
@@ -393,7 +435,17 @@ bool ClipOps::trimClip(int32_t trackId, int32_t clipIndex, double newStartBeat, 
         if (clipIndex < 0 || clipIndex >= static_cast<int32_t>(nt->midiClips.size())) return false;
         MidiClip& c = nt->midiClips.write()[static_cast<size_t>(clipIndex)];
         const double delta = newStartBeat - c.startBeat; // shift notes to stay put
-        for (auto& n : c.notes) n.startBeat -= delta;
+        if (c.loopRegion) {
+            c.loopRegion->offset += delta;
+            c.startBeat = newStartBeat;
+            c.lengthBeats = newLengthBeats;
+            rt_.republishWithTrack(trackId, nt);
+            return true;
+        }
+        // This trim rewrites instance-local note positions. Keep the other source instances
+        // intact until linked playback can represent the left trim as an independent offset.
+        if (delta != 0.0) c.sourceId = 0;
+        for (auto& n : c.notes.write()) n.startBeat -= delta;
         c.shiftControllers(-delta); // and controllers (a point left of the new start still sets the value there)
         for (auto& point : c.velocityEnvelope.points) point.beat -= delta;
         for (auto& point : c.volumeEnvelope.points) point.beat -= delta;
@@ -402,6 +454,16 @@ bool ClipOps::trimClip(int32_t trackId, int32_t clipIndex, double newStartBeat, 
     } else {
         if (!audioClipRef(*old, clipIndex)) return false;
         AudioClip& c = (*audioClipWrite(*nt, clipIndex));
+        if (c.loop) {
+            auto& loop = c.editLoop();
+            const double delta = newStartBeat - c.startBeat;
+            loop.region.offset += delta;
+            if (loop.timing) loop.timing->offset += delta;
+            c.startBeat = newStartBeat;
+            loop.duration = newLengthBeats;
+            rt_.republishWithTrack(trackId, nt);
+            return true;
+        }
         const double spb = rt_.transport_.samplesPerBeat();
         const double devSR = rt_.transport_.sampleRate();
         const double delta = newStartBeat - c.startBeat;
@@ -439,6 +501,16 @@ bool ClipOps::resizeAudioClip(int32_t trackId, int32_t clipIndex, double newStar
     const double devSR = rt_.transport_.sampleRate();
     auto nt = rt_.cloneTrack(*old);
     AudioClip& c = (*audioClipWrite(*nt, clipIndex));
+    if (c.loop) {
+        auto& loop = c.editLoop();
+        const double delta = newStartBeat - c.startBeat;
+        loop.region.offset += delta;
+        if (loop.timing) loop.timing->offset += delta;
+        c.startBeat = newStartBeat;
+        loop.duration = newLengthBeats;
+        rt_.republishWithTrack(trackId, nt);
+        return true;
+    }
 
     if (c.warpEnabled) {
         // Warped: TRIM the played window — do NOT stretch (stretch is the
@@ -575,9 +647,10 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         if (local <= 0 || local >= src.lengthBeats) return -1;
         // The overwrite's carves, so the halves keep the clip's name, and its deactivation
         // and envelopes come along (#467).
-        MidiClip left = midiCarveLeft(src, local);
-        MidiClip right = midiCarveRight(src, local);
-        if (midiCarriesState(src)) {
+        MidiClip left = src.loopRegion ? midiSlice(src, src.startBeat, atBeat) : midiCarveLeft(src, local);
+        MidiClip right =
+            src.loopRegion ? midiSlice(src, atBeat, src.startBeat + src.lengthBeats) : midiCarveRight(src, local);
+        if (!src.loopRegion && midiCarriesState(src)) {
             carryMidiPiece(left, src, 0.0, local);
             carryMidiPiece(right, src, local, src.lengthBeats);
         }
@@ -591,6 +664,17 @@ int32_t ClipOps::splitClip(int32_t trackId, int32_t clipIndex, double atBeat) {
         // The old graph owns an immutable source throughout the split. Reading it
         // avoids copying its markers, envelopes and cache ownership a third time.
         const AudioClip& src = old->clips[static_cast<size_t>(clipIndex)];
+        if (src.loop) {
+            const double end = src.startBeat + src.loop->duration;
+            if (!(atBeat > src.startBeat && atBeat < end)) return -1;
+            auto left = audioSlice(src, src.startBeat, atBeat, spb, devSR, rt_.tempoMap());
+            auto right = audioSlice(src, atBeat, end, spb, devSR, rt_.tempoMap());
+            auto& clips = nt->clips.write();
+            clips[static_cast<size_t>(clipIndex)] = std::move(left);
+            clips.insert(clips.begin() + clipIndex + 1, std::move(right));
+            rt_.republishWithTrack(trackId, nt);
+            return clipIndex + 1;
+        }
         if (src.retainedTiming) {
             if (!splitRetainedAudioClip(*nt, clipIndex, src, atBeat, devSR)) return -1;
             rt_.republishWithTrack(trackId, nt);
@@ -638,6 +722,7 @@ int32_t ClipOps::duplicateClip(int32_t trackId, int32_t clipIndex) {
     if (nt->type() == TrackType::Instrument) {
         if (clipIndex < 0 || clipIndex >= static_cast<int32_t>(nt->midiClips.size())) return -1;
         MidiClip d = nt->midiClips[static_cast<size_t>(clipIndex)];
+        d.sourceId = 0;
         const double srcStart = d.startBeat, len = d.lengthBeats;
         auto snips = captureClipAutomation(*nt, srcStart, srcStart + len);
         // Land right after the source, overwriting whatever sits there (like a drag).
@@ -652,6 +737,7 @@ int32_t ClipOps::duplicateClip(int32_t trackId, int32_t clipIndex) {
     } else {
         if (clipIndex < 0 || clipIndex >= static_cast<int32_t>(nt->clips.size())) return -1;
         AudioClip d = nt->clips[static_cast<size_t>(clipIndex)];
+        d.sourceId = 0;
         const double sourceLen = audioDisplayLenBeats(d, spb, devSR, rt_.tempoMap());
         const double srcStart = d.startBeat;
         auto snips = captureClipAutomation(*nt, srcStart, srcStart + sourceLen);

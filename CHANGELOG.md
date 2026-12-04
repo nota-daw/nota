@@ -23,6 +23,23 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Arrangement track zoom (#1162)**: Scroll with Command+Option (Ctrl+Alt on
+  Windows and Linux) over a track header to resize that track, or anywhere else in
+  Arrangement to scale all track heights. Track heights ease between wheel steps.
+- **Arrangement clip duplication (#1162)**: Command-drag (Ctrl-drag on Windows and Linux)
+  a clip body to preview and place independent audio or MIDI copies on compatible tracks.
+- **Linked Arrangement copies (#1162)**: Add Shift while starting a Command-drag
+  (Ctrl-drag on Windows and Linux) to place linked copies. MIDI note edits follow the link,
+  and the link indicator and source IDs persist when the project is reopened. Use
+  **Make unique** in a clip's menu to unlink that clip in one undoable step.
+- **Arrangement clip loops (#1162)**: Drag the bottom-right corner of an audio or MIDI
+  clip to repeat its source. Loop lengths and offsets are saved with the project.
+  Use **Make this repeat unique** in the clip menu to isolate one repeat for editing.
+- **Arrangement loop settings (#1162)**: Set source bounds, a playback offset, and an
+  optional exact repeat count. Alt-drag a looped clip body to slip its source, use
+  **Reset loop offset** to return to the source start, or set a loop from an Arrangement time selection.
+- **Arrangement loop group actions (#1162)**: Select every clip linked to the same source
+  or make the group independent in one undo step. Consolidating a MIDI loop writes its playable repeats as notes.
 - **Modular Global routing** (#1110). See the devices and rack chains across tracks,
   groups, returns and Master. Patch **Main**, **Send**, MIDI, sidechain and CV from the
   ports, inspect or disconnect a cable, and undo routing edits. Key and send activity

@@ -89,6 +89,8 @@ public sealed partial class ArrangementView
         public double StartBeat;
         public double LengthBeats;
         public bool IsMidi;
+        public bool SharesSource;
+        public (double Begin, double End, double Offset)? ArrangementLoop;
         public bool Warped; // peak buckets are uniform in beats, rather than elapsed seconds
         public bool RetainedWarpTiming;
         public bool Active = true;   // false = deactivated (key 0): stays but silent + greyed
@@ -99,6 +101,8 @@ public sealed partial class ArrangementView
         public PeakSourceKey? PeakSource;
         public float[]? Peaks;
         public int PeakCount;
+        public double PeakSourceSpan; // played window in beats if warped, seconds otherwise
+        public (double Offset, double Duration, int Fades)? AudioLoopTiming;
         /// <summary>RMS level per bucket of <see cref="Peaks"/> (null when unknown — an import placeholder).</summary>
         public float[]? Rms;
         /// <summary>Peaks over just the visible slice [DetailF0, DetailF1] of the clip (fractions
@@ -119,5 +123,11 @@ public sealed partial class ArrangementView
         /// of a run. Only these carry a name on the lane (design 1a), so a repeated pattern
         /// reads as one block. Computed in <c>Refresh</c>.</summary>
         public bool RunStart = true;
+        public ClipVM CopyForPreview(bool linked)
+        {
+            var preview = (ClipVM)MemberwiseClone();
+            preview.SharesSource = linked;
+            return preview;
+        }
     }
 }

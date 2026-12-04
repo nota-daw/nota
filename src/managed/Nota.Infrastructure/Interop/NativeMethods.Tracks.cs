@@ -141,6 +141,12 @@ internal static partial class NativeMethods
     [LibraryImport(Lib, EntryPoint = "nota_clips_block_move")]
     internal static partial NotaResult ClipsBlockMove(IntPtr engine, int[] trackIds, int[] clipIndices, int[] destTrackIds, double[] newStarts, int n);
 
+    [LibraryImport(Lib, EntryPoint = "nota_clips_block_copy_at")]
+    internal static partial NotaResult ClipsBlockCopyAt(IntPtr engine, int[] trackIds, int[] clipIndices, int[] destTrackIds, double[] newStarts, int n);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clips_block_link_at")]
+    internal static partial NotaResult ClipsBlockLinkAt(IntPtr engine, int[] trackIds, int[] clipIndices, int[] destTrackIds, double[] newStarts, int n);
+
     [LibraryImport(Lib, EntryPoint = "nota_clip_trim")]
     internal static partial NotaResult ClipTrim(IntPtr engine, int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
 
@@ -329,6 +335,33 @@ internal static partial class NativeMethods
 
     [LibraryImport(Lib, EntryPoint = "nota_clip_get_name")]
     internal static partial int ClipGetName(IntPtr engine, int trackId, int clipIndex, [Out] byte[] outBuf, int cap);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clip_source_id")]
+    internal static partial ulong ClipSourceId(IntPtr engine, int trackId, int clipIndex);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clip_get_arrangement_loop")]
+    internal static partial int ClipGetArrangementLoop(nint engine, int trackId, int clipIndex, out double begin, out double end, out double offset);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clip_set_arrangement_loop")]
+    internal static partial NotaResult ClipSetArrangementLoop(nint engine, int trackId, int clipIndex, double begin, double end,
+        double offset, double duration, int checkpoint);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clip_restore_source_id")]
+    internal static partial NotaResult ClipRestoreSourceId(IntPtr engine, int trackId, int clipIndex, ulong sourceId);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clip_audio_loop_timing")]
+    internal static partial int ClipAudioLoopTiming(nint engine, int trackId, int clipIndex,
+        out double offset, out double duration, out int fades);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clip_restore_audio_loop_timing")]
+    internal static partial NotaResult ClipRestoreAudioLoopTiming(nint engine, int trackId, int clipIndex,
+        double offset, double duration, int fades);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clip_make_loop_occurrence_unique")]
+    internal static partial int ClipMakeLoopOccurrenceUnique(nint engine, int trackId, int clipIndex, double beat);
+
+    [LibraryImport(Lib, EntryPoint = "nota_clip_make_unique")]
+    internal static partial NotaResult ClipMakeUnique(IntPtr engine, int trackId, int clipIndex);
 
     [LibraryImport(Lib, EntryPoint = "nota_track_set_name", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial NotaResult TrackSetName(IntPtr engine, int trackId, string name);

@@ -217,6 +217,8 @@ SessionSlot SessionOps::slotFromMidiClip(const MidiClip& m) const {
     SessionSlot s;
     s.hasClip = true;
     s.midi = m;
+    s.midi.sourceId = 0;
+    s.midi.loopRegion.reset();
     s.midi.startBeat = 0.0; // slot content is relative to slot start
     s.midi.active = true;   // a slot has no deactivate; it would just stay silent
     s.lengthBeats = m.lengthBeats > 0 ? m.lengthBeats : 4.0;
@@ -231,6 +233,8 @@ SessionSlot SessionOps::slotFromAudioClip(const AudioClip& a) {
     SessionSlot s;
     s.hasClip = true;
     s.audio = a;
+    s.audio.sourceId = 0;
+    s.audio.loop.reset();
     s.audio.startBeat = 0.0;
     // Session loops use a local beat clock, independent of the Arrangement placement.
     s.audio.retainedTiming.reset();
@@ -343,9 +347,10 @@ bool SessionOps::setSessionNotes(int32_t trackId, int32_t scene, const NoteData*
     if (!old->sessionSlots[static_cast<size_t>(scene)].hasClip) return false;
     auto nt = rt_.cloneTrack(*old);
     MidiClip& clip = nt->sessionSlots.write()[static_cast<size_t>(scene)].midi;
-    clip.notes.clear();
-    clip.notes.reserve(static_cast<size_t>(count));
-    for (int32_t i = 0; i < count; ++i) { clip.notes.push_back(rt_.clips().noteFromData(notes[i])); }
+    std::vector<Note> replacement;
+    replacement.reserve(static_cast<size_t>(count));
+    for (int32_t i = 0; i < count; ++i) { replacement.push_back(rt_.clips().noteFromData(notes[i])); }
+    clip.notes.replace(std::move(replacement));
     rt_.republishWithTrack(trackId, nt);
     return true;
 }

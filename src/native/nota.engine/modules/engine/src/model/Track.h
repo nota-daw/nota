@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <string>
 #include <vector>
@@ -59,6 +60,7 @@ struct ClipAdsr {
 // audio itself plays at its natural rate (no time-stretch in MVP — AR/Non-Goal).
 struct AudioClip {
     std::shared_ptr<SampleBuffer> sample;
+    uint64_t sourceId = 0;           // project-scoped link group, independent of the sample buffer
     std::string name;                // user-facing clip name (empty = default)
     double startBeat = 0.0;          // timeline position (beats)
     double sourceOffsetFrames = 0.0; // start offset into the sample
@@ -140,7 +142,7 @@ struct AudioClip {
         const std::shared_ptr<const class TempoMap>& projectMap) const {
         return retainedTiming ? retainedTiming->map : projectMap;
     }
-    double warpTimingStart() const { return retainedTiming ? retainedTiming->originalStartBeat : startBeat; }
+    double warpTimingStart() const { return retainedTiming ? retainedTiming->originalStartBeat : loopAnchor(); }
     double warpTimingSamplesPerBeat(double projectSpb, double sampleRate) const {
         return retainedTiming ? sampleRate * 60.0 / retainedTiming->flatBpm : projectSpb;
     }
@@ -165,6 +167,25 @@ struct AudioClip {
     bool fadeHead = true;
     bool fadeTail = true;
 
+    // Loop metadata is allocated only for looping clips and shared by immutable snapshots.
+    struct LoopTiming {
+        double offset;
+        double duration;
+        int32_t fades;
+    };
+    struct LoopState {
+        ClipLoopRegion region{};
+        double duration = 0.0;
+        std::optional<LoopTiming> timing;
+    };
+    std::shared_ptr<const LoopState> loop;
+    LoopState& editLoop() {
+        auto edited = loop ? std::make_shared<LoopState>(*loop) : std::make_shared<LoopState>();
+        loop = edited;
+        return *edited;
+    }
+    const ClipLoopRegion* audioLoopRegion() const { return loop ? &loop->region : nullptr; }
+    double loopAnchor() const { return loop && loop->timing ? startBeat - loop->timing->offset : startBeat; }
     int64_t effectiveLength() const;
     // Played warp window (beats). Default (0/0) is the whole warp [0, warpBeats].
     double warpPlayEndEff() const { return warpPlayEnd > 0.0 ? std::min(warpPlayEnd, warpBeats) : warpBeats; }

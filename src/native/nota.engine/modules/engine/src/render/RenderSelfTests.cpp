@@ -114,7 +114,7 @@ int32_t EngineRuntime::articulationSelfTest() {
             n.startBeat = beat;
             n.lengthBeats = len;
             n.articulation = art;
-            c.notes.push_back(n);
+            c.notes.write().push_back(n);
         }
         c.articulations = buildArticulationTimeline(c, table);
         return c;
@@ -294,7 +294,9 @@ int32_t EngineRuntime::articulationSelfTest() {
     {
         MidiClip c = makeClip({{0.0, 1}, {1.0, 1}});
         MidiClip edited = c;
-        edited.notes[1].articulation = 2;
+        if (!edited.notes.sharesStorageWith(c.notes)) return 22;
+        edited.notes.write()[1].articulation = 2;
+        if (edited.notes.sharesStorageWith(c.notes) || c.notes[1].articulation != 1) return 22;
         if (articulationNotesKey(c) == articulationNotesKey(edited)) return 22;
         if (!articulationTimelineCurrent(c, table) || articulationTimelineCurrent(edited, table)) return 22;
         auto rebuilt = buildArticulationTimeline(edited, table);
@@ -402,7 +404,7 @@ int32_t EngineRuntime::articulationSelfTest() {
             n.startBeat = start;
             n.lengthBeats = len;
             n.articulation = 3;
-            c.notes.push_back(n);
+            c.notes.write().push_back(n);
         }
         c.articulations = buildArticulationTimeline(c, table);
         std::vector<MidiClip> one{c};
@@ -437,7 +439,7 @@ int32_t EngineRuntime::articulationSelfTest() {
         n.startBeat = 0.0;
         n.lengthBeats = 0.25;
         n.articulation = 1;
-        slot.notes.push_back(n);
+        slot.notes.write().push_back(n);
         slot.articulations = buildArticulationTimeline(slot, lateTable);
         std::vector<double> ons;
         ArtEv buf[kMaxBlockArt];
@@ -453,7 +455,7 @@ int32_t EngineRuntime::articulationSelfTest() {
         // 30: a 31.25 ms loop requires looking 48 passes back for this same offset. Its release
         // must also survive. Read just the block containing the first on, then the first off.
         slot.lengthBeats = 0.0625;
-        slot.notes[0].lengthBeats = 0.03125;
+        slot.notes.write()[0].lengthBeats = 0.03125;
         slot.articulations = buildArticulationTimeline(slot, lateTable);
         for (bool release : {false, true}) {
             const double due = 72000.0 + (release ? 750.0 : 0.0);
@@ -504,7 +506,7 @@ int32_t EngineRuntime::articulationSelfTest() {
     auto expr = std::make_shared<NoteExpr>();
     expr->dim[ExprPressure] = {{0.0f, 0.25f}, {0.25f, 0.75f}};
     note.expr = expr;
-    slot.midi.notes = {note};
+    slot.midi.notes.replace({note});
     // 32: both positive and negative track + articulation offsets move opening expression with
     // its note. It starts at 0.25 pressure at the note-on, never partway through the curve.
     for (double offset : {-100.0, 100.0}) {
@@ -523,9 +525,9 @@ int32_t EngineRuntime::articulationSelfTest() {
     // 33: a note release more than one pass after its start must still reach the instrument.
     track.articulationTable.reset();
     track.setMidiOffsetMs(0);
-    slot.midi.notes[0].expr.reset();
-    slot.midi.notes[0].startBeat = 0;
-    slot.midi.notes[0].lengthBeats = 3;
+    slot.midi.notes.write()[0].expr.reset();
+    slot.midi.notes.write()[0].startBeat = 0;
+    slot.midi.notes.write()[0].lengthBeats = 3;
     track.sessionPlayer->localBeats = 3.0 - 0.015625;
     probe->events.clear();
     slotEngine->renderSessionSlotRaw(track, dst, B, spb);
@@ -550,7 +552,7 @@ int32_t EngineRuntime::articulationSelfTest() {
         const ArticulationAction key{AK::Keyswitch, 0, 24, 100};
         const ArticulationEntry entry{1, ArticulationTrigger::Latching, 0, 30, 0, 1};
         track.articulationTable = ArticulationTable::build(0, &entry, 1, &key, 1);
-        slot.midi.notes[0].lengthBeats = 1;
+        slot.midi.notes.write()[0].lengthBeats = 1;
         slot.midi.articulations = buildArticulationTimeline(slot.midi, track.articulationTable);
         probe->articulations = true;
         for (bool legato : {false, true}) {
