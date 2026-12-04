@@ -4,6 +4,11 @@
 include_guard(GLOBAL)
 include(CheckIPOSupported)
 
+# glibc < 2.34 (the manylinux_2_28 release container is 2.28) keeps pthread_* in
+# libpthread; newer glibc folded it into libc, which hid missing links on dev hosts.
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+
 set(NOTA_PUBLIC_HEADER_SPECS "" CACHE INTERNAL "List of public headers for standalone compilation check")
 
 function(nota_register_public_headers)
@@ -73,6 +78,11 @@ function(nota_apply_common_target_settings TARGET)
             BUILD_RPATH "$ORIGIN"
             INSTALL_RPATH "$ORIGIN"
         )
+    endif()
+
+    get_target_property(_nota_target_type ${TARGET} TYPE)
+    if(UNIX AND NOT APPLE AND NOT _nota_target_type STREQUAL "INTERFACE_LIBRARY")
+        target_link_libraries(${TARGET} PRIVATE Threads::Threads)
     endif()
 
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)

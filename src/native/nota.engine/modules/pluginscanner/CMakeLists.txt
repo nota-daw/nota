@@ -128,7 +128,3 @@ add_executable(nota-scanner-selftest
 nota_apply_common_target_settings(nota-scanner-selftest)
 nota_enable_strict_cxx(nota-scanner-selftest)
 target_link_libraries(nota-scanner-selftest PRIVATE nota::pluginscanner nota::dsp)
-# The test joins threads directly. glibc < 2.34 (the manylinux_2_28 release container)
-# keeps pthread_* in libpthread, which nothing else on this link line pulls in.
-find_package(Threads REQUIRED)
-target_link_libraries(nota-scanner-selftest PRIVATE Threads::Threads)
