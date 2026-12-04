@@ -349,6 +349,8 @@ int32_t RackCore::maxChainLatency() const {
 std::shared_ptr<dsp::Instrument> RackCore::makeInstrument(int32_t kind) {
     if (kind == 3) return nullptr; // Instrument Rack never nests
     if (kind == 4) return std::make_shared<DrumRack>();
+    // External MIDI never goes in a chain (specs/115): a chain's notes are the rack's own.
+    if (kind == 19) return nullptr;
     return dsp::DeviceRegistry::createInstrument(kind);
 }
 

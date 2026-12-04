@@ -165,7 +165,7 @@ struct RenderGraphExecutor::MixContext {
     dsp::RenderExecutorHost execHost{};
 
     int32_t cachedRouteSlot(size_t li, int32_t tid) const noexcept {
-        return li < eng.rs_->trackRouteSlot.size() ? eng.rs_->trackRouteSlot[li] : eng.routeSlotForTrack(tid);
+        return li < eng.rs_->trackRouteSlot.size() ? eng.rs_->trackRouteSlot[li] : eng.renderRouteSlotForTrack(tid);
     }
 
     int groupSlotOf(int32_t id) const noexcept {
@@ -185,7 +185,7 @@ struct RenderGraphExecutor::MixContext {
     }
 
     void markFresh(int32_t id) const noexcept {
-        const int32_t s = eng.routeSlotForTrack(id);
+        const int32_t s = eng.renderRouteSlotForTrack(id);
         if (s >= 0) eng.routeFresh_[s] = true;
     }
 };

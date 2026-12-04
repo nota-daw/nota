@@ -223,7 +223,7 @@ void Shutter::process(float* buf, int32_t frames) {
     const Svf hpF = svf(detHpHz), lpF = svf(detLpHz);
     const int la = laSamples();
 
-    const float scGain = std::pow(10.0f, sidechainGainDb() / 20.0f);
+    const float scGain = std::pow(10.0f, renderedSidechainGain() / 20.0f);
 
     static constexpr double kWin[3] = {0.25, 1.0, 4.0};
     const double winSec = kWin[std::clamp(windowIdx_.load(std::memory_order_relaxed), 0, 2)];
@@ -516,7 +516,7 @@ std::string Shutter::deviceText(int32_t id) const {
     static const char* states[5] = {"closed", "attack", "open", "hold", "release"};
     const float thr = -70.0f + get(Threshold) * 70.0f;
     if (id == 0) {
-        const bool ext = get(ExternalKey) >= 0.5f && sidechainSourceTrackId() >= 0;
+        const bool ext = get(ExternalKey) >= 0.5f && renderedSidechainSource() >= 0;
         std::string s = get(Flip) >= 0.5f ? "Duck" : "Gate";
         std::snprintf(b, sizeof b, " - threshold %.1f dB - return %.1f dB - %s %s / %s / %s - %s", thr,
             get(Return) * 24.0f, shapes[shapeIdx()], msText(expMap(get(Attack), 0.01, 100.0)).c_str(),

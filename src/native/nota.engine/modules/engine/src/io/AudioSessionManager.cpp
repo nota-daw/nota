@@ -23,10 +23,12 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <thread>
 #include <string>
 #include <memory>
 #include <cstdint>
+#include <cstdlib>
 #include <cstddef>
 #include <utility>
 #include <vector>
@@ -149,12 +151,15 @@ void IoOps::openMidiInput() {
                          int32_t d2) { onMidiMessage(source, status, channel, d1, d2); },
         [this](int32_t source, const uint8_t* data, int32_t len) { onMidiSysex(source, data, len); },
         midiConfig_.disabledInputUids);
-    midiSourceUids_ = midiInput_->sourceUids(); // tracks filter by source index (specs/086)
-    // Indices move when inputs come and go: every track picks its input up again by uid.
-    if (rt_.authoring_)
-        for (auto& t : rt_.authoring_->tracks)
-            if (t && !t->midiInputUid.empty())
-                rt_.recorder().setTrackMidiInputUid(t->id(), t->midiInputUid, t->midiInputChannel());
+    auto uids = midiInput_->sourceUids(); // tracks filter by source index (specs/086)
+    // An index that now names another device (one before it was disabled or unplugged): the keys
+    // and pedals held under the old indices can't be told apart any more, so they end (specs/115).
+    bool moved = uids.size() < midiSourceUids_.size();
+    for (size_t i = 0; i < std::min(uids.size(), midiSourceUids_.size()) && !moved; ++i)
+        moved = uids[i] != midiSourceUids_[i];
+    midiSourceUids_ = std::move(uids);
+    if (moved) rt_.midiSourceLayoutGen_.fetch_add(1, std::memory_order_release);
+    rt_.resolveAllMidiInputs(); // indices move when inputs come and go: every track picks its list up again by uid
 }
 
 void IoOps::onMidiMessage(int32_t source, int32_t status, int32_t channel, int32_t d1, int32_t d2) {
@@ -176,8 +181,25 @@ void IoOps::onMidiMessage(int32_t source, int32_t status, int32_t channel, int32
 
 int32_t IoOps::midiSourceOfUid(const std::string& uid) const {
     if (uid.empty()) return -1;
+    // Only a uid exactly one open port has: two ports with one name (RtMidi names are uids)
+    // can't be told apart, so a saved route plays neither rather than whichever comes first
+    // (the picker shows it as ambiguous, not used).
+    int32_t found = -1;
     for (size_t i = 0; i < midiSourceUids_.size(); ++i)
-        if (midiSourceUids_[i] == uid) return static_cast<int32_t>(i);
+        if (midiSourceUids_[i] == uid) {
+            if (found >= 0) return -1;
+            found = static_cast<int32_t>(i);
+        }
+    if (found >= 0) return found;
+    if (uid.rfind("source:", 0) == 0) { // a bare index (setTrackMidiInput)
+        const int32_t s = std::atoi(uid.c_str() + 7);
+        return s >= 0 && s < MidiInput::kMaxSources ? s : -1;
+    }
+    if (uid.rfind("test:", 0) == 0) { // a test port is an input like any other (specs/115)
+        std::lock_guard lk(testPortsMx_);
+        for (const auto& t : testMidiPorts_)
+            if ("test:" + t->name == uid && !t->removed.load(std::memory_order_relaxed)) return t->source;
+    }
     return -1;
 }
 
@@ -187,9 +209,76 @@ void IoOps::onMidiSysex(int32_t source, const uint8_t* data, int32_t len) {
 
 const std::vector<MidiInput::PortInfo>& IoOps::midiPorts() {
     midiPortRows_ = midiInput_ ? midiInput_->ports() : std::vector<MidiInput::PortInfo>{};
+    std::lock_guard lk(testPortsMx_);
     for (const auto& t : testMidiPorts_)
-        midiPortRows_.push_back({t->source, "test:" + t->name, t->name, "test:" + t->name});
+        if (!t->removed.load(std::memory_order_relaxed))
+            midiPortRows_.push_back({t->source, "test:" + t->name, t->name, "test:" + t->name});
     return midiPortRows_;
+}
+
+const std::vector<io::midi::MidiDeviceInfo>& IoOps::midiOutputPorts() {
+    midiOutputRows_ = io::midi::enumerateMidiOutputs();
+    std::lock_guard lk(testPortsMx_);
+    for (const auto& t : testMidiPorts_)
+        if (!t->removed.load(std::memory_order_relaxed)) midiOutputRows_.push_back({"test:" + t->name, t->name});
+    return midiOutputRows_;
+}
+
+namespace {
+std::atomic<uint32_t> gTestPortsGen{0};
+} // namespace
+
+uint32_t IoOps::testPortsGeneration() {
+    return gTestPortsGen.load(std::memory_order_relaxed);
+}
+
+bool IoOps::deliverTestMidi(const std::string& outputUid, const uint8_t* data, int32_t len, uint64_t dueNs) {
+    if (outputUid.rfind("test:", 0) != 0 || !data || len <= 0) return false;
+    std::lock_guard lk(testPortsMx_);
+    for (auto& t : testMidiPorts_)
+        if ("test:" + t->name == outputUid) {
+            if (t->removed.load(std::memory_order_relaxed)) return false; // unplugged
+            t->sent.write(data, static_cast<size_t>(len));
+            std::lock_guard lg(t->logMx);
+            t->log.push_back({dueNs, std::vector<uint8_t>(data, data + len)});
+            return true;
+        }
+    return false;
+}
+
+bool IoOps::removeTestMidiPort(const std::string& name) {
+    std::lock_guard lk(testPortsMx_);
+    for (auto& t : testMidiPorts_)
+        if (t->name == name && !t->removed.exchange(true)) {
+            gTestPortsGen.fetch_add(1, std::memory_order_relaxed);
+            return true;
+        }
+    return false;
+}
+
+int32_t IoOps::readTestMidiOutput(
+    const std::string& name, uint8_t* bytes, int32_t bytesCap, uint64_t* dueNs, int32_t* lens, int32_t maxMsgs) {
+    if (!bytes || !lens || maxMsgs <= 0 || bytesCap <= 0) return 0;
+    rt_.midiOut_.pump(); // what External MIDI tracks rendered, delivered now (offline renders don't wait)
+    std::lock_guard lk(testPortsMx_);
+    for (auto& t : testMidiPorts_) {
+        if (t->name != name) continue;
+        std::lock_guard lg(t->logMx);
+        int32_t n = 0, used = 0;
+        while (n < maxMsgs && !t->log.empty()) {
+            const auto& m = t->log.front();
+            const auto len = static_cast<int32_t>(m.bytes.size());
+            if (used + len > bytesCap) break;
+            std::copy(m.bytes.begin(), m.bytes.end(), bytes + used);
+            used += len;
+            lens[n] = len;
+            if (dueNs) dueNs[n] = m.dueNs;
+            ++n;
+            t->log.pop_front();
+        }
+        return n;
+    }
+    return 0;
 }
 
 bool IoOps::midiSend(const std::string& outputUid, const uint8_t* data, int32_t len) {
@@ -200,33 +289,29 @@ bool IoOps::midiSend(const std::string& outputUid, const uint8_t* data, int32_t 
         if (data[i] == 0xF0 && data[i + 1] == 0x7E && data[i + 3] == 0x06 && data[i + 4] == 0x01 && data[i + 5] == 0xF7)
             for (const auto& p : midiPorts())
                 if (p.outputUid == outputUid) midiSurface_.armIdentity(p.source);
-    if (outputUid.rfind("test:", 0) == 0) {
-        for (auto& t : testMidiPorts_)
-            if ("test:" + t->name == outputUid) {
-                t->sent.write(data, static_cast<size_t>(len));
-                return true;
-            }
-        return false;
-    }
-    auto it = midiOutputs_.find(outputUid);
-    if (it == midiOutputs_.end()) {
-        auto out = io::midi::createMidiOutput();
-        if (!out || !out->open(outputUid)) return false;
-        it = midiOutputs_.emplace(outputUid, std::move(out)).first;
-    }
-    if (it->second->send(data, len)) return true;
-    midiOutputs_.erase(it); // unplugged: reopen on the next send
-    return false;
+    // Through the MIDI out thread's outputs (specs/115 R3): a port that is both a controller's
+    // feedback and an External MIDI destination is opened once (WinMM opens it exclusively).
+    return rt_.midiOut_.sendControl(outputUid, data, len);
 }
 
 int32_t IoOps::addTestMidiPort(const std::string& name) {
     if (name.empty()) return -1;
-    for (const auto& t : testMidiPorts_)
-        if (t->name == name) return t->source;
-    // Take the highest source index no real or test port uses.
+    {
+        std::lock_guard lk(testPortsMx_);
+        for (const auto& t : testMidiPorts_)
+            if (t->name == name) {
+                if (t->removed.exchange(false))
+                    gTestPortsGen.fetch_add(1, std::memory_order_relaxed); // plugged back in
+                return t->source;
+            }
+    }
+    // Take the highest source index no real or test port uses (a removed test port keeps its).
     std::array<bool, MidiInput::kMaxSources> used{};
     for (const auto& p : midiPorts())
-        used[static_cast<size_t>(std::clamp(p.source, 0, MidiInput::kMaxSources - 1))] = true;
+        if (p.source >= 0 && p.source < MidiInput::kMaxSources) used[static_cast<size_t>(p.source)] = true;
+    std::lock_guard lk(testPortsMx_);
+    for (const auto& t : testMidiPorts_)
+        if (t->source >= 0 && t->source < MidiInput::kMaxSources) used[static_cast<size_t>(t->source)] = true;
     for (int32_t s = MidiInput::kMaxSources - 1; s >= 0; --s) {
         if (used[static_cast<size_t>(s)]) continue;
         auto t = std::make_unique<TestMidiPort>();
@@ -240,8 +325,9 @@ int32_t IoOps::addTestMidiPort(const std::string& name) {
 
 bool IoOps::injectTestMidi(int32_t source, const uint8_t* data, int32_t len) {
     if (!data || len <= 0) return false;
+    std::lock_guard lk(testPortsMx_);
     for (auto& t : testMidiPorts_)
-        if (t->source == source) {
+        if (t->source == source && !t->removed.load(std::memory_order_relaxed)) {
             t->parser.feed(
                 data, static_cast<size_t>(len),
                 [&](int status, int channel, int d1, int d2) { onMidiMessage(source, status, channel, d1, d2); },
@@ -252,6 +338,7 @@ bool IoOps::injectTestMidi(int32_t source, const uint8_t* data, int32_t len) {
 }
 
 int32_t IoOps::takeTestMidiSent(int32_t source, uint8_t* out, int32_t cap) {
+    std::lock_guard lk(testPortsMx_);
     for (auto& t : testMidiPorts_)
         if (t->source == source) return t->sent.take(out, cap);
     return 0;
@@ -293,7 +380,6 @@ void IoOps::stop() {
     if (rt_.hybrid_) rt_.hybrid_->setStopped();
     rt_.syncStreamingPlaybackState(false);
     if (midiInput_) midiInput_->close();
-    midiOutputs_.clear();
     pluginhost::sharedPluginHost().setAudioWorkgroup(nullptr); // before the device (and its workgroup) goes
     if (rt_.pool_) rt_.pool_->setWorkgroup(nullptr, 0.0);
     if (backend_) backend_->stop();

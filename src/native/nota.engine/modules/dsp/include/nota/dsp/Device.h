@@ -10,6 +10,7 @@
 #include "nota/dsp/MidiTypes.h"
 #include "nota/dsp/rt/AudioSpan.h"
 #include "nota/dsp/rt/DeviceTelemetry.h"
+#include "nota/dsp/rt/RoutingInputActivity.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/dsp/rt/TransportInfo.h"
 
@@ -53,6 +54,8 @@ enum DeviceParamFlag : uint32_t {
 
 class NOTA_DSP_API Device {
   public:
+    RoutingInputActivity outputActivity;
+    RoutingInputActivity keyActivity; // transient input telemetry
     virtual const nota::devices::RackCore* asRack() const { return nullptr; }
     virtual const capabilities::IRack* asRackCapability() const { return nullptr; }
     virtual ~Device();
@@ -141,6 +144,7 @@ class NOTA_DSP_API Device {
     virtual bool acceptsSidechain() const { return false; }
 
     virtual bool wantsMidiKey() const { return false; }
+    virtual bool canSwitchSidechainSignal() const { return false; }
     virtual bool wantsMidiKeyWhenSilent() const { return false; }
     virtual void setMidiKey(const MidiEv* /*evs*/, int32_t /*n*/) {}
     virtual void setMidiKeyBlock(const MidiKeyBlock& block) {
@@ -148,6 +152,23 @@ class NOTA_DSP_API Device {
     }
     virtual bool wantsOwnMidiKey() const { return false; }
 
+    // Captured from the immutable graph immediately before process. The legacy
+    // stored values remain clone/preset defaults, never changed by route edits.
+    void setRenderedSidechain(int32_t source, float gain, float mix) {
+        scRenderedGain_ = gain;
+        scRenderedMix_ = mix;
+        scRenderedSource_.store(source, std::memory_order_relaxed);
+    }
+    int32_t renderedSidechainSource() const {
+        const int32_t source = scRenderedSource_.load(std::memory_order_relaxed);
+        return source == -2 ? sidechainSourceTrackId() : source;
+    }
+    float renderedSidechainGain() const {
+        return scRenderedSource_.load(std::memory_order_relaxed) == -2 ? sidechainGainDb() : scRenderedGain_;
+    }
+    float renderedSidechainMix() const {
+        return scRenderedSource_.load(std::memory_order_relaxed) == -2 ? sidechainMix() : scRenderedMix_;
+    }
     float sidechainGainDb() const noexcept { return scGainDb_.load(std::memory_order_relaxed); }
     void setSidechainGainDb(float db) noexcept { scGainDb_.store(db, std::memory_order_relaxed); }
     float sidechainMix() const noexcept { return scMix_.load(std::memory_order_relaxed); }
@@ -192,6 +213,9 @@ class NOTA_DSP_API Device {
     bool folded_ = false;
     int32_t presetTag_ = 0;
     EditorPreview preview_;
+    std::atomic<int32_t> scRenderedSource_{-2};
+    float scRenderedGain_ = 0;
+    float scRenderedMix_ = 1;
     std::atomic<float> scGainDb_{0.0f};
     std::atomic<float> scMix_{1.0f};
     std::atomic<int32_t> scTapPre_{0};

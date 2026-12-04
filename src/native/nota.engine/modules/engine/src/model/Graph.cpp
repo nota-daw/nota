@@ -14,6 +14,8 @@ void inheritGraphLevel(Graph& dst, const Graph& src) {
     dst.masterTrack = src.masterTrack;
     dst.panLaw = src.panLaw;
     dst.sections = src.sections;
+    dst.sidechainOverrides = src.sidechainOverrides;
+    dst.midiRoles = src.midiRoles; // specs/115
 }
 
 } // namespace nota::detail

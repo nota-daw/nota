@@ -33,7 +33,7 @@ void Eq::process(float* buf, int32_t frames) {
     const auto cpuTimer = blockTimer(frames, sr_);
     const double sr = sr_;
     const float* sc = (scBuf_ && scFrames_ >= frames) ? scBuf_ : nullptr;
-    const double scGain = sc ? fast_math::dbToLin(sidechainGainDb()) : 0.0;
+    const double scGain = sc ? fast_math::dbToLin(renderedSidechainGain()) : 0.0;
 
     if (cachedFallSr_ != sr || cachedFallFrames_ != frames) {
         const double blockS = static_cast<double>(frames) / sr;

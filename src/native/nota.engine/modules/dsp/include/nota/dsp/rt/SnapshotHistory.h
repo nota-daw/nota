@@ -31,9 +31,12 @@ template <class T> class SnapshotHistory {
             drainTarget_.store(now + 2u, std::memory_order_release);
         }
         current_ = std::move(next);
-        retired_.erase(
-            std::remove_if(retired_.begin(), retired_.end(), [&](const auto& r) { return now >= r.first + 2u; }),
-            retired_.end());
+        // Retired in publication order, so their epochs never decrease: free the expired prefix
+        // and stop at the first snapshot a render may still walk. Edits made while no render runs
+        // (offline, a stopped device) keep every snapshot, and must not rescan them each time.
+        const auto kept =
+            std::find_if(retired_.begin(), retired_.end(), [&](const auto& r) { return now < r.first + 2u; });
+        retired_.erase(retired_.begin(), kept);
     }
 
     class RenderScope {

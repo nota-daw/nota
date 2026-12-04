@@ -184,9 +184,11 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
     int k = 0, x = 0, a = 0;
     while (k < n || x < xn || a < an) {
         const int32_t nOff = k < n ? std::clamp(evs[k].off, 0, frames) : INT32_MAX;
-        const int32_t xOff = x < xn ? std::clamp(xev[x].off, 0, frames) : INT32_MAX;
+        // -1 is the receiver's chased controller state immediately before
+        // this block. Apply it before offset-0 key releases, at MIDI offset 0.
+        const int32_t xOff = x < xn ? std::clamp(xev[x].off, -1, frames) : INT32_MAX;
         const int32_t aOff = a < an ? std::clamp(aev[a].off, 0, frames) : INT32_MAX;
-        const int32_t at = std::min(std::min(nOff, xOff), aOff);
+        const int32_t at = std::max(0, std::min(std::min(nOff, xOff), aOff));
         if (timed) {
             if (at >= frames) break; // after the render, at the next block's start (as segmented)
             if (at > 0) liveAt0();   // live input sits after the offset-0 notes

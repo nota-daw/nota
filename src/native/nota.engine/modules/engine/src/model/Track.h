@@ -18,6 +18,8 @@
 #include "session/SessionPlayer.h"
 #include "model/TrackContent.h"
 #include "nota/io/audio/AudioIoTypes.h" // kMaxInputChannels
+#include "model/MidiInputFilter.h"
+#include "model/MidiFanIn.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -309,6 +311,8 @@ class Track {
         : liveHeld(std::move(held)), sessionPlayer(player), id_(id), type_(type) {}
 
     int32_t id() const { return id_; }
+    uint64_t routingIdentity() const { return routingIdentity_; }
+    void inheritRoutingIdentity(const Track& from) { routingIdentity_ = from.routingIdentity_; }
     TrackType type() const { return type_; }
 
     // UI-thread setters (atomic) — read on the audio thread, no locks.
@@ -352,19 +356,143 @@ class Track {
     // Shared by every version of the track (edits, undo) and with no other track, so it
     // follows the track whatever happens to its instrument. Audio thread only.
     struct LiveHeld {
+        RoutingInputActivity routingInputActivity; // shared telemetry for the track boundary
+        MidiFanIn fanIn;
+        MidiFanIn captureFanIn; // input capture is independent of instrument voices/mute/bypass
+        std::array<float, kCtlCount> outputControl{}, outputControlStart{};
+        std::array<bool, kCtlCount> outputControlSeen{}, outputControlStartSeen{};
+        bool outputHasControls = false;
+        bool outputStartHasControls = false;
+        uint64_t outputEpoch = 0, blockOutputEpoch = 0, receiverLocalEpoch = 0;
+        bool pendingOutputReset = false;
+        uint64_t renderedMidiPipelineRevision = 0, renderedMidiBypassRevision = 0;
+        std::atomic<uint64_t> midiOutputSerial{0}; // post-FX event blocks, read by Modular
+        std::atomic<uint64_t> requestedMidiBypassRevision{0};
+        std::array<float, 128> outputVelocity{}, outputVelocityStart{};
+        std::array<uint64_t, 2> outputVelocityChanged{}; // pitches whose velocity the start lacks
+        // Copy only the velocities the last block changed: the start then matches the output.
+        void snapshotOutputVelocity() {
+            if (!(outputVelocityChanged[0] | outputVelocityChanged[1])) return; // nothing played (perf gate)
+            for (size_t word = 0; word < outputVelocityChanged.size(); ++word)
+                for (uint64_t bits = outputVelocityChanged[word]; bits; bits &= bits - 1) {
+                    const size_t pitch = word * 64 + std::countr_zero(bits);
+                    outputVelocityStart[pitch] = outputVelocity[pitch];
+                }
+            outputVelocityChanged = {};
+        }
+        void setOutputVelocity(int pitch, float velocity) {
+            outputVelocity[static_cast<size_t>(pitch)] = velocity;
+            outputVelocityChanged[static_cast<size_t>(pitch) / 64] |= uint64_t{1} << (pitch % 64);
+        }
+        struct OutputExpression {
+            uint8_t dimensions = 0;
+            std::array<float, kExprDims> values{};
+        };
+        std::array<OutputExpression, 128> outputExpression{}, outputExpressionStart{};
+        std::array<uint64_t, 2> expressivePitches{}, expressivePitchesStart{};
+        void snapshotOutputExpression() {
+            expressivePitchesStart = expressivePitches;
+            if (!(expressivePitches[0] | expressivePitches[1])) return; // nothing expressive held (perf gate)
+            for (size_t word = 0; word < expressivePitches.size(); ++word)
+                for (uint64_t bits = expressivePitches[word]; bits; bits &= bits - 1) {
+                    const size_t pitch = word * 64 + std::countr_zero(bits);
+                    outputExpressionStart[pitch] = outputExpression[pitch];
+                }
+        }
+        void rememberOutputExpression(int pitch, int dim, float value) {
+            auto& state = outputExpression[pitch];
+            const auto bit = uint64_t{1} << (pitch % 64);
+            if (!(expressivePitches[pitch / 64] & bit)) state.dimensions = 0;
+            expressivePitches[pitch / 64] |= bit;
+            state.dimensions |= uint8_t{1} << dim;
+            state.values[dim] = value;
+        }
+        void forgetOutputExpression(int pitch) { expressivePitches[pitch / 64] &= ~(uint64_t{1} << (pitch % 64)); }
         uint64_t bits[2] = {0, 0};
-        int8_t source[128] = {}, channel[128] = {}; // where each held note came from (its off must too)
+        // Where each held note came from (its off must too): up to four inputs per pitch (two
+        // keyboards on one key sound one note, ended by the last to let go — specs/115).
+        static constexpr int kOwners = 4;
+        int8_t ownerSrc[128][kOwners] = {}, ownerCh[128][kOwners] = {};
+        uint8_t ownerN[128] = {};
+        uint32_t inputGen = 0;        // the track's input generation the owners were last checked against
+        uint32_t sourceLayoutGen = 0; // the MIDI input index layout the owners were recorded under
+        // Who holds this track's pedals down (sustain CC64, sostenuto CC66, soft CC67): per pedal
+        // and input (0 = no device, 1 + s = MIDI source s) a bit per channel, kept apart from held
+        // keys so a pedal still down after its keys went up is ended when its input is taken off
+        // (specs/115 FR-005). pedalRelease (a bit per pedal) asks the block's live-controller pass
+        // to send those pedals up through the instrument's controller path.
+        static constexpr std::array<int, 3> kPedalControllers{64, 66, 67};
+        static constexpr int pedalIndex(int controller) {
+            return controller == 64 ? 0 : controller == 66 ? 1 : controller == 67 ? 2 : -1;
+        }
+        using PedalOwners = std::array<std::array<uint16_t, 17>, 3>;
+        PedalOwners pedalOwners{};
+        uint8_t pedalRelease = 0;
+        // Returns whether the instrument should hear this value: a pedal let go on one input
+        // while another still holds it down stays down (one pedal must not cancel another).
+        // Shared with the take lanes (RtMidiLane), so a recording keeps the pedal monitoring played.
+        static bool notePedalIn(PedalOwners& owners, int controller, int source, int channel, bool down) {
+            const int pedal = pedalIndex(controller);
+            if (pedal < 0 || source < -1 || source >= 16 || channel < 0 || channel > 15) return true;
+            auto& m = owners[static_cast<size_t>(pedal)][static_cast<size_t>(source + 1)];
+            m = static_cast<uint16_t>(down ? m | (1u << channel) : m & ~(1u << channel));
+            return down || !pedalHeldIn(owners, pedal);
+        }
+        static bool pedalHeldIn(const PedalOwners& owners, int pedal) {
+            for (uint16_t m : owners[static_cast<size_t>(pedal)])
+                if (m) return true;
+            return false;
+        }
+        bool notePedal(int controller, int source, int channel, bool down) {
+            return notePedalIn(pedalOwners, controller, source, channel, down);
+        }
+        bool pedalHeld(int pedal) const { return pedalHeldIn(pedalOwners, pedal); }
+        // The pedals an input change let go, once each: emit(controller) per pedal, then cleared.
+        template <class Emit> void takePedalReleases(Emit&& emit) {
+            if (!pedalRelease) return;
+            for (int pedal = 0; pedal < 3; ++pedal)
+                if ((pedalRelease >> pedal) & 1u) emit(kPedalControllers[static_cast<size_t>(pedal)]);
+            pedalRelease = 0;
+        }
         bool release = false;
         int64_t tailQuiet = -1; // see tailQuiet() above
-        // The notes MIDI In (the track it takes MIDI from, routedFrom) started on this track's
-        // instrument and hasn't ended yet (#504). When MIDI In changes or its track is gone,
-        // the note-offs would never arrive, so the render ends these notes itself.
-        uint64_t routedBits[2] = {0, 0};
-        int32_t routedFrom = -1;
+        // Which instrument owns the receiver's delivered MIDI books. Structural
+        // rack forks keep this uid; replacing the instrument starts fresh.
         uint64_t routedInstUid = 0; // the instrument those notes sound on (Instrument::uid)
-        void forgetRouted() { routedBits[0] = routedBits[1] = 0; } // the voices were ended elsewhere
-        MidiKeyNotes midiKey;                                      // post-MIDI-FX, shared across edits to the track
+        void forgetRouted() {
+            fanIn.clear(); // the voices were ended elsewhere
+        }
+        MidiKeyNotes midiKey; // post-MIDI-FX, shared across edits to the track
+        // Changes with every edit of midiKey, unique across books, so a block-start copy of an
+        // unchanged book is skipped (perf gate). 0: never changed, so empty.
+        uint64_t midiKeySerial = 0;
+        void touchMidiKey() {
+            static std::atomic<uint64_t> clock{0};
+            midiKeySerial = clock.fetch_add(1, std::memory_order_relaxed) + 1;
+        }
+        void clearMidiKey() {
+            if (!midiKey.mask) return;
+            midiKey = {};
+            touchMidiKey();
+        }
         bool midiKeyArrangement = false;
+        void resetMidiOutput() {
+            ++outputEpoch;
+            pendingOutputReset = true;
+            applyMidiOutputReset();
+        }
+        void deferMidiOutputReset() {
+            ++outputEpoch;
+            pendingOutputReset = true;
+        }
+        void applyMidiOutputReset() {
+            if (!pendingOutputReset) return;
+            pendingOutputReset = false;
+            clearMidiKey();
+            expressivePitches = {};
+            outputControlSeen.fill(false);
+            outputHasControls = false;
+        }
     };
     std::shared_ptr<LiveHeld> liveHeld = std::make_shared<LiveHeld>();
 
@@ -406,6 +534,12 @@ class Track {
     // groupId points at the parent). Structural (message-thread) field, like returnIndex_.
     int32_t groupId() const { return groupId_; }
     void setGroupId(int32_t id) { groupId_ = id; }
+
+    // Structural main output. Legacy follows group membership (or Master); None leaves
+    // sends, sidechain taps and metering alive while disconnecting only the main cable.
+    static constexpr int32_t kMainLegacy = -2, kMainNone = -1;
+    int32_t mainOutput() const { return mainOutput_; }
+    void setMainOutput(int32_t id) { mainOutput_ = id; }
 
     // Record input source for an audio track (internal resampling): 0 = hardware input
     // (default), -1 = master bus, >0 = another track's post-fader output (by id). Atomic
@@ -459,22 +593,66 @@ class Track {
     // this while rendering, so it's atomic. One hop only (not transitive).
     int32_t midiFromTrackId() const { return midiFromTrackId_.load(std::memory_order_relaxed); }
     void setMidiFromTrackId(int32_t id) { midiFromTrackId_.store(id, std::memory_order_relaxed); }
+    // Structural route data: only set on an unpublished authoring clone. The scalar remains
+    // the first source for legacy callers; rendering uses the full list for Global fan-in.
+    static constexpr int32_t kMaxMidiSources = 256;
+    int32_t midiSourceCount() const {
+        return midiSources_.empty() ? (midiFromTrackId() >= 0 ? 1 : 0) : static_cast<int32_t>(midiSources_.size());
+    }
+    int32_t midiSourceAt(int32_t index) const {
+        if (index < 0 || index >= midiSourceCount()) return -1;
+        return midiSources_.empty() ? midiFromTrackId() : midiSources_[index];
+    }
+    bool hasMidiSource(int32_t source) const {
+        if (source < 0) return false;
+        return midiSources_.empty() ? midiFromTrackId() == source
+                                    : std::find(midiSources_.begin(), midiSources_.end(), source) != midiSources_.end();
+    }
+    void setMidiSources(const std::vector<int32_t>& sources) {
+        midiSources_ = sources;
+        setMidiFromTrackId(sources.empty() ? -1 : sources.front());
+    }
+    void copyMidiSourcesFrom(const Track& from) { midiSources_ = from.midiSources_; }
 
-    // MIDI input filter (specs/086): which hardware source (kMidiAllInputs = every input, the
-    // computer keyboard / Remote / UI included) and channel (0 = all, 1-16) reach this track
-    // when it is armed. Read by the audio thread.
-    static constexpr int32_t kMidiAllInputs = -2;
-    int32_t midiInputSource() const { return midiInputSource_.load(std::memory_order_relaxed); }
-    int32_t midiInputChannel() const { return midiInputChannel_.load(std::memory_order_relaxed); }
-    void setMidiInput(int32_t source, int32_t channel) {
-        midiInputSource_.store(source, std::memory_order_relaxed);
-        midiInputChannel_.store(channel, std::memory_order_relaxed);
+    // MIDI input filter (specs/086, specs/115): every input on a set of channels, or a list of
+    // ports each with its own channels (MidiInputFilter). Read by the audio thread; a change bumps
+    // midiInputGen, and the render then ends the held notes whose input no longer passes.
+    static constexpr int32_t kMidiAllInputs = MidiInputFilter::kAllInputs;
+    MidiInputFilter midiInput() const { return midiIn_.load(); }
+    void setMidiInput(const MidiInputFilter& f) {
+        midiIn_.store(f);
+        // Unique across every version of every track: a clone (an edit, undo) never reuses the
+        // number its LiveHeld last checked against.
+        static std::atomic<uint32_t> next{0};
+        midiInGen_.store(next.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_release);
     }
+    void setMidiInput(int32_t source, int32_t channel) { setMidiInput(MidiInputFilter::legacy(source, channel)); }
+    uint32_t midiInputGen() const { return midiInGen_.load(std::memory_order_acquire); }
+    // A clone for an edit takes the same filter and the same generation: nothing changed, so the
+    // render has no held notes to re-check (and the edit pays no counter).
+    void copyMidiInputFrom(const Track& t) {
+        midiIn_.store(t.midiIn_.load());
+        midiInGen_.store(t.midiInGen_.load(std::memory_order_relaxed), std::memory_order_release);
+        midiInputAll = t.midiInputAll;
+        midiInputAllChannels = t.midiInputAllChannels;
+        if (!t.midiInputRoutes.empty()) midiInputRoutes = t.midiInputRoutes;
+    }
+    // specs/086's view of it: the first listed source (kMidiAllInputs, or −1 = none connected) and its channel.
+    int32_t midiInputSource() const { return midiInput().legacySource(); }
+    int32_t midiInputChannel() const { return midiInput().legacyChannel(); }
     // An event from `source` (-1: not hardware) on `channel` (0-15) passes the filter.
-    bool acceptsMidiFrom(int32_t source, int32_t channel) const {
-        const int32_t s = midiInputSource(), c = midiInputChannel();
-        return (s == kMidiAllInputs || (source >= 0 && s == source)) && (c == 0 || source < 0 || c == channel + 1);
-    }
+    bool acceptsMidiFrom(int32_t source, int32_t channel) const { return midiIn_.accepts(source, channel); }
+
+    // The saved input list by port uid (specs/115), which the engine resolves to source indices
+    // whenever MIDI ports come and go. Empty with all = true: every input. Message thread.
+    struct InputRoute {
+        std::string uid;
+        std::string name; // as it was when picked: shown while the port is missing (FR-006)
+        uint16_t channels = MidiInputFilter::kAllChannels;
+    };
+    bool midiInputAll = true;
+    uint16_t midiInputAllChannels = MidiInputFilter::kAllChannels;
+    std::vector<InputRoute> midiInputRoutes;
     // Track-level MIDI playback offset in milliseconds (negative = notes play earlier). Applied by
     // the scheduler to arrangement clip notes only; the stored note positions never move. Atomic:
     // written on the message thread, read on the audio thread.
@@ -545,7 +723,8 @@ class Track {
                             // and clip edits; group tracks only, never read by the audio thread
 
     // Stable across snapshots (voice/DSP state must survive structural edits).
-    std::shared_ptr<Instrument> instrument;               // instrument tracks
+    std::shared_ptr<Instrument> instrument; // instrument tracks
+    uint64_t midiPipelineRevision = 0;      // immutable published chain order/identity, compared by the MIDI prepass
     std::vector<std::shared_ptr<MidiDevice>> midiEffects; // MIDI FX chain, before the instrument
     std::vector<std::shared_ptr<Device>> devices;         // insert effect chain (M3)
 
@@ -560,6 +739,8 @@ class Track {
     // (un)freeze structural edit, so the audio thread reads it lock-free like `instrument`.
     std::shared_ptr<const std::vector<float>> frozenBuf;
     double frozenSpb = 0.0;
+    int32_t frozenRoutingLatency = -1; // baked cumulative samples; -1 = legacy blob
+    double frozenLatencyRate = 0.0;
     struct FrozenTiming {
         std::shared_ptr<const class TempoMap> map;
         double sampleRate = 0.0;
@@ -574,6 +755,8 @@ class Track {
   private:
     int32_t id_;
     TrackType type_;
+    inline static std::atomic<uint64_t> nextRoutingIdentity_{1};
+    uint64_t routingIdentity_ = nextRoutingIdentity_.fetch_add(1, std::memory_order_relaxed);
     std::atomic<float> volume_{1.0f};
     std::atomic<float> pan_{0.0f}; // -1 (L) .. +1 (R)
     std::atomic<bool> mute_{false};
@@ -591,22 +774,18 @@ class Track {
     std::atomic<float> send_[kMaxReturns] = {};                         // per-return send levels (0 default)
     int32_t returnIndex_ = -1;                                          // >=0 for return tracks
     int32_t groupId_ = -1;                                              // parent Group track id, or -1 (top-level)
-    std::atomic<int32_t> recordInputSource_{0};                         // 0 hardware, -1 master, >0 source track id
-    std::atomic<int32_t> inputFirst_{0};                                // hardware input (#340, specs/086)
+    int32_t mainOutput_ = kMainLegacy;
+    std::atomic<int32_t> recordInputSource_{0}; // 0 hardware, -1 master, >0 source track id
+    std::atomic<int32_t> inputFirst_{0};        // hardware input (#340, specs/086)
     std::atomic<int32_t> inputWidth_{2};
     std::atomic<bool> monitor_{false};      // live input monitoring (audio tracks)
     std::atomic<double> midiOffsetMs_{0.0}; // track MIDI playback offset (ms)
     static_assert(
         std::atomic<double>::is_always_lock_free, "the audio thread reads midiOffsetMs_: it must not take a lock");
-    std::atomic<int32_t> midiFromTrackId_{-1};             // -1 off, >0 forward MIDI to this track id
-    std::atomic<int32_t> midiInputSource_{kMidiAllInputs}; // MIDI input filter (specs/086)
-  public:
-    // The uid of the MIDI input the filter names ("" = All inputs); message thread only. The
-    // source index above is re-resolved from it whenever the MIDI inputs re-open.
-    std::string midiInputUid;
-
-  private:
-    std::atomic<int32_t> midiInputChannel_{0};
+    std::atomic<int32_t> midiFromTrackId_{-1}; // -1 off, >0 forward MIDI to this track id
+    std::vector<int32_t> midiSources_;
+    AtomicMidiInputFilter midiIn_; // MIDI input filter (specs/086, specs/115)
+    std::atomic<uint32_t> midiInGen_{0};
     std::atomic<bool> frozen_{false}; // M7: play frozenBuf instead of the live chain
 };
 

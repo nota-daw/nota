@@ -156,7 +156,7 @@ void Lens::process(float* buf, int32_t frames) {
     const float* key = scBuf_ && scFrames_ > 0 ? scBuf_ : nullptr;
     const int32_t keyN = scFrames_;
     scBuf_ = nullptr;
-    const bool keyed = scTrackId_.load(std::memory_order_relaxed) >= 0;
+    const bool keyed = renderedSidechainSource() >= 0;
     const bool sync = get(Sync) >= 0.5f;
     // A key routed from now: no earlier key in its ring. Sync turned on: a fresh bin.
     if (keyed && !keyedPrev_) {
@@ -320,7 +320,7 @@ std::string Lens::deviceText(int32_t id) const {
         static const char* spans[7] = {"1/4 beat", "1/2 beat", "1 beat", "2 beats", "1 bar", "2 bars", "4 bars"};
         std::snprintf(b, sizeof b, " · sync %s (%s, %s) · key %s%s, %+.1f dB, %s", get(Sync) >= 0.5f ? "on" : "off",
             spans[step(get(Span), 7)], sync_[S_Mode] > 0.5f ? "on the beat grid" : "free",
-            scTrackId_.load(std::memory_order_relaxed) >= 0 ? (keyLive() ? "arriving" : "routed, silent") : "none",
+            renderedSidechainSource() >= 0 ? (keyLive() ? "arriving" : "routed, silent") : "none",
             get(KeyShow) >= 0.5f ? "" : " (hidden)", keyGainDb(get(KeyGain)),
             get(Layout) >= 0.5f ? "stacked" : "overlay");
         return s + b;

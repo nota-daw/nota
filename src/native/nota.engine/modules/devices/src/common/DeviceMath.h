@@ -182,6 +182,8 @@ using nota::dsp::ParamLaneSteps;
 using nota::dsp::ParamMapping;
 using nota::dsp::paramNormalize;
 using nota::dsp::PlanarAudioSpan;
+using nota::dsp::RoutingInputActivity;
+using nota::dsp::RoutingOutputScope;
 using nota::dsp::sliceCtlPoints;
 using nota::dsp::SnapshotHistory;
 using nota::dsp::StereoScratchArena;

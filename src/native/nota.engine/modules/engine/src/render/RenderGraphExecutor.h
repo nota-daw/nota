@@ -99,6 +99,28 @@ class RenderGraphExecutor {
     static void mixGraph(EngineRuntime& eng, Graph* g, float* out, int32_t frames, double blockStart,
         double elapsedStart, bool playing, double spb);
 
+    // Shared segment publication for the default and explicit-main DAGs. Keep
+    // previous-block taps, internal capture and pan-law progress in one place.
+    static void finalizeRoutingSegment(
+        EngineRuntime& eng, float* out, int32_t frames, int32_t recordSource, float panLawStep);
+
+    struct ParallelSegment {
+        bool offline;
+        int32_t frames;
+        double sampleRate, roomNs;
+        int helpers;
+    };
+    static ParallelSegment beginParallelSegment(
+        EngineRuntime& eng, int32_t frames, double sampleRate, int jobs, bool offline);
+    // Jobs are listed in RenderScratch::parIdx and each LeafWork holds its own timing.
+    static void endParallelSegment(EngineRuntime& eng, const ParallelSegment& segment, int64_t phaseNs, int jobs);
+    static void beginHybridSegment(
+        EngineRuntime& eng, Graph* g, int32_t frames, double blockStart, double spb, double sampleRate, bool playing);
+    static void prepareHybridLeaves(EngineRuntime& eng, Graph* g, int32_t frames, double blockStart,
+        int32_t captureTrack, int32_t recordSource, bool buffersReady);
+
+    static bool hasLiveDevices(const Track& track);
+    static bool canSleepTail(const Track& track, int64_t quiet, int64_t threshold);
     static void processDeviceChain(EngineRuntime& eng, Graph* g, Track& t, float* buf, int32_t wid, int32_t frames,
         double blockStart, double spb, bool playing, const TransportInfo& ti, bool frozenActive,
         dsp::PlanarStereoBuffer* overridePlanar = nullptr);
@@ -107,7 +129,7 @@ class RenderGraphExecutor {
     struct MixContext;
 
     static uint32_t collectChainSidechainNeeds(
-        const EngineRuntime& eng, const Track& t, bool includeInstrument, bool includeDevices);
+        const EngineRuntime& eng, const Graph& g, const Track& t, bool includeInstrument, bool includeDevices);
     static void runLeafDeviceList(EngineRuntime& eng, Graph* g, Track& t, float* buf, int32_t wid, int32_t frames,
         double blockStart, double spb, bool playing, const TransportInfo& ti,
         dsp::PlanarStereoBuffer* overridePlanar = nullptr);

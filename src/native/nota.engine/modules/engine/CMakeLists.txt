@@ -22,6 +22,7 @@ set(NOTA_ENGINE_PUBLIC_HEADERS
     include/nota/engine/Preview.h
     include/nota/engine/AudioIo.h
     include/nota/engine/MidiIo.h
+    include/nota/engine/MidiRouting.h
     include/nota/engine/History.h
     include/nota/engine/Diagnostics.h
     include/nota/engine/NotaEngine.h
@@ -46,6 +47,7 @@ set(NOTA_ENGINE_SOURCES
     src/render/RenderBlockLoop.cpp
     src/render/RenderGraphExecutor.cpp
     src/render/RenderGraphWaves.cpp
+    src/render/RenderMainAudio.cpp
     src/render/RenderLiveMidi.cpp
     src/render/RenderMidiAndSynth.cpp
     src/render/RenderRoutingPlan.cpp
@@ -99,6 +101,9 @@ set(NOTA_ENGINE_SOURCES
     src/io/AudioSessionManager.cpp
     src/io/Audition.cpp
     src/io/MidiSurface.cpp
+    src/io/MidiOutService.cpp
+
+    src/routing/EngineRouting.cpp
 
     src/api/EngineCoreApi.cpp
     src/api/TrackAndClipApi.cpp
@@ -110,6 +115,7 @@ set(NOTA_ENGINE_SOURCES
     src/api/RackChainDeviceApi.cpp
     src/api/RackChainMidiAndIoApi.cpp
     src/api/SessionAndIoApi.cpp
+    src/api/MidiRoutingApi.cpp
 )
 
 nota_add_shared_module(nota_engine_core

@@ -189,7 +189,7 @@ bool Eq::analyse() const {
         ana_[1].reset();
     }
 
-    if (keyLive_.load(std::memory_order_relaxed) > 0.5f || scTrackId_.load(std::memory_order_relaxed) >= 0) {
+    if (keyLive_.load(std::memory_order_relaxed) > 0.5f || renderedSidechainSource() >= 0) {
         ana_[2].analyse(ring_[2].data(), ringMask_, w, dt, false);
         scValid_ = ana_[2].valid();
     } else {

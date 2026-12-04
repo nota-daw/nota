@@ -10,6 +10,7 @@
 #include "nota/devices/racks/RackCore.h" // IWYU pragma: keep
 
 #include <algorithm>
+#include <bit>
 #include <vector>
 #include <utility>
 #include <memory>
@@ -26,6 +27,7 @@ int32_t RenderRoutingPlan::findTrackIndex(int32_t trackId) const noexcept {
 }
 
 Track* RenderRoutingPlan::findTrack(const Graph& graph, int32_t trackId) const noexcept {
+    if (graph.masterTrack && graph.masterTrack->id() == trackId) return graph.masterTrack.get();
     const int32_t idx = findTrackIndex(trackId);
     if (idx < 0 || static_cast<size_t>(idx) >= graph.tracks.size()) return nullptr;
     return graph.tracks[static_cast<size_t>(idx)].get();
@@ -204,7 +206,8 @@ RenderRoutingPlan::CompiledParamEndpoint RenderRoutingPlan::compileCvTargetParam
     return ep;
 }
 
-std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(const Graph& graph) {
+std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(
+    const Graph& graph, const RenderRoutingPlan* previous, size_t maxFrames) {
     auto plan = std::make_shared<RenderRoutingPlan>();
     const size_t n = graph.tracks.size();
     plan->trackCount_ = static_cast<int32_t>(n);
@@ -330,9 +333,9 @@ std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(const Graph& g
         }
     }
 
-    // 5. Compile all CV links across tracks into one dense active list.
-    for (size_t i = 0; i < n; ++i) {
-        Track* owner = graph.tracks[i].get();
+    // 5. Compile ordinary and Master-owned CV into one dense active list.
+    for (const auto& ownerPtr : graph.allTracks()) {
+        Track* owner = ownerPtr.get();
         if (!owner || owner->cvLinks.empty()) continue;
         for (size_t li = 0; li < owner->cvLinks.size(); ++li) {
             const CvLink& link = owner->cvLinks[li];
@@ -362,10 +365,28 @@ std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(const Graph& g
             entry.targetTrack = tgt;
             if (tgt) entry.destParam = compileCvTargetParam(*tgt, link);
 
+            if (tgt && tgt == graph.masterTrack.get()) {
+                entry.masterWrite = static_cast<int32_t>(plan->masterCvLinks_.size());
+                plan->masterCvLinks_.push_back(plan->cvLinks_.size());
+            }
             plan->cvLinks_.push_back(std::move(entry));
         }
     }
 
+    const size_t writes = plan->masterCvLinks_.size();
+    const size_t keys = std::popcount(graph.sidechainSlots.masterPre) + std::popcount(graph.sidechainSlots.masterPost);
+    const size_t midiKeys = std::popcount(graph.sidechainSlots.masterMidi);
+    if (writes || keys || midiKeys) {
+        const auto* old = previous ? previous->masterTimeline() : nullptr;
+        if (old && old->segments.size() >= maxFrames && old->cv.size() >= maxFrames * writes &&
+            old->audioKeys.size() >= maxFrames * keys * 2 && old->midi.size() >= maxFrames * midiKeys &&
+            old->midiEvents.size() >= MasterTimeline::eventCapacity(maxFrames, midiKeys)) {
+            plan->masterTimeline_ = previous->masterTimeline_;
+        } else {
+            plan->masterTimeline_ = std::make_shared<MasterTimeline>();
+            plan->masterTimeline_->prepare(maxFrames, writes, keys, midiKeys);
+        }
+    }
     return plan;
 }
 

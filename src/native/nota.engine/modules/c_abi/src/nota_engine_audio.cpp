@@ -492,7 +492,7 @@ int32_t nota_midi_poll_control_events(NotaEngine* e, int32_t* out, int32_t max) 
 // ---- MIDI control surfaces (specs/051) -------------------------------------
 
 uint32_t nota_midi_ports_generation(void) {
-    return nota::io::midi::midiPortsGeneration();
+    return nota::io::midi::midiPortsGeneration() + nota::Engine::MidiRouting::testPortsGeneration();
 }
 
 int32_t nota_midi_port_count(NotaEngine* e) {
@@ -519,6 +519,11 @@ const char* nota_midi_port_name(const NotaEngine* e, int32_t i) {
 const char* nota_midi_port_output_uid(const NotaEngine* e, int32_t i) {
     const auto* p = midiPortRow(e, i);
     return p ? p->outputUid.c_str() : nullptr;
+}
+
+int32_t nota_midi_port_over_limit(const NotaEngine* e, int32_t i) {
+    const auto* p = midiPortRow(e, i);
+    return p && p->overLimit ? 1 : 0;
 }
 
 NotaResult nota_midi_set_claims(NotaEngine* e, const NotaMidiClaim* claims, int32_t count) {
@@ -574,7 +579,7 @@ int32_t nota_midi_surface_selftest(void) {
 }
 
 int32_t nota_midi_test_port_add(NotaEngine* e, const char* name) {
-    return (e && name) ? nota::c_abi::eng(e).midi().addTestPort(name) : -1;
+    return (e && name) ? nota::c_abi::eng(e).midiRouting().addTestPort(name) : -1;
 }
 
 NotaResult nota_midi_test_inject(NotaEngine* e, int32_t source, const uint8_t* bytes, int32_t len) {

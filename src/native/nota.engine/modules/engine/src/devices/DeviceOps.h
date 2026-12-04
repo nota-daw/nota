@@ -212,7 +212,7 @@ class DeviceOps {
     bool deviceClipboardSidechain() const;
     void resolveLoadedPluginLanes(); // plug-in-param lanes made while their plug-in loaded (specs/113)
     void giveUpVanishedPluginLoads(const Graph& before, const Graph& after);
-    static int32_t trackLatency(const Track& t);
+    int32_t trackLatency(const Track& t) const;
     std::shared_ptr<Instrument> cloneInstrument(const Track& src) const; // duplicateTrack helper
     std::shared_ptr<Instrument> cloneInstrumentFrom(const Instrument& src) const;
     std::shared_ptr<Device> cloneDevice(const Device& src) const;
@@ -236,7 +236,6 @@ class DeviceOps {
     void compactNoteStates(bool force = false);
 
   private:
-    template <typename Fn> void forEachRouteKey(Fn&& fn, bool meters = true) const;
     std::shared_ptr<Instrument> cloneInstrumentBody(const Instrument& src) const;
     bool presetSurfaceValues(int32_t trackId, int32_t surface, int32_t index, std::vector<float>& out) const;
 

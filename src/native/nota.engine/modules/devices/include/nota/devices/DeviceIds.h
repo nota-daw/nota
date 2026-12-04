@@ -63,6 +63,7 @@ enum class InstrumentKind : int32_t {
     Keys = 16,
     Mosaic = 17,
     Twin = 18,
+    ExternalMidi = 19, // plays a hardware synth over MIDI out (specs/115); never in a rack chain
 };
 
 enum class MidiEffectKind : int32_t {

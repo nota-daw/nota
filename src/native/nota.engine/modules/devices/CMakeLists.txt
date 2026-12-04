@@ -4,6 +4,7 @@
 set(NOTA_DEVICES_PUBLIC_HEADERS
     include/nota/devices/Export.h
     include/nota/devices/DeviceIds.h
+    include/nota/devices/ExternalMidi.h
     include/nota/devices/Register.h
     include/nota/devices/racks/RackCore.h
     include/nota/devices/racks/RackDevice.h
@@ -57,6 +58,7 @@ set(NOTA_DEVICES_SOURCES
     src/instruments/bass/BassSynth.cpp
     src/instruments/consort/Consort.cpp
     src/instruments/consort/ConsortDsp.cpp
+    src/instruments/external_midi/ExternalMidi.cpp
     src/instruments/flux/FluxSynth.cpp
     src/instruments/grain/GrainSynth.cpp
     src/instruments/keys/Keys.cpp

@@ -3008,17 +3008,18 @@ public sealed partial class ArrangementView : UserControl
         MenuItem? midiFrom = null;
         if (vm is { IsInstrument: true })
         {
-            int curSrc = _engine.GetTrackMidiSource(trackId);
-            string curName = curSrc > 0 ? Loc.T("common.removed_track") : Loc.T("common.none");
+            var currentSources = _engine.GetTrackMidiSources(trackId);
+            int curSrc = currentSources.Length > 1 ? MidiInputPick.KeepInternalSources : currentSources.FirstOrDefault(-1);
             var others = _tracks.Where(v => v.Id != trackId && v.IsInstrument).ToList();
-            foreach (var v in others) if (v.Id == curSrc) curName = v.Name.Length > 0 ? v.Name : Loc.F("common.track_n", v.Id);
+            string curName = MidiInputPick.InternalSourcesLabel(_engine, trackId, others.Select(v => (v.Id, v.Name)));
             midiFrom = MenuKit.ValueItem(Loc.T("arrangement.midi_from"), GlyphKind.Note, curName);
             MenuItem Src(string label, int src)
             {
                 var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = curSrc == src };
-                mi.Click += (_, _) => _engine.SetTrackMidiSource(trackId, src);
+                mi.Click += (_, _) => { if (src != MidiInputPick.KeepInternalSources) _engine.SetTrackMidiSource(trackId, src); };
                 return mi;
             }
+            if (currentSources.Length > 1) { midiFrom.Items.Add(Src(curName, MidiInputPick.KeepInternalSources)); midiFrom.Items.Add(new Separator()); }
             midiFrom.Items.Add(Src(Loc.T("common.none"), -1));
             if (others.Count > 0) midiFrom.Items.Add(new Separator());
             foreach (var v in others)

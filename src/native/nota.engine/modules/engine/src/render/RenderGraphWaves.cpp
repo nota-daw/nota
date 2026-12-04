@@ -37,7 +37,7 @@ void RenderGraphExecutor::writeLeafTaps(MixContext& ctx, size_t leafIndex, const
     EngineRuntime& eng = ctx.eng;
     LeafWork& w = eng.rs_->leafWork[leafIndex];
     Track& t = *w.t;
-    const int32_t preSlot = eng.routeSlotForTrack(t.id());
+    const int32_t preSlot = eng.renderRouteSlotForTrack(t.id());
     if (preSlot >= 0 && !w.drySilent)
         simd_audio::addStereoScaled(
             eng.routeBusPreNext_[static_cast<size_t>(preSlot)].data(), pre, 1.0f, 1.0f, ctx.frames);
@@ -421,7 +421,7 @@ void RenderGraphExecutor::reduceLeavesAndMeterInputs(MixContext& ctx, const int3
         const float* in = eng.scratch_.data();
         if (src > 0 && src != t.id()) {
             const int32_t slot = ctx.plan ? ctx.cachedRouteSlot(static_cast<size_t>(ctx.plan->findTrackIndex(src)), src)
-                                          : eng.routeSlotForTrack(src);
+                                          : eng.renderRouteSlotForTrack(src);
             if (slot >= 0) in = eng.routeBus_[static_cast<size_t>(slot)].data();
             else
                 std::fill_n(eng.scratch_.data(), ctx.frames * 2, 0.0f);
@@ -452,12 +452,12 @@ int32_t RenderGraphExecutor::assignBusWaves(const MixContext& ctx, BusWorkT* ite
         items[static_cast<size_t>(i)].level = 0;
         const int32_t tid = items[static_cast<size_t>(i)].track->id();
         for (int32_t s = 0; s < ctx.nRoutes; ++s)
-            if (ctx.eng.routeSlotTrackId_[s].load(std::memory_order_relaxed) == tid) slotOwner[s] = i;
+            if (ctx.eng.renderSidechainSlots_.keys[s].track == tid) slotOwner[s] = i;
     }
     if (ctx.nRoutes > 0) {
         for (int32_t i = 0; i < count; ++i) {
             auto& bw = items[static_cast<size_t>(i)];
-            bw.keyNeeds = collectChainSidechainNeeds(ctx.eng, *bw.track, false, true);
+            bw.keyNeeds = collectChainSidechainNeeds(ctx.eng, *ctx.g, *bw.track, false, true);
         }
         for (int32_t pass = 0; pass < count; ++pass) {
             bool changed = false;
@@ -561,7 +561,7 @@ void RenderGraphExecutor::runGroupWaves(MixContext& ctx) {
                                             : eng.scratch_.data();
 
                 // Write pre-FX tap from untouched children sum in groupBus_[gi].
-                const int32_t preSlot = eng.routeSlotForTrack(t.id());
+                const int32_t preSlot = eng.renderRouteSlotForTrack(t.id());
                 if (preSlot >= 0 && !bw.mute)
                     simd_audio::addStereoScaled(eng.routeBusPreNext_[static_cast<size_t>(preSlot)].data(),
                         eng.groupBus_[static_cast<size_t>(gi)].data(), 1.0f, 1.0f, ctx.frames);
@@ -590,7 +590,7 @@ void RenderGraphExecutor::runGroupWaves(MixContext& ctx) {
                 const int pslot = bw.parentGroupSlot;
                 float* dest = pslot >= 0 ? eng.groupBus_[static_cast<size_t>(pslot)].data() : ctx.out;
                 const int32_t routeSlot = ctx.plan ? ctx.cachedRouteSlot(static_cast<size_t>(bw.trackIndex), t.id())
-                                                   : eng.routeSlotForTrack(t.id());
+                                                   : eng.renderRouteSlotForTrack(t.id());
                 float* route =
                     routeSlot >= 0 && !cueFeedOnly ? eng.routeBusNext_[static_cast<size_t>(routeSlot)].data() : nullptr;
                 const bool tapRec = (ctx.recSrc > 0 && t.id() == ctx.recSrc) && !cueFeedOnly;
@@ -696,7 +696,7 @@ void RenderGraphExecutor::runReturnWaves(MixContext& ctx) {
             float* buf = bw.parallelRan ? (eng.rs_->returnScratch.data() + static_cast<size_t>(bus) * stride)
                                         : eng.scratch_.data();
 
-            const int32_t preSlot = eng.routeSlotForTrack(t.id());
+            const int32_t preSlot = eng.renderRouteSlotForTrack(t.id());
             if (preSlot >= 0 && !t.mute())
                 simd_audio::addStereoScaled(eng.routeBusPreNext_[static_cast<size_t>(preSlot)].data(),
                     eng.returnBus_[static_cast<size_t>(bus)].data(), 1.0f, 1.0f, ctx.frames);
@@ -721,7 +721,7 @@ void RenderGraphExecutor::runReturnWaves(MixContext& ctx) {
             const float vol = t.volume();
             const float pan = std::clamp(t.pan(), -1.0f, 1.0f);
             const render_detail::PanStage ps(pan, vol, eng.panLawTo_, eng.panLawFrom_, eng.panLawPos_, ctx.panLawStep);
-            const int32_t routeSlot = eng.routeSlotForTrack(t.id());
+            const int32_t routeSlot = eng.renderRouteSlotForTrack(t.id());
             float* route = routeSlot >= 0 ? eng.routeBusNext_[static_cast<size_t>(routeSlot)].data() : nullptr;
             const bool tapRec = (ctx.recSrc > 0 && t.id() == ctx.recSrc);
             BusAccumResult acc;
@@ -759,23 +759,7 @@ void RenderGraphExecutor::runReturnWaves(MixContext& ctx) {
 }
 
 void RenderGraphExecutor::finalizeMixBlock(MixContext& ctx) {
-    EngineRuntime& eng = ctx.eng;
-    if (ctx.recSrc == -1) {
-        int64_t recDropped = 0;
-        for (int32_t i = 0; i < ctx.frames; ++i)
-            if (!eng.internalQueue_.push(InputFrame{ctx.out[i * 2], ctx.out[i * 2 + 1]})) ++recDropped;
-        if (recDropped) eng.inputDroppedFrames_.fetch_add(recDropped, std::memory_order_relaxed);
-    }
-
-    eng.publishTrackTapRings(ctx.frames);
-    for (int s = 0, n = eng.routeSlotCount_.load(std::memory_order_acquire); s < n; ++s)
-        if (eng.routeSlotTrackId_[static_cast<size_t>(s)].load(std::memory_order_relaxed) >= 0) {
-            eng.routeBus_[static_cast<size_t>(s)].swap(eng.routeBusNext_[static_cast<size_t>(s)]);
-            eng.routeBusPre_[static_cast<size_t>(s)].swap(eng.routeBusPreNext_[static_cast<size_t>(s)]);
-        }
-
-    if (eng.panLawPos_ < 1.0f)
-        eng.panLawPos_ = std::min(1.0f, eng.panLawPos_ + ctx.panLawStep * static_cast<float>(ctx.frames));
+    finalizeRoutingSegment(ctx.eng, ctx.out, ctx.frames, ctx.recSrc, ctx.panLawStep);
 }
 
 } // namespace nota::detail

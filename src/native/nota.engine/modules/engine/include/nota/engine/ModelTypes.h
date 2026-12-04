@@ -169,6 +169,39 @@ struct MidiPortRow {
     std::string uid;
     std::string name;
     std::string outputUid;
+    bool overLimit = false; // connected past the source limit: listed, never opened (#1011)
 };
+
+// A MIDI output the system lists now (specs/115), or a test port's output.
+struct MidiOutputRow {
+    std::string uid;
+    std::string name;
+};
+
+// A project MIDI output role (specs/115 US4): a name External MIDI tracks follow to an output.
+struct MidiOutputRoleSpec {
+    std::string id;
+    std::string name;
+    std::string outputUid;
+    std::string outputName;
+};
+
+// One input of an explicit track input list (specs/115): a port by uid, on a channel mask.
+struct MidiInputRouteSpec {
+    std::string uid;
+    std::string name; // as it was when picked: shown while the port is missing
+    uint16_t channels = 0xFFFF;
+};
+
+// A complete checked CV edit (nota_routing_set_cv). Chain -1 is track-level.
+struct CvRouteSpec {
+    int32_t source_kind = 0, source_mod = 0, source_device = 0, source_chain = -1, source_slot = 0, source_param = 0;
+    int32_t target_kind = 0, target_track = 0, target_device = 0, target_chain = -1, target_slot = 0, target_param = 0;
+    float depth = 0.0f;
+    int32_t mode = 0;
+};
+
+// Track main output edit result (nota_track_set_main_output).
+enum class MainOutputResult : int32_t { Ok, InvalidSource, InvalidDestination, IncompatibleDestination, Cycle };
 
 } // namespace nota::engine

@@ -57,22 +57,74 @@ inline constexpr int32_t kTrackTapRingFrames = 2 * kMaxBlock;
 inline constexpr int32_t kMaxSegAnchors = 32;
 inline constexpr int kMaxKeyLevels = kSidechainRoutes;
 
+// One per MIDI take lane (specs/086): every armed instrument track records its own notes.
+// pending*: live-input note-ons awaiting their note-off. routedNotes: polyphonic pairing of
+// routed-in MIDI ("MIDI In"), apart from the live input so the two don't clobber each other.
 struct RtMidiLane {
     int32_t trackId = -1;
     bool pendingActive[128] = {};
     double pendingStart[128] = {};
     float pendingVel[128] = {};
-    int8_t pendingSource[128] = {};
-    int8_t pendingChannel[128] = {};
-    bool recRoutedActive[128] = {};
-    double recRoutedStart[128] = {};
-    float recRoutedVel[128] = {};
-
+    // The inputs holding each pending note, as monitoring keeps them (Track::LiveHeld): two
+    // inputs on one key record one note, from the first press to the last input letting go.
+    static constexpr int kOwners = 4;
+    int8_t ownerSrc[128][kOwners] = {}, ownerCh[128][kOwners] = {};
+    uint8_t ownerN[128] = {};
+    MidiInputFilter ownersFilter{}; // the lane filter the owners were last checked against
+    uint32_t sourceLayoutGen = 0;   // the MIDI input index layout the owners were recorded under
+    MidiNoteBook routedNotes;
+    bool routedInput = false, routedLive = false;
+    double routedEnd = 0;
+    // A live note its inputs let go while a routed-in note on the same pitch still sounds: the
+    // merged voice monitoring plays goes on, so the recorded note waits for that routed note to
+    // end too (specs/115 FR-004: recorded equals monitored).
+    std::array<uint64_t, 2> localWaits{};
+    // Which of the lane's inputs hold each pedal, as Track::LiveHeld keeps them for monitoring:
+    // a pedal let go on one input while another holds it isn't recorded as going up.
+    Track::LiveHeld::PedalOwners pedalOwners{};
+    bool routedHolds(int p) const {
+        for (int i = 0; i < routedNotes.size(); ++i)
+            if (routedNotes.at(i).pitch == p) return true;
+        return false;
+    }
+    // The other order: a routed note let go while the player's own key on that pitch is still
+    // down. Monitoring holds the merged voice until the last owner lets go, so the routed
+    // recording ends with that key (closeRecordedNote), not at its own release.
+    static constexpr int kRoutedWaiting = 64;
+    std::array<MidiNoteBook::Note, kRoutedWaiting> routedWaiting{};
+    int routedWaitingN = 0;
+    bool localHolds(int p) const {
+        return pendingActive[p] && !((localWaits[static_cast<size_t>(p >> 6)] >> (p & 63)) & 1u);
+    }
+    int ownerOf(int p, int source, int channel) const {
+        for (int o = 0; o < ownerN[p]; ++o)
+            if (ownerSrc[p][o] == source && ownerCh[p][o] == channel) return o;
+        return -1;
+    }
+    void addOwner(int p, int source, int channel) {
+        if (ownerOf(p, source, channel) >= 0) return;
+        if (ownerN[p] == kOwners) dropOwner(p, 0); // the oldest makes room
+        ownerSrc[p][ownerN[p]] = static_cast<int8_t>(source);
+        ownerCh[p][ownerN[p]] = static_cast<int8_t>(channel);
+        ++ownerN[p];
+    }
+    void dropOwner(int p, int o) {
+        for (int m = o + 1; m < ownerN[p]; ++m) {
+            ownerSrc[p][m - 1] = ownerSrc[p][m];
+            ownerCh[p][m - 1] = ownerCh[p][m];
+        }
+        --ownerN[p];
+    }
     void clear() noexcept {
         for (int i = 0; i < 128; ++i) {
             pendingActive[i] = false;
-            recRoutedActive[i] = false;
+            ownerN[i] = 0;
         }
+        routedNotes.clear();
+        routedWaitingN = 0;
+        routedLive = false;
+        localWaits = {};
+        pedalOwners = {};
     }
 };
 
@@ -156,11 +208,15 @@ struct RenderScratch {
     std::vector<std::vector<nota::dsp::MidiEv>> blockMidi;
     std::vector<int> blockMidiN;
     std::vector<nota::dsp::MidiKeyNotes> blockMidiStart;
+    std::vector<uint64_t> blockMidiStartSerial; // the LiveHeld::midiKeySerial each start copies; 0 = empty
     std::vector<std::vector<ExprEv>> blockExpr;
     std::vector<int> blockExprN;
     std::vector<int> parIdx;
+    std::vector<uint8_t> mainSolo, mainOwnSolo, mainDone, mainCapture;
+    std::vector<size_t> mainPending, mainReady, mainDispatch;
+    // Pre-resolved route slot per track index, rebuilt only when the immutable routing Graph changes.
     const Graph* cachedRouteGraph = nullptr;
-    uint64_t cachedRoutingEpoch = 0;
+    uint64_t cachedRoutingRevision = 0;
     std::vector<int32_t> trackRouteSlot;
 };
 

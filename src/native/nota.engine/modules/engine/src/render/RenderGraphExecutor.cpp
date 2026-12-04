@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -35,28 +36,42 @@ namespace nota::detail {
 using namespace render_detail;
 
 uint32_t RenderGraphExecutor::collectChainSidechainNeeds(
-    const EngineRuntime& eng, const Track& t, bool includeInstrument, bool includeDevices) {
+    const EngineRuntime& eng, const Graph& g, const Track& t, bool includeInstrument, bool includeDevices) {
     uint32_t mask = 0;
     auto add = [&](int32_t src, uint64_t part) {
         if (src < 0) return;
-        const int32_t s = eng.routeSlotFor(src, part);
+        const int32_t s = eng.renderRouteSlotFor(src, part);
         if (s >= 0 && s < kMaxRoutes) mask |= (uint32_t{1} << s);
     };
     auto walkRackChildren = [&](const RackCore& r) {
         if (!r.hasSidechainChild()) return;
         r.forEachChildDevice([&](Device& c) {
-            if (!c.bypassed() && !c.asRack()) add(c.sidechainSourceTrackId(), c.sidechainPart());
+            if (!c.bypassed() && !c.asRack()) {
+                const auto key = eng.sidechainSettings(g, c);
+                add(key.source, key.part);
+            }
         });
-        r.forEachChildInstrument([&](Instrument& i) { add(i.sidechainSourceTrackId(), i.sidechainPart()); });
+        r.forEachChildInstrument([&](Instrument& i) {
+            {
+                const auto key = eng.sidechainSettings(g, i);
+                add(key.source, key.part);
+            }
+        });
     };
     if (includeInstrument && t.instrument) {
-        add(t.instrument->sidechainSourceTrackId(), t.instrument->sidechainPart());
+        {
+            const auto key = eng.sidechainSettings(g, *t.instrument);
+            add(key.source, key.part);
+        }
         if (const auto* r = t.instrument->asRack()) walkRackChildren(*r);
     }
     if (includeDevices) {
         for (const auto& d : t.devices)
             if (d && !d->bypassed()) {
-                add(d->sidechainSourceTrackId(), d->sidechainPart());
+                {
+                    const auto key = eng.sidechainSettings(g, *d);
+                    add(key.source, key.part);
+                }
                 if (const auto* r = d->asRack()) walkRackChildren(*r);
             }
     }
@@ -66,6 +81,10 @@ uint32_t RenderGraphExecutor::collectChainSidechainNeeds(
 void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track& t, float* buf, int32_t wid,
     int32_t frames, double blockStart, double spb, bool playing, const TransportInfo& ti,
     dsp::PlanarStereoBuffer* overridePlanar) {
+    // The activity probe runs for a moment after a UI request: an ordinary block never touches its
+    // thread-local stamp (perf gate).
+    std::optional<RoutingOutputScope> outputScope;
+    if (eng.keyActivityBlock_) outputScope.emplace(overridePlanar ? 0 : eng.keyActivityBlock_);
     const int32_t nd = static_cast<int32_t>(t.devices.size());
     dsp::PlanarStereoBuffer* planar = nullptr;
     if (overridePlanar && overridePlanar->readyFor(frames)) {
@@ -77,7 +96,11 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
 
     for (int32_t i = 0; i < nd; ++i) {
         auto& d = t.devices[static_cast<size_t>(i)];
-        if (!d || d->bypassed()) continue;
+        if (!d) continue;
+        if (d->bypassed()) {
+            if (eng.keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, buf, frames);
+            continue;
+        }
 
         if (planar && d->prefersPlanar()) {
             int32_t activePlanar = 0;
@@ -93,11 +116,18 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
                 const dsp::PlanarAudioSpan span = planar->span(frames);
                 for (int32_t k = i; k < end; ++k) {
                     auto& dk = t.devices[static_cast<size_t>(k)];
-                    if (!dk || dk->bypassed()) continue;
-                    eng.feedDeviceKey(g, *dk, t.id(), frames);
+                    if (!dk) continue;
+                    if (dk->bypassed()) {
+                        if (eng.keyActivityBlock_)
+                            RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
+                        continue;
+                    }
+                    eng.feedDeviceKey(g, *dk, t.id(), frames, overridePlanar == nullptr);
                     if (spb > 0.0) dk->setTransport(blockStart / spb, spb, playing);
                     dk->setTransportInfo(ti);
                     dk->processPlanar(span, frames);
+                    if (eng.keyActivityBlock_)
+                        RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
                 }
                 planar->interleaveTo(buf, frames);
                 i = end - 1;
@@ -105,10 +135,11 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
             }
         }
 
-        eng.feedDeviceKey(g, *d, t.id(), frames);
+        eng.feedDeviceKey(g, *d, t.id(), frames, overridePlanar == nullptr);
         if (spb > 0.0) d->setTransport(blockStart / spb, spb, playing);
         d->setTransportInfo(ti);
         d->process(buf, frames);
+        if (eng.keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, buf, frames);
     }
 }
 
@@ -121,29 +152,7 @@ bool RenderGraphExecutor::instrumentHasBlockInput(const MixContext& ctx, const T
     if (!midiEffectsIdle(t)) return true;
 
     const auto& held = t.liveHeld;
-    const int32_t srcId = t.midiFromTrackId();
-    if (srcId >= 0) {
-        if (held && held->routedFrom != srcId) return true;
-        if (ctx.plan) {
-            const int32_t j = ctx.plan->resolveMidiSourceIndex(trackPos, srcId);
-            if (j >= 0 && static_cast<size_t>(j) < ctx.g->tracks.size()) {
-                const Track* s = ctx.g->tracks[static_cast<size_t>(j)].get();
-                if (s && s->id() == srcId && s->type() == TrackType::Instrument &&
-                    ((static_cast<size_t>(j) < blockMidiN.size() && blockMidiN[static_cast<size_t>(j)] > 0) ||
-                        (static_cast<size_t>(j) < blockExprN.size() && blockExprN[static_cast<size_t>(j)] > 0)))
-                    return true;
-            }
-        } else {
-            for (size_t j = 0; j < ctx.g->tracks.size(); ++j) {
-                const Track* s = ctx.g->tracks[j].get();
-                if (!s || s->id() != srcId || s->type() != TrackType::Instrument) continue;
-                if ((j < blockMidiN.size() && blockMidiN[j] > 0) || (j < blockExprN.size() && blockExprN[j] > 0))
-                    return true;
-            }
-        }
-    } else if (held && (held->routedFrom >= 0 || (held->routedBits[0] | held->routedBits[1]) != 0)) {
-        return true;
-    }
+    if (t.midiSourceCount() > 0 || (held && held->fanIn.hasSources())) return true;
     if (t.articulationTable && ctx.playing && ctx.arrangementActive && t.instrument &&
         t.instrument->takesArticulations())
         return true;
@@ -158,7 +167,8 @@ bool RenderGraphExecutor::instrumentLeafCanSkip(
             if (!t.instrument->offSettled.load(std::memory_order_relaxed)) return false;
         } else {
             if (!t.instrument->isIdle() || t.instrument->needsIdleRender()) return false;
-            if (t.instrument->acceptsSidechain() && t.instrument->sidechainSourceTrackId() >= 0) return false;
+            if (t.instrument->acceptsSidechain() && ctx.eng.sidechainSettings(*ctx.g, *t.instrument).source >= 0)
+                return false;
         }
     }
     if (chainRest(t) != ChainRest::Settled) return false;
@@ -171,13 +181,14 @@ void RenderGraphExecutor::initGroupsAndBuses(MixContext& ctx) {
     const RenderRoutingPlan* plan = ctx.plan;
     const size_t ntracks = g->tracks.size();
 
-    if (eng.rs_->cachedRouteGraph != g ||
-        eng.rs_->cachedRoutingEpoch != eng.routingEpoch_.load(std::memory_order_acquire)) {
+    // A reclaimed Graph address can be reused; the publication stamp also invalidates
+    // index-to-slot caches when the allocator returns the same pointer for a new graph.
+    if (eng.rs_->cachedRouteGraph != g || eng.rs_->cachedRoutingRevision != g->routingRevision.load()) {
         eng.rs_->cachedRouteGraph = g;
-        eng.rs_->cachedRoutingEpoch = eng.routingEpoch_.load(std::memory_order_acquire);
+        eng.rs_->cachedRoutingRevision = g->routingRevision.load();
         const size_t cap = std::min(ntracks, eng.rs_->trackRouteSlot.size());
         for (size_t i = 0; i < cap; ++i)
-            eng.rs_->trackRouteSlot[i] = g->tracks[i] ? eng.routeSlotForTrack(g->tracks[i]->id()) : -1;
+            eng.rs_->trackRouteSlot[i] = g->tracks[i] ? eng.renderRouteSlotForTrack(g->tracks[i]->id()) : -1;
     }
 
     eng.recorder().pullMonitorInput(ctx.frames);
@@ -216,11 +227,11 @@ void RenderGraphExecutor::initGroupsAndBuses(MixContext& ctx) {
     eng.busState_.returns.beginBlock(static_cast<size_t>(ctx.numReturns), ctx.frames,
         [&](size_t b) { std::fill_n(eng.returnBus_[b].data(), ctx.frames * 2, 0.0f); });
 
-    ctx.nRoutes = eng.routeSlotCount_.load(std::memory_order_acquire);
+    ctx.nRoutes = eng.renderSidechainSlots_.count;
     if (ctx.nRoutes > 0) {
         std::fill_n(eng.routeFresh_, ctx.nRoutes, false);
         for (int s = 0; s < ctx.nRoutes; ++s)
-            if (eng.routeSlotTrackId_[static_cast<size_t>(s)].load(std::memory_order_relaxed) >= 0) {
+            if (eng.renderSidechainSlots_.keys[static_cast<size_t>(s)].track >= 0) {
                 std::fill_n(eng.routeBusNext_[static_cast<size_t>(s)].data(), ctx.frames * 2, 0.0f);
                 std::fill_n(eng.routeBusPreNext_[static_cast<size_t>(s)].data(), ctx.frames * 2, 0.0f);
             }
@@ -317,7 +328,9 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
     auto feedSilentMidiKeys = [&](Track& t) {
         if (!silentKeys) return;
         const auto feed = [&](Device& d) {
-            const int32_t source = d.sidechainSourceTrackId();
+            const auto key = eng.sidechainSettings(*g, d);
+            const int32_t source = key.source;
+            d.setRenderedSidechain(source, key.gain, key.mix);
             if (source >= 0 && d.wantsMidiKeyWhenSilent() && !d.bypassed()) eng.feedMidiKey(g, d, source);
         };
         for (auto& d : t.devices)
@@ -356,18 +369,15 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
 
         bool sessionActive = false;
         if (auto& sp = t.sessionPlayer) {
-            if (ctx.playing) eng.session().sessionPreApply(t, ctx.frames / ctx.spb);
-            if (sp->maybeApply(ctx.blockStart / ctx.spb, ctx.frames / ctx.spb,
-                    eng.launchQuant_.load(std::memory_order_relaxed), eng.seamOffs_)) {
-                if (t.instrument) t.instrument->allNotesOff();
-                if (t.liveHeld) t.liveHeld->forgetRouted();
-                for (auto& md : t.midiEffects)
-                    if (md) md->reset();
-            }
             sessionActive =
                 !frozenActive && !capturing && !monitoring && sp->playing.load(std::memory_order_relaxed) >= 0;
         }
         const bool keepEditorAlive = !frozenActive && trackHasOpenEditor(t, ctx.anyOpenEditor);
+        // An External MIDI synth is heard through hardware: a track that can't be heard sends it
+        // nothing, and going quiet releases what it holds (specs/115 FR-010). Its MIDI still feeds
+        // the tracks that take it (the MIDI pre-pass), and a key still renders here.
+        if (t.instrument && t.instrument->kind() == ExternalMidi::kKind)
+            static_cast<ExternalMidi&>(*t.instrument).setSilenced(!audible);
         if (!audible && !capturing && !feeding && !keying && !cueing && !keepEditorAlive) {
             if (sessionActive) {
                 if (t.instrument && !t.sessionSilentReleased) {
@@ -381,6 +391,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
             }
             t.tailQuiet() = -1;
             if (!frozenActive) feedSilentMidiKeys(t);
+            eng.followSilentPedals(g, t);
             t.setMeter(0, 0, 0, 0);
             t.stereoFold(0, 0, 0, ctx.frames, ctx.stereoA);
             markSkipped();
@@ -489,8 +500,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
             LeafWork& w = eng.rs_->leafWork[li];
             if (!w.t || w.path == LeafPath::Skip) continue;
             for (int s = 0; s < ctx.nRoutes; ++s)
-                if (eng.routeSlotTrackId_[s].load(std::memory_order_relaxed) == w.t->id())
-                    slotLeaf[s] = static_cast<int>(li);
+                if (eng.renderSidechainSlots_.keys[s].track == w.t->id()) slotLeaf[s] = static_cast<int>(li);
         }
         if (ctx.parallelOk) {
             if (ctx.plan) {
@@ -498,7 +508,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
                     LeafWork& w = eng.rs_->leafWork[static_cast<size_t>(si)];
                     if (w.t && w.path != LeafPath::Skip) {
                         const bool inst = w.path == LeafPath::Instrument || w.path == LeafPath::SessionInst;
-                        w.keyNeeds = collectChainSidechainNeeds(eng, *w.t, inst, !w.frozenActive);
+                        w.keyNeeds = collectChainSidechainNeeds(eng, *ctx.g, *w.t, inst, !w.frozenActive);
                     }
                 }
             } else {
@@ -506,7 +516,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
                     LeafWork& w = eng.rs_->leafWork[li];
                     if (w.t && w.path != LeafPath::Skip) {
                         const bool inst = w.path == LeafPath::Instrument || w.path == LeafPath::SessionInst;
-                        w.keyNeeds = collectChainSidechainNeeds(eng, *w.t, inst, !w.frozenActive);
+                        w.keyNeeds = collectChainSidechainNeeds(eng, *ctx.g, *w.t, inst, !w.frozenActive);
                     }
                 }
             }
@@ -531,63 +541,18 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
         }
     }
 
-    if (!ctx.offline && eng.hybrid_ && eng.hybrid_->beginRtActive()) {
-        int32_t liveCount = 0;
-        int32_t antCount = 0;
-        for (size_t li = 0; li < ntracks; ++li) {
-            LeafWork& w = eng.rs_->leafWork[li];
-            const Track* tr = ctx.g->tracks[li].get();
-            if (!tr || tr->type() == TrackType::Group || tr->type() == TrackType::Return) continue;
-            if (!w.t || w.path == LeafPath::Skip) {
-                ++liveCount;
-                eng.hybrid_->reclaimOwnershipRt(li, tr->id());
-                continue;
-            }
-            const bool canAnt =
-                (w.path == LeafPath::AudioClips || w.path == LeafPath::Instrument || w.path == LeafPath::Frozen);
-            const bool feedsKey = eng.trackFeedsRoute(w.t->id());
-            bool feedsMidiKey = false;
-            for (const auto& other : ctx.g->tracks) {
-                if (other && other->midiFromTrackId() == w.t->id()) {
-                    feedsMidiKey = true;
-                    break;
-                }
-            }
-            if (canAnt && eng.hybrid_->isTrackAnticipativeEligible(
-                              *ctx.g, *w.t, ctx.capTrackId, ctx.recSrc, w.keyNeeds, feedsKey || feedsMidiKey)) {
-                w.hybridEligible = true;
-                ++antCount;
-                if (ctx.parallelOk) {
-                    float* base = eng.leafBase(li, stride);
-                    bool dropTick = false;
-                    if (eng.hybrid_->tryConsumePreRendered(
-                            li, w.t->id(), ctx.blockStart, ctx.frames, base + stride, dropTick)) {
-                        w.hybridServed = true;
-                        w.preRendered = true;
-                        w.eligible = false;
-                        std::copy_n(base + stride, stride, base);
-                    } else if (dropTick) {
-                        w.hybridDropTick = true;
-                        w.preRendered = true;
-                        w.eligible = false;
-                        std::fill_n(base, stride * 2, 0.0f);
-                    }
-                }
-            } else {
-                ++liveCount;
-                eng.hybrid_->reclaimOwnershipRt(li, w.t->id());
-            }
-        }
-        eng.hybrid_->setTrackCountsRt(liveCount, antCount);
-    }
+    if (!ctx.offline)
+        prepareHybridLeaves(eng, ctx.g, ctx.frames, ctx.blockStart, ctx.capTrackId, ctx.recSrc, ctx.parallelOk);
 }
 
 void RenderGraphExecutor::processDeviceChain(EngineRuntime& eng, Graph* g, Track& t, float* buf, int32_t wid,
     int32_t frames, double blockStart, double spb, bool playing, const TransportInfo& ti, bool frozenActive,
     dsp::PlanarStereoBuffer* overridePlanar) {
+    if (!overridePlanar && !frozenActive && eng.keyActivityBlock_ && t.type() != TrackType::Instrument)
+        t.liveHeld->routingInputActivity.observeAudio(eng.keyActivityBlock_, simd_audio::peakAbs(buf, frames * 2));
     if (!frozenActive && !t.devices.empty())
         runLeafDeviceList(eng, g, t, buf, wid, frames, blockStart, spb, playing, ti, overridePlanar);
-    if (!frozenActive && t.pdc && !t.pdc->isIdle()) t.pdc->process(buf, frames);
+    if (!g->mainAudio && !frozenActive && t.pdc && !t.pdc->isIdle()) t.pdc->process(buf, frames);
 }
 
 void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int32_t frames, double blockStart,
@@ -607,12 +572,7 @@ void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int
     }
 
     const double srLaw = eng.transport_.sampleRate() > 0 ? eng.transport_.sampleRate() : 44100.0;
-    if (eng.hybrid_ && eng.deviceBlock_) {
-        const bool hybridPool = eng.pool_ && eng.pool_->workerCount() > 0;
-        eng.hybrid_->beginRtBlock(g, blockStart, frames, spb, srLaw,
-            playing && eng.arrangementActive_.load(std::memory_order_relaxed) && !eng.countInActive_,
-            eng.transport_.isLooping(), eng.transport_.loopStartSamples(), eng.transport_.loopEndSamples(), hybridPool);
-    }
+    if (eng.hybrid_ && eng.deviceBlock_) beginHybridSegment(eng, g, frames, blockStart, spb, srLaw, playing);
     if (spb > 0.0) {
         if (g->hasAutomation) eng.automation().applyAutomation(g, blockStart / spb, (blockStart + frames) / spb);
         if (g->hasModulators || g->hasCvLinks) {
@@ -644,7 +604,9 @@ void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int
     ctx.execHost = eng.pool_->executorHost();
 
     initGroupsAndBuses(ctx);
+    eng.prepareSessionMidi(g, frames, blockStart, spb, playing);
     eng.computeBlockMidi(g, frames, blockStart, spb, playing, ctx.arrangementActive);
+    if (g->hasMidiCaptureMerge) eng.captureRoutedInputs(g, frames, blockStart, spb, playing);
 
     int32_t slotLeaf[kMaxRoutes];
     int32_t maxLevel = 0;
@@ -657,6 +619,200 @@ void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int
     runGroupWaves(ctx);
     runReturnWaves(ctx);
     finalizeMixBlock(ctx);
+}
+
+void RenderGraphExecutor::beginHybridSegment(
+    EngineRuntime& eng, Graph* g, int32_t frames, double blockStart, double spb, double sampleRate, bool playing) {
+    if (eng.hybrid_ && eng.deviceBlock_) {
+        const bool hybridPool = eng.pool_ && eng.pool_->workerCount() > 0;
+        eng.hybrid_->beginRtBlock(g, blockStart, frames, spb, sampleRate,
+            playing && eng.arrangementActive_.load(std::memory_order_relaxed) && !eng.countInActive_,
+            eng.transport_.isLooping(), eng.transport_.loopStartSamples(), eng.transport_.loopEndSamples(), hybridPool);
+    }
+}
+// Shared segment publication for the default and explicit-main DAGs (specs/115): the internal
+// capture, previous-block taps, sidechain bus swap and pan-law progress, in one place.
+void RenderGraphExecutor::finalizeRoutingSegment(
+    EngineRuntime& eng, float* out, int32_t frames, int32_t recordSource, float panLawStep) {
+    if (recordSource == -1) {
+        int64_t recDropped = 0;
+        for (int32_t i = 0; i < frames; ++i)
+            if (!eng.internalQueue_.push(InputFrame{out[i * 2], out[i * 2 + 1]})) ++recDropped;
+        if (recDropped) eng.inputDroppedFrames_.fetch_add(recDropped, std::memory_order_relaxed);
+    }
+
+    eng.publishTrackTapRings(frames);
+    for (int s = 0, n = eng.renderSidechainSlots_.count; s < n; ++s)
+        if (eng.renderSidechainSlots_.keys[static_cast<size_t>(s)].track >= 0) {
+            eng.routeBus_[static_cast<size_t>(s)].swap(eng.routeBusNext_[static_cast<size_t>(s)]);
+            eng.routeBusPre_[static_cast<size_t>(s)].swap(eng.routeBusPreNext_[static_cast<size_t>(s)]);
+        }
+
+    if (eng.panLawPos_ < 1.0f)
+        eng.panLawPos_ = std::min(1.0f, eng.panLawPos_ + panLawStep * static_cast<float>(frames));
+}
+
+// Hybrid buffering for this segment's leaves: which take a pre-rendered chunk, which run live.
+// A leaf with incoming main audio, or on a capture path, always runs live (specs/115).
+void RenderGraphExecutor::prepareHybridLeaves(EngineRuntime& eng, Graph* g, int32_t frames, double blockStart,
+    int32_t captureTrack, int32_t recordSource, bool buffersReady) {
+    const size_t ntracks = g->tracks.size(), stride = static_cast<size_t>(frames) * 2;
+    if (!eng.hybrid_ || !eng.hybrid_->beginRtActive()) return;
+    int32_t liveCount = 0;
+    int32_t antCount = 0;
+    for (size_t li = 0; li < ntracks; ++li) {
+        LeafWork& w = eng.rs_->leafWork[li];
+        const Track* tr = g->tracks[li].get();
+        if (!tr || tr->type() == TrackType::Group || tr->type() == TrackType::Return) continue;
+        if (!w.t || w.path == LeafPath::Skip) {
+            ++liveCount;
+            eng.hybrid_->reclaimOwnershipRt(li, tr->id());
+            continue;
+        }
+        const bool canAnt =
+            (w.path == LeafPath::AudioClips || w.path == LeafPath::Instrument || w.path == LeafPath::Frozen);
+        const bool feedsKey = eng.trackFeedsRoute(w.t->id());
+        bool feedsMidiKey = false;
+        for (const auto& other : g->tracks) {
+            if (other && other->hasMidiSource(w.t->id())) {
+                feedsMidiKey = true;
+                break;
+            }
+        }
+        const bool incoming = g->mainAudio && g->mainAudio->nodes[li].incoming && !w.frozenActive;
+        const bool capturingPath = g->mainAudio && eng.rs_->mainCapture[li];
+        if (canAnt && !incoming && !capturingPath &&
+            eng.hybrid_->isTrackAnticipativeEligible(
+                *g, *w.t, captureTrack, recordSource, w.keyNeeds, feedsKey || feedsMidiKey)) {
+            w.hybridEligible = true;
+            ++antCount;
+            if (buffersReady) {
+                float* base = eng.leafBase(li, stride);
+                bool dropTick = false;
+                if (eng.hybrid_->tryConsumePreRendered(li, w.t->id(), blockStart, frames, base + stride, dropTick)) {
+                    w.hybridServed = true;
+                    w.preRendered = true;
+                    w.eligible = false;
+                    std::copy_n(base + stride, stride, base);
+                } else if (dropTick) {
+                    w.hybridDropTick = true;
+                    w.preRendered = true;
+                    w.eligible = false;
+                    std::fill_n(base, stride * 2, 0.0f);
+                }
+            }
+        } else {
+            ++liveCount;
+            if (!eng.hybrid_->reclaimOwnershipRt(li, w.t->id()) && buffersReady) {
+                // Never run a live processor concurrently with an in-flight
+                // anticipative chunk. Reclaim is nonblocking on the callback.
+                w.hybridDropTick = true;
+                w.preRendered = true;
+                w.eligible = false;
+                std::fill_n(eng.leafBase(li, stride), stride * 2, 0.0f);
+            }
+        }
+    }
+    eng.hybrid_->setTrackCountsRt(liveCount, antCount);
+}
+
+// The parallel render pool's sizing for one segment of `jobs` independent leaves (the explicit
+// main DAG, specs/115): the same rules runLeafWaves applies to its waves.
+RenderGraphExecutor::ParallelSegment RenderGraphExecutor::beginParallelSegment(
+    EngineRuntime& eng, int32_t frames, double sampleRate, int jobs, bool offline) {
+    const double periodNs = 1e9 * frames / std::max(1.0, sampleRate);
+    const double roomNs = std::max(0.25 * periodNs, periodNs - eng.serialNs_);
+    int helpers = -1;
+    if (!offline) {
+        helpers = 0;
+        if (eng.rtParallel_ && (eng.rtParallelLeftNs_ -= periodNs) <= 0) {
+            if (static_cast<double>(eng.parWorkNs_) <= roomNs * kRtExitHysteresis) {
+                eng.rtParallel_ = false;
+                // Cap seeded solo work below roomNs so the probe window can measure solo cost before re-tripping.
+                eng.leafWorkNs_ = std::min(eng.parWorkNs_, static_cast<int64_t>(roomNs * 0.85));
+                eng.rtOverBudgetStreak_ = 0;
+                eng.rtProbeLeftNs_ = kRtProbeSeconds * 1e9;
+            } else {
+                eng.rtParallelLeftNs_ = eng.rtHoldNs_;
+            }
+        }
+        if (eng.rtParallel_) {
+            const double work = static_cast<double>(std::max(eng.leafWorkNs_, eng.sizeWorkNs_));
+            const double target = kRtSizeLoad * roomNs;
+            int threads = static_cast<int>(std::ceil(work / target));
+            const double peak = std::min(work, static_cast<double>(eng.leafPeakNs_));
+            if (peak > 0.0) {
+                const int available = std::min(jobs, eng.pool_->workerCount() + 1);
+                if (peak < target) {
+                    const double needed = std::ceil((work - peak) / (target - peak));
+                    threads = std::max(threads, static_cast<int>(std::min(static_cast<double>(available), needed)));
+                } else {
+                    threads = std::max(threads, available);
+                }
+            }
+            if (jobs <= eng.pool_->workerCount() + 1 && static_cast<double>(eng.parWorkNs_) > jobs * target * 0.5)
+                threads = jobs;
+            helpers = std::clamp(threads - 1, 1, std::max(1, jobs - 1));
+        }
+    }
+    return {offline, frames, sampleRate, roomNs, helpers};
+}
+
+void RenderGraphExecutor::endParallelSegment(
+    EngineRuntime& eng, const ParallelSegment& segment, int64_t phaseNs, int jobs) {
+    if (segment.offline || jobs <= 0) return;
+    const double roomNs = segment.roomNs;
+    int64_t work = 0;
+    int64_t peak = 0;
+    bool alone = true;
+    for (int j = 0; j < jobs; ++j) {
+        const LeafWork& w = eng.rs_->leafWork[static_cast<size_t>(eng.rs_->parIdx[static_cast<size_t>(j)])];
+        work += w.workNs;
+        peak = std::max(peak, w.workNs);
+        alone = alone && w.wid == eng.pool_->workerCount();
+    }
+    eng.leafPeakNs_ += (peak - eng.leafPeakNs_) / 16;
+    eng.phaseNs_ += static_cast<double>(phaseNs);
+    if (eng.rtParallel_) {
+        eng.parWorkNs_ += (work - eng.parWorkNs_) / 16;
+        return;
+    }
+    if (alone) {
+        // Clamp isolated preemption spikes so 1-2 stalled blocks don't poison solo EWMA above roomNs.
+        const int64_t cappedWork = std::min<int64_t>(work, static_cast<int64_t>(1.25 * roomNs));
+        eng.leafWorkNs_ += (cappedWork - eng.leafWorkNs_) / 16;
+        eng.rtOverBudgetStreak_ = static_cast<double>(work) > roomNs ? eng.rtOverBudgetStreak_ + 1 : 0;
+    }
+    const bool overBudget = static_cast<double>(work) > roomNs;
+    const bool probeMissed =
+        eng.rtProbeLeftNs_ > 0 &&
+        (eng.rtOverBudgetStreak_ >= 2 || (overBudget && static_cast<double>(eng.leafWorkNs_) >= roomNs * 0.90));
+    const bool streakTrip = eng.rtOverBudgetStreak_ >= 4 ||
+                            (eng.rtOverBudgetStreak_ >= 3 && static_cast<double>(eng.leafWorkNs_) >= roomNs * 0.90);
+    if (probeMissed || streakTrip || (alone && static_cast<double>(eng.leafWorkNs_) > roomNs)) {
+        if (probeMissed) eng.rtHoldNs_ = std::min(2.0 * eng.rtHoldNs_, kRtMaxHoldSeconds * 1e9);
+        eng.rtParallel_ = true;
+        eng.rtParallelLeftNs_ = eng.rtHoldNs_;
+        eng.rtProbeLeftNs_ = 0;
+        eng.rtOverBudgetStreak_ = 0;
+        const int64_t seedWork = std::max(eng.leafWorkNs_, std::min<int64_t>(work, static_cast<int64_t>(4.0 * roomNs)));
+        eng.parWorkNs_ = seedWork;
+        eng.sizeWorkNs_ = seedWork;
+        eng.overrunShare_ = 0.0;
+    } else if (eng.rtProbeLeftNs_ > 0 &&
+               (eng.rtProbeLeftNs_ -= segment.frames / std::max(1.0, segment.sampleRate) * 1e9) <= 0) {
+        eng.rtHoldNs_ = kRtHoldSeconds * 1e9;
+    }
+}
+
+bool RenderGraphExecutor::hasLiveDevices(const Track& track) {
+    return render_detail::hasLiveDevice(track);
+}
+bool RenderGraphExecutor::canSleepTail(const Track& track, int64_t quiet, int64_t threshold) {
+    if (render_detail::trackRequiresActiveProcessing(track)) return false;
+    const auto rest = render_detail::chainRest(track);
+    return rest == render_detail::ChainRest::Settled ||
+           (rest == render_detail::ChainRest::Opaque && quiet >= threshold);
 }
 
 } // namespace nota::detail

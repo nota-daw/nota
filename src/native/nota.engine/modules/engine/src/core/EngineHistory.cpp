@@ -35,6 +35,12 @@ void EngineRuntime::pushUndo() {
     if (undoGroupDepth_ > 0) {
         for (size_t i = undoGroupBase_; i < undoStack_.size(); ++i)
             if (undoStack_[i].graph) {
+                // The checkpoint now also owns an explicit user edit. A retry
+                // must strip recorded content from it rather than drop its graph.
+                if (!takePushing_) {
+                    undoStack_[i].take = false;
+                    undoStack_[i].wasTake = false;
+                }
                 ++undoPushCount_;
                 redoStack_.clear();
                 return;
@@ -43,6 +49,7 @@ void EngineRuntime::pushUndo() {
     // authoring_ is immutable after publish. A take's own checkpoint is marked so a retry can
     // take it out without touching the user's edits made meanwhile (specs/078).
     undoStack_.push_back({authoring_, {}, takePushing_ && takeAttempt_.active});
+    captureRoutingSendSnapshot(undoStack_.back());
     ++undoPushCount_;
     if (undoStack_.size() > kMaxUndoDepth) {
         undoStack_.erase(undoStack_.begin());
@@ -63,10 +70,21 @@ bool EngineRuntime::undo() {
         undoStack_.pop_back();
         bool applied = false;
         redoStack_.push_back({e.graph ? authoring_ : nullptr, e.mix});
+        captureInverseRoutingSends(redoStack_.back(), e, false);
         // Restore without a new checkpoint; the restored chains may add or drop a latent
         // device (a removed look-ahead coming back, #109), so compensation follows them.
         if (e.graph) {
+            const auto originalGraph = e.graph;
+            if (!e.routingSends.empty()) e.graph = std::make_shared<Graph>(*e.graph);
             if (authoring_) keepLiveSends(*e.graph, *authoring_);
+            if (!e.routingSends.empty()) restoreRoutingSends(*e.graph, e.routingSends, false);
+            if (needsMainAudioPlan(*e.graph) && e.graph == originalGraph) e.graph = std::make_shared<Graph>(*e.graph);
+            if (!repairRoutingFeedback(*e.graph, e, redoStack_.back(), false)) {
+                redoStack_.pop_back();
+                e.graph = originalGraph;
+                undoStack_.push_back(std::move(e));
+                return false;
+            }
             publishRaw(std::move(e.graph), true);
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
@@ -114,7 +132,7 @@ void EngineRuntime::keepLiveSends(Graph& restored, const Graph& live) const {
 
     for (size_t i = 0; i < restored.tracks.size(); ++i) {
         auto& t = restored.tracks[i];
-        if (!t || t->type() == TrackType::Return) continue;
+        if (!t) continue;
         const Track* src = findById(live, i, t->id());
         if (!src || src == t.get()) continue;
         for (int b = 0; b < kMaxReturns; ++b)
@@ -144,8 +162,19 @@ bool EngineRuntime::redo() {
         redoStack_.pop_back();
         bool applied = false;
         undoStack_.push_back({e.graph ? authoring_ : nullptr, e.mix});
+        captureInverseRoutingSends(undoStack_.back(), e, true);
         if (e.graph) {
+            const auto originalGraph = e.graph;
+            if (!e.routingSends.empty()) e.graph = std::make_shared<Graph>(*e.graph);
             if (authoring_) keepLiveSends(*e.graph, *authoring_);
+            if (!e.routingSends.empty()) restoreRoutingSends(*e.graph, e.routingSends, true);
+            if (needsMainAudioPlan(*e.graph) && e.graph == originalGraph) e.graph = std::make_shared<Graph>(*e.graph);
+            if (!repairRoutingFeedback(*e.graph, e, undoStack_.back(), true)) {
+                undoStack_.pop_back();
+                e.graph = originalGraph;
+                redoStack_.push_back(std::move(e));
+                return false;
+            }
             publishRaw(std::move(e.graph), true);
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
@@ -375,8 +404,15 @@ void EngineRuntime::endMixGesture(int32_t handle) {
             if (!first->graph) {
                 first->graph = entryIt->graph;
                 first->take = entryIt->take; // a take's checkpoint stays the take's (specs/078)
+                first->routingSendSnapshot = std::move(entryIt->routingSendSnapshot);
+                first->hasRoutingSendSnapshot = entryIt->hasRoutingSendSnapshot;
             }
             mergeMix(first->mix, entryIt->mix);
+            mergeRoutingSends(first->routingSends, entryIt->routingSends);
+            if (entryIt->graph && !entryIt->take) {
+                first->take = false;
+                first->wasTake = false;
+            }
         }
         undoStack_.erase(first + 1, undoStack_.end());
         mergeMix(first->mix, changes);

@@ -413,18 +413,19 @@ internal static class HostedRenderPoolTests
         using (var fxAuto = new NotaEngine { RenderThreads = 0 })
         using (var fxAutoMt = new NotaEngine { RenderThreads = 4 })
         {
-            static float[] RenderFx(NotaEngine e, int cat)
+            static float[] RenderFx(NotaEngine e, int cat, float gainDb = 0, float mix = 1, bool onMaster = false)
             {
                 e.RenderOffline(new float[Block * 2], Block, Rate);
                 e.SetBpm(120);
                 int src = e.AddBassSynthTrack();
-                int main = e.AddInstrumentTrack();
+                int main = onMaster ? e.MasterTrackId : e.AddInstrumentTrack();
                 int eff = e.AddTrackEffectPlugin(main, cat);
                 e.WaitPluginLoads(60000);
                 e.PluginParamSet(main, eff, Param(e, main, eff, "Work"), 0.0f);
                 e.PluginParamSet(main, eff, Param(e, main, eff, "Gain"), 1.0f);
                 e.SetDeviceSidechainSource(main, eff, src);
-                e.SetDeviceSidechainMix(main, eff, 1.0f);
+                e.SetDeviceSidechainGain(main, eff, gainDb);
+                e.SetDeviceSidechainMix(main, eff, mix);
                 int cSrc = e.AddMidiClip(src, 1.5, 0.5); // sidechain wakes sleeping PluginEffect at beat 1.5 (blocks 281..375)
                 e.SetClipNotes(src, cSrc, [new NotaNote(48, 0.0, 0.4, 0.9f)]);
                 e.Seek(0);
@@ -437,7 +438,45 @@ internal static class HostedRenderPoolTests
             float scWakePeak = f0.Skip(281 * Block * 2).Take(94 * Block * 2).Select(Math.Abs).Max();
             yield return (quietPeak == 0f && scWakePeak > 0.001f && f0.SequenceEqual(f4) && f0.All(float.IsFinite),
                 $"VST3 PluginEffect sleeps past hangover (quiet={quietPeak:0.0000}) and wakes on sidechain audio (peak={scWakePeak:0.000})");
+
+            using var wetEngine = new NotaEngine { RenderThreads = 0 };
+            using var quietEngine = new NotaEngine { RenderThreads = 0 };
+            using var dryEngine = new NotaEngine { RenderThreads = 0 };
+            var wet = RenderFx(wetEngine, catalog, onMaster: true);
+            var quiet = RenderFx(quietEngine, catalog, -6, 1, onMaster: true);
+            var dry = RenderFx(dryEngine, catalog, 0, 0, onMaster: true);
+            float wetContribution = wet.Zip(dry, (w, d) => Math.Abs(w - d)).Max();
+            float quietContribution = quiet.Zip(dry, (q, d) => Math.Abs(q - d)).Max();
+            float expectedRatio = MathF.Pow(10, -6f / 20);
+            yield return (wetContribution > 0.001f && Math.Abs(quietContribution / wetContribution - expectedRatio) < 0.002f,
+                $"VST3 PluginEffect uses graph-owned sidechain gain and dry/wet (0 dB={wetContribution:F4}, -6 dB={quietContribution:F4})");
         }
+
+        float RenderRackMix(float mix)
+        {
+            using var e = new NotaEngine { RenderThreads = 0 };
+            e.RenderOffline(new float[Block * 2], Block, Rate);
+            int source = e.AddBassSynthTrack();
+            int clip = e.AddMidiClip(source, 0, 1);
+            e.SetClipNotes(source, clip, [new NotaNote(48, 0, 0.8, 0.9f)]);
+            int master = e.MasterTrackId;
+            int rack = e.AddBuiltinDevice(master, 5);
+            while (e.RackDevChainCount(master, rack) > 0) e.RackDevRemoveChain(master, rack, 0);
+            int chain = e.RackDevAddChain(master, rack, -1);
+            e.RackDevSetDryWet(master, rack, 1);
+            int child = e.RackDevAddPluginChainDevice(master, rack, chain, catalog);
+            int result = e.RackChainSetSidechain(master, rack, chain, child, new NestedSidechain(-1, false, 0, mix));
+            if (result != 0) return float.NaN;
+            e.WaitPluginLoads(60000);
+            e.Seek(0);
+            e.Play();
+            return Render(e).Max(Math.Abs);
+        }
+
+        float rackDry = RenderRackMix(0);
+        float rackWet = RenderRackMix(1);
+        yield return (rackDry > 0.001f && Math.Abs(rackWet / rackDry - 0.5f) < 0.002f,
+            $"VST3 loaded inside a Master rack honors dry/wet without a key (dry={rackDry:F4}, wet={rackWet:F4})");
 
         int edCode = NotaEngine.PluginEditorSleepSelfTest(catalog);
         yield return (edCode == 0,

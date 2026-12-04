@@ -44,7 +44,7 @@ void Vocoder::setSampleRate(double sr, int32_t /*maxBlock*/) {
 void Vocoder::process(float* buf, int32_t frames) {
     const double sr = sr_;
     // The engine only refreshes the key buffer while a source is set; drop a stale one.
-    const float* sc = (scTrackId_.load(std::memory_order_relaxed) >= 0 && scFrames_ >= frames) ? scBuf_ : nullptr;
+    const float* sc = (renderedSidechainSource() >= 0 && scFrames_ >= frames) ? scBuf_ : nullptr;
     if (!sc && pvBuf_ && pvFrames_ >= frames) sc = pvBuf_; // the preset audition: its own phrase
     scBuf_ = nullptr;
     pvBuf_ = nullptr;
@@ -54,7 +54,7 @@ void Vocoder::process(float* buf, int32_t frames) {
     const double att = std::exp(-1.0 / (expMap(get(Attack), kAttLo, kAttHi) * 0.001 * sr));
     const double rel = std::exp(-1.0 / (expMap(get(Release), kRelLo, kRelHi) * 0.001 * sr));
     const double modG = dbToLin((get(ModGain) - 0.5) * 2.0 * kModGainDb);
-    const double scG = dbToLin(sidechainGainDb()); // the carrier track's trim
+    const double scG = dbToLin(renderedSidechainGain()); // the carrier track's trim
     const double tiltT = (get(Tilt) - 0.5) * 2.0 * kTiltDb;
     const double pitchT = std::log2(kC0) + std::round(get(Pitch) * kPitchSteps) / 12.0;
     const double uvT = get(Unvoiced);

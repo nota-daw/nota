@@ -63,7 +63,15 @@ enum class ModField : int32_t {
     ScopeHeight = 18,      // trace height in the node, 76..320 px
 };
 
+// Process-local identities survive structural copies/undo. The owning track's
+// boundary identity distinguishes duplication/reset; never serialize these ids.
+inline uint64_t nextModulationIdentity() {
+    static std::atomic<uint64_t> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+
 struct Modulator {
+    uint64_t identity = nextModulationIdentity();
     int32_t id = 0;
     ModulatorKind kind = ModulatorKind::LFO;
     mutable std::atomic<int32_t> waveform{0};       // 0 sine · 1 tri · 2 saw · 3 square · 4 random (S&H)
@@ -136,6 +144,7 @@ enum class CvSourceKind : int32_t { Modulator = 0, Param = 1 };
 enum class CvTargetKind : int32_t { Device = 0, Instrument = 1, MidiFx = 2 };
 
 struct CvLink {
+    uint64_t identity = nextModulationIdentity();
     int32_t sourceKind = 0;    // CvSourceKind
     int32_t sourceModId = 0;   // Modulator source
     int32_t sourceDevice = -1; // Param source: device + param on the owner track
@@ -147,6 +156,7 @@ struct CvLink {
     // A source or target grouped into a rack (specs/044): sourceDevice / targetDevice is then
     // the rack's address on its track (ParamPath host) and these name the chain child; the
     // kinds keep naming the child's param surface. 0 = track level as before.
+    uint64_t sourceOuterUid = 0, targetOuterUid = 0; // supported Drum Rack inside an Instrument Rack chain
     uint64_t sourceChainUid = 0;
     int32_t sourceSlot = -1;
     uint64_t targetChainUid = 0;

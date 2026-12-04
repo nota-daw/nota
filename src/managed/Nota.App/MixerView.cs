@@ -72,8 +72,8 @@ public sealed partial class MixerView : UserControl
     // Section heights per layout (specs/070): the height fitting is the same for both.
     private sealed record StripMetrics(double Width, double Header, double Io, double Sends, double Pan,
         double FaderMin, double FaderComfort, double FaderMax, double FaderPad, double Buttons);
-    private static readonly StripMetrics Regular = new(154, 24, 34, 42, 38, 72, 120, 190, 16, 28);
-    private static readonly StripMetrics CompactMetrics = new(72, 24, 18, 42, 22, 72, 120, 220, 8, 66);
+    private static readonly StripMetrics Regular = new(154, 24, 40, 42, 38, 72, 120, 190, 16, 28);
+    private static readonly StripMetrics CompactMetrics = new(72, 24, 22, 42, 22, 72, 120, 220, 8, 66);
     private StripMetrics M => _compact ? CompactMetrics : Regular;
     private double FaderMax => M.FaderMax;
     private double FaderMin => M.FaderMin;
@@ -269,6 +269,11 @@ public sealed partial class MixerView : UserControl
         var footer = Footer();
         DockPanel.SetDock(footer, Dock.Bottom);
         dock.Children.Add(footer);
+        // MIDI routes (specs/115 US3): a side panel beside the strips, the strips still usable.
+        _routes = new MidiRoutesPanel(engine) { IsVisible = false };
+        _routes.TrackPicked += id => TrackPicked?.Invoke(id);
+        DockPanel.SetDock(_routes, Dock.Right);
+        dock.Children.Add(_routes);
         dock.Children.Add(_main);
         Content = dock;
         ApplyView();
@@ -684,7 +689,7 @@ public sealed partial class MixerView : UserControl
         var left = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
-            Children = { new TextBlock { Text = Loc.T("common.show"), FontSize = NotaType.Caption, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center }, sendsToggle, ioToggle, CompactToggle() },
+            Children = { new TextBlock { Text = Loc.T("common.show"), FontSize = NotaType.Caption, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center }, sendsToggle, ioToggle, CompactToggle(), RoutesToggle() },
         };
 
         var divider = new Border { Width = 1, Height = 20, Background = BorderDef, VerticalAlignment = VerticalAlignment.Center };
@@ -754,6 +759,52 @@ public sealed partial class MixerView : UserControl
             CompactChanged?.Invoke(_compact);
         };
         _paintCompactToggle = Paint;
+        Paint();
+        return b;
+    }
+
+    // ---- MIDI routes panel (specs/115 US3) -------------------------------------------------------
+
+    private MidiRoutesPanel? _routes;
+    private Action? _paintRoutesToggle;
+
+    /// <summary>Raised when the footer's MIDI routes key opens or closes the panel.</summary>
+    public event Action<bool>? MidiRoutesChanged;
+
+    /// <summary>The MIDI routes side panel is open.</summary>
+    public bool MidiRoutesVisible
+    {
+        get => _routes?.IsVisible == true;
+        set
+        {
+            if (_routes is null || _routes.IsVisible == value) return;
+            _routes.IsVisible = value;
+            if (value) _routes.Refresh(force: true);
+            _paintRoutesToggle?.Invoke();
+        }
+    }
+
+    // A two-state key painted like Compact.
+    private Border RoutesToggle()
+    {
+        var t = new TextBlock { Text = Loc.T("midi_routes.title"), FontSize = NotaType.Body, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var b = new Border { Height = NotaSize.Chip, Padding = new Thickness(10, 0), CornerRadius = NotaRadius.Group, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand), Child = t };
+        ToolTip.SetTip(b, Loc.T("midi_routes.tip"));
+        void Paint()
+        {
+            bool on = MidiRoutesVisible;
+            b.Background = on ? NotaPalette.AccentSoft : NotaPalette.Well;
+            b.BorderBrush = Brushes.Transparent;
+            t.Foreground = on ? NotaPalette.AccentBright : TextSecondary;
+        }
+        b.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            MidiRoutesVisible = !MidiRoutesVisible;
+            MidiRoutesChanged?.Invoke(MidiRoutesVisible);
+        };
+        _paintRoutesToggle = Paint;
         Paint();
         return b;
     }
@@ -947,10 +998,10 @@ public sealed partial class MixerView : UserControl
 
     private Control IoRow(string io1, string io2) => new Border
     {
-        Height = 34, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
+        Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
         Child = new StackPanel
         {
-            Spacing = 2,
+            Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 new TextBlock { Text = io1, FontSize = 8, Foreground = TextTertiary },
@@ -998,16 +1049,17 @@ public sealed partial class MixerView : UserControl
         if (compact)   // one line: the selector alone, its label in the tooltip (specs/070)
         {
             cb.Height = 14;
+            cb.VerticalAlignment = VerticalAlignment.Center;
             cb.Padding = new Thickness(1, 0);   // the arrow column keeps 32 px of the 62; leave the text what is left
             ToolTip.SetTip(cb, Loc.T("mixer.midi_in"));
-            return new Border { Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4, 2), Child = cb };
+            return new Border { Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4, 0), Child = cb };
         }
         return new Border
         {
-            Height = 34, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
+            Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
             Child = new StackPanel
             {
-                Spacing = 2,
+                Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
                     new TextBlock { Text = Loc.T("mixer.midi_in"), FontSize = 8, Foreground = TextTertiary },

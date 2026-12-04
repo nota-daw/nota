@@ -513,7 +513,7 @@ std::vector<engine::MidiPortRow> Engine::MidiIo::ports() {
     std::vector<engine::MidiPortRow> out;
     if (!p) return out;
     for (const auto& port : p->runtime.io().midiPorts())
-        out.push_back({port.source, port.uid, port.name, port.outputUid});
+        out.push_back({port.source, port.uid, port.name, port.outputUid, port.overLimit});
     return out;
 }
 std::vector<engine::MidiPortRow> Engine::MidiIo::portRows() const {
@@ -521,7 +521,7 @@ std::vector<engine::MidiPortRow> Engine::MidiIo::portRows() const {
     std::vector<engine::MidiPortRow> out;
     if (!p) return out;
     for (const auto& port : p->runtime.io().midiPortRows())
-        out.push_back({port.source, port.uid, port.name, port.outputUid});
+        out.push_back({port.source, port.uid, port.name, port.outputUid, port.overLimit});
     return out;
 }
 int32_t Engine::MidiIo::sourceOfUid(const std::string& uid) const {

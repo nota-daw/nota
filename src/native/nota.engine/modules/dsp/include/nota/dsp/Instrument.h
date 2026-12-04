@@ -11,6 +11,7 @@
 #include "nota/dsp/rt/AutomationTypes.h"
 #include "nota/dsp/rt/DeviceTelemetry.h"
 #include "nota/dsp/rt/MidiControllerTypes.h"
+#include "nota/dsp/rt/RoutingInputActivity.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/dsp/rt/TransportInfo.h"
 
@@ -36,6 +37,8 @@ NOTA_DSP_API uint64_t nextInstrumentUid() noexcept;
 
 class NOTA_DSP_API Instrument {
   public:
+    RoutingInputActivity outputActivity;
+    RoutingInputActivity keyActivity; // transient input telemetry
     virtual nota::devices::RackCore* asRack() noexcept { return nullptr; }
     virtual const nota::devices::RackCore* asRack() const { return nullptr; }
     virtual nota::devices::DrumRack* asDrumRack() noexcept { return nullptr; }
@@ -129,6 +132,11 @@ class NOTA_DSP_API Instrument {
     virtual void setTransport(double /*beatStart*/, double /*samplesPerBeat*/, bool /*playing*/) {}
     virtual void setTransportInfo(const TransportInfo&) {}
 
+    void setRenderedSidechain(int32_t source) { scRenderedSource_.store(source, std::memory_order_relaxed); }
+    int32_t renderedSidechainSource() const {
+        const auto source = scRenderedSource_.load(std::memory_order_relaxed);
+        return source == -2 ? sidechainSourceTrackId() : source;
+    }
     virtual bool acceptsSidechain() const { return false; }
     virtual int32_t sidechainSourceTrackId() const { return -1; }
     virtual void setSidechainSourceTrackId(int32_t /*trackId*/) {}
@@ -195,6 +203,11 @@ class NOTA_DSP_API Instrument {
     virtual int32_t kind() const { return -1; }
     virtual bool hostsPlugin() const { return kind() < 0; }
     virtual bool supportsParallelRender() const { return !hostsPlugin(); }
+
+    // False when what this instrument does in a block has to happen in that block's own time,
+    // never ahead of it on the hybrid buffer's worker: External MIDI stamps its messages with the
+    // current device block's clock, so rendered early its synth would hear them early.
+    virtual bool supportsAheadRender() const { return true; }
     virtual const char* displayName() const { return "Instrument"; }
     virtual std::string pluginIdentifier() const { return {}; }
 
@@ -254,6 +267,7 @@ class NOTA_DSP_API Instrument {
     std::atomic<bool> countedNeverSleep_{false};
     std::atomic<bool> bypassed_{false};
     uint64_t uid_ = nextInstrumentUid();
+    std::atomic<int32_t> scRenderedSource_{-2};
     std::atomic<uint64_t> scPart_{0};
 
     static constexpr int32_t kTapHoldBlocks = 400;

@@ -138,7 +138,7 @@ void Compressor::process(float* buf, int32_t frames) {
     const float* sc = (useExt && scBuf_ && scFrames_ >= frames) ? scBuf_ : nullptr;
     // The detector gain: the SC Gain param always, plus the base sidechain gain when an
     // external source keys it (the older, generic sidechain control).
-    const float keyGain = dbToLin(get(ScGain) + (sc ? sidechainGainDb() : 0.0f));
+    const float keyGain = dbToLin(get(ScGain) + (sc ? renderedSidechainGain() : 0.0f));
     const int la = lookaheadSamples();
 
     // Idle skip: silent key on settled followers leaves the buffer untouched;

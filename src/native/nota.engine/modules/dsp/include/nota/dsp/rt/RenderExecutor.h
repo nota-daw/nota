@@ -26,6 +26,7 @@ class NOTA_DSP_API RenderExecutor {
     struct ThreadState {
         const RenderExecutorHost* host = nullptr;
         bool allow = false;
+        uint32_t routingActivityBlock = 0;
     };
 
     class ScopedHost {
@@ -43,6 +44,14 @@ class NOTA_DSP_API RenderExecutor {
       private:
         ThreadState prev_;
     };
+
+    static uint32_t routingActivityBlock() noexcept { return state().routingActivityBlock; }
+    static uint32_t setRoutingActivityBlock(uint32_t block) noexcept {
+        auto& current = state().routingActivityBlock;
+        const uint32_t previous = current;
+        current = block;
+        return previous;
+    }
 
     static void setCurrentAllowed(bool allowParallel) noexcept { state().allow = allowParallel; }
 

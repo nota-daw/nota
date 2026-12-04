@@ -48,6 +48,7 @@
 #include "instruments/sampler/Sampler.h"
 #include "instruments/synth/Synth.h"
 #include "instruments/twin/Twin.h"
+#include "nota/devices/ExternalMidi.h"
 #include "instruments/volt/VoltSynth.h"
 #include "instruments/wavetable/WavetableSynth.h"
 #include "midi_fx/arpeggiator/Arpeggiator.h"
@@ -137,6 +138,8 @@ void doRegisterAll() {
     regInst(InstrumentKind::Keys, [] { return std::make_shared<Keys>(); });
     regInst(InstrumentKind::Mosaic, [] { return std::make_shared<Mosaic>(); });
     regInst(InstrumentKind::Twin, [] { return std::make_shared<Twin>(); });
+    // No destination yet (specs/115): Engine::MidiRouting::setExternalMidi makes the real one.
+    regInst(InstrumentKind::ExternalMidi, [] { return std::make_shared<ExternalMidi>(); });
 
     regMidi(MidiEffectKind::Arpeggiator, [] { return std::make_shared<Arpeggiator>(); });
     regMidi(MidiEffectKind::MidiChord, [] { return std::make_shared<MidiChord>(); });

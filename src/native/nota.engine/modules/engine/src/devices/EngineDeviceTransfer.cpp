@@ -101,7 +101,7 @@ int32_t DeviceOps::transferDevice(
     // A link to the moved device stays behind: CV links that target it or read it.
     if (!keepSource && !inst) {
         const auto tk = static_cast<int32_t>(midi ? CvTargetKind::MidiFx : CvTargetKind::Device);
-        for (auto& ot : rt_.authoring_->tracks)
+        for (auto& ot : rt_.authoring_->allTracks())
             for (auto& l : ot->cvLinks) {
                 const int32_t tgt = l.targetTrack < 0 ? ot->id() : l.targetTrack;
                 if ((tgt == srcId && l.targetKind == tk && l.targetDevice == index) ||
@@ -121,7 +121,7 @@ int32_t DeviceOps::transferDevice(
         auto& sd = src->devices[static_cast<size_t>(index)];
         std::shared_ptr<Device> dev = keepSource ? cloneDevice(*sd) : sd;
         if (!dev) return -3;
-        if (dev->sidechainSourceTrackId() == dstId) {
+        if (rt_.sidechainSettings(*rt_.authoring_, *dev).source == dstId) {
             if (dev == sd) {
                 dev = cloneDevice(*sd);
                 if (dev) dev->inheritLineage(sd->lineage()); // the moved device itself, not a copy
@@ -214,6 +214,11 @@ int32_t DeviceOps::transferDevice(
     }
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *rt_.authoring_);
+    if (family == 0 && (flags & kTransferSidechainCleared) && g->sidechainOverrides) {
+        auto routes = std::make_shared<SidechainOverrides>(*g->sidechainOverrides);
+        routes->devices.erase(nd->devices[at]->lineage());
+        g->sidechainOverrides = std::move(routes);
+    }
     if (srcId == kMasterTrackId && ns) g->masterTrack = ns;
     if (dstId == kMasterTrackId) g->masterTrack = nd;
     g->tracks.reserve(rt_.authoring_->tracks.size());
@@ -465,7 +470,6 @@ bool DeviceOps::removeMidiEffect(int32_t trackId, int32_t index) {
     nt->midiEffects.erase(nt->midiEffects.begin() + index);
     rt_.automation().remapAutomationAfterDeviceChange(*nt, true, index, -1, -1);
     rt_.republishWithTrack(trackId, nt);
-    if (nt->instrument) nt->instrument->allNotesOff(); // drop any arp-driven voices
     return true;
 }
 
@@ -539,7 +543,14 @@ bool DeviceOps::midiEffectSetState(int32_t t, int32_t i, const uint8_t* data, in
     return true;
 }
 void DeviceOps::setMidiEffectBypassed(int32_t t, int32_t i, bool b) {
-    if (auto* m = midiDeviceAt(t, i)) m->setBypassed(b);
+    auto track = rt_.findTrackAuthoring(t);
+    auto* m = midiDeviceAt(t, i);
+    if (!track || !m || m->bypassed() == b) return;
+    m->setBypassed(b);
+    // Coalesce even an off/on pair between callbacks. DSP and ownership resets
+    // run on the render thread; the setter never touches a playing instrument.
+    track->liveHeld->requestedMidiBypassRevision.fetch_add(1, std::memory_order_release);
+    if (rt_.hybrid_) rt_.hybrid_->invalidate(true);
 }
 bool DeviceOps::midiEffectBypassed(int32_t t, int32_t i) const {
     auto* m = midiDeviceAt(t, i);

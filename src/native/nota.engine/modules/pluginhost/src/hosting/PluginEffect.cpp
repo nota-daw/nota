@@ -183,7 +183,7 @@ void PluginEffect::processPlanar(dsp::PlanarAudioSpan io, int32_t frames) {
 void PluginEffect::invokePluginBlock(int32_t frames, const float* scBuf, int32_t scFrames, float* (&ptrs)[kMaxChans],
     const float*& outL, const float*& outR) {
     if (hasSidechain_ && scBuf != nullptr && scFrames >= frames && scChanOffset_ >= 0) {
-        const float scGain = math::dbToLin(sidechainGainDb());
+        const float scGain = math::dbToLin(renderedSidechainGain());
         if (scNumChans_ >= 2 && scChanOffset_ + 1 < activeStorageChans_) {
             float* sl = storage_[static_cast<size_t>(scChanOffset_)].data();
             float* sr = storage_[static_cast<size_t>(scChanOffset_ + 1)].data();
@@ -217,7 +217,8 @@ bool PluginEffect::processPiece(float* buf, int32_t frames, const float* scBuf, 
     const float* ol = nullptr;
     const float* orr = nullptr;
     invokePluginBlock(frames, scBuf, scFrames, ptrs, ol, orr);
-    math::interleaveWetDryMix(buf, ol, orr, frames, sidechainMix(), 1.0f - sidechainMix());
+    const float mix = renderedSidechainMix();
+    math::interleaveWetDryMix(buf, ol, orr, frames, mix, 1.0f - mix);
     return dsp::SilenceGate::isBufferSilent(buf, frames * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
 }
 
@@ -236,7 +237,8 @@ bool PluginEffect::processPlanarPiece(float* dstL, float* dstR, int32_t frames, 
     const float* ol = nullptr;
     const float* orr = nullptr;
     invokePluginBlock(frames, scBuf, scFrames, ptrs, ol, orr);
-    math::mixPlanarWetDry(dstL, dstR, ol, orr, frames, sidechainMix(), 1.0f - sidechainMix());
+    const float mix = renderedSidechainMix();
+    math::mixPlanarWetDry(dstL, dstR, ol, orr, frames, mix, 1.0f - mix);
     return dsp::SilenceGate::isBufferSilent(dstL, frames, dsp::SilenceGate::kDefaultReleaseThreshold) &&
            dsp::SilenceGate::isBufferSilent(dstR, frames, dsp::SilenceGate::kDefaultReleaseThreshold);
 }

@@ -30,6 +30,7 @@
 #include "recording/RecordingOps.h"
 #include "session/SessionOps.h"
 #include "io/IoOps.h"
+#include "io/MidiOutService.h"
 #include "tracks/TrackOps.h"
 #include "devices/RackOps.h"
 #include "recording/RecordingTypes.h"
@@ -59,6 +60,7 @@ namespace nota::detail {
 class RenderGraphExecutor;
 class HybridBufferController;
 struct EngineApiAccess;
+struct MasterMidiSlice;
 
 class EngineRuntime {
     friend class RenderGraphExecutor;
@@ -243,6 +245,64 @@ class EngineRuntime {
     }
     PanLaw panLaw() const { return authoring_ ? authoring_->panLaw : PanLaw::Balance; }
 
+    // --- MIDI routing (specs/115) ---
+    using MainOutputResult = engine::MainOutputResult;
+    MainOutputResult setTrackMainOutput(int32_t trackId, int32_t destination);
+    int32_t trackMainOutput(int32_t trackId) const;
+    bool setTrackSendConnections(int32_t trackId, const std::vector<std::pair<int32_t, float>>& sends);
+    uint64_t routingMidiOutputSerial(int32_t trackId, uint64_t identity) const;
+    uint64_t routingObjectId(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot) const;
+    SidechainSettings sidechainSettings(const Graph& g, const Device& d) const;
+    SidechainSettings sidechainSettings(const Graph& g, const Instrument& i) const;
+    SidechainSlots sidechainSlotsFor(const Graph& g) const;
+    void copySidechainSettings(const Device& src, Device& dst) const;
+    void copySidechainSettings(const Instrument& src, Instrument& dst) const;
+    void copyRackSidechainSettings(const RackCore& src, const RackCore& dst) const;
+    int32_t setSidechainSettings(Device* d, Instrument* i, const SidechainSettings& settings, bool checkpoint);
+    int32_t addressedSidechainKind(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot) const;
+    int32_t setAddressedSidechain(int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        int32_t source, int32_t part, int32_t pre, float gain, float mix);
+    bool addressedSidechain(
+        int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot, SidechainSettings& settings) const;
+    void requestKeyActivity() noexcept { keyActivityRequested_.store(true, std::memory_order_relaxed); }
+    void addressedKeyActivity(int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot, uint64_t identity,
+        float& peak, uint64_t& midi) const;
+    void addressedOutputActivity(int32_t track, int32_t rack, int32_t chain, int32_t kind, int32_t slot,
+        uint64_t identity, float& peak, uint64_t& midi) const;
+    bool sidechainConsumer(
+        int32_t trackId, int32_t rack, int32_t chain, int32_t kind, int32_t slot, Device*& d, Instrument*& i) const;
+    // External MIDI (specs/115): a track that plays a synth over a MIDI output. Setting the
+    // destination makes a new instance (one undo step); the old one, leaving the graph, releases
+    // its notes at its output. uid "" = no destination; channel 1-16, or 0 = Keep channels.
+    int32_t addExternalMidiTrack();
+    bool setExternalMidi(int32_t trackId, const std::string& uid, int32_t channel, const std::string& name = {},
+        const std::string& roleId = {});
+    // The instance itself (message thread), for the destination's name and role; null if not External MIDI.
+    std::shared_ptr<const ExternalMidi> externalMidiAt(int32_t trackId) const;
+    int32_t externalMidiStatus(int32_t trackId) const; // 0 none, 1 sending, 2 unavailable, -1 not External MIDI
+    uint32_t externalMidiDropped(int32_t trackId) const;
+    // Project MIDI output roles (specs/115 US4), in the graph so undo restores them. Set: the
+    // whole table (one undo step). Rebind: the role's output, and every External MIDI track that
+    // follows it to that output (channels kept), in one publish — refused (false) while the
+    // transport plays (FR-015) or for an unknown role.
+    const std::vector<MidiOutputRole>& midiRoles() const {
+        static const std::vector<MidiOutputRole> kNone;
+        return authoring_->midiRoles ? *authoring_->midiRoles : kNone;
+    }
+    bool setMidiRoles(std::vector<MidiOutputRole> roles);
+    bool rebindMidiRole(const std::string& roleId, const std::string& uid, const std::string& name);
+    // Every input on a set of channels, or a list of ports each on its own channels.
+    bool setTrackMidiInputs(int32_t trackId, bool all, uint16_t allChannels, std::vector<Track::InputRoute> routes);
+    // The saved list (message thread): all, the channels for all, and the routes by uid.
+    std::shared_ptr<const Track> trackForMidiInput(int32_t trackId) const { return findTrackAuthoring(trackId); }
+    std::string uidOfMidiSource(int32_t source) const; // "" when no open port has that index
+    MidiInputFilter resolveMidiInput(const Track& t) const;
+    void publishTrackMidiInput(Track& t, const MidiInputFilter& f);
+    void resolveAllMidiInputs(); // ports came or went: every track picks its list up again by uid
+    bool setTrackMidiSources(int32_t trackId, const std::vector<int32_t>& sources);
+    int32_t trackMidiSourceCount(int32_t trackId) const;
+    int32_t trackMidiSourceAt(int32_t trackId, int32_t index) const;
+
     // --- offline render (tests / export) ---
     void renderOffline(float* out, int32_t frames);
     // Render at a specific sample rate (WAV export, M6-4). Sets the transport
@@ -259,23 +319,46 @@ class EngineRuntime {
     void drainCommands(Graph* g);
     void applyLaunchCancel(Graph* g, const Command& c); // #480: cancel queued Session launches
     static bool isUnderGroup(const Graph& g, const Track& t, int32_t groupId);
-    void drainLiveMidi(double blockStartBeat, bool playing);
+    void mixMainAudio(
+        Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart, bool playing, double spb);
+    void drainLiveMidi(Graph* g, double blockStartBeat, bool playing);
     bool renderInstrumentRaw(Graph* g, Track& t, float* dst, int32_t frames, double blockStart, double spb,
         bool playing, size_t trackIdx = SIZE_MAX);
     int gatherInstrumentNotes(Track& t, MidiEv* evs, int n, int32_t frames, double blockStart, double spb, bool playing,
         ExprEv* xev = nullptr, int* xn = nullptr);
     int computeInstrumentMidi(Track& t, MidiEv* evs, int32_t frames, double blockStart, double spb, bool playing,
         bool arrangementActive, ExprEv* xev = nullptr, int* xn = nullptr, const Graph* g = nullptr,
-        size_t trackIdx = SIZE_MAX);
+        size_t trackIdx = SIZE_MAX, bool routingBookOnly = false);
+    void prepareSessionMidi(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
+    int computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, double spb, ExprEv* xev, int& xn);
+    bool sessionMidiMonitoring(const Track& t) const;
+    // Pre-pass: fill rs_->blockMidi/blockMidiN for Arrangement and Session instruments.
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
-    void feedMidiKey(Graph* g, Device& d, int32_t srcTrackId);
-    void feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames); // specs/044
+    void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn, double blockStart, double spb,
+        bool playing, MidiFanIn* captureInput = nullptr, size_t selfIndex = SIZE_MAX);
+    // Serial routed capture reuses these source identities in emitted-event order.
+    struct {
+        std::array<MidiNoteBook::Origin, 1024> notes;
+        std::array<MidiNoteBook::Origin, 1024> expression;
+    } captureOrigins_;
+    void captureRoutedInputs(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
+    // Hand a MIDI-keyed device its source track's notes for this block (from rs_->blockMidi).
+    void feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool measure = true);
+    // Sidechain / MIDI key for a device and, for a rack, its chain children (specs/044).
+    void feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32_t frames, bool measure = true);
     void feedInstrumentKeys(Graph* g, Track& t, int32_t frames);
-    void feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, int32_t frames);
-    void renderSessionSlotRaw(Track& t, float* dst, int32_t frames, double spb);
-    int applyMidiEffects(
-        Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb, bool playing);
+    void feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTrackId, int32_t frames, bool measure = true);
+    void observeAudioKey(dsp::RoutingInputActivity& activity, const float* input, int32_t frames);
+    std::atomic<bool> keyActivityRequested_{false};
+    std::atomic<uint32_t> completedKeyActivityBlock_{0};
+    std::atomic<uint64_t> completedKeyActivityRevision_{0};
+    uint32_t keyActivityBlock_ = 0, nextKeyActivityBlock_ = 0;
+    int32_t keyActivityFramesLeft_ = 0;
+    void renderSessionSlotRaw(
+        Track& t, float* dst, int32_t frames, double spb, Graph* g = nullptr, double blockStart = 0);
+    int applyMidiEffects(Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb,
+        bool playing, bool trackOutputOwnership = true);
     void applyMidiCcRouting(Track& t, const Graph* g = nullptr, size_t trackIdx = SIZE_MAX);
     void renderSessionAudioSlotRaw(Track& t, float* dst, int32_t frames, double spb);
     void renderAudioClipsRaw(
@@ -297,7 +380,16 @@ class EngineRuntime {
     void renderTone(float* out, int32_t numFrames);
     void masterPanStage(float* out, int32_t frames, float pan, PanLaw law); // specs/099
     void masterPanSnap(float pan, PanLaw law);
+    void processMasterPiece(Graph& g, float* out, int32_t frames, double spb, double sample, bool playing, bool snap);
     void processMasterChain(Graph& g, float* out, int32_t numFrames, double spb, int32_t nAnchors); // specs/099
+    void replayMasterCv(const RenderRoutingPlan& plan, const float* values);
+    const float* masterAudioKeys_ = nullptr;
+    size_t masterAudioKeyStride_ = 0;
+    const MasterMidiSlice* masterMidiKeys_ = nullptr;
+    const MidiEv* masterMidiEvents_ = nullptr;
+    void feedMasterKey(const Graph& g, Device& device, int32_t frames);
+    size_t captureMasterMidi(const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity);
+    float* masterCvCapture_ = nullptr; // current render segment; null outside deferred Master processing
 
     // message thread
     std::shared_ptr<Track> findTrackAuthoring(int32_t id) const;
@@ -306,6 +398,14 @@ class EngineRuntime {
                                         : beat * spb;
     }
     std::shared_ptr<Track> cloneTrack(const Track& t) const;
+    static bool mainAudioOrder(const Graph& graph, std::vector<size_t>& order);
+    bool needsMainAudioPlan(const Graph& graph) const;
+    static void mergeRoutingSends(std::vector<RoutingSendChange>& into, const std::vector<RoutingSendChange>& later);
+    void restoreRoutingSends(Graph& graph, const std::vector<RoutingSendChange>& changes, bool after) const;
+    void captureInverseRoutingSends(UndoEntry& inverse, const UndoEntry& entry, bool after) const;
+    void captureRoutingSendSnapshot(UndoEntry& entry) const;
+    bool repairRoutingFeedback(Graph& graph, const UndoEntry& target, UndoEntry& inverse, bool after) const;
+    void prepareMainAudio(Graph& graph) const;
     static bool articulationsCurrent(const Track& t); // specs/085
     static void settleArticulations(Track& t);
     void publish(std::shared_ptr<Graph> g); // checkpoints (undo), then publishRaw
@@ -346,6 +446,8 @@ class EngineRuntime {
     Transport transport_;
 
     std::shared_ptr<Graph> authoring_;
+    uint64_t nextGraphRevision_ = 0; // authoring thread only
+    uint64_t nextMidiPipelineRevision_ = 0;
     SnapshotHistory<Graph> graphHist_; // retired once 2 renders pass after replacement
     int32_t nextTrackId_ = 1;
     int32_t nextTakeId_ = 0; // AudioTake::id (specs/067); never reused
@@ -420,9 +522,8 @@ class EngineRuntime {
     template <bool Mapped = false, bool Retained = false>
     void mixAudioClip(const AudioClip& clip, float* dst, int32_t frames, double blockStart, double spb, float extraGain,
         const Transport& clock, bool forceSyncFill = false);
-    std::array<std::atomic<int32_t>, kMaxMidiTakeLanes> midiLaneTrack_{}; // specs/086
-    std::array<std::atomic<int32_t>, kMaxMidiTakeLanes> midiLaneSrc_{};
-    std::array<std::atomic<int32_t>, kMaxMidiTakeLanes> midiLaneCh_{};
+    std::array<std::atomic<int32_t>, kMaxMidiTakeLanes> midiLaneTrack_{};   // specs/086
+    std::array<AtomicMidiInputFilter, kMaxMidiTakeLanes> midiLaneFilter_{}; // specs/115
     std::atomic<int32_t> midiLaneCount_{0};
     std::vector<MidiTakeLane> midiLanes_;
     SnapshotHistory<SessionLaneSlots> laneSlotsHist_;
@@ -537,23 +638,19 @@ class EngineRuntime {
     bool prevRecording_ = false;
     std::array<RtMidiLane, 16> rtMidiLanes_{}; // specs/086
     int32_t rtMidiLaneCount_ = 0;
-    int32_t rtLaneSrc_[16] = {}, rtLaneCh_[16] = {};
+    MidiInputFilter rtLaneFilter_[16] = {};
     bool laneTakes(int32_t lane, const MidiEvent& e) const;
+    static constexpr int kTargetedOwner = -2; // a lane note's owner: a track-addressed event
+    // Ends lane `lane`'s pending note `pitch` now, on the lane's clock (audio thread).
+    void closeRecordedNote(int32_t lane, int pitch);
     int32_t midiLaneOfRt(int32_t trackId) const;
-    void captureRoutedNotes(int32_t lane, const MidiEv* evs, int n, double blockStart, double spb, double clockOffset);
     void captureLiveExpr();
     bool liveDown_[128] = {}; // live keys held across record-arm (#56)
     double livePressBeat_[128] = {};
     float livePressVel_[128] = {};
     int32_t livePressTrack_[128] = {};
     int8_t livePressSource_[128] = {}, livePressChannel_[128] = {}; // specs/086
-    bool routedDown_[128] = {};                                     // routed keys held on routedOwner_
-    double routedPressBeat_[128] = {};
-    float routedPressVel_[128] = {};
-    int32_t routedOwner_ = -1;
-    bool routedSeedFromNow_ = false; // specs/078
-    bool routedSeedPending_ = false;
-    void trackRoutedDown(int32_t ownerId, const MidiEv* evs, int n, double blockStart, double spb, bool timed);
+    bool routedSeedFromNow_ = false; // a retried take seeds held routed notes at its new start (specs/078)
     double countInClockOffset() const {
         const double denom = static_cast<double>(countInDenominator_);
         return countInActive_ ? -(countInTotal_ - countInPos_) * 4.0 / denom : 0.0;
@@ -609,11 +706,13 @@ class EngineRuntime {
     int32_t liveRelease_[kMaxLiveRelease] = {};
     int liveReleaseCount_ = 0;
     int liveNotesFor(const Track& t, bool untargeted, bool targeted, bool stillTakes, MidiEv* evs, int n);
-    static int releaseRouted(Track::LiveHeld& held, MidiEv* evs, int n);
     bool takesLiveEvent(const Track& t, const MidiEvent& e) const;
+    void followSilentPedals(Graph* g, Track& t); // a skipped External MIDI track keeps its held pedals current
     bool passesMidiInput(const Track& t, const MidiEvent& e) const;
-    void applyLiveExpression(Graph* g, const Track& t, Instrument& inst) const;
     std::atomic<int32_t> auditionTrackId_{-1};
+    // Bumped when the MIDI inputs reopen with an index naming another device (IoOps::openMidiInput):
+    // live keys and pedals held under the old indices end on each track's next render.
+    std::atomic<uint32_t> midiSourceLayoutGen_{0};
     std::atomic<float> liveCtl_[kCtlCount]{};
     std::atomic<uint32_t> liveCtlTouch_[kCtlCount]{};
     LiveCtlIn liveCtlIn_[kCtlInputs][kCtlCount]; // input 0 = none, 1 + s = MIDI source s
@@ -655,8 +754,6 @@ class EngineRuntime {
     void ensureBlockCapacity(int32_t frames);
     bool renderLeafDry(Track& t, float* dst, const LeafWork& w, Graph* g, int32_t frames, double blockStart, double spb,
         bool playing, const TransportInfo& ti, bool arrangementActive, size_t trackIdx = SIZE_MAX);
-    void processLeafDevices(Track& t, float* buf, const LeafWork& w, Graph* g, int32_t frames, double blockStart,
-        double spb, bool playing, const TransportInfo& ti);
     std::unique_ptr<AudioThreadPool> pool_ = std::make_unique<AudioThreadPool>();
     std::unique_ptr<HybridBufferController> hybrid_;
     std::atomic<int64_t> streamThresholdBytes_{kDefaultStreamThresholdBytes};
@@ -668,6 +765,8 @@ class EngineRuntime {
     std::vector<float> freezeCaptureBuf_;
     int64_t freezeCapFrames_ = 0;
     int64_t freezeCursor_ = 0;
+    int32_t freezeCaptureRoutingLatency_ = -1;
+    double freezeCaptureLatencyRate_ = 0.0;
     double freezeCaptureSpb_ = 0.0;
     std::shared_ptr<const Track::FrozenTiming> freezeCaptureTiming_;
     double preparedSR_ = 0.0;
@@ -681,10 +780,10 @@ class EngineRuntime {
     // Double-buffered route & pre-FX buses (Phase B/D, specs/050) + tap rings (#563)
     std::array<std::vector<float>, kMaxRoutes> routeBus_, routeBusNext_;
     std::array<std::vector<float>, kMaxRoutes> routeBusPre_, routeBusPreNext_;
-    std::atomic<int32_t> routeSlotTrackId_[kMaxRoutes];
-    std::atomic<uint64_t> routeSlotPart_[kMaxRoutes];
-    std::atomic<int32_t> routeSlotCount_{0};
-    std::atomic<uint64_t> routingEpoch_{1};
+    // The graph captured for this render block owns a complete route table.
+    SidechainSlots renderSidechainSlots_;
+    const Graph* slotsGraph_ = nullptr; // the publication renderSidechainSlots_ was taken from
+    uint64_t slotsRevision_ = 0;
     std::vector<float> silentKey_;
     std::array<std::vector<float>, kMaxRoutes> trackTapRing_;
     int32_t trackTapRingTrack_[kMaxRoutes];
@@ -696,24 +795,29 @@ class EngineRuntime {
     void advanceMonitorLag(int32_t frames);
     void publishTrackTapRings(int32_t frames);
     void feedPartTaps(const Track& t);
-    const float* keyBuffer(int32_t src, uint64_t part, bool pre) const;
+    const float* keyBuffer(int32_t src, uint64_t part, bool pre, int32_t consumerTrack) const; // audio thread
     int32_t routeSlotFor(int32_t trackId, uint64_t part) const {
-        const int32_t n = routeSlotCount_.load(std::memory_order_acquire);
-        for (int32_t s = 0; s < n; ++s)
-            if (routeSlotTrackId_[s].load(std::memory_order_relaxed) == trackId &&
-                routeSlotPart_[s].load(std::memory_order_relaxed) == part)
-                return s;
-        return -1;
+        return authoring_ ? authoring_->sidechainSlots.find(trackId, part) : -1;
     }
-    int32_t routeSlotForTrack(int32_t trackId) const { return routeSlotFor(trackId, 0); }
+    int32_t renderRouteSlotFor(int32_t trackId, uint64_t part) const {
+        return renderSidechainSlots_.find(trackId, part);
+    }
+    int32_t renderRouteSlotForTrack(int32_t trackId) const { return renderRouteSlotFor(trackId, 0); }
     bool trackFeedsRoute(int32_t trackId) const {
-        const int32_t n = routeSlotCount_.load(std::memory_order_acquire);
-        for (int32_t s = 0; s < n; ++s)
-            if (routeSlotTrackId_[s].load(std::memory_order_relaxed) == trackId) return true;
+        for (int32_t s = 0; s < renderSidechainSlots_.count; ++s)
+            if (renderSidechainSlots_.keys[s].track == trackId) return true;
         return false;
     }
 
     IoOps io_{*this};
+    // MIDI out (specs/115): the block clock External MIDI stamps its messages with, the frames an
+    // offline render has counted, and the thread that owns every MIDI output. Declared after io_
+    // (the test ports), so it stops (and releases what it holds) before they go.
+    MidiRenderClock midiClock_;
+    uint64_t offlineFrames_ = 0;
+    MidiOutService midiOut_;
+    bool externalMidiRouted_ = false; // the last publish handed the MIDI out thread a route (message thread)
+    void syncExternalMidi(const Graph& g);
     mutable std::unordered_map<int32_t, std::vector<float>> instrumentDefaults_;
     mutable std::unordered_map<int32_t, std::vector<uint32_t>> builtinParamFlags_;
 
