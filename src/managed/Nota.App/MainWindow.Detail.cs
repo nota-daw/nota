@@ -813,6 +813,7 @@ public partial class MainWindow
                     !Engine.TryGetClipInfo(clip.TrackId, clip.ClipIndex, out var current) || !current.IsMidi ||
                     Math.Abs(current.StartBeat - clip.StartBeat) > 1e-8 ||
                     Math.Abs(current.LengthBeats - clip.LengthBeats) > 1e-8) return;
+                roll.CancelPreview();
                 Engine.TrimClip(clip.TrackId, clip.ClipIndex, start, length);
                 Timeline.Refresh();
                 ReloadEditorNotes();

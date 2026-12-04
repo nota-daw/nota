@@ -921,6 +921,7 @@ public sealed partial class ArrangementView
                 // is resized (ends: latest first; starts: earliest first).
                 bool growsRight = _drag == Drag.TrimR;
                 targets.Sort((a, b) => growsRight ? b.start.CompareTo(a.start) : a.start.CompareTo(b.start));
+                _o.ClipSourcesChanging?.Invoke();
                 _o.OneUndoStep(() =>
                 {
                     foreach (var (track, clip, midi, start, len) in targets)
@@ -1152,14 +1153,7 @@ public sealed partial class ArrangementView
             }
 
             if (makeUnique)
-            {
-                _o.OneUndoStep(() =>
-                {
-                    foreach (var (track, clip) in members)
-                        engine.MakeClipUnique(track, clip);
-                });
-                _o.Refresh();
-            }
+                _o.MakeClipsUnique(members);
             else
                 _o.SetSelection(members);
         }
@@ -1329,6 +1323,7 @@ public sealed partial class ArrangementView
             if (HasMultipleLoopOccurrences(clip))
                 edits.Add(MenuKit.Item(Loc.T("arrangement.lane_control.make_repeat_unique"), GlyphKind.ChainLink, () =>
                 {
+                    _o.ClipSourcesChanging?.Invoke();
                     if (_o._engine?.MakeClipLoopOccurrenceUnique(trackId, idx, beat) is int occurrence && occurrence >= 0)
                     {
                         _o.Refresh();
@@ -1345,7 +1340,7 @@ public sealed partial class ArrangementView
             if (clip.SharesSource)
                 edits.Add(MenuKit.Item(Loc.T("arrangement.lane_control.make_unique"), GlyphKind.ChainLink, () =>
                 {
-                    if (_o._engine?.MakeClipUnique(trackId, idx) == true) _o.Refresh();
+                    _o.MakeClipsUnique([(trackId, idx)]);
                 }));
             if (!clip.IsMidi)
                 edits.Add(MenuKit.Item(Loc.T("arrangement.lane_control.fade_at_splits"), GlyphKind.Split, () =>

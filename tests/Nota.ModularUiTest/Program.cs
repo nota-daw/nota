@@ -596,6 +596,18 @@ if (args.Contains("--arrangement-clip-copy"))
         "Make unique unlinks only that clip and retains its placement and notes");
     Check(reopened.Undo() && reopened.GetClipSourceId(linkedSecond.Id, 0) == midiSource,
         "one undo restores the original source link");
+    var unlinkView = new ArrangementView { Engine = reopened };
+    NotaNote[] originalBeforeUnlink = reopened.GetClipNotes(linkedFirst.Id, 0);
+    reopened.SetClipNotesLive(linkedFirst.Id, 0, [new NotaNote(83, 0.25, 0.5, 0.7f)]);
+    unlinkView.ClipSourcesChanging += () => reopened.SetClipNotesLive(linkedFirst.Id, 0, originalBeforeUnlink);
+    unlinkView.MakeClipsUnique([(linkedFirst.Id, 0), (linkedSecond.Id, 0)]);
+    Check(reopened.GetClipSourceId(linkedFirst.Id, 0) == 0 && reopened.GetClipSourceId(linkedSecond.Id, 0) == 0
+        && reopened.GetClipNotes(linkedFirst.Id, 0).SequenceEqual(originalBeforeUnlink)
+        && reopened.GetClipNotes(linkedSecond.Id, 0).SequenceEqual(originalBeforeUnlink),
+        "Make all unique cancels a live preview before either clip detaches");
+    Check(reopened.Undo() && reopened.GetClipSourceId(linkedSecond.Id, 0) == midiSource
+        && reopened.GetClipNotes(linkedSecond.Id, 0).SequenceEqual(originalBeforeUnlink),
+        "undoing Make all unique restores the link without bringing back a canceled preview");
     reopened.TrimClip(linkedFirst.Id, 0, 1.25, 1.75);
     Check(reopened.GetClipSourceId(linkedFirst.Id, 0) == 0
         && reopened.GetClipSourceId(linkedSecond.Id, 0) == midiSource

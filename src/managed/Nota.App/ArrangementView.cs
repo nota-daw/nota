@@ -2295,19 +2295,30 @@ public sealed partial class ArrangementView : UserControl
         return any;
     }
 
+    /// <summary>Drop any tool preview before an edit changes clip indices or copies or replaces a source.</summary>
+    public event Action? ClipSourcesChanging;
+
+    internal void MakeClipsUnique(IReadOnlyList<(int Track, int Clip)> members)
+    {
+        if (_engine is not { } engine || members.Count == 0) return;
+        ClipSourcesChanging?.Invoke();
+        OneUndoStep(() =>
+        {
+            foreach (var (track, clip) in members)
+                engine.MakeClipUnique(track, clip);
+        });
+        Refresh();
+    }
+
     /// <summary>Runs <paramref name="edit"/>, which removes clips, and tells the open editors
     /// where the rest went: a removal shifts the later clips of a track down an index, and an
     /// editor still on the old index would show — and edit — a clip that is gone or another one
     /// (#647). The removal is passed on as a block move, so an undo or redo of it takes the
     /// editors along too.</summary>
-    /// <summary>Clips are about to be removed: a clip tool's preview is dropped first, while the
-    /// indices it would put the clip's own notes back under still name its clips.</summary>
-    public event Action? ClipsRemoving;
-
     internal void RemovingClips(IEnumerable<int> touched, Action edit)
     {
         // The rows, and the touched tracks besides (a folded group's children have no row).
-        ClipsRemoving?.Invoke();
+        ClipSourcesChanging?.Invoke();
         var tracks = _tracks.Select(t => t.Id).Concat(touched).Where(id => id > 0).Distinct().ToList();
         var before = ClipStartsOf(tracks);
         edit();
