@@ -51,6 +51,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton<PluginAvailability>();
         services.AddSingleton<IPluginStore, PluginStore>();
         services.AddSingleton<ISampleStore, SampleStore>();
+        services.AddSingleton<IThemeRegistry, ThemeRegistry>();
         services.AddSingleton<ISampleAnalyzer, SampleAnalyzer>();
         services.AddSingleton<ISampleIndex, SampleLibraryIndex>();
         services.AddSingleton<IModelStore>(_ => new ModelStore());

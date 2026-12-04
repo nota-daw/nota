@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // Settings (nota-design/Nota Settings.html): 880×640 with a 188px sidebar grouped as
-// Devices, Remote control, Plug-ins, Downloads, and General
-// and General (Library / Appearance / Shortcuts), and a content pane per section under a
+// Devices, Remote control, Plug-ins, Downloads (plug-ins / sample packs / AI models / themes)
+// and General (Appearance / Library / Shortcuts / Connections …), and a content pane per section under a
 // title + subtitle header. Audio device / sample-rate / buffer are persisted natively (audio.json)
 // and applied by restarting the backend (MainWindowViewModel.ApplyAudioSettings); scan
 // folders go through the catalog. Test: a 440 Hz sine through the master (toggle; stopped

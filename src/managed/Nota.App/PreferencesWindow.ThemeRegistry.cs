@@ -3,14 +3,13 @@
 
 using System;
 using System.IO;
-using System.Linq;
-using System.Net.Http;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Microsoft.Extensions.DependencyInjection;
+using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Application.Themes;
 
@@ -35,8 +34,11 @@ public sealed partial class PreferencesWindow
             },
         };
 
+        // The registry's index.json (cached for a day, used offline) lists every theme with its
+        // file; each is validated here again, so a damaged entry is skipped, never shown.
+        var registry = App.Services.GetRequiredService<IThemeRegistry>();
         CancellationTokenSource? request = null;
-        async Task Load()
+        async Task Load(bool fresh)
         {
             using var load = new CancellationTokenSource();
             request?.Cancel();
@@ -45,38 +47,28 @@ public sealed partial class PreferencesWindow
             refresh.IsEnabled = false;
             items.Children.Clear();
             status.Text = Loc.T("preferences.theme_registry.loading");
-            int skipped = 0;
             try
             {
-                var files = await GitHubThemeRegistry.ListAsync(ct);
-                foreach (var file in files.OrderBy(f => f.Name, StringComparer.Ordinal))
+                var themes = await registry.FetchAsync(fresh, ct);
+                ct.ThrowIfCancellationRequested();
+                int skipped = 0;
+                foreach (var entry in themes)
                 {
-                    try
-                    {
-                        var json = await GitHubThemeRegistry.ReadThemeAsync(file, ThemeFile.MaxFileBytes, ct);
-                        ct.ThrowIfCancellationRequested();
-                        var validation = json is null ? null : NotaThemes.Validate(json);
-                        if (validation?.Theme is { } theme && validation.IsValid
-                            && file.Name == theme.Id + ".json" && !NotaThemes.IsBuiltIn(theme.Id))
-                        {
-                            items.Children.Add(RegistryCard(NotaThemes.FromParsed(validation, ThemeSource.Preview), json!));
-                            continue;
-                        }
-                    }
-                    catch (Exception ex) when (ex is InvalidDataException or JsonException or FormatException)
-                    {
-                        // A damaged registry entry must not hide the other themes.
-                    }
-                    skipped++;
+                    var validation = entry.Json.Length <= ThemeFile.MaxFileBytes ? NotaThemes.Validate(entry.Json) : null;
+                    if (validation?.Theme is { } parsed && validation.IsValid
+                        && parsed.Id == entry.Id && !NotaThemes.IsBuiltIn(parsed.Id))
+                        items.Children.Add(RegistryCard(NotaThemes.FromParsed(validation, ThemeSource.Preview)));
+                    else
+                        skipped++;
                 }
                 status.Text = skipped > 0 ? Loc.Plural("preferences.theme_registry.skipped", skipped)
                     : items.Children.Count == 0 ? Loc.T("preferences.theme_registry.empty") : "";
             }
-            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException
-                or InvalidOperationException or System.Collections.Generic.KeyNotFoundException)
+            catch (StoreException ex)
             {
-                if (!ct.IsCancellationRequested) status.Text = Loc.T("preferences.theme_registry.failed");
+                if (!ct.IsCancellationRequested) status.Text = ex.Message;
             }
+            catch (OperationCanceledException) { }
             finally
             {
                 if (ReferenceEquals(request, load))
@@ -87,13 +79,13 @@ public sealed partial class PreferencesWindow
             }
         }
 
-        host.AttachedToVisualTree += (_, _) => _ = Load();
+        host.AttachedToVisualTree += (_, _) => _ = Load(fresh: false);
         host.DetachedFromVisualTree += (_, _) => request?.Cancel();
-        refresh.Click += (_, _) => _ = Load();
+        refresh.Click += (_, _) => _ = Load(fresh: true);
         return host;
     }
 
-    private static Control RegistryCard(NotaColourTheme theme, string json)
+    private static Control RegistryCard(NotaColourTheme theme)
     {
         var install = Btn(Loc.T("preferences.theme_registry.install"));
         var feedback = Caption("", muted: true);
@@ -122,7 +114,7 @@ public sealed partial class PreferencesWindow
                 NotaThemes.ReloadUser();
                 if (NotaThemes.Find(theme.Id) is not null) return;
                 using (var writer = new StreamWriter(new FileStream(temp, FileMode.CreateNew)))
-                    writer.Write(json);
+                    writer.Write(NotaThemes.ToFile(theme));   // the validated theme, in Nota's own layout
                 File.Move(temp, Path.Combine(folder, theme.Id + ".json"));
                 NotaThemes.ReloadUser();
             }

@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// GitHub for the community theme registry: connecting an account (.Connection.cs) and opening
+// a pull request with a user theme (.Submission.cs). Browsing does not come here: the catalog
+// is the registry's published index.json (IThemeRegistry), which needs no account.
 
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Net;
-using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,48 +23,6 @@ internal static partial class GitHubThemeRegistry
     private const string Repo = "nota-themes-registry";
     private const string Upstream = $"repos/{Owner}/{Repo}";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
-
-    internal sealed record RegistryFile(string Name, string Revision);
-
-    internal static async Task<IReadOnlyList<RegistryFile>> ListAsync(CancellationToken ct)
-    {
-        using var head = await ApiAsync(HttpMethod.Get, $"{Upstream}/commits/HEAD", ct,
-            allowed: HttpStatusCode.Conflict);
-        if (head is null) return Array.Empty<RegistryFile>();
-        var revision = head.RootElement.GetProperty("sha").GetString();
-        if (revision is not { Length: 40 } || !revision.All(Uri.IsHexDigit)) throw new InvalidDataException();
-
-        // Pin the directory and every download to the same commit. File bodies use GitHub's
-        // raw host, so opening the catalog does not spend one REST rate-limit slot per theme.
-        using var result = await ApiAsync(HttpMethod.Get, $"{Upstream}/contents/themes?ref={revision}", ct,
-            allowed: HttpStatusCode.NotFound);
-        if (result is null) return Array.Empty<RegistryFile>();
-        var files = new List<RegistryFile>();
-        foreach (var entry in result.RootElement.EnumerateArray())
-        {
-            var name = entry.GetProperty("name").GetString()!;
-            if (entry.GetProperty("type").GetString() == "file"
-                && name.EndsWith(".json", StringComparison.Ordinal))
-                files.Add(new(name, revision));
-        }
-        return files;
-    }
-
-    internal static async Task<string?> ReadThemeAsync(RegistryFile file, int maxBytes, CancellationToken ct)
-    {
-        var url = $"https://raw.githubusercontent.com/{Owner}/{Repo}/{file.Revision}/themes/{Uri.EscapeDataString(file.Name)}";
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(Http.Timeout);
-        using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-        if (response.StatusCode == HttpStatusCode.NotFound) return null;
-        response.EnsureSuccessStatusCode();
-        try
-        {
-            var bytes = await ReadBoundedAsync(response, maxBytes, deadline.Token);
-            return Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
-        }
-        catch (InvalidDataException) { return null; }
-    }
 
     private static async Task<JsonDocument?> ApiAsync(HttpMethod method, string path, CancellationToken ct,
         string? token = null, object? body = null, HttpStatusCode? allowed = null, int maxResponseBytes = 4 * 1024 * 1024)
