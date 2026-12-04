@@ -803,10 +803,15 @@ public partial class MainWindow
                 Timeline.Refresh();
                 ReloadEditorNotes();
             },
+            HasOpenLinkedCopies = () => roll.Clips.Count > 1 && OpenLinkedSources(roll).Count > 0,
             CommitClips = (changed, drawBaseline) =>
             {
                 var live = LiveClips(roll, changed);
                 if (live is null) return;
+                var linked = drawBaseline is null || roll.Clips.Count < 2 ? null : OpenLinkedSources(roll);
+                bool reloadLinked = linked is { Count: > 0 };
+                if (reloadLinked)
+                    live = CombineLinkedNoteEdits(roll, live, drawBaseline!, linked!);
                 bool reload = false;
                 Engine.BeginUndoGroup();
                 try
@@ -818,7 +823,7 @@ public partial class MainWindow
                             (roll.AutoExpand || drawBaseline is not null))
                         {
                             var current = Engine.GetClipNotes(cn.TrackId, cn.ClipIndex);
-                            if (drawBaseline is not null)
+                            if (drawBaseline is not null && linked?.Contains(Engine.GetClipSourceId(cn.TrackId, cn.ClipIndex)) != true)
                             {
                                 var baseline = drawBaseline.First(c => c.TrackId == cn.TrackId && c.ClipIndex == cn.ClipIndex);
                                 int slot = roll.Clips.IndexOf(cn.TrackId, cn.ClipIndex);
@@ -855,7 +860,7 @@ public partial class MainWindow
                 }
                 finally { Engine.EndUndoGroup(); }
                 Timeline.Refresh();
-                if (reload && drawBaseline is not null && ReferenceEquals(roll, _editorRoll))
+                if ((reloadLinked || reload && drawBaseline is not null) && ReferenceEquals(roll, _editorRoll))
                     ReloadEditorNotes(keepSelection: true);
                 else if (reload) Dispatcher.UIThread.Post(() =>
                 {
@@ -956,6 +961,73 @@ public partial class MainWindow
     // Every open clip's notes, as the engine holds them.
     private List<ClipNotes> ClipNotesOf(ClipSet set)
         => set.Clips.Select(c => new ClipNotes(c.TrackId, c.ClipIndex, Engine.GetClipNotes(c.TrackId, c.ClipIndex))).ToList();
+
+    private HashSet<ulong> OpenLinkedSources(PianoRollView roll)
+        => roll.Clips.Clips.Select(c => Engine.GetClipSourceId(c.TrackId, c.ClipIndex))
+            .Where(id => id != 0).CountBy(id => id).Where(pair => pair.Value > 1)
+            .Select(pair => pair.Key).ToHashSet();
+
+    private List<ClipNotes> CombineLinkedNoteEdits(PianoRollView roll, List<ClipNotes> changed,
+        IReadOnlyList<ClipNotes> baseline, HashSet<ulong> linked)
+    {
+        var combined = new List<ClipNotes>(changed.Count);
+        foreach (var group in changed.GroupBy(c =>
+        {
+            ulong id = Engine.GetClipSourceId(c.TrackId, c.ClipIndex);
+            return linked.Contains(id) ? (id, 0, 0) : (0UL, c.TrackId, c.ClipIndex);
+        }))
+        {
+            var first = group.First();
+            if (group.Key.Item1 == 0)
+            {
+                combined.Add(first);
+                continue;
+            }
+
+            var edits = group.Select(c =>
+            {
+                var prior = baseline.First(b => b.TrackId == c.TrackId && b.ClipIndex == c.ClipIndex);
+                int slot = roll.Clips.IndexOf(c.TrackId, c.ClipIndex);
+                Engine.TryGetClipInfo(c.TrackId, c.ClipIndex, out var info);
+                double offset = roll.Clips.Clips[slot].StartBeat - info.StartBeat;
+                return (prior.Notes, c.Notes, offset);
+            });
+            var notes = MergeLinkedNoteEdits(Engine.GetClipNotes(first.TrackId, first.ClipIndex), edits);
+            combined.Add(new ClipNotes(first.TrackId, first.ClipIndex, notes));
+        }
+        return combined;
+    }
+
+    internal static NotaNote[] MergeLinkedNoteEdits(IReadOnlyList<NotaNote> current,
+        IEnumerable<(IReadOnlyList<NotaNote> Before, IReadOnlyList<NotaNote> After, double Offset)> edits)
+    {
+        var removals = new Dictionary<NotaNote, int>();
+        var additions = new Dictionary<NotaNote, int>();
+        foreach (var (before, after, offset) in edits)
+        {
+            var delta = after.CountBy(n => n).ToDictionary();
+            foreach (var note in before) delta[note] = delta.GetValueOrDefault(note) - 1;
+            foreach (var (sourceNote, count) in delta)
+            {
+                if (count == 0) continue;
+                var note = sourceNote;
+                note.StartBeat += offset;
+                var counts = count < 0 ? removals : additions;
+                // Editing the same source occurrence on two copies counts once.
+                counts[note] = Math.Max(counts.GetValueOrDefault(note), Math.Abs(count));
+            }
+        }
+        var result = new List<NotaNote>(current.Count);
+        foreach (var note in current)
+        {
+            int count = removals.GetValueOrDefault(note);
+            if (count > 0) removals[note] = count - 1;
+            else result.Add(note);
+        }
+        foreach (var (note, count) in additions)
+            for (int i = 0; i < count; i++) result.Add(note);
+        return result.ToArray();
+    }
 
     private static NotaNote[] MergePendingNoteEdit(IReadOnlyList<NotaNote> baseline,
         IReadOnlyList<NotaNote> edited, IReadOnlyList<NotaNote> current, double offset)

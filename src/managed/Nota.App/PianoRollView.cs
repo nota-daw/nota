@@ -824,7 +824,8 @@ public sealed partial class PianoRollView : UserControl
         _gridControl.CancelDuplicateBeforeReload();
         // A track-mode set refreshed for the same track (a clip drawn, split, pasted; undo)
         // keeps the zoom, scroll and note selection the user is working with (specs/059).
-        bool keepView = _set.TrackMode && set.TrackMode && _pixelsPerBeat > 0
+        bool keepView = keepSelection && ReferenceEquals(set, _set) && _pixelsPerBeat > 0
+                        || _set.TrackMode && set.TrackMode && _pixelsPerBeat > 0
                         && _set.ActiveClip.TrackId == set.ActiveClip.TrackId;
         var kept = keepView || keepSelection ? SelectedNotesAbsolute() : null;
         bool rescroll = !keepView && !ReferenceEquals(set, _set) && set.IsMulti;
@@ -1279,7 +1280,11 @@ public sealed partial class PianoRollView : UserControl
     /// <summary>Live, no-undo variant of <see cref="CommitClips"/> (drags, tool previews).</summary>
     public Action<IReadOnlyList<ClipNotes>>? CommitClipsLive { get; set; }
 
-    private bool HasLivePath => CommitClipsLive is not null || CommitLive is not null;
+    internal Func<bool>? HasOpenLinkedCopies { get; set; }
+
+    // Commit linked copies together at the end of the gesture, from a common baseline.
+    private bool HasLivePath => (CommitClipsLive is not null || CommitLive is not null)
+        && HasOpenLinkedCopies?.Invoke() != true;
 
     // What each clip holds in the engine as far as this roll knows: what it loaded or last pushed.
     private NotaNote[][] _pushed = Array.Empty<NotaNote[]>();
@@ -1335,7 +1340,7 @@ public sealed partial class PianoRollView : UserControl
         {
             // A recording refresh may have been deferred. Pass the last loaded notes
             // so the host can apply just this edit to the current engine clip.
-            var baseline = pendingDraw ? _set.Clips.Select((clip, slot) =>
+            var baseline = pendingDraw || HasOpenLinkedCopies?.Invoke() == true ? _set.Clips.Select((clip, slot) =>
                 new ClipNotes(clip.TrackId, clip.ClipIndex, _pushed[slot])).ToArray() : null;
             var dirty = DirtyClips(notes, owners, seed);
             if (dirty.Count > 0) CommitClips(dirty, baseline);
@@ -1349,6 +1354,7 @@ public sealed partial class PianoRollView : UserControl
     /// <summary>Streams notes to the engine with no undo checkpoint.</summary>
     private void PushLive(IReadOnlyList<NotaNote> notes, IReadOnlyList<int> owners)
     {
+        if (HasOpenLinkedCopies?.Invoke() == true) return;
         if (CommitClipsLive is not null)
         {
             var dirty = DirtyClips(notes, owners, false);

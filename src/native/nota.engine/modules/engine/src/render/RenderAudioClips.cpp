@@ -165,10 +165,19 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
             if (clip.active)
                 clipCtlEndResets(clip, clip.startBeat * spb, (clip.startBeat + clip.lengthBeats) * spb, blockStart,
                     frames, exprScratch, xn, kMaxBlockExpr);
+        double minShiftMs = t.midiOffsetMs(), maxShiftMs = minShiftMs;
+        if (artTable) {
+            for (const auto& entry : artTable->entries()) {
+                minShiftMs = std::min(minShiftMs, t.midiOffsetMs() + entry.offsetMs);
+                maxShiftMs = std::max(maxShiftMs, t.midiOffsetMs() + entry.offsetMs);
+            }
+        }
+        const double beatsPerMs = (tsr / spb) / 1000.0;
+        const double qStart = blockStart / spb - std::max(0.0, maxShiftMs) * beatsPerMs - 0.05;
+        const double qEnd = (blockStart + frames) / spb + std::max(0.0, -minShiftMs) * beatsPerMs + 0.05;
         for (size_t ci = 0; ci < t.midiClips.size(); ++ci) {
             const auto& clip = t.midiClips[ci];
-            processClip(clip, static_cast<int32_t>(ci), false, blockStart / spb - clip.startBeat - 0.05,
-                (blockStart + frames) / spb - clip.startBeat + 0.05);
+            processClip(clip, static_cast<int32_t>(ci), false, qStart - clip.startBeat, qEnd - clip.startBeat);
         }
     }
 

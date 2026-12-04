@@ -385,6 +385,16 @@ if (args.Contains("--arrangement-clip-loop"))
 
 if (args.Contains("--arrangement-clip-copy"))
 {
+    var c4 = new NotaNote(60, 0, 1, 0.8f);
+    var e4 = new NotaNote(64, 1, 1, 0.8f);
+    NotaNote[] linkedBaseline = [c4, e4];
+    Check(MainWindow.MergeLinkedNoteEdits(linkedBaseline, [(linkedBaseline, new[] { e4 }, 0.0), (linkedBaseline, new[] { c4 }, 0.0)]).Length == 0,
+        "one linked edit combines deletions across both open copies");
+    Check(MainWindow.MergeLinkedNoteEdits([e4], [(linkedBaseline, new[] { c4 }, 0.0)]).Length == 0,
+        "an edit from a stale linked copy does not restore a note deleted earlier");
+    Check(MainWindow.MergeLinkedNoteEdits([c4, c4], [([c4, c4], [c4], 0.0), ([c4, c4], [c4], 0.0)]).Length == 1,
+        "the same deletion across linked copies removes one source occurrence");
+
     using var arrangementEngine = new NotaEngine();
     int first = arrangementEngine.AddInstrumentTrack();
     int second = arrangementEngine.AddInstrumentTrack();
