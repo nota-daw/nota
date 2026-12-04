@@ -85,7 +85,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         }),
         (Loc.T("preferences.downloads"), new[]
         {
-            new Page("Downloads", Loc.T("preferences.downloads"), Loc.T("preferences.plug_ins_sample_packs_and"), GlyphKind.Downloads),
+            new Page("Downloads", Loc.T("preferences.downloads"), Loc.T("preferences.downloads.subtitle"), GlyphKind.Downloads),
         }),
         (Loc.T("preferences.general"), new[]
         {
