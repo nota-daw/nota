@@ -65,19 +65,25 @@ class RtMidiInputImpl final : public IMidiInput {
                 if (!uid.empty() && std::find(disabledUids.begin(), disabledUids.end(), uid) != disabledUids.end()) {
                     continue;
                 }
+                PortInfo info;
+                info.uid = uid;
+                info.name = uid;
+                // The output of the same device carries the same port name on WinMM and ALSA.
+                if (std::find(outputs.begin(), outputs.end(), uid) != outputs.end()) info.outputUid = uid;
+                info.source = midiSourceForPort(static_cast<int32_t>(ports_.size()));
+                if (info.source < 0) { // past the limit: listed, never opened (#1011)
+                    info.overLimit = true;
+                    info_.push_back(std::move(info));
+                    continue;
+                }
                 auto port = std::make_unique<RtMidiIn>(RtMidi::UNSPECIFIED, "Nota In");
                 port->openPort(i, "Nota In");
                 port->ignoreTypes(false, true, true);
                 auto tag = std::make_unique<PortTag>();
                 tag->cb = &cb_;
                 tag->sysex = &sysex_;
-                tag->source = std::min<int32_t>(static_cast<int32_t>(ports_.size()), kMaxSources - 1);
-                if (static_cast<int32_t>(uids_.size()) < kMaxSources) uids_.push_back(uid);
-                PortInfo info;
-                info.source = tag->source;
-                info.uid = uid;
-                info.name = uid;
-                if (std::find(outputs.begin(), outputs.end(), uid) != outputs.end()) info.outputUid = uid;
+                tag->source = info.source;
+                uids_.push_back(uid);
                 info_.push_back(std::move(info));
                 port->setCallback(&onRtMidiMessage, tag.get());
                 tags_.push_back(std::move(tag));
@@ -176,6 +182,18 @@ class RtMidiDriver final : public IMidiDriver {
                 info.uid = info.name;
                 if (info.uid.empty()) continue;
                 out.push_back(std::move(info));
+            }
+        } catch (...) {}
+        return out;
+    }
+
+    std::vector<MidiDeviceInfo> enumerateOutputs() const override {
+        std::vector<MidiDeviceInfo> out;
+        try {
+            RtMidiOut scanner(RtMidi::UNSPECIFIED, "Nota-scan");
+            for (unsigned int i = 0, n = scanner.getPortCount(); i < n; ++i) {
+                std::string name = scanner.getPortName(i);
+                if (!name.empty()) out.push_back({name, name}); // uid == port name, as for the inputs
             }
         } catch (...) {}
         return out;

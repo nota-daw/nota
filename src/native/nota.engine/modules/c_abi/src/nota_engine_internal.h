@@ -23,6 +23,7 @@
 struct NotaEngine {
     nota::Engine engine;
     mutable std::vector<nota::engine::MidiPortRow> midiPortsCache;
+    mutable std::vector<nota::engine::MidiOutputRow> midiOutputsCache;
     mutable std::vector<std::string> sectionNamesCache;
 };
 

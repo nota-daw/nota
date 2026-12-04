@@ -10,6 +10,7 @@
 #include "core/Transport.h"
 #include "model/Graph.h"
 #include "model/Track.h"
+#include "nota/devices/ExternalMidi.h"
 
 #include <algorithm>
 #include <atomic>
@@ -25,9 +26,11 @@ namespace nota::detail {
 
 // --- freeze (M7) -----------------------------------------------------------
 // Frozen-audio blob layout: [double frozenSpb][int64 frameCount] then frameCount
-// interleaved-stereo float samples. Small, self-describing; version-free (any change
-// bumps the whole project format).
+// interleaved-stereo float samples, optional mapped-clock header and FRT1 routing
+// footer. Older readers ignore trailing bytes; old blobs without a footer remain valid.
 namespace {
+constexpr uint32_t kFreezeRoutingMagic = 0x31545246; // FRT1 optional footer; legacy readers ignore trailing bytes
+constexpr int kFreezeRoutingBytes = sizeof(uint32_t) + sizeof(int32_t) + sizeof(double);
 constexpr int kFreezeHeaderBytes = static_cast<int>(sizeof(double) + sizeof(int64_t));
 // Negative spb distinguishes a mapped freeze from legacy PCM. FTM2 (specs/099) stores
 // {beat, bpm, incomingBpm, curve}; FTM1 (#568 builds) stored the old step/linear/Bezier
@@ -45,6 +48,8 @@ int64_t TrackOps::beginFreeze(int32_t trackId, double lengthBeats, double tailSe
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return 0;
     if (t->type() != TrackType::Instrument && t->type() != TrackType::Audio) return 0;
+    // External MIDI makes no sound to print (specs/115): freezing it would only silence the synth.
+    if (t->instrument && t->instrument->kind() == nota::devices::ExternalMidi::kKind) return 0;
     const double sr = rt_.transport_.sampleRate() > 0.0 ? rt_.transport_.sampleRate() : 44100.0;
     const double spb = rt_.transport_.samplesPerBeat();
     if (spb <= 0.0 || !std::isfinite(lengthBeats) || lengthBeats <= 0.0 || !std::isfinite(startBeat) || startBeat < 0 ||
@@ -62,6 +67,16 @@ int64_t TrackOps::beginFreeze(int32_t trackId, double lengthBeats, double tailSe
     rt_.freezeCapFrames_ = frames;
     rt_.freezeCursor_ = 0;
     rt_.freezeCaptureSpb_ = spb;
+    rt_.freezeCaptureLatencyRate_ = sr;
+    rt_.freezeCaptureRoutingLatency_ = static_cast<int32_t>(
+        std::min<int64_t>(static_cast<int64_t>(rt_.devices().trackLatency(*t)) + (t->pdc ? t->pdc->delay() : 0),
+            std::numeric_limits<int32_t>::max()));
+    if (rt_.authoring_->mainAudio)
+        for (const auto& node : rt_.authoring_->mainAudio->nodes)
+            if (node.id == trackId) {
+                rt_.freezeCaptureRoutingLatency_ = node.outputLatency;
+                break;
+            }
     rt_.freezeCaptureTiming_.reset();
     if (rt_.tempoMap() || startBeat != 0.0)
         rt_.freezeCaptureTiming_ =
@@ -82,11 +97,16 @@ void TrackOps::endFreeze(int32_t trackId) {
     auto nt = rt_.cloneTrack(*old);
     nt->frozenBuf = buf; // shared_ptr<vector> → shared_ptr<const vector>
     nt->frozenSpb = rt_.freezeCaptureSpb_;
+    nt->frozenRoutingLatency = rt_.freezeCaptureRoutingLatency_;
+    nt->frozenLatencyRate = rt_.freezeCaptureLatencyRate_;
     nt->frozenTiming = std::move(rt_.freezeCaptureTiming_);
     nt->setFrozen(true);
     rt_.republishWithTrackRaw(trackId, std::move(nt)); // a view toggle, not an undo step
+    rt_.devices().recomputePdc(); // the print's baked cumulative latency replaces its live chain latency
     rt_.freezeCapFrames_ = 0;
     rt_.freezeCursor_ = 0;
+    rt_.freezeCaptureRoutingLatency_ = -1;
+    rt_.freezeCaptureLatencyRate_ = 0;
 }
 
 void TrackOps::cancelFreeze() {
@@ -95,6 +115,8 @@ void TrackOps::cancelFreeze() {
     rt_.freezeCapFrames_ = 0;
     rt_.freezeCursor_ = 0;
     rt_.freezeCaptureTiming_.reset();
+    rt_.freezeCaptureRoutingLatency_ = -1;
+    rt_.freezeCaptureLatencyRate_ = 0;
 }
 
 int64_t TrackOps::takeFreezeCapture(float* out, int64_t capFrames) {
@@ -111,8 +133,11 @@ void TrackOps::unfreeze(int32_t trackId) {
     nt->setFrozen(false);
     nt->frozenBuf.reset();
     nt->frozenSpb = 0.0;
+    nt->frozenRoutingLatency = -1;
+    nt->frozenLatencyRate = 0;
     nt->frozenTiming.reset();
     rt_.republishWithTrackRaw(trackId, std::move(nt));
+    rt_.devices().recomputePdc();
 }
 
 bool TrackOps::trackFrozen(int32_t trackId) const {
@@ -132,7 +157,9 @@ int32_t TrackOps::freezeGetState(int32_t trackId, uint8_t* out, int32_t cap) con
         retained && timing->playbackMap ? static_cast<uint32_t>(timing->playbackMap->points.size()) : 0;
     const int64_t header = kFreezeHeaderBytes + (timing ? kFreezeMapHeaderBytes + count * kFreezePointBytes : 0) +
                            (retained ? kFreezeRetainedHeaderBytes + playbackCount * kFreezePointBytes : 0);
-    const int64_t size = header + frames * 2 * static_cast<int64_t>(sizeof(float));
+    const int64_t pcmBytes = frames * 2 * static_cast<int64_t>(sizeof(float));
+    const bool routing = t->frozenRoutingLatency >= 0 && t->frozenLatencyRate > 0;
+    const int64_t size = header + pcmBytes + (routing ? kFreezeRoutingBytes : 0);
     if (size > std::numeric_limits<int32_t>::max()) return 0; // 2 GB cap
     if (out && cap >= size) {
         const double spb = timing ? -t->frozenSpb : t->frozenSpb;
@@ -163,7 +190,13 @@ int32_t TrackOps::freezeGetState(int32_t trackId, uint8_t* out, int32_t cap) con
                 writeMap(timing->playbackMap);
             }
         }
-        std::memcpy(out + header, buf.data(), static_cast<size_t>(frames) * 2 * sizeof(float));
+        std::memcpy(out + header, buf.data(), static_cast<size_t>(pcmBytes));
+        if (routing) {
+            uint8_t* footer = out + header + pcmBytes;
+            std::memcpy(footer, &kFreezeRoutingMagic, sizeof(uint32_t));
+            std::memcpy(footer + sizeof(uint32_t), &t->frozenRoutingLatency, sizeof(int32_t));
+            std::memcpy(footer + sizeof(uint32_t) + sizeof(int32_t), &t->frozenLatencyRate, sizeof(double));
+        }
     }
     return static_cast<int32_t>(size);
 }
@@ -251,14 +284,30 @@ void TrackOps::freezeSetState(int32_t trackId, const uint8_t* data, int32_t size
         spb = -spb;
     }
     if (frames > (size - header) / (2 * static_cast<int64_t>(sizeof(float)))) return;
+    int32_t routingLatency = -1;
+    double routingRate = 0;
+    const int64_t footerOffset = header + frames * 2 * static_cast<int64_t>(sizeof(float));
+    if (size - footerOffset >= static_cast<int64_t>(sizeof(uint32_t))) {
+        uint32_t magic = 0;
+        std::memcpy(&magic, data + footerOffset, sizeof(magic));
+        if (magic == kFreezeRoutingMagic) {
+            if (size - footerOffset < kFreezeRoutingBytes) return;
+            std::memcpy(&routingLatency, data + footerOffset + sizeof(uint32_t), sizeof(routingLatency));
+            std::memcpy(&routingRate, data + footerOffset + sizeof(uint32_t) + sizeof(int32_t), sizeof(routingRate));
+            if (routingLatency < 0 || !std::isfinite(routingRate) || routingRate <= 0) return;
+        }
+    }
     auto buf = std::make_shared<std::vector<float>>(static_cast<size_t>(frames) * 2);
     std::memcpy(buf->data(), data + header, static_cast<size_t>(frames) * 2 * sizeof(float));
     auto nt = rt_.cloneTrack(*old);
     nt->frozenBuf = buf;
     nt->frozenSpb = spb;
+    nt->frozenRoutingLatency = routingLatency;
+    nt->frozenLatencyRate = routingRate;
     nt->frozenTiming = std::move(timing);
     nt->setFrozen(true);
     rt_.republishWithTrackRaw(trackId, std::move(nt));
+    rt_.devices().recomputePdc();
 }
 
 } // namespace nota::detail

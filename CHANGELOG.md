@@ -23,6 +23,52 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Modular Global routing** (#1110). See the devices and rack chains across tracks,
+  groups, returns and Master. Patch **Main**, **Send**, MIDI, sidechain and CV from the
+  ports, inspect or disconnect a cable, and undo routing edits. Key and send activity
+  follows the signal, including live input with transport stopped.
+  - Search devices and tracks, filter cables by signal or selected path, arrange the
+    saved graph view, or open Modular in its own window. Dragging Global nodes changes
+    the layout; audio inserts keep their linear order.
+  - Feed an instrument from several MIDI tracks and its hardware inputs. Sustain is
+    shared across sources. A source disconnect releases its own notes and controllers,
+    and the receiving track can record the routed notes and their expression.
+    Hybrid Auto keeps tracks with MIDI effects in real time so new cables pick up
+    the notes already sounding after those effects.
+- **External MIDI: play a hardware or software synth from a track** (specs/115, #690). A new
+  built-in instrument, picked like any other (browser, **Replace…**), sends what the track
+  plays — clips in the Arrangement and Session, live input, after the track's MIDI effects,
+  with articulations — to a MIDI output instead of making sound.
+  - Its card picks the output and the channel: one channel 1–16 for everything, or **Keep
+    channels (MPE)**, which gives each note its own channel so an MPE synth keeps per-note
+    bend, pressure and slide.
+  - Notes sent in time with Nota's own audio (the output latency is allowed for). A stop, a
+    muted track, a stopped clip, a removed track, a new destination or undo ends exactly the
+    notes the track started, at the output it started them on.
+  - Only the chosen port is ever used: a missing one stays chosen, shown as not connected, and
+    a port with a similar name never stands in. Unplugged with notes held and plugged back in,
+    the synth gets their Note Offs, Sustain off and All Notes Off before anything new.
+  - An export or a bounce sends nothing to a real synth.
+- **MIDI input: several ports, each on its own channels** (specs/115, #762, #732). An
+  instrument track's MIDI input menu has **Ports and channels…**: pick any set of channels
+  on as many ports as you like — two keyboards on one instrument, or zones 3, 7 and 11 of one
+  controller. What the track records is exactly what it plays. Taking a port or a channel off
+  ends the notes (and the pedal) held on it, and only those; the same key held on two listed
+  ports sounds once and ends with the last to let go. A port that isn't connected keeps its
+  place, by name, until it is.
+- **MIDI routes** (specs/115, #847): a side panel beside the Mixer's strips (the **MIDI routes**
+  key under them, or View ▸ MIDI routes) lists every instrument track's inputs and channels,
+  the track it takes MIDI from and where it sends, marking any port, role or track that isn't
+  there. Filter by source or destination; click a row to pick its track.
+- **MIDI output roles** (specs/115, #946): name a destination once — "Stage Synth" — and let
+  External MIDI tracks follow it. When the interface changes, rebind the role (with the
+  transport stopped, after a look at which tracks move): every track moves, each keeping its
+  channel, in one undo step. **Manage roles…** in the External MIDI card's output menu.
+- MCP: `list_midi_outputs`, `set_external_midi`, `get_external_midi`, `set_external_midi_role`,
+  `get_midi_routes`, `list_midi_output_roles`, `create_midi_output_role`,
+  `rename_midi_output_role`, `rebind_midi_output_role`, `delete_midi_output_role`;
+  `set_track_midi_input` / `get_track_midi_input` take and report a list of ports with their
+  channels.
 - **EQ-8 & Dynamic EQ-8 Pro Redesign (#1151)**. Overhauled both **Nota EQ-8** and **Nota
   Dynamic EQ-8** with a 2-row bottom band dock (8 separated band cards with channel
   color coding, `Stereo / Mid / Side / Left / Right` dropdown, inline Band Label input,
@@ -92,6 +138,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Engine performance (#1050, specs/115)**: Copy-on-Write (`CowSlice`) backing for track clip/automation/slot snapshots with incremental `publishRaw()` / single-pass `recomputePdc()` / unchanged `recomputeRouting()` skipping, session-sized `StereoScratchArena` & `RenderScratch` buffers (`2048` live frames growing safely for offline bounces), `Eq` per-band coefficient caching + `double2` stereo SIMD filter chains (`float64x2_t` NEON / `__m128d` SSE2), clean header-only `Simd` (`complexMulAdd`, `dot`, `maxAbs`, `peakAndSumSquares`) + `SimdAudio` + `accumulatePackedSpectrum` (`Chamber`, `Convolution`), `-fno-math-errno`, and Release ThinLTO.
 
 ### Changed
+- MIDI controller feedback (LEDs, motor faders, SysEx) and External MIDI share one owner of
+  each MIDI output, so a port that is both works on Windows, which opens an output for one
+  program part at a time.
+- Projects are saved as format 36; earlier projects open unchanged.
 - **Universal plug-in host backend registry & shared module loader (#1138)** refactored
   `nota::pluginhost` onto an SDK-agnostic `IHostedPluginInstance` / `IPluginHostBackend` /
   `PluginHostBackendRegistry` abstraction matching `nota::pluginscanner`, moved OS dynamic
@@ -124,6 +174,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+- **More than 16 MIDI inputs no longer play as one another** (#1011). Nota listens to 16 MIDI
+  inputs; a 17th used to share the 16th's place, so a track listening to one heard the other
+  (and their half-sent messages could mix). Now an input past the limit isn't connected, and
+  Settings ▸ MIDI and MCP `list_midi_devices` say so — switch another off to use it.
 - **VST2 plug-in editors render correctly on Linux** (#1169).
 - **Piano Roll (#1160)**: The keyboard and note grid fill the pitch viewport at minimum
   zoom. The zoom and scroll limits follow the Event Lane height in docked and detached editors.

@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -183,7 +184,7 @@ class RecordingOps {
     bool foldMidiLane(MidiTakeLane& l, int32_t lane, const std::vector<RecordedNote>& batch,
         const std::vector<RecordedCtl>& ctls, bool stop, int32_t replaceUpTo, bool replacePending);
     void collectRecordedExpr();
-    void attachRecordedExpr(Note& n, int32_t pitch, double startBeat);
+    void attachRecordedExpr(Note& n, int32_t pitch, double startBeat, uint64_t token);
     void resetCtlFold();
     bool foldRecordedCtl(MidiClip& clip, double slotLen);
     void commitCtlRun(MidiClip& clip, int32_t ctl, double slotLen, bool final);
@@ -205,7 +206,8 @@ class RecordingOps {
     std::mutex liveMidiMx_;
     std::mutex remoteMidiMx_;
     std::array<std::atomic<uint32_t>, 4> liveHeld_{};
-    std::map<std::pair<int32_t, double>, NoteExpr> pendingExpr_;
+    // (lane/pitch, onset, routed token) distinguishes simultaneous notes from separate sources.
+    std::map<std::tuple<int32_t, double, uint64_t>, NoteExpr> pendingExpr_;
     std::vector<TakeNote> takeNotes_;
     int32_t appliedReplaceUpTo_ = 0;
 

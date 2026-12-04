@@ -20,6 +20,7 @@
 #include "model/TimelineIndex.h"
 #include "nota/dsp/rt/ScratchArena.h"
 #include "nota/devices/Register.h"
+#include "nota/devices/racks/MidiRack.h"
 #include "nota/io/audio/AudioConfigStore.h"
 #include "nota/io/audio/AudioDriverRegistry.h"
 #include "nota/io/midi/MidiDriverRegistry.h"
@@ -29,6 +30,7 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <mutex>
 #include <cstdint>
 #include <cstddef>
 #include <utility>
@@ -49,8 +51,6 @@ EngineRuntime::EngineRuntime() : authoring_(std::make_shared<Graph>()) {
     for (auto& b : routeBusNext_) b.assign(kMaxBlock * 2, 0.0f);
     for (auto& b : routeBusPre_) b.assign(kMaxBlock * 2, 0.0f); // Phase D pre-FX tap
     for (auto& b : routeBusPreNext_) b.assign(kMaxBlock * 2, 0.0f);
-    for (auto& s : routeSlotTrackId_) s.store(-1, std::memory_order_relaxed);
-    for (auto& s : routeSlotPart_) s.store(0, std::memory_order_relaxed);
     silentKey_.assign(kMaxBlock * 2, 0.0f); // the key of a part that is gone (specs/050)
     for (auto& b : trackTapRing_) b.assign(static_cast<size_t>(kTrackTapRingFrames) * 2, 0.0f); // #563
     for (auto& s : trackTapRingTrack_) s = -1;
@@ -59,6 +59,15 @@ EngineRuntime::EngineRuntime() : authoring_(std::make_shared<Graph>()) {
     hybrid_ = std::make_unique<HybridBufferController>(*this);
     hybrid_->onGraphChanged(authoring_);
     racks().installPluginFactory(); // lets rack blobs rebuild hosted-plugin children on load
+    // MIDI out (specs/115): test ports' outputs are the engine's, the rest the service opens.
+    midiOut_.setTestHooks([this](const std::string& uid, const uint8_t* d, int32_t n,
+                              uint64_t due) { return io_.deliverTestMidi(uid, d, n, due); },
+        [this](const std::string& uid) {
+            std::lock_guard lk(io_.testPortsMx_);
+            for (const auto& t : io_.testMidiPorts_)
+                if ("test:" + t->name == uid) return !t->removed.load(std::memory_order_relaxed);
+            return false;
+        });
 }
 
 EngineRuntime::~EngineRuntime() {
@@ -101,20 +110,22 @@ std::shared_ptr<Track> EngineRuntime::cloneTrack(const Track& t) const {
     // later wastes its fixed release storage on every clip edit and undo.
     // The same goes for the held live notes (#366, #504), shared by every version of the track.
     auto nt = std::make_shared<Track>(t.id(), t.type(), t.sessionPlayer, t.liveHeld);
+    nt->inheritRoutingIdentity(t);
     nt->setVolume(t.volume());
     nt->setPan(t.pan());
     nt->setMute(t.mute());
     nt->setSolo(t.solo());
     nt->setArmed(t.armed());
-    nt->setCue(t.cue());                                         // Cue (specs/089)
-    nt->setReturnIndex(t.returnIndex());                         // M6-1
-    nt->setGroupId(t.groupId());                                 // group membership
-    nt->setRecordInputSource(t.recordInputSource());             // internal record routing
-    nt->setInput(t.inputFirst(), t.inputWidth());                // hardware input pick
-    nt->setMonitor(t.monitor());                                 // live input monitoring
-    nt->setMidiFromTrackId(t.midiFromTrackId());                 // MIDI routing
-    nt->setMidiInput(t.midiInputSource(), t.midiInputChannel()); // MIDI input filter (specs/086)
-    nt->midiInputUid = t.midiInputUid;
+    nt->setCue(t.cue());                 // Cue (specs/089)
+    nt->setReturnIndex(t.returnIndex()); // M6-1
+    nt->setGroupId(t.groupId());         // group membership
+    nt->setMainOutput(t.mainOutput());
+    nt->setRecordInputSource(t.recordInputSource()); // internal record routing
+    nt->setInput(t.inputFirst(), t.inputWidth());    // hardware input pick
+    nt->setMonitor(t.monitor());                     // live input monitoring
+    nt->setMidiFromTrackId(t.midiFromTrackId());     // MIDI routing
+    nt->copyMidiSourcesFrom(t);
+    nt->copyMidiInputFrom(t);                    // MIDI input filter (specs/086, specs/115)
     nt->setMidiOffsetMs(t.midiOffsetMs());       // MIDI playback offset
     nt->articulationTable = t.articulationTable; // articulation map (shared, immutable)
     nt->articulationMapJson = t.articulationMapJson;
@@ -124,18 +135,21 @@ std::shared_ptr<Track> EngineRuntime::cloneTrack(const Track& t) const {
     nt->midiClips = t.midiClips;
     nt->timelineIndex = t.timelineIndex; // reused when clips/midiClips/articulationTable tokens match
     nt->instrument = t.instrument;       // shared — voice state persists
-    nt->midiEffects = t.midiEffects;     // shared — arp held/phase state persists
-    nt->devices = t.devices;             // shared — DSP state persists (M3)
-    nt->pdc = t.pdc;                     // shared — delay-line state persists (M3-7)
-    nt->sessionSlots = t.sessionSlots;   // Session slots (M5) — CoW slice
-    nt->automation = t.automation;       // automation lanes (M9) — CoW slice
-    nt->modulators = t.modulators;       // CV modulation sources — CoW slice
-    nt->cvLinks = t.cvLinks;             // CV modulation edges — CoW slice
-    nt->ccRoutesDirty = true;            // Arp CC routes (specs/044): rebuilt when published
+    nt->midiPipelineRevision = t.midiPipelineRevision;
+    nt->midiEffects = t.midiEffects;   // shared — arp held/phase state persists
+    nt->devices = t.devices;           // shared — DSP state persists (M3)
+    nt->pdc = t.pdc;                   // shared — delay-line state persists (M3-7)
+    nt->sessionSlots = t.sessionSlots; // Session slots (M5) — CoW slice
+    nt->automation = t.automation;     // automation lanes (M9) — CoW slice
+    nt->modulators = t.modulators;     // CV modulation sources — CoW slice
+    nt->cvLinks = t.cvLinks;           // CV modulation edges — CoW slice
+    nt->ccRoutesDirty = true;          // Arp CC routes (specs/044): rebuilt when published
     nt->nextModId = t.nextModId;
     nt->setFrozen(t.frozen()); // M7: freeze state + buffer (shared by pointer)
     nt->frozenBuf = t.frozenBuf;
     nt->frozenSpb = t.frozenSpb;
+    nt->frozenRoutingLatency = t.frozenRoutingLatency;
+    nt->frozenLatencyRate = t.frozenLatencyRate;
     nt->frozenTiming = t.frozenTiming;
     nt->name = t.name; // UI metadata
     nt->colorIndex = t.colorIndex;
@@ -198,9 +212,17 @@ void EngineRuntime::ensureRenderScratch(size_t tracks, int32_t minFrames) {
     s->blockMidi.assign(cap, std::vector<MidiEv>(1024, MidiEv{}));
     s->blockMidiN.assign(cap, 0);
     s->blockMidiStart.resize(cap);
+    s->blockMidiStartSerial.resize(cap);
     s->blockExpr.assign(cap, std::vector<ExprEv>(kMaxBlockExpr));
     s->blockExprN.assign(cap, 0);
     s->parIdx.assign(cap, 0);
+    s->mainSolo.assign(cap, 0);
+    s->mainOwnSolo.assign(cap, 0);
+    s->mainDone.assign(cap, 0);
+    s->mainCapture.assign(cap, 0);
+    s->mainPending.assign(cap, 0);
+    s->mainReady.assign(cap, 0);
+    s->mainDispatch.assign(cap, 0);
     s->trackRouteSlot.assign(cap, -1);
     scratchHist_.publish(std::move(s));
 }
@@ -313,6 +335,7 @@ void EngineRuntime::releaseVanishedClipNotes(const Graph& before, const Graph& a
 namespace {
 
 bool graphNeedsRoutingPlan(const Graph& g) noexcept {
+    if (g.sidechainSlots.masterPre || g.sidechainSlots.masterPost || g.sidechainSlots.masterMidi) return true;
     if (g.tracks.size() > 4) return true;
     if (g.masterTrack && (!g.masterTrack->automation.empty() || !g.masterTrack->cvLinks.empty() ||
                              (g.masterTrack->ccRoutes && !g.masterTrack->ccRoutes->empty()))) {
@@ -334,8 +357,19 @@ bool graphNeedsRoutingPlan(const Graph& g) noexcept {
 } // namespace
 
 void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
+    // A restored snapshot (undo, redo, take retry) was published before and a render may still
+    // be walking it: derived state never changes it in place. It is copied the first time
+    // something on it would change, and only then (most undos change nothing: perf gate
+    // edit-warp-split). `snapshot` keeps it alive for references taken before the copy.
+    std::shared_ptr<Graph> snapshot;
+    auto own = [&] {
+        if (!g || !restored || snapshot) return;
+        snapshot = g;
+        g = std::make_shared<Graph>(*snapshot);
+        if (authoring_ == snapshot) authoring_ = g;
+    };
     if (g && (g->normalClick != normalClick_ || g->strongClick != strongClick_)) {
-        if (restored) g = std::make_shared<Graph>(*g);
+        own();
         g->normalClick = normalClick_;
         g->strongClick = strongClick_;
     }
@@ -368,23 +402,86 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
                 if (old == t) return true;
             return authoring_->masterTrack && authoring_->masterTrack == t;
         };
-        auto settle = [&](std::shared_ptr<Track>& t) {
-            if (!t || !recorder().mayHaveTakeJoins(*t) || shared(t)) return;
+        auto settle = [&](const std::shared_ptr<Track>& t) -> std::shared_ptr<Track> {
+            if (!t || !recorder().mayHaveTakeJoins(*t) || shared(t)) return nullptr;
             if (!restored) {
                 recorder().settleTakeJoins(*t);
             } else if (!recorder().takeJoinsSettled(*t)) {
-                t = cloneTrack(*t);
-                recorder().settleTakeJoins(*t);
+                auto fresh = cloneTrack(*t);
+                recorder().settleTakeJoins(*fresh);
+                return fresh;
             }
+            return nullptr;
         };
-        for (auto& t : g->tracks) settle(t);
-        settle(g->masterTrack);
+        for (size_t i = 0; i < g->tracks.size(); ++i)
+            if (auto fresh = settle(g->tracks[i])) {
+                own();
+                g->tracks[i] = std::move(fresh);
+            }
+        if (auto fresh = settle(g->masterTrack)) {
+            own();
+            g->masterTrack = std::move(fresh);
+        }
     }
+    // A pipeline edit invalidates its old post-FX note ownership. Stamp a fresh
+    // immutable revision, including undo/redo, without writing to a retained Track.
+    // Compare lineage rather than pointers: rack parameter forks share runtime and
+    // must keep their held-note tables, while remove/reorder/group changes do not.
+    if (g && authoring_)
+        for (size_t index = 0; index < g->tracks.size(); ++index) {
+            auto& t = g->tracks[index];
+            const auto old = index < authoring_->tracks.size() && authoring_->tracks[index]->id() == t->id()
+                                 ? authoring_->tracks[index]
+                                 : findTrackAuthoring(t->id());
+            if (!old || old == t || old->routingIdentity() != t->routingIdentity()) continue;
+            const auto& before = old->midiEffects;
+            const auto& after = t->midiEffects;
+            const bool same = before.size() == after.size() &&
+                              std::equal(before.begin(), before.end(), after.begin(), [](const auto& a, const auto& b) {
+                                  return (!a && !b) || (a && b && a->lineage() == b->lineage());
+                              });
+            if (same) continue;
+            // Group/ungroup can move the exact processors into or out of a plain
+            // one-chain rack. Its child state is still live: resetting it here
+            // ends notes that a topology-only edit would otherwise keep sounding.
+            auto processors = [](const auto& pipeline) {
+                std::vector<const MidiDevice*> flat;
+                for (const auto& device : pipeline) {
+                    const auto* rack = dynamic_cast<const MidiRack*>(device.get());
+                    if (rack && rack->isNeutralWrapper()) {
+                        for (int32_t j = 0, n = rack->chainMidiDeviceCount(0); j < n; ++j)
+                            flat.push_back(rack->chainMidiDeviceAt(0, j));
+                        continue;
+                    }
+                    flat.push_back(device.get());
+                }
+                return flat;
+            };
+            if (processors(before) == processors(after)) continue;
+            auto fresh = cloneTrack(*t);
+            fresh->midiPipelineRevision = ++nextMidiPipelineRevision_;
+            own();
+            g->tracks[index] = std::move(fresh);
+            // The restored plan holds raw pointers to the track just replaced: it is rebuilt on
+            // publish, as on the other restore-time clone paths below.
+            g->routingPlan.reset();
+        }
     // Ensure every track has a session slot per scene (M5). Only grows freshly
     // added tracks (already-sized tracks are a no-op), so no race with audio.
-    for (auto& t : g->tracks)
+    bool captureMerge = false;
+    for (auto& t : g->tracks) {
         if (static_cast<int32_t>(t->sessionSlots.size()) < g->sceneCount)
             t->sessionSlots.write().resize(static_cast<size_t>(g->sceneCount));
+        if (t->midiSourceCount() > 0) {
+            t->liveHeld->fanIn.prepare();
+            t->liveHeld->captureFanIn.prepare();
+        }
+        captureMerge |= t->liveHeld->captureFanIn.sources() != nullptr;
+    }
+    if (g->hasMidiCaptureMerge != captureMerge) {
+        own();
+        g->hasMidiCaptureMerge = captureMerge;
+    }
     // Articulation timelines (specs/085) follow each clip's notes and its track's table. The same
     // rule as the take joins above: a track the playing graph shares is the audio thread's and
     // already current; one an edit just cloned is settled in place; a restored one (undo, redo,
@@ -404,17 +501,21 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
                 continue; // O(1) track/shared check first
             }
             if (restored) {
-                t = cloneTrack(*t);
+                auto fresh = cloneTrack(*t);
+                own();
+                g->tracks[idx] = std::move(fresh);
                 g->routingPlan.reset();
             }
-            settleArticulations(*t);
+            settleArticulations(*g->tracks[idx]);
         }
     }
     // A mapped stretch is prepared before publication, never in render. Reuse it
     // across unrelated edits; clone only the tracks whose cache identity changed.
+    std::vector<std::shared_ptr<Track>> retired; // the clips read below stay alive past their clone
     if (g && (g->tempoMap || hasRetainedAudioTiming_))
-        for (auto& t : g->tracks) {
+        for (size_t ti = 0; ti < g->tracks.size(); ++ti) {
             bool copied = false;
+            const auto* t = g->tracks[ti].get();
             for (size_t i = 0; i < t->clips.size(); ++i) {
                 const auto& c = t->clips[i];
                 if (!c.warpEnabled || !c.sample) continue;
@@ -428,15 +529,33 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
                     cache->inputs.pitch == c.pitchSemitones && cache->inputs.mode == c.warpMode)
                     continue;
                 if (!copied) {
-                    t = cloneTrack(*t);
+                    auto fresh = cloneTrack(*t);
+                    own();
+                    retired.push_back(std::exchange(g->tracks[ti], std::move(fresh)));
+                    t = g->tracks[ti].get();
                     g->routingPlan.reset();
                     copied = true;
                 }
-                clips().configureTempoWarp(t->clips.write()[i], map, transport_.sampleRate());
+                clips().configureTempoWarp(g->tracks[ti]->clips.write()[i], map, transport_.sampleRate());
             }
         }
     if (g && authoring_ && transport_.uiIsPlaying()) releaseVanishedClipNotes(*authoring_, *g);
+    if (g && restored && authoring_) automation().restoreRemovedCvTargets(*g);
     if (g && authoring_) devices().giveUpVanishedPluginLoads(*authoring_, *g);
+    if (g) {
+        if (needsMainAudioPlan(*g)) {
+            own();
+            prepareMainAudio(*g);
+        } else if (g->mainAudio) {
+            own();
+            g->mainAudio.reset();
+        }
+        if (auto slots = sidechainSlotsFor(*g); !(slots == g->sidechainSlots)) {
+            own();
+            g->sidechainSlots = slots;
+        }
+    }
+    const bool returningToFlat = g && !g->mainAudio && authoring_ && authoring_->mainAudio;
     if (g) {
         const dsp::TelemetryMode tmode = telemetryMode();
         for (size_t i = 0; i < g->tracks.size(); ++i) {
@@ -456,6 +575,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     }
     auto prevGraph = authoring_;
     authoring_ = g;
+    if (returningToFlat) devices().recomputePdc();
     if (g) {
         ensureRenderScratch(g->tracks.size(), preparedBlockCap_);
         if (preparedBlockCap_ > dsp::StereoScratchArena<1>::kDefaultLiveFrames) ensureBlockCapacity(preparedBlockCap_);
@@ -467,6 +587,19 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     else if (g) {
         for (auto& t : g->tracks) t->ccRoutesDirty = false;
         if (g->masterTrack) g->masterTrack->ccRoutesDirty = false;
+    }
+    // specs/115: clocks before it goes live; the MIDI out thread follows. Skipped outright while no
+    // External MIDI exists (every edit publishes: perf gate edit-warp-split).
+    if (g && (ExternalMidi::liveCount() != 0 || externalMidiRouted_)) syncExternalMidi(*g);
+    if (g && restored) { // undo / redo: a restored input list meets the ports open now (specs/115)
+        for (auto& t : g->tracks) {
+            if (!t || t->type() != TrackType::Instrument) continue;
+            if (!t->midiInputAll) t->setMidiInput(resolveMidiInput(*t));
+            // A take in progress records what the restored inputs let in, as monitoring does,
+            // All inputs included: the lane keeps its own copy of the filter.
+            if (const int32_t k = recorder_.midiLaneOf(t->id()); k >= 0)
+                midiLaneFilter_[static_cast<size_t>(k)].store(t->midiInput());
+        }
     }
     if (g) {
         for (size_t i = 0; i < g->tracks.size(); ++i) {
@@ -486,27 +619,35 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         }
         if (g->masterTrack && (!prevGraph || prevGraph->masterTrack != g->masterTrack)) g->masterTrack->sealContent();
         if (!graphNeedsRoutingPlan(*g)) {
-            g->routingPlan.reset();
+            if (g->routingPlan) {
+                own();
+                g->routingPlan.reset();
+            }
         } else if (!restored || !g->routingPlan) {
-            g->routingPlan = RenderRoutingPlan::build(*g);
+            own();
+            g->routingPlan =
+                RenderRoutingPlan::build(*g, prevGraph ? prevGraph->routingPlan.get() : nullptr, kMaxBlock);
         }
         bool anyAuto = !g->masterVolume.points.empty() || (g->masterTrack && !g->masterTrack->automation.empty());
         bool anyMod = false;
         bool anyCv = false;
-        for (const auto& t : g->tracks) {
+        for (const auto& t : g->allTracks()) {
             if (!t) continue;
             anyAuto |= !t->automation.empty();
             anyMod |= !t->modulators.empty();
             anyCv |= !t->cvLinks.empty();
         }
-        g->hasAutomation = anyAuto;
-        g->hasModulators = anyMod;
-        g->hasCvLinks = anyCv;
+        if (g->hasAutomation != anyAuto || g->hasModulators != anyMod || g->hasCvLinks != anyCv) {
+            own();
+            g->hasAutomation = anyAuto;
+            g->hasModulators = anyMod;
+            g->hasCvLinks = anyCv;
+        }
     }
+    if (g) g->routingRevision.store(++nextGraphRevision_);
     graphHist_.publish(g); // frees the graphs no render can still be walking
     if (hybrid_ && hybrid_->mode() != HybridBufferMode::Off) hybrid_->onGraphChanged(g);
     busState_.requestInvalidate();
-    devices().recomputeRouting();    // Phase B: refresh sidechain source-track → route-slot table
     recorder().updateMonitorInput(); // a monitoring track may have come or gone (undo, delete, load)
 }
 
@@ -524,8 +665,15 @@ void EngineRuntime::endUndoGroup() {
             if (!first->graph) {
                 first->graph = it->graph;
                 first->take = it->take; // a take's checkpoint stays the take's (specs/078)
+                first->routingSendSnapshot = std::move(it->routingSendSnapshot);
+                first->hasRoutingSendSnapshot = it->hasRoutingSendSnapshot;
             }
             mergeMix(first->mix, it->mix);
+            mergeRoutingSends(first->routingSends, it->routingSends);
+            if (it->graph && !it->take) {
+                first->take = false;
+                first->wasTake = false;
+            }
         }
         undoStack_.erase(first + 1, undoStack_.end());
     }

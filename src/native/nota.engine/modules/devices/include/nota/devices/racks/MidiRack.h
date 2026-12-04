@@ -51,7 +51,17 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
     void setState(const uint8_t* data, int32_t size) override { deserialize(data, size); }
     std::shared_ptr<dsp::MidiDevice> clone() const override;
 
-    void shareRuntimeWith(const MidiRack& o) { rt_ = o.rt_; }
+    void shareRuntimeWith(const MidiRack& o) {
+        rt_ = o.rt_;
+        groupedProcessors_ = o.groupedProcessors_;
+    }
+
+    // Grouping moves live devices into this wrapper, so they may receive a key-up
+    // for a key that went down before the wrapper existed.
+    void adoptGroupedProcessors() { groupedProcessors_ = true; }
+    bool isNeutralWrapper() const;
+    void prepareGroupedOutput(bool trackHasHeldOutput);
+    bool takeGroupedOutputReset();
     float chainActivity(int32_t c) const { return chainMeter(c); }
 
   private:
@@ -62,6 +72,8 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
         uint8_t held[128] = {};
         uint8_t rawHeld[128] = {};
         bool bypassed = false;
+        bool inheritedOutput = false;      // the outer pipeline already had held output at adoption
+        bool resetInheritedOutput = false; // chain was replaced before those keys came up
         uint64_t structure = 0;
         Runtime() { clearOut(); }
         void clearOut() {
@@ -75,11 +87,13 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
         int32_t seq;
     };
 
+    bool isNeutralWrapper(const RackState& st) const;
     uint64_t structureOf(const RackState& st) const;
     void cutAll(const RackState& st, dsp::MidiEv* out, int& nOut, int maxOut);
     void emitMerged(const dsp::MidiEv& ev, dsp::MidiEv* out, int& nOut, int maxOut);
 
     std::shared_ptr<Runtime> rt_ = std::make_shared<Runtime>();
+    bool groupedProcessors_ = false; // set before publishing a grouped wrapper
     dsp::MidiEv bufA_[kMaxEvents];
     dsp::MidiEv bufB_[kMaxEvents];
     Tagged pool_[kPoolEvents];

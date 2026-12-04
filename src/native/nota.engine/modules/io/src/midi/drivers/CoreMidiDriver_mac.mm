@@ -87,11 +87,16 @@ class CoreMidiInput final : public IMidiInput {
             if (!uid.empty() && std::find(disabledUids.begin(), disabledUids.end(), uid) != disabledUids.end()) {
                 continue;
             }
-            const intptr_t source = std::min<intptr_t>(index++, kMaxSources - 1);
-            if (source == static_cast<intptr_t>(uids_.size())) uids_.push_back(uid);
-            MIDIPortConnectSource(port_, src, reinterpret_cast<void*>(source));
+            // The source's index rides along as the connection refCon (readProc's srcConn). Past
+            // kMaxSources a source is listed but not connected, so it never shares an index or a
+            // parser with another (#1011).
             PortInfo info;
-            info.source = static_cast<int32_t>(source);
+            info.source = midiSourceForPort(static_cast<int32_t>(index++));
+            info.overLimit = info.source < 0;
+            if (!info.overLimit) {
+                uids_.push_back(uid);
+                MIDIPortConnectSource(port_, src, reinterpret_cast<void*>(static_cast<intptr_t>(info.source)));
+            }
             info.uid = uid;
             info.name = endpointDisplayName(src);
             if (info.name.empty()) info.name = "MIDI input " + uid;
@@ -277,6 +282,19 @@ class CoreMidiDriver final : public IMidiDriver {
             info.name = endpointDisplayName(src);
             if (info.uid.empty()) continue;
             if (info.name.empty()) info.name = "MIDI input " + info.uid;
+            out.push_back(std::move(info));
+        }
+        return out;
+    }
+
+    std::vector<MidiDeviceInfo> enumerateOutputs() const override {
+        std::vector<MidiDeviceInfo> out;
+        for (ItemCount i = 0, n = MIDIGetNumberOfDestinations(); i < n; ++i) {
+            const MIDIEndpointRef d = MIDIGetDestination(i);
+            if (!d) continue;
+            MidiDeviceInfo info{endpointUniqueId(d), endpointDisplayName(d)};
+            if (info.uid.empty()) continue;
+            if (info.name.empty()) info.name = "MIDI output " + info.uid;
             out.push_back(std::move(info));
         }
         return out;

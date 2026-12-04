@@ -8,14 +8,41 @@
 #include "automation/Modulation.h"
 #include "model/ParamResolve.h"
 #include "model/Track.h"
+#include "devices/DeviceTypes.h"
 
 #include <cstddef>
 #include <cstdint>
 
 namespace nota::detail {
 
-inline ParamOwner targetOwner(Track& t, int32_t kind, int32_t dev, uint64_t uid, int32_t slot) {
-    if (uid != 0) return resolveNested(t, dev, uid, slot);
+// A nested Drum Rack is addressed by the containing chain's stable UID as
+// well as its pad UID. Its encoded UI host is recomputed after outer reorders.
+inline const RackCore* cvRack(const Track& t, int32_t host, uint64_t outer) {
+    if (!outer) return rackAtHost(t, host);
+    auto* root = t.instrument ? t.instrument->asRack() : nullptr;
+    auto* child = root ? root->childInstrument(outer) : nullptr;
+    return child ? child->asRack() : nullptr;
+}
+inline int32_t cvHost(const Track& t, int32_t host, uint64_t outer) {
+    if (!outer) return host;
+    auto* root = t.instrument ? t.instrument->asRack() : nullptr;
+    const int32_t index = root ? root->chainIndexOfUid(outer) : -1;
+    return index >= 0 ? kNestedRackBase - index : kNestedRackBase + 1;
+}
+inline ParamOwner cvNested(const Track& t, int32_t host, uint64_t chain, int32_t slot, uint64_t outer) {
+    ParamOwner result;
+    auto* rack = cvRack(t, host, outer);
+    if (!rack) return result;
+    if (slot >= 0) result.device = rack->childDevice(chain, slot);
+    else if (RackCore::isMidiTarget(slot))
+        result.midi = rack->childMidi(chain, slot);
+    else if (slot == -1)
+        result.instrument = rack->childInstrument(chain);
+    return result;
+}
+
+inline ParamOwner targetOwner(Track& t, int32_t kind, int32_t dev, uint64_t uid, int32_t slot, uint64_t outer = 0) {
+    if (uid != 0) return cvNested(t, dev, uid, slot, outer);
     ParamOwner o;
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument)) o.instrument = t.instrument.get();
     else if (kind == static_cast<int32_t>(CvTargetKind::MidiFx)) {
@@ -26,8 +53,9 @@ inline ParamOwner targetOwner(Track& t, int32_t kind, int32_t dev, uint64_t uid,
     return o;
 }
 
-inline bool targetValid(Track& t, int32_t kind, int32_t dev, int32_t param, uint64_t uid = 0, int32_t slot = -1) {
-    const ParamOwner o = targetOwner(t, kind, dev, uid, slot);
+inline bool targetValid(
+    Track& t, int32_t kind, int32_t dev, int32_t param, uint64_t uid = 0, int32_t slot = -1, uint64_t outer = 0) {
+    const ParamOwner o = targetOwner(t, kind, dev, uid, slot, outer);
     if (param < 0) return false;
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument))
         return o.instrument && param < o.instrument->pluginParamCount();
@@ -36,18 +64,18 @@ inline bool targetValid(Track& t, int32_t kind, int32_t dev, int32_t param, uint
 }
 
 inline bool targetValidOrPending(
-    Track& t, int32_t kind, int32_t dev, int32_t param, uint64_t uid = 0, int32_t slot = -1) {
-    if (targetValid(t, kind, dev, param, uid, slot)) return true;
+    Track& t, int32_t kind, int32_t dev, int32_t param, uint64_t uid = 0, int32_t slot = -1, uint64_t outer = 0) {
+    if (targetValid(t, kind, dev, param, uid, slot, outer)) return true;
     if (param < 0 || kind != static_cast<int32_t>(CvTargetKind::Instrument)) return false;
-    const ParamOwner o = targetOwner(t, kind, dev, uid, slot);
+    const ParamOwner o = targetOwner(t, kind, dev, uid, slot, outer);
     return o.instrument && o.instrument->pluginLoadState() != 0;
 }
 
-inline float targetGet(
-    Track& t, int32_t kind, int32_t dev, int32_t param, float& mn, float& mx, uint64_t uid = 0, int32_t slot = -1) {
+inline float targetGet(Track& t, int32_t kind, int32_t dev, int32_t param, float& mn, float& mx, uint64_t uid = 0,
+    int32_t slot = -1, uint64_t outer = 0) {
     mn = 0.0f;
     mx = 1.0f;
-    const ParamOwner o = targetOwner(t, kind, dev, uid, slot);
+    const ParamOwner o = targetOwner(t, kind, dev, uid, slot, outer);
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument))
         return o.instrument ? o.instrument->pluginParamGet(param) : 0.0f;
     if (kind == static_cast<int32_t>(CvTargetKind::MidiFx)) {
@@ -62,9 +90,9 @@ inline float targetGet(
     return o.device->getParam(param);
 }
 
-inline void targetSet(
-    Track& t, int32_t kind, int32_t dev, int32_t param, float v, uint64_t uid = 0, int32_t slot = -1) {
-    const ParamOwner o = targetOwner(t, kind, dev, uid, slot);
+inline void targetSet(Track& t, int32_t kind, int32_t dev, int32_t param, float v, uint64_t uid = 0, int32_t slot = -1,
+    uint64_t outer = 0) {
+    const ParamOwner o = targetOwner(t, kind, dev, uid, slot, outer);
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument)) {
         if (o.instrument) o.instrument->pluginParamSet(param, v);
     } else if (kind == static_cast<int32_t>(CvTargetKind::MidiFx)) {

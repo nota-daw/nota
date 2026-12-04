@@ -16,9 +16,13 @@
 
 #include "model/Track.h"
 #include "core/TempoMap.h"
+#include "model/MainAudioPlan.h"
+#include "model/SidechainRouting.h"
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace nota::detail {
@@ -40,6 +44,17 @@ struct Section {
     bool operator==(const Section&) const = default;
 };
 
+// A project MIDI output role (specs/115 US4): a stable id, its name, and the output it is bound
+// to ("" = unbound) with that output's name when it was bound. Authoring data: the audio thread
+// never reads it.
+struct MidiOutputRole {
+    std::string id;
+    std::string name;
+    std::string outputUid;
+    std::string outputName;
+    bool operator==(const MidiOutputRole&) const = default;
+};
+
 // One span of a whole-arrangement time remap (specs/073): what lies in [start,end) moves by
 // `offset` beats, or is removed when `drop`. The spans of one remap tile a window exactly.
 struct TimeRegion {
@@ -49,7 +64,25 @@ struct TimeRegion {
     bool drop = false;
 };
 
+// A graph's publication stamp. Undo and redo stamp a restored snapshot again without copying
+// it, while a render may still be reading the stamp it had: hence relaxed atomic, and copyable.
+class PublicationStamp {
+  public:
+    PublicationStamp() = default;
+    PublicationStamp(const PublicationStamp& other) : value_(other.load()) {}
+    PublicationStamp& operator=(const PublicationStamp& other) {
+        store(other.load());
+        return *this;
+    }
+    uint64_t load() const { return value_.load(std::memory_order_relaxed); }
+    void store(uint64_t value) { value_.store(value, std::memory_order_relaxed); }
+
+  private:
+    std::atomic<uint64_t> value_{0};
+};
+
 struct Graph {
+    PublicationStamp routingRevision; // unique publication stamp, never serialized
     std::shared_ptr<const TempoMap> tempoMap;
     std::shared_ptr<const MeterMap> meterMap;
     std::shared_ptr<const nota::media::SampleBuffer> normalClick, strongClick;
@@ -66,18 +99,51 @@ struct Graph {
     // so it stays out of the arrangement/mixer track lists. The render runs the full mix
     // through its device chain before the master fader.
     std::shared_ptr<Track> masterTrack;
+    // Modulation can be owned by or target the Master, which deliberately stays out
+    // of the arrangement's track list. Traverse both without temporary storage on RT.
+    template <bool Const> struct AllTracks {
+        using G = std::conditional_t<Const, const Graph, Graph>;
+        G& graph;
+        struct Iterator {
+            G* graph;
+            size_t index;
+            decltype(auto) operator*() const {
+                return index < graph->tracks.size() ? (graph->tracks[index]) : (graph->masterTrack);
+            }
+            Iterator& operator++() {
+                ++index;
+                return *this;
+            }
+            bool operator==(const Iterator&) const = default;
+        };
+        Iterator begin() const { return {&graph, 0}; }
+        Iterator end() const { return {&graph, graph.tracks.size() + (graph.masterTrack ? 1 : 0)}; }
+    };
+    AllTracks<false> allTracks() { return {*this}; }
+    AllTracks<true> allTracks() const { return {*this}; }
     // Project pan law (specs/006). In the snapshot so undo/redo restore it; Balance is the
     // engine default (and every project before format v21).
     PanLaw panLaw = PanLaw::Balance;
     // Arrangement sections (specs/016), sorted by start. In the snapshot so undo/redo
     // restore them and the project saves them.
     std::vector<Section> sections;
+    // Project MIDI output roles (specs/115 US4): a named destination, such as "Stage Synth", bound
+    // to one output. External MIDI instruments that follow a role carry its id; rebinding it
+    // republishes them with the new output in the same graph — one undo step.
+    // Shared and immutable: copying the graph for an edit copies a pointer (null while there are none).
+    std::shared_ptr<const std::vector<MidiOutputRole>> midiRoles;
+    // Null retains the established flat/group render fast path. A custom main destination
+    // uses this prepared DAG; changing a canvas position never changes it.
+    std::shared_ptr<MainAudioPlan> mainAudio;
+    std::shared_ptr<const SidechainOverrides> sidechainOverrides;
+    SidechainSlots sidechainSlots;
     // Precompiled routing, bus ancestry, and compiled param endpoints built in publishRaw().
     std::shared_ptr<const RenderRoutingPlan> routingPlan;
     // Precomputed presence flags set in EngineRuntime::publishRaw() to skip empty passes cleanly.
     bool hasAutomation = false;
     bool hasModulators = false;
     bool hasCvLinks = false;
+    bool hasMidiCaptureMerge = false; // includes prepared receivers whose routes were removed
 };
 
 // Graph-level fields (everything except `tracks`). A fresh graph built from scratch must

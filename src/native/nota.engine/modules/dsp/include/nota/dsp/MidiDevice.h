@@ -7,6 +7,7 @@
 
 #include "nota/dsp/Export.h"
 #include "nota/dsp/MidiTypes.h"
+#include "nota/dsp/rt/RoutingInputActivity.h"
 
 #include <atomic>
 #include <cstdint>
@@ -27,6 +28,7 @@ NOTA_DSP_API uint64_t nextMidiDeviceLineage() noexcept;
 
 class NOTA_DSP_API MidiDevice {
   public:
+    RoutingInputActivity outputActivity;
     virtual const nota::devices::RackCore* asRack() const { return nullptr; }
     virtual const capabilities::IRack* asRackCapability() const { return nullptr; }
     virtual ~MidiDevice();

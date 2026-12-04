@@ -57,6 +57,10 @@ class AutomationOps {
     float modulatorValue(int32_t trackId, int32_t modId) const; // live output for viz
     int32_t modulatorScope(int32_t trackId, int32_t modId, float* values, float* dts,
         int32_t cap) const; // CV scope history, newest cap entries
+    int32_t setRoutingCv(int32_t owner, uint64_t linkId, const CvRouteSpec& route);
+    uint64_t routingCvId(int32_t owner, int32_t index) const;
+    bool removeRoutingCv(int32_t owner, uint64_t linkId);
+    bool setRoutingModInput(int32_t track, int32_t target, int32_t field, int32_t source);
     int32_t addCvLink(int32_t trackId, int32_t modId, int32_t device, int32_t param);
     // Cross-track: the modulator lives on trackId; the target param is on targetTrack
     // (-1 = trackId itself). The link is owned by the modulator's track.
@@ -190,6 +194,8 @@ class AutomationOps {
     void routeCvBaseEdit(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float value);
     void routeNestedCvBaseEdit(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float value);
     bool cvBaseValue(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float& out) const;
+    void restoreRemovedCvTargets(const Graph& next);
+    bool buildRoutingCv(int32_t owner, const CvRouteSpec& route, CvLink& result) const;
     void remapCvLinksAfterDeviceChange(
         int32_t track, int32_t removedIndex, int32_t from, int32_t to, bool midi = false);
     void remapAutomationAfterDeviceChange(Track& nt, bool midi, int32_t removedIndex, int32_t from, int32_t to);

@@ -56,20 +56,32 @@ void setLaneRef(TrackLane& l, const Ref& r) {
     l.deviceIndex = r.uid ? hostOf(r) : r.idx;
 }
 Ref cvTargetRef(const CvLink& l) {
+    if (l.targetOuterUid) return {2, -1, l.targetOuterUid, -1};
     if (l.targetChainUid) return hostRef(l.targetDevice, l.targetChainUid, l.targetSlot);
     if (l.targetKind == static_cast<int32_t>(CvTargetKind::Instrument)) return {2, -1};
     return {l.targetKind == static_cast<int32_t>(CvTargetKind::MidiFx) ? 1 : 0, l.targetDevice};
 }
 void setCvTargetRef(CvLink& l, const Ref& r) {
+    if (l.targetOuterUid) {
+        l.targetOuterUid = r.uid;
+        if (!r.uid) l.targetDevice = -1;
+        return;
+    }
     l.targetChainUid = r.uid;
     l.targetSlot = r.uid ? r.slot : -1;
     l.targetDevice = r.uid ? hostOf(r) : r.idx;
 }
 Ref cvSourceRef(const CvLink& l) {
     if (l.sourceKind != static_cast<int32_t>(CvSourceKind::Param)) return {};
+    if (l.sourceOuterUid) return {2, -1, l.sourceOuterUid, -1};
     return l.sourceChainUid ? hostRef(l.sourceDevice, l.sourceChainUid, l.sourceSlot) : Ref{0, l.sourceDevice};
 }
 void setCvSourceRef(CvLink& l, const Ref& r) {
+    if (l.sourceOuterUid) {
+        l.sourceOuterUid = r.uid;
+        if (!r.uid) l.sourceDevice = -1;
+        return;
+    }
     l.sourceChainUid = r.uid;
     l.sourceSlot = r.uid ? r.slot : -1;
     l.sourceDevice = r.uid ? hostOf(r) : r.idx;
@@ -231,20 +243,26 @@ void RackOps::publishWithRefMap(
     inheritGraphLevel(*g, *rt_.authoring_);
     if (trackId == kMasterTrackId) g->masterTrack = nt;
     g->tracks.reserve(rt_.authoring_->tracks.size());
-    for (auto& t : rt_.authoring_->tracks) {
+    for (auto& t : rt_.authoring_->allTracks()) {
         if (t->id() == trackId) {
-            g->tracks.push_back(nt);
+            if (nt->id() == kMasterTrackId) g->masterTrack = nt;
+            else
+                g->tracks.push_back(nt);
             continue;
         }
         bool targets = false;
         for (auto& l : t->cvLinks) targets |= l.targetTrack == trackId;
         if (!targets) {
-            g->tracks.push_back(t);
+            if (t->id() == kMasterTrackId) g->masterTrack = t;
+            else
+                g->tracks.push_back(t);
             continue;
         }
         auto ot = rt_.cloneTrack(*t);
         rewriteLinks(*ot, false);
-        g->tracks.push_back(ot);
+        if (ot->id() == kMasterTrackId) g->masterTrack = ot;
+        else
+            g->tracks.push_back(ot);
     }
     rt_.publish(std::move(g));
 }
@@ -319,6 +337,7 @@ int32_t RackOps::groupDevices(
         result = -1;
     } else if (midiCount) {
         auto rack = std::make_shared<MidiRack>();
+        rack->adoptGroupedProcessors();
         freshRack = rack.get();
         rack->setSampleRate(sr, kMaxBlock);
         const int32_t c = rack->chainCount() > 0 ? 0 : rack->addChain(-1); // a MIDI Effect Rack starts with one

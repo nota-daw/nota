@@ -559,6 +559,38 @@ if (args.Length >= 1 && args[0] == "--transport-display")
     return failures == 0 ? 0 : 1;
 }
 
+// Refactor integration guards without hosted plug-in isolation/deadline benchmarks.
+if (args.Length >= 1 && args[0] == "--engine-integration")
+{
+    foreach (var (ok, label) in TrackMeterAndTelemetryTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in SilenceGateAndBusMaskTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in TimelineIndexAndRoutingTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in TrackSnapshotArenaSimdTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in RenderDagParallelTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in DiskStreamingAndHybridBufferTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "ENGINE INTEGRATION PASSED" : $"ENGINE INTEGRATION FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Length >= 1 && args[0] == "--main-hybrid")
+{
+    foreach (var (ok, label) in MainRoutingHybridTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "MAIN HYBRID PASSED" : $"MAIN HYBRID FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+if (args.Length >= 1 && args[0] == "--routing-freeze")
+{
+    foreach (var (ok, label) in RoutingFreezeTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "ROUTING FREEZE PASSED" : $"ROUTING FREEZE FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Explicit main routing DAG worker/parity checks alone.
+if (args.Length >= 1 && args[0] == "--main-routing")
+{
+    foreach (var (ok, label) in MainRoutingParallelTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "MAIN ROUTING PASSED" : $"MAIN ROUTING FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Render pool performance guards alone: `--perf`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--perf")
 {
@@ -1185,12 +1217,34 @@ if (args.Length >= 1 && args[0] == "--cancel-launch")
     Console.WriteLine(failures == 0 ? "CANCEL LAUNCH PASSED" : $"CANCEL LAUNCH FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--midi-fan-in")
+{
+    foreach (var (ok, label) in MidiFanInTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "MIDI FAN-IN PASSED" : $"MIDI FAN-IN FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+if (args.Length >= 1 && args[0] == "--global-routing")
+{
+    Console.WriteLine("-- Global routing --");
+    foreach (var (ok, label) in GlobalRoutingTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "GLOBAL ROUTING PASSED" : $"GLOBAL ROUTING FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // MIDI In switched while a routed note is held alone (fast iteration): `--midi-source`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--midi-source")
 {
     Console.WriteLine("-- MIDI In switch --");
     foreach (var (ok, label) in MidiSourceSwitchTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "MIDI SOURCE PASSED" : $"MIDI SOURCE FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// MIDI routing alone (fast iteration, specs/115): `--midi-routing`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--midi-routing")
+{
+    Console.WriteLine("-- MIDI routing --");
+    foreach (var (ok, label) in MidiInputFilterTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in MidiRoutingTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "MIDI ROUTING PASSED" : $"MIDI ROUTING FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Main / Cue outputs alone (fast iteration): `--cue`. Also part of the full run.
@@ -9008,6 +9062,9 @@ Console.WriteLine("-- Nota Random --");
     double d = 0; for (int i = 0; i < r1.Length; i++) d += Math.Abs(r1[i] - r2[i]);
     Check(d < 1e-3, $"Locked seed is reproducible across runs (Σ|Δ| {d:0.000})");
 
+    // End the Skip fixture before checking that each distribution is audible.
+    SetByName(e, t, 0, "Skip", 0f);
+    SetByName(e, t, 0, "Note Range", 7f);
     // Each distribution + per-bar rate renders finite.
     void Fin(string tag, Action cfg) { cfg(); var b = Render(); bool fin = true; foreach (var s in b) if (!float.IsFinite(s) || Math.Abs(s) > 8f) { fin = false; break; } Check(fin && Rms(b, 40000) > 0.001f, $"{tag} renders finite + audible"); }
     Fin("Even dist", () => { SetByName(e, t, 0, "Locked", 0f); SetByName(e, t, 0, "Dist", 1f); });
@@ -9017,6 +9074,7 @@ Console.WriteLine("-- Nota Random --");
     SetByName(e, t, 0, "Note Range", 5f);
     int t2 = e.DuplicateTrack(t);
     Check(t2 > 0 && Math.Abs(GetByName(e, t2, 0, "Note Range") - 5f) < 1e-3, "duplicate track clones Random params");
+    if (t2 > 0) e.RemoveTrack(t2); // Subsequent onset checks listen to the original track only.
 
     // Reset to a clean state: every dimension off, per note, Gauss, unlocked.
     void Clean()
@@ -16609,7 +16667,10 @@ foreach (var (ok, label) in MultiInputRecordTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MultiInputSessionTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MidiInputFilterTests.Run()) Check(ok, label);
 Console.WriteLine("-- MIDI In switch --");
+foreach (var (ok, label) in GlobalRoutingTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MidiSourceSwitchTests.Run()) Check(ok, label);
+Console.WriteLine("-- MIDI routing --");
+foreach (var (ok, label) in MidiRoutingTests.Run()) Check(ok, label);
 foreach (var (ok, label) in CancelLaunchTests.Run()) Check(ok, label);
 Console.WriteLine("-- clip launch keys --");
 foreach (var (ok, label) in ClipLaunchKeyTests.Run()) Check(ok, label);

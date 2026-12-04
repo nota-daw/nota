@@ -8,6 +8,7 @@
 #include "core/EngineRuntime.h"
 #include "devices/RackOps.h"
 #include "nota/devices/racks/RackCore.h"
+#include "render/HybridBufferController.h"
 
 #include <cstdint>
 #include <string>
@@ -61,6 +62,7 @@ void RackOps::chainDeviceParamSet(int32_t t, int32_t di, int32_t c, int32_t d, i
         return;
     }
     const int32_t previousLatency = dev->latencySamples();
+    if (rt_.hybrid_) rt_.hybrid_->invalidate(true);
     dev->setParam(p, v);
     if (dev->latencySamples() != previousLatency) rt_.devices().recomputePdc();
     rt_.automation().routeNestedCvBaseEdit(t, di, c, d, p, v); // a grouped, CV-linked device (specs/044)
@@ -68,6 +70,7 @@ void RackOps::chainDeviceParamSet(int32_t t, int32_t di, int32_t c, int32_t d, i
 void RackOps::chainMidiParamSet(int32_t t, int32_t di, int32_t c, int32_t i, int32_t p, float v) {
     MidiDevice* m = chainMidiAt(t, di, c, i);
     if (!m) return;
+    if (rt_.hybrid_) rt_.hybrid_->invalidate(true);
     m->setParam(p, v);
     rt_.automation().routeNestedCvBaseEdit(t, di, c, RackCore::midiTarget(i), p, v);
 }
@@ -75,6 +78,7 @@ void RackOps::setChainDeviceBypassed(int32_t t, int32_t di, int32_t c, int32_t d
     auto* r = coreAt(t, di);
     Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
     if (dev) {
+        if (rt_.hybrid_) rt_.hybrid_->invalidate(true);
         dev->setBypassed(b);
         rt_.devices().recomputePdc();
     }

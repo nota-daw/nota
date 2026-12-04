@@ -87,7 +87,25 @@ int32_t TrackOps::addReturnTrack() {
 }
 
 void TrackOps::setTrackSend(int32_t id, int32_t bus, float level) {
-    if (auto t = rt_.findTrackAuthoring(id)) t->setSend(bus, level);
+    if (!std::isfinite(level) || bus < 0 || bus >= kMaxReturns) return;
+    if (auto t = rt_.findTrackAuthoring(id)) {
+        // Levels remain undo-free. A zero/nonzero membership change prepares a new DAG
+        // for advanced routing and checks cycles before publication. Default leaf sends
+        // retain their atomic fader path.
+        if ((level != 0) != (t->send(bus) != 0) &&
+            (rt_.authoring_->mainAudio || t->type() == TrackType::Group || t->type() == TrackType::Return)) {
+            auto nt = rt_.cloneTrack(*t);
+            nt->setSend(bus, level);
+            Graph candidate = *rt_.authoring_;
+            for (auto& tt : candidate.tracks)
+                if (tt->id() == id) tt = nt;
+            std::vector<size_t> order;
+            if (!EngineRuntime::mainAudioOrder(candidate, order)) return;
+            rt_.republishWithTrackRaw(id, nt); // topology prepared before the new edge can render
+            return;
+        }
+        t->setSend(bus, level);
+    }
 }
 float TrackOps::trackSend(int32_t id, int32_t bus) const {
     auto t = rt_.findTrackAuthoring(id);
@@ -191,12 +209,13 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
     nt->setCue(src.cue());
     nt->setReturnIndex(src.returnIndex());
     nt->setGroupId(src.groupId()); // keep membership on duplicate (paste resets to top-level)
+    nt->setMainOutput(src.mainOutput());
     nt->setRecordInputSource(src.recordInputSource());
     nt->setInput(src.inputFirst(), src.inputWidth());
     nt->setMonitor(src.monitor());
     nt->setMidiFromTrackId(src.midiFromTrackId());
-    nt->setMidiInput(src.midiInputSource(), src.midiInputChannel());
-    nt->midiInputUid = src.midiInputUid;
+    nt->copyMidiSourcesFrom(src);
+    nt->copyMidiInputFrom(src); // MIDI input filter (specs/086, specs/115)
     nt->setMidiOffsetMs(src.midiOffsetMs());
     nt->articulationTable = src.articulationTable; // the map goes with the instrument, content or not
     nt->articulationMapJson = src.articulationMapJson;
@@ -235,7 +254,7 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
 
 int32_t TrackOps::duplicateTrack(int32_t trackId) {
     auto src = rt_.findTrackAuthoring(trackId);
-    if (!src) return -1;
+    if (!src || src->type() == TrackType::Return || trackId == kMasterTrackId) return -1;
     const int32_t newId = rt_.nextTrackId_++;
     auto nt = deepCloneTrack(*src, newId);
 
@@ -247,6 +266,8 @@ int32_t TrackOps::duplicateTrack(int32_t trackId) {
         g->tracks.push_back(t);
         if (t->id() == trackId) g->tracks.push_back(nt);
     }
+    std::vector<size_t> order;
+    if (!EngineRuntime::mainAudioOrder(*g, order)) return -1;
     rt_.publish(std::move(g));
     rt_.devices().recomputePdc();
     return newId;
@@ -282,6 +303,8 @@ int32_t TrackOps::addTrackLike(int32_t trackId) {
         g->tracks.push_back(rt_.authoring_->tracks[i]);
         if (static_cast<std::ptrdiff_t>(i) == lastRegular) g->tracks.push_back(nt);
     }
+    std::vector<size_t> order;
+    if (!EngineRuntime::mainAudioOrder(*g, order)) return -1;
     rt_.publish(std::move(g));
     rt_.devices().recomputePdc();
     return newId;
@@ -364,6 +387,13 @@ int32_t TrackOps::createGroup(const int32_t* ids, int32_t n) {
     auto grp = std::make_shared<Track>(gid, TrackType::Group);
     grp->setGroupId(parent);
     auto isMember = [&](int32_t id) { return std::find(members.begin(), members.end(), id) != members.end(); };
+    // Selecting a parent after one of its children must not nest that parent
+    // inside its own new child, even when explicit audio outputs hide the cycle.
+    for (int32_t a = parent; a >= 0;) {
+        if (isMember(a)) return -1;
+        auto ancestor = rt_.findTrackAuthoring(a);
+        a = ancestor ? ancestor->groupId() : -1;
+    }
 
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *rt_.authoring_);
@@ -383,6 +413,8 @@ int32_t TrackOps::createGroup(const int32_t* ids, int32_t n) {
         }
     }
     if (!placed) g->tracks.push_back(grp);
+    std::vector<size_t> order;
+    if (!EngineRuntime::mainAudioOrder(*g, order)) return -1;
     rt_.publish(std::move(g));
     rt_.devices().recomputePdc();
     return gid;
@@ -391,8 +423,6 @@ int32_t TrackOps::createGroup(const int32_t* ids, int32_t n) {
 bool TrackOps::ungroup(int32_t groupId) {
     auto grp = rt_.findTrackAuthoring(groupId);
     if (!grp || grp->type() != TrackType::Group) return false;
-    for (auto& d : grp->devices)
-        if (d) d->closeEditor();           // its plugin windows shouldn't linger
     const int32_t parent = grp->groupId(); // children reparent up one level
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *rt_.authoring_);
@@ -406,6 +436,10 @@ bool TrackOps::ungroup(int32_t groupId) {
         } else
             g->tracks.push_back(t);
     }
+    std::vector<size_t> order;
+    if (!EngineRuntime::mainAudioOrder(*g, order)) return false;
+    for (auto& d : grp->devices)
+        if (d) d->closeEditor(); // close only after the edit has been accepted
     rt_.publish(std::move(g));
     rt_.devices().recomputePdc();
     return true;
@@ -436,6 +470,8 @@ bool TrackOps::setTrackGroup(int32_t trackId, int32_t groupId) {
         } else
             g->tracks.push_back(tt);
     }
+    std::vector<size_t> order;
+    if (!EngineRuntime::mainAudioOrder(*g, order)) return false;
     rt_.publish(std::move(g));
     rt_.devices().recomputePdc();
     return true;
@@ -476,19 +512,15 @@ void TrackOps::compactReturns(Graph& g) const {
         if (old >= 0 && old < kMaxReturns) remap[old] = n++;
     }
     for (auto& t : g.tracks) {
+        int32_t newReturnIndex = t->returnIndex();
         if (t->type() == TrackType::Return) {
             const int32_t old = t->returnIndex();
-            const int32_t idx = (old >= 0 && old < kMaxReturns) ? remap[old] : -1;
-            if (idx < 0 || idx == old) continue;
-            auto nt = rt_.cloneTrack(*t);
-            nt->setReturnIndex(idx);
-            t = std::move(nt);
-            continue;
+            newReturnIndex = (old >= 0 && old < kMaxReturns) ? remap[old] : -1;
         }
         float sends[kMaxReturns] = {};
         for (int32_t b = 0; b < kMaxReturns; ++b)
             if (remap[b] >= 0) sends[remap[b]] = t->send(b);
-        bool changed = false;
+        bool changed = newReturnIndex != t->returnIndex();
         for (int32_t b = 0; b < kMaxReturns; ++b)
             if (sends[b] != t->send(b)) changed = true;
         // Send lanes (specs/072) follow their bus too; a lane to a deleted bus goes.
@@ -499,6 +531,7 @@ void TrackOps::compactReturns(Graph& g) const {
             if (l.target == AutomationTarget::Send && !l.nested() && busOf(l) != l.deviceIndex) changed = true;
         if (!changed) continue;
         auto nt = rt_.cloneTrack(*t);
+        nt->setReturnIndex(newReturnIndex);
         for (int32_t b = 0; b < kMaxReturns; ++b) nt->setSend(b, sends[b]);
         bool anySendLane = false;
         for (const auto& l : nt->automation)
@@ -530,6 +563,14 @@ std::vector<int32_t> TrackOps::insertTrackClones(
         auto nt = deepCloneTrack(*s, remap[s->id()]);
         auto it = remap.find(s->groupId());
         nt->setGroupId(it != remap.end() ? it->second : keepParent ? s->groupId() : rootParent);
+        if (auto output = remap.find(s->mainOutput()); output != remap.end()) nt->setMainOutput(output->second);
+        std::vector<int32_t> midiSources;
+        for (int32_t i = 0; i < s->midiSourceCount(); ++i) {
+            const int32_t source = s->midiSourceAt(i);
+            auto mapped = remap.find(source);
+            midiSources.push_back(mapped == remap.end() ? source : mapped->second);
+        }
+        nt->setMidiSources(midiSources);
         clones.push_back(nt);
         newIds.push_back(nt->id());
     }
@@ -556,6 +597,8 @@ std::vector<int32_t> TrackOps::insertTrackClones(
             }
     }
     g->tracks.insert(g->tracks.begin() + insertAt, clones.begin(), clones.end());
+    std::vector<size_t> order;
+    if (!EngineRuntime::mainAudioOrder(*g, order)) return {};
     rt_.publish(std::move(g));
     rt_.devices().recomputePdc();
     return newIds;

@@ -13,6 +13,7 @@
 #include "nota/engine/Export.h"          // IWYU pragma: export
 #include "nota/engine/History.h"         // IWYU pragma: export
 #include "nota/engine/MidiIo.h"          // IWYU pragma: export
+#include "nota/engine/MidiRouting.h"     // IWYU pragma: export
 #include "nota/engine/Mixer.h"           // IWYU pragma: export
 #include "nota/engine/ModelTypes.h"      // IWYU pragma: export
 #include "nota/engine/Modulation.h"      // IWYU pragma: export

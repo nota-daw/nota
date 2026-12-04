@@ -9,6 +9,15 @@ public sealed partial class NotaEngine
     public bool ModulationSelfTest()
     { ThrowIfDisposed(); return NativeMethods.ModulationSelfTest(_handle) != 0; }
 
+    public int SetRoutingCv(int ownerTrack, ulong linkIdentity, CvRouting route)
+    { ThrowIfDisposed(); return NativeMethods.SetRoutingCv(_handle, ownerTrack, linkIdentity, new NativeMethods.NativeCvRoute(route)); }
+    public ulong RoutingCvId(int ownerTrack, int index)
+    { ThrowIfDisposed(); return NativeMethods.RoutingCvId(_handle, ownerTrack, index); }
+    public bool RemoveRoutingCv(int ownerTrack, ulong linkIdentity)
+    { ThrowIfDisposed(); return NativeMethods.RemoveRoutingCv(_handle, ownerTrack, linkIdentity) != 0; }
+    public bool SetRoutingModInput(int trackId, int targetMod, int field, int sourceMod)
+    { ThrowIfDisposed(); return NativeMethods.SetRoutingModInput(_handle, trackId, targetMod, field, sourceMod) != 0; }
+
     public int ModulatorAdd(int trackId, int kind)
     { ThrowIfDisposed(); return NativeMethods.AddModulator(_handle, trackId, kind); }
     public void ModulatorRemove(int trackId, int modId)

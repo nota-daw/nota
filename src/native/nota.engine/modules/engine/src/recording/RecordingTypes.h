@@ -13,6 +13,9 @@
 #include "session/SessionPlayer.h"
 
 #include <array>
+#include <atomic>
+#include <deque>
+#include <mutex>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -44,6 +47,15 @@ struct TestMidiPort {
     int32_t source = 0;
     nota::io::midi::MidiParser parser;
     MidiLoopback sent;
+    std::atomic<bool> removed{false}; // unplugged (specs/115): no input, no output
+    // Every message delivered to its output with its due time (specs/115). The MIDI out
+    // thread and the message thread both deliver; the lock is never taken on the audio thread.
+    struct Sent {
+        uint64_t dueNs;
+        std::vector<uint8_t> bytes;
+    };
+    std::mutex logMx;
+    std::deque<Sent> log;
 };
 
 struct TakeNote {

@@ -62,6 +62,17 @@ float combineCvValue(const CvLink& link, float base, float mv, float mn, float s
 
 } // namespace
 
+void EngineRuntime::replayMasterCv(const RenderRoutingPlan& plan, const float* values) {
+    for (size_t i : plan.masterCvLinks()) {
+        const auto& entry = plan.cvLinks()[i];
+        const float value = values[entry.masterWrite];
+        if (!std::isfinite(value)) continue;
+        const auto& link = entry.ownerTrack->cvLinks[static_cast<size_t>(entry.linkIndex)];
+        targetSet(*entry.targetTrack, entry.targetKind, entry.targetDevice, entry.targetParam, value,
+            entry.targetChainUid, entry.targetSlot, link.targetOuterUid);
+    }
+}
+
 void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
     if (const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr) {
         for (const auto& e : plan->cvLinks()) {
@@ -71,7 +82,16 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             const CvLink& link = e.ownerTrack->cvLinks[static_cast<size_t>(e.linkIndex)];
             float mv = 0.0f;
             if (e.sourceIsParam) {
-                if (!readCompiledSourceParam(e, mv)) continue;
+                if (link.sourceOuterUid) {
+                    auto* device = cvNested(
+                        *e.ownerTrack, link.sourceDevice, link.sourceChainUid, link.sourceSlot, link.sourceOuterUid)
+                                       .device;
+                    if (!device || link.sourceParam < 0 || link.sourceParam >= device->paramCount()) continue;
+                    const float min = device->paramMin(link.sourceParam),
+                                span = device->paramMax(link.sourceParam) - min;
+                    mv = span > 1e-9f ? (device->getParam(link.sourceParam) - min) / span : 0;
+                } else if (!readCompiledSourceParam(e, mv))
+                    continue;
             } else {
                 if (!e.sourceMod) continue;
                 mv = e.sourceMod->eval(beat, timeSec);
@@ -80,7 +100,8 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             const float base = link.base.load(std::memory_order_relaxed);
             const auto& dst = e.destParam;
             using Kind = RenderRoutingPlan::CompiledParamEndpoint::Kind;
-            const bool nestedFresh = !dst.nested || (dst.rack && dst.rack->liveGeneration() == dst.expectedRackGen);
+            const bool nestedFresh = !link.targetOuterUid &&
+                                     (!dst.nested || (dst.rack && dst.rack->liveGeneration() == dst.expectedRackGen));
             if (nestedFresh) {
                 if (dst.kind == Kind::Invalid) continue;
                 const float clamped = combineCvValue(link, base, mv, dst.minVal, dst.spanVal);
@@ -95,27 +116,31 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
                     break;
                 case Kind::DeviceGeneric:
                 case Kind::NestedRackDeviceGeneric:
-                    if (dst.device) dst.device->setLiveParam(dst.paramIndex, clamped);
+                    if (dst.device) {
+                        dst.device->setLiveParam(dst.paramIndex, clamped);
+                        if (rt_.masterCvCapture_ && e.masterWrite >= 0) rt_.masterCvCapture_[e.masterWrite] = clamped;
+                    }
                     break;
                 default: break;
                 }
                 continue;
             }
 
-            if (!targetValid(
-                    *e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, e.targetChainUid, e.targetSlot))
+            if (!targetValid(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, e.targetChainUid,
+                    e.targetSlot, link.targetOuterUid))
                 continue;
             float mn, mx;
-            targetGet(
-                *e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, mn, mx, e.targetChainUid, e.targetSlot);
+            targetGet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, mn, mx, e.targetChainUid,
+                e.targetSlot, link.targetOuterUid);
             const float clamped = combineCvValue(link, base, mv, mn, mx - mn);
-            targetSet(
-                *e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, clamped, e.targetChainUid, e.targetSlot);
+            targetSet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, clamped, e.targetChainUid,
+                e.targetSlot, link.targetOuterUid);
+            if (rt_.masterCvCapture_ && e.masterWrite >= 0) rt_.masterCvCapture_[e.masterWrite] = clamped;
         }
         return;
     }
 
-    for (auto& tptr : g->tracks) {
+    for (auto& tptr : g->allTracks()) {
         Track& t = *tptr;
         if (t.cvLinks.empty()) continue;
         for (auto& link : t.cvLinks) {
@@ -123,10 +148,11 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             float mv;
             if (link.sourceKind == static_cast<int32_t>(CvSourceKind::Param)) {
                 const int32_t sd = link.sourceDevice, sp = link.sourceParam;
-                Device* sdev =
-                    link.sourceChainUid != 0 ? resolveNested(t, sd, link.sourceChainUid, link.sourceSlot).device
-                    : sd >= 0 && sd < static_cast<int32_t>(t.devices.size()) ? t.devices[static_cast<size_t>(sd)].get()
-                                                                             : nullptr;
+                Device* sdev = link.sourceChainUid != 0
+                                   ? cvNested(t, sd, link.sourceChainUid, link.sourceSlot, link.sourceOuterUid).device
+                               : sd >= 0 && sd < static_cast<int32_t>(t.devices.size())
+                                   ? t.devices[static_cast<size_t>(sd)].get()
+                                   : nullptr;
                 if (!sdev || sp < 0 || sp >= sdev->paramCount()) continue;
                 const float smn = sdev->paramMin(sp), smx = sdev->paramMax(sp), sspan = smx - smn;
                 mv = sspan > 1e-9f ? (sdev->getParam(sp) - smn) / sspan : 0.0f; // 0..1
@@ -144,7 +170,7 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             Track* tgt = &t;
             if (link.targetTrack >= 0) {
                 tgt = nullptr;
-                for (auto& op : g->tracks)
+                for (auto& op : g->allTracks())
                     if (op->id() == link.targetTrack) {
                         tgt = op.get();
                         break;
@@ -154,13 +180,13 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             const int32_t tk = link.targetKind, di = link.targetDevice, pi = link.targetParam;
             const uint64_t tu = link.targetChainUid;
             const int32_t ts = link.targetSlot;
-            if (!targetValid(*tgt, tk, di, pi, tu, ts)) continue;
+            if (!targetValid(*tgt, tk, di, pi, tu, ts, link.targetOuterUid)) continue;
 
             // Swing around the stored base (the target atomic holds the live modulated
             // value continuously — no per-block restore — so the UI shows it smoothly).
             const float base = link.base.load(std::memory_order_relaxed);
             float mn, mx;
-            targetGet(*tgt, tk, di, pi, mn, mx, tu, ts);
+            targetGet(*tgt, tk, di, pi, mn, mx, tu, ts, link.targetOuterUid);
             const float span = mx - mn;
             const float ld = link.depth.load(std::memory_order_relaxed);
             float v;
@@ -173,7 +199,7 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             }
             default: v = base + ld * mv * span; break; // Add
             }
-            targetSet(*tgt, tk, di, pi, std::clamp(v, mn, mx), tu, ts);
+            targetSet(*tgt, tk, di, pi, std::clamp(v, mn, mx), tu, ts, link.targetOuterUid);
         }
     }
 }
@@ -211,9 +237,10 @@ void AutomationOps::updateModulators(Graph* g, double beat, double timeSec, doub
         for (int32_t idx : plan->modulatorTrackIndices())
             if (idx >= 0 && static_cast<size_t>(idx) < g->tracks.size() && g->tracks[static_cast<size_t>(idx)])
                 updateTrack(*g->tracks[static_cast<size_t>(idx)]);
+        if (g->masterTrack && !g->masterTrack->modulators.empty()) updateTrack(*g->masterTrack);
         return;
     }
-    for (auto& tptr : g->tracks) updateTrack(*tptr);
+    for (auto& tptr : g->allTracks()) updateTrack(*tptr);
 }
 
 int32_t AutomationOps::modulatorScope(int32_t trackId, int32_t modId, float* values, float* dts, int32_t cap) const {

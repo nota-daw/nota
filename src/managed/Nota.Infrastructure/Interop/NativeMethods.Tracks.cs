@@ -9,6 +9,40 @@ namespace Nota.Infrastructure;
 /// <remarks>Part of <see cref="NotaEngine"/>'s P/Invoke surface; see nota_engine.h.</remarks>
 internal static partial class NativeMethods
 {
+    [LibraryImport(Lib, EntryPoint = "nota_track_set_send_connections")]
+    internal static partial NotaResult SetTrackSendConnections(IntPtr engine, int track, [In] int[] returnTracks, [In] float[] levels, int count);
+    [LibraryImport(Lib, EntryPoint = "nota_track_set_main_output")]
+    internal static partial MainOutputResult SetTrackMainOutput(IntPtr engine, int track, int destination);
+    [LibraryImport(Lib, EntryPoint = "nota_track_main_output")]
+    internal static partial int TrackMainOutput(IntPtr engine, int track);
+    [LibraryImport(Lib, EntryPoint = "nota_track_set_midi_sources")]
+    internal static partial NotaResult SetTrackMidiSources(IntPtr engine, int track, [In] int[] sources, int count);
+    [LibraryImport(Lib, EntryPoint = "nota_track_midi_source_count")]
+    internal static partial int TrackMidiSourceCount(IntPtr engine, int track);
+    [LibraryImport(Lib, EntryPoint = "nota_track_midi_source_at")]
+    internal static partial int TrackMidiSourceAt(IntPtr engine, int track, int index);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_request_key_activity")]
+    internal static partial void RequestRoutingKeyActivity(IntPtr engine);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_output_activity")]
+    internal static partial void RoutingOutputActivity(IntPtr engine, int track, int rack, int chain, int kind,
+        int slot, ulong identity, out float peak, out ulong midi);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_key_activity")]
+    internal static partial void RoutingKeyActivity(IntPtr engine, int track, int rack, int chain, int kind,
+        int slot, ulong identity, out float peak, out ulong midi);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_sidechain_kind")]
+    internal static partial int RoutingSidechainKind(IntPtr engine, int track, int rack, int chain, int kind, int slot);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_set_sidechain")]
+    internal static partial int SetRoutingSidechain(IntPtr engine, int track, int rack, int chain, int kind, int slot,
+        int source, int part, int pre, float gain, float mix);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_sidechain")]
+    internal static partial int RoutingSidechain(IntPtr engine, int track, int rack, int chain, int kind, int slot,
+        out int source, out int part, out int pre, out float gain, out float mix);
+    [LibraryImport(Lib, EntryPoint = "nota_routing_midi_output_serial")]
+    internal static partial ulong RoutingMidiOutputSerial(IntPtr engine, int track, ulong identity);
+
+    [LibraryImport(Lib, EntryPoint = "nota_routing_object_id")]
+    internal static partial ulong RoutingObjectId(IntPtr engine, int track, int rack, int chain, int kind, int slot);
+
     [LibraryImport(Lib, EntryPoint = "nota_clip_get_retained_audio_timing")]
     internal static partial int GetRetainedAudioTiming(IntPtr engine, int trackId, int clipIndex,
         out RetainedAudioTiming timing, [Out] AutomationPoint[]? points, int cap);
@@ -796,6 +830,54 @@ internal static partial class NativeMethods
 
     [LibraryImport(Lib, EntryPoint = "nota_track_sampler_info")]
     internal static partial int TrackSamplerInfo(IntPtr engine, int trackId, out NotaSamplerInfo info);
+
+
+    // --- MIDI input list (specs/115) ---
+    [LibraryImport(Lib, EntryPoint = "nota_track_set_midi_inputs", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial NotaResult TrackSetMidiInputs(IntPtr engine, int trackId, int all, ushort allChannels,
+        string[] uids, string[] names, ushort[] masks, int count);
+
+    [LibraryImport(Lib, EntryPoint = "nota_track_midi_input_count")]
+    internal static partial int TrackMidiInputCount(IntPtr engine, int trackId);
+
+    [LibraryImport(Lib, EntryPoint = "nota_track_midi_input_all_channels")]
+    internal static partial ushort TrackMidiInputAllChannels(IntPtr engine, int trackId);
+
+    [LibraryImport(Lib, EntryPoint = "nota_track_midi_input_at")]
+    internal static partial int TrackMidiInputAt(IntPtr engine, int trackId, int index, int field, [Out] byte[]? buf, int cap, out ushort mask);
+
+    // --- External MIDI (specs/115) ---
+    [LibraryImport(Lib, EntryPoint = "nota_engine_add_external_midi_track")]
+    internal static partial int AddExternalMidiTrack(IntPtr engine);
+
+    [LibraryImport(Lib, EntryPoint = "nota_external_midi_set", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial NotaResult ExternalMidiSet(IntPtr engine, int trackId, string outputUid, string outputName,
+        string roleId, int channel);
+
+    [LibraryImport(Lib, EntryPoint = "nota_external_midi_text")]
+    internal static partial int ExternalMidiText(IntPtr engine, int trackId, int field, [Out] byte[]? buf, int cap);
+
+    [LibraryImport(Lib, EntryPoint = "nota_external_midi_channel")]
+    internal static partial int ExternalMidiChannel(IntPtr engine, int trackId);
+
+
+    [LibraryImport(Lib, EntryPoint = "nota_external_midi_status")]
+    internal static partial int ExternalMidiStatus(IntPtr engine, int trackId);
+
+    [LibraryImport(Lib, EntryPoint = "nota_external_midi_dropped")]
+    internal static partial uint ExternalMidiDropped(IntPtr engine, int trackId);
+
+    [LibraryImport(Lib, EntryPoint = "nota_midi_roles_set", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial NotaResult MidiRolesSet(IntPtr engine, string[] ids, string[] names, string[] uids, string[] outNames, int count);
+
+    [LibraryImport(Lib, EntryPoint = "nota_midi_role_count")]
+    internal static partial int MidiRoleCount(IntPtr engine);
+
+    [LibraryImport(Lib, EntryPoint = "nota_midi_role_text")]
+    internal static partial int MidiRoleText(IntPtr engine, int index, int field, [Out] byte[]? buf, int cap);
+
+    [LibraryImport(Lib, EntryPoint = "nota_midi_role_rebind", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial NotaResult MidiRoleRebind(IntPtr engine, string roleId, string uid, string name);
 }
 
 /// <summary>Native NotaAuroraTableInfo (specs/053), turned into

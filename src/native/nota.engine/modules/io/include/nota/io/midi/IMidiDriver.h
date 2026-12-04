@@ -25,6 +25,9 @@ class NOTA_IO_API IMidiDriver {
     virtual std::string_view displayName() const noexcept = 0;
 
     virtual std::vector<MidiDeviceInfo> enumerateInputs() const = 0;
+    // Every destination the system lists now, paired with an input or not (specs/115): the
+    // External MIDI destination picker and the route resolver read it. Message thread.
+    virtual std::vector<MidiDeviceInfo> enumerateOutputs() const { return {}; }
     virtual std::string endpointUid(uint32_t endpoint) const = 0;
     virtual std::string endpointName(uint32_t endpoint) const = 0;
     virtual uint32_t portsGeneration() const = 0;

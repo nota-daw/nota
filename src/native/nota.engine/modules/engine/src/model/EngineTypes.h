@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace nota::detail {
@@ -43,8 +44,9 @@ struct RecordedNote {
     double lengthBeats;
     float velocity;
     int32_t pass = 0;
-    uint32_t epoch = 0; // take attempt it belongs to (specs/078): stamped by the audio thread
-    int32_t lane = 0;   // the MIDI take lane (track) it records into (specs/086)
+    uint32_t epoch = 0;       // take attempt it belongs to (specs/078): stamped by the audio thread
+    int32_t lane = 0;         // the MIDI take lane (track) it records into (specs/086)
+    uint64_t routedToken = 0; // simultaneous routed notes may share the pitch and onset
 };
 using RecordedQueue = SpscRingBuffer<RecordedNote, 1024>;
 // A recorded note's expression sample (audio -> message): the note is identified by its pitch
@@ -57,6 +59,7 @@ struct RecordedExpr {
     float value;
     uint32_t epoch = 0; // take attempt (specs/078)
     int32_t lane = 0;   // MIDI take lane (specs/086)
+    uint64_t routedToken = 0;
 };
 using RecordedExprQueue = SpscRingBuffer<RecordedExpr, 1u << 14>;
 // A recorded controller sample (audio -> message): at an absolute beat of the take (a Session
@@ -135,11 +138,19 @@ struct MixChange {
     int32_t deviceIndex = -1;
     int32_t paramIndex = -1; // parameter kinds only
 };
+struct RoutingSendChange {
+    int32_t sourceId, returnId; // stable track identities within this project's history, not bus slots
+    float before, after;
+};
 struct UndoEntry {
     std::shared_ptr<Graph> graph; // the state to restore; null for a mix-only step
     std::vector<MixChange> mix;   // empty for a structural step; one change per target
     bool take = false;            // a take's own checkpoint (specs/078): a retry drops its graph
     bool wasTake = false;         // was one, until part of the take was kept (a track disarmed)
+    std::vector<RoutingSendChange> routingSends;
+    // Connectivity at checkpoint time, kept separately from undo-free live levels.
+    std::vector<std::pair<int32_t, int32_t>> routingSendSnapshot;
+    bool hasRoutingSendSnapshot = false;
 };
 struct OpenMixGesture {
     int32_t handle;

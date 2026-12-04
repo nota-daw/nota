@@ -97,6 +97,11 @@ public sealed class Settings
     /// window, true = its own window. Toggled from the panel / window and View → Mixer in its
     /// own window.</summary>
     public bool MixerFloating { get; set; }
+    /// <summary>Last normal Modular window bounds; x/y are screen pixels, dimensions design units.</summary>
+    public double ModularWindowWidth { get; set; } = 1200;
+    public double ModularWindowHeight { get; set; } = 800;
+    public int? ModularWindowX { get; set; }
+    public int? ModularWindowY { get; set; }
     /// <summary>The Mixer was shown when the user last showed or hid it; restored on launch
     /// (specs/054). Quitting the app does not count as hiding it.</summary>
     public bool MixerShown { get; set; }
@@ -112,6 +117,8 @@ public sealed class Settings
     /// <summary>The Mixer's strip layout (specs/070): false = regular strips, true = compact
     /// 72 px strips. Shared by the docked panel and the pop-out window.</summary>
     public bool MixerCompact { get; set; }
+    /// <summary>The Mixer's MIDI routes panel is open (specs/115).</summary>
+    public bool MixerMidiRoutes { get; set; }
     /// <summary>Record a project version on every save (the History tab). On by default.</summary>
     public bool KeepVersionHistory { get; set; } = true;
     /// <summary>Bars of metronome count-in before Play / Record from stop (0 = off). Set from

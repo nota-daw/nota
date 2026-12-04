@@ -217,8 +217,12 @@ void RecordingOps::discardTake() {
     for (size_t i = base; i < rt_.undoStack_.size(); ++i) {
         UndoEntry e = std::move(rt_.undoStack_[i]);
         if (e.take) {
-            if (e.mix.empty()) continue;
-            e.graph = nullptr;
+            if (e.mix.empty() && e.routingSends.empty()) continue;
+            // A connection grouped with the take is the user's edit. Its graph is
+            // needed to replay routing history; remove only the recorded content.
+            if (e.routingSends.empty()) e.graph = nullptr;
+            else if (e.graph)
+                e.graph = restoreGraph(*e.graph);
             e.take = false;
         } else if (e.graph && !a.baseTracks.empty()) {
             e.graph = restoreGraph(*e.graph);
@@ -242,7 +246,8 @@ void RecordingOps::discardTake() {
     std::shared_ptr<Graph> next = rt_.authoring_;
     for (size_t k = kept.size(); k-- > 0;) {
         if (!kept[k].graph) continue;
-        if (kept[k].wasTake && kept[k].mix.empty() && next && sameTracks(*kept[k].graph, *next)) {
+        if (kept[k].wasTake && kept[k].mix.empty() && kept[k].routingSends.empty() && next &&
+            sameTracks(*kept[k].graph, *next)) {
             kept.erase(kept.begin() + static_cast<std::ptrdiff_t>(k));
             continue;
         }

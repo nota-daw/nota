@@ -46,6 +46,7 @@ NOTA_IO_API void registerBuiltinMidiDrivers();
 [[nodiscard]] NOTA_IO_API std::unique_ptr<IMidiOutput> createMidiOutput();
 
 NOTA_IO_API std::vector<MidiDeviceInfo> enumerateMidiInputs();
+NOTA_IO_API std::vector<MidiDeviceInfo> enumerateMidiOutputs();
 NOTA_IO_API std::string midiUidForEndpoint(uint32_t endpoint);
 NOTA_IO_API std::string midiEndpointName(uint32_t endpoint);
 NOTA_IO_API uint32_t midiPortsGeneration();

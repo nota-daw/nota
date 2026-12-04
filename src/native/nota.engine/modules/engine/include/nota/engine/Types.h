@@ -11,6 +11,7 @@ inline constexpr int32_t kMasterTrackId = 1000000;
 inline constexpr int32_t kMidiRackBase = -1000;
 inline constexpr int32_t kNestedRackBase = -100000;
 inline constexpr int32_t kSidechainRoutes = 16;
+inline constexpr int32_t kMaxReturns = 4; // return tracks a project holds (sends address them by index)
 
 constexpr bool isNestedRackAddress(int32_t deviceIndex) noexcept {
     return deviceIndex <= kNestedRackBase;

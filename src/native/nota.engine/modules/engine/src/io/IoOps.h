@@ -107,6 +107,21 @@ class IoOps {
     int32_t addTestMidiPort(const std::string& name);
     bool injectTestMidi(int32_t source, const uint8_t* data, int32_t len);
     int32_t takeTestMidiSent(int32_t source, uint8_t* out, int32_t cap);
+    // specs/115 test hooks. Remove: the port's input and output go away as if unplugged (adding
+    // it again by name brings both back on the same source). Read: drain the messages sent to
+    // its output, each with the time it was due (ns on the engine's render clock).
+    bool removeTestMidiPort(const std::string& name);
+    int32_t readTestMidiOutput(
+        const std::string& name, uint8_t* bytes, int32_t bytesCap, uint64_t* dueNs, int32_t* lens, int32_t maxMsgs);
+    // Called by whoever delivers to a "test:" output (the MIDI out thread, midiSend): false when
+    // there is no such port or it is removed. Any thread but the audio thread.
+    bool deliverTestMidi(const std::string& outputUid, const uint8_t* data, int32_t len, uint64_t dueNs);
+    // Test ports coming and going, added to the drivers' ports generation (nota_midi_ports_generation).
+    static uint32_t testPortsGeneration();
+    // Every MIDI output (specs/115), then the test ports' outputs. Message thread; the rows stay
+    // valid until the next call.
+    const std::vector<io::midi::MidiDeviceInfo>& midiOutputPorts();
+    const std::vector<io::midi::MidiDeviceInfo>& midiOutputRows() const { return midiOutputRows_; }
     void pushMidiForTest(int32_t source, int32_t status, int32_t channel, int32_t d1, int32_t d2) {
         onMidiMessage(source, status, channel, d1, d2);
     }
@@ -157,9 +172,10 @@ class IoOps {
     std::vector<std::string> midiSourceUids_;
     std::array<MpeInput, MidiInput::kMaxSources> mpeInputs_;
     MidiSurface midiSurface_;
-    std::map<std::string, std::unique_ptr<MidiOutput>> midiOutputs_;
-    std::vector<std::unique_ptr<TestMidiPort>> testMidiPorts_;
+    std::vector<std::unique_ptr<TestMidiPort>> testMidiPorts_; // grows only; guarded by testPortsMx_
+    mutable std::mutex testPortsMx_;                           // message + MIDI out threads, never audio
     std::vector<MidiInput::PortInfo> midiPortRows_;
+    std::vector<io::midi::MidiDeviceInfo> midiOutputRows_;
 
     std::unique_ptr<AudioBackend> backend_;
     AudioConfig config_;

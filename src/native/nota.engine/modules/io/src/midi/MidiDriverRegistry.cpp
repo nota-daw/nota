@@ -115,6 +115,11 @@ std::vector<MidiDeviceInfo> enumerateMidiInputs() {
     return d ? d->enumerateInputs() : std::vector<MidiDeviceInfo>{};
 }
 
+std::vector<MidiDeviceInfo> enumerateMidiOutputs() {
+    const auto d = activeMidiDriver();
+    return d ? d->enumerateOutputs() : std::vector<MidiDeviceInfo>{};
+}
+
 std::string midiUidForEndpoint(uint32_t endpoint) {
     const auto d = activeMidiDriver();
     return d ? d->endpointUid(endpoint) : std::string{};

@@ -287,117 +287,94 @@ bool RackOps::chainMidiSetCcDest(int32_t t, int32_t host, int32_t chain, int32_t
 }
 bool RackOps::chainAcceptsSidechain(int32_t t, int32_t host, int32_t chain, int32_t slot) const {
     auto* r = coreAt(t, host);
-    if (!r || isNestedRack(host) || slot < 0) return false;
-    Device* d = r->chainDeviceAt(chain, slot);
+    auto* d = r && slot >= 0 ? r->chainDeviceAt(chain, slot) : nullptr;
     return d && d->acceptsSidechain();
 }
+
 bool RackOps::chainSidechain(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t* src, int32_t* tapPre,
     float* gainDb, float* mix) const {
-    auto* r = coreAt(t, host);
-    if (!r || isNestedRack(host)) return false;
-    if (slot >= 0) {
-        Device* d = r->chainDeviceAt(chain, slot);
-        if (!d) return false;
-        if (src) *src = d->sidechainSourceTrackId();
-        if (tapPre) *tapPre = d->sidechainTapPre();
-        if (gainDb) *gainDb = d->sidechainGainDb();
-        if (mix) *mix = d->sidechainMix();
-        return true;
-    }
-    Instrument* in = r->chainInstrument(chain);
-    if (!in) return false;
-    if (src) *src = in->sidechainSourceTrackId();
-    if (tapPre) *tapPre = 0;
-    if (gainDb) *gainDb = 0.0f;
-    if (mix) *mix = 1.0f;
+    SidechainSettings key;
+    if (!rt_.addressedSidechain(t, host, chain, slot < 0 ? 0 : 1, slot, key)) return false;
+    if (src) *src = key.source;
+    if (tapPre) *tapPre = key.pre;
+    if (gainDb) *gainDb = key.gain;
+    if (mix) *mix = key.mix;
     return true;
 }
-// Keys go through the same route-pool check as a track device's (specs/050): one that would
-// need a route the pool can't give — or would push out another listener's — is refused with -2
-// and the key, tap, gain and mix are left as they were.
+
 int32_t RackOps::chainSetSidechain(
     int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t src, int32_t tapPre, float gainDb, float mix) {
     return chainSetKey(t, host, chain, slot, src, -1, tapPre, gainDb, mix);
 }
-// Source and part in one step, so only the final key is checked against the pool (a whole-track
-// key on the way to a part could be refused while the part itself already has a route).
+
 int32_t RackOps::chainSetKey(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t src, int32_t part,
     int32_t tapPre, float gainDb, float mix) {
-    auto* r = coreAt(t, host);
-    if (!r || isNestedRack(host)) return -1;
-    Device* d = slot >= 0 ? r->chainDeviceAt(chain, slot) : nullptr;
-    Instrument* in = slot < 0 ? r->chainInstrument(chain) : nullptr;
-    if (!d && !in) return -1;
-    int32_t rc = 0;
-    if (src < 0) {
-        if (d) {
-            d->setSidechainSourceTrackId(-1);
-            d->setSidechainPart(0);
-        } else {
-            in->setSidechainSourceTrackId(-1);
-            in->setSidechainPart(0);
-        }
-        rt_.devices().recomputeRouting();
-    } else {
-        uint64_t id = 0;
-        if (!rt_.findTrackAuthoring(src) || !rt_.devices().partIdAt(src, part, &id)) return -1;
-        if (d && part >= 0 && d->wantsMidiKey()) return -1; // a MIDI key takes whole tracks only
-        const bool routed = t != kMasterTrackId;
-        rc = d ? rt_.devices().applySidechainKey(*d, src, id, routed)
-               : rt_.devices().applySidechainKey(*in, src, id, routed);
-    }
-    if (rc == 0 && d) { // shaping follows the key only once the key is in
-        d->setSidechainTapPre(tapPre);
-        d->setSidechainGainDb(gainDb);
-        d->setSidechainMix(mix);
-    }
-    return rc;
-}
-// The part of a chain child's key (specs/050), as an index on its source track (-1 whole
-// track, -2 gone). For save / load, after rackChainSetSidechain.
-bool RackOps::chainSidechainPart(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t* part) const {
-    auto* r = coreAt(t, host);
-    if (!r || isNestedRack(host)) return false;
-    int32_t src = -1;
+    Device* d;
+    Instrument* i;
+    if (!rt_.sidechainConsumer(t, host, chain, slot < 0 ? 0 : 1, slot, d, i) || (d && part >= 0 && d->wantsMidiKey()))
+        return -1;
     uint64_t id = 0;
-    if (slot >= 0) {
-        Device* d = r->chainDeviceAt(chain, slot);
-        if (!d) return false;
-        src = d->sidechainSourceTrackId();
-        id = d->sidechainPart();
-    } else {
-        Instrument* in = r->chainInstrument(chain);
-        if (!in) return false;
-        src = in->sidechainSourceTrackId();
-        id = in->sidechainPart();
-    }
-    if (part) *part = src < 0 ? -1 : rt_.devices().partIndexOf(src, id);
+    if (src >= 0 && !rt_.devices().partIdAt(src, part, &id)) return -1;
+    return rt_.setSidechainSettings(d, i, {src, id, tapPre, gainDb, mix}, false);
+}
+
+bool RackOps::chainSidechainPart(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t* part) const {
+    SidechainSettings key;
+    if (!rt_.addressedSidechain(t, host, chain, slot < 0 ? 0 : 1, slot, key)) return false;
+    if (part) *part = key.source < 0 ? -1 : rt_.devices().partIndexOf(key.source, key.part);
     return true;
 }
+
 int32_t RackOps::chainSetSidechainPart(int32_t t, int32_t host, int32_t chain, int32_t slot, int32_t part) {
-    auto* r = coreAt(t, host);
-    if (!r || isNestedRack(host)) return -1;
-    Device* d = slot >= 0 ? r->chainDeviceAt(chain, slot) : nullptr;
-    Instrument* in = slot < 0 ? r->chainInstrument(chain) : nullptr;
-    if (!d && !in) return -1;
-    const int32_t src = d ? d->sidechainSourceTrackId() : in->sidechainSourceTrackId();
-    uint64_t id = 0;
-    if (src < 0 || !rt_.devices().partIdAt(src, part, &id)) return -1;
-    if (d && part >= 0 && d->wantsMidiKey()) return -1; // a MIDI key takes whole tracks only
-    const bool routed = t != kMasterTrackId;
-    return d ? rt_.devices().applySidechainKey(*d, src, id, routed)
-             : rt_.devices().applySidechainKey(*in, src, id, routed);
+    Device* d;
+    Instrument* i;
+    if (!rt_.sidechainConsumer(t, host, chain, slot < 0 ? 0 : 1, slot, d, i) || (d && part >= 0 && d->wantsMidiKey()))
+        return -1;
+    auto key = d ? rt_.sidechainSettings(*rt_.authoring_, *d) : rt_.sidechainSettings(*rt_.authoring_, *i);
+    if (key.source < 0 || !rt_.devices().partIdAt(key.source, part, &key.part)) return -1;
+    return rt_.setSidechainSettings(d, i, key, false);
 }
 
 // ---- nested addresses follow rack edits (specs/044) -----------------------
 void RackOps::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const NestedMap& map) {
-    if (!rt_.authoring_ || isNestedRack(host)) return; // paths reach one rack level only
+    if (!rt_.authoring_) return;
+    if (isNestedRack(host)) {
+        const auto root = rt_.findTrackAuthoring(trackId);
+        const auto* rack = root && root->instrument ? root->instrument->asRack() : nullptr;
+        const uint64_t outer = rack ? rack->chainBaseUid(kNestedRackBase - host) : 0;
+        auto graph = std::make_shared<Graph>(*rt_.authoring_);
+        for (auto& track : graph->allTracks()) {
+            bool touches = false;
+            for (const auto& l : track->cvLinks)
+                touches |= (track->id() == trackId && l.sourceOuterUid == outer) ||
+                           ((l.targetTrack < 0 ? track->id() : l.targetTrack) == trackId && l.targetOuterUid == outer);
+            if (!outer || !touches) continue;
+            track = rt_.cloneTrack(*track);
+            std::erase_if(track->cvLinks.write(), [&](CvLink& l) {
+                if (l.sourceOuterUid == outer && track->id() == trackId) {
+                    auto [uid, slot] = map(l.sourceChainUid, l.sourceSlot);
+                    if (!uid) return true;
+                    l.sourceChainUid = uid;
+                    l.sourceSlot = slot;
+                }
+                if (l.targetOuterUid == outer && (l.targetTrack < 0 ? track->id() : l.targetTrack) == trackId) {
+                    auto [uid, slot] = map(l.targetChainUid, l.targetSlot);
+                    if (!uid) return true;
+                    l.targetChainUid = uid;
+                    l.targetSlot = slot;
+                }
+                return false;
+            });
+        }
+        rt_.publishRaw(std::move(graph));
+        return;
+    }
     auto into = [&](uint64_t uid, int32_t dev) { return uid != 0 && dev == host; };
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *rt_.authoring_);
     g->tracks.reserve(rt_.authoring_->tracks.size());
     bool any = false;
-    for (auto& ot : rt_.authoring_->tracks) {
+    for (auto& ot : rt_.authoring_->allTracks()) {
         const bool own = ot->id() == trackId;
         auto cvTouches = [&](const CvLink& l) {
             const int32_t tgt = l.targetTrack < 0 ? ot->id() : l.targetTrack;
@@ -407,7 +384,9 @@ void RackOps::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Nest
         bool needs = own; // the edited track: its lanes, Arps (also inside racks) and links
         for (auto& l : ot->cvLinks) needs |= cvTouches(l);
         if (!needs) {
-            g->tracks.push_back(ot);
+            if (ot->id() == kMasterTrackId) g->masterTrack = ot;
+            else
+                g->tracks.push_back(ot);
             continue;
         }
         auto nt = rt_.cloneTrack(*ot);
@@ -455,6 +434,16 @@ void RackOps::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Nest
         keptLinks.reserve(nt->cvLinks.size());
         for (CvLink l : nt->cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? nt->id() : l.targetTrack;
+            if (host == -1 && tgt == trackId && l.targetOuterUid) {
+                const auto [uid, slot] = map(l.targetOuterUid, -1);
+                if (!uid) continue;
+                l.targetOuterUid = uid;
+            }
+            if (host == -1 && own && l.sourceOuterUid) {
+                const auto [uid, slot] = map(l.sourceOuterUid, -1);
+                if (!uid) continue;
+                l.sourceOuterUid = uid;
+            }
             if (tgt == trackId && into(l.targetChainUid, l.targetDevice)) {
                 const auto [u, sl] = map(l.targetChainUid, l.targetSlot);
                 if (u == 0) continue;
@@ -471,9 +460,13 @@ void RackOps::remapNestedAfterRackEdit(int32_t trackId, int32_t host, const Nest
         }
         nt->cvLinks.replace(std::move(keptLinks));
         any = true;
-        g->tracks.push_back(nt);
+        if (nt->id() == kMasterTrackId) g->masterTrack = nt;
+        else
+            g->tracks.push_back(nt);
     }
     if (any) rt_.publishRaw(std::move(g)); // no extra undo step: part of the rack edit
+    else
+        rt_.devices().recomputeRouting(); // source parts / keyed children may have disappeared
 }
 
 // Device-free self-test for the rack core (kept from Phase 1; now exercises the

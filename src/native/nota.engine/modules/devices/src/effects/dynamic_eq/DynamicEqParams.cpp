@@ -191,7 +191,7 @@ std::string DynamicEq::deviceText(int32_t id) const {
         }
         std::snprintf(b, sizeof b, " | output %+.1f dB", get(Output));
         s += b;
-        if (scTrackId_.load(std::memory_order_relaxed) >= 0) s += " - sidechain routed";
+        if (renderedSidechainSource() >= 0) s += " - sidechain routed";
         return s;
     }
     if (id == 1) {

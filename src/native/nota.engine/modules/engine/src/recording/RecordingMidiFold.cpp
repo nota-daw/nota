@@ -147,7 +147,7 @@ bool RecordingOps::foldSessionLane(MidiTakeLane& l, int32_t lane, const std::vec
         for (const auto& r : batch)
             if (r.lane == lane) {
                 Note gone;
-                attachRecordedExpr(gone, exprKey(lane, r.pitch), r.startBeat);
+                attachRecordedExpr(gone, exprKey(lane, r.pitch), r.startBeat, r.routedToken);
             }
         return false;
     }
@@ -179,13 +179,13 @@ bool RecordingOps::foldSessionLane(MidiTakeLane& l, int32_t lane, const std::vec
             const double end = r.startBeat + r.lengthBeats;
             if (end <= 1e-9) {
                 Note gone;
-                attachRecordedExpr(gone, exprKey(lane, r.pitch), r.startBeat);
+                attachRecordedExpr(gone, exprKey(lane, r.pitch), r.startBeat, r.routedToken);
                 continue;
             }
             n.lengthBeats = end;
         }
         n.velocity = r.velocity;
-        attachRecordedExpr(n, exprKey(lane, r.pitch), r.startBeat);
+        attachRecordedExpr(n, exprKey(lane, r.pitch), r.startBeat, r.routedToken);
         s.midi.notes.push_back(n);
     }
     foldRecordedCtl(s.midi, L);
@@ -206,7 +206,7 @@ bool RecordingOps::foldMidiLane(MidiTakeLane& l, int32_t lane, const std::vector
         for (const auto& r : batch) // its curves go with its notes
             if (r.lane == lane) {
                 Note gone;
-                attachRecordedExpr(gone, exprKey(lane, r.pitch), r.startBeat);
+                attachRecordedExpr(gone, exprKey(lane, r.pitch), r.startBeat, r.routedToken);
             }
         return false;
     }
@@ -232,7 +232,7 @@ bool RecordingOps::foldMidiLane(MidiTakeLane& l, int32_t lane, const std::vector
         if (r.lane != lane) continue;
         if (r.pass < replaceUpTo) { // its pass was already replaced: drop it (and its curves)
             Note gone;
-            attachRecordedExpr(gone, exprKey(lane, r.pitch), r.startBeat);
+            attachRecordedExpr(gone, exprKey(lane, r.pitch), r.startBeat, r.routedToken);
             continue;
         }
         // A note that began before the take's clip (played on the count-in, or a key held
@@ -253,7 +253,7 @@ bool RecordingOps::foldMidiLane(MidiTakeLane& l, int32_t lane, const std::vector
         n.startBeat = r.startBeat - clip.startBeat;
         n.lengthBeats = r.lengthBeats > 0.0 ? r.lengthBeats : 0.1;
         n.velocity = r.velocity;
-        attachRecordedExpr(n, exprKey(lane, r.pitch), r.startBeat);
+        attachRecordedExpr(n, exprKey(lane, r.pitch), r.startBeat, r.routedToken);
         clip.notes.push_back(n);
         takeNotes_.push_back({r.pitch, r.startBeat, r.pass});
         // Grow the clip so freshly recorded notes fall inside it (gating in
@@ -310,8 +310,9 @@ void RecordingOps::collectRecordedExpr() {
     RecordedExpr x;
     while (rt_.recordedExpr_.pop(x)) {
         if (x.epoch != takeEpoch_) continue; // a discarded take's (specs/078)
-        auto& curve = pendingExpr_[{exprKey(x.lane, x.pitch), x.startBeat}].dim[x.dim];  // per lane (specs/086)
-        if (!curve.empty() && x.beat <= curve.back().beat) curve.back().value = x.value; // same instant
+        auto& curve =
+            pendingExpr_[{exprKey(x.lane, x.pitch), x.startBeat, x.routedToken}].dim[x.dim]; // per lane (specs/086)
+        if (!curve.empty() && x.beat <= curve.back().beat) curve.back().value = x.value;     // same instant
         else
             curve.push_back({x.beat, x.value});
     }
@@ -320,8 +321,8 @@ void RecordingOps::collectRecordedExpr() {
 // A finished recorded note takes the curve gathered for it, thinned to the points that shape
 // it (a block-rate stream is far denser than the gesture needs) — or nothing when every
 // dimension stayed neutral (an MPE controller announces a note's resting state too).
-void RecordingOps::attachRecordedExpr(Note& n, int32_t pitch, double startBeat) {
-    auto it = pendingExpr_.find({pitch, startBeat});
+void RecordingOps::attachRecordedExpr(Note& n, int32_t pitch, double startBeat, uint64_t token) {
+    auto it = pendingExpr_.find({pitch, startBeat, token});
     if (it == pendingExpr_.end()) return;
     auto e = std::make_shared<NoteExpr>();
     static constexpr float kTol[kExprDims] = {0.03f, 0.01f, 0.01f}; // semitones / units

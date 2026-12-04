@@ -618,7 +618,10 @@ std::shared_ptr<Instrument> DeviceOps::cloneInstrument(const Track& src) const {
 
 std::shared_ptr<Instrument> DeviceOps::cloneInstrumentFrom(const Instrument& src) const {
     auto c = cloneInstrumentBody(src);
-    if (c) c->presetTag = src.presetTag; // the preset it was loaded from (specs/048)
+    if (c) {
+        rt_.copySidechainSettings(src, *c);
+        c->presetTag = src.presetTag; // the preset it was loaded from (specs/048)
+    }
     return c;
 }
 
@@ -656,13 +659,9 @@ std::shared_ptr<Device> DeviceOps::cloneDevice(const Device& src) const {
     }
     d->setBypassed(src.bypassed());
     d->setFolded(src.folded());
-    d->setPresetTag(src.presetTag());                           // the preset it was loaded from (specs/048)
-    d->setEditorPreview(src.editorPreview());                   // shared bytes: the same picture (specs/046)
-    d->setSidechainSourceTrackId(src.sidechainSourceTrackId()); // a keyed device keeps its key
-    d->setSidechainPart(src.sidechainPart());
-    d->setSidechainTapPre(src.sidechainTapPre());
-    d->setSidechainGainDb(src.sidechainGainDb());
-    d->setSidechainMix(src.sidechainMix());
+    d->setPresetTag(src.presetTag());         // the preset it was loaded from (specs/048)
+    d->setEditorPreview(src.editorPreview()); // shared bytes: the same picture (specs/046)
+    rt_.copySidechainSettings(src, *d);
     return d;
 }
 

@@ -33,7 +33,7 @@ namespace nota::detail {
 
 void RecordingOps::setTrackMidiSource(int32_t trackId, int32_t sourceTrackId) {
     if (sourceTrackId == trackId) sourceTrackId = -1; // no self-routing
-    if (auto t = rt_.findTrackAuthoring(trackId)) t->setMidiFromTrackId(sourceTrackId);
+    rt_.setTrackMidiSources(trackId, sourceTrackId >= 0 ? std::vector<int32_t>{sourceTrackId} : std::vector<int32_t>{});
 }
 // One undo step (specs/085, T051), like every other edit of a track: a new track with the offset,
 // published with the graph. The audio thread reads the new track's atomic; nothing is written to
@@ -124,29 +124,36 @@ void RecordingOps::controller(int32_t ctl, float value, int32_t source, int32_t 
     rt_.liveMidi_.push(liveEvent(false, -1, value, kCtlDimBase + ctl, source, channel));
 }
 
+namespace {
+uint16_t channelMask(int32_t channel) {
+    return channel >= 1 && channel <= 16 ? static_cast<uint16_t>(1u << (channel - 1)) : MidiInputFilter::kAllChannels;
+}
+} // namespace
+
+// specs/086's pick by source index (tests, the legacy C ABI): one source, or every input.
 bool RecordingOps::setTrackMidiInput(int32_t trackId, int32_t source, int32_t channel) {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t || t->type() != TrackType::Instrument) return false;
-    if (source != Track::kMidiAllInputs && (source < 0 || source >= MidiInput::kMaxSources)) source = -1; // nothing
     channel = std::clamp(channel, 0, 16);
-    if (source == Track::kMidiAllInputs) t->midiInputUid.clear();
-    t->setMidiInput(source, channel);
-    if (const int32_t k = midiLaneOf(trackId); k >= 0) { // recording now: the lane follows
-        rt_.midiLaneSrc_[static_cast<size_t>(k)].store(source, std::memory_order_relaxed);
-        rt_.midiLaneCh_[static_cast<size_t>(k)].store(channel, std::memory_order_relaxed);
-    }
-    return true;
+    if (source == Track::kMidiAllInputs) return rt_.setTrackMidiInputs(trackId, true, channelMask(channel), {});
+    if (source < 0 || source >= MidiInput::kMaxSources)
+        return rt_.setTrackMidiInputs(trackId, false, MidiInputFilter::kAllChannels, {});
+    // The port by its uid when one is open there; else the bare index ("source:N"), which keeps
+    // filtering by index (tests drive sources no port has).
+    std::string uid = rt_.uidOfMidiSource(source);
+    if (uid.empty()) uid = "source:" + std::to_string(source);
+    return rt_.setTrackMidiInputs(trackId, false, MidiInputFilter::kAllChannels, {{uid, {}, channelMask(channel)}});
 }
 
+// specs/086's pick by device uid ("" = every input), one channel (0 = all).
 bool RecordingOps::setTrackMidiInputUid(int32_t trackId, const std::string& uid, int32_t channel) {
-    auto t = rt_.findTrackAuthoring(trackId);
-    if (!t || t->type() != TrackType::Instrument) return false;
-    t->midiInputUid = uid;
-    return setTrackMidiInput(trackId, uid.empty() ? Track::kMidiAllInputs : rt_.io().midiSourceOfUid(uid), channel);
+    channel = std::clamp(channel, 0, 16);
+    if (uid.empty()) return rt_.setTrackMidiInputs(trackId, true, channelMask(channel), {});
+    return rt_.setTrackMidiInputs(trackId, false, MidiInputFilter::kAllChannels, {{uid, {}, channelMask(channel)}});
 }
 std::string RecordingOps::trackMidiInputUid(int32_t trackId) const {
     auto t = rt_.findTrackAuthoring(trackId);
-    return t ? t->midiInputUid : std::string{};
+    return t && !t->midiInputAll && !t->midiInputRoutes.empty() ? t->midiInputRoutes.front().uid : std::string{};
 }
 
 // MIDI take lanes (specs/086): one per recording instrument track, published to the audio
@@ -158,8 +165,7 @@ void RecordingOps::publishMidiLanes(const std::vector<int32_t>& trackIds) {
         const size_t i = static_cast<size_t>(k);
         rt_.midiLanes_[i].trackId = trackIds[i];
         auto t = rt_.findTrackAuthoring(trackIds[i]);
-        rt_.midiLaneSrc_[i].store(t ? t->midiInputSource() : Track::kMidiAllInputs, std::memory_order_relaxed);
-        rt_.midiLaneCh_[i].store(t ? t->midiInputChannel() : 0, std::memory_order_relaxed);
+        rt_.midiLaneFilter_[i].store(t ? t->midiInput() : MidiInputFilter{});
         rt_.midiLaneTrack_[i].store(trackIds[i], std::memory_order_relaxed);
     }
     rt_.midiLaneCount_.store(n, std::memory_order_release);
@@ -227,8 +233,7 @@ bool RecordingOps::addSessionMidiLane(int32_t trackId, int32_t scene) {
     l.player = t->sessionPlayer;
     const size_t k = rt_.midiLanes_.size();
     rt_.midiLanes_.push_back(std::move(l));
-    rt_.midiLaneSrc_[k].store(t->midiInputSource(), std::memory_order_relaxed);
-    rt_.midiLaneCh_[k].store(t->midiInputChannel(), std::memory_order_relaxed);
+    rt_.midiLaneFilter_[k].store(t->midiInput());
     rt_.midiLaneTrack_[k].store(trackId, std::memory_order_relaxed);
     publishSessionLaneSlots(); // its clock is there before the lane is
     rt_.midiLaneCount_.store(static_cast<int32_t>(k) + 1, std::memory_order_release);
@@ -306,9 +311,17 @@ int32_t RecordingOps::trackMidiInputSource(int32_t trackId) const {
     auto t = rt_.findTrackAuthoring(trackId);
     return t ? t->midiInputSource() : Track::kMidiAllInputs;
 }
+// specs/086's channel, from the saved pick (a port that isn't connected keeps its channel).
 int32_t RecordingOps::trackMidiInputChannel(int32_t trackId) const {
     auto t = rt_.findTrackAuthoring(trackId);
-    return t ? t->midiInputChannel() : 0;
+    if (!t) return 0;
+    const uint16_t m = t->midiInputAll              ? t->midiInputAllChannels
+                       : t->midiInputRoutes.empty() ? MidiInputFilter::kAllChannels
+                                                    : t->midiInputRoutes.front().channels;
+    if (m == MidiInputFilter::kAllChannels || m == 0) return 0;
+    for (int32_t c = 0; c < 16; ++c)
+        if ((m >> c) & 1u) return c + 1;
+    return 0;
 }
 
 void RecordingOps::trackController(int32_t trackId, int32_t ctl, float value) {

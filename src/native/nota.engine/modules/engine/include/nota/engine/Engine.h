@@ -42,6 +42,7 @@ class NOTA_ENGINE_CORE_API Engine {
     class Preview;
     class AudioIo;
     class MidiIo;
+    class MidiRouting;
     class GamepadIo;
     class History;
     class Diagnostics;
@@ -85,6 +86,9 @@ class NOTA_ENGINE_CORE_API Engine {
 
     MidiIo midi();
     const MidiIo midi() const;
+
+    MidiRouting midiRouting();
+    const MidiRouting midiRouting() const;
 
     GamepadIo gamepad();
     const GamepadIo gamepad() const;

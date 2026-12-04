@@ -166,7 +166,11 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
     int32_t addChainInstrument(std::shared_ptr<dsp::Instrument> inst);
     bool setChainInstrumentSample(int32_t chain, std::shared_ptr<media::SampleBuffer> buf, int32_t root, bool loop);
     bool removeChain(int32_t chain);
-    int32_t duplicateChain(int32_t chain);
+    // Copies a chain right after itself: children rebuilt from the rack blob (so hosted plugins,
+    // Sampler audio and MIDI effects come along), its controls, and copies of its mappings.
+    // Returns the new chain index or -1.
+    using CopyExternalLinks = std::function<void(const RackChain&, RackChain&)>;
+    int32_t duplicateChain(int32_t chain, const CopyExternalLinks& copyLinks = {});
     bool setChainInstrument(int32_t chain, int32_t instKind);
     bool replaceChainInstrument(int32_t chain, std::shared_ptr<dsp::Instrument> inst, bool prepare = true);
     uint64_t chainUid(int32_t chain) const;
@@ -552,7 +556,10 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
                 if (!c.devices.empty()) {
                     hasChild = true;
                     for (const auto& d : c.devices) {
-                        if (d && (d->acceptsSidechain() || d->asRackCapability() != nullptr)) hasSidechain = true;
+                        // Hosted effects need the graph's mix even if their sidechain bus
+                        // is still loading or unavailable.
+                        if (d && (d->acceptsSidechain() || d->asRackCapability() != nullptr || d->hostsPlugin()))
+                            hasSidechain = true;
                     }
                 }
                 if (!c.midiDevices.empty()) hasChild = true;

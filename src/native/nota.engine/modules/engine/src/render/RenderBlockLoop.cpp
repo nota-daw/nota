@@ -18,9 +18,12 @@
 #include "core/EnginePrelude.h"
 #include "session/SessionPlayer.h"
 #include "session/SessionPass.h"
+#include "nota/devices/ExternalMidi.h"
+#include "nota/devices/racks/RackCore.h"
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -73,6 +76,19 @@ void EngineRuntime::render(float* out, float* cue, int32_t numFrames) {
     const auto t0 = std::chrono::steady_clock::now();
     deviceBlock_ = true; // a deadline, whatever the gap since the last block
     phaseNs_ = 0.0;
+    // Only an External MIDI instance reads the clock: with none, a block publishes nothing (perf gate).
+    if (ExternalMidi::liveCount() != 0) {
+        // External MIDI (specs/115): this block's first frame is heard now plus the output
+        // latency, so the synth's notes are sent to land with Nota's own sound.
+        const double rate = transport_.sampleRate() > 0.0 ? transport_.sampleRate() : 48000.0;
+        const auto now =
+            static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(t0.time_since_epoch()).count());
+        midiClock_.sampleRate.store(rate, std::memory_order_relaxed);
+        midiClock_.realtime.store(true, std::memory_order_relaxed);
+        midiClock_.blockNs.store(now + static_cast<uint64_t>(std::max(0, io_.audioOutputLatencyFrames()) * 1e9 / rate),
+            std::memory_order_relaxed);
+        midiClock_.serial.fetch_add(1, std::memory_order_release);
+    }
     processBlock(out, cue, numFrames);
     const auto t1 = std::chrono::steady_clock::now();
     // The transport's rate, as mixGraph sizes by (a device-block render in tests has no device).
@@ -148,7 +164,17 @@ void EngineRuntime::renderOffline(float* out, int32_t frames) {
     }
     const int32_t need = std::clamp(frames, 1, kMaxBlock);
     if (need > preparedBlockCap_) ensureBlockCapacity(need);
-    deviceBlock_ = false;               // export/freeze: no deadline, every render thread
+    deviceBlock_ = false; // export/freeze: no deadline, every render thread
+    // External MIDI (specs/115): an offline render counts frames, it doesn't run in real time —
+    // messages are stamped on that count and sent at once (tests read them back).
+    if (ExternalMidi::liveCount() != 0) {
+        midiClock_.sampleRate.store(sr, std::memory_order_relaxed);
+        midiClock_.realtime.store(false, std::memory_order_relaxed);
+        midiClock_.blockNs.store(
+            static_cast<uint64_t>(static_cast<double>(offlineFrames_) * 1e9 / sr), std::memory_order_relaxed);
+        midiClock_.serial.fetch_add(1, std::memory_order_release);
+    }
+    offlineFrames_ += static_cast<uint64_t>(std::max(0, frames));
     processBlock(out, nullptr, frames); // no Cue in a bounce (specs/089 FR-016)
 }
 
@@ -208,10 +234,11 @@ void EngineRuntime::onLoopWrap(Graph* g, double loopStartBeat, double loopEndBea
 
     if (!recording_.load(std::memory_order_relaxed) || recordSlotPlayer_.load(std::memory_order_acquire)) return;
     constexpr double kMinHead = 1.0 / 64.0;
-    auto split = [&](int32_t lane, int32_t pitch, double& start, float vel) {
+    auto split = [&](int32_t lane, int32_t pitch, double& start, float vel, uint64_t token = 0) {
         const double head = loopEndBeat - start;
         RecordedNote rn{pitch, start, head, vel, recordPass_};
         rn.lane = lane;
+        rn.routedToken = token;
         if (head >= kMinHead) pushRecorded(rn);
         start = loopStartBeat;
     };
@@ -219,8 +246,14 @@ void EngineRuntime::onLoopWrap(Graph* g, double loopStartBeat, double loopEndBea
         RtMidiLane& L = rtMidiLanes_[static_cast<size_t>(k)];
         for (int p = 0; p < 128; ++p)
             if (L.pendingActive[p]) split(k, p, L.pendingStart[p], L.pendingVel[p]);
-        for (int p = 0; p < 128; ++p)
-            if (L.recRoutedActive[p]) split(k, p, L.recRoutedStart[p], L.recRoutedVel[p]);
+        for (int i = 0; i < L.routedNotes.size(); ++i) {
+            auto& note = L.routedNotes.at(i);
+            split(k, note.pitch, note.start, note.velocity, note.token);
+        }
+        for (int i = 0; i < L.routedWaitingN; ++i) {
+            auto& note = L.routedWaiting[static_cast<size_t>(i)];
+            split(k, note.pitch, note.start, note.velocity, note.token);
+        }
         // Controllers being replaced over a range stop at the pass end (specs/020).
         RecordedCtl x{-1, loopEndBeat, 0.0f, recordPass_};
         x.lane = k;
@@ -253,9 +286,6 @@ __declspec(noinline)
 #endif
 void EngineRuntime::processMasterChain(Graph& g, float* out, int32_t numFrames, double spb, int32_t nAnchors) {
     const SegAnchor* const anchors = segAnchors_;
-    Track& master = *g.masterTrack;
-    const bool mappedMaster = transport_.hasTempoMap();
-    const bool lanes = !master.automation.empty();
     int32_t ai = 0;
     for (int32_t off = 0; off < numFrames;) {
         while (ai + 1 < nAnchors && anchors[ai + 1].off <= off) ++ai;
@@ -264,36 +294,7 @@ void EngineRuntime::processMasterChain(Graph& g, float* out, int32_t numFrames, 
         const int32_t n = std::min({numFrames - off, kMaxBlock, pieceEnd - off});
         const bool snap = an.jump && off == an.off; // first chunk after a seek / start / wrap
         const double s0 = an.samples + (an.rolling ? off - an.off : 0);
-        const double s1 = s0 + (an.rolling ? n : 0);
-        double beat = 0.0, endBeat = 0.0, chunkSpb = spb;
-        float pan = std::clamp(master.pan(), -1.0f, 1.0f), startPan = pan;
-        if (spb > 0.0) {
-            if (mappedMaster) {
-                beat = transport_.beatAtSamples(s0);
-                endBeat = transport_.beatAtSamples(s1);
-                chunkSpb = endBeat > beat ? n / (endBeat - beat) : spb;
-            } else { // fixed tempo: the exact spb, so synced devices never see rounding as a tempo change
-                beat = s0 / spb;
-                endBeat = s1 / spb;
-            }
-            if (lanes) {
-                automation().applyMasterLanes(master, beat);
-                // The pan stage ramps to the lane's value at the chunk's end, so a drawn
-                // pan sweep is followed exactly, not one chunk late.
-                if (const TrackLane* pl =
-                        g.routingPlan ? g.routingPlan->masterPanLane() : automation().masterPanLane(master)) {
-                    startPan = std::clamp(pl->valueAt(beat), -1.0f, 1.0f);
-                    pan = std::clamp(pl->valueAt(endBeat), -1.0f, 1.0f);
-                }
-            }
-        }
-        for (auto& d : master.devices) {
-            if (!d || d->bypassed()) continue;
-            if (spb > 0.0) d->setTransport(beat, chunkSpb, an.rolling);
-            d->process(out + off * 2, n);
-        }
-        if (snap) masterPanSnap(startPan, g.panLaw); // from where the playhead landed
-        masterPanStage(out + off * 2, n, pan, g.panLaw);
+        processMasterPiece(g, out + off * 2, n, spb, s0, an.rolling, snap);
         off += n;
     }
 }
@@ -305,6 +306,32 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     const SnapshotHistory<SessionLaneSlots>::RenderScope laneSlotScope(laneSlotsHist_); // specs/086
     const SnapshotHistory<Graph>::RenderScope graphScope(graphHist_);
     Graph* g = graphHist_.live();
+    if (keyActivityRequested_.load(std::memory_order_relaxed) &&
+        keyActivityRequested_.exchange(false, std::memory_order_relaxed))
+        keyActivityFramesLeft_ = static_cast<int32_t>(std::clamp(transport_.sampleRate(), 8000.0, 384000.0) / 4);
+    keyActivityBlock_ = 0;
+    if (keyActivityFramesLeft_ > 0) {
+        if (++nextKeyActivityBlock_ == 0) ++nextKeyActivityBlock_;
+        keyActivityBlock_ = nextKeyActivityBlock_;
+        keyActivityFramesLeft_ -= numFrames;
+    }
+    // The activity probe runs for a moment after a UI request: an ordinary block never touches its
+    // thread-local stamp (perf gate).
+    std::optional<RoutingOutputScope> outputScope;
+    if (keyActivityBlock_) outputScope.emplace(keyActivityBlock_);
+    // The slot table changes only with a publication: an ordinary block neither copies nor compares it.
+    if (g != slotsGraph_ || (g && g->routingRevision.load() != slotsRevision_)) {
+        slotsGraph_ = g;
+        slotsRevision_ = g ? g->routingRevision.load() : 0;
+        const SidechainSlots slots = g ? g->sidechainSlots : SidechainSlots{};
+        for (int s = 0; s < kMaxRoutes; ++s)
+            if (slots.keys[s] != renderSidechainSlots_.keys[s]) {
+                // A reused slot must never expose its previous source's delayed audio.
+                std::fill(routeBus_[s].begin(), routeBus_[s].end(), 0.0f);
+                std::fill(routeBusPre_[s].begin(), routeBusPre_[s].end(), 0.0f);
+            }
+        renderSidechainSlots_ = slots;
+    }
     const bool tempoChanged = transport_.attachTempoMap(g ? g->tempoMap.get() : nullptr);
     const bool meterChanged = transport_.attachMeterMap(g ? g->meterMap.get() : nullptr);
     struct TempoScope {
@@ -323,7 +350,7 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     const double spb = transport_.samplesPerBeat();
     bool playing = transport_.isPlaying(); // flips to true mid-block when a count-in runs out
 
-    drainLiveMidi(transport_.positionBeats(), playing);
+    drainLiveMidi(g, transport_.positionBeats(), playing);
 
     // The graph, then this block's scratch: publishRaw publishes the scratch first, so it
     // always fits the graph seen here. Both held until their scopes end the render epoch.
@@ -334,7 +361,7 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         if (g)
             for (auto& tptr : g->tracks)
                 if (tptr->instrument && !sessionActiveOf(*tptr)) {
-                    tptr->liveHeld->midiKey = {};
+                    tptr->liveHeld->resetMidiOutput();
                     tptr->instrument->allNotesOff();
                     if (tptr->liveHeld) tptr->liveHeld->forgetRouted(); // #504
                     releaseHeldControllers(*tptr->instrument);          // a clip's pedal / wheel (specs/020)
@@ -360,7 +387,10 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         for (int32_t k = 0; k < notesOffCount_; ++k)
             for (auto& tptr : g->tracks)
                 if (tptr->id() == notesOffTracks_[k]) {
-                    tptr->liveHeld->midiKey = {};
+                    // A moved MIDI effect invalidates the source's post-FX notes
+                    // and controllers too. Receivers reconcile this epoch before
+                    // consuming the new stream, including muted/capture receivers.
+                    tptr->liveHeld->resetMidiOutput();
                     if (tptr->instrument) {
                         tptr->instrument->allNotesOff();
                         releaseHeldControllers(*tptr->instrument);
@@ -406,6 +436,34 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     // (a member, not a local: a compiler that zero-fills locals would clear it every block)
     SegAnchor* const anchors = segAnchors_;
     int32_t nAnchors = 0;
+    const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr;
+    auto* masterTimeline = plan ? plan->masterTimeline() : nullptr;
+    // A plan has a master timeline only when something feeds the master (CV, audio or MIDI
+    // keys): an ordinary block counts and sizes nothing here (perf gate).
+    size_t cvWrites = 0, keyCount = 0, midiKeyCount = 0, keyStride = 0, masterCapacity = 0;
+    uint32_t masterPre = 0, masterPost = 0;
+    // Built only for an offline block larger than the plan prepared: an ordinary block
+    // constructs and destroys none of its buffers (perf gate).
+    std::optional<RenderRoutingPlan::MasterTimeline> offlineTimeline;
+    if (masterTimeline) {
+        cvWrites = plan->masterCvLinks().size();
+        masterPre = renderSidechainSlots_.masterPre;
+        masterPost = renderSidechainSlots_.masterPost;
+        keyCount = std::popcount(masterPre) + std::popcount(masterPost);
+        midiKeyCount = std::popcount(renderSidechainSlots_.masterMidi);
+        keyStride = static_cast<size_t>(numFrames) * 2;
+        if (!deviceBlock_ && (static_cast<size_t>(numFrames) > masterTimeline->segments.size() ||
+                                 keyCount * keyStride > masterTimeline->audioKeys.size())) {
+            offlineTimeline.emplace().prepare(static_cast<size_t>(numFrames), cvWrites, keyCount, midiKeyCount);
+            masterTimeline = &*offlineTimeline;
+        }
+        if (keyCount * keyStride > masterTimeline->audioKeys.size()) masterTimeline = nullptr;
+        masterCapacity = masterTimeline ? masterTimeline->segments.size() : 0;
+        if (masterCapacity && cvWrites) masterCapacity = std::min(masterCapacity, masterTimeline->cv.size() / cvWrites);
+        if (masterCapacity && midiKeyCount)
+            masterCapacity = std::min(masterCapacity, masterTimeline->midi.size() / midiKeyCount);
+    }
+    size_t masterSegments = 0, masterMidiCursor = 0;
     while (done < numFrames) {
         transport_.rejoinLoop(); // a clock change put a played-on playhead back in the loop
         if (playing && transport_.wrapsAtLoopEnd() &&
@@ -463,7 +521,40 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         chaseNotes_ = chase;
         if (chase) articulationChaseStart_ = transport_.hasTempoMap() ? segStart : musicalStart;
         cueSeg_ = cue ? cue + done * 2 : nullptr; // this segment of the Cue bus (specs/089)
+        if (masterTimeline && (keyCount || midiKeyCount || done > 0 || seg < numFrames)) {
+            if (masterSegments < masterCapacity) {
+                masterTimeline->segments[masterSegments] = {done, segStart, playing, chase};
+                if (cvWrites) {
+                    masterCvCapture_ = masterTimeline->cv.data() + masterSegments * cvWrites;
+                    std::fill_n(masterCvCapture_, cvWrites, std::numeric_limits<float>::quiet_NaN());
+                }
+                ++masterSegments;
+            } else {
+                // Only an oversized device callback with more than kMaxBlock separate
+                // segments can reach this. Fall back to legacy Master block processing.
+                masterTimeline = nullptr;
+                masterSegments = 0;
+            }
+        }
         if (g && sr > 0.0) mixGraph(g, out + done * 2, seg, musicalStart, segStart, playing, localSpb);
+        masterCvCapture_ = nullptr;
+        if (masterTimeline && keyCount) {
+            // The segment reducer has swapped the completed source taps into the read bus.
+            float* dst = masterTimeline->audioKeys.data() + done * 2;
+            auto save = [&](uint32_t mask, const auto& buses) {
+                while (mask) {
+                    const int slot = std::countr_zero(mask);
+                    std::copy_n(buses[slot].data(), seg * 2, dst);
+                    dst += keyStride;
+                    mask &= mask - 1;
+                }
+            };
+            save(masterPre, routeBusPre_);
+            save(masterPost, routeBus_);
+        }
+        if (masterTimeline && midiKeyCount)
+            masterMidiCursor = captureMasterMidi(*g, masterTimeline->midi.data() + (masterSegments - 1) * midiKeyCount,
+                masterTimeline->midiEvents.data(), masterMidiCursor, masterTimeline->midiEvents.size());
         // #971: a running take reports the Session launches this segment applied — outside the
         // track loop, so the render path pays one load when no take runs.
         if (g && playing && localSpb > 0.0 && passSerial_.load(std::memory_order_relaxed) != 0)
@@ -523,11 +614,33 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     // read per chunk, as track lanes are per segment, however long the call (export).
     // Fast path: no devices, no lanes, centred and nothing ramping — the master is a wire, as it
     // was before the pan stage, and the per-block cost stays what it was (perf gate).
+    if (keyActivityBlock_ && g && g->masterTrack)
+        RoutingOutputScope::audio(g->masterTrack->liveHeld->routingInputActivity, out, numFrames);
     const bool masterWire =
         !g || !g->masterTrack ||
         (g->masterTrack->devices.empty() && g->masterTrack->automation.empty() && g->masterTrack->pan() == 0.0f &&
             masterPanG_[0] == 1.0f && masterPanG_[1] == 0.0f && masterPanG_[2] == 0.0f && masterPanG_[3] == 1.0f);
-    if (!masterWire) processMasterChain(*g, out, numFrames, spb, nAnchors);
+    if (masterSegments) {
+        for (size_t i = 0; i < masterSegments; ++i) {
+            const auto& segment = masterTimeline->segments[i];
+            const int32_t end = i + 1 < masterSegments ? masterTimeline->segments[i + 1].off : numFrames;
+            if (cvWrites) replayMasterCv(*plan, masterTimeline->cv.data() + i * cvWrites);
+            if (keyCount) {
+                masterAudioKeys_ = masterTimeline->audioKeys.data() + segment.off * 2;
+                masterAudioKeyStride_ = keyStride;
+            }
+            if (midiKeyCount) {
+                masterMidiKeys_ = masterTimeline->midi.data() + i * midiKeyCount;
+                masterMidiEvents_ = masterTimeline->midiEvents.data();
+            }
+            processMasterPiece(
+                *g, out + segment.off * 2, end - segment.off, spb, segment.samples, segment.rolling, segment.jump);
+        }
+        masterAudioKeys_ = nullptr;
+        masterMidiKeys_ = nullptr;
+        masterMidiEvents_ = nullptr;
+    } else if (!masterWire)
+        processMasterChain(*g, out, numFrames, spb, nAnchors);
 
     const float mv = masterVolume_.load(std::memory_order_relaxed);
     float mpkL = 0.0f, mpkR = 0.0f;
@@ -560,18 +673,135 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         deviceBlock_ && io_.backend_ ? std::max(numFrames, io_.backend_->bufferFrames()) : numFrames);
     masterRmsL_.store(render_detail::rmsFromSquareSum(msqL, numFrames), std::memory_order_relaxed);
     masterRmsR_.store(render_detail::rmsFromSquareSum(msqR, numFrames), std::memory_order_relaxed);
+    if (g && g->masterTrack && !g->masterTrack->modulators.empty())
+        g->masterTrack->setMeter(mpkL, mpkR, render_detail::rmsFromSquareSum(msqL, numFrames),
+            render_detail::rmsFromSquareSum(msqR, numFrames));
     cueSeg_ = nullptr;
     if (cue) finishCue(cue, numFrames);
+    if (keyActivityBlock_ || completedKeyActivityBlock_.load(std::memory_order_relaxed)) {
+        completedKeyActivityBlock_.store(keyActivityBlock_, std::memory_order_relaxed);
+        completedKeyActivityRevision_.store(g ? g->routingRevision.load() : 0, std::memory_order_release);
+    }
 }
 
 // The Cue bus after every tap and click (specs/089): the Cue level, the same NaN / clip
 // safety net as Main, and the Cue meter. Never through the master chain or master fader.
 void EngineRuntime::mixGraph(
     Graph* g, float* out, int32_t frames, double blockStart, double elapsedStart, bool playing, double spb) {
-    RenderGraphExecutor::mixGraph(*this, g, out, frames, blockStart, elapsedStart, playing, spb);
+    if (g->mainAudio) mixMainAudio(g, out, frames, blockStart, elapsedStart, playing, spb);
+    else
+        RenderGraphExecutor::mixGraph(*this, g, out, frames, blockStart, elapsedStart, playing, spb);
 }
 
 // The click goes to Main, Cue or both (specs/089), at kMetroGain × the click level. A click
 // to Cue skips the master chain and fader; without a Cue buffer (offline) it writes nothing.
+
+// The MIDI keys the Master chain reads this block (specs/115): each keyed source's pre-pass
+// events, copied before the deferred Master processing so a later graph edit can't move them.
+size_t EngineRuntime::captureMasterMidi(
+    const Graph& g, MasterMidiSlice* dst, MidiEv* events, size_t cursor, size_t capacity) {
+    for (auto mask = renderSidechainSlots_.masterMidi; mask; mask &= mask - 1, ++dst) {
+        const auto source = renderSidechainSlots_.keys[std::countr_zero(mask)].track;
+        const int32_t index = g.routingPlan->findTrackIndex(source);
+        const auto* track = index >= 0 ? g.tracks[static_cast<size_t>(index)].get() : nullptr;
+        dst->playable = track && track->type() == TrackType::Instrument && !(track->frozen() && track->frozenBuf);
+        dst->eventOffset = static_cast<uint32_t>(cursor);
+        dst->count = 0;
+        dst->endMask = 0;
+        if (!dst->playable) continue;
+        dst->start = rs_->blockMidiStart[static_cast<size_t>(index)];
+        dst->endMask = static_cast<int16_t>(track->liveHeld->midiKey.mask);
+        const size_t count =
+            std::min(static_cast<size_t>(rs_->blockMidiN[static_cast<size_t>(index)]), capacity - cursor);
+        if (count) std::copy_n(rs_->blockMidi[static_cast<size_t>(index)].data(), count, events + cursor);
+        dst->count = static_cast<uint16_t>(count);
+        cursor += count;
+    }
+    return cursor;
+}
+
+// A Master device's key (specs/115): the audio key rows and MIDI slices captured for this block.
+void EngineRuntime::feedMasterKey(const Graph& g, Device& d, int32_t frames) {
+    if (d.bypassed()) return;
+    const bool wantsKey = d.acceptsSidechain() || d.wantsMidiKey();
+    if (!wantsKey && !d.hostsPlugin()) return;
+    const auto key = sidechainSettings(g, d);
+    d.setRenderedSidechain(key.source, key.gain, key.mix);
+    if (!wantsKey) return;
+    const int32_t slot = renderRouteSlotFor(key.source, key.part);
+    if (d.wantsMidiKey()) {
+        const auto mask = renderSidechainSlots_.masterMidi;
+        if (slot >= 0 && masterMidiKeys_ && (mask & (uint32_t{1} << slot))) {
+            const auto& slice = masterMidiKeys_[std::popcount(mask & ((uint32_t{1} << slot) - 1))];
+            if (keyActivityBlock_ && slice.count) d.keyActivity.observeMidi();
+            d.setMidiKeyBlock({key.source, masterMidiEvents_ + slice.eventOffset, slice.count,
+                slice.playable ? &slice.start : nullptr, slice.endMask});
+        } else
+            d.setMidiKeyBlock({key.source});
+        // A device that takes both (Shutter with MIDI pattern retrigger) still gets its audio
+        // key below, as on a track: MIDI restarts the pattern, the audio drives the gate.
+        // canSwitchSidechainSignal() is what reserves it a Master audio row too.
+    }
+    const float* input = key.part ? silentKey_.data() : nullptr;
+    if (slot >= 0 && masterAudioKeys_) {
+        const uint32_t pre = renderSidechainSlots_.masterPre, post = renderSidechainSlots_.masterPost;
+        const uint32_t bit = uint32_t{1} << slot, below = bit - 1;
+        if ((key.pre ? pre : post) & bit) {
+            const size_t row = key.pre ? static_cast<size_t>(std::popcount(pre & below))
+                                       : static_cast<size_t>(std::popcount(pre) + std::popcount(post & below));
+            input = masterAudioKeys_ + row * masterAudioKeyStride_;
+        }
+    }
+    d.setSidechain(input, frames);
+    if (!d.wantsMidiKey()) observeAudioKey(d.keyActivity, input, frames);
+    d.setSidechainLate(false);
+}
+
+// One piece of the Master chain between transport anchors: lanes, devices (with their keys)
+// and the pan stage.
+void EngineRuntime::processMasterPiece(
+    Graph& g, float* out, int32_t n, double spb, double s0, bool rolling, bool snap) {
+    Track& master = *g.masterTrack;
+    const bool mappedMaster = transport_.hasTempoMap();
+    const bool lanes = !master.automation.empty();
+    const double s1 = s0 + (rolling ? n : 0);
+    double beat = 0.0, endBeat = 0.0, chunkSpb = spb;
+    float pan = std::clamp(master.pan(), -1.0f, 1.0f), startPan = pan;
+    if (spb > 0.0) {
+        if (mappedMaster) {
+            beat = transport_.beatAtSamples(s0);
+            endBeat = transport_.beatAtSamples(s1);
+            chunkSpb = endBeat > beat ? n / (endBeat - beat) : spb;
+        } else { // fixed tempo: the exact spb, so synced devices never see rounding as a tempo change
+            beat = s0 / spb;
+            endBeat = s1 / spb;
+        }
+        if (lanes) {
+            automation().applyMasterLanes(master, beat);
+            // The pan stage ramps to the lane's value at the chunk's end, so a drawn
+            // pan sweep is followed exactly, not one chunk late.
+            if (const TrackLane* pl =
+                    g.routingPlan ? g.routingPlan->masterPanLane() : automation().masterPanLane(master)) {
+                startPan = std::clamp(pl->valueAt(beat), -1.0f, 1.0f);
+                pan = std::clamp(pl->valueAt(endBeat), -1.0f, 1.0f);
+            }
+        }
+    }
+    for (auto& d : master.devices) {
+        if (!d) continue;
+        if (d->bypassed()) {
+            if (keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, out, n);
+            continue;
+        }
+        if (spb > 0.0) d->setTransport(beat, chunkSpb, rolling);
+        feedMasterKey(g, *d, n);
+        if (auto* rack = d->asRack(); rack && rack->hasSidechainChild())
+            rack->forEachChildDevice([&](Device& child) { feedMasterKey(g, child, n); });
+        d->process(out, n);
+        if (keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, out, n);
+    }
+    if (snap) masterPanSnap(startPan, g.panLaw); // from where the playhead landed
+    masterPanStage(out, n, pan, g.panLaw);
+}
 
 } // namespace nota::detail
