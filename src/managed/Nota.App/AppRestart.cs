@@ -15,6 +15,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using Nota.Application.Graphics;
 
 namespace Nota.App;
 
@@ -64,6 +65,9 @@ internal static class AppRestart
         {
             int pid = Environment.ProcessId;
             var start = new ProcessStartInfo { UseShellExecute = false, CreateNoWindow = true };
+            // A restart from Settings ends safe graphics mode (spec 121): the relaunched Nota must
+            // apply the saved choice, not inherit the switch this run was started with.
+            start.Environment.Remove(GraphicsChoice.SafeEnvVar);
             if (OperatingSystem.IsWindows())
             {
                 start.FileName = "powershell.exe";

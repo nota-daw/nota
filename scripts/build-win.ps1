@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Local Windows build of Nota: native engine (x64) + managed + smoke test.
+# Local Windows build of Nota: native engine (x64), managed build and regression tests.
 # Run from a "Developer PowerShell for VS 2022" so cl/clang-cl + ninja are on PATH.
 #
 # Usage: pwsh scripts/build-win.ps1
@@ -26,6 +26,9 @@ dotnet build Nota.sln -c Release --nologo
 Write-Host "==> Smoke test"
 dotnet run --project tests/Nota.SmokeTest -c Release --nologo
 
+Write-Host "==> Piano roll viewport regression"
+dotnet run --project tests/Nota.ModularUiTest -c Release -- --piano-roll-viewport
+
 Write-Host "==> Plugin scan check (large folders, scratch data dir)"
 $env:NOTA_DATA_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ("nota-scan-scale-" + [guid]::NewGuid().ToString('N'))
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll --scan-scale (Resolve-Path "$Native/nota-scanworker.exe").Path
@@ -39,4 +42,4 @@ $env:NOTA_DATA_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ("nota-default-
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll --default-scan-paths-upgrade (Resolve-Path "$Native/nota-scanworker.exe").Path
 Remove-Item Env:NOTA_DATA_DIR
 
-Write-Host "==> Done. Run the app with: dotnet run --project src/managed/Nota.App"
+Write-Host "==> Done. Launch Nota with pwsh scripts/run.ps1"

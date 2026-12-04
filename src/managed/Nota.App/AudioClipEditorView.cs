@@ -97,10 +97,10 @@ public sealed class AudioClipEditorView : UserControl
             if (_warpEnabled)
             {
                 if (_engine.TryGetAudioClipInfo(TrackId, ClipIndex, out var wi) && wi.WarpBeats > 0)
-                    got = _engine.GetClipWarpPeaksRange(TrackId, ClipIndex, f0 * wi.WarpBeats, f1 * wi.WarpBeats, pk, n, rms);
+                    got = _engine.GetClipWarpPeaksRange(TrackId, ClipIndex, f0 * wi.WarpBeats, f1 * wi.WarpBeats, pk, n, rms, useOverview: true);
             }
             else if (_srcFrames > 0)
-                got = _engine.GetClipSourcePeaksRange(TrackId, ClipIndex, f0 * _srcFrames, f1 * _srcFrames, pk, n, rms);
+                got = _engine.GetClipSourcePeaksRange(TrackId, ClipIndex, f0 * _srcFrames, f1 * _srcFrames, pk, n, rms, useOverview: true);
             return (pk, rms, got);
         };
         _wave.SourceRegionCommitted = (off, len) =>
@@ -350,7 +350,7 @@ public sealed class AudioClipEditorView : UserControl
         {
             // Show the FULL warp with markers + Start/End trim brackets (trim the played
             // window without stretching).
-            int n = _engine.GetClipWarpFullPeaks(TrackId, ClipIndex, peaks, 1024, rms);
+            int n = _engine.GetClipWarpFullPeaks(TrackId, ClipIndex, peaks, 1024, rms, useOverview: true);
             _wave.SetPeaks(peaks, rms, n);
             // Every marker: the last one is the warp's length, which the playhead, ruler and
             // brackets measure by (a 128-marker buffer cut transient-warped clips short, #537).
@@ -365,7 +365,7 @@ public sealed class AudioClipEditorView : UserControl
         else
         {
             _wave.SetWarpTrim(0, 0, 0);       // warp trim brackets off (unwarped)
-            int n = _engine.GetClipSourcePeaks(TrackId, ClipIndex, peaks, 1024, rms);
+            int n = _engine.GetClipSourcePeaks(TrackId, ClipIndex, peaks, 1024, rms, useOverview: true);
             _wave.SetPeaks(peaks, rms, n);
             _wave.SetMarkers(Array.Empty<double>(), Array.Empty<double>(), 0);
             _mkSrc = _mkBeat = Array.Empty<double>();

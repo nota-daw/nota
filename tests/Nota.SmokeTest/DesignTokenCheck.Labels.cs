@@ -32,7 +32,7 @@ internal static partial class DesignTokenCheck
     private static readonly HashSet<string> ProperNouns = new(StringComparer.Ordinal)
     {
         "Arrangement", "Session", "Modular", "Mixer", "Assistant", "Finder", "Nota", "Studio", "Ember",
-        "Graphite", "Paper", "MIDI", "VST3", "AU", "CLAP",
+        "Graphite", "Paper", "MIDI", "VST2", "VST3", "AU", "CLAP", "LV2",
         // Keys, named as the keyboard and Settings → Shortcuts spell them: "Play (Space)".
         "Space", "Return", "Enter", "Esc", "Tab", "Delete", "Shift", "Ctrl", "Alt",
     };

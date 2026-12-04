@@ -57,6 +57,7 @@ public static class CommandCatalog
         C("view.mixer", Loc.T("commands.show_mixer"), Loc.T("commands.view"), Shortcut.CmdShift('M'), "faders channels"),
         C("view.assistant", Loc.T("commands.show_assistant"), Loc.T("commands.view"), Shortcut.CmdShift('H'), "help manual docs chat ask how assistant"),
         C("view.mixerFloat", Loc.T("commands.mixer_in_its_own_window"), Loc.T("commands.view"), "", "dock undock float pop out mixer window"),
+        C("view.midiRoutes", Loc.T("commands.midi_routes"), Loc.T("commands.view"), "", "midi routing routes ports inputs outputs external overview"),
         C("view.connectPhone", Loc.T("commands.connect_phone"), Loc.T("commands.view"), "", "remote mobile qr"),
         C("view.articulationMaps", Loc.T("commands.articulation_maps"), Loc.T("commands.view"), "", "expression map keyswitch articulation manager library"),
         C("view.toggleBrowser", Loc.T("commands.toggle_browser"), Loc.T("commands.view"), "", "library sidebar"),
@@ -70,6 +71,7 @@ public static class CommandCatalog
         C("view.popOutDetail", Loc.T("commands.open_devices_in_a_window"), Loc.T("commands.view"), "", "detach float pop out"),
         C("view.toggleOverview", Loc.T("commands.toggle_overview"), Loc.T("commands.view"), "", "minimap", view: "Arrangement"),
         C("view.toggleSections", Loc.T("commands.toggle_sections"), Loc.T("commands.view"), "", "markers locators", view: "Arrangement"),
+        C("view.toggleMeterTrack", Loc.T("main.toggle_meter_track"), Loc.T("commands.view"), "", "", view: "Arrangement"),
         C("edit.resetSectionName", Loc.T("commands.reset_section_name"), Loc.T("common.edit"), "", "default automatic rename section at playhead", view: "Arrangement"),
         C("edit.moveSectionEarlier", Loc.T("commands.move_section_earlier"), Loc.T("common.edit"), "", "rearrange reorder section content left before previous at playhead", view: "Arrangement"),
         C("edit.moveSectionLater", Loc.T("commands.move_section_later"), Loc.T("common.edit"), "", "rearrange reorder section content right after next at playhead", view: "Arrangement"),
@@ -122,7 +124,7 @@ public static class CommandCatalog
         C("session.stopTrack", Loc.T("commands.session_stop_track"), Loc.T("commands.session"), Shortcut.Shift("Return"), "", view: "Session"),
 
         // ---- Piano roll -------------------------------------------------------------------
-        C("roll.quantize", Loc.T("commands.quantize_notes"), Loc.T("common.piano_roll"), "", "quantise grid snap align"),
+        C("roll.quantize", Loc.T("commands.quantize_notes"), Loc.T("common.piano_roll"), Shortcut.None("Q"), "quantise grid snap align"),
         C("roll.octaveUp", Loc.T("commands.transpose_notes_up_an_octave"), Loc.T("common.piano_roll"), "", "pitch shift"),
         C("roll.octaveDown", Loc.T("commands.transpose_notes_down_an_octave"), Loc.T("common.piano_roll"), "", "pitch shift"),
         C("roll.removeOutOfScale", Loc.T("commands.remove_out_of_scale_notes"), Loc.T("common.piano_roll"), "", "key fix"),
@@ -151,6 +153,8 @@ public static class CommandCatalog
         C("prefs.downloads", Loc.T("commands.settings_downloads"), Loc.T("common.settings"), "", "preferences store models sample packs"),
         C("prefs.library", Loc.T("commands.settings_library"), Loc.T("common.settings"), "", "preferences folders"),
         C("prefs.appearance", Loc.T("commands.settings_appearance"), Loc.T("common.settings"), "", "preferences theme dark light skin accent scale text size waveform"),
+        C("prefs.connections", Loc.T("commands.settings_connections"), Loc.T("common.settings"), "", "github sign-in account connect submit themes"),
+        C("prefs.graphics", Loc.T("commands.settings_graphics"), Loc.T("common.settings"), "", "preferences graphics gpu cpu rendering direct3d opengl vulkan metal video card black window"),
         C("prefs.language", Loc.T("commands.settings_language"), Loc.T("common.settings"), "", "preferences language langue francais english russian"),
         C("prefs.editing", Loc.T("commands.settings_editing"), Loc.T("common.settings"), "", "preferences piano roll note names labels split fades detail panel"),
         C("prefs.shortcuts", Loc.T("commands.settings_shortcuts"), Loc.T("common.settings"), "", "preferences hotkeys keys keyboard"),

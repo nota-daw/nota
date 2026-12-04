@@ -38,7 +38,7 @@ public sealed partial class PreferencesWindow
 
     // One card: the preview, the name (in the theme's own typeface), and for a user theme a
     // caption with its tag and, when it has any, the warning count with the details on hover.
-    private static Control ThemeCard(NotaColourTheme t)
+    private static Control ThemeCard(NotaColourTheme t, Action<NotaColourTheme>? submit = null)
     {
         var name = new TextBlock { Text = t.Name, Classes = { "RowName" }, MaxWidth = ThemePreview.W, TextTrimming = TextTrimming.CharacterEllipsis };
         if (t.Geometry.FontFamily is { } family && NotaThemes.IsFontInstalled(family)) name.FontFamily = new FontFamily(family);
@@ -65,10 +65,16 @@ public sealed partial class PreferencesWindow
             card.Children.Add(caption);
         }
 
+        if (t.Source == ThemeSource.Preview) return card;
+
         var menu = new MenuFlyout();
         menu.Items.Add(MenuKit.Item(Loc.T("preferences.skins.duplicate"), GlyphKind.Duplicate, () => DuplicateTheme(t)));
         if (t is { IsUser: true, FilePath: { } path })
+        {
             menu.Items.Add(MenuKit.Item(MenuKit.RevealLabel, GlyphKind.Folder, () => TryShell(() => MainWindow.RevealInFileManager(path))));
+            if (submit is not null)
+                menu.Items.Add(MenuKit.Item(Loc.T("preferences.theme_registry.submit"), GlyphKind.PopOut, () => submit(t)));
+        }
         card.ContextFlyout = menu;
         return card;
     }

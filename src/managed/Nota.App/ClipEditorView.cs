@@ -34,6 +34,7 @@ public sealed class ClipEditorView : UserControl
     private readonly ClipPropsView _props;
     private readonly MidiToolsView _tools;
     private readonly ToggleButton _toolsToggle;
+    private readonly ToggleButton _devicesToggle;
     private Action<int> _setTab = _ => { };
     private bool _envMode;
 
@@ -63,6 +64,22 @@ public sealed class ClipEditorView : UserControl
 
         var tabs = Segments(new[] { Loc.T("clip_editor.notes"), Loc.T("clip_editor.envelopes") }, 0, i => ShowTab(i == 1), out _setTab);
         if (_envOverlay is null) Inactive.Set(tabs, true);   // session slots carry no clip envelope
+        _devicesToggle = new ToggleButton
+        {
+            Content = Loc.T("main.devices"), Padding = new Thickness(8, 0),
+            Classes = { "chip", "flat" }, IsVisible = false,
+        };
+        ToolTip.SetTip(_devicesToggle, Loc.T("clip_editor.detached_devices_tip"));
+        _devicesToggle.Click += (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this) is DetailWindow window)
+                window.SetDevicesVisible(_devicesToggle.IsChecked == true);
+        };
+        var modes = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 12,
+            Children = { tabs, _devicesToggle },
+        };
         var right = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 12,
@@ -71,7 +88,7 @@ public sealed class ClipEditorView : UserControl
         // The gesture hint fills the header's free space: one line when there is room, two in
         // a narrower editor (the header holds two caption lines), trimmed only past that, and
         // always readable in full in its tooltip.
-        string hintText = Loc.T("clip_props.double_click_add_or_delete");
+        string hintText = Loc.T("clip_props.note_grid_edit_hint");
         var hint = Hint(hintText);
         hint.TextWrapping = TextWrapping.Wrap;
         hint.MaxLines = 2;
@@ -79,12 +96,18 @@ public sealed class ClipEditorView : UserControl
         hint.TextTrimming = TextTrimming.WordEllipsis;
         hint.VerticalAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(hint, hintText);
-        var header = Header(roll.TrackBrush, HeaderName(clipName), "MIDI", tabs, hint, right, double.NaN, out _nameText, out _colorBar);
+        var header = Header(roll.TrackBrush, HeaderName(clipName), "MIDI", modes, hint, right, double.NaN, out _nameText, out _colorBar);
         DockPanel.SetDock(header, Dock.Top);
         DockPanel.SetDock(_props, Dock.Top);
         Content = new DockPanel { Background = NotaPalette.Gutter, Children = { header, _props, body } };
         roll.ActiveClipChanged += OnActiveClipChanged;
         if (roll.Clips.IsMulti) OnActiveClipChanged();   // envelopes on the active clip's place on the axis
+    }
+
+    internal void SetDetachedDevicesState(bool? visible)
+    {
+        _devicesToggle.IsChecked = visible == true;
+        _devicesToggle.IsVisible = visible.HasValue;
     }
 
     private string ClipName(int trackId, int clipIndex, string fallback)

@@ -8,7 +8,7 @@
 // with a dot grid, audio (Sage) + MIDI (Slate) edges, a minimap and a status
 // bar. Value rows write straight through to the engine (same automation/live-follow
 // plumbing as the Detail device cards). CV modulation, node reordering and the
-// Global view are later phases; their chrome is present but inert.
+// Global's project-wide addressed device graph is built in ModularView.Global.cs.
 //
 // Signal-type palette (mockup): audio = Sage, MIDI = Slate, CV = Brass.
 
@@ -82,6 +82,17 @@ public sealed partial class ModularView : UserControl
     public bool IsGlobal => _global;
     /// <summary>Track ↔ Global switched — the host hides or shows the header column.</summary>
     public event Action<bool>? GlobalChanged;
+    public event Action? WindowRequested;
+    public bool IsFloating => _floating;
+    private bool _floating;
+    private Button? _windowButton;
+    internal void SetFloating(bool floating)
+    {
+        _floating = floating;
+        if (_windowButton is null) return;
+        _windowButton.Content = new Glyph(floating ? GlyphKind.DockIn : GlyphKind.PopOut, 16);
+        ToolTip.SetTip(_windowButton, floating ? Loc.T("modular.dock_window") : Loc.T("modular.open_in_a_window"));
+    }
     /// <summary>Nodes can be added: Track view with a track shown.</summary>
     public bool CanAddNodes => !_global && _trackId > 0;
 
@@ -207,6 +218,7 @@ public sealed partial class ModularView : UserControl
         _viewport.PointerPressed += OnViewportPressed;
         _viewport.PointerMoved += OnViewportMoved;
         _viewport.PointerReleased += OnViewportReleased;
+        _viewport.PointerCaptureLost += (_, _) => CancelGlobalMain();
         _viewport.PointerWheelChanged += OnWheel;
         _viewport.PointerMoved += (_, e) => _pointerInViewport = e.GetPosition(_viewport);
         _viewport.PointerExited += (_, _) => _pointerInViewport = null;
@@ -222,13 +234,12 @@ public sealed partial class ModularView : UserControl
     /// removed track's nodes on screen still wired to a dead track id.</summary>
     public void Show(int trackId)
     {
-        if (trackId > 0 && trackId == _engine.MasterTrackId) return;   // Modular doesn't patch the master
         if (trackId <= 0) { _trackId = -1; Rebuild(); RefreshSidebar(); return; }
         bool changed = trackId != _trackId;
         _trackId = trackId;
         Rebuild();
         RefreshSidebar();
-        if (changed) FitToScreen();
+        if (changed && !_global) FitToScreen();
     }
 
     /// <summary>Show a track's graph from elsewhere (Show in Modular): Track view, that track.</summary>
@@ -261,11 +272,13 @@ public sealed partial class ModularView : UserControl
         _trackBtn.IsChecked = !global;
         _globalBtn.IsChecked = global;
         if (_global == global) return;
+        if (_global) _globalViewport = (_scale, _pan);
         _global = global;
         GlobalChanged?.Invoke(global);
         Rebuild();           // island / chain-node keys don't collide, so kept positions survive
         RefreshSidebar();
-        FitToScreen();
+        if (global && _globalViewport is { } state) { _scale = state.Scale; _pan = state.Pan; ApplyTransform(); }
+        else FitToScreen();
     }
 
     private void OpenTrack(int trackId)
@@ -288,6 +301,7 @@ public sealed partial class ModularView : UserControl
     /// track ids; on disk they're doc-indices so they survive id reassignment.</summary>
     public void SaveLayout(string bundleDir)
     {
+        SaveGlobalLayout(bundleDir);
         if (_savedPos.Count == 0 && _savedSize.Count == 0) return;
         var outMap = new Dictionary<string, double[]>();
         // [x, y] or, for a node with a chosen size, [x, y, size] (1 XS, 2 S, 3 L — specs/101); an
@@ -309,6 +323,7 @@ public sealed partial class ModularView : UserControl
     {
         _savedPos.Clear();
         _savedSize.Clear();
+        LoadGlobalLayout(bundleDir);
         var path = System.IO.Path.Combine(bundleDir, LayoutSidecar);
         if (!System.IO.File.Exists(path)) return;
         try
@@ -358,6 +373,9 @@ public sealed partial class ModularView : UserControl
     /// <summary>Per-UI-tick: follow automation on the knobs and animate the playback pulse.</summary>
     public void Tick(bool playing)
     {
+        if (_globalInspectorAccess is { IsCurrent: false }) Rebuild();
+        PollGlobalTopology();
+        PollGlobalActivity();
         for (int i = 0; i < _liveKnobs.Count; i++) _liveKnobs[i]();
         for (int i = 0; i < _instLiveViz.Count; i++) _instLiveViz[i]();   // card graphs (synth envelopes, …)
         _pulse = playing ? (_pulse + 0.06) % 1.0 : 0;
@@ -376,25 +394,30 @@ public sealed partial class ModularView : UserControl
 
     // Layout key for a node's saved position — scoped so "dev0" on different tracks
     // (and islands vs chain nodes) don't collide. Islands carry their track id in SlotIndex.
-    private string PosKey(GNode n) => n.Slot == Slot.Island ? $"isl:{n.SlotIndex}" : $"{_trackId}/{n.Id}";
+    private string PosKey(GNode n) => n.Global is not null ? n.Id : n.Slot == Slot.Island ? $"isl:{n.SlotIndex}" : $"{_trackId}/{n.Id}";
 
     private void Rebuild()
     {
+        CancelGlobalMain();
+        _globalRouteInspector?.Hide();
         // Positions are persisted on drag-end (EndNodeDrag), so no pre-save is needed here.
+        if (_globalTools is not null) _globalTools.IsVisible = _global;
         _world.Children.Clear();
         _nodes.Clear();
         _edgeList.Clear();
         _liveKnobs.Clear();
         _instLiveViz.Clear();
         ClearParamUnderCable();
+        _globalInspector?.Hide();
         ParamPickerPanel.CloseOpen();   // its list may name a device that just left the chain
         if (_global) { RebuildGlobal(); return; }
         if (_trackId <= 0) { _grid.InvalidateVisual(); _edges.InvalidateVisual(); _mini.InvalidateVisual(); return; }
 
-        bool known = _engine.TryGetTrackInfo(TrackIndex(_trackId), out var ti);
+        bool master = _trackId == _engine.MasterTrackId;
+        bool known = _engine.TryGetTrackInfo(TrackIndex(_trackId), out var ti) && !master;
         bool isInstrument = known && ti.IsInstrument;
-        bool isGroup = known && ti.IsGroup;   // a group's own effect chain (specs/095)
-        string trackName = _engine.GetTrackName(_trackId);
+        bool isGroup = master || known && ti.IsGroup;   // group/Master sums into its own effect chain
+        string trackName = master ? Loc.T("common.master") : _engine.GetTrackName(_trackId);
         if (string.IsNullOrEmpty(trackName)) trackName = isInstrument ? Loc.F("modular.instrument", _trackId) : isGroup ? Loc.T("common.group") : Loc.F("common.audio_n", _trackId);
 
         // Pre-scan incoming CV links (this track) so each modulated param gets its own input
@@ -579,50 +602,6 @@ public sealed partial class ModularView : UserControl
     }
 
     // ---- Global view (islands, mockup 1c) ------------------------------
-
-    private void RebuildGlobal()
-    {
-        double y = 60;
-        int islands = 0;
-        var islandByTrack = new Dictionary<int, GNode>();
-        var trackIds = new List<int>();
-        foreach (int i in ArrangementView.DisplayOrder(_engine))
-        {
-            if (!_engine.TryGetTrackInfo(i, out var ti) || ti.IsGroup) continue;
-            var isl = IslandNode(ti.Id, i, ti);
-            isl.World = new Point(40, y);
-            AddNode(isl);
-            islandByTrack[ti.Id] = isl;
-            trackIds.Add(ti.Id);
-            y += isl.IslandHeight + 24;
-            islands++;
-        }
-
-        // Cross-track CV edges (mockup 1c): a modulator on one island driving a param
-        // on another → a full-length dashed brass edge between the islands.
-        int xlinks = 0;
-        foreach (int owner in trackIds)
-        {
-            int lc = _engine.CvLinkCount(owner);
-            for (int c = 0; c < lc; c++)
-            {
-                int tgt = _engine.CvLinkTargetTrack(owner, c);
-                if (tgt < 0 || tgt == owner) continue;
-                if (islandByTrack.TryGetValue(owner, out var a) && islandByTrack.TryGetValue(tgt, out var b))
-                { _edgeList.Add(new GEdge(a, PortKind.Cv, b, PortKind.Cv) { LinkOwner = owner, LinkIndex = c }); xlinks++; }
-            }
-        }
-
-        _status.Text = Loc.F("modular.global_n", Loc.Plural("modular.islands", islands))
-            + (xlinks > 0 ? Loc.F("modular.pattern", Loc.Plural("modular.cross_track_cv_links", xlinks)) : "");
-        var cfg = _engine.GetAudioConfig();
-        double ms = cfg.BufferFrames > 0 && cfg.SampleRate > 0 ? cfg.BufferFrames / cfg.SampleRate * 1000.0 : 0;
-        _statusRight.Text = Loc.F("modular.khz_ms", _engine.SampleRate / 1000.0, cfg.BufferFrames, ms);
-        if (_selId != null) { var s = _nodes.FirstOrDefault(x => x.Id == _selId); if (s != null) SelectNode(s); }
-        _grid.InvalidateVisual();
-        _edges.InvalidateVisual();
-        _mini.InvalidateVisual();
-    }
 
     private const double IslandW = 460;
 
@@ -1024,7 +1003,7 @@ public sealed partial class ModularView : UserControl
         Rebuild(); Changed?.Invoke();
     }
 
-    private static (string title, string badge) ModKindLabel(int kind) => kind switch
+    internal static (string title, string badge) ModKindLabel(int kind) => kind switch
     {
         1 => (Loc.T("modular.env"), "ENV"),
         2 => ("MIDI", "MIDI"),
@@ -1053,7 +1032,7 @@ public sealed partial class ModularView : UserControl
         // Header, the ports right under it (CV out on the first row, like every node), an
         // optional select row (waveform for LFO, MIDI source for MIDI→CV), then the value rows.
         var col = new StackPanel();
-        var headBorder = NodeHeader(n);
+        var headBorder = n.Global is { } global ? GlobalHeader(n, global) : NodeHeader(n);
         col.Children.Add(headBorder);
         col.Children.Add(PortsBlock(n));
 
@@ -1105,7 +1084,7 @@ public sealed partial class ModularView : UserControl
     private void BuildMathView(GNode n, int modId)
     {
         var col = new StackPanel();
-        var headBorder = NodeHeader(n);
+        var headBorder = n.Global is { } global ? GlobalHeader(n, global) : NodeHeader(n);
         col.Children.Add(headBorder);
         col.Children.Add(PortsBlock(n));   // A / B CV inputs (drag a cable in) + CV out
         var list = (Panel)ParamList(
@@ -1336,7 +1315,7 @@ public sealed partial class ModularView : UserControl
     internal void EditCvEdge(GEdge e)
     {
         if (!e.IsCv) return;
-        if (e.LinkOwner >= 0) { ShowLinkEditor(_edges, e.LinkOwner, e.LinkIndex, atPointer: true); return; }
+        if (e.LinkOwner >= 0) { ShowLinkEditor(_edges, e.LinkOwner, e.LinkIndex, atPointer: true, titleText: e.Global is null ? null : e.Tip); return; }
         if (e.ModInputField >= 0) ShowModInputEditor(e);   // modulator→Math/Scope input: disconnect only
     }
 
@@ -1354,7 +1333,7 @@ public sealed partial class ModularView : UserControl
 
     private void RemoveModInputEdge(GEdge e)
     {
-        _engine.ModulatorSet(_trackId, e.To.ModId, e.ModInputField, -1);
+        _engine.ModulatorSet(e.Global?.To.Address.Track ?? _trackId, e.To.ModId, e.ModInputField, -1);
         _selectedEdge = null; Rebuild(); Changed?.Invoke();
     }
 
@@ -1380,11 +1359,11 @@ public sealed partial class ModularView : UserControl
         return b;
     }
 
-    private void ShowLinkEditor(Control anchor, int ownerTrack, int linkIndex, bool atPointer = false)
+    private void ShowLinkEditor(Control anchor, int ownerTrack, int linkIndex, bool atPointer = false, string? titleText = null)
     {
         int t = ownerTrack; var e = _engine;
         int modId = e.CvLinkSource(t, linkIndex);
-        var title = new TextBlock { Text = Loc.F("modular.cv_link_lfo_caps", modId), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = Text3 };
+        var title = new TextBlock { Text = titleText ?? Loc.F("modular.cv_link_lfo_caps", modId), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = Text3, TextWrapping = TextWrapping.Wrap };
 
         var depth = new Slider { Minimum = -1, Maximum = 1, Value = e.CvLinkDepth(t, linkIndex), Width = 180, SmallChange = 0.05, LargeChange = 0.2 };
         var depthVal = MonoValue(((int)Math.Round(e.CvLinkDepth(t, linkIndex) * 100)) + "\u2009%");
@@ -1568,7 +1547,7 @@ public sealed partial class ModularView : UserControl
             IsHitTestVisible = false, IsVisible = false,
         };
         var frame = new Border { Child = new Panel { Children = { card, PortDots(n), ring } } };
-        if (n.Size == ModularNodeSize.XS) frame.Width = NodeW; else frame.MinWidth = NodeW;
+        if (n.Size == ModularNodeSize.XS) frame.Width = n.Global is not null ? n.Width : NodeW; else frame.MinWidth = NodeW;
         frame.SizeChanged += (_, e) =>
         {
             if (n.Slot == Slot.Island || Math.Abs(e.NewSize.Width - n.Width) < 0.5) return;
@@ -1591,7 +1570,7 @@ public sealed partial class ModularView : UserControl
     {
         if (n.Ring is { } ring)
         {
-            bool target = _connecting && IsConnectTarget(n);
+            bool target = _connecting && (_globalConnectFrom is not null ? IsGlobalMainTarget(n) : IsConnectTarget(n));
             ring.IsVisible = n.Selected || n.Hover || target;
             ring.BorderBrush = target ? BrassBright : n.Selected ? NotaPalette.Accent : BorderHover;
             // State changes colour only, never the outline's width (DESIGN.md).
@@ -1619,10 +1598,11 @@ public sealed partial class ModularView : UserControl
             PopulateXs(n);
         }
         var col = new StackPanel();
-        var headBorder = NodeHeader(n);
+        var headBorder = n.Global is { } global ? GlobalHeader(n, global) : NodeHeader(n);
         col.Children.Add(headBorder);
         // The ports come straight after the header, so their first row is level on every node.
         col.Children.Add(PortsBlock(n));
+        if (n.Global is { } descriptor) col.Children.Add(GlobalDescription(descriptor));
         if (card is not null) col.Children.Add(card);
         else if (n.Params.Count > 0) col.Children.Add(ParamsBlock(n));
         // An opened node says how to close it: a strip under it, as well as the header chevron and Esc (#261).
@@ -1727,12 +1707,15 @@ public sealed partial class ModularView : UserControl
         for (int i = 0; i < ins.Count; i++) AddDot(left, ins[i].kind, 0, n.PortY(i), null);
         for (int i = 0; i < outs.Count; i++)
         {
+            int output = i;
             Action<PointerPressedEventArgs>? press = n.Slot == Slot.Modulator && outs[i].kind == PortKind.Cv ? e => BeginConnect(n, e) : null;
-            AddDot(right, outs[i].kind, 0, n.PortY(i), press);
+            if (CanStartGlobalMain(n, output)) press = e => BeginGlobalMain(n, output, e);
+            string? tip = n.Global is { } global ? GlobalPatchHint(global.Ports.Where(p => p.Output).ElementAt(output).Purpose) : null;
+            AddDot(right, outs[i].kind, 0, n.PortY(i), press, tip);
         }
         return new Panel { Children = { left, right } };
 
-        void AddDot(Canvas canvas, PortKind kind, double x, double y, Action<PointerPressedEventArgs>? onPress)
+        void AddDot(Canvas canvas, PortKind kind, double x, double y, Action<PointerPressedEventArgs>? onPress, string? tip = null)
         {
             bool cv = kind == PortKind.Cv;
             double d = cv ? 9 : 10;
@@ -1750,7 +1733,7 @@ public sealed partial class ModularView : UserControl
                 // A larger hit target, centred on the dot.
                 dot.HorizontalAlignment = HorizontalAlignment.Center; dot.VerticalAlignment = VerticalAlignment.Center;
                 var hit = new Border { Width = 18, Height = 18, Background = Brushes.Transparent, Child = dot, Cursor = new Cursor(StandardCursorType.Cross) };
-                ToolTip.SetTip(hit, Loc.T("modular.drag_onto_a_node_to_modulate"));
+                ToolTip.SetTip(hit, tip ?? Loc.T("modular.drag_onto_a_node_to_modulate"));
                 hit.PointerPressed += (_, e) => { onPress(e); e.Handled = true; };
                 c = hit; size = 18;
             }
@@ -1774,6 +1757,7 @@ public sealed partial class ModularView : UserControl
     private void BeginNodeDrag(GNode n, Control captureTarget, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(captureTarget).Properties.IsLeftButtonPressed) return;
+        if (e.ClickCount == 2 && n.Global is { } global) { OpenTrack(global.Address.Track); e.Handled = true; return; }
         // Double-click: expand a chain device, or open an island's track in Track view.
         if (e.ClickCount == 2 && (n.IsChainDevice || n.Slot == Slot.Instrument) && CanExpand(n)) { ToggleExpand(n); e.Handled = true; return; }
         if (e.ClickCount == 2 && n.Slot == Slot.Island) { OpenTrack(n.SlotIndex); e.Handled = true; return; }
@@ -1796,7 +1780,7 @@ public sealed partial class ModularView : UserControl
         if (Math.Abs(dWorld.X) + Math.Abs(dWorld.Y) > 2) _nodeMoved = true;
         Canvas.SetLeft(n.View, n.World.X);
         Canvas.SetTop(n.View, n.World.Y);
-        if (n.IsChainDevice && _nodeMoved) ShowDropBar(n);
+        if (!_global && n.IsChainDevice && _nodeMoved) ShowDropBar(n);
         _edges.InvalidateVisual();
         _mini.InvalidateVisual();
     }
@@ -1808,7 +1792,7 @@ public sealed partial class ModularView : UserControl
         e.Pointer.Capture(null);
 
         // A drag that crosses a sibling reorders the chain (snaps back to auto-layout).
-        if (n.IsChainDevice && _nodeMoved)
+        if (!_global && n.IsChainDevice && _nodeMoved)
         {
             int target = LaneTarget(n);
             if (target != n.SlotIndex)
@@ -1960,6 +1944,7 @@ public sealed partial class ModularView : UserControl
             n.Selected = n == sel;
             PaintOutline(n);
         }
+        if (_global) ApplyGlobalFilters();
     }
 
     // ---- node operations (Phase 2) -------------------------------------
@@ -2057,7 +2042,7 @@ public sealed partial class ModularView : UserControl
 
     private void OnViewportMoved(object? sender, PointerEventArgs e)
     {
-        if (_connecting) { _connectCursor = e.GetPosition(_viewport); TrackParamUnderCable(_connectCursor); _edges.InvalidateVisual(); return; }
+        if (_connecting) { _connectCursor = e.GetPosition(_viewport); if (_globalConnectFrom is null) TrackParamUnderCable(_connectCursor); _edges.InvalidateVisual(); return; }
         if (!_panning) return;
         var p = e.GetPosition(_viewport);
         _pan = _panOrigin + (p - _panStart);
@@ -2066,6 +2051,7 @@ public sealed partial class ModularView : UserControl
 
     private void OnViewportReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_globalConnectFrom is not null) { FinishGlobalMain(e); return; }
         if (_connecting) { FinishConnect(e); return; }
         _panning = false;
         e.Pointer.Capture(null);
@@ -2093,7 +2079,7 @@ public sealed partial class ModularView : UserControl
 
     private void ZoomAround(Point screen, double factor)
     {
-        double newScale = Math.Clamp(_scale * factor, 0.25, 2.5);
+        double newScale = Math.Clamp(_scale * factor, _global ? 0.03 : 0.25, 2.5);
         factor = newScale / _scale;
         // keep the world point under the cursor fixed
         _pan = new Vector(
@@ -2124,11 +2110,11 @@ public sealed partial class ModularView : UserControl
 
     private void FitNow()
     {
-        if (_nodes.Count == 0) return;
+        if (!_nodes.Any(n => n.View.IsVisible)) return;
         double vw = _viewport.Bounds.Width, vh = _viewport.Bounds.Height;
         if (vw < 10 || vh < 10) { FitToScreen(); return; }
         double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
-        foreach (var n in _nodes)
+        foreach (var n in _nodes.Where(n => n.View.IsVisible))
         {
             minX = Math.Min(minX, n.World.X); minY = Math.Min(minY, n.World.Y);
             maxX = Math.Max(maxX, n.World.X + n.NodeWidth); maxY = Math.Max(maxY, n.World.Y + n.View.Bounds.Height);
@@ -2137,7 +2123,7 @@ public sealed partial class ModularView : UserControl
         if (gw < 1 || gh < 1) return;
         const double pad = 60;
         double s = Math.Min((vw - pad * 2) / gw, (vh - pad * 2) / gh);
-        _scale = Math.Clamp(s, 0.25, 1.4);
+        _scale = Math.Clamp(s, _global ? 0.03 : 0.25, 1.4);
         _pan = new Vector(
             (vw - gw * _scale) / 2 - minX * _scale,
             (vh - gh * _scale) / 2 - minY * _scale);
@@ -2165,6 +2151,13 @@ public sealed partial class ModularView : UserControl
         else if (Keys.Owns(e, "modular.fit")) { FitNow(); e.Handled = true; }
         else if (Keys.Owns(e, "edit.duplicate") && sel is { IsChainDevice: true }) { DuplicateNode(sel); e.Handled = true; }
         else if (Keys.Owns(e, "modular.bypass") && sel is { IsChainDevice: true } or { Slot: Slot.Instrument }) { ToggleBypass(sel); e.Handled = true; }
+        else if (Keys.Owns(e, "edit.cancel") && _globalConnectFrom is not null) { CancelGlobalMain(); e.Handled = true; }
+        else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Cv } cv) { DisconnectGlobalCv(cv); e.Handled = true; }
+        else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Main } main) { DisconnectGlobalMain(main); e.Handled = true; }
+        else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Sidechain } key) { DisconnectGlobalSidechain(key); e.Handled = true; }
+        else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Midi } midi) { DisconnectGlobalMidi(midi); e.Handled = true; }
+        else if (delete && _selectedEdge is { Global.Kind: GlobalRouteKind.Send } send) { DisconnectGlobalSend(send); e.Handled = true; }
+        else if (delete && _selectedEdge is { Global.Editable: false }) { _status.Text = Loc.T("modular.global_fixed_audio_chain"); e.Handled = true; }
         else if (delete && _selectedEdge is { IsCv: true, LinkOwner: >= 0 } ce)
         {
             _engine.CvLinkRemove(ce.LinkOwner, ce.LinkIndex); _selectedEdge = null;
@@ -2199,6 +2192,7 @@ public sealed partial class ModularView : UserControl
         };
         // Nodes come from the browser's Modular tab and the palette (specs/095), not a toolbar menu.
         left.Children.Add(seg);
+        left.Children.Add(GlobalToolbar());
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var zoomOut = ZoomBtn("−"); zoomOut.Click += (_, _) => ZoomAround(Center(), 1 / 1.15);
@@ -2212,6 +2206,10 @@ public sealed partial class ModularView : UserControl
         right.Children.Add(zoomSeg);
         right.Children.Add(fit);
         right.Children.Add(_zoomLabel);
+        _windowButton = new Button { Classes = { "ghost" }, Content = new Glyph(GlyphKind.PopOut, 16), Height = 26, Padding = new Thickness(5, 0) };
+        _windowButton.Click += (_, _) => WindowRequested?.Invoke();
+        ToolTip.SetTip(_windowButton, Loc.T("modular.open_in_a_window"));
+        right.Children.Add(_windowButton);
 
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Background = NotaPalette.SurfaceCard };
         var lb = new Border { Child = left, Padding = new Thickness(12, 0), BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1) };
@@ -2276,11 +2274,12 @@ public sealed partial class ModularView : UserControl
     internal enum PortKind { Audio, Midi, Cv }
 
     // Which part of the track chain a node maps to, for reorder/bypass/delete ops.
-    internal enum Slot { Input, MidiFx, Instrument, Device, Output, Modulator, Island }
+    internal enum Slot { Input, MidiFx, Instrument, Device, Output, Modulator, Island, Global }
 
     internal sealed class GNode
     {
         public string Id;
+        public GlobalNode? Global;
         public string Title;
         public IBrush Stripe;
         public Point World;
@@ -2323,6 +2322,7 @@ public sealed partial class ModularView : UserControl
         // input i and output i, so every node's first row (the main audio / MIDI port) is level.
         public List<(PortKind kind, string label)> Inputs()
         {
+            if (Global is { } g) return g.Ports.Where(p => !p.Output).Select(p => (p.Signal, p.Label)).ToList();
             var l = new List<(PortKind, string)>();
             if (IsMathNode) { l.Add((PortKind.Cv, "A")); l.Add((PortKind.Cv, "B")); return l; }
             if (AudioIn) l.Add((PortKind.Audio, Loc.T("modular.audio_in")));
@@ -2335,6 +2335,7 @@ public sealed partial class ModularView : UserControl
 
         public List<(PortKind kind, string label)> Outputs()
         {
+            if (Global is { } g) return g.Ports.Where(p => p.Output).Select(p => (p.Signal, p.Label)).ToList();
             var l = new List<(PortKind, string)>();
             if (IsMathNode) { l.Add((PortKind.Cv, Loc.T("modular.cv_out"))); return l; }
             if (AudioOut) l.Add((PortKind.Audio, Loc.T("modular.audio_out")));
@@ -2353,6 +2354,8 @@ public sealed partial class ModularView : UserControl
         { Id = id; Title = title; Stripe = stripe; World = world; }
 
         // Port anchor in world coordinates — the dot PortDots draws on the card edge.
+        public Point IndexedAnchor(int row, bool output) => new(World.X + (output ? NodeWidth : 0), World.Y + PortY(row));
+
         public Point Anchor(PortKind kind, bool output, int cvInput = 0)
         {
             // Islands have no per-port rows — anchor cross-track CV edges at the side middles.
@@ -2383,6 +2386,11 @@ public sealed partial class ModularView : UserControl
         public int ToCvInput = -1;   // which CV input port on a regular target node this edge lands on
         public int ModInputField = -1; // modulator→modulator input edge: the To.ModId field to clear on remove (10/11)
         public string Tip = "";
+        public GlobalEdge? Global;
+        public ulong? MidiSerial;
+        public long MidiActiveUntil;
+        public float? Activity; // null until this endpoint has an authoritative signal measurement
+        public int FromPort = -1, ToPort = -1;
         public bool IsCv => FromKind == PortKind.Cv;
         public GEdge(GNode from, PortKind fromKind, GNode to, PortKind toKind)
         { From = from; FromKind = fromKind; To = to; ToKind = toKind; Tip = $"{from.Title} → {to.Title}"; }
@@ -2425,8 +2433,8 @@ public sealed partial class ModularView : UserControl
         // Bezier control points for an edge in screen space.
         private (Point a, Point c1, Point c2, Point b) Curve(GEdge e)
         {
-            var a = ToScreen(e.From.Anchor(e.FromKind, output: true));
-            var b = ToScreen(e.ToMathInput >= 0 ? e.To.MathInAnchor(e.ToMathInput == 1)
+            var a = ToScreen(e.FromPort >= 0 ? e.From.IndexedAnchor(e.FromPort, true) : e.From.Anchor(e.FromKind, output: true));
+            var b = ToScreen(e.ToPort >= 0 ? e.To.IndexedAnchor(e.ToPort, false) : e.ToMathInput >= 0 ? e.To.MathInAnchor(e.ToMathInput == 1)
                                                  : e.To.Anchor(e.ToKind, output: false, e.ToCvInput < 0 ? 0 : e.ToCvInput));
             double dx = Math.Max(30, Math.Abs(b.X - a.X) * 0.5);
             return (a, new Point(a.X + dx, a.Y), new Point(b.X - dx, b.Y), b);
@@ -2446,6 +2454,7 @@ public sealed partial class ModularView : UserControl
             GEdge? best = null; double bestD = 14.0;   // px — generous band so the dashed cable is easy to grab
             foreach (var e in _v._edgeList)
             {
+                if (!_v.GlobalEdgeVisible(e)) continue;
                 var (a, c1, c2, b) = Curve(e);
                 Point prev = a;
                 for (int i = 1; i <= 40; i++)
@@ -2481,7 +2490,11 @@ public sealed partial class ModularView : UserControl
             var edge = Pick(e.GetPosition(this), out _);
             if (edge == null) return;   // bubble to viewport → pan
             _v.Focus(); _v.SelectEdge(edge); e.Handled = true;
-            if (edge.IsCv) _v.EditCvEdge(edge);   // CV edges open their depth/mode popover
+            if (edge.Global?.Kind == GlobalRouteKind.Cv) _v.ShowGlobalCvEditor(edge);
+            else if (edge.IsCv) _v.EditCvEdge(edge);   // CV edges open their depth/mode popover
+            else if (edge.Global?.Kind == GlobalRouteKind.Sidechain) _v.ShowGlobalSidechainEditor(edge);
+            else if (edge.Global?.Kind == GlobalRouteKind.Midi) _v.ShowGlobalMidiEditor(edge);
+            else if (edge.Global?.Kind is GlobalRouteKind.Main or GlobalRouteKind.Send) _v.ShowGlobalMainEditor(edge);
         }
 
         public override void Render(DrawingContext ctx)
@@ -2494,6 +2507,7 @@ public sealed partial class ModularView : UserControl
 
             foreach (var e in _v._edgeList)
             {
+                if (!_v.GlobalEdgeVisible(e)) continue;
                 var (a, c1, c2, b) = Curve(e);
                 bool audio = e.FromKind == PortKind.Audio;
                 bool cv = e.FromKind == PortKind.Cv;
@@ -2503,7 +2517,9 @@ public sealed partial class ModularView : UserControl
                 if (hot) stroke = cv ? BrassBright : Text1;   // lighter when hover/selected
                 double width = ((cv ? 1.5 : audio ? 3 : 2) + (hot ? 1 : 0)) * sc;
                 double opacity = 1.0;
-                if (audio && _v.Pulse > 0) opacity = 0.6 + 0.4 * (0.5 + 0.5 * Math.Sin(_v.Pulse * Math.PI * 2));
+                if (e.Global is null && audio && _v.Pulse > 0) opacity = 0.6 + 0.4 * (0.5 + 0.5 * Math.Sin(_v.Pulse * Math.PI * 2));
+                if (e.Global is not null && e.Activity is { } activity && !hot)
+                    opacity = 0.35 + 0.65 * Math.Clamp((20 * Math.Log10(Math.Max(1e-5, activity)) + 60) / 60, 0, 1);
                 var pen = new Pen(stroke, width) { LineCap = PenLineCap.Round };
                 if (cv) pen.DashStyle = new DashStyle(new double[] { 4, 4 }, -_v.CvPhase * 24);   // dash-flow
                 var geo = new StreamGeometry();
@@ -2516,7 +2532,8 @@ public sealed partial class ModularView : UserControl
             {
                 var a = ToScreen(_v._connectStartWorld);
                 var b = _v._connectCursor;
-                var pen = new Pen(BrassBright, 1.5) { LineCap = PenLineCap.Round, DashStyle = new DashStyle(new double[] { 4, 4 }, -_v.CvPhase * 24) };
+                var dragInk = _v._globalConnectPort is { } globalPort ? PortColor(globalPort.Signal) : BrassBright;
+                var pen = new Pen(dragInk, 1.5) { LineCap = PenLineCap.Round, DashStyle = new DashStyle(new double[] { 4, 4 }, -_v.CvPhase * 24) };
                 var geo = new StreamGeometry();
                 using (var g = geo.Open())
                 {
@@ -2526,7 +2543,7 @@ public sealed partial class ModularView : UserControl
                     g.EndFigure(false);
                 }
                 ctx.DrawGeometry(null, pen, geo);
-                ctx.DrawEllipse(null, new Pen(BrassBright, 1.5), b, 7, 7);
+                ctx.DrawEllipse(null, new Pen(dragInk, 1.5), b, 7, 7);
             }
         }
 

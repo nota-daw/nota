@@ -179,12 +179,13 @@ public sealed partial class ArrangementView
             // Bar numbers in mono 7. The almanac labels every 4 bars at its base scale
             // (16px a bar); zoomed in far enough that a single bar has room, every bar is named.
             double barLength = _o.TempoAxis ? _o.TempoBarLength : _o._beatsPerBar;
-            int firstBar = (int)Math.Floor(_o.XToBeat(0) / barLength);
-            double barPx = _o.BeatToX((firstBar + 1) * barLength) - _o.BeatToX(firstBar * barLength);
+            double BarBeat(int bar) => _o._meterGrid?.BeatAtBar(bar) ?? bar * barLength;
+            int firstBar = _o._meterGrid?.BarAtBeat(_o.XToBeat(0)) ?? (int)Math.Floor(_o.XToBeat(0) / barLength);
+            double barPx = _o.BeatToX(BarBeat(firstBar + 1)) - _o.BeatToX(BarBeat(firstBar));
             int labelEvery = barPx >= 40 ? 1 : 4;
             for (int bar = firstBar; ; bar++)
             {
-                double beat = bar * barLength;
+                double beat = BarBeat(bar);
                 double x = _o.BeatToX(beat);
                 if (x > w) break;
                 if (x < 0) continue;
@@ -202,7 +203,8 @@ public sealed partial class ArrangementView
         // Ticks at whole time steps wide enough for their label, read m:ss[.f] like the transport.
         private void RenderTime(DrawingContext ctx, double w, double h, double bpm)
         {
-            double pxPerSec = _o._pixelsPerBeat * (_o.TempoAxis ? 2 : bpm / 60.0);
+            double pxPerSec = _o._mappingHandle != 0 ? _o._mappingScale
+                : _o._pixelsPerBeat * (_o.TempoAxis ? 2 : bpm / 60.0);
             if (_charW <= 0 || _charWKey != (NotaTextSize.Step, NotaFonts.FaceStamp))   // re-measure when Text size or the face changes
             {
                 _charWKey = (NotaTextSize.Step, NotaFonts.FaceStamp);
@@ -425,10 +427,16 @@ public sealed partial class ArrangementView
 
         protected override void OnPointerExited(PointerEventArgs e) { _auto.ClearHover(); SetSeamHover(false); base.OnPointerExited(e); }
 
-        // Like the track lanes, a lost capture never cancels an edit: on macOS it fires before
-        // the button-up that commits it. Esc and a lost window focus cancel through CancelGesture.
+        // Ordinary automation keeps its existing capture behavior. On macOS capture
+        // loss can precede button-up, so let release finish this mapping first.
         protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
         {
+            ulong handle = _o._mappingHandle;
+            if (handle != 0)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (_o._mappingHandle == handle) _auto.CancelTimeMapping();
+                });
             _o.EndFooterResize();
             base.OnPointerCaptureLost(e);
         }
@@ -469,6 +477,7 @@ public sealed partial class ArrangementView
             {
                 _auto.DrawAutomation(ctx, w);
                 if (MasterShowsTempo) DrawTempoScale(ctx, w);
+                _o.DrawTimeMappingGuide(ctx, w, h, label: true);
             }
             else
             {

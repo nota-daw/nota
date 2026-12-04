@@ -22,6 +22,7 @@ Builds keep the order given on the command line (else CSV order). Stdlib only.
 import csv
 import math
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -33,7 +34,11 @@ SERIES = ["#2a78d6", "#eb6834", "#1baf7a"]
 SURFACE, INK, INK2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
 
-SCEN_NAME = {"audio": "audio", "inst": "synth", "keyed": "sidechained"}
+SCEN_NAME = {
+    "audio": "audio", "inst": "synth", "consort": "Consort", "pentad": "Pentad",
+    "keyed": "sidechained", "rack": "effect rack",
+    "ceiling": "true-peak limiter", "eq": "EQ-8", "dyneq": "Dynamic EQ-8",
+}
 
 
 def group_name(scenario, tracks, block="512", mode=""):
@@ -80,7 +85,7 @@ def fmt(v):
 
 def bar_chart(path, title, subtitle, unit, groups, labels, names):
     """groups: [(group label, {label: value})]."""
-    W, H = 960, 440
+    W, H = max(960, 88 + len(groups) * 200), 440
     left, right, top, bottom = 64, 24, 96, 56
     pw, ph = W - left - right, H - top - bottom
     peak = max((v for _, vals in groups for v in vals.values() if v is not None), default=1) * 1.08
@@ -137,6 +142,10 @@ def to_png(svg, w=960, h=440, scale=2):
                                shutil.which("google-chrome") or "", shutil.which("chromium") or "")
                    if c and os.path.exists(c)), None)
     if chrome:
+        with open(svg) as source:
+            size = re.search(r'width="(\d+)" height="(\d+)"', source.readline())
+        if size:
+            w, h = map(int, size.groups())
         subprocess.run([chrome, "--headless", "--disable-gpu", f"--window-size={w},{h}",
                         f"--force-device-scale-factor={scale}", f"--screenshot={png}", "file://" + os.path.abspath(svg)],
                        capture_output=True)
@@ -161,8 +170,8 @@ def main():
         return groups
 
     playing = series("idle", "cpu_pct") + series("rt", "cpu_pct")
-    bounce_t = series("offline", "wall_ms_per_s")
-    bounce_c = series("offline", "cpu_ms_per_s")
+    bounce_t = series("offline", "wall_ms_per_s") + series("offline", "wall_ms_per_s", small=True)
+    bounce_c = series("offline", "cpu_ms_per_s") + series("offline", "cpu_ms_per_s", small=True)
     export_t = series("export", "wall_ms_per_s")
     export_c = series("export", "cpu_ms_per_s")
     small_late = series("rt", "late_pct", small=True)
@@ -172,7 +181,7 @@ def main():
          "Process CPU, median of runs. Playing = blocks paced like a 512-sample buffer at 48 kHz. Lower is better.",
          "% of one core", playing),
         ("bounce-time.svg", "Offline render (bounce) time",
-         "Wall-clock time per second of audio, 512-frame blocks back-to-back. Lower is faster.",
+         "Wall-clock time per second of audio rendered back-to-back. Lower is faster.",
          "ms per second of audio", bounce_t),
         ("bounce-cpu.svg", "CPU work during an offline render",
          "CPU time summed over all threads, per second of audio. Lower uses less energy.",
@@ -196,6 +205,7 @@ def main():
              "Process CPU while playing in real time. Lower is better.",
              "% of one core", small_cpu),
         ]
+    charts = [chart for chart in charts if chart[4]]
     for fname, title, sub, unit, groups in charts:
         p = os.path.join(out, fname)
         bar_chart(p, title, sub, unit, groups, labels, names)

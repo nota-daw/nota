@@ -45,12 +45,14 @@ internal enum GlyphKind
     Menu,                          // the transport bar's Menu key: the whole app menu on Windows / Linux (#518)
     More,                          // the transport bar's overflow key: what the bar had no room for (#520)
     Assistant,                     // the Assistant panel's key: a speech bubble with a question mark (specs/098)
+    MeterTrack,
 }
 
 internal sealed class Glyph : Control
 {
-    /// <summary>The six filter types drawn as their response in a 22 × 12 box (EQ-8 and
-    /// Dynamic EQ-8 band row): high-pass, low shelf, bell, notch, high shelf, low-pass.</summary>
+    /// <summary>The ten filter types drawn as their response in a 22 × 12 box (EQ-8 and
+    /// Dynamic EQ-8 band row): low cut, low shelf, bell, notch, high shelf, high cut,
+    /// band pass, tilt shelf, flat tilt, all pass.</summary>
     internal static readonly Geometry[] FilterShapes =
     {
         Geometry.Parse("M1,11 C4,4 6,3 10,3 L21,3"),
@@ -59,6 +61,10 @@ internal sealed class Glyph : Control
         Geometry.Parse("M1,3 L7,3 C9,3 10,11 11,11 C12,11 13,3 15,3 L21,3"),
         Geometry.Parse("M1,9 L7,9 C11,9 13,3 17,3 L21,3"),
         Geometry.Parse("M1,3 L12,3 C16,3 18,4 21,11"),
+        Geometry.Parse("M1,11 L5,11 C8,11 9,3 11,3 C13,3 14,11 17,11 L21,11"),
+        Geometry.Parse("M1,10 L5,10 C9,10 13,2 17,2 L21,2"),
+        Geometry.Parse("M1,10 L21,2 M11,4.5 L11,7.5"),
+        Geometry.Parse("M1,6 L5,6 C7,6 8,2 10,2 C11.5,2 10.5,10 12,10 C14,10 15,6 17,6 L21,6"),
     };
 
     public static readonly StyledProperty<IBrush?> ForegroundProperty =
@@ -504,6 +510,7 @@ internal sealed class Glyph : Control
         [GlyphKind.Action] = ("M5 7 L10 12 L5 17 M12 17 H19", null),
         // Three rules, the last short (a track).
         [GlyphKind.Track] = ("M4 7 H20 M4 12 H20 M4 17 H13", null),
+        [GlyphKind.MeterTrack] = ("M4 6 H20 M4 18 H20 M7 6 V18 M12 6 V14 M16 6 V14", null),
         // A box with a knob (a device).
         [GlyphKind.Device] = ("M4 5 H20 V19 H4 ZM9 12 A3 3 0 1 0 15 12 A3 3 0 1 0 9 12", null),
         // A bookmark (a preset).

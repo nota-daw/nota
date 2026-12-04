@@ -40,7 +40,7 @@ public static class RackKeyParams
     // Built-in audio effects by device kind.
     private static readonly Dictionary<int, string[]> AudioEffects = new()
     {
-        [0] = ["1 Freq", "1 Gain", "Output"],              // Nota EQ-8
+        [0] = ["3 Freq", "3 Gain", "Output"],              // Nota EQ-8
         [1] = ["Thresh", "Ratio", "Makeup"],               // Nota Compressor
         [2] = ["Size", "Decay", "Dry/Wet"],                // Nota Reverb
         [3] = ["Time L", "Feedback", "Dry/Wet"],           // Nota Delay
@@ -52,7 +52,7 @@ public static class RackKeyParams
         [10] = ["Amount", "Speed", "Mix"],                 // Nota Auto Shift
         [11] = ["Interval", "Gate", "Mix"],                // Nota Beat Repeat
         [12] = ["Bits", "Rate", "Dry/Wet"],                // Nota Crush
-        [13] = ["1 Freq", "1 Thr", "1 Gain"],              // Nota Dynamic EQ-8
+        [13] = ["2 Freq", "2 Gain", "2 Thr"],              // Nota Dynamic EQ-8
         [14] = ["Ceiling", "Gain", "Release"],             // Nota Ceiling
         [15] = ["Feedback", "InputGain", "Speed"],         // Nota Strata
         [16] = ["Low", "Mid", "High"],                     // Nota EQ-3

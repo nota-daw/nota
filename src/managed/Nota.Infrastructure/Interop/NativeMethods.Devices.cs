@@ -173,6 +173,10 @@ internal static partial class NativeMethods
     internal static partial float DeviceParamDefault(IntPtr engine, int trackId, int deviceIndex, int paramIndex);
     [LibraryImport(Lib, EntryPoint = "nota_builtin_device_param_default")]
     internal static partial float BuiltinDeviceParamDefault(IntPtr engine, int kind, int paramIndex);
+    [LibraryImport(Lib, EntryPoint = "nota_device_param_flags")]
+    internal static partial uint DeviceParamFlags(IntPtr engine, int trackId, int deviceIndex, int paramIndex);
+    [LibraryImport(Lib, EntryPoint = "nota_builtin_device_param_flags")]
+    internal static partial uint BuiltinDeviceParamFlags(IntPtr engine, int kind, int paramIndex);
     [LibraryImport(Lib, EntryPoint = "nota_instrument_param_default")]
     internal static partial float InstrumentParamDefault(IntPtr engine, int trackId, int paramIndex);
     [LibraryImport(Lib, EntryPoint = "nota_midi_effect_param_default")]
@@ -363,6 +367,10 @@ internal static partial class NativeMethods
     internal static partial int PluginGetState(IntPtr engine, int trackId, int deviceIndex,
                                                [Out] byte[]? outBuffer, int capacity);
 
+    [LibraryImport(Lib, EntryPoint = "nota_plugin_get_state_without_previews")]
+    internal static partial int PluginGetStateWithoutPreviews(IntPtr engine, int trackId, int deviceIndex,
+                                                              [Out] byte[]? outBuffer, int capacity);
+
     [LibraryImport(Lib, EntryPoint = "nota_plugin_set_state")]
     internal static partial NotaResult PluginSetState(IntPtr engine, int trackId, int deviceIndex,
                                                       [In] byte[] data, int size);
@@ -383,6 +391,15 @@ internal static partial class NativeMethods
 
     [LibraryImport(Lib, EntryPoint = "nota_track_device_bypassed")]
     internal static partial int DeviceBypassed(IntPtr engine, int trackId, int deviceIndex);
+
+    [LibraryImport(Lib, EntryPoint = "nota_plugin_set_sleep_mode")]
+    internal static partial NotaResult PluginSetSleepMode(IntPtr engine, int trackId, int deviceIndex, int mode);
+
+    [LibraryImport(Lib, EntryPoint = "nota_plugin_sleep_mode")]
+    internal static partial int PluginSleepMode(IntPtr engine, int trackId, int deviceIndex);
+
+    [LibraryImport(Lib, EntryPoint = "nota_engine_plugin_editor_sleep_selftest")]
+    internal static partial int PluginEditorSleepSelfTest(int catalogIndex);
 
     [LibraryImport(Lib, EntryPoint = "nota_track_set_device_folded")]
     internal static partial void SetDeviceFolded(IntPtr engine, int trackId, int deviceIndex, int folded);

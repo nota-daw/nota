@@ -42,9 +42,11 @@ public static class MidiToolUtil
             double start = Math.Max(0, n.StartBeat);
             if (start >= lengthBeats - 1e-9) continue;
             double len = Math.Min(Math.Max(MinLength, n.LengthBeats), lengthBeats - start);
-            var m = Note(n.Pitch, start, len, n.Velocity);
-            m.ExprId = n.ExprId;                   // a moved / trimmed note keeps its recorded MPE
-            m.ArticulationId = n.ArticulationId;   // … and its articulation (specs/085)
+            var m = n;
+            m.Pitch = Math.Clamp(n.Pitch, 0, 127);
+            m.StartBeat = start;
+            m.LengthBeats = Math.Max(MinLength, len);
+            m.Velocity = (float)Math.Clamp(n.Velocity, 0.01, 1.0);
             outp.Add(m);
         }
         return Sorted(outp);

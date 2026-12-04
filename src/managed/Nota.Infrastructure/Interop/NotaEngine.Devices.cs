@@ -201,6 +201,10 @@ public sealed partial class NotaEngine
 
     public float BuiltinDeviceParamDefault(int kind, int paramIndex)
     { ThrowIfDisposed(); return NativeMethods.BuiltinDeviceParamDefault(_handle, kind, paramIndex); }
+    public DeviceParamFlags DeviceParamFlags(int trackId, int deviceIndex, int paramIndex)
+    { ThrowIfDisposed(); return (DeviceParamFlags)NativeMethods.DeviceParamFlags(_handle, trackId, deviceIndex, paramIndex); }
+    public DeviceParamFlags BuiltinDeviceParamFlags(int kind, int paramIndex)
+    { ThrowIfDisposed(); return (DeviceParamFlags)NativeMethods.BuiltinDeviceParamFlags(_handle, kind, paramIndex); }
     public float InstrumentParamDefault(int trackId, int paramIndex)
     { ThrowIfDisposed(); return NativeMethods.InstrumentParamDefault(_handle, trackId, paramIndex); }
     public float MidiEffectParamDefault(int trackId, int index, int paramIndex)
@@ -460,12 +464,18 @@ public sealed partial class NotaEngine
 
     /// <summary>Reads a hosted plugin's opaque state blob (for project save). Empty for built-ins.</summary>
     public byte[] GetPluginState(int trackId, int deviceIndex)
+        => GetPluginState(trackId, deviceIndex, includeEditorPreviews: true);
+
+    public byte[] GetPluginState(int trackId, int deviceIndex, bool includeEditorPreviews)
     {
         ThrowIfDisposed();
-        int size = NativeMethods.PluginGetState(_handle, trackId, deviceIndex, null, 0);
+        int Read(byte[]? buffer, int capacity) => includeEditorPreviews
+            ? NativeMethods.PluginGetState(_handle, trackId, deviceIndex, buffer, capacity)
+            : NativeMethods.PluginGetStateWithoutPreviews(_handle, trackId, deviceIndex, buffer, capacity);
+        int size = Read(null, 0);
         if (size <= 0) return Array.Empty<byte>();
         var buf = new byte[size];
-        NativeMethods.PluginGetState(_handle, trackId, deviceIndex, buf, size);
+        Read(buf, size);
         return buf;
     }
 
@@ -517,6 +527,20 @@ public sealed partial class NotaEngine
         return NativeMethods.DeviceBypassed(_handle, trackId, deviceIndex) != 0;
     }
 
+    /// <summary>Configures auto-sleep policy for an instrument (-1) or insert device (>= 0).</summary>
+    public void SetPluginSleepMode(int trackId, int deviceIndex, PluginSleepMode mode)
+    {
+        ThrowIfDisposed();
+        Check(NativeMethods.PluginSetSleepMode(_handle, trackId, deviceIndex, (int)mode));
+    }
+
+    /// <summary>Returns the current auto-sleep policy for an instrument (-1) or insert device (>= 0).</summary>
+    public PluginSleepMode GetPluginSleepMode(int trackId, int deviceIndex)
+    {
+        ThrowIfDisposed();
+        return (PluginSleepMode)NativeMethods.PluginSleepMode(_handle, trackId, deviceIndex);
+    }
+
     /// <summary>Folds (or unfolds) the device at deviceIndex in the Devices panel (specs/022);
     /// -1 = the instrument. A view flag, saved with the project.</summary>
     public void SetDeviceFolded(int trackId, int deviceIndex, bool folded)
@@ -541,6 +565,9 @@ public sealed partial class NotaEngine
 
     /// <summary>Deterministic self-test of the delay-compensation line. True if correct.</summary>
     public static bool PdcSelfTest() => NativeMethods.PdcSelfTest() != 0;
+
+    /// <summary>Verifies open plugin editors keep VST3/AU processing active without mutating SleepMode (0 = pass).</summary>
+    public static int PluginEditorSleepSelfTest(int catalogIndex) => NativeMethods.PluginEditorSleepSelfTest(catalogIndex);
 
     /// <summary>Instrument identity: 0=Synth, 1=Sampler, -1=plugin/unknown, -2=no instrument.</summary>
     public int TrackInstrumentKind(int trackId) { ThrowIfDisposed(); return NativeMethods.TrackInstrumentKind(_handle, trackId); }

@@ -48,8 +48,10 @@ public partial class App : Avalonia.Application
         services.AddSingleton<ILogSink, LogSink>();
         services.AddSingleton<ISettingsService, SettingsService>();
         services.AddSingleton<IPluginCatalog, PluginCatalog>();
+        services.AddSingleton<PluginAvailability>();
         services.AddSingleton<IPluginStore, PluginStore>();
         services.AddSingleton<ISampleStore, SampleStore>();
+        services.AddSingleton<IThemeRegistry, ThemeRegistry>();
         services.AddSingleton<ISampleAnalyzer, SampleAnalyzer>();
         services.AddSingleton<ISampleIndex, SampleLibraryIndex>();
         services.AddSingleton<IModelStore>(_ => new ModelStore());
@@ -69,6 +71,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IBrowserLibrary, BrowserLibraryService>();
         services.AddSingleton<IAudioDeviceService, AudioDeviceService>();
         services.AddSingleton<IMidiDeviceService, MidiDeviceService>();
+        services.AddSingleton<Nota.Application.Midi.MidiRouteResolver>();   // specs/115
         services.AddSingleton<GamepadService>();
         services.AddSingleton<IGamepadService>(sp => sp.GetRequiredService<GamepadService>());
         services.AddSingleton<IAudioExporter, AudioExporter>();
@@ -105,6 +108,14 @@ public partial class App : Avalonia.Application
         // Log crashes so a later bug report carries the stack trace.
         var log = Services.GetRequiredService<ILogSink>();
         log.Info($"App started · v{AppInfo.Version}");
+        // Graphics (spec 121): what this run draws with, and — after a start that never drew a
+        // frame — the stored choice put back to Automatic, so the next start is a normal one.
+        if (GraphicsStartup.Current is { } graphics)
+        {
+            graphics.Log(log);
+            var gfxSettings = Services.GetRequiredService<ISettingsService>();
+            graphics.ApplyReset(gfxSettings.Current, gfxSettings.Save);
+        }
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             log.Error("Unhandled exception", e.ExceptionObject as Exception);
         // A control moved between windows (the popped-out Detail window, the Mixer window) can
@@ -220,6 +231,8 @@ public partial class App : Avalonia.Application
             desktop.Exit += (_, _) => AppUpdates.Shared.CancelAll();
             // A Settings → Downloads install still running when the app quits is abandoned.
             desktop.Exit += (_, _) => DownloadJobs.Shared.CancelAll();
+            // A GitHub connect / disconnect still saving to the password store finishes before the app goes.
+            desktop.Exit += (_, _) => GitHubThemeRegistry.FlushSecretWork(TimeSpan.FromSeconds(5));
             // A language change asked for a restart (Preferences → Appearance): start again once gone.
             desktop.Exit += (_, _) => AppRestart.RunPending();
 
@@ -227,6 +240,9 @@ public partial class App : Avalonia.Application
             // background dispatcher tick so the splash actually paints before the audio
             // backend loads (a synchronous VM resolve here would freeze the launch).
             var splash = new SplashWindow();
+            // The splash's first drawn frame proves the graphics method works: the failed-start
+            // marker goes (spec 121, research R8).
+            splash.Opened += (_, _) => splash.RequestAnimationFrame(_ => GraphicsStartup.FirstFrameDrawn());
             splash.Show();
             var startedAt = DateTime.UtcNow;
 

@@ -10,6 +10,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -19,6 +20,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Nota.App;
 
@@ -97,10 +99,11 @@ public sealed partial class ArrangementView
     private double StoredRowHeight(int trackId)
         => _trackHeights.TryGetValue(trackId, out var h) ? h : DefaultHeightFor(trackId);
 
-    private void StoreRowHeight(int trackId, double h)
+    private void StoreRowHeight(int trackId, double h, bool exact = false)
     {
         h = ClampRowHeight(h);
-        if (Math.Abs(h - DefaultHeightFor(trackId)) < 0.5) _trackHeights.Remove(trackId);
+        double difference = Math.Abs(h - DefaultHeightFor(trackId));
+        if (difference == 0 || (!exact && difference < 0.5)) _trackHeights.Remove(trackId);
         else _trackHeights[trackId] = h;
     }
 
@@ -118,10 +121,12 @@ public sealed partial class ArrangementView
     /// <summary>Drop heights of tracks and returns that no longer exist (deleted, or undone away).</summary>
     private void PruneTrackHeights()
     {
-        if (_engine is null || _trackHeights.Count == 0) return;
+        if (_engine is null || (_trackHeights.Count == 0 && _trackZoomHeights.Count == 0)) return;
         var alive = new HashSet<int>(AllTrackRowIds().Concat(_returns.Select(r => r.Id)));
         foreach (var id in _trackHeights.Keys.Where(id => !alive.Contains(id)).ToList())
             _trackHeights.Remove(id);
+        foreach (var id in _trackZoomHeights.Keys.Where(id => !alive.Contains(id)).ToList())
+            _trackZoomHeights.Remove(id);
     }
 
     // ---- row resize (drag a row's bottom edge) -------------------------------
@@ -159,6 +164,11 @@ public sealed partial class ArrangementView
     {
         int row = _tracks.FindIndex(t => t.Id == trackId);
         if (row < 0) return;
+        if (_trackZoomTimer is not null)
+        {
+            StopTrackZoom();
+            RelayoutRows();
+        }
         _rowResizing = true;
         _rowResizeChanged = false;
         _rowResizeTargets = RowResizeTargets(trackId, (mods & KeyModifiers.Alt) != 0);
@@ -208,18 +218,124 @@ public sealed partial class ArrangementView
 
     internal void SetTrackHeights(IEnumerable<int> ids, double h)
     {
+        StopTrackZoom();
         foreach (var id in ids) StoreRowHeight(id, h);
         RelayoutRows();
     }
 
     internal void SetAllTrackHeights(double h) => SetTrackHeights(AllTrackRowIds(), h);
 
+    private (int TrackId, double Fraction, double PointerY)? _trackZoomAnchor;
+    private double? _trackZoomOffset;
+    private readonly Dictionary<int, (double Start, double Target)> _trackZoomHeights = new();
+    private DispatcherTimer? _trackZoomTimer;
+    private long _trackZoomStarted;
+    private const double TrackZoomDurationMs = 120;
+
+    private void OnTrackZoomWheel(object? sender, PointerWheelEventArgs e)
+    {
+        var mods = e.KeyModifiers;
+        if (!IsPrimaryDown(mods) || (mods & (KeyModifiers.Alt | KeyModifiers.Shift)) != KeyModifiers.Alt
+            || !WheelInput.IsVertical(e)) return;
+
+        e.Handled = true;
+        if (_tracks.Count == 0 || _rowResizing) return;
+        double viewportY = e.GetPosition(_scroller).Y;
+        double laneY = e.GetPosition(_lanes).Y;
+        int row = RowAtY(laneY);
+        bool overTrackHeader = row >= 0 && viewportY >= 0 && viewportY < _scroller.Viewport.Height
+            && laneY < RowTop(row) + ClipAreaHeightAt(row)
+            && e.Source is Visual source && (source == _headers || _headers.IsVisualAncestorOf(source));
+        var ids = overTrackHeader ? new[] { _tracks[row].Id } : AllTrackRowIds().ToArray();
+
+        // Outside the track area use the nearest visible edge. Blank space below the tracks
+        // uses the bottom of the last row so growing it does not jump the viewport.
+        double viewportAnchor = Math.Clamp(viewportY, 0, _scroller.Viewport.Height);
+        double anchorY = Math.Clamp(laneY + viewportAnchor - viewportY, 0, Math.BitDecrement(RowsHeight));
+        int anchorRow = RowAtY(anchorY);
+        ZoomTrackHeights(ids, anchorRow, anchorY, viewportY + anchorY - laneY, WheelInput.ZoomFactor(e.Delta.Y, 1.25));
+    }
+
+    private void ZoomTrackHeights(IEnumerable<int> ids, int row, double laneY, double pointerY, double scale)
+    {
+        bool changed = false;
+        foreach (int id in ids)
+        {
+            double initialHeight = StoredRowHeight(id);
+            double previousTarget = _trackZoomHeights.TryGetValue(id, out var animation) ? animation.Target : initialHeight;
+            double height = ClampRowHeight(previousTarget * scale);
+            if (height == previousTarget) continue;
+            _trackZoomHeights[id] = (initialHeight, height);
+            changed = true;
+        }
+        if (!changed) return;
+        // Each wheel update retargets from what is visible now, while the wheel steps accumulate
+        // against the previous destination. This avoids jumps and lost steps on fast scrolling.
+        foreach (int id in _trackZoomHeights.Keys.ToArray())
+            _trackZoomHeights[id] = (StoredRowHeight(id), _trackZoomHeights[id].Target);
+        _trackZoomStarted = Stopwatch.GetTimestamp();
+        double fraction = (laneY - RowTop(row)) / (RowTop(row + 1) - RowTop(row));
+        _trackZoomAnchor = (_tracks[row].Id, fraction, pointerY);
+        _trackZoomTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render,
+            (_, _) => AnimateTrackZoom());
+    }
+
+    private void AnimateTrackZoom()
+    {
+        double progress = Math.Min(1, Stopwatch.GetElapsedTime(_trackZoomStarted).TotalMilliseconds / TrackZoomDurationMs);
+        double rest = 1 - progress;
+        double weight = 1 - rest * rest * rest;
+        foreach (var (id, size) in _trackZoomHeights)
+            StoreRowHeight(id, size.Start + (size.Target - size.Start) * weight, exact: true);
+
+        if (progress < 1)
+        {
+            RelayoutRowsLive();
+            ApplyTrackZoomAnchor();
+            return;
+        }
+
+        // Finish with a full layout so headers that crossed a layout tier catch up.
+        RelayoutRows();
+        ApplyTrackZoomAnchor();
+        StopTrackZoom(clearOffset: false);
+    }
+
+    private void StopTrackZoom(bool clearOffset = true)
+    {
+        _trackZoomTimer?.Stop();
+        _trackZoomTimer = null;
+        _trackZoomHeights.Clear();
+        _trackZoomAnchor = null;
+        if (clearOffset) _trackZoomOffset = null;
+    }
+
+    private void ApplyTrackZoomAnchor()
+    {
+        if (_trackZoomAnchor is not { } anchor) return;
+        int row = _tracks.FindIndex(track => track.Id == anchor.TrackId);
+        if (row < 0) return;
+        double localY = anchor.Fraction * (RowTop(row + 1) - RowTop(row));
+        _trackZoomOffset = RowTop(row) + localY - anchor.PointerY;
+        // ScrollViewer clamps against its arranged extent, which updates after row layout.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_trackZoomOffset is not { } y) return;
+            _trackZoomOffset = null;
+            _scroller.Offset = new Vector(_scroller.Offset.X, Math.Max(0, y));
+        }, DispatcherPriority.Background);
+    }
+
     // One relayout per frame however fast pointer moves arrive.
     private void ScheduleLiveRelayout()
     {
         if (_relayoutPending) return;
         _relayoutPending = true;
-        Dispatcher.UIThread.Post(() => { _relayoutPending = false; RelayoutRowsLive(); }, DispatcherPriority.Render);
+        Dispatcher.UIThread.Post(() =>
+        {
+            _relayoutPending = false;
+            RelayoutRowsLive();
+        }, DispatcherPriority.Render);
     }
 
     // Re-measure rows and move the existing header cards instead of rebuilding them all —
@@ -665,8 +781,13 @@ public sealed partial class ArrangementView
             if (Math.Abs(_userHeaderW - DefaultHeaderW) >= 0.5) dto.HeaderWidth = _userHeaderW;
             if (_engine is not null)
                 for (int i = 0; i < _engine.TrackCount; i++)
-                    if (_engine.TryGetTrackInfo(i, out var ti) && _trackHeights.TryGetValue(ti.Id, out var h))
-                        dto.TrackHeights.Add(new TrackHeightDto { Index = i, Height = h });
+                    if (_engine.TryGetTrackInfo(i, out var ti))
+                    {
+                        if (_trackZoomHeights.TryGetValue(ti.Id, out var zoom))
+                            dto.TrackHeights.Add(new TrackHeightDto { Index = i, Height = zoom.Target });
+                        else if (_trackHeights.TryGetValue(ti.Id, out var h))
+                            dto.TrackHeights.Add(new TrackHeightDto { Index = i, Height = h });
+                    }
             if (Math.Abs(_masterHeight - DefaultFooterRowHeight) >= 0.5) dto.MasterHeight = _masterHeight;
             if (_engine is not null && _fold.Folded.Count > 0)
             {
@@ -719,6 +840,7 @@ public sealed partial class ArrangementView
     /// <summary>Back to the default layout (New project, or before a load).</summary>
     public void ResetTrackView()
     {
+        StopTrackZoom();
         _trackHeights.Clear();
         _fold.Clear();
         _masterHeight = DefaultFooterRowHeight;

@@ -796,13 +796,16 @@ internal sealed partial class RackCardView
             case Nota.Presentation.BrowserItemKind.BuiltinInstrument:
                 // Racks nest one level, and only in an Instrument Rack chain (specs/041).
                 if (item.BuiltinKind is 3 or 4) { _ctx.Status(Loc.T("device.rack.drum.a_rack_cant_go_on")); return; }
+                if (item.BuiltinKind == Nota.Application.ExternalMidiDestination.Kind) { _ctx.Status(Loc.T("device.rack.external_midi_cant_go")); return; }   // specs/115
                 if (existing >= 0) a.RemoveChain(existing);
                 added = a.AddChain(item.BuiltinKind);
                 if (added >= 0) a.SetChainTriggerNote(added, note);
                 break;
             case Nota.Presentation.BrowserItemKind.PluginInstrument:
+                int index = item.ResolvePluginIndex(RackPlugins);
+                if (index < 0) return;
                 if (existing >= 0) a.RemoveChain(existing);
-                added = E.RackAddPluginInstrumentChain(T, item.CatalogIndex);
+                added = E.RackAddPluginInstrumentChain(T, index);
                 if (added >= 0) E.RackSetChainTriggerNote(T, added, note);
                 break;
             default:
@@ -1064,9 +1067,9 @@ internal sealed partial class RackCardView
                 var fx = new MenuItem { Header = Loc.F("device.rack.drum.every", dname, Loc.Plural("device.rack.drum.pads", holders.Count)) };
                 for (int p = 0; p < a.ChainDeviceParamCount(c0, d0); p++)
                 {
+                    if (!DeviceView.IsSoundParam(v.E, kind, p)) continue;
                     int pp = p;
                     string name = a.ChainDeviceParamName(c0, d0, p);
-                    if (!DeviceView.IsSoundParam(name, kind)) continue;
                     var mi = new MenuItem { Header = name };
                     mi.Click += (_, _) =>
                     {
@@ -1110,8 +1113,8 @@ internal sealed partial class RackCardView
                     int kind = a.ChainDeviceBuiltinKind(c, d);
                     for (int p = 0; p < dpc; p++)
                     {
+                        if (!DeviceView.IsSoundParam(v.E, kind, p)) continue;
                         string name = a.ChainDeviceParamName(c, d, p);
-                        if (!DeviceView.IsSoundParam(name, kind)) continue;
                         dev.Items.Add(MacroPanel.Target(this, name, macro, c, d, p,
                             a.ChainDeviceParamMin(c, d, p), a.ChainDeviceParamMax(c, d, p), changed, MacroPanel.IsMapped(this, macro, c, d, p)));
                     }

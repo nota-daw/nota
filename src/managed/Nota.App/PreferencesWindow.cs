@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // Settings (nota-design/Nota Settings.html): 880×640 with a 188px sidebar grouped as
-// Devices (Audio / MIDI / Gamepads / Remote), Plug-ins (Plug-ins / Downloads: plug-ins + sample packs)
-// and General (Library / Appearance / Shortcuts), and a content pane per section under a
+// Devices, Remote control, Plug-ins, Downloads (plug-ins / sample packs / AI models / themes)
+// and General (Appearance / Library / Shortcuts / Connections …), and a content pane per section under a
 // title + subtitle header. Audio device / sample-rate / buffer are persisted natively (audio.json)
 // and applied by restarting the backend (MainWindowViewModel.ApplyAudioSettings); scan
 // folders go through the catalog. Test: a 440 Hz sine through the master (toggle; stopped
@@ -81,16 +81,21 @@ public sealed partial class PreferencesWindow : NotaWindow
         }),
         (Loc.T("preferences.plug_ins"), new[]
         {
-            new Page("Plug-ins", Loc.T("preferences.plug_ins"), Loc.T("preferences.where_nota_looks_for_vst3"), GlyphKind.Plug),
-            new Page("Downloads", Loc.T("preferences.downloads"), Loc.T("preferences.plug_ins_sample_packs_and"), GlyphKind.Downloads),
+            new Page("Plug-ins", Loc.T("preferences.plug_ins"), Loc.T("preferences.where_nota_looks_for_plugins"), GlyphKind.Plug),
+        }),
+        (Loc.T("preferences.downloads"), new[]
+        {
+            new Page("Downloads", Loc.T("preferences.downloads"), Loc.T("preferences.downloads.subtitle"), GlyphKind.Downloads),
         }),
         (Loc.T("preferences.general"), new[]
         {
             new Page("Appearance", Loc.T("preferences.appearance"), Loc.T("preferences.appearance_subtitle"), GlyphKind.Appearance),
+            new Page("Graphics", Loc.T("preferences.graphics"), Loc.T("preferences.graphics_subtitle"), GlyphKind.Options),
             new Page("Language", Loc.T("preferences.language"), Loc.T("preferences.language_subtitle"), GlyphKind.Globe),
             new Page("Editing", Loc.T("preferences.editing"), Loc.T("preferences.editing_subtitle"), GlyphKind.Edit),
             new Page("Library", Loc.T("preferences.library"), Loc.T("preferences.content_folders_and_version_history"), GlyphKind.Library),
             new Page("Shortcuts", Loc.T("preferences.shortcuts"), Loc.T("preferences.shortcuts_subtitle"), GlyphKind.Shortcuts),
+            new Page("Connections", Loc.T("preferences.connections.title"), Loc.T("preferences.connections.subtitle"), GlyphKind.Globe),
             new Page("Updates", Loc.T("preferences.updates"), Loc.T("preferences.new_versions_of_nota"), GlyphKind.Update),
         }),
     };
@@ -326,9 +331,11 @@ public sealed partial class PreferencesWindow : NotaWindow
         "MCP" => McpPane(),
         "Plug-ins" => PluginsPane(),
         "Appearance" => AppearancePane(),
+        "Graphics" => GraphicsPane(),
         "Language" => LanguagePane(),
         "Editing" => EditingPane(),
         "Library" => LibraryPane(),
+        "Connections" => ConnectionsPane(),
         "Updates" => UpdatesPane(),
         _ => ShortcutsPane(),
     };
@@ -684,14 +691,18 @@ public sealed partial class PreferencesWindow : NotaWindow
         else
         {
             var rows = new List<Control>();
+            // Enabled past the 16-input limit: listed but not opened (#1011, specs/115).
+            var overLimit = engine.MidiPorts().Where(p => p.OverLimit).Select(p => p.Uid).ToHashSet();
             foreach (var dev in devices)
             {
                 string uid = dev.Uid;
                 bool on = engine.IsMidiInputEnabled(uid);
-                var dot = Dot(on ? NotaPalette.Success : BorderStrong);   // enabled: positive status
+                bool over = on && overLimit.Contains(uid);
+                var dot = Dot(on && !over ? NotaPalette.Success : BorderStrong);   // enabled: positive status
                 var name = new TextBlock
                 {
-                    Text = dev.Name, FontSize = 11, Foreground = on ? TextPrimary : TextTertiary,
+                    Text = over ? Loc.F("preferences.midi_input_over_limit", dev.Name) : dev.Name,
+                    FontSize = 11, Foreground = on && !over ? TextPrimary : TextTertiary,
                     VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
                 };
                 var sw = new ToggleSwitch(on, large: true, shell: true) { VerticalAlignment = VerticalAlignment.Center };
@@ -854,125 +865,7 @@ public sealed partial class PreferencesWindow : NotaWindow
                 Caption(Loc.T("preferences.any_button_can_be_mapped"))));
     }
 
-    // ---- Plug-ins ---------------------------------------------------------
-
-    private Control PluginsPane()
-    {
-        var list = new StackPanel();
-        var well = new Border
-        {
-            Background = Sunken, BorderBrush = Divider, BorderThickness = new Thickness(1),
-            CornerRadius = NotaRadius.Group, Padding = new Thickness(4), MinHeight = 132, Child = list,
-        };
-        var addBtn = Btn(Loc.T("preferences.add_folder"));
-        var removeBtn = Btn(Loc.T("preferences.remove"));
-        var restoreBtn = Btn(Loc.T("preferences.restore_defaults"));
-
-        // Nota's own install folder (Downloads) and the OS-standard VST3 locations
-        // are always searched — re-added at startup, so they are tagged.
-        bool IsDefault(string? path)
-        {
-            if (string.Equals(path, _store.PluginsDir, StringComparison.Ordinal)) return true;
-            for (int i = 0, n = _catalog.DefaultScanPathCount("VST3"); i < n; i++)
-                if (string.Equals(path, _catalog.DefaultScanPath("VST3", i), StringComparison.Ordinal)) return true;
-            return false;
-        }
-
-        void RenderFolders()
-        {
-            list.Children.Clear();
-            int n = _catalog.ScanPathCount;
-            if (_selFolder >= n) _selFolder = n - 1;
-            for (int i = 0; i < n; i++)
-            {
-                int idx = i;
-                var path = _catalog.ScanPath(i) ?? "?";
-                bool sel = i == _selFolder;
-                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-                grid.Children.Add(new TextBlock
-                {
-                    Text = path, FontSize = 10, FontFamily = NotaFonts.ValuesFamily, Foreground = sel ? TextPrimary : TextSecondary,
-                    VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-                var tag = new TextBlock { Text = IsDefault(path) ? Loc.T("preferences.default") : "", FontSize = 9, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center };
-                Grid.SetColumn(tag, 1);
-                grid.Children.Add(tag);
-                var row = new Border
-                {
-                    Height = 28, Padding = new Thickness(8, 0), CornerRadius = NotaRadius.Field,
-                    Background = sel ? AccentSubtle : Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Child = grid,
-                };
-                row.PointerPressed += (_, _) => { _selFolder = idx; RenderFolders(); };
-                list.Children.Add(row);
-            }
-            removeBtn.IsEnabled = _selFolder >= 0 && _selFolder < n;
-        }
-        RenderFolders();
-
-        addBtn.Click += async (_, _) =>
-        {
-            Activate();
-            var folders = await this.PickFoldersAsync(new FolderPickerOpenOptions { Title = Loc.T("preferences.add_plugin_scan_folder"), AllowMultiple = false });
-            if (folders.Count == 0) return;
-            var path = folders[0].TryGetLocalPath();
-            if (path is null) return;
-            _catalog.AddScanPath(path);
-            _selFolder = _catalog.ScanPathCount - 1;
-            RenderFolders();
-        };
-        removeBtn.Click += (_, _) =>
-        {
-            if (_selFolder < 0 || _selFolder >= _catalog.ScanPathCount) return;
-            _catalog.RemoveScanPath(_selFolder);
-            _selFolder = Math.Max(0, _selFolder - 1);
-            RenderFolders();
-        };
-        restoreBtn.Click += (_, _) =>
-        {
-            PluginScan.RestoreDefaultScanPaths(_catalog, _store);
-            _selFolder = _catalog.ScanPathCount - 1;
-            RenderFolders();
-        };
-
-        var rescanStatus = new TextBlock { FontSize = 10, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-        var rescan = Btn(Loc.T("preferences.rescan_plugins"));
-        rescan.Click += async (_, _) =>
-        {
-            if (_main is null) { rescanStatus.Text = Loc.T("preferences.plugin_scanning_is_unavailable_in"); return; }
-            rescan.IsEnabled = false;
-            rescan.Content = Loc.T("preferences.scanning");
-            int folders = _catalog.ScanPathCount;
-            rescanStatus.Text = Loc.Plural("preferences.searching_folders", folders);
-            try
-            {
-                // An explicit Rescan also retries plugins that failed before.
-                var progress = new Progress<PluginScanProgress>(p => rescanStatus.Text = PluginScan.Describe(p));
-                int? n = await PluginScan.RescanAsync(_main, progress, retryFailed: true);
-                int failed = _catalog.FailedCount;
-                rescanStatus.Text = n is not { } c ? Loc.T("preferences.scanner_worker_not_found")
-                    : Loc.Plural("preferences.found_plugins", c) +
-                      (failed > 0 ? Loc.F("preferences.couldnt_be_loaded_see_plugin", failed) : "");
-            }
-            finally { rescan.IsEnabled = true; rescan.Content = Loc.T("preferences.rescan_plugins"); }
-        };
-
-        var settings = App.Services.GetRequiredService<ISettingsService>();
-        var openOnInsert = SwitchRow(Loc.T("preferences.open_plug_in_window_on"), settings.Current.OpenPluginWindowOnInsert, on =>
-        {
-            settings.Current.OpenPluginWindowOnInsert = on;
-            settings.Save();
-        });
-
-        return Sections(
-            Section(Loc.T("preferences.plug_in_window"), 10, openOnInsert,
-                Caption(Loc.T("preferences.adding_a_plug_in_from"))),
-            Section(Loc.T("preferences.plugin_scan_folders"), 10,
-                well,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { addBtn, removeBtn, restoreBtn } },
-                Caption(Loc.T("preferences.folders_are_searched_for"))),
-            Section(Loc.T("preferences.scan"), 10,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Children = { rescan, rescanStatus } }));
-    }
+    // ---- Plug-ins -> PreferencesWindow.Plugins.cs ------------------------
 
     // ---- Library ----------------------------------------------------------
 
@@ -1048,7 +941,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     // User themes (spec 087) join the rows after the built-ins. The page re-reads the themes
     // folder each time it opens and on Reload, and rebuilds itself when the folder or the worn
     // theme changes from elsewhere (an MCP client), so it always shows what is true.
-    private static Control ThemePicker()
+    private Control ThemePicker()
     {
         if (!NotaThemeService.InScope) NotaThemes.ReloadUser();
         var host = new ContentControl();
@@ -1062,7 +955,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         return host;
     }
 
-    private static (Control Content, Action Show) BuildThemePicker()
+    private (Control Content, Action Show) BuildThemePicker()
     {
         var settings = App.Services.GetRequiredService<ISettingsService>();
         var darkCards = ThemeCards(NotaThemeKind.Dark);
@@ -1139,7 +1032,7 @@ public sealed partial class PreferencesWindow : NotaWindow
 
     // The themes of one kind as cards in a row: the preview in a frame that takes the
     // accent when chosen (colour only; the frame is always 2 px), the name under it.
-    private static ListBox ThemeCards(NotaThemeKind kind)
+    private ListBox ThemeCards(NotaThemeKind kind)
     {
         var list = new ListBox
         {
@@ -1151,7 +1044,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         };
         // No sideways scrolling, so the wrap panel gets the page's width to wrap at.
         ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        list.ItemTemplate = new FuncDataTemplate<NotaColourTheme>((t, _) => t is null ? new TextBlock() : ThemeCard(t));
+        list.ItemTemplate = new FuncDataTemplate<NotaColourTheme>((t, _) => t is null ? new TextBlock() : ThemeCard(t, OpenThemeSubmission));
         return list;
     }
 

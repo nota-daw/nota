@@ -11,6 +11,23 @@ using System.Runtime.InteropServices;
 
 namespace Nota.Application;
 
+/// <summary>A time signature beginning at a zero-based bar number.</summary>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public readonly record struct MeterMarker(int Bar, int Numerator, int Denominator, int ClickCount = 0, ulong ClickAccents = 0,
+    int GridCount = 0, uint GridAccents = 0);
+
+public readonly record struct ClickPatternPreset(int ClickCount, ulong ClickAccents, ClickSounds? Sounds = null);
+
+public sealed record ClickSounds(string? Normal = null, string? Strong = null);
+
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct TempoMappingPreview(double Seconds, double MinimumSeconds,
+    double MaximumSeconds, double BpmBefore, double BpmAfter);
+
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct RetainedAudioTiming(double OriginalStartBeat, double FlatBpm,
+    double StartSeconds, double EndSeconds);
+
 /// <summary>What <see cref="IAudioEngine.RetryTake"/> did (specs/078).</summary>
 public enum RetryTakeResult
 {
@@ -39,13 +56,14 @@ public struct NotaNote(int pitch, double startBeat, double lengthBeats, float ve
     /// <summary>The note's articulation: a stable id in its track's articulation map (0 = none /
     /// the map's default). Copy the note (don't rebuild it from its fields) and it travels with it.</summary>
     public int ArticulationId;
+    public int Muted;
 
     /// <summary>Every field equal. Use this to tell whether an edit changed a note: a comparison
     /// that lists fields by hand misses the next one added (an articulation-only edit was once
     /// never sent to the engine for that reason). The smoke test checks it covers every field.</summary>
     public static bool Same(in NotaNote a, in NotaNote b) =>
         a.Pitch == b.Pitch && a.StartBeat == b.StartBeat && a.LengthBeats == b.LengthBeats
-        && a.Velocity == b.Velocity && a.ExprId == b.ExprId && a.ArticulationId == b.ArticulationId;
+        && a.Velocity == b.Velocity && a.ExprId == b.ExprId && a.ArticulationId == b.ArticulationId && a.Muted == b.Muted;
 }
 
 /// <summary>One articulation of a compiled articulation map (specs/085). Matches native
@@ -379,6 +397,94 @@ public struct NotaSceneProps
     public double FollowBeats;
 }
 
+/// <summary>Built-in device CPU telemetry mode (matches native NotaTelemetryMode).</summary>
+public enum DeviceTelemetryMode
+{
+    OnDemand = 0,
+    AlwaysOff = 1,
+    AlwaysOn = 2,
+}
+
+/// <summary>Policy for decoding vs disk streaming of long audio files (matches native NotaSampleLoadPolicy).</summary>
+public enum SampleLoadPolicy
+{
+    Auto = 0,
+    MemoryOnly = 1,
+    StreamAlways = 2,
+}
+
+/// <summary>Native disk-streaming statistics returned by <see cref="IAudioEngine.GetStreamingStats"/>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct NotaStreamingStats
+{
+    public int ActiveStreams;
+    public long StreamThresholdBytes;
+    public long StreamCacheBytes;
+    public long ResidentSampleBytes;
+    public long PagesFaulted;
+    public long PagesServedAsync;
+    public long PagesServedSync;
+    public long RtUnderruns;
+}
+
+/// <summary>Hybrid low-latency live + background anticipative buffering mode (matches native NotaHybridBufferMode).</summary>
+public enum HybridBufferMode
+{
+    Off = 0,
+    Auto = 1,
+}
+
+/// <summary>Native hybrid lookahead buffer statistics returned by <see cref="IAudioEngine.GetHybridStats"/>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct NotaHybridBufferStats
+{
+    public int Active;
+    public int LiveTracks;
+    public int AnticipativeTracks;
+    public int LookaheadFrames;
+    public int ChunkFrames;
+    public long CacheHits;
+    public long CacheMisses;
+    public long Invalidations;
+}
+
+/// <summary>Auto-sleep policy for hosted plugins and instruments (matches native NotaPluginSleepMode).</summary>
+public enum PluginSleepMode
+{
+    Auto = 0,
+    Never = 1,
+}
+
+/// <summary>Single track's post-fader meter reading returned by <see cref="IAudioEngine.ReadTrackMeters"/>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct TrackMeterReading(int TrackId, NotaMeter Meter);
+
+/// <summary>Reusable per-view scratch cache for single-call batch track meter polling.</summary>
+public sealed class TrackMeterBatch
+{
+    private TrackMeterReading[] _buffer = [];
+    private readonly System.Collections.Generic.Dictionary<int, NotaMeter> _byTrack = new();
+
+    public void Refresh(IAudioEngine engine)
+    {
+        _byTrack.Clear();
+        int total = engine.ReadTrackMeters(_buffer);
+        if (total > _buffer.Length)
+        {
+            _buffer = new TrackMeterReading[total];
+            total = engine.ReadTrackMeters(_buffer);
+        }
+        int count = System.Math.Min(total, _buffer.Length);
+        for (int i = 0; i < count; i++)
+        {
+            ref readonly var entry = ref _buffer[i];
+            if (entry.TrackId >= 0) _byTrack[entry.TrackId] = entry.Meter;
+        }
+    }
+
+    public bool TryGet(int trackId, out NotaMeter meter) => _byTrack.TryGetValue(trackId, out meter);
+}
+
 /// <summary>Post-fader level meter (linear 0..1). Matches native NotaMeter (M6-2).</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct NotaMeter
@@ -442,6 +548,15 @@ public readonly record struct SidechainKey(int Source, int Part)
     public static readonly SidechainKey None = new(-1, WholeTrack);
 }
 
+/// <summary>Complete CV route edit. SourceKind: 0 modulator, 1 effect parameter;
+/// TargetKind: 0 effect, 1 instrument, 2 MIDI effect. Chain -1 is track level.</summary>
+public readonly record struct CvRouting(int SourceKind, int SourceMod, int SourceDevice, int SourceChain, int SourceSlot,
+    int SourceParam, int TargetKind, int TargetTrack, int TargetDevice, int TargetChain, int TargetSlot, int TargetParam,
+    float Depth = 1, int Mode = 0);
+
+/// <summary>Complete addressed sidechain key/settings captured by a routing transaction.</summary>
+public readonly record struct RoutingSidechain(int Source, int Part, bool TapPre, float GainDb, float Mix);
+
 /// <summary>Why nota_track_group_devices refused a run (specs/044).</summary>
 public enum GroupRefusal
 {
@@ -468,6 +583,23 @@ public enum RecordSkipReason { InputUnavailable = 1, TooMany = 2, SwitchedOff = 
 
 /// <summary>An instrument track's MIDI input (specs/086): the device's uid (null = All inputs)
 /// and channel (0 = all, 1–16); <see cref="Connected"/> is false while that device is away.</summary>
+/// <summary>One port of an instrument track's input list (specs/115): its uid and the channels it
+/// plays on (bit n = channel n + 1).</summary>
+public readonly record struct MidiInputRoute(string Uid, ushort Channels, string Name = "")
+{
+    public const ushort AllChannels = 0xFFFF;
+    public static ushort Mask(IEnumerable<int> channels) =>
+        (ushort)channels.Where(c => c is >= 1 and <= 16).Aggregate(0, (m, c) => m | (1 << (c - 1)));
+    public IReadOnlyList<int> ChannelList { get { ushort m = Channels; return Enumerable.Range(1, 16).Where(c => ((m >> (c - 1)) & 1) != 0).ToList(); } }
+}
+
+/// <summary>An instrument track's whole live MIDI input (specs/115): every input on <see cref="AllChannels"/>,
+/// or the listed ports (<see cref="All"/> false), each on its own channels.</summary>
+public sealed record MidiInputList(bool All, ushort AllChannels, IReadOnlyList<MidiInputRoute> Routes)
+{
+    public static MidiInputList Everything => new(true, MidiInputRoute.AllChannels, Array.Empty<MidiInputRoute>());
+}
+
 public readonly record struct TrackMidiInput(string? Uid, int Channel, bool Connected)
 {
     public static TrackMidiInput All => new(null, 0, true);
@@ -631,8 +763,32 @@ public readonly record struct MidiDevice(string Uid, string Name);
 
 /// <summary>A connected MIDI input as the engine's MIDI thread numbers it (specs/051): the
 /// source index its events carry, a stable uid, the display name, and the output of the same
-/// device ("" when it has none). Test ports have uids "test:&lt;name&gt;".</summary>
-public readonly record struct MidiPortInfo(string Uid, string Name, int Source, string OutputUid);
+/// device ("" when it has none). Test ports have uids "test:&lt;name&gt;". OverLimit (#1011,
+/// specs/115): enabled and connected but past the 16-input limit, so not opened — it sends
+/// nothing and has no source (-1).</summary>
+public readonly record struct MidiPortInfo(string Uid, string Name, int Source, string OutputUid, bool OverLimit = false);
+
+/// <summary>A MIDI output (destination) the system lists, paired with an input or not
+/// (specs/115). Test ports' outputs have uids "test:&lt;name&gt;".</summary>
+public readonly record struct MidiOutputInfo(string Uid, string Name);
+
+/// <summary>A project MIDI output role (specs/115 US4): a stable id, its name such as "Stage Synth",
+/// and the output it is bound to ("" = unbound) with that output's name when bound.</summary>
+public sealed record MidiOutputRole(string Id, string Name, string OutputUid = "", string OutputName = "");
+
+/// <summary>An External MIDI track's destination (specs/115): the output's uid ("" = none), the
+/// channel 1-16 every message goes on or 0 = Keep channels (each note on its own MPE member
+/// channel), the output's name when it was chosen (shown while it is missing) and the project
+/// output role it follows ("" = the port itself).</summary>
+public readonly record struct ExternalMidiDestination(string OutputUid, int Channel, string OutputName = "", string RoleId = "")
+{
+    public const int KeepChannels = 0;
+    public const int Kind = 19;
+}
+
+/// <summary>One message a test port's output received (specs/115) and when it was due, in ns on
+/// the engine's render clock (offline: frames rendered since the first block).</summary>
+public readonly record struct MidiSentMessage(byte[] Bytes, ulong DueNs);
 
 /// <summary>One claimed message (specs/051), blittable and matching NotaMidiClaim. A claimed
 /// message goes to the surface queue instead of the instruments. Status 0x80 note (on and

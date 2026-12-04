@@ -16,13 +16,15 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "scripts", "scripts", "{1FAAFE4C-8D42-4646-AD8A-C11DDE309E8B}"
 	ProjectSection(SolutionItems) = preProject
 		scripts\build.sh = scripts\build.sh
+		scripts\build.macos.sh = scripts\build.macos.sh
+		scripts\run.sh = scripts\run.sh
+		scripts\run.ps1 = scripts\run.ps1
 		scripts\bundle-mac.sh = scripts\bundle-mac.sh
 		scripts\package-dmg.sh = scripts\package-dmg.sh
 		scripts\dmg-settings.py = scripts\dmg-settings.py
 		scripts\build-win.ps1 = scripts\build-win.ps1
 		scripts\nota.iss = scripts\nota.iss
 		scripts\package-win.ps1 = scripts\package-win.ps1
-		scripts\stress-test-results.csv = scripts\stress-test-results.csv
 		scripts\build-linux.sh = scripts\build-linux.sh
 		scripts\package-linux.sh = scripts\package-linux.sh
 		scripts\stress-test.py = scripts\stress-test.py

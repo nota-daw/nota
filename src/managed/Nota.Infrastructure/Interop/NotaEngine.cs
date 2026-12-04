@@ -98,7 +98,63 @@ public sealed partial class NotaEngine : IAudioEngine
     public void SetBpm(double bpm) { ThrowIfDisposed(); if (IsTempoAutomated) return; Check(NativeMethods.SetBpm(_handle, bpm)); }
     public double Bpm { get { ThrowIfDisposed(); return NativeMethods.TransportBpm(_handle); } }
     public void SetTimeSignature(int num, int denom) { ThrowIfDisposed(); Check(NativeMethods.SetTimeSignature(_handle, num, denom)); }
+
+    public unsafe bool SetMeterMarkers(ReadOnlySpan<MeterMarker> markers)
+    {
+        ThrowIfDisposed();
+        fixed (MeterMarker* pointer = markers)
+        {
+            var result = NativeMethods.SetMeterMarkers(_handle, pointer, markers.Length);
+            if (result == NativeMethods.NotaResult.InvalidArg) return false;
+            Check(result);
+            return true;
+        }
+    }
+
+    public MeterMarker[] GetMeterMarkers()
+    {
+        ThrowIfDisposed();
+        var markers = new MeterMarker[NativeMethods.MeterMarkerCount(_handle)];
+        for (int i = 0; i < markers.Length; i++)
+            Check(NativeMethods.GetMeterMarker(_handle, i, out markers[i]));
+        return markers;
+    }
     public void SetLoop(bool enabled, double startBeat, double endBeat) { ThrowIfDisposed(); Check(NativeMethods.SetLoop(_handle, enabled ? 1 : 0, startBeat, endBeat)); }
+    private readonly int[] _clickSoundRequests = new int[2];
+
+    public bool SetClickSound(bool strong, string? path)
+    {
+        ThrowIfDisposed();
+        int voice = strong ? 1 : 0;
+        int request = Interlocked.Increment(ref _clickSoundRequests[voice]);
+        var sound = path is null ? IntPtr.Zero : NativeMethods.PrepareClickSound(path);
+        return PublishClickSound(voice, request, path, sound);
+    }
+
+    // Start from the authoring thread. Only the detached sample decode runs on the worker.
+    public async Task<bool> SetClickSoundAsync(bool strong, string? path)
+    {
+        ThrowIfDisposed();
+        int voice = strong ? 1 : 0;
+        int request = Interlocked.Increment(ref _clickSoundRequests[voice]);
+        var sound = path is null ? IntPtr.Zero : await Task.Run(() => NativeMethods.PrepareClickSound(path));
+        return PublishClickSound(voice, request, path, sound);
+    }
+
+    private bool PublishClickSound(int voice, int request, string? path, IntPtr sound)
+    {
+        try
+        {
+            return _handle != IntPtr.Zero && request == Volatile.Read(ref _clickSoundRequests[voice]) &&
+                (path is null || sound != IntPtr.Zero) &&
+                NativeMethods.SetClickSound(_handle, voice, sound) == NativeMethods.NotaResult.Ok;
+        }
+        finally
+        {
+            if (sound != IntPtr.Zero) NativeMethods.DestroyClickSound(sound);
+        }
+    }
+
     public void SetMetronome(bool enabled) { ThrowIfDisposed(); Check(NativeMethods.SetMetronome(_handle, enabled ? 1 : 0)); }
     public void Seek(double beat) { ThrowIfDisposed(); Check(NativeMethods.Seek(_handle, beat)); }
 
@@ -127,6 +183,15 @@ public sealed partial class NotaEngine : IAudioEngine
     {
         ThrowIfDisposed();
         return NativeMethods.TrackMeter(_handle, trackId, out meter) != 0;
+    }
+
+    public unsafe int ReadTrackMeters(Span<TrackMeterReading> destination)
+    {
+        ThrowIfDisposed();
+        if (destination.IsEmpty)
+            return NativeMethods.ReadTrackMeters(_handle, null, 0);
+        fixed (TrackMeterReading* p = destination)
+            return NativeMethods.ReadTrackMeters(_handle, p, destination.Length);
     }
 
     /// <summary>Post-fader peak/RMS of the master bus over the last block.</summary>
@@ -409,6 +474,12 @@ public sealed partial class NotaEngine : IAudioEngine
     public float CpuLoad
     { get { ThrowIfDisposed(); return NativeMethods.CpuLoad(_handle); } }
 
+    public DeviceTelemetryMode DeviceTelemetry
+    {
+        get { ThrowIfDisposed(); return (DeviceTelemetryMode)NativeMethods.DeviceTelemetry(_handle); }
+        set { ThrowIfDisposed(); Check(NativeMethods.SetDeviceTelemetry(_handle, (int)value)); }
+    }
+
     /// <summary>
     /// Dedicated parallel render threads (the audio thread helps too). Set while the device
     /// is stopped: a negative count restores the default, 0 renders on the audio thread alone.
@@ -422,6 +493,44 @@ public sealed partial class NotaEngine : IAudioEngine
     /// <summary>CPU time the render threads have used, summed, in seconds (≈ constant while idle).</summary>
     public double RenderThreadsCpuSeconds
     { get { ThrowIfDisposed(); return NativeMethods.RenderThreadsCpuSeconds(_handle); } }
+
+    public long StreamThresholdBytes
+    {
+        get { ThrowIfDisposed(); return NativeMethods.StreamThresholdBytes(_handle); }
+        set { ThrowIfDisposed(); Check(NativeMethods.SetStreamThresholdBytes(_handle, value)); }
+    }
+
+    public SampleLoadPolicy SampleLoadPolicy
+    {
+        get { ThrowIfDisposed(); return (SampleLoadPolicy)NativeMethods.SampleLoadPolicy(_handle); }
+        set { ThrowIfDisposed(); Check(NativeMethods.SetSampleLoadPolicy(_handle, (int)value)); }
+    }
+
+    public bool IsSampleStreaming(long sampleId)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.IsSampleStreaming(_handle, sampleId) != 0;
+    }
+
+    public NotaStreamingStats GetStreamingStats()
+    {
+        ThrowIfDisposed();
+        Check(NativeMethods.StreamingStats(_handle, out var st));
+        return st;
+    }
+
+    public HybridBufferMode HybridBuffering
+    {
+        get { ThrowIfDisposed(); return (HybridBufferMode)NativeMethods.HybridBuffering(_handle); }
+        set { ThrowIfDisposed(); Check(NativeMethods.SetHybridBuffering(_handle, (int)value)); }
+    }
+
+    public NotaHybridBufferStats GetHybridStats()
+    {
+        ThrowIfDisposed();
+        Check(NativeMethods.HybridStats(_handle, out var st));
+        return st;
+    }
 
     public void Dispose()
     {

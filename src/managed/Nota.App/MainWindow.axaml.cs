@@ -51,6 +51,7 @@ public partial class MainWindow : Window
     /// <summary>The MIDI-learn service, so secondary windows can host their own learn glass.</summary>
     internal MidiLearnService? LearnService => _learn;
     private Nota.App.Controllers.ControllerService? _controllers;
+    private Nota.Application.Midi.MidiRouteResolver? _midiRoutes;   // specs/115: saved ports vs. connected ones
 
     // Bottom detail panel (Devices chain / Clip piano roll / Mixer).
     private DeviceChainView? _deviceChain;
@@ -118,8 +119,18 @@ public partial class MainWindow : Window
         Content = NotaUiScale.Wrap(this, root, OperatingSystem.IsLinux() ? 0 : 32);
         NotaUiScale.Track(TitleBarRow, s =>
         {
-            if (OperatingSystem.IsMacOS()) TitleBarRow.ColumnDefinitions[0].Width = new GridLength(78 / s);
-            else if (OperatingSystem.IsWindows()) TitleBarRow.Margin = new Thickness(0, 0, 180 / s, 0);
+            // The title row keeps the same insets, so the title stays clear of the window buttons.
+            if (OperatingSystem.IsMacOS())
+            {
+                TitleBarRow.ColumnDefinitions[0].Width = new GridLength(78 / s);
+                DocTitleRow.LeftInset = 78 / s;
+            }
+            else if (OperatingSystem.IsWindows())
+            {
+                TitleBarRow.Margin = new Thickness(0, 0, 180 / s, 0);
+                DocTitleRow.LeftInset = 0;
+                DocTitleRow.RightInset = 180 / s;
+            }
         });
         DataContextChanged += OnDataContextChanged;
         BuildDownloadIndicator();
@@ -190,6 +201,7 @@ public partial class MainWindow : Window
         applier.BeatsPerBar = () => Timeline.BeatsPerBar;
         applier.ToggleLoop = () => vm.Transport.LoopOn = !vm.Transport.LoopOn;
         _controllers = App.Services.GetRequiredService<Nota.App.Controllers.ControllerService>();
+        _midiRoutes = App.Services.GetRequiredService<Nota.Application.Midi.MidiRouteResolver>();
         _controllers.AttachLearn(_learn);
         _controllers.BankChanged += () =>
         {
@@ -278,10 +290,15 @@ public partial class MainWindow : Window
         ApplyBpmEditable();
 
         // Time signature: numerator drags 1–16; denominator snaps to a power of two.
-        var tsNum = new DragNumber(vm.Transport.TimeSigNumerator, 1, 16, 0.5, "0", fontSize: NotaType.Readout);
-        tsNum.ValueChanged += v => vm.Transport.TimeSigNumerator = (int)Math.Round(v);
+        var tsNum = new DragNumber(vm.Transport.TimeSigNumerator, 1, 32, 0.5, "0", fontSize: NotaType.Readout);
+        tsNum.ValueChanged += v =>
+        {
+            int n = Math.Min(16, (int)Math.Round(v));
+            tsNum.Value = n;
+            vm.Transport.TimeSigNumerator = n;
+        };
         TimeSigNumHost.Children.Add(tsNum);
-        var tsDen = new DragNumber(vm.Transport.TimeSigDenominator, 1, 16, 0.5, "0", fontSize: NotaType.Readout);
+        var tsDen = new DragNumber(vm.Transport.TimeSigDenominator, 1, 32, 0.5, "0", fontSize: NotaType.Readout);
         tsDen.ValueChanged += v =>
         {
             int d = NearestPow2(v);
@@ -289,6 +306,28 @@ public partial class MainWindow : Window
             vm.Transport.TimeSigDenominator = d;
         };
         TimeSigDenHost.Children.Add(tsDen);
+
+        void ShowActiveMeter()
+        {
+            var active = Timeline.ProjectMeterGrid?.AtBeat(Timeline.PlayheadBeats).Marker;
+            bool editable = !active.HasValue;
+            if (tsNum.IsEnabled != editable)
+            {
+                tsNum.IsEnabled = tsDen.IsEnabled = editable;
+                ToolTip.SetTip(TimeSigCell, editable ? Loc.T("main.set_the_time_signature_drag")
+                    : Loc.T("arrangement.meter.transport_owned"));
+            }
+            int numerator = active?.Numerator ?? vm.Transport.TimeSigNumerator;
+            int denominator = active?.Denominator ?? vm.Transport.TimeSigDenominator;
+            if (tsNum.Value != numerator) tsNum.Value = numerator;
+            if (tsDen.Value != denominator) tsDen.Value = denominator;
+        }
+        vm.Transport.ProjectMeterGrid = Timeline.ProjectMeterGrid;
+        Timeline.MeterGridChanged += () =>
+        {
+            vm.Transport.ProjectMeterGrid = Timeline.ProjectMeterGrid;
+            ShowActiveMeter();
+        };
 
         vm.Transport.PropertyChanged += (_, e) =>
         {
@@ -305,11 +344,11 @@ public partial class MainWindow : Window
                 masterVol.Value = vm.Transport.MasterVolume;
             else if (e.PropertyName == nameof(vm.Transport.TimeSigNumerator))
             {
-                tsNum.Value = vm.Transport.TimeSigNumerator;
+                ShowActiveMeter();
                 ApplyMeter(vm.Transport.TimeSigNumerator);   // bar lines and bar numbers follow (#405)
             }
             else if (e.PropertyName == nameof(vm.Transport.TimeSigDenominator))
-            { tsDen.Value = vm.Transport.TimeSigDenominator; Timeline.TimeSignatureDenominator = vm.Transport.TimeSigDenominator; Timeline.Refresh(); }
+            { ShowActiveMeter(); Timeline.TimeSignatureDenominator = vm.Transport.TimeSigDenominator; Timeline.Refresh(); }
             else if (e.PropertyName == nameof(vm.Transport.KeyCode)) ShowProjectKey();
             // Every ruler reads in the read-out's unit, bars or time (#275).
             else if (e.PropertyName == nameof(vm.Transport.ShowTimeDisplay)) RulerDisplay.Set(vm.Transport.ShowTimeDisplay);
@@ -325,6 +364,7 @@ public partial class MainWindow : Window
         vm.PlayheadUpdated += beats =>
         {
             _controllers?.Tick();    // connected controllers' roles (specs/051) — before Learn, which may take the message
+            _midiRoutes?.Refresh();  // MIDI routes follow devices coming and going (specs/115), after the port set is applied
             _learn?.Tick();          // apply incoming MIDI mappings / capture a learn message
             SyncSceneTempo();        // a launched scene set tempo / signature
             EnsurePlayheadFrames();
@@ -334,6 +374,7 @@ public partial class MainWindow : Window
                 && _detailWindow is not { IsVisible: true, WindowState: not WindowState.Minimized }) return;
             LearnOverlay.Refresh();  // keep highlights over rebuilt cards while armed
             Timeline.SetPlayhead(beats, preserveDisplay: _playheadFrameOwner is not null);
+            if (Timeline.ProjectMeterGrid is not null) ShowActiveMeter();
             _masterMeter?.Push(vm.Engine.MasterMeter());
             Timeline.UpdateMeters();                                   // per-track headers (M6-2)
             Timeline.RefreshAutomationLive();                          // show writes live (M9-C)
@@ -393,7 +434,7 @@ public partial class MainWindow : Window
         {
             _recordPreview.Update(vm.Engine);
             Timeline.Refresh(rebuildHeaders: false);
-            ReloadEditorNotes();
+            ReloadEditorNotes(recordingRefresh: true);
         };
         // The take ended: drop the preview and redraw once so no growing note lingers.
         vm.PlayheadUpdated += _ =>
@@ -401,7 +442,7 @@ public partial class MainWindow : Window
             if (!_recordPreview.Active || vm.Engine.IsRecording) return;
             _recordPreview.Clear();
             Timeline.Refresh(rebuildHeaders: false);
-            ReloadEditorNotes();
+            ReloadEditorNotes(recordingRefresh: true);
         };
         // Hit Record with nothing armed → auto-arm the selected/last track (M-fix).
         vm.Transport.RecordArmTarget = () => Timeline.RecordArmTarget();
@@ -423,6 +464,12 @@ public partial class MainWindow : Window
         // Arrangement view options (View menu) persist the same way.
         Timeline.ClipLabels = (ClipLabelMode)Math.Clamp(vm.Settings.Current.ArrangementClipLabels, 0, 2);
         Timeline.ShowSections = vm.Settings.Current.ArrangementShowSections;
+        Timeline.ShowMeterTrack = vm.Settings.Current.ArrangementShowMeterTrack;
+        MeterTrackToggle.IsChecked = Timeline.ShowMeterTrack;
+        Timeline.MeterGridChanged += () =>
+        {
+            if (_editorRoll is { IsSessionSlot: false } roll) roll.ProjectMeterGrid = Timeline.ProjectMeterGrid;
+        };
         // The piano roll's note audition (speaker chip) persists too.
         PianoRollView.AuditionEnabled = vm.Settings.Current.PianoRollAudition;
         PianoRollView.AuditionToggled -= OnAuditionToggled;
@@ -436,6 +483,8 @@ public partial class MainWindow : Window
         // The piano roll's key labels (every note, not just C) persist the same way.
         PianoRollView.SetLabelAllNotes(vm.Settings.Current.PianoRollLabelAllNotes);
         vm.Settings.Changed += () => PianoRollView.SetLabelAllNotes(vm.Settings.Current.PianoRollLabelAllNotes);
+        _ = vm.Engine.SetClickSoundAsync(false, vm.Settings.Current.MetronomeSounds.Normal);
+        _ = vm.Engine.SetClickSoundAsync(true, vm.Settings.Current.MetronomeSounds.Strong);
         vm.Transport.CountInBars = Math.Clamp(vm.Settings.Current.CountInBars, 0, 4);
         vm.Transport.LoopRecordReplace = vm.Settings.Current.LoopRecordReplace;
         SetArmOnSelect(vm.Settings.Current.ArmOnSelect);
@@ -507,7 +556,7 @@ public partial class MainWindow : Window
         Timeline.TrackDevicesRequested += id => ShowDevices(id);   // header double-click (#308)
         Timeline.ClipGeometryChanged += OnClipGeometryChanged;   // clip trimmed/moved → follow it in the open editor
         Timeline.ClipsSplit += SyncTrackModeClips;   // a split re-indexes the track's later clips
-        Timeline.ClipsRemoving += () => _editorRoll?.CancelPreview();   // before the indices shift (#647)
+        Timeline.ClipSourcesChanging += () => _editorRoll?.CancelPreview();
         Timeline.ClipsMoved += OnClipsMoved;   // a block move can re-index the open editor's clips
         Timeline.StatusMessage += msg => { if (_vm is not null) _vm.StatusText = msg; };   // automation-follow hints etc.
 
@@ -568,6 +617,7 @@ public partial class MainWindow : Window
         _modular.StatusRequested += msg => { if (_vm is not null) _vm.StatusText = msg; };
         Timeline.ModularTrackId = () => _modular?.TrackId ?? -1;
         Timeline.HeaderColumnWidthChanged += FitModularBesideHeaders;
+        _modular.WindowRequested += ToggleModularWindow;
         _modular.GlobalChanged += _ => FitModularBesideHeaders();   // Global hides the column
         Timeline.ShowInModularRequested += ShowInModular;
         MainContent.Children.Add(_modular);
@@ -793,6 +843,7 @@ public partial class MainWindow : Window
     private void SetView(MainView view)
     {
         if (_session is null || _modular is null) return;
+        if (view == MainView.Modular && _modularWindow is { } floating) { floating.Activate(); _modular.Focus(); return; }
         SetDetailMaximized(false);   // a view picked is a view to see
         bool session = view == MainView.Session, modular = view == MainView.Modular;
         // Modular keeps the arrangement's header column beside its canvas (specs/095).
@@ -801,7 +852,7 @@ public partial class MainWindow : Window
         FitModularBesideHeaders();   // in Modular: the column, unless Global view is up
         Browser.SetModularContext(modular);
         _session.IsVisible = session;
-        _modular.IsVisible = modular;
+        _modular.IsVisible = modular || _modularWindow is not null;
         ArrangeBtn.IsChecked = view == MainView.Arrangement;
         SessionBtn.IsChecked = session;
         ModularBtn.IsChecked = modular;
@@ -825,7 +876,7 @@ public partial class MainWindow : Window
         if (_modular is null) return;
         // Track view shows the header column beside the canvas; Global view hides it (the
         // islands are the tracks) and gives the canvas the whole width.
-        bool column = Timeline.HeadersOnly && !_modular.IsGlobal;
+        bool column = _modularWindow is null && Timeline.HeadersOnly && !_modular.IsGlobal;
         if (Timeline.HeadersOnly) Timeline.IsVisible = column;
         double w = column ? Timeline.HeaderColumnWidth : 0;
         _modular.Margin = Timeline.HeadersOnRight ? new Thickness(0, 0, w, 0) : new Thickness(w, 0, 0, 0);
@@ -861,28 +912,10 @@ public partial class MainWindow : Window
         KeyLabel.BindResource(TextBlock.ForegroundProperty, k is null ? "Brush.TextTertiary" : "Brush.TextPrimary");
     }
 
-    private static readonly (int Bars, string Label)[] CountInSteps =
-        [(0, "No count-in"), (1, "Count-in: 1 bar"), (2, "Count-in: 2 bars"), (4, "Count-in: 4 bars")];
-
-    // Right-click on the metronome: how many bars of clicks precede Play / Record from stop.
-    // The count-in sounds whether or not the metronome itself is on.
     private void OnMetronomeContext(object? sender, ContextRequestedEventArgs e)
     {
         e.Handled = true;
-        if (_vm is not { } vm) return;
-        var f = new MenuFlyout();
-        foreach (var (bars, label) in CountInSteps)
-        {
-            var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = vm.Transport.CountInBars == bars };
-            mi.Click += (_, _) =>
-            {
-                vm.Transport.CountInBars = bars;
-                vm.Settings.Current.CountInBars = bars;
-                vm.Settings.Save();
-            };
-            f.Items.Add(mi);
-        }
-        f.ShowAt(MetronomeBtn);
+        ShowMetronomeEditor();
     }
 
     // The transport meter shows DSP load (what predicts dropouts); its tooltip adds the whole
@@ -1134,6 +1167,9 @@ public partial class MainWindow : Window
     // The Automation button only shows/edits the lanes: there are no record modes.
     // Recording is contextual — with the transport record engaged, moving a control
     // writes its lane (a mouse gesture stops on release, a hardware control latches).
+    private void OnToggleMeterTrackButton(object? sender, RoutedEventArgs e) =>
+        _commands.Run("view.toggleMeterTrack");
+
     private void OnToggleAutomation(object? sender, RoutedEventArgs e)
         => Timeline.AutomationMode = AutomationToggle.IsChecked == true;
 

@@ -76,11 +76,12 @@ public sealed partial class ArrangementView
 
         public bool IsEditingPoint => _auto.IsEditingPoint;   // M9-C/D: don't clobber a hand-edit
 
-        private enum Drag { None, Move, TrimL, TrimR }
+        private enum Drag { None, Move, TrimL, TrimR, Loop, Slip }
         private Drag _drag;
         private int _dragTrackId, _dragClipIndex;
         private ClipVM? _dragClip;
         private double _grabBeat, _origStart, _origLen;
+        private double _originalLoopOffset;
 
         // Live-resize waveform preview (point 2): full-material peaks + the committed play
         // window [S0,S1] in that material's domain, captured at drag start. Drawing maps
@@ -97,6 +98,7 @@ public sealed partial class ArrangementView
         private readonly WaveformPainter _painter = new();
         private double _rpDetailM0, _rpDetailM1;
         private const double EdgePx = 6;
+        private const double LoopCornerHeight = 12;
 
         // ADSR handles on audio clips (shown on hover / selection). A drag previews on the
         // ClipVM and commits one engine edit (one undo step) on release.
@@ -114,11 +116,15 @@ public sealed partial class ArrangementView
         private AdsrFrame AdsrFrameOf(ClipVM c, int row)
         {
             double top = RowTop(row) + 2 + BandH, bottom = RowTop(row) + RowH(row) - 2;
-            return new AdsrFrame(_o.BeatToX(c.StartBeat), _o.BeatToX(c.StartBeat + c.LengthBeats),
-                                 top + 4, bottom - 3, c.LengthBeats);
+            double right = _o.BeatToX(c.StartBeat + c.LengthBeats);
+            return new AdsrFrame(_o.BeatToX(c.StartBeat), right,
+                                 top + 4, bottom - 3, c.LengthBeats, LoopCornerOf(right, row));
         }
 
-        // The ADSR handle under `p` on an audio clip (lanes view, not automation).
+        private Rect LoopCornerOf(double right, int row)
+            => new(right - EdgePx, RowTop(row) + RowH(row) - LoopCornerHeight, EdgePx, LoopCornerHeight);
+
+        // The ADSR handle under p on an audio clip (lanes view, not automation).
         private (TrackVM track, ClipVM clip, int row, AdsrHandle handle)? HitAdsr(Point p)
         {
             int row = _o.RowAtY(p.Y);
@@ -155,6 +161,8 @@ public sealed partial class ArrangementView
 
         // Group move (drag a clip that's part of the multi-selection → move all).
         private List<(int track, int clip, ClipVM vm, double origStart, int origRow)>? _groupMove;
+        private bool _copyDrag;
+        private bool _copyDestinationValid;
         // The group-move clips a group Link added (specs/076): they follow the time shift but stay
         // on their own tracks, and a drop onto new tracks leaves them be.
         private readonly HashSet<(int track, int clip)> _groupPartners = new();
@@ -335,10 +343,17 @@ public sealed partial class ArrangementView
                 return;
             }
 
+            Drag mode = ClipEdgeAt(hh.track, hh.clip, pt.Position);
+            if (mode == Drag.None) mode = Drag.Move;
+            bool primary = ArrangementView.IsPrimaryDown(e.KeyModifiers);
+            bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
             // Shift over a clip: arm a time-range rubber-band (like empty space) so a drag
             // authors a range even when it starts on top of a clip. A plain click (no drag)
             // falls back to the rectangular clip selection from the anchor (req 1.1.3).
-            if ((e.KeyModifiers & KeyModifiers.Shift) != 0)
+            if (mode == Drag.Move && !primary && !shift && (e.KeyModifiers & KeyModifiers.Alt) != 0
+                && hh.clip.ArrangementLoop is not null)
+                mode = Drag.Slip;
+            if (shift && !(primary && mode == Drag.Move))
             {
                 _marqueeArmed = true;
                 _marqueePress = pt.Position;
@@ -351,22 +366,17 @@ public sealed partial class ArrangementView
                 return;
             }
 
-            // Cmd/Ctrl+click toggles this clip in the selection — never starts a drag (req 1.1.2).
-            if (ArrangementView.IsPrimaryDown(e.KeyModifiers))
+            if (primary && mode != Drag.Move)
             {
                 _o.ToggleSelect(hh.track.Id, hh.clip.ClipIndex);
                 return;
             }
 
-            double x0 = _o.BeatToX(hh.clip.StartBeat);
-            double x1 = _o.BeatToX(hh.clip.StartBeat + hh.clip.LengthBeats);
-            double px = pt.Position.X;
-
             // Arm a press-pending: whether this becomes a drag (move/trim) or a click
             // (select / narrow selection) is decided once the 4px threshold is crossed.
             _pending = true;
             _pressPos = pt.Position;
-            _pendingMode = (px - x0 <= EdgePx) ? Drag.TrimL : (x1 - px <= EdgePx) ? Drag.TrimR : Drag.Move;
+            _pendingMode = mode;
             _pendingClip = hh.clip;
             _pendingTrackId = hh.track.Id;
             _pendingClipIndex = hh.clip.ClipIndex;
@@ -402,7 +412,7 @@ public sealed partial class ArrangementView
                 foreach (var c in t.Clips)
                     if (_o.IsSelected(t.Id, c.ClipIndex))
                     {
-                        _groupMove.Add((t.Id, c.ClipIndex, c, c.StartBeat, r));
+                        _groupMove.Add((t.Id, c.ClipIndex, _copyDrag ? c.CopyForPreview(IsLinkedCopyDrag) : c, c.StartBeat, r));
                         bool grabbed = t.Id == grabTrackId && c.ClipIndex == grabIdx;
                         if (!grabbed && (grabMatches.Contains((t.Id, c.ClipIndex)) || _o.IsLinkedPartner(t.Id, c.ClipIndex)))
                             _groupPartners.Add((t.Id, c.ClipIndex));
@@ -426,9 +436,10 @@ public sealed partial class ArrangementView
             if (delta == 0 || _groupMove is null) return 0;
             foreach (var m in _groupMove)
             {
-                if (IsPartner(m)) continue;   // a linked partner keeps its own track
+                if (!_copyDrag && IsPartner(m)) continue;   // a linked partner keeps its track on move
                 int tr = m.origRow + delta;
                 if (tr < 0 || tr >= _o._tracks.Count) return 0;
+                if (_copyDrag && _o._tracks[tr].IsGroup) return 0;
                 if (_o._tracks[tr].IsInstrument != _o._tracks[m.origRow].IsInstrument) return 0;
             }
             return delta;
@@ -501,6 +512,7 @@ public sealed partial class ArrangementView
                 _pending = false;
                 if (_pendingMode == Drag.Move)
                 {
+                    _copyDrag = ArrangementView.IsPrimaryDown(_pendingMods);
                     // Grabbing an already-selected clip moves the whole group; otherwise the
                     // clip becomes the sole selection first (req 2.1/2.2).
                     if (!_pendingWasSelected) _o.Select(_pendingTrackId, _pendingClipIndex);
@@ -524,7 +536,7 @@ public sealed partial class ArrangementView
                         ? _o.Selection.Where(p => p != (_pendingTrackId, _pendingClipIndex)).ToList()
                         : _o.SelectedPartnersOf(_pendingTrackId, _pendingClipIndex);
                     _trimPartners = new();
-                    foreach (var (pt, pc) in others)
+                    foreach (var (pt, pc) in _pendingMode is Drag.Loop or Drag.Slip ? Enumerable.Empty<(int, int)>() : others)
                     {
                         if (trimEng is null || !trimEng.TryGetClipInfo(pt, pc, out var pci)) continue;
                         _trimPartners.Add(new TrimTarget
@@ -537,16 +549,17 @@ public sealed partial class ArrangementView
                     _dragTrackId = _pendingTrackId; _dragClipIndex = _pendingClipIndex;
                     _dragClip = _pendingClip; _origStart = _pendingClip!.StartBeat; _origLen = _pendingClip.LengthBeats;
                     _grabBeat = _pendingGrabBeat;
+                    _originalLoopOffset = _dragClip?.ArrangementLoop?.Offset ?? 0;
                     var dragged = new HashSet<(int, int)> { (_pendingTrackId, _pendingClipIndex) };
                     foreach (var p in _trimPartners) dragged.Add((p.Track, p.Clip));
                     _snapTargets = _o.SnapTargets(dragged);
-                    if (!_dragClip.IsMidi) CaptureResizePreview(_dragTrackId, _dragClipIndex);   // real-audio resize preview (point 2)
+                    if (_dragClip is { IsMidi: false } && _drag is Drag.TrimL or Drag.TrimR) CaptureResizePreview(_dragTrackId, _dragClipIndex);   // real-audio resize preview (point 2)
                 }
             }
 
             if (_drag == Drag.None) { if (!UpdateAdsrHover(pos)) UpdateEdgeHover(pos); return; }
             // An audio clip pulled out of the arrangement becomes a sample drag.
-            if (_drag == Drag.Move && _groupMove is not null && !_dragOutTried && _grabClip is { IsMidi: false }
+            if (_drag == Drag.Move && !_copyDrag && _groupMove is not null && !_dragOutTried && _grabClip is { IsMidi: false }
                 && e.GetPosition(_o) is var op && (op.X < 0 || op.Y < 0 || op.X > _o.Bounds.Width || op.Y > _o.Bounds.Height))
             {
                 _ = DragOutAsync();
@@ -568,6 +581,11 @@ public sealed partial class ArrangementView
                 // the whole group by the same delta.
                 double snappedStart = Math.Max(0, _o.SnapMagnetic(_grabOrigStart + (beat - _grabBeat), mods, _snapTargets));
                 double delta = snappedStart - _grabOrigStart;
+                if (_copyDrag)
+                {
+                    PreviewCopy(pos, delta);
+                    return;
+                }
                 foreach (var m in _groupMove) m.vm.StartBeat = Math.Max(0, m.origStart + delta);
                 // Vertical: how many rows to shift (instrument→instrument only).
                 int targetRow = Math.Max(0, _o.RowAtYClamped(pos.Y));
@@ -591,6 +609,16 @@ public sealed partial class ArrangementView
             double d = beat - _grabBeat;
             switch (_drag)
             {
+                case Drag.Slip:
+                    if (_dragClip.ArrangementLoop is { } loop)
+                    {
+                        double delta = _o.SnapMagnetic(beat, mods, _snapTargets) - _grabBeat;
+                        double period = loop.End - loop.Begin;
+                        double phase = (_originalLoopOffset - delta) % period;
+                        _dragClip.ArrangementLoop = (loop.Begin, loop.End, phase < 0 ? phase + period : phase);
+                    }
+                    break;
+                case Drag.Loop:
                 case Drag.TrimR:
                     double newEnd = _o.SnapMagnetic(_origStart + _origLen + d, mods, _snapTargets);
                     _dragClip.LengthBeats = Math.Max(MinTrimLen(_origLen), newEnd - _dragClip.StartBeat);
@@ -639,7 +667,7 @@ public sealed partial class ArrangementView
         private void AutoScrollTick()
         {
             // Only clip move/resize drags autoscroll; anything else stops the timer.
-            if (_drag != Drag.Move && _drag != Drag.TrimL && _drag != Drag.TrimR) { _autoScroll?.Stop(); return; }
+            if (_drag != Drag.Move && _drag != Drag.TrimL && _drag != Drag.TrimR && _drag != Drag.Loop && _drag != Drag.Slip) { _autoScroll?.Stop(); return; }
             const double zone = 40;                 // logical px from an edge where scrolling kicks in
             double w = Bounds.Width;
             double depth = _lastPos.X < zone ? -(zone - _lastPos.X)
@@ -650,6 +678,59 @@ public sealed partial class ArrangementView
             double beats = Math.Sign(depth) * Math.Clamp(Math.Abs(depth) / zone, 0.15, 1.0) * 2.0;
             _o.ScrollByBeats(beats);
             UpdateActiveDrag(_lastPos, _lastMods);   // the clip follows the newly-scrolled view
+        }
+
+        private void PreviewCopy(Point pos, double delta)
+        {
+            if (_groupMove is not { Count: > 0 } group) return;
+            double firstStart = group.Min(clip => clip.origStart);
+            if (_groupHidden.Count > 0) firstStart = Math.Min(firstStart, _groupHidden.Min(clip => clip.origStart));
+            delta = Math.Max(-firstStart, delta);
+            foreach (var clip in group) clip.vm.StartBeat = clip.origStart + delta;
+
+            int row = _o.RowAtY(pos.Y);
+            int requestedDelta = row - _grabRow;
+            _moveRowDelta = ClampRowDelta(requestedDelta);
+            _copyDestinationValid = row >= 0 && _moveRowDelta == requestedDelta
+                && (_moveRowDelta == 0 || _groupHidden.Count == 0)
+                && (_moveRowDelta != 0 || Math.Abs(delta) > 1e-9);
+            if (_copyDestinationValid)
+            {
+                _copyDestinationValid = !group.Any(copy => group.Any(source =>
+                    source.origRow == copy.origRow + _moveRowDelta
+                    && copy.vm.StartBeat < source.origStart + source.vm.LengthBeats - 1e-9
+                    && copy.vm.StartBeat + copy.vm.LengthBeats > source.origStart + 1e-9));
+            }
+            InvalidateVisual();
+        }
+
+        private bool IsLinkedCopyDrag => (_pendingMods & KeyModifiers.Shift) != 0;
+
+        private void CommitCopy()
+        {
+            bool copied = false;
+            if (_copyDestinationValid && _groupMove is { Count: > 0 } group && _o._engine is { } engine)
+            {
+                var copies = group.Select(clip => (clip.track, clip.clip,
+                    _o._tracks[clip.origRow + _moveRowDelta].Id, clip.vm.StartBeat)).ToList();
+                double delta = group[0].vm.StartBeat - group[0].origStart;
+                foreach (var clip in _groupHidden)
+                    copies.Add((clip.track, clip.clip, clip.track, clip.origStart + delta));
+                var placement = copies.ToArray();
+                copied = IsLinkedCopyDrag ? engine.LinkClipBlockAt(placement) : engine.CopyClipBlockAt(placement);
+            }
+
+            _copyDrag = false;
+            _groupMove = null;
+            _moveRowDelta = 0;
+            _drag = Drag.None;
+            _autoScroll?.Stop();
+            if (copied)
+            {
+                _o.Refresh();
+                _o.ReselectPlaced();
+            }
+            else InvalidateVisual();
         }
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -676,6 +757,12 @@ public sealed partial class ArrangementView
             {
                 _pending = false;
                 e.Pointer.Capture(null);
+                if (ArrangementView.IsPrimaryDown(_pendingMods))
+                {
+                    if (IsLinkedCopyDrag) _o.ShiftSelectTo(_pendingTrackId, _pendingClipIndex);
+                    else _o.ToggleSelect(_pendingTrackId, _pendingClipIndex);
+                    return;
+                }
                 bool bypass = ArrangementView.IsLinkBypass(_pendingMods);
                 // A plain click on a clip picked alone with ⌥ links it again (specs/076).
                 if (!_pendingWasSelected || _o.SelectionCount > 1 || (_o.IsPickedAlone(_pendingTrackId, _pendingClipIndex) && !bypass))
@@ -726,6 +813,14 @@ public sealed partial class ArrangementView
                 _rangeActive = false; _marquee = null;
                 _shiftClipTrack = -1; _shiftClipIndex = -1;
                 InvalidateVisual();
+                return;
+            }
+
+            if (_copyDrag && _groupMove is not null)
+            {
+                UpdateActiveDrag(e.GetPosition(this), e.KeyModifiers);
+                CommitCopy();
+                e.Pointer.Capture(null);
                 return;
             }
 
@@ -798,7 +893,21 @@ public sealed partial class ArrangementView
             // Skip a resize that didn't change anything (a click on the edge) — no undo step.
             bool changed = Math.Abs(_dragClip.StartBeat - _origStart) > 1e-9
                         || Math.Abs(_dragClip.LengthBeats - _origLen) > 1e-9;
-            if (eng is not null && changed)
+            if (_drag == Drag.Slip && _dragClip.ArrangementLoop is { } slip)
+            {
+                changed = Math.Abs(slip.Offset - _originalLoopOffset) > 1e-9;
+                if (eng is not null && changed)
+                    eng.SetArrangementClipLoop(_dragTrackId, _dragClipIndex, slip.Begin, slip.End, slip.Offset,
+                        _dragClip.LengthBeats, checkpoint: true);
+            }
+            else if (eng is not null && changed && _drag == Drag.Loop)
+            {
+                var region = _dragClip.ArrangementLoop ?? (0.0, _origLen, 0.0);
+                eng.SetArrangementClipLoop(_dragTrackId, _dragClipIndex, region.Item1, region.Item2, region.Item3,
+                    _dragClip.LengthBeats, checkpoint: true);
+                _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
+            }
+            else if (eng is not null && changed)
             {
                 // Audio clips resize the grid-relative way: warped clips (or unwarped clips
                 // dragged past their source) stretch, otherwise trim — the engine picks.
@@ -812,6 +921,7 @@ public sealed partial class ArrangementView
                 // is resized (ends: latest first; starts: earliest first).
                 bool growsRight = _drag == Drag.TrimR;
                 targets.Sort((a, b) => growsRight ? b.start.CompareTo(a.start) : a.start.CompareTo(b.start));
+                _o.ClipSourcesChanging?.Invoke();
                 _o.OneUndoStep(() =>
                 {
                     foreach (var (track, clip, midi, start, len) in targets)
@@ -843,6 +953,7 @@ public sealed partial class ArrangementView
                           || _adsrDrag != AdsrHandle.None
                           || _takeSwipe is not null;
             if (!active) return false;
+            _copyDrag = false;
             _pending = false; _drag = Drag.None; _groupMove = null; _moveRowDelta = 0; _dragClip = null; _rpPeaks = null;
             _trimPartners = new(); _groupPartners.Clear(); _groupHidden = new();
             _takeSwipe = null; _takeMoved = false;   // an abandoned take swipe never comps
@@ -968,16 +1079,27 @@ public sealed partial class ArrangementView
 
         // Which edge (if any) a resize would grab at `pos` — mirrors the press logic so
         // the highlight matches what a drag would do. Updates the resize cursor.
+        private Drag ClipEdgeAt(TrackVM track, ClipVM clip, Point pos)
+        {
+            double x0 = _o.BeatToX(clip.StartBeat);
+            double x1 = _o.BeatToX(clip.StartBeat + clip.LengthBeats);
+            if (x1 - pos.X <= EdgePx)
+            {
+                int row = _o.RowAtY(pos.Y);
+                if (row >= 0 && _o._tracks[row] == track && LoopCornerOf(x1, row).Contains(pos))
+                    return Drag.Loop;
+            }
+            if (pos.X - x0 <= EdgePx) return Drag.TrimL;
+            return x1 - pos.X <= EdgePx ? Drag.TrimR : Drag.None;
+        }
+
         private void UpdateEdgeHover(Point pos)
         {
             var hit = HitTest(pos, out _);
             var edge = Drag.None; int et = -1, ec = -1;
             if (hit is { } h)
             {
-                double x0 = _o.BeatToX(h.clip.StartBeat);
-                double x1 = _o.BeatToX(h.clip.StartBeat + h.clip.LengthBeats);
-                if (pos.X - x0 <= EdgePx) edge = Drag.TrimL;
-                else if (x1 - pos.X <= EdgePx) edge = Drag.TrimR;
+                edge = ClipEdgeAt(h.track, h.clip, pos);
                 if (edge != Drag.None) { et = h.track.Id; ec = h.clip.ClipIndex; }
             }
             SetResizeCursor(edge != Drag.None);
@@ -1013,6 +1135,93 @@ public sealed partial class ArrangementView
             };
             flyout.ShowAt(this);
             Dispatcher.UIThread.Post(() => { box.SelectAll(); box.Focus(); }, DispatcherPriority.Input);
+        }
+
+        private void EditLinkedGroup(int trackId, int clipIndex, bool makeUnique)
+        {
+            if (_o._engine is not { } engine) return;
+            ulong sourceId = engine.GetClipSourceId(trackId, clipIndex);
+            if (sourceId == 0) return;
+
+            var members = new List<(int track, int clip)>();
+            for (int i = 0; i < engine.TrackCount; ++i)
+            {
+                if (!engine.TryGetTrackInfo(i, out var track)) continue;
+                for (int clip = 0; clip < track.ClipCount; ++clip)
+                    if (engine.GetClipSourceId(track.Id, clip) == sourceId)
+                        members.Add((track.Id, clip));
+            }
+
+            if (makeUnique)
+                _o.MakeClipsUnique(members);
+            else
+                _o.SetSelection(members);
+        }
+
+        private bool ApplyLoopSettings(int trackId, int clipIndex, double begin, double end, double offset, double duration)
+        {
+            if (_o._engine?.SetArrangementClipLoop(trackId, clipIndex, begin, end, offset, duration, checkpoint: true)
+                != true) return false;
+            _o.Refresh();
+            _o.RaiseClipGeometryChanged(trackId, clipIndex);
+            return true;
+        }
+
+        private void ShowLoopSettings(int trackId, ClipVM clip)
+        {
+            var loop = clip.ArrangementLoop ?? (0.0, clip.LengthBeats, 0.0);
+            var form = new StackPanel { Spacing = 6, MinWidth = 220 };
+            TextBox AddField(string label, double? value)
+            {
+                var box = new TextBox { Text = value?.ToString("G", CultureInfo.CurrentCulture) };
+                Avalonia.Automation.AutomationProperties.SetName(box, label);
+                form.Children.Add(new TextBlock { Text = label });
+                form.Children.Add(box);
+                return box;
+            }
+
+            var begin = AddField(Loc.T("arrangement.loop_source_start"), loop.Item1);
+            var end = AddField(Loc.T("arrangement.loop_source_end"), loop.Item2);
+            var offset = AddField(Loc.T("arrangement.loop_offset_beats"), loop.Item3);
+            var repeats = AddField(Loc.T("arrangement.loop_repeat_count"), null);
+            repeats.PlaceholderText = Loc.T("arrangement.loop_keep_length");
+            var error = new TextBlock { IsVisible = false, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 };
+            form.Children.Add(error);
+            var apply = new Button { Content = Loc.T("arrangement.loop_apply"), HorizontalAlignment = HorizontalAlignment.Right };
+            form.Children.Add(apply);
+            var flyout = new Flyout { Content = form, Placement = PlacementMode.Pointer };
+            bool Read(TextBox field, out double value) =>
+                double.TryParse(field.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out value)
+                && double.IsFinite(value);
+
+            void Apply()
+            {
+                bool keepLength = string.IsNullOrWhiteSpace(repeats.Text);
+                int count = 0;
+                if (!Read(begin, out double lo) || !Read(end, out double hi) || !Read(offset, out double shift)
+                    || lo < 0 || hi <= lo || (!keepLength && (!int.TryParse(repeats.Text, out count) || count <= 0)))
+                {
+                    error.Text = Loc.T("arrangement.loop_invalid_values");
+                    error.IsVisible = true;
+                    return;
+                }
+                double duration = keepLength ? clip.LengthBeats : (hi - lo) * count;
+                if (ApplyLoopSettings(trackId, clip.ClipIndex, lo, hi, shift, duration))
+                    flyout.Hide();
+                else
+                {
+                    error.Text = Loc.T("arrangement.loop_edit_rejected");
+                    error.IsVisible = true;
+                }
+            }
+
+            apply.Click += (_, _) => Apply();
+            form.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter) { Apply(); e.Handled = true; }
+            };
+            flyout.ShowAt(this);
+            Dispatcher.UIThread.Post(() => { begin.Focus(); begin.SelectAll(); }, DispatcherPriority.Input);
         }
 
         // "Paste bounced audio" onto this track at `at`, or null when there's nothing to paste
@@ -1097,6 +1306,42 @@ public sealed partial class ArrangementView
             {
                 MenuKit.Item(Loc.T("arrangement.lane_control.split_here"), GlyphKind.Split, () => { if (_o.SplitLinkedAt(new[] { (trackId, idx) }, at)) { _o.Refresh(); _o.ClipsSplit?.Invoke(); } }, MenuKit.SplitKey),
             };
+            edits.Add(MenuKit.Item(Loc.T("arrangement.loop_settings"), GlyphKind.Cycle,
+                () => ShowLoopSettings(trackId, clip)));
+            if (clip.ArrangementLoop is { } loop && loop.Offset != 0)
+                edits.Add(MenuKit.Item(Loc.T("arrangement.loop_reset_offset"), GlyphKind.Cycle,
+                    () => ApplyLoopSettings(trackId, idx, loop.Begin, loop.End, 0, clip.LengthBeats)));
+            if (clip.ArrangementLoop is null && _o.TimeSelectionCovers(trackId, beat))
+            {
+                double begin = Math.Max(0, _o._timeSelStart - clip.StartBeat);
+                double end = Math.Min(clip.LengthBeats, _o._timeSelEnd - clip.StartBeat);
+                if (end > begin)
+                    edits.Add(MenuKit.Item(Loc.T("arrangement.loop_from_range"), GlyphKind.Cycle,
+                        () => ApplyLoopSettings(trackId, idx, begin, end, 0, clip.LengthBeats)));
+            }
+
+            if (HasMultipleLoopOccurrences(clip))
+                edits.Add(MenuKit.Item(Loc.T("arrangement.lane_control.make_repeat_unique"), GlyphKind.ChainLink, () =>
+                {
+                    _o.ClipSourcesChanging?.Invoke();
+                    if (_o._engine?.MakeClipLoopOccurrenceUnique(trackId, idx, beat) is int occurrence && occurrence >= 0)
+                    {
+                        _o.Refresh();
+                        _o.Select(trackId, occurrence, linked: false);
+                    }
+                }));
+            if (clip.SharesSource)
+            {
+                edits.Add(MenuKit.Item(Loc.T("arrangement.select_linked_clips"), GlyphKind.ChainLink,
+                    () => EditLinkedGroup(trackId, idx, makeUnique: false)));
+                edits.Add(MenuKit.Item(Loc.T("arrangement.make_linked_clips_unique"), GlyphKind.ChainLink,
+                    () => EditLinkedGroup(trackId, idx, makeUnique: true)));
+            }
+            if (clip.SharesSource)
+                edits.Add(MenuKit.Item(Loc.T("arrangement.lane_control.make_unique"), GlyphKind.ChainLink, () =>
+                {
+                    _o.MakeClipsUnique([(trackId, idx)]);
+                }));
             if (!clip.IsMidi)
                 edits.Add(MenuKit.Item(Loc.T("arrangement.lane_control.fade_at_splits"), GlyphKind.Split, () =>
                 {
@@ -1112,7 +1357,9 @@ public sealed partial class ArrangementView
             // Consolidate: a right-click inside the time selection acts on that range; otherwise
             // on the multi-selection's span, or just this clip (bakes its edits into one clip).
             bool inRange = _o.TimeSelectionCovers(trackId, beat);
-            edits.Add(MenuKit.Item(inRange ? Loc.T("arrangement.lane_control.consolidate_selection") : Loc.T("common.consolidate"), GlyphKind.Consolidate,
+            string consolidateLabel = inRange ? Loc.T("arrangement.lane_control.consolidate_selection")
+                : clip.ArrangementLoop is not null ? Loc.T("arrangement.consolidate_loops") : Loc.T("common.consolidate");
+            edits.Add(MenuKit.Item(consolidateLabel, GlyphKind.Consolidate,
                 () => { if (!inRange) EnsureSelected(); _o.ConsolidateSelection(); }, MenuKit.ConsolidateKey));
             // Clip deactivate (key 0): the label reflects the clicked clip's current state.
             edits.Add(MenuKit.Item(clip.Active ? Loc.T("arrangement.lane_control.deactivate") : Loc.T("arrangement.lane_control.activate"), GlyphKind.Bypass,
@@ -1269,7 +1516,7 @@ public sealed partial class ArrangementView
                         // Highlight the edge a resize would grab (hover), or the edge actively being trimmed.
                         var edgeHi = Drag.None;
                         if (_hoverEdge != Drag.None && _hoverEdgeTrack == tid && _hoverEdgeClip == c.ClipIndex) edgeHi = _hoverEdge;
-                        else if ((_drag == Drag.TrimL || _drag == Drag.TrimR) && _dragTrackId == tid && _dragClipIndex == c.ClipIndex) edgeHi = _drag;
+                        else if ((_drag == Drag.TrimL || _drag == Drag.TrimR || _drag == Drag.Loop) && _dragTrackId == tid && _dragClipIndex == c.ClipIndex) edgeHi = _drag;
                         DrawClipBody(ctx, _o._tracks[i].ColorIndex, _o._tracks[i].Name, c, y, rh, _o.IsSelected(tid, c.ClipIndex), edgeHi, pitches, tid, i,
                                      take ? rp : null);
                     }
@@ -1327,14 +1574,15 @@ public sealed partial class ArrangementView
 
             // Automation overlay (M9-A3): scrim + envelope + target pill per row.
             if (_o._automationMode) _auto.DrawAutomation(ctx, w);
+            _o.DrawTimeMappingGuide(ctx, w, h);
 
             // Cross-track drag: the dragged clips are hidden on their source lanes
             // (above) and previewed translucently on the destination lane here.
-            if (_groupMove is not null && _moveRowDelta != 0)
+            if (_groupMove is not null && (_copyDrag ? _copyDestinationValid : _moveRowDelta != 0))
                 using (ctx.PushOpacity(0.5))
                     foreach (var m in _groupMove)
                     {
-                        if (IsPartner(m)) continue;   // drawn in place on its own lane
+                        if (!_copyDrag && IsPartner(m)) continue;   // drawn in place on its own lane
                         int destRow = m.origRow + _moveRowDelta;
                         if (destRow < 0 || destRow >= _o._tracks.Count) continue;
                         var dest = _o._tracks[destRow];
@@ -1368,11 +1616,13 @@ public sealed partial class ArrangementView
             {
                 double tb = _drag switch
                 {
-                    Drag.TrimR => (_dragClip?.StartBeat ?? 0) + (_dragClip?.LengthBeats ?? 0),
+                    Drag.TrimR or Drag.Loop => (_dragClip?.StartBeat ?? 0) + (_dragClip?.LengthBeats ?? 0),
                     Drag.TrimL => _dragClip?.StartBeat ?? 0,
                     _          => _pendingClip?.StartBeat ?? 0,
                 };
-                var ft = new NotaFormattedText(_o.FormatBarBeat(tb), CultureInfo.InvariantCulture,
+                string dragText = _drag == Drag.Slip && _dragClip?.ArrangementLoop is { } slip
+                    ? Loc.F("arrangement.loop_offset_value", NotaNum.Str(slip.Offset, "0.###")) : _o.FormatBarBeat(tb);
+                var ft = new NotaFormattedText(dragText, CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, Typeface.Default, 10, TooltipText);
                 double tx = Math.Clamp(_lastPos.X + 12, 6, Math.Max(6, w - ft.Width - 10));
                 double ty = Math.Max(4, _lastPos.Y - 24);
@@ -1492,6 +1742,7 @@ public sealed partial class ArrangementView
             // place in the song (the engine re-bases them on release), so they draw shifted
             // by how far the start moved instead of riding along with the edge (#565).
             double shift = TrimNoteShift(c);
+            var loop = ClipLoopForDrawing(c);
             int span = Math.Max(1, hi - lo + 1);
             // Row step may drop below a pixel on a wide track range; the bar keeps 1px so
             // it stays visible, and the top note still lands inside the clip.
@@ -1499,17 +1750,45 @@ public sealed partial class ArrangementView
             using var _ = ctx.PushClip(r);   // never bleed into adjacent lanes
             var geo = new StreamGeometry();
             using (var g = geo.Open())
-                foreach (var n in c.Notes)
+            {
+                void AddNote(NotaNote note, double begin, double end)
                 {
-                    double nx = _o.BeatToX(c.StartBeat + shift + n.StartBeat);
-                    double nw = Math.Max(2, _o.BeatToX(c.StartBeat + shift + n.StartBeat + n.LengthBeats) - nx);
-                    double ny = Math.Max(r.Y, r.Bottom - (n.Pitch - lo + 1) * step);
+                    double nx = _o.BeatToX(c.StartBeat + begin);
+                    double nw = Math.Max(2, _o.BeatToX(c.StartBeat + end) - nx);
+                    double ny = Math.Max(r.Y, r.Bottom - (note.Pitch - lo + 1) * step);
                     double ww = Math.Min(nw, r.Right - nx);
-                    if (ww <= 0) continue;
-                    double p = appear?.Progress(n.Pitch, c.StartBeat + n.StartBeat) ?? 1;
+                    if (ww <= 0) return;
+                    double p = appear?.Progress(note.Pitch, c.StartBeat + note.StartBeat) ?? 1;
                     if (p < 1) _appearing.Add((new Rect(nx, ny, ww, noteH), p));
                     else AddRect(g, nx, ny, ww, noteH);
                 }
+
+                if (loop is { } region && region.End > region.Begin)
+                {
+                    double period = region.End - region.Begin;
+                    double phase = region.Offset % period;
+                    if (phase < 0) phase += period;
+                    double visibleFrom = Math.Max(0, _o.XToBeat(Math.Max(0, r.X)) - c.StartBeat);
+                    double visibleTo = Math.Min(c.LengthBeats, _o.XToBeat(Math.Min(Bounds.Width, r.Right)) - c.StartBeat);
+                    double origin = Math.Floor((visibleFrom + phase) / period) * period - phase;
+                    for (int occurrence = 0; occurrence < 1024 && origin < visibleTo; ++occurrence, origin += period)
+                    {
+                        double begin = Math.Max(0, origin);
+                        double end = Math.Min(c.LengthBeats, origin + period);
+                        foreach (var note in c.Notes)
+                        {
+                            double noteBegin = Math.Max(begin, origin + note.StartBeat - region.Begin);
+                            double noteEnd = Math.Min(end, origin + note.StartBeat + note.LengthBeats - region.Begin);
+                            if (noteBegin < noteEnd) AddNote(note, noteBegin, noteEnd);
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (var note in c.Notes)
+                        AddNote(note, shift + note.StartBeat, shift + note.StartBeat + note.LengthBeats);
+                }
+            }
             ctx.DrawGeometry(brush, null, geo);
             foreach (var (ar, p) in _appearing) ctx.FillRectangle(AppearBrush(brush, p), ar);
             _appearing.Clear();
@@ -1555,7 +1834,7 @@ public sealed partial class ArrangementView
         }
 
         private bool IsDraggingCrossTrack(int track, int clip)
-            => _groupMove is not null && (_moveRowDelta != 0 || _newTrackSources is not null)
+            => !_copyDrag && _groupMove is not null && (_moveRowDelta != 0 || _newTrackSources is not null)
                && !_groupPartners.Contains((track, clip))
                && _groupMove.Any(m => m.track == track && m.clip == clip);
 
@@ -1810,7 +2089,8 @@ public sealed partial class ArrangementView
             // thin edge in the track colour; its notes, waveform and name in the full colour.
             // Selection is an outline in the text colour, never orange.
             var rect = new Rect(x0, y + 2, Math.Max(2, x1 - x0), rowH - 4);
-            ctx.DrawRectangle(tint, selected ? ClipSelBorder : edge, rect.Deflate(selected ? 0.75 : 0.5), ClipRadius, ClipRadius);
+            using var notchClip = DrawClipOutline(ctx, c, rect.Deflate(selected ? 0.75 : 0.5),
+                tint, selected ? ClipSelBorder : edge, content);
 
             // Resize-edge affordance: a bright bar on the edge a drag would trim.
             if (edgeHi != Drag.None)
@@ -1840,11 +2120,120 @@ public sealed partial class ArrangementView
             }
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
+            DrawSourceLink(ctx, c, rect, content);
 
             // Deactivated clip (key 0): grey it out with a dark scrim so it reads as "off"
             // while still showing its content/geometry. Inset so the (selection) border stays.
             if (!c.Active)
                 ctx.DrawRectangle(InactiveVeil, null, rect.Deflate(1), ClipRadius, ClipRadius);
+        }
+
+        private static bool HasMultipleLoopOccurrences(ClipVM clip)
+        {
+            if (clip.ArrangementLoop is not { } loop) return false;
+            double period = loop.End - loop.Begin;
+            if (period <= 0) return false;
+            double phase = loop.Offset % period;
+            if (phase < 0) phase += period;
+            return clip.LengthBeats > period - phase;
+        }
+
+        private (double Begin, double End, double Offset)? ClipLoopForDrawing(ClipVM clip)
+            => clip.ArrangementLoop ?? (_drag == Drag.Loop && ReferenceEquals(clip, _dragClip)
+                ? (0.0, _origLen, 0.0) : null);
+
+        private DrawingContext.PushedState DrawClipOutline(DrawingContext ctx, ClipVM clip, Rect rect,
+            IBrush fill, IPen? border, IBrush seamInk)
+        {
+            double radius = ClipRadius;
+            var joints = VisibleLoopJoints(clip, rect, radius);
+            var outline = joints is null ? null : BuildLoopOutline(rect, radius, joints);
+            if (outline is null)
+            {
+                ctx.DrawRectangle(fill, border, rect, radius, radius);
+                return default;
+            }
+
+            ctx.DrawGeometry(fill, border, outline);
+            using (ctx.PushOpacity(0.3))
+            {
+                var seam = border ?? new Pen(seamInk);
+                foreach (var (x, r) in joints!)
+                    ctx.DrawLine(seam, new Point(x, rect.Top + r), new Point(x, rect.Bottom - r));
+            }
+            return ctx.PushGeometryClip(outline);
+        }
+
+        private List<(double X, double Radius)>? VisibleLoopJoints(ClipVM clip, Rect rect, double radius)
+        {
+            if (ClipLoopForDrawing(clip) is not { } loop || rect.Height <= 0 || rect.Width <= 0) return null;
+            double period = loop.End - loop.Begin;
+            if (period <= 0 || radius <= 0) return null;
+
+            double phase = loop.Offset % period;
+            if (phase < 0) phase += period;
+            double first = clip.StartBeat + period - phase;
+            double clipEnd = clip.StartBeat + clip.LengthBeats;
+            double corner = Math.Min(radius, Math.Min(rect.Height, rect.Width) / 2);
+            double visibleStart = _o.XToBeat(-2 * corner);
+            double visibleEnd = _o.XToBeat(Bounds.Width + 2 * corner);
+            double beat = first + Math.Max(0, Math.Ceiling((visibleStart - first) / period)) * period;
+            double end = Math.Min(clipEnd, visibleEnd);
+            if (beat >= end || (end - beat) / period > Bounds.Width / 2) return null;
+
+            List<(double X, double Radius)>? joints = null;
+            for (; beat < end; beat += period)
+            {
+                double x = _o.BeatToX(beat);
+                double halfSpacing = Math.Min(x - _o.BeatToX(beat - period),
+                    _o.BeatToX(beat + period) - x) / 2;
+                double edgeSpace = Math.Min(x - (rect.Left + corner), rect.Right - corner - x);
+                double r = Math.Min(corner, Math.Min(halfSpacing, edgeSpace));
+                if (r >= 0.75) (joints ??= new()).Add((x, r));
+                if (beat + period <= beat) break;
+            }
+            return joints;
+        }
+
+        private static StreamGeometry BuildLoopOutline(Rect rect, double radius,
+            List<(double X, double Radius)> joints)
+        {
+            double corner = Math.Min(radius, Math.Min(rect.Height, rect.Width) / 2);
+            var outer = new Size(corner, corner);
+            var turn = SweepDirection.CounterClockwise;
+            var shape = new StreamGeometry();
+            using var path = shape.Open();
+            path.BeginFigure(new Point(rect.Left + corner, rect.Top), isFilled: true);
+            path.ArcTo(new Point(rect.Left, rect.Top + corner), outer, 0, false, turn);
+            path.LineTo(new Point(rect.Left, rect.Bottom - corner));
+            path.ArcTo(new Point(rect.Left + corner, rect.Bottom), outer, 0, false, turn);
+            foreach (var (x, r) in joints)
+            {
+                var arc = new Size(r, r);
+                path.LineTo(new Point(x - r, rect.Bottom));
+                path.ArcTo(new Point(x, rect.Bottom - r), arc, 0, false, turn);
+                path.ArcTo(new Point(x + r, rect.Bottom), arc, 0, false, turn);
+            }
+            path.LineTo(new Point(rect.Right - corner, rect.Bottom));
+            path.ArcTo(new Point(rect.Right, rect.Bottom - corner), outer, 0, false, turn);
+            path.LineTo(new Point(rect.Right, rect.Top + corner));
+            path.ArcTo(new Point(rect.Right - corner, rect.Top), outer, 0, false, turn);
+            for (int i = joints.Count - 1; i >= 0; i--)
+            {
+                var (x, r) = joints[i];
+                var arc = new Size(r, r);
+                path.LineTo(new Point(x + r, rect.Top));
+                path.ArcTo(new Point(x, rect.Top + r), arc, 0, false, turn);
+                path.ArcTo(new Point(x - r, rect.Top), arc, 0, false, turn);
+            }
+            path.EndFigure(isClosed: true);
+            return shape;
+        }
+
+        private static void DrawSourceLink(DrawingContext ctx, ClipVM clip, Rect rect, IBrush ink)
+        {
+            if (!clip.SharesSource || rect.Width < 22 || rect.Height < 16) return;
+            Glyph.Draw(ctx, GlyphKind.ChainLink, new Rect(rect.X + 5, rect.Bottom - 12, 8, 8), ink);
         }
 
         // The Solid clip style (0.59, spec 091): a flat body in the track colour with no outline,
@@ -1858,7 +2247,7 @@ public sealed partial class ArrangementView
             var body = TrackBrush(colorIndex);
             var content = ClipInk(colorIndex);
             var rect = new Rect(x0, y + 2, Math.Max(2, x1 - x0), rowH - 4);
-            ctx.DrawRectangle(body, selected ? ClipSelBorder : null, rect, ClipRadius, ClipRadius);
+            using var notchClip = DrawClipOutline(ctx, c, rect, body, selected ? ClipSelBorder : null, content);
 
             if (edgeHi != Drag.None)
             {
@@ -1889,6 +2278,7 @@ public sealed partial class ArrangementView
             }
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
+            DrawSourceLink(ctx, c, rect, content);
             if (!c.Active)
                 ctx.DrawRectangle(InactiveVeil, null, rect.Deflate(1), ClipRadius, ClipRadius);
         }
@@ -1940,7 +2330,7 @@ public sealed partial class ArrangementView
             var rms = new float[buckets];
             if (ai.WarpEnabled != 0 && ai.WarpBeats > 0)
             {
-                int n = eng.GetClipWarpFullPeaks(trackId, clipIndex, peaks, buckets, rms);
+                int n = eng.GetClipWarpFullPeaks(trackId, clipIndex, peaks, buckets, rms, useOverview: true);
                 if (n <= 0) return;
                 _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = true;
                 _rpMTotal = ai.WarpBeats;
@@ -1950,7 +2340,7 @@ public sealed partial class ArrangementView
             else
             {
                 if (ai.SampleId == 0 || !eng.TryGetSampleInfo(ai.SampleId, out var si) || si.Frames <= 0) return;
-                int n = eng.GetClipSourcePeaks(trackId, clipIndex, peaks, buckets, rms);
+                int n = eng.GetClipSourcePeaks(trackId, clipIndex, peaks, buckets, rms, useOverview: true);
                 if (n <= 0) return;
                 _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = false;
                 _rpMTotal = si.Frames;
@@ -1986,8 +2376,8 @@ public sealed partial class ArrangementView
                     _rpDetail ??= new float[8192 * 2];
                     _rpDetailRms ??= new float[8192];
                     _rpDetailCount = _rpWarped
-                        ? eng.GetClipWarpPeaksRange(_rpTrack, _rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms)
-                        : eng.GetClipSourcePeaksRange(_rpTrack, _rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms);
+                        ? eng.GetClipWarpPeaksRange(_rpTrack, _rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true)
+                        : eng.GetClipSourcePeaksRange(_rpTrack, _rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true);
                     (_rpDetailM0, _rpDetailM1) = (lm0, lm1);
                 }
                 if (_rpDetailCount > 0) (pk, rms, count, m0, m1) = (_rpDetail, _rpDetailRms, _rpDetailCount, lm0, lm1);
@@ -2077,18 +2467,50 @@ public sealed partial class ArrangementView
             if (c.Peaks is null || c.PeakCount <= 0 || r.Height <= 0 || r.Width <= 0) return;
             double mid = r.Y + r.Height / 2;
             double amp = r.Height / 2 - 1;
+            if (ClipLoopForDrawing(c) is { } loop && loop.End > loop.Begin)
+            {
+                double sourceSpan = c.PeakSourceSpan;
+                if (sourceSpan <= 0) return;
+                double envelopeOffset = c.AudioLoopTiming?.Offset ?? 0;
+                double envelopeDuration = c.AudioLoopTiming?.Duration ?? c.LengthBeats;
+                double anchor = c.StartBeat - envelopeOffset;
+                double anchorSeconds = c.Warped ? 0 : _o.AudioPeakSeconds(anchor);
+                var loopGeometry = new StreamGeometry();
+                using (var columns = loopGeometry.Open())
+                {
+                    double period = loop.End - loop.Begin;
+                    double left = Math.Max(r.X, 0);
+                    double right = Math.Min(r.Right, Bounds.Width);
+                    var envelope = c.Adsr;
+                    ForEachWaveColumn(r.X, left, right, (_, _, x) =>
+                    {
+                        double local = Math.Max(0, _o.XToBeat(x + 0.5) - c.StartBeat);
+                        double phase = (local + loop.Offset) % period;
+                        if (phase < 0) phase += period;
+                        double sourceBeat = loop.Begin + phase;
+                        double sourcePosition = c.Warped ? sourceBeat : _o.AudioPeakSeconds(anchor + sourceBeat) - anchorSeconds;
+                        if (sourcePosition < 0 || sourcePosition >= sourceSpan) return;
+                        int bucket = Math.Min(c.PeakCount - 1, (int)(sourcePosition / sourceSpan * c.PeakCount));
+                        float gain = c.Gain * (float)envelope.GainAt(local + envelopeOffset, envelopeDuration);
+                        AddWaveColumn(columns, x, mid, amp, Math.Clamp(c.Peaks[bucket * 2] * gain, -1f, 1f),
+                            Math.Clamp(c.Peaks[bucket * 2 + 1] * gain, -1f, 1f));
+                    });
+                }
+                using (ctx.PushClip(r)) ctx.DrawGeometry(brush, null, loopGeometry);
+                return;
+            }
             // One column per stroke (see ForEachWaveColumn), aggregating every peak bucket that
             // falls in the span it stands for, so nothing between strokes is skipped.
             double vx0 = Math.Max(r.X, 0), vx1 = Math.Min(r.Right, Bounds.Width);
             if (vx1 <= vx0) return;
-            bool mapped = c.Warped && _o.TempoAxis && c.LengthBeats > 0;
-            double startSeconds = mapped ? _o.TempoSeconds(c.StartBeat) : 0;
-            double secondsSpan = mapped ? _o.TempoSeconds(c.StartBeat + c.LengthBeats) - startSeconds : 1;
+            bool mapped = c.Warped && !c.RetainedWarpTiming && _o.TempoAxis && c.LengthBeats > 0;
+            double startSeconds = mapped ? _o.AudioPeakSeconds(c.StartBeat) : 0;
+            double secondsSpan = mapped ? _o.AudioPeakSeconds(c.StartBeat + c.LengthBeats) - startSeconds : 1;
             double FractionAt(double x) => mapped
-                ? (_o.TempoBeat(startSeconds + (x - r.X) / r.Width * secondsSpan) - c.StartBeat) / c.LengthBeats
+                ? (_o.AudioPeakBeat(startSeconds + (x - r.X) / r.Width * secondsSpan) - c.StartBeat) / c.LengthBeats
                 : (x - r.X) / r.Width;
             double XAt(double f) => mapped
-                ? r.X + (_o.TempoSeconds(c.StartBeat + f * c.LengthBeats) - startSeconds) / secondsSpan * r.Width
+                ? r.X + (_o.AudioPeakSeconds(c.StartBeat + f * c.LengthBeats) - startSeconds) / secondsSpan * r.Width
                 : r.X + f * r.Width;
             // The whole-clip overview, or — when the clip is drawn wider than it has buckets —
             // peaks for just the visible slice at one bucket per pixel (#299).
@@ -2152,10 +2574,10 @@ public sealed partial class ArrangementView
             n = Math.Clamp(n, 1, 8192);
             double PixelDistance(double a, double b)
             {
-                if (!c.Warped || !_o.TempoAxis) return Math.Abs(a - b) * widthPx;
-                double start = _o.TempoSeconds(c.StartBeat), end = _o.TempoSeconds(c.StartBeat + c.LengthBeats);
-                return Math.Abs(_o.TempoSeconds(c.StartBeat + a * c.LengthBeats)
-                    - _o.TempoSeconds(c.StartBeat + b * c.LengthBeats)) / (end - start) * widthPx;
+                if (!c.Warped || c.RetainedWarpTiming || !_o.TempoAxis) return Math.Abs(a - b) * widthPx;
+                double start = _o.AudioPeakSeconds(c.StartBeat), end = _o.AudioPeakSeconds(c.StartBeat + c.LengthBeats);
+                return Math.Abs(_o.AudioPeakSeconds(c.StartBeat + a * c.LengthBeats)
+                    - _o.AudioPeakSeconds(c.StartBeat + b * c.LengthBeats)) / (end - start) * widthPx;
             }
             if (c.DetailPeaks is not null && c.DetailCount == n
                 && PixelDistance(c.DetailF0, f0) < 0.5 && PixelDistance(c.DetailF1, f1) < 0.5)
@@ -2167,17 +2589,22 @@ public sealed partial class ArrangementView
             var buf = c.DetailPeaks is { } old && old.Length >= n * 2 ? old : new float[n * 2];
             var rms = c.DetailRms is { } oldRms && oldRms.Length >= n ? oldRms : new float[n];
             int got;
-            if (ai.WarpEnabled != 0 && ai.WarpBeats > 0)
+            if (c.RetainedWarpTiming)
+            {
+                got = eng.GetRetainedWarpPeaks(trackId, c.ClipIndex, f0, f1, buf, n, rms);
+                rev = false; // retained peaks are already in playback order
+            }
+            else if (ai.WarpEnabled != 0 && ai.WarpBeats > 0)
             {
                 double ps = ai.WarpPlayStart, pe = ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats;
-                got = eng.GetClipWarpPeaksRange(trackId, c.ClipIndex, ps + a * (pe - ps), ps + b * (pe - ps), buf, n, rms);
+                got = eng.GetClipWarpPeaksRange(trackId, c.ClipIndex, ps + a * (pe - ps), ps + b * (pe - ps), buf, n, rms, useOverview: true);
             }
             else
             {
                 double len = ai.LengthFrames;
                 if (len <= 0 && eng.TryGetSampleInfo(ai.SampleId, out var si)) len = si.Frames - ai.SourceOffsetFrames;
                 if (len <= 0) return false;
-                got = eng.GetClipSourcePeaksRange(trackId, c.ClipIndex, ai.SourceOffsetFrames + a * len, ai.SourceOffsetFrames + b * len, buf, n, rms);
+                got = eng.GetClipSourcePeaksRange(trackId, c.ClipIndex, ai.SourceOffsetFrames + a * len, ai.SourceOffsetFrames + b * len, buf, n, rms, useOverview: true);
             }
             if (got <= 0) return false;
             if (rev)

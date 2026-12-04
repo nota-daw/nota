@@ -87,7 +87,7 @@ public sealed partial class MixerView
         PaintCueOutput();
         var io = new Border
         {
-            Height = 34, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
+            Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
             Child = new StackPanel { Spacing = 2, Children = { _cueOutput, _cueSources } },
         };
         io.IsVisible = IoShown;

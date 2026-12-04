@@ -38,15 +38,13 @@ public static class PresetService
                 doc.StateBase64 = Convert.ToBase64String(engine.GetPluginState(trackId, -1));
                 return string.IsNullOrEmpty(doc.PluginId) ? null : doc;
             }
-            // Built-in instrument: capture the normalized plugin-params by id (+ a Mosaic's program). Skip kinds whose
-            // state isn't fully recallable from params alone — Grain (10) needs the sample and
-            // the Instrument/Drum racks (3/4) their chains. The Sampler (1) saves its sound —
+            // Built-in instrument: capture normalized plugin params by id (+ a Mosaic program).
+            // Racks additionally carry their complete structural state blob. The Sampler (1) saves its sound —
             // envelope, filter, pitch, loop, voices — and applying it keeps whatever sample is
             // loaded (like its factory presets). Rhythm (12) saves its kit — every voice's
             // sound, the groove and the bus — and applying it keeps the steps, the loaded
             // samples and their regions. Everything else (Synth, Physical, Aurora, Volt, Bass,
             // Pendulum, Operator, Flux, …) is a param-only synth and saves cleanly.
-            if (ik is 3 or 4 or 10) return null;
             {
                 int pc = engine.PluginParamCount(trackId, -1);
                 if (pc <= 0) return null;
@@ -66,6 +64,17 @@ public static class PresetService
                 // Nota Twin: its sequencer patterns travel with the sound (a params-free state blob).
                 if (ik == Nota.Application.Twin.TwinMatrix.Kind && Nota.Application.Twin.TwinPatterns.FromState(engine.GetPluginState(trackId, -1)) is { } pats)
                     doc.StateBase64 = Convert.ToBase64String(Nota.Application.Twin.TwinPatterns.StateWithPatterns(pats));
+                if (ik is 3 or 4)
+                {
+                    doc.StateBase64 = Convert.ToBase64String(engine.GetPluginState(trackId, -1));
+                    doc.RackGrainSamples = CaptureRackGrainSamples(engine, trackId, -1);
+                }
+                if (ik == 10 && engine.TryGetGrainInfo(trackId, out var grain))
+                {
+                    doc.GrainRootNote = grain.RootNote;
+                    if (grain.SampleId != 0 && engine.SampleSource(grain.SampleId) is { Length: > 0 } source)
+                        doc.GrainSample = source;
+                }
                 return doc;
             }
         }
@@ -78,9 +87,11 @@ public static class PresetService
             int pc = engine.DeviceParamCount(trackId, deviceIndex);
             doc.NamedParams = new Dictionary<string, float>(pc);
             for (int i = 0; i < pc; i++)
-                if (engine.DeviceParamName(trackId, deviceIndex, i) is var pn && DeviceView.IsSoundParam(pn))
+                if (DeviceView.IsPresetParam(engine, trackId, deviceIndex, i) &&
+                    engine.DeviceParamName(trackId, deviceIndex, i) is var pn)
                     doc.NamedParams[pn] = engine.DeviceGetParam(trackId, deviceIndex, i);
-            if (bk == EqKind) doc.BandText = CaptureBandText(engine, trackId, deviceIndex);
+            if (SupportsBandText(bk)) doc.BandText = CaptureBandText(engine, trackId, deviceIndex);
+            if (bk == 5) doc.StateBase64 = Convert.ToBase64String(engine.GetPluginState(trackId, deviceIndex));
             return doc;
         }
 
@@ -220,11 +231,10 @@ public static class PresetService
         bool isColor = engine.TrackDeviceBuiltinKind(track, device) == 27;
         for (int i = 0; i < count; i++)
         {
-            string name = engine.DeviceParamName(track, device, i);
-            if (!DeviceView.IsSoundParam(name)) continue;
+            if (!DeviceView.IsPresetParam(engine, track, device, i)) continue;
             if (i < doc.Params.Length)
                 engine.DeviceSetParam(track, device, i, doc.Params[i]);
-            else if (isColor && name is ("Mute low" or "Mute high" or "Pre" or "Post" or DeviceView.ColorPreEnabledParamName))
+            else if (isColor && engine.DeviceParamName(track, device, i) is ("Mute low" or "Mute high" or "Pre" or "Post" or "Pre enabled"))
                 engine.DeviceSetParam(track, device, i, engine.DeviceParamDefault(track, device, i));
         }
     }
@@ -249,14 +259,16 @@ public static class PresetService
                 if (EffectNamed(doc, doc.BuiltinKind) is { Count: > 0 } named)
                 {
                     for (int i = 0; i < pc; i++)
-                        if (engine.DeviceParamName(targetTrackId, di, i) is var name && DeviceView.IsSoundParam(name) &&
+                        if (DeviceView.IsPresetParam(engine, targetTrackId, di, i) &&
+                            engine.DeviceParamName(targetTrackId, di, i) is var name &&
                             named.TryGetValue(name, out var v))
                             engine.DeviceSetParam(targetTrackId, di, i, v);
                 }
                 else
                     ApplyEffectPositional(doc, engine, targetTrackId, di, pc);
                 LegacyRange(doc, engine, targetTrackId, di);
-                if (doc.BuiltinKind == EqKind) ApplyBandText(doc.BandText, engine, targetTrackId, di);
+                if (SupportsBandText(doc.BuiltinKind)) ApplyBandText(doc.BandText, engine, targetTrackId, di);
+                if (doc.BuiltinKind == 5) ApplyState(engine, targetTrackId, di, doc.StateBase64);
                 return "";
             }
             case "builtin-midi-effect":
@@ -283,6 +295,8 @@ public static class PresetService
                 {
                     1 => engine.AddSamplerInstrumentTrack(),
                     2 => engine.AddPhysicalSynthTrack(),
+                    3 => engine.AddInstrumentRackTrack(),
+                    4 => engine.AddDrumRackTrack(),
                     5 => engine.AddWavetableSynthTrack(),
                     6 => engine.AddVoltSynthTrack(),
                     7 => engine.AddBassSynthTrack(),
@@ -297,6 +311,7 @@ public static class PresetService
                     16 => engine.AddKeysTrack(),
                     17 => engine.AddMosaicTrack(),
                     18 => engine.AddTwinTrack(),
+                    19 => engine.AddExternalMidiTrack(),
                     _ => engine.AddInstrumentTrack(),
                 };
                 if (t <= 0) return Loc.T("persistence.preset.failed_to_add_instrument");
@@ -308,10 +323,15 @@ public static class PresetService
                             && doc.NamedParams.TryGetValue(pid, out var v))
                             engine.PluginParamSet(t, -1, i, v);
                 }
-                LoadTwinPatterns(doc, engine, t);
+                if (doc.BuiltinKind == Nota.Application.Twin.TwinMatrix.Kind) LoadTwinPatterns(doc, engine, t);
                 if (doc.BuiltinKind == 5) return LoadAuroraTables(doc, engine, t, undoable: false);
+                if (doc.BuiltinKind is 3 or 4)
+                {
+                    ApplyState(engine, t, -1, doc.StateBase64);
+                    return LoadRackGrainSamples(doc, engine, t);
+                }
                 string mw = LoadMosaicProgram(doc, engine, t);
-                return mw.Length > 0 ? mw : LoadGrainSource(doc, engine, t);
+                return mw.Length > 0 ? mw : LoadGrainSample(doc, (path, root) => engine.SetTrackGrainSample(t, path, root));
             }
             case "plugin-effect":
             {
@@ -337,14 +357,51 @@ public static class PresetService
         }
     }
 
-    // A Nota Grain factory preset plays its own source: render it on first use, then load it.
-    private static string LoadGrainSource(PresetDocument doc, IAudioEngine engine, int trackId)
+    internal static string LoadGrainSample(PresetDocument doc, Func<string, int, bool> setSample)
     {
-        if (doc.BuiltinKind != 10 || string.IsNullOrEmpty(doc.GrainSource)) return "";
+        if (doc.BuiltinKind != 10) return "";
+        if (!string.IsNullOrEmpty(doc.GrainSample))
+            return File.Exists(doc.GrainSample) && setSample(doc.GrainSample, doc.GrainRootNote ?? 60)
+                ? "" : Loc.F("persistence.preset.couldnt_load_the_sample", Path.GetFileName(doc.GrainSample));
+
+        // Factory presets render their source on first use.
+        if (string.IsNullOrEmpty(doc.GrainSource)) return "";
         var src = Grain.GrainSources.ById(doc.GrainSource);
         var path = Grain.GrainSourceLibrary.Ensure(doc.GrainSource);
         if (src is null || path is null) return Loc.F("persistence.preset.couldnt_prepare_the_sample", doc.GrainSource);
-        return engine.SetTrackGrainSample(trackId, path, src.Root) ? "" : Loc.F("persistence.preset.couldnt_load_the_sample", src.Name);
+        return setSample(path, src.Root) ? "" : Loc.F("persistence.preset.couldnt_load_the_sample", src.Name);
+    }
+
+    private static List<RackGrainSample>? CaptureRackGrainSamples(IAudioEngine engine, int trackId, int deviceIndex)
+    {
+        List<RackGrainSample>? samples = null;
+        Capture(deviceIndex);
+        return samples;
+
+        void Capture(int rack)
+        {
+            for (int chain = 0, count = engine.RackDevChainCount(trackId, rack); chain < count; chain++)
+            {
+                if (engine.RackDevChainGrainInfo(trackId, rack, chain, out var grain) && grain.SampleId != 0
+                    && engine.SampleSource(grain.SampleId) is { Length: > 0 } source)
+                    (samples ??= new()).Add(new RackGrainSample { DeviceIndex = rack, Chain = chain, Sample = source, RootNote = grain.RootNote });
+
+                int kind = engine.RackDevChainInstrumentKind(trackId, rack, chain);
+                if (kind is 3 or 4) Capture(Nota.Application.RackMacroMapping.NestedRackBase - chain);
+            }
+        }
+    }
+
+    private static string LoadRackGrainSamples(PresetDocument doc, IAudioEngine engine, int trackId)
+    {
+        if (doc.RackGrainSamples is not { Count: > 0 }) return "";
+        string? warning = null;
+        foreach (var grain in doc.RackGrainSamples)
+        {
+            if (!File.Exists(grain.Sample) || !engine.RackDevChainGrainSetSample(trackId, grain.DeviceIndex, grain.Chain, grain.Sample, grain.RootNote))
+                warning ??= Loc.F("persistence.preset.couldnt_load_the_sample", Path.GetFileName(grain.Sample));
+        }
+        return warning ?? "";
     }
 
     // A built-in instrument's parameters in place: the named ones, every other one back to its
@@ -464,14 +521,16 @@ public static class PresetService
         {
             int pc = engine.DeviceParamCount(trackId, deviceIndex);
             for (int i = 0; i < pc; i++)
-                if (DeviceView.IsSoundParam(engine.DeviceParamName(trackId, deviceIndex, i)))
+                if (DeviceView.IsPresetParam(engine, trackId, deviceIndex, i))
                     engine.DeviceSetParam(trackId, deviceIndex, i, engine.DeviceParamDefault(trackId, deviceIndex, i));
-            if (engine.TrackDeviceBuiltinKind(trackId, deviceIndex) == EqKind) ApplyBandText(null, engine, trackId, deviceIndex);
+            if (SupportsBandText(engine.TrackDeviceBuiltinKind(trackId, deviceIndex))) ApplyBandText(null, engine, trackId, deviceIndex);
         }
         return "";
     }
 
-    private const int EqKind = 0;   // Nota EQ-8
+    private const int EqKind = 0;       // Nota EQ-8
+    private const int DynEqKind = 13;   // Nota Dynamic EQ-8
+    private static bool SupportsBandText(int builtinKind) => builtinKind == EqKind || builtinKind == DynEqKind;
 
     /// <summary>An EQ-8's band labels and notes for a preset (specs/049); null when it has none.</summary>
     private static List<PresetBandText>? CaptureBandText(IAudioEngine engine, int trackId, int deviceIndex)
@@ -530,11 +589,24 @@ public static class PresetService
             }
             case "builtin-instrument":
             {
+                int kind = engine.TrackInstrumentKind(trackId);
+                if (kind is 3 or 4 && doc.BuiltinKind == kind)
+                {
+                    if (kind == 4 && engine is RackChainEngineProxy chain && engine is not NestedRackEngineProxy)
+                        engine = NestedRackEngineProxy.Create(chain.Inner, chain.Chain);
+                    engine.BeginUndoGroup();
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(doc.StateBase64) && engine.RackDevCheckpoint(trackId, -1)) ApplyState(engine, trackId, -1, doc.StateBase64);
+                        return LoadRackGrainSamples(doc, engine, trackId);
+                    }
+                    finally { engine.EndUndoGroup(); }
+                }
                 int pc = engine.PluginParamCount(trackId, -1);
                 // The Sampler's trim and loop points belong to the loaded sample, not the
                 // sound: a preset that doesn't name them leaves them where they are. Likewise
                 // a Rhythm voice's sample region (v{n}_start / _length / _reverse).
-                int kind = engine.TrackInstrumentKind(trackId);
+                kind = engine.TrackInstrumentKind(trackId);
                 bool sampler = kind == 1, rhythm = kind == 12;
                 for (int i = 0; i < pc; i++)
                 {
@@ -547,12 +619,17 @@ public static class PresetService
                     engine.PluginParamSet(trackId, -1, i, v);
                 }
                 if (kind == Nota.Application.Twin.TwinMatrix.Kind) LoadTwinPatterns(doc, engine, trackId, undoable: true);
-                return kind == 10 ? LoadGrainSource(doc, engine, trackId)
+                return kind == 10 ? LoadGrainSample(doc, (path, root) => engine.SetTrackGrainSample(trackId, path, root))
                      : kind == MosaicModel.Kind ? LoadMosaicProgram(doc, engine, trackId) : "";
             }
             case "builtin-effect":
             {
                 if (deviceIndex < 0) return Loc.T("persistence.preset.not_an_effect");
+                if (engine.TrackDeviceBuiltinKind(trackId, deviceIndex) == 5 && doc.BuiltinKind == 5 && !string.IsNullOrEmpty(doc.StateBase64))
+                {
+                    if (engine.RackDevCheckpoint(trackId, deviceIndex)) ApplyState(engine, trackId, deviceIndex, doc.StateBase64);
+                    return "";
+                }
                 int pc = engine.DeviceParamCount(trackId, deviceIndex);
                 if (EffectNamed(doc, engine.TrackDeviceBuiltinKind(trackId, deviceIndex)) is { Count: > 0 } named)
                 {
@@ -560,7 +637,8 @@ public static class PresetService
                     // so switching presets never inherits leftovers from the previous one.
                     // The card size (View, #531) is editor state: the card keeps its S / L size.
                     for (int i = 0; i < pc; i++)
-                        if (engine.DeviceParamName(trackId, deviceIndex, i) is var pn && DeviceView.IsSoundParam(pn))
+                        if (DeviceView.IsPresetParam(engine, trackId, deviceIndex, i) &&
+                            engine.DeviceParamName(trackId, deviceIndex, i) is var pn)
                             engine.DeviceSetParam(trackId, deviceIndex, i,
                                 named.TryGetValue(pn, out var v) ? v : engine.DeviceParamDefault(trackId, deviceIndex, i));
                 }
@@ -570,7 +648,7 @@ public static class PresetService
                 }
                 LegacyRange(doc, engine, trackId, deviceIndex);
                 // The preset's band labels replace the device's (none for a factory preset).
-                if (engine.TrackDeviceBuiltinKind(trackId, deviceIndex) == EqKind) ApplyBandText(doc.BandText, engine, trackId, deviceIndex);
+                if (SupportsBandText(engine.TrackDeviceBuiltinKind(trackId, deviceIndex))) ApplyBandText(doc.BandText, engine, trackId, deviceIndex);
                 return "";
             }
             case "builtin-midi-effect":

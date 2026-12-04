@@ -30,6 +30,11 @@ on:
 permissions:
   contents: write   # create the release + upload assets
 
+# The public client ID of Nota's GitHub OAuth app (repository variable), baked into the app
+# so Settings -> Connections can sign in to submit themes. Unset -> sign-in is unavailable.
+env:
+  NOTA_GITHUB_CLIENT_ID: ${{ vars.NOTA_GITHUB_CLIENT_ID }}
+
 jobs:
   # --------------------------------------------------------------------------------
   # Gate: the tag must be on main, must match the VERSION file, and must have a

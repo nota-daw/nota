@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Preferences → Downloads: one page for Plug-ins, Sample Packs and AI Models, picked with a
+// Preferences → Downloads: one page for Plug-ins, Sample Packs, AI Models and Themes, picked with a
 // switch beside the title (PreferencesWindow.Store.cs / .Samples.cs / .Models.cs build each).
 // The title, switch and intro scroll away; the filter / search / Refresh toolbar sticks to the
 // top of the pane. It lives in an overlay above the ScrollViewer, held level with a spacer in
@@ -20,13 +20,13 @@ namespace Nota.App;
 
 public sealed partial class PreferencesWindow
 {
-    private static readonly string[] DownloadSources = { Loc.T("preferences.plug_ins"), Loc.T("preferences.downloads.sample_packs"), Loc.T("preferences.downloads.ai_models") };
-    private int _downloadSource;   // 0 = plug-ins, 1 = sample packs, 2 = AI models; kept for the window's life
+    private static readonly string[] DownloadSources = { Loc.T("preferences.plug_ins"), Loc.T("preferences.downloads.sample_packs"), Loc.T("preferences.downloads.ai_models"), Loc.T("preferences.downloads.themes") };
+    private int _downloadSource;   // 0 = plug-ins, 1 = sample packs, 2 = AI models, 3 = themes; kept for the window's life
 
     private Control DownloadsPane(Control header)
     {
-        var (toolbar, body) = _downloadSource switch { 0 => StoreParts(), 1 => PackParts(), _ => ModelParts() };
-        var intro = Caption(_downloadSource switch { 0 => StoreIntro, 1 => PacksIntro, _ => ModelsIntro }, muted: true);
+        (Control? toolbar, Control body) = _downloadSource switch { 0 => StoreParts(), 1 => PackParts(), 2 => ModelParts(), _ => (null, ThemesCatalogPane()) };
+        var intro = Caption(_downloadSource switch { 0 => StoreIntro, 1 => PacksIntro, 2 => ModelsIntro, _ => Loc.T("preferences.theme_registry.intro") }, muted: true);
         intro.MaxWidth = 600;
         intro.HorizontalAlignment = HorizontalAlignment.Left;
         intro.Margin = new Thickness(0, 0, 0, 4);

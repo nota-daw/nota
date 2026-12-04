@@ -45,6 +45,16 @@
     background-size: 128px 100%, 32px 100%;
     -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,.9), rgba(0,0,0,.25));
   }
+  /* The optional backdrop: a real screenshot, cropped, faint at the top (the text stays clean)
+     and clearer towards the bottom, where it carries the poster's second feature. */
+  .backdrop {
+    position: absolute; left: 0; top: 0; width: 1280px; background-repeat: no-repeat;
+    -webkit-mask-image:
+      linear-gradient(to bottom, transparent 0%, rgba(0,0,0,.5) 35%, #000 70%),
+      linear-gradient(to right, rgba(0,0,0,.15) 0%, rgba(0,0,0,.35) 30%, #000 62%);
+    -webkit-mask-composite: source-in; mask-composite: intersect;
+  }
+  .backdrop-label { position: absolute; left: 64px; bottom: 92px; }
   .top { position: absolute; left: 64px; top: 60px; right: 64px; display: flex; gap: 44px; }
   .intro { flex: 0 0 468px; display: flex; flex-direction: column; }
 
@@ -98,6 +108,7 @@
 </head>
 <body>
 <div class="grid"></div>
+<div class="backdrop" id="backdrop"></div>
 <div class="top">
   <div class="intro">
     <div class="brand"><img src="logo.svg" alt=""><span>Nota</span><em id="kind"></em></div>
@@ -127,6 +138,24 @@
     l.innerHTML = `<b>${esc(o.title)}</b>${o.label ? `<i>${esc(o.label)}</i>` : ''}${o.note ? `<span>${esc(o.note)}</span>` : ''}`;
     return l;
   };
+
+  // The backdrop: the crop [x, y, w, h] (image pixels, of an image `size` [w, h]) scaled to the
+  // poster's width, `top` px from the top. No stretching, and no wait for the image to load.
+  if (P.background?.image) {
+    const b = document.getElementById('backdrop');
+    const [iw, ih] = P.background.size;
+    const [x, y, w, h] = P.background.crop ?? [0, 0, iw, ih];
+    const k = 1280 / w;
+    b.style.backgroundImage = `url("${P.background.image}")`;
+    b.style.backgroundSize = `${iw * k}px ${ih * k}px`;
+    b.style.backgroundPosition = `${-x * k}px ${-y * k}px`;
+    b.style.top = `${P.background.top ?? 0}px`;
+    b.style.height = `${h * k}px`;
+    b.style.opacity = P.background.opacity ?? 0.6;
+    if (P.background.title) {
+      const l = label(P.background); l.classList.add('backdrop-label'); document.body.append(l);
+    }
+  }
 
   if (P.hero) {
     const h = document.getElementById('hero');

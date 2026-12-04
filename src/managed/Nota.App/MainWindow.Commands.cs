@@ -76,6 +76,7 @@ public partial class MainWindow
         B("view.mixer", ToggleMixer);
         B("view.assistant", ToggleAssistant);
         B("view.mixerFloat", () => SetMixerFloating(!MixerFloating));
+        B("view.midiRoutes", ToggleMidiRoutes);   // specs/115
         B("view.connectPhone", ShowConnectPhone);
         B("view.articulationMaps", ShowArticulationMaps);
         B("view.toggleBrowser", () => OnMenuToggleBrowser(this, e));
@@ -89,6 +90,14 @@ public partial class MainWindow
         B("view.popOutDetail", () => OnToggleDetailWindow(this, e));
         B("view.toggleOverview", () => OnMenuToggleOverview(this, e));
         B("view.toggleSections", () => OnMenuToggleSections(this, e));
+        B("view.toggleMeterTrack", () =>
+        {
+            Timeline.ShowMeterTrack = !Timeline.ShowMeterTrack;
+            MeterTrackToggle.IsChecked = Timeline.ShowMeterTrack;
+            if (_vm is not { } vm) return;
+            vm.Settings.Current.ArrangementShowMeterTrack = Timeline.ShowMeterTrack;
+            vm.Settings.Save();
+        });
         B("edit.resetSectionName", () => { string status = Timeline.ResetSectionNameAtPlayhead(); if (_vm is not null) _vm.StatusText = status; });
         B("edit.moveSectionEarlier", () => SectionStatus(Timeline.MoveSectionAtPlayhead(later: false)));
         B("edit.moveSectionLater", () => SectionStatus(Timeline.MoveSectionAtPlayhead(later: true)));
@@ -156,7 +165,7 @@ public partial class MainWindow
         G("grid.snap", SnapGrid.ToggleSnap);
         G("grid.adaptive", SnapGrid.ToggleAdaptive);
 
-        B("roll.quantize", () => { if (_editorRoll is { } roll) { roll.Quantize(1.0); if (_vm is not null) _vm.StatusText = Loc.T("main.commands.quantized_notes"); } }, Roll);
+        B("roll.quantize", () => { if (_editorRoll is { } roll) { roll.QuantizeSelection(); if (roll.SelectedNotes().Count > 0 && _vm is not null) _vm.StatusText = Loc.T("main.commands.quantized_notes"); } }, Roll);
         B("roll.octaveUp", () => _editorRoll?.TransposeBy(12), Roll);
         B("roll.octaveDown", () => _editorRoll?.TransposeBy(-12), Roll);
         B("roll.fitNotes", () => _editorRoll?.FitToNotes(), Roll);
@@ -174,7 +183,7 @@ public partial class MainWindow
             ("prefs.audio", "Audio"), ("prefs.outputs", "Outputs"), ("prefs.inputs", "Inputs"), ("prefs.midi", "MIDI"),
             ("prefs.gamepads", "Gamepads"), ("prefs.remote", "Remote"), ("prefs.mcp", "MCP"),
             ("prefs.plugins", "Plug-ins"), ("prefs.downloads", "Downloads"),
-            ("prefs.appearance", "Appearance"), ("prefs.language", "Language"), ("prefs.editing", "Editing"),
+            ("prefs.appearance", "Appearance"), ("prefs.graphics", "Graphics"), ("prefs.connections", "Connections"), ("prefs.language", "Language"), ("prefs.editing", "Editing"),
             ("prefs.library", "Library"), ("prefs.shortcuts", "Shortcuts"), ("prefs.updates", "Updates"),
         })
             B(id, () => ShowPreferencesPage(page));

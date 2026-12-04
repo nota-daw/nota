@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Controls;
+using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Presentation;
 using Nota.Application.Localization;
@@ -42,20 +43,17 @@ public sealed partial class DeviceChainView
         return menu;
     }
 
-    // Installed plug-in instruments, by name (the catalog line reads "Name | Format | inst | Vendor | …").
+    // Enabled plug-in instruments, by name.
     private List<BrowserItem> PluginInstruments()
     {
-        var list = new List<BrowserItem>();
-        if (_catalog is not { } catalog) return list;
-        for (int i = 0; i < catalog.Count; i++)
+        if (App.Services?.GetService<PluginAvailability>() is not { } plugins) return [];
+        return plugins.Entries().Where(p => p.IsInstrument).Select(p => new BrowserItem
         {
-            string? desc = catalog.Description(i);
-            if (desc is null || !desc.Contains("| inst |")) continue;
-            var parts = desc.Split('|');
-            string name = parts[0].Trim(), fmt = parts.Length > 1 ? parts[1].Trim() : "";
-            list.Add(new BrowserItem { Name = fmt.Length > 0 ? $"{name} ({fmt})" : name, Kind = BrowserItemKind.PluginInstrument, CatalogIndex = i });
-        }
-        return list.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            Name = p.Format.Length > 0 ? $"{p.Name} ({p.Format})" : p.Name,
+            Kind = BrowserItemKind.PluginInstrument,
+            CatalogIndex = p.Index,
+            PluginId = p.Id,
+        }).OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     // The shown track's Instrument Rack card, for drops that come from elsewhere (a Session column).

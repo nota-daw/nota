@@ -18,7 +18,6 @@ namespace Nota.App;
 public sealed partial class PianoRollView
 {
     private const double FoldedPadKeysW = 96;   // room for "Hat closed" beside the rows
-    private const double MaxPadRowH = 24;       // a fitted kit's rows stop growing here
 
     private PianoRowMap _rows = PianoRowMap.Chromatic(MinPitch, MaxPitch);
     private bool _rowsArePads;                   // the rows are a Drum Rack's pads
@@ -139,9 +138,8 @@ public sealed partial class PianoRollView
     private void UsePadRowH(double h)
     {
         _padFit = false;
-        _rowH = Math.Clamp(h, MinRowH, MaxRowH);
-        _keys.Height = RangeH;
-        _gridControl.Height = RangeH;
+        _rowH = h;
+        UpdatePitchExtent();
         Invalidate();
     }
 
@@ -152,14 +150,6 @@ public sealed partial class PianoRollView
 
     /// <summary>The user zoomed the rows: a fitted kit stays at their height from now on.</summary>
     internal void PadRowsZoomed() => _padFit = false;
-
-    // A fitted kit follows the editor's height, both ways (docked panel ↔ pop-out, a window
-    // maximized or restored), until the user zooms rows.
-    private void RefitPadsOnResize()
-    {
-        if (!_fold || !_rowsArePads || !_padFit || _gridControl.Dragging) return;
-        FitPads();
-    }
 
     // Another clip loaded with its saved (keyboard) row height: a folded kit keeps that as
     // the height to unfold to, and takes the kit zoom saved with the clip, or fits its pads.
@@ -203,10 +193,9 @@ public sealed partial class PianoRollView
         double keysW = padRows ? FoldedPadKeysW : KeysW;
         foreach (var c in _keyColumns) c.Width = new GridLength(keysW);
         _overlayHost.Margin = new Avalonia.Thickness(keysW, 0, 0, 0);
-        _keys.Height = RangeH;
-        _gridControl.Height = RangeH;
+        UpdatePitchExtent();
         _pendingCenter = false;
-        _pendingVOffset = Math.Max(0, _rows.NearestRow(anchor) * rowH);
+        _pendingVOffset = Math.Max(0, _rows.NearestRow(anchor) * RowH);
         ApplyPendingVOffset();
         // A fitted kit that gained or lost pads fits again (a zoom the user chose stays).
         if (kitResized && _padFit) FitPads();

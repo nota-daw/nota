@@ -57,6 +57,7 @@ public sealed partial class MixerView : UserControl
     private readonly GroupBandsLayer _bands = new();
     // Meters fed each UI tick: the control (to skip hidden strips) and its Push.
     private readonly List<(int trackId, Control ctl, Action<NotaMeter> push)> _meters = new();
+    private readonly TrackMeterBatch _meterBatch = new();
     private readonly List<(int trackId, int bus, MiniFader fader)> _sendFaders = new();
     // Sends / I/O sections are collapsible across every strip (mockup 1f header
     // toggles); we keep the section borders so a toggle can hide them all at once.
@@ -71,8 +72,8 @@ public sealed partial class MixerView : UserControl
     // Section heights per layout (specs/070): the height fitting is the same for both.
     private sealed record StripMetrics(double Width, double Header, double Io, double Sends, double Pan,
         double FaderMin, double FaderComfort, double FaderMax, double FaderPad, double Buttons);
-    private static readonly StripMetrics Regular = new(154, 24, 34, 42, 38, 72, 120, 190, 16, 28);
-    private static readonly StripMetrics CompactMetrics = new(72, 24, 18, 42, 22, 72, 120, 220, 8, 66);
+    private static readonly StripMetrics Regular = new(154, 24, 40, 42, 38, 72, 120, 190, 16, 28);
+    private static readonly StripMetrics CompactMetrics = new(72, 24, 22, 42, 22, 72, 120, 220, 8, 66);
     private StripMetrics M => _compact ? CompactMetrics : Regular;
     private double FaderMax => M.FaderMax;
     private double FaderMin => M.FaderMin;
@@ -268,6 +269,11 @@ public sealed partial class MixerView : UserControl
         var footer = Footer();
         DockPanel.SetDock(footer, Dock.Bottom);
         dock.Children.Add(footer);
+        // MIDI routes (specs/115 US3): a side panel beside the strips, the strips still usable.
+        _routes = new MidiRoutesPanel(engine) { IsVisible = false };
+        _routes.TrackPicked += id => TrackPicked?.Invoke(id);
+        DockPanel.SetDock(_routes, Dock.Right);
+        dock.Children.Add(_routes);
         dock.Children.Add(_main);
         Content = dock;
         ApplyView();
@@ -495,8 +501,9 @@ public sealed partial class MixerView : UserControl
     }
 
     // A folded group's dots: a hidden member is soloed, armed, or peaked at 0 dBFS since the fold.
-    private void UpdateHiddenState()
+    private void UpdateHiddenState(bool refreshMeters = true)
     {
+        if (refreshMeters) _meterBatch.Refresh(_engine);
         foreach (var g in _strips)
         {
             if (g.SoloDot is null) continue;
@@ -508,7 +515,7 @@ public sealed partial class MixerView : UserControl
                     if (_engine.TryGetTrackInfo(idx, out var ti)) { solo |= ti.Soloed != 0; arm |= ti.Armed != 0; }
                 if (!_clipLatched.Contains(g.Id))
                     foreach (int id in g.HiddenIds)
-                        if (_engine.TryGetTrackMeter(id, out var m) && (m.PeakL >= 1f || m.PeakR >= 1f)) { _clipLatched.Add(g.Id); break; }
+                        if (_meterBatch.TryGet(id, out var m) && (m.PeakL >= 1f || m.PeakR >= 1f)) { _clipLatched.Add(g.Id); break; }
             }
             g.SoloDot.IsVisible = solo;
             g.ArmDot!.IsVisible = arm;
@@ -522,12 +529,13 @@ public sealed partial class MixerView : UserControl
         // A track added or removed while the mixer is open gets (or loses) its strip; a track
         // moved into or out of a group, or a group renamed or recoloured, moves its band.
         if (_builtTrackCount >= 0 && (_engine.TrackCount != _builtTrackCount || ShapeChanged())) Refresh();
+        _meterBatch.Refresh(_engine);
         foreach (var (id, ctl, push) in _meters)
         {
             if (!ctl.IsEffectivelyVisible) continue;   // a folded strip reads nothing
             if (id == CueMeterId) push(_engine.CueMeter());
             else if (id < 0) push(_engine.MasterMeter());
-            else if (_engine.TryGetTrackMeter(id, out var m)) push(m);
+            else if (_meterBatch.TryGet(id, out var m)) push(m);
         }
         UpdateCue();
         // Follow master volume changes made elsewhere (MST, Master row, Remote, project load).
@@ -547,7 +555,7 @@ public sealed partial class MixerView : UserControl
             if (Math.Abs(send.Value - v) > 1e-3) send.Value = v;
         }
         FollowStrips();
-        UpdateHiddenState();
+        UpdateHiddenState(refreshMeters: false);
         SyncPanLaw();   // undo/redo or a load elsewhere may have changed it
     }
 
@@ -681,7 +689,7 @@ public sealed partial class MixerView : UserControl
         var left = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
-            Children = { new TextBlock { Text = Loc.T("common.show"), FontSize = NotaType.Caption, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center }, sendsToggle, ioToggle, CompactToggle() },
+            Children = { new TextBlock { Text = Loc.T("common.show"), FontSize = NotaType.Caption, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center }, sendsToggle, ioToggle, CompactToggle(), RoutesToggle() },
         };
 
         var divider = new Border { Width = 1, Height = 20, Background = BorderDef, VerticalAlignment = VerticalAlignment.Center };
@@ -751,6 +759,52 @@ public sealed partial class MixerView : UserControl
             CompactChanged?.Invoke(_compact);
         };
         _paintCompactToggle = Paint;
+        Paint();
+        return b;
+    }
+
+    // ---- MIDI routes panel (specs/115 US3) -------------------------------------------------------
+
+    private MidiRoutesPanel? _routes;
+    private Action? _paintRoutesToggle;
+
+    /// <summary>Raised when the footer's MIDI routes key opens or closes the panel.</summary>
+    public event Action<bool>? MidiRoutesChanged;
+
+    /// <summary>The MIDI routes side panel is open.</summary>
+    public bool MidiRoutesVisible
+    {
+        get => _routes?.IsVisible == true;
+        set
+        {
+            if (_routes is null || _routes.IsVisible == value) return;
+            _routes.IsVisible = value;
+            if (value) _routes.Refresh(force: true);
+            _paintRoutesToggle?.Invoke();
+        }
+    }
+
+    // A two-state key painted like Compact.
+    private Border RoutesToggle()
+    {
+        var t = new TextBlock { Text = Loc.T("midi_routes.title"), FontSize = NotaType.Body, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var b = new Border { Height = NotaSize.Chip, Padding = new Thickness(10, 0), CornerRadius = NotaRadius.Group, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand), Child = t };
+        ToolTip.SetTip(b, Loc.T("midi_routes.tip"));
+        void Paint()
+        {
+            bool on = MidiRoutesVisible;
+            b.Background = on ? NotaPalette.AccentSoft : NotaPalette.Well;
+            b.BorderBrush = Brushes.Transparent;
+            t.Foreground = on ? NotaPalette.AccentBright : TextSecondary;
+        }
+        b.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            MidiRoutesVisible = !MidiRoutesVisible;
+            MidiRoutesChanged?.Invoke(MidiRoutesVisible);
+        };
+        _paintRoutesToggle = Paint;
         Paint();
         return b;
     }
@@ -944,10 +998,10 @@ public sealed partial class MixerView : UserControl
 
     private Control IoRow(string io1, string io2) => new Border
     {
-        Height = 34, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
+        Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
         Child = new StackPanel
         {
-            Spacing = 2,
+            Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 new TextBlock { Text = io1, FontSize = 8, Foreground = TextTertiary },
@@ -995,16 +1049,17 @@ public sealed partial class MixerView : UserControl
         if (compact)   // one line: the selector alone, its label in the tooltip (specs/070)
         {
             cb.Height = 14;
+            cb.VerticalAlignment = VerticalAlignment.Center;
             cb.Padding = new Thickness(1, 0);   // the arrow column keeps 32 px of the 62; leave the text what is left
             ToolTip.SetTip(cb, Loc.T("mixer.midi_in"));
-            return new Border { Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4, 2), Child = cb };
+            return new Border { Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4, 0), Child = cb };
         }
         return new Border
         {
-            Height = 34, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
+            Height = IoH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(7, 4),
             Child = new StackPanel
             {
-                Spacing = 2,
+                Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
                     new TextBlock { Text = Loc.T("mixer.midi_in"), FontSize = 8, Foreground = TextTertiary },
