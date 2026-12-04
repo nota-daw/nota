@@ -106,7 +106,7 @@ NOTA_ALWAYS_INLINE Vec4f log2(Vec4f x) NOTA_RT_SAFE {
     const Vec4f safeX = Vec4f::select(tooSmall, Vec4f::splat(1.0f), x);
 
     const Vec4u rawBits = safeX.toUintBits();
-    const Vec4i e = Vec4i{Vec4u::shiftRight<23>(rawBits).raw} - Vec4i::splat(127);
+    const Vec4i e = Vec4i::fromUnsigned(Vec4u::shiftRight<23>(rawBits)) - Vec4i::splat(127);
     const Vec4u mantBits = (rawBits & Vec4u::splat(0x007FFFFFu)) | Vec4u::splat(0x3F800000u);
     const Vec4f m = Vec4f::fromUintBits(mantBits) - Vec4f::splat(1.0f);
 

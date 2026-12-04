@@ -178,6 +178,22 @@ template <> struct Vec<int32_t, 4> {
 
     NOTA_ALWAYS_INLINE static Vec zero() noexcept { return splat(0); }
 
+    // Reinterpret unsigned lanes as signed (bit pattern unchanged). The NEON vector types
+    // don't convert implicitly under GCC, so cross-type moves must go through here.
+    NOTA_ALWAYS_INLINE static Vec fromUnsigned(Vec4u u) noexcept {
+#if defined(NOTA_SIMD_NEON)
+        return {vreinterpretq_s32_u32(u.raw)};
+#elif defined(NOTA_SIMD_SSE2)
+        return {u.raw};
+#else
+        return {
+            { { static_cast<int32_t>(u.raw.d[0]),
+                static_cast<int32_t>(u.raw.d[1]),
+                static_cast<int32_t>(u.raw.d[2]),
+                static_cast<int32_t>(u.raw.d[3]) } }};
+#endif
+    }
+
     NOTA_ALWAYS_INLINE friend Vec operator+(Vec a, Vec b) noexcept {
 #if defined(NOTA_SIMD_NEON)
         return {vaddq_s32(a.raw, b.raw)};
