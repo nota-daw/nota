@@ -431,6 +431,15 @@ if (args.Length >= 1 && args[0] == "--samples")
     Console.WriteLine(failures == 0 ? "SAMPLES PASSED" : $"SAMPLES FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Community themes alone: `--theme-registry`; with a URL or path it also reads that index.
+if (args.Length >= 1 && args[0] == "--theme-registry")
+{
+    Console.WriteLine("-- community themes: theme registry --");
+    foreach (var (ok, label) in ThemeRegistryTests.Run()) Check(ok, label);
+    if (failures == 0 && args.Length >= 2) return ThemeRegistryTests.Live(args[1]);
+    Console.WriteLine(failures == 0 ? "THEME REGISTRY PASSED" : $"THEME REGISTRY FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 if (args.Length >= 2 && args[0] == "--sample-dump") { SmartSampleTests.Dump(args[1]); return 0; }
 // Smart samples (key / tempo / loop analysis, the library index) alone: `--smart-samples`.
 if (args.Length >= 1 && args[0] == "--smart-samples")
@@ -16937,6 +16946,10 @@ foreach (var (ok, label) in PluginAvailabilityTests.Run()) Check(ok, label);
 // --- get samples: sample registry index, pack install/uninstall from local archives ---
 Console.WriteLine("-- get samples: sample registry store --");
 foreach (var (ok, label) in SampleStoreTests.Run()) Check(ok, label);
+
+// --- community themes: the theme registry's index ---
+Console.WriteLine("-- community themes: theme registry --");
+foreach (var (ok, label) in ThemeRegistryTests.Run()) Check(ok, label);
 
 // --- smart samples: tempo / key / loop analysis, the library index, filters, similar ---
 Console.WriteLine("-- smart samples: analysis + library index --");

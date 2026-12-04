@@ -12,6 +12,16 @@
     <ApplicationIcon Condition="$([MSBuild]::IsOSPlatform('Windows')) or $(RuntimeIdentifier.StartsWith('win'))">..\..\..\assets\icons\windows\nota.ico</ApplicationIcon>
   </PropertyGroup>
 
+  <!-- The GitHub client ID is public. Desktop device authorization needs no client secret.
+       -p:NotaGitHubClientId=… wins; otherwise the build takes NOTA_GITHUB_CLIENT_ID from the
+       environment (the release workflow sets it from the repository variable). -->
+  <PropertyGroup>
+    <NotaGitHubClientId Condition="'$(NotaGitHubClientId)' == ''">$(NOTA_GITHUB_CLIENT_ID)</NotaGitHubClientId>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NotaGitHubClientId)' != ''">
+    <AssemblyMetadata Include="NotaGitHubClientId" Value="$(NotaGitHubClientId)" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- specs/101: the headless Modular checks drive the picker panel directly. -->
     <InternalsVisibleTo Include="Nota.ModularUiTest" />

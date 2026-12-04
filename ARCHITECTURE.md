@@ -223,6 +223,14 @@ copied into `<data>/plugins/VST3/<id>/`, which is registered as a scan path. Set
 `NOTA_DATA_DIR` to relocate the data dir, including the native catalog and scan paths, for
 tests.
 
+Community themes (`IThemeRegistry` → `Infrastructure/ThemeStore/`) follow the same shape:
+the [theme registry](https://github.com/nota-daw/nota-themes-registry) validates every
+theme in CI and publishes one `index.json` on GitHub Pages when a pull request merges into
+`main`. Nota validates each theme again before showing it and installs it into the user
+themes folder (`NOTA_THEME_REGISTRY` overrides the index). Submitting a theme goes through
+the GitHub API under the user's account (`Nota.App/Theme/GitHubThemeRegistry*`); the token
+is kept by `SecretStore` in the OS password store, never in settings.
+
 This module is also the reason Nota's open build is AGPL — see
 [`LICENSES/README.md`](LICENSES/README.md#why-agpl-and-not-gpl).
 

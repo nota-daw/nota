@@ -49,6 +49,20 @@ The scripts pass their arguments to Nota.
 pwsh scripts/run.ps1  # Windows
 ```
 
+### GitHub connection for community theme submissions
+
+Enable device flow on the Nota GitHub OAuth app and pass its public client ID via
+`-p:NotaGitHubClientId=…` or set `NOTA_GITHUB_CLIENT_ID` in the environment when building
+or publishing Nota; the release workflow takes it from the repository variable
+`NOTA_GITHUB_CLIENT_ID`. A build without it still reads `NOTA_GITHUB_CLIENT_ID` from the
+running app's environment, which is handy for local development. The app asks for
+`public_repo` access and saves the token in the system's password store (Windows
+Credential Manager, the macOS keychain, or the Secret Service through `secret-tool` on
+Linux). Without a store, the connection lasts for the session only.
+
+The theme catalog is the registry's published `index.json` and needs no OAuth client ID.
+Set `NOTA_THEME_REGISTRY` to another index (a URL or a local file) to test a registry build.
+
 ## Performance gate
 
 `scripts/perf-gate.sh` checks that an engine change does not make Nota slower. It builds
