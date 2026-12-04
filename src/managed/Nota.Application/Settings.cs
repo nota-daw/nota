@@ -230,7 +230,9 @@ public sealed class Settings
     public int ArrangementClipLabels { get; set; } = 1;
     /// <summary>Show the song-structure (sections) lane over the ruler.</summary>
     public bool ArrangementShowSections { get; set; } = true;
-    public bool ArrangementShowMeterTrack { get; set; } = true;
+    /// <summary>Show the time signature track over the ruler. Off by default: meter changes
+    /// still apply while it is hidden (View ▸ Toggle time signature track shows it).</summary>
+    public bool ArrangementShowMeterTrack { get; set; }
     public ClickSounds MetronomeSounds { get; set; } = new();
     public Dictionary<string, ClickPatternPreset> MetronomePatterns { get; set; } = new();
     /// <summary>The arrangement's track-header column sits on the right of the lanes (#72);

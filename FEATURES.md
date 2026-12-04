@@ -56,10 +56,13 @@ on a pool of render threads, export and freeze use every core, and an idle engin
 - **Time Signature Track**: Add meter markers at bar boundaries in the lane below Sections.
   Double-click empty space or right-click the lane to add a marker. Click a marker to edit
   or delete it, or drag it to another bar.
-  Show or hide the lane with the toolbar button beside Assistant. The transport readout,
+  The lane is hidden by default: show or hide it with the toolbar button beside Assistant or
+  View ▸ Toggle time signature track, and add a marker at the playhead with its **+ Add**
+  button. Meter changes apply whether or not the lane is shown. The transport readout,
   Arrangement and Piano Roll grids, and default metronome follow the project's meters.
 - **Metronome click patterns**: Right-click the metronome, choose the number of subdivisions,
-  and assign strong, normal or muted clicks for the active meter region. Use built-in patterns
+  and assign strong, normal or muted clicks for the active meter region: click a beat in the
+  strip to step it, right-click to pick; the sounding click lights up while playing. Use built-in patterns
   for common groupings or save and reuse your own. Import audio for the Normal and Strong
   voices in the **Sounds** tab, and recall both sounds with saved presets.
 - **Meter grid accents**: Choose subdivisions for thick vertical lines per meter region in

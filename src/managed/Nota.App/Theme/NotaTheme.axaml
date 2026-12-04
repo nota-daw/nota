@@ -1054,6 +1054,48 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
   </Style>
 
+  <!-- A number field in a form (the time signature popover): the same well, size and focus
+       outline as TextBox.field, no spinner buttons — Up / Down and the wheel still step it. -->
+  <Style Selector="NumericUpDown.field">
+    <Setter Property="Height" Value="{StaticResource Control.Shell}"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="ShowButtonSpinner" Value="False"/>
+    <Setter Property="Background" Value="{DynamicResource Brush.Well}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{StaticResource Radius.Field}"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="NumericUpDown.field:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Brush.WellTrack}"/>
+  </Style>
+  <Style Selector="NumericUpDown.field:focus-within">
+    <Setter Property="Background" Value="{DynamicResource Brush.Well}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+  </Style>
+  <Style Selector="NumericUpDown.field:disabled">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextDisabled}"/>
+  </Style>
+  <Style Selector="NumericUpDown.field /template/ ButtonSpinner">
+    <Setter Property="MinHeight" Value="0"/>
+  </Style>
+  <Style Selector="NumericUpDown.field /template/ TextBox">
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="Padding" Value="9,0"/>
+    <Setter Property="FontSize" Value="11.5"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource Brush.Accent}"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="NumericUpDown.field /template/ TextBox /template/ Border#PART_BorderElement">
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+
   <!-- ===== Typed value (specs/035): the read-out itself turns editable =====
        No well and no frame — the value keeps its own font, size and alignment, and a 1px
        accent line under it says it is live. The number is selected in the accent wash;
@@ -1473,6 +1515,11 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Seam}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="{StaticResource Radius.Field}"/>
+  </Style>
+  <!-- A small form in a popover (the time signature editor): room around the fields. -->
+  <Style Selector="FlyoutPresenter.form">
+    <Setter Property="Padding" Value="12"/>
+    <Setter Property="MinWidth" Value="200"/>
   </Style>
   <!-- A flyout whose content draws its own card (Connect Phone): no frame around it. -->
   <Style Selector="FlyoutPresenter.bare">
