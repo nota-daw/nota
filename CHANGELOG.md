@@ -213,6 +213,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+- **Window and dialog titles sit in the middle of the window.** On Windows the title was pulled
+  left by the room kept for the window buttons, and dialog titles were off centre on every
+  platform; now a title is centred on its window and moves aside only if it would run into
+  those buttons.
 - **Nota Consort and Nota Pentad sustain the first Arrangement note after a silent passage** (#1176).
 - **More than 16 MIDI inputs no longer play as one another** (#1011). Nota listens to 16 MIDI
   inputs; a 17th used to share the 16th's place, so a track listening to one heard the other

@@ -67,26 +67,21 @@ public abstract class NotaWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Res("Brush.TextPrimary"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
             };
             titleText[!TextBlock.TextProperty] = this[!TitleProperty];   // mirror the window Title
 
-            // Left inset (78) reserves the macOS traffic-light corner; on Windows reserve the
-            // right edge for the native caption buttons that overlay the extended title bar.
-            var row = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("78,*,Auto"),
-                Margin = OperatingSystem.IsMacOS()
-                    ? new Thickness(0, 0, 12, 0)
-                    : new Thickness(0, 0, 180, 0),
-            };
-            Grid.SetColumn(titleText, 1);
+            // The title is centred on the whole window, kept clear of the macOS traffic-light
+            // corner (left) or the native caption buttons that overlay the extended title bar
+            // on Windows (right).
+            var row = new TitleCenterPanel();
             row.Children.Add(titleText);
             // The OS draws its window buttons at system size: keep their room fixed on
             // screen whatever the interface scale (spec 027).
             NotaUiScale.Track(row, s =>
             {
-                if (OperatingSystem.IsMacOS()) row.ColumnDefinitions[0].Width = new GridLength(78 / s);
-                else row.Margin = new Thickness(0, 0, 180 / s, 0);
+                if (OperatingSystem.IsMacOS()) { row.LeftInset = 78 / s; row.RightInset = 12; }
+                else row.RightInset = 180 / s;
             });
 
             var bar = _chromeBar = new Border
