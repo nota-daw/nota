@@ -267,12 +267,15 @@ public sealed class Settings
     /// "metal", "opengl", "egl", "glx", "vulkan" or "cpu". Read at start-up, before the UI starts,
     /// so a change applies after a restart. An empty, unknown or other-OS value reads as Automatic
     /// (<see cref="Graphics.GraphicsChoice.Resolve"/>).</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(Graphics.LenientStringConverter))]
     public string GraphicsRendering { get; set; } = "";
     /// <summary>Which graphics card, Windows only (spec 121): "" (Automatic), "power-saving" or
     /// "high-performance". Anything else reads as Automatic.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(Graphics.LenientStringConverter))]
     public string GraphicsCard { get; set; } = "";
     /// <summary>How frames reach the screen, Windows only (spec 121): "" (Automatic),
     /// "low-latency" or "compatibility". Anything else reads as Automatic.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(Graphics.LenientStringConverter))]
     public string GraphicsPresentation { get; set; } = "";
     /// <summary>Piano-roll note audition (#46): notes sound while they are placed, clicked or
     /// dragged. The speaker chip in the clip editor's header; on by default.</summary>

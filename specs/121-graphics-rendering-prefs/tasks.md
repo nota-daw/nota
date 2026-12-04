@@ -204,3 +204,11 @@ choice P1, US3 specific GPU method P2, US4 Windows card and presentation P2, US5
 - [X] T037 Check the In use line under OpenGL (WGL) and Vulkan and, if it shows only "Graphics card", tell the methods apart in `src/managed/Nota.App/GraphicsInUse.cs` per FR-012 / research R9 (partial) — done: Vulkan→Direct3D and any GPU→CPU fallbacks are named; WGL vs ANGLE cannot be told apart on a machine without an OpenGL driver, so a WGL fallback shows only the API in use
 - [X] T038 Hide the whole In use reason row in `src/managed/Nota.App/PreferencesWindow.Graphics.cs` when there is no reason, so it leaves no empty gap per contracts/preferences-page.md (partial)
 - [ ] T039 Run quickstart rows 5 (two-GPU laptop) and the macOS / Linux rows on hardware that has them, or note them as unverified in the PR, per SC-003 (partial)
+
+## Phase 10: Review follow-ups (PR #1174)
+
+- [X] T040 Make the failed-start marker name the process that wrote it, and clear it only from that process's first frame, so a safe-mode run no longer erases a failed start's marker, in `src/managed/Nota.Application/Graphics/GraphicsStartMarker.cs` and `src/managed/Nota.App/GraphicsStartup.cs` per FR-015 (contradicts)
+- [X] T041 Treat a marker whose process is still running as no failure, so a second copy of Nota launched while the first is opening does not reset the graphics settings, in `src/managed/Nota.Application/Graphics/GraphicsStartMarker.cs` per FR-015 (contradicts)
+- [X] T042 Remove `NOTA_SAFE_GRAPHICS` from the restart helper's environment so Restart in Settings ends safe graphics mode, in `src/managed/Nota.App/AppRestart.cs` per FR-009 / FR-010 (contradicts)
+- [X] T043 Read non-string graphics values in settings.json as Automatic without the settings service rejecting the whole file, via `src/managed/Nota.Application/Graphics/LenientStringConverter.cs` on the three fields in `src/managed/Nota.Application/Settings.cs` per FR-008 (partial)
+- [X] T044 Cover T040–T043's data rules in `tests/Nota.SmokeTest/GraphicsChoiceCheck.cs` (marker ownership, live owner, older marker, lenient settings fields)

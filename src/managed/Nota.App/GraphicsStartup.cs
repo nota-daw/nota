@@ -50,7 +50,8 @@ internal sealed class GraphicsStartup
         GraphicsStartup result;
         if (safe)
         {
-            // Safe mode neither reads nor leaves the marker: it is the way out, not a trial.
+            // Safe mode neither reads, leaves nor clears the marker: it is the way out, not a trial,
+            // so a failed start's marker survives it and the next normal start still falls back.
             result = new GraphicsStartup
             {
                 Choice = GraphicsChoice.Resolve(null, null, null, GraphicsChoice.CurrentOs, true),
@@ -99,8 +100,10 @@ internal sealed class GraphicsStartup
         }
     }
 
-    /// <summary>The splash drew a frame: the method works, so the next start needs no recovery.</summary>
-    public static void FirstFrameDrawn() => GraphicsStartMarker.Clear(NotaPaths.DataDir);
+    /// <summary>The splash drew a frame: the method works, so the next start needs no recovery.
+    /// Clears only this run's own marker: a safe-mode run (which writes none) or a second copy of
+    /// Nota leaves another start's marker for the recovery it stands for.</summary>
+    public static void FirstFrameDrawn() => GraphicsStartMarker.ClearIfOwnedBy(NotaPaths.DataDir, GraphicsMarkerOwner.Self());
 
     /// <summary>Puts the stored graphics values back to Automatic after a failed start (FR-015).</summary>
     public void ApplyReset(Settings settings, Action save)

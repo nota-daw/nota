@@ -5,6 +5,8 @@
 // values mean on each OS (bad or other-OS values read as Automatic, never throw), the safe switch,
 // the fallback rule that keeps CPU drawing last, and the failed-start marker's life cycle.
 
+using System.Text.Json;
+using Nota.Application;
 using Nota.Application.Graphics;
 
 namespace Nota.SmokeTest;
@@ -81,16 +83,47 @@ internal static class GraphicsChoiceCheck
         var dir = Path.Combine(Path.GetTempPath(), "nota-gfx-" + Guid.NewGuid().ToString("N"));
         yield return (!GraphicsStartMarker.TryTake(dir, out _), "graphics: no marker in a missing folder");
         GraphicsStartMarker.Write(dir, new GraphicsValues("wgl", "", "low-latency"));
-        var took = GraphicsStartMarker.TryTake(dir, out var v);
+        var took = GraphicsStartMarker.TryTake(dir, out var v, _ => false);   // as the next start sees it: the writer is gone
         yield return (took && v == new GraphicsValues("wgl", "", "low-latency"), "graphics: marker round-trips its values");
         yield return (!GraphicsStartMarker.TryTake(dir, out _), "graphics: a taken marker is gone");
         File.WriteAllText(Path.Combine(dir, GraphicsStartMarker.FileName), "not json");
         took = GraphicsStartMarker.TryTake(dir, out v);
         yield return (took && v == new GraphicsValues("", "", ""), "graphics: an unreadable marker still counts, with empty values");
         yield return (!File.Exists(Path.Combine(dir, GraphicsStartMarker.FileName)), "graphics: an unreadable marker is removed");
-        GraphicsStartMarker.Write(dir, new GraphicsValues("cpu", "", ""));
-        GraphicsStartMarker.Clear(dir);
-        yield return (!GraphicsStartMarker.TryTake(dir, out _), "graphics: Clear removes the marker");
+        // Ownership (PR review): only the start that wrote a marker clears it; a safe-mode run or
+        // another copy of Nota leaves it; a marker whose process still runs is not a failure.
+        var me = GraphicsMarkerOwner.Self();
+        var other = new GraphicsMarkerOwner(me.Pid + 1, me.StartTicks);
+        GraphicsStartMarker.Write(dir, new GraphicsValues("cpu", "", ""), me);
+        GraphicsStartMarker.ClearIfOwnedBy(dir, other);
+        yield return (File.Exists(Path.Combine(dir, GraphicsStartMarker.FileName)), "graphics: another process's first frame leaves the marker");
+        GraphicsStartMarker.ClearIfOwnedBy(dir, me);
+        yield return (!File.Exists(Path.Combine(dir, GraphicsStartMarker.FileName)), "graphics: the owner's first frame clears its marker");
+        GraphicsStartMarker.Write(dir, new GraphicsValues("vulkan", "", ""), other);
+        yield return (!GraphicsStartMarker.TryTake(dir, out _, _ => true), "graphics: a marker whose process still runs is not a failed start");
+        yield return (File.Exists(Path.Combine(dir, GraphicsStartMarker.FileName)), "graphics: a running process's marker is left in place");
+        took = GraphicsStartMarker.TryTake(dir, out v, _ => false);
+        yield return (took && v.Rendering == "vulkan", "graphics: a marker whose process is gone is a failed start");
+        yield return (me.IsRunning(), "graphics: this process counts as running");
+        yield return (!new GraphicsMarkerOwner(0, 0).IsRunning(), "graphics: an ownerless (older) marker counts as gone");
+        File.WriteAllText(Path.Combine(dir, GraphicsStartMarker.FileName), "{\"Rendering\":\"wgl\",\"Card\":\"\",\"Presentation\":\"\"}");
+        took = GraphicsStartMarker.TryTake(dir, out v);
+        yield return (took && v.Rendering == "wgl", "graphics: an older marker without an owner still counts as failed");
         try { Directory.Delete(dir, true); } catch { }
+
+        // A hand-edited settings.json with a non-string graphics value (PR review): the graphics
+        // fields read as Automatic and the rest of the file still loads.
+        Settings? loaded = null;
+        try
+        {
+            loaded = JsonSerializer.Deserialize<Settings>(
+                "{\"Language\":\"fr\",\"GraphicsRendering\":123,\"GraphicsCard\":{\"a\":[1,2]},\"GraphicsPresentation\":null,\"SplitFades\":false}");
+        }
+        catch { }
+        yield return (loaded is { Language: "fr", SplitFades: false, GraphicsRendering: "", GraphicsCard: "", GraphicsPresentation: "" },
+            "graphics: non-string graphics values read as Automatic without losing other settings");
+        if (loaded is not null) loaded.GraphicsRendering = "angle";
+        var round = loaded is null ? null : JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(loaded));
+        yield return (round is { GraphicsRendering: "angle", Language: "fr" }, "graphics: settings with graphics values round-trip");
     }
 }
