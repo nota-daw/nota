@@ -12,7 +12,10 @@
 //          "hero":  { "title": "…", "label": "…", "image": "<file in the src folder>" },
 //          "leds":  { "title": "…", "label": "…",
 //                     "items": [ { "device": "builtin:fx:reverb", "page": 1, "caption": "Reverb" } ] },
-//          "footer": { "left": ["…"], "right": ["…"] } }
+//          "footer": { "left": ["…"], "right": ["…"] },
+//          "background": { "image": "<file in the src folder>", "size": [w, h] (its pixels),
+//                          "crop": [x, y, w, h] (pixels, scaled to the poster's width), "top": px,
+//                          "opacity": 0.6, "title": "…", "label": "…" } }   (optional backdrop)
 //      release-notes/poster/poster.html — the template (the look; shared by every release).
 //      The hero image (a real screenshot, e.g. from nota-docs' shots harness) in the src folder.
 // Out: <src> (default ../media/news/<version>-src): the template, fonts, logo, poster-data.js and
@@ -55,6 +58,8 @@ for (const w of ['Regular', 'Medium', 'SemiBold', 'Bold'])
   fs.copyFileSync(path.join(repo, 'assets', 'fonts', `Geist-${w}.ttf`), path.join(src, 'fonts', `Geist-${w}.ttf`));
 fs.copyFileSync(path.join(repo, 'assets', 'icons', 'svg', 'nota.svg'), path.join(src, 'logo.svg'));
 
+if (config.background?.image && !fs.existsSync(path.join(src, config.background.image)))
+  fail(`the background image ${config.background.image} isn't in ${src} — shoot it first (see the release skill, P7)`);
 if (config.hero?.image && !fs.existsSync(path.join(src, config.hero.image)))
   fail(`the hero image ${config.hero.image} isn't in ${src} — shoot it first (see the release skill, P7)`);
 

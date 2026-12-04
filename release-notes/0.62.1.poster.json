@@ -1,23 +1,43 @@
 {
   "subtitle": "Tracks play your hardware synths, MIDI goes wherever you patch it, the Arrangement learns loops and linked clips — and the EQs are rebuilt from the ground up.",
-  "tags": ["Nota EQ-8", "External MIDI", "Loops and linked clips", "VST2"],
+  "tags": [
+    "Nota EQ-8",
+    "Global routing",
+    "External MIDI",
+    "Loops and linked clips",
+    "VST2"
+  ],
   "hero": {
     "title": "Nota EQ-8",
     "label": "Rebuilt",
     "image": "eq-8.png"
   },
-  "leds": {
-    "title": "Nota Remote: the new EQs on the LED display",
-    "label": "Real frames",
-    "items": [
-      { "device": "builtin:fx:eq-8", "page": 1, "caption": "EQ-8", "pageName": "bands 1–4" },
-      { "device": "builtin:fx:eq-8", "page": 2, "caption": "EQ-8", "pageName": "bands 5–8" },
-      { "device": "builtin:fx:dynamic-eq-8", "page": 1, "caption": "Dynamic EQ-8", "pageName": "bands 1–2" },
-      { "device": "builtin:fx:reverb", "page": 1, "caption": "Reverb", "pageName": "decay" }
-    ]
+  "background": {
+    "image": "global.png",
+    "size": [
+      3200,
+      1800
+    ],
+    "crop": [
+      790,
+      440,
+      2310,
+      1040
+    ],
+    "top": 76,
+    "opacity": 0.75,
+    "title": "Modular · Global routing",
+    "label": "New"
   },
   "footer": {
-    "left": ["macOS", "Windows", "Linux"],
-    "right": ["Free and open source", "github.com/nota-daw/nota"]
+    "left": [
+      "macOS",
+      "Windows",
+      "Linux"
+    ],
+    "right": [
+      "Free and open source",
+      "github.com/nota-daw/nota"
+    ]
   }
 }
