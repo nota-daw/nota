@@ -9,7 +9,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -23,8 +25,16 @@ public sealed partial class PreferencesWindow
         var disconnect = Btn(Loc.T("preferences.connections.disconnect"));
         var cancel = Btn(Loc.T("common.cancel"));
         var browser = Btn(Loc.T("preferences.connections.open_github"));
-        var code = new TextBox { IsReadOnly = true, HorizontalAlignment = HorizontalAlignment.Left, Width = 130 };
-        var codeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { code, browser, cancel } };
+        var copy = Btn(Loc.T("common.copy"));
+        // The one-time code reads like any value field in Settings (the "field" box, the values face),
+        // as tall as the buttons beside it.
+        var code = new TextBox
+        {
+            IsReadOnly = true, Classes = { "field" }, FontSize = 12, FontFamily = NotaFonts.ValuesFamily,
+            Height = 28, MinHeight = 28, Width = 96, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var codeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { code, copy, browser, cancel } };
         var pane = new StackPanel
         {
             Spacing = 10,
@@ -88,6 +98,17 @@ public sealed partial class PreferencesWindow
             disconnect.IsEnabled = true;
             ShowState();
             if (!forgotten) status.Text = Loc.T("preferences.connections.forget_failed");
+        };
+        DispatcherTimer? copied = null;
+        copy.Click += async (_, _) =>
+        {
+            if (string.IsNullOrEmpty(code.Text) || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
+            await clipboard.SetTextAsync(code.Text);
+            copy.Content = Loc.T("preferences.copied");
+            copied?.Stop();
+            copied = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            copied.Tick += (_, _) => { copied!.Stop(); copy.Content = Loc.T("common.copy"); };
+            copied.Start();
         };
         browser.Click += (_, _) => _ = Launcher.LaunchUriAsync(GitHubThemeRegistry.VerificationPage);
         cancel.Click += (_, _) => pending?.Cancel();
