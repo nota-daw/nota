@@ -138,6 +138,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Engine performance (#1050, specs/115)**: Copy-on-Write (`CowSlice`) backing for track clip/automation/slot snapshots with incremental `publishRaw()` / single-pass `recomputePdc()` / unchanged `recomputeRouting()` skipping, session-sized `StereoScratchArena` & `RenderScratch` buffers (`2048` live frames growing safely for offline bounces), `Eq` per-band coefficient caching + `double2` stereo SIMD filter chains (`float64x2_t` NEON / `__m128d` SSE2), clean header-only `Simd` (`complexMulAdd`, `dot`, `maxAbs`, `peakAndSumSquares`) + `SimdAudio` + `accumulatePackedSpectrum` (`Chamber`, `Convolution`), `-fno-math-errno`, and Release ThinLTO.
 
 ### Changed
+- The time signature track is hidden by default (View ▸ Toggle time signature track shows it; meter
+  changes still apply while it is hidden). Its header is a plain label like Sections, with
+  an explicit "+ Add" on the right, and the time signature editor uses Nota's own fields:
+  bar and meter ("3 / 4") in the well, Delete and Apply, Enter to apply.
 - MIDI controller feedback (LEDs, motor faders, SysEx) and External MIDI share one owner of
   each MIDI output, so a port that is both works on Windows, which opens an output for one
   program part at a time.

@@ -3131,6 +3131,8 @@
     "preferences.double_click_meter_track_help": "Open the time signature editor at the nearest bar",
     "arrangement.meter.track": "Time signature",
     "arrangement.meter.add": "Add or edit a time signature at the playhead",
+    "arrangement.meter.add_button": "+ Add",
+    "arrangement.meter.meter": "Meter",
     "arrangement.meter.edit_at": "Edit time signature at bar {0}",
     "arrangement.meter.bar": "Bar",
     "arrangement.meter.numerator": "Numerator",

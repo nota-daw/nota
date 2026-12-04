@@ -20,7 +20,6 @@ namespace Nota.App;
 public sealed partial class ArrangementView
 {
     private const double MeterTrackHeight = 30;
-    private const double MeterTrackCollapsedHeight = 24;
     private readonly Canvas _meterLane = new() { ClipToBounds = true, Background = Brushes.Transparent };
     private MeterTrackGrid _meterTrackGrid = null!;
     private readonly Border _meterRow;
@@ -28,8 +27,7 @@ public sealed partial class ArrangementView
     private MeterGrid? _meterGrid;
     internal MeterGrid? ProjectMeterGrid => _meterGrid;
     internal event Action? MeterGridChanged;
-    private bool _showMeterTrack = true;
-    private bool _meterTrackCollapsed;
+    private bool _showMeterTrack;
     private Action? _cancelMeterDrag;
 
     private bool CancelMeterDrag()
@@ -72,32 +70,37 @@ public sealed partial class ArrangementView
         var row = new Border
         {
             Height = MeterTrackHeight, BorderThickness = new Thickness(0, 0, 0, 1), Child = grid,
+            IsVisible = _showMeterTrack,
         };
+        _meterLane.IsVisible = _showMeterTrack;
         row.BindResource(Border.BorderBrushProperty, "Brush.Hairline");
         return row;
     }
 
+    // Header: a plain label like "Sections", and an explicit "+ Add" pinned to the right edge.
+    // Showing / hiding the whole track lives in View ▸ Toggle time signature track.
     private Control BuildMeterHeader()
     {
-        var collapse = new ToggleButton
+        var label = new TextBlock
         {
-            Content = Loc.T("arrangement.meter.track"), IsChecked = true, Classes = { "chip", "flat" },
+            Text = Loc.T("arrangement.meter.track"), Classes = { "SectionLabel" },
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(NameGap, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        var add = new Button { Content = "+", Classes = { "chip", "flat" } };
+        var add = new Button
+        {
+            Content = Loc.T("arrangement.meter.add_button"), Classes = { "chip", "flat" },
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, HeaderRightPad, 0),
+        };
         ToolTip.SetTip(add, Loc.T("arrangement.meter.add"));
         Avalonia.Automation.AutomationProperties.SetName(add, Loc.T("arrangement.meter.add"));
-        collapse.Click += (_, _) =>
-        {
-            _meterTrackCollapsed = collapse.IsChecked != true;
-            add.IsVisible = !_meterTrackCollapsed;
-            LayoutMeterRow();
-        };
         add.Click += (_, _) => EditMeterAtBeat(add, PlayheadBeats);
-        return new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = NotaSpace.Tile,
-            VerticalAlignment = VerticalAlignment.Center, Children = { collapse, add },
-        };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(add, 1);
+        header.Children.Add(label);
+        header.Children.Add(add);
+        return header;
     }
 
     private MeterMarker InitialMeter() => new(0, Math.Max(1, _beatsPerBar), Math.Max(1, TimeSignatureDenominator));
@@ -227,35 +230,65 @@ public sealed partial class ArrangementView
 
     private void LayoutMeterRow()
     {
-        if (!_showMeterTrack || _meterTrackCollapsed) CancelMeterDrag();
+        if (!_showMeterTrack) CancelMeterDrag();
         _meterRow.IsVisible = _showMeterTrack;
-        _meterRow.Height = _meterTrackCollapsed ? MeterTrackCollapsedHeight : MeterTrackHeight;
-        _meterLane.IsVisible = _showMeterTrack && !_meterTrackCollapsed;
-        _meterTrackGrid.IsVisible = !_meterTrackCollapsed;
+        _meterLane.IsVisible = _showMeterTrack;
         PositionMeterMarkers();
     }
 
+    // The time signature popover (DESIGN.md § Fields, § Menus, popovers, dialogs): a title, the
+    // bar and the meter typed as "3 / 4" the way the transport shows it, then Delete on the
+    // left and the primary Apply on the right. Enter applies; Escape closes.
     private void EditMeter(Control anchor, MeterMarker marker, int? oldBar, bool showAtPointer = false)
     {
         if (_engine is null) return;
         var bar = MeterField(Loc.T("arrangement.meter.bar"), marker.Bar + 1, int.MaxValue);
         bar.IsEnabled = oldBar != 0;
+        bar.Width = double.NaN;
+        bar.HorizontalAlignment = HorizontalAlignment.Stretch;
         var numerator = MeterField(Loc.T("arrangement.meter.numerator"), marker.Numerator, 32);
         var denominator = MeterField(Loc.T("arrangement.meter.denominator"), marker.Denominator, 32);
-        var apply = new Button { Content = Loc.T("arrangement.meter.apply"), Classes = { "chip", "flat" } };
-        var delete = new Button { Content = Loc.T("common.delete"), Classes = { "chip", "flat" }, IsVisible = oldBar > 0 };
-        var validation = new TextBlock { Text = Loc.T("arrangement.meter.bar_in_use"), IsVisible = false };
-        var form = new StackPanel { Spacing = NotaSpace.Tile };
+        SnapToPowerOfTwo(denominator);
+        var apply = new Button { Content = Loc.T("arrangement.meter.apply"), Classes = { "primary" } };
+        var delete = new Button
+        {
+            Content = Loc.T("common.delete"), Classes = { "ghost" }, IsVisible = oldBar > 0,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        var validation = new TextBlock
+        {
+            Text = Loc.T("arrangement.meter.bar_in_use"), Classes = { "Caption", "alert" },
+            IsVisible = false, TextWrapping = TextWrapping.Wrap,
+        };
+
+        var slash = new TextBlock { Text = "/", Classes = { "CellLabel" }, VerticalAlignment = VerticalAlignment.Center };
+        var meter = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = NotaSpace.Tile, Children = { numerator, slash, denominator },
+        };
+        var fields = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto"),
+            ColumnSpacing = 12, RowSpacing = NotaSpace.Tile,
+        };
+        AddMeterRow(fields, 0, Loc.T("arrangement.meter.bar"), bar);
+        AddMeterRow(fields, 1, Loc.T("arrangement.meter.meter"), meter);
+
+        Grid.SetColumn(apply, 1);
+        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { delete, apply } };
+        var form = new StackPanel
+        {
+            Spacing = 10, Width = 184,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("arrangement.meter.track"), Classes = { "Title" } },
+                fields, validation, footer,
+            },
+        };
         var flyout = new Flyout { Content = form, ShowMode = FlyoutShowMode.Transient };
-        form.Children.Add(new TextBlock { Text = Loc.T("arrangement.meter.bar") });
-        form.Children.Add(bar);
-        form.Children.Add(new TextBlock { Text = Loc.T("arrangement.meter.numerator") });
-        form.Children.Add(numerator);
-        form.Children.Add(new TextBlock { Text = Loc.T("arrangement.meter.denominator") });
-        form.Children.Add(denominator);
-        form.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = NotaSpace.Tile, Children = { apply, delete } });
-        form.Children.Add(validation);
-        apply.Click += (_, _) =>
+        flyout.FlyoutPresenterClasses.Add("form");
+
+        void Apply()
         {
             if (bar.Value is not decimal b || numerator.Value is not decimal n || denominator.Value is not decimal d) return;
             var next = marker with { Bar = (int)b - 1, Numerator = (int)n, Denominator = (int)d };
@@ -267,12 +300,49 @@ public sealed partial class ArrangementView
             var remaining = _meterMarkers.Where(m => m.Bar != oldBar);
             if (_meterMarkers.Length == 0 && next.Bar != 0) remaining = remaining.Prepend(InitialMeter());
             if (CommitMeters(remaining.Append(next).OrderBy(m => m.Bar).ToArray())) flyout.Hide();
-        };
+        }
+        apply.Click += (_, _) => Apply();
+        bar.ValueChanged += (_, _) => validation.IsVisible = false;
+        form.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            Apply();
+        }, RoutingStrategies.Tunnel);
         delete.Click += (_, _) =>
         {
             if (CommitMeters(_meterMarkers.Where(m => m.Bar != oldBar).ToArray())) flyout.Hide();
         };
         flyout.ShowAt(anchor, showAtPointer: showAtPointer);
+    }
+
+    private static void AddMeterRow(Grid grid, int row, string label, Control field)
+    {
+        var caption = new TextBlock { Text = label, Classes = { "CellLabel" }, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetRow(caption, row);
+        Grid.SetRow(field, row);
+        Grid.SetColumn(field, 1);
+        grid.Children.Add(caption);
+        grid.Children.Add(field);
+    }
+
+    // A denominator steps through powers of two (Up from 4 lands on 8, a typed 6 on 8), as
+    // the transport's denominator does.
+    private static void SnapToPowerOfTwo(NumericUpDown field)
+    {
+        bool snapping = false;
+        field.ValueChanged += (_, e) =>
+        {
+            if (snapping || e.NewValue is not decimal v || v < 1) return;
+            int value = (int)v;
+            if ((value & (value - 1)) == 0) return;
+            int below = 1;
+            while (below * 2 <= value) below *= 2;
+            int snapped = e.OldValue is decimal old && v < old ? below : Math.Min(32, below * 2);
+            snapping = true;
+            field.Value = snapped;
+            snapping = false;
+        };
     }
 
     private sealed class MeterTrackGrid(ArrangementView owner) : Control
@@ -288,8 +358,9 @@ public sealed partial class ArrangementView
     {
         var field = new NumericUpDown
         {
-            Watermark = label, Minimum = 1, Maximum = Math.Max(value, maximum), Value = value,
-            Increment = 1, FormatString = "0", Width = 128,
+            Minimum = 1, Maximum = Math.Max(value, maximum), Value = value, Increment = 1, FormatString = "0",
+            Width = 52, ShowButtonSpinner = false, HorizontalAlignment = HorizontalAlignment.Left,
+            Classes = { "field" },
         };
         ToolTip.SetTip(field, label);
         Avalonia.Automation.AutomationProperties.SetName(field, label);
