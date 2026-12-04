@@ -55,6 +55,7 @@ scenarios=(
     "idle"
     "audio 1 offline" "audio 8 offline" "audio 32 offline"
     "inst 8 offline" "inst 32 offline"
+    "consort 8 offline 64" "pentad 8 offline 64"
     "audio 16 export" "inst 16 export" "audio 64 export"
     "audio 1 rt" "audio 8 rt" "audio 32 rt"
     "inst 8 rt" "inst 32 rt"

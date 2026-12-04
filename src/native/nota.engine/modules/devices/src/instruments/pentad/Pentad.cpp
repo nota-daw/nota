@@ -318,7 +318,11 @@ void Pentad::render(float* out, int32_t frames) {
     bool skip = false;
     const uint32_t gateEpoch = gate_.beginBlock(&skip);
     const double pr = pendingRate_.load(std::memory_order_relaxed);
-    if (skip && pr == sampleRate_) return;
+    if (skip && pr == sampleRate_) {
+        // A note can wake the synth later in this block. Its silent prefix still advances the clock.
+        tFrames_ += frames;
+        return;
+    }
     dsp::ScopedNoDenormals ftz;
     const auto cpuTimer = blockTimer(frames, pr, 0.05);
     if (pr != sampleRate_) { // voices keep playing; only rate-derived state restarts

@@ -213,6 +213,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+- **Nota Consort and Nota Pentad sustain the first Arrangement note after a silent passage** (#1176).
 - **More than 16 MIDI inputs no longer play as one another** (#1011). Nota listens to 16 MIDI
   inputs; a 17th used to share the 16th's place, so a track listening to one heard the other
   (and their half-sent messages could mix). Now an input past the limit isn't connected, and

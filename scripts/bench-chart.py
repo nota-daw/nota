@@ -35,7 +35,8 @@ SURFACE, INK, INK2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#89878
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
 
 SCEN_NAME = {
-    "audio": "audio", "inst": "synth", "keyed": "sidechained", "rack": "effect rack",
+    "audio": "audio", "inst": "synth", "consort": "Consort", "pentad": "Pentad",
+    "keyed": "sidechained", "rack": "effect rack",
     "ceiling": "true-peak limiter", "eq": "EQ-8", "dyneq": "Dynamic EQ-8",
 }
 
@@ -169,8 +170,8 @@ def main():
         return groups
 
     playing = series("idle", "cpu_pct") + series("rt", "cpu_pct")
-    bounce_t = series("offline", "wall_ms_per_s")
-    bounce_c = series("offline", "cpu_ms_per_s")
+    bounce_t = series("offline", "wall_ms_per_s") + series("offline", "wall_ms_per_s", small=True)
+    bounce_c = series("offline", "cpu_ms_per_s") + series("offline", "cpu_ms_per_s", small=True)
     export_t = series("export", "wall_ms_per_s")
     export_c = series("export", "cpu_ms_per_s")
     small_late = series("rt", "late_pct", small=True)
@@ -180,7 +181,7 @@ def main():
          "Process CPU, median of runs. Playing = blocks paced like a 512-sample buffer at 48 kHz. Lower is better.",
          "% of one core", playing),
         ("bounce-time.svg", "Offline render (bounce) time",
-         "Wall-clock time per second of audio, 512-frame blocks back-to-back. Lower is faster.",
+         "Wall-clock time per second of audio rendered back-to-back. Lower is faster.",
          "ms per second of audio", bounce_t),
         ("bounce-cpu.svg", "CPU work during an offline render",
          "CPU time summed over all threads, per second of audio. Lower uses less energy.",
