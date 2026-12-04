@@ -764,6 +764,7 @@
     "commands.settings_editing": "Settings: Editing",
     "commands.settings_gamepads": "Settings: Gamepads",
     "commands.settings_inputs": "Settings: Inputs",
+    "commands.settings_connections": "Settings: Connections",
     "commands.settings_graphics": "Settings: Graphics",
     "commands.settings_language": "Settings: Language",
     "commands.settings_library": "Settings: Library",

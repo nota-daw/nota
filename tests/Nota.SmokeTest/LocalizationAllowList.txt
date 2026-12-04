@@ -2697,6 +2697,7 @@ Nota.App/PreferencesWindow.cs	Language	# data: stable page id (Page.Id); the sho
 Nota.App/PreferencesWindow.cs	Outputs	# data: stable page id (Page.Id); the shown title is translated
 Nota.Application/Palette/CommandCatalog.cs	preferences ai mcp claude assistant server port	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences input device channels microphone names stereo pairs	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	github sign-in account connect submit themes	# data: command palette search keywords
 Nota.Application/Palette/CommandCatalog.cs	preferences graphics gpu cpu rendering direct3d opengl vulkan metal video card black window	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences language langue francais english russian	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences output device speakers headphones test tone	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
@@ -3123,3 +3124,4 @@ Nota.App/PreferencesWindow.cs	Connections	# data: stable Settings page id
 Nota.App/Theme/GitHubThemeRegistry.Submission.cs	$"Add theme {id}"	# data: Git commit message
 Nota.App/Theme/GitHubThemeRegistry.Submission.cs	$"Add theme {name}"	# data: GitHub pull request title
 Nota.App/Theme/GitHubThemeRegistry.cs	Bearer	# data: HTTP authorization scheme
+Nota.App/MainWindow.Commands.cs	Connections	# data: stable Settings page id
