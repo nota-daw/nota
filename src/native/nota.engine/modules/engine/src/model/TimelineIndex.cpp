@@ -79,6 +79,7 @@ std::shared_ptr<const TimelineIndex> TimelineIndex::buildForTrack(const Track& t
             entry.active = clip.active;
             entry.hasVolumeEnvelope = clip.active && !clip.volumeEnvelope.points.empty();
             entry.hasControllers = clip.active && !clip.controllers.empty();
+            if (clip.loopRegion) idx->hasMidiLoops_ = true;
             if (entry.hasVolumeEnvelope) idx->anyMidiVolumeEnvelope_ = true;
 
             const size_t nn = clip.notes.size();
@@ -159,13 +160,18 @@ std::shared_ptr<const TimelineIndex> TimelineIndex::buildForTrack(const Track& t
     const size_t na = track.clips.size();
     if (na > 0) {
         idx->audioClipsByStart_.reserve(na);
+        bool alreadySorted = true;
+        double previousStart = -std::numeric_limits<double>::infinity();
         for (size_t ci = 0; ci < na; ++ci) {
             const AudioClip& clip = track.clips[ci];
             if (!clip.active) continue;
             AudioClipEntry entry;
             entry.originalIndex = static_cast<int32_t>(ci);
             entry.startBeat = clip.startBeat;
-            if (clip.retainedTiming) {
+            if (clip.loop) {
+                entry.warped = true;
+                entry.warpLenBeats = clip.loop->duration;
+            } else if (clip.retainedTiming) {
                 entry.unwarpedSec = clip.retainedTiming->endSeconds - clip.retainedTiming->startSeconds;
             } else if (clip.warpEnabled) {
                 entry.warped = true;
@@ -176,20 +182,24 @@ std::shared_ptr<const TimelineIndex> TimelineIndex::buildForTrack(const Track& t
                 entry.unwarpedSec =
                     (len > 0 && ratio > 0.0) ? static_cast<double>(len) / (clip.sample->sourceSampleRate * ratio) : 0.0;
             }
+            alreadySorted &= entry.startBeat >= previousStart;
+            previousStart = entry.startBeat;
             idx->audioClipsByStart_.push_back(entry);
         }
         const size_t act = idx->audioClipsByStart_.size();
-        std::sort(idx->audioClipsByStart_.begin(), idx->audioClipsByStart_.end(),
-            [](const AudioClipEntry& a, const AudioClipEntry& b) {
-                if (a.startBeat != b.startBeat) return a.startBeat < b.startBeat;
-                return a.originalIndex < b.originalIndex;
-            });
+        if (!alreadySorted)
+            std::sort(idx->audioClipsByStart_.begin(), idx->audioClipsByStart_.end(),
+                [](const AudioClipEntry& a, const AudioClipEntry& b) {
+                    if (a.startBeat != b.startBeat) return a.startBeat < b.startBeat;
+                    return a.originalIndex < b.originalIndex;
+                });
         // Preserve compact ascending-original map for overflow fallback.
         idx->audioClipOrigOrder_.resize(act);
         for (size_t i = 0; i < act; ++i) idx->audioClipOrigOrder_[i] = i;
-        std::sort(idx->audioClipOrigOrder_.begin(), idx->audioClipOrigOrder_.end(), [&](size_t a, size_t b) {
-            return idx->audioClipsByStart_[a].originalIndex < idx->audioClipsByStart_[b].originalIndex;
-        });
+        if (!alreadySorted)
+            std::sort(idx->audioClipOrigOrder_.begin(), idx->audioClipOrigOrder_.end(), [&](size_t a, size_t b) {
+                return idx->audioClipsByStart_[a].originalIndex < idx->audioClipsByStart_[b].originalIndex;
+            });
 
         if (act > 16) {
             const size_t chunks = (act + static_cast<size_t>(kChunkSize) - 1) / static_cast<size_t>(kChunkSize);

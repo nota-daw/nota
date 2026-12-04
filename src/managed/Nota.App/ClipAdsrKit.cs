@@ -23,7 +23,7 @@ namespace Nota.App;
 internal enum AdsrHandle { None, Attack, DecaySustain, Release, AttackOrSustain }
 
 /// <summary>Maps the clip's played time (beats 0..Len) and level (0..1) onto a view.</summary>
-internal readonly record struct AdsrFrame(double Left, double Right, double Top, double Bottom, double Len)
+internal readonly record struct AdsrFrame(double Left, double Right, double Top, double Bottom, double Len, Rect? LoopCorner = null)
 {
     public double X(double beat) => Left + (Len > 0 ? beat / Len : 0) * (Right - Left);
     public double Beat(double x) => Right > Left ? (x - Left) / (Right - Left) * Len : 0;
@@ -39,7 +39,14 @@ internal static class ClipAdsrKit
     public static Point AttackPt(in AdsrFrame f, ClipAdsr a)
         => new(f.X(a.AttackBeats), f.Y(a.DecayBeats > 0 ? 1 : a.Sustain));
     public static Point DecayPt(in AdsrFrame f, ClipAdsr a) => new(f.X(a.AttackBeats + a.DecayBeats), f.Y(a.Sustain));
-    public static Point ReleasePt(in AdsrFrame f, ClipAdsr a) => new(f.X(f.Len - a.ReleaseBeats), f.Y(a.Sustain));
+    public static Point ReleasePt(in AdsrFrame f, ClipAdsr a)
+    {
+        double x = f.X(f.Len - a.ReleaseBeats);
+        double y = f.Y(a.Sustain);
+        if (f.LoopCorner is { } corner && x + HitPx >= corner.Left)
+            y = Math.Min(y, corner.Top - HitPx - 1);
+        return new Point(x, y);
+    }
 
     private static bool Near(Point p, Point q) => Math.Abs(p.X - q.X) <= HitPx && Math.Abs(p.Y - q.Y) <= HitPx;
 
@@ -47,7 +54,7 @@ internal static class ClipAdsrKit
     /// clip shortened below A+D+R still shows grabbable handles.</summary>
     public static AdsrHandle Hit(Point p, in AdsrFrame f, ClipAdsr a)
     {
-        if (f.Right - f.Left < 12) return AdsrHandle.None;
+        if (f.Right - f.Left < 12 || f.LoopCorner?.Contains(p) == true) return AdsrHandle.None;
         a = a.Fit(f.Len);
         bool att = Near(p, AttackPt(f, a)), dec = Near(p, DecayPt(f, a));
         if (att && dec) return AdsrHandle.AttackOrSustain;

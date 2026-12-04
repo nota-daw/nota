@@ -127,12 +127,11 @@ bool renderWarpWindow(const WarpInputs& in, const SampleBuffer& sample, float* o
 bool reuseWarpCache(AudioClip& c, double spb, double devSR) {
     if (!c.warpCache) return false;
     const WarpCache& old = *c.warpCache;
-    // Compare borrowed identity first. A split only needs an owned marker copy for
-    // its final slice, not temporary vectors for both equality checks.
+    // Check the immutable source markers before taking a view of the same stretch.
     const auto& in = old.inputs;
     const double warpBeats = c.warpMarkers.size() >= 2 ? c.warpMarkers.back().beat : c.warpBeats;
     const double from = c.warpPlayStart, to = c.warpPlayEndEff();
-    if (!(in.sample == c.sample.get() && in.markers == c.warpMarkers && in.warpBeats == warpBeats &&
+    if (!(in.sample == c.sample.get() && old.inputMarkers() == c.warpMarkers && in.warpBeats == warpBeats &&
             in.mode == c.warpMode && in.pitch == c.pitchSemitones && in.spb == spb && in.devSR == devSR))
         return false;
     if (in.playStart == from && in.playEnd == to) return true;
@@ -150,9 +149,7 @@ bool reuseWarpCache(AudioClip& c, double spb, double devSR) {
     slice->frames = frames;
     slice->spb = old.spb;
     slice->devSR = old.devSR;
-    slice->inputs = in;
-    slice->inputs.playStart = from;
-    slice->inputs.playEnd = to;
+    slice->inputs = WarpInputs{in.sample, {}, in.warpBeats, from, to, in.mode, in.pitch, in.spb, in.devSR};
     slice->base = root;
     slice->baseOffset = offset;
     c.warpCache = std::move(slice);
@@ -250,7 +247,7 @@ AudioClip clip_helpers::carveRetainedAudio(
                                                src.tempoWarp->startBeat == timing.originalStartBeat &&
                                                src.tempoWarp->reversed == src.reversed);
     if (!currentMap || !oldCache || oldCache->frames <= 0 ||
-        !(oldCache->inputs == warpInputsOf(src, cacheSpb, devSR))) {
+        !oldCache->matchesInputs(warpInputsOf(src, cacheSpb, devSR))) {
         if (timing.map)
             piece.tempoWarp.reset(); // publication prepares the piece if the source had no usable mapped cache
         else
@@ -342,7 +339,7 @@ bool ClipOps::warpNeedsBuild(const AudioClip& c, bool arrangement) const {
     }
     const double spb = c.warpTimingSamplesPerBeat(rt_.transport_.samplesPerBeat(), devSR);
     if (warpCacheFrames(c, spb, devSR) <= 0) return false;
-    return !c.warpCache || !(c.warpCache->inputs == warpInputsOf(c, spb, devSR));
+    return !c.warpCache || !c.warpCache->matchesInputs(warpInputsOf(c, spb, devSR));
 }
 
 const AudioClip* ClipOps::nextWarpBuildTarget(int32_t& trackId, int32_t& clipIndex) const {

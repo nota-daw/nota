@@ -32,6 +32,14 @@ class NOTA_ENGINE_CORE_API Engine::Clip {
 
     std::string name() const;
     bool setName(const std::string& name);
+    uint64_t sourceId() const;
+    bool arrangementLoop(double& begin, double& end, double& offset) const;
+    bool setArrangementLoop(double begin, double end, double offset, double duration, bool checkpoint);
+    bool restoreSourceId(uint64_t id);
+    bool audioLoopTiming(double& offset, double& duration, int32_t& fades) const;
+    bool restoreAudioLoopTiming(double offset, double duration, int32_t fades);
+    int32_t makeLoopOccurrenceUnique(double beat);
+    bool makeUnique();
     bool setActive(bool active);
 
     bool move(double newStartBeat);

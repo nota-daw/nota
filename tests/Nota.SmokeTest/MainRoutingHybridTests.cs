@@ -10,6 +10,15 @@ internal static class MainRoutingHybridTests
     private const int Rate = 48000, Block = 128;
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (double offsetMs in new[] { 500.0, -500.0 })
+        {
+            var direct = ShiftedRepeat(HybridBufferMode.Off, offsetMs);
+            var hybrid = ShiftedRepeat(HybridBufferMode.Auto, offsetMs);
+            double difference = direct.Audio.Zip(hybrid.Audio, (a, b) => Math.Abs((double)a - b)).Max();
+            yield return (direct.Audio.Max(Math.Abs) > 0.001f && hybrid.Hits > 0 && difference < 1e-5,
+                $"hybrid repeat with {offsetMs} ms offset matches realtime playback (hits={hybrid.Hits}, diff={difference:G3})");
+        }
+
         string path = Path.Combine(Path.GetTempPath(), "nota-main-hybrid-" + Guid.NewGuid().ToString("N") + ".wav");
         WavWriter.WriteStereo(path, 2, Rate, i => (0.08 * Math.Sin(2 * Math.PI * 337 * i / Rate), 0));
         try
@@ -121,4 +130,35 @@ internal static class MainRoutingHybridTests
         }
         finally { File.Delete(path); }
     }
+
+    private static (float[] Audio, long Hits) ShiftedRepeat(HybridBufferMode mode, double offsetMs)
+    {
+        using var e = new NotaEngine { RenderThreads = 4, HybridBuffering = mode };
+        e.SetBpm(120);
+        e.SetMetronome(false);
+        int receiver = e.AddAudioTrack();
+        int track = e.AddVoltSynthTrack();
+        e.SetTrackMainOutput(track, receiver);
+        e.SetTrackMidiOffsetMs(track, offsetMs);
+        int clip = e.AddMidiClip(track, 0, 0.5);
+        e.SetClipNotes(track, clip, [new NotaNote(60, 0.1, 0.15, 0.8f)]);
+        if (!e.SetArrangementClipLoop(track, clip, 0, 0.5, 0, 4, checkpoint: true))
+            throw new InvalidOperationException("Could not set up the shifted MIDI repeat.");
+
+        const int blocks = 384;
+        var output = new float[blocks * Block * 2];
+        var buffer = new float[Block * 2];
+        e.RenderOffline(buffer, Block, Rate);
+        e.Seek(0);
+        e.Play();
+        for (int i = 0; i < blocks; ++i)
+        {
+            e.RenderDeviceBlock(buffer, Block);
+            buffer.CopyTo(output, i * buffer.Length);
+            if (mode == HybridBufferMode.Auto && i == 0) Thread.Sleep(25);
+            else if (mode == HybridBufferMode.Auto && i % 6 == 0) Thread.Sleep(4);
+        }
+        return (output, e.GetHybridStats().CacheHits);
+    }
+
 }

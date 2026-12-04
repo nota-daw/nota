@@ -782,6 +782,20 @@ public partial class MainWindow
         _editorRoll?.StopAudition();   // its note ends on its own track (#649)
         var set = new ClipSet(open, activeTrack, activeClip, Timeline.BeatsPerBar, trackMode);
         int heardOn = -1;   // the track the roll's sounding note went to
+        var previewOriginals = new List<(int Track, int Clip, ulong Source, NotaNote[] Original, NotaNote[] Preview)>();
+        void RestorePreview()
+        {
+            if (previewOriginals.Count == 0) return;
+            foreach (var (track, clip, source, original, preview) in previewOriginals)
+            {
+                if (!Engine.TryGetClipInfo(track, clip, out var info) || !info.IsMidi ||
+                    Engine.GetClipSourceId(track, clip) != source) continue;
+                var current = Engine.GetClipNotes(track, clip);
+                Engine.SetClipNotesLive(track, clip, RestorePreviewNotes(original, preview, current));
+            }
+            previewOriginals.Clear();
+            Timeline.Refresh(rebuildHeaders: false);
+        }
         PianoRollView roll = null!;
         roll = new PianoRollView
         {
@@ -799,14 +813,37 @@ public partial class MainWindow
                     !Engine.TryGetClipInfo(clip.TrackId, clip.ClipIndex, out var current) || !current.IsMidi ||
                     Math.Abs(current.StartBeat - clip.StartBeat) > 1e-8 ||
                     Math.Abs(current.LengthBeats - clip.LengthBeats) > 1e-8) return;
+                roll.CancelPreview();
                 Engine.TrimClip(clip.TrackId, clip.ClipIndex, start, length);
                 Timeline.Refresh();
                 ReloadEditorNotes();
+            },
+            HasOpenLinkedCopies = () => roll.Clips.Count > 1 && OpenLinkedSources(roll).Count > 0,
+            RestoreLinkedPreview = RestorePreview,
+            ForgetLinkedPreview = previewOriginals.Clear,
+            PreviewLinkedClips = (changed, baseline) =>
+            {
+                RestorePreview();
+                var live = LiveClips(roll, changed);
+                if (live is null) return;
+                foreach (var clip in CombineLinkedNoteEdits(roll, live, baseline, OpenLinkedSources(roll)))
+                {
+                    var original = Engine.GetClipNotes(clip.TrackId, clip.ClipIndex);
+                    var source = Engine.GetClipSourceId(clip.TrackId, clip.ClipIndex);
+                    Engine.SetClipNotesLive(clip.TrackId, clip.ClipIndex, clip.Notes.ToArray());
+                    previewOriginals.Add((clip.TrackId, clip.ClipIndex, source, original,
+                        Engine.GetClipNotes(clip.TrackId, clip.ClipIndex)));
+                }
+                Timeline.Refresh(rebuildHeaders: false);
             },
             CommitClips = (changed, drawBaseline) =>
             {
                 var live = LiveClips(roll, changed);
                 if (live is null) return;
+                var linked = drawBaseline is null || roll.Clips.Count < 2 ? null : OpenLinkedSources(roll);
+                bool reloadLinked = linked is { Count: > 0 };
+                if (reloadLinked)
+                    live = CombineLinkedNoteEdits(roll, live, drawBaseline!, linked!);
                 bool reload = false;
                 Engine.BeginUndoGroup();
                 try
@@ -818,7 +855,7 @@ public partial class MainWindow
                             (roll.AutoExpand || drawBaseline is not null))
                         {
                             var current = Engine.GetClipNotes(cn.TrackId, cn.ClipIndex);
-                            if (drawBaseline is not null)
+                            if (drawBaseline is not null && linked?.Contains(Engine.GetClipSourceId(cn.TrackId, cn.ClipIndex)) != true)
                             {
                                 var baseline = drawBaseline.First(c => c.TrackId == cn.TrackId && c.ClipIndex == cn.ClipIndex);
                                 int slot = roll.Clips.IndexOf(cn.TrackId, cn.ClipIndex);
@@ -855,8 +892,8 @@ public partial class MainWindow
                 }
                 finally { Engine.EndUndoGroup(); }
                 Timeline.Refresh();
-                if (reload && drawBaseline is not null && ReferenceEquals(roll, _editorRoll))
-                    ReloadEditorNotes(keepSelection: true);
+                if ((reloadLinked || reload && drawBaseline is not null) && ReferenceEquals(roll, _editorRoll))
+                    ReloadEditorNotes(keepSelection: true, keepPlacement: true);
                 else if (reload) Dispatcher.UIThread.Post(() =>
                 {
                     if (ReferenceEquals(roll, _editorRoll)) ReloadEditorNotes();
@@ -956,6 +993,77 @@ public partial class MainWindow
     // Every open clip's notes, as the engine holds them.
     private List<ClipNotes> ClipNotesOf(ClipSet set)
         => set.Clips.Select(c => new ClipNotes(c.TrackId, c.ClipIndex, Engine.GetClipNotes(c.TrackId, c.ClipIndex))).ToList();
+
+    private HashSet<ulong> OpenLinkedSources(PianoRollView roll)
+        => roll.Clips.Clips.Select(c => Engine.GetClipSourceId(c.TrackId, c.ClipIndex))
+            .Where(id => id != 0).CountBy(id => id).Where(pair => pair.Value > 1)
+            .Select(pair => pair.Key).ToHashSet();
+
+    private List<ClipNotes> CombineLinkedNoteEdits(PianoRollView roll, List<ClipNotes> changed,
+        IReadOnlyList<ClipNotes> baseline, HashSet<ulong> linked)
+    {
+        var combined = new List<ClipNotes>(changed.Count);
+        foreach (var group in changed.GroupBy(c =>
+        {
+            ulong id = Engine.GetClipSourceId(c.TrackId, c.ClipIndex);
+            return linked.Contains(id) ? (id, 0, 0) : (0UL, c.TrackId, c.ClipIndex);
+        }))
+        {
+            var first = group.First();
+            if (group.Key.Item1 == 0)
+            {
+                combined.Add(first);
+                continue;
+            }
+
+            var edits = group.Select(c =>
+            {
+                var prior = baseline.First(b => b.TrackId == c.TrackId && b.ClipIndex == c.ClipIndex);
+                int slot = roll.Clips.IndexOf(c.TrackId, c.ClipIndex);
+                Engine.TryGetClipInfo(c.TrackId, c.ClipIndex, out var info);
+                double offset = roll.Clips.Clips[slot].StartBeat - info.StartBeat;
+                return (prior.Notes, c.Notes, offset);
+            });
+            var notes = MergeLinkedNoteEdits(Engine.GetClipNotes(first.TrackId, first.ClipIndex), edits);
+            combined.Add(new ClipNotes(first.TrackId, first.ClipIndex, notes));
+        }
+        return combined;
+    }
+
+    internal static NotaNote[] MergeLinkedNoteEdits(IReadOnlyList<NotaNote> current,
+        IEnumerable<(IReadOnlyList<NotaNote> Before, IReadOnlyList<NotaNote> After, double Offset)> edits)
+    {
+        var removals = new Dictionary<NotaNote, int>();
+        var additions = new Dictionary<NotaNote, int>();
+        foreach (var (before, after, offset) in edits)
+        {
+            var delta = after.CountBy(n => n).ToDictionary();
+            foreach (var note in before) delta[note] = delta.GetValueOrDefault(note) - 1;
+            foreach (var (sourceNote, count) in delta)
+            {
+                if (count == 0) continue;
+                var note = sourceNote;
+                note.StartBeat += offset;
+                var counts = count < 0 ? removals : additions;
+                // Editing the same source occurrence on two copies counts once.
+                counts[note] = Math.Max(counts.GetValueOrDefault(note), Math.Abs(count));
+            }
+        }
+        var result = new List<NotaNote>(current.Count);
+        foreach (var note in current)
+        {
+            int count = removals.GetValueOrDefault(note);
+            if (count > 0) removals[note] = count - 1;
+            else result.Add(note);
+        }
+        foreach (var (note, count) in additions)
+            for (int i = 0; i < count; i++) result.Add(note);
+        return result.ToArray();
+    }
+
+    // Undo only the preview's delta. A recording tick may have appended notes since it played.
+    internal static NotaNote[] RestorePreviewNotes(NotaNote[] original, NotaNote[] preview, NotaNote[] current)
+        => current.SequenceEqual(preview) ? original : MergePendingNoteEdit(preview, original, current, 0);
 
     private static NotaNote[] MergePendingNoteEdit(IReadOnlyList<NotaNote> baseline,
         IReadOnlyList<NotaNote> edited, IReadOnlyList<NotaNote> current, double offset)
@@ -1258,7 +1366,7 @@ public partial class MainWindow
     private bool ClipEditorShown(Control editor)
         => ReferenceEquals(ClipDetailHost.Content, editor) && (DetailFloating || DetailPanel.IsVisible);
 
-    private void ReloadEditorNotes(bool keepSelection = false, bool recordingRefresh = false)
+    private void ReloadEditorNotes(bool keepSelection = false, bool recordingRefresh = false, bool keepPlacement = false)
     {
         _patternView?.Reload();   // the step grid is a second view of the same notes
         if (_vm is null || _editorRoll is null) return;
@@ -1277,13 +1385,16 @@ public partial class MainWindow
         // The first click and any shaping drag share a commit. Keep the preview
         // until that gesture ends so a recording refresh cannot replace it.
         if (roll.HasPendingDraw) return;
+        // Recording reloads reset the tool UI. Remove its temporary engine edits before
+        // reading the take back, so the reload cannot adopt an unapplied preview.
+        if (recordingRefresh) roll.RestoreLinkedPreview?.Invoke();
         SyncTrackClips(roll);   // a track-mode editor takes clips that appeared or were re-indexed (undo, record)
         if (!PruneDeadClips(roll)) return;
         var set = roll.Clips;
         foreach (var c in set.Clips.ToList())
             if (Engine.TryGetClipInfo(c.TrackId, c.ClipIndex, out var info))
                 set.UpdateGeometry(c.TrackId, c.ClipIndex, info.StartBeat, info.LengthBeats > 0 ? info.LengthBeats : c.LengthBeats);
-        roll.SetClips(set, ClipNotesOf(set), TrackBrush, keepSelection, recordingRefresh);
+        roll.SetClips(set, ClipNotesOf(set), TrackBrush, keepSelection, recordingRefresh, keepPlacement);
         // The roll shows the recording take: draw its held notes too (#56).
         bool take = _recordPreview is { Active: true, SessionScene: < 0 } rp
                     && set.IndexOf(rp.TrackId, rp.TakeClipIndex) >= 0;

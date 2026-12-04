@@ -69,6 +69,7 @@ class TimelineIndex {
     bool empty() const noexcept { return midiClipsByStart_.empty() && audioClipsByStart_.empty(); }
     size_t midiClipCount() const noexcept { return midiClipsByStart_.size(); }
     size_t audioClipCount() const noexcept { return audioClipsByStart_.size(); }
+    bool hasMidiLoops() const noexcept { return hasMidiLoops_; }
     bool hasAnyMidiVolumeEnvelope() const noexcept { return anyMidiVolumeEnvelope_; }
     double minArtOffsetMs() const noexcept { return minArtOffsetMs_; }
     double maxArtOffsetMs() const noexcept { return maxArtOffsetMs_; }
@@ -256,6 +257,7 @@ class TimelineIndex {
     std::vector<size_t> midiClipsByOriginal_;
     std::vector<double> midiClipTree_;
     size_t midiClipTreeBase_ = 0;
+    bool hasMidiLoops_ = false;
     bool anyMidiVolumeEnvelope_ = false;
     double minArtOffsetMs_ = 0.0;
     double maxArtOffsetMs_ = 0.0;

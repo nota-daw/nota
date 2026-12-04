@@ -141,7 +141,8 @@ bool ClipOps::splitClipsAtRange(const std::vector<int32_t>& trackIds, double sta
                 double a = cs;
                 auto pushPiece = [&](double from, double to) {
                     AudioClip piece = audioSlice(c, from, to, spb, devSR, rt_.tempoMap());
-                    if (fadeBeats > 0.0) raiseSplitEdge(piece, from > cs + eps, to < ce - eps, fadeBeats, to - from);
+                    if (!c.loop && fadeBeats > 0.0)
+                        raiseSplitEdge(piece, from > cs + eps, to < ce - eps, fadeBeats, to - from);
                     out.push_back(std::move(piece));
                 };
                 for (int i = 0; i < nc; ++i) {
@@ -252,6 +253,7 @@ double ClipOps::duplicateRange(const std::vector<int32_t>& trackIds, double star
                 double cs = c.startBeat, ce = cs + c.lengthBeats;
                 if (ce > start + eps && cs < end - eps) {
                     auto s = midiSlice(c, start, end);
+                    s.sourceId = 0;
                     s.startBeat += len;
                     slices.push_back(std::move(s));
                 }
@@ -266,6 +268,7 @@ double ClipOps::duplicateRange(const std::vector<int32_t>& trackIds, double star
                 double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, rt_.tempoMap());
                 if (ce > start + eps && cs < end - eps) {
                     auto s = audioSlice(c, start, end, spb, devSR, rt_.tempoMap());
+                    s.sourceId = 0;
                     const double sourceLen = audioDisplayLenBeats(s, spb, devSR, rt_.tempoMap());
                     s.startBeat += len;
                     changedSpan |= std::abs(audioDisplayLenBeats(s, spb, devSR, rt_.tempoMap()) - sourceLen) > eps;
@@ -371,6 +374,7 @@ bool ClipOps::insertTimeInto(Graph& g, double at, double len, bool duplicate) {
                 const double cs = c.startBeat, ce = cs + c.lengthBeats;
                 if (duplicate && ce > src + eps && cs < at - eps) {
                     auto s = midiSlice(c, src, at);
+                    s.sourceId = 0;
                     s.startBeat += len;
                     copies.push_back(std::move(s));
                 }
@@ -401,6 +405,7 @@ bool ClipOps::insertTimeInto(Graph& g, double at, double len, bool duplicate) {
                 const double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, rt_.tempoMap());
                 if (duplicate && ce > src + eps && cs < at - eps) {
                     auto s = audioSlice(c, src, at, spb, devSR, rt_.tempoMap());
+                    s.sourceId = 0;
                     s.startBeat += len;
                     copies.push_back(std::move(s));
                 }
@@ -526,17 +531,32 @@ MidiClip consolidateMidiClips(const std::vector<MidiClip>& clips, double s, doub
         const double cs = c->startBeat, ce = std::min(cs + c->lengthBeats, e);
         spans.push_back({std::max(cs, s), ce, cs, &c->volumeEnvelope});
         const bool hasVel = !c->velocityEnvelope.points.empty();
-        for (const Note& n : c->notes) {
-            // A note starting before its clip (#56) sounds from the clip start, as in playback.
-            if (n.startBeat >= c->lengthBeats || n.startBeat + n.lengthBeats <= 0.0) continue;
-            const double on = cs + std::max(0.0, n.startBeat);
-            if (on < s - eps || on >= e - eps) continue;
-            Note m = n;
-            m.startBeat = std::max(0.0, on - s);
-            m.lengthBeats = std::min(cs + n.startBeat + n.lengthBeats, ce) - on;
-            if (m.lengthBeats <= 0.0) continue;
-            if (hasVel) m.velocity = n.velocity * std::clamp(c->velocityEnvelope.valueAt(n.startBeat), 0.0f, 1.0f);
-            out.notes.push_back(m);
+        const auto appendNotes = [&](double sourceBegin, double sourceEnd, double origin, double occurrenceEnd) {
+            for (const Note& n : c->notes) {
+                if (n.startBeat >= sourceEnd || n.startBeat + n.lengthBeats <= sourceBegin) continue;
+                const double on = origin + std::max(sourceBegin, n.startBeat);
+                if (on < s - eps || on >= e - eps) continue;
+                Note m = n;
+                m.startBeat = std::max(0.0, on - s);
+                m.lengthBeats = std::min(origin + n.startBeat + n.lengthBeats, occurrenceEnd) - on;
+                if (m.lengthBeats <= 0.0) continue;
+                if (hasVel) m.velocity = n.velocity * std::clamp(c->velocityEnvelope.valueAt(n.startBeat), 0.0f, 1.0f);
+                out.notes.write().push_back(m);
+            }
+        };
+        if (!c->loopRegion) {
+            // Pickups play from the clip start.
+            appendNotes(0.0, c->lengthBeats, cs, ce);
+            continue;
+        }
+        double cursor = std::max(0.0, s - cs);
+        while (cursor < ce - cs) {
+            const auto span = c->loopRegion->occurrence(c->lengthBeats, cursor);
+            if (!span) break;
+            const double sourceEnd = span->sourceBegin + (span->instanceEnd - span->instanceBegin);
+            appendNotes(span->sourceBegin, sourceEnd, cs + span->instanceBegin - span->sourceBegin,
+                std::min(ce, cs + span->instanceEnd));
+            cursor = span->instanceEnd;
         }
     }
     out.volumeEnvelope = stitchEnvelopes(spans, s, e);

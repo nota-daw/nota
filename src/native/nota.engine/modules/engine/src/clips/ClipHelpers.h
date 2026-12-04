@@ -43,6 +43,7 @@ inline double audioLenBeats(const AudioClip& c, double spb, double devSR, const 
 // unwarped uses the source region.
 inline double audioDisplayLenBeats(const AudioClip& c, double spb, double devSR, const TempoMap* map = nullptr,
     double fromBeat = std::numeric_limits<double>::quiet_NaN()) {
+    if (c.loop) return c.loop->duration;
     if (c.retainedTiming) {
         const double start = std::isnan(fromBeat) ? c.startBeat : fromBeat;
         const double duration = c.retainedTiming->endSeconds - c.retainedTiming->startSeconds;
@@ -133,7 +134,7 @@ inline MidiClip midiCarveLeft(const MidiClip& src, double endLocal) { // keep [s
     r.startBeat = src.startBeat;
     r.lengthBeats = endLocal;
     for (const auto& n : src.notes)
-        if (n.startBeat < endLocal) r.notes.push_back(n);
+        if (n.startBeat < endLocal) r.notes.write().push_back(n);
     r.sliceControllersFrom(src, 0.0, endLocal);
     return r;
 }
@@ -146,7 +147,7 @@ inline MidiClip midiCarveRight(const MidiClip& src, double startLocal) { // keep
         if (n.startBeat >= startLocal) {
             Note m = n;
             m.startBeat -= startLocal;
-            r.notes.push_back(m);
+            r.notes.write().push_back(m);
         }
     r.sliceControllersFrom(src, startLocal, r.lengthBeats);
     return r;
@@ -239,6 +240,9 @@ inline bool audioCarriesState(const AudioClip& c) {
     return !c.volumeEnvelope.points.empty() || !c.panEnvelope.points.empty();
 }
 
+inline MidiClip midiSlice(const MidiClip& c, double ns, double ne);
+inline AudioClip audioSlice(const AudioClip& c, double ns, double ne, double spb, double devSR, const TempoMap* map);
+
 inline void midiOverwriteRange(std::vector<MidiClip>& clips, double ns, double ne) {
     std::vector<MidiClip> out;
     out.reserve(clips.size() + 2);
@@ -249,6 +253,11 @@ inline void midiOverwriteRange(std::vector<MidiClip>& clips, double ns, double n
             out.push_back(c);
             continue;
         } // no overlap
+        if (c.loopRegion) {
+            if (ns > cs + eps) out.push_back(midiSlice(c, cs, ns));
+            if (ne < ce - eps) out.push_back(midiSlice(c, ne, ce));
+            continue;
+        }
         const bool carry = midiCarriesState(c);
         if (ns > cs + eps) { // left remainder
             out.push_back(midiCarveLeft(c, ns - cs));
@@ -273,6 +282,11 @@ inline void audioOverwriteRange(
         const double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, map);
         if (ce <= ns + eps || cs >= ne - eps) {
             out.push_back(c);
+            continue;
+        }
+        if (c.loop) {
+            if (ns > cs + eps) out.push_back(audioSlice(c, cs, ns, spb, devSR, map));
+            if (ne < ce - eps) out.push_back(audioSlice(c, ne, ce, spb, devSR, map));
             continue;
         }
         if (c.retainedTiming) {
@@ -304,6 +318,16 @@ inline void audioOverwriteRange(
 inline MidiClip midiSlice(const MidiClip& c, double ns, double ne) {
     const double cs = c.startBeat, ce = cs + c.lengthBeats;
     const double a = std::max(cs, ns), b = std::min(ce, ne);
+    if (c.loopRegion) {
+        MidiClip piece = c;
+        const double offset = a - cs;
+        piece.startBeat = a;
+        piece.lengthBeats = b - a;
+        piece.loopRegion->offset += offset;
+        if (!c.volumeEnvelope.points.empty())
+            piece.volumeEnvelope.points = laneSliceExact(c.volumeEnvelope, offset, b - cs);
+        return piece;
+    }
     MidiClip r = midiCarveLeft(midiCarveRight(c, a - cs), b - a);
     r.active = c.active;
     if (!c.velocityEnvelope.points.empty()) {
@@ -320,6 +344,18 @@ inline AudioClip audioSlice(
     const AudioClip& c, double ns, double ne, double spb, double devSR, const TempoMap* map = nullptr) {
     const double cs = c.startBeat, ce = cs + audioDisplayLenBeats(c, spb, devSR, map);
     const double a = std::max(cs, ns), b = std::min(ce, ne);
+    if (c.loop) {
+        AudioClip piece = c;
+        const double offset = a - cs;
+        piece.startBeat = a;
+        auto& loop = piece.editLoop();
+        loop.duration = b - a;
+        loop.region.offset += offset;
+        if (!loop.timing)
+            loop.timing = AudioClip::LoopTiming{0.0, c.loop->duration, (c.fadeHead ? 1 : 0) | (c.fadeTail ? 2 : 0)};
+        loop.timing->offset += offset;
+        return piece;
+    }
     // Carve only the edges that are cut: a carve resets that edge's ADSR stages (attack and
     // decay at a new head, release at a new tail), and a piece that keeps the clip's own start
     // or end keeps the user's fade there.

@@ -819,12 +819,13 @@ public sealed partial class PianoRollView : UserControl
     /// notes in its own beats; <paramref name="brushOf"/> gives a track's colour. A set of one is
     /// exactly the single-clip editor.</summary>
     public void SetClips(ClipSet set, IReadOnlyList<ClipNotes> perClip, Func<int, ISolidColorBrush> brushOf,
-        bool keepSelection = false, bool recordingRefresh = false)
+        bool keepSelection = false, bool recordingRefresh = false, bool keepPlacement = false)
     {
         _gridControl.CancelDuplicateBeforeReload();
         // A track-mode set refreshed for the same track (a clip drawn, split, pasted; undo)
         // keeps the zoom, scroll and note selection the user is working with (specs/059).
-        bool keepView = _set.TrackMode && set.TrackMode && _pixelsPerBeat > 0
+        bool keepView = keepSelection && ReferenceEquals(set, _set) && _pixelsPerBeat > 0
+                        || _set.TrackMode && set.TrackMode && _pixelsPerBeat > 0
                         && _set.ActiveClip.TrackId == set.ActiveClip.TrackId;
         var kept = keepView || keepSelection ? SelectedNotesAbsolute() : null;
         bool rescroll = !keepView && !ReferenceEquals(set, _set) && set.IsMulti;
@@ -837,9 +838,9 @@ public sealed partial class PianoRollView : UserControl
         // Multi-clip view state is not remembered per clip: fit the span, then show the active clip.
         if (set.IsMulti) _clipKey = (int.MinValue, int.MinValue);
         _keepViewOnLoad = keepView;
-        try { Load(notes, owners, Math.Max(1, set.SpanBeats), recordingRefresh); }
+        try { Load(notes, owners, Math.Max(1, set.SpanBeats), recordingRefresh, keepPlacement); }
         finally { _keepViewOnLoad = false; }
-        if (kept is not null && !_gridControl.HasValueDrag) RestoreSelection(kept);
+        if (kept is not null && !_gridControl.HasValueDrag) RestoreSelection(kept, keepPlacement);
         if (rescroll) _pendingScrollTo = set.EditorStart(set.Active);
         ActiveClipChanged?.Invoke();
     }
@@ -849,29 +850,38 @@ public sealed partial class PianoRollView : UserControl
 
     // The selected notes as (clip, arrangement start, pitch, length): they survive a reload that
     // renumbers the notes, as long as the clip they sit in keeps its index.
-    private List<((int Track, int Clip) Clip, double Start, int Pitch, double Length)> SelectedNotesAbsolute()
+    private List<((int Track, int Clip) Clip, double Start, NotaNote Note)> SelectedNotesAbsolute()
     {
-        var list = new List<((int Track, int Clip) Clip, double Start, int Pitch, double Length)>();
+        var list = new List<((int Track, int Clip) Clip, double Start, NotaNote Note)>();
         foreach (int i in _selection)
         {
             if (i < 0 || i >= _notes.Count || _owner[i] >= _set.Count) continue;
             var c = _set.Clips[_owner[i]];
-            list.Add(((c.TrackId, c.ClipIndex), _set.Origin + _notes[i].StartBeat, _notes[i].Pitch, _notes[i].LengthBeats));
+            var note = _notes[i];
+            double start = _set.Origin + note.StartBeat;
+            note.StartBeat = 0;
+            list.Add(((c.TrackId, c.ClipIndex), start, note));
         }
         return list;
     }
 
-    private void RestoreSelection(List<((int Track, int Clip) Clip, double Start, int Pitch, double Length)> kept)
+    private void RestoreSelection(List<((int Track, int Clip) Clip, double Start, NotaNote Note)> kept, bool keepPlacement)
     {
         if (kept.Count == 0) return;
         for (int i = 0; i < _notes.Count; i++)
         {
             var c = _set.Clips[_owner[i]];
-            foreach (var k in kept)
-                if (k.Clip == (c.TrackId, c.ClipIndex) && k.Pitch == _notes[i].Pitch
-                    && Math.Abs(k.Start - (_set.Origin + _notes[i].StartBeat)) < 1e-9
-                    && Math.Abs(k.Length - _notes[i].LengthBeats) < 1e-9)
-                { _selection.Add(i); break; }
+            var note = _notes[i];
+            double start = _set.Origin + note.StartBeat;
+            note.StartBeat = 0;
+            int match = kept.FindIndex(k => k.Clip == (c.TrackId, c.ClipIndex)
+                && Math.Abs(k.Start - start) < 1e-9
+                && (keepPlacement ? NotaNote.Same(k.Note, note)
+                    : k.Note.Pitch == note.Pitch && Math.Abs(k.Note.LengthBeats - note.LengthBeats) < 1e-9));
+            if (match < 0) continue;
+            _selection.Add(i);
+            // A pasted note can sit exactly on its original. Keep only one occurrence selected.
+            if (keepPlacement) kept.RemoveAt(match);
         }
         Invalidate();
         Changed?.Invoke();   // Load announced an empty selection: the inspector shows these notes again
@@ -912,14 +922,16 @@ public sealed partial class PianoRollView : UserControl
     private int _auditionTrack = -1;
     private int TrackOfSlot(int slot) => slot >= 0 && slot < _set.Count ? _set.Clips[slot].TrackId : -1;
 
-    private void Load(IEnumerable<NotaNote> notes, IEnumerable<int> owners, double lengthBeats, bool recordingRefresh)
+    private void Load(IEnumerable<NotaNote> notes, IEnumerable<int> owners, double lengthBeats, bool recordingRefresh,
+        bool keepPlacement = false)
     {
         // A reload ends any preview in flight; the backup and its owners go together, or the
         // next preview would pair a fresh backup with the old owners and index past it (#648).
         _previewBackup = null;
         _previewOwners = null;
         _ghosts.Clear();
-        _placementPending = false;   // a reload (undo, recording, another clip) is the truth now
+        ForgetLinkedPreview?.Invoke();
+        if (!keepPlacement) _placementPending = false;
         // A Session slot has no live path, so a velocity-wheel burst lives only in _notes until
         // the idle timer commits it. Recording reloads this roll ~60 Hz; dropping the burst
         // here would throw those edits away. Keep them across that reload of the same clip.
@@ -1214,7 +1226,14 @@ public sealed partial class PianoRollView : UserControl
         _selection.Clear();
         EnsureNotesVisible();
         Invalidate();
-        PushLive(_notes, _owner);
+        if (HasOpenLinkedCopies?.Invoke() == true && PreviewLinkedClips is not null)
+        {
+            var baseline = _set.Split(_previewBackup, _previewOwners);
+            var preview = _set.Split(_notes, _owner);
+            var changed = preview.Where((clip, slot) => !SameNotes(clip.Notes, baseline[slot].Notes)).ToList();
+            PreviewLinkedClips(changed, baseline);
+        }
+        else PushLive(_notes, _owner);
         Changed?.Invoke();
 
         static (int, int, long, long, int) Keyed(NotaNote n, int o) { var k = NoteKey(n); return (o, k.Item1, k.Item2, k.Item3, k.Item4); }
@@ -1249,6 +1268,7 @@ public sealed partial class PianoRollView : UserControl
         _previewOwners = null;
         _selection.Clear();
         Invalidate();
+        RestoreLinkedPreview?.Invoke();
         PushLive(_notes, _owner);
         Changed?.Invoke();
     }
@@ -1279,7 +1299,14 @@ public sealed partial class PianoRollView : UserControl
     /// <summary>Live, no-undo variant of <see cref="CommitClips"/> (drags, tool previews).</summary>
     public Action<IReadOnlyList<ClipNotes>>? CommitClipsLive { get; set; }
 
-    private bool HasLivePath => CommitClipsLive is not null || CommitLive is not null;
+    internal Func<bool>? HasOpenLinkedCopies { get; set; }
+    internal Action<List<ClipNotes>, IReadOnlyList<ClipNotes>>? PreviewLinkedClips { get; set; }
+    internal Action? RestoreLinkedPreview { get; set; }
+    internal Action? ForgetLinkedPreview { get; set; }
+
+    // Commit linked copies together at the end of the gesture, from a common baseline.
+    private bool HasLivePath => (CommitClipsLive is not null || CommitLive is not null)
+        && HasOpenLinkedCopies?.Invoke() != true;
 
     // What each clip holds in the engine as far as this roll knows: what it loaded or last pushed.
     private NotaNote[][] _pushed = Array.Empty<NotaNote[]>();
@@ -1287,10 +1314,10 @@ public sealed partial class PianoRollView : UserControl
     private void RememberCommitted()
         => _pushed = _set.Split(_notes, _owner).Select(c => c.Notes.ToArray()).ToArray();
 
-    private static bool SameNotes(IReadOnlyList<NotaNote> a, NotaNote[] b)
+    private static bool SameNotes(IReadOnlyList<NotaNote> a, IReadOnlyList<NotaNote> b)
     {
-        if (a.Count != b.Length) return false;
-        for (int i = 0; i < b.Length; i++)
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < b.Count; i++)
         {
             // Every field, the articulation included (specs/085): an edit to any of them must reach the engine.
             if (!NotaNote.Same(a[i], b[i])) return false;
@@ -1327,6 +1354,7 @@ public sealed partial class PianoRollView : UserControl
         // Backstop: an edit that did not close the velocity burst first must not leave the
         // timer to commit it again later, nor fold it silently into this edit unannounced.
         if (_velWheelBurst && VelBurstHolds) EndVelocityWheel();
+        RestoreLinkedPreview?.Invoke();
         _previewBackup = null;
         _previewOwners = null;
         notes ??= _notes;
@@ -1335,7 +1363,7 @@ public sealed partial class PianoRollView : UserControl
         {
             // A recording refresh may have been deferred. Pass the last loaded notes
             // so the host can apply just this edit to the current engine clip.
-            var baseline = pendingDraw ? _set.Clips.Select((clip, slot) =>
+            var baseline = pendingDraw || HasOpenLinkedCopies?.Invoke() == true ? _set.Clips.Select((clip, slot) =>
                 new ClipNotes(clip.TrackId, clip.ClipIndex, _pushed[slot])).ToArray() : null;
             var dirty = DirtyClips(notes, owners, seed);
             if (dirty.Count > 0) CommitClips(dirty, baseline);
@@ -1349,6 +1377,7 @@ public sealed partial class PianoRollView : UserControl
     /// <summary>Streams notes to the engine with no undo checkpoint.</summary>
     private void PushLive(IReadOnlyList<NotaNote> notes, IReadOnlyList<int> owners)
     {
+        if (HasOpenLinkedCopies?.Invoke() == true) return;
         if (CommitClipsLive is not null)
         {
             var dirty = DirtyClips(notes, owners, false);

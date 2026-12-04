@@ -154,6 +154,10 @@ bool TrackOps::clipInfo(int32_t trackId, int32_t clipIndex, ClipInfo* out) const
     out->startBeat = c.startBeat;
     out->kind = 0;
     out->active = c.active ? 1 : 0;
+    if (c.loop) {
+        out->lengthBeats = c.loop->duration;
+        return true;
+    }
     // Warped clips hold a fixed musical length = the trimmed play window; unwarped
     // length depends on tempo.
     if (c.warpEnabled && c.warpBeats > 0.0) {
@@ -224,6 +228,12 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
         nt->clips = src.clips; // sample buffers are shared_ptr (immutable) — fine
         nt->takes = src.takes;
         nt->midiClips = src.midiClips;
+        auto unlinkCopies = [](auto& clips) {
+            if (std::any_of(clips.begin(), clips.end(), [](const auto& clip) { return clip.sourceId != 0; }))
+                for (auto& clip : clips.write()) clip.sourceId = 0;
+        };
+        unlinkCopies(nt->midiClips);
+        unlinkCopies(nt->clips);
         nt->sessionSlots = src.sessionSlots;
         nt->automation = src.automation;
     }
