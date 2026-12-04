@@ -327,6 +327,14 @@ bool StreamingAudioSource::fillPageLocked(IAudioDecoder& dec, int64_t page, bool
     }
 
     auto* slot = claimVictimSlot(page);
+    // An offline read (export, bounce) has to return the samples. Parallel renderers can pin
+    // every slot of the set for a moment, and a pin lasts two loads while no other writer can
+    // run (ioMu_ is held), so wait for one to come free. The prefetch worker gives up instead:
+    // live playback asks for the page again on its next block.
+    while (!slot && !isAsync) {
+        std::this_thread::yield();
+        slot = claimVictimSlot(page);
+    }
     if (!slot) return false;
     slot->data.swap(scratch);
     slot->stamp.store(accessStamp_.fetch_add(1, std::memory_order_relaxed), std::memory_order_relaxed);
