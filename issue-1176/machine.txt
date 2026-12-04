@@ -1,0 +1,8 @@
+date: 2026-12-04T09:22:19Z
+os: Darwin 25.6.0 arm64
+cpu: Apple M4 Max, 14 threads
+macos: 26.6.2
+runs: 3
+build: before=775f7832 (develop)
+build: after=50a9d104 (fix branch)
+build: last-good=3f55ccd8 (engine 0.38.4)
