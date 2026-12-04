@@ -18,6 +18,7 @@
 #include <memory>
 #include <nota/math/Constants.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -112,13 +113,68 @@ std::vector<float> makeMusicalTestSignal(double sr, double seconds, double bpm) 
     return pcm;
 }
 
+int testSharedStreamingWindows(const std::string& path, const nota::media::SampleBuffer& decoded) {
+    using nota::media::StreamingAudioSource;
+    constexpr int64_t pageFrames = StreamingAudioSource::kPageFrames;
+    constexpr int64_t first = 4 * pageFrames + 128;
+    constexpr int64_t second = 28 * pageFrames + 128;
+    auto source = StreamingAudioSource::open(path);
+    CHECK(source);
+
+    // Two playheads on the same file, moving in opposite directions.
+    source->preparePlaybackWindow(first, first + 511, false, false);
+    source->preparePlaybackWindow(second - 511, second, true, false);
+    for (int i = 0; i < 8; ++i) source->servicePrefetchStep();
+    CHECK(source->runtimeStats().pagesServedAsync >= 12);
+    CHECK(source->runtimeStats().pagesServedSync == 0);
+
+    auto matches = [&](int64_t frame, int32_t& hint) {
+        float l, r;
+        source->readStereoHinted(frame, hint, false, l, r);
+        return l == decoded.at(frame, 0) && r == decoded.at(frame, 1);
+    };
+    int32_t firstHint = -1;
+    int32_t secondHint = -1;
+    for (int offset = 0; offset < 512; ++offset) {
+        CHECK(matches(first + offset, firstHint));
+        CHECK(matches(second - offset, secondHint));
+    }
+
+    // Force replacement in the same cache set while multiple workers read those pages.
+    constexpr int64_t conflictingPages[] = {4, 12, 20, 28, 36};
+    bool correct[2] = {true, true};
+    int hits[2] = {};
+    auto read = [&](int reader) {
+        int32_t hint = -1;
+        for (int i = 0; i < 200000; ++i) {
+            const int64_t frame = conflictingPages[(i + reader) % 5] * pageFrames + 128;
+            float l, r;
+            source->readStereoHinted(frame, hint, false, l, r);
+            if (l == 0.0f && r == 0.0f) continue; // a page can be absent during a seek
+            if (l != decoded.at(frame, 0) || r != decoded.at(frame, 1)) correct[reader] = false;
+            ++hits[reader];
+        }
+    };
+    std::jthread a(read, 0);
+    std::jthread b(read, 1);
+    for (int i = 0; i < 2000; ++i) {
+        const int64_t frame = conflictingPages[i % 5] * pageFrames;
+        source->preparePlaybackWindow(frame, frame, false, true);
+    }
+    a.join();
+    b.join();
+    CHECK(correct[0] && correct[1]);
+    CHECK(hits[0] > 0 && hits[1] > 0);
+    return 0;
+}
+
 int testCodecsRoundTripImportStreamAnalysisAndWarp() {
     namespace fs = std::filesystem;
     const fs::path tmpDir = fs::temp_directory_path() / "nota_test_media_suite";
     fs::create_directories(tmpDir);
 
     constexpr int32_t kSr = 44100;
-    const auto stereo = makeMusicalTestSignal(kSr, 6.0, 120.0);
+    const auto stereo = makeMusicalTestSignal(kSr, 8.0, 120.0);
     const int32_t totalFrames = static_cast<int32_t>(stereo.size() / 2);
 
     auto& reg = nota::media::AudioCodecRegistry::instance();
@@ -192,6 +248,8 @@ int testCodecsRoundTripImportStreamAnalysisAndWarp() {
     streamBuf->source->primeAround(kSr * 2);
     streamBuf->readStereo(kSr * 2, sl, sr);
     CHECK(std::fabs(sl - wavBuf->at(kSr * 2, 0)) < 1e-4f);
+
+    CHECK(testSharedStreamingWindows(wavPath.string(), *wavBuf) == 0);
 
     // Incremental import job
     auto job = nota::media::AudioImportJob::open(flacPath.string());

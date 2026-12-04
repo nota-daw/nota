@@ -64,6 +64,7 @@ bool EngineRuntime::enqueueTransportStart(int32_t countInBars) {
     return commands_.push(c);
 }
 void EngineRuntime::playClock() {
+    syncStreamingPlaybackState(true);
     enqueueTransportStart(0);
 }
 // Main Play (and arrangement record) roll the Arrangement; session launches use playClock().
@@ -76,7 +77,7 @@ void EngineRuntime::transportPlay() {
         hybrid_->invalidate(true);
         hybrid_->onPlayRequested();
     }
-    playClock();
+    enqueueTransportStart(0);
 }
 // Play preceded by the count-in (when one is set and the transport is stopped). The audio
 // thread clicks it out and rolls the transport sample-accurately at its end.

@@ -25,6 +25,8 @@ internal static class DiskStreamingAndHybridBufferTests
 
             yield return CheckStreamingMemoryReductionAndParity(longWav);
             yield return CheckRtAsyncStreamingNoUnderruns(longWav);
+            yield return CheckSessionStreamingFromStopped(longWav, launchScene: false);
+            yield return CheckSessionStreamingFromStopped(longWav, launchScene: true);
             yield return CheckAudioImportStreaming(longWav);
             yield return CheckStreamedWarpDuringPlayback(longWav, 3, "Complex");
             yield return CheckStreamedWarpDuringPlayback(longWav, 5, "RePitch");
@@ -221,6 +223,44 @@ internal static class DiskStreamingAndHybridBufferTests
         var st = e.GetStreamingStats();
         bool ok = st.ActiveStreams == 1 && st.RtUnderruns == 0 && st.PagesFaulted > 0 && peak > 0.05;
         return (ok, $"RT async disk streaming zero underruns (faulted={st.PagesFaulted}, async={st.PagesServedAsync}, sync={st.PagesServedSync}, underruns={st.RtUnderruns}, peak={peak:0.000})");
+    }
+
+    private static (bool Ok, string Label) CheckSessionStreamingFromStopped(string path, bool launchScene)
+    {
+        string launch = launchScene ? "scene" : "slot";
+        using var e = new NotaEngine
+        {
+            SampleLoadPolicy = SampleLoadPolicy.StreamAlways,
+            HybridBuffering = HybridBufferMode.Off
+        };
+        const int blockFrames = 512;
+        var block = new float[blockFrames * 2];
+        e.RenderOffline(block, blockFrames, Rate);
+        e.SetBpm(120);
+        e.SetMetronome(false);
+        e.SetLaunchQuant(0);
+        int track = e.AddAudioTrack();
+        if (!e.AddSessionAudioFile(track, 0, path))
+            return (false, $"Session {launch} launch loads a streamed audio file");
+
+        Thread.Sleep(100); // let the initial prefetch drain and the disk worker go idle
+        var before = e.GetStreamingStats();
+        if (launchScene) e.LaunchScene(0);
+        else e.LaunchSlot(track, 0);
+
+        float lateBlockPeak = float.MaxValue;
+        for (int frame = 0; frame < Rate * 4; frame += blockFrames)
+        {
+            e.RenderDeviceBlock(block, blockFrames);
+            if (frame >= Rate * 3)
+                lateBlockPeak = Math.Min(lateBlockPeak, block.Max(sample => Math.Abs(sample)));
+            if ((frame / blockFrames) % 4 == 0) Thread.Sleep(2);
+        }
+
+        var after = e.GetStreamingStats();
+        bool ok = after.ActiveStreams == 1 && after.PagesServedAsync > before.PagesServedAsync &&
+                  after.PagesServedSync == before.PagesServedSync && after.RtUnderruns == 0 && lateBlockPeak > 0.05f;
+        return (ok, $"Session {launch} launch streams past priming (async={after.PagesServedAsync - before.PagesServedAsync}, underruns={after.RtUnderruns}, late peak={lateBlockPeak:F3})");
     }
 
     private static (bool Ok, string Label) CheckAudioImportStreaming(string longWav)
