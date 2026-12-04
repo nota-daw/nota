@@ -52,8 +52,10 @@ pwsh scripts/run.ps1  # Windows
 ### GitHub connection for community theme submissions
 
 Enable device flow on the Nota GitHub OAuth app and pass its public client ID via
-`-p:NotaGitHubClientId=…` when building or publishing Nota. For local development,
-set `NOTA_GITHUB_CLIENT_ID` in the running app's environment. The app asks for
+`-p:NotaGitHubClientId=…` or set `NOTA_GITHUB_CLIENT_ID` in the environment when building
+or publishing Nota; the release workflow takes it from the repository variable
+`NOTA_GITHUB_CLIENT_ID`. A build without it still reads `NOTA_GITHUB_CLIENT_ID` from the
+running app's environment, which is handy for local development. The app asks for
 `public_repo` access and saves the token in the system's password store (Windows
 Credential Manager, the macOS keychain, or the Secret Service through `secret-tool` on
 Linux). Without a store, the connection lasts for the session only.
