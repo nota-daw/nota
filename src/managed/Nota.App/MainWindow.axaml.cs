@@ -119,16 +119,17 @@ public partial class MainWindow : Window
         Content = NotaUiScale.Wrap(this, root, OperatingSystem.IsLinux() ? 0 : 32);
         NotaUiScale.Track(TitleBarRow, s =>
         {
-            // The title keeps equal side margins (the widest inset) so it stays centred on the window.
+            // The title row keeps the same insets, so the title stays clear of the window buttons.
             if (OperatingSystem.IsMacOS())
             {
                 TitleBarRow.ColumnDefinitions[0].Width = new GridLength(78 / s);
-                DocTitleText.Margin = new Thickness(78 / s, 0);
+                DocTitleRow.LeftInset = 78 / s;
             }
             else if (OperatingSystem.IsWindows())
             {
                 TitleBarRow.Margin = new Thickness(0, 0, 180 / s, 0);
-                DocTitleText.Margin = new Thickness(180 / s, 0);
+                DocTitleRow.LeftInset = 0;
+                DocTitleRow.RightInset = 180 / s;
             }
         });
         DataContextChanged += OnDataContextChanged;
