@@ -107,6 +107,14 @@ public partial class App : Avalonia.Application
         // Log crashes so a later bug report carries the stack trace.
         var log = Services.GetRequiredService<ILogSink>();
         log.Info($"App started · v{AppInfo.Version}");
+        // Graphics (spec 121): what this run draws with, and — after a start that never drew a
+        // frame — the stored choice put back to Automatic, so the next start is a normal one.
+        if (GraphicsStartup.Current is { } graphics)
+        {
+            graphics.Log(log);
+            var gfxSettings = Services.GetRequiredService<ISettingsService>();
+            graphics.ApplyReset(gfxSettings.Current, gfxSettings.Save);
+        }
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             log.Error("Unhandled exception", e.ExceptionObject as Exception);
         // A control moved between windows (the popped-out Detail window, the Mixer window) can
@@ -229,6 +237,9 @@ public partial class App : Avalonia.Application
             // background dispatcher tick so the splash actually paints before the audio
             // backend loads (a synchronous VM resolve here would freeze the launch).
             var splash = new SplashWindow();
+            // The splash's first drawn frame proves the graphics method works: the failed-start
+            // marker goes (spec 121, research R8).
+            splash.Opened += (_, _) => splash.RequestAnimationFrame(_ => GraphicsStartup.FirstFrameDrawn());
             splash.Show();
             var startedAt = DateTime.UtcNow;
 

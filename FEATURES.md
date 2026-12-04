@@ -1873,6 +1873,16 @@ audio effects after it keep running and keep their settings; saved with the proj
   lines** — Off / 4 / 8 / 16 / 32 bars (see Snap grid). **Track headers** — Left / Right
   side of the arrangement's track list. **Menu bar** (Windows / Linux) — Hidden (default;
   the ☰ key gives the menu) or Shown.
+- **Graphics**: **Rendering** — Automatic (the graphics card, falling back to the CPU), a
+  specific method (Windows: ANGLE (Direct3D), OpenGL, Vulkan (experimental); macOS: Metal,
+  OpenGL; Linux: EGL, GLX, Vulkan (experimental)) or **CPU**. On Windows also **Graphics
+  card** (Automatic / Power saving / High performance, with Automatic or ANGLE) and **Frame
+  presentation** (Automatic / Low latency / Compatibility). Applies after a restart (a
+  **Restart** button where Nota can start itself again); a method that can't start falls
+  through to the next and finally to the CPU. **In use** shows what this run draws with and
+  the card. Starting with `--safe-graphics` (or `NOTA_SAFE_GRAPHICS=1`) draws with the CPU
+  whatever is saved; a start with custom graphics settings that never shows its window makes
+  the next start go back to Automatic and say so. Also **Settings: Graphics** in the palette.
 - **Editing**: **Label every note in the piano roll** — the keys column names every note
   instead of only C (off by default; very short rows keep C only). **Fade audio clips when
   splitting** — on by default; a split then writes a 4 ms fade at the cut, which the corner

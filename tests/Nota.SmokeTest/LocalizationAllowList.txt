@@ -2030,11 +2030,13 @@ Nota.App/MacAppMenu.cs	Hide Others	# data: the English title Avalonia gives the 
 Nota.App/MacAppMenu.cs	Nota	# data: the English title Avalonia gives the item, matched in code; the app name
 Nota.App/MacAppMenu.cs	Show All	# data: the English title Avalonia gives the item, matched in code; the app name
 Nota.App/MainWindow.AudioFormat.cs	Audio	# data: Preferences page id
+Nota.App/MainWindow.Recovery.cs	Graphics	# data: Preferences page id
 Nota.App/MainWindow.Browser.cs	$"tell application \"Finder\" to delete POSIX file \"{path}\""	# data: AppleScript
 Nota.App/MainWindow.Commands.cs	Appearance	# data: page id passed to ShowPreferencesPage
 Nota.App/MainWindow.Commands.cs	Audio	# data: page id passed to ShowPreferencesPage
 Nota.App/MainWindow.Commands.cs	Downloads	# data: page id passed to ShowPreferencesPage
 Nota.App/MainWindow.Commands.cs	Gamepads	# data: page id passed to ShowPreferencesPage
+Nota.App/MainWindow.Commands.cs	Graphics	# data: page id passed to ShowPreferencesPage
 Nota.App/MainWindow.Commands.cs	Library	# data: page id passed to ShowPreferencesPage
 Nota.App/MainWindow.Commands.cs	Plug-ins	# data: Preferences page id
 Nota.App/MainWindow.Commands.cs	Remote	# data: page id passed to ShowPreferencesPage
@@ -2079,11 +2081,14 @@ Nota.App/ModularView.Picker.cs	Env	# data: Modular node name (FR-004)
 Nota.App/ModularView.Picker.cs	plural by hand: == 1 ? "Env" : "LFO"	# data: a device readout or label that spells parameter words (FR-004)
 Nota.App/PreferencesWindow.Store.cs	$"{(pr.Fraction * size / 1048576.0).ToString("	# data: numbers and units, or a plug-in name and its architectures
 Nota.App/PreferencesWindow.Store.cs	$"{name} · {string.Join("	# data: numbers and units, or a plug-in name and its architectures
+Nota.App/PreferencesWindow.Graphics.cs	Metal	# data: graphics API name (proper noun, not translated)
+Nota.App/PreferencesWindow.Graphics.cs	Vulkan	# data: graphics API name (proper noun, not translated)
 Nota.App/PreferencesWindow.cs	Appearance	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Audio	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Delete	# data: key name shown on a key cap (the keyboard spells it)
 Nota.App/PreferencesWindow.cs	Downloads	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Gamepads	# data: stable page id (Page.Id); the shown title is translated
+Nota.App/PreferencesWindow.cs	Graphics	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Library	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Plug-ins	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Remote	# data: stable page id (Page.Id); the shown title is translated
@@ -2692,6 +2697,7 @@ Nota.App/PreferencesWindow.cs	Language	# data: stable page id (Page.Id); the sho
 Nota.App/PreferencesWindow.cs	Outputs	# data: stable page id (Page.Id); the shown title is translated
 Nota.Application/Palette/CommandCatalog.cs	preferences ai mcp claude assistant server port	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences input device channels microphone names stereo pairs	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	preferences graphics gpu cpu rendering direct3d opengl vulkan metal video card black window	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences language langue francais english russian	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences output device speakers headphones test tone	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences piano roll note names labels split fades detail panel	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
