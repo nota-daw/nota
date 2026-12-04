@@ -396,6 +396,11 @@ if (args.Contains("--arrangement-clip-copy"))
     Check(MainWindow.MergeLinkedNoteEdits([c4, c4], [([c4, c4], [c4], 0.0), ([c4, c4], [c4], 0.0)]).Length == 1,
         "the same deletion across linked copies removes one source occurrence");
 
+    Check(MainWindow.RestorePreviewNotes([c4], [e4], [e4, e4]).OrderBy(n => n.Pitch).SequenceEqual([c4, e4]),
+        "restoring a linked tool preview keeps an identical note added by recording");
+    Check(MainWindow.RestorePreviewNotes([c4], [e4], [e4]).SequenceEqual([c4]),
+        "restoring a linked tool preview without recording recovers the exact original notes");
+
     var linkedRoll = new PianoRollView { HasOpenLinkedCopies = () => true };
     var linkedSet = new ClipSet([new OpenClip(1, 0, 0, 4), new OpenClip(2, 0, 4, 4)], 1, 0);
     ClipNotes[] originalCopies = [new(1, 0, [c4]), new(2, 0, [c4])];
