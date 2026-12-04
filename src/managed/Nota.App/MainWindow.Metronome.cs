@@ -11,6 +11,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
 using Nota.Application;
@@ -20,22 +21,37 @@ using Nota.Infrastructure;
 
 namespace Nota.App;
 
+// The metronome popover (right-click the metronome): a title with the meter region it edits,
+// the Click pattern · Sounds · Options tabs, and under them one small form per tab — labels in
+// a column on the left, Nota's own fields (DESIGN.md § Fields, § Menus, popovers, dialogs).
 public partial class MainWindow
 {
+    private const double MetronomePopoverW = 312, MetronomeLabelW = 72;
+
     private void ShowMetronomeEditor()
     {
         if (_vm is not { } vm) return;
-        var panel = new StackPanel { Spacing = NotaSpace.Tile, Width = 340 };
+        var panel = new StackPanel { Spacing = 12, Width = MetronomePopoverW };
         var flyout = new Flyout { Content = panel, ShowMode = FlyoutShowMode.Transient };
+        flyout.FlyoutPresenterClasses.Add("form");
         panel.AddHandler(InputElement.KeyDownEvent, (_, e) => HandleTransportKeyTunnel(e), RoutingStrategies.Tunnel);
         var body = new ContentControl();
         var marker = Timeline.MeterAtPlayhead();
         var sounds = new MetronomeSoundsPanel(this, vm);
         var pattern = new ClickPatternEditor(marker, vm.Settings, Timeline.SetClickPattern, clickSounds => _ = sounds.LoadAsync(clickSounds));
         var options = BuildMetronomeOptions(vm, marker, Timeline.SetGridAccents);
+
+        var title = new TextBlock { Text = Loc.T("metronome.title"), Classes = { "Title" }, VerticalAlignment = VerticalAlignment.Center };
+        var region = new TextBlock
+        {
+            Text = Loc.F("metronome.region", marker.Bar + 1, marker.Numerator, marker.Denominator),
+            Classes = { "CellLabel" }, VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(region, 1);
+        panel.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { title, region } });
         panel.Children.Add(ClipEditorKit.Segments(
             [Loc.T("metronome.pattern"), Loc.T("metronome.sounds"), Loc.T("metronome.options")], 0,
-            index => body.Content = index switch { 0 => pattern, 1 => sounds, _ => options }, out _));
+            index => body.Content = index switch { 0 => pattern, 1 => sounds, _ => options }, out _, fill: true));
         body.Content = pattern;
         panel.Children.Add(body);
         var pulseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
@@ -43,19 +59,55 @@ public partial class MainWindow
         {
             var grid = Timeline.ProjectMeterGrid;
             double beat = Timeline.PlayheadBeats;
-            var region = grid?.AtBeat(beat);
+            var at = grid?.AtBeat(beat);
             if (!vm.Engine.IsPlaying || !ReferenceEquals(body.Content, pattern) ||
-                (region?.Marker.Bar ?? 0) != pattern.RegionBar)
+                (at?.Marker.Bar ?? 0) != pattern.RegionBar)
             {
                 pattern.ClearPlayhead();
                 return;
             }
-            pattern.ShowPlayhead(beat - (region?.StartBeat ?? 0));
+            pattern.ShowPlayhead(beat - (at?.StartBeat ?? 0));
         };
         flyout.Opened += (_, _) => pulseTimer.Start();
         flyout.Closed += (_, _) => pulseTimer.Stop();
         flyout.ShowAt(MetronomeBtn);
     }
+
+    // ---- Shared form pieces -------------------------------------------------------------
+
+    /// <summary>A form of labelled rows: the label in ink 3 on the left, the control on the right.</summary>
+    private static Grid MetronomeForm(params (string Label, Control Control)[] rows)
+    {
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions($"{MetronomeLabelW.ToString(NotaNum.Culture)},*"),
+            ColumnSpacing = 8, RowSpacing = NotaSpace.Tile,
+        };
+        for (int i = 0; i < rows.Length; i++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var label = new TextBlock { Text = rows[i].Label, Classes = { "CellLabel" }, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetRow(label, i);
+            Grid.SetRow(rows[i].Control, i);
+            Grid.SetColumn(rows[i].Control, 1);
+            grid.Children.Add(label);
+            grid.Children.Add(rows[i].Control);
+        }
+        return grid;
+    }
+
+    private static NumericUpDown MetronomeCountField(int value, int maximum) => new()
+    {
+        Minimum = 1, Maximum = maximum, Value = Math.Clamp(value, 1, maximum), Increment = 1, FormatString = "0",
+        Width = 52, ShowButtonSpinner = false, HorizontalAlignment = HorizontalAlignment.Left, Classes = { "field" },
+    };
+
+    private static TextBlock MetronomeAlert(string text) => new()
+    {
+        Text = text, Classes = { "Caption", "alert" }, IsVisible = false, TextWrapping = TextWrapping.Wrap,
+    };
+
+    // ---- Options: count-in and grid accents ---------------------------------------------
 
     private static Control BuildMetronomeOptions(MainWindowViewModel vm, MeterMarker marker, Func<int, int, uint, bool> applyGrid)
     {
@@ -68,6 +120,7 @@ public partial class MainWindow
                 Loc.F("metronome.count_in_bars", 2), Loc.F("metronome.count_in_bars", 4),
             },
             SelectedIndex = Array.IndexOf(bars, vm.Transport.CountInBars),
+            MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Left,
         };
         choices.SelectionChanged += (_, _) =>
         {
@@ -76,28 +129,26 @@ public partial class MainWindow
             vm.Settings.Current.CountInBars = vm.Transport.CountInBars;
             vm.Settings.Save();
         };
-        return new StackPanel { Spacing = NotaSpace.Tile, Children =
-            { new TextBlock { Text = Loc.T("metronome.count_in") }, choices, BuildGridAccentEditor(marker, applyGrid) } };
+        return new StackPanel
+        {
+            Spacing = 12,
+            Children = { MetronomeForm((Loc.T("metronome.count_in"), choices)), BuildGridAccentEditor(marker, applyGrid) },
+        };
     }
 
     private static Control BuildGridAccentEditor(MeterMarker marker, Func<int, int, uint, bool> apply)
     {
-        var count = new NumericUpDown
-        {
-            Minimum = 1, Maximum = 32, Width = 116, HorizontalAlignment = HorizontalAlignment.Left,
-            Value = marker.GridCount > 0 ? marker.GridCount : Math.Clamp(marker.Numerator, 1, 32),
-            FormatString = "0",
-        };
-        var columns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        var scroll = new ScrollViewer { Content = columns, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var invalid = new TextBlock { Text = Loc.T("metronome.region_changed"), IsVisible = false };
-        var clear = new Button { Content = Loc.T("metronome.clear_grid_accents"), Classes = { "chip", "flat" } };
+        var count = MetronomeCountField(marker.GridCount > 0 ? marker.GridCount : marker.Numerator, 32);
+        var columns = new WrapPanel { ItemSpacing = 4, LineSpacing = 4 };
+        var invalid = MetronomeAlert(Loc.T("metronome.region_changed"));
+        var clear = new Button { Content = Loc.T("metronome.clear_grid_accents"), Classes = { "ghost" } };
         uint accents = marker.GridAccents;
 
         int Subdivisions() => (int)(count.Value ?? 1);
         void Apply()
         {
             invalid.IsVisible = !apply(marker.Bar, Subdivisions(), accents);
+            clear.IsVisible = accents != 0;
         }
         void Rebuild()
         {
@@ -109,9 +160,12 @@ public partial class MainWindow
                 {
                     Content = (i + 1).ToString(NotaNum.Culture),
                     IsChecked = (accents & bit) != 0,
-                    Classes = { "chip", "flat" },
+                    Classes = { "chip" }, MinWidth = 26, Padding = new Thickness(0),
+                    HorizontalContentAlignment = HorizontalAlignment.Center,
                 };
-                Avalonia.Automation.AutomationProperties.SetName(button, Loc.F("metronome.grid_accent_at", i + 1));
+                var name = Loc.F("metronome.grid_accent_at", i + 1);
+                Avalonia.Automation.AutomationProperties.SetName(button, name);
+                ToolTip.SetTip(button, name);
                 button.Click += (_, _) =>
                 {
                     accents = button.IsChecked == true ? accents | bit : accents & ~bit;
@@ -133,44 +187,88 @@ public partial class MainWindow
             Apply();
         };
         Rebuild();
+        clear.IsVisible = accents != 0;   // only when there is something to clear
+
+        var heading = new TextBlock { Text = Loc.T("metronome.grid_accents"), Classes = { "SectionLabel" }, VerticalAlignment = VerticalAlignment.Center };
+        clear.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumn(clear, 1);
         return new StackPanel
         {
             Spacing = NotaSpace.Tile,
             Children =
             {
-                new TextBlock { Text = Loc.F("metronome.grid_accents_at", marker.Bar + 1) },
-                new TextBlock { Text = Loc.T("metronome.grid_subdivisions") },
-                count, scroll, clear, invalid,
+                new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { heading, clear } },
+                MetronomeForm((Loc.T("metronome.grid_subdivisions"), count)),
+                columns,
+                new TextBlock { Text = Loc.T("metronome.grid_accents_hint"), Classes = { "CellLabel" }, TextWrapping = TextWrapping.Wrap },
+                invalid,
             },
         };
     }
 
+    // ---- Sounds: one row per click kind -------------------------------------------------
+
     private sealed class MetronomeSoundsPanel : StackPanel
     {
         private readonly MainWindowViewModel _vm;
-        private readonly TextBlock _normalName = new() { TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
-        private readonly TextBlock _strongName = new() { TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
-        private readonly TextBlock _error = new() { Text = Loc.T("metronome.sound_load_failed"), IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        private readonly TextBlock _normalName = SoundName();
+        private readonly TextBlock _strongName = SoundName();
+        private readonly Button _normalReset = ResetButton();
+        private readonly Button _strongReset = ResetButton();
+        private readonly TextBlock _error = MetronomeAlert(Loc.T("metronome.sound_load_failed"));
 
         public MetronomeSoundsPanel(MainWindow owner, MainWindowViewModel vm)
         {
             _vm = vm;
             Spacing = NotaSpace.Tile;
-            Children.Add(BuildSoundRow(owner, false, _normalName));
-            Children.Add(BuildSoundRow(owner, true, _strongName));
+            Children.Add(BuildSoundRow(owner, true, _strongName, _strongReset));
+            Children.Add(BuildSoundRow(owner, false, _normalName, _normalReset));
+            Children.Add(new TextBlock { Text = Loc.T("metronome.sounds_hint"), Classes = { "CellLabel" }, TextWrapping = TextWrapping.Wrap });
             Children.Add(_error);
             RefreshNames();
         }
 
-        private Control BuildSoundRow(MainWindow owner, bool strong, TextBlock name)
+        private static TextBlock SoundName() => new()
         {
-            var choose = new Button { Content = Loc.T("metronome.choose_sound"), Classes = { "chip", "flat" } };
-            var reset = new Button { Content = Loc.T("metronome.built_in_sound"), Classes = { "chip", "flat" } };
-            var row = new StackPanel { Spacing = NotaSpace.Tile };
-            row.Children.Add(new TextBlock { Text = strong ? Loc.T("metronome.strong") : Loc.T("metronome.normal") });
-            row.Children.Add(name);
-            row.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = NotaSpace.Tile,
-                Children = { choose, reset } });
+            TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 11.5,
+        };
+
+        private static Button ResetButton()
+        {
+            var reset = new Button
+            {
+                Content = new Glyph(GlyphKind.Close, 14), Classes = { "ghost" }, Padding = new Thickness(6, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            ToolTip.SetTip(reset, Loc.T("metronome.use_built_in"));
+            Avalonia.Automation.AutomationProperties.SetName(reset, Loc.T("metronome.use_built_in"));
+            return reset;
+        }
+
+        private Control BuildSoundRow(MainWindow owner, bool strong, TextBlock name, Button reset)
+        {
+            var choose = new Button { Content = Loc.T("metronome.choose"), VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(choose, Loc.T("metronome.choose_sound"));
+            var well = new Border
+            {
+                Height = ClipEditorKit.FieldH, CornerRadius = NotaRadius.Field, Padding = new Thickness(9, 0),
+                Child = name,
+            };
+            well.BindResource(Border.BackgroundProperty, "Brush.Well");
+            var label = new TextBlock
+            {
+                Text = strong ? Loc.T("metronome.strong") : Loc.T("metronome.normal"),
+                Classes = { "CellLabel" }, VerticalAlignment = VerticalAlignment.Center,
+            };
+            var row = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions($"{MetronomeLabelW.ToString(NotaNum.Culture)},*,Auto,Auto"),
+                ColumnSpacing = 6, Children = { label, well, choose, reset },
+            };
+            Grid.SetColumn(well, 1);
+            Grid.SetColumn(choose, 2);
+            Grid.SetColumn(reset, 3);
             choose.Click += async (_, _) =>
             {
                 string? copied = null;
@@ -237,10 +335,22 @@ public partial class MainWindow
         private void RefreshNames()
         {
             var sounds = _vm.Settings.Current.MetronomeSounds;
-            _normalName.Text = Path.GetFileName(sounds.Normal) ?? Loc.T("metronome.built_in_sound");
-            _strongName.Text = Path.GetFileName(sounds.Strong) ?? Loc.T("metronome.built_in_sound");
+            Show(_normalName, _normalReset, sounds.Normal);
+            Show(_strongName, _strongReset, sounds.Strong);
+        }
+
+        // A chosen file shows its name in ink 1 and a reset key; the built-in click is named in
+        // ink 3 and has nothing to reset.
+        private static void Show(TextBlock name, Button reset, string? path)
+        {
+            name.Text = Path.GetFileName(path) ?? Loc.T("metronome.built_in_sound");
+            name.BindResource(TextBlock.ForegroundProperty, path is null ? "Brush.TextTertiary" : "Brush.TextPrimary");
+            ToolTip.SetTip(name, path);
+            reset.IsVisible = path is not null;
         }
     }
+
+    // ---- Click pattern: the beat strip --------------------------------------------------
 
     private sealed class ClickPatternEditor : StackPanel
     {
@@ -248,10 +358,13 @@ public partial class MainWindow
         private readonly MeterMarker _marker;
         private readonly ISettingsService _settings;
         private readonly Func<int, int, ulong, bool> _apply;
-        private readonly TextBlock _invalid = new() { Text = Loc.T("metronome.region_changed"), IsVisible = false };
+        private readonly TextBlock _invalid = MetronomeAlert(Loc.T("metronome.region_changed"));
         private readonly NumericUpDown _countField;
-        private readonly ComboBox _presetPicker = new() { MinWidth = 122, PlaceholderText = Loc.T("metronome.custom_pattern") };
-        private readonly StackPanel _columns = new() { Orientation = Orientation.Horizontal, Spacing = 2 };
+        private readonly ComboBox _presetPicker = new()
+        {
+            PlaceholderText = Loc.T("metronome.custom_pattern"), HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        private readonly WrapPanel _beats = new() { ItemSpacing = 4, LineSpacing = 6 };
         private string[] _presetNames = [];
         private (string Name, ClickPatternPreset Pattern)[] _factoryPresets = [];
         private ulong _accents;
@@ -271,11 +384,11 @@ public partial class MainWindow
         private void SetPlayheadColumn(int column)
         {
             if (_playheadColumn == column) return;
-            if (_playheadColumn >= 0 && _playheadColumn < _columns.Children.Count)
-                ((StackPanel)_columns.Children[_playheadColumn]).Background = null;
+            if (_playheadColumn >= 0 && _playheadColumn < _beats.Children.Count)
+                ((BeatCell)_beats.Children[_playheadColumn]).Playing = false;
             _playheadColumn = column;
-            if (column >= 0 && column < _columns.Children.Count)
-                ((StackPanel)_columns.Children[column]).Background = NotaPalette.Wash(NotaPalette.Accent, 51);
+            if (column >= 0 && column < _beats.Children.Count)
+                ((BeatCell)_beats.Children[column]).Playing = true;
         }
 
         public ClickPatternEditor(MeterMarker marker, ISettingsService settings,
@@ -284,11 +397,8 @@ public partial class MainWindow
             _marker = marker;
             _settings = settings;
             _apply = apply;
-            Spacing = NotaSpace.Tile;
-            _countField = new NumericUpDown
-            {
-                Minimum = 1, Maximum = MaxClicks, Width = 116, FormatString = "0",
-            };
+            Spacing = 12;
+            _countField = MetronomeCountField(Math.Max(1, marker.Numerator), MaxClicks);
             _countField.ValueChanged += (_, _) =>
             {
                 if (_loading) return;
@@ -306,40 +416,41 @@ public partial class MainWindow
                 Load(preset);
                 if (ApplyPattern() && preset.Sounds is { } clickSounds) loadSounds(clickSounds);
             };
-            Children.Add(new TextBlock
+            Children.Add(MetronomeForm((Loc.T("metronome.preset"), _presetPicker), (Loc.T("metronome.clicks"), _countField)));
+
+            Children.Add(new StackPanel
             {
-                Text = Loc.F("metronome.region", marker.Bar + 1, marker.Numerator, marker.Denominator),
+                Spacing = NotaSpace.Tile,
+                Children =
+                {
+                    _beats,
+                    new TextBlock { Text = Loc.T("metronome.cycle_hint"), Classes = { "CellLabel" }, TextWrapping = TextWrapping.Wrap },
+                },
             });
-            Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = NotaSpace.Tile, Children =
-                {
-                    Field(Loc.T("metronome.clicks"), _countField), Field(Loc.T("metronome.preset"), _presetPicker),
-                } });
 
-            var labels = new StackPanel { Spacing = 2 };
-            foreach (int level in new[] { 2, 1, 0 })
-                labels.Children.Add(new TextBlock
-                {
-                    Text = AccentName(level), Height = 24, VerticalAlignment = VerticalAlignment.Center,
-                });
-            var scroll = new ScrollViewer
+            var name = new TextBox
             {
-                Content = _columns, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                PlaceholderText = Loc.T("metronome.preset_name"), MaxLength = 64, Classes = { "field" },
             };
-            var matrix = new DockPanel { Children = { labels, scroll } };
-            DockPanel.SetDock(labels, Dock.Left);
-            Children.Add(matrix);
-
-            var name = new TextBox { PlaceholderText = Loc.T("metronome.preset_name"), MaxLength = 64, MinWidth = 140 };
-            var save = new Button { Content = Loc.T("common.save_preset"), Classes = { "chip", "flat" } };
-            save.Click += (_, _) =>
+            var save = new Button { Content = Loc.T("common.save_preset"), IsEnabled = false };
+            name.TextChanged += (_, _) => save.IsEnabled = name.Text?.Trim() is { Length: > 0 };
+            void Save()
             {
                 if (name.Text?.Trim() is not { Length: > 0 } title) return;
                 _settings.Current.MetronomePatterns[title] = new ClickPatternPreset(Count, _accents, _settings.Current.MetronomeSounds);
                 _settings.Save();
                 RefreshPresets(title);
+                name.Text = "";
+            }
+            save.Click += (_, _) => Save();
+            name.KeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Enter) return;
+                e.Handled = true;
+                Save();
             };
-            Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = NotaSpace.Tile, Children = { name, save } });
+            Grid.SetColumn(save, 1);
+            Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Children = { name, save } });
 
             Children.Add(_invalid);
             RefreshPresets(null);
@@ -401,50 +512,111 @@ public partial class MainWindow
             BuildGrid();
         }
 
+        private int LevelAt(int index) => (int)((_accents >> (index * 2)) & 3);
+
+        private void SetLevel(int index, int level)
+        {
+            _useDefault = false;
+            _accents = (_accents & ~(3UL << (index * 2))) | ((ulong)level << (index * 2));
+            ((BeatCell)_beats.Children[index]).Level = level;
+            if (_presetPicker.SelectedIndex >= 0)
+            {
+                _loading = true;
+                _presetPicker.SelectedIndex = -1;   // the pattern no longer matches a preset: "Custom"
+                _loading = false;
+            }
+            ApplyPattern();
+        }
+
         private void BuildGrid()
         {
             _playheadColumn = -1;
-            _columns.Children.Clear();
+            _beats.Children.Clear();
             for (int i = 0; i < Count; i++)
             {
                 int index = i;
-                var column = new StackPanel { Spacing = 2 };
-                foreach (int level in new[] { 2, 1, 0 })
+                var cell = new BeatCell(index, LevelAt(index));
+                cell.Click += (_, _) => SetLevel(index, cell.Level switch { 2 => 1, 1 => 0, _ => 2 });
+                cell.ContextMenu = new ContextMenu
                 {
-                    var cell = new ToggleButton
+                    ItemsSource = new[] { 2, 1, 0 }.Select(level =>
                     {
-                        Content = new Glyph(GlyphKind.Dot, 8),
-                        IsChecked = (int)((_accents >> (index * 2)) & 3) == level,
-                        Classes = { "chip", "flat" }, Width = 24, Height = 24, Padding = new Thickness(0),
-                        HorizontalContentAlignment = HorizontalAlignment.Center,
-                    };
-                    var label = Loc.F("metronome.click_state", index + 1, AccentName(level));
-                    Avalonia.Automation.AutomationProperties.SetName(cell, label);
-                    ToolTip.SetTip(cell, label);
-                    cell.Click += (_, _) =>
-                    {
-                        _useDefault = false;
-                        _accents = (_accents & ~(3UL << (index * 2))) | ((ulong)level << (index * 2));
-                        for (int row = 0; row < column.Children.Count; row++)
-                            ((ToggleButton)column.Children[row]).IsChecked = row == 2 - level;
-                        ApplyPattern();
-                    };
-                    column.Children.Add(cell);
-                }
-                _columns.Children.Add(column);
+                        var item = new MenuItem
+                        {
+                            Header = AccentName(level), ToggleType = MenuItemToggleType.Radio,
+                            GroupName = "accent",
+                        };
+                        item.Click += (_, _) => SetLevel(index, level);
+                        cell.ContextRequested += (_, _) => item.IsChecked = cell.Level == level;
+                        return item;
+                    }).ToArray(),
+                };
+                _beats.Children.Add(cell);
             }
         }
 
-        private static string AccentName(int level) => level switch
+        internal static string AccentName(int level) => level switch
         {
             2 => Loc.T("metronome.strong"),
             1 => Loc.T("metronome.normal"),
             _ => Loc.T("metronome.muted"),
         };
+    }
 
-        private static Control Field(string label, Control control) => new StackPanel
+    /// <summary>One click of the pattern: a bar in a well whose height is its accent (tall =
+    /// strong, half = normal, a stub = muted), its number under it. The click sounding now is
+    /// drawn in solid orange (live). A click steps strong → normal → muted; right-click picks.</summary>
+    private sealed class BeatCell : Button
+    {
+        private const double WellH = 34, Inset = 3;
+        private readonly int _index;
+        private readonly Border _bar = new()
         {
-            Spacing = 2, Children = { new TextBlock { Text = label }, control },
+            VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = NotaRadius.Fine,
+            Margin = new Thickness(Inset),
         };
+        private int _level;
+        private bool _playing;
+
+        public BeatCell(int index, int level)
+        {
+            _index = index;
+            Classes.Add("ghost");
+            Padding = new Thickness(2);
+            MinWidth = 0;
+            Height = double.NaN;
+            var well = new Border { Width = 22, Height = WellH, CornerRadius = NotaRadius.Cell, Child = _bar };
+            well.BindResource(Border.BackgroundProperty, "Brush.Well");
+            var number = new TextBlock
+            {
+                Text = (index + 1).ToString(NotaNum.Culture), Classes = { "CellLabel" },
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            Content = new StackPanel { Spacing = 3, Children = { well, number } };
+            Level = level;
+        }
+
+        public int Level
+        {
+            get => _level;
+            set
+            {
+                _level = value;
+                _bar.Height = value switch { 2 => WellH - 2 * Inset, 1 => (WellH - 2 * Inset) / 2, _ => 2 };
+                Paint();
+                var name = Loc.F("metronome.click_state", _index + 1, ClickPatternEditor.AccentName(value));
+                ToolTip.SetTip(this, name);
+                Avalonia.Automation.AutomationProperties.SetName(this, name);
+            }
+        }
+
+        public bool Playing
+        {
+            get => _playing;
+            set { _playing = value; Paint(); }
+        }
+
+        private void Paint() => _bar.BindResource(Border.BackgroundProperty, _playing ? "Brush.Accent"
+            : _level switch { 2 => "Brush.TextPrimary", 1 => "Brush.TextTertiary", _ => "Brush.TextDisabled" });
     }
 }

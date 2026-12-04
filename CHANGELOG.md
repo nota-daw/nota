@@ -142,6 +142,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   changes still apply while it is hidden). Its header is a plain label like Sections, with
   an explicit "+ Add" on the right, and the time signature editor uses Nota's own fields:
   bar and meter ("3 / 4") in the well, Delete and Apply, Enter to apply.
+- The metronome popover (right-click the metronome) is redrawn: a "Metronome" title with the
+  bar and meter it edits, full-width tabs, and labelled rows of Nota's own fields. The click
+  pattern is one strip of beats — a taller bar is a stronger click; click a beat to step it
+  strong → normal → muted, right-click to pick, and the click sounding now lights up while
+  playing. Picking a preset and then changing a beat shows "Custom". Sounds show each file
+  in a field with Choose… and a reset key; Options keep count-in and grid accents, with Clear
+  shown only when there is something to clear.
 - MIDI controller feedback (LEDs, motor faders, SysEx) and External MIDI share one owner of
   each MIDI output, so a port that is both works on Windows, which opens an output for one
   program part at a time.
