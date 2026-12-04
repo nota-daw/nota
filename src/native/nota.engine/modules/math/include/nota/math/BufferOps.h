@@ -235,7 +235,7 @@ NOTA_ALWAYS_INLINE void squashNonFinite(float* dst, int32_t count) noexcept {
 NOTA_ALWAYS_INLINE bool isSilent(const float* src, int32_t count, float threshold = 1.0e-5f) noexcept {
     if (!src || count <= 0) return true;
     int32_t i = 0;
-#if defined(NOTA_SIMD_NEON) && defined(__aarch64__)
+#if defined(NOTA_SIMD_NEON) && defined(NOTA_ARCH_ARM64)
     const float32x4_t vThresh = vdupq_n_f32(threshold);
     for (; i + 16 <= count; i += 16) {
         const uint32x4_t m0 = vcleq_f32(vabsq_f32(vld1q_f32(src + i)), vThresh);

@@ -13,6 +13,11 @@
 #if defined(__aarch64__) || defined(_M_ARM64) || defined(__ARM_NEON)
 #define NOTA_ARCH_ARM 1
 #define NOTA_SIMD_NEON 1
+// 64-bit ARM (AArch64). MSVC defines _M_ARM64, not __aarch64__: test this, not the
+// compiler-specific macro, before using A64-only NEON intrinsics (vdivq, vaddvq, …).
+#if defined(__aarch64__) || defined(_M_ARM64)
+#define NOTA_ARCH_ARM64 1
+#endif
 #elif defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
 #define NOTA_ARCH_X86 1
 #if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
