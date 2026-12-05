@@ -791,6 +791,7 @@ public partial class MainWindow
         roll = new PianoRollView
         {
             LaneSettings = _vm.Settings,
+            FollowTimeline = Timeline,
             BeatsPerBar = Timeline.BeatsPerBar,   // bar lines and bar steps match the arrangement
             ProjectMeterGrid = Timeline.ProjectMeterGrid,
             // Each clip whose notes changed, as one undo step. The roll can outlive a clip: the

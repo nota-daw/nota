@@ -266,7 +266,7 @@ public partial class MainWindow
     }
     // Follow: mirrors the transport bar's Follow button — one state, two surfaces.
     private void OnMenuToggleFollow(object? sender, EventArgs e)
-        => SetFollowPlayhead(!Timeline.FollowPlayhead);
+        => SetFollowPlayhead(Timeline.FollowSuspended || !Timeline.FollowPlayhead);
 
     // Cycles how much of the arrangement prints clip names: every clip → the head of each run
     // (the default, so a repeated pattern reads as one block) → none.

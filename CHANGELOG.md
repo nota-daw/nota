@@ -27,6 +27,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
 
 ### Changed
+- Follow Playhead also scrolls the docked and detached Piano Roll for Arrangement MIDI. While recording, it follows into empty time beyond the last clip (#1204).
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
 
 ## [0.62.1] — 2026-12-04

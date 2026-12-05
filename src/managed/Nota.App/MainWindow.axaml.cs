@@ -395,10 +395,9 @@ public partial class MainWindow : Window
             {
                 if (_editorTrackId > 0)
                 {
-                    // Editor beats count from the open clips' origin (the clip's start for one).
                     if (_playheadFrameOwner is null
                         && Engine.TryGetClipInfo(_editorTrackId, _editorClipIndex, out var pci) && pci.IsMidi)
-                        _editorRoll.SetPlayhead(beats - _editorRoll.Origin, true);
+                        UpdateArrangementRollPlayhead(beats, vm.Engine.IsPlaying);
                 }
                 else if (_sessionSlotTrack > 0 && _sessionSlotScene >= 0)
                     _editorRoll.SetPlayhead(SessionSlotPlayhead(_sessionSlotTrack, _sessionSlotScene), true);
@@ -1025,7 +1024,7 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    // Follow: keep the arrangement scrolling with the playhead during playback. The bar
+    // Follow: keep the Arrangement and Piano Roll scrolling with the playhead. The bar
     // button and View ▸ Follow playhead are two faces of one state, so both land here.
     // A click on a paused Follow picks it up again rather than turning it off.
     private void OnToggleFollow(object? sender, RoutedEventArgs e)
@@ -1043,7 +1042,11 @@ public partial class MainWindow : Window
         _followMenuItem ??= MenuItemFor("view.follow");
         if (_followMenuItem is not null) _followMenuItem.IsChecked = on;
         if (on) Timeline.RecenterOnPlayhead();   // jump to the cursor now
-        if (_vm is not null) _vm.StatusText = on ? Loc.T("main.following_the_playhead") : Loc.T("main.follow_playhead_off");
+        if (_vm is { } vm)
+        {
+            UpdateArrangementRollPlayhead(vm.Engine.PositionBeats, vm.Engine.IsPlaying, reveal: on);
+            vm.StatusText = on ? Loc.T("main.following_the_playhead") : Loc.T("main.follow_playhead_off");
+        }
     }
 
     private NativeMenuItem? _followMenuItem;
@@ -1069,7 +1072,11 @@ public partial class MainWindow : Window
     {
         bool resumed = Timeline.FollowPlayhead && Timeline.FollowSuspended;
         Timeline.RevealPlayhead();
-        if (_vm is not null && resumed) _vm.StatusText = Loc.T("main.following_the_playhead");
+        if (_vm is { } vm && Timeline.FollowPlayhead)
+        {
+            UpdateArrangementRollPlayhead(vm.Engine.PositionBeats, vm.Engine.IsPlaying, reveal: true);
+            if (resumed) vm.StatusText = Loc.T("main.following_the_playhead");
+        }
     }
 
     // Follow pauses when the lanes are scrolled away during playback (#105); the Follow

@@ -58,10 +58,16 @@ public partial class MainWindow
             // Editor cursors use cheap overlays too, including in the floating detail window.
             if (_audioEditor is { IsEffectivelyVisible: true })
                 _audioEditor.OnPlayhead(displayBeats, snapshot.IsPlaying);
-            if (_clipEditor is { IsEffectivelyVisible: true } && _editorRoll is not null && _editorTrackId > 0)
-                _editorRoll.SetPlayhead(displayBeats - _editorRoll.Origin, true);
+            UpdateArrangementRollPlayhead(displayBeats, snapshot.IsPlaying);
         }
         EnsurePlayheadFrames(); // stops once the engine reports stop; no idle animation loop
+    }
+
+    private void UpdateArrangementRollPlayhead(double beats, bool playing, bool reveal = false)
+    {
+        if (_editorTrackId > 0 && _clipEditor is { IsEffectivelyVisible: true }
+            && _editorRoll is { } roll && _vm is { } vm)
+            roll.SetArrangementPlayhead(beats, playing, vm.Transport.RecordOn, reveal);
     }
 
     private void StopPlayheadFrames()

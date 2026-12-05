@@ -114,8 +114,10 @@ plug-ins, groups and returns sleep until they have something to play.
   switch it between bars and time; the arrangement and clip editor rulers follow it.
   - **Stop returns to the launch point** (a seek sets the start anchor).
   - **Pause** (⇧Space) — the playhead stays where it stopped and Play carries on from there.
-  - **Follow** — the arrangement follows the cursor (playhead stays centred); scrolling away
-    during playback pauses it until **Show playhead** (P), the button or the next Play.
+  - **Follow** keeps the playhead in view in Arrangement and in the docked and detached Piano Roll
+    for Arrangement MIDI. During recording, the Piano Roll follows beyond the last clip.
+    Horizontal navigation during playback pauses Follow until **Show playhead** (P), the Follow
+    button or the next Play.
   - **Show playhead** (P, View menu, or the arrow the ruler shows when it is off screen) —
     scrolls the arrangement to the playhead without moving it.
   - **Launch quantize** (Q): None … 1/16 … 4 Bars — applied when launching slots and

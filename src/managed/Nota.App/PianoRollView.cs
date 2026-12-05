@@ -324,8 +324,8 @@ public sealed partial class PianoRollView : UserControl
 
     // A viewport of space at either edge lets any point inside the clip stay under
     // the pointer at every zoom level, even when the entire clip fits on screen.
-    private double MinScrollBeats => Math.Min(ReferenceRulerStart, -ViewportBeats);
-    private double MaxScrollBeats => ReferenceRulerEnd;
+    private double MinScrollBeats => Math.Min(VisibleRulerStart, -ViewportBeats);
+    private double MaxScrollBeats => VisibleRulerEnd;
 
     internal void SetScrollBeats(double b)
     {
@@ -344,7 +344,11 @@ public sealed partial class PianoRollView : UserControl
         SetScrollBeats(start);
     }
 
-    internal void ScrollByBeats(double delta) => SetScrollBeats(_scrollBeats + delta);
+    internal void ScrollByBeats(double delta)
+    {
+        FollowTimeline?.NoteManualScroll();
+        SetScrollBeats(_scrollBeats + delta);
+    }
 
     internal void ZoomAt(double factor, double beatAnchor)
     {
@@ -352,6 +356,7 @@ public sealed partial class PianoRollView : UserControl
         double old = _pixelsPerBeat;
         _pixelsPerBeat = Math.Clamp(_pixelsPerBeat * factor, MinPpb, MaxPpb);
         if (Math.Abs(_pixelsPerBeat - old) < 1e-9) return;
+        FollowTimeline?.NoteManualScroll();
         _scrollBeats = Math.Clamp(beatAnchor - (beatAnchor - _scrollBeats) * (old / _pixelsPerBeat), MinScrollBeats, MaxScrollBeats);
         SyncScroll(); Invalidate(); SaveView();
     }
@@ -439,6 +444,8 @@ public sealed partial class PianoRollView : UserControl
 
     public PianoRollView()
     {
+        AddHandler(PointerPressedEvent, (_, e) => _navigationPointer = e.Pointer,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // Clip the horizontally-scrolling lanes to their own column so notes / beat marks
         // scrolled past the left edge don't bleed over the fixed keyboard + label gutter.
         _ruler = new RulerLane(this) { ClipToBounds = true };
@@ -526,7 +533,11 @@ public sealed partial class PianoRollView : UserControl
         var scrollRow = new Grid { ColumnDefinitions = new ColumnDefinitions($"{KeysW},*") };
         _keyColumns.Add(scrollRow.ColumnDefinitions[0]);
         _hScroll = new ScrollBar { Orientation = Orientation.Horizontal, Height = 10, IsVisible = false, Minimum = 0 };
-        _hScroll.Scroll += (_, _) => SetScrollBeats(_hScroll.Value);
+        _hScroll.Scroll += (_, _) =>
+        {
+            FollowTimeline?.NoteManualScroll();
+            SetScrollBeats(_hScroll.Value);
+        };
         _gridControl.SizeChanged += (_, _) => SyncScroll();
         Avalonia.Controls.Grid.SetColumn(_hScroll, 1);
         scrollRow.Children.Add(_hScroll);
@@ -1458,18 +1469,17 @@ public sealed partial class PianoRollView : UserControl
         Changed?.Invoke();
     }
 
-    /// <summary>Live playback cursor in editor beats (clip-local for one clip); playing=false
-    /// or an out-of-range beat hides it. Repaints only the two cursor overlays.</summary>
+    /// <summary>Updates the cursor overlays in editor beats, clip-local for a single clip.</summary>
     public void SetPlayhead(double clipLocalBeat, bool playing)
+        => SetPlayhead(clipLocalBeat, playing, _showArrangementPlayhead);
+
+    private void SetPlayhead(double clipLocalBeat, bool show, bool showArrangement)
     {
-        double? referenceBeat = playing && clipLocalBeat + Origin >= 0 ? clipLocalBeat : null;
-        bool referenceMoved = HasReferenceTimeline && _referencePlayheadBeat != referenceBeat;
-        _referencePlayheadBeat = referenceBeat;
-        double b = (playing && clipLocalBeat >= 0 && clipLocalBeat <= _lengthBeats) ? clipLocalBeat : -1;
-        bool wasHidden = _playheadBeat < 0;
-        if (!referenceMoved && Math.Abs(b - _playheadBeat) < 1e-6 && (b < 0) == wasHidden) return;
-        _playheadBeat = b;
-        InvalidatePlayhead();
+        double? before = DisplayPlayheadBeat;
+        _showArrangementPlayhead = showArrangement;
+        _referencePlayheadBeat = show && clipLocalBeat + Origin >= 0 ? clipLocalBeat : null;
+        _playheadBeat = show && clipLocalBeat >= 0 && clipLocalBeat <= _lengthBeats ? clipLocalBeat : -1;
+        if (DisplayPlayheadBeat != before) InvalidatePlayhead();
     }
 
     private void InvalidatePlayhead()
@@ -1963,16 +1973,21 @@ public sealed partial class PianoRollView : UserControl
     private void Invalidate()
     {
         if (_fold) RebuildRows();   // notes, scale or pads may have moved the folded rows
+        InvalidateTimeAxis();
+        _keys.InvalidateVisual();
+        NotifyGrid();
+    }
+
+    private void InvalidateTimeAxis()
+    {
         InvalidatePlayhead();
         _overlayHost.Child?.InvalidateVisual();
         _ruler.InvalidateVisual();
         _strip.InvalidateVisual();
-        _keys.InvalidateVisual();
         _gridControl.InvalidateVisual();
         _vel.InvalidateVisual();
         _expr.InvalidateVisual();
         InvalidateControllerLanes();
-        NotifyGrid();
     }
 
     private void NotifyGrid()
@@ -1996,7 +2011,7 @@ public sealed partial class PianoRollView : UserControl
     {
         double ppb = _pixelsPerBeat;
         if (ppb <= 0) return;
-        double viewEnd = Math.Min(ReferenceRulerEnd, ScrollBeats + w / ppb);
+        double viewEnd = Math.Min(VisibleRulerEnd, ScrollBeats + w / ppb);
         var draw = SnapGridState.Draw;
         var lines = _projectMeterGrid?.Lines(ScrollBeats + RulerOrigin, viewEnd + RulerOrigin,
             region => draw.Beats(region.BarLength)).Select(beat => beat - RulerOrigin)
@@ -2272,7 +2287,7 @@ public sealed partial class PianoRollView : UserControl
             ctx.FillRectangle(KeysBg, new Rect(0, 0, w, h));
             _o.EnsurePpb(w);
             double ppb = _o.PixelsPerBeat;
-            double viewEnd = Math.Min(_o.ReferenceRulerEnd, _o.ScrollBeats + w / Math.Max(1e-6, ppb));
+            double viewEnd = Math.Min(_o.VisibleRulerEnd, _o.ScrollBeats + w / Math.Max(1e-6, ppb));
             foreach (var (cs, ce) in _o.CoveredSpans())
             {
                 double loopEnd = Math.Min(w, _o.BeatToX(ce));
@@ -2312,7 +2327,7 @@ public sealed partial class PianoRollView : UserControl
                     double x = _o.BeatToX(b);
                     var pen = _o.GridPen(b);
                     ctx.DrawLine(pen, new Point(x + 0.5, 0), new Point(x + 0.5, h));
-                    if (b >= _o.ReferenceRulerEnd - 1e-9) continue;
+                    if (b >= _o.VisibleRulerEnd - 1e-9) continue;
                     var ft = new NotaFormattedText(_o.GridLabel(b), NotaNum.Culture, FlowDirection.LeftToRight,
                         NumFace, 9, pen == BarPen ? RulerBarText : LabelText);
                     ctx.DrawText(ft, new Point(x + 4, h - 5 - ft.Height));
@@ -2323,7 +2338,7 @@ public sealed partial class PianoRollView : UserControl
                 // Label every beat while there is room for "12.4", else bars only. Ticks stay on
                 // the editor's own grid; the labels read where each sits in the arrangement.
                 double step = ppb >= 30 ? 1 : _o._beatsPerBar;
-                double firstGridBeat = Math.Ceiling(_o.ReferenceRulerStart / step) * step;
+                double firstGridBeat = Math.Ceiling(_o.VisibleRulerStart / step) * step;
                 double startB = Math.Max(firstGridBeat, Math.Floor(_o.ScrollBeats / step) * step);
                 for (int k = 0; ; k++)
                 {
@@ -2333,7 +2348,7 @@ public sealed partial class PianoRollView : UserControl
                     int bpb = _o._beatsPerBar;
                     bool bar = Math.Abs(b / bpb - Math.Round(b / bpb)) < 1e-6;
                     ctx.DrawLine(bar ? BarPen : BeatPen, new Point(x + 0.5, 0), new Point(x + 0.5, h));
-                    if (b >= _o.ReferenceRulerEnd - 1e-9) continue;
+                    if (b >= _o.VisibleRulerEnd - 1e-9) continue;
                     string label = RulerLabels.Bars(origin + b, step, bpb, NotaNum.Culture);
                     var ft = new NotaFormattedText(label, NotaNum.Culture, FlowDirection.LeftToRight, NumFace, 9, bar ? RulerBarText : LabelText);
                     ctx.DrawText(ft, new Point(x + 4, h - 5 - ft.Height));
@@ -2992,6 +3007,7 @@ public sealed partial class PianoRollView : UserControl
             {
                 var scroll = _o._bodyScroll;
                 var delta = e.GetPosition(scroll) - _panPointer;
+                if (delta.X != 0) _o.FollowTimeline?.NoteManualScroll();
                 _o.SetScrollBeats(_panBeat - delta.X / Ppb);
                 scroll.Offset = new Vector(scroll.Offset.X,
                     Math.Clamp(_panY - delta.Y, 0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height)));
