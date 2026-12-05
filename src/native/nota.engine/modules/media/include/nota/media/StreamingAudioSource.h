@@ -6,8 +6,10 @@
 #include "nota/media/AudioSource.h"
 #include "nota/media/Export.h"
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -67,8 +69,6 @@ class NOTA_MEDIA_API StreamingAudioSource final : public AudioSource,
     static constexpr int32_t kWays = 4;
     static constexpr int32_t kRingPages = kNumSets * kWays; // 32 slots
     static constexpr int32_t kHeadPages = 2;
-    static constexpr int32_t kLookaheadPages = 16;
-    static constexpr int32_t kTrailingPages = 2;
 
     ~StreamingAudioSource() override;
 
@@ -105,29 +105,35 @@ class NOTA_MEDIA_API StreamingAudioSource final : public AudioSource,
 
   private:
     struct alignas(64) PageSlot {
-        std::atomic<uint64_t> seq{0};
+        static constexpr uint32_t kWriting = uint32_t{1} << 31;
+        mutable std::atomic<uint32_t> access{0};
         std::atomic<int64_t> pageIdx{-1};
         std::atomic<uint64_t> stamp{0};
         std::vector<float> data;
+
+        bool tryRead(int64_t page, std::size_t offset, std::size_t rightOffset, float& l, float& r) const noexcept;
     };
 
     bool findSlotLockFree(int64_t page, int32_t& slotHint, int64_t inPage, float& l, float& r) const noexcept;
     bool findSlotExactCh(int64_t page, int64_t inPage, int32_t ch, float& outVal) const noexcept;
     bool fillPageLocked(IAudioDecoder& dec, int64_t page, bool isAsync);
     bool fillPageSync(int64_t page, int32_t* outSlot = nullptr) const;
-    int32_t selectVictimSlot(int64_t page, int64_t focusPage) const noexcept;
-    bool isPageResident(int64_t page) const noexcept;
+    PageSlot* claimVictimSlot(int64_t page) noexcept;
+    bool isPageResident(int64_t page, bool touch = false) const noexcept;
+    void requestPage(int64_t page) const noexcept;
 
     std::string path_;
     int32_t channels_ = 0;
     int64_t frames_ = 0;
     double sampleRate_ = 0.0;
     int64_t headFrames_ = 0;
+    int64_t cacheBytes_ = 0;
     std::vector<float> headSamples_;
     mutable std::vector<PageSlot> slots_;
-    mutable std::atomic<int64_t> cursorPage_{0};
-    mutable std::atomic<int64_t> targetEndPage_{0};
-    mutable std::atomic<bool> cursorReverse_{false};
+    // Each cache set has its own bounded mailbox shared by all render workers.
+    static constexpr std::size_t kRequestsPerSet = 8;
+    mutable std::array<std::atomic<int64_t>, kNumSets * kRequestsPerSet> requests_{};
+    std::size_t nextRequest_ = 0; // under ioMu_
     mutable std::atomic<bool> playbackActive_{false};
     mutable std::atomic<bool> needsPrefetch_{false};
     mutable std::atomic<uint64_t> accessStamp_{1};

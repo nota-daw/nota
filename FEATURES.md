@@ -2,7 +2,7 @@
 # Nota — full feature list
 
 A consolidated list of what Nota (a cross-platform DAW) can do, as of version
-**0.61.1** (plus changes in development on `main`). This document describes what is
+**0.62.1** (plus changes in development on `main`). This document describes what is
 implemented in the code, not what is planned. Sources: `CHANGELOG.md`, `README.md`,
 `ARCHITECTURE.md`.
 
@@ -48,6 +48,8 @@ Architecture: engine and DSP in C++20 (CMake + Ninja), UI in .NET 10 / Avalonia 
 with a C ABI + P/Invoke boundary between them. Plugin hosting is isolated in a separate
 JUCE module; the engine core is JUCE-free. A project too heavy for the audio thread renders
 on a pool of render threads, export and freeze use every core, and an idle engine uses no CPU.
+Long audio files stream from disk instead of loading whole, and silent tracks, instruments,
+plug-ins, groups and returns sleep until they have something to play.
 
 ---
 
@@ -2035,7 +2037,7 @@ Coverage:
   `package-win.ps1`, and `package-linux.sh`.
 - **Release CI**: a GitHub Actions workflow builds and packages every target (x64 + arm64
   across macOS, Windows and Linux) on a `vX.Y.Z` release tag, and drafts the GitHub release
-  with the matching `CHANGELOG.md` section as its body.
+  with the curated `release-notes/X.Y.Z.en.md` as its body.
 - **Tests**: an engine smoke test after every build, and a performance gate on engine
   pull requests: instruction counts (fails above 1%) and timing (above 15%) per scenario
   against the base branch, plus an idle-CPU check on all three OSes

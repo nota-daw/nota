@@ -11,8 +11,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cmath>
 #include <cstdint>
+#include <cstddef>
 #include <cstring>
 #include <vector>
 #include <utility>
@@ -237,56 +237,77 @@ std::shared_ptr<StreamingAudioSource> StreamingAudioSource::open(const std::stri
         }
     }
 
+    size_t cacheFloats = src->headSamples_.capacity() + src->asyncScratch_.capacity() + src->syncScratch_.capacity();
+    for (const auto& slot : src->slots_) cacheFloats += slot.data.capacity();
+    src->cacheBytes_ = static_cast<int64_t>(cacheFloats * sizeof(float));
     src->scheduler_ = StreamingIoScheduler::shared();
     src->scheduler_->registerSource(src);
     return src;
 }
 
 int64_t StreamingAudioSource::memoryBytes() const noexcept {
-    int64_t bytes = static_cast<int64_t>(headSamples_.capacity() * sizeof(float));
-    bytes += static_cast<int64_t>(asyncScratch_.capacity() * sizeof(float));
-    bytes += static_cast<int64_t>(syncScratch_.capacity() * sizeof(float));
-    for (const auto& s : slots_) bytes += static_cast<int64_t>(s.data.capacity() * sizeof(float));
-    return bytes;
+    return cacheBytes_;
 }
 
-bool StreamingAudioSource::isPageResident(int64_t page) const noexcept {
-    if (page < 0 || page * kPageFrames >= frames_) return true;
-    if (page < kHeadPages) return true;
-    const int32_t set = static_cast<int32_t>(page & (kNumSets - 1));
-    const int32_t base = set * kWays;
-    for (int32_t w = 0; w < kWays; ++w) {
-        const PageSlot& sl = slots_[static_cast<size_t>(base + w)];
-        const uint64_t s1 = sl.seq.load(std::memory_order_acquire);
-        if ((s1 & 1u) == 0 && s1 != 0 && sl.pageIdx.load(std::memory_order_relaxed) == page &&
-            sl.seq.load(std::memory_order_acquire) == s1)
-            return true;
+bool StreamingAudioSource::isPageResident(int64_t page, bool touch) const noexcept {
+    if (page < kHeadPages || page > (frames_ - 1) / kPageFrames) return true;
+    const size_t base = static_cast<size_t>(page & (kNumSets - 1)) * kWays;
+    for (size_t w = 0; w < kWays; ++w) {
+        auto& slot = slots_[base + w];
+        if (slot.pageIdx.load(std::memory_order_acquire) != page) continue;
+        if (touch) slot.stamp.store(accessStamp_.fetch_add(1, std::memory_order_relaxed), std::memory_order_relaxed);
+        return true;
     }
     return false;
+}
+
+void StreamingAudioSource::requestPage(int64_t page) const noexcept {
+    const size_t set = static_cast<size_t>(page & (kNumSets - 1));
+    const size_t start = static_cast<size_t>(page / kNumSets) % kRequestsPerSet;
+    std::atomic<int64_t>* free = nullptr;
+    for (size_t i = 0; i < kRequestsPerSet; ++i) {
+        const size_t lane = (start + i) % kRequestsPerSet;
+        auto& request = requests_[lane * kNumSets + set];
+        const int64_t pending = request.load(std::memory_order_relaxed);
+        if (pending == page) return;
+        if (pending == 0 && !free) free = &request;
+    }
+    // A full or contended mailbox is retried by the next render block.
+    int64_t empty = 0;
+    if (free && free->compare_exchange_strong(empty, page, std::memory_order_relaxed))
+        needsPrefetch_.store(true, std::memory_order_release);
 }
 
 bool StreamingAudioSource::hasPendingPrefetch() const noexcept {
     return needsPrefetch_.load(std::memory_order_acquire);
 }
 
-int32_t StreamingAudioSource::selectVictimSlot(int64_t page, int64_t focusPage) const noexcept {
-    const int32_t set = static_cast<int32_t>(page & (kNumSets - 1));
-    const int32_t base = set * kWays;
-    int32_t best = base;
-    int64_t worstScore = -1;
-    for (int32_t w = 0; w < kWays; ++w) {
-        const PageSlot& sl = slots_[static_cast<size_t>(base + w)];
-        const int64_t p = sl.pageIdx.load(std::memory_order_relaxed);
-        if (p < 0 || p == page) return base + w;
-        const int64_t dist = std::abs(p - focusPage);
-        const uint64_t age = accessStamp_.load(std::memory_order_relaxed) - sl.stamp.load(std::memory_order_relaxed);
-        const int64_t score = (dist << 16) + static_cast<int64_t>(std::min<uint64_t>(age, 65535));
-        if (score > worstScore) {
-            worstScore = score;
-            best = base + w;
+StreamingAudioSource::PageSlot* StreamingAudioSource::claimVictimSlot(int64_t page) noexcept {
+    const size_t base = static_cast<size_t>(page & (kNumSets - 1)) * kWays;
+    unsigned tried = 0;
+    while (tried != (1u << kWays) - 1) {
+        size_t oldest = kWays;
+        uint64_t oldestStamp = 0;
+        for (size_t w = 0; w < kWays; ++w) {
+            if (tried & (1u << w)) continue;
+            auto& slot = slots_[base + w];
+            if (slot.access.load(std::memory_order_relaxed) != 0) {
+                tried |= 1u << w;
+                continue;
+            }
+            const auto stamp = slot.stamp.load(std::memory_order_relaxed);
+            if (oldest == kWays || stamp < oldestStamp) {
+                oldest = w;
+                oldestStamp = stamp;
+            }
         }
+        if (oldest == kWays) break;
+        auto& slot = slots_[base + oldest];
+        uint32_t idle = 0;
+        if (slot.access.compare_exchange_strong(idle, PageSlot::kWriting, std::memory_order_acq_rel)) return &slot;
+        tried |= 1u << oldest;
     }
-    return best;
+    return nullptr;
 }
 
 bool StreamingAudioSource::fillPageLocked(IAudioDecoder& dec, int64_t page, bool isAsync) {
@@ -305,16 +326,20 @@ bool StreamingAudioSource::fillPageLocked(IAudioDecoder& dec, int64_t page, bool
         readTotal += got;
     }
 
-    const int64_t focus = cursorPage_.load(std::memory_order_relaxed);
-    const int32_t slotIdx = selectVictimSlot(page, focus);
-    PageSlot& sl = slots_[static_cast<size_t>(slotIdx)];
-    const uint64_t curSeq = sl.seq.load(std::memory_order_relaxed);
-    sl.seq.store(curSeq + 1, std::memory_order_release);
-    std::atomic_thread_fence(std::memory_order_release);
-    std::memcpy(sl.data.data(), scratch.data(), sizeof(float) * scratch.size());
-    sl.pageIdx.store(page, std::memory_order_relaxed);
-    sl.stamp.store(accessStamp_.fetch_add(1, std::memory_order_relaxed), std::memory_order_relaxed);
-    sl.seq.store(curSeq + 2, std::memory_order_release);
+    auto* slot = claimVictimSlot(page);
+    // An offline read (export, bounce) has to return the samples. Parallel renderers can pin
+    // every slot of the set for a moment, and a pin lasts two loads while no other writer can
+    // run (ioMu_ is held), so wait for one to come free. The prefetch worker gives up instead:
+    // live playback asks for the page again on its next block.
+    while (!slot && !isAsync) {
+        std::this_thread::yield();
+        slot = claimVictimSlot(page);
+    }
+    if (!slot) return false;
+    slot->data.swap(scratch);
+    slot->stamp.store(accessStamp_.fetch_add(1, std::memory_order_relaxed), std::memory_order_relaxed);
+    slot->pageIdx.store(page, std::memory_order_release);
+    slot->access.fetch_sub(PageSlot::kWriting, std::memory_order_release);
 
     pagesFaulted_.fetch_add(1, std::memory_order_relaxed);
     if (isAsync) pagesServedAsync_.fetch_add(1, std::memory_order_relaxed);
@@ -330,8 +355,7 @@ bool StreamingAudioSource::fillPageSync(int64_t page, int32_t* outSlot) const {
     const int32_t base = set * kWays;
     for (int32_t w = 0; w < kWays; ++w) {
         const PageSlot& sl = slots_[static_cast<size_t>(base + w)];
-        const uint64_t s = sl.seq.load(std::memory_order_acquire);
-        if ((s & 1u) == 0 && s != 0 && sl.pageIdx.load(std::memory_order_relaxed) == page) {
+        if (sl.pageIdx.load(std::memory_order_relaxed) == page) {
             if (outSlot) *outSlot = base + w;
             return true;
         }
@@ -354,30 +378,42 @@ bool StreamingAudioSource::fillPageSync(int64_t page, int32_t* outSlot) const {
 
 bool StreamingAudioSource::servicePrefetchStep() {
     std::lock_guard<std::mutex> lk(ioMu_);
-    if (!asyncDec_) return false;
-    const int64_t cur = cursorPage_.load(std::memory_order_acquire);
-    const bool rev = cursorReverse_.load(std::memory_order_acquire);
-    const int64_t totalPages = (frames_ + kPageFrames - 1) / kPageFrames;
+    if (!needsPrefetch_.exchange(false, std::memory_order_acquire) || !asyncDec_) return false;
 
-    int32_t filledAny = 0;
-    const int32_t span = kLookaheadPages + kTrailingPages;
-    for (int32_t step = -kTrailingPages; step <= span && filledAny < 4; ++step) {
-        const int64_t p = rev ? (cur - step) : (cur + step);
-        if (p < kHeadPages || p >= totalPages) continue;
-        if (isPageResident(p)) continue;
-        if (fillPageLocked(*asyncDec_, p, true)) ++filledAny;
-    }
-
-    bool stillMissing = false;
-    for (int32_t step = -kTrailingPages; step <= kLookaheadPages; ++step) {
-        const int64_t p = rev ? (cur - step) : (cur + step);
-        if (p >= kHeadPages && p < totalPages && !isPageResident(p)) {
-            stillMissing = true;
+    int32_t attempts = 0;
+    bool filled = false;
+    for (size_t scanned = 0; scanned < requests_.size(); ++scanned) {
+        auto& request = requests_[nextRequest_];
+        nextRequest_ = (nextRequest_ + 1) % requests_.size();
+        const int64_t page = request.load(std::memory_order_relaxed);
+        if (page == 0) continue;
+        const bool missing = !isPageResident(page);
+        if (missing) filled |= fillPageLocked(*asyncDec_, page, true);
+        request.store(0, std::memory_order_relaxed);
+        if (!missing) continue;
+        if (++attempts == 4) {
+            needsPrefetch_.store(true, std::memory_order_release);
             break;
         }
     }
-    needsPrefetch_.store(stillMissing, std::memory_order_release);
-    return filledAny > 0;
+    return filled;
+}
+
+bool StreamingAudioSource::PageSlot::tryRead(
+    int64_t page, size_t offset, size_t rightOffset, float& l, float& r) const noexcept {
+    static_assert(std::atomic<uint32_t>::is_always_lock_free);
+    if (pageIdx.load(std::memory_order_relaxed) != page) return false;
+
+    // A writer claims only an unpinned slot. Readers that arrive during a write
+    // release their pin without touching PCM. The writer clears only its own bit.
+    const auto previous = access.fetch_add(1, std::memory_order_acquire);
+    const bool ready = (previous & kWriting) == 0 && pageIdx.load(std::memory_order_relaxed) == page;
+    if (ready) {
+        l = data[offset];
+        r = data[rightOffset];
+    }
+    access.fetch_sub(1, std::memory_order_release);
+    return ready;
 }
 
 bool StreamingAudioSource::findSlotLockFree(
@@ -385,36 +421,15 @@ bool StreamingAudioSource::findSlotLockFree(
     const int32_t ch = channels_;
     if (inPage < 0 || inPage >= kPageFrames || ch <= 0) return false;
     const size_t off = static_cast<size_t>(inPage) * static_cast<size_t>(ch);
+    const size_t right = off + (ch >= 2 ? 1 : 0);
+    if (slotHint >= 0 && slotHint < kRingPages && slots_[static_cast<size_t>(slotHint)].tryRead(page, off, right, l, r))
+        return true;
 
-    if (slotHint >= 0 && slotHint < kRingPages) {
-        const PageSlot& sl = slots_[static_cast<size_t>(slotHint)];
-        const uint64_t s1 = sl.seq.load(std::memory_order_acquire);
-        if ((s1 & 1u) == 0 && s1 != 0 && sl.pageIdx.load(std::memory_order_relaxed) == page) {
-            const float vL = sl.data[off];
-            const float vR = ch >= 2 ? sl.data[off + 1] : vL;
-            if (sl.seq.load(std::memory_order_acquire) == s1) {
-                l = vL;
-                r = vR;
-                return true;
-            }
-        }
-    }
-
-    const int32_t set = static_cast<int32_t>(page & (kNumSets - 1));
-    const int32_t base = set * kWays;
-    for (int32_t w = 0; w < kWays; ++w) {
-        const int32_t idx = base + w;
-        const PageSlot& sl = slots_[static_cast<size_t>(idx)];
-        const uint64_t s1 = sl.seq.load(std::memory_order_acquire);
-        if ((s1 & 1u) == 0 && s1 != 0 && sl.pageIdx.load(std::memory_order_relaxed) == page) {
-            const float vL = sl.data[off];
-            const float vR = ch >= 2 ? sl.data[off + 1] : vL;
-            if (sl.seq.load(std::memory_order_acquire) == s1) {
-                slotHint = idx;
-                l = vL;
-                r = vR;
-                return true;
-            }
+    const int32_t base = static_cast<int32_t>(page & (kNumSets - 1)) * kWays;
+    for (int32_t idx = base; idx < base + kWays; ++idx) {
+        if (idx != slotHint && slots_[static_cast<size_t>(idx)].tryRead(page, off, right, l, r)) {
+            slotHint = idx;
+            return true;
         }
     }
     return false;
@@ -423,18 +438,10 @@ bool StreamingAudioSource::findSlotLockFree(
 bool StreamingAudioSource::findSlotExactCh(int64_t page, int64_t inPage, int32_t ch, float& outVal) const noexcept {
     if (inPage < 0 || inPage >= kPageFrames || ch < 0 || ch >= channels_) return false;
     const size_t off = static_cast<size_t>(inPage) * static_cast<size_t>(channels_) + static_cast<size_t>(ch);
-    const int32_t set = static_cast<int32_t>(page & (kNumSets - 1));
-    const int32_t base = set * kWays;
-    for (int32_t w = 0; w < kWays; ++w) {
-        const PageSlot& sl = slots_[static_cast<size_t>(base + w)];
-        const uint64_t s1 = sl.seq.load(std::memory_order_acquire);
-        if ((s1 & 1u) == 0 && s1 != 0 && sl.pageIdx.load(std::memory_order_relaxed) == page) {
-            const float v = sl.data[off];
-            if (sl.seq.load(std::memory_order_acquire) == s1) {
-                outVal = v;
-                return true;
-            }
-        }
+    const size_t base = static_cast<size_t>(page & (kNumSets - 1)) * kWays;
+    float unused = 0.0f;
+    for (size_t w = 0; w < kWays; ++w) {
+        if (slots_[base + w].tryRead(page, off, off, outVal, unused)) return true;
     }
     return false;
 }
@@ -451,8 +458,7 @@ float StreamingAudioSource::at(int64_t frame, int32_t ch) const noexcept {
     if (!playbackActive_.load(std::memory_order_relaxed)) {
         if (fillPageSync(page) && findSlotExactCh(page, inPage, ch, val)) return val;
     } else {
-        cursorPage_.store(page, std::memory_order_relaxed);
-        needsPrefetch_.store(true, std::memory_order_release);
+        requestPage(page);
         rtUnderruns_.fetch_add(1, std::memory_order_relaxed);
     }
     return 0.0f;
@@ -482,8 +488,7 @@ void StreamingAudioSource::readStereoHinted(
     if (allowSyncFill) {
         if (fillPageSync(page, &slotHint) && findSlotLockFree(page, slotHint, inPage, l, r)) return;
     } else {
-        cursorPage_.store(page, std::memory_order_relaxed);
-        needsPrefetch_.store(true, std::memory_order_release);
+        requestPage(page);
         rtUnderruns_.fetch_add(1, std::memory_order_relaxed);
     }
     l = 0.0f;
@@ -498,27 +503,18 @@ void StreamingAudioSource::preparePlaybackWindow(
     if (minFrame > maxFrame) std::swap(minFrame, maxFrame);
     const int64_t p0 = minFrame / kPageFrames;
     const int64_t p1 = maxFrame / kPageFrames;
-    const int64_t focus = reverse ? p1 : p0;
-    cursorReverse_.store(reverse, std::memory_order_relaxed);
-    cursorPage_.store(focus, std::memory_order_relaxed);
-    targetEndPage_.store(reverse ? p0 : p1, std::memory_order_relaxed);
-
-    if (allowSyncFill) {
-        for (int64_t p = p0; p <= p1; ++p)
-            if (!isPageResident(p)) fillPageSync(p);
-        return;
+    for (int64_t page = std::max<int64_t>(p0, kHeadPages); page <= p1; ++page) {
+        if (isPageResident(page, true)) continue;
+        if (allowSyncFill) fillPageSync(page);
+        else
+            requestPage(page);
     }
+    if (allowSyncFill) return;
 
-    const int64_t totalPages = (frames_ + kPageFrames - 1) / kPageFrames;
-    const int64_t lookAheadEnd =
-        reverse ? std::max<int64_t>(kHeadPages, p0 - 4) : std::min<int64_t>(totalPages - 1, p1 + 6);
-    const int64_t checkLo = reverse ? lookAheadEnd : p0;
-    const int64_t checkHi = reverse ? p1 : lookAheadEnd;
-    for (int64_t p = checkLo; p <= checkHi; ++p) {
-        if (!isPageResident(p)) {
-            needsPrefetch_.store(true, std::memory_order_release);
-            break;
-        }
+    const int64_t first = reverse ? std::max<int64_t>(kHeadPages, p0 - 4) : std::max<int64_t>(kHeadPages, p1 + 1);
+    const int64_t last = reverse ? p0 - 1 : std::min((frames_ - 1) / kPageFrames, p1 + 6);
+    for (int64_t page = first; page <= last; ++page) {
+        if (!isPageResident(page)) requestPage(page);
     }
 }
 
@@ -526,14 +522,11 @@ void StreamingAudioSource::primeAround(int64_t frame, bool reverse) const {
     if (frames_ <= 0) return;
     frame = std::clamp<int64_t>(frame, 0, frames_ - 1);
     const int64_t focus = frame / kPageFrames;
-    cursorReverse_.store(reverse, std::memory_order_relaxed);
-    cursorPage_.store(focus, std::memory_order_relaxed);
-    const int64_t totalPages = (frames_ + kPageFrames - 1) / kPageFrames;
     const int64_t pLo = std::max<int64_t>(kHeadPages, reverse ? focus - 2 : focus);
-    const int64_t pHi = std::min<int64_t>(totalPages - 1, reverse ? focus : focus + 2);
+    const int64_t pHi = std::min((frames_ - 1) / kPageFrames, reverse ? focus : focus + 2);
     for (int64_t p = pLo; p <= pHi; ++p)
-        if (!isPageResident(p)) fillPageSync(p);
-    needsPrefetch_.store(true, std::memory_order_release);
+        if (!isPageResident(p, true)) fillPageSync(p);
+    preparePlaybackWindow(frame, frame, reverse, false);
     if (scheduler_) scheduler_->wake();
 }
 
@@ -566,7 +559,8 @@ StreamRuntimeStats StreamingAudioSource::runtimeStats() const noexcept {
 }
 
 void StreamingAudioSource::setPlaybackActive(bool active) const noexcept {
-    playbackActive_.store(active, std::memory_order_release);
+    const bool wasActive = playbackActive_.exchange(active, std::memory_order_acq_rel);
+    if (active && !wasActive && scheduler_) scheduler_->wake();
 }
 
 } // namespace nota::media

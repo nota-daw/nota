@@ -118,7 +118,7 @@ template <> struct Vec<uint32_t, 4> {
 
     NOTA_ALWAYS_INLINE bool anyNonZero() const noexcept {
 #if defined(NOTA_SIMD_NEON)
-#if defined(__aarch64__)
+#if defined(NOTA_ARCH_ARM64)
         return vmaxvq_u32(raw) != 0u;
 #else
         const uint64x2_t pair = vreinterpretq_u64_u32(raw);
@@ -177,6 +177,22 @@ template <> struct Vec<int32_t, 4> {
     }
 
     NOTA_ALWAYS_INLINE static Vec zero() noexcept { return splat(0); }
+
+    // Reinterpret unsigned lanes as signed (bit pattern unchanged). The NEON vector types
+    // don't convert implicitly under GCC, so cross-type moves must go through here.
+    NOTA_ALWAYS_INLINE static Vec fromUnsigned(Vec4u u) noexcept {
+#if defined(NOTA_SIMD_NEON)
+        return {vreinterpretq_s32_u32(u.raw)};
+#elif defined(NOTA_SIMD_SSE2)
+        return {u.raw};
+#else
+        return {
+            { { static_cast<int32_t>(u.raw.d[0]),
+                static_cast<int32_t>(u.raw.d[1]),
+                static_cast<int32_t>(u.raw.d[2]),
+                static_cast<int32_t>(u.raw.d[3]) } }};
+#endif
+    }
 
     NOTA_ALWAYS_INLINE friend Vec operator+(Vec a, Vec b) noexcept {
 #if defined(NOTA_SIMD_NEON)
@@ -433,7 +449,7 @@ template <> struct Vec<float, 4> {
     }
 
     NOTA_ALWAYS_INLINE friend Vec operator/(Vec a, Vec b) noexcept {
-#if defined(NOTA_SIMD_NEON) && defined(__aarch64__)
+#if defined(NOTA_SIMD_NEON) && defined(NOTA_ARCH_ARM64)
         return {vdivq_f32(a.raw, b.raw)};
 #elif defined(NOTA_SIMD_NEON)
         float tmp[4]{};
@@ -534,7 +550,7 @@ template <> struct Vec<float, 4> {
     NOTA_ALWAYS_INLINE static Vec clamp(Vec v, Vec lo, Vec hi) noexcept { return min(max(v, lo), hi); }
 
     NOTA_ALWAYS_INLINE static Vec floor(Vec v) noexcept {
-#if defined(NOTA_SIMD_NEON) && defined(__aarch64__)
+#if defined(NOTA_SIMD_NEON) && defined(NOTA_ARCH_ARM64)
         return {vrndmq_f32(v.raw)};
 #elif defined(NOTA_SIMD_SSE2) && defined(__SSE4_1__)
         return {_mm_floor_ps(v.raw)};
@@ -664,7 +680,7 @@ template <> struct Vec<float, 4> {
     }
 
     NOTA_ALWAYS_INLINE float horizontalSum() const noexcept {
-#if defined(NOTA_SIMD_NEON) && defined(__aarch64__)
+#if defined(NOTA_SIMD_NEON) && defined(NOTA_ARCH_ARM64)
         return vaddvq_f32(raw);
 #elif defined(NOTA_SIMD_SSE2)
         __m128 shuf = _mm_shuffle_ps(raw, raw, _MM_SHUFFLE(2, 3, 0, 1));
@@ -680,7 +696,7 @@ template <> struct Vec<float, 4> {
     }
 
     NOTA_ALWAYS_INLINE float horizontalMax() const noexcept {
-#if defined(NOTA_SIMD_NEON) && defined(__aarch64__)
+#if defined(NOTA_SIMD_NEON) && defined(NOTA_ARCH_ARM64)
         return vmaxvq_f32(raw);
 #elif defined(NOTA_SIMD_SSE2)
         __m128 shuf = _mm_shuffle_ps(raw, raw, _MM_SHUFFLE(2, 3, 0, 1));
