@@ -3,8 +3,9 @@
 //
 // The demo song (nota#124, specs/122-demo-project): what DemoProject.Apply builds — tracks,
 // instruments, factory presets, the kit, clips, sections, scenes, the mix and its automation —
-// that it opens with nothing to undo, that it plays (every section heard, every part heard on
-// its own, nothing clipping), and that it saves and reloads unchanged.
+// that it opens with nothing to undo, that a kit that can't be rendered leaves only the drums
+// out, that it plays (every section heard, every part heard on its own, nothing clipping), and
+// that it saves and reloads unchanged.
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --demo`.
 
 using Nota.Application;
@@ -24,6 +25,7 @@ internal static class DemoProjectTests
     public static IEnumerable<(bool ok, string label)> Run()
     {
         foreach (var r in Build()) yield return r;
+        foreach (var r in WithoutKit()) yield return r;
         foreach (var r in Plays()) yield return r;
         foreach (var r in RoundTrip()) yield return r;
     }
@@ -178,6 +180,41 @@ internal static class DemoProjectTests
         eng.Reset();
         DemoProject.Apply(eng, new FactoryPresetCatalog(), new DrumKitService());
         yield return (ByName(eng).Count == 8 && !eng.CanUndo, "demo: builds again on a reset engine");
+    }
+
+    // The factory kits as they behave when their samples can't be written (a full disk, a data
+    // folder that can't be written to): rendering throws, and loading a kit adds its rack first.
+    private sealed class UnwritableKits : IDrumKits
+    {
+        private readonly DrumKitService _kits = new();
+        public IReadOnlyList<DrumKitInfo> All() => _kits.All();
+        public string Root => _kits.Root;
+        public string FolderOf(string id) => _kits.FolderOf(id);
+        public bool IsRendered(string id) => false;
+        public int EnsureRendered(string id = "") => throw new IOException("No space left on device");
+        public int CreateTrack(IAudioEngine engine, string id, out string warning)
+        {
+            engine.AddDrumRackTrack();
+            throw new IOException("No space left on device");
+        }
+        public int CreateRhythmTrack(IAudioEngine engine, string id, out string warning) => throw new IOException("No space left on device");
+        public string DefaultRhythmKit => _kits.DefaultRhythmKit;
+        public bool LoadInto(IAudioEngine engine, int trackId, string id, out string warning) => throw new IOException("No space left on device");
+        public string Identify(IAudioEngine engine, int trackId) => _kits.Identify(engine, trackId);
+    }
+
+    // A kit that can't be rendered leaves the drums out and says so; the rest of the song is built.
+    private static IEnumerable<(bool, string)> WithoutKit()
+    {
+        using var eng = new NotaEngine();
+        string warning = DemoProject.Apply(eng, new FactoryPresetCatalog(), new UnwritableKits());
+        yield return (warning.Contains("Linnwood"), $"demo without its kit: the warning names it ({warning})");
+        var tracks = ByName(eng);
+        bool rest = new[] { "Bass", "Keys", "Pad", "Lead", "Reverb", "Delay" }.All(tracks.ContainsKey) && tracks.Count == 6;
+        yield return (rest, $"demo without its kit: the other parts and both returns, no empty rack ({string.Join(", ", tracks.Keys)})");
+        yield return (rest && tracks["Lead"].ClipCount == 2 && eng.Sections.Count == DemoProject.Sections.Count
+                      && eng.SceneCount >= DemoProject.Scenes.Count && !eng.CanUndo,
+            "demo without its kit: clips, sections and scenes are built, nothing to undo");
     }
 
     // ── playback ────────────────────────────────────────────────────────────────────────────

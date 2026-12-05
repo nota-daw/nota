@@ -38,7 +38,8 @@ undo history. No engine or ABI change.
 ## Design
 
 1. **`Nota.Infrastructure/Persistence/DemoProject.cs`** (new): `Apply(engine, presets, kits)`
-   sets 124 BPM and 4/4, creates the tracks (`IDrumKits.CreateTrack("linnwood")`,
+   sets 124 BPM and 4/4, creates the tracks (`IDrumKits.CreateTrack("linnwood")` after rendering
+   the kit, so samples that can't be written leave the drums out rather than an empty rack;
    `AddVoltSynthTrack` / `AddKeysTrack` / `AddPentadTrack` + `IFactoryPresets.ApplyInPlace` and
    `SetDevicePresetTag`, so the card names the preset), adds the returns through
    `ProjectTemplate.AddReturns` (factored out of `ApplyDefault`), writes the clips and their

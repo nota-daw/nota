@@ -16,8 +16,11 @@
 // writes over itself. The notes are written here; the names are the song's own content and
 // stay English (a project never changes with the interface language).
 
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using Nota.Application.Localization;
 using Nota.Application.Samples;
 
 namespace Nota.Infrastructure;
@@ -62,8 +65,7 @@ public static class DemoProject
         engine.SetBpm(Bpm);
         engine.SetTimeSignature(BeatsPerBar, 4);
 
-        int drums = kits.CreateTrack(engine, Kit, out var kitWarning);
-        if (kitWarning.Length > 0) warnings.Add(kitWarning);
+        int drums = Drums(engine, kits, warnings);
         int bass = Instrument(engine, presets, engine.AddVoltSynthTrack(), BassPreset, "Bass", warnings);
         int keys = Instrument(engine, presets, engine.AddKeysTrack(), KeysPreset, "Keys", warnings);
         int pad = Instrument(engine, presets, engine.AddPentadTrack(), PadPreset, "Pad", warnings);
@@ -125,6 +127,27 @@ public static class DemoProject
         engine.SetPanLaw(PanLaw.Stereo, checkpoint: false);
         engine.ClearUndoHistory();
         return warnings.Count == 0 ? "" : warnings[0];
+    }
+
+    // The Drum Rack with the factory kit. A kit's samples are written to disk the first time it
+    // is used, and that can fail (a full disk, a data folder that can't be written): render it
+    // before the track exists, so a failure leaves no empty rack and the song is built without
+    // drums. Returns the track id, or -1.
+    private static int Drums(IAudioEngine engine, IDrumKits kits, List<string> warnings)
+    {
+        try
+        {
+            kits.EnsureRendered(Kit);
+            int track = kits.CreateTrack(engine, Kit, out var warning);
+            if (warning.Length > 0) warnings.Add(warning);
+            return track;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AggregateException)
+        {
+            string name = kits.All().Where(k => k.Id == Kit).Select(k => k.Name).FirstOrDefault() ?? Kit;
+            warnings.Add(Loc.F("common.couldnt_load", name));
+            return -1;
+        }
     }
 
     // A built-in instrument with a factory preset, named on the device as the browser names it.

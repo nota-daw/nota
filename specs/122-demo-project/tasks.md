@@ -23,7 +23,7 @@
 
 ## Phase 4: Tests
 
-- [x] T008 [US3] [US4] Smoke test `tests/Nota.SmokeTest/DemoProjectTests.cs`, `--demo` and the full run in `tests/Nota.SmokeTest/Program.cs`: structure, presets, kit, notes in key, sections, scenes, group, sends, lane, no undo, playback levels per section and per part, save/reload (FR-004–FR-008)
+- [x] T008 [US3] [US4] Smoke test `tests/Nota.SmokeTest/DemoProjectTests.cs`, `--demo` and the full run in `tests/Nota.SmokeTest/Program.cs`: structure, presets, kit, notes in key, sections, scenes, group, sends, lane, no undo, a kit that can't be rendered, playback levels per section and per part, save/reload (FR-004–FR-008, FR-010)
 
 ## Phase 5: Polish
 
