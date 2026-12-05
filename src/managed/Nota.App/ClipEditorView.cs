@@ -23,7 +23,7 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
-public sealed class ClipEditorView : UserControl
+public sealed partial class ClipEditorView : UserControl
 {
     public PianoRollView Roll { get; }
 

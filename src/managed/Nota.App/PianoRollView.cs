@@ -237,6 +237,7 @@ public sealed partial class PianoRollView : UserControl
 
     // Live display cursor in clip-local beats; < 0 = hidden. Updated on display frames.
     private double _playheadBeat = -1;
+    private double? _referencePlayheadBeat;
 
     // Note clipboard, shared across clips (copy here, paste into another clip): each note at
     // its beat in the clip it was copied from, with that clip (specs/029 pastes it back there).
@@ -323,8 +324,8 @@ public sealed partial class PianoRollView : UserControl
 
     // A viewport of space at either edge lets any point inside the clip stay under
     // the pointer at every zoom level, even when the entire clip fits on screen.
-    private double MinScrollBeats => Math.Min(TimelineStartBeat, -ViewportBeats);
-    private double MaxScrollBeats => _lengthBeats;
+    private double MinScrollBeats => Math.Min(ReferenceRulerStart, -ViewportBeats);
+    private double MaxScrollBeats => ReferenceRulerEnd;
 
     internal void SetScrollBeats(double b)
     {
@@ -394,7 +395,6 @@ public sealed partial class PianoRollView : UserControl
     private static readonly IBrush OutsideClip = NotaPalette.Wash(NotaPalette.SurfaceAbyss, 0xC8);
     // Several clips open (specs/029): the active clip's notes at full strength, the other
     // clips' quieter, and reference (locked) clips' quieter still — present, but out of the way.
-    private const double OtherClipAlpha = 0.6, ReferenceClipAlpha = 0.28;
     private static readonly IPen ClipEndPen = new Pen(NotaPalette.TextStrong, 1);
     // Scale overlay: out-of-scale rows/keys get a translucent dark wash (they read
     // dimmed / semi-transparent), in-scale rows a faint accent, the root a stronger one.
@@ -551,7 +551,12 @@ public sealed partial class PianoRollView : UserControl
         Content = root;
 
         // Persist vertical scroll per clip; apply a pending restore once the body is laid out.
-        _bodyScroll.ScrollChanged += (_, _) => { if (!_restoringView) SaveView(); };
+        _bodyScroll.ScrollChanged += (_, _) =>
+        {
+            if (!_restoringView) SaveView();
+            if (_referenceClips.Count > 0) _gridControl.InvalidateVisual();
+        };
+        _gridControl.SizeChanged += (_, _) => { if (HasReferenceTimeline) UpdateReferenceView(); };
         _bodyScroll.LayoutUpdated += (_, _) =>
         {
             UpdatePitchViewport();
@@ -791,13 +796,6 @@ public sealed partial class PianoRollView : UserControl
     internal Color SlotColor(int slot) => slot < _slotBrushes.Count && _set.IsMulti ? _slotBrushes[slot].Color : _trackColor;
     /// <summary>Whether note i belongs to a reference (read-only) clip.</summary>
     internal bool IsLocked(int i) => i >= 0 && i < _owner.Count && !_set.IsEditable(_owner[i]);
-    /// <summary>How strongly note i reads: its own clip is full strength when active (or the
-    /// only clip), quieter otherwise, and a reference clip quieter still.</summary>
-    internal double ClipEmphasis(int i)
-    {
-        if (!_set.IsMulti || i < 0 || i >= _owner.Count || _owner[i] == _set.Active) return 1;
-        return _set.IsEditable(_owner[i]) ? OtherClipAlpha : ReferenceClipAlpha;
-    }
 
     private void AddNote(NotaNote n, int owner) { _notes.Add(n); _owner.Add(owner); }
     private void RemoveNoteAt(int i) { _notes.RemoveAt(i); _owner.RemoveAt(i); }
@@ -1462,9 +1460,12 @@ public sealed partial class PianoRollView : UserControl
     /// or an out-of-range beat hides it. Repaints only the two cursor overlays.</summary>
     public void SetPlayhead(double clipLocalBeat, bool playing)
     {
+        double? referenceBeat = playing && clipLocalBeat + Origin >= 0 ? clipLocalBeat : null;
+        bool referenceMoved = HasReferenceTimeline && _referencePlayheadBeat != referenceBeat;
+        _referencePlayheadBeat = referenceBeat;
         double b = (playing && clipLocalBeat >= 0 && clipLocalBeat <= _lengthBeats) ? clipLocalBeat : -1;
         bool wasHidden = _playheadBeat < 0;
-        if (Math.Abs(b - _playheadBeat) < 1e-6 && (b < 0) == wasHidden) return;
+        if (!referenceMoved && Math.Abs(b - _playheadBeat) < 1e-6 && (b < 0) == wasHidden) return;
         _playheadBeat = b;
         InvalidatePlayhead();
     }
@@ -1488,8 +1489,8 @@ public sealed partial class PianoRollView : UserControl
         }
         public override void Render(DrawingContext ctx)
         {
-            if (_o._playheadBeat < 0) return;
-            double x = _o.BeatToX(_o._playheadBeat);
+            if (_o.DisplayPlayheadBeat is not { } beat) return;
+            double x = _o.BeatToX(beat);
             if (x >= 0 && x <= Bounds.Width)
                 ctx.DrawLine(PlayheadPen, new Point(x, 0), new Point(x, Bounds.Height));
         }
@@ -1993,7 +1994,7 @@ public sealed partial class PianoRollView : UserControl
     {
         double ppb = _pixelsPerBeat;
         if (ppb <= 0) return;
-        double viewEnd = Math.Min(_lengthBeats, ScrollBeats + w / ppb);
+        double viewEnd = Math.Min(ReferenceRulerEnd, ScrollBeats + w / ppb);
         var draw = SnapGridState.Draw;
         var lines = _projectMeterGrid?.Lines(ScrollBeats + RulerOrigin, viewEnd + RulerOrigin,
             region => draw.Beats(region.BarLength)).Select(beat => beat - RulerOrigin)
@@ -2066,14 +2067,14 @@ public sealed partial class PianoRollView : UserControl
 
     // The playhead line can be grabbed and dragged like the ruler (#278).
     private bool OnPlayheadLine(double x, double px)
-        => Seek is not null && _playheadBeat >= 0 && Math.Abs(x - BeatToX(_playheadBeat)) <= px;
+        => Seek is not null && DisplayPlayheadBeat is { } beat && Math.Abs(x - BeatToX(beat)) <= px;
 
     // A ruler click or drag, or a playhead-line drag: seek to the (snapped; Alt free) beat.
     private void SeekAtX(double x, bool free)
     {
         double raw = XToBeat(x);
-        double b = Math.Clamp(free ? raw : SnapBeat(raw), 0, _lengthBeats);
-        if (Math.Abs(b - _playheadBeat) < 1e-9) return;
+        double b = Math.Clamp(free ? raw : SnapBeat(raw), HasReferenceTimeline ? -Origin : 0, ReferenceRulerEnd);
+        if (DisplayPlayheadBeat is { } beat && Math.Abs(b - beat) < 1e-9) return;
         Seek?.Invoke(b);
         SetPlayhead(b, true);   // immediate feedback; the transport tick keeps it in sync
     }
@@ -2235,10 +2236,10 @@ public sealed partial class PianoRollView : UserControl
             {
                 double t = k * stepS;
                 double b = RulerLabels.BeatsAt(t, bpm) - origin;
-                if (b < _o.TimelineStartBeat - 1e-9) continue;
+                if (b < _o.ReferenceRulerStart - 1e-9) continue;
                 double x = _o.BeatToX(b);
                 ctx.DrawLine(BeatPen, new Point(x + 0.5, 0), new Point(x + 0.5, h));
-                if (b >= _o._lengthBeats - 1e-9) continue;
+                if (b >= _o.ReferenceRulerEnd - 1e-9) continue;
                 var ft = new NotaFormattedText(RulerLabels.Time(t, stepS, NotaNum.Culture), NotaNum.Culture, FlowDirection.LeftToRight, NumFace, 9, LabelText);
                 ctx.DrawText(ft, new Point(x + 4, h - 5 - ft.Height));
             }
@@ -2269,7 +2270,7 @@ public sealed partial class PianoRollView : UserControl
             ctx.FillRectangle(KeysBg, new Rect(0, 0, w, h));
             _o.EnsurePpb(w);
             double ppb = _o.PixelsPerBeat;
-            double viewEnd = Math.Min(_o._lengthBeats, _o.ScrollBeats + w / Math.Max(1e-6, ppb));
+            double viewEnd = Math.Min(_o.ReferenceRulerEnd, _o.ScrollBeats + w / Math.Max(1e-6, ppb));
             foreach (var (cs, ce) in _o.CoveredSpans())
             {
                 double loopEnd = Math.Min(w, _o.BeatToX(ce));
@@ -2309,7 +2310,7 @@ public sealed partial class PianoRollView : UserControl
                     double x = _o.BeatToX(b);
                     var pen = _o.GridPen(b);
                     ctx.DrawLine(pen, new Point(x + 0.5, 0), new Point(x + 0.5, h));
-                    if (b >= _o._lengthBeats - 1e-9) continue;
+                    if (b >= _o.ReferenceRulerEnd - 1e-9) continue;
                     var ft = new NotaFormattedText(_o.GridLabel(b), NotaNum.Culture, FlowDirection.LeftToRight,
                         NumFace, 9, pen == BarPen ? RulerBarText : LabelText);
                     ctx.DrawText(ft, new Point(x + 4, h - 5 - ft.Height));
@@ -2320,7 +2321,7 @@ public sealed partial class PianoRollView : UserControl
                 // Label every beat while there is room for "12.4", else bars only. Ticks stay on
                 // the editor's own grid; the labels read where each sits in the arrangement.
                 double step = ppb >= 30 ? 1 : _o._beatsPerBar;
-                double firstGridBeat = Math.Ceiling(_o.TimelineStartBeat / step) * step;
+                double firstGridBeat = Math.Ceiling(_o.ReferenceRulerStart / step) * step;
                 double startB = Math.Max(firstGridBeat, Math.Floor(_o.ScrollBeats / step) * step);
                 for (int k = 0; ; k++)
                 {
@@ -2330,7 +2331,7 @@ public sealed partial class PianoRollView : UserControl
                     int bpb = _o._beatsPerBar;
                     bool bar = Math.Abs(b / bpb - Math.Round(b / bpb)) < 1e-6;
                     ctx.DrawLine(bar ? BarPen : BeatPen, new Point(x + 0.5, 0), new Point(x + 0.5, h));
-                    if (b >= _o._lengthBeats - 1e-9) continue;
+                    if (b >= _o.ReferenceRulerEnd - 1e-9) continue;
                     string label = RulerLabels.Bars(origin + b, step, bpb, NotaNum.Culture);
                     var ft = new NotaFormattedText(label, NotaNum.Culture, FlowDirection.LeftToRight, NumFace, 9, bar ? RulerBarText : LabelText);
                     ctx.DrawText(ft, new Point(x + 4, h - 5 - ft.Height));
@@ -2580,7 +2581,7 @@ public sealed partial class PianoRollView : UserControl
         private double _autoMinViewY = double.NaN, _autoMaxViewY = double.NaN;
         private Point _lastGrid;
 
-        private readonly List<(Rect, Color)> _doomed = new();   // per-frame scratch for the overwrite marks
+        private readonly List<(Rect Bounds, Color Color)> _doomed = new();   // per-frame scratch for the overwrite marks
 
         public NoteGrid(PianoRollView o)
         {
@@ -2642,75 +2643,75 @@ public sealed partial class PianoRollView : UserControl
                         ctx.FillRectangle(HeldRowTint, new Rect(0, PitchToY(hp), w, RowH));
             double ppb = Ppb;
             _o.DrawGridLines(ctx, w, h);
+            _o.DrawReferenceNotes(ctx, w);
             var notes = _o._notes;
             // Other clips' notes first, so the active clip's draw on top where they overlap.
             bool multi = _o._set.IsMulti;
             for (int pass = multi ? 0 : 1; pass < 2; pass++)
-            for (int i = 0; i < notes.Count; i++)
             {
-                var n = notes[i];
-                if (!_o.HasRow(n.Pitch)) continue;
-                if (multi && (_o._owner[i] == _o._set.Active) != (pass == 1)) continue;
-                double x = BeatToX(n.StartBeat), y = PitchToY(n.Pitch);
-                double nw = Math.Max(3, n.LengthBeats * ppb);
-                bool sel = _o._selection.Contains(i);
-                var r = new Rect(x, y, Math.Max(2, nw - 1), _o.FilledRowHeight);
-                bool muted = n.Muted != 0;
-                if (_o.IsGhost(i))   // a tool's preview: brass outline over the clip's own notes
+                using var opacity = pass == 0 ? ctx.PushOpacity(GhostNoteOpacity) : default;
+                for (int i = 0; i < notes.Count; i++)
                 {
-                    var outline = r.Deflate(Math.Min(0.5, r.Height / 4));
-                    ctx.DrawRectangle(muted ? MutedNoteFill() : GhostFill, GhostEdge, outline, NotaRadius.FineValue, NotaRadius.FineValue);
-                    continue;
-                }
-                if (sel)
-                {
-                    var outline = r.Deflate(Math.Min(0.5, r.Height / 4));
-                    ctx.DrawRectangle(muted ? MutedNoteFill() : NoteSel, NoteSelEdge, outline, NotaRadius.FineValue, NotaRadius.FineValue);
-                }
-                else
-                {
-                    // Track colour, quieter the softer the note — and, with several clips open,
-                    // quieter for clips other than the active one.
-                    var c = muted ? MutedNoteColor() : _o.ColorOf(i);
-                    double a = (0.45 + 0.55 * Math.Clamp(n.Velocity, 0, 1)) * _o.ClipEmphasis(i);
-                    if (muted) a = 1;
-                    else if (!_o.InScale(n.Pitch)) a *= 0.4;   // out-of-scale notes read faint
-                    // A pending placement covers part of this note: the part settling will cut
-                    // (or all of it, when it goes) reads faint behind a dashed track-colour edge.
-                    var fate = _o._placementPending && _o._selection.Count > 0
-                        ? NoteOverwrite.Fate(i, notes, _o.PlacedForRender(), _o._owner) : default;
-                    double appear = _o._recPreview?.Progress(n.Pitch, _o._recClipStart + n.StartBeat) ?? 1;
-                    if (fate.Kind == NoteFateKind.Kept && appear < 1)
-                        ctx.FillRectangle(RecordPreview.AppearBrush(c, appear), r, (float)NotaRadius.FineValue);
-                    else if (fate.Kind == NoteFateKind.Kept)
-                        ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B)), r, (float)NotaRadius.FineValue);
+                    var n = notes[i];
+                    if (!_o.HasRow(n.Pitch)) continue;
+                    bool inactive = multi && _o._owner[i] != _o._set.Active;
+                    if (inactive != (pass == 0)) continue;
+                    double x = BeatToX(n.StartBeat), y = PitchToY(n.Pitch);
+                    double nw = Math.Max(3, n.LengthBeats * ppb);
+                    bool sel = _o._selection.Contains(i);
+                    var r = new Rect(x, y, Math.Max(2, nw - 1), _o.FilledRowHeight);
+                    bool muted = n.Muted != 0;
+                    if (_o.IsGhost(i))   // a tool's preview: brass outline over the clip's own notes
+                    {
+                        var outline = r.Deflate(Math.Min(0.5, r.Height / 4));
+                        ctx.DrawRectangle(muted ? MutedNoteFill() : GhostFill, GhostEdge, outline, NotaRadius.FineValue, NotaRadius.FineValue);
+                        continue;
+                    }
+                    if (sel)
+                    {
+                        var outline = r.Deflate(Math.Min(0.5, r.Height / 4));
+                        ctx.DrawRectangle(muted ? MutedNoteFill() : NoteSel, NoteSelEdge, outline, NotaRadius.FineValue, NotaRadius.FineValue);
+                    }
                     else
                     {
-                        double keepW = fate.Kind == NoteFateKind.Cut ? Math.Min(r.Width, fate.CutLength * ppb) : 0;
-                        if (keepW > 0)
-                            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B)), r.WithWidth(keepW), (float)NotaRadius.FineValue);
-                        var doomed = new Rect(r.X + keepW, r.Y, Math.Max(1, r.Width - keepW), r.Height);
-                        ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a * 0.25), c.R, c.G, c.B)), doomed, (float)NotaRadius.FineValue);
-                        _doomed.Add((doomed, c));   // its dashed edge goes on top of the notes covering it
+                        // Inactive clips keep their track colour, even in articulation colour mode.
+                        var c = muted && !inactive ? MutedNoteColor() : inactive ? _o.SlotColor(_o._owner[i]) : _o.ColorOf(i);
+                        double a = 0.45 + 0.55 * Math.Clamp(n.Velocity, 0, 1);
+                        if (muted) a = 1;
+                        else if (!_o.InScale(n.Pitch)) a *= 0.4;   // out-of-scale notes read faint
+                        // A pending placement covers part of this note: the part settling will cut
+                        // (or all of it, when it goes) reads faint behind a dashed track-colour edge.
+                        var fate = _o._placementPending && _o._selection.Count > 0
+                            ? NoteOverwrite.Fate(i, notes, _o.PlacedForRender(), _o._owner) : default;
+                        double appear = _o._recPreview?.Progress(n.Pitch, _o._recClipStart + n.StartBeat) ?? 1;
+                        if (fate.Kind == NoteFateKind.Kept && appear < 1)
+                            ctx.FillRectangle(RecordPreview.AppearBrush(c, appear), r, (float)NotaRadius.FineValue);
+                        else if (fate.Kind == NoteFateKind.Kept)
+                            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B)), r, (float)NotaRadius.FineValue);
+                        else
+                        {
+                            double keepW = fate.Kind == NoteFateKind.Cut ? Math.Min(r.Width, fate.CutLength * ppb) : 0;
+                            if (keepW > 0)
+                                ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B)), r.WithWidth(keepW), (float)NotaRadius.FineValue);
+                            var doomed = new Rect(r.X + keepW, r.Y, Math.Max(1, r.Width - keepW), r.Height);
+                            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a * 0.25), c.R, c.G, c.B)), doomed, (float)NotaRadius.FineValue);
+                            _doomed.Add((doomed, c));
+                        }
+                    }
+                    if (n.ExprId > 0 || _o._expr.Editing(i)) DrawExpression(ctx, i, n, r, sel, ppb);
+                    // FR-014: an articulation the map no longer holds — a warning notch at the note's start.
+                    if (n.ArticulationId > 0 && _o.HasMissingArticulation(i))
+                        ctx.FillRectangle(NotaPalette.Warning, new Rect(r.X, r.Y, Math.Min(3, r.Width), r.Height), (float)NotaSkin.MapRadius(1));
+                    // Resize-edge affordance: a bright bar on the edge a drag would trim.
+                    bool edgeHi = ((_drag == Mode.Resize || _drag == Mode.ResizeLeft || (_drag == Mode.Place && _placeKind == PlaceDragKind.Length)) && sel)
+                                  || (_drag == Mode.None && _hoverNote == i && !_o.IsLocked(i));
+                    if (edgeHi && RowH > 3)
+                    {
+                        bool left = _drag == Mode.ResizeLeft || (_drag == Mode.None && _hoverLeft);
+                        ctx.FillRectangle(EdgeHighlight, new Rect(left ? x : x + r.Width - 2.5, y + 1, 2.5, RowH - 3));
                     }
                 }
-                if (n.ExprId > 0 || _o._expr.Editing(i)) DrawExpression(ctx, i, n, r, sel, ppb);
-                // FR-014: an articulation the map no longer holds — a warning notch at the note's start.
-                if (n.ArticulationId > 0 && _o.HasMissingArticulation(i))
-                    ctx.FillRectangle(NotaPalette.Warning, new Rect(r.X, r.Y, Math.Min(3, r.Width), r.Height), (float)NotaSkin.MapRadius(1));
-                // Resize-edge affordance: a bright bar on the edge a drag would trim.
-                bool edgeHi = ((_drag == Mode.Resize || _drag == Mode.ResizeLeft || (_drag == Mode.Place && _placeKind == PlaceDragKind.Length)) && sel)
-                              || (_drag == Mode.None && _hoverNote == i && !_o.IsLocked(i));
-                if (edgeHi && RowH > 3)
-                {
-                    bool left = _drag == Mode.ResizeLeft || (_drag == Mode.None && _hoverLeft);
-                    ctx.FillRectangle(EdgeHighlight, new Rect(left ? x : x + r.Width - 2.5, y + 1, 2.5, RowH - 3));
-                }
-            }
-            // The dashed edges of what a pending placement will cut, drawn over the placed notes
-            // so a note hidden under a pasted copy still shows that it is there and will go.
-            if (_doomed.Count > 0)
-            {
+                // Overwrite outlines belong above the notes in the current paint layer.
                 foreach (var (d, dc) in _doomed)
                     ctx.DrawRectangle(null, new Pen(new SolidColorBrush(dc), 1, DashStyle.Dash), d.Deflate(Math.Min(0.5, d.Height / 4)), NotaRadius.FineValue, NotaRadius.FineValue);
                 _doomed.Clear();
@@ -3736,6 +3737,13 @@ public sealed partial class PianoRollView : UserControl
         };
     }
 
+    private static void DrawVelocityMarker(DrawingContext ctx, IBrush stem, IBrush cap, double x, double velocity, double height)
+    {
+        double stemHeight = Math.Clamp(velocity, 0, 1) * Math.Max(0, height - 8);
+        ctx.FillRectangle(stem, new Rect(x, height - stemHeight, 2, stemHeight));
+        ctx.FillRectangle(cap, new Rect(x - 2, height - stemHeight - 2, 6, 3), (float)NotaSkin.MapRadius(1));
+    }
+
     // ---- velocity lane (interactive) -------------------------------------
     private sealed class VelocityLane : Control
     {
@@ -3745,37 +3753,41 @@ public sealed partial class PianoRollView : UserControl
         private int _hover = -1;
         public VelocityLane(PianoRollView o) { _o = o; }
 
-        private double Ppb => _o.PixelsPerBeat;
-
         public override void Render(DrawingContext ctx)
         {
             double w = Bounds.Width, h = Bounds.Height;
             if (w <= 0) return;
             _o.EnsurePpb(w);
             ctx.FillRectangle(VelBg, new Rect(0, 0, w, h));
-            double ppb = Ppb;
             _o.DrawGridLines(ctx, w, h);
+            _o.DrawReferenceNotes(ctx, w, velocityLaneHeight: h);
             // A 2px stem per note with a 6×3 cap — the cap is the drag handle.
             var notes = _o._notes;
-            for (int i = 0; i < notes.Count; i++)
+            bool multi = _o._set.IsMulti;
+            for (int pass = multi ? 0 : 1; pass < 2; pass++)
             {
-                if (_o.IsLocked(i)) continue;   // a reference clip's velocities are not on offer
-                var n = notes[i];
-                double x = _o.BeatToX(n.StartBeat) + 3;
-                double bh = Math.Clamp(n.Velocity, 0, 1) * (h - 8);
-                bool sel = _o._selection.Contains(i);
-                bool hov = i == _hover;
-                IBrush b;
-                if (_o.IsGhost(i)) b = GhostStem;
-                else if (sel) b = NoteSel;
-                else
+                using var opacity = pass == 0 ? ctx.PushOpacity(GhostNoteOpacity) : default;
+                for (int i = 0; i < notes.Count; i++)
                 {
-                    var c = hov ? Brighten(_o.ColorOf(i)) : _o.ColorOf(i);
-                    double a = (0.45 + 0.55 * Math.Clamp(n.Velocity, 0, 1)) * _o.ClipEmphasis(i);
-                    b = new SolidColorBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B));
+                    bool inactive = multi && _o._owner[i] != _o._set.Active;
+                    if (inactive != (pass == 0)) continue;
+                    var n = notes[i];
+                    double x = _o.BeatToX(n.StartBeat) + 3;
+                    if (x < -4 || x > w + 4) continue;
+                    bool sel = _o._selection.Contains(i);
+                    bool hov = i == _hover;
+                    IBrush b;
+                    if (_o.IsGhost(i)) b = GhostStem;
+                    else if (sel) b = NoteSel;
+                    else
+                    {
+                        var c = inactive ? _o.SlotColor(_o._owner[i]) : _o.ColorOf(i);
+                        if (hov) c = Brighten(c);
+                        double a = 0.45 + 0.55 * Math.Clamp(n.Velocity, 0, 1);
+                        b = new SolidColorBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B));
+                    }
+                    DrawVelocityMarker(ctx, b, hov && !sel ? EdgeHighlight : b, x, n.Velocity, h);
                 }
-                ctx.FillRectangle(b, new Rect(x, h - bh, 2, bh));
-                ctx.FillRectangle(hov && !sel ? EdgeHighlight : b, new Rect(x - 2, h - bh - 2, 6, 3), (float)NotaSkin.MapRadius(1));
             }
             _o.DrawOutsideClip(ctx, w, h);
         }

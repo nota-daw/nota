@@ -794,6 +794,120 @@ if (args.Contains("--piano-roll-navigation"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--piano-roll-ghost-notes"))
+{
+    using var ghostEngine = new NotaEngine();
+    int lead = ghostEngine.AddInstrumentTrack();
+    int strings = ghostEngine.AddInstrumentTrack();
+    int leadClip = ghostEngine.AddMidiClip(lead, 4, 8);
+    int stringClip = ghostEngine.AddMidiClip(strings, 6, 8);
+    var leadNote = new NotaNote(60, 1, 1, 0.7f);
+    ghostEngine.SetClipNotes(lead, leadClip, [leadNote]);
+    ghostEngine.SetClipNotes(strings, stringClip, [new NotaNote(64, 1, 1, 0.7f)]);
+    var timeline = new ArrangementView { Engine = ghostEngine };
+    timeline.Refresh();
+    timeline.SelectAllClips();
+    var roll = new PianoRollView();
+    roll.SetClips(ClipSet.Single(lead, leadClip, 4, 8),
+        [new ClipNotes(lead, leadClip, [leadNote])], _ => Avalonia.Media.Brushes.Blue);
+    var editor = new ClipEditorView(roll, "Lead", 4, ghostEngine, lead, leadClip, 8);
+    editor.ConfigureReferences(timeline);
+    var host = new Window { Width = 1000, Height = 600, Content = editor };
+    host.Show();
+    Pump();
+    var references = () => Prop<IReadOnlyList<(ArrangementView.TrackVM Track, ArrangementView.ClipVM Clip)>>(roll, "_referenceClips");
+    Check(references().Count == 1 && references()[0].Track.Id == strings && roll.SourceNotes.Count == 1,
+        "Arrangement-selected notes appear as references separate from editable notes");
+    ghostEngine.SetClipNotes(strings, stringClip, [new NotaNote(67, 1, 1, 0.7f)]);
+    timeline.Refresh();
+    Check(references()[0].Clip.Notes![0].Pitch == 67, "ghost notes use Arrangement's refreshed MIDI content");
+    editor.SetDetachedDevicesState(true);
+    Check(references().Count == 1, "ghost references also work in the detached editor");
+    Check(ghostEngine.LinkClipBlockAt([(strings, stringClip, lead, 18)]),
+        "creates a linked MIDI reference at another arrangement position");
+    ghostEngine.SetClipNotes(strings, stringClip, [new NotaNote(69, 1, 1, 0.7f)]);
+    timeline.Refresh();
+    timeline.SelectAllClips();
+    Pump();
+    Check(references().Any(item => item.Track.Id == lead && item.Clip.StartBeat == 18
+        && item.Clip.Notes![0].Pitch == 69), "linked references refresh at their own arrangement positions");
+    timeline.Select(lead, leadClip);
+    Pump();
+    Check(references().Count == 0, "deselecting clips removes their ghost notes");
+    host.Close();
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--piano-roll-ghost-opacity"))
+{
+    var activeColor = Avalonia.Media.Color.Parse("#EC604D");
+    var referenceColor = Avalonia.Media.Color.Parse("#3992EC");
+    var activeNotes = new[] { new NotaNote(60, 0.5, 0.5, 1), new NotaNote(60, 2.5, 0.5, 1) };
+    var referenceNotes = new[] { new NotaNote(60, 1.5, 0.5, 1), new NotaNote(60, 2.5, 0.5, 1) };
+    foreach (string theme in new[] { "studio-dark", "studio-light" })
+    {
+        NotaThemeService.Set(new AppearanceChoice(false, theme, theme, theme));
+        var roll = new PianoRollView();
+        var set = new ClipSet([new OpenClip(1, 0, 0, 4), new OpenClip(2, 0, 0, 4)], 1, 0);
+        roll.SetClips(set, [new(1, 0, activeNotes), new(2, 0, referenceNotes)],
+            track => new Avalonia.Media.SolidColorBrush(track == 1 ? activeColor : referenceColor));
+        roll.SetReference(1, true);
+        var host = new Window { Width = 900, Height = 540, Content = roll };
+        host.Show();
+        Pump();
+        var grid = Prop<Control>(roll, "_gridControl");
+        var lane = Prop<Control>(roll, "_vel");
+        double y = (double)Invoke(grid, "PitchToY", 60)! + 5;
+        Point GridPoint(double beat) => grid.TranslatePoint(new Point(roll.BeatToX(beat), y), host)!.Value;
+        Point VelocityPoint(double beat) => lane.TranslatePoint(new Point(roll.BeatToX(beat) + 3.5, lane.Bounds.Height / 2), host)!.Value;
+        SkiaSharp.SKBitmap Capture()
+        {
+            using var frame = host.CaptureRenderedFrame()!;
+            using var stream = new MemoryStream();
+            frame.Save(stream);
+            return SkiaSharp.SKBitmap.Decode(stream.ToArray());
+        }
+        SkiaSharp.SKColor Pixel(SkiaSharp.SKBitmap frame, Point p) => frame.GetPixel((int)p.X, (int)p.Y);
+        static bool Matches(SkiaSharp.SKColor pixel, Avalonia.Media.Color color, SkiaSharp.SKColor bg, double opacity)
+        {
+            bool Channel(byte actual, byte foreground, byte background)
+                => Math.Abs(actual - (foreground * opacity + background * (1 - opacity))) <= 4;
+            return Channel(pixel.Red, color.R, bg.Red) && Channel(pixel.Green, color.G, bg.Green)
+                && Channel(pixel.Blue, color.B, bg.Blue);
+        }
+
+        using (var frame = Capture())
+        {
+            var gridBg = Pixel(frame, GridPoint(3.65));
+            var laneBg = Pixel(frame, VelocityPoint(3.5));
+            Check(Matches(Pixel(frame, GridPoint(1.65)), referenceColor, gridBg, 0.25)
+                && Matches(Pixel(frame, VelocityPoint(1.5)), referenceColor, laneBg, 0.25),
+                $"{theme}: ghost notes and velocity stems blend at 25% in their track color");
+            Check(Matches(Pixel(frame, GridPoint(2.65)), activeColor, gridBg, 1)
+                && Matches(Pixel(frame, VelocityPoint(2.5)), activeColor, laneBg, 1),
+                $"{theme}: active notes and velocity stems are opaque over ghosts");
+        }
+        var ghostHit = new object?[] { new Point(roll.BeatToX(1.65), y), 0 };
+        var activeHit = new object?[] { new Point(roll.BeatToX(2.65), y), 0 };
+        Check((int)Invoke(grid, "HitTest", ghostHit)! == -1
+            && (int)Invoke(lane, "Nearest", new Point(roll.BeatToX(1.5) + 4, lane.Bounds.Height / 2))! == -1
+            && (int)Invoke(grid, "HitTest", activeHit)! >= 0,
+            $"{theme}: ghost notes and stems do not intercept editing");
+        roll.SetActiveClip(1);
+        Pump();
+        using (var frame = Capture())
+        {
+            var bg = Pixel(frame, GridPoint(3.65));
+            Check(Matches(Pixel(frame, GridPoint(0.65)), activeColor, bg, 0.25)
+                && Matches(Pixel(frame, GridPoint(1.65)), referenceColor, bg, 1)
+                && Matches(Pixel(frame, GridPoint(2.65)), referenceColor, bg, 1),
+                $"{theme}: switching active clips swaps opacity and stacking immediately");
+        }
+        host.Close();
+    }
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-viewport"))
 {
     var roll = new PianoRollView();

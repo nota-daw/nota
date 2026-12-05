@@ -691,6 +691,7 @@ public sealed partial class ArrangementView : UserControl
         _footerLanes.InvalidateVisual();
     }
     internal IReadOnlyList<TrackVM> Tracks => _tracks;
+    internal event Action? ClipContentChanged;
 
     /// <summary>When on, the grid scrolls to keep the playhead centred during playback
     /// ("Follow"); the transport-bar Follow toggle drives this. Setting it (either way)
@@ -1312,6 +1313,7 @@ public sealed partial class ArrangementView : UserControl
         ApplyFooterHeight();
         SyncScroll(_lanes.Bounds.Width);
         Redraw();
+        ClipContentChanged?.Invoke();
     }
 
     // A clip heads a run when nothing on the track ends where it begins. Engine clip order

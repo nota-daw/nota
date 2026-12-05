@@ -180,6 +180,8 @@ public partial class MainWindow
     private void FollowTrack(int trackId)
     {
         TrackArming.FollowSelection(Engine, trackId);   // arm-on-select (#332)
+        if (_editorRoll is not null && _clipEditor is { } editor && TopLevel.GetTopLevel(editor) is not null
+            && Timeline.SelectedMidiClips().Count > 1) return;
 
         // Switching to a different track abandons the previously edited clip. Reset the clip
         // editor to empty so a stale editor from the old track doesn't linger — most visible
@@ -550,9 +552,8 @@ public partial class MainWindow
         ShowDetail(DevicesPanelHeight, honorPersist: false, resizable: XlResizable);
     }
 
-    // Double-click on a MIDI clip: that clip — or, when it is one of two or more selected MIDI
-    // clips, all of them together with it active (specs/029-multi-clip-editing).
-    // In track mode (specs/059) it opens the clip's whole track instead.
+    // Double-click explicitly opens a clip for editing, including an already selected set.
+    // Track mode opens the clip's whole track.
     private void OpenClipEditor(int trackId, int clipIndex)
     {
         if (!FocusTrackClip(trackId, clipIndex))
@@ -660,10 +661,8 @@ public partial class MainWindow
     /// <summary>A Clip editor with several arrangement clips open.</summary>
     private bool MultiClipEditorOpen => _editorRoll is { Clips.IsMulti: true } && _clipEditor is not null && _editorTrackId > 0;
 
-    // The Clip editor follows the arrangement selection while it is on screen (specs/029
-    // FR-001a): two or more selected MIDI clips open together — the clicked clip active when
-    // it is one of them — and narrowing back to one clip returns to the single-clip editor.
-    // Selecting a lone clip on another track is already followed through OnTrackSelected.
+    // The Clip editor follows a single Arrangement target while multi-selection provides
+    // references. EditSelectedClips explicitly opens an editable set.
     private void FollowClipSelection() => FollowOnly(FollowClips);
 
     private void FollowClips()
@@ -680,6 +679,7 @@ public partial class MainWindow
             ? _clipEditor is not null && ReferenceEquals(_lastClipEditor, _clipEditor)
             : DetailPanel.IsVisible && DetailBody.Content is ClipEditorView;
         if (!shown) return;
+        if (_editorRoll is not null && Timeline.SelectedMidiClips().Count > 1) return;
         // Track mode follows the clicked clip: its track, with it active.
         if (ClipTrackMode)
         {
@@ -694,16 +694,7 @@ public partial class MainWindow
             return;
         }
         var midi = Timeline.SelectedMidiClips();
-        if (midi.Count >= 2)
-        {
-            var open = _editorRoll?.Clips.Clips.Select(c => (c.TrackId, c.ClipIndex)).OrderBy(x => x).ToList();
-            if (open is not null && open.SequenceEqual(midi.OrderBy(x => x))) return;   // already showing these
-            var primary = (Timeline.SelectedTrackId, Timeline.SelectedClipIndex);
-            var active = midi.Contains(primary) ? primary : midi[0];
-            BuildClipEditor(midi, active.Item1, active.Item2);
-            ShowClipPanel();
-        }
-        else if (midi.Count == 1 && MultiClipEditorOpen)
+        if (midi.Count == 1 && MultiClipEditorOpen)
         {
             BuildClipEditor(midi[0].TrackId, midi[0].ClipIndex);
             ShowClipPanel();
@@ -949,6 +940,7 @@ public partial class MainWindow
         _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_clip", _editorTrackId), set.ActiveClip.StartBeat, Engine,
                                          _editorTrackId, _editorClipIndex, set.ActiveClip.LengthBeats,
                                          on => SetClipTrackMode(on));
+        _clipEditor.ConfigureReferences(Timeline);
         // The active clip drives the detail chip, the playhead's live check and the envelopes.
         roll.ActiveClipChanged += () =>
         {
