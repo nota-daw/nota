@@ -22,6 +22,16 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Added
+- **Demo song** (#124). **Help → Open demo project** (also in the command palette) opens
+  "Night Drive", a short song made only with Nota's own instruments, factory presets and a
+  factory drum kit: drums, bass, keys, pad and lead across four sections (Intro, Verse,
+  Drop, Outro), with a Session scene for each, a Rhythm group, sends to the Reverb and Delay
+  returns and a fade-in on the pad's volume. On a first launch, while there are no recent
+  projects, the start window offers it next to **New project** and **Open project…**. It
+  opens as an untitled project with nothing to undo, so saving asks where and suggests its
+  name.
+
 ## [0.62.1] — 2026-12-04
 
 ### Added
