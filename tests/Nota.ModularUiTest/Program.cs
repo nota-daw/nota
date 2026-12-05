@@ -1012,6 +1012,33 @@ if (args.Contains("--piano-roll-ghost-opacity"))
                 && Matches(Pixel(frame, GridPoint(2.65)), referenceColor, bg, 1),
                 $"{theme}: switching active clips swaps opacity and stacking immediately");
         }
+        roll.SetGhostTrackVisible(2, false);
+        var selection = Prop<HashSet<int>>(roll, "_selection");
+        int hiddenIndex = roll.SourceNotes.ToList().FindIndex(note => note.StartBeat == 1.5);
+        selection.Add(hiddenIndex);
+        roll.SetActiveClip(0);
+        roll.DeleteSelection();
+        var expression = Prop<Control>(roll, "_expr");
+        var expressionTargets = (List<int>)Invoke(expression, "TargetsAt", 1.65, false)!;
+        Check(roll.SourceNotes.Count == 4 && selection.Count == 0 && expressionTargets.Count == 0,
+            $"{theme}: switching off a hidden track clears its selection and excludes it from expression edits");
+
+        var outsideTrack = new ArrangementView.TrackVM { Id = 3, ColorIndex = 1 };
+        var outsideClip = new ArrangementView.ClipVM
+        {
+            IsMidi = true, StartBeat = 4, LengthBeats = 4, Notes = [new NotaNote(60, 0.5, 0.5, 1)],
+        };
+        roll.ReferenceTimelineEnd = 8;
+        roll.SetReferenceClips([(outsideTrack, outsideClip)]);
+        roll.SetScrollBeats(4);
+        Pump();
+        using (var frame = Capture())
+        {
+            var color = ArrangementView.TrackBrush(outsideTrack.ColorIndex).Color;
+            Check(Matches(Pixel(frame, GridPoint(4.65)), color, Pixel(frame, GridPoint(5.65)), 0.25)
+                && Matches(Pixel(frame, VelocityPoint(4.5)), color, Pixel(frame, VelocityPoint(5.5)), 0.25),
+                $"{theme}: notes and velocity stems outside the open clips retain 25% opacity over the shading");
+        }
         host.Close();
     }
     return failures == 0 ? 0 : 1;

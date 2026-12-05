@@ -877,6 +877,7 @@ public sealed partial class PianoRollView : UserControl
         if (kept.Count == 0) return;
         for (int i = 0; i < _notes.Count; i++)
         {
+            if (IsLocked(i) || IsHiddenGhost(i)) continue;
             var c = _set.Clips[_owner[i]];
             var note = _notes[i];
             double start = _set.Origin + note.StartBeat;
@@ -901,6 +902,7 @@ public sealed partial class PianoRollView : UserControl
         if (slot == _set.Active && _set.IsEditable(slot)) return;
         SettlePlacement();
         if (!_set.SetActive(slot)) return;
+        _selection.RemoveWhere(IsHiddenGhost);
         _trackBrush = slot < _slotBrushes.Count ? _slotBrushes[slot] : _trackBrush;
         DropControllerCache();
         _ctlClip = (_set.ActiveClip.TrackId, _set.ActiveClip.ClipIndex);
@@ -2643,6 +2645,7 @@ public sealed partial class PianoRollView : UserControl
                         ctx.FillRectangle(HeldRowTint, new Rect(0, PitchToY(hp), w, RowH));
             double ppb = Ppb;
             _o.DrawGridLines(ctx, w, h);
+            _o.DrawOutsideClip(ctx, w, h);
             _o.DrawReferenceNotes(ctx, w);
             var notes = _o._notes;
             // Other clips' notes first, so the active clip's draw on top where they overlap.
@@ -2732,7 +2735,6 @@ public sealed partial class PianoRollView : UserControl
                     ctx.FillRectangle(p < 1 ? RecordPreview.AppearBrush(c, p)
                         : new SolidColorBrush(Color.FromArgb((byte)(255 * (0.45 + 0.55 * Math.Clamp(hn.Velocity, 0, 1))), c.R, c.G, c.B)), hr, (float)NotaRadius.FineValue);
                 }
-            _o.DrawOutsideClip(ctx, w, h);
             if (_drag == Mode.Marquee)
             {
                 var r = RectOf(_marqueeA, _marqueeB);
@@ -3761,6 +3763,7 @@ public sealed partial class PianoRollView : UserControl
             _o.EnsurePpb(w);
             ctx.FillRectangle(VelBg, new Rect(0, 0, w, h));
             _o.DrawGridLines(ctx, w, h);
+            _o.DrawOutsideClip(ctx, w, h);
             _o.DrawReferenceNotes(ctx, w, velocityLaneHeight: h);
             // A 2px stem per note with a 6×3 cap — the cap is the drag handle.
             var notes = _o._notes;
@@ -3790,7 +3793,6 @@ public sealed partial class PianoRollView : UserControl
                     DrawVelocityMarker(ctx, b, hov && !sel ? EdgeHighlight : b, x, n.Velocity, h);
                 }
             }
-            _o.DrawOutsideClip(ctx, w, h);
         }
 
         private static Color Brighten(Color c)
