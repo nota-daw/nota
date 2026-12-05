@@ -136,6 +136,12 @@ public static class ProjectMigrations
         new Migration(33, MigrateTempoPoints),
         // v34 -> v35 (specs/103): Session slots gain FollowBypass. Absent = follow active — no-op.
         new Migration(34, _ => { }),
+        // v35 -> v36 (specs/115): tracks gain MidiInputs (absent = the legacy single input still
+        // applies), instruments ExternalMidi, the project MidiOutputRoles — all optional, no-op.
+        new Migration(35, _ => { }),
+        // v36 -> v37 (#1110): optional MainOutput, MidiFromTracks and Master CV sources/links.
+        // Absence retains Group/Master audio, the scalar MIDI source and no Master CV; no tree rewrite.
+        new Migration(36, _ => { }),
     };
 
     private static void MigrateTempoPoints(JsonObject root)

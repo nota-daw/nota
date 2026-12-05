@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// IPluginHostBackend — SDK-agnostic plug-in runtime factory for a plug-in format (VST3, AU, VST2, LV2, CLAP).
+
+#pragma once
+
+#include "nota/dsp/PluginContracts.h"
+#include "nota/pluginhost/Export.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+namespace nota::pluginhost {
+
+class NOTA_PLUGINHOST_API IPluginHostBackend {
+  public:
+    virtual ~IPluginHostBackend();
+
+    [[nodiscard]] virtual dsp::PluginFormatDescriptor descriptor() const = 0;
+    [[nodiscard]] virtual bool supports(const dsp::PluginDescriptor& plugin) const = 0;
+    virtual bool preloadBinary(const dsp::PluginDescriptor& plugin, std::string& error) const = 0;
+    [[nodiscard]] virtual std::unique_ptr<IHostedPluginInstance> createInstance(
+        const dsp::PluginDescriptor& plugin, double sampleRate, int32_t maxBlockSize, std::string* error) const = 0;
+};
+
+} // namespace nota::pluginhost

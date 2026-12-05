@@ -19,6 +19,7 @@ namespace Nota.App;
 public partial class MainWindow
 {
     private IPluginCatalog? RecentCatalog => App.Services.GetService<IPluginCatalog>();
+    private PluginAvailability RecentPlugins => App.Services.GetRequiredService<PluginAvailability>();
 
     private void HookRecentInstruments()
     {
@@ -32,7 +33,8 @@ public partial class MainWindow
         RecentInstrument? entry = item.Kind switch
         {
             BrowserItemKind.BuiltinInstrument when item.BuiltinKind >= 0 => RecentInstrument.Builtin(item.BuiltinKind, item.Name),
-            BrowserItemKind.PluginInstrument when RecentCatalog?.Id(item.CatalogIndex) is { Length: > 0 } id => RecentInstrument.Plugin(id, item.Name),
+            BrowserItemKind.PluginInstrument when RecentCatalog?.Id(item.ResolvePluginIndex(RecentPlugins)) is { Length: > 0 } id
+                => RecentInstrument.Plugin(id, item.Name),
             _ => null,
         };
         if (entry is not null) RecentInstruments.RecordAndSave(_vm.Settings, entry);
@@ -53,9 +55,8 @@ public partial class MainWindow
     private IReadOnlyList<MenuItem> RecentInstrumentMenuItems(int anchorTrackId)
     {
         if (_vm is null) return [];
-        var catalog = RecentCatalog;
         var shown = RecentInstruments.Visible(_vm.Settings.Current.RecentInstruments,
-            e => !e.IsPlugin || (catalog?.IndexOfId(e.Id) ?? -1) >= 0);
+            e => !e.IsPlugin || RecentPlugins.EnabledIndex(e.Id) >= 0);
         return shown.Select(e => MenuKit.Item(e.Name, e.IsPlugin ? GlyphKind.Plug : GlyphKind.Device,
             () => AddRecentInstrument(e, anchorTrackId))).ToList();
     }
@@ -68,7 +69,7 @@ public partial class MainWindow
         {
             int index = RecentCatalog?.IndexOfId(e.Id) ?? -1;
             if (index < 0) { _vm.StatusText = Loc.F("main.recent.is_no_longer_installed", e.Name); return; }
-            item = new BrowserItem { Name = e.Name, Kind = BrowserItemKind.PluginInstrument, CatalogIndex = index };
+            item = new BrowserItem { Name = e.Name, Kind = BrowserItemKind.PluginInstrument, CatalogIndex = index, PluginId = e.Id };
         }
         else item = new BrowserItem { Name = e.Name, Kind = BrowserItemKind.BuiltinInstrument, BuiltinKind = e.BuiltinKindId };
 

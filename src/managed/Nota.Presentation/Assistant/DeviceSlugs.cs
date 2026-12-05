@@ -26,7 +26,7 @@ public static class DeviceSlugs
         "racks/drum-rack", "instruments/aurora", "instruments/volt", "instruments/bass",
         "instruments/pendulum", "instruments/operator", "instruments/grain", "instruments/flux",
         "instruments/rhythm", "instruments/monolith", "instruments/pentad", "instruments/consort",
-        "instruments/keys", "instruments/mosaic", "instruments/twin",
+        "instruments/keys", "instruments/mosaic", "instruments/twin", "instruments/external-midi",
     ];
     private static readonly string[] AudioEffects =
     [
@@ -36,7 +36,7 @@ public static class DeviceSlugs
         "audio-effects/crush", "audio-effects/dynamic-eq", "audio-effects/ceiling", "audio-effects/strata",
         "audio-effects/eq-3", "audio-effects/forge", "audio-effects/level", "audio-effects/shutter",
         "audio-effects/chamber", "audio-effects/prism", "audio-effects/lens", "audio-effects/flanger",
-        "audio-effects/phaser", "audio-effects/chorus", "audio-effects/vocoder",
+        "audio-effects/phaser", "audio-effects/chorus", "audio-effects/vocoder", "audio-effects/color",
     ];
     private static readonly string[] MidiEffects =
     [

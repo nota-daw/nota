@@ -128,7 +128,7 @@ internal static class Milestone0602Tests
         int src = e.AddInstrumentTrack();
         int chain = e.RackAddChain(drums, 6);
         int comp = e.RackAddChainDevice(drums, chain, 1);   // Compressor
-        int eq = e.RackAddChainDevice(drums, chain, 0);     // EQ: takes no key
+        int eq = e.RackAddChainDevice(drums, chain, 16);    // EQ-3: takes no key
         bool accepts = e.RackChainAcceptsSidechain(drums, -1, chain, comp);
         bool eqRefuses = !e.RackChainAcceptsSidechain(drums, -1, chain, eq);
         int set = e.RackChainSetSidechainKey(drums, -1, chain, comp, new NestedSidechain(src, false, 3f, 1f), SidechainKey.WholeTrack);

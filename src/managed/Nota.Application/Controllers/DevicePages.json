@@ -76,6 +76,9 @@
       {"name": "Main", "params": ["Filter Cutoff", "Filter Resonance", "Filter Env Amount", "Pitch Transpose", "Env Attack", "Env Decay", "Env Sustain", "Env Release"]},
       {"name": "Voice", "params": ["Pitch Detune", "Voice Glide", "Out Volume", "Out Pan", "Release Volume", "Release Length", "Voice Velocity", "Filter Keytrack"]}
     ],
+    "builtin:inst:external-midi": [
+      {"name": "External", "params": [null, null, null, null, null, null, null, null]}
+    ],
     "builtin:inst:twin": [
       {"name": "Main", "params": ["Lower · Morph", "Pad X", "Pad Y", "Pad Z", "Lower · Macros Macro1", "Lower · Macros Macro2", "Lower · Macros Macro3", "Lower · Macros Macro4"]},
       {"name": "Macros", "params": ["Lower · Macros Macro5", "Lower · Macros Macro6", "Lower · Macros Macro7", "Lower · Macros Macro8", "Lower · Out Volume", "Lower · Voice Glide", "Arp Gate", "Sequencer Rate"]},
@@ -175,6 +178,10 @@
     "builtin:fx:vocoder": [
       {"name": "Main", "params": ["Formant", "Q", "Attack", "Release", "Tilt", "Pitch", "Unvoiced", "Mix"]},
       {"name": "Bands", "params": ["Bands", "Low", "High", "Mod gain", "Gain"]}
+    ],
+    "builtin:fx:color": [
+      {"name": "Main", "params": ["Amount", "Resonance", "Decay", "Low", "High", "Output", "Mix"]},
+      {"name": "Spectral", "params": ["Pre", "Post", "Morph", "Gate threshold", "Mute low", "Mute high"]}
     ],
     "builtin:midi:arp": [
       {"name": "Main", "params": ["Rate", "Gate", "Octaves", "Swing", "Transpose", "FreeRate"]}

@@ -113,12 +113,29 @@ public sealed partial class NotaEngine
     /// that stay put, never each other; same-track clips keep their index. One undo step;
     /// <see cref="LastPlacedClips"/> reports each clip's new position in request order.</summary>
     public bool MoveClipBlock((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves)
+        => EditClipBlock(moves, ClipBlockEdit.Move);
+
+    public bool CopyClipBlockAt((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves)
+        => EditClipBlock(moves, ClipBlockEdit.Copy);
+
+    public bool LinkClipBlockAt((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves)
+        => EditClipBlock(moves, ClipBlockEdit.Link);
+
+    private enum ClipBlockEdit { Move, Copy, Link }
+
+    private bool EditClipBlock((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves, ClipBlockEdit edit)
     {
         ThrowIfDisposed();
         if (moves.Length == 0) return false;
         var t = new int[moves.Length]; var c = new int[moves.Length]; var d = new int[moves.Length]; var s = new double[moves.Length];
         for (int i = 0; i < moves.Length; i++) (t[i], c[i], d[i], s[i]) = moves[i];
-        return NativeMethods.ClipsBlockMove(_handle, t, c, d, s, moves.Length) == NativeMethods.NotaResult.Ok;
+        var result = edit switch
+        {
+            ClipBlockEdit.Copy => NativeMethods.ClipsBlockCopyAt(_handle, t, c, d, s, moves.Length),
+            ClipBlockEdit.Link => NativeMethods.ClipsBlockLinkAt(_handle, t, c, d, s, moves.Length),
+            _ => NativeMethods.ClipsBlockMove(_handle, t, c, d, s, moves.Length),
+        };
+        return result == NativeMethods.NotaResult.Ok;
     }
 
     /// <summary>Trims/resizes a clip to a new start + length in beats.</summary>
@@ -468,6 +485,49 @@ public sealed partial class NotaEngine
     public string GetClipName(int trackId, int clipIndex)
     { ThrowIfDisposed(); return ReadNativeString((b, c) => NativeMethods.ClipGetName(_handle, trackId, clipIndex, b, c)); }
 
+    public ulong GetClipSourceId(int trackId, int clipIndex)
+    { ThrowIfDisposed(); return NativeMethods.ClipSourceId(_handle, trackId, clipIndex); }
+
+    public (double Begin, double End, double Offset)? GetArrangementClipLoop(int trackId, int clipIndex)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipGetArrangementLoop(_handle, trackId, clipIndex, out double begin,
+            out double end, out double offset) != 0 ? (begin, end, offset) : null;
+    }
+
+    public bool SetArrangementClipLoop(int trackId, int clipIndex, double begin, double end, double offset, double duration, bool checkpoint)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipSetArrangementLoop(_handle, trackId, clipIndex, begin, end, offset, duration,
+            checkpoint ? 1 : 0) == NativeMethods.NotaResult.Ok;
+    }
+
+    public bool RestoreClipSourceId(int trackId, int clipIndex, ulong sourceId)
+    { ThrowIfDisposed(); return NativeMethods.ClipRestoreSourceId(_handle, trackId, clipIndex, sourceId) == NativeMethods.NotaResult.Ok; }
+
+    public (double Offset, double Duration, int Fades)? GetAudioLoopTiming(int trackId, int clipIndex)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipAudioLoopTiming(_handle, trackId, clipIndex, out double offset,
+            out double duration, out int fades) != 0 ? (offset, duration, fades) : null;
+    }
+
+    public bool RestoreAudioLoopTiming(int trackId, int clipIndex, double offset, double duration, int fades)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipRestoreAudioLoopTiming(_handle, trackId, clipIndex, offset, duration, fades)
+            == NativeMethods.NotaResult.Ok;
+    }
+
+    public int MakeClipLoopOccurrenceUnique(int trackId, int clipIndex, double beat)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipMakeLoopOccurrenceUnique(_handle, trackId, clipIndex, beat);
+    }
+
+    public bool MakeClipUnique(int trackId, int clipIndex)
+    { ThrowIfDisposed(); return NativeMethods.ClipMakeUnique(_handle, trackId, clipIndex) == NativeMethods.NotaResult.Ok; }
+
     /// <summary>Sets a track's user-facing name.</summary>
     public void SetTrackName(int trackId, string name)
     { ThrowIfDisposed(); NativeMethods.TrackSetName(_handle, trackId, name ?? ""); }
@@ -586,6 +646,43 @@ public sealed partial class NotaEngine
         return new TrackMidiInput(uid.Length == 0 ? null : uid, channel, uid.Length == 0 || source >= 0);
     }
 
+
+    public bool SetTrackMidiInputs(int trackId, MidiInputList inputs)
+    {
+        ThrowIfDisposed();
+        var routes = inputs.Routes ?? Array.Empty<MidiInputRoute>();
+        var uids = routes.Select(r => r.Uid).ToArray();
+        var names = routes.Select(r => r.Name ?? "").ToArray();
+        var masks = routes.Select(r => r.Channels).ToArray();
+        return NativeMethods.TrackSetMidiInputs(_handle, trackId, inputs.All ? 1 : 0, inputs.AllChannels, uids, names, masks, uids.Length)
+               == NativeMethods.NotaResult.Ok;
+    }
+
+    public MidiInputList GetTrackMidiInputs(int trackId)
+    {
+        ThrowIfDisposed();
+        int n = NativeMethods.TrackMidiInputCount(_handle, trackId);
+        if (n < 0) return n == -1
+            ? new MidiInputList(true, NativeMethods.TrackMidiInputAllChannels(_handle, trackId), Array.Empty<MidiInputRoute>())
+            : MidiInputList.Everything;
+        var routes = new List<MidiInputRoute>(n);
+        for (int i = 0; i < n; i++)
+        {
+            string Text(int field, out ushort mask)
+            {
+                int len = NativeMethods.TrackMidiInputAt(_handle, trackId, i, field, null, 0, out mask);
+                if (len <= 0) return "";
+                var buf = new byte[len + 1];
+                NativeMethods.TrackMidiInputAt(_handle, trackId, i, field, buf, buf.Length, out mask);
+                return System.Text.Encoding.UTF8.GetString(buf, 0, len);
+            }
+            string uid = Text(0, out ushort channels);
+            if (uid.Length == 0) continue;
+            routes.Add(new MidiInputRoute(uid, channels, Text(1, out _)));
+        }
+        return new MidiInputList(false, MidiInputRoute.AllChannels, routes);
+    }
+
     /// <summary>Tests: filters a track to hardware source index <paramref name="source"/> (-2 =
     /// All inputs) without a device to name it by uid.</summary>
     public bool SetTrackMidiInputSourceForTest(int trackId, int source, int channel)
@@ -668,6 +765,66 @@ public sealed partial class NotaEngine
     /// engine's) and the capture callback size in frames (0 = leave it).</summary>
     public void SetMonitorInputForTest(double sampleRate, int blockFrames)
     { ThrowIfDisposed(); NativeMethods.EngineSetMonitorInputTest(_handle, sampleRate, blockFrames); }
+
+    /// <inheritdoc/>
+    public ulong RoutingMidiOutputSerial(int trackId, ulong identity)
+    { ThrowIfDisposed(); return NativeMethods.RoutingMidiOutputSerial(_handle, trackId, identity); }
+
+    public ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot)
+    { ThrowIfDisposed(); return NativeMethods.RoutingObjectId(_handle, trackId, rackAddress, chain, kind, slot); }
+
+    public void RequestRoutingKeyActivity()
+    { ThrowIfDisposed(); NativeMethods.RequestRoutingKeyActivity(_handle); }
+
+    public void RoutingOutputActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi)
+    { ThrowIfDisposed(); NativeMethods.RoutingOutputActivity(_handle, trackId, rackAddress, chain, kind, slot, identity, out peak, out midi); }
+
+    public void RoutingKeyActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi)
+    { ThrowIfDisposed(); NativeMethods.RoutingKeyActivity(_handle, trackId, rackAddress, chain, kind, slot, identity, out peak, out midi); }
+
+    public int RoutingSidechainKind(int trackId, int rackAddress, int chain, int kind, int slot)
+    { ThrowIfDisposed(); return NativeMethods.RoutingSidechainKind(_handle, trackId, rackAddress, chain, kind, slot); }
+    public int SetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, RoutingSidechain settings)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.SetRoutingSidechain(_handle, trackId, rackAddress, chain, kind, slot,
+            settings.Source, settings.Part, settings.TapPre ? 1 : 0, settings.GainDb, settings.Mix);
+    }
+    public bool TryGetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, out RoutingSidechain settings)
+    {
+        ThrowIfDisposed();
+        bool ok = NativeMethods.RoutingSidechain(_handle, trackId, rackAddress, chain, kind, slot,
+            out int source, out int part, out int pre, out float gain, out float mix) != 0;
+        settings = new(source, part, pre != 0, gain, mix); return ok;
+    }
+
+    public MainOutputResult SetTrackMainOutput(int trackId, int destination)
+    { ThrowIfDisposed(); return NativeMethods.SetTrackMainOutput(_handle, trackId, destination); }
+    public int GetTrackMainOutput(int trackId)
+    { ThrowIfDisposed(); return NativeMethods.TrackMainOutput(_handle, trackId); }
+
+    public bool SetTrackSendConnections(int trackId, int[] returnTrackIds, float[] levels)
+    {
+        ThrowIfDisposed(); ArgumentNullException.ThrowIfNull(returnTrackIds); ArgumentNullException.ThrowIfNull(levels);
+        return returnTrackIds.Length == levels.Length
+            && NativeMethods.SetTrackSendConnections(_handle, trackId, returnTrackIds, levels, returnTrackIds.Length) == NativeMethods.NotaResult.Ok;
+    }
+    public bool SetTrackSendConnection(int trackId, int returnTrackId, float level)
+        => SetTrackSendConnections(trackId, [returnTrackId], [level]);
+
+    public bool SetTrackMidiSources(int trackId, int[] sourceTrackIds)
+    {
+        ThrowIfDisposed(); ArgumentNullException.ThrowIfNull(sourceTrackIds);
+        return NativeMethods.SetTrackMidiSources(_handle, trackId, sourceTrackIds, sourceTrackIds.Length) == NativeMethods.NotaResult.Ok;
+    }
+    public int[] GetTrackMidiSources(int trackId)
+    {
+        ThrowIfDisposed();
+        int count = NativeMethods.TrackMidiSourceCount(_handle, trackId);
+        var ids = new int[count];
+        for (int i = 0; i < count; i++) ids[i] = NativeMethods.TrackMidiSourceAt(_handle, trackId, i);
+        return ids;
+    }
 
     /// <summary>Sets an instrument track's MIDI input source (receive that track's MIDI; -1 = off).</summary>
     public void SetTrackMidiSource(int trackId, int sourceTrackId)
@@ -777,54 +934,58 @@ public sealed partial class NotaEngine
     }
 
     /// <summary>Fetches waveform peaks (min,max pairs) for a clip. Returns the number of buckets written.</summary>
-    public int GetClipPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null)
+    public int GetClipPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     {
         ThrowIfDisposed();
-        return outRms is null
+        return outRms is null && !useOverview
             ? NativeMethods.ClipGetPeaks(_handle, trackId, clipIndex, outMinMax, maxPoints)
-            : Levels(NativeMethods.ClipLevelsPlayed, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms);
+            : Levels(NativeMethods.ClipLevelsPlayed, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms, useOverview);
     }
 
     /// <summary>Fetches peaks over the whole sample (ignores the clip's trimmed region) for the clip editor.</summary>
-    public int GetClipSourcePeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null)
+    public int GetClipSourcePeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     {
         ThrowIfDisposed();
-        return outRms is null
+        return outRms is null && !useOverview
             ? NativeMethods.ClipGetSourcePeaks(_handle, trackId, clipIndex, outMinMax, maxPoints)
-            : Levels(NativeMethods.ClipLevelsSource, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms);
+            : Levels(NativeMethods.ClipLevelsSource, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms, useOverview);
     }
 
     /// <summary>Fetches peaks over the full warped material (ignores the trim window) for the clip editor.</summary>
-    public int GetClipWarpFullPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null)
+    public int GetClipWarpFullPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     {
         ThrowIfDisposed();
-        return outRms is null
+        return outRms is null && !useOverview
             ? NativeMethods.ClipGetWarpFullPeaks(_handle, trackId, clipIndex, outMinMax, maxPoints)
-            : Levels(NativeMethods.ClipLevelsWarpFull, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms);
+            : Levels(NativeMethods.ClipLevelsWarpFull, trackId, clipIndex, 0, 0, outMinMax, maxPoints, outRms, useOverview);
     }
 
     /// <summary>Peaks over warped beats [beat0, beat1] of the full material (zoomed clip editor).</summary>
-    public int GetClipWarpPeaksRange(int trackId, int clipIndex, double beat0, double beat1, float[] outMinMax, int maxPoints, float[]? outRms = null)
+    public int GetClipWarpPeaksRange(int trackId, int clipIndex, double beat0, double beat1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     {
         ThrowIfDisposed();
-        return outRms is null
+        return outRms is null && !useOverview
             ? NativeMethods.ClipGetWarpPeaksRange(_handle, trackId, clipIndex, beat0, beat1, outMinMax, maxPoints)
-            : Levels(NativeMethods.ClipLevelsWarpRange, trackId, clipIndex, beat0, beat1, outMinMax, maxPoints, outRms);
+            : Levels(NativeMethods.ClipLevelsWarpRange, trackId, clipIndex, beat0, beat1, outMinMax, maxPoints, outRms, useOverview);
     }
 
     /// <summary>Peaks over source frames [frame0, frame1) of the whole sample (zoomed clip editor).</summary>
-    public int GetClipSourcePeaksRange(int trackId, int clipIndex, double frame0, double frame1, float[] outMinMax, int maxPoints, float[]? outRms = null)
+    public int GetClipSourcePeaksRange(int trackId, int clipIndex, double frame0, double frame1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     {
         ThrowIfDisposed();
-        return outRms is null
+        return outRms is null && !useOverview
             ? NativeMethods.ClipGetSourcePeaksRange(_handle, trackId, clipIndex, frame0, frame1, outMinMax, maxPoints)
-            : Levels(NativeMethods.ClipLevelsSourceRange, trackId, clipIndex, frame0, frame1, outMinMax, maxPoints, outRms);
+            : Levels(NativeMethods.ClipLevelsSourceRange, trackId, clipIndex, frame0, frame1, outMinMax, maxPoints, outRms, useOverview);
     }
 
     // Both buffers must hold maxPoints buckets; the native side writes past neither.
-    private int Levels(int view, int trackId, int clipIndex, double a, double b, float[] outMinMax, int maxPoints, float[] outRms)
-        => NativeMethods.ClipGetLevels(_handle, trackId, clipIndex, view, a, b, outMinMax, outRms,
-                                       System.Math.Min(maxPoints, System.Math.Min(outMinMax.Length / 2, outRms.Length)));
+    private int Levels(int view, int trackId, int clipIndex, double a, double b, float[] outMinMax, int maxPoints, float[]? outRms, bool useOverview)
+    {
+        int capacity = Math.Min(maxPoints, outMinMax.Length / 2);
+        if (outRms is not null) capacity = Math.Min(capacity, outRms.Length);
+        if (useOverview) view |= NativeMethods.ClipLevelsOverview;
+        return NativeMethods.ClipGetLevels(_handle, trackId, clipIndex, view, a, b, outMinMax, outRms, capacity);
+    }
 
     // --- Instrument tracks, MIDI clips & notes -----------------------------
 
@@ -922,26 +1083,29 @@ public sealed partial class NotaEngine
     // Source names of loaded samples (the native buffer keeps only the audio).
     private readonly Dictionary<long, string> _sampleNames = new();
 
-    private void RememberSampleName(long sampleId, string path)
+    private void RememberSampleName(long sampleId, string path, bool keepBundleCopy = false)
     {
         if (sampleId == 0) return;
         lock (_sampleNames) _sampleNames[sampleId] = System.IO.Path.GetFileNameWithoutExtension(path);
-        RememberSampleSource(sampleId, path);
+        RememberSampleSource(sampleId, path, keepBundleCopy);
     }
 
     // Where each loaded sample came from on disk (spec 092, #581): Locate finds the file a
-    // clip was made from, and the project keeps the path across a reload. A project's own
-    // copy (…/X.nota/samples/…) isn't a source: loading a project restores the real one.
+    // clip was made from, and the project keeps the path across a reload. Grain also needs
+    // a usable reference to the bundle copy when a preset is saved after reopening a project.
     private readonly Dictionary<long, string> _sampleSources = new();
 
-    private void RememberSampleSource(long sampleId, string path)
+    private void RememberSampleSource(long sampleId, string path, bool keepBundleCopy = false)
     {
-        if (sampleId == 0 || string.IsNullOrEmpty(path) || IsBundleCopy(path)) return;
+        if (sampleId == 0 || string.IsNullOrEmpty(path)) return;
         string full;
         try { full = System.IO.Path.GetFullPath(path); } catch { return; }
-        // Freezes, stems and other renders are written to the temp folder and loaded from
-        // there: a scratch file, not a source anyone should be led back to.
-        if (Nota.Application.Browser.SampleFolderRules.IsSameOrInside(full, System.IO.Path.GetTempPath())) return;
+        if (IsBundleCopy(full))
+        {
+            if (!keepBundleCopy) return;
+        }
+        else if (Nota.Application.Browser.SampleFolderRules.IsSameOrInside(full, System.IO.Path.GetTempPath()))
+            return;   // Scratch files from freezes, stems and other renders are transient.
         lock (_sampleSources) _sampleSources[sampleId] = full;
     }
 
@@ -1043,6 +1207,32 @@ public sealed partial class NotaEngine
     // --- Audio persistence (M7-6b) -----------------------------------------
 
     /// <summary>Full geometry of an audio clip. False if the clip at that index isn't audio.</summary>
+    public bool HasRetainedAudioTiming(int trackId, int clipIndex)
+    { ThrowIfDisposed(); return NativeMethods.GetRetainedAudioTiming(_handle, trackId, clipIndex, out _, null, 0) >= 0; }
+
+    public int GetRetainedWarpPeaks(int trackId, int clipIndex, double from, double to, float[] peaks, int count, float[] rms)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.RetainedWarpPeaks(_handle, trackId, clipIndex, from, to, peaks,
+            Math.Min(count, Math.Min(peaks.Length / 2, rms.Length)), rms);
+    }
+
+    public bool TryGetRetainedAudioTiming(int trackId, int clipIndex, out RetainedAudioTiming timing, out AutomationPoint[] points)
+    {
+        ThrowIfDisposed();
+        int count = NativeMethods.GetRetainedAudioTiming(_handle, trackId, clipIndex, out timing, null, 0);
+        points = count > 0 ? new AutomationPoint[count] : Array.Empty<AutomationPoint>();
+        return count >= 0 && (count == 0 ||
+            NativeMethods.GetRetainedAudioTiming(_handle, trackId, clipIndex, out timing, points, count) == count);
+    }
+
+    public bool RestoreRetainedAudioTiming(int trackId, int clipIndex, RetainedAudioTiming timing, AutomationPoint[] points)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.RestoreRetainedAudioTiming(_handle, trackId, clipIndex, in timing, points, points.Length)
+            == NativeMethods.NotaResult.Ok;
+    }
+
     public bool TryGetAudioClipInfo(int trackId, int clipIndex, out NotaAudioClipInfo info)
     { ThrowIfDisposed(); return NativeMethods.GetAudioClipInfo(_handle, trackId, clipIndex, out info) != 0; }
 
@@ -1306,7 +1496,12 @@ public sealed partial class NotaEngine
     { ThrowIfDisposed(); return NativeMethods.InstrumentSetStateUndoable(_handle, trackId, data, data.Length) != 0; }
 
     public bool SetTrackGrainSample(int trackId, string path, int rootNote = 60)
-    { ThrowIfDisposed(); return NativeMethods.SetTrackGrainSample(_handle, trackId, path, rootNote) != 0; }
+    {
+        ThrowIfDisposed();
+        bool ok = NativeMethods.SetTrackGrainSample(_handle, trackId, path, rootNote) != 0;
+        if (ok && TryGetGrainInfo(trackId, out var info)) RememberSampleName(info.SampleId, path, keepBundleCopy: true);
+        return ok;
+    }
 
     public bool SetTrackGrainRoot(int trackId, int rootNote)
     { ThrowIfDisposed(); return NativeMethods.SetTrackGrainRoot(_handle, trackId, rootNote) != 0; }
@@ -1413,4 +1608,75 @@ public sealed partial class NotaEngine
 
     public int InstrumentOutput(int trackId, float[] outv)
     { ThrowIfDisposed(); return NativeMethods.TrackInstrumentOutput(_handle, trackId, outv, outv.Length); }
+
+    // ---- External MIDI (specs/115) -------------------------------------------------------------
+
+    /// <summary>Adds an instrument track with External MIDI (no destination yet). Returns its id.</summary>
+    public int AddExternalMidiTrack()
+    {
+        ThrowIfDisposed();
+        var id = NativeMethods.AddExternalMidiTrack(_handle);
+        if (id <= 0) throw new NotaEngineException("Failed to add External MIDI track.");
+        return id;
+    }
+
+    public bool SetExternalMidi(int trackId, string outputUid, int channel, string outputName = "", string roleId = "")
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ExternalMidiSet(_handle, trackId, outputUid ?? "", outputName ?? "", roleId ?? "", channel)
+               == NativeMethods.NotaResult.Ok;
+    }
+
+    public ExternalMidiDestination? GetExternalMidi(int trackId)
+    {
+        ThrowIfDisposed();
+        int channel = NativeMethods.ExternalMidiChannel(_handle, trackId);
+        if (channel < 0) return null;
+        string Text(int field)
+        {
+            int n = NativeMethods.ExternalMidiText(_handle, trackId, field, null, 0);
+            if (n <= 0) return "";
+            var buf = new byte[n + 1];
+            NativeMethods.ExternalMidiText(_handle, trackId, field, buf, buf.Length);
+            return System.Text.Encoding.UTF8.GetString(buf, 0, n);
+        }
+        return new ExternalMidiDestination(Text(0), channel, Text(1), Text(2));
+    }
+
+    public int ExternalMidiStatus(int trackId)
+    { ThrowIfDisposed(); return NativeMethods.ExternalMidiStatus(_handle, trackId); }
+
+    public uint ExternalMidiDropped(int trackId)
+    { ThrowIfDisposed(); return NativeMethods.ExternalMidiDropped(_handle, trackId); }
+
+    public IReadOnlyList<MidiOutputRole> MidiRoles()
+    {
+        ThrowIfDisposed();
+        int n = NativeMethods.MidiRoleCount(_handle);
+        var list = new List<MidiOutputRole>(n);
+        for (int i = 0; i < n; i++)
+        {
+            string Text(int field)
+            {
+                int len = NativeMethods.MidiRoleText(_handle, i, field, null, 0);
+                if (len <= 0) return "";
+                var buf = new byte[len + 1];
+                NativeMethods.MidiRoleText(_handle, i, field, buf, buf.Length);
+                return System.Text.Encoding.UTF8.GetString(buf, 0, len);
+            }
+            list.Add(new MidiOutputRole(Text(0), Text(1), Text(2), Text(3)));
+        }
+        return list;
+    }
+
+    public bool SetMidiRoles(IReadOnlyList<MidiOutputRole> roles)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.MidiRolesSet(_handle, roles.Select(r => r.Id).ToArray(), roles.Select(r => r.Name).ToArray(),
+                   roles.Select(r => r.OutputUid ?? "").ToArray(), roles.Select(r => r.OutputName ?? "").ToArray(), roles.Count)
+               == NativeMethods.NotaResult.Ok;
+    }
+
+    public bool RebindMidiRole(string roleId, string outputUid, string outputName)
+    { ThrowIfDisposed(); return NativeMethods.MidiRoleRebind(_handle, roleId, outputUid ?? "", outputName ?? "") == NativeMethods.NotaResult.Ok; }
 }

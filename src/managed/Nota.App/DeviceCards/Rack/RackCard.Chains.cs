@@ -300,6 +300,12 @@ internal sealed partial class RackCardView
     private bool RcAccepts(BrowserItem it, out string why)
     {
         why = "";
+        if (it.Kind is BrowserItemKind.PluginInstrument or BrowserItemKind.PluginEffect
+            && it.ResolvePluginIndex(RackPlugins) < 0)
+        {
+            why = Loc.F("common.couldnt_load", it.Name);
+            return false;
+        }
         if (it.Kind == BrowserItemKind.Preset)
         {
             var pr = RcResolvePreset(it);
@@ -320,6 +326,8 @@ internal sealed partial class RackCardView
         {
             // A Drum Rack may sit in an Instrument Rack chain; an Instrument Rack can't (specs/041).
             if (_rp.TakesInstrument && it.Kind == BrowserItemKind.BuiltinInstrument && it.BuiltinKind == 3) { why = Loc.T("device.rack.chains.an_instrument_rack_cant_go"); return false; }
+            // External MIDI plays a whole track out to a port, never a chain inside a rack (specs/115).
+            if (it.Kind == BrowserItemKind.BuiltinInstrument && it.BuiltinKind == Nota.Application.ExternalMidiDestination.Kind) { why = Loc.T("device.rack.external_midi_cant_go"); return false; }
             if (_rp.TakesInstrument) return true;
             why = _rp.Kind == RackKind.MidiEffect ? Loc.T("device.rack.a_midi_effect_rack_takes") : Loc.T("device.rack.an_audio_effect_rack_takes");
             return false;
@@ -415,7 +423,11 @@ internal sealed partial class RackCardView
             c = a.AddChain(it.BuiltinKind);
             if (c >= 0 && a.ChainInstrumentKind(c) != it.BuiltinKind) { a.RemoveChain(c); c = -1; _ctx.Status(Loc.F("device.rack.chains.cant_go_in_a_rack", it.Name)); }
         }
-        else if (it.Kind == BrowserItemKind.PluginInstrument) c = a.AddPluginInstrumentChain(it.CatalogIndex);
+        else if (it.Kind == BrowserItemKind.PluginInstrument)
+        {
+            int index = it.ResolvePluginIndex(RackPlugins);
+            if (index >= 0) c = a.AddPluginInstrumentChain(index);
+        }
         else
         {
             E.BeginUndoGroup(); // the new chain and what lands on it are one step
@@ -651,7 +663,9 @@ internal sealed partial class RackCardView
             ? Enumerable.Range(0, P.Count)
             : RackKeyParams.Resolve(family, kind, P.Count, P.Name);
         var rows = new StackPanel { Spacing = 2 };
-        foreach (int p in shown) rows.Children.Add(RcParamRow(c, target, P, p));
+        foreach (int p in shown)
+            if (slot != RcSlot.Effect || DeviceView.IsSoundParam(E, kind, p))
+                rows.Children.Add(RcParamRow(c, target, P, p));
         Control body = _rs.Mapping
             ? new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
             : rows;

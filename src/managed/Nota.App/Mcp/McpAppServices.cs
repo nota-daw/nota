@@ -89,7 +89,7 @@ public sealed class ProjectVersionsBridge : IProjectVersionsAccess
 /// <summary>Starts/stops the loopback MCP HTTP server to match the current settings.</summary>
 public sealed class McpService(
     IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, ISettingsService settings, ILogSink log,
-    IPluginCatalog pluginCatalog, IFactoryPresets factoryPresets, IPresetStore presetStore, IPresetLibrary presetLibrary,
+    IPluginCatalog pluginCatalog, PluginAvailability pluginAvailability, IFactoryPresets factoryPresets, IPresetStore presetStore, IPresetLibrary presetLibrary,
     IAudioExporter exporter, IMidiDeviceService midiDevices, MidiLearnService midiLearn, IDrumKits drumKits,
     ProjectVersionsBridge projectVersions, IProjectHistory projectHistory, IModelStore models, IClipAi clipAi,
     ISampleIndex sampleIndex, Nota.Presentation.TransportViewModel transport, IMosaicPacks mosaicPacks,
@@ -105,6 +105,7 @@ public sealed class McpService(
     {
         s.AddSingleton(settings);
         s.AddSingleton(pluginCatalog);
+        s.AddSingleton(pluginAvailability);
         s.AddSingleton(factoryPresets);
         s.AddSingleton(drumKits);
         s.AddSingleton(presetStore);
@@ -179,6 +180,19 @@ public sealed class ControllerAccess(Nota.App.Controllers.ControllerService svc,
     public IReadOnlyList<string> ProfileWarnings() => svc.ProfileWarnings;
     public void ReloadProfiles() => svc.ReloadProfiles();
     public void Rescan() => svc.RescanNow();
+
+    public bool StepDevice(int direction) => svc.StepDevice?.Invoke(Math.Sign(direction)) == true;
+
+    public SessionSelectionInfo SessionSelection()
+    {
+        var (kind, track, scene) = svc.SessionSelection?.Invoke() ?? ("none", 0, 0);
+        return kind switch
+        {
+            "slot" => new SessionSelectionInfo(kind, track, scene),
+            "scene" => new SessionSelectionInfo(kind, null, scene),
+            _ => new SessionSelectionInfo("none", null, null),
+        };
+    }
 
     public ControllerFocusInfo? Focus(string? portUid)
     {

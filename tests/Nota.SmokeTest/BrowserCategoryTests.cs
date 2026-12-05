@@ -52,7 +52,7 @@ internal static class BrowserCategoryTests
 
         // Picks are per tab, and a pick keeps "Group by source"'s header.
         vm.SetCategoryFilter(1, "Reverb & delay");
-        yield return (vm.CategoryFilter(1) == "Reverb & delay" && vm.CategoryFilter(0) == "" && Devices(vm.Instruments).Count == 17,
+        yield return (vm.CategoryFilter(1) == "Reverb & delay" && vm.CategoryFilter(0) == "" && Devices(vm.Instruments).Count == 18,
             "a pick narrows only its own tab");
         yield return (vm.Effects.Select(r => r.Name).SequenceEqual(new[] { "BUILT-IN", "Nota Chamber", "Nota Delay", "Nota Reverb" }),
             $"Reverb & delay lists Chamber, Delay, Reverb ({string.Join(", ", vm.Effects.Select(r => r.Name))})");
@@ -114,7 +114,7 @@ internal static class BrowserCategoryTests
         pvm.SetCategoryFilter(1, DeviceCategories.Other);
         plugins.Set("Ambience | VST3 | fx | Smart | Fx/Reverb", "Ana | VST3 | inst | Sonic | Instrument/Synth");
         pvm.Rebuild();
-        yield return (pvm.CategoryFilter(1) == "" && !pvm.CategoriesOn(1).Contains(DeviceCategories.Other) && Devices(pvm.Effects).Count == 28
+        yield return (pvm.CategoryFilter(1) == "" && !pvm.CategoriesOn(1).Contains(DeviceCategories.Other) && Devices(pvm.Effects).Count == BuiltinDeviceCatalog.All.Count(d => d.Type == BuiltinDeviceType.AudioEffect) + 1
                       && pvm.CategoryFilter(0) == "Synths",
             "a rescan that empties the picked category clears the pick; other picks stay");
 

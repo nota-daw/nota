@@ -58,8 +58,9 @@ public partial class MainWindow
     private void OnToggleDetailWindow(object? sender, RoutedEventArgs e)
     {
         if (_detailWindow is not null) { _detailWindow.Close(); return; }   // → DockDetail
+        if (_vm is null) return;
 
-        var win = new DetailWindow(this);
+        var win = new DetailWindow(this, _vm.Settings);
         win.DockRequested += DockDetail;
         win.EnableMidiLearn(_learn);   // so the popped-out chain/clip editor can be mapped
         _controllerMenu?.Attach(win);  // …and rebound from a control's menu (specs/051 Story 7)
@@ -110,6 +111,7 @@ public partial class MainWindow
     private void CloseFloatingDetail()
     {
         _shuttingDown = true;
+        _modularWindow?.Close();
         _detailWindow?.Close();
     }
 }

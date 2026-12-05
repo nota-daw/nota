@@ -166,7 +166,8 @@ public sealed partial class PianoRollView
         private Drag _drag;
         private List<AutomationPoint>? _work;             // the curve while a gesture reshapes it
         private List<AutomationPoint> _orig = new();      // ... and what it started from
-        private readonly List<(double Beat, float Value)> _stroke = new();
+        private readonly ControllerStroke.Gesture _stroke = new();
+        private (double Beat, float Value)? _straightEnd;
         private bool _straight, _free;
         private int _pt = -1, _hoverPt = -1;
         private Block _grab;
@@ -195,7 +196,7 @@ public sealed partial class PianoRollView
         // or block no longer matches that curve. A different clip drops the gesture entirely.
         internal void OnClipReloaded(bool sameClip)
         {
-            if (sameClip && _drag == Drag.Draw && _stroke.Count > 0)
+            if (sameClip && _drag == Drag.Draw && !_stroke.IsEmpty)
             {
                 _orig = _o.ControllerPoints(Ctl).ToList();
                 ApplyStroke(StrokeSamples());
@@ -356,7 +357,7 @@ public sealed partial class PianoRollView
         }
 
         private List<(double Beat, float Value)> StrokeSamples()
-            => _straight && _stroke.Count >= 2 ? new() { _stroke[0], _stroke[^1] } : new(_stroke);
+            => _straight && _straightEnd is { } end ? new() { _stroke.Current, end } : _stroke.Samples();
 
         // Ramer–Douglas–Peucker over the drawn stroke only: recorded data around it is left as is.
         private static List<(double Beat, float Value)> Thin(List<(double Beat, float Value)> p, float tol)
@@ -485,6 +486,8 @@ public sealed partial class PianoRollView
         {
             var pt = e.GetCurrentPoint(this);
             var p = e.GetPosition(this);
+            double local = LocalAt(p.X);
+            if (local < -Eps || local > ClipLen + Eps) return;
             if (pt.Properties.IsRightButtonPressed)
             {
                 if (Editable && Cur.Count > 0) ShowClearMenu();
@@ -494,7 +497,7 @@ public sealed partial class PianoRollView
             if (!pt.Properties.IsLeftButtonPressed || !Editable) return;
             Focus();
             _free = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-            double local = Math.Clamp(LocalAt(p.X), 0, ClipLen);
+            local = Math.Clamp(local, 0, ClipLen);
             _orig = Cur.ToList();
 
             if (IsSwitch)
@@ -533,6 +536,7 @@ public sealed partial class PianoRollView
                     return;
                 }
                 _stroke.Clear();
+                _straightEnd = null;
                 if (hit >= 0) { _drag = Drag.Point; _pt = hit; _work = _orig.ToList(); }
                 else
                 {
@@ -564,9 +568,11 @@ public sealed partial class PianoRollView
                 }
                 case Drag.Draw:
                 {
-                    var s = (local, YToValue(p.Y));
-                    if (_straight) { if (_stroke.Count > 1) _stroke[1] = s; else _stroke.Add(s); }
-                    else if (Math.Abs(XOf(_stroke[^1].Beat) - p.X) >= 1) _stroke.Add(s);
+                    var s = (Beat: local, Value: YToValue(p.Y));
+                    if (_straight) _straightEnd = s;
+                    else if (Math.Abs(XOf(_stroke.Current.Beat) - XOf(local)) >= 1
+                        || (local == _stroke.Current.Beat && s.Value != _stroke.Current.Value))
+                        _stroke.Add(s);
                     ApplyStroke(StrokeSamples());
                     break;
                 }
@@ -645,7 +651,7 @@ public sealed partial class PianoRollView
             e.Pointer.Capture(null);
             if (was == Drag.Draw)
             {
-                var samples = StrokeSamples().OrderBy(s => s.Beat).ToList();
+                var samples = StrokeSamples();
                 // The curve may have gained points while the button was down (a recording
                 // reload). Read it again and paint the stroke onto that, not onto the copy
                 // from pointer-down.

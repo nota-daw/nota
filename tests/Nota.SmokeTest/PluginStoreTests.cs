@@ -113,6 +113,11 @@ internal static class PluginStoreTests
 
         var root = Path.Combine(tmp, "store");
         var store = new PluginStore(root, index, [plat]);
+        yield return (store.PluginsRootDir == root
+                      && store.PluginsDirFor("VST3") == Path.Combine(root, "VST3")
+                      && store.PluginsDirFor("VST2") == Path.Combine(root, "VST2")
+                      && store.PluginsDirFor("../bad") is null,
+            "plugin store resolves per-format user plug-in folders cleanly (plugins/VST3, plugins/VST2)");
         var plugins = store.FetchAsync().GetAwaiter().GetResult();
         yield return (plugins.Count == 5 && plugins.All(p => p.Asset is not null), "a local index lists its plugins");
         StorePlugin P(string id) => store.FetchAsync().GetAwaiter().GetResult().Single(p => p.Id == id);

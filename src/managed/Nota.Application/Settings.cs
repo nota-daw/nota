@@ -52,6 +52,11 @@ public sealed class Settings
     /// <summary>Whether Session view shows its inspector column (toolbar toggle). On by default;
     /// folding it gives the clip grid its width back on small windows.</summary>
     public bool SessionInspectorOpen { get; set; } = true;
+    /// <summary>Which way the Session grid runs (specs/108, Settings → Editing → Session, or the
+    /// Session toolbar): "down" — a scene per row, a track per column (the default) — or
+    /// "across" — a scene per column, a track per row. Anything else reads as "down". An app
+    /// setting on this computer, never in the project; Nota Remote / Nota NX can follow it.</summary>
+    public string SessionGrid { get; set; } = "down";
     /// <summary>Browser sample library folder ("" = default ~/Music/Nota Samples). M7-4.
     /// Since spec 092 a mirror of the default <see cref="SampleFolders"/> entry, rewritten on
     /// every save: older versions and Nota Mosaic's <c>samples:</c> refs read it.</summary>
@@ -92,6 +97,11 @@ public sealed class Settings
     /// window, true = its own window. Toggled from the panel / window and View → Mixer in its
     /// own window.</summary>
     public bool MixerFloating { get; set; }
+    /// <summary>Last normal Modular window bounds; x/y are screen pixels, dimensions design units.</summary>
+    public double ModularWindowWidth { get; set; } = 1200;
+    public double ModularWindowHeight { get; set; } = 800;
+    public int? ModularWindowX { get; set; }
+    public int? ModularWindowY { get; set; }
     /// <summary>The Mixer was shown when the user last showed or hid it; restored on launch
     /// (specs/054). Quitting the app does not count as hiding it.</summary>
     public bool MixerShown { get; set; }
@@ -107,6 +117,8 @@ public sealed class Settings
     /// <summary>The Mixer's strip layout (specs/070): false = regular strips, true = compact
     /// 72 px strips. Shared by the docked panel and the pop-out window.</summary>
     public bool MixerCompact { get; set; }
+    /// <summary>The Mixer's MIDI routes panel is open (specs/115).</summary>
+    public bool MixerMidiRoutes { get; set; }
     /// <summary>Record a project version on every save (the History tab). On by default.</summary>
     public bool KeepVersionHistory { get; set; } = true;
     /// <summary>Bars of metronome count-in before Play / Record from stop (0 = off). Set from
@@ -152,6 +164,7 @@ public sealed class Settings
     /// <summary>The arrangement's grid: Auto · Medium, snap on by default.</summary>
     public Nota.Application.Editing.GridSetting ArrangementGrid { get; set; } = Nota.Application.Editing.GridSetting.DefaultArrangement;
     /// <summary>The piano roll's grid, independent of the arrangement's.</summary>
+    public bool AutoExpandMidiClip { get; set; }
     public Nota.Application.Editing.GridSetting PianoRollGrid { get; set; } = Nota.Application.Editing.GridSetting.DefaultPianoRoll;
     /// <summary>The piano roll's Quantize (and clip tools') step — its own value, so the
     /// result never depends on the zoom. 1/16 by default.</summary>
@@ -173,6 +186,8 @@ public sealed class Settings
     /// <summary>Adding a plug-in by hand (browser, drag & drop, palette) opens its editor window
     /// right away (#250). On by default; Preferences → Plug-ins.</summary>
     public bool OpenPluginWindowOnInsert { get; set; } = true;
+    public HashSet<string> DisabledPluginIds { get; set; } = [];
+    public List<string> PluginFormatPriority { get; set; } = [];
 
     // --- browser view options (the ⋮ button next to the browser search) ------
     /// <summary>Show each row's type as a quiet tag on the right edge of the browser list.</summary>
@@ -215,6 +230,11 @@ public sealed class Settings
     public int ArrangementClipLabels { get; set; } = 1;
     /// <summary>Show the song-structure (sections) lane over the ruler.</summary>
     public bool ArrangementShowSections { get; set; } = true;
+    /// <summary>Show the time signature track over the ruler. Off by default: meter changes
+    /// still apply while it is hidden (View ▸ Toggle time signature track shows it).</summary>
+    public bool ArrangementShowMeterTrack { get; set; }
+    public ClickSounds MetronomeSounds { get; set; } = new();
+    public Dictionary<string, ClickPatternPreset> MetronomePatterns { get; set; } = new();
     /// <summary>The arrangement's track-header column sits on the right of the lanes (#72);
     /// off = on the left. View ▸ Track headers on the right, or Settings → Appearance.</summary>
     public bool ArrangementHeadersRight { get; set; }
@@ -245,9 +265,25 @@ public sealed class Settings
     /// "fr". Read at start-up, so a change applies after a restart. An empty, unknown or
     /// hand-edited value reads as English (<see cref="Localization.UiLanguage.Normalize"/>).</summary>
     public string Language { get; set; } = Localization.UiLanguage.Default;
+    /// <summary>How Nota draws (Settings → Graphics, spec 121): "" (Automatic), "angle", "wgl",
+    /// "metal", "opengl", "egl", "glx", "vulkan" or "cpu". Read at start-up, before the UI starts,
+    /// so a change applies after a restart. An empty, unknown or other-OS value reads as Automatic
+    /// (<see cref="Graphics.GraphicsChoice.Resolve"/>).</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(Graphics.LenientStringConverter))]
+    public string GraphicsRendering { get; set; } = "";
+    /// <summary>Which graphics card, Windows only (spec 121): "" (Automatic), "power-saving" or
+    /// "high-performance". Anything else reads as Automatic.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(Graphics.LenientStringConverter))]
+    public string GraphicsCard { get; set; } = "";
+    /// <summary>How frames reach the screen, Windows only (spec 121): "" (Automatic),
+    /// "low-latency" or "compatibility". Anything else reads as Automatic.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(Graphics.LenientStringConverter))]
+    public string GraphicsPresentation { get; set; } = "";
     /// <summary>Piano-roll note audition (#46): notes sound while they are placed, clicked or
     /// dragged. The speaker chip in the clip editor's header; on by default.</summary>
     public bool PianoRollAudition { get; set; } = true;
+
+    public bool DetachedDetailShowDevices { get; set; } = true;
     /// <summary>Piano-roll notes in their articulation's colour instead of the track's (specs/085,
     /// FR-015). The palette chip in the clip editor's header; off by default.</summary>
     public bool PianoRollNoteColorByArticulation { get; set; }

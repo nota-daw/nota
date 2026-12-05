@@ -1,0 +1,43 @@
+{
+  "subtitle": "Tracks play your hardware synths, MIDI goes wherever you patch it, the Arrangement learns loops and linked clips — and the EQs are rebuilt from the ground up.",
+  "tags": [
+    "Nota EQ-8",
+    "Global routing",
+    "External MIDI",
+    "Loops and linked clips",
+    "VST2"
+  ],
+  "hero": {
+    "title": "Nota EQ-8",
+    "label": "Rebuilt",
+    "image": "eq-8.png"
+  },
+  "background": {
+    "image": "global.png",
+    "size": [
+      3200,
+      1800
+    ],
+    "crop": [
+      790,
+      440,
+      2310,
+      1040
+    ],
+    "top": 76,
+    "opacity": 0.75,
+    "title": "Modular · Global routing",
+    "label": "New"
+  },
+  "footer": {
+    "left": [
+      "macOS",
+      "Windows",
+      "Linux"
+    ],
+    "right": [
+      "Free and open source",
+      "github.com/nota-daw/nota"
+    ]
+  }
+}

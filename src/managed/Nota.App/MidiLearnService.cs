@@ -349,6 +349,8 @@ public sealed class MidiLearnService
     private void ApplyNormalized(MidiMapping m, double norm, float velocity = 1f)
     {
         var t = m.Target;
+        if (t.Kind == MidiTargetKind.DeviceParam &&
+            DeviceView.IsConfigurationParam(_engine, t.TrackId, t.DeviceIndex, t.ParamIndex)) return;
         if (t.IsButton)
         {
             // Crossing the half-way point. Latch on the edge: a swept CC or a squeezed

@@ -22,6 +22,7 @@ internal static class DeviceCardKit
 {
     internal const double CardH = 260;
     internal const double HeaderH = 22;   // device header: name · preset · type tag · power
+    internal const double DropdownH = 20; // compact dropdown trigger height inside device cards
     internal const double CardPad = 4;    // the body's distance from the card edge
     internal const double SectionGap = 6, SectionPad = 8;   // between pressed-in sections; inside one
 
@@ -108,7 +109,7 @@ internal static class DeviceCardKit
     // An on/off switch with its word 5 to the right (always a word, never an icon; 8 in
     // ink 2, sentence case). Left button toggles; right-click bubbles to the CV menu.
     // `sync` repaints from `get` — register it with the card's live-follow refreshers.
-    internal static Border Switch(string label, Func<bool> get, Action toggle, out Action sync, Func<bool>? dim = null, Func<string>? liveLabel = null)
+    internal static Border Switch(string label, Func<bool> get, Action toggle, out Action sync, Func<bool>? dim = null, Func<string>? liveLabel = null, double labelSpacing = 5)
     {
         var track = new SwitchTrack();
         var txt = new TextBlock
@@ -116,7 +117,7 @@ internal static class DeviceCardKit
             Text = NotaText.Label(label), FontSize = NotaType.DeviceCaption,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { track } };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = labelSpacing, VerticalAlignment = VerticalAlignment.Center, Children = { track } };
         if (label.Length > 0 || liveLabel is not null) row.Children.Add(txt);
         var host = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = row };
         void Paint()
@@ -146,7 +147,7 @@ internal static class DeviceCardKit
     // where a strip must fit a tight column; `fontSize` drops (never below 7) for a dense strip.
     // Left button picks; right-click bubbles. `sync` repaints — register it with the card.
     internal static Border Segments(string[] names, Func<int> current, Action<int> pick, out Action sync,
-        bool fill = false, double minSegWidth = 0, Func<bool>? dim = null, double padX = 6, double fontSize = NotaType.RowLabel)
+        bool fill = false, double minSegWidth = 0, Func<bool>? dim = null, double padX = 6, double fontSize = NotaType.RowLabel, IBrush? pickedBackground = null, IBrush? pickedForeground = null)
     {
         int n = names.Length;
         var cells = new Border[n];
@@ -184,10 +185,10 @@ internal static class DeviceCardKit
             for (int i = 0; i < n; i++)
             {
                 bool picked = i == cur, on = picked && !d;
-                cells[i].Background = on ? NotaPalette.AccentSoft : picked ? NotaPalette.SurfaceRaised : Brushes.Transparent;
+                cells[i].Background = on ? pickedBackground ?? NotaPalette.AccentSoft : picked ? NotaPalette.SurfaceRaised : Brushes.Transparent;
                 if (picked) cells[i].BindResource(Border.BoxShadowProperty, "Shadow.Lifted");
                 else cells[i].BoxShadow = default;
-                texts[i].Foreground = on ? AccentBright : picked ? TextSecondary : d ? TextDisabled : TextTertiary;
+                texts[i].Foreground = on ? pickedForeground ?? AccentBright : picked ? TextSecondary : d ? TextDisabled : TextTertiary;
             }
         }
         sync = Paint;
@@ -372,6 +373,121 @@ internal static class DeviceCardKit
     // A horizontal row of single-select chips over an integer choice (get/set).
     internal static Control ChipRow(string[] options, Func<int> get, Action<int> set)
         => Segments(options, () => Math.Clamp(get(), 0, options.Length - 1), set, out _);
+
+    private static (Border Box, TextBlock Text, Nota.App.Glyph Chevron) DropdownFrame(
+        Control? leading, string tip, double height, double minWidth, bool rightAlignText = false)
+    {
+        var txt = new TextBlock
+        {
+            FontSize = 8.5, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        if (rightAlignText) { txt.HorizontalAlignment = HorizontalAlignment.Right; txt.TextAlignment = TextAlignment.Right; }
+        var chev = new Nota.App.Glyph(GlyphKind.ChevronDown, 6)
+        {
+            Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center,
+        };
+        var chevWrap = new Border { Margin = new Thickness(4, 0, 0, 0), Child = chev };
+        DockPanel.SetDock(chevWrap, Dock.Right);
+
+        var dock = new DockPanel { LastChildFill = true };
+        if (leading is not null)
+        {
+            var leadWrap = new Border { Margin = new Thickness(0, 0, 5, 0), Child = leading };
+            DockPanel.SetDock(leadWrap, Dock.Left);
+            dock.Children.Add(leadWrap);
+        }
+        dock.Children.Add(chevWrap);
+        dock.Children.Add(txt);
+
+        var box = new Border
+        {
+            Height = height, MinWidth = minWidth, Padding = new Thickness(6, 0),
+            CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
+            Background = Sunken, BorderBrush = BorderDef,
+            Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
+            Child = dock,
+        };
+        ToolTip.SetTip(box, tip);
+        return (box, txt, chev);
+    }
+
+    /// <summary>A standardized dropdown trigger for an indexed option array inside a device card.</summary>
+    internal static (Border Button, Action Sync) Dropdown(
+        string[] options, Func<int> getIndex, Action<int> setIndex, string tip,
+        double height = DropdownH, double minWidth = 0)
+    {
+        var (btn, txt, _) = DropdownFrame(null, tip, height, minWidth);
+        btn.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed) return;
+            int cur = Math.Clamp(getIndex(), 0, options.Length - 1);
+            var fly = new MenuFlyout();
+            for (int i = 0; i < options.Length; i++)
+            {
+                int idx = i;
+                var mi = new MenuItem { Header = options[idx], ToggleType = MenuItemToggleType.Radio, IsChecked = idx == cur };
+                mi.Click += (_, _) => setIndex(idx);
+                fly.Items.Add(mi);
+            }
+            fly.ShowAt(btn);
+            e.Handled = true;
+        };
+        void Sync() => txt.Text = options[Math.Clamp(getIndex(), 0, options.Length - 1)];
+        Sync();
+        return (btn, Sync);
+    }
+
+    /// <summary>A standardized dropdown trigger whose <see cref="MenuFlyout"/> is built dynamically
+    /// on click, with optional leading visual slot, disabled state, and custom paint callback.</summary>
+    internal static (Border Button, Action Sync) Dropdown(
+        Func<string> getText, Action<MenuFlyout> populateMenu, string tip,
+        Control? leading = null, Func<bool>? disabled = null,
+        Action<TextBlock, Nota.App.Glyph>? paint = null,
+        double height = DropdownH, double minWidth = 0)
+    {
+        var (btn, txt, chev) = DropdownFrame(leading, tip, height, minWidth);
+        btn.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed) return;
+            if (disabled?.Invoke() ?? false) return;
+            var fly = new MenuFlyout();
+            populateMenu(fly);
+            if (fly.Items.Count == 0) return;
+            fly.ShowAt(btn);
+            e.Handled = true;
+        };
+        void Sync()
+        {
+            bool off = disabled?.Invoke() ?? false;
+            txt.Text = getText();
+            txt.Foreground = off ? TextDisabled : TextPrimary;
+            chev.Foreground = off ? TextDisabled : TextSecondary;
+            Inactive.Set(btn, off);
+            paint?.Invoke(txt, chev);
+        }
+        Sync();
+        return (btn, Sync);
+    }
+
+    /// <summary>A standardized dropdown trigger pairing a leading label with a right-aligned value
+    /// readout and opening a custom <see cref="Flyout"/> popover.</summary>
+    internal static (Border Button, Action Sync) FlyoutDropdown(
+        Control leadingLabel, Func<string> getValue, Func<Flyout> createFlyout, string tip,
+        double height = DropdownH, double minWidth = 0)
+    {
+        var (btn, txt, _) = DropdownFrame(leadingLabel, tip, height, minWidth, rightAlignText: true);
+        txt.Foreground = TextSecondary;
+        btn.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed) return;
+            createFlyout().ShowAt(btn);
+            e.Handled = true;
+        };
+        void Sync() => txt.Text = getValue();
+        Sync();
+        return (btn, Sync);
+    }
 
     // Preset picker "‹ Name ▾ ›" — the name a raised dropdown (22 high, corner 6, 11.5) between
     // two bare arrows, in a device header: the

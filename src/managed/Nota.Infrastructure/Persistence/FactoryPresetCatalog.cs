@@ -1561,7 +1561,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         //      2 = 48 dB/oct. Channel: 0 St, 1 Mid, 2 Side, 3 L, 4 R. Globals: Scale %, Output dB,
         //      Auto Gain. The first four keep the names of the original EQ-8 presets.
         const int HP = 0, LS = 1, BL = 2, NT = 3, HS = 4, LP = 5, S12 = 0, S24 = 1, S48 = 2, M = 1, SD = 2, L = 3, R = 4;
-        Eq8("Init", B(1, LS, 100, 0, 0.7f), B(2, BL, 300, 0, 0.7f), B(3, BL, 2000, 0, 0.7f), B(4, HS, 8000, 0, 0.7f));
+        Eq8("Init", B(2, LS, 100, 0, 0.7f), B(3, BL, 300, 0, 0.7f), B(5, BL, 2000, 0, 0.7f), B(7, HS, 8000, 0, 0.7f));
         Section("Tone Shaping");
         Eq8("Bass Boost", B(1, LS, 110, 5, 0.7f));
         Eq8("Air & Presence", B(3, BL, 3000, 2.5f, 0.7f), B(4, HS, 9000, 5, 0.7f));
@@ -2471,6 +2471,19 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Ch("Bar Swell",          CEnsemble, 0.60f,  0.10f, 140, 0.55f, 180, div: "1/1");
         Ch("Triplet Shiver",     CClassic,  0.30f,  0.00f, 120, 0.45f, 180, div: "1/8T");
         Ch("Four-Bar Drift",     CClassic,  0.90f,  0.00f, 130, 0.50f, 180, div: "4/1");
+
+        // Experimental spectral retuning, kind 27. All values normalized.
+        Section("Color bass");
+        Fx("color", 27, "Gentle tuning", ("Amount", 1f), ("Resonance", 0.1f), ("Mix", 0.5f));
+        Fx("color", 27, "Color bass", ("Amount", 1f), ("Resonance", 0.65f), ("Mix", 1f));
+        Fx("color", 27, "Short chord", ("Scale", 1f), ("Resonance", 0.5f), ("Decay", 0.15f),
+            ("C", 1f), ("D", 0f), ("D#", 1f), ("F", 0f), ("G", 1f), ("G#", 0f), ("A#", 0f));
+        Fx("color", 27, "Tight bass", ("Resonance", 0.18f), ("Decay", 0.22f),
+            ("Mix", 0.9f), ("Morph", 0.12f), ("Gate", 1f), ("Gate threshold", 0.3f));
+        Fx("color", 27, "Clear growl", ("Resonance", 0.4f), ("Decay", 0.42f),
+            ("Low", 0.39f), ("High", 0.65f), ("Mix", 0.95f), ("Morph", 0.23f));
+        Fx("color", 27, "Spacious resonance", ("Resonance", 0.8f), ("Decay", 0.88f),
+            ("Mix", 0.8f), ("Output", 0.58f));
 
         // ---- Nota Vocoder (kind 26) — channel vocoder. Written in units through Vo(): bands
         //      8..32, Low Hz 20..1000, High Hz 2000..20000, Q 1..10, Formant −12..+12 st, Attack

@@ -79,6 +79,7 @@ public sealed class Knob : Control
     /// depth when its mode switches). Inside a device every value arc is orange, so a marked
     /// knob keeps orange but draws its value arc dashed — the modulation mark (DESIGN.md
     /// § Modulation), the same dash the graphs use for a modulated curve.</summary>
+    public IBrush? ValueArcBrush { get; set; }
     public IBrush? ArcColor { get => _arc; set { if (ReferenceEquals(_arc, value)) return; _arc = value; InvalidateVisual(); } }
     private IBrush? _arc;
 
@@ -113,6 +114,7 @@ public sealed class Knob : Control
     private double _value;
     private bool _drag;
     private double _lastY;
+    private PlatformPointerLock? _pointerLock;
 
     public event Action<double>? ValueChanged;
     public event Action? GestureBegin;
@@ -186,6 +188,8 @@ public sealed class Knob : Control
         }
         _drag = true;
         _lastY = e.GetPosition(this).Y;
+        _pointerLock?.Dispose();
+        _pointerLock = PlatformPointerLock.TryStart(this, e);
         e.Pointer.Capture(this);
         GestureBegin?.Invoke();
         e.Handled = true;
@@ -194,10 +198,18 @@ public sealed class Knob : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         if (!_drag) return;
-        double y = e.GetPosition(this).Y;
-        double dy = _lastY - y;                       // up = increase
-        _lastY = y;
-        if (dy == 0) return;
+        double dy;
+        if (_pointerLock is { } lk)
+        {
+            if (!lk.TryConsumeDeltaY(e, out dy)) return;
+        }
+        else
+        {
+            double y = e.GetPosition(this).Y;
+            dy = _lastY - y;                       // up = increase
+            _lastY = y;
+            if (dy == 0) return;
+        }
         // Fine adjust: hold Ctrl (Windows/Linux), ⌘ or Shift — 10× finer (macOS turns
         // Ctrl+click into a right-click, so Cmd/Shift cover it there).
         bool fine = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0;
@@ -211,17 +223,32 @@ public sealed class Knob : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (_drag) GestureEnd?.Invoke();
+        bool wasDragging = _drag;
         _drag = false;
+        _pointerLock?.Dispose();
+        _pointerLock = null;
         e.Pointer.Capture(null);
+        if (wasDragging) GestureEnd?.Invoke();
         InvalidateVisual();
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
+        bool wasDragging = _drag;
+        _drag = false;
+        _pointerLock?.Dispose();
+        _pointerLock = null;
         // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
+        if (wasDragging) { GestureEnd?.Invoke(); InvalidateVisual(); }
         base.OnPointerCaptureLost(e);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _drag = false;
+        _pointerLock?.Dispose();
+        _pointerLock = null;
+        base.OnDetachedFromVisualTree(e);
     }
 
     // Under the pointer the knob is live: its arc takes the accent (120ms is the button
@@ -248,7 +275,7 @@ public sealed class Knob : Control
         bool live = on && (_drag || _hover);
 
         var arcBrush = !on ? OffArc
-            : _flat ? (live ? LiveArc : GreyArc) : Accent || live || ArcColor is not null ? DeviceArc : GreyArc;
+            : _flat ? (live ? LiveArc : GreyArc) : Accent || live || ArcColor is not null ? ValueArcBrush ?? DeviceArc : GreyArc;
         var pointer = !on ? PointerOff : PointerOn;
 
         // The track, then the value arc over it — round ends. A bipolar value grows from the top.

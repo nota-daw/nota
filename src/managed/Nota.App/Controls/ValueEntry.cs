@@ -9,10 +9,10 @@
 //   ⌥/Alt-click    (and a double-click on the read-out) turns the read-out itself editable
 //                  (a field marked AltResets keeps ⌥-click on the control as a reset) —
 //                  a borderless text box in its place (an adorner, so it works whatever panel
-//                  the read-out sits in) with a 1px accent line under it and the number
-//                  selected; Enter or a click away commits, Escape cancels, Tab / Shift+Tab
-//                  commit and move to the next / previous value on the same card (the nearest
-//                  Scope), wrapping
+//                  the read-out sits in) with a 1px accent line under it and the whole
+//                  read-out selected, unit included (#661); Enter or a click away commits,
+//                  Escape cancels, Tab / Shift+Tab commit and move to the next / previous
+//                  value on the same card (the nearest Scope), wrapping
 //   right-click    a parameter menu — Type value…, Reset to default / Clear — unless the
 //                  control has its own menu, which then adds MenuItems itself
 //
@@ -50,9 +50,6 @@ internal interface IInlineReadout
 
 internal static partial class ValueEntry
 {
-    [System.Text.RegularExpressions.GeneratedRegex(@"[+\-−]?(?:\d+(?:[.,]\d*)?|[.,]\d+|∞)")]
-    private static partial System.Text.RegularExpressions.Regex Number();
-
     // ---- attaching -----------------------------------------------------------------------
 
     // What Tab needs to find a control's values again: the fields and where each one's box goes.
@@ -78,6 +75,12 @@ internal static partial class ValueEntry
     /// <summary>Make <paramref name="control"/> typeable (and its <paramref name="readout"/>, where the
     /// box then sits). <paramref name="menu"/> false: the control shows its own right-click menu
     /// and adds <see cref="MenuItems"/> to it.</summary>
+    public static void AttachPlainReadout(TextBlock readout, Action<string> commit)
+    {
+        var field = new ValueField("", () => 0, _ => readout.Text ?? "", _ => {}) { CommitPlainText = commit };
+        Attach(readout, field, readout, menu: false);
+    }
+
     public static void Attach(Control control, ValueField field, TextBlock? readout = null, bool menu = true)
     {
         Anchor AnchorOf(ValueField _) => readout is { IsEffectivelyVisible: true }
@@ -229,7 +232,7 @@ internal static partial class ValueEntry
         if (!e.GetCurrentPoint(at).Properties.IsLeftButtonPressed) return false;
         bool alt = (e.KeyModifiers & KeyModifiers.Alt) != 0;
         if (alt && field.AltResets && !onReadout) return false;   // the control's own ⌥-click reset runs
-        if (alt || onReadout && e.ClickCount == 2)
+        if (alt || onReadout && (field.CommitPlainText is not null || e.ClickCount == 2))
         {
             e.Handled = true;
             return true;
@@ -381,6 +384,13 @@ internal static partial class ValueEntry
             HorizontalContentAlignment = align,
             Margin = new Thickness(x, y, 0, 0),
         };
+        if (field.CommitPlainText is not null && font is not null)
+        {
+            box.Classes.Add("plain");
+            box.Foreground = font.Foreground;
+            box.Margin = new Thickness(r.X, r.Y, 0, 0);
+            box.Height = r.Height;
+        }
         if (font is null) box.Classes.Add("solid");
         // The read-out's size already carries the Text size step (or a card's fixed size):
         // copied as it is, the editor must not add the step a second time.
@@ -399,7 +409,15 @@ internal static partial class ValueEntry
             at.Visual.DetachedFromVisualTree -= gone;
             AdornerLayer.SetAdorner(at.Visual, null);
             if (font is not null && ReferenceEquals(font.Foreground, Brushes.Transparent)) font.Foreground = ink;
-            if (apply) Commit(field, box.Text ?? "");
+            if (apply)
+            {
+                string typed = box.Text ?? "";
+                if (field.CommitPlainText is { } commit)
+                {
+                    if (typed != was) commit(typed);
+                }
+                else Commit(field, typed);
+            }
         }
         _close = Close;
         box.AddHandler(InputElement.KeyDownEvent, (_, e) =>
@@ -426,9 +444,11 @@ internal static partial class ValueEntry
         {
             if (done) return;
             box.Focus();
-            // Select the number and leave its unit: typing "12" into "10.0 ms" reads 12 ms.
-            if (Number().Match(was) is { Success: true } m) { box.SelectionStart = m.Index; box.SelectionEnd = m.Index + m.Length; }
-            else box.SelectAll();
+            // Select the whole read-out, unit included, so typing replaces all of it (#661): a bare
+            // number then takes the unit shown when it fits, else the unit that fits (ValueText.Pick)
+            // — "500" over "2.00 kHz" reads 500 Hz, "12" over "10.0 ms" still reads 12 ms. Leaving
+            // the unit in place turned "500" into "500 kHz", clamped to the top of the range.
+            box.SelectAll();
         });
     }
 

@@ -46,8 +46,12 @@ public interface IAudioEngine : IDisposable
     double SecondsToBeat(double seconds);
     double TempoAt(double beat);
     void SetTimeSignature(int num, int denom);
+    bool SetMeterMarkers(ReadOnlySpan<MeterMarker> markers);
+    MeterMarker[] GetMeterMarkers();
     void SetLoop(bool enabled, double startBeat, double endBeat);
     void SetMetronome(bool enabled);
+    bool SetClickSound(bool strong, string? path);
+    Task<bool> SetClickSoundAsync(bool strong, string? path);
     void Seek(double beat);
     double PositionBeats { get; }
     /// <summary>Display-only rendered-block snapshot. False before rendering or during publication.</summary>
@@ -177,6 +181,12 @@ public interface IAudioEngine : IDisposable
     bool SetSessionSlotTakeLength(int trackId, int scene, NotaSlotTakeLength value);
     /// <summary>Beats a fresh take into the slot would record now; 0 = until stopped.</summary>
     double SessionSlotTakeBeats(int trackId, int scene);
+    /// <summary>A slot's landing rule (#481): what a fresh take landing in it launches. False for an
+    /// unknown track/scene. Kept, hidden, while the slot holds a clip.</summary>
+    bool TryGetSessionSlotLandingRule(int trackId, int scene, out NotaSlotLandingRule value);
+    /// <summary>One undo step; false when refused (unknown slot or action, target scene out of
+    /// range, quantum not &lt; 0 or 0..32 beats).</summary>
+    bool SetSessionSlotLandingRule(int trackId, int scene, NotaSlotLandingRule value);
     /// <summary>Copies a slot (clip + properties) onto a slot of a same-kind track.</summary>
     bool CopySessionSlot(int srcTrackId, int srcScene, int dstTrackId, int dstScene);
     bool TryGetSceneProps(int scene, out NotaSceneProps props);
@@ -229,6 +239,10 @@ public interface IAudioEngine : IDisposable
     /// clips that stay put, never each other; same-track clips keep their index. One undo
     /// step; <see cref="LastPlacedClips"/> reports each new position in request order.</summary>
     bool MoveClipBlock((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves);
+    /// <summary>Copies a block to explicit destinations in one undo step, leaving the sources intact.</summary>
+    bool CopyClipBlockAt((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves);
+    /// <summary>Duplicates clips at explicit destinations as members of their sources' link groups.</summary>
+    bool LinkClipBlockAt((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves);
     void TrimClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
     /// <summary>Grid resize for an audio clip (grid-relative): warped clips (or unwarped
     /// clips dragged past their source length) stretch; unwarped clips within source
@@ -366,6 +380,14 @@ public interface IAudioEngine : IDisposable
     /// <summary>Sets/gets a clip's user-facing name (empty = default).</summary>
     void SetClipName(int trackId, int clipIndex, string name);
     string GetClipName(int trackId, int clipIndex);
+    ulong GetClipSourceId(int trackId, int clipIndex);
+    (double Begin, double End, double Offset)? GetArrangementClipLoop(int trackId, int clipIndex);
+    bool SetArrangementClipLoop(int trackId, int clipIndex, double begin, double end, double offset, double duration, bool checkpoint);
+    bool RestoreClipSourceId(int trackId, int clipIndex, ulong sourceId);
+    (double Offset, double Duration, int Fades)? GetAudioLoopTiming(int trackId, int clipIndex);
+    bool RestoreAudioLoopTiming(int trackId, int clipIndex, double offset, double duration, int fades);
+    int MakeClipLoopOccurrenceUnique(int trackId, int clipIndex, double beat);
+    bool MakeClipUnique(int trackId, int clipIndex);
     /// <summary>Sets/gets a track's user-facing name (empty = default).</summary>
     void SetTrackName(int trackId, string name);
     string GetTrackName(int trackId);
@@ -404,6 +426,10 @@ public interface IAudioEngine : IDisposable
     /// connected it receives nothing from hardware. False for a non-instrument track.</summary>
     bool SetTrackMidiInput(int trackId, string? uid, int channel);
     TrackMidiInput GetTrackMidiInput(int trackId);
+    /// <summary>specs/115: every input on a set of channels, or a list of ports each on its own
+    /// channels. Held notes from an input no longer listed end at once. False for a non-instrument track.</summary>
+    bool SetTrackMidiInputs(int trackId, MidiInputList inputs);
+    MidiInputList GetTrackMidiInputs(int trackId);
     /// <summary>The capture device's input channels (0 when none is open) and their names
     /// ("" where the device gives none).</summary>
     int AudioInputChannelCount();
@@ -436,7 +462,40 @@ public interface IAudioEngine : IDisposable
     /// <summary>Set an instrument track's MIDI input source — receive another instrument track's
     /// MIDI output ("MIDI In"). sourceTrackId = -1 turns it off.</summary>
     void SetTrackMidiSource(int trackId, int sourceTrackId);
+    /// <summary>Stable live identity for Global nodes: kind 0 instrument, 1 audio effect,
+    /// 2 MIDI effect, 3 rack chain, 4 track boundary (chain -1, slot ignored), 5 modulator (slot=mod id).
+    /// Track boundaries retain identity across edits, but not duplication/project reset.
+    /// chain -1 addresses the track; otherwise rackAddress follows
+    /// RackDev addressing. Missing objects return 0. Identities survive edits/reorders/undo,
+    /// but are remapped through document addresses when saving/loading a layout.</summary>
+    ulong RoutingMidiOutputSerial(int trackId, ulong identity);
+    ulong RoutingObjectId(int trackId, int rackAddress, int chain, int kind, int slot);
+    /// <summary>Detector signal: 0 unavailable, 1 audio, 2 post-effect MIDI key.</summary>
+    void RequestRoutingKeyActivity();
+    void RoutingOutputActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi);
+    void RoutingKeyActivity(int trackId, int rackAddress, int chain, int kind, int slot, ulong identity, out float peak, out ulong midi);
+    int RoutingSidechainKind(int trackId, int rackAddress, int chain, int kind, int slot);
+    /// <summary>Atomic undoable sidechain edit: 0 success, -1 invalid, -2 route pool full.</summary>
+    int SetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, RoutingSidechain settings);
+    bool TryGetRoutingSidechain(int trackId, int rackAddress, int chain, int kind, int slot, out RoutingSidechain settings);
+
     int GetTrackMidiSource(int trackId);
+    /// <summary>Internal post-MIDI-FX source tracks (not hardware input ports). The legacy
+    /// single-source setter replaces this list. Invalid/self/duplicate entries are rejected
+    /// without changing state; accepted edits are one undo step. Mutual links are one-hop only. Maximum 256 sources.</summary>
+    bool SetTrackMidiSources(int trackId, int[] sourceTrackIds);
+    int[] GetTrackMidiSources(int trackId);
+    /// <summary>Main audio destination: -2 follows Group/Master, -1 disconnects only the
+    /// main output, otherwise an Audio/Group/Return/Master track id. A rejected edit leaves
+    /// routing and history unchanged; an accepted change is one undo step.</summary>
+    MainOutputResult SetTrackMainOutput(int trackId, int destination);
+    /// <summary>Configured main destination, or -3 if the source does not exist/is Master.</summary>
+    int GetTrackMainOutput(int trackId);
+    /// <summary>Checked explicit send cable edits (Return track ids, finite levels; 0 disconnects).
+    /// Up to 4 unique targets are applied atomically in one undo step. Ordinary send-level
+    /// faders remain undo-free. Rejection leaves all previous routes and history unchanged.</summary>
+    bool SetTrackSendConnections(int trackId, int[] returnTrackIds, float[] levels);
+    bool SetTrackSendConnection(int trackId, int returnTrackId, float level);
     /// <summary>Track-level MIDI playback offset in ms (negative = notes play earlier). Playback only:
     /// the notes in the clips do not move. Clamped to ±2000 ms.</summary>
     void SetTrackMidiOffsetMs(int trackId, double ms);
@@ -479,15 +538,15 @@ public interface IAudioEngine : IDisposable
     void SetFreezeState(int trackId, byte[] data);
 
     // Each peaks call also fills outRms (one RMS level per bucket, the waveform's body) when given.
-    int GetClipPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null);
+    int GetClipPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false);
     /// <summary>Peaks over the whole sample (ignores the trimmed region) for the clip editor's Start/End brackets.</summary>
-    int GetClipSourcePeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null);
+    int GetClipSourcePeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false);
     /// <summary>Peaks over the full warped material (ignores the trim window) for the warped-clip Start/End brackets.</summary>
-    int GetClipWarpFullPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null);
+    int GetClipWarpFullPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false);
     /// <summary>Peaks over warped beats [beat0, beat1] of the full material, file order (≤ 8192 points) — the zoomed clip editor's detail.</summary>
-    int GetClipWarpPeaksRange(int trackId, int clipIndex, double beat0, double beat1, float[] outMinMax, int maxPoints, float[]? outRms = null);
+    int GetClipWarpPeaksRange(int trackId, int clipIndex, double beat0, double beat1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false);
     /// <summary>Peaks over source frames [frame0, frame1) of the whole sample (≤ 8192 points) — the zoomed clip editor's detail.</summary>
-    int GetClipSourcePeaksRange(int trackId, int clipIndex, double frame0, double frame1, float[] outMinMax, int maxPoints, float[]? outRms = null);
+    int GetClipSourcePeaksRange(int trackId, int clipIndex, double frame0, double frame1, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false);
 
     // --- Instrument tracks, MIDI clips & notes -----------------------------
     int AddInstrumentTrack();
@@ -497,6 +556,25 @@ public interface IAudioEngine : IDisposable
     int AddWavetableSynthTrack();
     /// <summary>Adds an instrument track with the built-in Nota Volt (virtual-analog) synth.</summary>
     int AddVoltSynthTrack();
+    /// <summary>Adds an instrument track with External MIDI (specs/115): it plays a synth over a
+    /// MIDI output; no destination yet.</summary>
+    int AddExternalMidiTrack();
+    /// <summary>External MIDI's destination: an output uid ("" = none) and a channel 1-16, or
+    /// 0 = Keep channels (MPE member channels). One undo step; false if the track isn't External MIDI.</summary>
+    bool SetExternalMidi(int trackId, string outputUid, int channel, string outputName = "", string roleId = "");
+    /// <summary>The destination, or null when the track isn't External MIDI.</summary>
+    ExternalMidiDestination? GetExternalMidi(int trackId);
+    /// <summary>0 no destination, 1 sending, 2 unavailable, -1 not External MIDI.</summary>
+    int ExternalMidiStatus(int trackId);
+    /// <summary>Messages lost to a full output ring (diagnostic).</summary>
+    uint ExternalMidiDropped(int trackId);
+    /// <summary>Project MIDI output roles (specs/115 US4), in the undo snapshot.</summary>
+    IReadOnlyList<MidiOutputRole> MidiRoles();
+    /// <summary>Replaces the whole role table: one undo step.</summary>
+    bool SetMidiRoles(IReadOnlyList<MidiOutputRole> roles);
+    /// <summary>Binds a role to an output and moves every External MIDI track that follows it there
+    /// (channels kept), one undo step. False for an unknown role or while the transport plays.</summary>
+    bool RebindMidiRole(string roleId, string outputUid, string outputName);
     /// <summary>Adds an instrument track with the built-in Nota Bass synth.</summary>
     int AddBassSynthTrack();
     /// <summary>Adds an instrument track with the built-in Nota Pendulum synth.</summary>
@@ -666,6 +744,22 @@ public interface IAudioEngine : IDisposable
     /// given kind. Returns false for Racks/unknown kinds or non-instrument tracks.</summary>
     bool SetTrackBuiltinInstrument(int trackId, int kind);
     int AddTrackEffectPlugin(int trackId, int catalogIndex);
+    /// <summary>Hosted plug-ins load after they are inserted (#979, specs/113): attaches the ones
+    /// whose binary has loaded and marks overdue ones not responding. Returns how many devices'
+    /// load state changed. Call it from a UI timer.</summary>
+    int ServicePluginLoads();
+    /// <summary>Services plug-in loads until none is left or <paramref name="timeoutMs"/> passed;
+    /// returns how many still load. Blocks the caller — for tests and tools.</summary>
+    int WaitPluginLoads(int timeoutMs);
+    /// <summary>A device's load state (deviceIndex −1 = the track's instrument).</summary>
+    PluginLoadState DevicePluginLoadState(int trackId, int deviceIndex);
+    /// <summary>Why the device is waiting, not responding or couldn't load — the app words it.</summary>
+    PluginLoadReason DevicePluginLoadReasonCode(int trackId, int deviceIndex);
+    /// <summary>The reason's argument: the plug-in being waited for, this plug-in's name, or the
+    /// format's message (<see cref="PluginLoadReason"/>); empty otherwise.</summary>
+    string DevicePluginLoadReasonArg(int trackId, int deviceIndex);
+    /// <summary>Keep waiting / give up / try again on a device's load.</summary>
+    bool DevicePluginLoadAction(int trackId, int deviceIndex, PluginLoadAction action);
     int TrackDeviceCount(int trackId);
     /// <summary>Copies an audio clip's played region down-mixed to mono for offline audio→MIDI
     /// analysis. Pass null to query the frame count. Returns the frame count; sr = source rate.</summary>
@@ -721,6 +815,9 @@ public interface IAudioEngine : IDisposable
     float DeviceParamDefault(int trackId, int deviceIndex, int paramIndex);
     /// <summary>Factory default of a built-in effect KIND's parameter (rack chain devices).</summary>
     float BuiltinDeviceParamDefault(int kind, int paramIndex);
+    /// <summary>Orthogonal parameter role flags for a track device or built-in effect kind.</summary>
+    DeviceParamFlags DeviceParamFlags(int trackId, int deviceIndex, int paramIndex);
+    DeviceParamFlags BuiltinDeviceParamFlags(int kind, int paramIndex);
     float InstrumentParamDefault(int trackId, int paramIndex);
     float MidiEffectParamDefault(int trackId, int index, int paramIndex);
 
@@ -855,6 +952,8 @@ public interface IAudioEngine : IDisposable
     /// arrays (down = 1); returns how many (#221).</summary>
     int DrainEditorKeys(int[] tokenChars, byte[] down);
     byte[] GetPluginState(int trackId, int deviceIndex);
+    byte[] GetPluginState(int trackId, int deviceIndex, bool includeEditorPreviews)
+        => GetPluginState(trackId, deviceIndex);
     void SetPluginState(int trackId, int deviceIndex, byte[] data);
     /// <summary>Editor preview (specs/046): the plug-in window's last look as JPEG, kept on the device;
     /// set returns false for an unknown device, serial is 0 when there is none.</summary>
@@ -863,6 +962,9 @@ public interface IAudioEngine : IDisposable
     int PluginPreviewSerial(int trackId, int deviceIndex);
     void SetDeviceBypassed(int trackId, int deviceIndex, bool bypassed);
     bool DeviceBypassed(int trackId, int deviceIndex);
+    /// <summary>Auto-sleep policy for hosted plugins and instruments (deviceIndex -1 = instrument).</summary>
+    void SetPluginSleepMode(int trackId, int deviceIndex, PluginSleepMode mode);
+    PluginSleepMode GetPluginSleepMode(int trackId, int deviceIndex);
     /// <summary>Fold (specs/022): the Devices panel draws the device as a narrow strip.
     /// deviceIndex -1 = the instrument. Kept on the device; saved with the project.</summary>
     void SetDeviceFolded(int trackId, int deviceIndex, bool folded);
@@ -1178,6 +1280,8 @@ public interface IAudioEngine : IDisposable
     long RackDevChainId(int trackId, int deviceIndex, int chain);
     /// <summary>Loads a sample into a chain's Nota Grain (a Grain preset's source); one undo step.</summary>
     bool RackDevChainGrainSetSample(int trackId, int deviceIndex, int chain, string path, int rootNote = 60);
+    /// <summary>A chain Nota Grain's sample id and root note. False if it isn't Nota Grain.</summary>
+    bool RackDevChainGrainInfo(int trackId, int deviceIndex, int chain, out NotaSamplerInfo info);
     bool RackDevChainDeviceCopy(int trackId, int deviceIndex, int chain, int index);
     bool RackDevChainMidiCopy(int trackId, int deviceIndex, int chain, int index);
     int RackDevChainDevicePaste(int trackId, int deviceIndex, int chain, int atIndex);
@@ -1201,6 +1305,7 @@ public interface IAudioEngine : IDisposable
 
     // --- Level meters (M6-2) -----------------------------------------------
     bool TryGetTrackMeter(int trackId, out NotaMeter meter);
+    int ReadTrackMeters(Span<TrackMeterReading> destination);
     NotaMeter MasterMeter();
     /// <summary>The Cue bus after the Cue level (specs/089).</summary>
     NotaMeter CueMeter();
@@ -1243,7 +1348,13 @@ public interface IAudioEngine : IDisposable
     /// started and counts in again if the take did; a Session slot records again from the next
     /// launch quantum while everything else keeps playing.</summary>
     RetryTakeResult RetryTake();
+    /// <summary>Why the last SetRecording(true) did (not) start: 0 ok, 1 no armed track, 2 audio input failed,
+    /// 3 ok — a performance-only pass: nothing armed while the Session plays, so the take records the
+    /// Session performance into the Arrangement alone (#971).</summary>
     int RecordStartStatus { get; }
+    /// <summary>The Session clips the running take has heard so far (#971), into <paramref name="buf"/>;
+    /// returns how many there are (may exceed the buffer). 0 when no take runs.</summary>
+    int SessionPassSpans(NotaPassSpan[] buf);
     /// <summary>Track id of the in-progress audio take (0 when not capturing).</summary>
     int AudioRecordTrackId { get; }
     /// <summary>Beat where the in-progress audio take began.</summary>
@@ -1341,6 +1452,10 @@ public interface IAudioEngine : IDisposable
 
     // --- Audio persistence (M7-6b) -----------------------------------------
     bool TryGetAudioClipInfo(int trackId, int clipIndex, out NotaAudioClipInfo info);
+    bool TryGetRetainedAudioTiming(int trackId, int clipIndex, out RetainedAudioTiming timing, out AutomationPoint[] points);
+    bool HasRetainedAudioTiming(int trackId, int clipIndex);
+    int GetRetainedWarpPeaks(int trackId, int clipIndex, double from, double to, float[] peaks, int count, float[] rms);
+    bool RestoreRetainedAudioTiming(int trackId, int clipIndex, RetainedAudioTiming timing, AutomationPoint[] points);
     int AddAudioClipEx(int trackId, string path, double startBeat, double sourceOffsetFrames, long lengthFrames, float gain);
 
     // --- Take lanes (specs/067) --------------------------------------------
@@ -1453,6 +1568,12 @@ public interface IAudioEngine : IDisposable
     int MidiTestPortAdd(string name);
     bool MidiTestInject(int source, ReadOnlySpan<byte> bytes);
     int MidiTestTakeSent(int source, byte[] buffer);
+    /// <summary>Every MIDI output, then the test ports' outputs (specs/115).</summary>
+    IReadOnlyList<MidiOutputInfo> MidiOutputs();
+    /// <summary>Unplug a test port (specs/115); <see cref="MidiTestPortAdd"/> plugs it back in.</summary>
+    bool MidiTestPortRemove(string name);
+    /// <summary>Drain what a test port's output received, oldest first, with due times.</summary>
+    IReadOnlyList<MidiSentMessage> MidiTestOutputRead(string name);
 
     // --- gamepad input (live note source) ----------------------------------
     // Poll-driven: the UI ticks PollGamepadEvents and turns each edge into
@@ -1557,6 +1678,11 @@ public interface IAudioEngine : IDisposable
     /// <summary>Set a lane's points without an undo checkpoint — for real-time updates while
     /// dragging a point (the caller checkpoints once at drag start, commits via the undo path on release).</summary>
     void SetAutomationPointsLive(int trackId, int laneIndex, AutomationPoint[] points);
+    ulong BeginTempoMapping(double beat);
+    bool TryPreviewTempoMapping(ulong handle, double destinationSeconds, out TempoMappingPreview preview);
+    bool FinishTempoMapping(ulong handle, bool commit);
+    double ConvertTempoMapping(ulong handle, double value, bool toBeat);
+    AutomationPoint[] GetTempoMappingPoints(ulong handle);
     void RemoveAutomationLane(int trackId, int laneIndex);
     /// <summary>Master-volume automation (graph-level, not tied to a track).</summary>
     AutomationPoint[] GetMasterVolumeAutomation();
@@ -1584,6 +1710,16 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>Smoothed real-time DSP load, 0..1 (0 when no live device runs).</summary>
     float CpuLoad { get; }
+    /// <summary>Controls how built-in devices measure per-block CPU usage on the audio thread.</summary>
+    DeviceTelemetryMode DeviceTelemetry { get; set; }
+
+    // --- Streaming disk audio sources & hybrid anticipative buffering (Phase 6, #1050) ---
+    long StreamThresholdBytes { get; set; }
+    SampleLoadPolicy SampleLoadPolicy { get; set; }
+    bool IsSampleStreaming(long sampleId);
+    NotaStreamingStats GetStreamingStats();
+    HybridBufferMode HybridBuffering { get; set; }
+    NotaHybridBufferStats GetHybridStats();
 
     // --- CV modulation (Phase 3, Modular editor) ---------------------------
     // Modulator (LFO) sources + CV links to built-in device params on the same track.
@@ -1614,6 +1750,12 @@ public interface IAudioEngine : IDisposable
     PresetTag? PresetTagInfo(int tag);
     /// <summary>1 when a sound parameter moved away from the preset's values, 0 when not, -1 with no tag.</summary>
     int DevicePresetModified(int trackId, PresetSurface surface, int index);
+    /// <summary>One checked, undoable CV transaction. Identity 0 adds; otherwise replaces the stable link.
+    /// Returns index, -1 invalid, -2 duplicate reconnect. A duplicate add leaves history unchanged.</summary>
+    int SetRoutingCv(int ownerTrack, ulong linkIdentity, CvRouting route);
+    ulong RoutingCvId(int ownerTrack, int index);
+    bool RemoveRoutingCv(int ownerTrack, ulong linkIdentity);
+    bool SetRoutingModInput(int trackId, int targetMod, int field, int sourceMod);
     int CvLinkAdd(int trackId, int modId, int deviceIndex, int paramIndex);
     /// <summary>Cross-track link: modulator on trackId modulates a param on targetTrack (-1 = self).</summary>
     int CvLinkAddTo(int trackId, int modId, int targetTrack, int deviceIndex, int paramIndex);

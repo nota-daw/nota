@@ -7,13 +7,18 @@
 // exports — keep it to long-standing ABI).
 //
 //   engine-bench idle
-//   engine-bench <audio|inst|keyed> <tracks> <offline|rt|export> <clip.wav> [block]
+//   engine-bench <audio|inst|consort|pentad|keyed|rack|ceiling|eq|dyneq> <tracks> <offline|rt|export> <clip.wav> [block]
 //
 // idle     — engine created, nothing playing: process CPU over 5 s (% of one core).
 // audio    — <tracks> audio tracks, each a WAV clip + Reverb.
 // inst     — <tracks> instrument tracks (Nota Synth), each a MIDI clip of chords.
+// consort / pentad — sparse notes with silent gaps and late note-ons in 64-frame blocks.
 // keyed    — audio tracks as above; every track after the first also gets a Compressor keyed
 //            off the first (sidechain pumping: the keyed tracks render after their key, #676).
+// rack     — audio tracks with parallel chains and 2 ms compressor lookahead.
+// ceiling  — audio tracks with Nota Ceiling in True Peak mode.
+// eq       — audio tracks with Nota EQ-8 (4 active bands).
+// dyneq    — audio tracks with Nota Dynamic EQ-8 (4 active dynamic bands).
 // offline  — 10 s rendered back-to-back in <block>-frame blocks (default 512; a bounce).
 // rt       — the same blocks paced like a <block> @ 48 kHz device callback, through
 //            nota_engine_render_device_block when the build exports it (the callback's
@@ -29,6 +34,7 @@
 #include "nota/nota_engine.h"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,7 +54,9 @@ double processCpuSeconds() {
 }
 
 int usage() {
-    std::fprintf(stderr, "usage: engine-bench idle | engine-bench <audio|inst|keyed> <tracks> <offline|rt> <clip.wav> [block]\n");
+    std::fprintf(stderr,
+        "usage: engine-bench idle | engine-bench <audio|inst|consort|pentad|keyed|rack|ceiling|eq|dyneq> <tracks> "
+        "<offline|rt|export> <clip.wav> [block]\n");
     return 2;
 }
 
@@ -77,20 +85,83 @@ int main(int argc, char** argv) {
     const int tracks = std::atoi(argv[2]);
     const std::string mode = argv[3];
     const char* clip = argv[4];
-    if ((scenario != "audio" && scenario != "inst" && scenario != "keyed") || (mode != "offline" && mode != "rt" && mode != "export") ||
-        tracks <= 0)
+    const bool sleepWake = scenario == "consort" || scenario == "pentad";
+    if ((!sleepWake && scenario != "audio" && scenario != "inst" && scenario != "keyed" && scenario != "rack" &&
+            scenario != "ceiling" && scenario != "eq" && scenario != "dyneq") ||
+        (mode != "offline" && mode != "rt" && mode != "export") || tracks <= 0)
         return usage();
+
+    const int rate = 48000, seconds = 10;
+    if (sleepWake) nota_transport_set_bpm(e, 120.0);
 
     int32_t key = -1; // keyed: the first track
     for (int i = 0; i < tracks; ++i) {
-        if (scenario == "audio" || scenario == "keyed") {
+        if (scenario == "audio" || scenario == "keyed" || scenario == "rack" || scenario == "ceiling" ||
+            scenario == "eq" || scenario == "dyneq") {
             const int32_t t = nota_engine_add_audio_track(e);
             nota_track_add_audio_clip(e, t, clip, 0.0);
-            nota_track_add_builtin_device(e, t, 2); // Reverb
+            if (scenario == "rack") {
+                const int32_t rack = nota_track_add_builtin_device(e, t, 5);
+                const int32_t chain = nota_rackdev_add_chain(e, t, rack, -1);
+                const int32_t comp = nota_rackdev_add_chain_device(e, t, rack, chain, 1);
+                nota_rackdev_chain_device_param_set(e, t, rack, chain, comp, 7, 2.0f);
+                nota_rackdev_set_drywet(e, t, rack, 0.5f);
+            } else if (scenario == "ceiling") {
+                const int32_t limiter = nota_track_add_builtin_device(e, t, 14);
+                nota_device_set_param(e, t, limiter, 7, 1.0f);
+            } else if (scenario == "eq") {
+                const int32_t eq = nota_track_add_builtin_device(e, t, 0);
+                const int types[4] = {0, 1, 2, 4};
+                const float freqs[4] = {80.0f, 220.0f, 1200.0f, 6500.0f};
+                const float gains[4] = {0.0f, 3.0f, -4.0f, 2.0f};
+                const float qs[4] = {0.707f, 0.707f, 1.8f, 0.707f};
+                for (int b = 0; b < 4; ++b) {
+                    const int o = b * 5;
+                    nota_device_set_param(e, t, eq, o + 0, 1.0f);
+                    nota_device_set_param(e, t, eq, o + 1, static_cast<float>(types[b]));
+                    nota_device_set_param(e, t, eq, o + 2, freqs[b]);
+                    nota_device_set_param(e, t, eq, o + 3, gains[b]);
+                    nota_device_set_param(e, t, eq, o + 4, qs[b]);
+                }
+            } else if (scenario == "dyneq") {
+                const int32_t dyn = nota_track_add_builtin_device(e, t, 13);
+                const float freqs[4] = {120.0f, 650.0f, 2400.0f, 7200.0f};
+                for (int b = 0; b < 4; ++b) {
+                    const int o = b * 10;
+                    nota_device_set_param(e, t, dyn, o + 0, 1.0f);
+                    nota_device_set_param(e, t, dyn, o + 1, 2.0f); // Bell
+                    nota_device_set_param(e, t, dyn, o + 2, freqs[b]);
+                    nota_device_set_param(e, t, dyn, o + 3, 0.0f);
+                    nota_device_set_param(e, t, dyn, o + 4, 1.2f);
+                    nota_device_set_param(e, t, dyn, o + 5, 1.0f); // DynAbove
+                    nota_device_set_param(e, t, dyn, o + 6, -28.0f);
+                    nota_device_set_param(e, t, dyn, o + 7, -6.0f);
+                    nota_device_set_param(e, t, dyn, o + 8, 10.0f);
+                    nota_device_set_param(e, t, dyn, o + 9, 120.0f);
+                }
+            } else
+                nota_track_add_builtin_device(e, t, 2); // Reverb
             if (scenario == "keyed") {
                 if (i == 0) key = t;
-                else nota_device_set_sidechain_source(e, t, nota_track_add_builtin_device(e, t, 1), key); // Compressor
+                else
+                    nota_device_set_sidechain_source(e, t, nota_track_add_builtin_device(e, t, 1), key); // Compressor
             }
+        } else if (sleepWake) {
+            const int32_t t =
+                scenario == "consort" ? nota_engine_add_consort_track(e) : nota_engine_add_pentad_track(e);
+            const int32_t c = nota_track_add_midi_clip(e, t, 0.0, 32.0);
+            std::vector<NotaNoteData> notes;
+            // At 120 BPM and 48 kHz, each even beat starts on a 64-frame boundary.
+            constexpr double lateOffsetBeats = 58.0 / (rate / 2);
+            for (int beat = 4; beat < 32; beat += 4) {
+                NotaNoteData note{};
+                note.pitch = 46 + (i % 12);
+                note.start_beat = beat + lateOffsetBeats;
+                note.length_beats = 0.25;
+                note.velocity = 0.38f;
+                notes.push_back(note);
+            }
+            nota_clip_set_notes(e, t, c, notes.data(), static_cast<int32_t>(notes.size()));
         } else {
             const int32_t t = nota_engine_add_instrument_track(e);
             const int32_t c = nota_track_add_midi_clip(e, t, 0.0, 32.0);
@@ -110,7 +181,7 @@ int main(int argc, char** argv) {
     }
 
     const bool chunked = mode == "export";
-    const int block = argc > 5 ? std::atoi(argv[5]) : chunked ? 8192 : 512, rate = 48000, seconds = 10;
+    const int block = argc > 5 ? std::atoi(argv[5]) : chunked ? 8192 : 512;
     if (block <= 0) return usage();
     std::vector<float> buf((size_t)block * 2);
     nota_engine_render_offline_at(e, buf.data(), block, rate); // prepares every node at the rate

@@ -15,6 +15,7 @@ public domain, or AGPL-compatible copyleft.
 | Avalonia.Headless | 12.1.4 | Tempo interaction test harness (test only) | MIT | ✅ in use — package license expression checked |
 | JUCE | 8.0.14 | Plugin hosting (VST3 / AU) | **AGPL-3.0** | ✅ in use — CPM release tarball — see note 1 |
 | Steinberg VST3 SDK | bundled with JUCE 8 | VST3 hosting | MIT | ✅ in use — see note 2 |
+| Xaymar vst2sdk | v0.4.0 (2025-08-18; commit `339d4f3`) | Clean-room VST 2.x interface headers | **BSD-3-Clause** | ✅ in use — CPM release tarball, headers only — see note 9 |
 | miniaudio | 0.11.25 | Audio device I/O (WASAPI / PulseAudio / ALSA) | Unlicense **or** MIT-0 | ✅ in use — CPM release tarball, fetched to build dir |
 | Steinberg ASIO SDK | 2.3.4 (2025-10-15) | ASIO driver I/O (Windows) | **GPL-3.0** (dual: proprietary / GPLv3, used under GPLv3) | ✅ in use — CPM pinned zip, headers only, Windows only — see note 8 |
 | RtMidi | 6.0.0 (byte-identical to former snapshot) | MIDI I/O (WinMM / ALSA) | MIT-like (RtMidi) | ✅ in use — CPM pinned tarball, fetched to build dir |
@@ -77,7 +78,8 @@ They replace Inter, which came in through the `Avalonia.Fonts.Inter` package.
 
 **6 — The AI models and their runtime are downloaded, not shipped.**
 Only ONNX Runtime's managed API (MIT) is in the installer. The native ONNX Runtime library
-(from Microsoft's own release archives, with its `LICENSE` and `ThirdPartyNotices.txt`),
+(Microsoft's build from the signed `Microsoft.ML.OnnxRuntime` NuGet package, mirrored on
+`nota-daw/nota-models` releases with its `LICENSE` and `ThirdPartyNotices.txt`),
 htdemucs (MIT; exported to ONNX by `nota-daw/nota-models`) and basic-pitch (Apache-2.0,
 from Spotify's repository) are fetched by Settings → Downloads → AI Models into Nota's data
 folder, each pinned to a size and sha256 in `ModelCatalog.cs`. All three licenses permit
@@ -108,6 +110,16 @@ by CPM from Steinberg's own URL pinned by SHA256. The GPLv3 text ships as
 `GPL-3.0-only.txt`. **Trademark:** "ASIO" is a trademark of Steinberg Media Technologies
 GmbH, governed by Steinberg's usage guidelines rather than the GPL; Nota uses the word only
 as the name of the driver type (Preferences → Audio) and ships no ASIO logo.
+
+**9 — Xaymar vst2sdk is clean-room BSD-3-Clause, headers only.**
+`Xaymar/vst2sdk` (`v0.4.0`, commit `339d4f31590bf77c0d0d248e09a380ac6285e069`) provides
+independently written C/C++ interface definitions for VST 2.x (`include/vst.h`) under
+**BSD-3-Clause**, compatible with `AGPL-3.0-only`. It contains no Steinberg SDK source or
+headers. Fetched at build time by CPM with pinned tarball hash and `DOWNLOAD_ONLY YES`;
+included privately only by `modules/pluginscanner/src/backends/vst2/` and
+`modules/pluginhost/src/backends/vst2/` (never exposed in public `include/` headers or
+shared-library exports). **Trademark:** "VST" is a registered trademark of Steinberg Media
+Technologies GmbH; Nota uses the term solely to identify plug-in format compatibility.
 
 ## Not shipped
 

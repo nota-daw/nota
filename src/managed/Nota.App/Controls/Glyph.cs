@@ -40,16 +40,19 @@ internal enum GlyphKind
     Lock, LockOpen,                // a reference (read-only) clip in the multi-clip editor, and the unlocked toggle
     DockIn,                        // PopOut's opposite: bring a floating window back into the main one
     Expand, Shrink,                // a panel filling the window, and back to its split
+    TurnGrid,                      // the Session toolbar's key that turns the grid: scenes down ↔ across (specs/108)
     Home, Drive, AudioFile,        // the Files browse view: home folder, a drive, an audio file (spec 092)
     Menu,                          // the transport bar's Menu key: the whole app menu on Windows / Linux (#518)
     More,                          // the transport bar's overflow key: what the bar had no room for (#520)
     Assistant,                     // the Assistant panel's key: a speech bubble with a question mark (specs/098)
+    MeterTrack,
 }
 
 internal sealed class Glyph : Control
 {
-    /// <summary>The six filter types drawn as their response in a 22 × 12 box (EQ-8 and
-    /// Dynamic EQ-8 band row): high-pass, low shelf, bell, notch, high shelf, low-pass.</summary>
+    /// <summary>The ten filter types drawn as their response in a 22 × 12 box (EQ-8 and
+    /// Dynamic EQ-8 band row): low cut, low shelf, bell, notch, high shelf, high cut,
+    /// band pass, tilt shelf, flat tilt, all pass.</summary>
     internal static readonly Geometry[] FilterShapes =
     {
         Geometry.Parse("M1,11 C4,4 6,3 10,3 L21,3"),
@@ -58,6 +61,10 @@ internal sealed class Glyph : Control
         Geometry.Parse("M1,3 L7,3 C9,3 10,11 11,11 C12,11 13,3 15,3 L21,3"),
         Geometry.Parse("M1,9 L7,9 C11,9 13,3 17,3 L21,3"),
         Geometry.Parse("M1,3 L12,3 C16,3 18,4 21,11"),
+        Geometry.Parse("M1,11 L5,11 C8,11 9,3 11,3 C13,3 14,11 17,11 L21,11"),
+        Geometry.Parse("M1,10 L5,10 C9,10 13,2 17,2 L21,2"),
+        Geometry.Parse("M1,10 L21,2 M11,4.5 L11,7.5"),
+        Geometry.Parse("M1,6 L5,6 C7,6 8,2 10,2 C11.5,2 10.5,10 12,10 C14,10 15,6 17,6 L21,6"),
     };
 
     public static readonly StyledProperty<IBrush?> ForegroundProperty =
@@ -503,6 +510,7 @@ internal sealed class Glyph : Control
         [GlyphKind.Action] = ("M5 7 L10 12 L5 17 M12 17 H19", null),
         // Three rules, the last short (a track).
         [GlyphKind.Track] = ("M4 7 H20 M4 12 H20 M4 17 H13", null),
+        [GlyphKind.MeterTrack] = ("M4 6 H20 M4 18 H20 M7 6 V18 M12 6 V14 M16 6 V14", null),
         // A box with a knob (a device).
         [GlyphKind.Device] = ("M4 5 H20 V19 H4 ZM9 12 A3 3 0 1 0 15 12 A3 3 0 1 0 9 12", null),
         // A bookmark (a preset).
@@ -553,6 +561,8 @@ internal sealed class Glyph : Control
         // Two arrows out to opposite corners (fill the window), and the same arrows turned in.
         [GlyphKind.Expand] = ("M14 4 H20 V10 M20 4 L14 10 M10 20 H4 V14 M4 20 L10 14", null),
         [GlyphKind.Shrink] = ("M20 4 L14 10 M14 5 V10 H19 M4 20 L10 14 M5 14 H10 V19", null),
+        // A row turning into a column (specs/108): a bar across the top, a bar down the left, an arc between.
+        [GlyphKind.TurnGrid] = ("M3.5 3.5 h17 v4 h-17 z M3.5 11 v9.5 h4 v-9.5 z M12 12 A6 6 0 0 1 18 18 M15.5 16.5 L18 19 L20.5 16.5", null),
         [GlyphKind.ChainLink] = ("M4.066 8.428 L9.399 13.763 A3.085 3.085 0 0 0 13.763 9.399 L8.428 4.066 A3.085 3.085 0 0 0 4.066 8.428 ZM10.238 14.601 L15.572 19.933 A3.085 3.085 0 0 0 19.933 15.572 L14.601 10.238 A3.085 3.085 0 0 0 10.238 14.601 Z", null),
     };
 

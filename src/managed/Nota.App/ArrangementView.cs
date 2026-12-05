@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -67,6 +68,7 @@ public sealed partial class ArrangementView : UserControl
     private readonly List<TrackVM> _tracks = new();   // audio + instrument (scrolling)
     private readonly List<TrackVM> _returns = new();  // return buses (pinned footer)
     private readonly Dictionary<int, MeterBar> _meters = new(); // per-track header meters (M6-2)
+    private readonly TrackMeterBatch _meterBatch = new();
     // Per-track header vol/pan controls, refreshed each tick so automation moves them live.
     private readonly Dictionary<int, MiniFader> _volFaders = new();
     private readonly List<(int Track, int Bus, MiniFader Fader)> _sendFaders = new();   // Large headers' sends
@@ -540,14 +542,17 @@ public sealed partial class ArrangementView : UserControl
         footerSeam.BindResource(Border.BackgroundProperty, "Brush.Seam");
 
         var root = new DockPanel();
+        _meterRow = BuildMeterRow();
         DockPanel.SetDock(_overviewRow, Dock.Top);
         DockPanel.SetDock(_sectionsRow, Dock.Top);
+        DockPanel.SetDock(_meterRow, Dock.Top);
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(bottom, Dock.Bottom);
         DockPanel.SetDock(_footerScroller, Dock.Bottom);
         DockPanel.SetDock(footerSeam, Dock.Bottom);
         root.Children.Add(_overviewRow);   // Overview sits above the ruler
         root.Children.Add(_sectionsRow);   // …then the named song sections
+        root.Children.Add(_meterRow);
         root.Children.Add(top);
         root.Children.Add(bottom);
         root.Children.Add(_footerScroller);
@@ -573,6 +578,8 @@ public sealed partial class ArrangementView : UserControl
         island.BindResource(Border.BackgroundProperty, "Brush.BgApp");   // lanes sit on the ground
         island.BindResource(Border.BorderBrushProperty, "Brush.BorderDefault");
         Content = island;
+        AddHandler(PointerWheelChangedEvent, OnTrackZoomWheel, RoutingStrategies.Tunnel);
+        DetachedFromVisualTree += (_, _) => StopTrackZoom();
     }
 
     public IAudioEngine? Engine
@@ -580,6 +587,7 @@ public sealed partial class ArrangementView : UserControl
         get => _engine;
         set
         {
+            if (!ReferenceEquals(_engine, value) && _mappingHandle != 0) _footerLanes.CancelGesture();
             if (_engine is not null) _engine.AutomationTouched -= OnAutomationTouched;
             _engine = value;
             if (_engine is not null) _engine.AutomationTouched += OnAutomationTouched;
@@ -660,7 +668,13 @@ public sealed partial class ArrangementView : UserControl
     public bool AutomationMode
     {
         get => _automationMode;
-        set { if (_automationMode == value) return; _automationMode = value; Refresh(); }
+        set
+        {
+            if (_automationMode == value) return;
+            if (_mappingHandle != 0) _footerLanes.CancelGesture();
+            _automationMode = value;
+            Refresh();
+        }
     }
     /// <summary>While recording, reload the visible envelopes so writes appear live (M9-C).</summary>
     public void RefreshAutomationLive()
@@ -994,14 +1008,15 @@ public sealed partial class ArrangementView : UserControl
     public void UpdateMeters()
     {
         if (_engine is not { } eng) return;
+        _meterBatch.Refresh(eng);
         foreach (var (id, bar) in _meters)
         {
-            if (eng.TryGetTrackMeter(id, out var m)) bar.Push(m);
+            if (_meterBatch.TryGet(id, out var m)) bar.Push(m);
             else bar.Reset();
         }
         foreach (var (id, bar) in _footerMeters)
         {
-            if (eng.TryGetTrackMeter(id, out var m)) bar.Push(m);
+            if (_meterBatch.TryGet(id, out var m)) bar.Push(m);
             else bar.Reset();
         }
         // The master level is the engine's master meter; the master *track* is only its effect chain.
@@ -1083,6 +1098,7 @@ public sealed partial class ArrangementView : UserControl
 
     private void Redraw()
     {
+        PositionMeterMarkers();
         _ruler.InvalidateVisual();
         _sectionsLane.InvalidateVisual();   // spans follow scroll + zoom
         _lanes.InvalidateVisual();
@@ -1143,7 +1159,11 @@ public sealed partial class ArrangementView : UserControl
                 foreach (var c in t.Clips)
                     if (!c.IsMidi && c.Peaks is not null) oldClips[(t.Id, c.ClipIndex)] = c;
         }
-        if (rebuildHeaders) ReloadSections();   // sections live in the engine's project (specs/016)
+        if (rebuildHeaders)
+        {
+            ReloadSections();   // sections live in the engine's project (specs/016)
+            ReloadMeters();
+        }
         if (!movedOnly) ReloadTempo();
         _tracks.Clear();
         _returns.Clear();
@@ -1200,6 +1220,8 @@ public sealed partial class ArrangementView : UserControl
                         StartBeat = ci.StartBeat,
                         LengthBeats = ci.LengthBeats,
                         IsMidi = ci.IsMidi,
+                        SharesSource = eng.GetClipSourceId(ti.Id, c) != 0,
+                        ArrangementLoop = eng.GetArrangementClipLoop(ti.Id, c),
                         Active = ci.IsActive,
                         Name = eng.GetClipName(ti.Id, c),
                     };
@@ -1241,13 +1263,24 @@ public sealed partial class ArrangementView : UserControl
                         const int buckets = 2048;
                         var peaks = new float[buckets * 2];
                         var rms = new float[buckets];
-                        cvm.PeakCount = eng.GetClipPeaks(ti.Id, c, peaks, buckets, rms);
+                        cvm.PeakCount = eng.GetClipPeaks(ti.Id, c, peaks, buckets, rms, useOverview: true);
                         cvm.Peaks = peaks;
                         cvm.Rms = rms;
                     }
                     if (audioInfo)
                     {
                         cvm.Warped = ai.WarpEnabled != 0 && ai.WarpBeats > 0;
+                        cvm.RetainedWarpTiming = cvm.Warped && eng.HasRetainedAudioTiming(ti.Id, c);
+                        if (cvm.Warped)
+                            cvm.PeakSourceSpan = (ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats) - ai.WarpPlayStart;
+                        else if (eng.TryGetSampleInfo(ai.SampleId, out var sample) && sample.SampleRate > 0)
+                        {
+                            double frames = sample.Frames - ai.SourceOffsetFrames;
+                            if (ai.LengthFrames > 0) frames = Math.Min(frames, ai.LengthFrames);
+                            cvm.PeakSourceSpan = frames / sample.SampleRate / Math.Pow(2, ai.PitchSemitones / 12.0);
+                        }
+                        if (cvm.ArrangementLoop is not null)
+                            cvm.AudioLoopTiming = eng.GetAudioLoopTiming(ti.Id, c);
                         cvm.Gain = ai.Gain;
                         cvm.Adsr = eng.GetClipAdsr(ti.Id, c);
                         cvm.TakeId = eng.ClipTakeId(ti.Id, c);
@@ -1603,7 +1636,8 @@ public sealed partial class ArrangementView : UserControl
     internal double Snap(double beat)
     {
         var g = SnapGridState;
-        return g.SnapOn ? SnapGrid.SnapBeat(beat, g.Snap.Beats(GridBarLength), GridBarLength) : beat;
+        if (!g.SnapOn) return beat;
+        return _meterGrid?.Snap(beat, g.Snap) ?? SnapGrid.SnapBeat(beat, g.Snap.Beats(GridBarLength), GridBarLength);
     }
 
     /// <summary>Snap unless Alt is held (Alt = free/fine positioning). Reads the live
@@ -1892,11 +1926,11 @@ public sealed partial class ArrangementView : UserControl
     /// <summary>Esc: cancel an in-progress lane gesture if one is active (no model change),
     /// otherwise clear any selection (req 1.2.6 / 2.11). Returns true if it did something.</summary>
     /// <summary>Abort any in-progress lane gesture with no model change (window focus loss).</summary>
-    public void CancelActiveGesture() { _lanes.CancelGesture(); _footerLanes.CancelGesture(); CancelSectionsGesture(); }
+    public void CancelActiveGesture() { _lanes.CancelGesture(); _footerLanes.CancelGesture(); CancelSectionsGesture(); CancelMeterDrag(); }
 
     internal bool EscapePressed()
     {
-        if (_lanes.CancelGesture() | _footerLanes.CancelGesture() | CancelSectionsGesture()) return true;
+        if (_lanes.CancelGesture() | _footerLanes.CancelGesture() | CancelSectionsGesture() | CancelMeterDrag()) return true;
         bool had = _sel.Count > 0 || SelTrackId > 0 || HasAutoSelection || HasTimeSelection;
         if (HasAutoSelection) ClearAutoSelection();
         if (HasTimeSelection) ClearTimeSelection();
@@ -2261,19 +2295,30 @@ public sealed partial class ArrangementView : UserControl
         return any;
     }
 
+    /// <summary>Drop any tool preview before an edit changes clip indices or copies or replaces a source.</summary>
+    public event Action? ClipSourcesChanging;
+
+    internal void MakeClipsUnique(IReadOnlyList<(int Track, int Clip)> members)
+    {
+        if (_engine is not { } engine || members.Count == 0) return;
+        ClipSourcesChanging?.Invoke();
+        OneUndoStep(() =>
+        {
+            foreach (var (track, clip) in members)
+                engine.MakeClipUnique(track, clip);
+        });
+        Refresh();
+    }
+
     /// <summary>Runs <paramref name="edit"/>, which removes clips, and tells the open editors
     /// where the rest went: a removal shifts the later clips of a track down an index, and an
     /// editor still on the old index would show — and edit — a clip that is gone or another one
     /// (#647). The removal is passed on as a block move, so an undo or redo of it takes the
     /// editors along too.</summary>
-    /// <summary>Clips are about to be removed: a clip tool's preview is dropped first, while the
-    /// indices it would put the clip's own notes back under still name its clips.</summary>
-    public event Action? ClipsRemoving;
-
     internal void RemovingClips(IEnumerable<int> touched, Action edit)
     {
         // The rows, and the touched tracks besides (a folded group's children have no row).
-        ClipsRemoving?.Invoke();
+        ClipSourcesChanging?.Invoke();
         var tracks = _tracks.Select(t => t.Id).Concat(touched).Where(id => id > 0).Distinct().ToList();
         var before = ClipStartsOf(tracks);
         edit();
@@ -2974,17 +3019,18 @@ public sealed partial class ArrangementView : UserControl
         MenuItem? midiFrom = null;
         if (vm is { IsInstrument: true })
         {
-            int curSrc = _engine.GetTrackMidiSource(trackId);
-            string curName = curSrc > 0 ? Loc.T("common.removed_track") : Loc.T("common.none");
+            var currentSources = _engine.GetTrackMidiSources(trackId);
+            int curSrc = currentSources.Length > 1 ? MidiInputPick.KeepInternalSources : currentSources.FirstOrDefault(-1);
             var others = _tracks.Where(v => v.Id != trackId && v.IsInstrument).ToList();
-            foreach (var v in others) if (v.Id == curSrc) curName = v.Name.Length > 0 ? v.Name : Loc.F("common.track_n", v.Id);
+            string curName = MidiInputPick.InternalSourcesLabel(_engine, trackId, others.Select(v => (v.Id, v.Name)));
             midiFrom = MenuKit.ValueItem(Loc.T("arrangement.midi_from"), GlyphKind.Note, curName);
             MenuItem Src(string label, int src)
             {
                 var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = curSrc == src };
-                mi.Click += (_, _) => _engine.SetTrackMidiSource(trackId, src);
+                mi.Click += (_, _) => { if (src != MidiInputPick.KeepInternalSources) _engine.SetTrackMidiSource(trackId, src); };
                 return mi;
             }
+            if (currentSources.Length > 1) { midiFrom.Items.Add(Src(curName, MidiInputPick.KeepInternalSources)); midiFrom.Items.Add(new Separator()); }
             midiFrom.Items.Add(Src(Loc.T("common.none"), -1));
             if (others.Count > 0) midiFrom.Items.Add(new Separator());
             foreach (var v in others)
@@ -3608,6 +3654,7 @@ public sealed partial class ArrangementView : UserControl
     private static readonly IBrush LaneBgB = NotaPalette.LaneB; // Brush.LaneB
     private static readonly IBrush ChromeBg = NotaPalette.BgSunken; // Brush.BgSunken
     private static readonly IPen BeatPen = new Pen(NotaPalette.GridBeat, 1); // Brush.GridBeat
+    private static readonly IPen GridAccentPen = new Pen(NotaPalette.GridBar, 2);
     private static readonly IPen BarPen = new Pen(NotaPalette.GridBar, 1);   // Brush.GridBar
     // Phrase lines (specs/092): a step above the bar line, a neutral grey moved from the bar
     // line toward the tertiary text — derived, so it follows every theme (user themes too) without
@@ -3841,16 +3888,36 @@ public sealed partial class ArrangementView : UserControl
     private void DrawGrid(DrawingContext ctx, double w, double h)
     {
         if (_pixelsPerBeat <= 0) return;
-        double step = SnapGridState.Draw.Beats(GridBarLength);
+        var draw = SnapGridState.Draw;
+        double step = draw.Beats(GridBarLength);
         double bar = TempoAxis ? TempoBarLength : _beatsPerBar > 0 ? _beatsPerBar : 4;
         double first = XToBeat(0), last = XToBeat(w);
-        foreach (double b in SnapGrid.GridLines(first, last, step, GridBarLength))
+        var lines = _meterGrid?.Lines(first, last, region => draw.Beats(region.BarLength))
+            ?? SnapGrid.GridLines(first, last, step, GridBarLength);
+        foreach (double b in lines)
         {
             double x = BeatToX(b);
-            var pen = PhraseLines.IsPhraseLine(b, _phraseBars, GridBarLength) ? PhrasePen
-                : IsWhole(b / bar) ? BarPen : IsWhole(b) ? BeatPen : SubBeatPen;
+            IPen pen;
+            if (_meterGrid is { } meter)
+            {
+                var region = meter.AtBeat(b);
+                double offset = b - region.StartBeat;
+                bool barLine = IsWhole(offset / region.BarLength);
+                pen = barLine && PhraseLines.StartsPhrase(meter.BarAtBeat(b), _phraseBars) ? PhrasePen
+                    : barLine ? BarPen : IsWhole(offset / region.BeatLength) ? BeatPen : SubBeatPen;
+            }
+            else
+                pen = PhraseLines.IsPhraseLine(b, _phraseBars, GridBarLength) ? PhrasePen
+                    : IsWhole(b / bar) ? BarPen : IsWhole(b) ? BeatPen : SubBeatPen;
             ctx.DrawLine(pen, new Point(x, 0), new Point(x, h));
         }
+
+        if (_meterGrid is { } accents)
+            foreach (double beat in accents.AccentLines(first, last, _pixelsPerBeat))
+            {
+                double x = BeatToX(beat);
+                ctx.DrawLine(GridAccentPen, new Point(x, 0), new Point(x, h));
+            }
 
         static bool IsWhole(double v) => Math.Abs(v - Math.Round(v)) < 1e-6;
     }

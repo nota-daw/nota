@@ -77,20 +77,33 @@ fi
 # no GLIBCXX_/CXXABI_ versioned references at all — scripts/check-glibc-floor.sh
 # verifies that. Harmless on newer local build hosts.
 STATIC_CXX_RT="-static-libstdc++ -static-libgcc"
-cmake -G Ninja -S src/native/nota.engine -B "${NATIVE}" \
+# Run a noisy step quietly, but print its output if it fails: compiler errors go to
+# stdout (ninja), so a bare >/dev/null would leave CI with only "exit code 1".
+quiet() {
+  local log
+  log="$(mktemp)"
+  if ! "$@" >"${log}" 2>&1; then
+    echo "!! failed: $*" >&2
+    tail -n 200 "${log}" >&2
+    rm -f "${log}"
+    return 1
+  fi
+  rm -f "${log}"
+}
+quiet cmake -G Ninja -S src/native/nota.engine -B "${NATIVE}" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_SHARED_LINKER_FLAGS="${STATIC_CXX_RT}" \
-  -DCMAKE_EXE_LINKER_FLAGS="${STATIC_CXX_RT}" >/dev/null
-cmake --build "${NATIVE}" >/dev/null
+  -DCMAKE_EXE_LINKER_FLAGS="${STATIC_CXX_RT}"
+quiet cmake --build "${NATIVE}"
 
 echo "==> Publishing managed app (${RID}, self-contained)…"
 rm -rf "${PUB}"
-dotnet publish src/managed/Nota.App -c Release -r "${RID}" --self-contained true \
-  "-p:NotaNativeDir=$(pwd)/${NATIVE}" -p:DebugType=none -p:DebugSymbols=false -o "${PUB}" >/dev/null
+quiet dotnet publish src/managed/Nota.App -c Release -r "${RID}" --self-contained true \
+  "-p:NotaNativeDir=$(pwd)/${NATIVE}" -p:DebugType=none -p:DebugSymbols=false -o "${PUB}"
 
 # The csproj copies the native artifacts for a linux RID; copy them explicitly too
 # as a safety net.
-cp -f "${NATIVE}/libnota_engine.so" "${PUB}/"
+cp -f "${NATIVE}"/libnota_*.so "${PUB}/"
 [ -f "${NATIVE}/nota-scanworker" ] && cp -f "${NATIVE}/nota-scanworker" "${PUB}/"
 
 echo "==> Assembling AppDir…"

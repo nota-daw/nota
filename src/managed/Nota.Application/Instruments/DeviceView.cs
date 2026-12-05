@@ -10,12 +10,49 @@
 
 namespace Nota.Application;
 
+[Flags]
+public enum DeviceParamFlags : uint
+{
+    Sound = 0,
+    EditorView = 1u << 0,
+    DisplayState = 1u << 1,
+    Config = 1u << 2,
+    NoPreset = 1u << 3,
+}
+
 public static class DeviceView
 {
     public const string ParamName = "View";
 
     /// <summary>True for the param name that holds the card size.</summary>
     public static bool IsViewParam(string name) => name == ParamName;
+
+    public static DeviceParamFlags Flags(IAudioEngine engine, int trackId, int deviceIndex, int paramIndex)
+        => engine.DeviceParamFlags(trackId, deviceIndex, paramIndex);
+
+    public static DeviceParamFlags Flags(IAudioEngine engine, int builtinKind, int paramIndex)
+        => builtinKind >= 0 ? engine.BuiltinDeviceParamFlags(builtinKind, paramIndex) : DeviceParamFlags.Sound;
+
+    /// <summary>Parameters belonging to editor view, visualiser/audition display, or runtime config rather than an A/B sound snapshot.</summary>
+    public static bool IsSnapshotExcludedParam(IAudioEngine engine, int trackId, int deviceIndex, int paramIndex)
+        => (Flags(engine, trackId, deviceIndex, paramIndex) &
+            (DeviceParamFlags.EditorView | DeviceParamFlags.DisplayState | DeviceParamFlags.NoPreset)) != 0;
+
+    /// <summary>Parameters that configure structural audio state and are excluded from automation, MIDI Learn, and pickers.</summary>
+    public static bool IsConfigurationParam(IAudioEngine engine, int trackId, int deviceIndex, int paramIndex)
+        => (Flags(engine, trackId, deviceIndex, paramIndex) & DeviceParamFlags.Config) != 0;
+
+    /// <summary>Parameters captured in, restored from, and reset with effect presets.</summary>
+    public static bool IsPresetParam(IAudioEngine engine, int trackId, int deviceIndex, int paramIndex)
+        => (Flags(engine, trackId, deviceIndex, paramIndex) & (DeviceParamFlags.EditorView | DeviceParamFlags.NoPreset)) == 0;
+
+    /// <summary>True for a controllable sound parameter (excludes editor view, retired empty slots, and configuration switches).</summary>
+    public static bool IsSoundParam(IAudioEngine engine, int trackId, int deviceIndex, int paramIndex)
+        => (Flags(engine, trackId, deviceIndex, paramIndex) & (DeviceParamFlags.EditorView | DeviceParamFlags.Config)) == 0;
+
+    /// <summary>True for a built-in effect kind's controllable sound parameter.</summary>
+    public static bool IsSoundParam(IAudioEngine engine, int builtinKind, int paramIndex)
+        => (Flags(engine, builtinKind, paramIndex) & (DeviceParamFlags.EditorView | DeviceParamFlags.Config)) == 0;
 
     /// <summary>The index of the device's View param, or -1 when it has only one size.</summary>
     public static int Index(IAudioEngine engine, int trackId, int deviceIndex)

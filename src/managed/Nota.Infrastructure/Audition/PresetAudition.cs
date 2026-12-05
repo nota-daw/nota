@@ -104,13 +104,7 @@ public sealed partial class PresetAudition : IPresetAudition
                             try { rig.InstrumentState(System.Convert.FromBase64String(doc.StateBase64)); }
                             catch (System.FormatException) { }
                         }
-                        // A Nota Grain factory preset is heard on its own source.
-                        if (kind == 10 && !string.IsNullOrEmpty(doc.GrainSource))
-                        {
-                            var src = Grain.GrainSources.ById(doc.GrainSource);
-                            var path = Grain.GrainSourceLibrary.Ensure(doc.GrainSource);
-                            if (src is null || path is null || !rig.SetSamplerSample(path, src.Root)) return false;
-                        }
+                        if (kind == 10 && PresetService.LoadGrainSample(doc, rig.SetSamplerSample).Length > 0) return false;
                         // Nota Mosaic: its multisample (a factory source, the preset's program, else the felt piano).
                         if (kind == MosaicModel.Kind)
                         {
@@ -201,7 +195,7 @@ public sealed partial class PresetAudition : IPresetAudition
         [11] = "Nota Beat Repeat", [12] = "Nota Crush", [13] = "Nota Dynamic EQ-8", [14] = "Nota Ceiling",
         [15] = "Nota Strata", [16] = "Nota EQ-3", [17] = "Nota Forge", [18] = "Nota Level", [19] = "Nota Shutter",
         [20] = "Nota Chamber", [21] = "Nota Prism", [22] = "Nota Lens", [23] = "Nota Flanger", [24] = "Nota Phaser",
-        [25] = "Nota Chorus", [26] = "Nota Vocoder",
+        [25] = "Nota Chorus", [26] = "Nota Vocoder", [27] = "Nota Color",
     };
 
     private static string DeviceName(PresetDocument doc, int kind, bool instrument = false, bool midi = false)

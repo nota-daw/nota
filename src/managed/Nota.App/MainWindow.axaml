@@ -80,6 +80,7 @@
             <NativeMenuItem Header="{app:T 'common.mixer'}" app:Commands.Id="view.mixer"/>
             <NativeMenuItem Header="{app:T 'assistant.title'}" app:Commands.Id="view.assistant"/>
             <NativeMenuItem Header="{app:T 'main.mixer_in_its_own_window'}" app:Commands.Id="view.mixerFloat" ToggleType="CheckBox"/>
+            <NativeMenuItem Header="{app:T 'midi_routes.title'}" app:Commands.Id="view.midiRoutes" ToggleType="CheckBox"/>
             <NativeMenuItem Header="{app:T 'main.connect_phone'}" app:Commands.Id="view.connectPhone"/>
             <NativeMenuItem Header="{app:T 'main.articulation_maps'}" app:Commands.Id="view.articulationMaps"/>
             <NativeMenuItemSeparator/>
@@ -88,6 +89,7 @@
             <NativeMenuItem Header="{app:T 'main.clip_editor_fills_the_window'}" app:Commands.Id="view.maximizeDetail" ToggleType="CheckBox"/>
             <NativeMenuItem Header="{app:T 'main.toggle_overview'}" app:Commands.Id="view.toggleOverview"/>
             <NativeMenuItem Header="{app:T 'main.toggle_sections'}" app:Commands.Id="view.toggleSections"/>
+            <NativeMenuItem Header="{app:T 'main.toggle_meter_track'}" app:Commands.Id="view.toggleMeterTrack"/>
             <NativeMenuItem Header="{app:T 'main.toggle_full_screen'}" app:Commands.Id="view.fullscreen"/>
             <NativeMenuItem Header="{app:T 'main.show_menu_bar'}" app:Commands.Id="view.menuBar" ToggleType="CheckBox"/>
             <NativeMenuItemSeparator/>
@@ -138,12 +140,18 @@
             Background="{DynamicResource Brush.BgApp}"
             BorderBrush="{DynamicResource Brush.BorderDefault}" BorderThickness="0,0,0,1"
             PointerPressed="OnTitleBarPressed">
-      <Grid x:Name="TitleBarRow" ColumnDefinitions="78,*,Auto" Margin="0,0,12,0">
-        <TextBlock x:Name="DocTitleText" Grid.Column="0" Grid.ColumnSpan="3" Text="Nota" Classes="Heading"
-                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        </StackPanel>
-      </Grid>
+      <!-- The title spans the whole bar (not the inset row), so it centres on the window,
+           sliding aside only to stay clear of the traffic lights / caption buttons. -->
+      <Panel>
+        <Grid x:Name="TitleBarRow" ColumnDefinitions="78,*,Auto" Margin="0,0,12,0">
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          </StackPanel>
+        </Grid>
+        <app:TitleCenterPanel x:Name="DocTitleRow" LeftInset="78" RightInset="12" IsHitTestVisible="False">
+          <TextBlock x:Name="DocTitleText" Text="Nota" Classes="Heading" TextTrimming="CharacterEllipsis"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </app:TitleCenterPanel>
+      </Panel>
     </Border>
 
     <!-- In-window menu bar for Windows/Linux (empty on macOS: menus go to the system bar):
@@ -344,6 +352,11 @@
           <!-- Assistant: answers from the manual and Show me (specs/098). Runs view.assistant. -->
           <ToggleButton x:Name="AssistantToggle" Classes="tp-icon" Click="OnToggleAssistantButton">
             <app:Glyph Kind="Assistant" Size="16"/>
+          </ToggleButton>
+          <ToggleButton x:Name="MeterTrackToggle" Classes="tp-icon" Click="OnToggleMeterTrackButton"
+                        ToolTip.Tip="{app:T 'main.toggle_meter_track'}"
+                        AutomationProperties.Name="{app:T 'main.toggle_meter_track'}">
+            <app:Glyph Kind="MeterTrack" Size="16"/>
           </ToggleButton>
           <!-- Shown only while a hand-moved control has taken a lane over from
                playback (M9-C); one click hands every overridden lane back. -->
