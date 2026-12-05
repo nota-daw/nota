@@ -72,8 +72,10 @@ class MidiSurface {
         LearnFn&& learn) {
         auto learnCopy = [&] {
             if (status == 0xB0) learn(0, channel, d1, d2);
-            else if (status == 0x90) learn(1, channel, d1, d2);
-            else if (status == 0x80) learn(1, channel, d1, 0);
+            else if (status == 0x90)
+                learn(1, channel, d1, d2);
+            else if (status == 0x80)
+                learn(1, channel, d1, 0);
         };
         if (claimed(source, status, channel, d1)) {
             const int32_t st = (status == 0x90 && d2 == 0) ? 0x80 : status;

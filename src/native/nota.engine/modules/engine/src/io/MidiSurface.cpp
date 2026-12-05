@@ -186,7 +186,11 @@ int32_t MidiSurface::selfTest() {
         auto release = [&](int32_t status) {
             s.route(
                 2, status, 0, 60, status == 0x80 ? 64 : 0, [&] { ++instruments; },
-                [&](int k, int, int, int v) { kind = k; value = v; ++offs; });
+                [&](int k, int, int, int v) {
+                    kind = k;
+                    value = v;
+                    ++offs;
+                });
         };
         release(0x80);
         if (offs != 1 || kind != 1 || value != 0) return 2;
