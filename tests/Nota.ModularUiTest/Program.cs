@@ -626,6 +626,78 @@ if (args.Contains("--arrangement-clip-copy"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--controller-redraw"))
+{
+    foreach (bool higher in new[] { true, false })
+    foreach (string pass in new[] { "separate swipe", "full return", "partial return" })
+    {
+        float oldValue = higher ? 0.25f : 0.75f;
+        float newValue = higher ? 0.75f : 0.25f;
+        using var controllerEngine = new NotaEngine();
+        int track = controllerEngine.AddInstrumentTrack();
+        int clip = controllerEngine.AddMidiClip(track, 0, 4);
+        const int ctl = MidiController.ModWheel;
+        AutomationPoint[] ReadCurve() => controllerEngine.GetMidiClipController(track, clip, ctl);
+        controllerEngine.SetMidiClipController(track, clip, ctl, [new(0, oldValue), new(4, oldValue)]);
+        var beforeRedraw = ReadCurve();
+        int commits = 0;
+        var roll = new PianoRollView
+        {
+            GetController = _ => ReadCurve(),
+            SetController = (_, points) => { controllerEngine.SetMidiClipController(track, clip, ctl, points); commits++; },
+        };
+        roll.SetNotes([new NotaNote(60, 1, 1, 0.5f)], 4);
+        var host = new Window { Width = 1000, Height = 600, Content = roll };
+        host.Show(); Pump();
+        Invoke(roll, "SelectController", ctl);
+        Pump();
+        var lane = Prop<Control>(roll, "_ctlLane");
+        Point At(double beat, float value) => lane.TranslatePoint(
+            new Point((double)Invoke(lane, "XOf", beat)!, (double)Invoke(lane, "ValueToY", value)!), host)!.Value;
+        void Move(double beat, float value)
+            => host.MouseMove(At(beat, value), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+
+        double redrawStart = pass == "partial return" ? 2.5 : 1;
+        if (pass != "separate swipe")
+        {
+            host.MouseDown(At(1, oldValue), Avalonia.Input.MouseButton.Left);
+            Move(1.4, oldValue); Move(1.8, oldValue); Move(2.2, oldValue); Move(2.6, oldValue); Move(3, oldValue);
+            Move(3, newValue);
+            Move(2.7, newValue);
+            if (redrawStart == 1)
+            {
+                Move(2.3, newValue); Move(1.9, newValue); Move(1.5, newValue);
+            }
+            Move(redrawStart, newValue);
+            host.MouseUp(At(redrawStart, newValue), Avalonia.Input.MouseButton.Left);
+        }
+        else
+        {
+            host.MouseDown(At(1, oldValue), Avalonia.Input.MouseButton.Left);
+            Move(2, oldValue); Move(3, oldValue);
+            host.MouseUp(At(3, oldValue), Avalonia.Input.MouseButton.Left);
+            beforeRedraw = ReadCurve();
+            host.MouseDown(At(3, newValue), Avalonia.Input.MouseButton.Left);
+            Move(2.7, newValue); Move(2, newValue); Move(1, newValue);
+            host.MouseUp(At(1, newValue), Avalonia.Input.MouseButton.Left);
+        }
+        var curve = ReadCurve();
+        float ValueAt(double beat) => ControllerStroke.ValueAt(curve, beat);
+        string scenario = $"{(higher ? "higher" : "lower")} redraw, {pass}";
+        Check(Enumerable.Range(0, 101).All(i => Math.Abs(ValueAt(redrawStart + 0.01 + (2.99 - redrawStart - 0.01) * i / 100) - newValue) < 0.015f),
+            $"{scenario}: latest pass replaces the whole overlap");
+        Check(Math.Abs(ValueAt(0.5) - oldValue) < 1e-5f && Math.Abs(ValueAt(3.5) - oldValue) < 1e-5f,
+            $"{scenario}: points outside the stroke keep their values");
+        if (pass == "partial return")
+            Check(Math.Abs(ValueAt(2.25) - oldValue) < 1e-5f,
+                $"{scenario}: values before the turnaround endpoint stay intact");
+        Check(commits == (pass == "separate swipe" ? 2 : 1), $"{scenario}: one commit per gesture");
+        Check(controllerEngine.Undo() && ReadCurve().SequenceEqual(beforeRedraw), $"{scenario}: undo restores the previous curve");
+        host.Close();
+    }
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-viewport"))
 {
     var roll = new PianoRollView();

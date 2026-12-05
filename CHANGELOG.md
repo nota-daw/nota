@@ -220,6 +220,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+
+- Piano Roll MIDI CC swipes replace earlier values when redrawing or reversing direction, keeping the curve outside the swipe intact (#1185).
 - **Window and dialog titles sit in the middle of the window.** On Windows the title was pulled
   left by the room kept for the window buttons, and dialog titles were off centre on every
   platform; now a title is centred on its window and moves aside only if it would run into

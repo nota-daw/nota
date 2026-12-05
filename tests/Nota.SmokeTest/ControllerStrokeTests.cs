@@ -45,6 +45,26 @@ internal static class ControllerStrokeTests
 
     public static IEnumerable<(bool Ok, string Label)> Run()
     {
+        foreach (bool leftward in new[] { false, true })
+        {
+            var gesture = new ControllerStroke.Gesture();
+            double Beat(double beat) => leftward ? 4 - beat : beat;
+            gesture.Add((Beat(1), 0.25f));
+            gesture.Add((Beat(2), 0.25f));
+            gesture.Add((Beat(3), 0.25f));
+            gesture.Add((Beat(3), 0.75f));
+            gesture.Add((Beat(2.5), 0.75f));
+            var curve = ControllerStroke.Apply(Array.Empty<AutomationPoint>(), gesture.Samples());
+            yield return (Math.Abs(Oracle(curve, Beat(2.25)) - 0.25f) < 1e-5f
+                && Math.Abs(Oracle(curve, Beat(2.75)) - 0.75f) < 1e-5f,
+                $"a partial return preserves the untouched side ({(leftward ? "right" : "left")})");
+        }
+
+        var longStroke = new ControllerStroke.Gesture();
+        for (int beat = 32_768; beat >= 0; beat--) longStroke.Add((beat, 0.5f));
+        var ordered = longStroke.Samples();
+        yield return (ordered.Count == 32_769 && ordered.Select((p, i) => p.Beat == i).All(x => x),
+            "a long leftward swipe keeps every sample in beat order");
         var shaped = new AutomationPoint[] { new(0, 0f, -1f), new(4, 1f, 0f) };
         var stroke = new (double Beat, float Value)[] { (1, 0.4f), (2, 0.6f) };
         var merged = ControllerStroke.Apply(shaped, stroke);
