@@ -169,6 +169,18 @@ public static class ShortcutLayout
             F(Loc.T("preferences.drag_a_devices_header"), Loc.T("preferences.move_it_within_its_chain")),
             F(Loc.T("preferences.click_a_device"), Loc.T("preferences.select_it_for_c_x")),
         ]));
+        groups.Add(new(Loc.T("keys.group.pattern"),
+        [
+            F(Loc.T("keys.fixed.pattern_click_step"), Loc.T("keys.fixed.pattern_click_step_action")),
+            F(Loc.T("keys.fixed.pattern_drag"), Loc.T("keys.fixed.pattern_drag_action")),
+            F(Loc.T("keys.fixed.pattern_shift_click"), Loc.T("keys.fixed.pattern_shift_click_action")),
+            F(Loc.T("keys.fixed.pattern_shift_drag_up"), Loc.T("keys.fixed.pattern_shift_drag_up_action")),
+            F(Loc.T("keys.fixed.pattern_shift_drag_across"), Loc.T("keys.fixed.pattern_shift_drag_across_action")),
+            F(Loc.T("keys.fixed.pattern_wheel"), Loc.T("keys.fixed.pattern_wheel_action")),
+            F(Loc.T("keys.fixed.pattern_row_header"), Loc.T("keys.fixed.pattern_row_header_action")),
+            F(Loc.T("keys.fixed.pattern_double_click_row"), Loc.T("keys.fixed.pattern_double_click_row_action")),
+            F(Loc.T("keys.fixed.pattern_resolution_chip"), Loc.T("keys.fixed.pattern_resolution_chip_action")),
+        ]));
         groups.Add(new(Loc.T("preferences.audio_clip_editor"),
         [
             F(Loc.T("preferences.click_drag_the_ruler"), Loc.T("preferences.move_the_playhead_there_drag")),

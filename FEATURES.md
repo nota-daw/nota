@@ -603,14 +603,21 @@ own window — see
   their sections in one column while they fit the editor's height and in two side by side when
   they don't and the editor is wide enough, so the controls stay in view; only past that do
   they scroll. Sections keep their order and are never split between columns.
-- **Pattern (step sequencer)**: on a Drum Rack track the detail panel gains a **Pattern**
-  tab between Devices and Clip — a drum-machine grid with one row per loaded pad. Click a
-  step to place a hit, shift-click for an accent, drag across the grid to paint, and use
-  the velocity lane under the selected row. The grid is 1/4 to 1/32, it follows the clip's
-  length (paging in 64-step windows on long clips), the playing step lights up, and the
-  pads audition by name. It is not a second copy of the pattern: the grid **is** the MIDI
-  clip, so steps written here appear in the piano roll and notes drawn there light up as
-  steps.
+- **Pattern (step sequencer)**: every MIDI clip has a **Pattern** tab in the detail panel,
+  between Devices and Clip. It shows a step grid with one row per note. On a Drum Rack the
+  rows are its loaded pads. On any other instrument track the rows start from the clip's
+  notes (or a starter drum set), and you can add, remove, rename and re-pitch them; names
+  and step sizes are saved with the project. Each row has its own step size, 1/4 to 1/32,
+  straight or triplet, and spans the whole clip. When a clip opens, each row picks the step
+  size that fits its notes. Notes off the grid show as marks.
+  - Click a step to place a hit, drag to paint, ⇧-click to accent.
+  - Velocity is the fill height of each step. ⇧-drag up or down sets it, ⇧-drag across
+    brushes it, ⌘ + wheel nudges it.
+  - Rows can be compact, normal or tall. Long clips page by bars. The playing step lights
+    up, and holding a row header plays its note.
+
+  It is not a second copy of the pattern: the grid **is** the MIDI clip. Steps written here
+  appear in the piano roll, and notes drawn there light up as steps.
 - **MIDI file import**: `.mid` files show in the browser's Files tab and drop from there or
   from Finder / Explorer. On the arrangement the file becomes MIDI clips at the drop point —
   the first part on the target track, every other part on its own new track (drum parts get

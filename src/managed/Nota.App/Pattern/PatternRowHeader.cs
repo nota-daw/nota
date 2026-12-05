@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// One Pattern row's header (specs/122): colour, name, pitch, step count and the row's
+// resolution chip. Holding it plays the row's note on the track; a double-click renames it;
+// the right-click menu renames, re-pitches, detects the resolution or removes the row (a Drum
+// Rack's pads make its rows, so there only rename and detect are offered).
+
+using System;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Nota.Application.Localization;
+using Nota.Presentation.Pattern;
+
+namespace Nota.App.Pattern;
+
+internal sealed class PatternRowHeader : Border
+{
+    private readonly PatternView _view;
+    private readonly int _index;
+    private readonly PatternRow _row;
+    private readonly TextBlock _steps;
+    private readonly TextBlock _resText;
+    private readonly Border _chip;
+    private readonly Grid _nameSlot;
+    private readonly TextBlock _name;
+    private StepResolution _res;
+
+    public PatternRowHeader(PatternView view, int index, PatternRow row, StepResolution res, int steps, IBrush hue, double height)
+    {
+        _view = view;
+        _index = index;
+        _row = row;
+        _res = res;
+        Height = height;
+        Background = Brushes.Transparent;
+        BorderBrush = NotaPalette.Seam;
+        BorderThickness = new Thickness(0, 0, 1, 0);
+        Padding = new Thickness(10, 0, 8, 0);
+        Cursor = new Cursor(StandardCursorType.Hand);
+        ToolTip.SetTip(this, row.HasCustomName && row.FromPad
+            ? Loc.F("pattern.custom_name_pad", row.DefaultName)
+            : Loc.F("pattern.row_tip", row.Name, PatternRows.NoteName(row.Pitch)));
+
+        var swatch = new Border { Width = 4, Margin = new Thickness(0, 4), CornerRadius = NotaRadius.Fine, Background = hue };
+        _name = PatternView.Text(row.Name, NotaType.Body, NotaPalette.TextPrimary);
+        _name.TextTrimming = TextTrimming.CharacterEllipsis;
+        var nameLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { _name } };
+        if (row.HasCustomName)   // a small mark: this name is the user's, not the pad's or the note's
+            nameLine.Children.Add(new Border { Width = 4, Height = 4, CornerRadius = NotaRadius.Fine, Background = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center });
+        _nameSlot = new Grid { Children = { nameLine }, ClipToBounds = true };
+
+        // A row named after its note would say the pitch twice; the column stays, empty, so the
+        // step counts and chips line up down the grid.
+        string noteName = PatternRows.NoteName(row.Pitch);
+        var pitch = PatternView.Text(row.Name == noteName ? "" : noteName, NotaType.Caption, NotaPalette.TextTertiary);
+        pitch.Width = 28; pitch.TextAlignment = TextAlignment.Right;
+        _steps = PatternView.Text(NotaNum.Str(steps, "0"), NotaType.Caption, NotaPalette.TextTertiary);
+        _steps.Width = 20; _steps.TextAlignment = TextAlignment.Right;
+
+        _resText = PatternView.Text(res.Id, NotaType.Caption, NotaPalette.TextSecondary);
+        _chip = new Border
+        {
+            Height = Math.Min(18, height - 2), MinWidth = 48, CornerRadius = NotaRadius.Cell, Padding = new Thickness(6, 0), Background = NotaPalette.Well,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new DockPanel
+            {
+                LastChildFill = false,
+                Children = { _resText, new Glyph(GlyphKind.CaretDown, 8) { Foreground = NotaPalette.TextTertiary, [DockPanel.DockProperty] = Dock.Right, Margin = new Thickness(4, 0, 0, 0) } },
+            },
+        };
+        _chip.PointerEntered += (_, _) => _chip.Background = NotaPalette.SurfaceRaised;
+        _chip.PointerExited += (_, _) => _chip.Background = NotaPalette.Well;
+        _chip.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(_chip).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            OpenResolutionMenu();
+        };
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = 7 };
+        Grid.SetColumn(_nameSlot, 1); Grid.SetColumn(pitch, 2); Grid.SetColumn(_steps, 3); Grid.SetColumn(_chip, 4);
+        grid.Children.Add(swatch); grid.Children.Add(_nameSlot); grid.Children.Add(pitch); grid.Children.Add(_steps); grid.Children.Add(_chip);
+        Child = grid;
+
+        PointerEntered += (_, _) => Background = NotaPalette.SurfaceHover;
+        PointerExited += (_, _) => Background = Brushes.Transparent;
+        PointerPressed += OnPressed;
+        PointerReleased += (_, e) => { _view.ReleaseHeld(); e.Pointer.Capture(null); };
+        PointerCaptureLost += (_, _) => _view.ReleaseHeld();
+    }
+
+    public void SetResolution(StepResolution res, int steps)
+    {
+        _res = res;
+        _resText.Text = res.Id;
+        _steps.Text = NotaNum.Str(steps, "0");
+    }
+
+    private void OnPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var pt = e.GetCurrentPoint(this);
+        if (pt.Properties.IsRightButtonPressed) { e.Handled = true; OpenRowMenu(); return; }
+        if (!pt.Properties.IsLeftButtonPressed) return;
+        e.Handled = true;
+        if (e.ClickCount >= 2) { _view.ReleaseHeld(); BeginRename(); return; }
+        _view.Audition(_index);
+        e.Pointer.Capture(this);
+    }
+
+    private void OpenResolutionMenu()
+        => _view.ResolutionMenu(_chip, _res, r => _view.SetRowResolution(_index, r),
+                                detect: () => _view.DetectRow(_index), applyAll: () => _view.SetAllResolutions(_res));
+
+    private void OpenRowMenu()
+    {
+        var flyout = new MenuFlyout();
+        var rename = MenuKit.Item(Loc.T("pattern.rename"), GlyphKind.Edit, BeginRename);
+        var detect = MenuKit.Item(Loc.T("pattern.detect_resolution"), null, () => _view.DetectRow(_index));
+        if (_row.FromPad)
+        {
+            MenuKit.AddGroups(flyout.Items, new Control[] { rename, detect });
+        }
+        else
+        {
+            var pitch = MenuKit.ValueItem(Loc.T("pattern.pitch"), GlyphKind.Note, PatternRows.NoteName(_row.Pitch));
+            void Step(string label, int delta)
+            {
+                int to = _row.Pitch + delta;
+                pitch.Items.Add(MenuKit.Item(label, null, () => _view.RepitchRow(_index, to), enabled: to is >= 0 and <= 127));
+            }
+            Step(Loc.T("pattern.semitone_up"), 1);
+            Step(Loc.T("pattern.semitone_down"), -1);
+            Step(Loc.T("pattern.octave_up"), 12);
+            Step(Loc.T("pattern.octave_down"), -12);
+            var remove = MenuKit.Danger(Loc.T("pattern.remove_row"), GlyphKind.Trash, () => _view.RemoveRow(_index));
+            MenuKit.AddGroups(flyout.Items, new Control[] { rename, pitch, detect }, new Control[] { remove });
+        }
+        flyout.ShowAt(this, showAtPointer: true);
+    }
+
+    // Rename in place: Enter keeps it, Esc or losing focus without Enter puts the old name back;
+    // an empty name returns to the pad's or the note's.
+    private void BeginRename()
+    {
+        var box = new TextBox
+        {
+            Text = _row.Name, FontSize = NotaType.Body, MinHeight = 0, Height = Math.Min(22, Height - 4),
+            Padding = new Thickness(4, 0), VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        bool done = false;
+        void Finish(bool keep)
+        {
+            if (done) return;
+            done = true;
+            if (keep) _view.RenameRow(_index, box.Text);   // rebuilds the grid
+            else { _nameSlot.Children.Remove(box); _nameSlot.Children[0].IsVisible = true; }
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { e.Handled = true; Finish(true); }
+            else if (e.Key == Key.Escape) { e.Handled = true; Finish(false); }
+        };
+        box.LostFocus += (_, _) => Finish(true);
+        _nameSlot.Children[0].IsVisible = false;
+        _nameSlot.Children.Add(box);
+        box.AttachedToVisualTree += (_, _) => { box.Focus(); box.SelectAll(); };
+    }
+}

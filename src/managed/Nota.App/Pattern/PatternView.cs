@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// Detail · Pattern — the step sequencer for any MIDI clip (specs/122, #665). On a Drum Rack
+// its rows are the pads; on any other track they are the track's own rows (a pitch and a
+// name). Each row has its own straight or triplet resolution over the whole clip, and every
+// lit step shows its velocity as the height of its fill.
+//
+// It owns no pattern state: the grid IS the MIDI clip. A lit step is a note of the row's pitch
+// starting inside it, so an edit here rewrites the clip (one undo entry per click, one per
+// drag) and a note drawn in the piano roll shows here on the next Reload. Only the steps the
+// user touches change; a note on another pitch or between steps is left exactly as it was.
+// What it does keep — row names, pitches, resolutions — lives in PatternRowStore, per track.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Nota.Application;
+using Nota.Application.Localization;
+using Nota.Presentation;
+using Nota.Presentation.Pattern;
+
+namespace Nota.App.Pattern;
+
+public sealed partial class PatternView : UserControl, IPatternLaneHost
+{
+    private static int BeatsPerBar => Meter.BeatsPerBar;   // the project's bars, as everywhere else (#405)
+    internal const double HeaderW = 236;
+    private const double LaneMarginRight = 12;
+    private const double MinStepW = 10;   // the finest row keeps at least this per step; a page shows fewer bars
+
+    private readonly IAudioEngine _e;
+    private readonly Func<NotaNote[]> _getNotes;
+    private readonly Action<NotaNote[]> _setNotes;
+    private readonly Action<NotaNote[]>? _setNotesLive;
+    private readonly Func<double> _getLength;
+    private readonly string _title;
+    private readonly PatternRowStore _store;
+    private readonly ISettingsService? _settings;
+    private readonly int _trackColor;
+
+    private readonly List<NotaNote> _notes = new();
+    private List<PatternRow> _rows = new();
+    private readonly List<LaneRow> _lane = new();
+    private bool _isRack;
+    private List<DrumPad> _pads = new();
+    private double _len = 4;
+    private int _builtBpb;
+    private int _page, _barsPerPage = 1;
+
+    private readonly PatternLane _laneCtl;
+    private readonly PatternRuler _ruler = new();
+    private readonly List<PatternRowHeader> _headers = new();
+
+    /// <summary>The clip was rewritten — refresh the arrangement and any open piano roll.</summary>
+    public event Action? Changed;
+    /// <summary>A short message for the status bar (a refused pitch, say).</summary>
+    public event Action<string>? Status;
+
+    public int TrackId { get; }
+
+    /// <param name="setNotesLive">No-undo write for every frame of a gesture after its first
+    /// edit, so a painted run or a velocity sweep is one undo step. Falls back to
+    /// <paramref name="setNotes"/> when the source has none (a Session slot).</param>
+    /// <param name="trackColorIndex">The track's palette index: rows that aren't pads wear it.</param>
+    public PatternView(IAudioEngine engine, int trackId, string title,
+                       Func<NotaNote[]> getNotes, Action<NotaNote[]> setNotes, Func<double> getLength,
+                       Action<NotaNote[]>? setNotesLive, PatternRowStore store, ISettingsService? settings,
+                       int trackColorIndex)
+    {
+        _e = engine;
+        TrackId = trackId;
+        _title = title;
+        _getNotes = getNotes;
+        _setNotes = setNotes;
+        _setNotesLive = setNotesLive;
+        _getLength = getLength;
+        _store = store;
+        _settings = settings;
+        _trackColor = trackColorIndex;
+        _laneCtl = new PatternLane(this) { Margin = new Thickness(0, 0, LaneMarginRight, 0) };
+        _laneCtl.SizeChanged += (_, _) => FitPage();
+        Rebuild();
+    }
+
+    private double StepHeight => Math.Clamp(_settings?.Current.PatternRowHeight ?? 18, 12, 64);
+
+    // ---- outside world ----------------------------------------------------------------------
+
+    /// <summary>Re-read the clip (a piano-roll edit, recording, undo, a project load) and
+    /// repaint; rebuilds when the pads, the clip length or the meter changed.</summary>
+    public void Reload()
+    {
+        if (_laneCtl.Busy) return;   // mid gesture: our own writes are already on screen
+        bool rack = IsDrumRack();
+        if (rack != _isRack || (rack && !SamePads(DrumPads.Scan(_e, TrackId)))
+            || Math.Abs(Length() - _len) > 1e-9 || _builtBpb != BeatsPerBar)
+        {
+            Rebuild();
+            return;
+        }
+        ReadNotes();
+        RefreshCells();
+    }
+
+    /// <summary>Clip-local playback position in beats (negative / past the end = silent).</summary>
+    public void SetPlayhead(double localBeats, bool playing)
+    {
+        double b = playing && localBeats >= 0 && localBeats < _len ? localBeats : -1;
+        _laneCtl.SetPlayhead(b);
+        _ruler.SetPlayhead(b);
+    }
+
+    // ---- model ----------------------------------------------------------------------------
+
+    private bool IsDrumRack() => TrackId > 0 && _e.TrackInstrumentKind(TrackId) == 4;
+    private double Length() { double l = _getLength(); return l > 0 ? l : 4; }
+
+    private bool SamePads(List<DrumPad> pads)
+    {
+        if (pads.Count != _pads.Count) return false;
+        for (int i = 0; i < pads.Count; i++) if (pads[i] != _pads[i]) return false;
+        return true;
+    }
+
+    private void ReadNotes()
+    {
+        _notes.Clear();
+        _notes.AddRange(_getNotes());
+    }
+
+    private void BuildRows()
+    {
+        var state = _store.For(TrackId);
+        _isRack = IsDrumRack();
+        if (_isRack)
+        {
+            _pads = DrumPads.Scan(_e, TrackId);
+            _rows = PatternRows.FromPads(_pads, state.Names);
+        }
+        else
+        {
+            _pads = new List<DrumPad>();
+            state.Rows ??= PatternRows.Seed(_notes);
+            _rows = PatternRows.FromStored(state.Rows, _trackColor);
+        }
+    }
+
+    private LaneRow MakeLaneRow(PatternRow row, StepResolution res)
+    {
+        var (solid, wash, now) = Hues(row);
+        return new LaneRow { Res = res, Cells = PatternNoteEdits.Cells(_notes, row.Pitch, res, _len), Solid = solid, Wash = wash, WashNow = now };
+    }
+
+    // A pad wears its chain's colour slot (as on the pad grid); a row of any other track wears
+    // the track's colour. Both brushes follow the theme.
+    internal (IBrush Solid, IBrush Wash, IBrush Now) Hues(PatternRow row)
+    {
+        if (row.FromPad)
+        {
+            var slot = NotaPalette.TrackBrushes[((row.Hue % 8) + 8) % 8];
+            return (slot, NotaPalette.Wash(slot, 0x38), NotaPalette.Wash(slot, 0x66));
+        }
+        return (ArrangementView.TrackBrush(_trackColor), ArrangementView.TrackTint(_trackColor, 0.22), ArrangementView.TrackTint(_trackColor, 0.40));
+    }
+
+    private StepResolution ChooseResolution(int pitch)
+        => ResolutionDetector.Choose(_store.Remembered(TrackId, pitch), PatternNoteEdits.Starts(_notes, pitch, _len), _store.LastPicked);
+
+    private void RefreshCells()
+    {
+        for (int i = 0; i < _rows.Count && i < _lane.Count; i++)
+            _lane[i].Cells = PatternNoteEdits.Cells(_notes, _rows[i].Pitch, _lane[i].Res, _len);
+        _laneCtl.InvalidateVisual();
+        UpdateSummary();
+    }
+
+    private void Commit(bool live = false)
+    {
+        var arr = _notes.ToArray();
+        if (live && _setNotesLive is not null) _setNotesLive(arr); else _setNotes(arr);
+        RefreshCells();
+        Changed?.Invoke();
+    }
+
+    // ---- IPatternLaneHost --------------------------------------------------------------------
+
+    public void PaintStep(int row, int step, bool on, bool live)
+    {
+        if (row < 0 || row >= _rows.Count) return;
+        if (PatternNoteEdits.Paint(_notes, _rows[row].Pitch, _lane[row].Res, step, _len, on)) Commit(live);
+    }
+
+    public void SetStepVelocity(int row, int step, float velocity, bool live, bool addWhenEmpty)
+    {
+        if (row < 0 || row >= _rows.Count) return;
+        PatternNoteEdits.SetVelocity(_notes, _rows[row].Pitch, _lane[row].Res, step, _len, velocity, addWhenEmpty);
+        Commit(live);
+    }
+
+    public void AccentStep(int row, int step)
+    {
+        if (row < 0 || row >= _rows.Count) return;
+        PatternNoteEdits.Accent(_notes, _rows[row].Pitch, _lane[row].Res, step, _len);
+        Commit();
+    }
+
+    public bool StepLit(int row, int step)
+    {
+        if (row < 0 || row >= _lane.Count || step < 0 || step >= _lane[row].Cells.Length) return false;
+        var c = _lane[row].Cells[step];
+        return c.On && c.OffGridBeats.Length < c.Notes.Length;   // only an on-grid hit makes a step lit
+    }
+
+    public float StepVelocity(int row, int step)
+        => row >= 0 && row < _lane.Count && step >= 0 && step < _lane[row].Cells.Length ? _lane[row].Cells[step].Velocity : 0f;
+
+    // ---- row operations (from the row headers and the header) -------------------------------
+
+    internal void SetRowResolution(int row, StepResolution res)
+    {
+        if (row < 0 || row >= _rows.Count) return;
+        _store.SetResolution(TrackId, _rows[row].Pitch, res);
+        _lane[row].Res = res;
+        _headers[row].SetResolution(res, res.StepCount(_len));
+        FitPage();
+        RefreshCells();
+    }
+
+    internal void SetAllResolutions(StepResolution res)
+    {
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            _store.SetResolution(TrackId, _rows[i].Pitch, res);
+            _lane[i].Res = res;
+            _headers[i].SetResolution(res, res.StepCount(_len));
+        }
+        FitPage();
+        RefreshCells();
+        RebuildHeaderBar();
+    }
+
+    internal void DetectRow(int row)
+    {
+        if (row < 0 || row >= _rows.Count) return;
+        var found = ResolutionDetector.Detect(PatternNoteEdits.Starts(_notes, _rows[row].Pitch, _len));
+        SetRowResolution(row, found ?? _lane[row].Res);
+    }
+
+    internal void RenameRow(int row, string? name)
+    {
+        if (row < 0 || row >= _rows.Count) return;
+        _store.Rename(TrackId, _rows[row].Pitch, name, _rows[row].FromPad);
+        Rebuild();
+    }
+
+    internal void RepitchRow(int row, int to)
+    {
+        if (row < 0 || row >= _rows.Count || _rows[row].FromPad) return;
+        int from = _rows[row].Pitch;
+        if (to is < 0 or > 127) return;
+        if (!_store.Repitch(TrackId, from, to))
+        {
+            Status?.Invoke(Loc.F("pattern.pitch_taken", PatternRows.NoteName(to)));
+            return;
+        }
+        if (PatternNoteEdits.Repitch(_notes, from, to) > 0) Commit();
+        Rebuild();
+    }
+
+    internal void RemoveRow(int row)
+    {
+        if (row < 0 || row >= _rows.Count || _rows[row].FromPad) return;
+        int pitch = _rows[row].Pitch;
+        _store.RemoveRow(TrackId, pitch);
+        if (PatternNoteEdits.RemovePitch(_notes, pitch) > 0) Commit();
+        Rebuild();
+    }
+
+    private void AddRow()
+    {
+        int p = _store.NextFreePitch(TrackId);
+        if (p < 0 || !_store.AddRow(TrackId, p)) return;
+        Rebuild();
+    }
+
+    private void AddUnmappedRows()
+    {
+        if (_isRack) return;
+        foreach (int p in PatternNoteEdits.Unmapped(_notes, RowPitches()).Pitches) _store.AddRow(TrackId, p);
+        Rebuild();
+    }
+
+    private void ClearPattern()
+    {
+        if (PatternNoteEdits.Clear(_notes, RowPitches()) > 0) Commit();
+    }
+
+    private int[] RowPitches() => _rows.Select(r => r.Pitch).ToArray();
+
+    // Audition one row on this track only, as the pad grid does (#307).
+    private int _heldNote = -1;
+
+    internal void Audition(int row)
+    {
+        ReleaseHeld();
+        if (row < 0 || row >= _rows.Count) return;
+        _e.TrackNoteOn(TrackId, _rows[row].Pitch, 1.0f);
+        _heldNote = _rows[row].Pitch;
+    }
+
+    internal void ReleaseHeld()
+    {
+        if (_heldNote < 0) return;
+        _e.TrackNoteOff(TrackId, _heldNote);
+        _heldNote = -1;
+    }
+
+    internal void SetRowHeight(int px)
+    {
+        if (_settings is { } s && s.Current.PatternRowHeight != px)
+        {
+            s.Current.PatternRowHeight = px;
+            s.Save();
+        }
+        Rebuild();
+    }
+
+    // ---- paging ---------------------------------------------------------------------------
+
+    private int TotalBars => Math.Max(1, (int)Math.Ceiling(_len / BeatsPerBar - 1e-9));
+    private int PageCount => Math.Max(1, (TotalBars + _barsPerPage - 1) / _barsPerPage);
+
+    // Show as many whole bars as keep the finest row's steps at least MinStepW wide.
+    private void FitPage()
+    {
+        double w = _laneCtl.Bounds.Width;
+        int bars = TotalBars;
+        if (w > 1 && _lane.Count > 0)
+        {
+            double finest = _lane.Min(r => r.Res.Beats);
+            double stepsPerBar = BeatsPerBar / finest;
+            bars = Math.Clamp((int)Math.Floor(w / (MinStepW * stepsPerBar)), 1, TotalBars);
+        }
+        if (bars != _barsPerPage)
+        {
+            _barsPerPage = bars;
+            _page = Math.Clamp(_page, 0, PageCount - 1);
+            RebuildHeaderBar();
+        }
+        ApplyPage();
+    }
+
+    private void ApplyPage()
+    {
+        double start = _page * _barsPerPage * BeatsPerBar;
+        double beats = PageCount == 1 ? _len : _barsPerPage * BeatsPerBar;
+        _laneCtl.PageStart = _ruler.PageStart = start;
+        _laneCtl.PageBeats = _ruler.PageBeats = beats;
+        _laneCtl.ClipLength = _ruler.ClipLength = _len;
+        _ruler.BeatsPerBar = BeatsPerBar;
+        _laneCtl.InvalidateVisual();
+        _ruler.InvalidateVisual();
+    }
+
+    private void SetPage(int page)
+    {
+        _page = Math.Clamp(page, 0, PageCount - 1);
+        ApplyPage();
+        RebuildHeaderBar();
+    }
+
+    // ---- build ----------------------------------------------------------------------------
+
+    private void Rebuild()
+    {
+        ReleaseHeld();
+        ReadNotes();
+        _len = Length();
+        _builtBpb = BeatsPerBar;
+        BuildRows();
+
+        _lane.Clear();
+        foreach (var row in _rows) _lane.Add(MakeLaneRow(row, ChooseResolution(row.Pitch)));
+        _laneCtl.StepHeight = StepHeight;
+        _laneCtl.Rows = _lane.ToArray();
+
+        _headers.Clear();
+        Content = _isRack && _rows.Count == 0 ? EmptyState() : Body();
+        FitPage();
+        ApplyPage();
+        UpdateSummary();
+    }
+
+    private Control EmptyState()
+        => new Border
+        {
+            Background = NotaPalette.BgSunken,
+            Child = new StackPanel
+            {
+                Spacing = 6,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = Loc.T("pattern.no_pads_loaded"), FontSize = NotaType.Body, Foreground = NotaPalette.TextSecondary, HorizontalAlignment = HorizontalAlignment.Center },
+                    new TextBlock { Text = Loc.T("pattern.drop_samples_on_the_drum"), FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center },
+                },
+            },
+        };
+
+    private Control Body()
+    {
+        var names = new StackPanel();
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            var h = new PatternRowHeader(this, i, _rows[i], _lane[i].Res, _lane[i].Res.StepCount(_len), Hues(_rows[i]).Solid,
+                                         _laneCtl.RowPitch);
+            _headers.Add(h);
+            names.Children.Add(h);
+        }
+        if (!_isRack) names.Children.Add(AddRowButton());
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions($"{HeaderW},*") };
+        Grid.SetColumn(_laneCtl, 1);
+        _laneCtl.VerticalAlignment = VerticalAlignment.Top;
+        if (_laneCtl.Parent is Panel old) old.Children.Remove(_laneCtl);
+        grid.Children.Add(names);
+        grid.Children.Add(_laneCtl);
+        var scroll = new ScrollViewer
+        {
+            Content = grid,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        };
+
+        var header = HeaderBar();
+        var ruler = RulerRow();
+        DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(ruler, Dock.Top);
+        return new DockPanel { LastChildFill = true, Background = NotaPalette.BgSunken, Children = { header, ruler, scroll } };
+    }
+}
