@@ -707,8 +707,16 @@ if (args.Contains("--piano-roll-follow"))
     followEngine.SetClipNotes(track, clip, [note]);
     var arrangement = new ArrangementView { Engine = followEngine };
     var roll = new PianoRollView { FollowTimeline = arrangement };
-    roll.SetClips(ClipSet.Single(track, clip, 12, 4), [new(track, clip, [note])],
-        _ => Avalonia.Media.Brushes.Blue);
+    var clips = ClipSet.Single(track, clip, 12, 4);
+    roll.SetClipIdentity(track, clip);
+    void Reload(bool recordingRefresh = false, bool preserveView = false)
+    {
+        followEngine.TryGetClipInfo(track, clip, out var info);
+        clips.UpdateGeometry(track, clip, info.StartBeat, info.LengthBeats);
+        roll.SetClips(clips, [new(track, clip, followEngine.GetClipNotes(track, clip))],
+            _ => Avalonia.Media.Brushes.Blue, recordingRefresh: recordingRefresh, preserveView: preserveView);
+    }
+    Reload();
     var editor = new ClipEditorView(roll, "MIDI take", 12, followEngine, track, clip, 4);
     var dock = new ContentControl { Content = editor };
     var docked = new Window { Width = 1000, Height = 660, Content = dock };
@@ -720,8 +728,6 @@ if (args.Contains("--piano-roll-follow"))
     var pitch = Prop<ScrollViewer>(roll, "_bodyScroll");
     roll.EnsurePpb(grid.Bounds.Width);
     Pump();
-    double zoom = roll.PixelsPerBeat;
-    var pitchOffset = pitch.Offset;
     bool Centered(double projectBeat) =>
         Math.Abs(roll.BeatToX(projectBeat - roll.Origin) - grid.Bounds.Width / 2) < 0.001
         && roll.DisplayPlayheadBeat == projectBeat - roll.Origin;
@@ -731,6 +737,11 @@ if (args.Contains("--piano-roll-follow"))
     double transportPosition = followEngine.PositionBeats;
     roll.SetArrangementPlayhead(25, playing: true, recording: false);
     Check(roll.ScrollBeats == 0 && roll.DisplayPlayheadBeat is null, "Follow off leaves the clip view alone");
+    roll.ZoomAt(1.3, 2);
+    pitch.Offset = new Vector(0, Math.Clamp(pitch.Offset.Y + 54, 0, Math.Max(0, pitch.Extent.Height - pitch.Viewport.Height)));
+    Pump();
+    double zoom = roll.PixelsPerBeat;
+    var pitchOffset = pitch.Offset;
     arrangement.FollowPlayhead = true;
     arrangement.SetPlayheadFrame(25, 25, true);
     roll.SetArrangementPlayhead(25, playing: true, recording: false);
@@ -739,7 +750,17 @@ if (args.Contains("--piano-roll-follow"))
     roll.SetArrangementPlayhead(112, playing: true, recording: true);
     Check(Centered(112) && bar.Maximum >= roll.ScrollBeats && bar.Value == roll.ScrollBeats,
         "recording through silence extends the ruler and scrollbar past the last clip");
-    Check(roll.PixelsPerBeat == zoom && pitch.Offset == pitchOffset, "following preserves zoom and pitch position");
+    Reload(recordingRefresh: true);
+    Pump();
+    Check(Centered(112) && bar.Value == roll.ScrollBeats && roll.PixelsPerBeat == zoom && pitch.Offset == pitchOffset,
+        "live recording reload retains the followed beat, zoom, and pitch");
+    double visibleArrangementBeat = roll.Origin + roll.ScrollBeats;
+    followEngine.TrimClip(track, clip, 11, 5); // the editor may receive an in-place change to the clip start
+    Reload(recordingRefresh: true);
+    Check(roll.Origin == 11 && roll.Origin + roll.ScrollBeats == visibleArrangementBeat,
+        "a recording reload with a new clip origin retains the same Arrangement beat in view");
+    Check(followEngine.Undo(), "restore the original clip geometry for the remaining follow checks");
+    Reload(recordingRefresh: true);
 
     var pointer = grid.TranslatePoint(new Point(grid.Bounds.Width / 2, pitch.Offset.Y + 70), docked)!.Value;
     docked.MouseDown(pointer, Avalonia.Input.MouseButton.Left);
@@ -769,11 +790,18 @@ if (args.Contains("--piano-roll-follow"))
     detached.Show(docked);
     Pump();
     roll.SetArrangementPlayhead(180, playing: true, recording: true);
-    Check(Centered(180), "detached Piano Roll follows beyond the last Arrangement clip");
+    Reload(recordingRefresh: true);
+    Pump();
+    Check(Centered(180), "detached Piano Roll follows beyond the last clip across recording reloads");
     double recordedView = roll.ScrollBeats;
+    var detachedPitch = pitch.Offset;
+    Reload(preserveView: true); // Record off materializes the take through TracksChanged.
     roll.SetArrangementPlayhead(180, playing: false, recording: false);
-    Check(roll.ScrollBeats == recordedView && bar.Value == recordedView,
-        "stopping preserves the view of the recorded range");
+    Reload(recordingRefresh: true); // the last live preview clears on the next transport tick
+    Pump();
+    Check(roll.ScrollBeats == recordedView && bar.Value == recordedView
+          && roll.PixelsPerBeat == zoom && pitch.Offset == detachedPitch,
+        "stopping and refreshing the final take preserve the followed beat, zoom, and pitch");
     Check(followEngine.TryGetClipInfo(track, clip, out var geometry)
         && geometry.StartBeat == 12 && geometry.LengthBeats == 4
         && NotaNote.Same(followEngine.GetClipNotes(track, clip).Single(), note)

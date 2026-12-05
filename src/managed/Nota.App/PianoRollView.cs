@@ -837,16 +837,20 @@ public sealed partial class PianoRollView : UserControl
     /// notes in its own beats; <paramref name="brushOf"/> gives a track's colour. A set of one is
     /// exactly the single-clip editor.</summary>
     public void SetClips(ClipSet set, IReadOnlyList<ClipNotes> perClip, Func<int, ISolidColorBrush> brushOf,
-        bool keepSelection = false, bool recordingRefresh = false, bool keepPlacement = false)
+        bool keepSelection = false, bool recordingRefresh = false, bool keepPlacement = false, bool preserveView = false)
     {
         _gridControl.CancelDuplicateBeforeReload();
         // A track-mode set refreshed for the same track (a clip drawn, split, pasted; undo)
         // keeps the zoom, scroll and note selection the user is working with (specs/059).
-        bool keepView = keepSelection && ReferenceEquals(set, _set) && _pixelsPerBeat > 0
-                        || _set.TrackMode && set.TrackMode && _pixelsPerBeat > 0
-                        && _set.ActiveClip.TrackId == set.ActiveClip.TrackId;
-        var kept = keepView || keepSelection ? SelectedNotesAbsolute() : null;
-        bool rescroll = !keepView && !ReferenceEquals(set, _set) && set.IsMulti;
+        bool sameSet = ReferenceEquals(set, _set);
+        bool sameTrack = _set.TrackMode && set.TrackMode && _set.ActiveClip.TrackId == set.ActiveClip.TrackId;
+        bool preserveRecordingView = sameSet && (recordingRefresh || preserveView);
+        bool keepView = _pixelsPerBeat > 0 && (sameTrack || preserveRecordingView || sameSet && keepSelection);
+        var kept = keepSelection || (keepView && sameTrack) ? SelectedNotesAbsolute() : null;
+        bool rescroll = !keepView && !sameSet && set.IsMulti;
+        // The clip set can be updated in place before a reload. Keep the same Arrangement
+        // beat at the left edge if a recording changed the clip's local origin.
+        if (keepView && preserveRecordingView) _scrollBeats += _loadedOrigin - set.Origin;
         _set = set;
         _slotBrushes.Clear();
         foreach (var c in set.Clips) _slotBrushes.Add(brushOf(c.TrackId));
@@ -864,6 +868,7 @@ public sealed partial class PianoRollView : UserControl
     }
 
     private double? _pendingScrollTo;   // editor beat to bring into view once the zoom is fitted
+    private double _loadedOrigin;      // last origin before the host updates the clip set in place
     private bool _keepViewOnLoad;       // Load keeps the current zoom, scroll and rows (SetClips)
 
     // The selected notes as (clip, arrangement start, pitch, length): they survive a reload that
@@ -1011,7 +1016,7 @@ public sealed partial class PianoRollView : UserControl
         _strip.Relayout();
         if (burstVel is null) RememberCommitted();
         if (dragPreview is not null) _gridControl.RestoreNotePreview(dragPreview);
-        _saveAfterApply = false;   // a zoom queued on the previous clip must not save onto this one
+        _loadedOrigin = _set.Origin;
 
         // Restore this clip's saved scroll/zoom if we've edited it before; otherwise fit the
         // length horizontally and centre vertically on the clip's own notes at the default
@@ -1022,6 +1027,7 @@ public sealed partial class PianoRollView : UserControl
         bool reload = _clipKey.Item1 != int.MinValue && _clipKey == _loadedKey;
         _loadedKey = _clipKey;
         bool keepView = _keepViewOnLoad || _gridControl.HasValueDrag;
+        if (!keepView) _saveAfterApply = false;   // a zoom queued on the previous clip must not save onto this one
         bool keepKitRows = (reload && _fold && _rowsArePads) || keepView;
         if (!keepKitRows) _rowH = saved ? vs.RowH : DefaultRowH;
         UpdatePitchExtent();
@@ -1029,7 +1035,8 @@ public sealed partial class PianoRollView : UserControl
         {
             // The same track's clips refreshed: stay where the user is (the span may have changed).
             _scrollBeats = Math.Clamp(_scrollBeats, MinScrollBeats, MaxScrollBeats);
-            _pendingVOffset = _bodyScroll.Offset.Y; _pendingCenter = false;
+            _pendingVOffset ??= _bodyScroll.Offset.Y;
+            _pendingCenter = false;
             SyncScroll();
         }
         else if (saved)
