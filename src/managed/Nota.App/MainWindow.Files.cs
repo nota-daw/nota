@@ -199,6 +199,7 @@ public partial class MainWindow
         _devicePages?.LoadProject(null);   // a new project has no pages of its own
         _controllers?.Overrides?.LoadProject(null, _controllers.TrackIdAt);   // …nor rebinds (Story 7)
         Timeline.ResetTrackView();  // …at the default track sizes
+        _patternRows.Reset();       // …with no Pattern rows remembered
         Nota.Infrastructure.ProjectTemplate.ApplyDefault(Engine);   // instrument, audio, Reverb + Delay returns
         RefreshAfterLoad();
         UpdateWindowTitle();
@@ -289,6 +290,7 @@ public partial class MainWindow
             _controllers?.Overrides?.LoadProject(dir, _controllers.TrackIdAt);   // its controller rebinds (Story 7)
             _modular?.LoadLayout(dir);   // modular-editor node/island positions (sidecar)
             Timeline.LoadTrackView(dir); // track heights + track-list width (sidecar)
+            _patternRows.Load(dir, TrackIdAt);   // Pattern rows, names and resolutions (sidecar, specs/123)
             LoadFreezeLinks(dir);        // live-freeze links (v1.1) — re-sleep linked sources
             RecordRecentProject(dir);    // surface it on the welcome screen next launch
             RefreshAfterLoad();
@@ -362,6 +364,7 @@ public partial class MainWindow
             _controllers?.Overrides?.SaveProject(dir, _controllers.TrackIndexOf);   // FR-034
             _modular?.SaveLayout(dir);   // modular-editor node/island positions (sidecar)
             Timeline.SaveTrackView(dir); // track heights + track-list width (sidecar)
+            _patternRows.Save(dir, TrackIndexOf);   // Pattern rows, names and resolutions (sidecar, specs/123)
             SaveFreezeLinks(dir);        // live-freeze links (v1.1) ride in the bundle sidecar
             _analysis.AdoptInto(dir);    // analysis cached while unsaved moves into the bundle
             // The bundle is written, so it's the open project now: set the path before the
@@ -420,7 +423,8 @@ public partial class MainWindow
     private string? CurrentFingerprint()
     {
         if (_vm is null) return null;
-        try { return _projects.Fingerprint(Engine, TransportSnapshot()); }
+        // The Pattern rows live in a sidecar, outside the engine: fold them in (specs/123).
+        try { return _projects.Fingerprint(Engine, TransportSnapshot()) + "|pattern:" + _patternRows.Fingerprint(); }
         catch { return null; }
     }
 

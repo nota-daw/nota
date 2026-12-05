@@ -1218,6 +1218,14 @@ if (args.Length >= 1 && args[0] == "--piano-fold")
     Console.WriteLine(failures == 0 ? "FOLD PASSED" : $"FOLD FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Pattern step sequencer alone (fast iteration): `--pattern-grid`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--pattern-grid")
+{
+    Console.WriteLine("-- pattern step sequencer --");
+    foreach (var (ok, label) in PatternGridTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "PATTERN GRID PASSED" : $"PATTERN GRID FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Session launches + recording input alone (fast iteration): `--session-input`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--session-input")
 {
@@ -16618,6 +16626,10 @@ foreach (var (ok, label) in ProjectSummaryTests.Run()) Check(ok, label);
 // --- piano roll Fold (specs/045): scale rows, Drum Rack pads, saved per track ---
 Console.WriteLine("-- piano roll fold --");
 foreach (var (ok, label) in FoldTests.Run()) Check(ok, label);
+
+// --- Pattern step sequencer (specs/123): per-row resolution, rows for any track, edits ---
+Console.WriteLine("-- pattern step sequencer --");
+foreach (var (ok, label) in PatternGridTests.Run()) Check(ok, label);
 
 // --- Arrangement group trays (specs/094): the header column's group slices ---
 Console.WriteLine("-- arrangement group trays --");

@@ -200,13 +200,13 @@ public partial class MainWindow
         // track's selected clip, its clips in Track mode, or empty until a clip is picked.
         bool clipTabOpen = ClipTabOpen;
         bool keepClipTab = clipTabOpen && (session ? SessionEditorTrack == trackId : SelectedClip(out _, out _, out _));
-        bool wasPattern = keepClipTab && DetailBody.Content is DrumPatternView;
+        bool wasPattern = keepClipTab && DetailBody.Content is Pattern.PatternView;
 
         ShowDevices(trackId, takeOverPanel: !clipTabOpen);
         if (_modular?.IsVisible == true) _modular.Show(trackId);   // keep the graph on the selected track
         SyncClipTab();
-        // The new clip may be on a track with no Drum Rack, so a pattern user falls back to
-        // the piano roll rather than to Devices.
+        // The new selection may hold no MIDI clip to step, so a pattern user falls back to
+        // the clip editor rather than to Devices.
         if (wasPattern && DetailPatternBtn.IsEnabled) OnDetailPattern(this, new RoutedEventArgs());
         else if (keepClipTab) OnDetailClip(this, new RoutedEventArgs());
         else if (clipTabOpen && !session && EditorOnScreenFor(trackId)) { }   // its own clip stays open
@@ -224,7 +224,7 @@ public partial class MainWindow
     {
         ClipEditorView => _editorTrackId == trackId,
         AudioClipEditorView => _audioEditorTrackId == trackId,
-        DrumPatternView => _patternTrackId == trackId,
+        Pattern.PatternView => _patternTrackId == trackId,
         _ => false,
     };
 
@@ -289,7 +289,7 @@ public partial class MainWindow
 
     // Selecting a Session slot selects its track everywhere (devices below, the arrangement
     // header); a slot holding a clip opens it in the Clip tab, and the tab follows the
-    // selection from clip to clip (#334). A Pattern grid stays a Pattern grid on a Drum Rack.
+    // selection from clip to clip (#334). A Pattern grid stays a Pattern grid on a MIDI track.
     // The docked panel keeps the tab that is open: on Devices, picking a clip (or another
     // track) leaves Devices up — the clip's editor waits behind the Clip tab; on the Clip tab,
     // a slot without a clip keeps the tab, empty, instead of dropping to Devices.
@@ -302,7 +302,7 @@ public partial class MainWindow
         bool onClip = ClipTabOpen;
         if (scene >= 0 && Engine.SessionSlotState(trackId, scene) != 0)
         {
-            bool pattern = docked && DetailBody.Content is DrumPatternView;
+            bool pattern = docked && DetailBody.Content is Pattern.PatternView;
             if (onDevices)
             {
                 if (!SessionAudioEditorOn(trackId, scene) && !SessionMidiEditorOpen(trackId, scene))
@@ -357,39 +357,39 @@ public partial class MainWindow
 
     // Enable the Clip tab for the current context: in the arrangement, whenever a
     // clip is selected; in Session, when a filled slot is selected or a slot editor is open.
-    // The Pattern tab rides along on the same target, narrowed to Drum Rack MIDI.
+    // The Pattern tab rides along on the same target, narrowed to MIDI clips.
     internal void SyncClipTab()
     {
         DetailClipBtn.IsEnabled = _session?.IsVisible == true
             ? _clipEditor is not null || SessionAudioEditorOpen || SelectedSessionClip(out _, out _)
             : SelectedClip(out _, out _, out _);
         DetailPatternBtn.IsEnabled = PatternTarget(out _, out _, out _);
-        // Pattern only means something on a Drum Rack track, so elsewhere the tab is hidden
-        // rather than greyed out. A step grid left on screen by a track that lost its rack
-        // (or a selection that moved off it) hands the panel back to Devices.
+        // Pattern steps any MIDI clip (specs/123), so the tab shows on every track that holds
+        // MIDI clips and is hidden on audio, return and group tracks. A step grid left on screen
+        // by a selection that moved to one of those hands the panel back to Devices.
         int contextTrack = _session?.IsVisible == true && _sessionSlotTrack > 0 ? _sessionSlotTrack
                          : _deviceChain is { TrackId: > 0 } dc ? dc.TrackId
                          : Timeline.SelectedTrackId;
-        bool drumRack = IsDrumRackTrack(contextTrack);
-        DetailPatternBtn.IsVisible = drumRack;
-        if (!drumRack && !DetailFloating && DetailPanel.IsVisible && DetailBody.Content is DrumPatternView)
+        bool midi = IsMidiTrack(contextTrack);
+        DetailPatternBtn.IsVisible = midi;
+        if (!midi && !DetailFloating && DetailPanel.IsVisible && DetailBody.Content is Pattern.PatternView)
             ShowDevices(contextTrack);
     }
 
-    // --- Detail · Pattern (Drum Rack step grid) -----------------------------
+    // --- Detail · Pattern (the step grid, specs/123) -------------------------
 
-    // The Pattern tab edits the same notes as the Clip tab, so it targets the same clip —
-    // but only when those notes drive a Drum Rack, since the rows are its pads.
+    // The Pattern tab edits the same notes as the Clip tab, so it targets the same MIDI clip
+    // (or Session slot). On a Drum Rack its rows are the pads; elsewhere the track's own rows.
     private bool PatternTarget(out int trackId, out int clipIndex, out int scene)
     {
         trackId = -1; clipIndex = -1; scene = -1;
         if (_session?.IsVisible == true)
         {
-            if (_sessionSlotTrack <= 0 || _sessionSlotScene < 0 || !IsDrumRackTrack(_sessionSlotTrack)) return false;
+            if (_sessionSlotTrack <= 0 || _sessionSlotScene < 0 || !IsMidiTrack(_sessionSlotTrack)) return false;
             trackId = _sessionSlotTrack; scene = _sessionSlotScene;
             return true;
         }
-        if (!SelectedClip(out int tid, out int ci, out bool isMidi) || !isMidi || !IsDrumRackTrack(tid)) return false;
+        if (!SelectedClip(out int tid, out int ci, out bool isMidi) || !isMidi) return false;
         trackId = tid; clipIndex = ci;
         return true;
     }
@@ -404,6 +404,17 @@ public partial class MainWindow
 
     private bool IsDrumRackTrack(int trackId) => trackId > 0 && Engine.TrackInstrumentKind(trackId) == 4;
 
+    // A track that holds MIDI clips: an instrument track (with any instrument, or none yet).
+    private bool IsMidiTrack(int trackId)
+    {
+        if (trackId <= 0) return false;
+        int idx = TrackIndexOf(trackId);
+        return idx >= 0 && Engine.TryGetTrackInfo(idx, out var ti) && ti.IsInstrument;
+    }
+
+    // Row names, pitches and resolutions the Pattern tab keeps per track; saved in the bundle.
+    private readonly Nota.Presentation.Pattern.PatternRowStore _patternRows = new();
+
     // Build the step grid over one clip (scene >= 0: a Session slot). Both note sources are
     // wrapped here rather than inside the view, so the view stays a plain editor of "some
     // notes over some beats" and the staleness guard lives with the other editors.
@@ -416,14 +427,14 @@ public partial class MainWindow
         string title;
         if (scene >= 0)
         {
-            title = Loc.F("main.detail.track_scene", trackId, scene + 1);
+            title = Engine.GetSessionClipName(trackId, scene) is { Length: > 0 } sn ? sn : Loc.F("main.detail.track_scene", trackId, scene + 1);
             get = () => Engine.GetSessionNotes(trackId, scene);
             set = notes => { Engine.SetSessionNotes(trackId, scene, notes); _session?.Refresh(); };
             length = () => { double l = Engine.SessionSlotLength(trackId, scene); return l > 0 ? l : 4; };
         }
         else
         {
-            title = Loc.F("main.detail.track_clip", trackId);
+            title = Engine.GetClipName(trackId, clipIndex) is { Length: > 0 } cn ? cn : Loc.F("main.detail.track_clip", trackId);
             get = () => Engine.GetClipNotes(trackId, clipIndex);
             // Same staleness guard as the piano roll: the clip can be deleted, undone or
             // reloaded under an editor that is still on screen.
@@ -442,7 +453,9 @@ public partial class MainWindow
             length = () => Engine.TryGetClipInfo(trackId, clipIndex, out var ci) && ci.LengthBeats > 0 ? ci.LengthBeats : 4;
         }
 
-        var view = new DrumPatternView(Engine, trackId, title, get, set, length, setLive);
+        var view = new Pattern.PatternView(Engine, trackId, title, get, set, length, setLive, _patternRows, _vm?.Settings,
+                                           ArrangementView.EffectiveColorIndex(Engine, trackId));
+        view.Status += msg => { if (_vm is not null) _vm.StatusText = msg; };
         // A step written here is a note written to the clip: show it on the timeline and in
         // the piano roll straight away, the same way a roll edit shows up in the grid.
         view.Changed += () => { Timeline.Refresh(rebuildHeaders: false); ReloadEditorNotes(); };
@@ -470,7 +483,7 @@ public partial class MainWindow
         if (!PatternTarget(out int tid, out int ci, out int scene))
         {
             DetailPatternBtn.IsChecked = false;
-            if (_vm is not null) _vm.StatusText = Loc.T("main.detail.select_a_midi_clip_on");
+            if (_vm is not null) _vm.StatusText = Loc.T("main.detail.select_a_midi_clip_to_step");
             return;
         }
         if (_patternView is null || _patternTrackId != tid || _patternClipIndex != ci || _patternScene != scene)
@@ -483,7 +496,7 @@ public partial class MainWindow
     // Drop a pattern grid whose clip no longer exists, mirroring InvalidateClipEditor.
     private void InvalidatePatternView()
     {
-        bool onScreen = DetailBody.Content is DrumPatternView;
+        bool onScreen = DetailBody.Content is Pattern.PatternView;
         _patternView = null;
         _patternTrackId = -1;
         _patternClipIndex = -1;
@@ -670,7 +683,7 @@ public partial class MainWindow
         if (_session?.IsVisible == true || _vm is null) return;
         // The Clip tab left empty by a track change: the first clip picked opens in it.
         // Several clips selected at once go on to the multi-clip editor below.
-        if (ClipTabOpen && DetailBody.Content is not (ClipEditorView or AudioClipEditorView or DrumPatternView))
+        if (ClipTabOpen && DetailBody.Content is not (ClipEditorView or AudioClipEditorView or Pattern.PatternView))
         {
             if (!SelectedClip(out _, out _, out _)) return;
             OnDetailClip(this, new RoutedEventArgs());
@@ -1399,13 +1412,15 @@ public partial class MainWindow
     private void ToggleDetailTab()
     {
         var e = new RoutedEventArgs();
-        // Devices → Pattern → Clip → Devices, skipping tabs the current selection can't fill.
+        // Devices → Pattern → Clip → Devices on a Drum Rack (as before); elsewhere Devices ↔ Clip,
+        // so the key doesn't stop on the step grid every melodic track now has (specs/123).
         if (DetailBody.Content is DeviceChainView)
         {
-            if (DetailPatternBtn.IsEnabled) OnDetailPattern(this, e);
+            bool rack = PatternTarget(out int pt, out _, out _) && IsDrumRackTrack(pt);
+            if (rack && DetailPatternBtn.IsEnabled) OnDetailPattern(this, e);
             else if (DetailClipBtn.IsEnabled) OnDetailClip(this, e);
         }
-        else if (DetailBody.Content is DrumPatternView)
+        else if (DetailBody.Content is Pattern.PatternView)
         {
             if (DetailClipBtn.IsEnabled) OnDetailClip(this, e);
             else OnDetailDevices(this, e);
@@ -1542,7 +1557,7 @@ public partial class MainWindow
     private double _detailDefault = 250;   // the shown tab's default height (ShowDetail)
 
     private bool CanMaximizeDetail => !DetailFloating && DetailPanel.IsVisible
-                                      && DetailBody.Content is ClipEditorView or AudioClipEditorView or DrumPatternView;
+                                      && DetailBody.Content is ClipEditorView or AudioClipEditorView or Pattern.PatternView;
 
     private void OnDetailMaximize(object? sender, RoutedEventArgs e) => ToggleDetailMaximized();
 
@@ -1629,7 +1644,7 @@ public partial class MainWindow
         double h = _detailRow.Height.IsAbsolute ? _detailRow.Height.Value : _detailRow.ActualHeight;
         _detailWanted = h;
         // As the splitter's drag does: only the Clip tab remembers its height (#53).
-        bool clipActive = DetailBody.Content is ClipEditorView or AudioClipEditorView or DrumPatternView;
+        bool clipActive = DetailBody.Content is ClipEditorView or AudioClipEditorView or Pattern.PatternView;
         if (clipActive && h > 120) _detailHeight = h;
     }
 
@@ -1744,7 +1759,7 @@ public partial class MainWindow
 
         _sessionSlotTrack = trackId;   // so the Pattern tab can target this slot
         _sessionSlotScene = scene;
-        SyncClipTab();                 // a Drum Rack slot lights the Pattern tab up
+        SyncClipTab();                 // a MIDI slot lights the Pattern tab up
         // The editor being replaced lets its pending placement go into its own clip first (it
         // may never have had focus to lose, e.g. after a menu paste).
         _editorRoll?.SettlePlacement();
