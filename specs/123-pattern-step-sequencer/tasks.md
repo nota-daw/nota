@@ -150,3 +150,5 @@ The MVP is Phases 1–3: the Pattern tab on any instrument with its own rows, st
 - [x] T035 Add a per-track Pattern scale (key + mode, off by default) that folds rows outside it, saved in the pattern-rows sidecar and the project fingerprint, in `src/managed/Nota.Presentation/Pattern/PatternRowStore.cs`, `src/managed/Nota.App/Pattern/PatternView.cs` and `PatternView.Header.cs` per FR-022
 - [x] T036 Add a per-row clear button (hover ×) and a **Clear row** menu item in `src/managed/Nota.App/Pattern/PatternRowHeader.cs` per FR-023
 - [x] T037 Cover the new seed, scale fold, scale sidecar round-trip, fingerprint and Add-row-in-scale in `tests/Nota.SmokeTest/PatternGridTests.cs`
+- [x] T038 Paint a new step at the velocity of the click's height and keep a paint stroke on its starting row in `src/managed/Nota.App/Pattern/PatternLane.cs` per FR-016
+- [x] T039 Widen the step gap (4 px, 7 px at a beat) in `src/managed/Nota.App/Pattern/PatternLane.cs`; default the rows to Tall and remove Compact in `PatternView.Header.cs`, `PatternView.cs`, `src/managed/Nota.Application/Settings.cs` and `en.json` per FR-021

@@ -45,7 +45,8 @@ internal interface IPatternLaneHost
 internal sealed class PatternLane : Control
 {
     public const double RowGap = 3;
-    private const double StepGap = 2;
+    private const double StepGap = 4;        // between steps: wide enough to read every step of a long one
+    private const double BeatGap = 7;        // where a beat starts, so steps group by beat
     private const double MinFill = 0.08;
     private const double DragSlop = 3;
     private const float WheelStep = 4f / 127f;
@@ -105,10 +106,12 @@ internal sealed class PatternLane : Control
         double b0 = r.Res.BeatOf(step), b1 = Math.Min(ClipLength, b0 + r.Res.Beats);
         b0 = Math.Max(b0, PageStart);
         b1 = Math.Min(b1, PageStart + PageBeats);
-        double x0 = XOf(b0) + StepGap / 2, x1 = XOf(b1) - StepGap / 2;
+        double x0 = XOf(b0) + GapAt(b0) / 2, x1 = XOf(b1) - GapAt(b1) / 2;
         double y = row * RowPitch + RowGap / 2;
         return new Rect(x0, y, Math.Max(1, x1 - x0), StepHeight);
     }
+
+    private static double GapAt(double beat) => Math.Abs(beat - Math.Round(beat)) < 1e-6 ? BeatGap : StepGap;
 
     private (int Row, int Step) HitTest(Point p, bool clampRow = false)
     {
@@ -234,7 +237,7 @@ internal sealed class PatternLane : Control
         }
         _mode = Mode.Paint;
         _paintOn = !_host.StepLit(row, step);
-        Write(() => _host.PaintStep(row, step, _paintOn, _gestureWrote));
+        PaintAt(step, pt.Position);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -252,9 +255,10 @@ internal sealed class PatternLane : Control
         switch (_mode)
         {
             case Mode.Paint:
-                // Walk the segment since the last move so a fast drag leaves no gaps.
-                foreach (var (row, step) in Crossed(_lastAt, p, clampRow: false))
-                    Write(() => _host.PaintStep(row, step, _paintOn, _gestureWrote));
+                // Walk the segment since the last move so a fast drag leaves no gaps. The stroke
+                // stays on the row it started on, whatever row the pointer drifts over.
+                foreach (var (step, at) in CrossedInRow(_gRow, _lastAt, p))
+                    PaintAt(step, at);
                 break;
             case Mode.ShiftPending:
                 var (r0, _) = HitTest(p, clampRow: true);
@@ -358,19 +362,34 @@ internal sealed class PatternLane : Control
         InvalidateVisual();
     }
 
-    // The steps a straight move from a to b passes over, in order, without repeats.
-    private IEnumerable<(int, int)> Crossed(Point a, Point b, bool clampRow)
+    // One step of the paint stroke. Painting on places the note at the velocity the pointer's
+    // height in the step gives (high = loud), so a click sets both; a step already lit is left
+    // as it is. Painting off clears the step.
+    private void PaintAt(int step, Point at)
+    {
+        int row = _gRow;
+        if (step < 0) return;
+        if (!_paintOn) { Write(() => _host.PaintStep(row, step, false, _gestureWrote)); return; }
+        if (_host.StepLit(row, step)) return;
+        float v = VelocityAt(row, step, at);
+        Write(() => _host.SetStepVelocity(row, step, v, _gestureWrote, addWhenEmpty: true));
+        ShowTip(at, v);
+    }
+
+    // The steps of one row a straight move from a to b passes over, in order, without repeats,
+    // with the point where each was reached (its height sets a painted note's velocity).
+    private IEnumerable<(int Step, Point At)> CrossedInRow(int row, Point a, Point b)
     {
         double dist = Math.Max(Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y));
         int n = Math.Max(1, (int)Math.Ceiling(dist / 2));
-        int lastRow = -1, lastStep = -1;
+        int last = StepInRow(row, a);
         for (int i = 1; i <= n; i++)
         {
             var p = new Point(a.X + (b.X - a.X) * i / n, a.Y + (b.Y - a.Y) * i / n);
-            var (r, s) = HitTest(p, clampRow);
-            if (r < 0 || (r == lastRow && s == lastStep)) continue;
-            lastRow = r; lastStep = s;
-            yield return (r, s);
+            int s = StepInRow(row, p);
+            if (s < 0 || s == last) continue;
+            last = s;
+            yield return (s, p);
         }
     }
 

@@ -157,7 +157,7 @@ I press on an empty step and drag along the row (or across rows) to turn on ever
 
 **Painting and playback**
 
-- **FR-016**: Press-and-drag MUST paint steps on (when the first step was empty) or off (when it was lit) along every step the pointer passes, across rows and resolutions. The whole stroke MUST be one undo step, and releasing the pointer anywhere MUST end it.
+- **FR-016**: Press-and-drag MUST paint steps on (when the first step was empty) or off (when it was lit) along every step of the starting row the pointer passes; the stroke MUST stay on that row whatever row the pointer drifts over (user review on the PR). A step painted on MUST take the velocity of the pointer's height in it (top loud, bottom quiet), so a plain click sets the note's velocity too. The whole stroke MUST be one undo step, and releasing the pointer anywhere MUST end it.
 - **FR-017**: While the clip plays, each row MUST highlight its current step at its own resolution, and one vertical playhead line MUST cross all rows at the clip-local position.
 - **FR-018**: Every grid edit MUST write the clip's notes immediately and show in the arrangement, the Session grid and an open piano roll, as the current Pattern tab does. A piano-roll edit MUST show in the Pattern grid on the next reload.
 - **FR-019**: **Clear** MUST remove only notes on pitches that have a row. Other notes stay.
@@ -167,7 +167,7 @@ I press on an empty step and drag along the row (or across rows) to turn on ever
 - **FR-020**: The layout MUST follow the issue's reference and `DESIGN.md`. Each row header holds the row name (with the pad colour swatch on a Drum Rack), the pitch, a step-count readout and a resolution chip. Steps are tall cells, with a lit step filled in the row's colour and the velocity as fill height. The playhead is one vertical line. Grouping by beat and bar stays readable at every resolution. All four themes (Studio Dark, Studio Light, Ember Graphite, Ember Paper) MUST be covered, and every new string MUST go through the localisation table (`en.json`, keys only, no literals in the view).
 - **FR-022**: On a non-Drum-Rack track the header MUST offer a **Scale** (off by default, which shows every row): a key (C–B) and a mode from the piano roll's scale list. With a scale on, rows whose pitch is outside it MUST be hidden (folded), not removed, and their notes kept; the summary says how many rows are folded. The scale is per track and saved with the project. **Add row** picks the next pitch in the scale.
 - **FR-023**: Every row header MUST have a clear control (a × shown on hover, and **Clear row** in its menu) that removes that row's notes in the clip as one undo step, leaving other rows untouched.
-- **FR-021**: The row height MUST default to a size that fits a typical 8-row drum kit in the default docked panel height without scrolling, and the user MUST be able to change it with a compact/normal/tall control in the header. The choice is saved as a preference.
+- **FR-021**: The row height MUST default to **Tall**, so a click's height sets a usable velocity, and the user MUST be able to switch to **Normal**, which fits a typical 8-row drum kit in the default docked panel without scrolling, with a normal/tall control in the header (Compact was removed in review). Steps MUST be separated clearly: a visible gap between steps and a wider one at each beat. The choice is saved as a preference.
 
 ### Key Entities
 

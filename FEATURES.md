@@ -611,11 +611,12 @@ own window — see
   outside it. Names, step sizes and the scale are saved with the project. Each row has its own step size, 1/4 to 1/32,
   straight or triplet, and spans the whole clip. When a clip opens, each row picks the step
   size that fits its notes. Notes off the grid show as marks.
-  - Click a step to place a hit, drag to paint, ⇧-click to accent. The × on a row
+  - Click a step to place a hit, drag along the row to paint, ⇧-click to accent. The height
+    you click at in the step sets the note's velocity. The × on a row
     header clears that row.
   - Velocity is the fill height of each step. ⇧-drag up or down sets it, ⇧-drag across
     brushes it, ⌘ + wheel nudges it.
-  - Rows can be compact, normal or tall. Long clips page by bars. The playing step lights
+  - Rows are tall (the default) or normal. Long clips page by bars. The playing step lights
     up, and holding a row header plays its note.
 
   It is not a second copy of the pattern: the grid **is** the MIDI clip. Steps written here

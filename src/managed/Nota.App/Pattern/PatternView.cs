@@ -91,7 +91,8 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
         Rebuild();
     }
 
-    private double StepHeight => Math.Clamp(_settings?.Current.PatternRowHeight ?? 18, 12, 64);
+    // Normal (18) or Tall (34, the default); a 14 left by the removed Compact size reads as Normal.
+    private double StepHeight => Math.Clamp(_settings?.Current.PatternRowHeight ?? 34, 18, 64);
 
     // ---- outside world ----------------------------------------------------------------------
 

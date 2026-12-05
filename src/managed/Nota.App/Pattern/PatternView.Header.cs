@@ -28,7 +28,7 @@ public sealed partial class PatternView
     private static readonly StepResolution[] QuickRes =
         { StepResolution.Eighth, StepResolution.Sixteenth, StepResolution.EighthT, StepResolution.ThirtySecond };
     private static readonly (int Px, Func<string> Name)[] Heights =
-        { (14, () => Loc.T("pattern.height_compact")), (18, () => Loc.T("pattern.height_normal")), (34, () => Loc.T("pattern.height_tall")) };
+        { (18, () => Loc.T("pattern.height_normal")), (34, () => Loc.T("pattern.height_tall")) };
 
     private Control HeaderBar()
     {

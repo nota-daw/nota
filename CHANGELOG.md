@@ -32,8 +32,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   the chip on the row. Every row spans the whole clip. When you open a clip, each row picks
   the step size that fits its notes.
 - **Velocity is drawn inside each step** instead of in a lane under one row, so you see it
-  for every row at once. ⇧-drag up or down on a step to set it, ⇧-drag across steps to
-  brush one velocity, or ⌘ + wheel to nudge it.
+  for every row at once. Where you click in a step sets the new note's velocity (top is
+  loud); ⇧-drag up or down on a step to change it, ⇧-drag across steps to brush one
+  velocity, or ⌘ + wheel to nudge it. Rows are **Tall** by default (**Normal** fits eight
+  rows), and steps are spaced so each one reads apart, with a wider gap at every beat.
+- **A Pattern drag stays on its row**: painting across the grid fills the row you started
+  on, so a hi-hat run never spills onto the snare.
 - **Clear one Pattern row**: the × on a row header (or **Clear row** in its menu) removes
   that row's notes and leaves the others.
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).

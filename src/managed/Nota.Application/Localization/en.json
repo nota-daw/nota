@@ -2515,7 +2515,6 @@
     "pattern.detect_from_notes": "Detect from notes",
     "pattern.detect_resolution": "Detect resolution",
     "pattern.drop_samples_on_the_drum": "Drop samples on the Drum Rack pads in Devices, then step them here.",
-    "pattern.height_compact": "Compact",
     "pattern.height_normal": "Normal",
     "pattern.height_tall": "Tall",
     "pattern.hint": "Click or drag to paint · ⇧-drag velocity",
