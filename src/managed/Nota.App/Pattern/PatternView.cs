@@ -289,6 +289,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
         if (row < 0 || row >= _rows.Count || _rows[row].FromPad) return;
         int pitch = _rows[row].Pitch;
         _store.RemoveRow(TrackId, pitch);
+        _chosen.Remove(pitch);   // a row added later on this pitch starts fresh, not on the removed row's size
         if (PatternNoteEdits.RemovePitch(_notes, pitch) > 0) Commit();
         Rebuild();
     }
