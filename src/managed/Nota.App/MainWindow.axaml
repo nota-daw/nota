@@ -331,7 +331,7 @@
           <!-- Follow playhead: keep the arrangement scrolling with the cursor. Mirrored by
                View ▸ Follow playhead, which shares one code path. -->
           <ToggleButton x:Name="FollowBtn" Classes="tp-icon" Click="OnToggleFollow"
-                        ToolTip.Tip="{app:T 'main.scroll_the_arrangement_to_keep'}">
+                        ToolTip.Tip="{app:T 'main.follow_playhead_in_arrangement_and_piano_roll'}">
             <app:Glyph Kind="Follow" Size="16"/>
           </ToggleButton>
           <!-- Snapping on/off, independent of which grid the Grid value shows. Off is the

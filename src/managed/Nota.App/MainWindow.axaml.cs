@@ -1111,7 +1111,7 @@ public partial class MainWindow : Window
         FollowBtn.Classes.Set("paused", paused);
         ToolTip.SetTip(FollowBtn, paused
             ? Loc.T("main.follow_is_paused_while_you")
-            : Loc.T("main.scroll_the_arrangement_to_keep"));
+            : Loc.T("main.follow_playhead_in_arrangement_and_piano_roll"));
         if (paused && _vm is not null) _vm.StatusText = Loc.T("main.follow_paused_press_p_to");
     }
 
