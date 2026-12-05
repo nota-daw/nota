@@ -701,7 +701,13 @@ if (args.Contains("--controller-redraw"))
 if (args.Contains("--piano-roll-navigation"))
 {
     var original = new NotaNote(60, 1, 1, 0.5f);
-    var roll = new PianoRollView();
+    AutomationPoint[] controller = [new(0, 0.5f), new(4, 0.5f)];
+    int controllerCommits = 0;
+    var roll = new PianoRollView
+    {
+        GetController = _ => controller,
+        SetController = (_, points) => { controller = points.ToArray(); controllerCommits++; },
+    };
     roll.SetClipIdentity(1, 0);
     roll.SetNotes([original], 4);
     var host = new Window { Width = 1000, Height = 600, Content = roll };
@@ -746,6 +752,32 @@ if (args.Contains("--piano-roll-navigation"))
     host.MouseUp(blank, Avalonia.Input.MouseButton.Left);
     Pump();
     Check(roll.SourceNotes.Count == 1 && Near(roll.LengthBeats, 4), "pre-clip padding does not draw at the clip start");
+
+    Invoke(roll, "SelectController", MidiController.ModWheel);
+    Pump();
+    var lane = Prop<Control>(roll, "_ctlLane");
+    Point At(double beat, float value) => lane.TranslatePoint(
+        new Point((double)Invoke(lane, "XOf", beat)!, (double)Invoke(lane, "ValueToY", value)!), host)!.Value;
+    foreach (double outside in new[] { -0.5, 4.5 })
+    {
+        roll.SetScrollBeats(Math.Clamp(outside, 0, 4) - halfViewport);
+        var outsidePoint = At(outside, 0.75f);
+        for (int click = 0; click < 2; click++)
+        {
+            host.MouseDown(outsidePoint, Avalonia.Input.MouseButton.Left);
+            host.MouseUp(outsidePoint, Avalonia.Input.MouseButton.Left);
+        }
+        Check(controllerCommits == 0, $"double-clicking controller padding at beat {outside} leaves the curve alone");
+    }
+    roll.SetScrollBeats(-halfViewport);
+    var insidePoint = At(0.5, 0.75f);
+    var beforeStart = At(-0.5, 0.75f);
+    host.MouseDown(insidePoint, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(beforeStart, Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(beforeStart, Avalonia.Input.MouseButton.Left);
+    Check(controllerCommits == 1 && controller.All(p => p.Beat >= 0),
+        "a controller drag started inside the clip clamps at the boundary");
+
     double savedScroll = roll.ScrollBeats;
     double savedZoom = roll.PixelsPerBeat;
     host.Close();

@@ -486,6 +486,8 @@ public sealed partial class PianoRollView
         {
             var pt = e.GetCurrentPoint(this);
             var p = e.GetPosition(this);
+            double local = LocalAt(p.X);
+            if (local < -Eps || local > ClipLen + Eps) return;
             if (pt.Properties.IsRightButtonPressed)
             {
                 if (Editable && Cur.Count > 0) ShowClearMenu();
@@ -495,7 +497,7 @@ public sealed partial class PianoRollView
             if (!pt.Properties.IsLeftButtonPressed || !Editable) return;
             Focus();
             _free = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-            double local = Math.Clamp(LocalAt(p.X), 0, ClipLen);
+            local = Math.Clamp(local, 0, ClipLen);
             _orig = Cur.ToList();
 
             if (IsSwitch)
