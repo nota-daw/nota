@@ -248,10 +248,15 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
 
     internal void SetAllResolutions(StepResolution res)
     {
+        // Every row of the track, folded ones included: turning the scale off later must not
+        // bring back rows on their old size.
+        foreach (int pitch in AllRowPitches())
+        {
+            _store.SetResolution(TrackId, pitch, res);
+            _chosen[pitch] = res;
+        }
         for (int i = 0; i < _rows.Count; i++)
         {
-            _store.SetResolution(TrackId, _rows[i].Pitch, res);
-            _chosen[_rows[i].Pitch] = res;
             _lane[i].Res = res;
             _headers[i].SetResolution(res, res.StepCount(_len));
         }
