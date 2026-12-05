@@ -112,6 +112,12 @@ internal static class AssistantToolTests
             "assistant-tools: a follow-up is matched with the message before it");
         var ask = selector.Pick("delete the drums track and add an audio track", null, ChatMode.Ask);
         yield return (ask.All(t => t.Safety == Safety.Read), "assistant-tools: Ask mode offers only tools that change nothing");
+        foreach (var music in new[] { "Create uk garage drum loop", "Сделай бит в стиле uk garage", "write a chord progression on the Pad" })
+        {
+            var m = selector.Pick(music, null, ChatMode.Act);
+            yield return (m.Any(t => t.Name == "add_midi_clip") && m.Any(t => t.Name == "add_notes"),
+                $"assistant-tools: \"{music}\" offers add_midi_clip and add_notes ({string.Join(", ", m.Take(6).Select(t => t.Name))}…)");
+        }
         var undo = selector.Pick("undo redo the last change", null, ChatMode.Act);
         yield return (undo.All(t => t.Name is not ("undo" or "redo")), "assistant-tools: undo and redo are never offered (they're the user's)");
     }
@@ -256,6 +262,24 @@ internal static class AssistantToolTests
         var s9 = Turn("rename the track");
         yield return (s9.Steps.Count() == 3 && s9.Added.Last().Markdown == Nota.Application.Localization.Loc.T("assistant.tools.limit_failures"),
             "assistant-tools: three failed calls in a row end the request with a note");
+
+        // The server fails after tools ran: what was done stays, a note says so (not the manual).
+        n = e.TrackCount;
+        model.Call(("add_audio_track", "{}"));
+        model.Fail(new ModelServerException(ModelServerError.Timeout, "stopped answering"));
+        var s12 = Turn("add an audio track and name it Keys");
+        yield return (e.TrackCount == n + 1 && s12.Added.Last() is { Step: null, FallbackReason: null } last10
+                      && last10.Markdown == Nota.Application.Localization.Loc.F("assistant.model.stopped_midway", Nota.Application.Localization.Loc.T("assistant.model.reason_timeout")),
+            "assistant-tools: a server that stops after tool calls → a note; what was done stays");
+        e.Undo();
+
+        // No manual in this installation: a failed model says what went wrong, not "no manual".
+        model.Fail(new ModelServerException(ModelServerError.Timeout, "no answer"));
+        var noManual = new ModelResponder(conn, new ManualResponder(() => Task.FromResult<ManualSearch?>(null), null, () => "en"), null, executor);
+        var s12b = new TestSink();
+        noManual.RunTurnAsync([], "add an audio track", ChatMode.Act, s12b, CancellationToken.None).GetAwaiter().GetResult();
+        yield return (s12b.Added.Count == 1 && s12b.Added[0].Markdown == Nota.Application.Localization.Loc.F("assistant.model.failed", Nota.Application.Localization.Loc.T("assistant.model.reason_timeout")),
+            "assistant-tools: without the manual a failed model says why (" + (s12b.Added.FirstOrDefault()?.Markdown ?? "nothing") + ")");
 
         // A request in Russian whose words match no tool: find_tools finds them in English.
         n = e.TrackCount;

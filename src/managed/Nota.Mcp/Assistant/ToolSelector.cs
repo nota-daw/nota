@@ -103,19 +103,25 @@ public sealed class ToolSelector
     private static readonly Dictionary<string, string> ToolWords = new(StringComparer.OrdinalIgnoreCase)
     {
         ["delete"] = "remove", ["erase"] = "remove", ["drop"] = "remove", ["get rid"] = "remove",
-        ["create"] = "add", ["new"] = "add", ["insert"] = "add", ["put"] = "add",
+        ["create"] = "add", ["make"] = "add", ["write"] = "add", ["compose"] = "add", ["new"] = "add", ["insert"] = "add", ["put"] = "add",
         ["call"] = "name", ["title"] = "name", ["label"] = "name",
         ["louder"] = "volume", ["quieter"] = "volume", ["loudness"] = "volume", ["level"] = "volume", ["gain"] = "volume",
         ["silence"] = "mute", ["bpm"] = "tempo", ["speed"] = "tempo",
         ["copy"] = "duplicate", ["clone"] = "duplicate",
         ["start"] = "play", ["begin"] = "play", ["halt"] = "stop",
         ["colour"] = "color",
+        // Music is notes in a MIDI clip: "make a drum loop" needs add_midi_clip and add_notes.
+        ["loop"] = "midi clip notes", ["beat"] = "midi clip notes", ["groove"] = "midi clip notes",
+        ["melody"] = "midi clip notes", ["bassline"] = "midi clip notes", ["riff"] = "midi clip notes",
+        ["chord"] = "midi clip notes", ["chords"] = "midi clip notes", ["progression"] = "midi clip notes",
         ["удали"] = "remove", ["удалить"] = "remove", ["убери"] = "remove", ["убрать"] = "remove",
-        ["добавь"] = "add", ["добавить"] = "add", ["создай"] = "add", ["создать"] = "add", ["новую"] = "add new",
+        ["добавь"] = "add", ["добавить"] = "add", ["создай"] = "add", ["создать"] = "add", ["сделай"] = "add", ["сделать"] = "add", ["напиши"] = "add", ["новую"] = "add new",
         ["переименуй"] = "rename", ["переименовать"] = "rename", ["назови"] = "name",
         ["заглуши"] = "mute", ["выключи"] = "mute", ["замьють"] = "mute", ["громкость"] = "volume", ["громче"] = "volume", ["тише"] = "volume",
         ["темп"] = "tempo", ["дорожку"] = "track", ["дорожка"] = "track", ["дорожки"] = "track", ["трек"] = "track",
         ["аудиодорожку"] = "audio track", ["эффект"] = "effect device", ["ревербер"] = "reverb", ["панораму"] = "pan",
+        ["луп"] = "midi clip notes", ["бит"] = "midi clip notes", ["грув"] = "midi clip notes", ["мелодию"] = "midi clip notes",
+        ["басовую"] = "midi clip notes", ["аккорды"] = "midi clip notes", ["паттерн"] = "pattern midi clip notes",
         ["соло"] = "solo", ["клип"] = "clip", ["ноты"] = "notes", ["запись"] = "record", ["играй"] = "play", ["стоп"] = "stop",
     };
 

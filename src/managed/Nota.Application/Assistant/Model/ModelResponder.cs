@@ -72,6 +72,7 @@ public sealed class ModelResponder : IAssistantResponder
         var client = _conn.CreateClient();
         if (client is null) { sink.Add(await _manual.ReplyAsync(request, ct).ConfigureAwait(false)); return; }
         IToolTurn? turn = null;
+        int calls = 0;
         try
         {
             // What the server says about the model (R9): a server that doesn't answer this within
@@ -115,7 +116,7 @@ public sealed class ModelResponder : IAssistantResponder
             messages.Add(new WireMessage(WireRole.User, request));
 
             string source = "model:" + model;
-            int calls = 0, failed = 0;
+            int failed = 0;
             bool firstRound = true;
             while (true)
             {
@@ -141,7 +142,7 @@ public sealed class ModelResponder : IAssistantResponder
                 {
                     if (r.Text.Trim().Length == 0)
                     {
-                        if (calls == 0) FallBack(sink, result, Reason("empty"));
+                        Failed(sink, result, Reason("empty"), calls, model);
                         return;
                     }
                     var reply = GroundedPrompt.PostProcess(r.Text, sections, source, onlyCited: calls > 0);
@@ -182,17 +183,17 @@ public sealed class ModelResponder : IAssistantResponder
         catch (ModelServerException e)
         {
             if (e.Kind == ModelServerError.NotFound) _conn.SelectModel(null);   // pick a model again (spec edge case)
-            FallBack(sink, result, Reason(e.Kind switch
+            Failed(sink, result, Reason(e.Kind switch
             {
                 ModelServerError.Timeout => "timeout",
                 ModelServerError.NotFound => "not_found",
                 ModelServerError.Unauthorized => "unauthorized",
                 ModelServerError.Unreachable => "unreachable",
                 _ => "bad",
-            }, model));
+            }, model), calls, model);
         }
-        catch (TimeoutException) { FallBack(sink, result, Reason("timeout")); }
-        catch (Exception e) when (e is HttpRequestException or IOException) { FallBack(sink, result, Reason("unreachable")); }
+        catch (TimeoutException) { Failed(sink, result, Reason("timeout"), calls, model); }
+        catch (Exception e) when (e is HttpRequestException or IOException) { Failed(sink, result, Reason("unreachable"), calls, model); }
         finally
         {
             // Closes the request's Undo step, however the request ended (R6).
@@ -245,8 +246,9 @@ public sealed class ModelResponder : IAssistantResponder
         catch (ModelServerException e) when (e.Kind != ModelServerError.Unreachable) { return null; }
     }
 
+    // Why the model didn't answer, as a phrase for the messages below.
     private static string Reason(string kind, string? model = null) =>
-        Loc.F("assistant.model.fallback", kind switch
+        kind switch
         {
             "timeout" => Loc.T("assistant.model.reason_timeout"),
             "not_found" => Loc.F("assistant.model.reason_not_found", model ?? ""),
@@ -254,7 +256,25 @@ public sealed class ModelResponder : IAssistantResponder
             "unreachable" => Loc.T("assistant.model.reason_unreachable"),
             "empty" => Loc.T("assistant.model.reason_empty"),
             _ => Loc.T("assistant.model.reason_bad"),
-        });
+        };
+
+    // The model failed. Before it did anything, the manual answers in its place (FR-011) — or,
+    // in an installation without the manual, a line says what went wrong. After tool calls, a
+    // note says the request stopped: what was done stays, and one Undo takes it back.
+    private static void Failed(ITurnSink sink, SearchResult? result, string why, int calls, string model)
+    {
+        if (calls > 0)
+        {
+            sink.DiscardText();
+            sink.Add(Note(Loc.F("assistant.model.stopped_midway", why), "model:" + model));
+        }
+        else if (result is null)
+        {
+            sink.DiscardText();
+            sink.Add(Note(Loc.F("assistant.model.failed", why), "model:" + model));
+        }
+        else FallBack(sink, result, Loc.F("assistant.model.fallback", why));
+    }
 
     // 098's reply for the search already made, with the reason the model didn't answer.
     private static void FallBack(ITurnSink sink, SearchResult? result, string reason)

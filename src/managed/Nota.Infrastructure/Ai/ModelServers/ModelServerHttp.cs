@@ -19,8 +19,10 @@ public abstract class ModelServerHttp : IDisposable
 {
     /// <summary>List and describe calls (R9).</summary>
     public static TimeSpan ShortTimeout { get; set; } = TimeSpan.FromSeconds(5);
-    /// <summary>Silence allowed between two streamed lines (R9).</summary>
-    public static TimeSpan StreamSilence { get; set; } = TimeSpan.FromSeconds(30);
+    /// <summary>Silence allowed between two streamed lines once the stream has started (R9). The
+    /// wait for the first line has no limit here: a server reading a long prompt sends nothing for
+    /// minutes, and the caller sets how long it waits for that (ModelResponder.FirstOutput).</summary>
+    public static TimeSpan StreamSilence { get; set; } = TimeSpan.FromMinutes(2);
 
     protected readonly Uri Base;
     protected readonly HttpClient Http;
@@ -70,13 +72,7 @@ public abstract class ModelServerHttp : IDisposable
         using var req = new HttpRequestMessage(HttpMethod.Post, At(path)) { Content = JsonContent(body) };
         try
         {
-            using var connect = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            connect.CancelAfter(StreamSilence);
-            res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, connect.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new ModelServerException(ModelServerError.Timeout, $"{Base} didn't answer in time.");
+            res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         }
         catch (HttpRequestException e)
         {
@@ -88,12 +84,13 @@ public abstract class ModelServerHttp : IDisposable
                 throw StatusError(res.StatusCode, await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
             using var stream = await res.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             using var reader = new StreamReader(stream, Encoding.UTF8);
+            bool started = false;
             while (true)
             {
                 string? line;
                 using (var silence = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
-                    silence.CancelAfter(StreamSilence);
+                    if (started) silence.CancelAfter(StreamSilence);
                     try { line = await reader.ReadLineAsync(silence.Token).ConfigureAwait(false); }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
@@ -105,7 +102,9 @@ public abstract class ModelServerHttp : IDisposable
                     }
                 }
                 if (line is null) yield break;
-                if (line.Length > 0) yield return line;
+                if (line.Length == 0) continue;
+                started = true;
+                yield return line;
             }
         }
     }

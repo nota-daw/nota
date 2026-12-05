@@ -310,8 +310,10 @@ internal sealed class AssistantView : DockPanel
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("[assistant] turn failed: " + ex.Message);
-            sink.Add(AssistantReply.Unavailable());
+            // Something the responder didn't expect: say so in the chat, never close Nota.
+            Console.Error.WriteLine("[assistant] turn failed: " + ex);
+            sink.DiscardText();
+            sink.Add(new ChatMessage(ChatRole.Assistant, Loc.F("assistant.turn_failed", ex.Message), [], [], DateTime.Now));
         }
         // After everything the sink posted (same priority, so in order).
         Dispatcher.UIThread.Post(() =>

@@ -365,6 +365,9 @@ if (args.Length >= 1 && args[0] == "--assistant")
 // The Assistant acting with a real model: `--assistant-model-eval [--model <name>] [--url <address>]` (specs/124 SC-004).
 if (args.Length >= 1 && args[0] == "--assistant-model-eval")
     return AssistantModelEval.Run(args[1..]);
+// The tools a request is offered: `--assistant-pick "<request>" [ask]` (specs/124 R3).
+if (args.Length >= 2 && args[0] == "--assistant-pick")
+    return AssistantModelEval.Pick(args[1], args.Length > 2 && args[2] == "ask");
 // Assistant model connection alone: `--assistant-model` (specs/124). Also part of the full run.
 if (args.Length >= 1 && args[0] == "--assistant-model")
 {

@@ -69,6 +69,7 @@ public static partial class GroundedPrompt
             sb.Append("Use them: look before acting (get_overview lists the tracks, devices and clips with their ids), ");
             sb.Append("use the ids the tools return, and call one tool at a time when a call needs an earlier result. ");
             sb.Append("When no offered tool fits, call find_tools with English keywords to find more. ");
+            sb.Append("Music (a beat, loop, bassline, melody, chords) is notes in a MIDI clip: put a clip on an instrument or drum track (add_midi_clip) and write the notes into it (add_notes). ");
             sb.Append("Facts about the project come only from tool results. ");
             if (tools == ChatMode.Ask)
                 sb.Append("This chat is in Ask mode: you can only read the project. When the user wants a change, explain step by step how to do it in Nota, and say that switching the chat to Act lets you do it. ");

@@ -100,6 +100,16 @@ internal static class AssistantModelEval
         return pass ? 0 : 1;
     }
 
+    /// <summary>Prints the tools a request is offered, best first.</summary>
+    public static int Pick(string request, bool ask)
+    {
+        using var e = new NotaEngine();
+        var selector = new ToolSelector(ToolCatalog.Build(Services(e)));
+        foreach (var t in selector.Pick(request, null, ask ? ChatMode.Ask : ChatMode.Act))
+            Console.WriteLine($"{t.Name,-32} {t.Safety,-8} {t.Group}");
+        return 0;
+    }
+
     // Kick and Drums are audio tracks, Bass and Pad instruments.
     private static void Demo(NotaEngine e)
     {

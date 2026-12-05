@@ -230,11 +230,12 @@ internal static class AssistantModelTests
         yield return (cancelled && sw.Elapsed < TimeSpan.FromSeconds(3), $"assistant-model: Stop ends a stream mid-way ({sw.ElapsedMilliseconds} ms)");
         server.LineDelay = TimeSpan.Zero;
 
-        // A stream that goes silent → timeout, not a hang.
+        // A stream that goes silent after it started → timeout, not a hang. The wait for the first
+        // line has no limit here (a server reading a long prompt sends nothing for minutes).
         var oldSilence = ModelServerHttp.StreamSilence;
         ModelServerHttp.StreamSilence = TimeSpan.FromMilliseconds(300);
-        server.LineDelay = TimeSpan.FromSeconds(2);
-        server.EnqueueChat("""{"message":{"content":"a"},"done":false}""");
+        server.LineDelay = TimeSpan.FromSeconds(1);
+        server.EnqueueChat("""{"message":{"content":"a"},"done":false}""", """{"message":{"content":"b"},"done":true}""");
         var silent = Kind(() => DrainAsync(ollama.ChatAsync(new ChatRequest("m", [], [], 1), CancellationToken.None)));
         ModelServerHttp.StreamSilence = oldSilence;
         server.LineDelay = TimeSpan.Zero;
