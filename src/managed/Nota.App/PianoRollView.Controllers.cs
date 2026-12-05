@@ -356,7 +356,7 @@ public sealed partial class PianoRollView
         }
 
         private List<(double Beat, float Value)> StrokeSamples()
-            => _straight && _stroke.Count >= 2 ? new() { _stroke[0], _stroke[^1] } : new(_stroke);
+            => _straight && _stroke.Count >= 2 ? new() { _stroke[0], _stroke[^1] } : ControllerStroke.ResolveSamples(_stroke);
 
         // Ramer–Douglas–Peucker over the drawn stroke only: recorded data around it is left as is.
         private static List<(double Beat, float Value)> Thin(List<(double Beat, float Value)> p, float tol)
@@ -564,9 +564,11 @@ public sealed partial class PianoRollView
                 }
                 case Drag.Draw:
                 {
-                    var s = (local, YToValue(p.Y));
+                    var s = (Beat: local, Value: YToValue(p.Y));
                     if (_straight) { if (_stroke.Count > 1) _stroke[1] = s; else _stroke.Add(s); }
-                    else if (Math.Abs(XOf(_stroke[^1].Beat) - p.X) >= 1) _stroke.Add(s);
+                    else if (Math.Abs(XOf(_stroke[^1].Beat) - XOf(local)) >= 1
+                        || (local == _stroke[^1].Beat && s.Value != _stroke[^1].Value))
+                        _stroke.Add(s);
                     ApplyStroke(StrokeSamples());
                     break;
                 }
@@ -645,7 +647,7 @@ public sealed partial class PianoRollView
             e.Pointer.Capture(null);
             if (was == Drag.Draw)
             {
-                var samples = StrokeSamples().OrderBy(s => s.Beat).ToList();
+                var samples = StrokeSamples();
                 // The curve may have gained points while the button was down (a recording
                 // reload). Read it again and paint the stroke onto that, not onto the copy
                 // from pointer-down.

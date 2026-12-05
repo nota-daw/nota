@@ -81,7 +81,7 @@ public static class ControllerStroke
 
         double edge = b + Junction;
         int next = 0;
-        while (next < orig.Count && orig[next].Beat <= edge) next++;
+        while (next < orig.Count && orig[next].Beat < edge) next++;
         if (next == 0 && orig.Count > 0)
         {
             // The stroke ends before the first point. The old value is held there, so pin it
@@ -99,6 +99,43 @@ public static class ControllerStroke
         for (int i = next; i < orig.Count; i++)
             outp.Add(orig[i]);
         return CollapseBeats(outp);
+    }
+
+    /// <summary>Resolve a gesture in pointer order. Each new segment replaces the samples
+    /// it crosses, leaving a single value per beat even when the pointer doubles back.</summary>
+    public static List<(double Beat, float Value)> ResolveSamples(IReadOnlyList<(double Beat, float Value)> samples)
+    {
+        var resolved = new List<(double Beat, float Value)>(samples.Count);
+        if (samples.Count == 0) return resolved;
+        resolved.Add(samples[0]);
+        int previous = 0;
+        for (int i = 1; i < samples.Count; i++)
+        {
+            var sample = samples[i];
+            double from = resolved[previous].Beat;
+            if (sample.Beat == from)
+            {
+                resolved[previous] = sample;
+            }
+            else if (sample.Beat > from)
+            {
+                int start = previous + 1;
+                int end = start;
+                while (end < resolved.Count && resolved[end].Beat <= sample.Beat) end++;
+                resolved.RemoveRange(start, end - start);
+                resolved.Insert(start, sample);
+                previous = start;
+            }
+            else
+            {
+                int start = previous;
+                while (start > 0 && resolved[start - 1].Beat >= sample.Beat) start--;
+                resolved.RemoveRange(start, previous - start);
+                resolved.Insert(start, sample);
+                previous = start;
+            }
+        }
+        return resolved;
     }
 
     // The tail of the segment (left → right) from `from` on: the same shape with the curve
