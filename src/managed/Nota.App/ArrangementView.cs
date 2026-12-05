@@ -2779,8 +2779,8 @@ public sealed partial class ArrangementView : UserControl
                 if (!cell.Children.Contains(editor)) return;
                 string updated = editor.Text ?? "";
                 cell.Children.Remove(editor);
-                name.Opacity = 1;
-                name.IsHitTestVisible = true;
+                cell.MinWidth = 0;
+                name.IsVisible = true;
                 if (!save || !ReferenceEquals(_engine, engine)) return;
                 bool renameTrack = updated != name.Text;
                 if (renameClips)
@@ -2805,8 +2805,8 @@ public sealed partial class ArrangementView : UserControl
                 Finish(key.Key == Key.Enter, (key.KeyModifiers & KeyModifiers.Shift) != 0);
             };
             editor.LostFocus += (_, _) => Finish(save: false);
-            name.Opacity = 0;
-            name.IsHitTestVisible = false;
+            cell.MinWidth = cell.Bounds.Width;
+            name.IsVisible = false;
             cell.Children.Add(editor);
             editor.Focus();
             int end = editor.Text?.Length ?? 0;

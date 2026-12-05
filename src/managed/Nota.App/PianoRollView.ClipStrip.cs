@@ -112,7 +112,7 @@ public sealed partial class PianoRollView
             foreach (var (track, eye) in _eyes)
             {
                 bool shown = !_o._hiddenGhostTracks.Contains(track);
-                string label = Loc.T(shown ? "piano_roll.clip_strip.hide_ghosts" : "piano_roll.clip_strip.show_ghosts");
+                string label = shown ? Loc.T("piano_roll.clip_strip.hide_ghosts") : Loc.T("piano_roll.clip_strip.show_ghosts");
                 eye.IsChecked = shown;
                 eye.Content = new Glyph(shown ? GlyphKind.Eye : GlyphKind.EyeOff, 13)
                 {
