@@ -33,6 +33,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Velocity is drawn inside each step** instead of in a lane under one row, so you see it
   for every row at once. ⇧-drag up or down on a step to set it, ⇧-drag across steps to
   brush one velocity, or ⌘ + wheel to nudge it.
+- The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
 
 ### Fixed
 - Dragging across the Pattern grid paints every step it crosses again (#655).
