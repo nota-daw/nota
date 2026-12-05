@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The Pattern grid's edits as plain list operations (specs/122). The grid IS the clip: a lit
+// The Pattern grid's edits as plain list operations (specs/123). The grid IS the clip: a lit
 // step is one or more notes of the row's pitch starting inside it, so every edit here rewrites
 // the clip's note list and touches only the notes of the row it acts on — a note on another
 // pitch, or one the user never clicked, is left exactly as it was. Notes are copied and

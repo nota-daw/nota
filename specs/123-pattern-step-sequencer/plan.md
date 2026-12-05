@@ -2,7 +2,7 @@
 
 **Branch**: `feat/665-pattern-grid` | **Date**: 2026-12-05 | **Spec**: [spec.md](spec.md)
 
-**Input**: Feature specification from `specs/122-pattern-step-sequencer/spec.md` ([approved issue #665](https://github.com/nota-daw/nota/issues/665))
+**Input**: Feature specification from `specs/123-pattern-step-sequencer/spec.md` ([approved issue #665](https://github.com/nota-daw/nota/issues/665))
 
 ## Summary
 
@@ -59,7 +59,7 @@ Post-design re-check: still passes. The sidecar choice (R1) is what keeps II cle
 ### Documentation (this feature)
 
 ```text
-specs/122-pattern-step-sequencer/
+specs/123-pattern-step-sequencer/
 ├── spec.md · plan.md · research.md · data-model.md · quickstart.md
 ├── contracts/pattern-ui.md
 ├── mockup.html · mockup-dark.png · mockup-light-plugin.png

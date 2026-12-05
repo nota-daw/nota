@@ -16610,7 +16610,7 @@ foreach (var (ok, label) in ProjectSummaryTests.Run()) Check(ok, label);
 Console.WriteLine("-- piano roll fold --");
 foreach (var (ok, label) in FoldTests.Run()) Check(ok, label);
 
-// --- Pattern step sequencer (specs/122): per-row resolution, rows for any track, edits ---
+// --- Pattern step sequencer (specs/123): per-row resolution, rows for any track, edits ---
 Console.WriteLine("-- pattern step sequencer --");
 foreach (var (ok, label) in PatternGridTests.Run()) Check(ok, label);
 

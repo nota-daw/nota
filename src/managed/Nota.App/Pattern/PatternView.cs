@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Detail · Pattern — the step sequencer for any MIDI clip (specs/122, #665). On a Drum Rack
+// Detail · Pattern — the step sequencer for any MIDI clip (specs/123, #665). On a Drum Rack
 // its rows are the pads; on any other track they are the track's own rows (a pitch and a
 // name). Each row has its own straight or triplet resolution over the whole clip, and every
 // lit step shows its velocity as the height of its fill.

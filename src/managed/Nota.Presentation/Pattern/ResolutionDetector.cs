@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Which grid a Pattern row shows for one clip (specs/122 R2, R3). Clips have no lasting id, so
+// Which grid a Pattern row shows for one clip (specs/123 R2, R3). Clips have no lasting id, so
 // a row remembers one resolution per track and pitch; a clip whose notes don't sit on it gets
 // the coarsest resolution they do sit on instead. Nothing here moves a note.
 

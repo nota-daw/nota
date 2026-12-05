@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The Pattern grid's steps, every row, drawn as one control (specs/122). Rows have their own
+// The Pattern grid's steps, every row, drawn as one control (specs/123). Rows have their own
 // resolution, so steps are placed by time rather than in shared columns: one width spans the
 // page for every row and a 1/8T step lines up with the 1/16 steps it covers. One control owns
 // the pointer for a whole gesture — a paint stroke, a velocity drag or brush — and hit-tests

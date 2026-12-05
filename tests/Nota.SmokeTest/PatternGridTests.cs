@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Pattern step sequencer (specs/122, #665): each row's own straight / triplet grid over the
+// Pattern step sequencer (specs/123, #665): each row's own straight / triplet grid over the
 // whole clip, resolution detection, rows for any track (Drum Rack pads, saved rows, seeded
 // from the clip, the GM starter set), the note edits, and the pattern-rows.json sidecar.
 // The grid is the clip, so the load-bearing checks are that edits touch only what they should.

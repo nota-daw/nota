@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The rows a Pattern grid shows (specs/122). On a Drum Rack the rows are its pads, as before;
+// The rows a Pattern grid shows (specs/123). On a Drum Rack the rows are its pads, as before;
 // on any other track they are the track's own rows (a pitch and a name), made the first time
 // from the pitches already in the clip, or from the General MIDI drum notes on an empty clip.
 

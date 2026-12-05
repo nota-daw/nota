@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// One Pattern row's header (specs/122): colour, name, pitch, step count and the row's
+// One Pattern row's header (specs/123): colour, name, pitch, step count and the row's
 // resolution chip. Holding it plays the row's note on the track; a double-click renames it;
 // the right-click menu renames, re-pitches, detects the resolution or removes the row (a Drum
 // Rack's pads make its rows, so there only rename and detect are offered).

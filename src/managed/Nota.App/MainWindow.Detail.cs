@@ -362,7 +362,7 @@ public partial class MainWindow
             ? _clipEditor is not null || SessionAudioEditorOpen || SelectedSessionClip(out _, out _)
             : SelectedClip(out _, out _, out _);
         DetailPatternBtn.IsEnabled = PatternTarget(out _, out _, out _);
-        // Pattern steps any MIDI clip (specs/122), so the tab shows on every track that holds
+        // Pattern steps any MIDI clip (specs/123), so the tab shows on every track that holds
         // MIDI clips and is hidden on audio, return and group tracks. A step grid left on screen
         // by a selection that moved to one of those hands the panel back to Devices.
         int contextTrack = _session?.IsVisible == true && _sessionSlotTrack > 0 ? _sessionSlotTrack
@@ -374,7 +374,7 @@ public partial class MainWindow
             ShowDevices(contextTrack);
     }
 
-    // --- Detail · Pattern (the step grid, specs/122) -------------------------
+    // --- Detail · Pattern (the step grid, specs/123) -------------------------
 
     // The Pattern tab edits the same notes as the Clip tab, so it targets the same MIDI clip
     // (or Session slot). On a Drum Rack its rows are the pads; elsewhere the track's own rows.
@@ -1419,7 +1419,7 @@ public partial class MainWindow
     {
         var e = new RoutedEventArgs();
         // Devices → Pattern → Clip → Devices on a Drum Rack (as before); elsewhere Devices ↔ Clip,
-        // so the key doesn't stop on the step grid every melodic track now has (specs/122).
+        // so the key doesn't stop on the step grid every melodic track now has (specs/123).
         if (DetailBody.Content is DeviceChainView)
         {
             bool rack = PatternTarget(out int pt, out _, out _) && IsDrumRackTrack(pt);

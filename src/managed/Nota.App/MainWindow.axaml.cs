@@ -65,7 +65,7 @@ public partial class MainWindow : Window
     private int _audioEditorTrackId = -1;
     private int _audioEditorClipIndex = -1;
     private PianoRollView? _editorRoll;
-    // Detail · Pattern (the step grid of any MIDI clip, specs/122) — targets the same clip as the Clip tab, or the
+    // Detail · Pattern (the step grid of any MIDI clip, specs/123) — targets the same clip as the Clip tab, or the
     // open Session slot (scene >= 0, clip index unused).
     private Pattern.PatternView? _patternView;
     private int _patternTrackId = -1;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The Pattern tab's header and ruler (specs/122): title and summary, the notes no row plays,
+// The Pattern tab's header and ruler (specs/123): title and summary, the notes no row plays,
 // the whole-grid resolution, the row height, bar pages and Clear; and the bar / beat ruler
 // above the steps, drawn on the same page as the lane.
 
