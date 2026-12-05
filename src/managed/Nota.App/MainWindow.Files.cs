@@ -194,6 +194,7 @@ public partial class MainWindow
         _vm.Transport.KeyCode = -1;
         _panLawLegacy = false;     // new projects use the Stereo pan law (set by the template)
         _projectPath = null;
+        _projects.ForgetProject();   // no uid until its first save (specs/124 R8)
         if (_vm is not null) _vm.Browser.OpenProjectPath = null;
         _learn?.Clear();   // start with a clean MIDI-map for the new project
         _devicePages?.LoadProject(null);   // a new project has no pages of its own
@@ -203,6 +204,7 @@ public partial class MainWindow
         RefreshAfterLoad();
         UpdateWindowTitle();
         MarkProjectClean();
+        AssistantProjectChanged(newProject: true);   // a new project: its own chats
         HistoryChanged?.Invoke();   // a new project has no history yet
         _vm.StatusText = Loc.T("main.files.new_project");
     }
@@ -295,6 +297,7 @@ public partial class MainWindow
             UpdateWindowTitle();
             MarkProjectClean();
             HistoryChanged?.Invoke();    // the History tab shows this project's versions
+            AssistantProjectChanged(newProject: false);   // the project's chats (specs/124)
             var warnings = result.Warnings;
             App.Services.GetRequiredService<ILogSink>()
                 .Info($"Opened project '{System.IO.Path.GetFileName(dir)}' · {warnings.Count} warning(s)");
@@ -367,6 +370,7 @@ public partial class MainWindow
             // The bundle is written, so it's the open project now: set the path before the
             // version is recorded, since the History tab refreshes against it (#317).
             _projectPath = dir;
+            AssistantProjectSaved();     // chats of a never-saved project move to its new uid
             string? historyNote = RecordVersion(dir, previousPath, note);   // after every sidecar is written
             RecordRecentProject(dir);    // surface it on the welcome screen next launch
             UpdateWindowTitle();

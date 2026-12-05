@@ -353,6 +353,14 @@ if (args.Length >= 1 && args[0] == "--assistant")
     Console.WriteLine(failures == 0 ? "ASSISTANT PASSED" : $"ASSISTANT FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Assistant model connection alone: `--assistant-model` (specs/124). Also part of the full run.
+if (args.Length >= 1 && args[0] == "--assistant-model")
+{
+    Console.WriteLine("-- assistant model --");
+    foreach (var (ok, label) in AssistantModelTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "ASSISTANT MODEL PASSED" : $"ASSISTANT MODEL FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 if (args.Length >= 2 && args[0] == "--palette-dump") { PaletteTests.Dump(string.Join(' ', args[1..])); return 0; }
 if (args.Length >= 1 && args[0] == "--palette")
 {
@@ -16621,6 +16629,10 @@ foreach (var (ok, label) in GroupTrayTests.Run()) Check(ok, label);
 Console.WriteLine("-- toolbar overflow --");
 foreach (var (ok, label) in ToolbarOverflowTests.Run()) Check(ok, label);
 foreach (var (ok, label) in AssistantTests.Run()) Check(ok, label);
+
+// --- Assistant model connection (specs/124): addresses, server clients, keys ---
+Console.WriteLine("-- assistant model --");
+foreach (var (ok, label) in AssistantModelTests.Run()) Check(ok, label);
 
 // --- Modular browser tab (specs/095): catalogue rows, search, per-view tab memory ---
 Console.WriteLine("-- modular browser tab --");

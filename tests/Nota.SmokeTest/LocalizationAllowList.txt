@@ -3125,3 +3125,19 @@ Nota.App/Theme/GitHubThemeRegistry.Submission.cs	$"Add theme {id}"	# data: Git c
 Nota.App/Theme/GitHubThemeRegistry.Submission.cs	$"Add theme {name}"	# data: GitHub pull request title
 Nota.App/Theme/GitHubThemeRegistry.cs	Bearer	# data: HTTP authorization scheme
 Nota.App/MainWindow.Commands.cs	Connections	# data: stable Settings page id
+Nota.App/MainWindow.Assistant.cs	Assistant	# data: page id passed to ShowPreferencesPage
+Nota.App/MainWindow.Commands.cs	Assistant	# data: page id passed to ShowPreferencesPage
+Nota.App/PreferencesWindow.cs	Assistant	# data: stable page id (Page.Id); the shown title is translated
+Nota.App/PreferencesWindow.Assistant.cs	Ollama	# data: proper noun, the model server's product name
+Nota.Application/Palette/CommandCatalog.cs	preferences ai model ollama lm studio openai llm server key	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Assistant/Model/ContextBudget.cs	$"(called {s.Tool} {s.ArgumentsJson} → {(s.Error is null ? ToolStep.Clip(s.ResultJson) ?? "	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/ContextBudget.cs	Summary of the earlier conversation:\n	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	Answer the user's question using only the numbered sections of the Nota user manual below. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	Cite the sections you used as [1], [2] right after the sentence they support. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	If the sections don't answer the question, say that the manual doesn't cover it.\n\n# Manual sections\n	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	Never invent menus, buttons, settings, shortcuts or features that the sections don't mention, and don't write links or URLs. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	Reply in the language of the user's question. Be brief and practical; use Markdown. 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	You are the Assistant inside Nota, a music production app (a DAW). 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/GroundedPrompt.cs	and suggest rephrasing; don't answer from general knowledge.	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/ModelResponder.cs	Plain text, at most 200 words.	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)
+Nota.Application/Assistant/Model/ModelResponder.cs	Summarise this conversation so far for yourself, to continue it later. Keep the user's goals, 	# data: instructions and context sent to the language model, never shown; the model replies in the user's language (specs/124 R7, R8)

@@ -22,6 +22,12 @@ public static class ManualIndexSource
         lock (Gate) return _load ??= Task.Run(() => new ManualSearch(ReadEmbedded()));
     }
 
+    /// <summary>The index once loaded, else null (never waits).</summary>
+    public static ManualSearch? Cached
+    {
+        get { lock (Gate) return _load is { IsCompletedSuccessfully: true } t ? t.Result : null; }
+    }
+
     /// <summary>Reads the embedded index now (the smoke test and the loader).</summary>
     public static ManualIndex ReadEmbedded()
     {

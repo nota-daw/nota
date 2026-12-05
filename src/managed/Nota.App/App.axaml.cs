@@ -55,6 +55,13 @@ public partial class App : Avalonia.Application
         services.AddSingleton<ISampleAnalyzer, SampleAnalyzer>();
         services.AddSingleton<ISampleIndex, SampleLibraryIndex>();
         services.AddSingleton<IModelStore>(_ => new ModelStore());
+        // The Assistant's model server connection (specs/124): Ollama / OpenAI-compatible clients, keys in the OS store.
+        services.AddSingleton(sp => new Nota.Application.Assistant.Model.ModelConnection(
+            sp.GetRequiredService<ISettingsService>(),
+            (kind, address, key) => Nota.Infrastructure.Ai.ModelServers.ModelServers.Create(kind, address, key),
+            new Nota.Infrastructure.Ai.ModelServers.SecretStoreKeys()));
+        // Its chats, per project, outside the project file (specs/124 FR-025).
+        services.AddSingleton<Nota.Application.Assistant.Model.IChatStore>(_ => new ChatStore());
         services.AddSingleton(_ => NotaLanguages.Installed);
         services.AddSingleton<LanguageCatalog>();
         services.AddSingleton<IAppUpdater>(_ => new AppUpdater(AppInfo.Version));
