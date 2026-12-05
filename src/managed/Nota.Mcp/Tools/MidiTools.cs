@@ -25,19 +25,19 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
     private static NotaNote ToEngine(Note n) => new(n.Pitch, n.Start, n.Length, Math.Clamp(n.Velocity, 0f, 1f)) { ArticulationId = Math.Max(0, n.Articulation) };
     private static Note FromEngine(NotaNote n) => new(n.Pitch, n.StartBeat, n.LengthBeats, n.Velocity, n.ArticulationId);
 
-    [McpServerTool(Name = "add_midi_clip"), Description("Add an empty MIDI clip to an instrument track at startBeat for lengthBeats. Returns the clip index.")]
+    [McpServerTool(Name = "add_midi_clip"), ToolSafety(Safety.Change), Description("Add an empty MIDI clip to an instrument track at startBeat for lengthBeats. Returns the clip index.")]
     public Task<int> AddMidiClip(int trackId, double startBeat, double lengthBeats)
         => Mutate(() => E.AddMidiClip(trackId, Math.Max(0, startBeat), Math.Max(0.25, lengthBeats)));
 
-    [McpServerTool(Name = "get_clip_notes"), Description("Get the notes of a MIDI clip (pitch, start, length in beats, velocity).")]
+    [McpServerTool(Name = "get_clip_notes"), ToolSafety(Safety.Read), Description("Get the notes of a MIDI clip (pitch, start, length in beats, velocity).")]
     public Task<Note[]> GetClipNotes(int trackId, int clipIndex)
         => Read(() => Array.ConvertAll(E.GetClipNotes(trackId, clipIndex), FromEngine));
 
-    [McpServerTool(Name = "set_clip_notes"), Description("Replace all notes in a MIDI clip with the given note list.")]
+    [McpServerTool(Name = "set_clip_notes"), ToolSafety(Safety.Change), Description("Replace all notes in a MIDI clip with the given note list.")]
     public Task SetClipNotes(int trackId, int clipIndex, Note[] notes)
         => Mutate(() => E.SetClipNotes(trackId, clipIndex, Array.ConvertAll(notes, ToEngine)));
 
-    [McpServerTool(Name = "add_notes"), Description("Append notes to a MIDI clip, keeping the existing ones.")]
+    [McpServerTool(Name = "add_notes"), ToolSafety(Safety.Change), Description("Append notes to a MIDI clip, keeping the existing ones.")]
     public Task AddNotes(int trackId, int clipIndex, Note[] notes) => Mutate(() =>
     {
         var existing = E.GetClipNotes(trackId, clipIndex);
@@ -47,13 +47,13 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         E.SetClipNotes(trackId, clipIndex, merged);
     });
 
-    [McpServerTool(Name = "clear_notes"), Description("Remove all notes from a MIDI clip.")]
+    [McpServerTool(Name = "clear_notes"), ToolSafety(Safety.Destroy), Description("Remove all notes from a MIDI clip.")]
     public Task ClearNotes(int trackId, int clipIndex) => Mutate(() => E.SetClipNotes(trackId, clipIndex, Array.Empty<NotaNote>()));
 
-    [McpServerTool(Name = "move_clip"), Description("Move a clip to a new start beat.")]
+    [McpServerTool(Name = "move_clip"), ToolSafety(Safety.Change), Description("Move a clip to a new start beat.")]
     public Task MoveClip(int trackId, int clipIndex, double newStartBeat) => Mutate(() => E.MoveClip(trackId, clipIndex, Math.Max(0, newStartBeat)));
 
-    [McpServerTool(Name = "trim_clip"), Description("Resize a clip to a new start + length in beats.")]
+    [McpServerTool(Name = "trim_clip"), ToolSafety(Safety.Change), Description("Resize a clip to a new start + length in beats.")]
     public Task TrimClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats)
         => Mutate(() => E.TrimClip(trackId, clipIndex, Math.Max(0, newStartBeat), Math.Max(0.25, newLengthBeats)));
 
@@ -86,7 +86,7 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         return id;
     }
 
-    [McpServerTool(Name = "get_clip_controllers"), Description(
+    [McpServerTool(Name = "get_clip_controllers"), ToolSafety(Safety.Read), Description(
         "Get a MIDI clip's controller curves — the sustain pedal, mod wheel, pitch wheel, channel pressure and any CC recorded " +
         "with the notes or drawn in the piano roll. Each curve: its controller id and name, and its points (beat in the clip, " +
         "value). Pedals step from point to point; the others glide linearly. Before a curve's first point the controller " +
@@ -95,7 +95,7 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         Array.ConvertAll(E.GetMidiClipControllers(trackId, clipIndex), ctl => new ClipController(ctl, MidiController.Name(ctl),
             Array.ConvertAll(E.GetMidiClipController(trackId, clipIndex, ctl), p => new ControllerPoint(p.Beat, p.Value)))));
 
-    [McpServerTool(Name = "set_clip_controller"), Description(
+    [McpServerTool(Name = "set_clip_controller"), ToolSafety(Safety.Change), Description(
         "Replace one controller curve of a MIDI clip (an empty list removes it); one undo step, heard on the next pass. ctl: a " +
         "CC number (\"64\", \"cc74\") or a name (\"sustain\", \"mod_wheel\", \"pitch_wheel\", \"channel_pressure\", " +
         "\"expression\", \"breath\"). Example — the pedal down on beat 0, up just before the chord change on beat 4: " +
@@ -110,7 +110,7 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
 
     public sealed record ClipRef(int TrackId, int ClipIndex);
 
-    [McpServerTool(Name = "consolidate_clips"), Description(
+    [McpServerTool(Name = "consolidate_clips"), ToolSafety(Safety.Change), Description(
         "Consolidate (like Ableton's Cmd+J): on each given MIDI or audio track, replace everything in " +
         "[startBeat, endBeat) with ONE clip spanning the range. MIDI notes are merged; audio clips are " +
         "rendered (gain, pitch, warp, fades, clip envelopes baked in) into a new sample. Parts of clips " +
@@ -134,10 +134,10 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         [property: Description("available, missing (not connected or listed twice) or none (no output chosen)")] string Availability,
         [property: Description("Messages dropped because the output ring was full")] uint Dropped);
 
-    [McpServerTool(Name = "list_midi_outputs"), Description("List the MIDI outputs an External MIDI track can play (uid + name).")]
+    [McpServerTool(Name = "list_midi_outputs"), ToolSafety(Safety.Read), Description("List the MIDI outputs an External MIDI track can play (uid + name).")]
     public Task<MidiOutput[]> ListMidiOutputs() => Read(() => E.MidiOutputs().Select(o => new MidiOutput(o.Uid, o.Name)).ToArray());
 
-    [McpServerTool(Name = "set_external_midi"), Description("Point an External MIDI track (add one with add_instrument_track kind 19) at a MIDI output by uid (from list_midi_outputs) and a channel: 1-16 sends every message on that channel, \"keep\" gives each note its own MPE member channel (for MPE synths). A port that isn't connected is kept and receives nothing until it is — a similarly named one never stands in. One undo step; notes the track held end at its old output.")]
+    [McpServerTool(Name = "set_external_midi"), ToolSafety(Safety.Change), Description("Point an External MIDI track (add one with add_instrument_track kind 19) at a MIDI output by uid (from list_midi_outputs) and a channel: 1-16 sends every message on that channel, \"keep\" gives each note its own MPE member channel (for MPE synths). A port that isn't connected is kept and receives nothing until it is — a similarly named one never stands in. One undo step; notes the track held end at its old output.")]
     public Task SetExternalMidi(int trackId, string outputUid, string channel = "1") => Mutate(() =>
     {
         int ch = ParseChannel(channel);
@@ -146,7 +146,7 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
             throw new ArgumentException($"Track {trackId} isn't an External MIDI track (add one with add_instrument_track kind 19).");
     });
 
-    [McpServerTool(Name = "get_external_midi"), Description("Read an External MIDI track's output, channel and whether its output is connected.")]
+    [McpServerTool(Name = "get_external_midi"), ToolSafety(Safety.Read), Description("Read an External MIDI track's output, channel and whether its output is connected.")]
     public Task<ExternalMidi> GetExternalMidi(int trackId) => Read(() =>
     {
         var d = E.GetExternalMidi(trackId) ?? throw new ArgumentException($"Track {trackId} isn't an External MIDI track.");
@@ -198,13 +198,13 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
 
     private static RouteEnd? End(Nota.Application.Midi.MidiRouteEnd? e) => e is null ? null : new RouteEnd(e.Key, e.Name, e.Detail, Avail(e.Availability));
 
-    [McpServerTool(Name = "get_midi_routes"), Description("The MIDI routes overview: one row per instrument track with what it listens to (every input, or ports with their channels), all internal MIDI sources, and where an External MIDI track sends (port or role, channel), each marked available or missing. Optional filters: source = a port uid or \"track:<id>\"; destination = an output uid or \"role:<id>\" (a port also matches tracks following a role bound to it). Read-only.")]
+    [McpServerTool(Name = "get_midi_routes"), ToolSafety(Safety.Read), Description("The MIDI routes overview: one row per instrument track with what it listens to (every input, or ports with their channels), all internal MIDI sources, and where an External MIDI track sends (port or role, channel), each marked available or missing. Optional filters: source = a port uid or \"track:<id>\"; destination = an output uid or \"role:<id>\" (a port also matches tracks following a role bound to it). Read-only.")]
     public Task<MidiRoute[]> GetMidiRoutes(string? source = null, string? destination = null) => Read(() =>
         Nota.Application.Midi.MidiRoutesQuery.Rows(E, source, destination).Select(r => new MidiRoute(r.TrackId, r.TrackName,
             r.AllInputs, r.AllInputsChannels, r.Inputs.Select(i => End(i)!).ToArray(), End(r.MidiFrom), r.InstrumentName, End(r.Destination))
             { MidiSources = r.MidiSources.Select(i => End(i)!).ToArray() }).ToArray());
 
-    [McpServerTool(Name = "list_midi_output_roles"), Description("List the project's MIDI output roles (named destinations like \"Stage Synth\" that External MIDI tracks follow): id, name, bound output, whether it is connected, and the tracks that follow it.")]
+    [McpServerTool(Name = "list_midi_output_roles"), ToolSafety(Safety.Read), Description("List the project's MIDI output roles (named destinations like \"Stage Synth\" that External MIDI tracks follow): id, name, bound output, whether it is connected, and the tracks that follow it.")]
     public Task<OutputRole[]> ListMidiOutputRoles() => Read(() =>
     {
         var outputs = E.MidiOutputs();
@@ -214,15 +214,15 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
             Nota.Application.Midi.MidiOutputRoles.UsedBy(E, r.Id).Select(E.GetTrackName).ToArray())).ToArray();
     });
 
-    [McpServerTool(Name = "create_midi_output_role"), Description("Create a project MIDI output role, optionally bound to an output (uid from list_midi_outputs). Names are unique (case-insensitive), 1-40 characters. Returns its id.")]
+    [McpServerTool(Name = "create_midi_output_role"), ToolSafety(Safety.Change), Description("Create a project MIDI output role, optionally bound to an output (uid from list_midi_outputs). Names are unique (case-insensitive), 1-40 characters. Returns its id.")]
     public Task<string> CreateMidiOutputRole(string name, string? outputUid = null) => Mutate(() =>
         Nota.Application.Midi.MidiOutputRoles.Create(E, name, outputUid, outputUid is null ? null : E.MidiOutputs().FirstOrDefault(o => o.Uid == outputUid).Name));
 
-    [McpServerTool(Name = "rename_midi_output_role"), Description("Rename a MIDI output role (by id or name).")]
+    [McpServerTool(Name = "rename_midi_output_role"), ToolSafety(Safety.Change), Description("Rename a MIDI output role (by id or name).")]
     public Task RenameMidiOutputRole(string role, string name) => Mutate(() =>
         Nota.Application.Midi.MidiOutputRoles.Rename(E, RoleId(role), name));
 
-    [McpServerTool(Name = "rebind_midi_output_role"), Description("Bind a MIDI output role (by id or name) to an output: every External MIDI track that follows it moves there, keeping its channel — one undo step; notes they hold end at the old output. With preview = true, only returns the track names that would move. Refused while the transport plays.")]
+    [McpServerTool(Name = "rebind_midi_output_role"), ToolSafety(Safety.Change), Description("Bind a MIDI output role (by id or name) to an output: every External MIDI track that follows it moves there, keeping its channel — one undo step; notes they hold end at the old output. With preview = true, only returns the track names that would move. Refused while the transport plays.")]
     public Task<string[]> RebindMidiOutputRole(string role, string outputUid, bool preview = false) => Mutate(() =>
     {
         string id = RoleId(role);
@@ -232,10 +232,10 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         return moved;
     });
 
-    [McpServerTool(Name = "delete_midi_output_role"), Description("Delete a MIDI output role (by id or name). Refused while any track follows it — the message names them.")]
+    [McpServerTool(Name = "delete_midi_output_role"), ToolSafety(Safety.Destroy), Description("Delete a MIDI output role (by id or name). Refused while any track follows it — the message names them.")]
     public Task DeleteMidiOutputRole(string role) => Mutate(() => Nota.Application.Midi.MidiOutputRoles.Delete(E, RoleId(role)));
 
-    [McpServerTool(Name = "set_external_midi_role"), Description("Point an External MIDI track at a project MIDI output role (by id or name) instead of a port; its channel stays.")]
+    [McpServerTool(Name = "set_external_midi_role"), ToolSafety(Safety.Change), Description("Point an External MIDI track at a project MIDI output role (by id or name) instead of a port; its channel stays.")]
     public Task SetExternalMidiRole(int trackId, string role) => Mutate(() =>
     {
         if (!Nota.Application.Midi.MidiOutputRoles.Assign(E, trackId, RoleId(role)))

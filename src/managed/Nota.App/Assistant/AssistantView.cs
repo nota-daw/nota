@@ -36,7 +36,13 @@ internal sealed class AssistantView : DockPanel
     private readonly TextBox _input;
     private readonly Button _send;
     private readonly Border _walkBar;
+    private readonly Border _workingBar;
+    private readonly Border _modeSwitch;
+    private readonly TextBlock _askCell, _actCell;
     private CancellationTokenSource? _turn;
+    private Task _turnDone = Task.CompletedTask;
+    private ConfirmationCard? _card;
+    private bool _recording;
 
     /// <summary>A link was clicked: nota-manual: and web links (open them), nota:showme/n.</summary>
     public event Action<ChatMessage, string>? LinkClicked;
@@ -83,9 +89,26 @@ internal sealed class AssistantView : DockPanel
         _send.Click += (_, _) => { if (IsBusy) StopTurn(); else Send(); };
         ShowRunning(false);
 
+        // Ask / Act, per chat (FR-016a): Ask lets the model only read the project.
+        _askCell = ModeCell(Loc.T("assistant.tools.ask"));
+        _actCell = ModeCell(Loc.T("assistant.tools.act"));
+        _modeSwitch = new Border
+        {
+            Background = NotaPalette.SurfaceInset,
+            CornerRadius = NotaRadius.Group,
+            Padding = new Thickness(2),
+            Height = 30,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(6, 0, 0, 0),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { Cell(_askCell, ChatMode.Ask), Cell(_actCell, ChatMode.Act) } },
+        };
+        ToolTip.SetTip(_modeSwitch, Loc.T("assistant.tools.mode_tip"));
+
         var inputRow = new DockPanel { Margin = new Thickness(10, 8, 10, 10) };
         DockPanel.SetDock(_send, Dock.Right);
+        DockPanel.SetDock(_modeSwitch, Dock.Right);
         inputRow.Children.Add(_send);
+        inputRow.Children.Add(_modeSwitch);
         inputRow.Children.Add(_input);
         var bottom = new Border
         {
@@ -96,6 +119,23 @@ internal sealed class AssistantView : DockPanel
         };
         DockPanel.SetDock(bottom, Dock.Bottom);
         Children.Add(bottom);
+
+        // While a request edits the project, Undo stops it first (R6) — say so.
+        _workingBar = new Border
+        {
+            IsVisible = false,
+            Background = NotaPalette.AccentSoft,
+            Padding = new Thickness(12, 4),
+            Child = new TextBlock
+            {
+                Text = Loc.T("assistant.tools.working"),
+                FontFamily = NotaFonts.UiFamily,
+                FontSize = 11,
+                Foreground = NotaPalette.TextPrimary,
+            },
+        };
+        DockPanel.SetDock(_workingBar, Dock.Bottom);
+        Children.Add(_workingBar);
 
         _walkBar = new Border { IsVisible = false, Background = NotaPalette.Panel, BorderBrush = NotaPalette.Seam, BorderThickness = new Thickness(0, 1, 0, 0) };
         DockPanel.SetDock(_walkBar, Dock.Bottom);
@@ -109,6 +149,7 @@ internal sealed class AssistantView : DockPanel
         Children.Add(_scroll);
 
         _conversation.Changed += OnConversationChanged;
+        PaintMode();
         Rebuild();
     }
 
@@ -128,6 +169,7 @@ internal sealed class AssistantView : DockPanel
         _input.IsEnabled = _send.IsEnabled = !conversation.ReadOnly;
         _input.PlaceholderText = conversation.ReadOnly ? Loc.T("assistant.chats.read_only") : Loc.T("assistant.placeholder");
         _shown = -1;
+        PaintMode();
         Rebuild();
     }
 
@@ -137,8 +179,92 @@ internal sealed class AssistantView : DockPanel
         if (_turn is null) return;
         _turn.Cancel();
         _turn = null;
+        HideCard();
         ShowRunning(false);
     }
+
+    /// <summary>Stops the running turn and waits until it has ended — its edits closed into one
+    /// Undo step (R6). Undo / Redo call this before acting.</summary>
+    public Task StopTurnAsync()
+    {
+        var done = _turnDone;
+        StopTurn();
+        return done;
+    }
+
+    /// <summary>Recording: requests answer from the manual only, so Ask is shown and the switch
+    /// is off until it stops (FR-018).</summary>
+    public void SetRecording(bool on)
+    {
+        if (_recording == on) return;
+        _recording = on;
+        PaintMode();
+    }
+
+    // ---- Ask / Act ---------------------------------------------------------------------------
+
+    private static TextBlock ModeCell(string label) => new()
+    {
+        Text = label,
+        FontFamily = NotaFonts.UiFamily,
+        FontSize = 11,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    private Control Cell(TextBlock text, ChatMode mode)
+    {
+        var cell = new Border
+        {
+            CornerRadius = NotaRadius.Cell,
+            Padding = new Thickness(8, 0),
+            Child = text,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        Avalonia.Automation.AutomationProperties.SetName(cell, text.Text);
+        cell.PointerPressed += (_, e) =>
+        {
+            if (_recording || _conversation.ReadOnly || _conversation.Mode == mode) return;
+            _conversation.Mode = mode;
+            PaintMode();
+            if (_conversation.Messages.Count > 0) ConversationChanged?.Invoke(_conversation);
+            e.Handled = true;
+        };
+        return cell;
+    }
+
+    private void PaintMode()
+    {
+        var shown = _recording ? ChatMode.Ask : _conversation.Mode;
+        foreach (var (text, mode) in new[] { (_askCell, ChatMode.Ask), (_actCell, ChatMode.Act) })
+        {
+            bool on = mode == shown;
+            ((Border)text.Parent!).Background = on ? NotaPalette.AccentSoft : Brushes.Transparent;
+            text.Foreground = _recording ? NotaPalette.TextDisabled : on ? NotaPalette.TextPrimary : NotaPalette.TextSecondary;
+            text.FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
+        }
+        _modeSwitch.IsEnabled = !_recording && !_conversation.ReadOnly;
+        ToolTip.SetTip(_modeSwitch, _recording ? Loc.T("assistant.tools.mode_recording") : Loc.T("assistant.tools.mode_tip"));
+    }
+
+    // ---- the confirmation card -------------------------------------------------------------
+
+    private void ShowCard(string what, Action<ConfirmationAnswer> answer)
+    {
+        HideCard();
+        _card = new ConfirmationCard(what, a => { HideCard(); answer(a); });
+        _messages.Children.Add(_card);
+        ScrollToEnd();
+    }
+
+    private void HideCard()
+    {
+        if (_card is null) return;
+        _messages.Children.Remove(_card);
+        _card = null;
+        FocusInput();
+    }
+
+    private void ShowEditing(bool on) => _workingBar.IsVisible = on;
 
     /// <summary>Ask a question as if typed (the example chips, tests).</summary>
     public void Ask(string question)
@@ -170,12 +296,15 @@ internal sealed class AssistantView : DockPanel
         var conv = _conversation;
         var history = conv.Messages.ToList();
         var cts = _turn = new CancellationTokenSource();
+        var done = new TaskCompletionSource();
+        _turnDone = done.Task;
         conv.Add(ChatMessage.FromUser(q));
         ShowRunning(true);
         var sink = new UiSink(this, conv);
+        var mode = _recording ? ChatMode.Ask : conv.Mode;
         try
         {
-            await Task.Run(() => _responder.RunTurnAsync(history, q, conv.Mode, sink, cts.Token), cts.Token);
+            await Task.Run(() => _responder.RunTurnAsync(history, q, mode, sink, cts.Token), cts.Token);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -188,6 +317,8 @@ internal sealed class AssistantView : DockPanel
         {
             if (ReferenceEquals(_turn, cts)) { _turn = null; ShowRunning(false); }
             if (ReferenceEquals(conv, _conversation)) ClearLive();
+            ShowEditing(false);
+            done.TrySetResult();
         });
     }
 
@@ -231,10 +362,12 @@ internal sealed class AssistantView : DockPanel
         public void Add(ChatMessage message)
         {
             bool reply = message.Role == ChatRole.Assistant;
+            bool edits = message.Step is { Safety: not Safety.Read };
             if (reply) lock (_text) _text.Clear();
             Dispatcher.UIThread.Post(() =>
             {
                 if (reply && Current) view.ClearLive();
+                if (edits && Current && view.IsBusy) view.ShowEditing(true);
                 conv.Add(message);
             }, DispatcherPriority.Normal);
         }
@@ -245,9 +378,18 @@ internal sealed class AssistantView : DockPanel
         public void Insert(int index, ChatMessage message) =>
             Dispatcher.UIThread.Post(() => conv.Insert(index, message), DispatcherPriority.Normal);
 
-        // The confirmation card comes with the tools (specs/124 US3); until then nothing destructive is offered.
-        public Task<ConfirmationAnswer> AskConfirmationAsync(ToolStep step, string what, CancellationToken ct) =>
-            Task.FromResult(ConfirmationAnswer.Deny);
+        // FR-016: the card at the end of the chat; the request waits for the answer (Stop cancels).
+        public async Task<ConfirmationAnswer> AskConfirmationAsync(ToolStep step, string what, CancellationToken ct)
+        {
+            var answer = new TaskCompletionSource<ConfirmationAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var stop = ct.Register(() => answer.TrySetCanceled(ct));
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!Current || ct.IsCancellationRequested) { answer.TrySetCanceled(ct); return; }
+                view.ShowCard(what, a => answer.TrySetResult(a));
+            }, DispatcherPriority.Normal);
+            return await answer.Task.ConfigureAwait(false);
+        }
     }
 
     // ---- drawing ---------------------------------------------------------------------------
@@ -323,11 +465,12 @@ internal sealed class AssistantView : DockPanel
             _messages.Children.Add(m.Role switch
             {
                 ChatRole.User => UserBubble(m),
-                ChatRole.Tool => ToolRow(m),
+                ChatRole.Tool => new ToolStepView(m.Step!),
                 ChatRole.Summary => SummaryMarker(),
                 _ => ReplyBlock(m),
             });
         }
+        if (_card is not null) { _messages.Children.Remove(_card); _messages.Children.Add(_card); }
         if (_live is not null) _messages.Children.Add(_live);
         else if (_turn is not null && _pendingLabel is not null && msgs.Count > 0 && msgs[^1].Role == ChatRole.User)
             _messages.Children.Add(_pendingLabel);
@@ -410,29 +553,6 @@ internal sealed class AssistantView : DockPanel
         stack.Children.Add(md);
         stack.Children.Add(copy);
         return stack;
-    }
-
-    // One tool call, collapsed to a line (the full step view comes with the tools, specs/124 US3).
-    private static Control ToolRow(ChatMessage m)
-    {
-        var s = m.Step!;
-        var brush = s.Error is null ? NotaPalette.TextTertiary : NotaPalette.Warning;
-        return new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Children =
-            {
-                new Glyph(s.Error is null ? GlyphKind.Check : GlyphKind.Cross) { Foreground = brush, VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock
-                {
-                    Text = s.Tool + " · " + Loc.F("assistant.model.step_ms", s.DurationMs),
-                    FontFamily = NotaFonts.ValuesFamily,
-                    FontSize = 11,
-                    Foreground = brush,
-                },
-            },
-        };
     }
 
     // FR-027: earlier messages stay for the user; the model sees their summary from here on.

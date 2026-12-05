@@ -40,22 +40,46 @@ public static partial class GroundedPrompt
 
     private static string Title(ManualSection s) => s.Heading.Length > 0 ? s.PageTitle + " › " + s.Heading : s.PageTitle;
 
-    /// <summary>The turn's system message: the rules, then the numbered sections.</summary>
-    public static string System(IReadOnlyList<ManualSection> sections)
+    /// <summary>The turn's system message: the rules, then the numbered sections.
+    /// <paramref name="tools"/> is the chat's mode when the model is offered Nota's tools.</summary>
+    public static string System(IReadOnlyList<ManualSection> sections, ChatMode? tools = null, bool cannotAct = false)
     {
         var sb = new StringBuilder();
         sb.Append("You are the Assistant inside Nota, a music production app (a DAW). ");
-        sb.Append("Answer the user's question using only the numbered sections of the Nota user manual below. ");
-        sb.Append("Reply in the language of the user's question. Be brief and practical; use Markdown. ");
-        sb.Append("Cite the sections you used as [1], [2] right after the sentence they support. ");
-        sb.Append("Never invent menus, buttons, settings, shortcuts or features that the sections don't mention, and don't write links or URLs. ");
-        if (sections.Count == 0)
+        if (tools is null)
         {
-            sb.Append("\n\nNo section of the manual matches this question. Say briefly that the manual doesn't cover it ");
-            sb.Append("and suggest rephrasing; don't answer from general knowledge.");
-            return sb.ToString();
+            sb.Append("Answer the user's question using only the numbered sections of the Nota user manual below. ");
+            sb.Append("Reply in the language of the user's question. Be brief and practical; use Markdown. ");
+            sb.Append("Cite the sections you used as [1], [2] right after the sentence they support. ");
+            sb.Append("Never invent menus, buttons, settings, shortcuts or features that the sections don't mention, and don't write links or URLs. ");
+            if (cannotAct)
+                sb.Append("This model can't change the user's project: when asked to do something in it, say so and explain how to do it in Nota instead. ");
+            if (sections.Count == 0)
+            {
+                sb.Append("\n\nNo section of the manual matches this question. Say briefly that the manual doesn't cover it ");
+                sb.Append("and suggest rephrasing; don't answer from general knowledge.");
+                return sb.ToString();
+            }
+            sb.Append("If the sections don't answer the question, say that the manual doesn't cover it.\n\n# Manual sections\n");
         }
-        sb.Append("If the sections don't answer the question, say that the manual doesn't cover it.\n\n# Manual sections\n");
+        else
+        {
+            sb.Append("You can see the user's open project through the tools offered");
+            sb.Append(tools == ChatMode.Act ? " and change it through them. " : ". ");
+            sb.Append("Use them: look before acting (get_overview lists the tracks, devices and clips with their ids), ");
+            sb.Append("use the ids the tools return, and call one tool at a time when a call needs an earlier result. ");
+            sb.Append("When no offered tool fits, call find_tools with English keywords to find more. ");
+            sb.Append("Facts about the project come only from tool results. ");
+            if (tools == ChatMode.Ask)
+                sb.Append("This chat is in Ask mode: you can only read the project. When the user wants a change, explain step by step how to do it in Nota, and say that switching the chat to Act lets you do it. ");
+            else
+                sb.Append("When you have done what was asked, say in a sentence or two what you changed. If a tool reports an error, fix the call or explain the problem. ");
+            sb.Append("For questions on how Nota works, use the numbered manual sections below and cite them as [1], [2]; ");
+            sb.Append("never invent menus, buttons, settings, shortcuts or features, and don't write links or URLs. ");
+            sb.Append("Reply in the language of the user's message. Be brief; use Markdown.");
+            if (sections.Count == 0) return sb.ToString();
+            sb.Append("\n\n# Manual sections\n");
+        }
         for (int i = 0; i < sections.Count; i++)
             sb.Append("\n[").Append(i + 1).Append("] ").Append(Title(sections[i])).Append("\n\n").Append(Excerpt(sections[i])).Append('\n');
         return sb.ToString();
@@ -63,7 +87,7 @@ public static partial class GroundedPrompt
 
     /// <summary>The reply as shown: links only to the cited manual sections, Show me for those with
     /// steps (all found sections' when none was cited), and a line naming the sources.</summary>
-    public static ChatMessage PostProcess(string markdown, IReadOnlyList<ManualSection> sections, string source)
+    public static ChatMessage PostProcess(string markdown, IReadOnlyList<ManualSection> sections, string source, bool onlyCited = false)
     {
         var cited = new List<int>();
         var lines = markdown.Replace("\r\n", "\n").Split('\n');
@@ -77,7 +101,8 @@ public static partial class GroundedPrompt
         var md = new StringBuilder(string.Join('\n', lines).TrimEnd());
 
         var shown = cited.Select(k => sections[k - 1]).ToList();
-        var walkFrom = shown.Count > 0 ? shown : sections.ToList();
+        // A reply about what was done in the project offers Show me only for what it cites.
+        var walkFrom = shown.Count > 0 || onlyCited ? shown : sections.ToList();
         var walks = walkFrom.Where(s => s.Steps.Count > 0).Select(s => new Walkthrough(s, s.Steps)).ToList();
         if (shown.Count > 0)
         {

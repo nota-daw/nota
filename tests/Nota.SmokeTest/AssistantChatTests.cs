@@ -25,7 +25,7 @@ internal static class AssistantChatTests
     private static ManualSearch? _search;
     private static ManualSearch Search => _search ??= new ManualSearch(ManualIndexSource.ReadEmbedded());
 
-    private static ManualResponder Manual() =>
+    internal static ManualResponder Manual() =>
         new(() => Task.FromResult<ManualSearch?>(Search), null, () => "en");
 
     private const string Question = "how do I add an audio track";
@@ -403,7 +403,7 @@ internal static class AssistantChatTests
         return port;
     }
 
-    private sealed class TestSink : ITurnSink
+    internal sealed class TestSink : ITurnSink
     {
         private readonly StringBuilder _text = new();
         public int Appends;
@@ -420,36 +420,62 @@ internal static class AssistantChatTests
 
         public void DiscardText() { lock (_text) _text.Clear(); }
         public void Add(ChatMessage message) { lock (Added) Added.Add(message); }
-        public void Replace(ChatMessage old, ChatMessage now) { }
+        public void Replace(ChatMessage old, ChatMessage now)
+        {
+            lock (Added) { int i = Added.IndexOf(old); if (i >= 0) Added[i] = now; }
+        }
         public void Insert(int index, ChatMessage message) => Inserted.Add((index, message));
-        public Task<ConfirmationAnswer> AskConfirmationAsync(ToolStep step, string what, CancellationToken ct) => Task.FromResult(ConfirmationAnswer.Deny);
+
+        /// <summary>How the user answers a confirmation; every question is kept.</summary>
+        public Func<ToolStep, ConfirmationAnswer> Answer { get; set; } = _ => ConfirmationAnswer.Deny;
+        public List<(ToolStep Step, string What)> Asked { get; } = new();
+        public Task<ConfirmationAnswer> AskConfirmationAsync(ToolStep step, string what, CancellationToken ct)
+        {
+            Asked.Add((step, what));
+            return Task.FromResult(Answer(step));
+        }
+
+        public IEnumerable<ToolStep> Steps => Added.Where(m => m.Step is not null).Select(m => m.Step!);
     }
 
     // A model that answers from a script, recording every request.
-    private sealed class ScriptedModel : IChatModel
+    internal sealed class ScriptedModel : IChatModel
     {
         private readonly Queue<Func<IEnumerable<ChatDelta>>> _script = new();
         public List<ChatRequest> Requests { get; } = new();
         public int? Context { get; set; }
 
+        private readonly Queue<Func<ChatRequest, IEnumerable<ChatDelta>>> _replies = new();
+        public ToolSupport Tools { get; set; } = ToolSupport.Unknown;
+
         public void Say(string text) => _script.Enqueue(() => [new TextDelta(text), new EndDelta("stop")]);
         public void Fail(Exception e) => _script.Enqueue(() => throw e);
 
-        public Task<IReadOnlyList<ModelInfo>> ListModelsAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("m", ContextLength: Context)]);
+        /// <summary>A reply made from the request (to answer with ids an earlier tool returned).</summary>
+        public void Reply(Func<ChatRequest, IEnumerable<ChatDelta>> reply) { _replies.Enqueue(reply); _script.Enqueue(null!); }
 
-        public Task<ModelInfo> DescribeAsync(string model, CancellationToken ct) => Task.FromResult(new ModelInfo(model, ContextLength: Context));
+        /// <summary>A round of tool calls: (name, JSON arguments).</summary>
+        public void Call(params (string Name, string Args)[] calls) =>
+            _script.Enqueue(() => calls.Select((c, i) => (ChatDelta)new ToolCallDelta(new WireToolCall("", c.Name, c.Args))).Append(new EndDelta("tool_calls")).ToList());
+
+        public Task<IReadOnlyList<ModelInfo>> ListModelsAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("m", ContextLength: Context, Tools: Tools)]);
+
+        public Task<ModelInfo> DescribeAsync(string model, CancellationToken ct) => Task.FromResult(new ModelInfo(model, ContextLength: Context, Tools: Tools));
 
         public async IAsyncEnumerable<ChatDelta> ChatAsync(ChatRequest request, [EnumeratorCancellation] CancellationToken ct)
         {
             Requests.Add(request);
             await Task.Yield();
-            Func<IEnumerable<ChatDelta>> next = _script.Count > 0 ? _script.Dequeue() : () => [new EndDelta("stop")];
-            foreach (var d in next()) yield return d;
+            IEnumerable<ChatDelta> next;
+            if (_script.Count == 0) next = [new EndDelta("stop")];
+            else if (_script.Dequeue() is { } f) next = f();
+            else next = _replies.Dequeue()(request);
+            foreach (var d in next) yield return d;
         }
     }
 
-    private sealed class MemorySettings : ISettingsService
+    internal sealed class MemorySettings : ISettingsService
     {
         public Settings Current { get; } = new();
         public void Save() { }
@@ -459,7 +485,7 @@ internal static class AssistantChatTests
         public string PresetsFolder() => Path.GetTempPath();
     }
 
-    private sealed class NoKeys : IAssistantKeys
+    internal sealed class NoKeys : IAssistantKeys
     {
         public bool Persistent => false;
         public string? Read(string account) => null;

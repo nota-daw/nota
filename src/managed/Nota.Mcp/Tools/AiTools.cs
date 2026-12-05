@@ -24,7 +24,7 @@ public sealed class AiTools(
         bool Installed,
         [property: Description("What installing it would download now, in MB (the AI runtime included the first time)")] double DownloadMb);
 
-    [McpServerTool(Name = "list_ai_models"), Description(
+    [McpServerTool(Name = "list_ai_models"), ToolSafety(Safety.Read), Description(
         "List the AI models Nota can run on this computer (htdemucs → separate_stems, basic-pitch → convert_audio_to_midi) "
         + "and whether each is installed. Only the user can install them, in Settings → Downloads → AI Models.")]
     public AiModelInfo[] ListAiModels()
@@ -35,7 +35,7 @@ public sealed class AiTools(
         [property: Description("The new group track holding the stems")] int GroupTrackId,
         [property: Description("Stem track ids in order: drums, bass, other, vocals")] int[] StemTrackIds);
 
-    [McpServerTool(Name = "separate_stems"), Description(
+    [McpServerTool(Name = "separate_stems"), ToolSafety(Safety.Change), Description(
         "Split an audio clip into drums, bass, other and vocals with the htdemucs model: a group of four audio tracks "
         + "appears under the clip's track, each with a clip lined up with the original, and the original clip is switched "
         + "off (one undo step). Takes about a third of the clip's length on a recent computer; clips up to 10 minutes.")]
@@ -55,7 +55,7 @@ public sealed class AiTools(
 
     public sealed record ConvertResult(int TrackId, int ClipIndex, int Notes);
 
-    [McpServerTool(Name = "convert_audio_to_midi"), Description(
+    [McpServerTool(Name = "convert_audio_to_midi"), ToolSafety(Safety.Change), Description(
         "Transcribe an audio clip into a MIDI clip on a new Nota Volt track, lined up with it, using the basic-pitch model. "
         + "'harmony' keeps every note (chords, polyphony); 'melody' keeps one line, the strongest note wherever notes overlap. "
         + "Velocities follow how loud each note is.")]

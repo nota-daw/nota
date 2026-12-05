@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The Assistant with a model (specs/124 US2). A turn: search the manual (098), put the best
+// The Assistant with a model (specs/124 US2, US3). A turn: search the manual (098), put the best
 // sections in the system message (GroundedPrompt), send the chat as far as it fits
 // (ContextBudget — summarising the oldest messages once when it doesn't, FR-027), stream the
-// reply to the panel and post-process it. Whenever the model can't answer — no server, wrong
-// model, a timeout, an error, an empty reply, a recording running — the reply is 098's quote
-// from the manual with a note saying why (FR-011). Stop keeps what was written so far.
-// Everything here runs off the UI thread and never touches the audio thread.
+// reply to the panel and post-process it. When the model can call tools, the turn also offers
+// it about a dozen of Nota's tools picked for the request (IAssistantTools): each call the model
+// makes is run, shown as a step and its result sent back, until the model answers in words —
+// at most 25 calls, and three failures in a row end it. Whenever the model can't answer — no
+// server, wrong model, a timeout, an error, an empty reply, a recording running — the reply is
+// 098's quote from the manual with a note saying why (FR-011). Stop keeps what was written so
+// far. Everything here runs off the UI thread and never touches the audio thread.
 
 using Nota.Application.Localization;
 
@@ -20,16 +23,27 @@ public sealed class ModelResponder : IAssistantResponder
     public static TimeSpan FirstOutputCold { get; set; } = TimeSpan.FromSeconds(60);
     public static TimeSpan SummaryLimit { get; set; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>Tool calls in one request (R9).</summary>
+    public const int MaxToolCalls = 25;
+    /// <summary>Failed tool calls in a row that end the request (R9).</summary>
+    public const int MaxFailedCalls = 3;
+    /// <summary>How much of a tool's result the model gets back in the turn; the chat stores
+    /// <see cref="ToolStep.MaxResultChars"/>.</summary>
+    public const int ToolResultChars = 6000;
+
     private readonly ModelConnection _conn;
     private readonly ManualResponder _manual;
     private readonly Func<bool> _searchOnlyNow;
+    private readonly IAssistantTools? _tools;
 
     /// <param name="searchOnlyNow">True while recording: answers come from the manual only (FR-019).</param>
-    public ModelResponder(ModelConnection connection, ManualResponder manual, Func<bool>? searchOnlyNow = null)
+    /// <param name="tools">Nota's tools for the model, or null to answer in words only.</param>
+    public ModelResponder(ModelConnection connection, ManualResponder manual, Func<bool>? searchOnlyNow = null, IAssistantTools? tools = null)
     {
         _conn = connection;
         _manual = manual;
         _searchOnlyNow = searchOnlyNow ?? (() => false);
+        _tools = tools;
     }
 
     public Task<ChatMessage> ReplyAsync(string question, CancellationToken ct = default) => _manual.ReplyAsync(question, ct);
@@ -53,6 +67,7 @@ public sealed class ModelResponder : IAssistantResponder
         string model = _conn.ActiveModel!;
         var client = _conn.CreateClient();
         if (client is null) { sink.Add(await _manual.ReplyAsync(request, ct).ConfigureAwait(false)); return; }
+        IToolTurn? turn = null;
         try
         {
             // What the server says about the model, within the first-output limit (R9): a server
@@ -78,21 +93,84 @@ public sealed class ModelResponder : IAssistantResponder
             if (firstOutput < TimeSpan.FromMilliseconds(200)) firstOutput = TimeSpan.FromMilliseconds(200);
             int context = ContextBudget.ContextFor(info?.ContextLength);
 
+            // Tools when the model can call them (R2: the server's word, else what Nota learned).
+            var support = info?.Tools is ToolSupport.Yes or ToolSupport.No ? info.Tools : _conn.ToolsFor(model);
+            if (_tools is not null && support != ToolSupport.No)
+                turn = _tools.Begin(request, PreviousRequest(history), mode);
+            bool CannotAct() => _tools is not null && turn is null && mode == ChatMode.Act && _tools.WantsChange(request);
+            bool cannotAct = CannotAct();
+
             var sections = result is null ? [] : GroundedPrompt.Pick(result);
-            string system = GroundedPrompt.System(sections);
-            int fixedCost = ContextBudget.Tokens(system) + ContextBudget.Tokens(request) + 16;
+            string system = GroundedPrompt.System(sections, turn is null ? null : mode, cannotAct);
+            int fixedCost = ContextBudget.Tokens(system) + ContextBudget.Tokens(request) + 16 + ToolTokens(turn);
             var chat = await FitAsync(client, model, history, context, fixedCost, sink, ct).ConfigureAwait(false);
 
             var messages = new List<WireMessage> { new(WireRole.System, system) };
             messages.AddRange(chat);
             messages.Add(new WireMessage(WireRole.User, request));
-            var req = new ChatRequest(model, messages, [], context);
 
-            string? text = await StreamAsync(client, req, firstOutput, sink, ct).ConfigureAwait(false);
-            if (text is null) return;                       // stopped with nothing written
-            if (text.Trim().Length == 0) { FallBack(sink, result, Reason("empty")); return; }
-            sink.Add(GroundedPrompt.PostProcess(text, sections, "model:" + model));
+            string source = "model:" + model;
+            int calls = 0, failed = 0;
+            while (true)
+            {
+                var req = new ChatRequest(model, messages, turn?.Offered ?? [], context);
+                Streamed? r;
+                try { r = await StreamAsync(client, req, firstOutput, sink, ct).ConfigureAwait(false); }
+                catch (ModelServerException e) when (e.Kind == ModelServerError.ToolsUnsupported && turn is not null && calls == 0)
+                {
+                    // The server says this model takes no tools: remember (R2) and ask again without.
+                    _conn.LearnToolSupport(model, false);
+                    await turn.DisposeAsync().ConfigureAwait(false);
+                    turn = null;
+                    cannotAct = CannotAct();
+                    messages[0] = new WireMessage(WireRole.System, GroundedPrompt.System(sections, null, cannotAct));
+                    sink.DiscardText();
+                    continue;
+                }
+                firstOutput = FirstOutput;                   // the model is warm after the first round
+                if (r is null) return;                       // stopped with nothing written
+                if (r.Calls.Count == 0 || turn is null)
+                {
+                    if (r.Text.Trim().Length == 0)
+                    {
+                        if (calls == 0) FallBack(sink, result, Reason("empty"));
+                        return;
+                    }
+                    var reply = GroundedPrompt.PostProcess(r.Text, sections, source, onlyCited: calls > 0);
+                    if (cannotAct) reply = reply with { FallbackReason = Loc.T("assistant.tools.cannot_act") };
+                    sink.Add(reply);
+                    return;
+                }
+
+                if (support == ToolSupport.Unknown) { _conn.LearnToolSupport(model, true); support = ToolSupport.Yes; }
+                // Words the model wrote beside its calls stay in the chat, before the steps.
+                if (r.Text.Trim().Length > 0) sink.Add(GroundedPrompt.PostProcess(r.Text, sections, source, onlyCited: calls > 0));
+                else sink.DiscardText();
+                messages.Add(new WireMessage(WireRole.Assistant, r.Text, r.Calls));
+
+                foreach (var call in r.Calls)
+                {
+                    if (calls == MaxToolCalls) { sink.Add(Note(Loc.F("assistant.tools.limit_calls", MaxToolCalls), source)); return; }
+                    calls++;
+                    var pending = new ToolStep(call.Id, call.Name, call.ArgumentsJson, null, null, turn.SafetyOf(call.Name), Confirmation.NotNeeded, 0);
+                    var shown = ChatMessage.ForTool(pending);
+                    sink.Add(shown);
+                    ToolStep step;
+                    try { step = await turn.RunAsync(call, (s, what) => sink.AskConfirmationAsync(s, what, ct), ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException)
+                    {
+                        sink.Replace(shown, ChatMessage.ForTool(pending with { Confirmation = Confirmation.Cancelled, Error = "stopped" }));
+                        throw;
+                    }
+                    sink.Replace(shown, ChatMessage.ForTool(step with { ResultJson = ToolStep.Clip(step.ResultJson) }));
+                    messages.Add(new WireMessage(WireRole.Tool, ForModel(step), ToolCallId: call.Id, ToolName: call.Name));
+                    failed = step.Error is null ? 0 : failed + 1;
+                    if (failed >= MaxFailedCalls) { sink.Add(Note(Loc.T("assistant.tools.limit_failures"), source)); return; }
+                }
+                Squeeze(messages, context - ToolTokens(turn));
+            }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }   // Stop: what's shown stays
         catch (ModelServerException e)
         {
             if (e.Kind == ModelServerError.NotFound) _conn.SelectModel(null);   // pick a model again (spec edge case)
@@ -107,8 +185,49 @@ public sealed class ModelResponder : IAssistantResponder
         }
         catch (TimeoutException) { FallBack(sink, result, Reason("timeout")); }
         catch (Exception e) when (e is HttpRequestException or IOException) { FallBack(sink, result, Reason("unreachable")); }
-        finally { (client as IDisposable)?.Dispose(); }
+        finally
+        {
+            // Closes the request's Undo step, however the request ended (R6).
+            if (turn is not null) await turn.DisposeAsync().ConfigureAwait(false);
+            (client as IDisposable)?.Dispose();
+        }
     }
+
+    private static string? PreviousRequest(IReadOnlyList<ChatMessage> history)
+    {
+        for (int i = history.Count - 1; i >= 0; i--)
+            if (history[i].Role == ChatRole.User) return history[i].Markdown;
+        return null;
+    }
+
+    private static int ToolTokens(IToolTurn? turn) =>
+        turn?.Offered.Sum(t => 8 + ContextBudget.Tokens(t.Name) + ContextBudget.Tokens(t.Description) + ContextBudget.Tokens(t.ParametersJson)) ?? 0;
+
+    // A tool's answer as the model reads it: the result (cut to fit), or {"error": "..."}.
+    private static string ForModel(ToolStep step)
+    {
+        if (step.Error is not null) return System.Text.Json.JsonSerializer.Serialize(new { error = step.Error });
+        string r = step.ResultJson ?? "null";
+        return r.Length <= ToolResultChars ? r : r[..ToolResultChars] + "… (cut)";
+    }
+
+    // Keeps a long run of calls inside the context: the oldest results are left out first.
+    private static void Squeeze(List<WireMessage> messages, int budget)
+    {
+        budget -= ContextBudget.ReplyReserve;
+        int total = messages.Sum(ContextBudget.Tokens);
+        for (int i = 1; i < messages.Count && total > budget; i++)
+        {
+            var m = messages[i];
+            if (m.Role != WireRole.Tool || m.Content.Length < 200) continue;
+            var cut = m with { Content = "(result left out to fit the context)" };
+            total -= ContextBudget.Tokens(m) - ContextBudget.Tokens(cut);
+            messages[i] = cut;
+        }
+    }
+
+    private static ChatMessage Note(string text, string source) =>
+        new(ChatRole.Assistant, text, [], [], DateTime.Now) { Source = source };
 
     // Whether the model is in memory; unknown when the server can't say. An unreachable server is
     // an error here (it won't answer the chat either).
@@ -137,11 +256,14 @@ public sealed class ModelResponder : IAssistantResponder
         sink.Add(reply with { FallbackReason = reason });
     }
 
-    // Streams the reply; returns its text, or null when stopped before anything was written.
-    // A user's Stop keeps the partial text as the reply.
-    private static async Task<string?> StreamAsync(IChatModel client, ChatRequest req, TimeSpan firstOutput, ITurnSink sink, CancellationToken ct)
+    private sealed record Streamed(string Text, IReadOnlyList<WireToolCall> Calls);
+
+    // Streams one round of the reply: its text and the tool calls it asked for, or null when
+    // stopped before anything was written. A user's Stop keeps the partial text as the reply.
+    private static async Task<Streamed?> StreamAsync(IChatModel client, ChatRequest req, TimeSpan firstOutput, ITurnSink sink, CancellationToken ct)
     {
         var text = new System.Text.StringBuilder();
+        var calls = new List<WireToolCall>();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(firstOutput);
         bool started = false;
@@ -155,19 +277,23 @@ public sealed class ModelResponder : IAssistantResponder
                     text.Append(t.Text);
                     sink.AppendText(t.Text);
                 }
+                else if (delta is ToolCallDelta c) calls.Add(c.Call);
                 else if (delta is EndDelta) break;
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             if (text.Length == 0) return null;
-            return text.ToString();
+            return new Streamed(text.ToString(), []);
         }
         catch (OperationCanceledException)
         {
             throw new TimeoutException("No answer within " + firstOutput.TotalSeconds + " s.");
         }
-        return text.ToString();
+        // Ollama's calls have no ids; the tool results refer to them by position.
+        for (int i = 0; i < calls.Count; i++)
+            if (calls[i].Id.Length == 0) calls[i] = calls[i] with { Id = "call_" + (i + 1) };
+        return new Streamed(text.ToString(), calls);
     }
 
     // The chat as far as it fits; once over budget, the oldest messages are summarised by the same

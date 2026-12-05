@@ -353,6 +353,9 @@ if (args.Length >= 1 && args[0] == "--assistant")
     Console.WriteLine(failures == 0 ? "ASSISTANT PASSED" : $"ASSISTANT FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// The Assistant acting with a real model: `--assistant-model-eval [--model <name>] [--url <address>]` (specs/124 SC-004).
+if (args.Length >= 1 && args[0] == "--assistant-model-eval")
+    return AssistantModelEval.Run(args[1..]);
 // Assistant model connection alone: `--assistant-model` (specs/124). Also part of the full run.
 if (args.Length >= 1 && args[0] == "--assistant-model")
 {

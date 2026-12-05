@@ -34,7 +34,7 @@ public sealed class HistoryTools(
         [property: Description("The project has edits made since its last save or switch")] bool UnsavedChanges,
         [property: Description("Oldest first; follow Parent links for branches")] VersionInfo[] Versions);
 
-    [McpServerTool(Name = "list_versions"), Description(
+    [McpServerTool(Name = "list_versions"), ToolSafety(Safety.Read), Description(
         "List the open project's saved versions (its history tree): ids, parents, when, labels/notes, which one is "
         + "current, and what each changed. Every save records a version; saving on top of an older one branches.")]
     public async Task<VersionsResult> ListVersions()
@@ -45,7 +45,7 @@ public sealed class HistoryTools(
         return new VersionsResult(path, enabled, dirty, state.Versions.Select(v => Info(v, state.Head)).ToArray());
     }
 
-    [McpServerTool(Name = "save_version"), Description(
+    [McpServerTool(Name = "save_version"), ToolSafety(Safety.Change), Description(
         "Save the open project in place and record a version, with an optional note (\"before trying a new chorus\"). "
         + "Use it before risky edits so switch_version can bring the project back. If nothing changed since the current "
         + "version, the note is added to it. Fails for a project that was never saved (the user must pick a location in the app).")]
@@ -61,7 +61,7 @@ public sealed class HistoryTools(
         return state.HeadVersion is { } head ? Info(head, state.Head) : null;
     }
 
-    [McpServerTool(Name = "switch_version"), Description(
+    [McpServerTool(Name = "switch_version"), ToolSafety(Safety.Destroy), Description(
         "Switch the open project to a saved version (by id from list_versions): its files are restored and the project "
         + "reopens (undo history starts fresh). Refuses while there are unsaved changes unless discardUnsavedChanges is "
         + "true — call save_version first to keep them as a version. Saving after switching to an older version branches.")]
@@ -82,7 +82,7 @@ public sealed class HistoryTools(
         return Info(state.Versions.First(v => v.Id == versionId), state.Head);
     }
 
-    [McpServerTool(Name = "annotate_version"), Description(
+    [McpServerTool(Name = "annotate_version"), ToolSafety(Safety.Change), Description(
         "Name, note or star a version (by id). Pass only what should change; an empty string clears a label or note.")]
     public async Task<VersionInfo> AnnotateVersion(
         [Description("Version id from list_versions")] string versionId,

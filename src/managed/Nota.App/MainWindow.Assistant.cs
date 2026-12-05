@@ -367,8 +367,11 @@ public partial class MainWindow
             meaning,
             () => Loc.Language);
         // A connected model answers (specs/124); Search only, a failure or a recording → the manual.
+        // …and acts in the project through the MCP tools, in process (US3).
+        var tools = new AssistantTools(App.Services.GetRequiredService<McpService>(), engine,
+            App.Services.GetRequiredService<Nota.Mcp.IEngineDispatch>(), App.Services.GetRequiredService<Nota.Mcp.IArrangementRefresh>());
         IAssistantResponder responder = AssistantConnection is { } conn
-            ? new ModelResponder(conn, manual, () => engine.IsRecording)
+            ? new ModelResponder(conn, manual, () => engine.IsRecording, tools)
             : manual;
         _assistant = new AssistantView(responder);
         _assistant.ConversationChanged += SaveAssistantChat;
@@ -379,6 +382,27 @@ public partial class MainWindow
         AssistantHost.Content = _assistant;
         _ = ManualIndexSource.LoadAsync();          // warm up while the user types
         meaning.Warm();
+        // Recording: the manual answers, no tool runs, and a running request stops (FR-018).
+        if (_vm is { } vm)
+        {
+            _assistant.SetRecording(engine.IsRecording);
+            vm.Transport.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(vm.Transport.RecordOn) || _assistant is null) return;
+                bool rec = engine.IsRecording;
+                _assistant.SetRecording(rec);
+                if (rec) _assistant.StopTurn();
+            };
+        }
+    }
+
+    /// <summary>Undo / Redo while the Assistant edits: stop its request first and wait until its
+    /// edits are closed into one step (R6), so the undo never lands inside it.</summary>
+    private async System.Threading.Tasks.Task<bool> StopAssistantEditsAsync()
+    {
+        if (_assistant is not { IsBusy: true } a) return false;
+        await a.StopTurnAsync();
+        return true;
     }
 
     private void OnAssistantLink(ChatMessage message, string url)
