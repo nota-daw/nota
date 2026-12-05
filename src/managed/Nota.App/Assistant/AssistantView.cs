@@ -10,6 +10,7 @@
 // boxes), and Escape hands focus back to the main view.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -39,6 +40,7 @@ internal sealed class AssistantView : DockPanel
     private readonly Border _workingBar;
     private readonly Border _modeSwitch;
     private readonly TextBlock _askCell, _actCell;
+    private readonly Border _composer;
     private CancellationTokenSource? _turn;
     private Task _turnDone = Task.CompletedTask;
     private ConfirmationCard? _card;
@@ -65,28 +67,59 @@ internal sealed class AssistantView : DockPanel
     {
         _responder = responder;
 
+        // The composer: the chat's mode above a field as wide as the panel, with Send inside it,
+        // shown once there is something to send (Stop while a request runs). No band of its own:
+        // it sits on the chat's background.
         _input = new TextBox
         {
-            Classes = { "field" },
+            Classes = { "search" },
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            MaxHeight = 120,
-            MinHeight = 30,
+            FontSize = 12,
+            MinHeight = 20,
+            MaxHeight = 140,
             PlaceholderText = Loc.T("assistant.placeholder"),
             VerticalContentAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
         };
         Avalonia.Automation.AutomationProperties.SetName(_input, Loc.T("assistant.placeholder"));
         _input.AddHandler(KeyDownEvent, OnInputKey, RoutingStrategies.Tunnel);
+        _input.TextChanged += (_, _) => ShowSend();
 
         _send = new Button
         {
             Classes = { "primary" },
-            Height = 30,
-            Padding = new Thickness(12, 0),
+            Width = 26,
+            Height = 26,
+            Padding = new Thickness(0),
+            CornerRadius = NotaRadius.Group,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(6, 0, 0, 0),
         };
         _send.Click += (_, _) => { if (IsBusy) StopTurn(); else Send(); };
+
+        var box = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        box.Children.Add(_input);
+        Grid.SetColumn(_send, 1);
+        box.Children.Add(_send);
+        _composer = new Border
+        {
+            Background = NotaPalette.Well,
+            CornerRadius = NotaRadius.Card,
+            BorderThickness = new Thickness(1),
+            BorderBrush = Brushes.Transparent,
+            Padding = new Thickness(10, 5, 5, 5),
+            MinHeight = 38,
+            Child = box,
+            Cursor = new Cursor(StandardCursorType.Ibeam),
+            Transitions = [new Avalonia.Animation.BrushTransition { Property = Border.BorderBrushProperty, Duration = TimeSpan.FromMilliseconds(120), Easing = new Avalonia.Animation.Easings.CubicEaseOut() }],
+        };
+        // A click anywhere in the box types into the field; focus is the orange outline.
+        _composer.PointerPressed += (_, _) => _input.Focus();
+        _input.GotFocus += (_, _) => _composer.BorderBrush = NotaPalette.Accent;
+        _input.LostFocus += (_, _) => _composer.BorderBrush = Brushes.Transparent;
         ShowRunning(false);
 
         // Ask / Act, per chat (FR-016a): Ask lets the model only read the project.
@@ -94,28 +127,20 @@ internal sealed class AssistantView : DockPanel
         _actCell = ModeCell(Loc.T("assistant.tools.act"));
         _modeSwitch = new Border
         {
-            Background = NotaPalette.SurfaceInset,
+            Background = NotaPalette.Well,
             CornerRadius = NotaRadius.Group,
             Padding = new Thickness(2),
-            Height = 30,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(6, 0, 0, 0),
+            Height = 24,
+            HorizontalAlignment = HorizontalAlignment.Left,
             Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { Cell(_askCell, ChatMode.Ask), Cell(_actCell, ChatMode.Act) } },
         };
         ToolTip.SetTip(_modeSwitch, Loc.T("assistant.tools.mode_tip"));
 
-        var inputRow = new DockPanel { Margin = new Thickness(10, 8, 10, 10) };
-        DockPanel.SetDock(_send, Dock.Right);
-        DockPanel.SetDock(_modeSwitch, Dock.Right);
-        inputRow.Children.Add(_send);
-        inputRow.Children.Add(_modeSwitch);
-        inputRow.Children.Add(_input);
-        var bottom = new Border
+        var bottom = new StackPanel
         {
-            BorderBrush = NotaPalette.Seam,
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Background = NotaPalette.Panel,
-            Child = inputRow,
+            Spacing = 6,
+            Margin = new Thickness(10, 6, 10, 10),
+            Children = { _modeSwitch, _composer },
         };
         DockPanel.SetDock(bottom, Dock.Bottom);
         Children.Add(bottom);
@@ -267,6 +292,10 @@ internal sealed class AssistantView : DockPanel
 
     private void ShowEditing(bool on) => _workingBar.IsVisible = on;
 
+    // Send appears once there is something to send; Stop stays while a request runs.
+    private void ShowSend() =>
+        _send.IsVisible = IsBusy || !string.IsNullOrWhiteSpace(_input.Text);
+
     /// <summary>Ask a question as if typed (the example chips, tests).</summary>
     public void Ask(string question)
     {
@@ -411,9 +440,11 @@ internal sealed class AssistantView : DockPanel
     private void ShowRunning(bool on)
     {
         string label = on ? Loc.T("assistant.model.stop") : Loc.T("assistant.send");
-        _send.Content = label;
+        _send.Content = new Glyph(on ? GlyphKind.Stop : GlyphKind.Send, on ? 10 : 14);
         Avalonia.Automation.AutomationProperties.SetName(_send, label);
+        ToolTip.SetTip(_send, label);
         _send.Classes.Set("primary", !on);
+        ShowSend();
         if (on)
         {
             _pendingLabel ??= new TextBlock
@@ -486,11 +517,30 @@ internal sealed class AssistantView : DockPanel
     private int _shown = -1;
     private int _revision;
 
+    // The tool steps shown, by message index, and the chat they belong to.
+    private readonly Dictionary<int, ToolStepView> _stepViews = new();
+    private Conversation? _stepsOf;
+
+    private ToolStepView StepView(int index, ToolStep step, Dictionary<int, ToolStepView> kept)
+    {
+        if (kept.TryGetValue(index, out var view)) view.Update(step);
+        else view = new ToolStepView(step, slideIn: _turn is not null);
+        _stepViews[index] = view;
+        _stepsOf = _conversation;
+        return view;
+    }
+
     private void Rebuild()
     {
         var msgs = _conversation.Messages;
+        // A step whose result arrived keeps its view (it changes state in place, animated).
+        var steps = new Dictionary<int, ToolStepView>();
         if (_shown < 0 || msgs.Count < _shown || _revision != _conversation.Revision)
         {
+            if (ReferenceEquals(_stepsOf, _conversation))
+                foreach (var (i, v) in _stepViews)
+                    if (i < msgs.Count && msgs[i].Step is { } s && s.CallId == v.CallId) steps[i] = v;
+            _stepViews.Clear();
             _messages.Children.Clear();
             _live = null;
             _shown = 0;
@@ -506,7 +556,7 @@ internal sealed class AssistantView : DockPanel
             _messages.Children.Add(m.Role switch
             {
                 ChatRole.User => UserBubble(m),
-                ChatRole.Tool => new ToolStepView(m.Step!),
+                ChatRole.Tool => StepView(_shown, m.Step!, steps),
                 ChatRole.Summary => SummaryMarker(),
                 _ => ReplyBlock(m),
             });

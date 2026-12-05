@@ -165,7 +165,16 @@ public sealed class ModelResponder : IAssistantResponder
                     var shown = ChatMessage.ForTool(pending);
                     sink.Add(shown);
                     ToolStep step;
-                    try { step = await turn.RunAsync(call, (s, what) => sink.AskConfirmationAsync(s, what, ct), ct).ConfigureAwait(false); }
+                    // While a call waits for the user, its step already says what it works on.
+                    Task<ConfirmationAnswer> Confirm(ToolStep asking, string what)
+                    {
+                        var now = ChatMessage.ForTool(pending with { Subject = asking.Subject });
+                        sink.Replace(shown, now);
+                        shown = now;
+                        pending = now.Step!;
+                        return sink.AskConfirmationAsync(asking, what, ct);
+                    }
+                    try { step = await turn.RunAsync(call, Confirm, ct).ConfigureAwait(false); }
                     catch (OperationCanceledException)
                     {
                         sink.Replace(shown, ChatMessage.ForTool(pending with { Confirmation = Confirmation.Cancelled, Error = "stopped" }));

@@ -83,8 +83,9 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
         {
             var clock = Stopwatch.StartNew();
             var safety = SafetyOf(call.Name);
+            string? subject = null;
             ToolStep Step(string? result, string? error, Confirmation c = Confirmation.NotNeeded) =>
-                new(call.Id, call.Name, call.ArgumentsJson, result, error, safety, c, clock.ElapsedMilliseconds);
+                new(call.Id, call.Name, call.ArgumentsJson, result, error, safety, c, clock.ElapsedMilliseconds) { Subject = subject };
 
             JsonElement args;
             try
@@ -94,6 +95,7 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
                 if (args.ValueKind != JsonValueKind.Object) return Step(null, Mismatch + "$ should be an object");
             }
             catch (JsonException) { return Step(null, Mismatch + "$ is not valid JSON"); }
+            subject = await SubjectAsync(args).ConfigureAwait(false);
 
             if (call.Name == ToolSelector.FindTools) return Step(Find(args), null);
 
@@ -164,6 +166,26 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
             return JsonSerializer.Serialize(found.Select(t => new { name = t.Name, description = t.Description }), McpJsonUtilities.DefaultOptions);
         }
 
+        // What a call works on, for its step's label: the track it names, else a name or query it
+        // passes. Looked up before the call (a renamed track shows the name it had).
+        private async Task<string?> SubjectAsync(JsonElement args)
+        {
+            foreach (var p in args.EnumerateObject())
+                if (p.Name.Equals("trackId", StringComparison.OrdinalIgnoreCase) && p.Value.TryGetInt32(out int id))
+                {
+                    try
+                    {
+                        string name = await _x._dispatch.InvokeAsync(() => _x._engine.GetTrackName(id)).ConfigureAwait(false);
+                        if (name.Length > 0) return name;
+                    }
+                    catch (Exception) { }
+                }
+            foreach (var key in new[] { "name", "query" })
+                if (args.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 and <= 40 } s)
+                    return s;
+            return null;
+        }
+
         // "remove_track: track 3 "Bass"" — the tool in words and its arguments, with track names.
         private async Task<string> DescribeAsync(ToolDescriptor tool, JsonElement args)
         {
@@ -180,8 +202,7 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
                 }
                 parts.Add($"{p.Name} {v}");
             }
-            string words = tool.Name.Replace('_', ' ');
-            words = char.ToUpperInvariant(words[0]) + words[1..];
+            string words = ToolStep.Title(tool.Name);
             return parts.Count == 0 ? words : words + " (" + string.Join(", ", parts) + ")";
         }
 

@@ -183,6 +183,9 @@ internal static class AssistantToolTests
         yield return (steps.Count == 4 && steps.All(s => s.Error is null && s.ResultJson is not null && s.DurationMs >= 0)
                       && steps[3].ArgumentsJson.Contains("Bass") && steps[0].Safety == Safety.Read && steps[1].Safety == Safety.Change,
             $"assistant-tools: a 4-call request records its steps with arguments and results ({string.Join(", ", steps.Select(s => s.Tool + (s.Error is null ? "" : " ✗ " + s.Error)))})");
+        yield return (ToolStep.Title("add_midi_clip") == "Add MIDI clip" && ToolStep.Title("get_overview") == "Get overview"
+                      && ToolStep.Title("set_lfo_rate") == "Set LFO rate" && steps.ElementAtOrDefault(3)?.Subject is { Length: > 0 },
+            $"assistant-tools: steps read as words (\"{ToolStep.Title("add_midi_clip")}\") and name what they work on (\"{steps.ElementAtOrDefault(3)?.Subject}\")");
         yield return (e.TrackCount == before + 2 && bass > 0 && e.GetTrackName(bass) == "Bass",
             $"assistant-tools: the request changed the project ({before} → {e.TrackCount} tracks)");
         yield return (s1.Added.Last().Markdown.StartsWith("Added two audio tracks") && s1.Added.Last().Source == "model:m",

@@ -32,8 +32,12 @@ Remote confirmation dialog (R10) on the first request to a new non-loopback host
 ## Conversation (extends 098)
 
 - Streaming reply with a caret; **Stop** replaces Send while a turn runs.
-- **Tool step**: one row, collapsed: icon by safety, tool name, short result (`✓ 3 ms` / `✕ error`);
-  expanded: arguments and result as formatted JSON (MarkdownView code blocks), copyable.
+- **Tool step**: one row, collapsed: state (a turning ring while it runs, a green tick when done, a
+  cross on an error), icon by safety, the call in words — the tool's name as a sentence-case label
+  and what it works on (*Add MIDI clip · Drums*), then the time or the error. Expanded: the tool's
+  API name, arguments and result as formatted JSON (MarkdownView code blocks), copyable. A step
+  that arrives during a request fades in and rises 6 px (200 ms); when its result arrives the
+  same row turns from ring to tick (colour 160 ms, the tick grows into place).
 - **Confirmation card** (Destroy): what the call will affect, in plain words from the tool name +
   arguments (e.g. *Delete track "Bass"*), buttons *Allow* · *Allow for this request* · *Deny*.
   Keyboard: Return = Allow, Esc = Deny.
@@ -45,8 +49,11 @@ Remote confirmation dialog (R10) on the first request to a new non-loopback host
 
 ## Input
 
-- **Ask / Act** switch left of Send, per chat, default Act; tooltip explains. Disabled (Ask) and
-  noted while recording.
+- No band of its own: the input sits on the chat's background. A field as wide as the panel (the
+  well, corner 9, orange outline on focus, grows to 140 px), with Send — an arrow-up icon button
+  inside its right edge — shown only once there is text; Stop takes its place while a turn runs.
+- **Ask / Act** switch above the field, left, per chat, default Act; tooltip explains. Disabled
+  (Ask) and noted while recording.
 
 ## Strings
 

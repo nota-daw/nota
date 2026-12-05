@@ -42,6 +42,27 @@ public sealed record ToolStep(
 {
     public const int MaxResultChars = 2000;
 
+    /// <summary>What the call worked on, in the user's words (a track's name), when Nota knows it.</summary>
+    public string? Subject { get; init; }
+
+    // Words the tools' names write in lower case that people write otherwise.
+    private static readonly Dictionary<string, string> Cased = new(StringComparer.Ordinal)
+    {
+        ["midi"] = "MIDI", ["bpm"] = "BPM", ["fx"] = "FX", ["lfo"] = "LFO", ["eq"] = "EQ", ["cc"] = "CC",
+        ["id"] = "ID", ["ids"] = "IDs", ["cv"] = "CV", ["vst"] = "VST", ["vst3"] = "VST3", ["mpe"] = "MPE",
+        ["adsr"] = "ADSR", ["ai"] = "AI", ["mcp"] = "MCP", ["ui"] = "UI", ["db"] = "dB", ["hz"] = "Hz",
+    };
+
+    /// <summary>A tool's name as a label: "add_midi_clip" → "Add MIDI clip".</summary>
+    public static string Title(string tool)
+    {
+        var words = tool.Split('_', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => Cased.TryGetValue(w, out var c) ? c : w).ToArray();
+        if (words.Length == 0) return tool;
+        if (char.IsLower(words[0][0])) words[0] = char.ToUpperInvariant(words[0][0]) + words[0][1..];
+        return string.Join(' ', words);
+    }
+
     public static string? Clip(string? json) =>
         json is null || json.Length <= MaxResultChars ? json : json[..MaxResultChars] + "…";
 }
