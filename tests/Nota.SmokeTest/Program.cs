@@ -1354,6 +1354,14 @@ if (args.Length >= 1 && args[0] == "--sidechain-sync")
     Console.WriteLine(failures == 0 ? "SIDECHAIN SYNC PASSED" : $"SIDECHAIN SYNC FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Free LFOs sound the same in playback and export (#1187) alone: `--lfo-export`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--lfo-export")
+{
+    Console.WriteLine("-- lfo export --");
+    foreach (var (ok, label) in EffectLfoExportTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "LFO EXPORT PASSED" : $"LFO EXPORT FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Tempo-synced synth LFOs follow the song position (#676) alone: `--synth-lfo-sync`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--synth-lfo-sync")
 {
@@ -12503,7 +12511,10 @@ Console.WriteLine("-- Nota Orbit (effect kind 9) --");
     // Free run: the LFO restarts on device_action 0.
     apeng.DeviceSetParam(apt, apdi, 6, 0f);
     apeng.DeviceSetParam(apt, apdi, 0, 0.9f);   // ~17 Hz
-    ApRender(); ApScope();
+    // A free LFO follows the song from the play start (#1187): render past its first cycle.
+    apeng.Seek(0); apeng.Play();
+    for (int k = 0; k < 4; k++) apeng.RenderOffline(apbuf, 2048);
+    apeng.StopTransport(); ApScope();
     Check(apsc[10] < 0.5f && apsc[23] >= 1f, $"free run: not locked, cycles run ({apsc[23]:0})");
     apeng.DeviceAction(apt, apdi, 0, 0, 0f);
     ApRender(64);
@@ -16730,6 +16741,8 @@ Console.WriteLine("-- instrument on/off --");
 foreach (var (ok, label) in InstrumentBypassTests.Run()) Check(ok, label);
 Console.WriteLine("-- synth lfo sync --");
 foreach (var (ok, label) in SynthLfoSyncTests.Run()) Check(ok, label);
+Console.WriteLine("-- lfo export --");
+foreach (var (ok, label) in EffectLfoExportTests.Run()) Check(ok, label);
 foreach (var (ok, label) in SidechainSyncTests.Run()) Check(ok, label);
 Console.WriteLine("-- preset init --");
 foreach (var (ok, label) in PresetInitTests.Run()) Check(ok, label);

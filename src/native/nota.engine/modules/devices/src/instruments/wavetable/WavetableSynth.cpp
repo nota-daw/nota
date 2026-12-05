@@ -258,11 +258,11 @@ NOTA_ALWAYS_INLINE void WavetableSynth::stepFilterSmoothing(
 NOTA_ALWAYS_INLINE void WavetableSynth::stepLfos(const BlockScalars& s, double& lfo1, double& lfo2) noexcept {
     if (lfoPhase1_ >= 1.0) {
         lfoPhase1_ -= 1.0;
-        lfoSh1_ = frand() * 2.0f - 1.0f;
+        lfoSh1_ = SongLfoClock::shValue(++lfoCyc1_, 1);
     }
     if (lfoPhase2_ >= 1.0) {
         lfoPhase2_ -= 1.0;
-        lfoSh2_ = frand() * 2.0f - 1.0f;
+        lfoSh2_ = SongLfoClock::shValue(++lfoCyc2_, 2);
     }
     lfo1 = lfoValue(s.ls1, lfoPhase1_, lfoSh1_) * s.lfo1Depth;
     lfo2 = lfoValue(s.ls2, lfoPhase2_, lfoSh2_) * s.lfo2Depth;
@@ -618,15 +618,18 @@ WavetableSynth::BlockScalars WavetableSynth::snapshotBlockParams(int32_t frames,
     const double sliceBeat = spb_ > 0.0 ? beat_ + static_cast<double>(sinceBlock_) / spb_ : beat_;
     sinceBlock_ += frames;
     if (playing_ && spb_ > 0.0) {
-        auto lock = [&](double& ph, float& sh, double cycleBeats) {
+        auto lock = [&](double& ph, int64_t& cyc, float& sh, double cycleBeats, uint64_t salt) {
             if (cycleBeats <= 0.0) return;
             const double c = sliceBeat / cycleBeats;
-            const double p = c - std::floor(c);
-            if (p + 0.5 < ph) sh = frand() * 2.0f - 1.0f; // crossed a cycle start: new S&H step
-            ph = p;
+            const double cf = std::floor(c);
+            if (static_cast<int64_t>(cf) != cyc) { // a new cycle: its S&H step (#1187)
+                cyc = static_cast<int64_t>(cf);
+                sh = SongLfoClock::shValue(cyc, salt);
+            }
+            ph = c - cf;
         };
-        lock(lfoPhase1_, lfoSh1_, syncBeats(Lfo1Sync));
-        lock(lfoPhase2_, lfoSh2_, syncBeats(Lfo2Sync));
+        lock(lfoPhase1_, lfoCyc1_, lfoSh1_, syncBeats(Lfo1Sync), 1);
+        lock(lfoPhase2_, lfoCyc2_, lfoSh2_, syncBeats(Lfo2Sync), 2);
     }
     s.lfo1Depth = get(Lfo1Depth);
     s.lfo2Depth = get(Lfo2Depth);
@@ -653,6 +656,21 @@ WavetableSynth::BlockScalars WavetableSynth::snapshotBlockParams(int32_t frames,
     s.chAmt = get(FxChorus);
     s.chRate = expMap(get(FxChorusRate), 0.1, 6.0);
     s.chVoices = 1 << std::clamp(static_cast<int>(std::lround(get(FxChorusVoices) * 2.0f)), 0, 2);
+    // The transport started or jumped (a seek, a loop wrap, a stretch the engine let this synth
+    // sleep through): a free-rate LFO and the chorus take the phase they would have here had they
+    // run from the song start, so playback from here and an export from here move alike (#1187).
+    if (clock_.restart()) {
+        auto anchor = [&](double& ph, int64_t& cyc, float& sh, double inc, double cycleBeats, uint64_t salt) {
+            if (playing_ && spb_ > 0.0 && cycleBeats > 0.0) return; // locked above
+            SongLfoClock::anchor(clock_.cyclesAt(inc), cyc, ph);
+            sh = SongLfoClock::shValue(cyc, salt);
+        };
+        anchor(lfoPhase1_, lfoCyc1_, lfoSh1_, s.lfo1Inc, syncBeats(Lfo1Sync), 1);
+        anchor(lfoPhase2_, lfoCyc2_, lfoSh2_, s.lfo2Inc, syncBeats(Lfo2Sync), 2);
+        int64_t chorusCycle = 0;
+        SongLfoClock::anchor(clock_.cyclesAt(s.chRate / sampleRate_), chorusCycle, chorusPh_);
+    }
+    clock_.advance(frames);
     s.rvAmt = get(FxReverb);
     const int revMode = std::clamp(static_cast<int>(std::lround(get(FxReverbMode) * 2.0f)), 0, 2);
     static const float fbBase[3] = {0.76f, 0.86f, 0.83f}, dampBase[3] = {0.45f, 0.72f, 0.18f};

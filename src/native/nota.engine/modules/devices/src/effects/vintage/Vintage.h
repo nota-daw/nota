@@ -22,6 +22,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include "common/SongLfoClock.h"
 #include "common/DeviceMath.h"
 #include "nota/dsp/rt/Parameter.h"
 #include "nota/dsp/primitives/Oversampler.h"
@@ -220,9 +221,11 @@ class Vintage : public Device {
     // Linear-interpolated read `tap` samples behind the write head.
     float readFrac(int c, double tap) const;
 
-    float whiteUni() {
-        rng_ = rng_ * 1664525u + 1013904223u;
-        return static_cast<float>((rng_ >> 8) & 0xFFFFFF) / 16777216.0f;
+    // One random stream per use (hiss, crackle, flutter wander): each draws sample by sample in
+    // its own loop, so the values don't depend on the block size (#1187).
+    static float whiteUni(uint32_t& rng) {
+        rng = rng * 1664525u + 1013904223u;
+        return static_cast<float>((rng >> 8) & 0xFFFFFF) / 16777216.0f;
     }
 
     // RBJ biquad (transposed direct form II) — coeffs computed off the state thread.
@@ -254,14 +257,15 @@ class Vintage : public Device {
     float dl_[2][kDelay] = {};
     int dw_ = 0;
     double wowPh_ = 0.0, flutPh_ = 0.0;
+    SongLfoClock clock_; // transport starts and jumps: wow/flutter re-anchor to the song (#1187)
     float flutNoise_ = 0.0f, flutNoiseT_ = 0.0f;
     float clickEnv_[2] = {};
     float hissHp_[2] = {}, hissPrev_[2] = {};
     float inEnv_ = 0.0f;
     double inMs_ = 0.0, wetMs_ = 0.0;
     float compG_ = 1.0f;
-    dsp::BlockRamp outRamp_; // Output glides across a block (#559)
-    uint32_t rng_ = 0x9E3779B9u;
+    dsp::BlockRamp outRamp_;                                                    // Output glides across a block (#559)
+    uint32_t rng_ = 0x9E3779B9u, crkRng_ = 0x85EBCA6Bu, flutRng_ = 0xC2B2AE35u; // hiss · crackle · flutter
 
     double beatStart_ = 0.0, spb_ = 0.0; // transport (for wow sync)
     bool playing_ = false;

@@ -51,6 +51,7 @@ void Forge::setSampleRate(double sr, int32_t maxBlock) {
     sr_ = sr > 0 ? sr : 44100.0;
     srA_.store(static_cast<float>(sr_), std::memory_order_relaxed);
     clearState();
+    clock_.reset();
     maxFrames_ = maxBlock > 0 ? maxBlock : 4096;
     os_.prepare(maxFrames_);
     dryL_.assign(static_cast<size_t>(maxFrames_), 0.0f);
@@ -63,6 +64,7 @@ void Forge::setSampleRate(double sr, int32_t maxBlock) {
 }
 
 void Forge::setTransport(double beatStart, double spb, bool playing) {
+    clock_.transport(beatStart, spb, playing);
     beatStart_ = beatStart;
     spb_ = spb > 0 ? spb : 0.0;
     playing_ = playing;
@@ -83,6 +85,7 @@ void Forge::process(float* buf, int32_t frames) {
     const auto cpuTimer = blockTimer(frames, sr_);
     if (resetReq_.exchange(false, std::memory_order_acquire)) {
         lfoPhase_ = 0;
+        clock_.restart(); // an explicit reset wins over the song position (#1187)
         inPkM_ = outPkM_ = 0;
         msIn_ = msOut_ = 0;
         inLvl_ = 0;
@@ -98,6 +101,15 @@ void Forge::process(float* buf, int32_t frames) {
     const double lfoHz = expMap(get(LfoRate), 0.05, 20.0);
     const double divBeats = kLfoDiv[divIndex()];
     const double phaseInc = lfoHz / sr_;
+    // The transport started or jumped (a seek, a loop wrap, a stretch the engine skipped this quiet
+    // track): a free LFO takes the phase it would have here had it run from the song start, so
+    // playback from here and an export from here move alike (#1187). It used to carry on from
+    // earlier plays.
+    if (clock_.restart() && !sync) {
+        int64_t cycle = 0;
+        SongLfoClock::anchor(clock_.cyclesAt(phaseInc), cycle, lfoPhase_);
+    }
+    clock_.advance(frames);
 
     // Oversampling: Off/2×/4×/8×. The nonlinear stages (which alias) and everything that
     // lives between them (per-stage tilts, the multiband crossovers) run at the higher
