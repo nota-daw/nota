@@ -29,7 +29,7 @@ namespace Nota.App.Pattern;
 public sealed partial class PatternView : UserControl, IPatternLaneHost
 {
     private static int BeatsPerBar => Meter.BeatsPerBar;   // the project's bars, as everywhere else (#405)
-    internal const double HeaderW = 236;
+    internal const double HeaderW = 280;
     private const double LaneMarginRight = 12;
     private const double MinStepW = 10;   // the finest row keeps at least this per step; a page shows fewer bars
 
@@ -188,6 +188,8 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     {
         for (int i = 0; i < _rows.Count && i < _lane.Count; i++)
             _lane[i].Cells = PatternNoteEdits.Cells(_notes, _rows[i].Pitch, _lane[i].Res, _len);
+        for (int i = 0; i < _rows.Count && i < _headers.Count; i++)
+            _headers[i].SetMuteSolo(RowHasNotes(i), PatternNoteEdits.RowMuted(_notes, _rows[i].Pitch), PatternNoteEdits.RowSoloed(_notes, _rows[i].Pitch));
         _laneCtl.InvalidateVisual();
         UpdateSummary();
     }
@@ -205,21 +207,36 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     public void PaintStep(int row, int step, bool on, bool live)
     {
         if (row < 0 || row >= _rows.Count) return;
-        if (PatternNoteEdits.Paint(_notes, _rows[row].Pitch, _lane[row].Res, step, _len, on)) Commit(live);
+        bool muted = PatternNoteEdits.RowMuted(_notes, _rows[row].Pitch);
+        if (!PatternNoteEdits.Paint(_notes, _rows[row].Pitch, _lane[row].Res, step, _len, on)) return;
+        KeepMuted(row, muted);
+        Commit(live);
     }
 
     public void SetStepVelocity(int row, int step, float velocity, bool live, bool addWhenEmpty)
     {
         if (row < 0 || row >= _rows.Count) return;
+        bool muted = PatternNoteEdits.RowMuted(_notes, _rows[row].Pitch);
         PatternNoteEdits.SetVelocity(_notes, _rows[row].Pitch, _lane[row].Res, step, _len, velocity, addWhenEmpty);
+        KeepMuted(row, muted);
         Commit(live);
     }
 
     public void AccentStep(int row, int step)
     {
         if (row < 0 || row >= _rows.Count) return;
+        bool muted = PatternNoteEdits.RowMuted(_notes, _rows[row].Pitch);
         PatternNoteEdits.Accent(_notes, _rows[row].Pitch, _lane[row].Res, step, _len);
+        KeepMuted(row, muted);
         Commit();
+    }
+
+    // A note placed on a muted row (or one silenced by another row's solo) comes in muted too.
+    private void KeepMuted(int row, bool wasMuted)
+    {
+        if (!wasMuted) return;
+        int pitch = _rows[row].Pitch;
+        PatternNoteEdits.SetMuted(_notes, p => p == pitch, true);
     }
 
     public bool StepLit(int row, int step)
@@ -338,6 +355,46 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
         Rebuild();
     }
 
+    private bool RowHasNotes(int row) => _notes.Exists(n => n.Pitch == _rows[row].Pitch);
+
+    /// <summary>Mute or unmute a row: its notes' own mute flag, so the piano roll shows it and an
+    /// export plays what you hear. One undo step.</summary>
+    internal void ToggleMute(int row)
+    {
+        if (row < 0 || row >= _rows.Count) return;
+        int pitch = _rows[row].Pitch;
+        bool mute = !PatternNoteEdits.RowMuted(_notes, pitch);
+        _soloRestore = null;   // muting by hand ends what a solo would put back
+        if (PatternNoteEdits.SetMuted(_notes, p => p == pitch, mute) > 0) Commit();
+    }
+
+    // The clip's mutes from before a solo, so un-soloing puts them back rather than unmuting
+    // everything. Kept while this view lives; without it un-solo unmutes the clip's notes.
+    private HashSet<(int Pitch, double Start)>? _soloRestore;
+
+    /// <summary>Solo a row: every other note of the clip is muted; again to put them back. One undo step.</summary>
+    internal void ToggleSolo(int row)
+    {
+        if (row < 0 || row >= _rows.Count) return;
+        int pitch = _rows[row].Pitch;
+        if (PatternNoteEdits.RowSoloed(_notes, pitch))
+        {
+            var keep = _soloRestore;
+            for (int i = 0; i < _notes.Count; i++)
+            {
+                var n = _notes[i];
+                n.Muted = keep is not null && keep.Contains((n.Pitch, n.StartBeat)) ? 1 : 0;
+                _notes[i] = n;
+            }
+            _soloRestore = null;
+            Commit();
+            return;
+        }
+        if (_soloRestore is null || !_notes.Exists(n => PatternNoteEdits.RowSoloed(_notes, n.Pitch)))
+            _soloRestore = _notes.Where(n => n.Muted != 0).Select(n => (n.Pitch, n.StartBeat)).ToHashSet();
+        if (PatternNoteEdits.Solo(_notes, pitch) > 0) Commit();
+    }
+
     /// <summary>Clear one row: every note on its pitch, on the grid or between steps. One undo step.</summary>
     internal void ClearRow(int row)
     {
@@ -442,6 +499,8 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
 
         _headers.Clear();
         Content = _isRack && _rows.Count == 0 ? EmptyState() : Body();
+        for (int i = 0; i < _rows.Count && i < _headers.Count; i++)
+            _headers[i].SetMuteSolo(RowHasNotes(i), PatternNoteEdits.RowMuted(_notes, _rows[i].Pitch), PatternNoteEdits.RowSoloed(_notes, _rows[i].Pitch));
         FitPage();
         ApplyPage();
         UpdateSummary();

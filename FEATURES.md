@@ -616,6 +616,8 @@ own window — see
     header clears that row.
   - Velocity is the fill height of each step. ⇧-drag up or down sets it, ⇧-drag across
     brushes it, ⌘ + wheel nudges it.
+  - **M** / **S** on a row mute it or solo it (the clip's other notes are muted), through
+    the notes' own mute, so the piano roll and an export agree.
   - Rows are tall (the default) or normal. Long clips page by bars. The playing step lights
     up, and holding a row header plays its note.
 

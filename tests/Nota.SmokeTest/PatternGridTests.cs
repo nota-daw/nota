@@ -20,6 +20,7 @@ internal static class PatternGridTests
     {
         foreach (var r in StepMath()) yield return r;
         foreach (var r in Detection()) yield return r;
+        foreach (var r in MuteSolo()) yield return r;
         foreach (var r in Edits()) yield return r;
         foreach (var r in Velocity()) yield return r;
         foreach (var r in Painting()) yield return r;
@@ -131,6 +132,24 @@ internal static class PatternGridTests
         PatternNoteEdits.Repitch(notes, 36, 37);
         yield return (notes[0].ExprId == 7 && notes[0].ArticulationId == 3 && notes[0].Pitch == 37,
                       "pattern: an edited note keeps its expression and articulation");
+    }
+
+    private static IEnumerable<(bool, string)> MuteSolo()
+    {
+        var notes = Clip();   // 36, 38, 42 and 60
+        yield return (!PatternNoteEdits.RowMuted(notes, 36) && !PatternNoteEdits.RowMuted(notes, 50),
+                      "pattern: a row starts unmuted, and an empty row is never muted");
+        PatternNoteEdits.SetMuted(notes, p => p == 36, true);
+        var cells = PatternNoteEdits.Cells(notes, 36, StepResolution.Sixteenth, Bar);
+        yield return (PatternNoteEdits.RowMuted(notes, 36) && !PatternNoteEdits.RowMuted(notes, 38) && cells.Where(c => c.On).All(c => c.Muted),
+                      "pattern: mute sets the flag on every note of the row only, and its steps show muted");
+        PatternNoteEdits.SetMuted(notes, p => p == 36, false);
+        PatternNoteEdits.Solo(notes, 38);
+        yield return (PatternNoteEdits.RowSoloed(notes, 38) && !PatternNoteEdits.RowSoloed(notes, 36)
+                      && notes.All(n => (n.Pitch == 38) == (n.Muted == 0)),
+                      "pattern: solo keeps the row playing and mutes every other note of the clip");
+        var one = new List<NotaNote> { new(36, 0, 0.25, 0.8f) };
+        yield return (!PatternNoteEdits.RowSoloed(one, 36), "pattern: a row that is the clip's only sound does not read as soloed");
     }
 
     private static IEnumerable<(bool, string)> Velocity()

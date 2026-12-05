@@ -52,6 +52,9 @@ internal sealed class PatternLane : Control
     private const float WheelStep = 4f / 127f;
 
     private static readonly IBrush NowBrush = NotaPalette.Derived(() => Mix(NotaPalette.SurfaceInset.Color, NotaPalette.TextPrimary.Color, 0.07));
+    // A muted step keeps its shape and velocity, in grey.
+    private static readonly IBrush MutedSolid = NotaPalette.Derived(() => NotaPalette.TextDisabled.Color);
+    private static readonly IBrush MutedWash = NotaPalette.Derived(() => Mix(NotaPalette.SurfaceInset.Color, NotaPalette.TextDisabled.Color, 0.25));
     private static readonly IBrush NowBrushDeep = NotaPalette.Derived(() => Mix(NotaPalette.SurfaceDeep.Color, NotaPalette.TextPrimary.Color, 0.07));
 
     private readonly IPatternLaneHost _host;
@@ -165,9 +168,9 @@ internal sealed class PatternLane : Control
                     ctx.FillRectangle(ground, rect);
                     if (cell.On && cell.Notes.Length > 0 && !OnlyOffGrid(r, cell))
                     {
-                        ctx.FillRectangle(now ? r.WashNow : r.Wash, rect);
+                        ctx.FillRectangle(cell.Muted ? MutedWash : now ? r.WashNow : r.Wash, rect);
                         double h = Math.Max(MinFill, cell.Velocity) * rect.Height;
-                        ctx.FillRectangle(r.Solid, new Rect(rect.X, rect.Bottom - h, rect.Width, h));
+                        ctx.FillRectangle(cell.Muted ? MutedSolid : r.Solid, new Rect(rect.X, rect.Bottom - h, rect.Width, h));
                     }
                     foreach (double b in cell.OffGridBeats)
                     {

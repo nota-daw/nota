@@ -38,6 +38,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   rows), and steps are spaced so each one reads apart, with a wider gap at every beat.
 - **A Pattern drag stays on its row**: painting across the grid fills the row you started
   on, so a hi-hat run never spills onto the snare.
+- **Mute and solo Pattern rows**: **M** and **S** on each row header, as on a track. Mute
+  silences that row's notes; solo mutes the clip's other notes, and a second click puts them
+  back. It uses the notes' own mute, so the piano roll shows it and an export plays what you
+  hear; notes you add to a muted row come in muted.
 - **Clear one Pattern row**: the × on a row header (or **Clear row** in its menu) removes
   that row's notes and leaves the others.
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).

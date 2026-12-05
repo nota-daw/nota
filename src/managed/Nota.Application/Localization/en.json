@@ -2541,6 +2541,8 @@
     "pattern.folded_rows": { "one": "{0} folded by the scale", "other": "{0} folded by the scale" },
     "pattern.clear_row_tip": "Clear this row's notes",
     "pattern.clear_row": "Clear row",
+    "pattern.mute_tip": "Mute this row's notes",
+    "pattern.solo_tip": "Hear only this row (mutes the clip's other notes)",
     "editing.snap_grid.2_bars": "2 bars",
     "editing.snap_grid.4_bars": "4 bars",
     "editing.snap_grid.auto": "Auto · {0}",

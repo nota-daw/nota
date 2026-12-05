@@ -98,9 +98,15 @@ internal sealed class PatternRowHeader : Border
             _view.ClearRow(_index);
         };
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto,Auto"), ColumnSpacing = 7 };
-        Grid.SetColumn(_nameSlot, 1); Grid.SetColumn(clear, 2); Grid.SetColumn(pitch, 3); Grid.SetColumn(_steps, 4); Grid.SetColumn(_chip, 5);
-        grid.Children.Add(swatch); grid.Children.Add(_nameSlot); grid.Children.Add(clear); grid.Children.Add(pitch); grid.Children.Add(_steps); grid.Children.Add(_chip);
+        // Mute and solo, drawn as on a track header: the Well at rest, the amber / blue fill when on.
+        double key = Math.Min(18, height - 2);
+        (_mute, _muteText) = MuteSoloKey("M", key, Loc.T("pattern.mute_tip"), () => _view.ToggleMute(_index));
+        (_solo, _soloText) = MuteSoloKey("S", key, Loc.T("pattern.solo_tip"), () => _view.ToggleSolo(_index));
+        var keys = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { _mute, _solo } };
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto,Auto,Auto"), ColumnSpacing = 7 };
+        Grid.SetColumn(_nameSlot, 1); Grid.SetColumn(clear, 2); Grid.SetColumn(keys, 3); Grid.SetColumn(pitch, 4); Grid.SetColumn(_steps, 5); Grid.SetColumn(_chip, 6);
+        grid.Children.Add(swatch); grid.Children.Add(_nameSlot); grid.Children.Add(clear); grid.Children.Add(keys); grid.Children.Add(pitch); grid.Children.Add(_steps); grid.Children.Add(_chip);
         Child = grid;
 
         PointerEntered += (_, _) => { Background = NotaPalette.SurfaceHover; clearGlyph.Foreground = NotaPalette.TextTertiary; };
@@ -108,6 +114,47 @@ internal sealed class PatternRowHeader : Border
         PointerPressed += OnPressed;
         PointerReleased += (_, e) => { _view.ReleaseHeld(); e.Pointer.Capture(null); };
         PointerCaptureLost += (_, _) => _view.ReleaseHeld();
+    }
+
+    private readonly Border _mute, _solo;
+    private readonly TextBlock _muteText, _soloText;
+    private bool _hasNotes;
+
+    private static (Border, TextBlock) MuteSoloKey(string letter, double size, string tip, Action toggle)
+    {
+        var tb = new TextBlock
+        {
+            Text = letter, FontSize = NotaType.KeyLetter, FontWeight = FontWeight.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        var b = new Border
+        {
+            Width = size, Height = size, CornerRadius = NotaRadius.Cell, Child = tb,
+            Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTip.SetTip(b, tip);
+        b.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            toggle();
+        };
+        return (b, tb);
+    }
+
+    /// <summary>The row's mute and solo as its notes say; an empty row has nothing to mute.</summary>
+    public void SetMuteSolo(bool hasNotes, bool muted, bool soloed)
+    {
+        _hasNotes = hasNotes;
+        Paint(_mute, _muteText, muted, NotaPalette.Mute);
+        Paint(_solo, _soloText, soloed, NotaPalette.Solo);
+    }
+
+    private void Paint(Border key, TextBlock text, bool on, SolidColorBrush fill)
+    {
+        key.IsHitTestVisible = _hasNotes;
+        key.Background = on ? fill : NotaPalette.Well;
+        text.Foreground = on ? NotaPalette.InkOn(fill) : _hasNotes ? NotaPalette.TextSecondary : NotaPalette.TextDisabled;
     }
 
     public void SetResolution(StepResolution res, int steps)

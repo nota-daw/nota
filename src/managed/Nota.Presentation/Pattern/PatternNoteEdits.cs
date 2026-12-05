@@ -16,6 +16,8 @@ namespace Nota.Presentation.Pattern;
 public readonly record struct StepCell(int[] Notes, float Velocity, bool OffGrid, double[] OffGridBeats)
 {
     public bool On => Notes.Length > 0;
+    /// <summary>Every note in the step is muted: it is drawn grey and does not play.</summary>
+    public bool Muted { get; init; }
     public static readonly StepCell Empty = new(Array.Empty<int>(), 0f, false, Array.Empty<double>());
 }
 
@@ -44,13 +46,15 @@ public static class PatternNoteEdits
         {
             if (idx[s] is not { } list) { cells[s] = StepCell.Empty; continue; }
             float vel = 0f;
+            bool muted = true;
             var off = new List<double>();
             foreach (int i in list)
             {
                 vel = Math.Max(vel, notes[i].Velocity);
+                muted &= notes[i].Muted != 0;
                 if (!res.OnGrid(notes[i].StartBeat)) off.Add(notes[i].StartBeat);
             }
-            cells[s] = new StepCell(list.ToArray(), Math.Clamp(vel, 0f, 1f), off.Count > 0, off.ToArray());
+            cells[s] = new StepCell(list.ToArray(), Math.Clamp(vel, 0f, 1f), off.Count > 0, off.ToArray()) { Muted = muted };
         }
         return cells;
     }
@@ -148,6 +152,50 @@ public static class PatternNoteEdits
         var set = rowPitches as ISet<int> ?? new HashSet<int>(rowPitches);
         return notes.RemoveAll(n => set.Contains(n.Pitch));
     }
+
+    // ---- mute and solo (a row's state lives in its notes' own mute flag) ------------------
+
+    /// <summary>A row is muted when it has notes and every one of them is muted.</summary>
+    public static bool RowMuted(IReadOnlyList<NotaNote> notes, int pitch)
+    {
+        bool any = false;
+        foreach (var n in notes)
+        {
+            if (n.Pitch != pitch) continue;
+            if (n.Muted == 0) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    /// <summary>A row is soloed when its notes all play and every other note of the clip is muted
+    /// (and there is another note to silence).</summary>
+    public static bool RowSoloed(IReadOnlyList<NotaNote> notes, int pitch)
+    {
+        bool mine = false, other = false;
+        foreach (var n in notes)
+        {
+            if (n.Pitch == pitch) { if (n.Muted != 0) return false; mine = true; }
+            else { if (n.Muted == 0) return false; other = true; }
+        }
+        return mine && other;
+    }
+
+    /// <summary>Mute or unmute the notes whose pitch <paramref name="which"/> picks. Returns the count changed.</summary>
+    public static int SetMuted(List<NotaNote> notes, Func<int, bool> which, bool muted)
+    {
+        int changed = 0, flag = muted ? 1 : 0;
+        for (int i = 0; i < notes.Count; i++)
+        {
+            if (!which(notes[i].Pitch) || notes[i].Muted == flag) continue;
+            var n = notes[i]; n.Muted = flag; notes[i] = n; changed++;
+        }
+        return changed;
+    }
+
+    /// <summary>Solo a row: its notes play, every other note of the clip is muted. Returns the count changed.</summary>
+    public static int Solo(List<NotaNote> notes, int pitch)
+        => SetMuted(notes, p => p == pitch, false) + SetMuted(notes, p => p != pitch, true);
 
     /// <summary>Notes whose pitch has no row, and those pitches (ascending).</summary>
     public static (int Count, List<int> Pitches) Unmapped(IReadOnlyList<NotaNote> notes, IReadOnlyCollection<int> rowPitches)
