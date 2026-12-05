@@ -353,7 +353,7 @@ public sealed partial class PianoRollView
                 for (int i = 0; i < notes.Count; i++)
                 {
                     bool sel = _o._selection.Contains(i);
-                    if (sel != selPass || _o.IsGhost(i) || _o.IsLocked(i)) continue;
+                    if (sel != selPass || _o.IsGhost(i) || !CanEditNote(i)) continue;
                     var n = notes[i];
                     double x0 = _o.BeatToX(n.StartBeat), x1 = _o.BeatToX(n.StartBeat + n.LengthBeats);
                     if (x1 < 0 || x0 > w) continue;
@@ -421,7 +421,7 @@ public sealed partial class PianoRollView
             double best = 7; var hit = (-1, -1);
             foreach (int i in _o._selection)
             {
-                if (i < 0 || i >= _o._notes.Count) continue;
+                if (!CanEditNote(i)) continue;
                 var n = _o._notes[i];
                 var c = Curve(i);
                 for (int k = 0; k < c.Count; k++)
@@ -435,14 +435,17 @@ public sealed partial class PianoRollView
 
         // The selected notes under a beat; with none, the highest note there becomes the
         // selection (⇧ adds it). Empty when nothing sounds there.
+        private bool CanEditNote(int i) =>
+            i >= 0 && i < _o._notes.Count && !_o.IsLocked(i) && !_o.IsHiddenGhost(i);
+
         private List<int> TargetsAt(double beat, bool shift)
         {
-            var sel = _o._selection.Where(i => i >= 0 && i < _o._notes.Count && Spans(i, beat)).ToList();
+            var sel = _o._selection.Where(i => CanEditNote(i) && Spans(i, beat)).ToList();
             if (sel.Count > 0) return sel;
             _o.SettlePlacement();   // the selection changes below, and this lane never takes focus
             int pick = -1;
             for (int i = 0; i < _o._notes.Count; i++)
-                if (!_o.IsLocked(i) && Spans(i, beat) && (pick < 0 || _o._notes[i].Pitch > _o._notes[pick].Pitch)) pick = i;
+                if (CanEditNote(i) && Spans(i, beat) && (pick < 0 || _o._notes[i].Pitch > _o._notes[pick].Pitch)) pick = i;
             if (pick < 0) return sel;
             if (!shift) _o._selection.Clear();
             _o._selection.Add(pick);
@@ -571,7 +574,7 @@ public sealed partial class PianoRollView
             // Thin to what the eye can tell apart: a pixel and a half of the lane's scale.
             float tol = (float)Math.Abs(YToValue(Bounds.Height / 2) - YToValue(Bounds.Height / 2 + 1.5));
             foreach (var (i, c) in _work)
-                if (i < _o._notes.Count) _o._notes[i] = _o.WithCurve(_o._notes[i], Dim, draw && !_straight ? Thin(c, tol) : c);
+                if (CanEditNote(i)) _o._notes[i] = _o.WithCurve(_o._notes[i], Dim, draw && !_straight ? Thin(c, tol) : c);
             _orig.Clear(); _work.Clear(); _stroke.Clear(); _ptNote = _ptIdx = -1;
             _o.Invalidate();
             _o.CommitNotes(); _o.Changed?.Invoke();
@@ -635,7 +638,7 @@ public sealed partial class PianoRollView
                 bool changed = false;
                 foreach (int i in _o._selection.ToList())
                 {
-                    if (i < 0 || i >= _o._notes.Count || _o._notes[i].ExprId == 0) continue;
+                    if (!CanEditNote(i) || _o._notes[i].ExprId == 0) continue;
                     var n = _o._notes[i];
                     if (k == 0) n = _o.WithCurve(n, Dim, null);
                     else n.ExprId = 0;
