@@ -67,6 +67,7 @@ class ClipOps {
     bool moveClipToTrack(int32_t srcTrackId, int32_t clipIndex, int32_t sourceTrackId, double newStartBeat);
     bool moveClipBlock(const std::vector<ClipMoveReq>& moves, bool copy, bool linked);
     bool trimClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats);
+    bool stretchMidiClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats);
     bool resizeAudioClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats);
     bool setClipSourceRegion(int32_t trackId, int32_t clipIndex, double offsetFrames, int64_t lengthFrames);
     int32_t splitClip(int32_t trackId, int32_t clipIndex, double atBeat);

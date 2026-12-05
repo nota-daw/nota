@@ -1880,6 +1880,9 @@ NOTA_API NotaResult nota_clips_block_link_at(NotaEngine* engine, const int32_t* 
     const int32_t* dest_track_ids, const double* new_starts, int32_t n);
 NOTA_API NotaResult nota_clip_trim(
     NotaEngine* engine, int32_t track_id, int32_t clip_index, double new_start_beat, double new_length_beats);
+/* Retimes an independent, non-looped Arrangement MIDI clip and all of its local events. */
+NOTA_API NotaResult nota_clip_stretch_midi(
+    NotaEngine* engine, int32_t track_id, int32_t clip_index, double new_start_beat, double new_length_beats);
 /* Grid resize for an audio clip (grid-relative): warped clips (or unwarped clips
  * dragged past their source length) stretch; unwarped clips within source bounds
  * trim. Auto-enables warp when a stretch is needed. */

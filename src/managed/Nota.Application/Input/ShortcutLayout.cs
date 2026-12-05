@@ -54,6 +54,7 @@ public static class ShortcutLayout
                 F(Loc.T("preferences.link_arrangement_clip_drag"), Loc.T("preferences.link_arrangement_clip_drag_help")),
                 F(Loc.T("preferences.arrangement_clip_loop_drag"), Loc.T("preferences.arrangement_clip_loop_drag_help")),
                 F(Loc.T("preferences.arrangement_clip_slip_drag"), Loc.T("preferences.arrangement_clip_slip_drag_help")),
+                F(Loc.T("preferences.arrangement_midi_stretch_drag"), Loc.T("preferences.arrangement_midi_stretch_drag_help")),
                 F(Loc.T("preferences.arrangement_track_zoom_wheel"), Loc.T("preferences.zoom_arrangement_track_heights")),
                 F("⇧-click   ⌘-click", Loc.T("preferences.select_a_range_of_tracks")),
             ],

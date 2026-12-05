@@ -109,6 +109,124 @@ if (args.Contains("--arrangement-track-zoom"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--arrangement-midi-stretch"))
+{
+    using var stretchEngine = new NotaEngine();
+    int track = stretchEngine.AddInstrumentTrack();
+    int clip = stretchEngine.AddMidiClip(track, 2, 4);
+    int expression = stretchEngine.CreateNoteExpression([
+        new(NoteExpressionDim.Bend, 0, 0),
+        new(NoteExpressionDim.Bend, 0.5f, 0.75f),
+        new(NoteExpressionDim.Pressure, 0.25f, 0.5f),
+    ]);
+    var original = new NotaNote(64, 1, 2, 0.75f) { ExprId = expression, Muted = 1 };
+    stretchEngine.SetClipNotes(track, clip, [original]);
+    stretchEngine.SetMidiClipController(track, clip, 1, [new(1.5, 0.75f, 0.125f)]);
+    stretchEngine.SetMidiClipEnvelope(track, clip, MidiClipEnvelope.Velocity, [new(2, 0.5f)]);
+    stretchEngine.SetMidiClipEnvelope(track, clip, MidiClipEnvelope.Volume, [new(3, 0.25f)]);
+
+    var grid = new GridSetting { Adaptive = false, FixedIndex = 3 };
+    EditorGrids.Shared.Set(EditorKind.Arrangement, grid);
+    var arrangement = new ArrangementView { Engine = stretchEngine };
+    string status = "";
+    arrangement.StatusMessage += message => status = message;
+    var host = new Window { Width = 1300, Height = 650, Content = arrangement };
+    host.Show();
+    Pump();
+    var lanes = Prop<Control>(arrangement, "_lanes");
+    double y = (double)Invoke(arrangement, "RowTop", 1)! / 2;
+    Point At(double beat) => lanes.TranslatePoint(new Point((double)Invoke(arrangement, "BeatToX", beat)!, y), host)!.Value;
+    const Avalonia.Input.RawInputModifiers Alt = Avalonia.Input.RawInputModifiers.Alt;
+    void MoveEdge(double from, double to, Avalonia.Input.RawInputModifiers modifiers)
+    {
+        host.MouseDown(At(from), Avalonia.Input.MouseButton.Left, modifiers);
+        host.MouseMove(At(to), modifiers | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        Pump();
+    }
+    void Release(double at, Avalonia.Input.RawInputModifiers modifiers)
+    {
+        host.MouseUp(At(at), Avalonia.Input.MouseButton.Left, modifiers);
+        Pump();
+    }
+    bool Geometry(double start, double length) => stretchEngine.TryGetClipInfo(track, clip, out var info)
+        && Math.Abs(info.StartBeat - start) < 1e-6 && Math.Abs(info.LengthBeats - length) < 1e-6;
+    bool Timing(double scale)
+    {
+        var note = stretchEngine.GetClipNotes(track, clip).Single();
+        var expected = original;
+        expected.StartBeat *= scale;
+        expected.LengthBeats *= scale;
+        expected.ExprId = note.ExprId;
+        var cc = stretchEngine.GetMidiClipController(track, clip, 1).Single();
+        var velocity = stretchEngine.GetMidiClipEnvelope(track, clip, MidiClipEnvelope.Velocity).Single();
+        var volume = stretchEngine.GetMidiClipEnvelope(track, clip, MidiClipEnvelope.Volume).Single();
+        var points = stretchEngine.GetNoteExpression(note.ExprId);
+        return NotaNote.Same(note, expected)
+            && cc.Beat == 1.5 * scale && cc.Value == 0.75f && cc.Curve == 0.125f
+            && velocity.Beat == 2 * scale && velocity.Value == 0.5f
+            && volume.Beat == 3 * scale && volume.Value == 0.25f
+            && points.Any(p => p.Dim == NoteExpressionDim.Bend && p.Beat == 0.5 * scale && p.Value == 0.75f)
+            && points.Any(p => p.Dim == NoteExpressionDim.Pressure && p.Beat == 0.25 * scale && p.Value == 0.5f);
+    }
+
+    MoveEdge(5.99, 10.19, Alt);
+    var preview = Prop<object>(lanes, "_dragClip");
+    Check(preview is not null && Prop<double>(preview, "StartBeat") == 2 && Prop<double>(preview, "LengthBeats") == 8
+        && Geometry(2, 4) && Timing(1), "right-edge preview snaps to beat 10 without editing MIDI");
+    Release(10.19, Alt);
+    Check(Geometry(2, 8) && Timing(2), "right-edge stretch anchors the start and doubles all MIDI timing");
+    Check(stretchEngine.Undo() && Geometry(2, 4) && Timing(1)
+        && stretchEngine.GetClipNotes(track, clip).Single().ExprId == expression, "one undo restores the original clip and expression");
+    Check(stretchEngine.Redo() && Geometry(2, 8) && Timing(2), "one redo restores the stretch");
+    arrangement.Refresh();
+    Pump();
+
+    MoveEdge(2.01, 6.19, Alt);
+    Release(6.19, Alt);
+    Check(Geometry(6, 4) && Timing(1), "left-edge compression anchors the end and scales the MIDI");
+    MoveEdge(9.99, 12.19, Alt);
+    Check((bool)Invoke(lanes, "CancelGesture")!, "an in-progress stretch can be cancelled");
+    Release(12.19, Alt);
+    Check(Geometry(6, 4) && Timing(1), "cancelling the stretch preserves the clip");
+
+    EditorGrids.Shared.Set(EditorKind.Arrangement, grid with { SnapOn = false });
+    MoveEdge(9.99, 10.74, Alt);
+    Release(10.74, Alt);
+    Check(Geometry(6, 4.75), "stretch respects snap off");
+    Check(stretchEngine.Undo() && Geometry(6, 4), "undo restores the snapped geometry");
+    EditorGrids.Shared.Set(EditorKind.Arrangement, grid);
+    arrangement.Refresh();
+    Pump();
+
+    MoveEdge(6.01, 7.19, Avalonia.Input.RawInputModifiers.None);
+    Release(7.19, Avalonia.Input.RawInputModifiers.None);
+    var trimmed = stretchEngine.GetClipNotes(track, clip).Single();
+    Check(Geometry(7, 3) && trimmed.StartBeat == 0 && trimmed.LengthBeats == 2,
+        "ordinary left trim holds the note in its original timeline position");
+
+    Check(stretchEngine.LinkClipBlockAt([(track, clip, track, 20)]), "linked clip fixture");
+    arrangement.Refresh();
+    Pump();
+    ulong source = stretchEngine.GetClipSourceId(track, clip);
+    MoveEdge(9.99, 12.19, Alt);
+    Release(12.19, Alt);
+    Check(source != 0 && stretchEngine.GetClipSourceId(track, clip) == source && stretchEngine.GetClipSourceId(track, 1) == source
+        && Geometry(7, 3) && status.Contains("unique", StringComparison.Ordinal)
+        && !stretchEngine.StretchMidiClip(track, clip, 7, 5), "linked clips reject stretch without losing their shared source");
+
+    int loop = stretchEngine.AddMidiClip(track, 2, 2);
+    stretchEngine.SetArrangementClipLoop(track, loop, 0, 2, 0.5, 2, checkpoint: true);
+    arrangement.Refresh();
+    Pump();
+    MoveEdge(3.99, 5.19, Alt);
+    Release(5.19, Alt);
+    Check(stretchEngine.GetArrangementClipLoop(track, loop) == (0, 2, 0.5)
+        && status.Contains("loops", StringComparison.Ordinal) && !stretchEngine.StretchMidiClip(track, loop, 2, 3),
+        "looped clips reject stretch without changing loop phase");
+    host.Close();
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--arrangement-clip-loop"))
 {
     using var midiEngine = new NotaEngine();

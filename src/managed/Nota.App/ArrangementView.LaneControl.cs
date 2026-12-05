@@ -76,12 +76,14 @@ public sealed partial class ArrangementView
 
         public bool IsEditingPoint => _auto.IsEditingPoint;   // M9-C/D: don't clobber a hand-edit
 
-        private enum Drag { None, Move, TrimL, TrimR, Loop, Slip }
+        private enum Drag { None, Move, TrimL, TrimR, Loop, Slip, StretchL, StretchR }
         private Drag _drag;
         private int _dragTrackId, _dragClipIndex;
         private ClipVM? _dragClip;
         private double _grabBeat, _origStart, _origLen;
         private double _originalLoopOffset;
+        private bool IsStretching => IsStretch(_drag);
+        private static bool IsStretch(Drag mode) => mode is Drag.StretchL or Drag.StretchR;
 
         // Live-resize waveform preview (point 2): full-material peaks + the committed play
         // window [S0,S1] in that material's domain, captured at drag start. Drawing maps
@@ -332,7 +334,8 @@ public sealed partial class ArrangementView
                 return;
             }
 
-            if (e.ClickCount == 2)
+            Drag mode = ClipEdgeAt(hh.track, hh.clip, pt.Position, e.KeyModifiers);
+            if (e.ClickCount == 2 && !IsStretch(mode))
             {
                 // Keep the selection in sync with the opened editor (without firing
                 // the select→Devices path), so the Clip tab targets this clip.
@@ -343,7 +346,6 @@ public sealed partial class ArrangementView
                 return;
             }
 
-            Drag mode = ClipEdgeAt(hh.track, hh.clip, pt.Position);
             if (mode == Drag.None) mode = Drag.Move;
             bool primary = ArrangementView.IsPrimaryDown(e.KeyModifiers);
             bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
@@ -519,6 +521,21 @@ public sealed partial class ArrangementView
                     _grabClip = _pendingClip; _grabTrackId = _pendingTrackId;
                     BeginGroupMove(_pendingTrackId, _pendingClip!.StartBeat, _pendingGrabBeat);
                 }
+                else if (IsStretch(_pendingMode))
+                {
+                    var clip = _pendingClip!;
+                    if (clip.ArrangementLoop is not null || clip.SharesSource)
+                    {
+                        _o.StatusMessage?.Invoke(clip.ArrangementLoop is not null
+                            ? Loc.T("arrangement.lane_control.stretch_looped_midi")
+                            : Loc.T("arrangement.lane_control.stretch_linked_midi"));
+                        e.Pointer.Capture(null);
+                        return;
+                    }
+                    if (!_pendingWasSelected) _o.Select(_pendingTrackId, _pendingClipIndex, linked: false);
+                    BeginEdgeDrag(clip);
+                    _snapTargets = _o.SnapTargets(new HashSet<(int, int)> { (_dragTrackId, _dragClipIndex) });
+                }
                 else
                 {
                     // A trim acts on its clip — and on a linked group, on the clips paired with it (specs/076).
@@ -545,11 +562,7 @@ public sealed partial class ArrangementView
                             OrigStart = pci.StartBeat, OrigLen = pci.LengthBeats, Start = pci.StartBeat, Len = pci.LengthBeats,
                         });
                     }
-                    _drag = _pendingMode;
-                    _dragTrackId = _pendingTrackId; _dragClipIndex = _pendingClipIndex;
-                    _dragClip = _pendingClip; _origStart = _pendingClip!.StartBeat; _origLen = _pendingClip.LengthBeats;
-                    _grabBeat = _pendingGrabBeat;
-                    _originalLoopOffset = _dragClip?.ArrangementLoop?.Offset ?? 0;
+                    BeginEdgeDrag(_pendingClip!);
                     var dragged = new HashSet<(int, int)> { (_pendingTrackId, _pendingClipIndex) };
                     foreach (var p in _trimPartners) dragged.Add((p.Track, p.Clip));
                     _snapTargets = _o.SnapTargets(dragged);
@@ -557,7 +570,7 @@ public sealed partial class ArrangementView
                 }
             }
 
-            if (_drag == Drag.None) { if (!UpdateAdsrHover(pos)) UpdateEdgeHover(pos); return; }
+            if (_drag == Drag.None) { if (!UpdateAdsrHover(pos)) UpdateEdgeHover(pos, e.KeyModifiers); return; }
             // An audio clip pulled out of the arrangement becomes a sample drag.
             if (_drag == Drag.Move && !_copyDrag && _groupMove is not null && !_dragOutTried && _grabClip is { IsMidi: false }
                 && e.GetPosition(_o) is var op && (op.X < 0 || op.Y < 0 || op.X > _o.Bounds.Width || op.Y > _o.Bounds.Height))
@@ -567,6 +580,18 @@ public sealed partial class ArrangementView
             }
             EnsureAutoScroll();
             UpdateActiveDrag(pos, e.KeyModifiers);
+        }
+
+        private void BeginEdgeDrag(ClipVM clip)
+        {
+            _drag = _pendingMode;
+            _dragTrackId = _pendingTrackId;
+            _dragClipIndex = _pendingClipIndex;
+            _dragClip = clip;
+            _origStart = clip.StartBeat;
+            _origLen = clip.LengthBeats;
+            _grabBeat = _pendingGrabBeat;
+            _originalLoopOffset = clip.ArrangementLoop?.Offset ?? 0;
         }
 
         // Apply a move/resize drag to the preview at the given pointer position + modifiers.
@@ -606,6 +631,8 @@ public sealed partial class ArrangementView
             }
 
             if (_dragClip is null) return;
+            // Alt chooses stretch at pointer-down. The Arrangement snap setting still applies.
+            if (IsStretching) mods &= ~KeyModifiers.Alt;
             double d = beat - _grabBeat;
             switch (_drag)
             {
@@ -620,15 +647,19 @@ public sealed partial class ArrangementView
                     break;
                 case Drag.Loop:
                 case Drag.TrimR:
+                case Drag.StretchR:
                     double newEnd = _o.SnapMagnetic(_origStart + _origLen + d, mods, _snapTargets);
                     _dragClip.LengthBeats = Math.Max(MinTrimLen(_origLen), newEnd - _dragClip.StartBeat);
                     double dEnd = _dragClip.StartBeat + _dragClip.LengthBeats - (_origStart + _origLen);
                     foreach (var p in _trimPartners) { p.Start = p.OrigStart; p.Len = Math.Max(MinTrimLen(p.OrigLen), p.OrigLen + dEnd); ShowTrim(p); }
                     break;
                 case Drag.TrimL:
+                case Drag.StretchL:
                     double ns = Math.Clamp(_o.SnapMagnetic(_origStart + d, mods, _snapTargets), 0, _origStart + _origLen - MinTrimLen(_origLen));
                     _dragClip.StartBeat = ns;
-                    _dragClip.LengthBeats = (_origStart + _origLen) - ns;
+                    _dragClip.LengthBeats = IsStretching
+                        ? Math.Max(MinTrimLen(_origLen), (_origStart + _origLen) - ns)
+                        : (_origStart + _origLen) - ns;
                     double dStart = ns - _origStart;
                     foreach (var p in _trimPartners)
                     {
@@ -907,6 +938,14 @@ public sealed partial class ArrangementView
                     _dragClip.LengthBeats, checkpoint: true);
                 _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
             }
+            else if (eng is not null && changed && IsStretching)
+            {
+                _o.ClipSourcesChanging?.Invoke();
+                bool stretched = eng.StretchMidiClip(
+                    _dragTrackId, _dragClipIndex, _dragClip.StartBeat, _dragClip.LengthBeats);
+                if (stretched) _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
+                else _o.StatusMessage?.Invoke(Loc.T("arrangement.lane_control.stretch_midi_failed"));
+            }
             else if (eng is not null && changed)
             {
                 // Audio clips resize the grid-relative way: warped clips (or unwarped clips
@@ -1079,10 +1118,17 @@ public sealed partial class ArrangementView
 
         // Which edge (if any) a resize would grab at `pos` — mirrors the press logic so
         // the highlight matches what a drag would do. Updates the resize cursor.
-        private Drag ClipEdgeAt(TrackVM track, ClipVM clip, Point pos)
+        private Drag ClipEdgeAt(TrackVM track, ClipVM clip, Point pos, KeyModifiers mods)
         {
             double x0 = _o.BeatToX(clip.StartBeat);
             double x1 = _o.BeatToX(clip.StartBeat + clip.LengthBeats);
+            bool stretch = clip.IsMidi && (mods & KeyModifiers.Alt) != 0
+                && (mods & KeyModifiers.Shift) == 0 && !ArrangementView.IsPrimaryDown(mods);
+            if (stretch)
+            {
+                double left = pos.X - x0, right = x1 - pos.X;
+                if (Math.Min(left, right) <= EdgePx) return left <= right ? Drag.StretchL : Drag.StretchR;
+            }
             if (x1 - pos.X <= EdgePx)
             {
                 int row = _o.RowAtY(pos.Y);
@@ -1093,13 +1139,13 @@ public sealed partial class ArrangementView
             return x1 - pos.X <= EdgePx ? Drag.TrimR : Drag.None;
         }
 
-        private void UpdateEdgeHover(Point pos)
+        private void UpdateEdgeHover(Point pos, KeyModifiers mods)
         {
             var hit = HitTest(pos, out _);
             var edge = Drag.None; int et = -1, ec = -1;
             if (hit is { } h)
             {
-                edge = ClipEdgeAt(h.track, h.clip, pos);
+                edge = ClipEdgeAt(h.track, h.clip, pos, mods);
                 if (edge != Drag.None) { et = h.track.Id; ec = h.clip.ClipIndex; }
             }
             SetResizeCursor(edge != Drag.None);
@@ -1516,7 +1562,8 @@ public sealed partial class ArrangementView
                         // Highlight the edge a resize would grab (hover), or the edge actively being trimmed.
                         var edgeHi = Drag.None;
                         if (_hoverEdge != Drag.None && _hoverEdgeTrack == tid && _hoverEdgeClip == c.ClipIndex) edgeHi = _hoverEdge;
-                        else if ((_drag == Drag.TrimL || _drag == Drag.TrimR || _drag == Drag.Loop) && _dragTrackId == tid && _dragClipIndex == c.ClipIndex) edgeHi = _drag;
+                        else if ((_drag is Drag.TrimL or Drag.TrimR or Drag.Loop || IsStretching)
+                                 && _dragTrackId == tid && _dragClipIndex == c.ClipIndex) edgeHi = _drag;
                         DrawClipBody(ctx, _o._tracks[i].ColorIndex, _o._tracks[i].Name, c, y, rh, _o.IsSelected(tid, c.ClipIndex), edgeHi, pitches, tid, i,
                                      take ? rp : null);
                     }
@@ -1742,6 +1789,7 @@ public sealed partial class ArrangementView
             // place in the song (the engine re-bases them on release), so they draw shifted
             // by how far the start moved instead of riding along with the edge (#565).
             double shift = TrimNoteShift(c);
+            double scale = IsStretching && ReferenceEquals(c, _dragClip) ? c.LengthBeats / _origLen : 1;
             var loop = ClipLoopForDrawing(c);
             int span = Math.Max(1, hi - lo + 1);
             // Row step may drop below a pixel on a wide track range; the bar keeps 1px so
@@ -1786,7 +1834,10 @@ public sealed partial class ArrangementView
                 else
                 {
                     foreach (var note in c.Notes)
-                        AddNote(note, shift + note.StartBeat, shift + note.StartBeat + note.LengthBeats);
+                    {
+                        double begin = shift + note.StartBeat * scale;
+                        AddNote(note, begin, begin + note.LengthBeats * scale);
+                    }
                 }
             }
             ctx.DrawGeometry(brush, null, geo);
@@ -2095,7 +2146,7 @@ public sealed partial class ArrangementView
             // Resize-edge affordance: a bright bar on the edge a drag would trim.
             if (edgeHi != Drag.None)
             {
-                double ex = edgeHi == Drag.TrimL ? rect.X : rect.Right - 2.5;
+                double ex = edgeHi is Drag.TrimL or Drag.StretchL ? rect.X : rect.Right - 2.5;
                 ctx.FillRectangle(EdgeHighlight, new Rect(ex, rect.Y, 2.5, rect.Height));
             }
 
@@ -2251,7 +2302,7 @@ public sealed partial class ArrangementView
 
             if (edgeHi != Drag.None)
             {
-                double ex = edgeHi == Drag.TrimL ? rect.X : rect.Right - 2.5;
+                double ex = edgeHi is Drag.TrimL or Drag.StretchL ? rect.X : rect.Right - 2.5;
                 ctx.FillRectangle(EdgeHighlight, new Rect(ex, rect.Y, 2.5, rect.Height));
             }
 

@@ -22,6 +22,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Added
+- Alt/Option-drag either edge of an independent, non-looped Arrangement MIDI clip
+  to stretch or compress its notes, controllers, envelopes, and per-note expression (#1199).
+
 ### Changed
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
 

@@ -491,6 +491,59 @@ bool ClipOps::trimClip(int32_t trackId, int32_t clipIndex, double newStartBeat, 
     return true;
 }
 
+bool ClipOps::stretchMidiClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats) {
+    auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || old->type() != TrackType::Instrument || clipIndex < 0 ||
+        static_cast<size_t>(clipIndex) >= old->midiClips.size() || newStartBeat < 0 ||
+        !std::isfinite(newStartBeat + newLengthBeats))
+        return false;
+    const auto index = static_cast<size_t>(clipIndex);
+    const auto& source = old->midiClips[index];
+    if (source.sourceId != 0 || source.loopRegion || source.lengthBeats <= 0 ||
+        newLengthBeats < std::min(0.25, source.lengthBeats))
+        return false;
+    if (source.startBeat == newStartBeat && source.lengthBeats == newLengthBeats) return true;
+
+    const double scale = newLengthBeats / source.lengthBeats;
+    if (!std::isfinite(scale)) return false;
+    auto nt = rt_.cloneTrack(*old);
+    auto& clip = nt->midiClips.write()[index];
+    clip.startBeat = newStartBeat;
+    clip.lengthBeats = newLengthBeats;
+
+    // Copy each shared expression once. Other clips and the undo snapshot keep the original curve.
+    std::map<int32_t, std::pair<int32_t, std::shared_ptr<const NoteExpr>>> expressions;
+    if (scale != 1.0) {
+        for (auto& note : clip.notes.write()) {
+            note.startBeat *= scale;
+            note.lengthBeats *= scale;
+            if (!note.expr) continue;
+            auto [it, inserted] = expressions.try_emplace(note.exprId);
+            if (inserted) {
+                auto expression = std::make_shared<NoteExpr>(*note.expr);
+                for (auto& dimension : expression->dim)
+                    for (auto& point : dimension) point.beat = static_cast<float>(point.beat * scale);
+                it->second = {storeNoteExpr(expression), expression};
+            }
+            note.exprId = it->second.first;
+            note.expr = it->second.second;
+        }
+        auto scalePoints = [scale](auto& points) {
+            for (auto& point : points) point.beat *= scale;
+        };
+        for (auto& curve : clip.controllers) {
+            if (!curve) continue;
+            auto scaled = std::make_shared<ControllerCurve>(*curve);
+            scalePoints(scaled->points);
+            curve = std::move(scaled);
+        }
+        scalePoints(clip.velocityEnvelope.points);
+        scalePoints(clip.volumeEnvelope.points);
+    }
+    rt_.republishWithTrack(trackId, nt);
+    return true;
+}
+
 bool ClipOps::resizeAudioClip(int32_t trackId, int32_t clipIndex, double newStartBeat, double newLengthBeats) {
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || old->type() != TrackType::Audio) return false;
