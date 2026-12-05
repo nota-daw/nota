@@ -1028,16 +1028,27 @@ if (args.Contains("--piano-roll-ghost-opacity"))
         {
             IsMidi = true, StartBeat = 4, LengthBeats = 4, Notes = [new NotaNote(60, 0.5, 0.5, 1)],
         };
+        roll.SetClips(ClipSet.Single(1, 0, 0, 4),
+            [new(1, 0, [new NotaNote(60, 3.75, 0.6, 1), new NotaNote(60, 5.5, 0.5, 1)])],
+            _ => new Avalonia.Media.SolidColorBrush(activeColor));
         roll.ReferenceTimelineEnd = 8;
         roll.SetReferenceClips([(outsideTrack, outsideClip)]);
-        roll.SetScrollBeats(4);
+        roll.SetScrollBeats(3);
         Pump();
         using (var frame = Capture())
         {
             var color = ArrangementView.TrackBrush(outsideTrack.ColorIndex).Color;
-            Check(Matches(Pixel(frame, GridPoint(4.65)), color, Pixel(frame, GridPoint(5.65)), 0.25)
-                && Matches(Pixel(frame, VelocityPoint(4.5)), color, Pixel(frame, VelocityPoint(5.5)), 0.25),
+            var noteBg = Pixel(frame, GridPoint(6.65));
+            var velocityBg = Pixel(frame, VelocityPoint(6.5));
+            Check(Matches(Pixel(frame, GridPoint(4.65)), color, noteBg, 0.25)
+                && Matches(Pixel(frame, VelocityPoint(4.5)), color, velocityBg, 0.25),
                 $"{theme}: notes and velocity stems outside the open clips retain 25% opacity over the shading");
+            const double trimmedStrength = 55.0 / 255;
+            Check(Matches(Pixel(frame, GridPoint(3.85)), activeColor, noteBg, 1)
+                && Matches(Pixel(frame, GridPoint(4.1)), activeColor, noteBg, trimmedStrength)
+                && Matches(Pixel(frame, GridPoint(5.65)), activeColor, noteBg, trimmedStrength)
+                && Matches(Pixel(frame, VelocityPoint(5.5)), activeColor, velocityBg, trimmedStrength),
+                $"{theme}: trimmed tails and retained notes outside the clip are dimmed with their velocity stems");
         }
         host.Close();
     }

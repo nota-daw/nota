@@ -52,9 +52,24 @@ public sealed partial class PianoRollView
         Invalidate();
     }
 
-    private void DrawReferenceNotes(DrawingContext ctx, double width, double? velocityLaneHeight = null)
+    // References inside the open clips paint behind editable notes. References outside
+    // paint after the trim wash, which dims retained notes but must not dim references.
+    private void DrawReferenceNotes(DrawingContext ctx, double width, double height, bool outside, bool velocityLane = false)
     {
         if (_referenceClips.Count == 0) return;
+        var region = new GeometryGroup();
+        double leftEdge = 0;
+        foreach (var (start, end) in CoveredSpans())
+        {
+            double x0 = Math.Clamp(BeatToX(start), 0, width);
+            double x1 = Math.Clamp(BeatToX(end), 0, width);
+            if (outside) AddRegion(leftEdge, x0);
+            else AddRegion(x0, x1);
+            leftEdge = x1;
+        }
+        if (outside) AddRegion(leftEdge, width);
+        if (region.Children.Count == 0) return;
+        using var coverage = ctx.PushGeometryClip(region);
         double left = Origin + ScrollBeats, right = left + width / _pixelsPerBeat;
         double top = _bodyScroll.Offset.Y, bottom = top + _bodyScroll.Viewport.Height;
         using var opacity = ctx.PushOpacity(GhostNoteOpacity);
@@ -71,7 +86,7 @@ public sealed partial class PianoRollView
                 double start = Math.Max(clip.StartBeat, noteStart), end = Math.Min(clipEnd, noteStart + note.LengthBeats);
                 if (end <= left || start >= right || start >= end) continue;
                 double x = BeatToX(start - Origin);
-                if (velocityLaneHeight is { } height)
+                if (velocityLane)
                 {
                     if (start >= left)
                         DrawVelocityMarker(ctx, brush, brush, x + 3, note.Velocity, height);
@@ -84,6 +99,11 @@ public sealed partial class PianoRollView
                 ctx.FillRectangle(brush, new Rect(x, y, Math.Max(2, xEnd - x - 1), FilledRowHeight),
                     (float)NotaRadius.FineValue);
             }
+        }
+
+        void AddRegion(double x0, double x1)
+        {
+            if (x1 > x0) region.Children.Add(new RectangleGeometry(new Rect(x0, 0, x1 - x0, height)));
         }
     }
 }
