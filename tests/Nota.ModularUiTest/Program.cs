@@ -629,7 +629,7 @@ if (args.Contains("--arrangement-clip-copy"))
 if (args.Contains("--controller-redraw"))
 {
     foreach (bool higher in new[] { true, false })
-    foreach (bool sameGesture in new[] { false, true })
+    foreach (string pass in new[] { "separate swipe", "full return", "partial return" })
     {
         float oldValue = higher ? 0.25f : 0.75f;
         float newValue = higher ? 0.75f : 0.25f;
@@ -657,13 +657,19 @@ if (args.Contains("--controller-redraw"))
         void Move(double beat, float value)
             => host.MouseMove(At(beat, value), Avalonia.Input.RawInputModifiers.LeftMouseButton);
 
-        if (sameGesture)
+        double redrawStart = pass == "partial return" ? 2.5 : 1;
+        if (pass != "separate swipe")
         {
             host.MouseDown(At(1, oldValue), Avalonia.Input.MouseButton.Left);
             Move(1.4, oldValue); Move(1.8, oldValue); Move(2.2, oldValue); Move(2.6, oldValue); Move(3, oldValue);
             Move(3, newValue);
-            Move(2.7, newValue); Move(2.3, newValue); Move(1.9, newValue); Move(1.5, newValue); Move(1, newValue);
-            host.MouseUp(At(1, newValue), Avalonia.Input.MouseButton.Left);
+            Move(2.7, newValue);
+            if (redrawStart == 1)
+            {
+                Move(2.3, newValue); Move(1.9, newValue); Move(1.5, newValue);
+            }
+            Move(redrawStart, newValue);
+            host.MouseUp(At(redrawStart, newValue), Avalonia.Input.MouseButton.Left);
         }
         else
         {
@@ -677,12 +683,15 @@ if (args.Contains("--controller-redraw"))
         }
         var curve = ReadCurve();
         float ValueAt(double beat) => ControllerStroke.ValueAt(curve, beat);
-        string scenario = $"{(higher ? "higher" : "lower")} redraw in {(sameGesture ? "one gesture" : "two gestures")}";
-        Check(Enumerable.Range(0, 101).All(i => Math.Abs(ValueAt(1.05 + 0.019 * i) - newValue) < 0.015f),
+        string scenario = $"{(higher ? "higher" : "lower")} redraw, {pass}";
+        Check(Enumerable.Range(0, 101).All(i => Math.Abs(ValueAt(redrawStart + 0.01 + (2.99 - redrawStart - 0.01) * i / 100) - newValue) < 0.015f),
             $"{scenario}: latest pass replaces the whole overlap");
         Check(Math.Abs(ValueAt(0.5) - oldValue) < 1e-5f && Math.Abs(ValueAt(3.5) - oldValue) < 1e-5f,
             $"{scenario}: points outside the stroke keep their values");
-        Check(commits == (sameGesture ? 1 : 2), $"{scenario}: one commit per gesture");
+        if (pass == "partial return")
+            Check(Math.Abs(ValueAt(2.25) - oldValue) < 1e-5f,
+                $"{scenario}: values before the turnaround endpoint stay intact");
+        Check(commits == (pass == "separate swipe" ? 2 : 1), $"{scenario}: one commit per gesture");
         Check(controllerEngine.Undo() && ReadCurve().SequenceEqual(beforeRedraw), $"{scenario}: undo restores the previous curve");
         host.Close();
     }

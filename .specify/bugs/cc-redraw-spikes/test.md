@@ -16,3 +16,7 @@ The original code failed the overlap checks for swipes that changed direction an
 | `Nota.SmokeTest --controller-stroke` | Passed |
 
 The checks used the managed source build with the installed Windows engine binaries. The full native Windows build and a manual desktop redraw were not run.
+
+## PR review follow-up
+
+The headless regression also checks upward and downward partial returns, including values immediately outside the swept interval and native undo. The controller stroke suite checks partial returns in both directions and a 32,769-point leftward swipe.

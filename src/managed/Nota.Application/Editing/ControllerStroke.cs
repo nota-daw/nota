@@ -101,41 +101,71 @@ public static class ControllerStroke
         return CollapseBeats(outp);
     }
 
-    /// <summary>Resolve a gesture in pointer order. Each new segment replaces the samples
-    /// it crosses, leaving a single value per beat even when the pointer doubles back.</summary>
-    public static List<(double Beat, float Value)> ResolveSamples(IReadOnlyList<(double Beat, float Value)> samples)
+    /// <summary>The stroke in beat order, with a cursor at the last pointer sample.</summary>
+    public sealed class Gesture
     {
-        var resolved = new List<(double Beat, float Value)>(samples.Count);
-        if (samples.Count == 0) return resolved;
-        resolved.Add(samples[0]);
-        int previous = 0;
-        for (int i = 1; i < samples.Count; i++)
+        private readonly LinkedList<(double Beat, float Value)> _samples = new();
+        private LinkedListNode<(double Beat, float Value)>? _cursor;
+
+        public bool IsEmpty => _cursor is null;
+        public (double Beat, float Value) Current => _cursor!.Value;
+        public List<(double Beat, float Value)> Samples() => new(_samples);
+
+        public void Clear()
         {
-            var sample = samples[i];
-            double from = resolved[previous].Beat;
-            if (sample.Beat == from)
-            {
-                resolved[previous] = sample;
-            }
-            else if (sample.Beat > from)
-            {
-                int start = previous + 1;
-                int end = start;
-                while (end < resolved.Count && resolved[end].Beat <= sample.Beat) end++;
-                resolved.RemoveRange(start, end - start);
-                resolved.Insert(start, sample);
-                previous = start;
-            }
-            else
-            {
-                int start = previous;
-                while (start > 0 && resolved[start - 1].Beat >= sample.Beat) start--;
-                resolved.RemoveRange(start, previous - start);
-                resolved.Insert(start, sample);
-                previous = start;
-            }
+            _samples.Clear();
+            _cursor = null;
         }
-        return resolved;
+
+        public void Add((double Beat, float Value) sample)
+        {
+            if (_cursor is not { } cursor)
+            {
+                _cursor = _samples.AddFirst(sample);
+                return;
+            }
+            if (sample.Beat == cursor.Value.Beat)
+            {
+                if (sample.Value == cursor.Value.Value) return;
+                PinOutside(cursor.Value, cursor.Previous, forward: false);
+                PinOutside(cursor.Value, cursor.Next, forward: true);
+                cursor.Value = sample;
+                return;
+            }
+
+            bool forward = sample.Beat > cursor.Value.Beat;
+            var crossed = cursor.Value;
+            var outside = Neighbor(cursor, forward);
+            while (outside is not null && (forward ? outside.Value.Beat <= sample.Beat : outside.Value.Beat >= sample.Beat))
+            {
+                var swept = outside;
+                crossed = swept.Value;
+                outside = Neighbor(swept, forward);
+                _samples.Remove(swept);
+            }
+
+            _cursor = forward ? _samples.AddAfter(cursor, sample) : _samples.AddBefore(cursor, sample);
+            PinOutside(crossed, outside, forward);
+        }
+
+        private static LinkedListNode<(double Beat, float Value)>? Neighbor(
+            LinkedListNode<(double Beat, float Value)> node, bool forward)
+            => forward ? node.Next : node.Previous;
+
+        // Pin the value of the old segment just beyond the new endpoint, so an untouched
+        // section does not ramp toward the new sample. Leave a closer knot in place.
+        private void PinOutside((double Beat, float Value) crossed,
+            LinkedListNode<(double Beat, float Value)>? outside, bool forward)
+        {
+            if (outside is null) return;
+            double beat = Current.Beat + (forward ? Junction : -Junction);
+            var next = outside.Value;
+            if (forward ? beat >= next.Beat : beat <= next.Beat) return;
+            double t = (beat - crossed.Beat) / (next.Beat - crossed.Beat);
+            var pin = (beat, (float)(crossed.Value + (next.Value - crossed.Value) * t));
+            if (forward) _samples.AddBefore(outside, pin);
+            else _samples.AddAfter(outside, pin);
+        }
     }
 
     // The tail of the segment (left → right) from `from` on: the same shape with the curve

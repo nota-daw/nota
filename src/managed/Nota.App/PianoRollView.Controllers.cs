@@ -166,7 +166,8 @@ public sealed partial class PianoRollView
         private Drag _drag;
         private List<AutomationPoint>? _work;             // the curve while a gesture reshapes it
         private List<AutomationPoint> _orig = new();      // ... and what it started from
-        private readonly List<(double Beat, float Value)> _stroke = new();
+        private readonly ControllerStroke.Gesture _stroke = new();
+        private (double Beat, float Value)? _straightEnd;
         private bool _straight, _free;
         private int _pt = -1, _hoverPt = -1;
         private Block _grab;
@@ -195,7 +196,7 @@ public sealed partial class PianoRollView
         // or block no longer matches that curve. A different clip drops the gesture entirely.
         internal void OnClipReloaded(bool sameClip)
         {
-            if (sameClip && _drag == Drag.Draw && _stroke.Count > 0)
+            if (sameClip && _drag == Drag.Draw && !_stroke.IsEmpty)
             {
                 _orig = _o.ControllerPoints(Ctl).ToList();
                 ApplyStroke(StrokeSamples());
@@ -356,7 +357,7 @@ public sealed partial class PianoRollView
         }
 
         private List<(double Beat, float Value)> StrokeSamples()
-            => _straight && _stroke.Count >= 2 ? new() { _stroke[0], _stroke[^1] } : ControllerStroke.ResolveSamples(_stroke);
+            => _straight && _straightEnd is { } end ? new() { _stroke.Current, end } : _stroke.Samples();
 
         // Ramer–Douglas–Peucker over the drawn stroke only: recorded data around it is left as is.
         private static List<(double Beat, float Value)> Thin(List<(double Beat, float Value)> p, float tol)
@@ -533,6 +534,7 @@ public sealed partial class PianoRollView
                     return;
                 }
                 _stroke.Clear();
+                _straightEnd = null;
                 if (hit >= 0) { _drag = Drag.Point; _pt = hit; _work = _orig.ToList(); }
                 else
                 {
@@ -565,9 +567,9 @@ public sealed partial class PianoRollView
                 case Drag.Draw:
                 {
                     var s = (Beat: local, Value: YToValue(p.Y));
-                    if (_straight) { if (_stroke.Count > 1) _stroke[1] = s; else _stroke.Add(s); }
-                    else if (Math.Abs(XOf(_stroke[^1].Beat) - XOf(local)) >= 1
-                        || (local == _stroke[^1].Beat && s.Value != _stroke[^1].Value))
+                    if (_straight) _straightEnd = s;
+                    else if (Math.Abs(XOf(_stroke.Current.Beat) - XOf(local)) >= 1
+                        || (local == _stroke.Current.Beat && s.Value != _stroke.Current.Value))
                         _stroke.Add(s);
                     ApplyStroke(StrokeSamples());
                     break;
