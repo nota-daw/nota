@@ -25,14 +25,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ### Changed
 - **Pattern works on every MIDI track** (#665). The **Pattern** tab now opens for any MIDI
   clip, not only on a Drum Rack. A Drum Rack still gives one row per pad; on other tracks
-  the rows start from the notes already in the clip (or a starter drum set) and you can add,
-  remove, rename and re-pitch them. Row names are saved with the project.
+  the rows are every semitone of the octaves the clip's notes span (C2–B2 for an empty clip)
+  and you can add, remove, rename and re-pitch them. Pick a **Scale** in the Pattern header
+  to fold away the rows outside it. Row names and the scale are saved with the project.
 - **Each Pattern row has its own step size**: 1/4 to 1/32, straight or triplet, picked from
   the chip on the row. Every row spans the whole clip. When you open a clip, each row picks
   the step size that fits its notes.
 - **Velocity is drawn inside each step** instead of in a lane under one row, so you see it
   for every row at once. ⇧-drag up or down on a step to set it, ⇧-drag across steps to
   brush one velocity, or ⌘ + wheel to nudge it.
+- **Clear one Pattern row**: the × on a row header (or **Clear row** in its menu) removes
+  that row's notes and leaves the others.
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
 
 ### Fixed

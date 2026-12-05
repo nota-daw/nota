@@ -14,6 +14,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Application.Midi;
 using Nota.Presentation.Pattern;
 
 namespace Nota.App.Pattern;
@@ -57,6 +58,7 @@ public sealed partial class PatternView
         };
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, [DockPanel.DockProperty] = Dock.Right };
+        if (!_isRack) right.Children.Add(ScaleControls());
         if (_rows.Count > 0)
         {
             right.Children.Add(Text(Loc.T("pattern.all_rows"), NotaType.Caption, NotaPalette.TextTertiary));
@@ -95,9 +97,12 @@ public sealed partial class PatternView
         if (_summary is null || _unmapped is null) return;
         int onRows = 0;
         foreach (var l in _lane) foreach (var c in l.Cells) onRows += c.Notes.Length;
-        _summary.Text = Loc.F("pattern.summary", Loc.Plural("pattern.rows", _rows.Count), Loc.Plural("pattern.notes", onRows),
-                              Loc.Plural("pattern.bars", TotalBars));
-        var (count, _) = PatternNoteEdits.Unmapped(_notes, RowPitches());
+        _summary.Text = _foldedRows > 0
+            ? Loc.F("pattern.summary_folded", Loc.Plural("pattern.rows", _rows.Count), Loc.Plural("pattern.folded_rows", _foldedRows),
+                    Loc.Plural("pattern.notes", onRows), Loc.Plural("pattern.bars", TotalBars))
+            : Loc.F("pattern.summary", Loc.Plural("pattern.rows", _rows.Count), Loc.Plural("pattern.notes", onRows),
+                    Loc.Plural("pattern.bars", TotalBars));
+        var (count, _) = PatternNoteEdits.Unmapped(_notes, AllRowPitches());
         _unmapped.Children.Clear();
         if (count == 0) return;
         _unmapped.Children.Add(Text(Loc.Plural("pattern.other_pitches", count), NotaType.Caption, NotaPalette.TextSecondary));
@@ -196,6 +201,50 @@ public sealed partial class PatternView
             row.Children.Add(cell);
         }
         return new Border { Background = NotaPalette.Well, CornerRadius = NotaRadius.Group, Padding = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Child = row };
+    }
+
+    // Scale: a chip that folds the rows to a key and mode, then the key and the mode when it is on.
+    // Off (the default) every row shows, chromatic.
+    private Control ScaleControls()
+    {
+        var scale = Scale;
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(Seg(new[] { Loc.T("clip_editor.scale") }, scale is null ? -1 : 0,
+                               (_, _) => SetScale(scale is null ? new PatternScale(_store.LastScale?.Root ?? 0, _store.LastScale?.Mode ?? 0) : null)));
+        if (scale is not null)
+        {
+            panel.Children.Add(Dropdown(MidiScales.KeyNames[scale.Root], a => Pick(a, MidiScales.KeyNames, scale.Root, i => SetScale(scale with { Root = i }))));
+            panel.Children.Add(Dropdown(MidiScales.Names[scale.Mode], a => Pick(a, MidiScales.Names, scale.Mode, i => SetScale(scale with { Mode = i }))));
+        }
+        ToolTip.SetTip(panel, Loc.T("pattern.scale_tip"));
+        return panel;
+    }
+
+    private static void Pick(Control anchor, string[] names, int current, Action<int> pick)
+    {
+        var flyout = new MenuFlyout();
+        var items = names.Select((n, i) => (Control)MenuKit.Item(n, i == current ? GlyphKind.Check : null, () => pick(i))).ToArray();
+        MenuKit.AddGroups(flyout.Items, items);
+        flyout.ShowAt(anchor);
+    }
+
+    // A field-like button with a caret that opens a menu.
+    private static Control Dropdown(string text, Action<Control> open)
+    {
+        var b = new Border
+        {
+            CornerRadius = NotaRadius.Cell, Padding = new Thickness(7, 0), Height = 18, Background = NotaPalette.Well,
+            Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 4,
+                Children = { Text(text, NotaType.Caption, NotaPalette.TextSecondary), new Glyph(GlyphKind.CaretDown, 8) { Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center } },
+            },
+        };
+        b.PointerEntered += (_, _) => b.Background = NotaPalette.SurfaceHover;
+        b.PointerExited += (_, _) => b.Background = NotaPalette.Well;
+        b.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return; e.Handled = true; open(b); };
+        return b;
     }
 
     private static Control Button(string text, Action<Control> onClick)

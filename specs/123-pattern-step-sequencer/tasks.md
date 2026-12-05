@@ -146,3 +146,7 @@ The MVP is Phases 1–3: the Pattern tab on any instrument with its own rows, st
 - [ ] T031 Get a green full smoke test: locally it is blocked by the factory preset test's memory use (nota-daw/nota#1194) and VST3 render-pool timing checks; confirm on CI per T025 (partial)
 - [x] T032 Update the user docs in `../nota-docs` (EN + RU) for the Pattern tab on every MIDI track, per-row resolution and in-step velocity, via the nota-docs skill per T027 (missing)
 - [x] T033 Replace the comments that still describe Pattern as Drum Rack-only in `src/managed/Nota.App/MainWindow.axaml.cs` (lines 68, 406) and `src/managed/Nota.App/MainWindow.Detail.cs` (lines 290, 358, 1768) per FR-001 (partial)
+- [x] T034 Seed non-rack rows as every semitone of the octaves the clip's notes span, C2–B2 when empty (no GM drum names) in `src/managed/Nota.Presentation/Pattern/PatternRow.cs` per FR-002
+- [x] T035 Add a per-track Pattern scale (key + mode, off by default) that folds rows outside it, saved in the pattern-rows sidecar and the project fingerprint, in `src/managed/Nota.Presentation/Pattern/PatternRowStore.cs`, `src/managed/Nota.App/Pattern/PatternView.cs` and `PatternView.Header.cs` per FR-022
+- [x] T036 Add a per-row clear button (hover ×) and a **Clear row** menu item in `src/managed/Nota.App/Pattern/PatternRowHeader.cs` per FR-023
+- [x] T037 Cover the new seed, scale fold, scale sidecar round-trip, fingerprint and Add-row-in-scale in `tests/Nota.SmokeTest/PatternGridTests.cs`

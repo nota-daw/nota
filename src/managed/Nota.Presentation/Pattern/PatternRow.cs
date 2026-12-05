@@ -6,7 +6,6 @@
 // from the pitches already in the clip, or from the General MIDI drum notes on an empty clip.
 
 using Nota.Application;
-using Nota.Application.Localization;
 
 namespace Nota.Presentation.Pattern;
 
@@ -24,15 +23,8 @@ public static class PatternRows
 {
     public const int MaxNameLength = 48;
 
-    /// <summary>General MIDI drum notes for an empty clip: kick 36 … ride 51 (C2 … D#3 in Nota's naming).
-    /// Names are looked up when the rows are made, so they follow the interface language.</summary>
-    public static readonly IReadOnlyList<(int Pitch, Func<string> Name)> GmStarter = new (int, Func<string>)[]
-    {
-        (36, () => Loc.T("pattern.gm.kick")), (38, () => Loc.T("pattern.gm.snare")),
-        (39, () => Loc.T("pattern.gm.clap")), (42, () => Loc.T("pattern.gm.closed_hat")),
-        (45, () => Loc.T("pattern.gm.low_tom")), (46, () => Loc.T("pattern.gm.open_hat")),
-        (49, () => Loc.T("pattern.gm.crash")), (51, () => Loc.T("pattern.gm.ride")),
-    };
+    /// <summary>An empty clip on a non-rack track starts on one chromatic octave, C2–B2 (36–47).</summary>
+    public const int DefaultLow = 36, DefaultHigh = 47;
 
     private static readonly string[] Names = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
@@ -63,14 +55,19 @@ public static class PatternRows
         return rows;
     }
 
-    /// <summary>The first row set of a non-rack track: one row per pitch in the clip (low on
-    /// top), or the GM starter set when the clip is empty.</summary>
+    /// <summary>The first row set of a non-rack track, low on top: every semitone of the octaves
+    /// the clip's notes span, or C2–B2 when the clip is empty. No names: rows read as notes.</summary>
     public static List<StoredRow> Seed(IReadOnlyList<NotaNote> notes)
     {
         var pitches = new SortedSet<int>();
         foreach (var n in notes) if (n.Pitch is >= 0 and <= 127) pitches.Add(n.Pitch);
-        if (pitches.Count > 0) return pitches.Select(p => new StoredRow(p, null)).ToList();
-        return GmStarter.Select(g => new StoredRow(g.Pitch, g.Name())).ToList();
+        // Whole chromatic octaves around the clip's notes (an empty clip: C2–B2), so the grid
+        // reads like a keyboard; a scale then folds it to the notes it holds.
+        int lo = DefaultLow, hi = DefaultHigh;
+        if (pitches.Count > 0) { lo = pitches.Min / 12 * 12; hi = Math.Min(127, pitches.Max / 12 * 12 + 11); }
+        var rows = new List<StoredRow>(hi - lo + 1);
+        for (int p = lo; p <= hi; p++) rows.Add(new StoredRow(p, null));
+        return rows;
     }
 
     /// <summary>Rows of a non-rack track, all in the track's colour.</summary>

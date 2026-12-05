@@ -50,6 +50,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     // clip opens (or on request); rebuilding for a rename or a new row height keeps the choice.
     private readonly Dictionary<int, StepResolution> _chosen = new();
     private bool _isRack;
+    private int _foldedRows;   // rows of this track the scale hides
     private List<DrumPad> _pads = new();
     private double _len = 4;
     private int _builtBpb;
@@ -149,7 +150,10 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
         {
             _pads = new List<DrumPad>();
             if (state.Rows is null) { state.Rows = PatternRows.Seed(_notes); state.RowsSeeded = true; }
-            _rows = PatternRows.FromStored(state.Rows, _trackColor);
+            // A scale folds the rows to its notes; the others stay stored (and keep their notes).
+            var scale = state.Scale;
+            _rows = PatternRows.FromStored(state.Rows, _trackColor).Where(r => scale is null || scale.Contains(r.Pitch)).ToList();
+            _foldedRows = state.Rows.Count - _rows.Count;
         }
     }
 
@@ -304,7 +308,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     private void AddUnmappedRows()
     {
         if (_isRack) return;
-        foreach (int p in PatternNoteEdits.Unmapped(_notes, RowPitches()).Pitches) _store.AddRow(TrackId, p);
+        foreach (int p in PatternNoteEdits.Unmapped(_notes, AllRowPitches()).Pitches) _store.AddRow(TrackId, p);
         Rebuild();
     }
 
@@ -314,6 +318,26 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     }
 
     private int[] RowPitches() => _rows.Select(r => r.Pitch).ToArray();
+
+    // Every pitch that has a row, folded or not: notes on a folded row are not "other pitches".
+    private int[] AllRowPitches()
+        => _isRack ? RowPitches() : (_store.For(TrackId).Rows ?? new List<StoredRow>()).Select(r => r.Pitch).ToArray();
+
+    internal PatternScale? Scale => _isRack ? null : _store.For(TrackId).Scale;
+
+    internal void SetScale(PatternScale? scale)
+    {
+        if (_isRack) return;
+        _store.SetScale(TrackId, scale);
+        Rebuild();
+    }
+
+    /// <summary>Clear one row: every note on its pitch, on the grid or between steps. One undo step.</summary>
+    internal void ClearRow(int row)
+    {
+        if (row < 0 || row >= _rows.Count) return;
+        if (PatternNoteEdits.Clear(_notes, new[] { _rows[row].Pitch }) > 0) Commit();
+    }
 
     // Audition one row on this track only, as the pad grid does (#307).
     private int _heldNote = -1;

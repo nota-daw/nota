@@ -171,12 +171,21 @@ internal static class PatternGridTests
 
     private static IEnumerable<(bool, string)> Rows()
     {
-        var seeded = PatternRows.Seed(Clip());
-        yield return (seeded.Select(r => r.Pitch).SequenceEqual(new[] { 36, 38, 42, 60 }) && seeded.All(r => r.Name is null),
-                      "pattern: a non-rack track's first rows are the clip's pitches, low on top");
-        var gm = PatternRows.Seed(new List<NotaNote>());
-        yield return (gm.Select(r => r.Pitch).SequenceEqual(new[] { 36, 38, 39, 42, 45, 46, 49, 51 }) && gm.All(r => r.Name is { Length: > 0 }),
-                      "pattern: an empty clip starts from the eight GM drum rows");
+        var seeded = PatternRows.Seed(Clip());   // notes on 36, 38, 42 and 60
+        yield return (seeded.Select(r => r.Pitch).SequenceEqual(Enumerable.Range(36, 36)) && seeded.All(r => r.Name is null),
+                      "pattern: a non-rack track's first rows are every semitone of the octaves its notes span , low on top");
+        var empty = PatternRows.Seed(new List<NotaNote>());
+        yield return (empty.Select(r => r.Pitch).SequenceEqual(Enumerable.Range(36, 12)) && empty.All(r => r.Name is null),
+                      "pattern: an empty clip starts on C2–B2, rows named by their notes");
+
+        var cMajor = new PatternScale(0, 0);
+        yield return (Enumerable.Range(36, 12).Count(cMajor.Contains) == 7 && cMajor.Contains(36) && !cMajor.Contains(37)
+                      && new PatternScale(9, 1).Contains(45) && !new PatternScale(9, 1).Contains(46),
+                      "pattern: a scale keeps its seven notes of an octave (C major, A minor)");
+        var scaled = new PatternRowStore();
+        scaled.For(3).Rows = new List<StoredRow> { new(36, null), new(37, null) };
+        scaled.SetScale(3, cMajor);
+        yield return (scaled.NextFreePitch(3) == 38, "pattern: with a scale on, Add row picks the next note of the scale");
         yield return (PatternRows.NoteName(36) == "C2" && PatternRows.NoteName(60) == "C4" && PatternRows.NoteName(42) == "F#2",
                       "pattern: note names follow the piano roll (C4 = 60)");
 
@@ -204,6 +213,9 @@ internal static class PatternGridTests
         yield return (renamed != empty && !seeded.RowsSeeded, "pattern: renaming a row marks the project changed");
         fp.SetResolution(5, 38, StepResolution.Eighth);
         yield return (fp.Fingerprint() != renamed, "pattern: a row's step size marks the project changed");
+        string sized = fp.Fingerprint();
+        fp.SetScale(5, new PatternScale(0, 0));
+        yield return (fp.Fingerprint() != sized, "pattern: setting a scale marks the project changed");
         fp.Rename(7, 40, "Clap", padRow: true);
         yield return (fp.Fingerprint().Contains("n40=Clap"), "pattern: a Drum Rack row's name marks the project changed");
 
@@ -244,6 +256,7 @@ internal static class PatternGridTests
             a.For(12).Rows = new List<StoredRow> { new(36, "Kick"), new(42, null) };
             a.SetResolution(12, 42, StepResolution.EighthT);
             a.Rename(13, 38, "Backbeat", padRow: true);
+            a.SetScale(12, new PatternScale(9, 1));   // A natural minor
             a.For(99).Rows = new List<StoredRow> { new(1, null) };   // a track that is gone
             a.Save(dir, IndexOf);
 
@@ -251,8 +264,8 @@ internal static class PatternGridTests
             b.Load(dir, IdAt);
             yield return (b.For(12).Rows!.SequenceEqual(new[] { new StoredRow(36, "Kick"), new StoredRow(42, null) })
                           && b.Remembered(12, 42) == StepResolution.EighthT && b.For(13).Names[38] == "Backbeat"
-                          && b.LastPicked == StepResolution.EighthT && !b.Has(99),
-                          "pattern sidecar: rows, names and resolutions survive save and reopen");
+                          && b.LastPicked == StepResolution.EighthT && !b.Has(99) && b.For(12).Scale == new PatternScale(9, 1),
+                          "pattern sidecar: rows, names, resolutions and the scale survive save and reopen");
 
             var c = new PatternRowStore();
             c.Load(dir, i => i == 1 ? 21 : -1);   // a project with fewer tracks

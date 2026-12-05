@@ -7,6 +7,7 @@
 // other sidecars are (track ids only last a session). A failure here never fails a save.
 
 using System.Text.Json;
+using Nota.Application.Midi;
 using System.Text.Json.Serialization;
 
 namespace Nota.Presentation.Pattern;
@@ -22,6 +23,15 @@ public sealed class TrackPatternState
     public Dictionary<int, string> Names { get; } = new();
     /// <summary>The remembered resolution of each row, by pitch.</summary>
     public Dictionary<int, StepResolution> Resolutions { get; } = new();
+    /// <summary>The scale the grid folds a non-rack track's rows to (null = off, every row shows).</summary>
+    public PatternScale? Scale { get; set; }
+}
+
+/// <summary>A key and one of <c>MidiScales</c>' modes; rows off it are folded away, not deleted.</summary>
+public sealed record PatternScale(int Root, int Mode)
+{
+    public ushort Mask => MidiScales.MaskAt(Mode);
+    public bool Contains(int pitch) => MidiScales.Contains(Mask, Root, pitch);
 }
 
 public sealed class PatternRowStore
@@ -57,13 +67,15 @@ public sealed class PatternRowStore
     /// <summary>The next free pitch above the last row (wrapping down from 127), or -1 when all are taken.</summary>
     public int NextFreePitch(int trackId)
     {
-        var rows = For(trackId).Rows ?? new List<StoredRow>();
+        var s = For(trackId);
+        var rows = s.Rows ?? new List<StoredRow>();
         var used = rows.Select(r => r.Pitch).ToHashSet();
         int start = rows.Count > 0 ? rows[^1].Pitch + 1 : 36;
         for (int k = 0; k < 128; k++)
         {
             int p = (start + k) % 128;
-            if (!used.Contains(p)) return p;
+            // With a scale set, a new row lands on its next note: one off it would fold away.
+            if (!used.Contains(p) && (s.Scale is null || s.Scale.Contains(p))) return p;
         }
         return -1;
     }
@@ -120,13 +132,23 @@ public sealed class PatternRowStore
         foreach (var (id, s) in _tracks.OrderBy(kv => kv.Key))
         {
             bool rows = s.Rows is { } r && !s.RowsSeeded;
-            if (!rows && s.Names.Count == 0 && s.Resolutions.Count == 0) continue;
+            if (!rows && s.Names.Count == 0 && s.Resolutions.Count == 0 && s.Scale is null) continue;
             sb.Append('#').Append(id);
+            if (s.Scale is { } sc) sb.Append("|s").Append(sc.Root).Append(':').Append(sc.Mode);
             if (rows) foreach (var row in s.Rows!) sb.Append('|').Append(row.Pitch).Append('=').Append(row.Name);
             foreach (var (p, n) in s.Names.OrderBy(kv => kv.Key)) sb.Append("|n").Append(p).Append('=').Append(n);
             foreach (var (p, res) in s.Resolutions.OrderBy(kv => kv.Key)) sb.Append("|r").Append(p).Append('=').Append(res.Id);
         }
         return sb.ToString();
+    }
+
+    /// <summary>The scale last set on any track: turning Scale on elsewhere starts from it.</summary>
+    public PatternScale? LastScale { get; private set; }
+
+    public void SetScale(int trackId, PatternScale? scale)
+    {
+        For(trackId).Scale = scale;
+        if (scale is not null) LastScale = scale;
     }
 
     public StepResolution? Remembered(int trackId, int pitch)
@@ -147,6 +169,13 @@ public sealed class PatternRowStore
         [JsonPropertyName("rows")] public List<RowDto>? Rows { get; set; }
         [JsonPropertyName("names")] public Dictionary<string, string>? Names { get; set; }
         [JsonPropertyName("resolutions")] public Dictionary<string, string>? Resolutions { get; set; }
+        [JsonPropertyName("scale")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ScaleDto? Scale { get; set; }
+    }
+
+    private sealed class ScaleDto
+    {
+        [JsonPropertyName("root")] public int Root { get; set; }
+        [JsonPropertyName("mode")] public int Mode { get; set; }
     }
 
     private sealed class RowDto
@@ -167,13 +196,14 @@ public sealed class PatternRowStore
             {
                 int index = indexOf(id);
                 if (index < 0) continue;
-                if (s.Rows is null && s.Names.Count == 0 && s.Resolutions.Count == 0) continue;
+                if (s.Rows is null && s.Names.Count == 0 && s.Resolutions.Count == 0 && s.Scale is null) continue;
                 dto.Tracks.Add(new TrackDto
                 {
                     Index = index,
                     Rows = s.Rows?.Select(r => new RowDto { Pitch = r.Pitch, Name = r.Name }).ToList(),
                     Names = s.Names.Count > 0 ? s.Names.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value) : null,
                     Resolutions = s.Resolutions.Count > 0 ? s.Resolutions.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value.Id) : null,
+                    Scale = s.Scale is { } sc ? new ScaleDto { Root = sc.Root, Mode = sc.Mode } : null,
                 });
             }
             if (dto.Tracks.Count == 0 && dto.LastPicked is null)
@@ -212,6 +242,8 @@ public sealed class PatternRowStore
                 if (t.Names is { } names)
                     foreach (var (k, v) in names)
                         if (int.TryParse(k, out int p) && PatternRows.CleanName(v) is { } n) s.Names[p] = n;
+                if (t.Scale is { } sc && sc.Root is >= 0 and < 12 && sc.Mode >= 0 && sc.Mode < MidiScales.Masks.Length)
+                    s.Scale = new PatternScale(sc.Root, sc.Mode);
                 if (t.Resolutions is { } res)
                     foreach (var (k, v) in res)
                         if (int.TryParse(k, out int p) && StepResolution.Parse(v) is { } r) s.Resolutions[p] = r;

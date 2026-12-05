@@ -81,13 +81,30 @@ internal sealed class PatternRowHeader : Border
             OpenResolutionMenu();
         };
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = 7 };
-        Grid.SetColumn(_nameSlot, 1); Grid.SetColumn(pitch, 2); Grid.SetColumn(_steps, 3); Grid.SetColumn(_chip, 4);
-        grid.Children.Add(swatch); grid.Children.Add(_nameSlot); grid.Children.Add(pitch); grid.Children.Add(_steps); grid.Children.Add(_chip);
+        // Clear this row's notes: always laid out, its ink shows only while the row is hovered.
+        var clearGlyph = new Glyph(GlyphKind.Cross, 10) { Foreground = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var clear = new Border
+        {
+            Width = 16, Height = Math.Min(16, height - 2), CornerRadius = NotaRadius.Switch, Background = Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Center, Child = clearGlyph,
+        };
+        ToolTip.SetTip(clear, Loc.T("pattern.clear_row_tip"));
+        clear.PointerEntered += (_, _) => { clear.Background = NotaPalette.Well; clearGlyph.Foreground = NotaPalette.TextPrimary; };
+        clear.PointerExited += (_, _) => { clear.Background = Brushes.Transparent; clearGlyph.Foreground = NotaPalette.TextTertiary; };
+        clear.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(clear).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            _view.ClearRow(_index);
+        };
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto,Auto"), ColumnSpacing = 7 };
+        Grid.SetColumn(_nameSlot, 1); Grid.SetColumn(clear, 2); Grid.SetColumn(pitch, 3); Grid.SetColumn(_steps, 4); Grid.SetColumn(_chip, 5);
+        grid.Children.Add(swatch); grid.Children.Add(_nameSlot); grid.Children.Add(clear); grid.Children.Add(pitch); grid.Children.Add(_steps); grid.Children.Add(_chip);
         Child = grid;
 
-        PointerEntered += (_, _) => Background = NotaPalette.SurfaceHover;
-        PointerExited += (_, _) => Background = Brushes.Transparent;
+        PointerEntered += (_, _) => { Background = NotaPalette.SurfaceHover; clearGlyph.Foreground = NotaPalette.TextTertiary; };
+        PointerExited += (_, _) => { Background = Brushes.Transparent; clearGlyph.Foreground = Brushes.Transparent; };
         PointerPressed += OnPressed;
         PointerReleased += (_, e) => { _view.ReleaseHeld(); e.Pointer.Capture(null); };
         PointerCaptureLost += (_, _) => _view.ReleaseHeld();
@@ -120,9 +137,10 @@ internal sealed class PatternRowHeader : Border
         var flyout = new MenuFlyout();
         var rename = MenuKit.Item(Loc.T("pattern.rename"), GlyphKind.Edit, BeginRename);
         var detect = MenuKit.Item(Loc.T("pattern.detect_resolution"), null, () => _view.DetectRow(_index));
+        var clear = MenuKit.Item(Loc.T("pattern.clear_row"), GlyphKind.Cross, () => _view.ClearRow(_index));
         if (_row.FromPad)
         {
-            MenuKit.AddGroups(flyout.Items, new Control[] { rename, detect });
+            MenuKit.AddGroups(flyout.Items, new Control[] { rename, detect }, new Control[] { clear });
         }
         else
         {
@@ -137,7 +155,7 @@ internal sealed class PatternRowHeader : Border
             Step(Loc.T("pattern.octave_up"), 12);
             Step(Loc.T("pattern.octave_down"), -12);
             var remove = MenuKit.Danger(Loc.T("pattern.remove_row"), GlyphKind.Trash, () => _view.RemoveRow(_index));
-            MenuKit.AddGroups(flyout.Items, new Control[] { rename, pitch, detect }, new Control[] { remove });
+            MenuKit.AddGroups(flyout.Items, new Control[] { rename, pitch, detect }, new Control[] { clear, remove });
         }
         flyout.ShowAt(this, showAtPointer: true);
     }

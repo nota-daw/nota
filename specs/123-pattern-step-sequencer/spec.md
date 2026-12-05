@@ -48,7 +48,7 @@ I use a third-party drum plugin, or any other instrument. I select a MIDI clip o
 
 1. **Given** a MIDI clip on a track whose instrument is not a Drum Rack, **When** the user selects the clip, **Then** the Pattern tab is visible and enabled next to Clip.
 2. **Given** a clip that already has notes on pitches C2, D2 and F#2, **When** the user opens Pattern on a non-Drum-Rack track for the first time, **Then** there is one row per pitch present, ordered low to high from the top, each named by its note name (C2, D2, F#2).
-3. **Given** an empty clip on a non-Drum-Rack track with no saved rows, **When** the user opens Pattern, **Then** a starter set of rows appears on the General MIDI drum notes (Kick C2, Snare D2, Closed hat F#2, Open hat A#2, Clap D#2, Low tom A2, Crash C#3, Ride D#3). The user can edit or remove any of them.
+3. **Given** an empty clip on a non-Drum-Rack track with no saved rows, **When** the user opens Pattern, **Then** one chromatic octave of rows appears, C2–B2, named by their notes. The user can edit or remove any of them.
 4. **Given** a row, **When** the user renames it, **Then** the new name shows in the row header and is saved with the project. Renaming a row on a Drum Rack track does not rename the pad.
 5. **Given** a row, **When** the user changes its pitch to one that no other row uses, **Then** the notes in that row move to the new pitch as one undo step. The pitch of another row is refused with a short status message.
 6. **Given** a row with notes, **When** the user removes it, **Then** the row and its notes are deleted as one undo step. A row without notes is removed silently.
@@ -134,7 +134,7 @@ I press on an empty step and drag along the row (or across rows) to turn on ever
 **Availability and rows**
 
 - **FR-001**: The Pattern tab MUST be available for any MIDI clip (arrangement or Session slot) on any track that can hold MIDI clips, whatever its instrument. Today it is limited to Drum Rack tracks. On tracks without a MIDI clip selected it MUST behave as the Clip tab does (disabled with the existing status hint).
-- **FR-002**: On a Drum Rack track the rows MUST be its loaded pads, in today's order and colours. On any other track the rows MUST be the track's saved row set, or, the first time, one row per pitch present in the clip, or the General MIDI starter set when the clip is empty.
+- **FR-002**: On a Drum Rack track the rows MUST be its loaded pads, in today's order and colours. On any other track the rows MUST be the track's saved row set, or, the first time, one row for every semitone of the octaves the clip's notes span, or C2–B2 when the clip is empty. Rows are named by their notes until the user renames them.
 - **FR-003**: Users MUST be able to add a row, remove a row, rename a row and change a row's pitch from the row header (context menu plus double-click to rename). On a Drum Rack track adding, removing and re-pitching rows is not offered (pads define the rows), but renaming is.
 - **FR-004**: Re-pitching a row MUST move all the row's notes to the new pitch as one undo step. Removing a row that has notes MUST delete them as one undo step.
 - **FR-005**: The row set, row names and row pitches of a non-Drum-Rack track MUST be shared by all clips of that track and saved with the project. Custom names on Drum Rack rows are saved the same way, keyed by pitch.
@@ -165,6 +165,8 @@ I press on an empty step and drag along the row (or across rows) to turn on ever
 **Layout and design**
 
 - **FR-020**: The layout MUST follow the issue's reference and `DESIGN.md`. Each row header holds the row name (with the pad colour swatch on a Drum Rack), the pitch, a step-count readout and a resolution chip. Steps are tall cells, with a lit step filled in the row's colour and the velocity as fill height. The playhead is one vertical line. Grouping by beat and bar stays readable at every resolution. All four themes (Studio Dark, Studio Light, Ember Graphite, Ember Paper) MUST be covered, and every new string MUST go through the localisation table (`en.json`, keys only, no literals in the view).
+- **FR-022**: On a non-Drum-Rack track the header MUST offer a **Scale** (off by default, which shows every row): a key (C–B) and a mode from the piano roll's scale list. With a scale on, rows whose pitch is outside it MUST be hidden (folded), not removed, and their notes kept; the summary says how many rows are folded. The scale is per track and saved with the project. **Add row** picks the next pitch in the scale.
+- **FR-023**: Every row header MUST have a clear control (a × shown on hover, and **Clear row** in its menu) that removes that row's notes in the clip as one undo step, leaving other rows untouched.
 - **FR-021**: The row height MUST default to a size that fits a typical 8-row drum kit in the default docked panel height without scrolling, and the user MUST be able to change it with a compact/normal/tall control in the header. The choice is saved as a preference.
 
 ### Key Entities
@@ -191,7 +193,7 @@ I press on an empty step and drag along the row (or across rows) to turn on ever
 
 - The rule "the grid is the clip" stays. The grid keeps no notes of its own, and only row metadata (names, pitches, resolutions, row height) is new saved state. It lives in the managed app's project sidecar (the same mechanism as the track-view and MIDI-learn sidecars), so the engine and the C ABI do not change.
 - Row names and resolutions are view settings. They are saved with the project but are not part of the undo history. Note edits are undone as today.
-- The General MIDI drum map is the starter set for empty clips because most third-party drum plugins follow it.
+- An empty clip on a non-Drum-Rack track starts on C2–B2, plain note rows: a melodic instrument is the common case, and drum names on a synth track were confusing (user review on the PR).
 - Detection tolerance (±1/64 beat) absorbs small humanisation. A more swung groove shows as off-grid, which is honest and never destructive.
 - Steps that are "rests" in Avril's sense (a row shorter than the clip, polymeter) are out of scope. Every row fills the clip, as the issue asks (confirmed in Clarifications). A per-row length could follow later as its own issue.
 - Per-row swing, per-step probability, note length per step and other step parameters are out of scope.

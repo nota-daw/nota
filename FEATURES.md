@@ -605,12 +605,14 @@ own window — see
   they scroll. Sections keep their order and are never split between columns.
 - **Pattern (step sequencer)**: every MIDI clip has a **Pattern** tab in the detail panel,
   between Devices and Clip. It shows a step grid with one row per note. On a Drum Rack the
-  rows are its loaded pads. On any other instrument track the rows start from the clip's
-  notes (or a starter drum set), and you can add, remove, rename and re-pitch them; names
-  and step sizes are saved with the project. Each row has its own step size, 1/4 to 1/32,
+  rows are its loaded pads. On any other instrument track the rows are every semitone of
+  the octaves the clip's notes span (C2–B2 for an empty clip), and you can add, remove,
+  rename and re-pitch them. A **Scale** (key and mode) in the header folds away the rows
+  outside it. Names, step sizes and the scale are saved with the project. Each row has its own step size, 1/4 to 1/32,
   straight or triplet, and spans the whole clip. When a clip opens, each row picks the step
   size that fits its notes. Notes off the grid show as marks.
-  - Click a step to place a hit, drag to paint, ⇧-click to accent.
+  - Click a step to place a hit, drag to paint, ⇧-click to accent. The × on a row
+    header clears that row.
   - Velocity is the fill height of each step. ⇧-drag up or down sets it, ⇧-drag across
     brushes it, ⌘ + wheel nudges it.
   - Rows can be compact, normal or tall. Long clips page by bars. The playing step lights
