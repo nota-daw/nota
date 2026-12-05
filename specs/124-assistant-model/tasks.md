@@ -154,7 +154,7 @@ more) per phase. Phase 5 (tool safety) is split into one commit per tool group.
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T063 [P] `CHANGELOG.md` `[Unreleased]` Added entries: model servers + picker, grounded answers, saved chats, acting through tools with confirmations and one Undo, Ask/Act, bundled model; Changed: Clear → New chat when a model is on
+- [X] T063 [P] `CHANGELOG.md` `[Unreleased]` Added entries: model servers + picker, grounded answers, saved chats, acting through tools with confirmations and one Undo, Ask/Act, bundled model; Changed: Clear → New chat when a model is on
 - [ ] T064 [P] Run the `nota-features` skill (FEATURES.md) and the `nota-docs` skill: a new manual page "Assistant with a model" (EN + RU) covering Ollama / LM Studio setup, the picker, Ask/Act, confirmations, chats, privacy of remote servers, the bundled model; screenshots from T018/T054
 - [ ] T065 [P] Send the new strings to nota-translations for RU (and check `DesignTokenCheck.Localization`)
 - [ ] T066 Audio check (SC-006): play the busiest bundled demo while running quickstart § Manual 3–5; engine xrun counter unchanged vs panel closed; record in the PR

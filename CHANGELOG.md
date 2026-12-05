@@ -23,6 +23,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Assistant with a language model** (#607). **Settings → Assistant model** connects the Assistant to an Ollama or OpenAI-compatible server (LM Studio, llama-server and others) by address and optional API key, kept in the system password store, and lists the server's models to pick from. Answers to questions come from the manual, with numbered citations and **Show me**; Nota falls back to manual search when the server is unreachable.
+- The Assistant keeps chats as sessions: start a new one, reopen or delete earlier ones from the panel's menu.
+- In **Act** mode the Assistant changes the project through Nota's own tools — adds and renames tracks, sets tempo, mixes, adds devices and more. Each tool call shows as a step you can expand; deleting anything waits for **Allow**, **Allow for this request** or **Deny**; one **Undo** takes a whole request back, and Undo during a request stops it. **Ask** mode only reads the project and explains how to do things; the chat stays in Ask while recording.
 - Both docked and detached Piano Rolls show read-only ghost notes from selected Arrangement MIDI clips (#1192).
 - An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
 

@@ -1826,6 +1826,15 @@ audio effects after it keep running and keep their settings; saved with the proj
   how-to walks its steps — opens the view or panel and outlines each control (Back / Next / Done).
   Optional **Manual search** model (multilingual-e5-small, Settings → Downloads → AI Models) adds
   search by meaning. Width and open state are remembered.
+- **Assistant model** (#607, specs/124) — **Settings → Assistant model** connects the Assistant to
+  an Ollama or OpenAI-compatible server (LM Studio, llama-server, …) by address and optional API key
+  (system password store); the server's models are listed with size, quantization and context, filterable,
+  and tool support is detected. Answers are grounded in the manual with [n] citations and Show me,
+  streamed, stoppable, with manual search as the fallback. Chats are saved as sessions. In **Act** mode
+  the model works in the project through Nota's MCP tools in-process (a per-request subset picked by
+  search, more via find_tools), calls checked against each tool's schema, collapsible tool steps,
+  confirmation before destructive calls, one Undo step per request (Undo stops a running request),
+  25-call and 3-failure limits; **Ask** mode reads only, and recording forces Ask.
 - **Custom keyboard shortcuts** in Preferences → Shortcuts (specs/096): every key is
   rebindable — menu commands, view keys (piano roll, arrangement, Session, devices, Files
   browser, Modular) and the computer-keyboard note map — with a second key per action,
