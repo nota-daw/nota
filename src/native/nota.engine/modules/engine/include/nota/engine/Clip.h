@@ -45,6 +45,7 @@ class NOTA_ENGINE_CORE_API Engine::Clip {
     bool move(double newStartBeat);
     bool moveToTrack(int32_t destTrackId, double newStartBeat);
     bool trim(double newStartBeat, double newLengthBeats);
+    bool stretchMidi(double newStartBeat, double newLengthBeats);
     bool resizeAudio(double newStartBeat, double newLengthBeats);
     bool setSourceRegion(double offsetFrames, int64_t lengthFrames);
     bool setWarpTrim(double playStart, double playEnd);

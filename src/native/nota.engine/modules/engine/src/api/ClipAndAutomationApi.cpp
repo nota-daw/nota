@@ -115,6 +115,10 @@ bool Engine::Clip::trim(double newStartBeat, double newLengthBeats) {
     auto p = impl_.lock();
     return p ? p->runtime.clips().trimClip(trackId_, index_, newStartBeat, newLengthBeats) : false;
 }
+bool Engine::Clip::stretchMidi(double newStartBeat, double newLengthBeats) {
+    auto p = impl_.lock();
+    return p ? p->runtime.clips().stretchMidiClip(trackId_, index_, newStartBeat, newLengthBeats) : false;
+}
 bool Engine::Clip::resizeAudio(double newStartBeat, double newLengthBeats) {
     auto p = impl_.lock();
     return p ? p->runtime.clips().resizeAudioClip(trackId_, index_, newStartBeat, newLengthBeats) : false;

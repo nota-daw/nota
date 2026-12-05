@@ -109,6 +109,132 @@ if (args.Contains("--arrangement-track-zoom"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--arrangement-midi-stretch"))
+{
+    using var stretchEngine = new NotaEngine();
+    int track = stretchEngine.AddInstrumentTrack();
+    int clip = stretchEngine.AddMidiClip(track, 2, 4);
+    var original = new NotaNote(64, 1, 2, 0.75f);
+    stretchEngine.SetClipNotes(track, clip, [original]);
+
+    var grid = new GridSetting { Adaptive = false, FixedIndex = 3 };
+    EditorGrids.Shared.Set(EditorKind.Arrangement, grid);
+    var arrangement = new ArrangementView { Engine = stretchEngine };
+    string status = "";
+    arrangement.StatusMessage += message => status = message;
+    var host = new Window { Width = 1300, Height = 650, Content = arrangement };
+    host.Show();
+    Pump();
+    var lanes = Prop<Control>(arrangement, "_lanes");
+    double y = (double)Invoke(arrangement, "RowTop", 1)! / 2;
+    Point At(double beat) => lanes.TranslatePoint(new Point((double)Invoke(arrangement, "BeatToX", beat)!, y), host)!.Value;
+    const Avalonia.Input.RawInputModifiers Alt = Avalonia.Input.RawInputModifiers.Alt;
+    void MoveEdge(double from, double to, Avalonia.Input.RawInputModifiers modifiers)
+    {
+        host.MouseDown(At(from), Avalonia.Input.MouseButton.Left, modifiers);
+        host.MouseMove(At(to), modifiers | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        Pump();
+    }
+    void Release(double at, Avalonia.Input.RawInputModifiers modifiers)
+    {
+        host.MouseUp(At(at), Avalonia.Input.MouseButton.Left, modifiers);
+        Pump();
+    }
+    bool Geometry(double start, double length) => stretchEngine.TryGetClipInfo(track, clip, out var info)
+        && Math.Abs(info.StartBeat - start) < 1e-6 && Math.Abs(info.LengthBeats - length) < 1e-6;
+    bool Timing(double scale)
+    {
+        var expected = original;
+        expected.StartBeat *= scale;
+        expected.LengthBeats *= scale;
+        return NotaNote.Same(stretchEngine.GetClipNotes(track, clip).Single(), expected);
+    }
+
+    MoveEdge(5.99, 10.19, Alt);
+    var preview = Prop<object>(lanes, "_dragClip");
+    Check(preview is not null && Prop<double>(preview, "StartBeat") == 2 && Prop<double>(preview, "LengthBeats") == 8
+        && Geometry(2, 4) && Timing(1), "right-edge preview snaps to beat 10 without editing MIDI");
+    Release(10.19, Alt);
+    Check(Geometry(2, 8) && Timing(2), "right-edge stretch anchors the start and doubles note timing");
+    Check(stretchEngine.Undo() && Geometry(2, 4) && Timing(1), "one undo restores the original clip and note timing");
+    Check(stretchEngine.Redo() && Geometry(2, 8) && Timing(2), "one redo restores the stretch");
+    arrangement.Refresh();
+    Pump();
+
+    MoveEdge(2.01, 6.19, Alt);
+    Release(6.19, Alt);
+    Check(Geometry(6, 4) && Timing(1), "left-edge compression anchors the end and scales the MIDI");
+    MoveEdge(9.99, 12.19, Alt);
+    Check((bool)Invoke(lanes, "CancelGesture")!, "an in-progress stretch can be cancelled");
+    Release(12.19, Alt);
+    Check(Geometry(6, 4) && Timing(1), "cancelling the stretch preserves the clip");
+
+    EditorGrids.Shared.Set(EditorKind.Arrangement, grid with { SnapOn = false });
+    MoveEdge(9.99, 10.74, Alt);
+    Release(10.74, Alt);
+    Check(Geometry(6, 4.75), "stretch respects snap off");
+    Check(stretchEngine.Undo() && Geometry(6, 4), "undo restores the snapped geometry");
+    EditorGrids.Shared.Set(EditorKind.Arrangement, grid);
+    arrangement.Refresh();
+    Pump();
+
+    MoveEdge(6.01, 7.19, Avalonia.Input.RawInputModifiers.None);
+    Release(7.19, Avalonia.Input.RawInputModifiers.None);
+    var trimmed = stretchEngine.GetClipNotes(track, clip).Single();
+    Check(Geometry(7, 3) && trimmed.StartBeat == 0 && trimmed.LengthBeats == 2,
+        "ordinary left trim holds the note in its original timeline position");
+
+    Check(stretchEngine.LinkClipBlockAt([(track, clip, track, 20)]), "linked clip fixture");
+    arrangement.Refresh();
+    Pump();
+    ulong source = stretchEngine.GetClipSourceId(track, clip);
+    MoveEdge(9.99, 12.19, Alt);
+    Release(12.19, Alt);
+    Check(source != 0 && stretchEngine.GetClipSourceId(track, clip) == source && stretchEngine.GetClipSourceId(track, 1) == source
+        && Geometry(7, 3) && status.Contains("unique", StringComparison.Ordinal)
+        && !stretchEngine.StretchMidiClip(track, clip, 7, 5), "linked clips reject stretch without losing their shared source");
+
+    int loop = stretchEngine.AddMidiClip(track, 2, 2);
+    stretchEngine.SetArrangementClipLoop(track, loop, 0, 2, 0.5, 2, checkpoint: true);
+    arrangement.Refresh();
+    Pump();
+    MoveEdge(3.99, 5.19, Alt);
+    Release(5.19, Alt);
+    Check(stretchEngine.GetArrangementClipLoop(track, loop) == (0, 2, 0.5)
+        && status.Contains("loops", StringComparison.Ordinal) && !stretchEngine.StretchMidiClip(track, loop, 2, 3),
+        "looped clips reject stretch without changing loop phase");
+
+    int scrollingClip = stretchEngine.AddMidiClip(track, 26, 2);
+    arrangement.Refresh();
+    Pump();
+    void StretchBeyondViewport(bool left)
+    {
+        stretchEngine.TryGetClipInfo(track, scrollingClip, out var before);
+        double grabbedEdge = left ? before.StartBeat + 0.01 : before.StartBeat + before.LengthBeats - 0.01;
+        double x = left ? 5 : lanes.Bounds.Width - 5;
+        double beforeScroll = Prop<double>(arrangement, "_scrollBeats");
+        double beforeBeat = (double)Invoke(arrangement, "XToBeat", x)!;
+        var viewportEdge = lanes.TranslatePoint(new Point(x, y), host)!.Value;
+        host.MouseDown(At(grabbedEdge), Avalonia.Input.MouseButton.Left, Alt);
+        host.MouseMove(viewportEdge, Alt | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        Invoke(lanes, "AutoScrollTick"); // exercise the timer with the pointer held still
+        double scrollDelta = Prop<double>(arrangement, "_scrollBeats") - beforeScroll;
+        host.MouseUp(viewportEdge, Avalonia.Input.MouseButton.Left, Alt);
+        Pump();
+        stretchEngine.TryGetClipInfo(track, scrollingClip, out var after);
+        Check(left
+                ? scrollDelta < 0 && after.StartBeat < beforeBeat && after.StartBeat + after.LengthBeats == before.StartBeat + before.LengthBeats
+                : scrollDelta > 0 && after.StartBeat + after.LengthBeats > beforeBeat && after.StartBeat == before.StartBeat,
+            $"stretching the {(left ? "left" : "right")} edge autoscrolls into off-screen time");
+    }
+    StretchBeyondViewport(left: false);
+    Invoke(arrangement, "ScrollByBeats", 20.0 - Prop<double>(arrangement, "_scrollBeats"));
+    Pump();
+    StretchBeyondViewport(left: true);
+    host.Close();
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--arrangement-clip-loop"))
 {
     using var midiEngine = new NotaEngine();

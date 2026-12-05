@@ -171,6 +171,8 @@ own window — see
   **Make this repeat unique** isolates the repeat under the pointer for independent editing.
   **Loop settings** edits the source bounds and offset and accepts an exact repeat count.
   Option-drag (Alt-drag on Windows and Linux) slips a looped clip without moving it.
+  Option-drag (Alt-drag on Windows and Linux) either edge of an independent, non-looped MIDI
+  clip to stretch or compress its timing with the opposite edge fixed and Arrangement snap applied.
   The clip menu can reset the offset or use an Arrangement time selection as the loop region.
   The clip menu selects or unlinks all instances of the same source. **Consolidate loops** turns MIDI repeats into notes.
   A selected time range (⇧-drag) copies, cuts, duplicates and deletes with ⌘C / ⌘X / ⌘D /

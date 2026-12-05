@@ -23,6 +23,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- Alt/Option-drag either edge of an independent, non-looped Arrangement MIDI clip
+  to stretch or compress its notes, controllers, envelopes, and per-note expression (#1199).
 - Both docked and detached Piano Rolls show read-only ghost notes from selected Arrangement MIDI clips (#1192).
 - An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
 
