@@ -204,11 +204,11 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
 
     // ---- IPatternLaneHost --------------------------------------------------------------------
 
-    public void PaintStep(int row, int step, bool on, bool live)
+    public void PaintStep(int row, int step, bool on, bool live, float velocity = PatternNoteEdits.DefaultVelocity)
     {
         if (row < 0 || row >= _rows.Count) return;
         bool muted = PatternNoteEdits.RowMuted(_notes, _rows[row].Pitch);
-        if (!PatternNoteEdits.Paint(_notes, _rows[row].Pitch, _lane[row].Res, step, _len, on)) return;
+        if (!PatternNoteEdits.Paint(_notes, _rows[row].Pitch, _lane[row].Res, step, _len, on, velocity)) return;
         KeepMuted(row, muted);
         Commit(live);
     }

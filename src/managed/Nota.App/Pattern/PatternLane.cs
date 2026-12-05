@@ -35,7 +35,7 @@ internal sealed class LaneRow
 /// edit already took an undo checkpoint.</summary>
 internal interface IPatternLaneHost
 {
-    void PaintStep(int row, int step, bool on, bool live);
+    void PaintStep(int row, int step, bool on, bool live, float velocity = PatternNoteEdits.DefaultVelocity);
     void SetStepVelocity(int row, int step, float velocity, bool live, bool addWhenEmpty);
     void AccentStep(int row, int step);
     bool StepLit(int row, int step);
@@ -375,7 +375,8 @@ internal sealed class PatternLane : Control
         if (!_paintOn) { Write(() => _host.PaintStep(row, step, false, _gestureWrote)); return; }
         if (_host.StepLit(row, step)) return;
         float v = VelocityAt(row, step, at);
-        Write(() => _host.SetStepVelocity(row, step, v, _gestureWrote, addWhenEmpty: true));
+        // Paint adds the on-grid hit even where only off-grid notes sit, and leaves those alone.
+        Write(() => _host.PaintStep(row, step, true, _gestureWrote, v));
         ShowTip(at, v);
     }
 
