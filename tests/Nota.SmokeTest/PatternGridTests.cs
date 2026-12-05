@@ -150,6 +150,8 @@ internal static class PatternGridTests
                       "pattern: solo keeps the row playing and mutes every other note of the clip");
         yield return (PatternNoteEdits.SoloedPitch(notes) == 38 && PatternNoteEdits.SoloedPitch(Clip()) is null,
                       "pattern: the soloed pitch is the only one still playing, none when nothing is muted");
+        var partly = new List<NotaNote> { new(36, 0, 0.25, 0.8f) { Muted = 1 }, new(36, 1, 0.25, 0.8f) };
+        yield return (PatternNoteEdits.SoloedPitch(partly) is null, "pattern: a partly muted row alone in the clip is not a solo");
         var one = new List<NotaNote> { new(36, 0, 0.25, 0.8f) };
         yield return (!PatternNoteEdits.RowSoloed(one, 36), "pattern: a row that is the clip's only sound does not read as soloed");
     }

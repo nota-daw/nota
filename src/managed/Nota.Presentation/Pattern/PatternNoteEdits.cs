@@ -185,15 +185,16 @@ public static class PatternNoteEdits
     /// muted, or null when no row is soloed.</summary>
     public static int? SoloedPitch(IReadOnlyList<NotaNote> notes)
     {
+        // The one pitch still playing, if any, soloed only by the same test RowSoloed uses: all
+        // its notes play and every other pitch's notes are muted (a partly muted row is not a solo).
         int? playing = null;
-        bool anyMuted = false;
         foreach (var n in notes)
         {
-            if (n.Muted != 0) { anyMuted = true; continue; }
+            if (n.Muted != 0) continue;
             if (playing is int p && p != n.Pitch) return null;
             playing = n.Pitch;
         }
-        return anyMuted ? playing : null;
+        return playing is int s && RowSoloed(notes, s) ? s : null;
     }
 
     /// <summary>Mute or unmute the notes whose pitch <paramref name="which"/> picks. Returns the count changed.</summary>
