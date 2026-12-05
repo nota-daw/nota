@@ -22,6 +22,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Changed
+- The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
+
 ## [0.62.1] — 2026-12-04
 
 ### Added

@@ -306,23 +306,25 @@ public sealed partial class PianoRollView : UserControl
             _pixelsPerBeat = Math.Clamp(viewportW / _lengthBeats, MinPpb, MaxPpb);
             // The fit happens mid-render: tell the snap chip after it, not during.
             Dispatcher.UIThread.Post(NotifyGrid);
+            Dispatcher.UIThread.Post(SyncScroll);
         }
         // A newly opened multi-clip set too long to fit: start at the active clip.
         if (_pendingScrollTo is { } to && _pixelsPerBeat > 0 && viewportW > 0)
         {
             _pendingScrollTo = null;
             double vpBeats = viewportW / _pixelsPerBeat;
-            _scrollBeats = Math.Clamp(to, MinScrollBeats, Math.Max(0, _lengthBeats - vpBeats));
+            _scrollBeats = Math.Clamp(to, TimelineStartBeat, Math.Max(0, _lengthBeats - vpBeats));
             Dispatcher.UIThread.Post(SyncScroll);
         }
     }
 
-    private double MinScrollBeats => AutoExpand ? -_set.Origin : 0;
+    private double TimelineStartBeat => AutoExpand ? -_set.Origin : 0;
+    private double ViewportBeats => _pixelsPerBeat > 0 ? _gridControl.Bounds.Width / _pixelsPerBeat : 0;
 
-    private double MaxScrollBeats
-    {
-        get { double vp = _gridControl.Bounds.Width; double vpBeats = _pixelsPerBeat > 0 ? vp / _pixelsPerBeat : _lengthBeats; return Math.Max(0, _lengthBeats - vpBeats); }
-    }
+    // A viewport of space at either edge lets any point inside the clip stay under
+    // the pointer at every zoom level, even when the entire clip fits on screen.
+    private double MinScrollBeats => Math.Min(TimelineStartBeat, -ViewportBeats);
+    private double MaxScrollBeats => _lengthBeats;
 
     internal void SetScrollBeats(double b)
     {
@@ -355,13 +357,19 @@ public sealed partial class PianoRollView : UserControl
 
     private void SyncScroll()
     {
-        double vp = _gridControl.Bounds.Width;
-        double vpBeats = _pixelsPerBeat > 0 ? vp / _pixelsPerBeat : _lengthBeats;
+        double vpBeats = ViewportBeats;
+        if (vpBeats <= 0) return;
+        double scroll = Math.Clamp(_scrollBeats, MinScrollBeats, MaxScrollBeats);
+        if (scroll != _scrollBeats)
+        {
+            _scrollBeats = scroll;
+            Invalidate();
+        }
         _hScroll.ViewportSize = vpBeats;
         _hScroll.Minimum = MinScrollBeats;
-        _hScroll.Maximum = Math.Max(0, _lengthBeats - vpBeats);
-        _hScroll.Value = Math.Clamp(_scrollBeats, _hScroll.Minimum, _hScroll.Maximum);
-        _hScroll.IsVisible = _hScroll.Maximum - _hScroll.Minimum > 1e-6;
+        _hScroll.Maximum = MaxScrollBeats;
+        _hScroll.Value = _scrollBeats;
+        _hScroll.IsVisible = true;
     }
 
     // The keyboard is dark (nota-design "Nota Clip Editor"): white keys sit one step above
@@ -518,6 +526,7 @@ public sealed partial class PianoRollView : UserControl
         _keyColumns.Add(scrollRow.ColumnDefinitions[0]);
         _hScroll = new ScrollBar { Orientation = Orientation.Horizontal, Height = 10, IsVisible = false, Minimum = 0 };
         _hScroll.Scroll += (_, _) => SetScrollBeats(_hScroll.Value);
+        _gridControl.SizeChanged += (_, _) => SyncScroll();
         Avalonia.Controls.Grid.SetColumn(_hScroll, 1);
         scrollRow.Children.Add(_hScroll);
 
@@ -1015,7 +1024,8 @@ public sealed partial class PianoRollView : UserControl
         else if (saved)
         {
             _pixelsPerBeat = Math.Clamp(vs.Ppb, MinPpb, MaxPpb);
-            _scrollBeats = Math.Max(MinScrollBeats, vs.Scroll);
+            _scrollBeats = vs.Scroll;
+            SyncScroll();
             _pendingVOffset = vs.TopRow * RowH; _pendingCenter = false;
         }
         else
@@ -1912,7 +1922,7 @@ public sealed partial class PianoRollView : UserControl
     }
 
     /// <summary>Darkens everything outside the open clips and marks each covered stretch's
-    /// edges with a line; with one clip, everything right of its end.</summary>
+    /// edges with a line.</summary>
     private void DrawOutsideClip(DrawingContext ctx, double w, double h)
     {
         double from = Math.Min(0, ScrollBeats);
@@ -2225,7 +2235,7 @@ public sealed partial class PianoRollView : UserControl
             {
                 double t = k * stepS;
                 double b = RulerLabels.BeatsAt(t, bpm) - origin;
-                if (b < _o.MinScrollBeats - 1e-9) continue;
+                if (b < _o.TimelineStartBeat - 1e-9) continue;
                 double x = _o.BeatToX(b);
                 ctx.DrawLine(BeatPen, new Point(x + 0.5, 0), new Point(x + 0.5, h));
                 if (b >= _o._lengthBeats - 1e-9) continue;
@@ -2310,7 +2320,7 @@ public sealed partial class PianoRollView : UserControl
                 // Label every beat while there is room for "12.4", else bars only. Ticks stay on
                 // the editor's own grid; the labels read where each sits in the arrangement.
                 double step = ppb >= 30 ? 1 : _o._beatsPerBar;
-                double firstGridBeat = Math.Ceiling(_o.MinScrollBeats / step) * step;
+                double firstGridBeat = Math.Ceiling(_o.TimelineStartBeat / step) * step;
                 double startB = Math.Max(firstGridBeat, Math.Floor(_o.ScrollBeats / step) * step);
                 for (int k = 0; ; k++)
                 {
@@ -3505,7 +3515,9 @@ public sealed partial class PianoRollView : UserControl
         {
             if (!new Rect(Bounds.Size).Contains(p)) return;
             double raw = XToBeat(p.X);
-            double at = Math.Max(_o.AutoExpand ? -_o._set.Origin : 0, offGrid ? raw : _o.SnapBeat(raw));
+            double start = _o.TimelineStartBeat;
+            if (raw < start - 1e-9) return;
+            double at = Math.Max(start, offGrid ? raw : _o.SnapBeat(raw));
             int slot = _o.DrawTarget(at);
             if (slot < 0) return;
             if (slot != _o._set.Active) _o.SetActiveClip(slot);

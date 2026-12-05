@@ -698,6 +698,102 @@ if (args.Contains("--controller-redraw"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--piano-roll-navigation"))
+{
+    var original = new NotaNote(60, 1, 1, 0.5f);
+    AutomationPoint[] controller = [new(0, 0.5f), new(4, 0.5f)];
+    int controllerCommits = 0;
+    var roll = new PianoRollView
+    {
+        GetController = _ => controller,
+        SetController = (_, points) => { controller = points.ToArray(); controllerCommits++; },
+    };
+    roll.SetClipIdentity(1, 0);
+    roll.SetNotes([original], 4);
+    var host = new Window { Width = 1000, Height = 600, Content = roll };
+    host.Show();
+    Pump();
+    var grid = Prop<Control>(roll, "_gridControl");
+    var bar = Prop<ScrollBar>(roll, "_hScroll");
+    roll.EnsurePpb(grid.Bounds.Width);
+    Pump();
+
+    var primary = OperatingSystem.IsMacOS()
+        ? Avalonia.Input.RawInputModifiers.Meta : Avalonia.Input.RawInputModifiers.Control;
+    double y = (double)Invoke(grid, "PitchToY", 60)! + 2;
+    static bool Near(double actual, double expected) => Math.Abs(actual - expected) < 1e-6;
+    foreach (double anchor in new[] { 0.05, 3.95 })
+    {
+        roll.SetScrollBeats(0);
+        double x = roll.BeatToX(anchor);
+        var pointer = grid.TranslatePoint(new Point(x, y), host)!.Value;
+        double ppb = roll.PixelsPerBeat;
+        host.MouseWheel(pointer, new Vector(0, -1), primary);
+        Pump();
+        Check(roll.PixelsPerBeat < ppb && Near(roll.BeatToX(anchor), x),
+            $"zoom out holds beat {anchor} in place");
+        host.MouseWheel(pointer, new Vector(0, 1), primary);
+        Pump();
+        Check(Near(roll.PixelsPerBeat, ppb) && Near(roll.BeatToX(anchor), x),
+            $"zoom back in returns to the same view at beat {anchor}");
+    }
+
+    double halfViewport = grid.Bounds.Width / roll.PixelsPerBeat / 2;
+    foreach (double edge in new[] { 0.0, 4.0 })
+    {
+        roll.SetScrollBeats(edge - halfViewport);
+        Check(Near(roll.BeatToX(edge), grid.Bounds.Width / 2) && Near(bar.Value, roll.ScrollBeats),
+            $"scrolling centers clip boundary at beat {edge}");
+    }
+
+    roll.SetScrollBeats(-halfViewport);
+    var blank = grid.TranslatePoint(new Point(roll.BeatToX(-0.5), y), host)!.Value;
+    host.MouseDown(blank, Avalonia.Input.MouseButton.Left);
+    host.MouseUp(blank, Avalonia.Input.MouseButton.Left);
+    Pump();
+    Check(roll.SourceNotes.Count == 1 && Near(roll.LengthBeats, 4), "pre-clip padding does not draw at the clip start");
+
+    Invoke(roll, "SelectController", MidiController.ModWheel);
+    Pump();
+    var lane = Prop<Control>(roll, "_ctlLane");
+    Point At(double beat, float value) => lane.TranslatePoint(
+        new Point((double)Invoke(lane, "XOf", beat)!, (double)Invoke(lane, "ValueToY", value)!), host)!.Value;
+    foreach (double outside in new[] { -0.5, 4.5 })
+    {
+        roll.SetScrollBeats(Math.Clamp(outside, 0, 4) - halfViewport);
+        var outsidePoint = At(outside, 0.75f);
+        for (int click = 0; click < 2; click++)
+        {
+            host.MouseDown(outsidePoint, Avalonia.Input.MouseButton.Left);
+            host.MouseUp(outsidePoint, Avalonia.Input.MouseButton.Left);
+        }
+        Check(controllerCommits == 0, $"double-clicking controller padding at beat {outside} leaves the curve alone");
+    }
+    roll.SetScrollBeats(-halfViewport);
+    var insidePoint = At(0.5, 0.75f);
+    var beforeStart = At(-0.5, 0.75f);
+    host.MouseDown(insidePoint, Avalonia.Input.MouseButton.Left);
+    host.MouseMove(beforeStart, Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(beforeStart, Avalonia.Input.MouseButton.Left);
+    Check(controllerCommits == 1 && controller.All(p => p.Beat >= 0),
+        "a controller drag started inside the clip clamps at the boundary");
+
+    double savedScroll = roll.ScrollBeats;
+    double savedZoom = roll.PixelsPerBeat;
+    host.Close();
+
+    var reopened = new PianoRollView();
+    reopened.SetClipIdentity(1, 0);
+    reopened.SetNotes([original], 4);
+    var reopenedHost = new Window { Width = 1000, Height = 600, Content = reopened };
+    reopenedHost.Show();
+    Pump();
+    Check(savedScroll < 0 && Near(reopened.ScrollBeats, savedScroll) && Near(reopened.PixelsPerBeat, savedZoom),
+        "reopening the clip restores the zoom and scroll into pre-clip padding");
+    reopenedHost.Close();
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-viewport"))
 {
     var roll = new PianoRollView();
