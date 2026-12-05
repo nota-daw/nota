@@ -29,6 +29,9 @@ dotnet run --project tests/Nota.SmokeTest -c Release --nologo
 Write-Host "==> Piano roll viewport regression"
 dotnet run --project tests/Nota.ModularUiTest -c Release -- --piano-roll-viewport
 
+Write-Host "==> Piano roll controller redraw regression"
+dotnet run --project tests/Nota.ModularUiTest -c Release -- --controller-redraw
+
 Write-Host "==> Plugin scan check (large folders, scratch data dir)"
 $env:NOTA_DATA_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ("nota-scan-scale-" + [guid]::NewGuid().ToString('N'))
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll --scan-scale (Resolve-Path "$Native/nota-scanworker.exe").Path

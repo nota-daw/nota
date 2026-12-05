@@ -32,6 +32,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   opens as an untitled project with nothing to undo, so saving asks where and suggests its
   name.
 
+### Changed
+- The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
+
 ## [0.62.1] — 2026-12-04
 
 ### Added
@@ -230,6 +233,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   plus `AlwaysOff` and `AlwaysOn`).
 
 ### Fixed
+
+- Piano Roll MIDI CC swipes replace earlier values when redrawing or reversing direction, keeping the curve outside the swipe intact (#1185).
 - **Window and dialog titles sit in the middle of the window.** On Windows the title was pulled
   left by the room kept for the window buttons, and dialog titles were off centre on every
   platform; now a title is centred on its window and moves aside only if it would run into
