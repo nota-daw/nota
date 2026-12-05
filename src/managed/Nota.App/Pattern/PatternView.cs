@@ -46,11 +46,14 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     private readonly List<NotaNote> _notes = new();
     private List<PatternRow> _rows = new();
     private readonly List<LaneRow> _lane = new();
+    // The step size each row shows in this clip, by pitch. Detection runs once per row when the
+    // clip opens (or on request); rebuilding for a rename or a new row height keeps the choice.
+    private readonly Dictionary<int, StepResolution> _chosen = new();
     private bool _isRack;
     private List<DrumPad> _pads = new();
     private double _len = 4;
     private int _builtBpb;
-    private int _page, _barsPerPage = 1;
+    private int _page, _pageBeats = 4;   // a page is whole bars, or whole beats when one bar is too fine to fit
 
     private readonly PatternLane _laneCtl;
     private readonly PatternRuler _ruler = new();
@@ -145,7 +148,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
         else
         {
             _pads = new List<DrumPad>();
-            state.Rows ??= PatternRows.Seed(_notes);
+            if (state.Rows is null) { state.Rows = PatternRows.Seed(_notes); state.RowsSeeded = true; }
             _rows = PatternRows.FromStored(state.Rows, _trackColor);
         }
     }
@@ -169,7 +172,12 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     }
 
     private StepResolution ChooseResolution(int pitch)
-        => ResolutionDetector.Choose(_store.Remembered(TrackId, pitch), PatternNoteEdits.Starts(_notes, pitch, _len), _store.LastPicked);
+    {
+        if (_chosen.TryGetValue(pitch, out var kept)) return kept;
+        var res = ResolutionDetector.Choose(_store.Remembered(TrackId, pitch), PatternNoteEdits.Starts(_notes, pitch, _len), _store.LastPicked);
+        _chosen[pitch] = res;
+        return res;
+    }
 
     private void RefreshCells()
     {
@@ -225,10 +233,12 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     {
         if (row < 0 || row >= _rows.Count) return;
         _store.SetResolution(TrackId, _rows[row].Pitch, res);
+        _chosen[_rows[row].Pitch] = res;
         _lane[row].Res = res;
         _headers[row].SetResolution(res, res.StepCount(_len));
         FitPage();
         RefreshCells();
+        RebuildHeaderBar();   // All rows shows the shared size only while every row has it
     }
 
     internal void SetAllResolutions(StepResolution res)
@@ -236,6 +246,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
         for (int i = 0; i < _rows.Count; i++)
         {
             _store.SetResolution(TrackId, _rows[i].Pitch, res);
+            _chosen[_rows[i].Pitch] = res;
             _lane[i].Res = res;
             _headers[i].SetResolution(res, res.StepCount(_len));
         }
@@ -268,6 +279,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
             Status?.Invoke(Loc.F("pattern.pitch_taken", PatternRows.NoteName(to)));
             return;
         }
+        if (_chosen.Remove(from, out var moved)) _chosen[to] = moved;
         if (PatternNoteEdits.Repitch(_notes, from, to) > 0) Commit();
         Rebuild();
     }
@@ -333,23 +345,31 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     // ---- paging ---------------------------------------------------------------------------
 
     private int TotalBars => Math.Max(1, (int)Math.Ceiling(_len / BeatsPerBar - 1e-9));
-    private int PageCount => Math.Max(1, (TotalBars + _barsPerPage - 1) / _barsPerPage);
+    private int PageCount => Math.Max(1, (int)Math.Ceiling(_len / _pageBeats - 1e-9));
 
-    // Show as many whole bars as keep the finest row's steps at least MinStepW wide.
+    // Show as many whole bars as keep the finest row's steps at least MinStepW wide. When not
+    // even one bar fits (a narrow detached window at 1/32T), a page holds whole beats instead,
+    // so steps never shrink past MinStepW.
     private void FitPage()
     {
         double w = _laneCtl.Bounds.Width;
-        int bars = TotalBars;
+        int beats = TotalBars * BeatsPerBar;
         if (w > 1 && _lane.Count > 0)
         {
-            double finest = _lane.Min(r => r.Res.Beats);
-            double stepsPerBar = BeatsPerBar / finest;
-            bars = Math.Clamp((int)Math.Floor(w / (MinStepW * stepsPerBar)), 1, TotalBars);
+            double stepsPerBeat = 1 / _lane.Min(r => r.Res.Beats);
+            int fitBeats = (int)Math.Floor(w / (MinStepW * stepsPerBeat));
+            beats = fitBeats >= BeatsPerBar
+                ? Math.Min(fitBeats / BeatsPerBar, TotalBars) * BeatsPerBar
+                : Math.Max(1, fitBeats);
         }
-        if (bars != _barsPerPage)
+        int pages = PageCount;
+        bool changed = beats != _pageBeats;
+        _pageBeats = beats;
+        // The clip may have got shorter under a page past its new end: clamp on every fit.
+        int page = Math.Clamp(_page, 0, PageCount - 1);
+        if (changed || page != _page || pages != PageCount)
         {
-            _barsPerPage = bars;
-            _page = Math.Clamp(_page, 0, PageCount - 1);
+            _page = page;
             RebuildHeaderBar();
         }
         ApplyPage();
@@ -357,8 +377,8 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
 
     private void ApplyPage()
     {
-        double start = _page * _barsPerPage * BeatsPerBar;
-        double beats = PageCount == 1 ? _len : _barsPerPage * BeatsPerBar;
+        double start = _page * _pageBeats;
+        double beats = PageCount == 1 ? _len : _pageBeats;
         _laneCtl.PageStart = _ruler.PageStart = start;
         _laneCtl.PageBeats = _ruler.PageBeats = beats;
         _laneCtl.ClipLength = _ruler.ClipLength = _len;

@@ -123,6 +123,17 @@ internal sealed class PatternLane : Control
         return (row, step);
     }
 
+    // The step of one given row under p's x, whichever row p is over: a brush stays on its row's
+    // own grid even when the pointer drifts onto a row with another step size.
+    private int StepInRow(int row, Point p)
+    {
+        if (row < 0 || row >= _rows.Count) return -1;
+        double beat = BeatAt(Math.Clamp(p.X, 0, Bounds.Width - 0.01));
+        if (beat < 0 || beat >= ClipLength) return -1;
+        var r = _rows[row];
+        return Math.Clamp(r.Res.StepOf(beat), 0, r.Cells.Length - 1);
+    }
+
     // ---- drawing ------------------------------------------------------------------------
 
     private int _hoverRow = -1, _hoverStep = -1;
@@ -212,6 +223,7 @@ internal sealed class PatternLane : Control
         if (row < 0) return;
         e.Handled = true;
         e.Pointer.Capture(this);
+        EndWheelGesture();   // a press is its own undo step, never part of a wheel nudge
         _gRow = row; _gStep = step;
         _pressAt = _lastAt = pt.Position;
         _gestureWrote = false;
@@ -245,15 +257,15 @@ internal sealed class PatternLane : Control
                     Write(() => _host.PaintStep(row, step, _paintOn, _gestureWrote));
                 break;
             case Mode.ShiftPending:
-                var (r0, s0) = HitTest(p, clampRow: true);
-                if (r0 == _gRow && s0 != _gStep) _mode = Mode.Brush;
-                else if (Math.Abs(p.Y - _pressAt.Y) > DragSlop) _mode = Mode.Velocity;
-                else break;
-                ApplyVelocity(p);
+                var (r0, _) = HitTest(p, clampRow: true);
+                if (r0 == _gRow && StepInRow(_gRow, p) != _gStep) { _mode = Mode.Brush; Brush(_pressAt, p); }
+                else if (Math.Abs(p.Y - _pressAt.Y) > DragSlop) { _mode = Mode.Velocity; ApplyVelocity(p); }
                 break;
             case Mode.Velocity:
-            case Mode.Brush:
                 ApplyVelocity(p);
+                break;
+            case Mode.Brush:
+                Brush(_lastAt, p);
                 break;
         }
         _lastAt = p;
@@ -304,23 +316,40 @@ internal sealed class PatternLane : Control
         _gestureWrote = true;
     }
 
-    // Velocity from the pointer's height inside the gesture's step (Velocity), or inside the
-    // step under the pointer on the same row (Brush, lit steps only).
+    // The velocity the pointer's height gives inside a row's steps (bottom ~1 %, top 100 %).
+    private float VelocityAt(int row, int step, Point p)
+    {
+        var rect = StepRect(row, _rows[row], step);
+        return (float)Math.Clamp(1 - (p.Y - rect.Y) / Math.Max(1, rect.Height), PatternNoteEdits.MinVelocity, 1);
+    }
+
+    // Velocity of the gesture's own step from the pointer's height; an empty step gets a note.
     private void ApplyVelocity(Point p)
     {
         int row = _gRow, step = _gStep;
-        if (_mode == Mode.Brush)
-        {
-            var (r, s) = HitTest(p, clampRow: true);
-            if (r < 0) return;
-            step = s;
-            if (!_host.StepLit(row, step)) { ShowTip(p, null); return; }
-        }
-        var rect = StepRect(row, _rows[row], step);
-        float v = (float)Math.Clamp(1 - (p.Y - rect.Y) / Math.Max(1, rect.Height), PatternNoteEdits.MinVelocity, 1);
-        bool add = _mode == Mode.Velocity;
-        Write(() => _host.SetStepVelocity(row, step, v, _gestureWrote, add));
+        float v = VelocityAt(row, step, p);
+        Write(() => _host.SetStepVelocity(row, step, v, _gestureWrote, addWhenEmpty: true));
         ShowTip(p, v);
+    }
+
+    // The brush: every lit step of the gesture's row between the last pointer position and this
+    // one takes the velocity of the pointer's current height, so a fast sweep skips none. Steps
+    // are counted on that row's own grid; empty steps are left alone.
+    private void Brush(Point from, Point to)
+    {
+        int row = _gRow;
+        int s0 = StepInRow(row, from), s1 = StepInRow(row, to);
+        if (s0 < 0 || s1 < 0) return;
+        float v = VelocityAt(row, s1, to);
+        bool any = false;
+        for (int s = Math.Min(s0, s1); s <= Math.Max(s0, s1); s++)
+        {
+            if (!_host.StepLit(row, s)) continue;
+            int step = s;
+            Write(() => _host.SetStepVelocity(row, step, v, _gestureWrote, addWhenEmpty: false));
+            any = true;
+        }
+        ShowTip(to, any || _host.StepLit(row, s1) ? v : null);
     }
 
     private void ShowTip(Point p, float? v)
@@ -349,6 +378,12 @@ internal sealed class PatternLane : Control
     private DispatcherTimer? _wheelTimer;
     private bool _wheelWrote;
 
+    private void EndWheelGesture()
+    {
+        _wheelWrote = false;
+        _wheelTimer?.Stop();
+    }
+
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         bool fine = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
@@ -362,8 +397,7 @@ internal sealed class PatternLane : Control
         _wheelWrote = true;
         _wheelTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) =>
         {
-            _wheelWrote = false;
-            _wheelTimer?.Stop();
+            EndWheelGesture();
             _tip = null;
             InvalidateVisual();
         });

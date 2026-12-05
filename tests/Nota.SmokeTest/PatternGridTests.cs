@@ -192,6 +192,21 @@ internal static class PatternGridTests
 
     private static IEnumerable<(bool, string)> Store()
     {
+        // The unsaved-changes check: seeding rows on opening is no change, a user edit is.
+        var fp = new PatternRowStore();
+        string empty = fp.Fingerprint();
+        var seeded = fp.For(5);
+        seeded.Rows = new List<StoredRow> { new(36, null), new(38, null) };
+        seeded.RowsSeeded = true;
+        yield return (fp.Fingerprint() == empty, "pattern: opening the grid (seeded rows) leaves the project clean");
+        fp.Rename(5, 36, "Kick", padRow: false);
+        string renamed = fp.Fingerprint();
+        yield return (renamed != empty && !seeded.RowsSeeded, "pattern: renaming a row marks the project changed");
+        fp.SetResolution(5, 38, StepResolution.Eighth);
+        yield return (fp.Fingerprint() != renamed, "pattern: a row's step size marks the project changed");
+        fp.Rename(7, 40, "Clap", padRow: true);
+        yield return (fp.Fingerprint().Contains("n40=Clap"), "pattern: a Drum Rack row's name marks the project changed");
+
         var st = new PatternRowStore();
         st.For(1).Rows = new List<StoredRow> { new(36, "Kick"), new(38, null) };
         yield return (!st.AddRow(1, 38), "pattern: adding a row on a pitch that already has one is refused");

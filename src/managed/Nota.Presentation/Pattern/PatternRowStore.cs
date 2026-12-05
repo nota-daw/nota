@@ -15,6 +15,9 @@ public sealed class TrackPatternState
 {
     /// <summary>Rows of a non-rack track, top to bottom; null until the grid first opens on it.</summary>
     public List<StoredRow>? Rows { get; set; }
+    /// <summary>True while <see cref="Rows"/> is only the seed the grid made on opening (the
+    /// clip's pitches or the GM set): seeding is not a change the user has to save.</summary>
+    public bool RowsSeeded { get; set; }
     /// <summary>Custom names of Drum Rack rows, by pitch.</summary>
     public Dictionary<int, string> Names { get; } = new();
     /// <summary>The remembered resolution of each row, by pitch.</summary>
@@ -43,9 +46,11 @@ public sealed class PatternRowStore
     public bool AddRow(int trackId, int pitch, string? name = null)
     {
         if (pitch is < 0 or > 127) return false;
-        var rows = For(trackId).Rows ??= new List<StoredRow>();
+        var s = For(trackId);
+        var rows = s.Rows ??= new List<StoredRow>();
         if (rows.Any(r => r.Pitch == pitch)) return false;
         rows.Add(new StoredRow(pitch, PatternRows.CleanName(name)));
+        s.RowsSeeded = false;
         return true;
     }
 
@@ -66,7 +71,7 @@ public sealed class PatternRowStore
     public void RemoveRow(int trackId, int pitch)
     {
         var s = For(trackId);
-        s.Rows?.RemoveAll(r => r.Pitch == pitch);
+        if (s.Rows?.RemoveAll(r => r.Pitch == pitch) > 0) s.RowsSeeded = false;
         s.Resolutions.Remove(pitch);
     }
 
@@ -82,7 +87,7 @@ public sealed class PatternRowStore
         }
         if (s.Rows is null) return;
         int i = s.Rows.FindIndex(r => r.Pitch == pitch);
-        if (i >= 0) s.Rows[i] = s.Rows[i] with { Name = clean };
+        if (i >= 0 && s.Rows[i].Name != clean) { s.Rows[i] = s.Rows[i] with { Name = clean }; s.RowsSeeded = false; }
     }
 
     /// <summary>Move a non-rack row to another pitch, keeping its name and resolution. Refused
@@ -95,6 +100,7 @@ public sealed class PatternRowStore
         int i = s.Rows.FindIndex(r => r.Pitch == from);
         if (i < 0) return false;
         s.Rows[i] = s.Rows[i] with { Pitch = to };
+        s.RowsSeeded = false;
         if (s.Resolutions.Remove(from, out var res)) s.Resolutions[to] = res;
         return true;
     }
@@ -103,6 +109,24 @@ public sealed class PatternRowStore
     {
         For(trackId).Resolutions[pitch] = res;
         LastPicked = res;
+    }
+
+    /// <summary>A text that changes whenever something the user set here changes (rows, names,
+    /// step sizes), so the project's unsaved-changes check sees edits that only live in the
+    /// sidecar. Seeded rows and empty track states count as nothing.</summary>
+    public string Fingerprint()
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var (id, s) in _tracks.OrderBy(kv => kv.Key))
+        {
+            bool rows = s.Rows is { } r && !s.RowsSeeded;
+            if (!rows && s.Names.Count == 0 && s.Resolutions.Count == 0) continue;
+            sb.Append('#').Append(id);
+            if (rows) foreach (var row in s.Rows!) sb.Append('|').Append(row.Pitch).Append('=').Append(row.Name);
+            foreach (var (p, n) in s.Names.OrderBy(kv => kv.Key)) sb.Append("|n").Append(p).Append('=').Append(n);
+            foreach (var (p, res) in s.Resolutions.OrderBy(kv => kv.Key)) sb.Append("|r").Append(p).Append('=').Append(res.Id);
+        }
+        return sb.ToString();
     }
 
     public StepResolution? Remembered(int trackId, int pitch)

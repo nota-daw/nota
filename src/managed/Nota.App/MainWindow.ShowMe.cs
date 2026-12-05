@@ -131,7 +131,7 @@ public partial class MainWindow
         {
             "clip:midi" when ClipDetailHost.Content is not ClipEditorView => (Loc.T("assistant.requires_midi_clip"), Timeline),
             "clip:audio" when ClipDetailHost.Content is not AudioClipEditorView => (Loc.T("assistant.requires_audio_clip"), Timeline),
-            "clip:pattern" when ClipDetailHost.Content is not Pattern.PatternView => (Loc.T("assistant.requires_pattern"), Timeline),
+            "clip:pattern" when ClipDetailHost.Content is not Pattern.PatternView => (Loc.T("assistant.requires_pattern_midi_clip"), Timeline),
             _ => null,
         };
     }

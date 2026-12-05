@@ -79,8 +79,7 @@ public sealed partial class PatternView
             var names = new string[PageCount];
             for (int p = 0; p < PageCount; p++)
             {
-                int first = p * _barsPerPage + 1, last = Math.Min(TotalBars, (p + 1) * _barsPerPage);
-                names[p] = first == last ? NotaNum.Str(first, "0") : NotaNum.F($"{first}–{last}");
+                names[p] = PageName(p);
             }
             right.Children.Add(Text(Loc.T("pattern.page_bars"), NotaType.Caption, NotaPalette.TextTertiary));
             right.Children.Add(Seg(names, _page, (p, _) => SetPage(p)));
@@ -103,6 +102,19 @@ public sealed partial class PatternView
         if (count == 0) return;
         _unmapped.Children.Add(Text(Loc.Plural("pattern.other_pitches", count), NotaType.Caption, NotaPalette.TextSecondary));
         if (!_isRack) _unmapped.Children.Add(Button(Loc.T("pattern.add_rows"), _ => AddUnmappedRows()));
+    }
+
+    // A page of whole bars reads "1–2" (or "3"); a page of beats inside one bar reads "1.1–1.2".
+    private string PageName(int p)
+    {
+        int b0 = p * _pageBeats, b1 = Math.Min((int)Math.Ceiling(_len - 1e-9), (p + 1) * _pageBeats) - 1;
+        if (_pageBeats % BeatsPerBar == 0)
+        {
+            int first = b0 / BeatsPerBar + 1, last = b1 / BeatsPerBar + 1;
+            return first == last ? NotaNum.Str(first, "0") : NotaNum.F($"{first}–{last}");
+        }
+        string Pos(int beat) => NotaNum.F($"{beat / BeatsPerBar + 1}.{beat % BeatsPerBar + 1}");
+        return b0 == b1 ? Pos(b0) : NotaNum.F($"{Pos(b0)}–{Pos(b1)}");
     }
 
     // ---- the resolution menu (row chip, header More) ----------------------------------------

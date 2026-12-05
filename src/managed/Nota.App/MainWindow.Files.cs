@@ -423,7 +423,8 @@ public partial class MainWindow
     private string? CurrentFingerprint()
     {
         if (_vm is null) return null;
-        try { return _projects.Fingerprint(Engine, TransportSnapshot()); }
+        // The Pattern rows live in a sidecar, outside the engine: fold them in (specs/123).
+        try { return _projects.Fingerprint(Engine, TransportSnapshot()) + "|pattern:" + _patternRows.Fingerprint(); }
         catch { return null; }
     }
 

@@ -481,7 +481,7 @@ public partial class MainWindow
         if (!PatternTarget(out int tid, out int ci, out int scene))
         {
             DetailPatternBtn.IsChecked = false;
-            if (_vm is not null) _vm.StatusText = Loc.T("main.detail.select_a_midi_clip_on");
+            if (_vm is not null) _vm.StatusText = Loc.T("main.detail.select_a_midi_clip_to_step");
             return;
         }
         if (_patternView is null || _patternTrackId != tid || _patternClipIndex != ci || _patternScene != scene)
