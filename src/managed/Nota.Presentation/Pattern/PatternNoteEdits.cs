@@ -181,6 +181,21 @@ public static class PatternNoteEdits
         return mine && other;
     }
 
+    /// <summary>The soloed pitch: the one pitch whose notes still play while every other note is
+    /// muted, or null when no row is soloed.</summary>
+    public static int? SoloedPitch(IReadOnlyList<NotaNote> notes)
+    {
+        int? playing = null;
+        bool anyMuted = false;
+        foreach (var n in notes)
+        {
+            if (n.Muted != 0) { anyMuted = true; continue; }
+            if (playing is int p && p != n.Pitch) return null;
+            playing = n.Pitch;
+        }
+        return anyMuted ? playing : null;
+    }
+
     /// <summary>Mute or unmute the notes whose pitch <paramref name="which"/> picks. Returns the count changed.</summary>
     public static int SetMuted(List<NotaNote> notes, Func<int, bool> which, bool muted)
     {

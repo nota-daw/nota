@@ -207,7 +207,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     public void PaintStep(int row, int step, bool on, bool live, float velocity = PatternNoteEdits.DefaultVelocity)
     {
         if (row < 0 || row >= _rows.Count) return;
-        bool muted = PatternNoteEdits.RowMuted(_notes, _rows[row].Pitch);
+        bool muted = NewNotesMuted(row);
         if (!PatternNoteEdits.Paint(_notes, _rows[row].Pitch, _lane[row].Res, step, _len, on, velocity)) return;
         KeepMuted(row, muted);
         Commit(live);
@@ -216,7 +216,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     public void SetStepVelocity(int row, int step, float velocity, bool live, bool addWhenEmpty)
     {
         if (row < 0 || row >= _rows.Count) return;
-        bool muted = PatternNoteEdits.RowMuted(_notes, _rows[row].Pitch);
+        bool muted = NewNotesMuted(row);
         PatternNoteEdits.SetVelocity(_notes, _rows[row].Pitch, _lane[row].Res, step, _len, velocity, addWhenEmpty);
         KeepMuted(row, muted);
         Commit(live);
@@ -225,10 +225,18 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     public void AccentStep(int row, int step)
     {
         if (row < 0 || row >= _rows.Count) return;
-        bool muted = PatternNoteEdits.RowMuted(_notes, _rows[row].Pitch);
+        bool muted = NewNotesMuted(row);
         PatternNoteEdits.Accent(_notes, _rows[row].Pitch, _lane[row].Res, step, _len);
         KeepMuted(row, muted);
         Commit();
+    }
+
+    // Notes added to this row come in muted while it is muted, or while another row is soloed
+    // (an empty row has no notes to say so itself).
+    private bool NewNotesMuted(int row)
+    {
+        int pitch = _rows[row].Pitch;
+        return PatternNoteEdits.RowMuted(_notes, pitch) || PatternNoteEdits.SoloedPitch(_notes) is int s && s != pitch;
     }
 
     // A note placed on a muted row (or one silenced by another row's solo) comes in muted too.
@@ -307,6 +315,9 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
             return;
         }
         if (_chosen.Remove(from, out var moved)) _chosen[to] = moved;
+        // The mutes a solo will put back follow their notes to the new pitch.
+        if (_soloRestore is { } keep)
+            _soloRestore = keep.Select(k => k.Pitch == from ? (to, k.Start) : k).ToHashSet();
         if (PatternNoteEdits.Repitch(_notes, from, to) > 0) Commit();
         Rebuild();
     }
