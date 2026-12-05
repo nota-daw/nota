@@ -25,6 +25,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ### Added
 - Alt/Option-drag either edge of an independent, non-looped Arrangement MIDI clip
   to stretch or compress its notes, controllers, envelopes, and per-note expression (#1199).
+- Both docked and detached Piano Rolls show read-only ghost notes from selected Arrangement MIDI clips (#1192).
+- An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
 
 ### Changed
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
@@ -228,6 +230,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Free LFOs sound the same in the export as in playback** (#1187): a free-rate LFO in Auto
+  Filter, Orbit, Chorus, Phaser, Flanger, Forge, Vintage (wow and flutter), Shutter's Free
+  pattern, and Nota Volt's and Nota Aurora's LFOs now follows the song while the transport
+  plays. From any point it moves as it would have had it run from the start of the song, so
+  a filter sweep or a pan lands in the same place in the exported file as while you worked,
+  whatever you played before and wherever you start. It used to carry on from earlier plays,
+  while the export started it over. Sample & hold steps through the same values every time,
+  and Vintage's hiss, crackle and flutter repeat from the same start in the export. Auto
+  Filter's **Retrig** now also restarts the LFO when you jump to another place while playing.
 - Piano Roll MIDI CC swipes replace earlier values when redrawing or reversing direction, keeping the curve outside the swipe intact (#1185).
 - **Window and dialog titles sit in the middle of the window.** On Windows the title was pulled
   left by the room kept for the window buttons, and dialog titles were off centre on every

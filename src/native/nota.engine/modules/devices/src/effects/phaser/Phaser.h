@@ -40,6 +40,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include "common/SongLfoClock.h"
 
 #include <algorithm>
 #include <atomic>
@@ -121,6 +122,8 @@ class Phaser : public Device {
     // Musical clock for Sync (engine calls this before process()).
     void setTransport(double beatStart, double spb, bool playing) override;
     void setTransportInfo(const TransportInfo& ti) override;
+    // Off when a host restarts the LFO itself and runs the effect in its own chunks (Twin, #1187).
+    void followSong(bool on) { clock_.follow(on); }
 
     void process(float* buf, int32_t frames) override;
 
@@ -209,6 +212,8 @@ class Phaser : public Device {
     int stages_ = 4;
     double stGain_ = 1.0;
     int64_t cycle_ = 0;
+    // Transport starts and jumps: a free LFO re-anchors to the song there (#1187).
+    SongLfoClock clock_;
     double frac_ = 0.0;
     bool snap_ = true;
     double lcS_ = 9.64, depthS_ = 0.7, fbS_ = 0.4, dryS_ = 1.0, wetS_ = 1.0;

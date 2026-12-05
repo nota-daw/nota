@@ -36,6 +36,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include "common/SongLfoClock.h"
 
 #include <algorithm>
 #include <atomic>
@@ -165,6 +166,8 @@ class AutoPan : public Device {
     double sr_ = 44100.0;
     std::atomic<float> p_[kNumParams] = {};
     int64_t cycle_ = 0;
+    // Transport starts and jumps: a free LFO re-anchors to the song there (#1187).
+    SongLfoClock clock_;
     double frac_ = 0.0;
     float gLs_ = -1.0f, gRs_ = -1.0f;
     double beatStart_ = 0.0, spb_ = 0.0, barBeats_ = 4.0;

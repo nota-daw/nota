@@ -150,6 +150,7 @@ void WavetableSynth::setSampleRate(double sr) {
     }
     toneL_ = toneR_ = 0.0f;
     exprCoef_ = exprSmoothCoef(sampleRate_);
+    clock_.reset();
     wake();
 }
 
@@ -171,6 +172,7 @@ void WavetableSynth::setTransport(double beatStart, double samplesPerBeat, bool 
     beat_ = std::isfinite(beatStart) ? beatStart : 0.0;
     playing_ = playing;
     sinceBlock_ = 0;
+    clock_.transport(beatStart, samplesPerBeat, playing);
 }
 
 void WavetableSynth::wake() {

@@ -3794,6 +3794,8 @@
     "piano_roll.a_session_slot_plays_on": "A Session slot plays on its own loop clock — launch it to play from the start",
     "piano_roll.clear": "Clear {0}",
     "piano_roll.clip_strip.click_a_clip_to_edit": "Click a clip to edit it · the lock keeps a clip for reference",
+    "piano_roll.clip_strip.hide_ghosts": "Hide ghost notes from this track",
+    "piano_roll.clip_strip.show_ghosts": "Show ghost notes from this track",
     "piano_roll.controllers.drag_to_draw": "Drag to draw",
     "piano_roll.controllers.drag_to_draw_a_block": "Drag to draw a block",
     "piano_roll.controllers.other_cc": "Other CC",

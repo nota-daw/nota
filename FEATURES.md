@@ -541,15 +541,17 @@ own window — see
   - A MIDI clip trimmed in the arrangement mutes note tails at its boundary.
   - Live edits (moving a note, changing its length) reach the engine immediately, and a
     whole drag is a single undo step.
-  - **Several clips at once**: double-click one of two or more selected MIDI clips (one
-    track or several), or right-click → **Edit selected clips together** (also in the
-    command palette), to open them together on the arrangement's bars. Selecting, moving,
+  - **Ghost notes**: selected Arrangement MIDI clips appear as read-only, track-colored
+    references in the docked and detached piano roll. Use the eye beside a track in the
+    clip strip to hide or show its ghost notes and velocity markers.
+  - **Several clips at once**: double-click one of two or more selected MIDI clips, or
+    choose **Edit selected clips together** from the context menu or command palette to
+    open them together on the arrangement's bars. Selecting, moving,
     transposing, quantizing, deleting and clip tools work across clips, one undo for the
     whole edit; a note moved past the seam into the next open clip of its track moves into
     that clip. A **clip strip** under the ruler shows the open clips: click one to make it
     the active clip (header, inspector and envelopes follow it; new notes go into it), or
-    click its lock to keep it as a dimmed, read-only reference. While the Clip tab is
-    open it follows the arrangement selection. ⌘D copies that run past a clip's end continue
+    click its lock to keep it as a dimmed, read-only reference. ⌘D copies that run past a clip's end continue
     into the next open clip; past the last one they are left out.
   - **Track mode**: the **Clip | Track** switch at the top of the inspector (also *Toggle
     clip editor track mode* in the command palette) opens every MIDI clip of the track on the

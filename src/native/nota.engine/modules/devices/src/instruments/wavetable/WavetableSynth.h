@@ -31,6 +31,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include "common/SongLfoClock.h"
 #include <nota/math/Constants.h>
 #include <cstdint>
 #include <nota/dsp/capabilities/IWavetableInstrument.h>
@@ -454,7 +455,11 @@ class WavetableSynth final : public Instrument, public dsp::capabilities::IWavet
     float exprCoef_ = exprSmoothCoef(44100.0);
     GlobalExpr gexpr_; // pitch wheel / channel pressure (pitch −1)
     double lfoPhase1_ = 0, lfoPhase2_ = 0, chorusPh_ = 0;
-    float lfoSh1_ = 0, lfoSh2_ = 0;
+    // Cycle 0 holds its own S&H step too, so the opening repeats after any history (#1187).
+    float lfoSh1_ = SongLfoClock::shValue(0, 1), lfoSh2_ = SongLfoClock::shValue(0, 2);
+    int64_t lfoCyc1_ = 0, lfoCyc2_ = 0; // the LFOs' cycle indices: S&H takes a value per cycle (#1187)
+    // Transport starts and jumps: free LFOs and the chorus re-anchor to the song (#1187).
+    SongLfoClock clock_;
     uint32_t rng_ = 0x51ed270bu;
     const float* tables_ = nullptr; // shared, read-only (sharedTables)
     std::vector<float> chorusBuf_;
