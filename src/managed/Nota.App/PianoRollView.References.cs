@@ -35,7 +35,8 @@ public sealed partial class PianoRollView
     private bool HasReferenceTimeline => _referenceClips.Count > 0;
     private double ReferenceRulerStart => HasReferenceTimeline ? -Origin : TimelineStartBeat;
     private double ReferenceRulerEnd => HasReferenceTimeline ? Math.Max(_lengthBeats, ReferenceTimelineEnd - Origin) : _lengthBeats;
-    internal double? DisplayPlayheadBeat => HasReferenceTimeline ? _referencePlayheadBeat : _playheadBeat >= 0 ? _playheadBeat : null;
+    internal double? DisplayPlayheadBeat => HasReferenceTimeline || _showArrangementPlayhead
+        ? _referencePlayheadBeat : _playheadBeat >= 0 ? _playheadBeat : null;
     private IReadOnlyList<(ArrangementView.TrackVM Track, ArrangementView.ClipVM Clip)> _referenceClips =
         Array.Empty<(ArrangementView.TrackVM, ArrangementView.ClipVM)>();
 

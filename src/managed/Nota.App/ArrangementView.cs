@@ -699,6 +699,7 @@ public sealed partial class ArrangementView : UserControl
     }
 
     internal event Action? ClipContentChanged;
+    internal double TimelineEndBeat => _totalBeats;
 
     /// <summary>When on, the grid scrolls to keep the playhead centred during playback
     /// ("Follow"); the transport-bar Follow toggle drives this. Setting it (either way)
@@ -727,7 +728,7 @@ public sealed partial class ArrangementView : UserControl
     // A scroll the user asked for (wheel, scrollbar, overview strip, drag auto-scroll):
     // while Follow is driving the view during playback, it pauses Follow instead of being
     // undone on the next tick.
-    private void NoteManualScroll()
+    internal void NoteManualScroll()
     {
         if (!_followPlayhead || _engine is not { IsPlaying: true }) return;
         _wasPlaying = true;   // this run is under way: the next tick must not read it as a new Play

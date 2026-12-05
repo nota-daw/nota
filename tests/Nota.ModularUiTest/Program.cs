@@ -824,6 +824,126 @@ if (args.Contains("--controller-redraw"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--piano-roll-follow"))
+{
+    using var followEngine = new NotaEngine();
+    int track = followEngine.AddInstrumentTrack();
+    int clip = followEngine.AddMidiClip(track, 12, 4);
+    var note = new NotaNote(60, 1, 1, 0.75f);
+    followEngine.SetClipNotes(track, clip, [note]);
+    var arrangement = new ArrangementView { Engine = followEngine };
+    var roll = new PianoRollView { FollowTimeline = arrangement };
+    var clips = ClipSet.Single(track, clip, 12, 4);
+    roll.SetClipIdentity(track, clip);
+    void Reload(bool recordingRefresh = false, bool preserveView = false)
+    {
+        followEngine.TryGetClipInfo(track, clip, out var info);
+        clips.UpdateGeometry(track, clip, info.StartBeat, info.LengthBeats);
+        roll.SetClips(clips, [new(track, clip, followEngine.GetClipNotes(track, clip))],
+            _ => Avalonia.Media.Brushes.Blue, recordingRefresh: recordingRefresh, preserveView: preserveView);
+    }
+    Reload();
+    var editor = new ClipEditorView(roll, "MIDI take", 12, followEngine, track, clip, 4);
+    var dock = new ContentControl { Content = editor };
+    var docked = new Window { Width = 1000, Height = 660, Content = dock };
+    docked.Show();
+    Pump();
+
+    var grid = Prop<Control>(roll, "_gridControl");
+    var bar = Prop<ScrollBar>(roll, "_hScroll");
+    var pitch = Prop<ScrollViewer>(roll, "_bodyScroll");
+    roll.EnsurePpb(grid.Bounds.Width);
+    Pump();
+    bool Centered(double projectBeat) =>
+        Math.Abs(roll.BeatToX(projectBeat - roll.Origin) - grid.Bounds.Width / 2) < 0.001
+        && roll.DisplayPlayheadBeat == projectBeat - roll.Origin;
+
+    followEngine.Play();
+    followEngine.RenderDeviceBlock(new float[256], 128);
+    double transportPosition = followEngine.PositionBeats;
+    roll.SetArrangementPlayhead(25, playing: true, recording: false);
+    Check(roll.ScrollBeats == 0 && roll.DisplayPlayheadBeat is null, "Follow off leaves the clip view alone");
+    roll.ZoomAt(1.3, 2);
+    pitch.Offset = new Vector(0, Math.Clamp(pitch.Offset.Y + 54, 0, Math.Max(0, pitch.Extent.Height - pitch.Viewport.Height)));
+    Pump();
+    double zoom = roll.PixelsPerBeat;
+    var pitchOffset = pitch.Offset;
+    arrangement.FollowPlayhead = true;
+    arrangement.SetPlayheadFrame(25, 25, true);
+    roll.SetArrangementPlayhead(25, playing: true, recording: false);
+    Check(Centered(25), "docked Piano Roll follows the Arrangement beat past the open clip");
+
+    roll.SetArrangementPlayhead(112, playing: true, recording: true);
+    Check(Centered(112) && bar.Maximum >= roll.ScrollBeats && bar.Value == roll.ScrollBeats,
+        "recording through silence extends the ruler and scrollbar past the last clip");
+    Reload(recordingRefresh: true);
+    Pump();
+    Check(Centered(112) && bar.Value == roll.ScrollBeats && roll.PixelsPerBeat == zoom && pitch.Offset == pitchOffset,
+        "live recording reload retains the followed beat, zoom, and pitch");
+    double visibleArrangementBeat = roll.Origin + roll.ScrollBeats;
+    followEngine.TrimClip(track, clip, 11, 5); // the editor may receive an in-place change to the clip start
+    Reload(recordingRefresh: true);
+    Check(roll.Origin == 11 && roll.Origin + roll.ScrollBeats == visibleArrangementBeat,
+        "a recording reload with a new clip origin retains the same Arrangement beat in view");
+    Check(followEngine.Undo(), "restore the original clip geometry for the remaining follow checks");
+    Reload(recordingRefresh: true);
+
+    var pointer = grid.TranslatePoint(new Point(grid.Bounds.Width / 2, pitch.Offset.Y + 70), docked)!.Value;
+    docked.MouseDown(pointer, Avalonia.Input.MouseButton.Left);
+    double beforeDrag = roll.ScrollBeats;
+    roll.SetArrangementPlayhead(115, playing: true, recording: true);
+    Check(roll.ScrollBeats == beforeDrag, "following waits while the note grid has a pointer gesture");
+    var dragEnd = pointer + new Vector(22, 0);
+    docked.MouseMove(dragEnd, Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    docked.MouseUp(dragEnd, Avalonia.Input.MouseButton.Left);
+    roll.SetArrangementPlayhead(116, playing: true, recording: true);
+    Check(Centered(116), "following resumes after the gesture ends");
+
+    double beforeWheel = roll.ScrollBeats;
+    docked.MouseWheel(pointer, new Vector(0, 1), Avalonia.Input.RawInputModifiers.Shift);
+    double manualScroll = roll.ScrollBeats;
+    roll.SetArrangementPlayhead(120, playing: true, recording: true);
+    Check(arrangement.FollowSuspended && manualScroll != beforeWheel && roll.ScrollBeats == manualScroll,
+        "manual Piano Roll scrolling pauses the shared Follow state");
+    arrangement.RevealPlayhead();
+    roll.SetArrangementPlayhead(120, playing: true, recording: true, reveal: true);
+    Check(!arrangement.FollowSuspended && Centered(120), "Show Playhead resumes the shared view");
+
+    dock.Content = null;
+    var detachedType = typeof(PianoRollView).Assembly.GetType("Nota.App.DetailWindow")!;
+    var detached = (Window)Activator.CreateInstance(detachedType, new MainWindow(), new SettingsService())!;
+    Prop<ContentControl>(detached, "ClipHost").Content = editor;
+    detached.Show(docked);
+    Pump();
+    roll.SetArrangementPlayhead(180, playing: true, recording: true);
+    Reload(recordingRefresh: true);
+    Pump();
+    Check(Centered(180), "detached Piano Roll follows beyond the last clip across recording reloads");
+    double recordedView = roll.ScrollBeats;
+    var detachedPitch = pitch.Offset;
+    Reload(preserveView: true); // Record off materializes the take through TracksChanged.
+    roll.SetArrangementPlayhead(180, playing: false, recording: false);
+    Reload(recordingRefresh: true); // the last live preview clears on the next transport tick
+    Pump();
+    Check(roll.ScrollBeats == recordedView && bar.Value == recordedView
+          && roll.PixelsPerBeat == zoom && pitch.Offset == detachedPitch,
+        "stopping and refreshing the final take preserve the followed beat, zoom, and pitch");
+    Check(followEngine.TryGetClipInfo(track, clip, out var geometry)
+        && geometry.StartBeat == 12 && geometry.LengthBeats == 4
+        && NotaNote.Same(followEngine.GetClipNotes(track, clip).Single(), note)
+        && followEngine.PositionBeats == transportPosition,
+        "following leaves the transport, clip geometry, and notes intact");
+
+    var sessionRoll = new PianoRollView { IsSessionSlot = true };
+    sessionRoll.SetNotes([note], 4);
+    sessionRoll.SetPlayhead(2, true);
+    Check(sessionRoll.DisplayPlayheadBeat == 2 && sessionRoll.ScrollBeats == 0,
+        "Session Piano Roll still shows its clip-local cursor without following Arrangement");
+    detached.Close();
+    docked.Close();
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-navigation"))
 {
     var original = new NotaNote(60, 1, 1, 0.5f);

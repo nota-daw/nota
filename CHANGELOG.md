@@ -29,6 +29,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
 
 ### Changed
+- Follow Playhead also scrolls the docked and detached Piano Roll for Arrangement MIDI. While recording, it follows into empty time beyond the last clip (#1204).
 - **Pattern works on every MIDI track** (#665). The **Pattern** tab now opens for any MIDI
   clip, not only on a Drum Rack. A Drum Rack still gives one row per pad; on other tracks
   the rows are every semitone of the octaves the clip's notes span (C2–B2 for an empty clip)
