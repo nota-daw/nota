@@ -698,7 +698,11 @@ public sealed partial class ArrangementView
         private void AutoScrollTick()
         {
             // Only clip move/resize drags autoscroll; anything else stops the timer.
-            if (_drag != Drag.Move && _drag != Drag.TrimL && _drag != Drag.TrimR && _drag != Drag.Loop && _drag != Drag.Slip) { _autoScroll?.Stop(); return; }
+            if (_drag is not (Drag.Move or Drag.TrimL or Drag.TrimR or Drag.Loop or Drag.Slip) && !IsStretching)
+            {
+                _autoScroll?.Stop();
+                return;
+            }
             const double zone = 40;                 // logical px from an edge where scrolling kicks in
             double w = Bounds.Width;
             double depth = _lastPos.X < zone ? -(zone - _lastPos.X)
