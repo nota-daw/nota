@@ -83,6 +83,12 @@ if (args.Contains("--midi-clip-trim"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--midi-clip-stretch"))
+{
+    foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--midi-tool-note-mute"))
 {
     Check(ArticulationEngineTests.SpanPreservesMute(), "MIDI Span preserves mute and metadata on selected and unselected notes");
@@ -180,6 +186,9 @@ if (args.Contains("--plugin-load"))
 if (args.Contains("--hosted-render-pool"))
 {
     foreach (var (ok, label) in HostedRenderPoolTests.Run()) Check(ok, label);
+    // Stage marker for a failed child (HostedRenderPoolTests.ReportChildCrash): past here only
+    // the process exit is left.
+    Console.WriteLine($"  (render-pool child: checks done, {failures} failed, exiting)");
     return failures == 0 ? 0 : 1;
 }
 if (args.Contains("--hosted-au-pool"))
@@ -1223,6 +1232,14 @@ if (args.Length >= 1 && args[0] == "--piano-fold")
     Console.WriteLine(failures == 0 ? "FOLD PASSED" : $"FOLD FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Pattern step sequencer alone (fast iteration): `--pattern-grid`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--pattern-grid")
+{
+    Console.WriteLine("-- pattern step sequencer --");
+    foreach (var (ok, label) in PatternGridTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "PATTERN GRID PASSED" : $"PATTERN GRID FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Session launches + recording input alone (fast iteration): `--session-input`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--session-input")
 {
@@ -1237,6 +1254,14 @@ if (args.Length >= 1 && args[0] == "--cancel-launch")
     Console.WriteLine("-- cancel queued launch --");
     foreach (var (ok, label) in CancelLaunchTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "CANCEL LAUNCH PASSED" : $"CANCEL LAUNCH FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Session launch buttons pressed by a mapped pad alone (fast iteration): `--session-launch`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--session-launch")
+{
+    Console.WriteLine("-- session launch from a pad --");
+    foreach (var (ok, label) in SessionLaunchTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "SESSION LAUNCH PASSED" : $"SESSION LAUNCH FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 if (args.Length >= 1 && args[0] == "--midi-fan-in")
@@ -16624,6 +16649,10 @@ foreach (var (ok, label) in ProjectSummaryTests.Run()) Check(ok, label);
 Console.WriteLine("-- piano roll fold --");
 foreach (var (ok, label) in FoldTests.Run()) Check(ok, label);
 
+// --- Pattern step sequencer (specs/123): per-row resolution, rows for any track, edits ---
+Console.WriteLine("-- pattern step sequencer --");
+foreach (var (ok, label) in PatternGridTests.Run()) Check(ok, label);
+
 // --- Arrangement group trays (specs/094): the header column's group slices ---
 Console.WriteLine("-- arrangement group trays --");
 foreach (var (ok, label) in GroupTrayTests.Run()) Check(ok, label);
@@ -16711,6 +16740,8 @@ foreach (var (ok, label) in MidiRoutingTests.Run()) Check(ok, label);
 foreach (var (ok, label) in CancelLaunchTests.Run()) Check(ok, label);
 Console.WriteLine("-- clip launch keys --");
 foreach (var (ok, label) in ClipLaunchKeyTests.Run()) Check(ok, label);
+Console.WriteLine("-- session launch from a pad --");
+foreach (var (ok, label) in SessionLaunchTests.Run()) Check(ok, label);
 Console.WriteLine("-- cue output --");
 foreach (var (ok, label) in CueOutputTests.Run()) Check(ok, label);
 Console.WriteLine("-- rc envelopes: live sustain --");
@@ -16850,6 +16881,7 @@ Console.WriteLine("-- articulations --");
 foreach (var (ok, label) in ArticulationImportTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationFileTests.Run()) Check(ok, label);
 CheckMidiClipTrim();
+foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationEngineTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationManagerTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationUiTests.Run()) Check(ok, label);

@@ -54,6 +54,7 @@ public static class ShortcutLayout
                 F(Loc.T("preferences.link_arrangement_clip_drag"), Loc.T("preferences.link_arrangement_clip_drag_help")),
                 F(Loc.T("preferences.arrangement_clip_loop_drag"), Loc.T("preferences.arrangement_clip_loop_drag_help")),
                 F(Loc.T("preferences.arrangement_clip_slip_drag"), Loc.T("preferences.arrangement_clip_slip_drag_help")),
+                F(Loc.T("preferences.arrangement_midi_stretch_drag"), Loc.T("preferences.arrangement_midi_stretch_drag_help")),
                 F(Loc.T("preferences.arrangement_track_zoom_wheel"), Loc.T("preferences.zoom_arrangement_track_heights")),
                 F("⇧-click   ⌘-click", Loc.T("preferences.select_a_range_of_tracks")),
             ],
@@ -168,6 +169,18 @@ public static class ShortcutLayout
             F(Loc.T("preferences.right_click_a_macro"), Loc.T("preferences.map_it_to_a_parameter")),
             F(Loc.T("preferences.drag_a_devices_header"), Loc.T("preferences.move_it_within_its_chain")),
             F(Loc.T("preferences.click_a_device"), Loc.T("preferences.select_it_for_c_x")),
+        ]));
+        groups.Add(new(Loc.T("keys.group.pattern"),
+        [
+            F(Loc.T("keys.fixed.pattern_click_step"), Loc.T("keys.fixed.pattern_click_step_action")),
+            F(Loc.T("keys.fixed.pattern_drag"), Loc.T("keys.fixed.pattern_drag_action")),
+            F(Loc.T("keys.fixed.pattern_shift_click"), Loc.T("keys.fixed.pattern_shift_click_action")),
+            F(Loc.T("keys.fixed.pattern_shift_drag_up"), Loc.T("keys.fixed.pattern_shift_drag_up_action")),
+            F(Loc.T("keys.fixed.pattern_shift_drag_across"), Loc.T("keys.fixed.pattern_shift_drag_across_action")),
+            F(Loc.T("keys.fixed.pattern_wheel"), Loc.T("keys.fixed.pattern_wheel_action")),
+            F(Loc.T("keys.fixed.pattern_row_header"), Loc.T("keys.fixed.pattern_row_header_action")),
+            F(Loc.T("keys.fixed.pattern_double_click_row"), Loc.T("keys.fixed.pattern_double_click_row_action")),
+            F(Loc.T("keys.fixed.pattern_resolution_chip"), Loc.T("keys.fixed.pattern_resolution_chip_action")),
         ]));
         groups.Add(new(Loc.T("preferences.audio_clip_editor"),
         [

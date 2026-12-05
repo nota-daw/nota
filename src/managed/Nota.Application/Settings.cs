@@ -304,6 +304,9 @@ public sealed class Settings
     public bool PianoRollNoteColorByArticulation { get; set; }
     /// <summary>Logical lane heights keyed by velocity, MPE dimension or MIDI controller.</summary>
     public Dictionary<string, double> PianoRollLaneHeights { get; set; } = new();
+    /// <summary>Step height of the Pattern grid's rows in px (specs/123): 18 normal (8 rows fit the default
+    /// docked panel) or 34 tall, the default — room to set a velocity by where you click.</summary>
+    public int PatternRowHeight { get; set; } = 34;
     /// <summary>Audio I/O setup per capture device (specs/086): switched-off inputs and their
     /// names, keyed by <see cref="InputSetups.KeyOf"/>. A device never set up has no entry.</summary>
     public Dictionary<string, InputSetup> InputSetups { get; set; } = new();

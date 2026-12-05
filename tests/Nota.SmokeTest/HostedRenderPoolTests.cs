@@ -33,6 +33,18 @@ internal static class HostedRenderPoolTests
             RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         start.ArgumentList.Add(typeof(HostedRenderPoolTests).Assembly.Location);
         start.ArgumentList.Add("--hosted-render-pool");
+        // The child has crashed natively on Linux CI after every check passed (exit code, no
+        // [FAIL], no managed exception). Have the runtime write a crash report with the native
+        // stacks when it does, so the next failure says where (see ReportChildCrash).
+        string dumpDir = Path.Combine(Path.GetTempPath(), "nota-render-pool-crash-" + Guid.NewGuid().ToString("N"));
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(dumpDir);
+            start.Environment["DOTNET_DbgEnableMiniDump"] = "1";
+            start.Environment["DOTNET_DbgMiniDumpType"] = "1"; // mini: the report is what's read
+            start.Environment["DOTNET_DbgMiniDumpName"] = Path.Combine(dumpDir, "child.%p.dmp");
+            start.Environment["DOTNET_EnableCrashReport"] = "1";
+        }
         using var child = Process.Start(start)!;
         // A native hang in the child must fail this module, not stall the whole
         // smoke suite: drain both streams while a timeout runs (ReadToEnd blocks,
@@ -49,8 +61,17 @@ internal static class HostedRenderPoolTests
             yield break;
         }
         Console.Write(stdout.GetAwaiter().GetResult());
-        if (child.ExitCode != 0) Console.Write(stderr.GetAwaiter().GetResult());
-        yield return (child.ExitCode == 0, "isolated real VST3 render-pool regressions");
+        if (child.ExitCode != 0)
+        {
+            Console.Write(stderr.GetAwaiter().GetResult());
+            ReportChildCrash(child.ExitCode, dumpDir);
+        }
+        try { if (Directory.Exists(dumpDir)) Directory.Delete(dumpDir, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        yield return (child.ExitCode == 0, child.ExitCode == 0
+            ? "isolated real VST3 render-pool regressions"
+            : $"isolated real VST3 render-pool regressions (child exit code {child.ExitCode})");
 
         if (OperatingSystem.IsMacOS())
         {
@@ -77,6 +98,60 @@ internal static class HostedRenderPoolTests
             Console.Write(auOut.GetAwaiter().GetResult());
             if (auChild.ExitCode != 0) Console.Write(auErr.GetAwaiter().GetResult());
             yield return (auChild.ExitCode == 0, "isolated macOS real AudioUnit planar + parallel regressions");
+        }
+    }
+
+    // Where a failed child ended: its exit code (on Linux and macOS 128 + N for a signal), the
+    // last stage it printed, and — when the runtime wrote one — the crash report's stacks: the
+    // crashed thread in full, every other thread's top frames (a race shows up there).
+    private static void ReportChildCrash(int exitCode, string dumpDir)
+    {
+        Console.WriteLine($"  child exit code {exitCode}"
+            + (!OperatingSystem.IsWindows() && exitCode > 128 && exitCode < 160 ? $" (signal {exitCode - 128})" : ""));
+        if (!Directory.Exists(dumpDir)) return;
+        var reports = Directory.GetFiles(dumpDir, "*.crashreport.json");
+        if (reports.Length == 0)
+        {
+            Console.WriteLine("  no crash report was written (the child exited on its own, or createdump couldn't run)");
+            return;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(reports[0]));
+            if (!doc.RootElement.TryGetProperty("payload", out var payload)
+                || !payload.TryGetProperty("threads", out var threads) || threads.ValueKind != JsonValueKind.Array)
+            {
+                Console.WriteLine("  crash report has no threads");
+                return;
+            }
+            static string Str(JsonElement e, string name)
+                => e.TryGetProperty(name, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : v.ToString()) : "";
+            static void Frames(JsonElement thread, int max)
+            {
+                if (!thread.TryGetProperty("stack_frames", out var frames) || frames.ValueKind != JsonValueKind.Array) return;
+                int n = 0;
+                foreach (var f in frames.EnumerateArray())
+                {
+                    if (n++ >= max) { Console.WriteLine("      …"); break; }
+                    string name = Str(f, "method_name") is { Length: > 0 } m ? m : Str(f, "unmanaged_name");
+                    Console.WriteLine($"      {Str(f, "filename")}!{(name.Length > 0 ? name : "?")} +{Str(f, "native_image_offset")}");
+                }
+            }
+            var all = threads.EnumerateArray().ToList();
+            foreach (var t in all.Where(t => Str(t, "crashed") is "true" or "True"))
+            {
+                Console.WriteLine($"  crashed thread {Str(t, "native_thread_id")} {Str(t, "managed_exception_type")}:");
+                Frames(t, 60);
+            }
+            foreach (var t in all.Where(t => Str(t, "crashed") is not ("true" or "True")).Take(40))
+            {
+                Console.WriteLine($"  thread {Str(t, "native_thread_id")}:");
+                Frames(t, 8);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException)
+        {
+            Console.WriteLine($"  crash report unreadable: {ex.Message}");
         }
     }
 
@@ -349,6 +424,8 @@ internal static class HostedRenderPoolTests
                 yield return (rendered > 0 && finite && renderFailure is null,
                     $"VST3 graph additions/removals during worker renders stay finite and complete ({rendered} blocks)");
             }
+            // Stage marker: a crash before this line is the engine's disposal, after it the exit.
+            Console.WriteLine("  (render-pool child: live session disposed)");
         }
         finally { NotaEngine.SetDataDir(null); }
     }

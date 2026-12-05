@@ -142,6 +142,12 @@ public sealed partial class NotaEngine
     public void TrimClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats)
     { ThrowIfDisposed(); Check(NativeMethods.ClipTrim(_handle, trackId, clipIndex, newStartBeat, newLengthBeats)); }
 
+    public bool StretchMidiClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipStretchMidi(_handle, trackId, clipIndex, newStartBeat, newLengthBeats) == NativeMethods.NotaResult.Ok;
+    }
+
     public void ResizeAudioClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats)
     { ThrowIfDisposed(); Check(NativeMethods.ClipResizeAudio(_handle, trackId, clipIndex, newStartBeat, newLengthBeats)); }
 
