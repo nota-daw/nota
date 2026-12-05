@@ -48,7 +48,6 @@ internal static class AssistantModelEval
         conn.SetAddress(url);
         conn.SelectModel(model);
         Console.WriteLine($"Assistant model eval: {model} at {url} ({kind})");
-        ModelResponder.FirstOutput = ModelResponder.FirstOutputCold = TimeSpan.FromSeconds(180);
 
         int done = 0, total = 0, undoOk = 0, undoRuns = 0, askedOk = 0;
         var clock = Stopwatch.StartNew();

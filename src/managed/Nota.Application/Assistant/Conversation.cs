@@ -96,6 +96,22 @@ public interface ITurnSink
 
     /// <summary>Asks the user about a destructive call (FR-016); waits with no time limit.</summary>
     Task<ConfirmationAnswer> AskConfirmationAsync(ToolStep step, string what, CancellationToken ct);
+
+    /// <summary>What the turn is waiting for, shown until text or a step arrives.
+    /// <paramref name="model"/> names the model for <see cref="TurnStatus.Loading"/> and
+    /// <see cref="TurnStatus.Thinking"/>.</summary>
+    void Status(TurnStatus status, string? model = null) { }
+}
+
+/// <summary>What a running turn is waiting for.</summary>
+public enum TurnStatus
+{
+    /// <summary>The manual search (and the server's details).</summary>
+    Searching,
+    /// <summary>The server is loading the model into memory.</summary>
+    Loading,
+    /// <summary>The model is reading the request and writing.</summary>
+    Thinking,
 }
 
 /// <summary>Answers a question. Called off the UI thread.</summary>

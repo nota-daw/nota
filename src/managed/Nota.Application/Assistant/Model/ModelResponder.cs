@@ -18,9 +18,13 @@ namespace Nota.Application.Assistant.Model;
 
 public sealed class ModelResponder : IAssistantResponder
 {
-    /// <summary>First output of a turn (R9): a model already in memory, and one the server is loading.</summary>
-    public static TimeSpan FirstOutput { get; set; } = TimeSpan.FromSeconds(20);
-    public static TimeSpan FirstOutputCold { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>First output of a round (R9): a model known to be in memory, and one that may not be
+    /// (loading a model from disk and reading a long prompt on a CPU can take minutes). The panel
+    /// shows what it's waiting for and for how long, and Stop ends the wait at any time.</summary>
+    public static TimeSpan FirstOutput { get; set; } = TimeSpan.FromMinutes(2);
+    public static TimeSpan FirstOutputCold { get; set; } = TimeSpan.FromMinutes(10);
+    /// <summary>The server's details (model info, what's loaded) before the turn.</summary>
+    public static TimeSpan ServerCheck { get; set; } = TimeSpan.FromSeconds(30);
     public static TimeSpan SummaryLimit { get; set; } = TimeSpan.FromSeconds(60);
 
     /// <summary>Tool calls in one request (R9).</summary>
@@ -70,14 +74,13 @@ public sealed class ModelResponder : IAssistantResponder
         IToolTurn? turn = null;
         try
         {
-            // What the server says about the model, within the first-output limit (R9): a server
-            // that doesn't answer at all falls back as soon as a reply would have been late.
-            var pre = System.Diagnostics.Stopwatch.StartNew();
+            // What the server says about the model (R9): a server that doesn't answer this within
+            // ServerCheck won't answer the chat either.
             ModelInfo? info;
             bool? loaded;
             using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                limit.CancelAfter(FirstOutput);
+                limit.CancelAfter(ServerCheck);
                 try
                 {
                     info = _conn.Models.FirstOrDefault(m => m.Id == model);
@@ -89,7 +92,9 @@ public sealed class ModelResponder : IAssistantResponder
                     throw new TimeoutException("The server didn't answer in time.");
                 }
             }
-            var firstOutput = (loaded == false ? FirstOutputCold : FirstOutput) - pre.Elapsed;
+            // A server that can't say whether the model is loaded (OpenAI-compatible ones load on
+            // demand) gets the cold limit for the first round too.
+            var firstOutput = loaded == true ? FirstOutput : FirstOutputCold;
             if (firstOutput < TimeSpan.FromMilliseconds(200)) firstOutput = TimeSpan.FromMilliseconds(200);
             int context = ContextBudget.ContextFor(info?.ContextLength);
 
@@ -111,8 +116,10 @@ public sealed class ModelResponder : IAssistantResponder
 
             string source = "model:" + model;
             int calls = 0, failed = 0;
+            bool firstRound = true;
             while (true)
             {
+                sink.Status(firstRound && loaded == false ? TurnStatus.Loading : TurnStatus.Thinking, model);
                 var req = new ChatRequest(model, messages, turn?.Offered ?? [], context);
                 Streamed? r;
                 try { r = await StreamAsync(client, req, firstOutput, sink, ct).ConfigureAwait(false); }
@@ -128,6 +135,7 @@ public sealed class ModelResponder : IAssistantResponder
                     continue;
                 }
                 firstOutput = FirstOutput;                   // the model is warm after the first round
+                firstRound = false;
                 if (r is null) return;                       // stopped with nothing written
                 if (r.Calls.Count == 0 || turn is null)
                 {
@@ -288,7 +296,7 @@ public sealed class ModelResponder : IAssistantResponder
         }
         catch (OperationCanceledException)
         {
-            throw new TimeoutException("No answer within " + firstOutput.TotalSeconds + " s.");
+            throw new TimeoutException($"No answer within {firstOutput.TotalSeconds:0} s.");
         }
         // Ollama's calls have no ids; the tool results refer to them by position.
         for (int i = 0; i < calls.Count; i++)

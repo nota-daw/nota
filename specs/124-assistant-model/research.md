@@ -156,7 +156,7 @@ with a shared project, which the clarification ruled out; keyed by path — brea
 | Limit | Value |
 |---|---|
 | Connect / list models | 5 s |
-| First output of a turn | 60 s while the server reports the model loading (Ollama `/api/ps`), else 20 s |
+| First output of a round | 2 min when the server reports the model loaded (Ollama `/api/ps`); 10 min when it is loading or can't say (OpenAI-compatible servers load on demand). The panel shows Loading / thinking with the seconds waited; Stop ends the wait. Server details (model info, loaded): 30 s |
 | Silence between streamed chunks | 30 s |
 | Tool calls per request | 25 |
 | Consecutive failed tool calls | 3 |

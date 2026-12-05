@@ -83,8 +83,8 @@ internal static class AssistantChatTests
 
     private static IEnumerable<(bool, string)> Fallbacks()
     {
-        var firstWas = (ModelResponder.FirstOutput, ModelResponder.FirstOutputCold);
-        ModelResponder.FirstOutput = ModelResponder.FirstOutputCold = TimeSpan.FromSeconds(1);
+        var firstWas = (ModelResponder.FirstOutput, ModelResponder.FirstOutputCold, ModelResponder.ServerCheck);
+        ModelResponder.FirstOutput = ModelResponder.FirstOutputCold = ModelResponder.ServerCheck = TimeSpan.FromSeconds(1);
         try
         {
             using var server = new FakeModelServer();
@@ -98,6 +98,8 @@ internal static class AssistantChatTests
             yield return (ok is { Role: ChatRole.Assistant, FallbackReason: null } && ok.Source == "model:qwen2.5:7b"
                           && ok.Markdown.Contains("nota-manual:") && sink.Appends >= 2,
                 "assistant-chat: a model's streamed reply arrives in pieces and is post-processed");
+            yield return (sink.Statuses.SequenceEqual([(TurnStatus.Loading, "qwen2.5:7b")]),
+                "assistant-chat: while the server loads the model the panel says so (" + string.Join(", ", sink.Statuses) + ")");
             var chatReq = server.Requests.Last(r => r.Path == "/api/chat");
             yield return (chatReq.Body.Contains("\"num_ctx\":16384"), "assistant-chat: Ollama's context is the model's, capped at 16 384");
 
@@ -148,10 +150,25 @@ internal static class AssistantChatTests
             var rec = Turn(recording, [], Question);
             yield return (rec.Added.Count == 1 && rec.Added[0].FallbackReason is { Length: > 0 } && server.Requests.Count(q => q.Path == "/api/chat") == 5,
                 "assistant-chat: while recording the model isn't asked");
+
+            // A model being loaded gets the cold limit; one already in memory the warm one.
+            ModelResponder.FirstOutputCold = TimeSpan.FromSeconds(6);
+            server.LineDelay = TimeSpan.FromSeconds(2);
+            server.EnqueueChat("""{"message":{"content":"Loaded at last."},"done":true}""");
+            var cold = Turn(responder, [], Question);
+            yield return (cold.Added.Count == 1 && cold.Added[0].FallbackReason is null && cold.Added[0].Markdown.Contains("Loaded at last"),
+                "assistant-chat: a model still loading may take longer than the warm limit to answer");
+            server.Ps = """{"models":[{"name":"qwen2.5:7b"}]}""";
+            server.EnqueueChat("""{"message":{"content":"too slow"},"done":true}""");
+            var warm = Turn(responder, [], Question);
+            yield return (warm.Added.Count == 1 && warm.Added[0].FallbackReason is { Length: > 0 }
+                          && warm.Statuses.SequenceEqual([(TurnStatus.Thinking, "qwen2.5:7b")]),
+                "assistant-chat: a loaded model is held to the warm limit and the panel says it's thinking");
+            server.LineDelay = TimeSpan.Zero;
         }
         finally
         {
-            (ModelResponder.FirstOutput, ModelResponder.FirstOutputCold) = firstWas;
+            (ModelResponder.FirstOutput, ModelResponder.FirstOutputCold, ModelResponder.ServerCheck) = firstWas;
         }
     }
 
@@ -434,6 +451,9 @@ internal static class AssistantChatTests
             Asked.Add((step, what));
             return Task.FromResult(Answer(step));
         }
+
+        public List<(TurnStatus Status, string? Model)> Statuses { get; } = new();
+        public void Status(TurnStatus status, string? model = null) { lock (Statuses) Statuses.Add((status, model)); }
 
         public IEnumerable<ToolStep> Steps => Added.Where(m => m.Step is not null).Select(m => m.Step!);
     }

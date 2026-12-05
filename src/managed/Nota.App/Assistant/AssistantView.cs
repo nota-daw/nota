@@ -251,6 +251,7 @@ internal sealed class AssistantView : DockPanel
     private void ShowCard(string what, Action<ConfirmationAnswer> answer)
     {
         HideCard();
+        if (_pendingLabel is not null) _messages.Children.Remove(_pendingLabel);   // waiting on the user now
         _card = new ConfirmationCard(what, a => { HideCard(); answer(a); });
         _messages.Children.Add(_card);
         ScrollToEnd();
@@ -378,6 +379,9 @@ internal sealed class AssistantView : DockPanel
         public void Insert(int index, ChatMessage message) =>
             Dispatcher.UIThread.Post(() => conv.Insert(index, message), DispatcherPriority.Normal);
 
+        public void Status(TurnStatus status, string? model = null) =>
+            Dispatcher.UIThread.Post(() => { if (Current) view.ShowStatus(status, model); }, DispatcherPriority.Normal);
+
         // FR-016: the card at the end of the chat; the request waits for the answer (Stop cancels).
         public async Task<ConfirmationAnswer> AskConfirmationAsync(ToolStep step, string what, CancellationToken ct)
         {
@@ -396,6 +400,11 @@ internal sealed class AssistantView : DockPanel
 
     private TextBlock? _pendingLabel;
     private MarkdownView? _live;
+    // What the running turn waits for, and since when: the label counts the seconds, so a model
+    // that takes minutes to load or read the request is visibly still working.
+    private string _statusText = "";
+    private DateTime _statusSince;
+    private DispatcherTimer? _statusTimer;
 
     private void ShowRunning(bool on)
     {
@@ -407,15 +416,45 @@ internal sealed class AssistantView : DockPanel
         {
             _pendingLabel ??= new TextBlock
             {
-                Text = Loc.T("assistant.searching"),
                 Foreground = NotaPalette.TextTertiary,
                 FontFamily = NotaFonts.UiFamily,
                 FontSize = 12,
             };
-            if (!_messages.Children.Contains(_pendingLabel)) _messages.Children.Add(_pendingLabel);
+            _statusTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => PaintStatus());
+            ShowStatus(TurnStatus.Searching, null);
+            _statusTimer.Start();
+        }
+        else
+        {
+            _statusTimer?.Stop();
+            if (_pendingLabel is not null) _messages.Children.Remove(_pendingLabel);
+        }
+    }
+
+    // The label below the chat while a turn waits for the model (it goes when text arrives).
+    private void ShowStatus(TurnStatus status, string? model)
+    {
+        if (_pendingLabel is null || _turn is null) return;
+        _statusText = status switch
+        {
+            TurnStatus.Loading => Loc.F("assistant.status_loading", model ?? ""),
+            TurnStatus.Thinking => Loc.F("assistant.status_thinking", model ?? ""),
+            _ => Loc.T("assistant.searching"),
+        };
+        _statusSince = DateTime.UtcNow;
+        PaintStatus();
+        if (_live is null && _card is null && !_messages.Children.Contains(_pendingLabel))
+        {
+            _messages.Children.Add(_pendingLabel);
             ScrollToEnd();
         }
-        else if (_pendingLabel is not null) _messages.Children.Remove(_pendingLabel);
+    }
+
+    private void PaintStatus()
+    {
+        if (_pendingLabel is null) return;
+        int s = (int)(DateTime.UtcNow - _statusSince).TotalSeconds;
+        _pendingLabel.Text = s < 3 ? _statusText : Loc.F("assistant.status_elapsed", _statusText, s);
     }
 
     // The reply being written: its Markdown so far with a caret, below the messages.
@@ -472,7 +511,7 @@ internal sealed class AssistantView : DockPanel
         }
         if (_card is not null) { _messages.Children.Remove(_card); _messages.Children.Add(_card); }
         if (_live is not null) _messages.Children.Add(_live);
-        else if (_turn is not null && _pendingLabel is not null && msgs.Count > 0 && msgs[^1].Role == ChatRole.User)
+        else if (_turn is not null && _pendingLabel is not null && _card is null && msgs.Count > 0 && msgs[^1].Role is ChatRole.User or ChatRole.Tool)
             _messages.Children.Add(_pendingLabel);
         ScrollToEnd();
     }
