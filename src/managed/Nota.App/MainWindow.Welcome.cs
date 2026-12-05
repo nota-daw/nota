@@ -46,7 +46,9 @@ public partial class MainWindow
             recoveryMessage: recoveryMessage,
             onRecover: recoveryMessage is null ? null
                 : () => { if (PendingRecovery is { } ri) recoveryFailed = !ApplyPendingRecovery(ri); win!.Close(); },
-            onDismissRecovery: () => { try { _recovery.ClearRecovery(); } catch { } });
+            onDismissRecovery: () => { try { _recovery.ClearRecovery(); } catch { } },
+            // Nothing opened or saved yet (a first launch): offer the demo song (#124).
+            onOpenDemo: recent.Count == 0 ? () => _ = DoOpenDemoAsync() : null);
 
         // Whatever choice closes the launcher (New / Open / recent), the crash snapshot has
         // been offered — resolve it exactly once so it isn't re-offered next launch.

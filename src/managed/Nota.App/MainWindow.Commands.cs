@@ -190,6 +190,7 @@ public partial class MainWindow
 
         // ---- Help
         B("help.docs", () => OnDocumentation(this, e));
+        B("help.demo", () => OnMenuOpenDemo(this, e));
         B("help.whatsNew", ShowWhatsNew);
         B("help.checkUpdates", () => _ = CheckForUpdatesAsync());
         B("help.about", ShowAbout);

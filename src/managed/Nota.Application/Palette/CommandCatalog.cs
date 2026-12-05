@@ -162,6 +162,7 @@ public static class CommandCatalog
 
         // ---- Help -------------------------------------------------------------------------
         C("help.docs", Loc.T("common.documentation"), Loc.T("commands.help"), "", "manual guide"),
+        C("help.demo", Loc.T("common.open_demo_project"), Loc.T("commands.help"), "", "example song sample tutorial learn"),
         C("help.whatsNew", Loc.T("common.whats_new"), Loc.T("commands.help"), "", "changelog release notes"),
         C("help.checkUpdates", Loc.T("common.check_for_updates"), Loc.T("commands.help"), "", "update upgrade new version download install"),
         C("help.about", Loc.T("common.about_nota"), Loc.T("commands.help"), "", "version"),

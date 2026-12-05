@@ -180,10 +180,43 @@ public partial class MainWindow
         if (_vm is null) return;
         if (!await ConfirmLeaveChangesAsync(Loc.T("common.new_project"),
                 Loc.T("main.files.save_your_changes_before_starting"))) return;
+        StartUntitledProject(name: null, bpm: 120, keyCode: -1);
+        Nota.Infrastructure.ProjectTemplate.ApplyDefault(Engine);   // instrument, audio, Reverb + Delay returns
+        ShowStartedProject();
+        _vm.StatusText = Loc.T("main.files.new_project");
+    }
+
+    private void OnMenuOpenDemo(object? sender, EventArgs e) => _ = DoOpenDemoAsync();
+
+    /// <summary>Help → Open demo project and the start window (#124): the demo song, built from
+    /// Nota's own instruments and kits, opens as an untitled project named after the song —
+    /// unmodified, nothing to undo, and saving it asks where.</summary>
+    private async Task DoOpenDemoAsync()
+    {
+        if (_vm is null) return;
+        if (!await ConfirmLeaveChangesAsync(Loc.T("common.open_demo_project"),
+                Loc.T("main.files.save_your_changes_before_opening"))) return;
+        var demo = Nota.Infrastructure.DemoProject.Name;
+        StartUntitledProject(demo, (decimal)Nota.Infrastructure.DemoProject.Bpm, Nota.Infrastructure.DemoProject.KeyCode);
+        string warning = Nota.Infrastructure.DemoProject.Apply(Engine, _factory, _kits);
+        ShowStartedProject();
+        _vm.StatusText = warning.Length == 0
+            ? Loc.F("main.files.opened_demo", demo)
+            : Loc.F("main.files.opened_demo_with_warning", demo, warning);
+    }
+
+    // What the window title calls an untitled project until it is saved (the demo song's
+    // name); null = "Untitled". Saving names the project after its bundle instead.
+    private string? _untitledName;
+
+    /// <summary>A fresh engine and transport for File → New or the demo song: an empty,
+    /// untitled project at <paramref name="bpm"/> in 4/4, before its content is built.</summary>
+    private void StartUntitledProject(string? name, decimal bpm, int keyCode)
+    {
         _links.Clear();    // no live-freeze links (cleared first: stale ids must not hit the new graph)
         Engine.Reset();
         // Reset transport to defaults (these setters drive the engine + UI).
-        _vm.Transport.Bpm = 120;
+        _vm!.Transport.Bpm = bpm;
         _vm.Transport.MasterVolume = 1.0;
         _vm.Transport.MetronomeOn = false;
         _vm.Transport.LoopOn = false;
@@ -191,20 +224,24 @@ public partial class MainWindow
         _vm.Transport.SyncLoop();
         _vm.Transport.TimeSigNumerator = 4;
         _vm.Transport.TimeSigDenominator = 4;
-        _vm.Transport.KeyCode = -1;
+        _vm.Transport.KeyCode = keyCode;
         _panLawLegacy = false;     // new projects use the Stereo pan law (set by the template)
         _projectPath = null;
-        if (_vm is not null) _vm.Browser.OpenProjectPath = null;
+        _untitledName = name;
+        _vm.Browser.OpenProjectPath = null;
         _learn?.Clear();   // start with a clean MIDI-map for the new project
         _devicePages?.LoadProject(null);   // a new project has no pages of its own
         _controllers?.Overrides?.LoadProject(null, _controllers.TrackIdAt);   // …nor rebinds (Story 7)
         Timeline.ResetTrackView();  // …at the default track sizes
-        Nota.Infrastructure.ProjectTemplate.ApplyDefault(Engine);   // instrument, audio, Reverb + Delay returns
+    }
+
+    // The content is built: show it as an unmodified project with no history yet.
+    private void ShowStartedProject()
+    {
         RefreshAfterLoad();
         UpdateWindowTitle();
         MarkProjectClean();
         HistoryChanged?.Invoke();   // a new project has no history yet
-        _vm.StatusText = Loc.T("main.files.new_project");
     }
 
     // The file panels start where their files live (#309): projects in the Projects folder from
@@ -284,6 +321,7 @@ public partial class MainWindow
             _vm.Transport.KeyCode = result.Transport.Key;
             _panLawLegacy = result.Transport.PanLawLegacy;
             _projectPath = dir;
+            _untitledName = null;
             _learn?.LoadMappings(dir);   // MIDI-learn mappings ride in the bundle sidecar
             _devicePages?.LoadProject(dir);   // the project's copy of edited controller pages (specs/051)
             _controllers?.Overrides?.LoadProject(dir, _controllers.TrackIdAt);   // its controller rebinds (Story 7)
@@ -347,7 +385,9 @@ public partial class MainWindow
         string? dir = _projectPath;
         if (saveAs || dir is null)
         {
-            dir = await PickProjectPathAsync(Loc.T("main.files.save_nota_project"), "Untitled.nota");
+            // An untitled project that has a name (the demo song) suggests it as the file name.
+            dir = await PickProjectPathAsync(Loc.T("main.files.save_nota_project"),
+                _untitledName is { } named ? named + ".nota" : "Untitled.nota");
             if (dir is null) return false;
         }
 
@@ -367,6 +407,7 @@ public partial class MainWindow
             // The bundle is written, so it's the open project now: set the path before the
             // version is recorded, since the History tab refreshes against it (#317).
             _projectPath = dir;
+            _untitledName = null;   // named after its bundle from now on
             string? historyNote = RecordVersion(dir, previousPath, note);   // after every sidecar is written
             RecordRecentProject(dir);    // surface it on the welcome screen next launch
             UpdateWindowTitle();
@@ -440,11 +481,11 @@ public partial class MainWindow
         if (_dirtySince is null && HasUnsavedChanges()) _dirtySince = DateTime.Now;
     }
 
-    /// <summary>The open project's name ("Untitled" until the bundle is named).</summary>
+    /// <summary>The open project's name ("Untitled", or the demo song's name, until the bundle is named).</summary>
     private string ProjectDisplayName()
         => _projectPath is { Length: > 0 } p
             ? System.IO.Path.GetFileNameWithoutExtension(p.TrimEnd('/', '\\'))
-            : Loc.T("main.files.untitled");
+            : _untitledName ?? Loc.T("main.files.untitled");
 
     /// <summary>True if the project changed since it was last created, opened or saved.</summary>
     private bool HasUnsavedChanges()

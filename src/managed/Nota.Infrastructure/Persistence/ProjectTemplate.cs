@@ -24,14 +24,20 @@ public static class ProjectTemplate
         int inst = engine.AddVoltSynthTrack();
         engine.AddMidiClip(inst, 0.0, 4.0);
         engine.AddAudioTrack();
-
-        // Returns are fully wet: a send adds only the effect, the dry signal isn't doubled.
-        AddReturn(engine, "Reverb", ReverbKind, ReverbWetOnly);
-        AddReturn(engine, "Delay", DelayKind, DelayWetOnly);
+        AddReturns(engine);
 
         engine.SetPanLaw(PanLaw.Stereo, checkpoint: false);
         engine.ClearUndoHistory();
         return inst;
+    }
+
+    /// <summary>Adds the template's "Reverb" and "Delay" returns (buses A and B), the same pair
+    /// the demo song sends to (<see cref="DemoProject"/>).</summary>
+    internal static void AddReturns(IAudioEngine engine)
+    {
+        // Returns are fully wet: a send adds only the effect, the dry signal isn't doubled.
+        AddReturn(engine, "Reverb", ReverbKind, ReverbWetOnly);
+        AddReturn(engine, "Delay", DelayKind, DelayWetOnly);
     }
 
     private static void AddReturn(IAudioEngine engine, string name, int kind, int wetOnlyParam)
