@@ -35,6 +35,7 @@ Flanger::Flanger() {
 }
 
 void Flanger::setSampleRate(double sr, int32_t /*maxBlock*/) {
+    clock_.reset();
     sr_ = sr > 0 ? sr : 44100.0;
     srA_.store(static_cast<float>(sr_), std::memory_order_relaxed);
     cycle_ = 0;
@@ -48,6 +49,7 @@ void Flanger::setSampleRate(double sr, int32_t /*maxBlock*/) {
 }
 
 void Flanger::setTransport(double beatStart, double spb, bool playing) {
+    clock_.transport(beatStart, spb, playing);
     beatStart_ = beatStart;
     spb_ = spb > 0 ? spb : 0.0;
     playing_ = playing;
@@ -72,6 +74,7 @@ void Flanger::processDsp(float* buf, int32_t frames) {
     if (restartReq_.exchange(false, std::memory_order_acquire)) {
         cycle_ = 0;
         frac_ = 0.0;
+        clock_.restart(); // an explicit restart wins over the song position (#1187)
     }
     if (clearReq_.exchange(false, std::memory_order_acquire)) clearLine();
     if (resetReq_.exchange(false, std::memory_order_acquire)) resetMeters();
@@ -89,6 +92,12 @@ void Flanger::processDsp(float* buf, int32_t frames) {
     const double rateHz = sync ? sr_ / (spb * div) : rateFreeHz();
     const double inc = rateHz / sr_;
     const bool locked = sync && playing_ && spb_ > 0.0;
+    // The transport started or jumped (a seek, a loop wrap, a stretch the engine skipped this quiet
+    // track): a free LFO takes the phase it would have here had it run from the song start, so
+    // playback from here and an export from here move alike (#1187). It used to carry on from
+    // earlier plays, while an export began at phase 0.
+    if (clock_.restart() && !locked) SongLfoClock::anchor(clock_.cyclesAt(inc), cycle_, frac_);
+    clock_.advance(frames);
     const double span = barBeats_ * std::max(1.0, std::ceil(div / barBeats_ - 1e-9));
     const double sm = 1.0 - std::exp(-1.0 / (0.015 * sr_)); // ~15 ms parameter glide
     const double msToS = sr_ * 0.001;

@@ -40,6 +40,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include "common/SongLfoClock.h"
 #include <nota/math/Constants.h>
 
 #include <algorithm>
@@ -221,6 +222,8 @@ class Chorus : public Device {
     float lineL_[kBuf] = {}, lineR_[kBuf] = {};
     int w_ = 0;
     int64_t cycle_ = 0;
+    // Transport starts and jumps: a free LFO re-anchors to the song there (#1187).
+    SongLfoClock clock_;
     double frac_ = 0.0;
     bool snap_ = true;
     int mode_ = 0;

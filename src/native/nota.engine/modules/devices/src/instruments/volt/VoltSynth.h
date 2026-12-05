@@ -49,6 +49,7 @@
 
 #include "common/EnvShape.h"
 #include "common/DeviceMath.h"
+#include "common/SongLfoClock.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/dsp/Instrument.h"
 
@@ -191,6 +192,7 @@ class VoltSynth final : public Instrument {
         sampleRate_ = sr > 0 ? sr : 44100.0;
         exprCoef_ = exprSmoothCoef(sampleRate_);
         gate_.prepare(sampleRate_, 0.0);
+        clock_.reset();
     }
 
     // MPE: bend → pitch (a keyboard's wheel uses the patch's Bend Range), pressure → level +
@@ -202,6 +204,7 @@ class VoltSynth final : public Instrument {
         beat_ = std::isfinite(beatStart) ? beatStart : 0.0;
         playing_ = playing;
         sinceBlock_ = 0;
+        clock_.transport(beatStart, samplesPerBeat, playing);
     }
     // Active (sounding) voice count, for the editor's voice meter. Message thread read
     // of an audio-thread-updated snapshot; approximate is fine.
@@ -363,8 +366,11 @@ class VoltSynth final : public Instrument {
     int64_t sinceBlock_ = 0;
     double lfoPhase1_ = 0.0, lfoPhase2_ = 0.0, vibPhase_ = 0.0;
     float lfoSh1_ = 0.0f, lfoSh2_ = 0.0f; // sample & hold values
-    double lastFreq_ = 0.0;               // portamento reference
-    int32_t held_[16] = {};               // keys down, oldest first (mono falls back through them)
+    int64_t lfoCyc1_ = 0, lfoCyc2_ = 0;   // the LFOs' cycle indices: S&H takes a value per cycle (#1187)
+    // Transport starts and jumps: free LFOs and the vibrato re-anchor to the song (#1187).
+    SongLfoClock clock_;
+    double lastFreq_ = 0.0; // portamento reference
+    int32_t held_[16] = {}; // keys down, oldest first (mono falls back through them)
     int heldCount_ = 0;
     float nlp_ = 0.0f; // noise color one-pole state
     uint32_t rng_ = 0x9E3779B9u;

@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// A free-running LFO sounds the same in playback and in the export (#1187). It used to carry its
+// phase over from earlier plays, while an export re-prepared the devices and started it from phase
+// 0 (Auto Filter, Orbit, Chorus, Phaser, Flanger) or from wherever the last run left it (Forge,
+// Vintage, Shutter), and S&H drew new random values every time. Now a free LFO takes, on a play
+// start or a jump, the phase it would have at that point of the song had it run from the start.
+//
+// The effects run on a fixed noise clip, so the output is the same sample for sample when the LFO
+// is: a play from bar 1 on a fresh engine is the reference, and a play after playing elsewhere, a
+// Stop → Play with no block between, a play from a later point and an export in 8192-frame blocks
+// must match it. Volt's and Aurora's free LFOs (on Level) are compared by their loudness contour,
+// their oscillators being free-running.
+
+using Nota.Application;
+using Nota.Infrastructure;
+
+namespace Nota.SmokeTest;
+
+internal static class EffectLfoExportTests
+{
+    private const int Sr = 48000;
+    private const double Bpm = 120;
+    private const int Seconds = 6;
+
+    private const int AutoFilter = 7, Vintage = 8, Orbit = 9, Forge = 17, Shutter = 19, Flanger = 23, Phaser = 24,
+        Chorus = 25;
+
+    // All: every render matches the reference. BarOne: the case draws noise (hiss, crackle, flutter
+    // wander), which can only repeat from the same start, so only the renders from bar 1 are held to
+    // it. Retrig: the LFO restarts at play, so a play from beat 5 is held to the export from beat 5,
+    // and the onset retrig the input level history may add allows a little more.
+    private enum Compare { All, BarOne, Retrig }
+
+    private sealed record Case(string Name, int Kind, (int Param, float Value)[] Params, Compare How = Compare.All);
+
+    // Shutter: an 8-step pattern of open and closed steps on Volume.
+    private static readonly (int, float)[] ShutterSteps =
+        Enumerable.Range(0, 8).Select(k => (28 + k, k % 2 == 0 ? 1f : 0f)).ToArray();
+
+    // Each case runs one LFO free, at a rate that doesn't divide the beat, at full depth.
+    private static readonly Case[] Cases =
+    {
+        new("Auto Filter, free sine", AutoFilter, new[] { (0, 0.5f), (9, 1f), (10, 0.47f), (11, 0f), (16, 1f), (15, 0f), (19, 0f) }),
+        new("Auto Filter, free S&H", AutoFilter, new[] { (0, 0.5f), (9, 1f), (10, 0.55f), (11, 1f), (16, 1f), (15, 0f), (19, 0f) }),
+        new("Auto Filter, synced S&H", AutoFilter, new[] { (0, 0.5f), (9, 1f), (10, 4f / 7f), (11, 1f), (16, 1f), (15, 0f), (19, 1f) }),
+        new("Auto Filter, free sine with Retrig", AutoFilter,
+            new[] { (0, 0.5f), (9, 1f), (10, 0.47f), (11, 0f), (16, 1f), (15, 0f), (19, 0f), (25, 1f) }, Compare.Retrig),
+        new("Orbit, free sine", Orbit, new[] { (0, 0.47f), (1, 1f), (2, 0f), (5, 1f), (6, 0f) }),
+        new("Orbit, free S&H", Orbit, new[] { (0, 0.55f), (1, 1f), (2, 1f), (5, 1f), (6, 0f) }),
+        new("Chorus, free", Chorus, new[] { (0, 0.6f), (2, 0f), (6, 1f), (10, 0.5f) }),
+        new("Phaser, free", Phaser, new[] { (0, 0.6f), (2, 1f), (4, 0.5f), (6, 0f) }),
+        new("Flanger, free", Flanger, new[] { (0, 0.6f), (2, 1f), (4, 0.5f), (6, 0f) }),
+        new("Forge, free LFO on drive", Forge, new[] { (0, 0.7f), (7, 1f), (9, 0.55f), (10, 0f) }),
+        new("Vintage, free wow and flutter", Vintage,
+            new[] { (3, 1f), (4, 0.6f), (5, 0f), (6, 0f), (7, 0f), (16, 0.55f), (17, 0.4f), (18, 0f) }),
+        new("Vintage, hiss, crackle and flutter wander", Vintage,
+            new[] { (3, 1f), (4, 0.6f), (5, 0.3f), (6, 0.4f), (7, 0.6f), (16, 0.55f), (17, 0.4f), (18, 0f) }, Compare.BarOne),
+        new("Shutter, free pattern", Shutter,
+            new[] { (0, 0f), (16, 0.5f), (17, 0.25f), (18, 1f), (19, 0f), (22, 0f) }.Concat(ShutterSteps).ToArray()),
+    };
+
+    private static float[] Noise()
+    {
+        var x = new float[(Seconds * 3 + 4) * Sr];
+        uint s = 0x12345678u;
+        for (int i = 0; i < x.Length; i++)
+        {
+            s = s * 1664525u + 1013904223u;
+            x[i] = ((s >> 8) / 16777216f * 2f - 1f) * 0.3f;
+        }
+        return x;
+    }
+
+    private static string WriteWav(float[] mono)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"nota-lfo-export-{Guid.NewGuid():N}.wav");
+        var inter = new float[mono.Length * 2];
+        for (int i = 0; i < mono.Length; i++) inter[2 * i] = inter[2 * i + 1] = mono[i];
+        using (var w = new Nota.Infrastructure.WavWriter(path, Sr, 2, WavBitDepth.Float32)) w.WriteFrames(inter, mono.Length);
+        return path;
+    }
+
+    private static NotaEngine MakeEffect(string wav, Case c)
+    {
+        var e = new NotaEngine();
+        e.SetBpm(Bpm);
+        int t = e.AddAudioTrack();
+        e.AddAudioClip(t, wav, 0.0);
+        int d = e.AddBuiltinDevice(t, c.Kind);
+        foreach (var (p, v) in c.Params) e.DeviceSetParam(t, d, p, v);
+        e.RenderOffline(new float[128], 64, Sr); // the device's rate
+        return e;
+    }
+
+    private static int Pi(NotaEngine e, int t, string id)
+    {
+        int n = e.PluginParamCount(t, -1);
+        for (int i = 0; i < n; i++) if (e.PluginParamId(t, -1, i) == id) return i;
+        throw new InvalidOperationException($"no param {id}");
+    }
+
+    // Volt or Aurora holding a C4 for the whole song, LFO 1 free on Level at full depth.
+    private static NotaEngine MakeSynth(bool aurora, float shape)
+    {
+        var e = new NotaEngine();
+        e.SetBpm(Bpm);
+        int t = aurora ? e.AddWavetableSynthTrack() : e.AddVoltSynthTrack();
+        void P(string id, float v) => e.PluginParamSet(t, -1, Pi(e, t, id), v);
+        P("lfo1depth", 1f);
+        P("lfo1shape", shape);
+        P("lfo1sync", 0f);
+        P("lfo1rate", (float)(Math.Log(40) / Math.Log(400))); // 2 Hz: one cycle per beat
+        P("mtx2_5", 0f); // LFO 1 → Level, full
+        // One plain oscillator, so no detuned beating moves the level besides the LFO.
+        foreach (var id in aurora
+                     ? new[] { "osc2on", "sublevel", "unison", "fxchoruson", "fxreverbon" }
+                     : new[] { "osc2level", "unison", "vibamt", "noise" })
+            P(id, 0f);
+        int c = e.AddMidiClip(t, 0, 64);
+        e.SetClipNotes(t, c, new[] { new NotaNote(60, 0, 64, 1f) });
+        e.RenderOffline(new float[128], 64, Sr);
+        return e;
+    }
+
+    private static float[] Render(NotaEngine e, bool export, int frames)
+    {
+        int block = export ? 8192 : 512;
+        var all = new float[frames * 2];
+        var buf = new float[block * 2];
+        bool first = true;
+        for (int done = 0; done < frames;)
+        {
+            int m = Math.Min(block, frames - done);
+            if (!export) e.RenderDeviceBlock(buf, m);
+            else if (first) { e.RenderOffline(buf, m, Sr); first = false; } // an export re-prepares at its rate
+            else e.RenderOffline(buf, m);
+            Array.Copy(buf, 0, all, done * 2, m * 2);
+            done += m;
+        }
+        return all;
+    }
+
+    private static void Play(NotaEngine e, double beat) { e.StopTransport(); e.Seek(beat); e.Play(); }
+
+    // The renders of one case: a reference play from bar 1 on a fresh engine, then the others, each
+    // with the song second its buffer starts at.
+    private static List<(string Label, float[] Out, double Start)> Renders(Func<NotaEngine> make, int seconds = Seconds)
+    {
+        var r = new List<(string, float[], double)>();
+        using (var e = make())
+        {
+            Play(e, 0);
+            r.Add(("play from bar 1", Render(e, false, seconds * Sr), 0));
+            Render(e, false, 777); // stop off the beat …
+            Play(e, 0);            // … and play again with no block between
+            r.Add(("Stop → Play", Render(e, false, seconds * Sr), 0));
+            Play(e, 0);
+            r.Add(("export", Render(e, true, seconds * Sr), 0));
+        }
+        using (var e = make())
+        {
+            Play(e, 10);
+            Render(e, false, (int)(1.37 * Sr)); // played elsewhere first
+            Play(e, 0);
+            r.Add(("play after playing elsewhere", Render(e, false, seconds * Sr), 0));
+        }
+        using (var e = make())
+        {
+            Play(e, 5); // from 2.5 s, off the bar
+            r.Add(("play from beat 5", Render(e, false, (seconds - 2) * Sr), 2.5));
+        }
+        using (var e = make())
+        {
+            Play(e, 5);
+            r.Add(("export from beat 5", Render(e, true, (seconds - 2) * Sr), 2.5));
+        }
+        return r;
+    }
+
+    // RMS of the difference over the RMS of the reference, from song second `from` to `to`.
+    private static double Mismatch(float[] refOut, float[] other, double otherStart, double from, double to)
+    {
+        int a = (int)(from * Sr), b = (int)(to * Sr), o = (int)Math.Round(otherStart * Sr);
+        double d = 0, n = 0;
+        for (int i = a; i < b; i++)
+            for (int ch = 0; ch < 2; ch++)
+            {
+                double x = refOut[i * 2 + ch], y = other[(i - o) * 2 + ch];
+                d += (x - y) * (x - y);
+                n += x * x;
+            }
+        return n > 0 ? Math.Sqrt(d / n) : 1.0;
+    }
+
+    // A synth's level over the beat (64 bins, averaged over the beats from `fromBeat` to `toBeat`)
+    // and beat by beat, each normalized to its mean: averaging over beats keeps the oscillators'
+    // own beating out of it, and the LFO runs one cycle per beat.
+    private static (double[] InBeat, double[] PerBeat) Profile(float[] st, double startBeat, int fromBeat, int toBeat)
+    {
+        double spb = Sr * 60.0 / Bpm;
+        int win = (int)(spb / 64);
+        var inBeat = new double[64];
+        var perBeat = new double[toBeat - fromBeat];
+        for (int b = fromBeat; b < toBeat; b++)
+            for (int k = 0; k < 64; k++)
+            {
+                int s0 = (int)Math.Round((b - startBeat) * spb) + k * win;
+                double sum = 0;
+                for (int i = s0; i < s0 + win; i++) sum += st[i * 2] * st[i * 2] + st[i * 2 + 1] * st[i * 2 + 1];
+                inBeat[k] += sum;
+                perBeat[b - fromBeat] += sum;
+            }
+        static double[] Norm(double[] v) { double m = v.Average(); return m > 0 ? v.Select(x => x / m).ToArray() : v; }
+        return (Norm(inBeat), Norm(perBeat));
+    }
+
+    private static double Rms(double[] a, double[] b) => Math.Sqrt(a.Zip(b, (x, y) => (x - y) * (x - y)).Average());
+
+    public static IEnumerable<(bool, string)> Run()
+    {
+        string wav = WriteWav(Noise());
+        try
+        {
+            foreach (var c in Cases)
+            {
+                var r = Renders(() => MakeEffect(wav, c));
+                var refOut = r[0].Out;
+                double level = Math.Sqrt(refOut.Skip(Sr * 2).Take(Sr * 4).Average(v => (double)v * v));
+                var checks = new List<(string Label, double M)>();
+                foreach (var x in r.Skip(1))
+                {
+                    bool fromBarOne = x.Start == 0;
+                    if (c.How == Compare.BarOne && !fromBarOne) continue;
+                    if (c.How == Compare.Retrig && !fromBarOne)
+                    {
+                        if (x.Label.StartsWith("export")) // a restart at beat 5: the play from there is its reference
+                            checks.Add(($"{x.Label} against the play from beat 5", Mismatch(r[4].Out, x.Out, 0, 0.5, Seconds - 2)));
+                        continue;
+                    }
+                    checks.Add((x.Label, Mismatch(refOut, x.Out, x.Start, 3.0, Seconds)));
+                }
+                double tol = c.How == Compare.Retrig ? 0.05 : 0.01;
+                var off = checks.Where(x => x.M > tol).ToList();
+                yield return (level > 1e-3 && off.Count == 0,
+                    $"{c.Name}: playback and export match after any history{(c.How == Compare.BarOne ? "" : " and from any start")} (worst {checks.Max(x => x.M):E1} of the level{(off.Count > 0 ? "; differ: " + string.Join(", ", off.Select(o => $"{o.Label} {o.M:0.00}")) : "")}{(level <= 1e-3 ? "; silent" : "")})");
+            }
+
+            foreach (var (aurora, shape, name) in new[] { (false, 0f, "Volt, free sine LFO"), (false, 1f, "Volt, free S&H LFO"),
+                         (true, 0f, "Aurora, free sine LFO"), (true, 1f, "Aurora, free S&H LFO") })
+            {
+                var r = Renders(() => MakeSynth(aurora, shape), 8);
+                var refP = Profile(r[0].Out, 0, 6, 16);
+                double swing = Math.Max(refP.InBeat.Max() - refP.InBeat.Min(), refP.PerBeat.Max() - refP.PerBeat.Min());
+                var checks = r.Skip(1).Select(x =>
+                {
+                    var p = Profile(x.Out, x.Start * Bpm / 60.0, 6, 16);
+                    return (x.Label, M: Math.Max(Rms(refP.InBeat, p.InBeat), Rms(refP.PerBeat, p.PerBeat)));
+                }).ToList();
+                var off = checks.Where(x => x.M > 0.05).ToList();
+                yield return (swing > 0.3 && off.Count == 0,
+                    $"{name}: the level moves alike in playback and export, after any history and from any start (worst {checks.Max(x => x.M):0.000}, swing {swing:0.00}{(off.Count > 0 ? "; differ: " + string.Join(", ", off.Select(o => $"{o.Label} {o.M:0.00}")) : "")})");
+            }
+        }
+        finally { try { File.Delete(wav); } catch { } }
+    }
+}
