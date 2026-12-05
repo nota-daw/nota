@@ -69,3 +69,22 @@ clock_.advance(frames);
   Twin/Consort/Pentad (they already reseed on a play start or jump), per-voice LFOs that restart
   on each note (already deterministic).
 - Under a tempo map the anchor uses the block's own tempo (`beat · spb`).
+
+## Review follow-up (PR #1193)
+
+- **Twin's built-in Chorus, Flanger and Phaser** don't follow the song (`followSong(false)`, via
+  `SongLfoClock::follow`). Twin runs them in its own control chunks, which don't line up with the
+  song's blocks, so the clock read every block as a jump and re-anchored at block-size-dependent
+  points; a frozen Twin no longer matched its live render (Linux CI). Twin already restarts their
+  LFOs on every silent start or jump (`resetAll`).
+- **Volt / Aurora synced S&H**: cycle 0 now holds its own step (`shValue(0, salt)`) from the start,
+  instead of 0 on a fresh synth and its hash after other plays.
+- **Vintage**: a restart also clears the flutter wander and its target, crackle clicks and the hiss
+  filter, as an export's prepare does.
+- **Tests** (`--lfo-export`): effects are compared from 20 ms after the start (the opening counts);
+  synced S&H cases for Volt and Aurora compared from the first beat (tolerance 0.02); a quiet gap on
+  an audio track compared with a play from the gap's end; an instrument track whose chain the engine
+  skips, with the Phaser's LFO phase after it wakes compared live, in the export and from beat 7;
+  a rate change while playing doesn't restart the LFO. Checked against the faults: the stale flutter
+  state fails the Vintage noise case (0.04), cycle-zero S&H fails Aurora's synced case, and ignoring
+  forward jumps fails the skipped-chain case (phase 0.5245 against 1.7285).

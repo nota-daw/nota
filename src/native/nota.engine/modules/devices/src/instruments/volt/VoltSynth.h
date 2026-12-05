@@ -365,8 +365,9 @@ class VoltSynth final : public Instrument {
     // note or expression event, with one setTransport for the whole block.
     int64_t sinceBlock_ = 0;
     double lfoPhase1_ = 0.0, lfoPhase2_ = 0.0, vibPhase_ = 0.0;
-    float lfoSh1_ = 0.0f, lfoSh2_ = 0.0f; // sample & hold values
-    int64_t lfoCyc1_ = 0, lfoCyc2_ = 0;   // the LFOs' cycle indices: S&H takes a value per cycle (#1187)
+    // Sample & hold values: cycle 0 holds its own step too, so the opening repeats after any history (#1187).
+    float lfoSh1_ = SongLfoClock::shValue(0, 1), lfoSh2_ = SongLfoClock::shValue(0, 2);
+    int64_t lfoCyc1_ = 0, lfoCyc2_ = 0; // the LFOs' cycle indices: S&H takes a value per cycle (#1187)
     // Transport starts and jumps: free LFOs and the vibrato re-anchor to the song (#1187).
     SongLfoClock clock_;
     double lastFreq_ = 0.0; // portamento reference

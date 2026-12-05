@@ -159,6 +159,10 @@ void Vintage::process(float* buf, int32_t frames) {
         rng_ = 0x9E3779B9u ^ seed;
         crkRng_ = 0x85EBCA6Bu ^ seed;
         flutRng_ = 0xC2B2AE35u ^ seed;
+        // The noise generators' own state starts over with their streams, as an export's prepare
+        // clears it: the flutter wander and its target, a crackle click, the hiss filter.
+        flutNoise_ = flutNoiseT_ = 0.0f;
+        for (int c = 0; c < 2; ++c) clickEnv_[c] = hissHp_[c] = hissPrev_[c] = 0.0f;
     }
     clock_.advance(frames);
 

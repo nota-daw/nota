@@ -82,13 +82,16 @@ internal static class EffectLfoExportTests
         return path;
     }
 
-    private static NotaEngine MakeEffect(string wav, Case c)
+    private static NotaEngine MakeEffect(string wav, Case c) => MakeEffect(wav, c, out _, out _);
+
+    private static NotaEngine MakeEffect(string wav, Case c, out int t, out int d, string? wav2 = null, double beat2 = 0)
     {
         var e = new NotaEngine();
         e.SetBpm(Bpm);
-        int t = e.AddAudioTrack();
+        t = e.AddAudioTrack();
         e.AddAudioClip(t, wav, 0.0);
-        int d = e.AddBuiltinDevice(t, c.Kind);
+        if (wav2 != null) e.AddAudioClip(t, wav2, beat2);
+        d = e.AddBuiltinDevice(t, c.Kind);
         foreach (var (p, v) in c.Params) e.DeviceSetParam(t, d, p, v);
         e.RenderOffline(new float[128], 64, Sr); // the device's rate
         return e;
@@ -101,8 +104,9 @@ internal static class EffectLfoExportTests
         throw new InvalidOperationException($"no param {id}");
     }
 
-    // Volt or Aurora holding a C4 for the whole song, LFO 1 free on Level at full depth.
-    private static NotaEngine MakeSynth(bool aurora, float shape)
+    // Volt or Aurora holding a C4 for the whole song, LFO 1 on Level at full depth: free at 2 Hz, or
+    // synced to one cycle per beat.
+    private static NotaEngine MakeSynth(bool aurora, float shape, bool synced = false)
     {
         var e = new NotaEngine();
         e.SetBpm(Bpm);
@@ -110,7 +114,7 @@ internal static class EffectLfoExportTests
         void P(string id, float v) => e.PluginParamSet(t, -1, Pi(e, t, id), v);
         P("lfo1depth", 1f);
         P("lfo1shape", shape);
-        P("lfo1sync", 0f);
+        P("lfo1sync", synced ? 3f / 7f : 0f); // 3/7: one beat
         P("lfo1rate", (float)(Math.Log(40) / Math.Log(400))); // 2 Hz: one cycle per beat
         P("mtx2_5", 0f); // LFO 1 → Level, full
         // One plain oscillator, so no detuned beating moves the level besides the LFO.
@@ -239,7 +243,9 @@ internal static class EffectLfoExportTests
                             checks.Add(($"{x.Label} against the play from beat 5", Mismatch(r[4].Out, x.Out, 0, 0.5, Seconds - 2)));
                         continue;
                     }
-                    checks.Add((x.Label, Mismatch(refOut, x.Out, x.Start, 3.0, Seconds)));
+                    // From 20 ms after the start: the opening must match too (an earlier play's audio
+                    // can only linger in the delay lines for those few ms).
+                    checks.Add((x.Label, Mismatch(refOut, x.Out, x.Start, x.Start + 0.02, Seconds)));
                 }
                 double tol = c.How == Compare.Retrig ? 0.05 : 0.01;
                 var off = checks.Where(x => x.M > tol).ToList();
@@ -247,21 +253,143 @@ internal static class EffectLfoExportTests
                     $"{c.Name}: playback and export match after any history{(c.How == Compare.BarOne ? "" : " and from any start")} (worst {checks.Max(x => x.M):E1} of the level{(off.Count > 0 ? "; differ: " + string.Join(", ", off.Select(o => $"{o.Label} {o.M:0.00}")) : "")}{(level <= 1e-3 ? "; silent" : "")})");
             }
 
-            foreach (var (aurora, shape, name) in new[] { (false, 0f, "Volt, free sine LFO"), (false, 1f, "Volt, free S&H LFO"),
-                         (true, 0f, "Aurora, free sine LFO"), (true, 1f, "Aurora, free S&H LFO") })
+            // The renders from bar 1 are compared from the first beat, so the opening cycle counts too
+            // (a synced S&H once held 0 there on a fresh engine and its own step after other plays).
+            foreach (var (aurora, shape, synced, name) in new[] { (false, 0f, false, "Volt, free sine LFO"),
+                         (false, 1f, false, "Volt, free S&H LFO"), (false, 1f, true, "Volt, synced S&H LFO"),
+                         (true, 0f, false, "Aurora, free sine LFO"), (true, 1f, false, "Aurora, free S&H LFO"),
+                         (true, 1f, true, "Aurora, synced S&H LFO") })
             {
-                var r = Renders(() => MakeSynth(aurora, shape), 8);
+                var r = Renders(() => MakeSynth(aurora, shape, synced), 8);
+                var refAll = Profile(r[0].Out, 0, 0, 16);
                 var refP = Profile(r[0].Out, 0, 6, 16);
                 double swing = Math.Max(refP.InBeat.Max() - refP.InBeat.Min(), refP.PerBeat.Max() - refP.PerBeat.Min());
                 var checks = r.Skip(1).Select(x =>
                 {
-                    var p = Profile(x.Out, x.Start * Bpm / 60.0, 6, 16);
-                    return (x.Label, M: Math.Max(Rms(refP.InBeat, p.InBeat), Rms(refP.PerBeat, p.PerBeat)));
+                    bool fromBarOne = x.Start == 0;
+                    var rp = fromBarOne ? refAll : refP;
+                    var p = Profile(x.Out, x.Start * Bpm / 60.0, fromBarOne ? 0 : 6, 16);
+                    return (x.Label, M: Math.Max(Rms(rp.InBeat, p.InBeat), Rms(rp.PerBeat, p.PerBeat)));
                 }).ToList();
-                var off = checks.Where(x => x.M > 0.05).ToList();
+                var off = checks.Where(x => x.M > 0.02).ToList();
                 yield return (swing > 0.3 && off.Count == 0,
                     $"{name}: the level moves alike in playback and export, after any history and from any start (worst {checks.Max(x => x.M):0.000}, swing {swing:0.00}{(off.Count > 0 ? "; differ: " + string.Join(", ", off.Select(o => $"{o.Label} {o.M:0.00}")) : "")})");
             }
+        }
+        finally { try { File.Delete(wav); } catch { } }
+
+        foreach (var check in QuietGapChecks()) yield return check;
+        foreach (var check in SkippedChainChecks()) yield return check;
+        yield return RateChangeCheck();
+    }
+
+    // A quiet stretch: a clip ends, nothing plays for 2 s and the engine lets the effect's chain sleep,
+    // then another clip starts. The LFO re-anchors to the song on waking, so after the gap it sounds as
+    // in a play started right there (it used to wake where it had stalled), live (512) and in the
+    // export (8192) alike.
+    private const double GapFrom = 1.5, GapTo = 3.5;
+
+    private static IEnumerable<(bool, string)> QuietGapChecks()
+    {
+        string wav = WriteWav(Noise().Take((int)(GapFrom * Sr)).ToArray());
+        string wav2 = WriteWav(Noise());
+        double beat2 = GapTo * Bpm / 60.0;
+        try
+        {
+            foreach (var c in Cases.Where(c => c.How != Compare.Retrig))
+            {
+                float[] live, export, there;
+                using (var e = MakeEffect(wav, c, out _, out _, wav2, beat2)) { Play(e, 0); live = Render(e, false, Seconds * Sr); }
+                using (var e = MakeEffect(wav, c, out _, out _, wav2, beat2)) { Play(e, 0); export = Render(e, true, Seconds * Sr); }
+                using (var e = MakeEffect(wav, c, out _, out _, wav2, beat2)) { Play(e, beat2); there = Render(e, false, (int)((Seconds - GapTo) * Sr)); }
+                var checks = new List<(string Label, double M)> { ("export", Mismatch(live, export, 0, GapTo + 0.02, Seconds)) };
+                // Noise (hiss) keeps Vintage's chain awake through the gap, so its streams aren't re-seeded there.
+                if (c.How != Compare.BarOne)
+                {
+                    checks.Add(("playback against a play from the gap's end", Mismatch(live, there, GapTo, GapTo + 0.02, Seconds)));
+                    checks.Add(("export against a play from the gap's end", Mismatch(export, there, GapTo, GapTo + 0.02, Seconds)));
+                }
+                var off = checks.Where(x => x.M > 0.01).ToList();
+                yield return (off.Count == 0, $"{c.Name}: after a quiet gap playback and export pick up where the song is (worst {checks.Max(x => x.M):E1} of the level{(off.Count > 0 ? "; differ: " + string.Join(", ", off.Select(o => $"{o.Label} {o.M:0.00}")) : "")})");
+            }
+        }
+        finally { try { File.Delete(wav); File.Delete(wav2); } catch { } }
+    }
+
+    // The engine's own sleep: on an instrument track that goes quiet, the engine stops running the
+    // instrument and its whole chain (an effect on an audio track keeps being run and idles itself).
+    // Volt plays beats 0–2 and from beat 7; a free Phaser sits after it. The Phaser's LFO stands still
+    // while the chain is skipped and must, after it wakes, be where the song puts it: at 5.12 s its
+    // phase is the same live, in the export and in a play started at beat 7.
+    private static IEnumerable<(bool, string)> SkippedChainChecks()
+    {
+        var ph = Cases.First(c => c.Kind == Phaser);
+        const double At = 5.12; // a multiple of both block sizes
+        NotaEngine Make(out int t, out int d)
+        {
+            var e = new NotaEngine();
+            e.SetBpm(Bpm);
+            t = e.AddVoltSynthTrack();
+            int clip = e.AddMidiClip(t, 0, 16);
+            e.SetClipNotes(t, clip, new[] { new NotaNote(60, 0, 2, 1f), new NotaNote(60, 7, 5, 1f) });
+            d = e.AddBuiltinDevice(t, Phaser);
+            foreach (var (p, v) in ph.Params) e.DeviceSetParam(t, d, p, v);
+            e.RenderOffline(new float[128], 64, Sr);
+            return e;
+        }
+        double PhaseAt(bool export, double startBeat)
+        {
+            using var e = Make(out int t, out int d);
+            Play(e, startBeat);
+            Render(e, export, (int)Math.Round((At - startBeat * 60.0 / Bpm) * Sr));
+            return LfoPhase(e, t, d);
+        }
+
+        double a, b;
+        using (var e = Make(out int t, out int d))
+        {
+            Play(e, 0);
+            Render(e, false, (int)(2.6 * Sr));
+            a = LfoPhase(e, t, d);
+            Render(e, false, Sr / 2);
+            b = LfoPhase(e, t, d);
+        }
+        yield return (a == b, $"a quiet Volt track's chain sleeps: its Phaser's LFO stands still in the gap ({a:0.0000} → {b:0.0000})");
+
+        double live = PhaseAt(false, 0), export = PhaseAt(true, 0), there = PhaseAt(false, 7);
+        double worst = Math.Max(Math.Abs(live - there), Math.Abs(export - there));
+        yield return (worst < 1e-6,
+            $"after the chain wakes, its free LFO is where the song puts it, live and in the export (phase {live:0.0000} / {export:0.0000}, a play from beat 7 {there:0.0000})");
+    }
+
+    // The LFO phase in the telemetry: Auto Filter's S_LfoPhase (0..1) and Phaser's S_WinPhase (0..2) are both slot 5.
+    private static double LfoPhase(NotaEngine e, int t, int d)
+    {
+        var s = new float[64];
+        e.DeviceScope(t, d, s, s.Length);
+        return s[5];
+    }
+
+    // Moving the rate during continuous playback doesn't restart the LFO: only a start or a jump
+    // re-anchors it, so its phase runs on from where it was, by about one block at the new rate.
+    private static (bool, string) RateChangeCheck()
+    {
+        string wav = WriteWav(Noise());
+        try
+        {
+            var af = Cases[0];
+            using var e = MakeEffect(wav, af, out int t, out int d);
+            Play(e, 0);
+            Render(e, false, 2 * Sr);
+            double before = LfoPhase(e, t, d);
+            const float newRate = 0.6f; // 0.49 → 1.45 Hz
+            e.DeviceSetParam(t, d, 10, newRate);
+            Render(e, false, 512);
+            double after = LfoPhase(e, t, d);
+            double step = ((after - before) % 1.0 + 1.0) % 1.0;
+            double lo = 512 * 0.01 * Math.Pow(4000, 0.47) / Sr, hi = 512 * 0.01 * Math.Pow(4000, newRate) / Sr;
+            bool ok = step > lo * 0.5 && step < hi * 1.5;
+            return (ok, $"moving Auto Filter's LFO rate while playing doesn't restart the LFO (phase moved {step:0.0000} in a block, {lo:0.0000}–{hi:0.0000} expected)");
         }
         finally { try { File.Delete(wav); } catch { } }
     }

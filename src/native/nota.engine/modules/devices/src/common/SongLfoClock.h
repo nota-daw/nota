@@ -31,10 +31,18 @@ class SongLfoClock {
         restart_ = false;
     }
 
+    // Off for a device a host drives in its own chunks and restarts itself (Twin's effects): its
+    // blocks don't line up with the song's, so they would read as jumps. Then restart() never fires.
+    void follow(bool on) {
+        follow_ = on;
+        if (!on) restart_ = false;
+    }
+
     // From setTransport(). A start or a jump arms restart().
     void transport(double beatStart, double spb, bool playing) {
         const bool ok = std::isfinite(beatStart) && spb > 0.0;
-        if (playing && ok && (!playing_ || !(std::fabs(beatStart - next_) * spb <= kJumpSamples))) restart_ = true;
+        if (follow_ && playing && ok && (!playing_ || !(std::fabs(beatStart - next_) * spb <= kJumpSamples)))
+            restart_ = true;
         playing_ = playing && ok;
         if (ok) {
             pos_ = beatStart * spb;
@@ -83,7 +91,7 @@ class SongLfoClock {
   private:
     static constexpr double kJumpSamples = 2.0; // further than this from where the last block ended
     double pos_ = 0.0, next_ = 0.0, spb_ = 0.0;
-    bool playing_ = false, restart_ = false;
+    bool playing_ = false, restart_ = false, follow_ = true;
 };
 
 } // namespace nota

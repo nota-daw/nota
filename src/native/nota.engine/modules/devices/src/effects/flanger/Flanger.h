@@ -115,6 +115,8 @@ class Flanger : public Device {
     // Musical clock for Sync (engine calls this before process()).
     void setTransport(double beatStart, double spb, bool playing) override;
     void setTransportInfo(const TransportInfo& ti) override;
+    // Off when a host restarts the LFO itself and runs the effect in its own chunks (Twin, #1187).
+    void followSong(bool on) { clock_.follow(on); }
 
     void process(float* buf, int32_t frames) override;
 
