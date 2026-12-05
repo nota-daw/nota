@@ -24,6 +24,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 - Both docked and detached Piano Rolls show read-only ghost notes from selected Arrangement MIDI clips (#1192).
+- An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
 
 ### Changed
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).

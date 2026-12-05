@@ -919,7 +919,9 @@ public partial class MainWindow
             // screen, after another clip (another track) is already the editor's (#649).
             AuditionOn = (pitch, vel) => AuditionNoteOn(heardOn = roll.AuditionTrackId > 0 ? roll.AuditionTrackId : _editorTrackId, pitch, vel),
             AuditionOff = pitch => Engine.TrackNoteOff(heardOn > 0 ? heardOn : roll.AuditionTrackId > 0 ? roll.AuditionTrackId : _editorTrackId, pitch),
-            ClipNameOf = (t, c) => Engine.GetClipName(t, c) is { Length: > 0 } n ? n : Loc.F("main.detail.track_clip", t),
+            ClipNameOf = (t, c) => Timeline.ClipDisplayName(t, c)
+                ?? (Engine.GetClipName(t, c) is { Length: > 0 } name ? name
+                    : ChipTrackInfo(t, out var info) ? TrackNames.Of(Engine, info) : Loc.F("main.detail.track_clip", t)),
             Bpm = () => Engine.Bpm,   // the ruler's time display (#275)
             // The ruler moves the transport (#50): editor beat → arrangement beat.
             Seek = local =>

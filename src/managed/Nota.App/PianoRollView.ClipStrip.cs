@@ -11,8 +11,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Localization;
@@ -32,8 +34,10 @@ public sealed partial class PianoRollView
         public const double RowH = 18;
         private const double BarInset = 2, LockW = 16, Stripe = 3;
         private readonly PianoRollView _o;
-        private readonly List<int> _rowOf = new();   // per slot: its row
-        private int _rows = 1;
+        private readonly record struct Bar(int Track, int Clip, double Start, double End, int Slot, ISolidColorBrush Brush);
+        private readonly List<(Bar Bar, int Row)> _bars = new();
+        private readonly List<(int Track, ToggleButton Button)> _eyes = new();
+        public Canvas Gutter { get; } = new() { Background = KeysBg };
 
         public ClipStrip(PianoRollView o)
         {
@@ -46,28 +50,100 @@ public sealed partial class PianoRollView
         public void Relayout()
         {
             var set = _o._set;
-            IsVisible = set.IsMulti;
-            _rowOf.Clear();
-            var rowEnds = new List<double>();
+            var clips = new List<Bar>();
             for (int k = 0; k < set.Count; k++)
             {
-                double s = set.EditorStart(k), e = set.EditorEnd(k);
-                int r = rowEnds.FindIndex(end => end <= s + 1e-9);
-                if (r < 0) { r = rowEnds.Count; rowEnds.Add(e); } else rowEnds[r] = e;
-                _rowOf.Add(r);
+                var clip = set.Clips[k];
+                clips.Add(new Bar(clip.TrackId, clip.ClipIndex, set.EditorStart(k), set.EditorEnd(k), k,
+                    k < _o._slotBrushes.Count ? _o._slotBrushes[k] : _o._trackBrush));
             }
-            _rows = Math.Max(1, rowEnds.Count);
-            Height = _rows * RowH;
+            foreach (var (track, clip) in _o._referenceClips)
+                if (set.IndexOf(track.Id, clip.ClipIndex) < 0)
+                    clips.Add(new Bar(track.Id, clip.ClipIndex, clip.StartBeat - set.Origin,
+                        clip.StartBeat + clip.LengthBeats - set.Origin, -1, ArrangementView.TrackBrush(track.ColorIndex)));
+            IsVisible = set.IsMulti || clips.Count > set.Count;
+            var bars = new List<(Bar Bar, int Row)>();
+            int rows = 0;
+            foreach (var track in clips.GroupBy(clip => clip.Track))
+            {
+                var rowEnds = new List<double>();
+                foreach (var clip in track.OrderBy(clip => clip.Start))
+                {
+                    int row = rowEnds.FindIndex(end => end <= clip.Start + 1e-9);
+                    if (row < 0) { row = rowEnds.Count; rowEnds.Add(clip.End); }
+                    else rowEnds[row] = clip.End;
+                    bars.Add((clip, rows + row));
+                }
+                rows += rowEnds.Count;
+            }
+            if (!_bars.SequenceEqual(bars))
+            {
+                _bars.Clear();
+                _bars.AddRange(bars);
+                _eyes.Clear();
+                Gutter.Children.Clear();
+                foreach (var row in _bars.DistinctBy(entry => entry.Row))
+                {
+                    int track = row.Bar.Track;
+                    var eye = new ToggleButton
+                    {
+                        Width = 24, Height = RowH, Padding = new Thickness(0), Classes = { "icon", "ghost-eye" },
+                    };
+                    eye.Click += (_, _) =>
+                    {
+                        _o.SetGhostTrackVisible(track, eye.IsChecked == true);
+                        RefreshEyes();
+                    };
+                    Canvas.SetLeft(eye, 4);
+                    Canvas.SetTop(eye, row.Row * RowH);
+                    Gutter.Children.Add(eye);
+                    _eyes.Add((track, eye));
+                }
+                RefreshEyes();
+            }
+            Height = Math.Max(1, rows) * RowH;
+            Gutter.Height = Height;
             _o.FitControllerLanes();
             InvalidateVisual();
         }
 
-        private Rect BarRect(int slot)
+        private void RefreshEyes()
         {
-            var set = _o._set;
-            double x0 = _o.BeatToX(set.EditorStart(slot)), x1 = _o.BeatToX(set.EditorEnd(slot));
-            int row = slot < _rowOf.Count ? _rowOf[slot] : 0;
+            foreach (var (track, eye) in _eyes)
+            {
+                bool shown = !_o._hiddenGhostTracks.Contains(track);
+                string label = Loc.T(shown ? "piano_roll.clip_strip.hide_ghosts" : "piano_roll.clip_strip.show_ghosts");
+                eye.IsChecked = shown;
+                eye.Content = new Glyph(shown ? GlyphKind.Eye : GlyphKind.EyeOff, 13)
+                {
+                    Foreground = shown ? NotaPalette.TextSecondary : NotaPalette.TextMuted,
+                };
+                ToolTip.SetTip(eye, label);
+                Avalonia.Automation.AutomationProperties.SetName(eye, label);
+            }
+        }
+
+        private Rect BarRect(Bar bar, int row)
+        {
+            double x0 = _o.BeatToX(bar.Start), x1 = _o.BeatToX(bar.End);
             return new Rect(x0 + 1, row * RowH + BarInset, Math.Max(2, x1 - x0 - 2), RowH - 2 * BarInset);
+        }
+
+        private NotaFormattedText? ClipLabel(Bar clip, Rect bar, bool active, IBrush ink, out Point position)
+        {
+            double x = bar.X + (active ? 6 : Stripe + 5);
+            double room = bar.Right - x - (active ? 6 : LockW + 2);
+            position = default;
+            if (room <= 12) return null;
+            string name = _o.ClipNameOf?.Invoke(clip.Track, clip.Clip) ?? Loc.F("common.track_n", clip.Track);
+            var text = new NotaFormattedText(name, NotaNum.Culture, FlowDirection.LeftToRight, NotaFonts.SansMedium, 9, ink)
+            {
+                MaxTextWidth = room,
+                Trimming = TextTrimming.CharacterEllipsis,
+                MaxLineCount = 1,
+            };
+            position = new Point(x, bar.Y + (bar.Height - text.Height) / 2);
+            return text;
         }
 
         public override void Render(DrawingContext ctx)
@@ -77,13 +153,12 @@ public sealed partial class PianoRollView
             ctx.FillRectangle(KeysBg, new Rect(0, 0, w, h));
             ctx.DrawLine(new Pen(Divider, 1), new Point(0, h - 0.5), new Point(w, h - 0.5));
             var set = _o._set;
-            if (!set.IsMulti) return;
-            for (int k = 0; k < set.Count; k++)
+            foreach (var (clip, row) in _bars)
             {
-                var r = BarRect(k);
+                var r = BarRect(clip, row);
                 if (r.Right < 0 || r.X > w) continue;
-                bool active = k == set.Active, locked = !set.IsEditable(k);
-                var track = (k < _o._slotBrushes.Count ? _o._slotBrushes[k] : _o._trackBrush) as SolidColorBrush ?? NotaPalette.TextSecondary;
+                bool active = clip.Slot == set.Active, locked = !set.IsEditable(clip.Slot);
+                var track = clip.Brush as SolidColorBrush ?? NotaPalette.TextSecondary;
                 using (ctx.PushClip(r))
                 {
                     if (active)
@@ -97,18 +172,8 @@ public sealed partial class PianoRollView
                         ctx.FillRectangle(track, new Rect(r.X, r.Y, Stripe, r.Height));
                     }
                     IBrush ink = active ? NotaPalette.InkOn(track) : locked ? NotaPalette.TextTertiary : NotaPalette.TextSecondary;
-                    var clip = set.Clips[k];
-                    string name = _o.ClipNameOf?.Invoke(clip.TrackId, clip.ClipIndex) ?? Loc.F("common.track_n", clip.TrackId);
-                    var ft = new NotaFormattedText(name, NotaNum.Culture, FlowDirection.LeftToRight, NotaFonts.SansMedium, 9, ink);
-                    double textX = r.X + (active ? 6 : Stripe + 5);
-                    double room = r.Width - (textX - r.X) - (active ? 6 : LockW + 2);
-                    if (room > 12)
-                    {
-                        ft.MaxTextWidth = room;
-                        ft.Trimming = TextTrimming.CharacterEllipsis;
-                        ft.MaxLineCount = 1;
-                        ctx.DrawText(ft, new Point(textX, r.Y + (r.Height - ft.Height) / 2));
-                    }
+                    if (ClipLabel(clip, r, active, ink, out var position) is { } text)
+                        ctx.DrawText(text, position);
                     if (!active && r.Width >= LockW + Stripe + 4)
                         Glyph.Draw(ctx, locked ? GlyphKind.Lock : GlyphKind.LockOpen,
                             new Rect(r.Right - LockW + 2, r.Y + (r.Height - 11) / 2, 11, 11),
@@ -124,9 +189,11 @@ public sealed partial class PianoRollView
             var p = e.GetPosition(this);
             var set = _o._set;
             // Topmost row first is irrelevant: bars in one row never overlap.
-            for (int k = 0; k < set.Count; k++)
+            foreach (var (clip, row) in _bars)
             {
-                var r = BarRect(k);
+                int k = clip.Slot;
+                if (k < 0) continue;
+                var r = BarRect(clip, row);
                 if (!r.Contains(p)) continue;
                 if (k != set.Active && p.X >= r.Right - LockW) _o.SetReference(k, set.IsEditable(k));
                 else _o.SetActiveClip(k);

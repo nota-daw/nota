@@ -540,7 +540,8 @@ own window — see
   - Live edits (moving a note, changing its length) reach the engine immediately, and a
     whole drag is a single undo step.
   - **Ghost notes**: selected Arrangement MIDI clips appear as read-only, track-colored
-    references in the docked and detached piano roll. Deselect a clip to hide its ghost notes.
+    references in the docked and detached piano roll. Use the eye beside a track in the
+    clip strip to hide or show its ghost notes and velocity markers.
   - **Several clips at once**: double-click one of two or more selected MIDI clips, or
     choose **Edit selected clips together** from the context menu or command palette to
     open them together on the arrangement's bars. Selecting, moving,

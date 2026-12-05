@@ -2111,7 +2111,7 @@ public sealed partial class ArrangementView
             if (tall && rect.Width > 24 && ShowsLabel(c))
             {
                 // The clip's own name (set via its menu) wins; otherwise the track name.
-                string text = string.IsNullOrEmpty(c.Name) ? label : c.Name;
+                string text = c.DisplayName(label);
                 var ft = new NotaFormattedText(text, CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, NotaFonts.SansSemiBold, NotaType.ClipName, content)
                 { MaxTextWidth = Math.Max(8, rect.Width - 14), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
@@ -2269,7 +2269,7 @@ public sealed partial class ArrangementView
 
             if (tall && rect.Width > 24 && ShowsLabel(c))
             {
-                string text = string.IsNullOrEmpty(c.Name) ? label : c.Name;
+                string text = c.DisplayName(label);
                 var ft = new NotaFormattedText(text, CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, NotaFonts.SansSemiBold, NotaType.Eyebrow, NotaPalette.InkOn(band))
                 { MaxTextWidth = Math.Max(8, rect.Width - 10), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };

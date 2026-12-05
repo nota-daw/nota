@@ -11,6 +11,26 @@ namespace Nota.App;
 public sealed partial class PianoRollView
 {
     private const double GhostNoteOpacity = 0.25;
+    private readonly HashSet<int> _hiddenGhostTracks = new();
+
+    private bool IsHiddenGhost(int noteIndex)
+    {
+        int owner = _owner[noteIndex];
+        return owner != _set.Active && _hiddenGhostTracks.Contains(_set.Clips[owner].TrackId);
+    }
+
+    internal void SetGhostTrackVisible(int trackId, bool visible)
+    {
+        if (visible) _hiddenGhostTracks.Remove(trackId);
+        else
+        {
+            SettlePlacement();
+            _hiddenGhostTracks.Add(trackId);
+            _selection.RemoveWhere(i => i >= 0 && i < _owner.Count && IsHiddenGhost(i));
+        }
+        Invalidate();
+        Changed?.Invoke();
+    }
     internal double ReferenceTimelineEnd { get; set; }
     private bool HasReferenceTimeline => _referenceClips.Count > 0;
     private double ReferenceRulerStart => HasReferenceTimeline ? -Origin : TimelineStartBeat;
@@ -22,18 +42,13 @@ public sealed partial class PianoRollView
     internal void SetReferenceClips(IReadOnlyList<(ArrangementView.TrackVM Track, ArrangementView.ClipVM Clip)> clips)
     {
         _referenceClips = clips;
+        _strip.Relayout();
         UpdateReferenceView();
     }
 
     internal void UpdateReferenceView()
     {
-        if (_pixelsPerBeat > 0)
-        {
-            double previous = _scrollBeats;
-            _scrollBeats = Math.Clamp(_scrollBeats, MinScrollBeats, MaxScrollBeats);
-            SyncScroll();
-            if (previous != _scrollBeats) Invalidate();
-        }
+        SyncScroll();
         Invalidate();
     }
 
@@ -45,6 +60,7 @@ public sealed partial class PianoRollView
         using var opacity = ctx.PushOpacity(GhostNoteOpacity);
         foreach (var (track, clip) in _referenceClips)
         {
+            if (_hiddenGhostTracks.Contains(track.Id)) continue;
             double clipEnd = clip.StartBeat + clip.LengthBeats;
             if (clipEnd <= left || clip.StartBeat >= right || clip.Notes is not { } notes) continue;
             if (_set.IndexOf(track.Id, clip.ClipIndex) >= 0) continue;

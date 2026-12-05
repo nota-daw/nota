@@ -19,6 +19,7 @@ public sealed partial class ClipEditorView
             Roll.ReferenceTimelineEnd = references.Length == 0 ? 0 :
                 references.Max(reference => reference.Clip.StartBeat + reference.Clip.LengthBeats);
             Roll.SetReferenceClips(references);
+            RefreshClipName();
         }
 
         AttachedToVisualTree += (_, _) =>

@@ -46,6 +46,7 @@ internal enum GlyphKind
     More,                          // the transport bar's overflow key: what the bar had no room for (#520)
     Assistant,                     // the Assistant panel's key: a speech bubble with a question mark (specs/098)
     MeterTrack,
+    Eye, EyeOff,
 }
 
 internal sealed class Glyph : Control
@@ -558,6 +559,8 @@ internal sealed class Glyph : Control
         // A padlock, shut and open: a clip locked as reference in the multi-clip editor (specs/029).
         [GlyphKind.Lock] = ("M5 11 h14 v10 h-14 z M8 11 v-3 a4 4 0 0 1 8 0 v3", null),
         [GlyphKind.LockOpen] = ("M5 11 h14 v10 h-14 z M8 11 v-3 a4 4 0 0 1 7.8 -1.2", null),
+        [GlyphKind.Eye] = ("M2 12 Q7 5 12 5 Q17 5 22 12 Q17 19 12 19 Q7 19 2 12 Z M15 12 A3 3 0 1 1 9 12 A3 3 0 1 1 15 12", null),
+        [GlyphKind.EyeOff] = ("M4 4 L20 20 M9 6 Q16 3 22 12 Q20 15 18 16 M6 8 Q4 9 2 12 Q7 19 12 19 Q14 19 16 18", null),
         // Two arrows out to opposite corners (fill the window), and the same arrows turned in.
         [GlyphKind.Expand] = ("M14 4 H20 V10 M20 4 L14 10 M10 20 H4 V14 M4 20 L10 14", null),
         [GlyphKind.Shrink] = ("M20 4 L14 10 M14 5 V10 H19 M4 20 L10 14 M5 14 H10 V19", null),

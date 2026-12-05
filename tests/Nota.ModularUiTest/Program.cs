@@ -794,6 +794,77 @@ if (args.Contains("--piano-roll-navigation"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--arrangement-track-rename"))
+{
+    using var renameEngine = new NotaEngine();
+    int track = renameEngine.AddInstrumentTrack();
+    renameEngine.SetTrackName(track, "Rename me");
+    int firstClip = renameEngine.AddMidiClip(track, 0, 4);
+    int secondClip = renameEngine.AddMidiClip(track, 4, 4);
+    renameEngine.SetClipName(track, firstClip, "First clip");
+    renameEngine.SetClipName(track, secondClip, "Second clip");
+    int otherTrack = renameEngine.AddInstrumentTrack();
+    int otherClip = renameEngine.AddMidiClip(otherTrack, 0, 4);
+    renameEngine.SetClipName(otherTrack, otherClip, "Other track clip");
+    var timeline = new ArrangementView { Engine = renameEngine };
+    int deviceRequests = 0;
+    timeline.TrackDevicesRequested += _ => deviceRequests++;
+    var host = new Window { Width = 1000, Height = 600, Content = timeline };
+    host.Show();
+    timeline.Refresh();
+    Pump();
+    TextBox? OpenRename(string labelText)
+    {
+        var label = timeline.GetVisualDescendants().OfType<TextBlock>().First(text => text.Text == labelText);
+        var pointer = label.TranslatePoint(new Point(5, label.Bounds.Height / 2), host)!.Value;
+        for (int click = 0; click < 2; click++)
+        {
+            host.MouseDown(pointer, Avalonia.Input.MouseButton.Left);
+            host.MouseUp(pointer, Avalonia.Input.MouseButton.Left);
+        }
+        Pump();
+        return host.FocusManager?.GetFocusedElement() as TextBox;
+    }
+    var rename = OpenRename("Rename me");
+    Check(deviceRequests == 0 && rename?.Text == "Rename me" && rename.GetVisualAncestors().Contains(timeline),
+        "double-clicking the Arrangement track name edits it inside the header");
+    if (rename is not null)
+    {
+        var outline = rename.GetVisualDescendants().OfType<Border>()
+            .Single(border => border.Name == "PART_BorderElement");
+        Check(outline.BorderThickness == default && rename.SelectionStart == rename.SelectionEnd
+            && rename.CaretIndex == "Rename me".Length,
+            "inline rename opens without a focus outline or preselected text");
+        rename.Text = "Renamed track";
+        rename.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        Check(renameEngine.GetTrackName(track) == "Renamed track" && renameEngine.GetClipName(track, firstClip) == "First clip",
+            "Enter saves the track name without renaming clips");
+        Thread.Sleep(550);
+        Pump();
+        var renameAll = OpenRename("Renamed track");
+        if (renameAll is not null)
+        {
+            renameAll.Text = "Track and clips";
+            renameAll.RaiseEvent(new Avalonia.Input.KeyEventArgs
+            {
+                RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter,
+                KeyModifiers = Avalonia.Input.KeyModifiers.Shift,
+            });
+        }
+        Check(renameEngine.GetTrackName(track) == "Track and clips"
+            && renameEngine.GetClipName(track, firstClip) == "Track and clips"
+            && renameEngine.GetClipName(track, secondClip) == "Track and clips"
+            && renameEngine.GetClipName(otherTrack, otherClip) == "Other track clip",
+            "Shift+Enter renames every clip on that track only");
+        Check(renameEngine.Undo() && renameEngine.GetTrackName(track) == "Renamed track"
+            && renameEngine.GetClipName(track, firstClip) == "First clip"
+            && renameEngine.GetClipName(track, secondClip) == "Second clip",
+            "one undo restores the track name and both clip names");
+    }
+    host.Close();
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-ghost-notes"))
 {
     using var ghostEngine = new NotaEngine();
@@ -801,13 +872,16 @@ if (args.Contains("--piano-roll-ghost-notes"))
     int strings = ghostEngine.AddInstrumentTrack();
     int leadClip = ghostEngine.AddMidiClip(lead, 4, 8);
     int stringClip = ghostEngine.AddMidiClip(strings, 6, 8);
+    ghostEngine.SetTrackName(lead, "Piano");
+    ghostEngine.SetTrackName(strings, "Strings");
+    ghostEngine.SetClipName(strings, stringClip, "Countermelody");
     var leadNote = new NotaNote(60, 1, 1, 0.7f);
     ghostEngine.SetClipNotes(lead, leadClip, [leadNote]);
     ghostEngine.SetClipNotes(strings, stringClip, [new NotaNote(64, 1, 1, 0.7f)]);
     var timeline = new ArrangementView { Engine = ghostEngine };
     timeline.Refresh();
     timeline.SelectAllClips();
-    var roll = new PianoRollView();
+    var roll = new PianoRollView { ClipNameOf = timeline.ClipDisplayName };
     roll.SetClips(ClipSet.Single(lead, leadClip, 4, 8),
         [new ClipNotes(lead, leadClip, [leadNote])], _ => Avalonia.Media.Brushes.Blue);
     var editor = new ClipEditorView(roll, "Lead", 4, ghostEngine, lead, leadClip, 8);
@@ -815,6 +889,12 @@ if (args.Contains("--piano-roll-ghost-notes"))
     var host = new Window { Width = 1000, Height = 600, Content = editor };
     host.Show();
     Pump();
+    var clipHeader = Prop<TextBlock>(editor, "_nameText");
+    Check(clipHeader.Text == "Piano" && timeline.ClipDisplayName(strings, stringClip) == "Countermelody",
+        "clip labels use Arrangement's track fallback and explicit clip names");
+    ghostEngine.SetClipName(lead, leadClip, "Verse piano");
+    timeline.Refresh();
+    Check(clipHeader.Text == "Verse piano", "renaming in Arrangement updates the open piano-roll header");
     var references = () => Prop<IReadOnlyList<(ArrangementView.TrackVM Track, ArrangementView.ClipVM Clip)>>(roll, "_referenceClips");
     Check(references().Count == 1 && references()[0].Track.Id == strings && roll.SourceNotes.Count == 1,
         "Arrangement-selected notes appear as references separate from editable notes");
@@ -893,6 +973,35 @@ if (args.Contains("--piano-roll-ghost-opacity"))
             && (int)Invoke(lane, "Nearest", new Point(roll.BeatToX(1.5) + 4, lane.Bounds.Height / 2))! == -1
             && (int)Invoke(grid, "HitTest", activeHit)! >= 0,
             $"{theme}: ghost notes and stems do not intercept editing");
+        var strip = Prop<Control>(roll, "_strip");
+        var eyes = Prop<Canvas>(strip, "Gutter").Children.OfType<ToggleButton>().ToArray();
+        var referenceEye = eyes[1];
+        var eyePresenter = referenceEye.GetVisualDescendants()
+            .OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+            .Single(element => element.Name == "PART_ContentPresenter");
+        Check(referenceEye.IsChecked == true
+            && eyePresenter.Background is Avalonia.Media.ISolidColorBrush eyeBackground && eyeBackground.Color.A == 0
+            && referenceEye.Content is Glyph { Foreground: Avalonia.Media.ISolidColorBrush eyeInk }
+            && eyeInk.Color == NotaPalette.TextSecondary.Color,
+            $"{theme}: a checked eye has a transparent background and neutral ink");
+        void ClickEye(ToggleButton eye)
+        {
+            var p = eye.TranslatePoint(new Point(eye.Bounds.Width / 2, eye.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(p, Avalonia.Input.MouseButton.Left);
+            host.MouseUp(p, Avalonia.Input.MouseButton.Left);
+            Pump();
+        }
+        ClickEye(referenceEye);
+        using (var frame = Capture())
+        {
+            Check(referenceEye.IsChecked == false
+                && Matches(Pixel(frame, GridPoint(1.65)), referenceColor, Pixel(frame, GridPoint(3.65)), 0)
+                && Matches(Pixel(frame, VelocityPoint(1.5)), referenceColor, Pixel(frame, VelocityPoint(3.5)), 0)
+                && Matches(Pixel(frame, GridPoint(2.65)), activeColor, Pixel(frame, GridPoint(3.65)), 1),
+                $"{theme}: the track eye hides ghost notes and velocity stems while keeping the active clip visible");
+        }
+        ClickEye(referenceEye);
+        Check(referenceEye.IsChecked == true, $"{theme}: clicking the eye again restores that track's ghosts");
         roll.SetActiveClip(1);
         Pump();
         using (var frame = Capture())

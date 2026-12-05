@@ -113,7 +113,7 @@ public sealed partial class PianoRollView : UserControl
         SettlePlacement();   // a pending placement lands first: it can cut or remove notes
         if (!add) _selection.Clear();
         for (int i = 0; i < _notes.Count; i++)
-            if (_notes[i].Pitch == pitch && !IsLocked(i)) _selection.Add(i);
+            if (_notes[i].Pitch == pitch && !IsLocked(i) && !IsHiddenGhost(i)) _selection.Add(i);
         Invalidate();
         Changed?.Invoke();
     }
@@ -496,11 +496,12 @@ public sealed partial class PianoRollView : UserControl
         // The clip strip (several clips open): corner + strip, under the ruler.
         var stripRow = new Grid { ColumnDefinitions = new ColumnDefinitions($"{KeysW},*") };
         _keyColumns.Add(stripRow.ColumnDefinitions[0]);
-        stripRow.Children.Add(new Border { Background = KeysBg, BorderBrush = Divider, BorderThickness = new Thickness(0, 0, 1, 1) });
-        _clipStripScroll.Content = _strip;
-        Avalonia.Controls.Grid.SetColumn(_clipStripScroll, 1);
-        stripRow.Children.Add(_clipStripScroll);
-        stripRow.Bind(IsVisibleProperty, _strip.GetObservable(IsVisibleProperty));
+        var stripGutter = _strip.Gutter;
+        stripRow.Children.Add(stripGutter);
+        _clipStripScroll.Content = stripRow;
+        Avalonia.Controls.Grid.SetColumn(_strip, 1);
+        stripRow.Children.Add(_strip);
+        _clipStripScroll.Bind(IsVisibleProperty, _strip.GetObservable(IsVisibleProperty));
 
         var velRow = new Grid { ColumnDefinitions = new ColumnDefinitions($"{KeysW},*"), Height = VelH };
         _keyColumns.Add(velRow.ColumnDefinitions[0]);
@@ -532,8 +533,8 @@ public sealed partial class PianoRollView : UserControl
 
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,Auto,Auto") };
         root.Children.Add(rulerRow);
-        Avalonia.Controls.Grid.SetRow(stripRow, 1);
-        root.Children.Add(stripRow);
+        Avalonia.Controls.Grid.SetRow(_clipStripScroll, 1);
+        root.Children.Add(_clipStripScroll);
         Avalonia.Controls.Grid.SetRow(_bodyScroll, 2);
         root.Children.Add(_bodyScroll);
         // Overlay slot over the note grid (the clip editor's Envelopes mode draws there).
@@ -556,7 +557,6 @@ public sealed partial class PianoRollView : UserControl
             if (!_restoringView) SaveView();
             if (_referenceClips.Count > 0) _gridControl.InvalidateVisual();
         };
-        _gridControl.SizeChanged += (_, _) => { if (HasReferenceTimeline) UpdateReferenceView(); };
         _bodyScroll.LayoutUpdated += (_, _) =>
         {
             UpdatePitchViewport();
@@ -2653,6 +2653,7 @@ public sealed partial class PianoRollView : UserControl
                 for (int i = 0; i < notes.Count; i++)
                 {
                     var n = notes[i];
+                    if (_o.IsHiddenGhost(i)) continue;
                     if (!_o.HasRow(n.Pitch)) continue;
                     bool inactive = multi && _o._owner[i] != _o._set.Active;
                     if (inactive != (pass == 0)) continue;
@@ -2815,7 +2816,7 @@ public sealed partial class PianoRollView : UserControl
             for (int i = notes.Count - 1; i >= 0; i--)
             {
                 var n = notes[i];
-                if (!_o.HasRow(n.Pitch) || _o.IsLocked(i)) continue;
+                if (!_o.HasRow(n.Pitch) || _o.IsLocked(i) || _o.IsHiddenGhost(i)) continue;
                 double x = BeatToX(n.StartBeat), y = PitchToY(n.Pitch), nw = Math.Max(3, n.LengthBeats * Ppb);
                 if (!new Rect(x, y, nw, RowH).Contains(p)) continue;
                 if (_o._owner[i] != _o._set.Active)
@@ -3404,7 +3405,7 @@ public sealed partial class PianoRollView : UserControl
             {
                 var n = _o._notes[i];
                 double x = BeatToX(n.StartBeat), y = PitchToY(n.Pitch), nw = Math.Max(3, n.LengthBeats * Ppb);
-                if (!_o.IsLocked(i) && r.Intersects(new Rect(x, y, nw, RowH))) _o._selection.Add(i);
+                if (!_o.IsLocked(i) && !_o.IsHiddenGhost(i) && r.Intersects(new Rect(x, y, nw, RowH))) _o._selection.Add(i);
             }
         }
 
@@ -3712,7 +3713,7 @@ public sealed partial class PianoRollView : UserControl
             {
                 _o.SettlePlacement();
                 _o._selection.Clear();
-                for (int i = 0; i < _o._notes.Count; i++) if (!_o.IsLocked(i)) _o._selection.Add(i);
+                for (int i = 0; i < _o._notes.Count; i++) if (!_o.IsLocked(i) && !_o.IsHiddenGhost(i)) _o._selection.Add(i);
                 _o.Invalidate(); _o.Changed?.Invoke(); e.Handled = true; return;
             }
             if (Keys.Owns(e, "edit.duplicate"))   // cross-platform fallback (macOS uses the native menu)
@@ -3770,7 +3771,7 @@ public sealed partial class PianoRollView : UserControl
                 for (int i = 0; i < notes.Count; i++)
                 {
                     bool inactive = multi && _o._owner[i] != _o._set.Active;
-                    if (inactive != (pass == 0)) continue;
+                    if (inactive != (pass == 0) || _o.IsHiddenGhost(i)) continue;
                     var n = notes[i];
                     double x = _o.BeatToX(n.StartBeat) + 3;
                     if (x < -4 || x > w + 4) continue;
@@ -3806,7 +3807,7 @@ public sealed partial class PianoRollView : UserControl
             int best = -1; double bx = 14, by = double.MaxValue;
             for (int i = 0; i < _o._notes.Count; i++)
             {
-                if (_o.IsLocked(i)) continue;
+                if (_o.IsLocked(i) || _o.IsHiddenGhost(i)) continue;
                 double dx = Math.Abs(_o.BeatToX(_o._notes[i].StartBeat) + 4 - p.X);
                 if (dx > 14) continue;
                 double dy = Math.Abs(CapY(i) - p.Y);
@@ -3836,7 +3837,7 @@ public sealed partial class PianoRollView : UserControl
         private int _burstStem = -1;
 
         // A reference clip's notes and a tool preview's ghost notes are not on offer to a reset.
-        private bool NotOnOffer(int i) => _o.IsLocked(i) || _o.IsGhost(i);
+        private bool NotOnOffer(int i) => _o.IsLocked(i) || _o.IsGhost(i) || _o.IsHiddenGhost(i);
 
         private void Snapshot() { _pre = _o._notes.ToList(); _preOwner = _o._owner.ToList(); }
 

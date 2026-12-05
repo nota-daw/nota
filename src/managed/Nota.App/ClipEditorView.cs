@@ -112,8 +112,16 @@ public sealed partial class ClipEditorView : UserControl
 
     private string ClipName(int trackId, int clipIndex, string fallback)
     {
+        if (Roll.ClipNameOf?.Invoke(trackId, clipIndex) is { } label) return label;
         var named = _engine?.GetClipName(trackId, clipIndex);
         return string.IsNullOrWhiteSpace(named) ? fallback : named;
+    }
+
+    private void RefreshClipName()
+    {
+        var clip = Roll.ActiveClip;
+        if (clip.TrackId > 0)
+            _nameText.Text = HeaderName(ClipName(clip.TrackId, clip.ClipIndex, Loc.F("clip_editor.track_clip", clip.TrackId)));
     }
 
     // "Bass 2 · +2 clips" while several clips are open.
@@ -137,7 +145,7 @@ public sealed partial class ClipEditorView : UserControl
         if (_engine is null) return;
         var a = Roll.ActiveClip;
         if (a.TrackId <= 0) return;
-        _nameText.Text = HeaderName(ClipName(a.TrackId, a.ClipIndex, Loc.F("clip_editor.track_clip", a.TrackId)));
+        RefreshClipName();
         _colorBar.Background = Roll.TrackBrush;
         _props.SetStart(a.StartBeat);
         _envOverlay = new EnvOverlay(Roll, _engine, a.TrackId, a.ClipIndex, a.LengthBeats)

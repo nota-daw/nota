@@ -691,6 +691,13 @@ public sealed partial class ArrangementView : UserControl
         _footerLanes.InvalidateVisual();
     }
     internal IReadOnlyList<TrackVM> Tracks => _tracks;
+
+    internal string? ClipDisplayName(int trackId, int clipIndex)
+    {
+        var track = _tracks.Find(t => t.Id == trackId);
+        return track?.Clips.Find(c => c.ClipIndex == clipIndex)?.DisplayName(track.Name);
+    }
+
     internal event Action? ClipContentChanged;
 
     /// <summary>When on, the grid scrolls to keep the playhead centred during playback
@@ -2420,8 +2427,7 @@ public sealed partial class ArrangementView : UserControl
         };
         tri.PointerPressed += (_, e) => { e.Handled = true; ToggleCollapse(t.Id); };
 
-        var name = HeaderName(t.Name);
-        if (classic) { name.FontSize = NotaType.Name; name.Margin = new Thickness(4, 0, 0, 0); }
+        var titleName = HeaderName(t, out var name, classic);
         var chips = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = classic ? ClassicChipGap : ChipGap, VerticalAlignment = VerticalAlignment.Center,
@@ -2436,7 +2442,7 @@ public sealed partial class ArrangementView : UserControl
             chips.Children.Insert(2, CueKey.Create(groupEngine, t.Id, 18, 18, NotaRadius.Field, out _, offFill: NotaPalette.Well));
 
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), VerticalAlignment = VerticalAlignment.Center };
-        var title = NameWithCount(name, slice);
+        var title = NameWithCount(titleName, slice);
         Grid.SetColumn(title, 1);
         Grid.SetColumn(chips, 2);
         row.Children.Add(tri);
@@ -2486,7 +2492,7 @@ public sealed partial class ArrangementView : UserControl
 
     // A group's name with " · N" after it while it is folded (specs/094): the tracks it hides,
     // nested groups' tracks included. The name trims first; the count stays beside it.
-    private Control NameWithCount(TextBlock name, TraySlice slice)
+    private Control NameWithCount(Control name, TraySlice slice)
     {
         if (slice.FoldedCount is not { } n) return name;
         var count = TypeTag("· " + n.ToString(CultureInfo.CurrentCulture));
@@ -2510,7 +2516,7 @@ public sealed partial class ArrangementView : UserControl
         _sendKnobs.RemoveAll(k => k.trackId == t.Id);
 
         // Row 1: [group ▸/▾ | freeze badge] name · kind ....... M S ● (monitor)
-        var name = HeaderName(t.Name);
+        var titleName = HeaderName(t, out var name);
         // A phone playing the track (Nota Remote) takes the type tag's place: during a jam
         // "who plays what" matters more than MIDI / Audio.
         Control typeTag = t.Player is { } player ? PlayerTag(player) : TypeTag(t.IsGroup ? Loc.T("common.group") : t.IsInstrument ? "MIDI" : Loc.T("common.audio"));
@@ -2543,14 +2549,14 @@ public sealed partial class ArrangementView : UserControl
         }
         // The name trims before it can push M / S / ● out of the card; the tag stays beside it.
         // A member linked with its group carries the link mark before its name (specs/076).
-        Control nameCell = t.IsGroup ? NameWithCount(name, SliceOf(t)) : name;   // a folded group's count (specs/094)
+        Control nameCell = t.IsGroup ? NameWithCount(titleName, SliceOf(t)) : titleName;   // a folded group's count (specs/094)
         if (t.IsGroup && !ClassicHeaders) typeTag.IsVisible = false;   // the tray says it's a group
         if (LinkMemberMark(t) is { } mark)
         {
             var dock = new DockPanel { LastChildFill = true };
             DockPanel.SetDock(mark, Dock.Left);
             dock.Children.Add(mark);
-            dock.Children.Add(name);
+            dock.Children.Add(titleName);
             nameCell = dock;
         }
         var nameAndTag = new NameTagPanel { Children = { nameCell, typeTag } };
@@ -2747,12 +2753,69 @@ public sealed partial class ArrangementView : UserControl
 
     private const double ChipGap = 4, HeaderRowGap = 6, NameGap = 12, PickerW = 66, PickerMinW = 36, FaderSqueezeW = 20, PickerH = 22, HeaderRightPad = 10, MeterW = 7 + 6 + 4;
 
-    private TextBlock HeaderName(string text) => new()
+    private Control HeaderName(TrackVM track, out TextBlock label, bool classic = false)
     {
-        Text = text, FontSize = NotaType.TrackName, FontWeight = FontWeight.SemiBold,
-        Foreground = Brush("Brush.TextPrimary"), VerticalAlignment = VerticalAlignment.Center,
-        TextTrimming = TextTrimming.CharacterEllipsis,
-    };
+        var name = new TextBlock
+        {
+            Text = track.Name, FontSize = classic ? NotaType.Name : NotaType.TrackName, FontWeight = FontWeight.SemiBold,
+            Foreground = Brush("Brush.TextPrimary"), VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        label = name;
+        var cell = new Grid { Margin = new Thickness(classic ? 4 : 0, 0, 0, 0), Children = { name } };
+        name.PointerPressed += (_, e) =>
+        {
+            if (e.ClickCount != 2 || !e.GetCurrentPoint(name).Properties.IsLeftButtonPressed || _engine is not { } engine) return;
+            e.Handled = true;
+            var editor = new TextBox
+            {
+                Text = name.Text, FontSize = name.FontSize, FontWeight = name.FontWeight,
+                Foreground = name.Foreground, CaretBrush = name.Foreground, Classes = { "value", "plain" },
+                Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, MaxWidth = cell.Bounds.Width,
+                VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            };
+            void Finish(bool save, bool renameClips = false)
+            {
+                if (!cell.Children.Contains(editor)) return;
+                string updated = editor.Text ?? "";
+                cell.Children.Remove(editor);
+                name.Opacity = 1;
+                name.IsHitTestVisible = true;
+                if (!save || !ReferenceEquals(_engine, engine)) return;
+                bool renameTrack = updated != name.Text;
+                if (renameClips)
+                {
+                    var clips = track.Clips.Where(clip => clip.Name != updated).ToArray();
+                    if (!renameTrack && clips.Length == 0) return;
+                    OneUndoStep(() =>
+                    {
+                        if (renameTrack) engine.SetTrackName(track.Id, updated);
+                        foreach (var clip in clips) engine.SetClipName(track.Id, clip.ClipIndex, updated);
+                    });
+                }
+                else if (renameTrack) engine.SetTrackName(track.Id, updated);
+                else return;
+                Refresh();
+            }
+            editor.PointerPressed += (_, press) => press.Handled = true;
+            editor.KeyDown += (_, key) =>
+            {
+                if (key.Key is not (Key.Enter or Key.Escape)) return;
+                key.Handled = true;
+                Finish(key.Key == Key.Enter, (key.KeyModifiers & KeyModifiers.Shift) != 0);
+            };
+            editor.LostFocus += (_, _) => Finish(save: false);
+            name.Opacity = 0;
+            name.IsHitTestVisible = false;
+            cell.Children.Add(editor);
+            editor.Focus();
+            int end = editor.Text?.Length ?? 0;
+            editor.SelectionStart = end;
+            editor.SelectionEnd = end;
+            editor.CaretIndex = end;
+        };
+        return cell;
+    }
 
     // Nesting (specs/094). New look: the row's slice of every group tray it sits in
     // (GroupTrayLayer) — a member keeps only its own 3 px bar, at the start of its card. Classic
