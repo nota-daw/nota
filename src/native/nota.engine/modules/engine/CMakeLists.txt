@@ -47,6 +47,8 @@ set(NOTA_ENGINE_SOURCES
     src/render/RenderBlockLoop.cpp
     src/render/RenderGraphExecutor.cpp
     src/render/RenderGraphWaves.cpp
+    src/render/RenderMixerAutomation.cpp
+    src/render/RenderParameterAutomation.cpp
     src/render/RenderMainAudio.cpp
     src/render/RenderLiveMidi.cpp
     src/render/RenderMidiAndSynth.cpp

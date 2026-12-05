@@ -139,6 +139,8 @@ class Utility : public Device {
     void setSampleRate(double sr, int32_t maxBlock) override;
     void deviceAction(int32_t id, int32_t iarg, float farg) override;
     void process(float* buf, int32_t frames) override;
+    void processWithAutomation(
+        float* buf, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) override;
 
     // Sleep contract: short filter memory only — no audible tail. isIdle() goes
     // high after the hangover (see the .cpp); setParam/deviceAction wake.
@@ -164,6 +166,9 @@ class Utility : public Device {
     std::string deviceText(int32_t id) const override;
 
   private:
+    struct GainAutomation;
+    template <bool Automated> void processBlock(float* buf, int32_t frames, GainAutomation* automation);
+
     // Hangover before sleep: past the 3 s measurement windows so the ride holds.
     static constexpr double kIdleSec = 4.0;
 

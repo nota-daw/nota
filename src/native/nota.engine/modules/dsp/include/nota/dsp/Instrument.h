@@ -29,6 +29,9 @@ class RackCore;
 
 namespace nota::dsp {
 
+struct AutomationRenderContext;
+struct AutomationRenderClock;
+
 namespace capabilities {
 class IRack;
 } // namespace capabilities
@@ -52,6 +55,10 @@ class NOTA_DSP_API Instrument {
     virtual bool takesBlockMidi() const { return false; }
     virtual void blockMidi(const MidiEv* /*evs*/, int32_t /*n*/, int32_t /*frames*/, double /*beatStart*/,
         double /*spb*/, bool /*playing*/) {}
+    virtual void blockMidiWithAutomation(const MidiEv* evs, int32_t n, int32_t frames, double beatStart, double spb,
+        bool playing, const AutomationRenderContext&) {
+        blockMidi(evs, n, frames, beatStart, spb, playing);
+    }
     virtual void midiTimeJump(double /*deltaBeats*/) {}
 
     virtual bool takesTimedEvents() const { return false; }
@@ -87,6 +94,8 @@ class NOTA_DSP_API Instrument {
     std::atomic<uint8_t> pedalRelVel[128] = {};
 
     virtual void render(float* out, int32_t frames) = 0;
+    virtual void renderWithAutomation(
+        float* out, int32_t frames, const AutomationRenderContext& automation, int32_t offset);
 
     bool bypassed() const noexcept { return bypassed_.load(std::memory_order_relaxed); }
     void setBypassed(bool b) noexcept { bypassed_.store(b, std::memory_order_relaxed); }
@@ -141,6 +150,11 @@ class NOTA_DSP_API Instrument {
     virtual int32_t sidechainSourceTrackId() const { return -1; }
     virtual void setSidechainSourceTrackId(int32_t /*trackId*/) {}
     virtual void setSidechain(const float* /*interleaved*/, int32_t /*frames*/) {}
+    void feedSidechain(const float* interleaved, int32_t frames) {
+        sidechainBuf_ = interleaved;
+        sidechainFrames_ = frames;
+        setSidechain(interleaved, frames);
+    }
     uint64_t sidechainPart() const noexcept { return scPart_.load(std::memory_order_relaxed); }
     void setSidechainPart(uint64_t part) noexcept { scPart_.store(part, std::memory_order_relaxed); }
 
@@ -235,6 +249,10 @@ class NOTA_DSP_API Instrument {
     virtual std::string pluginParamText(int32_t /*index*/) const { return {}; }
     virtual float pluginParamDefault(int32_t /*index*/) const { return 0.0f; }
     virtual void pluginParamSet(int32_t /*index*/, float /*normalized*/) {}
+    virtual void pluginParamAutomation(
+        int32_t index, float value, const AutomationLane&, const AutomationRenderClock*) {
+        pluginParamSet(index, value);
+    }
     virtual void pluginParamLane(
         int32_t /*index*/, const AutomationLane& /*lane*/, double /*beatFrom*/, double /*beatTo*/) {}
     virtual int32_t pluginParamIndexOfId(const std::string& /*id*/) const { return -1; }
@@ -269,6 +287,8 @@ class NOTA_DSP_API Instrument {
     uint64_t uid_ = nextInstrumentUid();
     std::atomic<int32_t> scRenderedSource_{-2};
     std::atomic<uint64_t> scPart_{0};
+    const float* sidechainBuf_ = nullptr;
+    int32_t sidechainFrames_ = 0;
 
     static constexpr int32_t kTapHoldBlocks = 400;
     std::atomic<float> tap_[kTapLen] = {};

@@ -128,6 +128,7 @@ void Prism::setSampleRate(double sr, int32_t /*maxBlock*/) {
     laSize_ = static_cast<int>(sr_ * 0.0105) + 2; // up to 10 ms lookahead
     for (auto& d : delay_) d.assign(static_cast<size_t>(laSize_) * 2, 0.0f);
     laW_ = 0;
+    ctrl_ = 0;
     traceDiv_ = std::max(1, static_cast<int>(std::lround(sr_ * 0.006)));
     traceCount_ = 0;
     for (auto& s : split_) s.reset();
@@ -249,14 +250,13 @@ void Prism::process(float* buf, int32_t frames) {
     split_[0].setXovers(k1, k2);
     split_[1].setXovers(k1, k2);
     scSplit_.setXovers(k1, k2);
-    int ctrl = 0;
     float grMax[kBands] = {}, boostMax[kBands] = {};
     float outPk[2] = {0.0f, 0.0f}, inPk = 0.0f, clipDb = 0.0f;
     const int laSize = laSize_;
 
     for (int32_t i = 0; i < frames; ++i) {
-        if (--ctrl <= 0) {
-            ctrl = kCtrl;
+        if (--ctrl_ <= 0) {
+            ctrl_ = kCtrl;
             xl_ += xs * (tl - xl_);
             xh_ += xs * (th - xh_);
             k1 = prism::xcoef(std::exp(xl_), sr);

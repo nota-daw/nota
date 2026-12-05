@@ -5,6 +5,7 @@
 // and merging their output (see MidiRack.h).
 
 #include "nota/devices/racks/MidiRack.h"
+#include "RackRender.h"
 #include "common/DeviceMath.h"
 
 #include <algorithm>
@@ -131,6 +132,42 @@ void MidiRack::cutAll(const RackState& st, MidiEv* out, int& nOut, int maxOut) {
 
 void MidiRack::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int maxOut, int32_t frames, double beatStart,
     double spb, bool playing) {
+    processBlock(in, nIn, out, nOut, maxOut, frames, beatStart, spb, playing, nullptr, 0);
+}
+
+void MidiRack::processWithAutomation(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int maxOut, int32_t frames,
+    double beatStart, double spb, bool playing, const dsp::AutomationRenderContext& automation, int32_t offset) {
+    bool hasRackMacros = false;
+    automation.visit(
+        *this, &hasRackMacros, [](void* flag, const dsp::AutomationLane&) { *static_cast<bool*>(flag) = true; });
+    if (!hasRackMacros || frames <= 0) {
+        processBlock(in, nIn, out, nOut, maxOut, frames, beatStart, spb, playing, &automation, offset);
+        return;
+    }
+    nOut = 0;
+    std::array<MidiEv, kMaxEvents> sliceIn{};
+    std::array<MidiEv, kMaxEvents> sliceOut{};
+    for (int32_t off = 0; off < frames;) {
+        const int32_t sub = rack_render::applyRackMacros(*this, *this, &automation, offset + off, frames - off);
+        const int sliceNIn =
+            rack_render::sliceMidiPiece(in, nIn, off, sub, frames, sliceIn.data(), static_cast<int>(sliceIn.size()));
+        int sliceNOut = 0;
+        const int remOut = std::max(0, maxOut - nOut);
+        const int pieceMaxOut = std::min(remOut, static_cast<int>(sliceOut.size()));
+        processBlock(sliceIn.data(), sliceNIn, sliceOut.data(), sliceNOut, pieceMaxOut, sub,
+            automation.clock.beatAtOffset(offset + off), automation.clock.pieceSamplesPerBeat(offset + off, sub),
+            playing, &automation, offset + off);
+        for (int i = 0; i < sliceNOut && nOut < maxOut; ++i) {
+            MidiEv ev = sliceOut[static_cast<size_t>(i)];
+            ev.off = std::clamp(ev.off + off, 0, frames - 1);
+            out[nOut++] = ev;
+        }
+        off += sub;
+    }
+}
+
+void MidiRack::processBlock(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int maxOut, int32_t frames,
+    double beatStart, double spb, bool playing, const dsp::AutomationRenderContext* automation, int32_t offset) {
     nOut = 0;
     const auto done = renderScope();
     RackState* st = live();
@@ -244,7 +281,7 @@ void MidiRack::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int ma
         for (auto& d : chain.midiDevices) {
             if (!d) continue;
             int m = 0;
-            d->process(a, n, b, m, kMaxEvents, frames, beatStart, spb, playing);
+            rack_render::processMidi(*d, a, n, b, m, kMaxEvents, frames, beatStart, spb, playing, automation, offset);
             RoutingOutputScope::midi(d->outputActivity, m);
             std::swap(a, b);
             n = m;

@@ -3,6 +3,7 @@
 
 #include "hosting/PluginInstrument.h"
 
+#include "hosting/HostedAutomation.h"
 #include "hosting/PluginCommon.h"
 #include "hosting/PluginEditorWindow.h"
 #include "hosting/PluginLoader.h"
@@ -229,6 +230,16 @@ void PluginInstrument::controller(int32_t ctl, float value) {
 }
 
 void PluginInstrument::render(float* out, int32_t frames) {
+    renderBlock(out, frames, nullptr, 0);
+}
+
+void PluginInstrument::renderWithAutomation(
+    float* out, int32_t frames, const dsp::AutomationRenderContext& context, int32_t offset) {
+    renderBlock(out, frames, &context, offset);
+}
+
+void PluginInstrument::renderBlock(
+    float* out, int32_t frames, const dsp::AutomationRenderContext* context, int32_t offset) {
     if (!live_.load(std::memory_order_acquire)) {
         for (GuiNote g; guiNotes_.pop(g);) {}
         pending_.clear();
@@ -252,12 +263,14 @@ void PluginInstrument::render(float* out, int32_t frames) {
     if (skip && pending_.empty()) return;
 
     bool allPiecesSilent = true;
-    if (frames <= maxBlock_) {
+    const HostedAutomation automation(context, nullptr, this);
+    if (frames <= maxBlock_ && !automation.active()) {
         allPiecesSilent = renderPiece(out, frames, pending_);
     } else {
         const double sr = plugin_->sampleRate();
-        for (int32_t off = 0; off < frames; off += maxBlock_) {
-            const int32_t n = std::min(frames - off, maxBlock_);
+        for (int32_t off = 0; off < frames;) {
+            const int32_t n =
+                automation.beginPiece(*plugin_, transport_, offset + off, std::min(frames - off, maxBlock_));
             const bool last = off + n >= frames;
             piece_.clear();
             for (const auto& m : pending_) {
@@ -269,7 +282,8 @@ void PluginInstrument::render(float* out, int32_t frames) {
                 }
             }
             if (!renderPiece(out + static_cast<size_t>(off) * 2u, n, piece_)) allPiecesSilent = false;
-            advanceTransport(transport_, n, sr);
+            off += n;
+            if (!automation.active()) advanceTransport(transport_, n, sr);
         }
     }
     pending_.clear();
@@ -345,6 +359,13 @@ float PluginInstrument::pluginParamGet(int32_t i) const {
 void PluginInstrument::pluginParamSet(int32_t i, float v) {
     if (live_.load(std::memory_order_acquire)) {
         plugin_->paramSet(i, v);
+        gate_.wake();
+    }
+}
+void PluginInstrument::pluginParamAutomation(
+    int32_t i, float value, const dsp::AutomationLane& lane, const dsp::AutomationRenderClock* clock) {
+    if (live_.load(std::memory_order_acquire)) {
+        setHostedAutomationAtStart(*plugin_, i, value, lane, clock);
         gate_.wake();
     }
 }

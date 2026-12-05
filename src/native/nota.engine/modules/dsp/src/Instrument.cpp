@@ -2,11 +2,15 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 #include "nota/dsp/Instrument.h"
+#include "nota/dsp/rt/AutomationRender.h"
 #include "nota/dsp/rt/ExpressionTypes.h"
 #include "nota/dsp/rt/MidiControllerTypes.h"
 #include "nota/dsp/rt/SilenceGate.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -44,6 +48,39 @@ void Instrument::controller(int32_t ctl, float value) {
     case 74: noteExpression(-1, ExprSlide, value); break;
     case kCtlSustain: noteExpression(-1, ExprSustain, value); break;
     default: break;
+    }
+}
+
+void Instrument::renderWithAutomation(
+    float* out, int32_t frames, const AutomationRenderContext& automation, int32_t offset) {
+    bool active = false;
+    automation.visit(*this, &active, [](void* flag, const AutomationLane&) { *static_cast<bool*>(flag) = true; });
+    if (!active || frames <= 0) {
+        sidechainBuf_ = nullptr;
+        sidechainFrames_ = 0;
+        render(out, frames);
+        return;
+    }
+    const float* sc = sidechainBuf_;
+    const int32_t scFrames = sidechainFrames_;
+    sidechainBuf_ = nullptr;
+    sidechainFrames_ = 0;
+    for (int32_t off = 0; off < frames;) {
+        const AutomationPieceTime time(automation.clock, offset + off);
+        struct Piece {
+            Instrument& instrument;
+            const AutomationPieceTime& time;
+            int32_t frames;
+        } piece{*this, time, frames - off};
+        automation.visit(*this, &piece, [](void* state, const AutomationLane& lane) {
+            auto& p = *static_cast<Piece*>(state);
+            const float value = p.time.laneValue(lane, p.frames);
+            if (std::isfinite(value)) p.instrument.pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
+        });
+        const int32_t n = piece.frames;
+        if (sc != nullptr) setSidechain(sc + static_cast<std::size_t>(off) * 2u, std::max<int32_t>(0, scFrames - off));
+        render(out + static_cast<std::size_t>(off) * 2u, n);
+        off += n;
     }
 }
 

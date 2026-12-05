@@ -405,28 +405,32 @@ void Eq::processBlockZeroOrNatural(float* buf, int32_t frames, bool natural, int
     const double glideC = anyMoving_ ? (1.0 - std::exp(-static_cast<double>(kCtrl) / (0.02 * dspSr))) : 0.0;
 
     if (!natural) {
-        for (int32_t off = 0; off < frames; off += kCtrl) {
-            const int32_t m = std::min(kCtrl, frames - off);
-            if (anyMoving_) {
-                for (int a = 0; a < nAct_; ++a) {
-                    const int b = act_[a];
-                    if (!glMoving_[b]) continue;
-                    glF_[b] = settle(glF_[b] + (tF[b] - glF_[b]) * glideC, tF[b], 1e-5);
-                    glG_[b] = settle(glG_[b] + (tG[b] - glG_[b]) * glideC, tG[b], 1e-4);
-                    glQ_[b] = settle(glQ_[b] + (tQ[b] - glQ_[b]) * glideC, tQ[b], 1e-5);
-                    dsp::BiquadCoeffs cb[kMaxSec];
-                    const int n = buildBand(cb, ty[b], sl[b], dspSr, fast_math::exp2f(static_cast<float>(glF_[b])),
-                        glG_[b], fast_math::exp2f(static_cast<float>(glQ_[b])), adaptiveQ);
-                    bands_[b].setStages(n);
-                    for (int k = 0; k < n; ++k) bands_[b].setSection(k, cb[k]);
-                    glMoving_[b] = glF_[b] != tF[b] || glG_[b] != tG[b] || glQ_[b] != tQ[b];
-                    if (!glMoving_[b]) {
-                        bandCache_[b].nSec = n;
-                        for (int k = 0; k < n; ++k) bandCache_[b].coeffs[k] = cb[k];
-                        bandCache_[b].settled = true;
+        for (int32_t off = 0; off < frames;) {
+            if (ctrlLeft_ <= 0) {
+                if (anyMoving_) {
+                    for (int a = 0; a < nAct_; ++a) {
+                        const int b = act_[a];
+                        if (!glMoving_[b]) continue;
+                        glF_[b] = settle(glF_[b] + (tF[b] - glF_[b]) * glideC, tF[b], 1e-5);
+                        glG_[b] = settle(glG_[b] + (tG[b] - glG_[b]) * glideC, tG[b], 1e-4);
+                        glQ_[b] = settle(glQ_[b] + (tQ[b] - glQ_[b]) * glideC, tQ[b], 1e-5);
+                        dsp::BiquadCoeffs cb[kMaxSec];
+                        const int n = buildBand(cb, ty[b], sl[b], dspSr, fast_math::exp2f(static_cast<float>(glF_[b])),
+                            glG_[b], fast_math::exp2f(static_cast<float>(glQ_[b])), adaptiveQ);
+                        bands_[b].setStages(n);
+                        for (int k = 0; k < n; ++k) bands_[b].setSection(k, cb[k]);
+                        glMoving_[b] = glF_[b] != tF[b] || glG_[b] != tG[b] || glQ_[b] != tQ[b];
+                        if (!glMoving_[b]) {
+                            bandCache_[b].nSec = n;
+                            for (int k = 0; k < n; ++k) bandCache_[b].coeffs[k] = cb[k];
+                            bandCache_[b].settled = true;
+                        }
                     }
                 }
+                ctrlLeft_ = kCtrl;
             }
+            const int32_t m = std::min(ctrlLeft_, frames - off);
+            ctrlLeft_ -= m;
             float* p = buf + off * 2;
             for (int32_t i = 0; i < m; ++i) {
                 double l = p[i * 2], r = p[i * 2 + 1];
@@ -437,14 +441,14 @@ void Eq::processBlockZeroOrNatural(float* buf, int32_t frames, bool natural, int
                 p[i * 2] = static_cast<float>(l);
                 p[i * 2 + 1] = static_cast<float>(r);
             }
+            off += m;
         }
         return;
     }
 
-    int subCounter = 0;
     bool moving = anyMoving_;
     os_.process(buf, frames, [&](float& l, float& r, int32_t) noexcept {
-        if ((subCounter & (kCtrl - 1)) == 0 && moving) {
+        if ((ctrlPos_ & (kCtrl - 1)) == 0 && moving) {
             bool anyStill = false;
             for (int a = 0; a < nAct_; ++a) {
                 const int b = act_[a];
@@ -467,7 +471,7 @@ void Eq::processBlockZeroOrNatural(float* buf, int32_t frames, bool natural, int
             }
             moving = anyStill;
         }
-        ++subCounter;
+        ++ctrlPos_;
         double dl = l, dr = r;
         for (int a = 0; a < nAct_; ++a) {
             const int b = act_[a];

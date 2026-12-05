@@ -52,6 +52,10 @@ enum DeviceParamFlag : uint32_t {
     kParamNoPreset = 1u << 3,     // Host/runtime setting excluded from presets & A/B snapshots
 };
 
+struct AutomationRenderContext;
+struct AutomationRenderClock;
+struct AutomationLane;
+
 class NOTA_DSP_API Device {
   public:
     RoutingInputActivity outputActivity;
@@ -67,9 +71,13 @@ class NOTA_DSP_API Device {
     virtual void ensureBlockCapacity(int32_t /*frames*/) {}
 
     virtual void process(float* buf, int32_t frames) = 0;
+    virtual void processWithAutomation(
+        float* buf, int32_t frames, const AutomationRenderContext& automation, int32_t offset);
 
     virtual bool prefersPlanar() const { return false; }
     virtual void processPlanar(PlanarAudioSpan /*io*/, int32_t /*frames*/) {}
+    virtual void processPlanarWithAutomation(
+        PlanarAudioSpan io, int32_t frames, const AutomationRenderContext& automation, int32_t offset);
 
     virtual int32_t latencySamples() const { return 0; }
 
@@ -114,6 +122,10 @@ class NOTA_DSP_API Device {
     virtual std::string pluginParamText(int32_t /*index*/) const { return {}; }
     virtual float pluginParamDefault(int32_t /*index*/) const { return 0.0f; }
     virtual void pluginParamSet(int32_t /*index*/, float /*normalized*/) {}
+    virtual void pluginParamAutomation(
+        int32_t index, float value, const AutomationLane&, const AutomationRenderClock*) {
+        pluginParamSet(index, value);
+    }
     virtual int32_t pluginParamIndexOfId(const std::string& /*id*/) const { return -1; }
     virtual int32_t lastTouchedPluginParam() { return -1; }
     virtual int32_t takePluginGestureBegin() { return -1; }
@@ -139,6 +151,11 @@ class NOTA_DSP_API Device {
     virtual int32_t sidechainSourceTrackId() const { return -1; }
     virtual void setSidechainSourceTrackId(int32_t /*trackId*/) {}
     virtual void setSidechain(const float* /*interleaved*/, int32_t /*frames*/) {}
+    void feedSidechain(const float* interleaved, int32_t frames) {
+        sidechainBuf_ = interleaved;
+        sidechainFrames_ = frames;
+        setSidechain(interleaved, frames);
+    }
     virtual void setSidechainLate(bool /*late*/) {}
     virtual void setPreviewKey(const float* /*interleaved*/, int32_t /*frames*/) {}
     virtual bool acceptsSidechain() const { return false; }
@@ -149,6 +166,11 @@ class NOTA_DSP_API Device {
     virtual void setMidiKey(const MidiEv* /*evs*/, int32_t /*n*/) {}
     virtual void setMidiKeyBlock(const MidiKeyBlock& block) {
         if (block.events) setMidiKey(block.events, block.count);
+    }
+    void feedMidiKeyBlock(const MidiKeyBlock& block) {
+        midiKeyBlock_ = block;
+        hasMidiKeyBlock_ = true;
+        setMidiKeyBlock(block);
     }
     virtual bool wantsOwnMidiKey() const { return false; }
 
@@ -220,6 +242,10 @@ class NOTA_DSP_API Device {
     std::atomic<float> scMix_{1.0f};
     std::atomic<int32_t> scTapPre_{0};
     std::atomic<uint64_t> scPart_{0};
+    const float* sidechainBuf_ = nullptr;
+    int32_t sidechainFrames_ = 0;
+    MidiKeyBlock midiKeyBlock_{};
+    bool hasMidiKeyBlock_ = false;
     uint64_t lineage_ = nextDeviceLineage();
 };
 

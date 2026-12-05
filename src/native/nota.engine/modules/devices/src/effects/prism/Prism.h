@@ -180,6 +180,7 @@ class Prism final : public Device {
     BandState st_[kBands];
     std::vector<float> delay_[kBands];
     int laSize_ = 2, laW_ = 0;
+    int ctrl_ = 0;
     float xl_ = 5.2f, xh_ = 7.8f, outS_ = 1.0f, mixS_ = 1.0f;
     const float* scBuf_ = nullptr;
     int32_t scFrames_ = 0;

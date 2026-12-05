@@ -135,7 +135,8 @@ inline void deliverArt(Instrument& inst, const ArtEv& e) {
 
 template <class Live>
 bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs, int n, const ExprEv* xev, int xn,
-    const ArtEv* aev, int an, double beat, double spb, bool rolling, Live&& live) {
+    const ArtEv* aev, int an, double beat, double spb, bool rolling, Live&& live,
+    const dsp::AutomationRenderContext* automation = nullptr) {
     const bool off = inst.bypassed();
     if (!off) inst.offSettled.store(false, std::memory_order_relaxed);
     else if (inst.offSettled.load(std::memory_order_relaxed)) {
@@ -151,7 +152,11 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
             return false;
         }
     }
-    if (inst.takesBlockMidi()) inst.blockMidi(evs, n, frames, beat, spb, rolling); // a rack's chain MIDI effects (#329)
+    if (inst.takesBlockMidi()) {
+        if (automation) inst.blockMidiWithAutomation(evs, n, frames, beat, spb, rolling, *automation);
+        else
+            inst.blockMidi(evs, n, frames, beat, spb, rolling);
+    } // a rack's chain MIDI effects (#329)
     int32_t cursor = 0;
     bool liveDone = false;
     bool wroteAudio = false;
@@ -160,7 +165,9 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
         // finishes mid-block transitions to idle during render(), yet this block still emitted
         // the end of its tail and must not be discarded as silent.
         const bool preSilent = inst.outputAlwaysSilent();
-        inst.render(out, count);
+        if (automation) inst.renderWithAutomation(out, count, *automation, cursor);
+        else
+            inst.render(out, count);
         if (!preSilent || !inst.outputAlwaysSilent()) wroteAudio = true;
     };
     auto renderTo = [&](int32_t to) {

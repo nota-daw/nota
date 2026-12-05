@@ -4,6 +4,7 @@
 // RackInstrument implementation — note fan-out and render bodies.
 
 #include "nota/devices/racks/RackInstrument.h"
+#include "RackRender.h"
 
 #include "common/DeviceMath.h"
 #include "nota/dsp/rt/RenderExecutor.h"
@@ -130,6 +131,16 @@ void RackInstrument::deliver(int32_t c, Instrument& inst, const MidiEv& ev) {
 }
 
 void RackInstrument::blockMidi(const MidiEv* evs, int n, int32_t frames, double beatStart, double spb, bool playing) {
+    runBlockMidi(evs, n, frames, beatStart, spb, playing, nullptr);
+}
+
+void RackInstrument::blockMidiWithAutomation(const MidiEv* evs, int32_t n, int32_t frames, double beatStart, double spb,
+    bool playing, const dsp::AutomationRenderContext& automation) {
+    runBlockMidi(evs, n, frames, beatStart, spb, playing, &automation);
+}
+
+void RackInstrument::runBlockMidi(const MidiEv* evs, int n, int32_t frames, double beatStart, double spb, bool playing,
+    const dsp::AutomationRenderContext* automation) {
     blockPos_ = 0;
     syncChains();
     RackState* st = live();
@@ -160,6 +171,10 @@ void RackInstrument::blockMidi(const MidiEv* evs, int n, int32_t frames, double 
             route[p] = 0;
         }
     }
+    bool hasRackMacros = false;
+    if (automation)
+        automation->visit(
+            *this, &hasRackMacros, [](void* flag, const dsp::AutomationLane&) { *static_cast<bool*>(flag) = true; });
     for (int32_t c = 0; c < nc; ++c) {
         auto& chain = st->chains[static_cast<size_t>(c)];
         if (chain.midiDevices.empty() || !chain.instrument) continue;
@@ -167,20 +182,51 @@ void RackInstrument::blockMidi(const MidiEv* evs, int n, int32_t frames, double 
         int m = 0;
         for (int i = 0; i < n; ++i)
             if (evMask_[i] & bit) scratchA_[m++] = evs[i];
-        MidiEv* a = scratchA_;
-        MidiEv* b = scratchB_;
-        for (auto& d : chain.midiDevices) {
-            if (!d) continue;
-            int out = 0;
-            d->process(a, m, b, out, 1024, frames, beatStart, spb, playing);
-            RoutingOutputScope::midi(d->outputActivity, out);
-            std::swap(a, b);
-            m = out;
+        if (!hasRackMacros || frames <= 0) {
+            MidiEv* a = scratchA_;
+            MidiEv* b = scratchB_;
+            for (auto& d : chain.midiDevices) {
+                if (!d) continue;
+                int out = 0;
+                rack_render::processMidi(*d, a, m, b, out, 1024, frames, beatStart, spb, playing, automation, 0);
+                RoutingOutputScope::midi(d->outputActivity, out);
+                std::swap(a, b);
+                m = out;
+            }
+            std::sort(a, a + m, evBefore);
+            m = std::min(m, kChainEvents);
+            std::copy_n(a, m, chainEvs_ + c * kChainEvents);
+            chainCount_[c] = m;
+            continue;
         }
-        std::sort(a, a + m, evBefore);
-        m = std::min(m, kChainEvents);
-        std::copy_n(a, m, chainEvs_ + c * kChainEvents);
-        chainCount_[c] = m;
+        int totalOut = 0;
+        MidiEv pieceBufA[kChainEvents];
+        MidiEv pieceBufB[kChainEvents];
+        for (int32_t off = 0; off < frames;) {
+            const int32_t sub = rack_render::applyRackMacros(*this, *this, automation, off, frames - off);
+            int pm = rack_render::sliceMidiPiece(scratchA_, m, off, sub, frames, pieceBufA, kChainEvents);
+            MidiEv* a = pieceBufA;
+            MidiEv* b = pieceBufB;
+            const double pieceBeat = automation->clock.beatAtOffset(off);
+            const double pieceSpb = automation->clock.pieceSamplesPerBeat(off, sub);
+            for (auto& d : chain.midiDevices) {
+                if (!d) continue;
+                int out = 0;
+                rack_render::processMidi(
+                    *d, a, pm, b, out, kChainEvents, sub, pieceBeat, pieceSpb, playing, automation, off);
+                RoutingOutputScope::midi(d->outputActivity, out);
+                std::swap(a, b);
+                pm = out;
+            }
+            for (int k = 0; k < pm && totalOut < kChainEvents; ++k) {
+                MidiEv ev = a[k];
+                ev.off = std::clamp(ev.off + off, 0, frames - 1);
+                chainEvs_[c * kChainEvents + totalOut++] = ev;
+            }
+            off += sub;
+        }
+        std::sort(chainEvs_ + c * kChainEvents, chainEvs_ + c * kChainEvents + totalOut, evBefore);
+        chainCount_[c] = totalOut;
     }
 }
 
@@ -422,19 +468,31 @@ bool RackInstrument::isIdle() const {
 }
 
 void RackInstrument::render(float* out, int32_t frames) {
+    renderBlock(out, frames, nullptr, 0);
+}
+
+void RackInstrument::renderWithAutomation(
+    float* out, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) {
+    renderBlock(out, frames, &automation, offset);
+}
+
+void RackInstrument::renderBlock(
+    float* out, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset) {
     const auto done = renderScope();
     const int32_t tapAt = taps_.take(frames) * 2; // this piece's place in the block's key buffers
     RackState* st = live();
     if (!st || frames <= 0 || frames > kMaxBlock || isIdle()) return;
     const int32_t cap = std::max(1, arena_.capacityFrames());
     for (int32_t off = 0; off < frames;) {
-        const int32_t sub = std::min(frames - off, cap);
-        renderChunk(*st, out + off * 2, sub, tapAt + off * 2);
+        int32_t sub = std::min(frames - off, cap);
+        sub = rack_render::applyRackMacros(*this, *this, automation, offset + off, sub);
+        renderChunk(*st, out + off * 2, sub, tapAt + off * 2, automation, offset + off);
         off += sub;
     }
 }
 
-void RackInstrument::renderChunk(RackState& st, float* out, int32_t frames, int32_t tapAt) {
+void RackInstrument::renderChunk(RackState& st, float* out, int32_t frames, int32_t tapAt,
+    const dsp::AutomationRenderContext* automation, int32_t offset) {
     float* const scratch = arena_.buffer(0);
     bool anySolo = false;
     for (auto& c : st.chains)
@@ -469,22 +527,23 @@ void RackInstrument::renderChunk(RackState& st, float* out, int32_t frames, int3
                 if (ev.off >= end) break;
                 const int32_t at = std::clamp(ev.off - blockPos_, 0, frames);
                 if (at > cursor) {
-                    c.instrument->render(&dst[cursor * 2], at - cursor);
+                    rack_render::render(*c.instrument, &dst[cursor * 2], at - cursor, automation, offset + cursor);
                     cursor = at;
                 }
                 deliver(ci, *c.instrument, ev);
                 ++k;
             }
-            if (cursor < frames) c.instrument->render(&dst[cursor * 2], frames - cursor);
+            if (cursor < frames)
+                rack_render::render(*c.instrument, &dst[cursor * 2], frames - cursor, automation, offset + cursor);
         } else {
-            c.instrument->render(dst, frames);
+            rack_render::render(*c.instrument, dst, frames, automation, offset);
         }
         RoutingOutputScope::audio(c.instrument->outputActivity, dst, frames);
         if (silent && !tap) return;
         if (tap) addTap(tap->pre + tapAt, dst, frames); // Pre: the chain before its inserts
         for (auto& d : c.devices)
             if (d) {
-                if (!d->bypassed()) d->process(dst, frames);
+                if (!d->bypassed()) rack_render::process(*d, dst, frames, automation, offset);
                 RoutingOutputScope::audio(d->outputActivity, dst, frames);
             }
         const float g = c.ctl->gain.load(std::memory_order_relaxed);

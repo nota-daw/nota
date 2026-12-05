@@ -6,6 +6,7 @@
 
 using System.Diagnostics;
 using System.Text.Json;
+using Nota.Application;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -238,7 +239,7 @@ internal static class HostedRenderPoolTests
             callerMs / blocks / (block * 1000.0 / Rate) * 100, late, blocks);
     }
 
-    public static IEnumerable<(bool Ok, string Label)> Run()
+    public static IEnumerable<(bool Ok, string Label)> Run(bool automationOnly = false)
     {
         string scratch = Directory.CreateTempSubdirectory("nota-hosted-render-").FullName;
         NotaEngine.SetDataDir(scratch);
@@ -252,6 +253,8 @@ internal static class HostedRenderPoolTests
                 .First(i => NotaEngine.PluginDescription(i)?.StartsWith("Nota Render Probe |") == true);
             yield return (catalog >= 0, "real VST3 fixture scanned into isolated temporary catalog");
 
+            foreach (var result in AutomationChecks(catalog, scratch)) yield return result;
+            if (automationOnly) yield break;
             foreach (var result in BufferChecks(catalog)) yield return result;
 
             foreach (bool inserts in new[] { false, true })
@@ -560,6 +563,154 @@ internal static class HostedRenderPoolTests
             $"VST3 open editor keeps PluginInstrument, Audio/Muted/Group PluginEffect, Hybrid Auto, and Racks awake (code={edCode})");
     }
 
+    private enum AutomationTargetDevice { Instrument, InstrumentRack, Insert, PlanarSidechain, Master, EffectRack }
+
+    private static IEnumerable<(bool Ok, string Label)> AutomationChecks(int catalog, string scratch)
+    {
+        string path = Path.Combine(scratch, "automation-source.wav");
+        string key = Path.Combine(scratch, "automation-key.wav");
+        WavWriter.WriteStereo(path, 2, Rate, _ => (.2, .14));
+        WavWriter.WriteStereo(key, 2, Rate, i => (.2 * Math.Sin(.081 * i), .14 * Math.Cos(.023 * i)));
+        const int stepFrame = 4709;
+        const double stepBeat = stepFrame / 24000.0;
+        var points = new[]
+        {
+            new AutomationPoint(0, .2f),
+            new AutomationPoint(stepBeat, .2f),
+            new AutomationPoint(stepBeat, .8f, .4f),
+            new AutomationPoint(1.2, .45f),
+        };
+        string? gainId = null;
+        NotaEngine Make(AutomationTargetDevice target, out int track, bool mapped = false, bool sidechain = true)
+        {
+            var e = new NotaEngine { RenderThreads = 0 };
+            e.SetBpm(120);
+            int lane;
+            if (target is AutomationTargetDevice.Instrument or AutomationTargetDevice.InstrumentRack)
+            {
+                if (target == AutomationTargetDevice.InstrumentRack)
+                {
+                    int rackTrack = e.AddInstrumentRackTrack();
+                    track = rackTrack;
+                    int chain = e.RackAddPluginInstrumentChain(rackTrack, catalog);
+                    e.WaitPluginLoads(60000);
+                    int clip = e.AddMidiClip(rackTrack, 0, 4);
+                    e.SetClipNotes(rackTrack, clip, new[]
+                    {
+                        new NotaNote(69, 319 / 24000.0, .2, .8f),
+                        new NotaNote(61, .34, .6, .7f),
+                    });
+                    int gainIdx = Enumerable.Range(0, e.RackChainInstrumentParamCount(rackTrack, chain))
+                        .First(i => e.RackChainInstrumentParamName(rackTrack, chain, i) == "Gain");
+                    gainId = e.RackChainInstrumentParamId(rackTrack, chain, gainIdx);
+                    lane = e.AddNestedAutomationLane(rackTrack, AutomationTarget.PluginParam, -1, chain, -1, gainIdx, gainId);
+                }
+                else
+                {
+                    track = e.AddPluginInstrumentTrack(catalog);
+                    e.WaitPluginLoads(60000);
+                    int clip = e.AddMidiClip(track, 0, 4);
+                    e.SetClipNotes(track, clip, new[]
+                    {
+                        new NotaNote(69, 319 / 24000.0, .2, .8f),
+                        new NotaNote(61, .34, .6, .7f),
+                    });
+                    gainId = e.PluginParamId(track, -1, Param(e, track, -1, "Gain"));
+                    lane = e.AddPluginAutomationLane(track, -1, gainId);
+                }
+            }
+            else
+            {
+                int source = e.AddAudioTrack();
+                e.AddAudioClip(source, path, 0);
+                track = target == AutomationTargetDevice.Master ? e.MasterTrackId : source;
+                if (target == AutomationTargetDevice.EffectRack)
+                {
+                    int rack = e.AddBuiltinDevice(track, 5);
+                    int child = e.RackDevAddPluginChainDevice(track, rack, 0, catalog);
+                    e.WaitPluginLoads(60000);
+                    lane = e.AddNestedAutomationLane(track, AutomationTarget.PluginParam, rack, 0, child, -1,
+                        gainId ?? throw new InvalidOperationException("VST3 Gain parameter ID was not resolved"));
+                }
+                else
+                {
+                    int fx = e.AddTrackEffectPlugin(track, catalog);
+                    e.WaitPluginLoads(60000);
+                    lane = e.AddPluginAutomationLane(track, fx, e.PluginParamId(track, fx, Param(e, track, fx, "Gain")));
+                    if (target == AutomationTargetDevice.PlanarSidechain)
+                    {
+                        int keyTrack = e.AddAudioTrack();
+                        e.AddAudioClip(keyTrack, key, 0);
+                        if (sidechain) e.SetDeviceSidechainSource(track, fx, keyTrack);
+                        int second = e.AddTrackEffectPlugin(track, catalog);
+                        e.WaitPluginLoads(60000);
+                        e.PluginParamSet(track, second, Param(e, track, second, "Gain"), 1);
+                    }
+                }
+            }
+            e.SetAutomationPoints(track, lane, points);
+            if (mapped) e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(1, 150)]);
+            e.RenderOffline(new float[128], 64, Rate);
+            if (mapped) e.Seek(.33);
+            e.Play();
+            return e;
+        }
+
+        static float[] Capture(NotaEngine e, int block, bool offline)
+        {
+            const int frames = 32768;
+            var samples = new float[frames * 2];
+            var buffer = new float[block * 2];
+            for (int off = 0; off < frames; off += block)
+            {
+                int n = Math.Min(block, frames - off);
+                if (offline) e.RenderOffline(buffer, n);
+                else e.RenderDeviceBlock(buffer, n);
+                Array.Copy(buffer, 0, samples, 2 * off, 2 * n);
+            }
+            return samples;
+        }
+        static double PeakDifference(float[] a, float[] b)
+            => a.Zip(b, (x, y) => Math.Abs((double)x - y)).Max();
+
+        foreach (var target in Enum.GetValues<AutomationTargetDevice>())
+        {
+            using var live = Make(target, out _);
+            using var export = Make(target, out _);
+            float[] a = Capture(live, 509, offline: false);
+            float[] b = Capture(export, 8192, offline: true);
+            double delta = PeakDifference(a, b);
+            yield return (delta < 2e-6 && a.Any(x => Math.Abs(x) > .005f),
+                $"VST3 {target} gain automation matches playback and export (peak difference {delta:E2})");
+            if (target == AutomationTargetDevice.Insert)
+            {
+                float ratio = b[2 * stepFrame] / b[2 * (stepFrame - 1)];
+                yield return (Math.Abs(ratio - 4f) < .001f,
+                    $"VST3 gain step lands at sample {stepFrame} inside the export buffer (ratio {ratio:F3})");
+            }
+            if (target == AutomationTargetDevice.PlanarSidechain)
+            {
+                using var unlinked = Make(target, out _, sidechain: false);
+                double sidechainSignal = PeakDifference(b, Capture(unlinked, 8192, offline: true));
+                yield return (sidechainSignal > .005, $"VST3 planar automation fixture has an audible sidechain ({sidechainSignal:E2})");
+            }
+            if (target is AutomationTargetDevice.Instrument or AutomationTargetDevice.InstrumentRack or AutomationTargetDevice.EffectRack)
+            {
+                using var frozen = Make(target, out int track);
+                bool froze = new TrackFreezer().Freeze(frozen, track, 4, restoreLoop: false, restoreMetronome: false);
+                frozen.Play();
+                double freezeDelta = PeakDifference(a, Capture(frozen, 251, offline: false));
+                yield return (froze && freezeDelta < 2e-6,
+                    $"VST3 {target} gain automation matches Freeze (peak difference {freezeDelta:E2})");
+            }
+        }
+
+        using var mappedLive = Make(AutomationTargetDevice.Insert, out _, mapped: true);
+        using var mappedExport = Make(AutomationTargetDevice.Insert, out _, mapped: true);
+        double mappedDelta = PeakDifference(Capture(mappedLive, 509, offline: false), Capture(mappedExport, 8192, offline: true));
+        yield return (mappedDelta < 2e-6, $"VST3 gain automation follows the tempo map after a seek ({mappedDelta:E2})");
+    }
+
     private static IEnumerable<(bool Ok, string Label)> BufferChecks(int catalog)
     {
         foreach (bool inserts in new[] { false, true })
@@ -710,6 +861,46 @@ internal static class HostedRenderPoolTests
 
             int auEdCode = NotaEngine.PluginEditorSleepSelfTest(bpasIdx);
             yield return (auEdCode == 0, $"macOS real AudioUnit open editor keeps Audio/Muted/Group/Rack chains active past hangover (code={auEdCode})");
+
+            static float[] RenderAuAutomation(int fx, int blockSize, bool offline)
+            {
+                using var e = new NotaEngine { RenderThreads = 0 };
+                e.SetBpm(120);
+                int tr = e.AddVoltSynthTrack();
+                int clip = e.AddMidiClip(tr, 0, 4);
+                e.SetClipNotes(tr, clip, [new NotaNote(57, 0, 3.5, 0.8f)]);
+                int dev = e.AddTrackEffectPlugin(tr, fx);
+                e.WaitPluginLoads(60000);
+                int lane = e.AddPluginAutomationLane(tr, dev, e.PluginParamId(tr, dev, 0));
+                e.SetAutomationPoints(tr, lane, new[]
+                {
+                    new AutomationPoint(0, 0.05f, 0.4f),
+                    new AutomationPoint(0.37, 0.95f),
+                    new AutomationPoint(0.37, 0.25f, -0.5f),
+                    new AutomationPoint(1.2, 0.9f),
+                });
+                e.RenderOffline(new float[1024], 512, Rate);
+                e.Seek(0);
+                e.Play();
+                const int total = 32000;
+                var all = new float[total * 2];
+                var buf = new float[blockSize * 2];
+                for (int done = 0; done < total;)
+                {
+                    int n = Math.Min(blockSize, total - done);
+                    Array.Clear(buf, 0, n * 2);
+                    if (offline) e.RenderOffline(buf, n, Rate);
+                    else e.RenderDeviceBlock(buf, n);
+                    Array.Copy(buf, 0, all, done * 2, n * 2);
+                    done += n;
+                }
+                return all;
+            }
+            float[] auLive = RenderAuAutomation(delyIdx, 509, offline: false);
+            float[] auExport = RenderAuAutomation(delyIdx, 8192, offline: true);
+            double auAutoErr = auLive.Zip(auExport, (x, y) => Math.Abs((double)x - y)).Max();
+            bool auAutoOk = auLive.Any(v => Math.Abs(v) > 0.001f) && auLive.All(float.IsFinite) && auAutoErr < 2e-5;
+            yield return (auAutoOk, $"macOS real AUDelay automation playback/export parity ({auAutoErr:E2})");
         }
         finally
         {

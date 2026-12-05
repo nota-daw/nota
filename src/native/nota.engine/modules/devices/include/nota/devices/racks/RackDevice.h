@@ -46,6 +46,8 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
     void setTransport(double beatStart, double spb, bool playing) override { forwardTempo(beatStart, spb, playing); }
 
     void process(float* buf, int32_t frames) override;
+    void processWithAutomation(
+        float* buf, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) override;
 
     bool hasTail() const override { return chainsHaveTail(); }
     bool requiresActiveProcessing() const override {
@@ -80,9 +82,12 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
 
   private:
     void prepareRackState(RackState& state) override;
-    NOTA_NOINLINE void processActive(RackState& st, float* buf, int32_t frames);
+    void processBlock(float* buf, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset);
+    NOTA_NOINLINE void processActive(
+        RackState& st, float* buf, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset);
     NOTA_NOINLINE void processEmptySingleChain(RackState& st, float* buf, int32_t frames);
-    NOTA_NOINLINE void processChunk(RackState& st, float* buf, int32_t frames);
+    NOTA_NOINLINE void processChunk(
+        RackState& st, float* buf, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset);
     dsp::StereoScratchArena<3> arena_;
 };
 

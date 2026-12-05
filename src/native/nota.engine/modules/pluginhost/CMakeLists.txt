@@ -88,6 +88,7 @@ set(NOTA_PLUGINHOST_SOURCES
     src/PluginHostImpl.cpp
     src/PluginHostModule.cpp
     src/hosting/PluginCommon.cpp
+    src/hosting/HostedAutomation.cpp
     src/hosting/EditorSnapshot.cpp
     src/hosting/PluginEditorWindow.cpp
     src/hosting/PluginLoader.cpp

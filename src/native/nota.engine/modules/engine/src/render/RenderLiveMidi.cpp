@@ -127,7 +127,7 @@ void EngineRuntime::clipCtlEndResets(const MidiClip& clip, double clipStartS, do
 // passthrough). Ping-pongs between evs and scratch (both size >= 1024); the final
 // list is left in evs. beatStart is the block's beat position for the active clock.
 int EngineRuntime::applyMidiEffects(Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart,
-    double spb, bool playing, bool trackOutputOwnership) {
+    double spb, bool playing, bool trackOutputOwnership, const dsp::AutomationRenderContext* automation) {
     MidiEv* a = evs;
     MidiEv* b = scratch;
     bool resetOutput = false;
@@ -137,7 +137,9 @@ int EngineRuntime::applyMidiEffects(Track& t, MidiEv* evs, int n, MidiEv* scratc
         auto* rack =
             trackOutputOwnership && md->midiKind() == MidiRack::kKind ? static_cast<MidiRack*>(md.get()) : nullptr;
         if (rack) rack->prepareGroupedOutput(t.liveHeld->midiKey.mask != 0);
-        md->process(a, n, b, outN, 1024, frames, beatStart, spb, playing);
+        if (automation) md->processWithAutomation(a, n, b, outN, 1024, frames, beatStart, spb, playing, *automation, 0);
+        else
+            md->process(a, n, b, outN, 1024, frames, beatStart, spb, playing);
         if (rack) resetOutput |= rack->takeGroupedOutputReset();
         RoutingOutputScope::midi(md->outputActivity, outN);
         std::swap(a, b);

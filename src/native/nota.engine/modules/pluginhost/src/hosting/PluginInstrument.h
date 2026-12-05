@@ -54,6 +54,8 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     bool takesArticulations() const override { return true; }
 
     void render(float* out, int32_t frames) override;
+    void renderWithAutomation(
+        float* out, int32_t frames, const dsp::AutomationRenderContext& context, int32_t offset) override;
     void setTransportInfo(const dsp::TransportInfo& ti) override { transport_ = ti; }
 
     void openEditor() override;
@@ -84,6 +86,8 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     float pluginParamDefault(int32_t i) const override;
     float pluginParamGet(int32_t i) const override;
     void pluginParamSet(int32_t i, float v) override;
+    void pluginParamAutomation(
+        int32_t i, float value, const dsp::AutomationLane& lane, const dsp::AutomationRenderClock* clock) override;
     int32_t pluginParamIndexOfId(const std::string& id) const override;
     int32_t lastTouchedPluginParam() override;
     int32_t takePluginGestureBegin() override;
@@ -101,6 +105,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     }
 
   private:
+    void renderBlock(float* out, int32_t frames, const dsp::AutomationRenderContext* context, int32_t offset);
     bool attach(std::unique_ptr<IHostedPluginInstance> p);
     void onParameterChanged(int32_t index, float normalizedValue) override;
     void onGestureBegin(int32_t index) override;

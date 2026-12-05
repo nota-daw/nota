@@ -168,6 +168,8 @@ class AutoFilter : public Device {
     double smOct_ = 0.0, smOctR_ = 0.0, smRes_ = 0.0;  // smoothed modulation
     double glOct_ = 0.0, glRes_ = 0.0, glMorph_ = 0.0; // gliding knobs: log2 Hz, 0..1, 0..1
     bool primed_ = false;                              // the glides start at the set values
+    int32_t ctrlLeft_ = 0;
+    CtlOut lastCtl_{};
     float shHeld_ = 0.0f;
     double shCycle_ = kNoCycle;          // last synced S&H cycle index
     uint64_t shEpoch_ = 0;               // retrigs since the last play start / jump: S&H salt

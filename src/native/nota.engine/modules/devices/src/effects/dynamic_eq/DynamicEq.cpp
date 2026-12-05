@@ -80,6 +80,7 @@ void DynamicEq::setSampleRate(double sr, int32_t maxBlock) {
     cachedFallSr_ = -1.0;
     cachedFallFrames_ = -1;
     anyMoving_ = false;
+    ctrlLeft_ = 0;
     scRingHasData_ = false;
     scZeroedSamples_ = 0;
     lastPhase_ = static_cast<int>(std::lround(get(PhaseMode)));

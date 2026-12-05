@@ -9,6 +9,7 @@
 #include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
+#include "nota/dsp/rt/AutomationRender.h"
 
 #include <algorithm>
 #include <atomic>
@@ -90,6 +91,72 @@ void Utility::wake() {
 }
 
 void Utility::process(float* buf, int32_t frames) {
+    processBlock<false>(buf, frames, nullptr);
+}
+
+struct Utility::GainAutomation {
+    const dsp::AutomationRenderClock& clock;
+    dsp::AutomationRenderCursor curve;
+    int32_t offset;
+    float db;
+    float linear;
+
+    float at(int32_t sample) {
+        const float value = curve.valueAt(clock.beatAtOffset(offset + sample));
+        if (std::isfinite(value)) {
+            const float next = std::clamp(value, -24.0f, 24.0f);
+            if (next != db) {
+                db = next;
+                linear = std::pow(10.0f, db / 20.0f);
+            }
+        }
+        return linear;
+    }
+};
+
+void Utility::processWithAutomation(
+    float* buf, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) {
+    const auto* lane = automation.laneFor(*this, Gain);
+    bool hasOther = false;
+    automation.visit(*this, &hasOther, [](void* flag, const dsp::AutomationLane& other) {
+        if (other.paramIndex != Gain) *static_cast<bool*>(flag) = true;
+    });
+    if (!lane) {
+        if (hasOther) Device::processWithAutomation(buf, frames, automation, offset);
+        else
+            process(buf, frames);
+        return;
+    }
+    const float db = std::clamp(get(Gain), -24.0f, 24.0f);
+    if (!hasOther || frames <= 0) {
+        GainAutomation gain{
+            automation.clock, dsp::AutomationRenderCursor(lane->points), offset, db, std::pow(10.0f, db / 20.0f)};
+        processBlock<true>(buf, frames, &gain);
+        return;
+    }
+    for (int32_t off = 0; off < frames;) {
+        const dsp::AutomationPieceTime time(automation.clock, offset + off);
+        struct Piece {
+            Utility& device;
+            const dsp::AutomationPieceTime& time;
+            int32_t frames;
+        } piece{*this, time, frames - off};
+        automation.visit(*this, &piece, [](void* state, const dsp::AutomationLane& other) {
+            if (other.paramIndex == Gain) return;
+            auto& p = *static_cast<Piece*>(state);
+            const float value = p.time.laneValue(other, p.frames);
+            if (std::isfinite(value)) p.device.setLiveParam(other.paramIndex, value);
+        });
+        const int32_t n = piece.frames;
+        const float curDb = std::clamp(get(Gain), -24.0f, 24.0f);
+        GainAutomation gain{automation.clock, dsp::AutomationRenderCursor(lane->points), offset + off, curDb,
+            std::pow(10.0f, curDb / 20.0f)};
+        processBlock<true>(buf + static_cast<size_t>(off) * 2u, n, &gain);
+        off += n;
+    }
+}
+
+template <bool Automated> void Utility::processBlock(float* buf, int32_t frames, GainAutomation* automation) {
     const auto cpuTimer = blockTimer(frames, sr_);
     if (resetReq_.exchange(false, std::memory_order_relaxed)) resetMeters();
 
@@ -100,7 +167,9 @@ void Utility::process(float* buf, int32_t frames) {
     const bool monoOn = get(MonoBelow) >= 0.5f;
     const bool tpOn = get(TpLimit) >= 0.5f;
     const float bal = std::clamp(get(Balance), -1.0f, 1.0f);
-    const float gainT = mute ? 0.0f : std::pow(10.0f, std::clamp(get(Gain), -24.0f, 24.0f) / 20.0f);
+    const float gainT = mute        ? 0.0f
+                        : Automated ? automation->at(0)
+                                    : std::pow(10.0f, std::clamp(get(Gain), -24.0f, 24.0f) / 20.0f);
     const float ceil = std::pow(10.0f, std::clamp(get(TpCeiling), -6.0f, 0.0f) / 20.0f);
     float gm, gs;
     widthGains(gm, gs);
@@ -136,7 +205,7 @@ void Utility::process(float* buf, int32_t frames) {
     // path). The band ring still advances through zeros and the 100 ms block
     // windows advance on silence via endBlock(), so meters, histories, and the
     // ride resume exactly on wake. Buffer untouched: correct output is silence.
-    if (inSilent && idle_) {
+    if (inSilent && idle_ && (!Automated || mute)) {
         sGain_ = gainT;
         sGL_ = gLT;
         sGR_ = gRT;
@@ -201,7 +270,8 @@ void Utility::process(float* buf, int32_t frames) {
         sGs_ += (gs - sGs_) * sm;
         sGL_ += (gLT - sGL_) * sm;
         sGR_ += (gRT - sGR_) * sm;
-        sGain_ += (gainT - sGain_) * sm;
+        const float gainTarget = Automated && !mute && i != 0 ? automation->at(i) : gainT;
+        sGain_ += (gainTarget - sGain_) * sm;
         sAuto_ += (autoT - sAuto_) * sa;
 
         float mid = 0.5f * (l + r), side = 0.5f * (l - r);

@@ -14,6 +14,7 @@
 #include "nota/devices/racks/RackCore.h"
 #include "nota/dsp/Device.h"
 #include "nota/dsp/Instrument.h"
+#include "nota/dsp/rt/AutomationRender.h"
 #include "nota/dsp/rt/RenderExecutor.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "render/RenderRoutingPlan.h"
@@ -142,6 +143,7 @@ struct RenderGraphExecutor::MixContext {
     double blockStart = 0.0;
     bool playing = false;
     double spb = 0.0;
+    dsp::AutomationRenderClock automationClock{};
     double sr = 44100.0;
     bool cueOn = false;
     bool anySolo = false;

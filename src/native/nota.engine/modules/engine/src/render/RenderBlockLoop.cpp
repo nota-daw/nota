@@ -11,6 +11,8 @@
 #include "model/EngineTypes.h"
 #include "core/Transport.h"
 #include "render/RenderHelpers.h"
+#include "render/RenderAutomationClock.h"
+#include "render/RenderParameterAutomation.h"
 #include "render/RenderGraphExecutor.h"
 #include "render/RenderRoutingPlan.h"
 #include "core/TempoMap.h"
@@ -31,6 +33,42 @@
 #include <cstdint>
 
 namespace nota::detail {
+
+namespace {
+
+bool hasMasterVolumeLane(const Graph& graph, double spb) {
+    return spb > 0.0 && !graph.masterVolume.points.empty() && !graph.masterVolume.suppressRead;
+}
+
+float renderMasterPanLane(
+    float* out, int32_t frames, const TrackLane& lane, const dsp::AutomationRenderClock& clock, PanLaw law) {
+    dsp::AutomationRenderCursor curve(lane.points);
+    float lastPan = std::clamp(curve.valueAt(clock.beatAtOffset(0)), -1.0f, 1.0f);
+    auto gains = masterPanGains(lastPan, law);
+    for (int32_t i = 0; i < frames; ++i) {
+        const float pan = std::clamp(curve.valueAt(clock.beatAtOffset(i)), -1.0f, 1.0f);
+        if (pan != lastPan) {
+            gains = masterPanGains(pan, law);
+            lastPan = pan;
+        }
+        const float l = out[i * 2], r = out[i * 2 + 1];
+        out[i * 2] = gains.ll * l + gains.lr * r;
+        out[i * 2 + 1] = gains.rl * l + gains.rr * r;
+    }
+    return lastPan;
+}
+
+void renderMasterVolumeLane(
+    float* out, int32_t frames, const dsp::AutomationLane& lane, const dsp::AutomationRenderClock& clock) {
+    dsp::AutomationRenderCursor curve(lane.points);
+    for (int32_t i = 0; i < frames; ++i) {
+        const float gain = std::clamp(curve.valueAt(clock.beatAtOffset(i)), 0.0f, 2.0f);
+        out[i * 2] *= gain;
+        out[i * 2 + 1] *= gain;
+    }
+}
+
+} // namespace
 
 // Master pan over one chunk (specs/099): gains ramp linearly from the last chunk's, so a
 // pan change never steps; centre with nothing to ramp is skipped (bit-exact pass-through).
@@ -610,16 +648,18 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
 
     // Master effect chain (post-mix, pre-fader) and master pan (specs/099): run the whole mix
     // through the master track's devices, then the pan stage, in kMaxBlock chunks so each
-    // device sees at most a full block — and the master's own lanes (Pan, device params) are
-    // read per chunk, as track lanes are per segment, however long the call (export).
+    // device sees at most a full block. Master gain and pan read the clock for each sample
+    // inside these chunks, including across seeks and loop wraps.
     // Fast path: no devices, no lanes, centred and nothing ramping — the master is a wire, as it
     // was before the pan stage, and the per-block cost stays what it was (perf gate).
     if (keyActivityBlock_ && g && g->masterTrack)
         RoutingOutputScope::audio(g->masterTrack->liveHeld->routingInputActivity, out, numFrames);
+    const bool renderMasterVolume = g && g->masterTrack && hasMasterVolumeLane(*g, spb);
     const bool masterWire =
         !g || !g->masterTrack ||
-        (g->masterTrack->devices.empty() && g->masterTrack->automation.empty() && g->masterTrack->pan() == 0.0f &&
-            masterPanG_[0] == 1.0f && masterPanG_[1] == 0.0f && masterPanG_[2] == 0.0f && masterPanG_[3] == 1.0f);
+        (!renderMasterVolume && g->masterTrack->devices.empty() && g->masterTrack->automation.empty() &&
+            g->masterTrack->pan() == 0.0f && masterPanG_[0] == 1.0f && masterPanG_[1] == 0.0f &&
+            masterPanG_[2] == 0.0f && masterPanG_[3] == 1.0f);
     if (masterSegments) {
         for (size_t i = 0; i < masterSegments; ++i) {
             const auto& segment = masterTimeline->segments[i];
@@ -642,7 +682,7 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     } else if (!masterWire)
         processMasterChain(*g, out, numFrames, spb, nAnchors);
 
-    const float mv = masterVolume_.load(std::memory_order_relaxed);
+    const float mv = renderMasterVolume ? 1.0f : masterVolume_.load(std::memory_order_relaxed);
     float mpkL = 0.0f, mpkR = 0.0f;
     double msqL = 0.0, msqR = 0.0, msLR = 0.0; // msLR: Stereo Map (specs/008)
     for (int32_t i = 0; i < numFrames; ++i) {
@@ -734,10 +774,10 @@ void EngineRuntime::feedMasterKey(const Graph& g, Device& d, int32_t frames) {
         if (slot >= 0 && masterMidiKeys_ && (mask & (uint32_t{1} << slot))) {
             const auto& slice = masterMidiKeys_[std::popcount(mask & ((uint32_t{1} << slot) - 1))];
             if (keyActivityBlock_ && slice.count) d.keyActivity.observeMidi();
-            d.setMidiKeyBlock({key.source, masterMidiEvents_ + slice.eventOffset, slice.count,
+            d.feedMidiKeyBlock({key.source, masterMidiEvents_ + slice.eventOffset, slice.count,
                 slice.playable ? &slice.start : nullptr, slice.endMask});
         } else
-            d.setMidiKeyBlock({key.source});
+            d.feedMidiKeyBlock({key.source});
         // A device that takes both (Shutter with MIDI pattern retrigger) still gets its audio
         // key below, as on a track: MIDI restarts the pattern, the audio drives the gate.
         // canSwitchSidechainSignal() is what reserves it a Master audio row too.
@@ -752,7 +792,7 @@ void EngineRuntime::feedMasterKey(const Graph& g, Device& d, int32_t frames) {
             input = masterAudioKeys_ + row * masterAudioKeyStride_;
         }
     }
-    d.setSidechain(input, frames);
+    d.feedSidechain(input, frames);
     if (!d.wantsMidiKey()) observeAudioKey(d.keyActivity, input, frames);
     d.setSidechainLate(false);
 }
@@ -766,7 +806,9 @@ void EngineRuntime::processMasterPiece(
     const bool lanes = !master.automation.empty();
     const double s1 = s0 + (rolling ? n : 0);
     double beat = 0.0, endBeat = 0.0, chunkSpb = spb;
-    float pan = std::clamp(master.pan(), -1.0f, 1.0f), startPan = pan;
+    const float manualPan = std::clamp(master.pan(), -1.0f, 1.0f);
+    const TrackLane* panLane = nullptr;
+    const auto clock = automationRenderClock(transport_, s0, spb, rolling);
     if (spb > 0.0) {
         if (mappedMaster) {
             beat = transport_.beatAtSamples(s0);
@@ -777,16 +819,13 @@ void EngineRuntime::processMasterPiece(
             endBeat = s1 / spb;
         }
         if (lanes) {
-            automation().applyMasterLanes(master, beat);
-            // The pan stage ramps to the lane's value at the chunk's end, so a drawn
-            // pan sweep is followed exactly, not one chunk late.
-            if (const TrackLane* pl =
-                    g.routingPlan ? g.routingPlan->masterPanLane() : automation().masterPanLane(master)) {
-                startPan = std::clamp(pl->valueAt(beat), -1.0f, 1.0f);
-                pan = std::clamp(pl->valueAt(endBeat), -1.0f, 1.0f);
-            }
+            automation().applyMasterLanes(g, beat, &clock);
+            panLane = g.routingPlan ? g.routingPlan->masterPanLane() : automation().masterPanLane(master);
         }
     }
+    std::optional<RenderParameterAutomation> automation;
+    if (rolling && spb > 0.0 && lanes && !master.devices.empty()) automation.emplace(&g, master, clock);
+    const auto* automationContext = automation ? automation->context() : nullptr;
     for (auto& d : master.devices) {
         if (!d) continue;
         if (d->bypassed()) {
@@ -797,11 +836,21 @@ void EngineRuntime::processMasterPiece(
         feedMasterKey(g, *d, n);
         if (auto* rack = d->asRack(); rack && rack->hasSidechainChild())
             rack->forEachChildDevice([&](Device& child) { feedMasterKey(g, child, n); });
-        d->process(out, n);
+        if (automationContext) {
+            d->setTransportInfo(transport_.transportInfo(s0));
+            d->processWithAutomation(out, n, *automationContext, 0);
+        } else {
+            d->process(out, n);
+        }
         if (keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, out, n);
     }
-    if (snap) masterPanSnap(startPan, g.panLaw); // from where the playhead landed
-    masterPanStage(out, n, pan, g.panLaw);
+    if (panLane) {
+        masterPanSnap(renderMasterPanLane(out, n, *panLane, clock, g.panLaw), g.panLaw);
+    } else {
+        if (snap) masterPanSnap(manualPan, g.panLaw);
+        masterPanStage(out, n, manualPan, g.panLaw);
+    }
+    if (hasMasterVolumeLane(g, spb)) renderMasterVolumeLane(out, n, g.masterVolume, clock);
 }
 
 } // namespace nota::detail

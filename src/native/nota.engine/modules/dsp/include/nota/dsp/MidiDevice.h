@@ -20,6 +20,8 @@ class RackCore;
 
 namespace nota::dsp {
 
+struct AutomationRenderContext;
+
 namespace capabilities {
 class IRack;
 } // namespace capabilities
@@ -40,6 +42,8 @@ class NOTA_DSP_API MidiDevice {
 
     virtual void process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int maxOut, int32_t frames,
         double beatStart, double spb, bool playing) = 0;
+    virtual void processWithAutomation(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int maxOut, int32_t frames,
+        double beatStart, double spb, bool playing, const AutomationRenderContext& automation, int32_t offset);
 
     virtual void reset() {}
     virtual void timeJump(double /*deltaBeats*/) {}
