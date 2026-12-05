@@ -23,12 +23,38 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- Alt/Option-drag either edge of an independent, non-looped Arrangement MIDI clip
+  to stretch or compress its notes, controllers, envelopes, and per-note expression (#1199).
 - Both docked and detached Piano Rolls show read-only ghost notes from selected Arrangement MIDI clips (#1192).
 - An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
 
 ### Changed
 - Follow Playhead also scrolls the docked and detached Piano Roll for Arrangement MIDI. While recording, it follows into empty time beyond the last clip (#1204).
+- **Pattern works on every MIDI track** (#665). The **Pattern** tab now opens for any MIDI
+  clip, not only on a Drum Rack. A Drum Rack still gives one row per pad; on other tracks
+  the rows are every semitone of the octaves the clip's notes span (C2–B2 for an empty clip)
+  and you can add, remove, rename and re-pitch them. Pick a **Scale** in the Pattern header
+  to fold away the rows outside it. Row names and the scale are saved with the project.
+- **Each Pattern row has its own step size**: 1/4 to 1/32, straight or triplet, picked from
+  the chip on the row. Every row spans the whole clip. When you open a clip, each row picks
+  the step size that fits its notes.
+- **Velocity is drawn inside each step** instead of in a lane under one row, so you see it
+  for every row at once. Where you click in a step sets the new note's velocity (top is
+  loud); ⇧-drag up or down on a step to change it, ⇧-drag across steps to brush one
+  velocity, or ⌘ + wheel to nudge it. Rows are **Tall** by default (**Normal** fits eight
+  rows), and steps are spaced so each one reads apart, with a wider gap at every beat.
+- **A Pattern drag stays on its row**: painting across the grid fills the row you started
+  on, so a hi-hat run never spills onto the snare.
+- **Mute and solo Pattern rows**: **M** and **S** on each row header, as on a track. Mute
+  silences that row's notes; solo mutes the clip's other notes, and a second click puts them
+  back. It uses the notes' own mute, so the piano roll shows it and an export plays what you
+  hear; notes you add to a muted row come in muted.
+- **Clear one Pattern row**: the × on a row header (or **Clear row** in its menu) removes
+  that row's notes and leaves the others.
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
+
+### Fixed
+- Dragging across the Pattern grid paints every step it crosses again (#655).
 
 ## [0.62.1] — 2026-12-04
 

@@ -65,9 +65,9 @@ public partial class MainWindow : Window
     private int _audioEditorTrackId = -1;
     private int _audioEditorClipIndex = -1;
     private PianoRollView? _editorRoll;
-    // Detail · Pattern (Drum Rack step grid) — targets the same clip as the Clip tab, or the
+    // Detail · Pattern (the step grid of any MIDI clip, specs/123) — targets the same clip as the Clip tab, or the
     // open Session slot (scene >= 0, clip index unused).
-    private DrumPatternView? _patternView;
+    private Pattern.PatternView? _patternView;
     private int _patternTrackId = -1;
     private int _patternClipIndex = -1;
     private int _patternScene = -1;
@@ -402,7 +402,7 @@ public partial class MainWindow : Window
                 else if (_sessionSlotTrack > 0 && _sessionSlotScene >= 0)
                     _editorRoll.SetPlayhead(SessionSlotPlayhead(_sessionSlotTrack, _sessionSlotScene), true);
             }
-            // Same for the Drum Rack step grid.
+            // Same for the Pattern step grid.
             if (_patternView is { IsEffectivelyVisible: true } && _patternTrackId > 0)
             {
                 if (_patternScene >= 0)
@@ -656,7 +656,7 @@ public partial class MainWindow : Window
         // slightly shorter "drag", so the Clip tab shrank on each clip click (#53).
         DetailSplitter.DragCompleted += (_, _) =>
         {
-            bool clipActive = DetailBody.Content is ClipEditorView or AudioClipEditorView or DrumPatternView;
+            bool clipActive = DetailBody.Content is ClipEditorView or AudioClipEditorView or Pattern.PatternView;
             double h = _detailRow.ActualHeight;
             if (clipActive && DetailPanel.IsVisible && h > 120) _detailHeight = h;
         };
