@@ -168,7 +168,7 @@ public sealed class ModelResponder : IAssistantResponder
                     // While a call waits for the user, its step already says what it works on.
                     Task<ConfirmationAnswer> Confirm(ToolStep asking, string what)
                     {
-                        var now = ChatMessage.ForTool(pending with { Subject = asking.Subject });
+                        var now = ChatMessage.ForTool(pending with { Subject = asking.Subject, Safety = asking.Safety });
                         sink.Replace(shown, now);
                         shown = now;
                         pending = now.Step!;
@@ -269,13 +269,13 @@ public sealed class ModelResponder : IAssistantResponder
 
     // The model failed. Before it did anything, the manual answers in its place (FR-011) — or,
     // in an installation without the manual, a line says what went wrong. After tool calls, a
-    // note says the request stopped: what was done stays, and one Undo takes it back.
+    // note says the request stopped. A call may be read-only, refused or have no Undo entry.
     private static void Failed(ITurnSink sink, SearchResult? result, string why, int calls, string model)
     {
         if (calls > 0)
         {
             sink.DiscardText();
-            sink.Add(Note(Loc.F("assistant.model.stopped_midway", why), "model:" + model));
+            sink.Add(Note(Loc.F("assistant.model.stopped_after_tools", why), "model:" + model));
         }
         else if (result is null)
         {

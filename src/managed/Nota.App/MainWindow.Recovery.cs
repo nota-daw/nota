@@ -47,7 +47,7 @@ public partial class MainWindow
 
     private void OnMainWindowClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (!_closeConfirmed && HasUnsavedChanges())
+        if (!_closeConfirmed && (_assistant is { IsBusy: true } || HasUnsavedChanges()))
         {
             e.Cancel = true;
             if (!_closePromptOpen)
@@ -150,10 +150,10 @@ public partial class MainWindow
 
     /// <summary>Load the crash snapshot into the engine and point the next Save at the real
     /// bundle. Clears the snapshot so it isn't offered again.</summary>
-    private bool ApplyPendingRecovery(RecoveryInfo info)
+    private async Task<bool> ApplyPendingRecoveryAsync(RecoveryInfo info)
     {
         string? previousPath = _projectPath;
-        if (!OpenProject(info.BundlePath))
+        if (!await OpenProjectAsync(info.BundlePath))
         {
             _recoveryOpenFailed = true; // do not overwrite the snapshot or hide it next launch
             _projectPath = previousPath;
@@ -174,7 +174,7 @@ public partial class MainWindow
     {
         bool restore = await new ConfirmWindow(Loc.T("main.recovery.recover_project"),
             RecoveryPromptText(info), Loc.T("main.recovery.recover"), Loc.T("main.recovery.discard")).ShowDialog<bool>(this);
-        if (restore) ApplyPendingRecovery(info);
+        if (restore) await ApplyPendingRecoveryAsync(info);
         else try { _recovery.ClearRecovery(); } catch { }
     }
 

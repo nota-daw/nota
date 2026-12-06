@@ -222,7 +222,7 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         var opt = new MultisampleOptions { EdgeStretch = Math.Clamp(edgeStretch, 0, 48) };
         if (octave is not null) opt.OctaveShift = octave.Trim().ToUpperInvariant() == "C3" ? 12 : 0;
-        var prop = await Task.Run(() => Directory.Exists(folder) ? MultisampleMapper.MapFolder(folder, opt, packs.DetectNote) : new MultisampleProposal());
+        var prop = await Task.Run(() => Directory.Exists(folder) ? MultisampleMapper.MapFolder(folder, opt, packs.DetectNote) : new MultisampleProposal(), AssistantToken);
         opt.OctaveShift ??= prop.OctaveShift;
         var rows = prop.Instruments.Select(i => new MappedInstrumentRow(i.Stem, i.Files.Count, i.Roots, i.Layers.ToArray(), i.MaxRr,
             i.Used.Count(f => f.Release), i.Confidence, i.Gaps.Select(MosaicNames.NoteName).ToArray(),
@@ -236,6 +236,7 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
             foreach (var inst in prop.Instruments.Where(i => i.Used.Any()))
             {
                 var p = MultisampleMapper.Build(inst, opt, packs.ToRef);
+                AssistantToken.ThrowIfCancellationRequested();
                 saved.Add(packs.Save(p, p.Name, folderName));
             }
         var prog = MultisampleMapper.Build(chosen, opt, packs.ToRef);

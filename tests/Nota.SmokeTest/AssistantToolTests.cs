@@ -29,7 +29,8 @@ internal static class AssistantToolTests
         using var e = new NotaEngine();
         var services = new ServiceCollection();
         services.AddSingleton<IAudioEngine>(e);
-        services.AddSingleton<IEngineDispatch>(new SyncDispatch());
+        var dispatch = new CancellationDispatch();
+        services.AddSingleton<IEngineDispatch>(dispatch);
         services.AddSingleton<IArrangementRefresh>(new NoRefresh());
         var sp = services.BuildServiceProvider();
         var catalog = ToolCatalog.Build(sp);
@@ -39,7 +40,7 @@ internal static class AssistantToolTests
         foreach (var r in Parity(catalog, e)) yield return r;
         foreach (var r in Selector(selector)) yield return r;
         foreach (var r in Schemas()) yield return r;
-        foreach (var r in Requests(selector, e)) yield return r;
+        foreach (var r in Requests(selector, e, dispatch)) yield return r;
     }
 
     // ---- the catalog (R3) -----------------------------------------------------------------------
@@ -151,10 +152,10 @@ internal static class AssistantToolTests
 
     // ---- requests on a real engine (T052) -------------------------------------------------------
 
-    private static IEnumerable<(bool, string)> Requests(ToolSelector selector, NotaEngine e)
+    private static IEnumerable<(bool, string)> Requests(ToolSelector selector, NotaEngine e, CancellationDispatch dispatch)
     {
         bool recording = false;
-        var executor = new ToolExecutor(selector, e, new SyncDispatch(), new NoRefresh(), () => recording);
+        var executor = new ToolExecutor(selector, e, dispatch, new NoRefresh(), () => recording);
         var model = new ScriptedModel { Tools = ToolSupport.Yes };
         var conn = new ModelConnection(new MemorySettings(), (_, _, _) => model, new NoKeys());
         conn.SetSource(ModelSourceKind.Ollama);
@@ -235,6 +236,46 @@ internal static class AssistantToolTests
                       && refused[1].Error == ToolExecutor.Mismatch + "$.what is not a parameter of this tool" && e.TrackCount == n,
             $"assistant-tools: a tool not offered and bad arguments are refused without running ({string.Join(" / ", refused.Select(s => s.Error))})");
 
+        model.Call(("rename_track", """{"trackId":"3","name":"Keys"}"""),
+                   ("rename_track", """{"trackId":null,"name":"Keys"}"""),
+                   ("get_overview", "{}"));
+        model.Say("I checked the project.");
+        var badIds = Turn("rename_track");
+        yield return (badIds.Steps.Select(step => step.Error).SequenceEqual(new[]
+                      {
+                          ToolExecutor.Mismatch + "$.trackId should be an integer, not a string",
+                          ToolExecutor.Mismatch + "$.trackId should be an integer, not null",
+                          null,
+                      }), "assistant-tools: string and null track ids are refused and the turn continues");
+
+        using (var stop = new CancellationTokenSource())
+        {
+            model.Call(("add_audio_track", "{}"));
+            var sink = new TestSink();
+            dispatch.BeforeNextResult = stop.Cancel;
+            responder.RunTurnAsync([], "add_audio_track", ChatMode.Act, sink, stop.Token).GetAwaiter().GetResult();
+            yield return (e.TrackCount == n && sink.Steps.Single().Confirmation == Confirmation.Cancelled,
+                "assistant-tools: cancelling a queued edit closes its step without changing the project");
+        }
+
+        model.Call(("set_clip_notes", $$"""{"trackId":{{bass}},"clipIndex":0,"notes":[]}"""));
+        model.Say("The notes were left in place.");
+        var clear = Turn("set_clip_notes");
+        yield return (clear.Asked.Count == 1 && clear.Steps.Single().Confirmation == Confirmation.Denied,
+            "assistant-tools: replacing a clip's notes requires confirmation, including an empty replacement");
+
+        model.Call(("move_device_to_track", $$"""{"trackId":{{bass}},"chain":"instrument","index":0,"targetTrackId":1}"""));
+        model.Say("The instrument was left in place.");
+        var move = Turn("move_device_to_track");
+        yield return (move.Asked.Count == 1 && move.Steps.Single().Confirmation == Confirmation.Denied,
+            "assistant-tools: instrument transfers require confirmation");
+
+        model.Call(("create_multisample", """{"folder":"Samples","dryRun":false,"savePresets":true}"""));
+        model.Say("The presets were left in place.");
+        var presets = Turn("create_multisample");
+        yield return (presets.Asked.Count == 1 && presets.Steps.Single().Confirmation == Confirmation.Denied,
+            "assistant-tools: writing mapped presets requires confirmation");
+
         // Ask mode: only reading tools are offered; a change is refused.
         model.Call(("get_overview", "{}"), ("add_audio_track", "{}"));
         model.Say("Here is how.");
@@ -272,9 +313,17 @@ internal static class AssistantToolTests
         model.Fail(new ModelServerException(ModelServerError.Timeout, "stopped answering"));
         var s12 = Turn("add an audio track and name it Keys");
         yield return (e.TrackCount == n + 1 && s12.Added.Last() is { Step: null, FallbackReason: null } last10
-                      && last10.Markdown == Nota.Application.Localization.Loc.F("assistant.model.stopped_midway", Nota.Application.Localization.Loc.T("assistant.model.reason_timeout")),
+                      && last10.Markdown == Nota.Application.Localization.Loc.F("assistant.model.stopped_after_tools", Nota.Application.Localization.Loc.T("assistant.model.reason_timeout")),
             "assistant-tools: a server that stops after tool calls → a note; what was done stays");
         e.Undo();
+
+        model.Call(("get_overview", "{}"));
+        model.Fail(new ModelServerException(ModelServerError.Timeout, "stopped answering"));
+        var failedAsk = Turn("what tracks do I have", ChatMode.Ask);
+        yield return (failedAsk.Steps.Single().Error is null
+                      && failedAsk.Added.Last().Markdown == Nota.Application.Localization.Loc.F(
+                          "assistant.model.stopped_after_tools", Nota.Application.Localization.Loc.T("assistant.model.reason_timeout")),
+            "assistant-tools: a failed read-only turn reports the timeout without suggesting Undo");
 
         // No manual in this installation: a failed model says what went wrong, not "no manual".
         model.Fail(new ModelServerException(ModelServerError.Timeout, "no answer"));
@@ -317,5 +366,24 @@ internal static class AssistantToolTests
         int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
         l.Stop();
         return port;
+    }
+
+    private sealed class CancellationDispatch : IEngineDispatch
+    {
+        public Action? BeforeNextResult { private get; set; }
+
+        public Task<T> InvokeAsync<T>(Func<T> func)
+        {
+            var before = BeforeNextResult;
+            BeforeNextResult = null;
+            before?.Invoke();
+            return Task.FromResult(func());
+        }
+
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
     }
 }

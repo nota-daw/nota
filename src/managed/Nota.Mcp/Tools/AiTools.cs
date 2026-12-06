@@ -45,7 +45,8 @@ public sealed class AiTools(
     {
         if (!ai.CanSeparate) throw new InvalidOperationException("The htdemucs model" + NotInstalled);
         var job = await Read(() => ai.ReadStemSource(trackId, clipIndex));
-        using var stems = await Task.Run(() => ai.Separate(job));
+        var ct = AssistantToken;
+        using var stems = await Task.Run(() => ai.Separate(job, ct: ct), ct);
         int group = await Mutate(() => ai.ApplyStems(job, stems));
         var kids = await Read(() => Enumerable.Range(0, E.TrackCount)
             .Select(i => E.TryGetTrackInfo(i, out var ti) ? ti : default)
@@ -80,7 +81,8 @@ public sealed class AiTools(
             if (beats <= 0) beats = n / rate * E.Bpm / 60.0;
             return (buf, rate, start, beats);
         });
-        var heard = await Task.Run(() => ai.Transcribe(mono, sr));
+        var ct = AssistantToken;
+        var heard = await Task.Run(() => ai.Transcribe(mono, sr, ct: ct), ct);
         if (melody) heard = Transcription.Monophonic(heard);
         var notes = Transcription.ToClipNotes(heard, mono.Length / sr, clipBeats);
         if (notes.Length == 0) throw new InvalidOperationException($"No {(melody ? "melody" : "notes")} found in that clip.");

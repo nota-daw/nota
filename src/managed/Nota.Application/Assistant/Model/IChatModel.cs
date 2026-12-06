@@ -55,6 +55,7 @@ public sealed record ChatRequest(
 /// <summary>A streamed piece of the model's reply.</summary>
 public abstract record ChatDelta;
 public sealed record TextDelta(string Text) : ChatDelta;
+public sealed record ToolProgressDelta : ChatDelta;
 public sealed record ToolCallDelta(WireToolCall Call) : ChatDelta;
 public sealed record EndDelta(string Reason) : ChatDelta;
 

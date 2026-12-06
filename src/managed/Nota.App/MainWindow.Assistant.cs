@@ -116,10 +116,10 @@ public partial class MainWindow
         flyout.ShowAt(AssistantModelPicker);
     }
 
-    private void OnAssistantClear(object? sender, RoutedEventArgs e)
+    private async void OnAssistantClear(object? sender, RoutedEventArgs e)
     {
         _showMe?.Stop();
-        _assistant?.Clear();
+        if (_assistant is { } assistant) await assistant.ClearAsync();
     }
 
     // ---- chats (specs/124 FR-025, contracts/ui.md § Panel header) -------------------------------
@@ -142,14 +142,14 @@ public partial class MainWindow
     }
 
     /// <summary>Another project is open (or a new one): its most recent chat, or a new one. Called
-    /// after open / new project; a running turn stops (FR-019).</summary>
-    internal void AssistantProjectChanged(bool newProject)
+    /// after open / new project, once the old turn has finished (FR-019).</summary>
+    internal void AssistantProjectChanged()
     {
-        if (newProject) _unsavedChatKey = null;
+        _unsavedChatKey = null;
         if (_assistant is null) return;
         _showMe?.Stop();
-        if (!KeepChats) { _assistant.StopTurn(); return; }
-        _assistant.Show(MostRecentChat() ?? new Conversation());
+        var recent = KeepChats ? MostRecentChat() : null;
+        _assistant.Show(recent ?? new Conversation());
     }
 
     /// <summary>The project was saved: chats kept under a temporary key move to its uid.</summary>
@@ -210,12 +210,14 @@ public partial class MainWindow
             Content = new StackPanel { Spacing = 1, Children = { name, when } },
         };
         Avalonia.Automation.AutomationProperties.SetName(open, title);
-        open.Click += (_, _) =>
+        open.Click += async (_, _) =>
         {
             flyout.Hide();
-            if (current) return;
+            if (current || _assistant is not { } assistant) return;
             _showMe?.Stop();
-            if (store.Load(key, c.Id, FindManualSection) is { } chat) _assistant?.Show(chat);
+            await assistant.StopTurnAsync();
+            if (key == AssistantChatKey && store.Load(key, c.Id, FindManualSection) is { } chat)
+                assistant.Show(chat);
         };
 
         var rename = new Button { Classes = { "ghost" }, Height = 22, Padding = new Thickness(5, 0), Content = new Glyph(GlyphKind.Edit), Foreground = NotaPalette.TextTertiary };
@@ -264,8 +266,14 @@ public partial class MainWindow
             bool yes = await new ConfirmWindow(Loc.T("assistant.chats.delete_title"), Loc.F("assistant.chats.delete_body", title),
                 Loc.T("common.delete"), Loc.T("common.cancel")).ShowDialog<bool>(this);
             if (!yes) return;
-            store.Delete(key, c.Id);
-            if (_assistant?.Conversation.Id == c.Id) _assistant.Show(MostRecentChat() ?? new Conversation());
+            if (_assistant is { } assistant && assistant.Conversation.Id == c.Id)
+            {
+                await assistant.StopTurnAsync();
+                store.Delete(key, c.Id);
+                if (key == AssistantChatKey && assistant.Conversation.Id == c.Id)
+                    assistant.Show(MostRecentChat() ?? new Conversation());
+            }
+            else store.Delete(key, c.Id);
         };
         return row;
     }

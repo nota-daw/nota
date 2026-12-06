@@ -155,6 +155,7 @@ public sealed partial class PreferencesWindow
 
         void ShowModels()
         {
+            var focusedModel = (TopLevel.GetTopLevel(listHost)?.FocusManager?.GetFocusedElement() as Button)?.Tag as ModelInfo;
             listHost.Children.Clear();
             bool connected = conn.State == ConnectionState.Connected;
             filterField.IsVisible = connected && conn.Models.Count > 8;
@@ -169,7 +170,10 @@ public sealed partial class PreferencesWindow
             }
             var q = (filter.Text ?? "").Trim();
             var shown = conn.Models.Where(m => q.Length == 0 || m.Id.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
-            listHost.Children.Add(Table(shown.Select(m => ModelRow(conn, m)).ToList()));
+            var rows = shown.Select(m => ModelRow(conn, m)).ToList();
+            listHost.Children.Add(Table(rows));
+            if (focusedModel is not null)
+                rows.FirstOrDefault(row => row.Tag is ModelInfo info && info.Id == focusedModel.Id)?.Focus(NavigationMethod.Tab);
         }
 
         void Refresh()
@@ -297,16 +301,25 @@ public sealed partial class PreferencesWindow
             FontSize = 10, Foreground = m.Tools == ToolSupport.Yes ? TextSecondary : TextMuted, VerticalAlignment = VerticalAlignment.Center,
         };
         var row = ListRow(34, "Auto,Auto,*,Auto", mark, name, details, tools);
-        row.Cursor = new Cursor(StandardCursorType.Hand);
-        Avalonia.Automation.AutomationProperties.SetName(row, m.Id);
-        row.PointerPressed += (_, e) =>
+        var select = new Button
         {
-            if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
+            Classes = { "ghost" },
+            Focusable = true,
+            IsTabStop = true,
+            Content = row,
+            Tag = m,
+            Padding = new Thickness(0),
+            Height = double.NaN,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
+        Avalonia.Automation.AutomationProperties.SetName(select, m.Id);
+        select.Click += (_, _) =>
+        {
             conn.SelectModel(m.Id);
             _ = conn.DescribeAsync(m.Id);
-            e.Handled = true;
         };
-        return row;
+        return select;
     }
 
     private static string ErrorText(ModelConnection conn, string host) => conn.ErrorKind switch

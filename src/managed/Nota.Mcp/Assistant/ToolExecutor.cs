@@ -81,6 +81,7 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
 
         public async Task<ToolStep> RunAsync(WireToolCall call, Func<ToolStep, string, Task<ConfirmationAnswer>> confirm, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             var clock = Stopwatch.StartNew();
             var safety = SafetyOf(call.Name);
             string? subject = null;
@@ -91,23 +92,37 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
             try
             {
                 string text = string.IsNullOrWhiteSpace(call.ArgumentsJson) ? "{}" : call.ArgumentsJson;
-                args = JsonDocument.Parse(text).RootElement.Clone();
+                using var document = JsonDocument.Parse(text);
+                args = document.RootElement.Clone();
                 if (args.ValueKind != JsonValueKind.Object) return Step(null, Mismatch + "$ should be an object");
             }
             catch (JsonException) { return Step(null, Mismatch + "$ is not valid JSON"); }
-            subject = await SubjectAsync(args).ConfigureAwait(false);
-
-            if (call.Name == ToolSelector.FindTools) return Step(Find(args), null);
+            if (call.Name == ToolSelector.FindTools)
+            {
+                subject = TextSubject(args, "query");
+                return Step(Find(args), null);
+            }
 
             ToolDescriptor? tool;
             lock (_gate) tool = _offered.FirstOrDefault(t => t.Name == call.Name);
             if (tool is null) return Step(null, NotOffered);
-            if (_mode == ChatMode.Ask && tool.Safety != Safety.Read) return Step(null, AskMode);
+            if (_mode == ChatMode.Ask && safety != Safety.Read) return Step(null, AskMode);
             if (_x._recording()) return Step(null, Recording);
             if (SchemaValidator.Check(tool.Schema, args) is { } problem) return Step(null, Mismatch + problem);
 
+            safety = call.Name switch
+            {
+                "move_device_to_track" when args.TryGetProperty("chain", out var chain)
+                    && chain.ValueKind == JsonValueKind.String && chain.GetString() == "instrument" => Safety.Destroy,
+                "create_multisample" when args.TryGetProperty("dryRun", out var dryRun) && dryRun.ValueKind == JsonValueKind.False
+                    && (args.TryGetProperty("savePresets", out var save) && save.ValueKind == JsonValueKind.True
+                        || args.TryGetProperty("trackId", out var track) && track.ValueKind == JsonValueKind.Number
+                            && track.TryGetInt32(out int trackId) && trackId > 0) => Safety.Destroy,
+                _ => safety,
+            };
+            subject = await SubjectAsync(args).ConfigureAwait(false);
             var confirmation = Confirmation.NotNeeded;
-            if (tool.Safety == Safety.Destroy && !_allowAllDestructive)
+            if (safety == Safety.Destroy && !_allowAllDestructive)
             {
                 string what = await DescribeAsync(tool, args).ConfigureAwait(false);
                 var answer = await confirm(Step(null, null), what).ConfigureAwait(false);
@@ -118,8 +133,9 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
                 if (_x._recording()) return Step(null, Recording, confirmation);
                 clock.Restart();   // the step's time is the call's, not the user's thinking
             }
-            else if (tool.Safety == Safety.Destroy) confirmation = Confirmation.AllowedForRequest;
+            else if (safety == Safety.Destroy) confirmation = Confirmation.AllowedForRequest;
 
+            ct.ThrowIfCancellationRequested();
             if (tool.Safety != Safety.Read && !_undoOpen)
             {
                 await _x._dispatch.InvokeAsync(() => _x._engine.BeginUndoGroup()).ConfigureAwait(false);
@@ -132,7 +148,8 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
                 {
                     Services = _x._selector.Catalog.Services,
                 };
-                var result = await tool.Function!.InvokeAsync(fnArgs, ct).ConfigureAwait(false);
+                var result = await EngineTools.InvokeAssistantAsync(
+                    () => tool.Function!.InvokeAsync(fnArgs, ct), ct).ConfigureAwait(false);
                 return Step(Serialize(result), null, confirmation);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -171,7 +188,8 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
         private async Task<string?> SubjectAsync(JsonElement args)
         {
             foreach (var p in args.EnumerateObject())
-                if (p.Name.Equals("trackId", StringComparison.OrdinalIgnoreCase) && p.Value.TryGetInt32(out int id))
+                if (p.Name.Equals("trackId", StringComparison.OrdinalIgnoreCase)
+                    && p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out int id))
                 {
                     try
                     {
@@ -180,11 +198,12 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
                     }
                     catch (Exception) { }
                 }
-            foreach (var key in new[] { "name", "query" })
-                if (args.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 and <= 40 } s)
-                    return s;
-            return null;
+            return TextSubject(args, "name") ?? TextSubject(args, "query");
         }
+
+        private static string? TextSubject(JsonElement args, string key) =>
+            args.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+                && value.GetString() is { Length: > 0 and <= 40 } text ? text : null;
 
         // "remove_track: track 3 "Bass"" — the tool in words and its arguments, with track names.
         private async Task<string> DescribeAsync(ToolDescriptor tool, JsonElement args)
@@ -193,7 +212,8 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
             foreach (var p in args.EnumerateObject())
             {
                 string v = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()! : p.Value.GetRawText();
-                if (p.Name.Equals("trackId", StringComparison.OrdinalIgnoreCase) && p.Value.TryGetInt32(out int id))
+                if (p.Name.Equals("trackId", StringComparison.OrdinalIgnoreCase)
+                    && p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out int id))
                 {
                     string name = "";
                     try { name = await _x._dispatch.InvokeAsync(() => _x._engine.GetTrackName(id)).ConfigureAwait(false); }

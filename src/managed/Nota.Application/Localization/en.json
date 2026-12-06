@@ -516,7 +516,7 @@
     "assistant.model.sources": "Sources:",
     "assistant.model.step_ms": "{0} ms",
     "assistant.model.stop": "Stop",
-    "assistant.model.stopped_midway": "The model stopped answering ({0}). What it did so far stays — Undo takes it back.",
+    "assistant.model.stopped_after_tools": "The model stopped answering ({0}).",
     "assistant.next": "Next",
     "assistant.nothing_matches": "Nothing in the manual matches that. Try other words, or [open the manual]({0}).",
     "assistant.open_in_manual": "Open in the manual",

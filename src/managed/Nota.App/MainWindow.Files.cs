@@ -180,6 +180,7 @@ public partial class MainWindow
         if (_vm is null) return;
         if (!await ConfirmLeaveChangesAsync(Loc.T("common.new_project"),
                 Loc.T("main.files.save_your_changes_before_starting"))) return;
+        await StopAssistantEditsAsync();
         _links.Clear();    // no live-freeze links (cleared first: stale ids must not hit the new graph)
         Engine.Reset();
         // Reset transport to defaults (these setters drive the engine + UI).
@@ -195,7 +196,7 @@ public partial class MainWindow
         _panLawLegacy = false;     // new projects use the Stereo pan law (set by the template)
         _projectPath = null;
         _projects.ForgetProject();   // no uid until its first save (specs/124 R8)
-        if (_vm is not null) _vm.Browser.OpenProjectPath = null;
+        _vm.Browser.OpenProjectPath = null;
         _learn?.Clear();   // start with a clean MIDI-map for the new project
         _devicePages?.LoadProject(null);   // a new project has no pages of its own
         _controllers?.Overrides?.LoadProject(null, _controllers.TrackIdAt);   // …nor rebinds (Story 7)
@@ -205,7 +206,7 @@ public partial class MainWindow
         RefreshAfterLoad();
         UpdateWindowTitle();
         MarkProjectClean();
-        AssistantProjectChanged(newProject: true);   // a new project: its own chats
+        AssistantProjectChanged();   // a new project: its own chats
         HistoryChanged?.Invoke();   // a new project has no history yet
         _vm.StatusText = Loc.T("main.files.new_project");
     }
@@ -241,7 +242,7 @@ public partial class MainWindow
         if (dir is null) { _vm.StatusText = Loc.T("main.files.unsupported_project_location"); return; }
         if (!await ConfirmLeaveChangesAsync(Loc.T("main.files.open_project"),
                 Loc.T("main.files.save_your_changes_before_opening"))) return;
-        OpenProject(dir);
+        await OpenProjectAsync(dir);
     }
 
     // Open another project from the browser, after the unsaved-changes prompt.
@@ -249,7 +250,7 @@ public partial class MainWindow
     {
         if (!await ConfirmLeaveChangesAsync(Loc.T("main.files.open_project"),
                 Loc.T("main.files.save_your_changes_before_opening"))) return;
-        OpenProject(dir);
+        await OpenProjectAsync(dir);
     }
 
     // Bumped on every load so a warp-cache build from a previous open bows out if the user
@@ -261,9 +262,10 @@ public partial class MainWindow
     private bool _panLawLegacy;
 
     /// <summary>Loads a .nota bundle and applies it to the engine (menu + browser). M7-4b.</summary>
-    private bool OpenProject(string dir)
+    private async Task<bool> OpenProjectAsync(string dir)
     {
         if (_vm is null) return false;
+        await StopAssistantEditsAsync();
         _warpBuildGen++;
         Engine.StopPreview();
         try
@@ -299,7 +301,7 @@ public partial class MainWindow
             UpdateWindowTitle();
             MarkProjectClean();
             HistoryChanged?.Invoke();    // the History tab shows this project's versions
-            AssistantProjectChanged(newProject: false);   // the project's chats (specs/124)
+            AssistantProjectChanged();   // the project's chats (specs/124)
             var warnings = result.Warnings;
             App.Services.GetRequiredService<ILogSink>()
                 .Info($"Opened project '{System.IO.Path.GetFileName(dir)}' · {warnings.Count} warning(s)");

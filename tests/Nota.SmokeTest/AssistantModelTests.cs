@@ -154,6 +154,8 @@ internal static class AssistantModelTests
         yield return (calls.Count == 2 && calls[0] is { Id: "call_a", Name: "set_tempo" } && Json(calls[0].ArgumentsJson).GetProperty("bpm").GetInt32() == 120
                       && calls[1] is { Id: "call_b", Name: "get_session", ArgumentsJson: "{}" },
             "assistant-model: tool calls split across events are put back together by index");
+        yield return (deltas.SkipWhile(d => d is TextDelta).FirstOrDefault() is ToolProgressDelta,
+            "assistant-model: OpenAI tool chunks report output before the assembled call arrives");
         yield return (deltas.LastOrDefault() is EndDelta { Reason: "tool_calls" }, "assistant-model: the finish reason comes through");
         var chatReq = server.Requests.Last(r => r.Path == "/v1/chat/completions");
         yield return (chatReq.Authorization == "Bearer sk-test-SECRET123", "assistant-model: the key goes as a Bearer header when set");

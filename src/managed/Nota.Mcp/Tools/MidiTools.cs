@@ -33,7 +33,7 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
     public Task<Note[]> GetClipNotes(int trackId, int clipIndex)
         => Read(() => Array.ConvertAll(E.GetClipNotes(trackId, clipIndex), FromEngine));
 
-    [McpServerTool(Name = "set_clip_notes"), ToolSafety(Safety.Change), Description("Replace all notes in a MIDI clip with the given note list.")]
+    [McpServerTool(Name = "set_clip_notes"), ToolSafety(Safety.Destroy), Description("Replace all notes in a MIDI clip with the given note list.")]
     public Task SetClipNotes(int trackId, int clipIndex, Note[] notes)
         => Mutate(() => E.SetClipNotes(trackId, clipIndex, Array.ConvertAll(notes, ToEngine)));
 

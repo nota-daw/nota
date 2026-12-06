@@ -21,8 +21,9 @@ public sealed class ToolSelector
     public const string Overview = "get_overview";
 
     /// <summary>Tools the Assistant never calls: Undo and Redo are the user's (one step per
-    /// request, R6).</summary>
-    public static readonly IReadOnlySet<string> NotForAssistant = new HashSet<string>(StringComparer.Ordinal) { "undo", "redo" };
+    /// request, R6). Switching versions replaces the project and clears its Undo history.</summary>
+    public static readonly IReadOnlySet<string> NotForAssistant = new HashSet<string>(StringComparer.Ordinal)
+        { "undo", "redo", "switch_version" };
 
     private const int NameWeight = 3, GroupWeight = 2, TextWeight = 1;
 

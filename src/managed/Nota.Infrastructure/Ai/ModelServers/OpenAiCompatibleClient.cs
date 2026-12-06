@@ -101,7 +101,9 @@ public sealed class OpenAiCompatibleClient(Uri baseAddress, string? key = null, 
                 if (choice.ValueKind != JsonValueKind.Object) continue;
                 var delta = Obj(choice, "delta");
                 if (Str(delta, "content") is { Length: > 0 } text) yield return new TextDelta(text);
-                foreach (var tc in Arr(delta, "tool_calls"))
+                var toolChunks = Arr(delta, "tool_calls").ToArray();
+                if (toolChunks.Length > 0) yield return new ToolProgressDelta();
+                foreach (var tc in toolChunks)
                 {
                     int index = tc.TryGetProperty("index", out var ix) && ix.TryGetInt32(out var n) ? n : calls.Count;
                     if (!calls.TryGetValue(index, out var p)) calls[index] = p = new PendingCall();

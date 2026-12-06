@@ -1855,7 +1855,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   the model works in the project through Nota's MCP tools in-process (a per-request subset picked by
   search, more via find_tools), calls checked against each tool's schema, collapsible tool steps,
   confirmation before destructive calls, one Undo step per request (Undo stops a running request),
-  25-call and 3-failure limits; **Ask** mode reads only, and recording forces Ask.
+  25-call and 3-failure limits. **Ask** mode reads only, and recording forces Ask. The mode
+  switch is available between requests. The switch and the model list support keyboard navigation.
 - **Custom keyboard shortcuts** in Preferences → Shortcuts (specs/096): every key is
   rebindable — menu commands, view keys (piano roll, arrangement, Session, devices, Files
   browser, Modular) and the computer-keyboard note map — with a second key per action,

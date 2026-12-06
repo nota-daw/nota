@@ -39,7 +39,7 @@ internal sealed class AssistantView : DockPanel
     private readonly Border _walkBar;
     private readonly Border _workingBar;
     private readonly Border _modeSwitch;
-    private readonly TextBlock _askCell, _actCell;
+    private readonly Button _askCell, _actCell;
     private readonly Border _composer;
     private CancellationTokenSource? _turn;
     private Task _turnDone = Task.CompletedTask;
@@ -123,8 +123,8 @@ internal sealed class AssistantView : DockPanel
         ShowRunning(false);
 
         // Ask / Act, per chat (FR-016a): Ask lets the model only read the project.
-        _askCell = ModeCell(Loc.T("assistant.tools.ask"));
-        _actCell = ModeCell(Loc.T("assistant.tools.act"));
+        _askCell = ModeCell(Loc.T("assistant.tools.ask"), ChatMode.Ask);
+        _actCell = ModeCell(Loc.T("assistant.tools.act"), ChatMode.Act);
         _modeSwitch = new Border
         {
             Background = NotaPalette.Well,
@@ -132,7 +132,7 @@ internal sealed class AssistantView : DockPanel
             Padding = new Thickness(2),
             Height = 24,
             HorizontalAlignment = HorizontalAlignment.Left,
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { Cell(_askCell, ChatMode.Ask), Cell(_actCell, ChatMode.Act) } },
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _askCell, _actCell } },
         };
         ToolTip.SetTip(_modeSwitch, Loc.T("assistant.tools.mode_tip"));
 
@@ -181,12 +181,17 @@ internal sealed class AssistantView : DockPanel
     public void FocusInput() => Dispatcher.UIThread.Post(() => _input.Focus(), DispatcherPriority.Input);
 
     /// <summary>Starts over with an empty chat (098's Clear; specs/124's New chat).</summary>
-    public void Clear() => Show(new Conversation());
+    public Task ClearAsync() => ShowAsync(new Conversation());
 
-    /// <summary>Shows another chat; a running turn stops first (it finishes into its own chat).</summary>
+    /// <summary>Finish saving the current chat before detaching it.</summary>
+    public async Task ShowAsync(Conversation conversation)
+    {
+        await StopTurnAsync();
+        Show(conversation);
+    }
+
     public void Show(Conversation conversation)
     {
-        StopTurn();
         _conversation.Changed -= OnConversationChanged;
         _conversation = conversation;
         _conversation.Changed += OnConversationChanged;
@@ -201,11 +206,10 @@ internal sealed class AssistantView : DockPanel
     /// <summary>Stops the running turn, if any. The reply keeps what was written so far.</summary>
     public void StopTurn()
     {
-        if (_turn is null) return;
+        if (_turn is null || _turn.IsCancellationRequested) return;
         _turn.Cancel();
-        _turn = null;
+        _send.IsEnabled = false;
         HideCard();
-        ShowRunning(false);
     }
 
     /// <summary>Stops the running turn and waits until it has ended — its edits closed into one
@@ -228,31 +232,29 @@ internal sealed class AssistantView : DockPanel
 
     // ---- Ask / Act ---------------------------------------------------------------------------
 
-    private static TextBlock ModeCell(string label) => new()
+    private Button ModeCell(string label, ChatMode mode)
     {
-        Text = label,
-        FontFamily = NotaFonts.UiFamily,
-        FontSize = 11,
-        VerticalAlignment = VerticalAlignment.Center,
-    };
-
-    private Control Cell(TextBlock text, ChatMode mode)
-    {
-        var cell = new Border
+        var cell = new Button
         {
+            Classes = { "ghost" },
+            Focusable = true,
+            IsTabStop = true,
             CornerRadius = NotaRadius.Cell,
             Padding = new Thickness(8, 0),
-            Child = text,
-            Cursor = new Cursor(StandardCursorType.Hand),
+            FontFamily = NotaFonts.UiFamily,
+            FontSize = 11,
+            MinHeight = 0,
+            Height = double.NaN,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Content = label,
         };
-        Avalonia.Automation.AutomationProperties.SetName(cell, text.Text);
-        cell.PointerPressed += (_, e) =>
+        cell.Click += (_, _) =>
         {
-            if (_recording || _conversation.ReadOnly || _conversation.Mode == mode) return;
+            if (IsBusy || _recording || _conversation.ReadOnly || _conversation.Mode == mode) return;
             _conversation.Mode = mode;
             PaintMode();
             if (_conversation.Messages.Count > 0) ConversationChanged?.Invoke(_conversation);
-            e.Handled = true;
         };
         return cell;
     }
@@ -263,11 +265,11 @@ internal sealed class AssistantView : DockPanel
         foreach (var (text, mode) in new[] { (_askCell, ChatMode.Ask), (_actCell, ChatMode.Act) })
         {
             bool on = mode == shown;
-            ((Border)text.Parent!).Background = on ? NotaPalette.AccentSoft : Brushes.Transparent;
+            text.Background = on ? NotaPalette.AccentSoft : Brushes.Transparent;
             text.Foreground = _recording ? NotaPalette.TextDisabled : on ? NotaPalette.TextPrimary : NotaPalette.TextSecondary;
             text.FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
         }
-        _modeSwitch.IsEnabled = !_recording && !_conversation.ReadOnly;
+        _modeSwitch.IsEnabled = !IsBusy && !_recording && !_conversation.ReadOnly;
         ToolTip.SetTip(_modeSwitch, _recording ? Loc.T("assistant.tools.mode_recording") : Loc.T("assistant.tools.mode_tip"));
     }
 
@@ -320,16 +322,17 @@ internal sealed class AssistantView : DockPanel
     private async void Send()
     {
         string q = (_input.Text ?? "").Trim();
-        if (q.Length == 0 || IsBusy) return;
+        if (q.Length == 0 || IsBusy || _conversation.ReadOnly) return;
         if (q.Length > 2000) q = q[..2000];   // pasted text: search on its start
         _input.Text = "";
         var conv = _conversation;
         var history = conv.Messages.ToList();
         var cts = _turn = new CancellationTokenSource();
-        var done = new TaskCompletionSource();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _turnDone = done.Task;
         conv.Add(ChatMessage.FromUser(q));
         ShowRunning(true);
+        PaintMode();
         var sink = new UiSink(this, conv);
         var mode = _recording ? ChatMode.Ask : conv.Mode;
         try
@@ -347,8 +350,13 @@ internal sealed class AssistantView : DockPanel
         // After everything the sink posted (same priority, so in order).
         Dispatcher.UIThread.Post(() =>
         {
-            if (ReferenceEquals(_turn, cts)) { _turn = null; ShowRunning(false); }
-            if (ReferenceEquals(conv, _conversation)) ClearLive();
+            _turn = null;
+            cts.Dispose();
+            _send.IsEnabled = !_conversation.ReadOnly;
+            ShowRunning(false);
+            PaintMode();
+            HideCard();
+            ClearLive();
             ShowEditing(false);
             done.TrySetResult();
         });
