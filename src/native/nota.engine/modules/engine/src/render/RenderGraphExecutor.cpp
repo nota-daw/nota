@@ -590,8 +590,7 @@ void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int
     const auto clock = automationRenderClock(eng.transport_, elapsedStart, spb, playing);
     if (eng.hybrid_ && eng.deviceBlock_) beginHybridSegment(eng, g, frames, blockStart, spb, srLaw, playing);
     if (spb > 0.0) {
-        if (g->hasAutomation)
-            eng.automation().applyAutomation(g, blockStart / spb, (blockStart + frames) / spb, &clock);
+        if (g->hasAutomation) eng.automation().applyAutomation(g, blockStart / spb, (blockStart + frames) / spb);
         if (g->hasModulators || g->hasCvLinks) {
             const double beat = blockStart / spb;
             const double tSec = elapsedStart / srLaw;

@@ -10,7 +10,6 @@
 #include "model/ParamResolve.h"
 #include "model/Track.h"
 #include "nota/devices/Register.h"
-#include "render/RenderParameterAutomation.h"
 #include "render/RenderRoutingPlan.h"
 
 #include <algorithm>
@@ -32,8 +31,8 @@ namespace nota::detail {
 // device / plug-in lanes drive the master chain; Tempo plays through the tempo map instead.
 // `beatEnd` is the block's end, for the instruments that read a lane at their own steps
 // (pluginParamLane, specs/100).
-static void applyLaneEndpoint(Track& t, const TrackLane& lane, const RenderRoutingPlan::CompiledParamEndpoint& ep,
-    float v, const dsp::AutomationRenderClock* clock) {
+static void applyLaneEndpoint(
+    Track& t, const TrackLane& lane, const RenderRoutingPlan::CompiledParamEndpoint& ep, float v) {
     using Kind = RenderRoutingPlan::CompiledParamEndpoint::Kind;
     switch (ep.kind) {
     case Kind::Invalid: return;
@@ -46,10 +45,10 @@ static void applyLaneEndpoint(Track& t, const TrackLane& lane, const RenderRouti
         if (ep.midi) ep.midi->setParam(ep.paramIndex, v);
         return;
     case Kind::InstrumentPlugin:
-        if (ep.instrument) ep.instrument->pluginParamAutomation(ep.paramIndex, v, lane, clock);
+        if (ep.instrument) ep.instrument->pluginParamSet(ep.paramIndex, v);
         return;
     case Kind::DevicePlugin:
-        if (ep.device) ep.device->pluginParamAutomation(ep.paramIndex, v, lane, clock);
+        if (ep.device) ep.device->pluginParamSet(ep.paramIndex, v);
         return;
     case Kind::NestedRackDeviceGeneric:
     case Kind::NestedRackMidiGeneric:
@@ -65,9 +64,9 @@ static void applyLaneEndpoint(Track& t, const TrackLane& lane, const RenderRouti
             inst = o.instrument;
         }
         if (lane.target == AutomationTarget::PluginParam) {
-            if (inst) inst->pluginParamAutomation(lane.paramIndex, v, lane, clock);
+            if (inst) inst->pluginParamSet(lane.paramIndex, v);
             else if (d)
-                d->pluginParamAutomation(lane.paramIndex, v, lane, clock);
+                d->pluginParamSet(lane.paramIndex, v);
         } else if (d) {
             d->setLiveParam(lane.paramIndex, v);
         } else if (m) {
@@ -79,17 +78,12 @@ static void applyLaneEndpoint(Track& t, const TrackLane& lane, const RenderRouti
 }
 
 static void applyCompiledTrackLanes(Track& t, const std::vector<RenderRoutingPlan::CompiledParamEndpoint>& targets,
-    bool hasStepLanes, double beat, double beatEnd, const dsp::AutomationRenderClock* clock,
-    const RenderRoutingPlan& plan, const std::vector<RenderRoutingPlan::CompiledCcRouteEntry>* ccRoutes) {
+    bool hasStepLanes, double beat, double beatEnd) {
     const size_t n = std::min(t.automation.size(), targets.size());
     for (size_t i = 0; i < n; ++i) {
         const TrackLane& lane = t.automation[i];
         if (lane.points.empty() || lane.suppressRead || lane.target == AutomationTarget::Tempo) continue;
-        const auto* laneClock = clock && lane.target == AutomationTarget::PluginParam &&
-                                        !automationHasLaterWriter(t, plan, ccRoutes, lane, targets[i])
-                                    ? clock
-                                    : nullptr;
-        applyLaneEndpoint(t, lane, targets[i], lane.valueAt(beat), laneClock);
+        applyLaneEndpoint(t, lane, targets[i], lane.valueAt(beat));
     }
     if (!hasStepLanes) return;
     for (size_t i = 0; i < n; ++i) {
@@ -171,10 +165,9 @@ static void applyTrackLanes(Track& t, double beat, double beatEnd) {
     }
 }
 
-void AutomationOps::applyMasterLanes(Graph& graph, double beat, const dsp::AutomationRenderClock* clock) {
+void AutomationOps::applyMasterLanes(Graph& graph, double beat) {
     if (const auto* plan = graph.routingPlan.get())
-        applyCompiledTrackLanes(
-            *graph.masterTrack, plan->masterLaneTargets(), false, beat, beat, clock, *plan, nullptr);
+        applyCompiledTrackLanes(*graph.masterTrack, plan->masterLaneTargets(), false, beat, beat);
     else
         applyTrackLanes(*graph.masterTrack, beat, beat);
 }
@@ -185,16 +178,14 @@ const TrackLane* AutomationOps::masterPanLane(const Track& master) {
     return nullptr;
 }
 
-void AutomationOps::applyAutomation(Graph* g, double beat, double beatEnd, const dsp::AutomationRenderClock* clock) {
+void AutomationOps::applyAutomation(Graph* g, double beat, double beatEnd) {
     if (beatEnd < beat) beatEnd = beat;
     if (const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr) {
         for (const auto& cat : plan->automatedTracks())
             if (cat.track)
-                applyCompiledTrackLanes(*cat.track, cat.laneTargets, cat.hasAnyPluginStepLane, beat, beatEnd, clock,
-                    *plan, plan->ccRoutesForTrack(static_cast<size_t>(cat.trackIndex)));
+                applyCompiledTrackLanes(*cat.track, cat.laneTargets, cat.hasAnyPluginStepLane, beat, beatEnd);
         if (g->masterTrack && !g->masterTrack->automation.empty())
-            applyCompiledTrackLanes(
-                *g->masterTrack, plan->masterLaneTargets(), false, beat, beatEnd, clock, *plan, nullptr);
+            applyCompiledTrackLanes(*g->masterTrack, plan->masterLaneTargets(), false, beat, beatEnd);
     } else {
         // Fallback when no routing plan is attached (e.g. unit self-tests).
         for (auto& tptr : g->tracks)

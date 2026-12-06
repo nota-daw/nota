@@ -9,6 +9,7 @@
 #include "model/EngineTypes.h"
 #include "model/ArticulationSchedule.h"
 #include "render/RenderGraphExecutor.h"
+#include <nota/dsp/rt/AutomationRender.h>
 #include <cstdint>
 #include <cmath>
 #include <atomic>
@@ -183,8 +184,8 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
         renderChunk(&dst[cursor * 2], to - cursor);
         cursor = to;
     };
-    // An instrument that takes timed events renders once: each event is stamped with its
-    // offset instead of being rendered up to (#436). The order is the same either way.
+    // An instrument that takes timed events renders once per block (or once per automation
+    // piece when automated) with each event stamped relative to that piece (#436).
     const bool timed = inst.takesTimedEvents();
     auto liveAt0 = [&] {
         if (liveDone) return;
@@ -193,25 +194,7 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
         liveDone = true;
     };
     int k = 0, x = 0, a = 0;
-    int32_t appliedAt = -1;
-    while (k < n || x < xn || a < an) {
-        const int32_t nOff = k < n ? std::clamp(evs[k].off, 0, frames) : INT32_MAX;
-        // -1 is the receiver's chased controller state immediately before
-        // this block. Apply it before offset-0 key releases, at MIDI offset 0.
-        const int32_t xOff = x < xn ? std::clamp(xev[x].off, -1, frames) : INT32_MAX;
-        const int32_t aOff = a < an ? std::clamp(aev[a].off, 0, frames) : INT32_MAX;
-        const int32_t at = std::max(0, std::min(std::min(nOff, xOff), aOff));
-        if (timed) {
-            if (at >= frames) break; // after the render, at the next block's start (as segmented)
-            if (at > 0) liveAt0();   // live input sits after the offset-0 notes
-            inst.eventOffset = at;
-        } else {
-            renderTo(at);
-            if (automation && appliedAt != at) {
-                inst.applyAutomationAt(*automation, at);
-                appliedAt = at;
-            }
-        }
+    auto deliverNext = [&](int32_t aOff, int32_t nOff, int32_t xOff) {
         if (aOff <= nOff && aOff <= xOff) { // an articulation goes ahead of the note it selects
             deliverArt(inst, aev[a]);
             ++a;
@@ -224,20 +207,79 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
             deliverExpr(inst, xev[x].pitch, xev[x].dim, xev[x].value);
             ++x;
         }
-    }
-    liveAt0();
-    if (timed) {
+    };
+    auto deliverTrailing = [&] {
         inst.eventOffset = 0;
-        renderChunk(dst, frames);
-        cursor = frames;
         for (; a < an; ++a) deliverArt(inst, aev[a]); // end-of-block events: offset 0 of the next render
         for (; k < n; ++k)
             if (evs[k].on) sendNoteOn(inst, evs[k].pitch, evs[k].vel);
             else
                 sendNoteOff(inst, evs[k].pitch);
         for (; x < xn; ++x) deliverExpr(inst, xev[x].pitch, xev[x].dim, xev[x].value);
+    };
+
+    if (timed && automation) {
+        const bool ranTimed = dsp::forEachAutomationPiece(
+            *automation, inst, 0, frames,
+            [&](const dsp::AutomationLane& lane, float value) {
+                inst.pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
+            },
+            [&](int32_t off, int32_t pieceLen, const dsp::AutomationPieceTime&) {
+                if (automation->clock.hasTransportInfo())
+                    inst.setTransportInfo(automation->clock.transportInfoAtOffset(off));
+                while (k < n || x < xn || a < an) {
+                    const int32_t nOff = k < n ? std::clamp(evs[k].off, 0, frames) : INT32_MAX;
+                    const int32_t xOff = x < xn ? std::clamp(xev[x].off, -1, frames) : INT32_MAX;
+                    const int32_t aOff = a < an ? std::clamp(aev[a].off, 0, frames) : INT32_MAX;
+                    const int32_t at = std::max(0, std::min(std::min(nOff, xOff), aOff));
+                    if (at >= off + pieceLen || at >= frames) break;
+                    if (at > 0) liveAt0();
+                    inst.eventOffset = at - off;
+                    deliverNext(aOff, nOff, xOff);
+                }
+                if (off == 0) liveAt0();
+                const bool preSilent = inst.outputAlwaysSilent();
+                inst.render(&dst[off * 2], pieceLen);
+                if (!preSilent || !inst.outputAlwaysSilent()) wroteAudio = true;
+                cursor = off + pieceLen;
+            });
+        if (ranTimed) {
+            liveAt0();
+            deliverTrailing();
+        }
     }
-    renderTo(frames);
+
+    if (cursor < frames) {
+        int32_t appliedAt = -1;
+        while (k < n || x < xn || a < an) {
+            const int32_t nOff = k < n ? std::clamp(evs[k].off, 0, frames) : INT32_MAX;
+            // -1 is the receiver's chased controller state immediately before
+            // this block. Apply it before offset-0 key releases, at MIDI offset 0.
+            const int32_t xOff = x < xn ? std::clamp(xev[x].off, -1, frames) : INT32_MAX;
+            const int32_t aOff = a < an ? std::clamp(aev[a].off, 0, frames) : INT32_MAX;
+            const int32_t at = std::max(0, std::min(std::min(nOff, xOff), aOff));
+            if (timed) {
+                if (at >= frames) break; // after the render, at the next block's start (as segmented)
+                if (at > 0) liveAt0();   // live input sits after the offset-0 notes
+                inst.eventOffset = at;
+            } else {
+                renderTo(at);
+                if (automation && appliedAt != at) {
+                    inst.applyAutomationAt(*automation, at);
+                    appliedAt = at;
+                }
+            }
+            deliverNext(aOff, nOff, xOff);
+        }
+        liveAt0();
+        if (timed) {
+            inst.eventOffset = 0;
+            renderChunk(dst, frames);
+            cursor = frames;
+            deliverTrailing();
+        }
+        renderTo(frames);
+    }
     if (off) {
         if (wroteAudio) {
             const float step = frames > 0 ? 1.0f / static_cast<float>(frames) : 1.0f;

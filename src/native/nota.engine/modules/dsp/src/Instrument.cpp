@@ -52,70 +52,34 @@ void Instrument::controller(int32_t ctl, float value) {
 }
 
 void Instrument::rebindSidechainSlice(int32_t offset) {
-    if (rootSidechainBuf_ == nullptr) {
-        sidechainBuf_ = nullptr;
-        sidechainFrames_ = 0;
+    if (sidechainBuf_ == nullptr) {
         setSidechain(nullptr, 0);
         return;
     }
-    const float* slice =
-        offset < rootSidechainFrames_ ? rootSidechainBuf_ + static_cast<std::size_t>(offset) * 2u : nullptr;
-    const int32_t rem = std::max<int32_t>(0, rootSidechainFrames_ - offset);
-    sidechainBuf_ = slice;
-    sidechainFrames_ = rem;
-    setSidechain(slice, rem);
+    const float* slice = offset < sidechainFrames_ ? sidechainBuf_ + static_cast<std::size_t>(offset) * 2u : nullptr;
+    setSidechain(slice, std::max<int32_t>(0, sidechainFrames_ - offset));
 }
 
 void Instrument::applyAutomationAt(const AutomationRenderContext& automation, int32_t offset) {
-    const AutomationPieceTime time(automation.clock, offset);
-    struct Point {
-        Instrument& instrument;
-        const AutomationPieceTime& time;
-    } point{*this, time};
-    automation.visit(*this, &point, [](void* state, const AutomationLane& lane) {
-        auto& p = *static_cast<Point*>(state);
-        int32_t dummyFrames = 1;
-        const float value = p.time.laneValue(lane, dummyFrames);
-        if (std::isfinite(value)) p.instrument.pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
+    applyAutomationSample(automation, *this, offset, [this](const AutomationLane& lane, float value) {
+        pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
     });
 }
 
 void Instrument::renderWithAutomation(
     float* out, int32_t frames, const AutomationRenderContext& automation, int32_t offset) {
-    bool active = false;
-    automation.visit(*this, &active, [](void* flag, const AutomationLane&) { *static_cast<bool*>(flag) = true; });
-    if (!active || frames <= 0) {
-        sidechainBuf_ = nullptr;
-        sidechainFrames_ = 0;
-        render(out, frames);
-        return;
-    }
-    const bool usingRoot = rootSidechainBuf_ != nullptr;
-    const float* sc = usingRoot ? rootSidechainBuf_ : sidechainBuf_;
-    const int32_t scFrames = usingRoot ? rootSidechainFrames_ : sidechainFrames_;
-    sidechainBuf_ = nullptr;
-    sidechainFrames_ = 0;
-    for (int32_t off = 0; off < frames;) {
-        const AutomationPieceTime time(automation.clock, offset + off);
-        struct Piece {
-            Instrument& instrument;
-            const AutomationPieceTime& time;
-            int32_t frames;
-        } piece{*this, time, frames - off};
-        automation.visit(*this, &piece, [](void* state, const AutomationLane& lane) {
-            auto& p = *static_cast<Piece*>(state);
-            const float value = p.time.laneValue(lane, p.frames);
-            if (std::isfinite(value)) p.instrument.pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
+    const bool ran = forEachAutomationPiece(
+        automation, *this, offset, frames,
+        [this](const AutomationLane& lane, float value) {
+            pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
+        },
+        [&](int32_t off, int32_t n, const AutomationPieceTime&) {
+            const int32_t blockOff = offset + off;
+            if (automation.clock.hasTransportInfo()) setTransportInfo(automation.clock.transportInfoAtOffset(blockOff));
+            if (sidechainBuf_ != nullptr) rebindSidechainSlice(blockOff);
+            render(out + static_cast<std::size_t>(off) * 2u, n);
         });
-        const int32_t n = piece.frames;
-        if (sc != nullptr) {
-            const int32_t scOff = usingRoot ? offset + off : off;
-            const float* slice = scOff < scFrames ? sc + static_cast<std::size_t>(scOff) * 2u : nullptr;
-            setSidechain(slice, std::max<int32_t>(0, scFrames - scOff));
-        }
-        render(out + static_cast<std::size_t>(off) * 2u, n);
-        off += n;
-    }
+    if (!ran) render(out, frames);
 }
 
 } // namespace nota::dsp

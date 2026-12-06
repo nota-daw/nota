@@ -151,16 +151,12 @@ class NOTA_DSP_API Instrument {
     virtual void setSidechainSourceTrackId(int32_t /*trackId*/) {}
     virtual void setSidechain(const float* /*interleaved*/, int32_t /*frames*/) {}
     void feedSidechain(const float* interleaved, int32_t frames) {
-        rootSidechainBuf_ = interleaved;
-        rootSidechainFrames_ = frames;
         sidechainBuf_ = interleaved;
         sidechainFrames_ = frames;
         setSidechain(interleaved, frames);
     }
     void rebindSidechainSlice(int32_t offset);
     virtual void clearSavedKeys() noexcept {
-        rootSidechainBuf_ = nullptr;
-        rootSidechainFrames_ = 0;
         sidechainBuf_ = nullptr;
         sidechainFrames_ = 0;
     }
@@ -258,10 +254,6 @@ class NOTA_DSP_API Instrument {
     virtual std::string pluginParamText(int32_t /*index*/) const { return {}; }
     virtual float pluginParamDefault(int32_t /*index*/) const { return 0.0f; }
     virtual void pluginParamSet(int32_t /*index*/, float /*normalized*/) {}
-    virtual void pluginParamAutomation(
-        int32_t index, float value, const AutomationLane&, const AutomationRenderClock*) {
-        pluginParamSet(index, value);
-    }
     virtual void applyAutomationAt(const AutomationRenderContext& automation, int32_t offset);
     virtual void pluginParamLane(
         int32_t /*index*/, const AutomationLane& /*lane*/, double /*beatFrom*/, double /*beatTo*/) {}
@@ -297,8 +289,6 @@ class NOTA_DSP_API Instrument {
     uint64_t uid_ = nextInstrumentUid();
     std::atomic<int32_t> scRenderedSource_{-2};
     std::atomic<uint64_t> scPart_{0};
-    const float* rootSidechainBuf_ = nullptr;
-    int32_t rootSidechainFrames_ = 0;
     const float* sidechainBuf_ = nullptr;
     int32_t sidechainFrames_ = 0;
 

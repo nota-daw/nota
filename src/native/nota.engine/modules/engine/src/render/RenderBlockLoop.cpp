@@ -819,7 +819,7 @@ void EngineRuntime::processMasterPiece(
             endBeat = s1 / spb;
         }
         if (lanes) {
-            automation().applyMasterLanes(g, beat, &clock);
+            automation().applyMasterLanes(g, beat);
             panLane = g.routingPlan ? g.routingPlan->masterPanLane() : automation().masterPanLane(master);
         }
     }

@@ -17,10 +17,6 @@
 #include <string>
 #include <vector>
 
-namespace nota::dsp {
-struct AutomationRenderClock;
-} // namespace nota::dsp
-
 namespace nota::detail {
 
 class EngineRuntime;
@@ -190,9 +186,8 @@ class AutomationOps {
     bool automationDeviceRemapSelfTest(); // lanes follow their device on move/remove
 
     float masterPan() const;
-    void applyAutomation(
-        Graph* g, double beat, double beatEnd = -1.0, const dsp::AutomationRenderClock* clock = nullptr);
-    void applyMasterLanes(Graph& graph, double beat, const dsp::AutomationRenderClock* clock);
+    void applyAutomation(Graph* g, double beat, double beatEnd = -1.0);
+    void applyMasterLanes(Graph& graph, double beat);
     static const TrackLane* masterPanLane(const Track& master); // the playing master Pan lane, or null
     void applyModulation(Graph* g, double beat, double timeSec);
     void updateModulators(Graph* g, double beat, double timeSec, double dt); // advance stateful + Math

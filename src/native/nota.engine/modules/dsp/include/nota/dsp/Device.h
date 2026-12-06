@@ -122,10 +122,6 @@ class NOTA_DSP_API Device {
     virtual std::string pluginParamText(int32_t /*index*/) const { return {}; }
     virtual float pluginParamDefault(int32_t /*index*/) const { return 0.0f; }
     virtual void pluginParamSet(int32_t /*index*/, float /*normalized*/) {}
-    virtual void pluginParamAutomation(
-        int32_t index, float value, const AutomationLane&, const AutomationRenderClock*) {
-        pluginParamSet(index, value);
-    }
     virtual int32_t pluginParamIndexOfId(const std::string& /*id*/) const { return -1; }
     virtual int32_t lastTouchedPluginParam() { return -1; }
     virtual int32_t takePluginGestureBegin() { return -1; }
@@ -152,8 +148,6 @@ class NOTA_DSP_API Device {
     virtual void setSidechainSourceTrackId(int32_t /*trackId*/) {}
     virtual void setSidechain(const float* /*interleaved*/, int32_t /*frames*/) {}
     void feedSidechain(const float* interleaved, int32_t frames) {
-        rootSidechainBuf_ = interleaved;
-        rootSidechainFrames_ = frames;
         sidechainBuf_ = interleaved;
         sidechainFrames_ = frames;
         setSidechain(interleaved, frames);
@@ -170,18 +164,12 @@ class NOTA_DSP_API Device {
         if (block.events) setMidiKey(block.events, block.count);
     }
     void feedMidiKeyBlock(const MidiKeyBlock& block) {
-        rootMidiKeyBlock_ = block;
-        hasRootMidiKeyBlock_ = true;
         midiKeyBlock_ = block;
         hasMidiKeyBlock_ = true;
         setMidiKeyBlock(block);
     }
     void rebindKeySlice(int32_t offset, int32_t frames);
     virtual void clearSavedKeys() noexcept {
-        rootSidechainBuf_ = nullptr;
-        rootSidechainFrames_ = 0;
-        rootMidiKeyBlock_ = {};
-        hasRootMidiKeyBlock_ = false;
         sidechainBuf_ = nullptr;
         sidechainFrames_ = 0;
         midiKeyBlock_ = {};
@@ -257,10 +245,6 @@ class NOTA_DSP_API Device {
     std::atomic<float> scMix_{1.0f};
     std::atomic<int32_t> scTapPre_{0};
     std::atomic<uint64_t> scPart_{0};
-    const float* rootSidechainBuf_ = nullptr;
-    int32_t rootSidechainFrames_ = 0;
-    MidiKeyBlock rootMidiKeyBlock_{};
-    bool hasRootMidiKeyBlock_ = false;
     const float* sidechainBuf_ = nullptr;
     int32_t sidechainFrames_ = 0;
     MidiKeyBlock midiKeyBlock_{};

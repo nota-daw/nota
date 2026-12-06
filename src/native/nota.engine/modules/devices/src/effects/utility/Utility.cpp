@@ -117,42 +117,24 @@ struct Utility::GainAutomation {
 void Utility::processWithAutomation(
     float* buf, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) {
     const auto* lane = automation.laneFor(*this, Gain);
-    bool hasOther = false;
-    automation.visit(*this, &hasOther, [](void* flag, const dsp::AutomationLane& other) {
-        if (other.paramIndex != Gain) *static_cast<bool*>(flag) = true;
-    });
     if (!lane) {
-        if (hasOther) Device::processWithAutomation(buf, frames, automation, offset);
-        else
-            process(buf, frames);
+        Device::processWithAutomation(buf, frames, automation, offset);
         return;
     }
-    const float db = std::clamp(get(Gain), -24.0f, 24.0f);
-    if (!hasOther || frames <= 0) {
+    const bool split = dsp::forEachAutomationPiece(
+        automation, *this, offset, frames, [](const dsp::AutomationLane& l) { return l.paramIndex == Gain; },
+        [this](const dsp::AutomationLane& l, float value) { setLiveParam(l.paramIndex, value); },
+        [&](int32_t off, int32_t n, const dsp::AutomationPieceTime&) {
+            const float curDb = std::clamp(get(Gain), -24.0f, 24.0f);
+            GainAutomation gain{automation.clock, dsp::AutomationRenderCursor(lane->points), offset + off, curDb,
+                std::pow(10.0f, curDb / 20.0f)};
+            processBlock<true>(buf + static_cast<size_t>(off) * 2u, n, &gain);
+        });
+    if (!split) {
+        const float db = std::clamp(get(Gain), -24.0f, 24.0f);
         GainAutomation gain{
             automation.clock, dsp::AutomationRenderCursor(lane->points), offset, db, std::pow(10.0f, db / 20.0f)};
         processBlock<true>(buf, frames, &gain);
-        return;
-    }
-    for (int32_t off = 0; off < frames;) {
-        const dsp::AutomationPieceTime time(automation.clock, offset + off);
-        struct Piece {
-            Utility& device;
-            const dsp::AutomationPieceTime& time;
-            int32_t frames;
-        } piece{*this, time, frames - off};
-        automation.visit(*this, &piece, [](void* state, const dsp::AutomationLane& other) {
-            if (other.paramIndex == Gain) return;
-            auto& p = *static_cast<Piece*>(state);
-            const float value = p.time.laneValue(other, p.frames);
-            if (std::isfinite(value)) p.device.setLiveParam(other.paramIndex, value);
-        });
-        const int32_t n = piece.frames;
-        const float curDb = std::clamp(get(Gain), -24.0f, 24.0f);
-        GainAutomation gain{automation.clock, dsp::AutomationRenderCursor(lane->points), offset + off, curDb,
-            std::pow(10.0f, curDb / 20.0f)};
-        processBlock<true>(buf + static_cast<size_t>(off) * 2u, n, &gain);
-        off += n;
     }
 }
 

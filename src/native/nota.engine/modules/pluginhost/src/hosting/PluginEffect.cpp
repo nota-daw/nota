@@ -3,7 +3,6 @@
 
 #include "hosting/PluginEffect.h"
 
-#include "hosting/HostedAutomation.h"
 #include "hosting/PluginCommon.h"
 #include "hosting/PluginLoader.h"
 #include "nota/dsp/Device.h"
@@ -130,8 +129,8 @@ int32_t PluginEffect::latencySamples() const {
 }
 
 template <typename PieceFn>
-void PluginEffect::runProcessGate(bool mainInSilent, int32_t frames, const float* sc, int32_t scFrames,
-    const dsp::AutomationRenderContext* context, int32_t offset, PieceFn&& runPiece) {
+void PluginEffect::runProcessGate(
+    bool mainInSilent, int32_t frames, const float* sc, int32_t scFrames, PieceFn&& runPiece) {
     const bool scInActive = hasSidechain_ && sc != nullptr && scFrames > 0 &&
                             !dsp::SilenceGate::isBufferSilent(
                                 sc, std::min(frames, scFrames) * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
@@ -141,28 +140,18 @@ void PluginEffect::runProcessGate(bool mainInSilent, int32_t frames, const float
 
     bool outputSilent = true;
     const double sr = plugin_->sampleRate();
-    const HostedAutomation automation(context, this, nullptr);
     for (int32_t off = 0; off < frames;) {
-        const int32_t n = automation.beginPiece(*plugin_, transport_, offset + off, std::min(frames - off, maxBlock_));
-        const float* key = sc && off < scFrames ? sc + static_cast<size_t>(off) * 2u : nullptr;
-        if (!runPiece(off, n, key, scFrames - off)) { outputSilent = false; }
+        const int32_t n = std::min(frames - off, maxBlock_);
+        if (!runPiece(off, n, sc != nullptr ? sc + static_cast<size_t>(off) * 2u : nullptr, scFrames - off)) {
+            outputSilent = false;
+        }
         off += n;
-        if (!automation.active() && off < frames) advanceTransport(transport_, n, sr);
+        if (off < frames) advanceTransport(transport_, n, sr);
     }
     gate_.observe(!mainInSilent || scInActive || !outputSilent, frames, gateEpoch);
 }
 
 void PluginEffect::process(float* buf, int32_t frames) {
-    processInterleaved(buf, frames, nullptr, 0);
-}
-
-void PluginEffect::processWithAutomation(
-    float* buf, int32_t frames, const dsp::AutomationRenderContext& context, int32_t offset) {
-    processInterleaved(buf, frames, &context, offset);
-}
-
-void PluginEffect::processInterleaved(
-    float* buf, int32_t frames, const dsp::AutomationRenderContext* context, int32_t offset) {
     const float* sc = scBuf_;
     const int32_t scFrames = scFrames_;
     scBuf_ = nullptr;
@@ -171,23 +160,12 @@ void PluginEffect::processInterleaved(
 
     const bool mainInSilent =
         dsp::SilenceGate::isBufferSilent(buf, frames * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
-    runProcessGate(mainInSilent, frames, sc, scFrames, context, offset,
-        [&](int32_t off, int32_t n, const float* scPtr, int32_t scRem) {
-            return processPiece(buf + static_cast<size_t>(off) * 2u, n, scPtr, scRem);
-        });
+    runProcessGate(mainInSilent, frames, sc, scFrames, [&](int32_t off, int32_t n, const float* scPtr, int32_t scRem) {
+        return processPiece(buf + static_cast<size_t>(off) * 2u, n, scPtr, scRem);
+    });
 }
 
 void PluginEffect::processPlanar(dsp::PlanarAudioSpan io, int32_t frames) {
-    processPlanarBlock(io, frames, nullptr, 0);
-}
-
-void PluginEffect::processPlanarWithAutomation(
-    dsp::PlanarAudioSpan io, int32_t frames, const dsp::AutomationRenderContext& context, int32_t offset) {
-    processPlanarBlock(io, frames, &context, offset);
-}
-
-void PluginEffect::processPlanarBlock(
-    dsp::PlanarAudioSpan io, int32_t frames, const dsp::AutomationRenderContext* context, int32_t offset) {
     const float* sc = scBuf_;
     const int32_t scFrames = scFrames_;
     scBuf_ = nullptr;
@@ -197,10 +175,9 @@ void PluginEffect::processPlanarBlock(
     const bool mainInSilent =
         dsp::SilenceGate::isBufferSilent(io.left(), frames, dsp::SilenceGate::kDefaultReleaseThreshold) &&
         dsp::SilenceGate::isBufferSilent(io.right(), frames, dsp::SilenceGate::kDefaultReleaseThreshold);
-    runProcessGate(mainInSilent, frames, sc, scFrames, context, offset,
-        [&](int32_t off, int32_t n, const float* scPtr, int32_t scRem) {
-            return processPlanarPiece(io.left() + off, io.right() + off, n, scPtr, scRem);
-        });
+    runProcessGate(mainInSilent, frames, sc, scFrames, [&](int32_t off, int32_t n, const float* scPtr, int32_t scRem) {
+        return processPlanarPiece(io.left() + off, io.right() + off, n, scPtr, scRem);
+    });
 }
 
 void PluginEffect::invokePluginBlock(int32_t frames, const float* scBuf, int32_t scFrames, float* (&ptrs)[kMaxChans],
@@ -314,13 +291,6 @@ float PluginEffect::pluginParamGet(int32_t i) const {
 void PluginEffect::pluginParamSet(int32_t i, float v) {
     if (live_.load(std::memory_order_acquire)) {
         plugin_->paramSet(i, v);
-        gate_.wake();
-    }
-}
-void PluginEffect::pluginParamAutomation(
-    int32_t i, float value, const dsp::AutomationLane& lane, const dsp::AutomationRenderClock* clock) {
-    if (live_.load(std::memory_order_acquire)) {
-        setHostedAutomationAtStart(*plugin_, i, value, lane, clock);
         gate_.wake();
     }
 }

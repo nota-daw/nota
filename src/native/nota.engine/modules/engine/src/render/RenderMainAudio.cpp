@@ -71,7 +71,7 @@ void EngineRuntime::mixMainAudio(
         // value into its target atomic before the mix reads it. Always runs (also
         // when stopped: the playhead is static, so scrub shows automation too).
         if (spb > 0.0 && g->hasAutomation)
-            automation().applyAutomation(g, blockStart / spb, (blockStart + frames) / spb, &mixerClock);
+            automation().applyAutomation(g, blockStart / spb, (blockStart + frames) / spb);
 
         // CV modulation (Phase 3): drive modulated device params to base∘mod for this
         // segment. The device atomic holds the live modulated value continuously (no

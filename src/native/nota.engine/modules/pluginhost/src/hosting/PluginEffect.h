@@ -45,11 +45,7 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     int32_t latencySamples() const override;
 
     void process(float* buf, int32_t frames) override;
-    void processWithAutomation(
-        float* buf, int32_t frames, const dsp::AutomationRenderContext& context, int32_t offset) override;
     void processPlanar(dsp::PlanarAudioSpan io, int32_t frames) override;
-    void processPlanarWithAutomation(
-        dsp::PlanarAudioSpan io, int32_t frames, const dsp::AutomationRenderContext& context, int32_t offset) override;
     void setTransportInfo(const dsp::TransportInfo& ti) override { transport_ = ti; }
 
     void openEditor() override;
@@ -79,8 +75,6 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     float pluginParamDefault(int32_t i) const override;
     float pluginParamGet(int32_t i) const override;
     void pluginParamSet(int32_t i, float v) override;
-    void pluginParamAutomation(
-        int32_t i, float value, const dsp::AutomationLane& lane, const dsp::AutomationRenderClock* clock) override;
     int32_t pluginParamIndexOfId(const std::string& id) const override;
     int32_t lastTouchedPluginParam() override;
     int32_t takePluginGestureBegin() override;
@@ -100,11 +94,7 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     void onGestureEnd(int32_t index) override;
 
     template <typename PieceFn>
-    void runProcessGate(bool mainInSilent, int32_t frames, const float* sc, int32_t scFrames,
-        const dsp::AutomationRenderContext* context, int32_t offset, PieceFn&& runPiece);
-    void processInterleaved(float* buf, int32_t frames, const dsp::AutomationRenderContext* context, int32_t offset);
-    void processPlanarBlock(
-        dsp::PlanarAudioSpan io, int32_t frames, const dsp::AutomationRenderContext* context, int32_t offset);
+    void runProcessGate(bool mainInSilent, int32_t frames, const float* sc, int32_t scFrames, PieceFn&& runPiece);
     bool processPiece(float* buf, int32_t frames, const float* scBuf, int32_t scFrames);
     bool processPlanarPiece(float* dstL, float* dstR, int32_t frames, const float* scBuf, int32_t scFrames);
     void invokePluginBlock(int32_t frames, const float* scBuf, int32_t scFrames, float* (&ptrs)[kMaxChans],

@@ -447,38 +447,21 @@ void WavetableSynth::render(float* out, int32_t frames) {
 void WavetableSynth::renderWithAutomation(
     float* out, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) {
     const auto* lane = automation.laneFor(*this, Bend);
-    bool hasOther = false;
-    automation.visit(*this, &hasOther, [](void* flag, const dsp::AutomationLane& other) {
-        if (other.paramIndex != Bend) *static_cast<bool*>(flag) = true;
-    });
     if (!lane) {
-        if (hasOther) Instrument::renderWithAutomation(out, frames, automation, offset);
-        else
-            render(out, frames);
+        Instrument::renderWithAutomation(out, frames, automation, offset);
         return;
     }
-    if (!hasOther || frames <= 0) {
+    const bool split = dsp::forEachAutomationPiece(
+        automation, *this, offset, frames, [](const dsp::AutomationLane& l) { return l.paramIndex == Bend; },
+        [this](
+            const dsp::AutomationLane& l, float value) { pluginParamSet(l.paramIndex, std::clamp(value, 0.0f, 1.0f)); },
+        [&](int32_t off, int32_t n, const dsp::AutomationPieceTime&) {
+            BendAutomation bend{automation, dsp::AutomationRenderCursor(lane->points), offset + off, wheelRange()};
+            renderBlock<true>(out + static_cast<size_t>(off) * 2u, n, &bend);
+        });
+    if (!split) {
         BendAutomation bend{automation, dsp::AutomationRenderCursor(lane->points), offset, wheelRange()};
         renderBlock<true>(out, frames, &bend);
-        return;
-    }
-    for (int32_t off = 0; off < frames;) {
-        const dsp::AutomationPieceTime time(automation.clock, offset + off);
-        struct Piece {
-            WavetableSynth& synth;
-            const dsp::AutomationPieceTime& time;
-            int32_t frames;
-        } piece{*this, time, frames - off};
-        automation.visit(*this, &piece, [](void* state, const dsp::AutomationLane& other) {
-            if (other.paramIndex == Bend) return;
-            auto& p = *static_cast<Piece*>(state);
-            const float value = p.time.laneValue(other, p.frames);
-            if (std::isfinite(value)) p.synth.pluginParamSet(other.paramIndex, std::clamp(value, 0.0f, 1.0f));
-        });
-        const int32_t n = piece.frames;
-        BendAutomation bend{automation, dsp::AutomationRenderCursor(lane->points), offset + off, wheelRange()};
-        renderBlock<true>(out + static_cast<size_t>(off) * 2u, n, &bend);
-        off += n;
     }
 }
 

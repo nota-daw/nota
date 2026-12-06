@@ -4,6 +4,7 @@
 #pragma once
 
 #include "nota/dsp/rt/AutomationTypes.h"
+#include "nota/dsp/rt/TransportInfo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,8 @@ struct AutomationRenderClock {
     double (*beatAtSample)(const void*, double) = nullptr;
     bool rolling = false;
     double (*sampleAtBeat)(const void*, double) = nullptr;
+    const void* transport = nullptr;
+    TransportInfo (*transportInfoAtSample)(const void*, double) = nullptr;
 
     double sampleAtOffset(int32_t offset) const { return startSample + (rolling ? offset : 0); }
 
@@ -43,6 +46,12 @@ struct AutomationRenderClock {
         const double b0 = beatAtOffset(offset);
         const double b1 = beatAtOffset(offset + frames);
         return b1 > b0 ? static_cast<double>(frames) / (b1 - b0) : samplesPerBeat;
+    }
+
+    bool hasTransportInfo() const noexcept { return transport != nullptr && transportInfoAtSample != nullptr; }
+
+    TransportInfo transportInfoAtOffset(int32_t offset) const {
+        return transportInfoAtSample(transport, sampleAtOffset(offset));
     }
 };
 
@@ -160,5 +169,63 @@ struct AutomationPieceTime {
         return AutomationRenderCursor(lane.points).valueAt(std::max(from.beat, gridBeat));
     }
 };
+
+template <typename Target, typename IgnoreFn, typename ApplyFn, typename PieceFn>
+bool forEachAutomationPiece(const AutomationRenderContext& automation, const Target& target, int32_t offset0,
+    int32_t frames, IgnoreFn&& ignoreLane, ApplyFn&& applyLane, PieceFn&& runPiece) {
+    if (frames <= 0) return false;
+    struct Check {
+        IgnoreFn& ignore;
+        bool active = false;
+    } check{ignoreLane, false};
+    automation.visit(target, &check, [](void* state, const AutomationLane& lane) {
+        auto& c = *static_cast<Check*>(state);
+        if (!c.ignore(lane)) c.active = true;
+    });
+    if (!check.active) return false;
+    for (int32_t off = 0; off < frames;) {
+        const AutomationPieceTime time(automation.clock, offset0 + off);
+        struct Piece {
+            IgnoreFn& ignore;
+            ApplyFn& apply;
+            const AutomationPieceTime& time;
+            int32_t frames;
+        } piece{ignoreLane, applyLane, time, frames - off};
+        automation.visit(target, &piece, [](void* state, const AutomationLane& lane) {
+            auto& p = *static_cast<Piece*>(state);
+            if (p.ignore(lane)) return;
+            const float value = p.time.laneValue(lane, p.frames);
+            if (std::isfinite(value)) p.apply(lane, value);
+        });
+        const int32_t n = piece.frames;
+        runPiece(off, n, time);
+        off += n;
+    }
+    return true;
+}
+
+template <typename Target, typename ApplyFn, typename PieceFn>
+bool forEachAutomationPiece(const AutomationRenderContext& automation, const Target& target, int32_t offset0,
+    int32_t frames, ApplyFn&& applyLane, PieceFn&& runPiece) {
+    return forEachAutomationPiece(
+        automation, target, offset0, frames, [](const AutomationLane&) { return false; },
+        static_cast<ApplyFn&&>(applyLane), static_cast<PieceFn&&>(runPiece));
+}
+
+template <typename Target, typename ApplyFn>
+void applyAutomationSample(
+    const AutomationRenderContext& automation, const Target& target, int32_t offset, ApplyFn&& applyLane) {
+    const AutomationPieceTime time(automation.clock, offset);
+    struct Point {
+        ApplyFn& apply;
+        const AutomationPieceTime& time;
+    } point{applyLane, time};
+    automation.visit(target, &point, [](void* state, const AutomationLane& lane) {
+        auto& p = *static_cast<Point*>(state);
+        int32_t singleFrame = 1;
+        const float value = p.time.laneValue(lane, singleFrame);
+        if (std::isfinite(value)) p.apply(lane, value);
+    });
+}
 
 } // namespace nota::dsp
