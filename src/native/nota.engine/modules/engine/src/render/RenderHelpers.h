@@ -138,6 +138,10 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
     const ArtEv* aev, int an, double beat, double spb, bool rolling, Live&& live,
     const dsp::AutomationRenderContext* automation = nullptr) {
     const bool off = inst.bypassed();
+    struct ScopedSavedKeys {
+        Instrument& inst;
+        ~ScopedSavedKeys() { inst.clearSavedKeys(); }
+    } savedKeysGuard{inst};
     if (!off) inst.offSettled.store(false, std::memory_order_relaxed);
     else if (inst.offSettled.load(std::memory_order_relaxed)) {
         inst.tapSilence(frames); // the filter graph shows the silence, not the last sound
@@ -189,6 +193,7 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
         liveDone = true;
     };
     int k = 0, x = 0, a = 0;
+    int32_t appliedAt = -1;
     while (k < n || x < xn || a < an) {
         const int32_t nOff = k < n ? std::clamp(evs[k].off, 0, frames) : INT32_MAX;
         // -1 is the receiver's chased controller state immediately before
@@ -202,6 +207,10 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
             inst.eventOffset = at;
         } else {
             renderTo(at);
+            if (automation && appliedAt != at) {
+                inst.applyAutomationAt(*automation, at);
+                appliedAt = at;
+            }
         }
         if (aOff <= nOff && aOff <= xOff) { // an articulation goes ahead of the note it selects
             deliverArt(inst, aev[a]);

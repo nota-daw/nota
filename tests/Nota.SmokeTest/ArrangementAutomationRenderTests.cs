@@ -396,7 +396,7 @@ internal static class ArrangementAutomationRenderTests
                 yield return (error < 2e-5, $"AutoPan synced Amount matches export ({error:E2})");
             }
 
-            static NotaEngine MakeEq(string clip)
+            static NotaEngine MakeEq(string clip, bool naturalPhase)
             {
                 var e = new NotaEngine();
                 e.SetBpm(120);
@@ -406,6 +406,7 @@ internal static class ArrangementAutomationRenderTests
                 e.DeviceSetParam(track, eq, 10, 1f);    // Band 3 On
                 e.DeviceSetParam(track, eq, 11, 2f);    // Bell
                 e.DeviceSetParam(track, eq, 12, 800f);  // Freq
+                if (naturalPhase) e.DeviceSetParam(track, eq, 64, 1f); // Natural phase
                 int gainLane = e.AddAutomationLane(track, AutomationTarget.DeviceParam, eq, 13);
                 e.SetAutomationPoints(track, gainLane, new[]
                 {
@@ -417,14 +418,57 @@ internal static class ArrangementAutomationRenderTests
                 e.RenderOffline(new float[1024], 512, 48000);
                 return e;
             }
-            using (var live = MakeEq(path))
-            using (var export = MakeEq(path))
+            foreach (bool naturalPhase in new[] { false, true })
             {
+                using var live = MakeEq(path, naturalPhase);
+                using var export = MakeEq(path, naturalPhase);
                 live.Play();
                 export.Play();
                 double error = RelativeError(Render(live, 32000, 509, offline: false),
                     Render(export, 32000, 8192, offline: true));
-                yield return (error < 2e-5, $"Eq Band 3 Gain automation matches export ({error:E2})");
+                string mode = naturalPhase ? "Natural Phase" : "Zero Latency";
+                yield return (error < 2e-5, $"Eq Band 3 Gain automation ({mode}) matches export ({error:E2})");
+            }
+
+            static NotaEngine MakeDynamicEq(string clip, out int trackId)
+            {
+                var e = new NotaEngine();
+                e.SetBpm(120);
+                int track = e.AddAudioTrack();
+                trackId = track;
+                e.AddAudioClip(track, clip, 0);
+                int dyn = e.AddBuiltinDevice(track, 13); // DynamicEq
+                e.DeviceSetParam(track, dyn, 0, 1f);     // Band 1 On
+                e.DeviceSetParam(track, dyn, 1, 2f);     // Bell
+                e.DeviceSetParam(track, dyn, 4, 1.2f);   // Q
+                e.DeviceSetParam(track, dyn, 5, 1f);     // Mode = DynAbove
+                e.DeviceSetParam(track, dyn, 6, -32f);   // Threshold
+                e.DeviceSetParam(track, dyn, 7, -12f);   // Range
+                e.DeviceSetParam(track, dyn, 83, 1f);    // Dynamics master On
+                int freqLane = e.AddAutomationLane(track, AutomationTarget.DeviceParam, dyn, 2);
+                e.SetAutomationPoints(track, freqLane, new[]
+                {
+                    new AutomationPoint(0, 220f, .4f),
+                    new AutomationPoint(.37, 2400f),
+                    new AutomationPoint(.37, 500f),
+                    new AutomationPoint(1.2, 3200f),
+                });
+                e.RenderOffline(new float[1024], 512, 48000);
+                return e;
+            }
+            using (var live = MakeDynamicEq(path, out _))
+            using (var export = MakeDynamicEq(path, out _))
+            using (var freeze = MakeDynamicEq(path, out int dynTrack))
+            {
+                live.Play();
+                export.Play();
+                float[] reference = Render(live, 32000, 509, offline: false);
+                double error = RelativeError(reference, Render(export, 32000, 8192, offline: true));
+                yield return (error < 2e-5, $"DynamicEq dynamic band automation matches export ({error:E2})");
+                bool froze = new TrackFreezer().Freeze(freeze, dynTrack, 4, restoreLoop: false, restoreMetronome: false);
+                freeze.Play();
+                double frozen = RelativeError(reference, Render(freeze, 32000, 251, offline: false));
+                yield return (froze && frozen < 2e-5, $"DynamicEq dynamic band automation matches Freeze ({frozen:E2})");
             }
         }
         finally { File.Delete(path); }
@@ -602,6 +646,86 @@ internal static class ArrangementAutomationRenderTests
                 double error = RelativeError(Render(live, 32000, 509, offline: false),
                     Render(export, 32000, 8192, offline: true));
                 yield return (error < 2e-5, $"Drum Rack macro automation matches export ({error:E2})");
+            }
+
+            static NotaEngine MakeSidechainedEffectRack(string clip, bool keyActive)
+            {
+                var e = new NotaEngine();
+                e.SetBpm(120);
+                int track = e.AddAudioTrack();
+                e.AddAudioClip(track, clip, 0);
+                int keyTrack = e.AddAudioTrack();
+                if (keyActive) e.AddAudioClip(keyTrack, clip, 0);
+                int rack = e.AddBuiltinDevice(track, 5); // EffectRack
+                int comp = e.RackDevAddChainDevice(track, rack, 0, 1); // Compressor
+                e.RackDevChainDeviceParamSet(track, rack, 0, comp, 0, -42f); // Threshold
+                e.RackDevChainDeviceParamSet(track, rack, 0, comp, 1, 10f);  // Ratio
+                e.RackDevChainDeviceParamSet(track, rack, 0, comp, 2, 1f);   // Attack
+                e.RackDevChainDeviceParamSet(track, rack, 0, comp, 19, 1f);  // External key
+                e.RackChainSetSidechain(track, rack, 0, comp, new NestedSidechain(keyTrack, false, 12f, 1f));
+                e.RackDevAddMacroMapping(track, rack, 0, 0, comp, 0, -10f, -45f);
+                int lane = e.AddPluginAutomationLane(track, rack, e.PluginParamId(track, rack, 0));
+                e.SetAutomationPoints(track, lane, new[]
+                {
+                    new AutomationPoint(0, .3f, .4f),
+                    new AutomationPoint(.37, .95f),
+                    new AutomationPoint(1.2, .6f),
+                });
+                e.RenderOffline(new float[1024], 512, 48000);
+                return e;
+            }
+            using (var live = MakeSidechainedEffectRack(path, keyActive: true))
+            using (var export = MakeSidechainedEffectRack(path, keyActive: true))
+            using (var dry = MakeSidechainedEffectRack(path, keyActive: false))
+            {
+                live.Play();
+                export.Play();
+                dry.Play();
+                float[] livePcm = Render(live, 32000, 509, offline: false);
+                float[] exportPcm = Render(export, 32000, 8192, offline: true);
+                float[] dryPcm = Render(dry, 32000, 509, offline: false);
+                double error = RelativeError(livePcm, exportPcm);
+                double keyDelta = RelativeError(livePcm, dryPcm);
+                yield return (error < 2e-5 && keyDelta > 0.05,
+                    $"Effect Rack macro with sidechained Compressor keeps key and matches export (err={error:E2}, keyDelta={keyDelta:E2})");
+            }
+
+            const double padStepBeat = 4709.0 / 24000.0;
+            static NotaEngine MakeDrumTuneStep(bool stepUp)
+            {
+                var e = new NotaEngine();
+                e.SetBpm(120);
+                int t = e.AddDrumRackTrack();
+                int chain = e.RackAddChain(t, 5); // Aurora
+                e.RackSetChainTriggerNote(t, chain, 60);
+                e.RackAddMacroMapping(t, 0, chain, -2, 2, 0f, 12f); // kPadControls, PadTune
+                int clip = e.AddMidiClip(t, 0, 4);
+                e.SetClipNotes(t, clip, new[]
+                {
+                    new NotaNote(60, 0, .1, .8f),
+                    new NotaNote(60, padStepBeat, .8, .8f),
+                });
+                int lane = e.AddPluginAutomationLane(t, -1, e.PluginParamId(t, -1, 0));
+                e.SetAutomationPoints(t, lane, stepUp
+                    ? new[] { new AutomationPoint(0, 0f), new AutomationPoint(padStepBeat, 0f), new AutomationPoint(padStepBeat, 1f) }
+                    : new[] { new AutomationPoint(0, 0f) });
+                e.RenderOffline(new float[128], 64, 48000);
+                return e;
+            }
+            using (var live = MakeDrumTuneStep(stepUp: true))
+            using (var export = MakeDrumTuneStep(stepUp: true))
+            using (var flat = MakeDrumTuneStep(stepUp: false))
+            {
+                live.Play();
+                export.Play();
+                flat.Play();
+                float[] livePcm = Render(live, 24000, 509, offline: false);
+                float[] exportPcm = Render(export, 24000, 8192, offline: true);
+                float[] flatPcm = Render(flat, 24000, 509, offline: false);
+                double error = RelativeError(livePcm, exportPcm);
+                double tuneDelta = RelativeError(livePcm, flatPcm);
+                yield return (error < 2e-5 && tuneDelta > 0.1,
+                    $"Drum Rack PadTune macro step on exact hit sample 4709 matches export (err={error:E2}, tuneDelta={tuneDelta:E2})");
             }
         }
         finally { File.Delete(path); }

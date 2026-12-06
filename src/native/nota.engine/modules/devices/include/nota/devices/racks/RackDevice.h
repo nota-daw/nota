@@ -58,6 +58,10 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
         return chainsIdle(false) && (!hasChildren() || latencySamples() == 0);
     }
     void wake() override { wakeChains(false); }
+    void clearSavedKeys() noexcept override {
+        dsp::Device::clearSavedKeys();
+        clearChildSavedKeys(false);
+    }
     void setSleepMode(dsp::PluginSleepMode mode) override {
         dsp::Device::setSleepMode(mode);
         wake();

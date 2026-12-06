@@ -78,6 +78,11 @@ class NOTA_DEVICES_API RackInstrument : public dsp::Instrument, public RackCore 
         return dsp::Instrument::requiresActiveProcessing() || chainsRequireActiveProcessing(true);
     }
     void wake() override { wakeChains(true); }
+    void clearSavedKeys() noexcept override {
+        dsp::Instrument::clearSavedKeys();
+        clearChildSavedKeys(true);
+    }
+    void applyAutomationAt(const dsp::AutomationRenderContext& automation, int32_t offset) override;
     void setSleepMode(dsp::PluginSleepMode mode) override {
         dsp::Instrument::setSleepMode(mode);
         wake();

@@ -467,6 +467,18 @@ bool RackInstrument::isIdle() const {
     return chainsIdle(true);
 }
 
+void RackInstrument::applyAutomationAt(const dsp::AutomationRenderContext& automation, int32_t offset) {
+    rack_render::applyRackMacros(*this, *this, &automation, offset, 1);
+    RackState* st = live();
+    if (!st) return;
+    const int32_t n = static_cast<int32_t>(st->chains.size());
+    for (int32_t ci = 0; ci < n; ++ci) {
+        auto& c = st->chains[static_cast<size_t>(ci)];
+        if (c.instrument && !midiChainAt(ci) && !c.instrument->takesTimedEvents())
+            c.instrument->applyAutomationAt(automation, offset);
+    }
+}
+
 void RackInstrument::render(float* out, int32_t frames) {
     renderBlock(out, frames, nullptr, 0);
 }
@@ -519,6 +531,7 @@ void RackInstrument::renderChunk(RackState& st, float* out, int32_t frames, int3
         std::memset(dst, 0, sizeof(float) * static_cast<size_t>(frames) * 2);
         if (midiChainAt(ci)) {
             int32_t cursor = 0;
+            int32_t appliedAt = -1;
             const int32_t end = blockPos_ + frames;
             int32_t& k = chainCursor_[ci];
             const MidiEv* evs = chainEvs_ + ci * kChainEvents;
@@ -527,23 +540,30 @@ void RackInstrument::renderChunk(RackState& st, float* out, int32_t frames, int3
                 if (ev.off >= end) break;
                 const int32_t at = std::clamp(ev.off - blockPos_, 0, frames);
                 if (at > cursor) {
-                    rack_render::render(*c.instrument, &dst[cursor * 2], at - cursor, automation, offset + cursor);
+                    rack_render::render(*c.instrument, &dst[cursor * 2], at - cursor, automation, offset + cursor,
+                        st.hasSidechainChild ? offset + cursor : -1);
                     cursor = at;
+                }
+                if (automation && !c.instrument->takesTimedEvents() && appliedAt != at) {
+                    c.instrument->applyAutomationAt(*automation, offset + at);
+                    appliedAt = at;
                 }
                 deliver(ci, *c.instrument, ev);
                 ++k;
             }
             if (cursor < frames)
-                rack_render::render(*c.instrument, &dst[cursor * 2], frames - cursor, automation, offset + cursor);
+                rack_render::render(*c.instrument, &dst[cursor * 2], frames - cursor, automation, offset + cursor,
+                    st.hasSidechainChild ? offset + cursor : -1);
         } else {
-            rack_render::render(*c.instrument, dst, frames, automation, offset);
+            rack_render::render(*c.instrument, dst, frames, automation, offset, st.hasSidechainChild ? offset : -1);
         }
         RoutingOutputScope::audio(c.instrument->outputActivity, dst, frames);
         if (silent && !tap) return;
         if (tap) addTap(tap->pre + tapAt, dst, frames); // Pre: the chain before its inserts
         for (auto& d : c.devices)
             if (d) {
-                if (!d->bypassed()) rack_render::process(*d, dst, frames, automation, offset);
+                if (!d->bypassed())
+                    rack_render::process(*d, dst, frames, automation, offset, st.hasSidechainChild ? offset : -1);
                 RoutingOutputScope::audio(d->outputActivity, dst, frames);
             }
         const float g = c.ctl->gain.load(std::memory_order_relaxed);

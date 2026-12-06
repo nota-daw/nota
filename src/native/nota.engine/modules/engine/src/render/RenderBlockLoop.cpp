@@ -842,6 +842,7 @@ void EngineRuntime::processMasterPiece(
         } else {
             d->process(out, n);
         }
+        d->clearSavedKeys();
         if (keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, out, n);
     }
     if (panLane) {

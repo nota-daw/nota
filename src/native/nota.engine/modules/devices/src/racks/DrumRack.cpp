@@ -85,10 +85,10 @@ void DrumRack::beginRender(
         if (!chainIdle(c, true)) {
             float* const scratch = arena_.buffer(0);
             std::memset(scratch, 0, sizeof(float) * static_cast<size_t>(frames) * 2);
-            rack_render::render(*c.instrument, scratch, frames, automation, offset);
+            rack_render::render(*c.instrument, scratch, frames, automation, offset, st.hasSidechainChild ? offset : -1);
             for (auto& d : c.devices)
                 if (d && !d->bypassed() && (!d->isIdle() || d->requiresActiveProcessing()))
-                    rack_render::process(*d, scratch, frames, automation, offset);
+                    rack_render::process(*d, scratch, frames, automation, offset, st.hasSidechainChild ? offset : -1);
         }
         if (c.ctl->retrig) {
             c.ctl->ampEnv.store(1.0f, std::memory_order_relaxed);
@@ -102,6 +102,14 @@ void DrumRack::beginRender(
                 c.ctl->ampEnv.load(std::memory_order_relaxed) * static_cast<float>(fall), std::memory_order_relaxed);
         }
     }
+}
+
+void DrumRack::applyAutomationAt(const dsp::AutomationRenderContext& automation, int32_t offset) {
+    rack_render::applyRackMacros(*this, *this, &automation, offset, 1);
+    RackState* st = live();
+    if (!st) return;
+    for (auto& c : st->chains)
+        if (c.instrument && !c.instrument->takesTimedEvents()) c.instrument->applyAutomationAt(automation, offset);
 }
 
 void DrumRack::render(float* out, int32_t frames) {
@@ -135,12 +143,13 @@ void DrumRack::renderChunk(RackState& st, float* out, int32_t frames, int32_t ta
 
     auto renderPad = [&](RackChain& c, float* dst, const PartTap* tap, bool silent) {
         std::memset(dst, 0, sizeof(float) * static_cast<size_t>(frames) * 2);
-        rack_render::render(*c.instrument, dst, frames, automation, offset);
+        rack_render::render(*c.instrument, dst, frames, automation, offset, st.hasSidechainChild ? offset : -1);
         RoutingOutputScope::audio(c.instrument->outputActivity, dst, frames);
         if (tap) addTap(tap->pre + tapAt, dst, frames); // Pre: the raw hit, before inserts and decay
         for (auto& d : c.devices)
             if (d) {
-                if (!d->bypassed()) rack_render::process(*d, dst, frames, automation, offset);
+                if (!d->bypassed())
+                    rack_render::process(*d, dst, frames, automation, offset, st.hasSidechainChild ? offset : -1);
                 RoutingOutputScope::audio(d->outputActivity, dst, frames);
             }
         const float g = c.ctl->gain.load(std::memory_order_relaxed);
@@ -244,11 +253,14 @@ void DrumRack::renderChunk(RackState& st, float* out, int32_t frames, int32_t ta
             const bool silent = pw.silent;
             if (!tap) {
                 std::memset(scratch, 0, sizeof(float) * static_cast<size_t>(frames) * 2);
-                rack_render::render(*c.instrument, scratch, frames, automation, offset);
+                rack_render::render(
+                    *c.instrument, scratch, frames, automation, offset, st.hasSidechainChild ? offset : -1);
                 RoutingOutputScope::audio(c.instrument->outputActivity, scratch, frames);
                 for (auto& d : c.devices)
                     if (d) {
-                        if (!d->bypassed()) rack_render::process(*d, scratch, frames, automation, offset);
+                        if (!d->bypassed())
+                            rack_render::process(
+                                *d, scratch, frames, automation, offset, st.hasSidechainChild ? offset : -1);
                         RoutingOutputScope::audio(d->outputActivity, scratch, frames);
                     }
                 const float g = c.ctl->gain.load(std::memory_order_relaxed);

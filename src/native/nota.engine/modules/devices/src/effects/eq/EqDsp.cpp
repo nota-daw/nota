@@ -448,7 +448,7 @@ void Eq::processBlockZeroOrNatural(float* buf, int32_t frames, bool natural, int
 
     bool moving = anyMoving_;
     os_.process(buf, frames, [&](float& l, float& r, int32_t) noexcept {
-        if ((ctrlPos_ & (kCtrl - 1)) == 0 && moving) {
+        if (ctrlPos_ == 0 && moving) {
             bool anyStill = false;
             for (int a = 0; a < nAct_; ++a) {
                 const int b = act_[a];
@@ -471,7 +471,7 @@ void Eq::processBlockZeroOrNatural(float* buf, int32_t frames, bool natural, int
             }
             moving = anyStill;
         }
-        ++ctrlPos_;
+        ctrlPos_ = (ctrlPos_ + 1) & (kCtrl - 1);
         double dl = l, dr = r;
         for (int a = 0; a < nAct_; ++a) {
             const int b = act_[a];

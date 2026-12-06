@@ -506,6 +506,16 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
         }
     }
 
+    void clearChildSavedKeys(bool includeInstruments) const noexcept {
+        RackState* st = live();
+        if (!st || !st->hasChildren) return;
+        for (const auto& c : st->chains) {
+            if (includeInstruments && c.instrument) c.instrument->clearSavedKeys();
+            for (const auto& d : c.devices)
+                if (d) d->clearSavedKeys();
+        }
+    }
+
     static float applyCurve(float v, int32_t curve);
     void applyMacro(int32_t macro, float value);
 

@@ -62,6 +62,27 @@ uint32_t Device::paramFlags(int32_t index) const {
 
 namespace {
 
+MidiKeyBlock sliceMidiKeyBlock(const MidiKeyBlock& midiBlock, int32_t off, int32_t n, int32_t totalFrames,
+    MidiKeyNotes& runningNotes, int32_t& midiCursor, std::array<MidiEv, 1024>& slicedEvents) {
+    int32_t slicedCount = 0;
+    if (midiBlock.events != nullptr && midiBlock.count > 0) {
+        while (midiCursor < midiBlock.count && midiBlock.events[midiCursor].off < off) {
+            runningNotes.apply(midiBlock.events[midiCursor]);
+            ++midiCursor;
+        }
+        const int32_t scanEnd = (off + n >= totalFrames) ? totalFrames : off + n;
+        int32_t k = midiCursor;
+        while (k < midiBlock.count && midiBlock.events[k].off < scanEnd &&
+               slicedCount < static_cast<int32_t>(slicedEvents.size())) {
+            MidiEv ev = midiBlock.events[k++];
+            if (off > 0 || ev.off >= 0) { ev.off = std::clamp(ev.off - off, 0, n - 1); }
+            slicedEvents[static_cast<std::size_t>(slicedCount++)] = ev;
+        }
+    }
+    return {midiBlock.sourceTrack, slicedCount > 0 ? slicedEvents.data() : nullptr, slicedCount,
+        midiBlock.start ? &runningNotes : nullptr, midiBlock.endMask};
+}
+
 template <typename ProcessFn>
 void runAutomatedDevicePieces(Device& device, const AutomationRenderContext& automation, int32_t offset, int32_t frames,
     const float* sidechainBuf, int32_t sidechainFrames, const MidiKeyBlock& midiBlock, bool hasMidiBlock,
@@ -87,23 +108,8 @@ void runAutomatedDevicePieces(Device& device, const AutomationRenderContext& aut
             device.setSidechain(
                 sidechainBuf + static_cast<std::size_t>(off) * 2u, std::max<int32_t>(0, sidechainFrames - off));
         if (hasMidiBlock) {
-            int32_t slicedCount = 0;
-            if (midiBlock.events != nullptr && midiBlock.count > 0) {
-                while (midiCursor < midiBlock.count && midiBlock.events[midiCursor].off < off) {
-                    runningNotes.apply(midiBlock.events[midiCursor]);
-                    ++midiCursor;
-                }
-                const int32_t scanEnd = (off + n >= frames) ? frames : off + n;
-                int32_t k = midiCursor;
-                while (k < midiBlock.count && midiBlock.events[k].off < scanEnd &&
-                       slicedCount < static_cast<int32_t>(slicedEvents.size())) {
-                    MidiEv ev = midiBlock.events[k++];
-                    ev.off = std::clamp(ev.off - off, 0, n - 1);
-                    slicedEvents[static_cast<std::size_t>(slicedCount++)] = ev;
-                }
-            }
-            MidiKeyBlock pieceBlock{midiBlock.sourceTrack, slicedCount > 0 ? slicedEvents.data() : nullptr, slicedCount,
-                midiBlock.start ? &runningNotes : nullptr, midiBlock.endMask};
+            const MidiKeyBlock pieceBlock =
+                sliceMidiKeyBlock(midiBlock, off, n, frames, runningNotes, midiCursor, slicedEvents);
             device.setMidiKeyBlock(pieceBlock);
             if (midiBlock.events != nullptr) {
                 while (midiCursor < midiBlock.count && midiBlock.events[midiCursor].off < off + n) {
@@ -118,6 +124,28 @@ void runAutomatedDevicePieces(Device& device, const AutomationRenderContext& aut
 }
 
 } // namespace
+
+void Device::rebindKeySlice(int32_t offset, int32_t frames) {
+    if (frames <= 0) return;
+    if (offset == 0 && frames >= rootSidechainFrames_) return;
+    const float* slice = (rootSidechainBuf_ != nullptr && offset < rootSidechainFrames_)
+                             ? rootSidechainBuf_ + static_cast<std::size_t>(offset) * 2u
+                             : nullptr;
+    const int32_t rem = rootSidechainBuf_ != nullptr ? std::max<int32_t>(0, rootSidechainFrames_ - offset) : 0;
+    sidechainBuf_ = slice;
+    sidechainFrames_ = rem;
+    setSidechain(slice, rem);
+    if (hasRootMidiKeyBlock_) {
+        MidiKeyNotes runningNotes = rootMidiKeyBlock_.start ? *rootMidiKeyBlock_.start : MidiKeyNotes{};
+        int32_t midiCursor = 0;
+        std::array<MidiEv, 1024> slicedEvents{};
+        const MidiKeyBlock pieceBlock = sliceMidiKeyBlock(
+            rootMidiKeyBlock_, offset, frames, rootSidechainFrames_, runningNotes, midiCursor, slicedEvents);
+        midiKeyBlock_ = pieceBlock;
+        hasMidiKeyBlock_ = true;
+        setMidiKeyBlock(pieceBlock);
+    }
+}
 
 void Device::processWithAutomation(
     float* buf, int32_t frames, const AutomationRenderContext& automation, int32_t offset) {

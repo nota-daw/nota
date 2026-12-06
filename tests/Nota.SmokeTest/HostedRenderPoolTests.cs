@@ -709,6 +709,42 @@ internal static class HostedRenderPoolTests
         using var mappedExport = Make(AutomationTargetDevice.Insert, out _, mapped: true);
         double mappedDelta = PeakDifference(Capture(mappedLive, 509, offline: false), Capture(mappedExport, 8192, offline: true));
         yield return (mappedDelta < 2e-6, $"VST3 gain automation follows the tempo map after a seek ({mappedDelta:E2})");
+
+        static NotaEngine MakeRackSidechainMacro(int cat, string mainWav, string keyWav, bool enableSidechain)
+        {
+            var e = new NotaEngine { RenderThreads = 0 };
+            e.SetBpm(120);
+            int track = e.AddAudioTrack();
+            e.AddAudioClip(track, mainWav, 0);
+            int keyTrack = e.AddAudioTrack();
+            e.AddAudioClip(keyTrack, keyWav, 0);
+            int rack = e.AddBuiltinDevice(track, 5); // EffectRack
+            int fx = e.RackDevAddPluginChainDevice(track, rack, 0, cat);
+            int util = e.RackDevAddChainDevice(track, rack, 0, 4); // Utility
+            e.WaitPluginLoads(60000);
+            if (enableSidechain) e.RackChainSetSidechain(track, rack, 0, fx, new NestedSidechain(keyTrack, false, 0f, 1f));
+            e.RackDevAddMacroMapping(track, rack, 0, 0, util, 0, -24f, 0f);
+            int macroLane = e.AddPluginAutomationLane(track, rack, e.PluginParamId(track, rack, 0));
+            e.SetAutomationPoints(track, macroLane, new[]
+            {
+                new AutomationPoint(0, 0f, 0.3f),
+                new AutomationPoint(0.37, 0.8f),
+                new AutomationPoint(1.2, 0.2f),
+            });
+            e.RenderOffline(new float[128], 64, Rate);
+            e.Play();
+            return e;
+        }
+        using var rackScLive = MakeRackSidechainMacro(catalog, path, key, enableSidechain: true);
+        using var rackScExport = MakeRackSidechainMacro(catalog, path, key, enableSidechain: true);
+        using var rackScMuted = MakeRackSidechainMacro(catalog, path, key, enableSidechain: false);
+        float[] rackScLivePcm = Capture(rackScLive, 509, offline: false);
+        float[] rackScExportPcm = Capture(rackScExport, 8192, offline: true);
+        float[] rackScMutedPcm = Capture(rackScMuted, 509, offline: false);
+        double rackScErr = PeakDifference(rackScLivePcm, rackScExportPcm);
+        double rackScAudible = PeakDifference(rackScLivePcm, rackScMutedPcm);
+        yield return (rackScErr < 2e-6 && rackScAudible > 1e-3,
+            $"VST3 EffectRack with automated macro keeps sidechain key and matches export (err={rackScErr:E2}, key={rackScAudible:E2})");
     }
 
     private static IEnumerable<(bool Ok, string Label)> BufferChecks(int catalog)

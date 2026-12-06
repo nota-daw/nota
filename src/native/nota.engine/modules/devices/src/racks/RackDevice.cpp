@@ -233,7 +233,8 @@ void RackDevice::processChunk(
             }
             for (auto& d : c.devices)
                 if (d) {
-                    if (!d->bypassed()) rack_render::process(*d, acc, frames, automation, offset);
+                    if (!d->bypassed())
+                        rack_render::process(*d, acc, frames, automation, offset, st.hasSidechainChild ? offset : -1);
                     RoutingOutputScope::audio(d->outputActivity, acc, frames);
                 }
             const float g = c.ctl->gain.load(std::memory_order_relaxed);
@@ -276,7 +277,9 @@ void RackDevice::processChunk(
             std::memcpy(scratch, input, sizeof(float) * static_cast<size_t>(frames) * 2);
             for (auto& d : c.devices)
                 if (d) {
-                    if (!d->bypassed()) rack_render::process(*d, scratch, frames, automation, offset);
+                    if (!d->bypassed())
+                        rack_render::process(
+                            *d, scratch, frames, automation, offset, st.hasSidechainChild ? offset : -1);
                     RoutingOutputScope::audio(d->outputActivity, scratch, frames);
                 }
             mixChainBuffer(c, scratch, lg, rg);
@@ -334,7 +337,9 @@ void RackDevice::processChunk(
                     std::memcpy(bufSlot, input, sizeof(float) * static_cast<size_t>(frames) * 2);
                     for (auto& d : c.devices)
                         if (d) {
-                            if (!d->bypassed()) rack_render::process(*d, bufSlot, frames, automation, offset);
+                            if (!d->bypassed())
+                                rack_render::process(
+                                    *d, bufSlot, frames, automation, offset, st.hasSidechainChild ? offset : -1);
                             RoutingOutputScope::audio(d->outputActivity, bufSlot, frames);
                         }
                 });
