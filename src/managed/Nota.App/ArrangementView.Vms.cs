@@ -85,6 +85,7 @@ public sealed partial class ArrangementView
 
     internal sealed class ClipVM
     {
+        public string DisplayName(string trackName) => string.IsNullOrEmpty(Name) ? trackName : Name;
         public int ClipIndex;
         public double StartBeat;
         public double LengthBeats;

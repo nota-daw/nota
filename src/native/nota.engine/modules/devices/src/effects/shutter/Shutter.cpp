@@ -60,6 +60,7 @@ void Shutter::setSampleRate(double sr, int32_t /*maxBlock*/) {
     laMax_ = static_cast<int>(std::lround(sr_ * 0.006)) + 2; // up to 5 ms look-ahead
     laBuf_.assign(static_cast<size_t>(laMax_) * 2, 0.0f);
     laW_ = 0;
+    songClock_.reset();
     resetState();
     quietSamples_ = 0;
     idle_ = false;
@@ -77,6 +78,7 @@ void Shutter::setTransport(double beatStart, double samplesPerBeat, bool playing
     tSpb_ = samplesPerBeat;
     tPlaying_ = playing;
     tFed_ = true;
+    songClock_.transport(beatStart, samplesPerBeat, playing);
 }
 
 void Shutter::deviceAction(int32_t id, int32_t iarg, float) {
@@ -103,6 +105,12 @@ void Shutter::process(float* buf, int32_t frames) {
             hist_[2][static_cast<size_t>(k)] = -120.0f;
     }
 
+    // The transport started or jumped (a seek, a loop wrap, a stretch the engine skipped this quiet
+    // track): a free-running pattern takes the phase it would have here had it run from the song
+    // start, so playback from here and an export from here gate alike (#1187).
+    const bool anchorPat = songClock_.restart();
+    const double songPos = songClock_.songSamples();
+    songClock_.advance(frames);
     const bool useExt = get(ExternalKey) >= 0.5f;
     const float* sc = (useExt && scBuf_ && scFrames_ >= frames) ? scBuf_ : nullptr;
     const bool inSilent = simd_audio::isSilent(buf, frames * 2);
@@ -130,6 +138,7 @@ void Shutter::process(float* buf, int32_t frames) {
         const int la = laSamples();
         const bool lock = pSync && !retrigOn && tFed_ && tPlaying_ && patBeats > 0.0 && patT > 0;
         const double lockBeat0 = tBeat_ - static_cast<double>(la) / spb;
+        if (anchorPat && !lock && patT > 0) anchorPattern(songPos - la, phInc);
         if (patT > 0) {
             int mi = 0;
             if (retrigOn && midiEvs_)
@@ -247,6 +256,7 @@ void Shutter::process(float* buf, int32_t frames) {
     // Locked to the song: the phase of the output sample (look-ahead delays the audio).
     const bool lock = pSync && !retrigOn && tFed_ && tPlaying_ && patBeats > 0.0;
     const double lockBeat0 = tBeat_ - static_cast<double>(la) / spb;
+    if (anchorPat && !lock && patT > 0) anchorPattern(songPos - la, phInc);
     const float depth = get(PatDepth);
     const float smooth = get(PatSmooth) * 0.5f;       // ramp, in steps
     const float swing = get(PatSwing) * 0.75f * 0.5f; // off-step delay, in steps

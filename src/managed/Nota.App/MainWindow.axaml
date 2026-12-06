@@ -332,7 +332,7 @@
           <!-- Follow playhead: keep the arrangement scrolling with the cursor. Mirrored by
                View ▸ Follow playhead, which shares one code path. -->
           <ToggleButton x:Name="FollowBtn" Classes="tp-icon" Click="OnToggleFollow"
-                        ToolTip.Tip="{app:T 'main.scroll_the_arrangement_to_keep'}">
+                        ToolTip.Tip="{app:T 'main.follow_playhead_in_arrangement_and_piano_roll'}">
             <app:Glyph Kind="Follow" Size="16"/>
           </ToggleButton>
           <!-- Snapping on/off, independent of which grid the Grid value shows. Off is the
@@ -677,15 +677,31 @@
         <DockPanel>
           <Border DockPanel.Dock="Top" Height="32" Background="{DynamicResource Brush.Panel}"
                   BorderBrush="{DynamicResource Brush.Seam}" BorderThickness="0,0,0,1">
-            <Grid Margin="12,0,6,0" ColumnDefinitions="*,Auto,Auto">
+            <Grid Margin="12,0,6,0" ColumnDefinitions="Auto,*,Auto,Auto,Auto">
               <TextBlock Text="{app:T 'assistant.title'}" Classes="Title" VerticalAlignment="Center"/>
-              <Button x:Name="AssistantClear" Grid.Column="1" Classes="ghost" Height="22" Padding="6,0"
-                      Foreground="{DynamicResource Brush.TextTertiary}" Click="OnAssistantClear"
-                      ToolTip.Tip="{app:T 'assistant.clear'}"
-                      AutomationProperties.Name="{app:T 'assistant.clear'}">
-                <app:Glyph Kind="Trash"/>
+              <!-- Where answers come from (specs/124): Search only or a model of the connected server. -->
+              <Button x:Name="AssistantModelPicker" Grid.Column="1" Classes="ghost" Height="22" Padding="6,0"
+                      Margin="8,0,4,0" HorizontalAlignment="Right" MinWidth="0"
+                      Foreground="{DynamicResource Brush.TextSecondary}" Click="OnAssistantModelPicker"
+                      ToolTip.Tip="{app:T 'assistant.model.picker_tip'}"
+                      AutomationProperties.Name="{app:T 'assistant.model.picker_tip'}">
+                <TextBlock x:Name="AssistantModelLabel" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="170"/>
               </Button>
-              <Button Grid.Column="2" Classes="ghost" Height="22" Margin="2,0,0,0" Padding="6,0"
+              <!-- The project's chats (specs/124 FR-025); shown while a model server is the source. -->
+              <Button x:Name="AssistantChats" Grid.Column="2" Classes="ghost" Height="22" Padding="6,0"
+                      Foreground="{DynamicResource Brush.TextTertiary}" Click="OnAssistantChats"
+                      ToolTip.Tip="{app:T 'assistant.chats.tip'}"
+                      AutomationProperties.Name="{app:T 'assistant.chats.tip'}">
+                <app:Glyph Kind="List"/>
+              </Button>
+              <!-- 098's Clear: a new, empty chat (the old one stays in the list when saved). -->
+              <Button x:Name="AssistantClear" Grid.Column="3" Classes="ghost" Height="22" Padding="6,0"
+                      Foreground="{DynamicResource Brush.TextTertiary}" Click="OnAssistantClear"
+                      ToolTip.Tip="{app:T 'assistant.chats.new'}"
+                      AutomationProperties.Name="{app:T 'assistant.chats.new'}">
+                <app:Glyph Kind="Plus"/>
+              </Button>
+              <Button Grid.Column="4" Classes="ghost" Height="22" Margin="2,0,0,0" Padding="6,0"
                       Foreground="{DynamicResource Brush.TextTertiary}" Click="OnAssistantClose"
                       ToolTip.Tip="{app:T 'assistant.close'}"
                       AutomationProperties.Name="{app:T 'assistant.close'}">

@@ -120,8 +120,10 @@ plug-ins, groups and returns sleep until they have something to play.
   switch it between bars and time; the arrangement and clip editor rulers follow it.
   - **Stop returns to the launch point** (a seek sets the start anchor).
   - **Pause** (⇧Space) — the playhead stays where it stopped and Play carries on from there.
-  - **Follow** — the arrangement follows the cursor (playhead stays centred); scrolling away
-    during playback pauses it until **Show playhead** (P), the button or the next Play.
+  - **Follow** keeps the playhead in view in Arrangement and in the docked and detached Piano Roll
+    for Arrangement MIDI. During recording, the Piano Roll follows beyond the last clip.
+    Horizontal navigation during playback pauses Follow until **Show playhead** (P), the Follow
+    button or the next Play.
   - **Show playhead** (P, View menu, or the arrow the ruler shows when it is off screen) —
     scrolls the arrangement to the playhead without moving it.
   - **Launch quantize** (Q): None … 1/16 … 4 Bars — applied when launching slots and
@@ -177,6 +179,8 @@ own window — see
   **Make this repeat unique** isolates the repeat under the pointer for independent editing.
   **Loop settings** edits the source bounds and offset and accepts an exact repeat count.
   Option-drag (Alt-drag on Windows and Linux) slips a looped clip without moving it.
+  Option-drag (Alt-drag on Windows and Linux) either edge of an independent, non-looped MIDI
+  clip to stretch or compress its timing with the opposite edge fixed and Arrangement snap applied.
   The clip menu can reset the offset or use an Arrangement time selection as the loop region.
   The clip menu selects or unlinks all instances of the same source. **Consolidate loops** turns MIDI repeats into notes.
   A selected time range (⇧-drag) copies, cuts, duplicates and deletes with ⌘C / ⌘X / ⌘D /
@@ -545,15 +549,17 @@ own window — see
   - A MIDI clip trimmed in the arrangement mutes note tails at its boundary.
   - Live edits (moving a note, changing its length) reach the engine immediately, and a
     whole drag is a single undo step.
-  - **Several clips at once**: double-click one of two or more selected MIDI clips (one
-    track or several), or right-click → **Edit selected clips together** (also in the
-    command palette), to open them together on the arrangement's bars. Selecting, moving,
+  - **Ghost notes**: selected Arrangement MIDI clips appear as read-only, track-colored
+    references in the docked and detached piano roll. Use the eye beside a track in the
+    clip strip to hide or show its ghost notes and velocity markers.
+  - **Several clips at once**: double-click one of two or more selected MIDI clips, or
+    choose **Edit selected clips together** from the context menu or command palette to
+    open them together on the arrangement's bars. Selecting, moving,
     transposing, quantizing, deleting and clip tools work across clips, one undo for the
     whole edit; a note moved past the seam into the next open clip of its track moves into
     that clip. A **clip strip** under the ruler shows the open clips: click one to make it
     the active clip (header, inspector and envelopes follow it; new notes go into it), or
-    click its lock to keep it as a dimmed, read-only reference. While the Clip tab is
-    open it follows the arrangement selection. ⌘D copies that run past a clip's end continue
+    click its lock to keep it as a dimmed, read-only reference. ⌘D copies that run past a clip's end continue
     into the next open clip; past the last one they are left out.
   - **Track mode**: the **Clip | Track** switch at the top of the inspector (also *Toggle
     clip editor track mode* in the command palette) opens every MIDI clip of the track on the
@@ -609,14 +615,26 @@ own window — see
   their sections in one column while they fit the editor's height and in two side by side when
   they don't and the editor is wide enough, so the controls stay in view; only past that do
   they scroll. Sections keep their order and are never split between columns.
-- **Pattern (step sequencer)**: on a Drum Rack track the detail panel gains a **Pattern**
-  tab between Devices and Clip — a drum-machine grid with one row per loaded pad. Click a
-  step to place a hit, shift-click for an accent, drag across the grid to paint, and use
-  the velocity lane under the selected row. The grid is 1/4 to 1/32, it follows the clip's
-  length (paging in 64-step windows on long clips), the playing step lights up, and the
-  pads audition by name. It is not a second copy of the pattern: the grid **is** the MIDI
-  clip, so steps written here appear in the piano roll and notes drawn there light up as
-  steps.
+- **Pattern (step sequencer)**: every MIDI clip has a **Pattern** tab in the detail panel,
+  between Devices and Clip. It shows a step grid with one row per note. On a Drum Rack the
+  rows are its loaded pads. On any other instrument track the rows are every semitone of
+  the octaves the clip's notes span (C2–B2 for an empty clip), and you can add, remove,
+  rename and re-pitch them. A **Scale** (key and mode) in the header folds away the rows
+  outside it. Names, step sizes and the scale are saved with the project. Each row has its own step size, 1/4 to 1/32,
+  straight or triplet, and spans the whole clip. When a clip opens, each row picks the step
+  size that fits its notes. Notes off the grid show as marks.
+  - Click a step to place a hit, drag along the row to paint, ⇧-click to accent. The height
+    you click at in the step sets the note's velocity. The × on a row
+    header clears that row.
+  - Velocity is the fill height of each step. ⇧-drag up or down sets it, ⇧-drag across
+    brushes it, ⌘ + wheel nudges it.
+  - **M** / **S** on a row mute it or solo it (the clip's other notes are muted), through
+    the notes' own mute, so the piano roll and an export agree.
+  - Rows are tall (the default) or normal. Long clips page by bars. The playing step lights
+    up, and holding a row header plays its note.
+
+  It is not a second copy of the pattern: the grid **is** the MIDI clip. Steps written here
+  appear in the piano roll, and notes drawn there light up as steps.
 - **MIDI file import**: `.mid` files show in the browser's Files tab and drop from there or
   from Finder / Explorer. On the arrangement the file becomes MIDI clips at the drop point —
   the first part on the target track, every other part on its own new track (drum parts get
@@ -910,6 +928,13 @@ own window — see
   and filter included), track volume/pan/mute/solo, the master, the transport, rack
   macros, and chain and Drum Rack pad mute/solo. The **Map** tab in the browser exposes
   range, inversion and deletion. Saved with the project.
+  - **Session launch buttons** (#601, specs/108) — each slot's launch button (an empty slot's
+    stop / record button) and each scene's launch button are learnable, so a pad or a button
+    launches that clip or scene with the Session view showing or not. A pad does what a click
+    does: the clip launches with the pad's velocity (scaled by the clip's velocity amount) and
+    letting go stops a Gate / Repeat clip; an empty slot records on an armed track or stops the
+    track; a recording slot stops its take. A mapping keeps its grid position (track and row);
+    the Map tab names it *Launch · track · scene*.
   - Sources are a **CC**, a **MIDI note**, or a **gamepad button, stick or trigger**
     (macOS) — all of them share one mapping table. A button is momentary: it fires a
     toggle target once on press, and holds a continuous one at the top of its range until
@@ -1830,6 +1855,16 @@ audio effects after it keep running and keep their settings; saved with the proj
   how-to walks its steps — opens the view or panel and outlines each control (Back / Next / Done).
   Optional **Manual search** model (multilingual-e5-small, Settings → Downloads → AI Models) adds
   search by meaning. Width and open state are remembered.
+- **Assistant model** (#607, specs/124) — **Settings → Assistant model** connects the Assistant to
+  an Ollama or OpenAI-compatible server (LM Studio, llama-server, …) by address and optional API key
+  (system password store); the server's models are listed with size, quantization and context, filterable,
+  and tool support is detected. Answers are grounded in the manual with [n] citations and Show me,
+  streamed, stoppable, with manual search as the fallback. Chats are saved as sessions. In **Act** mode
+  the model works in the project through Nota's MCP tools in-process (a per-request subset picked by
+  search, more via find_tools), calls checked against each tool's schema, collapsible tool steps,
+  confirmation before destructive calls, one Undo step per request (Undo stops a running request),
+  25-call and 3-failure limits. **Ask** mode reads only, and recording forces Ask. The mode
+  switch is available between requests. The switch and the model list support keyboard navigation.
 - **Custom keyboard shortcuts** in Preferences → Shortcuts (specs/096): every key is
   rebindable — menu commands, view keys (piano roll, arrangement, Session, devices, Files
   browser, Modular) and the computer-keyboard note map — with a second key per action,

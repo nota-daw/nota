@@ -40,6 +40,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include "common/SongLfoClock.h"
 #include <nota/math/Constants.h>
 
 #include <algorithm>
@@ -276,6 +277,13 @@ class Shutter : public Device {
     const MidiEv* midiEvs_ = nullptr;
     int32_t midiN_ = 0;
     double patPhase_ = 0.0;
+    SongLfoClock songClock_; // transport starts and jumps: a free pattern re-anchors to the song (#1187)
+    // The pattern phase at song sample `outSamples` (the output's, look-ahead included) had it run
+    // from the song start at `phInc` per sample.
+    void anchorPattern(double outSamples, double phInc) {
+        int64_t cycle = 0;
+        SongLfoClock::anchor(outSamples * phInc, cycle, patPhase_);
+    }
     float patVal_ = 1.0f;
     std::atomic<float> patPhaseA_{0.0f}, patGainA_{1.0f}, patValA_{1.0f}, patBeatsA_{4.0f};
 

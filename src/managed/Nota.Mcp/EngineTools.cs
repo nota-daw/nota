@@ -19,20 +19,44 @@ public abstract class EngineTools(IAudioEngine engine, IEngineDispatch dispatch,
     private readonly IEngineDispatch _d = dispatch;
     private readonly IArrangementRefresh _r = refresh;
 
+    // The in-process Assistant sets this for one invocation. Capture it before dispatch so
+    // the queued callback can check it even when the dispatcher has a different context.
+    private static readonly AsyncLocal<CancellationToken> AssistantCancellation = new();
+
+    internal static async Task<T> InvokeAssistantAsync<T>(Func<ValueTask<T>> invoke, CancellationToken ct)
+    {
+        var previous = AssistantCancellation.Value;
+        AssistantCancellation.Value = ct;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            return await invoke().ConfigureAwait(false);
+        }
+        finally { AssistantCancellation.Value = previous; }
+    }
+
+    protected static CancellationToken AssistantToken => AssistantCancellation.Value;
+
     /// <summary>Run a read on the engine's UI thread and return the value.</summary>
-    protected Task<T> Read<T>(Func<T> func) => _d.InvokeAsync(func);
+    protected Task<T> Read<T>(Func<T> func)
+    {
+        var ct = AssistantToken;
+        return _d.InvokeAsync(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return func();
+        });
+    }
 
     /// <summary>Run an edit on the UI thread, then refresh the arrangement/device panel.</summary>
-    protected Task Mutate(Action action) => _d.InvokeAsync(() =>
+    protected Task Mutate(Action action) => Mutate(() =>
     {
-        E.BeginUndoGroup();
-        try { action(); }
-        finally { E.EndUndoGroup(); }
-        _r.Refresh();
+        action();
+        return true;
     });
 
     /// <summary>Run an edit that returns a value on the UI thread, then refresh.</summary>
-    protected Task<T> Mutate<T>(Func<T> func) => _d.InvokeAsync(() =>
+    protected Task<T> Mutate<T>(Func<T> func) => Read(() =>
     {
         T v;
         E.BeginUndoGroup();
@@ -84,7 +108,7 @@ public abstract class EngineTools(IAudioEngine engine, IEngineDispatch dispatch,
         int left = await Read(() => E.WaitPluginLoads(0));
         while (left > 0 && DateTime.UtcNow < until)
         {
-            await Task.Delay(33);
+            await Task.Delay(33, AssistantToken);
             left = await Read(() => E.WaitPluginLoads(0));
         }
         return left;

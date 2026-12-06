@@ -23,6 +23,9 @@ public sealed class ProjectDocument
     /// <summary>Bumped on breaking format changes; older builds refuse newer files.</summary>
     public int FormatVersion { get; set; } = ProjectService.CurrentFormatVersion;
     public string App { get; set; } = "Nota";
+    /// <summary>The project's lasting identity (specs/124 R8): written on first save, kept by
+    /// Save As, load and move; keys the Assistant's chats. Null in older files until next save.</summary>
+    public string? Uid { get; set; }
     public TransportDto Transport { get; set; } = new();
     /// <summary>Set by the v33 → v34 migration (specs/099) when a #568 tempo point lay outside
     /// 20–300 BPM and was limited: the app tells the user once. Never written back.</summary>

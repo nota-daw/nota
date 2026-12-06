@@ -40,6 +40,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include "common/SongLfoClock.h"
 #include <nota/math/Constants.h>
 
 #include <algorithm>
@@ -126,6 +127,8 @@ class Chorus : public Device {
     // Musical clock for Sync (engine calls this before process()).
     void setTransport(double beatStart, double spb, bool playing) override;
     void setTransportInfo(const TransportInfo& ti) override;
+    // Off when a host restarts the LFO itself and runs the effect in its own chunks (Twin, #1187).
+    void followSong(bool on) { clock_.follow(on); }
     void process(float* buf, int32_t frames) override;
 
     // Verbatim DSP, all std::-exact (the LFO steers the
@@ -221,6 +224,8 @@ class Chorus : public Device {
     float lineL_[kBuf] = {}, lineR_[kBuf] = {};
     int w_ = 0;
     int64_t cycle_ = 0;
+    // Transport starts and jumps: a free LFO re-anchors to the song there (#1187).
+    SongLfoClock clock_;
     double frac_ = 0.0;
     bool snap_ = true;
     int mode_ = 0;

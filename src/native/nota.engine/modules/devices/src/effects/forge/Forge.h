@@ -34,6 +34,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include "common/SongLfoClock.h"
 #include <nota/math/Constants.h>
 #include "common/DeviceMath.h"
 #include "nota/dsp/rt/Parameter.h"
@@ -278,6 +279,7 @@ class Forge : public Device {
     float trimFrom_[kStages] = {};
     bool trimPrimed_ = false;
     double lfoPhase_ = 0;
+    SongLfoClock clock_; // transport starts and jumps: the free LFO re-anchors to the song (#1187)
     double beatStart_ = 0, spb_ = 0;
     bool playing_ = false;
     float inPkM_ = 0, outPkM_ = 0, msIn_ = 0, msOut_ = 0, inLvl_ = 0;

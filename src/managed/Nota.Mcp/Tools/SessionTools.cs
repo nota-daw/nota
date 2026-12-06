@@ -58,7 +58,7 @@ public sealed class SessionTools(IAudioEngine engine, IEngineDispatch dispatch, 
         return i;
     }
 
-    [McpServerTool(Name = "get_session"), Description(
+    [McpServerTool(Name = "get_session"), ToolSafety(Safety.Read), Description(
         "Snapshot of the Session (clip-launcher) grid: scene count + scene names/colours/tempo/signature/follow, "
         + "the launch quantum, the global follow-action switch, the fixed record length, every non-empty slot "
         + "(track id, scene, state, loop length in beats, name, colour, launch mode, quantum, legato, loop, velocity "
@@ -111,17 +111,17 @@ public sealed class SessionTools(IAudioEngine engine, IEngineDispatch dispatch, 
 
     // ---- slots -------------------------------------------------------------------------------
 
-    [McpServerTool(Name = "add_session_midi_clip"), Description("Create an empty looping MIDI clip in a slot (track × scene) of the given length in beats.")]
+    [McpServerTool(Name = "add_session_midi_clip"), ToolSafety(Safety.Change), Description("Create an empty looping MIDI clip in a slot (track × scene) of the given length in beats.")]
     public Task AddSessionMidiClip(int trackId, int scene, double lengthBeats = 4.0)
         => Mutate(() => E.AddSessionMidiClip(trackId, scene, Math.Max(0.25, lengthBeats)));
 
-    [McpServerTool(Name = "add_session_audio_file"), Description("Load an audio file (WAV/FLAC/MP3) into a session slot as a looping clip.")]
+    [McpServerTool(Name = "add_session_audio_file"), ToolSafety(Safety.Change), Description("Load an audio file (WAV/FLAC/MP3) into a session slot as a looping clip.")]
     public Task<bool> AddSessionAudioFile(int trackId, int scene, string path) => Mutate(() => E.AddSessionAudioFile(trackId, scene, path));
 
-    [McpServerTool(Name = "clear_session_slot"), Description("Delete the clip in a session slot (stops it first if it is playing). Returns false if the slot was already empty.")]
+    [McpServerTool(Name = "clear_session_slot"), ToolSafety(Safety.Destroy), Description("Delete the clip in a session slot (stops it first if it is playing). Returns false if the slot was already empty.")]
     public Task<bool> ClearSessionSlot(int trackId, int scene) => Mutate(() => E.ClearSessionSlot(trackId, scene));
 
-    [McpServerTool(Name = "copy_session_slot"), Description(
+    [McpServerTool(Name = "copy_session_slot"), ToolSafety(Safety.Change), Description(
         "Copy a slot's clip (notes or audio, name, colour, launch properties) onto another slot, overwriting it. "
         + "Both tracks must be the same kind (MIDI→MIDI, audio→audio). move=true clears the source afterwards. One undo step.")]
     public Task<bool> CopySessionSlot(int srcTrackId, int srcScene, int dstTrackId, int dstScene, bool move = false) => Mutate(() =>
@@ -136,19 +136,19 @@ public sealed class SessionTools(IAudioEngine engine, IEngineDispatch dispatch, 
         finally { E.EndUndoGroup(); }
     });
 
-    [McpServerTool(Name = "get_session_notes"), Description("Get the notes of a session MIDI slot (pitch, start, length in beats, velocity).")]
+    [McpServerTool(Name = "get_session_notes"), ToolSafety(Safety.Read), Description("Get the notes of a session MIDI slot (pitch, start, length in beats, velocity).")]
     public Task<Note[]> GetSessionNotes(int trackId, int scene)
         => Read(() => Array.ConvertAll(E.GetSessionNotes(trackId, scene), FromEngine));
 
-    [McpServerTool(Name = "set_session_notes"), Description("Replace all notes in a session MIDI slot (the slot must already hold a MIDI clip).")]
+    [McpServerTool(Name = "set_session_notes"), ToolSafety(Safety.Change), Description("Replace all notes in a session MIDI slot (the slot must already hold a MIDI clip).")]
     public Task SetSessionNotes(int trackId, int scene, Note[] notes)
         => Mutate(() => E.SetSessionNotes(trackId, scene, Array.ConvertAll(notes, ToEngine)));
 
-    [McpServerTool(Name = "set_session_slot_length"), Description("Set a session slot's loop length in beats.")]
+    [McpServerTool(Name = "set_session_slot_length"), ToolSafety(Safety.Change), Description("Set a session slot's loop length in beats.")]
     public Task SetSessionSlotLength(int trackId, int scene, double lengthBeats)
         => Mutate(() => E.SetSessionSlotLength(trackId, scene, Math.Max(0.25, lengthBeats)));
 
-    [McpServerTool(Name = "set_session_clip"), Description(
+    [McpServerTool(Name = "set_session_clip"), ToolSafety(Safety.Change), Description(
         "Edit a filled session slot's clip; omit any argument to leave it unchanged. name: the clip name (empty = unnamed). "
         + "color: a track-palette index (base*3+shade, 0..23), -1 = the track's colour. launchMode: trigger | gate (plays while "
         + "held) | toggle (second launch stops) | repeat (retriggers each quantum while held). quantBeats: the clip's own launch "
@@ -187,12 +187,12 @@ public sealed class SessionTools(IAudioEngine engine, IEngineDispatch dispatch, 
         finally { E.EndUndoGroup(); }
     });
 
-    [McpServerTool(Name = "set_session_slot_stop_button"), Description(
+    [McpServerTool(Name = "set_session_slot_stop_button"), ToolSafety(Safety.Change), Description(
         "An EMPTY slot's stop button. on=true (default): launching that scene stops the track. on=false: the scene leaves "
         + "the track playing — e.g. keep the drums going while scenes change.")]
     public Task SetSessionSlotStopButton(int trackId, int scene, bool on) => Mutate(() => E.SetSessionSlotStopButton(trackId, scene, on));
 
-    [McpServerTool(Name = "set_session_slot_take_length"), Description(
+    [McpServerTool(Name = "set_session_slot_take_length"), ToolSafety(Safety.Change), Description(
         "Prepare how long the next take recorded into an EMPTY Session slot runs (#503): mode \"global\" follows the "
         + "session record length (set_session_record_length), \"open\" records until stopped, \"fixed\" records bars + "
         + "beats of the current meter (1 beat to 64 bars). It does not change clips, the tempo or the global length; "
@@ -209,7 +209,7 @@ public sealed class SessionTools(IAudioEngine engine, IEngineDispatch dispatch, 
                 : $"No track {trackId}.");
     });
 
-    [McpServerTool(Name = "set_session_slot_landing_rule"), Description(
+    [McpServerTool(Name = "set_session_slot_landing_rule"), ToolSafety(Safety.Change), Description(
         "Set what happens once a take recorded into a Session slot is ready to play (#481): action \"next_scene\" launches "
         + "the scene below (wrapping to the first), \"scene\" launches targetScene, \"off\" removes the rule. It fires once "
         + "per take, on the next launch boundary — the global launch quantization (quantBeats -1, default) or quantBeats "
@@ -229,7 +229,7 @@ public sealed class SessionTools(IAudioEngine engine, IEngineDispatch dispatch, 
 
     // ---- scenes ------------------------------------------------------------------------------
 
-    [McpServerTool(Name = "set_scene"), Description(
+    [McpServerTool(Name = "set_scene"), ToolSafety(Safety.Change), Description(
         "Edit a scene row; omit any argument to leave it unchanged. name (empty = unnamed). color: a track-palette index, "
         + "-1 = none. tempo: BPM applied when the scene launches (0 = no change). signature: \"3/4\" etc. applied on launch "
         + "(\"\" = no change). followNextAfterBeats: launch the next scene this many beats after this one starts (0 = off).")]
@@ -256,64 +256,64 @@ public sealed class SessionTools(IAudioEngine engine, IEngineDispatch dispatch, 
         finally { E.EndUndoGroup(); }
     });
 
-    [McpServerTool(Name = "insert_scene"), Description("Insert an empty scene row at index `at` (later rows shift down; playing clips keep playing). Returns the new row.")]
+    [McpServerTool(Name = "insert_scene"), ToolSafety(Safety.Change), Description("Insert an empty scene row at index `at` (later rows shift down; playing clips keep playing). Returns the new row.")]
     public Task<int> InsertScene(int at) => Mutate(() => E.InsertScene(at));
 
-    [McpServerTool(Name = "duplicate_scene"), Description("Copy a scene row (its clips and properties) to a new row just below it. Returns the new row.")]
+    [McpServerTool(Name = "duplicate_scene"), ToolSafety(Safety.Change), Description("Copy a scene row (its clips and properties) to a new row just below it. Returns the new row.")]
     public Task<int> DuplicateScene(int scene) => Mutate(() => E.DuplicateScene(scene));
 
-    [McpServerTool(Name = "capture_scene"), Description("Capture and insert scene: a new row at `at` holding the clips playing right now. Returns the new row.")]
+    [McpServerTool(Name = "capture_scene"), ToolSafety(Safety.Change), Description("Capture and insert scene: a new row at `at` holding the clips playing right now. Returns the new row.")]
     public Task<int> CaptureScene(int at) => Mutate(() => E.CaptureScene(at));
 
-    [McpServerTool(Name = "move_scene"), Description("Move a scene row (its clips on every track and its properties) to another index.")]
+    [McpServerTool(Name = "move_scene"), ToolSafety(Safety.Change), Description("Move a scene row (its clips on every track and its properties) to another index.")]
     public Task<bool> MoveScene(int from, int to) => Mutate(() => E.MoveScene(from, to));
 
-    [McpServerTool(Name = "delete_scene"), Description("Delete a scene row and its clips (at least one scene always stays).")]
+    [McpServerTool(Name = "delete_scene"), ToolSafety(Safety.Destroy), Description("Delete a scene row and its clips (at least one scene always stays).")]
     public Task<bool> DeleteScene(int scene) => Mutate(() => E.RemoveScene(scene));
 
     // ---- launching ---------------------------------------------------------------------------
 
-    [McpServerTool(Name = "set_launch_quant"), Description("Set the global launch quantisation in beats (e.g. 4 = 1 bar, 1 = 1 beat, 0 = off).")]
+    [McpServerTool(Name = "set_launch_quant"), ToolSafety(Safety.Change), Description("Set the global launch quantisation in beats (e.g. 4 = 1 bar, 1 = 1 beat, 0 = off).")]
     public Task SetLaunchQuant(double beats) => Mutate(() => E.SetLaunchQuant(Math.Max(0, beats)));
 
-    [McpServerTool(Name = "set_session_follow"), Description("Turn follow actions on or off for every clip and scene (the global Follow switch).")]
+    [McpServerTool(Name = "set_session_follow"), ToolSafety(Safety.Change), Description("Turn follow actions on or off for every clip and scene (the global Follow switch).")]
     public Task SetSessionFollow(bool on) => Mutate(() => E.SessionFollow = on);
 
-    [McpServerTool(Name = "launch_slot"), Description(
+    [McpServerTool(Name = "launch_slot"), ToolSafety(Safety.Change), Description(
         "Launch (start) the clip in a slot; obeys its launch quantum. velocity 0..1 scales the clip by its velocity amount. "
         + "Launching an empty slot stops the track. A gate / repeat clip keeps playing until release_slot.")]
     public Task LaunchSlot(int trackId, int scene, float velocity = 1f) => Mutate(() => E.LaunchSlotVelocity(trackId, scene, Math.Clamp(velocity, 0f, 1f)));
 
-    [McpServerTool(Name = "release_slot"), Description("Release a slot's launch button: stops a gate or repeat clip (no effect on other launch modes).")]
+    [McpServerTool(Name = "release_slot"), ToolSafety(Safety.Change), Description("Release a slot's launch button: stops a gate or repeat clip (no effect on other launch modes).")]
     public Task ReleaseSlot(int trackId, int scene) => Mutate(() => E.ReleaseSlot(trackId, scene));
 
-    [McpServerTool(Name = "stop_slot"), Description("Stop the currently-playing session clip on a track.")]
+    [McpServerTool(Name = "stop_slot"), ToolSafety(Safety.Change), Description("Stop the currently-playing session clip on a track.")]
     public Task StopSlot(int trackId) => Mutate(() => E.StopSlot(trackId));
 
-    [McpServerTool(Name = "launch_scene"), Description(
+    [McpServerTool(Name = "launch_scene"), ToolSafety(Safety.Change), Description(
         "Launch a whole scene (row) — every filled slot in that scene starts together; tracks with an empty slot stop "
         + "unless that slot's stop button was removed. The scene's tempo / signature apply as it starts.")]
     public Task LaunchScene(int scene) => Mutate(() => E.LaunchScene(scene));
 
-    [McpServerTool(Name = "stop_scene"), Description("Stop every session clip in a scene (row).")]
+    [McpServerTool(Name = "stop_scene"), ToolSafety(Safety.Change), Description("Stop every session clip in a scene (row).")]
     public Task StopScene(int scene) => Mutate(() => E.StopScene(scene));
 
-    [McpServerTool(Name = "cancel_slot_launch"), Description(
+    [McpServerTool(Name = "cancel_slot_launch"), ToolSafety(Safety.Change), Description(
         "Cancel a slot's queued launch before its launch point (a slot in state \"queued\"): it never starts and the "
         + "track keeps playing what it plays now, unbroken. Returns false if nothing was queued there — a launch that "
         + "already started is stopped with stop_slot instead. Launching a queued slot again keeps it queued.")]
     public Task<bool> CancelSlotLaunch(int trackId, int scene) => Mutate(() => E.CancelSlotLaunch(trackId, scene));
 
-    [McpServerTool(Name = "cancel_scene_launch"), Description(
+    [McpServerTool(Name = "cancel_scene_launch"), ToolSafety(Safety.Change), Description(
         "Cancel a queued scene launch before its launch point: its clips never start, tracks it would have stopped "
         + "keep playing, and its follow action and tempo / signature change are dropped. Returns false if nothing of "
         + "that scene was queued.")]
     public Task<bool> CancelSceneLaunch(int scene) => Mutate(() => E.CancelSceneLaunch(scene));
 
-    [McpServerTool(Name = "stop_all_session"), Description("Stop all playing session clips on every track.")]
+    [McpServerTool(Name = "stop_all_session"), ToolSafety(Safety.Change), Description("Stop all playing session clips on every track.")]
     public Task StopAllSession() => Mutate(() => E.StopAllSession());
 
-    [McpServerTool(Name = "back_to_arrangement"), Description(
+    [McpServerTool(Name = "back_to_arrangement"), ToolSafety(Safety.Change), Description(
         "Hand tracks back to the Arrangement. With a trackId: stop just that track's session clip now. Without: stop every "
         + "session clip and re-activate the Arrangement timeline.")]
     public Task BackToArrangement(int? trackId = null) => Mutate(() =>
@@ -324,32 +324,32 @@ public sealed class SessionTools(IAudioEngine engine, IEngineDispatch dispatch, 
 
     // ---- recording ---------------------------------------------------------------------------
 
-    [McpServerTool(Name = "record_session_slot"), Description(
+    [McpServerTool(Name = "record_session_slot"), ToolSafety(Safety.Change), Description(
         "Record a take into a session slot (MIDI: overdub, or a fresh take in an empty slot; audio: capture the track's input). "
         + "A fresh take runs until stop_session_record and is cut to whole bars, or to the fixed record length.")]
     public Task RecordSessionSlot(int trackId, int scene) => Mutate(() => E.RecordSessionSlot(trackId, scene));
 
-    [McpServerTool(Name = "record_session_scene"), Description(
+    [McpServerTool(Name = "record_session_scene"), ToolSafety(Safety.Change), Description(
         "Session Record: record into the first armed track that has an empty slot in this scene. Returns that track id, or 0 "
         + "if no armed track has room.")]
     public Task<int> RecordSessionScene(int scene) => Mutate(() => E.RecordSessionScene(scene));
 
-    [McpServerTool(Name = "set_session_record_length"), Description("Fixed session record length in beats (e.g. 16 = 4 bars; 0 = off): a take stops by itself after it.")]
+    [McpServerTool(Name = "set_session_record_length"), ToolSafety(Safety.Change), Description("Fixed session record length in beats (e.g. 16 = 4 bars; 0 = off): a take stops by itself after it.")]
     public Task SetSessionRecordLength(double beats) => Mutate(() => E.SessionRecordLength = Math.Max(0, beats));
 
-    [McpServerTool(Name = "stop_session_record_slot"), Description("Stop recording one track's slot and keep its take; other slots recording audio in the same take keep going.")]
+    [McpServerTool(Name = "stop_session_record_slot"), ToolSafety(Safety.Change), Description("Stop recording one track's slot and keep its take; other slots recording audio in the same take keep going.")]
     public Task StopSessionRecordSlot(int trackId) => Mutate(() => E.StopSessionRecordSlot(trackId));
 
-    [McpServerTool(Name = "stop_session_record"), Description("Stop the in-progress session slot recording and keep the take.")]
+    [McpServerTool(Name = "stop_session_record"), ToolSafety(Safety.Change), Description("Stop the in-progress session slot recording and keep the take.")]
     public Task StopSessionRecord() => Mutate(() => E.StopSessionRecord());
 
     // ---- transfer ----------------------------------------------------------------------------
 
-    [McpServerTool(Name = "session_slot_to_arrangement"), Description("Copy a session slot's clip (MIDI or audio, with its name) into the arrangement timeline at startBeat. Returns the new clip index.")]
+    [McpServerTool(Name = "session_slot_to_arrangement"), ToolSafety(Safety.Change), Description("Copy a session slot's clip (MIDI or audio, with its name) into the arrangement timeline at startBeat. Returns the new clip index.")]
     public Task<int> SessionSlotToArrangement(int trackId, int scene, double startBeat)
         => Mutate(() => E.SessionSlotToArrangement(trackId, scene, Math.Max(0, startBeat)));
 
-    [McpServerTool(Name = "arrangement_clip_to_session"), Description("Copy an arrangement clip (MIDI or audio, with its name) into a session slot (track × scene).")]
+    [McpServerTool(Name = "arrangement_clip_to_session"), ToolSafety(Safety.Change), Description("Copy an arrangement clip (MIDI or audio, with its name) into a session slot (track × scene).")]
     public Task<bool> ArrangementClipToSession(int trackId, int clipIndex, int scene) => Mutate(() =>
     {
         if (E.TryGetClipInfo(trackId, clipIndex, out var ci) && !ci.IsMidi) return E.ArrangementAudioClipToSession(trackId, clipIndex, scene);

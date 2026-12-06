@@ -111,6 +111,21 @@ public sealed class Settings
     /// <summary>Width of the Assistant panel in design units, set by dragging its left edge
     /// (specs/098). Clamped 280 – 560; 360 by default.</summary>
     public double AssistantWidth { get; set; } = 360;
+    /// <summary>Where the Assistant's answers come from (specs/124): search only (specs/098),
+    /// the user's Ollama or OpenAI-compatible server, or a bundled model.</summary>
+    public Nota.Application.Assistant.Model.ModelSourceKind AssistantSource { get; set; }
+    /// <summary>The Ollama server's address; its usual local one by default.</summary>
+    public string AssistantOllamaAddress { get; set; } = "http://localhost:11434";
+    /// <summary>The OpenAI-compatible server's address (LM Studio, llama-server…); empty until set.</summary>
+    public string AssistantOpenAiAddress { get; set; } = "";
+    /// <summary>The model picked per source ("Ollama" → "qwen2.5:7b"), so switching sources keeps
+    /// each one's choice. The server's key is never here: it lives in the system's secret store.</summary>
+    public Dictionary<string, string> AssistantModels { get; set; } = new();
+    /// <summary>Hosts not on this computer the user agreed to send questions to (specs/124 FR-006).</summary>
+    public List<string> AssistantConfirmedHosts { get; set; } = new();
+    /// <summary>Whether a model can call tools, learned when the server doesn't say:
+    /// "&lt;address&gt;|&lt;model&gt;" → true / false. Cleared by Refresh.</summary>
+    public Dictionary<string, bool> AssistantToolSupport { get; set; } = new();
     /// <summary>Height of the docked Mixer panel in design units, set by dragging its top edge
     /// (specs/054). 0 = its natural height (full strips), clamped to what the window fits.</summary>
     public double MixerDockHeight { get; set; }
@@ -289,6 +304,9 @@ public sealed class Settings
     public bool PianoRollNoteColorByArticulation { get; set; }
     /// <summary>Logical lane heights keyed by velocity, MPE dimension or MIDI controller.</summary>
     public Dictionary<string, double> PianoRollLaneHeights { get; set; } = new();
+    /// <summary>Step height of the Pattern grid's rows in px (specs/123): 18 normal (8 rows fit the default
+    /// docked panel) or 34 tall, the default — room to set a velocity by where you click.</summary>
+    public int PatternRowHeight { get; set; } = 34;
     /// <summary>Audio I/O setup per capture device (specs/086): switched-off inputs and their
     /// names, keyed by <see cref="InputSetups.KeyOf"/>. A device never set up has no entry.</summary>
     public Dictionary<string, InputSetup> InputSetups { get; set; } = new();

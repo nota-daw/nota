@@ -37,4 +37,12 @@ public interface IProjectStore
     /// manifest, nothing written to disk). Two equal fingerprints mean no change —
     /// used to detect unsaved edits.</summary>
     string Fingerprint(IAudioEngine engine, TransportState transport);
+
+    /// <summary>The open project's lasting identity (specs/124 R8): the <c>uid</c> in its
+    /// <c>project.json</c>, kept by Save As and moves. Null for a project not saved yet, until its
+    /// first save gives it one.</summary>
+    string? ProjectUid { get; }
+
+    /// <summary>A new, unsaved project replaces the open one: it has no identity yet.</summary>
+    void ForgetProject();
 }

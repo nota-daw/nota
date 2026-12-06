@@ -134,6 +134,7 @@ public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
         if (_vm is null || _projectPath is not { } dir) return false;
         if (askAboutChanges && !await ConfirmLeaveChangesAsync(Loc.T("main.history.switch_version"),
                 Loc.T("main.history.save_your_changes_as_a"))) return false;
+        await StopAssistantEditsAsync();
         try
         {
             _history.Checkout(dir, versionId);
@@ -144,7 +145,7 @@ public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
             _vm.StatusText = Loc.F("main.history.couldnt_switch_version", ex.Message);
             return false;
         }
-        OpenProject(dir);
+        await OpenProjectAsync(dir);
         if (_history.Read(dir).HeadVersion is { } v) _vm.StatusText = Loc.F("main.history.switched_to", DescribeVersion(v));
         return true;
     }
@@ -178,7 +179,7 @@ public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
             _vm.StatusText = Loc.F("main.history.couldnt_open_the_version", ex.Message);
             return false;
         }
-        OpenProject(dst);
+        await OpenProjectAsync(dst);
         _vm.StatusText = Loc.F("main.history.opened_as", DescribeVersion(version), Path.GetFileName(dst));
         return true;
     }
@@ -188,6 +189,7 @@ public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
     // the file panel, so the prompt closes first. A Save that is cancelled or fails stays put.
     private async Task<bool> ConfirmLeaveChangesAsync(string title, string message)
     {
+        await StopAssistantEditsAsync();
         if (!HasUnsavedChanges()) return true;
         bool named = _projectPath is not null;
         var choice = await new SaveChangesWindow(title, message, ProjectDisplayName(), UnsavedAgeText(),

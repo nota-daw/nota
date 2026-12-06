@@ -23,7 +23,7 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
     // TempoAutomated says the tempo follows that lane (Bpm is then the tempo under the playhead).
     public sealed record Overview(double Bpm, bool Playing, double PositionBeats, TrackInfo[] Tracks, int MasterTrackId, bool TempoAutomated);
 
-    [McpServerTool(Name = "get_overview"), Description(
+    [McpServerTool(Name = "get_overview"), ToolSafety(Safety.Read), Description(
         "Full snapshot of the open project: tempo, transport, and every track with its type, mixer state, "
         + "instrument kind (and whether its on/off switch is off), clips (index/start/length/midi), MIDI effects and audio devices, "
         + "plus masterTrackId (for the master's automation, e.g. its Tempo lane) and whether the tempo is automated. Call this first to see state.")]
@@ -51,10 +51,10 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
         return new Overview(E.Bpm, E.IsPlaying, E.PositionBeats, tracks.ToArray(), E.MasterTrackId, E.IsTempoAutomated);
     });
 
-    [McpServerTool(Name = "undo"), Description("Undo the last edit. Returns whether anything was undone.")]
+    [McpServerTool(Name = "undo"), ToolSafety(Safety.Change), Description("Undo the last edit. Returns whether anything was undone.")]
     public Task<bool> Undo() => Mutate(() => E.Undo());
 
-    [McpServerTool(Name = "redo"), Description("Redo the last undone edit. Returns whether anything was redone.")]
+    [McpServerTool(Name = "redo"), ToolSafety(Safety.Change), Description("Redo the last undone edit. Returns whether anything was redone.")]
     public Task<bool> Redo() => Mutate(() => E.Redo());
 
     public sealed record Section(double StartBeat, double LengthBeats, string Name, bool Automatic = false);
@@ -65,13 +65,13 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
         return all.Select((s, i) => new Section(s.StartBeat, s.LengthBeats, SectionNames.Display(s.Name, i), SectionNames.IsAutomatic(s.Name))).ToArray();
     }
 
-    [McpServerTool(Name = "list_sections"), Description(
+    [McpServerTool(Name = "list_sections"), ToolSafety(Safety.Read), Description(
         "List the arrangement's song sections (the named spans on the Sections lane — Intro, Verse, Drop …) in start order: "
         + "start and length in beats, the name as shown, and whether it is automatic (\"Section N\" for its position, "
         + "renumbered as sections are added, moved or removed) rather than a custom name.")]
     public Task<Section[]> ListSections() => Read(Listed);
 
-    [McpServerTool(Name = "set_sections"), Description(
+    [McpServerTool(Name = "set_sections"), ToolSafety(Safety.Change), Description(
         "Replace the arrangement's song sections with this list (pass [] to remove them all). Each needs startBeat >= 0 and "
         + "lengthBeats > 0; they are sorted by start, and a span with no length is dropped. A section with automatic = true "
         +         "or an empty or whitespace-only name gets the automatic name \"Section N\" for its position. Any other name is stored "
@@ -95,7 +95,7 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
         return $"Section {index} can't {what} there.";
     }
 
-    [McpServerTool(Name = "move_section"), Description(
+    [McpServerTool(Name = "move_section"), ToolSafety(Safety.Change), Description(
         "Rearrange the song: move section `index` (list_sections order) together with everything in its span — audio and MIDI "
         + "clips (cut at its edges), automation on every track and the master, take lanes — to boundary `toBoundary` "
         + "(0..count: before section k, or after the last section when it equals the count). The sections it passes shift by "
@@ -109,7 +109,7 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
         return Listed();
     });
 
-    [McpServerTool(Name = "duplicate_section_with_content"), Description(
+    [McpServerTool(Name = "duplicate_section_with_content"), ToolSafety(Safety.Change), Description(
         "Insert a copy of section `index` (list_sections order) and everything in its span — clips, automation — right after it, "
         + "with the same name (an automatic name stays automatic); the rest of the song moves later by its length. "
         + "One undo step. Returns the sections.")]
@@ -119,7 +119,7 @@ public sealed class ProjectTools(IAudioEngine engine, IEngineDispatch dispatch, 
         return Listed();
     });
 
-    [McpServerTool(Name = "delete_section_with_content"), Description(
+    [McpServerTool(Name = "delete_section_with_content"), ToolSafety(Safety.Destroy), Description(
         "Remove section `index` (list_sections order) and everything in its span — clips (cut at its edges), automation — and "
         + "move the rest of the song earlier by its length to close the gap. One undo step. Returns the remaining sections.")]
     public Task<Section[]> DeleteSectionWithContent(int index) => Mutate(() =>

@@ -29,6 +29,8 @@ const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingF
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
 
+if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
+
 if (args.Contains("--arrangement-track-zoom"))
 {
     using var arrangementEngine = new NotaEngine();
@@ -105,6 +107,132 @@ if (args.Contains("--arrangement-track-zoom"))
     host.MouseWheel(blank, new Vector(0, 1), modifiers);
     SettleZoom();
     Check(Near(Height(0), 37.5) && Near(Height(15), 37.5), "wheel below the tracks scales all tracks");
+    host.Close();
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--arrangement-midi-stretch"))
+{
+    using var stretchEngine = new NotaEngine();
+    int track = stretchEngine.AddInstrumentTrack();
+    int clip = stretchEngine.AddMidiClip(track, 2, 4);
+    var original = new NotaNote(64, 1, 2, 0.75f);
+    stretchEngine.SetClipNotes(track, clip, [original]);
+
+    var grid = new GridSetting { Adaptive = false, FixedIndex = 3 };
+    EditorGrids.Shared.Set(EditorKind.Arrangement, grid);
+    var arrangement = new ArrangementView { Engine = stretchEngine };
+    string status = "";
+    arrangement.StatusMessage += message => status = message;
+    var host = new Window { Width = 1300, Height = 650, Content = arrangement };
+    host.Show();
+    Pump();
+    var lanes = Prop<Control>(arrangement, "_lanes");
+    double y = (double)Invoke(arrangement, "RowTop", 1)! / 2;
+    Point At(double beat) => lanes.TranslatePoint(new Point((double)Invoke(arrangement, "BeatToX", beat)!, y), host)!.Value;
+    const Avalonia.Input.RawInputModifiers Alt = Avalonia.Input.RawInputModifiers.Alt;
+    void MoveEdge(double from, double to, Avalonia.Input.RawInputModifiers modifiers)
+    {
+        host.MouseDown(At(from), Avalonia.Input.MouseButton.Left, modifiers);
+        host.MouseMove(At(to), modifiers | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        Pump();
+    }
+    void Release(double at, Avalonia.Input.RawInputModifiers modifiers)
+    {
+        host.MouseUp(At(at), Avalonia.Input.MouseButton.Left, modifiers);
+        Pump();
+    }
+    bool Geometry(double start, double length) => stretchEngine.TryGetClipInfo(track, clip, out var info)
+        && Math.Abs(info.StartBeat - start) < 1e-6 && Math.Abs(info.LengthBeats - length) < 1e-6;
+    bool Timing(double scale)
+    {
+        var expected = original;
+        expected.StartBeat *= scale;
+        expected.LengthBeats *= scale;
+        return NotaNote.Same(stretchEngine.GetClipNotes(track, clip).Single(), expected);
+    }
+
+    MoveEdge(5.99, 10.19, Alt);
+    var preview = Prop<object>(lanes, "_dragClip");
+    Check(preview is not null && Prop<double>(preview, "StartBeat") == 2 && Prop<double>(preview, "LengthBeats") == 8
+        && Geometry(2, 4) && Timing(1), "right-edge preview snaps to beat 10 without editing MIDI");
+    Release(10.19, Alt);
+    Check(Geometry(2, 8) && Timing(2), "right-edge stretch anchors the start and doubles note timing");
+    Check(stretchEngine.Undo() && Geometry(2, 4) && Timing(1), "one undo restores the original clip and note timing");
+    Check(stretchEngine.Redo() && Geometry(2, 8) && Timing(2), "one redo restores the stretch");
+    arrangement.Refresh();
+    Pump();
+
+    MoveEdge(2.01, 6.19, Alt);
+    Release(6.19, Alt);
+    Check(Geometry(6, 4) && Timing(1), "left-edge compression anchors the end and scales the MIDI");
+    MoveEdge(9.99, 12.19, Alt);
+    Check((bool)Invoke(lanes, "CancelGesture")!, "an in-progress stretch can be cancelled");
+    Release(12.19, Alt);
+    Check(Geometry(6, 4) && Timing(1), "cancelling the stretch preserves the clip");
+
+    EditorGrids.Shared.Set(EditorKind.Arrangement, grid with { SnapOn = false });
+    MoveEdge(9.99, 10.74, Alt);
+    Release(10.74, Alt);
+    Check(Geometry(6, 4.75), "stretch respects snap off");
+    Check(stretchEngine.Undo() && Geometry(6, 4), "undo restores the snapped geometry");
+    EditorGrids.Shared.Set(EditorKind.Arrangement, grid);
+    arrangement.Refresh();
+    Pump();
+
+    MoveEdge(6.01, 7.19, Avalonia.Input.RawInputModifiers.None);
+    Release(7.19, Avalonia.Input.RawInputModifiers.None);
+    var trimmed = stretchEngine.GetClipNotes(track, clip).Single();
+    Check(Geometry(7, 3) && trimmed.StartBeat == 0 && trimmed.LengthBeats == 2,
+        "ordinary left trim holds the note in its original timeline position");
+
+    Check(stretchEngine.LinkClipBlockAt([(track, clip, track, 20)]), "linked clip fixture");
+    arrangement.Refresh();
+    Pump();
+    ulong source = stretchEngine.GetClipSourceId(track, clip);
+    MoveEdge(9.99, 12.19, Alt);
+    Release(12.19, Alt);
+    Check(source != 0 && stretchEngine.GetClipSourceId(track, clip) == source && stretchEngine.GetClipSourceId(track, 1) == source
+        && Geometry(7, 3) && status.Contains("unique", StringComparison.Ordinal)
+        && !stretchEngine.StretchMidiClip(track, clip, 7, 5), "linked clips reject stretch without losing their shared source");
+
+    int loop = stretchEngine.AddMidiClip(track, 2, 2);
+    stretchEngine.SetArrangementClipLoop(track, loop, 0, 2, 0.5, 2, checkpoint: true);
+    arrangement.Refresh();
+    Pump();
+    MoveEdge(3.99, 5.19, Alt);
+    Release(5.19, Alt);
+    Check(stretchEngine.GetArrangementClipLoop(track, loop) == (0, 2, 0.5)
+        && status.Contains("loops", StringComparison.Ordinal) && !stretchEngine.StretchMidiClip(track, loop, 2, 3),
+        "looped clips reject stretch without changing loop phase");
+
+    int scrollingClip = stretchEngine.AddMidiClip(track, 26, 2);
+    arrangement.Refresh();
+    Pump();
+    void StretchBeyondViewport(bool left)
+    {
+        stretchEngine.TryGetClipInfo(track, scrollingClip, out var before);
+        double grabbedEdge = left ? before.StartBeat + 0.01 : before.StartBeat + before.LengthBeats - 0.01;
+        double x = left ? 5 : lanes.Bounds.Width - 5;
+        double beforeScroll = Prop<double>(arrangement, "_scrollBeats");
+        double beforeBeat = (double)Invoke(arrangement, "XToBeat", x)!;
+        var viewportEdge = lanes.TranslatePoint(new Point(x, y), host)!.Value;
+        host.MouseDown(At(grabbedEdge), Avalonia.Input.MouseButton.Left, Alt);
+        host.MouseMove(viewportEdge, Alt | Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        Invoke(lanes, "AutoScrollTick"); // exercise the timer with the pointer held still
+        double scrollDelta = Prop<double>(arrangement, "_scrollBeats") - beforeScroll;
+        host.MouseUp(viewportEdge, Avalonia.Input.MouseButton.Left, Alt);
+        Pump();
+        stretchEngine.TryGetClipInfo(track, scrollingClip, out var after);
+        Check(left
+                ? scrollDelta < 0 && after.StartBeat < beforeBeat && after.StartBeat + after.LengthBeats == before.StartBeat + before.LengthBeats
+                : scrollDelta > 0 && after.StartBeat + after.LengthBeats > beforeBeat && after.StartBeat == before.StartBeat,
+            $"stretching the {(left ? "left" : "right")} edge autoscrolls into off-screen time");
+    }
+    StretchBeyondViewport(left: false);
+    Invoke(arrangement, "ScrollByBeats", 20.0 - Prop<double>(arrangement, "_scrollBeats"));
+    Pump();
+    StretchBeyondViewport(left: true);
     host.Close();
     return failures == 0 ? 0 : 1;
 }
@@ -698,6 +826,126 @@ if (args.Contains("--controller-redraw"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--piano-roll-follow"))
+{
+    using var followEngine = new NotaEngine();
+    int track = followEngine.AddInstrumentTrack();
+    int clip = followEngine.AddMidiClip(track, 12, 4);
+    var note = new NotaNote(60, 1, 1, 0.75f);
+    followEngine.SetClipNotes(track, clip, [note]);
+    var arrangement = new ArrangementView { Engine = followEngine };
+    var roll = new PianoRollView { FollowTimeline = arrangement };
+    var clips = ClipSet.Single(track, clip, 12, 4);
+    roll.SetClipIdentity(track, clip);
+    void Reload(bool recordingRefresh = false, bool preserveView = false)
+    {
+        followEngine.TryGetClipInfo(track, clip, out var info);
+        clips.UpdateGeometry(track, clip, info.StartBeat, info.LengthBeats);
+        roll.SetClips(clips, [new(track, clip, followEngine.GetClipNotes(track, clip))],
+            _ => Avalonia.Media.Brushes.Blue, recordingRefresh: recordingRefresh, preserveView: preserveView);
+    }
+    Reload();
+    var editor = new ClipEditorView(roll, "MIDI take", 12, followEngine, track, clip, 4);
+    var dock = new ContentControl { Content = editor };
+    var docked = new Window { Width = 1000, Height = 660, Content = dock };
+    docked.Show();
+    Pump();
+
+    var grid = Prop<Control>(roll, "_gridControl");
+    var bar = Prop<ScrollBar>(roll, "_hScroll");
+    var pitch = Prop<ScrollViewer>(roll, "_bodyScroll");
+    roll.EnsurePpb(grid.Bounds.Width);
+    Pump();
+    bool Centered(double projectBeat) =>
+        Math.Abs(roll.BeatToX(projectBeat - roll.Origin) - grid.Bounds.Width / 2) < 0.001
+        && roll.DisplayPlayheadBeat == projectBeat - roll.Origin;
+
+    followEngine.Play();
+    followEngine.RenderDeviceBlock(new float[256], 128);
+    double transportPosition = followEngine.PositionBeats;
+    roll.SetArrangementPlayhead(25, playing: true, recording: false);
+    Check(roll.ScrollBeats == 0 && roll.DisplayPlayheadBeat is null, "Follow off leaves the clip view alone");
+    roll.ZoomAt(1.3, 2);
+    pitch.Offset = new Vector(0, Math.Clamp(pitch.Offset.Y + 54, 0, Math.Max(0, pitch.Extent.Height - pitch.Viewport.Height)));
+    Pump();
+    double zoom = roll.PixelsPerBeat;
+    var pitchOffset = pitch.Offset;
+    arrangement.FollowPlayhead = true;
+    arrangement.SetPlayheadFrame(25, 25, true);
+    roll.SetArrangementPlayhead(25, playing: true, recording: false);
+    Check(Centered(25), "docked Piano Roll follows the Arrangement beat past the open clip");
+
+    roll.SetArrangementPlayhead(112, playing: true, recording: true);
+    Check(Centered(112) && bar.Maximum >= roll.ScrollBeats && bar.Value == roll.ScrollBeats,
+        "recording through silence extends the ruler and scrollbar past the last clip");
+    Reload(recordingRefresh: true);
+    Pump();
+    Check(Centered(112) && bar.Value == roll.ScrollBeats && roll.PixelsPerBeat == zoom && pitch.Offset == pitchOffset,
+        "live recording reload retains the followed beat, zoom, and pitch");
+    double visibleArrangementBeat = roll.Origin + roll.ScrollBeats;
+    followEngine.TrimClip(track, clip, 11, 5); // the editor may receive an in-place change to the clip start
+    Reload(recordingRefresh: true);
+    Check(roll.Origin == 11 && roll.Origin + roll.ScrollBeats == visibleArrangementBeat,
+        "a recording reload with a new clip origin retains the same Arrangement beat in view");
+    Check(followEngine.Undo(), "restore the original clip geometry for the remaining follow checks");
+    Reload(recordingRefresh: true);
+
+    var pointer = grid.TranslatePoint(new Point(grid.Bounds.Width / 2, pitch.Offset.Y + 70), docked)!.Value;
+    docked.MouseDown(pointer, Avalonia.Input.MouseButton.Left);
+    double beforeDrag = roll.ScrollBeats;
+    roll.SetArrangementPlayhead(115, playing: true, recording: true);
+    Check(roll.ScrollBeats == beforeDrag, "following waits while the note grid has a pointer gesture");
+    var dragEnd = pointer + new Vector(22, 0);
+    docked.MouseMove(dragEnd, Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    docked.MouseUp(dragEnd, Avalonia.Input.MouseButton.Left);
+    roll.SetArrangementPlayhead(116, playing: true, recording: true);
+    Check(Centered(116), "following resumes after the gesture ends");
+
+    double beforeWheel = roll.ScrollBeats;
+    docked.MouseWheel(pointer, new Vector(0, 1), Avalonia.Input.RawInputModifiers.Shift);
+    double manualScroll = roll.ScrollBeats;
+    roll.SetArrangementPlayhead(120, playing: true, recording: true);
+    Check(arrangement.FollowSuspended && manualScroll != beforeWheel && roll.ScrollBeats == manualScroll,
+        "manual Piano Roll scrolling pauses the shared Follow state");
+    arrangement.RevealPlayhead();
+    roll.SetArrangementPlayhead(120, playing: true, recording: true, reveal: true);
+    Check(!arrangement.FollowSuspended && Centered(120), "Show Playhead resumes the shared view");
+
+    dock.Content = null;
+    var detachedType = typeof(PianoRollView).Assembly.GetType("Nota.App.DetailWindow")!;
+    var detached = (Window)Activator.CreateInstance(detachedType, new MainWindow(), new SettingsService())!;
+    Prop<ContentControl>(detached, "ClipHost").Content = editor;
+    detached.Show(docked);
+    Pump();
+    roll.SetArrangementPlayhead(180, playing: true, recording: true);
+    Reload(recordingRefresh: true);
+    Pump();
+    Check(Centered(180), "detached Piano Roll follows beyond the last clip across recording reloads");
+    double recordedView = roll.ScrollBeats;
+    var detachedPitch = pitch.Offset;
+    Reload(preserveView: true); // Record off materializes the take through TracksChanged.
+    roll.SetArrangementPlayhead(180, playing: false, recording: false);
+    Reload(recordingRefresh: true); // the last live preview clears on the next transport tick
+    Pump();
+    Check(roll.ScrollBeats == recordedView && bar.Value == recordedView
+          && roll.PixelsPerBeat == zoom && pitch.Offset == detachedPitch,
+        "stopping and refreshing the final take preserve the followed beat, zoom, and pitch");
+    Check(followEngine.TryGetClipInfo(track, clip, out var geometry)
+        && geometry.StartBeat == 12 && geometry.LengthBeats == 4
+        && NotaNote.Same(followEngine.GetClipNotes(track, clip).Single(), note)
+        && followEngine.PositionBeats == transportPosition,
+        "following leaves the transport, clip geometry, and notes intact");
+
+    var sessionRoll = new PianoRollView { IsSessionSlot = true };
+    sessionRoll.SetNotes([note], 4);
+    sessionRoll.SetPlayhead(2, true);
+    Check(sessionRoll.DisplayPlayheadBeat == 2 && sessionRoll.ScrollBeats == 0,
+        "Session Piano Roll still shows its clip-local cursor without following Arrangement");
+    detached.Close();
+    docked.Close();
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-navigation"))
 {
     var original = new NotaNote(60, 1, 1, 0.5f);
@@ -791,6 +1039,267 @@ if (args.Contains("--piano-roll-navigation"))
     Check(savedScroll < 0 && Near(reopened.ScrollBeats, savedScroll) && Near(reopened.PixelsPerBeat, savedZoom),
         "reopening the clip restores the zoom and scroll into pre-clip padding");
     reopenedHost.Close();
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--arrangement-track-rename"))
+{
+    using var renameEngine = new NotaEngine();
+    int track = renameEngine.AddInstrumentTrack();
+    renameEngine.SetTrackName(track, "Rename me");
+    int firstClip = renameEngine.AddMidiClip(track, 0, 4);
+    int secondClip = renameEngine.AddMidiClip(track, 4, 4);
+    renameEngine.SetClipName(track, firstClip, "First clip");
+    renameEngine.SetClipName(track, secondClip, "Second clip");
+    int otherTrack = renameEngine.AddInstrumentTrack();
+    int otherClip = renameEngine.AddMidiClip(otherTrack, 0, 4);
+    renameEngine.SetClipName(otherTrack, otherClip, "Other track clip");
+    var timeline = new ArrangementView { Engine = renameEngine };
+    int deviceRequests = 0;
+    timeline.TrackDevicesRequested += _ => deviceRequests++;
+    var host = new Window { Width = 1000, Height = 600, Content = timeline };
+    host.Show();
+    timeline.Refresh();
+    Pump();
+    TextBox? OpenRename(string labelText)
+    {
+        var label = timeline.GetVisualDescendants().OfType<TextBlock>().First(text => text.Text == labelText);
+        var pointer = label.TranslatePoint(new Point(5, label.Bounds.Height / 2), host)!.Value;
+        for (int click = 0; click < 2; click++)
+        {
+            host.MouseDown(pointer, Avalonia.Input.MouseButton.Left);
+            host.MouseUp(pointer, Avalonia.Input.MouseButton.Left);
+        }
+        Pump();
+        return host.FocusManager?.GetFocusedElement() as TextBox;
+    }
+    var rename = OpenRename("Rename me");
+    Check(deviceRequests == 0 && rename?.Text == "Rename me" && rename.GetVisualAncestors().Contains(timeline),
+        "double-clicking the Arrangement track name edits it inside the header");
+    if (rename is not null)
+    {
+        var outline = rename.GetVisualDescendants().OfType<Border>()
+            .Single(border => border.Name == "PART_BorderElement");
+        Check(outline.BorderThickness == default && rename.SelectionStart == rename.SelectionEnd
+            && rename.CaretIndex == "Rename me".Length,
+            "inline rename opens without a focus outline or preselected text");
+        rename.Text = "Renamed track";
+        rename.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        Check(renameEngine.GetTrackName(track) == "Renamed track" && renameEngine.GetClipName(track, firstClip) == "First clip",
+            "Enter saves the track name without renaming clips");
+        Thread.Sleep(550);
+        Pump();
+        var renameAll = OpenRename("Renamed track");
+        if (renameAll is not null)
+        {
+            renameAll.Text = "Track and clips";
+            renameAll.RaiseEvent(new Avalonia.Input.KeyEventArgs
+            {
+                RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter,
+                KeyModifiers = Avalonia.Input.KeyModifiers.Shift,
+            });
+        }
+        Check(renameEngine.GetTrackName(track) == "Track and clips"
+            && renameEngine.GetClipName(track, firstClip) == "Track and clips"
+            && renameEngine.GetClipName(track, secondClip) == "Track and clips"
+            && renameEngine.GetClipName(otherTrack, otherClip) == "Other track clip",
+            "Shift+Enter renames every clip on that track only");
+        Check(renameEngine.Undo() && renameEngine.GetTrackName(track) == "Renamed track"
+            && renameEngine.GetClipName(track, firstClip) == "First clip"
+            && renameEngine.GetClipName(track, secondClip) == "Second clip",
+            "one undo restores the track name and both clip names");
+    }
+    host.Close();
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--piano-roll-ghost-notes"))
+{
+    using var ghostEngine = new NotaEngine();
+    int lead = ghostEngine.AddInstrumentTrack();
+    int strings = ghostEngine.AddInstrumentTrack();
+    int leadClip = ghostEngine.AddMidiClip(lead, 4, 8);
+    int stringClip = ghostEngine.AddMidiClip(strings, 6, 8);
+    ghostEngine.SetTrackName(lead, "Piano");
+    ghostEngine.SetTrackName(strings, "Strings");
+    ghostEngine.SetClipName(strings, stringClip, "Countermelody");
+    var leadNote = new NotaNote(60, 1, 1, 0.7f);
+    ghostEngine.SetClipNotes(lead, leadClip, [leadNote]);
+    ghostEngine.SetClipNotes(strings, stringClip, [new NotaNote(64, 1, 1, 0.7f)]);
+    var timeline = new ArrangementView { Engine = ghostEngine };
+    timeline.Refresh();
+    timeline.SelectAllClips();
+    var roll = new PianoRollView { ClipNameOf = timeline.ClipDisplayName };
+    roll.SetClips(ClipSet.Single(lead, leadClip, 4, 8),
+        [new ClipNotes(lead, leadClip, [leadNote])], _ => Avalonia.Media.Brushes.Blue);
+    var editor = new ClipEditorView(roll, "Lead", 4, ghostEngine, lead, leadClip, 8);
+    editor.ConfigureReferences(timeline);
+    var host = new Window { Width = 1000, Height = 600, Content = editor };
+    host.Show();
+    Pump();
+    var clipHeader = Prop<TextBlock>(editor, "_nameText");
+    Check(clipHeader.Text == "Piano" && timeline.ClipDisplayName(strings, stringClip) == "Countermelody",
+        "clip labels use Arrangement's track fallback and explicit clip names");
+    ghostEngine.SetClipName(lead, leadClip, "Verse piano");
+    timeline.Refresh();
+    Check(clipHeader.Text == "Verse piano", "renaming in Arrangement updates the open piano-roll header");
+    var references = () => Prop<IReadOnlyList<(ArrangementView.TrackVM Track, ArrangementView.ClipVM Clip)>>(roll, "_referenceClips");
+    Check(references().Count == 1 && references()[0].Track.Id == strings && roll.SourceNotes.Count == 1,
+        "Arrangement-selected notes appear as references separate from editable notes");
+    ghostEngine.SetClipNotes(strings, stringClip, [new NotaNote(67, 1, 1, 0.7f)]);
+    timeline.Refresh();
+    Check(references()[0].Clip.Notes![0].Pitch == 67, "ghost notes use Arrangement's refreshed MIDI content");
+    editor.SetDetachedDevicesState(true);
+    Check(references().Count == 1, "ghost references also work in the detached editor");
+    Check(ghostEngine.LinkClipBlockAt([(strings, stringClip, lead, 18)]),
+        "creates a linked MIDI reference at another arrangement position");
+    ghostEngine.SetClipNotes(strings, stringClip, [new NotaNote(69, 1, 1, 0.7f)]);
+    timeline.Refresh();
+    timeline.SelectAllClips();
+    Pump();
+    Check(references().Any(item => item.Track.Id == lead && item.Clip.StartBeat == 18
+        && item.Clip.Notes![0].Pitch == 69), "linked references refresh at their own arrangement positions");
+    timeline.Select(lead, leadClip);
+    Pump();
+    Check(references().Count == 0, "deselecting clips removes their ghost notes");
+    host.Close();
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--piano-roll-ghost-opacity"))
+{
+    var activeColor = Avalonia.Media.Color.Parse("#EC604D");
+    var referenceColor = Avalonia.Media.Color.Parse("#3992EC");
+    var activeNotes = new[] { new NotaNote(60, 0.5, 0.5, 1), new NotaNote(60, 2.5, 0.5, 1) };
+    var referenceNotes = new[] { new NotaNote(60, 1.5, 0.5, 1), new NotaNote(60, 2.5, 0.5, 1) };
+    foreach (string theme in new[] { "studio-dark", "studio-light" })
+    {
+        NotaThemeService.Set(new AppearanceChoice(false, theme, theme, theme));
+        var roll = new PianoRollView();
+        var set = new ClipSet([new OpenClip(1, 0, 0, 4), new OpenClip(2, 0, 0, 4)], 1, 0);
+        roll.SetClips(set, [new(1, 0, activeNotes), new(2, 0, referenceNotes)],
+            track => new Avalonia.Media.SolidColorBrush(track == 1 ? activeColor : referenceColor));
+        roll.SetReference(1, true);
+        var host = new Window { Width = 900, Height = 540, Content = roll };
+        host.Show();
+        Pump();
+        var grid = Prop<Control>(roll, "_gridControl");
+        var lane = Prop<Control>(roll, "_vel");
+        double y = (double)Invoke(grid, "PitchToY", 60)! + 5;
+        Point GridPoint(double beat) => grid.TranslatePoint(new Point(roll.BeatToX(beat), y), host)!.Value;
+        Point VelocityPoint(double beat) => lane.TranslatePoint(new Point(roll.BeatToX(beat) + 3.5, lane.Bounds.Height / 2), host)!.Value;
+        SkiaSharp.SKBitmap Capture()
+        {
+            using var frame = host.CaptureRenderedFrame()!;
+            using var stream = new MemoryStream();
+            frame.Save(stream);
+            return SkiaSharp.SKBitmap.Decode(stream.ToArray());
+        }
+        SkiaSharp.SKColor Pixel(SkiaSharp.SKBitmap frame, Point p) => frame.GetPixel((int)p.X, (int)p.Y);
+        static bool Matches(SkiaSharp.SKColor pixel, Avalonia.Media.Color color, SkiaSharp.SKColor bg, double opacity)
+        {
+            bool Channel(byte actual, byte foreground, byte background)
+                => Math.Abs(actual - (foreground * opacity + background * (1 - opacity))) <= 4;
+            return Channel(pixel.Red, color.R, bg.Red) && Channel(pixel.Green, color.G, bg.Green)
+                && Channel(pixel.Blue, color.B, bg.Blue);
+        }
+
+        using (var frame = Capture())
+        {
+            var gridBg = Pixel(frame, GridPoint(3.65));
+            var laneBg = Pixel(frame, VelocityPoint(3.5));
+            Check(Matches(Pixel(frame, GridPoint(1.65)), referenceColor, gridBg, 0.25)
+                && Matches(Pixel(frame, VelocityPoint(1.5)), referenceColor, laneBg, 0.25),
+                $"{theme}: ghost notes and velocity stems blend at 25% in their track color");
+            Check(Matches(Pixel(frame, GridPoint(2.65)), activeColor, gridBg, 1)
+                && Matches(Pixel(frame, VelocityPoint(2.5)), activeColor, laneBg, 1),
+                $"{theme}: active notes and velocity stems are opaque over ghosts");
+        }
+        var ghostHit = new object?[] { new Point(roll.BeatToX(1.65), y), 0 };
+        var activeHit = new object?[] { new Point(roll.BeatToX(2.65), y), 0 };
+        Check((int)Invoke(grid, "HitTest", ghostHit)! == -1
+            && (int)Invoke(lane, "Nearest", new Point(roll.BeatToX(1.5) + 4, lane.Bounds.Height / 2))! == -1
+            && (int)Invoke(grid, "HitTest", activeHit)! >= 0,
+            $"{theme}: ghost notes and stems do not intercept editing");
+        var strip = Prop<Control>(roll, "_strip");
+        var eyes = Prop<Canvas>(strip, "Gutter").Children.OfType<ToggleButton>().ToArray();
+        var referenceEye = eyes[1];
+        var eyePresenter = referenceEye.GetVisualDescendants()
+            .OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+            .Single(element => element.Name == "PART_ContentPresenter");
+        Check(referenceEye.IsChecked == true
+            && eyePresenter.Background is Avalonia.Media.ISolidColorBrush eyeBackground && eyeBackground.Color.A == 0
+            && referenceEye.Content is Glyph { Foreground: Avalonia.Media.ISolidColorBrush eyeInk }
+            && eyeInk.Color == NotaPalette.TextSecondary.Color,
+            $"{theme}: a checked eye has a transparent background and neutral ink");
+        void ClickEye(ToggleButton eye)
+        {
+            var p = eye.TranslatePoint(new Point(eye.Bounds.Width / 2, eye.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(p, Avalonia.Input.MouseButton.Left);
+            host.MouseUp(p, Avalonia.Input.MouseButton.Left);
+            Pump();
+        }
+        ClickEye(referenceEye);
+        using (var frame = Capture())
+        {
+            Check(referenceEye.IsChecked == false
+                && Matches(Pixel(frame, GridPoint(1.65)), referenceColor, Pixel(frame, GridPoint(3.65)), 0)
+                && Matches(Pixel(frame, VelocityPoint(1.5)), referenceColor, Pixel(frame, VelocityPoint(3.5)), 0)
+                && Matches(Pixel(frame, GridPoint(2.65)), activeColor, Pixel(frame, GridPoint(3.65)), 1),
+                $"{theme}: the track eye hides ghost notes and velocity stems while keeping the active clip visible");
+        }
+        ClickEye(referenceEye);
+        Check(referenceEye.IsChecked == true, $"{theme}: clicking the eye again restores that track's ghosts");
+        roll.SetActiveClip(1);
+        Pump();
+        using (var frame = Capture())
+        {
+            var bg = Pixel(frame, GridPoint(3.65));
+            Check(Matches(Pixel(frame, GridPoint(0.65)), activeColor, bg, 0.25)
+                && Matches(Pixel(frame, GridPoint(1.65)), referenceColor, bg, 1)
+                && Matches(Pixel(frame, GridPoint(2.65)), referenceColor, bg, 1),
+                $"{theme}: switching active clips swaps opacity and stacking immediately");
+        }
+        roll.SetGhostTrackVisible(2, false);
+        var selection = Prop<HashSet<int>>(roll, "_selection");
+        int hiddenIndex = roll.SourceNotes.ToList().FindIndex(note => note.StartBeat == 1.5);
+        selection.Add(hiddenIndex);
+        roll.SetActiveClip(0);
+        roll.DeleteSelection();
+        var expression = Prop<Control>(roll, "_expr");
+        var expressionTargets = (List<int>)Invoke(expression, "TargetsAt", 1.65, false)!;
+        Check(roll.SourceNotes.Count == 4 && selection.Count == 0 && expressionTargets.Count == 0,
+            $"{theme}: switching off a hidden track clears its selection and excludes it from expression edits");
+
+        var outsideTrack = new ArrangementView.TrackVM { Id = 3, ColorIndex = 1 };
+        var outsideClip = new ArrangementView.ClipVM
+        {
+            IsMidi = true, StartBeat = 4, LengthBeats = 4, Notes = [new NotaNote(60, 0.5, 0.5, 1)],
+        };
+        roll.SetClips(ClipSet.Single(1, 0, 0, 4),
+            [new(1, 0, [new NotaNote(60, 3.75, 0.6, 1), new NotaNote(60, 5.5, 0.5, 1)])],
+            _ => new Avalonia.Media.SolidColorBrush(activeColor));
+        roll.ReferenceTimelineEnd = 8;
+        roll.SetReferenceClips([(outsideTrack, outsideClip)]);
+        roll.SetScrollBeats(3);
+        Pump();
+        using (var frame = Capture())
+        {
+            var color = ArrangementView.TrackBrush(outsideTrack.ColorIndex).Color;
+            var noteBg = Pixel(frame, GridPoint(6.65));
+            var velocityBg = Pixel(frame, VelocityPoint(6.5));
+            Check(Matches(Pixel(frame, GridPoint(4.65)), color, noteBg, 0.25)
+                && Matches(Pixel(frame, VelocityPoint(4.5)), color, velocityBg, 0.25),
+                $"{theme}: notes and velocity stems outside the open clips retain 25% opacity over the shading");
+            const double trimmedStrength = 55.0 / 255;
+            Check(Matches(Pixel(frame, GridPoint(3.85)), activeColor, noteBg, 1)
+                && Matches(Pixel(frame, GridPoint(4.1)), activeColor, noteBg, trimmedStrength)
+                && Matches(Pixel(frame, GridPoint(5.65)), activeColor, noteBg, trimmedStrength)
+                && Matches(Pixel(frame, VelocityPoint(5.5)), activeColor, velocityBg, trimmedStrength),
+                $"{theme}: trimmed tails and retained notes outside the clip are dimmed with their velocity stems");
+        }
+        host.Close();
+    }
     return failures == 0 ? 0 : 1;
 }
 

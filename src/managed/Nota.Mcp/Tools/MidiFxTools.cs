@@ -22,10 +22,10 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public sealed record MidiFx(int Index, int Kind, string Name, bool Bypassed);
     public sealed record Param(int Index, string Name, float Min, float Max, float Value);
 
-    [McpServerTool(Name = "list_midi_fx_kinds"), Description("List the built-in MIDI-effect kinds (kind id + name).")]
+    [McpServerTool(Name = "list_midi_fx_kinds"), ToolSafety(Safety.Read), Description("List the built-in MIDI-effect kinds (kind id + name).")]
     public MidiFxKind[] ListMidiFxKinds() => Array.ConvertAll(Kinds, k => new MidiFxKind(k.Kind, k.Name));
 
-    [McpServerTool(Name = "list_midi_fx"), Description("List a track's MIDI effects (index, kind, name, bypass).")]
+    [McpServerTool(Name = "list_midi_fx"), ToolSafety(Safety.Read), Description("List a track's MIDI effects (index, kind, name, bypass).")]
     public Task<MidiFx[]> ListMidiFx(int trackId) => Read(() =>
     {
         int c = E.TrackMidiEffectCount(trackId);
@@ -34,16 +34,16 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return arr;
     });
 
-    [McpServerTool(Name = "add_midi_fx"), Description("Add a built-in MIDI effect (see list_midi_fx_kinds) before the instrument; kind 6 is the MIDI Effect Rack (see get_midi_rack). Returns the index (or -1).")]
+    [McpServerTool(Name = "add_midi_fx"), ToolSafety(Safety.Change), Description("Add a built-in MIDI effect (see list_midi_fx_kinds) before the instrument; kind 6 is the MIDI Effect Rack (see get_midi_rack). Returns the index (or -1).")]
     public Task<int> AddMidiFx(int trackId, int kind) => Mutate(() => E.AddMidiEffect(trackId, kind));
 
-    [McpServerTool(Name = "remove_midi_fx"), Description("Remove a MIDI effect from a track by index.")]
+    [McpServerTool(Name = "remove_midi_fx"), ToolSafety(Safety.Destroy), Description("Remove a MIDI effect from a track by index.")]
     public Task RemoveMidiFx(int trackId, int index) => Mutate(() => E.RemoveMidiEffect(trackId, index));
 
-    [McpServerTool(Name = "set_midi_fx_bypass"), Description("Bypass or enable a MIDI effect.")]
+    [McpServerTool(Name = "set_midi_fx_bypass"), ToolSafety(Safety.Change), Description("Bypass or enable a MIDI effect.")]
     public Task SetMidiFxBypass(int trackId, int index, bool bypassed) => Mutate(() => E.SetMidiEffectBypassed(trackId, index, bypassed));
 
-    [McpServerTool(Name = "get_midi_fx_params"), Description("List a MIDI effect's parameters (index, name, min, max, value).")]
+    [McpServerTool(Name = "get_midi_fx_params"), ToolSafety(Safety.Read), Description("List a MIDI effect's parameters (index, name, min, max, value).")]
     public Task<Param[]> GetMidiFxParams(int trackId, int index) => Read(() =>
     {
         int pc = E.MidiEffectParamCount(trackId, index);
@@ -53,7 +53,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return ps;
     });
 
-    [McpServerTool(Name = "set_midi_fx_param"), Description("Set a MIDI effect parameter by index (value in the param's min..max range).")]
+    [McpServerTool(Name = "set_midi_fx_param"), ToolSafety(Safety.Change), Description("Set a MIDI effect parameter by index (value in the param's min..max range).")]
     public Task SetMidiFxParam(int trackId, int index, int paramIndex, float value) => Mutate(() => MidiParam(trackId, index, paramIndex, value));
 
     // ---- Nota Arp (kind 0) — named access to its globals and 16-step Groove lanes ----------
@@ -95,7 +95,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return i >= 0 ? i : throw new ArgumentException($"Unknown {what} '{value}'. Use one of: {string.Join(", ", names)}.");
     }
 
-    [McpServerTool(Name = "get_arp"), Description(
+    [McpServerTool(Name = "get_arp"), ToolSafety(Safety.Read), Description(
         "Read a Nota Arp (MIDI effect kind 0) in musical units: order, sync/rate or free ms, gate/swing/vel-amt %, octaves, "
         + "retrig, hold, transpose, steps, loop mode, card view, the 16-step Groove lanes (velocity 1..127, length %, chance %, "
         + "ratchet ×, transpose st, on) and live state (current step 0-based or -1, the chord it plays, running).")]
@@ -119,7 +119,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             sn >= 4 ? (int)scope[0] : -1, chord, sn >= 4 && scope[2] > 0);
     });
 
-    [McpServerTool(Name = "set_arp"), Description(
+    [McpServerTool(Name = "set_arp"), ToolSafety(Safety.Change), Description(
         "Set a Nota Arp's globals by name; omit what you don't change. order: up | down | up-down | down-up | converge | diverge | "
         + "random | chord | as-played. rate: 1/1 1/2 1/4 1/8 1/8T 1/16 1/16T 1/32 (turns sync on); freeMs 20..1000 (turns sync off). "
         + "gatePercent 0..200, swingPercent 0..50, velAmtPercent 0..100 (how much the Groove velocity lane shapes velocity), "
@@ -148,7 +148,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         if (view is not null) S(PView, view.Trim().Equals("S", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
     });
 
-    [McpServerTool(Name = "set_arp_lane"), Description(
+    [McpServerTool(Name = "set_arp_lane"), ToolSafety(Safety.Change), Description(
         "Write a Nota Arp Groove lane from step 1 (up to 16 values, extra ignored). lane: velocity (1..127), length (% of the step, "
         + "5..200), chance (%), ratchet (1..8 repeats), transpose (semitones ±24), on (1 = play, 0 = muted), cc (0..127, Map/CC).")]
     public Task SetArpLane(int trackId, int index, string lane, float[] values) => Mutate(() =>
@@ -159,7 +159,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         for (int s = 0; s < values.Length && s < ArpSteps; s++) MidiParam(trackId, index, l.Base + s, l.From(values[s]));
     });
 
-    [McpServerTool(Name = "set_arp_step"), Description(
+    [McpServerTool(Name = "set_arp_step"), ToolSafety(Safety.Change), Description(
         "Edit one Nota Arp step (1..16) across lanes; omit what you don't change. Units as in set_arp_lane; on = false mutes the step.")]
     public Task SetArpStep(int trackId, int index, int step, float? velocity = null, float? length = null, float? chance = null,
         int? ratchet = null, int? transpose = null, bool? on = null) => Mutate(() =>
@@ -171,7 +171,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         L("ratchet", ratchet); L("transpose", transpose); L("on", on is { } b ? (b ? 1 : 0) : null);
     });
 
-    [McpServerTool(Name = "restart_arp"), Description("Restart a Nota Arp's pattern from step 1 (like its Restart button).")]
+    [McpServerTool(Name = "restart_arp"), ToolSafety(Safety.Change), Description("Restart a Nota Arp's pattern from step 1 (like its Restart button).")]
     public Task RestartArp(int trackId, int index) => Mutate(() => { RequireArp(trackId, index); E.MidiEffectCommand(trackId, index, 1); });
 
     // ---- Nota Chord (kind 1) — named access to its six shifts and globals ------------------
@@ -198,7 +198,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a Nota Chord.");
     }
 
-    [McpServerTool(Name = "get_chord"), Description(
+    [McpServerTool(Name = "get_chord"), ToolSafety(Safety.Read), Description(
         "Read a Nota Chord (MIDI effect kind 1): the matching type (maj7 / min7 / sus4 / 5th … or custom), the six shifts "
         + "(slot 1..6, on, semitones −12..+12, velocity offset −64..+63 MIDI units), strum ms, spread %, keep root, fold into "
         + "a scale (key + major/minor), card view, and live state: the last root played (MIDI note, -1 none), keys held now, "
@@ -221,7 +221,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             sn >= 4 ? (int)scope[0] : -1, sn >= 4 ? (int)scope[1] : 0, last, sn >= 4 ? (int)scope[2] : 0);
     });
 
-    [McpServerTool(Name = "set_chord"), Description(
+    [McpServerTool(Name = "set_chord"), ToolSafety(Safety.Change), Description(
         "Set a Nota Chord's globals by name; omit what you don't change. type sets the shifts from a chord type (and clears "
         + "their velocity offsets): maj7 min7 sus4 5th major minor dom7 sus2 dim7 m7b5 aug 6 m6 power octave. shifts: up to six "
         + "semitone offsets (−12..+12) — listed ones are switched on in order, the rest off (overrides type). strumMs 0..100 "
@@ -259,7 +259,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         if (view is not null) S(CView, view.Trim().Equals("S", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
     });
 
-    [McpServerTool(Name = "set_chord_shift"), Description(
+    [McpServerTool(Name = "set_chord_shift"), ToolSafety(Safety.Change), Description(
         "Edit one Nota Chord shift (slot 1..6); omit what you don't change. semitones −12..+12 (setting it switches the slot on "
         + "unless on is given), on, velocity offset −64..+63 (MIDI units added to the played velocity).")]
     public Task SetChordShift(int trackId, int index, int slot, int? semitones = null, bool? on = null, int? velocity = null) => Mutate(() =>
@@ -317,7 +317,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         MidiParam(trackId, index, SScale, SCustom);
     }
 
-    [McpServerTool(Name = "get_scale"), Description(
+    [McpServerTool(Name = "get_scale"), ToolSafety(Safety.Read), Description(
         "Read a Nota Scale (MIDI effect kind 2): root (C..B), scale (major minor harmonic-minor dorian phrygian lydian "
         + "mixolydian penta penta-minor chromatic custom), its degrees (semitones above the root) and note names, fold "
         + "(nearest | down | up: where an out-of-scale note goes), transpose (st, after snapping), the range (MIDI notes; "
@@ -353,7 +353,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             Enumerable.Range(0, 12).Where(pc => (held >> pc & 1) != 0).ToArray());
     });
 
-    [McpServerTool(Name = "set_scale"), Description(
+    [McpServerTool(Name = "set_scale"), ToolSafety(Safety.Change), Description(
         "Set a Nota Scale; omit what you don't change. root C..B (or Db-style flats). scale: major minor harmonic-minor dorian "
         + "phrygian lydian mixolydian penta penta-minor chromatic custom. degrees: semitones above the root (0..11) — sets a "
         + "Custom scale (overrides scale). notes: note names (e.g. [\"D\",\"F\",\"A\"]) — a Custom scale of those pitch classes, "
@@ -398,7 +398,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
         if (view is not null) S(SView, view.Trim().Equals("S", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
     });
 
-    [McpServerTool(Name = "set_scale_note"), Description(
+    [McpServerTool(Name = "set_scale_note"), ToolSafety(Safety.Change), Description(
         "Add a note to or take it out of a Nota Scale (like clicking the note map): note is a name C..B (absolute pitch "
         + "class); on true adds it, false removes it. The scale in effect is copied and turns Custom.")]
     public Task SetScaleNote(int trackId, int index, string note, bool on) => Mutate(() =>
@@ -429,7 +429,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a Nota Length.");
     }
 
-    [McpServerTool(Name = "get_length"), Description(
+    [McpServerTool(Name = "get_length"), ToolSafety(Safety.Read), Description(
         "Read a Nota Length (MIDI effect kind 3) in musical units: mode (sync | ms | gate), the sync division, the fixed ms, "
         + "the gate % (of how long each note was held), the resulting base length in ms at the current tempo (gate mode: of a "
         + "one-beat note), startFrom (note-on | note-off), the bipolar modifiers velToLenPercent / keyToLenPercent (−100..+100: "
@@ -458,7 +458,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             G(LView) >= 0.5f ? "S" : "L", last, sn >= 6 ? (int)sc[5] : 0, sn >= 7 ? (int)sc[6] : 0);
     });
 
-    [McpServerTool(Name = "set_length"), Description(
+    [McpServerTool(Name = "set_length"), ToolSafety(Safety.Change), Description(
         "Set a Nota Length's params by name; omit what you don't change. mode: sync | ms | gate. division: 1/32 1/16 1/8 1/4 1/2 "
         + "1/1 1/8. 1/4T (turns mode to sync unless mode is given); ms 10..2000 (turns mode to ms); gatePercent 10..200 of the "
         + "held length (turns mode to gate). startFrom: note-on | note-off (the forced note fires when the key is released). "
@@ -518,7 +518,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a Nota Velocity.");
     }
 
-    [McpServerTool(Name = "get_velocity"), Description(
+    [McpServerTool(Name = "get_velocity"), ToolSafety(Safety.Read), Description(
         "Read a Nota Velocity (MIDI effect kind 4) in musical units: mode (curve | compand | fixed), drive 0.25..4 (1 = linear; "
         + "curve: > 1 makes soft notes louder, < 1 quieter; compand: > 1 stretches velocities to the edges, < 1 squeezes them to the "
         + "middle), fixedValue 1..127 (fixed mode), the Out range outLow..outHigh (1..127), randomOn, randomAmount 0..64 (velocity "
@@ -554,7 +554,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             G(VView) >= 0.5f ? "S" : "L", curve, last.ToArray(), total);
     });
 
-    [McpServerTool(Name = "set_velocity"), Description(
+    [McpServerTool(Name = "set_velocity"), ToolSafety(Safety.Change), Description(
         "Set a Nota Velocity's params by name; omit what you don't change. mode: curve | compand | fixed. drive 0.25..4 (1 = linear). "
         + "fixedValue 1..127 (turns mode to fixed unless mode is given). outLow / outHigh 1..127 — the output range (kept low < high). "
         + "randomAmount 0..64 velocity (turns Random on unless randomOn is given), randomOn, randomDirection both | up | down, view S|L.")]
@@ -611,7 +611,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             throw new ArgumentException($"MIDI effect {index} on track {trackId} is not a Nota Random.");
     }
 
-    [McpServerTool(Name = "get_random"), Description(
+    [McpServerTool(Name = "get_random"), ToolSafety(Safety.Read), Description(
         "Read a Nota Random (MIDI effect kind 5) in musical units: chancePercent (how many notes get varied), the five "
         + "amounts — noteRangeSemitones (±0..12), velocityRange (±0..64 MIDI), timingMaxMs (a 0..100 ms late shift), "
         + "skipPercent (varied notes dropped), octaveRange (±0..2) — distribution (gauss | even | walk), rate (per-note | "
@@ -634,7 +634,7 @@ public sealed class MidiFxTools(IAudioEngine engine, IEngineDispatch dispatch, I
             sn >= 1 ? (int)sc[0] : 0, sn >= 2 ? (int)sc[1] : 0, sn >= 3 ? (int)sc[2] : 0, sn >= 4 ? (int)sc[3] : 0, sn >= 10 ? (int)sc[9] : 0, last);
     });
 
-    [McpServerTool(Name = "set_random"), Description(
+    [McpServerTool(Name = "set_random"), ToolSafety(Safety.Change), Description(
         "Set a Nota Random's params by name; omit what you don't change. chancePercent 0..100; noteRangeSemitones 0..12 (±); "
         + "velocityRange 0..64 (±); timingMaxMs 0..100 (notes play up to this late); skipPercent 0..100; octaveRange 0..2 (±); "
         + "distribution gauss | even | walk; rate per-note | per-bar; stayInScale (C major); seed 0..999 or reroll=true (the next "

@@ -244,6 +244,7 @@ public interface IAudioEngine : IDisposable
     /// <summary>Duplicates clips at explicit destinations as members of their sources' link groups.</summary>
     bool LinkClipBlockAt((int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves);
     void TrimClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
+    bool StretchMidiClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats);
     /// <summary>Grid resize for an audio clip (grid-relative): warped clips (or unwarped
     /// clips dragged past their source length) stretch; unwarped clips within source
     /// bounds trim. Auto-enables warp when a stretch is needed.</summary>

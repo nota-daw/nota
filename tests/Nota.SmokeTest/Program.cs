@@ -83,6 +83,12 @@ if (args.Contains("--midi-clip-trim"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--midi-clip-stretch"))
+{
+    foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--midi-tool-note-mute"))
 {
     Check(ArticulationEngineTests.SpanPreservesMute(), "MIDI Span preserves mute and metadata on selected and unselected notes");
@@ -180,6 +186,9 @@ if (args.Contains("--plugin-load"))
 if (args.Contains("--hosted-render-pool"))
 {
     foreach (var (ok, label) in HostedRenderPoolTests.Run()) Check(ok, label);
+    // Stage marker for a failed child (HostedRenderPoolTests.ReportChildCrash): past here only
+    // the process exit is left.
+    Console.WriteLine($"  (render-pool child: checks done, {failures} failed, exiting)");
     return failures == 0 ? 0 : 1;
 }
 if (args.Contains("--hosted-au-pool"))
@@ -351,6 +360,20 @@ if (args.Length >= 1 && args[0] == "--assistant")
     Console.WriteLine("-- assistant --");
     foreach (var (ok, label) in AssistantTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "ASSISTANT PASSED" : $"ASSISTANT FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// The Assistant acting with a real model: `--assistant-model-eval [--model <name>] [--url <address>]` (specs/124 SC-004).
+if (args.Length >= 1 && args[0] == "--assistant-model-eval")
+    return AssistantModelEval.Run(args[1..]);
+// The tools a request is offered: `--assistant-pick "<request>" [ask]` (specs/124 R3).
+if (args.Length >= 2 && args[0] == "--assistant-pick")
+    return AssistantModelEval.Pick(args[1], args.Length > 2 && args[2] == "ask");
+// Assistant model connection alone: `--assistant-model` (specs/124). Also part of the full run.
+if (args.Length >= 1 && args[0] == "--assistant-model")
+{
+    Console.WriteLine("-- assistant model --");
+    foreach (var (ok, label) in AssistantModelTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "ASSISTANT MODEL PASSED" : $"ASSISTANT MODEL FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 if (args.Length >= 2 && args[0] == "--palette-dump") { PaletteTests.Dump(string.Join(' ', args[1..])); return 0; }
@@ -1220,6 +1243,14 @@ if (args.Length >= 1 && args[0] == "--piano-fold")
     Console.WriteLine(failures == 0 ? "FOLD PASSED" : $"FOLD FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Pattern step sequencer alone (fast iteration): `--pattern-grid`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--pattern-grid")
+{
+    Console.WriteLine("-- pattern step sequencer --");
+    foreach (var (ok, label) in PatternGridTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "PATTERN GRID PASSED" : $"PATTERN GRID FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Session launches + recording input alone (fast iteration): `--session-input`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--session-input")
 {
@@ -1234,6 +1265,14 @@ if (args.Length >= 1 && args[0] == "--cancel-launch")
     Console.WriteLine("-- cancel queued launch --");
     foreach (var (ok, label) in CancelLaunchTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "CANCEL LAUNCH PASSED" : $"CANCEL LAUNCH FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Session launch buttons pressed by a mapped pad alone (fast iteration): `--session-launch`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--session-launch")
+{
+    Console.WriteLine("-- session launch from a pad --");
+    foreach (var (ok, label) in SessionLaunchTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "SESSION LAUNCH PASSED" : $"SESSION LAUNCH FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 if (args.Length >= 1 && args[0] == "--midi-fan-in")
@@ -1360,6 +1399,14 @@ if (args.Length >= 1 && args[0] == "--sidechain-sync")
     Console.WriteLine("-- sidechain sync --");
     foreach (var (ok, label) in SidechainSyncTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "SIDECHAIN SYNC PASSED" : $"SIDECHAIN SYNC FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Free LFOs sound the same in playback and export (#1187) alone: `--lfo-export`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--lfo-export")
+{
+    Console.WriteLine("-- lfo export --");
+    foreach (var (ok, label) in EffectLfoExportTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "LFO EXPORT PASSED" : $"LFO EXPORT FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Tempo-synced synth LFOs follow the song position (#676) alone: `--synth-lfo-sync`. Also part of the full run.
@@ -12511,7 +12558,10 @@ Console.WriteLine("-- Nota Orbit (effect kind 9) --");
     // Free run: the LFO restarts on device_action 0.
     apeng.DeviceSetParam(apt, apdi, 6, 0f);
     apeng.DeviceSetParam(apt, apdi, 0, 0.9f);   // ~17 Hz
-    ApRender(); ApScope();
+    // A free LFO follows the song from the play start (#1187): render past its first cycle.
+    apeng.Seek(0); apeng.Play();
+    for (int k = 0; k < 4; k++) apeng.RenderOffline(apbuf, 2048);
+    apeng.StopTransport(); ApScope();
     Check(apsc[10] < 0.5f && apsc[23] >= 1f, $"free run: not locked, cycles run ({apsc[23]:0})");
     apeng.DeviceAction(apt, apdi, 0, 0, 0f);
     ApRender(64);
@@ -16610,6 +16660,10 @@ foreach (var (ok, label) in ProjectSummaryTests.Run()) Check(ok, label);
 Console.WriteLine("-- piano roll fold --");
 foreach (var (ok, label) in FoldTests.Run()) Check(ok, label);
 
+// --- Pattern step sequencer (specs/123): per-row resolution, rows for any track, edits ---
+Console.WriteLine("-- pattern step sequencer --");
+foreach (var (ok, label) in PatternGridTests.Run()) Check(ok, label);
+
 // --- Arrangement group trays (specs/094): the header column's group slices ---
 Console.WriteLine("-- arrangement group trays --");
 foreach (var (ok, label) in GroupTrayTests.Run()) Check(ok, label);
@@ -16618,6 +16672,10 @@ foreach (var (ok, label) in GroupTrayTests.Run()) Check(ok, label);
 Console.WriteLine("-- toolbar overflow --");
 foreach (var (ok, label) in ToolbarOverflowTests.Run()) Check(ok, label);
 foreach (var (ok, label) in AssistantTests.Run()) Check(ok, label);
+
+// --- Assistant model connection (specs/124): addresses, server clients, keys ---
+Console.WriteLine("-- assistant model --");
+foreach (var (ok, label) in AssistantModelTests.Run()) Check(ok, label);
 
 // --- Modular browser tab (specs/095): catalogue rows, search, per-view tab memory ---
 Console.WriteLine("-- modular browser tab --");
@@ -16693,6 +16751,8 @@ foreach (var (ok, label) in MidiRoutingTests.Run()) Check(ok, label);
 foreach (var (ok, label) in CancelLaunchTests.Run()) Check(ok, label);
 Console.WriteLine("-- clip launch keys --");
 foreach (var (ok, label) in ClipLaunchKeyTests.Run()) Check(ok, label);
+Console.WriteLine("-- session launch from a pad --");
+foreach (var (ok, label) in SessionLaunchTests.Run()) Check(ok, label);
 Console.WriteLine("-- cue output --");
 foreach (var (ok, label) in CueOutputTests.Run()) Check(ok, label);
 Console.WriteLine("-- rc envelopes: live sustain --");
@@ -16738,6 +16798,8 @@ Console.WriteLine("-- instrument on/off --");
 foreach (var (ok, label) in InstrumentBypassTests.Run()) Check(ok, label);
 Console.WriteLine("-- synth lfo sync --");
 foreach (var (ok, label) in SynthLfoSyncTests.Run()) Check(ok, label);
+Console.WriteLine("-- lfo export --");
+foreach (var (ok, label) in EffectLfoExportTests.Run()) Check(ok, label);
 foreach (var (ok, label) in SidechainSyncTests.Run()) Check(ok, label);
 Console.WriteLine("-- preset init --");
 foreach (var (ok, label) in PresetInitTests.Run()) Check(ok, label);
@@ -16833,6 +16895,7 @@ Console.WriteLine("-- articulations --");
 foreach (var (ok, label) in ArticulationImportTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationFileTests.Run()) Check(ok, label);
 CheckMidiClipTrim();
+foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationEngineTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationManagerTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationUiTests.Run()) Check(ok, label);
