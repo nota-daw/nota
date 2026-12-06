@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol.Server;
 using Nota.Application;
 
 namespace Nota.Mcp;
@@ -51,6 +52,8 @@ public sealed class NotaMcpServer : IAsyncDisposable
             .AddMcpServer(o => { o.ServerInfo = new() { Name = "Nota", Version = "1" }; })
             .WithHttpTransport()
             .WithToolsFromAssembly();                        // discovers [McpServerToolType] in this assembly
+        // Each tool's [ToolSafety] as the protocol's hints (specs/124 contracts/tools.md).
+        builder.Services.PostConfigure<McpServerOptions>(o => PublishSafety(o.ToolCollection));
 
         var app = builder.Build();
         app.MapMcp();                                        // Streamable HTTP endpoint at "/"
@@ -58,6 +61,18 @@ public sealed class NotaMcpServer : IAsyncDisposable
         await app.StartAsync();
         _app = app;
         Url = $"http://127.0.0.1:{port}";
+    }
+
+    /// <summary>readOnlyHint = Read, destructiveHint = Destroy, for every tool with a declared safety.</summary>
+    public static void PublishSafety(IEnumerable<McpServerTool>? tools)
+    {
+        foreach (var tool in tools ?? [])
+        {
+            if (!ToolSafety.ByName.TryGetValue(tool.ProtocolTool.Name, out var safety)) continue;
+            var a = tool.ProtocolTool.Annotations ??= new ModelContextProtocol.Protocol.ToolAnnotations();
+            a.ReadOnlyHint = safety == Safety.Read;
+            a.DestructiveHint = safety == Safety.Destroy;
+        }
     }
 
     public async Task StopAsync()

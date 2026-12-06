@@ -181,7 +181,7 @@ public partial class MainWindow
         foreach (var (id, page) in new[]
         {
             ("prefs.audio", "Audio"), ("prefs.outputs", "Outputs"), ("prefs.inputs", "Inputs"), ("prefs.midi", "MIDI"),
-            ("prefs.gamepads", "Gamepads"), ("prefs.remote", "Remote"), ("prefs.mcp", "MCP"),
+            ("prefs.gamepads", "Gamepads"), ("prefs.remote", "Remote"), ("prefs.mcp", "MCP"), ("prefs.assistant", "Assistant"),
             ("prefs.plugins", "Plug-ins"), ("prefs.downloads", "Downloads"),
             ("prefs.appearance", "Appearance"), ("prefs.graphics", "Graphics"), ("prefs.connections", "Connections"), ("prefs.language", "Language"), ("prefs.editing", "Editing"),
             ("prefs.library", "Library"), ("prefs.shortcuts", "Shortcuts"), ("prefs.updates", "Updates"),

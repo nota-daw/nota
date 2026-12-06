@@ -29,6 +29,8 @@ const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingF
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
 
+if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
+
 if (args.Contains("--arrangement-track-zoom"))
 {
     using var arrangementEngine = new NotaEngine();

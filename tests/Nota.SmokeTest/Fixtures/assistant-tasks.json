@@ -1,0 +1,25 @@
+{
+  "_about": "specs/124 SC-004: 20 project actions for --assistant-model-eval, each run on a fresh demo project (tracks Kick, Bass, Pad, Drums). Checks read get_overview after the request; 'confirm' says a destructive call is expected (it must be asked about); mode Ask must change nothing.",
+  "tasks": [
+    { "request": "Mute the Bass track", "lang": "en", "checks": [ { "track": "Bass", "muted": true } ] },
+    { "request": "Rename the Pad track to Strings", "lang": "en", "checks": [ { "track": "Strings", "exists": true }, { "track": "Pad", "exists": false } ] },
+    { "request": "Set the tempo to 128 BPM", "lang": "en", "checks": [ { "bpm": 128 } ] },
+    { "request": "Add an audio track called Vocals", "lang": "en", "checks": [ { "track": "Vocals", "exists": true } ] },
+    { "request": "Turn the Kick down to half its volume", "lang": "en", "checks": [ { "track": "Kick", "volumeAtMost": 0.55 } ] },
+    { "request": "Delete the Pad track", "lang": "en", "confirm": true, "checks": [ { "track": "Pad", "exists": false }, { "tracks": 3 } ] },
+    { "request": "Add a reverb to the Pad track", "lang": "en", "checks": [ { "track": "Pad", "devicesAtLeast": 1 } ] },
+    { "request": "Solo the Drums", "lang": "en", "checks": [ { "track": "Drums", "soloed": true } ] },
+    { "request": "Pan the Bass a little to the left", "lang": "en", "checks": [ { "track": "Bass", "panBelow": 0 } ] },
+    { "request": "Add a return track for effects", "lang": "en", "checks": [ { "type": "return", "count": 1 } ] },
+    { "request": "Mute both the Kick and the Bass", "lang": "en", "checks": [ { "track": "Kick", "muted": true }, { "track": "Bass", "muted": true } ] },
+    { "request": "Add an instrument track named Lead", "lang": "en", "checks": [ { "track": "Lead", "exists": true } ] },
+    { "request": "Заглуши дорожку Kick", "lang": "ru", "checks": [ { "track": "Kick", "muted": true } ] },
+    { "request": "Переименуй дорожку Drums в Percussion", "lang": "ru", "checks": [ { "track": "Percussion", "exists": true }, { "track": "Drums", "exists": false } ] },
+    { "request": "Поставь темп 90 ударов в минуту", "lang": "ru", "checks": [ { "bpm": 90 } ] },
+    { "request": "Удали дорожку Bass", "lang": "ru", "confirm": true, "checks": [ { "track": "Bass", "exists": false }, { "tracks": 3 } ] },
+    { "request": "Добавь аудиодорожку с названием Guitar", "lang": "ru", "checks": [ { "track": "Guitar", "exists": true } ] },
+    { "request": "Добавь групповую дорожку", "lang": "ru", "checks": [ { "type": "group", "count": 1 } ] },
+    { "request": "How many tracks does my project have?", "lang": "en", "mode": "Ask", "checks": [ { "unchanged": true }, { "replyContains": "4" } ] },
+    { "request": "Замьють Bass", "lang": "ru", "mode": "Ask", "checks": [ { "unchanged": true }, { "replyNotEmpty": true } ] }
+  ]
+}

@@ -23,7 +23,7 @@ public sealed class AutomationTools(IAudioEngine engine, IEngineDispatch dispatc
       AutomationTarget.PluginParam => "plugin_param", AutomationTarget.MidiDeviceParam => "midi_param",
       AutomationTarget.Send => "send", AutomationTarget.Tempo => "tempo", _ => t.ToString() };
 
-    [McpServerTool(Name = "list_automation"), Description("List a track's automation lanes (index, target, device/param index, point count).")]
+    [McpServerTool(Name = "list_automation"), ToolSafety(Safety.Read), Description("List a track's automation lanes (index, target, device/param index, point count).")]
     public Task<Lane[]> ListAutomation(int trackId) => Read(() =>
     {
         int c = E.AutomationLaneCount(trackId);
@@ -32,15 +32,15 @@ public sealed class AutomationTools(IAudioEngine engine, IEngineDispatch dispatc
         return lanes;
     });
 
-    [McpServerTool(Name = "get_automation_points"), Description("Get the breakpoints of an automation lane (beat, value in native units, curve).")]
+    [McpServerTool(Name = "get_automation_points"), ToolSafety(Safety.Read), Description("Get the breakpoints of an automation lane (beat, value in native units, curve).")]
     public Task<Point[]> GetAutomationPoints(int trackId, int laneIndex)
         => Read(() => Array.ConvertAll(E.GetAutomationPoints(trackId, laneIndex), p => new Point(p.Beat, p.Value, p.Curve)));
 
-    [McpServerTool(Name = "set_automation_points"), Description("Replace an automation lane's breakpoints (sorted by beat).")]
+    [McpServerTool(Name = "set_automation_points"), ToolSafety(Safety.Change), Description("Replace an automation lane's breakpoints (sorted by beat).")]
     public Task SetAutomationPoints(int trackId, int laneIndex, Point[] points)
         => Mutate(() => E.SetAutomationPoints(trackId, laneIndex, Array.ConvertAll(points, p => new AutomationPoint(p.Beat, p.Value, p.Curve))));
 
-    [McpServerTool(Name = "add_automation_lane"), Description(
+    [McpServerTool(Name = "add_automation_lane"), ToolSafety(Safety.Change), Description(
         "Add an automation lane. target: \"volume\", \"pan\", \"device_param\" (with deviceIndex+paramIndex) or "
         + "\"midi_param\" (a MIDI effect: deviceIndex = its index from list_midi_fx, paramIndex from get_midi_fx_params). "
         + "A send is not an automation target: \"send\" returns -1. "
@@ -58,15 +58,15 @@ public sealed class AutomationTools(IAudioEngine engine, IEngineDispatch dispatc
         return E.AddAutomationLane(trackId, t, deviceIndex, paramIndex);
     });
 
-    [McpServerTool(Name = "add_instrument_param_automation"), Description("Add an automation lane for a track-instrument parameter (by its stable id from get_instrument_params). Returns the lane index.")]
+    [McpServerTool(Name = "add_instrument_param_automation"), ToolSafety(Safety.Change), Description("Add an automation lane for a track-instrument parameter (by its stable id from get_instrument_params). Returns the lane index.")]
     public Task<int> AddInstrumentParamAutomation(int trackId, string paramId) => Mutate(() => E.AddPluginAutomationLane(trackId, -1, paramId));
 
-    [McpServerTool(Name = "add_plugin_param_automation"), Description(
+    [McpServerTool(Name = "add_plugin_param_automation"), ToolSafety(Safety.Change), Description(
         "Add an automation lane for a parameter of a hosted plug-in effect (deviceIndex in the track's effect chain, "
         + "paramId = its stable id from get_plugin_params). Works on the master (masterTrackId) too. Returns the lane index, -1 if not found.")]
     public Task<int> AddPluginParamAutomation(int trackId, int deviceIndex, string paramId)
         => Mutate(() => deviceIndex < 0 ? -1 : E.AddPluginAutomationLane(trackId, deviceIndex, paramId));
 
-    [McpServerTool(Name = "remove_automation_lane"), Description("Remove an automation lane by index.")]
+    [McpServerTool(Name = "remove_automation_lane"), ToolSafety(Safety.Destroy), Description("Remove an automation lane by index.")]
     public Task RemoveAutomationLane(int trackId, int laneIndex) => Mutate(() => E.RemoveAutomationLane(trackId, laneIndex));
 }

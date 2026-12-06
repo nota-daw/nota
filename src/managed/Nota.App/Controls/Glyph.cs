@@ -47,6 +47,8 @@ internal enum GlyphKind
     Assistant,                     // the Assistant panel's key: a speech bubble with a question mark (specs/098)
     MeterTrack,
     Eye, EyeOff,
+    Spinner,                       // three quarters of a ring: something is running (turned while it runs)
+    Send,                          // an arrow up: send the message (the Assistant's input)
 }
 
 internal sealed class Glyph : Control
@@ -503,6 +505,10 @@ internal sealed class Glyph : Control
         [GlyphKind.Appearance] = ("M12 4 A8 8 0 1 0 12 20 ZM12 4 A8 8 0 0 1 12 20", null),
         // A keycap row on a keyboard (shortcuts).
         [GlyphKind.Shortcuts] = ("M3 7 H21 V17 H3 ZM7 11 H7.01 M11 11 H11.01 M15 11 H15.011 M8 14 H16", null),
+        // Three quarters of a ring, open at the top right (an Assistant tool call running).
+        [GlyphKind.Spinner] = ("M19.5 12 A7.5 7.5 0 1 1 12 4.5", null),
+        // An arrow pointing up (send a message).
+        [GlyphKind.Send] = ("M12 19 V5 M6 11 L12 5 L18 11", null),
         // A circular arrow (a new version: Settings → Updates).
         [GlyphKind.Update] = ("M19.5 12 A7.5 7.5 0 1 1 17.304 6.696 M17.4 2.4 V6.75 H13.05", null),
         // A controller with keys (MIDI devices).

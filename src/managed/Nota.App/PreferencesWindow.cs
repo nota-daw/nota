@@ -73,11 +73,13 @@ public sealed partial class PreferencesWindow : NotaWindow
             new Page("MIDI", "MIDI", Loc.T("preferences.controllers_nota_listens_to"), GlyphKind.MidiPort),
             new Page("Gamepads", Loc.T("preferences.gamepads"), Loc.T("preferences.play_notes_or_drive_mapped"), GlyphKind.Gamepad),
         }),
-        // Things outside Nota that drive it: a phone on the network, an AI assistant over MCP.
+        // Things outside Nota that drive it: a phone on the network, an AI assistant over MCP,
+        // and the language model behind the Assistant panel (specs/124).
         (Loc.T("preferences.remote_control"), new[]
         {
             new Page("Remote", Loc.T("preferences.remote"), Loc.T("preferences.phones_and_tablets_on_this"), GlyphKind.Phone),
             new Page("MCP", Loc.T("preferences.ai_control_mcp"), Loc.T("preferences.mcp_subtitle"), GlyphKind.Action),
+            new Page("Assistant", Loc.T("preferences.assistant.title"), Loc.T("preferences.assistant.subtitle"), GlyphKind.Assistant),
         }),
         (Loc.T("preferences.plug_ins"), new[]
         {
@@ -329,6 +331,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         "Gamepads" => GamepadsPane(),
         "Remote" => RemotePane(),
         "MCP" => McpPane(),
+        "Assistant" => AssistantPane(),
         "Plug-ins" => PluginsPane(),
         "Appearance" => AppearancePane(),
         "Graphics" => GraphicsPane(),
