@@ -1,0 +1,7 @@
+date: 2026-12-05T23:47:45Z
+os: Darwin 27.2.0 arm64
+cpu: Apple M2, 8 threads
+macos: 27.2.1
+runs: 3
+build: before=/tmp/nota-bench-1206/libs/before
+build: after=/tmp/nota-bench-1206/libs/after

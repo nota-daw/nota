@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2488" height="440" viewBox="0 0 2488 440" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="2488" height="440" fill="#fcfcfb"/>
+<text x="64" y="34" font-size="18" font-weight="600" fill="#0b0b0b">CPU while idle and while playing</text>
+<text x="64" y="56" font-size="13" fill="#52514e">Process CPU, median of runs. Playing = blocks paced like a 512-sample buffer at 48 kHz. Lower is better.</text>
+<rect x="64" y="70" width="12" height="12" rx="3" fill="#2a78d6"/>
+<text x="82" y="80" font-size="13" fill="#52514e">Before (develop)</text>
+<rect x="214.0" y="70" width="12" height="12" rx="3" fill="#eb6834"/>
+<text x="232.0" y="80" font-size="13" fill="#52514e">After (#1206)</text>
+<line x1="64" x2="2464" y1="384.0" y2="384.0" stroke="#c3c2b7" stroke-width="1"/>
+<text x="56" y="388.0" font-size="12" fill="#898781" text-anchor="end">0</text>
+<line x1="64" x2="2464" y1="288.0" y2="288.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="292.0" font-size="12" fill="#898781" text-anchor="end">20</text>
+<line x1="64" x2="2464" y1="192.0" y2="192.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="196.0" font-size="12" fill="#898781" text-anchor="end">40</text>
+<line x1="64" x2="2464" y1="96.0" y2="96.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="56" y="100.0" font-size="12" fill="#898781" text-anchor="end">60</text>
+<text x="14" y="240" font-size="12" fill="#898781" transform="rotate(-90 14 240)" text-anchor="middle">% of one core</text>
+<path d="M123.0,384.0 V383.2 Q123.0,382.5 123.8,382.5 H162.2 Q163.0,382.5 163.0,383.2 V384.0 Z" fill="#2a78d6"/>
+<text x="143.0" y="377.5" font-size="11" fill="#52514e" text-anchor="middle">0</text>
+<path d="M165.0,384.0 V383.2 Q165.0,382.5 165.8,382.5 H204.2 Q205.0,382.5 205.0,383.2 V384.0 Z" fill="#eb6834"/>
+<text x="185.0" y="377.5" font-size="11" fill="#52514e" text-anchor="middle">0</text>
+<text x="164.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">Idle</text>
+<path d="M323.0,384.0 V358.7 Q323.0,354.7 327.0,354.7 H359.0 Q363.0,354.7 363.0,358.7 V384.0 Z" fill="#2a78d6"/>
+<text x="343.0" y="349.7" font-size="11" fill="#52514e" text-anchor="middle">6.1</text>
+<path d="M365.0,384.0 V358.2 Q365.0,354.2 369.0,354.2 H401.0 Q405.0,354.2 405.0,358.2 V384.0 Z" fill="#eb6834"/>
+<text x="385.0" y="349.2" font-size="11" fill="#52514e" text-anchor="middle">6.2</text>
+<text x="364.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">1 audio track</text>
+<path d="M523.0,384.0 V228.2 Q523.0,224.2 527.0,224.2 H559.0 Q563.0,224.2 563.0,228.2 V384.0 Z" fill="#2a78d6"/>
+<text x="543.0" y="219.2" font-size="11" fill="#52514e" text-anchor="middle">33.3</text>
+<path d="M565.0,384.0 V232.5 Q565.0,228.5 569.0,228.5 H601.0 Q605.0,228.5 605.0,232.5 V384.0 Z" fill="#eb6834"/>
+<text x="585.0" y="223.5" font-size="11" fill="#52514e" text-anchor="middle">32.4</text>
+<text x="564.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">8 audio tracks</text>
+<path d="M723.0,384.0 V198.9 Q723.0,194.9 727.0,194.9 H759.0 Q763.0,194.9 763.0,198.9 V384.0 Z" fill="#2a78d6"/>
+<text x="743.0" y="189.9" font-size="11" fill="#52514e" text-anchor="middle">39.4</text>
+<path d="M765.0,384.0 V197.0 Q765.0,193.0 769.0,193.0 H801.0 Q805.0,193.0 805.0,197.0 V384.0 Z" fill="#eb6834"/>
+<text x="785.0" y="188.0" font-size="11" fill="#52514e" text-anchor="middle">39.8</text>
+<text x="764.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">32 audio tracks</text>
+<path d="M923.0,384.0 V355.8 Q923.0,351.8 927.0,351.8 H959.0 Q963.0,351.8 963.0,355.8 V384.0 Z" fill="#2a78d6"/>
+<text x="943.0" y="346.8" font-size="11" fill="#52514e" text-anchor="middle">6.7</text>
+<path d="M965.0,384.0 V355.4 Q965.0,351.4 969.0,351.4 H1001.0 Q1005.0,351.4 1005.0,355.4 V384.0 Z" fill="#eb6834"/>
+<text x="985.0" y="346.4" font-size="11" fill="#52514e" text-anchor="middle">6.8</text>
+<text x="964.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">8 synth tracks</text>
+<path d="M1123.0,384.0 V286.7 Q1123.0,282.7 1127.0,282.7 H1159.0 Q1163.0,282.7 1163.0,286.7 V384.0 Z" fill="#2a78d6"/>
+<text x="1143.0" y="277.7" font-size="11" fill="#52514e" text-anchor="middle">21.1</text>
+<path d="M1165.0,384.0 V285.8 Q1165.0,281.8 1169.0,281.8 H1201.0 Q1205.0,281.8 1205.0,285.8 V384.0 Z" fill="#eb6834"/>
+<text x="1185.0" y="276.8" font-size="11" fill="#52514e" text-anchor="middle">21.3</text>
+<text x="1164.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">32 synth tracks</text>
+<path d="M1323.0,384.0 V223.8 Q1323.0,219.8 1327.0,219.8 H1359.0 Q1363.0,219.8 1363.0,223.8 V384.0 Z" fill="#2a78d6"/>
+<text x="1343.0" y="214.8" font-size="11" fill="#52514e" text-anchor="middle">34.2</text>
+<path d="M1365.0,384.0 V226.7 Q1365.0,222.7 1369.0,222.7 H1401.0 Q1405.0,222.7 1405.0,226.7 V384.0 Z" fill="#eb6834"/>
+<text x="1385.0" y="217.7" font-size="11" fill="#52514e" text-anchor="middle">33.6</text>
+<text x="1364.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">8 sidechained tracks</text>
+<path d="M1523.0,384.0 V188.8 Q1523.0,184.8 1527.0,184.8 H1559.0 Q1563.0,184.8 1563.0,188.8 V384.0 Z" fill="#2a78d6"/>
+<text x="1543.0" y="179.8" font-size="11" fill="#52514e" text-anchor="middle">41.5</text>
+<path d="M1565.0,384.0 V189.8 Q1565.0,185.8 1569.0,185.8 H1601.0 Q1605.0,185.8 1605.0,189.8 V384.0 Z" fill="#eb6834"/>
+<text x="1585.0" y="180.8" font-size="11" fill="#52514e" text-anchor="middle">41.3</text>
+<text x="1564.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">32 sidechained tracks</text>
+<path d="M1723.0,384.0 V346.2 Q1723.0,342.2 1727.0,342.2 H1759.0 Q1763.0,342.2 1763.0,346.2 V384.0 Z" fill="#2a78d6"/>
+<text x="1743.0" y="337.2" font-size="11" fill="#52514e" text-anchor="middle">8.7</text>
+<path d="M1765.0,384.0 V345.3 Q1765.0,341.3 1769.0,341.3 H1801.0 Q1805.0,341.3 1805.0,345.3 V384.0 Z" fill="#eb6834"/>
+<text x="1785.0" y="336.3" font-size="11" fill="#52514e" text-anchor="middle">8.9</text>
+<text x="1764.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">8 effect rack tracks</text>
+<path d="M1923.0,384.0 V340.0 Q1923.0,336.0 1927.0,336.0 H1959.0 Q1963.0,336.0 1963.0,340.0 V384.0 Z" fill="#2a78d6"/>
+<text x="1943.0" y="331.0" font-size="11" fill="#52514e" text-anchor="middle">10.0</text>
+<path d="M1965.0,384.0 V335.7 Q1965.0,331.7 1969.0,331.7 H2001.0 Q2005.0,331.7 2005.0,335.7 V384.0 Z" fill="#eb6834"/>
+<text x="1985.0" y="326.7" font-size="11" fill="#52514e" text-anchor="middle">10.9</text>
+<text x="1964.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">8 true-peak limiter tracks</text>
+<path d="M2123.0,384.0 V369.3 Q2123.0,365.3 2127.0,365.3 H2159.0 Q2163.0,365.3 2163.0,369.3 V384.0 Z" fill="#2a78d6"/>
+<text x="2143.0" y="360.3" font-size="11" fill="#52514e" text-anchor="middle">3.9</text>
+<path d="M2165.0,384.0 V369.8 Q2165.0,365.8 2169.0,365.8 H2201.0 Q2205.0,365.8 2205.0,369.8 V384.0 Z" fill="#eb6834"/>
+<text x="2185.0" y="360.8" font-size="11" fill="#52514e" text-anchor="middle">3.8</text>
+<text x="2164.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">8 EQ-8 tracks</text>
+<path d="M2323.0,384.0 V321.3 Q2323.0,317.3 2327.0,317.3 H2359.0 Q2363.0,317.3 2363.0,321.3 V384.0 Z" fill="#2a78d6"/>
+<text x="2343.0" y="312.3" font-size="11" fill="#52514e" text-anchor="middle">13.9</text>
+<path d="M2365.0,384.0 V321.8 Q2365.0,317.8 2369.0,317.8 H2401.0 Q2405.0,317.8 2405.0,321.8 V384.0 Z" fill="#eb6834"/>
+<text x="2385.0" y="312.8" font-size="11" fill="#52514e" text-anchor="middle">13.8</text>
+<text x="2364.0" y="406" font-size="13" fill="#52514e" text-anchor="middle">8 Dynamic EQ-8 tracks</text>
+</svg>
