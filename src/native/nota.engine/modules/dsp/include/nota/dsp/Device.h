@@ -148,8 +148,14 @@ class NOTA_DSP_API Device {
     virtual void setSidechainSourceTrackId(int32_t /*trackId*/) {}
     virtual void setSidechain(const float* /*interleaved*/, int32_t /*frames*/) {}
     void feedSidechain(const float* interleaved, int32_t frames) {
-        sidechainBuf_ = interleaved;
-        sidechainFrames_ = frames;
+        if (interleaved != nullptr || wantsMidiKey()) {
+            sidechainBuf_ = interleaved;
+            sidechainFrames_ = frames;
+            hasSavedKeys_ = true;
+        } else {
+            sidechainBuf_ = nullptr;
+            sidechainFrames_ = 0;
+        }
         setSidechain(interleaved, frames);
     }
     virtual void setSidechainLate(bool /*late*/) {}
@@ -164,15 +170,21 @@ class NOTA_DSP_API Device {
     void feedMidiKeyBlock(const MidiKeyBlock& block) {
         midiKeyBlock_ = block;
         hasMidiKeyBlock_ = true;
+        hasSavedKeys_ = true;
         setMidiKeyBlock(block);
     }
+    void markHasSavedKeys() noexcept { hasSavedKeys_ = true; }
+    bool hasSavedKeys() const noexcept { return hasSavedKeys_; }
     void processSlice(
         float* buf, int32_t frames, const AutomationRenderContext* automation, int32_t offset, int32_t keyOffset);
     virtual void clearSavedKeys() noexcept {
+        if (!hasSavedKeys_) return;
         sidechainBuf_ = nullptr;
         sidechainFrames_ = 0;
         midiKeyBlock_ = {};
         hasMidiKeyBlock_ = false;
+        keySliceOrigin_ = 0;
+        hasSavedKeys_ = false;
     }
     virtual bool wantsOwnMidiKey() const { return false; }
 
@@ -248,6 +260,8 @@ class NOTA_DSP_API Device {
     int32_t sidechainFrames_ = 0;
     MidiKeyBlock midiKeyBlock_{};
     bool hasMidiKeyBlock_ = false;
+    int32_t keySliceOrigin_ = 0;
+    bool hasSavedKeys_ = false;
     uint64_t lineage_ = nextDeviceLineage();
 };
 

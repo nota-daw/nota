@@ -477,7 +477,10 @@ void EngineRuntime::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32
         feedMidiKey(g, d, ownTrackId, false);
     else if (d.wantsMidiKey())
         d.feedMidiKeyBlock({});
-    if (auto* r = d.asRack()) feedRackChildKeys(g, *r, ownTrackId, frames, measure);
+    if (auto* r = d.asRack(); r && r->hasSidechainChild()) {
+        d.markHasSavedKeys();
+        feedRackChildKeys(g, *r, ownTrackId, frames, measure);
+    }
 }
 
 // React (Nota Flux): hand a listening instrument its source track's post-fader signal (see

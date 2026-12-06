@@ -1154,5 +1154,63 @@ internal static class ArrangementAutomationRenderTests
         {
             if (File.Exists(fluxKeyPath)) File.Delete(fluxKeyPath);
         }
+
+        string utilRackWav = Path.Combine(Path.GetTempPath(), $"nota-util-rack-{Guid.NewGuid():N}.wav");
+        try
+        {
+            var srcWave = new float[48000 * 2];
+            for (int f = 0; f < 48000; f++)
+            {
+                float s = (float)(0.25 * Math.Sin(2.0 * Math.PI * 220.0 * f / 48000.0));
+                srcWave[f * 2] = s;
+                srcWave[f * 2 + 1] = s;
+            }
+            using (var writer = new Nota.Infrastructure.WavWriter(utilRackWav, 48000, 2, WavBitDepth.Float32))
+                writer.WriteFrames(srcWave, 48000);
+
+            static NotaEngine MakeUtilityRack(string wavPath, bool withSidechainSibling)
+            {
+                var e = new NotaEngine();
+                e.SetBpm(120);
+                int track = e.AddAudioTrack();
+                e.AddAudioClip(track, wavPath, 0);
+                int rack = e.AddBuiltinDevice(track, 5); // EffectRack
+                int util = e.RackDevAddChainDevice(track, rack, 0, 4); // Nota Utility
+                if (withSidechainSibling)
+                {
+                    // Any sidechain-capable child in the Rack enables key-sliced child processing.
+                    int comp = e.RackDevAddChainDevice(track, rack, 0, 1); // Nota Compressor
+                    e.RackDevChainDeviceParamSet(track, rack, 0, comp, 6, 0f); // Mix 0 %
+                }
+                int lane = e.AddNestedAutomationLane(track, AutomationTarget.DeviceParam, rack, 0, util, 0, null);
+                e.SetAutomationPoints(track, lane, new[]
+                {
+                    new AutomationPoint(0, -24f, 0.55f),
+                    new AutomationPoint(0.25, 12f),
+                    new AutomationPoint(1.0, -18f),
+                });
+                e.RenderOffline(new float[1024], 512, 48000);
+                return e;
+            }
+            using (var withCompLive = MakeUtilityRack(utilRackWav, withSidechainSibling: true))
+            using (var withCompExport = MakeUtilityRack(utilRackWav, withSidechainSibling: true))
+            using (var utilOnly = MakeUtilityRack(utilRackWav, withSidechainSibling: false))
+            {
+                withCompLive.Play();
+                withCompExport.Play();
+                utilOnly.Play();
+                float[] livePcm = Render(withCompLive, 16384, 509, offline: false);
+                float[] exportPcm = Render(withCompExport, 16384, 4096, offline: true);
+                float[] baselinePcm = Render(utilOnly, 16384, 509, offline: false);
+                double parity = RelativeError(livePcm, exportPcm);
+                double curveMatch = RelativeError(livePcm, baselinePcm);
+                yield return (parity < 1e-6 && curveMatch < 1e-6,
+                    $"Effect Rack Utility Gain keeps per-sample curve beside sidechain sibling (parity={parity:E2}, match={curveMatch:E2})");
+            }
+        }
+        finally
+        {
+            if (File.Exists(utilRackWav)) File.Delete(utilRackWav);
+        }
     }
 }

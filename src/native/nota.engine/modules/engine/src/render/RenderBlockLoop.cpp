@@ -834,15 +834,17 @@ void EngineRuntime::processMasterPiece(
         }
         if (spb > 0.0) d->setTransport(beat, chunkSpb, rolling);
         feedMasterKey(g, *d, n);
-        if (auto* rack = d->asRack(); rack && rack->hasSidechainChild())
+        if (auto* rack = d->asRack(); rack && rack->hasSidechainChild()) {
+            d->markHasSavedKeys();
             rack->forEachChildDevice([&](Device& child) { feedMasterKey(g, child, n); });
+        }
         if (automationContext) {
             d->setTransportInfo(transport_.transportInfo(s0));
             d->processWithAutomation(out, n, *automationContext, 0);
         } else {
             d->process(out, n);
         }
-        d->clearSavedKeys();
+        if (d->hasSavedKeys()) d->clearSavedKeys();
         if (keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, out, n);
     }
     if (panLane) {

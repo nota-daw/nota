@@ -137,7 +137,7 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
                     if (automationContext) dk->processPlanarWithAutomation(span, frames, *automationContext, 0);
                     else
                         dk->processPlanar(span, frames);
-                    dk->clearSavedKeys();
+                    if (dk->hasSavedKeys()) dk->clearSavedKeys();
                     if (eng.keyActivityBlock_)
                         RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
                 }
@@ -153,7 +153,7 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
         if (automationContext) d->processWithAutomation(buf, frames, *automationContext, 0);
         else
             d->process(buf, frames);
-        d->clearSavedKeys();
+        if (d->hasSavedKeys()) d->clearSavedKeys();
         if (eng.keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, buf, frames);
     }
 }

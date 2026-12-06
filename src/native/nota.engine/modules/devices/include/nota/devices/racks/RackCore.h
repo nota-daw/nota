@@ -512,7 +512,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
         for (const auto& c : st->chains) {
             if (includeInstruments && c.instrument) c.instrument->clearSavedKeys();
             for (const auto& d : c.devices)
-                if (d) d->clearSavedKeys();
+                if (d && d->hasSavedKeys()) d->clearSavedKeys();
         }
     }
 
