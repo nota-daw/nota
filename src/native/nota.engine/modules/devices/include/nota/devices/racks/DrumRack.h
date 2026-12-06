@@ -33,6 +33,7 @@ class NOTA_DEVICES_API DrumRack final : public RackInstrument {
     void allNotesOff() override;
 
     void render(float* out, int32_t frames) override;
+    void renderAt(float* out, int32_t frames, int32_t offset) override;
     void renderWithAutomation(
         float* out, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) override;
     void applyAutomationAt(const dsp::AutomationRenderContext& automation, int32_t offset) override;

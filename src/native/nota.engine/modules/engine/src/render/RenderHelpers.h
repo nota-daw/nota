@@ -171,6 +171,8 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
         // the end of its tail and must not be discarded as silent.
         const bool preSilent = inst.outputAlwaysSilent();
         if (automation) inst.renderWithAutomation(out, count, *automation, cursor);
+        else if (cursor > 0)
+            inst.renderAt(out, count, cursor);
         else
             inst.render(out, count);
         if (!preSilent || !inst.outputAlwaysSilent()) wroteAudio = true;

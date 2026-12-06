@@ -94,6 +94,7 @@ class NOTA_DSP_API Instrument {
     std::atomic<uint8_t> pedalRelVel[128] = {};
 
     virtual void render(float* out, int32_t frames) = 0;
+    virtual void renderAt(float* out, int32_t frames, int32_t offset);
     virtual void renderWithAutomation(
         float* out, int32_t frames, const AutomationRenderContext& automation, int32_t offset);
 

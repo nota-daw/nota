@@ -18,8 +18,9 @@ namespace nota::devices::rack_render {
 
 inline void process(dsp::Device& device, float* buffer, int32_t frames, const dsp::AutomationRenderContext* automation,
     int32_t offset, int32_t keyOffset = -1) {
-    if (keyOffset >= 0) device.rebindKeySlice(keyOffset, frames);
-    if (automation) device.processWithAutomation(buffer, frames, *automation, offset);
+    if (keyOffset >= 0) device.processSlice(buffer, frames, automation, offset, keyOffset);
+    else if (automation)
+        device.processWithAutomation(buffer, frames, *automation, offset);
     else
         device.process(buffer, frames);
 }
@@ -28,6 +29,8 @@ inline void render(dsp::Instrument& instrument, float* buffer, int32_t frames,
     const dsp::AutomationRenderContext* automation, int32_t offset, int32_t keyOffset = -1) {
     if (keyOffset >= 0) instrument.rebindSidechainSlice(keyOffset);
     if (automation) instrument.renderWithAutomation(buffer, frames, *automation, offset);
+    else if (offset > 0)
+        instrument.renderAt(buffer, frames, offset);
     else
         instrument.render(buffer, frames);
 }

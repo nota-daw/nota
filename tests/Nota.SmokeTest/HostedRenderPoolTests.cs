@@ -898,10 +898,19 @@ internal static class HostedRenderPoolTests
             int auEdCode = NotaEngine.PluginEditorSleepSelfTest(bpasIdx);
             yield return (auEdCode == 0, $"macOS real AudioUnit open editor keeps Audio/Muted/Group/Rack chains active past hangover (code={auEdCode})");
 
-            static float[] RenderAuAutomation(int fx, int blockSize, bool offline)
+            static float[] RenderAuAutomation(int fx, int blockSize, bool offline, bool withTempoRamp = false)
             {
                 using var e = new NotaEngine { RenderThreads = 0 };
                 e.SetBpm(120);
+                if (withTempoRamp)
+                {
+                    int tempoLane = e.AddAutomationLane(e.MasterTrackId, AutomationTarget.Tempo, -1, -1);
+                    e.SetAutomationPoints(e.MasterTrackId, tempoLane, new[]
+                    {
+                        new AutomationPoint(0, 80f, 0.35f),
+                        new AutomationPoint(1.5, 165f),
+                    });
+                }
                 int tr = e.AddVoltSynthTrack();
                 int clip = e.AddMidiClip(tr, 0, 4);
                 e.SetClipNotes(tr, clip, [new NotaNote(57, 0, 3.5, 0.8f)]);
@@ -937,6 +946,12 @@ internal static class HostedRenderPoolTests
             double auAutoErr = auLive.Zip(auExport, (x, y) => Math.Abs((double)x - y)).Max();
             bool auAutoOk = auLive.Any(v => Math.Abs(v) > 0.001f) && auLive.All(float.IsFinite) && auAutoErr < 2e-5;
             yield return (auAutoOk, $"macOS real AUDelay automation playback/export parity ({auAutoErr:E2})");
+
+            float[] auRampLive = RenderAuAutomation(delyIdx, 509, offline: false, withTempoRamp: true);
+            float[] auRampExport = RenderAuAutomation(delyIdx, 8192, offline: true, withTempoRamp: true);
+            double auRampErr = auRampLive.Zip(auRampExport, (x, y) => Math.Abs((double)x - y)).Max();
+            bool auRampOk = auRampLive.Any(v => Math.Abs(v) > 0.001f) && auRampLive.All(float.IsFinite) && auRampErr < 2e-5;
+            yield return (auRampOk, $"macOS real AUDelay tempo ramp automation parity ({auRampErr:E2})");
         }
         finally
         {

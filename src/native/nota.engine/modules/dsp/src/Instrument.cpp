@@ -60,6 +60,11 @@ void Instrument::rebindSidechainSlice(int32_t offset) {
     setSidechain(slice, std::max<int32_t>(0, sidechainFrames_ - offset));
 }
 
+void Instrument::renderAt(float* out, int32_t frames, int32_t offset) {
+    if (offset > 0 && sidechainBuf_ != nullptr) rebindSidechainSlice(offset);
+    render(out, frames);
+}
+
 void Instrument::applyAutomationAt(const AutomationRenderContext& automation, int32_t offset) {
     applyAutomationSample(automation, *this, offset, [this](const AutomationLane& lane, float value) {
         pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
@@ -79,7 +84,7 @@ void Instrument::renderWithAutomation(
             if (sidechainBuf_ != nullptr) rebindSidechainSlice(blockOff);
             render(out + static_cast<std::size_t>(off) * 2u, n);
         });
-    if (!ran) render(out, frames);
+    if (!ran) renderAt(out, frames, offset);
 }
 
 } // namespace nota::dsp

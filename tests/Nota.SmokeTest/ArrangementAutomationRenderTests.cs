@@ -989,5 +989,170 @@ internal static class ArrangementAutomationRenderTests
                 Render(outOfRange, 8192, 8192, offline: true));
             yield return (error < 2e-5, $"Aurora bend automation uses the normalized parameter range ({error:E2})");
         }
+
+        string rackKeyPath = Path.Combine(Path.GetTempPath(), $"nota-rack-key-{Guid.NewGuid():N}.wav");
+        try
+        {
+            var audioWave = new float[48000 * 2];
+            for (int f = 0; f < 48000; f++)
+            {
+                float s = (float)(0.7 * Math.Sin(2.0 * Math.PI * 196.0 * f / 48000.0));
+                audioWave[f * 2] = s;
+                audioWave[f * 2 + 1] = s;
+            }
+            using (var writer = new Nota.Infrastructure.WavWriter(rackKeyPath, 48000, 2, WavBitDepth.Float32))
+                writer.WriteFrames(audioWave, 48000);
+
+            NotaEngine MakeMidiKeyedRack(int deviceKind, bool keyActive)
+            {
+                var e = new NotaEngine();
+                e.SetBpm(120);
+                int track = e.AddAudioTrack();
+                e.AddAudioClip(track, rackKeyPath, 0);
+                int keyTrack = e.AddInstrumentTrack();
+                e.SetTrackBuiltinInstrument(keyTrack, 0);
+                e.SetTrackVolume(keyTrack, 0f);
+                if (keyActive)
+                {
+                    int keyClip = e.AddMidiClip(keyTrack, 0, 4);
+                    e.SetClipNotes(keyTrack, keyClip, new[]
+                    {
+                        new NotaNote(67, 0.05, 0.4, 0.9f),
+                        new NotaNote(74, 0.37, 0.4, 0.9f),
+                        new NotaNote(62, 0.89, 0.6, 0.9f),
+                    });
+                }
+                int rack = e.AddBuiltinDevice(track, 5); // EffectRack
+                int dev = e.RackDevAddChainDevice(track, rack, 0, deviceKind);
+                int macroTargetDev = dev;
+                int macroParam = 18;
+                float macroMin = 0.2f;
+                float macroMax = 1f;
+                if (deviceKind == 10)
+                {
+                    // AutoShift in MIDI key mode (KeySource=1, Amount=1, Speed=0.95, Mix=1).
+                    // Map Macro 0 -> AutoShift Mix [1..1] so the Rack still splits every block into
+                    // piecewise slices (exercising MIDI key rebinding) without varying Mix values.
+                    e.RackDevChainDeviceParamSet(track, rack, 0, dev, 8, 1f);
+                    e.RackDevChainDeviceParamSet(track, rack, 0, dev, 2, 1f);
+                    e.RackDevChainDeviceParamSet(track, rack, 0, dev, 3, 0.95f);
+                    e.RackDevChainDeviceParamSet(track, rack, 0, dev, 5, 1f);
+                    macroTargetDev = dev;
+                    macroParam = 5;
+                    macroMin = 1f;
+                    macroMax = 1f;
+                }
+                else
+                {
+                    // Shutter with MIDI-retriggered pattern gating (PatTarget=0.5 Volume, PatDepth=1, PatRetrig=1).
+                    e.RackDevChainDeviceParamSet(track, rack, 0, dev, 16, 0.5f);
+                    e.RackDevChainDeviceParamSet(track, rack, 0, dev, 18, 1f);
+                    e.RackDevChainDeviceParamSet(track, rack, 0, dev, 24, 1f);
+                    e.RackDevChainDeviceParamSet(track, rack, 0, dev, 28, 0f);
+                    e.RackDevChainDeviceParamSet(track, rack, 0, dev, 29, 1f);
+                }
+                e.RackDevAddMacroMapping(track, rack, 0, 0, macroTargetDev, macroParam, macroMin, macroMax);
+                e.SetRoutingSidechain(track, rack, 0, 1, dev, new RoutingSidechain(keyTrack, -1, false, 0, 1));
+                int lane = e.AddPluginAutomationLane(track, rack, e.PluginParamId(track, rack, 0));
+                e.SetAutomationPoints(track, lane, new[]
+                {
+                    new AutomationPoint(0, 0.15f, 0.4f),
+                    new AutomationPoint(0.31, 0.92f),
+                    new AutomationPoint(1.1, 0.4f),
+                });
+                e.RenderOffline(new float[1024], 512, 48000);
+                return e;
+            }
+            using (var live = MakeMidiKeyedRack(10, keyActive: true))
+            using (var export = MakeMidiKeyedRack(10, keyActive: true))
+            using (var noKey = MakeMidiKeyedRack(10, keyActive: false))
+            {
+                live.Play();
+                export.Play();
+                noKey.Play();
+                float[] livePcm = Render(live, 32000, 509, offline: false);
+                float[] exportPcm = Render(export, 32000, 8192, offline: true);
+                float[] noKeyPcm = Render(noKey, 32000, 509, offline: false);
+                double error = RelativeError(livePcm, exportPcm);
+                double keyDelta = RelativeError(livePcm, noKeyPcm);
+                yield return (error < 2e-5 && keyDelta > 1e-3,
+                    $"Effect Rack macro with MIDI-keyed AutoShift keeps MIDI key and matches export (err={error:E2}, keyDelta={keyDelta:E2})");
+            }
+            using (var live = MakeMidiKeyedRack(19, keyActive: true))
+            using (var export = MakeMidiKeyedRack(19, keyActive: true))
+            using (var noKey = MakeMidiKeyedRack(19, keyActive: false))
+            {
+                live.Play();
+                export.Play();
+                noKey.Play();
+                float[] livePcm = Render(live, 32000, 509, offline: false);
+                float[] exportPcm = Render(export, 32000, 8192, offline: true);
+                float[] noKeyPcm = Render(noKey, 32000, 509, offline: false);
+                double error = RelativeError(livePcm, exportPcm);
+                double keyDelta = RelativeError(livePcm, noKeyPcm);
+                yield return (error < 2e-5 && keyDelta > 1e-3,
+                    $"Effect Rack macro with MIDI-keyed Shutter keeps MIDI key and matches export (err={error:E2}, keyDelta={keyDelta:E2})");
+            }
+        }
+        finally
+        {
+            if (File.Exists(rackKeyPath)) File.Delete(rackKeyPath);
+        }
+
+        string fluxKeyPath = Path.Combine(Path.GetTempPath(), $"nota-flux-key-{Guid.NewGuid():N}.wav");
+        try
+        {
+            var keyWave = new float[48000 * 2];
+            for (int f = 256; f < 48000; f++)
+            {
+                float s = (float)(0.8 * Math.Sin(2.0 * Math.PI * 190.0 * f / 48000.0));
+                keyWave[f * 2] = s;
+                keyWave[f * 2 + 1] = s;
+            }
+            using (var writer = new Nota.Infrastructure.WavWriter(fluxKeyPath, 48000, 2, WavBitDepth.Float32))
+                writer.WriteFrames(keyWave, 48000);
+
+            static NotaEngine MakeUnautomatedFluxRack(string clipPath, bool keyActive)
+            {
+                var e = new NotaEngine();
+                e.SetBpm(120);
+                int keyTrack = e.AddAudioTrack();
+                if (keyActive) e.AddAudioClip(keyTrack, clipPath, 0);
+                int track = e.AddInstrumentRackTrack();
+                int chain = e.RackAddChain(track, 11); // FluxSynth
+                e.RackChainInstrumentParamSet(track, chain, 2, 1f);    // Listen (React)
+                e.RackChainInstrumentParamSet(track, chain, 3, 0f);    // Target: Filter
+                e.RackChainInstrumentParamSet(track, chain, 7, 0.15f); // Filter base
+                e.SetRoutingSidechain(track, -1, chain, 0, -1, new RoutingSidechain(keyTrack, -1, false, 0, 1));
+                int clip = e.AddMidiClip(track, 0, 4);
+                var notes = new List<NotaNote>();
+                for (int b = 0; b < 32; b++)
+                    notes.Add(new NotaNote(48 + (b % 4) * 3, (b * 256.0) / 24000.0, 250.0 / 24000.0, 0.9f));
+                e.SetClipNotes(track, clip, notes.ToArray());
+                e.RenderOffline(new float[1024], 512, 48000);
+                return e;
+            }
+            using (var live = MakeUnautomatedFluxRack(fluxKeyPath, keyActive: true))
+            using (var export = MakeUnautomatedFluxRack(fluxKeyPath, keyActive: true))
+            using (var silentKey = MakeUnautomatedFluxRack(fluxKeyPath, keyActive: false))
+            {
+                live.Play();
+                export.Play();
+                silentKey.Play();
+                // 1024-frame blocks split at the 256-sample MIDI note boundaries inside RackInstrument::renderAt,
+                // whereas 256-frame callbacks start each piece at offset 0 of its block.
+                float[] livePcm = Render(live, 8192, 1024, offline: false);
+                float[] exportPcm = Render(export, 8192, 256, offline: true);
+                float[] silentPcm = Render(silentKey, 8192, 1024, offline: false);
+                double error = RelativeError(livePcm, exportPcm);
+                double keyDelta = RelativeError(livePcm, silentPcm);
+                yield return (error < 2e-5 && keyDelta > 1e-3,
+                    $"Unautomated Instrument Rack FluxSynth advances sidechain across MIDI splits (err={error:E2}, keyDelta={keyDelta:E2})");
+            }
+        }
+        finally
+        {
+            if (File.Exists(fluxKeyPath)) File.Delete(fluxKeyPath);
+        }
     }
 }

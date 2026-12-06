@@ -160,15 +160,14 @@ class NOTA_DSP_API Device {
     virtual bool canSwitchSidechainSignal() const { return false; }
     virtual bool wantsMidiKeyWhenSilent() const { return false; }
     virtual void setMidiKey(const MidiEv* /*evs*/, int32_t /*n*/) {}
-    virtual void setMidiKeyBlock(const MidiKeyBlock& block) {
-        if (block.events) setMidiKey(block.events, block.count);
-    }
+    virtual void setMidiKeyBlock(const MidiKeyBlock& block) { setMidiKey(block.events, block.count); }
     void feedMidiKeyBlock(const MidiKeyBlock& block) {
         midiKeyBlock_ = block;
         hasMidiKeyBlock_ = true;
         setMidiKeyBlock(block);
     }
-    void rebindKeySlice(int32_t offset, int32_t frames);
+    void processSlice(
+        float* buf, int32_t frames, const AutomationRenderContext* automation, int32_t offset, int32_t keyOffset);
     virtual void clearSavedKeys() noexcept {
         sidechainBuf_ = nullptr;
         sidechainFrames_ = 0;

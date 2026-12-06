@@ -116,6 +116,10 @@ void DrumRack::render(float* out, int32_t frames) {
     renderBlock(out, frames, nullptr, 0);
 }
 
+void DrumRack::renderAt(float* out, int32_t frames, int32_t offset) {
+    renderBlock(out, frames, nullptr, offset);
+}
+
 void DrumRack::renderWithAutomation(
     float* out, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) {
     renderBlock(out, frames, &automation, offset);

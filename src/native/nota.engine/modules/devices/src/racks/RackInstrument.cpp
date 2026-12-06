@@ -483,6 +483,10 @@ void RackInstrument::render(float* out, int32_t frames) {
     renderBlock(out, frames, nullptr, 0);
 }
 
+void RackInstrument::renderAt(float* out, int32_t frames, int32_t offset) {
+    renderBlock(out, frames, nullptr, offset);
+}
+
 void RackInstrument::renderWithAutomation(
     float* out, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) {
     renderBlock(out, frames, &automation, offset);
