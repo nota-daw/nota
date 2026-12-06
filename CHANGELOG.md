@@ -23,6 +23,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Demo song** (#124). **Help → Open demo project** (also in the command palette) opens
+  "Night Drive", a short song made only with Nota's own instruments, factory presets and a
+  factory drum kit: drums, bass, keys, pad and lead across four sections (Intro, Verse,
+  Drop, Outro), with a Session scene for each, a Rhythm group, sends to the Reverb and Delay
+  returns and a fade-in on the pad's volume. On a first launch, while there are no recent
+  projects, the start window offers it next to **New project** and **Open project…**. It
+  opens as an untitled project with nothing to undo, so saving asks where and suggests its
+  name.
 - **Assistant with a language model** (#607). **Settings → Assistant model** connects the Assistant to an Ollama or OpenAI-compatible server (LM Studio, llama-server and others) by address and optional API key, kept in the system password store, and lists the server's models to pick from. Answers to questions come from the manual, with numbered citations and **Show me**; Nota falls back to manual search when the server is unreachable.
 - The Assistant keeps chats as sessions: start a new one, reopen or delete earlier ones from the panel's menu.
 - In **Act** mode the Assistant changes the project through Nota's own tools — adds and renames tracks, sets tempo, mixes, adds devices and more. Each tool call shows as a step you can expand; deleting anything waits for **Allow**, **Allow for this request** or **Deny**; one **Undo** takes a whole request back, and Undo during a request stops it. **Ask** mode only reads the project and explains how to do things; the chat stays in Ask while recording. You can use the keyboard to pick a model in Settings or switch between Ask and Act while the Assistant is idle.

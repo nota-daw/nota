@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // Welcome screen — the launcher shown on startup (see MainWindow.ShowWelcomeAsync), as
-// drawn in nota-design/Nota Start.html. Brand header, New / Open actions, a list of
-// recent projects (click selects, double-click / Return opens, ↑ ↓ move), and shortcuts to
-// Settings and What's New, plus banners for crash recovery and a newer release on
+// drawn in nota-design/Nota Start.html. Brand header, New / Open actions (and, while there
+// are no recent projects, the demo song — #124), a list of recent projects (click selects,
+// double-click / Return opens, ↑ ↓ move), and shortcuts to Settings and What's New, plus banners for crash recovery and a newer release on
 // GitHub (which downloads and installs it in place — see AppUpdates). New / Open / a recent project close the launcher and hand
 // off to the main window; Settings and What's New open as child dialogs so the user
 // stays on the launcher.
@@ -45,7 +45,8 @@ public sealed class WelcomeWindow : NotaWindow
         Action<bool> onShowOnStartupChanged,
         string? recoveryMessage = null,
         Action? onRecover = null,
-        Action? onDismissRecovery = null)
+        Action? onDismissRecovery = null,
+        Action? onOpenDemo = null)
     {
         Title = Loc.T("welcome.welcome_to_nota");
         Width = 640;
@@ -101,6 +102,15 @@ public sealed class WelcomeWindow : NotaWindow
         openBtn.Click += (_, _) => { Close(); onOpen(); };
         actions.Children.Add(newBtn);
         actions.Children.Add(openBtn);
+        // The demo song, offered when the caller has it to offer (a first launch: no recent
+        // projects yet). Help → Open demo project opens it any time.
+        if (onOpenDemo is not null)
+        {
+            var demoBtn = new Button { Content = Loc.T("common.open_demo_project") };
+            ToolTip.SetTip(demoBtn, Loc.T("welcome.demo_project_tip"));
+            demoBtn.Click += (_, _) => { Close(); onOpenDemo(); };
+            actions.Children.Add(demoBtn);
+        }
         Grid.SetRow(actions, 1);
         root.Children.Add(actions);
 

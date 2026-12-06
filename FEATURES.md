@@ -90,6 +90,12 @@ plug-ins, groups and returns sleep until they have something to play.
   instrument track (Nota Volt), an audio track and two returns — **Reverb** (Nota Reverb)
   and **Delay** (Nota Delay), both Wet Only — ready to send to; it opens unmodified, with
   nothing to undo.
+- **Demo song**: **Help → Open demo project** (also in the command palette, and on the start
+  window while there are no recent projects) opens "Night Drive" — 33 bars at 124 BPM in
+  A minor, made only with Nota's own instruments, factory presets and the Linnwood kit:
+  Drums and Bass in a **Rhythm** group, Keys, Pad and Lead, sections Intro, Verse, Drop and
+  Outro with a Session scene each, Reverb and Delay sends and a pad fade-in on its Volume
+  lane. It opens untitled, with nothing to undo; the first save suggests its name.
 - **Version history**: every save records a version inside the project. The browser's
   **History** tab draws them as a branching tree (the current one has an orange dot), each
   described by what it changed ("Added Bass · Tempo 120.00 → 124.00"); switch
