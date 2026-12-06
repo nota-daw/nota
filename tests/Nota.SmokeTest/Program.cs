@@ -183,6 +183,11 @@ if (args.Contains("--plugin-load"))
     foreach (var (ok, label) in PluginLoadTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--hosted-automation"))
+{
+    foreach (var (ok, label) in HostedRenderPoolTests.Run(automationOnly: true)) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--hosted-render-pool"))
 {
     foreach (var (ok, label) in HostedRenderPoolTests.Run()) Check(ok, label);
@@ -1391,6 +1396,12 @@ if (args.Length >= 1 && args[0] == "--sidechain-sync")
     Console.WriteLine("-- sidechain sync --");
     foreach (var (ok, label) in SidechainSyncTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "SIDECHAIN SYNC PASSED" : $"SIDECHAIN SYNC FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+if (args.Length >= 1 && args[0] == "--automation-render")
+{
+    foreach (var (ok, label) in ArrangementAutomationRenderTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "AUTOMATION RENDER PASSED" : $"AUTOMATION RENDER FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Free LFOs sound the same in playback and export (#1187) alone: `--lfo-export`. Also part of the full run.
@@ -16792,6 +16803,7 @@ Console.WriteLine("-- synth lfo sync --");
 foreach (var (ok, label) in SynthLfoSyncTests.Run()) Check(ok, label);
 Console.WriteLine("-- lfo export --");
 foreach (var (ok, label) in EffectLfoExportTests.Run()) Check(ok, label);
+foreach (var (ok, label) in ArrangementAutomationRenderTests.Run()) Check(ok, label);
 foreach (var (ok, label) in SidechainSyncTests.Run()) Check(ok, label);
 Console.WriteLine("-- preset init --");
 foreach (var (ok, label) in PresetInitTests.Run()) Check(ok, label);

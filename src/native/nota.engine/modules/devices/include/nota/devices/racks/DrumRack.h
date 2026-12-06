@@ -33,6 +33,10 @@ class NOTA_DEVICES_API DrumRack final : public RackInstrument {
     void allNotesOff() override;
 
     void render(float* out, int32_t frames) override;
+    void renderAt(float* out, int32_t frames, int32_t offset) override;
+    void renderWithAutomation(
+        float* out, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) override;
+    void applyAutomationAt(const dsp::AutomationRenderContext& automation, int32_t offset) override;
 
     bool isIdle() const override {
         if (requiresActiveProcessing()) return false;
@@ -43,8 +47,11 @@ class NOTA_DEVICES_API DrumRack final : public RackInstrument {
 
   private:
     uint32_t renderSerial_ = 1;
-    NOTA_NOINLINE void beginRender(RackState& st, int32_t frames);
-    NOTA_NOINLINE void renderChunk(RackState& st, float* out, int32_t frames, int32_t tapAt);
+    void renderBlock(float* out, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset);
+    NOTA_NOINLINE void beginRender(
+        RackState& st, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset);
+    NOTA_NOINLINE void renderChunk(RackState& st, float* out, int32_t frames, int32_t tapAt,
+        const dsp::AutomationRenderContext* automation, int32_t offset);
     static int32_t tunedNote(const ChainControls& ctl, int32_t pitch) {
         return std::clamp(pitch + ctl.tune.load(std::memory_order_relaxed), 0, 127);
     }

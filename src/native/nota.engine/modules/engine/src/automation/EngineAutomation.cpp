@@ -165,8 +165,11 @@ static void applyTrackLanes(Track& t, double beat, double beatEnd) {
     }
 }
 
-void AutomationOps::applyMasterLanes(Track& master, double beat) {
-    applyTrackLanes(master, beat, beat);
+void AutomationOps::applyMasterLanes(Graph& graph, double beat) {
+    if (const auto* plan = graph.routingPlan.get())
+        applyCompiledTrackLanes(*graph.masterTrack, plan->masterLaneTargets(), false, beat, beat);
+    else
+        applyTrackLanes(*graph.masterTrack, beat, beat);
 }
 
 const TrackLane* AutomationOps::masterPanLane(const Track& master) {

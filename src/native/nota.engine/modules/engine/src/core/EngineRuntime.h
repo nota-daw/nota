@@ -358,7 +358,7 @@ class EngineRuntime {
     void renderSessionSlotRaw(
         Track& t, float* dst, int32_t frames, double spb, Graph* g = nullptr, double blockStart = 0);
     int applyMidiEffects(Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb,
-        bool playing, bool trackOutputOwnership = true);
+        bool playing, bool trackOutputOwnership = true, const dsp::AutomationRenderContext* automation = nullptr);
     void applyMidiCcRouting(Track& t, const Graph* g = nullptr, size_t trackIdx = SIZE_MAX);
     void renderSessionAudioSlotRaw(Track& t, float* dst, int32_t frames, double spb);
     void renderAudioClipsRaw(

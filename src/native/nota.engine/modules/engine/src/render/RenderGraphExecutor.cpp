@@ -4,6 +4,8 @@
 // RenderGraphExecutor — parallel wave execution and deterministic bus reduction.
 
 #include "render/RenderGraphExecutor.h"
+#include "render/RenderAutomationClock.h"
+#include "render/RenderParameterAutomation.h"
 #include "render/RenderGraphContext.h"
 
 #include "model/Track.h"
@@ -85,6 +87,13 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
     // thread-local stamp (perf gate).
     std::optional<RoutingOutputScope> outputScope;
     if (eng.keyActivityBlock_) outputScope.emplace(overridePlanar ? 0 : eng.keyActivityBlock_);
+    // Ahead-rendered tracks have no device automation and use their own clock.
+    std::optional<RenderParameterAutomation> automation;
+    if (!overridePlanar && playing && spb > 0.0 && !t.automation.empty()) {
+        const double start = eng.transport_.hasTempoMap() ? eng.transport_.playheadSamples() : blockStart;
+        automation.emplace(g, t, automationRenderClock(eng.transport_, start, spb, playing));
+    }
+    const auto* automationContext = automation ? automation->context() : nullptr;
     const int32_t nd = static_cast<int32_t>(t.devices.size());
     dsp::PlanarStereoBuffer* planar = nullptr;
     if (overridePlanar && overridePlanar->readyFor(frames)) {
@@ -125,7 +134,10 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
                     eng.feedDeviceKey(g, *dk, t.id(), frames, overridePlanar == nullptr);
                     if (spb > 0.0) dk->setTransport(blockStart / spb, spb, playing);
                     dk->setTransportInfo(ti);
-                    dk->processPlanar(span, frames);
+                    if (automationContext) dk->processPlanarWithAutomation(span, frames, *automationContext, 0);
+                    else
+                        dk->processPlanar(span, frames);
+                    if (dk->hasSavedKeys()) dk->clearSavedKeys();
                     if (eng.keyActivityBlock_)
                         RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
                 }
@@ -138,7 +150,10 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
         eng.feedDeviceKey(g, *d, t.id(), frames, overridePlanar == nullptr);
         if (spb > 0.0) d->setTransport(blockStart / spb, spb, playing);
         d->setTransportInfo(ti);
-        d->process(buf, frames);
+        if (automationContext) d->processWithAutomation(buf, frames, *automationContext, 0);
+        else
+            d->process(buf, frames);
+        if (d->hasSavedKeys()) d->clearSavedKeys();
         if (eng.keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, buf, frames);
     }
 }
@@ -572,6 +587,7 @@ void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int
     }
 
     const double srLaw = eng.transport_.sampleRate() > 0 ? eng.transport_.sampleRate() : 44100.0;
+    const auto clock = automationRenderClock(eng.transport_, elapsedStart, spb, playing);
     if (eng.hybrid_ && eng.deviceBlock_) beginHybridSegment(eng, g, frames, blockStart, spb, srLaw, playing);
     if (spb > 0.0) {
         if (g->hasAutomation) eng.automation().applyAutomation(g, blockStart / spb, (blockStart + frames) / spb);
@@ -591,6 +607,7 @@ void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int
     ctx.blockStart = blockStart;
     ctx.playing = playing;
     ctx.spb = spb;
+    if (g->hasAutomation) ctx.automationClock = clock;
     ctx.sr = srLaw;
     ctx.cueOn = eng.cueSeg_ != nullptr;
     ctx.arrangementActive = eng.arrangementActive_.load(std::memory_order_relaxed);

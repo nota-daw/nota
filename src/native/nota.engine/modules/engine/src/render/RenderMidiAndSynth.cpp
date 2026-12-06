@@ -9,6 +9,8 @@
 #include "model/EngineTypes.h"
 #include "model/ArticulationTable.h"
 #include "render/RenderHelpers.h"
+#include "render/RenderAutomationClock.h"
+#include "render/RenderParameterAutomation.h"
 #include "model/ArticulationSchedule.h"
 #include "render/RenderGraphExecutor.h"
 #include "render/RenderRoutingPlan.h"
@@ -29,6 +31,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <vector>
 
 namespace nota::detail {
@@ -544,8 +547,14 @@ int EngineRuntime::computeInstrumentMidi(Track& t, MidiEv* evs, int32_t frames, 
     // instrument. Driven by the transport beat when playing, else the device's own
     // clock. The chain may consume/generate events, so re-sort afterwards.
     if (!t.midiEffects.empty()) {
+        std::optional<RenderParameterAutomation> automation;
+        if (g && playing && spb > 0.0 && !t.automation.empty()) {
+            const double start = transport_.hasTempoMap() ? transport_.playheadSamples() : blockStart;
+            automation.emplace(g, t, automationRenderClock(transport_, start, spb, playing));
+        }
         MidiEv scratch[1024];
-        n = applyMidiEffects(t, evs, n, scratch, frames, spb > 0.0 ? blockStart / spb : 0.0, spb, playing);
+        n = applyMidiEffects(t, evs, n, scratch, frames, spb > 0.0 ? blockStart / spb : 0.0, spb, playing, true,
+            automation ? automation->context() : nullptr);
         applyMidiCcRouting(t, g, trackIdx);
         std::sort(evs, evs + n, midiEvLess);
     } else if (t.instrument && t.instrument->asRack())
@@ -746,7 +755,7 @@ void EngineRuntime::feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool me
         const auto& source = *g->tracks[j];
         const bool playable = source.type() == TrackType::Instrument && !(source.frozen() && source.frozenBuf);
         if (measure && keyActivityBlock_ && playable && rs_->blockMidiN[j] > 0) d.keyActivity.observeMidi();
-        d.setMidiKeyBlock({srcTrackId, rs_->blockMidi[j].data(), rs_->blockMidiN[j],
+        d.feedMidiKeyBlock({srcTrackId, rs_->blockMidi[j].data(), rs_->blockMidiN[j],
             playable ? &rs_->blockMidiStart[j] : nullptr, playable ? source.liveHeld->midiKey.mask : 0});
     };
     if (const RenderRoutingPlan* plan = g->routingPlan.get()) {
@@ -756,7 +765,7 @@ void EngineRuntime::feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool me
             feedAt(static_cast<size_t>(j));
             return;
         }
-        d.setMidiKeyBlock({srcTrackId});
+        d.feedMidiKeyBlock({srcTrackId});
         return;
     }
     for (size_t j = 0; j < nt; ++j)
@@ -764,7 +773,7 @@ void EngineRuntime::feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool me
             feedAt(j);
             return;
         }
-    d.setMidiKeyBlock({srcTrackId});
+    d.feedMidiKeyBlock({srcTrackId});
 }
 
 // Renders the instrument's dry stereo (pre-fader) into `dst` (zeroed here) from this block's
@@ -1169,8 +1178,14 @@ bool EngineRuntime::renderInstrumentRaw(
         ab.seamEnd = seamEndSamples_;
         an = scheduleArticulations(t.midiClips.read(), *t.articulationTable, ab, aev, kMaxBlockArt);
     }
-    const bool wroteAudio =
-        playEvents(*inst, dst, frames, evs, n, xev, xn, aev, an, spb > 0.0 ? blockStart / spb : 0.0, spb, playing, [&] {
+    std::optional<RenderParameterAutomation> automation;
+    if (g && playing && spb > 0.0 && !t.automation.empty()) {
+        const double start = transport_.hasTempoMap() ? transport_.playheadSamples() : blockStart;
+        automation.emplace(g, t, automationRenderClock(transport_, start, spb, playing));
+    }
+    const bool wroteAudio = playEvents(
+        *inst, dst, frames, evs, n, xev, xn, aev, an, spb > 0.0 ? blockStart / spb : 0.0, spb, playing,
+        [&] {
             if (g) return;
             if (t.liveHeld)
                 t.liveHeld->takePedalReleases([&](int cc) { deliverExpr(*inst, -1, kCtlDimBase + cc, 0.0f); });
@@ -1182,7 +1197,8 @@ bool EngineRuntime::renderInstrumentRaw(
                     continue; // another input still holds this pedal down
                 deliverExpr(*inst, e.pitch, e.expr, e.velocity);
             }
-        });
+        },
+        automation ? automation->context() : nullptr);
     if (!wroteAudio) return false;
 
     // MIDI clip volume envelope (M9 follow-up): scale the instrument output per

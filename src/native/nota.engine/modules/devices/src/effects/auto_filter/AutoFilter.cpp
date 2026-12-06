@@ -70,6 +70,8 @@ void AutoFilter::setSampleRate(double sr, int32_t /*maxBlock*/) {
     holdLeft_ = 0;
     armed_ = true;
     primed_ = false;
+    ctrlLeft_ = 0;
+    lastCtl_ = {};
     histAcc_ = 0.0;
     histEnvMax_ = 0.0f;
     quietSamples_ = 0;
@@ -300,6 +302,7 @@ void AutoFilter::process(float* buf, int32_t frames) {
     // point of the song had it run from the start, so playback from here and an export from here
     // sweep alike (#1187). It used to carry on from earlier plays, while an export began at phase 0.
     if (clock_.restart()) {
+        ctrlLeft_ = 0;
         shEpoch_ = 0;
         shCycle_ = kNoCycle;
         if (retrig) doRetrig = true;
@@ -310,7 +313,6 @@ void AutoFilter::process(float* buf, int32_t frames) {
     }
 
     float inPk = 0.0f, outPk = 0.0f;
-    double lastLfoL = 0.0, lastPhase = 0.0, fcLast = baseHz, fcRLast = baseHz, resLast = resBase;
     bool held = false;
 
     // Idle skip: silent input on settled filters leaves the buffer untouched.
@@ -339,16 +341,14 @@ void AutoFilter::process(float* buf, int32_t frames) {
         }
         int32_t j = 0;
         while (j < frames) {
-            const int32_t block = std::min(kCtrl, frames - j);
-            const double beat = sync ? beatStart_ + static_cast<double>(j) / spb_ : 0.0;
-            CtlOut co;
-            controlChunk(co, beat, sync, doRetrig, envBip, offset, stPhase, lfoWave, lfoMorph, divBeats, retrig, lfoDep,
-                smCoef, baseOct, resBase, glide, toFreq, toRes, nyq);
-            lastLfoL = co.lfoL;
-            lastPhase = co.phase;
-            fcLast = co.fcL;
-            fcRLast = co.fcR;
-            resLast = co.resN;
+            if (ctrlLeft_ <= 0) {
+                const double beat = sync ? beatStart_ + static_cast<double>(j) / spb_ : 0.0;
+                controlChunk(lastCtl_, beat, sync, doRetrig, envBip, offset, stPhase, lfoWave, lfoMorph, divBeats,
+                    retrig, lfoDep, smCoef, baseOct, resBase, glide, toFreq, toRes, nyq);
+                ctrlLeft_ = kCtrl;
+            }
+            const int32_t block = std::min(ctrlLeft_, frames - j);
+            ctrlLeft_ -= block;
             histEnvMax_ = std::max(histEnvMax_, env_);
             histAcc_ += block;
             while (histAcc_ >= histStep) {
@@ -356,7 +356,7 @@ void AutoFilter::process(float* buf, int32_t frames) {
                 const uint32_t hw = histW_.load(std::memory_order_relaxed);
                 histEnv_[hw & (kHist - 1)] = histEnvMax_;
                 histCut_[hw & (kHist - 1)] =
-                    static_cast<float>(std::clamp(std::log(co.fcL / 30.0) / std::log(18000.0 / 30.0), 0.0, 1.0));
+                    static_cast<float>(std::clamp(std::log(lastCtl_.fcL / 30.0) / std::log(18000.0 / 30.0), 0.0, 1.0));
                 histW_.store(hw + 1, std::memory_order_relaxed);
                 histEnvMax_ = env_;
             }
@@ -366,7 +366,8 @@ void AutoFilter::process(float* buf, int32_t frames) {
         uint32_t sws = scopeW_.load(std::memory_order_relaxed);
         for (int32_t s = 0; s < frames; ++s) scope_[(sws++) & (kScope - 1)] = 0.0f;
         scopeW_.store(sws, std::memory_order_relaxed);
-        publishTelemetry(fcLast, fcRLast, resLast, lastLfoL, lastPhase, held, lfoOn, 0.0f, 0.0f, frames, sr_);
+        publishTelemetry(lastCtl_.fcL, lastCtl_.fcR, lastCtl_.resN, lastCtl_.lfoL, lastCtl_.phase, held, lfoOn, 0.0f,
+            0.0f, frames, sr_);
         clock_.advance(frames);
         return;
     }
@@ -374,24 +375,25 @@ void AutoFilter::process(float* buf, int32_t frames) {
     uint32_t sw = scopeW_.load(std::memory_order_relaxed); // block-decimated ring index
     int32_t i = 0;
     while (i < frames) {
-        const int32_t block = std::min(kCtrl, frames - i);
-        const double beat = sync ? beatStart_ + static_cast<double>(i) / spb_ : 0.0;
-
-        CtlOut co;
-        controlChunk(co, beat, sync, doRetrig, envBip, offset, stPhase, lfoWave, lfoMorph, divBeats, retrig, lfoDep,
-            smCoef, baseOct, resBase, glide, toFreq, toRes, nyq);
-        const double k = 1.0 / (0.5 + co.resN * 14.5);
-        const double gL = std::tan(nota::math::rounded::piTo14Places * co.fcL / sr_);
-        const double gR = std::tan(nota::math::rounded::piTo14Places * co.fcR / sr_);
-        svf_[0].setCoeffs(1.0 / (1.0 + gL * (gL + k)), gL / (1.0 + gL * (gL + k)), gL * gL / (1.0 + gL * (gL + k)), k);
-        svf_[1].setCoeffs(1.0 / (1.0 + gL * (gL + k)), gL / (1.0 + gL * (gL + k)), gL * gL / (1.0 + gL * (gL + k)), k);
-        svf_[2].setCoeffs(1.0 / (1.0 + gR * (gR + k)), gR / (1.0 + gR * (gR + k)), gR * gR / (1.0 + gR * (gR + k)), k);
-        svf_[3].setCoeffs(1.0 / (1.0 + gR * (gR + k)), gR / (1.0 + gR * (gR + k)), gR * gR / (1.0 + gR * (gR + k)), k);
-        lastLfoL = co.lfoL;
-        lastPhase = co.phase;
-        fcLast = co.fcL;
-        fcRLast = co.fcR;
-        resLast = co.resN;
+        if (ctrlLeft_ <= 0) {
+            const double beat = sync ? beatStart_ + static_cast<double>(i) / spb_ : 0.0;
+            controlChunk(lastCtl_, beat, sync, doRetrig, envBip, offset, stPhase, lfoWave, lfoMorph, divBeats, retrig,
+                lfoDep, smCoef, baseOct, resBase, glide, toFreq, toRes, nyq);
+            const double k = 1.0 / (0.5 + lastCtl_.resN * 14.5);
+            const double gL = std::tan(nota::math::rounded::piTo14Places * lastCtl_.fcL / sr_);
+            const double gR = std::tan(nota::math::rounded::piTo14Places * lastCtl_.fcR / sr_);
+            svf_[0].setCoeffs(
+                1.0 / (1.0 + gL * (gL + k)), gL / (1.0 + gL * (gL + k)), gL * gL / (1.0 + gL * (gL + k)), k);
+            svf_[1].setCoeffs(
+                1.0 / (1.0 + gL * (gL + k)), gL / (1.0 + gL * (gL + k)), gL * gL / (1.0 + gL * (gL + k)), k);
+            svf_[2].setCoeffs(
+                1.0 / (1.0 + gR * (gR + k)), gR / (1.0 + gR * (gR + k)), gR * gR / (1.0 + gR * (gR + k)), k);
+            svf_[3].setCoeffs(
+                1.0 / (1.0 + gR * (gR + k)), gR / (1.0 + gR * (gR + k)), gR * gR / (1.0 + gR * (gR + k)), k);
+            ctrlLeft_ = kCtrl;
+        }
+        const int32_t block = std::min(ctrlLeft_, frames - i);
+        ctrlLeft_ -= block;
 
         for (int32_t n = 0; n < block; ++n, ++i) {
             const float l = buf[i * 2], r = buf[i * 2 + 1];
@@ -436,7 +438,7 @@ void AutoFilter::process(float* buf, int32_t frames) {
             const uint32_t hw = histW_.load(std::memory_order_relaxed);
             histEnv_[hw & (kHist - 1)] = histEnvMax_;
             histCut_[hw & (kHist - 1)] =
-                static_cast<float>(std::clamp(std::log(co.fcL / 30.0) / std::log(18000.0 / 30.0), 0.0, 1.0));
+                static_cast<float>(std::clamp(std::log(lastCtl_.fcL / 30.0) / std::log(18000.0 / 30.0), 0.0, 1.0));
             histW_.store(hw + 1, std::memory_order_relaxed);
             histEnvMax_ = env_;
         }
@@ -452,7 +454,8 @@ void AutoFilter::process(float* buf, int32_t frames) {
     idle_ = quietSamples_ > kIdleSamples;
 
     // ---- telemetry -----------------------------------------------------------
-    publishTelemetry(fcLast, fcRLast, resLast, lastLfoL, lastPhase, held, lfoOn, inPk, outPk, frames, sr_);
+    publishTelemetry(lastCtl_.fcL, lastCtl_.fcR, lastCtl_.resN, lastCtl_.lfoL, lastCtl_.phase, held, lfoOn, inPk, outPk,
+        frames, sr_);
     clock_.advance(frames);
 }
 

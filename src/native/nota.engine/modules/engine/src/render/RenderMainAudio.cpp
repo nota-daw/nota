@@ -24,6 +24,8 @@
 #include "render/RenderHelpers.h"
 #include "render/RenderRoutingPlan.h"
 #include "render/HybridBufferController.h"
+#include "render/RenderAutomationClock.h"
+#include "render/RenderMixerAutomation.h"
 
 #include <algorithm>
 #include <array>
@@ -60,6 +62,7 @@ void EngineRuntime::mixMainAudio(
         }
         const double srLaw = transport_.sampleRate() > 0 ? transport_.sampleRate() : 44100.0;
         const float panLawStep = static_cast<float>(1.0 / (0.010 * srLaw));
+        const auto mixerClock = automationRenderClock(transport_, elapsedStart, spb, playing);
         const float stereoA = cachedStereoBlockStep(frames, srLaw); // Stereo Map averages (specs/008)
         if (hybrid_ && deviceBlock_)
             RenderGraphExecutor::beginHybridSegment(*this, g, frames, blockStart, spb, srLaw, playing);
@@ -575,17 +578,19 @@ void EngineRuntime::mixMainAudio(
                     const bool cueOnly = bus ? t.mute() : w.cueOnly;
                     const bool toMix = bus ? !cueOnly : w.toMix && !cueOnly;
                     const float vol = t.volume(), pan = std::clamp(t.pan(), -1.0f, 1.0f);
-                    if (group) {
-                        // Grouping remains unity at centre; receiving audio tracks keep the
-                        // normal channel pan law, independently of their visual group membership.
-                        simd_audio::scaleStereo(mixTmp_.data(), post, (pan <= 0 ? 1.0f : 1.0f - pan) * vol,
-                            (pan >= 0 ? 1.0f : 1.0f + pan) * vol, frames);
-                    } else {
-                        const render_detail::PanStage ps(pan, vol, panLawTo_, panLawFrom_, panLawPos_, panLawStep);
-                        if (!ps.cross) simd_audio::scaleStereo(mixTmp_.data(), post, ps.to.ll, ps.to.rr, frames);
-                        else
-                            for (int32_t f = 0; f < frames; ++f)
-                                ps.apply(f, post[f * 2], post[f * 2 + 1], mixTmp_[f * 2], mixTmp_[f * 2 + 1]);
+                    if (!renderMixerAutomation(t, mixerClock, post, mixTmp_.data(), frames,
+                            {vol, pan, panLawTo_, panLawFrom_, panLawPos_, panLawStep})) {
+                        if (group) {
+                            // Grouping remains unity at centre, in either pan law.
+                            simd_audio::scaleStereo(mixTmp_.data(), post, (pan <= 0 ? 1.0f : 1.0f - pan) * vol,
+                                (pan >= 0 ? 1.0f : 1.0f + pan) * vol, frames);
+                        } else {
+                            const render_detail::PanStage ps(pan, vol, panLawTo_, panLawFrom_, panLawPos_, panLawStep);
+                            if (!ps.cross) simd_audio::scaleStereo(mixTmp_.data(), post, ps.to.ll, ps.to.rr, frames);
+                            else
+                                for (int32_t f = 0; f < frames; ++f)
+                                    ps.apply(f, post[f * 2], post[f * 2 + 1], mixTmp_[f * 2], mixTmp_[f * 2 + 1]);
+                        }
                     }
                     if (routeSlot >= 0 && !tapMuted && !cueOnly)
                         simd_audio::addStereoScaled(

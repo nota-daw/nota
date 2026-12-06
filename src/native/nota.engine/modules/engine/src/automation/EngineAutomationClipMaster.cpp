@@ -9,6 +9,7 @@
 #include "core/EngineRuntime.h"
 #include "tracks/TrackOps.h"
 #include "recording/RecordingOps.h"
+#include "render/RenderAutomationClock.h"
 #include "session/SessionOps.h"
 #include "core/TempoMap.h"
 #include "model/MidiClip.h"
@@ -114,6 +115,18 @@ int32_t AutomationOps::tempoLaneSelfTest() {
     if (!set(lane, {{0, 120, 0}, {8, 90, -0.4f}})) return 17;
     const auto placed = e.findTrackAuthoring(audio)->clips.back().startBeat;
     if (std::fabs(e.beatToSeconds(placed) - clipSeconds) > 1e-9) return 18;
+    {
+        e.transport_.attachTempoMap(e.tempoMap());
+        const auto clock = automationRenderClock(e.transport_, 0.0, 24000.0, true);
+        e.transport_.advanceBy(48000);
+        const auto ti0 = clock.transportInfoAtOffset(0);
+        const auto tiMid = clock.transportInfoAtOffset(24000);
+        e.transport_.detachTempoMap();
+        if (std::fabs(ti0.bpm - e.tempoMap()->clockBpm(ti0.ppqPosition)) > 1e-9 ||
+            std::fabs(tiMid.bpm - e.tempoMap()->clockBpm(tiMid.ppqPosition)) > 1e-9 ||
+            std::fabs(tiMid.bpm - ti0.bpm) < 1.0)
+            return 22;
+    }
 
     // 7: a section move leaves the Tempo lane (the ruler) where it is, and the map with it.
     e.setSections({{0, 8, "A"}, {8, 8, "B"}}, false);

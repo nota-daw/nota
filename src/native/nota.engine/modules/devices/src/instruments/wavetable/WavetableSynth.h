@@ -248,6 +248,8 @@ class WavetableSynth final : public Instrument, public dsp::capabilities::IWavet
     void allNotesOff() override;
 
     void render(float* out, int32_t frames) override;
+    void renderWithAutomation(
+        float* out, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) override;
 
   private:
     static constexpr int kBanks = 4, kFrames = 16, kTableSize = 2048, kUnison = 7, kVoices = 16;
@@ -428,19 +430,22 @@ class WavetableSynth final : public Instrument, public dsp::capabilities::IWavet
     struct BlockArrays;
     struct BatchParams;
     struct BatchWork;
+    struct BendAutomation;
     NOTA_NOINLINE BlockScalars snapshotBlockParams(int32_t frames, BlockArrays& a);
     NOTA_NOINLINE bool publishBlockTelemetry(const BlockScalars& s, const BlockArrays& a) noexcept;
     void stepFilterSmoothing(
         const BlockScalars& s, double& f1base, double& f2base, double& reso1, double& reso2) noexcept;
     void stepLfos(const BlockScalars& s, double& lfo1, double& lfo2) noexcept;
     float processFxAndMixSample(const BlockScalars& s, float mixL, float mixR, float* dstSample) noexcept;
-    bool renderVoiceSample(const BlockScalars& s, const BlockArrays& a, Voice& v, double lfo1, double lfo2,
-        const BatchWork* bw, int32_t bwIdx, double scalarF1, double scalarF2, double scalarR1, double scalarR2,
-        float& outL, float& outR) const noexcept;
+    bool renderVoiceSample(const BlockScalars& s, const BlockArrays& a, Voice& v, double bendMul, double lfo1,
+        double lfo2, const BatchWork* bw, int32_t bwIdx, double scalarF1, double scalarF2, double scalarR1,
+        double scalarR2, float& outL, float& outR) const noexcept;
+    template <bool Automated>
     void renderVoiceBatch(const BatchParams& bp, const BatchWork& bw, int32_t chunk, Voice* const* vList, int vCount,
         float* dstL, float* dstR) const;
-    NOTA_NOINLINE bool renderLinear(float* out, int32_t frames);
-    NOTA_NOINLINE bool renderBatched(float* out, int32_t frames);
+    template <bool Automated> void renderBlock(float* out, int32_t frames, BendAutomation* bend);
+    template <bool Automated> NOTA_NOINLINE bool renderLinear(float* out, int32_t frames, BendAutomation* bend);
+    template <bool Automated> NOTA_NOINLINE bool renderBatched(float* out, int32_t frames, BendAutomation* bend);
 
     static constexpr int32_t kModChunk = 1024;
     Voice voices_[kVoices];

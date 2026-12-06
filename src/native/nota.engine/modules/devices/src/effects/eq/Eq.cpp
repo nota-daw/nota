@@ -80,6 +80,8 @@ void Eq::setSampleRate(double sr, int32_t maxBlock) {
     warmDcY1_[0] = warmDcY1_[1] = 0.0f;
     lastWarm_ = get(Character) >= 0.5f;
     primed_ = false;
+    ctrlLeft_ = 0;
+    ctrlPos_ = 0;
     inPk_ = outPk_ = 0.0f;
     quietSamples_ = 0;
     idle_ = false;

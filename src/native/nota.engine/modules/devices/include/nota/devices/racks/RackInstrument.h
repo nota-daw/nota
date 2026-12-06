@@ -50,6 +50,8 @@ class NOTA_DEVICES_API RackInstrument : public dsp::Instrument, public RackCore 
 
     bool takesBlockMidi() const override;
     void blockMidi(const dsp::MidiEv* evs, int n, int32_t frames, double beatStart, double spb, bool playing) override;
+    void blockMidiWithAutomation(const dsp::MidiEv* evs, int32_t n, int32_t frames, double beatStart, double spb,
+        bool playing, const dsp::AutomationRenderContext& automation) override;
     void midiTimeJump(double deltaBeats) override;
     static constexpr int32_t kMaxMidiChains = 16;
 
@@ -66,6 +68,9 @@ class NOTA_DEVICES_API RackInstrument : public dsp::Instrument, public RackCore 
     bool supportsMpe() const override;
 
     void render(float* out, int32_t frames) override;
+    void renderAt(float* out, int32_t frames, int32_t offset) override;
+    void renderWithAutomation(
+        float* out, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) override;
 
     bool hasTail() const override { return true; }
     bool isIdle() const override;
@@ -74,6 +79,11 @@ class NOTA_DEVICES_API RackInstrument : public dsp::Instrument, public RackCore 
         return dsp::Instrument::requiresActiveProcessing() || chainsRequireActiveProcessing(true);
     }
     void wake() override { wakeChains(true); }
+    void clearSavedKeys() noexcept override {
+        dsp::Instrument::clearSavedKeys();
+        clearChildSavedKeys(true);
+    }
+    void applyAutomationAt(const dsp::AutomationRenderContext& automation, int32_t offset) override;
     void setSleepMode(dsp::PluginSleepMode mode) override {
         dsp::Instrument::setSleepMode(mode);
         wake();
@@ -146,7 +156,11 @@ class NOTA_DEVICES_API RackInstrument : public dsp::Instrument, public RackCore 
     int32_t chainCount_[kMaxMidiChains] = {}, chainCursor_[kMaxMidiChains] = {};
     int32_t blockPos_ = 0;
     uint16_t evMask_[1024] = {};
-    NOTA_NOINLINE void renderChunk(RackState& st, float* out, int32_t frames, int32_t tapAt);
+    void renderBlock(float* out, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset);
+    void runBlockMidi(const dsp::MidiEv* evs, int n, int32_t frames, double beatStart, double spb, bool playing,
+        const dsp::AutomationRenderContext* automation);
+    NOTA_NOINLINE void renderChunk(RackState& st, float* out, int32_t frames, int32_t tapAt,
+        const dsp::AutomationRenderContext* automation, int32_t offset);
     bool midiChainAt(int32_t c) const;
 };
 

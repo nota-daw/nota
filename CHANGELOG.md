@@ -57,6 +57,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
 
 ### Fixed
+- Arrangement volume and pan automation on tracks, groups, returns and Master follows
+  the same curve during playback and export. Frozen tracks keep their live mix automation (#1206).
+- Arrangement automation for built-in effects, instruments, Rack macros, MIDI effects
+  and hosted VST3 and AudioUnit plug-ins follows the same curve during playback, export
+  and Freeze at the same sample rate, including nested Rack chains (#1206).
 - Dragging across the Pattern grid paints every step it crosses again (#655).
 
 ## [0.62.1] — 2026-12-04

@@ -218,6 +218,7 @@ class DynamicEq : public Device, public dsp::capabilities::ISlotAnnotationDevice
     double detEnv_[kBands] = {};
     double autoEnv_[kBands] = {};
     double dynDb_[kBands] = {};
+    double dynAppliedDb_[kBands] = {};
     double glF_[kBands] = {}, glG_[kBands] = {}, glQ_[kBands] = {};
     bool wasOn_[kBands] = {};
     int lastChannel_[kBands] = {};
@@ -225,6 +226,7 @@ class DynamicEq : public Device, public dsp::capabilities::ISlotAnnotationDevice
     int lastSoloKey_ = -1;
     bool lastLookahead_ = false;
     bool primed_ = false;
+    int32_t ctrlLeft_ = 0;
 
     dsp::Oversampler os_;
     std::vector<float> lookBuf_;

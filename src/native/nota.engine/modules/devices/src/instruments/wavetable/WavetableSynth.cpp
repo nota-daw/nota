@@ -13,11 +13,38 @@
 #include <array>
 #include <algorithm>
 #include "nota/dsp/rt/RenderExecutor.h"
+#include "nota/dsp/rt/AutomationRender.h"
 #include "nota/dsp/rt/RtAttributes.h"
 #include "nota/dsp/poly/PolyVoiceScheduler.h"
 #include "common/EnvShape.h"
 
 namespace nota {
+namespace {
+
+double bendMultiplier(float value, float range) {
+    return std::exp2((value - 0.5) * 2.0 * range / 12.0);
+}
+
+} // namespace
+
+struct WavetableSynth::BendAutomation {
+    const dsp::AutomationRenderContext& window;
+    dsp::AutomationRenderCursor cursor;
+    int32_t offset;
+    float range;
+    float lastValue = 0.5f;
+    double multiplier = 1.0;
+
+    double next() {
+        const float value = std::clamp(cursor.valueAt(window.clock.beatAtOffset(offset++)), 0.0f, 1.0f);
+        if (value != lastValue) {
+            lastValue = value;
+            multiplier = bendMultiplier(value, range);
+        }
+        return multiplier;
+    }
+};
+
 int32_t WavetableSynth::scopeRead(float* out, int32_t maxN) const {
     if (!out || maxN <= 0) return 0;
     const int32_t n = std::min(maxN, kScopeN);
@@ -271,8 +298,8 @@ NOTA_ALWAYS_INLINE void WavetableSynth::stepLfos(const BlockScalars& s, double& 
 }
 
 NOTA_ALWAYS_INLINE bool WavetableSynth::renderVoiceSample(const BlockScalars& s, const BlockArrays& a, Voice& v,
-    double lfo1, double lfo2, const BatchWork* bw, int32_t bwIdx, double scalarF1, double scalarF2, double scalarR1,
-    double scalarR2, float& outL, float& outR) const noexcept {
+    double bendMul, double lfo1, double lfo2, const BatchWork* bw, int32_t bwIdx, double scalarF1, double scalarF2,
+    double scalarR1, double scalarR2, float& outL, float& outR) const noexcept {
     stepEnv(v.env, v.stage, v.shape, s.atk, s.dec, s.sus, s.rel, s.bend1);
     if (v.stage == Stage::Off) {
         v.active = false;
@@ -295,7 +322,7 @@ NOTA_ALWAYS_INLINE bool WavetableSynth::renderVoiceSample(const BlockScalars& s,
     const double pMul = s.pitchStatic ? 1.0 : std::exp2(dst[0] * 2.0);
     const float pos1 = std::clamp(s.basePos1 + static_cast<float>(dst[2]) + exPos, 0.0f, 1.0f);
     const float pos2 = std::clamp(s.basePos2 + static_cast<float>(dst[2]) + exPos, 0.0f, 1.0f);
-    const double base = v.freq * s.invSr * pMul * s.bendMul * v.exBendMul;
+    const double base = v.freq * s.invSr * pMul * bendMul * v.exBendMul;
 
     float o1 = 0.0f, o2 = 0.0f, sd1 = 0.0f, sd2 = 0.0f;
     if (s.lvl1 > 1e-5f) {
@@ -395,6 +422,7 @@ NOTA_ALWAYS_INLINE float WavetableSynth::processFxAndMixSample(
     return std::max(std::fabs(al), std::fabs(ar));
 }
 
+template <bool Automated>
 void WavetableSynth::renderVoiceBatch(const BatchParams& bp, const BatchWork& bw, int32_t chunk, Voice* const* vList,
     int vCount, float* dstL, float* dstR) const {
     const BlockScalars& s = bp.s;
@@ -402,8 +430,9 @@ void WavetableSynth::renderVoiceBatch(const BatchParams& bp, const BatchWork& bw
         Voice& v = *vList[vi];
         for (int32_t i = 0; i < chunk; ++i) {
             float sL = 0.0f, sR = 0.0f;
+            const double bendMul = Automated ? bw.bendMul[i] : s.bendMul;
             if (!renderVoiceSample(
-                    s, bp.a, v, bw.lfo1[i], bw.lfo2[i], &bw, i, s.f1base, s.f2base, s.reso1, s.reso2, sL, sR))
+                    s, bp.a, v, bendMul, bw.lfo1[i], bw.lfo2[i], &bw, i, s.f1base, s.f2base, s.reso1, s.reso2, sL, sR))
                 break;
             dstL[i] += sL;
             dstR[i] += sR;
@@ -412,6 +441,31 @@ void WavetableSynth::renderVoiceBatch(const BatchParams& bp, const BatchWork& bw
 }
 
 void WavetableSynth::render(float* out, int32_t frames) {
+    renderBlock<false>(out, frames, nullptr);
+}
+
+void WavetableSynth::renderWithAutomation(
+    float* out, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) {
+    const auto* lane = automation.laneFor(*this, Bend);
+    if (!lane) {
+        Instrument::renderWithAutomation(out, frames, automation, offset);
+        return;
+    }
+    const bool split = dsp::forEachAutomationPiece(
+        automation, *this, offset, frames, [](const dsp::AutomationLane& l) { return l.paramIndex == Bend; },
+        [this](
+            const dsp::AutomationLane& l, float value) { pluginParamSet(l.paramIndex, std::clamp(value, 0.0f, 1.0f)); },
+        [&](int32_t off, int32_t n, const dsp::AutomationPieceTime&) {
+            BendAutomation bend{automation, dsp::AutomationRenderCursor(lane->points), offset + off, wheelRange()};
+            renderBlock<true>(out + static_cast<size_t>(off) * 2u, n, &bend);
+        });
+    if (!split) {
+        BendAutomation bend{automation, dsp::AutomationRenderCursor(lane->points), offset, wheelRange()};
+        renderBlock<true>(out, frames, &bend);
+    }
+}
+
+template <bool Automated> void WavetableSynth::renderBlock(float* out, int32_t frames, BendAutomation* bend) {
     SnapshotHistory<const AuroraTableSet>::RenderScope tableScope(tableSet_);
     bool skip = false;
     const uint32_t gateEpoch = gate_.beginBlock(&skip);
@@ -425,17 +479,19 @@ void WavetableSynth::render(float* out, int32_t frames) {
     // and BatchWork state never spill registers from the hot linear sample loop.
     const bool useBatched =
         (actN >= 12 && frames >= 32 && batchWork_ && batchWork_->voiceScratch_.capacityFrames() >= 32);
-    const bool keepAwake = useBatched ? renderBatched(out, frames) : renderLinear(out, frames);
+    const bool keepAwake =
+        useBatched ? renderBatched<Automated>(out, frames, bend) : renderLinear<Automated>(out, frames, bend);
     gate_.observe(keepAwake, frames, gateEpoch);
 }
 
-bool WavetableSynth::renderLinear(float* out, int32_t frames) {
+template <bool Automated> bool WavetableSynth::renderLinear(float* out, int32_t frames, BendAutomation* bend) {
     BlockArrays a;
     const BlockScalars s = snapshotBlockParams(frames, a);
     double f1base = s.f1base, f2base = s.f2base, reso1 = s.reso1, reso2 = s.reso2;
 
     float peak = 0.0f;
     for (int32_t i = 0; i < frames; ++i) {
+        const double bendMul = Automated ? bend->next() : s.bendMul;
         if (!s.settled) stepFilterSmoothing(s, f1base, f2base, reso1, reso2);
         double lfo1 = 0.0, lfo2 = 0.0;
         stepLfos(s, lfo1, lfo2);
@@ -444,7 +500,7 @@ bool WavetableSynth::renderLinear(float* out, int32_t frames) {
         for (auto& v : voices_) {
             if (!v.active) continue;
             float sL = 0.0f, sR = 0.0f;
-            if (renderVoiceSample(s, a, v, lfo1, lfo2, nullptr, 0, f1base, f2base, reso1, reso2, sL, sR)) {
+            if (renderVoiceSample(s, a, v, bendMul, lfo1, lfo2, nullptr, 0, f1base, f2base, reso1, reso2, sL, sR)) {
                 mixL += sL;
                 mixR += sR;
             }
@@ -456,7 +512,7 @@ bool WavetableSynth::renderLinear(float* out, int32_t frames) {
     return publishBlockTelemetry(s, a) || peak > 1.0e-5f;
 }
 
-bool WavetableSynth::renderBatched(float* out, int32_t frames) {
+template <bool Automated> bool WavetableSynth::renderBatched(float* out, int32_t frames, BendAutomation* bend) {
     BatchParams bp;
     bp.s = snapshotBlockParams(frames, bp.a);
     const BlockScalars& s = bp.s;
@@ -470,6 +526,7 @@ bool WavetableSynth::renderBatched(float* out, int32_t frames) {
     for (int32_t off = 0; off < frames;) {
         const int32_t chunk = std::min<int32_t>(frames - off, kModChunk);
         for (int32_t i = 0; i < chunk; ++i) {
+            if constexpr (Automated) bw.bendMul[i] = bend->next();
             if (!s.settled) stepFilterSmoothing(s, bw.f1[i], bw.f2[i], bw.r1[i], bw.r2[i]);
             stepLfos(s, bw.lfo1[i], bw.lfo2[i]);
         }
@@ -489,15 +546,15 @@ bool WavetableSynth::renderBatched(float* out, int32_t frames) {
                     batchesN, true, [this, &bp, &bw, chunk, &chunkAct, &batches](int32_t b) {
                         bw.voiceScratch_.clearBatch(b, chunk);
                         const auto range = batches[static_cast<size_t>(b)];
-                        renderVoiceBatch(bp, bw, chunk, chunkAct + range.start, range.count, bw.voiceScratch_.left(b),
-                            bw.voiceScratch_.right(b));
+                        renderVoiceBatch<Automated>(bp, bw, chunk, chunkAct + range.start, range.count,
+                            bw.voiceScratch_.left(b), bw.voiceScratch_.right(b));
                     });
                 for (int32_t b = 0; b < batchesN; ++b) {
                     dsp::PolyVoiceScheduler::accumulateMonoAdd(bw.mixL, bw.voiceScratch_.left(b), chunk);
                     dsp::PolyVoiceScheduler::accumulateMonoAdd(bw.mixR, bw.voiceScratch_.right(b), chunk);
                 }
             } else {
-                renderVoiceBatch(bp, bw, chunk, chunkAct, chunkActN, bw.mixL, bw.mixR);
+                renderVoiceBatch<Automated>(bp, bw, chunk, chunkAct, chunkActN, bw.mixL, bw.mixR);
             }
         }
 
@@ -636,7 +693,7 @@ WavetableSynth::BlockScalars WavetableSynth::snapshotBlockParams(int32_t frames,
     s.gain = get(Gain);
     s.modWheel = get(ModWheel);
 
-    s.bendMul = std::exp2((get(Bend) - 0.5) * 2.0 * wheelRange() / 12.0);
+    s.bendMul = bendMultiplier(get(Bend), wheelRange());
     gexpr_.offsets(wheelRange(), a.exAdd);
     s.exprCoef = exprCoef_;
     s.maxCutoffHz = sampleRate_ * 0.49;

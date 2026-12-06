@@ -4,6 +4,7 @@
 // RackDevice implementation — processing bodies
 
 #include "nota/devices/racks/RackDevice.h"
+#include "RackRender.h"
 
 #include "common/DeviceMath.h"
 #include "nota/dsp/rt/RenderExecutor.h"
@@ -109,15 +110,30 @@ void RackDevice::prepareRackState(RackState& state) {
 }
 
 void RackDevice::process(float* buf, int32_t frames) {
+    processBlock(buf, frames, nullptr, 0);
+}
+
+void RackDevice::processWithAutomation(
+    float* buf, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) {
+    processBlock(buf, frames, &automation, offset);
+}
+
+void RackDevice::processBlock(
+    float* buf, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset) {
     const auto done = renderScope();
     RackState* st = live();
     if (!st || frames <= 0 || frames > kMaxBlock || st->chains.empty()) return;
-    processActive(*st, buf, frames);
+    processActive(*st, buf, frames, automation, offset);
 }
 
-void RackDevice::processActive(RackState& st, float* buf, int32_t frames) {
+void RackDevice::processActive(
+    RackState& st, float* buf, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset) {
     if (!st.hasChildren && st.chains.size() == 1) {
-        processEmptySingleChain(st, buf, frames);
+        for (int32_t off = 0; off < frames;) {
+            const int32_t sub = rack_render::applyRackMacros(*this, *this, automation, offset + off, frames - off);
+            processEmptySingleChain(st, buf + off * 2, sub);
+            off += sub;
+        }
         return;
     }
     if (st.hasChildren && isIdle() &&
@@ -126,8 +142,13 @@ void RackDevice::processActive(RackState& st, float* buf, int32_t frames) {
 
     const int32_t cap = std::max(1, arena_.capacityFrames());
     for (int32_t off = 0; off < frames;) {
-        const int32_t sub = std::min(frames - off, cap);
-        processChunk(st, buf + off * 2, sub);
+        int32_t sub = std::min(frames - off, cap);
+        sub = rack_render::applyRackMacros(*this, *this, automation, offset + off, sub);
+        if (automation && off > 0) {
+            forwardTempo(automation->clock.beatAtOffset(offset + off),
+                automation->clock.pieceSamplesPerBeat(offset + off, sub), automation->clock.rolling);
+        }
+        processChunk(st, buf + off * 2, sub, automation, offset + off);
         off += sub;
     }
 }
@@ -174,7 +195,8 @@ void RackDevice::processEmptySingleChain(RackState& st, float* buf, int32_t fram
     c.ctl->meter.store(peak, std::memory_order_relaxed);
 }
 
-void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
+void RackDevice::processChunk(
+    RackState& st, float* buf, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset) {
     float* __restrict const input = arena_.buffer(0);
     float* __restrict const acc = arena_.buffer(1);
     float* __restrict const scratch = arena_.buffer(2);
@@ -211,7 +233,8 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
             }
             for (auto& d : c.devices)
                 if (d) {
-                    if (!d->bypassed()) d->process(acc, frames);
+                    if (!d->bypassed())
+                        rack_render::process(*d, acc, frames, automation, offset, st.hasSidechainChild ? offset : -1);
                     RoutingOutputScope::audio(d->outputActivity, acc, frames);
                 }
             const float g = c.ctl->gain.load(std::memory_order_relaxed);
@@ -254,7 +277,9 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
             std::memcpy(scratch, input, sizeof(float) * static_cast<size_t>(frames) * 2);
             for (auto& d : c.devices)
                 if (d) {
-                    if (!d->bypassed()) d->process(scratch, frames);
+                    if (!d->bypassed())
+                        rack_render::process(
+                            *d, scratch, frames, automation, offset, st.hasSidechainChild ? offset : -1);
                     RoutingOutputScope::audio(d->outputActivity, scratch, frames);
                 }
             mixChainBuffer(c, scratch, lg, rg);
@@ -312,7 +337,9 @@ void RackDevice::processChunk(RackState& st, float* buf, int32_t frames) {
                     std::memcpy(bufSlot, input, sizeof(float) * static_cast<size_t>(frames) * 2);
                     for (auto& d : c.devices)
                         if (d) {
-                            if (!d->bypassed()) d->process(bufSlot, frames);
+                            if (!d->bypassed())
+                                rack_render::process(
+                                    *d, bufSlot, frames, automation, offset, st.hasSidechainChild ? offset : -1);
                             RoutingOutputScope::audio(d->outputActivity, bufSlot, frames);
                         }
                 });

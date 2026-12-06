@@ -153,7 +153,7 @@ class AutoShift : public Device {
     void setMidiKey(const MidiEv* evs, int32_t n) override {
         midiEvs_ = evs;
         midiN_ = n;
-        midiFed_ = true;
+        if (evs != nullptr) midiFed_ = true;
     }
 
     void setTransportInfo(const TransportInfo& ti) override;
