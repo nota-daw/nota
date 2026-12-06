@@ -197,6 +197,7 @@ You can [make a one-time donation](https://boosty.to/notadaw/donate) or
 
 | Network | Wallet address |
 | --- | --- |
+| Monero (XMR) | `43tvUavQ1tzBG7CMwZ1mB3jgKGPoMW64JatuMZNwC6tDKg61Hz317n7RuYNSqqgmf6cvqYKZdnPtQVwk5V5kqmVMNf1kH8n` |
 | Bitcoin (BTC) | `bc1qk4ypaq4sxvpzx2ny7pk8ck7z2u7kgk983gw4ee` |
 | Ethereum (ETH) | `0x8be2EeB07045F73f8f95730e8a74Fb0210887768` |
 
