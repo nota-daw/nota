@@ -301,8 +301,10 @@ void testInjectedCustomBackendWithoutSdkCoupling() {
     inst->noteOn(60, 0.8f);
     std::vector<float> audio(2 * 256, 0.0f);
     inst->render(audio.data(), 256);
-    NOTA_CHECK(std::abs(audio[0] - 0.1f) < 1e-5f);
-    NOTA_CHECK(inst->latencySamples() == 12);
+    const int adapterLatency = inst->latencySamples() - 12;
+    NOTA_CHECK(adapterLatency == 64);
+    NOTA_CHECK(audio[0] == 0.0f);
+    NOTA_CHECK(std::abs(audio[2 * static_cast<size_t>(adapterLatency)] - 0.1f) < 1e-5f);
 
     inst->pluginParamSet(0, 0.75f);
     NOTA_CHECK(inst->lastTouchedPluginParam() == 0);
@@ -317,7 +319,8 @@ void testInjectedCustomBackendWithoutSdkCoupling() {
     fx->pluginParamSet(0, 0.25f);
     std::vector<float> fxBuf(2 * 128, 0.8f);
     fx->process(fxBuf.data(), 128);
-    NOTA_CHECK(std::abs(fxBuf[0] - 0.2f) < 1e-5f);
+    NOTA_CHECK(fxBuf[0] == 0.0f);
+    NOTA_CHECK(std::abs(fxBuf[2 * static_cast<size_t>(adapterLatency)] - 0.2f) < 1e-5f);
 
     if (hasDesktopDisplay()) {
         MockClapInstance::EditorCounters counters;

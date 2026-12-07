@@ -45,10 +45,10 @@ static void applyLaneEndpoint(
         if (ep.midi) ep.midi->setParam(ep.paramIndex, v);
         return;
     case Kind::InstrumentPlugin:
-        if (ep.instrument) ep.instrument->pluginParamSet(ep.paramIndex, v);
+        if (ep.instrument) ep.instrument->setRenderPluginParam(ep.paramIndex, v);
         return;
     case Kind::DevicePlugin:
-        if (ep.device) ep.device->pluginParamSet(ep.paramIndex, v);
+        if (ep.device) ep.device->setRenderPluginParam(ep.paramIndex, v);
         return;
     case Kind::NestedRackDeviceGeneric:
     case Kind::NestedRackMidiGeneric:
@@ -64,9 +64,9 @@ static void applyLaneEndpoint(
             inst = o.instrument;
         }
         if (lane.target == AutomationTarget::PluginParam) {
-            if (inst) inst->pluginParamSet(lane.paramIndex, v);
+            if (inst) inst->setRenderPluginParam(lane.paramIndex, v);
             else if (d)
-                d->pluginParamSet(lane.paramIndex, v);
+                d->setRenderPluginParam(lane.paramIndex, v);
         } else if (d) {
             d->setLiveParam(lane.paramIndex, v);
         } else if (m) {
@@ -113,9 +113,9 @@ static void applyTrackLanes(Track& t, double beat, double beatEnd) {
             const ParamOwner o = resolveNested(t, lane.deviceIndex, lane.chainUid, lane.slot);
             if (lane.target == AutomationTarget::PluginParam) {
                 if (lane.paramIndex < 0) continue;
-                if (o.instrument) o.instrument->pluginParamSet(lane.paramIndex, v);
+                if (o.instrument) o.instrument->setRenderPluginParam(lane.paramIndex, v);
                 else if (o.device)
-                    o.device->pluginParamSet(lane.paramIndex, v);
+                    o.device->setRenderPluginParam(lane.paramIndex, v);
             } else if (o.device)
                 o.device->setLiveParam(lane.paramIndex, v);
             else if (o.midi)
@@ -142,10 +142,10 @@ static void applyTrackLanes(Track& t, double beat, double beatEnd) {
             // targets the instrument; paramIndex is pre-resolved from paramId.
             if (lane.paramIndex < 0) break;
             if (lane.deviceIndex < 0) {
-                if (t.instrument) t.instrument->pluginParamSet(lane.paramIndex, v);
+                if (t.instrument) t.instrument->setRenderPluginParam(lane.paramIndex, v);
             } else if (lane.deviceIndex < static_cast<int32_t>(t.devices.size())) {
                 if (auto* d = t.devices[static_cast<size_t>(lane.deviceIndex)].get())
-                    d->pluginParamSet(lane.paramIndex, v);
+                    d->setRenderPluginParam(lane.paramIndex, v);
             }
             break;
         }

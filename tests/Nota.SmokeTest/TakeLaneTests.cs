@@ -412,7 +412,7 @@ internal static class TakeLaneTests
         try
         {
             var w = new List<string>();
-            ProjectService.Save(ProjectService.Capture(e, new TransportState(120.0, 1.0, false, false), w), dir, e);
+            ProjectService.Save(ProjectService.Capture(e, new TransportState(120.0, 1.0, false, true), w), dir, e);
             using var d = new NotaEngine();
             d.RenderOffline(new float[256 * 2], 256, Sr);
             var warnings = ProjectService.Apply(ProjectService.Load(dir), d, dir);

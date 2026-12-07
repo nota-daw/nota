@@ -121,7 +121,7 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
                 switch (dst.kind) {
                 case Kind::InstrumentPlugin:
                 case Kind::NestedRackInstrumentPlugin:
-                    if (dst.instrument) dst.instrument->pluginParamSet(dst.paramIndex, clamped);
+                    if (dst.instrument) dst.instrument->setRenderPluginParam(dst.paramIndex, clamped);
                     break;
                 case Kind::MidiDeviceGeneric:
                 case Kind::NestedRackMidiGeneric:

@@ -704,7 +704,7 @@ internal static class HostedRenderPoolTests
         foreach (var target in Enum.GetValues<AutomationTargetDevice>())
         {
             using var live = Make(target, out _);
-            using var export = Make(target, out _);
+            using var export = Make(target, out int exportTrack);
             float[] a = Capture(live, 509, offline: false);
             float[] b = Capture(export, 8192, offline: true);
             double delta = PeakDifference(a, b);
@@ -712,9 +712,10 @@ internal static class HostedRenderPoolTests
                 $"VST3 {target} gain automation matches playback and export (peak difference {delta:E2})");
             if (target == AutomationTargetDevice.Insert)
             {
-                float ratio = b[2 * stepFrame] / b[2 * (stepFrame - 1)];
+                int heardAt = stepFrame + export.TrackLatencySamples(exportTrack);
+                float ratio = b[2 * heardAt] / b[2 * (heardAt - 1)];
                 yield return (Math.Abs(ratio - 4f) < .001f,
-                    $"VST3 gain step lands at sample {stepFrame} inside the export buffer (ratio {ratio:F3})");
+                    $"VST3 gain step at {stepFrame} reaches the output at its compensated sample {heardAt} (ratio {ratio:F3})");
             }
             if (target == AutomationTargetDevice.PlanarSidechain)
             {

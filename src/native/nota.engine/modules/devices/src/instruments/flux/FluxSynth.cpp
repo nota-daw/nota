@@ -41,6 +41,8 @@ FluxSynth::FluxSynth() {
 void FluxSynth::setSampleRate(double sr) {
     sampleRate_ = sr > 0 ? sr : 44100.0;
     verb_.init(sampleRate_);
+    controlOffset_ = 0;
+    sidechainEnergy_ = sidechainHighEnergy_ = 0;
     wake();
 }
 
@@ -159,12 +161,35 @@ void FluxSynth::render(float* out, int32_t frames) {
         scFrames_ = 0;
         return;
     }
-    gate_.observe(renderBlock(out, frames), frames, gateEpoch);
+    hasSource_ = renderedSidechainSource() >= 0;
+    bool active = false;
+    for (int offset = 0; offset < frames;) {
+        const int count = std::min(frames - offset, kControlFrames - controlOffset_);
+        const int available = std::clamp(scFrames_ - offset, 0, count);
+        scActiveBlock_ = hasSource_ && scBuf_ && available > 0 &&
+                         !dsp::SilenceGate::isBufferSilent(
+                             scBuf_ + 2 * offset, available * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
+        active |= renderBlock(out + offset * 2, count);
+        if (hasSource_ && scBuf_ && available) accumulateSidechain(scBuf_ + offset * 2, available);
+        offset += count;
+        controlOffset_ += count;
+        if (controlOffset_ == kControlFrames) {
+            const float rms = static_cast<float>(std::sqrt(sidechainEnergy_ / kControlFrames));
+            const float high = static_cast<float>(std::sqrt(sidechainHighEnergy_ / kControlFrames));
+            updateFollowers(
+                rms, hasSource_ ? std::clamp(high / (rms + 1e-5f) * 0.8f, 0.0f, 1.0f) : 0.5f, kControlFrames);
+            sidechainEnergy_ = sidechainHighEnergy_ = 0;
+            controlOffset_ = 0;
+        }
+    }
+    scBuf_ = nullptr;
+    scFrames_ = 0;
+    gate_.observe(active, frames, gateEpoch);
 }
 
 bool FluxSynth::renderBlock(float* out, int32_t frames) {
     // ---- 1) React: analyse the sidechain (or self) once per block ------
-    analyzeSidechain(frames);
+
     const int target = std::clamp(static_cast<int>(std::lround(get(Target) * 3.0f)), 0, 3);
     const float react = reactAmt_;
     const float filterReact = target == 0 ? react : 0.0f;
@@ -176,8 +201,10 @@ bool FluxSynth::renderBlock(float* out, int32_t frames) {
     const double motion = get(Motion);
     const int rIdx = std::clamp(static_cast<int>(std::lround(get(MotRate) * 5.0f)), 0, 5);
     const double cycleBeats = kMotBeats[rIdx];
-    motionPhase_ += static_cast<double>(frames) / (std::max(1.0, cycleBeats * spb_));
-    motionPhase_ -= std::floor(motionPhase_);
+    if (controlOffset_ == 0) {
+        motionPhase_ += kControlFrames / std::max(1.0, cycleBeats * spb_);
+        motionPhase_ -= std::floor(motionPhase_);
+    }
     // Slow vector drift — not pitch, so the fast sine is transparent here.
     const double dx = motion * 0.14 * fast_math::sin(static_cast<float>(motionPhase_));
     const double dy =
@@ -322,32 +349,14 @@ FluxSynth::World FluxSynth::blend(double x, double y) {
         mix(WARM.bright, GLASS.bright, MOOG.bright, GRAIN.bright), mix(WARM.uni, GLASS.uni, MOOG.uni, GRAIN.uni)};
 }
 
-void FluxSynth::analyzeSidechain(int32_t frames) {
-    double sumSq = 0.0, sumHi = 0.0;
-    hasSource_ = renderedSidechainSource() >= 0;
-    if (hasSource_ && scBuf_ && scFrames_ > 0) {
-        const int n = std::min(frames, scFrames_);
-        scActiveBlock_ = !dsp::SilenceGate::isBufferSilent(scBuf_, n * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
-        for (int i = 0; i < n; ++i) {
-            const float m = 0.5f * (scBuf_[i * 2] + scBuf_[i * 2 + 1]);
-            const float lp = scLp_ + 0.06f * (m - scLp_);
-            scLp_ = lp;
-            const float hp = m - lp;
-            sumSq += static_cast<double>(m) * m;
-            sumHi += static_cast<double>(hp) * hp;
-        }
-        const float rms = n > 0 ? static_cast<float>(std::sqrt(sumSq / n)) : 0.0f;
-        const float hi = n > 0 ? static_cast<float>(std::sqrt(sumHi / n)) : 0.0f;
-        const float tilt = std::clamp(hi / (rms + 1e-5f) * 0.8f, 0.0f, 1.0f);
-        updateFollowers(rms, tilt, frames);
-    } else {
-        // No source (or a silent one): the followers fall to rest, tilt to neutral.
-        scActiveBlock_ = false;
-        updateFollowers(0.0f, 0.5f, frames);
+void FluxSynth::accumulateSidechain(const float* input, int frames) {
+    for (int i = 0; i < frames; ++i) {
+        const float mono = 0.5f * (input[i * 2] + input[i * 2 + 1]);
+        scLp_ += 0.06f * (mono - scLp_);
+        const float high = mono - scLp_;
+        sidechainEnergy_ += static_cast<double>(mono) * mono;
+        sidechainHighEnergy_ += static_cast<double>(high) * high;
     }
-    // consume the buffer (only valid for this block).
-    scBuf_ = nullptr;
-    scFrames_ = 0;
 }
 
 float FluxSynth::coef(int32_t frames, double tauSec) const {

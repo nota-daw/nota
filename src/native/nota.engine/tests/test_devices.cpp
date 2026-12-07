@@ -56,7 +56,7 @@ void testRegistrationAndSlugs() {
 
     expect(fxKinds.size() == 28u, "28 audio effect kinds registered");
     expect(chainFxKinds.size() == 27u, "27 chain audio effect kinds registered (EffectRack excluded)");
-    expect(instKinds.size() == 19u, "19 instrument kinds registered");
+    expect(instKinds.size() == 20u, "20 instrument kinds registered");
     expect(midiKinds.size() == 7u, "7 MIDI effect kinds registered");
 
     expect(DeviceRegistry::createChainEffect(static_cast<int32_t>(AudioEffectKind::EffectRack)) == nullptr,
@@ -102,6 +102,50 @@ void testRegistrationAndSlugs() {
         md->process(in, 2, out, nOut, 32, 256, 0.0, 24000.0, false);
         expect(nOut >= 0 && nOut <= 32, "midi process output count bounded");
         md->reset();
+    }
+}
+
+void testAudioPartitions() {
+    constexpr int frames = 8192;
+    std::vector<float> input(frames * 2);
+    for (size_t i = 0; i < frames; ++i) {
+        input[i * 2] = 0.42f * std::sin(static_cast<float>(i) * 0.025f);
+        input[i * 2 + 1] = 0.23f * std::cos(static_cast<float>(i) * 0.063f);
+    }
+    for (bool instrument : {false, true}) {
+        for (int kind : instrument ? DeviceRegistry::instrumentKinds() : DeviceRegistry::audioEffectKinds()) {
+            auto render = [&](int block) {
+                auto output = input;
+                if (instrument) {
+                    auto inst = DeviceRegistry::createInstrument(kind);
+                    inst->setSampleRate(48000);
+                    inst->noteOn(60, 0.8f);
+                    std::fill(output.begin(), output.end(), 0);
+                    for (int i = 0; i < frames; i += block) {
+                        const int n = std::min(block, frames - i);
+                        inst->setTransport(i / 24000.0, 24000, true);
+                        inst->render(output.data() + i * 2, n);
+                    }
+                } else {
+                    auto dev = DeviceRegistry::createAudioEffect(kind);
+                    dev->setSampleRate(48000, block);
+                    for (int i = 0; i < frames; i += block)
+                        dev->process(output.data() + 2 * i, std::min(block, frames - i));
+                }
+                return output;
+            };
+            const auto reference = render(64);
+            for (int block : {127, 8192}) {
+                const auto actual = render(block);
+                float peak = 0;
+                for (size_t i = 0; i < actual.size(); ++i) peak = std::max(peak, std::abs(reference[i] - actual[i]));
+                if (peak > 1e-6f) {
+                    std::fprintf(stderr, "FAIL: %s partition %d peak %g\n",
+                        (instrument ? instrumentSlug(kind) : audioEffectSlug(kind)).data(), block, peak);
+                    ++gFailures;
+                }
+            }
+        }
     }
 }
 
@@ -309,6 +353,7 @@ void testRacksAndHelpers() {
 int main() {
     testRegistrationAndSlugs();
     testArpEventTiming();
+    testAudioPartitions();
     testCapabilities();
     testRacksAndHelpers();
     return gFailures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

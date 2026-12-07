@@ -224,7 +224,7 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
         const bool ranTimed = dsp::forEachAutomationPiece(
             *automation, inst, 0, frames,
             [&](const dsp::AutomationLane& lane, float value) {
-                inst.pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
+                inst.setRenderPluginParam(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
             },
             [&](int32_t off, int32_t pieceLen, const dsp::AutomationPieceTime&) {
                 if (automation->clock.hasTransportInfo())
