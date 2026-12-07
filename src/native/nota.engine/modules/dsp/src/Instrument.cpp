@@ -67,7 +67,7 @@ void Instrument::renderAt(float* out, int32_t frames, int32_t offset) {
 
 void Instrument::applyAutomationAt(const AutomationRenderContext& automation, int32_t offset) {
     applyAutomationSample(automation, *this, offset, [this](const AutomationLane& lane, float value) {
-        pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
+        setRenderPluginParam(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
     });
 }
 
@@ -76,7 +76,7 @@ void Instrument::renderWithAutomation(
     const bool ran = forEachAutomationPiece(
         automation, *this, offset, frames,
         [this](const AutomationLane& lane, float value) {
-            pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
+            setRenderPluginParam(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
         },
         [&](int32_t off, int32_t n, const AutomationPieceTime&) {
             const int32_t blockOff = offset + off;

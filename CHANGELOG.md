@@ -57,6 +57,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
 
 ### Fixed
+- Playback at any audio buffer size, export and Freeze now produce the same sound (#1214).
+  Flux and Modular CV run on a fixed 64-sample control grid, the loop declick crosses
+  buffer boundaries, and hosted plug-ins are called in fixed 64-sample blocks, which adds
+  64 samples of latency that delay compensation absorbs.
+- The Arpeggiator applies a chord change at its exact sample, so the notes it plays no
+  longer depend on the buffer size (#1065).
 - Arrangement volume and pan automation on tracks, groups, returns and Master follows
   the same curve during playback and export. Frozen tracks keep their live mix automation (#1206).
 - Arrangement automation for built-in effects, instruments, Rack macros, MIDI effects

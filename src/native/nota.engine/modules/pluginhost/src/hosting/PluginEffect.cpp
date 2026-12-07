@@ -49,8 +49,7 @@ PluginEffect::PluginEffect(const dsp::PluginDescriptor& desc, double sr, int32_t
     requestedBlock_ = maxBlock;
     maxBlock_ = std::min(maxBlock, kPluginMaxBlock);
     load_ = PluginLoader::instance().request(desc_, *registry_, [this](std::string& error) {
-        auto inst =
-            createHostedPluginInstance(*registry_, desc_, sr_, std::min(requestedBlock_, kPluginMaxBlock), &error);
+        auto inst = createHostedPluginInstance(*registry_, desc_, sr_, HostedProcessBuffer::framesPerCall, &error);
         return inst != nullptr && attach(std::move(inst));
     });
 }
@@ -99,7 +98,10 @@ void PluginEffect::setSampleRate(double sr, int32_t maxBlock) {
     if (!plugin_) return;
 
     plugin_->configureBuses(true);
-    plugin_->prepare(sr, maxBlock_);
+    dryDelay_.fill({});
+    dryPosition_ = 0;
+    processBuffer_.prepare(plugin_->paramCount());
+    plugin_->prepare(sr, HostedProcessBuffer::framesPerCall);
     hasSidechain_ = plugin_->hasSidechain();
     scChanOffset_ = plugin_->sidechainChannelOffset();
     scNumChans_ = plugin_->sidechainChannelCount();
@@ -125,7 +127,7 @@ void PluginEffect::refreshGateConfig(double sr) noexcept {
 }
 
 int32_t PluginEffect::latencySamples() const {
-    return live_.load(std::memory_order_acquire) ? plugin_->latencySamples() : 0;
+    return live_.load(std::memory_order_acquire) ? plugin_->latencySamples() + HostedProcessBuffer::framesPerCall : 0;
 }
 
 template <typename PieceFn>
@@ -199,10 +201,21 @@ void PluginEffect::invokePluginBlock(int32_t frames, const float* scBuf, int32_t
 
     const int32_t totalChans = pluginChannelPtrs(plugin_->totalInputChannelCount(), plugin_->totalOutputChannelCount(),
         storagePtrs_.data(), activeStorageChans_, spare_.data(), frames, chanFloor_, ptrs);
-    plugin_->process(ptrs, totalChans, frames, nullptr, 0, &transport_);
+    processBuffer_.process(*plugin_, ptrs, totalChans, frames, nullptr, 0, transport_);
 
     outL = totalChans > 0 ? ptrs[0] : spare_.data();
     outR = (stereoOut_ && totalChans > 1) ? ptrs[1] : outL;
+}
+
+void PluginEffect::mixDelayedDry(
+    float* left, float* right, int stride, const float* wetLeft, const float* wetRight, int frames) {
+    const float mix = renderedSidechainMix();
+    for (int i = 0; i < frames; ++i) {
+        const auto dry = std::exchange(dryDelay_[dryPosition_], DryFrame{left[i * stride], right[i * stride], mix});
+        dryPosition_ = (dryPosition_ + 1) % dryDelay_.size();
+        left[i * stride] = dry.left * (1.0f - dry.mix) + wetLeft[i] * dry.mix;
+        right[i * stride] = dry.right * (1.0f - dry.mix) + wetRight[i] * dry.mix;
+    }
 }
 
 bool PluginEffect::processPiece(float* buf, int32_t frames, const float* scBuf, int32_t scFrames) {
@@ -217,8 +230,7 @@ bool PluginEffect::processPiece(float* buf, int32_t frames, const float* scBuf, 
     const float* ol = nullptr;
     const float* orr = nullptr;
     invokePluginBlock(frames, scBuf, scFrames, ptrs, ol, orr);
-    const float mix = renderedSidechainMix();
-    math::interleaveWetDryMix(buf, ol, orr, frames, mix, 1.0f - mix);
+    mixDelayedDry(buf, buf + 1, 2, ol, orr, frames);
     return dsp::SilenceGate::isBufferSilent(buf, frames * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
 }
 
@@ -237,8 +249,7 @@ bool PluginEffect::processPlanarPiece(float* dstL, float* dstR, int32_t frames, 
     const float* ol = nullptr;
     const float* orr = nullptr;
     invokePluginBlock(frames, scBuf, scFrames, ptrs, ol, orr);
-    const float mix = renderedSidechainMix();
-    math::mixPlanarWetDry(dstL, dstR, ol, orr, frames, mix, 1.0f - mix);
+    mixDelayedDry(dstL, dstR, 1, ol, orr, frames);
     return dsp::SilenceGate::isBufferSilent(dstL, frames, dsp::SilenceGate::kDefaultReleaseThreshold) &&
            dsp::SilenceGate::isBufferSilent(dstR, frames, dsp::SilenceGate::kDefaultReleaseThreshold);
 }
@@ -288,6 +299,13 @@ float PluginEffect::pluginParamDefault(int32_t i) const {
 float PluginEffect::pluginParamGet(int32_t i) const {
     return live_.load(std::memory_order_acquire) ? plugin_->paramGet(i) : 0.0f;
 }
+void PluginEffect::setRenderPluginParam(int32_t i, float v) {
+    if (live_.load(std::memory_order_acquire)) {
+        processBuffer_.setRenderParameter(i, v);
+        gate_.wake();
+    }
+}
+
 void PluginEffect::pluginParamSet(int32_t i, float v) {
     if (live_.load(std::memory_order_acquire)) {
         plugin_->paramSet(i, v);

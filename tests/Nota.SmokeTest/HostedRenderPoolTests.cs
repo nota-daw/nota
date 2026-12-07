@@ -673,10 +673,38 @@ internal static class HostedRenderPoolTests
         static double PeakDifference(float[] a, float[] b)
             => a.Zip(b, (x, y) => Math.Abs((double)x - y)).Max();
 
+        foreach (bool instrument in new[] { true, false })
+        {
+            float[] CaptureProbe(int block, bool offline, bool encodeCallSize)
+            {
+                using var engine = new NotaEngine { RenderThreads = 0 };
+                int track = instrument ? engine.AddPluginInstrumentTrack(catalog) : engine.AddAudioTrack();
+                int device = instrument ? -1 : engine.AddTrackEffectPlugin(track, catalog);
+                engine.WaitPluginLoads(60000);
+                if (instrument)
+                {
+                    int clip = engine.AddMidiClip(track, 0, 2);
+                    engine.SetClipNotes(track, clip, [new NotaNote(69, 319 / 24000.0, .2, .8f)]);
+                }
+                else engine.AddAudioClip(track, path, 0);
+                engine.PluginParamSet(track, device, Param(engine, track, device, "Partition signal"), encodeCallSize ? 1 : 0);
+                engine.RenderOffline(new float[128], 64, Rate);
+                engine.Play();
+                return Capture(engine, block, offline);
+            }
+            var reference = CaptureProbe(64, false, true);
+            var control = CaptureProbe(64, false, false);
+            var odd = CaptureProbe(509, false, true);
+            var bounce = CaptureProbe(8192, true, true);
+            double oddDelta = PeakDifference(reference, odd), bounceDelta = PeakDifference(reference, bounce);
+            yield return (PeakDifference(reference, control) > 1e-5 && oddDelta == 0 && bounceDelta == 0,
+                $"Partition-sensitive VST3 {(instrument ? "instrument" : "insert")} receives consistent calls (PCM deltas {oddDelta:E2}, {bounceDelta:E2})");
+        }
+
         foreach (var target in Enum.GetValues<AutomationTargetDevice>())
         {
             using var live = Make(target, out _);
-            using var export = Make(target, out _);
+            using var export = Make(target, out int exportTrack);
             float[] a = Capture(live, 509, offline: false);
             float[] b = Capture(export, 8192, offline: true);
             double delta = PeakDifference(a, b);
@@ -684,9 +712,10 @@ internal static class HostedRenderPoolTests
                 $"VST3 {target} gain automation matches playback and export (peak difference {delta:E2})");
             if (target == AutomationTargetDevice.Insert)
             {
-                float ratio = b[2 * stepFrame] / b[2 * (stepFrame - 1)];
+                int heardAt = stepFrame + export.TrackLatencySamples(exportTrack);
+                float ratio = b[2 * heardAt] / b[2 * (heardAt - 1)];
                 yield return (Math.Abs(ratio - 4f) < .001f,
-                    $"VST3 gain step lands at sample {stepFrame} inside the export buffer (ratio {ratio:F3})");
+                    $"VST3 gain step at {stepFrame} reaches the output at its compensated sample {heardAt} (ratio {ratio:F3})");
             }
             if (target == AutomationTargetDevice.PlanarSidechain)
             {

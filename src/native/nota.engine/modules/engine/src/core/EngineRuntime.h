@@ -598,6 +598,10 @@ class EngineRuntime {
     bool chaseNotes_ = false;
     double articulationChaseStart_ = -1.0;
     bool seamOffs_ = false; // loop-wrap note release (#29)
+    static constexpr int32_t kCvControlFrames = 64;
+    int32_t cvFramesRemaining_ = 0;
+    double cvControlSample_ = 0;
+    int32_t loopFadeInRemaining_ = 0;
     double seamEndSamples_ = 0.0;
     void onLoopWrap(Graph* g, double loopStartBeat, double loopEndBeat);
     int32_t releaseTrack_[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}; // specs/086

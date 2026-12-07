@@ -99,6 +99,7 @@ inline void chainStereoGains(const RackCore::RackChain& c, float& lg, float& rg)
 RackDevice::~RackDevice() = default;
 
 void RackDevice::prepareRackState(RackState& state) {
+    quietFrames_.store(0, std::memory_order_relaxed);
     if (!state.hasChildren) {
         state.dryCompensation.reset();
         for (auto& chain : state.chains) chain.compensation.reset();
@@ -136,9 +137,14 @@ void RackDevice::processActive(
         }
         return;
     }
-    if (st.hasChildren && isIdle() &&
-        dsp::SilenceGate::isBufferSilent(buf, frames * 2, dsp::SilenceGate::kDefaultReleaseThreshold))
-        return;
+    if (st.hasChildren) {
+        const bool silent =
+            dsp::SilenceGate::isBufferSilent(buf, frames * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
+        if (silent && isIdle()) return;
+        constexpr int32_t kQuietCap = 1 << 24;
+        const int32_t quiet = quietFrames_.load(std::memory_order_relaxed);
+        quietFrames_.store(silent ? std::min(quiet + frames, kQuietCap) : 0, std::memory_order_relaxed);
+    }
 
     const int32_t cap = std::max(1, arena_.capacityFrames());
     for (int32_t off = 0; off < frames;) {

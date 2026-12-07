@@ -78,10 +78,7 @@ internal static class MasterCvRoutingTests
             {
                 var separate = Render(false, false, nested, frames, loop, countIn);
                 var offline = Render(true, false, nested, frames, loop, countIn);
-                // The joined block fades out before the wrap, while a separate call ending
-                // exactly at the seam has no samples on the other side yet.
-                float splitDiff = offline.Zip(separate, (a, b) => Math.Abs(a - b))
-                    .Where((_, i) => !loop || i / 2 < split - 96 || i / 2 >= split).Max();
+                float splitDiff = offline.Zip(separate, (a, b) => Math.Abs(a - b)).Max();
                 float realtimeDiff = frames > 16384 ? 0
                     : offline.Zip(Render(true, true, nested, frames, loop, countIn), (a, b) => Math.Abs(a - b)).Max();
                 string boundary = countIn ? "count-in ending mid-block"
@@ -93,8 +90,51 @@ internal static class MasterCvRoutingTests
         finally { File.Delete(wave); }
     }
 
+    private static IEnumerable<(bool, string)> PartitionedLfo()
+    {
+        const int rate = 48000, frames = 32768;
+        string wave = Path.Combine(Path.GetTempPath(), $"nota-cv-partitions-{Guid.NewGuid():N}.wav");
+        WavWriter.WriteStereo(wave, 1, rate, _ => (0.01, 0.01));
+        try
+        {
+            float[] Render(bool realtime, params int[] blocks)
+            {
+                using var engine = new NotaEngine { HybridBuffering = HybridBufferMode.Off };
+                int track = engine.AddAudioTrack();
+                engine.AddAudioClip(track, wave, 0);
+                int gain = engine.AddBuiltinDevice(engine.MasterTrackId, 4);
+                int lfo = Lfo(engine, track);
+                engine.ModulatorSet(track, lfo, 0, 0); // sine
+                engine.ModulatorSet(track, lfo, 2, 11);
+                if (engine.SetRoutingCv(track, 0, Route(lfo, engine.MasterTrackId, gain)) < 0)
+                    throw new InvalidOperationException("Unable to connect LFO to master gain");
+                var buffer = new float[16384];
+                engine.RenderOffline(buffer, 8192, rate);
+                engine.Seek(0);
+                engine.Play();
+                var pcm = new float[frames * 2];
+                for (int offset = 0, block = 0; offset < frames; ++block)
+                {
+                    int n = Math.Min(blocks[block % blocks.Length], frames - offset);
+                    if (realtime) engine.RenderDeviceBlock(buffer, n);
+                    else engine.RenderOffline(buffer, n);
+                    Array.Copy(buffer, 0, pcm, offset * 2, n * 2);
+                    offset += n;
+                }
+                return pcm;
+            }
+            var live = Render(true, 64);
+            var odd = Render(true, 1, 127, 509, 32, 251);
+            var bounce = Render(false, 8192);
+            yield return (live.Max() - live.Min() > 0.01 && live.SequenceEqual(odd) && live.SequenceEqual(bounce),
+                $"Modular LFO to master gain preserves PCM across variable callbacks and bounce (max deltas {live.Zip(odd, (a,b) => Math.Abs(a-b)).Max():G4}, {live.Zip(bounce, (a,b) => Math.Abs(a-b)).Max():G4})");
+        }
+        finally { File.Delete(wave); }
+    }
+
     public static IEnumerable<(bool, string)> Run()
     {
+        foreach (var result in PartitionedLfo()) yield return result;
         foreach (var result in Segmented()) yield return result;
         using (var e = new NotaEngine())
         {

@@ -76,13 +76,8 @@ void EngineRuntime::mixMainAudio(
         // CV modulation (Phase 3): drive modulated device params to base∘mod for this
         // segment. The device atomic holds the live modulated value continuously (no
         // restore), so the UI shows the movement smoothly; the base lives in the link.
-        if (spb > 0.0) {
-            const double srMod = transport_.sampleRate() > 0 ? transport_.sampleRate() : 44100.0;
-            if (g->hasModulators)
-                automation().updateModulators(
-                    g, blockStart / spb, elapsedStart / srMod, frames / srMod); // stateful + Math
-            if (g->hasCvLinks) automation().applyModulation(g, blockStart / spb, elapsedStart / srMod);
-        }
+        if (spb > 0.0 && (g->hasModulators || g->hasCvLinks))
+            automation().renderModulation(g, blockStart / spb, elapsedStart, frames, srLaw);
 
         // Transport snapshot for this segment: pushed to every instrument/device
         // before it runs so hosted plugins drive their own tempo-synced behaviour off

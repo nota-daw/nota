@@ -121,6 +121,7 @@ class NOTA_DSP_API Device {
     virtual float pluginParamGet(int32_t /*index*/) const { return 0.0f; }
     virtual std::string pluginParamText(int32_t /*index*/) const { return {}; }
     virtual float pluginParamDefault(int32_t /*index*/) const { return 0.0f; }
+    virtual void setRenderPluginParam(int32_t index, float value) { pluginParamSet(index, value); }
     virtual void pluginParamSet(int32_t /*index*/, float /*normalized*/) {}
     virtual int32_t pluginParamIndexOfId(const std::string& /*id*/) const { return -1; }
     virtual int32_t lastTouchedPluginParam() { return -1; }

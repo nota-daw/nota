@@ -113,7 +113,7 @@ void runAutomatedDevicePieces(Device& device, const AutomationRenderContext& aut
         automation, device, offset, frames,
         [&](const AutomationLane& lane, float value) {
             if (lane.target == AutomationTarget::PluginParam)
-                device.pluginParamSet(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
+                device.setRenderPluginParam(lane.paramIndex, std::clamp(value, 0.0f, 1.0f));
             else
                 device.setLiveParam(lane.paramIndex, value);
         },

@@ -83,6 +83,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     std::string pluginParamText(int32_t i) const override;
     float pluginParamDefault(int32_t i) const override;
     float pluginParamGet(int32_t i) const override;
+    void setRenderPluginParam(int32_t i, float v) override;
     void pluginParamSet(int32_t i, float v) override;
     int32_t pluginParamIndexOfId(const std::string& id) const override;
     int32_t lastTouchedPluginParam() override;
@@ -118,6 +119,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     PluginHostBackendRegistry* registry_ = nullptr;
     std::vector<uint8_t> pendingState_;
     std::shared_ptr<LoadTicket> load_;
+    HostedProcessBuffer processBuffer_;
     std::unique_ptr<IHostedPluginInstance> plugin_;
     double sr_ = 44100.0;
     int32_t maxBlock_ = 512;

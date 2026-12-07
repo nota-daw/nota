@@ -10,6 +10,125 @@
 
 namespace nota::pluginhost::detail {
 
+namespace {
+bool isMidiReleaseEvent(uint8_t status, uint8_t data1, uint8_t data2) noexcept {
+    const uint8_t type = static_cast<uint8_t>(status & 0xF0u);
+    if (type == 0x80u) return true;
+    if (type == 0x90u) return data2 == 0u;
+    if (type == 0xB0u) {
+        if (data1 == 120u || data1 == 123u) return true;
+        if ((data1 == 64u || data1 == 66u || data1 == 69u) && data2 < 64u) return true;
+    }
+    return false;
+}
+
+bool isEvictableNonNoteEvent(const dsp::HostedMidiEvent& ev) noexcept {
+    const uint8_t status = ev.data[0];
+    const uint8_t type = static_cast<uint8_t>(status & 0xF0u);
+    return type != 0x80u && type != 0x90u && !isMidiReleaseEvent(status, ev.data[1], ev.data[2]);
+}
+
+} // namespace
+
+void appendMidiPreservingReleases(std::vector<dsp::HostedMidiEvent>& dst, const dsp::HostedMidiEvent& ev) noexcept {
+    if (dst.size() < dst.capacity()) {
+        dst.push_back(ev);
+        return;
+    }
+    if (!isMidiReleaseEvent(ev.data[0], ev.data[1], ev.data[2])) return;
+
+    // Overflow guard (AR-6: zero heap allocation): evict the most recent non-release event (preferring
+    // CC/expression over NoteOn) so trailing note-offs and pedal releases still reach the plug-in in order.
+    size_t victim = dst.size();
+    for (size_t i = dst.size(); i > 0; --i) {
+        const auto& candidate = dst[i - 1];
+        if (isEvictableNonNoteEvent(candidate)) {
+            victim = i - 1;
+            break;
+        }
+        if (victim == dst.size() && !isMidiReleaseEvent(candidate.data[0], candidate.data[1], candidate.data[2])) {
+            victim = i - 1;
+        }
+    }
+    if (victim >= dst.size()) return;
+    dst.erase(dst.begin() + static_cast<std::ptrdiff_t>(victim));
+    dst.push_back(ev);
+}
+
+void HostedProcessBuffer::prepare(int32_t parameterCount) {
+    const auto count = static_cast<size_t>(std::max(parameterCount, 0));
+    desired_.resize(count);
+    dirty_.assign(count, 0);
+    changed_.clear();
+    changed_.reserve(count);
+    position_ = processed_ = channelCount_ = 0;
+    for (auto& channel : samples_) channel.fill(0);
+    midi_.clear();
+    midi_.reserve(4096);
+}
+
+void HostedProcessBuffer::setRenderParameter(int32_t index, float value) {
+    if (index < 0 || static_cast<size_t>(index) >= desired_.size()) return;
+    const auto i = static_cast<size_t>(index);
+    desired_[i] = value;
+    if (!dirty_[i]) {
+        dirty_[i] = 1;
+        changed_.push_back(index);
+    }
+}
+
+void HostedProcessBuffer::flush(IHostedPluginInstance& plugin) {
+    if (position_ == processed_) return;
+    std::array<float*, kMaxChans> ptrs;
+    for (int32_t c = 0; c < channelCount_; ++c)
+        ptrs[static_cast<size_t>(c)] = samples_[static_cast<size_t>(c)].data() + processed_;
+    plugin.process(
+        ptrs.data(), channelCount_, position_ - processed_, midi_.data(), static_cast<int32_t>(midi_.size()), &start_);
+    processed_ = position_;
+    midi_.clear();
+}
+
+void HostedProcessBuffer::process(IHostedPluginInstance& plugin, float* const* channels, int32_t channelCount,
+    int32_t frames, const dsp::HostedMidiEvent* events, int32_t eventCount, const dsp::TransportInfo& time) {
+    // Multiple routing stages can write a parameter at the same sample. Only the
+    // final value heard by this processor creates a boundary in its input.
+    for (const auto index : changed_) {
+        const auto i = static_cast<size_t>(index);
+        if (plugin.paramGet(index) != desired_[i]) {
+            flush(plugin);
+            plugin.paramSet(index, desired_[i]);
+        }
+        dirty_[i] = 0;
+    }
+    changed_.clear();
+    int event = 0;
+    for (int off = 0; off < frames;) {
+        int count = std::min(frames - off, framesPerCall - position_);
+        if (position_ == processed_) {
+            start_ = time;
+            advanceTransport(start_, off, plugin.sampleRate());
+        }
+        channelCount_ = channelCount;
+        while (event < eventCount && events[event].samplePosition < off + count) {
+            auto ev = events[event++];
+            ev.samplePosition = position_ - processed_ + std::max(0, ev.samplePosition - off);
+            appendMidiPreservingReleases(midi_, ev);
+        }
+        for (int c = 0; c < channelCount; ++c) {
+            auto* slot = samples_[static_cast<size_t>(c)].data() + position_;
+            if (c < 2) std::swap_ranges(slot, slot + count, channels[c] + off);
+            else
+                std::copy_n(channels[c] + off, count, slot);
+        }
+        position_ += count;
+        off += count;
+        if (position_ == framesPerCall) {
+            flush(plugin);
+            processed_ = position_ = 0;
+        }
+    }
+}
+
 int32_t pluginChannelPtrs(int32_t totalIn, int32_t totalOut, float* const* storagePtrs, int32_t haveChans, float* spare,
     int32_t frames, int32_t minChans, float* (&ptrs)[kMaxChans]) {
     const int32_t have = std::clamp(haveChans, 0, kMaxChans);
