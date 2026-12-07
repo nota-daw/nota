@@ -156,11 +156,10 @@ bool FluxSynth::hasActiveSidechainSignal(int32_t frames) const noexcept {
 void FluxSynth::render(float* out, int32_t frames) {
     bool skip = false;
     const uint32_t gateEpoch = gate_.beginBlock(&skip);
-    if (skip && !hasActiveSidechainSignal(frames)) {
-        scBuf_ = nullptr;
-        scFrames_ = 0;
-        return;
-    }
+    // Asleep, the control clock (64-frame grid, Motion phase, React followers) keeps
+    // running without the voices, so where the gate fell asleep — which depends on the
+    // callback size — does not shift the drift or the grid once a note wakes it.
+    const bool idle = skip && !hasActiveSidechainSignal(frames);
     hasSource_ = renderedSidechainSource() >= 0;
     bool active = false;
     for (int offset = 0; offset < frames;) {
@@ -169,7 +168,8 @@ void FluxSynth::render(float* out, int32_t frames) {
         scActiveBlock_ = hasSource_ && scBuf_ && available > 0 &&
                          !dsp::SilenceGate::isBufferSilent(
                              scBuf_ + 2 * offset, available * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
-        active |= renderBlock(out + offset * 2, count);
+        if (controlOffset_ == 0) advanceMotion();
+        if (!idle) active |= renderBlock(out + offset * 2, count);
         if (hasSource_ && scBuf_ && available) accumulateSidechain(scBuf_ + offset * 2, available);
         offset += count;
         controlOffset_ += count;
@@ -184,12 +184,17 @@ void FluxSynth::render(float* out, int32_t frames) {
     }
     scBuf_ = nullptr;
     scFrames_ = 0;
-    gate_.observe(active, frames, gateEpoch);
+    if (!idle) gate_.observe(active, frames, gateEpoch);
+}
+
+void FluxSynth::advanceMotion() {
+    const int rIdx = std::clamp(static_cast<int>(std::lround(get(MotRate) * 5.0f)), 0, 5);
+    motionPhase_ += kControlFrames / std::max(1.0, kMotBeats[rIdx] * spb_);
+    motionPhase_ -= std::floor(motionPhase_);
 }
 
 bool FluxSynth::renderBlock(float* out, int32_t frames) {
-    // ---- 1) React: analyse the sidechain (or self) once per block ------
-
+    // ---- 1) React: the followers run on the 64-frame control grid (render) ----
     const int target = std::clamp(static_cast<int>(std::lround(get(Target) * 3.0f)), 0, 3);
     const float react = reactAmt_;
     const float filterReact = target == 0 ? react : 0.0f;
@@ -199,12 +204,6 @@ bool FluxSynth::renderBlock(float* out, int32_t frames) {
 
     // ---- 2) Motion: tempo-synced internal drift of the vector ----------
     const double motion = get(Motion);
-    const int rIdx = std::clamp(static_cast<int>(std::lround(get(MotRate) * 5.0f)), 0, 5);
-    const double cycleBeats = kMotBeats[rIdx];
-    if (controlOffset_ == 0) {
-        motionPhase_ += kControlFrames / std::max(1.0, cycleBeats * spb_);
-        motionPhase_ -= std::floor(motionPhase_);
-    }
     // Slow vector drift — not pitch, so the fast sine is transparent here.
     const double dx = motion * 0.14 * fast_math::sin(static_cast<float>(motionPhase_));
     const double dy =

@@ -642,7 +642,10 @@ void testNativeVst2BackendEndToEnd() {
     fx->pluginParamSet(1, 0.25f);
     std::vector<float> fxBuf(2 * 128, 0.8f);
     fx->process(fxBuf.data(), 128);
-    NOTA_CHECK(std::abs(fxBuf[0] - 0.2f) < 1e-3f);
+    // Hosted processors run on a fixed 64-frame call grid; the adapter delays wet and dry alike (#1214).
+    constexpr size_t kAdapterLatency = 64;
+    NOTA_CHECK(fxBuf[0] == 0.0f);
+    NOTA_CHECK(std::abs(fxBuf[2 * kAdapterLatency] - 0.2f) < 1e-3f);
 
     if (hasDesktopDisplay()) {
         inst->openEditor();
