@@ -161,10 +161,18 @@ void Arpeggiator::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int
         nOns_ = 0;
     }
 
-    // 1) Fold input into the held set (input notes are consumed by the arp).
+    int cursor = 0;
+    auto renderUntil = [&](int end) {
+        if (end <= cursor) return;
+        const int first = nOut;
+        renderSteps(out, nOut, maxOut, end - cursor, b0 + cursor / spb, b0 + end / spb, spb, retrig);
+        for (int j = first; j < nOut; ++j) out[j].off += cursor;
+        cursor = end;
+    };
     for (int i = 0; i < nIn; ++i) {
         const MidiEv& e = in[i];
         if (e.pitch < 0 || e.pitch > 127) continue;
+        renderUntil(std::clamp(e.off, 0, frames));
         if (e.on) {
             const bool fresh = physDown_ == 0;
             if (fresh) held_ = 0;
@@ -178,7 +186,12 @@ void Arpeggiator::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int
     }
 
     publishChord();
+    renderUntil(frames);
+    arpBeat_ = b1;
+}
 
+void Arpeggiator::renderSteps(
+    MidiEv* out, int& nOut, int maxOut, int frames, double b0, double b1, double spb, int retrig) {
     // 2) Fire due pending note-ons (ratchet tails) and note-offs from earlier blocks.
     firePendingOns(out, nOut, maxOut, b0, b1, spb, frames);
     firePendingOffs(out, nOut, maxOut, b0, b1, spb, frames);
@@ -214,7 +227,6 @@ void Arpeggiator::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int
     } else if (held_ == 0 && nOns_ == 0 && nOffs_ == 0) {
         curLp_.store(-1, std::memory_order_relaxed);
     }
-    arpBeat_ = b1;
 }
 
 void Arpeggiator::addHeld(int32_t pitch, float vel) {
@@ -322,7 +334,12 @@ void Arpeggiator::place(int pitch, float vel, double onBeat, double offBeat, dou
     vel = std::clamp(vel, 0.0f, 1.0f);
     if (onBeat >= b0 && onBeat < b1) {
         if (nOut < maxOut) out[nOut++] = {off(onBeat - b0, spb, frames), true, pitch, vel, 0.0f};
-        pushOff(pitch, offBeat, out, nOut, maxOut);
+        if (offBeat < b1) {
+            cancelOff(pitch);
+            if (nOut < maxOut) out[nOut++] = {off(offBeat - b0, spb, frames), false, pitch, 0.0f, 0.0f};
+        } else {
+            pushOff(pitch, offBeat, out, nOut, maxOut);
+        }
     } else if (onBeat >= b1) {
         pushOn(pitch, vel, onBeat, offBeat);
     }

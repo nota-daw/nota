@@ -152,6 +152,7 @@ class Arpeggiator final : public MidiDevice {
     }
     void pushOff(int32_t pitch, double beat, MidiEv* out, int& nOut, int maxOut);
     void cancelOff(int32_t pitch);
+    void renderSteps(MidiEv* out, int& nOut, int maxOut, int frames, double b0, double b1, double spb, int retrig);
     void firePendingOns(MidiEv* out, int& nOut, int maxOut, double b0, double b1, double spb, int32_t frames);
     void firePendingOffs(MidiEv* out, int& nOut, int maxOut, double b0, double b1, double spb, int32_t frames);
 

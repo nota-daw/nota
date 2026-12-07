@@ -19,6 +19,7 @@
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
 #include "nota/media/SampleBuffer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -101,6 +102,29 @@ void testRegistrationAndSlugs() {
         md->process(in, 2, out, nOut, 32, 256, 0.0, 24000.0, false);
         expect(nOut >= 0 && nOut <= 32, "midi process output count bounded");
         md->reset();
+    }
+}
+
+void testArpEventTiming() {
+    for (const int block : {64, 127, 256, 8192}) {
+        auto arp = DeviceRegistry::createMidiEffect(static_cast<int32_t>(MidiEffectKind::Arpeggiator));
+        arp->setSampleRate(48000, block);
+        arp->setParam(9, 0); // Retrig Off keeps the grid anchored at beat zero.
+        std::vector<int> ons, offs;
+        for (int start = 0; start < 12000; start += block) {
+            const int frames = std::min(block, 12000 - start);
+            nota::dsp::MidiEv input[2]{};
+            int count = 0;
+            for (const int at : {128, 6128}) {
+                if (at >= start && at < start + frames) input[count++] = {at - start, at == 128, 60, 1.0f, 0.0f};
+            }
+            nota::dsp::MidiEv output[16]{};
+            int produced = 0;
+            arp->process(input, count, output, produced, 16, frames, start / 24000.0, 24000.0, true);
+            for (int i = 0; i < produced; ++i) (output[i].on ? ons : offs).push_back(start + output[i].off);
+        }
+        expect(ons == std::vector<int>{6000}, "Arp uses the chord held at the grid step");
+        expect(offs == std::vector<int>{11400}, "Arp emits the gate end at the same sample in every partition");
     }
 }
 
@@ -284,6 +308,7 @@ void testRacksAndHelpers() {
 
 int main() {
     testRegistrationAndSlugs();
+    testArpEventTiming();
     testCapabilities();
     testRacksAndHelpers();
     return gFailures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
