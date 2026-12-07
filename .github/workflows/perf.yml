@@ -100,24 +100,42 @@ jobs:
         shell: bash
         run: |
           case "$RUNNER_OS" in
-            macOS)   brew install cmake ninja ;;
-            Windows) choco install ninja --no-progress -y ;;
+            macOS)   brew install cmake ninja ccache ;;
+            Windows) choco install ninja ccache --no-progress -y ;;
             Linux)   sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends \
-                       cmake ninja-build build-essential libasound2-dev libx11-dev libxext-dev \
+                       cmake ninja-build build-essential ccache libasound2-dev libx11-dev libxext-dev \
                        libxrandr-dev libxinerama-dev libxcursor-dev libfreetype6-dev libfontconfig1-dev ;;
           esac
       - uses: actions/cache@v4
         with:
           path: .cpm-cache
           key: perf-cpm-${{ runner.os }}-${{ hashFiles('src/native/nota.engine/CMakeLists.txt', 'src/native/nota.engine/cmake/**') }}
+      # The engine builds in ci.yml's directory with ci.yml's flags, so the compiler
+      # cache develop's CI saved serves this build too (restored only, never saved here).
+      - name: Restore the ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
       - name: Build engine + tools
         shell: bash
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: 'true'
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
-          cmake -G Ninja -S src/native/nota.engine -B build/engine -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/engine --target nota_engine
+          engine=src/native/nota.engine/build
+          # Host arch only on macOS, as ci.yml builds it (the option is macOS-only).
+          cmake -G Ninja -S src/native/nota.engine -B "$engine" -DCMAKE_BUILD_TYPE=Release \
+            -DNOTA_UNIVERSAL_BINARY=OFF
+          cmake --build "$engine" --target nota_engine
           cmake -G Ninja -S tests/perf -B build/perf-tools -DCMAKE_BUILD_TYPE=Release \
-            -DNOTA_ENGINE_DIR="$PWD/src/native/nota.engine" -DNOTA_ENGINE_BUILD_DIR="$PWD/build/engine"
+            -DNOTA_ENGINE_DIR="$PWD/src/native/nota.engine" -DNOTA_ENGINE_BUILD_DIR="$PWD/$engine"
           cmake --build build/perf-tools --target nota_idle_cpu
+          ccache --show-stats || true
       - name: Idle CPU check
         id: idle
         # TEMPORARY: develop's engine spins its thread-pool workers while idle (#223), so
@@ -127,7 +145,7 @@ jobs:
         continue-on-error: true
         shell: bash
         # Windows finds the engine DLL next to the tool or on PATH.
-        run: PATH="$PWD/build/engine:$PATH" build/perf-tools/nota_idle_cpu 5 5
+        run: PATH="$PWD/src/native/nota.engine/build:$PATH" build/perf-tools/nota_idle_cpu 5 5
       - name: Report idle CPU failure (allowed until #223 is fixed)
         if: steps.idle.outcome == 'failure'
         shell: bash
