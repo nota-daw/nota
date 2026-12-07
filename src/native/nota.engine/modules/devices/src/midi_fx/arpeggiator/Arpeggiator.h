@@ -153,8 +153,9 @@ class Arpeggiator final : public MidiDevice {
     void pushOff(int32_t pitch, double beat, MidiEv* out, int& nOut, int maxOut);
     void cancelOff(int32_t pitch);
     void renderSteps(MidiEv* out, int& nOut, int maxOut, int frames, double b0, double b1, double spb, int retrig);
-    void firePendingOns(MidiEv* out, int& nOut, int maxOut, double b0, double b1, double spb, int32_t frames);
-    void firePendingOffs(MidiEv* out, int& nOut, int maxOut, double b0, double b1, double spb, int32_t frames);
+    void firePendingUntil(
+        MidiEv* out, int& nOut, int maxOut, double b0, double until, bool offsAtUntil, double spb, int32_t frames);
+    double stepNow_ = 0.0; // beat of the step being emitted: its own note sounds, later ones wait
 
     // --- one step --- (stepAbs seeds chance; kp = pattern step picks the note; lp = lane slot)
     void emitStep(long stepAbs, long kp, int lp, double stepBeat, double stepBeats, double b0, double b1, double spb,
@@ -181,11 +182,10 @@ class Arpeggiator final : public MidiDevice {
     int loopPos(long stepAbs, int loop);
     double currentStepBeats(double spb) const;
 
-    static int32_t off(double beats, double spb, int32_t frames) {
-        long v = static_cast<long>(std::floor(beats * spb + 0.5));
-        if (v < 0) v = 0;
-        if (v >= frames) v = frames - 1;
-        return static_cast<int32_t>(v);
+    // The whole sample a beat lands on (nearest), and its offset inside a call starting at `start`.
+    static int64_t sampleAt(double beat, double spb) { return static_cast<int64_t>(std::floor(beat * spb + 0.5)); }
+    static int32_t offsetOf(int64_t at, int64_t start, int32_t frames) {
+        return static_cast<int32_t>(std::clamp<int64_t>(at - start, 0, frames - 1));
     }
     static uint32_t hash32(uint32_t x) {
         x ^= x >> 16;

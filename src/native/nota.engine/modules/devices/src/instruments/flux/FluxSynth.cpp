@@ -18,6 +18,7 @@
 #include <cmath>
 #include <atomic>
 #include <algorithm>
+#include <initializer_list>
 #include "nota/dsp/rt/SilenceGate.h"
 
 namespace nota {
@@ -156,10 +157,13 @@ bool FluxSynth::hasActiveSidechainSignal(int32_t frames) const noexcept {
 void FluxSynth::render(float* out, int32_t frames) {
     bool skip = false;
     const uint32_t gateEpoch = gate_.beginBlock(&skip);
-    // Asleep, the control clock (64-frame grid, Motion phase, React followers) keeps
-    // running without the voices, so where the gate fell asleep — which depends on the
-    // callback size — does not shift the drift or the grid once a note wakes it.
+    // Asleep, Flux keeps every clock a silent block would advance (64-frame grid, Motion,
+    // React followers, analog drift, the noise generator) and starts from an empty reverb,
+    // so where the gate fell asleep — which depends on the callback size — does not change
+    // how the next note sounds. needsIdleRender() keeps the engine calling it while asleep.
     const bool idle = skip && !hasActiveSidechainSignal(frames);
+    if (idle && !asleep_) verb_.clear();
+    asleep_ = idle;
     hasSource_ = renderedSidechainSource() >= 0;
     bool active = false;
     for (int offset = 0; offset < frames;) {
@@ -170,6 +174,8 @@ void FluxSynth::render(float* out, int32_t frames) {
                              scBuf_ + 2 * offset, available * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
         if (controlOffset_ == 0) advanceMotion();
         if (!idle) active |= renderBlock(out + offset * 2, count);
+        else
+            advanceSilence(count);
         if (hasSource_ && scBuf_ && available) accumulateSidechain(scBuf_ + offset * 2, available);
         offset += count;
         controlOffset_ += count;
@@ -185,6 +191,17 @@ void FluxSynth::render(float* out, int32_t frames) {
     scBuf_ = nullptr;
     scFrames_ = 0;
     if (!idle) gate_.observe(active, frames, gateEpoch);
+}
+
+void FluxSynth::advanceSilence(int32_t frames) {
+    // Exactly what renderBlock does per sample with no voice sounding.
+    const double driftInc = 0.4 * (1.0 / sampleRate_);
+    for (int32_t i = 0; i < frames; ++i) {
+        driftPhase_ += driftInc;
+        if (driftPhase_ >= 1.0) driftPhase_ -= 1.0;
+        noise(); // the two hiss samples
+        noise();
+    }
 }
 
 void FluxSynth::advanceMotion() {
@@ -480,6 +497,11 @@ void FluxSynth::MiniVerb::init(double sr) {
     mk(c1R, 0.0437);
     mk(apL, 0.0050);
     mk(apR, 0.0057);
+    i0L = i1L = i0R = i1R = iaL = iaR = 0;
+}
+
+void FluxSynth::MiniVerb::clear() {
+    for (auto* b : {&c0L, &c1L, &c0R, &c1R, &apL, &apR}) std::fill(b->begin(), b->end(), 0.0f);
     i0L = i1L = i0R = i1R = iaL = iaR = 0;
 }
 

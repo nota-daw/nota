@@ -94,6 +94,7 @@ class FluxSynth final : public Instrument {
     // Settles after the hangover; noteOn/noteOff/setParam wake.
     bool hasTail() const override { return true; }
     bool isIdle() const override { return gate_.isSleeping(); }
+    bool needsIdleRender() const override { return true; } // its clocks run through silence
     void wake() override;
     void setSleepMode(dsp::PluginSleepMode mode) override {
         Instrument::setSleepMode(mode);
@@ -164,6 +165,8 @@ class FluxSynth final : public Instrument {
     double sidechainEnergy_ = 0, sidechainHighEnergy_ = 0;
     void accumulateSidechain(const float* input, int frames);
     void advanceMotion();
+    void advanceSilence(int32_t frames);
+    bool asleep_ = false;
     // The followers run once per block with time constants, so they behave the same at any
     // block size (tuned at 512 frames / 48 kHz: attack ~12 ms, release ~130 ms, slow ~350 ms).
     float coef(int32_t frames, double tauSec) const;
@@ -190,6 +193,7 @@ class FluxSynth final : public Instrument {
         std::vector<float> c0L, c1L, c0R, c1R, apL, apR;
         int i0L = 0, i1L = 0, i0R = 0, i1R = 0, iaL = 0, iaR = 0;
         void init(double sr);
+        void clear();
         static float comb(std::vector<float>& b, int& idx, float in, float fb);
         static float allpass(std::vector<float>& b, int& idx, float in, float g);
         void process(float in, float& l, float& r);

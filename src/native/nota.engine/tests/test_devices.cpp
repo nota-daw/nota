@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -170,6 +171,97 @@ void testArpEventTiming() {
         expect(ons == std::vector<int>{6000}, "Arp uses the chord held at the grid step");
         expect(offs == std::vector<int>{11400}, "Arp emits the gate end at the same sample in every partition");
     }
+}
+
+// Two Flux notes around a long silence: the gate falls asleep at a callback edge, which
+// depends on the partition, and the second note must still sound the same (#1214 review).
+// The loop calls render the way the engine does: not at all while idle unless the
+// instrument asks for idle renders.
+void testFluxSilentGapPartitions() {
+    constexpr int total = 48000 * 4, second = 48000 * 3;
+    const int kind = [] {
+        for (int k : DeviceRegistry::instrumentKinds())
+            if (instrumentSlug(k) == "flux") return k;
+        return -1;
+    }();
+    expect(kind >= 0, "Flux is registered");
+    if (kind < 0) return;
+    auto render = [&](int block, bool& slept) {
+        auto inst = DeviceRegistry::createInstrument(kind);
+        inst->setSampleRate(48000);
+        inst->pluginParamSet(4, 0.0f); // Age off: no analog hiss, so the silence lets Flux sleep
+        std::vector<float> out(static_cast<size_t>(total) * 2, 0.0f);
+        const int edges[] = {0, 4800, second, second + 4800};
+        int next = 0;
+        for (int at = 0; at < total;) {
+            while (next < 4 && edges[next] == at) {
+                if (next % 2 == 0) inst->noteOn(next == 0 ? 60 : 67, 0.8f);
+                else
+                    inst->noteOff(next == 1 ? 60 : 67);
+                ++next;
+            }
+            int n = std::min(block - at % block, total - at);
+            if (next < 4) n = std::min(n, edges[next] - at);
+            slept |= inst->isIdle();
+            inst->setTransport(at / 24000.0, 24000, true);
+            if (!inst->isIdle() || inst->needsIdleRender()) inst->render(out.data() + static_cast<size_t>(at) * 2, n);
+            at += n;
+        }
+        return out;
+    };
+    bool slept = false;
+    const auto reference = render(64, slept);
+    expect(slept, "Flux falls asleep in the gap");
+    for (const int block : {127, 509, 8192}) {
+        bool ignored = false;
+        const auto actual = render(block, ignored);
+        float peak = 0;
+        for (size_t i = static_cast<size_t>(second) * 2; i < actual.size(); ++i)
+            peak = std::max(peak, std::abs(reference[i] - actual[i]));
+        if (peak > 1e-6f) {
+            std::fprintf(stderr, "FAIL: Flux second note after silence, partition %d peak %g\n", block, peak);
+            ++gFailures;
+        }
+    }
+}
+
+// Overlapping gates and ratchets: a later step must cancel a pending release the same way
+// whether the steps land in one call or many (#1214 review).
+void testArpOverlapPartitions() {
+    struct Event {
+        int at, pitch;
+        bool on;
+        bool operator==(const Event&) const = default;
+    };
+    constexpr int total = 48000;
+    auto render = [](int block) {
+        auto arp = DeviceRegistry::createMidiEffect(static_cast<int32_t>(MidiEffectKind::Arpeggiator));
+        arp->setSampleRate(48000, block);
+        arp->setParam(9, 0);               // Retrig Off: the grid stays anchored at beat zero
+        arp->setParam(3, 1.2f);            // Gate 1.2: each note overlaps the next step
+        arp->setParam(13 + 3 * 16 + 1, 3); // step 2 ratchets three times
+        std::vector<Event> events;
+        for (int start = 0; start < total; start += block) {
+            const int frames = std::min(block, total - start);
+            nota::dsp::MidiEv input[4]{};
+            int count = 0;
+            for (const auto& [at, on, pitch] : {std::tuple{128, true, 60}, std::tuple{128, true, 64},
+                     std::tuple{30001, false, 60}, std::tuple{30001, false, 64}}) {
+                if (at >= start && at < start + frames) input[count++] = {at - start, on, pitch, 1.0f, 0.0f};
+            }
+            nota::dsp::MidiEv output[256]{};
+            int produced = 0;
+            arp->process(input, count, output, produced, 256, frames, start / 24000.0, 24000.0, true);
+            for (int i = 0; i < produced; ++i) events.push_back({start + output[i].off, output[i].pitch, output[i].on});
+        }
+        std::stable_sort(events.begin(), events.end(), [](const Event& a, const Event& b) { return a.at < b.at; });
+        return events;
+    };
+    const auto reference = render(64);
+    expect(reference.size() > 8u, "Arp overlap scenario plays notes");
+    for (const int block : {1, 127, 509, 8192, 48000})
+        expect(render(block) == reference,
+            "Arp overlapping gates and ratchets match the 64-frame MIDI in every partition");
 }
 
 void testCapabilities() {
@@ -353,6 +445,8 @@ void testRacksAndHelpers() {
 int main() {
     testRegistrationAndSlugs();
     testArpEventTiming();
+    testArpOverlapPartitions();
+    testFluxSilentGapPartitions();
     testAudioPartitions();
     testCapabilities();
     testRacksAndHelpers();
