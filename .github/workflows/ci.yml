@@ -9,6 +9,11 @@ name: CI
 # maintainer's approval (Settings -> Actions -> General).
 #
 # The smoke test renders offline, so the runners need no audio hardware.
+#
+# Native objects go through ccache (CMake picks the launcher up from the
+# CMAKE_<LANG>_COMPILER_LAUNCHER environment variables). Pushes to develop and main save
+# the cache; pull requests only restore it, so a PR recompiles just the files it changed
+# without its own caches pushing develop's out of the repository's cache budget.
 
 on:
   pull_request:
@@ -39,6 +44,12 @@ jobs:
     runs-on: macos-26
     env:
       CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache   # fetched deps, cached across runs
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_MAXSIZE: 1G
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v5
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
@@ -47,6 +58,12 @@ jobs:
           path: .cpm-cache
           key: cpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/native/nota.engine/cmake/dependencies.cmake', 'src/native/nota.engine/CMakeLists.txt') }}
           restore-keys: cpm-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore the ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
@@ -54,15 +71,35 @@ jobs:
         with:
           node-version: '22'
       - name: Install build tools
-        run: brew install cmake ninja
+        run: brew install cmake ninja ccache
       - name: Build + smoke test
+        # The release builds and ships each arch on its own; a PR only needs the
+        # runner's arch (arm64), not the universal binary, which compiles everything twice.
+        env:
+          NOTA_UNIVERSAL_BINARY: 'OFF'
         run: bash scripts/build.sh
+      - name: Compiler cache statistics
+        if: always()
+        shell: bash
+        run: ccache --show-stats || true
+      - name: Save the ccache   # develop/main only: PRs restore develop's cache
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
 
   windows:
     name: Windows
     runs-on: windows-2022
     env:
       CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache   # fetched deps, cached across runs
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_MAXSIZE: 1G
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v5
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
@@ -71,6 +108,12 @@ jobs:
           path: .cpm-cache
           key: cpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/native/nota.engine/cmake/dependencies.cmake', 'src/native/nota.engine/CMakeLists.txt') }}
           restore-keys: cpm-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore the ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
@@ -80,16 +123,32 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1   # the "Developer PowerShell" environment build-win.ps1 expects
         with:
           arch: x64
-      - name: Install Ninja
-        run: choco install ninja --no-progress -y
+      - name: Install Ninja + ccache
+        run: choco install ninja ccache --no-progress -y
       - name: Build + smoke test
         run: pwsh scripts/build-win.ps1
+      - name: Compiler cache statistics
+        if: always()
+        shell: bash
+        run: ccache --show-stats || true
+      - name: Save the ccache   # develop/main only: PRs restore develop's cache
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
 
   linux:
     name: Linux
     runs-on: ubuntu-latest
     env:
       CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache   # fetched deps, cached across runs
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_MAXSIZE: 1G
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v5
       - name: Cache CPM dependency sources   # JUCE, flac, … (cmake/dependencies.cmake)
@@ -98,6 +157,12 @@ jobs:
           path: .cpm-cache
           key: cpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/native/nota.engine/cmake/dependencies.cmake', 'src/native/nota.engine/CMakeLists.txt') }}
           restore-keys: cpm-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore the ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
@@ -113,3 +178,13 @@ jobs:
             libxcursor-dev libfreetype6-dev libfontconfig1-dev
       - name: Build + smoke test
         run: bash scripts/build.sh
+      - name: Compiler cache statistics
+        if: always()
+        shell: bash
+        run: ccache --show-stats || true
+      - name: Save the ccache   # develop/main only: PRs restore develop's cache
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}

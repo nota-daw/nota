@@ -4,15 +4,25 @@
 #
 # Local macOS build of Nota with a universal native engine.
 # Usage: scripts/build.macos.sh
+# Env:   NOTA_UNIVERSAL_BINARY=OFF builds the engine for the host arch only (CI does,
+#        to halve the native build; the release packages each arch separately).
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export PATH="/opt/homebrew/bin:$PATH"
 
-echo "==> Building native engine (universal arm64+x86_64)"
+universal="${NOTA_UNIVERSAL_BINARY:-ON}"
+if [ "$universal" = "OFF" ]; then
+  echo "==> Building native engine (host arch $(uname -m))"
+  # An empty list clears the arch list a previous universal configure cached.
+  arch_args=(-DCMAKE_OSX_ARCHITECTURES=)
+else
+  echo "==> Building native engine (universal arm64+x86_64)"
+  arch_args=()
+fi
 cmake -G Ninja -S src/native/nota.engine -B src/native/nota.engine/build \
-  -DCMAKE_BUILD_TYPE=Release -DNOTA_UNIVERSAL_BINARY=ON
+  -DCMAKE_BUILD_TYPE=Release -DNOTA_UNIVERSAL_BINARY="$universal" ${arch_args[@]+"${arch_args[@]}"}
 cmake --build src/native/nota.engine/build
 
 echo "==> Scanner self-test"
@@ -23,7 +33,7 @@ echo "==> Building managed (.NET)"
 dotnet build Nota.sln -c Release --nologo
 
 echo "==> Smoke test"
-dotnet run --project tests/Nota.SmokeTest -c Release --nologo
+dotnet run --project tests/Nota.SmokeTest -c Release --nologo --no-build   # built with Nota.sln above
 
 echo "==> Plugin scan check (large folders, scratch data dir)"
 NOTA_DATA_DIR="$(mktemp -d /tmp/nota-scan-scale-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \

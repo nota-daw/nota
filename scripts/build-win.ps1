@@ -24,7 +24,7 @@ Write-Host "==> Building managed (.NET)"
 dotnet build Nota.sln -c Release --nologo
 
 Write-Host "==> Smoke test"
-dotnet run --project tests/Nota.SmokeTest -c Release --nologo
+dotnet run --project tests/Nota.SmokeTest -c Release --nologo --no-build   # built with Nota.sln above
 
 Write-Host "==> Piano roll viewport regression"
 dotnet run --project tests/Nota.ModularUiTest -c Release -- --piano-roll-viewport

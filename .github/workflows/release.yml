@@ -137,18 +137,23 @@ jobs:
           if-no-files-found: error
 
   # --------------------------------------------------------------------------------
-  # Windows — x64 + arm64 installers, both cross-built from the x64 runner via the
-  # Visual Studio generator (its -A flag targets ARM64 from an x64 host). Pinned to
+  # Windows — x64 + arm64 installers, both cross-built on x64 runners via the
+  # Visual Studio generator (its -A flag targets ARM64 from an x64 host), one job per
+  # arch so the two builds run side by side instead of one after the other. Pinned to
   # windows-2022 for a known VS 2022 toolchain with the ARM64 build tools: as of June
   # 2026 windows-latest/windows-2025 ship Visual Studio 2026, which the script also
   # supports (it auto-selects the newest installed VS), but the 2022 image is the
   # verified combination for the ARM64 cross-build.
   # --------------------------------------------------------------------------------
   windows:
-    name: Build Windows (x64 + arm64)
+    name: Build Windows (${{ matrix.arch }})
     needs: guard
     if: github.event_name == 'push' || contains(fromJSON('["windows","all"]'), inputs.platforms)
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     env:
       CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache   # fetched deps, cached across runs
     steps:
@@ -167,14 +172,12 @@ jobs:
           node-version: '22'
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
-      - name: Package x64 installer
-        run: pwsh scripts/package-win.ps1 x64
-      - name: Package arm64 installer
-        run: pwsh scripts/package-win.ps1 arm64
+      - name: Package ${{ matrix.arch }} installer
+        run: pwsh scripts/package-win.ps1 ${{ matrix.arch }}
       - uses: actions/upload-artifact@v6
         with:
-          name: windows
-          path: dist/Nota-Setup-*.exe
+          name: windows-${{ matrix.arch }}
+          path: dist/Nota-Setup-*-${{ matrix.arch }}.exe
           if-no-files-found: error
 
   # --------------------------------------------------------------------------------
