@@ -2,7 +2,7 @@
 # Nota — full feature list
 
 A consolidated list of what Nota (a cross-platform DAW) can do, as of version
-**0.62.1** (plus changes in development on `main`). This document describes what is
+**0.62.2** (plus changes in development on `main`). This document describes what is
 implemented in the code, not what is planned. Sources: `CHANGELOG.md`, `README.md`,
 `ARCHITECTURE.md`.
 
@@ -226,6 +226,8 @@ own window — see
     return, double-click turns the send off, ⌥-click types a value. The level is the same
     one the Mixer and the Sends card show, and it is not an undo step. A shorter row has no
     knobs.
+  - **Rename in place** — double-click a track name in the Arrangement to edit it; Enter
+    renames the track, ⇧Enter also gives its clips the new name, Esc cancels.
   - **Track headers left or right** — View ▸ Track headers on the right (or Settings →
     Appearance → Track headers) moves the header column, the return / master headers and
     the header strips to the right edge, so the timeline starts at the left; remembered
@@ -494,8 +496,9 @@ own window — see
   - Drag either clip boundary in the Piano Roll ruler to resize an Arrangement MIDI clip.
     Hold Alt/Option to bypass snapping, or press Escape to cancel.
   - Enable **Auto expand** in the clip settings strip to grow an Arrangement MIDI clip
-    when a note is placed or stretched beyond its boundaries. Scroll left of the clip
-    to draw earlier notes. The clip and note edit undo together.
+    when a note is placed or stretched beyond its boundaries. The view scrolls past both
+    clip edges to draw earlier or later notes, and zooming near an edge keeps the beat under
+    the pointer in place. The clip and note edit undo together.
   - Drag a note's left edge to move its start (the end stays put); stacked notes keep
     separate velocity stems (grab a stem by its cap, ⇧-click to add it to the selection).
   - Drag the upper part of a note to adjust selected note velocities together.
@@ -1501,7 +1504,9 @@ audio effects after it keep running and keep their settings; saved with the proj
 
 ## Plugin hosting
 
-- **AU** (macOS), **VST3**, and **VST2** (all platforms) — instruments and effects.
+- **AU** (macOS), **VST3**, and **VST2** (all platforms) — instruments and effects,
+  processed in fixed 64-sample blocks whatever the buffer size (64 samples of latency that
+  delay compensation absorbs).
 - **Loading in the background**: an inserted plugin (and every plugin in a project being
   opened, a preset or a copy) is in the chain at once — an effect passes audio through, an
   instrument is silent — while its binary loads off the UI thread, so a plugin that hangs while
@@ -1694,6 +1699,9 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Dither** — TPDF dithering before quantizing to 16 bit (offered only for 16-bit WAV
   and FLAC targets; 24 bit, float and MP3 do not need it).
 - **Add 1-bar release tail** — a decay tail after the end of the project.
+- **Export matches playback** — automation, free-running LFOs, the Arpeggiator, Flux,
+  Modular CV and hosted plug-ins sound the same at any audio buffer size, in export and in
+  Freeze, wherever playback started.
 - **Bit-identical** chunked rendering (caches rebuilt once when the rate changes) — no
   clicks at block boundaries, and warped clips keep their length at any export rate.
 - **Progress** for long operations: export and conversion show a modal progress dialog;
