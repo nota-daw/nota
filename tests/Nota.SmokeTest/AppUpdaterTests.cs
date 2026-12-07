@@ -224,7 +224,7 @@ internal static class AppUpdaterTests
         yield return (made.ExitCode == 0 && File.Exists(dmg), "(setup) built a test disk image");
         if (made.ExitCode != 0) yield break;
 
-        var bytes = File.ReadAllBytes(dmg);
+        var bytes = ReadWhenReleased(dmg);
         var api = Path.Combine(dir, "latest.json");
         File.WriteAllText(api, ReleaseJson("v1.3.0", [
             ("Nota-1.3.0-arm64.dmg", dmg, bytes.Length, "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes))),
@@ -269,6 +269,17 @@ internal static class AppUpdaterTests
                                     { RedirectStandardError = true })!;
         p.WaitForExit(30_000);
         return p.ExitCode;
+    }
+
+    // hdiutil can return before its helper process lets go of the new image, and .NET then
+    // reports the file as in use. Give it up to 10 s to be released.
+    private static byte[] ReadWhenReleased(string path)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return File.ReadAllBytes(path); }
+            catch (IOException) when (attempt < 50) { Thread.Sleep(200); }
+        }
     }
 
     private static Exception? Throws(Func<Task> f)
