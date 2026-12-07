@@ -60,6 +60,14 @@ internal static class ClipAudioExport
         string path = Path.Combine(dir, clean + ".wav");
         using (var w = new WavWriter(path, si.SampleRate > 0 ? (int)Math.Round(si.SampleRate) : 44100, ch, WavBitDepth.Float32))
             w.WriteFrames(region, (int)len);
-        return new BrowserItem { Name = clean, Kind = BrowserItemKind.Sample, Path = path };
+
+        SamplerSliceProgram? clipProg = null;
+        if (ci.WarpEnabled != 0 && ci.Reversed == 0)
+        {
+            var (srcFrames, beats) = WarpMarkers.Read(engine, trackId, clipIndex);
+            double spanBeats = ci.WarpPlayEnd > ci.WarpPlayStart ? ci.WarpPlayEnd - ci.WarpPlayStart : ci.WarpBeats;
+            clipProg = SamplerSliceProgram.FromClipWarp(off, len, si.SampleRate, true, ci.WarpMode, spanBeats, srcFrames, beats);
+        }
+        return new BrowserItem { Name = clean, Kind = BrowserItemKind.Sample, Path = path, ClipProgram = clipProg };
     }
 }

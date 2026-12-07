@@ -61,6 +61,7 @@ public sealed partial class DeviceChainView : UserControl
 
     /// <summary>Raised after a change that affects track headers (remove/reorder).</summary>
     public event Action? Changed;
+    public Func<double>? EditBeat { get; set; }
 
     /// <summary>Raised when this view reorders / removes effects (midi=false) or MIDI effects
     /// (midi=true) on a track: map is old chain index → new index, or -1 when the device is gone.
@@ -313,7 +314,7 @@ public sealed partial class DeviceChainView : UserControl
                () => _rackSel,
                SelectRackDevice,
                RackCopied,
-               canXl: true);
+               canXl: true, editBeat: EditBeat);
 
     // ---- instrument / sends / add ----------------------------------------
 

@@ -39,9 +39,8 @@ public static class PresetService
                 return string.IsNullOrEmpty(doc.PluginId) ? null : doc;
             }
             // Built-in instrument: capture normalized plugin params by id (+ a Mosaic program).
-            // Racks additionally carry their complete structural state blob. The Sampler (1) saves its sound —
-            // envelope, filter, pitch, loop, voices — and applying it keeps whatever sample is
-            // loaded (like its factory presets). Rhythm (12) saves its kit — every voice's
+            // Racks carry structural state and Sampler user presets include the slice
+            // program and its source. Rhythm (12) saves its kit — every voice's
             // sound, the groove and the bus — and applying it keeps the steps, the loaded
             // samples and their regions. Everything else (Synth, Physical, Aurora, Volt, Bass,
             // Pendulum, Operator, Flux, …) is a param-only synth and saves cleanly.
@@ -68,6 +67,11 @@ public static class PresetService
                 {
                     doc.StateBase64 = Convert.ToBase64String(engine.GetPluginState(trackId, -1));
                     doc.RackGrainSamples = CaptureRackGrainSamples(engine, trackId, -1);
+                }
+                if (ik == SamplerModel.Kind && engine.TryGetSamplerInfo(trackId, out var sampler))
+                {
+                    doc.StateBase64 = Convert.ToBase64String(engine.GetPluginState(trackId, -1));
+                    doc.SamplerSource = SamplerPresetSource.Capture(engine, sampler);
                 }
                 if (ik == 10 && engine.TryGetGrainInfo(trackId, out var grain))
                 {
@@ -323,6 +327,8 @@ public static class PresetService
                             && doc.NamedParams.TryGetValue(pid, out var v))
                             engine.PluginParamSet(t, -1, i, v);
                 }
+                if (doc.BuiltinKind == SamplerModel.Kind)
+                    return SamplerPresetSource.Apply(doc, engine, t, undoable: false);
                 if (doc.BuiltinKind == Nota.Application.Twin.TwinMatrix.Kind) LoadTwinPatterns(doc, engine, t);
                 if (doc.BuiltinKind == 5) return LoadAuroraTables(doc, engine, t, undoable: false);
                 if (doc.BuiltinKind is 3 or 4)
@@ -575,6 +581,9 @@ public static class PresetService
         if (trackId <= 0) return Loc.T("common.select_a_track_first");
         switch (doc.Type)
         {
+            case "builtin-instrument" when doc.BuiltinKind == SamplerModel.Kind &&
+                engine.TrackInstrumentKind(trackId) == SamplerModel.Kind && doc.StateBase64.Length != 0:
+                return SamplerPresetSource.Apply(doc, engine, trackId, undoable: true);
             case "builtin-instrument" when engine.TrackInstrumentKind(trackId) == 5:
             {
                 // Nota Aurora: the parameters and the imported tables are one undo step.

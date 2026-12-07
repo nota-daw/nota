@@ -18,7 +18,7 @@ public static class AudioOnsets
     /// <summary>Onset frame positions in <paramref name="mono"/> (source frames). Time-domain:
     /// a short-window log-energy envelope, positive first difference (onset strength), then an
     /// adaptive-threshold peak-pick with a refractory gap.</summary>
-    public static List<int> Detect(float[] mono, double sr)
+    public static List<int> Detect(float[] mono, double sr, double margin = 0.20)
     {
         var onsets = new List<int>();
         if (mono is null || mono.Length == 0 || sr <= 0) return onsets;
@@ -48,7 +48,7 @@ public static class AudioOnsets
             double mean = 0; int c = 0;
             for (int k = Math.Max(0, i - mw); k <= Math.Min(frames - 1, i + mw); k++) { mean += flux[k]; c++; }
             mean /= Math.Max(1, c);
-            double thr = mean + 0.20;   // margin in log-energy units
+            double thr = mean + margin;
             if (flux[i] > thr && flux[i] >= flux[i - 1] && flux[i] > flux[i + 1] && (i - last) >= refr)
             {
                 onsets.Add(i * hop);

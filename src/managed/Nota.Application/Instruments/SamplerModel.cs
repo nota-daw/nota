@@ -28,6 +28,8 @@ public static class SamplerModel
     public static readonly string[] FilterNames = { "Off", "LP", "HP", "BP" };
     public static readonly string[] VoiceNames = { "Poly 16", "Mono", "Choke" };
     public static readonly string[] StageNames = { "attack", "decay", "sustain", "release" };
+    public static readonly string[] LfoShapeNames = { "sine", "tri", "saw", "sqr", "s&h" };
+    public static readonly string[] LfoDivNames = { "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64" };
     private static readonly string[] NoteNames = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
     public static double ExpMap(double v, double lo, double hi) => lo * Math.Pow(hi / lo, Math.Clamp(v, 0.0, 1.0));
@@ -56,6 +58,14 @@ public static class SamplerModel
     public static float EnvOctavesNorm(double oct) => (float)Math.Clamp(0.5 + oct / 12.0, 0, 1);
     /// <summary>pan: 0 left … 0.5 centre … 1 right → −1..1.</summary>
     public static double PanSigned(float v) => (v - 0.5) * 2.0;
+    public static double LfoRateHz(float v) => ExpMap(v, 0.05, 30.0);
+    public static double LfoPitchSt(float v) => (Math.Clamp(v, 0f, 1f) - 0.5) * 48.0;
+    public static double LfoOctaves(float v) => (Math.Clamp(v, 0f, 1f) - 0.5) * 12.0;
+    public static double PitchEnvAttackSec(float v) => ExpMap(v, 0.0005, 4.0);
+    public static double PitchEnvDecaySec(float v) => ExpMap(v, 0.002, 6.0);
+    public static double PitchEnvSt(float v) => (Math.Clamp(v, 0f, 1f) - 0.5) * 96.0;
+    public static double FilterDriveDb(float v) => Math.Clamp(v, 0f, 1f) * 24.0;
+    public static int BendSemis(float v) => (int)Math.Round(24.0 * Math.Clamp(v, 0f, 1f));
 
     /// <summary>The Loop choice from loopmode + reverse: Off, Fwd, Ping, Rev (a reversed forward loop).</summary>
     public static int LoopIndex(float loopmode, float reverse)
@@ -220,19 +230,40 @@ public static class SamplerModel
         if (g("pitchtrack") < 0.995f) sb.Append(" · keytrack ").Append(Pct(g("pitchtrack")));
         sb.Append(" · env ").Append(Secs(AttackSec(g("attack")))).Append(" / ").Append(Secs(DecaySec(g("decay"))))
           .Append(" / ").Append(Db(VolumeDb(g("sustain")))).Append(" / ").Append(Secs(ReleaseSec(g("release"))));
-        int ft = Index(g("filtertype"), 4);
+        int ft = g("filternotch") >= 0.5f ? 4 : Index(g("filtertype"), 4);
         if (ft > 0)
         {
-            sb.Append(" · filter ").Append(FilterNames[ft]).Append(' ').Append(Hz(CutoffHz(g("cutoff")))).Append(", reso ").Append(Pct(g("resonance")));
+            string fname = ft == 4 ? "notch" : FilterNames[ft];
+            sb.Append(" · filter ").Append(fname).Append(g("filterslope") >= 0.5f ? " 24 dB " : " 12 dB ")
+              .Append(Hz(CutoffHz(g("cutoff")))).Append(", reso ").Append(Pct(g("resonance")));
+            double drv = FilterDriveDb(g("filterdrive"));
+            if (drv > 0.05) sb.Append(", drive ").Append(S(drv, "0.0")).Append(" dB");
             if (g("keytrack") > 0.005f) sb.Append(", keytrack ").Append(Pct(g("keytrack")));
             if (g("envcutoff") >= 0.5f) sb.Append(", env ").Append(S(EnvOctaves(g("envamount")), "+0.0;-0.0")).Append(" oct");
+            if (Math.Abs(EnvOctaves(g("velfilter"))) > 0.05) sb.Append(", vel→cut ").Append(S(EnvOctaves(g("velfilter")), "+0.0;-0.0")).Append(" oct");
         }
+        double pAmt = PitchEnvSt(g("penvamt"));
+        if (Math.Abs(pAmt) > 0.05) sb.Append(" · pitch env ").Append(S(pAmt, "+0.0;-0.0")).Append(" st");
+        if (Math.Abs(LfoPitchSt(g("lfopitch"))) > 0.05 || Math.Abs(LfoOctaves(g("lfocutoff"))) > 0.02 || g("lfovol") > 0.01f || g("lfopan") > 0.01f)
+            sb.Append(" · lfo ").Append(LfoShapeNames[Index(g("lfoshape"), LfoShapeNames.Length)].ToLowerInvariant());
+        if (g("spread") > 0.01f) sb.Append(" · spread ").Append(Pct(g("spread")));
+        if (g("panrandom") > 0.01f) sb.Append(" · pan rnd ").Append(Pct(g("panrandom")));
+        int br = BendSemis(g("bendrange"));
+        if (br > 0) sb.Append(" · bend ±").Append(br).Append(" st");
+        if (g("wheellfo") > 0.01f) sb.Append(" · wheel→lfo ").Append(Pct(g("wheellfo")));
+        if (Math.Abs(EnvOctaves(g("wheelcutoff"))) > 0.05) sb.Append(" · wheel→cut ").Append(S(EnvOctaves(g("wheelcutoff")), "+0.0;-0.0")).Append(" oct");
+        if (g("pedal") < 0.5f) sb.Append(" · pedal ").Append(Pct(g("pedal")));
+        if (g("pressurelevel") > 0.01f) sb.Append(" · press→vol ").Append(Pct(g("pressurelevel")));
+        if (Math.Abs((g("mpepressure") - 0.5f) * 8.0) > 0.05) sb.Append(" · press→cut ").Append(S((g("mpepressure") - 0.5) * 8.0, "+0.0;-0.0")).Append(" oct");
+        if (Math.Abs((g("mpeslide") - 0.5f) * 8.0) > 0.05) sb.Append(" · slide→cut ").Append(S((g("mpeslide") - 0.5) * 8.0, "+0.0;-0.0")).Append(" oct");
         sb.Append(" · ").Append(VoiceNames[Index(g("voicemode"), 3)].ToLowerInvariant());
         if (GlideSec(g("glide")) > 0) sb.Append(", glide ").Append(Secs(GlideSec(g("glide"))));
         sb.Append(" · vol ").Append(Db(VolumeDb(g("volume"))));
         double pan = PanSigned(g("pan"));
         if (Math.Abs(pan) > 0.015) sb.Append(" · pan ").Append(pan < 0 ? "L" : "R").Append(S(Math.Abs(pan) * 100, "0"));
         if (g("output") < 0.995f) sb.Append(" · out ").Append(Pct(g("output")));
+        if (Math.Abs((g("velstart") - 0.5f) * 2.0) > 0.01) sb.Append(" · vel→start ").Append(Pct((g("velstart") - 0.5) * 2.0));
+        if (g("randstart") > 0.01f) sb.Append(" · rnd start ").Append(Pct(g("randstart")));
         sb.Append(" · vel→vol ").Append(Pct(g("velamount")));
         return sb.ToString();
     }
@@ -247,8 +278,14 @@ public static class SamplerModel
         + "transpose: ±24 st, 0.5 = 0 ((v-0.5)*48). detune: ±50 cents, 0.5 = 0. pitchtrack: how far the key moves the pitch — 1 chromatic, "
         + "0 every key plays the root. Root note: set_sampler root (not a param).\n"
         + "attack 0.5 ms … 4 s, decay 2 ms … 6 s, release 2 ms … 6 s (all exp: lo·(hi/lo)^v); sustain: linear level 0..1 (1 = 0 dB).\n"
-        + "filtertype: Off 0 · LP .333 · HP .667 · BP 1. cutoff 20 Hz … 20 kHz (exp). resonance 0..1. keytrack: cutoff follows the key 0..100 %. "
-        + "envcutoff: 1 lets the amp envelope move the cutoff by envamount: ±6 octaves, 0.5 = none ((v-0.5)*12).\n"
+        + "filtertype: Off 0 · LP .333 · HP .667 · BP 1. filternotch: 1 overrides to Notch. filterslope: 0 = 12 dB, 1 = 24 dB. "
+        + "cutoff 20 Hz … 20 kHz (exp). resonance 0..1. filterdrive: 0..24 dB pre-filter drive. keytrack: 0..100 %. "
+        + "envcutoff: 1 enables dedicated filter ADSR (fattack, fdecay, fsustain, frelease) by envamount (±6 oct, 0.5=0). velfilter: ±6 oct (0.5=0).\n"
+        + "lforate 0.05..30 Hz (exp) or div when lfosync=1, lfosync 0/1, lfoshape Sine/Tri/Saw/Sqr/S&H, lforetrig 0/1, "
+        + "lfopitch ±24 st (0.5=0), lfocutoff ±6 oct (0.5=0), lfovol 0..1, lfopan 0..1. "
+        + "penvatt 0.5 ms..4 s, penvdec 2 ms..6 s, penvamt ±48 st (0.5=0). spread 0..1, panrandom 0..1. "
+        + "bend ±bendrange (0.5=0), bendrange 0..24 st (round(v*24)), modwheel 0..1, wheellfo 0..1, wheelcutoff ±6 oct (0.5=0), "
+        + "pedal 0/1, mpepressure ±4 oct (0.5=0), pressurelevel 0..1, mpeslide ±4 oct (0.5=0), velstart ±100% (0.5=0), randstart 0..1.\n"
         + "voicemode: Poly 16 0 · Mono .5 · Choke 1 (a new note cuts the others). glide: 0 off, else 1 ms … 2 s (exp) — a slide from the last "
         + "note; in Mono, legato (no retrigger, a release slides back to the held key). velamount: velocity → volume 0..100 %.\n"
         + "volume: voice level, linear (1 = 0 dB). pan: 0 left · 0.5 centre · 1 right. output: the level after everything, linear 0..1.";

@@ -23,6 +23,21 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Nota Sampler expands slicing, time-stretching, modulation, expression, and Drum Rack conversion** (#1210).
+  Slice stereo samples by transients, beats, equal regions, or manual cuts with adjustable
+  **Fade in** / **Fade out** de-click edges, **Trigger** / **Gate** / **Thru** slice policies,
+  per-slice **Off** / **Fwd** / **Ping** looping, configurable polyphonic voice limit, and
+  one-click **Drum Rack** slicing into a new rack track with an ordered MIDI clip.
+  **Stretch** and **Sync** offer five warp algorithms (**Complex**, **Complex Pro** with
+  formant shift, **Beats**, **Tones**, **Texture**) plus editable **Warp markers** directly
+  on the waveform (and import clip warp markers when dropping an Arrangement audio clip).
+  A left **Wheels** panel adds **Pitch Bend** (configurable **0–24 st** range) and **Mod Wheel**
+  (`Whl → LFO` and `Whl → Cut`), alongside **Sustain pedal (CC64)**, **Aftertouch / MPE**
+  (`Bend`, `Slide`, and `Pressure → Cutoff / Level`), dedicated **Filter ADSR**, **12 / 24 dB/oct**
+  filter slopes with **Notch**, **Vel → Cutoff**, **Vel → Start**, and **Rnd Start**.
+  A new **Mod** tab adds a syncable 5-shape **LFO** (Pitch, Cutoff, Volume, Pan), a **Pitch
+  env**, **Spread**, **Pan rnd**, and pre-filter **Drive**. Projects and user presets
+  retain the source, warp markers, and slice map.
 - **Assistant with a language model** (#607). **Settings → Assistant model** connects the Assistant to an Ollama or OpenAI-compatible server (LM Studio, llama-server and others) by address and optional API key, kept in the system password store, and lists the server's models to pick from. Answers to questions come from the manual, with numbered citations and **Show me**; Nota falls back to manual search when the server is unreachable.
 - The Assistant keeps chats as sessions: start a new one, reopen or delete earlier ones from the panel's menu.
 - In **Act** mode the Assistant changes the project through Nota's own tools — adds and renames tracks, sets tempo, mixes, adds devices and more. Each tool call shows as a step you can expand; deleting anything waits for **Allow**, **Allow for this request** or **Deny**; one **Undo** takes a whole request back, and Undo during a request stops it. **Ask** mode only reads the project and explains how to do things; the chat stays in Ask while recording. You can use the keyboard to pick a model in Settings or switch between Ask and Act while the Assistant is idle.

@@ -72,6 +72,11 @@ set(NOTA_DEVICES_SOURCES
     src/instruments/rhythm/RhythmMachine.cpp
     src/instruments/rhythm/RhythmVoiceDsp.cpp
     src/instruments/sampler/Sampler.cpp
+    src/instruments/sampler/SamplerParams.cpp
+    src/instruments/sampler/SamplerProgram.cpp
+    src/instruments/sampler/SamplerState.cpp
+    src/instruments/sampler/SamplerStretch.cpp
+    src/instruments/sampler/SamplerVoices.cpp
     src/instruments/synth/Synth.cpp
     src/instruments/twin/TwinParams.cpp
     src/instruments/twin/Twin.cpp
@@ -116,6 +121,8 @@ target_link_libraries(nota_devices
 target_include_directories(nota_devices
     SYSTEM PRIVATE
         ${hiir_SOURCE_DIR}
+        ${signalsmith_linear_SOURCE_DIR}/include
+        ${signalsmith_stretch_SOURCE_DIR}/include
 )
 
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

@@ -85,7 +85,7 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
             SamplerModel.NoteName(root), root, R(SamplerModel.TransposeSt(g("transpose")), 2), R(SamplerModel.DetuneCents(g("detune")), 1), R(g("pitchtrack") * 100, 1),
             R(SamplerModel.AttackSec(g("attack")) * 1000, 1), R(SamplerModel.DecaySec(g("decay")) * 1000, 1), R(Db(g("sustain")), 1),
             R(SamplerModel.ReleaseSec(g("release")) * 1000, 1), R(g("velamount") * 100, 1),
-            SamplerModel.FilterNames[SamplerModel.Index(g("filtertype"), 4)], R(SamplerModel.CutoffHz(g("cutoff")), 0), R(g("resonance") * 100, 1),
+            g("filternotch") >= 0.5f ? "Notch" : SamplerModel.FilterNames[SamplerModel.Index(g("filtertype"), 4)], R(SamplerModel.CutoffHz(g("cutoff")), 0), R(g("resonance") * 100, 1),
             R(g("keytrack") * 100, 1), g("envcutoff") >= 0.5f, R(SamplerModel.EnvOctaves(g("envamount")), 2),
             SamplerModel.VoiceNames[SamplerModel.Index(g("voicemode"), 3)], R(SamplerModel.GlideSec(g("glide")) * 1000, 1),
             R(Db(g("volume")), 1), R(SamplerModel.PanSigned(g("pan")) * 100, 0), R(g("output") * 100, 1));
@@ -184,8 +184,14 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
         if (velocityPercent is { } vp) Set("velamount", vp / 100.0);
         if (filter is not null)
         {
-            int f = Find(SamplerModel.FilterNames, filter.Trim().ToLowerInvariant() switch { "lowpass" or "low-pass" => "LP", "highpass" or "high-pass" => "HP", "bandpass" or "band-pass" => "BP", var x => x });
-            if (f < 0) errors.Add($"filter '{filter}'"); else Set("filtertype", f / 3.0);
+            string normFilter = filter.Trim().ToLowerInvariant();
+            if (normFilter == "notch") Set("filternotch", 1);
+            else
+            {
+                int f = Find(SamplerModel.FilterNames, normFilter switch { "lowpass" or "low-pass" => "LP", "highpass" or "high-pass" => "HP", "bandpass" or "band-pass" => "BP", var x => x });
+                if (f < 0) errors.Add($"filter '{filter}'");
+                else { Set("filternotch", 0); Set("filtertype", f / 3.0); }
+            }
         }
         if (cutoffHz is { } hz) Set("cutoff", SamplerModel.ExpInv(hz, 20, 20000));
         if (resonancePercent is { } rp) Set("resonance", rp / 100.0);

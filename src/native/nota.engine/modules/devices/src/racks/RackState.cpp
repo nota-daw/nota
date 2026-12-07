@@ -234,7 +234,7 @@ void RackCore::deserialize(const uint8_t* data, int32_t size) {
             c.instrument = makeInstrument(ik);
         if (c.instrument) {
             c.instrument->setSampleRate(sampleRate_);
-            if (isPtr && isLen > 0) c.instrument->setState(isPtr, static_cast<int32_t>(isLen));
+            if (ik != 1 && isPtr && isLen > 0) c.instrument->setState(isPtr, static_cast<int32_t>(isLen));
         }
         if (ik == 1 && ver >= 3) { // Sampler payload (blob v3)
             const int32_t root = getI32(cur);
@@ -252,6 +252,8 @@ void RackCore::deserialize(const uint8_t* data, int32_t size) {
             if (auto* sm = dynamic_cast<dsp::capabilities::ISampleInstrument*>(c.instrument.get()))
                 sm->setSample(buf, root, loop);
         }
+        // Sampler program cuts address the PCM bound above.
+        if (ik == 1 && c.instrument && isPtr && isLen > 0) c.instrument->setState(isPtr, static_cast<int32_t>(isLen));
         const uint32_t devN = getU32(cur);
         std::vector<Device*> devAt; // by blob position, null where a device wasn't rebuilt (v10 previews)
         for (uint32_t j = 0; j < devN && cur.ok(); ++j) {
