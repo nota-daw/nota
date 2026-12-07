@@ -33,6 +33,7 @@ class RenderProbe final : public juce::AudioProcessor {
     RenderProbe() : AudioProcessor(probeBuses()) {
         addParameter(work_ = new juce::AudioParameterInt({"work", 1}, "Work", 0, 4096, 0));
         addParameter(gain_ = new juce::AudioParameterFloat({"gain", 1}, "Gain", 0.0f, 1.0f, 0.5f));
+        addParameter(partitionSensitive_ = new juce::AudioParameterBool({"partition", 1}, "Partition signal", false));
     }
     const juce::String getName() const override { return "Nota Render Probe"; }
     void prepareToPlay(double rate, int) override {
@@ -54,13 +55,14 @@ class RenderProbe final : public juce::AudioProcessor {
     const juce::String getProgramName(int) override { return {}; }
     void changeProgramName(int, const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock& out) override {
-        const float values[]{float(work_->get()), gain_->get()};
+        const float values[]{float(work_->get()), gain_->get(), float(partitionSensitive_->get())};
         out.replaceAll(values, sizeof values);
     }
     void setStateInformation(const void* data, int size) override {
-        if (size != 2 * sizeof(float)) return;
-        float values[2];
-        std::memcpy(values, data, sizeof values);
+        if (size != 2 * sizeof(float) && size != 3 * sizeof(float)) return;
+        float values[3]{};
+        std::memcpy(values, data, static_cast<size_t>(size));
+        *partitionSensitive_ = values[2] > 0.5f;
         *work_ = juce::roundToInt(values[0]);
         *gain_ = values[1];
     }
@@ -73,6 +75,10 @@ class RenderProbe final : public juce::AudioProcessor {
         }
         const int work = work_->get();
         const float gain = gain_->get();
+        // Encode the call length in audible PCM so a host that forwards arbitrary
+        // external partitions cannot pass merely because the default DSP streams.
+        const float callSignal =
+            partitionSensitive_->get() ? static_cast<float>(buffer.getNumSamples()) / 65536.0f : 0.0f;
         auto event = midi.cbegin();
         for (int i = 0; i < buffer.getNumSamples(); ++i) {
             while (event != midi.cend() && (*event).samplePosition <= i) {
@@ -92,8 +98,8 @@ class RenderProbe final : public juce::AudioProcessor {
             if (phase_ >= nota::math::tau<double>) phase_ -= nota::math::tau<double>;
             const float side = buffer.getNumChannels() > 2 ? buffer.getReadPointer(2)[i] * 0.1f : 0.0f;
             for (int c = 0; c < std::min(2, buffer.getNumChannels()); ++c) {
-                buffer.getWritePointer(c)[i] =
-                    buffer.getReadPointer(c)[i] * gain + tone * gain + side + static_cast<float>(state_ * 1e-9);
+                buffer.getWritePointer(c)[i] = buffer.getReadPointer(c)[i] * gain + tone * gain + side +
+                                               static_cast<float>(state_ * 1e-9) + callSignal;
             }
         }
         for (int c = 2; c < buffer.getNumChannels(); ++c) {
@@ -121,6 +127,7 @@ class RenderProbe final : public juce::AudioProcessor {
     double phase_ = 0;
     double state_ = 0.1;
     int pitch_ = 60;
+    juce::AudioParameterBool* partitionSensitive_ = nullptr;
 };
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
