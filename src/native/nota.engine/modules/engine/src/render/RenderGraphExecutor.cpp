@@ -591,12 +591,8 @@ void RenderGraphExecutor::mixGraph(EngineRuntime& eng, Graph* g, float* out, int
     if (eng.hybrid_ && eng.deviceBlock_) beginHybridSegment(eng, g, frames, blockStart, spb, srLaw, playing);
     if (spb > 0.0) {
         if (g->hasAutomation) eng.automation().applyAutomation(g, blockStart / spb, (blockStart + frames) / spb);
-        if (g->hasModulators || g->hasCvLinks) {
-            const double beat = blockStart / spb;
-            const double tSec = elapsedStart / srLaw;
-            if (g->hasModulators) eng.automation().updateModulators(g, beat, tSec, frames / srLaw);
-            if (g->hasCvLinks) eng.automation().applyModulation(g, beat, tSec);
-        }
+        if (g->hasModulators || g->hasCvLinks)
+            eng.automation().renderModulation(g, blockStart / spb, elapsedStart, frames, srLaw);
     }
 
     MixContext ctx{eng};

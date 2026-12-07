@@ -68,6 +68,14 @@ void renderMasterVolumeLane(
     }
 }
 
+// The fade is indexed by distance from the transport wrap across callback boundaries.
+void applyLoopFade(float* stereo, int32_t frame, int32_t distance, int32_t length) {
+    const float gain =
+        static_cast<float>(0.5 - 0.5 * std::cos(nota::math::tau<double> * 0.5 * distance / (length + 1)));
+    stereo[2 * frame] *= gain;
+    stereo[2 * frame + 1] *= gain;
+}
+
 } // namespace
 
 // Master pan over one chunk (specs/099): gains ramp linearly from the last chunk's, so a
@@ -463,8 +471,9 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     // past the loop end sounds, and the playhead lands exactly on loopStart so a
     // note at the loop start (beat 0) retriggers every cycle.
     int32_t done = 0;
-    int32_t loopSeams[16];
-    int32_t nLoopSeams = 0; // block offsets where the loop wrapped
+    const int32_t fadeFrames = std::clamp(static_cast<int32_t>(sr * 0.0015), 8, 96);
+    if (seeked || !playing) loopFadeInRemaining_ = 0;
+    if (seeked || chase || !g || !g->hasCvLinks) cvFramesRemaining_ = 0;
     double presentationStart = transport_.playheadSamples();
     int32_t presentationFrames = 0, presentationLead = 0;
     // Where each segment starts on the timeline (specs/099): the master section runs after this
@@ -518,7 +527,7 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
             lastBeatEmitted_ = position.firstPulse + static_cast<int64_t>(std::ceil(position.localPulse - 1e-8)) - 1;
             seamOffs_ = true;
             chase = true;
-            if (nLoopSeams < 16) loopSeams[nLoopSeams++] = done; // declick this seam below
+            loopFadeInRemaining_ = fadeFrames;
         }
         int32_t seg = std::min(numFrames - done, kMaxBlock);
         if (playing && transport_.isLooping()) {
@@ -532,6 +541,13 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         }
         const double segStart = transport_.playheadSamples();
         double localSpb = spb, musicalStart = segStart;
+        if (g && g->hasCvLinks) {
+            if (chase || !cvFramesRemaining_) {
+                cvControlSample_ = segStart;
+                cvFramesRemaining_ = kCvControlFrames;
+            }
+            seg = std::min(seg, cvFramesRemaining_);
+        }
         if (transport_.hasTempoMap()) {
             const double beatStart = transport_.positionBeats();
             if (playing) {
@@ -575,6 +591,7 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
             }
         }
         if (g && sr > 0.0) mixGraph(g, out + done * 2, seg, musicalStart, segStart, playing, localSpb);
+        if (g && g->hasCvLinks) cvFramesRemaining_ -= seg;
         masterCvCapture_ = nullptr;
         if (masterTimeline && keyCount) {
             // The segment reducer has swapped the completed source taps into the read bus.
@@ -602,6 +619,18 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
         if (playing) renderMetronome(g, out + done * 2, seg, segStart);
         else if (countInActive_)
             countInDone = renderCountIn(g, out + done * 2, seg, spb);
+        if (playing && transport_.wrapsAtLoopEnd()) {
+            const double untilWrap = transport_.loopEndSamples() - segStart;
+            if (untilWrap <= seg + fadeFrames) {
+                const int32_t seam = static_cast<int32_t>(std::lround(untilWrap));
+                for (int32_t i = std::max(0, seam - fadeFrames); i < std::min(seg, seam); ++i)
+                    applyLoopFade(out + done * 2, i, seam - i, fadeFrames);
+            }
+        }
+        const int32_t fadeIn = std::min(seg, loopFadeInRemaining_);
+        for (int32_t i = 0; i < fadeIn; ++i)
+            applyLoopFade(out + done * 2, i, fadeFrames - loopFadeInRemaining_ + i + 1, fadeFrames);
+        loopFadeInRemaining_ -= fadeIn;
         transport_.advanceBy(seg);
         done += seg;
         if (countInDone) {
@@ -614,30 +643,6 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
             const int64_t fb = static_cast<int64_t>(std::floor(b));
             lastBeatEmitted_ = position.firstPulse + ((b - static_cast<double>(fb) < 1e-6) ? fb - 1 : fb);
             playing = chase = renderWasPlaying_ = true;
-        }
-    }
-
-    // Declick each loop seam: the playhead jumps and sounding voices are cut at the
-    // wrap, so the mix has a hard discontinuity there. Fade the mix down over the last
-    // ~1.5 ms before the seam and up over the first ~1.5 ms after it — a tiny notch that
-    // removes the click for instruments and audio alike, every cycle.
-    if (nLoopSeams > 0) {
-        const int32_t kD = std::max(8, std::min(96, static_cast<int32_t>(sr * 0.0015)));
-        for (int32_t si = 0; si < nLoopSeams; ++si) {
-            const int32_t s = loopSeams[si];
-            const int32_t kb = std::min(kD, s), ka = std::min(kD, numFrames - s);
-            for (int32_t m = 0; m < kb; ++m) { // fade out into the seam
-                const double gN =
-                    0.5 - 0.5 * std::cos(nota::math::tau<double> * 0.5 * static_cast<double>(kb - m) / (kb + 1));
-                out[static_cast<size_t>((s - kb + m) * 2)] *= static_cast<float>(gN);
-                out[static_cast<size_t>((s - kb + m) * 2 + 1)] *= static_cast<float>(gN);
-            }
-            for (int32_t m = 0; m < ka; ++m) { // fade in out of the seam
-                const double gN =
-                    0.5 - 0.5 * std::cos(nota::math::tau<double> * 0.5 * static_cast<double>(m + 1) / (ka + 1));
-                out[static_cast<size_t>((s + m) * 2)] *= static_cast<float>(gN);
-                out[static_cast<size_t>((s + m) * 2 + 1)] *= static_cast<float>(gN);
-            }
         }
     }
 

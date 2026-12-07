@@ -73,6 +73,19 @@ void EngineRuntime::replayMasterCv(const RenderRoutingPlan& plan, const float* v
     }
 }
 
+void AutomationOps::renderModulation(Graph* g, double beat, double sample, int32_t frames, double rate) {
+    if (g->hasCvLinks) {
+        const double time = rt_.cvControlSample_ / rate;
+        const double controlBeat = rt_.transport_.beatAtSamples(rt_.cvControlSample_);
+        if (g->hasModulators && rt_.cvFramesRemaining_ == EngineRuntime::kCvControlFrames)
+            updateModulators(g, controlBeat, time, EngineRuntime::kCvControlFrames / rate);
+        // Apply again after arrangement automation and capture the held value for deferred Master processing.
+        applyModulation(g, controlBeat, time);
+    } else if (g->hasModulators) {
+        updateModulators(g, beat, sample / rate, frames / rate);
+    }
+}
+
 void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
     if (const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr) {
         for (const auto& e : plan->cvLinks()) {
