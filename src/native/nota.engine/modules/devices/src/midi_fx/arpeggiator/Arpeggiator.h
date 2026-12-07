@@ -141,15 +141,18 @@ class Arpeggiator final : public MidiDevice {
         int32_t pitch;
         double beat;
     };
-    static constexpr int kMaxPending = 128;
-    POn onBuf_[kMaxPending];
-    int nOns_ = 0;
+    static constexpr int kSeqMax = 256;     // notes in one pass of the pattern
+    static constexpr int kMaxPending = 128; // releases: at most one per pitch
+    // Repeats wait here until their sample: up to a whole step of them (every sequence note
+    // in Chord order times 8 ratchets), kept sorted by onBeat and drained from onHead_.
+    static constexpr int kMaxPendingOns = kSeqMax * 8;
+    POn onBuf_[kMaxPendingOns];
+    int onHead_ = 0, nOns_ = 0; // live range [onHead_, nOns_); both 0 when empty
     POff offBuf_[kMaxPending];
     int nOffs_ = 0;
 
-    void pushOn(int32_t pitch, float vel, double onBeat, double offBeat) {
-        if (nOns_ < kMaxPending) onBuf_[nOns_++] = {pitch, vel, onBeat, offBeat};
-    }
+    void pushOn(int32_t pitch, float vel, double onBeat, double offBeat);
+    void clearOns() { onHead_ = nOns_ = 0; }
     void pushOff(int32_t pitch, double beat, MidiEv* out, int& nOut, int maxOut);
     void cancelOff(int32_t pitch);
     void renderSteps(MidiEv* out, int& nOut, int maxOut, int frames, double b0, double b1, double spb, int retrig);
@@ -167,7 +170,6 @@ class Arpeggiator final : public MidiDevice {
 
     // --- note sequence: the held chord expanded over the octaves (blocks in OctMode order),
     //     then walked in the note order across that whole range. Chord = all of it at once.
-    static constexpr int kSeqMax = 256;
     int seqBuf_[kSeqMax];
     float seqVel_[kSeqMax];
     int rangeBuf_[kSeqMax];

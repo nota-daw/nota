@@ -115,7 +115,7 @@ void Arpeggiator::reset() {
     held_ = 0;
     physDown_ = 0;
     nOffs_ = 0;
-    nOns_ = 0;
+    clearOns();
     arpBeat_ = 0.0;
     phaseRef_ = 0.0;
     curLp_.store(-1, std::memory_order_relaxed);
@@ -126,7 +126,7 @@ void Arpeggiator::reset() {
 void Arpeggiator::timeJump(double d) {
     arpBeat_ += d;
     phaseRef_ += d;
-    for (int i = 0; i < nOns_; ++i) {
+    for (int i = onHead_; i < nOns_; ++i) {
         onBuf_[i].onBeat += d;
         onBuf_[i].offBeat += d;
     }
@@ -158,7 +158,7 @@ void Arpeggiator::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int
     const bool hold = p_[GHold].load(std::memory_order_relaxed) > 0.5f;
     if (restartReq_.exchange(false, std::memory_order_relaxed)) {
         phaseRef_ = b0;
-        nOns_ = 0;
+        clearOns();
     }
 
     int cursor = 0;
@@ -256,6 +256,23 @@ void Arpeggiator::pushOff(int32_t pitch, double beat, MidiEv* out, int& nOut, in
         out[nOut++] = {0, false, pitch, 0.0f, 0.0f}; // table full: off now
 }
 
+void Arpeggiator::pushOn(int32_t pitch, float vel, double onBeat, double offBeat) {
+    if (nOns_ == kMaxPendingOns && onHead_ > 0) { // reclaim the drained front
+        std::copy(onBuf_ + onHead_, onBuf_ + nOns_, onBuf_);
+        nOns_ -= onHead_;
+        onHead_ = 0;
+    }
+    if (nOns_ == kMaxPendingOns) return;
+    // Insert after every repeat due no later, so equal times keep their order.
+    int i = nOns_;
+    while (i > onHead_ && onBuf_[i - 1].onBeat > onBeat) {
+        onBuf_[i] = onBuf_[i - 1];
+        --i;
+    }
+    onBuf_[i] = {pitch, vel, onBeat, offBeat};
+    ++nOns_;
+}
+
 void Arpeggiator::cancelOff(int32_t pitch) {
     for (int i = 0; i < nOffs_; ++i)
         if (offBuf_[i].pitch == pitch) {
@@ -273,15 +290,11 @@ void Arpeggiator::firePendingUntil(
     // belongs to one call whatever the partition.
     const int64_t start = sampleAt(b0, spb), end = sampleAt(until, spb);
     for (;;) {
-        int on = -1, offIdx = -1;
-        int64_t onAt = 0, offAt = 0;
-        for (int i = 0; i < nOns_; ++i) {
-            const int64_t at = sampleAt(onBuf_[i].onBeat, spb);
-            if (at < end && (on < 0 || at < onAt)) {
-                on = i;
-                onAt = at;
-            }
-        }
+        // The repeats are kept in time order, so the earliest is at the head.
+        const bool onDue = onHead_ < nOns_ && sampleAt(onBuf_[onHead_].onBeat, spb) < end;
+        const int64_t onAt = onDue ? sampleAt(onBuf_[onHead_].onBeat, spb) : 0;
+        int offIdx = -1;
+        int64_t offAt = 0;
         for (int i = 0; i < nOffs_; ++i) {
             const int64_t at = sampleAt(offBuf_[i].beat, spb);
             if ((at < end || (offsAtUntil && at == end)) && (offIdx < 0 || at < offAt)) {
@@ -289,16 +302,15 @@ void Arpeggiator::firePendingUntil(
                 offAt = at;
             }
         }
-        if (offIdx >= 0 && (on < 0 || offAt <= onAt)) {
+        if (offIdx >= 0 && (!onDue || offAt <= onAt)) {
             const POff e = offBuf_[offIdx];
             for (int j = offIdx; j < nOffs_ - 1; ++j) offBuf_[j] = offBuf_[j + 1];
             nOffs_--;
             if (offAt >= start && nOut < maxOut)
                 out[nOut++] = {offsetOf(offAt, start, frames), false, e.pitch, 0.0f, 0.0f};
-        } else if (on >= 0) {
-            const POn e = onBuf_[on];
-            for (int j = on; j < nOns_ - 1; ++j) onBuf_[j] = onBuf_[j + 1];
-            nOns_--;
+        } else if (onDue) {
+            const POn e = onBuf_[onHead_++];
+            if (onHead_ == nOns_) clearOns();
             if (onAt >= start && nOut < maxOut) {
                 out[nOut++] = {offsetOf(onAt, start, frames), true, e.pitch, e.vel, 0.0f};
                 pushOff(e.pitch, e.offBeat, out, nOut, maxOut);

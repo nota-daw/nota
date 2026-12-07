@@ -264,6 +264,39 @@ void testArpOverlapPartitions() {
             "Arp overlapping gates and ratchets match the 64-frame MIDI in every partition");
 }
 
+// Chord order over five octaves with eight ratchets queues 160 repeats in one step: none may
+// be dropped, in one call or many (#1214 review).
+void testArpChordRatchetCapacity() {
+    constexpr int total = 24000, perStep = 4 * 5 * 8;
+    auto render = [](int block) {
+        auto arp = DeviceRegistry::createMidiEffect(static_cast<int32_t>(MidiEffectKind::Arpeggiator));
+        arp->setSampleRate(48000, block);
+        arp->setParam(9, 0);                                                        // Retrig Off
+        arp->setParam(4, 5);                                                        // Octaves 5
+        arp->setParam(6, 5);                                                        // Order: Chord
+        for (int step = 0; step < 16; ++step) arp->setParam(13 + 3 * 16 + step, 8); // 8 ratchets everywhere
+        std::vector<int> ons;
+        std::vector<nota::dsp::MidiEv> output(4096);
+        for (int start = 0; start < total; start += block) {
+            const int frames = std::min(block, total - start);
+            nota::dsp::MidiEv input[4]{};
+            int count = 0;
+            if (start == 0)
+                for (const int pitch : {48, 52, 55, 59}) input[count++] = {0, true, pitch, 1.0f, 0.0f};
+            int produced = 0;
+            arp->process(input, count, output.data(), produced, static_cast<int>(output.size()), frames,
+                start / 24000.0, 24000.0, true);
+            for (int i = 0; i < produced; ++i)
+                if (output[i].on) ons.push_back(start + output[i].off);
+        }
+        return ons;
+    };
+    const auto reference = render(64);
+    expect(!reference.empty() && reference.size() % perStep == 0, "Arp Chord ratchets play every repeat of each step");
+    for (const int block : {1, 509, 24000})
+        expect(render(block) == reference, "Arp Chord ratchets match in every partition");
+}
+
 void testCapabilities() {
     // ISlotAnnotationDevice (Eq)
     {
@@ -446,6 +479,7 @@ int main() {
     testRegistrationAndSlugs();
     testArpEventTiming();
     testArpOverlapPartitions();
+    testArpChordRatchetCapacity();
     testFluxSilentGapPartitions();
     testAudioPartitions();
     testCapabilities();
