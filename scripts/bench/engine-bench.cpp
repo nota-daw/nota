@@ -7,11 +7,12 @@
 // exports — keep it to long-standing ABI).
 //
 //   engine-bench idle
-//   engine-bench <audio|inst|consort|pentad|keyed|rack|ceiling|eq|dyneq> <tracks> <offline|rt|export> <clip.wav> [block]
+//   engine-bench <audio|inst|flux|consort|pentad|keyed|rack|ceiling|eq|dyneq|cv> <tracks> <offline|rt|export> <clip.wav> [block]
 //
 // idle     — engine created, nothing playing: process CPU over 5 s (% of one core).
 // audio    — <tracks> audio tracks, each a WAV clip + Reverb.
 // inst     — <tracks> instrument tracks (Nota Synth), each a MIDI clip of chords.
+// flux     — the same chords on Nota Flux tracks (its control runs on a 64-frame grid).
 // consort / pentad — sparse notes with silent gaps and late note-ons in 64-frame blocks.
 // keyed    — audio tracks as above; every track after the first also gets a Compressor keyed
 //            off the first (sidechain pumping: the keyed tracks render after their key, #676).
@@ -19,6 +20,8 @@
 // ceiling  — audio tracks with Nota Ceiling in True Peak mode.
 // eq       — audio tracks with Nota EQ-8 (4 active bands).
 // dyneq    — audio tracks with Nota Dynamic EQ-8 (4 active dynamic bands).
+// cv       — audio tracks as in audio, each with an LFO modulating its Reverb (Modular CV
+//            renders the graph on a 64-frame control grid).
 // offline  — 10 s rendered back-to-back in <block>-frame blocks (default 512; a bounce).
 // rt       — the same blocks paced like a <block> @ 48 kHz device callback, through
 //            nota_engine_render_device_block when the build exports it (the callback's
@@ -42,21 +45,46 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
 #include <dlfcn.h>
 #include <sys/resource.h>
+#endif
 
 namespace {
 
+#ifdef _WIN32
+double processCpuSeconds() {
+    FILETIME created{}, exited{}, kernel{}, user{};
+    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    auto seconds = [](const FILETIME& t) {
+        return ((static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime) * 1e-7;
+    };
+    return seconds(kernel) + seconds(user);
+}
+
+void* engineSymbol(const char* name) {
+    return reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("nota_engine.dll"), name));
+}
+#else
 double processCpuSeconds() {
     rusage u{};
     getrusage(RUSAGE_SELF, &u);
     return u.ru_utime.tv_sec + u.ru_utime.tv_usec * 1e-6 + u.ru_stime.tv_sec + u.ru_stime.tv_usec * 1e-6;
 }
 
+void* engineSymbol(const char* name) {
+    return dlsym(RTLD_DEFAULT, name);
+}
+#endif
+
 int usage() {
     std::fprintf(stderr,
-        "usage: engine-bench idle | engine-bench <audio|inst|consort|pentad|keyed|rack|ceiling|eq|dyneq> <tracks> "
-        "<offline|rt|export> <clip.wav> [block]\n");
+        "usage: engine-bench idle | engine-bench <audio|inst|flux|consort|pentad|keyed|rack|ceiling|eq|dyneq|cv> "
+        "<tracks> <offline|rt|export> <clip.wav> [block]\n");
     return 2;
 }
 
@@ -86,8 +114,9 @@ int main(int argc, char** argv) {
     const std::string mode = argv[3];
     const char* clip = argv[4];
     const bool sleepWake = scenario == "consort" || scenario == "pentad";
-    if ((!sleepWake && scenario != "audio" && scenario != "inst" && scenario != "keyed" && scenario != "rack" &&
-            scenario != "ceiling" && scenario != "eq" && scenario != "dyneq") ||
+    if ((!sleepWake && scenario != "audio" && scenario != "inst" && scenario != "flux" && scenario != "keyed" &&
+            scenario != "rack" && scenario != "ceiling" && scenario != "eq" && scenario != "dyneq" &&
+            scenario != "cv") ||
         (mode != "offline" && mode != "rt" && mode != "export") || tracks <= 0)
         return usage();
 
@@ -97,7 +126,7 @@ int main(int argc, char** argv) {
     int32_t key = -1; // keyed: the first track
     for (int i = 0; i < tracks; ++i) {
         if (scenario == "audio" || scenario == "keyed" || scenario == "rack" || scenario == "ceiling" ||
-            scenario == "eq" || scenario == "dyneq") {
+            scenario == "eq" || scenario == "dyneq" || scenario == "cv") {
             const int32_t t = nota_engine_add_audio_track(e);
             nota_track_add_audio_clip(e, t, clip, 0.0);
             if (scenario == "rack") {
@@ -139,8 +168,14 @@ int main(int argc, char** argv) {
                     nota_device_set_param(e, t, dyn, o + 8, 10.0f);
                     nota_device_set_param(e, t, dyn, o + 9, 120.0f);
                 }
-            } else
-                nota_track_add_builtin_device(e, t, 2); // Reverb
+            } else {
+                const int32_t reverb = nota_track_add_builtin_device(e, t, 2); // Reverb
+                if (scenario == "cv") {
+                    const int32_t lfo = nota_track_add_modulator(e, t, 0);
+                    nota_track_modulator_set(e, t, lfo, 2, 0.5f + 0.1f * static_cast<float>(i % 8)); // rate Hz
+                    nota_track_add_cv_link(e, t, lfo, reverb, 0);
+                }
+            }
             if (scenario == "keyed") {
                 if (i == 0) key = t;
                 else
@@ -163,7 +198,8 @@ int main(int argc, char** argv) {
             }
             nota_clip_set_notes(e, t, c, notes.data(), static_cast<int32_t>(notes.size()));
         } else {
-            const int32_t t = nota_engine_add_instrument_track(e);
+            const int32_t t =
+                scenario == "flux" ? nota_engine_add_flux_synth_track(e) : nota_engine_add_instrument_track(e);
             const int32_t c = nota_track_add_midi_clip(e, t, 0.0, 32.0);
             std::vector<NotaNoteData> notes;
             for (int beat = 0; beat < 32; ++beat)
@@ -191,7 +227,7 @@ int main(int argc, char** argv) {
     using RenderFn = NotaResult (*)(NotaEngine*, float*, int32_t);
     RenderFn render = nota_engine_render_offline;
     if (paced)
-        if (void* f = dlsym(RTLD_DEFAULT, "nota_engine_render_device_block")) render = (RenderFn)f;
+        if (void* f = engineSymbol("nota_engine_render_device_block")) render = (RenderFn)f;
     const double periodS = (double)block / rate;
     int misses = 0;
     const double c0 = processCpuSeconds();

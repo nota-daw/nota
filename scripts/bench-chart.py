@@ -38,6 +38,7 @@ SCEN_NAME = {
     "audio": "audio", "inst": "synth", "consort": "Consort", "pentad": "Pentad",
     "keyed": "sidechained", "rack": "effect rack",
     "ceiling": "true-peak limiter", "eq": "EQ-8", "dyneq": "Dynamic EQ-8",
+    "flux": "Flux", "cv": "LFO-modulated audio",
 }
 
 

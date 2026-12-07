@@ -4,7 +4,7 @@
 #
 # Engine benchmark: compares engine builds on the same machine through the public C ABI
 # (scripts/bench/engine-bench.cpp). Each label points at a directory that holds a Release
-# libnota_engine (.dylib / .so) — build each revision you compare first. Runs are
+# libnota_engine (.dylib / .so, or nota_engine.dll + .lib on Windows) — build each revision you compare first. Runs are
 # interleaved across builds (run 1 of every build, then run 2 …) so heat and background
 # load hit them alike.
 #
@@ -45,9 +45,23 @@ labels=()
 for spec in "$@"; do
     label="${spec%%=*}"; dir="${spec#*=}"
     dir="$(cd "$dir" && pwd)"
-    ls "$dir"/libnota_engine.* >/dev/null 2>&1 || { echo "no libnota_engine in $dir" >&2; exit 1; }
-    "$cxx" "${flags[@]}" "$root/scripts/bench/engine-bench.cpp" -L"$dir" -lnota_engine -Wl,-rpath,"$dir" \
-        -o "$out/engine-bench-$label"
+    if [ -f "$dir/nota_engine.dll" ]; then
+        # Windows (Git Bash inside a Developer PowerShell): MSVC links the import library and
+        # each harness gets its own folder holding the DLLs it measures.
+        mkdir -p "$out/engine-bench-$label.d"
+        cp "$dir"/nota_*.dll "$out/engine-bench-$label.d/" # the engine and its module DLLs
+        (cd "$out/engine-bench-$label.d" && MSYS2_ARG_CONV_EXCL='*' cl -nologo -std:c++20 -O2 -EHsc \
+            -I"$(cygpath -w "$root/src/native/nota.engine/modules/c_abi/include")" \
+            "$(cygpath -w "$root/scripts/bench/engine-bench.cpp")" "$(cygpath -w "$dir/nota_engine.lib")" \
+            -Fe:engine-bench.exe >/dev/null)
+        printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$out/engine-bench-$label.d/engine-bench.exe" \
+            >"$out/engine-bench-$label"
+        chmod +x "$out/engine-bench-$label"
+    else
+        ls "$dir"/libnota_engine.* >/dev/null 2>&1 || { echo "no libnota_engine in $dir" >&2; exit 1; }
+        "$cxx" "${flags[@]}" "$root/scripts/bench/engine-bench.cpp" -L"$dir" -lnota_engine -Wl,-rpath,"$dir" \
+            -o "$out/engine-bench-$label"
+    fi
     labels+=("$label")
 done
 
@@ -55,6 +69,8 @@ scenarios=(
     "idle"
     "audio 1 offline" "audio 8 offline" "audio 32 offline"
     "inst 8 offline" "inst 32 offline"
+    "flux 8 offline" "flux 8 rt" "flux 8 export"
+    "cv 8 offline" "cv 8 rt" "cv 16 export"
     "consort 8 offline 64" "pentad 8 offline 64"
     "audio 16 export" "inst 16 export" "audio 64 export"
     "audio 1 rt" "audio 8 rt" "audio 32 rt"
@@ -75,6 +91,8 @@ fi
     if [ "$(uname)" = "Darwin" ]; then
         echo "cpu: $(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) threads"
         echo "macos: $(sw_vers -productVersion)"
+    elif [ -n "${NUMBER_OF_PROCESSORS:-}" ]; then
+        echo "cpu: $(powershell -NoProfile -Command '(Get-CimInstance Win32_Processor).Name' | tr -d '\r'), $NUMBER_OF_PROCESSORS threads"
     else
         echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs), $(nproc) threads"
     fi
