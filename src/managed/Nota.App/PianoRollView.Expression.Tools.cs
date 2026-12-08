@@ -38,6 +38,28 @@ public sealed partial class PianoRollView
     private sealed partial class ExpressionLane
     {
         private readonly HashSet<(int Note, int Idx)> _selPts = new();
+        // The note each picked point belongs to, so a pick is let go when its note is gone
+        // or another note has taken its index.
+        private readonly Dictionary<int, (int Pitch, double Start)> _selOf = new();
+
+        private void Pick((int Note, int Idx) pt)
+        {
+            _selPts.Add(pt);
+            var n = _o._notes[pt.Note];
+            _selOf[pt.Note] = (n.Pitch, n.StartBeat);
+        }
+
+        /// <summary>Lets go of every picked point (another lane is shown).</summary>
+        internal void ForgetPoints() { _selPts.Clear(); _selOf.Clear(); }
+
+        /// <summary>Lets go of picked points whose note was removed or replaced.</summary>
+        internal void ForgetStalePoints()
+        {
+            if (_selPts.Count == 0) return;
+            bool Stale(int i) => i >= _o._notes.Count || !_selOf.TryGetValue(i, out var key)
+                || key != (_o._notes[i].Pitch, _o._notes[i].StartBeat);
+            if (_selPts.RemoveWhere(s => Stale(s.Note)) > 0) InvalidateVisual();
+        }
         private Point _boxFrom, _boxTo, _eraseFrom;
         private (double Beat, float Value) _moveFrom;
 
@@ -84,7 +106,7 @@ public sealed partial class PianoRollView
                     if (hit.Note >= 0)
                     {
                         // Move: the picked points of every note together (one point picks itself).
-                        if (!_selPts.Contains(hit)) { if (!shift) _selPts.Clear(); _selPts.Add(hit); }
+                        if (!_selPts.Contains(hit)) { if (!shift) _selPts.Clear(); Pick(hit); }
                         foreach (int i in _selPts.Select(s => s.Note).Distinct().Where(CanEditNote))
                         {
                             _orig[i] = Curve(i);
@@ -163,7 +185,7 @@ public sealed partial class PianoRollView
                         var n = _o._notes[i];
                         var c = Curve(i);
                         for (int k = 0; k < c.Count; k++)
-                            if (r.Contains(new Point(_o.BeatToX(n.StartBeat + c[k].Beat), ValueToY(c[k].Value)))) _selPts.Add((i, k));
+                            if (r.Contains(new Point(_o.BeatToX(n.StartBeat + c[k].Beat), ValueToY(c[k].Value)))) Pick((i, k));
                     }
                     _drag = Drag.None;
                     InvalidateVisual();
@@ -182,7 +204,7 @@ public sealed partial class PianoRollView
                         _work[i] = sorted;
                     }
                     _selPts.Clear();
-                    foreach (var s in picked) _selPts.Add(s);
+                    foreach (var s in picked) Pick(s);
                     return false;   // the shared release stores the curves
                 }
             }

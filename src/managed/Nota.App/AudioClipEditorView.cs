@@ -1256,6 +1256,15 @@ public sealed class AudioClipEditorView : UserControl
             return true;
         }
 
+        // An Erase drag ends (release or capture lost): what it took goes in as one step.
+        private void EndErase()
+        {
+            if (!_erasing) return;
+            _erasing = false;
+            if (_erased) { if (_envMode) CommitEnv(); else { _selMk = -1; Commit(); } }
+            Redraw();
+        }
+
         /// <summary>Line from a clip edge starts or ends silent (set for the volume envelope).</summary>
         internal bool _fadeEdges = true;
 
@@ -1415,7 +1424,7 @@ public sealed class AudioClipEditorView : UserControl
                 }
                 if (HitEnvSegment(p.X, p.Y, W, H) is { } seg)   // bend / reset a segment (M9-D)
                 {
-                    if (right || clicks == 2) { seg.curve = 0f; CommitEnv(); Redraw(); }
+                    if (right || e.ClickCount == 2) { seg.curve = 0f; CommitEnv(); Redraw(); }   // Draw too
                     else { _envBend = seg; e.Pointer.Capture(this); }
                     e.Handled = true;
                     return;
@@ -1633,13 +1642,7 @@ public sealed class AudioClipEditorView : UserControl
                 return;
             }
             if (_lining) { _lining = false; e.Pointer.Capture(null); CommitEnv(); Redraw(); return; }
-            if (_erasing)
-            {
-                _erasing = false; e.Pointer.Capture(null);
-                if (_erased) { if (_envMode) CommitEnv(); else { _selMk = -1; Commit(); } }
-                Redraw();
-                return;
-            }
+            if (_erasing) { EndErase(); e.Pointer.Capture(null); return; }
             if (_envDrag >= 0 || _envBend is not null) { _envDrag = -1; _envBend = null; e.Pointer.Capture(null); CommitEnv(); return; }
             if (_srcDrag >= 0)
             {
@@ -1721,6 +1724,7 @@ public sealed class AudioClipEditorView : UserControl
             // Capture taken away mid-drag (window deactivated, a popup): nothing half-committed.
             if (_drag >= 0 || _bpmScrubSeg >= 0) { _gesturePointer = null; RestoreCommitted(); }
             CancelLine();
+            EndErase();   // what it already took stays gone, as one step
             base.OnPointerCaptureLost(e);
         }
 

@@ -81,6 +81,7 @@ public sealed partial class PianoRollView
     {
         if (m == _laneMode) return;
         _ctlLane.ResetGesture();
+        _expr.ForgetPoints();
         _laneMode = m;
         if (m == LaneMode.Controller && _laneCtl < 0) _laneCtl = DefaultController();
         UpdateControllerPicker(_primaryControllerPicker, _laneCtl < 0 ? MidiController.Sustain : _laneCtl);

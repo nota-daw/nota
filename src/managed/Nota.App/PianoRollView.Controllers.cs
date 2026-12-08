@@ -584,7 +584,7 @@ public sealed partial class PianoRollView
                 if (seg >= 0)
                 {
                     _work = _orig.ToList();
-                    if (clicks == 2)
+                    if (e.ClickCount == 2)   // in Draw too: the real count, not the tool's one
                     {
                         _work[seg] = _work[seg] with { Curve = 0f };
                         _o.StoreController(Ctl, _work);

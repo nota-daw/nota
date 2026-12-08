@@ -815,13 +815,14 @@ public sealed partial class PianoRollView : UserControl
     internal bool IsLocked(int i) => i >= 0 && i < _owner.Count && !_set.IsEditable(_owner[i]);
 
     private void AddNote(NotaNote n, int owner) { _notes.Add(n); _owner.Add(owner); }
-    private void RemoveNoteAt(int i) { _notes.RemoveAt(i); _owner.RemoveAt(i); }
+    private void RemoveNoteAt(int i) { _notes.RemoveAt(i); _owner.RemoveAt(i); _expr?.ForgetStalePoints(); }
     private void ReplaceAll(IEnumerable<NotaNote> notes, IEnumerable<int> owners)
     {
         var n = notes.ToList(); var o = owners.ToList();   // either may alias the lists being replaced
         _notes.Clear(); _notes.AddRange(n);
         _owner.Clear(); _owner.AddRange(o);
         System.Diagnostics.Debug.Assert(_notes.Count == _owner.Count);
+        _expr?.ForgetStalePoints();
     }
     private void RemoveWhere(Func<int, bool> drop)
     {
@@ -3648,7 +3649,7 @@ public sealed partial class PianoRollView : UserControl
                 if (was != Mode.Velocity) _o._placementPending = true;   // overwrites once the selection is let go
                 if (_o.HasLivePath && _liveStarted)
                 {
-                    if (was == Mode.Place) _o.PushLive(_o._notes, _o._owner);
+                    if (was == Mode.Place && !_drawPlaced) _o.PushLive(_o._notes, _o._owner);   // a Draw drag: one step below
                     else
                     {
                         _o.PushLive(_preDrag, _preDragOwners);
@@ -3735,6 +3736,7 @@ public sealed partial class PianoRollView : UserControl
                 if (Math.Abs(dy) < 0.01) { StopAutoScroll(); return; }
                 sv.Offset = new Vector(sv.Offset.X, newY);
                 _lastGrid = new Point(_lastGrid.X, _lastGrid.Y + dy);   // same screen point, new grid-y
+                if (_drag == Mode.Erase) { EraseMove(_lastGrid); return; }   // erases along the scroll too
                 DragUpdate(_lastGrid);
                 EvaluateAutoScroll(_lastGrid);
             };

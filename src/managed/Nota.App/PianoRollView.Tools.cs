@@ -122,6 +122,7 @@ public sealed partial class PianoRollView
             _erasing.Clear();
             _drag = Mode.Erase;
             _eraseLast = GridPoint(p);
+            _lastGrid = p;
             if (ClipToolPrefs.Erase.Notes) HitSet.AddSegment(_erasing, _eraseLast, _eraseLast, Boxes(), Touchable);
             Cursor = EraseCursor; _cursorKind = 5;
             e.Pointer.Capture(this);
@@ -134,12 +135,14 @@ public sealed partial class PianoRollView
             var at = GridPoint(p);
             if (ClipToolPrefs.Erase.Notes && HitSet.AddSegment(_erasing, _eraseLast, at, Boxes(), Touchable)) _o.Invalidate();
             _eraseLast = at;
+            _lastGrid = p;   // the auto-scroll tick continues from here
             EvaluateAutoScroll(p);
         }
 
         private void EndErase(bool commit)
         {
             StopAutoScroll();
+            _autoMinViewY = _autoMaxViewY = double.NaN;
             _drag = Mode.None;
             var doomed = _erasing.Where(i => i >= 0 && i < _o._notes.Count).OrderByDescending(i => i).ToList();
             _erasing.Clear();
