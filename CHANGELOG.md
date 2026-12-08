@@ -35,8 +35,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **A lighter clip editor** (#1224). The MIDI and audio clip editors fit on one header
   row, with a status line for the hint and the selection or file details. Their settings
   move into one side panel with a section rail — Clip, Notes, Scale, Display and Generate
-  for MIDI; Clip, Playback and Warp for audio — that never scrolls: sections stack when the
-  editor is tall and show one at a time when it is short. The panel sits on the left;
+  for MIDI; Clip, Playback and Warp for audio — that never scrolls: the picked section shows
+  with as many of its neighbours stacked under it as fit, down to one at a time when the
+  editor is short. The panel sits on the left;
   **Preferences → Editing → Side panel** puts it on the right, and the header's panel
   button hides it. The scale's switch, key and mode share one header chip, and
   **Hear** is a labelled toggle.

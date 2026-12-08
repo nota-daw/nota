@@ -93,7 +93,9 @@ picked section, each section's secondary-row heights.
 
 Output (one of):
 
-- **Stack** — every non-Generate section fits; the picked one is marked as focused.
+- **Stack** — the picked section and the run of neighbours that fit around it (`First`…`Last`
+  in rail order: the ones after it first, then the ones before; Generate never joins); the
+  picked one is marked as focused. A tall editor stacks them all.
 - **Single** — only the picked section shows.
 - **SingleWithOverflow** — the picked section is taller than the space; its secondary rows
   go to a "More" menu so the rest fits.

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// How the clip editor's side panel shows its sections (specs/125, FR-005/FR-006): every
-// section stacked while they all fit the panel's height, otherwise only the section picked
-// on the rail, and when even that one is too tall its secondary rows move to a "More…" menu.
-// The panel never scrolls. Generate is never stacked: it always shows on its own. No
-// Avalonia here, so the smoke test links it.
+// How the clip editor's side panel shows its sections (specs/125, FR-005/FR-006): the section
+// picked on the rail, with as many of its neighbours stacked around it as fit the panel's
+// height (the ones after it first, then the ones before), and when even the picked one is too
+// tall its secondary rows move to a "More…" menu. The panel never scrolls. Generate is never
+// stacked: it always shows on its own. No Avalonia here, so the smoke test links it.
 
 using System;
 
@@ -16,8 +16,15 @@ public static class PanelSections
     public enum Mode { Stack, Single, SingleWithOverflow }
 
     /// <summary>The chosen layout: how the sections show, which one is picked (focused when
-    /// stacked, the only one shown otherwise) and the height the content takes.</summary>
-    public readonly record struct Plan(Mode Mode, int Picked, double Height);
+    /// stacked, the only one shown otherwise), the height the content takes, and the run of
+    /// sections on screen (<paramref name="First"/> to <paramref name="Last"/> in rail order,
+    /// Generate left out of a stack).</summary>
+    public readonly record struct Plan(Mode Mode, int Picked, double Height, int First, int Last)
+    {
+        /// <summary>Whether section <paramref name="index"/> is on screen.</summary>
+        public bool Shows(int index, int generateIndex) =>
+            Mode == Mode.Stack ? index >= First && index <= Last && index != generateIndex : index == Picked;
+    }
 
     /// <summary>Height of every section but <paramref name="generateIndex"/> stacked with
     /// <paramref name="gap"/> between neighbours.</summary>
@@ -44,17 +51,36 @@ public static class PanelSections
     public static Plan Choose(ReadOnlySpan<double> heights, int picked, int generateIndex, double available, double gap,
                               ReadOnlySpan<double> secondaryHeights)
     {
-        if (heights.Length == 0) return new Plan(Mode.Stack, 0, 0);
+        if (heights.Length == 0) return new Plan(Mode.Stack, 0, 0, 0, -1);
         picked = Math.Clamp(picked, 0, heights.Length - 1);
-        if (picked != generateIndex)
-        {
-            double all = Stacked(heights, generateIndex, gap);
-            if (all <= available + 1e-6) return new Plan(Mode.Stack, picked, all);
-        }
         double one = heights[picked];
-        if (one <= available + 1e-6) return new Plan(Mode.Single, picked, one);
-        double secondary = picked < secondaryHeights.Length ? secondaryHeights[picked] : 0;
-        return new Plan(Mode.SingleWithOverflow, picked, Math.Max(0, one - secondary));
+        if (one > available + 1e-6)
+        {
+            double secondary = picked < secondaryHeights.Length ? secondaryHeights[picked] : 0;
+            return new Plan(Mode.SingleWithOverflow, picked, Math.Max(0, one - secondary), picked, picked);
+        }
+        if (picked == generateIndex) return new Plan(Mode.Single, picked, one, picked, picked);
+
+        // Grow the run around the pick: the sections after it while they fit, then the ones
+        // before. A section of no height (not available here) costs nothing, gap included.
+        double used = one;
+        int first = picked, last = picked, shown = one > 0 ? 1 : 0;
+        while (Take(heights, last + 1, generateIndex, available, gap, ref used, ref shown)) last++;
+        while (Take(heights, first - 1, generateIndex, available, gap, ref used, ref shown)) first--;
+        return new Plan(shown > 1 ? Mode.Stack : Mode.Single, picked, used, first, last);
+    }
+
+    // Adds section i to the run when it fits; false at the ends, at Generate and when it is too tall.
+    private static bool Take(ReadOnlySpan<double> heights, int i, int generateIndex, double available, double gap,
+                             ref double used, ref int shown)
+    {
+        if (i < 0 || i >= heights.Length || i == generateIndex) return false;
+        if (heights[i] <= 0) return true;
+        double add = heights[i] + (shown > 0 ? gap : 0);
+        if (used + add > available + 1e-6) return false;
+        used += add;
+        shown++;
+        return true;
     }
 
     /// <summary>The section to show after <paramref name="name"/> was remembered, or the

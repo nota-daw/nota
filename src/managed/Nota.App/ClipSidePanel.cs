@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // The clip editor's one side panel (specs/125, FR-004–FR-008): a thin rail of section icons on
-// the panel's outer edge and the sections beside it. While every section fits the height they
-// stack, split by rules, and the rail marks the one in focus; when they do not, only the picked
-// section shows; and when even that one is too tall its secondary rows wait behind a "More…"
+// the panel's outer edge and the sections beside it. The picked section shows with as many of
+// its neighbours stacked around it as fit the height, split by rules, and the rail marks the
+// one in focus; when even the picked one is too tall its secondary rows wait behind a "More…"
 // button. The panel never scrolls (PanelSections does the arithmetic). A solo section
 // (Generate) always shows on its own. The rail's foot hides the panel; the side comes from
 // Preferences › Editing and the pick is remembered per editor kind (ClipPanelPrefs).
@@ -282,7 +282,7 @@ internal sealed class ClipSidePanel : Border
             {
                 var s = list[i];
                 bool available = s.Available?.Invoke() != false;
-                bool show = available && (plan.Mode == PanelSections.Mode.Stack ? !s.Solo : i == plan.Picked);
+                bool show = available && plan.Shows(i, solo);
                 bool overflow = show && plan.Mode == PanelSections.Mode.SingleWithOverflow && i == plan.Picked && s.Secondary.Length > 0;
                 if (s.Wrapper.IsVisible != show) s.Wrapper.IsVisible = show;
                 if (s.SecondaryHidden != overflow)

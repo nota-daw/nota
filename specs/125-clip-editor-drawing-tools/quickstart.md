@@ -31,8 +31,8 @@ Run the app, open a project with one MIDI clip and one audio clip.
 
 1. Open the MIDI clip: one header row; the second row and the Tools column are gone; every
    row of FR-030 is found in its new home (tick them off).
-2. Drag the detail panel's top edge from tallest to shortest: the side panel stacks, then
-   shows one section at a time; no scroll bar at any height ≥ 240 px. Repeat at Text size +2.
+2. Drag the detail panel's top edge from tallest to shortest: the side panel stacks every
+   section, then fewer around the picked one, then one at a time; no scroll bar at any height ≥ 240 px. Repeat at Text size +2.
 3. Preferences › Editing › Clip panel → Right: panel and rail move at once; restart: still
    right. Back to Left.
 4. Toggle Hear: label and look change. Turn the scale on: three row shades, keyboard names

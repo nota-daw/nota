@@ -103,7 +103,7 @@ switching needed yet at full height).
 - [X] T021 [US2] Persist the picked section and shown/hidden state per editor kind through `MidiClipPanelSection` / `AudioClipPanelSection` / `MidiClipPanelShown` / `AudioClipPanelShown` in `src/managed/Nota.App/ClipEditor/ClipSidePanel.cs`; switching clips of the same kind keeps the pick
 - [X] T022 [US2] Wire the header panel toggle and the rail's hide button in `src/managed/Nota.App/ClipEditorView.cs` and `src/managed/Nota.App/AudioClipEditorView.cs`; the header toggle's glyph is `PanelLeft` or `PanelRight` following `ClipPanelSide`; hidden → the canvas takes the full width
 - [X] T023 [US2] Add Preferences › Editing › "Clip panel" with a Left | Right segment in `src/managed/Nota.App/PreferencesWindow.Editing.cs`, bound to `ClipPanelSide`; open editors re-dock at once
-- [ ] T024 [US2] Verify no `ScrollViewer` remains inside the side panel and that at 240 px editor height every section of both editors is usable (quickstart § Step 1.2); record the measured stack threshold at default text size in the PR
+- [X] T024 [US2] Verify no `ScrollViewer` remains inside the side panel and that at 240 px editor height every section of both editors is usable (quickstart § Step 1.2); record the measured stack threshold at default text size in the PR — checked Dec 8 in headless shots: no `ScrollViewer` in the panel; Notes, Clip (MIDI) and Clip (audio) fit at 240 px; all MIDI sections stack from about 700 px of editor height; below that, the panel now stacks the neighbours that fit around the picked section (FR-005 revised the same day)
 
 **Checkpoint**: the panel never scrolls; side and state are remembered.
 

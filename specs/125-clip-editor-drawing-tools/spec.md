@@ -101,6 +101,7 @@ side in Preferences and check the panel and rail move.
 
 1. **Given** the editor is tall enough for all sections, **When** the user opens a clip, **Then** the sections stack and the rail marks the section in focus.
 2. **Given** the editor is too short for the sections to stack, **When** the user clicks a rail icon, **Then** only that section shows and all its controls are visible without scrolling.
+3. **Given** the editor is tall enough for some sections but not all, **When** the user clicks a rail icon, **Then** that section shows with the sections after it that fit (or before it, when it is last), and none is cut off.
 3. **Given** the user picked a section, **When** they select another clip of the same kind, **Then** the same section stays picked.
 4. **Given** a new install, **When** the user opens a clip, **Then** the panel is on the left; **When** they choose Right in Preferences › Editing, **Then** the panel and its rail move to the right at once and stay there after a restart.
 
@@ -333,7 +334,7 @@ is four bars long and plays its first bar four times. Undo takes back each chang
 - **FR-002**: The edit hint MUST move from the header to a status line under the editor; the status line MUST show the current tool's gestures on the left, and the selection summary (MIDI) or the file details and the "Snap needs Warp" note (audio) on the right.
 - **FR-003**: The scale switch, key and mode MUST be one header chip: the switch toggles the scale, the rest opens a menu with key and mode.
 - **FR-004**: The editor MUST have one side panel with a section rail: Clip, Notes, Scale, Display and Generate for MIDI; Clip, Playback, Warp and Display for audio.
-- **FR-005**: When all non-Generate sections fit the panel's height they MUST stack, and a click on the rail MUST mark that section as the one in focus. When they do not fit, the panel MUST show one section at a time, picked on the rail. Generate always shows on its own.
+- **FR-005**: The panel MUST show the section picked on the rail with as many of its neighbours stacked around it as fit the panel's height — the sections after it in rail order first, then the ones before — so a tall editor shows every section, a medium one a few, and a short one only the picked section. A click on the rail MUST pick that section and mark it as the one in focus. Generate always shows on its own.
 - **FR-006**: The side panel MUST NOT show a scroll bar at any editor height of 240 px or more.
 - **FR-007**: The side panel MUST be on the left by default; Preferences › Editing MUST offer Left / Right, applied at once and remembered across restarts. The rail sits on the panel's outer edge on either side.
 - **FR-008**: The user MUST be able to hide and show the side panel from the header and from the rail; the editor MUST remember the shown/hidden state and the picked section per editor kind (MIDI, audio).
@@ -423,7 +424,7 @@ is four bars long and plays its first bar four times. Undo takes back each chang
 - Replace-on-land, note auditioning and multi-clip editing keep today's rules.
 - #554 is folded into step 2; its author is invited to build or review that step.
 - Lasso, Paint patterns, the chord stamp, Line in the note grid, Split, Mute and Keep in scale are new behaviour, in scope for step 3.
-- The section-rail threshold (~420 px) is the height where the MIDI panel's stacked sections stop fitting at the default text size; the rule is "stack when they fit", not the number.
+- The ~420 px in the request is where the picked section stops having room for a neighbour at the default text size; every MIDI section fits at once only from about 700 px. The rule is "stack what fits around the pick", not a number (changed Dec 8 after checking the app: all-or-one showed a single section at most real editor heights).
 - No engine change is expected for the tools: they edit clip data through the existing editing paths. Turning a clip's loop off (FR-032) needs one small engine call — the engine can set a clip's loop but not clear it; it is added in step 1 as an additive C ABI function. Lane segments already store a curve; MPE expression points do not, so a per-segment bend there would need an engine change and is left to a follow-up issue.
 - Track mode keeps opening the track's arrangement MIDI clips as today; only how the strip lays them out changes.
 
