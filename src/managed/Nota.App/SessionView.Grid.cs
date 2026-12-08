@@ -351,7 +351,7 @@ public sealed partial class SessionView
 
     /// <summary>A track's clip slot: empty (stop / record affordance), a clip, or a take
     /// being recorded.</summary>
-    private sealed class SlotCell : Control, ILiveCell
+    private sealed class SlotCell : Control, ILiveCell, IMidiLearnRegions
     {
         private readonly SessionView _o;
         private readonly Column _c;
@@ -426,6 +426,14 @@ public sealed partial class SessionView
         private const double CentreHit = 24;
         private Rect CentreZone => new Rect(Bounds.Width / 2 - CentreHit / 2, Bounds.Height / 2 - CentreHit / 2, CentreHit, CentreHit)
             .Intersect(new Rect(Bounds.Size));
+
+        // MIDI Learn (#601): the button a click would press — a clip's (or a take's) launch button, an
+        // empty slot's stop / record button. Learnable either way, so a pad grid can be mapped before
+        // the clips are recorded.
+        public IReadOnlyList<(Rect rect, MidiTarget target, string name)> GetMidiLearnRegions()
+            => [(_filled || Recording ? LaunchZone : CentreZone, MidiTarget.SessionSlotLaunch(_c.TrackId, _scene),
+                Loc.F("midi_map.launch_clip", _c.Name, MidiLearnService.SceneLabel(_o._engine, _scene)))];
+
         // The take's own slot, or another slot recording along with it (specs/086).
         private bool Recording => _o.SlotRecording(_c.TrackId, _scene);
         private int _lastState = -1;
@@ -816,7 +824,7 @@ public sealed partial class SessionView
         return (_across ? first.X : first.Y) < 0 ? 0 : _sceneCells.Count - 1;
     }
 
-    private sealed class SceneCell : Control
+    private sealed class SceneCell : Control, IMidiLearnRegions
     {
         private readonly SessionView _o;
         private readonly int _scene;
@@ -843,6 +851,11 @@ public sealed partial class SessionView
         }
 
         private Rect LaunchBox => new(8, (Height - 22) / 2, 22, 22);
+
+        // MIDI Learn (#601): the scene's launch button.
+        public IReadOnlyList<(Rect rect, MidiTarget target, string name)> GetMidiLearnRegions()
+            => [(LaunchBox, MidiTarget.SessionSceneLaunch(_scene), Loc.F("midi_map.launch_scene", _name))];
+
         private int _lastSig = -1;
         private bool _pressed, _dragging;
         private Point _pressAt;

@@ -29,7 +29,7 @@ public partial class MainWindow
         {
             "Detail.ClipEditor" => ClipDetailHost.Content as ClipEditorView,
             "Detail.AudioEditor" => ClipDetailHost.Content as AudioClipEditorView,
-            "Detail.Pattern" => ClipDetailHost.Content as DrumPatternView,
+            "Detail.Pattern" => ClipDetailHost.Content as Pattern.PatternView,
             "Browser.Search" => Browser.SearchControl,
             "Browser.Collapse" => Browser.CollapseControl,
             "Main.Session" => _session,
@@ -125,13 +125,13 @@ public partial class MainWindow
         }
         // An editor that is open but hidden (Detail toggled off): show it again as it is.
         if (requires is "clip:midi" or "clip:audio" or "clip:pattern"
-            && ClipDetailHost.Content is ClipEditorView or AudioClipEditorView or DrumPatternView)
+            && ClipDetailHost.Content is ClipEditorView or AudioClipEditorView or Pattern.PatternView)
             ShowDetailAsIs();
         return requires switch
         {
             "clip:midi" when ClipDetailHost.Content is not ClipEditorView => (Loc.T("assistant.requires_midi_clip"), Timeline),
             "clip:audio" when ClipDetailHost.Content is not AudioClipEditorView => (Loc.T("assistant.requires_audio_clip"), Timeline),
-            "clip:pattern" when ClipDetailHost.Content is not DrumPatternView => (Loc.T("assistant.requires_pattern"), Timeline),
+            "clip:pattern" when ClipDetailHost.Content is not Pattern.PatternView => (Loc.T("assistant.requires_pattern_midi_clip"), Timeline),
             _ => null,
         };
     }

@@ -174,6 +174,7 @@ void DynamicEq::process(float* buf, int32_t frames) {
                 wasOn_[b] = false;
                 cachedDyn_[b] = false;
                 dynDb_[b] = 0.0;
+                dynAppliedDb_[b] = 0.0;
                 glMoving_[b] = false;
                 bandSettled_[b] = false;
                 continue;
@@ -205,7 +206,10 @@ void DynamicEq::process(float* buf, int32_t frames) {
             const bool wasDyn = cachedDyn_[b];
             const bool dyn = dynMaster && hasGain && mode != DynOff && solo < 0;
             cachedDyn_[b] = dyn;
-            if (!dyn) dynDb_[b] = 0.0;
+            if (!dyn) {
+                dynDb_[b] = 0.0;
+                dynAppliedDb_[b] = 0.0;
+            }
             if (!cfgSame || dyn || wasDyn != dyn) bandSettled_[b] = false;
 
             detAct_[nextDet++] = b;
@@ -219,7 +223,8 @@ void DynamicEq::process(float* buf, int32_t frames) {
                 detSect_[b].c = dsp::BiquadCascade::bandpass(sr, f0, std::max(q, 0.5));
                 if (solo < 0 && on) {
                     dsp::BiquadCoeffs cb[kMaxSec]{};
-                    const int nSec = devices::EqFilterBank::buildBand(cb, ty, sl, dspSr, f0, gStat + dynDb_[b], q);
+                    const int nSec =
+                        devices::EqFilterBank::buildBand(cb, ty, sl, dspSr, f0, gStat + dynAppliedDb_[b], q);
                     bands_[b].setStages(nSec);
                     for (int k = 0; k < nSec; ++k) bands_[b].setSection(k, cb[k]);
                 }
@@ -327,38 +332,51 @@ void DynamicEq::process(float* buf, int32_t frames) {
 
         auto rebuildBand = [&](int b) {
             dsp::BiquadCoeffs cb[kMaxSec]{};
-            const int nSec = devices::EqFilterBank::buildBand(
-                cb, cachedType_[b], cachedSlope_[b], dspSr, cachedF0_[b], cachedGStat_[b] + dynDb_[b], cachedQ_[b]);
+            const int nSec = devices::EqFilterBank::buildBand(cb, cachedType_[b], cachedSlope_[b], dspSr, cachedF0_[b],
+                cachedGStat_[b] + dynAppliedDb_[b], cachedQ_[b]);
             bands_[b].setStages(nSec);
             for (int k = 0; k < nSec; ++k) bands_[b].setSection(k, cb[k]);
         };
 
         double envPk[kBands]{};
-        for (int32_t off = 0; off < frames; off += kCtrl) {
-            const int32_t m = std::min(kCtrl, frames - off);
+        for (int32_t off = 0; off < frames;) {
             bool glStepped[kBands]{};
-            if (moving) {
-                moving = false;
-                for (int a = 0; a < nDetAct_; ++a) {
-                    const int b = detAct_[a];
-                    if (!glMoving_[b]) continue;
-                    glF_[b] = settle(glF_[b] + (cachedTf_[b] - glF_[b]) * glideC, cachedTf_[b], 1e-5);
-                    glG_[b] = settle(glG_[b] + (cachedTg_[b] - glG_[b]) * glideC, cachedTg_[b], 1e-4);
-                    glQ_[b] = settle(glQ_[b] + (cachedTq_[b] - glQ_[b]) * glideC, cachedTq_[b], 1e-5);
-                    cachedF0_[b] = fast_math::exp2f(static_cast<float>(glF_[b]));
-                    cachedGStat_[b] = glG_[b];
-                    cachedQ_[b] = fast_math::exp2f(static_cast<float>(glQ_[b]));
-                    detSect_[b].c = dsp::BiquadCascade::bandpass(sr, cachedF0_[b], std::max(cachedQ_[b], 0.5));
-                    const bool still = glF_[b] != cachedTf_[b] || glG_[b] != cachedTg_[b] || glQ_[b] != cachedTq_[b];
-                    glMoving_[b] = still;
-                    moving |= still;
-                    glStepped[b] = true;
-                    if (!still && !cachedDyn_[b] && solo < 0 && cachedOn_[b]) {
-                        rebuildBand(b);
-                        bandSettled_[b] = true;
+            bool dynStepped[kBands]{};
+            if (ctrlLeft_ <= 0) {
+                if (moving) {
+                    moving = false;
+                    for (int a = 0; a < nDetAct_; ++a) {
+                        const int b = detAct_[a];
+                        if (!glMoving_[b]) continue;
+                        glF_[b] = settle(glF_[b] + (cachedTf_[b] - glF_[b]) * glideC, cachedTf_[b], 1e-5);
+                        glG_[b] = settle(glG_[b] + (cachedTg_[b] - glG_[b]) * glideC, cachedTg_[b], 1e-4);
+                        glQ_[b] = settle(glQ_[b] + (cachedTq_[b] - glQ_[b]) * glideC, cachedTq_[b], 1e-5);
+                        cachedF0_[b] = fast_math::exp2f(static_cast<float>(glF_[b]));
+                        cachedGStat_[b] = glG_[b];
+                        cachedQ_[b] = fast_math::exp2f(static_cast<float>(glQ_[b]));
+                        detSect_[b].c = dsp::BiquadCascade::bandpass(sr, cachedF0_[b], std::max(cachedQ_[b], 0.5));
+                        const bool still =
+                            glF_[b] != cachedTf_[b] || glG_[b] != cachedTg_[b] || glQ_[b] != cachedTq_[b];
+                        glMoving_[b] = still;
+                        moving |= still;
+                        glStepped[b] = true;
+                        if (!still && !cachedDyn_[b] && solo < 0 && cachedOn_[b]) {
+                            rebuildBand(b);
+                            bandSettled_[b] = true;
+                        }
                     }
                 }
+                for (int a = 0; a < nAct_; ++a) {
+                    const int b = act_[a];
+                    if (cachedDyn_[b]) {
+                        dynAppliedDb_[b] = dynDb_[b];
+                        dynStepped[b] = true;
+                    }
+                }
+                ctrlLeft_ = kCtrl;
             }
+            const int32_t m = std::min(ctrlLeft_, frames - off);
+            ctrlLeft_ -= m;
 
             for (int32_t i = 0; i < m; ++i) {
                 const int32_t idx = off + i;
@@ -411,7 +429,7 @@ void DynamicEq::process(float* buf, int32_t frames) {
                 }
                 for (int a = 0; a < nAct_; ++a) {
                     const int b = act_[a];
-                    if (cachedDyn_[b] || glStepped[b]) rebuildBand(b);
+                    if (dynStepped[b] || glStepped[b]) rebuildBand(b);
                 }
                 if (phase == 0) {
                     for (int32_t i = 0; i < m; ++i) {
@@ -440,6 +458,7 @@ void DynamicEq::process(float* buf, int32_t frames) {
                 const float g = static_cast<float>(cachedOutGain_);
                 simd_audio::scaleStereo(chunk, chunk, g, g, m);
             }
+            off += m;
         }
         anyMoving_ = moving;
         for (int a = 0; a < nDetAct_; ++a) {

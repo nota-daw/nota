@@ -9,6 +9,8 @@
 #include <nota/math/Constants.h>
 
 #include "common/DeviceMath.h"
+#include "nota/dsp/rt/AutomationRender.h"
+#include "nota/dsp/rt/RtAttributes.h"
 
 #include <algorithm>
 #include <atomic>
@@ -89,7 +91,63 @@ void Utility::wake() {
     quietSec_ = 0.0;
 }
 
-void Utility::process(float* buf, int32_t frames) {
+struct Utility::GainAutomation {
+    const dsp::AutomationRenderClock& clock;
+    dsp::AutomationRenderCursor curve;
+    int32_t offset;
+    float db;
+    float linear;
+
+    float at(int32_t sample) {
+        const float value = curve.valueAt(clock.beatAtOffset(offset + sample));
+        if (std::isfinite(value)) {
+            const float next = std::clamp(value, -24.0f, 24.0f);
+            if (next != db) {
+                db = next;
+                linear = std::pow(10.0f, db / 20.0f);
+            }
+        }
+        return linear;
+    }
+};
+
+NOTA_ALWAYS_INLINE float Utility::kweight(KW& s, float x) const {
+    const float y1 = kb0_[0] * x + s.z1a;
+    s.z1a = kb1_[0] * x - ka1_[0] * y1 + s.z1b;
+    s.z1b = kb2_[0] * x - ka2_[0] * y1;
+    const float y2 = kb0_[1] * y1 + s.z2a;
+    s.z2a = kb1_[1] * y1 - ka1_[1] * y2 + s.z2b;
+    s.z2b = kb2_[1] * y1 - ka2_[1] * y2;
+    return y2;
+}
+
+NOTA_ALWAYS_INLINE float Utility::catmull(float y0, float y1, float y2, float y3, float t) {
+    const float a = y1, b = 0.5f * (y2 - y0), d = 0.5f * (y3 - y1), c = y2;
+    return a + t * (b + t * ((3 * (c - a) - 2 * b - d) + t * (2 * (a - c) + b + d)));
+}
+
+NOTA_ALWAYS_INLINE float Utility::truePeak(Tp& s, float x) {
+    float pk = std::fabs(s.y2);
+    for (int k = 1; k < 4; ++k)
+        pk = std::max(pk, std::fabs(catmull(s.y0, s.y1, s.y2, x, static_cast<float>(k) * 0.25f)));
+    s.y0 = s.y1;
+    s.y1 = s.y2;
+    s.y2 = x;
+    return pk;
+}
+
+NOTA_ALWAYS_INLINE float Utility::isp(Tp& s, float x) {
+    const float y3 = 2.0f * x - s.y2;
+    float pk = std::fabs(x);
+    for (int k = 1; k < 4; ++k) pk = std::max(pk, std::fabs(catmull(s.y1, s.y2, x, y3, static_cast<float>(k) * 0.25f)));
+    s.y0 = s.y1;
+    s.y1 = s.y2;
+    s.y2 = x;
+    return pk;
+}
+
+template <bool Automated>
+NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAutomation* automation) {
     const auto cpuTimer = blockTimer(frames, sr_);
     if (resetReq_.exchange(false, std::memory_order_relaxed)) resetMeters();
 
@@ -100,7 +158,9 @@ void Utility::process(float* buf, int32_t frames) {
     const bool monoOn = get(MonoBelow) >= 0.5f;
     const bool tpOn = get(TpLimit) >= 0.5f;
     const float bal = std::clamp(get(Balance), -1.0f, 1.0f);
-    const float gainT = mute ? 0.0f : std::pow(10.0f, std::clamp(get(Gain), -24.0f, 24.0f) / 20.0f);
+    const float gainT = mute        ? 0.0f
+                        : Automated ? automation->at(0)
+                                    : std::pow(10.0f, std::clamp(get(Gain), -24.0f, 24.0f) / 20.0f);
     const float ceil = std::pow(10.0f, std::clamp(get(TpCeiling), -6.0f, 0.0f) / 20.0f);
     float gm, gs;
     widthGains(gm, gs);
@@ -136,7 +196,7 @@ void Utility::process(float* buf, int32_t frames) {
     // path). The band ring still advances through zeros and the 100 ms block
     // windows advance on silence via endBlock(), so meters, histories, and the
     // ride resume exactly on wake. Buffer untouched: correct output is silence.
-    if (inSilent && idle_) {
+    if (inSilent && idle_ && (!Automated || mute)) {
         sGain_ = gainT;
         sGL_ = gLT;
         sGR_ = gRT;
@@ -201,7 +261,8 @@ void Utility::process(float* buf, int32_t frames) {
         sGs_ += (gs - sGs_) * sm;
         sGL_ += (gLT - sGL_) * sm;
         sGR_ += (gRT - sGR_) * sm;
-        sGain_ += (gainT - sGain_) * sm;
+        const float gainTarget = Automated && !mute && i != 0 ? automation->at(i) : gainT;
+        sGain_ += (gainTarget - sGain_) * sm;
         sAuto_ += (autoT - sAuto_) * sa;
 
         float mid = 0.5f * (l + r), side = 0.5f * (l - r);
@@ -284,6 +345,34 @@ void Utility::process(float* buf, int32_t frames) {
     const float fall = std::exp(-static_cast<float>(frames) / static_cast<float>(0.3 * sr_)); // ~300 ms peak fall
     inPkA_.store(std::max(inPk, inPkA_.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
     outPkA_.store(std::max(outPk, outPkA_.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
+}
+
+void Utility::process(float* buf, int32_t frames) {
+    processBlock<false>(buf, frames, nullptr);
+}
+
+void Utility::processWithAutomation(
+    float* buf, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) {
+    const auto* lane = automation.laneFor(*this, Gain);
+    if (!lane) {
+        Device::processWithAutomation(buf, frames, automation, offset);
+        return;
+    }
+    const bool split = dsp::forEachAutomationPiece(
+        automation, *this, offset, frames, [](const dsp::AutomationLane& l) { return l.paramIndex == Gain; },
+        [this](const dsp::AutomationLane& l, float value) { setLiveParam(l.paramIndex, value); },
+        [&](int32_t off, int32_t n, const dsp::AutomationPieceTime&) {
+            const float curDb = std::clamp(get(Gain), -24.0f, 24.0f);
+            GainAutomation gain{automation.clock, dsp::AutomationRenderCursor(lane->points), offset + off, curDb,
+                std::pow(10.0f, curDb / 20.0f)};
+            processBlock<true>(buf + static_cast<size_t>(off) * 2u, n, &gain);
+        });
+    if (!split) {
+        const float db = std::clamp(get(Gain), -24.0f, 24.0f);
+        GainAutomation gain{
+            automation.clock, dsp::AutomationRenderCursor(lane->points), offset, db, std::pow(10.0f, db / 20.0f)};
+        processBlock<true>(buf, frames, &gain);
+    }
 }
 
 // Telemetry, the histories, the bands and the configured width (see the header note).
@@ -540,16 +629,6 @@ float Utility::crossover(float side) {
     }
 }
 
-float Utility::kweight(KW& s, float x) const {
-    const float y1 = kb0_[0] * x + s.z1a;
-    s.z1a = kb1_[0] * x - ka1_[0] * y1 + s.z1b;
-    s.z1b = kb2_[0] * x - ka2_[0] * y1;
-    const float y2 = kb0_[1] * y1 + s.z2a;
-    s.z2a = kb1_[1] * y1 - ka1_[1] * y2 + s.z2b;
-    s.z2b = kb2_[1] * y1 - ka2_[1] * y2;
-    return y2;
-}
-
 void Utility::computeKWeighting() {
     {
         const double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
@@ -572,31 +651,6 @@ void Utility::computeKWeighting() {
         kb1_[1] = static_cast<float>(-2.0 / a0);
         kb2_[1] = static_cast<float>(1.0 / a0);
     }
-}
-
-float Utility::catmull(float y0, float y1, float y2, float y3, float t) {
-    const float a = y1, b = 0.5f * (y2 - y0), d = 0.5f * (y3 - y1), c = y2;
-    return a + t * (b + t * ((3 * (c - a) - 2 * b - d) + t * (2 * (a - c) + b + d)));
-}
-
-inline float Utility::truePeak(Tp& s, float x) {
-    float pk = std::fabs(s.y2);
-    for (int k = 1; k < 4; ++k)
-        pk = std::max(pk, std::fabs(catmull(s.y0, s.y1, s.y2, x, static_cast<float>(k) * 0.25f)));
-    s.y0 = s.y1;
-    s.y1 = s.y2;
-    s.y2 = x;
-    return pk;
-}
-
-float Utility::isp(Tp& s, float x) {
-    const float y3 = 2.0f * x - s.y2;
-    float pk = std::fabs(x);
-    for (int k = 1; k < 4; ++k) pk = std::max(pk, std::fabs(catmull(s.y1, s.y2, x, y3, static_cast<float>(k) * 0.25f)));
-    s.y0 = s.y1;
-    s.y1 = s.y2;
-    s.y2 = x;
-    return pk;
 }
 
 void Utility::endBlock() {

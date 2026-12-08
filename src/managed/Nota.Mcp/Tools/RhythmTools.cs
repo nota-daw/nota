@@ -61,7 +61,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return sb.ToString();
     }
 
-    [McpServerTool(Name = "get_rhythm"), Description(
+    [McpServerTool(Name = "get_rhythm"), ToolSafety(Safety.Read), Description(
         "Snapshot of a Nota Rhythm track: current bank (the Bank param — the one edits land in and that plays next), the "
         + "bank playing now (differs while a Pattern-mode switch waits for the pattern start), the bank switch mode "
         + "(step|pattern) + selected voice; for a bank (default = current) each voice's name, "
@@ -100,18 +100,18 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
             n > RM.S_Bank ? (int)Math.Round(sc[RM.S_Bank]) : p.CurrentBank, RM.SwitchesAtPattern(g(RM.BankSwitchId)) ? "pattern" : "step");
     });
 
-    [McpServerTool(Name = "select_rhythm_bank"), Description("Select the Rhythm pattern bank (0..3 = A–D): sets the automatable Bank param (plugin param id 'bank'). "
+    [McpServerTool(Name = "select_rhythm_bank"), ToolSafety(Safety.Change), Description("Select the Rhythm pattern bank (0..3 = A–D): sets the automatable Bank param (plugin param id 'bank'). "
         + "Step edits use this bank; playback switches to it at the next step, or at the pattern's first step when "
         + "bank_switch is Pattern. To change banks during a song, automate 'bank' instead.")]
     public Task SelectRhythmBank(int trackId, int bank) => Mutate(() => E.InstrumentAction(trackId, RM.A_SelectBank, Math.Clamp(bank, 0, Banks - 1), 0f));
 
-    [McpServerTool(Name = "select_rhythm_voice"), Description("Select the voice (0..7) the Rhythm editor shows and edits.")]
+    [McpServerTool(Name = "select_rhythm_voice"), ToolSafety(Safety.Change), Description("Select the voice (0..7) the Rhythm editor shows and edits.")]
     public Task SelectRhythmVoice(int trackId, int voice) => Mutate(() => E.InstrumentAction(trackId, RM.A_SelectVoice, Math.Clamp(voice, 0, Voices - 1), 0f));
 
-    [McpServerTool(Name = "clear_rhythm_bank"), Description("Clear all steps + accents in a Rhythm bank (0..3). Velocities are left as-is.")]
+    [McpServerTool(Name = "clear_rhythm_bank"), ToolSafety(Safety.Destroy), Description("Clear all steps + accents in a Rhythm bank (0..3). Velocities are left as-is.")]
     public Task ClearRhythmBank(int trackId, int bank) => Mutate(() => E.InstrumentAction(trackId, RM.A_ClearBank, Math.Clamp(bank, 0, Banks - 1), 0f));
 
-    [McpServerTool(Name = "copy_rhythm_bank"), Description("Copy a whole Rhythm bank (every voice's steps, velocities and accents) onto another: from / to 0..3 (A–D).")]
+    [McpServerTool(Name = "copy_rhythm_bank"), ToolSafety(Safety.Change), Description("Copy a whole Rhythm bank (every voice's steps, velocities and accents) onto another: from / to 0..3 (A–D).")]
     public Task<string> CopyRhythmBank(int trackId, int from, int to) => Mutate(() =>
     {
         if (from < 0 || from >= Banks || to < 0 || to >= Banks || from == to) return "error: from and to must be different banks 0..3";
@@ -119,10 +119,10 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return $"copied bank {RM.BankNames[from]} to {RM.BankNames[to]}";
     });
 
-    [McpServerTool(Name = "clear_rhythm_voice"), Description("Clear one voice's steps (0..7) in the current bank.")]
+    [McpServerTool(Name = "clear_rhythm_voice"), ToolSafety(Safety.Destroy), Description("Clear one voice's steps (0..7) in the current bank.")]
     public Task ClearRhythmVoice(int trackId, int voice) => Mutate(() => E.InstrumentAction(trackId, RM.A_ClearVoice, Math.Clamp(voice, 0, Voices - 1), 0f));
 
-    [McpServerTool(Name = "set_rhythm_step"), Description(
+    [McpServerTool(Name = "set_rhythm_step"), ToolSafety(Safety.Change), Description(
         "Set one step of a voice in the current bank (idempotent): on/off, velocity 0..1 (below 0.45 = quiet), accent. "
         + "voice 0..7 (0 Kick .. 7 Perc), step 0..15.")]
     public Task SetRhythmStep(int trackId, int voice, int step, bool on, float velocity = 0.7f, bool accent = false) => Mutate(() =>
@@ -130,7 +130,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         SetStep(trackId, ReadPattern(trackId), voice, step, on, velocity, accent);
     });
 
-    [McpServerTool(Name = "set_rhythm_row"), Description(
+    [McpServerTool(Name = "set_rhythm_row"), ToolSafety(Safety.Change), Description(
         "Program a voice's whole 16-step row in the current bank (idempotent — clears steps not listed). "
         + "voice 0..7; onSteps lists the active step indices (0..15) with velocity 0..1 and accent.")]
     public Task SetRhythmRow(int trackId, int voice, Step[] onSteps) => Mutate(() =>
@@ -145,7 +145,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         }
     });
 
-    [McpServerTool(Name = "set_rhythm_pattern"), Description(
+    [McpServerTool(Name = "set_rhythm_pattern"), ToolSafety(Safety.Change), Description(
         "Program voices from text rows in the current bank — the quickest way to write a beat. rows maps a voice (index "
         + "0..7 or name: kick, snare, clap, rim, ch/closed hat, oh/open hat, tom, perc) to 16 characters, one per 1/16 step: "
         + "x = on (velocity 0.7), X = accent, o = quiet (0.3), . or - = off; spaces and | are ignored (\"x...|x...|x...|x...\"). "
@@ -173,7 +173,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return errors.Count == 0 ? res : $"error: could not use {string.Join(", ", errors)}" + (res.Length > 0 ? " · " + res : "");
     });
 
-    [McpServerTool(Name = "set_rhythm_voice"), Description(
+    [McpServerTool(Name = "set_rhythm_voice"), ToolSafety(Safety.Change), Description(
         "Shape one Rhythm voice (0..7 or its name); every argument is optional and only the given ones change. All 0..1 "
         + "(see get_rhythm's guide): tune, decay, punch, tone, drive, level, pan (.5 centre); for a sample voice semitones "
         + "(-12..12, overrides tune), start and length (the region, fractions of the file) and reverse. Returns the voice's "
@@ -197,7 +197,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public sealed record RhythmMacro(int Index, string Name, float Value, RhythmMacroTarget[] Targets);
     public sealed record RhythmMacroTarget(int Mapping, string Voice, string Target, float RangeMin, float RangeMax, int Device, int Param);
 
-    [McpServerTool(Name = "get_rhythm_macros"), Description(
+    [McpServerTool(Name = "get_rhythm_macros"), ToolSafety(Safety.Read), Description(
         "The Rhythm's eight macros: name, value 0..1 and every target — a voice param (device -1, param = its plugin-param "
         + "index, range 0..1) or a param of a voice's effect (device ≥ 0, range in the device's units). A factory kit loads "
         + "its own (Tune, Decay, Hats, Drive/Tape, Room, Echo, 808 …).")]
@@ -222,7 +222,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return all.ToArray();
     });
 
-    [McpServerTool(Name = "set_rhythm_macro"), Description("Turn a Rhythm macro (0..7) to value 0..1 (drives every target), and/or rename it.")]
+    [McpServerTool(Name = "set_rhythm_macro"), ToolSafety(Safety.Change), Description("Turn a Rhythm macro (0..7) to value 0..1 (drives every target), and/or rename it.")]
     public Task<string> SetRhythmMacro(int trackId, int macro, float? value = null, string? name = null) => Mutate(() =>
     {
         if (E.TrackInstrumentKind(trackId) != RM.Kind) return $"error: track {trackId} is not a Nota Rhythm";
@@ -232,7 +232,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return $"{E.RhythmMacroName(trackId, macro)}";
     });
 
-    [McpServerTool(Name = "map_rhythm_macro"), Description(
+    [McpServerTool(Name = "map_rhythm_macro"), ToolSafety(Safety.Change), Description(
         "Map a Rhythm macro (0..7) onto a target. Voice param: voice = 0..7 or its name, param = the param id suffix "
         + "(tune, decay, punch, tone, drive, level, pan, start, length), device omitted; a kit setting: voice = kit, param = "
         + "swing | humanize | accent | glue | volume. A voice effect: device = its index on the voice's FX chain, param = the "
@@ -262,7 +262,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return idx >= 0 ? idx.ToString() : "error: could not map";
     });
 
-    [McpServerTool(Name = "unmap_rhythm_macro"), Description("Remove a Rhythm macro mapping by its index (from get_rhythm_macros), or every mapping of a macro with macro = 0..7 and index = -1.")]
+    [McpServerTool(Name = "unmap_rhythm_macro"), ToolSafety(Safety.Change), Description("Remove a Rhythm macro mapping by its index (from get_rhythm_macros), or every mapping of a macro with macro = 0..7 and index = -1.")]
     public Task<int> UnmapRhythmMacro(int trackId, int index = -1, int macro = -1) => Mutate(() =>
     {
         if (index >= 0) return E.RhythmRemoveMacroMapping(trackId, index) ? 1 : 0;
@@ -272,7 +272,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return removed;
     });
 
-    [McpServerTool(Name = "set_rhythm_perform"), Description(
+    [McpServerTool(Name = "set_rhythm_perform"), ToolSafety(Safety.Change), Description(
         "Set the Rhythm groove and bus; every argument optional, all 0..1: swing (delays every second 16th, 1 = half a step), "
         + "humanize (velocity jitter), accent (how much louder accented steps play), glue (bus compressor, 0 = off), "
         + "volume (master); bankSwitch (step | pattern: a new bank plays from the next step, or waits for the pattern's "
@@ -295,7 +295,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
             + $" · bank switch {(RM.SwitchesAtPattern(g(RM.BankSwitchId)) ? "pattern" : "step")}";
     });
 
-    [McpServerTool(Name = "audition_rhythm_voice"), Description("Play one Rhythm voice (0..7 or its name) once now, at velocity 0..1 — to hear a sound while shaping it.")]
+    [McpServerTool(Name = "audition_rhythm_voice"), ToolSafety(Safety.Change), Description("Play one Rhythm voice (0..7 or its name) once now, at velocity 0..1 — to hear a sound while shaping it.")]
     public Task<string> AuditionRhythmVoice(int trackId, string voice, float velocity = 0.8f) => Mutate(() =>
     {
         int v = VoiceIndex(voice);
@@ -304,11 +304,11 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return $"played {RM.VoiceNames[v]}";
     });
 
-    [McpServerTool(Name = "set_rhythm_voice_source"), Description("Switch a Rhythm voice between its built-in synth engine and a loaded sample. source = synth | sample (sample requires a loaded one-shot).")]
+    [McpServerTool(Name = "set_rhythm_voice_source"), ToolSafety(Safety.Change), Description("Switch a Rhythm voice between its built-in synth engine and a loaded sample. source = synth | sample (sample requires a loaded one-shot).")]
     public Task SetRhythmVoiceSource(int trackId, int voice, [Description("synth | sample")] string source)
         => Mutate(() => E.InstrumentAction(trackId, RM.A_SetSource, Math.Clamp(voice, 0, Voices - 1), source.Equals("sample", StringComparison.OrdinalIgnoreCase) ? 1f : 0f));
 
-    [McpServerTool(Name = "load_rhythm_voice_sample"), Description(
+    [McpServerTool(Name = "load_rhythm_voice_sample"), ToolSafety(Safety.Change), Description(
         "Load a one-shot audio file into a Rhythm voice (0..7) and switch that voice to Sample mode; the voice's tune goes to "
         + "the sample's own pitch (0 st) and its region to the whole file.")]
     public Task<bool> LoadRhythmVoiceSample(int trackId, int voice, string path) => Mutate(() =>
@@ -326,7 +326,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public sealed record FxParam(string Name, float Value, float Min, float Max);
     public sealed record FxDeviceInfo(int Index, string Name, int Kind, bool Bypassed, FxParam[] Params);
 
-    [McpServerTool(Name = "get_rhythm_voice_fx"), Description(
+    [McpServerTool(Name = "get_rhythm_voice_fx"), ToolSafety(Safety.Read), Description(
         "The insert effects on one Rhythm voice (0..7 or its name), in signal order: each device's index, name, "
         + "builtin kind, bypass and params (value with its min..max). A factory kit puts saturation on the kick, a "
         + "reverb on the snare and clap and a tempo-synced delay on hats and percussion.")]
@@ -353,7 +353,7 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return list;
     });
 
-    [McpServerTool(Name = "add_rhythm_voice_fx"), Description(
+    [McpServerTool(Name = "add_rhythm_voice_fx"), ToolSafety(Safety.Change), Description(
         "Append a built-in effect to a Rhythm voice's insert chain. kind: 0 EQ-8, 1 Compressor, 2 Reverb, 3 Delay, "
         + "4 Utility, 6 Valve, 7 Auto Filter, 8 Vintage, 9 Orbit, 10 Auto Shift, 11 Beat Repeat, 12 Crush, "
         + "13 Dynamic EQ, 14 Ceiling, 15 Strata, 16 EQ-3, 17 Forge, 18 Level, 19 Shutter, 20 Chamber, 21 Prism. "
@@ -364,14 +364,14 @@ public sealed class RhythmTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return v < 0 || E.TrackInstrumentKind(trackId) != RM.Kind ? -1 : E.RhythmAddVoiceDevice(trackId, v, kind);
     });
 
-    [McpServerTool(Name = "remove_rhythm_voice_fx"), Description("Remove effect `index` from a Rhythm voice's insert chain.")]
+    [McpServerTool(Name = "remove_rhythm_voice_fx"), ToolSafety(Safety.Destroy), Description("Remove effect `index` from a Rhythm voice's insert chain.")]
     public Task<bool> RemoveRhythmVoiceFx(int trackId, string voice, int index) => Mutate(() =>
     {
         int v = VoiceIndex(voice);
         return v >= 0 && E.RhythmRemoveVoiceDevice(trackId, v, index);
     });
 
-    [McpServerTool(Name = "set_rhythm_voice_fx"), Description(
+    [McpServerTool(Name = "set_rhythm_voice_fx"), ToolSafety(Safety.Change), Description(
         "Set params of effect `index` on a Rhythm voice by name (as get_rhythm_voice_fx lists them, in the device's "
         + "own units — Reverb / Delay / Forge are 0..1), and/or bypass it. Returns what changed.")]
     public Task<string> SetRhythmVoiceFx(int trackId, string voice, int index, Dictionary<string, float>? values = null, bool? bypassed = null) => Mutate(() =>

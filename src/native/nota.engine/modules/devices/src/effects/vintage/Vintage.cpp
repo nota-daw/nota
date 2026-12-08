@@ -64,6 +64,7 @@ void Vintage::setSampleRate(double sr, int32_t maxBlock) {
     inMs_ = 0.0;
     wetMs_ = 0.0;
     compG_ = 1.0f;
+    clock_.reset();
     maxFrames_ = maxBlock > 0 ? maxBlock : 4096;
     os_.prepare(maxFrames_);
     dry_.assign(static_cast<size_t>(maxFrames_ * 2), 0.0f);
@@ -76,6 +77,7 @@ void Vintage::setSampleRate(double sr, int32_t maxBlock) {
 }
 
 void Vintage::setTransport(double beatStart, double spb, bool playing) {
+    clock_.transport(beatStart, spb, playing);
     beatStart_ = beatStart;
     spb_ = spb > 0 ? spb : 0.0;
     playing_ = playing;
@@ -97,6 +99,7 @@ void Vintage::process(float* buf, int32_t frames) {
     if (resetReq_.exchange(false, std::memory_order_relaxed)) {
         wowPh_ = 0.0;
         flutPh_ = 0.0;
+        clock_.restart(); // an explicit reset wins over the song position (#1187)
         flutNoise_ = flutNoiseT_ = 0.0f;
         clickEnv_[0] = clickEnv_[1] = 0.0f;
     }
@@ -143,6 +146,25 @@ void Vintage::process(float* buf, int32_t frames) {
     const double flutInc = flutHz / sr_;
     const double stereoOff = P.stereo ? 0.25 : 0.0;
     const float flutWander = 0.35f * P.wear;
+    // The transport started or jumped (a seek, a loop wrap, a stretch the engine skipped this quiet
+    // track): free wow and flutter take the phase they would have here had they run from the song
+    // start, and the noise (hiss, crackle, flutter wander) restarts from a seed of this point, so
+    // playback from here and an export from here sound alike (#1187).
+    if (clock_.restart()) {
+        int64_t cycle = 0;
+        if (!(sync && playing_)) SongLfoClock::anchor(clock_.cyclesAt(wowInc), cycle, wowPh_);
+        SongLfoClock::anchor(clock_.cyclesAt(flutInc), cycle, flutPh_);
+        const auto seed =
+            static_cast<uint32_t>(static_cast<uint64_t>(static_cast<int64_t>(clock_.songSamples())) * 2654435761ULL);
+        rng_ = 0x9E3779B9u ^ seed;
+        crkRng_ = 0x85EBCA6Bu ^ seed;
+        flutRng_ = 0xC2B2AE35u ^ seed;
+        // The noise generators' own state starts over with their streams, as an export's prepare
+        // clears it: the flutter wander and its target, a crackle click, the hiss filter.
+        flutNoise_ = flutNoiseT_ = 0.0f;
+        for (int c = 0; c < 2; ++c) clickEnv_[c] = hissHp_[c] = hissPrev_[c] = 0.0f;
+    }
+    clock_.advance(frames);
 
     const float hissLvl = P.noise * md.noiseMul * (1.0f + P.wear) * 0.05f;
     const float crkAmt = P.crackle * md.crackleMul * (1.0f + 2.0f * P.wear);
@@ -166,7 +188,7 @@ void Vintage::process(float* buf, int32_t frames) {
 
     // Idle skip: silent input on a settled line leaves the buffer untouched. The
     // skip is exact only when no RNG path can fire (hiss/crackle off, no flutter
-    // wander — each consumes whiteUni() draws, which a skip would desync); with
+    // wander — each consumes whiteUni draws, which a skip would desync); with
     // any of them active the output never reads silent anyway, so sleep never
     // engages. The LFO phases advance so the wake-up has no timing jump (beat-
     // synced wow is recomputed from the transport on wake); the follower and the
@@ -208,7 +230,7 @@ void Vintage::process(float* buf, int32_t frames) {
         }
         // Flutter wander: a smoothed random target, re-drawn a few times per cycle.
         if (flutWander > 0.0f) {
-            if (whiteUni() < flutInc * 3.0) flutNoiseT_ = whiteUni() * 2.0f - 1.0f;
+            if (whiteUni(flutRng_) < flutInc * 3.0) flutNoiseT_ = whiteUni(flutRng_) * 2.0f - 1.0f;
             flutNoise_ += (flutNoiseT_ - flutNoise_) * 0.002f;
         }
 
@@ -253,8 +275,8 @@ void Vintage::process(float* buf, int32_t frames) {
         if (crkAmt > 0.0f) {
             for (int c = 0; c < (P.stereo ? 2 : 1); ++c) {
                 clickEnv_[c] *= 0.55f;
-                if (whiteUni() < crkProb) {
-                    clickEnv_[c] = (whiteUni() * 0.7f + 0.2f) * (whiteUni() < 0.5f ? -1.0f : 1.0f);
+                if (whiteUni(crkRng_) < crkProb) {
+                    clickEnv_[c] = (whiteUni(crkRng_) * 0.7f + 0.2f) * (whiteUni(crkRng_) < 0.5f ? -1.0f : 1.0f);
                     crackles_.fetch_add(1, std::memory_order_relaxed);
                 }
             }
@@ -599,7 +621,7 @@ void Vintage::harmonics(const Curve& cv, float a, double* h) {
 }
 
 float Vintage::hiss(int c, float a) {
-    const float x = whiteUni() * 2.0f - 1.0f;
+    const float x = whiteUni(rng_) * 2.0f - 1.0f;
     const float y = a * (hissHp_[c] + x - hissPrev_[c]);
     hissPrev_[c] = x;
     hissHp_[c] = y;

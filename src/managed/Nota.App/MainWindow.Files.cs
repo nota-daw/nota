@@ -180,6 +180,7 @@ public partial class MainWindow
         if (_vm is null) return;
         if (!await ConfirmLeaveChangesAsync(Loc.T("common.new_project"),
                 Loc.T("main.files.save_your_changes_before_starting"))) return;
+        await StopAssistantEditsAsync();
         _links.Clear();    // no live-freeze links (cleared first: stale ids must not hit the new graph)
         Engine.Reset();
         // Reset transport to defaults (these setters drive the engine + UI).
@@ -194,15 +195,18 @@ public partial class MainWindow
         _vm.Transport.KeyCode = -1;
         _panLawLegacy = false;     // new projects use the Stereo pan law (set by the template)
         _projectPath = null;
-        if (_vm is not null) _vm.Browser.OpenProjectPath = null;
+        _projects.ForgetProject();   // no uid until its first save (specs/124 R8)
+        _vm.Browser.OpenProjectPath = null;
         _learn?.Clear();   // start with a clean MIDI-map for the new project
         _devicePages?.LoadProject(null);   // a new project has no pages of its own
         _controllers?.Overrides?.LoadProject(null, _controllers.TrackIdAt);   // …nor rebinds (Story 7)
         Timeline.ResetTrackView();  // …at the default track sizes
+        _patternRows.Reset();       // …with no Pattern rows remembered
         Nota.Infrastructure.ProjectTemplate.ApplyDefault(Engine);   // instrument, audio, Reverb + Delay returns
         RefreshAfterLoad();
         UpdateWindowTitle();
         MarkProjectClean();
+        AssistantProjectChanged();   // a new project: its own chats
         HistoryChanged?.Invoke();   // a new project has no history yet
         _vm.StatusText = Loc.T("main.files.new_project");
     }
@@ -238,7 +242,7 @@ public partial class MainWindow
         if (dir is null) { _vm.StatusText = Loc.T("main.files.unsupported_project_location"); return; }
         if (!await ConfirmLeaveChangesAsync(Loc.T("main.files.open_project"),
                 Loc.T("main.files.save_your_changes_before_opening"))) return;
-        OpenProject(dir);
+        await OpenProjectAsync(dir);
     }
 
     // Open another project from the browser, after the unsaved-changes prompt.
@@ -246,7 +250,7 @@ public partial class MainWindow
     {
         if (!await ConfirmLeaveChangesAsync(Loc.T("main.files.open_project"),
                 Loc.T("main.files.save_your_changes_before_opening"))) return;
-        OpenProject(dir);
+        await OpenProjectAsync(dir);
     }
 
     // Bumped on every load so a warp-cache build from a previous open bows out if the user
@@ -258,9 +262,10 @@ public partial class MainWindow
     private bool _panLawLegacy;
 
     /// <summary>Loads a .nota bundle and applies it to the engine (menu + browser). M7-4b.</summary>
-    private bool OpenProject(string dir)
+    private async Task<bool> OpenProjectAsync(string dir)
     {
         if (_vm is null) return false;
+        await StopAssistantEditsAsync();
         _warpBuildGen++;
         Engine.StopPreview();
         try
@@ -289,12 +294,14 @@ public partial class MainWindow
             _controllers?.Overrides?.LoadProject(dir, _controllers.TrackIdAt);   // its controller rebinds (Story 7)
             _modular?.LoadLayout(dir);   // modular-editor node/island positions (sidecar)
             Timeline.LoadTrackView(dir); // track heights + track-list width (sidecar)
+            _patternRows.Load(dir, TrackIdAt);   // Pattern rows, names and resolutions (sidecar, specs/123)
             LoadFreezeLinks(dir);        // live-freeze links (v1.1) — re-sleep linked sources
             RecordRecentProject(dir);    // surface it on the welcome screen next launch
             RefreshAfterLoad();
             UpdateWindowTitle();
             MarkProjectClean();
             HistoryChanged?.Invoke();    // the History tab shows this project's versions
+            AssistantProjectChanged();   // the project's chats (specs/124)
             var warnings = result.Warnings;
             App.Services.GetRequiredService<ILogSink>()
                 .Info($"Opened project '{System.IO.Path.GetFileName(dir)}' · {warnings.Count} warning(s)");
@@ -362,11 +369,13 @@ public partial class MainWindow
             _controllers?.Overrides?.SaveProject(dir, _controllers.TrackIndexOf);   // FR-034
             _modular?.SaveLayout(dir);   // modular-editor node/island positions (sidecar)
             Timeline.SaveTrackView(dir); // track heights + track-list width (sidecar)
+            _patternRows.Save(dir, TrackIndexOf);   // Pattern rows, names and resolutions (sidecar, specs/123)
             SaveFreezeLinks(dir);        // live-freeze links (v1.1) ride in the bundle sidecar
             _analysis.AdoptInto(dir);    // analysis cached while unsaved moves into the bundle
             // The bundle is written, so it's the open project now: set the path before the
             // version is recorded, since the History tab refreshes against it (#317).
             _projectPath = dir;
+            AssistantProjectSaved();     // chats of a never-saved project move to its new uid
             string? historyNote = RecordVersion(dir, previousPath, note);   // after every sidecar is written
             RecordRecentProject(dir);    // surface it on the welcome screen next launch
             UpdateWindowTitle();
@@ -420,7 +429,8 @@ public partial class MainWindow
     private string? CurrentFingerprint()
     {
         if (_vm is null) return null;
-        try { return _projects.Fingerprint(Engine, TransportSnapshot()); }
+        // The Pattern rows live in a sidecar, outside the engine: fold them in (specs/123).
+        try { return _projects.Fingerprint(Engine, TransportSnapshot()) + "|pattern:" + _patternRows.Fingerprint(); }
         catch { return null; }
     }
 

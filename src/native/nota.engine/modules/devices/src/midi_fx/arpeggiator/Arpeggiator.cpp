@@ -115,7 +115,7 @@ void Arpeggiator::reset() {
     held_ = 0;
     physDown_ = 0;
     nOffs_ = 0;
-    nOns_ = 0;
+    clearOns();
     arpBeat_ = 0.0;
     phaseRef_ = 0.0;
     curLp_.store(-1, std::memory_order_relaxed);
@@ -126,7 +126,7 @@ void Arpeggiator::reset() {
 void Arpeggiator::timeJump(double d) {
     arpBeat_ += d;
     phaseRef_ += d;
-    for (int i = 0; i < nOns_; ++i) {
+    for (int i = onHead_; i < nOns_; ++i) {
         onBuf_[i].onBeat += d;
         onBuf_[i].offBeat += d;
     }
@@ -158,13 +158,21 @@ void Arpeggiator::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int
     const bool hold = p_[GHold].load(std::memory_order_relaxed) > 0.5f;
     if (restartReq_.exchange(false, std::memory_order_relaxed)) {
         phaseRef_ = b0;
-        nOns_ = 0;
+        clearOns();
     }
 
-    // 1) Fold input into the held set (input notes are consumed by the arp).
+    int cursor = 0;
+    auto renderUntil = [&](int end) {
+        if (end <= cursor) return;
+        const int first = nOut;
+        renderSteps(out, nOut, maxOut, end - cursor, b0 + cursor / spb, b0 + end / spb, spb, retrig);
+        for (int j = first; j < nOut; ++j) out[j].off += cursor;
+        cursor = end;
+    };
     for (int i = 0; i < nIn; ++i) {
         const MidiEv& e = in[i];
         if (e.pitch < 0 || e.pitch > 127) continue;
+        renderUntil(std::clamp(e.off, 0, frames));
         if (e.on) {
             const bool fresh = physDown_ == 0;
             if (fresh) held_ = 0;
@@ -178,11 +186,14 @@ void Arpeggiator::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int
     }
 
     publishChord();
+    renderUntil(frames);
+    arpBeat_ = b1;
+}
 
-    // 2) Fire due pending note-ons (ratchet tails) and note-offs from earlier blocks.
-    firePendingOns(out, nOut, maxOut, b0, b1, spb, frames);
-    firePendingOffs(out, nOut, maxOut, b0, b1, spb, frames);
-
+void Arpeggiator::renderSteps(
+    MidiEv* out, int& nOut, int maxOut, int frames, double b0, double b1, double spb, int retrig) {
+    // Pending note-ons (ratchet tails) and note-offs fire in time order between the steps, so a
+    // later step can still cancel a release that has not sounded yet whatever the call size.
     // 3) Walk step boundaries in [b0, b1).
     const double stepBeats = currentStepBeats(spb);
     if (stepBeats > 1e-6 && held_ > 0) {
@@ -194,7 +205,8 @@ void Arpeggiator::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int
             if (k < 0) continue;
             double stepBeat = ref + static_cast<double>(k) * stepBeats;
             if (k % 2 == 1) stepBeat += swing * stepBeats * 0.5;
-            if (stepBeat < b0 || stepBeat >= b1) continue;
+            const int64_t stepAt = sampleAt(stepBeat, spb);
+            if (stepAt < sampleAt(b0, spb) || stepAt >= sampleAt(b1, spb)) continue;
             // Beat retrigger: the pattern starts over on every bar (4 beats).
             long kp = k;
             if (retrig == RetrigBeat) {
@@ -209,12 +221,14 @@ void Arpeggiator::process(const MidiEv* in, int nIn, MidiEv* out, int& nOut, int
             curK_.store(static_cast<int32_t>(std::min<long>(kp, 1 << 30)), std::memory_order_relaxed);
             // Publish the step's CC-lane value (independent of note gating) for Map routing.
             ccOut_.store(lane(LCC, lp).load(std::memory_order_relaxed) / 127.0f, std::memory_order_relaxed);
+            firePendingUntil(out, nOut, maxOut, b0, stepBeat, true, spb, frames);
+            stepNow_ = stepBeat;
             emitStep(k, kp, lp, stepBeat, stepBeats, b0, b1, spb, frames, out, nOut, maxOut);
         }
     } else if (held_ == 0 && nOns_ == 0 && nOffs_ == 0) {
         curLp_.store(-1, std::memory_order_relaxed);
     }
-    arpBeat_ = b1;
+    firePendingUntil(out, nOut, maxOut, b0, b1, false, spb, frames);
 }
 
 void Arpeggiator::addHeld(int32_t pitch, float vel) {
@@ -242,6 +256,23 @@ void Arpeggiator::pushOff(int32_t pitch, double beat, MidiEv* out, int& nOut, in
         out[nOut++] = {0, false, pitch, 0.0f, 0.0f}; // table full: off now
 }
 
+void Arpeggiator::pushOn(int32_t pitch, float vel, double onBeat, double offBeat) {
+    if (nOns_ == kMaxPendingOns && onHead_ > 0) { // reclaim the drained front
+        std::copy(onBuf_ + onHead_, onBuf_ + nOns_, onBuf_);
+        nOns_ -= onHead_;
+        onHead_ = 0;
+    }
+    if (nOns_ == kMaxPendingOns) return;
+    // Insert after every repeat due no later, so equal times keep their order.
+    int i = nOns_;
+    while (i > onHead_ && onBuf_[i - 1].onBeat > onBeat) {
+        onBuf_[i] = onBuf_[i - 1];
+        --i;
+    }
+    onBuf_[i] = {pitch, vel, onBeat, offBeat};
+    ++nOns_;
+}
+
 void Arpeggiator::cancelOff(int32_t pitch) {
     for (int i = 0; i < nOffs_; ++i)
         if (offBuf_[i].pitch == pitch) {
@@ -251,30 +282,42 @@ void Arpeggiator::cancelOff(int32_t pitch) {
         }
 }
 
-void Arpeggiator::firePendingOns(MidiEv* out, int& nOut, int maxOut, double b0, double b1, double spb, int32_t frames) {
-    for (int i = 0; i < nOns_;) {
-        if (onBuf_[i].onBeat < b1) {
-            if (onBuf_[i].onBeat >= b0 && nOut < maxOut) {
-                out[nOut++] = {off(onBuf_[i].onBeat - b0, spb, frames), true, onBuf_[i].pitch, onBuf_[i].vel, 0.0f};
-                pushOff(onBuf_[i].pitch, onBuf_[i].offBeat, out, nOut, maxOut);
+void Arpeggiator::firePendingUntil(
+    MidiEv* out, int& nOut, int maxOut, double b0, double until, bool offsAtUntil, double spb, int32_t frames) {
+    // Earliest sample first; on the same sample a release goes before a note-on, so a gate
+    // that ends where the next note starts retriggers it. Events before b0 (a seek) are dropped.
+    // Times compare as whole samples, the same rounding the output offsets use, so an event
+    // belongs to one call whatever the partition.
+    const int64_t start = sampleAt(b0, spb), end = sampleAt(until, spb);
+    for (;;) {
+        // The repeats are kept in time order, so the earliest is at the head.
+        const bool onDue = onHead_ < nOns_ && sampleAt(onBuf_[onHead_].onBeat, spb) < end;
+        const int64_t onAt = onDue ? sampleAt(onBuf_[onHead_].onBeat, spb) : 0;
+        int offIdx = -1;
+        int64_t offAt = 0;
+        for (int i = 0; i < nOffs_; ++i) {
+            const int64_t at = sampleAt(offBuf_[i].beat, spb);
+            if ((at < end || (offsAtUntil && at == end)) && (offIdx < 0 || at < offAt)) {
+                offIdx = i;
+                offAt = at;
             }
-            for (int j = i; j < nOns_ - 1; ++j) onBuf_[j] = onBuf_[j + 1];
-            nOns_--;
-        } else
-            ++i;
-    }
-}
-
-void Arpeggiator::firePendingOffs(
-    MidiEv* out, int& nOut, int maxOut, double b0, double b1, double spb, int32_t frames) {
-    for (int i = 0; i < nOffs_;) {
-        if (offBuf_[i].beat < b1) {
-            if (offBuf_[i].beat >= b0 && nOut < maxOut)
-                out[nOut++] = {off(offBuf_[i].beat - b0, spb, frames), false, offBuf_[i].pitch, 0.0f, 0.0f};
-            for (int j = i; j < nOffs_ - 1; ++j) offBuf_[j] = offBuf_[j + 1];
+        }
+        if (offIdx >= 0 && (!onDue || offAt <= onAt)) {
+            const POff e = offBuf_[offIdx];
+            for (int j = offIdx; j < nOffs_ - 1; ++j) offBuf_[j] = offBuf_[j + 1];
             nOffs_--;
-        } else
-            ++i;
+            if (offAt >= start && nOut < maxOut)
+                out[nOut++] = {offsetOf(offAt, start, frames), false, e.pitch, 0.0f, 0.0f};
+        } else if (onDue) {
+            const POn e = onBuf_[onHead_++];
+            if (onHead_ == nOns_) clearOns();
+            if (onAt >= start && nOut < maxOut) {
+                out[nOut++] = {offsetOf(onAt, start, frames), true, e.pitch, e.vel, 0.0f};
+                pushOff(e.pitch, e.offBeat, out, nOut, maxOut);
+            }
+        } else {
+            return;
+        }
     }
 }
 
@@ -320,10 +363,13 @@ void Arpeggiator::place(int pitch, float vel, double onBeat, double offBeat, dou
     int32_t frames, MidiEv* out, int& nOut, int maxOut) {
     if (pitch < 0 || pitch > 127) return;
     vel = std::clamp(vel, 0.0f, 1.0f);
-    if (onBeat >= b0 && onBeat < b1) {
-        if (nOut < maxOut) out[nOut++] = {off(onBeat - b0, spb, frames), true, pitch, vel, 0.0f};
+    // The step's own note sounds now; ratchet repeats wait in time order with the releases,
+    // and every release stays pending so a later note on the same pitch can still cancel it.
+    const int64_t at = sampleAt(onBeat, spb), start = sampleAt(b0, spb);
+    if (onBeat == stepNow_ && at >= start && at < sampleAt(b1, spb)) {
+        if (nOut < maxOut) out[nOut++] = {offsetOf(at, start, frames), true, pitch, vel, 0.0f};
         pushOff(pitch, offBeat, out, nOut, maxOut);
-    } else if (onBeat >= b1) {
+    } else if (onBeat > stepNow_) {
         pushOn(pitch, vel, onBeat, offBeat);
     }
 }

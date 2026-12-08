@@ -233,11 +233,8 @@ the user asks for a new look; then it changes for every release after.
      first one picked (tinted).
    - `hero`: the feature to show as a device card or a window, with a real screenshot
      (`image`, a file in the src folder).
-   - `leds` (optional): Nota Remote LED panels, each a built-in device page
-     (`device` = the kind key, e.g. `builtin:fx:reverb`, `page` = 1-based). They are the
-     real frames Nota draws: the script dumps every page with the smoke test's `--displays`
-     (`NOTA_DISPLAY_DUMP`). Pick pages whose picture reads well with no audio (Reverb,
-     Volt Filter, Compressor, Chord, EQ-8 Bands…); see the `.txt` dumps in `led/`.
+   - No `leds`: the poster carries no Nota Remote LED panels, even though the script still
+     accepts them. Add them only when the user asks for them.
 2. Shoot the hero with nota-docs' headless harness (the real app, Studio Dark): a job file
    with `{"out": "<dir>", "theme": "dark", "shots": [{"id": "hero", "scene": "device",
    "args": {"effect": <kind number>, "clip": "chords", "blocks": 120, "live": 40}}]}`
@@ -245,8 +242,7 @@ the user asks for a new look; then it changes for every release after.
    `dotnet build ../nota-docs/shots/app/NotaDocsShots.csproj -p:NotaRepo=$PWD` and
    `NOTA_DATA_DIR=<tmp> dotnet run --no-build --project ../nota-docs/shots/app/NotaDocsShots.csproj -- <job.json>`.
    Copy the PNG into the src folder under the name the config gives.
-3. `node scripts/release-poster.mjs X.Y.Z` (`--fresh-leds` re-dumps the frames,
-   `--browser <path>` if it finds no Chrome / Chromium / Edge).
+3. `node scripts/release-poster.mjs X.Y.Z` (`--browser <path>` if it finds no Chrome / Chromium / Edge).
 4. Look at the PNG (Read it) and check for overlaps, clipped text or empty space before
    showing it to the user. Also save the rendered posts next to it as
    `../media/news/X.Y.Z.en.md` and `X.Y.Z.ru.md` (the output of `post-en` / `post-ru`).

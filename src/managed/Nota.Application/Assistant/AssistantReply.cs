@@ -135,8 +135,15 @@ public sealed class ManualResponder : IAssistantResponder
 
     public async Task<ChatMessage> ReplyAsync(string question, CancellationToken ct = default)
     {
+        var result = await SearchAsync(question, ct).ConfigureAwait(false);
+        return result is null ? AssistantReply.Unavailable() : AssistantReply.From(result);
+    }
+
+    /// <summary>The manual's best sections for a question, or null when the manual isn't installed.</summary>
+    public async Task<SearchResult?> SearchAsync(string question, CancellationToken ct = default)
+    {
         var search = await _search().ConfigureAwait(false);
-        if (search is null || !search.Index.IsAvailable) return AssistantReply.Unavailable();
+        if (search is null || !search.Index.IsAvailable) return null;
         float[]? q = null;
         SectionVectorSet? vectors = null;
         if (_meaning is not null)
@@ -144,7 +151,6 @@ public sealed class ManualResponder : IAssistantResponder
             try { (q, vectors) = await _meaning.ForQuestionAsync(question, search.Index, ct).ConfigureAwait(false); }
             catch (Exception e) when (e is not OperationCanceledException) { q = null; vectors = null; }
         }
-        var result = search.Search(question, _uiLanguage(), queryVector: q, vectors: vectors);
-        return AssistantReply.From(result);
+        return search.Search(question, _uiLanguage(), queryVector: q, vectors: vectors);
     }
 }

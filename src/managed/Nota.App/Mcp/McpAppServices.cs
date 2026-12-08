@@ -100,6 +100,25 @@ public sealed class McpService(
     public bool Running => _server.Running;
     public string? Url => _server.Url;
 
+    /// <summary>Everything the tool classes are built from: the engine, its UI-thread dispatch,
+    /// the refresh hook and the app singletons. The MCP server and the Assistant's in-process
+    /// catalog get the same registrations (specs/124 R3).</summary>
+    public void RegisterToolServices(IServiceCollection s)
+    {
+        s.AddSingleton(engine);
+        s.AddSingleton(dispatch);
+        s.AddSingleton(refresh);
+        ShareServices(s);
+    }
+
+    /// <summary>A service provider over <see cref="RegisterToolServices"/>, for the Assistant.</summary>
+    public IServiceProvider BuildToolServices()
+    {
+        var s = new ServiceCollection();
+        RegisterToolServices(s);
+        return s.BuildServiceProvider();
+    }
+
     // Extra app singletons the Phase 2/3 tool classes need by constructor injection.
     private void ShareServices(IServiceCollection s)
     {

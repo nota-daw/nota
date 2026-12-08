@@ -29,10 +29,10 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
     public sealed record InstrumentKind(int Kind, string Name);
     public sealed record Param(int Index, string Id, string Name, float Value);
 
-    [McpServerTool(Name = "list_instrument_kinds"), Description("List the built-in instrument kinds (kind id + name) you can add.")]
+    [McpServerTool(Name = "list_instrument_kinds"), ToolSafety(Safety.Read), Description("List the built-in instrument kinds (kind id + name) you can add.")]
     public InstrumentKind[] ListInstrumentKinds() => Array.ConvertAll(Kinds, k => new InstrumentKind(k.Kind, k.Name));
 
-    [McpServerTool(Name = "set_track_instrument"), Description("Replace an instrument track's instrument with a fresh built-in kind (see list_instrument_kinds; 3 = an empty Instrument Rack, 4 = an empty Drum Rack). Clips, MIDI effects, audio effects and the mixer stay; one undo step. Plug-ins use set_track_instrument_plugin. An instrument track always has an instrument: to delete it, remove_track.")]
+    [McpServerTool(Name = "set_track_instrument"), ToolSafety(Safety.Change), Description("Replace an instrument track's instrument with a fresh built-in kind (see list_instrument_kinds; 3 = an empty Instrument Rack, 4 = an empty Drum Rack). Clips, MIDI effects, audio effects and the mixer stay; one undo step. Plug-ins use set_track_instrument_plugin. An instrument track always has an instrument: to delete it, remove_track.")]
     public Task<bool> SetTrackInstrument([Description("Instrument track id")] int trackId, [Description("Instrument kind id from list_instrument_kinds")] int kind) => Mutate(() =>
     {
         if (!E.SetTrackBuiltinInstrument(trackId, kind))
@@ -40,7 +40,7 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         return true;
     });
 
-    [McpServerTool(Name = "add_instrument_track"), Description("Add an instrument track with the given built-in kind (see list_instrument_kinds). Returns the track id.")]
+    [McpServerTool(Name = "add_instrument_track"), ToolSafety(Safety.Change), Description("Add an instrument track with the given built-in kind (see list_instrument_kinds). Returns the track id.")]
     public Task<int> AddInstrumentTrack([Description("Instrument kind id from list_instrument_kinds")] int kind) => Mutate(() =>
     {
         int t = kind switch
@@ -74,7 +74,7 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         return t;
     });
 
-    [McpServerTool(Name = "get_instrument_params"), Description("List the track instrument's parameters (index, stable id, name, normalized value 0..1).")]
+    [McpServerTool(Name = "get_instrument_params"), ToolSafety(Safety.Read), Description("List the track instrument's parameters (index, stable id, name, normalized value 0..1).")]
     public Task<Param[]> GetInstrumentParams(int trackId) => Read(() =>
     {
         int pc = E.PluginParamCount(trackId, -1);
@@ -83,7 +83,7 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         return ps;
     });
 
-    [McpServerTool(Name = "set_instrument_param"), Description("Set a track instrument parameter by index to a normalized value (0..1). Use get_instrument_params for indices.")]
+    [McpServerTool(Name = "set_instrument_param"), ToolSafety(Safety.Change), Description("Set a track instrument parameter by index to a normalized value (0..1). Use get_instrument_params for indices.")]
     public async Task SetInstrumentParam(int trackId, int paramIndex, [Description("Normalized 0..1")] float value)
     {
         await SettlePluginLoadsAsync();   // a hosted instrument just inserted may still be loading (specs/113)
@@ -95,7 +95,7 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         double LastNoteHz, double OutputPeakDb, string Res1Type, string Res2Type, bool Res2On, string Structure,
         int Res1Audible, int Res2Audible, PhysicalPartial[] Res1, PhysicalPartial[] Res2);
 
-    [McpServerTool(Name = "read_physical"), Description(
+    [McpServerTool(Name = "read_physical"), ToolSafety(Safety.Read), Description(
         "Read a Nota Physical track (built-in instrument kind 2 — modal percussion: a mallet and/or filtered noise burst "
         + "strikes one or two tuned resonator banks). Returns a one-line summary of the patch, a guide to what each 0..1 "
         + "parameter value means (ids for set_instrument_param_by_id), the sounding voices (8 in Poly, 1 in Mono), the last "
@@ -148,7 +148,7 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         string LastNote, double BarPosition, int StepsPerBar, double SwingSeconds, bool TransportRolling, bool Live,
         PendulumBall[] Balls, PendulumStep[] BarNotes);
 
-    [McpServerTool(Name = "read_pendulum"), Description(
+    [McpServerTool(Name = "read_pendulum"), ToolSafety(Safety.Read), Description(
         "Read a Nota Pendulum track (built-in instrument kind 8 — generative keys: hold a chord and 2-6 balls swing across it; "
         + "x = pitch, so each chord degree a ball crosses plays that note, weaving an arpeggio). Returns a one-line summary of the "
         + "patch, a guide to what each 0..1 parameter value means (ids for set_instrument_param_by_id, or use set_pendulum), the "
@@ -184,7 +184,7 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
             balls, steps.ToArray());
     });
 
-    [McpServerTool(Name = "set_pendulum"), Description(
+    [McpServerTool(Name = "set_pendulum"), ToolSafety(Safety.Change), Description(
         "Shape a Nota Pendulum track (kind 8) in musical terms; every argument is optional and only the given ones change. "
         + "balls 2..6; ratePercent -100..100 (0 stops, negative reverses); sync true = a swing takes a note division (division "
         + "\"1/1\", \"1/2\", \"1/4\", \"1/8\", \"1/16\"), false = freeSeconds 0.1..4 per swing; motion Linear | Pendulum | Ease | Bounce; "
@@ -250,7 +250,7 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
     public sealed record KeysReading(string Summary, string Guide, string Model, int ActiveVoices, int VoiceLimit,
         int HeldNotes, int PedalHeld, bool PedalDown, string LastNote, double OutputPeakDb, double BarkDb, double[] HarmonicsDb);
 
-    [McpServerTool(Name = "read_keys"), Description(
+    [McpServerTool(Name = "read_keys"), ToolSafety(Safety.Read), Description(
         "Read a Nota Keys track (built-in instrument kind 16 — a modelled electric piano: Tine, Suitcase, Reed or Clav; a hammer "
         + "strikes a tine / reed / string whose motion passes a PICKUP transfer curve, then preamp → tremolo → phaser → chorus → "
         + "cabinet). Returns a one-line summary, a guide to every 0..1 parameter (ids for set_instrument_param_by_id, or use "
@@ -279,7 +279,7 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
             Math.Round(KeysModel.BarkDb(sym, dist, model), 1), hdb);
     });
 
-    [McpServerTool(Name = "set_keys"), Description(
+    [McpServerTool(Name = "set_keys"), ToolSafety(Safety.Change), Description(
         "Shape a Nota Keys track (kind 16) in musical terms; every argument is optional and only the given ones change. "
         + "model Tine | Suitcase | Reed | Clav (also resets the pickup and cabinet that model is voiced with unless you pass them); "
         + "hardnessPercent / velocityHardnessPercent 0..100; decayPercent 25..400 (100 = the model's natural ring); "
@@ -363,7 +363,7 @@ public sealed class InstrumentTools(IAudioEngine engine, IEngineDispatch dispatc
         return errors.Count == 0 ? summary : $"error: could not use {string.Join(", ", errors)} · {summary}";
     });
 
-    [McpServerTool(Name = "set_instrument_param_by_id"), Description(
+    [McpServerTool(Name = "set_instrument_param_by_id"), ToolSafety(Safety.Change), Description(
         "Set a track instrument parameter by its stable id (e.g. \"cutoff\", \"pmoscb\") to a normalized value (0..1). "
         + "Ids never change between versions, unlike indices. Returns false if the instrument has no such parameter.")]
     public async Task<bool> SetInstrumentParamById(int trackId, string paramId, [Description("Normalized 0..1")] float value)

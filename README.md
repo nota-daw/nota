@@ -15,6 +15,8 @@
   <a href="https://nota-daw.github.io/nota-site/"><img src="https://img.shields.io/badge/Website-2B2D31?style=for-the-badge" alt="Website"></a>
   &nbsp;
   <a href="https://discord.gg/apf4Q2JKWk"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join our Discord"></a>
+  &nbsp;
+  <a href="https://boosty.to/notadaw/donate"><img src="https://img.shields.io/badge/Donate-FF9F1C?style=for-the-badge&logo=boosty&logoColor=white" alt="Donate to Nota on Boosty"></a>
 </p>
 
 <p align="center">
@@ -186,6 +188,18 @@ Development here is spec-driven: non-trivial changes start as a written spec in
 [Spec Kit](https://github.com/github/spec-kit)
 [workflow](CONTRIBUTING.md#spec-driven-workflow) in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 Questions, ideas or music to share? Join the [Discord server](https://discord.gg/apf4Q2JKWk).
+
+## Support Nota
+
+Donations help fund development and release testing for macOS, Windows, and Linux.
+You can [make a one-time donation](https://boosty.to/notadaw/donate) or
+[support Nota monthly on Boosty](https://boosty.to/notadaw).
+
+| Network | Wallet address |
+| --- | --- |
+| Monero (XMR) | `43tvUavQ1tzBG7CMwZ1mB3jgKGPoMW64JatuMZNwC6tDKg61Hz317n7RuYNSqqgmf6cvqYKZdnPtQVwk5V5kqmVMNf1kH8n` |
+| Bitcoin (BTC) | `bc1qk4ypaq4sxvpzx2ny7pk8ck7z2u7kgk983gw4ee` |
+| Ethereum (ETH) | `0x8be2EeB07045F73f8f95730e8a74Fb0210887768` |
 
 ## For plugin developers
 

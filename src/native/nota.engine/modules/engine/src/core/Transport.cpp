@@ -54,10 +54,13 @@ Transport::ClickPosition Transport::mappedClickPosition(double beat) const {
 
 TransportInfo Transport::transportInfo(double blockStartSamples) const {
     TransportInfo ti;
-    ti.bpm = bpm();
     ti.tsNum = tsNum_;
     ti.tsDenom = tsDenom_;
     ti.ppqPosition = beatAtSamples(blockStartSamples);
+    // Compute tempo at blockStartSamples rather than playheadSamples_ so automation
+    // pieces inside a callback and Master pieces rendered after advanceBy receive the
+    // tempo at that piece's start position.
+    ti.bpm = map_ ? map_->clockBpm(ti.ppqPosition) : bpm();
     if (meterMap_) {
         const auto& meter = meterMap_->atBeat(ti.ppqPosition + 1e-10).marker;
         ti.tsNum = meter.numerator;

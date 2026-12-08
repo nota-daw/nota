@@ -358,7 +358,7 @@ class EngineRuntime {
     void renderSessionSlotRaw(
         Track& t, float* dst, int32_t frames, double spb, Graph* g = nullptr, double blockStart = 0);
     int applyMidiEffects(Track& t, MidiEv* evs, int n, MidiEv* scratch, int32_t frames, double beatStart, double spb,
-        bool playing, bool trackOutputOwnership = true);
+        bool playing, bool trackOutputOwnership = true, const dsp::AutomationRenderContext* automation = nullptr);
     void applyMidiCcRouting(Track& t, const Graph* g = nullptr, size_t trackIdx = SIZE_MAX);
     void renderSessionAudioSlotRaw(Track& t, float* dst, int32_t frames, double spb);
     void renderAudioClipsRaw(
@@ -598,6 +598,10 @@ class EngineRuntime {
     bool chaseNotes_ = false;
     double articulationChaseStart_ = -1.0;
     bool seamOffs_ = false; // loop-wrap note release (#29)
+    static constexpr int32_t kCvControlFrames = 64;
+    int32_t cvFramesRemaining_ = 0;
+    double cvControlSample_ = 0;
+    int32_t loopFadeInRemaining_ = 0;
     double seamEndSamples_ = 0.0;
     void onLoopWrap(Graph* g, double loopStartBeat, double loopEndBeat);
     int32_t releaseTrack_[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}; // specs/086

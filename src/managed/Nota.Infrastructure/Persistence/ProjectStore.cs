@@ -11,11 +11,23 @@ namespace Nota.Infrastructure;
 /// capture/apply mechanics behind the use-case surface.</summary>
 public sealed class ProjectStore : IProjectStore
 {
+    private string? _uid;
+    private bool _fresh;   // a new project: saving it over a bundle doesn't take that bundle's uid
+
+    public string? ProjectUid => _uid;
+
+    public void ForgetProject() { _uid = null; _fresh = true; }
+
     public IReadOnlyList<string> Save(IAudioEngine engine, TransportState transport, string dir)
     {
         var warnings = new List<string>();
         var doc = ProjectService.Capture(engine, transport, warnings);
+        // The open project's uid; an opened one without it (an older file, a crash snapshot) takes
+        // the uid already in the bundle it is saved to, else a new one.
+        doc.Uid = _uid ?? (_fresh ? null : ExistingUid(dir)) ?? Guid.NewGuid().ToString("D");
         ProjectService.Save(doc, dir, engine);
+        _uid = doc.Uid;
+        _fresh = false;
         return warnings;
     }
 
@@ -23,6 +35,8 @@ public sealed class ProjectStore : IProjectStore
     {
         var doc = ProjectService.Load(dir);
         var warnings = ProjectService.Apply(doc, engine, dir);
+        _uid = string.IsNullOrWhiteSpace(doc.Uid) ? null : doc.Uid;
+        _fresh = false;
         var transport = new TransportState(
             doc.Transport.Bpm, doc.Transport.MasterVolume,
             doc.Transport.MetronomeOn, doc.Transport.LoopOn,
@@ -57,6 +71,21 @@ public sealed class ProjectStore : IProjectStore
         }
         Walk(JsonNode.Parse(ProjectService.SerializeManifest(doc)));
         return missing;
+    }
+
+    // The uid in a bundle's manifest, or null (no bundle, an older file, unreadable).
+    private static string? ExistingUid(string dir)
+    {
+        try
+        {
+            string manifest = Path.Combine(dir, ProjectService.ManifestName);
+            if (!File.Exists(manifest)) return null;
+            return JsonNode.Parse(File.ReadAllText(manifest))?["uid"]?.GetValue<string>() is { Length: > 0 } u ? u : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     public string Fingerprint(IAudioEngine engine, TransportState transport)

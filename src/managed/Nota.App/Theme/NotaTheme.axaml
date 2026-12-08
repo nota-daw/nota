@@ -581,6 +581,13 @@
   <Style Selector="ToggleButton:checked">
     <Setter Property="Foreground" Value="{DynamicResource Brush.AccentBright}"/>
   </Style>
+  <Style Selector="ToggleButton.ghost-eye:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.TextSecondary}"/>
+  </Style>
+  <Style Selector="ToggleButton.ghost-eye:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.WellTrack}"/>
+  </Style>
   <!-- Record: danger tint when engaged -->
   <Style Selector="ToggleButton.danger:checked /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Brush.Danger}"/>

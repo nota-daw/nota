@@ -16,6 +16,7 @@ namespace nota {
 struct WavetableSynth::BatchWork {
     dsp::PolyVoiceScratchBank voiceScratch_{kModChunk};
     double lfo1[kModChunk] = {}, lfo2[kModChunk] = {};
+    double bendMul[kModChunk] = {};
     double f1[kModChunk] = {}, f2[kModChunk] = {}, r1[kModChunk] = {}, r2[kModChunk] = {};
     float mixL[kModChunk] = {}, mixR[kModChunk] = {};
 };

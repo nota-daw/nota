@@ -383,21 +383,41 @@ void VoltSynth::render(float* out, int32_t frames) {
     const double sliceBeat = samplesPerBeat_ > 0.0 ? beat_ + static_cast<double>(sinceBlock_) / samplesPerBeat_ : beat_;
     sinceBlock_ += frames;
     if (playing_ && samplesPerBeat_ > 0.0) {
-        auto lock = [&](double& ph, float& sh, double cycleBeats, double macro) {
+        auto lock = [&](double& ph, int64_t& cyc, float& sh, double cycleBeats, double macro, uint64_t salt) {
             if (cycleBeats <= 0.0 || macro != 0.0) return;
             const double c = sliceBeat / cycleBeats;
-            const double p = c - std::floor(c);
-            if (p + 0.5 < ph) sh = noise() * 2.0f - 1.0f; // crossed a cycle start: new S&H step
-            ph = p;
+            const double cf = std::floor(c);
+            if (static_cast<int64_t>(cf) != cyc) { // a new cycle: its S&H step (#1187)
+                cyc = static_cast<int64_t>(cf);
+                sh = SongLfoClock::shValue(cyc, salt);
+            }
+            ph = c - cf;
         };
-        lock(lfoPhase1_, lfoSh1_, syncBeats(Lfo1Sync), macroBlk[4]);
-        lock(lfoPhase2_, lfoSh2_, syncBeats(Lfo2Sync), macroBlk[5]);
+        lock(lfoPhase1_, lfoCyc1_, lfoSh1_, syncBeats(Lfo1Sync), macroBlk[4], 1);
+        lock(lfoPhase2_, lfoCyc2_, lfoSh2_, syncBeats(Lfo2Sync), macroBlk[5], 2);
     }
     const float lfo1Depth = get(Lfo1Depth), lfo2Depth = get(Lfo2Depth);
     const float fade1Inc = fadeInc(Lfo1Fade), fade2Inc = fadeInc(Lfo2Fade);
 
     const float modWheel = get(ModWheel);
     const double vibInc = expMap(get(VibRate), 0.1, 12.0) / sampleRate_;
+    // The transport started or jumped (a seek, a loop wrap, a stretch the engine let this synth
+    // sleep through): a free-rate LFO and the vibrato take the phase they would have here had they
+    // run from the song start, so playback from here and an export from here move alike (#1187).
+    // They used to carry on from earlier plays, while an export began wherever the last run left.
+    if (clock_.restart()) {
+        auto anchor = [&](double& ph, int64_t& cyc, float& sh, double inc, double cycleBeats, double macro,
+                          uint64_t salt) {
+            if (playing_ && samplesPerBeat_ > 0.0 && cycleBeats > 0.0 && macro == 0.0) return; // locked above
+            SongLfoClock::anchor(clock_.cyclesAt(inc), cyc, ph);
+            sh = SongLfoClock::shValue(cyc, salt);
+        };
+        anchor(lfoPhase1_, lfoCyc1_, lfoSh1_, lfo1Inc, syncBeats(Lfo1Sync), macroBlk[4], 1);
+        anchor(lfoPhase2_, lfoCyc2_, lfoSh2_, lfo2Inc, syncBeats(Lfo2Sync), macroBlk[5], 2);
+        int64_t vibCycle = 0;
+        SongLfoClock::anchor(clock_.cyclesAt(vibInc), vibCycle, vibPhase_);
+    }
+    clock_.advance(frames);
     // "By the wheel": the vibrato depth the patch dials becomes the wheel's ceiling.
     const double vibCents = get(VibAmt) * 50.0 * (get(VibWheel) > 0.5f ? static_cast<double>(modWheel) : 1.0);
     const double uni = get(Unison);
@@ -462,11 +482,11 @@ void VoltSynth::render(float* out, int32_t frames) {
     for (int32_t i = 0; i < frames; ++i) {
         if (lfoPhase1_ >= 1.0) {
             lfoPhase1_ -= 1.0;
-            lfoSh1_ = noise() * 2.0f - 1.0f;
+            lfoSh1_ = SongLfoClock::shValue(++lfoCyc1_, 1);
         }
         if (lfoPhase2_ >= 1.0) {
             lfoPhase2_ -= 1.0;
-            lfoSh2_ = noise() * 2.0f - 1.0f;
+            lfoSh2_ = SongLfoClock::shValue(++lfoCyc2_, 2);
         }
         const double lfo1 = lfoValue(lfo1shape, lfoPhase1_, lfoSh1_);
         const double lfo2 = lfoValue(lfo2shape, lfoPhase2_, lfoSh2_);

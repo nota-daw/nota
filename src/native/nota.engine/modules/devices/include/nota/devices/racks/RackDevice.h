@@ -15,6 +15,7 @@
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/dsp/rt/TransportInfo.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -46,6 +47,8 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
     void setTransport(double beatStart, double spb, bool playing) override { forwardTempo(beatStart, spb, playing); }
 
     void process(float* buf, int32_t frames) override;
+    void processWithAutomation(
+        float* buf, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) override;
 
     bool hasTail() const override { return chainsHaveTail(); }
     bool requiresActiveProcessing() const override {
@@ -53,9 +56,16 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
     }
     bool isIdle() const override {
         if (requiresActiveProcessing() || hasPendingRetire()) return false;
-        return chainsIdle(false) && (!hasChildren() || latencySamples() == 0);
+        // Asleep, the rack skips its compensation delays, so it sleeps only once they hold
+        // nothing but silence: its input has been quiet for longer than they are deep.
+        return chainsIdle(false) &&
+               (!hasChildren() || quietFrames_.load(std::memory_order_relaxed) >= latencySamples());
     }
     void wake() override { wakeChains(false); }
+    void clearSavedKeys() noexcept override {
+        dsp::Device::clearSavedKeys();
+        clearChildSavedKeys(false);
+    }
     void setSleepMode(dsp::PluginSleepMode mode) override {
         dsp::Device::setSleepMode(mode);
         wake();
@@ -80,10 +90,14 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
 
   private:
     void prepareRackState(RackState& state) override;
-    NOTA_NOINLINE void processActive(RackState& st, float* buf, int32_t frames);
+    void processBlock(float* buf, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset);
+    NOTA_NOINLINE void processActive(
+        RackState& st, float* buf, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset);
     NOTA_NOINLINE void processEmptySingleChain(RackState& st, float* buf, int32_t frames);
-    NOTA_NOINLINE void processChunk(RackState& st, float* buf, int32_t frames);
+    NOTA_NOINLINE void processChunk(
+        RackState& st, float* buf, int32_t frames, const dsp::AutomationRenderContext* automation, int32_t offset);
     dsp::StereoScratchArena<3> arena_;
+    std::atomic<int32_t> quietFrames_{0}; // consecutive silent input frames the rack processed
 };
 
 } // namespace nota::devices

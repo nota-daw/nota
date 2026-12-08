@@ -187,8 +187,9 @@ class AutomationOps {
 
     float masterPan() const;
     void applyAutomation(Graph* g, double beat, double beatEnd = -1.0);
-    void applyMasterLanes(Track& master, double beat);          // specs/099: the master's lanes, per master chunk
+    void applyMasterLanes(Graph& graph, double beat);
     static const TrackLane* masterPanLane(const Track& master); // the playing master Pan lane, or null
+    void renderModulation(Graph* g, double beat, double sample, int32_t frames, double rate);
     void applyModulation(Graph* g, double beat, double timeSec);
     void updateModulators(Graph* g, double beat, double timeSec, double dt); // advance stateful + Math
     void routeCvBaseEdit(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float value);

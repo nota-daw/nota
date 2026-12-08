@@ -467,7 +467,7 @@ void EngineRuntime::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32
     const int32_t src = key.source;
     d.setRenderedSidechain(src, key.gain, key.mix);
     const float* input = src >= 0 ? keyBuffer(src, key.part, key.pre != 0, ownTrackId) : nullptr;
-    d.setSidechain(input, frames);
+    d.feedSidechain(input, frames);
     if (measure && input && !d.wantsMidiKey()) observeAudioKey(d.keyActivity, input, frames);
     const int32_t slot = renderRouteSlotFor(src, key.part);
     d.setSidechainLate(
@@ -476,8 +476,11 @@ void EngineRuntime::feedDeviceKey(Graph* g, Device& d, int32_t ownTrackId, int32
     else if (d.wantsOwnMidiKey())
         feedMidiKey(g, d, ownTrackId, false);
     else if (d.wantsMidiKey())
-        d.setMidiKeyBlock({});
-    if (auto* r = d.asRack()) feedRackChildKeys(g, *r, ownTrackId, frames, measure);
+        d.feedMidiKeyBlock({});
+    if (auto* r = d.asRack(); r && r->hasSidechainChild()) {
+        d.markHasSavedKeys();
+        feedRackChildKeys(g, *r, ownTrackId, frames, measure);
+    }
 }
 
 // React (Nota Flux): hand a listening instrument its source track's post-fader signal (see
@@ -492,7 +495,7 @@ void EngineRuntime::feedInstrumentKeys(Graph* g, Track& t, int32_t frames) {
         t.instrument->setRenderedSidechain(key.source);
         if (key.source >= 0) { // without a key there is nothing to hand over (Flux drops its buffer after each block)
             const float* input = keyBuffer(key.source, key.part, false, t.id());
-            t.instrument->setSidechain(input, frames);
+            t.instrument->feedSidechain(input, frames);
             observeAudioKey(t.instrument->keyActivity, input, frames);
         }
     }
@@ -508,7 +511,7 @@ void EngineRuntime::feedRackChildKeys(Graph* g, const RackCore& r, int32_t ownTr
         const auto key = sidechainSettings(*g, i);
         i.setRenderedSidechain(key.source);
         const float* input = key.source >= 0 ? keyBuffer(key.source, key.part, false, ownTrackId) : nullptr;
-        i.setSidechain(input, frames);
+        i.feedSidechain(input, frames);
         if (measure && input) observeAudioKey(i.keyActivity, input, frames);
         if (auto* nested = i.asRack()) feedRackChildKeys(g, *nested, ownTrackId, frames, measure);
     });

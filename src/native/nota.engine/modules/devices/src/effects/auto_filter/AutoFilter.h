@@ -10,6 +10,7 @@
 #pragma once
 
 #include "common/DeviceMath.h"
+#include "common/SongLfoClock.h"
 #include "nota/dsp/primitives/SvfFilter.h"
 
 #include <atomic>
@@ -151,11 +152,8 @@ class AutoFilter : public Device {
 
     // LFO shape at a given phase; morph skews the waveform (pulse width / slope).
     double lfoValue(int wave, float morph, double ph) const;
-
-    float whiteNoise() {
-        rng_ = rng_ * 1664525u + 1013904223u;
-        return static_cast<float>(static_cast<int32_t>(rng_ >> 8) / 8388608.0 - 1.0);
-    }
+    // Moves the free LFO on by `cycles`; each cycle it starts takes its S&H value.
+    void advanceFree(double cycles);
 
     double sr_ = 44100.0;
     std::atomic<float> p_[kNumParams] = {};
@@ -165,15 +163,21 @@ class AutoFilter : public Device {
     int64_t holdLeft_ = 0; // samples of hold left at the current peak
     bool armed_ = true;    // onset detector armed
     double lfoPhase_ = 0.0;
+    int64_t lfoCycle_ = 0;                             // free LFO: the song cycle while playing (#1187), for S&H
     double anchorBeat_ = 0.0;                          // synced LFO restarts here after a retrig
     double smOct_ = 0.0, smOctR_ = 0.0, smRes_ = 0.0;  // smoothed modulation
     double glOct_ = 0.0, glRes_ = 0.0, glMorph_ = 0.0; // gliding knobs: log2 Hz, 0..1, 0..1
     bool primed_ = false;                              // the glides start at the set values
+    int32_t ctrlLeft_ = 0;
+    CtlOut lastCtl_{};
     float shHeld_ = 0.0f;
-    double shCycle_ = -1.0;              // last synced S&H cycle index
+    double shCycle_ = kNoCycle;          // last synced S&H cycle index
+    uint64_t shEpoch_ = 0;               // retrigs since the last play start / jump: S&H salt
     double beatStart_ = 0.0, spb_ = 0.0; // transport (for LFO sync)
-    bool playing_ = false, playStarted_ = false;
-    uint32_t rng_ = 0x1234567u;
+    bool playing_ = false;
+    // Starts and jumps of the transport: a free LFO re-anchors to the song, Retrig restarts (#1187).
+    SongLfoClock clock_;
+    static constexpr double kNoCycle = -1.0e300;
     std::atomic<bool> retrigReq_{false}, envResetReq_{false};
 
     // Auto-sleep hangover.

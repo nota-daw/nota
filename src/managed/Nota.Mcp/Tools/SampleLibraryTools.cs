@@ -35,7 +35,7 @@ public sealed class SampleLibraryTools(
         LibrarySample[] Samples,
         [property: Description("Files the background analysis is still working through (0 = the whole library is searchable)")] int StillAnalysing);
 
-    [McpServerTool(Name = "search_samples"), Description(
+    [McpServerTool(Name = "search_samples"), ToolSafety(Safety.Read), Description(
         "Search the user's sample library (Settings → Library → Samples folder, installed packs included) by kind, tempo range, "
         + "key and words in the path. A key also matches its relative (\"Am\" finds C major loops). Returns file paths for "
         + "add_audio_track / load_sampler_sample etc.")]
@@ -62,21 +62,21 @@ public sealed class SampleLibraryTools(
         return new SearchResult(hits.Select(Of).ToArray(), total - done);
     }
 
-    [McpServerTool(Name = "get_sample_info"), Description(
+    [McpServerTool(Name = "get_sample_info"), ToolSafety(Safety.Read), Description(
         "What Nota knows about an audio file: loop or one-shot, tempo, key, length. Analyses it now if the library index hasn't.")]
     public async Task<LibrarySample> GetSampleInfo(string path)
         => await Task.Run(() => index.GetOrAnalyze(path)) is { } s ? Of(s) : throw new ArgumentException($"Can't decode \"{path}\".");
 
-    [McpServerTool(Name = "find_similar_samples"), Description(
+    [McpServerTool(Name = "find_similar_samples"), ToolSafety(Safety.Read), Description(
         "Samples in the library that sound most like the given file (timbre: spectrum, brightness, noisiness, attack, length), "
         + "closest first. A loop is matched with loops, a hit with hits.")]
     public async Task<LibrarySample[]> FindSimilarSamples(string path, int count = 20)
         => (await Task.Run(() => index.Similar(path, Math.Clamp(count, 1, 200)))).Select(h => Of(h.Info)).ToArray();
 
-    [McpServerTool(Name = "get_project_key"), Description("The project key (\"Am\", \"Eb\"), or null when none is set.")]
+    [McpServerTool(Name = "get_project_key"), ToolSafety(Safety.Read), Description("The project key (\"Am\", \"Eb\"), or null when none is set.")]
     public Task<string?> GetProjectKey() => Read(() => MusicalKey.FromCode(projectKey.KeyCode)?.Short);
 
-    [McpServerTool(Name = "set_project_key"), Description(
+    [McpServerTool(Name = "set_project_key"), ToolSafety(Safety.Change), Description(
         "Set the project key (\"Am\", \"F# minor\", \"Eb\"), or clear it with an empty string. With the browser's "
         + "\"Transpose to project key\" option on, samples dropped on the arrangement are transposed to it.")]
     public Task<string?> SetProjectKey(string? key)

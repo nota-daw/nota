@@ -36,6 +36,9 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
 
     void process(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out, int& nOut, int maxOut, int32_t frames,
         double beatStart, double spb, bool playing) override;
+    void processWithAutomation(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out, int& nOut, int maxOut, int32_t frames,
+        double beatStart, double spb, bool playing, const dsp::AutomationRenderContext& automation,
+        int32_t offset) override;
     void reset() override;
     void timeJump(double deltaBeats) override;
     bool isIdle() const override;
@@ -89,6 +92,8 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
 
     bool isNeutralWrapper(const RackState& st) const;
     uint64_t structureOf(const RackState& st) const;
+    void processBlock(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out, int& nOut, int maxOut, int32_t frames,
+        double beatStart, double spb, bool playing, const dsp::AutomationRenderContext* automation, int32_t offset);
     void cutAll(const RackState& st, dsp::MidiEv* out, int& nOut, int maxOut);
     void emitMerged(const dsp::MidiEv& ev, dsp::MidiEv* out, int& nOut, int maxOut);
 

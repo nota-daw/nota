@@ -51,6 +51,11 @@ Twin::Twin() {
         fx_[p][FxDelay] = std::make_unique<Delay>();
         fx_[p][FxReverb] = std::make_unique<Reverb>();
         fx_[p][FxDelay]->setParam(Delay::LinkLR, 1.0f); // one time for both sides; Ping-pong spreads it
+        // Twin restarts its effects' LFOs on every silent start or jump (resetAll) and runs them in its
+        // control chunks, which don't line up with the song's blocks: they don't follow the song (#1187).
+        static_cast<Chorus*>(fx_[p][FxChorus].get())->followSong(false);
+        static_cast<Flanger*>(fx_[p][FxFlanger].get())->followSong(false);
+        static_cast<Phaser*>(fx_[p][FxPhaser].get())->followSong(false);
         for (auto& d : fx_[p]) d->setSampleRate(44100.0, twin::kCtl);
     }
     patAuth_ = std::make_shared<twin::PatternSet>();

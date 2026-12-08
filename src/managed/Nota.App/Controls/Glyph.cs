@@ -46,6 +46,9 @@ internal enum GlyphKind
     More,                          // the transport bar's overflow key: what the bar had no room for (#520)
     Assistant,                     // the Assistant panel's key: a speech bubble with a question mark (specs/098)
     MeterTrack,
+    Eye, EyeOff,
+    Spinner,                       // three quarters of a ring: something is running (turned while it runs)
+    Send,                          // an arrow up: send the message (the Assistant's input)
 }
 
 internal sealed class Glyph : Control
@@ -502,6 +505,10 @@ internal sealed class Glyph : Control
         [GlyphKind.Appearance] = ("M12 4 A8 8 0 1 0 12 20 ZM12 4 A8 8 0 0 1 12 20", null),
         // A keycap row on a keyboard (shortcuts).
         [GlyphKind.Shortcuts] = ("M3 7 H21 V17 H3 ZM7 11 H7.01 M11 11 H11.01 M15 11 H15.011 M8 14 H16", null),
+        // Three quarters of a ring, open at the top right (an Assistant tool call running).
+        [GlyphKind.Spinner] = ("M19.5 12 A7.5 7.5 0 1 1 12 4.5", null),
+        // An arrow pointing up (send a message).
+        [GlyphKind.Send] = ("M12 19 V5 M6 11 L12 5 L18 11", null),
         // A circular arrow (a new version: Settings → Updates).
         [GlyphKind.Update] = ("M19.5 12 A7.5 7.5 0 1 1 17.304 6.696 M17.4 2.4 V6.75 H13.05", null),
         // A controller with keys (MIDI devices).
@@ -558,6 +565,8 @@ internal sealed class Glyph : Control
         // A padlock, shut and open: a clip locked as reference in the multi-clip editor (specs/029).
         [GlyphKind.Lock] = ("M5 11 h14 v10 h-14 z M8 11 v-3 a4 4 0 0 1 8 0 v3", null),
         [GlyphKind.LockOpen] = ("M5 11 h14 v10 h-14 z M8 11 v-3 a4 4 0 0 1 7.8 -1.2", null),
+        [GlyphKind.Eye] = ("M2 12 Q7 5 12 5 Q17 5 22 12 Q17 19 12 19 Q7 19 2 12 Z M15 12 A3 3 0 1 1 9 12 A3 3 0 1 1 15 12", null),
+        [GlyphKind.EyeOff] = ("M4 4 L20 20 M9 6 Q16 3 22 12 Q20 15 18 16 M6 8 Q4 9 2 12 Q7 19 12 19 Q14 19 16 18", null),
         // Two arrows out to opposite corners (fill the window), and the same arrows turned in.
         [GlyphKind.Expand] = ("M14 4 H20 V10 M20 4 L14 10 M10 20 H4 V14 M4 20 L10 14", null),
         [GlyphKind.Shrink] = ("M20 4 L14 10 M14 5 V10 H19 M4 20 L10 14 M5 14 H10 V19", null),

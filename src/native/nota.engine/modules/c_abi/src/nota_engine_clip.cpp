@@ -158,6 +158,16 @@ NotaResult nota_clip_trim(
                : NOTA_ERR_INVALID_ARG;
 }
 
+NotaResult nota_clip_stretch_midi(
+    NotaEngine* e, int32_t track_id, int32_t clip_index, double new_start_beat, double new_length_beats) {
+    if (!e || clip_index < 0) return NOTA_ERR_INVALID_ARG;
+    return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id)
+                   .clip(clip_index)
+                   .stretchMidi(new_start_beat, new_length_beats)
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
+}
+
 NotaResult nota_clip_resize_audio(
     NotaEngine* e, int32_t track_id, int32_t clip_index, double new_start_beat, double new_length_beats) {
     if (!e) return NOTA_ERR_INVALID_ARG;

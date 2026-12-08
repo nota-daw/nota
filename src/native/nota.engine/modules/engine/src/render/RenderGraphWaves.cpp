@@ -5,6 +5,7 @@
 
 #include "render/RenderGraphExecutor.h"
 #include "render/RenderGraphContext.h"
+#include "render/RenderMixerAutomation.h"
 
 #include "model/Track.h"
 #include "model/EngineTypes.h"
@@ -47,8 +48,10 @@ void RenderGraphExecutor::writeLeafTaps(MixContext& ctx, size_t leafIndex, const
     float* route = w.route;
     if (!route || w.postTapMuted || w.cueOnly || w.postSilent) return;
     const render_detail::PanStage ps(w.pan, w.vol, eng.panLawTo_, eng.panLawFrom_, eng.panLawPos_, ctx.panLawStep);
-    if (!ps.cross) {
-        simd_audio::scaleStereo(eng.mixTmp_.data(), post, ps.to.ll, ps.to.rr, ctx.frames);
+    const bool automated = renderMixerAutomation(t, ctx.automationClock, post, eng.mixTmp_.data(), ctx.frames,
+        {w.vol, w.pan, eng.panLawTo_, eng.panLawFrom_, eng.panLawPos_, ctx.panLawStep});
+    if (automated || !ps.cross) {
+        if (!automated) simd_audio::scaleStereo(eng.mixTmp_.data(), post, ps.to.ll, ps.to.rr, ctx.frames);
         simd_audio::addStereoScaled(route, eng.mixTmp_.data(), 1.0f, 1.0f, ctx.frames);
     } else {
         for (int32_t i = 0; i < ctx.frames; ++i) {
@@ -350,8 +353,10 @@ void RenderGraphExecutor::reduceLeavesAndMeterInputs(MixContext& ctx, const int3
         float* dest = w.dest;
         float* route = w.tapsDone ? nullptr : w.route;
         BusAccumResult acc;
-        if (!ps.cross) {
-            simd_audio::scaleStereo(eng.mixTmp_.data(), post, ps.to.ll, ps.to.rr, ctx.frames);
+        const bool automated = renderMixerAutomation(t, ctx.automationClock, post, eng.mixTmp_.data(), ctx.frames,
+            {vol, pan, eng.panLawTo_, eng.panLawFrom_, eng.panLawPos_, ctx.panLawStep});
+        if (automated || !ps.cross) {
+            if (!automated) simd_audio::scaleStereo(eng.mixTmp_.data(), post, ps.to.ll, ps.to.rr, ctx.frames);
             const float* m = eng.mixTmp_.data();
             if (route && !w.postTapMuted) simd_audio::addStereoScaled(route, m, 1.0f, 1.0f, ctx.frames);
             if (w.toMix) {
@@ -595,7 +600,9 @@ void RenderGraphExecutor::runGroupWaves(MixContext& ctx) {
                     routeSlot >= 0 && !cueFeedOnly ? eng.routeBusNext_[static_cast<size_t>(routeSlot)].data() : nullptr;
                 const bool tapRec = (ctx.recSrc > 0 && t.id() == ctx.recSrc) && !cueFeedOnly;
 
-                simd_audio::scaleStereo(eng.mixTmp_.data(), buf, gl, gr, ctx.frames);
+                if (!renderMixerAutomation(t, ctx.automationClock, buf, eng.mixTmp_.data(), ctx.frames,
+                        {vol, pan, eng.panLawTo_, eng.panLawFrom_, eng.panLawPos_, ctx.panLawStep}))
+                    simd_audio::scaleStereo(eng.mixTmp_.data(), buf, gl, gr, ctx.frames);
                 const float* m = eng.mixTmp_.data();
                 simd_audio::addStereoScaled(dest, m, 1.0f, 1.0f, ctx.frames);
                 if (route) simd_audio::addStereoScaled(route, m, 1.0f, 1.0f, ctx.frames);
@@ -725,8 +732,10 @@ void RenderGraphExecutor::runReturnWaves(MixContext& ctx) {
             float* route = routeSlot >= 0 ? eng.routeBusNext_[static_cast<size_t>(routeSlot)].data() : nullptr;
             const bool tapRec = (ctx.recSrc > 0 && t.id() == ctx.recSrc);
             BusAccumResult acc;
-            if (!ps.cross) {
-                simd_audio::scaleStereo(eng.mixTmp_.data(), buf, ps.to.ll, ps.to.rr, ctx.frames);
+            const bool automated = renderMixerAutomation(t, ctx.automationClock, buf, eng.mixTmp_.data(), ctx.frames,
+                {vol, pan, eng.panLawTo_, eng.panLawFrom_, eng.panLawPos_, ctx.panLawStep});
+            if (automated || !ps.cross) {
+                if (!automated) simd_audio::scaleStereo(eng.mixTmp_.data(), buf, ps.to.ll, ps.to.rr, ctx.frames);
                 const float* m = eng.mixTmp_.data();
                 simd_audio::addStereoScaled(ctx.out, m, 1.0f, 1.0f, ctx.frames);
                 if (route) simd_audio::addStereoScaled(route, m, 1.0f, 1.0f, ctx.frames);

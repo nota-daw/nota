@@ -19,12 +19,14 @@
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
 #include "nota/media/SampleBuffer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -55,7 +57,7 @@ void testRegistrationAndSlugs() {
 
     expect(fxKinds.size() == 28u, "28 audio effect kinds registered");
     expect(chainFxKinds.size() == 27u, "27 chain audio effect kinds registered (EffectRack excluded)");
-    expect(instKinds.size() == 19u, "19 instrument kinds registered");
+    expect(instKinds.size() == 20u, "20 instrument kinds registered");
     expect(midiKinds.size() == 7u, "7 MIDI effect kinds registered");
 
     expect(DeviceRegistry::createChainEffect(static_cast<int32_t>(AudioEffectKind::EffectRack)) == nullptr,
@@ -102,6 +104,197 @@ void testRegistrationAndSlugs() {
         expect(nOut >= 0 && nOut <= 32, "midi process output count bounded");
         md->reset();
     }
+}
+
+void testAudioPartitions() {
+    constexpr int frames = 8192;
+    std::vector<float> input(frames * 2);
+    for (size_t i = 0; i < frames; ++i) {
+        input[i * 2] = 0.42f * std::sin(static_cast<float>(i) * 0.025f);
+        input[i * 2 + 1] = 0.23f * std::cos(static_cast<float>(i) * 0.063f);
+    }
+    for (bool instrument : {false, true}) {
+        for (int kind : instrument ? DeviceRegistry::instrumentKinds() : DeviceRegistry::audioEffectKinds()) {
+            auto render = [&](int block) {
+                auto output = input;
+                if (instrument) {
+                    auto inst = DeviceRegistry::createInstrument(kind);
+                    inst->setSampleRate(48000);
+                    inst->noteOn(60, 0.8f);
+                    std::fill(output.begin(), output.end(), 0);
+                    for (int i = 0; i < frames; i += block) {
+                        const int n = std::min(block, frames - i);
+                        inst->setTransport(i / 24000.0, 24000, true);
+                        inst->render(output.data() + i * 2, n);
+                    }
+                } else {
+                    auto dev = DeviceRegistry::createAudioEffect(kind);
+                    dev->setSampleRate(48000, block);
+                    for (int i = 0; i < frames; i += block)
+                        dev->process(output.data() + 2 * i, std::min(block, frames - i));
+                }
+                return output;
+            };
+            const auto reference = render(64);
+            for (int block : {127, 8192}) {
+                const auto actual = render(block);
+                float peak = 0;
+                for (size_t i = 0; i < actual.size(); ++i) peak = std::max(peak, std::abs(reference[i] - actual[i]));
+                if (peak > 1e-6f) {
+                    std::fprintf(stderr, "FAIL: %s partition %d peak %g\n",
+                        (instrument ? instrumentSlug(kind) : audioEffectSlug(kind)).data(), block, peak);
+                    ++gFailures;
+                }
+            }
+        }
+    }
+}
+
+void testArpEventTiming() {
+    for (const int block : {64, 127, 256, 8192}) {
+        auto arp = DeviceRegistry::createMidiEffect(static_cast<int32_t>(MidiEffectKind::Arpeggiator));
+        arp->setSampleRate(48000, block);
+        arp->setParam(9, 0); // Retrig Off keeps the grid anchored at beat zero.
+        std::vector<int> ons, offs;
+        for (int start = 0; start < 12000; start += block) {
+            const int frames = std::min(block, 12000 - start);
+            nota::dsp::MidiEv input[2]{};
+            int count = 0;
+            for (const int at : {128, 6128}) {
+                if (at >= start && at < start + frames) input[count++] = {at - start, at == 128, 60, 1.0f, 0.0f};
+            }
+            nota::dsp::MidiEv output[16]{};
+            int produced = 0;
+            arp->process(input, count, output, produced, 16, frames, start / 24000.0, 24000.0, true);
+            for (int i = 0; i < produced; ++i) (output[i].on ? ons : offs).push_back(start + output[i].off);
+        }
+        expect(ons == std::vector<int>{6000}, "Arp uses the chord held at the grid step");
+        expect(offs == std::vector<int>{11400}, "Arp emits the gate end at the same sample in every partition");
+    }
+}
+
+// Two Flux notes around a long silence: the gate falls asleep at a callback edge, which
+// depends on the partition, and the second note must still sound the same (#1214 review).
+// The loop calls render the way the engine does: not at all while idle unless the
+// instrument asks for idle renders.
+void testFluxSilentGapPartitions() {
+    constexpr int total = 48000 * 4, second = 48000 * 3;
+    const int kind = [] {
+        for (int k : DeviceRegistry::instrumentKinds())
+            if (instrumentSlug(k) == "flux") return k;
+        return -1;
+    }();
+    expect(kind >= 0, "Flux is registered");
+    if (kind < 0) return;
+    auto render = [&](int block, bool& slept) {
+        auto inst = DeviceRegistry::createInstrument(kind);
+        inst->setSampleRate(48000);
+        inst->pluginParamSet(4, 0.0f); // Age off: no analog hiss, so the silence lets Flux sleep
+        std::vector<float> out(static_cast<size_t>(total) * 2, 0.0f);
+        const int edges[] = {0, 4800, second, second + 4800};
+        int next = 0;
+        for (int at = 0; at < total;) {
+            while (next < 4 && edges[next] == at) {
+                if (next % 2 == 0) inst->noteOn(next == 0 ? 60 : 67, 0.8f);
+                else
+                    inst->noteOff(next == 1 ? 60 : 67);
+                ++next;
+            }
+            int n = std::min(block - at % block, total - at);
+            if (next < 4) n = std::min(n, edges[next] - at);
+            slept |= inst->isIdle();
+            inst->setTransport(at / 24000.0, 24000, true);
+            if (!inst->isIdle() || inst->needsIdleRender()) inst->render(out.data() + static_cast<size_t>(at) * 2, n);
+            at += n;
+        }
+        return out;
+    };
+    bool slept = false;
+    const auto reference = render(64, slept);
+    expect(slept, "Flux falls asleep in the gap");
+    for (const int block : {127, 509, 8192}) {
+        bool ignored = false;
+        const auto actual = render(block, ignored);
+        float peak = 0;
+        for (size_t i = static_cast<size_t>(second) * 2; i < actual.size(); ++i)
+            peak = std::max(peak, std::abs(reference[i] - actual[i]));
+        if (peak > 1e-6f) {
+            std::fprintf(stderr, "FAIL: Flux second note after silence, partition %d peak %g\n", block, peak);
+            ++gFailures;
+        }
+    }
+}
+
+// Overlapping gates and ratchets: a later step must cancel a pending release the same way
+// whether the steps land in one call or many (#1214 review).
+void testArpOverlapPartitions() {
+    struct Event {
+        int at, pitch;
+        bool on;
+        bool operator==(const Event&) const = default;
+    };
+    constexpr int total = 48000;
+    auto render = [](int block) {
+        auto arp = DeviceRegistry::createMidiEffect(static_cast<int32_t>(MidiEffectKind::Arpeggiator));
+        arp->setSampleRate(48000, block);
+        arp->setParam(9, 0);               // Retrig Off: the grid stays anchored at beat zero
+        arp->setParam(3, 1.2f);            // Gate 1.2: each note overlaps the next step
+        arp->setParam(13 + 3 * 16 + 1, 3); // step 2 ratchets three times
+        std::vector<Event> events;
+        for (int start = 0; start < total; start += block) {
+            const int frames = std::min(block, total - start);
+            nota::dsp::MidiEv input[4]{};
+            int count = 0;
+            for (const auto& [at, on, pitch] : {std::tuple{128, true, 60}, std::tuple{128, true, 64},
+                     std::tuple{30001, false, 60}, std::tuple{30001, false, 64}}) {
+                if (at >= start && at < start + frames) input[count++] = {at - start, on, pitch, 1.0f, 0.0f};
+            }
+            nota::dsp::MidiEv output[256]{};
+            int produced = 0;
+            arp->process(input, count, output, produced, 256, frames, start / 24000.0, 24000.0, true);
+            for (int i = 0; i < produced; ++i) events.push_back({start + output[i].off, output[i].pitch, output[i].on});
+        }
+        std::stable_sort(events.begin(), events.end(), [](const Event& a, const Event& b) { return a.at < b.at; });
+        return events;
+    };
+    const auto reference = render(64);
+    expect(reference.size() > 8u, "Arp overlap scenario plays notes");
+    for (const int block : {1, 127, 509, 8192, 48000})
+        expect(render(block) == reference,
+            "Arp overlapping gates and ratchets match the 64-frame MIDI in every partition");
+}
+
+// Chord order over five octaves with eight ratchets queues 160 repeats in one step: none may
+// be dropped, in one call or many (#1214 review).
+void testArpChordRatchetCapacity() {
+    constexpr int total = 24000, perStep = 4 * 5 * 8;
+    auto render = [](int block) {
+        auto arp = DeviceRegistry::createMidiEffect(static_cast<int32_t>(MidiEffectKind::Arpeggiator));
+        arp->setSampleRate(48000, block);
+        arp->setParam(9, 0);                                                        // Retrig Off
+        arp->setParam(4, 5);                                                        // Octaves 5
+        arp->setParam(6, 5);                                                        // Order: Chord
+        for (int step = 0; step < 16; ++step) arp->setParam(13 + 3 * 16 + step, 8); // 8 ratchets everywhere
+        std::vector<int> ons;
+        std::vector<nota::dsp::MidiEv> output(4096);
+        for (int start = 0; start < total; start += block) {
+            const int frames = std::min(block, total - start);
+            nota::dsp::MidiEv input[4]{};
+            int count = 0;
+            if (start == 0)
+                for (const int pitch : {48, 52, 55, 59}) input[count++] = {0, true, pitch, 1.0f, 0.0f};
+            int produced = 0;
+            arp->process(input, count, output.data(), produced, static_cast<int>(output.size()), frames,
+                start / 24000.0, 24000.0, true);
+            for (int i = 0; i < produced; ++i)
+                if (output[i].on) ons.push_back(start + output[i].off);
+        }
+        return ons;
+    };
+    const auto reference = render(64);
+    expect(!reference.empty() && reference.size() % perStep == 0, "Arp Chord ratchets play every repeat of each step");
+    for (const int block : {1, 509, 24000})
+        expect(render(block) == reference, "Arp Chord ratchets match in every partition");
 }
 
 void testCapabilities() {
@@ -284,6 +477,11 @@ void testRacksAndHelpers() {
 
 int main() {
     testRegistrationAndSlugs();
+    testArpEventTiming();
+    testArpOverlapPartitions();
+    testArpChordRatchetCapacity();
+    testFluxSilentGapPartitions();
+    testAudioPartitions();
     testCapabilities();
     testRacksAndHelpers();
     return gFailures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

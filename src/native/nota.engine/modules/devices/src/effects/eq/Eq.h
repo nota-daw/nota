@@ -238,6 +238,8 @@ class Eq : public Device, public dsp::capabilities::ISlotAnnotationDevice {
     float warmDcY1_[2] = {};
     bool lastWarm_ = false;
     bool primed_ = false;
+    int32_t ctrlLeft_ = 0;
+    int32_t ctrlPos_ = 0;
     double glF_[kBands] = {}, glG_[kBands] = {}, glQ_[kBands] = {};
     bool glMoving_[kBands] = {};
 

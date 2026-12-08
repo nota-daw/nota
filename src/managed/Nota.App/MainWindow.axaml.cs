@@ -65,9 +65,9 @@ public partial class MainWindow : Window
     private int _audioEditorTrackId = -1;
     private int _audioEditorClipIndex = -1;
     private PianoRollView? _editorRoll;
-    // Detail · Pattern (Drum Rack step grid) — targets the same clip as the Clip tab, or the
+    // Detail · Pattern (the step grid of any MIDI clip, specs/123) — targets the same clip as the Clip tab, or the
     // open Session slot (scene >= 0, clip index unused).
-    private DrumPatternView? _patternView;
+    private Pattern.PatternView? _patternView;
     private int _patternTrackId = -1;
     private int _patternClipIndex = -1;
     private int _patternScene = -1;
@@ -395,15 +395,14 @@ public partial class MainWindow : Window
             {
                 if (_editorTrackId > 0)
                 {
-                    // Editor beats count from the open clips' origin (the clip's start for one).
                     if (_playheadFrameOwner is null
                         && Engine.TryGetClipInfo(_editorTrackId, _editorClipIndex, out var pci) && pci.IsMidi)
-                        _editorRoll.SetPlayhead(beats - _editorRoll.Origin, true);
+                        UpdateArrangementRollPlayhead(beats, vm.Engine.IsPlaying);
                 }
                 else if (_sessionSlotTrack > 0 && _sessionSlotScene >= 0)
                     _editorRoll.SetPlayhead(SessionSlotPlayhead(_sessionSlotTrack, _sessionSlotScene), true);
             }
-            // Same for the Drum Rack step grid.
+            // Same for the Pattern step grid.
             if (_patternView is { IsEffectivelyVisible: true } && _patternTrackId > 0)
             {
                 if (_patternScene >= 0)
@@ -447,7 +446,7 @@ public partial class MainWindow : Window
         // Hit Record with nothing armed → auto-arm the selected/last track (M-fix).
         vm.Transport.RecordArmTarget = () => Timeline.RecordArmTarget();
         vm.Transport.SelectionLoopRange = () => Timeline.SelectionLoopRange();
-        vm.Transport.TracksChanged += () => { Timeline.Refresh(); ReloadEditorNotes(); };
+        vm.Transport.TracksChanged += () => { Timeline.Refresh(); ReloadEditorNotes(preserveView: true); };
         TrackArming.OthersChanged -= OnArmsChanged;
         TrackArming.OthersChanged += OnArmsChanged;   // an exclusive arm disarmed other tracks (#332)
         InputSetups.Changed -= OnArmsChanged;
@@ -657,7 +656,7 @@ public partial class MainWindow : Window
         // slightly shorter "drag", so the Clip tab shrank on each clip click (#53).
         DetailSplitter.DragCompleted += (_, _) =>
         {
-            bool clipActive = DetailBody.Content is ClipEditorView or AudioClipEditorView or DrumPatternView;
+            bool clipActive = DetailBody.Content is ClipEditorView or AudioClipEditorView or Pattern.PatternView;
             double h = _detailRow.ActualHeight;
             if (clipActive && DetailPanel.IsVisible && h > 120) _detailHeight = h;
         };
@@ -1025,7 +1024,7 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    // Follow: keep the arrangement scrolling with the playhead during playback. The bar
+    // Follow: keep the Arrangement and Piano Roll scrolling with the playhead. The bar
     // button and View ▸ Follow playhead are two faces of one state, so both land here.
     // A click on a paused Follow picks it up again rather than turning it off.
     private void OnToggleFollow(object? sender, RoutedEventArgs e)
@@ -1043,7 +1042,11 @@ public partial class MainWindow : Window
         _followMenuItem ??= MenuItemFor("view.follow");
         if (_followMenuItem is not null) _followMenuItem.IsChecked = on;
         if (on) Timeline.RecenterOnPlayhead();   // jump to the cursor now
-        if (_vm is not null) _vm.StatusText = on ? Loc.T("main.following_the_playhead") : Loc.T("main.follow_playhead_off");
+        if (_vm is { } vm)
+        {
+            UpdateArrangementRollPlayhead(vm.Engine.PositionBeats, vm.Engine.IsPlaying, reveal: on);
+            vm.StatusText = on ? Loc.T("main.following_the_playhead") : Loc.T("main.follow_playhead_off");
+        }
     }
 
     private NativeMenuItem? _followMenuItem;
@@ -1069,7 +1072,11 @@ public partial class MainWindow : Window
     {
         bool resumed = Timeline.FollowPlayhead && Timeline.FollowSuspended;
         Timeline.RevealPlayhead();
-        if (_vm is not null && resumed) _vm.StatusText = Loc.T("main.following_the_playhead");
+        if (_vm is { } vm && Timeline.FollowPlayhead)
+        {
+            UpdateArrangementRollPlayhead(vm.Engine.PositionBeats, vm.Engine.IsPlaying, reveal: true);
+            if (resumed) vm.StatusText = Loc.T("main.following_the_playhead");
+        }
     }
 
     // Follow pauses when the lanes are scrolled away during playback (#105); the Follow
@@ -1104,7 +1111,7 @@ public partial class MainWindow : Window
         FollowBtn.Classes.Set("paused", paused);
         ToolTip.SetTip(FollowBtn, paused
             ? Loc.T("main.follow_is_paused_while_you")
-            : Loc.T("main.scroll_the_arrangement_to_keep"));
+            : Loc.T("main.follow_playhead_in_arrangement_and_piano_roll"));
         if (paused && _vm is not null) _vm.StatusText = Loc.T("main.follow_paused_press_p_to");
     }
 

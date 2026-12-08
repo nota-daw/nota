@@ -52,18 +52,20 @@ public partial class MainWindow
 
     // --- undo / redo (M6-6) ------------------------------------------------
 
-    private void OnMenuUndo(object? sender, EventArgs e)
+    private async void OnMenuUndo(object? sender, EventArgs e)
     {
         if (_vm is null) return;
+        await StopAssistantEditsAsync();
         _editorRoll?.FlushPendingDraw();
         _editorRoll?.EndVelocityWheel();   // the burst is the step about to be undone
         if (Engine.Undo()) { RefreshAfterUndoRedo(); _vm.StatusText = Loc.T("common.undo"); }
         else _vm.StatusText = Loc.T("main.menu.nothing_to_undo");
     }
 
-    private void OnMenuRedo(object? sender, EventArgs e)
+    private async void OnMenuRedo(object? sender, EventArgs e)
     {
         if (_vm is null) return;
+        await StopAssistantEditsAsync();
         _editorRoll?.FlushPendingDraw();
         _editorRoll?.EndVelocityWheel();
         if (Engine.Redo()) { RefreshAfterUndoRedo(); _vm.StatusText = Loc.T("main.redo"); }
@@ -266,7 +268,7 @@ public partial class MainWindow
     }
     // Follow: mirrors the transport bar's Follow button — one state, two surfaces.
     private void OnMenuToggleFollow(object? sender, EventArgs e)
-        => SetFollowPlayhead(!Timeline.FollowPlayhead);
+        => SetFollowPlayhead(Timeline.FollowSuspended || !Timeline.FollowPlayhead);
 
     // Cycles how much of the arrangement prints clip names: every clip → the head of each run
     // (the default, so a repeated pattern reads as one block) → none.

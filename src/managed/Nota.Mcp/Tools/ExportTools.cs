@@ -58,7 +58,7 @@ public sealed class ExportTools(IAudioEngine engine, IEngineDispatch dispatch, I
             Format: fmt, Mp3BitrateKbps: kbps, StartBeats: Math.Max(0, startBeat));
     }
 
-    [McpServerTool(Name = "export_master"), Description(
+    [McpServerTool(Name = "export_master"), ToolSafety(Safety.Destroy), Description(
         "Render the master bus offline to an audio file. path = output file, totalBeats = how many beats to render, "
         + "startBeat = where the render starts (default 0), "
         + "bitDepth = pcm16 | pcm24 | float32 (wav/flac), format = wav | flac | mp3 (default wav), "
@@ -82,7 +82,7 @@ public sealed class ExportTools(IAudioEngine engine, IEngineDispatch dispatch, I
         });
     }
 
-    [McpServerTool(Name = "export_stems"), Description(
+    [McpServerTool(Name = "export_stems"), ToolSafety(Safety.Destroy), Description(
         "Render one file per non-return track (stems) into the given folder. folder = output directory, "
         + "totalBeats = how many beats to render, startBeat = where the render starts (default 0), bitDepth = pcm16 | pcm24 | float32 (wav/flac), "
         + "format = wav | flac | mp3 (default wav), bitrateKbps = 128 | 192 | 256 | 320 (mp3 only, default 320). "

@@ -6,6 +6,7 @@
 
 using System.Diagnostics;
 using System.Text.Json;
+using Nota.Application;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -33,6 +34,18 @@ internal static class HostedRenderPoolTests
             RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         start.ArgumentList.Add(typeof(HostedRenderPoolTests).Assembly.Location);
         start.ArgumentList.Add("--hosted-render-pool");
+        // The child has crashed natively on Linux CI after every check passed (exit code, no
+        // [FAIL], no managed exception). Have the runtime write a crash report with the native
+        // stacks when it does, so the next failure says where (see ReportChildCrash).
+        string dumpDir = Path.Combine(Path.GetTempPath(), "nota-render-pool-crash-" + Guid.NewGuid().ToString("N"));
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(dumpDir);
+            start.Environment["DOTNET_DbgEnableMiniDump"] = "1";
+            start.Environment["DOTNET_DbgMiniDumpType"] = "1"; // mini: the report is what's read
+            start.Environment["DOTNET_DbgMiniDumpName"] = Path.Combine(dumpDir, "child.%p.dmp");
+            start.Environment["DOTNET_EnableCrashReport"] = "1";
+        }
         using var child = Process.Start(start)!;
         // A native hang in the child must fail this module, not stall the whole
         // smoke suite: drain both streams while a timeout runs (ReadToEnd blocks,
@@ -49,8 +62,17 @@ internal static class HostedRenderPoolTests
             yield break;
         }
         Console.Write(stdout.GetAwaiter().GetResult());
-        if (child.ExitCode != 0) Console.Write(stderr.GetAwaiter().GetResult());
-        yield return (child.ExitCode == 0, "isolated real VST3 render-pool regressions");
+        if (child.ExitCode != 0)
+        {
+            Console.Write(stderr.GetAwaiter().GetResult());
+            ReportChildCrash(child.ExitCode, dumpDir);
+        }
+        try { if (Directory.Exists(dumpDir)) Directory.Delete(dumpDir, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        yield return (child.ExitCode == 0, child.ExitCode == 0
+            ? "isolated real VST3 render-pool regressions"
+            : $"isolated real VST3 render-pool regressions (child exit code {child.ExitCode})");
 
         if (OperatingSystem.IsMacOS())
         {
@@ -77,6 +99,60 @@ internal static class HostedRenderPoolTests
             Console.Write(auOut.GetAwaiter().GetResult());
             if (auChild.ExitCode != 0) Console.Write(auErr.GetAwaiter().GetResult());
             yield return (auChild.ExitCode == 0, "isolated macOS real AudioUnit planar + parallel regressions");
+        }
+    }
+
+    // Where a failed child ended: its exit code (on Linux and macOS 128 + N for a signal), the
+    // last stage it printed, and — when the runtime wrote one — the crash report's stacks: the
+    // crashed thread in full, every other thread's top frames (a race shows up there).
+    private static void ReportChildCrash(int exitCode, string dumpDir)
+    {
+        Console.WriteLine($"  child exit code {exitCode}"
+            + (!OperatingSystem.IsWindows() && exitCode > 128 && exitCode < 160 ? $" (signal {exitCode - 128})" : ""));
+        if (!Directory.Exists(dumpDir)) return;
+        var reports = Directory.GetFiles(dumpDir, "*.crashreport.json");
+        if (reports.Length == 0)
+        {
+            Console.WriteLine("  no crash report was written (the child exited on its own, or createdump couldn't run)");
+            return;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(reports[0]));
+            if (!doc.RootElement.TryGetProperty("payload", out var payload)
+                || !payload.TryGetProperty("threads", out var threads) || threads.ValueKind != JsonValueKind.Array)
+            {
+                Console.WriteLine("  crash report has no threads");
+                return;
+            }
+            static string Str(JsonElement e, string name)
+                => e.TryGetProperty(name, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : v.ToString()) : "";
+            static void Frames(JsonElement thread, int max)
+            {
+                if (!thread.TryGetProperty("stack_frames", out var frames) || frames.ValueKind != JsonValueKind.Array) return;
+                int n = 0;
+                foreach (var f in frames.EnumerateArray())
+                {
+                    if (n++ >= max) { Console.WriteLine("      …"); break; }
+                    string name = Str(f, "method_name") is { Length: > 0 } m ? m : Str(f, "unmanaged_name");
+                    Console.WriteLine($"      {Str(f, "filename")}!{(name.Length > 0 ? name : "?")} +{Str(f, "native_image_offset")}");
+                }
+            }
+            var all = threads.EnumerateArray().ToList();
+            foreach (var t in all.Where(t => Str(t, "crashed") is "true" or "True"))
+            {
+                Console.WriteLine($"  crashed thread {Str(t, "native_thread_id")} {Str(t, "managed_exception_type")}:");
+                Frames(t, 60);
+            }
+            foreach (var t in all.Where(t => Str(t, "crashed") is not ("true" or "True")).Take(40))
+            {
+                Console.WriteLine($"  thread {Str(t, "native_thread_id")}:");
+                Frames(t, 8);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException)
+        {
+            Console.WriteLine($"  crash report unreadable: {ex.Message}");
         }
     }
 
@@ -163,7 +239,7 @@ internal static class HostedRenderPoolTests
             callerMs / blocks / (block * 1000.0 / Rate) * 100, late, blocks);
     }
 
-    public static IEnumerable<(bool Ok, string Label)> Run()
+    public static IEnumerable<(bool Ok, string Label)> Run(bool automationOnly = false)
     {
         string scratch = Directory.CreateTempSubdirectory("nota-hosted-render-").FullName;
         NotaEngine.SetDataDir(scratch);
@@ -177,6 +253,8 @@ internal static class HostedRenderPoolTests
                 .First(i => NotaEngine.PluginDescription(i)?.StartsWith("Nota Render Probe |") == true);
             yield return (catalog >= 0, "real VST3 fixture scanned into isolated temporary catalog");
 
+            foreach (var result in AutomationChecks(catalog, scratch)) yield return result;
+            if (automationOnly) yield break;
             foreach (var result in BufferChecks(catalog)) yield return result;
 
             foreach (bool inserts in new[] { false, true })
@@ -349,6 +427,8 @@ internal static class HostedRenderPoolTests
                 yield return (rendered > 0 && finite && renderFailure is null,
                     $"VST3 graph additions/removals during worker renders stay finite and complete ({rendered} blocks)");
             }
+            // Stage marker: a crash before this line is the engine's disposal, after it the exit.
+            Console.WriteLine("  (render-pool child: live session disposed)");
         }
         finally { NotaEngine.SetDataDir(null); }
     }
@@ -481,6 +561,219 @@ internal static class HostedRenderPoolTests
         int edCode = NotaEngine.PluginEditorSleepSelfTest(catalog);
         yield return (edCode == 0,
             $"VST3 open editor keeps PluginInstrument, Audio/Muted/Group PluginEffect, Hybrid Auto, and Racks awake (code={edCode})");
+    }
+
+    private enum AutomationTargetDevice { Instrument, InstrumentRack, Insert, PlanarSidechain, Master, EffectRack }
+
+    private static IEnumerable<(bool Ok, string Label)> AutomationChecks(int catalog, string scratch)
+    {
+        string path = Path.Combine(scratch, "automation-source.wav");
+        string key = Path.Combine(scratch, "automation-key.wav");
+        WavWriter.WriteStereo(path, 2, Rate, _ => (.2, .14));
+        WavWriter.WriteStereo(key, 2, Rate, i => (.2 * Math.Sin(.081 * i), .14 * Math.Cos(.023 * i)));
+        const int stepFrame = 4709;
+        const double stepBeat = stepFrame / 24000.0;
+        var points = new[]
+        {
+            new AutomationPoint(0, .2f),
+            new AutomationPoint(stepBeat, .2f),
+            new AutomationPoint(stepBeat, .8f, .4f),
+            new AutomationPoint(1.2, .45f),
+        };
+        string? gainId = null;
+        NotaEngine Make(AutomationTargetDevice target, out int track, bool mapped = false, bool sidechain = true)
+        {
+            var e = new NotaEngine { RenderThreads = 0 };
+            e.SetBpm(120);
+            int lane;
+            if (target is AutomationTargetDevice.Instrument or AutomationTargetDevice.InstrumentRack)
+            {
+                if (target == AutomationTargetDevice.InstrumentRack)
+                {
+                    int rackTrack = e.AddInstrumentRackTrack();
+                    track = rackTrack;
+                    int chain = e.RackAddPluginInstrumentChain(rackTrack, catalog);
+                    e.WaitPluginLoads(60000);
+                    int clip = e.AddMidiClip(rackTrack, 0, 4);
+                    e.SetClipNotes(rackTrack, clip, new[]
+                    {
+                        new NotaNote(69, 319 / 24000.0, .2, .8f),
+                        new NotaNote(61, .34, .6, .7f),
+                    });
+                    int gainIdx = Enumerable.Range(0, e.RackChainInstrumentParamCount(rackTrack, chain))
+                        .First(i => e.RackChainInstrumentParamName(rackTrack, chain, i) == "Gain");
+                    gainId = e.RackChainInstrumentParamId(rackTrack, chain, gainIdx);
+                    lane = e.AddNestedAutomationLane(rackTrack, AutomationTarget.PluginParam, -1, chain, -1, gainIdx, gainId);
+                }
+                else
+                {
+                    track = e.AddPluginInstrumentTrack(catalog);
+                    e.WaitPluginLoads(60000);
+                    int clip = e.AddMidiClip(track, 0, 4);
+                    e.SetClipNotes(track, clip, new[]
+                    {
+                        new NotaNote(69, 319 / 24000.0, .2, .8f),
+                        new NotaNote(61, .34, .6, .7f),
+                    });
+                    gainId = e.PluginParamId(track, -1, Param(e, track, -1, "Gain"));
+                    lane = e.AddPluginAutomationLane(track, -1, gainId);
+                }
+            }
+            else
+            {
+                int source = e.AddAudioTrack();
+                e.AddAudioClip(source, path, 0);
+                track = target == AutomationTargetDevice.Master ? e.MasterTrackId : source;
+                if (target == AutomationTargetDevice.EffectRack)
+                {
+                    int rack = e.AddBuiltinDevice(track, 5);
+                    int child = e.RackDevAddPluginChainDevice(track, rack, 0, catalog);
+                    e.WaitPluginLoads(60000);
+                    lane = e.AddNestedAutomationLane(track, AutomationTarget.PluginParam, rack, 0, child, -1,
+                        gainId ?? throw new InvalidOperationException("VST3 Gain parameter ID was not resolved"));
+                }
+                else
+                {
+                    int fx = e.AddTrackEffectPlugin(track, catalog);
+                    e.WaitPluginLoads(60000);
+                    lane = e.AddPluginAutomationLane(track, fx, e.PluginParamId(track, fx, Param(e, track, fx, "Gain")));
+                    if (target == AutomationTargetDevice.PlanarSidechain)
+                    {
+                        int keyTrack = e.AddAudioTrack();
+                        e.AddAudioClip(keyTrack, key, 0);
+                        if (sidechain) e.SetDeviceSidechainSource(track, fx, keyTrack);
+                        int second = e.AddTrackEffectPlugin(track, catalog);
+                        e.WaitPluginLoads(60000);
+                        e.PluginParamSet(track, second, Param(e, track, second, "Gain"), 1);
+                    }
+                }
+            }
+            e.SetAutomationPoints(track, lane, points);
+            if (mapped) e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(1, 150)]);
+            e.RenderOffline(new float[128], 64, Rate);
+            if (mapped) e.Seek(.33);
+            e.Play();
+            return e;
+        }
+
+        static float[] Capture(NotaEngine e, int block, bool offline)
+        {
+            const int frames = 32768;
+            var samples = new float[frames * 2];
+            var buffer = new float[block * 2];
+            for (int off = 0; off < frames; off += block)
+            {
+                int n = Math.Min(block, frames - off);
+                if (offline) e.RenderOffline(buffer, n);
+                else e.RenderDeviceBlock(buffer, n);
+                Array.Copy(buffer, 0, samples, 2 * off, 2 * n);
+            }
+            return samples;
+        }
+        static double PeakDifference(float[] a, float[] b)
+            => a.Zip(b, (x, y) => Math.Abs((double)x - y)).Max();
+
+        foreach (bool instrument in new[] { true, false })
+        {
+            float[] CaptureProbe(int block, bool offline, bool encodeCallSize)
+            {
+                using var engine = new NotaEngine { RenderThreads = 0 };
+                int track = instrument ? engine.AddPluginInstrumentTrack(catalog) : engine.AddAudioTrack();
+                int device = instrument ? -1 : engine.AddTrackEffectPlugin(track, catalog);
+                engine.WaitPluginLoads(60000);
+                if (instrument)
+                {
+                    int clip = engine.AddMidiClip(track, 0, 2);
+                    engine.SetClipNotes(track, clip, [new NotaNote(69, 319 / 24000.0, .2, .8f)]);
+                }
+                else engine.AddAudioClip(track, path, 0);
+                engine.PluginParamSet(track, device, Param(engine, track, device, "Partition signal"), encodeCallSize ? 1 : 0);
+                engine.RenderOffline(new float[128], 64, Rate);
+                engine.Play();
+                return Capture(engine, block, offline);
+            }
+            var reference = CaptureProbe(64, false, true);
+            var control = CaptureProbe(64, false, false);
+            var odd = CaptureProbe(509, false, true);
+            var bounce = CaptureProbe(8192, true, true);
+            double oddDelta = PeakDifference(reference, odd), bounceDelta = PeakDifference(reference, bounce);
+            yield return (PeakDifference(reference, control) > 1e-5 && oddDelta == 0 && bounceDelta == 0,
+                $"Partition-sensitive VST3 {(instrument ? "instrument" : "insert")} receives consistent calls (PCM deltas {oddDelta:E2}, {bounceDelta:E2})");
+        }
+
+        foreach (var target in Enum.GetValues<AutomationTargetDevice>())
+        {
+            using var live = Make(target, out _);
+            using var export = Make(target, out int exportTrack);
+            float[] a = Capture(live, 509, offline: false);
+            float[] b = Capture(export, 8192, offline: true);
+            double delta = PeakDifference(a, b);
+            yield return (delta < 2e-6 && a.Any(x => Math.Abs(x) > .005f),
+                $"VST3 {target} gain automation matches playback and export (peak difference {delta:E2})");
+            if (target == AutomationTargetDevice.Insert)
+            {
+                int heardAt = stepFrame + export.TrackLatencySamples(exportTrack);
+                float ratio = b[2 * heardAt] / b[2 * (heardAt - 1)];
+                yield return (Math.Abs(ratio - 4f) < .001f,
+                    $"VST3 gain step at {stepFrame} reaches the output at its compensated sample {heardAt} (ratio {ratio:F3})");
+            }
+            if (target == AutomationTargetDevice.PlanarSidechain)
+            {
+                using var unlinked = Make(target, out _, sidechain: false);
+                double sidechainSignal = PeakDifference(b, Capture(unlinked, 8192, offline: true));
+                yield return (sidechainSignal > .005, $"VST3 planar automation fixture has an audible sidechain ({sidechainSignal:E2})");
+            }
+            if (target is AutomationTargetDevice.Instrument or AutomationTargetDevice.InstrumentRack or AutomationTargetDevice.EffectRack)
+            {
+                using var frozen = Make(target, out int track);
+                bool froze = new TrackFreezer().Freeze(frozen, track, 4, restoreLoop: false, restoreMetronome: false);
+                frozen.Play();
+                double freezeDelta = PeakDifference(a, Capture(frozen, 251, offline: false));
+                yield return (froze && freezeDelta < 2e-6,
+                    $"VST3 {target} gain automation matches Freeze (peak difference {freezeDelta:E2})");
+            }
+        }
+
+        using var mappedLive = Make(AutomationTargetDevice.Insert, out _, mapped: true);
+        using var mappedExport = Make(AutomationTargetDevice.Insert, out _, mapped: true);
+        double mappedDelta = PeakDifference(Capture(mappedLive, 509, offline: false), Capture(mappedExport, 8192, offline: true));
+        yield return (mappedDelta < 2e-6, $"VST3 gain automation follows the tempo map after a seek ({mappedDelta:E2})");
+
+        static NotaEngine MakeRackSidechainMacro(int cat, string mainWav, string keyWav, bool enableSidechain)
+        {
+            var e = new NotaEngine { RenderThreads = 0 };
+            e.SetBpm(120);
+            int track = e.AddAudioTrack();
+            e.AddAudioClip(track, mainWav, 0);
+            int keyTrack = e.AddAudioTrack();
+            e.AddAudioClip(keyTrack, keyWav, 0);
+            int rack = e.AddBuiltinDevice(track, 5); // EffectRack
+            int fx = e.RackDevAddPluginChainDevice(track, rack, 0, cat);
+            int util = e.RackDevAddChainDevice(track, rack, 0, 4); // Utility
+            e.WaitPluginLoads(60000);
+            if (enableSidechain) e.RackChainSetSidechain(track, rack, 0, fx, new NestedSidechain(keyTrack, false, 0f, 1f));
+            e.RackDevAddMacroMapping(track, rack, 0, 0, util, 0, -24f, 0f);
+            int macroLane = e.AddPluginAutomationLane(track, rack, e.PluginParamId(track, rack, 0));
+            e.SetAutomationPoints(track, macroLane, new[]
+            {
+                new AutomationPoint(0, 0f, 0.3f),
+                new AutomationPoint(0.37, 0.8f),
+                new AutomationPoint(1.2, 0.2f),
+            });
+            e.RenderOffline(new float[128], 64, Rate);
+            e.Play();
+            return e;
+        }
+        using var rackScLive = MakeRackSidechainMacro(catalog, path, key, enableSidechain: true);
+        using var rackScExport = MakeRackSidechainMacro(catalog, path, key, enableSidechain: true);
+        using var rackScMuted = MakeRackSidechainMacro(catalog, path, key, enableSidechain: false);
+        float[] rackScLivePcm = Capture(rackScLive, 509, offline: false);
+        float[] rackScExportPcm = Capture(rackScExport, 8192, offline: true);
+        float[] rackScMutedPcm = Capture(rackScMuted, 509, offline: false);
+        double rackScErr = PeakDifference(rackScLivePcm, rackScExportPcm);
+        double rackScAudible = PeakDifference(rackScLivePcm, rackScMutedPcm);
+        yield return (rackScErr < 2e-6 && rackScAudible > 1e-3,
+            $"VST3 EffectRack with automated macro keeps sidechain key and matches export (err={rackScErr:E2}, key={rackScAudible:E2})");
     }
 
     private static IEnumerable<(bool Ok, string Label)> BufferChecks(int catalog)
@@ -633,6 +926,61 @@ internal static class HostedRenderPoolTests
 
             int auEdCode = NotaEngine.PluginEditorSleepSelfTest(bpasIdx);
             yield return (auEdCode == 0, $"macOS real AudioUnit open editor keeps Audio/Muted/Group/Rack chains active past hangover (code={auEdCode})");
+
+            static float[] RenderAuAutomation(int fx, int blockSize, bool offline, bool withTempoRamp = false)
+            {
+                using var e = new NotaEngine { RenderThreads = 0 };
+                e.SetBpm(120);
+                if (withTempoRamp)
+                {
+                    int tempoLane = e.AddAutomationLane(e.MasterTrackId, AutomationTarget.Tempo, -1, -1);
+                    e.SetAutomationPoints(e.MasterTrackId, tempoLane, new[]
+                    {
+                        new AutomationPoint(0, 80f, 0.35f),
+                        new AutomationPoint(1.5, 165f),
+                    });
+                }
+                int tr = e.AddVoltSynthTrack();
+                int clip = e.AddMidiClip(tr, 0, 4);
+                e.SetClipNotes(tr, clip, [new NotaNote(57, 0, 3.5, 0.8f)]);
+                int dev = e.AddTrackEffectPlugin(tr, fx);
+                e.WaitPluginLoads(60000);
+                int lane = e.AddPluginAutomationLane(tr, dev, e.PluginParamId(tr, dev, 0));
+                e.SetAutomationPoints(tr, lane, new[]
+                {
+                    new AutomationPoint(0, 0.05f, 0.4f),
+                    new AutomationPoint(0.37, 0.95f),
+                    new AutomationPoint(0.37, 0.25f, -0.5f),
+                    new AutomationPoint(1.2, 0.9f),
+                });
+                e.RenderOffline(new float[1024], 512, Rate);
+                e.Seek(0);
+                e.Play();
+                const int total = 32000;
+                var all = new float[total * 2];
+                var buf = new float[blockSize * 2];
+                for (int done = 0; done < total;)
+                {
+                    int n = Math.Min(blockSize, total - done);
+                    Array.Clear(buf, 0, n * 2);
+                    if (offline) e.RenderOffline(buf, n, Rate);
+                    else e.RenderDeviceBlock(buf, n);
+                    Array.Copy(buf, 0, all, done * 2, n * 2);
+                    done += n;
+                }
+                return all;
+            }
+            float[] auLive = RenderAuAutomation(delyIdx, 509, offline: false);
+            float[] auExport = RenderAuAutomation(delyIdx, 8192, offline: true);
+            double auAutoErr = auLive.Zip(auExport, (x, y) => Math.Abs((double)x - y)).Max();
+            bool auAutoOk = auLive.Any(v => Math.Abs(v) > 0.001f) && auLive.All(float.IsFinite) && auAutoErr < 2e-5;
+            yield return (auAutoOk, $"macOS real AUDelay automation playback/export parity ({auAutoErr:E2})");
+
+            float[] auRampLive = RenderAuAutomation(delyIdx, 509, offline: false, withTempoRamp: true);
+            float[] auRampExport = RenderAuAutomation(delyIdx, 8192, offline: true, withTempoRamp: true);
+            double auRampErr = auRampLive.Zip(auRampExport, (x, y) => Math.Abs((double)x - y)).Max();
+            bool auRampOk = auRampLive.Any(v => Math.Abs(v) > 0.001f) && auRampLive.All(float.IsFinite) && auRampErr < 2e-5;
+            yield return (auRampOk, $"macOS real AUDelay tempo ramp automation parity ({auRampErr:E2})");
         }
         finally
         {

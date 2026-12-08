@@ -21,7 +21,7 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
     private static int RootFor(string path, int rootNote, bool detectRoot)
         => detectRoot && SamplerModel.DetectRoot(path) is var d and >= 0 ? d : rootNote;
 
-    [McpServerTool(Name = "add_sampler_track"), Description(
+    [McpServerTool(Name = "add_sampler_track"), ToolSafety(Safety.Change), Description(
         "Add a Sampler instrument track and load an audio file into it in one step. Returns the track id. detectRoot = take the root "
         + "from a note in the file name (\"Piano_C4.wav\" → C4), falling back to rootNote.")]
     public Task<int> AddSamplerTrack(string path, int rootNote = 60, bool detectRoot = false) => Mutate(() =>
@@ -31,16 +31,16 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return id;
     });
 
-    [McpServerTool(Name = "load_sampler_sample"), Description(
+    [McpServerTool(Name = "load_sampler_sample"), ToolSafety(Safety.Change), Description(
         "Load an audio file into an existing Sampler track (kind 1), keeping its settings. detectRoot = take the root from a note in the "
         + "file name, falling back to rootNote.")]
     public Task<bool> LoadSamplerSample(int trackId, string path, int rootNote = 60, bool detectRoot = false)
         => Mutate(() => E.SetTrackSamplerSample(trackId, path, RootFor(path, rootNote, detectRoot)));
 
-    [McpServerTool(Name = "set_sampler_root"), Description("Set the Sampler's root note (the MIDI note that plays the sample at its original pitch).")]
+    [McpServerTool(Name = "set_sampler_root"), ToolSafety(Safety.Change), Description("Set the Sampler's root note (the MIDI note that plays the sample at its original pitch).")]
     public Task<bool> SetSamplerRoot(int trackId, int rootNote) => Mutate(() => E.SetTrackSamplerRoot(trackId, rootNote));
 
-    [McpServerTool(Name = "get_sampler_info"), Description("Read a Sampler track's loaded sample: root note, loop flag, channels, frame count, sample rate, file name.")]
+    [McpServerTool(Name = "get_sampler_info"), ToolSafety(Safety.Read), Description("Read a Sampler track's loaded sample: root note, loop flag, channels, frame count, sample rate, file name.")]
     public Task<SamplerInfo> GetSamplerInfo(int trackId) => Read(() =>
     {
         if (!E.TryGetSamplerInfo(trackId, out var si) || si.SampleId == 0)
@@ -59,7 +59,7 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public sealed record SamplerReading(string Summary, string Guide, bool HasSample, string SampleName, double DurationSec, int Channels,
         double SampleRate, string DetectedRoot, double SoundStartSec, double SoundEndSec, SamplerValues Values, SamplerLive Live);
 
-    [McpServerTool(Name = "read_sampler"), Description(
+    [McpServerTool(Name = "read_sampler"), ToolSafety(Safety.Read), Description(
         "Read a Nota Sampler track (built-in instrument kind 1 — one sample pitched by the key relative to a root note). Returns a "
         + "one-line summary, a guide to what each 0..1 parameter value means (ids for set_instrument_param_by_id, or use set_sampler), "
         + "the sample (file name, length, channels, rate), the root a note in the file name suggests (DetectedRoot, \"—\" none), where "
@@ -100,7 +100,7 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
             det >= 0 ? SamplerModel.NoteName(det) : "—", R(soundA, 3), R(soundB, 3), v, live);
     });
 
-    [McpServerTool(Name = "set_sampler"), Description(
+    [McpServerTool(Name = "set_sampler"), ToolSafety(Safety.Change), Description(
         "Shape a Nota Sampler track (kind 1) in real units; every argument is optional and only the given ones change. "
         + "Sample: startSec / endSec (the played window), loop Off | Fwd | Ping | Rev, loopStartSec / loopEndSec, crossfadeMs 0..200 "
         + "(forward loops), gainDb ±24, reverse. Tools: trimSilence (Start/End to where the sound begins and fades, -48 dB), snapToZero "
@@ -218,7 +218,7 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
     private static double R(double v, int digits) => double.IsFinite(v) ? Math.Round(v, digits) : -100;
     private static double Db(float lin) => lin <= 1e-5f ? -100 : 20 * Math.Log10(lin);
 
-    [McpServerTool(Name = "add_grain_track"), Description(
+    [McpServerTool(Name = "add_grain_track"), ToolSafety(Safety.Change), Description(
         "Add a Grain (granular) instrument track and load an audio file to granulate. Returns the track id. detectRoot = take the "
         + "root from a note in the file name, falling back to rootNote.")]
     public Task<int> AddGrainTrack(string path, int rootNote = 60, bool detectRoot = false) => Mutate(() =>
@@ -228,17 +228,17 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return id;
     });
 
-    [McpServerTool(Name = "load_grain_sample"), Description(
+    [McpServerTool(Name = "load_grain_sample"), ToolSafety(Safety.Change), Description(
         "Load an audio file into an existing Grain granular track (kind 10). detectRoot = take the root from a note in the file "
         + "name, falling back to rootNote.")]
     public Task<bool> LoadGrainSample(int trackId, string path, int rootNote = 60, bool detectRoot = false)
         => Mutate(() => E.SetTrackGrainSample(trackId, path, RootFor(path, rootNote, detectRoot)));
 
-    [McpServerTool(Name = "set_grain_root"), Description(
+    [McpServerTool(Name = "set_grain_root"), ToolSafety(Safety.Change), Description(
         "Set a Grain track's root note (the MIDI note that plays the sample at its original pitch, C4 = 60).")]
     public Task<bool> SetGrainRoot(int trackId, int rootNote) => Mutate(() => E.SetTrackGrainRoot(trackId, rootNote));
 
-    [McpServerTool(Name = "get_grain_info"), Description("Read a Grain track's loaded sample: root note, channels, frame count, sample rate.")]
+    [McpServerTool(Name = "get_grain_info"), ToolSafety(Safety.Read), Description("Read a Grain track's loaded sample: root note, channels, frame count, sample rate.")]
     public Task<SamplerInfo> GetGrainInfo(int trackId) => Read(() =>
     {
         if (!E.TryGetGrainInfo(trackId, out var si) || si.SampleId == 0)
@@ -247,7 +247,7 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
         return new SamplerInfo(true, si.SampleId, si.RootNote, si.Loop != 0, s.Channels, s.Frames, s.SampleRate);
     });
 
-    [McpServerTool(Name = "load_chain_sample"), Description(
+    [McpServerTool(Name = "load_chain_sample"), ToolSafety(Safety.Change), Description(
         "Load an audio file into a rack chain's Sampler (Instrument/Drum Rack). Keeps the chain's params + devices.")]
     public Task<bool> LoadChainSample(int trackId, int chain, string path, int rootNote = 60)
         => Mutate(() => E.RackSetChainSamplerSample(trackId, chain, path, rootNote));

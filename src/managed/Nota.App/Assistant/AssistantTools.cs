@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// The app's tools for the Assistant (specs/124 R3): Nota.Mcp's catalog over the same service
+// registrations as the MCP server (McpService.RegisterToolServices) — no port, no server needed.
+// Built on the first request that offers tools, off the UI thread (reflecting ~400 tools takes a
+// moment); calls are marshalled to the UI thread by the same dispatch the MCP server uses.
+
+using System;
+using Nota.Application;
+using Nota.Application.Assistant;
+using Nota.Application.Assistant.Model;
+using Nota.Mcp;
+using Nota.Mcp.Assistant;
+
+namespace Nota.App;
+
+internal sealed class AssistantTools(McpService mcp, IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh) : IAssistantTools
+{
+    private readonly Lazy<ToolExecutor> _executor = new(() =>
+    {
+        var catalog = ToolCatalog.Build(mcp.BuildToolServices());
+        return new ToolExecutor(new ToolSelector(catalog), engine, dispatch, refresh, () => engine.IsRecording);
+    });
+
+    public IToolTurn Begin(string request, string? previousRequest, ChatMode mode) =>
+        _executor.Value.Begin(request, previousRequest, mode);
+
+    public bool WantsChange(string request) => _executor.Value.WantsChange(request);
+}
