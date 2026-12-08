@@ -136,7 +136,20 @@ Hear's label and look follow its state.
 - [X] T074 [US7] Rewrite `Relayout` and the painting in `src/managed/Nota.App/PianoRollView.ClipStrip.cs` on `ClipStripLayout`: height `rows × RowH` with rows ≤ 3, eye toggles only for shown rows, layered bars with the count, clip names in bars that fit, the active clip with the ink-1 selected-clip outline (never orange); click uses `Pick` and keeps `FocusTrackClip` as the way to activate
 - [X] T075 [US7] Add the "+N" chip (overflow tracks with their eye toggles, via `SetGhostTrackVisible`) and the clip menu at the strip's left end (every clip of the open tracks by name and bar position; picking activates and scrolls to it) in `src/managed/Nota.App/PianoRollView.ClipStrip.cs`; new labels in `src/managed/Nota.Application/Localization/en.json`; glyphs from `Controls/Glyph.cs` only
 
-**Checkpoint (PR 1 done)**: US1, US2, US6 and US7 work; run Phase 9's PR 1 tasks, then open PR 1.
+## Phase 5c: User Story 10 — Set a clip's start, length and loop from the Clip section (Priority: P2) — PR 1
+
+**Goal**: The Clip section's Start, Length and Loop (and the loop's length) edit the clip instead of only showing it (FR-032–FR-034).
+
+**Independent Test**: spec.md § User Story 10.
+
+- [X] T086 [US10] Engine: add `ClipOps::clearArrangementClipLoop(trackId, clipIndex, checkpoint)` in `src/native/nota.engine/modules/engine/src/clips/ClipPersistenceOps.cpp` (MIDI clips: reset `loopRegion`, keep `lengthBeats`; audio clips refused), `Engine::Clip::clearArrangementLoop` in the public clip API and `nota_clip_clear_arrangement_loop(engine, track_id, clip_index, checkpoint)` in `modules/c_abi` (additive); run `clang-format -i` on every touched native file
+- [X] T087 [P] [US10] Interop: `NativeMethods.ClipClearArrangementLoop` and `NotaEngine.ClearArrangementClipLoop` in `src/managed/Nota.Infrastructure/Interop/`, plus the `IAudioEngine` member and every fake engine that implements it
+- [X] T088 [US10] `ClipGeometry` hooks (start, length, loop, loop length — each a getter and a setter that reports success) passed to `src/managed/Nota.App/ClipPropsView.cs`; Start and Length become value controls (typed bars.beats.16ths via `ValueEntry`, vertical drag by the snap step), the Loop switch is enabled, and a loop-length read-out beside it is editable while Loop is on; a refused change repaints the clip's value
+- [X] T089 [US10] Wire the hooks in `src/managed/Nota.App/MainWindow.Detail.cs`: arrangement editor → `MoveClip` / `TrimClip` / `SetArrangementClipLoop` / `ClearArrangementClipLoop` on the active clip, then `Timeline.Refresh()` and the editor reload; Session slot → `SetSessionSlotLength`, no Start, Loop on and unavailable; values follow arrangement drags and undo (FR-034)
+- [X] T090 [P] [US10] Smoke tests: clearing a MIDI clip's loop keeps its length and plays its notes once, is one undo step and is refused for audio clips (engine checks in `tests/Nota.SmokeTest/`); the bars.beats.16ths parse for Start and Length round-trips `Position` / `Duration`
+- [X] T091 [US10] Labels and tooltips in `src/managed/Nota.Application/Localization/en.json` (loop length, "A Session slot always loops", refusal messages); remove `clip_props.clips_always_loop` if nothing uses it
+
+**Checkpoint (PR 1 done)**: US1, US2, US6, US7 and US10 work; run Phase 9's PR 1 tasks, then open PR 1.
 
 ---
 
@@ -239,7 +252,7 @@ items before PR 2, and so on.
 
 - [ ] T062 (PR 1) Rewrite DESIGN.md § Editor settings strip and § Audio editor for the one-row header, status line and side panel with rail; add the #1224 control move to § Accepted exceptions; run `python3 scripts/design-html.py`
 - [ ] T063 (PR 1) Rewrite the file header comments of `src/managed/Nota.App/ClipEditorView.cs`, `AudioClipEditorView.cs`, `ClipPropsView.cs`, `MidiToolsView.cs` and `ClipEditorKit.cs`, which describe the old 38 px header, settings strip and two-column panels
-- [ ] T064 [P] CHANGELOG.md `[Unreleased]` entry per PR (Changed: the layout; Added: the tools; Added: chords and keep in scale)
+- [X] T064 [P] CHANGELOG.md `[Unreleased]` entry per PR (Changed: the layout; Added: the tools; Added: chords and keep in scale)
 - [ ] T065 [P] Run the nota-features skill for FEATURES.md per PR
 - [ ] T066 [P] Run the nota-docs skill per PR (clip editor and piano roll pages, EN + RU, new screenshots)
 - [ ] T067 [P] Run the nota-shortcuts skill in PR 2 and PR 3 (tool keys, Shift+key for the secondary tool, the Tab hold, right-click delete, segment bend and its double-click on the Shortcuts screen)
@@ -274,6 +287,7 @@ items before PR 2, and so on.
 - **US4**: T045–T050 in parallel; then T051–T056.
 - **US5**: T057–T059 in parallel; then T060, T061.
 - **US7**: T072 and T073 in parallel; then T074, T075.
+- **US10**: T086, then T087 and T088 in parallel; then T089, T090, T091.
 - **US9**: T076 and T077 in parallel; T078 and T079 in parallel after them.
 
 ## Implementation strategy

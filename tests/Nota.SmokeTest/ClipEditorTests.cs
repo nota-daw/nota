@@ -135,6 +135,22 @@ internal static class ClipEditorTests
         yield return (PanelSections.IndexOf(new[] { "Clip", "Notes" }, "Notes", 0) == 1 && PanelSections.IndexOf(new[] { "Clip", "Notes" }, "Old", 0) == 0,
             "sections: an unknown remembered section falls back to the default");
 
+        // ---- BeatText (specs/125, US10) ---------------------------------------------------
+        bool beatRoundTrip = true;
+        foreach (int bpb in new[] { 3, 4, 7 })
+            for (double b = 0; b < 40; b += 0.25)
+            {
+                beatRoundTrip &= BeatText.ParsePosition(BeatText.Position(b, bpb, Inv), bpb) is double p && Near(p, b);
+                beatRoundTrip &= BeatText.ParseDuration(BeatText.Duration(b, bpb, Inv), bpb) is double d && Near(d, b);
+            }
+        yield return (beatRoundTrip, "beats: every shown start and length reads back as the same value");
+        yield return (BeatText.ParsePosition("9", 4) is double bar9 && Near(bar9, 32)
+                      && BeatText.ParseDuration("0.2", 4) is double twoBeats && Near(twoBeats, 2),
+            "beats: the trailing parts can be left out");
+        yield return (BeatText.ParsePosition("0.1.1", 4) is null && BeatText.ParsePosition("1.5.1", 4) is null
+                      && BeatText.ParseDuration("1.4.0", 4) is null && BeatText.ParseDuration("x", 4) is null,
+            "beats: a bar before 1, a beat past the bar or text is refused");
+
         // ---- ClipStripLayout (specs/125, US7) -------------------------------------------
         // 30 clips of one track, one bar each, two of them overlapping a neighbour.
         var oneTrack = new List<Nota.Application.Editing.ClipStripLayout.Bar>();

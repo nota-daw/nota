@@ -42,9 +42,10 @@ expectations), [`BUILD.md`](../../BUILD.md), [`DESIGN.md`](../../DESIGN.md),
 **Delivery.** One spec, three pull requests (constitution V — one logical change per PR),
 each usable on its own:
 
-1. **Layout** — User Stories 1, 2, 6 and 7: one header row, status line, side panel with the
+1. **Layout** — User Stories 1, 2, 6, 7 and 10: one header row, status line, side panel with the
    section rail and the left/right setting, the Hear toggle, the scale display, the compact
-   Track-mode clip strip. No new editing behaviour; today's gestures keep working.
+   Track-mode clip strip, and Start, Length and Loop made editable in the Clip section. No new
+   note-editing behaviour; today's gestures keep working.
 2. **Core tools** — User Stories 3, 8 (Select, Draw, Erase part) and 9: the tool palette with
    Select, Draw and Erase (covers #554), the same three in the MPE expression lanes, and
    segment bending in the lanes.
@@ -273,9 +274,36 @@ bends, plays back bent, and a double-click straightens it.
 
 ---
 
+### User Story 10 - Set a clip's start, length and loop from the Clip section (Priority: P2)
+
+A user wants an arrangement clip to start on bar 9, last four bars and repeat its first bar.
+Today the Clip section shows Start, Length and Loop but none of them can be changed — the
+values are read-outs and the Loop switch is greyed — so the user has to drag the clip's edges
+and loop handle in the arrangement. After the change, the user types into Start and Length (or
+drags them), and turns Loop on or off and sets the loop's length, right in the panel.
+
+**Why this priority**: The section has promised these controls since the first clip editor;
+they are the quickest way to set exact clip geometry, and the panel is where users look for them.
+
+**Independent Test**: Open an arrangement MIDI clip, type `9.1.1` into Start, `4.0.0` into
+Length, turn Loop on and set its length to `1.0.0`; the clip moves to bar 9 in the arrangement,
+is four bars long and plays its first bar four times. Undo takes back each change in turn.
+
+**Acceptance Scenarios**:
+
+1. **Given** an arrangement MIDI clip open in the editor, **When** the user types a position into Start (or drags it), **Then** the clip moves there in the arrangement, its notes move with it, and the editor follows.
+2. **Given** that clip, **When** the user types a length into Length (or drags it), **Then** the clip's end moves (its start stays), as dragging its right edge in the arrangement does.
+3. **Given** a clip with Loop off, **When** the user turns Loop on, **Then** the clip repeats its content from the clip's start; the loop length shows next to the switch and can be typed or dragged; Length then sets how many times it repeats.
+4. **Given** a looping clip, **When** the user turns Loop off, **Then** the clip keeps its length and plays its notes once.
+5. **Given** a new start or length that would make the clip overlap the next clip on the track, **When** the user confirms it, **Then** the change is refused as the arrangement refuses it, and the read-out returns to the clip's value.
+6. **Given** a Session slot clip, **When** the user opens the Clip section, **Then** Length (the slot's loop length) can be set; Start is not shown and Loop shows on and unavailable, because a slot always loops.
+7. **Given** any of these changes, **When** the user presses Undo, **Then** exactly that change is taken back.
+
+---
+
 ### Edge Cases
 
-- A clip from a Session slot: the same tools and panel apply; Clip/Track and loop rules stay as they are today.
+- A clip from a Session slot: the same tools and panel apply; Clip/Track and loop rules stay as they are today (a slot always loops; its Length sets the loop).
 - Several clips open in the editor at once (multi-clip editing): tools act on the clip the pointer is over, as editing does today.
 - Draw or Paint lands on existing notes of the same pitch: today's replace-on-land behaviour applies (the covered notes are cut or removed, shown faint until the gesture ends).
 - A drag that leaves the visible grid: the view scrolls as it does for a drag today, and the gesture continues.
@@ -291,6 +319,9 @@ bends, plays back bent, and a double-click straightens it.
 - Line or Draw in the Bend lane past the bend range: values are clamped to the range, as today.
 - Bending a segment while snap is on: the bend is not snapped; only point positions snap.
 - A bent segment whose end point is then moved: the bend amount is kept.
+- A clip shared with linked copies (same source): Start moves only this clip; Length and Loop change the shared content's loop as the arrangement's own handles do.
+- Start typed before bar 1, or Length or loop length of zero: refused; the read-out returns to the clip's value.
+- Several clips open (multi-clip or Track mode): the Clip section edits the active clip.
 
 ## Requirements *(mandatory)*
 
@@ -358,6 +389,9 @@ bends, plays back bent, and a double-click straightens it.
 - **FR-030b**: The clip strip MUST be at most three rows high (the edited track plus two reference tracks); further shown reference tracks MUST move behind a "+N" chip whose menu lists them with their eye toggles. The strip MUST also offer a clip menu listing every clip of the open tracks; picking one makes it active and brings it into view.
 - **FR-030c**: Clip bars wide enough MUST show the clip's name; the active clip MUST use the selected-clip outline (ink 1, not orange).
 - **FR-031**: Out-of-scale notes MUST be marked with a hatch over their track colour only — no red edge, since red means "error" elsewhere in Nota and an out-of-scale note can be intended.
+- **FR-032**: The Clip section's Start, Length and Loop MUST be editable for an arrangement MIDI clip: Start and Length by typing (bars.beats.16ths) and by vertical drag like every value control, Loop by its switch, and the loop's length (shown beside the switch while Loop is on) by typing or drag. Start moves the clip; Length moves its end; Loop on makes the clip repeat its content from its start with a loop as long as the clip; Loop off keeps the length and plays the notes once. Each change MUST be one undo step and MUST follow the arrangement's rules (no overlap with the next clip, no start before bar 1).
+- **FR-033**: For a Session slot clip the Clip section MUST offer Length (the slot's loop length, editable); Start MUST NOT be shown and Loop MUST show on and unavailable, with a tooltip saying a slot always loops.
+- **FR-034**: The Clip section's values MUST follow changes made elsewhere (dragging the clip, its edges or its loop handle in the arrangement, undo) at once.
 
 ### Key Entities
 
@@ -378,6 +412,7 @@ bends, plays back bent, and a double-click straightens it.
 - **SC-006**: In a hallway test, at least 4 of 5 users tell whether Hear is on and which rows are in the scale on first look, in every colour theme.
 - **SC-007**: Every control listed in FR-030 is present after the change (checked against the table, one by one).
 - **SC-008**: In Track mode the clip strip is at most three rows high whatever the number of clips or reference tracks, and every clip can be made active in at most two clicks.
+- **SC-010**: Setting a clip's start, length and loop to exact values takes typing three values and one switch in the Clip section, without leaving the editor.
 - **SC-009**: A two-point ease in a controller lane takes two clicks and one drag (place, place, bend), against five or more hand-placed points today.
 
 ## Assumptions
@@ -389,7 +424,7 @@ bends, plays back bent, and a double-click straightens it.
 - #554 is folded into step 2; its author is invited to build or review that step.
 - Lasso, Paint patterns, the chord stamp, Line in the note grid, Split, Mute and Keep in scale are new behaviour, in scope for step 3.
 - The section-rail threshold (~420 px) is the height where the MIDI panel's stacked sections stop fitting at the default text size; the rule is "stack when they fit", not the number.
-- No engine change is expected: tools edit clip data through the existing editing paths. Lane segments already store a curve; MPE expression points do not, so a per-segment bend there would need an engine change and is left to a follow-up issue.
+- No engine change is expected for the tools: they edit clip data through the existing editing paths. Turning a clip's loop off (FR-032) needs one small engine call — the engine can set a clip's loop but not clear it; it is added in step 1 as an additive C ABI function. Lane segments already store a curve; MPE expression points do not, so a per-segment bend there would need an engine change and is left to a follow-up issue.
 - Track mode keeps opening the track's arrangement MIDI clips as today; only how the strip lays them out changes.
 
 ## Nota Compliance Checklist *(review before implementation; re-check in tasks.md)*

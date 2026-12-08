@@ -16897,6 +16897,7 @@ foreach (var (ok, label) in ArticulationImportTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationFileTests.Run()) Check(ok, label);
 CheckMidiClipTrim();
 foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
+foreach (var (ok, label) in MidiClipLoopTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationEngineTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationManagerTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationUiTests.Run()) Check(ok, label);

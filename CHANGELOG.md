@@ -40,6 +40,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   **Preferences → Editing → Side panel** puts it on the right, and the header's panel
   button hides it. The scale's switch, key and mode share one header chip, and
   **Hear** is a labelled toggle.
+- The clip editor's **Clip** section now edits the clip: drag or type **Start** and
+  **Length** (bars.beats.16ths) to move and resize it, and turn **Loop** on or off with the
+  loop's length beside the switch. Each change is one undo step. A Session slot's Length
+  sets its loop.
 - With a scale on, the Piano Roll shades in-scale rows lighter and the root brightest,
   names the scale notes on the keyboard and hatches notes outside the scale.
 - The Track-mode clip strip keeps one row per track (at most three) instead of a row per

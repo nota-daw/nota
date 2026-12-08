@@ -35,6 +35,7 @@ class NOTA_ENGINE_CORE_API Engine::Clip {
     uint64_t sourceId() const;
     bool arrangementLoop(double& begin, double& end, double& offset) const;
     bool setArrangementLoop(double begin, double end, double offset, double duration, bool checkpoint);
+    bool clearArrangementLoop(bool checkpoint);
     bool restoreSourceId(uint64_t id);
     bool audioLoopTiming(double& offset, double& duration, int32_t& fades) const;
     bool restoreAudioLoopTiming(double offset, double duration, int32_t fades);

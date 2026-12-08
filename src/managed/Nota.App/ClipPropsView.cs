@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // The MIDI clip editor's Clip and Notes sections of the side panel (specs/125): Clip — the
-// Clip | Track switch for arrangement clips, Start / Length in bars.beats.16ths, the Loop switch
-// and its length, Auto expand; Notes — the selection's read-outs (the selected note's pitch,
+// Clip | Track switch for arrangement clips, Start and Length in bars.beats.16ths, the Loop
+// switch and the loop's length (each dragged or typed; they move, resize and loop the clip
+// through the host's ClipGeometry, US10 — a Session slot has no Start and always loops),
+// Auto expand; Notes — the selection's read-outs (the selected note's pitch,
 // start, length and velocity, or the count, range and velocity of several, each typed into in
 // place), Quantize with its own step and strength, and Transpose (− value +). The selection
 // also reads as one line for the status line. Edits drive the PianoRollView; read-outs follow
@@ -33,9 +35,11 @@ public sealed class ClipPropsView
     private const double LabelW = 64;
 
     private readonly PianoRollView _roll;
-    private readonly TextBlock _startText = Mono("");
-    private readonly TextBlock _lengthText = Mono("");
-    private readonly TextBlock _loopText = Mono("", NotaType.Body, NotaPalette.TextSecondary);
+    private readonly ClipGeometry? _geometry;
+    private double _startBeat;
+    private readonly ClipBeatField? _start;
+    private readonly ClipBeatField _length, _loopLength;
+    private readonly Action _syncLoop;
     private readonly TextBlock _transposeText = Mono("");
     private readonly TextBlock _gridText = Mono("");
     private readonly TextBlock _selText = StripLabel(Loc.T("clip_props.no_notes_selected"));
@@ -60,22 +64,44 @@ public sealed class ClipPropsView
 
     /// <param name="mode">The Clip | Track switch (specs/059) leading the Clip section; none for
     /// a Session slot.</param>
-    public ClipPropsView(PianoRollView roll, double startBeat, Control? mode = null)
+    /// <param name="geometry">How Start, Length and Loop read and change the active clip; none
+    /// leaves them read-only.</param>
+    public ClipPropsView(PianoRollView roll, double startBeat, Control? mode = null, ClipGeometry? geometry = null)
     {
         _roll = roll;
-        _startText.Text = Position(startBeat);
+        _geometry = geometry;
+        _startBeat = startBeat;
         _gridText.Text = roll.Grids.Quantize.Label;
 
-        // Clip — clips always loop in this model; the switch waits for a per-clip loop, so it
-        // shows on, greyed (it can't be turned off yet), with the loop length beside it. An
-        // arrangement clip leads with its Clip | Track switch (specs/059).
-        var loop = SwitchRow(Loc.T("common.loop"), () => true, () => { }, out _, _loopText);
-        loop.IsEnabled = false;
-        ToolTip.SetTip(loop, Loc.T("clip_props.clips_always_loop"));
+        // Clip — Start and Length move and resize the clip; Loop repeats its content, the loop's
+        // length beside the switch while it is on. A Session slot has no Start and always loops,
+        // so its switch shows on and unavailable. An arrangement clip leads with its Clip | Track
+        // switch (specs/059).
+        int Bpb() => Meter.BeatsPerBar;
+        bool alwaysLoops = geometry?.Loop is null;
+        double ClipLength() => geometry?.Length() ?? _roll.ActiveLengthBeats;
+        if (geometry is null || geometry.Start is not null)
+            _start = new ClipBeatField(() => geometry?.Start?.Invoke() ?? _startBeat, Position,
+                t => BeatText.ParsePosition(t, Bpb()), geometry?.MoveTo, 0, Loc.T("common.start"));
+        _length = new ClipBeatField(ClipLength, Duration, t => BeatText.ParseDuration(t, Bpb()),
+            geometry?.Resize, 0.25, Loc.T("common.length"));
+        _loopLength = new ClipBeatField(() => geometry?.Loop?.Invoke() ?? ClipLength(), Duration,
+            t => BeatText.ParseDuration(t, Bpb()), alwaysLoops ? null : v => geometry!.SetLoop?.Invoke(v) == true,
+            0.25, Loc.T("clip_props.loop_length"));
+        _loopLength.Control.Width = 76;
+        bool Looping() => alwaysLoops || geometry!.Loop!() is not null;
+        var loop = SwitchRow(Loc.T("common.loop"), Looping, () =>
+        {
+            if (alwaysLoops || geometry!.SetLoop is not { } setLoop) return;
+            setLoop(Looping() ? null : ClipLength());
+            OnRollChanged();
+        }, out _syncLoop, _loopLength.Control);
+        loop.IsEnabled = !alwaysLoops && geometry!.SetLoop is not null;
+        ToolTip.SetTip(loop, alwaysLoops ? Loc.T("clip_props.slot_always_loops") : Loc.T("clip_props.loop_tip"));
         var clip = new StackPanel { Spacing = 8 };
         if (mode is not null) clip.Children.Add(mode);
-        clip.Children.Add(Row(Loc.T("common.start"), Field(_startText)));
-        clip.Children.Add(Row(Loc.T("common.length"), Field(_lengthText)));
+        if (_start is not null) clip.Children.Add(Row(Loc.T("common.start"), _start.Control));
+        clip.Children.Add(Row(Loc.T("common.length"), _length.Control));
         clip.Children.Add(loop);
         if (roll.CanAutoExpand)
         {
@@ -142,9 +168,13 @@ public sealed class ClipPropsView
         return g;
     }
 
-    /// <summary>Re-points the START read-out after the clip moved or was trimmed from the
-    /// left in the arrangement. LENGTH / LOOP follow the roll's own Changed event.</summary>
-    public void SetStart(double startBeat) => _startText.Text = Position(startBeat);
+    /// <summary>Re-reads Start, Length and Loop after the clip moved, was trimmed or re-looped in
+    /// the arrangement (or the active clip changed). They also follow the roll's Changed event.</summary>
+    public void SetStart(double startBeat)
+    {
+        _startBeat = startBeat;
+        PaintClip();
+    }
 
     /// <summary>The bar length changed (#405): every bar.beat read-out re-counts.</summary>
     public void Recount(double startBeat)
@@ -155,10 +185,17 @@ public sealed class ClipPropsView
 
     private void OnRollChanged()
     {
-        double len = _roll.ActiveLengthBeats;   // the active clip's own length, several clips open or one
-        _lengthText.Text = Duration(len);
-        _loopText.Text = string.Format(NotaNum.Culture, "{0:0.##} {1}", len, Math.Abs(len - 1) < 1e-9 ? Loc.T("clip_props.beat") : Loc.T("clip_props.beats"));
+        PaintClip();
         PaintSelection();
+    }
+
+    private void PaintClip()
+    {
+        _start?.Refresh();
+        _length.Refresh();
+        _loopLength.Refresh();
+        _syncLoop();
+        _loopLength.Control.IsVisible = _geometry?.Loop is null || _geometry.Loop() is not null;
     }
 
     private void Transpose(int d)

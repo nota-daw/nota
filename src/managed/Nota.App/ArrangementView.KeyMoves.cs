@@ -88,6 +88,18 @@ public partial class ArrangementView
 
     internal void RaiseClipsMoved(ClipBlockMove move) => ClipsMoved?.Invoke(move);
 
+    /// <summary>Moves one clip to <paramref name="startBeat"/> as one undo step, the way a drag
+    /// lands it (the clip editor's Start, specs/125 US10). False when the move was refused.</summary>
+    public bool MoveClipTo(int trackId, int clipIndex, double startBeat)
+    {
+        if (_engine is null || startBeat < 0) return false;
+        if (MoveBlock(new[] { (trackId, clipIndex, trackId, startBeat) }) is not { } move) return false;
+        Refresh();
+        ReselectPlaced(move);
+        ClipsMoved?.Invoke(move);
+        return true;
+    }
+
     /// <summary>Each given track's clip starts, by index (a snapshot to compare after undo / redo).</summary>
     internal IReadOnlyDictionary<int, IReadOnlyList<double>> ClipStartsOf(IEnumerable<int> tracks)
         => tracks.ToDictionary(t => t, ClipStarts);

@@ -123,6 +123,7 @@ class ClipOps {
     bool arrangementClipLoop(int32_t trackId, int32_t clipIndex, double& begin, double& end, double& offset) const;
     bool setArrangementClipLoop(
         int32_t trackId, int32_t clipIndex, double begin, double end, double offset, double duration, bool checkpoint);
+    bool clearArrangementClipLoop(int32_t trackId, int32_t clipIndex, bool checkpoint);
     bool audioLoopTiming(int32_t trackId, int32_t clipIndex, double& offset, double& duration, int32_t& fades) const;
     bool restoreAudioLoopTiming(int32_t trackId, int32_t clipIndex, double offset, double duration, int32_t fades);
     int32_t makeLoopOccurrenceUnique(int32_t trackId, int32_t clipIndex, double beat);

@@ -41,7 +41,7 @@ public sealed partial class ClipEditorView : UserControl
 
     public ClipEditorView(PianoRollView roll, string clipName, double startBeat,
                           IAudioEngine? engine = null, int trackId = -1, int clipIndex = -1, double lengthBeats = 4,
-                          Action<bool>? setTrackMode = null)
+                          Action<bool>? setTrackMode = null, ClipGeometry? geometry = null)
     {
         Roll = roll;
         _engine = engine;
@@ -54,7 +54,7 @@ public sealed partial class ClipEditorView : UserControl
         // The side panel: Clip, Notes, Scale, Display, and Generate on its own. Generate's
         // preview runs only while its section is on screen, since its whole point is watching
         // the roll change while you turn a knob.
-        _props = new ClipPropsView(roll, startBeat, ModeControl(roll, setTrackMode));
+        _props = new ClipPropsView(roll, startBeat, ModeControl(roll, setTrackMode), geometry);
         _tools = new MidiToolsView(roll);
         _panel = new ClipSidePanel(ClipPanelKind.Midi, new[]
         {

@@ -13,7 +13,8 @@ that never scrolls (on the left by default). Approach ([research.md](research.md
 every existing gesture path (placement, overwrite, controller strokes, the note mute flag)
 and add the tools as pure stroke functions in `Nota.Application/Editing/EditTools/` that new
 view partials route pointers into; replace the two-column side-panel flow with a rail panel
-driven by a pure layout function. UI-only — no engine or C ABI change. Delivered as three
+driven by a pure layout function. UI-only apart from one additive C ABI call that clears a
+clip's arrangement loop (US10). Delivered as three
 pull requests.
 
 ## Nota: Read Before Planning
@@ -60,15 +61,15 @@ glyphs; 3 PRs
 | Principle | Status | Notes |
 |---|---|---|
 | 0. Approved issue first | Pass | #1224 carries `approved`; #554 folded into PR 2 |
-| I. Real-time audio safety | Pass | UI-only; edits use existing commit paths |
-| II. Boundary discipline | Pass | No ABI change (`muted` already in `NotaNoteData`) |
+| I. Real-time audio safety | Pass | UI-only; edits use existing commit paths; clearing a loop republishes the track like setting one |
+| II. Boundary discipline | Pass | One additive C ABI function (`nota_clip_clear_arrangement_loop`), no type change (`muted` already in `NotaNoteData`) |
 | III. Licensing hygiene | Pass | No dependency; new files get the SPDX header |
 | IV. Verification gate | Pass | Smoke test extended for the pure layout and stroke code |
 | V. One logical change per PR | Pass | Three PRs: layout; core tools; more tools |
 | VI. Docs in sync | Planned | CHANGELOG, FEATURES (nota-features), manual (nota-docs), Shortcuts (nota-shortcuts), DESIGN.md per PR |
 | VII. Spec-first | Pass | This spec and plan |
 | VIII. Safety rules not weakened | Pass | — |
-| IX. Native gates | N/A | No native code |
+| IX. Native gates | Pass | One small native addition (US10): `clang-format`, strict warnings, headers unchanged in size class |
 
 Re-check after Phase 1: unchanged. One design-guide exception (moving clip-editor controls)
 is approved by #1224 and recorded in DESIGN.md § Accepted exceptions (R11) — a style-guide
@@ -144,12 +145,15 @@ the smoke test, like `PanelColumns` today); views gain focused partials instead 
 
 ## Phases and pull requests
 
-**PR 1 — Layout (US1, US2, US6, US7)**: `ClipStripLayout` and the compact Track-mode strip;
+**PR 1 — Layout (US1, US2, US6, US7, US10)**: `ClipStripLayout` and the compact Track-mode strip;
 `PanelSections` + `ClipSidePanel` + status line; one-row
 header for both editors; `ClipPropsView` → Clip and Notes sections; `MidiToolsView` →
 Generate section; audio inspector → panel sections; panel side setting; Hear toggle; scale
 rows, keyboard labels and out-of-scale hatch; remove `ColumnFlow`/`SectionColumns`/
-`PanelColumns`; DESIGN.md sections; docs. No tool palette yet.
+`PanelColumns`; Start, Length and Loop editable in the Clip section through `ClipGeometry`
+hooks (move, trim, set or clear the arrangement loop; the Session slot length), with one
+additive engine call, `nota_clip_clear_arrangement_loop` (the engine could set a loop but not
+clear one); DESIGN.md sections; docs. No tool palette yet.
 
 **PR 2 — Select, Draw, Erase (US3, US8 part, US9; closes #554)**: `SegmentBend` in the
 piano roll's lanes and the same hit/cursor in the clip envelopes, audio envelope and
