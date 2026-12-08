@@ -93,6 +93,13 @@ public partial class ArrangementView
     public bool MoveClipTo(int trackId, int clipIndex, double startBeat)
     {
         if (_engine is null || startBeat < 0) return false;
+        // A drag may carve the clips it lands on; a typed Start may not (US10): a move onto
+        // another clip of the track is refused and leaves both as they are.
+        if (!_engine.TryGetClipInfo(trackId, clipIndex, out var self)) return false;
+        double end = startBeat + self.LengthBeats;
+        for (int k = 0; _engine.TryGetClipInfo(trackId, k, out var other); k++)
+            if (k != clipIndex && other.StartBeat < end - 1e-9 && startBeat < other.StartBeat + other.LengthBeats - 1e-9)
+                return false;
         if (MoveBlock(new[] { (trackId, clipIndex, trackId, startBeat) }) is not { } move) return false;
         Refresh();
         ReselectPlaced(move);
