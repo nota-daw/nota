@@ -34,6 +34,9 @@ public static class SegmentBend
             if (beat < a.Beat || beat > b.Beat) continue;
             double span = b.Beat - a.Beat;
             if (span <= 0) return -1;
+            // A flat segment has no curve to bend: a press on it stays the lane's own gesture
+            // (Draw, or a freehand redraw over the curve).
+            if (Math.Abs(b.Value - a.Value) < 1e-4) return -1;
             if (Near(a, x, y, beatToX, valueToY, tolerance) || Near(b, x, y, beatToX, valueToY, tolerance)) return -1;
             double v = AutomationCurve.Lerp(a.Value, b.Value, (beat - a.Beat) / span, a.Curve);
             return Math.Abs(valueToY(v) - y) <= tolerance ? k - 1 : -1;

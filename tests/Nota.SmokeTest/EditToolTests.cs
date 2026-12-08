@@ -94,8 +94,8 @@ internal static class EditToolTests
         static double XB(double x) => x / 100;
         static double VY(double v) => 100 - v * 100;
         var rise = new[] { new BendPoint(0, 0, 0f), new BendPoint(1, 1, 0f), new BendPoint(2, 1, 0f) };
-        yield return (SegmentBend.Hit(rise, 50, 50, BX, XB, VY) == 0 && SegmentBend.Hit(rise, 150, 0, BX, XB, VY) == 1,
-            "bend: the pointer on a segment's line finds its left point");
+        yield return (SegmentBend.Hit(rise, 50, 50, BX, XB, VY) == 0 && SegmentBend.Hit(rise, 150, 0, BX, XB, VY) == -1,
+            "bend: the pointer on a segment's line finds its left point; a flat segment is not grabbed");
         yield return (SegmentBend.Hit(rise, 2, 98, BX, XB, VY) == -1 && SegmentBend.Hit(rise, 50, 20, BX, XB, VY) == -1,
             "bend: near a point, or away from the line, there is no segment");
         yield return (SegmentBend.Bend(0.5, 0.5, 0.9) == 0f, "bend: a flat segment stays straight");
