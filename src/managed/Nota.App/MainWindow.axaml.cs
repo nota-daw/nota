@@ -469,6 +469,10 @@ public partial class MainWindow : Window
         {
             if (_editorRoll is { IsSessionSlot: false } roll) roll.ProjectMeterGrid = Timeline.ProjectMeterGrid;
         };
+        // The clip editor's side panel: its side, and per editor kind shown and picked section.
+        ClipPanelPrefs.Load(vm.Settings.Current);
+        ClipPanelPrefs.Changed -= OnClipPanelPrefsChanged;
+        ClipPanelPrefs.Changed += OnClipPanelPrefsChanged;
         // The piano roll's note audition (speaker chip) persists too.
         PianoRollView.AuditionEnabled = vm.Settings.Current.PianoRollAudition;
         PianoRollView.AuditionToggled -= OnAuditionToggled;
@@ -1055,6 +1059,13 @@ public partial class MainWindow : Window
     {
         if (_vm is null) return;
         _vm.Settings.Current.PianoRollNoteColorByArticulation = PianoRollView.NoteColorByArticulation;
+        _vm.Settings.Save();
+    }
+
+    private void OnClipPanelPrefsChanged()
+    {
+        if (_vm is null) return;
+        ClipPanelPrefs.Store(_vm.Settings.Current);
         _vm.Settings.Save();
     }
 

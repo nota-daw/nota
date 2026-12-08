@@ -102,35 +102,60 @@ internal static class ClipEditorTests
         yield return (Near(WarpRemap.OldBeatAt(src3, beat3, stretched, 10), 8, 1e-9) && Near(WarpRemap.OldBeatAt(src3, beat3, stretched, 7.5), 6.5, 1e-9),
             "remap: dragging the last marker stretches the last segment");
 
-        // ---- PanelColumns (specs/055) ------------------------------------------------
-        // The MIDI inspector's four sections (Clip, Quantize, Transpose, Selection), 37px apart.
-        double[] insp = { 80, 70, 50, 140 };
-        const double g = 37;
-        double one = PanelColumns.Stack(insp, 0, 4, g);
-        yield return (Near(one, 340 + 3 * g), "columns: one column stacks every section and the gaps between");
-        var fits = PanelColumns.Choose(insp, g, one, true);
-        yield return (fits.Columns == 1 && fits.Split == 4, "columns: one column while it fits the height, even with room for two");
-        var tall = PanelColumns.Choose(insp, g, 300, true);
-        yield return (tall.Columns == 2 && tall.Split == 2 && Near(tall.Height, 190 + g),
-            "columns: two columns when one would scroll — Clip · Quantize, then Transpose · Selection");
-        var narrow = PanelColumns.Choose(insp, g, 300, false);
-        yield return (narrow.Columns == 1 && Near(narrow.Height, one), "columns: a narrow editor keeps one column and scrolls");
-        var cramped = PanelColumns.Choose(insp, g, 100, true);
-        yield return (cramped.Columns == 2 && cramped.Height > 100, "columns: two columns still scroll when even they don't fit");
-        yield return (PanelColumns.Choose(new double[] { 400 }, g, 100, true).Columns == 1, "columns: a lone section never takes a second column");
-        // Every split keeps order and wholeness: the chosen one is the shortest taller column.
-        double[] mixed = { 120, 30, 30, 30, 200, 10 };
-        int k = PanelColumns.BestSplit(mixed, g);
-        double best = Math.Max(PanelColumns.Stack(mixed, 0, k, g), PanelColumns.Stack(mixed, k, 6, g));
-        bool shortest = true;
-        for (int s = 1; s < 6; s++) shortest &= best <= Math.Max(PanelColumns.Stack(mixed, 0, s, g), PanelColumns.Stack(mixed, s, 6, g));
-        yield return (shortest && k is > 0 and < 6, "columns: the split leaves the taller column shortest");
-        // Room for a second column leaves the canvas its minimum and the header what it needs beside the cell.
-        yield return (PanelColumns.RoomForTwo(1000, 463, 480, 0) && !PanelColumns.RoomForTwo(900, 463, 480, 0),
-            "columns: a second column leaves the canvas its minimum width");
-        yield return (!PanelColumns.RoomForTwo(1150, 463, 480, 700) && PanelColumns.RoomForTwo(1163, 463, 480, 700),
-            "columns: a second column leaves the header the width of its controls");
-        yield return (PanelColumns.BestSplit(new double[] { 50, 50 }, g) == 1 && PanelColumns.BestSplit(new double[] { 10, 50, 10 }, g) == 2,
-            "columns: on a tie the first column takes more");
+        // ---- PanelSections (specs/125) ----------------------------------------------
+        // The MIDI side panel: Clip, Notes, Scale, Display, Generate (index 4), 29px apart.
+        double[] sec = { 120, 150, 110, 40, 330 };
+        double[] more = { 26, 40, 0, 0, 60 };
+        const double gap = 29;
+        double stacked = PanelSections.Stacked(sec, 4, gap);
+        yield return (Near(stacked, 420 + 3 * gap), "sections: a stack holds every section but Generate, with the gaps between");
+        var tallPanel = PanelSections.Choose(sec, 1, 4, 600, gap, more);
+        yield return (tallPanel.Mode == PanelSections.Mode.Stack && tallPanel.Picked == 1 && Near(tallPanel.Height, stacked),
+            "sections: a tall panel stacks them and keeps the pick as the focused one");
+        var shortPanel = PanelSections.Choose(sec, 1, 4, 300, gap, more);
+        yield return (shortPanel.Mode == PanelSections.Mode.Single && Near(shortPanel.Height, 150),
+            "sections: a short panel shows only the picked section");
+        var tiny = PanelSections.Choose(sec, 1, 4, 120, gap, more);
+        yield return (tiny.Mode == PanelSections.Mode.SingleWithOverflow && Near(tiny.Height, 110),
+            "sections: a section taller than the panel moves its secondary rows to More");
+        var generate = PanelSections.Choose(sec, 4, 4, 2000, gap, more);
+        yield return (generate.Mode == PanelSections.Mode.Single && generate.Picked == 4,
+            "sections: Generate always shows on its own, however tall the panel");
+        // Text size +2 pt grows every section about 18 %: the same panel height stops stacking.
+        double[] big = Array.ConvertAll(sec, h => h * 1.18);
+        yield return (PanelSections.Choose(sec, 0, 4, 520, gap, more).Mode == PanelSections.Mode.Stack
+                      && PanelSections.Choose(big, 0, 4, 520, gap, more).Mode == PanelSections.Mode.Single,
+            "sections: the threshold follows the measured heights, not a fixed number");
+        // At 240 px of content every audio section (no Generate) fits alone or with More.
+        double[] audio = { 110, 150, 190, 40 };
+        double[] audioMore = { 0, 0, 30, 0 };
+        bool fitsAll = true;
+        for (int i = 0; i < audio.Length; i++) fitsAll &= PanelSections.Choose(audio, i, -1, 240, gap, audioMore).Height <= 240;
+        yield return (fitsAll, "sections: at 240 px no audio section needs a scroll bar");
+        yield return (PanelSections.IndexOf(new[] { "Clip", "Notes" }, "Notes", 0) == 1 && PanelSections.IndexOf(new[] { "Clip", "Notes" }, "Old", 0) == 0,
+            "sections: an unknown remembered section falls back to the default");
+
+        // ---- ClipStripLayout (specs/125, US7) -------------------------------------------
+        // 30 clips of one track, one bar each, two of them overlapping a neighbour.
+        var oneTrack = new List<Nota.Application.Editing.ClipStripLayout.Bar>();
+        for (int c = 0; c < 30; c++) oneTrack.Add(new(7, c, c * 4, c * 4 + 4, false));
+        oneTrack[10] = oneTrack[10] with { End = 46 };   // over clip 11
+        oneTrack[20] = oneTrack[20] with { End = 86 };   // over clip 21
+        var strip = Nota.Application.Editing.ClipStripLayout.Build(oneTrack, 7, Array.Empty<int>());
+        yield return (strip.RowCount == 1 && strip.Rows.All(r => r == 0), "strip: one track's clips share one row");
+        yield return (strip.Overlaps.Count == 2 && strip.Overlaps.All(o => o.Count == 2)
+                      && Near(strip.Overlaps[0].Start, 44) && Near(strip.Overlaps[0].End, 46),
+            "strip: overlapping clips are layered with a count of 2");
+        // Edited track 1 plus five reference tracks: three rows, three behind "+N".
+        var many = new List<Nota.Application.Editing.ClipStripLayout.Bar> { new(1, 0, 0, 8, false) };
+        for (int t = 2; t <= 6; t++) many.Add(new(t, 0, 0, 8, true));
+        var capped = Nota.Application.Editing.ClipStripLayout.Build(many, 1, new[] { 6, 5, 4, 3, 2 });
+        yield return (capped.RowCount == 3 && capped.RowTracks.SequenceEqual(new[] { 1, 6, 5 })
+                      && capped.OverflowTracks.SequenceEqual(new[] { 4, 3, 2 }) && capped.Rows[1] == -1,
+            "strip: at most three rows, the edited track first, the rest overflow in order");
+        // A repeated click on a layered spot steps down and wraps to the top.
+        int top = strip.Pick(0, 45, -1), below = strip.Pick(0, 45, top), again = strip.Pick(0, 45, below);
+        yield return (top == 11 && below == 10 && again == 11 && strip.Pick(0, 2, -1) == 0 && strip.Pick(0, 500, -1) == -1,
+            "strip: a click picks the top clip, a second click the one below, then the top again");
     }
 }

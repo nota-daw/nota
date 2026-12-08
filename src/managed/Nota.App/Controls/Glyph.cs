@@ -49,6 +49,14 @@ internal enum GlyphKind
     Eye, EyeOff,
     Spinner,                       // three quarters of a ring: something is running (turned while it runs)
     Send,                          // an arrow up: send the message (the Assistant's input)
+    PanelLeft, PanelRight,         // the clip editor's side-panel toggle, with the panel on that side (specs/125)
+    SectionClip,                   // clip side panel › Clip: a clip with its name band
+    SectionNotes,                  // clip side panel › Notes: three note bars
+    SectionScale,                  // clip side panel › Scale: a piece of keyboard
+    SectionDisplay,                // clip side panel › Display: a screen
+    SectionGenerate,               // clip side panel › Generate: a four-point spark
+    SectionPlayback,               // clip side panel › Playback: play in a ring
+    SectionWarp,                   // clip side panel › Warp: a wave between two markers
 }
 
 internal sealed class Glyph : Control
@@ -477,6 +485,23 @@ internal sealed class Glyph : Control
         [GlyphKind.Map] = ("M3.401 17.599 a2.599 2.599 0 1 0 5.2 0 a2.599 2.599 0 1 0 -5.2 0 M15.4 6.401 a2.599 2.599 0 1 0 5.2 0 a2.599 2.599 0 1 0 -5.2 0 M7.901 15.701 L16.099 8.3", null),
         // A clock with a counter-clockwise tail (version history).
         [GlyphKind.History] = ("M4.601 9.2 A8 8 0 1 1 4 12 M4.601 9.2 L3.6 5.8 M4.601 9.2 L8 8.599 M12 7.601 V12 L15 14", null),
+        // A window with its side panel filled on the left / on the right (specs/125).
+        [GlyphKind.PanelLeft] = ("M3.5 5.5 h17 v13 h-17 zM9.5 5.5 v13", "M3.5 5.5 H9.5 V18.5 H3.5 Z"),
+        [GlyphKind.PanelRight] = ("M3.5 5.5 h17 v13 h-17 zM14.5 5.5 v13", "M14.5 5.5 H20.5 V18.5 H14.5 Z"),
+        // A clip with the band its name sits in.
+        [GlyphKind.SectionClip] = ("M4 6.5 H20 V17.5 H4 Z M4 10 H20", null),
+        // Three note bars, as in the piano roll.
+        [GlyphKind.SectionNotes] = (null, "M4 5.5 H11.5 V8.5 H4 Z M9 10.5 H19 V13.5 H9 Z M6 15.5 H14.5 V18.5 H6 Z"),
+        // Three white keys and two black ones.
+        [GlyphKind.SectionScale] = ("M4 5 H20 V19 H4 Z M9.33 13 V19 M14.67 13 V19", "M7.8 5 H10.8 V13 H7.8 Z M13.2 5 H16.2 V13 H13.2 Z"),
+        // A screen on its stand.
+        [GlyphKind.SectionDisplay] = ("M4 5 H20 V16 H4 Z M9 20 H15 M12 16 V20", null),
+        // A four-point spark.
+        [GlyphKind.SectionGenerate] = ("M12 3.5 L13.7 10.3 L20.5 12 L13.7 13.7 L12 20.5 L10.3 13.7 L3.5 12 L10.3 10.3 Z", null),
+        // Play inside a ring.
+        [GlyphKind.SectionPlayback] = ("M12 3.5 A8.5 8.5 0 1 0 12 20.5 A8.5 8.5 0 1 0 12 3.5 Z", "M10 8.5 L15.5 12 L10 15.5 Z"),
+        // A wave held between two warp markers.
+        [GlyphKind.SectionWarp] = ("M3 12 C5 7 7 17 9.5 12 S14 7 16 12 S19 17 21 12 M7 4 V20 M17 4 V20", null),
         // A window with its left sidebar ruled off.
         [GlyphKind.Sidebar] = ("M3.5 5.5 h17 v13 h-17 zM9.5 5.5 v13", null),
         // Three centred rules, shortening downward (view options).

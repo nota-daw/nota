@@ -401,12 +401,16 @@ public sealed partial class PianoRollView : UserControl
     // Several clips open (specs/029): the active clip's notes at full strength, the other
     // clips' quieter, and reference (locked) clips' quieter still — present, but out of the way.
     private static readonly IPen ClipEndPen = new Pen(NotaPalette.TextStrong, 1);
-    // Scale overlay: out-of-scale rows/keys get a translucent dark wash (they read
-    // dimmed / semi-transparent), in-scale rows a faint accent, the root a stronger one.
+    // Scale overlay (specs/125, FR-010): three shades that read apart at a glance — out-of-scale
+    // rows/keys under a translucent dark wash, in-scale rows a clear neutral lift, the root's
+    // row the brightest. Neutral, not the accent: a key at rest is neither live nor chosen.
     private static readonly IBrush OutScaleWash = NotaPalette.Wash(NotaPalette.BgSunken, 0xB4);
-    // Scale rows are a neutral lift, not the accent: a key at rest is neither live nor chosen.
-    private static readonly IBrush InScaleTint = NotaPalette.Wash(NotaPalette.VizInk, 0x0C);
-    private static readonly IBrush RootTint = NotaPalette.Wash(NotaPalette.VizInk, 0x1E);
+    private static readonly IBrush InScaleTint = NotaPalette.Wash(NotaPalette.VizInk, 0x18);
+    private static readonly IBrush RootTint = NotaPalette.Wash(NotaPalette.VizInk, 0x34);
+    // The root key's edge on the grid side, and the hatch over a note outside the scale (no red
+    // edge: an out-of-scale note can be meant, and red means an error elsewhere).
+    private static readonly IBrush RootEdge = NotaPalette.TextPrimary;
+    private static readonly IPen OutScaleHatch = new Pen(NotaPalette.Wash(NotaPalette.BgSunken, 0x8C), 1.2);
     private static readonly IPen PlayheadPen = new Pen(NotaPalette.Accent, 1);   // the playhead: 1px live cursor
     private static readonly IBrush KeyHover = NotaPalette.Wash(NotaPalette.AccentBright, 0x66);
     // Played-key highlight (currently-pressed keyboard / MIDI note): a solid key tint + a faint row wash.
@@ -2477,21 +2481,32 @@ public sealed partial class PianoRollView : UserControl
             // Chromatic too when the user asked for every note, provided the rows
             // are tall enough to fit the names.
             bool labelAll = !rows.IsChromatic || (LabelAllNotes && RowH >= MinLabelRowH);
+            // With the scale on, the keyboard names the scale's notes (when the rows have room),
+            // the root in ink 1 at 600 with a 3 px edge on the grid side (specs/125, FR-010).
+            bool scale = _o._scaleOn && !_o._rowsArePads;
+            bool labelScale = scale && RowH >= MinLabelRowH;
             for (int r = 0; r < rows.Count; r++)
             {
                 int p = rows.PitchAt(r);
                 double y = r * RowH;
                 ctx.FillRectangle(IsBlack(p) && rows.IsChromatic ? KeyBlack : KeyWhite, new Rect(0, y, w, RowH));
+                bool root = false;
                 if (rows.Mark(r) == PianoRowMark.NoPad) ctx.FillRectangle(OutScaleWash, new Rect(0, y, w, RowH));
-                else if (_o._scaleOn && !_o._rowsArePads)
+                else if (scale)
                 {
-                    if (_o.IsRoot(p)) ctx.FillRectangle(RootTint, new Rect(0, y, w, RowH));
+                    root = _o.IsRoot(p);
+                    if (root)
+                    {
+                        ctx.FillRectangle(RootTint, new Rect(0, y, w, RowH));
+                        ctx.FillRectangle(RootEdge, new Rect(w - 3, y, 3, RowH));
+                    }
                     else if (!_o.InScale(p)) ctx.FillRectangle(OutScaleWash, new Rect(0, y, w, RowH));
                 }
                 bool octave = rows.IsChromatic ? p % 12 == 0 : r == rows.Count - 1 || rows.PitchAt(r + 1) / 12 != p / 12;
                 double boundary = y + RowH - Math.Min(0.5, RowH / 2);
                 ctx.DrawLine(octave ? KeyOctaveLine : KeyLine, new Point(0, boundary), new Point(w, boundary));
-                if (labelAll || p % 12 == 0) DrawKeyLabel(ctx, p, y, w, KeyLabel);
+                if (root) DrawKeyLabel(ctx, p, y, w, KeyLabelHot, strong: true);
+                else if (labelScale ? _o.InScale(p) : labelAll || p % 12 == 0) DrawKeyLabel(ctx, p, y, w, KeyLabel);
             }
             // Currently-pressed keys (computer keyboard / MIDI): light the key solid + label it.
             if (_o._held.Count > 0)
@@ -2521,7 +2536,7 @@ public sealed partial class PianoRollView : UserControl
 
         // The note name, right-aligned; on a folded Drum Rack the pad's name instead, left-aligned
         // and cut to the column.
-        private void DrawKeyLabel(DrawingContext ctx, int pitch, double y, double w, IBrush ink)
+        private void DrawKeyLabel(DrawingContext ctx, int pitch, double y, double w, IBrush ink, bool strong = false)
         {
             // The axis size once a row has room for it (the default 12px row does); down to the
             // type floor on squeezed rows.
@@ -2535,8 +2550,9 @@ public sealed partial class PianoRollView : UserControl
                 ctx.DrawText(name, new Point(4, y + (RowH - name.Height) / 2));
                 return;
             }
-            var ft = new NotaFormattedText(NoteName(pitch), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, NumFace, size, ink);
-            ctx.DrawText(ft, new Point(w - ft.Width - 5, y + (RowH - ft.Height) / 2));
+            var face = strong ? new Typeface(NumFace.FontFamily, NumFace.Style, FontWeight.SemiBold) : NumFace;
+            var ft = new NotaFormattedText(NoteName(pitch), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, ink);
+            ctx.DrawText(ft, new Point(w - ft.Width - (strong ? 7 : 5), y + (RowH - ft.Height) / 2));
         }
     }
 
@@ -2703,7 +2719,7 @@ public sealed partial class PianoRollView : UserControl
                         var c = muted && !inactive ? MutedNoteColor() : inactive ? _o.SlotColor(_o._owner[i]) : _o.ColorOf(i);
                         double a = 0.45 + 0.55 * Math.Clamp(n.Velocity, 0, 1);
                         if (muted) a = 1;
-                        else if (!_o.InScale(n.Pitch)) a *= 0.4;   // out-of-scale notes read faint
+                        bool outOfScale = !muted && !_o.InScale(n.Pitch);   // hatched below, over the track colour
                         // A pending placement covers part of this note: the part settling will cut
                         // (or all of it, when it goes) reads faint behind a dashed track-colour edge.
                         var fate = _o._placementPending && _o._selection.Count > 0
@@ -2722,6 +2738,7 @@ public sealed partial class PianoRollView : UserControl
                             ctx.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * a * 0.25), c.R, c.G, c.B)), doomed, (float)NotaRadius.FineValue);
                             _doomed.Add((doomed, c));
                         }
+                        if (outOfScale && appear >= 1) DrawOutOfScaleHatch(ctx, r);
                     }
                     if (n.ExprId > 0 || _o._expr.Editing(i)) DrawExpression(ctx, i, n, r, sel, ppb);
                     // FR-014: an articulation the map no longer holds — a warning notch at the note's start.
@@ -2764,6 +2781,17 @@ public sealed partial class PianoRollView : UserControl
                 ctx.FillRectangle(MarqueeFill, r);
                 ctx.DrawRectangle(null, MarqueePen, r);
             }
+        }
+
+        // FR-012: a note outside the scale keeps its track colour under thin diagonal lines, so it
+        // reads apart without a red edge (an out-of-scale note can be meant).
+        private static void DrawOutOfScaleHatch(DrawingContext ctx, Rect r)
+        {
+            if (r.Width < 4 || r.Height < 3) return;
+            const double step = 4;
+            using (ctx.PushClip(new RoundedRect(r, NotaRadius.FineValue)))
+                for (double x0 = r.X - r.Height; x0 < r.Right; x0 += step)
+                    ctx.DrawLine(OutScaleHatch, new Point(x0, r.Bottom), new Point(x0 + r.Height, r.Y));
         }
 
         // The note's recorded MPE: pressure shades up from its floor, the bend is drawn as the

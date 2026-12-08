@@ -32,6 +32,20 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
 
 ### Changed
+- **A lighter clip editor** (#1224). The MIDI and audio clip editors fit on one header
+  row, with a status line for the hint and the selection or file details. Their settings
+  move into one side panel with a section rail — Clip, Notes, Scale, Display and Generate
+  for MIDI; Clip, Playback and Warp for audio — that never scrolls: sections stack when the
+  editor is tall and show one at a time when it is short. The panel sits on the left;
+  **Preferences → Editing → Side panel** puts it on the right, and the header's panel
+  button hides it. The scale's switch, key and mode share one header chip, and
+  **Hear** is a labelled toggle.
+- With a scale on, the Piano Roll shades in-scale rows lighter and the root brightest,
+  names the scale notes on the keyboard and hatches notes outside the scale.
+- The Track-mode clip strip keeps one row per track (at most three) instead of a row per
+  overlap: overlapping clips are layered with a count, a second click reaches the clip
+  underneath, further reference tracks sit behind a **+N** chip, and a menu at the strip's
+  left end lists every clip.
 - Follow Playhead also scrolls the docked and detached Piano Roll for Arrangement MIDI. While recording, it follows into empty time beyond the last clip (#1204).
 - **Pattern works on every MIDI track** (#665). The **Pattern** tab now opens for any MIDI
   clip, not only on a Drum Rack. A Drum Rack still gives one row per pad; on other tracks

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Detail · Clip for MIDI clips (style guide): a 38px header — the clip cell, Notes |
-// Envelopes and the help hint, then the Scale switch with its key, mode and "Remove out of
-// scale", and the Tools toggle — over the settings strip (ClipPropsView), then the piano roll
-// (PianoRollView) with the 272px clip-tools panel (MidiToolsView) beside it, one column or
-// two (specs/055). Envelopes is a mode of the same canvas: the
-// notes dim under a wash and the clip envelope (Velocity / Volume) is drawn over them in
-// brass, on the roll's own beat axis so zoom and scroll carry over. With several clips open
-// (specs/029) the header, inspector and envelopes follow the roll's active clip.
+// Detail · Clip for MIDI clips (specs/125): one 38px header row — the clip cell, Notes |
+// Envelopes, then the snap chip, the scale chip (switch + key and mode), Fit, Hear and the
+// side-panel toggle — over the piano roll (PianoRollView) with the side panel beside it
+// (ClipSidePanel: Clip, Notes, Scale, Display and Generate on a section rail, left by default)
+// and the status line under both (the gesture hint, the selection). Envelopes is a mode of the
+// same canvas: the notes dim under a wash and the clip envelope (Velocity / Volume) is drawn
+// over them in brass, on the roll's own beat axis so zoom and scroll carry over. With several
+// clips open (specs/029) the header, panel and envelopes follow the roll's active clip.
 
 using System;
 using Avalonia;
@@ -33,10 +33,11 @@ public sealed partial class ClipEditorView : UserControl
     private readonly Border _colorBar;
     private readonly ClipPropsView _props;
     private readonly MidiToolsView _tools;
-    private readonly ToggleButton _toolsToggle;
+    private readonly ClipSidePanel _panel;
+    private readonly ClipStatusLine _status = new();
     private readonly ToggleButton _devicesToggle;
     private Action<int> _setTab = _ => { };
-    private bool _envMode;
+    private bool _envMode, _toolsActive;
 
     public ClipEditorView(PianoRollView roll, string clipName, double startBeat,
                           IAudioEngine? engine = null, int trackId = -1, int clipIndex = -1, double lengthBeats = 4,
@@ -50,17 +51,22 @@ public sealed partial class ClipEditorView : UserControl
             clipName = ClipName(trackId, clipIndex, clipName);
         }
 
-        // Settings strip over roll | clip-tools panel. The tools panel is a toggle rather than
-        // a tab because its whole point is watching the roll change while you turn a knob.
-        // Docked, the tools panel picks its columns from the width and the roll takes the
-        // rest (specs/055).
+        // The side panel: Clip, Notes, Scale, Display, and Generate on its own. Generate's
+        // preview runs only while its section is on screen, since its whole point is watching
+        // the roll change while you turn a knob.
         _props = new ClipPropsView(roll, startBeat, ModeControl(roll, setTrackMode));
-        _tools = new MidiToolsView(roll) { IsVisible = false };
-        DockPanel.SetDock(_tools, Dock.Right);
-        var body = new DockPanel { Children = { _tools, roll } };
-
-        _toolsToggle = new ToggleButton { Content = Loc.T("clip_editor.tools"), Padding = new Thickness(12, 0), Classes = { "chip", "flat" } };
-        _toolsToggle.Click += (_, _) => SetTools(_toolsToggle.IsChecked == true);
+        _tools = new MidiToolsView(roll);
+        _panel = new ClipSidePanel(ClipPanelKind.Midi, new[]
+        {
+            new ClipPanelSection(ClipPanelSections.Clip, Loc.T("common.clip"), GlyphKind.SectionClip, _props.ClipBody) { Secondary = _props.ClipSecondary },
+            new ClipPanelSection(ClipPanelSections.Notes, Loc.T("clip_editor.notes"), GlyphKind.SectionNotes, _props.NotesBody) { Secondary = _props.NotesSecondary },
+            new ClipPanelSection(ClipPanelSections.Scale, Loc.T("clip_editor.scale"), GlyphKind.SectionScale, ScaleSection()),
+            new ClipPanelSection(ClipPanelSections.Display, Loc.T("clip_panel.display"), GlyphKind.SectionDisplay, DisplaySection()),
+            new ClipPanelSection(ClipPanelSections.Generate, Loc.T("midi_tools.generate"), GlyphKind.SectionGenerate, _tools.Body) { Solo = true, Secondary = _tools.Secondary },
+        })
+        { IsVisible = ClipPanelPrefs.Shown(ClipPanelKind.Midi) };
+        _panel.HideRequested += () => ClipPanelPrefs.SetShown(ClipPanelKind.Midi, false);
+        _panel.SectionsShown += SyncGenerate;
 
         var tabs = Segments(new[] { Loc.T("clip_editor.notes"), Loc.T("clip_editor.envelopes") }, 0, i => ShowTab(i == 1), out _setTab);
         if (_envOverlay is null) Inactive.Set(tabs, true);   // session slots carry no clip envelope
@@ -82,26 +88,52 @@ public sealed partial class ClipEditorView : UserControl
         };
         var right = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 12,
-            Children = { AuditionControl(), NoteColourControl(), FitControl(roll), SnapControl(roll), HeaderDivider(), ScaleControls(), HeaderDivider(), _toolsToggle },
+            Orientation = Orientation.Horizontal, Spacing = 8,
+            Children =
+            {
+                SnapControl(roll), ScaleChip(), FitControl(roll), AuditionControl(), HeaderDivider(),
+                PanelToggle(() => ClipPanelPrefs.Shown(ClipPanelKind.Midi), on => ClipPanelPrefs.SetShown(ClipPanelKind.Midi, on)),
+            },
         };
-        // The gesture hint fills the header's free space: one line when there is room, two in
-        // a narrower editor (the header holds two caption lines), trimmed only past that, and
-        // always readable in full in its tooltip.
-        string hintText = Loc.T("clip_props.note_grid_edit_hint");
-        var hint = Hint(hintText);
-        hint.TextWrapping = TextWrapping.Wrap;
-        hint.MaxLines = 2;
-        hint.Background = Brushes.Transparent;   // hit-testable across its box, for the tooltip
-        hint.TextTrimming = TextTrimming.WordEllipsis;
-        hint.VerticalAlignment = VerticalAlignment.Center;
-        ToolTip.SetTip(hint, hintText);
-        var header = Header(roll.TrackBrush, HeaderName(clipName), "MIDI", modes, hint, right, double.NaN, out _nameText, out _colorBar);
+        var header = Header(roll.TrackBrush, HeaderName(clipName), "MIDI", modes, null, right, out _nameText, out _colorBar);
+        PaintScale();   // the chip and the Scale section both exist now
+
+        // The gesture hint lives in the status line, the selection beside it.
+        _status.Hint = Loc.T("clip_props.note_grid_edit_hint");
+        _status.Info = _props.Summary;
+        _props.SummaryChanged += () => _status.Info = _props.Summary;
+
         DockPanel.SetDock(header, Dock.Top);
-        DockPanel.SetDock(_props, Dock.Top);
-        Content = new DockPanel { Background = NotaPalette.Gutter, Children = { header, _props, body } };
+        DockPanel.SetDock(_status, Dock.Bottom);
+        DockPanel.SetDock(_panel, PanelDock);
+        Content = new DockPanel { Background = NotaPalette.Gutter, Children = { header, _status, _panel, roll } };
         roll.ActiveClipChanged += OnActiveClipChanged;
         if (roll.Clips.IsMulti) OnActiveClipChanged();   // envelopes on the active clip's place on the axis
+        AttachedToVisualTree += (_, _) => { ClipPanelPrefs.SideChanged += OnPanelSide; ClipPanelPrefs.ShownChanged += OnPanelShown; OnPanelShown(ClipPanelKind.Midi); };
+        DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= OnPanelSide; ClipPanelPrefs.ShownChanged -= OnPanelShown; };
+    }
+
+    private static Dock PanelDock => ClipPanelPrefs.Side == ClipPanelSide.Left ? Dock.Left : Dock.Right;
+
+    private void OnPanelSide() => DockPanel.SetDock(_panel, PanelDock);
+
+    private void OnPanelShown(ClipPanelKind kind)
+    {
+        if (kind != ClipPanelKind.Midi) return;
+        _panel.IsVisible = ClipPanelPrefs.Shown(ClipPanelKind.Midi);
+        SyncGenerate();
+    }
+
+    // Generate previews only while it is on screen; hiding it drops the preview, so walking
+    // away from a half-tweaked generator leaves the clip as it was. Envelopes and Generate
+    // don't share the canvas: showing Generate goes back to Notes.
+    private void SyncGenerate()
+    {
+        bool on = _panel.IsVisible && _panel.IsShown(ClipPanelSections.Generate);
+        if (on && _envMode) { _setTab(0); ShowTab(false); }
+        if (on == _toolsActive) return;
+        _toolsActive = on;
+        _tools.SetActive(on);
     }
 
     internal void SetDetachedDevicesState(bool? visible)
@@ -128,9 +160,9 @@ public sealed partial class ClipEditorView : UserControl
     private string HeaderName(string name)
         => Roll.Clips.Count > 1 ? $"{name} · +{Roll.Clips.Count - 1} {(Roll.Clips.Count == 2 ? "clip" : "clips")}" : name;
 
-    // Clip | Track (specs/059), at the top of the inspector: one clip, or every MIDI clip of its
-    // track on the arrangement's timeline. The host rebuilds the editor on a switch. Arrangement
-    // clips only.
+    // Clip | Track (specs/059), at the top of the Clip section: one clip, or every MIDI clip of
+    // its track on the arrangement's timeline. The host rebuilds the editor on a switch.
+    // Arrangement clips only.
     private static Control? ModeControl(PianoRollView roll, Action<bool>? setTrackMode)
     {
         if (setTrackMode is null) return null;
@@ -156,38 +188,50 @@ public sealed partial class ClipEditorView : UserControl
         PaintFold();   // another track's clip may be folded differently
     }
 
-    // Note audition (#46): the speaker chip. One app-wide setting, so every open editor's
-    // chip follows a flip made in another.
+    // Note audition (#46): a labelled toggle — the speaker and "Hear", in the picked look while
+    // notes sound as they are placed, plain with the speaker crossed out while they don't. One
+    // app-wide setting, so every open editor's toggle follows a flip made in another.
     private static Control AuditionControl()
     {
+        var wave = new Glyph(GlyphKind.SpeakerHigh, 14);
+        var cross = new Glyph(GlyphKind.SpeakerMute, 14);
+        var icon = new Grid { Children = { new Glyph(GlyphKind.Speaker, 14), wave, cross } };
         var b = new ToggleButton
         {
-            Content = new Glyph(GlyphKind.Speaker, 14), Padding = new Thickness(8, 0), Classes = { "chip", "flat" },
-            IsChecked = PianoRollView.AuditionEnabled,
+            Padding = new Thickness(8, 0), Classes = { "chip", "flat" },
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6,
+                Children = { icon, new TextBlock { Text = Loc.T("clip_editor.hear"), VerticalAlignment = VerticalAlignment.Center } },
+            },
         };
-        ToolTip.SetTip(b, Loc.T("clip_editor.hear_notes_as_you_place"));
+        void Sync()
+        {
+            bool on = PianoRollView.AuditionEnabled;
+            b.IsChecked = on;
+            wave.IsVisible = on;
+            cross.IsVisible = !on;
+            ToolTip.SetTip(b, on ? Loc.T("clip_editor.hear_notes_as_you_place") : Loc.T("clip_editor.hear_off_tip"));
+        }
         b.Click += (_, _) => PianoRollView.SetAuditionEnabled(b.IsChecked == true);
-        void Sync() => b.IsChecked = PianoRollView.AuditionEnabled;
         b.AttachedToVisualTree += (_, _) => { Sync(); PianoRollView.AuditionToggled += Sync; };
         b.DetachedFromVisualTree += (_, _) => PianoRollView.AuditionToggled -= Sync;
+        Sync();
         return b;
     }
 
-    // Note colour by articulation (specs/085, FR-015): the palette chip. App-wide like the speaker,
-    // so every open editor's chip follows a flip made in another.
-    private static Control NoteColourControl()
+    // Side panel › Display: note colour by articulation (specs/085, FR-015). App-wide like Hear,
+    // so every open editor's switch follows a flip made in another.
+    private static Control DisplaySection()
     {
-        var b = new ToggleButton
-        {
-            Content = new Glyph(GlyphKind.Palette, 14), Padding = new Thickness(8, 0), Classes = { "chip" },
-            IsChecked = PianoRollView.NoteColorByArticulation,
-        };
-        ToolTip.SetTip(b, Loc.T("articulations.colour.chip_tip"));
-        b.Click += (_, _) => PianoRollView.SetNoteColorByArticulation(b.IsChecked == true);
-        void Sync() => b.IsChecked = PianoRollView.NoteColorByArticulation;
-        b.AttachedToVisualTree += (_, _) => { Sync(); PianoRollView.NoteColorModeChanged += Sync; };
-        b.DetachedFromVisualTree += (_, _) => PianoRollView.NoteColorModeChanged -= Sync;
-        return b;
+        Action sync = () => { };
+        var row = SwitchRow(Loc.T("clip_panel.colour_by_articulation"), () => PianoRollView.NoteColorByArticulation,
+            () => PianoRollView.SetNoteColorByArticulation(!PianoRollView.NoteColorByArticulation), out sync);
+        ToolTip.SetTip(row, Loc.T("articulations.colour.chip_tip"));
+        void Sync() => sync();
+        row.AttachedToVisualTree += (_, _) => { Sync(); PianoRollView.NoteColorModeChanged += Sync; };
+        row.DetachedFromVisualTree += (_, _) => PianoRollView.NoteColorModeChanged -= Sync;
+        return row;
     }
 
     // Fit to notes (⇧F): rows zoom so every note of the clip is in view.
@@ -208,13 +252,13 @@ public sealed partial class ClipEditorView : UserControl
         return button;
     }
 
-    /// <summary>The bar length changed (#405): the inspector's Start / Length / selection
+    /// <summary>The bar length changed (#405): the panel's Start / Length / selection
     /// read-outs re-count (the roll redraws itself from its BeatsPerBar).</summary>
     public void RecountBars(double startBeat) => _props.Recount(startBeat);
 
     /// <summary>Follows a clip that was moved or resized in the arrangement while this editor
     /// stayed on screen. The roll's own length is pushed by <c>PianoRollView.SetNotes</c>
-    /// (which also refreshes the inspector's LENGTH/LOOP); this carries the pieces that
+    /// (which also refreshes the panel's Length / Loop); this carries the pieces that
     /// otherwise keep their construction-time snapshot.</summary>
     public void SetClipBounds(double startBeat, double lengthBeats)
     {
@@ -227,25 +271,72 @@ public sealed partial class ClipEditorView : UserControl
         if (envelopes && _envOverlay is null) { _setTab(0); return; }
         _envMode = envelopes;
         Roll.SetOverlay(envelopes ? _envOverlay : null);
-        if (envelopes && _tools.IsVisible) SetTools(false);
+        if (envelopes && _panel.IsShown(ClipPanelSections.Generate)) _panel.Pick(ClipPanelSections.Notes);
     }
 
-    /// <summary>Shows or hides the clip-tools panel. Hiding drops the tool's preview, so
-    /// walking away from a half-tweaked generator leaves the clip as it was.</summary>
-    private void SetTools(bool show)
-    {
-        if (show && _envMode) { _setTab(0); ShowTab(false); }
-        _tools.IsVisible = show;
-        _toolsToggle.IsChecked = show;
-        _tools.SetActive(show);
-    }
-
-    // ---- scale overlay ("Set Scale"): a switch, then the key and the mode ----
+    // ---- scale ("Set Scale"): a header chip, and the Scale section --------------------
+    // The chip: its switch turns the scale on and off, the rest opens a menu with the key and
+    // the mode. The Scale section mirrors the switch, key and mode and adds Fold and Remove out
+    // of scale.
     private Action _syncScale = () => { };
-    private TextBlock _keyText = null!, _modeText = null!;
+    private TextBlock _keyText = null!, _modeText = null!, _chipText = null!;
+    private SwitchTrack _chipSwitch = null!;
     private Button _dropOutOfScale = null!;
 
-    private Control ScaleControls()
+    private Control ScaleChip()
+    {
+        _chipSwitch = new SwitchTrack(shell: true) { VerticalAlignment = VerticalAlignment.Center };
+        _chipText = new TextBlock { FontSize = NotaType.Body, VerticalAlignment = VerticalAlignment.Center };
+        var switchZone = new Border { Background = Brushes.Transparent, Padding = new Thickness(8, 0, 4, 0), Child = _chipSwitch, Cursor = new Cursor(StandardCursorType.Hand) };
+        var menuZone = new Border
+        {
+            Background = Brushes.Transparent, Padding = new Thickness(4, 0, 8, 0), Cursor = new Cursor(StandardCursorType.Hand),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6,
+                Children = { _chipText, new Glyph(GlyphKind.ChevronDown, 7) { Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center } },
+            },
+        };
+        var chip = new Border
+        {
+            Height = 26, CornerRadius = NotaRadius.Field, Background = NotaPalette.Well,
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { switchZone, menuZone } },
+        };
+        ToolTip.SetTip(switchZone, Loc.T("clip_editor.scale_switch_tip"));
+        ToolTip.SetTip(menuZone, Loc.T("clip_editor.scale_menu_tip"));
+        switchZone.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(switchZone).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            Roll.SetScale(!Roll.ScaleOn, Roll.ScaleRoot, Roll.ScaleIndex);
+            PaintScale();
+        };
+        menuZone.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(menuZone).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            var menu = new MenuFlyout();
+            menu.Items.Add(SubMenu(Loc.T("clip_editor.key"), PianoRollView.KeyNames, Roll.ScaleRoot, i => Roll.SetScale(true, i, Roll.ScaleIndex)));
+            menu.Items.Add(SubMenu(Loc.T("clip_editor.mode"), PianoRollView.ScaleNames, Roll.ScaleIndex, i => Roll.SetScale(true, Roll.ScaleRoot, i)));
+            menu.ShowAt(chip);
+        };
+        return chip;
+    }
+
+    private MenuItem SubMenu(string title, string[] names, int current, Action<int> pick)
+    {
+        var parent = new MenuItem { Header = title };
+        for (int i = 0; i < names.Length; i++)
+        {
+            int idx = i;
+            var item = new MenuItem { Header = names[i], ToggleType = MenuItemToggleType.Radio, IsChecked = i == current };
+            item.Click += (_, _) => { pick(idx); PaintScale(); };
+            parent.Items.Add(item);
+        }
+        return parent;
+    }
+
+    private Control ScaleSection()
     {
         _keyText = Mono("");
         _modeText = new TextBlock { FontSize = NotaType.Body };
@@ -254,17 +345,13 @@ public sealed partial class ClipEditorView : UserControl
         var mode = Dropdown(_modeText, a => ShowMenu(a, PianoRollView.ScaleNames, Roll.ScaleIndex, i => { Roll.SetScale(true, Roll.ScaleRoot, i); PaintScale(); }));
         // Deletes the notes the overlay dims; live only while some note is out of scale.
         _dropOutOfScale = ClipEditorKit.Button(Loc.T("clip_editor.remove_out_of_scale"), () => Roll.RemoveOutOfScaleNotes());
-        _dropOutOfScale.Classes.Add("flat");
-        _dropOutOfScale.HorizontalAlignment = HorizontalAlignment.Left;
-        _dropOutOfScale.VerticalAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(_dropOutOfScale, Loc.T("clip_editor.delete_every_note_outside_the"));
         Roll.Changed += () => _dropOutOfScale.IsEnabled = Roll.HasOutOfScaleNotes;
         Roll.FoldToggled += _ => PaintScale();   // ⌥⇧F flips it from the keyboard too
         Roll.FoldChanged += PaintFold;           // …and the host switches it with the active clip's track
         // Fold (specs/045): the scale's rows, or a Drum Rack's pads, and nothing else.
         _fold = SwitchRow(Loc.T("clip_editor.fold"), () => Roll.Folded, () => { Roll.SetFold(!Roll.Folded, user: true); PaintScale(); }, out _syncFold);
-        PaintScale();
-        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { sw, key, mode, _fold, _dropOutOfScale } };
+        return new StackPanel { Spacing = 8, Children = { sw, Pair(key, mode), _fold, _dropOutOfScale } };
     }
 
     private Action _syncFold = () => { };
@@ -287,6 +374,9 @@ public sealed partial class ClipEditorView : UserControl
         var ink = Roll.ScaleOn ? NotaPalette.TextPrimary : NotaPalette.TextDisabled;
         _keyText.Foreground = ink;
         _modeText.Foreground = ink;
+        _chipSwitch.IsOn = Roll.ScaleOn;
+        _chipText.Text = $"{PianoRollView.KeyNames[Roll.ScaleRoot]} {PianoRollView.ScaleNames[Roll.ScaleIndex]}";
+        _chipText.Foreground = Roll.ScaleOn ? NotaPalette.TextPrimary : NotaPalette.TextTertiary;
         _dropOutOfScale.IsEnabled = Roll.HasOutOfScaleNotes;
         PaintFold();
     }

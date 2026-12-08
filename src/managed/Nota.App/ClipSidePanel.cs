@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// The clip editor's one side panel (specs/125, FR-004–FR-008): a thin rail of section icons on
+// the panel's outer edge and the sections beside it. While every section fits the height they
+// stack, split by rules, and the rail marks the one in focus; when they do not, only the picked
+// section shows; and when even that one is too tall its secondary rows wait behind a "More…"
+// button. The panel never scrolls (PanelSections does the arithmetic). A solo section
+// (Generate) always shows on its own. The rail's foot hides the panel; the side comes from
+// Preferences › Editing and the pick is remembered per editor kind (ClipPanelPrefs).
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Nota.Application;
+using Nota.Application.Localization;
+
+namespace Nota.App;
+
+/// <summary>One section of the side panel: its rail icon, title and body.</summary>
+internal sealed class ClipPanelSection
+{
+    public ClipPanelSection(string id, string title, GlyphKind glyph, Control body)
+    {
+        Id = id; Title = title; Glyph = glyph; Body = body;
+    }
+
+    public string Id { get; }
+    public string Title { get; }
+    public GlyphKind Glyph { get; }
+    public Control Body { get; }
+
+    /// <summary>A row that replaces the plain title (Warp: its title, switch and mode).</summary>
+    public Control? Header { get; init; }
+
+    /// <summary>Never stacked with the others (Generate).</summary>
+    public bool Solo { get; init; }
+
+    /// <summary>The section's least-used rows: they move to "More…" when it alone is too tall.</summary>
+    public Control[] Secondary { get; init; } = Array.Empty<Control>();
+
+    /// <summary>Shown only while this returns true (the audio editor's ADSR section follows its tab).</summary>
+    public Func<bool>? Available { get; init; }
+
+    internal StackPanel Wrapper = null!;
+    internal Button More = null!;
+    internal double FullH, SecondaryH;
+    internal bool SecondaryHidden;
+}
+
+internal sealed class ClipSidePanel : Border
+{
+    public const double RailW = 38, ContentW = 248;
+
+    private readonly ClipPanelKind _kind;
+    private readonly IReadOnlyList<ClipPanelSection> _sections;
+    private readonly ToggleButton[] _railButtons;
+    private readonly StackPanel _railItems = new() { Spacing = 4, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly Button _hide;
+    private readonly Border _rail;
+    private readonly SectionHost _host;
+    private readonly DockPanel _dock;
+    private int _picked;
+
+    /// <summary>The rail's hide button was pressed.</summary>
+    public event Action? HideRequested;
+
+    /// <summary>Which sections show changed (Generate starts or drops its preview).</summary>
+    public event Action? SectionsShown;
+
+    public ClipSidePanel(ClipPanelKind kind, IReadOnlyList<ClipPanelSection> sections)
+    {
+        _kind = kind;
+        _sections = sections;
+        Background = NotaPalette.Panel;
+        BorderBrush = NotaPalette.Seam;
+
+        _railButtons = new ToggleButton[sections.Count];
+        for (int i = 0; i < sections.Count; i++)
+        {
+            int idx = i;
+            var s = sections[i];
+            if (s.Solo && i > 0)
+                _railItems.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 2), Background = NotaPalette.Rule });
+            var b = new ToggleButton
+            {
+                Width = 28, Height = 28, Padding = new Thickness(0), Classes = { "chip", "flat" },
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Content = new Glyph(s.Glyph, 16),
+            };
+            ToolTip.SetTip(b, s.Title);
+            b.Click += (_, _) => Pick(idx);
+            _railButtons[i] = b;
+            _railItems.Children.Add(b);
+        }
+        _hide = new Button
+        {
+            Width = 28, Height = 28, Padding = new Thickness(0), Classes = { "chip", "flat" },
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8),
+        };
+        ToolTip.SetTip(_hide, Loc.T("clip_panel.hide_the_panel"));
+        _hide.Click += (_, _) => HideRequested?.Invoke();
+        var railDock = new DockPanel();
+        DockPanel.SetDock(_hide, Dock.Bottom);
+        railDock.Children.Add(_hide);
+        railDock.Children.Add(_railItems);
+        _rail = new Border { Width = RailW, BorderBrush = NotaPalette.Seam, Child = railDock };
+
+        foreach (var s in sections) Wrap(s);
+        _host = new SectionHost(this) { Width = ContentW };
+
+        _dock = new DockPanel { Children = { _rail, _host } };
+        Child = _dock;
+        _picked = Math.Clamp(PanelSections.IndexOf(sections.Select(s => s.Id).ToArray(), ClipPanelPrefs.Section(kind), DefaultIndex()), 0, sections.Count - 1);
+        PaintRail();
+        ApplySide();
+        AttachedToVisualTree += (_, _) => ClipPanelPrefs.SideChanged += ApplySide;
+        DetachedFromVisualTree += (_, _) => ClipPanelPrefs.SideChanged -= ApplySide;
+    }
+
+    private int DefaultIndex() => _kind == ClipPanelKind.Midi ? Math.Max(0, IndexOfId(ClipPanelSections.Notes)) : 0;
+
+    private int IndexOfId(string id)
+    {
+        for (int i = 0; i < _sections.Count; i++) if (_sections[i].Id == id) return i;
+        return -1;
+    }
+
+    /// <summary>The section picked on the rail.</summary>
+    public ClipPanelSection Picked => _sections[_picked];
+
+    /// <summary>Whether <paramref name="id"/>'s section is on screen now.</summary>
+    public bool IsShown(string id)
+    {
+        int i = IndexOfId(id);
+        return i >= 0 && IsEffectivelyVisible && _sections[i].Wrapper.IsVisible;
+    }
+
+    /// <summary>Picks a section, as a click on its rail icon does.</summary>
+    public void Pick(int index)
+    {
+        if (index < 0 || index >= _sections.Count) return;
+        _picked = index;
+        ClipPanelPrefs.SetSection(_kind, _sections[index].Id);
+        PaintRail();
+        _host.InvalidateMeasure();
+    }
+
+    public void Pick(string id) => Pick(IndexOfId(id));
+
+    /// <summary>A section's availability changed (its <see cref="ClipPanelSection.Available"/>).</summary>
+    public void Relayout()
+    {
+        if (_sections[_picked].Available?.Invoke() == false)
+        {
+            int first = 0;
+            while (first < _sections.Count && _sections[first].Available?.Invoke() == false) first++;
+            if (first < _sections.Count) { _picked = first; PaintRail(); }
+        }
+        for (int i = 0; i < _sections.Count; i++) _railButtons[i].IsVisible = _sections[i].Available?.Invoke() != false;
+        _host.InvalidateMeasure();
+    }
+
+    private void PaintRail()
+    {
+        for (int i = 0; i < _railButtons.Length; i++) _railButtons[i].IsChecked = i == _picked;
+    }
+
+    // The rail sits on the panel's outer edge; the seam faces the canvas.
+    private void ApplySide()
+    {
+        bool left = ClipPanelPrefs.Side == ClipPanelSide.Left;
+        DockPanel.SetDock(_rail, left ? Dock.Left : Dock.Right);
+        _rail.BorderThickness = left ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
+        BorderThickness = left ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
+        _hide.Content = new Glyph(left ? GlyphKind.ChevronLeft : GlyphKind.ChevronRight, 10);
+        _dock.InvalidateMeasure();
+    }
+
+    // ---- sections ---------------------------------------------------------------------
+
+    private static void Wrap(ClipPanelSection s)
+    {
+        var more = new Button
+        {
+            Content = Loc.T("clip_panel.more"), Classes = { "chip", "flat" }, Padding = new Thickness(8, 0),
+            HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false,
+        };
+        s.More = more;
+        var wrapper = new StackPanel { Spacing = 8 };
+        wrapper.Children.Add(s.Header ?? ClipEditorKit.TitleText(s.Title));
+        wrapper.Children.Add(s.Body);
+        wrapper.Children.Add(more);
+        s.Wrapper = wrapper;
+        more.Click += (_, _) => ShowMore(s, more);
+    }
+
+    // The secondary rows move into a flyout while it is open, and back when it closes.
+    private static void ShowMore(ClipPanelSection s, Control anchor)
+    {
+        var list = new StackPanel { Spacing = 8, Width = ContentW - 28 };
+        var homes = new List<(Panel Parent, int Index, Control Row)>();
+        foreach (var row in s.Secondary)
+            if (row.Parent is Panel p) homes.Add((p, p.Children.IndexOf(row), row));
+        foreach (var (parent, _, row) in homes) { parent.Children.Remove(row); row.IsVisible = true; list.Children.Add(row); }
+        var flyout = new Flyout { Content = new Border { Padding = new Thickness(12), Child = list }, Placement = PlacementMode.BottomEdgeAlignedLeft };
+        flyout.Closed += (_, _) =>
+        {
+            list.Children.Clear();
+            foreach (var (parent, index, row) in homes.OrderBy(h => h.Index))
+            {
+                row.IsVisible = !s.SecondaryHidden;
+                parent.Children.Insert(Math.Min(index, parent.Children.Count), row);
+            }
+        };
+        flyout.ShowAt(anchor);
+    }
+
+    /// <summary>Lays the sections out with <see cref="PanelSections"/>: stacked, one alone, or
+    /// one with its secondary rows behind "More…". Rules split stacked sections.</summary>
+    private sealed class SectionHost : Control
+    {
+        private const double PadX = 14, PadTop = 12, PadBottom = 12, Space = 12;
+        private const double MoreRowH = 32;   // the More… chip (24) and the section's spacing (8)
+        private static double Gap => 2 * Space + 1;
+        private readonly ClipSidePanel _o;
+        private readonly List<Rect> _rules = new();
+        private string _shownKey = "";
+
+        public SectionHost(ClipSidePanel owner)
+        {
+            _o = owner;
+            ClipToBounds = true;
+            foreach (var s in owner._sections) { LogicalChildren.Add(s.Wrapper); VisualChildren.Add(s.Wrapper); }
+        }
+
+        private IEnumerable<ClipPanelSection> Sections => _o._sections;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double w = Math.Max(0, (double.IsInfinity(availableSize.Width) ? ContentW : availableSize.Width) - 2 * PadX);
+            var list = _o._sections;
+            int n = list.Count;
+            // Heights at full size: a visible section is measured now, a hidden one keeps the last
+            // height it showed; rows sent to More count back in.
+            foreach (var s in list)
+            {
+                if (!s.Wrapper.IsVisible) continue;
+                s.Wrapper.Measure(new Size(w, double.PositiveInfinity));
+                double h = s.Wrapper.DesiredSize.Height;
+                if (!s.SecondaryHidden)
+                {
+                    s.SecondaryH = 0;
+                    foreach (var row in s.Secondary)
+                        if (row.IsVisible && row.Parent is Panel p)
+                            s.SecondaryH += row.DesiredSize.Height + (p is StackPanel sp ? sp.Spacing : 0);
+                    s.FullH = h;
+                }
+                else s.FullH = h - (s.More.DesiredSize.Height + s.Wrapper.Spacing) + s.SecondaryH;
+            }
+
+            var heights = new double[n];
+            var secondary = new double[n];
+            int solo = -1;
+            for (int i = 0; i < n; i++)
+            {
+                bool available = list[i].Available?.Invoke() != false;
+                heights[i] = available ? list[i].FullH : 0;
+                secondary[i] = list[i].Secondary.Length > 0 ? Math.Max(0, list[i].SecondaryH - MoreRowH) : 0;
+                if (list[i].Solo) solo = i;
+            }
+            double room = double.IsInfinity(availableSize.Height) ? double.PositiveInfinity : availableSize.Height - PadTop - PadBottom;
+            var plan = PanelSections.Choose(heights, _o._picked, solo, room, Gap, secondary);
+
+            var key = new System.Text.StringBuilder();
+            for (int i = 0; i < n; i++)
+            {
+                var s = list[i];
+                bool available = s.Available?.Invoke() != false;
+                bool show = available && (plan.Mode == PanelSections.Mode.Stack ? !s.Solo : i == plan.Picked);
+                bool overflow = show && plan.Mode == PanelSections.Mode.SingleWithOverflow && i == plan.Picked && s.Secondary.Length > 0;
+                if (s.Wrapper.IsVisible != show) s.Wrapper.IsVisible = show;
+                if (s.SecondaryHidden != overflow)
+                {
+                    s.SecondaryHidden = overflow;
+                    foreach (var row in s.Secondary) if (row.Parent is not null) row.IsVisible = !overflow;
+                    s.More.IsVisible = overflow;
+                }
+                key.Append(show ? '1' : '0');
+            }
+
+            double total = 0;
+            int shown = 0;
+            foreach (var s in list)
+            {
+                if (!s.Wrapper.IsVisible) continue;
+                s.Wrapper.Measure(new Size(w, double.PositiveInfinity));
+                total += s.Wrapper.DesiredSize.Height + (shown > 0 ? Gap : 0);
+                shown++;
+            }
+            string shownKey = key.ToString();
+            if (shownKey != _shownKey)
+            {
+                _shownKey = shownKey;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => _o.SectionsShown?.Invoke());
+            }
+            double height = total + PadTop + PadBottom;
+            return new Size(w + 2 * PadX, double.IsInfinity(availableSize.Height) ? height : Math.Min(height, availableSize.Height));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            _rules.Clear();
+            double y = PadTop, w = Math.Max(0, finalSize.Width - 2 * PadX);
+            int shown = 0;
+            foreach (var s in Sections)
+            {
+                if (!s.Wrapper.IsVisible) { s.Wrapper.Arrange(default); continue; }
+                if (shown > 0)
+                {
+                    _rules.Add(new Rect(PadX, y + Space, w, 1));
+                    y += Gap;
+                }
+                s.Wrapper.Arrange(new Rect(PadX, y, w, s.Wrapper.DesiredSize.Height));
+                y += s.Wrapper.DesiredSize.Height;
+                shown++;
+            }
+            InvalidateVisual();
+            return finalSize;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            foreach (var r in _rules) context.FillRectangle(NotaPalette.Rule, r);
+        }
+    }
+}

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Detail · Clip for AUDIO clips (nota-design "Nota Clip Editor" 1b): the same frame as the
-// MIDI editor — a 38px header (clip cell, Sample | Envelope, the envelope target while
-// editing one, the snap-grid chip, the file's format) over the inspector (CLIP, PLAYBACK,
-// WARP; one column or two, specs/055) and the waveform canvas: a beat ruler, a 22px warp-marker strip, and
-// the wave in the track colour, everything past the clip's played region darkened rather
-// than hidden. Envelope and ADSR are modes of the canvas, not checkboxes. ADSR edits the
-// clip's amplitude shape with the same handles the arrangement shows on the clip
+// Detail · Clip for AUDIO clips (specs/125; nota-design "Nota Clip Editor" 1b): the same frame
+// as the MIDI editor — one 38px header row (clip cell, Sample | Envelope | ADSR, the envelope
+// target while editing one, the snap-grid chip, a Warp chip with its switch and tempo, the
+// side-panel toggle) over the waveform canvas with the side panel beside it (ClipSidePanel:
+// Clip, Playback, Warp on a section rail; ADSR while the ADSR tab is on) and the status line
+// under both (the gestures; the file and "Snap needs Warp"). The canvas: a beat ruler, a 22px
+// warp-marker strip, and the wave in the track colour, everything past the clip's played region
+// darkened rather than hidden. Envelope and ADSR are modes of the canvas, not checkboxes. ADSR
+// edits the clip's amplitude shape with the same handles the arrangement shows on the clip
 // (ClipAdsrKit), so an edit in either place shows up in the other.
 
 using System;
@@ -42,14 +44,15 @@ public sealed class AudioClipEditorView : UserControl
     private readonly TextBlock _detectedText = Mono("—");
     private readonly TextBlock _markerCount = Meta("");
     private readonly TextBlock _envTargetText = new() { Text = Loc.T("common.volume"), FontSize = NotaType.Body, Foreground = NotaPalette.TextPrimary };
-    private readonly TextBlock _hint = Hint("");
+    private readonly ClipStatusLine _status = new();
+    private readonly SwitchTrack _chipWarp = new(shell: true) { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _chipTempo = Mono("", NotaType.Body, NotaPalette.TextSecondary);
     private readonly Border _envTargetDrop;
     private Action _syncGain = () => { }, _syncReverse = () => { }, _syncWarp = () => { };
     private Action _syncAttack = () => { }, _syncDecay = () => { }, _syncSustain = () => { }, _syncRelease = () => { };
     private ClipAdsr _adsr = ClipAdsr.Identity;
     private int _mode;   // 0 = Sample, 1 = Envelope, 2 = ADSR
-    private ColumnFlow _inspectorFlow = null!;
-    private SectionColumns _sampleSections = null!, _adsrSections = null!;
+    private ClipSidePanel _panel = null!;
 
     private double _startBeat;
     private double _lengthBeats = 4;
@@ -125,9 +128,12 @@ public sealed class AudioClipEditorView : UserControl
         };
         _wave.AdsrCommitted = SetAdsr;
 
-        // CLIP — where it sits, and its length (± one beat).
-        var clip = Section(Loc.T("common.clip"),
-            Pair(Labeled(Loc.T("common.start"), Field(_startText)), Labeled(Loc.T("common.length"), Stepper(_lengthText, () => Resize(-1), () => Resize(1)))));
+        // Clip — where it sits, and its length (± one beat), each on its own row.
+        var clip = new StackPanel
+        {
+            Spacing = 8,
+            Children = { Labeled(Loc.T("common.start"), Field(_startText)), Labeled(Loc.T("common.length"), Stepper(_lengthText, () => Resize(-1), () => Resize(1))) },
+        };
 
         // PLAYBACK — gain, varispeed pitch, direction.
         var gain = SliderRow(Loc.T("audio_clip_editor.gain"), 44, () => _gain / 2.0, v => SetGain(v * 2.0), GainText, out _syncGain,
@@ -139,7 +145,7 @@ public sealed class AudioClipEditorView : UserControl
         // Reverse is non-destructive (the file is untouched) and free to toggle, so it
         // doubles as an audition switch; the wave mirrors so it always reads in playing order.
         var reverse = SwitchRow(Loc.T("common.reverse"), () => _reversed, ToggleReverse, out _syncReverse, height: 22);
-        var playback = Section(SectionTitle(Loc.T("audio_clip_editor.playback")), 10, gain, pitchRow, reverse);
+        var playback = new StackPanel { Spacing = 10, Children = { gain, pitchRow, reverse } };
 
         // WARP — the title row carries the switch, its state and the stretch mode; then the
         // tempo, the two detectors side by side, and what they found.
@@ -159,7 +165,7 @@ public sealed class AudioClipEditorView : UserControl
         ToolTip.SetTip(transients, Loc.T("audio_clip_editor.pin_a_marker_on_every"));
         var detected = KeyValue(Loc.T("audio_clip_editor.detected"), _detectedText);
         detected.Height = 20;
-        var warp = Section(warpRow, 8, TempoRow(), Pair(detect, transients), detected);
+        var warp = new StackPanel { Spacing = 8, Children = { TempoRow(), Pair(detect, transients), detected } };
 
         // ADSR — the clip's amplitude shape (the ADSR tab swaps the inspector to it). Times
         // run on a square-law slider over the clip length, so short attacks stay fine-grained.
@@ -177,12 +183,19 @@ public sealed class AudioClipEditorView : UserControl
             reset: () => SetAdsr(ClipAdsrKit.Reset(AdsrHandle.Release, _adsr)), valueW: 52);
         var resetAll = ClipEditorKit.Button(Loc.T("audio_clip_editor.reset"), () => SetAdsr(ClipAdsr.Identity));
         ToolTip.SetTip(resetAll, Loc.T("audio_clip_editor.play_the_whole_sample_at"));
-        var adsr = Section(SectionTitle("ADSR"), 10, attack, decay, sustain, release, resetAll);
+        var adsr = new StackPanel { Spacing = 10, Children = { attack, decay, sustain, release, resetAll } };
 
-        _sampleSections = Sections(clip, playback, warp);
-        _adsrSections = Sections(adsr);
-        var inspector = Inspector(_sampleSections, _hint, out _inspectorFlow);
-        DockPanel.SetDock(inspector, Dock.Left);
+        // The side panel: Clip, Playback, Warp — or ADSR alone while its tab is on.
+        _panel = new ClipSidePanel(ClipPanelKind.Audio, new[]
+        {
+            new ClipPanelSection(ClipPanelSections.Clip, Loc.T("common.clip"), GlyphKind.SectionClip, clip) { Available = () => _mode != 2 },
+            new ClipPanelSection(ClipPanelSections.Playback, Loc.T("audio_clip_editor.playback"), GlyphKind.SectionPlayback, playback) { Available = () => _mode != 2 },
+            new ClipPanelSection(ClipPanelSections.Warp, Loc.T("audio_clip_editor.warp"), GlyphKind.SectionWarp, warp) { Header = warpRow, Secondary = new Control[] { detected }, Available = () => _mode != 2 },
+            new ClipPanelSection(ClipPanelSections.Adsr, Loc.T("audio_clip_editor.envelope"), GlyphKind.Automation, adsr) { Available = () => _mode == 2 },
+        })
+        { IsVisible = ClipPanelPrefs.Shown(ClipPanelKind.Audio) };
+        _panel.HideRequested += () => ClipPanelPrefs.SetShown(ClipPanelKind.Audio, false);
+        _panel.Relayout();
 
         // Column 1: the waveform (row 0), a horizontal zoom scrollbar (row 1), and a
         // floating overlay (Canvas with null background → clicks pass through except the
@@ -210,7 +223,6 @@ public sealed class AudioClipEditorView : UserControl
         col1.Children.Add(waveHost);
         Grid.SetRow(_hScroll, 1); col1.Children.Add(_hScroll);
 
-        var grid = new DockPanel { Children = { inspector, col1 } };
 
         // Header: Sample | Envelope | ADSR, the target while editing an envelope, Snap, the format.
         var tabs = Segments(new[] { Loc.T("common.sample"), Loc.T("audio_clip_editor.envelope"), "ADSR" }, 0, SetMode, out _);
@@ -220,14 +232,70 @@ public sealed class AudioClipEditorView : UserControl
         // and envelope points land on the lines drawn in the wave.
         var (snap, chip) = SnapChip.Create(EditorKind.PianoRoll, () => _wave.DrawnGrid);
         _wave.GridChanged += chip.Refresh;
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { snap, HeaderDivider(), _fileText } };
+        var right = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8,
+            Children =
+            {
+                snap, WarpChip(), HeaderDivider(),
+                PanelToggle(() => ClipPanelPrefs.Shown(ClipPanelKind.Audio), on => ClipPanelPrefs.SetShown(ClipPanelKind.Audio, on)),
+            },
+        };
         var name = engine.GetClipName(trackId, clipIndex);
-        var header = Header(clipColor, string.IsNullOrWhiteSpace(name) ? Loc.F("common.audio_n", trackId) : name, "AUDIO", tabs, _envTargetDrop, right, inspector, _inspectorFlow);
+        var header = Header(clipColor, string.IsNullOrWhiteSpace(name) ? Loc.F("common.audio_n", trackId) : name, "AUDIO", tabs, _envTargetDrop, right, out _, out _);
         DockPanel.SetDock(header, Dock.Top);
-        Content = new DockPanel { Background = NotaPalette.Gutter, Children = { header, grid } };
+        DockPanel.SetDock(_status, Dock.Bottom);
+        DockPanel.SetDock(_panel, PanelDock);
+        Content = new DockPanel { Background = NotaPalette.Gutter, Children = { header, _status, _panel, col1 } };
+        AttachedToVisualTree += (_, _) => { ClipPanelPrefs.SideChanged += OnPanelSide; ClipPanelPrefs.ShownChanged += OnPanelShown; OnPanelShown(ClipPanelKind.Audio); };
+        DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= OnPanelSide; ClipPanelPrefs.ShownChanged -= OnPanelShown; };
 
         PaintHint();
         Reload();
+    }
+
+    private static Dock PanelDock => ClipPanelPrefs.Side == ClipPanelSide.Left ? Dock.Left : Dock.Right;
+
+    private void OnPanelSide() => DockPanel.SetDock(_panel, PanelDock);
+
+    private void OnPanelShown(ClipPanelKind kind)
+    {
+        if (kind == ClipPanelKind.Audio) _panel.IsVisible = ClipPanelPrefs.Shown(ClipPanelKind.Audio);
+    }
+
+    // The header's Warp chip: the switch turns warping on and off, the tempo beside it opens the
+    // panel at Warp, where the tempo is set.
+    private Control WarpChip()
+    {
+        var switchZone = new Border { Background = Brushes.Transparent, Padding = new Thickness(8, 0, 4, 0), Child = _chipWarp, Cursor = new Cursor(StandardCursorType.Hand) };
+        var label = new TextBlock { Text = Loc.T("audio_clip_editor.warp"), FontSize = NotaType.Body, Foreground = NotaPalette.TextSecondary, VerticalAlignment = VerticalAlignment.Center };
+        _chipTempo.VerticalAlignment = VerticalAlignment.Center;
+        var tempoZone = new Border
+        {
+            Background = Brushes.Transparent, Padding = new Thickness(4, 0, 8, 0), Cursor = new Cursor(StandardCursorType.Hand),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { label, _chipTempo } },
+        };
+        ToolTip.SetTip(switchZone, Loc.T("audio_clip_editor.warp_switch_tip"));
+        ToolTip.SetTip(tempoZone, Loc.T("audio_clip_editor.warp_chip_tip"));
+        switchZone.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(switchZone).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            ToggleWarp();
+        };
+        tempoZone.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(tempoZone).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            if (_mode == 2) return;
+            ClipPanelPrefs.SetShown(ClipPanelKind.Audio, true);
+            _panel.Pick(ClipPanelSections.Warp);
+        };
+        return new Border
+        {
+            Height = 26, CornerRadius = NotaRadius.Field, Background = NotaPalette.Well,
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { switchZone, tempoZone } },
+        };
     }
 
     /// <summary>The snap grid of the axis the wave draws (for the status line of ⌘1–⌘5).</summary>
@@ -330,6 +398,7 @@ public sealed class AudioClipEditorView : UserControl
                     "{0} · {1:0.0}\u2009kHz · {2:0.00}\u2009s", ch, si.SampleRate / 1000.0, secs);
             }
             else _fileText.Text = "—";
+            PaintHint();
         }
 
         // Sample geometry (for the BPM readouts and the Start/End brackets).
@@ -462,6 +531,8 @@ public sealed class AudioClipEditorView : UserControl
 
     private void SyncTempo()
     {
+        _chipWarp.IsOn = _warpEnabled;
+        _chipTempo.Text = KnownTempo > 0 ? string.Format(NotaNum.Culture, "{0:0.00} BPM", KnownTempo) : "—";
         if (_tempoGesture) return;   // don't yank the value out from under a drag
         double bpm = KnownTempo;
         bool known = bpm > 0;
@@ -609,7 +680,7 @@ public sealed class AudioClipEditorView : UserControl
         _envTargetDrop.IsVisible = _envMode;
         _wave.SetEnvMode(_envMode);
         _wave.SetAdsrMode(mode == 2);
-        _inspectorFlow.Body = mode == 2 ? _adsrSections : _sampleSections;
+        _panel.Relayout();
         PaintHint();
     }
 
@@ -648,16 +719,19 @@ public sealed class AudioClipEditorView : UserControl
         LoadEnvelope();
     }
 
+    // The status line: the gestures of the current mode on the left; the file, and while an
+    // unwarped clip is in Sample mode the reason nothing snaps (#269), on the right.
     private void PaintHint()
     {
-        _hint.Text = _mode switch
+        _status.Hint = _mode switch
         {
             1 => Loc.T("audio_clip_editor.click_point_drag_move_right"),
             2 => Loc.T("audio_clip_editor.drag_a_handle_double_click"),
-            // An unwarped clip has no beat grid, so nothing in Sample mode snaps (#269).
-            _ when !_warpEnabled => Loc.T("audio_clip_editor.snap_needs_warp_turn_on"),
             _ => Loc.T("audio_clip_editor.double_click_the_wave_marker"),
         };
+        _status.Info = _mode == 0 && !_warpEnabled
+            ? Loc.T("audio_clip_editor.snap_needs_warp_turn_on") + " · " + _fileText.Text
+            : _fileText.Text ?? "";
     }
 
     // Loads the active target's envelope into the waveform with its value axis.

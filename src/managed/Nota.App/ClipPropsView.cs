@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The piano roll's settings strip (style guide § Editor settings strip): every setting in one
-// row above the notes, so the notes get the full width — Clip (the Clip | Track switch for
-// arrangement clips, Start / Length in bars.beats.16ths, the Loop switch and its length),
-// Quantize (its step, Quantize, strength — the snap grid itself is the header chip), Transpose
-// (− value +) and Selection (the selected note's pitch, start, length and velocity, or the
-// count, range and velocity of several, each with its label, on one line).
-// Edits drive the PianoRollView; read-outs follow its Changed event.
+// The MIDI clip editor's Clip and Notes sections of the side panel (specs/125): Clip — the
+// Clip | Track switch for arrangement clips, Start / Length in bars.beats.16ths, the Loop switch
+// and its length, Auto expand; Notes — the selection's read-outs (the selected note's pitch,
+// start, length and velocity, or the count, range and velocity of several, each typed into in
+// place), Quantize with its own step and strength, and Transpose (− value +). The selection
+// also reads as one line for the status line. Edits drive the PianoRollView; read-outs follow
+// its Changed event.
 
 using System;
 using System.Linq;
@@ -20,7 +20,7 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
-public sealed class ClipPropsView : UserControl
+public sealed class ClipPropsView
 {
     // Quantize steps (the app-wide Settings.QuantizeStep, independent of the snap grid and
     // the zoom): straight divisions coarse to fine, then triplets. No bar steps.
@@ -30,6 +30,8 @@ public sealed class ClipPropsView : UserControl
         GridStep.Of(4, true), GridStep.Of(3, true), GridStep.Of(2, true), GridStep.Of(1, true), GridStep.Of(0, true),
     };
 
+    private const double LabelW = 64;
+
     private readonly PianoRollView _roll;
     private readonly TextBlock _startText = Mono("");
     private readonly TextBlock _lengthText = Mono("");
@@ -37,11 +39,26 @@ public sealed class ClipPropsView : UserControl
     private readonly TextBlock _transposeText = Mono("");
     private readonly TextBlock _gridText = Mono("");
     private readonly TextBlock _selText = StripLabel(Loc.T("clip_props.no_notes_selected"));
-    private readonly StackPanel _selFields = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 12 };
+    private readonly WrapPanel _selFields = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, ItemSpacing = 12, LineSpacing = 4 };
     private int _transpose;
 
+    /// <summary>The Clip section's body.</summary>
+    public Control ClipBody { get; }
 
-    /// <param name="mode">The Clip | Track switch (specs/059) leading the Clip group; none for
+    /// <summary>The Notes section's body.</summary>
+    public Control NotesBody { get; }
+
+    /// <summary>Rows the panel may move to "More…": the Clip | Track switch and Strength.</summary>
+    public Control[] ClipSecondary { get; }
+    public Control[] NotesSecondary { get; }
+
+    /// <summary>The selection in one line, for the status line.</summary>
+    public string Summary { get; private set; } = "";
+
+    /// <summary>The selection changed (the status line re-reads <see cref="Summary"/>).</summary>
+    public event Action? SummaryChanged;
+
+    /// <param name="mode">The Clip | Track switch (specs/059) leading the Clip section; none for
     /// a Session slot.</param>
     public ClipPropsView(PianoRollView roll, double startBeat, Control? mode = null)
     {
@@ -52,73 +69,78 @@ public sealed class ClipPropsView : UserControl
         // Clip — clips always loop in this model; the switch waits for a per-clip loop, so it
         // shows on, greyed (it can't be turned off yet), with the loop length beside it. An
         // arrangement clip leads with its Clip | Track switch (specs/059).
-        var loop = SwitchRow(Loc.T("common.loop"), () => true, () => { }, out _, _loopText, StripField);
+        var loop = SwitchRow(Loc.T("common.loop"), () => true, () => { }, out _, _loopText);
         loop.IsEnabled = false;
         ToolTip.SetTip(loop, Loc.T("clip_props.clips_always_loop"));
-        var clipItems = new System.Collections.Generic.List<Control>();
-        if (mode is not null) clipItems.Add(mode);
-        clipItems.Add(StripLabel(Loc.T("common.start"))); clipItems.Add(Sized(StripValue(_startText), 58));
-        clipItems.Add(StripLabel(Loc.T("common.length"))); clipItems.Add(Sized(StripValue(_lengthText), 58));
-        clipItems.Add(loop);
+        var clip = new StackPanel { Spacing = 8 };
+        if (mode is not null) clip.Children.Add(mode);
+        clip.Children.Add(Row(Loc.T("common.start"), Field(_startText)));
+        clip.Children.Add(Row(Loc.T("common.length"), Field(_lengthText)));
+        clip.Children.Add(loop);
         if (roll.CanAutoExpand)
         {
             Action sync = () => { };
             var expand = SwitchRow(Loc.T("clip_props.auto_expand_midi"), () => roll.AutoExpand,
                 () => { roll.SetAutoExpand(!roll.AutoExpand); sync(); }, out sync);
-            clipItems.Add(expand);
+            clip.Children.Add(expand);
         }
-        var clip = StripGroup(Loc.T("common.clip"), clipItems.ToArray());
+        ClipBody = clip;
+        ClipSecondary = mode is null ? Array.Empty<Control>() : new[] { mode };
 
         // Quantize — its own step (not the snap grid, which follows the zoom), one-tap
-        // Quantize at the strength beside it.
+        // Quantize at the strength below it.
         var step = Dropdown(_gridText, a => ShowMenu(a, Array.ConvertAll(QuantizeSteps, q => q.Label),
             Array.IndexOf(QuantizeSteps, _roll.Grids.Quantize), i =>
             {
                 _roll.Grids.SetQuantize(QuantizeSteps[i]);
                 _gridText.Text = QuantizeSteps[i].Label;
             }));
-        step.Height = StripField;
-        step.MinWidth = 64;
         var qButton = ClipEditorKit.Button(Loc.T("common.quantize"), _roll.Quantize);
-        qButton.Height = StripField;
-        qButton.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
         // Strength: the shell slider, its value inside (style guide § Slider: quantize strength).
         static string Pct(double v) => string.Format(NotaNum.Culture, "{0:0} %", v * 100);
-        var strength = new MiniFader(_roll.QuantizeStrength, 1) { Width = 92, Default = 0.8, Text = Pct };
+        var strength = new MiniFader(_roll.QuantizeStrength, 1) { Default = 0.8, Text = Pct };
         strength.ValueChanged += v => _roll.QuantizeStrength = v;
         ValueEntry.Attach(strength, strength.EntryField(Loc.T("clip_props.strength"), Pct));
-        var grid = StripGroup(Loc.T("common.quantize"), step, qButton, StripLabel(Loc.T("clip_props.strength")), strength);
+        var strengthRow = Row(Loc.T("clip_props.strength"), strength);
 
         // Transpose — − value +; the value is ink 1 while it is off zero.
         _transposeText.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
         var minus = GlyphButton(GlyphKind.Minus, () => Transpose(-1));
         var plus = GlyphButton(GlyphKind.Plus, () => Transpose(1));
-        minus.Height = plus.Height = StripField;
-        minus.Width = plus.Width = StripField;
-        var transpose = StripGroup(Loc.T("clip_props.transpose"), minus, Sized(StripValue(_transposeText), 52), plus);
+        var transposer = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 6 };
+        transposer.Children.Add(minus);
+        var value = Field(_transposeText);
+        Grid.SetColumn(value, 1); transposer.Children.Add(value);
+        Grid.SetColumn(plus, 2); transposer.Children.Add(plus);
 
-        // Selection — labelled read-outs on one line (Pitch / Start / Length / Velocity for one
-        // note, Notes / Range / Velocity for several), or "No notes selected". The strip
-        // scrolls sideways when the editor is narrow, so nothing is cut off.
-        var selection = StripGroup(Loc.T("clip_props.selection"), _selText, _selFields);
-
-        Content = Strip(clip, grid, transpose, selection);
+        // Selection — labelled read-outs (Pitch / Start / Length / Velocity for one note, Notes /
+        // Range / Velocity for several), or "No notes selected"; each typed into in place.
+        NotesBody = new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                _selText, _selFields,
+                Row(Loc.T("common.quantize"), Pair(step, qButton)),
+                strengthRow,
+                Row(Loc.T("clip_props.transpose"), transposer),
+            },
+        };
+        NotesSecondary = new Control[] { strengthRow };
 
         PaintTranspose();
         OnRollChanged();
         _roll.Changed += OnRollChanged;
     }
 
-    private const double StripField = 26;
-
-    private static Border StripValue(TextBlock value)
+    // A label in the left column, the control filling the rest.
+    private static Grid Row(string label, Control control)
     {
-        var f = Field(value);
-        f.Height = StripField;
-        return f;
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelW},*"), ColumnSpacing = 8 };
+        g.Children.Add(RowLabel(label, LabelW));
+        Grid.SetColumn(control, 1); g.Children.Add(control);
+        return g;
     }
-
-    private static T Sized<T>(T c, double w) where T : Control { c.Width = w; return c; }
 
     /// <summary>Re-points the START read-out after the clip moved or was trimmed from the
     /// left in the arrangement. LENGTH / LOOP follow the roll's own Changed event.</summary>
@@ -155,6 +177,7 @@ public sealed class ClipPropsView : UserControl
     private void PaintSelection()
     {
         var sel = _roll.SelectedNotes();
+        var summary = new System.Collections.Generic.List<string>();
         _selText.IsVisible = sel.Count == 0;
         _selFields.IsVisible = sel.Count > 0;
         _selFields.Children.Clear();
@@ -174,9 +197,12 @@ public sealed class ClipPropsView : UserControl
             Field(Loc.T("common.range"), lo == hi ? PianoRollView.NoteName(lo) : $"{PianoRollView.NoteName(lo)}–{PianoRollView.NoteName(hi)}", PianoRollView.NoteField.Pitch);
             Field(Loc.T("common.velocity"), vLo == vHi ? vLo.ToString(NotaNum.Culture) : $"{vLo}–{vHi}", PianoRollView.NoteField.Velocity);
         }
+        string line = sel.Count == 0 ? Loc.T("clip_props.no_notes_selected") : string.Join(" · ", summary);
+        if (line != Summary) { Summary = line; SummaryChanged?.Invoke(); }
 
         void Field(string label, string value, PianoRollView.NoteField? field = null)
         {
+            summary.Add(label + " " + value);
             var pair = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 5 };
             pair.Children.Add(StripLabel(label));
             var readout = Mono(value, NotaType.Body);
