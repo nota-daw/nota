@@ -2,7 +2,7 @@
 
 ## Phase 1: Core Slicing & Stretch (Completed)
 
-- [x] T001 Confirm approval and create the spec, plan, program and validation contracts in `specs/124-sampler-slicing-stretch/`.
+- [x] T001 Confirm approval and create the spec, plan, program and validation contracts in `specs/126-sampler-slicing-stretch/`.
 - [x] T002 Implement the versioned program and undo-safe device state in `src/native/nota.engine/modules/devices/src/instruments/sampler/` and `src/managed/Nota.Application/Instruments/SamplerSliceProgram.cs`.
 - [x] T003 [US1] Add per-voice slice bounds, stereo interpolation boundaries and Gate/Trigger behavior in `src/native/nota.engine/modules/devices/src/instruments/sampler/Sampler.cpp`.
 - [x] T004 [US1] Add bounded sample analysis, generation and editing in `src/managed/Nota.Infrastructure/Analysis/AudioOnsets.cs` and `src/managed/Nota.App/DeviceCards/Sampler/`.
@@ -46,7 +46,7 @@
 
 - [x] T023 Extend `tests/Nota.SmokeTest/SamplerSliceTests.cs` for `Thru`, `Fade In`/`Fade Out`, `Slice Loop`, `VoiceLimit`, `ComplexPro` formants, `WarpMarkers`, `SliceToDrumRack`, LFO / Pitch Env / Drive / Spread / Pan Random, and `SLC1` / `30`-param backward compatibility.
 - [x] T024 Update `en.json`, `ShortcutLayout.cs`, `CHANGELOG.md`, `FEATURES.md`, and sync manual pages + screenshots in `../nota-docs-sampler-slicing`.
-- [x] T025 Run `clang-format -i` on all modified C/C++ files, verify `clangd`, strict `dev`/`dev-cpp`/`dev-asan`/`release` builds + `test_headers_compile`, run `scripts/build.sh` + `--sampler-slicing` / `--sampler-perf` / `--shortcuts` / `--palette` / `--localization` / `--controllers`, and finalize `specs/124-sampler-slicing-stretch/verification.md`.
+- [x] T025 Run `clang-format -i` on all modified C/C++ files, verify `clangd`, strict `dev`/`dev-cpp`/`dev-asan`/`release` builds + `test_headers_compile`, run `scripts/build.sh` + `--sampler-slicing` / `--sampler-perf` / `--shortcuts` / `--palette` / `--localization` / `--controllers`, and finalize `specs/126-sampler-slicing-stretch/verification.md`.
 
 ---
 
