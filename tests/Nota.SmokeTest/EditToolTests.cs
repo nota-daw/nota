@@ -6,6 +6,7 @@
 // stamp. Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --edittools`.
 
 using Nota.Application.Editing;
+using Nota.Application.Midi;
 using Nota.Application.Editing.EditTools;
 
 namespace Nota.SmokeTest;
@@ -107,5 +108,51 @@ internal static class EditToolTests
         var moved = new[] { bent[0], bent[1] with { Beat = 1.5, Value = 0.7 } };
         yield return (moved[0].Curve == up && SegmentBend.Hit(moved, BX(0.75), VY(AutomationCurve.Lerp(0, 0.7, 0.5, up)), BX, XB, VY) == 0,
             "bend: moving an end point keeps the curve");
+
+        // ---- Paint / Line / Split / Mute (US4) -------------------------------------------
+        const double S16 = 0.25;
+        var bar = Enumerable.Range(0, 40).Select(k => (Beat: k * 0.0999, Pitch: 60)).ToList();
+        var rep = PaintStroke.Notes(bar, S16, PaintPattern.Repeat, MidiScales.Chromatic, 0, 1);
+        yield return (rep.Count == 16 && rep.All(n => n.Pitch == 60) && Math.Abs(rep[15].Beat - 3.75) < 1e-9,
+            "paint: a bar at 1/16 with Repeat paints 16 notes at the pitch under the pointer");
+        ushort cMinor = MidiScales.Masks[1];
+        var upRun = PaintStroke.Notes(bar.Take(10).ToList(), S16, PaintPattern.Up, cMinor, 0, 1);
+        yield return (upRun.Select(n => n.Pitch).SequenceEqual(new[] { 60, 62, 63, 65 }) && upRun.All(n => ScaleSnap.InScale(n.Pitch, cMinor, 0)),
+            "paint: Up walks C minor a degree per step");
+        var r1 = PaintStroke.Notes(bar, S16, PaintPattern.Random, cMinor, 0, 7);
+        var r2 = PaintStroke.Notes(bar, S16, PaintPattern.Random, cMinor, 0, 7);
+        yield return (r1.SequenceEqual(r2) && r1.All(n => ScaleSnap.InScale(n.Pitch, cMinor, 0)),
+            "paint: Random with the same seed paints the same notes, in the scale");
+        var line = LineStroke.Notes((0.1, 60), (1.9, 67), 0.5);
+        yield return (line[0] == (0.1, 60) && line[^1] == (1.9, 67) && line.Count == 5,
+            "line: notes a step apart, both ends placed");
+        var rampC = LineStroke.Ramp((0, 0), (1, 1), LineShape.Curve, 0.25);
+        var rampS = LineStroke.Ramp((0, 0), (1, 1), LineShape.Steps, 0.25);
+        yield return (rampC.Count == 2 && rampC[0].Curve == LineStroke.CurveAmount && rampS.Count == 9
+                      && rampS[0].Value == rampS[1].Value && rampS[^1] == (1, 1, 0f),
+            "line: Curve is one bent segment, Steps holds one value per step");
+        var notes = new List<(double, double)> { (0, 1), (0.5, 1), (2, 1) };
+        yield return (NoteSplit.Targets(notes, 0, 1.0, false).Count == 0 && NoteSplit.Targets(notes, 0, 0.75, false).SequenceEqual(new[] { 0 })
+                      && NoteSplit.Targets(notes, 0, 0.75, true).SequenceEqual(new[] { 0, 1 }),
+            "split: a cut on an edge does nothing; every note under the cut with all");
+        yield return (NoteMute.Target(new[] { true, false }) && !NoteMute.Target(new[] { true, true }),
+            "mute: all muted if any played, else all unmuted");
+
+        // ---- Keep in scale (US5) -------------------------------------------------------------
+        var snapped = Enumerable.Range(60, 12).Select(p => ScaleSnap.Nearest(p, cMinor, 0)).ToArray();
+        yield return (snapped.SequenceEqual(new[] { 60, 60, 62, 63, 63, 65, 65, 67, 68, 68, 70, 70 }),
+            "scale: every pitch of an octave snaps into C minor, ties going down");
+        yield return (Chords.Offsets("sus4").SequenceEqual(new[] { 0, 5, 7 }) && Chords.Offsets("dominant7").SequenceEqual(new[] { 0, 4, 7, 10 }),
+            "chords: sus4 and dominant 7 have their tones");
+
+        // ---- Paint and Line in expression lanes (US8) ----------------------------------------
+        var noteSpan = (Start: 1.0, End: 2.0);
+        var exprLine = LineStroke.Ramp((noteSpan.Start, 0), (noteSpan.End, 1), LineShape.Curve, 0.125, storesCurves: false);
+        yield return (exprLine.Zip(exprLine.Skip(1)).All(p => p.Second.Value >= p.First.Value) && exprLine[0].Value == 0 && exprLine[^1].Value == 1
+                      && exprLine.All(p => p.Beat >= noteSpan.Start && p.Beat <= noteSpan.End),
+            "expression: Line › Curve inside a note gives points rising between the ends");
+        var exprPaint = PaintStroke.Values(new[] { (1.0, 0.2), (1.5, 0.8), (1.99, 0.5) }, S16);
+        yield return (exprPaint.Count == 4 && exprPaint.All(s => s.End <= noteSpan.End + 1e-9),
+            "expression: Paint at 1/16 over one beat gives 4 values, none past the note's end");
     }
 }

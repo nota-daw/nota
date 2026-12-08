@@ -111,8 +111,8 @@ public sealed partial class ClipEditorView : UserControl
         Content = new DockPanel { Background = NotaPalette.Gutter, Children = { header, _status, _panel, roll } };
         roll.ActiveClipChanged += OnActiveClipChanged;
         if (roll.Clips.IsMulti) OnActiveClipChanged();   // envelopes on the active clip's place on the axis
-        AttachedToVisualTree += (_, _) => { ClipPanelPrefs.SideChanged += OnPanelSide; ClipPanelPrefs.ShownChanged += OnPanelShown; OnPanelShown(ClipPanelKind.Midi); ClipToolPrefs.Changed += PaintToolHint; PaintToolHint(); };
-        DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= OnPanelSide; ClipPanelPrefs.ShownChanged -= OnPanelShown; ClipToolPrefs.Changed -= PaintToolHint; };
+        AttachedToVisualTree += (_, _) => { ClipPanelPrefs.SideChanged += OnPanelSide; ClipPanelPrefs.ShownChanged += OnPanelShown; OnPanelShown(ClipPanelKind.Midi); ClipToolPrefs.Changed += OnToolPrefs; OnToolPrefs(); };
+        DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= OnPanelSide; ClipPanelPrefs.ShownChanged -= OnPanelShown; ClipToolPrefs.Changed -= OnToolPrefs; };
     }
 
     private static Dock PanelDock => ClipPanelPrefs.Side == ClipPanelSide.Left ? Dock.Left : Dock.Right;
@@ -278,6 +278,8 @@ public sealed partial class ClipEditorView : UserControl
 
     // The status line's left side: the active tool's gestures, in the grid or in the lanes
     // under the pointer (specs/125, FR-002/US3 scenario 8).
+    private void OnToolPrefs() { PaintToolHint(); _syncKeep(); }
+
     private void PaintToolHint()
     {
         bool lanes = Roll.PointerInLanes;
@@ -289,6 +291,8 @@ public sealed partial class ClipEditorView : UserControl
             {
                 EditTool.Draw => Loc.T("clip_tools.expr_draw_hint"),
                 EditTool.Erase => Loc.T("clip_tools.expr_erase_hint"),
+                EditTool.Paint => Loc.T("clip_tools.paint_lane_hint"),
+                EditTool.Line => Loc.T("clip_tools.line_lane_hint"),
                 _ => Loc.T("clip_tools.expr_select_hint"),
             };
             return;
@@ -297,6 +301,10 @@ public sealed partial class ClipEditorView : UserControl
         {
             EditTool.Draw => lanes ? Loc.T("clip_tools.draw_lane_hint") : Loc.T("clip_tools.draw_hint"),
             EditTool.Erase => lanes ? Loc.T("clip_tools.erase_lane_hint") : Loc.T("clip_tools.erase_hint"),
+            EditTool.Paint => lanes ? Loc.T("clip_tools.paint_lane_hint") : Loc.T("clip_tools.paint_hint"),
+            EditTool.Line => lanes ? Loc.T("clip_tools.line_lane_hint") : Loc.T("clip_tools.line_hint"),
+            EditTool.Split => Loc.T("clip_tools.split_hint"),
+            EditTool.Mute => Loc.T("clip_tools.mute_hint"),
             _ => Loc.T("clip_props.note_grid_edit_hint"),
         };
     }
@@ -378,8 +386,14 @@ public sealed partial class ClipEditorView : UserControl
         Roll.FoldChanged += PaintFold;           // …and the host switches it with the active clip's track
         // Fold (specs/045): the scale's rows, or a Drum Rack's pads, and nothing else.
         _fold = SwitchRow(Loc.T("clip_editor.fold"), () => Roll.Folded, () => { Roll.SetFold(!Roll.Folded, user: true); PaintScale(); }, out _syncFold);
-        return new StackPanel { Spacing = 8, Children = { sw, Pair(key, mode), _fold, _dropOutOfScale } };
+        // Keep drawn notes in the scale (US5): unavailable while the clip has no scale.
+        _keep = SwitchRow(Loc.T("clip_tools.keep_in_scale"), () => ClipToolPrefs.KeepInScale,
+            () => ClipToolPrefs.SetKeepInScale(!ClipToolPrefs.KeepInScale), out _syncKeep);
+        return new StackPanel { Spacing = 8, Children = { sw, Pair(key, mode), _keep, _fold, _dropOutOfScale } };
     }
+
+    private Action _syncKeep = () => { };
+    private Control _keep = null!;
 
     private Action _syncFold = () => { };
     private Control _fold = null!;
@@ -405,6 +419,8 @@ public sealed partial class ClipEditorView : UserControl
         _chipText.Text = $"{PianoRollView.KeyNames[Roll.ScaleRoot]} {PianoRollView.ScaleNames[Roll.ScaleIndex]}";
         _chipText.Foreground = Roll.ScaleOn ? NotaPalette.TextPrimary : NotaPalette.TextTertiary;
         _dropOutOfScale.IsEnabled = Roll.HasOutOfScaleNotes;
+        _syncKeep();
+        Inactive.Set(_keep, !Roll.ScaleOn);
         PaintFold();
     }
 

@@ -36,6 +36,16 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   step. Select can draw a lasso instead of a box. Right-click a palette tool (or ⇧ + its
   key) to make it the secondary tool, and hold Tab to use it; a tap of Tab still cycles the
   detail tabs. Outside Select a right-click deletes what is under the pointer.
+- **Paint, Line, Split and Mute** join the clip editor's tools (keys `3`, `4`, `6`, `7`).
+  Paint lays a note per grid step along the drag — Repeat, Up, Down or Random through the
+  scale — and one value per step in the lanes; Line lays notes along a line, or a Line,
+  Curve or Steps ramp in the velocity, controller and expression lanes and the audio
+  envelope (from a clip edge it draws a fade on the volume envelope); Split cuts the note
+  under the pointer (⇧: every note under the cut) or the audio clip; Mute mutes the notes
+  it touches, or unmutes them.
+- Draw's **Chord** option places a triad or seventh chord with one click, and **Keep drawn
+  notes in the scale** in the Scale section puts drawn, painted and lined notes on the
+  clip's scale.
 - Drag a curve segment in a Piano Roll controller lane to bend it, as in the clip and
   audio envelopes and automation; double-click it to straighten it.
 - Both docked and detached Piano Rolls show read-only ghost notes from selected Arrangement MIDI clips (#1192).

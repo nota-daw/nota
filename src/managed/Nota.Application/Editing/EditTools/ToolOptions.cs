@@ -11,6 +11,9 @@ namespace Nota.Application.Editing.EditTools;
 
 public enum SelectShape { Marquee, Lasso }
 public enum EraseTarget { Notes, Lane, Both }
+public enum PaintPattern { Repeat, Up, Down, Random }
+public enum LineShape { Line, Curve, Steps }
+public enum CutAt { Grid, Pointer }
 
 public sealed record SelectOptions
 {
@@ -41,7 +44,33 @@ public sealed record EraseOptions
     public bool Lanes => Target is EraseTarget.Lane or EraseTarget.Both;
 }
 
+public sealed record PaintOptions
+{
+    public GridStep Step { get; init; } = ToolOptions.Sixteenth;
+    public PaintPattern Pattern { get; init; } = PaintPattern.Repeat;
+    public int Velocity { get; init; } = 100;
+
+    public PaintOptions Valid() => this with { Step = Step.Normalize(), Velocity = ToolOptions.ClampVelocity(Velocity) };
+}
+
+public sealed record LineOptions
+{
+    public LineShape Shape { get; init; } = LineShape.Line;
+    public GridStep Step { get; init; } = ToolOptions.Sixteenth;
+
+    public LineOptions Valid() => this with { Step = Step.Normalize() };
+}
+
+public sealed record SplitOptions
+{
+    public CutAt CutAt { get; init; } = CutAt.Grid;
+    /// <summary>Cut every note the cut crosses, not only the one under the pointer (⇧ does it for one cut).</summary>
+    public bool AllUnderCut { get; init; }
+}
+
 public static class ToolOptions
 {
+    public static readonly GridStep Sixteenth = GridStep.Of(1, false);
+
     public static int ClampVelocity(int v) => Math.Clamp(v, 1, 127);
 }

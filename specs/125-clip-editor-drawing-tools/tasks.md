@@ -203,19 +203,19 @@ every curve lane; run Phase 9's PR 2 tasks, then open PR 2 with `Closes #554`.
 **Independent Test**: a 16-step run in one Paint drag; a velocity ramp in one Line drag;
 Shift-split a chord; mute two notes in one drag.
 
-- [ ] T044 [US4] Branch `feat/clip-editor-more-tools-1224` from `origin/develop` after PR 2 merges
-- [ ] T045 [P] [US4] Extend `src/managed/Nota.Application/Editing/EditTools/ToolOptions.cs` with Paint (`Step` default 1/16; `Pattern`: Repeat | Up | Down | Random, default Repeat; `Velocity` 1–127, default 100), Line (`Shape`: Line | Curve | Steps, default Line; `Step` default 1/16) and Split (`CutAt`: Grid | Pointer, default Grid; `AllUnderCut` bool, default false)
-- [ ] T046 [P] [US4] Create `src/managed/Nota.Application/Editing/EditTools/PaintStroke.cs`: one note per step along the path; Repeat keeps the pitch under the pointer; Up/Down step through the scale (chromatic with the scale off); Random uses a seeded generator
-- [ ] T047 [P] [US4] Create `src/managed/Nota.Application/Editing/EditTools/LineStroke.cs`: notes at each step along a line in the grid (both ends always placed); for lanes a replacement segment of shape Line, Curve (through `AutomationCurve`) or Steps; for audio, a fade length from a clip edge
-- [ ] T048 [P] [US4] Create `src/managed/Nota.Application/Editing/EditTools/NoteSplit.cs` (cut the hit note at a time; with all-under-cut, every note crossing it; nothing when the time is on an edge or outside) and `NoteMute.cs` (the touched notes all muted if any was unmuted, else all unmuted — the rule in `PianoRollView.Articulations.cs`, moved here and reused there)
-- [ ] T049 [P] [US4] Add Paint, Line, Split and Mute cases to `tests/Nota.SmokeTest/EditToolTests.cs` (16 notes for one bar at 1/16 Repeat; Up through C minor; seeded Random reproducible; Line ends always placed; Curve and Steps shapes; split on an edge does nothing; mute all-or-none)
-- [ ] T050 [P] [US4] Add `GlyphKind.Brush`, `LineTool`, `Knife` (or reuse `Split` if it reads as a cut) and `MuteNote` in `src/managed/Nota.App/Controls/Glyph.cs`
-- [ ] T051 [US4] Add `clip.tool.paint` (`3`), `clip.tool.line` (`4`), `clip.tool.split` (`6`), `clip.tool.mute` (`7`) to `src/managed/Nota.Application/Input/KeyActionCatalog.cs` (audio scope: line and split only) and extend `tests/Nota.SmokeTest/KeyBindingTests.cs`
-- [ ] T052 [US4] Add the four tools and their options strips to `src/managed/Nota.App/ClipEditor/ToolPalette.cs` (Paint: Step, Repeat | Up | Down | Random, Velocity; Line: Line | Curve | Steps, Step; Split: Cut at, Every note under the cut; Mute: no options)
-- [ ] T053 [US4] Route Paint, Line, Split (Shift → all under the cut) and Mute in `src/managed/Nota.App/PianoRollView.Tools.cs`, previewing the stroke during the drag and committing once ("Paint notes", "Draw line", "Split notes", "Mute notes"); Paint and Line keep the replace-on-land rule and audition when Hear is on
-- [ ] T054 [US4] Route Paint and Line in lanes in `src/managed/Nota.App/PianoRollView.ControllerLanes.cs` and `VelocityLane` (`src/managed/Nota.App/PianoRollView.cs`): Paint sets one value per step; Line writes the shaped ramp through `ControllerStroke`
-- [ ] T055 [US4] Add Line (envelope ramp; a drag starting at a clip edge sets the fade) and Split (splits the clip through the existing arrangement split) to `src/managed/Nota.App/AudioClipEditorView.Tools.cs`
-- [ ] T056 [US4] Add the four hints to `ClipStatusLine` and `src/managed/Nota.Application/Localization/en.json`
+- [X] T044 [US4] Branch `feat/clip-editor-more-tools-1224` from `origin/develop` after PR 2 merges — done: branched from PR 2's branch (stacked)
+- [X] T045 [P] [US4] Extend `src/managed/Nota.Application/Editing/EditTools/ToolOptions.cs` with Paint (`Step` default 1/16; `Pattern`: Repeat | Up | Down | Random, default Repeat; `Velocity` 1–127, default 100), Line (`Shape`: Line | Curve | Steps, default Line; `Step` default 1/16) and Split (`CutAt`: Grid | Pointer, default Grid; `AllUnderCut` bool, default false)
+- [X] T046 [P] [US4] Create `src/managed/Nota.Application/Editing/EditTools/PaintStroke.cs`: one note per step along the path; Repeat keeps the pitch under the pointer; Up/Down step through the scale (chromatic with the scale off); Random uses a seeded generator
+- [X] T047 [P] [US4] Create `src/managed/Nota.Application/Editing/EditTools/LineStroke.cs`: notes at each step along a line in the grid (both ends always placed); for lanes a replacement segment of shape Line, Curve (through `AutomationCurve`) or Steps; for audio, a fade length from a clip edge
+- [X] T048 [P] [US4] Create `src/managed/Nota.Application/Editing/EditTools/NoteSplit.cs` (cut the hit note at a time; with all-under-cut, every note crossing it; nothing when the time is on an edge or outside) and `NoteMute.cs` (the touched notes all muted if any was unmuted, else all unmuted — the rule in `PianoRollView.Articulations.cs`, moved here and reused there)
+- [X] T049 [P] [US4] Add Paint, Line, Split and Mute cases to `tests/Nota.SmokeTest/EditToolTests.cs` (16 notes for one bar at 1/16 Repeat; Up through C minor; seeded Random reproducible; Line ends always placed; Curve and Steps shapes; split on an edge does nothing; mute all-or-none)
+- [X] T050 [P] [US4] Add `GlyphKind.Brush`, `LineTool`, `Knife` (or reuse `Split` if it reads as a cut) and `MuteNote` in `src/managed/Nota.App/Controls/Glyph.cs`
+- [X] T051 [US4] Add `clip.tool.paint` (`3`), `clip.tool.line` (`4`), `clip.tool.split` (`6`), `clip.tool.mute` (`7`) to `src/managed/Nota.Application/Input/KeyActionCatalog.cs` (audio scope: line and split only) and extend `tests/Nota.SmokeTest/KeyBindingTests.cs`
+- [X] T052 [US4] Add the four tools and their options strips to `src/managed/Nota.App/ClipEditor/ToolPalette.cs` (Paint: Step, Repeat | Up | Down | Random, Velocity; Line: Line | Curve | Steps, Step; Split: Cut at, Every note under the cut; Mute: no options)
+- [X] T053 [US4] Route Paint, Line, Split (Shift → all under the cut) and Mute in `src/managed/Nota.App/PianoRollView.Tools.cs`, previewing the stroke during the drag and committing once ("Paint notes", "Draw line", "Split notes", "Mute notes"); Paint and Line keep the replace-on-land rule and audition when Hear is on
+- [X] T054 [US4] Route Paint and Line in lanes in `src/managed/Nota.App/PianoRollView.ControllerLanes.cs` and `VelocityLane` (`src/managed/Nota.App/PianoRollView.cs`): Paint sets one value per step; Line writes the shaped ramp through `ControllerStroke`
+- [X] T055 [US4] Add Line (envelope ramp; a drag starting at a clip edge sets the fade) and Split (splits the clip through the existing arrangement split) to `src/managed/Nota.App/AudioClipEditorView.Tools.cs`
+- [X] T056 [US4] Add the four hints to `ClipStatusLine` and `src/managed/Nota.Application/Localization/en.json`
 
 **Checkpoint**: Paint, Line, Split, Mute work in every surface they are offered on.
 
@@ -228,18 +228,18 @@ Shift-split a chord; mute two notes in one drag.
 **Independent Test**: one click with Chord = triad → three notes, one undo; with C minor and
 Keep on, a Paint Up run stays in C minor; moving an out-of-scale note is not constrained.
 
-- [ ] T057 [P] [US5] Create `src/managed/Nota.Application/Editing/EditTools/Chords.cs` with the set Off, major, minor, diminished, augmented, sus2, sus4, major 7, minor 7, dominant 7 as pitch offsets from the clicked pitch
-- [ ] T058 [P] [US5] Create `src/managed/Nota.Application/Editing/EditTools/ScaleSnap.cs`: nearest in-scale pitch for a root and mode (ties go down)
-- [ ] T059 [P] [US5] Add chord and `ScaleSnap` cases to `tests/Nota.SmokeTest/EditToolTests.cs` (each chord's offsets; snapping every pitch of an octave in C minor; ties down)
-- [ ] T060 [US5] Add `KeepInScale` (bool, default off) to `src/managed/Nota.Application/Settings.cs` and a "Keep drawn notes in the scale" switch to the Scale section in `src/managed/Nota.App/ClipEditorView.cs`, shown unavailable (`TextDisabled`, via `Inactive.Set`) while the clip's scale is off
-- [ ] T061 [US5] Apply the chord stamp and `ScaleSnap` to placing in `src/managed/Nota.App/PianoRollView.Tools.cs` (Draw, Paint, Line and each chord tone when Keep is on; never on move or resize); a chord is one undo step
+- [X] T057 [P] [US5] Create `src/managed/Nota.Application/Editing/EditTools/Chords.cs` with the set Off, major, minor, diminished, augmented, sus2, sus4, major 7, minor 7, dominant 7 as pitch offsets from the clicked pitch
+- [X] T058 [P] [US5] Create `src/managed/Nota.Application/Editing/EditTools/ScaleSnap.cs`: nearest in-scale pitch for a root and mode (ties go down)
+- [X] T059 [P] [US5] Add chord and `ScaleSnap` cases to `tests/Nota.SmokeTest/EditToolTests.cs` (each chord's offsets; snapping every pitch of an octave in C minor; ties down)
+- [X] T060 [US5] Add `KeepInScale` (bool, default off) to `src/managed/Nota.Application/Settings.cs` and a "Keep drawn notes in the scale" switch to the Scale section in `src/managed/Nota.App/ClipEditorView.cs`, shown unavailable (`TextDisabled`, via `Inactive.Set`) while the clip's scale is off
+- [X] T061 [US5] Apply the chord stamp and `ScaleSnap` to placing in `src/managed/Nota.App/PianoRollView.Tools.cs` (Draw, Paint, Line and each chord tone when Keep is on; never on move or resize); a chord is one undo step
 
 ---
 
 ## Phase 8b: User Story 8 (part) — Paint and Line in MPE lanes — PR 3
 
-- [ ] T083 [US8] Route Line (Line / Curve / Steps written as points via `LineStroke`) and Paint (one value per Step via `PaintStroke`) into the expression lanes in `src/managed/Nota.App/PianoRollView.Expression.Tools.cs`, clipped to the note's span and range
-- [ ] T084 [P] [US8] Add expression cases to `tests/Nota.SmokeTest/EditToolTests.cs`: Line › Curve inside one note gives monotonic points between the ends; Paint at 1/16 over one beat gives 4 values; nothing is written past the note's end
+- [X] T083 [US8] Route Line (Line / Curve / Steps written as points via `LineStroke`) and Paint (one value per Step via `PaintStroke`) into the expression lanes in `src/managed/Nota.App/PianoRollView.Expression.Tools.cs`, clipped to the note's span and range
+- [X] T084 [P] [US8] Add expression cases to `tests/Nota.SmokeTest/EditToolTests.cs`: Line › Curve inside one note gives monotonic points between the ends; Paint at 1/16 over one beat gives 4 values; nothing is written past the note's end
 
 **Checkpoint (PR 3 code done)**: all seven tools, chords, keep-in-scale and the MPE tools work.
 

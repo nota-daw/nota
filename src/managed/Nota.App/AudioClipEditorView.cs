@@ -120,6 +120,14 @@ public sealed class AudioClipEditorView : UserControl
             Reload();
             _onChanged();
         };
+        _wave.SplitRequested = at =>
+        {
+            // Split (US4): the arrangement clip is cut through the same split the arrangement uses.
+            if (!_engine.TryGetClipInfo(TrackId, ClipIndex, out var ci) || at <= ci.StartBeat + 1e-6 || at >= ci.StartBeat + ci.LengthBeats - 1e-6) return;
+            _engine.SplitClip(TrackId, ClipIndex, at);
+            Reload();
+            _onChanged();
+        };
         _wave.EnvelopeCommitted = (beats, values, curves) =>
         {
             var pts = new AutomationPoint[beats.Length];
@@ -732,6 +740,8 @@ public sealed class AudioClipEditorView : UserControl
         {
             (EditTool.Draw, 1) => Loc.T("clip_tools.audio_draw_hint"),
             (EditTool.Erase, 0 or 1) => Loc.T("clip_tools.audio_erase_hint"),
+            (EditTool.Line, 1) => Loc.T("clip_tools.audio_line_hint"),
+            (EditTool.Split, _) => Loc.T("clip_tools.audio_split_hint"),
             _ => DefaultHint(),
         };
         _status.Info = _mode == 0 && !_warpEnabled
@@ -771,6 +781,7 @@ public sealed class AudioClipEditorView : UserControl
         var eb = new double[env.Length]; var ev = new double[env.Length]; var ec = new float[env.Length];
         for (int i = 0; i < env.Length; i++) { eb[i] = env[i].Beat; ev[i] = env[i].Value; ec[i] = env[i].Curve; }
         double min = _envTarget == 1 ? -1 : 0, max = 1;
+        _wave._fadeEdges = _envTarget == 0;   // a Line from a clip edge fades the volume, not the pan
         _wave.SetEnvelope(eb, ev, ec, Math.Max(1e-6, _lengthBeats), min, max);
     }
 
@@ -985,6 +996,8 @@ public sealed class AudioClipEditorView : UserControl
         public Action<double[], double[]>? MarkersCommitted;
         /// <summary>Raised when the envelope changes, with the full sorted (beats, values, curves).</summary>
         public Action<double[], double[], float[]>? EnvelopeCommitted;
+        /// <summary>Split's click: cut the arrangement clip at this song beat (US4).</summary>
+        public Action<double>? SplitRequested;
         /// <summary>Raised when a Start/End bracket drag ends, with the new (offsetFrames, lengthFrames).</summary>
         public Action<double, long>? SourceRegionCommitted;
         /// <summary>Raised when a warped-clip trim bracket drag ends, with the new (playStart, playEnd) beats.</summary>
@@ -1198,6 +1211,42 @@ public sealed class AudioClipEditorView : UserControl
             return m > 0 && m < _mk.Count - 1;
         }
 
+        // Line's drag on the envelope: a ramp from the press to the pointer replaces what lies
+        // between them; from a clip edge (the volume envelope) the ramp starts silent — a fade.
+        private bool _lining;
+        private (double Beat, double Val) _lineFrom;
+        private readonly System.Collections.Generic.List<EnvPt> _lineOrig = new();
+
+        private void BeginLine(Point p, double w, double h)
+        {
+            double beat = SnapEnv(EnvXToBeat(p.X, w)), val = EnvYToVal(p.Y, h);
+            bool atStart = Math.Abs(p.X - EnvBeatToX(0, w)) <= HandlePx * 2, atEnd = Math.Abs(p.X - EnvBeatToX(_clipBeats, w)) <= HandlePx * 2;
+            if (atStart) beat = 0;
+            else if (atEnd) beat = _clipBeats;
+            if ((atStart || atEnd) && _fadeEdges) val = _envMin;   // a fade starts (or ends) silent
+            _lineFrom = (beat, val);
+            _lineOrig.Clear();
+            foreach (var q in _env) _lineOrig.Add(new EnvPt { beat = q.beat, val = q.val, curve = q.curve });
+            _lining = true;
+            LineTo(p, w, h);
+        }
+
+        private void LineTo(Point p, double w, double h)
+        {
+            double beat = Math.Clamp(SnapEnv(EnvXToBeat(p.X, w)), 0, _clipBeats), val = EnvYToVal(p.Y, h);
+            var o = ClipToolPrefs.Line;
+            var ramp = LineStroke.Ramp(_lineFrom, (beat, val), o.Shape, o.Step.Beats(4));
+            double a = ramp[0].Beat, z = ramp[^1].Beat;
+            _env.Clear();
+            foreach (var q in _lineOrig)
+                if (q.beat < a - 1e-9 || q.beat > z + 1e-9) _env.Add(new EnvPt { beat = q.beat, val = q.val, curve = q.curve });
+            foreach (var q in ramp) _env.Add(new EnvPt { beat = q.Beat, val = Math.Clamp(q.Value, _envMin, _envMax), curve = q.Curve });
+            _env.Sort((x, y) => x.beat.CompareTo(y.beat));
+        }
+
+        /// <summary>Line from a clip edge starts or ends silent (set for the volume envelope).</summary>
+        internal bool _fadeEdges = true;
+
         // Erase's drag: what it passed over leaves at once; the release commits one step.
         private bool _erasing, _erased;
         private Point _eraseFrom;
@@ -1304,6 +1353,23 @@ public sealed class AudioClipEditorView : UserControl
             bool rightPress = e.GetCurrentPoint(this).Properties.IsRightButtonPressed;
             ClipToolKeys.GestureStarted();
             int clicks = tool == EditTool.Select ? e.ClickCount : 1;
+            if (tool == EditTool.Line && !rightPress && _envMode)
+            {
+                BeginLine(e.GetPosition(this), W, H);
+                e.Pointer.Capture(this);
+                e.Handled = true;
+                Redraw();
+                return;
+            }
+            if (tool == EditTool.Split && !rightPress)
+            {
+                e.Handled = true;
+                if (_slot) return;   // a Session slot is not split here
+                double c = XToFrac(e.GetPosition(this).X, W);
+                if (_mk.Count > 1) c = SnapWarp(c * TotalBeats) / TotalBeats;
+                SplitRequested?.Invoke(Map.ArrangementBeatAtContent(c));
+                return;
+            }
             if (tool == EditTool.Erase && !rightPress && (_envMode || (!_srcMode && _mk.Count >= 2)))
             {
                 var ep = e.GetPosition(this);
@@ -1426,6 +1492,7 @@ public sealed class AudioClipEditorView : UserControl
         {
             _free = (e.KeyModifiers & KeyModifiers.Alt) != 0;   // live, so Alt can toggle mid-drag
             if (_seekDrag) { SeekAt(e.GetPosition(this).X, Bounds.Width); return; }
+            if (_lining) { LineTo(e.GetPosition(this), Bounds.Width, Bounds.Height); Redraw(); return; }
             if (_erasing)
             {
                 var ep = e.GetPosition(this);
@@ -1546,6 +1613,7 @@ public sealed class AudioClipEditorView : UserControl
                 Redraw();
                 return;
             }
+            if (_lining) { _lining = false; e.Pointer.Capture(null); CommitEnv(); Redraw(); return; }
             if (_erasing)
             {
                 _erasing = false; e.Pointer.Capture(null);

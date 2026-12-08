@@ -19,6 +19,11 @@ internal static class ClipToolPrefs
     public static SelectOptions Select { get; private set; } = new();
     public static DrawOptions Draw { get; private set; } = new();
     public static EraseOptions Erase { get; private set; } = new();
+    public static PaintOptions Paint { get; private set; } = new();
+    public static LineOptions Line { get; private set; } = new();
+    public static SplitOptions Split { get; private set; } = new();
+    /// <summary>Keep drawn notes in the scale (US5): Draw, Paint, Line and chord tones land on the clip's scale.</summary>
+    public static bool KeepInScale { get; private set; }
 
     /// <summary>The tool state or an option changed (the palette repaints, the editors re-hint).</summary>
     public static event Action? Changed;
@@ -42,6 +47,10 @@ internal static class ClipToolPrefs
         Select = s.ClipSelectOptions ?? new();
         Draw = (s.ClipDrawOptions ?? new()).Valid();
         Erase = s.ClipEraseOptions ?? new();
+        Paint = (s.ClipPaintOptions ?? new()).Valid();
+        Line = (s.ClipLineOptions ?? new()).Valid();
+        Split = s.ClipSplitOptions ?? new();
+        KeepInScale = s.ClipKeepInScale;
         Changed?.Invoke();
     }
 
@@ -51,9 +60,17 @@ internal static class ClipToolPrefs
         s.ClipSelectOptions = Select;
         s.ClipDrawOptions = Draw;
         s.ClipEraseOptions = Erase;
+        s.ClipPaintOptions = Paint;
+        s.ClipLineOptions = Line;
+        s.ClipSplitOptions = Split;
+        s.ClipKeepInScale = KeepInScale;
     }
 
     public static void SetSelect(SelectOptions o) { if (o == Select) return; Select = o; Changed?.Invoke(); Persist?.Invoke(); }
     public static void SetDraw(DrawOptions o) { o = o.Valid(); if (o == Draw) return; Draw = o; Changed?.Invoke(); Persist?.Invoke(); }
     public static void SetErase(EraseOptions o) { if (o == Erase) return; Erase = o; Changed?.Invoke(); Persist?.Invoke(); }
+    public static void SetPaint(PaintOptions o) { o = o.Valid(); if (o == Paint) return; Paint = o; Changed?.Invoke(); Persist?.Invoke(); }
+    public static void SetLine(LineOptions o) { o = o.Valid(); if (o == Line) return; Line = o; Changed?.Invoke(); Persist?.Invoke(); }
+    public static void SetSplit(SplitOptions o) { if (o == Split) return; Split = o; Changed?.Invoke(); Persist?.Invoke(); }
+    public static void SetKeepInScale(bool on) { if (on == KeepInScale) return; KeepInScale = on; Changed?.Invoke(); Persist?.Invoke(); }
 }

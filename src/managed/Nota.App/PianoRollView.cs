@@ -2573,7 +2573,7 @@ public sealed partial class PianoRollView : UserControl
         private bool _duplicateStarted;
         private Point _panPointer;
         private double _panBeat, _panY;
-        private enum Mode { None, Move, Duplicate, Velocity, Resize, ResizeLeft, Stretch, Pan, Marquee, PlayheadPending, Scrub, Place, Erase }
+        private enum Mode { None, Move, Duplicate, Velocity, Resize, ResizeLeft, Stretch, Pan, Marquee, PlayheadPending, Scrub, Place, Erase, Stroke, MuteSweep }
         private double _pressX;
         private const double PlayheadGrabPx = 3, ScrubSlop = 3;
         private Mode _drag = Mode.None;
@@ -2938,6 +2938,9 @@ public sealed partial class PianoRollView : UserControl
                 (clicks == 1 && !shift && hit >= 0 && _o._selection.Contains(hit));
             if (!keepsSelection && _o.SettlePlacement()) hit = HitTest(p, out edge);
             if (tool == EditTool.Erase) { BeginErase(e, p); return; }
+            if (tool is EditTool.Paint or EditTool.Line) { BeginStroke(e, p, tool); return; }
+            if (tool == EditTool.Split) { SplitAt(e, p, hit); return; }
+            if (tool == EditTool.Mute) { BeginMute(e, p); return; }
             if (tool == EditTool.Draw && hit < 0 && !(_o.OnPlayheadLine(p.X, PlayheadGrabPx) && !shift)) { BeginDraw(e, p); return; }
 
             if (clicks >= 2)
@@ -3064,6 +3067,8 @@ public sealed partial class PianoRollView : UserControl
             }
             if (_drag == Mode.None) { UpdateHover(p); return; }
             if (_drag == Mode.Erase) { EraseMove(p); return; }
+            if (_drag == Mode.Stroke) { StrokeMove(p); return; }
+            if (_drag == Mode.MuteSweep) { MuteMove(p); return; }
             if (_drag is Mode.Marquee or Mode.PlayheadPending)
             {
                 _emptyClickMoved |= BeyondClickSlop(p);
@@ -3518,6 +3523,8 @@ public sealed partial class PianoRollView : UserControl
             {
                 case Mode.None: return false;
                 case Mode.Erase: EndErase(commit: false); break;
+                case Mode.Stroke: EndStroke(commit: false); break;
+                case Mode.MuteSweep: EndMute(commit: false); break;
                 case Mode.Pan: EndPan(); break;
                 case Mode.Duplicate: CancelDuplicate(); break;
                 case Mode.Move:
@@ -3553,6 +3560,8 @@ public sealed partial class PianoRollView : UserControl
             _o.StopAudition();
             if (_drag == Mode.None) { e.Pointer.Capture(null); return; }
             if (_drag == Mode.Erase) { EndErase(commit: true); e.Pointer.Capture(null); return; }
+            if (_drag == Mode.Stroke) { EndStroke(commit: true); e.Pointer.Capture(null); return; }
+            if (_drag == Mode.MuteSweep) { EndMute(commit: true); e.Pointer.Capture(null); return; }
             bool canDraw = (_drag == Mode.Marquee && !_marqueeAdd || _drag == Mode.PlayheadPending)
                 && !_emptyClickMoved && !BeyondClickSlop(e.GetPosition(this));
             bool offGrid = (e.KeyModifiers & KeyModifiers.Alt) != 0;
@@ -3919,8 +3928,43 @@ public sealed partial class PianoRollView : UserControl
 
         // Draw's sweep: every stem between the last pointer x and this one takes the height the
         // pointer's path has there.
-        private bool _sweep;
-        private Point _sweepFrom;
+        private bool _sweep, _lineRamp;
+        private Point _sweepFrom, _lineFrom;
+
+        // Line's ramp: every stem between the press and the pointer takes the line's height there
+        // (shaped by Line's options); stems the ramp no longer covers go back to where they were.
+        private void LineTo(Point p)
+        {
+            var o = ClipToolPrefs.Line;
+            double x0 = Math.Min(_lineFrom.X, p.X), x1 = Math.Max(_lineFrom.X, p.X);
+            var (from, to) = _lineFrom.X <= p.X ? (_lineFrom, p) : (p, _lineFrom);
+            double span = Math.Max(1e-9, to.X - from.X);
+            double step = Math.Max(1e-9, o.Step.Beats(_o._beatsPerBar) * _o.PixelsPerBeat);
+            bool changed = false;
+            for (int i = 0; i < _o._notes.Count && i < _pre.Count; i++)
+            {
+                if (NotOnOffer(i)) continue;
+                double x = _o.BeatToX(_o._notes[i].StartBeat) + 1;
+                float v = _pre[i].Velocity;
+                if (x >= x0 - 3 && x <= x1 + 3)
+                {
+                    double t = Math.Clamp((x - from.X) / span, 0, 1);
+                    if (o.Shape == LineShape.Steps) t = Math.Floor(t * span / step) * step / span;
+                    double y = o.Shape == LineShape.Curve
+                        ? AutomationCurve.Lerp(from.Y, to.Y, t, LineStroke.CurveAmount)
+                        : from.Y + t * (to.Y - from.Y);
+                    v = (float)Math.Clamp((Bounds.Height - y) / Usable, 0.02, 1.0);
+                }
+                var n = _o._notes[i];
+                if (n.Velocity == v) continue;
+                if (!changed) OpenBurst();
+                changed = true;
+                n.Velocity = v;
+                _o._notes[i] = n;
+                _velNote = i;
+            }
+            if (changed) StreamLive();
+        }
 
         private void SweepTo(Point p)
         {
@@ -4048,15 +4092,17 @@ public sealed partial class PianoRollView : UserControl
             var p = e.GetPosition(this);
             bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
             // Draw (specs/125, FR-017): a drag sets each stem it passes to the height under the pointer.
-            if (left && ActiveTool == EditTool.Draw)
+            // Paint sets them the same way, one value per stem; Line ramps from the press to the pointer.
+            if (left && ActiveTool is EditTool.Draw or EditTool.Paint or EditTool.Line)
             {
                 ClipToolKeys.GestureStarted();
                 _o.EndVelocityWheel();
                 if (_o.SettlePlacement()) _o.Invalidate();
                 Snapshot();
                 _sweep = true; _drag = true; _velNote = -1;
-                _sweepFrom = p;
-                SweepTo(p);
+                _sweepFrom = _lineFrom = p;
+                _lineRamp = ActiveTool == EditTool.Line;
+                if (_lineRamp) LineTo(p); else SweepTo(p);
                 e.Pointer.Capture(this);
                 _o.Invalidate(); _o.Changed?.Invoke();
                 e.Handled = true;
@@ -4117,7 +4163,7 @@ public sealed partial class PianoRollView : UserControl
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             var p = e.GetPosition(this);
-            if (_drag && _sweep) { SweepTo(p); _o.Invalidate(); _o.Changed?.Invoke(); return; }
+            if (_drag && _sweep) { if (_lineRamp) LineTo(p); else SweepTo(p); _o.Invalidate(); _o.Changed?.Invoke(); return; }
             if (_drag) { Apply(p.Y); _o.Invalidate(); _o.Changed?.Invoke(); return; }
             int hv = Nearest(p);           // hover highlight (no drag)
             if (hv != _hover) { _hover = hv; InvalidateVisual(); }
