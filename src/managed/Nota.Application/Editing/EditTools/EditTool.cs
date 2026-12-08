@@ -20,8 +20,8 @@ public enum ToolEditor { Midi, Audio }
 
 public static class EditTools
 {
-    private static readonly EditTool[] Midi = { EditTool.Select, EditTool.Draw, EditTool.Erase };
-    private static readonly EditTool[] Audio = { EditTool.Select, EditTool.Draw, EditTool.Erase };
+    private static readonly EditTool[] Midi = { EditTool.Select, EditTool.Draw, EditTool.Paint, EditTool.Line, EditTool.Erase, EditTool.Split, EditTool.Mute };
+    private static readonly EditTool[] Audio = { EditTool.Select, EditTool.Draw, EditTool.Line, EditTool.Erase, EditTool.Split };
 
     /// <summary>The tools <paramref name="kind"/>'s palette shows, in palette order.</summary>
     public static IReadOnlyList<EditTool> OfferedBy(ToolEditor kind) => kind == ToolEditor.Midi ? Midi : Audio;

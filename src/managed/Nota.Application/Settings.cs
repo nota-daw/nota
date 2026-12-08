@@ -352,6 +352,11 @@ public sealed class Settings
     public Nota.Application.Editing.EditTools.SelectOptions ClipSelectOptions { get; set; } = new();
     public Nota.Application.Editing.EditTools.DrawOptions ClipDrawOptions { get; set; } = new();
     public Nota.Application.Editing.EditTools.EraseOptions ClipEraseOptions { get; set; } = new();
+    public Nota.Application.Editing.EditTools.PaintOptions ClipPaintOptions { get; set; } = new();
+    public Nota.Application.Editing.EditTools.LineOptions ClipLineOptions { get; set; } = new();
+    public Nota.Application.Editing.EditTools.SplitOptions ClipSplitOptions { get; set; } = new();
+    /// <summary>Keep drawn notes in the scale (specs/125, US5): placing snaps to the clip's scale. Off by default.</summary>
+    public bool ClipKeepInScale { get; set; }
     /// <summary>Arm-on-select (#332): selecting an instrument track arms it alone, so the
     /// keyboard plays the track you're on. Transport ▸ Auto-arm selected track; off by default.</summary>
     public bool ArmOnSelect { get; set; }

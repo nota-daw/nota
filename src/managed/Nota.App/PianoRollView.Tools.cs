@@ -177,14 +177,15 @@ public sealed partial class PianoRollView
             double len = options.Length is { } step ? step.Beats(_o._beatsPerBar) : _o.NewNoteLen(at, slot);
             if (!_o.AutoExpand) len = Math.Max(_o.MinNoteLen, Math.Min(len, _o._set.EditorEnd(slot) - at));
             float vel = options.Velocity / 127f;
-            int root = YToPitch(p.Y);
+            int root = _o.KeepPitch(YToPitch(p.Y));
 
             _preDrag.Clear(); _preDrag.AddRange(_o._notes);
             _preDragOwners.Clear(); _preDragOwners.AddRange(_o._owner);
             _o._selection.Clear();
             _chordTones.Clear();
             _primary = -1;
-            foreach (int pitch in Chords.Pitches(options.Chord, root))
+            // Each chord tone lands in the scale too when Keep is on (a tone may then double up).
+            foreach (int pitch in Chords.Pitches(options.Chord, root).Select(_o.KeepPitch).Distinct())
             {
                 _o.AddNote(new NotaNote(pitch, at, len, vel), slot);
                 int index = _o._notes.Count - 1;
@@ -285,6 +286,14 @@ public sealed partial class PianoRollView
         private bool ToolHover(Point p)
         {
             var tool = ActiveTool;
+            if (tool is EditTool.Erase or EditTool.Split or EditTool.Mute or EditTool.Paint or EditTool.Line)
+            {
+                // Erase, Split and Mute act on what they touch (a hand); Paint and Line draw (a cross).
+                bool draws = tool is EditTool.Paint or EditTool.Line;
+                if (_cursorKind != (draws ? 4 : 5)) { _cursorKind = draws ? 4 : 5; Cursor = draws ? DrawCursor : EraseCursor; }
+                if (_hoverNote >= 0) { _hoverNote = -1; _o.Invalidate(); }
+                return true;
+            }
             if (tool == EditTool.Erase)
             {
                 if (_cursorKind != 5) { _cursorKind = 5; Cursor = EraseCursor; }

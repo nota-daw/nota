@@ -258,7 +258,7 @@ public sealed partial class PianoRollView
         private readonly PianoRollView _o;
         public ExpressionLane(PianoRollView o) { _o = o; }
 
-        private enum Drag { None, Point, Draw, Box, Move, Erase }
+        private enum Drag { None, Point, Draw, Box, Move, Erase, Shape }
         private Drag _drag;
         // The notes a gesture edits, and the curve each started with (of this lane's dim).
         private readonly Dictionary<int, List<(float Beat, float Value)>> _orig = new();

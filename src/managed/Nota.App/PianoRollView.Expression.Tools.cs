@@ -42,6 +42,8 @@ public sealed partial class PianoRollView
         private (double Beat, float Value) _moveFrom;
 
         private const double EraseReach = 6;
+        private EditTool _shapeTool;
+        private readonly List<(double Beat, double Value)> _shapePath = new();
 
         /// <summary>Routes a left press by tool. True when the tool took the gesture; false to
         /// fall through to today's code (Draw clears <paramref name="hit"/> to draw over points).</summary>
@@ -59,6 +61,23 @@ public sealed partial class PianoRollView
                 case EditTool.Draw:
                     hit = (-1, -1);   // Draw draws over points
                     return false;
+                case EditTool.Split or EditTool.Mute:
+                    e.Handled = true;   // they act on notes only: nothing happens in the lanes
+                    return true;
+                case EditTool.Paint or EditTool.Line:
+                {
+                    // Paint and Line: the shaped stroke over the notes under the press (US8, T083).
+                    var targets = TargetsAt(beat, shift);
+                    if (targets.Count == 0) { e.Handled = true; return true; }
+                    _orig.Clear(); _work.Clear(); _stroke.Clear(); _shapePath.Clear();
+                    foreach (int i in targets) { _orig[i] = Curve(i); _work[i] = new List<(float, float)>(_orig[i]); }
+                    _shapeTool = tool;
+                    _straight = false;
+                    _shapePath.Add((beat, YToValue(p.Y)));
+                    _drag = Drag.Shape;
+                    ShapeStroke();
+                    break;
+                }
                 default:
                     if (alt) return false;   // ⌥-drag: today's straight line
                     _orig.Clear(); _work.Clear(); _stroke.Clear();
@@ -91,6 +110,15 @@ public sealed partial class PianoRollView
         {
             switch (_drag)
             {
+                case Drag.Shape:
+                {
+                    var s = (_o.XToBeat(p.X), (double)YToValue(p.Y));
+                    if (_shapeTool == EditTool.Line) { if (_shapePath.Count > 1) _shapePath[1] = s; else _shapePath.Add(s); }
+                    else _shapePath.Add(s);
+                    ShapeStroke();
+                    Refresh();
+                    return true;
+                }
                 case Drag.Erase:
                     EraseAlong(_eraseFrom, p);
                     _eraseFrom = p;
@@ -159,6 +187,30 @@ public sealed partial class PianoRollView
                 }
             }
             return false;
+        }
+
+        // The stroke as points (absolute beats), laid on each target through the shared ApplyStroke,
+        // which keeps it inside the note's span.
+        private void ShapeStroke()
+        {
+            _stroke.Clear();
+            if (_shapeTool == EditTool.Line)
+            {
+                var o = ClipToolPrefs.Line;
+                var a = _shapePath[0]; var b = _shapePath[^1];
+                foreach (var q in LineStroke.Ramp(a, b, o.Shape, o.Step.Beats(_o._beatsPerBar), storesCurves: false))
+                    _stroke.Add((q.Beat, ClampValue((float)q.Value)));
+            }
+            else
+            {
+                double step = ClipToolPrefs.Paint.Step.Beats(_o._beatsPerBar);
+                foreach (var (s, e, v) in PaintStroke.Values(_shapePath, step))
+                {
+                    _stroke.Add((s, ClampValue((float)v)));
+                    _stroke.Add((e - Math.Min(1e-3, step / 8), ClampValue((float)v)));
+                }
+            }
+            if (_stroke.Count > 0) ApplyStroke();
         }
 
         private float ClampValue(float v) => Dim == NoteExpressionDim.Bend

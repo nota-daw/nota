@@ -359,7 +359,32 @@ public sealed partial class PianoRollView
         }
 
         private List<(double Beat, float Value)> StrokeSamples()
-            => _straight && _straightEnd is { } end ? new() { _stroke.Current, end } : _stroke.Samples();
+        {
+            if (_shapeTool == EditTool.Line)
+            {
+                // Line: the shaped ramp from the press to the pointer, written as points.
+                var a = _stroke.Samples()[0];
+                var b = _straightEnd ?? a;
+                var o = ClipToolPrefs.Line;
+                return LineStroke.Ramp((a.Beat, a.Value), (b.Beat, b.Value), o.Shape, o.Step.Beats(_o._beatsPerBar), storesCurves: false)
+                    .ConvertAll(q => (q.Beat, (float)q.Value));
+            }
+            if (_shapeTool == EditTool.Paint)
+            {
+                // Paint: one flat value per step the drag passed over.
+                var path = _stroke.Samples().ConvertAll(q => (q.Beat, (double)q.Value));
+                var outp = new List<(double Beat, float Value)>();
+                foreach (var (s, e, v) in PaintStroke.Values(path, ClipToolPrefs.Paint.Step.Beats(_o._beatsPerBar)))
+                {
+                    double from = Math.Max(0, s), to = Math.Min(ClipLen, e);
+                    if (to <= from) continue;
+                    outp.Add((from, (float)v));
+                    outp.Add((Math.Max(from, to - Math.Min(1e-3, (to - from) / 8)), (float)v));
+                }
+                return outp;
+            }
+            return _straight && _straightEnd is { } end ? new() { _stroke.Current, end } : _stroke.Samples();
+        }
 
         // Ramer–Douglas–Peucker over the drawn stroke only: recorded data around it is left as is.
         private static List<(double Beat, float Value)> Thin(List<(double Beat, float Value)> p, float tol)
@@ -502,9 +527,11 @@ public sealed partial class PianoRollView
             Focus();
             // The tool decides at the press; Draw and Erase take each click on its own.
             var tool = ActiveTool;
+            if (tool is EditTool.Split or EditTool.Mute) { e.Handled = true; return; }   // notes only
             ClipToolKeys.GestureStarted();
             int clicks = tool == EditTool.Select ? e.ClickCount : 1;
-            _toolDraw = tool == EditTool.Draw;
+            _toolDraw = tool is EditTool.Draw or EditTool.Paint or EditTool.Line;
+            _shapeTool = tool is EditTool.Paint or EditTool.Line ? tool : EditTool.Select;
             _free = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
             local = Math.Clamp(local, 0, ClipLen);
             _orig = Cur.ToList();
@@ -553,7 +580,7 @@ public sealed partial class PianoRollView
                 int hit = _toolDraw ? -1 : PointAt(p);   // Draw draws over points too
                 // A drag on a segment's line bends it (US9), in Select and Draw alike; a
                 // double-click on it straightens it again.
-                int seg = hit < 0 ? SegmentAt(_orig, p) : -1;
+                int seg = hit < 0 && tool is EditTool.Select or EditTool.Draw ? SegmentAt(_orig, p) : -1;
                 if (seg >= 0)
                 {
                     _work = _orig.ToList();
@@ -586,7 +613,7 @@ public sealed partial class PianoRollView
                 else
                 {
                     _drag = Drag.Draw;
-                    _straight = (e.KeyModifiers & KeyModifiers.Alt) != 0;
+                    _straight = _shapeTool == EditTool.Line || (_shapeTool != EditTool.Paint && (e.KeyModifiers & KeyModifiers.Alt) != 0);   // Paint keeps its path under ⌥
                     _stroke.Add((local, YToValue(p.Y)));
                     ApplyStroke(StrokeSamples());
                 }
@@ -716,7 +743,9 @@ public sealed partial class PianoRollView
                 _orig = _o.ControllerPoints(Ctl).ToList();
                 // A click without a drag is not a stroke. Committing it would write a point
                 // that the second press of a double-click then deletes.
-                if (samples.Count < 2 && _toolDraw)
+                if (_shapeTool != EditTool.Select)
+                    ApplyStroke(samples);   // Paint and Line write their shapes as they are
+                else if (samples.Count < 2 && _toolDraw)
                     ApplyStroke(samples);   // a Draw click writes its point
                 else if (samples.Count < 2)
                     _work = _orig.ToList();
@@ -759,6 +788,7 @@ public sealed partial class PianoRollView
         }
 
         private bool _toolDraw;
+        private EditTool _shapeTool = EditTool.Select;   // Paint or Line while one shapes the stroke
 
         // The segment (its left point) whose line is under the pointer, or −1 (SegmentBend).
         private int SegmentAt(IReadOnlyList<AutomationPoint> c, Point p)

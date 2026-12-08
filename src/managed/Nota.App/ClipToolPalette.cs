@@ -72,7 +72,11 @@ internal sealed class ClipToolPalette : StackPanel
     internal static GlyphKind GlyphOf(EditTool tool) => tool switch
     {
         EditTool.Draw => GlyphKind.Pencil,
+        EditTool.Paint => GlyphKind.Brush,
+        EditTool.Line => GlyphKind.LineTool,
         EditTool.Erase => GlyphKind.Eraser,
+        EditTool.Split => GlyphKind.Split,
+        EditTool.Mute => GlyphKind.MuteNote,
         _ => GlyphKind.Pointer,
     };
 
@@ -95,10 +99,11 @@ internal sealed class ClipToolPalette : StackPanel
         _optionsFor = active;
     }
 
-    // The active tool's options, or nothing when it has none in this editor.
+    // The active tool's options, or nothing when it has none in this editor. The audio editor
+    // reads only Line's (its envelope ramp's shape and step).
     private Control? Options(EditTool tool)
     {
-        if (_kind != ToolEditor.Midi) return null;
+        if (_kind != ToolEditor.Midi && tool != EditTool.Line) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         switch (tool)
         {
@@ -116,15 +121,54 @@ internal sealed class ClipToolPalette : StackPanel
                 var names = new string[DrawLengths.Length + 1];
                 names[0] = Loc.T("clip_tools.last_used");
                 for (int i = 0; i < DrawLengths.Length; i++) names[i + 1] = DrawLengths[i].Label;
-                int current = d.Length is { } l ? Array.IndexOf(DrawLengths, l) + 1 : 0;
-                var length = ClipEditorKit.Dropdown(lengthText, a => ClipEditorKit.ShowMenu(a, names, current,
-                    i => ClipToolPrefs.SetDraw(ClipToolPrefs.Draw with { Length = i == 0 ? null : DrawLengths[i - 1] })));
+                var length = ClipEditorKit.Dropdown(lengthText, a => ClipEditorKit.ShowMenu(a, names,
+                    ClipToolPrefs.Draw.Length is { } l ? Array.IndexOf(DrawLengths, l) + 1 : 0,
+                    i =>
+                    {
+                        ClipToolPrefs.SetDraw(ClipToolPrefs.Draw with { Length = i == 0 ? null : DrawLengths[i - 1] });
+                        lengthText.Text = LengthLabel(ClipToolPrefs.Draw.Length);
+                    }));
                 row.Children.Add(ClipEditorKit.StripLabel(Loc.T("clip_tools.length")));
                 row.Children.Add(length);
                 var vel = new DragNumber(d.Velocity, 1, 127, 1) { Width = 34 };
                 vel.ValueChanged += v => ClipToolPrefs.SetDraw(ClipToolPrefs.Draw with { Velocity = (int)Math.Round(v) });
                 row.Children.Add(ClipEditorKit.StripLabel(Loc.T("clip_tools.velocity")));
                 row.Children.Add(ClipEditorKit.Field(vel, 4));
+                row.Children.Add(ClipEditorKit.StripLabel(Loc.T("clip_tools.chord")));
+                row.Children.Add(ChordDropdown());
+                break;
+            }
+            case EditTool.Paint:
+            {
+                var o = ClipToolPrefs.Paint;
+                row.Children.Add(ClipEditorKit.StripLabel(Loc.T("clip_tools.step")));
+                row.Children.Add(StepDropdown(o.Step, s => ClipToolPrefs.SetPaint(ClipToolPrefs.Paint with { Step = s })));
+                row.Children.Add(ClipEditorKit.Segments(new[] { Loc.T("clip_tools.repeat"), Loc.T("clip_tools.up"), Loc.T("clip_tools.down"), Loc.T("clip_tools.random") },
+                    (int)o.Pattern, i => ClipToolPrefs.SetPaint(ClipToolPrefs.Paint with { Pattern = (PaintPattern)i }), out _));
+                var vel = new DragNumber(o.Velocity, 1, 127, 1) { Width = 34 };
+                vel.ValueChanged += v => ClipToolPrefs.SetPaint(ClipToolPrefs.Paint with { Velocity = (int)Math.Round(v) });
+                row.Children.Add(ClipEditorKit.StripLabel(Loc.T("clip_tools.velocity")));
+                row.Children.Add(ClipEditorKit.Field(vel, 4));
+                break;
+            }
+            case EditTool.Line:
+            {
+                var o = ClipToolPrefs.Line;
+                row.Children.Add(ClipEditorKit.Segments(new[] { Loc.T("clip_tools.line_straight"), Loc.T("clip_tools.line_curve"), Loc.T("clip_tools.line_steps") },
+                    (int)o.Shape, i => ClipToolPrefs.SetLine(ClipToolPrefs.Line with { Shape = (LineShape)i }), out _));
+                row.Children.Add(ClipEditorKit.StripLabel(Loc.T("clip_tools.step")));
+                row.Children.Add(StepDropdown(o.Step, s => ClipToolPrefs.SetLine(ClipToolPrefs.Line with { Step = s })));
+                break;
+            }
+            case EditTool.Split:
+            {
+                var o = ClipToolPrefs.Split;
+                row.Children.Add(ClipEditorKit.StripLabel(Loc.T("clip_tools.cut_at")));
+                row.Children.Add(ClipEditorKit.Segments(new[] { Loc.T("clip_tools.cut_grid"), Loc.T("clip_tools.cut_pointer") },
+                    (int)o.CutAt, i => ClipToolPrefs.SetSplit(ClipToolPrefs.Split with { CutAt = (CutAt)i }), out _));
+                var all = new ToggleButton { Classes = { "chip" }, Content = Loc.T("clip_tools.every_note_under_cut"), IsChecked = o.AllUnderCut };
+                all.IsCheckedChanged += (_, _) => ClipToolPrefs.SetSplit(ClipToolPrefs.Split with { AllUnderCut = all.IsChecked == true });
+                row.Children.Add(all);
                 break;
             }
             case EditTool.Erase:
@@ -139,6 +183,50 @@ internal sealed class ClipToolPalette : StackPanel
         }
         return row;
     }
+
+    // A grid-step dropdown (1/32 … 1/2) for Paint's and Line's Step.
+    private static Control StepDropdown(GridStep current, Action<GridStep> pick)
+    {
+        var steps = DrawLengths[..^1];
+        var text = new TextBlock { Text = current.Label, FontSize = NotaType.Body, Foreground = NotaPalette.TextPrimary };
+        var names = Array.ConvertAll(steps, s => s.Label);
+        return ClipEditorKit.Dropdown(text, a => ClipEditorKit.ShowMenu(a, names, Array.IndexOf(steps, current), i =>
+        {
+            current = steps[i];
+            text.Text = current.Label;
+            pick(current);
+        }));
+    }
+
+    // Draw's chord stamp: Off or one of the chords, built up from the clicked pitch.
+    private static Control ChordDropdown()
+    {
+        var ids = new string[Chords.All.Count];
+        var names = new string[ids.Length];
+        for (int i = 0; i < ids.Length; i++) { ids[i] = Chords.All[i].Id; names[i] = ChordName(ids[i]); }
+        int Current() => Math.Max(0, Array.IndexOf(ids, ClipToolPrefs.Draw.Chord));
+        var text = new TextBlock { Text = names[Current()], FontSize = NotaType.Body, Foreground = NotaPalette.TextPrimary };
+        return ClipEditorKit.Dropdown(text, a => ClipEditorKit.ShowMenu(a, names, Current(), i =>
+        {
+            ClipToolPrefs.SetDraw(ClipToolPrefs.Draw with { Chord = ids[i] });
+            text.Text = names[Current()];
+        }));
+    }
+
+    private static string ChordName(string id) => id switch
+    {
+        Chords.Off => Loc.T("clip_tools.chord_off"),
+        "major" => Loc.T("clip_tools.chord_major"),
+        "minor" => Loc.T("clip_tools.chord_minor"),
+        "diminished" => Loc.T("clip_tools.chord_diminished"),
+        "augmented" => Loc.T("clip_tools.chord_augmented"),
+        "sus2" => Loc.T("clip_tools.chord_sus2"),
+        "sus4" => Loc.T("clip_tools.chord_sus4"),
+        "major7" => Loc.T("clip_tools.chord_major7"),
+        "minor7" => Loc.T("clip_tools.chord_minor7"),
+        "dominant7" => Loc.T("clip_tools.chord_dominant7"),
+        _ => id,
+    };
 
     private static string LengthLabel(GridStep? step) => step is { } s ? s.Label : Loc.T("clip_tools.last_used");
 }

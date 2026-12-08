@@ -26,6 +26,8 @@ Approved issue [#1224](https://github.com/nota-daw/nota/issues/1224). Related: [
 
 - Right-click (FR-014): in **Select** a right-click keeps the menus it opens today — the articulation menu on a note (spec 085), Clear in the controller and expression lanes, reset in the velocity lane. In every other tool it deletes the note, point or warp marker under the pointer. The expression lanes keep right-click Clear in every tool (FR-028a).
 - Undo names (FR-026): Nota's undo has no step names anywhere, so a gesture is one unnamed undo step; naming steps is left to a change of the undo system.
+- Audio fades (PR 3): the engine has no clip fade, so Line from a clip edge writes the fade into the clip's volume envelope (a ramp from silence at the edge). A clip fade of its own would be an engine change outside #1224.
+- Split and Mute in the lanes do nothing (they act on notes); in the velocity lane Paint sets each stem like Draw, and Line ramps the stems between the press and the pointer.
 - Drag on a curve segment bends it in Select and Draw (FR-028b); Draw elsewhere on the lane still draws. The bend shows a vertical-resize cursor in the controller lanes.
 
 ## Nota Context *(fill in — drives plan and tasks)*
