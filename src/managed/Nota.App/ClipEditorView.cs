@@ -63,7 +63,7 @@ public sealed partial class ClipEditorView : UserControl
             new ClipPanelSection(ClipPanelSections.Notes, Loc.T("clip_editor.notes"), GlyphKind.SectionNotes, _props.NotesBody) { Secondary = _props.NotesSecondary },
             new ClipPanelSection(ClipPanelSections.Scale, Loc.T("clip_editor.scale"), GlyphKind.SectionScale, ScaleSection()),
             new ClipPanelSection(ClipPanelSections.Display, Loc.T("clip_panel.display"), GlyphKind.SectionDisplay, DisplaySection()),
-            new ClipPanelSection(ClipPanelSections.Generate, Loc.T("midi_tools.generate"), GlyphKind.SectionGenerate, _tools.Body) { Solo = true, Secondary = _tools.Secondary },
+            new ClipPanelSection(ClipPanelSections.Generate, Loc.T("midi_tools.generate"), GlyphKind.SectionGenerate, _tools.Body) { Solo = true, SecondaryFrom = () => _tools.Secondary },
         })
         { IsVisible = ClipPanelPrefs.Shown(ClipPanelKind.Midi) };
         _panel.HideRequested += () => ClipPanelPrefs.SetShown(ClipPanelKind.Midi, false);

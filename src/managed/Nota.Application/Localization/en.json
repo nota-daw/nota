@@ -760,7 +760,7 @@
     "clip_panel.colour_by_articulation": "Colour by articulation",
     "clip_panel.display": "Display",
     "clip_panel.hide_the_panel": "Hide the panel",
-    "clip_panel.more": "More…",
+    "clip_panel.more_rows": "Show {0} more…",
     "clip_tools.select": "Select",
     "clip_tools.draw": "Draw",
     "clip_tools.paint": "Paint",

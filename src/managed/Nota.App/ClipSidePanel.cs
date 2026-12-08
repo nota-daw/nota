@@ -44,7 +44,12 @@ internal sealed class ClipPanelSection
 
     /// <summary>The section's least-used rows, most important first: when it alone is too tall
     /// they move to "More…" from the last one, as many as the height needs.</summary>
-    public Control[] Secondary { get; init; } = Array.Empty<Control>();
+    public Control[] Secondary { get => SecondaryFrom?.Invoke() ?? _secondary; init => _secondary = value; }
+    private readonly Control[] _secondary = Array.Empty<Control>();
+
+    /// <summary>Secondary rows that change with the section's content (Generate: the picked
+    /// tool's parameters); a new array means a new set.</summary>
+    public Func<Control[]>? SecondaryFrom { get; init; }
 
     /// <summary>Shown only while this returns true (the audio editor's ADSR section follows its tab).</summary>
     public Func<bool>? Available { get; init; }
@@ -57,6 +62,7 @@ internal sealed class ClipPanelSection
     internal double[] RowH = Array.Empty<double>();   // each secondary row's last shown height
     internal int HiddenCount;                          // rows behind More…, counted from the last
     internal bool InFlyout;
+    internal Control[]? LastRows;
 
     internal bool RowShown(int k) => k < Secondary.Length - HiddenCount;
 }
@@ -194,10 +200,12 @@ internal sealed class ClipSidePanel : Border
 
     private static void Wrap(ClipPanelSection s)
     {
+        // A full-width button that says how many rows it holds, so it reads as part of the section.
         var more = new Button
         {
-            Content = Loc.T("clip_panel.more"), Classes = { "chip", "flat" }, Padding = new Thickness(8, 0),
-            HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false,
+            Content = Loc.F("clip_panel.more_rows", 0), Padding = new Thickness(11, 0), Height = 28,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+            IsVisible = false,
         };
         s.More = more;
         var wrapper = new StackPanel { Spacing = 8 };
@@ -249,7 +257,7 @@ internal sealed class ClipSidePanel : Border
     private sealed class SectionHost : Control
     {
         private const double PadX = 14, PadTop = 12, PadBottom = 12, Space = 12;
-        private const double MoreRowH = 32;   // the More… chip (24) and the section's spacing (8)
+        private const double MoreRowH = 36;   // the More… button (28) and the section's spacing (8)
         private static double Gap => 2 * Space + 1;
         private readonly ClipSidePanel _o;
         private readonly List<Rect> _rules = new();
@@ -271,6 +279,20 @@ internal sealed class ClipSidePanel : Border
             int n = list.Count;
             // Heights at full size: a visible section is measured now, a hidden one keeps the last
             // height it showed; rows sent to More count back in at their last shown height.
+            foreach (var s in list)
+            {
+                // A new set of rows (Generate picked another tool): all of them show again, and
+                // the plan below hides what does not fit.
+                var cur = s.Secondary;
+                if (!ReferenceEquals(cur, s.LastRows) && !s.InFlyout)
+                {
+                    s.LastRows = cur;
+                    s.RowH = new double[cur.Length];
+                    s.HiddenCount = 0;
+                    foreach (var row in cur) if (row.Parent is not null) row.IsVisible = true;
+                    s.More.IsVisible = false;
+                }
+            }
             foreach (var s in list)
             {
                 if (!s.Wrapper.IsVisible) continue;
@@ -315,6 +337,7 @@ internal sealed class ClipSidePanel : Border
                     for (int k = 0; k < s.Secondary.Length; k++)
                         if (s.Secondary[k].Parent is not null) s.Secondary[k].IsVisible = s.RowShown(k);
                     s.More.IsVisible = hidden > 0;
+                    s.More.Content = Loc.F("clip_panel.more_rows", hidden);
                 }
                 key.Append(show ? '1' : '0');
             }

@@ -33,9 +33,12 @@ public sealed class MidiToolsView
     /// <summary>The section's body.</summary>
     public Control Body { get; }
 
-    /// <summary>Rows the panel may move to "More…" when the section is too tall for it: the
-    /// parameters, the output and Defaults, so the result line and Apply / Revert stay in view.</summary>
-    public Control[] Secondary { get; }
+    /// <summary>Rows the panel may move to "More…" when the section is too tall for it, most
+    /// important first: the tool's parameters in its own order, then Output, Seed and Defaults.
+    /// The panel takes them from the end, one at a time, so the result line and Apply / Revert
+    /// always stay in view. A new array whenever the tool changes.</summary>
+    public Control[] Secondary { get; private set; } = Array.Empty<Control>();
+    private Control _seedRow = null!, _output = null!, _defaults = null!;
     private readonly Dictionary<string, MidiToolSettings> _settings = new(StringComparer.Ordinal);
 
     private readonly TextBlock _toolText = new() { FontSize = NotaType.Body };
@@ -89,9 +92,10 @@ public sealed class MidiToolsView
         var seedRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Margin = new Thickness(0, 2, 0, 0) };
         seedRow.Children.Add(seedBox);
         Grid.SetColumn(reroll, 1); seedRow.Children.Add(reroll);
+        _seedRow = seedRow;
         var parameters = Section(title, 9, _paramList, seedRow);
 
-        var output = Section(SectionTitle(Loc.T("common.output"), _scopeText), 8,
+        var output = _output = Section(SectionTitle(Loc.T("common.output"), _scopeText), 8,
             Segments(new[] { Loc.T("midi_tools.replace"), Loc.T("midi_tools.add") }, 0, i =>
             {
                 _blend = i == 0 ? MidiToolBlend.Replace : MidiToolBlend.Add;
@@ -106,12 +110,11 @@ public sealed class MidiToolsView
         var applyRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
         applyRow.Children.Add(_applyButton);
         Grid.SetColumn(revert, 1); applyRow.Children.Add(revert);
-        var defaults = ClipEditorKit.Button(Loc.T("midi_tools.defaults"), ResetTool);
+        var defaults = _defaults = ClipEditorKit.Button(Loc.T("midi_tools.defaults"), ResetTool);
         var foot = new StackPanel { Spacing = 6, Children = { _resultText, applyRow, defaults } };
 
         var toolPick = Dropdown(_toolText, ShowToolMenu);
         Body = new StackPanel { Spacing = 12, Children = { kinds, toolPick, parameters, output, foot } };
-        Secondary = new Control[] { parameters, output, defaults };
 
         RebuildToolList();
         RebuildParams();
@@ -283,10 +286,23 @@ public sealed class MidiToolsView
         if (_tool is null)
         {
             _paramList.Children.Add(new TextBlock { Text = Loc.T("midi_tools.pick_a_tool_to_see"), FontSize = NotaType.Body, Foreground = NotaPalette.TextTertiary });
+            RebuildSecondary();
             return;
         }
         var settings = SettingsFor(_tool);
         foreach (var p in _tool.Params) _paramList.Children.Add(ParamRow(p, settings));
+        RebuildSecondary();
+    }
+
+    // The rows "More…" may take, most important first (it takes them from the end).
+    private void RebuildSecondary()
+    {
+        var rows = new List<Control>();
+        if (_tool is not null) rows.AddRange(_paramList.Children);
+        rows.Add(_output);
+        rows.Add(_seedRow);
+        rows.Add(_defaults);
+        Secondary = rows.ToArray();
     }
 
     private Control ParamRow(MidiToolParam p, MidiToolSettings settings)
