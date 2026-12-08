@@ -76,6 +76,9 @@ public sealed partial class PianoRollView
             EvaluateAutoScroll(p);
         }
 
+        // The tool's Step sets a stroke note's length, not the grid: only a sliver is too short.
+        private const double StrokeMinLen = 1.0 / 128;
+
         // The notes as they were before the press, plus the stroke's notes, selected.
         private void RebuildStroke()
         {
@@ -87,7 +90,7 @@ public sealed partial class PianoRollView
             {
                 if (beat < first - 1e-9 || (!_o.AutoExpand && beat >= end - 1e-9)) continue;
                 double l = _o.AutoExpand ? len : Math.Min(len, end - beat);
-                _o.AddNote(new NotaNote(Math.Clamp(pitch, MinPitch, MaxPitch), beat, Math.Max(_o.MinNoteLen, l), vel), _strokeSlot);
+                _o.AddNote(new NotaNote(Math.Clamp(pitch, MinPitch, MaxPitch), beat, Math.Max(StrokeMinLen, l), vel), _strokeSlot);
                 _o._selection.Add(_o._notes.Count - 1);
             }
             // Hear: each newly painted note sounds once.

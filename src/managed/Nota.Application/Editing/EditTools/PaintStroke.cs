@@ -34,7 +34,7 @@ public static class PaintStroke
         foreach (int k in Slots(path.Select(p => p.Beat), step))
         {
             double at = k * step;
-            int under = Nearest(path, at + step / 2).Pitch;
+            int under = Under(path, p => p.Beat, at, step).Pitch;
             int pitch = pattern switch
             {
                 PaintPattern.Up => walk < 0 ? ScaleSnap.Nearest(under, mask, root) : ScaleSnap.Step(walk, +1, mask, root),
@@ -56,22 +56,24 @@ public static class PaintStroke
         foreach (int k in Slots(path.Select(p => p.Beat), step))
         {
             double at = k * step;
-            outp.Add((at, at + step, Nearest(path, at + step / 2).Value));
+            outp.Add((at, at + step, Under(path, p => p.Beat, at, step).Value));
         }
         return outp;
     }
 
-    private static (double Beat, int Pitch) Nearest(IReadOnlyList<(double Beat, int Pitch)> path, double beat)
+    // What a step takes: the latest point of the path inside its span, so painting over a step
+    // again replaces it; a step the path skipped (a fast stroke) takes the point nearest its
+    // middle, the later one on a tie.
+    private static T Under<T>(IReadOnlyList<T> path, Func<T, double> beatOf, double at, double step)
     {
+        for (int i = path.Count - 1; i >= 0; i--)
+        {
+            double b = beatOf(path[i]);
+            if (b >= at - 1e-9 && b < at + step - 1e-9) return path[i];
+        }
+        double mid = at + step / 2;
         var best = path[0];
-        foreach (var p in path) if (Math.Abs(p.Beat - beat) < Math.Abs(best.Beat - beat)) best = p;
-        return best;
-    }
-
-    private static (double Beat, double Value) Nearest(IReadOnlyList<(double Beat, double Value)> path, double beat)
-    {
-        var best = path[0];
-        foreach (var p in path) if (Math.Abs(p.Beat - beat) < Math.Abs(best.Beat - beat)) best = p;
+        foreach (var p in path) if (Math.Abs(beatOf(p) - mid) <= Math.Abs(beatOf(best) - mid)) best = p;
         return best;
     }
 }

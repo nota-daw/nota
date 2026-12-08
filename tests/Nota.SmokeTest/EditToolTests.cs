@@ -123,6 +123,10 @@ internal static class EditToolTests
         var r2 = PaintStroke.Notes(bar, S16, PaintPattern.Random, cMinor, 0, 7);
         yield return (r1.SequenceEqual(r2) && r1.All(n => ScaleSnap.InScale(n.Pitch, cMinor, 0)),
             "paint: Random with the same seed paints the same notes, in the scale");
+        var repaint = PaintStroke.Notes(new[] { (0.05, 60), (0.2, 64), (0.3, 62), (0.1, 67) }, S16, PaintPattern.Repeat, MidiScales.Chromatic, 0, 1);
+        var revalue = PaintStroke.Values(new[] { (0.05, 0.2), (0.1, 0.9) }, S16);
+        yield return (repaint.Count == 2 && repaint[0].Pitch == 67 && repaint[1].Pitch == 62 && revalue.Count == 1 && revalue[0].Value == 0.9,
+            "paint: painting over a step again replaces its pitch or value");
         var line = LineStroke.Notes((0.1, 60), (1.9, 67), 0.5);
         var grid = LineStroke.Notes((0, 60), (2, 64), 0.5);
         yield return (line.Count == 4 && line.Zip(new[] { 0.1, 0.6, 1.1, 1.9 }).All(z => Math.Abs(z.First.Beat - z.Second) < 1e-9) && line[0] == (0.1, 60) && line[^1] == (1.9, 67)

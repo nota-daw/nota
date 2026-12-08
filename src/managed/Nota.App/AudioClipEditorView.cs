@@ -1237,12 +1237,52 @@ public sealed class AudioClipEditorView : UserControl
             double beat = Math.Clamp(SnapEnv(EnvXToBeat(p.X, w)), 0, _clipBeats), val = EnvYToVal(p.Y, h);
             var o = ClipToolPrefs.Line;
             var ramp = LineStroke.Ramp(_lineFrom, (beat, val), o.Shape, o.Step.Beats(4));
-            double a = ramp[0].Beat, z = ramp[^1].Beat;
+            double a = ramp[0].Beat, z = ramp[^1].Beat, j = Nota.Application.Editing.ControllerStroke.Junction;
+            var orig = _lineOrig.OrderBy(q => q.beat).ToList();
+            static EnvPt Copy(EnvPt q) => new() { beat = q.beat, val = q.val, curve = q.curve };
+            // Outside the ramp the envelope keeps its values and shapes, as a drawn controller
+            // stroke does: the segments it cuts end (or start) on a point at their old value.
             _env.Clear();
-            foreach (var q in _lineOrig)
-                if (q.beat < a - 1e-9 || q.beat > z + 1e-9) _env.Add(new EnvPt { beat = q.beat, val = q.val, curve = q.curve });
+            int before = orig.FindIndex(q => q.beat >= a - j);
+            if (before < 0) before = orig.Count;
+            for (int i = 0; i < before; i++) _env.Add(Copy(orig[i]));
+            if (before > 0)
+            {
+                double at = a - j;
+                if (before < orig.Count)
+                {
+                    var last = _env[^1];
+                    double span = orig[before].beat - last.beat;
+                    if (span > 0) last.curve = AutomationCurve.Sub(last.curve, (at - last.beat) / span);
+                }
+                _env.Add(new EnvPt { beat = at, val = EnvValueAt(orig, at) });
+            }
             foreach (var q in ramp) _env.Add(new EnvPt { beat = q.Beat, val = Math.Clamp(q.Value, _envMin, _envMax), curve = q.Curve });
+            double edge = z + j;
+            int next = orig.FindIndex(q => q.beat >= edge);
+            if (next < 0) next = orig.Count;
+            if (next == 0 && orig.Count > 0) _env.Add(new EnvPt { beat = edge, val = orig[0].val });
+            else if (next > 0 && next < orig.Count && edge > orig[next - 1].beat + 1e-9)
+            {
+                var l = orig[next - 1];
+                double span = orig[next].beat - l.beat;
+                _env.Add(new EnvPt { beat = edge, val = EnvValueAt(orig, edge), curve = AutomationCurve.Sub(l.curve, (orig[next].beat - edge) / span) });
+            }
+            for (int i = next; i < orig.Count; i++) _env.Add(Copy(orig[i]));
             _env.Sort((x, y) => x.beat.CompareTo(y.beat));
+        }
+
+        // The envelope's value at a beat (sorted points), held before the first and after the last.
+        private static double EnvValueAt(System.Collections.Generic.List<EnvPt> p, double beat)
+        {
+            if (p.Count == 0) return 0;
+            if (beat <= p[0].beat) return p[0].val;
+            if (beat >= p[^1].beat) return p[^1].val;
+            int i = 1;
+            while (p[i].beat <= beat) i++;
+            var a = p[i - 1]; var b = p[i];
+            double span = b.beat - a.beat;
+            return span <= 0 ? b.val : a.val + (b.val - a.val) * EnvShape((beat - a.beat) / span, a.curve);
         }
 
         // A Line drag cut short (Esc, capture lost): the envelope goes back to how it was.
