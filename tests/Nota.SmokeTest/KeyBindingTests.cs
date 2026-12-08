@@ -12,6 +12,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using Nota.Application;
 using Nota.Application.Input;
+using Nota.Application.Localization;
 using Nota.Application.Palette;
 
 namespace Nota.SmokeTest;
@@ -146,6 +147,15 @@ internal static class KeyBindingTests
         yield return (ab.NeedsDecision.Contains("edit.delete") && ab.NeedsDecisionSlot("edit.delete") == KeySlot.Alternative
                       && ab.Matches("edit.delete", Shortcut.None("⌫")),
             "a user key on Delete's alternative ⌦: the decision is about the alternative, ⌫ keeps working");
+
+        // ---- clip editor tools (specs/125) --------------------------------------------------
+        yield return (b.Matches("clip.tool.select", Shortcut.None("1")) && b.Matches("clip.tool.draw", Shortcut.None("2"))
+                      && b.Matches("clip.tool.erase", Shortcut.None("5")) && b.Matches("clip.tool.secondary.draw", new Shortcut(ShortcutModifiers.Shift, "2"))
+                      && b.Matches("clip.tool.holdSecondary", Shortcut.None("Tab")),
+            "tools: a number picks the tool, ⇧ + the number the secondary, Tab holds it");
+        var toolRows = ShortcutLayout.Build(KeyActionCatalog.Create(mac: true), menuKey: true).FirstOrDefault(g => g.Title == Loc.T("keys.group.clip_tools"));
+        yield return (toolRows is not null && toolRows.Rows.Any(r => r.ActionId == "clip.tool.draw") && toolRows.Rows.Count(r => r.ActionId is null) == 3,
+            "tools: the Shortcuts screen lists the tool keys, right-click delete and segment bend");
 
         // ---- notes ------------------------------------------------------------------------
         yield return (b.Matches("notes.c", Shortcut.None("A")) && b.Matches("notes.c2", Shortcut.None("K")) && b.Matches("notes.octaveUp", Shortcut.None("X")),

@@ -29,6 +29,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Application.Editing.EditTools;
 using Nota.Application.Midi;
 using Nota.Presentation;
 using Nota.Application.Localization;
@@ -461,6 +462,7 @@ public sealed partial class PianoRollView : UserControl
         _vel = new VelocityLane(this) { ClipToBounds = true };
         _expr = new ExpressionLane(this) { ClipToBounds = true };
         _ctlLane = new ControllerLane(this) { ClipToBounds = true, Focusable = true };
+        TrackLaneHover(_vel); TrackLaneHover(_expr); TrackLaneHover(_ctlLane);
         _primaryControllerBody = ControllerLaneBody(_ctlLane, SelectController,
             () => SetLaneMode(LaneMode.Velocity), () => _laneMode == LaneMode.Controller,
             out _primaryControllerPicker);
@@ -2557,7 +2559,7 @@ public sealed partial class PianoRollView : UserControl
     }
 
     // ---- note grid (interactive) -----------------------------------------
-    private sealed class NoteGrid : Control
+    private sealed partial class NoteGrid : Control
     {
         private readonly PianoRollView _o;
         // PlayheadPending: pressed on the playhead line over empty space — a drag scrubs the
@@ -2571,7 +2573,7 @@ public sealed partial class PianoRollView : UserControl
         private bool _duplicateStarted;
         private Point _panPointer;
         private double _panBeat, _panY;
-        private enum Mode { None, Move, Duplicate, Velocity, Resize, ResizeLeft, Stretch, Pan, Marquee, PlayheadPending, Scrub, Place }
+        private enum Mode { None, Move, Duplicate, Velocity, Resize, ResizeLeft, Stretch, Pan, Marquee, PlayheadPending, Scrub, Place, Erase }
         private double _pressX;
         private const double PlayheadGrabPx = 3, ScrubSlop = 3;
         private Mode _drag = Mode.None;
@@ -2697,6 +2699,7 @@ public sealed partial class PianoRollView : UserControl
                     if (!_o.HasRow(n.Pitch)) continue;
                     bool inactive = multi && _o._owner[i] != _o._set.Active;
                     if (inactive != (pass == 0)) continue;
+                    using var erasing = _erasing.Contains(i) ? ctx.PushOpacity(ErasingOpacity) : default;   // Erase's preview
                     double x = BeatToX(n.StartBeat), y = PitchToY(n.Pitch);
                     double nw = Math.Max(3, n.LengthBeats * ppb);
                     bool sel = _o._selection.Contains(i);
@@ -2775,7 +2778,8 @@ public sealed partial class PianoRollView : UserControl
                 }
             _o.DrawOutsideClip(ctx, w, h);
             _o.DrawReferenceNotes(ctx, w, h, outside: true);
-            if (_drag == Mode.Marquee)
+            if (_drag == Mode.Marquee && _lasso) DrawLasso(ctx);
+            else if (_drag == Mode.Marquee)
             {
                 var r = RectOf(_marqueeA, _marqueeB);
                 ctx.FillRectangle(MarqueeFill, r);
@@ -2904,6 +2908,7 @@ public sealed partial class PianoRollView : UserControl
             // in it (a chord, a phrase), else the note alone is selected first.
             if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && _drag == Mode.None)
             {
+                if (ToolRightPress(e)) return;
                 int rhit = HitTest(e.GetPosition(this), out _);
                 if (rhit < 0) return;
                 // A pending paste / drawn note lands first (settling can cut or remove notes): hit again.
@@ -2916,7 +2921,12 @@ public sealed partial class PianoRollView : UserControl
                 return;
             }
             if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-            if (e.ClickCount == 1) FlushPendingDraw();
+            // The tool decides at the press (a hold that starts mid-drag changes nothing). Draw and
+            // Erase take every click on its own, so quick clicks never read as a double-click.
+            var tool = ActiveTool;
+            ClipToolKeys.GestureStarted();
+            int clicks = tool == EditTool.Select ? e.ClickCount : 1;
+            if (clicks == 1) FlushPendingDraw();
             _o.EndVelocityWheel();   // a press starts a new edit: close the wheel's burst first
             var p = e.GetPosition(this);
             _free = (e.KeyModifiers & KeyModifiers.Alt) != 0;
@@ -2924,17 +2934,19 @@ public sealed partial class PianoRollView : UserControl
             int hit = HitTest(p, out int edge);
             // Any press that changes the selection lets a pending placement go first; settling
             // can cut or remove notes, so hit-test again on the settled notes.
-            bool keepsSelection = (e.ClickCount >= 2 && _createdOnFirstClick) ||
-                (e.ClickCount == 1 && !shift && hit >= 0 && _o._selection.Contains(hit));
+            bool keepsSelection = (clicks >= 2 && _createdOnFirstClick) ||
+                (clicks == 1 && !shift && hit >= 0 && _o._selection.Contains(hit));
             if (!keepsSelection && _o.SettlePlacement()) hit = HitTest(p, out edge);
+            if (tool == EditTool.Erase) { BeginErase(e, p); return; }
+            if (tool == EditTool.Draw && hit < 0 && !(_o.OnPlayheadLine(p.X, PlayheadGrabPx) && !shift)) { BeginDraw(e, p); return; }
 
-            if (e.ClickCount >= 2)
+            if (clicks >= 2)
             {
                 // The first click may have drawn the note now under the cursor.
                 // Keep it, and allow the existing hold-and-drag placement gestures.
                 if (_createdOnFirstClick)
                 {
-                    if (e.ClickCount == 2 && _o._selection.Count == 1 &&
+                    if (clicks == 2 && _o._selection.Count == 1 &&
                         (hit < 0 || _o._selection.Contains(hit)))
                     {
                         _primary = _o._selection.First();
@@ -2951,7 +2963,7 @@ public sealed partial class PianoRollView : UserControl
                         e.Pointer.Capture(this);
                     }
                 }
-                else if (e.ClickCount == 2 && hit >= 0 && !shift)
+                else if (clicks == 2 && hit >= 0 && !shift)
                 {
                     _o.RemoveNoteAt(hit);
                     _o._selection.Clear();
@@ -3028,6 +3040,7 @@ public sealed partial class PianoRollView : UserControl
                 if (shift) _selBase.UnionWith(_o._selection); else _o._selection.Clear();
                 _marqueeAdd = shift;
                 _drag = Mode.Marquee; _marqueeA = _marqueeB = p; _lastGrid = p;
+                BeginLasso(tool, p);
                 e.Pointer.Capture(this);
                 _o.Invalidate(); _o.Changed?.Invoke();
             }
@@ -3050,6 +3063,7 @@ public sealed partial class PianoRollView : UserControl
                 return;
             }
             if (_drag == Mode.None) { UpdateHover(p); return; }
+            if (_drag == Mode.Erase) { EraseMove(p); return; }
             if (_drag is Mode.Marquee or Mode.PlayheadPending)
             {
                 _emptyClickMoved |= BeyondClickSlop(p);
@@ -3067,12 +3081,13 @@ public sealed partial class PianoRollView : UserControl
             }
             if (_drag == Mode.Place)
             {
-                var kind = PlaceKind(e.KeyModifiers);
+                var kind = _drawPlaced ? DrawPlaceKind(e.KeyModifiers) : PlaceKind(e.KeyModifiers);
                 if (kind != _placeKind) AnchorPlace(p, kind);
             }
             _lastGrid = p;
             _stretchFree = (e.KeyModifiers & KeyModifiers.Shift) != 0;
             DragUpdate(p);
+            if (_drag == Mode.Place) SyncChordTones();
             if (_drag == Mode.Velocity || (_drag == Mode.Place && _placeKind == PlaceDragKind.Velocity)) StopAutoScroll();
             else EvaluateAutoScroll(p);
         }
@@ -3249,6 +3264,7 @@ public sealed partial class PianoRollView : UserControl
             else if (_drag == Mode.Marquee)
             {
                 _marqueeB = p;
+                if (_lasso) _lassoPath.Add(p);
                 RecomputeMarquee();
             }
             _o.Invalidate();
@@ -3452,6 +3468,7 @@ public sealed partial class PianoRollView : UserControl
 
         private void RecomputeMarquee()
         {
+            if (_lasso) { RecomputeLasso(); return; }
             var r = RectOf(_marqueeA, _marqueeB);
             _o._selection.Clear();
             if (_marqueeAdd) _o._selection.UnionWith(_selBase);
@@ -3471,6 +3488,7 @@ public sealed partial class PianoRollView : UserControl
 
         private void UpdateHover(Point p)
         {
+            if (ToolHover(p)) return;
             int hit = HitTest(p, out int edge);
             // 0 arrow, 1 resize edge (also the draggable playhead line), 2 move body
             int kind = hit < 0 ? (_o.OnPlayheadLine(p.X, PlayheadGrabPx) ? 1 : 0) : edge != 0 ? 1 : IsVelocityZone(hit, p) ? 3 : 2;
@@ -3499,6 +3517,7 @@ public sealed partial class PianoRollView : UserControl
             switch (_drag)
             {
                 case Mode.None: return false;
+                case Mode.Erase: EndErase(commit: false); break;
                 case Mode.Pan: EndPan(); break;
                 case Mode.Duplicate: CancelDuplicate(); break;
                 case Mode.Move:
@@ -3533,6 +3552,7 @@ public sealed partial class PianoRollView : UserControl
             }
             _o.StopAudition();
             if (_drag == Mode.None) { e.Pointer.Capture(null); return; }
+            if (_drag == Mode.Erase) { EndErase(commit: true); e.Pointer.Capture(null); return; }
             bool canDraw = (_drag == Mode.Marquee && !_marqueeAdd || _drag == Mode.PlayheadPending)
                 && !_emptyClickMoved && !BeyondClickSlop(e.GetPosition(this));
             bool offGrid = (e.KeyModifiers & KeyModifiers.Alt) != 0;
@@ -3628,7 +3648,8 @@ public sealed partial class PianoRollView : UserControl
                 }
                 else _o.CommitNotes();
             }
-            if (was == Mode.Place) FlushPendingDraw();
+            if (was == Mode.Place && _drawPlaced && !_dragMoved) _o.CommitNotes();   // a Draw click: one step
+            if (was == Mode.Place) { FlushPendingDraw(); _drawPlaced = false; _chordTones.Clear(); }
             _liveStarted = false;
             _cursorKind = 0; Cursor = ArrowCursor;   // re-evaluated on the next hover
             _o.Invalidate();
@@ -3896,6 +3917,35 @@ public sealed partial class PianoRollView : UserControl
 
         private void Snapshot() { _pre = _o._notes.ToList(); _preOwner = _o._owner.ToList(); }
 
+        // Draw's sweep: every stem between the last pointer x and this one takes the height the
+        // pointer's path has there.
+        private bool _sweep;
+        private Point _sweepFrom;
+
+        private void SweepTo(Point p)
+        {
+            double x0 = Math.Min(_sweepFrom.X, p.X) - 3, x1 = Math.Max(_sweepFrom.X, p.X) + 3;
+            bool changed = false;
+            for (int i = 0; i < _o._notes.Count; i++)
+            {
+                if (NotOnOffer(i)) continue;
+                double x = _o.BeatToX(_o._notes[i].StartBeat) + 1;
+                if (x < x0 || x > x1) continue;
+                double t = Math.Abs(p.X - _sweepFrom.X) < 1e-9 ? 1 : Math.Clamp((x - _sweepFrom.X) / (p.X - _sweepFrom.X), 0, 1);
+                double y = _sweepFrom.Y + t * (p.Y - _sweepFrom.Y);
+                float v = (float)Math.Clamp((Bounds.Height - y) / Usable, 0.02, 1.0);
+                var n = _o._notes[i];
+                if (n.Velocity == v) continue;
+                if (!changed) OpenBurst();
+                changed = true;
+                n.Velocity = v;
+                _o._notes[i] = n;
+                _velNote = i;
+            }
+            _sweepFrom = p;
+            if (changed) StreamLive();
+        }
+
         // hold: the click on a note at the default opens the burst without seeding it. The
         // double-click's reset may put the note right back, and a seeded step would stay behind
         // empty; the held change commits when the burst closes, if any of it is left. A drag
@@ -3997,6 +4047,21 @@ public sealed partial class PianoRollView : UserControl
             if (!left && !right) return;
             var p = e.GetPosition(this);
             bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+            // Draw (specs/125, FR-017): a drag sets each stem it passes to the height under the pointer.
+            if (left && ActiveTool == EditTool.Draw)
+            {
+                ClipToolKeys.GestureStarted();
+                _o.EndVelocityWheel();
+                if (_o.SettlePlacement()) _o.Invalidate();
+                Snapshot();
+                _sweep = true; _drag = true; _velNote = -1;
+                _sweepFrom = p;
+                SweepTo(p);
+                e.Pointer.Capture(this);
+                _o.Invalidate(); _o.Changed?.Invoke();
+                e.Handled = true;
+                return;
+            }
 
             // The second press of a double-click on the stem whose burst is still open continues
             // that burst; any other press starts a new edit, so the open burst closes first.
@@ -4052,6 +4117,7 @@ public sealed partial class PianoRollView : UserControl
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             var p = e.GetPosition(this);
+            if (_drag && _sweep) { SweepTo(p); _o.Invalidate(); _o.Changed?.Invoke(); return; }
             if (_drag) { Apply(p.Y); _o.Invalidate(); _o.Changed?.Invoke(); return; }
             int hv = Nearest(p);           // hover highlight (no drag)
             if (hv != _hover) { _hover = hv; InvalidateVisual(); }
@@ -4065,8 +4131,8 @@ public sealed partial class PianoRollView : UserControl
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             if (!_drag) return;
-            _drag = false; _grabbed.Clear(); e.Pointer.Capture(null);
-            _o.Remember(_velNote);
+            _drag = false; _sweep = false; _grabbed.Clear(); e.Pointer.Capture(null);
+            if (_velNote >= 0) _o.Remember(_velNote);
             // The burst (when the gesture changed anything) stays open for the double-click's
             // second click; the idle timer, an undo or the next edit closes it.
             if (_o._velWheelBurst) { _o._velWheelNote = _velNote; _o.RestartVelocityBurstTimer(); }

@@ -18,6 +18,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Application.Editing.EditTools;
 using static Nota.App.ClipEditorKit;
 using Nota.Application.Localization;
 
@@ -95,11 +96,12 @@ public sealed partial class ClipEditorView : UserControl
                 PanelToggle(() => ClipPanelPrefs.Shown(ClipPanelKind.Midi), on => ClipPanelPrefs.SetShown(ClipPanelKind.Midi, on)),
             },
         };
-        var header = Header(roll.TrackBrush, HeaderName(clipName), "MIDI", modes, null, right, out _nameText, out _colorBar);
+        var header = Header(roll.TrackBrush, HeaderName(clipName), "MIDI", modes, new ClipToolPalette(ToolEditor.Midi), right, out _nameText, out _colorBar);
         PaintScale();   // the chip and the Scale section both exist now
 
         // The gesture hint lives in the status line, the selection beside it.
-        _status.Hint = Loc.T("clip_props.note_grid_edit_hint");
+        PaintToolHint();
+        roll.LaneHoverChanged += PaintToolHint;
         _status.Info = _props.Summary;
         _props.SummaryChanged += () => _status.Info = _props.Summary;
 
@@ -109,8 +111,8 @@ public sealed partial class ClipEditorView : UserControl
         Content = new DockPanel { Background = NotaPalette.Gutter, Children = { header, _status, _panel, roll } };
         roll.ActiveClipChanged += OnActiveClipChanged;
         if (roll.Clips.IsMulti) OnActiveClipChanged();   // envelopes on the active clip's place on the axis
-        AttachedToVisualTree += (_, _) => { ClipPanelPrefs.SideChanged += OnPanelSide; ClipPanelPrefs.ShownChanged += OnPanelShown; OnPanelShown(ClipPanelKind.Midi); };
-        DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= OnPanelSide; ClipPanelPrefs.ShownChanged -= OnPanelShown; };
+        AttachedToVisualTree += (_, _) => { ClipPanelPrefs.SideChanged += OnPanelSide; ClipPanelPrefs.ShownChanged += OnPanelShown; OnPanelShown(ClipPanelKind.Midi); ClipToolPrefs.Changed += PaintToolHint; PaintToolHint(); };
+        DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= OnPanelSide; ClipPanelPrefs.ShownChanged -= OnPanelShown; ClipToolPrefs.Changed -= PaintToolHint; };
     }
 
     private static Dock PanelDock => ClipPanelPrefs.Side == ClipPanelSide.Left ? Dock.Left : Dock.Right;
@@ -272,6 +274,31 @@ public sealed partial class ClipEditorView : UserControl
         _envMode = envelopes;
         Roll.SetOverlay(envelopes ? _envOverlay : null);
         if (envelopes && _panel.IsShown(ClipPanelSections.Generate)) _panel.Pick(ClipPanelSections.Notes);
+    }
+
+    // The status line's left side: the active tool's gestures, in the grid or in the lanes
+    // under the pointer (specs/125, FR-002/US3 scenario 8).
+    private void PaintToolHint()
+    {
+        bool lanes = Roll.PointerInLanes;
+        var tool = PianoRollView.ActiveTool;
+        if (Roll.ExpressionHover is { } overNote)
+        {
+            // The expression lanes: a gesture needs a note under it (US8).
+            _status.Hint = !overNote ? Loc.T("clip_tools.expr_outside_hint") : tool switch
+            {
+                EditTool.Draw => Loc.T("clip_tools.expr_draw_hint"),
+                EditTool.Erase => Loc.T("clip_tools.expr_erase_hint"),
+                _ => Loc.T("clip_tools.expr_select_hint"),
+            };
+            return;
+        }
+        _status.Hint = tool switch
+        {
+            EditTool.Draw => lanes ? Loc.T("clip_tools.draw_lane_hint") : Loc.T("clip_tools.draw_hint"),
+            EditTool.Erase => lanes ? Loc.T("clip_tools.erase_lane_hint") : Loc.T("clip_tools.erase_hint"),
+            _ => Loc.T("clip_props.note_grid_edit_hint"),
+        };
     }
 
     // ---- scale ("Set Scale"): a header chip, and the Scale section --------------------
@@ -528,17 +555,9 @@ public sealed partial class ClipEditorView : UserControl
         private EnvPt? HitSegment(double x, double y, double w, double h)
         {
             var ord = Sorted();
-            double beat = XToBeat(x, w);
-            for (int k = 1; k < ord.Count; k++)
-            {
-                var a = ord[k - 1]; var b = ord[k];
-                if (beat < a.Beat || beat > b.Beat) continue;
-                double span = b.Beat - a.Beat;
-                if (span <= 0) return null;
-                double vy = a.Val + (b.Val - a.Val) * Shape((beat - a.Beat) / span, a.Curve);
-                return Math.Abs(ValToY(vy, h) - y) <= 6 ? a : null;
-            }
-            return null;
+            var pts = ord.ConvertAll(q => new Nota.Application.Editing.BendPoint(q.Beat, q.Val, q.Curve));
+            int k = Nota.Application.Editing.SegmentBend.Hit(pts, x, y, b => BeatToX(b, w), xx => XToBeat(xx, w), v => ValToY(v, h));
+            return k >= 0 ? ord[k] : null;
         }
         private System.Collections.Generic.List<EnvPt> Sorted()
         {
@@ -611,10 +630,7 @@ public sealed partial class ClipEditorView : UserControl
                 var ord = Sorted();
                 int k = ord.IndexOf(bl);
                 if (k < 0 || k + 1 >= ord.Count) return;
-                double v0 = bl.Val, v1 = ord[k + 1].Val;
-                if (Math.Abs(v1 - v0) < 1e-4) { bl.Curve = 0f; InvalidateVisual(); return; }
-                double frac = Math.Clamp((YToVal(p.Y, Bounds.Height) - v0) / (v1 - v0), 0.01, 0.99);
-                bl.Curve = Nota.Application.Editing.AutomationCurve.FromMidpoint(frac);
+                bl.Curve = Nota.Application.Editing.SegmentBend.Bend(bl.Val, ord[k + 1].Val, YToVal(p.Y, Bounds.Height));
                 InvalidateVisual();
             }
         }

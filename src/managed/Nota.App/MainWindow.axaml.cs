@@ -473,6 +473,14 @@ public partial class MainWindow : Window
         ClipPanelPrefs.Load(vm.Settings.Current);
         ClipPanelPrefs.Changed -= OnClipPanelPrefsChanged;
         ClipPanelPrefs.Changed += OnClipPanelPrefsChanged;
+        ClipToolPrefs.Load(vm.Settings.Current);
+        ClipToolPrefs.Persist -= OnClipPanelPrefsChanged;
+        ClipToolPrefs.Persist += OnClipPanelPrefsChanged;
+        // A tap of the secondary-tool key in a clip editor (no gesture during it) still cycles
+        // the detail tabs; a hold never outlives the window's focus.
+        ClipToolKeys.TapHoldKey = ToggleDetailTab;
+        Deactivated -= OnDeactivatedReleaseTools;
+        Deactivated += OnDeactivatedReleaseTools;
         // The piano roll's note audition (speaker chip) persists too.
         PianoRollView.AuditionEnabled = vm.Settings.Current.PianoRollAudition;
         PianoRollView.AuditionToggled -= OnAuditionToggled;
@@ -1062,10 +1070,13 @@ public partial class MainWindow : Window
         _vm.Settings.Save();
     }
 
+    private static void OnDeactivatedReleaseTools(object? sender, EventArgs e) => ClipToolKeys.Release();
+
     private void OnClipPanelPrefsChanged()
     {
         if (_vm is null) return;
         ClipPanelPrefs.Store(_vm.Settings.Current);
+        ClipToolPrefs.Store(_vm.Settings.Current);
         _vm.Settings.Save();
     }
 

@@ -345,6 +345,13 @@ public sealed class Settings
     /// the default.</summary>
     public string MidiClipPanelSection { get; set; } = ClipPanelSections.Notes;
     public string AudioClipPanelSection { get; set; } = ClipPanelSections.Clip;
+    /// <summary>The clip editor's secondary tool (specs/125, FR-014a): held with Tab, set by a
+    /// right-click on the palette or Shift + its number. The primary tool is session-only.</summary>
+    public Nota.Application.Editing.EditTools.EditTool ClipSecondaryTool { get; set; } = Nota.Application.Editing.EditTools.EditTool.Draw;
+    /// <summary>Each tool's options next to the palette (specs/125, FR-013).</summary>
+    public Nota.Application.Editing.EditTools.SelectOptions ClipSelectOptions { get; set; } = new();
+    public Nota.Application.Editing.EditTools.DrawOptions ClipDrawOptions { get; set; } = new();
+    public Nota.Application.Editing.EditTools.EraseOptions ClipEraseOptions { get; set; } = new();
     /// <summary>Arm-on-select (#332): selecting an instrument track arms it alone, so the
     /// keyboard plays the track you're on. Transport ▸ Auto-arm selected track; off by default.</summary>
     public bool ArmOnSelect { get; set; }

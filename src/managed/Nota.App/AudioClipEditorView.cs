@@ -23,6 +23,8 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Application.Editing.EditTools;
+using Nota.App.Input;
 using static Nota.App.ClipEditorKit;
 using Nota.Application.Localization;
 
@@ -242,13 +244,15 @@ public sealed class AudioClipEditorView : UserControl
             },
         };
         var name = engine.GetClipName(trackId, clipIndex);
-        var header = Header(clipColor, string.IsNullOrWhiteSpace(name) ? Loc.F("common.audio_n", trackId) : name, "AUDIO", tabs, _envTargetDrop, right, out _, out _);
+        var header = Header(clipColor, string.IsNullOrWhiteSpace(name) ? Loc.F("common.audio_n", trackId) : name, "AUDIO", tabs,
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { new ClipToolPalette(ToolEditor.Audio), _envTargetDrop } },
+            right, out _, out _);
         DockPanel.SetDock(header, Dock.Top);
         DockPanel.SetDock(_status, Dock.Bottom);
         DockPanel.SetDock(_panel, PanelDock);
         Content = new DockPanel { Background = NotaPalette.Gutter, Children = { header, _status, _panel, col1 } };
-        AttachedToVisualTree += (_, _) => { ClipPanelPrefs.SideChanged += OnPanelSide; ClipPanelPrefs.ShownChanged += OnPanelShown; OnPanelShown(ClipPanelKind.Audio); };
-        DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= OnPanelSide; ClipPanelPrefs.ShownChanged -= OnPanelShown; };
+        AttachedToVisualTree += (_, _) => { ClipPanelPrefs.SideChanged += OnPanelSide; ClipPanelPrefs.ShownChanged += OnPanelShown; OnPanelShown(ClipPanelKind.Audio); ClipToolPrefs.Changed += PaintHint; PaintHint(); };
+        DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= OnPanelSide; ClipPanelPrefs.ShownChanged -= OnPanelShown; ClipToolPrefs.Changed -= PaintHint; };
 
         PaintHint();
         Reload();
@@ -723,15 +727,39 @@ public sealed class AudioClipEditorView : UserControl
     // unwarped clip is in Sample mode the reason nothing snaps (#269), on the right.
     private void PaintHint()
     {
-        _status.Hint = _mode switch
+        var tool = ClipToolPrefs.State.ActiveFor(ToolEditor.Audio);
+        _status.Hint = (tool, _mode) switch
+        {
+            (EditTool.Draw, 1) => Loc.T("clip_tools.audio_draw_hint"),
+            (EditTool.Erase, 0 or 1) => Loc.T("clip_tools.audio_erase_hint"),
+            _ => DefaultHint(),
+        };
+        _status.Info = _mode == 0 && !_warpEnabled
+            ? Loc.T("audio_clip_editor.snap_needs_warp_turn_on") + " · " + _fileText.Text
+            : _fileText.Text ?? "";
+    }
+
+    // The tool keys (specs/125): digits pick the tool, the hold key borrows the secondary.
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (!Keys.Capturing && ClipToolKeys.KeyDown(e, ToolEditor.Audio)) return;
+        base.OnKeyDown(e);
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        if (ClipToolKeys.KeyUp(e)) return;
+        base.OnKeyUp(e);
+    }
+
+    private string DefaultHint()
+    {
+        return _mode switch
         {
             1 => Loc.T("audio_clip_editor.click_point_drag_move_right"),
             2 => Loc.T("audio_clip_editor.drag_a_handle_double_click"),
             _ => Loc.T("audio_clip_editor.double_click_the_wave_marker"),
         };
-        _status.Info = _mode == 0 && !_warpEnabled
-            ? Loc.T("audio_clip_editor.snap_needs_warp_turn_on") + " · " + _fileText.Text
-            : _fileText.Text ?? "";
     }
 
     // Loads the active target's envelope into the waveform with its value axis.
@@ -1070,17 +1098,9 @@ public sealed class AudioClipEditorView : UserControl
         private EnvPt? HitEnvSegment(double x, double y, double w, double h)
         {
             var ord = EnvSorted();
-            double beat = EnvXToBeat(x, w);
-            for (int k = 1; k < ord.Count; k++)
-            {
-                var a = ord[k - 1]; var b = ord[k];
-                if (beat < a.beat || beat > b.beat) continue;
-                double span = b.beat - a.beat;
-                if (span <= 0) return null;
-                double vy = a.val + (b.val - a.val) * EnvShape((beat - a.beat) / span, a.curve);
-                return Math.Abs(EnvValToY(vy, h) - y) <= 6 ? a : null;
-            }
-            return null;
+            var pts = ord.ConvertAll(q => new BendPoint(q.beat, q.val, q.curve));
+            int k = SegmentBend.Hit(pts, x, y, b => EnvBeatToX(b, w), xx => EnvXToBeat(xx, w), v => EnvValToY(v, h));
+            return k >= 0 ? ord[k] : null;
         }
         private void CommitEnv()
         {
@@ -1178,6 +1198,39 @@ public sealed class AudioClipEditorView : UserControl
             return m > 0 && m < _mk.Count - 1;
         }
 
+        // Erase's drag: what it passed over leaves at once; the release commits one step.
+        private bool _erasing, _erased;
+        private Point _eraseFrom;
+
+        private void EraseAlong(Point a, Point b, double w, double h)
+        {
+            if (_envMode)
+            {
+                for (int k = _env.Count - 1; k >= 0; k--)
+                {
+                    var q = new Point(EnvBeatToX(_env[k].beat, w), EnvValToY(_env[k].val, h));
+                    if (SegmentDistance(q, a, b) <= HandlePx) { _env.RemoveAt(k); _erased = true; }
+                }
+                return;
+            }
+            // Warp markers are lines across the wave: the drag's span in x takes the interior ones.
+            double x0 = Math.Min(a.X, b.X) - HandlePx, x1 = Math.Max(a.X, b.X) + HandlePx;
+            for (int i = _mk.Count - 2; i >= 1; i--)
+            {
+                double x = BeatToX(_mk[i].beat, w);
+                if (x >= x0 && x <= x1) { _mk.RemoveAt(i); _erased = true; }
+            }
+        }
+
+        private static double SegmentDistance(Point q, Point a, Point b)
+        {
+            var d = b - a;
+            double len2 = d.X * d.X + d.Y * d.Y;
+            double t = len2 <= 1e-12 ? 0 : Math.Clamp(((q.X - a.X) * d.X + (q.Y - a.Y) * d.Y) / len2, 0, 1);
+            double cx = a.X + t * d.X - q.X, cy = a.Y + t * d.Y - q.Y;
+            return Math.Sqrt(cx * cx + cy * cy);
+        }
+
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
             double W = Bounds.Width, H = Bounds.Height;
@@ -1245,22 +1298,39 @@ public sealed class AudioClipEditorView : UserControl
                     }
             }
 
+            // The edit tool (specs/125, US3): read at the press. Erase sweeps envelope points (or
+            // warp markers) away; Draw adds with one click; Draw and Erase take each click alone.
+            var tool = ClipToolPrefs.State.ActiveFor(ToolEditor.Audio);
+            bool rightPress = e.GetCurrentPoint(this).Properties.IsRightButtonPressed;
+            ClipToolKeys.GestureStarted();
+            int clicks = tool == EditTool.Select ? e.ClickCount : 1;
+            if (tool == EditTool.Erase && !rightPress && (_envMode || (!_srcMode && _mk.Count >= 2)))
+            {
+                var ep = e.GetPosition(this);
+                _erasing = true; _erased = false; _eraseFrom = ep;
+                EraseAlong(ep, ep, W, H);
+                e.Pointer.Capture(this);
+                e.Handled = true;
+                Redraw();
+                return;
+            }
+
             // Envelope edit mode takes over the pointer (warp markers stay put).
             if (_envMode)
             {
                 var p = e.GetPosition(this);
-                bool right = e.GetCurrentPoint(this).Properties.IsRightButtonPressed;
+                bool right = rightPress;
                 int hit = HitEnv(p.X, p.Y, W, H);
                 if (hit >= 0)
                 {
-                    if (right || e.ClickCount == 2) { _env.RemoveAt(hit); CommitEnv(); Redraw(); }
+                    if (right || clicks == 2) { _env.RemoveAt(hit); CommitEnv(); Redraw(); }
                     else { _envDrag = hit; e.Pointer.Capture(this); }
                     e.Handled = true;
                     return;
                 }
                 if (HitEnvSegment(p.X, p.Y, W, H) is { } seg)   // bend / reset a segment (M9-D)
                 {
-                    if (right || e.ClickCount == 2) { seg.curve = 0f; CommitEnv(); Redraw(); }
+                    if (right || clicks == 2) { seg.curve = 0f; CommitEnv(); Redraw(); }
                     else { _envBend = seg; e.Pointer.Capture(this); }
                     e.Handled = true;
                     return;
@@ -1301,7 +1371,20 @@ public sealed class AudioClipEditorView : UserControl
 
             if (_mk.Count < 2) return;
             double w = Bounds.Width, x = e.GetPosition(this).X;
-            if (e.ClickCount == 2)
+            if (rightPress)
+            {
+                // Outside Select a right-click deletes the warp marker under it.
+                int rm = tool == EditTool.Select ? -1 : HitMarker(x, w);
+                if (rm > 0 && rm < _mk.Count - 1) { _mk.RemoveAt(rm); _selMk = -1; Commit(); Redraw(); e.Handled = true; }
+                return;
+            }
+            if (tool == EditTool.Draw && HitMarker(x, w) is var dm && !(dm > 0 && dm < _mk.Count - 1))
+            {
+                AddMarker(SnapWarp(XToBeat(x, w)));   // Draw: one click adds a warp marker on the grid
+                e.Handled = true;
+                return;
+            }
+            if (clicks == 2)
             {
                 int hit = HitMarker(x, w);
                 if (hit > 0 && hit < _mk.Count - 1) { _mk.RemoveAt(hit); Commit(); }   // delete interior
@@ -1343,6 +1426,14 @@ public sealed class AudioClipEditorView : UserControl
         {
             _free = (e.KeyModifiers & KeyModifiers.Alt) != 0;   // live, so Alt can toggle mid-drag
             if (_seekDrag) { SeekAt(e.GetPosition(this).X, Bounds.Width); return; }
+            if (_erasing)
+            {
+                var ep = e.GetPosition(this);
+                EraseAlong(_eraseFrom, ep, Bounds.Width, Bounds.Height);
+                _eraseFrom = ep;
+                Redraw();
+                return;
+            }
             if (!Dragging && UpdateSeekHover(e.GetPosition(this), Bounds.Width)) return;
             if (_adsrDrag != AdsrHandle.None)
             {
@@ -1393,13 +1484,7 @@ public sealed class AudioClipEditorView : UserControl
                 int k = ord.IndexOf(bl);
                 if (k >= 0 && k + 1 < ord.Count)
                 {
-                    double v0 = bl.val, v1 = ord[k + 1].val;
-                    if (Math.Abs(v1 - v0) < 1e-4) bl.curve = 0f;
-                    else
-                    {
-                        double frac = Math.Clamp((EnvYToVal(p.Y, Bounds.Height) - v0) / (v1 - v0), 0.01, 0.99);
-                        bl.curve = AutomationCurve.FromMidpoint(frac);
-                    }
+                    bl.curve = SegmentBend.Bend(bl.val, ord[k + 1].val, EnvYToVal(p.Y, Bounds.Height));
                     Redraw();
                 }
                 return;
@@ -1458,6 +1543,13 @@ public sealed class AudioClipEditorView : UserControl
                 _bpmScrubSeg = -1; _gesturePointer = null; e.Pointer.Capture(null);
                 if (_bpmScrubMoved) Commit();
                 _bpmScrubMoved = false;
+                Redraw();
+                return;
+            }
+            if (_erasing)
+            {
+                _erasing = false; e.Pointer.Capture(null);
+                if (_erased) { if (_envMode) CommitEnv(); else { _selMk = -1; Commit(); } }
                 Redraw();
                 return;
             }

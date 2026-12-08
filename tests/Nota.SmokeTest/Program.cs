@@ -714,6 +714,14 @@ if (args.Length >= 1 && args[0] == "--valueentry")
     Console.WriteLine(failures == 0 ? "VALUE ENTRY PASSED" : $"VALUE ENTRY FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Edit tools alone: `--edittools`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--edittools")
+{
+    Console.WriteLine("-- edit tools --");
+    foreach (var (ok, label) in EditToolTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "EDIT TOOLS PASSED" : $"EDIT TOOLS FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Clip editor math alone: `--clipeditor`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--clipeditor")
 {
@@ -16703,6 +16711,10 @@ foreach (var (ok, label) in ValueEntryTests.Run()) Check(ok, label);
 // --- app: clip editor position / tempo / ruler math (specs/036) ---
 Console.WriteLine("-- clip editor --");
 foreach (var (ok, label) in ClipEditorTests.Run()) Check(ok, label);
+
+// --- app: clip editor edit tools (specs/125) ---
+Console.WriteLine("-- edit tools --");
+foreach (var (ok, label) in EditToolTests.Run()) Check(ok, label);
 
 // --- project: content-addressed bundle (samples / plugin states named by hash) ---
 Console.WriteLine("-- project: content-addressed bundle --");
