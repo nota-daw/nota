@@ -23,11 +23,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
-- **Assistant with a language model** (#607). **Settings → Assistant model** connects the Assistant to an Ollama or OpenAI-compatible server (LM Studio, llama-server and others) by address and optional API key, kept in the system password store, and lists the server's models to pick from. Answers to questions come from the manual, with numbered citations and **Show me**; Nota falls back to manual search when the server is unreachable.
-- The Assistant keeps chats as sessions: start a new one, reopen or delete earlier ones from the panel's menu.
-- In **Act** mode the Assistant changes the project through Nota's own tools — adds and renames tracks, sets tempo, mixes, adds devices and more. Each tool call shows as a step you can expand; deleting anything waits for **Allow**, **Allow for this request** or **Deny**; one **Undo** takes a whole request back, and Undo during a request stops it. **Ask** mode only reads the project and explains how to do things; the chat stays in Ask while recording. You can use the keyboard to pick a model in Settings or switch between Ask and Act while the Assistant is idle.
-- Alt/Option-drag either edge of an independent, non-looped Arrangement MIDI clip
-  to stretch or compress its notes, controllers, envelopes, and per-note expression (#1199).
 - **Edit tools in the clip editors** (#1224, #554). A tool palette in the editor's header
   picks **Select**, **Draw** or **Erase** (keys `1`, `2`, `5`). Draw places a note with
   one click — at the length and velocity its options set — and drags out its length; it
@@ -48,8 +43,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   clip's scale.
 - Drag a curve segment in a Piano Roll controller lane to bend it, as in the clip and
   audio envelopes and automation; double-click it to straighten it.
-- Both docked and detached Piano Rolls show read-only ghost notes from selected Arrangement MIDI clips (#1192).
-- An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
 
 ### Changed
 - **A lighter clip editor** (#1224). The MIDI and audio clip editors fit on one header
@@ -71,6 +64,27 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   overlap: overlapping clips are layered with a count, a second click reaches the clip
   underneath, further reference tracks sit behind a **+N** chip, and a menu at the strip's
   left end lists every clip.
+
+## [0.62.2] — 2026-12-08
+
+### Added
+- **Assistant with a language model** (#607). **Settings → Assistant model** connects the Assistant to an Ollama or OpenAI-compatible server (LM Studio, llama-server and others) by address and optional API key, kept in the system password store, and lists the server's models to pick from. Answers to questions come from the manual, with numbered citations and **Show me**; Nota falls back to manual search when the server is unreachable.
+- The Assistant keeps chats as sessions: start a new one, reopen or delete earlier ones from the panel's menu.
+- In **Act** mode the Assistant changes the project through Nota's own tools — adds and renames tracks, sets tempo, mixes, adds devices and more. Each tool call shows as a step you can expand; deleting anything waits for **Allow**, **Allow for this request** or **Deny**; one **Undo** takes a whole request back, and Undo during a request stops it. **Ask** mode only reads the project and explains how to do things; the chat stays in Ask while recording. You can use the keyboard to pick a model in Settings or switch between Ask and Act while the Assistant is idle.
+- Alt/Option-drag either edge of an independent, non-looped Arrangement MIDI clip
+  to stretch or compress its notes, controllers, envelopes, and per-note expression (#1199).
+- Both docked and detached Piano Rolls show read-only ghost notes from selected Arrangement MIDI clips (#1192).
+- An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
+- **MIDI Learn launches Session clips and scenes** (#601, specs/108): in MIDI Learn the Session
+  grid's launch buttons light up — each slot's (an empty slot's stop / record button) and each
+  scene's — and a click plus a pad, key or button maps it. The pad then does what a click on that
+  button does, with the Session view showing or not: a clip launches at its quantum with the
+  pad's velocity (scaled by the clip's velocity amount), and letting go stops a Gate or Repeat
+  clip; an empty slot records on an armed track, else stops the track; a slot that is recording
+  stops its take; a scene launches its row. Mappings are saved with the project and keep their
+  place in the grid (track and row); the **Map** tab lists them as *Launch · Bass · Scene 2*.
+
+### Changed
 - Follow Playhead also scrolls the docked and detached Piano Roll for Arrangement MIDI. While recording, it follows into empty time beyond the last clip (#1204).
 - **Pattern works on every MIDI track** (#665). The **Pattern** tab now opens for any MIDI
   clip, not only on a Drum Rack. A Drum Rack still gives one row per pad; on other tracks
@@ -108,6 +122,20 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   and hosted VST3 and AudioUnit plug-ins follows the same curve during playback, export
   and Freeze at the same sample rate, including nested Rack chains (#1206).
 - Dragging across the Pattern grid paints every step it crosses again (#655).
+- **Free LFOs sound the same in the export as in playback** (#1187): a free-rate LFO in Auto
+  Filter, Orbit, Chorus, Phaser, Flanger, Forge, Vintage (wow and flutter), Shutter's Free
+  pattern, and Nota Volt's and Nota Aurora's LFOs now follows the song while the transport
+  plays. From any point it moves as it would have had it run from the start of the song, so
+  a filter sweep or a pan lands in the same place in the exported file as while you worked,
+  whatever you played before and wherever you start. It used to carry on from earlier plays,
+  while the export started it over. Sample & hold steps through the same values every time,
+  and Vintage's hiss, crackle and flutter repeat from the same start in the export. Auto
+  Filter's **Retrig** now also restarts the LFO when you jump to another place while playing.
+- Piano Roll MIDI CC swipes replace earlier values when redrawing or reversing direction, keeping the curve outside the swipe intact (#1185).
+- **A MIDI note mapped to a button fires on every press** (#601). A note learned onto Mute, Solo,
+  Play or another button toggled it the first time only: MIDI Learn never heard the note's
+  release, so the button never let go. Note-offs reach MIDI Learn now; a note mapped to a knob
+  or fader still keeps the last note's velocity.
 
 ## [0.62.1] — 2026-12-04
 
@@ -308,16 +336,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
-- **Free LFOs sound the same in the export as in playback** (#1187): a free-rate LFO in Auto
-  Filter, Orbit, Chorus, Phaser, Flanger, Forge, Vintage (wow and flutter), Shutter's Free
-  pattern, and Nota Volt's and Nota Aurora's LFOs now follows the song while the transport
-  plays. From any point it moves as it would have had it run from the start of the song, so
-  a filter sweep or a pan lands in the same place in the exported file as while you worked,
-  whatever you played before and wherever you start. It used to carry on from earlier plays,
-  while the export started it over. Sample & hold steps through the same values every time,
-  and Vintage's hiss, crackle and flutter repeat from the same start in the export. Auto
-  Filter's **Retrig** now also restarts the LFO when you jump to another place while playing.
-- Piano Roll MIDI CC swipes replace earlier values when redrawing or reversing direction, keeping the curve outside the swipe intact (#1185).
 - **Window and dialog titles sit in the middle of the window.** On Windows the title was pulled
   left by the room kept for the window buttons, and dialog titles were off centre on every
   platform; now a title is centred on its window and moves aside only if it would run into
@@ -483,14 +501,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - **In Nota Remote**: the Scenes grid outlines the slot (or scene) selected in Nota — moved by
     the mouse or the controller — and the header shows what the knobs are on. A phone that
     follows Nota's selection turns its Macros screen to the controller's device.
-- **MIDI Learn launches Session clips and scenes** (#601, specs/108): in MIDI Learn the Session
-  grid's launch buttons light up — each slot's (an empty slot's stop / record button) and each
-  scene's — and a click plus a pad, key or button maps it. The pad then does what a click on that
-  button does, with the Session view showing or not: a clip launches at its quantum with the
-  pad's velocity (scaled by the clip's velocity amount), and letting go stops a Gate or Repeat
-  clip; an empty slot records on an armed track, else stops the track; a slot that is recording
-  stops its take; a scene launches its row. Mappings are saved with the project and keep their
-  place in the grid (track and row); the **Map** tab lists them as *Launch · Bass · Scene 2*.
 - **Controller auto-mapping** (#100, specs/051): plug in a controller and it works — no MIDI
   Learn needed.
   - **Recognised on plug-in**: Nota knows a controller by a profile (port name and its MIDI
@@ -674,10 +684,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   selected now, unit included: a bare number takes the unit shown when it fits, else the unit
   that fits — `500` there is 500 Hz, `12` over `10.0 ms` is still 12 ms, and `1.2k` or
   `1.2 kHz` work as before.
-- **A MIDI note mapped to a button fires on every press** (#601). A note learned onto Mute, Solo,
-  Play or another button toggled it the first time only: MIDI Learn never heard the note's
-  release, so the button never let go. Note-offs reach MIDI Learn now; a note mapped to a knob
-  or fader still keeps the last note's velocity.
 - **Stopping a Session take before it starts leaves the slot empty** (#503). Stopping a fresh
   MIDI take while it still waited for its launch boundary used to leave an empty clip in the
   slot (as long as **Fixed**), which then played. Now nothing was recorded, so nothing stays:

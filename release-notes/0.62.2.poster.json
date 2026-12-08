@@ -1,0 +1,25 @@
+{
+  "subtitle": "The Assistant talks to a language model and works in your project, Pattern opens on every MIDI clip — and playback, export and Freeze sound the same.",
+  "tags": [
+    "Assistant model",
+    "Pattern on every MIDI clip",
+    "Ghost notes",
+    "Export matches playback"
+  ],
+  "hero": {
+    "title": "Assistant",
+    "label": "Ask · Act",
+    "image": "assistant.png"
+  },
+  "footer": {
+    "left": [
+      "macOS",
+      "Windows",
+      "Linux"
+    ],
+    "right": [
+      "Free and open source",
+      "github.com/nota-daw/nota"
+    ]
+  }
+}
