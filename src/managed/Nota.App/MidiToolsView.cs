@@ -33,7 +33,8 @@ public sealed class MidiToolsView
     /// <summary>The section's body.</summary>
     public Control Body { get; }
 
-    /// <summary>Rows the panel may move to "More…" (Defaults).</summary>
+    /// <summary>Rows the panel may move to "More…" when the section is too tall for it: the
+    /// parameters, the output and Defaults, so the result line and Apply / Revert stay in view.</summary>
     public Control[] Secondary { get; }
     private readonly Dictionary<string, MidiToolSettings> _settings = new(StringComparer.Ordinal);
 
@@ -110,7 +111,7 @@ public sealed class MidiToolsView
 
         var toolPick = Dropdown(_toolText, ShowToolMenu);
         Body = new StackPanel { Spacing = 12, Children = { kinds, toolPick, parameters, output, foot } };
-        Secondary = new Control[] { defaults };
+        Secondary = new Control[] { parameters, output, defaults };
 
         RebuildToolList();
         RebuildParams();
