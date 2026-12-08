@@ -253,9 +253,9 @@ items before PR 2, and so on.
 - [x] T062 (PR 1) Rewrite DESIGN.md § Editor settings strip and § Audio editor for the one-row header, status line and side panel with rail; add the #1224 control move to § Accepted exceptions; run `python3 scripts/design-html.py`
 - [x] T063 (PR 1) Rewrite the file header comments of `src/managed/Nota.App/ClipEditorView.cs`, `AudioClipEditorView.cs`, `ClipPropsView.cs`, `MidiToolsView.cs` and `ClipEditorKit.cs`, which describe the old 38 px header, settings strip and two-column panels
 - [X] T064 [P] CHANGELOG.md `[Unreleased]` entry per PR (Changed: the layout; Added: the tools; Added: chords and keep in scale)
-- [ ] T065 [P] Run the nota-features skill for FEATURES.md per PR
-- [ ] T066 [P] Run the nota-docs skill per PR (clip editor and piano roll pages, EN + RU, new screenshots)
-- [ ] T067 [P] Run the nota-shortcuts skill in PR 2 and PR 3 (tool keys, Shift+key for the secondary tool, the Tab hold, right-click delete, segment bend and its double-click on the Shortcuts screen)
+- [x] T065 [P] Run the nota-features skill for FEATURES.md per PR
+- [x] T066 [P] Run the nota-docs skill per PR (clip editor and piano roll pages, EN + RU, new screenshots)
+- [x] T067 [P] Run the nota-shortcuts skill in PR 2 and PR 3 (tool keys, Shift+key for the secondary tool, the Tab hold, right-click delete, segment bend and its double-click on the Shortcuts screen)
 - [ ] T085 (PR 2) Open a follow-up issue draft for a per-segment curve in MPE expression (`NotaExprPoint` gains a curve; C ABI change) and show it to the user before filing — not part of #1224
 - [ ] T068 Run `scripts/build-win.ps1` (or the macOS / Linux sibling) per PR: native + managed build and smoke test green, `DesignTokenCheck` (`RunStudio`, `RunThemes`, `RunLabels`, `RunIcons`) green
 - [ ] T069 Walk the `specs/125-clip-editor-drawing-tools/quickstart.md` scenarios for the PR's step in the running app, in all four themes, docked and detached
