@@ -3,9 +3,10 @@
 //
 // The clip editor's one side panel (specs/125, FR-004–FR-008): a thin rail of section icons on
 // the panel's outer edge and the sections beside it. The picked section shows with as many of
-// its neighbours stacked around it as fit the height, split by rules, and the rail marks the
-// one in focus; when even the picked one is too tall its secondary rows wait behind a "More…"
-// button. The panel never scrolls (PanelSections does the arithmetic). A solo section
+// its neighbours stacked under it as fit the height, split by rules; the picked one leads the
+// stack and its title takes the picked colour, as the rail marks it. When even the picked one
+// is too tall, its secondary rows wait behind a "More…" button, the least important first and
+// only as many as the height needs. The panel never scrolls (PanelSections does the arithmetic). A solo section
 // (Generate) always shows on its own. The rail's foot hides the panel; the side comes from
 // Preferences › Editing and the pick is remembered per editor kind (ClipPanelPrefs).
 
@@ -41,7 +42,8 @@ internal sealed class ClipPanelSection
     /// <summary>Never stacked with the others (Generate).</summary>
     public bool Solo { get; init; }
 
-    /// <summary>The section's least-used rows: they move to "More…" when it alone is too tall.</summary>
+    /// <summary>The section's least-used rows, most important first: when it alone is too tall
+    /// they move to "More…" from the last one, as many as the height needs.</summary>
     public Control[] Secondary { get; init; } = Array.Empty<Control>();
 
     /// <summary>Shown only while this returns true (the audio editor's ADSR section follows its tab).</summary>
@@ -49,8 +51,14 @@ internal sealed class ClipPanelSection
 
     internal StackPanel Wrapper = null!;
     internal Button More = null!;
-    internal double FullH, SecondaryH;
-    internal bool SecondaryHidden;
+    internal TextBlock? TitleBlock;
+    internal IBrush? TitleRest;   // the title's own colour, while it is not the picked one
+    internal double FullH;
+    internal double[] RowH = Array.Empty<double>();   // each secondary row's last shown height
+    internal int HiddenCount;                          // rows behind More…, counted from the last
+    internal bool InFlyout;
+
+    internal bool RowShown(int k) => k < Secondary.Length - HiddenCount;
 }
 
 internal sealed class ClipSidePanel : Border
@@ -193,30 +201,45 @@ internal sealed class ClipSidePanel : Border
         };
         s.More = more;
         var wrapper = new StackPanel { Spacing = 8 };
-        wrapper.Children.Add(s.Header ?? ClipEditorKit.TitleText(s.Title));
+        var head = s.Header ?? ClipEditorKit.TitleText(s.Title);
+        s.TitleBlock = FirstText(head);
+        s.TitleRest = s.TitleBlock?.Foreground;
+        wrapper.Children.Add(head);
         wrapper.Children.Add(s.Body);
         wrapper.Children.Add(more);
         s.Wrapper = wrapper;
         more.Click += (_, _) => ShowMore(s, more);
     }
 
-    // The secondary rows move into a flyout while it is open, and back when it closes.
+    // The title text of a section's head (a plain title, or the first text in a custom row).
+    private static TextBlock? FirstText(Control c) => c switch
+    {
+        TextBlock t => t,
+        Panel p => p.Children.Select(FirstText).FirstOrDefault(t => t is not null),
+        Decorator d when d.Child is not null => FirstText(d.Child),
+        ContentControl { Content: Control inner } => FirstText(inner),
+        _ => null,
+    };
+
+    // The rows behind More… move into a flyout while it is open, and back when it closes.
     private static void ShowMore(ClipPanelSection s, Control anchor)
     {
         var list = new StackPanel { Spacing = 8, Width = ContentW - 28 };
-        var homes = new List<(Panel Parent, int Index, Control Row)>();
-        foreach (var row in s.Secondary)
-            if (row.Parent is Panel p) homes.Add((p, p.Children.IndexOf(row), row));
-        foreach (var (parent, _, row) in homes) { parent.Children.Remove(row); row.IsVisible = true; list.Children.Add(row); }
+        var homes = new List<(Panel Parent, int Index, int K, Control Row)>();
+        for (int k = 0; k < s.Secondary.Length; k++)
+            if (!s.RowShown(k) && s.Secondary[k].Parent is Panel p) homes.Add((p, p.Children.IndexOf(s.Secondary[k]), k, s.Secondary[k]));
+        foreach (var (parent, _, _, row) in homes) { parent.Children.Remove(row); row.IsVisible = true; list.Children.Add(row); }
+        s.InFlyout = true;
         var flyout = new Flyout { Content = new Border { Padding = new Thickness(12), Child = list }, Placement = PlacementMode.BottomEdgeAlignedLeft };
         flyout.Closed += (_, _) =>
         {
             list.Children.Clear();
-            foreach (var (parent, index, row) in homes.OrderBy(h => h.Index))
+            foreach (var (parent, index, k, row) in homes.OrderBy(h => h.Index))
             {
-                row.IsVisible = !s.SecondaryHidden;
+                row.IsVisible = s.RowShown(k);
                 parent.Children.Insert(Math.Min(index, parent.Children.Count), row);
             }
+            s.InFlyout = false;
         };
         flyout.ShowAt(anchor);
     }
@@ -247,35 +270,36 @@ internal sealed class ClipSidePanel : Border
             var list = _o._sections;
             int n = list.Count;
             // Heights at full size: a visible section is measured now, a hidden one keeps the last
-            // height it showed; rows sent to More count back in.
+            // height it showed; rows sent to More count back in at their last shown height.
             foreach (var s in list)
             {
                 if (!s.Wrapper.IsVisible) continue;
+                if (s.RowH.Length != s.Secondary.Length) s.RowH = new double[s.Secondary.Length];
                 s.Wrapper.Measure(new Size(w, double.PositiveInfinity));
                 double h = s.Wrapper.DesiredSize.Height;
-                if (!s.SecondaryHidden)
+                double away = 0;
+                for (int k = 0; k < s.Secondary.Length; k++)
                 {
-                    s.SecondaryH = 0;
-                    foreach (var row in s.Secondary)
-                        if (row.IsVisible && row.Parent is Panel p)
-                            s.SecondaryH += row.DesiredSize.Height + (p is StackPanel sp ? sp.Spacing : 0);
-                    s.FullH = h;
+                    var row = s.Secondary[k];
+                    if (s.RowShown(k))
+                        s.RowH[k] = row.IsVisible && row.Parent is Panel p ? row.DesiredSize.Height + (p is StackPanel sp ? sp.Spacing : 0) : 0;
+                    else away += s.RowH[k];
                 }
-                else s.FullH = h - (s.More.DesiredSize.Height + s.Wrapper.Spacing) + s.SecondaryH;
+                s.FullH = s.HiddenCount > 0 ? h - (s.More.DesiredSize.Height + s.Wrapper.Spacing) + away : h;
             }
 
             var heights = new double[n];
-            var secondary = new double[n];
+            var rows = new double[]?[n];
             int solo = -1;
             for (int i = 0; i < n; i++)
             {
                 bool available = list[i].Available?.Invoke() != false;
                 heights[i] = available ? list[i].FullH : 0;
-                secondary[i] = list[i].Secondary.Length > 0 ? Math.Max(0, list[i].SecondaryH - MoreRowH) : 0;
+                rows[i] = list[i].Secondary.Length > 0 ? list[i].RowH : null;
                 if (list[i].Solo) solo = i;
             }
             double room = double.IsInfinity(availableSize.Height) ? double.PositiveInfinity : availableSize.Height - PadTop - PadBottom;
-            var plan = PanelSections.Choose(heights, _o._picked, solo, room, Gap, secondary);
+            var plan = PanelSections.Choose(heights, _o._picked, solo, room, Gap, rows, MoreRowH);
 
             var key = new System.Text.StringBuilder();
             for (int i = 0; i < n; i++)
@@ -283,13 +307,14 @@ internal sealed class ClipSidePanel : Border
                 var s = list[i];
                 bool available = s.Available?.Invoke() != false;
                 bool show = available && plan.Shows(i, solo);
-                bool overflow = show && plan.Mode == PanelSections.Mode.SingleWithOverflow && i == plan.Picked && s.Secondary.Length > 0;
+                int hidden = show && plan.Mode == PanelSections.Mode.SingleWithOverflow && i == plan.Picked ? plan.Hidden : 0;
                 if (s.Wrapper.IsVisible != show) s.Wrapper.IsVisible = show;
-                if (s.SecondaryHidden != overflow)
+                if (s.HiddenCount != hidden && !s.InFlyout)
                 {
-                    s.SecondaryHidden = overflow;
-                    foreach (var row in s.Secondary) if (row.Parent is not null) row.IsVisible = !overflow;
-                    s.More.IsVisible = overflow;
+                    s.HiddenCount = hidden;
+                    for (int k = 0; k < s.Secondary.Length; k++)
+                        if (s.Secondary[k].Parent is not null) s.Secondary[k].IsVisible = s.RowShown(k);
+                    s.More.IsVisible = hidden > 0;
                 }
                 key.Append(show ? '1' : '0');
             }
@@ -313,12 +338,21 @@ internal sealed class ClipSidePanel : Border
             return new Size(w + 2 * PadX, double.IsInfinity(availableSize.Height) ? height : Math.Min(height, availableSize.Height));
         }
 
+        // In a stack the picked section comes first and its title takes the picked colour; the
+        // others follow in rail order.
         protected override Size ArrangeOverride(Size finalSize)
         {
             _rules.Clear();
             double y = PadTop, w = Math.Max(0, finalSize.Width - 2 * PadX);
-            int shown = 0;
+            var picked = _o._sections[_o._picked];
+            bool stacked = Sections.Count(s => s.Wrapper.IsVisible) > 1;
+            var order = stacked && picked.Wrapper.IsVisible
+                ? Sections.Where(s => s == picked).Concat(Sections.Where(s => s != picked))
+                : Sections;
             foreach (var s in Sections)
+                if (s.TitleBlock is { } t) t.Foreground = stacked && s == picked ? NotaPalette.AccentBright : s.TitleRest;
+            int shown = 0;
+            foreach (var s in order)
             {
                 if (!s.Wrapper.IsVisible) { s.Wrapper.Arrange(default); continue; }
                 if (shown > 0)

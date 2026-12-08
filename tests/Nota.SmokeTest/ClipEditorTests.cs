@@ -105,44 +105,49 @@ internal static class ClipEditorTests
         // ---- PanelSections (specs/125) ----------------------------------------------
         // The MIDI side panel: Clip, Notes, Scale, Display, Generate (index 4), 29px apart.
         double[] sec = { 120, 150, 110, 40, 330 };
-        double[] more = { 26, 40, 0, 0, 60 };
+        double[]?[] more = { new double[] { 26 }, new double[] { 40 }, null, null, new double[] { 60, 40, 30 } };
+        const double moreRow = 24;
         const double gap = 29;
         double stacked = PanelSections.Stacked(sec, 4, gap);
         yield return (Near(stacked, 420 + 3 * gap), "sections: a stack holds every section but Generate, with the gaps between");
-        var tallPanel = PanelSections.Choose(sec, 1, 4, 600, gap, more);
+        var tallPanel = PanelSections.Choose(sec, 1, 4, 600, gap, more, moreRow);
         yield return (tallPanel.Mode == PanelSections.Mode.Stack && tallPanel.Picked == 1 && Near(tallPanel.Height, stacked),
             "sections: a tall panel stacks them and keeps the pick as the focused one");
-        var middle = PanelSections.Choose(sec, 1, 4, 300, gap, more);
+        var middle = PanelSections.Choose(sec, 1, 4, 300, gap, more, moreRow);
         yield return (middle.Mode == PanelSections.Mode.Stack && middle.First == 1 && middle.Last == 2 && Near(middle.Height, 150 + gap + 110),
             "sections: a medium panel stacks the pick with the sections after it that fit");
-        var lastPick = PanelSections.Choose(sec, 3, 4, 200, gap, more);
+        var lastPick = PanelSections.Choose(sec, 3, 4, 200, gap, more, moreRow);
         yield return (lastPick.Mode == PanelSections.Mode.Stack && lastPick.First == 2 && lastPick.Last == 3 && lastPick.Shows(2, 4) && !lastPick.Shows(1, 4),
             "sections: with nothing after the pick, the stack grows upward");
-        var shortPanel = PanelSections.Choose(sec, 1, 4, 200, gap, more);
+        var shortPanel = PanelSections.Choose(sec, 1, 4, 200, gap, more, moreRow);
         yield return (shortPanel.Mode == PanelSections.Mode.Single && Near(shortPanel.Height, 150) && shortPanel.Shows(1, 4) && !shortPanel.Shows(0, 4),
             "sections: a short panel shows only the picked section");
         double[] gapless = { 120, 0, 110, 40, 330 };   // Notes not available here
-        var skip = PanelSections.Choose(gapless, 0, 4, 120 + gap + 110 + 1, gap, more);
+        var skip = PanelSections.Choose(gapless, 0, 4, 120 + gap + 110 + 1, gap, more, moreRow);
         yield return (skip.Mode == PanelSections.Mode.Stack && skip.Last >= 2 && Near(skip.Height, 120 + gap + 110),
             "sections: a section that is not available costs no room in the stack");
-        var tiny = PanelSections.Choose(sec, 1, 4, 120, gap, more);
-        yield return (tiny.Mode == PanelSections.Mode.SingleWithOverflow && Near(tiny.Height, 110),
+        var tiny = PanelSections.Choose(sec, 1, 4, 120, gap, more, moreRow);
+        yield return (tiny.Mode == PanelSections.Mode.SingleWithOverflow && tiny.Hidden == 1 && Near(tiny.Height, 150 + moreRow - 40),
             "sections: a section taller than the panel moves its secondary rows to More");
-        var generate = PanelSections.Choose(sec, 4, 4, 2000, gap, more);
+        var oneRow = PanelSections.Choose(sec, 4, 4, 325, gap, more, moreRow);
+        var twoRows = PanelSections.Choose(sec, 4, 4, 300, gap, more, moreRow);
+        yield return (oneRow.Hidden == 1 && Near(oneRow.Height, 330 + moreRow - 30) && twoRows.Hidden == 2 && Near(twoRows.Height, 330 + moreRow - 70),
+            "sections: rows go to More one at a time, the least important first, only as many as the height needs");
+        var generate = PanelSections.Choose(sec, 4, 4, 2000, gap, more, moreRow);
         yield return (generate.Mode == PanelSections.Mode.Single && generate.Picked == 4 && !generate.Shows(3, 4),
             "sections: Generate always shows on its own, however tall the panel");
         yield return (!tallPanel.Shows(4, 4), "sections: a stack never takes in Generate");
         // Text size +2 pt grows every section about 18 %: the same panel height stacks fewer.
         double[] big = Array.ConvertAll(sec, h => h * 1.18);
-        var normal = PanelSections.Choose(sec, 0, 4, 520, gap, more);
-        var larger = PanelSections.Choose(big, 0, 4, 520, gap, more);
+        var normal = PanelSections.Choose(sec, 0, 4, 520, gap, more, moreRow);
+        var larger = PanelSections.Choose(big, 0, 4, 520, gap, more, moreRow);
         yield return (normal.Last - normal.First == 3 && larger.Last - larger.First < 3,
             "sections: the threshold follows the measured heights, not a fixed number");
         // At 240 px of content every audio section (no Generate) fits alone or with More.
         double[] audio = { 110, 150, 190, 40 };
-        double[] audioMore = { 0, 0, 30, 0 };
+        double[]?[] audioMore = { null, null, new double[] { 30 }, null };
         bool fitsAll = true;
-        for (int i = 0; i < audio.Length; i++) fitsAll &= PanelSections.Choose(audio, i, -1, 240, gap, audioMore).Height <= 240;
+        for (int i = 0; i < audio.Length; i++) fitsAll &= PanelSections.Choose(audio, i, -1, 240, gap, audioMore, moreRow).Height <= 240;
         yield return (fitsAll, "sections: at 240 px no audio section needs a scroll bar");
         yield return (PanelSections.IndexOf(new[] { "Clip", "Notes" }, "Notes", 0) == 1 && PanelSections.IndexOf(new[] { "Clip", "Notes" }, "Old", 0) == 0,
             "sections: an unknown remembered section falls back to the default");
