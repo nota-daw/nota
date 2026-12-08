@@ -41,6 +41,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Draw's **Chord** option places a triad or seventh chord with one click, and **Keep drawn
   notes in the scale** in the Scale section puts drawn, painted and lined notes on the
   clip's scale.
+- **Settings → Editing → Add a note with**: the Select tool adds a note on empty piano-roll
+  grid with a double-click by default, so a click that clears the selection adds nothing;
+  choose **Single click** for the old way. The Draw tool still adds with one click.
 - Drag a curve segment in a Piano Roll controller lane to bend it, as in the clip and
   audio envelopes and automation; double-click it to straighten it.
 

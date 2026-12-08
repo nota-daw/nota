@@ -485,7 +485,8 @@ own window — see
     point under the pointer. Options are remembered; each stroke is one undo step.
   - **Keep drawn notes in the scale** (Scale section): with the scale on, notes that Draw,
     Paint and Line place land on the nearest scale note.
-  - Click empty space to draw a note, drag empty space to select notes, or double-click an existing note to delete it.
+  - Double-click empty space to draw a note (Settings → Editing → **Add a note with** can make it
+    a single click), drag empty space to select notes, or double-click an existing note to delete it.
   - A note drawn takes the length and velocity of the note last touched (clicked, moved,
     resized or velocity-changed); before any note is touched, one grid step at velocity 0.8.
   - **Shape a note as you place it** (#45): keep the button down after the double-click and
@@ -1972,7 +1973,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   the card. Starting with `--safe-graphics` (or `NOTA_SAFE_GRAPHICS=1`) draws with the CPU
   whatever is saved; a start with custom graphics settings that never shows its window makes
   the next start go back to Automatic and say so. Also **Settings: Graphics** in the palette.
-- **Editing**: **Label every note in the piano roll** — the keys column names every note
+- **Editing**: **Add a note with** — Double click (default) or Single click on empty piano-roll
+  grid with the Select tool. **Label every note in the piano roll** — the keys column names every note
   instead of only C (off by default; very short rows keep C only). **Side panel** — Left
   (default) or Right for the clip editors' side panel. **Fade audio clips when
   splitting** — on by default; a split then writes a 4 ms fade at the cut, which the corner

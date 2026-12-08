@@ -372,6 +372,11 @@ public sealed class Settings
     /// shows all note names (C, C#, D …) instead of only C. Off by default; a beginner aid
     /// set from Settings → Appearance.</summary>
     public bool PianoRollLabelAllNotes { get; set; } = false;
+
+    /// <summary>A single click on empty piano-roll grid adds a note with the Select tool. Off by
+    /// default: it takes a double-click, so a click that only clears the selection adds nothing.
+    /// The Draw tool always adds with one click. Settings → Editing.</summary>
+    public bool PianoRollSingleClickAddsNote { get; set; }
 }
 
 /// <summary>One sample folder in <see cref="Settings.SampleFolders"/>. <see cref="Path"/> is

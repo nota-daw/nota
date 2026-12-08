@@ -1675,6 +1675,9 @@ public sealed partial class PianoRollView : UserControl
     /// <summary>The wheel's direction and steps-per-notch multiplier (0–2, 0 = off). App-wide,
     /// seeded from and saved to Settings by the host, like <see cref="AuditionEnabled"/>.</summary>
     public static bool VelocityWheelReversed { get; set; }
+    /// <summary>Settings → Editing: a single click on empty grid adds a note (Select tool); off,
+    /// it takes a double-click.</summary>
+    public static bool SingleClickAddsNote { get; set; }
     public static double VelocityWheelMultiplier { get; set; } = 1.0;
 
     // Wheel moves closer together than this are one edit, one undo step.
@@ -2944,6 +2947,11 @@ public sealed partial class PianoRollView : UserControl
             if (tool == EditTool.Mute) { BeginMute(e, p); return; }
             if (tool == EditTool.Draw && hit < 0 && !(_o.OnPlayheadLine(p.X, PlayheadGrabPx) && !shift)) { BeginDraw(e, p); return; }
 
+            // A double-click on empty grid adds the note when a single click doesn't (Settings →
+            // Editing); then it takes the same hold-and-drag placement as a note the first click drew.
+            if (!SingleClickAddsNote && clicks == 2 && hit < 0 && !shift && !_createdOnFirstClick)
+                DrawNote(p, _free, e.Pointer.Type);
+
             if (clicks >= 2)
             {
                 // The first click may have drawn the note now under the cursor.
@@ -3563,7 +3571,7 @@ public sealed partial class PianoRollView : UserControl
             if (_drag == Mode.Erase) { EndErase(commit: true); e.Pointer.Capture(null); return; }
             if (_drag == Mode.Stroke) { EndStroke(commit: true); e.Pointer.Capture(null); return; }
             if (_drag == Mode.MuteSweep) { EndMute(commit: true); e.Pointer.Capture(null); return; }
-            bool canDraw = (_drag == Mode.Marquee && !_marqueeAdd || _drag == Mode.PlayheadPending)
+            bool canDraw = SingleClickAddsNote && (_drag == Mode.Marquee && !_marqueeAdd || _drag == Mode.PlayheadPending)
                 && !_emptyClickMoved && !BeyondClickSlop(e.GetPosition(this));
             bool offGrid = (e.KeyModifiers & KeyModifiers.Alt) != 0;
             EndDrag();

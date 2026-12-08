@@ -305,7 +305,7 @@ public sealed partial class ClipEditorView : UserControl
             EditTool.Line => lanes ? Loc.T("clip_tools.line_lane_hint") : Loc.T("clip_tools.line_hint"),
             EditTool.Split => Loc.T("clip_tools.split_hint"),
             EditTool.Mute => Loc.T("clip_tools.mute_hint"),
-            _ => Loc.T("clip_props.note_grid_edit_hint"),
+            _ => PianoRollView.SingleClickAddsNote ? Loc.T("clip_props.note_grid_edit_hint") : Loc.T("clip_props.note_grid_edit_hint_double"),
         };
     }
 

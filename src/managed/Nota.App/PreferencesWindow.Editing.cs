@@ -64,7 +64,9 @@ public sealed partial class PreferencesWindow
 
         return Sections(
             Section(Loc.T("common.piano_roll"), 10, labelAll,
-                Caption(Loc.T("preferences.shows_every_note_name_c")), detachedDevices),
+                Caption(Loc.T("preferences.shows_every_note_name_c")),
+                Row(Loc.T("preferences.add_note_with"), AddNoteChoice(settings)),
+                Caption(Loc.T("preferences.add_note_with_hint")), detachedDevices),
             Section(Loc.T("preferences.clip_editor"), 10,
                 Row(Loc.T("preferences.clip_panel"), ClipPanelChoice()),
                 Caption(Loc.T("preferences.clip_panel_hint"))),
@@ -75,6 +77,30 @@ public sealed partial class PreferencesWindow
                 Caption(Loc.T("preferences.session_grid_hint"))),
             Section(Loc.T("preferences.detail_panel"), 10, openOnSelect,
                 Caption(Loc.T("preferences.off_a_click_only_selects"))));
+    }
+
+    // Single click / Double click (#1224): how the Select tool adds a note on empty grid.
+    private static Control AddNoteChoice(ISettingsService? settings)
+    {
+        string[] labels = { Loc.T("preferences.single_click"), Loc.T("preferences.double_click") };
+        int cur = settings?.Current.PianoRollSingleClickAddsNote == true ? 0 : 1;
+        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var segs = new ToggleButton[labels.Length];
+        for (int i = 0; i < labels.Length; i++)
+        {
+            int idx = i;
+            segs[i] = new ToggleButton { Classes = { "seg" }, FontSize = 11, IsChecked = i == cur, Content = labels[i] };
+            segs[i].Click += (_, _) =>
+            {
+                cur = idx;
+                for (int k = 0; k < segs.Length; k++) segs[k].IsChecked = k == cur;   // a toggle never clears itself
+                if (settings is null || settings.Current.PianoRollSingleClickAddsNote == (idx == 0)) return;
+                settings.Current.PianoRollSingleClickAddsNote = idx == 0;
+                settings.Save();
+            };
+            strip.Children.Add(segs[i]);
+        }
+        return new Border { Classes = { "segmented" }, Child = strip, HorizontalAlignment = HorizontalAlignment.Left };
     }
 
     // Left / Right (specs/125, FR-007): open clip editors move their panel at once; the main
