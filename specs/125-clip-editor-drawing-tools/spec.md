@@ -22,6 +22,14 @@ Approved issue [#1224](https://github.com/nota-daw/nota/issues/1224). Related: [
 - Q: Can the curve between two points be bent (community request)? → A: Yes (User Story 9): drag a segment to bend it, in every lane that stores curves; MPE expression stores straight segments, so there the Line tool's Curve shape draws the bend as points.
 - Q: Can a second tool be one key away (community request: Select primary, Draw secondary, or the reverse)? → A: Yes — a primary and a secondary tool; holding Tab gives the secondary. A tap of Tab still cycles the detail tabs. Ctrl/⌘ and Alt keep today's meaning, so the earlier "hold Alt for Select" is dropped (Alt already turns snapping off).
 
+### Implementation notes (PR 2)
+
+- Right-click (FR-014): in **Select** a right-click keeps the menus it opens today — the articulation menu on a note (spec 085), Clear in the controller and expression lanes, reset in the velocity lane. In every other tool it deletes the note, point or warp marker under the pointer. The expression lanes keep right-click Clear in every tool (FR-028a).
+- Undo names (FR-026): Nota's undo has no step names anywhere, so a gesture is one unnamed undo step; naming steps is left to a change of the undo system.
+- Audio fades (PR 3): the engine has no clip fade, so Line from a clip edge writes the fade into the clip's volume envelope (a ramp from silence at the edge). A clip fade of its own would be an engine change outside #1224.
+- Split and Mute in the lanes do nothing (they act on notes); in the velocity lane Paint sets each stem like Draw, and Line ramps the stems between the press and the pointer.
+- Drag on a curve segment bends it in Select and Draw (FR-028b); Draw elsewhere on the lane still draws. The bend shows a vertical-resize cursor in the controller lanes.
+
 ## Nota Context *(fill in — drives plan and tasks)*
 
 **Feature area** *(pick the main one)*:
@@ -127,7 +135,7 @@ Erase, delete four of them in one drag; undo restores them in one step.
 1. **Given** Draw is picked, **When** the user clicks an empty grid cell, **Then** one note appears at the snapped position with the tool's length and velocity, and the instrument plays it if Hear is on.
 2. **Given** Draw is picked, **When** the user presses and drags right, **Then** the new note's end follows the pointer on the snap grid.
 3. **Given** Draw is picked, **When** the user presses on an existing note and drags, **Then** the note moves instead of a new one being drawn.
-4. **Given** any tool is picked, **When** the user right-clicks a note or point, **Then** it is deleted.
+4. **Given** any tool but Select is picked, **When** the user right-clicks a note or point, **Then** it is deleted (Select keeps its menus, see Implementation notes).
 5. **Given** Erase is picked, **When** the user drags across several notes, **Then** every note the pointer touched is deleted, and one undo restores them all.
 6. **Given** Draw is picked in the velocity lane, **When** the user drags across several notes' bars, **Then** each bar takes the value under the pointer.
 7. **Given** Select is the primary tool and Draw the secondary, **When** the user holds Tab and clicks the grid, **Then** a note is drawn, and releasing Tab returns to Select; **When** they press Esc, **Then** the primary tool is picked again.
@@ -359,7 +367,7 @@ is four bars long and plays its first bar four times. Undo takes back each chang
 - **FR-023**: Mute MUST toggle the mute state of every note touched in one gesture (all to muted if any was unmuted, otherwise all to unmuted). Muted notes MUST not play and MUST look muted.
 - **FR-024**: Drawing tools MUST follow the snap grid (and its off state) and today's replace-on-land rule when a placed note covers notes of the same pitch.
 - **FR-025**: With the scale on and **Keep drawn notes in the scale** on, notes placed by Draw, Paint and Line MUST land on the nearest scale note; moving and resizing existing notes MUST NOT be constrained.
-- **FR-026**: Every gesture MUST be one undo step, named after the tool (for example "Paint notes").
+- **FR-026**: Every gesture MUST be one undo step (named after the tool where the undo system names steps; it does not today — see Implementation notes).
 - **FR-027**: With Hear on, Draw and Paint MUST audition each placed note, as placing does today.
 - **FR-028**: Editing commands the app already offers to remote control and the Assistant MUST keep working unchanged; this feature adds no new external command.
 - **FR-028a**: In the MPE expression lanes (Bend, Pressure, Slide) the palette MUST work on the note under the pointer: Select (move and box-select points), Draw (freehand), Line (Line / Curve / Steps, written as points), Paint (one value per Step) and Erase (points). Split and Mute act on notes and are not offered there. Every gesture MUST stay inside the note's span and the lane's range, and today's gestures (⌥-drag straight line, double-click add/delete, right-click Clear) MUST keep working.

@@ -28,6 +28,26 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - In **Act** mode the Assistant changes the project through Nota's own tools — adds and renames tracks, sets tempo, mixes, adds devices and more. Each tool call shows as a step you can expand; deleting anything waits for **Allow**, **Allow for this request** or **Deny**; one **Undo** takes a whole request back, and Undo during a request stops it. **Ask** mode only reads the project and explains how to do things; the chat stays in Ask while recording. You can use the keyboard to pick a model in Settings or switch between Ask and Act while the Assistant is idle.
 - Alt/Option-drag either edge of an independent, non-looped Arrangement MIDI clip
   to stretch or compress its notes, controllers, envelopes, and per-note expression (#1199).
+- **Edit tools in the clip editors** (#1224, #554). A tool palette in the editor's header
+  picks **Select**, **Draw** or **Erase** (keys `1`, `2`, `5`). Draw places a note with
+  one click — at the length and velocity its options set — and drags out its length; it
+  draws in the velocity, controller and expression lanes and adds warp markers in the audio
+  editor. Erase deletes every note, point or warp marker its drag crosses, in one undo
+  step. Select can draw a lasso instead of a box. Right-click a palette tool (or ⇧ + its
+  key) to make it the secondary tool, and hold Tab to use it; a tap of Tab still cycles the
+  detail tabs. Outside Select a right-click deletes what is under the pointer.
+- **Paint, Line, Split and Mute** join the clip editor's tools (keys `3`, `4`, `6`, `7`).
+  Paint lays a note per grid step along the drag — Repeat, Up, Down or Random through the
+  scale — and one value per step in the lanes; Line lays notes along a line, or a Line,
+  Curve or Steps ramp in the velocity, controller and expression lanes and the audio
+  envelope (from a clip edge it draws a fade on the volume envelope); Split cuts the note
+  under the pointer (⇧: every note under the cut) or the audio clip; Mute mutes the notes
+  it touches, or unmutes them.
+- Draw's **Chord** option places a triad or seventh chord with one click, and **Keep drawn
+  notes in the scale** in the Scale section puts drawn, painted and lined notes on the
+  clip's scale.
+- Drag a curve segment in a Piano Roll controller lane to bend it, as in the clip and
+  audio envelopes and automation; double-click it to straighten it.
 - Both docked and detached Piano Rolls show read-only ghost notes from selected Arrangement MIDI clips (#1192).
 - An eye in the Piano Roll clip strip shows or hides each track's ghost notes and velocity markers.
 

@@ -57,6 +57,12 @@ internal enum GlyphKind
     SectionGenerate,               // clip side panel › Generate: a four-point spark
     SectionPlayback,               // clip side panel › Playback: play in a ring
     SectionWarp,                   // clip side panel › Warp: a wave between two markers
+    Pointer,                       // clip editor palette › Select: the arrow pointer (specs/125)
+    Pencil,                        // clip editor palette › Draw: a pencil
+    Eraser,                        // clip editor palette › Erase: an eraser over its line
+    Brush,                         // clip editor palette › Paint: a brush laying a row of dabs
+    LineTool,                      // clip editor palette › Line: a line between two end points
+    MuteNote,                      // clip editor palette › Mute: a note bar struck through
 }
 
 internal sealed class Glyph : Control
@@ -502,6 +508,18 @@ internal sealed class Glyph : Control
         [GlyphKind.SectionPlayback] = ("M12 3.5 A8.5 8.5 0 1 0 12 20.5 A8.5 8.5 0 1 0 12 3.5 Z", "M10 8.5 L15.5 12 L10 15.5 Z"),
         // A wave held between two warp markers.
         [GlyphKind.SectionWarp] = ("M3 12 C5 7 7 17 9.5 12 S14 7 16 12 S19 17 21 12 M7 4 V20 M17 4 V20", null),
+        // The arrow pointer (the Select tool).
+        [GlyphKind.Pointer] = ("M6.5 3.5 V18 L10.2 14.6 L12.8 20.3 L15.2 19.2 L12.7 13.6 H17.8 Z", null),
+        // A pencil, point down-left, with the line of its ferrule (the Draw tool).
+        [GlyphKind.Pencil] = ("M15.5 4.5 L19.5 8.5 L8.5 19.5 L4 20 L4.5 15.5 Z M13 7 L17 11", null),
+        // An eraser on its stroke (the Erase tool).
+        [GlyphKind.Eraser] = ("M14 4.5 L20 10.5 L11 19.5 H7.5 L3.5 15.5 Z M8.5 9.5 L14.5 15.5 M11 19.5 H20.5", null),
+        // A brush, bristles down-left, over a row of three dabs (the Paint tool).
+        [GlyphKind.Brush] = ("M20 4 L12.5 11.5 M12.5 11.5 L10 9 L7 12 L9.5 14.5 Z M3.5 20 H6 M9 20 H11.5 M14.5 20 H17", null),
+        // A rising line between two end points (the Line tool).
+        [GlyphKind.LineTool] = ("M6.5 17.5 L17.5 6.5 M4 17.5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M15 6.5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0", null),
+        // A note bar struck through (the Mute tool).
+        [GlyphKind.MuteNote] = ("M3.5 9.5 H20.5 V14.5 H3.5 Z M5 19.5 L19 4.5", null),
         // A window with its left sidebar ruled off.
         [GlyphKind.Sidebar] = ("M3.5 5.5 h17 v13 h-17 zM9.5 5.5 v13", null),
         // Three centred rules, shortening downward (view options).
