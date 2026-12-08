@@ -1009,12 +1009,19 @@ audio effects after it keep running and keep their settings; saved with the proj
   Osc · Env · Filter tabs with draggable envelope and filter graphs. Two sizes (L 700 /
   S 260, S by default): S is the draggable filter curve over Cutoff · Reso · Attack ·
   Release; the size is saved with the project. 25 factory presets.
-- **Nota Sampler** — sampler (one-shot and loop: Off / Fwd / Ping / Rev), voice modes
-  Poly 16 / Mono / Choke, Glide (legato in Mono), loop crossfade, sample Gain, pitch
-  Keytrack, filter key-tracking and Env → Cutoff, Vel→Vol, Output; Sample · Pitch · Env ·
-  Filter tabs over an editable waveform, a clickable keyboard for the root, a draggable
-  envelope and a draggable filter response, with Snap to zero, Trim silence and Detect
-  from file name; 30 factory presets; MCP `read_sampler` / `set_sampler`.
+- **Nota Sampler** — sampler (one-shot and loop: Off / Fwd / Ping / Rev), configurable
+  polyphonic voice limit (Poly 1–16 / Mono / Choke), Glide (legato in Mono), loop crossfade,
+  sample Gain, **Vel → Start**, **Random Start**, pitch Keytrack, **Pitch Bend** (0–24 st) and **Mod Wheel** (`Whl → LFO`, `Whl → Cut`), **Sustain pedal (CC64)**, **Aftertouch & MPE** (per-note Bend, Pressure → Cutoff/Level, Slide → Cutoff), **12 / 24 dB/oct** filter (**LP / HP / BP / Notch**) with **Drive**, Keytrack, **Vel → Cutoff**, and dedicated **Filter ADSR**, **LFO** (Sine / Tri / Saw / Sqr / S&H, free Hz or tempo-synced divisions, Retrig → Pitch, Cutoff, Volume, Pan), **Pitch env** (Attack, Decay, ±48 st Amount), **Spread**, **Pan rnd**, Vel→Vol, Output; Sample · Pitch · Env · Filter · Mod tabs + **Wheels** strip over a zoomable waveform, a
+  clickable keyboard for the root, a draggable envelope and a draggable filter response, with
+  Snap to zero, Trim silence and Detect from file name; 30 factory presets; MCP
+  `read_sampler` / `set_sampler`. **Slice** marks up to 64 stereo regions by transients,
+  beats, equal regions or manual cuts with **Fade in** / **Fade out** envelopes, **Trigger** /
+  **Gate** / **Thru** playback policies, per-slice **Off** / **Fwd** / **Ping** loops, MIDI
+  clip export and **Drum Rack** pad conversion. **Stretch** decouples pitch from duration and
+  **Sync** follows the tempo map across five warp algorithms (**Complex**, **Complex Pro**
+  with **Formant** shift, **Beats**, **Tones**, **Texture**) and editable **Warp markers**
+  (imported when dropping warped Arrangement clips), up to four simultaneous voices. User
+  presets and projects save the source, warp map and slice map.
 - **Nota Grain** — granular sampler: a read Position that Scans through the file, Freezes
   or follows the keyboard, grains of a chosen size, density and window shape (Hann /
   Gauss / Tukey / Tri) sprayed around it, coarse/fine pitch, per-grain position, pitch and

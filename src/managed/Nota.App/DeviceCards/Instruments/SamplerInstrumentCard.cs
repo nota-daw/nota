@@ -41,19 +41,19 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
 {
     public bool BodyOnly => true;
     public string Subtitle => "Built-in";
-    public double CardWidth => 700;
+    public double CardWidth => 760;
+    public string? VoiceLabel(IAudioEngine engine, int trackId, int voices) => NotaNum.Str(Math.Max(0, voices), "0");
 
-    private const double RailW = 186, TabH = 20, RowH = 66, StatusH = 18;
-    private static readonly string[] TabNames = { "Sample", "Pitch", "Env", "Filter" };
-    private static readonly string[] TabHints = { "start · end · loop · crossfade", "root · transpose · detune · keytrack", "a · d · s · r · vel", "type · cutoff · reso · keytrack" };
+    private const double WheelsW = 52, RailW = 186, TabH = 20, RowH = 66, StatusH = 18;
+    private static readonly string[] TabNames = { "Sample", "Pitch", "Env", "Filter", Loc.T("device.sampler.tab_mod") };
 
     public Control Build(DeviceCardContext ctx)
-        => BuildEditor(ctx.Engine, new TrackSamplerAccess(ctx.Engine, ctx.TrackId), ctx.AddDeviceRefresher, ctx.SetInstLiveViz);
+        => BuildEditor(ctx.Engine, new TrackSamplerAccess(ctx.Engine, ctx.TrackId), ctx.AddDeviceRefresher, ctx.SetInstLiveViz, () => ctx.EditBeat, ctx.NotifyChanged);
 
     // The whole editor, for the track Sampler (TrackSamplerAccess) and a rack chain's
     // Sampler (ChainSamplerAccess). `registerTick` runs at 60 Hz; `setLiveViz` (track
     // only) hands the card's refresh to the automation live-follow.
-    internal static Control BuildEditor(IAudioEngine engine, ISamplerAccess acc, Action<Action> registerTick, Action<Action?>? setLiveViz = null)
+    internal static Control BuildEditor(IAudioEngine engine, ISamplerAccess acc, Action<Action> registerTick, Action<Action?>? setLiveViz = null, Func<double>? editBeat = null, Action? changed = null)
     {
         int pc = acc.ParamCount();
         var idx = new Dictionary<string, int>();
@@ -221,7 +221,11 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         // ================= Sample tab =================
         var wave = new SamplerWaveView();
         wave.SetEmpty(Loc.T("device.sampler.drop_a_sample_here"));
-        if (hasSample) wave.SetPeaks(SamplerModel.Peaks(raw, ch, 1200), durSec);
+        if (hasSample)
+        {
+            wave.SetPeaks(SamplerModel.Peaks(raw, ch, (int)Math.Min(frames, 8192)), durSec);
+            wave.FocusRange(G("start"), G("end"));
+        }
         ToolTip.SetTip(wave, hasSample ? MenuKit.Keys(Loc.T("device.sampler.drag_start_end_and_the")) : Loc.T("device.sampler.drag_a_sample_from_the"));
         wave.DragBegin += hnd => Begin(SamplerWaveView.HandleId(hnd));
         wave.DragEnd += hnd => End(SamplerWaveView.HandleId(hnd));
@@ -243,10 +247,6 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
                 with { Set = v => SetP(id, Limit(Math.Clamp(v, 0, 1))) };
         }
         ValueEntry.AttachHandles(wave, [WF(0)], [WF(1)], [WF(2)], [WF(3)]);
-        readouts.Add(() => wave.Set(G("start"), G("end"), G("loopstart"), G("loopend"), LoopSel(), SamplerModel.CrossfadeSec(G("loopxfade")),
-            hasSample ? $"{NotaNum.Str(sr / 1000, "0.#")} k · {NotaNum.Unit(durSec, "0.00", "s")} · root {SamplerModel.NoteName(rootv)}" : "",
-            hasSample ? LoopWord() : ""));
-
         var loopSeg = Chips(SamplerModel.LoopNames, LoopSel, iv =>
         {
             var (lm, rev) = SamplerModel.LoopValues(iv);
@@ -254,8 +254,8 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         }, padX: 7, learnId: "loopmode");
         ToolTip.SetTip(loopSeg, Loc.T("device.sampler.off_plays_once_fwd_loops"));
         var xfadeKnob = PKnob("loopxfade", "CROSSFADE", v => NotaNum.Time(SamplerModel.CrossfadeSec(v)), tip: Loc.T("device.sampler.blends_the_loops_end_into"));
-        DimWhen(xfadeKnob, () => LoopSel() != 1);
         var gainKnob = PKnob("gain", "GAIN", v => NotaNum.Db(SamplerModel.GainDb(v), signed: true), tip: Loc.T("device.sampler.the_samples_level_before_the"));
+        var sliceGainKnob = PKnob("gain", "GAIN", v => NotaNum.Db(SamplerModel.GainDb(v), signed: true), NotaSize.KnobInline, 38, tip: Loc.T("device.sampler.the_samples_level_before_the"));
         void SnapAll()
         {
             foreach (var id in new[] { "start", "end", "loopstart", "loopend" }) Write(id, SamplerModel.SnapZero(raw, ch, frames, G(id)));
@@ -271,7 +271,34 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         var trimBtn = Button(Loc.T("device.sampler.trim_silence"), Trim, Loc.T("device.sampler.move_start_and_end_to"), enabled: () => hasSample);
         snapBtn.HorizontalAlignment = HorizontalAlignment.Stretch; trimBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
         var sampleBtns = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { snapBtn, trimBtn } };
-        var sampleRow = Row(14, (Labeled("LOOP", loopSeg), "Auto"), (xfadeKnob, "Auto"), (gainKnob, "Auto"), (new Panel(), "*"), (sampleBtns, "Auto"));
+        var velStartKnob = PKnob("velstart", Loc.T("device.sampler.vel_start"), v => NotaNum.Pct((v - 0.5) * 2.0), NotaSize.KnobInline, 46, arc: Teal, tip: Loc.T("device.sampler.vel_start_tip"));
+        var randStartKnob = PKnob("randstart", Loc.T("device.sampler.rand_start"), v => NotaNum.Pct(v), NotaSize.KnobInline, 46, arc: Teal, tip: Loc.T("device.sampler.rand_start_tip"));
+        var sampleRow = Row(10, (Labeled("LOOP", loopSeg), "Auto"), (xfadeKnob, "Auto"), (gainKnob, "Auto"), (velStartKnob, "Auto"), (randStartKnob, "Auto"), (new Panel(), "*"), (sampleBtns, "Auto"));
+
+        var sliceEditor = new SamplerSlicePanel(acc, wave, sampleRow, sliceGainKnob, raw, ch, frames, sr, sampleId, sampleName,
+            () => SamplerSliceProgram.Window(frames, G("start"), G("end")),
+            h => Begin(h == 0 ? "start" : "end"),
+            (h, v) => { SetP(h == 0 ? "start" : "end", v); Refresh(); },
+            h => End(h == 0 ? "start" : "end"),
+            h => { string id = h == 0 ? "start" : "end"; Write(id, Def(id)); Refresh(); },
+            () => G("reverse") >= 0.5f, value => Write("reverse", value ? 1 : 0),
+            editBeat ?? (() => engine.PositionBeats), changed ?? (() => { }), canLoop =>
+            {
+                loopSeg.IsEnabled = canLoop;
+                xfadeKnob.IsEnabled = canLoop;
+            }, Refresh);
+        DimWhen(loopSeg, () => !sliceEditor.CanLoop);
+        DimWhen(xfadeKnob, () => LoopSel() != 1 || !sliceEditor.CanLoop);
+
+        wave.WarpMarkersChanged += markers => { sliceEditor.SetWarpMarkers(markers); Refresh(); };
+        readouts.Add(() =>
+        {
+            wave.Set(G("start"), G("end"), G("loopstart"), G("loopend"), sliceEditor.CanLoop ? LoopSel() : 0, SamplerModel.CrossfadeSec(G("loopxfade")),
+                hasSample ? $"{NotaNum.Str(sr / 1000, "0.#")} k · {NotaNum.Unit(durSec, "0.00", "s")} · root {SamplerModel.NoteName(rootv)}" : "",
+                hasSample && sliceEditor.CanLoop ? LoopWord() : "");
+            wave.SetWarp(hasSample && !sliceEditor.IsSliced && sliceEditor.Playback != SamplerPlayback.Repitch,
+                frames, sr, sliceEditor.Bpm, sliceEditor.WarpMarkers);
+        });
 
         // ================= Pitch tab =================
         var keys = new SamplerKeysView();
@@ -312,7 +339,7 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         };
         rootBox.PointerWheelChanged += (wt, e) =>
         {
-            if (WheelInput.Step(e, wt) is not { } s) return;
+            if (wt is null || WheelInput.Step(e, wt) is not { } s) return;
             e.Handled = true; if (s == 0) return;
             rootv = Math.Clamp(rootv + s, 0, 127); acc.SetRoot(rootv); Refresh();
         };
@@ -323,10 +350,11 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
             detected >= 0 ? Loc.F("device.sampler.names_make_it_the_root", sampleName, SamplerModel.NoteName(detected))
                 : sampleName.Length > 0 ? $"\"{sampleName}\" names no note (e.g. C4, F#3, Eb2)" : Loc.T("device.sampler.the_samples_file_name_isnt"),
             on: () => detected >= 0 && detected == rootv, enabled: () => detected >= 0);
-        var pitchRow = Row(16,
+        var pitchRow = Row(12,
             (PKnob("transpose", "TRANSPOSE", St, tip: Loc.T("device.sampler.shift_every_note_24_semitones")), "Auto"),
             (PKnob("detune", "DETUNE", Cents, arc: Teal, tip: Loc.T("device.sampler.fine_tune_50_cents")), "Auto"),
             (PKnob("pitchtrack", "KEYTRACK", v => NotaNum.Pct(v), tip: Loc.T("device.sampler.how_far_the_key_moves")), "Auto"),
+            (PKnob("bendrange", Loc.T("device.sampler.bend_range"), v => NotaNum.Unit(SamplerModel.BendSemis(v), "0", "st"), NotaSize.KnobSecondary, 46, arc: Teal, tip: Loc.T("device.sampler.bend_range_tip")), "Auto"),
             (Labeled("ROOT", rootStepper), "Auto"),
             (new Panel(), "*"),
             (detectBtn, "Auto"));
@@ -360,11 +388,12 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         var velBlock = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Cap("VEL → VOL"), velSwitch, velWord } };
         ToolTip.SetTip(velBlock, Loc.T("device.sampler.velocity_sets_the_level_the"));
         var curveSeg = ParamChips("envexp", new[] { Loc.T("device.env.lin"), Loc.T("device.env.exp") });
-        var envRow = Row(16,
+        var envRow = Row(8,
             (PKnob("attack", "ATTACK", v => NotaNum.Time(SamplerModel.AttackSec(v))), "Auto"),
             (PKnob("decay", "DECAY", v => NotaNum.Time(SamplerModel.DecaySec(v))), "Auto"),
             (PKnob("sustain", "SUSTAIN", DbLin, NotaSize.KnobMain, 58), "Auto"),
             (PKnob("release", "RELEASE", v => NotaNum.Time(SamplerModel.ReleaseSec(v))), "Auto"),
+            (PKnob("pressurelevel", Loc.T("device.sampler.press_level"), v => NotaNum.Pct(v), NotaSize.KnobInline, 46, arc: Teal, tip: Loc.T("device.sampler.press_level_tip")), "Auto"),
             (new Panel(), "*"),
             (Labeled("CURVE", curveSeg), "Auto"),
             (velBlock, "Auto"));
@@ -380,42 +409,73 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         ValueField PF(string id, string name, Func<float, string> fmt) => new(name, () => G(id), v => fmt((float)v), v => SetP(id, v),
             () => Begin(id), () => End(id), I(id) >= 0 ? Def(id) : null) { After = Refresh };
         ValueEntry.AttachAll(filt, PF("cutoff", "Cutoff", v => NotaNum.Hz(SamplerModel.CutoffHz(v))), PF("resonance", "Resonance", v => NotaNum.Pct(v)));
+        string[] filtTypeNames = [.. SamplerModel.FilterNames, Loc.T("device.sampler.filter_notch")];
+        int FiltTypeSel() => G("filternotch") >= 0.5f ? 4 : Sel("filtertype", 4);
         string FiltTl()
         {
-            int t = Sel("filtertype", 4);
+            int t = FiltTypeSel();
             if (t == 0) return Loc.T("device.sampler.off_the_sample_passes_untouched");
-            return $"{SamplerModel.FilterNames[t]} 12\u2009dB/oct · {NotaNum.Hz(SamplerModel.CutoffHz(G("cutoff")))} · reso {NotaNum.Pct(G("resonance"))}";
+            string slope = G("filterslope") >= 0.5f ? "24" : "12";
+            return Loc.F("device.sampler.filter_readout", filtTypeNames[t], slope, NotaNum.Hz(SamplerModel.CutoffHz(G("cutoff"))), NotaNum.Pct(G("resonance")));
         }
-        readouts.Add(() => filt.Set(Sel("filtertype", 4), G("cutoff"), G("resonance"), snap.Live ? snap.CutoffHz : -1, FiltTl()));
-        var typeSeg = ParamChips("filtertype", SamplerModel.FilterNames, padX: 7);
+        readouts.Add(() => filt.Set(FiltTypeSel(), G("cutoff"), G("resonance"), snap.Live ? snap.CutoffHz : -1, FiltTl(), G("filterslope") >= 0.5f));
+        var typeSeg = Chips(filtTypeNames, FiltTypeSel, iv =>
+        {
+            if (iv == 4) Write("filternotch", 1);
+            else { Write("filternotch", 0); Write("filtertype", iv / 3.0); }
+        }, padX: 4, fontSize: 7, learnId: "filtertype");
         ToolTip.SetTip(typeSeg, Loc.T("device.sampler.off_low_pass_high_pass"));
-        var cutKnob = PKnob("cutoff", "CUTOFF", v => NotaNum.Hz(SamplerModel.CutoffHz(v)), NotaSize.KnobSecondary, 54, emphasised: true);
-        var resoKnob = PKnob("resonance", "RESO", v => NotaNum.Pct(v));
-        var ktKnob = PKnob("keytrack", "KEYTRACK", v => NotaNum.Pct(v), arc: Teal, tip: Loc.T("device.sampler.the_cutoff_follows_the_key"));
-        var envBtn = Button("Env → Cutoff", () => Write("envcutoff", G("envcutoff") >= 0.5f ? 0 : 1),
+        var slopeSeg = Chips([Loc.T("device.sampler.filter_slope_12"), Loc.T("device.sampler.filter_slope_24")],
+            () => G("filterslope") >= 0.5f ? 1 : 0, iv => Write("filterslope", iv), padX: 5, fontSize: 7, learnId: "filterslope");
+        var cutKnob = PKnob("cutoff", "CUTOFF", v => NotaNum.Hz(SamplerModel.CutoffHz(v)), NotaSize.KnobInline, 48, emphasised: true);
+        var resoKnob = PKnob("resonance", "RESO", v => NotaNum.Pct(v), NotaSize.KnobInline, 48);
+        var driveKnob = PKnob("filterdrive", Loc.T("device.sampler.filter_drive"), v => NotaNum.Unit(SamplerModel.FilterDriveDb(v), "0.0", "dB"), NotaSize.KnobInline, 48, tip: Loc.T("device.sampler.filter_drive_tip"));
+        var ktKnob = PKnob("keytrack", "KEYTRACK", v => NotaNum.Pct(v), NotaSize.KnobInline, 48, arc: Teal, tip: Loc.T("device.sampler.the_cutoff_follows_the_key"));
+        var envBtn = Button(Loc.T("device.sampler.filter_env_btn"), () => Write("envcutoff", G("envcutoff") >= 0.5f ? 0 : 1),
             Loc.T("device.sampler.let_the_amp_envelope_open"), on: () => G("envcutoff") >= 0.5f, learnId: "envcutoff");
-        var envAmt = PKnob("envamount", "ENV", Oct, arc: Teal, tip: Loc.T("device.sampler.how_far_the_envelope_moves"));
-        var filterBody = new[] { cutKnob, resoKnob, ktKnob };
-        foreach (var c in filterBody) DimWhen(c, () => Sel("filtertype", 4) == 0);
-        DimWhen(envAmt, () => Sel("filtertype", 4) == 0 || G("envcutoff") < 0.5f);
-        // The filter's controls in a column at the graph's right (#531), as on Nota Volt: the type
-        // over a grid of knobs, the envelope switch under them.
+        var envAmt = PKnob("envamount", "ENV", Oct, NotaSize.KnobInline, 48, arc: Teal, tip: Loc.T("device.sampler.how_far_the_envelope_moves"));
+        var wheelCutKnob = PKnob("wheelcutoff", Loc.T("device.sampler.wheel_cutoff"), Oct, NotaSize.KnobInline, 48, arc: Teal, tip: Loc.T("device.sampler.wheel_cutoff_tip"));
+        string Oct4(float v) => NotaNum.Unit((v - 0.5) * 8.0, "+0.0;−0.0;0.0", "oct");
+        var fAtkKnob = PKnob("fattack", Loc.T("device.sampler.filter_env_att"), v => NotaNum.Time(SamplerModel.AttackSec(v)), NotaSize.KnobInline, 41);
+        var fDecKnob = PKnob("fdecay", Loc.T("device.sampler.filter_env_dec"), v => NotaNum.Time(SamplerModel.DecaySec(v)), NotaSize.KnobInline, 41);
+        var fSusKnob = PKnob("fsustain", Loc.T("device.sampler.filter_env_sus"), DbLin, NotaSize.KnobInline, 41);
+        var fRelKnob = PKnob("frelease", Loc.T("device.sampler.filter_env_rel"), v => NotaNum.Time(SamplerModel.ReleaseSec(v)), NotaSize.KnobInline, 41);
+        var velCutKnob = PKnob("velfilter", Loc.T("device.sampler.vel_cutoff"), Oct, NotaSize.KnobInline, 42, arc: Teal, tip: Loc.T("device.sampler.vel_cutoff_tip"));
+        var pressCutKnob = PKnob("mpepressure", Loc.T("device.sampler.press_cutoff"), Oct4, NotaSize.KnobInline, 42, arc: Teal, tip: Loc.T("device.sampler.press_cutoff_tip"));
+        var slideCutKnob = PKnob("mpeslide", Loc.T("device.sampler.slide_cutoff"), Oct4, NotaSize.KnobInline, 42, arc: Teal, tip: Loc.T("device.sampler.slide_cutoff_tip"));
+        foreach (var c in new[] { cutKnob, resoKnob, driveKnob, ktKnob, wheelCutKnob, velCutKnob, pressCutKnob, slideCutKnob })
+            DimWhen(c, () => FiltTypeSel() == 0);
+        foreach (var c in new[] { envAmt, fAtkKnob, fDecKnob, fSusKnob, fRelKnob })
+            DimWhen(c, () => FiltTypeSel() == 0 || G("envcutoff") < 0.5f);
         static Control SideGrid(params Control[] cells)
         {
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowSpacing = 4 };
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), RowSpacing = 4, ColumnSpacing = 2 };
             for (int k = 0; k < cells.Length; k++)
             {
-                if (k % 2 == 0) g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                if (k % 3 == 0) g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
                 cells[k].HorizontalAlignment = HorizontalAlignment.Center;
-                Grid.SetColumn(cells[k], k % 2); Grid.SetRow(cells[k], k / 2); g.Children.Add(cells[k]);
+                Grid.SetColumn(cells[k], k % 3); Grid.SetRow(cells[k], k / 3); g.Children.Add(cells[k]);
             }
             return g;
         }
+        var filterExprRow = new Border
+        {
+            Height = RowH, BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(0, 3, 0, 0),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { fAtkKnob, fDecKnob, fSusKnob, fRelKnob, velCutKnob, pressCutKnob, slideCutKnob },
+            },
+        };
+        var filterLeft = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 5 };
+        filterLeft.Children.Add(filt);
+        Grid.SetRow(filterExprRow, 1); filterLeft.Children.Add(filterExprRow);
         static Control SidePage(Control view, Control side)
         {
             var host = new Border
             {
-                Width = 150, BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(1, 0, 0, 0),
+                Width = 172, BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(1, 0, 0, 0),
                 Padding = new Thickness(8, 0, 0, 0), Child = side,
             };
             var page = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(7, 5, 7, 5) };
@@ -423,19 +483,92 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
             Grid.SetColumn(host, 1); page.Children.Add(host);
             return page;
         }
-        envBtn.HorizontalAlignment = HorizontalAlignment.Center;
+        var filtActionRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center,
+            Children = { envBtn, slopeSeg },
+        };
         var filterSide = new StackPanel
         {
             Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
-            Children = { Labeled("TYPE", typeSeg), SideGrid(cutKnob, resoKnob, ktKnob, envAmt), envBtn },
+            Children = { Labeled("TYPE", typeSeg), SideGrid(cutKnob, resoKnob, driveKnob, ktKnob, envAmt, wheelCutKnob), filtActionRow },
         };
 
+        // ================= Mod tab =================
+        var modView = new SamplerModView();
+        var lfoShapeSeg = ParamChips("lfoshape",
+        [
+            Loc.T("device.sampler.lfo_sine"), Loc.T("device.sampler.lfo_tri"),
+            Loc.T("device.sampler.lfo_saw"), Loc.T("device.sampler.lfo_sqr"), Loc.T("device.sampler.lfo_sh"),
+        ], padX: 6);
+        var lfoSyncBtn = Button(Loc.T("device.sampler.lfo_sync"), () => Write("lfosync", G("lfosync") >= 0.5f ? 0 : 1),
+            Loc.T("device.sampler.lfo_sync_tip"), on: () => G("lfosync") >= 0.5f, learnId: "lfosync");
+        var lfoRetrigBtn = Button(Loc.T("device.sampler.lfo_retrig"), () => Write("lforetrig", G("lforetrig") >= 0.5f ? 0 : 1),
+            Loc.T("device.sampler.lfo_retrig_tip"), on: () => G("lforetrig") >= 0.5f, learnId: "lforetrig");
+        var modTopBar = new Grid
+        {
+            Height = 20, ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto"), ColumnSpacing = 6,
+            Children = { Cap(Loc.T("device.sampler.lfo_section")), lfoShapeSeg, lfoSyncBtn, lfoRetrigBtn },
+        };
+        Grid.SetColumn(lfoShapeSeg, 1);
+        Grid.SetColumn(lfoSyncBtn, 3);
+        Grid.SetColumn(lfoRetrigBtn, 4);
+
+        var lfoRateKnob = PKnob("lforate", Loc.T("device.sampler.lfo_rate"), v => NotaNum.Hz(SamplerModel.LfoRateHz(v)), NotaSize.KnobInline, 41, arc: Teal);
+        var lfoDivKnob = PKnob("lforate", Loc.T("device.sampler.lfo_div"), v => SamplerModel.LfoDivNames[SamplerModel.Index(v, SamplerModel.LfoDivNames.Length)], NotaSize.KnobInline, 41, arc: Teal);
+        var rateOrDivHost = new Panel { Width = 41, Children = { lfoRateKnob, lfoDivKnob } };
+        readouts.Add(() =>
+        {
+            bool sy = G("lfosync") >= 0.5f;
+            lfoRateKnob.IsVisible = !sy;
+            lfoDivKnob.IsVisible = sy;
+            double pAtt = SamplerModel.PitchEnvAttackSec(G("penvatt"));
+            double pDec = SamplerModel.PitchEnvDecaySec(G("penvdec"));
+            double pAmt = SamplerModel.PitchEnvSt(G("penvamt"));
+            modView.Set(Sel("lfoshape", 5), SamplerModel.LfoRateHz(G("lforate")), sy, Sel("lforate", 8), G("lforetrig") >= 0.5f,
+                SamplerModel.LfoPitchSt(G("lfopitch")), SamplerModel.LfoOctaves(G("lfocutoff")), G("lfovol"), G("lfopan"),
+                pAtt, pDec, pAmt, G("spread"), G("panrandom"), sliceEditor.Bpm);
+        });
+
+        Control ModSep() => new Border { Width = 1, Margin = new Thickness(2, 6), Background = NotaPalette.GraphBorder };
+        var modBottom = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            Children =
+            {
+                rateOrDivHost,
+                PKnob("lfopitch", Loc.T("device.sampler.lfo_pitch"), v => NotaNum.Unit(SamplerModel.LfoPitchSt(v), "+0.0;−0.0;0", "st"), NotaSize.KnobInline, 38, arc: Teal),
+                PKnob("lfocutoff", Loc.T("device.sampler.lfo_cutoff"), v => NotaNum.Unit(SamplerModel.LfoOctaves(v), "+0.0;−0.0;0", "oct"), NotaSize.KnobInline, 38, arc: Teal),
+                PKnob("lfovol", Loc.T("device.sampler.lfo_vol"), v => NotaNum.Pct(v), NotaSize.KnobInline, 37, arc: Teal),
+                PKnob("lfopan", Loc.T("device.sampler.lfo_pan"), v => NotaNum.Pct(v), NotaSize.KnobInline, 37, arc: Teal),
+                PKnob("wheellfo", Loc.T("device.sampler.wheel_lfo"), v => NotaNum.Pct(v), NotaSize.KnobInline, 46, arc: Teal, tip: Loc.T("device.sampler.wheel_lfo_tip")),
+                ModSep(),
+                PKnob("penvatt", Loc.T("device.sampler.pitch_env_attack"), v => NotaNum.Time(SamplerModel.PitchEnvAttackSec(v)), NotaSize.KnobInline, 38),
+                PKnob("penvdec", Loc.T("device.sampler.pitch_env_decay"), v => NotaNum.Time(SamplerModel.PitchEnvDecaySec(v)), NotaSize.KnobInline, 38),
+                PKnob("penvamt", Loc.T("device.sampler.pitch_env_amount"), v => NotaNum.Unit(SamplerModel.PitchEnvSt(v), "+0.0;−0.0;0", "st"), NotaSize.KnobInline, 39),
+                ModSep(),
+                PKnob("spread", Loc.T("device.sampler.spread"), v => NotaNum.Pct(v), NotaSize.KnobInline, 37, tip: Loc.T("device.sampler.spread_tip")),
+                PKnob("panrandom", Loc.T("device.sampler.pan_random"), v => NotaNum.Pct(v), NotaSize.KnobInline, 37, tip: Loc.T("device.sampler.pan_random_tip")),
+            },
+        };
+        var modRowHost = new Border
+        {
+            Height = RowH, BorderBrush = NotaPalette.GraphBorder, BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(0, 3, 0, 0), Child = modBottom,
+        };
+        var modPage = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 4, Margin = new Thickness(7, 5, 7, 0) };
+        modPage.Children.Add(modTopBar);
+        Grid.SetRow(modView, 1); modPage.Children.Add(modView);
+        Grid.SetRow(modRowHost, 2); modPage.Children.Add(modRowHost);
+
         // ---- the tab panel ------------------------------------------------------------
-        var views = new Control[] { wave, keys, env, filt };
-        var rows = new Control?[] { sampleRow, pitchRow, envRow, null };
+        var views = new Control[] { wave, keys, env, filterLeft, modView };
+        var rows = new Control?[] { sampleRow, pitchRow, envRow, null, modBottom };
         var pages = new Control[views.Length];
         for (int i = 0; i < views.Length; i++)
         {
+            if (i == 0) { pages[i] = sliceEditor; continue; }
+            if (i == 4) { pages[i] = modPage; continue; }
             if (rows[i] is null) { pages[i] = SidePage(views[i], filterSide); continue; }
             var rowHost = new Border
             {
@@ -455,7 +588,7 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         {
             int iv = i;
             var tb = new TextBlock { Text = TabNames[i], FontSize = NotaType.DeviceSection, VerticalAlignment = VerticalAlignment.Center };
-            var cell = new Border { Padding = new Thickness(7, 0), BorderThickness = new Thickness(0, 0, 0, 2), Cursor = new Cursor(StandardCursorType.Hand), Child = tb };
+            var cell = new Border { Padding = new Thickness(6, 0), BorderThickness = new Thickness(0, 0, 0, 2), Cursor = new Cursor(StandardCursorType.Hand), Child = tb };
             cell.PointerPressed += (_, e) =>
             {
                 if (!e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed) return;
@@ -476,22 +609,68 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         var tabPanel = SectionBox(tabGrid);
 
         // ---- the rail · voices and output -----------------------------------------------
-        var voiceSeg = ParamChips("voicemode", SamplerModel.VoiceNames, padX: 5);
+        var voiceSeg = ParamChips("voicemode",
+            [Loc.T("device.sampler.poly"), SamplerModel.VoiceNames[1], SamplerModel.VoiceNames[2]], padX: 4);
         ToolTip.SetTip(voiceSeg, Loc.T("device.sampler.poly_16_voices_mono_one"));
-        var railHead = new Grid { Height = TabH, ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(8, 0) };
+        bool voiceNumDragging = false;
+        var voiceNum = new DragNumber(16, 1, 16, 1, "0", fontSize: NotaType.KnobValue)
+        {
+            Width = 20, VerticalAlignment = VerticalAlignment.Center,
+        };
+        voiceNum.GestureBegin += () => voiceNumDragging = true;
+        voiceNum.GestureEnd += () =>
+        {
+            voiceNumDragging = false;
+            sliceEditor.SetVoiceLimit((int)Math.Round(voiceNum.Value));
+        };
+        var voiceBox = new Border
+        {
+            Height = 16, CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
+            BorderBrush = BorderDef, Background = NotaPalette.BgSunken, Padding = new Thickness(2, 0),
+            VerticalAlignment = VerticalAlignment.Center, Child = voiceNum,
+        };
+        ToolTip.SetTip(voiceBox, Loc.T("device.sampler.voice_limit_tip"));
+        readouts.Add(() =>
+        {
+            bool poly = Sel("voicemode", 3) == 0;
+            voiceBox.IsVisible = poly;
+            if (poly && !voiceNumDragging)
+            {
+                int shown = sliceEditor.CanLoop ? sliceEditor.VoiceLimit : Math.Min(sliceEditor.VoiceLimit, 4);
+                if (Math.Abs(voiceNum.Value - shown) > 0.5) voiceNum.Value = shown;
+            }
+        });
+        var voiceControls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 3, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            Children = { voiceSeg, voiceBox },
+        };
+        var railHead = new Grid { Height = TabH, ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(6, 0) };
         var railCap = Cap("VOICES");
         railHead.Children.Add(railCap);
-        voiceSeg.HorizontalAlignment = HorizontalAlignment.Right; voiceSeg.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(voiceSeg, 1); railHead.Children.Add(voiceSeg);
+        Grid.SetColumn(voiceControls, 1); railHead.Children.Add(voiceControls);
 
+        var glide = Slider("GLIDE", "glide", () => GlideText(G("glide")), tip: Loc.T("device.sampler.slide_from_the_last_note"));
+        DimWhen(glide, () => !sliceEditor.CanLoop || sliceEditor.IsSliced);
+        var pedalSwitch = Switch("", () => G("pedal") >= 0.5f, () => { Write("pedal", G("pedal") >= 0.5f ? 0 : 1); Refresh(); }, out var pedalSync);
+        readouts.Add(pedalSync);
+        if (I("pedal") is var pdi and >= 0) acc.Learn(pedalSwitch, pdi);
+        var pedalState = Mono("", TextSecondary, 8);
+        readouts.Add(() => pedalState.Text = G("pedal") >= 0.5f ? Loc.T("device.sampler.pedal_on") : Loc.T("device.sampler.pedal_off"));
+        var pedalRow = Row(6,
+            (Cap(Loc.T("device.sampler.pedal")), "42"),
+            (pedalSwitch, "*"),
+            (pedalState, "36"));
+        ToolTip.SetTip(pedalRow, Loc.T("device.sampler.pedal_tip"));
         var sliders = new StackPanel
         {
-            Spacing = 6,
+            Spacing = 4,
             Children =
             {
                 Slider("LEVEL", "volume", () => DbLin(G("volume")), tip: Loc.T("device.sampler.the_voices_level")),
                 Slider("PAN", "pan", () => PanText(G("pan")), bipolar: true),
-                Slider("GLIDE", "glide", () => GlideText(G("glide")), tip: Loc.T("device.sampler.slide_from_the_last_note")),
+                glide,
+                pedalRow,
             },
         };
         // Volume · Vel → Vol centred — the track meter already shows the level.
@@ -513,10 +692,53 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         var rail = SectionBox(railGrid);
         rail.Width = RailW;
 
+        // ---- the wheels rail ----------------------------------------------------------
+        Control Wheel(string id, double def, bool spring)
+        {
+            var w = new PerformWheel { Default = def, Spring = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id), HorizontalAlignment = HorizontalAlignment.Center };
+            w.ValueChanged += v => { SetP(id, v); Refresh(); };
+            w.GestureBegin += () => Begin(id);
+            w.GestureEnd += () => End(id);
+            if (I(id) is var pi and >= 0) acc.Learn(w, pi);
+            readouts.Add(() => { if (!w.Dragging) w.Norm = G(id); });
+            if (!spring) ValueEntry.Attach(w, w.EntryField(Loc.T("device.sampler.mod_wheel_entry"), NotaNum.Pct));
+            return w;
+        }
+        var bendWheel = Wheel("bend", 0.5, true);
+        var modWheel = Wheel("modwheel", 0, false);
+        var bendVal = Mono("", TextSecondary, NotaType.KnobValue);
+        var modVal = Mono("", TextSecondary, NotaType.KnobValue);
+        bendVal.HorizontalAlignment = modVal.HorizontalAlignment = HorizontalAlignment.Center;
+        readouts.Add(() =>
+        {
+            int range = SamplerModel.BendSemis(G("bendrange"));
+            double semis = (G("bend") - 0.5) * 2 * range;
+            bool centred = Math.Abs(semis) < 0.05;
+            bendVal.Text = centred ? $"±{range}\u2009st" : NotaNum.Unit(semis, "+0.0;−0.0;0", "st");
+            bendVal.Foreground = centred ? TextSecondary : TextPrimary;
+            modVal.Text = NotaNum.Pct(G("modwheel"));
+            modVal.Foreground = G("modwheel") > 1e-3f ? TextPrimary : TextSecondary;
+        });
+        static Grid WheelPair(Control a, Control b)
+        {
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
+            g.Children.Add(a); Grid.SetColumn(b, 1); g.Children.Add(b);
+            return g;
+        }
+        var pitchCap = Cap(Loc.T("device.sampler.pitch_wheel")); pitchCap.HorizontalAlignment = HorizontalAlignment.Center;
+        var modCap = Cap(Loc.T("device.sampler.mod_wheel")); modCap.HorizontalAlignment = HorizontalAlignment.Center;
+        var wheelsCap = Cap(Loc.T("device.sampler.wheels")); wheelsCap.HorizontalAlignment = HorizontalAlignment.Center;
+        var wheelsGrid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 4, Margin = new Thickness(4, 5) };
+        var wheelRows = new Control[] { wheelsCap, WheelPair(bendWheel, modWheel), WheelPair(pitchCap, modCap), WheelPair(bendVal, modVal) };
+        for (int i = 0; i < wheelRows.Length; i++) { Grid.SetRow(wheelRows[i], i); wheelsGrid.Children.Add(wheelRows[i]); }
+        var wheelsPanel = SectionBox(wheelsGrid);
+        wheelsPanel.Width = WheelsW;
+
         // ---- assembly -----------------------------------------------------------------
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = NotaSpace.DeviceGap, Margin = new Thickness(NotaSpace.DeviceGap) };
-        body.Children.Add(tabPanel);
-        Grid.SetColumn(rail, 1); body.Children.Add(rail);
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = NotaSpace.DeviceGap, Margin = new Thickness(NotaSpace.DeviceGap) };
+        body.Children.Add(wheelsPanel);
+        Grid.SetColumn(tabPanel, 1); body.Children.Add(tabPanel);
+        Grid.SetColumn(rail, 2); body.Children.Add(rail);
         var root = new Border { Background = NotaPalette.SurfaceCard, Child = body };
 
         showTab = () =>
@@ -530,19 +752,22 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
                 tabTexts[i].FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
                 pages[i].IsVisible = on;
             }
-            hint.Text = TabHints[tab];
+            hint.Text = tab == 0 ? sliceEditor.StatusText : "";
             Refresh();
         };
         refresh = () =>
         {
             foreach (var r in readouts) r();
+            hint.Text = tab == 0 ? sliceEditor.StatusText : "";
         };
         void Live()
         {
             int n = acc.Scope(scope);
             SamplerModel.Parse(scope.AsSpan(0, Math.Max(0, n)), snap);
             if (acc.Info(out long sid, out int r) && sid == sampleId) rootv = r;   // the root may move from MCP / undo
-            wave.SetPlayhead(snap.Live ? snap.PlayPos : acc.PlayPosition());
+            double position = snap.Live ? snap.PlayPos : acc.PlayPosition();
+            wave.SetPlayhead(position);
+            sliceEditor.UpdateFromEngine(G("reverse") >= 0.5f, position);
             Refresh();
         }
         registerTick(Live);

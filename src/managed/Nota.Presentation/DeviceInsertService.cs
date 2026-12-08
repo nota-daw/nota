@@ -380,8 +380,11 @@ public sealed class DeviceInsertService
                 return _engine.RackAddSamplerChain(t, item.Path, 60, false) < 0
                     ? InsertResult.Fail(Loc.F("common.couldnt_load", item.Name)) : Done(t, Loc.F("device_insert.added_chain", item.Name));
             case BrowserItemKind.Sample when kind == 1:                 // sample → load into the Sampler
-                return !_engine.SetTrackSamplerSample(t, item.Path, 60)
-                    ? InsertResult.Fail(Loc.F("common.couldnt_load", item.Name)) : Done(t, Loc.F("device_insert.loaded", item.Name)) with { ShowDevices = true };
+                if (!_engine.SetTrackSamplerSample(t, item.Path, 60))
+                    return InsertResult.Fail(Loc.F("common.couldnt_load", item.Name));
+                if (item.ClipProgram is { } clipProg)
+                    _engine.SetInstrumentStateUndoable(t, clipProg.Encode());
+                return Done(t, Loc.F("device_insert.loaded", item.Name)) with { ShowDevices = true };
             case BrowserItemKind.Sample when kind == 10:                // sample → load into Nota Grain
             {
                 // The root from a note in the file name ("Pad_F#3.wav"), else C4.

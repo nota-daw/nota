@@ -110,6 +110,7 @@ public static partial class DeviceDisplays
         {
             Page("Main", FilterAndEnv("Filter Cutoff", "Filter Resonance", "Filter Type", "Env Attack", "Env Decay", "Env Sustain", "Env Release"), HzOf("Filter Cutoff")),
             Page("Sample", SampleRegion("Sample Start", "Sample End", "Loop Start", "Loop End")),
+            Page("Mod", KnobBars),
         };
 
         d["builtin:inst:mosaic"] = new[]
