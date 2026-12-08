@@ -242,12 +242,18 @@ internal sealed class ClipSidePanel : Border
         flyout.Closed += (_, _) =>
         {
             list.Children.Clear();
+            // A row the flyout changed away (Defaults rebuilt Generate's parameters) has been
+            // replaced in its list already: it does not go back, or it would show twice.
+            var current = s.Secondary;
+            bool same = ReferenceEquals(current, s.LastRows);
             foreach (var (parent, index, k, row) in homes.OrderBy(h => h.Index))
             {
-                row.IsVisible = s.RowShown(k);
+                if (Array.IndexOf(current, row) < 0) continue;
+                row.IsVisible = !same || s.RowShown(k);
                 parent.Children.Insert(Math.Min(index, parent.Children.Count), row);
             }
             s.InFlyout = false;
+            s.Wrapper.InvalidateMeasure();
         };
         flyout.ShowAt(anchor);
     }
