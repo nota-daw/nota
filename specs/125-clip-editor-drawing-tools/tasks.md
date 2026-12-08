@@ -85,7 +85,7 @@ FR-030 is reachable in its new home; hint and selection summary are in the statu
 - [X] T016 [US1] Rebuild the audio editor frame in `src/managed/Nota.App/AudioClipEditorView.cs`: one-row header (Sample | Envelope | ADSR, snap chip, a Warp chip with switch and tempo, Fit, panel toggle), `ClipSidePanel` with Clip, Playback, Warp and Display sections from today's inspector, `ClipStatusLine` with the file details and "Snap needs Warp"; Start and Length on separate rows
 - [X] T017 [US1] Delete `src/managed/Nota.App/ClipPanelColumns.cs` and `src/managed/Nota.App/ClipEditor/PanelColumns.cs`, remove their smoke-test cases from `tests/Nota.SmokeTest/ClipEditorTests.cs`, and fix every remaining reference (`git grep -n "ColumnFlow\|SectionColumns\|PanelColumns"` must be empty)
 - [ ] T018 [US1] Check the editor in the detached detail window (`src/managed/Nota.App/DetailWindow.cs`), on a Session slot and in multi-clip editing: header, panel and status line follow the active clip as the old header did (`OnActiveClipChanged`)
-- [ ] T019 [US1] Walk the FR-030 table in `specs/125-clip-editor-drawing-tools/spec.md` control by control in the running app and tick each off in the PR description; any control without a home blocks the PR
+- [x] T019 [US1] Walk the FR-030 table in `specs/125-clip-editor-drawing-tools/spec.md` control by control in the running app and tick each off in the PR description; any control without a home blocks the PR
 
 **Checkpoint**: both editors have one header row; nothing is lost; panel stacks (no rail
 switching needed yet at full height).
@@ -250,8 +250,8 @@ Keep on, a Paint Up run stays in C minor; moving an out-of-scale note is not con
 **Purpose**: docs, design guide, verification — run the PR 1 items before PR 1, the PR 2
 items before PR 2, and so on.
 
-- [ ] T062 (PR 1) Rewrite DESIGN.md § Editor settings strip and § Audio editor for the one-row header, status line and side panel with rail; add the #1224 control move to § Accepted exceptions; run `python3 scripts/design-html.py`
-- [ ] T063 (PR 1) Rewrite the file header comments of `src/managed/Nota.App/ClipEditorView.cs`, `AudioClipEditorView.cs`, `ClipPropsView.cs`, `MidiToolsView.cs` and `ClipEditorKit.cs`, which describe the old 38 px header, settings strip and two-column panels
+- [x] T062 (PR 1) Rewrite DESIGN.md § Editor settings strip and § Audio editor for the one-row header, status line and side panel with rail; add the #1224 control move to § Accepted exceptions; run `python3 scripts/design-html.py`
+- [x] T063 (PR 1) Rewrite the file header comments of `src/managed/Nota.App/ClipEditorView.cs`, `AudioClipEditorView.cs`, `ClipPropsView.cs`, `MidiToolsView.cs` and `ClipEditorKit.cs`, which describe the old 38 px header, settings strip and two-column panels
 - [X] T064 [P] CHANGELOG.md `[Unreleased]` entry per PR (Changed: the layout; Added: the tools; Added: chords and keep in scale)
 - [ ] T065 [P] Run the nota-features skill for FEATURES.md per PR
 - [ ] T066 [P] Run the nota-docs skill per PR (clip editor and piano roll pages, EN + RU, new screenshots)
