@@ -44,7 +44,7 @@ void Sampler::render(float* out, int32_t frames) {
     editorAuditionStarted = queued > 0;
     if (editorAuditionStarted) startVoice(queued - 1, 1.0f, true);
 
-    const bool pedal = pn_[Pedal].load(std::memory_order_relaxed) >= 0.5f && cc64_;
+    const bool pedal = isPedalDown();
     if (pedalDown_ && !pedal) {
         for (auto& v : voices_)
             if (v.active && v.sustained) {
@@ -151,7 +151,8 @@ void Sampler::render(float* out, int32_t frames) {
     const float spread = pn_[Spread].load(std::memory_order_relaxed);
     const double panRandAmt = pn_[PanRandom].load(std::memory_order_relaxed);
 
-    const bool legacyOneShot = loopMode == 0 && voiceModeOf() != 1;
+    const bool gated = program && program->policy == SamplerSlicePolicy::Gate;
+    const bool canOneShot = !gated && loopMode == 0 && voiceModeOf() != 1;
     int nActive = 0;
     float peak = 0.0f, ownPeak = 0.0f;
     for (auto& v : voices_) {
@@ -162,7 +163,7 @@ void Sampler::render(float* out, int32_t frames) {
         double tempoRatio = v.playback == SamplerPlayback::Sync && v.sourceBpm > 0.0 && samplesPerBeat_ > 0.0
                                 ? 60.0 * sampleRate_ / (samplesPerBeat_ * v.sourceBpm)
                                 : 1.0;
-        if (v.keyUp && !(bounded ? v.trigger : legacyOneShot) && v.stage != Stage::Release) {
+        if (v.keyUp && !(v.sliced ? v.trigger : canOneShot) && v.stage != Stage::Release) {
             v.stage = Stage::Release;
             v.fStage = Stage::Release;
         }
@@ -208,19 +209,29 @@ void Sampler::render(float* out, int32_t frames) {
                     const int32_t chunk = std::min(frames - i, SamplerStretchBank::kChunk);
                     double localRatio = tempoRatio;
                     if (v.warped && program && program->warpCount >= 2) {
-                        const double spb = samplesPerBeat_ > 0.0
+                        const double srcBpm = v.sourceBpm > 0.0 ? v.sourceBpm : 120.0;
+                        const double stretchSpb = sampleRate_ * (60.0 / srcBpm);
+                        const double spb = (v.playback == SamplerPlayback::Sync && samplesPerBeat_ > 0.0)
                                                ? samplesPerBeat_
-                                               : sampleRate_ * (60.0 / (v.sourceBpm > 0.0 ? v.sourceBpm : 120.0));
+                                               : stretchSpb;
                         const double fpb =
                             v.sourceBpm > 0.0 ? sample_->sourceSampleRate * 60.0 / v.sourceBpm : spb * srcRatio;
-                        const double f0 = program->warpFrameAtBeat(v.beatCursor, v.start, v.end, fpb);
-                        v.beatCursor += static_cast<double>(chunk) / spb;
-                        const double f1 = program->warpFrameAtBeat(v.beatCursor, v.start, v.end, fpb);
-                        localRatio = std::clamp((f1 - f0) / (static_cast<double>(chunk) * srcRatio), 0.1, 10.0);
+                        if (!v.beatInit) {
+                            const double entry = v.dir < 0 ? v.end : v.start;
+                            v.beatCursor = program->warpBeatAtFrame(entry, fpb) - program->warpMarkers[0].beat;
+                            v.beatInit = true;
+                        }
+                        const double f0 = program->warpFrameAtBeat(v.beatCursor, fpb);
+                        v.beatCursor += static_cast<double>(v.dir) * (static_cast<double>(chunk) / spb);
+                        const double f1 = program->warpFrameAtBeat(v.beatCursor, fpb);
+                        localRatio = std::clamp(
+                            ((f1 - f0) * static_cast<double>(v.dir)) / (static_cast<double>(chunk) * srcRatio), 0.1,
+                            10.0);
                         tempoRatio = localRatio;
                     }
-                    if (v.prime) {
+                    if (v.prime || v.bank != stretchBank) {
                         stretchBank->begin(voiceIndex, srcRatio, v.cursor / std::max(1e-6, srcRatio));
+                        v.bank = stretchBank;
                         v.prime = false;
                     }
                     stretchBank->render(
@@ -314,8 +325,10 @@ void Sampler::render(float* out, int32_t frames) {
                 v.cursor += advance;
                 if (loopingSlice) {
                     if (v.cursor >= length) {
-                        v.cursor -= length;
-                        if (v.sliceLoop == SamplerSliceLoop::PingPong) v.dir = -v.dir;
+                        const double wraps = std::floor(v.cursor / length);
+                        v.cursor -= wraps * length;
+                        if (v.sliceLoop == SamplerSliceLoop::PingPong && (static_cast<int64_t>(wraps) & 1) != 0)
+                            v.dir = -v.dir;
                         if (wet) v.prime = true;
                     }
                     v.pos = v.dir > 0 ? v.start + v.cursor : std::max(v.start, v.end - 1.0 - v.cursor);

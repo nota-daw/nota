@@ -55,7 +55,7 @@ internal sealed class SamplerSlicePanel : Grid
     private int _divisionIndex = 6; // 1/16
     private bool _syncing, _busy, _bpmDragging, _formantDragging, _edgeDragging, _initialized, _resliceOnEnable, _reverseOn;
     private string _message = "";
-    private int _tick;
+    private int _tick, _cutGen, _tempoGen, _activeTasks;
     private Func<SamplerSliceProgram, bool>? _applyProgram;
 
     public void SetVoiceLimit(int voices)
@@ -114,6 +114,7 @@ internal sealed class SamplerSlicePanel : Grid
                 bool turningOn = !_program.Enabled;
                 bool needSlice = turningOn && (_program.Cuts.Count == 0 || _resliceOnEnable);
                 _resliceOnEnable = false;
+                if (!turningOn) unchecked { _cutGen++; }
                 if (Apply(_program with { Enabled = turningOn }) && needSlice && hasSource && _methodIdx != 3)
                     ResliceCurrentWindow();
             },
@@ -260,6 +261,7 @@ internal sealed class SamplerSlicePanel : Grid
             iv =>
             {
                 _methodIdx = iv;
+                unchecked { _cutGen++; }
                 ConfigureMethod();
                 if (!_syncing && _program.Enabled && _methodIdx != 3 && hasSource) _resliceWindow?.Invoke();
             },
@@ -465,6 +467,7 @@ internal sealed class SamplerSlicePanel : Grid
         void EditCut(long previous, long next)
         {
             if (previous == 0 && _program.Cuts.Count >= SamplerSliceProgram.MaxSlices - 1) return;
+            unchecked { _cutGen++; }
             var cuts = _program.Cuts.Where(c => c.Frame != previous);
             _selected = next;
             var edited = next > 0 ? cuts.Append(new SamplerCut(next, true)) : cuts;
@@ -521,7 +524,7 @@ internal sealed class SamplerSlicePanel : Grid
             var generated = BuildGridCuts(_methodIdx, from, to);
             var next = _program.WithCuts(manual.Concat(generated), from, to);
             _message = "";
-            if (commit) { Apply(next); return; }
+            if (commit) { unchecked { _cutGen++; } Apply(next); return; }
             _start = from;
             _end = to;
             _regions = next.Slices(from, to);
@@ -539,7 +542,7 @@ internal sealed class SamplerSlicePanel : Grid
 
         async Task Analyze(bool generate)
         {
-            if (_busy || !hasSource || _start >= _end) return;
+            if ((!generate && _busy) || !hasSource || _start >= _end) return;
             var method = _methodIdx;
             double amount = method switch
             {
@@ -555,6 +558,9 @@ internal sealed class SamplerSlicePanel : Grid
                 ShowProgram();
                 return;
             }
+            int cutGen = generate ? unchecked(++_cutGen) : _cutGen;
+            int tempoGen = !generate ? unchecked(++_tempoGen) : _tempoGen;
+            _activeTasks++;
             _busy = true;
             RepaintAll();
             try
@@ -579,27 +585,34 @@ internal sealed class SamplerSlicePanel : Grid
                 });
                 if (!SourceMatches() || _window() != (from, to))
                 {
+                    if ((generate && cutGen == _cutGen) || (!generate && tempoGen == _tempoGen))
+                    {
+                        _message = "";
+                        ShowProgram();
+                    }
+                    return;
+                }
+                if (generate)
+                {
+                    if (cutGen != _cutGen || !_program.Enabled || _methodIdx != method
+                        || Math.Abs((method == 0 ? _sensitivity : method == 1 ? BeatDivisions[_divisionIndex] : _regionsCount) - amount) > 1e-6)
+                        return;
+                    UpdateFromEngine(force: true);
+                    var existing = _program.Cuts.Where(c => c.Manual);
                     _message = "";
-                    ShowProgram();
+                    Apply(_program.WithCuts(existing.Concat(generated.Select(f => new SamplerCut(f, false))), from, to));
                     return;
                 }
                 UpdateFromEngine(force: true);
-                if (!generate)
-                {
-                    double detected = await Task.Run(() => SamplerAnalysis.Tempo(generated, sampleRate));
-                    if (!SourceMatches() || _window() != (from, to)) return;
-                    _message = detected > 0 ? "" : Loc.T("device.sampler.tempo_not_found");
-                    if (detected > 0) SetBpm(detected);
-                    else ShowProgram();
-                    return;
-                }
-                var existing = _program.Cuts.Where(c => c.Manual);
-                _message = "";
-                Apply(_program.WithCuts(existing.Concat(generated.Select(f => new SamplerCut(f, false))), from, to));
+                double detected = await Task.Run(() => SamplerAnalysis.Tempo(generated, sampleRate));
+                if (tempoGen != _tempoGen || !SourceMatches() || _window() != (from, to)) return;
+                _message = detected > 0 ? "" : Loc.T("device.sampler.tempo_not_found");
+                if (detected > 0) SetBpm(detected);
+                else ShowProgram();
             }
             finally
             {
-                _busy = false;
+                if (--_activeTasks == 0) _busy = false;
                 RepaintAll();
             }
         }
@@ -747,12 +760,13 @@ internal sealed class SamplerSlicePanel : Grid
         var state = _access.State();
         bool stateChanged = !_state.AsSpan().SequenceEqual(state);
         if (!force && !boundsChanged && !stateChanged) return;
+        var prevProgram = _program;
         _state = state;
         _program = SamplerSliceProgram.Read(state);
         ShowProgram();
-        if (_initialized && boundsChanged && !stateChanged && !_edgeDragging)
+        if (_initialized && boundsChanged && !_edgeDragging && prevProgram.StructuralEquals(_program))
         {
-            if (_program.Enabled && _methodIdx != 3 && !_busy) _resliceWindow?.Invoke();
+            if (_program.Enabled && _methodIdx != 3) _resliceWindow?.Invoke();
             else if (!_program.Enabled) _resliceOnEnable = true;
         }
     }

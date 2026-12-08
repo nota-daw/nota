@@ -490,6 +490,196 @@ internal static class SamplerSliceTests
             }
             yield return (Energy(vsLo, 0, 0, 2000) > 20 && Energy(vsHi, 1, 0, 2000) > 20 && Energy(vsHi, 0, 0, 2000) < 1e-6 && rDiff > 0.05,
                 $"Vel->Start jumps stereo entry (L={Energy(vsLo, 0, 0, 2000):0} vs R={Energy(vsHi, 1, 0, 2000):0}) & Random Start varies (diff={rDiff:0.00})");
+
+            // Review regressions: legacy preset migration, warp continuity/bounds/Stretch BPM, clip import,
+            // Drum Rack parameter/policy fidelity, tiny slice wrap, and chased CC64 sustain.
+            SetParamOf("velstart", 0.5f);
+            SetParamOf("randstart", 0.0f);
+            byte[] legacy30 = new byte[24 + 30 * 4];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(legacy30, 0x31434c53u);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(legacy30.AsSpan(8), 60);
+            for (int i = 0; i < 30; i++)
+            {
+                float val = i switch { 11 => 0.5f, 12 => 0.2f, 13 => 0.3f, 24 => 1.0f, _ => 0.5f };
+                if (i is 0 or 5 or 9 or 20 or 23 or 26) val = 1f;
+                if (i is 4 or 6 or 7 or 8 or 10 or 14 or 16 or 17 or 19 or 22 or 29) val = 0f;
+                System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(legacy30.AsSpan(24 + i * 4), val);
+            }
+            e.SetPluginState(t, -1, legacy30);
+            float migDecay = ParamOf("fdecay"), migSust = ParamOf("fsustain"), migRel = ParamOf("frelease");
+            new FactoryPresetCatalog().ApplyInPlace(e, "sampler/Acid Slice", t, -1);
+            bool acidOk = Math.Abs(ParamOf("fsustain") - 0.2f) < 1e-4 && Math.Abs(ParamOf("fdecay") - 0.5f) < 1e-4;
+            var oldNamedDoc = new PresetDocument
+            {
+                Type = "builtin-instrument", BuiltinKind = 1, DisplayName = "OldNamed",
+                NamedParams = new() { ["decay"] = 0.45f, ["sustain"] = 0.15f, ["release"] = 0.25f, ["envcutoff"] = 1f },
+            };
+            PresetService.ApplyInPlace(oldNamedDoc, e, t, -1);
+            bool namedOk = Math.Abs(ParamOf("fsustain") - 0.15f) < 1e-4 && Math.Abs(ParamOf("fdecay") - 0.45f) < 1e-4;
+            yield return (Math.Abs(migDecay - 0.5f) < 1e-4 && Math.Abs(migSust - 0.2f) < 1e-4 && Math.Abs(migRel - 0.3f) < 1e-4 && acidOk && namedOk,
+                "legacy Sampler states & Acid Slice migrate amp ADSR into Filter Env");
+
+            // Stretch ignores host tempo when warp markers exist; Sync follows trimmed bounds & Reverse.
+            e.SetInstrumentStateUndoable(t, SamplerSliceProgram.Default.Encode());
+            foreach (var pIdx in Enumerable.Range(0, e.PluginParamCount(t, -1)))
+                e.PluginParamSet(t, -1, pIdx, e.InstrumentParamDefault(t, pIdx));
+            var stretchWarpProg = SamplerSliceProgram.Default with
+            {
+                Playback = SamplerPlayback.Stretch, Bpm = 120,
+                WarpMarkers = [new(0, 0), new(Rate / 2, 1.0), new(Rate, 2.0)],
+            };
+            e.SetTempoPoints([new TempoPoint(0, 240)]);
+            e.SetInstrumentStateUndoable(t, stretchWarpProg.Encode());
+            var stretchAt240 = RenderNote(e, t, clip, 60, 8.0);
+            int stretchAt240End = LastSignal(stretchAt240);
+            e.SetTempoPoints([new TempoPoint(0, 120)]);
+
+            var trimReverseProg = SamplerSliceProgram.Default with
+            {
+                Playback = SamplerPlayback.Sync, Bpm = 120,
+                WarpMarkers = [new(0, 0), new(Rate / 4, 1.0), new(Rate, 2.0)],
+            };
+            e.SetInstrumentStateUndoable(t, trimReverseProg.Encode());
+            SetParamOf("start", 0.25f);
+            var trimmedSync = RenderNote(e, t, clip, 60, 4.0);
+            int trimmedSyncEnd = LastSignal(trimmedSync);
+            SetParamOf("start", 0f);
+            SetParamOf("reverse", 1f);
+            var revSync = RenderNote(e, t, clip, 60, 4.0);
+            int revSyncEnd = LastSignal(revSync);
+            SetParamOf("reverse", 0f);
+            yield return (Math.Abs(stretchAt240End - Rate) <= 512 && Math.Abs(trimmedSyncEnd - Rate / 2) <= 512
+                && Math.Abs(revSyncEnd - Rate) <= 512 && Energy(revSync, 1, 0, 18000) > 20,
+                $"Stretch stays at source BPM ({stretchAt240End}f), Sync respects trimmed ({trimmedSyncEnd}f) & Reverse ({revSyncEnd}f) warp bounds");
+
+            // Switching warp mode mid-note preserves cursor position instead of restarting from 0.
+            e.SetInstrumentStateUndoable(t, (SamplerSliceProgram.Default with { Playback = SamplerPlayback.Stretch, Bpm = 120 }).Encode());
+            e.SetTrackArmed(t, true);
+            e.TrackNoteOn(t, 60, 1f);
+            var wBuf = new float[2048 * 2];
+            for (int b = 0; b < 14; b++) e.RenderDeviceBlock(wBuf, 2048); // past Rate/2 (28672 > 24000 -> Right channel)
+            e.InstrumentScope(t, scopeBuf);
+            float posBeforeWarpSwitch = scopeBuf[1];
+            e.SetInstrumentStateUndoable(t, (SamplerSliceProgram.Default with { Playback = SamplerPlayback.Stretch, WarpMode = SamplerWarpMode.ComplexPro, Bpm = 120 }).Encode());
+            e.RenderDeviceBlock(wBuf, 2048);
+            e.InstrumentScope(t, scopeBuf);
+            float posAfterWarpSwitch = scopeBuf[1];
+            double wEnergy0 = Energy(wBuf, 1, 0, 2048);
+            e.RenderDeviceBlock(wBuf, 2048);
+            double wEnergy1 = Energy(wBuf, 1, 0, 2048);
+            e.TrackNoteOff(t, 60);
+            for (int b = 0; b < 4; b++) e.RenderDeviceBlock(wBuf, 2048);
+            yield return (posBeforeWarpSwitch > 0.5f && posAfterWarpSwitch > posBeforeWarpSwitch && (wEnergy0 + wEnergy1) > 10,
+                $"switching warp engine mid-note continues without jumping back ({posBeforeWarpSwitch:0.00}->{posAfterWarpSwitch:0.00}, e={wEnergy0:0.0}+{wEnergy1:0.0})");
+
+            // Clipped warp import preserves interpolated boundaries & BPM.
+            var trimmedImport = SamplerSliceProgram.FromClipWarp(24000, 72000, Rate, true, 4, 3.0, [0, 48000, 96000], [0, 2.0, 4.0]);
+            yield return (Math.Abs(trimmedImport.Bpm - 120.0) < 0.05 && trimmedImport.WarpMarkers.Count == 3
+                && trimmedImport.WarpMarkers[0] == new SamplerWarpMarker(0, 0)
+                && trimmedImport.WarpMarkers[^1] == new SamplerWarpMarker(72000, 3.0),
+                $"trimmed clip warp import preserves full BPM ({trimmedImport.Bpm:0.0}) and markers ({trimmedImport.WarpMarkers.Count})");
+
+            // Slice to Drum Rack preserves Gate/Trigger release policy and full sound parameters.
+            foreach (var pIdx in Enumerable.Range(0, e.PluginParamCount(t, -1)))
+                e.PluginParamSet(t, -1, pIdx, e.InstrumentParamDefault(t, pIdx));
+            SetParamOf("transpose", 0.75f);
+            SetParamOf("filternotch", 1f);
+            SetParamOf("fsustain", 0.25f);
+            SetParamOf("sustain", 0.35f);
+            SetParamOf("release", 0.02f);
+            SetParamOf("lfocutoff", 0.8f);
+            var gateSrcProg = program with { Policy = SamplerSlicePolicy.Gate, SliceLoop = SamplerSliceLoop.Off };
+            e.SetInstrumentStateUndoable(t, gateSrcProg.Encode());
+            int gateDr = SamplerDrumRackExport.Create(e, t, gateSrcProg.Slices(0, Rate), gateSrcProg, 0.0, "GateKit");
+            float FindRackParam(int rt, int chIdx, string pid) => Enumerable.Range(0, e.RackChainInstrumentParamCount(rt, chIdx))
+                .Where(pi => e.RackChainInstrumentParamId(rt, chIdx, pi) == pid)
+                .Select(pi => e.RackChainInstrumentParamGet(rt, chIdx, pi)).First();
+            bool paramsCopied = gateDr > 0
+                && Math.Abs(FindRackParam(gateDr, 0, "transpose") - 0.75f) < 1e-4
+                && Math.Abs(FindRackParam(gateDr, 0, "filternotch") - 1f) < 1e-4
+                && Math.Abs(FindRackParam(gateDr, 0, "fsustain") - 0.25f) < 1e-4
+                && Math.Abs(FindRackParam(gateDr, 0, "sustain") - 0.35f) < 1e-4
+                && Math.Abs(FindRackParam(gateDr, 0, "lfocutoff") - 0.8f) < 1e-4;
+            SetParamOf("filternotch", 0f);
+            SetParamOf("transpose", 0.5f);
+            if (gateDr > 0) e.SetTrackMute(gateDr, true);
+            // Re-export Gate unlooped Repitch (with zero notch so clean signal) and Stretch Trigger.
+            var gClean = gateSrcProg;
+            e.SetInstrumentStateUndoable(t, gClean.Encode());
+            int gRack = SamplerDrumRackExport.Create(e, t, gClean.Slices(0, Rate), gClean, 0.0, "G");
+            e.SetTrackMute(t, true);
+            e.SetTrackArmed(gRack, true);
+            e.TrackNoteOn(gRack, 36, 1f);
+            var pBuf = new float[2048 * 2];
+            e.RenderOffline(pBuf, 2048, Rate);
+            e.TrackNoteOff(gRack, 36);
+            for (int b = 0; b < 6; b++) e.RenderOffline(pBuf, 2048, Rate);
+            double gatePadAfterOff = pBuf.Max(Math.Abs);
+            e.SetTrackMute(gRack, true);
+
+            e.SetTrackMute(t, false);
+            SetParamOf("sustain", 1.0f);
+            var tStretch = program with { Policy = SamplerSlicePolicy.Trigger, Playback = SamplerPlayback.Stretch };
+            e.SetInstrumentStateUndoable(t, tStretch.Encode());
+            int sRack = SamplerDrumRackExport.Create(e, t, tStretch.Slices(0, Rate), tStretch, 0.0, "S");
+            e.SetTrackMute(t, true);
+            e.SetTrackArmed(sRack, true);
+            e.TrackNoteOn(sRack, 36, 1f);
+            e.RenderOffline(pBuf, 2048, Rate);
+            e.TrackNoteOff(sRack, 36);
+            for (int b = 0; b < 5; b++) e.RenderOffline(pBuf, 2048, Rate);
+            double trigStretchAfterOff = Energy(pBuf, 0, 0, 2048);
+            e.SetTrackMute(sRack, true);
+            e.SetTrackMute(t, false);
+            yield return (paramsCopied && gatePadAfterOff < 0.01 && trigStretchAfterOff > 20,
+                $"Drum Rack export preserves params, Repitch Gate release ({gatePadAfterOff:0.000}), and Stretch Trigger tail ({trigStretchAfterOff:0})");
+
+            // Tiny 2-frame ping-pong slice loop stays within slice bounds at +24 st.
+            var tinyProg = SamplerSliceProgram.Default with
+            {
+                Enabled = true, Policy = SamplerSlicePolicy.Gate, SliceLoop = SamplerSliceLoop.PingPong,
+                FirstNote = 36, Cuts = [new(2, true)],
+            };
+            e.SetInstrumentStateUndoable(t, tinyProg.Encode());
+            SetParamOf("transpose", 1.0f); // +24 st (step = 4.0 > length 2.0)
+            SetParamOf("loopmode", 0f);
+            e.TrackNoteOn(t, 36, 1f);
+            e.RenderDeviceBlock(pBuf, 1024);
+            e.InstrumentScope(t, scopeBuf);
+            float tinyPos = scopeBuf[1];
+            e.TrackNoteOff(t, 36);
+            e.RenderDeviceBlock(pBuf, 1024);
+            SetParamOf("transpose", 0.5f);
+            yield return (tinyPos >= 0f && tinyPos <= 2.5f / Rate && Energy(pBuf, 1, 0, 1024) < 1e-8,
+                $"tiny slice ping-pong stays bounded at +24 st (pos={tinyPos * Rate:0.0}f)");
+
+            // Chased CC64 sustain at offset -1 holds note-off at offset 0 before first render.
+            var cBuf = new float[1024 * 2];
+            int midiSrc = e.AddInstrumentTrack();
+            e.SetTrackMute(midiSrc, true);
+            e.SetInstrumentStateUndoable(t, SamplerSliceProgram.Default.Encode());
+            SetParamOf("release", 0.01f);
+            SetParamOf("loopmode", 0.5f);
+            SetParamOf("loopstart", 0f);
+            SetParamOf("loopend", 0.45f);
+            e.SetTrackArmed(t, true);
+            e.TrackNoteExpression(t, -1, NoteExpressionDim.Sustain, 0f);
+            e.TrackNoteExpression(midiSrc, -1, NoteExpressionDim.Sustain, 1f);
+            e.RenderOffline(cBuf, 128, Rate);
+            e.TrackNoteOn(t, 60, 1f);
+            e.RenderOffline(cBuf, 512, Rate);
+            double preChasePeak = cBuf.Take(512 * 2).Max(Math.Abs);
+            // Connecting the held pedal route chases CC64=1 at offset -1 in the same block as NoteOff at offset 0.
+            e.SetTrackMidiSources(t, [midiSrc]);
+            e.TrackNoteOff(t, 60);
+            for (int b = 0; b < 4; b++) e.RenderOffline(cBuf, 1024, Rate);
+            double chasedPeak = cBuf.Max(Math.Abs);
+            e.TrackNoteExpression(midiSrc, -1, NoteExpressionDim.Sustain, 0f);
+            for (int b = 0; b < 8; b++) e.RenderOffline(cBuf, 1024, Rate);
+            e.SetTrackMidiSources(t, []);
+            double chasedRelPeak = cBuf.Max(Math.Abs);
+            yield return (preChasePeak > 0.05 && chasedPeak > 0.05 && chasedRelPeak < 0.005,
+                $"chased CC64 holds note-off in same block (pre={preChasePeak:0.00}, {chasedPeak:0.00}->{chasedRelPeak:0.000})");
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

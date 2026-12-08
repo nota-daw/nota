@@ -199,7 +199,8 @@ class Sampler final : public dsp::Instrument, public dsp::capabilities::ISampleI
         SamplerPlayback playback = SamplerPlayback::Repitch;
         SamplerSliceLoop sliceLoop = SamplerSliceLoop::Off;
         bool sliced = false, trigger = false, preview = false, prime = false, keyUp = false, sustained = false;
-        bool warped = false;
+        bool warped = false, beatInit = false;
+        const SamplerStretchBank* bank = nullptr;
         double lfoPhase = 0.0;
         float lfoVal = 0.0f, lfoHold = 0.0f;
         float pEnv = 0.0f;
@@ -215,6 +216,7 @@ class Sampler final : public dsp::Instrument, public dsp::capabilities::ISampleI
     int loopModeOf() const {
         return std::clamp(static_cast<int>(std::lround(pn_[LoopMode].load(std::memory_order_relaxed) * 2.0f)), 0, 2);
     }
+    bool isPedalDown() const noexcept { return pn_[Pedal].load(std::memory_order_relaxed) >= 0.5f && cc64_; }
     int voiceModeOf() const {
         return std::clamp(static_cast<int>(std::lround(pn_[VoiceMode].load(std::memory_order_relaxed) * 2.0f)), 0, 2);
     }

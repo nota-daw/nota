@@ -29,7 +29,8 @@ int64_t frame(int64_t cut) {
     return cut < 0 ? -cut : cut;
 }
 
-bool decodeParams(std::span<const uint8_t> data, std::span<float> params) {
+bool decodeParams(std::span<const uint8_t> data, std::span<float> params, std::size_t* decodedParamCount) {
+    if (decodedParamCount) *decodedParamCount = 0;
     if (params.empty()) return data.empty();
     if (data.empty() || (data.size() % sizeof(float)) != 0) return false;
     const auto n = data.size() / sizeof(float);
@@ -39,10 +40,12 @@ bool decodeParams(std::span<const uint8_t> data, std::span<float> params) {
         if (!std::isfinite(v) || v < 0.0f || v > 1.0f) return false;
         params[i] = v;
     }
+    if (decodedParamCount) *decodedParamCount = n;
     return true;
 }
 
-bool decodeV1(std::span<const uint8_t> data, SamplerProgram& program, std::span<float> params) {
+bool decodeV1(
+    std::span<const uint8_t> data, SamplerProgram& program, std::span<float> params, std::size_t* decodedParamCount) {
     if (data.size() < SamplerProgram::kHeaderV1 - 4) return false;
     const auto flags = read<uint32_t>(data);
     const auto key = read<uint32_t>(data);
@@ -66,10 +69,11 @@ bool decodeV1(std::span<const uint8_t> data, SamplerProgram& program, std::span<
         program.cuts[i] = cut;
         previous = frame(cut);
     }
-    return decodeParams(data, params);
+    return decodeParams(data, params, decodedParamCount);
 }
 
-bool decodeV2(std::span<const uint8_t> data, SamplerProgram& program, std::span<float> params) {
+bool decodeV2(
+    std::span<const uint8_t> data, SamplerProgram& program, std::span<float> params, std::size_t* decodedParamCount) {
     if (data.size() < SamplerProgram::kHeaderV2 - 4) return false;
     const auto flags = read<uint32_t>(data);
     const auto key = read<uint32_t>(data);
@@ -132,7 +136,7 @@ bool decodeV2(std::span<const uint8_t> data, SamplerProgram& program, std::span<
         prevBeat = wb;
     }
 
-    return decodeParams(data, params);
+    return decodeParams(data, params, decodedParamCount);
 }
 
 } // namespace
@@ -166,11 +170,13 @@ std::vector<uint8_t> SamplerProgram::encode(std::span<const float> params) const
     return out;
 }
 
-bool SamplerProgram::decode(std::span<const uint8_t> data, SamplerProgram& program, std::span<float> params) {
+bool SamplerProgram::decode(
+    std::span<const uint8_t> data, SamplerProgram& program, std::span<float> params, std::size_t* decodedParamCount) {
+    if (decodedParamCount) *decodedParamCount = 0;
     if (data.size() < 4) return false;
     const uint32_t magic = read<uint32_t>(data);
-    if (magic == kMagicV1) return decodeV1(data, program, params);
-    if (magic == kMagicV2) return decodeV2(data, program, params);
+    if (magic == kMagicV1) return decodeV1(data, program, params, decodedParamCount);
+    if (magic == kMagicV2) return decodeV2(data, program, params, decodedParamCount);
     return false;
 }
 
@@ -196,15 +202,13 @@ bool SamplerProgram::bounds(int32_t key, double& start, double& end) const noexc
     return region == index;
 }
 
-double SamplerProgram::warpFrameAtBeat(
-    double beat, double startFrame, double endFrame, double framesPerBeat) const noexcept {
-    if (warpCount < 2 || framesPerBeat <= 0.0)
-        return std::clamp(startFrame + beat * framesPerBeat, startFrame, endFrame);
+double SamplerProgram::warpFrameAtBeat(double beat, double framesPerBeat) const noexcept {
+    if (warpCount < 2 || framesPerBeat <= 0.0) return beat * framesPerBeat;
     const double baseBeat = warpMarkers[0].beat;
     const double targetBeat = baseBeat + beat;
     if (targetBeat <= warpMarkers[0].beat) {
         const double f0 = static_cast<double>(warpMarkers[0].frame);
-        return std::clamp(f0 - (warpMarkers[0].beat - targetBeat) * framesPerBeat, startFrame, endFrame);
+        return f0 - (warpMarkers[0].beat - targetBeat) * framesPerBeat;
     }
     for (int32_t i = 0; i + 1 < warpCount; ++i) {
         const auto& a = warpMarkers[static_cast<std::size_t>(i)];
@@ -212,34 +216,36 @@ double SamplerProgram::warpFrameAtBeat(
         if (targetBeat <= b.beat) {
             const double db = b.beat - a.beat;
             const double t = db > 0.0 ? (targetBeat - a.beat) / db : 0.0;
-            const double f = static_cast<double>(a.frame) + static_cast<double>(b.frame - a.frame) * t;
-            return std::clamp(f, startFrame, endFrame);
+            return static_cast<double>(a.frame) + static_cast<double>(b.frame - a.frame) * t;
         }
     }
     const auto& last = warpMarkers[static_cast<std::size_t>(warpCount - 1)];
-    return std::clamp(static_cast<double>(last.frame) + (targetBeat - last.beat) * framesPerBeat, startFrame, endFrame);
+    return static_cast<double>(last.frame) + (targetBeat - last.beat) * framesPerBeat;
+}
+
+double SamplerProgram::warpBeatAtFrame(double framePos, double framesPerBeat) const noexcept {
+    if (warpCount < 2 || framesPerBeat <= 0.0) return framesPerBeat > 0.0 ? framePos / framesPerBeat : 0.0;
+    if (framePos <= static_cast<double>(warpMarkers[0].frame))
+        return warpMarkers[0].beat - (static_cast<double>(warpMarkers[0].frame) - framePos) / framesPerBeat;
+    for (int32_t i = 0; i + 1 < warpCount; ++i) {
+        const auto& a = warpMarkers[static_cast<std::size_t>(i)];
+        const auto& b = warpMarkers[static_cast<std::size_t>(i + 1)];
+        if (framePos <= static_cast<double>(b.frame)) {
+            const double df = static_cast<double>(b.frame - a.frame);
+            const double t = df > 0.0 ? (framePos - static_cast<double>(a.frame)) / df : 0.0;
+            return a.beat + (b.beat - a.beat) * t;
+        }
+    }
+    const auto& last = warpMarkers[static_cast<std::size_t>(warpCount - 1)];
+    return last.beat + (framePos - static_cast<double>(last.frame)) / framesPerBeat;
 }
 
 double SamplerProgram::warpBeatSpan(double startFrame, double endFrame, double framesPerBeat) const noexcept {
     if (warpCount < 2 || framesPerBeat <= 0.0)
         return std::max(0.0, (endFrame - startFrame) / std::max(1.0, framesPerBeat));
     const double baseBeat = warpMarkers[0].beat;
-    auto beatAtFrame = [&](double f) {
-        if (f <= static_cast<double>(warpMarkers[0].frame))
-            return warpMarkers[0].beat - (static_cast<double>(warpMarkers[0].frame) - f) / framesPerBeat;
-        for (int32_t i = 0; i + 1 < warpCount; ++i) {
-            const auto& a = warpMarkers[static_cast<std::size_t>(i)];
-            const auto& b = warpMarkers[static_cast<std::size_t>(i + 1)];
-            if (f <= static_cast<double>(b.frame)) {
-                const double df = static_cast<double>(b.frame - a.frame);
-                const double t = df > 0.0 ? (f - static_cast<double>(a.frame)) / df : 0.0;
-                return a.beat + (b.beat - a.beat) * t;
-            }
-        }
-        const auto& last = warpMarkers[static_cast<std::size_t>(warpCount - 1)];
-        return last.beat + (f - static_cast<double>(last.frame)) / framesPerBeat;
-    };
-    return std::max(0.0, beatAtFrame(endFrame) - std::max(baseBeat, beatAtFrame(startFrame)));
+    return std::max(
+        0.0, warpBeatAtFrame(endFrame, framesPerBeat) - std::max(baseBeat, warpBeatAtFrame(startFrame, framesPerBeat)));
 }
 
 } // namespace nota

@@ -154,9 +154,10 @@ void Sampler::noteOff(int32_t pitch) {
                 }
         }
     }
+    const bool pedal = isPedalDown();
     for (auto& v : voices_)
         if (v.active && !v.trigger && !v.sustained && v.pitch == pitch && v.stage != Stage::Release) {
-            if (pedalDown_) v.sustained = true;
+            if (pedal) v.sustained = true;
             else {
                 v.stage = Stage::Release;
                 v.fStage = Stage::Release;

@@ -96,21 +96,18 @@ public static class SamplerDrumRackExport
                             engine.RackChainInstrumentParamSet(dr, chain, p, normEnd);
                             break;
                         case "loopmode":
-                            engine.RackChainInstrumentParamSet(dr, chain, p, program.SliceLoop switch
-                            {
-                                SamplerSliceLoop.Forward => 0.5f,
-                                SamplerSliceLoop.PingPong => 1.0f,
-                                _ => 0f,
-                            });
-                            break;
-                        case "sustain":
-                        case "release":
-                            if (program.Policy != SamplerSlicePolicy.Gate)
-                                engine.RackChainInstrumentParamSet(dr, chain, p, pid == "sustain" ? 1f : 0.05f);
+                            engine.RackChainInstrumentParamSet(dr, chain, p,
+                                program.Policy == SamplerSlicePolicy.Gate
+                                    ? program.SliceLoop switch
+                                    {
+                                        SamplerSliceLoop.Forward => 0.5f,
+                                        SamplerSliceLoop.PingPong => 1.0f,
+                                        _ => 0f,
+                                    }
+                                    : 0f);
                             break;
                         default:
-                            if (pid is "reverse" or "gain" or "filtertype" or "cutoff" or "resonance" or "filterdrive"
-                                    or "envcutoff" or "envamount" && srcParams.TryGetValue(pid, out float sv))
+                            if (srcParams.TryGetValue(pid, out float sv))
                                 engine.RackChainInstrumentParamSet(dr, chain, p, sv);
                             break;
                     }

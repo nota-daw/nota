@@ -42,6 +42,24 @@ public sealed record SamplerSliceProgram
     public IReadOnlyList<SamplerCut> Cuts { get; init; } = Array.Empty<SamplerCut>();
     public IReadOnlyList<SamplerWarpMarker> WarpMarkers { get; init; } = Array.Empty<SamplerWarpMarker>();
 
+    public bool StructuralEquals(SamplerSliceProgram? other)
+    {
+        if (other is null) return false;
+        return Enabled == other.Enabled
+            && Policy == other.Policy
+            && Playback == other.Playback
+            && SliceLoop == other.SliceLoop
+            && WarpMode == other.WarpMode
+            && FirstNote == other.FirstNote
+            && VoiceLimit == other.VoiceLimit
+            && Math.Abs(Bpm - other.Bpm) < 1e-9
+            && Math.Abs(FadeInSec - other.FadeInSec) < 1e-6f
+            && Math.Abs(FadeOutSec - other.FadeOutSec) < 1e-6f
+            && Math.Abs(FormantShift - other.FormantShift) < 1e-6f
+            && Cuts.SequenceEqual(other.Cuts)
+            && WarpMarkers.SequenceEqual(other.WarpMarkers);
+    }
+
     public byte[] Encode()
     {
         int cutN = Math.Min(Cuts.Count, MaxSlices - 1);
@@ -249,6 +267,30 @@ public sealed record SamplerSliceProgram
         return this with { WarpMarkers = clean.ToArray() };
     }
 
+    private static double InterpolateClipBeat(
+        ReadOnlySpan<double> srcFrames, ReadOnlySpan<double> beats, int count, double fallbackRate, double srcFrame)
+    {
+        if (srcFrame <= srcFrames[0])
+        {
+            double df = srcFrames[1] - srcFrames[0];
+            double rate = df > 0 ? (beats[1] - beats[0]) / df : fallbackRate;
+            return beats[0] - (srcFrames[0] - srcFrame) * rate;
+        }
+        for (int i = 0; i + 1 < count; i++)
+        {
+            if (srcFrame <= srcFrames[i + 1])
+            {
+                double df = srcFrames[i + 1] - srcFrames[i];
+                double t = df > 0 ? (srcFrame - srcFrames[i]) / df : 0.0;
+                return beats[i] + (beats[i + 1] - beats[i]) * t;
+            }
+        }
+        int last = count - 1;
+        double lastDf = srcFrames[last] - srcFrames[last - 1];
+        double lastRate = lastDf > 0 ? (beats[last] - beats[last - 1]) / lastDf : fallbackRate;
+        return beats[last] + (srcFrame - srcFrames[last]) * lastRate;
+    }
+
     public static SamplerSliceProgram FromClipWarp(long offsetFrames, long regionFrames, double sampleRate,
         bool warpEnabled, int clipWarpMode, double warpBeats, ReadOnlySpan<double> srcFrames, ReadOnlySpan<double> beats,
         double fallbackBpm = 120.0)
@@ -273,15 +315,20 @@ public sealed record SamplerSliceProgram
 
         var markers = new List<SamplerWarpMarker>();
         int count = Math.Min(srcFrames.Length, beats.Length);
-        double beat0 = 0;
-        bool hasBeat0 = false;
-        for (int i = 0; i < count; i++)
+        if (count >= 2)
         {
-            long f = (long)Math.Round(srcFrames[i]) - offsetFrames;
-            if (f < 0 || f > regionFrames) continue;
-            if (!hasBeat0) { beat0 = beats[i]; hasBeat0 = true; }
-            double b = beats[i] - beat0;
-            markers.Add(new SamplerWarpMarker(f, b));
+            double fallbackRate = fallbackBpm / 60.0 / sampleRate;
+            double startBeat = InterpolateClipBeat(srcFrames, beats, count, fallbackRate, offsetFrames);
+            double endBeat = InterpolateClipBeat(srcFrames, beats, count, fallbackRate, offsetFrames + regionFrames);
+            markers.Add(new SamplerWarpMarker(0, 0.0));
+            for (int i = 0; i < count; i++)
+            {
+                long f = (long)Math.Round(srcFrames[i]) - offsetFrames;
+                if (f <= 0 || f >= regionFrames) continue;
+                double b = beats[i] - startBeat;
+                if (b > 0 && b < endBeat - startBeat) markers.Add(new SamplerWarpMarker(f, b));
+            }
+            if (endBeat > startBeat) markers.Add(new SamplerWarpMarker(regionFrames, endBeat - startBeat));
         }
         double totalBeats = markers.Count >= 2 ? markers[^1].Beat - markers[0].Beat : warpBeats;
         double derivedBpm = totalBeats > 0 && durSec > 0 ? Math.Clamp(totalBeats * 60.0 / durSec, 20.0, 400.0) : fallbackBpm;

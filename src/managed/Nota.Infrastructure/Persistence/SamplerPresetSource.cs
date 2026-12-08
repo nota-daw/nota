@@ -46,7 +46,7 @@ internal static class SamplerPresetSource
             else if (undoable)
             {
                 for (int i = 0; i < engine.PluginParamCount(track, -1); i++)
-                    if (preset.NamedParams is { } values && values.TryGetValue(engine.PluginParamId(track, -1, i), out float value))
+                    if (PresetService.TrySamplerPresetParam(true, preset.NamedParams, engine.PluginParamId(track, -1, i), out float value))
                         engine.PluginParamSet(track, -1, i, value);
                 engine.SetInstrumentStateUndoable(track, SamplerSliceProgram.Read(state).Encode());
             }

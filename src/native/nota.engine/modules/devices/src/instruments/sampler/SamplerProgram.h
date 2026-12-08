@@ -45,9 +45,11 @@ struct SamplerProgram {
     std::array<SamplerWarpMarker, kMaxWarpMarkers> warpMarkers{};
 
     std::vector<uint8_t> encode(std::span<const float> params = {}) const;
-    static bool decode(std::span<const uint8_t> data, SamplerProgram& program, std::span<float> params);
+    static bool decode(std::span<const uint8_t> data, SamplerProgram& program, std::span<float> params,
+        std::size_t* decodedParamCount = nullptr);
     bool bounds(int32_t key, double& start, double& end) const noexcept;
-    double warpFrameAtBeat(double beat, double startFrame, double endFrame, double framesPerBeat) const noexcept;
+    double warpFrameAtBeat(double beat, double framesPerBeat) const noexcept;
+    double warpBeatAtFrame(double frame, double framesPerBeat) const noexcept;
     double warpBeatSpan(double startFrame, double endFrame, double framesPerBeat) const noexcept;
 };
 

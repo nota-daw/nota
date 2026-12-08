@@ -78,8 +78,8 @@ void Sampler::popHeld(int32_t p) {
 
 bool Sampler::playsOneShot() const {
     const auto* program = program_.live();
-    if (program && program->sliced) return program->policy != SamplerSlicePolicy::Gate;
-    if (program && program->playback != SamplerPlayback::Repitch) return voiceModeOf() != 1;
+    if (program && program->policy == SamplerSlicePolicy::Gate) return false;
+    if (program && program->sliced) return true;
     return !loopEnabled() && voiceModeOf() != 1;
 }
 
@@ -139,7 +139,14 @@ void Sampler::setState(const uint8_t* data, int32_t size) {
     Sampler defaults;
     std::array<float, kNumParams> params{};
     for (int32_t i = 0; i < kNumParams; ++i) params[static_cast<std::size_t>(i)] = defaults.pluginParamGet(i);
-    if (!SamplerProgram::decode(bytes, program, params)) return;
+    std::size_t decodedParams = 0;
+    if (!SamplerProgram::decode(bytes, program, params, &decodedParams)) return;
+    if (decodedParams > 0 && decodedParams <= FAttack) {
+        params[FAttack] = params[Attack];
+        params[FDecay] = params[Decay];
+        params[FSustain] = params[Sustain];
+        params[FRelease] = params[Release];
+    }
     for (int32_t i = 0; i < kNumParams; ++i)
         pn_[i].store(params[static_cast<std::size_t>(i)], std::memory_order_relaxed);
     publishProgram(std::move(program));
