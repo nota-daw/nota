@@ -8,6 +8,7 @@
 // cycle on release. Esc while it is held picks the primary tool again.
 
 using System;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Nota.App.Input;
 using Nota.Application.Editing.EditTools;
@@ -27,6 +28,8 @@ internal static class ClipToolKeys
     /// <summary>A key went down in a clip editor of <paramref name="kind"/>: true when it was a tool key (handled).</summary>
     public static bool KeyDown(KeyEventArgs e, ToolEditor kind)
     {
+        // Typing in a field inside the editor (a BPM, a velocity) keeps its digits and Tab.
+        if (e.Source is TextBox or NumericUpDown) return false;
         var state = ClipToolPrefs.State;
         if (Keys.Owns(e, HoldId))
         {
