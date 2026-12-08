@@ -1238,7 +1238,8 @@ public sealed class AudioClipEditorView : UserControl
             var o = ClipToolPrefs.Line;
             var ramp = LineStroke.Ramp(_lineFrom, (beat, val), o.Shape, o.Step.Beats(4));
             double a = ramp[0].Beat, z = ramp[^1].Beat, j = Nota.Application.Editing.ControllerStroke.Junction;
-            var orig = _lineOrig.OrderBy(q => q.beat).ToList();
+            var orig = new System.Collections.Generic.List<EnvPt>(_lineOrig);
+            orig.Sort((x, y) => x.beat.CompareTo(y.beat));
             static EnvPt Copy(EnvPt q) => new() { beat = q.beat, val = q.val, curve = q.curve };
             // Outside the ramp the envelope keeps its values and shapes, as a drawn controller
             // stroke does: the segments it cuts end (or start) on a point at their old value.

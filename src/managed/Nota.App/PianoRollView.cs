@@ -3736,7 +3736,10 @@ public sealed partial class PianoRollView : UserControl
                 if (Math.Abs(dy) < 0.01) { StopAutoScroll(); return; }
                 sv.Offset = new Vector(sv.Offset.X, newY);
                 _lastGrid = new Point(_lastGrid.X, _lastGrid.Y + dy);   // same screen point, new grid-y
-                if (_drag == Mode.Erase) { EraseMove(_lastGrid); return; }   // erases along the scroll too
+                // The tool gestures carry on along the scroll too.
+                if (_drag == Mode.Erase) { EraseMove(_lastGrid); return; }
+                if (_drag == Mode.Stroke) { StrokeMove(_lastGrid); return; }
+                if (_drag == Mode.MuteSweep) { MuteMove(_lastGrid); return; }
                 DragUpdate(_lastGrid);
                 EvaluateAutoScroll(_lastGrid);
             };

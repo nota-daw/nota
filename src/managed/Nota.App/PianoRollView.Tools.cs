@@ -224,6 +224,7 @@ public sealed partial class PianoRollView
                 n.LengthBeats = root.LengthBeats;
                 n.Velocity = root.Velocity;
                 _o._notes[index] = n;
+                _o._owner[index] = _o._owner[_primary];   // a chord moved into another clip goes whole
             }
         }
 

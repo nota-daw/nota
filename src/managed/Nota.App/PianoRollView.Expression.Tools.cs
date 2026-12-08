@@ -38,15 +38,26 @@ public sealed partial class PianoRollView
     private sealed partial class ExpressionLane
     {
         private readonly HashSet<(int Note, int Idx)> _selPts = new();
-        // The note each picked point belongs to, so a pick is let go when its note is gone
-        // or another note has taken its index.
-        private readonly Dictionary<int, (int Pitch, double Start)> _selOf = new();
+        // The note and curve each picked point belongs to, so a pick is let go when its note
+        // is gone, another note has taken its index, or its curve gained or lost points (an
+        // index would then name another point).
+        private readonly Dictionary<int, (int Pitch, double Start, (float Beat, float Value)[] Points)> _selOf = new();
 
         private void Pick((int Note, int Idx) pt)
         {
             _selPts.Add(pt);
             var n = _o._notes[pt.Note];
-            _selOf[pt.Note] = (n.Pitch, n.StartBeat);
+            var c = _work.TryGetValue(pt.Note, out var w) ? w : Curve(pt.Note);   // a move's points as they land
+            _selOf[pt.Note] = (n.Pitch, n.StartBeat, c.ToArray());
+        }
+
+        private bool DropStalePoints()
+        {
+            if (_selPts.Count == 0) return false;
+            bool Stale(int i) => i >= _o._notes.Count || !_selOf.TryGetValue(i, out var key)
+                || key.Pitch != _o._notes[i].Pitch || key.Start != _o._notes[i].StartBeat
+                || !Curve(i).SequenceEqual(key.Points);
+            return _selPts.RemoveWhere(s => Stale(s.Note)) > 0;
         }
 
         /// <summary>Lets go of every picked point (another lane is shown).</summary>
@@ -55,10 +66,7 @@ public sealed partial class PianoRollView
         /// <summary>Lets go of picked points whose note was removed or replaced.</summary>
         internal void ForgetStalePoints()
         {
-            if (_selPts.Count == 0) return;
-            bool Stale(int i) => i >= _o._notes.Count || !_selOf.TryGetValue(i, out var key)
-                || key != (_o._notes[i].Pitch, _o._notes[i].StartBeat);
-            if (_selPts.RemoveWhere(s => Stale(s.Note)) > 0) InvalidateVisual();
+            if (DropStalePoints()) InvalidateVisual();
         }
         private Point _boxFrom, _boxTo, _eraseFrom;
         private (double Beat, float Value) _moveFrom;

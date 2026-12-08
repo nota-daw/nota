@@ -337,6 +337,7 @@ public sealed partial class PianoRollView
         {
             double w = Bounds.Width, h = Bounds.Height;
             if (w <= 0) return;
+            if (_drag == Drag.None) DropStalePoints();   // a curve changed elsewhere: let its picks go
             _o.EnsurePpb(w);
             UpdateRange();
             ctx.FillRectangle(VelBg, new Rect(0, 0, w, h));
@@ -465,6 +466,7 @@ public sealed partial class PianoRollView
         // ---- gestures ----
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
+            DropStalePoints();
             var pt = e.GetCurrentPoint(this);
             var p = e.GetPosition(this);
             double beat = _o.XToBeat(p.X);

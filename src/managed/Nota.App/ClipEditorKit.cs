@@ -60,12 +60,30 @@ internal static class ClipEditorKit
             },
         };
 
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*,Auto"), ColumnSpacing = 12 };
+        // The right-hand group (snap, scale, Hear, the panel toggle) always keeps its width; on a
+        // narrow editor (a small detached window) the modes, palette and options in between
+        // scroll sideways under the wheel instead of pushing it off the end.
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
         row.Children.Add(cellHost);
+        var middle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         modes.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(modes, 1); row.Children.Add(modes);
-        if (afterModes is not null) { afterModes.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(afterModes, 2); row.Children.Add(afterModes); }
-        if (right is not null) { right.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(right, 4); row.Children.Add(right); }
+        middle.Children.Add(modes);
+        if (afterModes is not null) { afterModes.VerticalAlignment = VerticalAlignment.Center; middle.Children.Add(afterModes); }
+        var strip = new ScrollViewer
+        {
+            Content = middle, HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        strip.PointerWheelChanged += (_, e) =>
+        {
+            double max = Math.Max(0, strip.Extent.Width - strip.Viewport.Width);
+            if (max <= 0) return;
+            double d = Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y) ? e.Delta.X : e.Delta.Y;
+            strip.Offset = new Vector(Math.Clamp(strip.Offset.X - d * 40, 0, max), 0);
+            e.Handled = true;
+        };
+        Grid.SetColumn(strip, 1); row.Children.Add(strip);
+        if (right is not null) { right.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(right, 2); row.Children.Add(right); }
         return new Border
         {
             Height = HeaderH, Background = NotaPalette.Panel, BorderBrush = NotaPalette.BorderDefault,

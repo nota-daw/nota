@@ -59,6 +59,7 @@ public sealed partial class PianoRollView
             _strokePath.Clear();
             _strokePath.Add((raw, YToPitch(p.Y)));
             _drag = Mode.Stroke;
+            _lastGrid = p;
             Cursor = DrawCursor;
             e.Pointer.Capture(this);
             RebuildStroke();
@@ -73,6 +74,7 @@ public sealed partial class PianoRollView
             }
             else _strokePath.Add(s);
             RebuildStroke();
+            _lastGrid = p;   // the auto-scroll tick continues from here
             EvaluateAutoScroll(p);
         }
 
@@ -85,7 +87,9 @@ public sealed partial class PianoRollView
             _o.ReplaceAll(_preDrag, _preDragOwners);
             _o._selection.Clear();
             var placed = _strokeTool == EditTool.Paint ? PaintNotes(out double len, out float vel) : LineNotes(out len, out vel);
-            double first = _o.TimelineStartBeat, end = _o._set.EditorEnd(_strokeSlot);
+            // Without Auto expand the stroke stays inside its own clip, both ends.
+            double first = _o.AutoExpand ? _o.TimelineStartBeat : Math.Max(_o.TimelineStartBeat, _o._set.EditorStart(_strokeSlot));
+            double end = _o._set.EditorEnd(_strokeSlot);
             foreach (var (beat, pitch) in placed)
             {
                 if (beat < first - 1e-9 || (!_o.AutoExpand && beat >= end - 1e-9)) continue;
@@ -125,6 +129,7 @@ public sealed partial class PianoRollView
         private void EndStroke(bool commit)
         {
             StopAutoScroll();
+            _autoMinViewY = _autoMaxViewY = double.NaN;
             _drag = Mode.None;
             Cursor = DrawCursor;
             if (!commit)
@@ -163,6 +168,7 @@ public sealed partial class PianoRollView
             _muting.Clear();
             _drag = Mode.MuteSweep;
             _muteLast = GridPoint(p);
+            _lastGrid = p;
             HitSet.AddSegment(_muting, _muteLast, _muteLast, Boxes(), Touchable);
             e.Pointer.Capture(this);
         }
@@ -172,12 +178,14 @@ public sealed partial class PianoRollView
             var at = GridPoint(p);
             HitSet.AddSegment(_muting, _muteLast, at, Boxes(), Touchable);
             _muteLast = at;
+            _lastGrid = p;
             EvaluateAutoScroll(p);
         }
 
         private void EndMute(bool commit)
         {
             StopAutoScroll();
+            _autoMinViewY = _autoMaxViewY = double.NaN;
             _drag = Mode.None;
             var touched = _muting.Where(i => i >= 0 && i < _o._notes.Count).ToList();
             _muting.Clear();
