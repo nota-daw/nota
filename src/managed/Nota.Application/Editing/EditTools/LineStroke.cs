@@ -18,19 +18,23 @@ public static class LineStroke
     public const float CurveAmount = 0.6f;
 
     /// <summary>The notes (start beat, pitch) along a line from <paramref name="a"/> to
-    /// <paramref name="b"/>, a step apart, in time order; both ends are always there.</summary>
+    /// <paramref name="b"/>, in time order: one every <paramref name="step"/> from the start (so
+    /// they stay on the grid the start is on), and the end. A step that would leave less than a
+    /// step before the end is left out, so no note overlaps the last.</summary>
     public static List<(double Beat, int Pitch)> Notes((double Beat, int Pitch) a, (double Beat, int Pitch) b, double step)
     {
         if (b.Beat < a.Beat) (a, b) = (b, a);
         var outp = new List<(double, int)>();
         double span = b.Beat - a.Beat;
-        int n = step <= 0 ? 0 : (int)Math.Round(span / step);
-        if (n <= 0) { outp.Add((a.Beat, a.Pitch)); if (span > 1e-9 || b.Pitch != a.Pitch) outp.Add((b.Beat, b.Pitch)); return outp; }
-        for (int k = 0; k <= n; k++)
-        {
-            double t = (double)k / n;
-            outp.Add((a.Beat + span * t, (int)Math.Round(a.Pitch + (b.Pitch - a.Pitch) * t)));
-        }
+        outp.Add((a.Beat, a.Pitch));
+        if (span <= 1e-9) { if (b.Pitch != a.Pitch) outp.Add((b.Beat, b.Pitch)); return outp; }
+        if (step > 0)
+            for (int k = 1; a.Beat + k * step <= b.Beat - step + 1e-9; k++)
+            {
+                double beat = a.Beat + k * step;
+                outp.Add((beat, (int)Math.Round(a.Pitch + (b.Pitch - a.Pitch) * (beat - a.Beat) / span)));
+            }
+        outp.Add((b.Beat, b.Pitch));
         return outp;
     }
 

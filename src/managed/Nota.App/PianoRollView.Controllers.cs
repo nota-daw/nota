@@ -613,7 +613,7 @@ public sealed partial class PianoRollView
                 else
                 {
                     _drag = Drag.Draw;
-                    _straight = (e.KeyModifiers & KeyModifiers.Alt) != 0 || _shapeTool == EditTool.Line;
+                    _straight = _shapeTool == EditTool.Line || (_shapeTool != EditTool.Paint && (e.KeyModifiers & KeyModifiers.Alt) != 0);   // Paint keeps its path under ⌥
                     _stroke.Add((local, YToValue(p.Y)));
                     ApplyStroke(StrokeSamples());
                 }

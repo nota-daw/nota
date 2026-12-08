@@ -4091,6 +4091,8 @@ public sealed partial class PianoRollView : UserControl
             if (!left && !right) return;
             var p = e.GetPosition(this);
             bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+            // Split and Mute act on notes only: nothing happens in the lane, as in the other lanes.
+            if (left && ActiveTool is EditTool.Split or EditTool.Mute) { e.Handled = true; return; }
             // Draw (specs/125, FR-017): a drag sets each stem it passes to the height under the pointer.
             // Paint sets them the same way, one value per stem; Line ramps from the press to the pointer.
             if (left && ActiveTool is EditTool.Draw or EditTool.Paint or EditTool.Line)

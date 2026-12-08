@@ -124,8 +124,10 @@ internal static class EditToolTests
         yield return (r1.SequenceEqual(r2) && r1.All(n => ScaleSnap.InScale(n.Pitch, cMinor, 0)),
             "paint: Random with the same seed paints the same notes, in the scale");
         var line = LineStroke.Notes((0.1, 60), (1.9, 67), 0.5);
-        yield return (line[0] == (0.1, 60) && line[^1] == (1.9, 67) && line.Count == 5,
-            "line: notes a step apart, both ends placed");
+        var grid = LineStroke.Notes((0, 60), (2, 64), 0.5);
+        yield return (line.Count == 4 && line.Zip(new[] { 0.1, 0.6, 1.1, 1.9 }).All(z => Math.Abs(z.First.Beat - z.Second) < 1e-9) && line[0] == (0.1, 60) && line[^1] == (1.9, 67)
+                      && grid.Select(n => n.Beat).SequenceEqual(new[] { 0.0, 0.5, 1.0, 1.5, 2.0 }),
+            "line: notes a step apart from the start (on its grid), both ends placed, none overlapping the end");
         var rampC = LineStroke.Ramp((0, 0), (1, 1), LineShape.Curve, 0.25);
         var rampS = LineStroke.Ramp((0, 0), (1, 1), LineShape.Steps, 0.25);
         yield return (rampC.Count == 2 && rampC[0].Curve == LineStroke.CurveAmount && rampS.Count == 9

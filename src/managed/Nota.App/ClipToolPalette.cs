@@ -99,10 +99,11 @@ internal sealed class ClipToolPalette : StackPanel
         _optionsFor = active;
     }
 
-    // The active tool's options, or nothing when it has none in this editor.
+    // The active tool's options, or nothing when it has none in this editor. The audio editor
+    // reads only Line's (its envelope ramp's shape and step).
     private Control? Options(EditTool tool)
     {
-        if (_kind != ToolEditor.Midi) return null;
+        if (_kind != ToolEditor.Midi && tool != EditTool.Line) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         switch (tool)
         {

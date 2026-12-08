@@ -1166,6 +1166,7 @@ public sealed class AudioClipEditorView : UserControl
         /// <summary>Drop a marker drag or segment-tempo scrub: back to the committed markers.</summary>
         public bool CancelGesture()
         {
+            if (CancelLine()) return true;
             if (_drag < 0 && _bpmScrubSeg < 0) return false;
             RestoreCommitted();
             return true;
@@ -1242,6 +1243,17 @@ public sealed class AudioClipEditorView : UserControl
                 if (q.beat < a - 1e-9 || q.beat > z + 1e-9) _env.Add(new EnvPt { beat = q.beat, val = q.val, curve = q.curve });
             foreach (var q in ramp) _env.Add(new EnvPt { beat = q.Beat, val = Math.Clamp(q.Value, _envMin, _envMax), curve = q.Curve });
             _env.Sort((x, y) => x.beat.CompareTo(y.beat));
+        }
+
+        // A Line drag cut short (Esc, capture lost): the envelope goes back to how it was.
+        private bool CancelLine()
+        {
+            if (!_lining) return false;
+            _lining = false;
+            _env.Clear();
+            foreach (var q in _lineOrig) _env.Add(new EnvPt { beat = q.beat, val = q.val, curve = q.curve });
+            Redraw();
+            return true;
         }
 
         /// <summary>Line from a clip edge starts or ends silent (set for the volume envelope).</summary>
@@ -1365,7 +1377,14 @@ public sealed class AudioClipEditorView : UserControl
             {
                 e.Handled = true;
                 if (_slot) return;   // a Session slot is not split here
-                double c = XToFrac(e.GetPosition(this).X, W);
+                double px = e.GetPosition(this).X;
+                if (_envMode)
+                {
+                    // The envelope's axis is the played clip, left to right from its start.
+                    SplitRequested?.Invoke(_placeStart + SnapEnv(EnvXToBeat(px, W)) * _placeLen / _clipBeats);
+                    return;
+                }
+                double c = XToFrac(px, W);
                 if (_mk.Count > 1) c = SnapWarp(c * TotalBeats) / TotalBeats;
                 SplitRequested?.Invoke(Map.ArrangementBeatAtContent(c));
                 return;
@@ -1701,6 +1720,7 @@ public sealed class AudioClipEditorView : UserControl
             _seekDrag = false;
             // Capture taken away mid-drag (window deactivated, a popup): nothing half-committed.
             if (_drag >= 0 || _bpmScrubSeg >= 0) { _gesturePointer = null; RestoreCommitted(); }
+            CancelLine();
             base.OnPointerCaptureLost(e);
         }
 
