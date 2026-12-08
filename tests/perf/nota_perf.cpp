@@ -243,7 +243,15 @@ std::string instrumentName(int kind) {
     }
 }
 
+// External MIDI (devices/ExternalMidi.h) renders silence and hands its notes to the MIDI out
+// thread, which wakes every millisecond of wall time. Callgrind counts that thread too, and under
+// Valgrind a render takes far longer than in real time, so the count follows how long the run
+// took, not the code: a change that never touches it came out a quarter slower (#1227). It has no
+// DSP to measure, so it gets no row.
+constexpr int kExternalMidiKind = 19;
+
 bool instrumentKindExists(int kind) {
+    if (kind == kExternalMidiKind) return false;
     if (kind == 0) return true;
     NotaEngine* e = nota_engine_create();
     const int t = nota_engine_add_instrument_track(e);

@@ -556,6 +556,13 @@ NotaResult nota_clip_set_arrangement_loop(NotaEngine* e, int32_t track_id, int32
                ? NOTA_OK
                : NOTA_ERR_INVALID_ARG;
 }
+NotaResult nota_clip_clear_arrangement_loop(NotaEngine* e, int32_t track_id, int32_t clip_index, int32_t checkpoint) {
+    return e && nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id)
+                       .clip(clip_index)
+                       .clearArrangementLoop(checkpoint != 0)
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
+}
 int32_t nota_clip_audio_loop_timing(
     NotaEngine* e, int32_t track_id, int32_t clip_index, double* offset, double* duration, int32_t* fades) {
     return e && offset && duration && fades &&

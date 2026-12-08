@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The clip-tools panel on the right of the piano roll (nota-design "Nota Clip Editor" 1a):
-// Generate / Transform segments, the tool list (the chosen one on Brass Wash with a 2px
-// brass bar), a parameter list built from the tool's own descriptor (no per-tool panel),
-// the seed, the Replace / Add output, and at the foot the result line, Apply — solid brass
-// only while something is pending — and Revert / Defaults. Every knob move re-runs the
-// tool and previews the result in the roll (brass outlines over the notes) — audible,
-// undo-free — so Apply is a decision the user has already heard.
+// The Generate section of the MIDI clip editor's side panel (specs/125; nota-design "Nota Clip
+// Editor" 1a): Generate / Transform segments, the tool as a dropdown, a parameter list built
+// from the tool's own descriptor (no per-tool panel), the seed, the Replace / Add output, and
+// at the foot the result line, Apply — solid brass only while something is pending — with
+// Revert, and Defaults. Every knob move re-runs the tool and previews the result in the roll
+// (brass outlines over the notes) — audible, undo-free — so Apply is a decision the user has
+// already heard. The preview runs only while the section is on screen.
 
 using System;
 using System.Collections.Generic;
@@ -26,14 +26,22 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
-public sealed class MidiToolsView : UserControl
+public sealed class MidiToolsView
 {
     private readonly PianoRollView _roll;
 
-    public ColumnFlow Flow { get; }
+    /// <summary>The section's body.</summary>
+    public Control Body { get; }
+
+    /// <summary>Rows the panel may move to "More…" when the section is too tall for it, most
+    /// important first: the tool's parameters in its own order, then Output, Seed and Defaults.
+    /// The panel takes them from the end, one at a time, so the result line and Apply / Revert
+    /// always stay in view. A new array whenever the tool changes.</summary>
+    public Control[] Secondary { get; private set; } = Array.Empty<Control>();
+    private Control _seedRow = null!, _output = null!, _defaults = null!;
     private readonly Dictionary<string, MidiToolSettings> _settings = new(StringComparer.Ordinal);
 
-    private readonly StackPanel _toolList = new();
+    private readonly TextBlock _toolText = new() { FontSize = NotaType.Body };
     private readonly StackPanel _paramList = new() { Spacing = 9 };
     private readonly TextBlock _paramTitle = new();
     private readonly TextBlock _scopeText = Meta("");
@@ -59,10 +67,6 @@ public sealed class MidiToolsView : UserControl
     public MidiToolsView(PianoRollView roll)
     {
         _roll = roll;
-        Background = NotaPalette.Panel;
-        BorderBrush = NotaPalette.BorderDefault;
-        BorderThickness = new Thickness(1, 0, 0, 0);
-
         var kinds = Segments(new[] { Loc.T("midi_tools.generate"), Loc.T("midi_tools.transform") }, 0, i =>
         {
             var kind = i == 0 ? MidiToolKind.Generate : MidiToolKind.Transform;
@@ -88,9 +92,10 @@ public sealed class MidiToolsView : UserControl
         var seedRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Margin = new Thickness(0, 2, 0, 0) };
         seedRow.Children.Add(seedBox);
         Grid.SetColumn(reroll, 1); seedRow.Children.Add(reroll);
+        _seedRow = seedRow;
         var parameters = Section(title, 9, _paramList, seedRow);
 
-        var output = Section(SectionTitle(Loc.T("common.output"), _scopeText), 8,
+        var output = _output = Section(SectionTitle(Loc.T("common.output"), _scopeText), 8,
             Segments(new[] { Loc.T("midi_tools.replace"), Loc.T("midi_tools.add") }, 0, i =>
             {
                 _blend = i == 0 ? MidiToolBlend.Replace : MidiToolBlend.Add;
@@ -100,25 +105,16 @@ public sealed class MidiToolsView : UserControl
         _applyButton = new Button { Content = Loc.T("midi_tools.apply"), Height = 30, FontSize = NotaType.Name, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "primary" } };
         _applyButton.Click += (_, _) => Apply();
         _resultText.HorizontalAlignment = HorizontalAlignment.Center;
-        var foot = new StackPanel
-        {
-            Spacing = 6,
-            Children =
-            {
-                _resultText, _applyButton,
-                Pair(ClipEditorKit.Button(Loc.T("midi_tools.revert"), Revert), ClipEditorKit.Button(Loc.T("midi_tools.defaults"), ResetTool)),
-            },
-        };
-        foot.Margin = new Thickness(14, 10, 14, 12);
+        var revert = ClipEditorKit.Button(Loc.T("midi_tools.revert"), Revert);
+        revert.Height = 30;
+        var applyRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
+        applyRow.Children.Add(_applyButton);
+        Grid.SetColumn(revert, 1); applyRow.Children.Add(revert);
+        var defaults = _defaults = ClipEditorKit.Button(Loc.T("midi_tools.defaults"), ResetTool);
+        var foot = new StackPanel { Spacing = 6, Children = { _resultText, applyRow, defaults } };
 
-        // The right padding keeps 8px clear of the overlay scrollbar. Like the inspector, the
-        // panel takes a second column when one would scroll (specs/055).
-        var tools = new StackPanel { Spacing = 10, Children = { kinds, _toolList } };
-        Flow = new ColumnFlow(new SectionColumns(10, tools, parameters, output), foot, new Thickness(14, 12, 14, 0), ToolsW - 1)
-        {
-            Reserve = MinCanvasW,
-        };
-        Content = Flow;
+        var toolPick = Dropdown(_toolText, ShowToolMenu);
+        Body = new StackPanel { Spacing = 12, Children = { kinds, toolPick, parameters, output, foot } };
 
         RebuildToolList();
         RebuildParams();
@@ -126,7 +122,7 @@ public sealed class MidiToolsView : UserControl
         // A preview must not outlive the rail: switching clips replaces the whole editor,
         // and the engine is still holding the previewed notes with nothing in undo to get
         // back from them.
-        DetachedFromVisualTree += (_, _) => _roll.CancelPreview();
+        Body.DetachedFromVisualTree += (_, _) => _roll.CancelPreview();
         Resync();
         PaintResult(null);
     }
@@ -262,48 +258,23 @@ public sealed class MidiToolsView : UserControl
     private void RebuildToolList()
     {
         _setKind(_kind == MidiToolKind.Generate ? 0 : 1);
-        _toolList.Children.Clear();
+        _toolText.Text = _tool?.Name ?? Loc.T("midi_tools.pick_a_tool");
+        _toolText.Foreground = _tool is null ? NotaPalette.TextTertiary : NotaPalette.TextPrimary;
+    }
+
+    // The kind's tools as a menu, each with its blurb as the tooltip; the current one checked.
+    private void ShowToolMenu(Control anchor)
+    {
+        var menu = new MenuFlyout();
         foreach (var tool in MidiToolCatalog.All.Where(t => t.Kind == _kind))
         {
-            bool active = _tool?.Id == tool.Id;
-            var name = new TextBlock
-            {
-                Text = tool.Name, FontSize = NotaType.Name, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center,
-                Foreground = active ? NotaPalette.TextPrimary : NotaPalette.TextSecondary,
-            };
-            var row = new Border
-            {
-                Height = 26, CornerRadius = NotaRadius.Cell, Padding = new Thickness(10, 0),
-                Background = active ? NotaPalette.SurfaceHover : Brushes.Transparent,
-                Cursor = new Cursor(StandardCursorType.Hand),
-                Child = new Grid
-                {
-                    Children =
-                    {
-                        new Border
-                        {
-                            Width = 2, Margin = new Thickness(-10, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Left,
-                            Background = active ? NotaPalette.Accent : Brushes.Transparent,
-                        },
-                        name,
-                    },
-                },
-            };
-            if (!string.IsNullOrEmpty(tool.Blurb)) ToolTip.SetTip(row, tool.Blurb);
-            if (!active)
-            {
-                row.PointerEntered += (_, _) => row.Background = NotaPalette.SurfaceRaised;
-                row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
-            }
+            var item = new MenuItem { Header = tool.Name, ToggleType = MenuItemToggleType.Radio, IsChecked = _tool?.Id == tool.Id };
+            if (!string.IsNullOrEmpty(tool.Blurb)) ToolTip.SetTip(item, tool.Blurb);
             var captured = tool;
-            row.PointerPressed += (_, e) =>
-            {
-                if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
-                e.Handled = true;
-                SelectTool(captured);
-            };
-            _toolList.Children.Add(row);
+            item.Click += (_, _) => SelectTool(captured);
+            menu.Items.Add(item);
         }
+        menu.ShowAt(anchor);
     }
 
     // --- parameter list ---------------------------------------------------
@@ -315,10 +286,23 @@ public sealed class MidiToolsView : UserControl
         if (_tool is null)
         {
             _paramList.Children.Add(new TextBlock { Text = Loc.T("midi_tools.pick_a_tool_to_see"), FontSize = NotaType.Body, Foreground = NotaPalette.TextTertiary });
+            RebuildSecondary();
             return;
         }
         var settings = SettingsFor(_tool);
         foreach (var p in _tool.Params) _paramList.Children.Add(ParamRow(p, settings));
+        RebuildSecondary();
+    }
+
+    // The rows "More…" may take, most important first (it takes them from the end).
+    private void RebuildSecondary()
+    {
+        var rows = new List<Control>();
+        if (_tool is not null) rows.AddRange(_paramList.Children);
+        rows.Add(_output);
+        rows.Add(_seedRow);
+        rows.Add(_defaults);
+        Secondary = rows.ToArray();
     }
 
     private Control ParamRow(MidiToolParam p, MidiToolSettings settings)

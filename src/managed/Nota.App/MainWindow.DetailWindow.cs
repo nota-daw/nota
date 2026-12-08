@@ -62,6 +62,7 @@ public partial class MainWindow
 
         var win = new DetailWindow(this, _vm.Settings);
         win.DockRequested += DockDetail;
+        win.Deactivated += OnDeactivatedReleaseTools;   // a held tool key never outlives its focus
         win.EnableMidiLearn(_learn);   // so the popped-out chain/clip editor can be mapped
         _controllerMenu?.Attach(win);  // …and rebound from a control's menu (specs/051 Story 7)
         if (NewControllerOverlay() is { } chainOverlay) win.AddBodyOverlay(chainOverlay);   // knob numbers, pickup hints

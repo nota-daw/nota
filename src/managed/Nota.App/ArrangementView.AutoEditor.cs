@@ -219,6 +219,13 @@ public sealed partial class ArrangementView
         private (AutoPt left, AutoPt right)? HitSegment(TrackVM t, int row, Point pos)
         {
             var ordered = t.AutoPoints.OrderBy(p => p.Beat).ToList();
+            if (_o.AutoSteps(t) < 2)
+            {
+                // A smooth target: the hit test every curve editor shares (SegmentBend, FR-028b).
+                var pts = ordered.ConvertAll(q => new Nota.Application.Editing.BendPoint(q.Beat, q.Value, q.Curve));
+                int s = Nota.Application.Editing.SegmentBend.Hit(pts, pos.X, pos.Y, _o.BeatToX, _o.XToBeat, v => ValueToY(t, row, (float)v));
+                return s >= 0 ? (ordered[s], ordered[s + 1]) : null;
+            }
             double beat = _o.XToBeat(pos.X);
             for (int k = 1; k < ordered.Count; k++)
             {
@@ -250,12 +257,8 @@ public sealed partial class ArrangementView
             if (_bendLeft is null || _bendRight is null || _bendTrack is null) return;
             int i = _rows.IndexOf(_bendTrack);
             if (i < 0) return;
-            float v0 = _bendLeft.Value, v1 = _bendRight.Value;
-            if (Math.Abs(v1 - v0) < 1e-4f) { _bendLeft.Curve = 0f; _owner.InvalidateVisual(); return; }
-            double val = YToValue(_bendTrack, i, pos.Y);
-            double frac = Math.Clamp((val - v0) / (v1 - v0), 0.01, 0.99);
-            // The curve whose midpoint reaches the pointer (#591).
-            _bendLeft.Curve = Nota.Application.Editing.AutomationCurve.FromMidpoint(frac);
+            // The curve whose midpoint reaches the pointer (#591, SegmentBend).
+            _bendLeft.Curve = Nota.Application.Editing.SegmentBend.Bend(_bendLeft.Value, _bendRight.Value, YToValue(_bendTrack, i, pos.Y));
             CommitAutoDuringDrag(_bendTrack);   // engine follows the curve bend live
             _owner.InvalidateVisual();
         }

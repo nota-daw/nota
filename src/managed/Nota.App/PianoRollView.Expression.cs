@@ -24,6 +24,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Application.Editing.EditTools;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -80,6 +81,7 @@ public sealed partial class PianoRollView
     {
         if (m == _laneMode) return;
         _ctlLane.ResetGesture();
+        _expr.ForgetPoints();
         _laneMode = m;
         if (m == LaneMode.Controller && _laneCtl < 0) _laneCtl = DefaultController();
         UpdateControllerPicker(_primaryControllerPicker, _laneCtl < 0 ? MidiController.Sustain : _laneCtl);
@@ -252,12 +254,12 @@ public sealed partial class PianoRollView
 
     // ---- an MPE lane -----------------------------------------------------------------------
 
-    private sealed class ExpressionLane : Control
+    private sealed partial class ExpressionLane : Control
     {
         private readonly PianoRollView _o;
         public ExpressionLane(PianoRollView o) { _o = o; }
 
-        private enum Drag { None, Point, Draw }
+        private enum Drag { None, Point, Draw, Box, Move, Erase, Shape }
         private Drag _drag;
         // The notes a gesture edits, and the curve each started with (of this lane's dim).
         private readonly Dictionary<int, List<(float Beat, float Value)>> _orig = new();
@@ -335,6 +337,7 @@ public sealed partial class PianoRollView
         {
             double w = Bounds.Width, h = Bounds.Height;
             if (w <= 0) return;
+            if (_drag == Drag.None) DropStalePoints();   // a curve changed elsewhere: let its picks go
             _o.EnsurePpb(w);
             UpdateRange();
             ctx.FillRectangle(VelBg, new Rect(0, 0, w, h));
@@ -384,7 +387,7 @@ public sealed partial class PianoRollView
                     {
                         double px = x0 + c[k].Beat * ppb;
                         if (px > x1 + 0.5) continue;
-                        bool hot = _hoverPt == (i, k) || (_drag == Drag.Point && _ptNote == i && _ptIdx == k);
+                        bool hot = _hoverPt == (i, k) || (_drag == Drag.Point && _ptNote == i && _ptIdx == k) || _selPts.Contains((i, k));
                         double r = hot ? 3.5 : 2.5;
                         ctx.FillRectangle(hot ? PointHot : PointFill, new Rect(px - r, ValueToY(c[k].Value) - r, r * 2, r * 2), (float)NotaSkin.MapRadius(1));
                     }
@@ -400,6 +403,7 @@ public sealed partial class PianoRollView
                 _rangeRect = new Rect(0, 0, 4 + ft.Width + 2 + 6 + 4, 3 + ft.Height + 2);
             }
             else _rangeRect = default;
+            DrawBox(ctx);
             _o.DrawOutsideClip(ctx, w, h);
         }
 
@@ -462,6 +466,7 @@ public sealed partial class PianoRollView
         // ---- gestures ----
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
+            DropStalePoints();
             var pt = e.GetCurrentPoint(this);
             var p = e.GetPosition(this);
             double beat = _o.XToBeat(p.X);
@@ -484,7 +489,9 @@ public sealed partial class PianoRollView
             if (!pt.Properties.IsLeftButtonPressed || _o.CreateExpression is null) return;
 
             var hit = PointAt(p);
-            if (e.ClickCount == 2)
+            var tool = ActiveTool;
+            ClipToolKeys.GestureStarted();
+            if (e.ClickCount == 2 && tool != EditTool.Erase)
             {
                 if (hit.Note >= 0) { EditOne(hit.Note, c => c.RemoveAt(hit.Idx)); }
                 else
@@ -502,6 +509,7 @@ public sealed partial class PianoRollView
                 e.Handled = true;
                 return;
             }
+            if (ToolPress(e, p, beat, shift, tool, ref hit)) return;
 
             _orig.Clear(); _work.Clear(); _stroke.Clear();
             if (hit.Note >= 0)
@@ -529,6 +537,8 @@ public sealed partial class PianoRollView
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             var p = e.GetPosition(this);
+            if (ToolMove(p)) return;
+            if (_drag == Drag.None) TrackHover(p);
             if (_drag == Drag.Point)
             {
                 var n = _o._notes[_ptNote];
@@ -560,6 +570,7 @@ public sealed partial class PianoRollView
 
         protected override void OnPointerExited(PointerEventArgs e)
         {
+            _o.SetExpressionHover(null);
             if (_hoverPt.Note < 0 && !_rangeHot) return;
             _hoverPt = (-1, -1); _rangeHot = false; Cursor = null;
             InvalidateVisual();
@@ -568,13 +579,14 @@ public sealed partial class PianoRollView
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             if (_drag == Drag.None) return;
+            if (ToolRelease()) { e.Pointer.Capture(null); return; }
             bool draw = _drag == Drag.Draw;
             _drag = Drag.None;
             e.Pointer.Capture(null);
             // Thin to what the eye can tell apart: a pixel and a half of the lane's scale.
             float tol = (float)Math.Abs(YToValue(Bounds.Height / 2) - YToValue(Bounds.Height / 2 + 1.5));
             foreach (var (i, c) in _work)
-                if (CanEditNote(i)) _o._notes[i] = _o.WithCurve(_o._notes[i], Dim, draw && !_straight ? Thin(c, tol) : c);
+                if (CanEditNote(i)) _o._notes[i] = _o.WithCurve(_o._notes[i], Dim, c.Count == 0 ? null : draw && !_straight ? Thin(c, tol) : c);
             _orig.Clear(); _work.Clear(); _stroke.Clear(); _ptNote = _ptIdx = -1;
             _o.Invalidate();
             _o.CommitNotes(); _o.Changed?.Invoke();

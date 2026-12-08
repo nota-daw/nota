@@ -508,6 +508,12 @@ public sealed partial class NotaEngine
             checkpoint ? 1 : 0) == NativeMethods.NotaResult.Ok;
     }
 
+    public bool ClearArrangementClipLoop(int trackId, int clipIndex, bool checkpoint)
+    {
+        ThrowIfDisposed();
+        return NativeMethods.ClipClearArrangementLoop(_handle, trackId, clipIndex, checkpoint ? 1 : 0) == NativeMethods.NotaResult.Ok;
+    }
+
     public bool RestoreClipSourceId(int trackId, int clipIndex, ulong sourceId)
     { ThrowIfDisposed(); return NativeMethods.ClipRestoreSourceId(_handle, trackId, clipIndex, sourceId) == NativeMethods.NotaResult.Ok; }
 

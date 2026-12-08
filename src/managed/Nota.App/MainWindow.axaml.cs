@@ -469,6 +469,18 @@ public partial class MainWindow : Window
         {
             if (_editorRoll is { IsSessionSlot: false } roll) roll.ProjectMeterGrid = Timeline.ProjectMeterGrid;
         };
+        // The clip editor's side panel: its side, and per editor kind shown and picked section.
+        ClipPanelPrefs.Load(vm.Settings.Current);
+        ClipPanelPrefs.Changed -= OnClipPanelPrefsChanged;
+        ClipPanelPrefs.Changed += OnClipPanelPrefsChanged;
+        ClipToolPrefs.Load(vm.Settings.Current);
+        ClipToolPrefs.Persist -= OnClipPanelPrefsChanged;
+        ClipToolPrefs.Persist += OnClipPanelPrefsChanged;
+        // A tap of the secondary-tool key in a clip editor (no gesture during it) still cycles
+        // the detail tabs; a hold never outlives the window's focus.
+        ClipToolKeys.TapHoldKey = ToggleDetailTab;
+        Deactivated -= OnDeactivatedReleaseTools;
+        Deactivated += OnDeactivatedReleaseTools;
         // The piano roll's note audition (speaker chip) persists too.
         PianoRollView.AuditionEnabled = vm.Settings.Current.PianoRollAudition;
         PianoRollView.AuditionToggled -= OnAuditionToggled;
@@ -481,6 +493,8 @@ public partial class MainWindow : Window
         PianoRollView.VelocityWheelMultiplier = Nota.Application.Editing.VelocityWheel.ClampMultiplier(vm.Settings.Current.PianoRollVelocityWheelMultiplier);
         // The piano roll's key labels (every note, not just C) persist the same way.
         PianoRollView.SetLabelAllNotes(vm.Settings.Current.PianoRollLabelAllNotes);
+        PianoRollView.SingleClickAddsNote = vm.Settings.Current.PianoRollSingleClickAddsNote;
+        vm.Settings.Changed += () => PianoRollView.SingleClickAddsNote = vm.Settings.Current.PianoRollSingleClickAddsNote;
         vm.Settings.Changed += () => PianoRollView.SetLabelAllNotes(vm.Settings.Current.PianoRollLabelAllNotes);
         _ = vm.Engine.SetClickSoundAsync(false, vm.Settings.Current.MetronomeSounds.Normal);
         _ = vm.Engine.SetClickSoundAsync(true, vm.Settings.Current.MetronomeSounds.Strong);
@@ -1056,6 +1070,16 @@ public partial class MainWindow : Window
     {
         if (_vm is null) return;
         _vm.Settings.Current.PianoRollNoteColorByArticulation = PianoRollView.NoteColorByArticulation;
+        _vm.Settings.Save();
+    }
+
+    private static void OnDeactivatedReleaseTools(object? sender, EventArgs e) => ClipToolKeys.Release();
+
+    private void OnClipPanelPrefsChanged()
+    {
+        if (_vm is null) return;
+        ClipPanelPrefs.Store(_vm.Settings.Current);
+        ClipToolPrefs.Store(_vm.Settings.Current);
         _vm.Settings.Save();
     }
 

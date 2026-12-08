@@ -74,6 +74,10 @@ bool Engine::Clip::setArrangementLoop(double begin, double end, double offset, d
     auto p = impl_.lock();
     return p && p->runtime.clips().setArrangementClipLoop(trackId_, index_, begin, end, offset, duration, checkpoint);
 }
+bool Engine::Clip::clearArrangementLoop(bool checkpoint) {
+    auto p = impl_.lock();
+    return p && p->runtime.clips().clearArrangementClipLoop(trackId_, index_, checkpoint);
+}
 bool Engine::Clip::restoreSourceId(uint64_t id) {
     auto p = impl_.lock();
     return p && p->runtime.clips().restoreClipSourceId(trackId_, index_, id);

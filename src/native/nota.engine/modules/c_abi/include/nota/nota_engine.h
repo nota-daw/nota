@@ -2071,6 +2071,10 @@ NOTA_API int32_t nota_clip_get_arrangement_loop(
     NotaEngine* engine, int32_t track_id, int32_t clip_index, double* begin, double* end, double* offset);
 NOTA_API NotaResult nota_clip_set_arrangement_loop(NotaEngine* engine, int32_t track_id, int32_t clip_index,
     double begin, double end, double offset, double duration, int32_t checkpoint);
+/* Turns an arrangement MIDI clip's loop off: it keeps its length and plays its notes once.
+ * A clip without a loop is OK unchanged; an audio clip is NOTA_ERR_INVALID_ARG. */
+NOTA_API NotaResult nota_clip_clear_arrangement_loop(
+    NotaEngine* engine, int32_t track_id, int32_t clip_index, int32_t checkpoint);
 /* Persists the playback timing retained by a split audio loop. */
 NOTA_API int32_t nota_clip_audio_loop_timing(
     NotaEngine* engine, int32_t track_id, int32_t clip_index, double* offset, double* duration, int32_t* fades);

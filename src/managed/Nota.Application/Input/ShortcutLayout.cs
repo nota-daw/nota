@@ -30,8 +30,8 @@ public static class ShortcutLayout
             transport = Loc.T("common.transport"), track = Loc.T("common.track"), arrangement = Loc.T("keys.group.arrangement"),
             grid = Loc.T("common.grid"), session = Loc.T("commands.session"), roll = Loc.T("common.piano_roll"),
             devices = Loc.T("keys.group.devices"), modular = Loc.T("keys.group.modular"), browser = Loc.T("keys.group.browser"),
-            notes = Loc.T("keys.group.notes"), settings = Loc.T("common.settings"), help = Loc.T("commands.help");
-        string[] order = [file, edit, view, transport, track, arrangement, grid, session, roll, devices, modular, browser, notes, settings, help];
+            notes = Loc.T("keys.group.notes"), tools = Loc.T("keys.group.clip_tools"), settings = Loc.T("common.settings"), help = Loc.T("commands.help");
+        string[] order = [file, edit, view, transport, track, arrangement, grid, session, roll, tools, devices, modular, browser, notes, settings, help];
 
         var fixedRows = new Dictionary<string, List<ShortcutRow>>(StringComparer.Ordinal)
         {
@@ -106,6 +106,12 @@ public static class ShortcutLayout
                 F(Loc.T("preferences.click_a_key"), Loc.T("preferences.play_it_on_the_tracks")),
                 F(Loc.T("preferences.drag_on_the_keys"), Loc.T("preferences.zoom_rows_down_taller_up")),
                 F("⌥ + pinch", Loc.T("preferences.zoom_rows_trackpad")),
+            ],
+            [tools] =
+            [
+                F(Loc.T("keys.fixed.tool_right_click"), Loc.T("keys.fixed.tool_right_click_action")),
+                F(Loc.T("keys.fixed.segment_bend_drag"), Loc.T("keys.fixed.segment_bend_drag_action")),
+                F(Loc.T("keys.fixed.segment_bend_double_click"), Loc.T("keys.fixed.segment_bend_double_click_action")),
             ],
             [devices] =
             [
