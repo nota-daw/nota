@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Media;
+using Nota.Application;
 
 namespace Nota.App;
 
@@ -81,10 +82,9 @@ public sealed partial class PianoRollView
             if (clipEnd <= left || clip.StartBeat >= right || clip.Notes is not { } notes) continue;
             if (_set.IndexOf(track.Id, clip.ClipIndex) >= 0) continue;
             var brush = ArrangementView.TrackBrush(track.ColorIndex);
-            foreach (var note in notes)
+            foreach (var (note, noteBegin, noteEnd) in ReferenceSpans(clip, notes, left - clip.StartBeat, right - clip.StartBeat))
             {
-                double noteStart = clip.StartBeat + note.StartBeat;
-                double start = Math.Max(clip.StartBeat, noteStart), end = Math.Min(clipEnd, noteStart + note.LengthBeats);
+                double start = clip.StartBeat + noteBegin, end = clip.StartBeat + noteEnd;
                 if (end <= left || start >= right || start >= end) continue;
                 double x = BeatToX(start - Origin);
                 if (velocityLane)
@@ -105,6 +105,38 @@ public sealed partial class PianoRollView
         void AddRegion(double x0, double x1)
         {
             if (x1 > x0) region.Children.Add(new RectangleGeometry(new Rect(x0, 0, x1 - x0, height)));
+        }
+    }
+
+    // A reference clip's notes as clip-relative spans, cut to the clip. A looped Arrangement clip
+    // repeats its source region [Begin, End) from Offset, as the Arrangement draws it.
+    private static IEnumerable<(NotaNote Note, double Begin, double End)> ReferenceSpans(
+        ArrangementView.ClipVM clip, NotaNote[] notes, double visibleFrom, double visibleTo)
+    {
+        if (clip.ArrangementLoop is { } loop && loop.End > loop.Begin)
+        {
+            double period = loop.End - loop.Begin;
+            double phase = loop.Offset % period;
+            if (phase < 0) phase += period;
+            double from = Math.Max(0, visibleFrom), to = Math.Min(clip.LengthBeats, visibleTo);
+            double origin = Math.Floor((from + phase) / period) * period - phase;
+            for (int occurrence = 0; occurrence < 1024 && origin < to; ++occurrence, origin += period)
+            {
+                double begin = Math.Max(0, origin), end = Math.Min(clip.LengthBeats, origin + period);
+                foreach (var note in notes)
+                {
+                    double noteBegin = Math.Max(begin, origin + note.StartBeat - loop.Begin);
+                    double noteEnd = Math.Min(end, origin + note.StartBeat + note.LengthBeats - loop.Begin);
+                    if (noteBegin < noteEnd) yield return (note, noteBegin, noteEnd);
+                }
+            }
+            yield break;
+        }
+        foreach (var note in notes)
+        {
+            double noteBegin = Math.Max(0, note.StartBeat);
+            double noteEnd = Math.Min(clip.LengthBeats, note.StartBeat + note.LengthBeats);
+            if (noteBegin < noteEnd) yield return (note, noteBegin, noteEnd);
         }
     }
 }

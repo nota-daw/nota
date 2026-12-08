@@ -121,7 +121,7 @@ public sealed class SessionTools(IAudioEngine engine, IEngineDispatch dispatch, 
     [McpServerTool(Name = "clear_session_slot"), ToolSafety(Safety.Destroy), Description("Delete the clip in a session slot (stops it first if it is playing). Returns false if the slot was already empty.")]
     public Task<bool> ClearSessionSlot(int trackId, int scene) => Mutate(() => E.ClearSessionSlot(trackId, scene));
 
-    [McpServerTool(Name = "copy_session_slot"), ToolSafety(Safety.Change), Description(
+    [McpServerTool(Name = "copy_session_slot"), ToolSafety(Safety.Destroy), Description(
         "Copy a slot's clip (notes or audio, name, colour, launch properties) onto another slot, overwriting it. "
         + "Both tracks must be the same kind (MIDI→MIDI, audio→audio). move=true clears the source afterwards. One undo step.")]
     public Task<bool> CopySessionSlot(int srcTrackId, int srcScene, int dstTrackId, int dstScene, bool move = false) => Mutate(() =>
@@ -140,7 +140,7 @@ public sealed class SessionTools(IAudioEngine engine, IEngineDispatch dispatch, 
     public Task<Note[]> GetSessionNotes(int trackId, int scene)
         => Read(() => Array.ConvertAll(E.GetSessionNotes(trackId, scene), FromEngine));
 
-    [McpServerTool(Name = "set_session_notes"), ToolSafety(Safety.Change), Description("Replace all notes in a session MIDI slot (the slot must already hold a MIDI clip).")]
+    [McpServerTool(Name = "set_session_notes"), ToolSafety(Safety.Destroy), Description("Replace all notes in a session MIDI slot (the slot must already hold a MIDI clip).")]
     public Task SetSessionNotes(int trackId, int scene, Note[] notes)
         => Mutate(() => E.SetSessionNotes(trackId, scene, Array.ConvertAll(notes, ToEngine)));
 

@@ -33,6 +33,9 @@ public sealed class ModelConnection
     private readonly Dictionary<string, string> _sessionKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ModelInfo> _described = new(StringComparer.Ordinal);
     private IReadOnlyList<ModelInfo> _models = [];
+    // Bumped whenever the server (source, address, key) changes or what was learned is dropped,
+    // so a description still in flight from the old server is not filed under the new one.
+    private int _generation;
     private CancellationTokenSource? _connecting;
 
     public ModelConnection(ISettingsService settings, ClientFactory factory, IAssistantKeys keys)
@@ -211,6 +214,7 @@ public sealed class ModelConnection
     public async Task<ModelInfo?> DescribeAsync(string model, CancellationToken ct = default)
     {
         if (_described.TryGetValue(model, out var known)) return known;
+        int generation = _generation;
         try
         {
             var info = await Task.Run(async () =>
@@ -220,7 +224,7 @@ public sealed class ModelConnection
                 try { return await client.DescribeAsync(model, ct).ConfigureAwait(false); }
                 finally { (client as IDisposable)?.Dispose(); }
             }, ct).ConfigureAwait(true);
-            if (info is null) return null;
+            if (info is null || generation != _generation) return null;
             var listed = _models.FirstOrDefault(m => m.Id == model);
             info = WithLearnedTools(Merge(listed, info));
             _described[model] = info;
@@ -271,6 +275,7 @@ public sealed class ModelConnection
         foreach (var k in S.AssistantToolSupport.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
             S.AssistantToolSupport.Remove(k);
         _described.Clear();
+        _generation++;
         _settings.Save();
     }
 
@@ -280,6 +285,7 @@ public sealed class ModelConnection
         _connecting = null;
         _models = [];
         _described.Clear();
+        _generation++;
         State = ConnectionState.Idle;
         Error = null; ErrorKind = null;
         Changed?.Invoke();
