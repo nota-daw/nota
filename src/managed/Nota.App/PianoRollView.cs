@@ -1677,7 +1677,14 @@ public sealed partial class PianoRollView : UserControl
     public static bool VelocityWheelReversed { get; set; }
     /// <summary>Settings → Editing: a single click on empty grid adds a note (Select tool); off,
     /// it takes a double-click.</summary>
-    public static bool SingleClickAddsNote { get; set; }
+    public static bool SingleClickAddsNote
+    {
+        get => s_singleClickAddsNote;
+        set { if (s_singleClickAddsNote == value) return; s_singleClickAddsNote = value; SingleClickAddsNoteChanged?.Invoke(); }
+    }
+    private static bool s_singleClickAddsNote;
+    /// <summary>Raised when <see cref="SingleClickAddsNote"/> changes (open editors repaint their hint).</summary>
+    public static event Action? SingleClickAddsNoteChanged;
     public static double VelocityWheelMultiplier { get; set; } = 1.0;
 
     // Wheel moves closer together than this are one edit, one undo step.
@@ -2572,6 +2579,7 @@ public sealed partial class PianoRollView : UserControl
         private const double ClickSlop = 4;
         private bool _emptyClickMoved;
         private bool _createdOnFirstClick;
+        private EditTool _pressTool;   // the tool the last press used
         private Point _emptyPress;
         private double _stretchAnchor, _stretchEdge, _stretchPressBeat, _stretchMin, _stretchMax;
         private bool _duplicateStarted;
@@ -2928,6 +2936,7 @@ public sealed partial class PianoRollView : UserControl
             // The tool decides at the press (a hold that starts mid-drag changes nothing). Draw and
             // Erase take every click on its own, so quick clicks never read as a double-click.
             var tool = ActiveTool;
+            _pressTool = tool;
             ClipToolKeys.GestureStarted();
             int clicks = tool == EditTool.Select ? e.ClickCount : 1;
             if (clicks == 1) FlushPendingDraw();
@@ -3571,7 +3580,8 @@ public sealed partial class PianoRollView : UserControl
             if (_drag == Mode.Erase) { EndErase(commit: true); e.Pointer.Capture(null); return; }
             if (_drag == Mode.Stroke) { EndStroke(commit: true); e.Pointer.Capture(null); return; }
             if (_drag == Mode.MuteSweep) { EndMute(commit: true); e.Pointer.Capture(null); return; }
-            bool canDraw = SingleClickAddsNote && (_drag == Mode.Marquee && !_marqueeAdd || _drag == Mode.PlayheadPending)
+            // The setting is the Select tool's: Draw adds with one click, on the playhead line too.
+            bool canDraw = (SingleClickAddsNote || _pressTool != EditTool.Select) && (_drag == Mode.Marquee && !_marqueeAdd || _drag == Mode.PlayheadPending)
                 && !_emptyClickMoved && !BeyondClickSlop(e.GetPosition(this));
             bool offGrid = (e.KeyModifiers & KeyModifiers.Alt) != 0;
             EndDrag();
