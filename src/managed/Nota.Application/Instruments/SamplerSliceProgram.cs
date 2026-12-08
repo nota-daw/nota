@@ -28,6 +28,7 @@ public sealed record SamplerSliceProgram
     public static readonly SamplerSliceProgram Default = new();
 
     public bool Enabled { get; init; }
+    public bool OneShotPad { get; init; }
     public SamplerSlicePolicy Policy { get; init; } = SamplerSlicePolicy.Trigger;
     public bool Gate { get => Policy == SamplerSlicePolicy.Gate; init => Policy = value ? SamplerSlicePolicy.Gate : SamplerSlicePolicy.Trigger; }
     public SamplerPlayback Playback { get; init; }
@@ -46,6 +47,7 @@ public sealed record SamplerSliceProgram
     {
         if (other is null) return false;
         return Enabled == other.Enabled
+            && OneShotPad == other.OneShotPad
             && Policy == other.Policy
             && Playback == other.Playback
             && SliceLoop == other.SliceLoop
@@ -66,7 +68,8 @@ public sealed record SamplerSliceProgram
         int warpN = Math.Min(WarpMarkers.Count, MaxWarpMarkers);
         var bytes = new byte[HeaderV2 + cutN * sizeof(long) + warpN * 16];
         BinaryPrimitives.WriteUInt32LittleEndian(bytes, MagicV2);
-        int flags = (Enabled ? 1 : 0) | ((int)Policy << 1) | ((int)Playback << 3) | ((int)SliceLoop << 5) | ((int)WarpMode << 7);
+        int flags = (Enabled ? 1 : 0) | ((int)Policy << 1) | ((int)Playback << 3) | ((int)SliceLoop << 5)
+            | ((int)WarpMode << 7) | (OneShotPad ? (1 << 10) : 0);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), flags);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), Math.Clamp(FirstNote, 0, 127));
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(12), cutN);
@@ -169,6 +172,7 @@ public sealed record SamplerSliceProgram
         return new SamplerSliceProgram
         {
             Enabled = (flags & 1) != 0,
+            OneShotPad = ((flags >> 10) & 1) != 0,
             Policy = (SamplerSlicePolicy)pol,
             Playback = (SamplerPlayback)pb,
             SliceLoop = (SamplerSliceLoop)sl,

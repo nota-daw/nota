@@ -516,8 +516,37 @@ internal static class SamplerSliceTests
             };
             PresetService.ApplyInPlace(oldNamedDoc, e, t, -1);
             bool namedOk = Math.Abs(ParamOf("fsustain") - 0.15f) < 1e-4 && Math.Abs(ParamOf("fdecay") - 0.45f) < 1e-4;
-            yield return (Math.Abs(migDecay - 0.5f) < 1e-4 && Math.Abs(migSust - 0.2f) < 1e-4 && Math.Abs(migRel - 0.3f) < 1e-4 && acidOk && namedOk,
-                "legacy Sampler states & Acid Slice migrate amp ADSR into Filter Env");
+            // Old projects saved sd.Params with 30 floats and no Instrument.State blob.
+            bool projMigOk = false;
+            using (var pe = new NotaEngine())
+            {
+                int pt = pe.AddSamplerTrack(path, 60, false);
+                void SetP(string pid, float val) => pe.PluginParamSet(pt, -1,
+                    Enumerable.Range(0, pe.PluginParamCount(pt, -1)).Single(pi => pe.PluginParamId(pt, -1, pi) == pid), val);
+                SetP("decay", 0.42f);
+                SetP("sustain", 0.18f);
+                SetP("release", 0.27f);
+                SetP("envcutoff", 1f);
+                var doc = ProjectService.Capture(pe, new TransportState(120, 1, false, false), []);
+                var ptDto = doc.Tracks.First(tr => tr.Instrument?.Kind == 1);
+                ptDto.Instrument!.Sampler!.Params = ptDto.Instrument.Sampler.Params[..30];
+                ptDto.Instrument.State = null;
+                string projDir = Path.Combine(dir, "legacy_proj.nota");
+                ProjectService.Save(doc, projDir, pe);
+                using var loadedProj = new NotaEngine();
+                ProjectService.Apply(ProjectService.Load(projDir), loadedProj, projDir);
+                int lt = Enumerable.Range(0, loadedProj.TrackCount)
+                    .Select(ti => { loadedProj.TryGetTrackInfo(ti, out var tinfo); return tinfo.Id; })
+                    .First(id => loadedProj.TrackInstrumentKind(id) == 1);
+                float GetL(string pid) => loadedProj.PluginParamGet(lt, -1,
+                    Enumerable.Range(0, loadedProj.PluginParamCount(lt, -1)).Single(pi => loadedProj.PluginParamId(lt, -1, pi) == pid));
+                projMigOk = Math.Abs(GetL("fdecay") - 0.42f) < 1e-4
+                    && Math.Abs(GetL("fsustain") - 0.18f) < 1e-4
+                    && Math.Abs(GetL("frelease") - 0.27f) < 1e-4;
+            }
+            yield return (Math.Abs(migDecay - 0.5f) < 1e-4 && Math.Abs(migSust - 0.2f) < 1e-4 && Math.Abs(migRel - 0.3f) < 1e-4
+                && acidOk && namedOk && projMigOk,
+                "legacy Sampler states, projects & Acid Slice migrate amp ADSR into Filter Env");
 
             // Stretch ignores host tempo when warp markers exist; Sync follows trimmed bounds & Reverse.
             e.SetInstrumentStateUndoable(t, SamplerSliceProgram.Default.Encode());
@@ -619,6 +648,7 @@ internal static class SamplerSliceTests
 
             e.SetTrackMute(t, false);
             SetParamOf("sustain", 1.0f);
+            SetParamOf("voicemode", 0.5f); // Mono + Trigger export must remain one-shot Trigger
             var tStretch = program with { Policy = SamplerSlicePolicy.Trigger, Playback = SamplerPlayback.Stretch };
             e.SetInstrumentStateUndoable(t, tStretch.Encode());
             int sRack = SamplerDrumRackExport.Create(e, t, tStretch.Slices(0, Rate), tStretch, 0.0, "S");
@@ -630,9 +660,10 @@ internal static class SamplerSliceTests
             for (int b = 0; b < 5; b++) e.RenderOffline(pBuf, 2048, Rate);
             double trigStretchAfterOff = Energy(pBuf, 0, 0, 2048);
             e.SetTrackMute(sRack, true);
+            SetParamOf("voicemode", 0.0f);
             e.SetTrackMute(t, false);
             yield return (paramsCopied && gatePadAfterOff < 0.01 && trigStretchAfterOff > 20,
-                $"Drum Rack export preserves params, Repitch Gate release ({gatePadAfterOff:0.000}), and Stretch Trigger tail ({trigStretchAfterOff:0})");
+                $"Drum Rack export preserves params, Repitch Gate release ({gatePadAfterOff:0.000}), and Mono Stretch Trigger tail ({trigStretchAfterOff:0})");
 
             // Tiny 2-frame ping-pong slice loop stays within slice bounds at +24 st.
             var tinyProg = SamplerSliceProgram.Default with
@@ -678,8 +709,21 @@ internal static class SamplerSliceTests
             for (int b = 0; b < 8; b++) e.RenderOffline(cBuf, 1024, Rate);
             e.SetTrackMidiSources(t, []);
             double chasedRelPeak = cBuf.Max(Math.Abs);
-            yield return (preChasePeak > 0.05 && chasedPeak > 0.05 && chasedRelPeak < 0.005,
-                $"chased CC64 holds note-off in same block (pre={preChasePeak:0.00}, {chasedPeak:0.00}->{chasedRelPeak:0.000})");
+
+            // Chased CC64=1 at offset -1 + NoteOff at offset 0 + CC64=0 at offset 0 all before first render must release.
+            e.TrackNoteExpression(midiSrc, -1, NoteExpressionDim.Sustain, 1f);
+            e.RenderOffline(cBuf, 128, Rate);
+            e.TrackNoteExpression(t, -1, NoteExpressionDim.Sustain, 0f);
+            e.TrackNoteOn(t, 60, 1f);
+            e.RenderOffline(cBuf, 512, Rate);
+            e.SetTrackMidiSources(t, [midiSrc]);
+            e.TrackNoteOff(t, 60);
+            e.TrackNoteExpression(midiSrc, -1, NoteExpressionDim.Sustain, 0f);
+            for (int b = 0; b < 8; b++) e.RenderOffline(cBuf, 1024, Rate);
+            e.SetTrackMidiSources(t, []);
+            double chasedSameBlockUpPeak = cBuf.Max(Math.Abs);
+            yield return (preChasePeak > 0.05 && chasedPeak > 0.05 && chasedRelPeak < 0.005 && chasedSameBlockUpPeak < 0.005,
+                $"chased CC64 holds note-off in same block (pre={preChasePeak:0.00}, {chasedPeak:0.00}->{chasedRelPeak:0.000}, up={chasedSameBlockUpPeak:0.000})");
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

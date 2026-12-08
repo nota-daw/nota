@@ -53,9 +53,10 @@ internal sealed class SamplerSlicePanel : Grid
     private int _methodIdx;
     private double _sensitivity = 55, _regionsCount = 8;
     private int _divisionIndex = 6; // 1/16
-    private bool _syncing, _busy, _bpmDragging, _formantDragging, _edgeDragging, _initialized, _resliceOnEnable, _reverseOn;
+    private bool _syncing, _cutRunning, _cutDirty, _detectBusy, _bpmDragging, _formantDragging, _edgeDragging, _initialized, _resliceOnEnable, _reverseOn;
+    private bool Busy => _cutRunning || _detectBusy;
     private string _message = "";
-    private int _tick, _cutGen, _tempoGen, _activeTasks;
+    private int _tick, _cutGen, _tempoGen;
     private Func<SamplerSliceProgram, bool>? _applyProgram;
 
     public void SetVoiceLimit(int voices)
@@ -114,7 +115,7 @@ internal sealed class SamplerSlicePanel : Grid
                 bool turningOn = !_program.Enabled;
                 bool needSlice = turningOn && (_program.Cuts.Count == 0 || _resliceOnEnable);
                 _resliceOnEnable = false;
-                if (!turningOn) unchecked { _cutGen++; }
+                if (!turningOn) { _cutDirty = false; unchecked { _cutGen++; } }
                 if (Apply(_program with { Enabled = turningOn }) && needSlice && hasSource && _methodIdx != 3)
                     ResliceCurrentWindow();
             },
@@ -181,7 +182,7 @@ internal sealed class SamplerSlicePanel : Grid
         ToolTip.SetTip(_bpmPill, Loc.T("device.sampler.source_bpm_tip"));
 
         _detectBtn = Pill(Loc.T("device.sampler.detect"), () => _ = Analyze(false),
-            Loc.T("device.sampler.detect_bpm"), enabled: () => hasSource && !_busy);
+            Loc.T("device.sampler.detect_bpm"), enabled: () => hasSource && !Busy);
         _bpmHalf = Pill("÷2", () => { if (_program.Bpm >= 40) SetBpm(_program.Bpm / 2); },
             Loc.T("device.sampler.halve_bpm"), enabled: () => _program.Bpm >= 40, width: 22);
         _bpmDouble = Pill("×2", () => { if (_program.Bpm > 0 && _program.Bpm <= 200) SetBpm(_program.Bpm * 2); },
@@ -261,6 +262,7 @@ internal sealed class SamplerSlicePanel : Grid
             iv =>
             {
                 _methodIdx = iv;
+                _cutDirty = false;
                 unchecked { _cutGen++; }
                 ConfigureMethod();
                 if (!_syncing && _program.Enabled && _methodIdx != 3 && hasSource) _resliceWindow?.Invoke();
@@ -270,7 +272,7 @@ internal sealed class SamplerSlicePanel : Grid
 
         _generateBtn = Pill(Loc.T("device.sampler.generate_slices"), () => _ = Analyze(true),
             Loc.T("device.sampler.generate_slices_tip"), glyph: GlyphKind.Split,
-            enabled: () => hasSource && !_busy && _methodIdx != 3, primary: true);
+            enabled: () => hasSource && !Busy && _methodIdx != 3, primary: true);
         _removeBtn = Pill(Loc.T("device.sampler.remove"), () => { if (_selected != 0) EditCut(_selected, 0); },
             Loc.T("device.sampler.remove_marker_tip"), glyph: GlyphKind.Trash,
             enabled: () => _program.Cuts.Any(c => c.Frame == _selected));
@@ -467,6 +469,7 @@ internal sealed class SamplerSlicePanel : Grid
         void EditCut(long previous, long next)
         {
             if (previous == 0 && _program.Cuts.Count >= SamplerSliceProgram.MaxSlices - 1) return;
+            _cutDirty = false;
             unchecked { _cutGen++; }
             var cuts = _program.Cuts.Where(c => c.Frame != previous);
             _selected = next;
@@ -524,7 +527,7 @@ internal sealed class SamplerSlicePanel : Grid
             var generated = BuildGridCuts(_methodIdx, from, to);
             var next = _program.WithCuts(manual.Concat(generated), from, to);
             _message = "";
-            if (commit) { unchecked { _cutGen++; } Apply(next); return; }
+            if (commit) { _cutDirty = false; unchecked { _cutGen++; } Apply(next); return; }
             _start = from;
             _end = to;
             _regions = next.Slices(from, to);
@@ -540,79 +543,104 @@ internal sealed class SamplerSlicePanel : Grid
         _resliceGrid = ResliceGrid;
         _resliceWindow = ResliceCurrentWindow;
 
+        long[] BuildSliceFrames(int method, double amount, double bpm, long from, long to)
+        {
+            if (method == 0)
+                return SamplerAnalysis.Transients(pcm, channels, (int)from, (int)to, sampleRate, amount / 100);
+            var cuts = new List<long>();
+            int count = method == 1 ? SamplerSliceProgram.MaxSlices : (int)amount;
+            for (int i = 1; i < count; i++)
+            {
+                double offset = method == 1 ? i * sampleRate * (60 / bpm) * (4 / amount) : i * (to - from) / amount;
+                long frame = from + (long)Math.Round(offset);
+                if (frame >= to) break;
+                if (frame > from) cuts.Add(frame);
+            }
+            return cuts.ToArray();
+        }
+
         async Task Analyze(bool generate)
         {
-            if ((!generate && _busy) || !hasSource || _start >= _end) return;
-            var method = _methodIdx;
-            double amount = method switch
+            if (generate)
             {
-                0 => _sensitivity,
-                1 => BeatDivisions[_divisionIndex],
-                _ => _regionsCount,
-            };
-            double bpm = _program.Bpm;
-            long from = _start, to = _end;
-            if (generate && method == 1 && bpm <= 0)
-            {
-                _message = Loc.T("device.sampler.set_source_bpm");
-                ShowProgram();
+                if (!hasSource || _start >= _end) return;
+                _cutDirty = true;
+                unchecked { _cutGen++; }
+                if (_cutRunning) return;
+                _cutRunning = true;
+                RepaintAll();
+                try
+                {
+                    while (_cutDirty)
+                    {
+                        _cutDirty = false;
+                        var (from, to) = _window();
+                        if (!SourceMatches() || from >= to || !_program.Enabled || _methodIdx == 3) break;
+                        int method = _methodIdx;
+                        double amount = method switch
+                        {
+                            0 => _sensitivity,
+                            1 => BeatDivisions[_divisionIndex],
+                            _ => _regionsCount,
+                        };
+                        double bpm = _program.Bpm;
+                        if (method == 1 && bpm <= 0)
+                        {
+                            _message = Loc.T("device.sampler.set_source_bpm");
+                            ShowProgram();
+                            break;
+                        }
+                        int gen = _cutGen;
+                        _message = Loc.T("device.sampler.analyzing");
+                        ShowProgram();
+                        var generated = await Task.Run(() => BuildSliceFrames(method, amount, bpm, from, to));
+                        if (gen != _cutGen || _cutDirty) continue;
+                        if (!SourceMatches() || _window() != (from, to) || !_program.Enabled || _methodIdx != method)
+                        {
+                            _message = "";
+                            ShowProgram();
+                            continue;
+                        }
+                        UpdateFromEngine(force: true);
+                        var existing = _program.Cuts.Where(c => c.Manual);
+                        _message = "";
+                        Apply(_program.WithCuts(existing.Concat(generated.Select(f => new SamplerCut(f, false))), from, to));
+                    }
+                }
+                finally
+                {
+                    _cutRunning = false;
+                    RepaintAll();
+                }
                 return;
             }
-            int cutGen = generate ? unchecked(++_cutGen) : _cutGen;
-            int tempoGen = !generate ? unchecked(++_tempoGen) : _tempoGen;
-            _activeTasks++;
-            _busy = true;
+
+            if (_detectBusy || !hasSource || _start >= _end) return;
+            long dFrom = _start, dTo = _end;
+            int tempoGen = unchecked(++_tempoGen);
+            _detectBusy = true;
             RepaintAll();
             try
             {
                 _message = Loc.T("device.sampler.analyzing");
                 ShowProgram();
                 var generated = await Task.Run(() =>
+                    SamplerAnalysis.Transients(pcm, channels, (int)dFrom, (int)dTo, sampleRate, 0.55));
+                if (!SourceMatches() || _window() != (dFrom, dTo))
                 {
-                    if (!generate || method == 0)
-                        return SamplerAnalysis.Transients(pcm, channels, (int)from, (int)to, sampleRate,
-                            generate ? amount / 100 : 0.55);
-                    var cuts = new List<long>();
-                    int count = method == 1 ? SamplerSliceProgram.MaxSlices : (int)amount;
-                    for (int i = 1; i < count; i++)
-                    {
-                        double offset = method == 1 ? i * sampleRate * (60 / bpm) * (4 / amount) : i * (to - from) / amount;
-                        long frame = from + (long)Math.Round(offset);
-                        if (frame >= to) break;
-                        if (frame > from) cuts.Add(frame);
-                    }
-                    return cuts.ToArray();
-                });
-                if (!SourceMatches() || _window() != (from, to))
-                {
-                    if ((generate && cutGen == _cutGen) || (!generate && tempoGen == _tempoGen))
-                    {
-                        _message = "";
-                        ShowProgram();
-                    }
-                    return;
-                }
-                if (generate)
-                {
-                    if (cutGen != _cutGen || !_program.Enabled || _methodIdx != method
-                        || Math.Abs((method == 0 ? _sensitivity : method == 1 ? BeatDivisions[_divisionIndex] : _regionsCount) - amount) > 1e-6)
-                        return;
-                    UpdateFromEngine(force: true);
-                    var existing = _program.Cuts.Where(c => c.Manual);
-                    _message = "";
-                    Apply(_program.WithCuts(existing.Concat(generated.Select(f => new SamplerCut(f, false))), from, to));
+                    if (tempoGen == _tempoGen) { _message = ""; ShowProgram(); }
                     return;
                 }
                 UpdateFromEngine(force: true);
                 double detected = await Task.Run(() => SamplerAnalysis.Tempo(generated, sampleRate));
-                if (tempoGen != _tempoGen || !SourceMatches() || _window() != (from, to)) return;
+                if (tempoGen != _tempoGen || !SourceMatches() || _window() != (dFrom, dTo)) return;
                 _message = detected > 0 ? "" : Loc.T("device.sampler.tempo_not_found");
                 if (detected > 0) SetBpm(detected);
                 else ShowProgram();
             }
             finally
             {
-                if (--_activeTasks == 0) _busy = false;
+                _detectBusy = false;
                 RepaintAll();
             }
         }

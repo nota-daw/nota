@@ -44,8 +44,7 @@ void Sampler::render(float* out, int32_t frames) {
     editorAuditionStarted = queued > 0;
     if (editorAuditionStarted) startVoice(queued - 1, 1.0f, true);
 
-    const bool pedal = isPedalDown();
-    if (pedalDown_ && !pedal) {
+    if (!isPedalDown()) {
         for (auto& v : voices_)
             if (v.active && v.sustained) {
                 v.sustained = false;
@@ -53,7 +52,6 @@ void Sampler::render(float* out, int32_t frames) {
                 v.fStage = Stage::Release;
             }
     }
-    pedalDown_ = pedal;
 
     if (idle_) return;
     if (!sample_ || sample_->empty()) {
@@ -152,7 +150,8 @@ void Sampler::render(float* out, int32_t frames) {
     const double panRandAmt = pn_[PanRandom].load(std::memory_order_relaxed);
 
     const bool gated = program && program->policy == SamplerSlicePolicy::Gate;
-    const bool canOneShot = !gated && loopMode == 0 && voiceModeOf() != 1;
+    const bool explicitTrigger = program && program->oneShotPad;
+    const bool canOneShot = !gated && loopMode == 0 && (explicitTrigger || voiceModeOf() != 1);
     int nActive = 0;
     float peak = 0.0f, ownPeak = 0.0f;
     for (auto& v : voices_) {

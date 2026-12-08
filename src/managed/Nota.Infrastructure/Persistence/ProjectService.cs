@@ -857,7 +857,18 @@ public sealed class ProjectService
                     else
                     {
                         int pc = engine.PluginParamCount(id, -1);
+                        var byId = new Dictionary<string, int>(pc);
+                        for (int p = 0; p < pc; p++) byId[engine.PluginParamId(id, -1, p)] = p;
                         for (int p = 0; p < sd.Params.Length && p < pc; p++) engine.PluginParamSet(id, -1, p, sd.Params[p]);
+                        if (byId.TryGetValue("fattack", out int fAtk) && sd.Params.Length <= fAtk)
+                        {
+                            (string Src, string Dst)[] map =
+                                [("attack", "fattack"), ("decay", "fdecay"), ("sustain", "fsustain"), ("release", "frelease")];
+                            foreach (var (sId, dId) in map)
+                                if (byId.TryGetValue(sId, out int srcIdx) && srcIdx < sd.Params.Length
+                                    && byId.TryGetValue(dId, out int dstIdx))
+                                    engine.PluginParamSet(id, -1, dstIdx, sd.Params[srcIdx]);
+                        }
                         if (t.Instrument.State is { } samplerState)
                         {
                             var blob = ReadBlob(bundleDir, samplerState);

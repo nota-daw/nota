@@ -51,6 +51,7 @@ public static class SamplerDrumRackExport
         var padProgram = program with
         {
             Enabled = false,
+            OneShotPad = program.Policy != SamplerSlicePolicy.Gate,
             Cuts = Array.Empty<SamplerCut>(),
             FirstNote = 60,
         };

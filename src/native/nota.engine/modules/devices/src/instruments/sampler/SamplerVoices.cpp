@@ -175,7 +175,6 @@ void Sampler::allNotesOff() {
     for (auto& v : voices_) v.active = false;
     heldN_ = 0;
     cc64_ = false;
-    pedalDown_ = false;
     gexpr_.reset();
     editorAuditionStarted = false;
 }

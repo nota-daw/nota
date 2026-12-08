@@ -80,7 +80,8 @@ bool Sampler::playsOneShot() const {
     const auto* program = program_.live();
     if (program && program->policy == SamplerSlicePolicy::Gate) return false;
     if (program && program->sliced) return true;
-    return !loopEnabled() && voiceModeOf() != 1;
+    const bool explicitTrigger = program && program->oneShotPad;
+    return !loopEnabled() && (explicitTrigger || voiceModeOf() != 1);
 }
 
 void Sampler::setSampleRate(double sr) {

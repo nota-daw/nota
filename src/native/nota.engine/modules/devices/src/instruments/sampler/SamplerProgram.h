@@ -32,6 +32,7 @@ struct SamplerProgram {
     SamplerSliceLoop sliceLoop = SamplerSliceLoop::Off;
     SamplerWarpMode warpMode = SamplerWarpMode::Complex;
     bool sliced = false;
+    bool oneShotPad = false;
     int32_t firstNote = 36;
     int32_t voiceLimit = 16;
     double sourceBpm = 0.0;

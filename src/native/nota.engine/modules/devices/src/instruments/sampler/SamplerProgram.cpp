@@ -108,6 +108,7 @@ bool decodeV2(
     program.playback = static_cast<SamplerPlayback>(playbackVal);
     program.sliceLoop = static_cast<SamplerSliceLoop>(loopVal);
     program.warpMode = static_cast<SamplerWarpMode>(warpVal);
+    program.oneShotPad = ((flags >> 10) & 1u) != 0;
     program.firstNote = static_cast<int32_t>(key);
     program.count = static_cast<int32_t>(count);
     program.sourceBpm = bpm;
@@ -150,7 +151,7 @@ std::vector<uint8_t> SamplerProgram::encode(std::span<const float> params) const
     write(out, kMagicV2);
     const uint32_t flags = (sliced ? 1u : 0u) | (static_cast<uint32_t>(policy) << 1) |
                            (static_cast<uint32_t>(playback) << 3) | (static_cast<uint32_t>(sliceLoop) << 5) |
-                           (static_cast<uint32_t>(warpMode) << 7);
+                           (static_cast<uint32_t>(warpMode) << 7) | (oneShotPad ? (1u << 10) : 0u);
     write(out, flags);
     write(out, static_cast<uint32_t>(std::clamp(firstNote, 0, 127)));
     write(out, static_cast<uint32_t>(safeCuts));

@@ -241,7 +241,7 @@ class Sampler final : public dsp::Instrument, public dsp::capabilities::ISampleI
     uint32_t rngState_ = 0x13579bdfu;
     double globalLfoPhase_ = 0.0;
     dsp::GlobalExpr gexpr_;
-    bool cc64_ = false, pedalDown_ = false;
+    bool cc64_ = false;
     mutable std::atomic<float> tele_[kTele] = {};
     static constexpr int kVoices = 16;
     Voice voices_[kVoices];
