@@ -567,6 +567,7 @@ if (args.Length >= 1 && args[0] == "--audition")
 {
     Console.WriteLine("-- browser: preset audition --");
     foreach (var (ok, label) in AuditionTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in PreviewMasterTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "AUDITION PASSED" : $"AUDITION FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
@@ -16702,6 +16703,7 @@ foreach (var (ok, label) in ModularBrowserTests.Run()) Check(ok, label);
 // --- browser: preset audition (offline-rendered, cached, played on the preview voice) ---
 Console.WriteLine("-- browser: preset audition --");
 foreach (var (ok, label) in AuditionTests.Run()) Check(ok, label);
+foreach (var (ok, label) in PreviewMasterTests.Run()) Check(ok, label);
 
 // --- app: What's New shows the curated release notes ---
 Console.WriteLine("-- app: What's New release notes --");

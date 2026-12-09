@@ -68,6 +68,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   underneath, further reference tracks sit behind a **+N** chip, and a menu at the strip's
   left end lists every clip.
 
+### Fixed
+- A file previewed from the Browser no longer plays through the master track's devices,
+  pan and volume: it sounds at the preview level whatever is on the master (#1226).
+
 ## [0.62.2] — 2026-12-08
 
 ### Added
