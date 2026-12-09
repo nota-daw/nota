@@ -1,0 +1,25 @@
+{
+  "subtitle": "Edit tools and a lighter layout in the clip editors, slicing and stretch in Nota Sampler — and automation for MIDI controllers.",
+  "tags": [
+    "Clip editor tools",
+    "Lighter clip editor",
+    "Sampler slicing",
+    "MIDI CC automation"
+  ],
+  "hero": {
+    "title": "Clip editor",
+    "label": "Select · Draw · Paint · Line",
+    "image": "clip-editor.png"
+  },
+  "footer": {
+    "left": [
+      "macOS",
+      "Windows",
+      "Linux"
+    ],
+    "right": [
+      "Free and open source",
+      "github.com/nota-daw/nota"
+    ]
+  }
+}

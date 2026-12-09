@@ -22,7 +22,24 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+## [0.62.3] — 2026-12-09
+
 ### Added
+- **Nota Sampler expands slicing, time-stretching, modulation, expression, and Drum Rack conversion** (#1210).
+  Slice stereo samples by transients, beats, equal regions, or manual cuts with adjustable
+  **Fade in** / **Fade out** de-click edges, **Trigger** / **Gate** / **Thru** slice policies,
+  per-slice **Off** / **Fwd** / **Ping** looping, configurable polyphonic voice limit, and
+  one-click **Drum Rack** slicing into a new rack track with an ordered MIDI clip.
+  **Stretch** and **Sync** offer five warp algorithms (**Complex**, **Complex Pro** with
+  formant shift, **Beats**, **Tones**, **Texture**) plus editable **Warp markers** directly
+  on the waveform (and import clip warp markers when dropping an Arrangement audio clip).
+  A left **Wheels** panel adds **Pitch Bend** (configurable **0–24 st** range) and **Mod Wheel**
+  (`Whl → LFO` and `Whl → Cut`), alongside **Sustain pedal (CC64)**, **Aftertouch / MPE**
+  (`Bend`, `Slide`, and `Pressure → Cutoff / Level`), dedicated **Filter ADSR**, **12 / 24 dB/oct**
+  filter slopes with **Notch**, **Vel → Cutoff**, **Vel → Start**, and **Rnd Start**.
+  A new **Mod** tab adds a syncable 5-shape **LFO** (Pitch, Cutoff, Volume, Pan), a **Pitch
+  env**, **Spread**, **Pan rnd**, and pre-filter **Drive**. Projects and user presets
+  retain the source, warp markers, and slice map.
 - **Automate MIDI controllers on instrument tracks** (#69). The automation target picker has a
   **MIDI controllers** submenu: Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression,
   Breath and any other CC. The lane sends the controller to the instrument — built-in or
@@ -79,25 +96,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ### Fixed
 - A file previewed from the Browser no longer plays through the master track's devices,
   pan and volume: it sounds at the preview level whatever is on the master (#1226).
+- Fewer late audio blocks when the project is too heavy for one core. The render threads no
+  longer drop a helper as soon as a block finishes early, only when the work would fit on one
+  thread fewer: before, a steady overload made every 30th–40th block late (about 2.5 % at a
+  64-sample buffer on a four-core machine), now about 0.3 %.
 
 ## [0.62.2] — 2026-12-08
 
 ### Added
-- **Nota Sampler expands slicing, time-stretching, modulation, expression, and Drum Rack conversion** (#1210).
-  Slice stereo samples by transients, beats, equal regions, or manual cuts with adjustable
-  **Fade in** / **Fade out** de-click edges, **Trigger** / **Gate** / **Thru** slice policies,
-  per-slice **Off** / **Fwd** / **Ping** looping, configurable polyphonic voice limit, and
-  one-click **Drum Rack** slicing into a new rack track with an ordered MIDI clip.
-  **Stretch** and **Sync** offer five warp algorithms (**Complex**, **Complex Pro** with
-  formant shift, **Beats**, **Tones**, **Texture**) plus editable **Warp markers** directly
-  on the waveform (and import clip warp markers when dropping an Arrangement audio clip).
-  A left **Wheels** panel adds **Pitch Bend** (configurable **0–24 st** range) and **Mod Wheel**
-  (`Whl → LFO` and `Whl → Cut`), alongside **Sustain pedal (CC64)**, **Aftertouch / MPE**
-  (`Bend`, `Slide`, and `Pressure → Cutoff / Level`), dedicated **Filter ADSR**, **12 / 24 dB/oct**
-  filter slopes with **Notch**, **Vel → Cutoff**, **Vel → Start**, and **Rnd Start**.
-  A new **Mod** tab adds a syncable 5-shape **LFO** (Pitch, Cutoff, Volume, Pan), a **Pitch
-  env**, **Spread**, **Pan rnd**, and pre-filter **Drive**. Projects and user presets
-  retain the source, warp markers, and slice map.
 - **Assistant with a language model** (#607). **Settings → Assistant model** connects the Assistant to an Ollama or OpenAI-compatible server (LM Studio, llama-server and others) by address and optional API key, kept in the system password store, and lists the server's models to pick from. Answers to questions come from the manual, with numbered citations and **Show me**; Nota falls back to manual search when the server is unreachable.
 - The Assistant keeps chats as sessions: start a new one, reopen or delete earlier ones from the panel's menu.
 - In **Act** mode the Assistant changes the project through Nota's own tools — adds and renames tracks, sets tempo, mixes, adds devices and more. Each tool call shows as a step you can expand; deleting anything waits for **Allow**, **Allow for this request** or **Deny**; one **Undo** takes a whole request back, and Undo during a request stops it. **Ask** mode only reads the project and explains how to do things; the chat stays in Ask while recording. You can use the keyboard to pick a model in Settings or switch between Ask and Act while the Assistant is idle.
@@ -140,10 +146,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
 
 ### Fixed
-- Fewer late audio blocks when the project is too heavy for one core. The render threads no
-  longer drop a helper as soon as a block finishes early, only when the work would fit on one
-  thread fewer: before, a steady overload made every 30th–40th block late (about 2.5 % at a
-  64-sample buffer on a four-core machine), now about 0.3 %.
 - Playback at any audio buffer size, export and Freeze now produce the same sound (#1214).
   Flux and Modular CV run on a fixed 64-sample control grid, the loop declick crosses
   buffer boundaries, and hosted plug-ins are called in fixed 64-sample blocks, which adds
