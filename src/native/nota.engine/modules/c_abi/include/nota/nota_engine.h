@@ -403,6 +403,12 @@ NOTA_API int32_t nota_engine_graph_retire_selftest(NotaEngine* engine);
  * Tempo (6, specs/099) is valid only on nota_engine_master_track_id(): values are BPM, clamped
  * to 20..300 on set; it is not a parameter but the project's tempo map, rebuilt from the lane
  * on every edit (set, live set, section/time edits) and restored with it by undo/redo;
+ * A MIDI controller (7, specs/020) is valid on instrument tracks only: param_index = the
+ * controller (0..127 CC, 128 pitch wheel −1..1, 129 channel pressure; data entry, NRPN/RPN and
+ * channel-mode CCs refused), device_index -1, values in the controller's units (CCs 0..1). It
+ * plays while the transport rolls, sent to the instrument when its value changes; where it has
+ * points the clips' data for that controller is not played, and a take leaves it out of the
+ * clip. With automation record on, moving that controller on an armed track writes the lane.
  * add/set/remove checkpoint undo. add returns the
  * lane index (an existing lane on the same target is reused, not duplicated).
  * get_points with out=NULL returns the point count. */

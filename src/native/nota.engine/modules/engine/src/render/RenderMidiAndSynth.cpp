@@ -100,6 +100,8 @@ int EngineRuntime::gatherInstrumentNotes(
         const double tplay = transport_.playheadSamples();
         const bool unshifted = !artTable && trackShiftS == 0.0;
         const TimelineIndex* idx = (spb > 0.0) ? t.timelineIndex.get() : nullptr;
+        // Controllers the track's automation lanes drive: their clip data is not played (FR-017).
+        const CtlSet ctlSkip = automatedCtls(t.automation);
 
         auto gatherMode = [&]<bool Shifted, bool Mapped, bool Looping>() {
             auto appendNote = [&]<bool LoopOccurrence = false, bool SeamOnly = false>(const MidiClip& clip,
@@ -193,7 +195,7 @@ int EngineRuntime::gatherInstrumentNotes(
                         if (clip.active && !clip.controllers.empty())
                             clipCtlEndResets(clip, renderSampleAtBeat(clip.startBeat, blockStart, spb),
                                 renderSampleAtBeat(clip.startBeat + clip.lengthBeats, blockStart, spb), blockStart,
-                                frames, xev, *xn, kMaxBlockExpr);
+                                frames, xev, *xn, kMaxBlockExpr, &ctlSkip);
                     });
                 }
                 idx->forEachMidiClipInWindow(qStart, qEnd, -1.0, [&](int32_t ci) {
@@ -216,7 +218,7 @@ int EngineRuntime::gatherInstrumentNotes(
                         });
                     if (xev && clipActive && !clip.controllers.empty())
                         clipCtlEvents(clip, clipStart, clipEnd, blockStart, frames, spb, chaseNotes_, xev, *xn,
-                            kMaxBlockExpr, tmap, tsr, tplay);
+                            kMaxBlockExpr, tmap, tsr, tplay, &ctlSkip);
                 });
             } else {
                 for (const MidiClip& clip : t.midiClips.read()) {
@@ -236,14 +238,15 @@ int EngineRuntime::gatherInstrumentNotes(
                     const double clipStart = renderSampleAtBeat(clip.startBeat, blockStart, spb);
                     const double clipEnd = renderSampleAtBeat(clip.startBeat + clip.lengthBeats, blockStart, spb);
                     if (xev && clipActive && !clip.controllers.empty())
-                        clipCtlEndResets(clip, clipStart, clipEnd, blockStart, frames, xev, *xn, kMaxBlockExpr);
+                        clipCtlEndResets(
+                            clip, clipStart, clipEnd, blockStart, frames, xev, *xn, kMaxBlockExpr, &ctlSkip);
                     const bool hasVel = !clip.velocityEnvelope.points.empty();
                     for (const Note& note : clip.notes)
                         appendNote(
                             clip, clipStart, clipEnd, clipActive, hasVel, note, 0.0, clip.lengthBeats, clip.startBeat);
                     if (xev && clipActive && !clip.controllers.empty())
                         clipCtlEvents(clip, clipStart, clipEnd, blockStart, frames, spb, chaseNotes_, xev, *xn,
-                            kMaxBlockExpr, tmap, tsr, tplay);
+                            kMaxBlockExpr, tmap, tsr, tplay, &ctlSkip);
                 }
             }
         };
@@ -679,6 +682,22 @@ void EngineRuntime::computeBlockMidi(
         pedals.takePedalReleases([&](int cc) {
             if (xn < kMaxBlockExpr) xbuf[xn++] = {0, -1, kCtlDimBase + cc, 0.0f};
         });
+        // The track's MIDI controller lanes (specs/020) join its outgoing wire while rolling, so an
+        // instrument that plays this track's MIDI hears them as it would the clip's controllers they
+        // replace — only when the value changes, as the lane reaches the own instrument (FR-015).
+        // An instrument swapped in while playing hasn't heard the lanes' held values: it gets them once.
+        const bool laneInstSwapped = playing && output.laneCtlInstrument != t.instrument.get();
+        if (playing) output.laneCtlInstrument = t.instrument.get();
+        if (playing && spb > 0.0)
+            for (const TrackLane& lane : t.automation) {
+                if (lane.target != AutomationTarget::MidiController || lane.points.empty() || lane.suppressRead)
+                    continue;
+                const int32_t ctl = lane.paramIndex;
+                if (ctl < 0 || ctl >= kCtlCount || ctlIsReserved(ctl) || xn >= kMaxBlockExpr) continue;
+                const float v = ctlClamp(ctl, lane.valueAt(blockStart / spb));
+                if (output.outputControlSeen[ctl] && output.outputControl[ctl] == v && !laneInstSwapped) continue;
+                xbuf[xn++] = {0, -1, kCtlDimBase + ctl, v};
+            }
         for (int k = 0; k < liveExprCount_ && xn < kMaxBlockExpr; ++k) {
             const auto& e = liveExpr_[k];
             const bool takes = sessionActive ? sessionMidiMonitoring(t) &&

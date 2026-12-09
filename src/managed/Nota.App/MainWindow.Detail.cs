@@ -928,6 +928,7 @@ public partial class MainWindow
                 Engine.SetMidiClipController(c.TrackId, c.ClipIndex, ctl, pts);
                 Timeline.Refresh(rebuildHeaders: false);
             },
+            ControllerAutomated = ctl => ControllerLaneHasPoints(roll.ActiveClip.TrackId, ctl),
             // A note sounds on its own clip's track; the keys column on the active clip's.
             // The note-off goes where its note-on went: the roll stops its note as it leaves the
             // screen, after another clip (another track) is already the editor's (#649).
@@ -1129,6 +1130,17 @@ public partial class MainWindow
 
     // Removes clips that no longer exist from the open set. False (and the editor dropped)
     // when none is left.
+    // A track automation lane with points drives the controller instead of the clip (specs/020).
+    private bool ControllerLaneHasPoints(int trackId, int ctl)
+    {
+        int n = Engine.AutomationLaneCount(trackId);
+        for (int i = 0; i < n; i++)
+            if (Engine.AutomationLaneInfo(trackId, i) is { Target: AutomationTarget.MidiController, PointCount: > 0 } li
+                && li.ParamIndex == ctl)
+                return true;
+        return false;
+    }
+
     private bool PruneDeadClips(PianoRollView roll)
     {
         var set = roll.Clips;
@@ -1869,6 +1881,7 @@ public partial class MainWindow
                 Engine.SetSessionController(trackId, scene, ctl, pts);
                 _session?.Refresh();
             },
+            ControllerAutomated = ctl => ControllerLaneHasPoints(trackId, ctl),
             AuditionOn = (pitch, vel) => AuditionNoteOn(trackId, pitch, vel),
             AuditionOff = pitch => Engine.TrackNoteOff(trackId, pitch),
             IsSessionSlot = true,   // no Seek: the slot plays on its own loop clock

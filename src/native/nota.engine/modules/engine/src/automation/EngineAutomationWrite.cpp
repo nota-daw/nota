@@ -36,8 +36,9 @@ bool sameTarget(int32_t t0, int32_t d0, int32_t p0, const std::string& id0, int3
     case AutomationTarget::DeviceParam:
     case AutomationTarget::MidiDeviceParam: return d0 == d1 && p0 == p1;
     case AutomationTarget::PluginParam: return d0 == d1 && id0 == id1;
-    case AutomationTarget::Send: return d0 == d1; // the bus
-    default: return true;                         // Volume / Pan
+    case AutomationTarget::Send: return d0 == d1;           // the bus
+    case AutomationTarget::MidiController: return p0 == p1; // the controller
+    default: return true;                                   // Volume / Pan
     }
 }
 } // namespace
@@ -48,6 +49,15 @@ float AutomationOps::currentTargetValue(const Track& t, int32_t target, int32_t 
     case AutomationTarget::Volume: return t.volume();
     case AutomationTarget::Pan: return t.pan();
     case AutomationTarget::Send: return t.send(deviceIndex);
+    case AutomationTarget::MidiController: { // the hardware's value on the inputs the track listens to;
+        if (paramIndex < 0 || paramIndex >= kCtlCount) return 0.0f; // untouched, what the instrument has
+        uint32_t moved = 0;
+        const float live = rt_.liveCtlFor(rt_.resolveMidiInput(t), t.id(), paramIndex, &moved);
+        if (moved != 0) return live;
+        const float v =
+            t.instrument ? t.instrument->deliveredCtl[paramIndex].load(std::memory_order_relaxed) : kCtlRest;
+        return std::isnan(v) ? kCtlRest : v;
+    }
     case AutomationTarget::DeviceParam:
         if (deviceIndex >= 0 && deviceIndex < static_cast<int32_t>(t.devices.size()))
             if (auto* d = t.devices[static_cast<size_t>(deviceIndex)].get()) return d->getParam(paramIndex);
@@ -96,6 +106,9 @@ static int32_t findLaneFor(
             break;
         case AutomationTarget::Send:
             if (l.deviceIndex != deviceIndex) continue;
+            break;
+        case AutomationTarget::MidiController:
+            if (l.paramIndex != paramIndex) continue;
             break;
         default: break; // Volume / Pan: one lane per track
         }
@@ -367,7 +380,11 @@ int32_t AutomationOps::addAutomationLane(int32_t trackId, int32_t target, int32_
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old) return -1;
     const auto tgt = static_cast<AutomationTarget>(target);
-    if (target < 0 || target > static_cast<int32_t>(AutomationTarget::Tempo)) return -1;
+    if (target < 0 || target > static_cast<int32_t>(AutomationTarget::MidiController)) return -1;
+    // specs/020: a MIDI controller lane is on an instrument track, for a controller a clip can hold.
+    if (tgt == AutomationTarget::MidiController &&
+        (old->type() != TrackType::Instrument || trackId == kMasterTrackId || ctlIsReserved(paramIndex)))
+        return -1;
     if (tgt == AutomationTarget::Send) return -1; // specs/069: sends are not an automation target
     if (tgt == AutomationTarget::Tempo && trackId != kMasterTrackId) return -1; // specs/099: master only
     // specs/099: the master's Volume is the graph-level masterVolume lane; it has no MIDI chain.
@@ -378,18 +395,19 @@ int32_t AutomationOps::addAutomationLane(int32_t trackId, int32_t target, int32_
         if (device && device->isLatencyConfigurationParam(paramIndex)) return -1;
     }
     const bool usesDev = tgt == AutomationTarget::DeviceParam || tgt == AutomationTarget::MidiDeviceParam;
+    const bool usesParam = usesDev || tgt == AutomationTarget::MidiController;
     // Reuse an existing lane on the same target (no snapshot) — one lane per target.
     for (size_t i = 0; i < old->automation.size(); ++i) {
         const TrackLane& l = old->automation[i];
-        if (!l.nested() && l.target == tgt &&
-            (!usesDev || (l.deviceIndex == deviceIndex && l.paramIndex == paramIndex)))
+        if (!l.nested() && l.target == tgt && (!usesDev || l.deviceIndex == deviceIndex) &&
+            (!usesParam || l.paramIndex == paramIndex))
             return static_cast<int32_t>(i);
     }
     auto nt = rt_.cloneTrack(*old);
     TrackLane lane;
     lane.target = tgt;
     lane.deviceIndex = usesDev ? deviceIndex : -1;
-    lane.paramIndex = usesDev ? paramIndex : -1;
+    lane.paramIndex = usesParam ? paramIndex : -1;
     nt->automation.write().push_back(std::move(lane));
     const int32_t index = static_cast<int32_t>(nt->automation.size()) - 1;
     rt_.republishWithTrack(trackId, nt);

@@ -363,6 +363,9 @@ class Track {
         std::array<bool, kCtlCount> outputControlSeen{}, outputControlStartSeen{};
         bool outputHasControls = false;
         bool outputStartHasControls = false;
+        // Audio thread: the instrument the track's controller lanes were last played to (specs/020);
+        // another one (swapped in while playing) is sent every lane's held value once. Identity only.
+        const void* laneCtlInstrument = nullptr;
         uint64_t outputEpoch = 0, blockOutputEpoch = 0, receiverLocalEpoch = 0;
         bool pendingOutputReset = false;
         uint64_t renderedMidiPipelineRevision = 0, renderedMidiBypassRevision = 0;

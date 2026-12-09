@@ -237,7 +237,7 @@ description: "Task list for recording and automating MIDI CC (#69)"
   - Set `GetController` / `SetController` to `IAudioEngine.GetMidiClipController` / `SetMidiClipController` for arrangement clips, and the `Session*` variants for slots.
   - `SetController` is called once on gesture release (one undo step, FR-013).
   - Refresh the lane after undo and redo and when the take republishes during recording, the same way notes refresh.
-- [ ] T038 [US2] Add a precedence note to the controller lane. When the track has a target-5 automation lane with points for `_laneCtl`, show the one-line note "Track automation overrides this lane" in `PianoRollView.Controllers.cs`. The data comes from `IAudioEngine.AutomationLaneInfo`. It is inert until US3 adds the target; no US3 dependency for compiling, because the enum value is added in T042.
+- [X] T038 [US2] Add a precedence note to the controller lane. When the track has a target-5 automation lane with points for `_laneCtl`, show the one-line note "Track automation overrides this lane" in `PianoRollView.Controllers.cs`. The data comes from `IAudioEngine.AutomationLaneInfo`. It is inert until US3 adds the target; no US3 dependency for compiling, because the enum value is added in T042.
 - [X] T039 [US2] Visual check following quickstart PR 2. Run the headless Avalonia render, or the env-guarded in-app capture with `NOTA_DATA_DIR`, for Sustain blocks and a CC curve in Studio Dark and Studio Light. Then run the `DesignTokenCheck*` tests in the smoke suite (labels, numbers, radius allow-lists). Fix violations, or add allow-list rows only where the design guide permits.
 
 **Checkpoint**: PR 2 is complete. Controllers are visible and editable.
@@ -252,38 +252,43 @@ description: "Task list for recording and automating MIDI CC (#69)"
 
 ### Tests for User Story 3
 
-- [ ] T040 [P] [US3] In `MidiControllerTests.cs`, add `Automation()` (check 9 plus lane playback):
+- [X] T040 [P] [US3] In `MidiControllerTests.cs`, add `Automation()` (check 9 plus lane playback):
   - A target-5 lane on CC1 with points 0→1 drives the probe's `controller(1, …)` across two clips and is sent only on change.
   - The clip's own CC1 is ignored where the lane has points.
   - Persistence round-trips the lane.
   - Adding a target-5 lane on an audio track, or for a reserved CC, fails.
-- [ ] T041 [P] [US3] In `MidiControllerTests.cs`, add `AutomationRecord()`:
+- [X] T041 [P] [US3] In `MidiControllerTests.cs`, add `AutomationRecord()`:
   - Turn on `nota_engine_set_automation_record(1)`, arm the track with a CC1 lane, play, and send `SendTrackController(1, …)` values. `poll` writes them into the lane, latched until stop.
   - While the lane exists, the take captures no CC1 into the clip.
 
 ### Implementation for User Story 3
 
-- [ ] T042 [P] [US3] Add the target:
+- [X] T042 [P] [US3] Add the target:
   - `MidiController = 5` to `AutomationTarget` in `src/native/nota.engine/src/Automation.h` (L19) and in `src/managed/Nota.Application/Engine/EngineContracts.cs` (L252).
   - Document target 5 in the M9 comment block of `nota_engine.h` (L318).
-- [ ] T043 [US3] Accept target 5 in `Engine::addAutomationLane` (`src/native/nota.engine/src/Engine_Automation.cpp:490`): `deviceIndex = -1`, `paramIndex = ctl`. Refuse it on non-instrument tracks and for reserved ctls, and reuse an existing lane for the same ctl. Make `automationLaneInfo`, `remapAutomationAfterDeviceChange` (unaffected, ctl lanes have no device) and `currentTargetValue` handle it. `currentTargetValue` returns `liveCtl_[ctl]`, or the track's `lastCtl_` when the controller is untouched.
-- [ ] T044 [US3] Play target-5 lanes in `applyAutomation` (`src/native/nota.engine/src/Engine_Automation.cpp:25`): `v = lane.valueAt(beat)`. If `t.instrument` exists and `v` differs from `t.lastCtl_[ctl]`, call `t.instrument->controller(ctl, v)` and update `lastCtl_`. Clamp to `ctlRange`.
-- [ ] T045 [US3] Precedence. When a track snapshot is built or published (`cloneTrack` or the automation setters), compute a per-track `std::bitset<kCtlCount> ctlAutomated` of ctls that have a target-5 lane with points. Store it on `Track` in `src/native/nota.engine/src/Track.h`. `gatherInstrumentNotes` (T021) and `renderSessionSlotRaw` (T023) skip clip emission for those ctls.
-- [ ] T046 [US3] Record target-5 lanes from hardware, in `Engine::poll()` (`src/native/nota.engine/src/Engine_Render.cpp:209`) in the automation block. When `rec && playing`:
+  - Done 2026-12-09 as **`MidiController = 7`**: 5 and 6 were taken by Send (specs/072) and Tempo (specs/099). Read "target 5" below and in T038/T043–T049 as target 7.
+- [X] T043 [US3] Accept target 5 in `Engine::addAutomationLane` (`src/native/nota.engine/src/Engine_Automation.cpp:490`): `deviceIndex = -1`, `paramIndex = ctl`. Refuse it on non-instrument tracks and for reserved ctls, and reuse an existing lane for the same ctl. Make `automationLaneInfo`, `remapAutomationAfterDeviceChange` (unaffected, ctl lanes have no device) and `currentTargetValue` handle it. `currentTargetValue` returns `liveCtl_[ctl]`, or the track's `lastCtl_` when the controller is untouched.
+- [X] T044 [US3] Play target-5 lanes in `applyAutomation` (`src/native/nota.engine/src/Engine_Automation.cpp:25`): `v = lane.valueAt(beat)`. If `t.instrument` exists and `v` differs from `t.lastCtl_[ctl]`, call `t.instrument->controller(ctl, v)` and update `lastCtl_`. Clamp to `ctlRange`.
+- [X] T045 [US3] Precedence. When a track snapshot is built or published (`cloneTrack` or the automation setters), compute a per-track `std::bitset<kCtlCount> ctlAutomated` of ctls that have a target-5 lane with points. Store it on `Track` in `src/native/nota.engine/src/Track.h`. `gatherInstrumentNotes` (T021) and `renderSessionSlotRaw` (T023) skip clip emission for those ctls.
+  - Done 2026-12-09 without a stored bitset: `automatedCtls(t.automation)` builds a fixed `CtlSet` per block (allocation-free) and `clipCtlEvents` / `clipCtlEndResets` take it as `skip`.
+- [X] T046 [US3] Record target-5 lanes from hardware, in `Engine::poll()` (`src/native/nota.engine/src/Engine_Render.cpp:209`) in the automation block. When `rec && playing`:
   - for each ctl whose `liveCtlTouch_` changed since the last poll, and where the armed record track has a target-5 lane for it, call `beginAutomationWrite(track, 5, -1, ctl, nullptr, /*latched*/true)` once;
   - `sampleAutomationWritesAt` then reads `currentTargetValue`;
   - stop ends the write through the existing `finishAllWrites`.
 
   Also make T018 capture skip ctls in the record track's `ctlAutomated` (automation wins).
-- [ ] T047 [US3] Add the target picker in `src/managed/Nota.App/ArrangementView.Automation.cs`:
+- [X] T047 [US3] Add the target picker in `src/managed/Nota.App/ArrangementView.Automation.cs`:
   - **Submenu**: in the picker (L355), add **MIDI controllers ▸** after the instrument's parameters, on instrument tracks only. It lists the T033 entries without clip dots and with the automated-target dot. Leaf key `"C:{ctl}"`; apply sets `t.AutoTarget = MidiController` and `t.AutoParamIndex = ctl`.
   - **Labels**: extend the label switch (L27) with `MidiController.ShortName(ctl)`.
   - **Range**: extend the range switch (L40): the wheel is (−1, 1), others (0, 1). Display 0–127 for CCs.
   - **Value**: extend the current-value switch (L56).
   - **Matching**: extend the target-matching code (L83, L114, L126, L147).
-- [ ] T048 [US3] Persist target-5 lanes in `src/managed/Nota.Infrastructure/Persistence/ProjectService.cs` (L258–271 save, L685–707 load). They go through the existing `AutomationLaneDto` with `Target = 5`, `DeviceIndex = -1` and `ParamIndex = ctl`. Verify the generic `AddAutomationLane` path covers them; add a warning on refusal.
-- [ ] T049 [US3] Add MCP support in `src/managed/Nota.Mcp/Tools/AutomationTools.cs`: accept `target: "midi_cc"` with `ctl` (number or name, as T030) to create, read and write lanes, and report target-5 lanes with their controller name. Update the golden tool lists if they exist.
-- [ ] T050 [US3] Visual check of the picker submenu and a drawn CC74 lane (quickstart PR 3), with the same capture recipe and `DesignTokenCheck*` run as T039.
+  - Done 2026-12-09. Pedal lanes are stepped Off / On (`AutoSteps` = 2). "Display 0–127" has nowhere to go: arrangement lanes show no value readout for any target.
+- [X] T048 [US3] Persist target-5 lanes in `src/managed/Nota.Infrastructure/Persistence/ProjectService.cs` (L258–271 save, L685–707 load). They go through the existing `AutomationLaneDto` with `Target = 5`, `DeviceIndex = -1` and `ParamIndex = ctl`. Verify the generic `AddAutomationLane` path covers them; add a warning on refusal.
+  - Done 2026-12-09: the generic `ApplyLanes` path covers it (its "Couldn't recreate an automation lane" warning on refusal); no code change. Covered by `MidiControllerTests.Automation`.
+- [X] T049 [US3] Add MCP support in `src/managed/Nota.Mcp/Tools/AutomationTools.cs`: accept `target: "midi_cc"` with `ctl` (number or name, as T030) to create, read and write lanes, and report target-5 lanes with their controller name. Update the golden tool lists if they exist.
+- [X] T050 [US3] Visual check of the picker submenu and a drawn CC74 lane (quickstart PR 3), with the same capture recipe and `DesignTokenCheck*` run as T039.
+  - Done 2026-12-09 headless (Avalonia, Studio Dark): the submenu lists the common controllers (the automated one ticked), a separator and Other CC; the CC74 lane draws across two clips; the Sustain lane steps Off / On; the piano-roll CC74 lane shows "Track automation overrides this lane". No new tokens.
 
 **Checkpoint**: PR 3 is complete. All three stories work.
 
@@ -295,10 +300,12 @@ description: "Task list for recording and automating MIDI CC (#69)"
 
 - [ ] T051 [P] FEATURES.md via the `nota-features` skill. **PR 1**: replace "The pitch wheel, channel pressure and sustain pedal aren't recorded" (FEATURES.md ~L303) with the recording capability, including all CCs live to plug-ins, CC1 → Mod Wheel on built-ins and poly aftertouch as per-note pressure. **PR 2**: the controller lanes. **PR 3**: the MIDI controller automation target (Automation section, ~L405).
   - PR 1 done 2026-10-16: new "MIDI controllers in clips" bullet; the "aren't recorded" sentence removed; MCP section updated.
+  - PR 3 done 2026-12-09: "MIDI controller automation" bullet in the Automation section; MCP Automation line names `midi_cc`.
 - [ ] T052 [P] User docs, EN and RU, via the `nota-docs` skill: the recording page (PR 1), the piano roll lanes page (PR 2) and the automation page (PR 3), with screenshots from T039 and T050.
   - PR 1 done 2026-10-16: `control/midi` (new "Sustain pedal, mod wheel and other controllers" section) and `editing/recording` ("Pedal, wheels and controllers", loop pass rule), EN + RU; `coverage.yml` updated; `npm run build` / `npm run check` clean. No screenshots: no UI change in PR 1. Not committed in ../nota-docs.
 - [ ] T053 [P] `CHANGELOG.md` `[Unreleased]`, one entry per PR, in the repo's existing style: Added for recording and playback of controllers, then controller lanes, then CC automation. Changed for the sustain pedal now reaching plug-ins with its exact value, and every CC passed to plug-ins live.
   - PR 1 done 2026-10-16: Added "Record the sustain pedal, the wheels and any CC"; Changed "Hosted plug-ins get every MIDI controller".
+  - PR 3 done 2026-12-09: Added "Automate MIDI controllers on instrument tracks".
 - [ ] T054 Run `nota-shortcuts` to confirm no binding changed; mark N/A if none did. The lane gestures reuse the existing ones.
   - PR 1: N/A, no binding changed.
 - [ ] T055 Performance pass: record 2 minutes of continuous wheel movement and check SC-005 (project growth ≤ 100 KB, no new dropouts in `TimingBudget`). Check that the per-poll republish stays cheap, since curves are shared.
@@ -308,6 +315,7 @@ description: "Task list for recording and automating MIDI CC (#69)"
 
 - [ ] T056 Run `scripts/build.sh` until native, managed and the smoke test are green.
   - PR 1: green 2026-10-16 (`scripts/build.sh` exit 0, smoke passed, no new compiler warnings).
+  - PR 3 (2026-12-09): native build clean (no new warnings), `test_headers_compile` green, managed build clean, `--midi-ctl` smoke green. Full smoke run green apart from another change's preview test (one localisation-lint failure fixed). The render-pool and audition timing checks that kept failing on a 4-core Windows machine were fixed alongside (pool sizing oscillation, machine-scaled VST3 probe, CPU-time audition budget).
 - [ ] T057 Check that every new source file carries the AGPL-3.0-only SPDX two-line header: `MidiController.h`, `PianoRollView.Controllers.cs`, `MidiControllerTests.cs` and any probe instrument.
   - PR 1: checked (`MidiController.h`, `MidiControllerTests.cs`).
 - [ ] T058 New dependency: none → N/A.
@@ -415,4 +423,4 @@ and not assessed.
 Re-assessed 2026-10-16 for **PR 1 scope** (Setup, Foundational, US1). PR 1 itself has no
 remaining gaps. One finding concerns the US3 tasks that PR 1's design changed underneath them.
 
-- [ ] T067 [US3] Before implementing T043 / T044, re-point them and research R7 at the per-instrument delivered value PR 1 built. There is no `Track::lastCtl_`: the last controller value delivered to an instrument is `Instrument::deliveredCtl[kCtlCount]` (relaxed atomics, NaN = none), written by `deliverExpr` in `src/native/nota.engine/src/Engine_Render.cpp`. `applyAutomation` should compare and update that (store, then call `controller`), and `currentTargetValue` falls back to it, per plan: R7 / data-model Track (contradicts)
+- [X] T067 [US3] Before implementing T043 / T044, re-point them and research R7 at the per-instrument delivered value PR 1 built. There is no `Track::lastCtl_`: the last controller value delivered to an instrument is `Instrument::deliveredCtl[kCtlCount]` (relaxed atomics, NaN = none), written by `deliverExpr` in `src/native/nota.engine/src/Engine_Render.cpp`. `applyAutomation` should compare and update that (store, then call `controller`), and `currentTargetValue` falls back to it, per plan: R7 / data-model Track (contradicts)

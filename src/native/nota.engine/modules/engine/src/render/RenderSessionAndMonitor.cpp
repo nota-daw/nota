@@ -98,19 +98,20 @@ int EngineRuntime::computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, dou
     }
     // The slot clip's controllers, per loop iteration: a release at each iteration's end, then
     // its values from the start of the next (specs/020).
+    const CtlSet ctlSkip = automatedCtls(t.automation); // the lanes' controllers (FR-017)
     if (!s.midi.controllers.empty())
         for (long it = std::max(0L, i0 - 1); it <= i0 + 1; ++it) {
             if (!s.loop && it > 0) break;
             const double cs = (static_cast<double>(it) * L - p) * spb;
             const double ce = (static_cast<double>(it + 1) * L - p) * spb;
-            clipCtlEndResets(s.midi, cs, ce, 0.0, frames, xev, xn, kMaxBlockExpr);
+            clipCtlEndResets(s.midi, cs, ce, 0.0, frames, xev, xn, kMaxBlockExpr, &ctlSkip);
         }
     if (!s.midi.controllers.empty())
         for (long it = std::max(0L, i0 - 1); it <= i0 + 1; ++it) {
             if (!s.loop && it > 0) break;
             const double cs = (static_cast<double>(it) * L - p) * spb;
             const double ce = (static_cast<double>(it + 1) * L - p) * spb;
-            clipCtlEvents(s.midi, cs, ce, 0.0, frames, spb, false, xev, xn, kMaxBlockExpr);
+            clipCtlEvents(s.midi, cs, ce, 0.0, frames, spb, false, xev, xn, kMaxBlockExpr, nullptr, 0, 0, &ctlSkip);
         }
 
     // Live monitoring while overdub-recording into this slot (M5-4).

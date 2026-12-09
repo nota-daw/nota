@@ -93,7 +93,8 @@ class RenderRoutingPlan {
             NestedRackDeviceGeneric,
             NestedRackMidiGeneric,
             NestedRackDevicePlugin,
-            NestedRackInstrumentPlugin
+            NestedRackInstrumentPlugin,
+            InstrumentController // a MIDI controller lane (specs/020): paramIndex = the controller
         };
 
         Kind kind = Kind::Invalid;

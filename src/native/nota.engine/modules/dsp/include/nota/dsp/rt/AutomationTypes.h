@@ -24,6 +24,9 @@ enum class AutomationTarget : int32_t {
     MidiDeviceParam = 4,
     Send = 5,
     Tempo = 6,
+    // An instrument-wide MIDI controller (specs/020): paramIndex = the controller (0-127 CC,
+    // 128 pitch wheel, 129 channel pressure), values in the controller's units; deviceIndex -1.
+    MidiController = 7,
 };
 
 inline bool isMixTarget(AutomationTarget t) noexcept {

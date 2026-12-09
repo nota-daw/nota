@@ -39,6 +39,9 @@ public sealed partial class PianoRollView
     /// <summary>Replaces the active clip's curve for a controller (empty clears it); one undo
     /// step. Without it the lane is view-only.</summary>
     public Action<int, AutomationPoint[]>? SetController { get; set; }
+    /// <summary>True when the clip's track has an automation lane with points for the controller:
+    /// the lane plays instead of the clip's data, and the controller lane says so (specs/020).</summary>
+    public Func<int, bool>? ControllerAutomated { get; set; }
 
     private readonly ControllerLane _ctlLane;
     private int _laneCtl = -1;   // −1 until the lane is first shown
@@ -46,8 +49,7 @@ public sealed partial class PianoRollView
     private int[]? _ctlInClip;
     private int _controllerCacheGeneration;
 
-    private static readonly int[] CommonControllers =
-        { MidiController.Sustain, MidiController.ModWheel, MidiController.PitchWheel, MidiController.ChannelPressure, 11, 2 };
+    private static int[] CommonControllers => MidiController.Common;
 
     // Every reload (undo, recording, another clip) and active-clip change re-reads the engine.
     private void DropControllerCache(bool cancelGestures = true)
@@ -88,11 +90,7 @@ public sealed partial class PianoRollView
     }
 
     /// <summary>"Mod wheel · CC 1", "CC 3", "Pitch wheel".</summary>
-    private static string ControllerLabel(int ctl)
-    {
-        string n = MidiController.Name(ctl);
-        return ctl >= 128 || n == $"CC {ctl}" ? n : $"{n} · CC {ctl}";
-    }
+    private static string ControllerLabel(int ctl) => MidiController.Label(ctl);
 
     private void SelectController(int ctl)
     {
@@ -434,7 +432,13 @@ public sealed partial class PianoRollView
 
             _o.DrawOutsideClip(ctx, w, h);
 
-            if (c.Count == 0 && Editable && _drag == Drag.None)
+            if (_o.ControllerAutomated?.Invoke(Ctl) == true)
+            {
+                var note = new NotaFormattedText(Loc.T("piano_roll.controllers.track_automation_overrides"), NotaNum.Culture,
+                    FlowDirection.LeftToRight, NotaFonts.Sans, 9, LabelText);
+                ctx.DrawText(note, new Point(4, 3));
+            }
+            else if (c.Count == 0 && Editable && _drag == Drag.None)
             {
                 var hint = new NotaFormattedText(IsSwitch ? Loc.T("piano_roll.controllers.drag_to_draw_a_block") : Loc.T("piano_roll.controllers.drag_to_draw"), NotaNum.Culture, FlowDirection.LeftToRight, NotaFonts.Sans, 9, LabelText);
                 ctx.DrawText(hint, new Point((w - hint.Width) / 2, (h - hint.Height) / 2));

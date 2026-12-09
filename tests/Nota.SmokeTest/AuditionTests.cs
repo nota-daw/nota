@@ -25,11 +25,13 @@ internal static class AuditionTests
         {
             var plan = audition.Plan(s, src, sample, out var why);
             if (plan is null) return (null, 0, 0, 0, 0, why);
-            var sw = Stopwatch.StartNew();
+            // CPU time, not wall time: the rig renders on this thread, and a busy machine (a build,
+            // a parallel test run) stretches the wall clock of a heavy preset well past the budget.
+            var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
             using var rig = engine.CreateAuditionRig();
             if (!plan.Build(rig)) return (plan, 0, 0, 0, 0, "build failed");
             long frames = rig.Render(plan.Notes, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling);
-            double ms = sw.Elapsed.TotalMilliseconds;
+            double ms = (Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalMilliseconds;
             var peaks = new float[1024];
             int n = rig.ReadPeaks(peaks, 512);
             double sum = 0; float peak = 0;
@@ -65,7 +67,7 @@ internal static class AuditionTests
         yield return (silent.Count == 0,
             $"all {count} factory presets audition audibly ({silent.Count} silent: {string.Join(", ", silent.Take(8))})");
         yield return (slow.Count == 0,
-            $"renders stay quick: avg {total / Math.Max(1, count):0} ms, worst {worst:0} ms ({worstId}){(slow.Count > 0 ? " · slow: " + string.Join(", ", slow.Take(5)) : "")}");
+            $"renders stay quick (CPU time, <= 1500 ms each): avg {total / Math.Max(1, count):0} ms, worst {worst:0} ms ({worstId}){(slow.Count > 0 ? " · slow: " + string.Join(", ", slow.Take(5)) : "")}");
 
         // Bare devices audition their default sound; racks say why they can't.
         var devSilent = new List<string>();

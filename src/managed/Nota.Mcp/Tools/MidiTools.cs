@@ -67,7 +67,7 @@ public sealed class MidiTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         ControllerPoint[] Points);
 
     // A controller by number or name: "sustain", "mod_wheel", "pitch_wheel", "channel_pressure", "expression", "64", "cc74".
-    private static int ResolveCtl(string ctl)
+    internal static int ResolveCtl(string ctl)
     {
         var k = ctl.Trim().ToLowerInvariant().Replace(" ", "_");
         if (k.StartsWith("cc")) k = k[2..].TrimStart('_', ' ');

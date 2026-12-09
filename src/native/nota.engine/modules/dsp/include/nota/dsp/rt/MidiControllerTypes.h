@@ -41,6 +41,27 @@ inline float ctlThinTolerance(int32_t ctl) noexcept {
     return ctl == kCtlPitchWheel ? 0.012f : 0.008f;
 }
 
+// A set of controllers, e.g. those a track's automation lanes drive (specs/020 FR-017: there the
+// clip's own data for them is not played, and a take does not capture them).
+struct CtlSet {
+    uint64_t bits[(kCtlCount + 63) / 64] = {};
+    void add(int32_t ctl) noexcept {
+        if (ctl >= 0 && ctl < kCtlCount) bits[ctl >> 6] |= uint64_t{1} << (ctl & 63);
+    }
+    bool has(int32_t ctl) const noexcept {
+        return ctl >= 0 && ctl < kCtlCount && ((bits[ctl >> 6] >> (ctl & 63)) & 1u) != 0;
+    }
+};
+
+// The controllers a list of automation lanes drives: lanes on the MidiController target with
+// points (withPoints) or every such lane. Allocation-free; the audio thread calls it per block.
+template <class Lanes> CtlSet automatedCtls(const Lanes& lanes, bool withPoints = true) noexcept {
+    CtlSet s;
+    for (const auto& l : lanes)
+        if (l.target == AutomationTarget::MidiController && (!withPoints || !l.points.empty())) s.add(l.paramIndex);
+    return s;
+}
+
 struct NOTA_DSP_API ControllerCurve {
     int32_t ctl = kCtlSustain;
     std::vector<AutomationPoint> points;

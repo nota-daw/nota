@@ -97,6 +97,11 @@ RenderRoutingPlan::CompiledParamEndpoint RenderRoutingPlan::compileAutomationTar
             if (ep.device) ep.kind = CompiledParamEndpoint::Kind::DevicePlugin;
         }
         break;
+    case AutomationTarget::MidiController:
+        ep.instrument = t.instrument.get();
+        if (ep.instrument && !ctlIsReserved(lane.paramIndex))
+            ep.kind = CompiledParamEndpoint::Kind::InstrumentController;
+        break;
     case AutomationTarget::Send:
     case AutomationTarget::Tempo: break;
     }
