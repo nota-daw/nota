@@ -16,12 +16,16 @@ public sealed class ProjectStore : IProjectStore
 
     public string? ProjectUid => _uid;
 
-    public void ForgetProject() { _uid = null; _fresh = true; }
+    /// <summary>The open project's scripts (specs/127); null = the project carries none.</summary>
+    public IProjectScripts? Scripts { get; set; }
+
+    public void ForgetProject() { _uid = null; _fresh = true; Scripts?.Apply([]); }   // a new project carries no scripts
 
     public IReadOnlyList<string> Save(IAudioEngine engine, TransportState transport, string dir)
     {
         var warnings = new List<string>();
         var doc = ProjectService.Capture(engine, transport, warnings);
+        CaptureScripts(doc);
         // The open project's uid; an opened one without it (an older file, a crash snapshot) takes
         // the uid already in the bundle it is saved to, else a new one.
         doc.Uid = _uid ?? (_fresh ? null : ExistingUid(dir)) ?? Guid.NewGuid().ToString("D");
@@ -35,6 +39,7 @@ public sealed class ProjectStore : IProjectStore
     {
         var doc = ProjectService.Load(dir);
         var warnings = ProjectService.Apply(doc, engine, dir);
+        Scripts?.Apply(ReadScripts(doc, dir));
         _uid = string.IsNullOrWhiteSpace(doc.Uid) ? null : doc.Uid;
         _fresh = false;
         var transport = new TransportState(
@@ -44,6 +49,49 @@ public sealed class ProjectStore : IProjectStore
             Nota.Application.Samples.MusicalKey.Parse(doc.Transport.Key)?.Code ?? -1,
             PanLawLegacy: doc.Mixer?.PanLawLegacy ?? true);
         return new ProjectLoadResult(transport, warnings) { MissingPlugins = MissingPlugins(doc), TempoClamped = doc.TempoClamped };
+    }
+
+    // The scripts to embed: one entry in the manifest each, the source in scripting/<id>.js.
+    private void CaptureScripts(ProjectDocument doc)
+    {
+        if (Scripts?.Capture() is not { Count: > 0 } items) return;
+        doc.Scripting = new ScriptingDto();
+        foreach (var s in items)
+        {
+            string rel = $"scripting/{s.Id:D}.js";
+            doc.ScriptSources[rel] = s.Source;
+            doc.Scripting.Items.Add(new ScriptItemDto
+            {
+                Id = s.Id.ToString("D"), Kind = s.Kind, Name = s.Name, File = rel,
+                Fingerprint = ScriptFingerprint(s.Source),
+                Version = s.Version, Enabled = s.Enabled,
+                Author = s.Author.Length > 0 ? s.Author : null,
+                Description = s.Description.Length > 0 ? s.Description : null,
+                Draft = s.DraftSource is { } d ? new ScriptDraftDto { Source = d, By = s.DraftBy ?? "", Request = s.DraftRequest ?? "" } : null,
+            });
+        }
+    }
+
+    // Same as Nota.Scripting's Fingerprint: SHA-256 of the text with LF line ends.
+    private static string ScriptFingerprint(string source) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source.Replace("\r\n", "\n").Replace('\r', '\n'))));
+
+    // The embedded scripts as the files in the bundle are now (an outside edit included: trust
+    // compares the text). A missing or unreadable file is skipped.
+    private static List<ProjectScript> ReadScripts(ProjectDocument doc, string dir)
+    {
+        var list = new List<ProjectScript>();
+        foreach (var d in doc.Scripting?.Items ?? [])
+        {
+            if (!Guid.TryParse(d.Id, out var id) || d.File.Contains("..")) continue;
+            string path = Path.Combine(dir, d.File);
+            string source;
+            try { source = File.ReadAllText(path); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            list.Add(new ProjectScript(id, d.Kind, d.Name, source, d.Version, d.Author ?? "", d.Description ?? "", d.Enabled,
+                d.Draft?.Source, d.Draft?.By, d.Draft?.Request));
+        }
+        return list;
     }
 
     // Every "pluginId" in the document (instruments, effects on any track or bus) that the
@@ -94,6 +142,7 @@ public sealed class ProjectStore : IProjectStore
         // must participate in change detection even when no host-visible parameter changed.
         var doc = ProjectService.Capture(engine, transport, new List<string>(), contentNames: false,
                                          includeEditorPreviews: false);
+        CaptureScripts(doc);
         var result = new StringBuilder(ProjectService.SerializeManifest(doc));
         foreach (var (name, bytes) in doc.StateBlobs.OrderBy(x => x.Key, StringComparer.Ordinal))
             result.Append('\n').Append(name).Append(':').Append(Convert.ToHexString(SHA256.HashData(bytes)));

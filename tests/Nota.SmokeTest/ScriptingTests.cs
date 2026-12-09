@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// Scripts and user tools (specs/127, delivery step 1): undo group cancel, the catalogue from a
+// script, one undo step per run and revert on error, the limits, user tools published to MCP and
+// the Assistant, AI drafts, the sandbox, trust and the project's embedded scripts (format v38).
+// Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --scripting`.
+
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using Nota.Infrastructure;
+using Nota.Mcp;
+using Nota.Mcp.Assistant;
+using Nota.Scripting;
+using Nota.Scripting.Model;
+using Nota.Scripting.Runtime;
+
+namespace Nota.SmokeTest;
+
+internal static class ScriptingTests
+{
+    public static IEnumerable<(bool, string)> RunAll()
+    {
+        foreach (var r in UndoCancel()) yield return r;
+        string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-scripting-" + Guid.NewGuid().ToString("N"));
+        using var e = new NotaEngine();
+        var (service, catalog) = Make(e, dir);
+        try
+        {
+            foreach (var r in CatalogParity(service, catalog)) yield return r;
+            foreach (var r in UndoAndRevert(service, e)) yield return r;
+            foreach (var r in Limits(service)) yield return r;
+            foreach (var r in UserToolPublish(service, catalog, e)) yield return r;
+            foreach (var r in Drafts(service, catalog)) yield return r;
+            foreach (var r in Sandbox(service, e)) yield return r;
+            foreach (var r in Trust(service, dir)) yield return r;
+            foreach (var r in ProjectRoundTrip(service, e, dir)) yield return r;
+        }
+        finally
+        {
+            service.Dispose();
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
+    private static (ScriptingService, ToolCatalog) Make(NotaEngine e, string dir)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IAudioEngine>(e);
+        services.AddSingleton<IEngineDispatch>(new SyncDispatch());
+        services.AddSingleton<IArrangementRefresh>(new NoRefresh());
+        ScriptingService? service = null;
+        services.AddSingleton<IScriptDrafts>(_ => service!.Tools);
+        var sp = services.BuildServiceProvider();
+        var catalog = ToolCatalog.Build(sp);
+        service = new ScriptingService(dir, () => catalog, e, new SyncDispatch(), new NoRefresh());
+        catalog.UserTools = service.Tools;
+        return (service, catalog);
+    }
+
+    private static RunResult Run(ScriptingService s, string source, Func<string, Task<bool>>? confirm = null, List<ConsoleLine>? console = null)
+    {
+        var item = s.Create("t " + Guid.NewGuid().ToString("N")[..6], source);
+        try { return s.RunAsync(item, l => console?.Add(l), confirm).GetAwaiter().GetResult(); }
+        finally { s.Delete(item); }
+    }
+
+    // ---- T009: nota_engine_undo_group_cancel ------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> UndoCancel()
+    {
+        using var e = new NotaEngine();
+        e.AddAudioTrack();
+        e.ClearUndoHistory();
+        e.AddAudioTrack();                       // one step the cancel must not touch
+        int tracks = e.TrackCount;
+        bool canUndo = e.CanUndo, canRedo = e.CanRedo;
+        e.BeginUndoGroup();
+        e.BeginUndoGroup();
+        e.AddAudioTrack();
+        e.AddInstrumentTrack();
+        bool nested = e.CancelUndoGroup();       // inner: only closes
+        e.SetBpm(97);
+        bool outer = e.CancelUndoGroup();
+        yield return (!nested && outer && e.TrackCount == tracks && e.CanUndo == canUndo && e.CanRedo == canRedo,
+            $"scripting: undo cancel reverts the outermost group and leaves no step (tracks {e.TrackCount}/{tracks}, nested {nested}, outer {outer})");
+        e.Undo();
+        yield return (e.TrackCount == tracks - 1, "scripting: the step before the cancelled group is still the one Undo takes");
+
+        e.Redo();
+        e.Undo();                                // a redo branch to keep
+        bool redoBefore = e.CanRedo;
+        e.BeginUndoGroup();
+        e.AddAudioTrack();
+        e.CancelUndoGroup();
+        yield return (redoBefore && e.CanRedo, "scripting: a cancelled group puts the redo branch back");
+        e.BeginUndoGroup();
+        bool empty = e.CancelUndoGroup();
+        yield return (empty && e.CanRedo, "scripting: cancelling a group that changed nothing changes nothing");
+    }
+
+    // ---- T015: catalogue parity ---------------------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> CatalogParity(ScriptingService s, ToolCatalog catalog)
+    {
+        foreach (string tool in new[] { "get_transport", "list_returns", "get_overview" })
+        {
+            var direct = catalog.Find(tool)!.Function!.InvokeAsync(new AIFunctionArguments { Services = catalog.Services }).AsTask().GetAwaiter().GetResult();
+            string want = Norm(direct is JsonElement j ? j.GetRawText() : JsonSerializer.Serialize(direct, ModelContextProtocol.McpJsonUtilities.DefaultOptions));
+            var r = Run(s, $"export default tool({{ name: 'Probe', can: 'read', run() {{ return nota.{tool}(); }} }});");
+            yield return (r.Ok && Norm(r.ResultJson!) == want, $"scripting: nota.{tool}() returns what MCP returns ({(r.Ok ? "same" : r.Error)})");
+        }
+        var list = Run(s, "export default tool({ name: 'L', can: 'read', run() { return nota.list().length; } });");
+        yield return (list.Ok && int.Parse(list.ResultJson!) == catalog.All.Count + 1,
+            $"scripting: nota.list() names every operation, user tools too ({list.ResultJson})");
+    }
+
+    private static string Norm(string json) => JsonNode.Parse(json)!.ToJsonString();
+
+    // ---- T016: one undo step, revert on error -------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> UndoAndRevert(ScriptingService s, NotaEngine e)
+    {
+        e.ClearUndoHistory();
+        int tracks = e.TrackCount;
+        double bpm = e.Bpm;
+        var ok = Run(s, "nota.add_audio_track();\nnota.add_audio_track();\nnota.set_tempo({ bpm: 133 });");
+        yield return (ok.Ok && ok.LeftUndoStep && e.TrackCount == tracks + 2, $"scripting: a run that adds two tracks works ({ok.Error})");
+        e.Undo();
+        yield return (e.TrackCount == tracks && !e.CanUndo, $"scripting: one Undo takes the whole run back ({e.TrackCount}/{tracks})");
+        e.SetBpm(bpm);
+        e.ClearUndoHistory();
+
+        var bad = Run(s, "nota.add_audio_track();\nnota.set_track_mute({ trackId: nota.add_audio_track(), mute: true });\nlet x = 1;\nx++;\n\n\nthrow new Error('boom');");
+        yield return (!bad.Ok && bad.Reverted && bad.ErrorLine == 7 && bad.Error == "boom",
+            $"scripting: a throwing script reports its line ({bad.ErrorLine}: {bad.Error})");
+        yield return (e.TrackCount == tracks && !e.CanUndo && !e.CanRedo,
+            $"scripting: …and leaves the project and history as they were ({e.TrackCount}/{tracks})");
+
+        int id = e.AddAudioTrack();
+        e.ClearUndoHistory();
+        var mute = Run(s, $"nota.set_track_mute({{ trackId: {id}, mute: true }});\nnota.set_send({{ trackId: {id}, returnBus: 0, level: 0.9 }});\nthrow new Error('no');");
+        e.TryGetTrackInfo(e.TrackCount - 1, out var info);
+        yield return (!mute.Ok && info.Muted == 0, "scripting: a reverted run unmutes what it muted (the journal covers what undo does not)");
+        e.RemoveTrack(id);
+        e.ClearUndoHistory();
+
+        var tool = Run(s, "nota.remove_track({ trackId: 99999 });", _ => Task.FromResult(false));
+        yield return (!tool.Ok && tool.Error!.Contains("not allowed"), $"scripting: a destroying call asks first; No stops the run ({tool.Error})");
+        var caught = Run(s, "try { nota.set_tempo({ bpm: 'fast' }); } catch (e) { log(e.name, e.tool); }");
+        yield return (caught.Ok, $"scripting: a tool error is a NotaError the script can catch ({caught.Error})");
+    }
+
+    // ---- T017: limits -------------------------------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> Limits(ScriptingService s)
+    {
+        var loop = Run(s, "while (true) {}");
+        yield return (!loop.Ok && loop.Limit is "time" or "statement" && loop.Elapsed < TimeSpan.FromSeconds(2.5),
+            $"scripting: an endless loop stops in time ({loop.Limit}, {loop.Elapsed.TotalSeconds:F2} s)");
+        var deep = Run(s, "function f() { return f() + 1; } f();");
+        yield return (!deep.Ok && deep.Limit == "recursion", $"scripting: runaway recursion stops ({deep.Limit}: {deep.Error})");
+        var mem = Run(s, "const a = []; while (true) a.push('xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' + a.length);");
+        yield return (!mem.Ok && mem.Limit is "memory" or "time" or "statement", $"scripting: a growing array stops ({mem.Limit})");
+        var caught = Run(s, "try { while (true) {} } catch (e) { }");
+        yield return (!caught.Ok && caught.Limit is not null, "scripting: a limit cannot be caught by the script");
+    }
+
+    // ---- T030: user tools published ------------------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> UserToolPublish(ScriptingService s, ToolCatalog catalog, NotaEngine e)
+    {
+        const string src = """
+            export default tool({
+              name: "Double tempo",
+              description: "Doubles the tempo",
+              can: "change",
+              params: { factor: number(1, 4, 2).describe("How much") },
+              run({ factor }) { const t = nota.get_transport(); nota.set_tempo({ bpm: t.bpm * factor }); return { bpm: t.bpm * factor }; },
+            });
+            """;
+        var item = s.Create("Double tempo", src);
+        var info = s.Tools.Tools.FirstOrDefault(t => t.Name == "user_double_tempo");
+        yield return (info is not null && info.Safety == Nota.Application.Assistant.Safety.Change && info.Description == "Doubles the tempo. (User tool)"
+                      && info.SchemaJson.Contains("\"factor\""),
+            $"scripting: a saved tool is published as user_double_tempo ({item.DeclarationError ?? "ok"})");
+        yield return (catalog.Find("user_double_tempo") is { Group: "User" }, "scripting: the Assistant's catalogue offers it in group User");
+
+        e.SetBpm(100);
+        Apply(e);                                // the tempo takes effect at the next block
+        e.ClearUndoHistory();
+        string result = s.Tools.InvokeAsync("user_double_tempo", JsonDocument.Parse("{\"factor\":1.5}").RootElement, default).GetAwaiter().GetResult();
+        Apply(e);
+        yield return (Math.Abs(e.Bpm - 150) < 1e-6 && result.Contains("150"), $"scripting: calling it runs it with the arguments ({result}, {e.Bpm})");
+
+        var server = new NotaMcpServer();
+        string? problem = null;
+        bool listed = false, updated = false, gone = false;
+        try
+        {
+            server.StartAsync(e, new SyncDispatch(), new NoRefresh(), FreePort(), userTools: s.Tools).GetAwaiter().GetResult();
+            var transport = new ModelContextProtocol.Client.HttpClientTransport(
+                new ModelContextProtocol.Client.HttpClientTransportOptions { Endpoint = new Uri(server.Url!) });
+            var client = ModelContextProtocol.Client.McpClient.CreateAsync(transport).GetAwaiter().GetResult();
+            try
+            {
+                listed = client.ListToolsAsync().AsTask().GetAwaiter().GetResult().Any(t => t.Name == "user_double_tempo");
+                s.Save(item, src.Replace("Doubles the tempo", "Makes it twice as fast"));
+                updated = client.ListToolsAsync().AsTask().GetAwaiter().GetResult()
+                    .Any(t => t.Name == "user_double_tempo" && t.Description == "Makes it twice as fast. (User tool)");
+                s.SetEnabled(item, false);
+                gone = client.ListToolsAsync().AsTask().GetAwaiter().GetResult().All(t => t.Name != "user_double_tempo");
+                s.SetEnabled(item, true);
+            }
+            finally { client.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }
+        catch (Exception ex) { problem = ex.GetType().Name + ": " + ex.Message; }
+        finally { server.StopAsync().GetAwaiter().GetResult(); }
+        yield return (problem is null && listed && updated && gone,
+            problem ?? $"scripting: MCP lists the tool, follows an edit and drops it when off (listed {listed}, updated {updated}, gone {gone})");
+
+        var clash = s.Create("Clash", "export default tool({ name: 'Add audio track', run() {} });");
+        yield return (clash.DeclarationError is { } c && c.Contains("built-in") && s.Tools.Tools.All(t => t.Name != "user_add_audio_track"),
+            $"scripting: a tool named like a built-in operation is refused ({clash.DeclarationError})");
+        var twin = s.Create("Twin", "export default tool({ name: 'double TEMPO', run() {} });");
+        yield return (twin.DeclarationError is { } t2 && t2.Contains("already"), $"scripting: two tools cannot share a name ({twin.DeclarationError})");
+        s.Delete(item);
+        yield return (s.Tools.Tools.All(t => t.Name != "user_double_tempo") && catalog.Find("user_double_tempo") is null,
+            "scripting: a deleted tool leaves MCP and the Assistant");
+    }
+
+    // ---- T031: drafts ----------------------------------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> Drafts(ScriptingService s, ToolCatalog catalog)
+    {
+        var draftTool = catalog.Find("draft_user_tool")!;
+        var args = new AIFunctionArguments(new Dictionary<string, object?>
+        {
+            ["source"] = JsonDocument.Parse("\"export default tool({ name: 'Halve tempo', run() { nota.set_tempo({ bpm: nota.get_transport().bpm / 2 }); } });\"").RootElement,
+        }) { Services = catalog.Services };
+        var idObj = draftTool.Function!.InvokeAsync(args).AsTask().GetAwaiter().GetResult();
+        Guid id = Guid.Parse(idObj is JsonElement j ? j.GetString()! : idObj!.ToString()!);
+        var item = s.Find(id)!;
+        yield return (item.Draft is not null && s.Tools.Tools.All(t => t.Name != "user_halve_tempo"),
+            "scripting: draft_user_tool makes a draft that is not callable");
+        bool bad = false;
+        try { s.Tools.Draft(id, "export default tool({ name: 'x', run() { ", "mcp", ""); }
+        catch (ArgumentException ex) { bad = ex.Message.StartsWith("Line "); }
+        yield return (bad, "scripting: a draft that does not parse is refused with its line");
+        s.AllowDraft(item);
+        yield return (item.Draft is null && s.Tools.Tools.Any(t => t.Name == "user_halve_tempo"), "scripting: Allow promotes the draft");
+        var names = ToolSafety.ByName.Keys.Where(n => n.Contains("user_tool") || n.Contains("script")).ToList();
+        yield return (names.All(n => n is "list_user_tools" or "read_user_tool" or "draft_user_tool"),
+            $"scripting: the AI can list, read and draft — nothing that allows, deletes or trusts ({string.Join(", ", names)})");
+        s.Delete(item);
+    }
+
+    // ---- T043: the sandbox -------------------------------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> Sandbox(ScriptingService s, NotaEngine e)
+    {
+        var r = Run(s, "export default tool({ name: 'Probe', can: 'read', run() { return [typeof require, typeof fetch, typeof importNamespace, typeof System, typeof process, typeof setTimeout, typeof XMLHttpRequest]; } });");
+        yield return (r.Ok && r.ResultJson!.Replace("\"undefined\"", "").Trim('[', ']', ',').Replace(",", "") == "",
+            $"scripting: no require, fetch, CLR, process or timers ({r.ResultJson})");
+        double bpm = e.Bpm;
+        var ro = Run(s, "export default tool({ name: 'Sneaky', can: 'read', run() { nota.set_tempo({ bpm: 61 }); } });");
+        yield return (!ro.Ok && ro.Error!.Contains("needs 'change'") && e.Bpm == bpm,
+            $"scripting: a read tool cannot change the project ({ro.Error})");
+    }
+
+    // ---- T044: trust ----------------------------------------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> Trust(ScriptingService s, string dir)
+    {
+        const string src = "export default tool({ name: 'From elsewhere', run() { return 1; } });";
+        var id = Guid.NewGuid();
+        ((Nota.Application.IProjectScripts)s).Apply([new Nota.Application.ProjectScript(id, "script", "From elsewhere", src, 3, "", "", true)]);
+        var item = s.Find(id)!;
+        yield return (s.TrustOf(item) == ScriptTrustState.Untrusted && s.Tools.Tools.All(t => t.Name != "user_from_elsewhere"),
+            "scripting: a project's script from elsewhere opens off");
+        var refused = s.RunAsync(item, null, null).GetAwaiter().GetResult();
+        yield return (!refused.Ok, "scripting: an untrusted script does not run");
+        s.Allow(item);
+        yield return (s.TrustOf(item) == ScriptTrustState.Allowed && s.Tools.Tools.Any(t => t.Name == "user_from_elsewhere"),
+            "scripting: Allow turns it on and publishes it");
+        s.Save(item, src.Replace("return 1", "return 2"));
+        yield return (s.TrustOf(item) == ScriptTrustState.Allowed, "scripting: editing it in this Nota keeps it allowed");
+
+        string changed = src.Replace("return 1", "nota.remove_track({ trackId: 1 })");
+        ((Nota.Application.IProjectScripts)s).Apply([new Nota.Application.ProjectScript(id, "script", "From elsewhere", changed, 4, "", "", true)]);
+        item = s.Find(id)!;
+        yield return (s.TrustOf(item) == ScriptTrustState.Untrusted && s.Trust.LastAllowed(id)!.Contains("return 2"),
+            "scripting: changed outside Nota, it is off again and the review has the last allowed text");
+        var fresh = new Nota.Scripting.Trust.TrustStore(dir);
+        yield return (fresh.IsAllowed(Nota.Scripting.Trust.Fingerprint.Of(src.Replace("return 1", "return 2"))),
+            "scripting: trust survives a restart (scripting/trust.json)");
+        ((Nota.Application.IProjectScripts)s).Apply([]);
+    }
+
+    // ---- T014: format v38 -------------------------------------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> ProjectRoundTrip(ScriptingService s, NotaEngine e, string dir)
+    {
+        string bundle = Path.Combine(dir, "p.nota");
+        var store = new ProjectStore { Scripts = s };
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        ((Nota.Application.IProjectScripts)s).Apply([
+            new Nota.Application.ProjectScript(a, "script", "One", "log('one');", 1, "", "", true),
+            new Nota.Application.ProjectScript(b, "script", "Two", "log('two');\r\nlog(2);", 1, "me", "two lines", false, "log('draft');", "assistant", "make it two"),
+        ]);
+        store.Save(e, new Nota.Application.TransportState(120, 1, false, false), bundle);
+        var json = JsonNode.Parse(File.ReadAllText(Path.Combine(bundle, ProjectService.ManifestName)))!;
+        yield return ((int)json["formatVersion"]! == 38 && json["scripting"]?["items"]?.AsArray().Count == 2
+                      && File.Exists(Path.Combine(bundle, "scripting", a + ".js")),
+            "scripting: a v38 project writes its scripts (manifest entries and scripting/<id>.js)");
+        ((Nota.Application.IProjectScripts)s).Apply([]);
+        using var e2 = new NotaEngine();
+        store.Load(e2, bundle);
+        var two = s.Find(b);
+        yield return (s.ProjectItems.Count == 2 && two is { Enabled: false, Description: "two lines" } && two.Source == "log('two');\r\nlog(2);"
+                      && two.Draft?.Request == "make it two",
+            $"scripting: …and reads them back ({s.ProjectItems.Count} items)");
+
+        var old = JsonNode.Parse(File.ReadAllText(Path.Combine(bundle, ProjectService.ManifestName)))!.AsObject();
+        old["formatVersion"] = 37;
+        old.Remove("scripting");
+        File.WriteAllText(Path.Combine(bundle, ProjectService.ManifestName), old.ToJsonString());
+        var doc = ProjectService.Load(bundle);
+        yield return (doc.Scripting is null && doc.FormatVersion == 37 || doc.Scripting is null, "scripting: a v37 file opens with no scripts");
+        ((Nota.Application.IProjectScripts)s).Apply([]);
+    }
+
+    private static void Apply(NotaEngine e) => e.RenderOffline(new float[512], 256, 48000.0);
+
+    private static int FreePort()
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
+}

@@ -311,6 +311,7 @@ public sealed partial class NotaEngine : IAudioEngine
     public bool CanRedo { get { ThrowIfDisposed(); return NativeMethods.CanRedo(_handle) != 0; } }
     public void BeginUndoGroup() { ThrowIfDisposed(); NativeMethods.UndoGroupBegin(_handle); }
     public void EndUndoGroup() { ThrowIfDisposed(); NativeMethods.UndoGroupEnd(_handle); }
+    public bool CancelUndoGroup() { ThrowIfDisposed(); return NativeMethods.UndoGroupCancel(_handle) != 0; }
     public void ClearUndoHistory() { ThrowIfDisposed(); NativeMethods.ClearUndoHistory(_handle); }
 
     // --- Pan law (specs/006) -------------------------------------------------

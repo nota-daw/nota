@@ -50,8 +50,16 @@ public sealed class ProjectDocument
     /// sections moved into the project: their bundle's <c>sections.json</c> sidecar is read
     /// once on load instead.</summary>
     public List<SectionDto>? Sections { get; set; }
+    /// <summary>Scripts and user tools embedded in the project (format v38, specs/127). Null in
+    /// older files and when the project has none. Each source is its own file under
+    /// <c>scripting/</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ScriptingDto? Scripting { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+
+    /// <summary>Script sources to write with the manifest: relative bundle path -&gt; text.</summary>
+    [JsonIgnore] public Dictionary<string, string> ScriptSources { get; } = new();
 
     /// <summary>Samples referenced by this document: relative bundle path -&gt; live
     /// engine sample id. Populated by Capture, consumed by Save to write
@@ -786,4 +794,35 @@ public sealed class NoteMpeDto
         Add(NoteExpressionDim.Slide, Slide);
         return list.ToArray();
     }
+}
+
+/// <summary>The project's scripts (format v38, specs/127 data-model.md § Project document).</summary>
+public sealed class ScriptingDto
+{
+    public List<ScriptItemDto> Items { get; set; } = new();
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class ScriptItemDto
+{
+    public string Id { get; set; } = "";
+    public string Kind { get; set; } = "script";
+    public string Name { get; set; } = "";
+    /// <summary>The source, relative to the bundle (scripting/&lt;id&gt;.js).</summary>
+    public string File { get; set; } = "";
+    /// <summary>SHA-256 of the source, so an outside change shows in the manifest too.</summary>
+    public string Fingerprint { get; set; } = "";
+    public int Version { get; set; } = 1;
+    public bool Enabled { get; set; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Author { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Description { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ScriptDraftDto? Draft { get; set; }
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class ScriptDraftDto
+{
+    public string Source { get; set; } = "";
+    public string By { get; set; } = "";
+    public string Request { get; set; } = "";
 }

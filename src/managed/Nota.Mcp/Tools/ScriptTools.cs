@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// MCP tools — writing user tools (specs/127 contracts/user-tools-mcp.md § Authoring, FR-011a).
+// The AI reads the user's scripts and writes drafts. A draft is not callable and does nothing
+// until the user presses Allow in the Scripts panel; nothing here can allow, delete or trust.
+
+using System.ComponentModel;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Server;
+using Nota.Application;
+
+namespace Nota.Mcp.Tools;
+
+[McpServerToolType]
+public sealed class ScriptTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IServiceProvider services)
+    : EngineTools(engine, dispatch, refresh)
+{
+    private IScriptDrafts Drafts => services.GetService<IScriptDrafts>()
+        ?? throw new InvalidOperationException("Scripts are not available in this session");
+
+    [McpServerTool(Name = "list_user_tools"), ToolSafety(Safety.Read), Description(
+        "List the user's scripts and tools (Scripts panel): id, name, slug (its operation is user_<slug>), kind, "
+        + "can (read / change / destroy), enabled, trust (allowed, untrusted, disabled) and whether a draft waits for the user.")]
+    public Task<IReadOnlyList<UserToolSummary>> ListUserTools() => Read(() => Drafts.List());
+
+    [McpServerTool(Name = "read_user_tool"), ToolSafety(Safety.Read), Description(
+        "Read a script or tool by id: its allowed source, its declaration (name, description, can, JSON schema) and the pending draft if any.")]
+    public Task<UserToolSource> ReadUserTool([Description("The item's id from list_user_tools")] string id)
+        => Read(() => Drafts.Read(ParseId(id)) ?? throw new ArgumentException($"There is no script with id {id}"));
+
+    [McpServerTool(Name = "draft_user_tool"), ToolSafety(Safety.Change), Description(
+        "Write a script or user tool as a DRAFT for the user to review: JavaScript calling Nota's operations as "
+        + "nota.<operation>({ ...args }) (the same names and arguments as these MCP tools), synchronously. "
+        + "To make a tool: export default tool({ name, description, can: \"read\"|\"change\"|\"destroy\", "
+        + "params: { x: number(min, max, default, unit) | int(min, max, default) | percent(default) | ms(min, max, default) | "
+        + "yesNo(default) | text(default) | choice([..], default) | track() | clip() | device() }, run(args) { ... return result } }). "
+        + "Also log(...), warn(...), clamp(v, lo, hi), jitter(range), seed(n); no timers, require or fetch. "
+        + "Omit id to make a new item, or pass an id to replace that item's draft. The draft does nothing until the "
+        + "user presses Allow in the Scripts panel; their allowed version keeps running meanwhile. "
+        + "Fails with line and column when the source does not parse or its declaration is invalid.")]
+    public Task<string> DraftUserTool(
+        [Description("JavaScript source")] string source,
+        [Description("The item to draft for (from list_user_tools); omit for a new one")] string? id = null,
+        [Description("What the user asked for, in a few words, shown above the draft")] string? request = null)
+        => Read(() => Drafts.Draft(id is null ? null : ParseId(id), source,
+            AssistantToken.CanBeCanceled ? "assistant" : "mcp", request ?? "").ToString());
+
+    private static Guid ParseId(string id) =>
+        Guid.TryParse(id, out var g) ? g : throw new ArgumentException($"\"{id}\" is not an item id");
+}

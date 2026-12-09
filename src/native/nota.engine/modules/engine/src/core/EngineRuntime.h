@@ -217,6 +217,7 @@ class EngineRuntime {
     bool canRedo() const { return !redoStack_.empty(); }
     void beginUndoGroup();
     void endUndoGroup();
+    bool cancelUndoGroup(); // specs/127: revert the outermost group, leave no step
     void clearUndoHistory();
     int32_t beginMixGesture(const MixTarget* targets, int32_t count); // handle > 0, or 0
     void endMixGesture(int32_t handle);
@@ -475,6 +476,7 @@ class EngineRuntime {
     static constexpr size_t kMaxUndoDepth = 128;
     int32_t undoGroupDepth_ = 0;
     size_t undoGroupBase_ = 0;
+    std::vector<UndoEntry> groupRedo_; // the redo branch at the outermost begin (cancel restores it)
 
     std::atomic<float> masterVolume_{1.0f};
     std::atomic<float> masterPeakL_{0.0f};

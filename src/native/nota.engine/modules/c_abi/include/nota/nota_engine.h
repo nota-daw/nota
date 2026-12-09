@@ -1369,6 +1369,12 @@ NOTA_API int32_t nota_engine_can_redo(const NotaEngine* engine);
  * device in place = add + move + remove). Nests; pair every begin with an end. */
 NOTA_API void nota_engine_undo_group_begin(NotaEngine* engine);
 NOTA_API void nota_engine_undo_group_end(NotaEngine* engine);
+/* Close the innermost open group instead of ending it (specs/127). When it is the
+ * outermost one, everything since its begin is reverted and no undo step is left; the
+ * redo branch is what it was at that begin. Returns 1 when it reverted, 0 when the group
+ * was nested (it just closes; the enclosing group decides) or none was open. Message
+ * thread. Mute, solo, sends, bypass and the transport are not reverted (see undo). */
+NOTA_API int32_t nota_engine_undo_group_cancel(NotaEngine* engine);
 /* Drop the undo and redo history without touching the session: the current state
  * becomes the baseline (e.g. a freshly built default project). Open undo groups are
  * closed. Message thread only. No-op for a null engine. */

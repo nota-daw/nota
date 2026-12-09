@@ -86,7 +86,25 @@ public sealed class ToolSelector
         }
         // Best first, as scored.
         var rank = hits.Select((h, i) => (h.Ordinal, i)).ToDictionary(x => x.Ordinal, x => x.i);
-        return picked.OrderBy(o => rank.GetValueOrDefault(o, int.MaxValue)).Select(o => _catalog.All[o]).ToList();
+        var result = picked.OrderBy(o => rank.GetValueOrDefault(o, int.MaxValue)).Select(o => _catalog.All[o]).ToList();
+        result.InsertRange(0, RankUser(query, mode, Math.Max(1, take / 3)));
+        return result;
+    }
+
+    // User tools (specs/127) are few and change while the app runs, so they are matched by the
+    // words they share with the request rather than indexed: name words count double.
+    private IEnumerable<ToolDescriptor> RankUser(string query, ChatMode mode, int take)
+    {
+        var words = Bm25Index.Words(WithToolWords(query).ToLowerInvariant()).Where(w => w.Length > 2 && !Filler.Contains(w)).ToHashSet();
+        if (words.Count == 0) return [];
+        return _catalog.User
+            .Where(t => Allowed(t, mode))
+            .Select(t => (t, Score: Bm25Index.Words(NameWords(t.Name).ToLowerInvariant()).Count(words.Contains) * 2
+                + Bm25Index.Words(t.Description.ToLowerInvariant()).Distinct().Count(words.Contains)))
+            .Where(x => x.Score > 0)
+            .OrderByDescending(x => x.Score)
+            .Take(take)
+            .Select(x => x.t);
     }
 
     /// <summary>What a request starts with: the always-on tools, then the best <see cref="Top"/>.</summary>

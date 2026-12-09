@@ -589,6 +589,15 @@ if (args.Length >= 1 && args[0] == "--language-project")
     return failures == 0 ? 0 : 1;
 }
 
+// Scripts and user tools alone (specs/127): `--scripting`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--scripting")
+{
+    Console.WriteLine("-- scripting: scripts and user tools --");
+    foreach (var (ok, label) in ScriptingTests.RunAll()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "SCRIPTING PASSED" : $"SCRIPTING FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+
 // Content-addressed bundle alone (fast iteration): `--bundle`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--bundle")
 {
@@ -16728,6 +16737,10 @@ foreach (var (ok, label) in EditToolTests.Run()) Check(ok, label);
 // --- project: content-addressed bundle (samples / plugin states named by hash) ---
 Console.WriteLine("-- project: content-addressed bundle --");
 foreach (var (ok, label) in BundleContentTests.Run()) Check(ok, label);
+
+// --- scripting: scripts and user tools (specs/127) ---
+Console.WriteLine("-- scripting: scripts and user tools --");
+foreach (var (ok, label) in ScriptingTests.RunAll()) Check(ok, label);
 foreach (var (ok, label) in LanguageProjectTests.Run()) Check(ok, label);
 Console.WriteLine("-- project: version history --");
 foreach (var (ok, label) in HistoryTests.Run()) Check(ok, label);

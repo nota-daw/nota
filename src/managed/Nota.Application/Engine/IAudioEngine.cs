@@ -1394,6 +1394,11 @@ public interface IAudioEngine : IDisposable
     /// <see cref="EndUndoGroup"/> undo as one step. Nests.</summary>
     void BeginUndoGroup();
     void EndUndoGroup();
+    /// <summary>Close the innermost undo group without keeping it (specs/127). Outermost: every
+    /// edit since its begin is reverted and no step is left (true). Nested: it only closes
+    /// (false); the enclosing group decides. Mute, solo, sends, bypass and transport are not
+    /// reverted.</summary>
+    bool CancelUndoGroup();
     /// <summary>Forget the undo/redo history; the current state becomes the baseline.</summary>
     void ClearUndoHistory();
 

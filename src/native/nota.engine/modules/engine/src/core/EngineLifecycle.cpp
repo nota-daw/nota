@@ -696,11 +696,40 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
 }
 
 void EngineRuntime::beginUndoGroup() {
-    if (undoGroupDepth_++ == 0) undoGroupBase_ = undoStack_.size();
+    if (undoGroupDepth_++ == 0) {
+        undoGroupBase_ = undoStack_.size();
+        groupRedo_ = redoStack_; // usually empty; shared graphs, so cheap
+    }
+}
+
+// specs/127: a script run that fails is undone as if it never ran. Nested: the group just
+// closes (the enclosing one decides). Outermost: collapse it, undo that one entry with the
+// older history set aside (undo() passes over entries that apply nothing and must not reach
+// them), and put the redo branch back as it was.
+bool EngineRuntime::cancelUndoGroup() {
+    if (undoGroupDepth_ <= 0) return false;
+    if (undoGroupDepth_ > 1) {
+        --undoGroupDepth_;
+        return false;
+    }
+    const size_t base = undoGroupBase_;
+    const bool changed = undoStack_.size() > base;
+    std::vector<UndoEntry> redo = std::move(groupRedo_); // endUndoGroup drops it
+    endUndoGroup();
+    if (changed) {
+        const auto split = undoStack_.begin() + static_cast<std::ptrdiff_t>(std::min(base, undoStack_.size() - 1));
+        std::vector<UndoEntry> older(std::make_move_iterator(undoStack_.begin()), std::make_move_iterator(split));
+        undoStack_.erase(undoStack_.begin(), split);
+        undo();
+        undoStack_ = std::move(older);
+    }
+    redoStack_ = std::move(redo);
+    return true;
 }
 
 void EngineRuntime::endUndoGroup() {
     if (undoGroupDepth_ <= 0 || --undoGroupDepth_ > 0) return;
+    groupRedo_.clear();
     // Collapse the group into its first entry: the pre-group graph (the first snapshot any
     // entry of the group holds — a mix-only entry holds none) plus all mix changes merged.
     if (undoStack_.size() > undoGroupBase_ + 1) {
@@ -777,6 +806,7 @@ void EngineRuntime::clearUndoHistory() {
     touchGestures_.clear();
     undoGroupDepth_ = 0;
     undoGroupBase_ = 0;
+    groupRedo_.clear();
 }
 
 bool EngineRuntime::trackMeter(int32_t trackId, float& peakL, float& peakR, float& rmsL, float& rmsR) const {

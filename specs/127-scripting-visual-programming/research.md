@@ -16,6 +16,11 @@ adding it).
 async functions). It parses into a reusable `Prepared<Script>`, so a tool is parsed once
 and run many times.
 
+**Verified (step 1, 2026-12-09)**: Jint 4.18.2 on nuget.org, licence expression
+`BSD-2-Clause`, with `lib/net10.0`. Its one dependency, Acornima 1.9.1 (the parser), is
+`BSD-3-Clause`. Both are in `LICENSES/third-party.md`. Modules are not used: a run is one
+script, and `export default` before `tool(` is blanked so columns stay.
+
 **Alternatives**: Lua through MoonSharp (unmaintained) or NLua (native library); Roslyn C#
 scripting (can't be sandboxed in .NET Core: a script reaches the whole process); ClearScript
 or V8 (native, large, needs a JIT on every platform); Python (needs a CPython install or the
@@ -105,7 +110,7 @@ keep the UI and listeners lively.
 ```csharp
 public interface IUserToolSource {
     IReadOnlyList<UserToolInfo> Tools { get; }          // allowed, enabled tools only
-    Task<JsonElement> InvokeAsync(string name, JsonElement args, CancellationToken ct);
+    Task<string> InvokeAsync(string name, JsonElement args, CancellationToken ct);   // JSON text
     event Action? Changed;
 }
 ```
@@ -120,6 +125,11 @@ public interface IUserToolSource {
   to a built-in name.
 - **Safety**: the tool's declared class, published as `readOnlyHint` / `destructiveHint`
   like the built-ins.
+
+**Verified (step 1)**: in SDK 2.1.0 `McpServerOptions.ToolCollection` is a
+`McpServerPrimitiveCollection<McpServerTool>` whose `Changed` event is raised on add and
+remove, and the server sends `notifications/tools/list_changed` from it. The smoke test
+lists, edits and turns off a tool through a real client and sees each change.
 
 **Rationale**: the server, Assistant and scripts see one list. No cyclic project reference.
 
@@ -147,6 +157,9 @@ of step 1). Use its TextMate-free highlighter with a small JavaScript definition
 weight and ink (R10), and its completion window fed from `ToolCatalog` (names, parameter
 descriptions). Fallback: Nota's own editor on `TextBox` with an overlay for line numbers,
 errors and diff lines, and completion through the existing popup.
+
+**Verified (step 1)**: `Avalonia.AvaloniaEdit` 12.0.0, licence `MIT`, depends only on
+Avalonia ≥ 12.0.0 (the app is on 12.1.4). Chosen; the row is in `LICENSES/third-party.md`.
 
 **Rationale**: a real editor (undo, selection, folding) is weeks of work to build. AvaloniaEdit
 is the standard one for Avalonia.
