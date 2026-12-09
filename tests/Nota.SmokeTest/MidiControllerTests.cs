@@ -614,6 +614,24 @@ internal static class MidiControllerTests
             yield return (Near(swapped, 0.6f, 0.01f),
                 $"an instrument swapped in while playing gets the lane's held value ({swapped:F2})");
 
+            // A newer value from a routed source isn't overwritten by the steady local lane (PR #1235 review).
+            int src = r.E.AddInstrumentTrack();
+            r.E.SetTrackBuiltinInstrument(src, 0);
+            int sc = r.E.AddMidiClip(src, 0, 4);
+            r.E.SetClipNotes(src, sc, new[] { new NotaNote(60, 0, 4, 0.8f) });
+            r.E.SetMidiClipController(src, sc, Mod, new[] { new AutomationPoint(0, 0f), new AutomationPoint(1, 0.9f) });
+            r.E.SetTrackMidiSource(r.Track, src);
+            r.Play();
+            r.To(1.5);
+            float routed = r.Got(Mod);
+            r.To(2.0);
+            float held = r.Got(Mod);
+            r.E.StopTransport();
+            r.E.SetTrackMidiSource(r.Track, -1);
+            r.To(2.2);
+            yield return (Near(routed, 0.9f, 0.01f) && Near(held, 0.9f, 0.01f),
+                $"a steady lane doesn't overwrite a newer controller value from a routed source ({routed:F2}, {held:F2})");
+
             r.E.SetAutomationPoints(r.Track, lane, Array.Empty<AutomationPoint>());
             r.Play();
             r.To(1.0);

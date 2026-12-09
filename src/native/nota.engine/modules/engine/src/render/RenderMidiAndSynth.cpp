@@ -685,6 +685,9 @@ void EngineRuntime::computeBlockMidi(
         // The track's MIDI controller lanes (specs/020) join its outgoing wire while rolling, so an
         // instrument that plays this track's MIDI hears them as it would the clip's controllers they
         // replace — only when the value changes, as the lane reaches the own instrument (FR-015).
+        // An instrument swapped in while playing hasn't heard the lanes' held values: it gets them once.
+        const bool laneInstSwapped = playing && output.laneCtlInstrument != t.instrument.get();
+        if (playing) output.laneCtlInstrument = t.instrument.get();
         if (playing && spb > 0.0)
             for (const TrackLane& lane : t.automation) {
                 if (lane.target != AutomationTarget::MidiController || lane.points.empty() || lane.suppressRead)
@@ -692,10 +695,7 @@ void EngineRuntime::computeBlockMidi(
                 const int32_t ctl = lane.paramIndex;
                 if (ctl < 0 || ctl >= kCtlCount || ctlIsReserved(ctl) || xn >= kMaxBlockExpr) continue;
                 const float v = ctlClamp(ctl, lane.valueAt(blockStart / spb));
-                // An instrument swapped in mid-play hasn't heard the held value yet: it gets it too.
-                const bool ownHas =
-                    !t.instrument || t.instrument->deliveredCtl[ctl].load(std::memory_order_relaxed) == v;
-                if (output.outputControlSeen[ctl] && output.outputControl[ctl] == v && ownHas) continue;
+                if (output.outputControlSeen[ctl] && output.outputControl[ctl] == v && !laneInstSwapped) continue;
                 xbuf[xn++] = {0, -1, kCtlDimBase + ctl, v};
             }
         for (int k = 0; k < liveExprCount_ && xn < kMaxBlockExpr; ++k) {
