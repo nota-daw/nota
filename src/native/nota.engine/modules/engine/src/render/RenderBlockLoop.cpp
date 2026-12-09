@@ -649,7 +649,6 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     publishHeldSnapshot(captureNow_); // live + routed capture for this block done (#56)
 
     renderTone(out, numFrames);
-    io_.renderPreview(out, numFrames); // audition voice (M7-4a), pre-master
 
     // Master effect chain (post-mix, pre-fader) and master pan (specs/099): run the whole mix
     // through the master track's devices, then the pan stage, in kMaxBlock chunks so each
@@ -687,7 +686,15 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     } else if (!masterWire)
         processMasterChain(*g, out, numFrames, spb, nAnchors);
 
-    const float mv = renderMasterVolume ? 1.0f : masterVolume_.load(std::memory_order_relaxed);
+    float mv = renderMasterVolume ? 1.0f : masterVolume_.load(std::memory_order_relaxed);
+    // Audition voice (M7-4a, #1226): after the master devices, pan and fader, so a preview
+    // sounds at its own level whatever is on the master. It still goes through the safety
+    // net and the output meter below. renderPreview runs every block (it ends the epoch).
+    if (io_.isPreviewActive() && mv != 1.0f) {
+        for (int32_t i = 0; i < numFrames * 2; ++i) out[i] *= mv;
+        mv = 1.0f;
+    }
+    io_.renderPreview(out, numFrames);
     float mpkL = 0.0f, mpkR = 0.0f;
     double msqL = 0.0, msqR = 0.0, msLR = 0.0; // msLR: Stereo Map (specs/008)
     for (int32_t i = 0; i < numFrames; ++i) {
