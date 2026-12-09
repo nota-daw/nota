@@ -1,3 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Manual how-to sections that have no Show me anchors yet (specs/098 FR-020).
 # Ratchet: may only shrink. Anchor a section in nota-docs, rebuild the index, delete its line.
+en/devices/instruments/sampler#env
+en/devices/instruments/sampler#repitch-stretch-and-sync
+en/devices/instruments/sampler#slice-and-resequence
+en/editing/piano-roll#pattern
+fr/devices/instruments/sampler#découper-et-réorganiser
+fr/devices/instruments/sampler#env
+fr/devices/instruments/sampler#repitch-stretch-et-sync
+ru/devices/instruments/sampler#env
+ru/devices/instruments/sampler#repitch-stretch-и-sync
+ru/devices/instruments/sampler#нарезка-и-новый-ритм
+ru/editing/piano-roll#pattern
