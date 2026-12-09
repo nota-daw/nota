@@ -601,6 +601,19 @@ internal static class MidiControllerTests
             r.E.StopTransport();
             r.To(3.2);
 
+            // A steady lane reaches an instrument swapped in while playing (PR #1235 review).
+            r.E.SetAutomationPoints(r.Track, lane, new[] { new AutomationPoint(0, 0.6f) });
+            r.Play();
+            r.To(1.0);
+            r.E.SetTrackBuiltinInstrument(r.Track, 1);
+            r.To(1.5);
+            float swapped = r.Got(Mod);
+            r.E.StopTransport();
+            r.E.SetTrackBuiltinInstrument(r.Track, 0);
+            r.To(1.7);
+            yield return (Near(swapped, 0.6f, 0.01f),
+                $"an instrument swapped in while playing gets the lane's held value ({swapped:F2})");
+
             r.E.SetAutomationPoints(r.Track, lane, Array.Empty<AutomationPoint>());
             r.Play();
             r.To(1.0);

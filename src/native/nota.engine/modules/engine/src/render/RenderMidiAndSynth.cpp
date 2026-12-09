@@ -692,7 +692,10 @@ void EngineRuntime::computeBlockMidi(
                 const int32_t ctl = lane.paramIndex;
                 if (ctl < 0 || ctl >= kCtlCount || ctlIsReserved(ctl) || xn >= kMaxBlockExpr) continue;
                 const float v = ctlClamp(ctl, lane.valueAt(blockStart / spb));
-                if (output.outputControlSeen[ctl] && output.outputControl[ctl] == v) continue;
+                // An instrument swapped in mid-play hasn't heard the held value yet: it gets it too.
+                const bool ownHas =
+                    !t.instrument || t.instrument->deliveredCtl[ctl].load(std::memory_order_relaxed) == v;
+                if (output.outputControlSeen[ctl] && output.outputControl[ctl] == v && ownHas) continue;
                 xbuf[xn++] = {0, -1, kCtlDimBase + ctl, v};
             }
         for (int k = 0; k < liveExprCount_ && xn < kMaxBlockExpr; ++k) {
