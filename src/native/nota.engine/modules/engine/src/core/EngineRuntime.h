@@ -720,10 +720,14 @@ class EngineRuntime {
     std::atomic<uint32_t> midiSourceLayoutGen_{0};
     std::atomic<float> liveCtl_[kCtlCount]{};
     std::atomic<uint32_t> liveCtlTouch_[kCtlCount]{};
-    uint32_t ctlStampSeen_ = 0;                  // message thread: liveCtlStamp_ as poll() last saw it (specs/020)
+    // Message thread (specs/020): liveCtlPub_ and each input's stamp as poll() last saw them.
+    uint32_t ctlPubSeen_ = 0;
+    uint32_t ctlInSeen_[kCtlInputs][kCtlCount]{};
+    uint32_t ctlTrackSeen_[kCtlCount]{};
     LiveCtlIn liveCtlIn_[kCtlInputs][kCtlCount]; // input 0 = none, 1 + s = MIDI source s
     LiveCtlIn liveCtlTrack_[kCtlCount];          // channel holds track id
     std::atomic<uint32_t> liveCtlStamp_{0};
+    std::atomic<uint32_t> liveCtlPub_{0}; // bumped after a move's input is stored: poll() looks again
     void noteLiveController(int32_t ctl, float value, int32_t source, int32_t channel, int32_t trackId = -1) {
         liveCtl_[ctl].store(value, std::memory_order_relaxed);
         liveCtlTouch_[ctl].fetch_add(1, std::memory_order_relaxed);
@@ -733,6 +737,7 @@ class EngineRuntime {
         in.value.store(value, std::memory_order_relaxed);
         in.channel.store(trackId >= 0 ? trackId : std::clamp(channel, 0, 15), std::memory_order_relaxed);
         in.stamp.store(liveCtlStamp_.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        liveCtlPub_.fetch_add(1, std::memory_order_release);
     }
     float laneStartCtl(int32_t lane, int32_t ctl) const;
     // What `ctl` is on the inputs filter `f` accepts, or played straight at track `trackId`: the latest

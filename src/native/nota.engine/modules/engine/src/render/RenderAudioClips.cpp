@@ -193,6 +193,16 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
     } else if (t.instrument && t.instrument->asRack()) {
         applyMidiCcRouting(t, g, trackIdx);
     }
+    // The track's MIDI controller lanes (specs/020), as computeBlockMidi plays them on the wire: when
+    // the value changes.
+    for (const TrackLane& lane : t.automation) {
+        if (lane.target != AutomationTarget::MidiController || lane.points.empty() || lane.suppressRead) continue;
+        const int32_t ctl = lane.paramIndex;
+        if (ctl < 0 || ctl >= kCtlCount || ctlIsReserved(ctl) || xn >= kMaxBlockExpr) continue;
+        const float v = ctlClamp(ctl, lane.valueAt(blockStart / spb));
+        if (inst->deliveredCtl[ctl].load(std::memory_order_relaxed) != v)
+            exprScratch[xn++] = {0, -1, kCtlDimBase + ctl, v};
+    }
     std::stable_sort(exprScratch, exprScratch + xn, [](const ExprEv& a, const ExprEv& b) { return a.off < b.off; });
 
     int an = 0;

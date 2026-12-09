@@ -92,10 +92,27 @@ void EngineRuntime::poll() {
         // hardware knob is — when the move came in on an input that track listens to: a wheel on
         // one keyboard doesn't write the lane of a track that plays from another (specs/086). The
         // take then leaves that controller out of the clip (automation wins).
-        if (const uint32_t stampNow = liveCtlStamp_.load(std::memory_order_relaxed); stampNow != ctlStampSeen_) {
-            const uint32_t since = ctlStampSeen_;
-            ctlStampSeen_ = stampNow;
-            if (playing && rec) {
+        // Each input's move is read once it is published (liveCtlPub_ after its stamp), so a move the
+        // MIDI thread is still storing is seen by the next poll rather than lost.
+        if (const uint32_t pub = liveCtlPub_.load(std::memory_order_acquire); pub != ctlPubSeen_) {
+            ctlPubSeen_ = pub;
+            bool movedIn[kCtlInputs][kCtlCount]{};
+            bool movedTrack[kCtlCount]{};
+            bool any = false;
+            for (int32_t c = 0; c < kCtlCount; ++c) {
+                for (int32_t i = 0; i < kCtlInputs; ++i)
+                    if (const uint32_t st = liveCtlIn_[i][c].stamp.load(std::memory_order_relaxed);
+                        st != ctlInSeen_[i][c]) {
+                        ctlInSeen_[i][c] = st;
+                        any = movedIn[i][c] = true;
+                    }
+                if (const uint32_t st = liveCtlTrack_[c].stamp.load(std::memory_order_relaxed);
+                    st != ctlTrackSeen_[c]) {
+                    ctlTrackSeen_[c] = st;
+                    any = movedTrack[c] = true;
+                }
+            }
+            if (any && playing && rec) {
                 const std::vector<std::shared_ptr<Track>> tracks = authoring_->tracks; // a copy: each write republishes
                 for (const auto& tptr : tracks) {
                     if (!tptr || !tptr->armed() || tptr->type() != TrackType::Instrument) continue;
@@ -103,9 +120,12 @@ void EngineRuntime::poll() {
                     const MidiInputFilter f = resolveMidiInput(*tptr);
                     for (int32_t c = 0; c < kCtlCount; ++c) {
                         if (!lanes.has(c) || ctlIsReserved(c)) continue;
-                        uint32_t moved = 0;
-                        liveCtlFor(f, tptr->id(), c, &moved);
-                        if (moved > since)
+                        bool moved =
+                            movedTrack[c] && liveCtlTrack_[c].channel.load(std::memory_order_relaxed) == tptr->id();
+                        for (int32_t i = 0; i < kCtlInputs && !moved; ++i)
+                            moved = movedIn[i][c] &&
+                                    f.accepts(i - 1, liveCtlIn_[i][c].channel.load(std::memory_order_relaxed));
+                        if (moved)
                             automation().beginAutomationWrite(tptr->id(),
                                 static_cast<int32_t>(AutomationTarget::MidiController), -1, c, nullptr, true);
                     }
