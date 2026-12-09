@@ -304,26 +304,31 @@ internal static class HostedRenderPoolTests
                 Console.WriteLine("HOSTED_OFFLINE " + JsonSerializer.Serialize(new { serial, parallel = many }));
             }
 
-            using (var inline = Session(catalog, 0, 2048))
-            using (var parallel = Session(catalog, 4, 2048))
+            // The deadline probe is sized to this machine: one instance takes ~40 % of the callback
+            // period alone, so four overload one thread (the pool must join) while each still fits
+            // a lane. A fixed Work=2048 took ~77 % of the period on a slower machine; four of them
+            // on every core at once run at the all-core clock, past the period, whatever the pool
+            // does. Machines where 2048 is already that light keep it.
+            double devicePeriodMs = Block * 1000.0 / Rate;
+            int deviceWork;
+            using (var cal = Session(catalog, 0, 2048, tracks: 1))
+                deviceWork = Math.Clamp((int)(2048 * 0.4 * devicePeriodMs / Measure(cal, true, 40).MedianMs), 256, 2048);
+            using (var inline = Session(catalog, 0, deviceWork))
+            using (var parallel = Session(catalog, 4, deviceWork))
             {
                 var serial = Measure(inline, true); var many = Measure(parallel, true);
                 yield return (many.WorkerMs > 1, $"VST3 overloaded device helpers participate ({many.WorkerMs:0.0} ms worker CPU)");
                 yield return TimingBudget.Check(true, many.MedianMs < serial.MedianMs * 0.9,
                     $"four VST3 tracks: device median {many.MedianMs:0.000} ms vs serial {serial.MedianMs:0.000} ms");
-                // The Work=2048 probe is fixed, not machine-scaled: a single instance
-                // may cost more than the callback period on a slower machine, where no
-                // helper count can save the deadline. Calibrate like RenderPoolTests'
-                // overload check and enforce the late-block gate only when one instance
-                // could meet the period at all.
-                double devicePeriodMs = Block * 1000.0 / Rate;
+                // At the smallest Work a single instance may still not fit the period on a very
+                // slow machine, where no helper count can save the deadline: the gate is skipped.
                 bool oneInstanceFits;
-                using (var cal = Session(catalog, 0, 2048, tracks: 1))
-                    oneInstanceFits = Measure(cal, true, 40).MedianMs <= devicePeriodMs;
+                using (var cal = Session(catalog, 0, deviceWork, tracks: 1))
+                    oneInstanceFits = Measure(cal, true, 40).MedianMs <= 0.6 * devicePeriodMs;
                 yield return TimingBudget.Check(true, !oneInstanceFits || many.Late <= 1,
                     !oneInstanceFits
-                        ? $"one VST3 probe render does not fit a {devicePeriodMs:0.00} ms period on this machine; the late-block gate is skipped ({many.Late}/{many.Blocks} late with helpers)"
-                        : $"four indivisible VST3 jobs: {many.Late}/{many.Blocks} device deadlines missed after warm-up (<= 1)");
+                        ? $"one VST3 probe render (Work {deviceWork}) takes over 60 % of a {devicePeriodMs:0.00} ms period on this machine; the late-block gate is skipped ({many.Late}/{many.Blocks} late with helpers)"
+                        : $"four indivisible VST3 jobs (Work {deviceWork}): {many.Late}/{many.Blocks} device deadlines missed after warm-up (<= 1)");
                 Console.WriteLine("HOSTED_DEVICE " + JsonSerializer.Serialize(new { serial, parallel = many }));
                 if (Environment.GetEnvironmentVariable("NOTA_RENDER_REPORT") is { Length: > 0 } report)
                     File.WriteAllText(report, JsonSerializer.Serialize(new { serial, parallel = many }, new JsonSerializerOptions { WriteIndented = true }));
@@ -833,7 +838,9 @@ internal static class HostedRenderPoolTests
             e.Seek(0);
             e.Play();
             double cpu0 = e.RenderThreadsCpuSeconds;
-            var pcm = Render(e, 48);
+            // Long enough for the helpers' CPU clock to tick: Windows counts thread time in
+            // ~15.6 ms quanta, and 48 light blocks of helper work could read as 0.
+            var pcm = Render(e, 384);
             return (pcm, (e.RenderThreadsCpuSeconds - cpu0) * 1000.0);
         }
 

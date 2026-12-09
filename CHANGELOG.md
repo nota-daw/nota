@@ -140,6 +140,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - The Piano Roll scrolls past both MIDI clip edges and keeps the beat under the pointer steady during horizontal zoom near either edge (#1188).
 
 ### Fixed
+- Fewer late audio blocks when the project is too heavy for one core. The render threads no
+  longer drop a helper as soon as a block finishes early, only when the work would fit on one
+  thread fewer: before, a steady overload made every 30th–40th block late (about 2.5 % at a
+  64-sample buffer on a four-core machine), now about 0.3 %.
 - Playback at any audio buffer size, export and Freeze now produce the same sound (#1214).
   Flux and Modular CV run on a fixed 64-sample control grid, the loop declick crosses
   buffer boundaries, and hosted plug-ins are called in fixed 64-sample blocks, which adds

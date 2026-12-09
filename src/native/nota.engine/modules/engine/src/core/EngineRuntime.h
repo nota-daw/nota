@@ -744,6 +744,7 @@ class EngineRuntime {
     int64_t sizeWorkNs_ = 0;
     double overrunShare_ = 0.0;
     double phaseNs_ = 0.0;
+    int phaseLanes_ = 1; // the most threads (caller + helpers) a parallel phase of this callback ran on
     double serialNs_ = 0.0;
     void adjustPoolSizing(double totalNs, double periodNs);
     int64_t leafPeakNs_ = 0;

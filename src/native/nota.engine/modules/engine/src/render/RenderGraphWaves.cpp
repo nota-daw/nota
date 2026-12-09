@@ -117,6 +117,7 @@ void RenderGraphExecutor::runLeafWaves(MixContext& ctx, const int32_t* slotLeaf,
             if (!staged && m <= eng.pool_->workerCount() + 1 && static_cast<double>(eng.parWorkNs_) > m * target * 0.5)
                 threads = m;
             helpers = std::clamp(threads - 1, 1, std::max(1, m - 1));
+            eng.phaseLanes_ = std::max(eng.phaseLanes_, helpers + 1);
         }
     }
 
