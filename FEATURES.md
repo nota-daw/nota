@@ -552,7 +552,7 @@ own window — see
     named after it. A pitch that holds a note always keeps its row, and ↑/↓ and drags move
     between the visible rows. Saved per track.
   - Ctrl+wheel (⌘+wheel on macOS) zooms time around the pointer. Horizontal panning can bring either clip boundary to the center of the editor. Space outside the clip is shaded, with a line at each boundary.
-  - **Vertical zoom**: rows from 6 to 36 px (all 128 MIDI notes C−1–G9 fit at the smallest) with
+  - **Vertical zoom**: rows from 6 to 36 px (all 88 keys fit at the smallest) with
     ⌘⌥ + wheel (Ctrl + Alt on Windows / Linux), a drag on the keys (down taller, up
     shorter) or ⌥ + pinch on a trackpad, keeping the pitch under the pointer in place.
     **Fit to notes** (⇧F, the **Fit** button in the clip editor header, or the command
