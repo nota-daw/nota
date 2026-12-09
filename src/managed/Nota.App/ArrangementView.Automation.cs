@@ -29,6 +29,7 @@ public sealed partial class ArrangementView
         AutomationTarget.Pan => Loc.T("common.pan"),
         AutomationTarget.Tempo => Loc.T("tempo.target"),
         AutomationTarget.Send => Loc.F("arrangement.send", SendLetter(t.AutoDeviceIndex), Short(SendBusName(t.AutoDeviceIndex))),
+        AutomationTarget.MidiController => Short(MidiController.ShortName(t.AutoParamIndex)),
         AutomationTarget.PluginParam => _engine is { } e
             ? Short(e.PluginParamName(t.Id, t.AutoDeviceIndex, ResolvePluginParamIndex(t))) : Loc.T("arrangement.automation.param"),
         AutomationTarget.MidiDeviceParam => _engine is { } e
@@ -45,6 +46,7 @@ public sealed partial class ArrangementView
         AutomationTarget.Pan => (-1f, 1f),
         AutomationTarget.Tempo => ((float)TempoLaneMin, (float)TempoLaneMax),
         AutomationTarget.Send => (0f, 1f),
+        AutomationTarget.MidiController => MidiController.Range(t.AutoParamIndex),   // the wheel −1..1, others 0..1
         AutomationTarget.PluginParam => (0f, 1f),   // normalized
         AutomationTarget.MidiDeviceParam => _engine is { } e
             ? (e.MidiEffectParamMin(t.Id, t.AutoDeviceIndex, t.AutoParamIndex),
@@ -57,12 +59,18 @@ public sealed partial class ArrangementView
     };
 
     /// <summary>How many levels the target takes (specs/100): 0 for a continuous param, n ≥ 2 for a
-    /// stepped instrument param (a Rhythm bank, a Twin pattern) whose values are k / (n − 1).</summary>
-    internal int AutoSteps(TrackVM t) => t.AutoChain < 0 && t.AutoTarget == AutomationTarget.PluginParam && _engine is { } e
-        ? e.PluginParamSteps(t.Id, t.AutoDeviceIndex, ResolvePluginParamIndex(t)) : 0;
+    /// stepped instrument param (a Rhythm bank, a Twin pattern) whose values are k / (n − 1).
+    /// A pedal (CC64–69, specs/020) is off or on.</summary>
+    internal int AutoSteps(TrackVM t) => t.AutoChain >= 0 ? 0 : t.AutoTarget switch
+    {
+        AutomationTarget.PluginParam when _engine is { } e => e.PluginParamSteps(t.Id, t.AutoDeviceIndex, ResolvePluginParamIndex(t)),
+        AutomationTarget.MidiController when MidiController.IsSwitch(t.AutoParamIndex) => 2,
+        _ => 0,
+    };
     /// <summary>The name of a stepped target's level <paramref name="k"/> ("A"), or "".</summary>
-    internal string AutoStepText(TrackVM t, int k) => _engine is { } e
-        ? e.PluginParamStepText(t.Id, t.AutoDeviceIndex, ResolvePluginParamIndex(t), k) : "";
+    internal string AutoStepText(TrackVM t, int k) => t.AutoTarget == AutomationTarget.MidiController
+        ? (k == 0 ? Loc.T("common.off") : Loc.T("common.on"))
+        : _engine is { } e ? e.PluginParamStepText(t.Id, t.AutoDeviceIndex, ResolvePluginParamIndex(t), k) : "";
 
     /// <summary>Current live value of the target (baseline when the lane has no points).</summary>
     internal float AutoCurrent(TrackVM t) => t.AutoChain >= 0 && _engine is { } ne ? NestedParam(ne, t).Value : t.AutoTarget switch
@@ -71,6 +79,8 @@ public sealed partial class ArrangementView
         AutomationTarget.Pan => t.Pan,
         AutomationTarget.Tempo => _engine is { } et ? (float)et.TempoAt(Math.Max(0, _playheadBeats)) : 120f,
         AutomationTarget.Send => _engine is { } es ? es.GetTrackSend(t.Id, t.AutoDeviceIndex) : 0f,
+        AutomationTarget.MidiController => _engine is { } ec && ec.DeliveredController(t.Id, t.AutoParamIndex) is var dv
+            && !float.IsNaN(dv) ? dv : 0f,   // what the instrument has; rest until anything was sent
         AutomationTarget.PluginParam => _engine is { } e ? e.PluginParamGet(t.Id, t.AutoDeviceIndex, ResolvePluginParamIndex(t)) : 0f,
         AutomationTarget.MidiDeviceParam => _engine is { } e ? e.MidiEffectGetParam(t.Id, t.AutoDeviceIndex, t.AutoParamIndex) : 0f,
         _ => _engine is { } e ? e.DeviceGetParam(t.Id, t.AutoDeviceIndex, t.AutoParamIndex) : 0f,
@@ -107,6 +117,7 @@ public sealed partial class ArrangementView
                 AutomationTarget.PluginParam => info.DeviceIndex == t.AutoDeviceIndex
                                                 && e.AutomationLaneParamId(t.Id, i) == t.AutoParamId,
                 AutomationTarget.Send => info.DeviceIndex == t.AutoDeviceIndex,   // one lane per bus
+                AutomationTarget.MidiController => info.ParamIndex == t.AutoParamIndex,   // one lane per controller
                 _ => true,
             };
             if (match) return i;
@@ -145,6 +156,7 @@ public sealed partial class ArrangementView
             AutomationTarget.DeviceParam or AutomationTarget.MidiDeviceParam => t.AutoDeviceIndex == dev && t.AutoParamIndex == param,
             AutomationTarget.PluginParam => t.AutoDeviceIndex == dev && t.AutoParamId == (paramId ?? ""),
             AutomationTarget.Send => t.AutoDeviceIndex == dev,
+            AutomationTarget.MidiController => t.AutoParamIndex == param,
             _ => true,
         };
         if (same) return;
@@ -156,7 +168,7 @@ public sealed partial class ArrangementView
     {
         t.AutoTarget = target;
         t.AutoDeviceIndex = target is AutomationTarget.DeviceParam or AutomationTarget.PluginParam or AutomationTarget.MidiDeviceParam or AutomationTarget.Send ? dev : -1;
-        t.AutoParamIndex = target is AutomationTarget.DeviceParam or AutomationTarget.MidiDeviceParam ? param : -1;
+        t.AutoParamIndex = target is AutomationTarget.DeviceParam or AutomationTarget.MidiDeviceParam or AutomationTarget.MidiController ? param : -1;
         t.AutoParamId = "";
         t.AutoChain = t.AutoSlot = t.AutoLane = -1;
         _autoTargets[t.Id] = (t.AutoTarget, t.AutoDeviceIndex, t.AutoParamIndex, t.AutoParamId, -1, -1, -1);
@@ -532,6 +544,9 @@ public sealed partial class ArrangementView
                         key = "TEMPO"; apply = () => SetAutoTarget(t, AutomationTarget.Tempo, -1, -1); break;
                     case AutomationTarget.Send:
                         continue;   // sends are not an automation target (specs/069)
+                    case AutomationTarget.MidiController:
+                    { int ctl = info.ParamIndex;
+                      key = $"C:{ctl}"; apply = () => SetAutoTarget(t, AutomationTarget.MidiController, -1, ctl); break; }
                     case AutomationTarget.PluginParam:
                     { string pid = eA.AutomationLaneParamId(t.Id, i); int dv = info.DeviceIndex;
                       key = $"P:{dv}:{pid}"; apply = () => SetAutoPluginTarget(t, dv, pid); break; }
@@ -572,6 +587,7 @@ public sealed partial class ArrangementView
                     ? BuildBuiltinInstrumentAutoMenu(e, t, automated)
                     : BuildPluginTargetMenu(e, t, -1, Loc.T("common.instrument")));
             }
+            if (t.IsInstrument && !master) flyout.Items.Add(BuildMidiControllerAutoMenu(t, automated));
             int devCount = e.TrackDeviceCount(t.Id);
             bool sepAdded = false;
             for (int d = 0; d < devCount; d++)
@@ -789,6 +805,7 @@ public sealed partial class ArrangementView
         AutomationTarget.Pan => Loc.T("common.pan"),
         AutomationTarget.Tempo => Loc.T("tempo.target"),
         AutomationTarget.Send => Loc.F("arrangement.send", SendLetter(info.DeviceIndex), SendBusName(info.DeviceIndex)),
+        AutomationTarget.MidiController => MidiController.Label(info.ParamIndex),
         AutomationTarget.MidiDeviceParam => $"{e.MidiEffectName(t.Id, info.DeviceIndex)} · {e.MidiEffectParamName(t.Id, info.DeviceIndex, info.ParamIndex)}",
         AutomationTarget.PluginParam => $"{e.DeviceName(t.Id, info.DeviceIndex)} · {PluginParamNameById(e, t, info.DeviceIndex, e.AutomationLaneParamId(t.Id, laneIndex))}",
         _ => $"{e.DeviceName(t.Id, info.DeviceIndex)} · {e.DeviceParamName(t.Id, info.DeviceIndex, info.ParamIndex)}",
@@ -928,6 +945,32 @@ public sealed partial class ArrangementView
                 g.Items.Add(item);
             }
         }
+        return root;
+    }
+
+    // MIDI controllers (specs/020) on an instrument track: the common ones, then every other CC in
+    // groups of 16, as the piano roll's controller picker lists them. Key "C:{ctl}".
+    private MenuItem BuildMidiControllerAutoMenu(TrackVM t, HashSet<string> automated)
+    {
+        var root = new MenuItem { Header = Loc.T("arrangement.automation.midi_controllers") };
+        MenuItem CtlLeaf(int ctl, string header)
+            => Leaf(header, $"C:{ctl}", () => SetAutoTarget(t, AutomationTarget.MidiController, -1, ctl), automated);
+        foreach (int c in MidiController.Common) root.Items.Add(CtlLeaf(c, MidiController.Label(c)));
+        root.Items.Add(new Separator());
+        var other = new MenuItem { Header = Loc.T("piano_roll.controllers.other_cc") };
+        for (int g = 0; g < 128; g += 16)
+        {
+            var ctls = Enumerable.Range(g, 16).Where(c => !MidiController.IsReserved(c)).ToList();
+            if (ctls.Count == 0) continue;
+            var grp = new MenuItem { Header = $"CC {ctls[0]}–{ctls[^1]}" };
+            foreach (int c in ctls)
+            {
+                string n = MidiController.Name(c);
+                grp.Items.Add(CtlLeaf(c, n == $"CC {c}" ? n : $"CC {c} — {n}"));
+            }
+            other.Items.Add(grp);
+        }
+        root.Items.Add(other);
         return root;
     }
 

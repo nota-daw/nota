@@ -23,6 +23,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ## [Unreleased]
 
 ### Added
+- **Automate MIDI controllers on instrument tracks** (#69). The automation target picker has a
+  **MIDI controllers** submenu: Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression,
+  Breath and any other CC. The lane sends the controller to the instrument — built-in or
+  plug-in — while the song plays, across clips; pedals are drawn Off / On. Where the lane has
+  points it overrides the clips' own data for that controller, and the piano roll's controller
+  lane shows "Track automation overrides this lane". With Record engaged, moving that
+  controller on your keyboard writes the lane, and the take leaves it out of the clip. MCP:
+  `add_automation_lane` with `target: "midi_cc"`.
 - **Edit tools in the clip editors** (#1224, #554). A tool palette in the editor's header
   picks **Select**, **Draw** or **Erase** (keys `1`, `2`, `5`). Draw places a note with
   one click — at the length and velocity its options set — and drags out its length; it

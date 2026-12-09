@@ -923,6 +923,14 @@ own window — see
   device parameter. A return's lane (Volume, Pan or a
   device on its chain) is edited in its footer row. The Master row's lane drives the master's
   Volume, Tempo, Pan or a parameter of a device on the master chain.
+- **MIDI controller automation** (#69) — on an instrument track the target picker's **MIDI
+  controllers** submenu offers Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression,
+  Breath and every other CC; the lane sends that controller to the instrument (built-in or
+  plug-in) while the song plays, across clips. Pedals are drawn Off / On, the wheel −1…+1.
+  Where the lane has points it wins over the clips' data for that controller, and the piano
+  roll's controller lane says "Track automation overrides this lane". With Record engaged,
+  moving that controller on the hardware writes the lane (latched until stop), and the take
+  leaves it out of the clip. Saved with the project.
 - **Automation mode** (⌘⇧A): the first time it opens, each track that already has automation
   shows its first automated parameter.
 - **Draw mode** (the `A` key): drawn automation changes the device parameter in real time,
@@ -2041,8 +2049,8 @@ Coverage:
   device (a Nota Chamber impulse response) and read its resource text (IR names).
 - **MIDI clips and notes**: piano roll — add a clip, read/write/append/clear notes, move
   and split; read and write a clip's controller curves (sustain, wheels, any CC).
-- **Automation**: create a lane (volume, pan, a device, plug-in or instrument parameter),
-  read and write points — on the master too (tempo, pan, master device parameters;
+- **Automation**: create a lane (volume, pan, a device, plug-in or instrument parameter, a
+  MIDI controller with `target: "midi_cc"`), read and write points — on the master too (tempo, pan, master device parameters;
   `set_master_pan` sets its pan). A send is not a lane target.
 - **MIDI effects** and engine status.
 - **Themes and skins**: `list_themes`, `get_theme` (the file, as a template),

@@ -93,6 +93,7 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
     const double trackShiftS = t.midiOffsetMs() * msToS;
     const ArticulationTable* artTable = t.articulationTable.get();
     const TimelineIndex* idx = t.timelineIndex.get();
+    const CtlSet ctlSkip = automatedCtls(t.automation); // the lanes' controllers (specs/020 FR-017)
 
     auto processClip = [&](const MidiClip& clip, int32_t clipIdx, bool indexedNotes, double clipLocalStartB,
                            double clipLocalEndB) {
@@ -139,7 +140,8 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
             for (const Note& note : clip.notes) handleNote(note, 0.0, clip.lengthBeats, clipStart, clipEnd);
         }
         if (clipActive)
-            clipCtlEvents(clip, clipStart, clipEnd, blockStart, frames, spb, false, exprScratch, xn, kMaxBlockExpr);
+            clipCtlEvents(clip, clipStart, clipEnd, blockStart, frames, spb, false, exprScratch, xn, kMaxBlockExpr,
+                nullptr, 0, 0, &ctlSkip);
     };
 
     if (idx) {
@@ -154,7 +156,7 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
             const MidiClip& clip = t.midiClips[static_cast<size_t>(ci)];
             if (clip.active)
                 clipCtlEndResets(clip, clip.startBeat * spb, (clip.startBeat + clip.lengthBeats) * spb, blockStart,
-                    frames, exprScratch, xn, kMaxBlockExpr);
+                    frames, exprScratch, xn, kMaxBlockExpr, &ctlSkip);
         });
         idx->forEachMidiClipInWindow(rawStart - padBefore, rawEnd + padAfter, -1.0, [&](int32_t ci) {
             const MidiClip& clip = t.midiClips[static_cast<size_t>(ci)];
@@ -164,7 +166,7 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
         for (const MidiClip& clip : t.midiClips)
             if (clip.active)
                 clipCtlEndResets(clip, clip.startBeat * spb, (clip.startBeat + clip.lengthBeats) * spb, blockStart,
-                    frames, exprScratch, xn, kMaxBlockExpr);
+                    frames, exprScratch, xn, kMaxBlockExpr, &ctlSkip);
         double minShiftMs = t.midiOffsetMs(), maxShiftMs = minShiftMs;
         if (artTable) {
             for (const auto& entry : artTable->entries()) {

@@ -85,6 +85,7 @@ using nota::devices::RackCore;
 using nota::devices::RackDevice;
 using nota::devices::RackInstrument;
 
+using nota::dsp::automatedCtls;
 using nota::dsp::AutomationLane;
 using nota::dsp::AutomationPoint;
 using nota::dsp::AutomationTarget;
@@ -97,6 +98,7 @@ using nota::dsp::ctlIsReserved;
 using nota::dsp::ctlIsSwitch;
 using nota::dsp::ctlMin;
 using nota::dsp::ctlPieceCurve;
+using nota::dsp::CtlSet;
 using nota::dsp::ctlThinTolerance;
 using nota::dsp::dedupeSwitch;
 using nota::dsp::Device;

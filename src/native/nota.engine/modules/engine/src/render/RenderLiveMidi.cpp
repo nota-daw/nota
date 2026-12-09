@@ -63,7 +63,7 @@ void EngineRuntime::noteExprEvents(const Note& note, double onS, double offS, in
 
 void EngineRuntime::clipCtlEvents(const MidiClip& clip, double clipStartS, double clipEndS, double blockStart,
     int32_t frames, double spb, bool chase, ExprEv* out, int& n, int cap, const TempoMap* map, double sr,
-    double sampleStart) {
+    double sampleStart, const CtlSet* skip) {
     static constexpr int32_t kStep = 64; // as recorded MPE: the instrument smooths between
     if (clip.controllers.empty() || spb <= 0.0) return;
     const double b1 = blockStart + frames;
@@ -77,7 +77,7 @@ void EngineRuntime::clipCtlEvents(const MidiClip& clip, double clipStartS, doubl
         return map ? map->beatAt((sampleStart + off) / sr) - clip.startBeat : (blockStart + off - clipStartS) / spb;
     };
     for (const auto& cp : clip.controllers) {
-        if (!cp || cp->points.empty()) continue;
+        if (!cp || cp->points.empty() || (skip && skip->has(cp->ctl))) continue;
         const ControllerCurve& c = *cp;
         const int32_t dim = kCtlDimBase + c.ctl;
         const double firstBeat = c.points.front().beat;
@@ -110,13 +110,13 @@ void EngineRuntime::clipCtlEvents(const MidiClip& clip, double clipStartS, doubl
 }
 
 void EngineRuntime::clipCtlEndResets(const MidiClip& clip, double clipStartS, double clipEndS, double blockStart,
-    int32_t frames, ExprEv* out, int& n, int cap) {
+    int32_t frames, ExprEv* out, int& n, int cap, const CtlSet* skip) {
     if (clip.controllers.empty() || clipEndS <= clipStartS || clipEndS < blockStart || clipEndS >= blockStart + frames)
         return;
     const double lenBeats = clip.lengthBeats;
     const int32_t off = static_cast<int32_t>(clipEndS - blockStart);
     for (const auto& cp : clip.controllers) {
-        if (!cp || cp->points.empty() || n >= cap) continue;
+        if (!cp || cp->points.empty() || n >= cap || (skip && skip->has(cp->ctl))) continue;
         if (!ctlIsSwitch(cp->ctl) && cp->ctl != kCtlPitchWheel) continue;
         if (cp->points.front().beat > lenBeats || cp->valueAt(lenBeats) == kCtlRest) continue;
         out[n++] = ExprEv{off, -1, kCtlDimBase + cp->ctl, kCtlRest};

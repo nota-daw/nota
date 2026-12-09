@@ -50,6 +50,8 @@ internal static class MidiControllerTests
         foreach (var r in Routed()) yield return r;
         foreach (var r in CountInPickup()) yield return r;
         foreach (var r in OldProject()) yield return r;
+        foreach (var r in Automation()) yield return r;
+        foreach (var r in AutomationRecord()) yield return r;
     }
 
     // Render `beats` of the engine's own clock (whatever it is doing: playing, counting in).
@@ -567,5 +569,100 @@ internal static class MidiControllerTests
                 $"clip controllers are saved with the project and load back; a clip without them stays without ({Pts(wh)}, warnings {warn.Count})");
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+    // CC automation (US3, FR-014/015/017): a track lane on a controller drives the instrument across
+    // clips, overrides the clips' own data where it has points, is refused off instrument tracks and
+    // for reserved controllers, and is saved with the project.
+    private static IEnumerable<(bool, string)> Automation()
+    {
+        const AutomationTarget Ctl = AutomationTarget.MidiController;
+        using (var r = new Rig())
+        {
+            int c0 = r.E.AddMidiClip(r.Track, 0, 2), c1 = r.E.AddMidiClip(r.Track, 2, 2);
+            r.E.SetClipNotes(r.Track, c0, new[] { new NotaNote(60, 0, 2, 0.8f) });
+            r.E.SetClipNotes(r.Track, c1, new[] { new NotaNote(62, 0, 2, 0.8f) });
+            r.E.SetMidiClipController(r.Track, c0, Mod, new[] { new AutomationPoint(0, 0.2f) });   // the clip's own CC1
+            int lane = r.E.AddAutomationLane(r.Track, Ctl, -1, Mod);
+            int again = r.E.AddAutomationLane(r.Track, Ctl, -1, Mod);
+            r.E.SetAutomationPoints(r.Track, lane, new[] { new AutomationPoint(0, 0f), new AutomationPoint(4, 1f) });
+            var info = lane >= 0 ? r.E.AutomationLaneInfo(r.Track, lane) : default;
+            yield return (lane >= 0 && again == lane && info.Target == Ctl && info.DeviceIndex == -1 && info.ParamIndex == Mod,
+                $"a MIDI controller lane on an instrument track: one per controller, param index = the controller (lane {lane}/{again})");
+
+            r.Play();
+            r.To(1.0);
+            float a = r.Got(Mod);
+            r.To(3.0);
+            float b = r.Got(Mod);
+            yield return (Near(a, 0.25f, 0.03f) && Near(b, 0.75f, 0.03f),
+                $"the lane drives the instrument's mod wheel across both clips; the clip's own 0.20 is not played ({a:F2} → {b:F2})");
+            r.E.StopTransport();
+            r.To(3.2);
+
+            r.E.SetAutomationPoints(r.Track, lane, Array.Empty<AutomationPoint>());
+            r.Play();
+            r.To(1.0);
+            float clipOnly = r.Got(Mod);
+            yield return (Near(clipOnly, 0.2f, 0.01f),
+                $"a lane without points leaves the clip's controller data playing ({clipOnly:F2})");
+        }
+        using (var e = new NotaEngine())
+        {
+            int audio = e.AddAudioTrack(), inst = e.AddInstrumentTrack();
+            int onAudio = e.AddAutomationLane(audio, Ctl, -1, Mod);
+            int onMaster = e.AddAutomationLane(e.MasterTrackId, Ctl, -1, Mod);
+            int reserved = e.AddAutomationLane(inst, Ctl, -1, 121), nrpn = e.AddAutomationLane(inst, Ctl, -1, 99);
+            int wheel = e.AddAutomationLane(inst, Ctl, -1, Wheel);
+            yield return (onAudio < 0 && onMaster < 0 && reserved < 0 && nrpn < 0 && wheel >= 0,
+                $"a controller lane is refused on an audio track, the master and for reserved controllers; the wheel is fine ({onAudio} {onMaster} {reserved} {nrpn} {wheel})");
+        }
+        string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-ctl-auto-" + Guid.NewGuid().ToString("N") + ".nota");
+        try
+        {
+            using var src = new NotaEngine();
+            int t = src.AddInstrumentTrack();
+            int l = src.AddAutomationLane(t, Ctl, -1, 74);
+            src.SetAutomationPoints(t, l, new[] { new AutomationPoint(1, 0.1f), new AutomationPoint(5, 0.9f, 0.4f) });
+            ProjectService.Save(ProjectService.Capture(src, new TransportState(120.0, 1.0, false, false), new List<string>()), dir, src);
+            using var dst = new NotaEngine();
+            var warn = ProjectService.Apply(ProjectService.Load(dir), dst, dir);
+            int dt = dst.TryGetTrackInfo(0, out var ti) ? ti.Id : -1;
+            var li = dt > 0 && dst.AutomationLaneCount(dt) == 1 ? dst.AutomationLaneInfo(dt, 0) : default;
+            var pts = li.PointCount == 2 ? dst.GetAutomationPoints(dt, 0) : Array.Empty<AutomationPoint>();
+            yield return (li.Target == Ctl && li.ParamIndex == 74 && pts.Length == 2 && pts[1].Value == 0.9f && pts[1].Curve == 0.4f && warn.Count == 0,
+                $"a controller lane is saved with the project and loads back ({li.Target} {li.ParamIndex}, {Pts(pts)}, warnings {warn.Count})");
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    // Recording a controller lane (FR-016): with automation record on, the hardware's moves write the
+    // armed track's lane (latched until stop), and the take leaves that controller out of the clip.
+    private static IEnumerable<(bool, string)> AutomationRecord()
+    {
+        using var r = new Rig();
+        int lane = r.E.AddAutomationLane(r.Track, AutomationTarget.MidiController, -1, Mod);
+        r.E.SetAutomationRecord(true);
+        r.Record();
+        r.Ctl(Mod, 0.3f, 0.5);
+        r.Note(60, 0.6, 0.3);
+        r.E.Poll();
+        r.Ctl(Sustain, 1f, 1.0);
+        r.To(1.25); r.E.Poll();
+        r.Ctl(Mod, 0.8f, 1.5);
+        r.To(1.75); r.E.Poll();
+        r.Ctl(Sustain, 0f, 2.0);
+        r.To(2.5); r.E.Poll();
+        r.Stop();
+        r.E.SetAutomationRecord(false);
+
+        var pts = lane >= 0 ? r.E.GetAutomationPoints(r.Track, lane) : Array.Empty<AutomationPoint>();
+        bool low = pts.Any(p => Near(p.Value, 0.3f, 0.01f)), high = pts.Any(p => Near(p.Value, 0.8f, 0.01f));
+        bool ordered = pts.Length >= 2 && pts.First(p => Near(p.Value, 0.8f, 0.01f)).Beat > pts.First(p => Near(p.Value, 0.3f, 0.01f)).Beat;
+        yield return (low && high && ordered, $"moving the mod wheel while recording writes the track's mod wheel lane ({Pts(pts)})");
+
+        var (_, c) = r.Take();
+        var inClip = c >= 0 ? r.E.GetMidiClipControllers(r.Track, c) : Array.Empty<int>();
+        yield return (c >= 0 && !inClip.Contains(Mod) && inClip.Contains(Sustain),
+            $"the take keeps the pedal but not the mod wheel, which the lane holds (clip controllers: {string.Join(",", inClip)})");
     }
 }

@@ -502,7 +502,10 @@ public struct NotaMeter
 /// <see cref="Send"/> (specs/072) is a track's send level into the return bus held in the
 /// lane's device index (0..3), values 0..1.</summary>
 /// <summary>Tempo (specs/099) is valid only on the master track; its values are BPM (20–300).</summary>
-public enum AutomationTarget { Volume = 0, Pan = 1, DeviceParam = 2, PluginParam = 3, MidiDeviceParam = 4, Send = 5, Tempo = 6 }
+/// <remarks>MidiController (specs/020) is an instrument track's MIDI controller: the lane's param
+/// index is the controller (see <see cref="T:Nota.Application.MidiController"/>), device index −1,
+/// values in the controller's units (the pitch wheel −1..1, others 0..1).</remarks>
+public enum AutomationTarget { Volume = 0, Pan = 1, DeviceParam = 2, PluginParam = 3, MidiDeviceParam = 4, Send = 5, Tempo = 6, MidiController = 7 }
 
 /// <summary>How far a hosted plug-in's load got (#979, specs/113). <see cref="Loaded"/> is also
 /// every device that isn't a hosted plug-in.</summary>
@@ -719,6 +722,17 @@ public static class MidiController
 
     /// <summary>The controller's standard name ("Mod wheel", "Sustain"), or "CC 3" when it has none.</summary>
     public static string Name(int ctl) => Names.TryGetValue(ctl, out var n) ? n : $"CC {ctl}";
+
+    /// <summary>The controllers pickers offer first: Sustain, Mod wheel, Pitch wheel, Channel
+    /// pressure, Expression, Breath.</summary>
+    public static readonly int[] Common = { Sustain, ModWheel, PitchWheel, ChannelPressure, 11, 2 };
+
+    /// <summary>"Mod wheel · CC 1", "CC 3", "Pitch wheel".</summary>
+    public static string Label(int ctl)
+    {
+        string n = Name(ctl);
+        return ctl >= 128 || n == $"CC {ctl}" ? n : $"{n} · CC {ctl}";
+    }
 
     /// <summary>A short label for a lane tab: "Sustain", "Mod wheel", "Pressure", "CC 74".</summary>
     public static string ShortName(int ctl) => ctl switch

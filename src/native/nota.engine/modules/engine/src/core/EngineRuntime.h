@@ -669,9 +669,10 @@ class EngineRuntime {
     // Clip controller & note expression helpers (specs/020)
     static void clipCtlEvents(const MidiClip& clip, double clipStartS, double clipEndS, double blockStart,
         int32_t frames, double spb, bool chase, ExprEv* out, int& n, int cap, const TempoMap* map = nullptr,
-        double sr = 0, double sampleStart = 0);
+        double sr = 0, double sampleStart = 0, const CtlSet* skip = nullptr);
+    // `skip`: controllers the track's automation drives — the clip's data for them is not played.
     static void clipCtlEndResets(const MidiClip& clip, double clipStartS, double clipEndS, double blockStart,
-        int32_t frames, ExprEv* out, int& n, int cap);
+        int32_t frames, ExprEv* out, int& n, int cap, const CtlSet* skip = nullptr);
     static void noteExprEvents(const Note& note, double onS, double offS, int32_t frames, double spb, ExprEv* out,
         int& n, int cap, const TempoMap* map = nullptr, double sr = 0, double sampleStart = 0, double startBeat = 0,
         double shift = 0);
@@ -719,6 +720,7 @@ class EngineRuntime {
     std::atomic<uint32_t> midiSourceLayoutGen_{0};
     std::atomic<float> liveCtl_[kCtlCount]{};
     std::atomic<uint32_t> liveCtlTouch_[kCtlCount]{};
+    uint32_t ctlTouchSeen_[kCtlCount]{};         // message thread: liveCtlTouch_ as poll() last saw it (specs/020)
     LiveCtlIn liveCtlIn_[kCtlInputs][kCtlCount]; // input 0 = none, 1 + s = MIDI source s
     LiveCtlIn liveCtlTrack_[kCtlCount];          // channel holds track id
     std::atomic<uint32_t> liveCtlStamp_{0};

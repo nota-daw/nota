@@ -10,6 +10,7 @@
 #include "model/ParamResolve.h"
 #include "model/Track.h"
 #include "nota/devices/Register.h"
+#include "render/RenderHelpers.h"
 #include "render/RenderRoutingPlan.h"
 
 #include <algorithm>
@@ -31,11 +32,23 @@ namespace nota::detail {
 // device / plug-in lanes drive the master chain; Tempo plays through the tempo map instead.
 // `beatEnd` is the block's end, for the instruments that read a lane at their own steps
 // (pluginParamLane, specs/100).
+// A MIDI controller lane (specs/020) plays only while the transport rolls — stopped, the stop
+// reset has put the pedals and the wheel back to rest — and reaches the instrument as a clip's
+// controller does, only when its value changes (FR-015).
+static void applyControllerLane(Instrument* inst, int32_t ctl, float v, bool rolling) {
+    if (!rolling || !inst || ctlIsReserved(ctl)) return;
+    v = ctlClamp(ctl, v);
+    if (inst->deliveredCtl[ctl].load(std::memory_order_relaxed) == v) return;
+    inst->eventOffset = 0;
+    deliverExpr(*inst, -1, kCtlDimBase + ctl, v);
+}
+
 static void applyLaneEndpoint(
-    Track& t, const TrackLane& lane, const RenderRoutingPlan::CompiledParamEndpoint& ep, float v) {
+    Track& t, const TrackLane& lane, const RenderRoutingPlan::CompiledParamEndpoint& ep, float v, bool rolling) {
     using Kind = RenderRoutingPlan::CompiledParamEndpoint::Kind;
     switch (ep.kind) {
     case Kind::Invalid: return;
+    case Kind::InstrumentController: applyControllerLane(ep.instrument, ep.paramIndex, v, rolling); return;
     case Kind::Volume: t.setVolume(v); return;
     case Kind::Pan: t.setPan(v); return;
     case Kind::DeviceGeneric:
@@ -78,12 +91,12 @@ static void applyLaneEndpoint(
 }
 
 static void applyCompiledTrackLanes(Track& t, const std::vector<RenderRoutingPlan::CompiledParamEndpoint>& targets,
-    bool hasStepLanes, double beat, double beatEnd) {
+    bool hasStepLanes, double beat, double beatEnd, bool rolling) {
     const size_t n = std::min(t.automation.size(), targets.size());
     for (size_t i = 0; i < n; ++i) {
         const TrackLane& lane = t.automation[i];
         if (lane.points.empty() || lane.suppressRead || lane.target == AutomationTarget::Tempo) continue;
-        applyLaneEndpoint(t, lane, targets[i], lane.valueAt(beat));
+        applyLaneEndpoint(t, lane, targets[i], lane.valueAt(beat), rolling);
     }
     if (!hasStepLanes) return;
     for (size_t i = 0; i < n; ++i) {
@@ -104,7 +117,7 @@ static void applyCompiledTrackLanes(Track& t, const std::vector<RenderRoutingPla
     }
 }
 
-static void applyTrackLanes(Track& t, double beat, double beatEnd) {
+static void applyTrackLanes(Track& t, double beat, double beatEnd, bool rolling) {
     for (const TrackLane& lane : t.automation) {
         if (lane.points.empty() || lane.suppressRead) continue; // M9-C: control leads while writing
         if (lane.target == AutomationTarget::Tempo) continue;   // specs/099: plays through the tempo map
@@ -127,6 +140,9 @@ static void applyTrackLanes(Track& t, double beat, double beatEnd) {
         case AutomationTarget::Volume: t.setVolume(v); break;
         case AutomationTarget::Pan: t.setPan(v); break;
         case AutomationTarget::Send: break; // specs/069: a send lane does not move the level
+        case AutomationTarget::MidiController:
+            applyControllerLane(t.instrument.get(), lane.paramIndex, v, rolling);
+            break;
         case AutomationTarget::DeviceParam:
             if (lane.deviceIndex >= 0 && lane.deviceIndex < static_cast<int32_t>(t.devices.size()))
                 if (auto* d = t.devices[static_cast<size_t>(lane.deviceIndex)].get())
@@ -167,9 +183,9 @@ static void applyTrackLanes(Track& t, double beat, double beatEnd) {
 
 void AutomationOps::applyMasterLanes(Graph& graph, double beat) {
     if (const auto* plan = graph.routingPlan.get())
-        applyCompiledTrackLanes(*graph.masterTrack, plan->masterLaneTargets(), false, beat, beat);
+        applyCompiledTrackLanes(*graph.masterTrack, plan->masterLaneTargets(), false, beat, beat, false);
     else
-        applyTrackLanes(*graph.masterTrack, beat, beat);
+        applyTrackLanes(*graph.masterTrack, beat, beat, false);
 }
 
 const TrackLane* AutomationOps::masterPanLane(const Track& master) {
@@ -180,17 +196,19 @@ const TrackLane* AutomationOps::masterPanLane(const Track& master) {
 
 void AutomationOps::applyAutomation(Graph* g, double beat, double beatEnd) {
     if (beatEnd < beat) beatEnd = beat;
+    const bool rolling = rt_.transport_.isPlaying();
     if (const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr) {
         for (const auto& cat : plan->automatedTracks())
             if (cat.track)
-                applyCompiledTrackLanes(*cat.track, cat.laneTargets, cat.hasAnyPluginStepLane, beat, beatEnd);
+                applyCompiledTrackLanes(*cat.track, cat.laneTargets, cat.hasAnyPluginStepLane, beat, beatEnd, rolling);
         if (g->masterTrack && !g->masterTrack->automation.empty())
-            applyCompiledTrackLanes(*g->masterTrack, plan->masterLaneTargets(), false, beat, beatEnd);
+            applyCompiledTrackLanes(*g->masterTrack, plan->masterLaneTargets(), false, beat, beatEnd, false);
     } else {
         // Fallback when no routing plan is attached (e.g. unit self-tests).
         for (auto& tptr : g->tracks)
-            if (!tptr->automation.empty()) applyTrackLanes(*tptr, beat, beatEnd);
-        if (g->masterTrack && !g->masterTrack->automation.empty()) applyTrackLanes(*g->masterTrack, beat, beatEnd);
+            if (!tptr->automation.empty()) applyTrackLanes(*tptr, beat, beatEnd, rolling);
+        if (g->masterTrack && !g->masterTrack->automation.empty())
+            applyTrackLanes(*g->masterTrack, beat, beatEnd, false);
     }
     // Master-volume lane (graph-level, M9 follow-up): write the master gain atomic.
     if (!g->masterVolume.points.empty() && !g->masterVolume.suppressRead)

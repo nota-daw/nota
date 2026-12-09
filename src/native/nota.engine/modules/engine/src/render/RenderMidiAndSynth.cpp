@@ -100,6 +100,8 @@ int EngineRuntime::gatherInstrumentNotes(
         const double tplay = transport_.playheadSamples();
         const bool unshifted = !artTable && trackShiftS == 0.0;
         const TimelineIndex* idx = (spb > 0.0) ? t.timelineIndex.get() : nullptr;
+        // Controllers the track's automation lanes drive: their clip data is not played (FR-017).
+        const CtlSet ctlSkip = automatedCtls(t.automation);
 
         auto gatherMode = [&]<bool Shifted, bool Mapped, bool Looping>() {
             auto appendNote = [&]<bool LoopOccurrence = false, bool SeamOnly = false>(const MidiClip& clip,
@@ -193,7 +195,7 @@ int EngineRuntime::gatherInstrumentNotes(
                         if (clip.active && !clip.controllers.empty())
                             clipCtlEndResets(clip, renderSampleAtBeat(clip.startBeat, blockStart, spb),
                                 renderSampleAtBeat(clip.startBeat + clip.lengthBeats, blockStart, spb), blockStart,
-                                frames, xev, *xn, kMaxBlockExpr);
+                                frames, xev, *xn, kMaxBlockExpr, &ctlSkip);
                     });
                 }
                 idx->forEachMidiClipInWindow(qStart, qEnd, -1.0, [&](int32_t ci) {
@@ -216,7 +218,7 @@ int EngineRuntime::gatherInstrumentNotes(
                         });
                     if (xev && clipActive && !clip.controllers.empty())
                         clipCtlEvents(clip, clipStart, clipEnd, blockStart, frames, spb, chaseNotes_, xev, *xn,
-                            kMaxBlockExpr, tmap, tsr, tplay);
+                            kMaxBlockExpr, tmap, tsr, tplay, &ctlSkip);
                 });
             } else {
                 for (const MidiClip& clip : t.midiClips.read()) {
@@ -236,14 +238,15 @@ int EngineRuntime::gatherInstrumentNotes(
                     const double clipStart = renderSampleAtBeat(clip.startBeat, blockStart, spb);
                     const double clipEnd = renderSampleAtBeat(clip.startBeat + clip.lengthBeats, blockStart, spb);
                     if (xev && clipActive && !clip.controllers.empty())
-                        clipCtlEndResets(clip, clipStart, clipEnd, blockStart, frames, xev, *xn, kMaxBlockExpr);
+                        clipCtlEndResets(
+                            clip, clipStart, clipEnd, blockStart, frames, xev, *xn, kMaxBlockExpr, &ctlSkip);
                     const bool hasVel = !clip.velocityEnvelope.points.empty();
                     for (const Note& note : clip.notes)
                         appendNote(
                             clip, clipStart, clipEnd, clipActive, hasVel, note, 0.0, clip.lengthBeats, clip.startBeat);
                     if (xev && clipActive && !clip.controllers.empty())
                         clipCtlEvents(clip, clipStart, clipEnd, blockStart, frames, spb, chaseNotes_, xev, *xn,
-                            kMaxBlockExpr, tmap, tsr, tplay);
+                            kMaxBlockExpr, tmap, tsr, tplay, &ctlSkip);
                 }
             }
         };
