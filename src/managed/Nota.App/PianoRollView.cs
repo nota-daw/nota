@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // Piano roll (mockup 1e). Composed of a pinned beat ruler, a vertically
-// scrollable keys column + note grid (88-key range, black keys tinted, white
+// scrollable keys column + note grid (full 0–127 MIDI range, black keys tinted, white
 // keys light), and a pinned velocity lane. The grid auto-fits the clip length
 // horizontally (no horizontal scroll), so the ruler / grid / velocity always
 // share one time axis. Notes render in the track colour with opacity encoding
@@ -170,7 +170,7 @@ public sealed partial class PianoRollView : UserControl
     /// re-opens. Call before <see cref="SetNotes"/>.</summary>
     public void SetClipIdentity(int a, int b) => _clipKey = (a, b);
 
-    private const int MinPitch = 21, MaxPitch = 108;   // A0..C8 (88 keys)
+    private const int MinPitch = 0, MaxPitch = 127;    // C-1..G9 (full MIDI range)
     private const double KeysW = 48, RulerH = 24, VelH = 72;
 
     // Vertical zoom (specs/019-piano-roll-vertical-zoom): the row height is per-clip view

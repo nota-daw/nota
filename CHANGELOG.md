@@ -48,6 +48,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   audio envelopes and automation; double-click it to straighten it.
 
 ### Changed
+- **Full 0–127 MIDI range in the Piano Roll** (#1221). The Piano Roll now spans C−1 (MIDI 0)
+  to G9 (MIDI 127) instead of stopping at the 88-key A0–C8 range, so low key switches and
+  high notes can be drawn, edited, transposed, auditioned and typed in the clip inspector.
+  New clips still open centred where they did before.
 - **A lighter clip editor** (#1224). The MIDI and audio clip editors fit on one header
   row, with a status line for the hint and the selection or file details. Their settings
   move into one side panel with a section rail — Clip, Notes, Scale, Display and Generate

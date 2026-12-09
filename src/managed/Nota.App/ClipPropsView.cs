@@ -265,8 +265,10 @@ public sealed class ClipPropsView
         typed = typed.Trim();
         if (field == PianoRollView.NoteField.Pitch)
         {
+            string normalized = typed.Replace('-', '\u2212');
             for (int pitch = 0; pitch <= 127; pitch++)
-                if (string.Equals(typed, PianoRollView.NoteName(pitch), StringComparison.OrdinalIgnoreCase)) return pitch;
+                if (string.Equals(normalized, PianoRollView.NoteName(pitch).Replace('-', '\u2212'), StringComparison.OrdinalIgnoreCase))
+                    return pitch;
         }
         if (field == PianoRollView.NoteField.Start)
         {
