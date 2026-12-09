@@ -1,6 +1,12 @@
 ---
 name: nota-pr
-description: Open a Nota pull request the project's way — link the issue it implements, branch off develop, commit in the repo's style under the contributor's own git identity, push over HTTPS, and write the description from the PR template. Evidence is part of the PR, attached through the pr-assets branch: a user-visible UI change carries before/after screenshots; a performance change (engine, DSP, threading, render path, CPU/memory) carries a before/after benchmark with charts. Use whenever the user asks to open, create or prepare a PR, or to "push this for review".
+description: >-
+  Open a Nota pull request the project's way — link the issue it implements, branch off develop,
+  commit in the repo's style under the contributor's own git identity, push over HTTPS, and
+  write the description from the PR template. Evidence is part of the PR, attached through
+  the pr-assets branch: a user-visible UI change carries before/after screenshots; a performance
+  change (engine, DSP, threading, render path, CPU/memory) carries a before/after benchmark
+  with charts. Use whenever the user asks to open, create or prepare a PR, or to "push this for review".
 user-invocable: true
 ---
 
@@ -126,7 +132,10 @@ Embed with `https://raw.githubusercontent.com/nota-daw/nota/pr-assets/<folder>/<
   then `git fetch origin <branch> && git branch -u origin/<branch>`.
 - `gh pr create --repo nota-daw/nota --base develop --head <branch> --title "<commit-style title>" --body-file <file>`.
 - Body: follow `.github/PULL_REQUEST_TEMPLATE.md` (Summary, Spec, Checklist — tick only what was
-  actually done; leave platforms you didn't build unticked). Add sections as needed:
+  actually done; leave platforms you didn't build unticked). Always include an **AI models**
+  section listing each model used during development, with its exact name when known. Write
+  `Unknown` for any model you cannot identify, or `None` if no AI model was used.
+  Add sections as needed:
   - **Screenshots** — a table, before | after:
     `| Before | After |` / `|---|---|` / `| ![before](raw-url) | ![after](raw-url) |`
   - **Benchmark** — the charts, the `summary.md` tables, the commits measured, the machine, and
