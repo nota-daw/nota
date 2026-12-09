@@ -70,6 +70,10 @@ public sealed class PresetDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public System.Collections.Generic.List<PresetBandText>? BandText { get; set; }
 
+    /// <summary>The source for a saved Sampler program. Factory and older presets are sound-only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PresetSamplerSource? SamplerSource { get; set; }
+
     // Plugin: stable identity + base64-encoded state blob.
     public string PluginId { get; set; } = "";
     public string StateBase64 { get; set; } = "";
@@ -77,6 +81,8 @@ public sealed class PresetDocument
     /// <summary>Forward-compat: unknown fields from newer versions round-trip.</summary>
     [JsonExtensionData] public System.Collections.Generic.Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
 }
+
+public sealed record PresetSamplerSource(string Name, int RootNote, int SampleRate, int Channels, string PcmBase64);
 
 public sealed class RackGrainSample
 {

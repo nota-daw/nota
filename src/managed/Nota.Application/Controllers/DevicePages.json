@@ -8,7 +8,8 @@
     ],
     "builtin:inst:sampler": [
       {"name": "Main", "params": ["Filter Cutoff", "Filter Resonance", "Filter Env Amount", "Pitch Transpose", "Env Attack", "Env Decay", "Env Sustain", "Env Release"]},
-      {"name": "Sample", "params": ["Sample Start", "Sample End", "Loop Start", "Loop End", "Loop Crossfade", "Pitch Detune", "Sample Gain", "Out Volume"]}
+      {"name": "Sample", "params": ["Sample Start", "Sample End", "Loop Start", "Loop End", "Loop Crossfade", "Pitch Detune", "Sample Gain", "Out Volume"]},
+      {"name": "Mod", "params": ["LFO Rate", "LFO Pitch", "LFO Cutoff", "LFO Volume", "Pitch Env Decay", "Pitch Env Amount", "Filter Drive", "Stereo Spread"]}
     ],
     "builtin:inst:physical": [
       {"name": "Main", "params": ["Mallet Stiffness", "Mallet Color", "Res1 Decay", "Res1 Material", "Res1 Bright", "Res1 Inharm", "Res Mix", "Volume"]},

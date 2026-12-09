@@ -90,7 +90,7 @@ void DrumRack::beginRender(
                 if (d && !d->bypassed() && (!d->isIdle() || d->requiresActiveProcessing()))
                     rack_render::process(*d, scratch, frames, automation, offset, st.hasSidechainChild ? offset : -1);
         }
-        if (c.ctl->retrig) {
+        if (c.ctl->retrig || c.instrument->editorAuditionStarted) {
             c.ctl->ampEnv.store(1.0f, std::memory_order_relaxed);
             c.ctl->retrig = false;
         }
@@ -160,7 +160,7 @@ void DrumRack::renderChunk(RackState& st, float* out, int32_t frames, int32_t ta
         const float pan = c.ctl->pan.load(std::memory_order_relaxed);
         const float dec = c.ctl->decay.load(std::memory_order_relaxed);
         const bool shaped = dec < 0.999f;
-        if (c.ctl->retrig) {
+        if (c.ctl->retrig || c.instrument->editorAuditionStarted) {
             c.ctl->ampEnv.store(1.0f, std::memory_order_relaxed);
             c.ctl->retrig = false;
         }
@@ -271,7 +271,7 @@ void DrumRack::renderChunk(RackState& st, float* out, int32_t frames, int32_t ta
                 const float pan = c.ctl->pan.load(std::memory_order_relaxed);
                 const float dec = c.ctl->decay.load(std::memory_order_relaxed);
                 const bool shaped = dec < 0.999f;
-                if (c.ctl->retrig) {
+                if (c.ctl->retrig || c.instrument->editorAuditionStarted) {
                     c.ctl->ampEnv.store(1.0f, std::memory_order_relaxed);
                     c.ctl->retrig = false;
                 }

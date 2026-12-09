@@ -119,7 +119,7 @@ public sealed partial class PianoRollView
         _artMaps.Remove(TrackOfSlot(_owner[hit]));   // the menu shows the map as it is now
         var map = CachedArticulationMap(TrackOfSlot(_owner[hit]));
         var flyout = new MenuFlyout();
-        bool mute = targets.Any(i => _notes[i].Muted == 0);
+        bool mute = Nota.Application.Editing.EditTools.NoteMute.Target(targets.Select(i => _notes[i].Muted != 0));
         flyout.Items.Add(MenuKit.Item(mute ? Loc.T("piano_roll.mute_notes") : Loc.T("piano_roll.unmute_notes"),
             click: () => SetMute(targets, mute), enabled: targets.Count > 0));
         var join = JoinCandidates();

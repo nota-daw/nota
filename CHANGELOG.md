@@ -22,6 +22,85 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+## [0.62.3] — 2026-12-09
+
+### Added
+- **Nota Sampler expands slicing, time-stretching, modulation, expression, and Drum Rack conversion** (#1210).
+  Slice stereo samples by transients, beats, equal regions, or manual cuts with adjustable
+  **Fade in** / **Fade out** de-click edges, **Trigger** / **Gate** / **Thru** slice policies,
+  per-slice **Off** / **Fwd** / **Ping** looping, configurable polyphonic voice limit, and
+  one-click **Drum Rack** slicing into a new rack track with an ordered MIDI clip.
+  **Stretch** and **Sync** offer five warp algorithms (**Complex**, **Complex Pro** with
+  formant shift, **Beats**, **Tones**, **Texture**) plus editable **Warp markers** directly
+  on the waveform (and import clip warp markers when dropping an Arrangement audio clip).
+  A left **Wheels** panel adds **Pitch Bend** (configurable **0–24 st** range) and **Mod Wheel**
+  (`Whl → LFO` and `Whl → Cut`), alongside **Sustain pedal (CC64)**, **Aftertouch / MPE**
+  (`Bend`, `Slide`, and `Pressure → Cutoff / Level`), dedicated **Filter ADSR**, **12 / 24 dB/oct**
+  filter slopes with **Notch**, **Vel → Cutoff**, **Vel → Start**, and **Rnd Start**.
+  A new **Mod** tab adds a syncable 5-shape **LFO** (Pitch, Cutoff, Volume, Pan), a **Pitch
+  env**, **Spread**, **Pan rnd**, and pre-filter **Drive**. Projects and user presets
+  retain the source, warp markers, and slice map.
+- **Automate MIDI controllers on instrument tracks** (#69). The automation target picker has a
+  **MIDI controllers** submenu: Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression,
+  Breath and any other CC. The lane sends the controller to the instrument — built-in or
+  plug-in — while the song plays, across clips; pedals are drawn Off / On. Where the lane has
+  points it overrides the clips' own data for that controller, and the piano roll's controller
+  lane shows "Track automation overrides this lane". With Record engaged, moving that
+  controller on your keyboard writes the lane, and the take leaves it out of the clip. MCP:
+  `add_automation_lane` with `target: "midi_cc"`.
+- **Edit tools in the clip editors** (#1224, #554). A tool palette in the editor's header
+  picks **Select**, **Draw** or **Erase** (keys `1`, `2`, `5`). Draw places a note with
+  one click — at the length and velocity its options set — and drags out its length; it
+  draws in the velocity, controller and expression lanes and adds warp markers in the audio
+  editor. Erase deletes every note, point or warp marker its drag crosses, in one undo
+  step. Select can draw a lasso instead of a box. Right-click a palette tool (or ⇧ + its
+  key) to make it the secondary tool, and hold Tab to use it; a tap of Tab still cycles the
+  detail tabs. Outside Select a right-click deletes what is under the pointer.
+- **Paint, Line, Split and Mute** join the clip editor's tools (keys `3`, `4`, `6`, `7`).
+  Paint lays a note per grid step along the drag — Repeat, Up, Down or Random through the
+  scale — and one value per step in the lanes; Line lays notes along a line, or a Line,
+  Curve or Steps ramp in the velocity, controller and expression lanes and the audio
+  envelope (from a clip edge it draws a fade on the volume envelope); Split cuts the note
+  under the pointer (⇧: every note under the cut) or the audio clip; Mute mutes the notes
+  it touches, or unmutes them.
+- Draw's **Chord** option places a triad or seventh chord with one click, and **Keep drawn
+  notes in the scale** in the Scale section puts drawn, painted and lined notes on the
+  clip's scale.
+- **Settings → Editing → Add a note with**: the Select tool adds a note on empty piano-roll
+  grid with a double-click by default, so a click that clears the selection adds nothing;
+  choose **Single click** for the old way. The Draw tool still adds with one click.
+- Drag a curve segment in a Piano Roll controller lane to bend it, as in the clip and
+  audio envelopes and automation; double-click it to straighten it.
+
+### Changed
+- **A lighter clip editor** (#1224). The MIDI and audio clip editors fit on one header
+  row, with a status line for the hint and the selection or file details. Their settings
+  move into one side panel with a section rail — Clip, Notes, Scale, Display and Generate
+  for MIDI; Clip, Playback and Warp for audio — that never scrolls: the picked section shows
+  with as many of its neighbours stacked under it as fit, down to one at a time when the
+  editor is short. The panel sits on the left;
+  **Preferences → Editing → Side panel** puts it on the right, and the header's panel
+  button hides it. The scale's switch, key and mode share one header chip, and
+  **Hear** is a labelled toggle.
+- The clip editor's **Clip** section now edits the clip: drag or type **Start** and
+  **Length** (bars.beats.16ths) to move and resize it, and turn **Loop** on or off with the
+  loop's length beside the switch. Each change is one undo step. A Session slot's Length
+  sets its loop.
+- With a scale on, the Piano Roll shades in-scale rows lighter and the root brightest,
+  names the scale notes on the keyboard and hatches notes outside the scale.
+- The Track-mode clip strip keeps one row per track (at most three) instead of a row per
+  overlap: overlapping clips are layered with a count, a second click reaches the clip
+  underneath, further reference tracks sit behind a **+N** chip, and a menu at the strip's
+  left end lists every clip.
+
+### Fixed
+- A file previewed from the Browser no longer plays through the master track's devices,
+  pan and volume: it sounds at the preview level whatever is on the master (#1226).
+- Fewer late audio blocks when the project is too heavy for one core. The render threads no
+  longer drop a helper as soon as a block finishes early, only when the work would fit on one
+  thread fewer: before, a steady overload made every 30th–40th block late (about 2.5 % at a
+  64-sample buffer on a four-core machine), now about 0.3 %.
+
 ## [0.62.2] — 2026-12-08
 
 ### Added

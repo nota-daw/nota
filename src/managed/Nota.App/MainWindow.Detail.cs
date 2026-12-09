@@ -928,6 +928,7 @@ public partial class MainWindow
                 Engine.SetMidiClipController(c.TrackId, c.ClipIndex, ctl, pts);
                 Timeline.Refresh(rebuildHeaders: false);
             },
+            ControllerAutomated = ctl => ControllerLaneHasPoints(roll.ActiveClip.TrackId, ctl),
             // A note sounds on its own clip's track; the keys column on the active clip's.
             // The note-off goes where its note-on went: the roll stops its note as it leaves the
             // screen, after another clip (another track) is already the editor's (#649).
@@ -955,7 +956,7 @@ public partial class MainWindow
         _editorRoll = roll;
         _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_clip", _editorTrackId), set.ActiveClip.StartBeat, Engine,
                                          _editorTrackId, _editorClipIndex, set.ActiveClip.LengthBeats,
-                                         on => SetClipTrackMode(on));
+                                         on => SetClipTrackMode(on), ArrangementGeometry(roll));
         _clipEditor.ConfigureReferences(Timeline);
         // The active clip drives the detail chip, the playhead's live check and the envelopes.
         roll.ActiveClipChanged += () =>
@@ -1129,6 +1130,17 @@ public partial class MainWindow
 
     // Removes clips that no longer exist from the open set. False (and the editor dropped)
     // when none is left.
+    // A track automation lane with points drives the controller instead of the clip (specs/020).
+    private bool ControllerLaneHasPoints(int trackId, int ctl)
+    {
+        int n = Engine.AutomationLaneCount(trackId);
+        for (int i = 0; i < n; i++)
+            if (Engine.AutomationLaneInfo(trackId, i) is { Target: AutomationTarget.MidiController, PointCount: > 0 } li
+                && li.ParamIndex == ctl)
+                return true;
+        return false;
+    }
+
     private bool PruneDeadClips(PianoRollView roll)
     {
         var set = roll.Clips;
@@ -1192,6 +1204,86 @@ public partial class MainWindow
         roll.BeatsPerBar = bpb;
         _clipEditor?.RecountBars(roll.ActiveClip.StartBeat);   // its Start / Length read-outs
     }
+
+    // The Clip section's Start, Length and Loop on the editor's active arrangement clip
+    // (specs/125, US10). Each change is one undo step and goes the way the arrangement's own
+    // gestures go: Start lands like a drag (the editors follow the move), Length trims the
+    // clip's end or, on a looping clip, sets how long it repeats, never past the next clip.
+    private ClipGeometry ArrangementGeometry(PianoRollView roll)
+    {
+        (int Track, int Clip) Active() => (roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex);
+        bool Info(out NotaClipInfo info) { var (t, c) = Active(); return Engine.TryGetClipInfo(t, c, out info); }
+        double Length() => Info(out var i) && i.LengthBeats > 0 ? i.LengthBeats : roll.ActiveLengthBeats;
+        // Room to the next clip on the track: a longer clip would run into it.
+        double Room(double start)
+        {
+            var (t, _) = Active();
+            double next = double.PositiveInfinity;
+            for (int c = 0; Engine.TryGetClipInfo(t, c, out var other); c++)
+                if (other.StartBeat > start + 1e-9) next = Math.Min(next, other.StartBeat);
+            return next - start;
+        }
+        bool Changed(bool ok)
+        {
+            if (!ok) return false;
+            var (t, c) = Active();
+            Timeline.Refresh();
+            Timeline.RaiseClipGeometryChanged(t, c);
+            return true;
+        }
+        return new ClipGeometry
+        {
+            Start = () => Info(out var i) ? i.StartBeat : roll.ActiveClip.StartBeat,
+            MoveTo = beat =>
+            {
+                var (t, c) = Active();
+                roll.CancelPreview();
+                return Timeline.MoveClipTo(t, c, beat);
+            },
+            Length = Length,
+            Resize = length =>
+            {
+                var (t, c) = Active();
+                if (!Info(out var info) || length <= 0 || length > Room(info.StartBeat) + 1e-9) return false;
+                roll.CancelPreview();
+                if (Engine.GetArrangementClipLoop(t, c) is { } loop)
+                    return Changed(Engine.SetArrangementClipLoop(t, c, loop.Begin, loop.End, loop.Offset, length, checkpoint: true));
+                try { Engine.TrimClip(t, c, info.StartBeat, length); }
+                catch (NotaEngineException) { return false; }
+                return Changed(true);
+            },
+            Loop = () =>
+            {
+                var (t, c) = Active();
+                return Engine.GetArrangementClipLoop(t, c) is { } loop ? loop.End - loop.Begin : null;
+            },
+            SetLoop = loopLength =>
+            {
+                var (t, c) = Active();
+                roll.CancelPreview();
+                if (loopLength is not { } period) return Changed(Engine.ClearArrangementClipLoop(t, c, checkpoint: true));
+                if (period <= 0) return false;
+                var current = Engine.GetArrangementClipLoop(t, c);
+                double begin = current?.Begin ?? 0, offset = current?.Offset ?? 0;
+                return Changed(Engine.SetArrangementClipLoop(t, c, begin, begin + period, offset, Length(), checkpoint: true));
+            },
+        };
+    }
+
+    // A Session slot has no Start and always loops; its Length is the slot's loop length.
+    private ClipGeometry SessionGeometry(PianoRollView roll, int trackId, int scene) => new()
+    {
+        Length = () => { double l = Engine.SessionSlotLength(trackId, scene); return l > 0 ? l : roll.LengthBeats; },
+        Resize = length =>
+        {
+            if (length <= 0) return false;
+            try { Engine.SetSessionSlotLength(trackId, scene, length); }
+            catch (NotaEngineException) { return false; }
+            roll.SetNotes(Engine.GetSessionNotes(trackId, scene), length);
+            _session?.Refresh();
+            return true;
+        },
+    };
 
     // A clip was trimmed / stretched / moved in the arrangement. Both clip editors snapshot the
     // clip's geometry when they're built, so push the new start+length into whichever one is
@@ -1789,6 +1881,7 @@ public partial class MainWindow
                 Engine.SetSessionController(trackId, scene, ctl, pts);
                 _session?.Refresh();
             },
+            ControllerAutomated = ctl => ControllerLaneHasPoints(trackId, ctl),
             AuditionOn = (pitch, vel) => AuditionNoteOn(trackId, pitch, vel),
             AuditionOff = pitch => Engine.TrackNoteOff(trackId, pitch),
             IsSessionSlot = true,   // no Seek: the slot plays on its own loop clock
@@ -1803,7 +1896,8 @@ public partial class MainWindow
         _editorRoll = roll;
         _editorTrackId = -1;  // session slot: recording-tick reload N/A
         _editorClipIndex = -1;
-        _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_scene", trackId, scene + 1), 0);
+        _clipEditor = new ClipEditorView(roll, Loc.F("main.detail.track_scene", trackId, scene + 1), 0,
+                                         geometry: SessionGeometry(roll, trackId, scene));
         _lastClipEditor = _clipEditor;
         if (show || DetailFloating) SetHost(ClipDetailHost, _clipEditor);   // docked, hosting it is the switch to Clip
         SetDetailChip(trackId);

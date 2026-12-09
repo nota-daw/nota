@@ -36,6 +36,9 @@ static void applyLaneEndpoint(
     using Kind = RenderRoutingPlan::CompiledParamEndpoint::Kind;
     switch (ep.kind) {
     case Kind::Invalid: return;
+    // A MIDI controller lane (specs/020) plays through the track's own MIDI wire instead
+    // (computeBlockMidi), so its instrument and the ones that take its MIDI hear it once.
+    case Kind::InstrumentController: return;
     case Kind::Volume: t.setVolume(v); return;
     case Kind::Pan: t.setPan(v); return;
     case Kind::DeviceGeneric:
@@ -126,7 +129,8 @@ static void applyTrackLanes(Track& t, double beat, double beatEnd) {
         case AutomationTarget::Tempo: break;
         case AutomationTarget::Volume: t.setVolume(v); break;
         case AutomationTarget::Pan: t.setPan(v); break;
-        case AutomationTarget::Send: break; // specs/069: a send lane does not move the level
+        case AutomationTarget::Send: break;           // specs/069: a send lane does not move the level
+        case AutomationTarget::MidiController: break; // plays through the track's MIDI wire (specs/020)
         case AutomationTarget::DeviceParam:
             if (lane.deviceIndex >= 0 && lane.deviceIndex < static_cast<int32_t>(t.devices.size()))
                 if (auto* d = t.devices[static_cast<size_t>(lane.deviceIndex)].get())

@@ -122,6 +122,7 @@ void EngineRuntime::render(float* out, float* cue, int32_t numFrames) {
     const auto t0 = std::chrono::steady_clock::now();
     deviceBlock_ = true; // a deadline, whatever the gap since the last block
     phaseNs_ = 0.0;
+    phaseLanes_ = 1;
     // Only an External MIDI instance reads the clock: with none, a block publishes nothing (perf gate).
     if (ExternalMidi::liveCount() != 0) {
         // External MIDI (specs/115): this block's first frame is heard now plus the output
@@ -162,7 +163,10 @@ void EngineRuntime::render(float* out, float* cue, int32_t numFrames) {
 // serial part for a block, and more threads only make that likelier. A phase that overran
 // while the serial work alone made the callback late doesn't count either: helpers can't
 // shorten that. The sizing never passes the pool's own over-reading task time (the old
-// sizing), and eases back toward the single-thread cost while phases take under half their time.
+// sizing), and eases back toward the single-thread cost while phases would take under half their
+// time on one thread fewer. A phase is short because of the threads it ran on: easing whenever
+// it took under half its time shed a thread, the next phases overran, the sizing grew again —
+// a late callback every 30-40 under a steady overload.
 void EngineRuntime::adjustPoolSizing(double totalNs, double periodNs) {
     const double serial = std::max(0.0, totalNs - phaseNs_);
     serialNs_ += (serial - serialNs_) / 16.0;
@@ -173,7 +177,7 @@ void EngineRuntime::adjustPoolSizing(double totalNs, double periodNs) {
     if (overrunShare_ > kOverrunShare) {
         sizeWorkNs_ = std::min(std::max(sizeWorkNs_, leafWorkNs_) * 5 / 4, std::max(parWorkNs_, leafWorkNs_));
         overrunShare_ = 0.0;
-    } else if (phaseNs_ < 0.5 * room) {
+    } else if (phaseNs_ * phaseLanes_ / std::max(1, phaseLanes_ - 1) < 0.5 * room) {
         const int64_t floorNs = std::min(leafWorkNs_, parWorkNs_);
         if (sizeWorkNs_ > floorNs) sizeWorkNs_ -= (sizeWorkNs_ - floorNs) / 64;
     } else if (!overrun && overrunShare_ < 0.5 * kOverrunShare) {
@@ -649,7 +653,6 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     publishHeldSnapshot(captureNow_); // live + routed capture for this block done (#56)
 
     renderTone(out, numFrames);
-    io_.renderPreview(out, numFrames); // audition voice (M7-4a), pre-master
 
     // Master effect chain (post-mix, pre-fader) and master pan (specs/099): run the whole mix
     // through the master track's devices, then the pan stage, in kMaxBlock chunks so each
@@ -687,7 +690,15 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
     } else if (!masterWire)
         processMasterChain(*g, out, numFrames, spb, nAnchors);
 
-    const float mv = renderMasterVolume ? 1.0f : masterVolume_.load(std::memory_order_relaxed);
+    float mv = renderMasterVolume ? 1.0f : masterVolume_.load(std::memory_order_relaxed);
+    // Audition voice (M7-4a, #1226): after the master devices, pan and fader, so a preview
+    // sounds at its own level whatever is on the master. It still goes through the safety
+    // net and the output meter below. renderPreview runs every block (it ends the epoch).
+    if (io_.isPreviewActive() && mv != 1.0f) {
+        for (int32_t i = 0; i < numFrames * 2; ++i) out[i] *= mv;
+        mv = 1.0f;
+    }
+    io_.renderPreview(out, numFrames);
     float mpkL = 0.0f, mpkR = 0.0f;
     double msqL = 0.0, msqR = 0.0, msLR = 0.0; // msLR: Stereo Map (specs/008)
     for (int32_t i = 0; i < numFrames; ++i) {

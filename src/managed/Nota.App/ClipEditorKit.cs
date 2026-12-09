@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Shared shell pieces of the clip editor (nota-design "Nota Clip Editor"): one frame for
-// MIDI and audio — a 38px header whose first 232px is the clip cell (track-colour bar,
-// name, kind badge), mode segments after it, and a 232px inspector on the left whose
-// sections are split by hairlines and end in a single hint line. Inspector and MIDI tools
-// take a second column when one would scroll (specs/055); the clip cell follows. Everything here is the
-// shell scale (11px words, 10px caps section labels); the theme's Button / .primary /
+// Shared shell pieces of the clip editor (specs/125): one frame for MIDI and audio — a 38px
+// header on one row (the clip cell with its track-colour bar, name and kind, the mode
+// segments, the tool palette's slot, then the right-hand controls), the side panel with its
+// section rail (ClipSidePanel) and the status line (ClipStatusLine). Everything here is the
+// shell scale (11px words, 13 / 600 section titles); the theme's Button / .primary /
 // ToggleButton.seg carry the states.
 
 using System;
@@ -16,46 +15,29 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Nota.Application.Localization;
 
 namespace Nota.App;
 
 internal static class ClipEditorKit
 {
-    public const double HeaderH = 38, InspectorW = 232, ToolsW = 272, FieldH = 26;
-
-    /// <summary>Width the piano roll / waveform keeps before a side panel takes a second column.</summary>
-    public const double MinCanvasW = 480;
+    public const double HeaderH = 38, FieldH = 26;
 
     // ---- header -----------------------------------------------------------
 
-    /// <summary>The 38px header: clip cell | modes | (flex) | right-hand controls.</summary>
+    /// <summary>The 38px header on one row: clip cell | modes | <paramref name="afterModes"/>
+    /// (the tool palette and its options, or the envelope target) | (flex) | right-hand
+    /// controls. Hands back the name and the colour bar so a header can follow the clip it
+    /// names (the multi-clip editor's active clip).</summary>
     public static Border Header(IBrush trackColor, string name, string kind, Control modes, Control? afterModes, Control? right,
-                                Control? inspector = null, ColumnFlow? flow = null)
-        => Header(trackColor, name, kind, modes, afterModes, right, out _, out _, inspector, flow);
-
-    /// <summary>As above, handing back the name and the colour bar so a header can follow the
-    /// clip it names (the multi-clip editor's active clip). The clip cell keeps the width of
-    /// <paramref name="inspector"/>, so it stays over it at one column or two; the rest of the
-    /// header can't shrink, so <paramref name="flow"/> (that inspector's columns) is told how much
-    /// width it needs and takes a second column only when that still fits.</summary>
-    public static Border Header(IBrush trackColor, string name, string kind, Control modes, Control? afterModes, Control? right,
-                                out TextBlock nameOut, out Border colorBar,
-                                Control? inspector = null, ColumnFlow? flow = null)
-        => Header(trackColor, name, kind, modes, afterModes, right, InspectorW, out nameOut, out colorBar, inspector, flow);
-
-    /// <summary>As above with the clip cell <paramref name="cellW"/> wide, or fitting the name
-    /// when NaN (the piano roll, whose settings run in a strip under the header).</summary>
-    public static Border Header(IBrush trackColor, string name, string kind, Control modes, Control? afterModes, Control? right,
-                                double cellW, out TextBlock nameOut, out Border colorBar,
-                                Control? inspector = null, ColumnFlow? flow = null)
+                                out TextBlock nameOut, out Border colorBar)
     {
         var cell = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), ColumnSpacing = 9 };
         var nameText = new TextBlock
         {
             Text = name, FontSize = NotaType.TrackName, FontWeight = FontWeight.SemiBold, Foreground = NotaPalette.TextPrimary,
-            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 200,
         };
-        nameText.MaxWidth = double.IsNaN(cellW) ? 200 : cellW - 28 - 52;   // the kind sits right after the name
         var badge = new TextBlock
         {
             Text = kind.Length > 4 ? char.ToUpperInvariant(kind[0]) + kind[1..].ToLowerInvariant() : kind,
@@ -67,35 +49,65 @@ internal static class ClipEditorKit
         Grid.SetColumn(badge, 1); cell.Children.Add(badge);
         var cellHost = new Border
         {
-            Width = cellW, BorderBrush = NotaPalette.BorderDefault, BorderThickness = new Thickness(0, 0, 1, 0),
+            BorderBrush = NotaPalette.BorderDefault, BorderThickness = new Thickness(0, 0, 1, 0),
             Child = new Grid
             {
                 Children =
                 {
                     (colorBar = new Border { Width = 3, HorizontalAlignment = HorizontalAlignment.Left, Background = trackColor }),
-                    new Border { Padding = new Thickness(14, 0, double.IsNaN(cellW) ? 16 : 14, 0), Child = cell },
+                    new Border { Padding = new Thickness(14, 0, 16, 0), Child = cell },
                 },
             },
         };
-        if (inspector is not null) inspector.SizeChanged += (_, e) => cellHost.Width = e.NewSize.Width;
 
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions(double.IsNaN(cellW) ? "Auto,Auto,*,Auto,Auto" : "Auto,Auto,Auto,*,Auto"), ColumnSpacing = 12 };
+        // The right-hand group (snap, scale, Hear, the panel toggle) always keeps its width; on a
+        // narrow editor (a small detached window) the modes, palette and options in between
+        // scroll sideways under the wheel instead of pushing it off the end.
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
         row.Children.Add(cellHost);
+        var middle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         modes.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(modes, 1); row.Children.Add(modes);
-        if (afterModes is not null) { afterModes.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(afterModes, 2); row.Children.Add(afterModes); }
-        if (right is not null) { right.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(right, 4); row.Children.Add(right); }
-        var header = new Border
+        middle.Children.Add(modes);
+        if (afterModes is not null) { afterModes.VerticalAlignment = VerticalAlignment.Center; middle.Children.Add(afterModes); }
+        var strip = new ScrollViewer
+        {
+            Content = middle, HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        strip.PointerWheelChanged += (_, e) =>
+        {
+            double max = Math.Max(0, strip.Extent.Width - strip.Viewport.Width);
+            if (max <= 0) return;
+            double d = Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y) ? e.Delta.X : e.Delta.Y;
+            strip.Offset = new Vector(Math.Clamp(strip.Offset.X - d * 40, 0, max), 0);
+            e.Handled = true;
+        };
+        Grid.SetColumn(strip, 1); row.Children.Add(strip);
+        if (right is not null) { right.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(right, 2); row.Children.Add(right); }
+        return new Border
         {
             Height = HeaderH, Background = NotaPalette.Panel, BorderBrush = NotaPalette.BorderDefault,
-            BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 0, 12, 0), Child = row,
+            BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 0, 12, 0), ClipToBounds = true, Child = row,
         };
-        // Everything but the clip cell: the controls at their natural width (hidden ones measure 0),
-        // the column gaps and the right padding.
-        if (flow is not null)
-            flow.Beside = () => modes.DesiredSize.Width + (afterModes?.DesiredSize.Width ?? 0) + (right?.DesiredSize.Width ?? 0)
-                                + row.ColumnSpacing * (row.ColumnDefinitions.Count - 1) + header.Padding.Right;
-        return header;
+    }
+
+    /// <summary>The side-panel toggle at the header's right end: the panel's side drawn in
+    /// its glyph, on (the picked look) while the panel shows.</summary>
+    public static ToggleButton PanelToggle(Func<bool> shown, Action<bool> set)
+    {
+        var b = new ToggleButton { Width = 28, Padding = new Thickness(0), Classes = { "chip", "flat" } };
+        void Paint()
+        {
+            b.IsChecked = shown();
+            b.Content = new Glyph(ClipPanelPrefs.Side == Nota.Application.ClipPanelSide.Left ? GlyphKind.PanelLeft : GlyphKind.PanelRight, 16);
+            ToolTip.SetTip(b, shown() ? Loc.T("clip_panel.hide_the_panel") : Loc.T("clip_panel.show_the_panel"));
+        }
+        b.Click += (_, _) => set(b.IsChecked == true);
+        void OnShown(ClipPanelKind _) => Paint();
+        b.AttachedToVisualTree += (_, _) => { Paint(); ClipPanelPrefs.SideChanged += Paint; ClipPanelPrefs.ShownChanged += OnShown; };
+        b.DetachedFromVisualTree += (_, _) => { ClipPanelPrefs.SideChanged -= Paint; ClipPanelPrefs.ShownChanged -= OnShown; };
+        Paint();
+        return b;
     }
 
     /// <summary>A 1×18 hairline between header groups.</summary>
@@ -132,70 +144,13 @@ internal static class ClipEditorKit
         return new Border { Classes = { "segmented" }, Child = row, HorizontalAlignment = fill ? HorizontalAlignment.Stretch : HorizontalAlignment.Left };
     }
 
-    // ---- settings strip (piano roll) ----------------------------------------
-
-    /// <summary>The settings row above the notes (style guide § Editor settings strip): groups
-    /// left to right, split by hairlines, 40 high on the panel grey.</summary>
-    public const double StripH = 40;
-
-    public static Border Strip(params Control[] groups)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
-        for (int i = 0; i < groups.Length; i++)
-        {
-            if (i > 0) row.Children.Add(HeaderDivider());
-            groups[i].VerticalAlignment = VerticalAlignment.Center;
-            row.Children.Add(groups[i]);
-        }
-        // A narrow editor scrolls the strip sideways, so the trailing groups stay reachable.
-        return new Border
-        {
-            Height = StripH, Background = NotaPalette.Panel, BorderBrush = NotaPalette.BorderDefault,
-            BorderThickness = new Thickness(0, 0, 0, 1), ClipToBounds = true,
-            Child = new ScrollViewer
-            {
-                Content = new Border { Padding = new Thickness(14, 0, 12, 0), Child = row },
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            },
-        };
-    }
-
-    /// <summary>One strip group: its title (13 / 600) then its controls, 8 apart.</summary>
-    public static StackPanel StripGroup(string title, params Control[] items)
-    {
-        var g = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        g.Children.Add(new TextBlock { Text = title, FontSize = NotaType.TrackName, FontWeight = FontWeight.SemiBold, Foreground = NotaPalette.TextPrimary, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) });
-        foreach (var c in items) { c.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(c); }
-        return g;
-    }
-
     /// <summary>A label in a strip or row: 12 / 400, ink 3.</summary>
     public static TextBlock StripLabel(string text) => new()
     {
         Text = text, FontSize = NotaType.Body, Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center,
     };
 
-    // ---- inspector --------------------------------------------------------
-
-    /// <summary>The inspector: sections in one 232px column, or two side by side when one would
-    /// scroll and the editor has the width (specs/055), with the hint line pinned below.</summary>
-    public static Border Inspector(SectionColumns sections, TextBlock hint) => Inspector(sections, hint, out _);
-
-    public static Border Inspector(SectionColumns sections, TextBlock hint, out ColumnFlow flow)
-    {
-        hint.Margin = new Thickness(14, 6, 14, 12);
-        flow = new ColumnFlow(sections, hint, new Thickness(14, 16, 14, 8), InspectorW - 1) { Reserve = MinCanvasW };
-        return new Border
-        {
-            Background = NotaPalette.Panel, BorderBrush = NotaPalette.BorderDefault,
-            BorderThickness = new Thickness(0, 0, 1, 0), Child = flow,
-        };
-    }
-
-    /// <summary>Sections split by hairlines (gap 14 around each rule), laid out in columns by
-    /// the panel that hosts them.</summary>
-    public static SectionColumns Sections(params Control[] sections) => new(14, sections);
+    // ---- side-panel sections -----------------------------------------------
 
     /// <summary>A section title (13 / 600, ink 1), with an optional read-out on the right.</summary>
     public static Grid SectionTitle(string title, TextBlock? right = null)
@@ -425,24 +380,10 @@ internal static class ClipEditorKit
     // ---- positions --------------------------------------------------------
 
     /// <summary>bar.beat.16th, 1-based, in the project's bars (<see cref="Meter"/>): 11.1.1.</summary>
-    public static string Position(double beat)
-    {
-        int bpb = Meter.BeatsPerBar;
-        int bar = (int)Math.Floor(beat / bpb) + 1, be = (int)Math.Floor(beat % bpb) + 1, six = (int)Math.Round(beat % 1 * 4) + 1;
-        if (six > 4) { six = 1; be++; }
-        if (be > bpb) { be = 1; bar++; }
-        return string.Format(NotaNum.Culture, "{0}.{1}.{2}", bar, be, six);
-    }
+    public static string Position(double beat) => BeatText.Position(beat, Meter.BeatsPerBar, NotaNum.Culture);
 
     /// <summary>bars.beats.16ths as a duration (0-based): 2.0.0.</summary>
-    public static string Duration(double beats)
-    {
-        int bpb = Meter.BeatsPerBar;
-        int bars = (int)Math.Floor(beats / bpb), be = (int)Math.Floor(beats % bpb), six = (int)Math.Round(beats % 1 * 4);
-        if (six > 3) { six = 0; be++; }
-        if (be > bpb - 1) { be = 0; bars++; }
-        return string.Format(NotaNum.Culture, "{0}.{1}.{2}", bars, be, six);
-    }
+    public static string Duration(double beats) => BeatText.Duration(beats, Meter.BeatsPerBar, NotaNum.Culture);
 
     /// <summary>Signed semitones with the display minus: +3 st, −2 st, 0 st.</summary>
     public static string Semis(int st) => st == 0 ? "0\u2009st" : string.Format(NotaNum.Culture, "{0:+0;−0}\u2009st", st);

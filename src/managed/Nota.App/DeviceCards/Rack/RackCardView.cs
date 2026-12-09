@@ -425,7 +425,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
     // into the chain's Sampler and rebuild the editor.
     private void OpenChainSamplerWindow(IRackAccess a, Control anchor, int sc, ChainPresets presets)
     {
-        var acc = new ChainSamplerAccess(E, T, sc);
+        var acc = new ChainSamplerAccess(E, T, sc, a.RackAddress ?? -1);
         DeviceWindow win = null!;
         win = new DeviceWindow("Nota Sampler", E.GetTrackName(T), _irFactory.Resolve(1, true).Subtitle, tickReg =>
         {

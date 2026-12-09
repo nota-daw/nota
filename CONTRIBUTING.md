@@ -11,24 +11,20 @@ Start with [`ARCHITECTURE.md`](ARCHITECTURE.md). Nota is a real-time audio appli
 and a change that looks harmless in most codebases (allocating in a callback, taking a
 lock, logging from the wrong thread) will produce audible dropouts here.
 
-## Start with an approved issue
+## Start with an issue
 
-**Every change needs an issue that a core contributor has approved — before you write
-code, a spec, or a prompt for an agent.** This includes typos and one-line fixes.
-Pull requests without one are closed unreviewed, however good the work is.
+**Every change starts with a GitHub issue.** This includes typos and one-line fixes.
 
 1. Find an existing issue or [open one](https://github.com/nota-daw/nota/issues/new/choose):
    what you want to change and why. For a bug, the report itself is enough.
-2. Wait for a core contributor (see [`.github/CODEOWNERS`](.github/CODEOWNERS)) to add
-   the **`approved`** label. They may ask questions, narrow the scope or decline —
-   that is the point: it costs a comment, not a weekend of your time and tokens.
-3. Comment that you are taking it, so two people don't build the same thing.
-4. Build exactly what the issue agreed. If the scope needs to change along the way, say
+2. Comment that you are taking it, so two people don't build the same thing. You can
+   start work as soon as you have an issue.
+3. Stay within the scope of the issue. If the scope needs to change along the way, say
    so in the issue first.
-5. Link it from the pull request: `Closes #N` (or `Refs #N`).
+4. Reference the issue in the pull request (`Closes #N` or `Refs #N`) or in the
+   commit message for a direct commit (`Refs #N`).
 
-Issues labelled `good first issue` or `help wanted` are already approved. Release pull
-requests cut by core contributors are the one exception.
+Release pull requests cut by core contributors are exempt from the issue requirement.
 
 ## How issues are labelled
 
@@ -48,7 +44,7 @@ add the labels yourself.
 Each minor release has one focus, written in its milestone's description, for example
 "Focus: Session view and live performance". A feature goes into the milestone whose
 focus matches its area. A bug goes there too, or into the current patch milestone if it
-can't wait. Being in a milestone does not replace the `approved` label.
+can't wait.
 
 ## Licensing your contribution
 
@@ -139,12 +135,11 @@ The project skills (`nota-design`, `nota-docs`, `nota-features`, `nota-instrumen
 into the directories the other agents read (`.agents/skills/`, `.github/skills/`,
 `.cursor/skills/`, `.gemini/skills/`). Edit the source, then run
 `scripts/sync-agent-skills.sh`; CI fails if a copy is out of date. Typos, small fixes
-and doc edits don't need a spec — but they still need an approved issue (see
-[Start with an approved issue](#start-with-an-approved-issue)).
+and doc edits go straight to the change after [finding or opening an issue](#start-with-an-issue).
 
 **If you work with an AI agent**, the agent instructions in [`AGENTS.md`](AGENTS.md) and
-[`CLAUDE.md`](CLAUDE.md) tell it to check for an approved issue before it does anything.
-Give it the issue number up front; don't override that check.
+[`CLAUDE.md`](CLAUDE.md) tell it to check for an issue before making changes.
+Give it the issue number up front.
 
 ## Translating Nota
 
@@ -205,8 +200,8 @@ end-to-end through the C ABI. **It must pass before you open a pull request.**
 
 ## Branches
 
-- **`develop`** is where work lands. Branch from it and open your pull request against
-  it.
+- **`develop`** is where work lands. Maintainers can commit directly when they choose
+  that workflow. For a pull request, branch from `develop` and target `develop`.
 - **`main`** holds released code only. It moves forward when a release is cut from
   `develop`; pull requests straight into `main` are not accepted.
 
@@ -232,7 +227,7 @@ default, say), say why in the PR; a maintainer accepts it by adding the
 ## Pull requests
 
 - Target `develop`.
-- Link the approved issue it implements (`Closes #N`).
+- Link the issue it implements (`Closes #N`).
 - One logical change per pull request.
 - Match the style of the code around you. Comment headers explain *why* a file exists,
   not what each line does — keep that convention.

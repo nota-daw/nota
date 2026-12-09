@@ -471,6 +471,21 @@ bool ClipOps::setArrangementClipLoop(
     return true;
 }
 
+// Turns an arrangement MIDI clip's loop off: the clip keeps its length and plays its notes
+// once from its start. A clip without a loop is left as it is; audio clips are refused.
+bool ClipOps::clearArrangementClipLoop(int32_t trackId, int32_t clipIndex, bool checkpoint) {
+    const auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || clipIndex < 0 || old->type() != TrackType::Instrument) return false;
+    const auto index = static_cast<size_t>(clipIndex);
+    if (index >= old->midiClips.size()) return false;
+    if (!old->midiClips[index].loopRegion) return true;
+    auto next = rt_.cloneTrack(*old);
+    next->midiClips.write()[index].loopRegion.reset();
+    if (checkpoint) rt_.pushUndo();
+    rt_.republishWithTrackRaw(trackId, next);
+    return true;
+}
+
 int32_t ClipOps::makeLoopOccurrenceUnique(int32_t trackId, int32_t clipIndex, double beat) {
     const auto old = rt_.findTrackAuthoring(trackId);
     if (!old || clipIndex < 0) return -1;

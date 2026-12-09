@@ -766,6 +766,7 @@ RenderGraphExecutor::ParallelSegment RenderGraphExecutor::beginParallelSegment(
             if (jobs <= eng.pool_->workerCount() + 1 && static_cast<double>(eng.parWorkNs_) > jobs * target * 0.5)
                 threads = jobs;
             helpers = std::clamp(threads - 1, 1, std::max(1, jobs - 1));
+            eng.phaseLanes_ = std::max(eng.phaseLanes_, helpers + 1);
         }
     }
     return {offline, frames, sampleRate, roomNs, helpers};

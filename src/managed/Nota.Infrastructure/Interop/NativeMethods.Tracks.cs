@@ -349,6 +349,9 @@ internal static partial class NativeMethods
     internal static partial NotaResult ClipSetArrangementLoop(nint engine, int trackId, int clipIndex, double begin, double end,
         double offset, double duration, int checkpoint);
 
+    [LibraryImport(Lib, EntryPoint = "nota_clip_clear_arrangement_loop")]
+    internal static partial NotaResult ClipClearArrangementLoop(nint engine, int trackId, int clipIndex, int checkpoint);
+
     [LibraryImport(Lib, EntryPoint = "nota_clip_restore_source_id")]
     internal static partial NotaResult ClipRestoreSourceId(IntPtr engine, int trackId, int clipIndex, ulong sourceId);
 

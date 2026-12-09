@@ -84,21 +84,21 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Inst("sampler", 1, "Glass Pad",       ("loopmode", 0.5f), ("loopxfade", 0.60f), ("transpose", 0.75f), ("attack", 0.65f), ("sustain", 0.90f), ("release", 0.80f), ("filtertype", 0.667f), ("cutoff", 0.45f));
         Inst("sampler", 1, "Tape Sustain",    ("loopmode", 0.5f), ("loopxfade", 0.80f), ("attack", 0.30f), ("release", 0.60f), ("filtertype", 0.333f), ("cutoff", 0.66f), ("detune", 0.47f), ("gain", 0.55f));
         Section("Bass");
-        Inst("sampler", 1, "Mono Bass",       ("voicemode", 0.5f), ("transpose", 0.25f), ("decay", 0.60f), ("sustain", 0.60f), ("release", 0.25f), ("filtertype", 0.333f), ("cutoff", 0.55f), ("resonance", 0.25f), ("envcutoff", 1f), ("envamount", 0.70f));
-        Inst("sampler", 1, "Slide Bass",      ("voicemode", 0.5f), ("glide", 0.60f), ("transpose", 0.25f), ("sustain", 0.70f), ("release", 0.30f), ("filtertype", 0.333f), ("cutoff", 0.50f), ("resonance", 0.40f), ("envcutoff", 1f), ("envamount", 0.75f));
+        Inst("sampler", 1, "Mono Bass",       ("voicemode", 0.5f), ("transpose", 0.25f), ("decay", 0.60f), ("sustain", 0.60f), ("release", 0.25f), ("fdecay", 0.60f), ("fsustain", 0.60f), ("frelease", 0.25f), ("filtertype", 0.333f), ("cutoff", 0.55f), ("resonance", 0.25f), ("envcutoff", 1f), ("envamount", 0.70f));
+        Inst("sampler", 1, "Slide Bass",      ("voicemode", 0.5f), ("glide", 0.60f), ("transpose", 0.25f), ("sustain", 0.70f), ("release", 0.30f), ("fsustain", 0.70f), ("frelease", 0.30f), ("filtertype", 0.333f), ("cutoff", 0.50f), ("resonance", 0.40f), ("envcutoff", 1f), ("envamount", 0.75f));
         Inst("sampler", 1, "Sub Drop",        ("voicemode", 0.5f), ("glide", 0.70f), ("transpose", 0.25f), ("release", 0.45f), ("filtertype", 0.333f), ("cutoff", 0.42f));
-        Inst("sampler", 1, "Acid Slice",      ("voicemode", 0.5f), ("glide", 0.50f), ("decay", 0.50f), ("sustain", 0.20f), ("release", 0.30f), ("filtertype", 0.333f), ("cutoff", 0.38f), ("resonance", 0.70f), ("envcutoff", 1f), ("envamount", 0.85f));
+        Inst("sampler", 1, "Acid Slice",      ("voicemode", 0.5f), ("glide", 0.50f), ("decay", 0.50f), ("sustain", 0.20f), ("release", 0.30f), ("fdecay", 0.50f), ("fsustain", 0.20f), ("frelease", 0.30f), ("filtertype", 0.333f), ("cutoff", 0.38f), ("resonance", 0.70f), ("envcutoff", 1f), ("envamount", 0.85f));
         Section("Leads");
         Inst("sampler", 1, "Legato Lead",     ("voicemode", 0.5f), ("glide", 0.55f), ("attack", 0.30f), ("sustain", 0.90f), ("release", 0.50f), ("filtertype", 0.333f), ("cutoff", 0.75f), ("keytrack", 0.5f));
         Section("Keys & Plucks");
-        Inst("sampler", 1, "Brass Pluck",     ("decay", 0.55f), ("sustain", 0f),    ("release", 0.45f), ("filtertype", 0.333f), ("cutoff", 0.72f), ("resonance", 0.18f), ("envcutoff", 1f), ("envamount", 0.75f));
+        Inst("sampler", 1, "Brass Pluck",     ("decay", 0.55f), ("sustain", 0f),    ("release", 0.45f), ("fdecay", 0.55f), ("fsustain", 0f),    ("frelease", 0.45f), ("filtertype", 0.333f), ("cutoff", 0.72f), ("resonance", 0.18f), ("envcutoff", 1f), ("envamount", 0.75f));
         Inst("sampler", 1, "Soft Keys",       ("attack", 0.15f), ("decay", 0.70f), ("sustain", 0.45f), ("release", 0.60f), ("filtertype", 0.333f), ("cutoff", 0.70f), ("keytrack", 0.5f), ("velamount", 0.8f));
         Inst("sampler", 1, "Harp Pluck",      ("decay", 0.68f), ("sustain", 0f),    ("release", 0.60f), ("filtertype", 0.333f), ("cutoff", 0.78f), ("keytrack", 0.6f));
         Inst("sampler", 1, "Lo-Fi Keys",      ("detune", 0.45f), ("attack", 0.20f), ("decay", 0.60f), ("sustain", 0.60f), ("release", 0.50f), ("filtertype", 0.333f), ("cutoff", 0.60f), ("resonance", 0.15f), ("gain", 0.55f), ("velamount", 0.6f));
         Inst("sampler", 1, "Filter Keys",     ("loopmode", 0.5f), ("loopxfade", 0.50f), ("pitchtrack", 0f), ("filtertype", 0.333f), ("cutoff", 0.45f), ("resonance", 0.60f), ("keytrack", 1f), ("attack", 0.30f), ("release", 0.55f));
         Section("Bells & Mallets");
         Inst("sampler", 1, "Music Box",       ("transpose", 0.75f), ("decay", 0.72f), ("sustain", 0f), ("release", 0.55f), ("filtertype", 0.333f), ("cutoff", 0.85f));
-        Inst("sampler", 1, "Mallet",          ("decay", 0.60f), ("sustain", 0f),    ("release", 0.50f), ("filtertype", 0.333f), ("cutoff", 0.62f), ("resonance", 0.25f), ("envcutoff", 1f), ("envamount", 0.80f));
+        Inst("sampler", 1, "Mallet",          ("decay", 0.60f), ("sustain", 0f),    ("release", 0.50f), ("fdecay", 0.60f), ("fsustain", 0f),    ("frelease", 0.50f), ("filtertype", 0.333f), ("cutoff", 0.62f), ("resonance", 0.25f), ("envcutoff", 1f), ("envamount", 0.80f));
         Section("Percussion");
         Inst("sampler", 1, "Drum Hit",        ("voicemode", 1f),  ("pitchtrack", 0f), ("release", 0.20f));
         Inst("sampler", 1, "Choke Hat",       ("voicemode", 1f),  ("pitchtrack", 0f), ("decay", 0.45f), ("sustain", 0f), ("release", 0.15f), ("filtertype", 0.667f), ("cutoff", 0.70f));
@@ -109,7 +109,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Inst("sampler", 1, "Reverse Swell",   ("loopmode", 0.5f), ("reverse", 1f),   ("loopxfade", 0.40f), ("attack", 0.80f), ("sustain", 0.90f), ("release", 0.70f));
         Inst("sampler", 1, "Telephone",       ("filtertype", 1f),  ("cutoff", 0.66f), ("resonance", 0.35f), ("gain", 0.60f));
         Inst("sampler", 1, "Dark Room",       ("filtertype", 0.333f), ("cutoff", 0.50f), ("resonance", 0.05f), ("keytrack", 0.3f), ("sustain", 0.80f), ("release", 0.70f));
-        Inst("sampler", 1, "Envelope Sweep",  ("attack", 0.75f), ("decay", 0.70f), ("sustain", 0.50f), ("release", 0.60f), ("filtertype", 0.333f), ("cutoff", 0.35f), ("resonance", 0.45f), ("envcutoff", 1f), ("envamount", 1f));
+        Inst("sampler", 1, "Envelope Sweep",  ("attack", 0.75f), ("decay", 0.70f), ("sustain", 0.50f), ("release", 0.60f), ("fattack", 0.75f), ("fdecay", 0.70f), ("fsustain", 0.50f), ("frelease", 0.60f), ("filtertype", 0.333f), ("cutoff", 0.35f), ("resonance", 0.45f), ("envcutoff", 1f), ("envamount", 1f));
 
         // ---- Nota Physical (kind 2) — 32 modal patches: mallets, bells, percussion, plucked
         //      and blown, textures. Type (r1type / r2type): Beam 0 / Marimba .2 / String .4 /

@@ -30,8 +30,8 @@ public static class ShortcutLayout
             transport = Loc.T("common.transport"), track = Loc.T("common.track"), arrangement = Loc.T("keys.group.arrangement"),
             grid = Loc.T("common.grid"), session = Loc.T("commands.session"), roll = Loc.T("common.piano_roll"),
             devices = Loc.T("keys.group.devices"), modular = Loc.T("keys.group.modular"), browser = Loc.T("keys.group.browser"),
-            notes = Loc.T("keys.group.notes"), settings = Loc.T("common.settings"), help = Loc.T("commands.help");
-        string[] order = [file, edit, view, transport, track, arrangement, grid, session, roll, devices, modular, browser, notes, settings, help];
+            notes = Loc.T("keys.group.notes"), tools = Loc.T("keys.group.clip_tools"), settings = Loc.T("common.settings"), help = Loc.T("commands.help");
+        string[] order = [file, edit, view, transport, track, arrangement, grid, session, roll, tools, devices, modular, browser, notes, settings, help];
 
         var fixedRows = new Dictionary<string, List<ShortcutRow>>(StringComparer.Ordinal)
         {
@@ -107,12 +107,23 @@ public static class ShortcutLayout
                 F(Loc.T("preferences.drag_on_the_keys"), Loc.T("preferences.zoom_rows_down_taller_up")),
                 F("⌥ + pinch", Loc.T("preferences.zoom_rows_trackpad")),
             ],
+            [tools] =
+            [
+                F(Loc.T("keys.fixed.tool_right_click"), Loc.T("keys.fixed.tool_right_click_action")),
+                F(Loc.T("keys.fixed.segment_bend_drag"), Loc.T("keys.fixed.segment_bend_drag_action")),
+                F(Loc.T("keys.fixed.segment_bend_double_click"), Loc.T("keys.fixed.segment_bend_double_click_action")),
+            ],
             [devices] =
             [
                 F("⇧-click   ⌘-click", Loc.T("preferences.select_a_range_of_devices")),
                 F(Loc.T("preferences.drag_a_selected_devices_header"), Loc.T("preferences.move_the_selected_devices_of")),
                 F(Loc.T("preferences.drag_a_device_onto_a"), Loc.T("preferences.move_it_there_out_of")),
                 F(Loc.T("preferences.drag_a_device_onto_a_2"), Loc.T("preferences.copy_it_there")),
+                F(Loc.T("preferences.sampler_slice_click"), Loc.T("preferences.sampler_slice_audition")),
+                F(Loc.T("preferences.sampler_slice_double_click"), Loc.T("preferences.sampler_slice_insert")),
+                F(Loc.T("preferences.sampler_slice_double_click_marker"), Loc.T("preferences.sampler_slice_remove")),
+                F(Loc.T("preferences.sampler_slice_drag"), Loc.T("preferences.sampler_slice_move")),
+                F(Loc.T("preferences.sampler_slice_scroll"), Loc.T("preferences.sampler_slice_zoom")),
                 F(Loc.T("preferences.eq_double_click"), Loc.T("preferences.eq_double_click_desc")),
                 F(Loc.T("preferences.eq_ctrl_drag"), Loc.T("preferences.eq_adjust_q")),
                 F(Loc.T("preferences.eq_shift_drag"), Loc.T("preferences.eq_fine_drag")),

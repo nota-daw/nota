@@ -34,7 +34,8 @@ internal sealed class DeviceCardContext(
     Action<RackDeviceSel?, RackDeviceCommands?>? selectRackDevice = null,
     Action? rackCopied = null,
     bool canXl = false,
-    bool popout = false)
+    bool popout = false,
+    Func<double>? editBeat = null)
 {
     /// <summary>True for a card in a track's own chain, where XL can open the panel above it
     /// (specs/085); false in racks and pop-out windows.</summary>
@@ -46,6 +47,7 @@ internal sealed class DeviceCardContext(
 
     public IAudioEngine Engine => engine;
     public int TrackId => trackId;
+    public double EditBeat => editBeat?.Invoke() ?? engine.PositionBeats;
 
     /// <summary>The shipped preset library — rack chain full-UI popups list their kind's presets from it.</summary>
     public IFactoryPresets? Factory => factory;

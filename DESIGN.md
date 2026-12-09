@@ -673,7 +673,7 @@ the design values the code is written against.
 | Meter channel | 3 wide, 1.5 apart |
 | Modular node | 214 wide, header 34, parameter rows 18 |
 | Title bar · panel toolbar · menu item | 32 · 32 · 24 |
-| Audio editor column | 232 wide |
+| Clip editor header · side panel · status line | 38 high · rail 38 + sections 248 · 26 high |
 
 `Control.*` in `NotaTheme.axaml` and `NotaSize` hold the shared sizes; `Space.*` /
 `NotaSpace` the spacing (the seam between docked panels is `Space.Gutter`, 1).
@@ -1251,33 +1251,34 @@ A device as a card in the Modular view, with its inputs and outputs for cables.
   first track that is neither a group nor a return. Empty states: "No tracks yet" in the
   sidebar, "Pick a track to see its signal graph" on the canvas.
 
-### Editor settings strip
+### Clip editor
 
-The settings row above the notes in the piano roll (`ClipPropsView`): every clip setting in
-one row above the notes, so the notes get the full width. It costs 40 px of note height
-(`ClipEditorKit.StripH`); the help hint sits next to Notes and Envelopes in the header.
+One frame for the MIDI and the audio clip editor (`ClipEditorKit`, specs/125): a header of
+one row, the canvas, a side panel beside it and a status line under both.
 
-- **Groups** split by short thin lines: Clip (Start, Length, the Loop switch and its
-  length), Quantize (grid menu, Quantize button, Strength as a flat slider with its value
-  inside), Transpose (−, the value, +), Selection (one line of text).
-- **Type:** group title 13 / 600 ink 1, labels 12 ink 3; fields 26 high on the well,
-  corner 6, no border. Inactive parts (Loop off, its length) in ink 4.
-- **Header row:** the clip cell (colour bar, name 13 / 600, kind in Label 11 ink 3 right
-  after the name), the tabs, then flat buttons (Fit, the snap chip, audition, Tools,
-  "Remove out of scale"): no well at rest, the well on hover, the soft tint when on. MIDI and audio share one editor
-frame (`ClipEditorKit`); the canvas sits on the ground, notes in the track colour quieter by
-velocity, selected notes orange, scale rows a neutral lift; envelopes and expression curves
-are `VizInk`, only the point under the pointer is orange.
-
-### Audio editor
-
-A single column, 232 wide (`AudioClipEditorView`), rearranged so nothing scrolls: Start and
-Length side by side; Gain as a flat slider with its value inside; the Warp title row holds
-the switch, its state ("off" or the marker count, Label 11 ink 3) and the stretch-mode menu;
-Detect tempo and To transients side by side; then the Detected row. Section titles are
-13 / 600 ink 1, row labels Label 11 ink 3, sections 14 apart on thin rules. The clip cell in
-the header puts the kind ("Audio") right after the name. The canvas keeps its ruler 24 and
-22 px warp-marker strip, and everything outside the played region is darkened.
+- **Header row** (38, `ClipEditorKit.HeaderH`): the clip cell (track-colour bar, name 13 / 600,
+  kind in Label 11 ink 3 right after the name), the mode segments (Notes | Envelopes, or
+  Sample | Envelope | ADSR), the tool palette with the picked tool's options, then on the
+  right the snap chip, the scale chip (MIDI) or Warp chip (audio), Fit, **Hear** and the panel
+  toggle. Flat buttons: no well at rest, the well on hover, the soft tint when on. **Hear** is
+  a labelled toggle, so its state reads without a tooltip.
+- **Side panel** (`ClipSidePanel`): a 38-wide rail of section icons on the panel's outer edge
+  and the sections, 248 wide, beside it — Clip, Notes, Scale, Display and Generate for MIDI;
+  Clip, Playback and Warp for audio (Envelope while ADSR is on). The picked section shows with
+  as many neighbours stacked around it as fit, on thin rules; the rail marks the one in focus
+  with the soft tint. The panel never scrolls: rows that don't fit wait behind **More…**.
+  Left by default, Preferences › Editing › Side panel puts it right; the rail's foot hides it.
+- **Section type:** title 13 / 600 ink 1, row labels Label 11 ink 3; fields 26 high on the
+  well, corner 6, no border. Inactive parts (Loop off, its length, Keep in scale with the
+  scale off) in ink 4.
+- **Status line** (26, `ClipStatusLine`): the gestures of the current tool on the left in ink
+  3, the selection (MIDI) or the file (audio) on the right.
+- **Canvas:** sits on the ground; notes in the track colour, quieter by velocity, selected
+  notes orange. With the scale on, in-scale rows a lift, the root's rows the brightest, the
+  keys name scale notes only, and an out-of-scale note is hatched in its own colour. Envelopes
+  and expression curves are `VizInk`; only the point under the pointer is orange. The audio
+  canvas keeps its ruler 24 and 22 px warp-marker strip, and everything outside the played
+  region is darkened.
 
 ### Arrangement
 
@@ -1564,6 +1565,9 @@ Places where a screen's needs override a general rule, kept on purpose:
   hovered item counts as live (§ Menus).
 - **Menu popups without a blur**, a seam ring only (§ Menus).
 - **Play turns green in Session** (`tp-play.session`) while clips run.
+- **The clip editors moved their controls (#1224):** the settings strip, the second header
+  row and the audio editor's column became one side panel with a section rail; every
+  control kept a home (the control map in specs/125, FR-030).
 - **Primary actions by weight, not colour**: Nota has no solid-orange action button.
 - **No in-window menubar row.** macOS uses the system menu; Windows / Linux keep the native
   menu bar. The title bar is 32.

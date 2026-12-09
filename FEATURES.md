@@ -2,7 +2,7 @@
 # Nota — full feature list
 
 A consolidated list of what Nota (a cross-platform DAW) can do, as of version
-**0.62.2** (plus changes in development on `main`). This document describes what is
+**0.62.3** (plus changes in development on `main`). This document describes what is
 implemented in the code, not what is planned. Sources: `CHANGELOG.md`, `README.md`,
 `ARCHITECTURE.md`.
 
@@ -470,16 +470,30 @@ own window — see
 - **MIDI clip**: notes (pitch, start, length, velocity).
 - **Piano Roll**: draw, move, stretch and delete notes on the snap grid; **QUANTIZE** with
   its own step (1/32 … 1/2, triplets; independent of the zoom) and strength; a velocity
-  editor; transposing the selection. The clip's settings (start, length, loop, quantize,
-  transpose, the selection) sit in one strip above the notes, so the notes get the full width.
-  - Click empty space to draw a note, drag empty space to select notes, or double-click an existing note to delete it.
+  editor; transposing the selection. The clip editor has one header row (Notes | Envelopes,
+  the tool palette and its options, the snap chip, the scale chip, Fit, **Hear**, the panel
+  toggle), a side panel (**Clip**, **Notes**, **Scale**, **Display**, **Generate**) and a status
+  line with the current tool's gestures and the selection.
+  - **Edit tools**: **Select**, **Draw**, **Paint**, **Line**, **Erase**, **Split** and **Mute**
+    (keys 1–7), in the notes and the lanes under them. Draw places a note per click (drag
+    right for its length; options Length, Velocity and **Chord** — a triad or seventh placed
+    with one click); Paint lays a note per step (Repeat / Up / Down / Random); Line draws a
+    note at each step along a line; Erase and Mute act on what a click or drag crosses; Split
+    cuts at the grid or the pointer (⇧ every note under the cut). Select offers Marquee or
+    Lasso. A **secondary tool** sits one key away: ⇧ + its number or a right-click in the
+    palette sets it, holding Tab uses it. Outside Select a right-click deletes the note or
+    point under the pointer. Options are remembered; each stroke is one undo step.
+  - **Keep drawn notes in the scale** (Scale section): with the scale on, notes that Draw,
+    Paint and Line place land on the nearest scale note.
+  - Double-click empty space to draw a note (Settings → Editing → **Add a note with** can make it
+    a single click), drag empty space to select notes, or double-click an existing note to delete it.
   - A note drawn takes the length and velocity of the note last touched (clicked, moved,
     resized or velocity-changed); before any note is touched, one grid step at velocity 0.8.
   - **Shape a note as you place it** (#45): keep the button down after the double-click and
     drag — the new note moves (pitch and time, on the grid, ⌥ free); hold ⇧ to drag its
     end and set the length, ⌘ (Ctrl) to drag up / down for velocity. The modifier can change
     mid-drag.
-  - **Note audition** (the speaker switch in the header, on by default): a note sounds while
+  - **Note audition** (**Hear** in the header, on by default): a note sounds while
     it is placed, clicked or dragged, re-sounding at each new pitch. Nothing is auditioned
     while a take is recording.
   - **Playable keys**: click a key to hear it, ⇧-drag to glide, ⌘-click to select every note
@@ -495,7 +509,7 @@ own window — see
   - Hold Cmd/Ctrl and drag a note's center to move copies of the selection.
   - Drag either clip boundary in the Piano Roll ruler to resize an Arrangement MIDI clip.
     Hold Alt/Option to bypass snapping, or press Escape to cancel.
-  - Enable **Auto expand** in the clip settings strip to grow an Arrangement MIDI clip
+  - Enable **Auto expand** in the side panel's Clip section to grow an Arrangement MIDI clip
     when a note is placed or stretched beyond its boundaries. The view scrolls past both
     clip edges to draw earlier or later notes, and zooming near an edge keeps the beat under
     the pointer in place. The clip and note edit undo together.
@@ -529,8 +543,10 @@ own window — see
   - ⇧ + wheel over a note changes the velocity of the selection (or of that note when it
     isn't selected), one step per notch; elsewhere ⇧ + wheel scrolls. Direction and speed
     (off, 0.25× … 2×) are in **Preferences → Shortcuts**. A run of notches is one undo step.
-  - **Remove out of scale** (next to the Scale key and mode) deletes every note outside the
-    scale in one undo step.
+  - **Scale display**: with the scale on, in-scale rows are lighter, the root's rows the
+    brightest, the keys name only scale notes and an out-of-scale note is hatched.
+    **Remove out of scale** (Scale section) deletes every note outside the scale in one undo
+    step.
   - **Fold** (⌥⇧F) hides the rows you don't use. On a melodic track it keeps the scale's
     notes, or the pitches in use when no scale is set. On a Drum Rack it keeps one row per pad,
     named after it. A pitch that holds a note always keeps its row, and ↑/↓ and drags move
@@ -588,10 +604,11 @@ own window — see
     `.notamap`; add, copy, remove and reorder articulations and edit their names, colour, group,
     trigger, actions, offsets, enabled state and the default. **Save** updates every track using
     the map in one undo step.
-  - **Note colours**: the palette chip in the clip editor header colours notes by articulation.
+  - **Note colours**: **Colour by articulation** in the side panel's Display section colours
+    notes by articulation.
   - Maps, offsets and note articulations are saved with the project, which opens without the
     library.
-- **Clip tools (generate and transform)**: a **Tools** rail beside the piano roll with
+- **Clip tools (generate and transform)**: the **Generate** section of the side panel, with
   fifteen tools that write or rewrite notes. Six **generators** — *Rhythm* (a pattern that
   leans on the strong beats), *Seed* (learns the clip's own intervals and rhythm, then
   writes a new take in the same voice), *Stacks* (grows each note into a voiced chord),
@@ -608,10 +625,11 @@ own window — see
   - Everything is **seeded**, so a result is repeatable and "New seed" re-rolls it.
   - Tools that think in pitch follow the roll's **Set Scale** key, so what they write
     stays in key.
-- **Clip editor side panels**: the clip inspector (MIDI and audio) and the Tools rail show
-  their sections in one column while they fit the editor's height and in two side by side when
-  they don't and the editor is wide enough, so the controls stay in view; only past that do
-  they scroll. Sections keep their order and are never split between columns.
+- **Clip editor side panel**: one panel per clip editor (MIDI and audio) with a rail of
+  section icons. Sections stack while they fit the editor's height; when it is short, a click
+  on the rail shows that section and the ones after it that fit. It never scrolls — rows that
+  don't fit move to **More…**. On the left by default, Settings → Editing → **Side panel** puts
+  it on the right; the panel toggle in the header hides it.
 - **Pattern (step sequencer)**: every MIDI clip has a **Pattern** tab in the detail panel,
   between Devices and Clip. It shows a step grid with one row per note. On a Drum Rack the
   rows are its loaded pads. On any other instrument track the rows are every semitone of
@@ -678,7 +696,9 @@ own window — see
     Pedals (CC64–69) are on/off blocks — drag to draw, move or resize one on the grid (⌘ free),
     double-click or Delete removes it; other controllers are a curve — drag to draw (⌥ for a
     straight line), drag a point, double-click to add or delete one, right-click to clear.
-    Each gesture is one undo step.
+    Drag the line between two points to bend it, double-click it to straighten it (also in
+    the clip envelopes). The edit tools work here: Draw and Paint set values, Line draws a
+    Line / Curve / Steps ramp, Erase removes points. Each gesture is one undo step.
 - **MPE (per-note expression)** — an MPE controller's notes each carry their own pitch
   bend, pressure and slide (CC74): channels 2–16 are per-note (lower zone, ±48 semitones by
   default; the controller's MPE Configuration and bend-range messages are honoured), channel 1
@@ -699,7 +719,8 @@ own window — see
     Pressure / Slide** and **Clear All Expression**. The bend lane scales itself (±2, 12, 24,
     48 or 96 semitones) and its **±N st** label picks the least range it shows, so a big bend
     can be drawn on a note without one; each gesture is one undo step and plays back straight
-    away.
+    away. The edit tools work inside each note's span: Select box-selects and moves points,
+    Draw, Line and Paint draw, Erase wipes points (an emptied curve returns to neutral).
 - **Nota Remote — a phone as a controller**: **Remote** in the top bar (View → Connect
   Phone…) shows a QR code; the phone opens a PWA with pads, keys in the project's scale with
   chords, an XY pad with tilt, the mixer, macros and the Session grid — over Wi-Fi or a USB
@@ -885,6 +906,11 @@ own window — see
     timing; on an unwarped clip a tempo turns Warp on. One undo step each.
   - Dragging a warp marker (or a segment's BPM chip) stretches the waveform live; the clip is
     re-warped once on release, and Esc during the drag puts it back.
+- **Audio clip editor tools**: the same palette as the piano roll with **Select**, **Draw**
+  (a warp marker in Sample, an envelope point in Envelope), **Line** (a Line / Curve / Steps
+  ramp on the envelope; from a clip edge on Volume it is a fade), **Erase** (envelope points
+  and warp markers) and **Split** (splits an arrangement clip at the click). Envelope
+  segments bend by dragging the line between two points.
 - **Changing the sample rate** does not break third-party plugins or warped clips — the
   caches are rebuilt once when the rate changes.
 
@@ -897,6 +923,14 @@ own window — see
   device parameter. A return's lane (Volume, Pan or a
   device on its chain) is edited in its footer row. The Master row's lane drives the master's
   Volume, Tempo, Pan or a parameter of a device on the master chain.
+- **MIDI controller automation** (#69) — on an instrument track the target picker's **MIDI
+  controllers** submenu offers Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression,
+  Breath and every other CC; the lane sends that controller to the instrument (built-in or
+  plug-in) while the song plays, across clips. Pedals are drawn Off / On, the wheel −1…+1.
+  Where the lane has points it wins over the clips' data for that controller, and the piano
+  roll's controller lane says "Track automation overrides this lane". With Record engaged,
+  moving that controller on the hardware writes the lane (latched until stop), and the take
+  leaves it out of the clip. Saved with the project.
 - **Automation mode** (⌘⇧A): the first time it opens, each track that already has automation
   shows its first automated parameter.
 - **Draw mode** (the `A` key): drawn automation changes the device parameter in real time,
@@ -1009,12 +1043,19 @@ audio effects after it keep running and keep their settings; saved with the proj
   Osc · Env · Filter tabs with draggable envelope and filter graphs. Two sizes (L 700 /
   S 260, S by default): S is the draggable filter curve over Cutoff · Reso · Attack ·
   Release; the size is saved with the project. 25 factory presets.
-- **Nota Sampler** — sampler (one-shot and loop: Off / Fwd / Ping / Rev), voice modes
-  Poly 16 / Mono / Choke, Glide (legato in Mono), loop crossfade, sample Gain, pitch
-  Keytrack, filter key-tracking and Env → Cutoff, Vel→Vol, Output; Sample · Pitch · Env ·
-  Filter tabs over an editable waveform, a clickable keyboard for the root, a draggable
-  envelope and a draggable filter response, with Snap to zero, Trim silence and Detect
-  from file name; 30 factory presets; MCP `read_sampler` / `set_sampler`.
+- **Nota Sampler** — sampler (one-shot and loop: Off / Fwd / Ping / Rev), configurable
+  polyphonic voice limit (Poly 1–16 / Mono / Choke), Glide (legato in Mono), loop crossfade,
+  sample Gain, **Vel → Start**, **Random Start**, pitch Keytrack, **Pitch Bend** (0–24 st) and **Mod Wheel** (`Whl → LFO`, `Whl → Cut`), **Sustain pedal (CC64)**, **Aftertouch & MPE** (per-note Bend, Pressure → Cutoff/Level, Slide → Cutoff), **12 / 24 dB/oct** filter (**LP / HP / BP / Notch**) with **Drive**, Keytrack, **Vel → Cutoff**, and dedicated **Filter ADSR**, **LFO** (Sine / Tri / Saw / Sqr / S&H, free Hz or tempo-synced divisions, Retrig → Pitch, Cutoff, Volume, Pan), **Pitch env** (Attack, Decay, ±48 st Amount), **Spread**, **Pan rnd**, Vel→Vol, Output; Sample · Pitch · Env · Filter · Mod tabs + **Wheels** strip over a zoomable waveform, a
+  clickable keyboard for the root, a draggable envelope and a draggable filter response, with
+  Snap to zero, Trim silence and Detect from file name; 30 factory presets; MCP
+  `read_sampler` / `set_sampler`. **Slice** marks up to 64 stereo regions by transients,
+  beats, equal regions or manual cuts with **Fade in** / **Fade out** envelopes, **Trigger** /
+  **Gate** / **Thru** playback policies, per-slice **Off** / **Fwd** / **Ping** loops, MIDI
+  clip export and **Drum Rack** pad conversion. **Stretch** decouples pitch from duration and
+  **Sync** follows the tempo map across five warp algorithms (**Complex**, **Complex Pro**
+  with **Formant** shift, **Beats**, **Tones**, **Texture**) and editable **Warp markers**
+  (imported when dropping warped Arrangement clips), up to four simultaneous voices. User
+  presets and projects save the source, warp map and slice map.
 - **Nota Grain** — granular sampler: a read Position that Scans through the file, Freezes
   or follows the keyboard, grains of a chosen size, density and window shape (Hann /
   Gauss / Tukey / Tri) sprayed around it, coarse/fine pitch, per-grain position, pitch and
@@ -1947,8 +1988,10 @@ audio effects after it keep running and keep their settings; saved with the proj
   the card. Starting with `--safe-graphics` (or `NOTA_SAFE_GRAPHICS=1`) draws with the CPU
   whatever is saved; a start with custom graphics settings that never shows its window makes
   the next start go back to Automatic and say so. Also **Settings: Graphics** in the palette.
-- **Editing**: **Label every note in the piano roll** — the keys column names every note
-  instead of only C (off by default; very short rows keep C only). **Fade audio clips when
+- **Editing**: **Add a note with** — Double click (default) or Single click on empty piano-roll
+  grid with the Select tool. **Label every note in the piano roll** — the keys column names every note
+  instead of only C (off by default; very short rows keep C only). **Side panel** — Left
+  (default) or Right for the clip editors' side panel. **Fade audio clips when
   splitting** — on by default; a split then writes a 4 ms fade at the cut, which the corner
   handles can drag longer or shorter. **Open the detail panel when you select a track or
   clip** (off by default: a double-click opens it).
@@ -2006,8 +2049,8 @@ Coverage:
   device (a Nota Chamber impulse response) and read its resource text (IR names).
 - **MIDI clips and notes**: piano roll — add a clip, read/write/append/clear notes, move
   and split; read and write a clip's controller curves (sustain, wheels, any CC).
-- **Automation**: create a lane (volume, pan, a device, plug-in or instrument parameter),
-  read and write points — on the master too (tempo, pan, master device parameters;
+- **Automation**: create a lane (volume, pan, a device, plug-in or instrument parameter, a
+  MIDI controller with `target: "midi_cc"`), read and write points — on the master too (tempo, pan, master device parameters;
   `set_master_pan` sets its pan). A send is not a lane target.
 - **MIDI effects** and engine status.
 - **Themes and skins**: `list_themes`, `get_theme` (the file, as a template),

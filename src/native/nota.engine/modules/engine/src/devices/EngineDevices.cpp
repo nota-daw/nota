@@ -486,13 +486,9 @@ bool DeviceOps::setTrackSamplerSample(int32_t trackId, const std::string& path, 
     // Publish a fresh Sampler (new sample + copied params) rather than mutating the live
     // one in place — the audio thread reads the instrument's shared_ptr, so replacing it
     // via republishWithTrack keeps the load race-free. Voices reset (fine on load).
-    const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    auto fresh = dsp::DeviceRegistry::createInstrument(static_cast<int32_t>(devices::InstrumentKind::Sampler));
+    auto fresh = old->instrument->clone();
     auto* freshSmp = dynamic_cast<dsp::capabilities::ISampleInstrument*>(fresh.get());
-    if (!fresh || !freshSmp) return false;
-    fresh->setSampleRate(sr);
-    for (int i = 0; i < old->instrument->pluginParamCount(); ++i)
-        fresh->pluginParamSet(i, old->instrument->pluginParamGet(i));
+    if (!freshSmp) return false;
     freshSmp->setSample(sample, rootNote, sm->loopEnabled());
     fresh->presetTag = old->instrument->presetTag; // still the preset it was loaded from (specs/048)
     auto nt = rt_.cloneTrack(*old);

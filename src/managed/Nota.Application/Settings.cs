@@ -11,6 +11,16 @@ namespace Nota.Application;
 
 public enum ToolbarSide { Left, Right }
 
+/// <summary>Which side of the clip editor its side panel sits on (specs/125, FR-007).</summary>
+public enum ClipPanelSide { Left, Right }
+
+/// <summary>The clip editor side panel's section ids, as stored in settings (specs/125).</summary>
+public static class ClipPanelSections
+{
+    public const string Clip = nameof(Clip), Notes = nameof(Notes), Scale = nameof(Scale), Display = nameof(Display),
+        Generate = nameof(Generate), Playback = nameof(Playback), Warp = nameof(Warp), Adsr = nameof(Adsr);
+}
+
 /// <summary>How the browser's Projects tab orders projects (spec 092, #582).</summary>
 public enum ProjectsSortOrder { Date, Name }
 
@@ -323,6 +333,30 @@ public sealed class Settings
     /// the edited track on the arrangement's timeline. The Clip | Track switch at the top of
     /// the clip editor's inspector; off (clip mode) by default.</summary>
     public bool ClipEditorTrackMode { get; set; }
+    /// <summary>The clip editor's side panel (specs/125): on the left by default, on the right
+    /// from Preferences › Editing.</summary>
+    public ClipPanelSide ClipPanelSide { get; set; } = ClipPanelSide.Left;
+    /// <summary>Whether the MIDI / audio clip editor shows its side panel (the header's panel
+    /// toggle and the rail's hide button, specs/125).</summary>
+    public bool MidiClipPanelShown { get; set; } = true;
+    public bool AudioClipPanelShown { get; set; } = true;
+    /// <summary>The side panel's picked section per editor kind (specs/125): MIDI — Clip, Notes,
+    /// Scale, Display, Generate; audio — Clip, Playback, Warp, Display. An unknown name reads as
+    /// the default.</summary>
+    public string MidiClipPanelSection { get; set; } = ClipPanelSections.Notes;
+    public string AudioClipPanelSection { get; set; } = ClipPanelSections.Clip;
+    /// <summary>The clip editor's secondary tool (specs/125, FR-014a): held with Tab, set by a
+    /// right-click on the palette or Shift + its number. The primary tool is session-only.</summary>
+    public Nota.Application.Editing.EditTools.EditTool ClipSecondaryTool { get; set; } = Nota.Application.Editing.EditTools.EditTool.Draw;
+    /// <summary>Each tool's options next to the palette (specs/125, FR-013).</summary>
+    public Nota.Application.Editing.EditTools.SelectOptions ClipSelectOptions { get; set; } = new();
+    public Nota.Application.Editing.EditTools.DrawOptions ClipDrawOptions { get; set; } = new();
+    public Nota.Application.Editing.EditTools.EraseOptions ClipEraseOptions { get; set; } = new();
+    public Nota.Application.Editing.EditTools.PaintOptions ClipPaintOptions { get; set; } = new();
+    public Nota.Application.Editing.EditTools.LineOptions ClipLineOptions { get; set; } = new();
+    public Nota.Application.Editing.EditTools.SplitOptions ClipSplitOptions { get; set; } = new();
+    /// <summary>Keep drawn notes in the scale (specs/125, US5): placing snaps to the clip's scale. Off by default.</summary>
+    public bool ClipKeepInScale { get; set; }
     /// <summary>Arm-on-select (#332): selecting an instrument track arms it alone, so the
     /// keyboard plays the track you're on. Transport ▸ Auto-arm selected track; off by default.</summary>
     public bool ArmOnSelect { get; set; }
@@ -338,6 +372,11 @@ public sealed class Settings
     /// shows all note names (C, C#, D …) instead of only C. Off by default; a beginner aid
     /// set from Settings → Appearance.</summary>
     public bool PianoRollLabelAllNotes { get; set; } = false;
+
+    /// <summary>A single click on empty piano-roll grid adds a note with the Select tool. Off by
+    /// default: it takes a double-click, so a click that only clears the selection adds nothing.
+    /// The Draw tool always adds with one click. Settings → Editing.</summary>
+    public bool PianoRollSingleClickAddsNote { get; set; }
 }
 
 /// <summary>One sample folder in <see cref="Settings.SampleFolders"/>. <see cref="Path"/> is

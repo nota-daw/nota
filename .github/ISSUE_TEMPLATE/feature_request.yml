@@ -53,14 +53,14 @@ body:
     attributes:
       label: Anything else?
       description: >-
-        Sketches, screenshots, links. Accepted ideas get a short specification in
+        Sketches, screenshots, links. Non-trivial features need a specification in
         specs/ before implementation begins.
   - type: checkboxes
     id: contribute
     attributes:
       label: Want to build it yourself?
       description: >-
-        Please wait until a core contributor adds the `approved` label before you
-        start — pull requests without an approved issue are closed unreviewed.
+        Comment on the issue when you start work. Follow the spec-driven workflow in the
+        [contribution guide](https://github.com/nota-daw/nota/blob/develop/CONTRIBUTING.md#spec-driven-workflow).
       options:
-        - label: I'd like to implement this once it is approved
+        - label: I'd like to implement this

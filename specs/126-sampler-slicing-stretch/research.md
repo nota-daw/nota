@@ -1,0 +1,14 @@
+# Research — Nota Sampler Phase 1 & Phase 2
+
+## Phase 1
+- **Source model.** Reuse the loaded sample buffer and existing trim bounds. Creating each slice as a new WAV would duplicate audio and cannot support live marker edits.
+- **Slicing.** Use existing offline onset and tempo analysis on a worker thread, verifying sample identity before applying results.
+- **Tempo.** Use instrument `setTransport` and engine tempo map with a separate callback-safe `SamplerStretchBank` around Signalsmith Stretch.
+- **Persistence.** Append versioned program state (`SLC1`) + normalized parameters; test through project, preset, and rack formats.
+
+## Phase 2
+- **Binary compatibility (`SLC1` + `SLC2`).** Keep `SLC1` decode intact and introduce `SLC2` (`0x32434c53`) for extended program fields (`Thru`, `voiceLimit`, `fadeInMs`, `fadeOutMs`, `sliceLoop`, `warpMode`, `formant`, and up to `64` `(frame, beat)` warp markers). In `SamplerProgram::decode`, accept parameter arrays whose length is between `30` (legacy Phase 1) and `kNumParams` (Phase 2), filling any trailing slots from the constructed defaults so older projects/presets retain exact Phase 1 behavior.
+- **Warp modes & real-time safety.** `SignalsmithStretch::configure` allocates FFT windows and MUST run only on the control thread (`publishProgram` / `setSampleRate`), never inside `render()`. Because `SamplerStretchBank` has 4 voices, swapping `WarpMode` cleanly reconfigures a newly prepared `SamplerStretchBank` (or swaps a prepared bank pointer via `SnapshotHistory` / control-plane update when idle/republished, or pre-selects `configure` off the audio thread) so `render()` never allocates. Switching `SignalsmithStretch` to `setTransposeFactor` + `setFormantFactor` (both scalar-only in `signalsmith-stretch.h`) allows `ComplexPro` formant preservation AND live Pitch Envelope / Pitch LFO / Glide in `Stretch` / `Sync`!
+- **Warp markers.** When `warpMarkers.size() >= 2` and `!sliced` and `playback != Repitch`, map output beat cursor (`cursorBeats += frames / samplesPerBeat_`) piecewise-linearly to `sourceFrame` (matching `ClipWarpStream::srcAtOutput`), with a fixed `std::array<SamplerWarpMarker, 64>` in `SamplerProgram` so the audio thread has zero dynamic allocations.
+- **Slice to Drum Rack.** Reuse `AddDrumRackTrack()` + `RackAddSamplerChain(dr, sourcePath, 60, false)` + `RackDevChainInstrumentParamSet` (`start`, `end`, `reverse`, `gain`) + `RackDevSetChainInstrumentStateUndoable` (setting `FadeIn`/`FadeOut`/`Playback`/`Bpm`, with `Enabled = false` so each pad plays its slice window cleanly without duplicating temp WAV files on disk).
+- **Modular C++ layout.** Keep every Sampler `.cpp` file `< 400` lines (`Sampler.cpp`, `SamplerParams.cpp`, `SamplerVoices.cpp`, `SamplerStretch.cpp`, `SamplerProgram.cpp`, `SamplerState.cpp`) to satisfy `ARCHITECTURE.md` device-splitting gates.

@@ -184,20 +184,28 @@ clarify).
 
 **Rationale**: no new buffers or merge logic; timing matches recorded MPE.
 
-### R7 — Track automation target `MidiController = 5`
+### R7 — Track automation target `MidiController = 7`
+
+Target 5 went to Send (specs/072) and 6 to Tempo (specs/099) before PR 3, so the controller
+target is **7**.
 
 **Decision**:
 - **Lane shape**: `AutomationTarget::MidiController` with `paramIndex = ctl`. Values use
   the controller's own range (wheel −1..1, others 0..1).
-- **Playback**: `applyAutomation` sends `instrument->controller(ctl, v)` only when it
-  differs from a per-track `lastCtl_[130]`, which is preallocated, NaN-initialised and
-  reset on track clone.
+- **Playback**: `applyAutomation` sends the value through `deliverExpr` (the pedal handling
+  and the stop reset included) only while the transport rolls and only when it differs from
+  `Instrument::deliveredCtl[ctl]`, the per-instrument last delivered value PR 1 built
+  (relaxed atomics, NaN = none). There is no per-track `lastCtl_`.
+- **Precedence**: the clip emitters (`clipCtlEvents` / `clipCtlEndResets`) take the set of
+  controllers the track's lanes with points drive (`automatedCtls`, a fixed bitset built per
+  block) and skip those curves, in the arrangement and in Session slots.
 - **Recording**:
   - The MIDI thread stores each live controller's latest value and a touch counter in
     fixed atomics.
-  - `poll()` starts a latched `beginAutomationWrite(track, 5, -1, ctl)` when automation
+  - `poll()` starts a latched `beginAutomationWrite(track, 7, -1, ctl)` when automation
     record is on, the transport rolls, and the armed record track has a lane for that ctl.
-  - `currentTargetValue` reads the latest live value.
+  - `currentTargetValue` reads the latest live value, or the instrument's
+    `deliveredCtl` when the controller was never moved.
   - While a lane exists for a ctl, the take does not capture that ctl into the clip:
     automation wins.
 - **Scope**: instrument tracks only.

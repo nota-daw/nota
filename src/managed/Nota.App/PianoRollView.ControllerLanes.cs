@@ -164,6 +164,7 @@ public sealed partial class PianoRollView
             .FirstOrDefault(c => !_controllerLanes.Any(l => l.Lane.Controller == c)
                 && (_laneMode != LaneMode.Controller || c != _laneCtl), MidiController.Sustain);
         var lane = new ControllerLane(this) { Controller = ctl, ClipToBounds = true, Focusable = true };
+        TrackLaneHover(lane);
         var scale = new ControllerValueScale(lane);
         Button picker = null!;
         void Select(int id)

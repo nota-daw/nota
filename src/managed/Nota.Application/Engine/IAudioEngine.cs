@@ -384,6 +384,8 @@ public interface IAudioEngine : IDisposable
     ulong GetClipSourceId(int trackId, int clipIndex);
     (double Begin, double End, double Offset)? GetArrangementClipLoop(int trackId, int clipIndex);
     bool SetArrangementClipLoop(int trackId, int clipIndex, double begin, double end, double offset, double duration, bool checkpoint);
+    /// <summary>Turns an arrangement MIDI clip's loop off: it keeps its length and plays its notes once.</summary>
+    bool ClearArrangementClipLoop(int trackId, int clipIndex, bool checkpoint);
     bool RestoreClipSourceId(int trackId, int clipIndex, ulong sourceId);
     (double Offset, double Duration, int Fades)? GetAudioLoopTiming(int trackId, int clipIndex);
     bool RestoreAudioLoopTiming(int trackId, int clipIndex, double offset, double duration, int fades);

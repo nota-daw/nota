@@ -74,6 +74,7 @@ public sealed class BrowserItem : INotifyPropertyChanged
     public string Category { get; init; } = "";   // plug-ins: VST3 sub-categories ("Fx|Reverb") or the AU type
     public string DeviceCategory { get; init; } = ""; // device rows: the browser shelf ("Reverb & delay"), see DeviceCategories
     public string Path { get; init; } = "";       // file/bundle path for samples/projects/presets
+    public SamplerSliceProgram? ClipProgram { get; init; } // warped audio clip metadata when dragged to Sampler
     /// <summary>Long-form description for the row's tooltip, where <see cref="Sub"/> (the
     /// narrow tag column) has no room for it. Falls back to Sub when empty.</summary>
     public string Tip { get; init; } = "";

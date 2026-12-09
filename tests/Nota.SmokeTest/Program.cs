@@ -14,6 +14,12 @@ void Check(bool cond, string label)
     if (!cond) failures++;
 }
 
+if (args.Contains("--sampler-slicing") || args.Contains("--sampler-perf"))
+{
+    foreach (var (ok, label) in SamplerSliceTests.Run(args.Contains("--sampler-perf"))) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--poly-voice-parity"))
 {
     foreach (var (ok, label) in RenderDagParallelTests.CheckPolySynthVoiceBatchParity()) Check(ok, label);
@@ -561,6 +567,7 @@ if (args.Length >= 1 && args[0] == "--audition")
 {
     Console.WriteLine("-- browser: preset audition --");
     foreach (var (ok, label) in AuditionTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in PreviewMasterTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "AUDITION PASSED" : $"AUDITION FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
@@ -712,6 +719,14 @@ if (args.Length >= 1 && args[0] == "--valueentry")
     Console.WriteLine("-- typed value entry --");
     foreach (var (ok, label) in ValueEntryTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "VALUE ENTRY PASSED" : $"VALUE ENTRY FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Edit tools alone: `--edittools`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--edittools")
+{
+    Console.WriteLine("-- edit tools --");
+    foreach (var (ok, label) in EditToolTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "EDIT TOOLS PASSED" : $"EDIT TOOLS FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Clip editor math alone: `--clipeditor`. Also part of the full run.
@@ -4755,6 +4770,7 @@ Console.WriteLine("-- Nota Flux --");
 
 // ============================ Sampler ======================================
 Console.WriteLine("-- Sampler --");
+foreach (var (ok, label) in SamplerSliceTests.Run()) Check(ok, label);
 {
     // A short decaying-sine WAV so start/end/reverse produce measurably different renders.
     string sampPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nota-samp-" + System.Guid.NewGuid().ToString("N") + ".wav");
@@ -4771,7 +4787,7 @@ Console.WriteLine("-- Sampler --");
     Check(t > 0 && se.TrackInstrumentKind(t) == 1, "AddSamplerInstrumentTrack → kind 1");
     Check(se.DeviceName(t, -1) == "Nota Sampler", $"instrument is Nota Sampler (got '{se.DeviceName(t, -1)}')");
     int pc = se.PluginParamCount(t, -1);
-    Check(pc == 30, $"Nota Sampler exposes 30 params (got {pc})");
+    Check(pc == 62, $"Nota Sampler exposes 62 params (got {pc})");
     se.AddMidiClip(t, 0.0, 4.0);
     se.SetClipNotes(t, 0, new[] { new NotaNote(60, 0.0, 3.0, 0.9f) });
 
@@ -11301,7 +11317,7 @@ Console.WriteLine("-- Drum Rack: engine + C ABI + persistence --");
 
     // Rich Sampler editing per pad: chain param id/count/default + Sampler info/root all
     // reachable so the full editor works inside a Drum Rack pad (not just the track).
-    Check(re.RackChainInstrumentParamCount(t, p2) == 30, "sampler pad exposes 30 chain params");
+    Check(re.RackChainInstrumentParamCount(t, p2) == 62, "sampler pad exposes 62 chain params");
     Check(re.RackChainInstrumentParamId(t, p2, 4) == "start", $"chain param id maps (got '{re.RackChainInstrumentParamId(t, p2, 4)}')");
     Check(re.RackChainSamplerInfo(t, p2, out var cinfo) && cinfo.SampleId != 0 && cinfo.RootNote == 40, "chain sampler info (sample + root) readable");
     // Load a (new) sample into an existing chain Sampler (the pop-out drop path).
@@ -16687,6 +16703,7 @@ foreach (var (ok, label) in ModularBrowserTests.Run()) Check(ok, label);
 // --- browser: preset audition (offline-rendered, cached, played on the preview voice) ---
 Console.WriteLine("-- browser: preset audition --");
 foreach (var (ok, label) in AuditionTests.Run()) Check(ok, label);
+foreach (var (ok, label) in PreviewMasterTests.Run()) Check(ok, label);
 
 // --- app: What's New shows the curated release notes ---
 Console.WriteLine("-- app: What's New release notes --");
@@ -16703,6 +16720,10 @@ foreach (var (ok, label) in ValueEntryTests.Run()) Check(ok, label);
 // --- app: clip editor position / tempo / ruler math (specs/036) ---
 Console.WriteLine("-- clip editor --");
 foreach (var (ok, label) in ClipEditorTests.Run()) Check(ok, label);
+
+// --- app: clip editor edit tools (specs/125) ---
+Console.WriteLine("-- edit tools --");
+foreach (var (ok, label) in EditToolTests.Run()) Check(ok, label);
 
 // --- project: content-addressed bundle (samples / plugin states named by hash) ---
 Console.WriteLine("-- project: content-addressed bundle --");
@@ -16897,6 +16918,7 @@ foreach (var (ok, label) in ArticulationImportTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationFileTests.Run()) Check(ok, label);
 CheckMidiClipTrim();
 foreach (var (ok, label) in MidiClipStretchTests.Run()) Check(ok, label);
+foreach (var (ok, label) in MidiClipLoopTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationEngineTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationManagerTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ArticulationUiTests.Run()) Check(ok, label);

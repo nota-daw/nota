@@ -7,14 +7,11 @@ this file stays small and the authoritative docs stay authoritative.
 
 ## Core Principles
 
-### 0. Approved Issue First (NON-NEGOTIABLE)
+### 0. Issue First (NON-NEGOTIABLE)
 
-No change starts — no code, no spec, no doc edit — without a GitHub issue that a core
-contributor has approved (the `approved` label, or `good first issue` / `help wanted`).
-Without one, an agent stops and asks the user to open or find an issue and wait. Work
-stays within the scope the issue agreed; the pull request links it. Release pull requests
-cut by core contributors are exempt. See
-[`CONTRIBUTING.md`](../../CONTRIBUTING.md) § Start with an approved issue.
+Work starts with a GitHub issue and stays within its scope. Reference the issue in the
+pull request or direct commit. Release pull requests cut by core contributors are exempt.
+See [Start with an issue](../../CONTRIBUTING.md#start-with-an-issue).
 
 ### I. Real-Time Audio Safety (NON-NEGOTIABLE)
 
@@ -103,7 +100,8 @@ defined in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#native-module-readability-a
 This constitution governs AI agents working in this repository;
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md) remains canonical for humans, and
 [`ARCHITECTURE.md`](../../ARCHITECTURE.md) is the authority for the AR rules referenced
-above. Amendments require a pull request that updates the source-of-truth doc first,
-then this file, and must not weaken principles I–III.
+above. Amendments update the source-of-truth doc first, then this file, and must not
+weaken principles I–III. Follow the branch workflow in
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md#branches).
 
-**Version**: 1.2.0 | **Ratified**: 2026-10-11 | **Last Amended**: 2026-11-27
+**Version**: 1.3.0 | **Ratified**: 2026-10-11 | **Last Amended**: 2026-12-09

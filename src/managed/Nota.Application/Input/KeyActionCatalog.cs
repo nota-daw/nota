@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Nota.Application.Editing.EditTools;
 using Nota.Application.Localization;
 using Nota.Application.Palette;
 
@@ -117,6 +118,21 @@ public static class KeyActionCatalog
         Add("roll.velocityUpFine", Loc.T("keys.roll_velocity_up_fine"), roll, KeyScope.PianoRoll, new(A | S, "↑"));
         Add("roll.velocityDownFine", Loc.T("keys.roll_velocity_down_fine"), roll, KeyScope.PianoRoll, new(A | S, "↓"));
 
+        // The clip editors' tool palette (specs/125, FR-012/FR-014a): a number picks the primary
+        // tool, Shift + the number the secondary, and holding Tab makes the secondary active. The
+        // audio editor reads the same actions (one key per tool in both editors). The hold
+        // shadows the global Tab (detail tabs) in the editors; a tap with no gesture still cycles.
+        string tools = Loc.T("keys.group.clip_tools");
+        foreach (var tool in Enum.GetValues<EditTool>())
+        {
+            if (!EditTools.Offers(ToolEditor.Midi, tool) && !EditTools.Offers(ToolEditor.Audio, tool)) continue;
+            string digit = EditTools.Number(tool).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Add(EditTools.ActionId(tool), ToolKeyTitle(tool), tools, KeyScope.PianoRoll, Shortcut.None(digit), alias: "palette");
+            Add(EditTools.ActionId(tool, secondary: true), Loc.F("keys.clip_tool_secondary", ToolName(tool)), tools, KeyScope.PianoRoll,
+                new(S, digit), alias: "palette");
+        }
+        Add("clip.tool.holdSecondary", Loc.T("keys.clip_tool_hold_secondary"), tools, KeyScope.PianoRoll, Shortcut.None("Tab"), alias: "palette");
+
         return list;
 
         void Add(string id, string title, string category, KeyScope scope, Shortcut primary, Shortcut? alternative = null, string alias = "") =>
@@ -127,6 +143,29 @@ public static class KeyActionCatalog
                 Aliases = alias.Split(' ', StringSplitOptions.RemoveEmptyEntries),
             });
     }
+
+    /// <summary>An edit tool's name as the palette shows it.</summary>
+    public static string ToolName(EditTool tool) => tool switch
+    {
+        EditTool.Draw => Loc.T("clip_tools.draw"),
+        EditTool.Paint => Loc.T("clip_tools.paint"),
+        EditTool.Line => Loc.T("clip_tools.line"),
+        EditTool.Erase => Loc.T("clip_tools.erase"),
+        EditTool.Split => Loc.T("clip_tools.split"),
+        EditTool.Mute => Loc.T("clip_tools.mute"),
+        _ => Loc.T("clip_tools.select"),
+    };
+
+    private static string ToolKeyTitle(EditTool tool) => tool switch
+    {
+        EditTool.Draw => Loc.T("keys.clip_tool_draw"),
+        EditTool.Paint => Loc.T("keys.clip_tool_paint"),
+        EditTool.Line => Loc.T("keys.clip_tool_line"),
+        EditTool.Erase => Loc.T("keys.clip_tool_erase"),
+        EditTool.Split => Loc.T("keys.clip_tool_split"),
+        EditTool.Mute => Loc.T("keys.clip_tool_mute"),
+        _ => Loc.T("keys.clip_tool_select"),
+    };
 
     /// <summary>The note-map actions and their default keys, from C4 to C5.</summary>
     public static readonly (string Id, string Key)[] NoteKeys =

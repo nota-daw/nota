@@ -669,9 +669,10 @@ class EngineRuntime {
     // Clip controller & note expression helpers (specs/020)
     static void clipCtlEvents(const MidiClip& clip, double clipStartS, double clipEndS, double blockStart,
         int32_t frames, double spb, bool chase, ExprEv* out, int& n, int cap, const TempoMap* map = nullptr,
-        double sr = 0, double sampleStart = 0);
+        double sr = 0, double sampleStart = 0, const CtlSet* skip = nullptr);
+    // `skip`: controllers the track's automation drives — the clip's data for them is not played.
     static void clipCtlEndResets(const MidiClip& clip, double clipStartS, double clipEndS, double blockStart,
-        int32_t frames, ExprEv* out, int& n, int cap);
+        int32_t frames, ExprEv* out, int& n, int cap, const CtlSet* skip = nullptr);
     static void noteExprEvents(const Note& note, double onS, double offS, int32_t frames, double spb, ExprEv* out,
         int& n, int cap, const TempoMap* map = nullptr, double sr = 0, double sampleStart = 0, double startBeat = 0,
         double shift = 0);
@@ -719,9 +720,14 @@ class EngineRuntime {
     std::atomic<uint32_t> midiSourceLayoutGen_{0};
     std::atomic<float> liveCtl_[kCtlCount]{};
     std::atomic<uint32_t> liveCtlTouch_[kCtlCount]{};
+    // Message thread (specs/020): liveCtlPub_ and each input's stamp as poll() last saw them.
+    uint32_t ctlPubSeen_ = 0;
+    uint32_t ctlInSeen_[kCtlInputs][kCtlCount]{};
+    uint32_t ctlTrackSeen_[kCtlCount]{};
     LiveCtlIn liveCtlIn_[kCtlInputs][kCtlCount]; // input 0 = none, 1 + s = MIDI source s
     LiveCtlIn liveCtlTrack_[kCtlCount];          // channel holds track id
     std::atomic<uint32_t> liveCtlStamp_{0};
+    std::atomic<uint32_t> liveCtlPub_{0}; // bumped after a move's input is stored: poll() looks again
     void noteLiveController(int32_t ctl, float value, int32_t source, int32_t channel, int32_t trackId = -1) {
         liveCtl_[ctl].store(value, std::memory_order_relaxed);
         liveCtlTouch_[ctl].fetch_add(1, std::memory_order_relaxed);
@@ -731,8 +737,12 @@ class EngineRuntime {
         in.value.store(value, std::memory_order_relaxed);
         in.channel.store(trackId >= 0 ? trackId : std::clamp(channel, 0, 15), std::memory_order_relaxed);
         in.stamp.store(liveCtlStamp_.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        liveCtlPub_.fetch_add(1, std::memory_order_release);
     }
     float laneStartCtl(int32_t lane, int32_t ctl) const;
+    // What `ctl` is on the inputs filter `f` accepts, or played straight at track `trackId`: the latest
+    // value, a pedal held down while any of them holds it. `stamp` gets the latest's liveCtlStamp_ (0: never).
+    float liveCtlFor(const MidiInputFilter& f, int32_t trackId, int32_t ctl, uint32_t* stamp = nullptr) const;
 
     // render scratch, parallel pool & routing state
     std::vector<float> scratch_;
@@ -742,6 +752,7 @@ class EngineRuntime {
     int64_t sizeWorkNs_ = 0;
     double overrunShare_ = 0.0;
     double phaseNs_ = 0.0;
+    int phaseLanes_ = 1; // the most threads (caller + helpers) a parallel phase of this callback ran on
     double serialNs_ = 0.0;
     void adjustPoolSizing(double totalNs, double periodNs);
     int64_t leafPeakNs_ = 0;
