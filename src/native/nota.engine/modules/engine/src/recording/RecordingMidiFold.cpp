@@ -7,6 +7,7 @@
 #include "core/EngineRuntime.h"
 #include "recording/RecordingOps.h"
 #include "session/SessionOps.h"
+#include "model/MidiInputFilter.h"
 #include "model/Track.h"
 #include "model/MidiClip.h"
 #include "model/EngineTypes.h"
@@ -88,20 +89,27 @@ void EngineRuntime::poll() {
 
         // MIDI controller lanes (specs/020 FR-016): a controller moved on the hardware while
         // recording writes the lane an armed instrument track has for it, latched until stop as a
-        // hardware knob is. The take then leaves that controller out of the clip (automation wins).
-        {
-            std::vector<std::shared_ptr<Track>> tracks; // a copy: each write republishes
-            for (int32_t c = 0; c < kCtlCount; ++c) {
-                const uint32_t touch = liveCtlTouch_[c].load(std::memory_order_relaxed);
-                if (touch == ctlTouchSeen_[c]) continue;
-                ctlTouchSeen_[c] = touch;
-                if (!playing || !rec || ctlIsReserved(c)) continue;
-                if (tracks.empty()) tracks = authoring_->tracks;
-                for (const auto& tptr : tracks)
-                    if (tptr && tptr->armed() && tptr->type() == TrackType::Instrument &&
-                        automatedCtls(tptr->automation, false).has(c))
-                        automation().beginAutomationWrite(
-                            tptr->id(), static_cast<int32_t>(AutomationTarget::MidiController), -1, c, nullptr, true);
+        // hardware knob is — when the move came in on an input that track listens to: a wheel on
+        // one keyboard doesn't write the lane of a track that plays from another (specs/086). The
+        // take then leaves that controller out of the clip (automation wins).
+        if (const uint32_t stampNow = liveCtlStamp_.load(std::memory_order_relaxed); stampNow != ctlStampSeen_) {
+            const uint32_t since = ctlStampSeen_;
+            ctlStampSeen_ = stampNow;
+            if (playing && rec) {
+                const std::vector<std::shared_ptr<Track>> tracks = authoring_->tracks; // a copy: each write republishes
+                for (const auto& tptr : tracks) {
+                    if (!tptr || !tptr->armed() || tptr->type() != TrackType::Instrument) continue;
+                    const CtlSet lanes = automatedCtls(tptr->automation, false);
+                    const MidiInputFilter f = resolveMidiInput(*tptr);
+                    for (int32_t c = 0; c < kCtlCount; ++c) {
+                        if (!lanes.has(c) || ctlIsReserved(c)) continue;
+                        uint32_t moved = 0;
+                        liveCtlFor(f, tptr->id(), c, &moved);
+                        if (moved > since)
+                            automation().beginAutomationWrite(tptr->id(),
+                                static_cast<int32_t>(AutomationTarget::MidiController), -1, c, nullptr, true);
+                    }
+                }
             }
         }
 

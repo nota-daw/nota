@@ -720,7 +720,7 @@ class EngineRuntime {
     std::atomic<uint32_t> midiSourceLayoutGen_{0};
     std::atomic<float> liveCtl_[kCtlCount]{};
     std::atomic<uint32_t> liveCtlTouch_[kCtlCount]{};
-    uint32_t ctlTouchSeen_[kCtlCount]{};         // message thread: liveCtlTouch_ as poll() last saw it (specs/020)
+    uint32_t ctlStampSeen_ = 0;                  // message thread: liveCtlStamp_ as poll() last saw it (specs/020)
     LiveCtlIn liveCtlIn_[kCtlInputs][kCtlCount]; // input 0 = none, 1 + s = MIDI source s
     LiveCtlIn liveCtlTrack_[kCtlCount];          // channel holds track id
     std::atomic<uint32_t> liveCtlStamp_{0};
@@ -735,6 +735,9 @@ class EngineRuntime {
         in.stamp.store(liveCtlStamp_.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     }
     float laneStartCtl(int32_t lane, int32_t ctl) const;
+    // What `ctl` is on the inputs filter `f` accepts, or played straight at track `trackId`: the latest
+    // value, a pedal held down while any of them holds it. `stamp` gets the latest's liveCtlStamp_ (0: never).
+    float liveCtlFor(const MidiInputFilter& f, int32_t trackId, int32_t ctl, uint32_t* stamp = nullptr) const;
 
     // render scratch, parallel pool & routing state
     std::vector<float> scratch_;

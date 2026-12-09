@@ -682,6 +682,19 @@ void EngineRuntime::computeBlockMidi(
         pedals.takePedalReleases([&](int cc) {
             if (xn < kMaxBlockExpr) xbuf[xn++] = {0, -1, kCtlDimBase + cc, 0.0f};
         });
+        // The track's MIDI controller lanes (specs/020) join its outgoing wire while rolling, so an
+        // instrument that plays this track's MIDI hears them as it would the clip's controllers they
+        // replace — only when the value changes, as the lane reaches the own instrument (FR-015).
+        if (playing && spb > 0.0)
+            for (const TrackLane& lane : t.automation) {
+                if (lane.target != AutomationTarget::MidiController || lane.points.empty() || lane.suppressRead)
+                    continue;
+                const int32_t ctl = lane.paramIndex;
+                if (ctl < 0 || ctl >= kCtlCount || ctlIsReserved(ctl) || xn >= kMaxBlockExpr) continue;
+                const float v = ctlClamp(ctl, lane.valueAt(blockStart / spb));
+                if (output.outputControlSeen[ctl] && output.outputControl[ctl] == v) continue;
+                xbuf[xn++] = {0, -1, kCtlDimBase + ctl, v};
+            }
         for (int k = 0; k < liveExprCount_ && xn < kMaxBlockExpr; ++k) {
             const auto& e = liveExpr_[k];
             const bool takes = sessionActive ? sessionMidiMonitoring(t) &&

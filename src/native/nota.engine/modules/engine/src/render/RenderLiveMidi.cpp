@@ -676,8 +676,10 @@ bool EngineRuntime::laneTakes(int32_t lane, const MidiEvent& e) const {
 }
 
 float EngineRuntime::laneStartCtl(int32_t lane, int32_t ctl) const {
-    const int32_t tid = rtMidiLanes_[static_cast<size_t>(lane)].trackId;
-    const MidiInputFilter& f = rtLaneFilter_[lane];
+    return liveCtlFor(rtLaneFilter_[lane], rtMidiLanes_[static_cast<size_t>(lane)].trackId, ctl);
+}
+
+float EngineRuntime::liveCtlFor(const MidiInputFilter& f, int32_t tid, int32_t ctl, uint32_t* stamp) const {
     uint32_t best = 0;
     float v = kCtlRest;
     auto take = [&](const LiveCtlIn& in) {
@@ -703,6 +705,7 @@ float EngineRuntime::laneStartCtl(int32_t lane, int32_t ctl) const {
         }
         if (st > best) take(in);
     }
+    if (stamp) *stamp = best;
     if (pedal && bestDown && v < 0.5f) return down;
     return v;
 }

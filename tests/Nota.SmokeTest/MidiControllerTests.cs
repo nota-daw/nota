@@ -52,6 +52,8 @@ internal static class MidiControllerTests
         foreach (var r in OldProject()) yield return r;
         foreach (var r in Automation()) yield return r;
         foreach (var r in AutomationRecord()) yield return r;
+        foreach (var r in AutomationRecordPerInput()) yield return r;
+        foreach (var r in AutomationRouted()) yield return r;
     }
 
     // Render `beats` of the engine's own clock (whatever it is doing: playing, counting in).
@@ -664,5 +666,55 @@ internal static class MidiControllerTests
         var inClip = c >= 0 ? r.E.GetMidiClipControllers(r.Track, c) : Array.Empty<int>();
         yield return (c >= 0 && !inClip.Contains(Mod) && inClip.Contains(Sustain),
             $"the take keeps the pedal but not the mod wheel, which the lane holds (clip controllers: {string.Join(",", inClip)})");
+    }
+
+    // A wheel moved on one keyboard writes the lane only of the armed track that listens to it, and
+    // with the value that keyboard sent (PR #1235 review).
+    private static IEnumerable<(bool, string)> AutomationRecordPerInput()
+    {
+        using var r = new Rig();
+        int q = r.E.AddInstrumentTrack();
+        r.E.SetTrackBuiltinInstrument(q, 0);
+        r.E.SetTrackMidiInputSourceForTest(q, 1, 0); // q: source 1 only; r.Track: every input
+        int lp = r.E.AddAutomationLane(r.Track, AutomationTarget.MidiController, -1, Mod);
+        int lq = r.E.AddAutomationLane(q, AutomationTarget.MidiController, -1, Mod);
+        r.E.SetTrackArmed(q, true);
+        r.E.SetAutomationRecord(true);
+        r.Record();
+        r.To(0.5);
+        r.E.PushMidiForTest(0, 0xB0, 0, Mod, 90); // source 0, channel 1
+        r.To(1.0); r.E.Poll();
+        r.To(2.0); r.E.Poll();
+        r.Stop();
+        r.E.SetAutomationRecord(false);
+        var pp = lp >= 0 ? r.E.GetAutomationPoints(r.Track, lp) : Array.Empty<AutomationPoint>();
+        var pq = lq >= 0 ? r.E.GetAutomationPoints(q, lq) : Array.Empty<AutomationPoint>();
+        bool pWrote = pp.Any(x => Near(x.Value, 90f / 127f, 0.01f));
+        yield return (pWrote && pq.Length == 0,
+            $"a wheel on one keyboard writes only the lane of the track that listens to it (p {Pts(pp)}; q {Pts(pq)})");
+    }
+
+    // A track that plays another instrument track's MIDI hears that track's controller lane, as it
+    // would the clip's controllers the lane replaces (PR #1235 review).
+    private static IEnumerable<(bool, string)> AutomationRouted()
+    {
+        using var r = new Rig();
+        var e = r.E;
+        int src = e.AddInstrumentTrack();
+        e.SetTrackBuiltinInstrument(src, 0);
+        int c = e.AddMidiClip(src, 0, 4);
+        e.SetClipNotes(src, c, new[] { new NotaNote(60, 0, 4, 0.8f) });
+        e.SetMidiClipController(src, c, Mod, new[] { new AutomationPoint(0, 0.9f) }); // replaced by the lane
+        int lane = e.AddAutomationLane(src, AutomationTarget.MidiController, -1, Mod);
+        e.SetAutomationPoints(src, lane, new[] { new AutomationPoint(0, 0f), new AutomationPoint(4, 1f) });
+        e.SetTrackMidiSource(r.Track, src);
+        r.Play();
+        r.To(1.0);
+        float a = r.Got(Mod), own = e.DeliveredController(src, Mod);
+        r.To(3.0);
+        float b = r.Got(Mod);
+        e.StopTransport();
+        yield return (Near(a, 0.25f, 0.03f) && Near(b, 0.75f, 0.03f) && Near(own, 0.25f, 0.03f),
+            $"an instrument fed by a track's MIDI follows that track's controller lane, not its clip ({a:F2} → {b:F2}; source {own:F2})");
     }
 }

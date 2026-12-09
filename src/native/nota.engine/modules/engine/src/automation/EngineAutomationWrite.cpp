@@ -49,10 +49,11 @@ float AutomationOps::currentTargetValue(const Track& t, int32_t target, int32_t 
     case AutomationTarget::Volume: return t.volume();
     case AutomationTarget::Pan: return t.pan();
     case AutomationTarget::Send: return t.send(deviceIndex);
-    case AutomationTarget::MidiController: { // the hardware's value; untouched, what the instrument has
-        if (paramIndex < 0 || paramIndex >= kCtlCount) return 0.0f;
-        if (rt_.liveCtlTouch_[paramIndex].load(std::memory_order_relaxed) != 0)
-            return rt_.liveCtl_[paramIndex].load(std::memory_order_relaxed);
+    case AutomationTarget::MidiController: { // the hardware's value on the inputs the track listens to;
+        if (paramIndex < 0 || paramIndex >= kCtlCount) return 0.0f; // untouched, what the instrument has
+        uint32_t moved = 0;
+        const float live = rt_.liveCtlFor(rt_.resolveMidiInput(t), t.id(), paramIndex, &moved);
+        if (moved != 0) return live;
         const float v =
             t.instrument ? t.instrument->deliveredCtl[paramIndex].load(std::memory_order_relaxed) : kCtlRest;
         return std::isnan(v) ? kCtlRest : v;
