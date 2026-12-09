@@ -19,7 +19,7 @@ internal sealed class AssistantTools(McpService mcp, IAudioEngine engine, IEngin
 {
     private readonly Lazy<ToolExecutor> _executor = new(() =>
     {
-        var catalog = ToolCatalog.Build(mcp.BuildToolServices());
+        var catalog = mcp.Catalog;   // shared with scripts; carries the user tools (specs/127)
         return new ToolExecutor(new ToolSelector(catalog), engine, dispatch, refresh, () => engine.IsRecording);
     });
 

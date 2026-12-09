@@ -21,6 +21,10 @@ public sealed class RunTransaction(IAudioEngine engine, IEngineDispatch dispatch
     /// <summary>Whether anything was changed (the group was opened).</summary>
     public bool Changed => _open;
 
+    /// <summary>Whether a change went into engine undo — not only settings the journal covers
+    /// (mute, sends, tempo…), which Nota does not keep as undo steps.</summary>
+    public bool Undoable { get; set; }
+
     /// <summary>Called on the UI thread right before a changing call.</summary>
     public void BeforeChangeOnUiThread()
     {

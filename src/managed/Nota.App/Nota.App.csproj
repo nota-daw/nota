@@ -40,6 +40,8 @@
     <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="3.2.1" />
     <!-- Markdown in the Assistant panel (specs/098). BSD-2-Clause. -->
     <PackageReference Include="Markdig" Version="1.6.0" />
+    <!-- Code editor in the Scripts panel (specs/127 R9). -->
+    <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
   </ItemGroup>
 
   <!-- App icon for the window / taskbar. The macOS .app dock & Finder icon comes
@@ -85,6 +87,7 @@
     <ProjectReference Include="..\Nota.Infrastructure\Nota.Infrastructure.csproj" />
     <ProjectReference Include="..\Nota.Mcp\Nota.Mcp.csproj" />
     <ProjectReference Include="..\Nota.Remote\Nota.Remote.csproj" />
+    <ProjectReference Include="..\Nota.Scripting\Nota.Scripting.csproj" />
   </ItemGroup>
 
   <!-- Copy the native engine + scan worker next to the app binary so P/Invoke can

@@ -79,7 +79,7 @@ internal static class NotaSkin
     // The values role as written: Geist Mono, by URI or by name.
     private static bool IsValues(FontFamily? f)
     {
-        if (f is null) return false;
+        if (f is null || ReferenceEquals(f, NotaFonts.CodeFamily)) return false;   // code stays monospaced
         if (ReferenceEquals(f, NotaFonts.MonoFamily)) return true;
         var first = f.FamilyNames.Count > 0 ? f.FamilyNames[0] : f.Name;
         return first == NotaFonts.MonoFamily.Name;

@@ -48,6 +48,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   lane shows "Track automation overrides this lane". With Record engaged, moving that
   controller on your keyboard writes the lane, and the take leaves it out of the clip. MCP:
   `add_automation_lane` with `target: "midi_cc"`.
+- **Scripts and your own tools** (specs/127). A new **Scripts** tab in the detail panel
+  runs JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is
+  one undo step and is reverted, with the failing line, on an error, a limit or Stop.
+  `export default tool({...})` makes a script your own tool with parameters: it is offered
+  in the command palette under **Your tools** and published to the MCP server and the
+  Assistant as `user_<name>`. The AI can draft a new version of a tool, which runs only
+  after you allow it. Scripts can be embedded in a project (format v38); one from outside
+  this Nota stays off until you allow it.
 - **Edit tools in the clip editors** (#1224, #554). A tool palette in the editor's header
   picks **Select**, **Draw** or **Erase** (keys `1`, `2`, `5`). Draw places a note with
   one click — at the length and velocity its options set — and drags out its length; it

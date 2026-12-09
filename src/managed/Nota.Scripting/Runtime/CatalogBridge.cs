@@ -121,6 +121,7 @@ internal sealed class CatalogBridge
             {
                 _tx.BeforeChangeOnUiThread();
                 if (EditJournal.Covered.Contains(name)) _tx.Journal.BeforeCall(name, args);
+                else _tx.Undoable = true;   // engine undo records it
             }).GetAwaiter().GetResult();
 
         string result;

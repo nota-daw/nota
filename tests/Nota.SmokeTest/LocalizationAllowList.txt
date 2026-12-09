@@ -2093,6 +2093,7 @@ Nota.App/PreferencesWindow.cs	Remote	# data: stable page id (Page.Id); the shown
 Nota.App/PreferencesWindow.cs	Return	# data: key name shown on a key cap (the keyboard spells it)
 Nota.App/PreferencesWindow.cs	Shortcuts	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Updates	# data: stable page id (Page.Id); the shown title is translated
+Nota.App/Scripting/ScriptsPanel.cs	Tempo is	# data: JavaScript of the new-script template (code, not interface text)
 Nota.App/SessionView.Mixer.cs	Ext Out 1/2	# data: hardware output name
 Nota.App/Theme/NotaColourTheme.cs	$"{id}: file declares id '{theme.Id}'"	# data: diagnostics for people writing a theme file
 Nota.App/Theme/NotaColourTheme.cs	$"{id}: no theme file"	# data: diagnostics for people writing a theme file

@@ -47,6 +47,10 @@ public static class NotaFonts
     public const string MeasureMonoUri = "avares://Nota.App/Assets/Fonts#Geist Mono";
     public static readonly FontFamily MonoFamily = new(MeasureMonoUri);
 
+    /// <summary>Geist Mono for code: the Scripts editor (specs/127 R10, an accepted exception).
+    /// Its own instance, which the values overlay leaves alone in every look.</summary>
+    public static readonly FontFamily CodeFamily = new(MeasureMonoUri);
+
     /// <summary>What a code-built control names to take the values role: Geist Mono as written,
     /// worn by NotaSkin as the look's values face — Geist under New, Geist Mono under Classic, or
     /// a skin's font.values — and re-worn live on every switch, like a skin's typeface. (A Run is

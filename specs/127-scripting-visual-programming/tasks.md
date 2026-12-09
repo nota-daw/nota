@@ -35,12 +35,12 @@ the user waived it for the spec only).
 
 **Purpose**: projects, the dependency and the facts research marked "verify".
 
-- [ ] T001 Check Jint's current 4.x release and its licence file (expect BSD-2-Clause); record the version and the result in `specs/127-scripting-visual-programming/research.md` § R1
-- [ ] T002 [P] Check that ModelContextProtocol 2.1.0 sends `notifications/tools/list_changed` when `McpServerOptions.ToolCollection` changes at runtime; record the result (or the fallback) in `research.md` § R7
-- [ ] T003 [P] Check for an AvaloniaEdit release that supports Avalonia 12 (licence MIT); record the choice (AvaloniaEdit or the TextBox fallback) in `research.md` § R9
-- [ ] T004 Create `src/managed/Nota.Scripting/Nota.Scripting.csproj` (net10.0, references `Nota.Application` and `Nota.Mcp`, `PackageReference` Jint at the T001 version), add it to `Nota.sln`, and reference it from `src/managed/Nota.App/Nota.App.csproj` and `tests/Nota.SmokeTest`
-- [ ] T005 Add the Jint row (and the AvaloniaEdit row if T003 picks it) to `LICENSES/third-party.md`
-- [ ] T006 [P] Create `tests/Nota.SmokeTest/ScriptingTests.cs` with an empty `RunAll()` and register it in `tests/Nota.SmokeTest/Program.cs`
+- [X] T001 Check Jint's current 4.x release and its licence file (expect BSD-2-Clause); record the version and the result in `specs/127-scripting-visual-programming/research.md` § R1
+- [X] T002 [P] Check that ModelContextProtocol 2.1.0 sends `notifications/tools/list_changed` when `McpServerOptions.ToolCollection` changes at runtime; record the result (or the fallback) in `research.md` § R7
+- [X] T003 [P] Check for an AvaloniaEdit release that supports Avalonia 12 (licence MIT); record the choice (AvaloniaEdit or the TextBox fallback) in `research.md` § R9
+- [X] T004 Create `src/managed/Nota.Scripting/Nota.Scripting.csproj` (net10.0, references `Nota.Application` and `Nota.Mcp`, `PackageReference` Jint at the T001 version), add it to `Nota.sln`, and reference it from `src/managed/Nota.App/Nota.App.csproj` and `tests/Nota.SmokeTest`
+- [X] T005 Add the Jint row (and the AvaloniaEdit row if T003 picks it) to `LICENSES/third-party.md`
+- [X] T006 [P] Create `tests/Nota.SmokeTest/ScriptingTests.cs` with an empty `RunAll()` and register it in `tests/Nota.SmokeTest/Program.cs`
 
 ---
 
@@ -50,14 +50,14 @@ the user waived it for the spec only).
 
 **⚠️ No Level 1 story work starts until this phase is done.**
 
-- [ ] T007 Add `nota_engine_undo_group_cancel` to `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` and implement it in the engine's undo module: close the innermost group and restore the structure snapshot and gesture values taken at the OUTERMOST open begin, leaving no undo or redo entry (contracts/c-abi.md § Undo, research R4)
-- [ ] T008 Expose `CancelUndoGroup()` on `IAudioEngine` in `src/managed/Nota.Application/Engine/IAudioEngine.cs` and its P/Invoke implementation in `src/managed/Nota.Infrastructure`
-- [ ] T009 [P] Smoke case `UndoCancelTests.Run()` in `tests/Nota.SmokeTest/UndoCancelTests.cs`: nested groups, add a track + notes + a parameter gesture, then cancel → state equal to before, `can_undo`/`can_redo` unchanged
-- [ ] T010 [P] Create `ScriptItem`, `ToolDeclaration`, `ToolParam`, `Draft` and `ScriptTrustState` in `src/managed/Nota.Scripting/Model/` per data-model.md: `name` "1–48 chars", unique among user tools case-insensitive; `slug` "`[a-z0-9_]+`", MCP name `user_<slug>`, never equal to a built-in operation; `description` "≤ 400 chars"; `params` "≤ 16"; `can` read | change | destroy; `id` a GUID stable across rename, export and import
-- [ ] T011 [P] Create `IUserToolSource` and `UserToolInfo` (name, description, schema JSON, safety) in `src/managed/Nota.Mcp/IUserToolSource.cs` (research R7)
-- [ ] T012 Create `ScriptLibrary` in `src/managed/Nota.Scripting/Library/ScriptLibrary.cs`: load, save and delete items under `NotaPaths.SubDir("scripting")/library` (`<id>.js`, `<id>.tool.json`, `<id>.patch.json`), and raise `Changed`
-- [ ] T013 Add `ProjectDocument.Scripting` (items: id, kind, file, fingerprint, enabled, listeners with `onStop`), bump `CurrentFormatVersion` to 38 with an empty v37→v38 migration, and write and read the bundle's `scripting/` folder in `src/managed/Nota.Infrastructure/Persistence/ProjectModel.cs`, `ProjectService.cs`, `ProjectMigrations.cs` and `BundleContent.cs` (research R18)
-- [ ] T014 [P] Smoke case in `tests/Nota.SmokeTest/BundleContentTests.cs`: a v38 project with two embedded scripts round-trips; a v37 file opens with `Scripting == null`
+- [X] T007 Add `nota_engine_undo_group_cancel` to `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` and implement it in the engine's undo module: close the innermost group and restore the structure snapshot and gesture values taken at the OUTERMOST open begin, leaving no undo or redo entry (contracts/c-abi.md § Undo, research R4)
+- [X] T008 Expose `CancelUndoGroup()` on `IAudioEngine` in `src/managed/Nota.Application/Engine/IAudioEngine.cs` and its P/Invoke implementation in `src/managed/Nota.Infrastructure`
+- [X] T009 [P] Smoke case `UndoCancelTests.Run()` in `tests/Nota.SmokeTest/UndoCancelTests.cs`: nested groups, add a track + notes + a parameter gesture, then cancel → state equal to before, `can_undo`/`can_redo` unchanged
+- [X] T010 [P] Create `ScriptItem`, `ToolDeclaration`, `ToolParam`, `Draft` and `ScriptTrustState` in `src/managed/Nota.Scripting/Model/` per data-model.md: `name` "1–48 chars", unique among user tools case-insensitive; `slug` "`[a-z0-9_]+`", MCP name `user_<slug>`, never equal to a built-in operation; `description` "≤ 400 chars"; `params` "≤ 16"; `can` read | change | destroy; `id` a GUID stable across rename, export and import
+- [X] T011 [P] Create `IUserToolSource` and `UserToolInfo` (name, description, schema JSON, safety) in `src/managed/Nota.Mcp/IUserToolSource.cs` (research R7)
+- [X] T012 Create `ScriptLibrary` in `src/managed/Nota.Scripting/Library/ScriptLibrary.cs`: load, save and delete items under `NotaPaths.SubDir("scripting")/library` (`<id>.js`, `<id>.tool.json`, `<id>.patch.json`), and raise `Changed`
+- [X] T013 Add `ProjectDocument.Scripting` (items: id, kind, file, fingerprint, enabled, listeners with `onStop`), bump `CurrentFormatVersion` to 38 with an empty v37→v38 migration, and write and read the bundle's `scripting/` folder in `src/managed/Nota.Infrastructure/Persistence/ProjectModel.cs`, `ProjectService.cs`, `ProjectMigrations.cs` and `BundleContent.cs` (research R18)
+- [X] T014 [P] Smoke case in `tests/Nota.SmokeTest/BundleContentTests.cs`: a v38 project with two embedded scripts round-trips; a v37 file opens with `Scripting == null`
 
 **Checkpoint**: items can be stored in the library and in projects; undo can be cancelled.
 
@@ -71,24 +71,24 @@ the user waived it for the spec only).
 
 ### Tests for US1
 
-- [ ] T015 [P] [US1] Smoke case `ScriptingTests.RunCatalogParity()`: for one operation per tool group in `ToolCatalog`, call it through MCP-style `AIFunction` and through a script, and compare the results (SC-002, US1-4)
-- [ ] T016 [P] [US1] Smoke case `ScriptingTests.RunUndoAndRevert()`: a transpose script on two clips is one Undo; a throwing script on line 7 leaves the project and history unchanged and reports line 7 (US1-1, US1-2)
-- [ ] T017 [P] [US1] Smoke case `ScriptingTests.RunLimits()`: `while(true){}` stops within 2.5 s with a `LimitError` naming "time"; the memory, statement and recursion limits each fire and revert (FR-006, SC-004)
+- [X] T015 [P] [US1] Smoke case `ScriptingTests.RunCatalogParity()`: for one operation per tool group in `ToolCatalog`, call it through MCP-style `AIFunction` and through a script, and compare the results (SC-002, US1-4)
+- [X] T016 [P] [US1] Smoke case `ScriptingTests.RunUndoAndRevert()`: a transpose script on two clips is one Undo; a throwing script on line 7 leaves the project and history unchanged and reports line 7 (US1-1, US1-2)
+- [X] T017 [P] [US1] Smoke case `ScriptingTests.RunLimits()`: `while(true){}` stops within 2.5 s with a `LimitError` naming "time"; the memory, statement and recursion limits each fire and revert (FR-006, SC-004)
 
 ### Implementation for US1
 
-- [ ] T018 [US1] Create `ScriptLimits` in `src/managed/Nota.Scripting/Runtime/ScriptLimits.cs` with the research R6 values: one-shot 2 s / 10 M statements / 64 MB / recursion 256; listener 50 ms / 500 k / 16 MB; tool call depth 8
-- [ ] T019 [US1] Create `ScriptHost` in `src/managed/Nota.Scripting/Runtime/ScriptHost.cs`: one worker thread with a FIFO queue, one run at a time, a fresh Jint `Engine` per run with `ScriptLimits` and no CLR access, `Prepared<Script>` caching by fingerprint, `Stop()` by cancellation token (research R1, R2)
-- [ ] T020 [US1] Create `CatalogBridge` in `src/managed/Nota.Scripting/Runtime/CatalogBridge.cs`: a `nota` host object over `ToolCatalog` (`JSON.stringify` → `AIFunctionArguments` → `AIFunction.InvokeAsync` → `JSON.parse`), plus `nota.list()` and `nota.describe(name)`; tool errors become `NotaError` with `.tool` (contracts/script-api.md, research R3)
-- [ ] T021 [US1] Create `EditJournal` in `src/managed/Nota.Scripting/Runtime/EditJournal.cs`: before the first write in a run to a setter that engine undo does not cover (mute, solo, sends, bypass, transport — a table keyed by catalogue tool name), read and keep the old value, and write it back on `Revert()` (research R4)
-- [ ] T022 [US1] Create `RunTransaction` in `src/managed/Nota.Scripting/Runtime/RunTransaction.cs`: `BeginUndoGroup` on the UI thread before the first change, `EndUndoGroup` on success, `CancelUndoGroup` + `EditJournal.Revert()` on an error, a limit or Stop (FR-004)
-- [ ] T023 [US1] Add the script globals `log`, `warn`, `clamp`, `jitter`, `seed` to `src/managed/Nota.Scripting/Runtime/ScriptGlobals.cs`, with no `sleep`, timers, `require` or `fetch` (contracts/script-api.md § Console and helpers)
-- [ ] T024 [US1] Ask once per panel run before its first destroying call, reusing the Assistant's confirmation card, in `src/managed/Nota.Scripting/Runtime/CatalogBridge.cs` and `src/managed/Nota.App/Scripting/ScriptConfirm.cs` (contracts/script-api.md § Safety ceiling)
-- [ ] T025 [P] [US1] Build the code editor control from the T003 decision in `src/managed/Nota.App/Scripting/CodeEditor.cs`: Geist Mono; syntax by weight and ink only (keywords 600 ink 1, catalogue calls 600 heading ink, strings muted, comments ink 3); line numbers; an error-line mark; completion of `nota.*` names and parameters from `ToolCatalog` (research R9, R10)
-- [ ] T026 [US1] Build the Scripts tab in `src/managed/Nota.App/Scripting/ScriptsPanel.cs` (+ `.List.cs`, `.Console.cs`): the item list (In this project / Library, search, Import…/Export… placeholders), the editor header with Run/Stop, the console with time, a run summary ("ran in N ms · 1 undo step") and red errors with the line number, and the status line — per mockup.html § 1 and DESIGN.md
-- [ ] T027 [US1] Add the Scripts tab to the detail panel's toolbar (Devices · Pattern · Clip · Scripts) and New script in `src/managed/Nota.App/MainWindow.Detail.cs`
-- [ ] T028 [US1] Record "Geist Mono in the Scripts editor and formula boxes" as an accepted exception in `DESIGN.md` § Accepted exceptions and add it to the `RunType` allow-list in `tests/Nota.SmokeTest/` (research R10)
-- [ ] T029 [US1] Stop and revert a running script before the project closes or Nota quits, in `src/managed/Nota.App/MainWindow.Files.cs` (spec § Edge Cases)
+- [X] T018 [US1] Create `ScriptLimits` in `src/managed/Nota.Scripting/Runtime/ScriptLimits.cs` with the research R6 values: one-shot 2 s / 10 M statements / 64 MB / recursion 256; listener 50 ms / 500 k / 16 MB; tool call depth 8
+- [X] T019 [US1] Create `ScriptHost` in `src/managed/Nota.Scripting/Runtime/ScriptHost.cs`: one worker thread with a FIFO queue, one run at a time, a fresh Jint `Engine` per run with `ScriptLimits` and no CLR access, `Prepared<Script>` caching by fingerprint, `Stop()` by cancellation token (research R1, R2)
+- [X] T020 [US1] Create `CatalogBridge` in `src/managed/Nota.Scripting/Runtime/CatalogBridge.cs`: a `nota` host object over `ToolCatalog` (`JSON.stringify` → `AIFunctionArguments` → `AIFunction.InvokeAsync` → `JSON.parse`), plus `nota.list()` and `nota.describe(name)`; tool errors become `NotaError` with `.tool` (contracts/script-api.md, research R3)
+- [X] T021 [US1] Create `EditJournal` in `src/managed/Nota.Scripting/Runtime/EditJournal.cs`: before the first write in a run to a setter that engine undo does not cover (mute, solo, sends, bypass, transport — a table keyed by catalogue tool name), read and keep the old value, and write it back on `Revert()` (research R4)
+- [X] T022 [US1] Create `RunTransaction` in `src/managed/Nota.Scripting/Runtime/RunTransaction.cs`: `BeginUndoGroup` on the UI thread before the first change, `EndUndoGroup` on success, `CancelUndoGroup` + `EditJournal.Revert()` on an error, a limit or Stop (FR-004)
+- [X] T023 [US1] Add the script globals `log`, `warn`, `clamp`, `jitter`, `seed` to `src/managed/Nota.Scripting/Runtime/ScriptGlobals.cs`, with no `sleep`, timers, `require` or `fetch` (contracts/script-api.md § Console and helpers)
+- [X] T024 [US1] Ask once per panel run before its first destroying call, reusing the Assistant's confirmation card, in `src/managed/Nota.Scripting/Runtime/CatalogBridge.cs` and `src/managed/Nota.App/Scripting/ScriptConfirm.cs` (contracts/script-api.md § Safety ceiling)
+- [X] T025 [P] [US1] Build the code editor control from the T003 decision in `src/managed/Nota.App/Scripting/CodeEditor.cs`: Geist Mono; syntax by weight and ink only (keywords 600 ink 1, catalogue calls 600 heading ink, strings muted, comments ink 3); line numbers; an error-line mark; completion of `nota.*` names and parameters from `ToolCatalog` (research R9, R10)
+- [X] T026 [US1] Build the Scripts tab in `src/managed/Nota.App/Scripting/ScriptsPanel.cs` (+ `.List.cs`, `.Console.cs`): the item list (In this project / Library, search, Import…/Export… placeholders), the editor header with Run/Stop, the console with time, a run summary ("ran in N ms · 1 undo step") and red errors with the line number, and the status line — per mockup.html § 1 and DESIGN.md
+- [X] T027 [US1] Add the Scripts tab to the detail panel's toolbar (Devices · Pattern · Clip · Scripts) and New script in `src/managed/Nota.App/MainWindow.Detail.cs`
+- [X] T028 [US1] Record "Geist Mono in the Scripts editor and formula boxes" as an accepted exception in `DESIGN.md` § Accepted exceptions and add it to the `RunType` allow-list in `tests/Nota.SmokeTest/` (research R10)
+- [X] T029 [US1] Stop and revert a running script before the project closes or Nota quits, in `src/managed/Nota.App/MainWindow.Files.cs` (spec § Edge Cases)
 
 **Checkpoint**: US1 works alone: write, run, undo, see errors.
 
@@ -102,21 +102,21 @@ the user waived it for the spec only).
 
 ### Tests for US2
 
-- [ ] T030 [P] [US2] Smoke case `ScriptingTests.RunUserToolPublish()`: save "Double tempo" → `IUserToolSource.Tools` has `user_double_tempo` with schema and safety; the MCP server's tool collection holds it within 2 s; editing the description updates it; a clashing name is refused (SC-003, US2-4, US2-6)
-- [ ] T031 [P] [US2] Smoke case `ScriptingTests.RunDrafts()`: `draft_user_tool` creates a draft that is not in `Tools` and not callable; Allow promotes it; no `ScriptTools` operation can allow, delete or change trust (FR-011a)
+- [X] T030 [P] [US2] Smoke case `ScriptingTests.RunUserToolPublish()`: save "Double tempo" → `IUserToolSource.Tools` has `user_double_tempo` with schema and safety; the MCP server's tool collection holds it within 2 s; editing the description updates it; a clashing name is refused (SC-003, US2-4, US2-6)
+- [X] T031 [P] [US2] Smoke case `ScriptingTests.RunDrafts()`: `draft_user_tool` creates a draft that is not in `Tools` and not callable; Allow promotes it; no `ScriptTools` operation can allow, delete or change trust (FR-011a)
 
 ### Implementation for US2
 
-- [ ] T032 [US2] Parse and validate `tool({...})` and the parameter helpers (`number`, `int`, `percent`, `ms`, `yesNo`, `text`, `choice`, `track`, `clip`, `device`, `.describe`) by evaluating the declaration without calling `run`, in `src/managed/Nota.Scripting/Tools/UserToolDeclaration.cs`; produce JSON Schema per contracts/user-tools-mcp.md
-- [ ] T033 [US2] Create `UserToolRegistry : IUserToolSource` in `src/managed/Nota.Scripting/Tools/UserToolRegistry.cs`: allowed and enabled tools only; `InvokeAsync` runs the tool through `ScriptHost` with the tool's `can` as the safety ceiling and depth tracking (≤ 8, FR-011); `Changed` on save, rename, disable or delete
-- [ ] T034 [US2] Publish user tools in `src/managed/Nota.Mcp/NotaMcpServer.cs`: a `UserMcpTool : McpServerTool` per tool, added to and removed from `ToolCollection` on `Changed`, with `readOnlyHint`/`destructiveHint` from the declared safety and `(User tool)` appended to the description (research R7, the T002 result)
-- [ ] T035 [US2] Merge user tools into the Assistant's catalogue as group "User" in `src/managed/Nota.Mcp/Assistant/ToolCatalog.cs` and `ToolSelector.cs` (live view over `IUserToolSource`)
-- [ ] T036 [US2] Add `Register`/`Unregister` for `user.*` ids to `src/managed/Nota.Application/Palette/CommandRegistry.cs` and rebuild the palette's action set on `Changed` in `src/managed/Nota.App/MainWindow.Palette.cs`, under the heading "Your tools"
+- [X] T032 [US2] Parse and validate `tool({...})` and the parameter helpers (`number`, `int`, `percent`, `ms`, `yesNo`, `text`, `choice`, `track`, `clip`, `device`, `.describe`) by evaluating the declaration without calling `run`, in `src/managed/Nota.Scripting/Tools/UserToolDeclaration.cs`; produce JSON Schema per contracts/user-tools-mcp.md
+- [X] T033 [US2] Create `UserToolRegistry : IUserToolSource` in `src/managed/Nota.Scripting/Tools/UserToolRegistry.cs`: allowed and enabled tools only; `InvokeAsync` runs the tool through `ScriptHost` with the tool's `can` as the safety ceiling and depth tracking (≤ 8, FR-011); `Changed` on save, rename, disable or delete
+- [X] T034 [US2] Publish user tools in `src/managed/Nota.Mcp/NotaMcpServer.cs`: a `UserMcpTool : McpServerTool` per tool, added to and removed from `ToolCollection` on `Changed`, with `readOnlyHint`/`destructiveHint` from the declared safety and `(User tool)` appended to the description (research R7, the T002 result)
+- [X] T035 [US2] Merge user tools into the Assistant's catalogue as group "User" in `src/managed/Nota.Mcp/Assistant/ToolCatalog.cs` and `ToolSelector.cs` (live view over `IUserToolSource`)
+- [X] T036 [US2] Add `Register`/`Unregister` for `user.*` ids to `src/managed/Nota.Application/Palette/CommandRegistry.cs` and rebuild the palette's action set on `Changed` in `src/managed/Nota.App/MainWindow.Palette.cs`, under the heading "Your tools"
 - [ ] T037 [US2] Palette parameter form for user tools with parameters (value bars, switches, choice, track picker; Enter runs; Cancel) in `src/managed/Nota.App/CommandPaletteView.cs` — mockup.html § 2
 - [ ] T038 [US2] Add dynamic `user.<id>` key actions in category "Your tools" to `src/managed/Nota.Application/Input/KeyActionCatalog.cs`, keyed by the item's stable id, and list them in Preferences › Shortcuts (run the `nota-shortcuts` skill)
 - [ ] T039 [US2] Append `MidiTargetKind.UserTool` in `src/managed/Nota.App/MidiLearn.cs`, store the tool id as a string in `midimap.json`, fire with defaults on a note or button, send a CC value scaled into the first number parameter, coalesce to at most one run per UI frame, and merge one gesture's runs into one undo step (research R8, US2-3)
-- [ ] T040 [US2] Tool inspector in `src/managed/Nota.App/Scripting/ToolInspector.cs`: Tool on/off, Name, Description, Can (Read/Change/Destroy), Parameters table, Run from chips (Palette, shortcut, MIDI learn, MCP and Assistant) — mockup.html § 1, right column
-- [ ] T041 [US2] Create `ScriptTools` in `src/managed/Nota.Mcp/Tools/ScriptTools.cs`: `list_user_tools` (Read), `read_user_tool` (Read), `draft_user_tool` (Change), `draft_tool_patch` (Change; enabled in US5) through a `IScriptDrafts` seam implemented by `Nota.Scripting` (contracts/user-tools-mcp.md)
+- [X] T040 [US2] Tool inspector in `src/managed/Nota.App/Scripting/ToolInspector.cs`: Tool on/off, Name, Description, Can (Read/Change/Destroy), Parameters table, Run from chips (Palette, shortcut, MIDI learn, MCP and Assistant) — mockup.html § 1, right column
+- [X] T041 [US2] Create `ScriptTools` in `src/managed/Nota.Mcp/Tools/ScriptTools.cs`: `list_user_tools` (Read), `read_user_tool` (Read), `draft_user_tool` (Change), `draft_tool_patch` (Change; enabled in US5) through a `IScriptDrafts` seam implemented by `Nota.Scripting` (contracts/user-tools-mcp.md)
 - [ ] T042 [US2] The draft bar and diff view in the editor (added and removed lines on `Success`/`Danger` washes, Discard, Allow; "Your allowed version keeps running until you allow this one") and the **draft** tag in the list, in `src/managed/Nota.App/Scripting/DraftBar.cs` and `CodeEditor.cs` — mockup.html § 1
 
 **Checkpoint**: US1 and US2 work; a user tool is reachable from every entry point.
@@ -131,16 +131,16 @@ the user waived it for the spec only).
 
 ### Tests for US4
 
-- [ ] T043 [P] [US4] Smoke case `ScriptingTests.RunSandbox()`: `require`, `fetch`, `importNamespace`, `System`, `process` and timers do not exist; a `can: "read"` tool calling `set_tempo` throws and changes nothing (FR-015, US4-3, US4-5)
-- [ ] T044 [P] [US4] Smoke case `ScriptingTests.RunTrust()`: an embedded script with an unknown fingerprint loads off; Allow records it; editing in this Nota keeps trust; changing the file in the bundle outside Nota turns only that script off and the review has the diff (US4-1, US4-2, SC-006)
+- [X] T043 [P] [US4] Smoke case `ScriptingTests.RunSandbox()`: `require`, `fetch`, `importNamespace`, `System`, `process` and timers do not exist; a `can: "read"` tool calling `set_tempo` throws and changes nothing (FR-015, US4-3, US4-5)
+- [X] T044 [P] [US4] Smoke case `ScriptingTests.RunTrust()`: an embedded script with an unknown fingerprint loads off; Allow records it; editing in this Nota keeps trust; changing the file in the bundle outside Nota turns only that script off and the review has the diff (US4-1, US4-2, SC-006)
 
 ### Implementation for US4
 
-- [ ] T045 [US4] Create `Fingerprint` in `src/managed/Nota.Scripting/Trust/Fingerprint.cs`: SHA-256 over the UTF-8 source with normalised line ends plus the declaration JSON; for patches the canonical JSON with sorted keys and without `layout` (research R11)
-- [ ] T046 [US4] Create `TrustStore` in `src/managed/Nota.Scripting/Trust/TrustStore.cs`: `scripting/trust.json` `{fingerprint → {itemId, allowedAt}}` and `scripting/allowed/<fingerprint>` copies, machine-only and never written into a project or an export; saving in this Nota records the new fingerprint
-- [ ] T047 [US4] Gate every run, listener, publication and tool call on `TrustStore` (states `Untrusted` → Allow → `Allowed` ⇄ `Disabled`, data-model.md) in `ScriptHost`, `UserToolRegistry` and the project loader
+- [X] T045 [US4] Create `Fingerprint` in `src/managed/Nota.Scripting/Trust/Fingerprint.cs`: SHA-256 over the UTF-8 source with normalised line ends plus the declaration JSON; for patches the canonical JSON with sorted keys and without `layout` (research R11)
+- [X] T046 [US4] Create `TrustStore` in `src/managed/Nota.Scripting/Trust/TrustStore.cs`: `scripting/trust.json` `{fingerprint → {itemId, allowedAt}}` and `scripting/allowed/<fingerprint>` copies, machine-only and never written into a project or an export; saving in this Nota records the new fingerprint
+- [X] T047 [US4] Gate every run, listener, publication and tool call on `TrustStore` (states `Untrusted` → Allow → `Allowed` ⇄ `Disabled`, data-model.md) in `ScriptHost`, `UserToolRegistry` and the project loader
 - [ ] T048 [US4] The trust bar in `src/managed/Nota.App/Scripting/TrustBar.cs` ("This project carries code from outside this Nota: N scripts and M custom devices. They stay off until you allow them." · Review · Keep off · Allow) and a review dialog listing each item with its diff against the last allowed text — mockup.html § 1
-- [ ] T049 [US4] Enforce the safety ceiling per call (`ToolSafety.Of(name) ≤ run.Ceiling`), including nested user tools, in `src/managed/Nota.Scripting/Runtime/CatalogBridge.cs` (FR-010)
+- [X] T049 [US4] Enforce the safety ceiling per call (`ToolSafety.Of(name) ≤ run.Ceiling`), including nested user tools, in `src/managed/Nota.Scripting/Runtime/CatalogBridge.cs` (FR-010)
 - [ ] T050 [US4] PR gates for delivery step 1 (US1 + US2 + US4): the Phase 13 closing tasks for this step, including CHANGELOG, FEATURES.md (`nota-features`), user docs (`nota-docs`) and shortcuts (`nota-shortcuts`)
 
 **Checkpoint**: delivery step 1 is shippable — the MVP.

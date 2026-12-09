@@ -40,6 +40,7 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
         Tools = new UserToolRegistry(this);
         Host.Users = Tools;
         foreach (var item in _library.Load()) Add(item);
+        Tools.Rebuild();   // the library's tools are published from the start
     }
 
     public IReadOnlyList<ScriptItem> Items

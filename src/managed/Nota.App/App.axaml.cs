@@ -104,6 +104,18 @@ public partial class App : Avalonia.Application
         services.AddSingleton<Nota.Mcp.IArrangementRefresh>(sp => sp.GetRequiredService<ArrangementRefresh>());
         services.AddSingleton<ProjectVersionsBridge>();
         services.AddSingleton<McpService>();
+        // Scripts and user tools (specs/127): the library, trust and the runtime; the MCP server
+        // publishes the tools and the project store embeds the project's.
+        services.AddSingleton(sp =>
+        {
+            var mcp = sp.GetRequiredService<McpService>();
+            var scripting = new Nota.Scripting.ScriptingService(NotaPaths.SubDir("scripting"), () => mcp.Catalog,
+                sp.GetRequiredService<IAudioEngine>(), sp.GetRequiredService<Nota.Mcp.IEngineDispatch>(),
+                sp.GetRequiredService<Nota.Mcp.IArrangementRefresh>());
+            mcp.Scripting = scripting.Tools;
+            if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.Scripts = scripting;
+            return scripting;
+        });
         services.AddSingleton<RemoteService>();
         // Presentation.
         services.AddSingleton<TransportViewModel>();

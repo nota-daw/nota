@@ -21,6 +21,7 @@ Contents
 - [Windows and interface](#windows-and-interface)
 - [Preferences](#preferences)
 - [MCP / AI control](#mcp--ai-control)
+- [Scripts and your own tools](#scripts-and-your-own-tools)
 - [Other](#other)
 
 ---
@@ -2108,6 +2109,31 @@ Coverage:
 - **MIDI devices and MIDI Learn over MCP**: list connected MIDI inputs, toggle listening,
   survey the controller's CCs and notes, view and edit bindings (range, inversion,
   deletion), and enter learn mode.
+
+---
+
+## Scripts and your own tools
+
+- **Scripts tab** in the detail panel (Devices · Pattern · Clip · Scripts): the project's
+  scripts and the library's, a code editor (line numbers, syntax by weight, the failing line
+  marked), Run / Stop (Ctrl+Enter, Ctrl+S saves) and a console with the run's log lines.
+- **JavaScript over every MCP operation**: a script calls `nota.<operation>({...})` for any
+  tool the MCP server has (`nota.list()`, `nota.describe(name)`), plus `log`, `warn`,
+  `clamp`, `jitter`, `seed`. A run is **one undo step**; an error, a limit or Stop reverts
+  it and says the line. Sandboxed: no files, network, timers or .NET; limits of 2 s,
+  10 M statements, 64 MB and a recursion depth of 256.
+- **Your own tools**: `export default tool({ name, description, can, params, run })` with
+  typed parameters (`number`, `int`, `percent`, `ms`, `yesNo`, `text`, `choice`, `track`,
+  `clip`, `device`). A tool is published as `user_<name>` to the MCP server and the
+  Assistant (live: an edit or turning it off updates the list) and appears in the command
+  palette under **Your tools**. `can` (read / change / destroy) caps what it may call; a
+  deleting call asks first from the panel.
+- **AI drafts**: the AI can list and read your tools and propose a new version
+  (`list_user_tools`, `read_user_tool`, `draft_user_tool`); a draft never runs until you
+  **Allow** it, and your allowed version keeps working meanwhile.
+- **Trust**: scripts are saved in the library or embedded in the project (format v38). A
+  project's script from outside this Nota opens off until you allow it; changing a script
+  outside Nota turns it off again.
 
 ---
 

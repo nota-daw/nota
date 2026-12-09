@@ -60,7 +60,7 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
-        if (e.Source is TextBox || e.Source is NumericUpDown) return;
+        if (e.Source is TextBox || e.Source is NumericUpDown || e.Source is AvaloniaEdit.Editing.TextArea) return;   // the Scripts editor too (specs/127)
         // Keys in the Assistant panel (its links, Back / Next / Done) are the panel's: Return or
         // Space on a focused link runs the link, not Stop or Play (specs/098).
         if (InAssistant(e.Source)) return;
@@ -175,7 +175,7 @@ public partial class MainWindow
     // Shared with the floating detail window (see HandleFloatingKeyDown).
     internal void HandleKeyDown(KeyEventArgs e)
     {
-        if (_vm is null || Keys.Capturing || _vm.SuspendEnginePolling || e.Source is TextBox || e.Source is NumericUpDown
+        if (_vm is null || Keys.Capturing || _vm.SuspendEnginePolling || e.Source is TextBox || e.Source is NumericUpDown || e.Source is AvaloniaEdit.Editing.TextArea
             || InAssistant(e.Source)) { base.OnKeyDown(e); return; }
 
         // Every key here is a binding (specs/096): Keys.Is asks the user's keys, so the gates

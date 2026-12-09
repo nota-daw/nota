@@ -600,6 +600,8 @@
                               Click="OnDetailPattern"/>
                 <ToggleButton x:Name="DetailClipBtn" Classes="seg" Content="{app:T 'common.clip'}" IsEnabled="False"
                               ToolTip.Tip="{app:T 'main.select_a_clip_to_edit'}" Click="OnDetailClip"/>
+                <ToggleButton x:Name="DetailScriptsBtn" Classes="seg" Content="{app:T 'scripts.tab'}"
+                              ToolTip.Tip="{app:T 'scripts.tab_tip'}" Click="OnDetailScripts"/>
               </StackPanel>
             </Border>
             <ContentControl x:Name="DetailChipHost" Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center"/>

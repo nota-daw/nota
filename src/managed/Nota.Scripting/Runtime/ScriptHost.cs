@@ -132,7 +132,7 @@ public sealed partial class ScriptHost : IDisposable
         bool reverted = false;
         if (ok) tx.CommitAsync().GetAwaiter().GetResult();
         else { tx.RevertAsync().GetAwaiter().GetResult(); reverted = true; }
-        bool step = ok && tx.Changed && request.Undoable;
+        bool step = ok && tx.Changed && tx.Undoable && request.Undoable;
         return new RunResult(ok, resultJson, error, line, total.Elapsed, step, reverted) { Limit = limit };
     }
 
@@ -188,11 +188,18 @@ public sealed partial class ScriptHost : IDisposable
     [GeneratedRegex(@"(?m)^[ \t]*export[ \t]+default[ \t]+")]
     private static partial Regex ExportDefault();
 
+    [GeneratedRegex(@"\btool[ \t]*\(")]
+    private static partial Regex DeclaresTool();
+
     /// <summary>Read what a script declares with tool({...}) without calling run: same limits,
     /// no operations. Null declaration and no error: a plain script.</summary>
     public (ToolDeclaration? Tool, string? Error, int? Line) Declare(string source)
     {
         var clock = new ScriptClock(ScriptLimits.OneShot.Time, CancellationToken.None);
+        ObjectInstance? declared = null;
+        // A plain script's top-level code calls operations, which reading a declaration cannot:
+        // it stops there, and that is not an error of the script (only its syntax is).
+        bool plain = !DeclaresTool().IsMatch(source);
         try
         {
             var js = NewEngine(ScriptLimits.OneShot, clock);
@@ -201,7 +208,6 @@ public sealed partial class ScriptHost : IDisposable
             {
                 DeclarationOnly = true,
             };
-            ObjectInstance? declared = null;
             Install(js, bridge, _ => { }, d => declared = d);
             clock.Reset();
             js.Execute(Strip(source), "declare");
@@ -209,12 +215,14 @@ public sealed partial class ScriptHost : IDisposable
             var (tool, problem) = UserToolDeclaration.Read(js, declared);
             return (tool, problem, null);
         }
+        catch (JavaScriptException) when (plain && declared is null) { return (null, null, null); }
         catch (JavaScriptException e)
         {
             string message = e.Error is ObjectInstance o && o.Get("message") is var m && !m.IsUndefined() ? m.ToString() : e.Message;
             return (null, message, e.Location.Start.Line > 0 ? e.Location.Start.Line : null);
         }
         catch (Acornima.ParseErrorException e) { return (null, e.Description, e.LineNumber); }
+        catch (Exception) when (plain && declared is null) { return (null, null, null); }
         catch (Exception e) { return (null, e.Message, null); }
     }
 

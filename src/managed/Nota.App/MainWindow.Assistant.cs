@@ -408,6 +408,7 @@ public partial class MainWindow
     /// edits are closed into one step (R6), so the undo never lands inside it.</summary>
     private async System.Threading.Tasks.Task<bool> StopAssistantEditsAsync()
     {
+        await StopScriptsAsync();   // a running script is reverted first (specs/127)
         if (_assistant is not { IsBusy: true } a) return false;
         await a.StopTurnAsync();
         return true;

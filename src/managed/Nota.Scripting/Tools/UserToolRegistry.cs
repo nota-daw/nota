@@ -32,7 +32,7 @@ public sealed class UserToolRegistry : IUserToolSource, IScriptDrafts
     /// <summary>The item behind a published tool (palette, key and MIDI run by item id).</summary>
     public ScriptItem? ItemOf(string name) => _published.FirstOrDefault(p => p.Info.Name == name).Item;
 
-    private void Rebuild()
+    internal void Rebuild()
     {
         var next = _service.Items
             .Where(i => i.Tool is not null && _service.TrustOf(i) == ScriptTrustState.Allowed)

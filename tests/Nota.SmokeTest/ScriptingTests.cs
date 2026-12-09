@@ -32,7 +32,7 @@ internal static class ScriptingTests
             foreach (var r in CatalogParity(service, catalog)) yield return r;
             foreach (var r in UndoAndRevert(service, e)) yield return r;
             foreach (var r in Limits(service)) yield return r;
-            foreach (var r in UserToolPublish(service, catalog, e)) yield return r;
+            foreach (var r in UserToolPublish(service, catalog, e, dir)) yield return r;
             foreach (var r in Drafts(service, catalog)) yield return r;
             foreach (var r in Sandbox(service, e)) yield return r;
             foreach (var r in Trust(service, dir)) yield return r;
@@ -133,6 +133,11 @@ internal static class ScriptingTests
         e.SetBpm(bpm);
         e.ClearUndoHistory();
 
+        var tempoOnly = Run(s, "nota.set_tempo({ bpm: 131 });");
+        yield return (tempoOnly.Ok && !tempoOnly.LeftUndoStep && !e.CanUndo,
+            "scripting: a run that only sets the tempo says it left no undo step (Nota keeps none for tempo)");
+        e.SetBpm(bpm);
+
         var bad = Run(s, "nota.add_audio_track();\nnota.set_track_mute({ trackId: nota.add_audio_track(), mute: true });\nlet x = 1;\nx++;\n\n\nthrow new Error('boom');");
         yield return (!bad.Ok && bad.Reverted && bad.ErrorLine == 7 && bad.Error == "boom",
             $"scripting: a throwing script reports its line ({bad.ErrorLine}: {bad.Error})");
@@ -170,7 +175,7 @@ internal static class ScriptingTests
 
     // ---- T030: user tools published ------------------------------------------------------------------
 
-    private static IEnumerable<(bool, string)> UserToolPublish(ScriptingService s, ToolCatalog catalog, NotaEngine e)
+    private static IEnumerable<(bool, string)> UserToolPublish(ScriptingService s, ToolCatalog catalog, NotaEngine e, string dir)
     {
         const string src = """
             export default tool({
@@ -220,6 +225,11 @@ internal static class ScriptingTests
         finally { server.StopAsync().GetAwaiter().GetResult(); }
         yield return (problem is null && listed && updated && gone,
             problem ?? $"scripting: MCP lists the tool, follows an edit and drops it when off (listed {listed}, updated {updated}, gone {gone})");
+
+        var (again, _) = Make(e, dir);
+        using (again)
+            yield return (again.Tools.Tools.Any(t => t.Name == "user_double_tempo"),
+                "scripting: after a restart the library's tools are published at once");
 
         var clash = s.Create("Clash", "export default tool({ name: 'Add audio track', run() {} });");
         yield return (clash.DeclarationError is { } c && c.Contains("built-in") && s.Tools.Tools.All(t => t.Name != "user_add_audio_track"),

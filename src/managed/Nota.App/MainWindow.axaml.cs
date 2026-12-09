@@ -733,6 +733,7 @@ public partial class MainWindow : Window
             if (_deviceChain is { } dc && dc.TrackId > 0) dc.Refresh();
             if (_session?.IsVisible == true) _session.Refresh();   // session tools edit slots + scenes
         };
+        App.Services.GetRequiredService<Nota.Scripting.ScriptingService>();   // user tools before the server lists tools
         _ = App.Services.GetRequiredService<McpService>().ApplyAsync();
 
         // TEMP visual-check hook (NOTA_DEBUG_SESSION) — Amplifier card on an audio track.
