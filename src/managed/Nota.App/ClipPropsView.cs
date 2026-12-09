@@ -260,7 +260,7 @@ public sealed class ClipPropsView
         }
     }
 
-    private static double? ParseNoteValue(PianoRollView.NoteField field, string typed)
+    internal static double? ParseNoteValue(PianoRollView.NoteField field, string typed)
     {
         typed = typed.Trim();
         if (field == PianoRollView.NoteField.Pitch)

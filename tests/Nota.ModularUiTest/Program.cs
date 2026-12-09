@@ -1409,6 +1409,10 @@ if (args.Contains("--piano-roll-viewport"))
         // Full MIDI range (0..127), note names at extremes, and clamping on transpose.
         Check(PianoRollView.NoteName(0) == "C\u22121" && PianoRollView.NoteName(127) == "G9",
             $"{mode}: MIDI extremes are labelled C−1 and G9");
+        Check(ClipPropsView.ParseNoteValue(PianoRollView.NoteField.Pitch, "C-1") == 0
+            && ClipPropsView.ParseNoteValue(PianoRollView.NoteField.Pitch, "C\u22121") == 0
+            && ClipPropsView.ParseNoteValue(PianoRollView.NoteField.Pitch, "G9") == 127,
+            $"{mode}: clip inspector parses ASCII and Unicode negative octaves and G9");
         NotaNote[]? moved = null;
         roll.Commit = notes => moved = notes.ToArray();
         roll.SetNotes([new NotaNote(12, 0, 1, 0.8f)], 4);
