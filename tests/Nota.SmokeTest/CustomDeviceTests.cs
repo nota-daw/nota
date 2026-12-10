@@ -31,6 +31,7 @@ internal static class CustomDeviceTests
             foreach (var r in Fuzz()) yield return r;
             foreach (var r in Running(dir)) yield return r;
             foreach (var r in Paths(dir)) yield return r;
+            foreach (var r in TremoloAndSwap(dir)) yield return r;
             foreach (var r in UndoAndTrust(dir)) yield return r;
             foreach (var r in SaveAndOpen(dir)) yield return r;
             foreach (var r in Assistant(dir)) yield return r;
@@ -210,7 +211,7 @@ internal static class CustomDeviceTests
         string alphabet = " ()[]{};,.+-*/<>=!?:0123456789lrxyabcdefghijkmnopqstuvw\n";
         var rng = new Random(127);
         int compiled = 0, refusedByEngine = 0, crashed = 0;
-        for (int i = 0; i < 1500; i++)
+        for (int i = 0; i < 10_000; i++)
         {
             var text = new System.Text.StringBuilder(seeds[i % seeds.Length]);
             int edits = 1 + rng.Next(4);
@@ -241,8 +242,46 @@ internal static class CustomDeviceTests
                 if (crashed <= 3) Console.WriteLine($"  compiler threw {ex.GetType().Name}: {ex.Message}\n{text}");
             }
         }
-        yield return (crashed == 0, $"1,500 mutated scripts never make the compiler throw ({crashed} threw)");
+        yield return (crashed == 0, $"10,000 mutated scripts never make the compiler throw ({crashed} threw)");
         yield return (refusedByEngine == 0 && compiled > 50, $"every mutated script that compiles is accepted by the engine ({compiled} compiled, {refusedByEngine} refused)");
+
+        // 10,000 byte strings into the verifier: half random, half the seeds' programs with a
+        // few bytes changed. Whatever it accepts must run a block without hanging: the
+        // verifier's bounds hold at run time (SC-014).
+        var programs = seeds.Select(x => DspCompiler.Compile(x, lib).Bytes).ToArray();
+        int t = e.AddAudioTrack();
+        int dev = e.AddBuiltinDevice(t, CustomDeviceService.AudioKind);
+        e.RenderOffline(new float[256], 128, Sr);
+        e.CustomSetTrusted(t, dev, true);
+        var block = new float[512 * 2];
+        int accepted = 0, slow = 0;
+        double worstMs = 0;
+        for (int i = 0; i < 10_000; i++)
+        {
+            byte[] bytes;
+            if (i % 2 == 0)
+            {
+                bytes = new byte[rng.Next(0, 600)];
+                rng.NextBytes(bytes);
+                if (bytes.Length >= 6 && rng.Next(2) == 0) { "NCDP"u8.CopyTo(bytes); bytes[4] = 1; bytes[5] = 0; }
+            }
+            else
+            {
+                bytes = (byte[])programs[i % programs.Length].Clone();
+                for (int k = 1 + rng.Next(4); k > 0; k--) bytes[15 + rng.Next(bytes.Length - 15)] = (byte)rng.Next(256);
+            }
+            if (e.CustomCheckProgram(bytes) is not null) continue;
+            accepted++;
+            e.CustomSetProgram(t, dev, bytes);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            e.RenderOffline(block, 512, Sr);
+            double ms = sw.Elapsed.TotalMilliseconds;
+            worstMs = Math.Max(worstMs, ms);
+            if (ms > 50) slow++;
+            e.CustomClearFault(t, dev);
+        }
+        yield return (slow == 0 && accepted > 100,
+            $"10,000 random or mutated programs: {accepted} accepted, each runs a block in bounded time (worst {worstMs:F1} ms)");
     }
 
     // ---- in the engine ---------------------------------------------------------------
@@ -370,6 +409,103 @@ internal static class CustomDeviceTests
         yield return (half, "a ternary picks per sample (half-wave rectified)");
         var branchy = Run(Device("    return [l > 0 ? lowpass(l, 20000) : 0, r];"));
         yield return (branchy.All(x => x >= 0) && branchy.Any(x => x > 0.1f), "a ternary with a filter in one side runs only that side");
+    }
+
+    // Render one second, block by block, the way the audio callback does (not offline).
+    private static float[] RenderLive(NotaEngine e)
+    {
+        e.Seek(0);
+        e.Play();
+        var left = new float[Frames];
+        var buf = new float[512 * 2];
+        for (int at = 0; at < Frames; at += 512)
+        {
+            e.RenderDeviceBlock(buf, 512);
+            for (int i = 0; i < 512 && at + i < Frames; i++) left[at + i] = buf[2 * i];
+        }
+        e.Stop();
+        return left;
+    }
+
+    // T080, T083: the tremolo against a reference computed here, within −90 dBFS; its Depth
+    // follows automation; the same render live and offline; a new script swapped in while
+    // playing cross-fades over 10 ms from the next block, with no step beyond the fade.
+    private static IEnumerable<(bool, string)> TremoloAndSwap(string dir)
+    {
+        const double Floor = 3.2e-5; // −90 dBFS
+        string tremolo = Device("    const g = 1 - depth * (0.5 + 0.5 * lfo(rate));\n    return [l * g, r * g];",
+            parms: "rate: hz(4, 0.1, 20), depth: percent(50)");
+        var (e, t, d) = Make(dir);
+        using var _ = e;
+        var svc = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-trem")));
+        var dry = Render(e);
+        svc.Apply(t, d, tremolo, checkpoint: false);
+        var wet = Render(e);
+        double ph = 0, worst = 0;
+        for (int i = 0; i < Frames; i++)
+        {
+            double g = 1 - 0.5 * (0.5 + 0.5 * Math.Sin(2 * Math.PI * ph));
+            worst = Math.Max(worst, Math.Abs(wet[i] - dry[i] * g));
+            ph += 4.0 / Sr;
+            ph -= Math.Floor(ph);
+        }
+        yield return (worst < Floor, $"the tremolo matches a reference render within −90 dBFS (worst {20 * Math.Log10(Math.Max(worst, 1e-12)):F0} dBFS)");
+
+        // The LFO runs free across renders, so each starts from the program's initial state.
+        e.CustomClearFault(t, d);
+        var live = RenderLive(e);
+        e.CustomClearFault(t, d);
+        var offline = Render(e);
+        double apart = 0;
+        for (int i = 0; i < Frames; i++) apart = Math.Max(apart, Math.Abs(live[i] - offline[i]));
+        yield return (apart < Floor, $"a live render equals the offline export (max difference {apart:E1})");
+
+        int lane = e.AddAutomationLane(t, AutomationTarget.DeviceParam, d, 1);
+        e.SetAutomationPoints(t, lane, [new AutomationPoint(0, 0f), new AutomationPoint(2, 1f)]);
+        var ramp = Render(e);
+        double Swing(int from)
+        {
+            double lo = double.MaxValue, hi = 0;
+            for (int at = from; at + 480 <= from + Sr / 4; at += 480)
+            {
+                double v = Rms(ramp, at, 480) / Math.Max(1e-9, Rms(dry, at, 480));
+                lo = Math.Min(lo, v);
+                hi = Math.Max(hi, v);
+            }
+            return lo / hi;
+        }
+        double early = Swing(0), late = Swing(3 * Sr / 4);
+        yield return (early > 0.7 && late < 0.3, $"Depth follows its automation: shallow at the start, deep at the end (low/high {early:F2} → {late:F2})");
+
+        // Swap: half level, then straight through, applied between two blocks while playing.
+        var (e2, t2, d2) = Make(dir);
+        using var __ = e2;
+        var svc2 = new CustomDeviceService(e2, new TrustStore(Path.Combine(dir, "trust-swap")));
+        var dry2 = Render(e2);
+        svc2.Apply(t2, d2, Device("    return [l * 0.5, r * 0.5];"), checkpoint: false);
+        e2.Seek(0);
+        e2.Play();
+        var outL = new float[Frames];
+        var buf = new float[512 * 2];
+        const int SwapBlock = 10;
+        for (int blk = 0; blk * 512 < Frames; blk++)
+        {
+            if (blk == SwapBlock) svc2.Apply(t2, d2, Device("    return [l, r];"), checkpoint: false);
+            e2.RenderOffline(buf, 512, Sr);
+            for (int i = 0; i < 512 && blk * 512 + i < Frames; i++) outL[blk * 512 + i] = buf[2 * i];
+        }
+        e2.Stop();
+        int at0 = SwapBlock * 512, fade = Sr / 100;
+        double before = 0, during = 0, after = 0;
+        for (int i = 0; i < at0; i++) before = Math.Max(before, Math.Abs(outL[i] - 0.5 * dry2[i]));
+        for (int k = 0; k < fade; k++)
+        {
+            double g = (double)(fade - k) / fade; // the old program's share
+            during = Math.Max(during, Math.Abs(outL[at0 + k] - dry2[at0 + k] * ((1 - g) + 0.5 * g)));
+        }
+        for (int i = at0 + fade; i < Frames; i++) after = Math.Max(after, Math.Abs(outL[i] - dry2[i]));
+        yield return (before < Floor && during < Floor && after < Floor,
+            $"a script applied while playing is heard from the next block, cross-faded over 10 ms with no step (errors {before:E1} / {during:E1} / {after:E1})");
     }
 
     private static IEnumerable<(bool, string)> UndoAndTrust(string dir)
