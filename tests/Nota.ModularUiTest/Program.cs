@@ -1332,8 +1332,8 @@ if (args.Contains("--piano-roll-viewport"))
             Check(height > 0 && Close(keys.Bounds.Height, height) && Close(grid.Bounds.Height, height)
                 && Close(scroll.Extent.Height, height) && Close(scrollbar.Maximum, 0),
                 $"{mode}, {state}: pitch surfaces and scrollbar fit the viewport");
-            Check((int)Invoke(grid, "YToPitch", 0.0)! == 108
-                && (int)Invoke(grid, "YToPitch", height - 0.001)! == 21,
+            Check((int)Invoke(grid, "YToPitch", 0.0)! == 127
+                && (int)Invoke(grid, "YToPitch", height - 0.001)! == 0,
                 $"{mode}, {state}: hit-testing reaches both pitch extremes");
         }
         CheckFit("visible lane");
@@ -1405,6 +1405,31 @@ if (args.Contains("--piano-roll-viewport"))
         Pump();
         Check(Close(Prop<double>(roll, "RowH"), 18),
             $"{mode}: unfolding a rack restores the previous keyboard zoom");
+
+        // Full MIDI range (0..127), note names at extremes, and clamping on transpose.
+        Check(PianoRollView.NoteName(0) == "C\u22121" && PianoRollView.NoteName(127) == "G9",
+            $"{mode}: MIDI extremes are labelled C−1 and G9");
+        Check(ClipPropsView.ParseNoteValue(PianoRollView.NoteField.Pitch, "C-1") == 0
+            && ClipPropsView.ParseNoteValue(PianoRollView.NoteField.Pitch, "C\u22121") == 0
+            && ClipPropsView.ParseNoteValue(PianoRollView.NoteField.Pitch, "G9") == 127,
+            $"{mode}: clip inspector parses ASCII and Unicode negative octaves and G9");
+        NotaNote[]? moved = null;
+        roll.Commit = notes => moved = notes.ToArray();
+        roll.SetNotes([new NotaNote(12, 0, 1, 0.8f)], 4);
+        roll.SelectPitch(12, add: false);
+        Check(roll.MoveSelection(-12, 0) && moved is [{ Pitch: 0 }],
+            $"{mode}: octave transpose down reaches MIDI 0");
+        Check(!roll.MoveSelection(-1, 0),
+            $"{mode}: semitone transpose down clamps at MIDI 0");
+        roll.SetNotes([new NotaNote(115, 0, 1, 0.8f)], 4);
+        roll.SelectPitch(115, add: false);
+        Check(roll.MoveSelection(12, 0) && moved is [{ Pitch: 127 }],
+            $"{mode}: octave transpose up reaches MIDI 127");
+        Check(!roll.MoveSelection(1, 0),
+            $"{mode}: semitone transpose up clamps at MIDI 127");
+        roll.Commit = null;
+        roll.SetNotes([new NotaNote(60, 1, 1, 0.5f)], 4);
+        Pump();
     }
 
     main.SetRenderScaling(1.25);
