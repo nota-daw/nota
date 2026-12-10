@@ -33,6 +33,13 @@ branch targeting `develop`.
   `.claude/skills/`: edit a skill there, then run `scripts/sync-agent-skills.sh`.
 - Before any pull request: `scripts/build.sh` (or the Linux/Windows siblings) must pass;
   it runs the smoke test that drives the engine end-to-end.
+- **Managed engine interop** follows [the C ABI boundary](ARCHITECTURE.md#the-c-abi-boundary)
+  and [the `Nota.Engine` migration](specs/127-managed-engine-library/plan.md).
+  New managed bindings for `nota_*` entry points belong in `Nota.Engine` as each capability
+  moves there. Keep P/Invoke, native layouts and handle ownership internal to the library.
+  Expose focused C# objects over the pure C ABI. Keep `IAudioEngine` in `Nota.Application`
+  and its compatibility adapter in `Nota.Infrastructure`. While a capability still lives
+  in the legacy interop code, reuse that binding until its migration slice replaces it.
 - Use [`<nota/math/Constants.h>`](src/native/nota.engine/modules/math/include/nota/math/Constants.h)
   for mathematical constants in native C++. Match the precision of the surrounding DSP
   expression and preserve existing rounding when replacing a literal.

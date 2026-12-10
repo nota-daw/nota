@@ -33,6 +33,13 @@ branch targeting `develop`.
   to refresh the copies other agents read (CI checks they match).
 - Before any pull request: `scripts/build.sh` (or the Linux/Windows siblings) must pass;
   it runs the smoke test that drives the engine end-to-end.
+- **Managed engine interop** follows [the C ABI boundary](ARCHITECTURE.md#the-c-abi-boundary)
+  and [the `Nota.Engine` migration](specs/127-managed-engine-library/plan.md).
+  New managed bindings for `nota_*` entry points belong in `Nota.Engine` as each capability
+  moves there. Keep P/Invoke, native layouts and handle ownership internal to the library.
+  Expose focused C# objects over the pure C ABI. Keep `IAudioEngine` in `Nota.Application`
+  and its compatibility adapter in `Nota.Infrastructure`. While a capability still lives
+  in the legacy interop code, reuse that binding until its migration slice replaces it.
 - **Native engine readability & architecture gates** ([`ARCHITECTURE.md`](ARCHITECTURE.md),
   [`.specify/memory/constitution.md`](.specify/memory/constitution.md), [`.clangd`](.clangd)):
   keep strict `PUBLIC include/` vs `PRIVATE src/` module boundaries (`test_headers_compile`

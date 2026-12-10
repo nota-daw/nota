@@ -55,7 +55,7 @@ engine embeddable and the UI replaceable.
 
 Managed dependency direction is strictly inward:
 `App -> Presentation -> Application`, with `Infrastructure` implementing
-Application's ports. Nothing outside `Nota.Infrastructure/Interop` may touch the engine.
+Application's ports. Managed engine callers use the application port or managed wrappers.
 
 ## Architecture rules (AR-*)
 
@@ -74,9 +74,16 @@ engine internals.
 ## The C ABI boundary
 
 `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` is the entire contract. The managed
-side reaches it only through `Nota.Infrastructure/Interop`. The ABI is sliced across
-several translation units by concern: `nota_engine_core.cpp`, `_audio`, `_track`,
-`_device`, `_rack`, `_session`, `_automation`, `_modulation`.
+side currently reaches it through bindings in `Nota.Infrastructure/Interop`. Native entry
+points are grouped by concern in `nota_engine_core.cpp`, `_audio`, `_track`, `_device`,
+`_rack`, `_session`, `_automation`, and `_modulation`.
+
+The [managed engine migration](specs/127-managed-engine-library/plan.md) places all managed
+`nota_*` bindings in the standalone `Nota.Engine` library. Its public C# API is grouped by
+engine capability. P/Invoke, native wire layouts and opaque handle ownership stay internal.
+`Nota.Infrastructure` adapts the library to `Nota.Application` ports and keeps app policies
+such as project persistence. Use the existing binding for a capability until its migration
+slice replaces it. Platform interop stays with the platform service that owns it.
 
 CMake generates the linker filters that expose the `nota_*` C ABI on macOS and Linux.
 Restricting exports keeps the dynamic loader from coalescing visible weak symbols with

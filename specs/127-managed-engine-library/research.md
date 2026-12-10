@@ -1,0 +1,26 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+
+# Research and decisions
+
+## Move ownership of interop as well as the files
+
+`Infrastructure/Interop` has 36 files with both bindings and DAW adapters. `NotaEngine.Tempo.cs` mixes raw declarations and wrapper logic. `Infrastructure/Audio/NativeEncoder.cs` and `Infrastructure/SampleStore/SampleLibraryIndex.cs` also call `NativeMethods` directly. Move those native operations behind engine APIs. `DeviceServices.cs` and `PluginCatalog.cs` implement app ports. Keep those responsibilities in infrastructure and delegate their engine calls to the library. Move the engine-specific `[DisableRuntimeMarshalling]` requirement to the library and audit the remaining infrastructure platform imports before deciding whether its copy can be removed.
+
+`RememberSampleSource` and related maps in `NotaEngine.Tracks.cs` mingle engine asset IDs with `.nota/samples` and temp-file rules. Standard engine media operations and source information belong in `Nota.Engine`. Bundle provenance, visible names and recovery rules belong with the DAW adapter/persistence. Apply the same distinction to preset restore, plugin availability/logging and application scan policy.
+
+## Use the existing ABI and expose C# capability objects
+
+`Engine.h` already groups transport, tracks, mixer, session, preview and I/O in C++. Keep that vocabulary. Existing ABI imports cover the capabilities already used by the DAW. Map them to discoverable C# operations grouped by ownership. Where the current ABI only guarantees positional access, make position explicit in the managed API. This allows complete coverage with the current ABI and defers new native identity methods until a consumer has a verified requirement for them.
+
+The engine resets numeric track IDs in `EngineLifecycle.cpp`. Audio effects expose a stable instance ID through `nota_track_device_id`. The routing ABI also exposes some instrument, MIDI effect and nested object IDs, but queries them by address and does not provide by-ID mutations. The clip `source_id` represents the source and can be shared. Use project generation for retained addresses and preserve position semantics where identity cannot be resolved safely.
+
+## Preserve explicit runtime and portability semantics
+
+`Nota.App` and `Nota.SmokeTest` copy RID/host-specific native libraries, siblings, and the scanner worker as required, using existing build properties. Retain their staging behavior until the replacement paths are verified. Test the managed library with an independent project and staged runtime of the same version. NuGet distribution and binding against arbitrary native versions are out of scope.
+
+The ABI defines process-global data-directory setup before engine creation. Plugin pumps have platform thread requirements. Import job calls are serial, while audition exposes concurrent cancellation. These lifetimes and threading contracts remain explicit in the binding and are covered by adapter tests. Control-side application scheduling remains in its host.
+
+## Keep one way to edit during migration
+
+`IAudioEngine` serves App, Presentation, Infrastructure, Application, MCP and Remote. Replacing the contract everywhere together would couple the library extraction to feature redesign. Keep app contracts and a thin capability-sliced adapter, then remove `Infrastructure/Interop` after its implementation is fully routed through the library. Preserve app-layer serialization contracts where they exist, such as project `MeterMarker` and extended note fields. See [the ownership model](data-model.md).
