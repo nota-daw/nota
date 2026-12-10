@@ -27,6 +27,7 @@ internal static class CustomDeviceTests
         {
             foreach (var r in SelfTests()) yield return r;
             foreach (var r in Compiler()) yield return r;
+            foreach (var r in Golden()) yield return r;
             foreach (var r in Fuzz()) yield return r;
             foreach (var r in Running(dir)) yield return r;
             foreach (var r in Paths(dir)) yield return r;
@@ -66,6 +67,67 @@ internal static class CustomDeviceTests
         var lib = DspIntrinsics.FromJson(e.CustomIntrinsicsJson(0));
         yield return (lib.Find("lowpass") is { Outputs: 1 } && lib.Find("svf") is { Outputs: 3 } && lib.Find("spin") is null,
             "the DSP library lists the filters and hides test-only intrinsics");
+    }
+
+    // ---- golden programs (T078) -------------------------------------------------------
+
+    // Fixtures/custom/*.js compile to the bytes in their .ncdp twins, so the program format
+    // only changes on purpose; the engine loads every golden and refuses each broken copy
+    // with the right code. NOTA_UPDATE_GOLDEN=1 rewrites the goldens (after a deliberate
+    // change to the compiler, the format or the intrinsic catalogue).
+    private static IEnumerable<(bool, string)> Golden()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d is not null && !File.Exists(Path.Combine(d.FullName, "Nota.sln"))) d = d.Parent;
+        if (d is null) { yield return (false, "golden fixtures: repo root not found"); yield break; }
+        string dir = Path.Combine(d.FullName, "tests", "Nota.SmokeTest", "Fixtures", "custom");
+        bool update = Environment.GetEnvironmentVariable("NOTA_UPDATE_GOLDEN") == "1";
+        using var e = new NotaEngine();
+        var scripts = Directory.GetFiles(dir, "*.js").OrderBy(f => f, StringComparer.Ordinal).ToArray();
+        yield return (scripts.Length >= 5, $"golden fixtures found ({scripts.Length})");
+        foreach (var js in scripts)
+        {
+            string name = Path.GetFileNameWithoutExtension(js);
+            var res = DspCompiler.Compile(File.ReadAllText(js), Lib());
+            string golden = Path.ChangeExtension(js, ".ncdp");
+            if (update && res.Ok) File.WriteAllBytes(golden, res.Bytes);
+            byte[]? want = File.Exists(golden) ? File.ReadAllBytes(golden) : null;
+            string why = res.Ok ? "" : $": {res.Errors[0].Line}:{res.Errors[0].Column} {res.Errors[0].Message}";
+            yield return (res.Ok && want is not null && res.Bytes.AsSpan().SequenceEqual(want),
+                $"{name}.js compiles to its golden program{why}");
+            if (want is null) continue;
+            yield return (e.CustomCheckProgram(want) is null, $"the engine accepts golden {name}");
+
+            int Refused(byte[] bytes) => e.CustomCheckProgram(bytes)?.Code ?? 0;
+            var magic = (byte[])want.Clone();
+            magic[0] ^= 0xFF;
+            var version = (byte[])want.Clone();
+            version[4] = 99;
+            var cut = want.AsSpan(0, want.Length / 2).ToArray();
+            int code = SectionPayload(want, "CODE") + 4; // after the instruction count
+            var opcode = (byte[])want.Clone();
+            opcode[code] = 200;
+            var register = (byte[])want.Clone();
+            register[code + 1] = 255;
+            yield return (Refused(magic) == 1 && Refused(version) == 1 && Refused(cut) == 2 && Refused(opcode) == 3
+                    && Refused(register) == 4,
+                $"broken copies of {name} are refused: magic {Refused(magic)}, version {Refused(version)}, cut {Refused(cut)}, opcode {Refused(opcode)}, register {Refused(register)} (want 1 1 2 3 4)");
+        }
+    }
+
+    // Where a section's payload starts: after the 15-byte header, each section is a tag, a
+    // u32 length and the payload (contracts/device-program.md).
+    private static int SectionPayload(byte[] program, string tag)
+    {
+        int at = 15;
+        while (at + 8 <= program.Length)
+        {
+            string t = System.Text.Encoding.ASCII.GetString(program, at, 4);
+            int len = BitConverter.ToInt32(program, at + 4);
+            if (t == tag) return at + 8;
+            at += 8 + len;
+        }
+        throw new InvalidOperationException(tag + " not found");
     }
 
     // ---- the compiler ----------------------------------------------------------------
