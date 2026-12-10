@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Presentation layer: ViewModels (CommunityToolkit.Mvvm). Depends on Application + Domain.
+<!-- Presentation layer: ViewModels (CommunityToolkit.Mvvm). Depends on Application.
      Must not reference Infrastructure or Avalonia views. -->
 <Project Sdk="Microsoft.NET.Sdk">
 
@@ -16,7 +16,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nota.Application\Nota.Application.csproj" />
-    <ProjectReference Include="..\Nota.Domain\Nota.Domain.csproj" />
   </ItemGroup>
 
 </Project>

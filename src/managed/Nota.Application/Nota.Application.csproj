@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Application layer: use-cases and ports (interfaces). Depends only on Domain. -->
+<!-- Application layer: use cases and ports (interfaces). -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -8,10 +8,6 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\Nota.Domain\Nota.Domain.csproj" />
-  </ItemGroup>
 
   <ItemGroup>
     <!-- The English reference (spec 077): every interface text by key. Embedded beside Loc so

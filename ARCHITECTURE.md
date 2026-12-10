@@ -20,7 +20,6 @@ engine embeddable and the UI replaceable.
 |  Nota.Mcp             MCP server (AI drives the app)                |
 |  Nota.Infrastructure  P/Invoke interop, .nota persistence, services |
 |  Nota.Application     ports (interfaces), use cases                 |
-|  Nota.Domain          pure domain types                             |
 +-------------------------------+-------------------------------------+
                                 |  C ABI  (nota/nota_engine.h)
 +-------------------------------+-------------------------------------+
@@ -35,8 +34,7 @@ engine embeddable and the UI replaceable.
 
 | Path | What lives there |
 |---|---|
-| `src/managed/Nota.Domain` | Pure domain types. No dependencies. |
-| `src/managed/Nota.Application` | Ports (interfaces) and use cases. Depends only on Domain. |
+| `src/managed/Nota.Application` | Ports (interfaces) and use cases. Has no project dependencies. |
 | `src/managed/Nota.Infrastructure` | P/Invoke interop (`Interop/`), `.nota` project persistence, device services. |
 | `src/managed/Nota.Presentation` | View-models. |
 | `src/managed/Nota.App` | Avalonia views, windows, device cards, input handling. Composition root. |
@@ -56,7 +54,7 @@ engine embeddable and the UI replaceable.
 | `scripts` | Per-platform build and packaging scripts. |
 
 Managed dependency direction is strictly inward:
-`App -> Presentation -> Application -> Domain`, with `Infrastructure` implementing
+`App -> Presentation -> Application`, with `Infrastructure` implementing
 Application's ports. Nothing outside `Nota.Infrastructure/Interop` may touch the engine.
 
 ## Architecture rules (AR-*)
