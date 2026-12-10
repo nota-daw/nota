@@ -34,6 +34,7 @@ internal static class ScriptingTests
             foreach (var r in Limits(service)) yield return r;
             foreach (var r in UserToolPublish(service, catalog, e, dir)) yield return r;
             foreach (var r in Drafts(service, catalog)) yield return r;
+            foreach (var r in AssistantFocus(service, catalog)) yield return r;
             foreach (var r in Sandbox(service, e)) yield return r;
             foreach (var r in Trust(service, dir)) yield return r;
             foreach (var r in ProjectRoundTrip(service, e, dir)) yield return r;
@@ -264,6 +265,36 @@ internal static class ScriptingTests
         var names = ToolSafety.ByName.Keys.Where(n => n.Contains("user_tool") || n.Contains("script")).ToList();
         yield return (names.All(n => n is "list_user_tools" or "read_user_tool" or "draft_user_tool"),
             $"scripting: the AI can list, read and draft — nothing that allows, deletes or trusts ({string.Join(", ", names)})");
+        s.Delete(item);
+    }
+
+    // ---- T055: what the user has open, for the Assistant (FR-005a) ----------------------------------------
+
+    private static IEnumerable<(bool, string)> AssistantFocus(ScriptingService s, ToolCatalog catalog)
+    {
+        var item = s.Create("Focused one", "log('open');");
+        var read = catalog.Find("read_user_tool")!;
+        object? Read()
+        {
+            var args = new AIFunctionArguments(new Dictionary<string, object?>()) { Services = catalog.Services };
+            try { return read.Function!.InvokeAsync(args).AsTask().GetAwaiter().GetResult(); }
+            catch (Exception ex) { return ex; }
+        }
+        s.Tools.Focused = null;
+        yield return (Read() is Exception ex && ex.Message.Contains("pass an id"),
+            "scripting: read_user_tool without an id asks for one when nothing is open");
+        s.Tools.Focused = item.Id;
+        var got = Read();
+        string text = got is JsonElement je ? je.GetRawText() : JsonSerializer.Serialize(got);
+        yield return (text.Contains("Focused one") && text.Contains("log("),
+            "scripting: read_user_tool without an id reads the script open in the Scripts panel");
+        var selector = new ToolSelector(catalog);
+        string[] pinned = ["read_user_tool", "draft_user_tool"];
+        var act = selector.Pick("make it louder", null, Nota.Application.Assistant.ChatMode.Act, pinned).Select(t => t.Name).ToList();
+        var ask = selector.Pick("make it louder", null, Nota.Application.Assistant.ChatMode.Ask, pinned).Select(t => t.Name).ToList();
+        yield return (act.Contains("read_user_tool") && act.Contains("draft_user_tool") && ask.Contains("read_user_tool") && !ask.Contains("draft_user_tool"),
+            "scripting: an open script offers the Assistant its read and draft tools (draft only in Act)");
+        s.Tools.Focused = null;
         s.Delete(item);
     }
 

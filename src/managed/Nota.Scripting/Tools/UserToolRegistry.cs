@@ -67,6 +67,9 @@ public sealed class UserToolRegistry : IUserToolSource, IScriptDrafts
         i.Tool is { } t ? CatalogBridge.Word(t.Can) : null, i.Enabled,
         _service.TrustOf(i).ToString().ToLowerInvariant(), i.Draft is not null)).ToList();
 
+    /// <summary>The item open in the app's Scripts panel (set by the app's AssistantFocus).</summary>
+    public Guid? Focused { get; set; }
+
     public UserToolSource? Read(Guid id) => _service.Find(id) is { } i
         ? new UserToolSource(i.Id, i.Name, i.Source, i.Draft?.Source, i.Draft?.Request,
             i.Tool is { } t ? JsonSerializer.Serialize(new { name = t.Name, description = t.Description, can = CatalogBridge.Word(t.Can), schema = JsonDocument.Parse(t.SchemaJson()).RootElement }) : null)

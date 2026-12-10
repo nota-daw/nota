@@ -34,6 +34,9 @@ public interface IScriptDrafts
     /// <summary>Create or replace the draft of item <paramref name="id"/> (a new item when null).
     /// Throws with line and column when the source does not parse or its declaration is invalid.</summary>
     Guid Draft(Guid? id, string source, string by, string request);
+    /// <summary>The item open in the app's editor that the user is working on, if any
+    /// (specs/127 FR-005a): <c>read_user_tool</c> without an id reads it.</summary>
+    Guid? Focused => null;
 }
 
 public sealed record UserToolSummary(Guid Id, string Name, string? Slug, string Kind, string? Can, bool Enabled, string Trust, bool HasDraft);

@@ -121,6 +121,13 @@ public sealed class Settings
     /// <summary>Width of the Assistant panel in design units, set by dragging its left edge
     /// (specs/098). Clamped 280 – 560; 360 by default.</summary>
     public double AssistantWidth { get; set; } = 360;
+    /// <summary>The Scripts panel (specs/127 FR-005a) was shown in the right-hand area when the
+    /// user last showed or hid it; restored on launch. It shares the area's width with the
+    /// Assistant (<see cref="AssistantWidth"/>).</summary>
+    public bool ScriptsShown { get; set; }
+    /// <summary>Scripts' share of the right-hand area's height when Scripts and the Assistant
+    /// are both shown (specs/127), 0.2 – 0.8; 0.55 by default.</summary>
+    public double ScriptsSplit { get; set; } = 0.55;
     /// <summary>Where the Assistant's answers come from (specs/124): search only (specs/098),
     /// the user's Ollama or OpenAI-compatible server, or a bundled model.</summary>
     public Nota.Application.Assistant.Model.ModelSourceKind AssistantSource { get; set; }

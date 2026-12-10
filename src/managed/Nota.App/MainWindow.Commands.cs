@@ -75,6 +75,7 @@ public partial class MainWindow
         B("view.modular", () => SetView(MainView.Modular));
         B("view.mixer", ToggleMixer);
         B("view.assistant", ToggleAssistant);
+        B("view.scripts", ToggleScripts);
         B("view.mixerFloat", () => SetMixerFloating(!MixerFloating));
         B("view.midiRoutes", ToggleMidiRoutes);   // specs/115
         B("view.connectPhone", ShowConnectPhone);

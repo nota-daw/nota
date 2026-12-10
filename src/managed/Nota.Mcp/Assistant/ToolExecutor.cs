@@ -45,8 +45,11 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
         return best.Count > 0 && best[0].Safety != Safety.Read;
     }
 
-    public IToolTurn Begin(string request, string? previousRequest, ChatMode mode) =>
-        new Turn(this, _selector.Pick(request, previousRequest, mode), mode);
+    public IToolTurn Begin(string request, string? previousRequest, ChatMode mode) => Begin(request, previousRequest, mode, null);
+
+    /// <summary>A turn that also offers <paramref name="pinned"/> tools (what the user has open, specs/127).</summary>
+    public IToolTurn Begin(string request, string? previousRequest, ChatMode mode, IReadOnlyList<string>? pinned) =>
+        new Turn(this, _selector.Pick(request, previousRequest, mode, pinned), mode);
 
     private sealed class Turn : IToolTurn
     {

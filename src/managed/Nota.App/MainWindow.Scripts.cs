@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The detail panel's Scripts tab (specs/127 T027/T029): the panel is built on first use and
-// hosted like the clip editors. A running script is stopped (and so reverted) before another
-// project opens, before Undo, and when Nota quits.
+// The Scripts panel (specs/127 T051, FR-005a): in the right-hand area over the Assistant, each
+// shown on its own (view.scripts, the title-bar key, View ▸ Scripts), split top and bottom when
+// both are. The panel is built on first use. A running script is stopped (and so reverted)
+// before another project opens, before Undo, and when Nota quits.
 
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Nota.Application.Palette;
 using Avalonia.Interactivity;
@@ -29,22 +31,112 @@ public partial class MainWindow
         _scriptsPanel = new ScriptsPanel(svc, (title, message, yes) =>
             new ConfirmWindow(title, message, yes, Loc.T("common.cancel")).ShowDialog<bool>(this));
         _scriptsPanel.Status += text => { if (_vm is not null) _vm.StatusText = text; };
+        _scriptsPanel.Focused += item => AssistantFocus.Script = item;
+        ScriptsHost.Content = _scriptsPanel;
         return _scriptsPanel;
     }
 
-    private void OnDetailScripts(object? sender, RoutedEventArgs e) => ShowScriptsPanel();
+    // ---- the side area: Scripts over the Assistant (FR-005a, research R21) ----------------------
 
-    private void ShowScriptsPanel()
+    internal bool IsScriptsShown => ScriptsSide.IsVisible;
+
+    private void OnToggleScriptsButton(object? sender, RoutedEventArgs e)
     {
-        var panel = ScriptsPanelView();
-        SetHost(ClipDetailHost, panel);
-        SetDetailChip(-1, Loc.T("scripts.tab"));
-        if (DetailFloating) return;
-        DetailScriptsBtn.IsChecked = true;
-        DetailDevicesBtn.IsChecked = false;
-        DetailClipBtn.IsChecked = false;
-        DetailPatternBtn.IsChecked = false;
-        ShowDetail(380, honorPersist: true);
+        _commands.Run("view.scripts");
+        SyncScriptsToggle();
+    }
+
+    private void OnScriptsClose(object? sender, RoutedEventArgs e) => HideScripts();
+
+    private void OnScriptsNew(object? sender, RoutedEventArgs e) => ScriptsPanelView().NewScript();
+
+    private void SyncScriptsToggle() => ScriptsToggle.IsChecked = IsScriptsShown;
+
+    internal void ToggleScripts()
+    {
+        if (IsScriptsShown) HideScripts();
+        else ShowScripts();
+    }
+
+    internal void ShowScripts()
+    {
+        ScriptsPanelView();
+        ScriptsSide.IsVisible = true;
+        LayoutSide();
+        RememberScripts(shown: true);
+        SyncScriptsToggle();
+    }
+
+    internal void HideScripts()
+    {
+        _scriptsPanel?.SaveIfEdited();
+        ScriptsSide.IsVisible = false;
+        AssistantFocus.Script = null;
+        LayoutSide();
+        RememberScripts(shown: false);
+        SyncScriptsToggle();
+        Timeline.Focus();
+    }
+
+    /// <summary>The side area's narrowest width: the Scripts panel needs more than the Assistant.</summary>
+    private double SideMinWidth => ScriptsSide.IsVisible ? ScriptsMinWidth : AssistantMinWidth;
+
+    /// <summary>Lay out the right-hand area for what is shown: nothing (the column closes), one
+    /// panel (full height) or both (split top and bottom at the remembered ratio).</summary>
+    private void LayoutSide()
+    {
+        bool scripts = ScriptsSide.IsVisible, assistant = AssistantPanel.IsVisible;
+        var col = WorkGrid.ColumnDefinitions[2];
+        SideDock.IsVisible = scripts || assistant;
+        AssistantSplitter.IsVisible = SideDock.IsVisible;
+        SideSplitter.IsVisible = scripts && assistant;
+        if (!SideDock.IsVisible)
+        {
+            col.MinWidth = 0;
+            col.Width = new GridLength(0);
+            return;
+        }
+        col.MinWidth = SideMinWidth;
+        col.MaxWidth = AssistantMaxWidth;
+        col.Width = new GridLength(Math.Clamp(AssistantSettings.Current.AssistantWidth, SideMinWidth, AssistantMaxWidth));
+        var rows = SideDock.RowDefinitions;
+        double split = Math.Clamp(AssistantSettings.Current.ScriptsSplit, 0.2, 0.8);
+        rows[0].Height = !scripts ? new GridLength(0) : assistant ? new GridLength(split, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
+        rows[2].Height = !assistant ? new GridLength(0) : scripts ? new GridLength(1 - split, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
+        rows[0].MinHeight = scripts && assistant ? 160 : 0;
+        rows[2].MinHeight = scripts && assistant ? 160 : 0;
+        FitAssistant();
+    }
+
+    private void RestoreScripts()
+    {
+        SideSplitter.DragCompleted += (_, _) =>
+        {
+            var rows = SideDock.RowDefinitions;
+            double top = rows[0].ActualHeight, bottom = rows[2].ActualHeight;
+            if (top + bottom <= 0) return;
+            var settings = AssistantSettings;
+            settings.Current.ScriptsSplit = Math.Round(Math.Clamp(top / (top + bottom), 0.2, 0.8), 3);
+            settings.Save();
+            LayoutSide();
+        };
+        SideSplitter.DoubleTapped += (_, _) =>
+        {
+            var settings = AssistantSettings;
+            settings.Current.ScriptsSplit = 0.55;
+            settings.Save();
+            LayoutSide();
+        };
+        if (AssistantSettings.Current.ScriptsShown) ShowScripts();
+        SyncScriptsToggle();
+    }
+
+    private static void RememberScripts(bool shown)
+    {
+        var settings = AssistantSettings;
+        if (settings.Current.ScriptsShown == shown) return;
+        settings.Current.ScriptsShown = shown;
+        settings.Save();
     }
 
     private async Task StopScriptsAsync()

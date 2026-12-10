@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The Scripts tab of the detail panel (specs/127 T026, mockup.html § 1). Left: the project's
-// scripts and the library's, with a search. Middle: the editor with Run/Stop, the trust and
-// draft bars, and the console. Right: the tool inspector (ToolInspector.cs). Ctrl+S saves; Run
+// The Scripts panel (specs/127 T026, T052), in the right-hand area above the Assistant: the
+// item picker (a flyout with the project's scripts and the library's, a search and New
+// script) with Run/Stop, the trust and draft bars, the editor, the tool section (the
+// inspector, ToolInspector.cs, folded under the editor) and the console. Ctrl+S saves; Run
 // saves first. A run is one undo step; a failing run is reverted and says where.
 
 using System;
@@ -13,6 +14,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -43,10 +45,14 @@ internal sealed partial class ScriptsPanel : Grid
     private readonly ScrollViewer _consoleScroll;
     private readonly TextBlock _status = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center };
     private readonly ToolInspector _inspector;
+    private readonly TextBlock _inspectorTitle = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextSecondary, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _picker;
+    private readonly Flyout _pick;
     private readonly Grid _body;
     private readonly TextBlock _empty;
 
     private ScriptItem? _item;
+    private Draft? _seenDraft;   // the open item's draft the editor has shown (T054)
     private bool _loading, _dirty, _showingDraft, _projectTrustDismissed;
     private CancellationTokenSource? _run;
 
@@ -58,35 +64,54 @@ internal sealed partial class ScriptsPanel : Grid
         _svc = svc;
         _ask = ask;
         Background = NotaPalette.Panel;
-        RowDefinitions = new RowDefinitions("Auto,*");
-        ColumnDefinitions = new ColumnDefinitions("210,Auto,*,Auto,250");
+        // One column, for the right-hand area beside the Assistant (FR-005a, research R21): the
+        // project trust bar, the item picker with Run, then the editor, the tool section and the
+        // console.
+        RowDefinitions = new RowDefinitions("Auto,Auto,*");
+        MinWidth = 320;
 
-        // ---- left: the list ----------------------------------------------------------------
+        // ---- the picker: a flyout with the search, the list and New script -------------------
         _search = new TextBox { Classes = { "search" }, Watermark = Loc.T("scripts.find"), Margin = new Thickness(8, 8, 8, 6) };
         _search.TextChanged += (_, _) => RebuildList();
         var newBtn = new Button { Classes = { "ghost" }, Content = Loc.T("scripts.new_script"), HorizontalAlignment = HorizontalAlignment.Left };
-        newBtn.Click += (_, _) => NewScript();
-        var left = new DockPanel();
+        newBtn.Click += (_, _) => { _pick.Hide(); NewScript(); };
+        var listPane = new DockPanel { Width = 300, MaxHeight = 420 };
         DockPanel.SetDock(_search, Dock.Top);
-        left.Children.Add(_search);
+        listPane.Children.Add(_search);
         var foot = new Border { Padding = new Thickness(8, 6), BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 1, 0, 0), Child = newBtn };
         DockPanel.SetDock(foot, Dock.Bottom);
-        left.Children.Add(foot);
-        left.Children.Add(new ScrollViewer { Content = _list, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
-        AddCell(left, 1, 0);
-        AddCell(Seam(), 1, 1);
+        listPane.Children.Add(foot);
+        listPane.Children.Add(new ScrollViewer { Content = _list, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        _pick = new Flyout { Content = listPane, Placement = PlacementMode.BottomEdgeAlignedLeft };
+        _pick.Opened += (_, _) => _search.Focus();
+        _picker = new Button
+        {
+            Classes = { "ghost" }, Height = 26, Padding = new Thickness(6, 0), MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalContentAlignment = HorizontalAlignment.Left, Flyout = _pick,
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6,
+                Children = { _title, new Glyph { Kind = GlyphKind.ChevronDown, Width = 12, Height = 12, Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center } },
+            },
+        };
+        _title.TextTrimming = TextTrimming.CharacterEllipsis;
+        ToolTip.SetTip(_picker, Loc.T("scripts.pick_tip"));
 
-        // ---- middle: header, bars, editor, console ---------------------------------------
         _runBtn = new Button
         {
             Classes = { "primary" }, Padding = new Thickness(10, 0), Height = 24,
             Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _runGlyph, _runLabel } },
         };
         _runBtn.Click += (_, _) => _ = RunOrStopAsync();
-        var header = new DockPanel { Height = 36, Margin = new Thickness(12, 0, 10, 0) };
+        var header = new DockPanel { Margin = new Thickness(6, 4, 10, 4) };
         DockPanel.SetDock(_runBtn, Dock.Right);
         header.Children.Add(_runBtn);
-        header.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { _title, _meta } });
+        _meta.Margin = new Thickness(6, 0, 0, 0);
+        _meta.TextTrimming = TextTrimming.CharacterEllipsis;
+        header.Children.Add(new StackPanel { Children = { _picker, _meta }, VerticalAlignment = VerticalAlignment.Center });
+        var headerRow = new Border { BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 0, 0, 1), Child = header };
+        SetRow(headerRow, 1);
+        Children.Add(headerRow);
 
         _projectTrust = Bar(GlyphKind.Lock, NotaPalette.Warning,
             (Loc.T("scripts.trust.review"), false, ReviewProjectTrust),
@@ -102,6 +127,30 @@ internal sealed partial class ScriptsPanel : Grid
         _editor.TextChanged += (_, _) => { if (_loading || _showingDraft) return; _dirty = true; UpdateHeader(); };
         _editor.TextArea.Caret.PositionChanged += (_, _) => UpdateStatus();
         _editor.KeyDown += OnEditorKey;
+        _editor.GotFocus += (_, _) => Focused?.Invoke(_item);
+
+        // ---- the tool section: the inspector, folded under the editor ------------------------
+        _inspector = new ToolInspector(svc) { MaxHeight = 280 };
+        _inspector.Renamed += () => UpdateHeader();
+        _inspector.IsVisible = InspectorOpen;
+        var fold = new Glyph { Kind = GlyphKind.ChevronDown, Width = 12, Height = 12, Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+        fold.RenderTransform = InspectorOpen ? null : new RotateTransform(-90);
+        var foldHead = new Button
+        {
+            Classes = { "ghost" }, Height = 24, Padding = new Thickness(10, 0), HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left, CornerRadius = NotaRadius.Docked,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { fold, _inspectorTitle } },
+        };
+        foldHead.Click += (_, _) =>
+        {
+            InspectorOpen = !InspectorOpen;
+            _inspector.IsVisible = InspectorOpen;
+            fold.RenderTransform = InspectorOpen ? null : new RotateTransform(-90);
+        };
+        var inspectorPane = new DockPanel { Background = NotaPalette.Panel };
+        DockPanel.SetDock(foldHead, Dock.Top);
+        inspectorPane.Children.Add(foldHead);
+        inspectorPane.Children.Add(_inspector);
 
         var consoleHead = new DockPanel { Margin = new Thickness(10, 4, 6, 0) };
         var clear = new Button { Classes = { "ghost" }, Content = Loc.T("scripts.console.clear"), Padding = new Thickness(6, 0), Height = 20 };
@@ -117,35 +166,39 @@ internal sealed partial class ScriptsPanel : Grid
 
         var statusRow = new Border { Height = 22, Padding = new Thickness(10, 0), BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 1, 0, 0), Child = _status };
 
-        _body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto,Auto") };
-        _body.Children.Add(Row(new Border { BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 0, 0, 1), Child = header }, 0));
-        _body.Children.Add(Row(_trust.Bar, 1));
-        _body.Children.Add(Row(_draft.Bar, 2));
-        _body.Children.Add(Row(_problem.Bar, 3));
-        _body.Children.Add(Row(_editor, 4));
+        _body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto,Auto,Auto") };
+        _body.Children.Add(Row(_trust.Bar, 0));
+        _body.Children.Add(Row(_draft.Bar, 1));
+        _body.Children.Add(Row(_problem.Bar, 2));
+        _body.Children.Add(Row(_editor, 3));
+        _body.Children.Add(Row(new Border { BorderBrush = NotaPalette.Seam, BorderThickness = new Thickness(0, 1, 0, 0), Child = inspectorPane }, 4));
         _body.Children.Add(Row(new Border { BorderBrush = NotaPalette.Seam, BorderThickness = new Thickness(0, 1, 0, 0), Child = consolePane }, 5));
         _body.Children.Add(Row(statusRow, 6));
         _empty = new TextBlock
         {
-            Text = Loc.T("scripts.empty"), Foreground = NotaPalette.TextTertiary, FontSize = NotaType.Body,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Text = Loc.T("scripts.empty"), Foreground = NotaPalette.TextTertiary, FontSize = NotaType.Body, TextWrapping = TextWrapping.Wrap,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0),
         };
-        AddCell(_body, 1, 2);
-        AddCell(_empty, 1, 2);
-        AddCell(Seam(), 1, 3);
+        SetRow(_body, 2);
+        Children.Add(_body);
+        SetRow(_empty, 2);
+        Children.Add(_empty);
 
-        // ---- right: the inspector -----------------------------------------------------------
-        _inspector = new ToolInspector(svc);
-        _inspector.Renamed += () => UpdateHeader();
-        AddCell(_inspector, 1, 4);
-
-        var top = _projectTrust.Bar;
-        SetColumnSpan(top, 5);
-        Children.Add(top);
+        Children.Add(_projectTrust.Bar);   // row 0
 
         _svc.Changed += () => Dispatcher.UIThread.Post(Refresh);
         Refresh();
     }
+
+    // The tool section: folded at first so the editor keeps its height; it stays as the user left it
+    // while the app runs.
+    private static bool InspectorOpen;
+
+    /// <summary>The user is working in this item's editor (AssistantFocus, research R21).</summary>
+    public event Action<ScriptItem?>? Focused;
+
+    /// <summary>The item shown in the editor.</summary>
+    public ScriptItem? Current => _item;
 
     /// <summary>Whether a script is running from this panel.</summary>
     public bool Running => _run is not null;
@@ -180,7 +233,15 @@ internal sealed partial class ScriptsPanel : Grid
         if (_item is not null && _svc.Find(_item.Id) is null) _item = null;
         _item ??= _svc.Items.FirstOrDefault();
         RebuildList();
-        ShowItem(keepText: _dirty);
+        // A new draft for the open item (the Assistant at work, FR-005a) shows at once, unless
+        // the user has typed something not yet saved.
+        if (_item?.Draft is { } d && !ReferenceEquals(d, _seenDraft) && !_dirty)
+        {
+            _showingDraft = true;
+            ShowItem(keepText: false);
+        }
+        else ShowItem(keepText: _dirty);
+        _seenDraft = _item?.Draft;
         int untrusted = _svc.ProjectItems.Count(i => _svc.TrustOf(i) == ScriptTrustState.Untrusted);
         _projectTrust.Text.Text = Loc.Plural("scripts.trust.project", untrusted);
         _projectTrust.Bar.IsVisible = untrusted > 0 && !_projectTrustDismissed;
@@ -233,6 +294,7 @@ internal sealed partial class ScriptsPanel : Grid
         cell.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(cell).Properties.IsRightButtonPressed) return;
+            _pick.Hide();
             Select(item);
         };
         cell.ContextMenu = ItemMenu(item);
@@ -276,8 +338,10 @@ internal sealed partial class ScriptsPanel : Grid
         _item = item;
         _dirty = false;
         _showingDraft = item.Draft is not null;
+        _seenDraft = item.Draft;
         RebuildList();
         ShowItem(keepText: false);
+        Focused?.Invoke(item);
     }
 
     // ---- the item -----------------------------------------------------------------------------
@@ -287,7 +351,10 @@ internal sealed partial class ScriptsPanel : Grid
         _body.IsVisible = _item is not null;
         _empty.IsVisible = _item is null;
         _inspector.Show(_item);
+        _picker.IsVisible = true;
+        if (_item is null) _title.Text = Loc.T("scripts.pick_none");
         if (_item is not { } item) return;
+        _inspectorTitle.Text = item.Tool is null ? Loc.T("scripts.inspector.script") : Loc.T("scripts.inspector.tool");
         if (item.Draft is null) _showingDraft = false;
         if (!keepText)
         {
@@ -495,16 +562,7 @@ internal sealed partial class ScriptsPanel : Grid
 
     // ---- building blocks -----------------------------------------------------------------------------
 
-    private void AddCell(Control c, int row, int col)
-    {
-        SetRow(c, row);
-        SetColumn(c, col);
-        Children.Add(c);
-    }
-
     private static Control Row(Control c, int row) { SetRow(c, row); return c; }
-
-    private static Border Seam() => new() { Width = 1, Background = NotaPalette.Seam };
 
     private static (Border, TextBlock) Bar(GlyphKind icon, IBrush ink, params (string Label, bool Primary, Action Click)[] buttons)
     {

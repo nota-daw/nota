@@ -2114,9 +2114,11 @@ Coverage:
 
 ## Scripts and your own tools
 
-- **Scripts tab** in the detail panel (Devices · Pattern · Clip · Scripts): the project's
-  scripts and the library's, a code editor (line numbers, syntax by weight, the failing line
-  marked), Run / Stop (Ctrl+Enter, Ctrl+S saves) and a console with the run's log lines.
+- **Scripts panel** on the right, above the Assistant (View → Scripts, the title-bar key, the
+  palette's Show scripts); with both open they split the height (drag the splitter, double-click
+  it to reset). A picker with the project's scripts and the library's, a code editor (line
+  numbers, syntax by weight, the failing line marked), Run / Stop (Ctrl+Enter, Ctrl+S saves),
+  a folding tool section and a console with the run's log lines.
 - **JavaScript over every MCP operation**: a script calls `nota.<operation>({...})` for any
   tool the MCP server has (`nota.list()`, `nota.describe(name)`), plus `log`, `warn`,
   `clamp`, `jitter`, `seed`. A run is **one undo step**; an error, a limit or Stop reverts
@@ -2130,7 +2132,9 @@ Coverage:
   deleting call asks first from the panel.
 - **AI drafts**: the AI can list and read your tools and propose a new version
   (`list_user_tools`, `read_user_tool`, `draft_user_tool`); a draft never runs until you
-  **Allow** it, and your allowed version keeps working meanwhile.
+  **Allow** it, and your allowed version keeps working meanwhile. The Assistant knows which
+  script is open ("fix this", "add a parameter"); `read_user_tool` without an id reads it, and
+  a draft for it shows in the editor at once.
 - **Trust**: scripts are saved in the library or embedded in the project (format v38). A
   project's script from outside this Nota opens off until you allow it; changing a script
   outside Nota turns it off again.

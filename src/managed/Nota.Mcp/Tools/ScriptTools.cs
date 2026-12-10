@@ -25,9 +25,15 @@ public sealed class ScriptTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public Task<IReadOnlyList<UserToolSummary>> ListUserTools() => Read(() => Drafts.List());
 
     [McpServerTool(Name = "read_user_tool"), ToolSafety(Safety.Read), Description(
-        "Read a script or tool by id: its allowed source, its declaration (name, description, can, JSON schema) and the pending draft if any.")]
-    public Task<UserToolSource> ReadUserTool([Description("The item's id from list_user_tools")] string id)
-        => Read(() => Drafts.Read(ParseId(id)) ?? throw new ArgumentException($"There is no script with id {id}"));
+        "Read a script or tool by id: its allowed source, its declaration (name, description, can, JSON schema) and the pending draft if any. "
+        + "Without an id, reads the one the user has open in the Scripts panel.")]
+    public Task<UserToolSource> ReadUserTool([Description("The item's id from list_user_tools; omit for the one open in the Scripts panel")] string? id = null)
+        => Read(() =>
+        {
+            Guid target = id is { Length: > 0 } ? ParseId(id)
+                : Drafts.Focused ?? throw new ArgumentException("No script is open in the Scripts panel: pass an id from list_user_tools");
+            return Drafts.Read(target) ?? throw new ArgumentException($"There is no script with id {target}");
+        });
 
     [McpServerTool(Name = "draft_user_tool"), ToolSafety(Safety.Change), Description(
         "Write a script or user tool as a DRAFT for the user to review: JavaScript calling Nota's operations as "

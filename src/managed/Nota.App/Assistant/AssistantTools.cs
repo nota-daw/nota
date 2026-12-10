@@ -24,7 +24,9 @@ internal sealed class AssistantTools(McpService mcp, IAudioEngine engine, IEngin
     });
 
     public IToolTurn Begin(string request, string? previousRequest, ChatMode mode) =>
-        _executor.Value.Begin(request, previousRequest, mode);
+        _executor.Value.Begin(request, previousRequest, mode, AssistantFocus.PinnedTools);
+
+    public string? Focus => AssistantFocus.Describe();
 
     public bool WantsChange(string request) => _executor.Value.WantsChange(request);
 }

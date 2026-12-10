@@ -154,11 +154,11 @@ the user waived it for the spec only).
 
 **Independent test**: quickstart.md step 1 row 8.
 
-- [ ] T051 [US1] Move the Scripts panel into the right-hand area in `src/managed/Nota.App/MainWindow.axaml` and `MainWindow.Scripts.cs`: the Assistant column becomes a two-row dock (Scripts · horizontal `GridSplitter` · Assistant), each shown independently, one alone takes the full height; a Scripts toggle beside `AssistantToggle` (a `Glyph`, sentence-case tooltip), a View menu item and a palette command; split ratio and column width kept in settings; remove `DetailScriptsBtn` and the detail-panel hosting from `MainWindow.axaml` and `MainWindow.Detail.cs` (research R21)
-- [ ] T052 [US1] Narrow layout of `src/managed/Nota.App/Scripting/ScriptsPanel.cs` for the side area: the item list becomes a picker with search above the editor, the tool inspector a collapsible section under it, the console stays at the bottom; minimum width 320 — per DESIGN.md
-- [ ] T053 [US1] `AssistantFocus` in `src/managed/Nota.App/Assistant/AssistantFocus.cs`: the focused script (and later device); one context line added to each Assistant request in `MainWindow.Assistant.cs`; `read_user_tool` without an id returns the focused item (research R21)
-- [ ] T054 [US2] When an Assistant draft targets the item open in the Scripts panel, show it at once with the draft bar and diff (with T042), without a list click
-- [ ] T055 [P] [US1] Smoke case `ScriptingTests.RunAssistantFocus()`: with a focused item the request context names it and `read_user_tool {}` returns it; with none it asks for an id
+- [X] T051 [US1] Move the Scripts panel into the right-hand area in `src/managed/Nota.App/MainWindow.axaml` and `MainWindow.Scripts.cs`: the Assistant column becomes a two-row dock (Scripts · horizontal `GridSplitter` · Assistant), each shown independently, one alone takes the full height; a Scripts toggle beside `AssistantToggle` (a `Glyph`, sentence-case tooltip), a View menu item and a palette command; split ratio and column width kept in settings; remove `DetailScriptsBtn` and the detail-panel hosting from `MainWindow.axaml` and `MainWindow.Detail.cs` (research R21)
+- [X] T052 [US1] Narrow layout of `src/managed/Nota.App/Scripting/ScriptsPanel.cs` for the side area: the item list becomes a picker with search above the editor, the tool inspector a collapsible section under it, the console stays at the bottom; minimum width 320 — per DESIGN.md
+- [X] T053 [US1] `AssistantFocus` in `src/managed/Nota.App/Assistant/AssistantFocus.cs`: the focused script (and later device); one context line added to each Assistant request in `MainWindow.Assistant.cs`; `read_user_tool` without an id returns the focused item (research R21)
+- [X] T054 [US2] When an Assistant draft targets the item open in the Scripts panel, show it at once with the draft bar and diff (with T042), without a list click
+- [X] T055 [P] [US1] Smoke case `ScriptingTests.RunAssistantFocus()`: with a focused item the request context names it and `read_user_tool {}` returns it; with none it asks for an id
 
 **Checkpoint**: delivery step 1 is shippable — the MVP.
 

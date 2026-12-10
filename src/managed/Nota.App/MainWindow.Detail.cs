@@ -343,7 +343,6 @@ public partial class MainWindow
         });
         DetailClipBtn.IsEnabled = true;
         DetailClipBtn.IsChecked = true;
-        DetailScriptsBtn.IsChecked = false;
         DetailDevicesBtn.IsChecked = false;
         DetailPatternBtn.IsChecked = false;
         ShowDetail(250, honorPersist: true);
@@ -474,7 +473,6 @@ public partial class MainWindow
         if (DetailFloating) return;   // floating: top pane only
         DetailPatternBtn.IsEnabled = true;
         DetailPatternBtn.IsChecked = true;
-        DetailScriptsBtn.IsChecked = false;
         DetailDevicesBtn.IsChecked = false;
         DetailClipBtn.IsChecked = false;
         ShowDetail(260, honorPersist: true);
@@ -534,7 +532,6 @@ public partial class MainWindow
         if (DetailFloating || takeOverPanel) SetHost(DeviceHost, _deviceChain);
         if (DetailFloating || !takeOverPanel) return;   // floating: bottom pane only, don't touch the docked row/tabs
         DetailDevicesBtn.IsChecked = true;
-        DetailScriptsBtn.IsChecked = false;
         DetailPatternBtn.IsChecked = false;
         DetailClipBtn.IsChecked = false;
         // Devices: exactly the cards' height — the 1px seam, the 32px toolbar, the chain inset
@@ -752,7 +749,6 @@ public partial class MainWindow
         if (DetailFloating) return;   // floating: top pane only
         DetailClipBtn.IsEnabled = true;
         DetailClipBtn.IsChecked = true;
-        DetailScriptsBtn.IsChecked = false;
         DetailDevicesBtn.IsChecked = false;
         DetailPatternBtn.IsChecked = false;
         ShowDetail(250, honorPersist: true);
@@ -1186,7 +1182,6 @@ public partial class MainWindow
         if (DetailFloating) return;   // floating: top pane only
         DetailClipBtn.IsEnabled = true;
         DetailClipBtn.IsChecked = true;
-        DetailScriptsBtn.IsChecked = false;
         DetailDevicesBtn.IsChecked = false;
         DetailPatternBtn.IsChecked = false;
         ShowDetail(250, honorPersist: true);
@@ -1910,7 +1905,6 @@ public partial class MainWindow
         DetailClipBtn.IsEnabled = true;   // a clip is now available to edit
         if (!show) return;
         DetailClipBtn.IsChecked = true;
-        DetailScriptsBtn.IsChecked = false;
         DetailDevicesBtn.IsChecked = false;
         DetailPatternBtn.IsChecked = false;
         ShowDetail(250, honorPersist: true);

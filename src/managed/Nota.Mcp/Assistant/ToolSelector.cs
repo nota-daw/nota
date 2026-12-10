@@ -108,10 +108,13 @@ public sealed class ToolSelector
     }
 
     /// <summary>What a request starts with: the always-on tools, then the best <see cref="Top"/>.</summary>
-    public IReadOnlyList<ToolDescriptor> Pick(string request, string? previousRequest, ChatMode mode)
+    public IReadOnlyList<ToolDescriptor> Pick(string request, string? previousRequest, ChatMode mode, IReadOnlyList<string>? pinned = null)
     {
         var picked = new List<ToolDescriptor>();
         if (_catalog.Find(Overview) is { } overview) picked.Add(overview);
+        // Tools the context makes certain (an open script: read and draft it, specs/127 FR-005a).
+        foreach (var name in pinned ?? [])
+            if (_catalog.Find(name) is { } t && !picked.Contains(t) && (mode == ChatMode.Act || t.Safety == Safety.Read)) picked.Add(t);
         string query = previousRequest is { Length: > 0 } prev ? request + "\n" + prev : request;
         foreach (var t in Rank(query, mode, Top))
             if (!picked.Contains(t)) picked.Add(t);
