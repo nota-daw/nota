@@ -49,6 +49,7 @@ internal sealed partial class CodeEditor : TextEditor
         TextArea.TextView.BackgroundRenderers.Add(_error);
         _diff = new DiffRenderer();
         TextArea.TextView.BackgroundRenderers.Add(_diff);
+        InitCompletion();
     }
 
     /// <summary>The 1-based line to mark, or null.</summary>

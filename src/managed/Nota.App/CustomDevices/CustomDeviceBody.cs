@@ -23,6 +23,9 @@ namespace Nota.App.CustomDevices;
 
 internal sealed class CustomDeviceBody : IDeviceBody
 {
+    /// <summary>The engine's kind for a Custom audio effect.</summary>
+    public const int Kind = CustomDeviceService.AudioKind;
+
     private const double CellW = 58;
 
     public double Width => 700;
@@ -38,10 +41,14 @@ internal sealed class CustomDeviceBody : IDeviceBody
         return edit;
     }
 
-    private static void Open(DeviceCardContext ctx, int deviceIndex, Control anchor)
+    private static void Open(DeviceCardContext ctx, int deviceIndex, Control anchor) =>
+        Open(ctx.Engine, ctx.TrackId, deviceIndex, anchor, ctx.RequestRebuild);
+
+    /// <summary>Open a custom device's editor (the card's Edit, its menu, the palette).</summary>
+    public static void Open(IAudioEngine engine, int trackId, int deviceIndex, Control? anchor, Action applied)
     {
         if (Service is not { } svc) return;
-        DeviceEditorWindow.Show(svc, ctx.Engine, ctx.TrackId, deviceIndex, TopLevel.GetTopLevel(anchor) as Window, ctx.RequestRebuild);
+        DeviceEditorWindow.Show(svc, engine, trackId, deviceIndex, anchor is null ? null : TopLevel.GetTopLevel(anchor) as Window, applied);
     }
 
     public Control Build(DeviceCardContext ctx, int deviceIndex)

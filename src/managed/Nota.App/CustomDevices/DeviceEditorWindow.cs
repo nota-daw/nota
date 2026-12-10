@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // A custom device's editor (specs/127 T100, T101): one window per device, opened from the
-// card's Edit and brought forward when it is open. The header names the track and device and
+// card's Edit or its right-click menu and brought forward when it is open. Names complete
+// as they are typed (the library, the script's parameters, the entry points). The header names the track and device and
 // holds Apply (Ctrl+S); the script below is checked as the user types (the compiler, then the
 // engine's verifier) and the first problem is marked on its line and said under the editor.
 // Apply is one undo step ("Edit custom device"). Unapplied text is kept per device while Nota
@@ -118,6 +119,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         root.Children.Add(_code);
         Content = root;
 
+        _code.Completions = Completions;
         _code.Load(Drafts.GetValueOrDefault((trackId, deviceIndex)) ?? _appliedText, readOnly: false);
         _code.TextChanged += (_, _) =>
         {
@@ -129,7 +131,14 @@ internal sealed class DeviceEditorWindow : NotaWindow
         _check.Tick += (_, _) => { _check.Stop(); Check(); };
         _follow.Tick += (_, _) => Follow();
         _follow.Start();
-        Closed += (_, _) => { _check.Stop(); _follow.Stop(); };
+        // The Assistant's "this device" follows the editor in front (research R21).
+        Activated += (_, _) => AssistantFocus.Device = (_track, _device);
+        Closed += (_, _) =>
+        {
+            _check.Stop();
+            _follow.Stop();
+            if (AssistantFocus.Device == (_track, _device)) AssistantFocus.Device = null;
+        };
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.S && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
@@ -141,6 +150,26 @@ internal sealed class DeviceEditorWindow : NotaWindow
         Check();
         UpdateState();
         UpdateDraft();
+    }
+
+    // What the editor offers: the DSP library, the script's own parameters (from the last text
+    // that compiled), the numbers every script can read, the entry points and parameter kinds.
+    private IReadOnlyList<CompletionItem>? _lastParams;
+
+    private IReadOnlyList<CompletionItem> Completions(string text)
+    {
+        var all = new List<CompletionItem>();
+        foreach (var f in _svc.Library.All)
+            all.Add(new(f.Name, f.Name + "(" + string.Join(", ", f.Args.Select(a => a.Default is { } d ? a.Name + " = " + d.ToString("0.###") : a.Name)) + ")  " + f.Description));
+        foreach (var (name, b) in DspIntrinsics.Builtins) all.Add(new(name, name + "(" + b.Args + ")"));
+        foreach (var name in DspIntrinsics.Constants.Keys.Concat(DspIntrinsics.Globals.Keys)) all.Add(new(name, Loc.T("custom.editor.complete_value")));
+        foreach (var name in new[] { "process", "block", "init", "params", "card", "latency" }) all.Add(new(name, Loc.T("custom.editor.complete_part")));
+        foreach (var name in new[] { "percent", "db", "hz", "ms", "cents", "noteValue", "number", "int", "choice", "toggle" })
+            all.Add(new(name, Loc.T("custom.editor.complete_param_kind")));
+        if (_svc.Compile(text).Program is { } p)
+            _lastParams = p.Params.Select(x => new CompletionItem(x.Name, Loc.F("custom.editor.complete_param", x.Unit))).ToList();
+        if (_lastParams is not null) all.AddRange(_lastParams);
+        return all;
     }
 
     private void UpdateDraft()

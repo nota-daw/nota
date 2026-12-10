@@ -2167,11 +2167,13 @@ Coverage:
   Library: math and conversions, smoothing, filters (lowpass, highpass, bandpass, svf, ladder,
   biquad, allpass), oscillators and `lfo`, envelope follower, sample and hold, delay `buffer`s,
   a scope tap. Knobs on the
-  card per parameter (automation, MIDI Learn); Edit opens the script window: checked as you
+  card per parameter (automation, MIDI Learn); Edit (or Edit script in the card's menu) opens
+  the script window: names complete and the script is checked as you
   type, Apply (Ctrl+S) is one undo step with a 10 ms cross-fade, values carried over by name.
   Faults (non-finite output, dropout, over-run) stop it and pass the audio through, shown on
   the card with Turn on; an untrusted script passes through until allowed. Saved in the
-  project as `custom/<fingerprint>.js`. MCP `list_dsp_library`, `read_custom_device`,
+  project as `custom/<fingerprint>.js` and kept in the data folder's `scripting/devices/`, where
+  a project missing one finds it; the Scripts panel's trust bar counts untrusted devices. MCP `list_dsp_library`, `read_custom_device`,
   `check_dsp`, `draft_custom_device`.
 
 ---

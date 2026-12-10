@@ -193,6 +193,7 @@ internal sealed partial class ScriptsPanel : Grid
         Children.Add(_projectTrust.Bar);   // row 0
 
         _svc.Changed += () => Dispatcher.UIThread.Post(Refresh);
+        if (Devices is { } devices) devices.Changed += () => Dispatcher.UIThread.Post(Refresh);
         // A listener started, stopped or turned itself off: the inspector's "Listens to" follows.
         _svc.Host.ListenersChanged += () => Dispatcher.UIThread.Post(() => _inspector.Show(_item));
         Refresh();
@@ -272,8 +273,13 @@ internal sealed partial class ScriptsPanel : Grid
         }
         else ShowItem(keepText: _dirty);
         _seenDraft = _item?.Draft;
-        int untrusted = _svc.ProjectItems.Count(i => _svc.TrustOf(i) == ScriptTrustState.Untrusted);
-        _projectTrust.Text.Text = Loc.Plural("scripts.trust.project", untrusted);
+        int scripts = _svc.ProjectItems.Count(i => _svc.TrustOf(i) == ScriptTrustState.Untrusted);
+        int devices = Devices?.UntrustedCount() ?? 0;
+        int untrusted = scripts + devices;
+        // T105: custom devices from outside this Nota wait for the same Allow (FR-014).
+        _projectTrust.Text.Text = devices == 0 ? Loc.Plural("scripts.trust.project", scripts)
+            : scripts == 0 ? Loc.Plural("scripts.trust.project_devices", devices)
+            : Loc.Plural("scripts.trust.project", scripts) + " " + Loc.Plural("scripts.trust.project_and_devices", devices);
         _projectTrust.Bar.IsVisible = untrusted > 0 && !_projectTrustDismissed;
         if (untrusted == 0) _projectTrustDismissed = false;
     }
@@ -555,13 +561,21 @@ internal sealed partial class ScriptsPanel : Grid
         if (_item is { } item) _svc.Allow(item);
     }
 
+    private static Nota.Scripting.Devices.CustomDeviceService? Devices =>
+        App.Services?.GetService(typeof(Nota.Scripting.Devices.CustomDeviceService)) as Nota.Scripting.Devices.CustomDeviceService;
+
     private async void AllowProject()
     {
         var items = _svc.ProjectItems.Where(i => _svc.TrustOf(i) == ScriptTrustState.Untrusted).ToList();
-        if (items.Count == 0) return;
-        if (!await _ask(Loc.T("scripts.trust.allow_all"), Loc.F("scripts.trust.allow_all_confirm", items.Count, string.Join(", ", items.Select(i => i.Name))), Loc.T("scripts.trust.allow_all")))
+        var devices = Devices is { } d ? d.Devices().Where(x => d.NeedsTrust(x.Track, x.Device)).ToList() : [];
+        if (items.Count + devices.Count == 0) return;
+        var engine = App.Services?.GetService(typeof(Nota.Application.IAudioEngine)) as Nota.Application.IAudioEngine;
+        var names = items.Select(i => i.Name).Concat(devices.Select(x =>
+            engine is null ? "" : engine.GetTrackName(x.Track) + " · " + engine.DeviceName(x.Track, x.Device)));
+        if (!await _ask(Loc.T("scripts.trust.allow_all"), Loc.F("scripts.trust.allow_all_confirm", items.Count + devices.Count, string.Join(", ", names)), Loc.T("scripts.trust.allow_all")))
             return;
         foreach (var i in items) _svc.Allow(i);
+        foreach (var x in devices) Devices?.Allow(x.Track, x.Device);
     }
 
     // T048: each item with its text or its diff against the version last allowed here.

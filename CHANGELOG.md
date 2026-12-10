@@ -28,13 +28,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   and a `process(l, r)` that runs for every sample, from a library of filters, delay buffers,
   oscillators, smoothing and conversions (`lowpass`, `svf`, `buffer`, `lfo`, `dbToGain`…). It
   runs inside the engine like a built-in effect: its parameters are knobs on the card, with
-  automation and MIDI Learn. **Edit** opens the script; it is
+  automation and MIDI Learn. **Edit** (or **Edit script** in the card's right-click menu)
+  opens the script; names complete as you type, it is
   checked as you type, with the line of any error, and **Apply** (Ctrl+S) swaps it in while
   playing with a 10 ms cross-fade, as one undo step, keeping the values of knobs that kept
   their name. A script that produces a non-finite value or makes the audio drop out stops and
   passes the sound through, and the card says why with **Turn on**. A script from another
-  Nota stays off until you allow it. The Assistant can read a custom device, check a script
-  and leave a draft (`draft_custom_device`) that runs only once you apply it.
+  Nota stays off until you allow it, and the Scripts panel's trust bar counts it. Every
+  applied script is also kept in your library, so a device pasted from another project still
+  finds it. The Assistant can read a custom device, check a script and leave a draft
+  (`draft_custom_device`) that runs only once you apply it; with an editor open, "this" means
+  that device.
 - **Scripts and your own tools** (specs/127). A new **Scripts** panel on the right, above
   the Assistant (both can be open at once; View → Scripts or the title-bar key), runs
   JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is
