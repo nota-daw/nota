@@ -37,10 +37,11 @@ An allowed, enabled user tool appears in `tools/list` beside the built-ins:
 | `read_user_tool` | Read | The allowed source and declaration, and the draft if any. |
 | `draft_user_tool` | Change | `{ id?, source }` — creates or replaces the draft. Fails on a syntax error or an invalid declaration, with line and column. |
 | `draft_tool_patch` | Change | `{ id?, patch }` — the same for a tool patch. |
-| `list_patch_blocks` | Read | The block catalogue for a kind: type, ports (name, type, direction), params, description. |
-| `read_device_patch` | Read | `{ track, device }` or `{ id }` → the patch JSON. |
-| `check_patch` | Read | `{ patch }` → `{ ok, errors: [{ block?, wire?, line?, col?, message }] }`. Nothing is saved. |
-| `draft_device_patch` | Change | `{ track?, device?, id?, patch }` — a new device (added bypassed as a draft) or a draft for an existing one. |
+| `list_dsp_library` | Read | The DSP script summary and the intrinsic catalogue for a kind: name, inputs, outputs, description (step 4). |
+| `read_custom_device` | Read | `{ track, device }` or `{ id }` → kind, source kind (`script` \| `patch`), the script or patch JSON, params, card, allowed or draft. |
+| `check_dsp` | Read | `{ kind, script }` or `{ kind, patch }` → `{ ok, errors: [{ line?, col?, block?, wire?, message }] }`. Nothing is saved. |
+| `draft_custom_device` | Change | `{ track?, device?, id?, kind, script? , patch? }` — a new device (added bypassed as a draft) or a draft for an existing one. |
+| `list_patch_blocks` | Read | Step 7: the block catalogue for a device kind (ports, types, params). |
 
 None of them can allow a draft, delete an item, or read or change trust. A draft is not
 callable, does not listen and does not process audio until the user presses **Allow**

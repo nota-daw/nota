@@ -62,28 +62,39 @@ becomes JSON Schema for MCP ([contracts/user-tools-mcp.md](contracts/user-tools-
 `scripting/allowed/<fingerprint>` for diffs. Never written into a project or an export.
 Fingerprint rules: [research R11](research.md#r11).
 
-## DevicePatch (Level 3)
+## CustomDevice (Level 3)
 
 | Field | Type | Rules |
 |---|---|---|
-| `id` | GUID | Stable across versions of the same device. |
-| `kind` | `midiEffect` \| `audioEffect` \| `instrument` | Fixed after creation. |
-| `formatVersion` | int | Starts at 1 (FR-033). |
-| `blocks` | Block[] | ≤ 512. |
-| `wires` | Wire[] | ≤ 2,048; types must match; a cycle must pass through `delay`. |
-| `params` | ParamSlot[] | ≤ 64 slots, stable ([R17](research.md#r17)). |
-| `card` | CardLayout | Controls placed on the 700 × 260 card. |
+| `id` | GUID | Stable across versions, copies keep their own id. |
+| `kind` | `audioEffect` \| `midiEffect` \| `instrument` | Fixed after creation. |
+| `source` | `script` \| `patch` | `patch` → `script` only through **Convert to code** (FR-039). |
+| `script` | text | The DSP script ([contracts/dsp-script.md](contracts/dsp-script.md)) when `source = script`. |
+| `patch` | DevicePatch | When `source = patch`. |
+| `slots` | `{ paramId → slot }` | 0–63, never reused while the device exists ([R17](research.md#r17)). |
+| `card` | CardLayout | From the script's `card` or the patch; 700 × 260. |
 | `voices` | int | Instruments only, 1–64. |
 | `meta` | name, author, version, description | |
+| `allowed` / `draft` | source + fingerprint | The draft is unapplied text, or an AI draft (FR-021a). |
 
-**Block**: `id`, `type` (registry name, e.g. `audio.svf`), `params` (block-local constants),
-`formula` (formula boxes), `layout` (x, y — excluded from the fingerprint).
-**Wire**: `from` (`blockId.port`), `to` (`blockId.port`).
-**ParamSlot**: `id`, `slot` (0–63), `name`, `min`, `max`, `default`, `unit`, `curve`.
+**DevicePatch**: `formatVersion` (starts at 1, FR-033), `blocks` (≤ 512), `wires` (≤ 2,048;
+types must match; a cycle must pass through `delay`), `params` (ParamSlot[]), `card`,
+`layout`. **Block**: `id`, `type` (registry name, e.g. `audio.svf`), `params` (block-local
+constants), `formula` (formula boxes), `layout` (x, y — excluded from the fingerprint).
+**Wire**: `from` (`blockId.port`), `to` (`blockId.port`). **ParamSlot**: `id`, `slot`,
+`name`, `min`, `max`, `default`, `unit`, `curve`.
+
+**DeviceProgram** (runtime only, never saved): the compiled bytes
+([contracts/device-program.md](contracts/device-program.md)), rebuilt from the source on
+load, sample-rate change and apply.
 
 **Device runtime states** (engine, per instance): `Running`, `Faulted(NonFinite)`,
-`Faulted(Dropout)`, `Bypassed(Untrusted)`, `Bypassed(MissingBlock)`. Fault and untrusted
+`Faulted(Dropout)`, `Faulted(Overrun)`, `Bypassed(Untrusted)`, `Bypassed(NoProgram)` (source
+missing, or it no longer compiles, e.g. an intrinsic this version lacks). Fault and bypass
 states show on the card; Turn on clears a fault.
+
+**Editor window state** (per device, app only): open or not, last view (Code | Patch),
+Assistant pane shown, unapplied text.
 
 ## Project document (format v38)
 
@@ -92,16 +103,16 @@ ProjectDocument.Scripting?:            # null in v37 files
   items: [{ id, kind, file, fingerprint, enabled, listeners: [{ event, onStop, enabled }] }]
 bundle/
   scripting/<id>.js | <id>.tool.json | <id>.patch.json
-  patches/<id>.json                    # device patches, referenced from DeviceDto.State
+  custom/<id>.js | <id>.patch.json     # custom device sources, referenced from DeviceDto.State
 ```
 
 ## Library (data folder)
 
 ```text
 scripting/library/<id>.js, <id>.tool.json, <id>.patch.json
-scripting/devices/<id>.json            # device patches in the library (browser lists them)
+scripting/devices/<id>.js | <id>.patch.json   # custom devices in the library (browser lists them)
 scripting/trust.json, scripting/allowed/
 ```
 
-An export (`.notatool`, `.notapatch`) is a single JSON file: the item, its metadata and its
+An export (`.notatool`, `.notadevice`) is a single JSON file: the item, its metadata and its
 source. Import puts it in the library as `Untrusted` (FR-032).

@@ -19,7 +19,7 @@ are kept on round-trip.
     { "id": "p",    "type": "param.out", "params": { "ids": ["rate", "depth"] } },
     { "id": "lfo",  "type": "formula",
       "inputs": ["rate", "depth"], "outputs": ["out"],
-      "formula": "state phase = 0\nphase = wrap(phase + rate / sr)\nout = 1 - depth * (0.5 + 0.5 * sin(2 * pi * phase))" },
+      "formula": "let phase = 0\nphase = wrap(phase + rate / sr)\nout = 1 - depth * (0.5 + 0.5 * sin(tau * phase))" },
     { "id": "g",    "type": "audio.gain" },
     { "id": "out",  "type": "audio.out" }
   ],
@@ -49,9 +49,13 @@ are kept on round-trip.
 | `midiEffect` | `midi.*`, `control.*`, `formula`, `param.out`, `value.*` |
 | `audioEffect` | `audio.*`, `control.*`, `formula`, `param.out`, `value.*`, `tap.*` |
 | `instrument` | the above + `voice.*` |
+| any device kind | `script` — the whole DSP script of a code-written device, shown as one box (FR-039) |
 
-The block catalogue (ports, types, params) comes from `list_patch_blocks` and is the source of
-truth. Port types: `event`, `value` (tool patches); `midi`, `audio`, `control` (signal rate
+Device blocks other than `in`/`out`/`param.out`/`value.*`/`formula`/`script` are the engine's
+intrinsics drawn as boxes ([research R16](../research.md#r16)). The block catalogue (ports,
+types, params) comes from `list_patch_blocks`, built from the intrinsic catalogue, and is
+the source of truth. A device patch compiles to the same device program as a DSP script
+([device-program.md](device-program.md)). Port types: `event`, `value` (tool patches); `midi`, `audio`, `control` (signal rate
 float), `trigger` (device patches). A wire joins equal types, and `control → audio` is
 allowed (the value is upsampled).
 
@@ -61,10 +65,10 @@ allowed (the value is upsampled).
   `audio.out` or `midi.out`.
 - A cycle with no `delay` block in it.
 - Over a limit ([research R12](../research.md#r12)).
-- A formula error (line and column, [formula-language.md](formula-language.md)).
+- A formula error (line and column; a formula is DSP script, [dsp-script.md](dsp-script.md) § Formula boxes).
 
 Errors name the `block` or `wire`. On a failed compile the device keeps playing its
-previous program.
+previous program. `card` has the same structure in a DSP script's `card: { … }`.
 
 ## Fingerprint
 

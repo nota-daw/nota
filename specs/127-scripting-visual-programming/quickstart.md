@@ -23,7 +23,8 @@ How to check that each delivery step works end to end. The details live in
 | 5 | Declare `can: "read"` and call `nota.set_tempo` inside. | `NotaError` naming the ceiling; nothing changed (US4-5). |
 | 6 | Ask the Assistant "make a tool that humanizes the selected notes". | A **draft** item with the diff bar; it is not in `tools/list` until Allow (US2-7). |
 | 7 | Save a project with an embedded script, change the `.js` in the bundle outside Nota, reopen. | Trust bar; that script is off and Review shows the changed lines; the others run (US4-2). |
-| 8 | Smoke test: `ScriptingTests` | Catalogue parity sample (one call per tool group, SC-002), limits, cancel/undo, trust and the safety ceiling all pass. |
+| 8 | Open Scripts and the Assistant from the title bar; open "Double tempo"; ask the Assistant "add a parameter for the factor". | Both visible, split top and bottom; the draft appears in the open editor with its diff (FR-005a, SC-015). |
+| 9 | Smoke test: `ScriptingTests` | Catalogue parity sample (one call per tool group, SC-002), limits, cancel/undo, trust and the safety ceiling all pass. |
 
 ## Step 2 — events
 
@@ -39,18 +40,24 @@ How to check that each delivery step works end to end. The details live in
 Build "Alternate mute" (mockup § 3) and enable it. Track 1 mutes on odd bars. Show as script
 prints the equivalent JavaScript. Undo and redo every editor edit (US5).
 
-## Steps 4–7 — device patches
+## Steps 4–7 — custom devices
 
-| # | Do | Expect |
-|---|---|---|
-| 1 | MIDI patch "fifth up, half velocity, 1/16 later", one note at 120 BPM (offline render). | Two notes; the second starts exactly 0.125 s × sr samples later (SC-008). |
-| 2 | Edit a box while a held note plays. | The new version within 1 s; no hanging note (US6-2). |
-| 3 | Tremolo (patch-format example) on a track; automate Depth. | The render matches the reference within −90 dBFS; automation is followed (US7). |
-| 4 | Formula typo `phas`. | Line 3, col 33 error on the box; the sound continues (US7-5). |
-| 5 | Formula `out = 1/0`. | The device is silenced in that block and marked "non-finite"; other tracks are unaffected (FR-026). |
-| 6 | `PatchDeviceTests.DropoutBlame`: a test block that spins for longer than the period. | One xrun, the device bypassed from the next block and marked; no bypass in offline render. |
-| 7 | `tests/perf`: the 50-block patch vs a comparable built-in. | Ratio ≤ 2.0 (SC-009). |
-| 8 | Patch instrument with 8 voices, an 8-note chord, then a 9th note. | Stealing as the built-ins do; MPE pitch per note (US8). |
+| # | Step | Do | Expect |
+|---|---|---|---|
+| 1 | 4 | Drag Custom audio effect onto a track, press Edit. | Starter script with one Gain parameter; the card shows it; the window is titled track · device (US10-1, US10-2). |
+| 2 | 4 | Write the Soft drive script (spec US7), Ctrl+S. | Heard within 1 s; one Undo restores the previous script (US10-3, US10-4). |
+| 3 | 4 | Typo `tanhh` on line 5, apply. | `Line 5, col …: Unknown name "tanhh"`; the last version keeps playing. |
+| 4 | 4 | `while (true) {}` in `process`; `let o = {}`; a recursive function. | Each refused at check time with its message (FR-036, SC-014). |
+| 5 | 4 | `process(l, r) { return [1 / 0, 0]; }` applied. | Silent in that block, marked non-finite; other tracks unaffected (FR-026). |
+| 6 | 4 | Tremolo script vs reference render; automate Depth; export. | Within −90 dBFS; automation followed; export equals real time (US7, FR-027). |
+| 7 | 4 | `CustomDeviceTests.DropoutBlame` (a test intrinsic that spins). | One xrun, bypassed from the next block and marked; no bypass offline. |
+| 8 | 4 | `tests/perf`: Soft drive and tremolo vs built-ins. | Ratio ≤ 3.0 (SC-012). |
+| 9 | 4 | Ask the Assistant in the editor window's pane: "make it a tremolo with rate and depth". | A draft with a diff; silent until Allow (US7-7). |
+| 10 | 5 | Fifth-echo MIDI script (spec US6), one note at 120 BPM offline. | Two notes; the second exactly 0.125 s × sr later, at half velocity (SC-008). |
+| 11 | 5 | Apply a change while a note is held. | No hanging note; the new version within 1 s (US6-2). |
+| 12 | 6 | Two-saw instrument (spec US8), 8 voices, an 8-note chord, then a 9th note. | Stealing as the built-ins do; MPE pitch per note; 16 voices with no dropout in the perf case (US8, SC-013). |
+| 13 | 7 | Switch the tremolo to Patch. | One script box with its parameters; wire a built-in filter after it; the render matches the code + filter version (US10-6, FR-039). |
+| 14 | 7 | Build the tremolo as a patch with a formula box; compare with the script render. | Equal within −120 dBFS (SC-012). |
 
 ## Step 8 — sharing
 

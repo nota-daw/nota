@@ -16,10 +16,13 @@ changes (IV, Quality Gates), and the spec's success criteria are checked by smok
 perf cases. Smoke cases follow the existing pattern: a `Run*()` that yields
 `(ok, label)`, registered in `tests/Nota.SmokeTest/Program.cs`.
 
-**Organization**: by user story, in priority order (P1: US1, US2, US4; P2: US3, US5;
-P3: US6, US7, US8, US9). Each delivery step from plan.md § Delivery is one pull request and
-ends with its own PR gates task. Formula boxes (FR-029, delivery step 5) are a phase between
-US6 and US7, labelled [US7] because US7 scenario 5 accepts them.
+**Organization**: by user story, in delivery order (plan.md § Delivery): step 1 (US1, US2,
+US4, FR-005a), step 2 (US3), step 3 (US5), step 4 (US10 + US7: custom devices, the DSP
+script, audio effects), step 5 (US6), step 6 (US8), step 7 (device patches, FR-029/FR-039),
+step 8 (US9). Each step is one pull request and ends with its own PR gates task.
+
+**Revised 2026-12-10** for the spec's Session 2026-12-10: tasks from T051 on were rewritten
+and renumbered; T001–T050 keep their ids.
 
 **Before each pull request**: open or reference a GitHub issue for that step (constitution 0;
 the user waived it for the spec only).
@@ -86,7 +89,7 @@ the user waived it for the spec only).
 - [X] T024 [US1] Ask once per panel run before its first destroying call, reusing the Assistant's confirmation card, in `src/managed/Nota.Scripting/Runtime/CatalogBridge.cs` and `src/managed/Nota.App/Scripting/ScriptConfirm.cs` (contracts/script-api.md § Safety ceiling)
 - [X] T025 [P] [US1] Build the code editor control from the T003 decision in `src/managed/Nota.App/Scripting/CodeEditor.cs`: Geist Mono; syntax by weight and ink only (keywords 600 ink 1, catalogue calls 600 heading ink, strings muted, comments ink 3); line numbers; an error-line mark; completion of `nota.*` names and parameters from `ToolCatalog` (research R9, R10)
 - [X] T026 [US1] Build the Scripts tab in `src/managed/Nota.App/Scripting/ScriptsPanel.cs` (+ `.List.cs`, `.Console.cs`): the item list (In this project / Library, search, Import…/Export… placeholders), the editor header with Run/Stop, the console with time, a run summary ("ran in N ms · 1 undo step") and red errors with the line number, and the status line — per mockup.html § 1 and DESIGN.md
-- [X] T027 [US1] Add the Scripts tab to the detail panel's toolbar (Devices · Pattern · Clip · Scripts) and New script in `src/managed/Nota.App/MainWindow.Detail.cs`
+- [X] T027 [US1] Add the Scripts tab to the detail panel's toolbar (Devices · Pattern · Clip · Scripts) and New script in `src/managed/Nota.App/MainWindow.Detail.cs` — superseded by T051 (the panel moves beside the Assistant)
 - [X] T028 [US1] Record "Geist Mono in the Scripts editor and formula boxes" as an accepted exception in `DESIGN.md` § Accepted exceptions and add it to the `RunType` allow-list in `tests/Nota.SmokeTest/` (research R10)
 - [X] T029 [US1] Stop and revert a running script before the project closes or Nota quits, in `src/managed/Nota.App/MainWindow.Files.cs` (spec § Edge Cases)
 
@@ -141,7 +144,21 @@ the user waived it for the spec only).
 - [X] T047 [US4] Gate every run, listener, publication and tool call on `TrustStore` (states `Untrusted` → Allow → `Allowed` ⇄ `Disabled`, data-model.md) in `ScriptHost`, `UserToolRegistry` and the project loader
 - [ ] T048 [US4] The trust bar in `src/managed/Nota.App/Scripting/TrustBar.cs` ("This project carries code from outside this Nota: N scripts and M custom devices. They stay off until you allow them." · Review · Keep off · Allow) and a review dialog listing each item with its diff against the last allowed text — mockup.html § 1
 - [X] T049 [US4] Enforce the safety ceiling per call (`ToolSafety.Of(name) ≤ run.Ceiling`), including nested user tools, in `src/managed/Nota.Scripting/Runtime/CatalogBridge.cs` (FR-010)
-- [ ] T050 [US4] PR gates for delivery step 1 (US1 + US2 + US4): the Phase 13 closing tasks for this step, including CHANGELOG, FEATURES.md (`nota-features`), user docs (`nota-docs`) and shortcuts (`nota-shortcuts`)
+- [ ] T050 [US4] PR gates for delivery step 1 (US1 + US2 + US4 + Phase 5b), after T051–T055: the Phase 13 closing tasks for this step, including CHANGELOG, FEATURES.md (`nota-features`, the panel's new place), user docs (`nota-docs`) and shortcuts (`nota-shortcuts`)
+
+---
+
+## Phase 5b: Scripts beside the Assistant (FR-005a, delivery step 1)
+
+**Goal**: the Scripts panel lives in the right-hand area with the Assistant, both visible at once, and the Assistant knows what is open.
+
+**Independent test**: quickstart.md step 1 row 8.
+
+- [ ] T051 [US1] Move the Scripts panel into the right-hand area in `src/managed/Nota.App/MainWindow.axaml` and `MainWindow.Scripts.cs`: the Assistant column becomes a two-row dock (Scripts · horizontal `GridSplitter` · Assistant), each shown independently, one alone takes the full height; a Scripts toggle beside `AssistantToggle` (a `Glyph`, sentence-case tooltip), a View menu item and a palette command; split ratio and column width kept in settings; remove `DetailScriptsBtn` and the detail-panel hosting from `MainWindow.axaml` and `MainWindow.Detail.cs` (research R21)
+- [ ] T052 [US1] Narrow layout of `src/managed/Nota.App/Scripting/ScriptsPanel.cs` for the side area: the item list becomes a picker with search above the editor, the tool inspector a collapsible section under it, the console stays at the bottom; minimum width 320 — per DESIGN.md
+- [ ] T053 [US1] `AssistantFocus` in `src/managed/Nota.App/Assistant/AssistantFocus.cs`: the focused script (and later device); one context line added to each Assistant request in `MainWindow.Assistant.cs`; `read_user_tool` without an id returns the focused item (research R21)
+- [ ] T054 [US2] When an Assistant draft targets the item open in the Scripts panel, show it at once with the draft bar and diff (with T042), without a list click
+- [ ] T055 [P] [US1] Smoke case `ScriptingTests.RunAssistantFocus()`: with a focused item the request context names it and `read_user_tool {}` returns it; with none it asks for an id
 
 **Checkpoint**: delivery step 1 is shippable — the MVP.
 
@@ -155,21 +172,21 @@ the user waived it for the spec only).
 
 ### Tests for US3
 
-- [ ] T051 [P] [US3] Smoke case `ScriptingTests.RunListeners()`: a bar listener logs 1–8 over 8 bars (offline-driven transport); one that throws three times turns itself off (US3-1, US3-3)
-- [ ] T052 [P] [US3] Smoke case `ScriptingTests.RunRestoreOnStop()`: a section listener raises a send; on stop with Restore it is back and the undo history has no listener entries; with Keep it stays; a manual edit during playback becomes the restore value (US3-5, FR-013a)
-- [ ] T053 [P] [US3] Smoke case `UndoCancelTests.RunHistorySuspend()`: structural and value edits under `history_suspend` push no step and move the baseline
+- [ ] T056 [P] [US3] Smoke case `ScriptingTests.RunListeners()`: a bar listener logs 1–8 over 8 bars (offline-driven transport); one that throws three times turns itself off (US3-1, US3-3)
+- [ ] T057 [P] [US3] Smoke case `ScriptingTests.RunRestoreOnStop()`: a section listener raises a send; on stop with Restore it is back and the undo history has no listener entries; with Keep it stays; a manual edit during playback becomes the restore value (US3-5, FR-013a)
+- [ ] T058 [P] [US3] Smoke case `UndoCancelTests.RunHistorySuspend()`: structural and value edits under `history_suspend` push no step and move the baseline
 
 ### Implementation for US3
 
-- [ ] T054 [US3] Add `nota_engine_history_suspend` / `nota_engine_history_resume` (nesting) to `nota_engine.h` and the engine's undo module, and `SuspendHistory()`/`ResumeHistory()` to `IAudioEngine` and Infrastructure (contracts/c-abi.md, research R5)
-- [ ] T055 [US3] Create `EventHub` in `src/managed/Nota.Scripting/Events/EventHub.cs`: `transportStart`, `transportStop`, `bar`, `beat`, `section`, `tempo`, `macro`, `param`, `midiNote`, `midiCc`, `selection`, `clipLaunch`, `sceneLaunch`, with the payloads of contracts/script-api.md, fed by the UI position timer, the MIDI drain in `src/managed/Nota.App/MidiLearn*.cs` and selection and launch events
-- [ ] T056 [US3] Add `on(event, handler, options)` to the script globals and the `Listener` model (event, filter, handler, enabled, `onStop` "restore" (default) | "keep", runtime `failures`) in `src/managed/Nota.Scripting/Events/Listener.cs`
-- [ ] T057 [US3] Listener runs in `ScriptHost`: listener limits, one run at a time per listener with only the latest waiting event kept, edits under history suspend, three failures in a row disable it with a console line
-- [ ] T058 [US3] Extend `EditJournal` for Restore on stop: the first value each listener touched after transport start, written back under suspend on stop; a manual edit to a journalled target replaces the kept value
-- [ ] T059 [US3] "Listens to" section in the tool inspector (event, filter, On stop: Restore/Keep, enabled) and list tags (`listens`) in `src/managed/Nota.App/Scripting/ToolInspector.cs`
-- [ ] T060 [US3] Start listeners when a trusted project opens and stop them when it closes, in `src/managed/Nota.App/MainWindow.Files.cs` (US3-4)
-- [ ] T061 [US3] Perf variant `ScriptingTests.RunListenerLoad()`: 20 beat listeners at 140 BPM for 10 minutes of offline-driven time, with zero xruns attributed (SC-005)
-- [ ] T062 [US3] PR gates for delivery step 2 (Phase 13 closing tasks)
+- [ ] T059 [US3] Add `nota_engine_history_suspend` / `nota_engine_history_resume` (nesting) to `nota_engine.h` and the engine's undo module, and `SuspendHistory()`/`ResumeHistory()` to `IAudioEngine` and Infrastructure (contracts/c-abi.md, research R5)
+- [ ] T060 [US3] Create `EventHub` in `src/managed/Nota.Scripting/Events/EventHub.cs`: `transportStart`, `transportStop`, `bar`, `beat`, `section`, `tempo`, `macro`, `param`, `midiNote`, `midiCc`, `selection`, `clipLaunch`, `sceneLaunch`, with the payloads of contracts/script-api.md, fed by the UI position timer, the MIDI drain in `src/managed/Nota.App/MidiLearn*.cs` and selection and launch events
+- [ ] T061 [US3] Add `on(event, handler, options)` to the script globals and the `Listener` model (event, filter, handler, enabled, `onStop` "restore" (default) | "keep", runtime `failures`) in `src/managed/Nota.Scripting/Events/Listener.cs`
+- [ ] T062 [US3] Listener runs in `ScriptHost`: listener limits, one run at a time per listener with only the latest waiting event kept, edits under history suspend, three failures in a row disable it with a console line
+- [ ] T063 [US3] Extend `EditJournal` for Restore on stop: the first value each listener touched after transport start, written back under suspend on stop; a manual edit to a journalled target replaces the kept value
+- [ ] T064 [US3] "Listens to" section in the tool inspector (event, filter, On stop: Restore/Keep, enabled) and list tags (`listens`) in `src/managed/Nota.App/Scripting/ToolInspector.cs`
+- [ ] T065 [US3] Start listeners when a trusted project opens and stop them when it closes, in `src/managed/Nota.App/MainWindow.Files.cs` (US3-4)
+- [ ] T066 [US3] Perf variant `ScriptingTests.RunListenerLoad()`: 20 beat listeners at 140 BPM for 10 minutes of offline-driven time, with zero xruns attributed (SC-005)
+- [ ] T067 [US3] PR gates for delivery step 2 (Phase 13 closing tasks)
 
 ---
 
@@ -181,140 +198,153 @@ the user waived it for the spec only).
 
 ### Tests for US5
 
-- [ ] T063 [P] [US5] Smoke case `ScriptingTests.RunToolPatch()`: the "Alternate mute" patch (On bar start → If bar odd → set_track_mute) compiles, runs over 8 bars and mutes track 1 on odd bars; an incompatible wire is refused with a reason; Show as script returns JavaScript that does the same (US5-2, FR-020)
+- [ ] T068 [P] [US5] Smoke case `ScriptingTests.RunToolPatch()`: the "Alternate mute" patch (On bar start → If bar odd → set_track_mute) compiles, runs over 8 bars and mutes track 1 on odd bars; an incompatible wire is refused with a reason; Show as script returns JavaScript that does the same (US5-2, FR-020)
 
 ### Implementation for US5
 
-- [ ] T064 [US5] Patch document model and JSON round-trip (format "nota.patch", `formatVersion` 1, blocks, wires, layout; unknown keys kept) in `src/managed/Nota.Scripting/Patches/PatchDocument.cs` (contracts/patch-format.md)
-- [ ] T065 [US5] Tool-patch block catalogue (`event.*`, `op.<catalogue name>` generated from `ToolCatalog` schemas, `user.<slug>`, `logic.*`, `value.*`, `list.*`) with port types `event` and `value`, in `src/managed/Nota.Scripting/Patches/ToolBlocks.cs`
-- [ ] T066 [US5] `ToolPatchCompiler` in `src/managed/Nota.Scripting/Patches/ToolPatchCompiler.cs`: type checks, lowering to the script IR run by `ScriptHost`, and printing that IR as read-only JavaScript (FR-020, research R12)
-- [ ] T067 [US5] Patch editor window shell in `src/managed/Nota.App/Scripting/PatchEditorWindow.cs`: header (name, kind and origin; kind segments Tool / MIDI effect / Audio effect / Instrument; Show as script; Listening state), block browser with search and group counts, dotted board — mockup.html § 3
-- [ ] T068 [US5] Board interactions in `src/managed/Nota.App/Scripting/PatchBoard.cs` (+ `.Wires.cs`, `.Boxes.cs`): drag from the browser, move boxes, wire from port to port with live type checking and a refusal tooltip, delete, select (orange outline), dashed event wires and solid value wires, port shapes (square event, diamond value, round audio, diamond control in Steel) — every edit undoable (FR-019)
-- [ ] T069 [US5] Box rendering in `src/managed/Nota.App/Scripting/PatchBox.cs`: raised like a Modular node (corner 7, `Shadow.Card`), header 22 tinted by family (event orange wash 16 %, operation Steel 24 %, logic `DeviceHeader`, audio `Success` 22 %, control T6 24 %), 18-px rows with inline values, error highlight on a failing box (US5-3)
-- [ ] T070 [US5] Enable `draft_tool_patch` in `ScriptTools` and open tool patches from the Scripts list (Script | Patch toggle)
-- [ ] T071 [US5] PR gates for delivery step 3 (Phase 13 closing tasks)
+- [ ] T069 [US5] Patch document model and JSON round-trip (format "nota.patch", `formatVersion` 1, blocks, wires, layout; unknown keys kept) in `src/managed/Nota.Scripting/Patches/PatchDocument.cs` (contracts/patch-format.md)
+- [ ] T070 [US5] Tool-patch block catalogue (`event.*`, `op.<catalogue name>` generated from `ToolCatalog` schemas, `user.<slug>`, `logic.*`, `value.*`, `list.*`) with port types `event` and `value`, in `src/managed/Nota.Scripting/Patches/ToolBlocks.cs`
+- [ ] T071 [US5] `ToolPatchCompiler` in `src/managed/Nota.Scripting/Patches/ToolPatchCompiler.cs`: type checks, lowering to the script IR run by `ScriptHost`, and printing that IR as read-only JavaScript (FR-020, research R12)
+- [ ] T072 [US5] `PatchEditor` control (hosted in a window for tool patches, and in the device editor window from step 7) in `src/managed/Nota.App/Scripting/PatchEditor.cs`: header (name and origin; Show as script; Listening state), block browser with search and group counts, dotted board — mockup.html § 3
+- [ ] T073 [US5] Board interactions in `src/managed/Nota.App/Scripting/PatchBoard.cs` (+ `.Wires.cs`, `.Boxes.cs`): drag from the browser, move boxes, wire from port to port with live type checking and a refusal tooltip, delete, select (orange outline), dashed event wires and solid value wires, port shapes (square event, diamond value, round audio, diamond control in Steel — device port kinds are drawn from step 7) — every edit undoable (FR-019)
+- [ ] T074 [US5] Box rendering in `src/managed/Nota.App/Scripting/PatchBox.cs`: raised like a Modular node (corner 7, `Shadow.Card`), header 22 tinted by family (event orange wash 16 %, operation Steel 24 %, logic `DeviceHeader`, audio `Success` 22 %, control T6 24 %), 18-px rows with inline values, error highlight on a failing box (US5-3)
+- [ ] T075 [US5] Enable `draft_tool_patch` in `ScriptTools` and open tool patches from the Scripts list (Script | Patch toggle)
+- [ ] T076 [US5] PR gates for delivery step 3 (Phase 13 closing tasks)
 
 ---
 
-## Phase 8: User Story 6 — Build a MIDI effect (P3)
+## Phase 8: Custom devices, DSP script, audio effects — US10 + US7 (P3, delivery step 4)
 
-**Goal**: the engine module `modules/patch`, the Patch MIDI effect kind, its card and Assistant drafting of device patches.
+**Goal**: a Custom audio effect on a track with its card and editor window (Code + Assistant), written as a DSP script compiled on the managed side, verified and run by `modules/customdevice`.
 
-**Independent test**: quickstart.md steps 4–7, rows 1–2.
+**Independent test**: quickstart.md steps 4–7, rows 1–9.
 
-### Tests for US6
+### Tests for step 4
 
-- [ ] T072 [P] [US6] Native self-tests in `src/native/nota.engine/modules/patch/src/PatchSelfTests.cpp` (run from the engine's `SelfTests`): compile errors (unknown block, type mismatch, an input with two wires, a cycle without `delay`, over the limits), an empty pass-through program
-- [ ] T073 [P] [US6] Smoke case `PatchDeviceTests.RunMidiFifth()` in `tests/Nota.SmokeTest/PatchDeviceTests.cs`: "fifth up, half velocity, 1/16 later" at 120 BPM offline → the second note starts exactly 0.125 s × sr samples later (SC-008)
-- [ ] T074 [P] [US6] Smoke case `PatchDeviceTests.RunMidiSwap()`: replace the program while a note is held → a note-off for the old program's notes; the new program within 1 s; parameter values carried over by id (US6-2, FR-023)
+- [ ] T077 [P] [US10] Smoke case `DspScriptTests.RunChecker()` in `tests/Nota.SmokeTest/DspScriptTests.cs`: every refusal of contracts/dsp-script.md § Refused gives its message, line and column; the Soft drive and tremolo scripts pass; a `percent` parameter reads 0–1 (FR-035, FR-036)
+- [ ] T078 [P] [US10] Smoke case `DspScriptTests.RunGolden()`: fixtures in `tests/Nota.SmokeTest/Fixtures/custom/` compile to their golden program bytes, and `nota_engine_custom_program_load` accepts every golden and refuses every corrupted variant with the matching error code (contracts/device-program.md)
+- [ ] T079 [P] [US7] Native self-tests in `src/native/nota.engine/modules/customdevice/src/CustomDeviceSelfTests.cpp` (run from the engine's `SelfTests`): verifier refusals (unknown opcode, backward jump, register out of range, `loop` over 256, cost over 4,096 per sample, intrinsic arity or state mismatch, over 1 MiB); interpreter rules (division by zero 0, index wrap, `sel`, `fma`); the backstop counter trips on a hand-made over-cost program
+- [ ] T080 [P] [US7] Smoke case `CustomDeviceTests.RunTremolo()` in `tests/Nota.SmokeTest/CustomDeviceTests.cs`: the tremolo script against a reference render within −90 dBFS; Depth automation followed; offline export equals real time (US7-1, US7-4, FR-027)
+- [ ] T081 [P] [US7] Smoke case `CustomDeviceTests.RunNonFinite()`: `return [1 / 0, 0]` → that block silent, fault 1, other tracks unchanged; `clear_fault` resumes (FR-026)
+- [ ] T082 [P] [US7] Smoke case `CustomDeviceTests.RunDropoutBlame()`: a test-only intrinsic that spins past the period → one xrun, fault 2 from the next block, overrun reported; no bypass in offline render (FR-026, edge case)
+- [ ] T083 [P] [US10] Smoke case `CustomDeviceTests.RunApplyUndo()`: apply a new script while playing → heard within 1 s, the step at the swap below −90 dBFS, parameter values with unchanged ids kept; Undo restores the previous source and program; a compile error keeps the last version (US10-3, US10-4, FR-023, SC-010)
+- [ ] T084 [P] [US7] Fuzz case `DspScriptTests.RunFuzz()`: 10,000 generated scripts through check, compile and load, and 10,000 random or mutated byte strings into the verifier → no crash, no hang, no program over its bound accepted (SC-014)
+- [ ] T085 [P] [US7] Perf cases in `tests/perf/nota_perf.cpp`: the Soft drive and tremolo programs vs comparable built-in effects, ratio ≤ 3.0 (SC-012)
 
-### Implementation for US6
+### Engine for step 4
 
-- [ ] T075 [US6] Create the module `src/native/nota.engine/modules/patch/` (CMake target depending on `dsp` only, public `include/nota/patch/PatchApi.h` under 180 lines, private `src/`), add it to the module DAG in `ARCHITECTURE.md`
-- [ ] T076 [US6] `BlockRegistry` and the block descriptor (ports, types, params, state size, kernels) in `modules/patch/src/blocks/BlockRegistry.{h,cpp}` — a registry, no `switch` factory (research R16)
-- [ ] T077 [US6] Compiler in `modules/patch/src/compiler/` (`Parse.cpp`, `TypeCheck.cpp`, `Schedule.cpp`, `Lower.cpp`): parse the JSON (nlohmann/json, already a dependency), validate limits "512 blocks, 2,048 wires, 64 parameters, 1 MiB total block state", find cycles (each through `delay`), split block-rate and per-sample regions, assign buffer slots, allocate everything (research R12, R13)
-- [ ] T078 [US6] `PatchProgram` and the VM in `modules/patch/src/vm/` (`Program.{h,cpp}`, `Execute.cpp`): run block-rate regions per block and per-sample regions per sample; no allocation, locks or I/O; time from `TransportInfo` only (AR-6, AR-9)
-- [ ] T079 [P] [US6] MIDI and control blocks in `modules/patch/src/blocks/midi/` and `blocks/control/`, one file per family: note in/out, CC in/out, filter, transpose, scale, chord, delay (note value), repeat, random, counter, step sequence, clock/transport, LFO, math, compare, gate, value, parameter (research R16)
-- [ ] T080 [US6] `PatchMidiEffect` host device in `modules/patch/src/devices/PatchMidiEffect{Params,Dsp,Device}.{h,cpp}`: current/next program swap through the command queue, note-offs for the old program's notes, parameters by slot (`paramCount()` = highest slot + 1), `getState`/`setState` = patch JSON + values, retire through the existing retire queue (research R13, R17)
-- [ ] T081 [US6] Append `MidiEffectKind::Patch` in `modules/devices/include/nota/devices/DeviceIds.h`, register it in `modules/devices/src/Registration.cpp`, and follow the `nota-instrument` kind checklist on the C# side (`IAudioEngine` kind enums, palette device catalogue, browser)
-- [ ] T082 [US6] C ABI in `modules/c_abi`: `nota_engine_patch_compile`, `_free`, `_set`, `_blocks_json` (buffer-sized), `_fault`, `_clear_fault`, `_set_trusted`, `_tap_read` (contracts/c-abi.md); P/Invoke and `IAudioEngine` wrappers in `src/managed/Nota.Infrastructure` and `Nota.Application`
-- [ ] T083 [US6] Persist device patches as `patches/<id>.json` referenced from `DeviceDto.State` in `src/managed/Nota.Infrastructure/Persistence/ProjectService.cs` and `BundleContent.cs`; a missing block loads the device bypassed and marked (spec § Edge Cases)
-- [ ] T084 [US6] Device-patch mode of the Patch editor in `src/managed/Nota.App/Scripting/PatchEditorWindow.cs`: the browser from `nota_engine_patch_blocks_json` for the patch's kind, compile on confirm with errors on boxes and wires, swap with `patch_set`, a CPU chip from device telemetry — mockup.html § 4
-- [ ] T085 [US6] `PatchDeviceCard` in `src/managed/Nota.App/Scripting/PatchDeviceCard.cs`: 700 × 260 through `BuildCardShell` (name · preset menu · "Patch · MIDI effect" tag · power), sections and controls from the patch's `card` (knob, slider, toggle, menu, number box, XY pad, meter, scope, label) using the existing kit; with no layout, 24-px knob rows; the bypassed look when untrusted (FR-025, research R17)
-- [ ] T086 [US6] Card layout mode in the Patch editor (place controls, bind to parameters, sections) in `src/managed/Nota.App/Scripting/CardLayoutEditor.cs`
-- [ ] T087 [US6] Device-patch trust: `patch_set_trusted` from `TrustStore` on load and Allow; the trust bar counts custom devices (FR-014)
-- [ ] T088 [US6] `ScriptTools` for device patches: `list_patch_blocks`, `read_device_patch`, `check_patch` (Read), `draft_device_patch` (Change) — a new device is added bypassed as a draft, and an existing one keeps playing its allowed version until Allow (FR-021a, contracts/user-tools-mcp.md)
-- [ ] T089 [US6] Run `clang-format -i` on every new or changed file under `src/native/nota.engine/`, and check `test_headers_compile`, `NOTA_STRICT_WARNINGS_AS_ERRORS=ON` and `dev-asan`
-- [ ] T090 [US6] PR gates for delivery step 4 (Phase 13 closing tasks)
+- [ ] T086 [US7] Create the module `src/native/nota.engine/modules/customdevice/` (CMake target depending on `dsp` only, public `include/nota/customdevice/CustomDeviceApi.h` under 180 lines, private `src/`), and add it to the module DAG in `ARCHITECTURE.md`
+- [ ] T087 [US7] Program format and verifier in `modules/customdevice/src/program/` (`Format.{h,cpp}`, `Verifier.{h,cpp}`, `Program.{h,cpp}`): read the sections of contracts/device-program.md, refuse per § Verifier, compute each entry's static cost, allocate frame, state and buffers for one instance at the current sample rate (research R13, R22)
+- [ ] T088 [US7] Interpreter in `modules/customdevice/src/vm/` (`Interpreter.{h,cpp}`, `Frame.h`): `f64` registers, a dispatch table (computed goto where available), fused instructions, the block-rate section run once per block, the per-call backstop counter; no allocation, locks, I/O or exceptions (AR-6, research R22)
+- [ ] T089 [US7] `IntrinsicRegistry` in `modules/customdevice/src/intrinsics/IntrinsicRegistry.{h,cpp}` (a registry, no `switch` factory) and the step-4 families, one file each, wrapping `dsp/primitives`: math and conversions, smoothing, filters (`lowpass`, `highpass`, `bandpass`, `svf`, `ladder`, `biquad`, `allpass`), oscillators, `noise`, delay over `buffer`, `envelopeFollower`, `lfo`, sample-and-hold, transport, scope and meter taps (research R16)
+- [ ] T090 [US7] `CustomAudioEffect` host in `modules/customdevice/src/devices/CustomAudioEffect{Params,Dsp,Device}.{h,cpp}`: current/next program swap through the command queue with a 10 ms cross-fade, parameters by slot with carry-over by id, `ScopedNoDenormals`, the strided non-finite check, the over-run fault with code offset, `latencySamples()` from the program, taps into SPSC rings, retire through the existing queue (research R13, R14)
+- [ ] T091 [US7] Dropout blame in the engine render path (`modules/engine/src/core/` where xruns are counted): custom device hosts force `DeviceTelemetry` on; on an xrun the custom device whose time in that block ≥ the overrun (on its own render thread under `AudioThreadPool`), the largest if several, gets fault 2 and bypasses from the next block; skipped in offline render (research R14)
+- [ ] T092 [US7] Append `AudioEffectKind::Custom` in `modules/devices/include/nota/devices/DeviceIds.h`, register it in `modules/devices/src/Registration.cpp` (allowed in rack chains), and follow the `nota-instrument` kind checklist on the C# side
+- [ ] T093 [US7] C ABI in `modules/c_abi`: `nota_engine_custom_intrinsics_json`, `_program_load`, `_program_free`, `_set`, `_fault`, `_clear_fault`, `_set_trusted`, `_tap_read` (contracts/c-abi.md); P/Invoke and `IAudioEngine` wrappers in `src/managed/Nota.Infrastructure` and `Nota.Application`
 
----
+### Compiler and app for step 4
 
-## Phase 9: Formula boxes (FR-029, delivery step 5) — accepted by US7
-
-**Goal**: the formula language compiled to bounded bytecode, in MIDI patches first and in each later kind as it lands.
-
-**Independent test**: quickstart.md steps 4–7, row 4.
-
-- [ ] T091 [P] [US7] Native self-tests in `modules/patch/src/formula/FormulaSelfTests.cpp`: the grammar of contracts/formula-language.md (U+2212 and `π` aliases), types, `state` arrays clamped at "4,096 elements per box", `for` "≤ 64 iterations", rejection of `while`/recursion/strings, errors with line and column (`Line 3, col 33: unknown name "phas"`)
-- [ ] T092 [US7] Lexer and parser in `modules/patch/src/formula/{Lexer,Parser}.{h,cpp}`
-- [ ] T093 [US7] Type checker and register-bytecode emitter in `modules/patch/src/formula/{Types,Emit}.{h,cpp}`: block-vectorised code for stateless formulas, per-sample (per-event for MIDI) code when `state` is used (research R15)
-- [ ] T094 [US7] Bytecode interpreter in `modules/patch/src/formula/Interp.{h,cpp}` with the function set of the contract (`sin … noise()`, `emit` ≤ 16 per event), no allocation
-- [ ] T095 [US7] The `formula` block in `modules/patch/src/blocks/FormulaBlock.cpp`: declared inputs and outputs, compile on confirm, keep the last good program on an error
-- [ ] T096 [US7] The formula box in the Patch editor (Geist Mono text in a groove, the error line under it, `Line L, col C …` with "playing the last working version") in `src/managed/Nota.App/Scripting/PatchBox.Formula.cs` — mockup.html § 4
-- [ ] T097 [US7] `clang-format -i`, then PR gates for delivery step 5 (Phase 13 closing tasks)
+- [ ] T094 [US10] `DspChecker` in `src/managed/Nota.Scripting/Dsp/DspChecker.cs`: parse with Acornima, walk the AST, refuse everything outside the subset with the messages of contracts/dsp-script.md
+- [ ] T095 [US10] `Intrinsics`, `DspBinder` and `DspTypes` in `src/managed/Nota.Scripting/Dsp/`: read the catalogue from `nota_engine_custom_intrinsics_json`, resolve names, device and voice state, buffers and tables, parameters and their helpers, entry points per kind, call-site state for stateful intrinsics
+- [ ] T096 [US10] `DspLowering` and `ProgramEmitter` in `src/managed/Nota.Scripting/Dsp/`: inline functions, prove and unroll loop bounds, fold constants, hoist parameter-only maths to the block section, allocate registers, fuse common shapes, write the sections and the LINE map (contracts/device-program.md)
+- [ ] T097 [US10] `CustomDeviceService` in `src/managed/Nota.Scripting/Devices/CustomDeviceService.cs`: sources, parameter slots, applied and unapplied drafts, trust by fingerprint (`TrustStore`), compile on a worker thread, `program_load` + `custom_set`, rebuild on sample-rate change, `NoProgram` when the source is missing or no longer compiles
+- [ ] T098 [US10] Persist custom devices: sources as `custom/<id>.js` in the bundle referenced from `DeviceDto.State`, the library under `scripting/devices/`, in `src/managed/Nota.Infrastructure/Persistence/ProjectService.cs` and `BundleContent.cs` (research R13, data-model.md)
+- [ ] T099 [US10] `CustomDeviceCard` in `src/managed/Nota.App/CustomDevices/CustomDeviceCard.cs`: 700 × 260 through `BuildCardShell` (name · preset menu · "Custom · audio effect" tag with an **Edit** button · power), the card layout from the script's `card` or 24-px knob rows, scope and meter views from `tap_read`, the fault row ("Turned off: it made the engine miss a block at 2:14.3 (7.8 ms over). Other devices kept playing." · Edit · Turn on; non-finite and stopped-at-line variants), the bypassed look when untrusted or with no program (FR-025, research R17) — run `nota-design`
+- [ ] T100 [US10] `DeviceEditorWindow` in `src/managed/Nota.App/CustomDevices/DeviceEditorWindow.cs` (+ `.Code.cs`): one per device, opened from Edit, the device menu and the palette, brought to front if open; header (track · device, kind tag, Apply, CPU chip, fault state); the Code view (Patch segment arrives in step 7); the Assistant pane (a second `AssistantView` over the same conversations, shown or hidden per window); Ctrl+S applies; unapplied text kept as a draft; follows the device and closes on delete or project close (FR-034, research R20)
+- [ ] T101 [US10] DSP completion and diagnostics in `src/managed/Nota.App/Scripting/CodeEditor.cs`: a completion source for intrinsics, parameters, entry points and event fields; error marks from `DspChecker` as the user types (debounced); device and voice state listed in the margin
+- [ ] T102 [US10] One undo step per apply, "Edit custom device", holding the previous and the new source, through the device-state gesture path in `src/managed/Nota.App/CustomDevices/CustomDeviceUndo.cs` (US10-4)
+- [ ] T103 [US10] Starter script (pass-through with Gain) and the browser and palette entry **Custom audio effect** in `src/managed/Nota.App/` browser providers and `src/managed/Nota.Presentation/PaletteProviders.cs` (US10-1)
+- [ ] T104 [US7] Assistant for devices: `list_dsp_library`, `read_custom_device`, `check_dsp` (Read) and `draft_custom_device` (Change) in `src/managed/Nota.Mcp/Tools/ScriptTools.cs`; `AssistantFocus` follows the focused editor window; a draft shows in that window with the diff bar and stays silent until Allow (FR-021a, US7-7, contracts/user-tools-mcp.md)
+- [ ] T105 [US10] Custom device trust: `set_trusted` from `TrustStore` on load and Allow; the trust bar counts custom devices (FR-014)
+- [ ] T106 `clang-format -i` on every new or changed file under `src/native/nota.engine/` and `tests/perf/`; `test_headers_compile`, `NOTA_STRICT_WARNINGS_AS_ERRORS=ON`, `dev-asan`; then PR gates for delivery step 4 (Phase 13 closing tasks)
 
 ---
 
-## Phase 10: User Story 7 — Build an audio effect (P3)
+## Phase 9: User Story 6 — Build a MIDI effect (P3, delivery step 5)
 
-**Goal**: the Patch audio effect, its blocks, fault protection, latency and offline parity.
+**Goal**: the Custom MIDI effect, written as a DSP script with event entry points and `send()`, sample-accurate.
 
-**Independent test**: quickstart.md steps 4–7, rows 3–7.
+**Independent test**: quickstart.md steps 4–7, rows 10–11.
 
-### Tests for US7
-
-- [ ] T098 [P] [US7] Smoke case `PatchDeviceTests.RunTremolo()`: the contracts/patch-format.md example against a reference render within −90 dBFS; Depth automation followed; offline export equals real time (US7-1, US7-4, FR-027)
-- [ ] T099 [P] [US7] Smoke case `PatchDeviceTests.RunNonFinite()`: `out = 1/0` → that block silent, fault 1, other tracks unchanged; clear_fault resumes (FR-026)
-- [ ] T100 [P] [US7] Smoke case `PatchDeviceTests.RunDropoutBlame()`: a test-only block that spins past the period → one xrun, fault 2 from the next block, overrun reported; no bypass in offline render (FR-026, edge case)
-- [ ] T101 [P] [US7] Smoke case `PatchDeviceTests.RunSwapClickFree()`: swapping a playing audio patch → the peak step at the swap is below −90 dBFS (SC-010)
-- [ ] T102 [P] [US7] Perf case in `tests/perf/nota_perf.cpp`: a 50-block audio patch vs a comparable built-in effect, ratio ≤ 2.0 (SC-009)
-
-### Implementation for US7
-
-- [ ] T103 [P] [US7] Audio blocks in `modules/patch/src/blocks/audio/`, one file per family, wrapping `dsp/primitives`: in/out, gain, mix, pan, math, SVF, ladder, biquad, delay line, all-pass, waveshaper, envelope follower, LFO, oscillator, noise, sample and hold, `delay` (1 sample), meter tap, scope tap (research R16)
-- [ ] T104 [US7] `PatchAudioEffect` host device in `modules/patch/src/devices/PatchAudioEffect{Params,Dsp,Device}.{h,cpp}`: a 10 ms crossfade swap, `ScopedNoDenormals`, a strided non-finite check with block silencing, `latencySamples()` from the program, taps into SPSC rings (research R13, R14)
-- [ ] T105 [US7] Dropout blame in the engine render path (`modules/engine/src/core/` where xruns are counted): Patch hosts force `DeviceTelemetry` on; on an xrun, the patch device whose time in that block ≥ the overrun (on its own render thread under `AudioThreadPool`), the largest if several, gets fault 2 and bypasses from the next block; skipped in offline render (research R14)
-- [ ] T106 [US7] Append `AudioEffectKind::Patch`, register it (allowed in rack chains), and follow the C# kind checklist (`nota-instrument`)
-- [ ] T107 [US7] Card fault row and bypassed look in `PatchDeviceCard` ("Turned off: it made the engine miss a block at 2:14.3 (7.8 ms over). Other devices kept playing." · Open patch · Turn on; "non-finite" variant), scope and meter views fed by `nota_engine_patch_tap_read` — mockup.html § 4
-- [ ] T108 [US7] Assistant drafting of audio patches through the existing `draft_device_patch` (block catalogue for `audioEffect`) and a smoke check that a drafted tremolo is silent until Allow (US7-6)
-- [ ] T109 [US7] `clang-format -i` and the native gates, then PR gates for delivery step 6 (Phase 13 closing tasks)
+- [ ] T107 [P] [US6] Smoke case `CustomDeviceTests.RunMidiFifth()`: the fifth-echo script at 120 BPM offline → the second note starts exactly 0.125 s × sr samples later at half velocity (SC-008)
+- [ ] T108 [P] [US6] Smoke case `CustomDeviceTests.RunMidiSwap()`: apply while a note is held → a note-off for the old program's notes; the new version within 1 s; parameters carried over (US6-2, FR-023)
+- [ ] T109 [P] [US6] Smoke case `DspScriptTests.RunEventRecords()`: spread copies of event records compile; an object literal that is not one is refused; `send` outside a MIDI device is refused
+- [ ] T110 [US6] Event entry points (`onNote`, `onNoteOff`, `onCC`, `onTick`), event records and `send` in `DspBinder`, `DspLowering` and `ProgramEmitter`
+- [ ] T111 [US6] Event support in the interpreter: `ldev`/`stev`/`send`, a preallocated output event buffer per block (overflow counted and shown on the card), sample positions within the block, in `modules/customdevice/src/vm/`
+- [ ] T112 [P] [US6] MIDI and transport intrinsics in `modules/customdevice/src/intrinsics/Midi.cpp`: `noteValue` at the current tempo, scale and chord helpers, seeded `random`, counters
+- [ ] T113 [US6] `CustomMidiEffect` host in `modules/customdevice/src/devices/CustomMidiEffect{Params,Dsp,Device}.{h,cpp}`: held-note tracking, note-offs for the old program's notes on swap
+- [ ] T114 [US6] Append `MidiEffectKind::Custom`, register it, follow the C# kind checklist; starter script and the browser and palette entry **Custom MIDI effect**
+- [ ] T115 `clang-format -i` and the native gates, then PR gates for delivery step 5 (Phase 13 closing tasks)
 
 ---
 
-## Phase 11: User Story 8 — Build an instrument (P3)
+## Phase 10: User Story 8 — Build an instrument (P3, delivery step 6)
 
-**Goal**: voice patches played polyphonically with stealing and MPE.
+**Goal**: the Custom instrument: the user writes one voice; Nota runs voices, stealing and MPE.
 
-**Independent test**: quickstart.md steps 4–7, row 8.
+**Independent test**: quickstart.md steps 4–7, row 12.
 
-- [ ] T110 [P] [US8] Smoke case `PatchDeviceTests.RunInstrumentVoices()`: 8 voices, an 8-note chord, then a 9th note steals as the built-ins do; MPE pitch moves only its note; a loaded sample is saved with the project (US8-1, US8-2, US8-3)
-- [ ] T111 [P] [US8] Voice blocks in `modules/patch/src/blocks/voice/`: voice in (pitch, gate, velocity, MPE pitch, pressure, slide), ADSR envelope, sample player, voice out
-- [ ] T112 [US8] `PatchInstrument` host in `modules/patch/src/devices/PatchInstrument{Params,Dsp,Device}.{h,cpp}` over `dsp/poly/PolyVoiceManager`: per-voice program state preallocated for `voices` "1–64", the engine's stealing rule, sample loading off the audio thread (FR-028)
-- [ ] T113 [US8] Append `InstrumentKind::Patch`, register it, follow the C# kind checklist, and add Voices to the Patch editor header for instruments
-- [ ] T114 [US8] `clang-format -i` and the native gates, then PR gates for delivery step 7 (Phase 13 closing tasks)
+- [ ] T116 [P] [US8] Smoke case `CustomDeviceTests.RunInstrumentVoices()`: 8 voices, an 8-note chord, then a 9th note steals as the built-ins do; MPE pitch moves only its note; a loaded sample is saved with the project (US8-1, US8-2, US8-3)
+- [ ] T117 [P] [US8] Perf case in `tests/perf/nota_perf.cpp`: the two-saw instrument, 16 voices at 48 kHz, inside the block budget with margin (SC-013)
+- [ ] T118 [US8] Voice entry points, voice state and the `note` record in the compiler (`DspBinder`, `DspLowering`, `ProgramEmitter`)
+- [ ] T119 [P] [US8] Voice intrinsics in `modules/customdevice/src/intrinsics/Voice.cpp`: `adsr`, sample playback over a buffer, note fields with MPE bend, pressure and slide
+- [ ] T120 [US8] `CustomInstrument` host in `modules/customdevice/src/devices/CustomInstrument{Params,Dsp,Device}.{h,cpp}` over `dsp/poly/PolyVoiceManager`: voice frames preallocated for `voices` "1–64", the engine's stealing rule, a release fade of old voices on swap (FR-028)
+- [ ] T121 [US8] Sample buffers: `nota_engine_custom_buffer_set`, loading off the audio thread from the card or editor, saved in the bundle beside the source
+- [ ] T122 [US8] Append `InstrumentKind::Custom`, register it, follow the C# kind checklist; Voices in the editor window header; starter script and the browser entry **Custom instrument**
+- [ ] T123 `clang-format -i` and the native gates, then PR gates for delivery step 6 (Phase 13 closing tasks)
 
 ---
 
-## Phase 12: User Story 9 — Keep and share (P3)
+## Phase 11: Device patches — the Patch view and formula boxes (P3, delivery step 7)
+
+**Goal**: every custom device kind can be drawn as a patch in the editor window's Patch view, compiling to the same program; formula boxes; Code and Patch stay in step (FR-029, FR-037, FR-039).
+
+**Independent test**: quickstart.md steps 4–7, rows 13–14.
+
+- [ ] T124 [P] [US7] Smoke case `DspScriptTests.RunPatchParity()`: the tremolo patch with a formula box and the tremolo script render equal within −120 dBFS; a code-written device opens in Patch as one `script` box; Convert to code makes the code the source (SC-012, FR-039)
+- [ ] T125 [P] [US7] Smoke case `DspScriptTests.RunPatchErrors()`: unknown block, type mismatch, an input with two wires, a cycle without `delay`, over the limits → errors naming the block or wire; a formula typo gives its line and column
+- [ ] T126 [P] [US7] Perf case in `tests/perf/nota_perf.cpp`: a 50-block audio patch vs a comparable built-in, ratio ≤ 2.0 (SC-009)
+- [ ] T127 [US7] Device kinds in `src/managed/Nota.Scripting/Patches/PatchDocument.cs` and `DevicePatchCompiler.cs`: type checks, cycles through `delay`, lowering to the DSP IR of `DspLowering` (contracts/patch-format.md, research R12)
+- [ ] T128 [US7] The device block catalogue from the intrinsic catalogue plus `in`, `out`, `param.out`, `value.*`, `formula` and `script`, and `list_patch_blocks` / `check_dsp` with patches, in `src/managed/Nota.Scripting/Patches/DeviceBlocks.cs`
+- [ ] T129 [US7] Formula boxes: DSP snippets over inlets, outlets and box state, compiled on confirm, keeping the last good version, in `DspBinder` and `src/managed/Nota.App/Scripting/PatchBox.Formula.cs` (Geist Mono in a groove, the error line under it) — mockup.html § 4
+- [ ] T130 [US10] The Patch view in `src/managed/Nota.App/CustomDevices/DeviceEditorWindow.Patch.cs`: the `PatchEditor` control with device port kinds, the `script` box for code-written devices, the read-only code from `DspPrinter` for patch-built devices, **Convert to code**; apply as one undo step (US10-6, FR-039)
+- [ ] T131 [US7] Card layout mode in the Patch view (place controls, bind to parameters, sections) in `src/managed/Nota.App/CustomDevices/CardLayoutEditor.cs`, writing the same `card` structure a script declares
+- [ ] T132 [US7] `draft_custom_device` with a patch; the draft diff for patches (added, removed and changed boxes outlined)
+- [ ] T133 PR gates for delivery step 7 (Phase 13 closing tasks)
+
+---
+
+## Phase 12: User Story 9 — Keep and share (P3, delivery step 8)
 
 **Goal**: library browsing, embedding, export and import of every item kind.
 
 **Independent test**: quickstart.md step 8.
 
-- [ ] T115 [P] [US9] Smoke case `ScriptingTests.RunShare()`: export a device patch and a user tool, import them with an empty `NOTA_DATA_DIR` → `Untrusted` until Allow, then they behave the same; a project that embeds them opens with no library copy (SC-011, US9-3)
-- [ ] T116 [US9] Export and import of single files (`.notatool`, `.notapatch`: item, metadata name/author/version/description, source) in `src/managed/Nota.Scripting/Library/ScriptExchange.cs`; wire Import…/Export… in the Scripts panel and the Patch editor (FR-032)
-- [ ] T117 [US9] Embed every used tool, patch and device on save; on open, use the embedded copy when the library copy differs and offer "Update library" / "Update project" (never silently), in `src/managed/Nota.Scripting/Library/ScriptLibrary.cs` and the project loader (FR-031, US9-2)
-- [ ] T118 [US9] List user tools, tool patches and custom devices in the browser (custom devices drag onto tracks like built-ins) in `src/managed/Nota.App/` browser providers and `src/managed/Nota.Presentation/PaletteProviders.cs` (FR-030)
-- [ ] T119 [US9] PR gates for delivery step 8 (Phase 13 closing tasks below)
+- [ ] T134 [P] [US9] Smoke case `ScriptingTests.RunShare()`: export a custom device and a user tool, import them with an empty `NOTA_DATA_DIR` → `Untrusted` until Allow, then they behave the same; a project that embeds them opens with no library copy (SC-011, US9-3)
+- [ ] T135 [US9] Export and import of single files (`.notatool`, `.notadevice`: item, metadata name/author/version/description, source) in `src/managed/Nota.Scripting/Library/ScriptExchange.cs`; Import…/Export… in the Scripts panel and the device editor window (FR-032)
+- [ ] T136 [US9] Embed every used tool, patch and device on save; on open, use the embedded copy when the library copy differs and offer "Update library" / "Update project" (never silently), in `src/managed/Nota.Scripting/Library/ScriptLibrary.cs` and the project loader (FR-031, US9-2)
+- [ ] T137 [US9] List user tools, tool patches and library custom devices in the browser (devices drag onto tracks like built-ins); **Save to library** on the card and in the editor window (US10-5, FR-030)
+- [ ] T138 [US9] PR gates for delivery step 8 (Phase 13 closing tasks below)
 
 ---
 
 ## Phase 13: Polish & cross-cutting concerns
 
-- [ ] T120 [P] User docs (EN + RU) for Scripts, user tools, listeners, the Patch editor, formula boxes and custom devices via the `nota-docs` skill
-- [ ] T121 [P] FEATURES.md entries for each step via the `nota-features` skill
-- [ ] T122 Run every row of quickstart.md and record the results in the step's pull request
-- [ ] T123 Run `/speckit-converge` and reach **Converged** before the last step's pull request
+- [ ] T139 [P] User docs (EN + RU) for Scripts, user tools, listeners, tool patches, custom devices, the DSP script and the device editor window via the `nota-docs` skill
+- [ ] T140 [P] FEATURES.md entries for each step via the `nota-features` skill
+- [ ] T141 Redraw mockup.html: the Scripts panel in the right-hand area with the Assistant below it (FR-005a) and the device editor window with Code, Patch and Assistant panes (FR-034) — before step 4's UI work
+- [ ] T142 Run every row of quickstart.md and record the results in the step's pull request
+- [ ] T143 Run `/speckit-converge` and reach **Converged** before the last step's pull request
 
 ### Nota closing tasks (per delivery step — the PR gates)
 
-- [ ] T124 Run `scripts/build-win.ps1` (or `scripts/build.sh` / `scripts/build-linux.sh`) until native + managed + smoke test are green
-- [ ] T125 AGPL-3.0-only SPDX two-line header on every new source file
-- [ ] T126 New dependency: Jint (and AvaloniaEdit if chosen) checked and listed in `LICENSES/third-party.md` in step 1; none in later steps → N/A
-- [ ] T127 `CHANGELOG.md` `[Unreleased]` entry for each step
-- [ ] T128 FEATURES.md (`nota-features`), docs (`nota-docs`) and shortcuts (`nota-shortcuts`, step 1) updated
-- [ ] T129 Engine behaviour changes (undo cancel, history suspend, patch devices) covered by `tests/Nota.SmokeTest`
-- [ ] T130 `clang-format -i` on every modified C/C++ file; `test_headers_compile`, strict warnings, `dev-asan` and clean `clangd` pass
+- [ ] T144 Run `scripts/build-win.ps1` (or `scripts/build.sh` / `scripts/build-linux.sh`) until native + managed + smoke test are green
+- [ ] T145 AGPL-3.0-only SPDX two-line header on every new source file
+- [ ] T146 New dependency: Jint, Acornima and AvaloniaEdit checked and listed in `LICENSES/third-party.md` in step 1 (done); none in later steps → N/A
+- [ ] T147 `CHANGELOG.md` `[Unreleased]` entry for each step
+- [ ] T148 FEATURES.md (`nota-features`), docs (`nota-docs`) and shortcuts (`nota-shortcuts`, step 1) updated
+- [ ] T149 Engine behaviour changes (undo cancel, history suspend, custom devices) covered by `tests/Nota.SmokeTest`
+- [ ] T150 `clang-format -i` on every modified C/C++ file; `test_headers_compile`, strict warnings, `dev-asan` and clean `clangd` pass
 
 ---
 
@@ -322,51 +352,49 @@ the user waived it for the spec only).
 
 ### Phases
 
-- **Setup (1)** → **Foundational (2)** → US1 (3) → US2 (4) → US4 (5): delivery step 1, one pull request.
+- **Setup (1)** → **Foundational (2)** → US1 (3) → US2 (4) → US4 (5) → Phase 5b: delivery step 1, one pull request.
 - **US3 (6)** needs step 1.
 - **US5 (7)** needs step 1. It is independent of US3, but its event boxes use US3's `EventHub` to run, so do US3 first or stub events.
-- **US6 (8)** needs the Patch editor shell from US5 (T067–T069).
-- **Formula (9)** needs US6's compiler and VM.
-- **US7 (10)** needs US6; formula boxes in audio patches need phase 9.
-- **US8 (11)** needs US7.
-- **US9 (12)**: export and import of scripts can come right after step 1; device parts need US6.
+- **Step 4 (8)** needs step 1 only (Scripts panel, `CodeEditor`, `TrustStore`, `AssistantFocus`); the mockup redraw comes before its UI tasks.
+- **Step 5 (9)** and **step 6 (10)** each need step 4 and are independent of each other.
+- **Step 7 (11)** needs the `PatchEditor` control from US5 and step 4; the patch kinds for MIDI and instruments need steps 5 and 6.
+- **US9 (12)**: export and import of scripts can come right after step 1; device parts need step 4.
 - **Polish (13)** runs with each step.
 
 ### Within a phase
 
-Tests first (they fail), then models, runtime, publishing, UI, then the PR gates.
+Tests first (they fail), then engine, compiler, service, UI, then the PR gates.
 
 ### Parallel opportunities
 
-- Setup: T002, T003 and T006 in parallel with T001.
-- Foundational: T009, T010, T011 and T014 in parallel once T007/T008 and T012/T013 are underway.
-- US1: tests T015–T017 together; the editor control T025 beside the runtime T018–T024.
-- US6: block families T079 in parallel with the compiler T077 once `BlockRegistry` (T076) exists.
-- US7: audio blocks T103 beside the host T104; tests T098–T102 together.
-- Delivery steps 2 (US3) and 3 (US5) can go in parallel in separate worktrees after step 1 (different files except `ScriptHost.cs` — coordinate on that file).
+- Step 1 remainder: T055 beside T051–T054; T037–T039 beside Phase 5b.
+- Step 4: the engine tasks (module, verifier, interpreter, intrinsics, host) and the managed compiler tasks (checker, binder, lowering, emitter) run in parallel once the program format (contracts/device-program.md) is fixed; the golden fixtures join them. Tests of step 4 together.
+- Steps 5 and 6 in parallel in separate worktrees after step 4 (they touch different hosts and intrinsic files; coordinate on `DspBinder.cs`).
+- Delivery steps 2 (US3) and 3 (US5) can go in parallel after step 1 (coordinate on `ScriptHost.cs`).
 
-## Parallel example: User Story 1
+## Parallel example: step 4
 
 ```text
-Task: "Smoke case ScriptingTests.RunCatalogParity()"           (T015)
-Task: "Smoke case ScriptingTests.RunUndoAndRevert()"           (T016)
-Task: "Smoke case ScriptingTests.RunLimits()"                  (T017)
-Task: "Code editor control in src/managed/Nota.App/Scripting/CodeEditor.cs"  (T025)
+Task: "Program format and verifier in modules/customdevice/src/program/"
+Task: "DspChecker in src/managed/Nota.Scripting/Dsp/DspChecker.cs"
+Task: "Smoke case DspScriptTests.RunChecker()"
+Task: "Native self-tests in CustomDeviceSelfTests.cpp"
 ```
 
 ## Implementation strategy
 
 ### MVP first
 
-Setup → Foundational → US1 → US2 → US4 = delivery step 1. Stop and validate with
-quickstart.md step 1: scripts, user tools in every entry point, drafts and trust. This alone
-delivers "MCP, but with my own tools".
+Setup → Foundational → US1 → US2 → US4 → Phase 5b = delivery step 1: scripts, user tools in
+every entry point, drafts and trust, Scripts beside the Assistant. This alone delivers
+"MCP, but with my own tools".
 
 ### Incremental delivery
 
-Step 2 (listeners) → step 3 (tool patches) → step 4 (MIDI device patches) → step 5 (formulas)
-→ step 6 (audio) → step 7 (instruments) → step 8 (sharing). Each is one pull request that
-leaves the app shippable.
+Step 2 (listeners) → step 3 (tool patches) → step 4 (custom devices, DSP script, audio
+effects) → steps 5 and 6 (MIDI effects, instruments) → step 7 (device patches) → step 8
+(sharing). Each is one pull request that leaves the app shippable. Step 4 is the largest
+and the riskiest (interpreter speed, SC-012): measure the perf cases before its UI work.
 
 ## Notes
 

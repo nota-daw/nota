@@ -17,52 +17,63 @@ NOTA_API void nota_engine_history_suspend(NotaEngine* engine);
 NOTA_API void nota_engine_history_resume(NotaEngine* engine);
 ```
 
-## Device patches (steps 4–7)
+## Custom devices (steps 4–7)
 
 ```c
-typedef struct NotaPatchProgram NotaPatchProgram;   /* opaque, owned by the caller until set */
+typedef struct NotaCustomProgram NotaCustomProgram;   /* opaque, owned by the caller until set */
 
-typedef struct NotaPatchError {
-    char block[64];  char wire[64];  int32_t line;  int32_t col;  char message[256];
-} NotaPatchError;
+typedef struct NotaCustomError {
+    int32_t code;  int32_t code_offset;  char message[256];
+} NotaCustomError;
 
-/* Parse, check and compile a patch document (contracts/patch-format.md). Allocates.
- * Returns NULL and fills up to max_errors errors on failure. */
-NOTA_API NotaPatchProgram* nota_engine_patch_compile(NotaEngine* engine, const char* json_utf8,
-    NotaPatchError* errors, int32_t max_errors, int32_t* n_errors);
-NOTA_API void nota_engine_patch_free(NotaPatchProgram* program);   /* only if never set */
+/* The intrinsic catalogue for a kind (0 audio, 1 MIDI, 2 instrument) as UTF-8 JSON: name,
+ * inputs, outputs, state size, rate, description. Copied into out (NUL-terminated when it
+ * fits); returns the length needed without the NUL; out NULL sizes the buffer. */
+NOTA_API int32_t nota_engine_custom_intrinsics_json(NotaEngine* engine, int32_t kind,
+    char* out, int32_t capacity);
 
-/* Hand a compiled program to a Patch device (device_index -1 = the instrument). The engine
- * takes ownership; the swap happens on the audio thread through the command queue with a
- * 10 ms crossfade (audio) or note-offs (MIDI); the old program is retired off-thread. */
-NOTA_API NotaResult nota_engine_patch_set(NotaEngine* engine, int32_t track_id,
-    int32_t chain /* 0 audio, 1 MIDI, 2 instrument */, int32_t device_index, NotaPatchProgram* program);
+/* Verify a device program (contracts/device-program.md) and allocate one instance's memory
+ * for the current sample rate. Allocates; message thread. NULL + error on refusal. */
+NOTA_API NotaCustomProgram* nota_engine_custom_program_load(NotaEngine* engine,
+    const uint8_t* bytes, int32_t length, NotaCustomError* error);
+NOTA_API void nota_engine_custom_program_free(NotaCustomProgram* program);  /* only if never set */
 
-/* The block catalogue for a kind as UTF-8 JSON (ports, params, descriptions), copied into
- * out (NUL-terminated when it fits). Returns the length needed without the NUL; call with
- * out NULL to size the buffer. */
-NOTA_API int32_t nota_engine_patch_blocks_json(NotaEngine* engine, int32_t kind, char* out, int32_t capacity);
+/* Hand a program to a Custom device (device_index -1 = the instrument). The engine takes
+ * ownership; the swap happens on the audio thread through the command queue with a 10 ms
+ * cross-fade (audio, instrument) or note-offs (MIDI); the old program is retired
+ * off-thread. Parameter values carry over by parameter id. */
+NOTA_API NotaResult nota_engine_custom_set(NotaEngine* engine, int32_t track_id,
+    int32_t chain /* 0 audio, 1 MIDI, 2 instrument */, int32_t device_index, NotaCustomProgram* program);
+
+/* Load audio into a buffer the program declared (instrument samples). Copies off the
+ * audio thread and swaps it in through the command queue. */
+NOTA_API NotaResult nota_engine_custom_buffer_set(NotaEngine* engine, int32_t track_id,
+    int32_t chain, int32_t device_index, int32_t buffer_id, const float* interleaved,
+    int32_t frames, int32_t channels, double sample_rate);
 
 /* Fault state: 0 running, 1 non-finite, 2 dropout, 3 untrusted (bypassed by the host),
- * 4 missing block. *at_beat: where it happened. Lock-free read. */
-NOTA_API int32_t nota_engine_patch_fault(const NotaEngine* engine, int32_t track_id, int32_t chain,
-    int32_t device_index, double* at_beat, float* overrun_ms);
-NOTA_API void nota_engine_patch_clear_fault(NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index);
-NOTA_API void nota_engine_patch_set_trusted(NotaEngine* engine, int32_t track_id, int32_t chain,
+ * 4 no program (missing or not compiling source), 5 over-run (FR-038). *at_beat: where it
+ * happened; *overrun_ms for 2; *code_offset for 5 (mapped to a line by the LINE section).
+ * Lock-free read. */
+NOTA_API int32_t nota_engine_custom_fault(const NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index, double* at_beat, float* overrun_ms, int32_t* code_offset);
+NOTA_API void nota_engine_custom_clear_fault(NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index);
+NOTA_API void nota_engine_custom_set_trusted(NotaEngine* engine, int32_t track_id, int32_t chain,
     int32_t device_index, int32_t trusted);
 
 /* Read the latest frames of a scope or meter tap (an SPSC ring filled by the audio thread).
  * Returns the count copied. Lock-free. */
-NOTA_API int32_t nota_engine_patch_tap_read(const NotaEngine* engine, int32_t track_id, int32_t chain,
-    int32_t device_index, const char* tap_id, float* out, int32_t max_n);
+NOTA_API int32_t nota_engine_custom_tap_read(const NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index, int32_t tap_id, float* out, int32_t max_n);
 ```
 
 ## Device kinds
 
 Three new built-in kinds (ids appended in `DeviceIds.h` and the C# kind enums; the
-`nota-instrument` checklist applies): `AudioEffectKind::Patch`, `MidiEffectKind::Patch` and
-`InstrumentKind::Patch`. A newly added Patch device holds an empty pass-through program until
-the first `patch_set`. `getState()` / `setState()` carry the patch JSON and the parameter
-values ([research R13](../research.md#r13)).
+`nota-instrument` checklist applies): `AudioEffectKind::Custom` (step 4),
+`MidiEffectKind::Custom` (step 5) and `InstrumentKind::Custom` (step 6). A newly added
+Custom device holds a pass-through (or silent) program until the first `custom_set`.
+`getState()` / `setState()` carry the source id, the parameter values and the program
+fingerprint; the source lives in the bundle ([research R13](../research.md#r13)).
 
 Every new function is covered by `tests/Nota.SmokeTest` (constitution quality gates).

@@ -443,12 +443,11 @@ export default device({
   voices: 8,
   params: { detune: cents(7), cutoff: hz(2000), release: ms(300) },
   voice: {
-    noteOn(n) { a = 0; b = 0; env.start(); },
-    noteOff() { env.release(release); },
     process() {
       const f = note.hz;                       // follows MPE pitch bend
-      const x = saw(a, f) + saw(b, f * cents2ratio(detune));
-      return lowpass(x, cutoff) * env.next() * note.velocity;
+      const x = saw(f) + saw(f * cents2ratio(detune));
+      const env = adsr(note.gate, 5, 200, 0.7, release);
+      return lowpass(x, cutoff) * env * note.velocity;
     },
   },
 });
@@ -712,7 +711,9 @@ beside either view (FR-005a). Applying a change in either view is
   with the line, the column and a reason the user can act on ("objects cannot be created
   in process", "this loop has no fixed bound", "recursion is not allowed"): no objects,
   strings, closures, arrays created at run time, `new`, exceptions, `eval`, imports, or
-  access to anything but the device's own state, buffers, parameters and inputs.
+  access to anything but the device's own state, buffers, parameters and inputs. The only
+  objects are the event records the engine passes in (a note, a controller, the voice's
+  note), which a script may copy with changes (`{ ...n, pitch: n.pitch + 7 }`).
 - **FR-037**: A DSP script MUST be checked and compiled off the audio thread into a
   program the engine runs on the audio thread without allocation, locking, I/O or garbage
   collection; all of its memory is reserved when the program is prepared. A device patch
