@@ -549,12 +549,13 @@ internal static class CustomDeviceTests
     {
         string project = Path.Combine(dir, "project.nota");
         string trustDir = Path.Combine(dir, "trust-d");
+        string libDir = Path.Combine(dir, "scripting", "devices");
         string source = Device("    const g = dbToGain(gain);\n    return [l * g, r * g];", parms: "gain: db(0, -24, 24)");
         string fp;
         {
             var (e, t, d) = Make(dir);
             using var _ = e;
-            var service = new CustomDeviceService(e, new TrustStore(trustDir));
+            var service = new CustomDeviceService(e, new TrustStore(trustDir), libDir);
             fp = service.Apply(t, d, source).Fingerprint;
             e.DeviceSetParam(t, d, 0, 0.375f);   // −6 dB
             var store = new ProjectStore { CustomDevices = service };
@@ -572,6 +573,20 @@ internal static class CustomDeviceTests
             yield return (runs && service.SourceOf(t, d) == source, "an opened project's custom device runs its script again");
             double db = e.CustomParamDisplay(t, d, 0);
             yield return (Math.Abs(db + 6) < 0.01, $"and keeps its parameter value ({db:F2} dB)");
+        }
+        // T098: the script also went to the library; a project without it finds it there.
+        yield return (File.Exists(Path.Combine(libDir, fp + ".js")), "an applied script is kept in scripting/devices/");
+        File.Delete(Path.Combine(project, "custom", fp + ".js"));
+        foreach (var withLibrary in new[] { false, true })
+        {
+            using var e = new NotaEngine();
+            var service = new CustomDeviceService(e, new TrustStore(trustDir), withLibrary ? libDir : null);
+            new ProjectStore { CustomDevices = service }.Load(e, project);
+            var (t, d) = service.Devices().Single();
+            e.RenderOffline(new float[256], 128, Sr);
+            bool runs = e.CustomFingerprint(t, d, running: true) == fp && service.SourceOf(t, d) == source;
+            yield return (withLibrary ? runs : !runs && service.SourceOf(t, d) is null,
+                withLibrary ? "a project missing a script gets it from the library and runs" : "without the library that device has no script");
         }
     }
 

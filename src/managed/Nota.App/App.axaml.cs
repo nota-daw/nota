@@ -120,7 +120,8 @@ public partial class App : Avalonia.Application
         services.AddSingleton(sp =>
         {
             var custom = new Nota.Scripting.Devices.CustomDeviceService(sp.GetRequiredService<IAudioEngine>(),
-                sp.GetRequiredService<Nota.Scripting.ScriptingService>().Trust);
+                sp.GetRequiredService<Nota.Scripting.ScriptingService>().Trust,
+                System.IO.Path.Combine(NotaPaths.SubDir("scripting"), "devices"));
             if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.CustomDevices = custom;
             return custom;
         });

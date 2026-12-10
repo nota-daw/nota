@@ -53,10 +53,45 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// <summary>A device's program or trust changed (the card and editor follow).</summary>
     public event Action? Changed;
 
-    public CustomDeviceService(IAudioEngine engine, TrustStore trust)
+    private readonly string? _libraryDir;
+
+    /// <param name="libraryDir">The data folder's scripting/devices/: every script applied here
+    /// is kept there by its program's fingerprint, so a device whose project lacks its script
+    /// (pasted from another project, a bundle missing the file) finds it again. Null: none.</param>
+    public CustomDeviceService(IAudioEngine engine, TrustStore trust, string? libraryDir = null)
     {
         _engine = engine;
         _trust = trust;
+        _libraryDir = libraryDir;
+    }
+
+    // The script for a program fingerprint: this session's, else the library's.
+    private string? SourceFor(string fp)
+    {
+        lock (_gate)
+            if (_sources.TryGetValue(fp, out var known)) return known;
+        if (_libraryDir is null || fp.Length != 64 || !fp.All(Uri.IsHexDigit)) return null;
+        string path = Path.Combine(_libraryDir, fp + ".js");
+        string? text;
+        try { text = File.Exists(path) ? File.ReadAllText(path) : null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        if (text is null) return null;
+        lock (_gate) _sources[fp] = text;
+        return text;
+    }
+
+    private void Keep(string fp, string source)
+    {
+        if (_libraryDir is null) return;
+        try
+        {
+            Directory.CreateDirectory(_libraryDir);
+            string path = Path.Combine(_libraryDir, fp + ".js");
+            if (!File.Exists(path)) File.WriteAllText(path, source);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     /// <summary>The DSP library the engine offers for audio effects.</summary>
@@ -84,6 +119,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
             return CustomApplyResult.Failed(ToDiagnostic(result.Program!, error));
         _trust.Allow(ItemId(fp), source);
         _engine.CustomSetTrusted(trackId, deviceIndex, true);
+        Keep(fp, source);
         lock (_gate)
             if (_drafts.TryGetValue((trackId, deviceIndex), out var d) && d.Source == source) _drafts.Remove((trackId, deviceIndex));
         Changed?.Invoke();
@@ -94,8 +130,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// project whose source went missing) or the device is not custom.</summary>
     public string? SourceOf(int trackId, int deviceIndex)
     {
-        string fp = _engine.CustomFingerprint(trackId, deviceIndex);
-        lock (_gate) return _sources.GetValueOrDefault(fp);
+        return SourceFor(_engine.CustomFingerprint(trackId, deviceIndex));
     }
 
     private readonly Dictionary<string, DspProgram> _programs = new(StringComparer.Ordinal);
@@ -158,8 +193,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
         {
             string wanted = _engine.CustomFingerprint(t, d);
             string running = _engine.CustomFingerprint(t, d, running: true);
-            string? source;
-            lock (_gate) source = _sources.GetValueOrDefault(wanted);
+            string? source = IsZero(wanted) ? null : SourceFor(wanted);
             if (wanted != running && source is not null && IsZero(wanted) == false)
             {
                 var result = Compile(source);
@@ -195,12 +229,11 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     IReadOnlyDictionary<string, string> IProjectCustomDevices.Capture()
     {
         var used = new Dictionary<string, string>(StringComparer.Ordinal);
-        lock (_gate)
-            foreach (var (t, d) in Devices())
-            {
-                string fp = _engine.CustomFingerprint(t, d);
-                if (_sources.TryGetValue(fp, out var s)) used[fp] = s;
-            }
+        foreach (var (t, d) in Devices())
+        {
+            string fp = _engine.CustomFingerprint(t, d);
+            if (SourceFor(fp) is { } s) used[fp] = s;
+        }
         return used;
     }
 
