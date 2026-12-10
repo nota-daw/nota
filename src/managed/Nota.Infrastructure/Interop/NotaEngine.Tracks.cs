@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using System.Runtime.InteropServices;
+using EngineClipCollection = Nota.Engine.ClipCollection;
+using EngineTrack = Nota.Engine.Track;
+using NativeMidiNote = Nota.Engine.Interop.NativeMidiNote;
+
 namespace Nota.Infrastructure;
 
 public sealed partial class NotaEngine
@@ -11,7 +16,7 @@ public sealed partial class NotaEngine
     public int AddAudioTrack()
     {
         ThrowIfDisposed();
-        var id = NativeMethods.AddAudioTrack(_handle);
+        var id = _engine.Tracks.AddAudioId();
         if (id <= 0) throw new NotaEngineException("Failed to add track.");
         return id;
     }
@@ -20,18 +25,22 @@ public sealed partial class NotaEngine
     public int AddAudioClip(int trackId, string path, double startBeat)
     {
         ThrowIfDisposed();
-        int c = NativeMethods.AddAudioClip(_handle, trackId, path, startBeat);
+        int c = EngineClipCollection.AddAudio(_engine, trackId, path, startBeat);
         RememberClipSource(trackId, c, path);
         return c;
     }
 
     public void SetTrackVolume(int trackId, float volume) { ThrowIfDisposed(); Check(NativeMethods.SetTrackVolume(_handle, trackId, volume)); }
-    public void SetTrackPan(int trackId, float pan) { ThrowIfDisposed(); Check(NativeMethods.SetTrackPan(_handle, trackId, pan)); }
+    public void SetTrackPan(int trackId, float pan)
+    {
+        ThrowIfDisposed();
+        CheckEngineResult(EngineTrack.SetPan(_engine, trackId, pan));
+    }
     public void SetTrackMute(int trackId, bool mute) { ThrowIfDisposed(); Check(NativeMethods.SetTrackMute(_handle, trackId, mute ? 1 : 0)); }
     public void SetTrackCue(int trackId, bool on) { ThrowIfDisposed(); NativeMethods.SetTrackCue(_handle, trackId, on ? 1 : 0); }
     public bool GetTrackCue(int trackId) { ThrowIfDisposed(); return NativeMethods.GetTrackCue(_handle, trackId) == 1; }
     public void SetTrackSolo(int trackId, bool solo) { ThrowIfDisposed(); Check(NativeMethods.SetTrackSolo(_handle, trackId, solo ? 1 : 0)); }
-    public int TrackCount { get { ThrowIfDisposed(); return NativeMethods.TrackCount(_handle); } }
+    public int TrackCount { get { ThrowIfDisposed(); return _engine.Tracks.Count; } }
 
     /// <summary>Duplicate a track (deep copy) after the source; returns the new id or -1.</summary>
     public int DuplicateTrack(int trackId) { ThrowIfDisposed(); return NativeMethods.DuplicateTrack(_handle, trackId); }
@@ -89,7 +98,13 @@ public sealed partial class NotaEngine
     public bool TryGetTrackInfo(int index, out NotaTrackInfo info)
     {
         ThrowIfDisposed();
-        return NativeMethods.GetTrackInfo(_handle, index, out info) != 0;
+        bool available = _engine.Tracks.TryGetInfo(index, out var value);
+        info = new NotaTrackInfo
+        {
+            Id = value.Id, Type = value.Kind, ClipCount = value.ClipCount, Muted = value.Muted,
+            Soloed = value.Soloed, Armed = value.Armed, Volume = value.Volume, Pan = value.Pan, GroupId = value.GroupId,
+        };
+        return available;
     }
 
     /// <summary>Clip geometry for clip <paramref name="clipIndex"/> on a track.</summary>
@@ -1005,7 +1020,7 @@ public sealed partial class NotaEngine
     public int AddInstrumentTrack()
     {
         ThrowIfDisposed();
-        var id = NativeMethods.AddInstrumentTrack(_handle);
+        var id = _engine.Tracks.AddInstrumentId();
         if (id <= 0) throw new NotaEngineException("Failed to add instrument track.");
         return id;
     }
@@ -1165,22 +1180,26 @@ public sealed partial class NotaEngine
     public int AddMidiClip(int trackId, double startBeat, double lengthBeats)
     {
         ThrowIfDisposed();
-        return NativeMethods.AddMidiClip(_handle, trackId, startBeat, lengthBeats);
+        return EngineClipCollection.AddMidi(_engine, trackId, startBeat, lengthBeats);
     }
 
     /// <summary>Replaces all notes of a MIDI clip (Piano Roll pushes the whole set).</summary>
     public void SetClipNotes(int trackId, int clipIndex, NotaNote[] notes)
-    {
-        ThrowIfDisposed();
-        Check(NativeMethods.ClipSetNotes(_handle, trackId, clipIndex, notes, notes.Length));
-    }
+        => SetClipNotes(trackId, clipIndex, notes, live: false);
 
     /// <summary>Live note update with no undo checkpoint — a piano-roll drag pushes this every
     /// frame so playback follows instantly; the UI seeds one undo entry at the gesture start.</summary>
     public void SetClipNotesLive(int trackId, int clipIndex, NotaNote[] notes)
+        => SetClipNotes(trackId, clipIndex, notes, live: true);
+
+    private void SetClipNotes(int trackId, int clipIndex, NotaNote[] notes, bool live)
     {
         ThrowIfDisposed();
-        Check(NativeMethods.ClipSetNotesLive(_handle, trackId, clipIndex, notes, notes.Length));
+        ArgumentNullException.ThrowIfNull(notes);
+        // NotaNote still mirrors the ABI. Keep the existing batched transfer while
+        // its app callers migrate to managed note values.
+        var native = MemoryMarshal.Cast<NotaNote, NativeMidiNote>(notes.AsSpan());
+        CheckEngineResult(EngineClipCollection.WriteNotes(_engine, trackId, clipIndex, native, live));
     }
 
     /// <summary>Currently-pressed live-input pitches (computer keyboard + MIDI), independent of
@@ -1192,10 +1211,11 @@ public sealed partial class NotaEngine
     public NotaNote[] GetClipNotes(int trackId, int clipIndex)
     {
         ThrowIfDisposed();
-        int count = NativeMethods.ClipNoteCount(_handle, trackId, clipIndex);
+        int count = EngineClipCollection.CountNotes(_engine, trackId, clipIndex);
         if (count == 0) return Array.Empty<NotaNote>();
         var buf = new NotaNote[count];
-        int written = NativeMethods.ClipGetNotes(_handle, trackId, clipIndex, buf, count);
+        int written = EngineClipCollection.ReadNotes(_engine, trackId, clipIndex,
+            MemoryMarshal.Cast<NotaNote, NativeMidiNote>(buf.AsSpan()));
         return written == count ? buf : buf[..written];
     }
 

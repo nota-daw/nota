@@ -2,39 +2,41 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 using System.Runtime.InteropServices;
+using ManagedEngine = Nota.Engine.Engine;
+using ManagedEngineException = Nota.Engine.EngineException;
 
 namespace Nota.Infrastructure;
 
 /// <summary>
-/// Idiomatic C# wrapper over the native nota.engine handle. This is the only
-/// type the app layer should use — it owns the native handle lifetime and
-/// translates result codes into exceptions at the boundary. The wrapper surface
-/// is split by domain across the NotaEngine.*.cs partials; this file holds the
-/// handle lifetime, engine-global controls, and the shared guards.
+/// Adapts the managed engine and the remaining legacy bindings to the DAW's engine port.
 /// </summary>
 public sealed partial class NotaEngine : IAudioEngine
 {
-    private IntPtr _handle;
+    private readonly ManagedEngine _engine;
+    private readonly EngineHandle _handle;
 
     public NotaEngine()
     {
-        _handle = NativeMethods.Create();
-        if (_handle == IntPtr.Zero)
-            throw new InvalidOperationException("Failed to create native engine.");
+        _engine = new ManagedEngine();
+        _handle = _engine.Handle;
     }
 
     /// <summary>Engine library version, e.g. "0.2.5" (src/native/nota.engine/VERSION).</summary>
-    public static string Version => Marshal.PtrToStringUTF8(NativeMethods.Version()) ?? "?";
+    public static string Version => ManagedEngine.Version;
 
     /// <summary>
     /// Tells the native engine where its per-user data lives (audio.json, midi.json,
     /// plugin catalog). Call once at startup with <c>NotaPaths.DataDir</c>, before
     /// creating the engine handle; <c>null</c>/empty resets to auto-detect.
     /// </summary>
-    public static void SetDataDir(string? path) => Check(NativeMethods.SetDataDir(path ?? ""));
+    public static void SetDataDir(string? path)
+    {
+        try { ManagedEngine.SetDataDirectory(path); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
 
     /// <summary>Effective native data dir (the override, or what auto-detect resolved).</summary>
-    public static string DataDir => Marshal.PtrToStringUTF8(NativeMethods.GetDataDir()) ?? "";
+    public static string DataDir => ManagedEngine.DataDirectory;
 
     /// <summary>Negotiated output sample rate, or 0 if not started.</summary>
     public double SampleRate
@@ -86,17 +88,32 @@ public sealed partial class NotaEngine : IAudioEngine
 
     // --- Transport ---------------------------------------------------------
 
-    public void Play()  { ThrowIfDisposed(); Check(NativeMethods.TransportPlay(_handle)); }
+    public void Play()
+    {
+        ThrowIfDisposed();
+        try { _engine.Transport.Play(); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
     public void PlayWithCountIn() { ThrowIfDisposed(); Check(NativeMethods.TransportPlayCountIn(_handle)); }
     public void SetCountIn(int bars) { ThrowIfDisposed(); Check(NativeMethods.SetCountIn(_handle, Math.Max(0, bars))); }
     public double CountInBeats { get { ThrowIfDisposed(); return NativeMethods.CountInBeats(_handle); } }
     public void SetLoopRecordMode(bool replace) { ThrowIfDisposed(); Check(NativeMethods.SetLoopRecordMode(_handle, replace ? 1 : 0)); }
     public bool LoopRecordReplace { get { ThrowIfDisposed(); return NativeMethods.LoopRecordMode(_handle) == 1; } }
-    public void StopTransport() { ThrowIfDisposed(); Check(NativeMethods.TransportStop(_handle)); }
+    public void StopTransport()
+    {
+        ThrowIfDisposed();
+        try { _engine.Transport.Stop(); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
     // While the master Tempo lane drives the tempo (specs/099) the engine refuses a transport
     // tempo: a no-op here, so a scene launch or a stale field echo never throws.
-    public void SetBpm(double bpm) { ThrowIfDisposed(); if (IsTempoAutomated) return; Check(NativeMethods.SetBpm(_handle, bpm)); }
-    public double Bpm { get { ThrowIfDisposed(); return NativeMethods.TransportBpm(_handle); } }
+    public void SetBpm(double bpm)
+    {
+        if (IsTempoAutomated) return;
+        try { _engine.Transport.SetBpm(bpm); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public double Bpm { get { ThrowIfDisposed(); return _engine.Transport.Bpm; } }
     public void SetTimeSignature(int num, int denom) { ThrowIfDisposed(); Check(NativeMethods.SetTimeSignature(_handle, num, denom)); }
 
     public unsafe bool SetMeterMarkers(ReadOnlySpan<MeterMarker> markers)
@@ -145,9 +162,13 @@ public sealed partial class NotaEngine : IAudioEngine
     {
         try
         {
-            return _handle != IntPtr.Zero && request == Volatile.Read(ref _clickSoundRequests[voice]) &&
+            return !_engine.IsDisposed && request == Volatile.Read(ref _clickSoundRequests[voice]) &&
                 (path is null || sound != IntPtr.Zero) &&
                 NativeMethods.SetClickSound(_handle, voice, sound) == NativeMethods.NotaResult.Ok;
+        }
+        catch (ObjectDisposedException) when (_engine.IsDisposed)
+        {
+            return false;
         }
         finally
         {
@@ -156,16 +177,28 @@ public sealed partial class NotaEngine : IAudioEngine
     }
 
     public void SetMetronome(bool enabled) { ThrowIfDisposed(); Check(NativeMethods.SetMetronome(_handle, enabled ? 1 : 0)); }
-    public void Seek(double beat) { ThrowIfDisposed(); Check(NativeMethods.Seek(_handle, beat)); }
+    public void Seek(double beat)
+    {
+        ThrowIfDisposed();
+        try { _engine.Transport.Seek(beat); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
 
     /// <summary>Current playhead position in beats (lock-free UI read).</summary>
-    public double PositionBeats { get { ThrowIfDisposed(); return NativeMethods.PositionBeats(_handle); } }
+    public double PositionBeats { get { ThrowIfDisposed(); return _engine.Transport.PositionBeats; } }
     public bool TryGetTransportSnapshot(out NotaTransportSnapshot snapshot)
     {
         ThrowIfDisposed();
-        return NativeMethods.TransportSnapshot(_handle, out snapshot) != 0;
+        bool available = _engine.Transport.TryGetSnapshot(out var value);
+        snapshot = new NotaTransportSnapshot
+        {
+            StartBeat = value.StartBeat, PositionBeats = value.PositionBeats, Bpm = value.Bpm,
+            LoopStart = value.LoopStart, LoopEnd = value.LoopEnd, DurationSeconds = value.DurationSeconds,
+            ElapsedSeconds = value.ElapsedSeconds, Playing = value.IsPlaying ? 1 : 0, Looping = value.IsLooping ? 1 : 0,
+        };
+        return available;
     }
-    public bool IsPlaying { get { ThrowIfDisposed(); return NativeMethods.IsPlaying(_handle) != 0; } }
+    public bool IsPlaying { get { ThrowIfDisposed(); return _engine.Transport.IsPlaying; } }
 
     /// <summary>Loop region mirror (for UI display + toggling).</summary>
     public bool LoopEnabled { get { ThrowIfDisposed(); return NativeMethods.LoopEnabled(_handle) != 0; } }
@@ -370,7 +403,7 @@ public sealed partial class NotaEngine : IAudioEngine
     // --- Project load (M7-6) -----------------------------------------------
 
     /// <summary>Clears the session to an empty project (used by File → New / Open).</summary>
-    public void Reset() { ThrowIfDisposed(); NativeMethods.Reset(_handle); }
+    public void Reset() { ThrowIfDisposed(); _engine.Reset(); }
 
     // --- Offline render (tests / export) -----------------------------------
 
@@ -378,7 +411,8 @@ public sealed partial class NotaEngine : IAudioEngine
     public void RenderOffline(float[] outBuffer, int frames)
     {
         ThrowIfDisposed();
-        Check(NativeMethods.RenderOffline(_handle, outBuffer, frames));
+        try { _engine.RenderOffline(outBuffer, frames, null); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
     }
 
     /// <summary>
@@ -405,7 +439,8 @@ public sealed partial class NotaEngine : IAudioEngine
     public void RenderOffline(float[] outBuffer, int frames, double sampleRate)
     {
         ThrowIfDisposed();
-        Check(NativeMethods.RenderOfflineAt(_handle, outBuffer, frames, sampleRate));
+        try { _engine.RenderOffline(outBuffer, frames, sampleRate); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
     }
 
     // --- audio preview / audition (M7-4a) ---
@@ -532,19 +567,20 @@ public sealed partial class NotaEngine : IAudioEngine
         return st;
     }
 
-    public void Dispose()
-    {
-        if (_handle != IntPtr.Zero)
-        {
-            NativeMethods.Destroy(_handle);
-            _handle = IntPtr.Zero;
-        }
-    }
+    public void Dispose() => _engine.Dispose();
 
     private void ThrowIfDisposed()
     {
-        if (_handle == IntPtr.Zero)
+        if (_engine.IsDisposed)
             throw new ObjectDisposedException(nameof(NotaEngine));
+    }
+
+    private static NotaEngineException ToApplicationError(ManagedEngineException error) => new(error.Result.ToString());
+
+    private static void CheckEngineResult(Nota.Engine.Interop.EngineResult result)
+    {
+        if (result != Nota.Engine.Interop.EngineResult.Ok)
+            throw new NotaEngineException(result.ToString());
     }
 
     private static void Check(NativeMethods.NotaResult result)

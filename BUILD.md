@@ -135,11 +135,13 @@ src/native/nota.engine/        # Modular C++20 engine + optional C ABI (libnota_
       include/nota/nota_engine.h  # the public C ABI contract
   tests/                       # per-module CTest suites, header-compile checks, C++ OOP & C ABI tests
 src/managed/Nota.Application/  # ports (interfaces) and use cases
-src/managed/Nota.Infrastructure/  # P/Invoke interop, .nota persistence, services
+src/managed/Nota.Infrastructure/  # App adapters, remaining engine bindings, .nota persistence
+src/managed/Nota.Engine/       # standalone managed engine API and C ABI bindings
 src/managed/Nota.Presentation/ # view-models
 src/managed/Nota.App/          # Avalonia application
 src/managed/Nota.Mcp/          # MCP server
 tests/Nota.SmokeTest/          # end-to-end check: C# -> C ABI -> engine -> audio device
+tests/Nota.Engine.SmokeTest/   # standalone C# engine client with offline rendering
 ```
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these fit together and the rules that

@@ -25,19 +25,19 @@ public sealed partial class NotaEngine
 internal static partial class NativeMethods
 {
     [LibraryImport(Lib, EntryPoint = "nota_engine_tempo_automated")]
-    internal static partial int TempoAutomated(IntPtr e);
+    internal static partial int TempoAutomated(EngineHandle e);
     [LibraryImport(Lib, EntryPoint = "nota_engine_tempo_lane_selftest")]
-    internal static partial int TempoLaneSelfTest(IntPtr e);
+    internal static partial int TempoLaneSelfTest(EngineHandle e);
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_master_pan")]
-    internal static partial NotaResult SetMasterPan(IntPtr e, float pan);
+    internal static partial NotaResult SetMasterPan(EngineHandle e, float pan);
     [LibraryImport(Lib, EntryPoint = "nota_engine_master_pan")]
-    internal static partial float MasterPan(IntPtr e);
+    internal static partial float MasterPan(EngineHandle e);
     [LibraryImport(Lib, EntryPoint = "nota_engine_master_automation_selftest")]
-    internal static partial int MasterAutomationSelfTest(IntPtr e);
+    internal static partial int MasterAutomationSelfTest(EngineHandle e);
     [LibraryImport(Lib, EntryPoint = "nota_tempo_beat_to_seconds")]
-    internal static partial double TempoBeatToSeconds(IntPtr e, double beat);
+    internal static partial double TempoBeatToSeconds(EngineHandle e, double beat);
     [LibraryImport(Lib, EntryPoint = "nota_tempo_seconds_to_beat")]
-    internal static partial double TempoSecondsToBeat(IntPtr e, double seconds);
+    internal static partial double TempoSecondsToBeat(EngineHandle e, double seconds);
     [LibraryImport(Lib, EntryPoint = "nota_tempo_bpm_at")]
-    internal static partial double TempoBpmAt(IntPtr e, double beat);
+    internal static partial double TempoBpmAt(EngineHandle e, double beat);
 }

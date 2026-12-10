@@ -18,8 +18,9 @@ engine embeddable and the UI replaceable.
 |  Nota.App             Avalonia views, windows, input, device cards  |
 |  Nota.Presentation    view-models                                   |
 |  Nota.Mcp             MCP server (AI drives the app)                |
-|  Nota.Infrastructure  P/Invoke interop, .nota persistence, services |
+|  Nota.Infrastructure  app adapters, .nota persistence, services    |
 |  Nota.Application     ports (interfaces), use cases                 |
+|  Nota.Engine          standalone C# API and engine bindings        |
 +-------------------------------+-------------------------------------+
                                 |  C ABI  (nota/nota_engine.h)
 +-------------------------------+-------------------------------------+
@@ -35,7 +36,8 @@ engine embeddable and the UI replaceable.
 | Path | What lives there |
 |---|---|
 | `src/managed/Nota.Application` | Ports (interfaces) and use cases. Has no project dependencies. |
-| `src/managed/Nota.Infrastructure` | P/Invoke interop (`Interop/`), `.nota` project persistence, device services. |
+| `src/managed/Nota.Infrastructure` | App adapters, remaining engine bindings (`Interop/`), `.nota` project persistence, device services. |
+| `src/managed/Nota.Engine` | Standalone C# engine API, handle ownership and migrated C ABI bindings. |
 | `src/managed/Nota.Presentation` | View-models. |
 | `src/managed/Nota.App` | Avalonia views, windows, device cards, input handling. Composition root. |
 | `src/managed/Nota.Mcp` | MCP server so an AI agent can drive the app. Off unless enabled in Preferences. |
@@ -55,7 +57,8 @@ engine embeddable and the UI replaceable.
 
 Managed dependency direction is strictly inward:
 `App -> Presentation -> Application`, with `Infrastructure` implementing
-Application's ports. Managed engine callers use the application port or managed wrappers.
+Application's ports and using `Nota.Engine`. The standalone engine library has no managed Nota
+project dependencies.
 
 ## Architecture rules (AR-*)
 
@@ -74,7 +77,8 @@ engine internals.
 ## The C ABI boundary
 
 `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` is the entire contract. The managed
-side currently reaches it through bindings in `Nota.Infrastructure/Interop`. Native entry
+side reaches it through `Nota.Engine` and the remaining bindings in `Nota.Infrastructure/Interop`.
+Both paths use the handle owned by `Nota.Engine`. Native entry
 points are grouped by concern in `nota_engine_core.cpp`, `_audio`, `_track`, `_device`,
 `_rack`, `_session`, `_automation`, and `_modulation`.
 

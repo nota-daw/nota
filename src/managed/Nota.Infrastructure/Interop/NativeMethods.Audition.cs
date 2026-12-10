@@ -89,14 +89,14 @@ internal static partial class NativeMethods
     internal static partial double AuditionSeconds(IntPtr rig);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_audition_store", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial NotaResult AuditionStore(IntPtr engine, IntPtr rig, string key);
+    internal static partial NotaResult AuditionStore(EngineHandle engine, IntPtr rig, string key);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_audition_cached", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial int AuditionCached(IntPtr engine, string key);
+    internal static partial int AuditionCached(EngineHandle engine, string key);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_preview_cached_at", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial int PreviewCachedAt(IntPtr engine, string key, double startSeconds);
+    internal static partial int PreviewCachedAt(EngineHandle engine, string key, double startSeconds);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_preview_scope")]
-    internal static partial int PreviewScope(IntPtr engine, [Out] float[] output, int n);
+    internal static partial int PreviewScope(EngineHandle engine, [Out] float[] output, int n);
 }

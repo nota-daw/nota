@@ -47,6 +47,9 @@ echo "==> Scanner self-test"
 echo "==> Building managed (.NET)"
 dotnet build Nota.sln -c Release --nologo
 
+echo "==> Standalone managed engine smoke test"
+dotnet tests/Nota.Engine.SmokeTest/bin/Release/net10.0/Nota.Engine.SmokeTest.dll
+
 echo "==> Smoke test"
 dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 

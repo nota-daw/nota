@@ -27,80 +27,53 @@ internal static partial class NativeMethods
         NotRunning = 5,
     }
 
-    [LibraryImport(Lib, EntryPoint = "nota_engine_version")]
-    internal static partial IntPtr Version();
-
-    [LibraryImport(Lib, EntryPoint = "nota_engine_create")]
-    internal static partial IntPtr Create();
-
-    [LibraryImport(Lib, EntryPoint = "nota_engine_destroy")]
-    internal static partial void Destroy(IntPtr engine);
-
-    [LibraryImport(Lib, EntryPoint = "nota_set_data_dir", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial NotaResult SetDataDir(string path);
-
-    [LibraryImport(Lib, EntryPoint = "nota_get_data_dir")]
-    internal static partial IntPtr GetDataDir();
-
     [LibraryImport(Lib, EntryPoint = "nota_engine_start")]
-    internal static partial NotaResult Start(IntPtr engine);
+    internal static partial NotaResult Start(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_stop")]
-    internal static partial NotaResult Stop(IntPtr engine);
+    internal static partial NotaResult Stop(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_test_tone")]
-    internal static partial NotaResult SetTestTone(IntPtr engine, int enabled);
+    internal static partial NotaResult SetTestTone(EngineHandle engine, int enabled);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_frequency")]
-    internal static partial NotaResult SetFrequency(IntPtr engine, float hz);
+    internal static partial NotaResult SetFrequency(EngineHandle engine, float hz);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_sample_rate")]
-    internal static partial double SampleRate(IntPtr engine);
+    internal static partial double SampleRate(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_is_running")]
-    internal static partial int IsRunning(IntPtr engine);
-
-    [LibraryImport(Lib, EntryPoint = "nota_transport_play")]
-    internal static partial NotaResult TransportPlay(IntPtr engine);
-
-    [LibraryImport(Lib, EntryPoint = "nota_transport_stop")]
-    internal static partial NotaResult TransportStop(IntPtr engine);
-
-    [LibraryImport(Lib, EntryPoint = "nota_transport_set_bpm")]
-    internal static partial NotaResult SetBpm(IntPtr engine, double bpm);
-
-    [LibraryImport(Lib, EntryPoint = "nota_transport_bpm")]
-    internal static partial double TransportBpm(IntPtr engine);
+    internal static partial int IsRunning(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_time_signature")]
-    internal static partial NotaResult SetTimeSignature(IntPtr engine, int num, int denom);
+    internal static partial NotaResult SetTimeSignature(EngineHandle engine, int num, int denom);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_meter_markers")]
-    internal static unsafe partial NotaResult SetMeterMarkers(IntPtr engine, MeterMarker* markers, int count);
+    internal static unsafe partial NotaResult SetMeterMarkers(EngineHandle engine, MeterMarker* markers, int count);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_meter_marker_count")]
-    internal static partial int MeterMarkerCount(IntPtr engine);
+    internal static partial int MeterMarkerCount(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_meter_marker")]
-    internal static partial NotaResult GetMeterMarker(IntPtr engine, int index, out MeterMarker marker);
+    internal static partial NotaResult GetMeterMarker(EngineHandle engine, int index, out MeterMarker marker);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_loop")]
-    internal static partial NotaResult SetLoop(IntPtr engine, int enabled, double startBeat, double endBeat);
+    internal static partial NotaResult SetLoop(EngineHandle engine, int enabled, double startBeat, double endBeat);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_play_count_in")]
-    internal static partial NotaResult TransportPlayCountIn(IntPtr engine);
+    internal static partial NotaResult TransportPlayCountIn(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_count_in")]
-    internal static partial NotaResult SetCountIn(IntPtr engine, int bars);
+    internal static partial NotaResult SetCountIn(EngineHandle engine, int bars);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_count_in_beats")]
-    internal static partial double CountInBeats(IntPtr engine);
+    internal static partial double CountInBeats(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_loop_record_mode")]
-    internal static partial NotaResult SetLoopRecordMode(IntPtr engine, int mode);
+    internal static partial NotaResult SetLoopRecordMode(EngineHandle engine, int mode);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_loop_record_mode")]
-    internal static partial int LoopRecordMode(IntPtr engine);
+    internal static partial int LoopRecordMode(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_click_sound_prepare", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial IntPtr PrepareClickSound(string path);
@@ -109,331 +82,310 @@ internal static partial class NativeMethods
     internal static partial void DestroyClickSound(IntPtr sound);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_click_sound")]
-    internal static partial NotaResult SetClickSound(IntPtr engine, int strong, IntPtr sound);
+    internal static partial NotaResult SetClickSound(EngineHandle engine, int strong, IntPtr sound);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_metronome")]
-    internal static partial NotaResult SetMetronome(IntPtr engine, int enabled);
-
-    [LibraryImport(Lib, EntryPoint = "nota_transport_seek")]
-    internal static partial NotaResult Seek(IntPtr engine, double beat);
-
-    [LibraryImport(Lib, EntryPoint = "nota_transport_position_beats")]
-    internal static partial double PositionBeats(IntPtr engine);
-
-    [LibraryImport(Lib, EntryPoint = "nota_transport_snapshot")]
-    internal static partial int TransportSnapshot(IntPtr engine, out NotaTransportSnapshot snapshot);
-
-    [LibraryImport(Lib, EntryPoint = "nota_transport_is_playing")]
-    internal static partial int IsPlaying(IntPtr engine);
+    internal static partial NotaResult SetMetronome(EngineHandle engine, int enabled);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_loop_enabled")]
-    internal static partial int LoopEnabled(IntPtr engine);
+    internal static partial int LoopEnabled(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_loop_start")]
-    internal static partial double LoopStart(IntPtr engine);
+    internal static partial double LoopStart(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_loop_end")]
-    internal static partial double LoopEnd(IntPtr engine);
+    internal static partial double LoopEnd(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_master_volume")]
-    internal static partial NotaResult SetMasterVolume(IntPtr engine, float volume);
+    internal static partial NotaResult SetMasterVolume(EngineHandle engine, float volume);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_track_meter")]
-    internal static partial int TrackMeter(IntPtr engine, int trackId, out NotaMeter meter);
+    internal static partial int TrackMeter(EngineHandle engine, int trackId, out NotaMeter meter);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_read_track_meters")]
-    internal static unsafe partial int ReadTrackMeters(IntPtr engine, TrackMeterReading* outEntries, int capacity);
+    internal static unsafe partial int ReadTrackMeters(EngineHandle engine, TrackMeterReading* outEntries, int capacity);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_master_meter")]
-    internal static partial NotaResult MasterMeter(IntPtr engine, out NotaMeter meter);
+    internal static partial NotaResult MasterMeter(EngineHandle engine, out NotaMeter meter);
 
     // --- Cue (specs/089) ---
     [LibraryImport(Lib, EntryPoint = "nota_engine_cue_meter")]
-    internal static partial NotaResult CueMeter(IntPtr engine, out NotaMeter meter);
+    internal static partial NotaResult CueMeter(EngineHandle engine, out NotaMeter meter);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_cue_volume")]
-    internal static partial NotaResult SetCueVolume(IntPtr engine, float gain);
+    internal static partial NotaResult SetCueVolume(EngineHandle engine, float gain);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_cue_volume")]
-    internal static partial float CueVolume(IntPtr engine);
+    internal static partial float CueVolume(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_click_destination")]
-    internal static partial NotaResult SetClickDestination(IntPtr engine, int dest);
+    internal static partial NotaResult SetClickDestination(EngineHandle engine, int dest);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_click_destination")]
-    internal static partial int ClickDestination(IntPtr engine);
+    internal static partial int ClickDestination(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_transport_set_click_volume")]
-    internal static partial NotaResult SetClickVolume(IntPtr engine, float gain);
+    internal static partial NotaResult SetClickVolume(EngineHandle engine, float gain);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_note_on")]
-    internal static partial NotaResult NoteOn(IntPtr engine, int pitch, float velocity);
+    internal static partial NotaResult NoteOn(EngineHandle engine, int pitch, float velocity);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_note_off")]
-    internal static partial NotaResult NoteOff(IntPtr engine, int pitch);
+    internal static partial NotaResult NoteOff(EngineHandle engine, int pitch);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_note_off_velocity")]
-    internal static partial NotaResult NoteOffVelocity(IntPtr engine, int pitch, float releaseVelocity);
+    internal static partial NotaResult NoteOffVelocity(EngineHandle engine, int pitch, float releaseVelocity);
 
     [LibraryImport(Lib, EntryPoint = "nota_track_note_off_velocity")]
-    internal static partial NotaResult TrackNoteOffVelocity(IntPtr engine, int trackId, int pitch, float releaseVelocity);
+    internal static partial NotaResult TrackNoteOffVelocity(EngineHandle engine, int trackId, int pitch, float releaseVelocity);
 
     [LibraryImport(Lib, EntryPoint = "nota_track_note_on")]
-    internal static partial NotaResult TrackNoteOn(IntPtr engine, int trackId, int pitch, float velocity);
+    internal static partial NotaResult TrackNoteOn(EngineHandle engine, int trackId, int pitch, float velocity);
 
     [LibraryImport(Lib, EntryPoint = "nota_track_note_off")]
-    internal static partial NotaResult TrackNoteOff(IntPtr engine, int trackId, int pitch);
+    internal static partial NotaResult TrackNoteOff(EngineHandle engine, int trackId, int pitch);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_note_expression")]
-    internal static partial NotaResult NoteExpression(IntPtr engine, int pitch, int dim, float value);
+    internal static partial NotaResult NoteExpression(EngineHandle engine, int pitch, int dim, float value);
 
     [LibraryImport(Lib, EntryPoint = "nota_track_note_expression")]
-    internal static partial NotaResult TrackNoteExpression(IntPtr engine, int trackId, int pitch, int dim, float value);
+    internal static partial NotaResult TrackNoteExpression(EngineHandle engine, int trackId, int pitch, int dim, float value);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_controller")]
-    internal static partial NotaResult Controller(IntPtr engine, int ctl, float value);
+    internal static partial NotaResult Controller(EngineHandle engine, int ctl, float value);
 
     [LibraryImport(Lib, EntryPoint = "nota_track_controller")]
-    internal static partial NotaResult TrackController(IntPtr engine, int trackId, int ctl, float value);
+    internal static partial NotaResult TrackController(EngineHandle engine, int trackId, int ctl, float value);
 
     [LibraryImport(Lib, EntryPoint = "nota_track_delivered_controller")]
-    internal static partial float TrackDeliveredController(IntPtr engine, int trackId, int ctl);
+    internal static partial float TrackDeliveredController(EngineHandle engine, int trackId, int ctl);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_midi_ctl_selftest")]
-    internal static partial int MidiCtlSelfTest(IntPtr engine);
+    internal static partial int MidiCtlSelfTest(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_audition_track")]
-    internal static partial void SetAuditionTrack(IntPtr engine, int trackId);
+    internal static partial void SetAuditionTrack(EngineHandle engine, int trackId);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_recording")]
-    internal static partial NotaResult SetRecording(IntPtr engine, int enabled);
+    internal static partial NotaResult SetRecording(EngineHandle engine, int enabled);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_is_recording")]
-    internal static partial int IsRecording(IntPtr engine);
+    internal static partial int IsRecording(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_retry_take")]
-    internal static partial int RetryTake(IntPtr engine);
+    internal static partial int RetryTake(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_record_start_status")]
-    internal static partial int RecordStartStatus(IntPtr engine);
+    internal static partial int RecordStartStatus(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_session_pass_selftest")]
-    internal static partial int SessionPassSelfTest(IntPtr engine);
+    internal static partial int SessionPassSelfTest(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_session_pass_spans")]
-    internal static partial int SessionPassSpans(IntPtr engine, [Out] NotaPassSpan[] buf, int cap);
+    internal static partial int SessionPassSpans(EngineHandle engine, [Out] NotaPassSpan[] buf, int cap);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_audio_record_track")]
-    internal static partial int AudioRecordTrack(IntPtr engine);
+    internal static partial int AudioRecordTrack(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_audio_record_start_beat")]
-    internal static partial double AudioRecordStartBeat(IntPtr engine);
+    internal static partial double AudioRecordStartBeat(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_audio_record_length_beats")]
-    internal static partial double AudioRecordLengthBeats(IntPtr engine);
+    internal static partial double AudioRecordLengthBeats(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_master_track_id")]
-    internal static partial int MasterTrackId(IntPtr engine);
+    internal static partial int MasterTrackId(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_audio_record_peaks")]
-    internal static partial int AudioRecordPeaks(IntPtr engine, [Out] float[] outMinMax, int maxPoints);
+    internal static partial int AudioRecordPeaks(EngineHandle engine, [Out] float[] outMinMax, int maxPoints);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_recording_tracks")]
-    internal static partial int RecordingTracks(IntPtr engine, [Out] int[]? outIds, int cap);
+    internal static partial int RecordingTracks(EngineHandle engine, [Out] int[]? outIds, int cap);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_audio_record_length_beats_of")]
-    internal static partial double AudioRecordLengthBeatsOf(IntPtr engine, int trackId);
+    internal static partial double AudioRecordLengthBeatsOf(EngineHandle engine, int trackId);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_audio_record_peaks_of")]
-    internal static partial int AudioRecordPeaksOf(IntPtr engine, int trackId, [Out] float[] outMinMax, int maxPoints);
+    internal static partial int AudioRecordPeaksOf(EngineHandle engine, int trackId, [Out] float[] outMinMax, int maxPoints);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_record_skipped")]
-    internal static partial int RecordSkipped(IntPtr engine, [Out] int[]? trackIds, [Out] int[]? reasons, int cap);
+    internal static partial int RecordSkipped(EngineHandle engine, [Out] int[]? trackIds, [Out] int[]? reasons, int cap);
 
     [LibraryImport(Lib, EntryPoint = "nota_take_record_test_armed")]
-    internal static partial int TakeRecordTestArmed(IntPtr engine, float[] interleaved, int channels, int frames, double startBeat);
+    internal static partial int TakeRecordTestArmed(EngineHandle engine, float[] interleaved, int channels, int frames, double startBeat);
 
     [LibraryImport(Lib, EntryPoint = "nota_take_record_test_armed_disarm")]
-    internal static partial int TakeRecordTestArmedDisarm(IntPtr engine, float[] interleaved, int channels, int frames, double startBeat, int disarmTrackId, int disarmAtFrame);
+    internal static partial int TakeRecordTestArmedDisarm(EngineHandle engine, float[] interleaved, int channels, int frames, double startBeat, int disarmTrackId, int disarmAtFrame);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_input_block_test")]
-    internal static partial void InputBlockTest(IntPtr engine, float[] interleaved, int frames, int channels);
+    internal static partial void InputBlockTest(EngineHandle engine, float[] interleaved, int frames, int channels);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_record_held_notes")]
-    internal static partial int RecordHeldNotes(IntPtr engine, [Out] NotaRecordHeldNote[] outNotes, int maxN,
+    internal static partial int RecordHeldNotes(EngineHandle engine, [Out] NotaRecordHeldNote[] outNotes, int maxN,
                                                 out int trackId, out int sessionScene, out double nowBeat);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_poll")]
-    internal static partial NotaResult Poll(IntPtr engine);
+    internal static partial NotaResult Poll(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_undo")]
-    internal static partial NotaResult Undo(IntPtr engine);
+    internal static partial NotaResult Undo(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_redo")]
-    internal static partial NotaResult Redo(IntPtr engine);
+    internal static partial NotaResult Redo(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_can_undo")]
-    internal static partial int CanUndo(IntPtr engine);
+    internal static partial int CanUndo(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_can_redo")]
-    internal static partial int CanRedo(IntPtr engine);
+    internal static partial int CanRedo(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_undo_group_begin")]
-    internal static partial void UndoGroupBegin(IntPtr engine);
+    internal static partial void UndoGroupBegin(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_undo_group_end")]
-    internal static partial void UndoGroupEnd(IntPtr engine);
+    internal static partial void UndoGroupEnd(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_clear_undo_history")]
-    internal static partial void ClearUndoHistory(IntPtr engine);
+    internal static partial void ClearUndoHistory(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_pan_law")]
-    internal static partial NotaResult SetPanLaw(IntPtr engine, int law, int checkpoint);
+    internal static partial NotaResult SetPanLaw(EngineHandle engine, int law, int checkpoint);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_pan_law")]
-    internal static partial int PanLaw(IntPtr engine);
+    internal static partial int PanLaw(EngineHandle engine);
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct NotaSection(double StartBeat, double LengthBeats, IntPtr Name);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_section_count")]
-    internal static partial int SectionCount(IntPtr engine);
+    internal static partial int SectionCount(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_section_start")]
-    internal static partial double SectionStart(IntPtr engine, int index);
+    internal static partial double SectionStart(EngineHandle engine, int index);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_section_length")]
-    internal static partial double SectionLength(IntPtr engine, int index);
+    internal static partial double SectionLength(EngineHandle engine, int index);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_section_name")]
-    internal static partial IntPtr SectionName(IntPtr engine, int index);
+    internal static partial IntPtr SectionName(EngineHandle engine, int index);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_sections")]
-    internal static partial NotaResult SetSections(IntPtr engine, [In] NotaSection[] sections, int count, int checkpoint);
+    internal static partial NotaResult SetSections(EngineHandle engine, [In] NotaSection[] sections, int count, int checkpoint);
 
     [LibraryImport(Lib, EntryPoint = "nota_section_move")]
-    internal static partial NotaResult SectionMove(IntPtr engine, int index, int toBoundary);
+    internal static partial NotaResult SectionMove(EngineHandle engine, int index, int toBoundary);
 
     [LibraryImport(Lib, EntryPoint = "nota_section_duplicate_with_content")]
-    internal static partial NotaResult SectionDuplicateWithContent(IntPtr engine, int index);
+    internal static partial NotaResult SectionDuplicateWithContent(EngineHandle engine, int index);
 
     [LibraryImport(Lib, EntryPoint = "nota_section_delete_with_content")]
-    internal static partial NotaResult SectionDeleteWithContent(IntPtr engine, int index);
+    internal static partial NotaResult SectionDeleteWithContent(EngineHandle engine, int index);
 
     [LibraryImport(Lib, EntryPoint = "nota_section_overlaps")]
-    internal static partial int SectionOverlaps(IntPtr engine, int index);
+    internal static partial int SectionOverlaps(EngineHandle engine, int index);
 
     [LibraryImport(Lib, EntryPoint = "nota_mix_gesture_begin")]
-    internal static partial int MixGestureBegin(IntPtr engine, [In] MixTarget[] targets, int count);
+    internal static partial int MixGestureBegin(EngineHandle engine, [In] MixTarget[] targets, int count);
 
     [LibraryImport(Lib, EntryPoint = "nota_mix_gesture_end")]
-    internal static partial void MixGestureEnd(IntPtr engine, int handle);
+    internal static partial void MixGestureEnd(EngineHandle engine, int handle);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_master_volume")]
-    internal static partial float MasterVolume(IntPtr engine);
+    internal static partial float MasterVolume(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_stereo_measures")]
-    internal static partial int StereoMeasures(IntPtr engine, [Out] StereoMeasure[] rows, int cap);
+    internal static partial int StereoMeasures(EngineHandle engine, [Out] StereoMeasure[] rows, int cap);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_mix_undo_selftest")]
-    internal static partial int MixUndoSelfTest(IntPtr engine);
-
-    [LibraryImport(Lib, EntryPoint = "nota_engine_reset")]
-    internal static partial void Reset(IntPtr engine);
-
-    [LibraryImport(Lib, EntryPoint = "nota_engine_render_offline")]
-    internal static partial NotaResult RenderOffline(IntPtr engine, [Out] float[] outBuffer, int frames);
+    internal static partial int MixUndoSelfTest(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_render_device_block")]
-    internal static partial NotaResult RenderDeviceBlock(IntPtr engine, [Out] float[] outBuffer, int frames);
+    internal static partial NotaResult RenderDeviceBlock(EngineHandle engine, [Out] float[] outBuffer, int frames);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_render_device_block_cue")]
-    internal static partial NotaResult RenderDeviceBlockCue(IntPtr engine, [Out] float[] mainOut, [Out] float[]? cueOut, int frames);
-
-    [LibraryImport(Lib, EntryPoint = "nota_engine_render_offline_at")]
-    internal static partial NotaResult RenderOfflineAt(IntPtr engine, [Out] float[] outBuffer, int frames, double sampleRate);
+    internal static partial NotaResult RenderDeviceBlockCue(EngineHandle engine, [Out] float[] mainOut, [Out] float[]? cueOut, int frames);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_preview_file", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial NotaResult PreviewFile(IntPtr engine, string path);
+    internal static partial NotaResult PreviewFile(EngineHandle engine, string path);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_stop_preview")]
-    internal static partial NotaResult StopPreview(IntPtr engine);
+    internal static partial NotaResult StopPreview(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_preview_active")]
-    internal static partial int PreviewActive(IntPtr engine);
+    internal static partial int PreviewActive(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_preview_file_at", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial NotaResult PreviewFileAt(IntPtr engine, string path, double startSeconds);
+    internal static partial NotaResult PreviewFileAt(EngineHandle engine, string path, double startSeconds);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_preview_loop")]
-    internal static partial NotaResult SetPreviewLoop(IntPtr engine, int on);
+    internal static partial NotaResult SetPreviewLoop(EngineHandle engine, int on);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_preview_gain")]
-    internal static partial NotaResult SetPreviewGain(IntPtr engine, float gain);
+    internal static partial NotaResult SetPreviewGain(EngineHandle engine, float gain);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_preview_position")]
-    internal static partial double PreviewPosition(IntPtr engine);
+    internal static partial double PreviewPosition(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_preview_selftest")]
-    internal static partial int PreviewSelfTest(IntPtr engine);
+    internal static partial int PreviewSelfTest(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_xrun_count")]
-    internal static partial int XrunCount(IntPtr engine);
+    internal static partial int XrunCount(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_xrun_selftest")]
-    internal static partial int XrunSelfTest(IntPtr engine);
+    internal static partial int XrunSelfTest(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_graph_retire_selftest")]
-    internal static partial int GraphRetireSelfTest(IntPtr engine);
+    internal static partial int GraphRetireSelfTest(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_timed_events_selftest")]
-    internal static partial int TimedEventsSelfTest(IntPtr engine);
+    internal static partial int TimedEventsSelfTest(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_articulation_selftest")]
-    internal static partial int ArticulationSelfTest(IntPtr engine);
+    internal static partial int ArticulationSelfTest(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_cpu_load")]
-    internal static partial float CpuLoad(IntPtr engine);
+    internal static partial float CpuLoad(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_device_telemetry")]
-    internal static partial NotaResult SetDeviceTelemetry(IntPtr engine, int mode);
+    internal static partial NotaResult SetDeviceTelemetry(EngineHandle engine, int mode);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_device_telemetry")]
-    internal static partial int DeviceTelemetry(IntPtr engine);
+    internal static partial int DeviceTelemetry(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_render_threads")]
-    internal static partial NotaResult SetRenderThreads(IntPtr engine, int count);
+    internal static partial NotaResult SetRenderThreads(EngineHandle engine, int count);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_render_threads")]
-    internal static partial int RenderThreads(IntPtr engine);
+    internal static partial int RenderThreads(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_render_threads_cpu_seconds")]
-    internal static partial double RenderThreadsCpuSeconds(IntPtr engine);
+    internal static partial double RenderThreadsCpuSeconds(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_stream_threshold_bytes")]
-    internal static partial NotaResult SetStreamThresholdBytes(IntPtr engine, long bytes);
+    internal static partial NotaResult SetStreamThresholdBytes(EngineHandle engine, long bytes);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_stream_threshold_bytes")]
-    internal static partial long StreamThresholdBytes(IntPtr engine);
+    internal static partial long StreamThresholdBytes(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_sample_load_policy")]
-    internal static partial NotaResult SetSampleLoadPolicy(IntPtr engine, int policy);
+    internal static partial NotaResult SetSampleLoadPolicy(EngineHandle engine, int policy);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_sample_load_policy")]
-    internal static partial int SampleLoadPolicy(IntPtr engine);
+    internal static partial int SampleLoadPolicy(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_sample_is_streaming")]
-    internal static partial int IsSampleStreaming(IntPtr engine, long sampleId);
+    internal static partial int IsSampleStreaming(EngineHandle engine, long sampleId);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_streaming_stats")]
-    internal static partial NotaResult StreamingStats(IntPtr engine, out NotaStreamingStats stats);
+    internal static partial NotaResult StreamingStats(EngineHandle engine, out NotaStreamingStats stats);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_set_hybrid_buffering")]
-    internal static partial NotaResult SetHybridBuffering(IntPtr engine, int mode);
+    internal static partial NotaResult SetHybridBuffering(EngineHandle engine, int mode);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_hybrid_buffering")]
-    internal static partial int HybridBuffering(IntPtr engine);
+    internal static partial int HybridBuffering(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_engine_hybrid_stats")]
-    internal static partial NotaResult HybridStats(IntPtr engine, out NotaHybridBufferStats stats);
+    internal static partial NotaResult HybridStats(EngineHandle engine, out NotaHybridBufferStats stats);
 }

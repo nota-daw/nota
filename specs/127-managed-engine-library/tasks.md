@@ -7,19 +7,19 @@
 
 ## Setup
 
-- [ ] T001 Record the current import/caller inventory and baseline verification for `src/managed/Nota.Infrastructure/Interop`, `src/managed/Nota.Application/Engine`, and external engine callers. Track wire layouts, thread/lifetime requirements and current app behavior by capability. (FR-002/003/007)
-- [ ] T002 Add `src/managed/Nota.Engine/Nota.Engine.csproj` to `Nota.sln`. Set up the first import-boundary and project-reference checks in `tests/Nota.SmokeTest/Program.cs` with a shrinking allowlist of legacy sources. (FR-001/006/007)
+- [x] T001 Record the current import/caller inventory and baseline verification for `src/managed/Nota.Infrastructure/Interop`, `src/managed/Nota.Application/Engine`, and external engine callers. Track wire layouts, thread/lifetime requirements and current app behavior by capability. (FR-002/003/007)
+- [x] T002 Add `src/managed/Nota.Engine/Nota.Engine.csproj` to `Nota.sln`. Set up the first import-boundary and project-reference checks in `tests/Nota.SmokeTest/Program.cs` with a shrinking allowlist of legacy sources. (FR-001/006/007)
 
 ## Foundation
 
-- [ ] T003 Add private ABI bindings, managed runtime loading, process-wide setup and owned handles in `src/managed/Nota.Engine/`. Introduce the temporary single-handle compatibility bridge in `src/managed/Nota.Infrastructure/Interop/NotaEngine.cs`. (FR-001/004/006)
+- [x] T003 Add private ABI bindings, managed runtime loading, process-wide setup and owned handles in `src/managed/Nota.Engine/`. Introduce the temporary single-handle compatibility bridge in `src/managed/Nota.Infrastructure/Interop/NotaEngine.cs`. (FR-001/004/006)
 
 ## US1 — Use the engine from a C# tool
 
 A standalone client renders audible audio, reads transport and disposes resources with the engine as its sole managed Nota dependency.
 
-- [ ] T004 [US1] Create the independent consumer in `tests/Nota.Engine.SmokeTest/` from the [validation guide](quickstart.md), referencing only the engine library. (SC-001)
-- [ ] T005 [US1] Add transport, tracks, basic clips and offline render in `src/managed/Nota.Engine/`. Switch the corresponding production adapter calls in `src/managed/Nota.Infrastructure/Interop/NotaEngine*.cs` to these capabilities and run the standalone consumer and the adapter smoke tests. (FR-001/004/005)
+- [x] T004 [US1] Create the independent consumer in `tests/Nota.Engine.SmokeTest/` from the [validation guide](quickstart.md), referencing only the engine library. (SC-001)
+- [x] T005 [US1] Add transport, tracks, basic clips and offline render in `src/managed/Nota.Engine/`. Switch the corresponding production adapter calls in `src/managed/Nota.Infrastructure/Interop/NotaEngine*.cs` to these capabilities and run the standalone consumer and the adapter smoke tests. (FR-001/004/005)
 
 ## US2 — Keep working in the DAW during migration
 

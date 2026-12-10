@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nota.Application\Nota.Application.csproj" />
+    <ProjectReference Include="..\Nota.Engine\Nota.Engine.csproj" />
   </ItemGroup>
 
   <!-- Engine contract types (NotaNote, NotaTrackInfo, …) and ports live in the
@@ -20,6 +21,7 @@
        reference them by simple name. -->
   <ItemGroup>
     <Using Include="Nota.Application" />
+    <Using Include="Nota.Engine.Interop.EngineHandle" Alias="EngineHandle" />
   </ItemGroup>
 
   <!-- The smoke test checks the AI models' DSP ports (DemucsSpec, Resampler, basic-pitch

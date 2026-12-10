@@ -222,11 +222,17 @@ if (args.Contains("--hosted-au-pool"))
 
     var application = typeof(Nota.Application.IAudioEngine).Assembly;
     var presentation = typeof(Nota.Presentation.MainWindowViewModel).Assembly;
+    var engineAssembly = typeof(Nota.Engine.Engine).Assembly;
 
     Check(NoRef(application, "Avalonia", "Nota."),
         "Application has no references to Avalonia or other Nota assemblies");
     Check(NoRef(presentation, "Avalonia", "Nota.Infrastructure"),
         "Presentation references neither Avalonia nor Infrastructure");
+    Check(NoRef(engineAssembly, "Avalonia", "Nota."),
+        "Engine has no references to Avalonia or other Nota assemblies");
+    Check(EngineInteropBoundary.LegacyNoteLayoutMatches(),
+        "legacy note arrays match the engine wire layout for batched transfers");
+    foreach (var (ok, label) in EngineInteropBoundary.CheckSources()) Check(ok, label);
 }
 
 // --- design tokens: the two palette files must agree -------------------------

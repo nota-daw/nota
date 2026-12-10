@@ -5,7 +5,9 @@
 
 ## Independent client
 
-Add a minimal executable under `tests/Nota.Engine.SmokeTest` with only a project reference to `Nota.Engine`. Stage the matching native library set using the build's existing native directory inputs. The test should run with an empty scratch data directory and without opening physical devices. Create an engine and instrument track, add notes to an arrangement clip, start transport and render into a caller-owned buffer. Assert non-silent finite audio and advancing position, then dispose. Run it alongside the existing smoke executable on macOS, Windows and Linux. Exercise a missing or wrong-architecture native library to verify the loader error keeps actionable diagnostics.
+Run `dotnet run --project tests/Nota.Engine.SmokeTest -c Release` after building the native runtime. The project references only `Nota.Engine` and copies the shared libraries from `NotaNativeDir`, which defaults to the standard native build folder. The test opens an empty scratch data directory, creates an instrument track and notes, starts transport and renders into a caller-owned buffer without opening a device. It checks finite audible output, transport snapshots, project reset and disposal. The desktop build scripts run it alongside `Nota.SmokeTest`.
+
+For loader error checks, run the managed test output from a scratch directory with the native runtime absent or built for a different architecture. Confirm that the exception names the library or path it could not load.
 
 ## Compatibility and failure cases
 

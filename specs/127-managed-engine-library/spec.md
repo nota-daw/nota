@@ -3,7 +3,7 @@
 
 # Feature Specification — Standalone managed engine library
 
-**Created** 2026-12-10 · **Status** Planned · **Issue** [#1242](https://github.com/nota-daw/nota/issues/1242)
+**Created** 2026-12-10 · **Status** In progress · **Issue** [#1242](https://github.com/nota-daw/nota/issues/1242)
 
 ## Nota context
 

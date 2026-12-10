@@ -44,10 +44,10 @@ internal static partial class NativeMethods
     internal static partial double AudioImportDetectTempo(IntPtr job);
 
     [LibraryImport(Lib, EntryPoint = "nota_track_add_imported_clip")]
-    internal static partial int TrackAddImportedClip(IntPtr engine, int trackId, IntPtr job, double startBeat);
+    internal static partial int TrackAddImportedClip(EngineHandle engine, int trackId, IntPtr job, double startBeat);
 
     [LibraryImport(Lib, EntryPoint = "nota_clip_auto_warp_bpm")]
-    internal static partial double ClipAutoWarpBpm(IntPtr engine, int trackId, int clipIndex, double bpm);
+    internal static partial double ClipAutoWarpBpm(EngineHandle engine, int trackId, int clipIndex, double bpm);
 
     /// <summary>Mirrors NotaSampleAnalysis (doubles first, so no padding surprises).</summary>
     [StructLayout(LayoutKind.Sequential)]

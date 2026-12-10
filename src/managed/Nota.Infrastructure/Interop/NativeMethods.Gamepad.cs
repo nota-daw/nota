@@ -11,23 +11,23 @@ namespace Nota.Infrastructure;
 internal static partial class NativeMethods
 {
     [LibraryImport(Lib, EntryPoint = "nota_gamepad_start")]
-    internal static partial void GamepadStart(IntPtr engine);
+    internal static partial void GamepadStart(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_gamepad_stop")]
-    internal static partial void GamepadStop(IntPtr engine);
+    internal static partial void GamepadStop(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_gamepad_count")]
-    internal static partial int GamepadCount(IntPtr engine);
+    internal static partial int GamepadCount(EngineHandle engine);
 
     [LibraryImport(Lib, EntryPoint = "nota_gamepad_uid")]
-    internal static partial IntPtr GamepadUid(IntPtr engine, int index);
+    internal static partial IntPtr GamepadUid(EngineHandle engine, int index);
 
     [LibraryImport(Lib, EntryPoint = "nota_gamepad_name")]
-    internal static partial IntPtr GamepadName(IntPtr engine, int index);
+    internal static partial IntPtr GamepadName(EngineHandle engine, int index);
 
     [LibraryImport(Lib, EntryPoint = "nota_gamepad_poll_events")]
-    internal static partial int GamepadPollEvents(IntPtr engine, [Out] GamepadButtonEvent[] buf, int max);
+    internal static partial int GamepadPollEvents(EngineHandle engine, [Out] GamepadButtonEvent[] buf, int max);
 
     [LibraryImport(Lib, EntryPoint = "nota_gamepad_axis_values")]
-    internal static partial int GamepadAxisValues(IntPtr engine, int pad, [Out] int[] buf, int max);
+    internal static partial int GamepadAxisValues(EngineHandle engine, int pad, [Out] int[] buf, int max);
 }
