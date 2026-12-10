@@ -22,32 +22,19 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
-## [0.62.3] — 2026-12-09
-
 ### Added
-- **Nota Sampler expands slicing, time-stretching, modulation, expression, and Drum Rack conversion** (#1210).
-  Slice stereo samples by transients, beats, equal regions, or manual cuts with adjustable
-  **Fade in** / **Fade out** de-click edges, **Trigger** / **Gate** / **Thru** slice policies,
-  per-slice **Off** / **Fwd** / **Ping** looping, configurable polyphonic voice limit, and
-  one-click **Drum Rack** slicing into a new rack track with an ordered MIDI clip.
-  **Stretch** and **Sync** offer five warp algorithms (**Complex**, **Complex Pro** with
-  formant shift, **Beats**, **Tones**, **Texture**) plus editable **Warp markers** directly
-  on the waveform (and import clip warp markers when dropping an Arrangement audio clip).
-  A left **Wheels** panel adds **Pitch Bend** (configurable **0–24 st** range) and **Mod Wheel**
-  (`Whl → LFO` and `Whl → Cut`), alongside **Sustain pedal (CC64)**, **Aftertouch / MPE**
-  (`Bend`, `Slide`, and `Pressure → Cutoff / Level`), dedicated **Filter ADSR**, **12 / 24 dB/oct**
-  filter slopes with **Notch**, **Vel → Cutoff**, **Vel → Start**, and **Rnd Start**.
-  A new **Mod** tab adds a syncable 5-shape **LFO** (Pitch, Cutoff, Volume, Pan), a **Pitch
-  env**, **Spread**, **Pan rnd**, and pre-filter **Drive**. Projects and user presets
-  retain the source, warp markers, and slice map.
-- **Automate MIDI controllers on instrument tracks** (#69). The automation target picker has a
-  **MIDI controllers** submenu: Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression,
-  Breath and any other CC. The lane sends the controller to the instrument — built-in or
-  plug-in — while the song plays, across clips; pedals are drawn Off / On. Where the lane has
-  points it overrides the clips' own data for that controller, and the piano roll's controller
-  lane shows "Track automation overrides this lane". With Record engaged, moving that
-  controller on your keyboard writes the lane, and the take leaves it out of the clip. MCP:
-  `add_automation_lane` with `target: "midi_cc"`.
+- **Custom audio effects** (specs/127). **Custom audio effect** (browser › Audio effects ›
+  Custom) is an effect you write: a short script in a JavaScript subset with `params`, `state`
+  and a `process(l, r)` that runs for every sample, from a library of filters, delay buffers,
+  oscillators, smoothing and conversions (`lowpass`, `svf`, `buffer`, `lfo`, `dbToGain`…). It
+  runs inside the engine like a built-in effect: its parameters are knobs on the card, with
+  automation and MIDI Learn. **Edit** opens the script; it is
+  checked as you type, with the line of any error, and **Apply** (Ctrl+S) swaps it in while
+  playing with a 10 ms cross-fade, as one undo step, keeping the values of knobs that kept
+  their name. A script that produces a non-finite value or makes the audio drop out stops and
+  passes the sound through, and the card says why with **Turn on**. A script from another
+  Nota stays off until you allow it. The Assistant can read a custom device, check a script
+  and leave a draft (`draft_custom_device`) that runs only once you apply it.
 - **Scripts and your own tools** (specs/127). A new **Scripts** panel on the right, above
   the Assistant (both can be open at once; View → Scripts or the title-bar key), runs
   JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is
@@ -83,6 +70,33 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   it listen like a script. Every change is one Undo step and is saved at once; **Show as
   script** prints the JavaScript it runs as. A failed run marks the box it stopped at. The
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
+
+## [0.62.3] — 2026-12-09
+
+### Added
+- **Nota Sampler expands slicing, time-stretching, modulation, expression, and Drum Rack conversion** (#1210).
+  Slice stereo samples by transients, beats, equal regions, or manual cuts with adjustable
+  **Fade in** / **Fade out** de-click edges, **Trigger** / **Gate** / **Thru** slice policies,
+  per-slice **Off** / **Fwd** / **Ping** looping, configurable polyphonic voice limit, and
+  one-click **Drum Rack** slicing into a new rack track with an ordered MIDI clip.
+  **Stretch** and **Sync** offer five warp algorithms (**Complex**, **Complex Pro** with
+  formant shift, **Beats**, **Tones**, **Texture**) plus editable **Warp markers** directly
+  on the waveform (and import clip warp markers when dropping an Arrangement audio clip).
+  A left **Wheels** panel adds **Pitch Bend** (configurable **0–24 st** range) and **Mod Wheel**
+  (`Whl → LFO` and `Whl → Cut`), alongside **Sustain pedal (CC64)**, **Aftertouch / MPE**
+  (`Bend`, `Slide`, and `Pressure → Cutoff / Level`), dedicated **Filter ADSR**, **12 / 24 dB/oct**
+  filter slopes with **Notch**, **Vel → Cutoff**, **Vel → Start**, and **Rnd Start**.
+  A new **Mod** tab adds a syncable 5-shape **LFO** (Pitch, Cutoff, Volume, Pan), a **Pitch
+  env**, **Spread**, **Pan rnd**, and pre-filter **Drive**. Projects and user presets
+  retain the source, warp markers, and slice map.
+- **Automate MIDI controllers on instrument tracks** (#69). The automation target picker has a
+  **MIDI controllers** submenu: Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression,
+  Breath and any other CC. The lane sends the controller to the instrument — built-in or
+  plug-in — while the song plays, across clips; pedals are drawn Off / On. Where the lane has
+  points it overrides the clips' own data for that controller, and the piano roll's controller
+  lane shows "Track automation overrides this lane". With Record engaged, moving that
+  controller on your keyboard writes the lane, and the take leaves it out of the clip. MCP:
+  `add_automation_lane` with `target: "midi_cc"`.
 - **Edit tools in the clip editors** (#1224, #554). A tool palette in the editor's header
   picks **Select**, **Draw** or **Erase** (keys `1`, `2`, `5`). Draw places a note with
   one click — at the length and velocity its options set — and drags out its length; it

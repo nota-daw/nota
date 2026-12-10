@@ -57,20 +57,29 @@ bool runEntry(LoadedProgram& p, const EntryDef& e, Frame& f, int64_t& budget, in
     uint32_t pc = e.codeOffset;
     const uint32_t end = e.codeOffset + e.length;
 
+    // The backstop budget is charged per straight run, not per instruction: the entry's length
+    // once, and a loop body's length each time it repeats (jumps only go forward, so nothing
+    // else runs an instruction twice). The verifier already bounds all of it.
+    budget -= e.length;
+    if (budget < 0) {
+        faultAt = static_cast<int32_t>(pc);
+        return false;
+    }
     for (;;) {
         while (depth > 0 && pc == loops[depth - 1].end) {
             LoopFrame& l = loops[depth - 1];
             if (--l.left > 0) {
                 r[l.reg] += 1.0;
                 pc = l.start;
+                budget -= l.end - l.start;
+                if (budget < 0) {
+                    faultAt = static_cast<int32_t>(pc);
+                    return false;
+                }
             } else
                 --depth;
         }
         if (pc >= end) return true;
-        if (--budget < 0) {
-            faultAt = static_cast<int32_t>(pc);
-            return false;
-        }
         const Instr in = code[pc++];
         double& a = r[in.a];
         const double b = r[in.b];

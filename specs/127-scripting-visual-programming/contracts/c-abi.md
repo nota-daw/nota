@@ -39,11 +39,14 @@ NOTA_API NotaCustomProgram* nota_engine_custom_program_load(NotaEngine* engine,
 NOTA_API void nota_engine_custom_program_free(NotaCustomProgram* program);  /* only if never set */
 
 /* Hand a program to a Custom device (device_index -1 = the instrument). The engine takes
- * ownership; the swap happens on the audio thread through the command queue with a 10 ms
+ * ownership in every case. The audio thread swaps it in at its next block with a 10 ms
  * cross-fade (audio, instrument) or note-offs (MIDI); the old program is retired
- * off-thread. Parameter values carry over by parameter id. */
+ * off-thread. Parameter values carry over by parameter id. checkpoint 1 makes it one undo
+ * step ("Edit custom device"). (As built in step 4: a mailbox in the device host, not the
+ * engine command queue — the swap is still lock-free and allocation-free on the audio side.) */
 NOTA_API NotaResult nota_engine_custom_set(NotaEngine* engine, int32_t track_id,
-    int32_t chain /* 0 audio, 1 MIDI, 2 instrument */, int32_t device_index, NotaCustomProgram* program);
+    int32_t chain /* 0 audio, 1 MIDI, 2 instrument */, int32_t device_index,
+    NotaCustomProgram* program, int32_t checkpoint);
 
 /* Load audio into a buffer the program declared (instrument samples). Copies off the
  * audio thread and swaps it in through the command queue. */
@@ -65,7 +68,23 @@ NOTA_API void nota_engine_custom_set_trusted(NotaEngine* engine, int32_t track_i
  * Returns the count copied. Lock-free. */
 NOTA_API int32_t nota_engine_custom_tap_read(const NotaEngine* engine, int32_t track_id, int32_t chain,
     int32_t device_index, int32_t tap_id, float* out, int32_t max_n);
+
+/* A program's SHA-256 into out32. which 0: the program the device should run (the last one
+ * set, or the one restored state names after undo or a project opening); which 1: the one
+ * it runs now. When they differ the app sets the program named by 0 again. 1, or 0. */
+NOTA_API int32_t nota_engine_custom_fingerprint(const NotaEngine* engine, int32_t track_id,
+    int32_t chain, int32_t device_index, int32_t which, uint8_t* out32);
+
+/* A parameter slot's value in its display unit (Hz, dB, ms…). 1, or 0. */
+NOTA_API int32_t nota_engine_custom_param_display(const NotaEngine* engine, int32_t track_id,
+    int32_t chain, int32_t device_index, int32_t slot, double* value);
+
+/* The module's self-tests: the failure count, one line per check in out. */
+NOTA_API int32_t nota_engine_custom_self_test(char* out, int32_t capacity);
 ```
+
+`nota_engine_custom_buffer_set` lands with the instrument kind (step 6); step 4 does not
+export it.
 
 ## Device kinds
 

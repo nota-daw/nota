@@ -2160,6 +2160,19 @@ Coverage:
   project's script from outside this Nota opens off until you allow it; changing a script
   outside Nota turns it off again. **Review** lists them, each with its text or its changes
   since you last allowed it here: Allow one, Allow all or Keep off.
+- **Custom audio effect** (device kind 28, browser › Audio effects › Custom): an effect written
+  as a DSP script (a JavaScript subset: `params` of hz, db, percent, ms, choice, toggle; `state`;
+  fixed-bound `for` loops; helper functions) compiled to a verified device program that the
+  engine's `customdevice` module interprets on the audio thread with no allocation or locks.
+  Library: math and conversions, smoothing, filters (lowpass, highpass, bandpass, svf, ladder,
+  biquad, allpass), oscillators and `lfo`, envelope follower, sample and hold, delay `buffer`s,
+  a scope tap. Knobs on the
+  card per parameter (automation, MIDI Learn); Edit opens the script window: checked as you
+  type, Apply (Ctrl+S) is one undo step with a 10 ms cross-fade, values carried over by name.
+  Faults (non-finite output, dropout, over-run) stop it and pass the audio through, shown on
+  the card with Turn on; an untrusted script passes through until allowed. Saved in the
+  project as `custom/<fingerprint>.js`. MCP `list_dsp_library`, `read_custom_device`,
+  `check_dsp`, `draft_custom_device`.
 
 ---
 
