@@ -17,6 +17,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.App.Scripting;
 using Nota.Application.Localization;
 using Nota.Scripting;
+using Nota.Scripting.Model;
+using Nota.Scripting.Tools;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Nota.Presentation;
+using Nota.Application.Input;
+using Nota.App.Input;
 
 namespace Nota.App;
 
@@ -154,27 +161,94 @@ public partial class MainWindow
     private void InitUserToolsPalette()
     {
         var svc = App.Services.GetRequiredService<ScriptingService>();
-        void Fill() => _paletteIndex.Set("usertools", svc.Tools.Tools
+        void FillPalette() => _paletteIndex.Set("usertools", svc.Tools.Tools
             .Select(t => svc.Tools.ItemOf(t.Name) is { } item ? new PaletteItem
             {
                 Kind = PaletteKind.Action, Id = "u:" + item.Id, Name = item.Name, Sub = t.Description.Replace(" (User tool)", "", StringComparison.Ordinal).TrimEnd('.'),
                 Tag = Loc.T("scripts.palette.your_tools"), Aliases = ["tool", "script", t.Name], Payload = new UserToolPick(item.Id),
             } : null)
             .OfType<PaletteItem>().ToList());
+        void Fill()
+        {
+            FillPalette();
+            // Each published tool is a key action under "Your tools" in Settings › Shortcuts (T038),
+            // keyed by the item's stable id so a rename keeps the user's key.
+            Keys.Bindings.SetDynamic(svc.Tools.Tools
+                .Select(t => svc.Tools.ItemOf(t.Name))
+                .OfType<Nota.Scripting.Model.ScriptItem>()
+                .Select(item => new KeyAction
+                {
+                    Id = Nota.Application.Input.KeyBindings.DynamicPrefix + item.Id.ToString("N"), Title = item.Name,
+                    Category = Loc.T("scripts.palette.your_tools"), Scope = KeyScope.Global, Aliases = ["tool", "script"],
+                }).ToList());
+        }
         Fill();
         svc.Tools.Changed += () => Dispatcher.UIThread.Post(Fill);
     }
 
-    /// <summary>Run a user tool with its defaults, as one undo step; the console line goes to the status bar.</summary>
-    private async Task RunUserToolAsync(Guid id)
+    /// <summary>The parameter form for a user tool that has parameters (T037); null runs it at once.</summary>
+    private Control? UserToolFormFor(PaletteItem item)
+    {
+        if (item.Payload is not UserToolPick pick) return null;
+        var svc = App.Services.GetRequiredService<ScriptingService>();
+        if (svc.Find(pick.Id) is not { Tool: { Params.Count: > 0 } tool } script) return null;
+        RecordUse(item.Id, fromPalette: true);
+        var tracks = new TrackPaletteProvider(Engine).Build()
+            .Where(t => t.Payload is int).Select(t => ((int)t.Payload!, t.Name)).ToList();
+        var form = new UserToolForm(script.Name, tool, tracks);
+        form.Cancelled += () => _palette?.HideForm();
+        form.Run += args => { _palette?.Close(); _ = RunUserToolAsync(pick.Id, args); };
+        return form;
+    }
+
+    /// <summary>Run a user tool as one undo step, with these arguments or its defaults; the
+    /// console line goes to the status bar.</summary>
+    private async Task<bool> RunUserToolAsync(Guid id, JsonObject? args = null)
     {
         var svc = App.Services.GetRequiredService<ScriptingService>();
-        if (svc.Find(id) is not { } item || _vm is null) return;
-        var result = await svc.Tools.RunAsync(item, null, null, what =>
+        if (svc.Find(id) is not { } item || _vm is null) return false;
+        JsonElement? arguments = args is null ? null : JsonSerializer.SerializeToElement(args);
+        var result = await svc.Tools.RunAsync(item, arguments, null, what =>
             Dispatcher.UIThread.InvokeAsync(() => new ConfirmWindow(Loc.T("scripts.confirm.title"),
                 Loc.F("scripts.confirm.message", item.Name, what), Loc.T("scripts.confirm.allow"), Loc.T("common.cancel")).ShowDialog<bool>(this)));
         _vm.StatusText = result.Ok
             ? Loc.F("scripts.run.ran", item.Name, NotaNum.Unit(result.Elapsed.TotalMilliseconds, "0", "ms"))
             : (result.ErrorLine is { } l ? Loc.F("scripts.run.line", l) + ": " : "") + result.Error;
+        return result.Ok;
+    }
+
+    // ---- user tools from MIDI (T039) -----------------------------------------------------------
+
+    private ControlRuns? _midiTools;
+    private DispatcherTimer? _midiToolsTick;
+
+    /// <summary>A mapped control moved or a mapped button was pressed: run the tool through
+    /// <see cref="ControlRuns"/> (coalesced, one undo step per movement).</summary>
+    private void OnMidiUserTool(MidiTarget target, double? value)
+    {
+        if (!Guid.TryParseExact(target.Key, "N", out var id)) return;
+        _midiTools ??= new ControlRuns(RunUserToolFromControlAsync, a => Dispatcher.UIThread.Post(a, DispatcherPriority.Render),
+            () => Engine.BeginUndoGroup(), () => Engine.EndUndoGroup(), TimeSpan.FromSeconds(1));
+        if (_midiToolsTick is null)
+        {
+            _midiToolsTick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+            _midiToolsTick.Tick += (_, _) => _midiTools.Poll(Environment.TickCount64);
+            _midiToolsTick.Start();
+        }
+        _midiTools.Push(id, value, Environment.TickCount64);
+    }
+
+    // A value goes into the tool's first number parameter, scaled into its range.
+    private async Task<bool> RunUserToolFromControlAsync(Guid id, double? norm)
+    {
+        var svc = App.Services.GetRequiredService<ScriptingService>();
+        if (svc.Find(id) is not { Tool: { } tool }) return false;
+        JsonObject? args = null;
+        if (norm is { } n && tool.Params.FirstOrDefault(p => p.Type is ParamType.Number or ParamType.Int) is { } p)
+        {
+            double lo = p.Min ?? 0, hi = p.Max ?? 1, v = lo + n * (hi - lo);
+            args = new JsonObject { [p.Name] = p.Type == ParamType.Int ? JsonValue.Create((long)Math.Round(v)) : JsonValue.Create(v) };
+        }
+        return await RunUserToolAsync(id, args);
     }
 }

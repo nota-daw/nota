@@ -2128,16 +2128,23 @@ Coverage:
   typed parameters (`number`, `int`, `percent`, `ms`, `yesNo`, `text`, `choice`, `track`,
   `clip`, `device`). A tool is published as `user_<name>` to the MCP server and the
   Assistant (live: an edit or turning it off updates the list) and appears in the command
-  palette under **Your tools**. `can` (read / change / destroy) caps what it may call; a
-  deleting call asks first from the panel.
+  palette under **Your tools** (a tool with parameters opens a form there: value bars,
+  switches, choices, a track; Enter runs). `can` (read / change / destroy) caps what it may
+  call; a deleting call asks first from the panel.
+- **Keys and MIDI for your tools**: each tool is a key action in Settings › Shortcuts ›
+  Your tools (kept by the tool's id, so a rename keeps the key); MIDI Learn maps a
+  controller to the open tool's Run button — a note or button runs it with its defaults, a
+  knob sets its first number parameter (runs coalesced, one movement one undo step).
 - **AI drafts**: the AI can list and read your tools and propose a new version
   (`list_user_tools`, `read_user_tool`, `draft_user_tool`); a draft never runs until you
-  **Allow** it, and your allowed version keeps working meanwhile. The Assistant knows which
+  **Allow** it, and your allowed version keeps working meanwhile; the editor shows the draft
+  as a diff (added and removed lines marked). The Assistant knows which
   script is open ("fix this", "add a parameter"); `read_user_tool` without an id reads it, and
   a draft for it shows in the editor at once.
 - **Trust**: scripts are saved in the library or embedded in the project (format v38). A
   project's script from outside this Nota opens off until you allow it; changing a script
-  outside Nota turns it off again.
+  outside Nota turns it off again. **Review** lists them, each with its text or its changes
+  since you last allowed it here: Allow one, Allow all or Keep off.
 
 ---
 

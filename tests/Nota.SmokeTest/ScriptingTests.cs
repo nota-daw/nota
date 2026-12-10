@@ -24,6 +24,9 @@ internal static class ScriptingTests
     public static IEnumerable<(bool, string)> RunAll()
     {
         foreach (var r in UndoCancel()) yield return r;
+        foreach (var r in ToolKeys()) yield return r;
+        foreach (var r in ControlRunsCoalesce()) yield return r;
+        foreach (var r in Diffs()) yield return r;
         string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-scripting-" + Guid.NewGuid().ToString("N"));
         using var e = new NotaEngine();
         var (service, catalog) = Make(e, dir);
@@ -44,6 +47,65 @@ internal static class ScriptingTests
             service.Dispose();
             try { Directory.Delete(dir, true); } catch (IOException) { }
         }
+    }
+
+    // T038: a user tool is a key action under "Your tools", keyed by its stable id; a key the
+    // user gave it survives the tool being away (renamed, turned off) and comes back with it.
+    private static IEnumerable<(bool, string)> ToolKeys()
+    {
+        var settings = new Nota.Application.Settings();
+        string id = Nota.Application.Input.KeyBindings.DynamicPrefix + Guid.NewGuid().ToString("N");
+        settings.KeyBindings![id] = new Nota.Application.KeyBindingOverride { Primary = "⌃⌥H" };
+        var keys = new Nota.Application.Input.KeyBindings(Nota.Application.Input.KeyActionCatalog.Create(), settings);
+        yield return (keys.Get(id) is null && settings.KeyBindings.ContainsKey(id), "a key for a tool that is not loaded yet is kept");
+        keys.SetDynamic([new Nota.Application.Input.KeyAction { Id = id, Title = "Humanize", Category = "Your tools", Scope = Nota.Application.Input.KeyScope.Global }]);
+        yield return (keys.Current(id)?.ToGlyphs() == "⌃⌥H", "the user's key comes back with the tool: " + keys.Current(id)?.ToGlyphs());
+        var groups = Nota.Application.Input.ShortcutLayout.Build(keys.Actions, false);
+        yield return (groups.Any(g => g.Title == "Your tools" && g.Rows.Any(r => r.ActionId == id)), "Settings › Shortcuts lists it under Your tools");
+        keys.SetDynamic([]);
+        yield return (keys.Get(id) is null && settings.KeyBindings.ContainsKey(id), "turning the tool off drops the action, keeps the key");
+    }
+
+    // T039: a CC sweep runs a tool one run at a time with the latest value, and the movement is
+    // one undo group, closed after the pause; a button runs with defaults.
+    private static IEnumerable<(bool, string)> ControlRunsCoalesce()
+    {
+        var posted = new Queue<Action>();
+        var ran = new List<double?>();
+        TaskCompletionSource<bool>? inFlight = null;
+        int begun = 0, ended = 0;
+        var runs = new Nota.Scripting.Tools.ControlRuns((_, v) => { ran.Add(v); inFlight = new(); return inFlight.Task; },
+            posted.Enqueue, () => begun++, () => ended++, TimeSpan.FromSeconds(1));
+        var tool = Guid.NewGuid();
+        void Frame() { while (posted.Count > 0) posted.Dequeue()(); }
+        for (int i = 1; i <= 10; i++) runs.Push(tool, i / 10.0, 0);
+        Frame();
+        yield return (ran.Count == 1 && ran[0] == 1.0 && begun == 1, $"ten values in one frame make one run with the last: {string.Join(",", ran)}");
+        runs.Push(tool, 0.3, 10);
+        runs.Push(tool, 0.4, 20);
+        Frame();
+        yield return (ran.Count == 1, "no second run while one is in flight");
+        inFlight!.SetResult(true);
+        yield return (ran.Count == 2 && ran[1] == 0.4, "then one run with the latest value");
+        inFlight!.SetResult(true);
+        runs.Poll(500);
+        yield return (ended == 0 && runs.Moving, "the movement stays one undo group before its pause");
+        runs.Poll(1100);
+        yield return (ended == 1 && begun == 1 && !runs.Moving, "the pause closes it: one undo step");
+        runs.Push(tool, null, 2000);
+        Frame();
+        inFlight!.SetResult(true);
+        yield return (ran.Count == 3 && ran[2] is null && begun == 1, "a button runs with the defaults, no movement");
+    }
+
+    // T042: the draft's diff in order, with the moved and changed lines where they are.
+    private static IEnumerable<(bool, string)> Diffs()
+    {
+        var d = Nota.Scripting.Model.LineDiff.Compute("a\nb\nc\nd", "a\nB\nc\nd\ne");
+        string shape = string.Concat(d.Select(l => l.Kind switch { Nota.Scripting.Model.DiffKind.Added => "+", Nota.Scripting.Model.DiffKind.Removed => "-", _ => "=" } + l.Text));
+        yield return (shape == "=a+B-b=c=d+e" || shape == "=a-b+B=c=d+e", "a line diff keeps the order: " + shape);
+        yield return (Nota.Scripting.Model.LineDiff.Count("x\ny", "x\ny") == (0, 0), "the same text has no changes");
+        yield return (Nota.Scripting.Model.LineDiff.Count("", "one\ntwo") == (2, 1), "from empty: the new lines, and the empty one removed");
     }
 
     private static (ScriptingService, ToolCatalog) Make(NotaEngine e, string dir)

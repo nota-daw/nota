@@ -200,6 +200,7 @@ public partial class MainWindow : Window
         applier.TrackSelectRequested += id => Timeline.SelectTrackFromOutside(id);
         applier.BeatsPerBar = () => Timeline.BeatsPerBar;
         applier.ToggleLoop = () => vm.Transport.LoopOn = !vm.Transport.LoopOn;
+        applier.RunUserTool = OnMidiUserTool;
         _controllers = App.Services.GetRequiredService<Nota.App.Controllers.ControllerService>();
         _midiRoutes = App.Services.GetRequiredService<Nota.Application.Midi.MidiRouteResolver>();
         _controllers.AttachLearn(_learn);

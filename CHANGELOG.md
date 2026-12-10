@@ -51,13 +51,19 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Scripts and your own tools** (specs/127). A new **Scripts** tab in the detail panel
   runs JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is
 - **Scripts and your own tools** (specs/127). A new **Scripts** panel on the right, above
-  the Assistant (both can be open at once; View → Scripts or the title-bar key), runs JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is
+  the Assistant (both can be open at once; View → Scripts or the title-bar key), runs
+  JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is
   one undo step and is reverted, with the failing line, on an error, a limit or Stop.
   `export default tool({...})` makes a script your own tool with parameters: it is offered
-  in the command palette under **Your tools** and published to the MCP server and the
-  Assistant as `user_<name>`. The AI can draft a new version of a tool, which runs only
-  after you allow it. Scripts can be embedded in a project (format v38); one from outside
-  this Nota stays off until you allow it. The Assistant knows which script is open, so
+  in the command palette under **Your tools**, where a tool with parameters opens a form
+  (value bars, switches, choices, a track) before it runs; it can have a key in Settings ›
+  Shortcuts › Your tools and a MIDI mapping (MIDI Learn on the Scripts panel's Run button:
+  a note runs it, a knob sets its first number parameter, one movement is one undo step);
+  and it is published to the MCP server and the Assistant as `user_<name>`. The AI can
+  draft a new version of a tool, shown in the editor as a diff, which runs only after you
+  allow it. Scripts can be embedded in a project (format v38); one from outside this Nota
+  stays off until you allow it, and **Review** shows each with its text or its changes
+  since you last allowed it. The Assistant knows which script is open, so
   "fix this" works, and its draft appears in the open editor.
 - **Edit tools in the clip editors** (#1224, #554). A tool palette in the editor's header
   picks **Select**, **Draw** or **Erase** (keys `1`, `2`, `5`). Draw places a note with

@@ -109,7 +109,7 @@ public partial class MainWindow
 
     private CommandPaletteView CreatePalette()
     {
-        var p = new CommandPaletteView(_paletteSearch!, _paletteIndex) { Apply = ApplyPaletteItem };
+        var p = new CommandPaletteView(_paletteSearch!, _paletteIndex) { Apply = ApplyPaletteItem, FormFor = UserToolFormFor };
         p.Closed += () =>
         {
             // Esc / click outside / applied: focus goes back where it was (CP-20).

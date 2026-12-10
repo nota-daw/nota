@@ -417,6 +417,15 @@ public partial class MainWindow
         var focus = ScopeOf(e.Source);
         foreach (var a in Keys.Bindings.Actions)
         {
+            // A user tool's key (specs/127 T038): window-wide, runs it with its defaults.
+            if (a.Id.StartsWith(Nota.Application.Input.KeyBindings.DynamicPrefix, StringComparison.Ordinal))
+            {
+                if (!Keys.Bindings.Matches(a.Id, chord) || !Guid.TryParse(a.Id.AsSpan(Nota.Application.Input.KeyBindings.DynamicPrefix.Length), out var tool)) continue;
+                if (_heldKeys.Contains(e.Key)) return true;
+                _heldKeys.Add(e.Key);
+                _ = RunUserToolAsync(tool);
+                return true;
+            }
             if (!a.IsCommand || !(a.Scope.IsWindowLayer() || a.Scope == focus)) continue;
             // Copy, cut, paste and delete are always handled by the window and the focused views
             // above, which know what is selected; their menu handlers act on the clip editor even

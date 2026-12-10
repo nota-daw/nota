@@ -4,7 +4,8 @@
 // The Scripts editor (specs/127 T025, research R9/R10): AvaloniaEdit in Geist Mono with line
 // numbers. Syntax is told by weight and ink only, never by hue: keywords 600 in ink 1, calls on
 // `nota.` 600 in the heading ink, strings muted, comments ink 3. A line the last run or the
-// declaration blamed is marked on a Danger wash.
+// declaration blamed is marked on a Danger wash. A draft is shown as a diff (T042): read-only,
+// added lines on a Success wash, removed lines on a Danger wash.
 
 using System;
 using System.Collections.Generic;
@@ -14,6 +15,7 @@ using Avalonia.Media;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
+using Nota.Scripting.Model;
 
 namespace Nota.App.Scripting;
 
@@ -21,6 +23,7 @@ internal sealed partial class CodeEditor : TextEditor
 {
     private readonly JsColorizer _colorizer = new();
     private readonly ErrorLineRenderer _error;
+    private readonly DiffRenderer _diff;
 
     protected override Type StyleKeyOverride => typeof(TextEditor);
 
@@ -44,6 +47,8 @@ internal sealed partial class CodeEditor : TextEditor
         TextArea.TextView.LineTransformers.Add(_colorizer);
         _error = new ErrorLineRenderer(this);
         TextArea.TextView.BackgroundRenderers.Add(_error);
+        _diff = new DiffRenderer();
+        TextArea.TextView.BackgroundRenderers.Add(_diff);
     }
 
     /// <summary>The 1-based line to mark, or null.</summary>
@@ -55,8 +60,26 @@ internal sealed partial class CodeEditor : TextEditor
 
     public void Load(string text, bool readOnly)
     {
+        _diff.Kinds = null;
         Document = new TextDocument(text);
         IsReadOnly = readOnly;
+        ErrorLine = null;
+    }
+
+    /// <summary>Show a diff, read-only: every line of both texts in order, marked.</summary>
+    public void LoadDiff(IReadOnlyList<DiffLine> lines)
+    {
+        var kinds = new DiffKind[lines.Count];
+        var text = new System.Text.StringBuilder();
+        for (int i = 0; i < lines.Count; i++)
+        {
+            kinds[i] = lines[i].Kind;
+            if (i > 0) text.Append('\n');
+            text.Append(lines[i].Text);
+        }
+        _diff.Kinds = kinds;
+        Document = new TextDocument(text.ToString());
+        IsReadOnly = true;
         ErrorLine = null;
     }
 
@@ -88,6 +111,25 @@ internal sealed partial class CodeEditor : TextEditor
                         e.TextRunProperties.SetForegroundBrush(ink);
                     });
                 }
+            }
+        }
+    }
+
+    private sealed class DiffRenderer : IBackgroundRenderer
+    {
+        public DiffKind[]? Kinds { get; set; }
+        public KnownLayer Layer => KnownLayer.Background;
+
+        public void Draw(TextView view, DrawingContext ctx)
+        {
+            if (Kinds is not { } kinds || !view.VisualLinesValid) return;
+            foreach (var vl in view.VisualLines)
+            {
+                int i = vl.FirstDocumentLine.LineNumber - 1;
+                if (i < 0 || i >= kinds.Length || kinds[i] == DiffKind.Same) continue;
+                var wash = NotaPalette.Wash(kinds[i] == DiffKind.Added ? NotaPalette.Success : NotaPalette.Danger, 0x30);
+                foreach (var r in BackgroundGeometryBuilder.GetRectsFromVisualSegment(view, vl, 0, 1000))
+                    ctx.FillRectangle(wash, new Rect(0, r.Top, view.Bounds.Width, r.Height));
             }
         }
     }

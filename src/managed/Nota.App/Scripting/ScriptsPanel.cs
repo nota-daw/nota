@@ -71,10 +71,10 @@ internal sealed partial class ScriptsPanel : Grid
         MinWidth = 320;
 
         // ---- the picker: a flyout with the search, the list and New script -------------------
-        _search = new TextBox { Classes = { "search" }, Watermark = Loc.T("scripts.find"), Margin = new Thickness(8, 8, 8, 6) };
+        _search = new TextBox { Classes = { "search" }, PlaceholderText = Loc.T("scripts.find"), Margin = new Thickness(8, 8, 8, 6) };
         _search.TextChanged += (_, _) => RebuildList();
         var newBtn = new Button { Classes = { "ghost" }, Content = Loc.T("scripts.new_script"), HorizontalAlignment = HorizontalAlignment.Left };
-        newBtn.Click += (_, _) => { _pick.Hide(); NewScript(); };
+        newBtn.Click += (_, _) => { _pick!.Hide(); NewScript(); };
         var listPane = new DockPanel { Width = 300, MaxHeight = 420 };
         DockPanel.SetDock(_search, Dock.Top);
         listPane.Children.Add(_search);
@@ -271,7 +271,7 @@ internal sealed partial class ScriptsPanel : Grid
         bool picked = ReferenceEquals(item, _item);
         var name = new TextBlock { Text = item.Name, FontSize = NotaType.Body, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         var row = new DockPanel { LastChildFill = true };
-        if (Tag(item) is { } tag)
+        if (TagOf(item) is { } tag)
         {
             var chip = new Border
             {
@@ -301,7 +301,7 @@ internal sealed partial class ScriptsPanel : Grid
         return cell;
     }
 
-    private (string Text, IBrush Ink)? Tag(ScriptItem item)
+    private (string Text, IBrush Ink)? TagOf(ScriptItem item)
     {
         if (_svc.TrustOf(item) == ScriptTrustState.Untrusted) return (Loc.T("scripts.tag.not_allowed"), NotaPalette.Warning);
         if (item.Draft is not null) return (Loc.T("scripts.tag.draft"), NotaPalette.AccentBright);
@@ -348,6 +348,8 @@ internal sealed partial class ScriptsPanel : Grid
 
     private void ShowItem(bool keepText)
     {
+        // MIDI Learn maps a controller to the open tool through its Run button (T039).
+        MidiLearn.SetBinding(_runBtn, _item is { Tool: not null } tool ? new MidiBinding(MidiTarget.UserTool(tool.Id), tool.Name) : null);
         _body.IsVisible = _item is not null;
         _empty.IsVisible = _item is null;
         _inspector.Show(_item);
@@ -359,7 +361,8 @@ internal sealed partial class ScriptsPanel : Grid
         if (!keepText)
         {
             _loading = true;
-            _editor.Load(_showingDraft ? item.Draft!.Source : item.Source, readOnly: _showingDraft);
+            if (_showingDraft) _editor.LoadDiff(LineDiff.Compute(item.Source, item.Draft!.Source));
+            else _editor.Load(item.Source, readOnly: false);
             _loading = false;
         }
         var trust = _svc.TrustOf(item);
@@ -367,7 +370,7 @@ internal sealed partial class ScriptsPanel : Grid
         _trust.Bar.IsVisible = trust == ScriptTrustState.Untrusted;
         if (item.Draft is { } d)
         {
-            var (added, removed) = Diff.Count(item.Source, d.Source);
+            var (added, removed) = LineDiff.Count(item.Source, d.Source);
             string from = d.By == "assistant" ? Loc.T("scripts.draft.from_assistant") : Loc.T("scripts.draft.from_mcp");
             _draft.Text.Text = (d.Request.Length > 0 ? $"{from} · “{d.Request}” · " : from + " · ")
                                + Loc.F("scripts.draft.lines", added, removed) + " " + Loc.T("scripts.draft.keeps_running");
@@ -474,7 +477,7 @@ internal sealed partial class ScriptsPanel : Grid
         if (r.Ok)
         {
             string tail = (r.LeftUndoStep ? Loc.T("scripts.run.one_undo_step") : Loc.T("scripts.run.nothing_changed"));
-            string result = r.ResultJson is { Length: > 0 } j && j != "null" ? " · " + Clip(j, 120) : "";
+            string result = r.ResultJson is { Length: > 0 } j && j != "null" ? " · " + Shorten(j, 120) : "";
             AddConsole(new ConsoleLine(DateTimeOffset.Now, ConsoleKind.Summary, Loc.F("scripts.run.ran", item.Name, ms) + " · " + tail + result));
             Status?.Invoke(Loc.F("scripts.run.ran", item.Name, ms));
             return;
@@ -487,7 +490,7 @@ internal sealed partial class ScriptsPanel : Grid
         Status?.Invoke(Loc.F("scripts.run.failed", item.Name));
     }
 
-    private static string Clip(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
+    private static string Shorten(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
 
     private void AddConsole(ConsoleLine line)
     {
@@ -528,9 +531,15 @@ internal sealed partial class ScriptsPanel : Grid
         foreach (var i in items) _svc.Allow(i);
     }
 
-    private void ReviewProjectTrust()
+    // T048: each item with its text or its diff against the version last allowed here.
+    private async void ReviewProjectTrust()
     {
-        if (_svc.ProjectItems.FirstOrDefault(i => _svc.TrustOf(i) == ScriptTrustState.Untrusted) is { } first) Select(first);
+        var items = _svc.ProjectItems.Where(i => _svc.TrustOf(i) == ScriptTrustState.Untrusted).ToList();
+        if (items.Count == 0 || TopLevel.GetTopLevel(this) is not Window owner) return;
+        var allowed = await new TrustReviewWindow(_svc, items).ShowDialog<List<ScriptItem>?>(owner);
+        foreach (var i in allowed ?? []) _svc.Allow(i);
+        if (allowed is { Count: > 0 } && allowed.Count < items.Count) _projectTrustDismissed = false;
+        Refresh();
     }
 
     private void ToggleDraftView()
@@ -602,19 +611,4 @@ internal sealed partial class ScriptsPanel : Grid
             """;
     }
 
-    // Added and removed lines between two texts (a line multiset: enough for the bar's count).
-    private static class Diff
-    {
-        public static (int Added, int Removed) Count(string from, string to)
-        {
-            var a = Lines(from);
-            var b = Lines(to);
-            int removed = 0;
-            foreach (var l in a)
-                if (!b.Remove(l)) removed++;
-            return (b.Count, removed);
-        }
-
-        private static List<string> Lines(string s) => s.Replace("\r\n", "\n").Split('\n').Select(l => l.TrimEnd()).ToList();
-    }
 }
