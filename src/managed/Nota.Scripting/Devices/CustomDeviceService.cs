@@ -22,7 +22,7 @@ public sealed record CustomApplyResult(bool Ok, IReadOnlyList<DspDiagnostic> Err
     public static CustomApplyResult Failed(params DspDiagnostic[] errors) => new(false, errors, "");
 }
 
-public sealed class CustomDeviceService : IProjectCustomDevices
+public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICustomDeviceAuthoring
 {
     /// <summary>The engine's kind for a Custom audio effect (AudioEffectKind::Custom).</summary>
     public const int AudioKind = 28;
@@ -84,6 +84,8 @@ public sealed class CustomDeviceService : IProjectCustomDevices
             return CustomApplyResult.Failed(ToDiagnostic(result.Program!, error));
         _trust.Allow(ItemId(fp), source);
         _engine.CustomSetTrusted(trackId, deviceIndex, true);
+        lock (_gate)
+            if (_drafts.TryGetValue((trackId, deviceIndex), out var d) && d.Source == source) _drafts.Remove((trackId, deviceIndex));
         Changed?.Invoke();
         return new CustomApplyResult(true, [], fp);
     }
@@ -94,6 +96,42 @@ public sealed class CustomDeviceService : IProjectCustomDevices
     {
         string fp = _engine.CustomFingerprint(trackId, deviceIndex);
         lock (_gate) return _sources.GetValueOrDefault(fp);
+    }
+
+    private readonly Dictionary<string, DspProgram> _programs = new(StringComparer.Ordinal);
+
+    /// <summary>A device's parameters as its script declares them (names, units, choices), in
+    /// slot order; empty when its source is unknown.</summary>
+    public IReadOnlyList<DspParam> ParamsOf(int trackId, int deviceIndex)
+    {
+        string fp = _engine.CustomFingerprint(trackId, deviceIndex);
+        lock (_gate)
+            if (_programs.TryGetValue(fp, out var hit)) return hit.Params;
+        if (SourceOf(trackId, deviceIndex) is not { } source || Compile(source).Program is not { } program) return [];
+        lock (_gate) _programs[fp] = program;
+        return program.Params;
+    }
+
+    /// <summary>A parameter's value as the card shows it: a choice's label, else the number in its unit.</summary>
+    public static string Format(DspParam p, double value)
+    {
+        if (p.Choices.Count > 0) return p.Choices[Math.Clamp((int)Math.Round(value), 0, p.Choices.Count - 1)];
+        string unit = p.Unit;
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        string n = unit switch
+        {
+            "%" => (value * 100).ToString("0", c),
+            "dB" => value.ToString("0.0", c),
+            "Hz" when value >= 1000 => (value / 1000).ToString("0.0", c),
+            "Hz" => value.ToString(value >= 100 ? "0" : "0.0", c),
+            "ms" => value.ToString(value >= 100 ? "0" : "0.0", c),
+            "ct" => value.ToString("0", c),
+            _ when p.Curve == DspCurve.Toggle => value >= 0.5 ? "On" : "Off",
+            _ when p.Curve == DspCurve.Stepped => value.ToString("0", c),
+            _ => value.ToString("0.00", c),
+        };
+        if (unit == "Hz" && value >= 1000) unit = "kHz";
+        return (unit.Length > 0 ? n + "\u2009" + unit : n).Replace('-', '\u2212');
     }
 
     public bool IsCustom(int trackId, int deviceIndex) => _engine.TrackDeviceBuiltinKind(trackId, deviceIndex) == AudioKind;
@@ -171,6 +209,54 @@ public sealed class CustomDeviceService : IProjectCustomDevices
         lock (_gate)
             foreach (var (fp, s) in sources) _sources[fp] = s;
         Sync();
+    }
+
+    // ---- drafts (the Assistant, FR-021a) -----------------------------------------------------
+
+    public sealed record DeviceDraft(string Source, string By, string Request);
+    private readonly Dictionary<(int, int), DeviceDraft> _drafts = new();
+
+    /// <summary>The draft waiting for a device, if any; it never runs until the user applies it.</summary>
+    public DeviceDraft? DraftOf(int trackId, int deviceIndex)
+    {
+        lock (_gate) return _drafts.GetValueOrDefault((trackId, deviceIndex));
+    }
+
+    public void DiscardDraft(int trackId, int deviceIndex)
+    {
+        lock (_gate) _drafts.Remove((trackId, deviceIndex));
+        Changed?.Invoke();
+    }
+
+    IReadOnlyList<Nota.Mcp.DspLibraryEntry> Nota.Mcp.ICustomDeviceAuthoring.Library() =>
+        Library.All.Select(f => new Nota.Mcp.DspLibraryEntry(f.Name, f.Family,
+            f.Args.Select(a => a.Default is double d ? $"{a.Name}={d.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : a.Name).ToList(),
+            f.Outputs, f.Description)).ToList();
+
+    Nota.Mcp.CustomDeviceScript Nota.Mcp.ICustomDeviceAuthoring.Read(int trackId, int deviceIndex)
+    {
+        if (!IsCustom(trackId, deviceIndex)) throw new ArgumentException($"Device {deviceIndex} on track {trackId} is not a Custom audio effect");
+        var fault = _engine.CustomFault(trackId, deviceIndex);
+        string state = NeedsTrust(trackId, deviceIndex) ? "untrusted" : fault.State switch
+        {
+            CustomFaultState.Running => "running",
+            CustomFaultState.NoProgram => "no program",
+            CustomFaultState.Untrusted => "untrusted",
+            var f => "stopped: " + f.ToString(),
+        };
+        var ps = ParamsOf(trackId, deviceIndex)
+            .Select(p => $"{p.Name} = {Format(p, _engine.CustomParamDisplay(trackId, deviceIndex, p.Slot))}").ToList();
+        return new Nota.Mcp.CustomDeviceScript(trackId, deviceIndex, SourceOf(trackId, deviceIndex), DraftOf(trackId, deviceIndex)?.Source, state, ps);
+    }
+
+    IReadOnlyList<string> Nota.Mcp.ICustomDeviceAuthoring.Check(string source) => Check(source).Select(d => d.ToString()).ToList();
+
+    void Nota.Mcp.ICustomDeviceAuthoring.Draft(int trackId, int deviceIndex, string source, string by, string request)
+    {
+        if (!IsCustom(trackId, deviceIndex)) throw new ArgumentException($"Device {deviceIndex} on track {trackId} is not a Custom audio effect");
+        if (Check(source) is { Count: > 0 } errors) throw new ArgumentException(string.Join("\n", errors));
+        lock (_gate) _drafts[(trackId, deviceIndex)] = new DeviceDraft(source, by, request);
+        Changed?.Invoke();
     }
 
     // The engine's refusal (a verifier error) as a diagnostic at the line it is about.

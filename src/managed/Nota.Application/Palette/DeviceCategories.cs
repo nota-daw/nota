@@ -38,6 +38,7 @@ public static class DeviceCategories
         new("Distortion", ["Nota Valve", "Nota Vintage", "Nota Forge", "Nota Crush"]),
         new("Pitch & time", ["Nota Auto Shift", "Nota Beat Repeat", "Nota Strata"]),
         new("Utility", ["Nota Utility", "Nota Level", "Nota Lens"]),
+        new("Custom", ["Custom audio effect"]),
         new("Racks", ["Nota Audio Effect Rack"]),
     };
 

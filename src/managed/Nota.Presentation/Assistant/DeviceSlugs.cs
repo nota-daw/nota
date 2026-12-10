@@ -37,6 +37,7 @@ public static class DeviceSlugs
         "audio-effects/eq-3", "audio-effects/forge", "audio-effects/level", "audio-effects/shutter",
         "audio-effects/chamber", "audio-effects/prism", "audio-effects/lens", "audio-effects/flanger",
         "audio-effects/phaser", "audio-effects/chorus", "audio-effects/vocoder", "audio-effects/color",
+        "audio-effects/custom",
     ];
     private static readonly string[] MidiEffects =
     [

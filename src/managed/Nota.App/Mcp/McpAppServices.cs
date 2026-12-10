@@ -175,6 +175,8 @@ public sealed class McpService(
         s.AddSingleton<IProjectKeyAccess>(new ProjectKeyAccess(transport));
         s.AddSingleton<IThemeAccess>(new ThemeAccess());
         if (_scripting is { } drafts) s.AddSingleton<IScriptDrafts>(drafts);
+        // Custom devices (specs/127 step 4): resolved when a tool runs, from the app's container.
+        s.AddSingleton<ICustomDeviceAuthoring>(_ => App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
     }
 
     /// <summary>Reconcile the server with <see cref="Settings.McpEnabled"/> / <see cref="Settings.McpPort"/>.</summary>

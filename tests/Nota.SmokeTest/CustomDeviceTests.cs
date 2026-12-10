@@ -31,6 +31,7 @@ internal static class CustomDeviceTests
             foreach (var r in Running(dir)) yield return r;
             foreach (var r in UndoAndTrust(dir)) yield return r;
             foreach (var r in SaveAndOpen(dir)) yield return r;
+            foreach (var r in Assistant(dir)) yield return r;
         }
         finally
         {
@@ -326,5 +327,29 @@ internal static class CustomDeviceTests
             double db = e.CustomParamDisplay(t, d, 0);
             yield return (Math.Abs(db + 6) < 0.01, $"and keeps its parameter value ({db:F2} dB)");
         }
+    }
+
+    // The Assistant's operations (T104): read the library and a device, check, draft — never run.
+    private static IEnumerable<(bool, string)> Assistant(string dir)
+    {
+        var (e, t, d) = Make(dir);
+        using var _ = e;
+        var service = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-e")));
+        Nota.Mcp.ICustomDeviceAuthoring ai = service;
+        service.Apply(t, d, CustomDeviceService.StarterScript);
+        yield return (ai.Library().Any(f => f.Name == "lowpass" && f.Args.Contains("q=0.7071")), "list_dsp_library names the functions and their defaults");
+        var read = ai.Read(t, d);
+        yield return (read.State == "running" && read.Source == CustomDeviceService.StarterScript && read.Params is ["gain = 0.0\u2009dB"],
+            $"read_custom_device gives the script, its state and its parameters ({read.State}; {string.Join(", ", read.Params)})");
+        yield return (ai.Check(Device("    while (true) {}")) is [var first] && first.Contains("no fixed bound"), "check_dsp names the problem");
+        bool refused = false;
+        try { ai.Draft(t, d, Device("    return nope;"), "assistant", ""); } catch (ArgumentException) { refused = true; }
+        yield return (refused && service.DraftOf(t, d) is null, "draft_custom_device refuses a script that does not compile");
+        string quiet = Device("    return [l * 0, r * 0];");
+        ai.Draft(t, d, quiet, "assistant", "mute it");
+        double level = Rms(Render(e), 4800, 38400);
+        yield return (service.DraftOf(t, d)?.Request == "mute it" && level > 0.1, $"a draft waits and does not run ({level:F3})");
+        service.Apply(t, d, quiet);
+        yield return (service.DraftOf(t, d) is null && Rms(Render(e), 4800, 38400) < 1e-6, "applying the draft runs it and clears it");
     }
 }

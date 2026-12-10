@@ -45,6 +45,7 @@ internal sealed class DeviceCardFactory
         [25] = new ChorusDeviceBody(),
         [26] = new VocoderDeviceBody(),
         [27] = new ColorDeviceBody(),
+        [28] = new CustomDevices.CustomDeviceBody(),
     };
 
     /// <summary>Resolve the body for a built-in device: its mapped body, or the generic

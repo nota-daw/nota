@@ -116,6 +116,14 @@ public partial class App : Avalonia.Application
             if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.Scripts = scripting;
             return scripting;
         });
+        // Custom devices (specs/127 step 4): DSP scripts compiled for the engine, trusted like scripts.
+        services.AddSingleton(sp =>
+        {
+            var custom = new Nota.Scripting.Devices.CustomDeviceService(sp.GetRequiredService<IAudioEngine>(),
+                sp.GetRequiredService<Nota.Scripting.ScriptingService>().Trust);
+            if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.CustomDevices = custom;
+            return custom;
+        });
         services.AddSingleton<RemoteService>();
         // Presentation.
         services.AddSingleton<TransportViewModel>();
