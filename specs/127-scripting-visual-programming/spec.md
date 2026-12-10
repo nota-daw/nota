@@ -36,6 +36,27 @@ request that implements any part of it still needs an issue to reference.
   draft rule as user tools: the user sees the patch with its changes and presses Allow;
   until then the previous version keeps playing (FR-021a).
 
+### Session 2026-12-10
+
+- Q: Where does a user make and edit a custom device? → A: On a track, like any device:
+  the user adds a custom MIDI effect, audio effect or instrument from the browser; it gets
+  a device card in the chain, and the card's **Edit** button opens the device's own editor
+  window, the way a plug-in opens its editor, with two views of the same device: **Code**
+  and **Patch** (User Story 10, FR-034).
+- Q: Can audio effects and instruments be written as code, not only drawn? → A: Yes. All
+  three kinds — MIDI effects, audio effects and instruments — can be written as a **DSP
+  script**: a strict subset of JavaScript (same editor, same syntax) that is checked and
+  compiled off the audio thread into a program the engine runs on the audio thread with
+  no allocation, locking or garbage collection (FR-035–FR-039). General JavaScript (Level 1)
+  still never runs on the audio thread. A patch compiles to the same program, and formula
+  boxes are snippets of the same language (FR-029).
+- Q: Where does the Scripts panel live, and how does it sit next to the Assistant? → A: In
+  the right-hand side area where the Assistant is, not in the bottom detail panel. Scripts
+  and Assistant open independently; when both are open they share that area, one above the
+  other with a splitter, so the user can ask the Assistant about the script they are
+  editing while seeing both. A device's editor window has its own Assistant pane (the same
+  conversations as the main window) for the same reason (FR-005a).
+
 ## Nota Context *(fill in — drives plan and tasks)*
 
 **Feature area** *(pick the main one)*:
@@ -53,8 +74,9 @@ request that implements any part of it still needs an issue to reference.
 expectations), [`BUILD.md`](../../BUILD.md), [`DESIGN.md`](../../DESIGN.md),
 [`FEATURES.md`](../../FEATURES.md).
 
-**Mockup**: [`mockup.html`](mockup.html) — the Scripts panel with an Assistant draft, the
-trust bar, a user tool in the command palette, a tool patch, and a device patch with a
+**Mockup**: [`mockup.html`](mockup.html) — the Scripts panel with an Assistant draft
+(to be redrawn in the right-hand area beside the Assistant, FR-005a, and with a device
+editor window with Code, Patch and Assistant panes, FR-034), the trust bar, a user tool in the command palette, a tool patch, and a device patch with a
 formula box and its card (Studio Dark and Studio Light).
 
 **Three levels, one idea.** Nota already describes nearly everything it can do as a
@@ -66,11 +88,13 @@ catalogue. This feature lets the user use the same catalogue and add to it:
 |---|---|---|---|
 | 1 — Scripts | **Scripts** and **user tools**, written as text | control side of the app | no: it edits the project, like a fast user |
 | 2 — Tool patches | the same user tools, drawn as a node graph | the same runtime as Level 1 | no |
-| 3 — Device patches | **custom devices**: MIDI effects, audio effects, instruments | inside the audio engine | yes |
+| 3 — Custom devices | **custom devices**: MIDI effects, audio effects, instruments, written as a **DSP script** or drawn as a **device patch** | inside the audio engine | yes |
 
-Levels 1 and 2 never run on the audio thread. Level 3 never runs user-written general
-code on the audio thread: it only wires up building blocks that ship with Nota
-(constitution I and VIII).
+Levels 1 and 2 never run on the audio thread. Level 3 never runs general JavaScript on
+the audio thread: a DSP script is a checked subset of JavaScript compiled off the audio
+thread into a program for the engine's own real-time interpreter, and a device patch
+compiles to the same program from building blocks that ship with Nota (constitution I
+and VIII). Users cannot load native code.
 
 **Delivery.** One spec, delivered as separate pull requests (constitution V), each usable
 on its own:
@@ -78,11 +102,13 @@ on its own:
 1. **Script runtime and user tools**: User Stories 1, 2 and 4.
 2. **Events**: User Story 3.
 3. **Patch editor for tools**: User Story 5.
-4. **Device patches, MIDI effects**: User Story 6 (engine building blocks, the device kind,
-   the card).
-5. **Formula boxes**: FR-029, in MIDI patches first and in every later kind as it lands.
-6. **Device patches, audio effects**: User Story 7.
-7. **Device patches, instruments**: User Story 8.
+4. **Custom devices and DSP scripts, audio effects**: User Stories 10 and 7 — the device
+   kind on a track, its card and editor window (Code view), the DSP script language, its
+   compiler and the engine's real-time interpreter.
+5. **Custom MIDI effects**: User Story 6, in DSP script.
+6. **Custom instruments**: User Story 8, in DSP script (voices, polyphony, MPE).
+7. **Device patches**: the Patch view of the editor window for all three kinds, compiling
+   to the same program, with formula boxes (FR-029).
 8. **Sharing**: User Story 9 (can land with 1 for scripts and grow with each later step).
 
 ## User Scenarios & Testing *(mandatory)*
@@ -256,29 +282,86 @@ else off", enable it, play eight bars and watch track 1 alternate.
 
 ---
 
+### User Story 10 - A custom device on a track (Priority: P3)
+
+A user adds a **custom device** to a track the way they add any device: from the browser
+(**Custom MIDI effect**, **Custom audio effect**, **Custom instrument**, or one of their own
+from the library) or the command palette. It appears in the device chain with a device
+card. The card's **Edit** button opens the device's **editor window** — a separate window,
+like a plug-in's editor — with two views of the same device: **Code** (its DSP script) and
+**Patch** (its graph). The user edits, hears the change, closes the window, and the device
+stays on the track like a built-in one.
+
+**Why this priority**: It is the frame every custom device lives in (Stories 6–8), and it
+is how users expect a device to work: it lives where the sound is, not in a global panel.
+
+**Independent Test**: Add a Custom audio effect to an audio track; press Edit; in the Code
+view change the gain line; close the window; check the card shows the new parameter, the
+track plays through it, and Undo restores the previous code.
+
+**Acceptance Scenarios**:
+
+1. **Given** the browser, **When** the user drags Custom audio effect onto a track,
+   **Then** a device with a starter script (pass-through with one Gain parameter) is
+   inserted and its card shows that parameter.
+2. **Given** a custom device's card, **When** the user presses **Edit**, **Then** its
+   editor window opens (or comes to the front if already open) titled with the track and
+   device name, on the Code view the user last used for it.
+3. **Given** the editor window, **When** the user saves a change (Ctrl+S or **Apply**),
+   **Then** the device plays the new version within a second (FR-023); a compile error
+   shows its line and column in the editor and the device keeps playing its last working
+   version.
+4. **Given** a saved change, **When** the user presses Undo in Nota, **Then** the device
+   goes back to its previous version: each applied version is one undo step.
+5. **Given** the same device on two tracks, **When** one is edited, **Then** only that one
+   changes; **Save to library** stores it as a reusable device that the browser lists.
+6. **Given** a device written in Code, **When** the user switches to Patch, **Then** the
+   Patch view shows the code as one formula box with its inlets, outlets and parameters,
+   which the user can wire into other boxes; a device built in Patch shows in Code as the
+   equivalent read-only script, until the user chooses **Convert to code**.
+7. **Given** the track or device is deleted, or the project closes, **When** its editor
+   window is open, **Then** the window closes; unapplied text is kept as a draft of that
+   device, not lost.
+
+---
+
 ### User Story 6 - Build a MIDI effect (Priority: P3)
 
-A user builds a **custom MIDI effect** in the Patch editor from MIDI building blocks
-(note in/out, filter by pitch or velocity, transpose, scale quantize, chord, delay by
-note value, repeat, random, counter, step sequence, clock and transport position, CC
-in/out, control LFO, math) and drops it on a track like any MIDI effect. It processes
-notes in real time, in time with the engine, while the user plays or the clip plays.
+A user builds a **custom MIDI effect** — in its editor window, as a DSP script that
+handles notes and controllers, or as a patch from MIDI building blocks (note in/out,
+filter by pitch or velocity, transpose, scale quantize, chord, delay by note value,
+repeat, random, counter, step sequence, clock and transport position, CC in/out, control
+LFO, math) — and uses it on a track like any MIDI effect. It processes notes in real
+time, in time with the engine, while the user plays or the clip plays.
 
-**Why this priority**: The first step of real Max-for-Live-style devices. MIDI is the
-smallest real-time case and needs no DSP.
+```js
+export default device({
+  kind: "midi",
+  name: "Fifth echo",
+  params: { delay: noteValue("1/16"), level: percent(50) },
+  onNote(n) {
+    send(n);
+    send({ ...n, pitch: n.pitch + 7, velocity: n.velocity * level, at: n.at + delay });
+  },
+});
+```
 
-**Independent Test**: Build "every note also plays a fifth up, at half velocity, one
+**Why this priority**: MIDI is the smallest real-time case and needs no DSP; it follows
+the audio effect only because the language and its interpreter land with that.
+
+**Independent Test**: Write "every note also plays a fifth up, at half velocity, one
 sixteenth later"; play a note on a keyboard and check two notes sound with that offset
-and velocity, sample-accurately at 120 BPM.
+and velocity, sample-accurately at 120 BPM. Build the same in Patch and check both give
+the same events.
 
 **Acceptance Scenarios**:
 
 1. **Given** a custom MIDI effect on a track, **When** notes arrive, **Then** its output
-   is the same as the patch describes, timed to the sample within the block, with no
-   extra latency beyond what the patch asks for.
-2. **Given** the patch is edited while it plays, **When** the user changes a box, **Then**
-   the new version takes over within a second without hanging notes: notes started by the
-   old version are released.
+   is the same as the script or patch describes, timed to the sample within the block,
+   with no extra latency beyond what it asks for.
+2. **Given** the device is edited while it plays, **When** the user applies a change,
+   **Then** the new version takes over within a second without hanging notes: notes
+   started by the old version are released.
 3. **Given** inputs the user marked as **parameters**, **When** the device is on a track,
    **Then** each one is automatable, MIDI-learnable, macro-mappable and saved in presets,
    like a built-in device parameter.
@@ -290,17 +373,35 @@ and velocity, sample-accurately at 120 BPM.
 
 ### User Story 7 - Build an audio effect (Priority: P3)
 
-A user builds a **custom audio effect** from audio building blocks (gain, mix, pan, math,
-filters, delay line, all-pass, waveshaper, envelope follower, LFO, sample-and-hold,
-noise, oscillators, feedback through a one-sample delay, meters and a scope for the card)
-and uses it on any track, return or the master.
+A user builds a **custom audio effect** — as a DSP script that processes samples, or as a
+patch from audio building blocks (gain, mix, pan, math, filters, delay line, all-pass,
+waveshaper, envelope follower, LFO, sample-and-hold, noise, oscillators, feedback through
+a one-sample delay, meters and a scope for the card) — and uses it on any track, return or
+the master.
+
+```js
+export default device({
+  kind: "audio",
+  name: "Soft drive",
+  params: { drive: percent(30), tone: hz(4000, 200, 16000) },
+  init() { lp = 0; },
+  process(l, r) {
+    const g = 1 + drive * 9;
+    const x = tanh((l + r) * 0.5 * g) / g;
+    lp += (x - lp) * onePole(tone);
+    return [lp, lp];
+  },
+});
+```
 
 **Why this priority**: Most of what people build in Max for Live is audio effects, but
-they need the most care: CPU cost, stability and clicks.
+they need the most care: CPU cost, stability and clicks. They come first among devices
+because the DSP script language, its compiler and the engine's interpreter land with them.
 
-**Independent Test**: Build a tremolo (LFO into gain, with rate and depth as parameters);
-put it on a track; check the sound against a reference render and check automation of
-depth works.
+**Independent Test**: Write a tremolo (an LFO into gain, with rate and depth as
+parameters) as a DSP script; put it on a track; check the sound against a reference
+render and check automation of depth works. Build the same in Patch and check both
+renders match.
 
 **Acceptance Scenarios**:
 
@@ -315,26 +416,50 @@ depth works.
    track, **Then** it reports that latency to the engine's delay compensation.
 4. **Given** a project with the effect, **When** it is exported to audio, **Then** the
    render matches real-time playback.
-5. **Given** a formula box with `out = tanh(in * drive)`, **When** the user confirms it,
-   **Then** it is heard within a second; **Given** a typo in the formula, **Then** the box
-   shows the error with line and column and keeps playing its last working version.
-6. **Given** the user asks the Assistant for "a tremolo with rate and depth", **When** the
-   Assistant builds it, **Then** it appears as a draft patch, makes no sound until the user
-   presses Allow, and after Allow plays like a patch the user built.
+5. **Given** a DSP script (or a formula box) with `out = tanh(in * drive)`, **When** the
+   user applies it, **Then** it is heard within a second; **Given** a typo, **Then** the
+   editor shows the error with line and column and the device keeps playing its last
+   working version.
+6. **Given** a DSP script with a loop that never ends, **When** it is applied, **Then** the
+   interpreter stops it within the block (FR-038), the device is silenced and marked, and
+   playback of every other track continues.
+7. **Given** the user asks the Assistant for "a tremolo with rate and depth", **When** the
+   Assistant writes it, **Then** it appears as a draft, makes no sound until the user
+   presses Allow, and after Allow plays like a device the user made.
 
 ---
 
 ### User Story 8 - Build an instrument (Priority: P3)
 
-A user builds a **custom instrument**: a voice patch (oscillators, sample players,
-envelopes, filters) that Nota plays polyphonically with a voice count the user sets,
-including MPE per-note pitch, pressure and slide.
+A user builds a **custom instrument**: a **voice** — written as a DSP script or drawn as a
+voice patch (oscillators, sample players, envelopes, filters) — that Nota plays
+polyphonically with a voice count the user sets, including MPE per-note pitch, pressure
+and slide. The user writes one voice; Nota starts, steals and releases voices.
 
-**Why this priority**: The largest Level 3 piece (voices, polyphony, MPE) and the least
-common need; it builds on everything in Story 7.
+```js
+export default device({
+  kind: "instrument",
+  name: "Two saw",
+  voices: 8,
+  params: { detune: cents(7), cutoff: hz(2000), release: ms(300) },
+  voice: {
+    noteOn(n) { a = 0; b = 0; env.start(); },
+    noteOff() { env.release(release); },
+    process() {
+      const f = note.hz;                       // follows MPE pitch bend
+      const x = saw(a, f) + saw(b, f * cents2ratio(detune));
+      return lowpass(x, cutoff) * env.next() * note.velocity;
+    },
+  },
+});
+```
 
-**Independent Test**: Build a two-oscillator subtractive voice with ADSR; play an
-eight-note chord with 8 voices and check eight notes sound and release correctly.
+**Why this priority**: The largest Level 3 piece (voices, polyphony, MPE); it builds on
+everything in Story 7.
+
+**Independent Test**: Write a two-oscillator subtractive voice with an envelope; play an
+eight-note chord with 8 voices and check eight notes sound and release correctly; build
+the same as a voice patch and check the renders match.
 
 **Acceptance Scenarios**:
 
@@ -396,6 +521,14 @@ without it in the library and check it still works.
   says a delay is needed.
 - Sample rate or block size changes while custom devices run: they are rebuilt off the
   audio thread and keep their parameter state.
+- A DSP script reads a buffer past its end or divides by zero: indices wrap or clamp and
+  division by zero gives zero, so a script cannot crash the engine; non-finite results
+  are silenced by FR-026.
+- A device's parameters change between versions (renamed, removed, new): values of
+  parameters with the same name are kept, automation of a removed parameter stays in the
+  project, marked, until the user deletes it or the parameter returns.
+- A device editor window is open when its device is moved to another track or into a rack:
+  the window follows the device and updates its title.
 - Offline render (export, freeze, bounce): custom devices run the same code path, faster
   than real time. Offline render has no block deadline, so the dropout rule of FR-026 never
   bypasses a device there; non-finite output is still silenced.
@@ -421,6 +554,15 @@ without it in the library and check it still works.
 - **FR-005**: The Scripts panel MUST offer an editor with syntax highlighting, completion
   for operation names and parameters taken from the catalogue, a Run and a Stop control,
   and a console for output and errors with line numbers.
+- **FR-005a**: The Scripts panel MUST open in the main window's right-hand side area, the
+  one the Assistant uses, from a toolbar toggle, the palette and the View menu. Scripts and
+  Assistant are shown independently: with both open, the area is split top (Scripts) and
+  bottom (Assistant) by a splitter whose position is remembered; with one open, it takes
+  the whole height. The Assistant knows which script is open in the Scripts panel or which
+  device is open in a device editor window, so "fix this" or "add a parameter" refers to
+  it; its edits arrive as drafts (FR-011a, FR-021a) shown in the same editor. Each device
+  editor window (FR-034) MUST offer an **Assistant** pane beside its views, showing the
+  same conversations as the main window's Assistant.
 - **FR-006**: Each run MUST be limited in wall time (default 2 s for a one-shot run and
   50 ms for an event handler), memory, statements and call depth; reaching a limit stops
   and reverts the run and names the limit.
@@ -487,22 +629,24 @@ without it in the library and check it still works.
 - **FR-019**: Every edit in the Patch editor MUST be undoable.
 - **FR-020**: A tool patch MUST be viewable as an equivalent read-only script.
 
-**Device patches (Level 3)**
+**Custom devices (Level 3)**
 
-- **FR-021**: Users MUST be able to build custom MIDI effects, audio effects and
-  instruments in the Patch editor from building blocks that ship with Nota; users MUST NOT
-  be able to load their own native code.
-- **FR-021a**: The operation catalogue MUST offer operations to read and edit device
-  patches — list the building blocks, add, remove and connect boxes, set formula text,
-  mark parameters, lay out the card — so the AI can build custom devices. AI edits follow
-  the draft rule of FR-011a: a new device does not process audio or MIDI, and a changed one
-  keeps playing its previous allowed version, until the user reviews the patch with its
-  changes and presses **Allow**.
-- **FR-022**: Device patches MUST run inside the audio engine under the real-time rules: no
-  allocation, locking or I/O on the audio thread; a patch is prepared off the audio thread
-  and handed over as a new snapshot.
-- **FR-023**: Editing a device patch while it plays MUST take effect within one second,
-  without clicks (audio) and without hanging notes (MIDI), keeping parameter values.
+- **FR-021**: Users MUST be able to make custom MIDI effects, audio effects and
+  instruments, each either as a DSP script (FR-035) or as a device patch from building
+  blocks that ship with Nota; users MUST NOT be able to load their own native code.
+- **FR-021a**: The operation catalogue MUST offer operations to read and edit custom
+  devices — read and write the DSP script, list the building blocks, add, remove and
+  connect boxes, set formula text, mark parameters, lay out the card — so the AI can build
+  custom devices. AI edits follow the draft rule of FR-011a: a new device does not process
+  audio or MIDI, and a changed one keeps playing its previous allowed version, until the
+  user reviews the code or patch with its changes and presses **Allow**.
+- **FR-022**: Custom devices MUST run inside the audio engine under the real-time rules: no
+  allocation, locking or I/O on the audio thread; a device's program is prepared off the
+  audio thread and handed over as a new snapshot.
+- **FR-023**: Editing a custom device while it plays MUST take effect within one second,
+  without clicks (audio: the old and new versions cross-fade) and without hanging notes
+  (MIDI and instruments: notes started by the old version are released), keeping
+  parameter values whose names did not change.
 - **FR-024**: Inputs a user marks as parameters MUST behave like built-in device
   parameters: automation, MIDI learn, macros and rack mappings, presets, MCP access,
   undo.
@@ -521,16 +665,66 @@ without it in the library and check it still works.
 - **FR-028**: Custom instruments MUST support a user-set voice count, the engine's voice
   stealing rule and MPE per-note expression.
 - **FR-029**: Device patches MUST be built as a graph of building blocks, and the graph
-  MUST offer **formula boxes**: a box whose behaviour is a short text in a small expression
-  language (arithmetic, comparisons, conditionals, the usual math functions, per-box state
-  variables, and the box's inlets and parameters by name). A formula box:
+  MUST offer **formula boxes**: a box whose behaviour is a snippet of DSP script (FR-035)
+  over the box's inlets, outlets, state and parameters by name. A formula box:
   - is checked and compiled off the audio thread when the user confirms the text; an error
     names the line and column and the box keeps its last working version;
-  - runs under the same real-time rules as built-in blocks (FR-022): it cannot allocate,
-    loop without a fixed bound, call out, or reach anything but its own inlets, outlets,
-    state and parameters;
+  - runs under the same real-time rules as built-in blocks (FR-022, FR-036);
   - runs per sample in audio patches and per event in MIDI and control paths;
   - is covered by the fault protection of FR-026 like any other block.
+
+**Device on a track and its editor window (Level 3)**
+
+- **FR-034**: Custom devices MUST be added, moved, copied, deleted, grouped in racks,
+  saved as presets and undone like built-in devices of their kind. Each has a device card
+  in the chain (FR-025) with an **Edit** button that opens the device's own **editor
+  window**: a separate, resizable window, one per device, titled with track and device
+  name, with a **Code** view (the DSP script editor: highlighting, completion for the
+  language's functions and the device's parameters, errors at their line and column) and a
+  **Patch** view (the Patch editor for that device), and an Assistant pane that can be shown
+beside either view (FR-005a). Applying a change in either view is
+  one undo step. Closing the window never loses unapplied text: it stays as that device's
+  unapplied draft until applied or discarded.
+
+**DSP script (Level 3)**
+
+- **FR-035**: A **DSP script** MUST be written in a strict subset of JavaScript: the same
+  syntax, editor and highlighting as Level 1 scripts, declared with
+  `export default device({ kind, name, params, ... })`. It offers:
+  - numbers (64-bit internally), booleans, `const`/`let` and device-level state, `if`/
+    `else`, the conditional operator, arithmetic, comparison and logical operators,
+    functions declared in the script (no recursion), and `for` loops whose bound is known
+    when the program is prepared;
+  - fixed-size buffers and tables declared once (`buffer(seconds)`, `table(n)`), read and
+    written by index with interpolation and wrap-around;
+  - a standard library: math (`sin`, `tanh`, `exp`, `pow`, `clamp`, `mix`…), conversions
+    (`dbToGain`, `midiToHz`, `cents2ratio`…), filters, envelopes, oscillators, delay reads,
+    noise and smoothing, and the transport (tempo, position, playing);
+  - parameter declarations (`percent`, `db`, `hz`, `ms`, `noteValue`, `choice`, `toggle`…)
+    with range, default and unit, which become device parameters (FR-024);
+  - per kind, the entry points the engine calls: `process(l, r)` per sample for audio
+    effects (with sidechain input when declared); `onNote`, `onNoteOff`, `onCC` and
+    `onTick` for MIDI effects, sending events with `send()` at a sample position;
+    `voice.noteOn`, `voice.noteOff` and `voice.process()` per voice for instruments, with
+    the note's pitch, velocity and MPE expression; and `init()` when the device is prepared
+    or the sample rate changes.
+- **FR-036**: Anything outside the subset MUST be refused when the script is checked,
+  with the line, the column and a reason the user can act on ("objects cannot be created
+  in process", "this loop has no fixed bound", "recursion is not allowed"): no objects,
+  strings, closures, arrays created at run time, `new`, exceptions, `eval`, imports, or
+  access to anything but the device's own state, buffers, parameters and inputs.
+- **FR-037**: A DSP script MUST be checked and compiled off the audio thread into a
+  program the engine runs on the audio thread without allocation, locking, I/O or garbage
+  collection; all of its memory is reserved when the program is prepared. A device patch
+  MUST compile to the same kind of program, so Code and Patch are two views of one device
+  and give the same sound.
+- **FR-038**: Every program MUST be bounded per call: the engine stops a call that runs
+  past its bound, silences the device for that block and marks it with the line where it
+  stopped (FR-026 then applies); no user program can hang the audio thread.
+- **FR-039**: A DSP script and the device patch of the same device MUST stay in step: a
+  code-written device shows in Patch as one formula box with its parameters and inputs; a
+  patch-built device shows in Code as an equivalent read-only script until the user
+  chooses **Convert to code**, after which the code is the source.
 
 **Library and sharing**
 
@@ -556,8 +750,13 @@ without it in the library and check it still works.
   script; a *device patch* compiles to a real-time processing graph.
 - **Building block**: a box that ships with Nota — MIDI, control or audio — with typed
   inlets/outlets and optional state.
-- **Custom device**: a device patch with its kind (MIDI effect, audio effect, instrument),
-  parameters, card layout, voice count (instruments), latency.
+- **Custom device**: a device on a track with its kind (MIDI effect, audio effect,
+  instrument), its source (a DSP script or a device patch), parameters, card layout, voice
+  count (instruments), latency, an allowed version and, while one is pending, a draft.
+- **DSP script**: the text source of a custom device, in the JavaScript subset of FR-035.
+- **Device program**: what a DSP script or device patch compiles to; prepared off the
+  audio thread, run by the engine on the audio thread, replaced as a whole on each edit.
+- **Device editor window**: the per-device window with the Code and Patch views.
 - **Trust record**: on this machine only, the fingerprints of code the user allowed or saved here; an item is trusted when its current fingerprint is in the record.
 
 ## Success Criteria *(mandatory)*
@@ -588,6 +787,17 @@ without it in the library and check it still works.
   measurable above −90 dBFS at the swap.
 - **SC-011**: A project with embedded tools and custom devices opens and plays the same on
   a second machine with an empty user library.
+- **SC-012**: A DSP-script audio effect of about 30 lines (the Soft drive or the tremolo of
+  Story 7) costs no more than three times the CPU of a comparable built-in effect, and the
+  same device built as a patch renders the same audio to within −120 dBFS.
+- **SC-013**: A custom instrument written as a DSP script plays 16 voices at 48 kHz on the
+  reference machine with zero dropouts.
+- **SC-014**: 100 % of the language features FR-036 refuses are reported when the script is
+  checked, never on the audio thread; a fuzz run of 10 000 generated scripts causes zero
+  crashes, hangs or allocations on the audio thread.
+- **SC-015**: A user can have the Scripts panel and the Assistant open at once and, in a
+  moderated test, get the Assistant to change the open script or device and allow the
+  draft without closing either, in under 3 minutes.
 
 ## Assumptions
 
@@ -601,12 +811,18 @@ without it in the library and check it still works.
   undo the MCP tools use today.
 - Event handlers are not a real-time MIDI path: changing the notes themselves in real time
   is Level 3's job (Story 6).
-- Level 3 building blocks are new native code in the engine behind the C ABI (constitution
-  II); the graph is compiled off the audio thread into a flat, preallocated processing
-  plan. The managed side never runs on the audio thread.
+- Level 3 building blocks and the DSP program interpreter are new native code in the
+  engine behind the C ABI (constitution II). DSP scripts are parsed and checked on the
+  managed side (the same JavaScript parser Level 1 uses) and compiled there into a compact
+  program; the engine validates the program again before accepting it, prepares its memory
+  off the audio thread and runs it on the audio thread. A patch compiles to the same
+  program. The managed side never runs on the audio thread. An interpreter comes first;
+  compiling programs to machine code is a later optimisation, not part of this spec.
 - The Patch editor is one editor for both patch kinds; the box browser shows only the
   blocks valid for the kind being edited.
-- Not in this feature: a step debugger with breakpoints (console and error lines only),
+- Not in this feature: a step debugger with breakpoints (console and error lines only;
+  for DSP scripts, value probes shown in the editor's margin are a later improvement),
+  general JavaScript on the audio thread,
   hosting plug-ins inside a patch, video or graphics programming, networking (OSC), a
   public online gallery for sharing.
 - Script and patch formats are text-based (diff-friendly) and live under the existing
