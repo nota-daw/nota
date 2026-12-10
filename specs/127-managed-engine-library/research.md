@@ -9,6 +9,8 @@
 
 The merged Domain cleanup `533e2b39` is the code baseline and contains 1,197 unique managed `nota_*` entry points across 18 sources. `git grep -n -E 'EntryPoint *= *"nota_' 533e2b39 -- src/managed` recovers the declaration inventory, including legacy imports outside `NativeMethods` partials. The full macOS build and smoke suites passed in CI mode for the Domain cleanup. The first extraction slice transfers 27 entry points covering creation/destruction, version/data-directory setup, transport, basic track and clip operations, note transfers and offline rendering. Both the new and legacy declarations now pin one shared `SafeHandle` per call. The owner drains active calls and destroys the engine on its authoring thread.
 
+The next checkpoint moved the remaining P/Invoke declarations and ABI layouts together while preserving the original entry point inventory. Compatibility array conversions pin existing buffers and check element size. Scalar conversions use size-checked blittable casts. The smoke suite checks field types and offsets as well as total size. All baseline imports were checked against the native macOS exports with `nm`.
+
 `RememberSampleSource` and related maps in `NotaEngine.Tracks.cs` mingle engine asset IDs with `.nota/samples` and temp-file rules. Standard engine media operations and source information belong in `Nota.Engine`. Bundle provenance, visible names and recovery rules belong with the DAW adapter/persistence. Apply the same distinction to preset restore, plugin availability/logging and application scan policy.
 
 ## Use the existing ABI and expose C# capability objects

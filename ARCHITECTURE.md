@@ -36,8 +36,8 @@ engine embeddable and the UI replaceable.
 | Path | What lives there |
 |---|---|
 | `src/managed/Nota.Application` | Ports (interfaces) and use cases. Has no project dependencies. |
-| `src/managed/Nota.Infrastructure` | App adapters, remaining engine bindings (`Interop/`), `.nota` project persistence, device services. |
-| `src/managed/Nota.Engine` | Standalone C# engine API, handle ownership and migrated C ABI bindings. |
+| `src/managed/Nota.Infrastructure` | App adapters, `.nota` project persistence, device services. |
+| `src/managed/Nota.Engine` | Standalone C# engine API, handle ownership and C ABI bindings. |
 | `src/managed/Nota.Presentation` | View-models. |
 | `src/managed/Nota.App` | Avalonia views, windows, device cards, input handling. Composition root. |
 | `src/managed/Nota.Mcp` | MCP server so an AI agent can drive the app. Off unless enabled in Preferences. |
@@ -77,17 +77,16 @@ engine internals.
 ## The C ABI boundary
 
 `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` is the entire contract. The managed
-side reaches it through `Nota.Engine` and the remaining bindings in `Nota.Infrastructure/Interop`.
-Both paths use the handle owned by `Nota.Engine`. Native entry
+side reaches it through `Nota.Engine/Interop`. Native entry
 points are grouped by concern in `nota_engine_core.cpp`, `_audio`, `_track`, `_device`,
 `_rack`, `_session`, `_automation`, and `_modulation`.
 
-The [managed engine migration](specs/127-managed-engine-library/plan.md) places all managed
-`nota_*` bindings in the standalone `Nota.Engine` library. Its public C# API is grouped by
-engine capability. P/Invoke, native wire layouts and opaque handle ownership stay internal.
-`Nota.Infrastructure` adapts the library to `Nota.Application` ports and keeps app policies
-such as project persistence. Use the existing binding for a capability until its migration
-slice replaces it. Platform interop stays with the platform service that owns it.
+The standalone `Nota.Engine` library groups its public C# API by engine capability. P/Invoke,
+native wire layouts and opaque handle ownership stay internal. `Nota.Infrastructure/EngineAdapter`
+adapts the library to `Nota.Application` ports and keeps app policies such as project persistence.
+See the [managed engine migration](specs/127-managed-engine-library/plan.md) for the conversion
+of remaining adapter operations into capability calls. Platform interop stays with the platform
+service that owns it.
 
 CMake generates the linker filters that expose the `nota_*` C ABI on macOS and Linux.
 Restricting exports keeps the dynamic loader from coalescing visible weak symbols with

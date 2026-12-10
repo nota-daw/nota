@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+using Nota.Engine.Interop;
+
+namespace Nota.Engine;
+
+/// <summary>Instrument, MIDI effects, and audio effects on a track.</summary>
+public sealed partial class DeviceChain
+{
+    private readonly Engine _engine;
+    private readonly Track _track;
+
+    internal DeviceChain(Engine engine, Track track)
+    {
+        _engine = engine;
+        _track = track;
+    }
+
+    private EngineHandle Handle
+    {
+        get { _track.EnsureAvailable(); return _engine.Handle; }
+    }
+
+    public int AudioEffectCount => NativeMethods.TrackDeviceCount(Handle, _track.Id);
+    public int MidiEffectCount => NativeMethods.TrackMidiEffectCount(Handle, _track.Id);
+    public int InstrumentKind => NativeMethods.TrackInstrumentKind(Handle, _track.Id);
+    public long InstrumentId => NativeMethods.TrackInstrumentId(Handle, _track.Id);
+    public bool InstrumentSupportsMpe => NativeMethods.TrackInstrumentSupportsMpe(Handle, _track.Id) != 0;
+    public string InstrumentPluginId => NativeText.PtrToUtf8(NativeMethods.TrackInstrumentPluginId(Handle, _track.Id)) ?? "";
+    public int LatencySamples => NativeMethods.TrackLatencySamples(Handle, _track.Id);
+
+    public int DeviceClipboardKind => NativeMethods.DeviceClipboardKind(_engine.Handle);
+    public bool DeviceClipboardHasSidechain => NativeMethods.DeviceClipboardSidechain(_engine.Handle) != 0;
+    public int DeviceClipboardCount => NativeMethods.DeviceClipboardCount(_engine.Handle);
+
+    public AudioEffect? AudioEffectAt(int index)
+    {
+        if (index < 0) return null;
+        long id = NativeMethods.TrackDeviceId(Handle, _track.Id, index);
+        return id > 0 ? new AudioEffect(_engine, _track, id) : null;
+    }
+
+    public EffectRack EffectRackAt(int deviceAddress) => new(_engine, _track, deviceAddress);
+    public MidiEffectRack MidiRackAt(int midiEffectIndex) => new(_engine, _track, midiEffectIndex);
+
+    public AudioEffect? AddAudioEffect(int kind) =>
+        AudioEffectAt(AddAudioEffectIndex(kind));
+
+    public int AddAudioEffectIndex(int kind) =>
+        NativeMethods.AddBuiltinDevice(Handle, _track.Id, kind);
+
+    public AudioEffect? AddAudioPlugin(int catalogIndex) =>
+        AudioEffectAt(AddAudioPluginIndex(catalogIndex));
+
+    public int AddAudioPluginIndex(int catalogIndex) =>
+        NativeMethods.AddTrackEffectPlugin(Handle, _track.Id, catalogIndex);
+
+    public void MoveAudioEffect(int fromIndex, int toIndex) => EngineException.Check(
+        NativeMethods.MoveDevice(Handle, _track.Id, fromIndex, toIndex), nameof(MoveAudioEffect));
+
+    public bool RemoveAudioEffect(int index) =>
+        NativeMethods.RemoveDevice(Handle, _track.Id, index) == EngineResult.Ok;
+
+    public void RemoveAudioEffectOrThrow(int index) => EngineException.Check(
+        NativeMethods.RemoveDevice(Handle, _track.Id, index), nameof(RemoveAudioEffect));
+
+    public bool CopyAudioEffect(int index) =>
+        NativeMethods.CopyDevice(Handle, _track.Id, index) == EngineResult.Ok;
+
+    public int PasteAudioEffect(int atIndex) =>
+        NativeMethods.PasteDevice(Handle, _track.Id, atIndex);
+
+    public int DuplicateAudioEffect(int index) =>
+        NativeMethods.DuplicateDevice(Handle, _track.Id, index);
+
+    public void SetInstrument(int kind) => EngineException.Check(
+        NativeMethods.SetTrackBuiltinInstrument(Handle, _track.Id, kind), nameof(SetInstrument));
+
+    public bool TrySetBuiltinInstrument(int kind) =>
+        NativeMethods.SetTrackBuiltinInstrument(Handle, _track.Id, kind) == EngineResult.Ok;
+
+    public void SetInstrumentPlugin(int catalogIndex) => EngineException.Check(
+        NativeMethods.SetTrackInstrumentPlugin(Handle, _track.Id, catalogIndex), nameof(SetInstrumentPlugin));
+
+    public bool CopyInstrument() =>
+        NativeMethods.CopyInstrument(Handle, _track.Id) == 1;
+
+    public int PasteInstrument() =>
+        NativeMethods.PasteInstrument(Handle, _track.Id);
+
+    public int AddMidiEffect(int kind) => NativeMethods.AddMidiEffect(Handle, _track.Id, kind);
+    public void MoveMidiEffect(int fromIndex, int toIndex) =>
+        NativeMethods.MoveMidiEffect(Handle, _track.Id, fromIndex, toIndex);
+    public bool RemoveMidiEffect(int index) => NativeMethods.RemoveMidiEffect(Handle, _track.Id, index) == EngineResult.Ok;
+    public bool CopyMidiEffect(int index) => NativeMethods.CopyMidiEffect(Handle, _track.Id, index) == EngineResult.Ok;
+    public int PasteMidiEffect(int atIndex) => NativeMethods.PasteMidiEffect(Handle, _track.Id, atIndex);
+    public int DuplicateMidiEffect(int index) => NativeMethods.DuplicateMidiEffect(Handle, _track.Id, index);
+
+    public int TransferDevice(int family, int index, Track destination, int atIndex, bool keepSource, out int flags)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        destination.EnsureOwnedBy(_engine);
+        return NativeMethods.TransferDevice(Handle, _track.Id, family, index, destination.Id, atIndex,
+            keepSource ? 1 : 0, out flags);
+    }
+
+    public int WrapInRack(int deviceIndex) =>
+        NativeMethods.WrapDeviceInRack(Handle, _track.Id, deviceIndex);
+
+    public int UnwrapRack(int deviceIndex) =>
+        NativeMethods.UnwrapRack(Handle, _track.Id, deviceIndex);
+
+    public int GroupDevices(int midiFirst, int midiCount, bool withInstrument, int fxFirst, int fxCount) =>
+        NativeMethods.GroupDevices(Handle, _track.Id, midiFirst, midiCount, withInstrument ? 1 : 0, fxFirst, fxCount);
+
+    public int UngroupRack(int family, int index, out int dropped) =>
+        NativeMethods.UngroupRack(Handle, _track.Id, family, index, out dropped);
+
+    public int CopyDevices(int[] midiIndices, bool withInstrument, int[] fxIndices)
+    {
+        ArgumentNullException.ThrowIfNull(midiIndices);
+        ArgumentNullException.ThrowIfNull(fxIndices);
+        return NativeMethods.CopyDevices(Handle, _track.Id, midiIndices, midiIndices.Length,
+            withInstrument ? 1 : 0, fxIndices, fxIndices.Length);
+    }
+
+    public int PasteDevices(int midiAt, int fxAt, out int skipped) =>
+        NativeMethods.PasteDevices(Handle, _track.Id, midiAt, fxAt, out skipped);
+
+    internal static byte[] ReadBlob(Func<byte[]?, int, int> read, bool requireExactSize = false)
+    {
+        int size = read(null, 0);
+        if (size <= 0)
+            return [];
+        var buffer = new byte[size];
+        int got = read(buffer, size);
+        if (requireExactSize && got != size)
+            return [];
+        return buffer;
+    }
+}

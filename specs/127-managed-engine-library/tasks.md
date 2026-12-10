@@ -25,8 +25,8 @@ A standalone client renders audible audio, reads transport and disposes resource
 
 The production adapter covers existing DAW features and a project/preset round trip preserves saved work.
 
-- [ ] T006 [US2] Move tracks/clips, mixer/routing, history and the remaining transport from `src/managed/Nota.Infrastructure/Interop/` into matching `src/managed/Nota.Engine/` capabilities. Cover reset/reorder/undo, slot addressing, note marshaling and offline buffers. (FR-002/003/004/005)
-- [ ] T007 [US2] Move session, recording/takes, automation and modulation from `src/managed/Nota.Infrastructure/Interop/` into `src/managed/Nota.Engine/`. Check snapshots and authoring-thread semantics. (FR-002/003/005)
+- [x] T006 [US2] Move tracks/clips, mixer/routing, history and the remaining transport from `src/managed/Nota.Infrastructure/Interop/` into matching `src/managed/Nota.Engine/` capabilities. Cover reset/reorder/undo, slot addressing, note marshaling and offline buffers. (FR-002/003/004/005)
+- [x] T007 [US2] Move session, recording/takes, automation and modulation from `src/managed/Nota.Infrastructure/Interop/` into `src/managed/Nota.Engine/`. Check snapshots and authoring-thread semantics. (FR-002/003/005)
 - [ ] T008 [US2] Move devices, parameter APIs, racks and plugin instance operations into `src/managed/Nota.Engine/`. Update `tests/Nota.Engine.SmokeTest/` for retained audio effect identity and explicitly positional nested operations. (FR-002/003/004)
 - [ ] T009 [US2] Move I/O, preview, audition, import, native export, diagnostics, media codecs and analysis into `src/managed/Nota.Engine/`. Replace direct imports in `src/managed/Nota.Infrastructure/Audio/NativeEncoder.cs` and `src/managed/Nota.Infrastructure/SampleStore/SampleLibraryIndex.cs`. Verify cancellation and cleanup. (FR-002/004/005)
 - [ ] T010 [US2] Move plugin catalog/scanner, host pumping and device enumeration into `src/managed/Nota.Engine/`. Relocate the app adapters from `src/managed/Nota.Infrastructure/Interop/DeviceServices.cs` and `PluginCatalog.cs` to their corresponding infrastructure feature folders and reconnect production consumers. (FR-002/003/006)
@@ -46,3 +46,9 @@ The migration inventory accounts for all consumed capabilities. A boundary check
 ## Dependencies and delivery
 
 T001–T003 establish the baseline and ownership model. T004 can develop the independent test harness while T005 implements the API once the first-slice signatures are fixed. Ship the US1 slice first. US2 follows with separate buildable capability changes. Once a capability has a stable API, its tests and caller migration can proceed alongside work on the next capability in different files. US3 removes the bridge after US2 proves parity. Cross-platform verification for T013 can run concurrently once the final layout is in place.
+
+## Migration checkpoint
+
+- All 1,197 baseline imports are declared once in `src/managed/Nota.Engine/Interop/`. The `src/managed/Nota.Infrastructure/Interop/` directory is retired. Architecture smoke checks enforce the new location and compare the compatibility wire layouts.
+- The standalone library exposes transport, track and clip editing, mixer meters, history, Session, recording, automation, modulation, device chains, audio/MIDI I/O, plug-in catalog/scan, preview, import, analysis and encoding. The standalone smoke client exercises offline editing/rendering, Session, retained effect identity, rack chains, auditions and a FLAC round trip.
+- The remaining app adapter operations use a temporary internal bridge to the library. Replace those accesses with capability APIs as their callers migrate. Remove the handle bridge and friend-assembly grant in T012 after the replacements.

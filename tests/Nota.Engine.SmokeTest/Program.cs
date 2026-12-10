@@ -15,6 +15,14 @@ try
     track.Clips.SetNotes(clip, phrase);
     Check(track.Clips.GetNotes(clip).SequenceEqual(phrase), "MIDI note fields round trip");
     Check(engine.Tracks.Count == 1 && engine.Tracks.At(0)?.Id == track.Id, "enumeration locates the authored track");
+    Check(engine.Transport.TrySetMeterMarkers([new MeterMarker(0, 7, 8)]), "transport accepts a bar-zero meter marker");
+    Check(engine.Transport.GetMeterMarkers() is [{ Numerator: 7, Denominator: 8 }], "meter markers round trip");
+    engine.Transport.SetLoop(true, 0, 4);
+    Check(engine.Transport.LoopEnabled && engine.Transport.LoopEnd == 4, "transport exposes the active loop region");
+    engine.Mixer.SetMasterVolume(0.75f);
+    track.SetVolume(0.5f);
+    Check(engine.Mixer.MasterVolume == 0.75f && track.TryGetSnapshot(out var trackState) && trackState.Volume == 0.5f,
+        "master and track gains round trip through the engine");
 
     engine.Transport.SetBpm(120);
     engine.Transport.Seek(0);
@@ -24,6 +32,57 @@ try
     Check(stereo.All(float.IsFinite) && stereo.Any(value => Math.Abs(value) > 0.001f), "offline stereo render is audible and finite");
     Check(engine.Transport.PositionBeats > 0 && engine.Transport.TryGetSnapshot(out var snapshot)
         && snapshot.IsPlaying && snapshot.Bpm == 120, "transport advances and publishes a playing block snapshot");
+
+    Span<TrackMeter> meters = stackalloc TrackMeter[1];
+    Check(engine.Mixer.ReadTrackMeters(meters) >= 1 && meters[0].TrackId == track.Id, "bulk metering reports the authored track");
+
+    engine.Transport.Stop();
+    engine.History.Clear();
+    track.Clips.Move(clip, 4);
+    Check(track.Clips.TryGetSnapshot(clip, out var moved) && moved.StartBeat == 4, "clip moves at its current position");
+    Check(engine.History.CanUndo && engine.History.Undo() && track.Clips.TryGetSnapshot(clip, out var restored)
+        && restored.StartBeat == 0, "history restores the clip without invalidating the track");
+
+    engine.Session.AddMidiClip(track, 0);
+    engine.Session.SetNotes(track, 0, phrase);
+    Check(engine.Session.GetSlotState(track, 0) == SlotState.Filled && engine.Session.GetNotes(track, 0).SequenceEqual(phrase),
+        "session slots expose positional MIDI authoring");
+    int lane = track.Automation.Add(AutomationTarget.Volume);
+    track.Automation.SetPoints(lane, [new AutomationPoint(0, 0.5f)]);
+    Span<AutomationPoint> points = stackalloc AutomationPoint[1];
+    Check(track.Automation.ReadPoints(lane, points) == 1 && points[0].Value == 0.5f,
+        "automation points round trip through a track's lanes");
+
+    AudioEffect effect = track.Devices.AddAudioEffect(4) ?? throw new InvalidOperationException("Cannot add Utility.");
+    AudioEffect following = track.Devices.AddAudioEffect(2) ?? throw new InvalidOperationException("Cannot add Reverb.");
+    effect.Move(1);
+    effect.SetBypassed(true);
+    Check(effect.TryGetIndex(out int effectIndex) && effectIndex == 1 && effect.IsBypassed && !following.IsBypassed,
+        "an audio effect handle follows its identity after a reorder");
+
+    var rack = track.Devices.AddAudioEffect(5)?.AsRack() ?? throw new InvalidOperationException("Cannot add an audio effect rack.");
+    int chain = rack.AddChain();
+    Check(chain >= 0 && rack.AddAudioEffect(chain, 4) >= 0, "an effect rack exposes positional chains and child effects");
+
+    using (var audition = engine.Preview.CreateAuditionRig())
+    {
+        Check(audition.SetInstrument(0) && audition.Render([new AuditionNote(0, 0.25, 60, 0.8f)], 120, 0.5, 0) > 0,
+            "a detached audition renders without an audio device");
+        Check(engine.Preview.StoreAudition(audition, "standalone-smoke") && engine.Preview.IsAuditionCached("standalone-smoke"),
+            "an audition stores its rendered result in the engine preview cache");
+    }
+
+    string audioPath = Path.Combine(dataDirectory, "phrase.flac");
+    using (var encoder = AudioEncoder.OpenFlac(audioPath, 48_000, 24))
+        encoder.Write(stereo);
+    using (var import = AudioImport.Open(audioPath) ?? throw new InvalidOperationException("Cannot open the encoded phrase."))
+    {
+        Check(import.Step(48_000) >= 0, "encoded audio decodes successfully");
+        var status = import.GetStatus();
+        Check(status.IsDone && status.SampleRate == 48_000 && status.TotalFrames == stereo.Length / 2 && status.Channels == 2,
+            "FLAC encoder and import job agree on the source format");
+        Check(engine.Tracks.AddAudio().Clips.AddImported(import, 0) >= 0, "a decoded import can be attached to a track");
+    }
 
     engine.Reset();
     Track replacement = engine.Tracks.AddInstrument();

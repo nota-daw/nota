@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+using Nota.Engine.Interop;
+
+namespace Nota.Engine;
+
+/// <summary>Automation lanes at their current positions on a track.</summary>
+public sealed class AutomationLanes
+{
+    private readonly Engine _engine;
+    private readonly Track _track;
+
+    internal AutomationLanes(Engine engine, Track track)
+    {
+        _engine = engine;
+        _track = track;
+    }
+
+    private EngineHandle Handle
+    {
+        get { _track.EnsureAvailable(); return _engine.Handle; }
+    }
+
+    public int Count => NativeMethods.AutomationLaneCount(Handle, _track.Id);
+
+    /// <summary>Add a lane and return its current index, or -1 if the target is invalid.</summary>
+    public int Add(AutomationTarget target, int deviceIndex = -1, int parameterIndex = -1) =>
+        NativeMethods.AddAutomationLane(Handle, _track.Id, (int)target, deviceIndex, parameterIndex);
+
+    public int AddPluginLane(int deviceIndex, string parameterId) =>
+        NativeMethods.AddPluginAutomationLane(Handle, _track.Id, deviceIndex, parameterId ?? "");
+
+    public int AddNested(AutomationTarget target, int deviceIndex, int chain, int slot, int parameterIndex, string? parameterId = null) =>
+        NativeMethods.AddNestedAutomationLane(Handle, _track.Id, (int)target, deviceIndex, chain, slot, parameterIndex, parameterId);
+
+    public bool Remove(int index) => NativeMethods.RemoveAutomationLane(Handle, _track.Id, index) == EngineResult.Ok;
+
+    public bool TryGetInfo(int index, out AutomationLaneInfo info)
+    {
+        bool available = NativeMethods.AutomationLaneInfo(Handle, _track.Id, index,
+            out int target, out int device, out int parameter, out int count) == EngineResult.Ok;
+        info = new AutomationLaneInfo((AutomationTarget)target, device, parameter, count);
+        return available;
+    }
+
+    public bool TryGetPath(int index, out int chain, out int slot) =>
+        NativeMethods.AutomationLanePath(Handle, _track.Id, index, out chain, out slot) == EngineResult.Ok;
+
+    public string GetParameterId(int index) =>
+        NativeText.PtrToUtf8(NativeMethods.AutomationLaneParamId(Handle, _track.Id, index)) ?? "";
+
+    public unsafe AutomationPoint[] GetPoints(int index)
+    {
+        EngineHandle handle = Handle;
+        return ClipCollection.ReadPoints((ptr, cap) => NativeMethods.AutomationGetPoints(handle, _track.Id, index, ptr, cap));
+    }
+
+    /// <summary>Copy as many points as fit and return the number written.</summary>
+    public unsafe int ReadPoints(int index, Span<AutomationPoint> destination)
+    {
+        var handle = Handle;
+        Span<NativeAutomationPoint> native = destination.Length <= 128
+            ? stackalloc NativeAutomationPoint[destination.Length] : new NativeAutomationPoint[destination.Length];
+        int written;
+        fixed (NativeAutomationPoint* pointer = native)
+            written = Math.Clamp(NativeMethods.AutomationGetPoints(handle, _track.Id, index, pointer, native.Length), 0, native.Length);
+        for (int i = 0; i < written; i++) destination[i] = new AutomationPoint(native[i].Beat, native[i].Value, native[i].Curve);
+        return written;
+    }
+
+    /// <summary>Replace all points. Live updates preserve the current undo checkpoint.</summary>
+    public unsafe void SetPoints(int index, ReadOnlySpan<AutomationPoint> points, bool live = false)
+    {
+        var handle = Handle;
+        var result = ClipCollection.WithNativePoints(points, (pointer, count) => live
+            ? NativeMethods.AutomationSetPointsLive(handle, _track.Id, index, pointer, count)
+            : NativeMethods.AutomationSetPoints(handle, _track.Id, index, pointer, count));
+        EngineException.Check(result, nameof(SetPoints));
+    }
+}
+
+/// <summary>Engine-wide automation write/override controls.</summary>
+public sealed class AutomationController
+{
+    private readonly Engine _engine;
+
+    internal AutomationController(Engine engine) => _engine = engine;
+
+    public bool IsRecording
+    {
+        get => NativeMethods.AutomationRecord(_engine.Handle) != 0;
+        set => NativeMethods.SetAutomationRecord(_engine.Handle, value ? 1 : 0);
+    }
+
+    public bool IsOverridden => NativeMethods.AutomationOverridden(_engine.Handle) != 0;
+
+    public void BeginWrite(Track track, AutomationTarget target, int deviceIndex, int parameterIndex, string parameterId, bool latch = false)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        track.EnsureOwnedBy(_engine);
+        NativeMethods.BeginAutomationWrite(_engine.Handle, track.Id, (int)target, deviceIndex, parameterIndex, parameterId ?? "", latch ? 1 : 0);
+    }
+
+    public void EndWrite(Track track, AutomationTarget target, int deviceIndex, int parameterIndex, string parameterId)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        track.EnsureOwnedBy(_engine);
+        NativeMethods.EndAutomationWrite(_engine.Handle, track.Id, (int)target, deviceIndex, parameterIndex, parameterId ?? "");
+    }
+
+    public void ReenableAll() => NativeMethods.ReenableAutomation(_engine.Handle);
+
+    internal bool RunAutomationSelfTest() => NativeMethods.AutomationSelfTest(_engine.Handle) != 0;
+    internal bool RunAutomationCurveSelfTest() => NativeMethods.AutomationCurveSelfTest(_engine.Handle) != 0;
+    internal bool RunPluginAutomationSelfTest() => NativeMethods.PluginAutomationSelfTest(_engine.Handle) != 0;
+    internal bool RunRackSelfTest() => NativeMethods.RackSelfTest(_engine.Handle) != 0;
+    internal bool RunAutomationWriteSelfTest() => NativeMethods.AutomationWriteSelfTest(_engine.Handle) != 0;
+    internal bool RunAutomationDeviceRemapSelfTest() => NativeMethods.AutomationDeviceRemapSelfTest(_engine.Handle) != 0;
+}
+
+public enum AutomationTarget
+{
+    Volume = 0,
+    Pan = 1,
+    DeviceParameter = 2,
+    PluginParameter = 3,
+    MidiEffectParameter = 4,
+    Send = 5,
+    Tempo = 6,
+    MidiController = 7,
+}
+
+public readonly record struct AutomationLaneInfo(AutomationTarget Target, int DeviceIndex, int ParameterIndex, int PointCount);
+public readonly record struct AutomationPoint(double Beat, float Value, float Curve = 0);

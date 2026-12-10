@@ -21,8 +21,7 @@ public sealed class SampleAnalyzer : ISampleAnalyzer
     {
         try
         {
-            return NativeMethods.SampleAnalyzeFile(path, maxSeconds, out var a) == NativeMethods.NotaResult.Ok
-                ? a.ToAnalysis() : null;
+            return Nota.Engine.AudioMedia.Analyze(path, maxSeconds).ToApplication();
         }
         catch (DllNotFoundException) { return null; }
         catch (EntryPointNotFoundException) { return null; }

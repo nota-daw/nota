@@ -24,11 +24,20 @@ public sealed class Engine : IDisposable
         _handle = new EngineHandle(address);
         Transport = new Transport(this);
         Tracks = new TrackCollection(this);
+        Mixer = new Mixer(this);
+        History = new EditHistory(this);
+        Audio = new AudioIo(this);
+        Midi = new MidiIo(this);
+        Preview = new Preview(this);
+        Session = new Session(this);
+        Recorder = new Recorder(this);
+        Automation = new AutomationController(this);
+        MasterTrack = new Track(this, MasterTrackId, isMaster: true);
     }
 
-    public static string Version => Marshal.PtrToStringUTF8(NativeMethods.Version()) ?? "?";
+    public static string Version => NativeText.PtrToUtf8(NativeMethods.Version()) ?? "?";
 
-    public static string DataDirectory => Marshal.PtrToStringUTF8(NativeMethods.DataDirectory()) ?? "";
+    public static string DataDirectory => NativeText.PtrToUtf8(NativeMethods.DataDirectory()) ?? "";
 
     /// <summary>Set the process-wide data directory before creating an engine.</summary>
     public static void SetDataDirectory(string? path) =>
@@ -36,6 +45,24 @@ public sealed class Engine : IDisposable
 
     public Transport Transport { get; }
     public TrackCollection Tracks { get; }
+    public Track MasterTrack { get; }
+    public Mixer Mixer { get; }
+    public EditHistory History { get; }
+    public AudioIo Audio { get; }
+    public MidiIo Midi { get; }
+    public Preview Preview { get; }
+    public Session Session { get; }
+    public Recorder Recorder { get; }
+    public AutomationController Automation { get; }
+    public int MasterTrackId => NativeMethods.MasterTrackId(Handle);
+
+    /// <summary>Publish pending recording and authoring updates on the control thread.</summary>
+    public void Poll() => NativeMethods.Poll(Handle);
+
+    /// <summary>Service hosted plug-ins that have been queued for loading.</summary>
+    public int ServicePluginLoads() => NativeMethods.PluginLoadsService(Handle);
+
+    public int WaitForPluginLoads(int timeoutMilliseconds) => NativeMethods.PluginLoadsWait(Handle, timeoutMilliseconds);
 
     internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     internal long ProjectGeneration { get; private set; }

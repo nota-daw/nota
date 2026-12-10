@@ -230,8 +230,7 @@ if (args.Contains("--hosted-au-pool"))
         "Presentation references neither Avalonia nor Infrastructure");
     Check(NoRef(engineAssembly, "Avalonia", "Nota."),
         "Engine has no references to Avalonia or other Nota assemblies");
-    Check(EngineInteropBoundary.LegacyNoteLayoutMatches(),
-        "legacy note arrays match the engine wire layout for batched transfers");
+    foreach (var (ok, label) in EngineInteropBoundary.CheckWireLayouts()) Check(ok, label);
     foreach (var (ok, label) in EngineInteropBoundary.CheckSources()) Check(ok, label);
 }
 

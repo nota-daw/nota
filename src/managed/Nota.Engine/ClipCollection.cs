@@ -6,7 +6,7 @@ using Nota.Engine.Interop;
 namespace Nota.Engine;
 
 /// <summary>Arrangement clips addressed by their current position on a track.</summary>
-public sealed class ClipCollection
+public sealed partial class ClipCollection
 {
     private readonly Engine _engine;
     private readonly Track _track;
@@ -39,18 +39,16 @@ public sealed class ClipCollection
     }
 
     /// <summary>Replace the notes at the supplied clip position.</summary>
-    public void SetNotes(int index, ReadOnlySpan<MidiNote> notes)
+    public void SetNotes(int index, ReadOnlySpan<MidiNote> notes, bool live = false)
     {
         _track.EnsureAvailable();
         Span<NativeMidiNote> native = notes.Length <= 64
             ? stackalloc NativeMidiNote[notes.Length] : new NativeMidiNote[notes.Length];
         for (int i = 0; i < notes.Length; i++)
         {
-            MidiNote note = notes[i];
-            native[i] = new NativeMidiNote(note.Pitch, note.StartBeat, note.LengthBeats, note.Velocity,
-                note.ExpressionId, note.ArticulationId, note.IsMuted ? 1 : 0);
+            native[i] = notes[i].ToNative();
         }
-        EngineException.Check(WriteNotes(_engine, _track.Id, index, native, live: false), nameof(SetNotes));
+        EngineException.Check(WriteNotes(_engine, _track.Id, index, native, live), nameof(SetNotes));
     }
 
     public MidiNote[] GetNotes(int index)
@@ -66,9 +64,7 @@ public sealed class ClipCollection
         var notes = new MidiNote[written];
         for (int i = 0; i < written; i++)
         {
-            NativeMidiNote note = native[i];
-            notes[i] = new MidiNote(note.Pitch, note.StartBeat, note.LengthBeats, note.Velocity,
-                note.ExpressionId, note.ArticulationId, note.Muted != 0);
+            notes[i] = MidiNote.FromNative(native[i]);
         }
         return notes;
     }
@@ -101,4 +97,10 @@ public sealed class ClipCollection
 
 /// <summary>A MIDI note with start and duration in beats relative to its clip.</summary>
 public readonly record struct MidiNote(int Pitch, double StartBeat, double LengthBeats, float Velocity,
-    int ExpressionId = 0, int ArticulationId = 0, bool IsMuted = false);
+    int ExpressionId = 0, int ArticulationId = 0, bool IsMuted = false)
+{
+    internal NativeMidiNote ToNative() => new(Pitch, StartBeat, LengthBeats, Velocity, ExpressionId, ArticulationId, IsMuted ? 1 : 0);
+
+    internal static MidiNote FromNative(NativeMidiNote note) => new(note.Pitch, note.StartBeat, note.LengthBeats,
+        note.Velocity, note.ExpressionId, note.ArticulationId, note.Muted != 0);
+}

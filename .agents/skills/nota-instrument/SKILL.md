@@ -79,10 +79,9 @@ no edits to `Engine` track creation or `RackCore` needed unless exposing a dedic
 helper in `modules/c_abi/src/nota_engine_track.cpp` and `modules/c_abi/include/nota/nota_engine.h`).
 
 **Managed:** follow the [engine interop boundary](../../../ARCHITECTURE.md#the-c-abi-boundary).
-Extend the `Nota.Engine` binding and its track or device API for migrated capabilities.
-For capabilities awaiting migration, follow the existing `NativeMethods.Tracks.cs` and
-`NotaEngine.Tracks.cs` path. Extend `IAudioEngine.cs` and its app adapter when the app needs
-to call the operation through its port. Update `Nota.Application/Palette/BuiltinDeviceCatalog.cs`
+Extend the `Nota.Engine` binding and its track or device API. Extend `IAudioEngine.cs`
+and `Nota.Infrastructure/EngineAdapter` when the app needs to call the operation through
+its port. Update `Nota.Application/Palette/BuiltinDeviceCatalog.cs`
 (the one device list the browser and the command palette read: name, `Kind = N`, sub text **and
 a semantic descriptor** — role, aliases, character, sound/source, genre, a one-line
 description; the palette smoke test `--palette` fails without a role and aliases), and its

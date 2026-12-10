@@ -22,6 +22,8 @@
   <ItemGroup>
     <Using Include="Nota.Application" />
     <Using Include="Nota.Engine.Interop.EngineHandle" Alias="EngineHandle" />
+    <Using Include="Nota.Engine.Interop.EngineResult" Alias="EngineResult" />
+    <Using Include="Nota.Engine.Interop.NativeMethods" Alias="EngineNativeMethods" />
   </ItemGroup>
 
   <!-- The smoke test checks the AI models' DSP ports (DemucsSpec, Resampler, basic-pitch
