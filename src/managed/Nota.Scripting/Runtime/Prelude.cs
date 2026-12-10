@@ -3,14 +3,15 @@
 //
 // The script globals written in JavaScript (contracts/script-api.md): tool() and the parameter
 // helpers. Run before the user's script, in its own evaluation, so line numbers stay the
-// script's. __declare is the host hook that receives the declaration.
+// script's. __declare is the host hook that receives the declaration, __listen the one that
+// receives on(...) listeners (step 2).
 
 namespace Nota.Scripting.Runtime;
 
 internal static class Prelude
 {
     public const string Source = """
-        (function (g, declare) {
+        (function (g, declare, listen) {
           function p(type, extra) {
             var o = Object.assign({ type: type }, extra);
             Object.defineProperty(o, 'describe', { enumerable: false, value: function (d) { o.description = String(d); return o; } });
@@ -27,6 +28,7 @@ internal static class Prelude
           g.clip = function () { return p('clip', {}); };
           g.device = function () { return p('device', {}); };
           g.tool = function (decl) { declare(decl); return decl; };
-        })(globalThis, __declare);
+          g.on = function (event, handler, options) { listen(String(event), handler, options === undefined ? {} : options); };
+        })(globalThis, __declare, __listen);
         """;
 }

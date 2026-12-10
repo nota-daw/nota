@@ -187,6 +187,8 @@ internal sealed partial class ScriptsPanel : Grid
         Children.Add(_projectTrust.Bar);   // row 0
 
         _svc.Changed += () => Dispatcher.UIThread.Post(Refresh);
+        // A listener started, stopped or turned itself off: the inspector's "Listens to" follows.
+        _svc.Host.ListenersChanged += () => Dispatcher.UIThread.Post(() => _inspector.Show(_item));
         Refresh();
     }
 
@@ -308,6 +310,7 @@ internal sealed partial class ScriptsPanel : Grid
         if (item.DeclarationError is not null) return (Loc.T("scripts.tag.error"), NotaPalette.Danger);
         if (!item.Enabled) return (Loc.T("scripts.tag.off"), NotaPalette.TextTertiary);
         if (item.Tool?.Can == Nota.Application.Assistant.Safety.Destroy) return (Loc.T("scripts.tag.destroys"), NotaPalette.TextSecondary);
+        if (item.Listens.Count > 0) return (Loc.T("scripts.tag.listens"), NotaPalette.TextSecondary);
         return null;
     }
 

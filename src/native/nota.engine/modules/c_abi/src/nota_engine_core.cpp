@@ -640,6 +640,14 @@ int32_t nota_engine_undo_group_cancel(NotaEngine* e) {
     return (e && nota::c_abi::eng(e).history().cancelGroup()) ? 1 : 0;
 }
 
+void nota_engine_history_suspend(NotaEngine* e) {
+    if (e) nota::c_abi::eng(e).history().suspend();
+}
+
+void nota_engine_history_resume(NotaEngine* e) {
+    if (e) nota::c_abi::eng(e).history().resume();
+}
+
 void nota_engine_clear_undo_history(NotaEngine* e) {
     if (e) nota::c_abi::eng(e).history().clear();
 }

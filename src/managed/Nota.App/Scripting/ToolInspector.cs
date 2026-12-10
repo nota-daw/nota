@@ -17,6 +17,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
 using Nota.Scripting;
+using Nota.Scripting.Events;
 using Nota.Scripting.Model;
 using Safety = Nota.Application.Assistant.Safety;
 
@@ -66,7 +67,8 @@ internal sealed class ToolInspector : ScrollViewer
         if (tool is null)
         {
             sec.Children.Add(Note(Loc.T("scripts.inspector.not_a_tool")));
-            _root.Children.Add(Wrap(sec, last: true));
+            _root.Children.Add(Wrap(sec, last: item.Listens.Count == 0));
+            AddListens(item);
             return;
         }
         sec.Children.Add(FieldRow(Loc.T("scripts.inspector.description"),
@@ -101,7 +103,45 @@ internal sealed class ToolInspector : ScrollViewer
         chips.Children.Add(Chip(Loc.T("scripts.inspector.mcp_and_assistant"), live));
         rs.Children.Add(chips);
         rs.Children.Add(Note(live ? Loc.F("scripts.inspector.published_as", tool.ToolName) : Loc.T("scripts.inspector.not_published")));
-        _root.Children.Add(Wrap(rs, last: true));
+        _root.Children.Add(Wrap(rs, last: item.Listens.Count == 0));
+        AddListens(item);
+    }
+
+    // "Listens to" (T064): each on(...) with its filter, what On stop does, and whether it is
+    // listening now (a listener that failed three times in a row is off until the script is saved).
+    private void AddListens(ScriptItem item)
+    {
+        if (item.Listens.Count == 0) return;
+        var ls = Section(Loc.T("scripts.inspector.listens_to"));
+        var state = _svc.Host.ListenerState(item.Id);
+        bool listening = _svc.Host.Listening.Contains(item.Id);
+        for (int i = 0; i < item.Listens.Count; i++)
+        {
+            var spec = item.Listens[i];
+            bool off = i < state.Count && !state[i].Enabled;
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 2) };
+            string filter = spec.Filter is { Count: > 0 } f ? " · " + string.Join(", ", f.Select(kv => $"{kv.Key} {kv.Value?.ToJsonString()}")) : "";
+            var label = new TextBlock
+            {
+                Text = spec.Event + filter, FontSize = NotaType.Body, VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = off || !listening ? NotaPalette.TextTertiary : NotaPalette.TextPrimary,
+            };
+            var stop = new TextBlock
+            {
+                Text = off ? Loc.F("scripts.inspector.listener_off", Nota.Scripting.Runtime.ScriptHost.MaxListenerFailures)
+                    : spec.OnStop == StopMode.Keep ? Loc.T("scripts.inspector.on_stop_keep") : Loc.T("scripts.inspector.on_stop_restore"),
+                FontSize = NotaType.Caption, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0),
+                Foreground = off ? NotaPalette.Danger : NotaPalette.TextSecondary,
+            };
+            ToolTip.SetTip(stop, Loc.T("scripts.inspector.on_stop_tip"));
+            Grid.SetColumn(stop, 1);
+            row.Children.Add(label);
+            row.Children.Add(stop);
+            ls.Children.Add(row);
+        }
+        if (!listening) ls.Children.Add(Note(Loc.T("scripts.inspector.not_listening")));
+        _root.Children.Add(Wrap(ls, last: true));
     }
 
     private static string KindOf(ToolParam p) => p.Type switch

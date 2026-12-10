@@ -10,6 +10,7 @@ using Nota.Application;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;
 using Nota.Scripting.Library;
+using Nota.Scripting.Events;
 using Nota.Scripting.Model;
 using Nota.Scripting.Runtime;
 using Nota.Scripting.Tools;
@@ -37,10 +38,41 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
         _library = new ScriptLibrary(scriptingDir);
         Trust = new TrustStore(scriptingDir);
         Host = new ScriptHost(catalog, engine, dispatch, refresh);
+        Events = new EventHub(engine);
+        Host.Events = Events;
         Tools = new UserToolRegistry(this);
         Host.Users = Tools;
         foreach (var item in _library.Load()) Add(item);
         Tools.Rebuild();   // the library's tools are published from the start
+        // Listening follows every change (save, allow, off, a project opened or closed).
+        Changed += () => _ = dispatch.InvokeAsync(() => { SyncListening(); return true; });
+    }
+
+    /// <summary>The events listeners get; the app feeds it (position timer, MIDI, selection).</summary>
+    public EventHub Events { get; }
+
+    private readonly Dictionary<Guid, string> _listening = new();
+
+    /// <summary>Listen with every item that is allowed, on, has no pending-only text and calls
+    /// on(...); stop the others; restart one whose text changed. Called on every change, so
+    /// opening a trusted project starts its listeners and closing it stops them (US3-4). A
+    /// script turned off or edited while playing first puts back what it moved. UI thread.</summary>
+    public void SyncListening()
+    {
+        var want = Items.Where(i => i.Listens.Count > 0 && TrustOf(i) == ScriptTrustState.Allowed)
+            .ToDictionary(i => i.Id);
+        foreach (var (id, source) in _listening.ToList())
+            if (!want.TryGetValue(id, out var item) || item.Source != source)
+            {
+                Host.StopListening(id, restore: true);
+                _listening.Remove(id);
+            }
+        foreach (var item in want.Values)
+            if (!_listening.ContainsKey(item.Id))
+            {
+                _listening[item.Id] = item.Source;
+                _ = Host.StartListeningAsync(item.Id, item.Source, item.Name, Safety.Change);
+            }
     }
 
     public IReadOnlyList<ScriptItem> Items
@@ -70,10 +102,11 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
     /// declaration is read; a tool whose name clashes is refused (FR-009) and nothing is saved.</summary>
     public string? Save(ScriptItem item, string source, bool allowRename = true)
     {
-        var (tool, error, line) = Host.Declare(source);
+        var (tool, error, line) = Host.Declare(source, out var listens);
         if (tool is not null && Clash(item.Id, tool) is { } clash) return clash;
         item.Source = source;
         item.Tool = tool;
+        item.Listens = listens;
         item.DeclarationError = error is null ? null : line is { } l ? $"Line {l}: {error}" : error;
         if (tool is not null && allowRename) item.Name = tool.Name;
         item.Version++;
@@ -209,8 +242,9 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
     /// not evaluated at all until it is allowed.</summary>
     private void Redeclare(ScriptItem item)
     {
-        if (!Trust.IsAllowed(Fingerprint.Of(item.Source))) { item.Tool = null; return; }
-        var (tool, error, line) = Host.Declare(item.Source);
+        if (!Trust.IsAllowed(Fingerprint.Of(item.Source))) { item.Tool = null; item.Listens = []; return; }
+        var (tool, error, line) = Host.Declare(item.Source, out var listens);
+        item.Listens = listens;
         item.Tool = tool is not null && Clash(item.Id, tool) is null ? tool : null;
         item.DeclarationError = error is null ? (tool is not null && item.Tool is null ? Clash(item.Id, tool) : null)
             : line is { } l ? $"Line {l}: {error}" : error;
@@ -246,5 +280,9 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
         Changed?.Invoke();
     }
 
-    public void Dispose() => Host.Dispose();
+    public void Dispose()
+    {
+        Host.StopAllListening();
+        Host.Dispose();
+    }
 }

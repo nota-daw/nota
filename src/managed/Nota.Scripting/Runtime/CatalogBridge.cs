@@ -30,14 +30,33 @@ internal sealed class CatalogBridge
     private readonly ToolCatalog _catalog = null!;   // null only while a declaration is read
     private readonly IUserToolSource? _users;
     private readonly IEngineDispatch _dispatch;
-    private readonly RunTransaction _tx;
+    private RunTransaction _tx;
     private readonly ScriptClock _clock;
     private readonly RunRequest _request;
-    private readonly CancellationToken _ct;
+    private CancellationToken _ct;
     private bool _destroyAllowed;
 
     /// <summary>When set, calls are refused (the declaration is being read, run() is not called).</summary>
     public bool DeclarationOnly { get; set; }
+
+    /// <summary>A listener's bridge (step 2, research R5): its edits push no undo step (history
+    /// suspended around each changing call), and the values it moves are journalled for Restore
+    /// on stop. A destroying call is refused: there is no one to ask.</summary>
+    public bool Listener { get; init; }
+
+    /// <summary>Changing calls made so far (a listener run refreshes the views only when it changed something).</summary>
+    public int Changes { get; private set; }
+
+    /// <summary>A listener session reuses one bridge: each handler run gets its listener's
+    /// transaction (its journal) and the session's cancellation.</summary>
+    public void Rebind(RunTransaction tx, CancellationToken ct, EditJournal? stopJournal)
+    {
+        _tx = tx;
+        _ct = ct;
+        _stop = stopJournal;
+    }
+
+    private EditJournal? _stop;
 
     public CatalogBridge(Engine js, ToolCatalog? catalog, IUserToolSource? users, IEngineDispatch dispatch,
         RunTransaction tx, ScriptClock clock, RunRequest request, CancellationToken ct)
@@ -116,11 +135,22 @@ internal sealed class CatalogBridge
             if (!yes) throw Error(name, $"{name} was not allowed");
             _destroyAllowed = true;
         }
+        if (safety != Safety.Read) Changes++;
         if (safety != Safety.Read)
             _dispatch.InvokeAsync(() =>
             {
                 _tx.BeforeChangeOnUiThread();
-                if (EditJournal.Covered.Contains(name)) _tx.Journal.BeforeCall(name, args);
+                if (Listener)
+                {
+                    // The run's journal reverts a failed run; the stop journal is Restore on stop.
+                    if (EditJournal.Restorable.Contains(name))
+                    {
+                        _tx.Journal.BeforeCall(name, args);
+                        _stop?.BeforeCall(name, args);
+                    }
+                    _tx.Engine.SuspendHistory();
+                }
+                else if (EditJournal.Covered.Contains(name)) _tx.Journal.BeforeCall(name, args);
                 else _tx.Undoable = true;   // engine undo records it
             }).GetAwaiter().GetResult();
 
@@ -145,6 +175,17 @@ internal sealed class CatalogBridge
         {
             var inner = e is System.Reflection.TargetInvocationException { InnerException: { } ie } ? ie : e;
             throw Error(name, inner.Message.Length > 0 ? inner.Message : inner.GetType().Name);
+        }
+        finally
+        {
+            if (Listener && safety != Safety.Read)
+                _dispatch.InvokeAsync(() =>
+                {
+                    _tx.Engine.ResumeHistory();
+                    _tx.Journal.AfterCall();
+                    _stop?.AfterCall();
+                    return true;
+                }).GetAwaiter().GetResult();
         }
         return Parse(result);
     }

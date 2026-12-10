@@ -463,6 +463,12 @@ bool Engine::History::cancelGroup() {
     auto p = impl_.lock();
     return p ? p->runtime.cancelUndoGroup() : false;
 }
+void Engine::History::suspend() {
+    if (auto p = impl_.lock()) p->runtime.suspendHistory();
+}
+void Engine::History::resume() {
+    if (auto p = impl_.lock()) p->runtime.resumeHistory();
+}
 void Engine::History::clear() {
     if (auto p = impl_.lock()) p->runtime.clearUndoHistory();
 }

@@ -585,6 +585,7 @@ public partial class MainWindow : Window
         };
         _session.SlotEditRequested += (t, s) => OpenSessionClipEditor(t, s);
         _session.ShowInModularRequested += id => ShowInModular(id);   // specs/095
+        InitScriptEvents();   // script listeners (specs/127 step 2)
         _session.ItemDropped += OnSessionDrop;                        // browser drag & drop (M7-5)
         HookSessionDeviceMoves(_session);                             // a device card dropped on a column (specs/043)
         _session.ArrangementChanged += () => Timeline.Refresh();      // M5-6

@@ -2141,6 +2141,13 @@ Coverage:
   as a diff (added and removed lines marked). The Assistant knows which
   script is open ("fix this", "add a parameter"); `read_user_tool` without an id reads it, and
   a draft for it shows in the editor at once.
+- **Listeners**: `on(event, handler, { onStop, ...filter })` for `transportStart`,
+  `transportStop`, `bar`, `beat`, `section`, `tempo`, `macro`, `param`, `midiNote`, `midiCc`,
+  `selection`, `clipLaunch`, `sceneLaunch`, late by at most one UI frame. Edits a listener makes
+  leave no undo step; on stop they are restored (default, a hand edit meanwhile becomes the
+  value to restore) or kept. One run at a time per listener, the latest event kept; 50 ms,
+  500 k statements, 16 MB; three failures in a row turn it off. Change, never destroy. The
+  inspector's Listens to shows each with its filter, On stop and whether it is on.
 - **Trust**: scripts are saved in the library or embedded in the project (format v38). A
   project's script from outside this Nota opens off until you allow it; changing a script
   outside Nota turns it off again. **Review** lists them, each with its text or its changes

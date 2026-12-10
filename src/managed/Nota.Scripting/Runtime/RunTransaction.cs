@@ -18,6 +18,8 @@ public sealed class RunTransaction(IAudioEngine engine, IEngineDispatch dispatch
 
     public EditJournal Journal { get; } = new(engine);
 
+    public IAudioEngine Engine => engine;
+
     /// <summary>Whether anything was changed (the group was opened).</summary>
     public bool Changed => _open;
 

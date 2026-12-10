@@ -217,6 +217,54 @@ public partial class MainWindow
         return result.Ok;
     }
 
+    // ---- events for script listeners (T060, T065) ------------------------------------------------
+
+    private DispatcherTimer? _scriptEventsTick;
+
+    /// <summary>Feed the scripts' event hub: the transport, bars, sections, tempo and watched values
+    /// each UI frame (FR-013: late by at most one frame), and MIDI, selection and Session launches as
+    /// they happen. Then start the listeners of the items that are allowed (library ones now, a
+    /// project's when it opens, through the service's change).</summary>
+    private void InitScriptEvents()
+    {
+        var svc = App.Services.GetRequiredService<ScriptingService>();
+        var hub = svc.Events;
+        if (DataContext is Nota.Presentation.MainWindowViewModel vm)
+            hub.TimeSignature = () => (vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator);
+        _scriptEventsTick = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
+        _scriptEventsTick.Tick += (_, _) => hub.Tick();
+        _scriptEventsTick.Start();
+        if (_learn is { } learn)
+            learn.Incoming += (isNote, channel, number, value) =>
+            {
+                int track = Timeline.SelectedTrackId;
+                if (isNote)
+                    hub.Publish("midiNote", new JsonObject
+                    {
+                        ["track"] = track, ["pitch"] = number, ["velocity"] = value, ["channel"] = channel + 1, ["on"] = value > 0,
+                    });
+                else
+                    hub.Publish("midiCc", new JsonObject { ["track"] = track, ["cc"] = number, ["value"] = value, ["channel"] = channel + 1 });
+            };
+        void Selection()
+        {
+            if (!hub.Wants("selection")) return;
+            var tracks = new JsonArray();
+            foreach (int id in Timeline.SelectedTrackIds()) tracks.Add(id);
+            var clips = new JsonArray();
+            foreach (var (track, clip) in Timeline.SelectedMidiClips()) clips.Add(new JsonObject { ["track"] = track, ["clip"] = clip });
+            hub.Publish("selection", new JsonObject { ["tracks"] = tracks, ["clips"] = clips });
+        }
+        Timeline.ClipSelectionChanged += Selection;
+        Timeline.TrackSelected += _ => Selection();
+        if (_session is { } session)
+        {
+            session.SlotLaunched += (track, scene) => hub.Publish("clipLaunch", new JsonObject { ["track"] = track, ["scene"] = scene });
+            session.SceneLaunched += scene => hub.Publish("sceneLaunch", new JsonObject { ["scene"] = scene });
+        }
+        svc.SyncListening();
+    }
+
     // ---- user tools from MIDI (T039) -----------------------------------------------------------
 
     private ControlRuns? _midiTools;

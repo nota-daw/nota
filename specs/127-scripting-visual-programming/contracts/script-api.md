@@ -68,7 +68,13 @@ on("section", ({ name, entering }) => {
 | `clipLaunch` / `sceneLaunch` | `{ track, scene }` / `{ scene }` |
 
 Handlers run one at a time per listener. If events queue up, only the latest is kept (spec
-§ Edge Cases). Their edits are not undo steps (FR-013a).
+§ Edge Cases). Their edits are not undo steps (FR-013a): the engine's history is suspended
+around each changing call. A listener can call read and change operations, never destroy
+ones (there is no one to ask during playback). Every option other than `onStop` is a filter:
+each key must equal the payload's (`section` matches the section's `name`). Restore keeps one
+journal per script, so two of its listeners on one target restore the value from before the
+start; a failed handler run puts back its own partial edits. The top level runs once when
+the script starts listening; `on(...)` in a one-shot run only checks its arguments.
 
 ## Console and helpers
 

@@ -54,6 +54,8 @@ public sealed class MidiLearnService
     public event Action? ArmedChanged;
     public event Action? PendingChanged;
     public event Action? MappingsChanged;
+    /// <summary>Every control event drained (isNote, channel, number, value), for script listeners (specs/127).</summary>
+    public event Action<bool, int, int, int>? Incoming;
 
     /// <summary>Learn mode: controls highlight and a click selects a target to bind.</summary>
     public bool Armed
@@ -278,6 +280,7 @@ public sealed class MidiLearnService
             // discover, and it never binds — a key let go after clicking a control isn't a choice.
             bool noteOff = kind == MidiSourceKind.Note && value == 0;
             if (!noteOff) RecordSeen(kind == MidiSourceKind.Note, channel, number, value);
+            Incoming?.Invoke(kind == MidiSourceKind.Note, channel, number, value);
 
             if (_pending is { } p && !noteOff)
             {

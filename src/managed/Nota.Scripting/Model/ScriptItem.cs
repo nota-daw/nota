@@ -33,6 +33,8 @@ public sealed class ScriptItem
 
     /// <summary>The tool this script declares, read when it was saved; null for a plain script.</summary>
     [JsonIgnore] public ToolDeclaration? Tool { get; set; }
+    /// <summary>What it listens to with on(...), read when it was saved (step 2).</summary>
+    [JsonIgnore] public IReadOnlyList<Nota.Scripting.Events.ListenerSpec> Listens { get; set; } = [];
     /// <summary>Why the declaration could not be read, when it could not.</summary>
     [JsonIgnore] public string? DeclarationError { get; set; }
 

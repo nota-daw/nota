@@ -29,6 +29,8 @@ class NOTA_ENGINE_CORE_API Engine::History {
     void beginGroup();
     void endGroup();
     bool cancelGroup(); // true: the outermost group was reverted (specs/127)
+    void suspend();     // edits push no step until the matching resume; nests (specs/127)
+    void resume();
     void clear();
 
     int32_t beginMixGesture(const engine::MixTargetSpec* targets, int32_t count);

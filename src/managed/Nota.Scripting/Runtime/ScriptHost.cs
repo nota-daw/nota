@@ -21,6 +21,7 @@ using Jint.Runtime.Interop;
 using Nota.Application;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;
+using Nota.Scripting.Events;
 using Nota.Scripting.Model;
 using Nota.Scripting.Tools;
 
@@ -145,7 +146,8 @@ public sealed partial class ScriptHost : IDisposable
         o.Constraints.Constraints.Add(clock);
     });
 
-    private void Install(Engine js, CatalogBridge bridge, Action<ConsoleLine> console, Action<ObjectInstance> declare)
+    private void Install(Engine js, CatalogBridge bridge, Action<ConsoleLine> console, Action<ObjectInstance> declare,
+        Action<ListenerSpec, JsValue>? listen = null)
     {
         js.SetValue("nota", bridge.Build());
         js.SetValue("__declare", new ClrFunction(js, "__declare", (_, a) =>
@@ -154,8 +156,16 @@ public sealed partial class ScriptHost : IDisposable
             declare(d);
             return JsValue.Undefined;
         }));
+        // on(...): a listener session keeps the handler; a one-shot run and a declaration read
+        // only check the call (and the declaration notes what it listens to).
+        js.SetValue("__listen", new ClrFunction(js, "__listen", (_, a) =>
+        {
+            var spec = ReadListener(js, a.At(0).ToString(), a.At(1), a.At(2));
+            listen?.Invoke(spec, a.At(1));
+            return JsValue.Undefined;
+        }));
         js.Execute(Prelude.Source);
-        js.Execute("delete globalThis.__declare;");
+        js.Execute("delete globalThis.__declare; delete globalThis.__listen;");
         var random = new Random();
         string Text(JsValue[] args) => string.Join(" ", args.Select(v => v.IsString() ? v.ToString()
             : v.IsObject() ? new JsJson(js).Serialize(v).ToString() : v.ToString()));
@@ -193,8 +203,13 @@ public sealed partial class ScriptHost : IDisposable
 
     /// <summary>Read what a script declares with tool({...}) without calling run: same limits,
     /// no operations. Null declaration and no error: a plain script.</summary>
-    public (ToolDeclaration? Tool, string? Error, int? Line) Declare(string source)
+    public (ToolDeclaration? Tool, string? Error, int? Line) Declare(string source) => Declare(source, out _);
+
+    /// <summary>As <see cref="Declare(string)"/>, and what the script listens to with on(...).</summary>
+    public (ToolDeclaration? Tool, string? Error, int? Line) Declare(string source, out IReadOnlyList<ListenerSpec> listens)
     {
+        var heard = new List<ListenerSpec>();
+        listens = heard;
         var clock = new ScriptClock(ScriptLimits.OneShot.Time, CancellationToken.None);
         ObjectInstance? declared = null;
         // A plain script's top-level code calls operations, which reading a declaration cannot:
@@ -208,7 +223,7 @@ public sealed partial class ScriptHost : IDisposable
             {
                 DeclarationOnly = true,
             };
-            Install(js, bridge, _ => { }, d => declared = d);
+            Install(js, bridge, _ => { }, d => declared = d, (spec, _) => heard.Add(spec));
             clock.Reset();
             js.Execute(Strip(source), "declare");
             if (declared is null) return (null, null, null);

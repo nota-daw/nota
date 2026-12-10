@@ -1399,6 +1399,10 @@ public interface IAudioEngine : IDisposable
     /// (false); the enclosing group decides. Mute, solo, sends, bypass and transport are not
     /// reverted.</summary>
     bool CancelUndoGroup();
+    /// <summary>Until the matching <see cref="ResumeHistory"/>, edits push no undo step and the
+    /// redo branch stays: a script listener's edits during playback (specs/127 R5). Nests.</summary>
+    void SuspendHistory();
+    void ResumeHistory();
     /// <summary>Forget the undo/redo history; the current state becomes the baseline.</summary>
     void ClearUndoHistory();
 

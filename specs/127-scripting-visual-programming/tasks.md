@@ -172,21 +172,21 @@ the user waived it for the spec only).
 
 ### Tests for US3
 
-- [ ] T056 [P] [US3] Smoke case `ScriptingTests.RunListeners()`: a bar listener logs 1–8 over 8 bars (offline-driven transport); one that throws three times turns itself off (US3-1, US3-3)
-- [ ] T057 [P] [US3] Smoke case `ScriptingTests.RunRestoreOnStop()`: a section listener raises a send; on stop with Restore it is back and the undo history has no listener entries; with Keep it stays; a manual edit during playback becomes the restore value (US3-5, FR-013a)
-- [ ] T058 [P] [US3] Smoke case `UndoCancelTests.RunHistorySuspend()`: structural and value edits under `history_suspend` push no step and move the baseline
+- [X] T056 [P] [US3] Smoke case `ScriptingTests.RunListeners()`: a bar listener logs 1–8 over 8 bars (offline-driven transport); one that throws three times turns itself off (US3-1, US3-3)
+- [X] T057 [P] [US3] Smoke case `ScriptingTests.RunRestoreOnStop()`: a section listener raises a send; on stop with Restore it is back and the undo history has no listener entries; with Keep it stays; a manual edit during playback becomes the restore value (US3-5, FR-013a)
+- [X] T058 [P] [US3] Smoke case `UndoCancelTests.RunHistorySuspend()`: structural and value edits under `history_suspend` push no step and move the baseline
 
 ### Implementation for US3
 
-- [ ] T059 [US3] Add `nota_engine_history_suspend` / `nota_engine_history_resume` (nesting) to `nota_engine.h` and the engine's undo module, and `SuspendHistory()`/`ResumeHistory()` to `IAudioEngine` and Infrastructure (contracts/c-abi.md, research R5)
-- [ ] T060 [US3] Create `EventHub` in `src/managed/Nota.Scripting/Events/EventHub.cs`: `transportStart`, `transportStop`, `bar`, `beat`, `section`, `tempo`, `macro`, `param`, `midiNote`, `midiCc`, `selection`, `clipLaunch`, `sceneLaunch`, with the payloads of contracts/script-api.md, fed by the UI position timer, the MIDI drain in `src/managed/Nota.App/MidiLearn*.cs` and selection and launch events
-- [ ] T061 [US3] Add `on(event, handler, options)` to the script globals and the `Listener` model (event, filter, handler, enabled, `onStop` "restore" (default) | "keep", runtime `failures`) in `src/managed/Nota.Scripting/Events/Listener.cs`
-- [ ] T062 [US3] Listener runs in `ScriptHost`: listener limits, one run at a time per listener with only the latest waiting event kept, edits under history suspend, three failures in a row disable it with a console line
-- [ ] T063 [US3] Extend `EditJournal` for Restore on stop: the first value each listener touched after transport start, written back under suspend on stop; a manual edit to a journalled target replaces the kept value
-- [ ] T064 [US3] "Listens to" section in the tool inspector (event, filter, On stop: Restore/Keep, enabled) and list tags (`listens`) in `src/managed/Nota.App/Scripting/ToolInspector.cs`
-- [ ] T065 [US3] Start listeners when a trusted project opens and stop them when it closes, in `src/managed/Nota.App/MainWindow.Files.cs` (US3-4)
-- [ ] T066 [US3] Perf variant `ScriptingTests.RunListenerLoad()`: 20 beat listeners at 140 BPM for 10 minutes of offline-driven time, with zero xruns attributed (SC-005)
-- [ ] T067 [US3] PR gates for delivery step 2 (Phase 13 closing tasks)
+- [X] T059 [US3] Add `nota_engine_history_suspend` / `nota_engine_history_resume` (nesting) to `nota_engine.h` and the engine's undo module, and `SuspendHistory()`/`ResumeHistory()` to `IAudioEngine` and Infrastructure (contracts/c-abi.md, research R5)
+- [X] T060 [US3] Create `EventHub` in `src/managed/Nota.Scripting/Events/EventHub.cs`: `transportStart`, `transportStop`, `bar`, `beat`, `section`, `tempo`, `macro`, `param`, `midiNote`, `midiCc`, `selection`, `clipLaunch`, `sceneLaunch`, with the payloads of contracts/script-api.md, fed by the UI position timer, the MIDI drain in `src/managed/Nota.App/MidiLearn*.cs` and selection and launch events
+- [X] T061 [US3] Add `on(event, handler, options)` to the script globals and the `Listener` model (event, filter, handler, enabled, `onStop` "restore" (default) | "keep", runtime `failures`) in `src/managed/Nota.Scripting/Events/Listener.cs`
+- [X] T062 [US3] Listener runs in `ScriptHost`: listener limits, one run at a time per listener with only the latest waiting event kept, edits under history suspend, three failures in a row disable it with a console line
+- [X] T063 [US3] Extend `EditJournal` for Restore on stop: the first value each listener touched after transport start, written back under suspend on stop; a manual edit to a journalled target replaces the kept value
+- [X] T064 [US3] "Listens to" section in the tool inspector (event, filter, On stop: Restore/Keep, enabled) and list tags (`listens`) in `src/managed/Nota.App/Scripting/ToolInspector.cs`
+- [X] T065 [US3] Start listeners when a trusted project opens and stop them when it closes, in `src/managed/Nota.App/MainWindow.Files.cs` (US3-4)
+- [X] T066 [US3] Perf variant `ScriptingTests.RunListenerLoad()`: 20 beat listeners at 140 BPM for 10 minutes of offline-driven time, with zero xruns attributed (SC-005)
+- [X] T067 [US3] PR gates for delivery step 2 (Phase 13 closing tasks)
 
 ---
 

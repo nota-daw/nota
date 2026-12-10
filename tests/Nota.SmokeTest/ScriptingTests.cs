@@ -4,6 +4,7 @@
 // Scripts and user tools (specs/127, delivery step 1): undo group cancel, the catalogue from a
 // script, one undo step per run and revert on error, the limits, user tools published to MCP and
 // the Assistant, AI drafts, the sandbox, trust and the project's embedded scripts (format v38).
+// Step 2: history suspend, listeners (bars, failures, Restore and Keep on stop) and their load.
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --scripting`.
 
 using System.Text.Json;
@@ -24,6 +25,7 @@ internal static class ScriptingTests
     public static IEnumerable<(bool, string)> RunAll()
     {
         foreach (var r in UndoCancel()) yield return r;
+        foreach (var r in RunHistorySuspend()) yield return r;
         foreach (var r in ToolKeys()) yield return r;
         foreach (var r in ControlRunsCoalesce()) yield return r;
         foreach (var r in Diffs()) yield return r;
@@ -41,6 +43,9 @@ internal static class ScriptingTests
             foreach (var r in Sandbox(service, e)) yield return r;
             foreach (var r in Trust(service, dir)) yield return r;
             foreach (var r in ProjectRoundTrip(service, e, dir)) yield return r;
+            foreach (var r in RunListeners(service, e)) yield return r;
+            foreach (var r in RunRestoreOnStop(service, e)) yield return r;
+            foreach (var r in RunListenerLoad(service, e)) yield return r;
         }
         finally
         {
@@ -437,6 +442,196 @@ internal static class ScriptingTests
     }
 
     private static void Apply(NotaEngine e) => e.RenderOffline(new float[512], 256, 48000.0);
+
+    // ---- step 2: listeners (T056–T058, T066) ----------------------------------------------------
+
+    // T058: under history suspend (nesting) edits push no undo step and the redo branch stays.
+    private static IEnumerable<(bool, string)> RunHistorySuspend()
+    {
+        using var e = new NotaEngine();
+        e.ClearUndoHistory();
+        int id = e.AddAudioTrack();
+        e.Undo();
+        bool redo = e.CanRedo;
+        int tracks = e.TrackCount;
+        e.SuspendHistory();
+        e.SuspendHistory();
+        int a = e.AddAudioTrack();
+        e.ResumeHistory();
+        e.AddAudioTrack();                 // still suspended: the outer one is open
+        e.SetTrackVolume(a, 0.3f);
+        e.ResumeHistory();
+        yield return (redo && e.CanRedo && !e.CanUndo && e.TrackCount == tracks + 2,
+            $"scripting: edits under history suspend push no step and keep redo (undo {e.CanUndo}, redo {e.CanRedo}, tracks {e.TrackCount}/{tracks + 2})");
+        e.AddAudioTrack();
+        yield return (e.CanUndo && !e.CanRedo, "scripting: after resume an edit is a step again");
+        e.ResumeHistory();                 // one too many: ignored
+        e.AddAudioTrack();
+        yield return (e.CanUndo, "scripting: a stray resume does not suspend or break history");
+        _ = id;
+    }
+
+    // Play or stop the transport offline, then read it into the hub and let the listeners run.
+    private static void Transport(ScriptingService s, NotaEngine e, bool play)
+    {
+        if (play) e.Play(); else e.StopTransport();
+        for (int i = 0; i < 4 && e.IsPlaying != play; i++) Apply(e);
+        s.Events.Tick();
+        Flush(s);
+    }
+
+    // The worker runs in order: a run queued behind the listeners' finishes after them.
+    private static void Flush(ScriptingService s) => s.Host.RunAsync(new RunRequest("", "flush")).GetAwaiter().GetResult();
+
+    private static float Volume(NotaEngine e, int track)
+    {
+        for (int i = 0; i < e.TrackCount; i++)
+            if (e.TryGetTrackInfo(i, out var info) && info.Id == track) return info.Volume;
+        return float.NaN;
+    }
+
+    // T056: a bar listener logs 1–8 over 8 bars; one that throws three times turns itself off.
+    private static IEnumerable<(bool, string)> RunListeners(ScriptingService s, NotaEngine e)
+    {
+        var logs = new List<string>();
+        var errors = new List<ConsoleLine>();
+        void OnLine(Guid _, ConsoleLine l) { lock (logs) { if (l.Kind == ConsoleKind.Log) logs.Add(l.Text); else errors.Add(l); } }
+        s.Host.ListenerConsole += OnLine;
+        e.SetBpm(120);
+        e.SetTimeSignature(4, 4);
+        e.Seek(0);
+        var item = s.Create("Bars", "on('bar', function (ev) { log(ev.bar); });");
+        Flush(s);
+        yield return (item.Listens is [{ Event: "bar", OnStop: Nota.Scripting.Events.StopMode.Restore }] && s.Host.Listening.Contains(item.Id),
+            "scripting: a script with on('bar', …) is read as a listener and starts listening");
+        e.Play();
+        var buf = new float[2 * 2048];
+        for (int guard = 0; guard < 2000 && e.PositionBeats < 31.9; guard++)
+        {
+            e.RenderOffline(buf, 2048, 48000.0);
+            s.Events.Tick();
+            Flush(s);
+        }
+        Transport(s, e, false);
+        string got;
+        lock (logs) got = string.Join(",", logs);
+        yield return (got == "1,2,3,4,5,6,7,8", "scripting: a bar listener logs each bar 1–8 over 8 bars: " + got);
+        s.Delete(item);
+        Flush(s);
+        yield return (!s.Host.Listening.Contains(item.Id), "scripting: a deleted script stops listening");
+
+        var bad = s.Create("Fails", "on('tempo', function () { throw new Error('boom'); });");
+        Flush(s);
+        s.Events.Tick();                  // the tempo's baseline
+        for (int i = 0; i < 4; i++)
+        {
+            e.SetBpm(121 + i);
+            Apply(e);
+            s.Events.Tick();
+            Flush(s);
+        }
+        var state = s.Host.ListenerState(bad.Id);
+        int failed;
+        bool said;
+        lock (logs)
+        {
+            failed = errors.Count(l => l.Kind == ConsoleKind.Error && l.Text.Contains("boom"));
+            said = errors.Any(l => l.Kind == ConsoleKind.Warn && l.Text.Contains("is off"));
+        }
+        yield return (state is [{ Enabled: false, Failures: 3 }] && failed == 3 && said,
+            $"scripting: three failures in a row turn a listener off and say so (errors {failed}, said {said})");
+        s.Delete(bad);
+        Flush(s);
+        s.Host.ListenerConsole -= OnLine;
+        e.SetBpm(120);
+    }
+
+    // T057: Restore puts the value back on stop and leaves no undo step; Keep keeps it; a hand
+    // edit during playback becomes the value to restore to.
+    private static IEnumerable<(bool, string)> RunRestoreOnStop(ScriptingService s, NotaEngine e)
+    {
+        int track = e.AddAudioTrack();
+        e.SetTrackVolume(track, 0.8f);
+        Apply(e);
+        e.ClearUndoHistory();
+        string Raise(string mode) => "function raise() { nota.set_track_volume({ trackId: " + track + ", volume: 0.25 }); }\n"
+            + "on('transportStart', raise" + mode + ");\non('tempo', raise" + mode + ");";
+
+        var restore = s.Create("Raise", Raise(""));
+        Flush(s);
+        Transport(s, e, true);
+        float during = Volume(e, track);
+        bool noStep = !e.CanUndo;
+        Transport(s, e, false);
+        yield return (Math.Abs(during - 0.25f) < 1e-4 && Math.Abs(Volume(e, track) - 0.8f) < 1e-4 && noStep && !e.CanUndo,
+            $"scripting: Restore puts the listener's value back on stop and leaves no undo step ({during} → {Volume(e, track)}, undo {e.CanUndo})");
+
+        Transport(s, e, true);
+        e.SetTrackVolume(track, 0.6f);    // the user moves the fader while it plays
+        Apply(e);
+        float hand = Volume(e, track);
+        s.Events.Tick();                  // the tempo's baseline
+        e.SetBpm(131);
+        Apply(e);
+        s.Events.Tick();                  // the listener writes again
+        Flush(s);
+        float again = Volume(e, track);
+        Transport(s, e, false);
+        yield return (Math.Abs(again - 0.25f) < 1e-4 && Math.Abs(Volume(e, track) - 0.6f) < 1e-4,
+            $"scripting: a hand edit during playback becomes the value Restore goes back to (hand {hand}, listener {again}, after stop {Volume(e, track)})");
+        s.Delete(restore);
+        Flush(s);
+
+        e.SetTrackVolume(track, 0.8f);
+        var keep = s.Create("Keep", Raise(", { onStop: 'keep' }"));
+        Flush(s);
+        Transport(s, e, true);
+        Transport(s, e, false);
+        yield return (keep.Listens.All(l => l.OnStop == Nota.Scripting.Events.StopMode.Keep) && Math.Abs(Volume(e, track) - 0.25f) < 1e-4,
+            $"scripting: Keep leaves the listener's value when the transport stops ({Volume(e, track)})");
+        s.Delete(keep);
+        Flush(s);
+        e.SetBpm(120);
+    }
+
+    // T066 (SC-005): 20 beat listeners at 140 BPM over 10 minutes of offline-driven time. Every
+    // beat reaches every listener, none fails, and a frame's event work stays far below a frame.
+    private static IEnumerable<(bool, string)> RunListenerLoad(ScriptingService s, NotaEngine e)
+    {
+        e.SetBpm(140);
+        e.Seek(0);
+        var items = Enumerable.Range(0, 20)
+            .Select(i => s.Create("Beat " + i, "var n = 0; on('beat', function (ev) { n++; if (ev.beat < 1) throw new Error('beat'); });"))
+            .ToList();
+        Flush(s);
+        e.Play();
+        const int block = 768;                     // 16 ms at 48 kHz: one UI frame per tick
+        var buf = new float[2 * block];
+        double slowest = 0;
+        int ticks = 0;
+        var sw = new System.Diagnostics.Stopwatch();
+        for (; ticks < 10 * 60 * 48000 / block; ticks++)
+        {
+            e.RenderOffline(buf, block, 48000.0);
+            sw.Restart();
+            s.Events.Tick();
+            slowest = Math.Max(slowest, sw.Elapsed.TotalMilliseconds);
+            if (ticks % 64 == 0) Flush(s);         // the worker keeps up, as in a real session
+        }
+        Flush(s);
+        int beats = (int)Math.Floor(e.PositionBeats);
+        e.StopTransport();
+        Apply(e);
+        var runs = items.Select(i => s.Host.ListenerState(i.Id) is [var st] ? st : default).ToList();
+        long least = runs.Min(r => r.Runs);
+        bool allOn = runs.All(r => r.Enabled && r.Failures == 0);
+        yield return (allOn && least >= beats * 0.98 && slowest < 4.0,
+            $"scripting: 20 beat listeners over 10 min at 140 BPM: each ran {least} times for ~{beats} beats, none failed, slowest tick {slowest:F2} ms");
+        foreach (var i in items) s.Delete(i);
+        Flush(s);
+        e.Seek(0);
+        e.SetBpm(120);
+    }
 
     private static int FreePort()
     {

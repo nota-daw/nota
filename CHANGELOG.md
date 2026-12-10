@@ -48,8 +48,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   lane shows "Track automation overrides this lane". With Record engaged, moving that
   controller on your keyboard writes the lane, and the take leaves it out of the clip. MCP:
   `add_automation_lane` with `target: "midi_cc"`.
-- **Scripts and your own tools** (specs/127). A new **Scripts** tab in the detail panel
-  runs JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is
 - **Scripts and your own tools** (specs/127). A new **Scripts** panel on the right, above
   the Assistant (both can be open at once; View → Scripts or the title-bar key), runs
   JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is
@@ -65,6 +63,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   stays off until you allow it, and **Review** shows each with its text or its changes
   since you last allowed it. The Assistant knows which script is open, so
   "fix this" works, and its draft appears in the open editor.
+- **Scripts that listen** (specs/127). `on(event, handler, options)` runs a handler when
+  something happens: the transport starts or stops, a bar or beat, a section, the tempo, a
+  macro or parameter, a MIDI note or CC, the selection, a Session clip or scene launch, with a
+  filter (`{ section: "Chorus" }`). A listener's edits are performance, like automation: they
+  never enter the undo history, and when the transport stops the values it moved go back
+  (**Restore**, the default; a value you moved by hand meanwhile goes back to yours) or stay
+  (`onStop: "keep"`). One run at a time per listener, only the latest waiting event kept,
+  limits of 50 ms; three failures in a row turn a listener off and say so in the console. A
+  listener can change the project but not delete. The inspector's **Listens to** lists each
+  one, and the list tags a script that listens. Listeners start when the script is allowed
+  and on, so a trusted project's start when it opens.
 - **Edit tools in the clip editors** (#1224, #554). A tool palette in the editor's header
   picks **Select**, **Draw** or **Erase** (keys `1`, `2`, `5`). Draw places a note with
   one click — at the length and velocity its options set — and drags out its length; it

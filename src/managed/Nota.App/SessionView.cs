@@ -90,6 +90,16 @@ public sealed partial class SessionView : UserControl
 
     /// <summary>Raised to edit a filled slot's notes / audio (trackId, scene).</summary>
     public event Action<int, int>? SlotEditRequested;
+    /// <summary>A clip slot (track, scene) or a scene was launched from this view (script events, specs/127).</summary>
+    public event Action<int, int>? SlotLaunched;
+    public event Action<int>? SceneLaunched;
+
+    private void LaunchSlotHere(int trackId, int scene, float velocity = 1f)
+    {
+        if (velocity >= 1f) _engine.LaunchSlot(trackId, scene);
+        else _engine.LaunchSlotVelocity(trackId, scene, velocity);
+        SlotLaunched?.Invoke(trackId, scene);
+    }
     /// <summary>Raised when the selection lands on another slot, or on a Return / Master column
     /// (trackId, scene).</summary>
     public event Action<int, int>? SlotSelected;
@@ -438,12 +448,13 @@ public sealed partial class SessionView : UserControl
     private void LaunchSceneRow(int scene)
     {
         _engine.LaunchScene(scene);
+        SceneLaunched?.Invoke(scene);
         Select(new Selection(SelKind.Scene, 0, _selectNextOnLaunch ? Math.Min(scene + 1, _sceneCount - 1) : scene));
     }
 
     private void LaunchGroup(Column g, int scene)
     {
-        foreach (int id in g.Children) _engine.LaunchSlot(id, scene);
+        foreach (int id in g.Children) LaunchSlotHere(id, scene);
     }
 
     // #480: withdraw a queued launch before its boundary — Alt+click on a queued launch button, or
@@ -524,7 +535,7 @@ public sealed partial class SessionView : UserControl
         {
             case SlotLaunchAction.StopRecording: _engine.StopSessionRecordSlot(c.TrackId); Refresh(); break;
             case SlotLaunchAction.Record: _engine.RecordSessionSlot(c.TrackId, _sel.Scene); Refresh(); break;
-            default: _engine.LaunchSlot(c.TrackId, _sel.Scene); UpdateStates(); break;
+            default: LaunchSlotHere(c.TrackId, _sel.Scene); UpdateStates(); break;
         }
     }
 
