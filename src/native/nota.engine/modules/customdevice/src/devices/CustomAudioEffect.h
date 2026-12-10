@@ -88,7 +88,10 @@ class CustomAudioEffect final : public dsp::Device, public ICustomDevice {
     // Audio thread.
     void adoptPending() noexcept;
     void retire(LoadedProgram* p) noexcept;
-    bool runSample(LoadedProgram& p, Frame& f, int64_t& budget, int32_t& faultAt) noexcept;
+    // Run p over one chunk of cf's inputs into outL / outR: a chunk at a time when the program
+    // allows it, else sample by sample.
+    bool runChunk(LoadedProgram& p, Frame& f, ChunkFrame& cf, double* outL, double* outR, int64_t& budget,
+        int32_t& faultAt) noexcept;
     void updateTargets(const LoadedProgram& p) noexcept;
     void smoothParams(LoadedProgram& p) noexcept;
 
@@ -123,6 +126,12 @@ class CustomAudioEffect final : public dsp::Device, public ICustomDevice {
     bool playing_ = false;
 
     std::array<Tap, kMaxTaps> taps_;
+
+    // One chunk's samples (audio thread).
+    struct Scratch {
+        std::array<double, kChunk> inL{}, inR{}, zero{}, outL{}, outR{}, fadeL{}, fadeR{}, beat{};
+    };
+    Scratch scratch_;
 };
 
 } // namespace nota::customdevice

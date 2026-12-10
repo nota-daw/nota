@@ -582,6 +582,21 @@ public sealed partial class DspCompiler
 
     private int Conditional(ConditionalExpression c)
     {
+        // Both sides free of effects: compute both and select, no jump, so the process()
+        // still runs a chunk at a time in the engine (research R22).
+        if (Pure(c.Consequent) && Pure(c.Alternate))
+        {
+            int sel = Temp();
+            int top = _f.Top;
+            int t = Expr(c.Test);
+            if (t != sel) Emit(DspOp.Mov, sel, t);
+            _f.Top = top;
+            int x = Expr(c.Consequent);
+            int y = Expr(c.Alternate);
+            Emit(DspOp.Sel, sel, x, y);
+            _f.Top = top;
+            return sel;
+        }
         int dest = Temp();
         int mark = _f.Top;
         int cond = Expr(c.Test);
@@ -621,6 +636,24 @@ public sealed partial class DspCompiler
     // ---- calls -----------------------------------------------------------------------
 
     /// <summary>Compile a call; returns the first output register (outputs follow it).</summary>
+    // No assignment, no state-keeping call, no helper (which may assign): only values,
+    // operators and one-instruction maths.
+    private bool Pure(Node n)
+    {
+        switch (n)
+        {
+            case AssignmentExpression or UpdateExpression: return false;
+            case CallExpression call:
+                if (CalleeName(call.Callee) is not string name || _functions.ContainsKey(name)
+                    || !DspIntrinsics.Builtins.ContainsKey(name))
+                    return false;
+                break;
+        }
+        foreach (var child in n.ChildNodes)
+            if (child is not null && !Pure(child)) return false;
+        return true;
+    }
+
     private int Call(CallExpression call, int wanted)
     {
         if (call.Callee is MemberExpression { Computed: false, Object: Identifier obj, Property: Identifier method }

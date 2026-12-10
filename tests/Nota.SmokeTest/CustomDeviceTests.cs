@@ -29,9 +29,24 @@ internal static class CustomDeviceTests
             foreach (var r in Compiler()) yield return r;
             foreach (var r in Fuzz()) yield return r;
             foreach (var r in Running(dir)) yield return r;
+            foreach (var r in Paths(dir)) yield return r;
             foreach (var r in UndoAndTrust(dir)) yield return r;
             foreach (var r in SaveAndOpen(dir)) yield return r;
             foreach (var r in Assistant(dir)) yield return r;
+            foreach (var r in Cost(dir)) yield return r;
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
+    public static IEnumerable<(bool, string)> RunCost()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-custom-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
             foreach (var r in Cost(dir)) yield return r;
         }
         finally
@@ -263,6 +278,38 @@ internal static class CustomDeviceTests
             $"applying a working script runs again ({back:F3})");
     }
 
+    // The engine runs a process() a chunk of samples at a time when nothing in it carries from
+    // one sample to the next but call-site state, else sample by sample (research R22). Both
+    // must sound the same; a ternary without effects stays on the chunk path.
+    private static IEnumerable<(bool, string)> Paths(string dir)
+    {
+        const string Body = "    const g = 1 - smooth(depth) * (0.5 + 0.5 * lfo(rate));\n    const y = lowpass(l * g, 2000);\n";
+        const string Parms = "rate: hz(3, 0.1, 20), depth: percent(80)";
+        float[] Run(string script, Action<NotaEngine, int, int>? during = null)
+        {
+            var (e, t, d) = Make(dir);
+            using var _ = e;
+            var svc = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-paths")));
+            svc.Apply(t, d, script, checkpoint: false);
+            during?.Invoke(e, t, d);
+            return Render(e);
+        }
+        var chunked = Run(Device(Body + "    return [y, r * g];", parms: Parms), (e, t, d) => e.DeviceSetParam(t, d, 1, 0.3f));
+        var single = Run(Device(Body + "    last = y;\n    return [y, r * g];", "let last = 0;", Parms), (e, t, d) => e.DeviceSetParam(t, d, 1, 0.3f));
+        double diff = 0;
+        for (int i = 0; i < Frames; i++) diff = Math.Max(diff, Math.Abs(chunked[i] - single[i]));
+        yield return (diff == 0 && Rms(chunked, 4800, 38400) > 0.05,
+            $"a chunked process() sounds exactly like the sample-by-sample one (max difference {diff:E1})");
+
+        var rect = Run(Device("    return [l > 0 ? l : 0, r];"));
+        var dry = Run(Device("    return [l, r];"));
+        bool half = true;
+        for (int i = 0; i < Frames; i++) half &= rect[i] == Math.Max(dry[i], 0f);
+        yield return (half, "a ternary picks per sample (half-wave rectified)");
+        var branchy = Run(Device("    return [l > 0 ? lowpass(l, 20000) : 0, r];"));
+        yield return (branchy.All(x => x >= 0) && branchy.Any(x => x > 0.1f), "a ternary with a filter in one side runs only that side");
+    }
+
     private static IEnumerable<(bool, string)> UndoAndTrust(string dir)
     {
         var (e, t, d) = Make(dir);
@@ -392,10 +439,7 @@ internal static class CustomDeviceTests
         }
         double orbit = Time(9, null), trem = Time(0, tremolo);
         double vintage = Time(8, null), soft = Time(0, drive);
-        // Known gap: Orbit is a tight loop and the interpreter pays an indirect jump per
-        // instruction, so a light effect lands near 8x. Guarded against regressions here until the
-        // interpreter gets faster (fused instructions, block hoisting); SC-012 asks for 3x.
-        yield return (trem <= 12.0 * orbit, $"a tremolo script costs {trem / orbit:F2}x Nota Orbit ({trem:F0} vs {orbit:F0} ms for 8 copies, 2 s) — guard 12x; SC-012 asks 3x, not met yet");
+        yield return (trem <= 3.0 * orbit, $"a tremolo script costs {trem / orbit:F2}x Nota Orbit ({trem:F0} vs {orbit:F0} ms for 8 copies, 2 s) — at most 3x (SC-012)");
         yield return (soft <= 3.0 * vintage, $"a soft-drive script costs {soft / vintage:F2}x Nota Vintage ({soft:F0} vs {vintage:F0} ms) — at most 3x (SC-012)");
     }
 }

@@ -4,6 +4,7 @@
 #include "program/Program.h"
 
 #include "intrinsics/IntrinsicRegistry.h"
+#include "vm/Interpreter.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,7 +37,18 @@ LoadedProgram::LoadedProgram(std::shared_ptr<const ProgramImage> image, const Ve
         smoothCoef_[p.slot] = p.smoothed ? static_cast<float>(std::exp(-1000.0 / (ms * sampleRate))) : 0.0f;
     }
     const auto& reg = IntrinsicRegistry::instance();
-    for (const auto& site : img.sites) kernels_.push_back(reg.find(site.intrinsic)->kernel);
+    for (const auto& site : img.sites) {
+        const Intrinsic* fn = reg.find(site.intrinsic);
+        kernels_.push_back(fn->kernel);
+        siteIn_.push_back(fn->inputs());
+        siteOut_.push_back(fn->outputs);
+    }
+    process_ = img.entry(Role::Process);
+    chunked_ = process_ != nullptr && chunkable(img, *process_);
+    if (chunked_) {
+        chunkRegisters_.assign(static_cast<size_t>(process_->registers) * kChunk, 0.0);
+        smoothedChunk_.assign(static_cast<size_t>(kMaxParams) * kChunk, 0.0);
+    }
     reset();
 }
 
@@ -51,6 +63,7 @@ void LoadedProgram::reset() noexcept {
         std::copy(init.begin(), init.end(), buffers_[i].data);
     }
     std::fill(registers_.begin(), registers_.end(), 0.0);
+    std::fill(chunkRegisters_.begin(), chunkRegisters_.end(), 0.0);
     initialised = false;
 }
 

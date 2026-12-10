@@ -607,6 +607,15 @@ if (args.Length >= 1 && args[0] == "--custom-devices")
     return failures == 0 ? 0 : 1;
 }
 
+// The custom-effect cost comparison alone (SC-012, for interpreter work): `--custom-cost`.
+if (args.Length >= 1 && args[0] == "--custom-cost")
+{
+    Console.WriteLine("-- custom devices: cost against built-in effects --");
+    foreach (var (ok, label) in CustomDeviceTests.RunCost()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "CUSTOM COST PASSED" : $"CUSTOM COST FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+
 // Content-addressed bundle alone (fast iteration): `--bundle`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--bundle")
 {

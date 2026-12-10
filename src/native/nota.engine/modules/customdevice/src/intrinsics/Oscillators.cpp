@@ -24,6 +24,20 @@ double advance(double* phase, double hz, double sr) noexcept {
     return p;
 }
 
+// sin(2π·p) for a phase p in [0, 1): fold to a quarter turn, then an odd Taylor polynomial to
+// z^13 (|z| ≤ π/2, error below 1e-9) — several times cheaper than std::sin per sample.
+double sinTurn(double p) noexcept {
+    double x = p - std::floor(p + 0.5); // [-0.5, 0.5)
+    if (x > 0.25) x = 0.5 - x;
+    else if (x < -0.25)
+        x = -0.5 - x;
+    const double z = kTau * x, z2 = z * z;
+    return z * (1.0 + z2 * (-1.0 / 6 +
+                               z2 * (1.0 / 120 + z2 * (-1.0 / 5040 +
+                                                          z2 * (1.0 / 362880 + z2 * (-1.0 / 39916800 +
+                                                                                        z2 * (1.0 / 6227020800.0)))))));
+}
+
 double blep(double t, double dt) noexcept {
     if (dt <= 0.0) return 0.0;
     if (t < dt) {
@@ -41,7 +55,7 @@ void phasor(const double* in, double* out, double* s, const IntrinsicContext& c)
     out[0] = advance(s, in[0], c.sampleRate);
 }
 void sine(const double* in, double* out, double* s, const IntrinsicContext& c) noexcept {
-    out[0] = std::sin(kTau * advance(s, in[0], c.sampleRate));
+    out[0] = sinTurn(advance(s, in[0], c.sampleRate));
 }
 void saw(const double* in, double* out, double* s, const IntrinsicContext& c) noexcept {
     const double dt = std::fabs(in[0]) / c.sampleRate;
@@ -78,7 +92,7 @@ void lfo(const double* in, double* out, double* s, const IntrinsicContext& c) no
     case 1: out[0] = 4.0 * std::fabs(p - 0.5) - 1.0; break;
     case 2: out[0] = 2.0 * p - 1.0; break;
     case 3: out[0] = p < 0.5 ? 1.0 : -1.0; break;
-    default: out[0] = std::sin(kTau * p); break;
+    default: out[0] = sinTurn(p); break;
     }
 }
 

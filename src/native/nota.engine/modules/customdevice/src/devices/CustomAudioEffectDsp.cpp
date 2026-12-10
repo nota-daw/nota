@@ -66,14 +66,46 @@ void CustomAudioEffect::smoothParams(LoadedProgram& p) noexcept {
     }
 }
 
-bool CustomAudioEffect::runSample(LoadedProgram& p, Frame& f, int64_t& budget, int32_t& faultAt) noexcept {
-    smoothParams(p);
-    f.out[0] = f.in[0];
-    f.out[1] = f.in[1];
-    const EntryDef* e = p.image().entry(Role::Process);
-    const bool ok = e == nullptr || runEntry(p, *e, f, budget, faultAt);
-    p.advanceBuffers();
-    return ok;
+bool CustomAudioEffect::runChunk(LoadedProgram& p, Frame& f, ChunkFrame& cf, double* outL, double* outR,
+    int64_t& budget, int32_t& faultAt) noexcept {
+    const int32_t n = cf.n;
+    if (p.chunked()) {
+        double* lanes = p.smoothedChunk();
+        double* s = p.smoothed();
+        const float* coef = p.smoothingCoefficient();
+        for (const auto& def : p.image().params) {
+            const double t = targets_[def.slot], c = coef[def.slot];
+            double v = s[def.slot];
+            double* lane = lanes + static_cast<ptrdiff_t>(def.slot) * kChunk;
+            for (int32_t i = 0; i < n; ++i) {
+                v = t + c * (v - t);
+                lane[i] = v;
+            }
+            s[def.slot] = v;
+        }
+        cf.smoothed = lanes;
+        cf.out[0] = outL;
+        cf.out[1] = outR;
+        std::copy(cf.in[0], cf.in[0] + n, outL); // what a process() that writes nothing passes on
+        std::copy(cf.in[1], cf.in[1] + n, outR);
+        const bool ok = runEntryChunk(p, *p.process(), cf, budget, faultAt);
+        p.advanceBuffers(n);
+        return ok;
+    }
+    const EntryDef* e = p.process();
+    for (int32_t i = 0; i < n; ++i) {
+        f.in[0] = cf.in[0][i];
+        f.in[1] = cf.in[1][i];
+        f.globals[static_cast<int>(Global::Beat)] = cf.beat[i];
+        smoothParams(p);
+        f.out[0] = f.in[0];
+        f.out[1] = f.in[1];
+        if (e != nullptr && !runEntry(p, *e, f, budget, faultAt)) return false;
+        p.advanceBuffers();
+        outL[i] = f.out[0];
+        outR[i] = f.out[1];
+    }
+    return true;
 }
 
 void CustomAudioEffect::setTransport(double beatStart, double samplesPerBeat, bool playing) {
@@ -112,7 +144,9 @@ void CustomAudioEffect::process(float* buf, int32_t frames) {
         return; // pass the audio through
     }
 
-    const auto started = std::chrono::steady_clock::now();
+    // The clock is read only when a dropout is to be blamed: in real time, never offline.
+    const bool timed = dropoutCheck_.load(std::memory_order_relaxed) && !offlineRender();
+    const auto started = timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const double sr = current_->sampleRate();
     Frame f;
     f.params = targets_.data();
@@ -140,43 +174,65 @@ void CustomAudioEffect::process(float* buf, int32_t frames) {
         if (const EntryDef* e = current_->image().entry(Role::Block)) ok = runEntry(*current_, *e, f, budget, faultAt);
 
     int64_t fadeBudget = 2 * kMaxCostPerCall + 2 * perSample * frames;
-    bool finite = true;
-    for (int32_t i = 0; i < frames && ok; ++i) {
-        float* s = buf + 2 * i;
-        f.in[0] = s[0];
-        f.in[1] = s[1];
-        f.globals[static_cast<int>(Global::Beat)] = beat_;
-        ok = runSample(*current_, f, budget, faultAt);
-        double l = f.out[0], r = f.out[1];
+    float poison = 0.0f; // stays 0 while every sample is finite (x * 0 is NaN for inf and NaN)
+    Scratch& x = scratch_;
+    ChunkFrame cf;
+    cf.params = targets_.data();
+    cf.intrinsics = f.intrinsics;
+    std::copy(std::begin(f.globals), std::end(f.globals), std::begin(cf.globals));
+    cf.in[0] = x.inL.data();
+    cf.in[1] = x.inR.data();
+    cf.in[2] = cf.in[3] = x.zero.data();
+    cf.beat = x.beat.data();
+    for (int32_t start = 0; start < frames && ok; start += kChunk) {
+        const int32_t n = std::min(kChunk, frames - start);
+        float* s = buf + 2 * start;
+        cf.n = n;
+        const double step = playing_ ? beatsPerSample_ : 0.0;
+        for (int32_t i = 0; i < n; ++i) {
+            x.inL[static_cast<size_t>(i)] = s[2 * i];
+            x.inR[static_cast<size_t>(i)] = s[2 * i + 1];
+            x.beat[static_cast<size_t>(i)] = beat_ + step * i;
+        }
+        ok = runChunk(*current_, f, cf, x.outL.data(), x.outR.data(), budget, faultAt);
+        if (!ok) break;
         if (fading_ != nullptr) {
-            const double g = static_cast<double>(fadeLeft_) / fadeLength_;
             int32_t ignored = -1;
-            if (runSample(*fading_, f, fadeBudget, ignored)) {
-                l = l * (1.0 - g) + f.out[0] * g;
-                r = r * (1.0 - g) + f.out[1] * g;
-            }
-            if (--fadeLeft_ <= 0) {
-                retire(fading_);
-                fading_ = nullptr;
+            const bool fadeOk = runChunk(*fading_, f, cf, x.fadeL.data(), x.fadeR.data(), fadeBudget, ignored);
+            for (int32_t i = 0; i < n && fading_ != nullptr; ++i) {
+                const auto at = static_cast<size_t>(i);
+                if (fadeOk) {
+                    const double g = static_cast<double>(fadeLeft_) / fadeLength_;
+                    x.outL[at] = x.outL[at] * (1.0 - g) + x.fadeL[at] * g;
+                    x.outR[at] = x.outR[at] * (1.0 - g) + x.fadeR[at] * g;
+                }
+                if (--fadeLeft_ <= 0) {
+                    retire(fading_);
+                    fading_ = nullptr;
+                }
             }
         }
-        s[0] = static_cast<float>(l);
-        s[1] = static_cast<float>(r);
-        finite = finite && std::isfinite(s[0]) && std::isfinite(s[1]); // what the engine receives
-        if (playing_) beat_ += beatsPerSample_;
+        for (int32_t i = 0; i < n; ++i) { // checked as the engine receives it: as float
+            const auto l = static_cast<float>(x.outL[static_cast<size_t>(i)]);
+            const auto r = static_cast<float>(x.outR[static_cast<size_t>(i)]);
+            s[2 * i] = l;
+            s[2 * i + 1] = r;
+            poison += l * 0.0f + r * 0.0f;
+        }
+        beat_ += step * n;
     }
 
     if (!ok) {
         raiseFault(Fault::Overrun, faultAt, 0.0f);
         return;
     }
-    if (!finite) {
+    if (poison != 0.0f || poison != poison) {
         std::fill(buf, buf + 2 * frames, 0.0f);
         raiseFault(Fault::NonFinite, -1, 0.0f);
         return;
     }
     // A block that took longer than it lasts made the audio drop out (FR-026), never offline.
-    if (dropoutCheck_.load(std::memory_order_relaxed) && !offlineRender()) {
+    if (timed) {
         const double tookMs =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
         const double lastsMs = 1000.0 * frames / sr;

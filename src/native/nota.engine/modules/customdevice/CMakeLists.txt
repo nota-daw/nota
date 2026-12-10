@@ -14,6 +14,7 @@ set(NOTA_CUSTOMDEVICE_SOURCES
     src/program/Program.cpp
     src/program/Builder.cpp
     src/vm/Interpreter.cpp
+    src/vm/ChunkInterpreter.cpp
     src/intrinsics/IntrinsicRegistry.cpp
     src/intrinsics/Math.cpp
     src/intrinsics/Smoothing.cpp

@@ -26,8 +26,32 @@ struct Frame {
     IntrinsicContext intrinsics;
 };
 
-/// Run `entry` once. Each executed instruction takes one from `budget`; false, with the
-/// instruction's offset in `faultAt`, when it runs out.
+/// Samples one chunk call covers (research R22: dispatch paid once per chunk, not per sample).
+inline constexpr int32_t kChunk = 32;
+
+/// What a chunk call sees: kChunk samples of every per-sample input, one value of the rest.
+struct ChunkFrame {
+    int32_t n = 0;                    // samples in this chunk, 1..kChunk
+    const double* params = nullptr;   // display value per slot (the target, not smoothed)
+    const double* smoothed = nullptr; // per slot: kChunk smoothed values (slot * kChunk + i)
+    const double* in[4] = {};         // kChunk samples each: left, right, sidechain left, right
+    double* out[2] = {};              // kChunk samples each
+    const double* beat = nullptr;     // kChunk values: the playhead at each sample
+    double globals[static_cast<int>(Global::Count)] = {};
+    IntrinsicContext intrinsics;
+};
+
+/// Whether `entry` can run a chunk at a time: nothing in it carries from one sample to the
+/// next except through call-site state (no device-state stores, buffers or jumps).
+bool chunkable(const ProgramImage& image, const EntryDef& entry) noexcept;
+
+/// Run `entry` for the chunk's n samples, each register holding kChunk values. Same budget
+/// rule as runEntry, charged once per chunk.
+bool runEntryChunk(
+    LoadedProgram& program, const EntryDef& entry, ChunkFrame& frame, int64_t& budget, int32_t& faultAt) noexcept;
+
+/// Run `entry` once. Each straight run of instructions takes its length from `budget`;
+/// false, with the instruction's offset in `faultAt`, when it runs out.
 bool runEntry(LoadedProgram& program, const EntryDef& entry, Frame& frame, int64_t& budget, int32_t& faultAt) noexcept;
 
 } // namespace nota::customdevice
