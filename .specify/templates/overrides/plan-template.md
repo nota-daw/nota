@@ -83,7 +83,6 @@ src/
 ├── managed/                   # .NET 10 / Avalonia app
 │   ├── Nota.App/              # entry point
 │   ├── Nota.Application/      # use cases / services
-│   ├── Nota.Domain/           # domain model
 │   ├── Nota.Infrastructure/   # engine P/Invoke, persistence
 │   ├── Nota.Presentation/     # Avalonia UI (follow DESIGN.md)
 │   ├── Nota.Mcp/              # AI-control MCP server

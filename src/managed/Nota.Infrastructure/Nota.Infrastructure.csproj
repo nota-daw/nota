@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Infrastructure layer: P/Invoke (interop), persistence, settings, audio/midi config.
-     Implements the Application ports. Depends on Application + Domain. -->
+     Implements the Application ports. -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -13,7 +13,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nota.Application\Nota.Application.csproj" />
-    <ProjectReference Include="..\Nota.Domain\Nota.Domain.csproj" />
   </ItemGroup>
 
   <!-- Engine contract types (NotaNote, NotaTrackInfo, …) and ports live in the

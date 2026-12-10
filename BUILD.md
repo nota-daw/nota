@@ -134,7 +134,6 @@ src/native/nota.engine/        # Modular C++20 engine + optional C ABI (libnota_
     c_abi/                     # optional pure-C P/Invoke wrapper (`nota_engine`, NOTA_BUILD_C_ABI=ON)
       include/nota/nota_engine.h  # the public C ABI contract
   tests/                       # per-module CTest suites, header-compile checks, C++ OOP & C ABI tests
-src/managed/Nota.Domain/       # pure domain types
 src/managed/Nota.Application/  # ports (interfaces) and use cases
 src/managed/Nota.Infrastructure/  # P/Invoke interop, .nota persistence, services
 src/managed/Nota.Presentation/ # view-models
