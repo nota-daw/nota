@@ -229,6 +229,13 @@ public partial class MainWindow
     {
         var svc = App.Services.GetRequiredService<ScriptingService>();
         var hub = svc.Events;
+        svc.TrackNames = () =>
+        {
+            var list = new System.Collections.Generic.List<(int, string)>();
+            for (int i = 0; i < Engine.TrackCount; i++)
+                if (Engine.TryGetTrackInfo(i, out var ti)) list.Add((ti.Id, ChipTrackName(ti.Id)));
+            return list;
+        };
         if (DataContext is Nota.Presentation.MainWindowViewModel vm)
             hub.TimeSignature = () => (vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator);
         _scriptEventsTick = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };

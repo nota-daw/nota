@@ -46,6 +46,7 @@ internal static class ScriptingTests
             foreach (var r in RunListeners(service, e)) yield return r;
             foreach (var r in RunRestoreOnStop(service, e)) yield return r;
             foreach (var r in RunListenerLoad(service, e)) yield return r;
+            foreach (var r in RunToolPatch(service, e)) yield return r;
         }
         finally
         {
@@ -442,6 +443,93 @@ internal static class ScriptingTests
     }
 
     private static void Apply(NotaEngine e) => e.RenderOffline(new float[512], 256, 48000.0);
+
+    // ---- step 3: tool patches (T068) ------------------------------------------------------------
+
+    // "Alternate mute": On bar start → bar mod 2 → If = 1 → set_track_mute on, else off. It
+    // compiles, mutes the track on odd bars over 8 bars, round-trips, refuses a wrong wire with a
+    // reason, shows as script, and a failing box is named by the error's line.
+    private static IEnumerable<(bool, string)> RunToolPatch(ScriptingService s, NotaEngine e)
+    {
+        int track = e.AddAudioTrack();
+        var doc = new Nota.Scripting.Patches.PatchDocument("tool", "Alternate mute");
+        doc.AddBlock("event.bar", 60, 70, id: "bar");
+        doc.AddBlock("logic.math", 220, 150, new JsonObject { ["op"] = "mod", ["b"] = 2 }, "odd");
+        doc.AddBlock("logic.if", 300, 70, new JsonObject { ["op"] = "=", ["than"] = 1 }, "if");
+        doc.AddBlock("value.track", 10, 280, new JsonObject { ["value"] = track }, "trk");
+        doc.AddBlock("op.set_track_mute", 560, 54, new JsonObject { ["mute"] = true }, "on");
+        doc.AddBlock("op.set_track_mute", 560, 200, new JsonObject { ["mute"] = false }, "off");
+        var blocks = s.Blocks();
+        var wires = new[]
+        {
+            ("bar.fired", "if.run"), ("bar.bar", "odd.a"), ("odd.out", "if.value"), ("if.yes", "on.run"), ("if.no", "off.run"),
+            ("trk.out", "on.trackId"), ("trk.out", "off.trackId"),
+        };
+        var refused = new List<string>();
+        foreach (var (from, to) in wires)
+        {
+            var w = Nota.Scripting.Patches.PatchWire.Parse(from, to)!;
+            if (Nota.Scripting.Patches.ToolPatchCompiler.CheckWire(doc, blocks, w) is { } why) refused.Add($"{from}→{to}: {why}");
+            else doc.AddWire(w);
+        }
+        yield return (refused.Count == 0, "scripting: the Alternate mute patch wires up " + string.Join("; ", refused));
+        string? wrong = Nota.Scripting.Patches.ToolPatchCompiler.CheckWire(doc, blocks, Nota.Scripting.Patches.PatchWire.Parse("bar.fired", "odd.b")!);
+        string? twice = Nota.Scripting.Patches.ToolPatchCompiler.CheckWire(doc, blocks, Nota.Scripting.Patches.PatchWire.Parse("bar.beat", "if.value")!);
+        yield return (wrong?.Contains("event") == true && twice?.Contains("already has a wire") == true,
+            $"scripting: a wrong wire is refused with a reason ({wrong} / {twice})");
+
+        var compiled = Nota.Scripting.Patches.ToolPatchCompiler.Compile(doc, blocks);
+        yield return (compiled.Ok && compiled.Script.Contains("on(\"bar\"") && compiled.Script.Contains("nota.set_track_mute(")
+                      && compiled.Script.Contains("__mod(ev.bar, 2)"),
+            "scripting: Show as script prints the patch as JavaScript: " + (compiled.Ok ? compiled.Script.Replace("\n", " ⏎ ") : string.Join("; ", compiled.Errors)));
+        var (again, _) = Nota.Scripting.Patches.PatchDocument.Parse(doc.ToJson());
+        yield return (again is not null && again.Blocks.Count == 6 && again.Wires.Count == wires.Length && again.Position("on") == (560, 54),
+            "scripting: a patch round-trips through its JSON");
+        var extra = JsonNode.Parse(doc.ToJson())!.AsObject();
+        extra["card"] = new JsonObject { ["sections"] = new JsonArray() };
+        var (kept, _) = Nota.Scripting.Patches.PatchDocument.Parse(extra.ToJsonString());
+        yield return (kept!.ToJson().Contains("\"card\""), "scripting: keys a patch does not know are kept");
+
+        var item = s.Create("Alternate mute", doc.ToJson(), ScriptKind.ToolPatch);
+        Flush(s);
+        yield return (item.Kind == ScriptKind.ToolPatch && item.DeclarationError is null && item.Listens is [{ Event: "bar" }] && s.Host.Listening.Contains(item.Id),
+            $"scripting: a saved tool patch listens like a script ({item.DeclarationError})");
+        e.SetBpm(120);
+        e.Seek(0);
+        e.Play();
+        var buf = new float[2 * 2048];
+        var muted = new List<string>();
+        int lastBar = 0;
+        for (int guard = 0; guard < 2000 && e.PositionBeats < 31.9; guard++)
+        {
+            e.RenderOffline(buf, 2048, 48000.0);
+            s.Events.Tick();
+            Flush(s);
+            int bar = (int)Math.Floor(e.PositionBeats / 4) + 1;
+            if (bar == lastBar) continue;
+            lastBar = bar;
+            bool on = false;
+            for (int i = 0; i < e.TrackCount; i++)
+                if (e.TryGetTrackInfo(i, out var info) && info.Id == track) on = info.Muted != 0;
+            muted.Add(bar + (on ? "m" : "-"));
+        }
+        Transport(s, e, false);
+        string shape = string.Join(" ", muted);
+        yield return (shape == "1m 2- 3m 4- 5m 6- 7m 8-", "scripting: the patch mutes the track on odd bars over 8 bars: " + shape);
+        s.Delete(item);
+        Flush(s);
+
+        var tool = new Nota.Scripting.Patches.PatchDocument("tool", "Mute missing");
+        tool.AddBlock("event.run", 0, 0, id: "go");
+        tool.AddBlock("op.set_track_mute", 200, 0, new JsonObject { ["trackId"] = "nope", ["mute"] = true }, "bad");
+        tool.AddWire(Nota.Scripting.Patches.PatchWire.Parse("go.fired", "bad.run")!);
+        var t = s.Create("Mute missing", tool.ToJson(), ScriptKind.ToolPatch);
+        var run = s.RunAsync(t, null, null).GetAwaiter().GetResult();
+        string? box = s.BlockAt(t, run.ErrorLine);
+        yield return (t.Tool is { Can: Nota.Application.Assistant.Safety.Change } && !run.Ok && box == "bad",
+            $"scripting: a patch with On run is a tool, and a failing box is named ({run.Error}, line {run.ErrorLine} → {box})");
+        s.Delete(t);
+    }
 
     // ---- step 2: listeners (T056–T058, T066) ----------------------------------------------------
 

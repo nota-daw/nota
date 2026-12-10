@@ -52,6 +52,27 @@ public sealed class ScriptTools(IAudioEngine engine, IEngineDispatch dispatch, I
         => Read(() => Drafts.Draft(id is null ? null : ParseId(id), source,
             AssistantToken.CanBeCanceled ? "assistant" : "mcp", request ?? "").ToString());
 
+    [McpServerTool(Name = "draft_tool_patch"), ToolSafety(Safety.Change), Description(
+        "Write a TOOL PATCH (boxes and wires, for users who do not code) as a DRAFT for the user to review. "
+        + "The patch is JSON: { \"format\": \"nota.patch\", \"formatVersion\": 1, \"kind\": \"tool\", \"meta\": { \"name\", \"description\" }, "
+        + "\"blocks\": [ { \"id\", \"type\", \"params\": { input: value set on the box } } ], "
+        + "\"wires\": [ { \"from\": \"block.port\", \"to\": \"block.port\" } ], \"layout\": { id: [x, y] } }. "
+        + "Box types: event.run (the tool's run; output fired) and event.<transportStart|transportStop|bar|beat|section|tempo|macro|param|"
+        + "midiNote|midiCc|selection|clipLaunch|sceneLaunch> (output fired plus the event's fields, e.g. bar.bar; params onStop "
+        + "restore|keep and filters); op.<operation> for any of these MCP tools (input run, its arguments as inputs, outputs done and result); "
+        + "user.<slug> for the user's tools; logic.if (run, value, op is yes|=|≠|<|≤|>|≥, than; outputs yes, no), logic.forEach (run, list; "
+        + "each, item, index, done), logic.repeat (run, times), logic.print (run, value), logic.math (a, op + − × ÷ mod min max power, b; out), "
+        + "logic.compare, logic.and, logic.or, logic.not; value.number|text|yesNo|track (params value; out), value.random (min, max), "
+        + "value.param (a tool parameter: name, kind number|int|yesNo|text|track, min, max, default), value.get (from, path), "
+        + "list.make (a..d), list.range (count), list.length, list.get. Event outputs go to run inputs; values to value inputs. "
+        + "Omit id to make a new patch. Fails, naming the box or wire, when it does not compile. The user allows it in the Scripts panel.")]
+    public Task<string> DraftToolPatch(
+        [Description("The patch document, as JSON text")] string patch,
+        [Description("The tool patch to draft for (from list_user_tools); omit for a new one")] string? id = null,
+        [Description("What the user asked for, in a few words, shown above the draft")] string? request = null)
+        => Read(() => Drafts.DraftPatch(id is null ? null : ParseId(id), patch,
+            AssistantToken.CanBeCanceled ? "assistant" : "mcp", request ?? "").ToString());
+
     private static Guid ParseId(string id) =>
         Guid.TryParse(id, out var g) ? g : throw new ArgumentException($"\"{id}\" is not an item id");
 }

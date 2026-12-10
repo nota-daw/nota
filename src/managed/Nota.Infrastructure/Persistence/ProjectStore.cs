@@ -51,14 +51,15 @@ public sealed class ProjectStore : IProjectStore
         return new ProjectLoadResult(transport, warnings) { MissingPlugins = MissingPlugins(doc), TempoClamped = doc.TempoClamped };
     }
 
-    // The scripts to embed: one entry in the manifest each, the source in scripting/<id>.js.
+    // The scripts to embed: one entry in the manifest each, the source in scripting/<id>.js (a
+    // tool patch: scripting/<id>.patch.json). Reading follows the manifest's file name.
     private void CaptureScripts(ProjectDocument doc)
     {
         if (Scripts?.Capture() is not { Count: > 0 } items) return;
         doc.Scripting = new ScriptingDto();
         foreach (var s in items)
         {
-            string rel = $"scripting/{s.Id:D}.js";
+            string rel = s.Kind == "toolPatch" ? $"scripting/{s.Id:D}.patch.json" : $"scripting/{s.Id:D}.js";
             doc.ScriptSources[rel] = s.Source;
             doc.Scripting.Items.Add(new ScriptItemDto
             {

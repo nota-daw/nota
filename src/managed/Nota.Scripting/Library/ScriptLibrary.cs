@@ -26,7 +26,7 @@ public sealed class ScriptLibrary
             {
                 var item = JsonSerializer.Deserialize<ScriptItem>(File.ReadAllText(meta), Json);
                 if (item is null) continue;
-                string src = Path.Combine(_dir, item.Id + ".js");
+                string src = Path.Combine(_dir, item.Id + Ext(item.Kind));
                 item.Source = File.Exists(src) ? File.ReadAllText(src) : "";
                 item.Origin = ScriptOrigin.Library;
                 items.Add(item);
@@ -39,18 +39,21 @@ public sealed class ScriptLibrary
     public void Save(ScriptItem item)
     {
         Directory.CreateDirectory(_dir);
-        Write(Path.Combine(_dir, item.Id + ".js"), item.Source);
+        Write(Path.Combine(_dir, item.Id + Ext(item.Kind)), item.Source);
         Write(Path.Combine(_dir, item.Id + ".tool.json"), Meta(item));
     }
 
     public void Delete(Guid id)
     {
-        foreach (string ext in new[] { ".js", ".tool.json" })
+        foreach (string ext in new[] { ".js", ".patch.json", ".tool.json" })
         {
             string path = Path.Combine(_dir, id + ext);
             if (File.Exists(path)) File.Delete(path);
         }
     }
+
+    /// <summary>A script's source is <c>&lt;id&gt;.js</c>, a tool patch's <c>&lt;id&gt;.patch.json</c> (data-model.md § Storage).</summary>
+    public static string Ext(ScriptKind kind) => kind == ScriptKind.ToolPatch ? ".patch.json" : ".js";
 
     /// <summary>The item's metadata without its source (the source is its own file).</summary>
     public static string Meta(ScriptItem item)

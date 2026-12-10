@@ -12,6 +12,7 @@ using Nota.Mcp.Assistant;
 using Nota.Scripting.Library;
 using Nota.Scripting.Events;
 using Nota.Scripting.Model;
+using Nota.Scripting.Patches;
 using Nota.Scripting.Runtime;
 using Nota.Scripting.Tools;
 using Nota.Scripting.Trust;
@@ -37,6 +38,7 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
     {
         _library = new ScriptLibrary(scriptingDir);
         Trust = new TrustStore(scriptingDir);
+        _catalog = catalog;
         Host = new ScriptHost(catalog, engine, dispatch, refresh);
         Events = new EventHub(engine);
         Host.Events = Events;
@@ -47,6 +49,48 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
         // Listening follows every change (save, allow, off, a project opened or closed).
         Changed += () => _ = dispatch.InvokeAsync(() => { SyncListening(); return true; });
     }
+
+    private readonly Func<ToolCatalog> _catalog;
+    private readonly Dictionary<string, CompiledPatch> _compiled = new(StringComparer.Ordinal);
+
+    /// <summary>The project's tracks (id, name) for a track box's picker; the app sets it.</summary>
+    public Func<IReadOnlyList<(int Id, string Name)>>? TrackNames { get; set; }
+
+    /// <summary>The boxes a tool patch can use now (the catalogue's operations and the user's tools).</summary>
+    public ToolBlocks Blocks() => new(_catalog());
+
+    /// <summary>A tool patch's lowered script, its errors and its line → box map (cached by text).</summary>
+    public CompiledPatch CompilePatch(string source)
+    {
+        lock (_compiled)
+            if (_compiled.TryGetValue(source, out var hit)) return hit;
+        var (doc, error) = PatchDocument.Parse(source);
+        var compiled = doc is null
+            ? new CompiledPatch("", [new PatchError(error!)], [])
+            : ToolPatchCompiler.Compile(doc, Blocks());
+        lock (_compiled)
+        {
+            if (_compiled.Count > 64) _compiled.Clear();
+            _compiled[source] = compiled;
+        }
+        return compiled;
+    }
+
+    /// <summary>What the runtime runs for this text: a script as it is; a tool patch lowered (a
+    /// patch that does not compile becomes a script that stops with the first error).</summary>
+    public string CodeOf(ScriptKind kind, string source)
+    {
+        if (kind != ScriptKind.ToolPatch) return source;
+        var c = CompilePatch(source);
+        return c.Ok ? c.Script + ToolPatchCompiler.Helpers
+            : "throw new Error(" + System.Text.Json.JsonSerializer.Serialize(c.Errors[0].ToString()) + ");";
+    }
+
+    public string CodeOf(ScriptItem item) => CodeOf(item.Kind, item.Source);
+
+    /// <summary>The box an error line of a tool patch's run came from (US5-3).</summary>
+    public string? BlockAt(ScriptItem item, int? line) =>
+        item.Kind == ScriptKind.ToolPatch ? CompilePatch(item.Source).BlockAt(line) : null;
 
     /// <summary>The events listeners get; the app feeds it (position timer, MIDI, selection).</summary>
     public EventHub Events { get; }
@@ -71,7 +115,7 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
             if (!_listening.ContainsKey(item.Id))
             {
                 _listening[item.Id] = item.Source;
-                _ = Host.StartListeningAsync(item.Id, item.Source, item.Name, Safety.Change);
+                _ = Host.StartListeningAsync(item.Id, CodeOf(item), item.Name, Safety.Change);
             }
     }
 
@@ -90,9 +134,10 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
         : item.Enabled ? ScriptTrustState.Allowed : ScriptTrustState.Disabled;
 
     /// <summary>Make a new script in the library. Trusted: it was written here.</summary>
-    public ScriptItem Create(string name, string source = "")
+    public ScriptItem Create(string name, string source = "", ScriptKind kind = ScriptKind.Script)
     {
-        var item = new ScriptItem { Name = UniqueName(name), Source = source };
+        if (kind == ScriptKind.ToolPatch && source.Length == 0) source = new PatchDocument("tool", name).ToJson();
+        var item = new ScriptItem { Name = UniqueName(name), Source = source, Kind = kind };
         string? problem = Save(item, source, allowRename: false);
         if (problem is not null) item.DeclarationError = problem;
         return item;
@@ -102,7 +147,7 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
     /// declaration is read; a tool whose name clashes is refused (FR-009) and nothing is saved.</summary>
     public string? Save(ScriptItem item, string source, bool allowRename = true)
     {
-        var (tool, error, line) = Host.Declare(source, out var listens);
+        var (tool, error, line) = Host.Declare(CodeOf(item.Kind, source), out var listens);
         if (tool is not null && Clash(item.Id, tool) is { } clash) return clash;
         item.Source = source;
         item.Tool = tool;
@@ -178,7 +223,7 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
         if (TrustOf(item) == ScriptTrustState.Untrusted)
             return Task.FromResult(new RunResult(false, null, "This script is off until you allow it", null, TimeSpan.Zero, false, false));
         var ceiling = item.Tool?.Can ?? Safety.Destroy;
-        return Host.RunAsync(new RunRequest(item.Source, item.Name, ceiling, null, ScriptLimits.OneShot, confirmDestroy, console), ct);
+        return Host.RunAsync(new RunRequest(CodeOf(item), item.Name, ceiling, null, ScriptLimits.OneShot, confirmDestroy, console), ct);
     }
 
     // ---- the open project (format v38) ------------------------------------------------------
@@ -243,7 +288,7 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
     private void Redeclare(ScriptItem item)
     {
         if (!Trust.IsAllowed(Fingerprint.Of(item.Source))) { item.Tool = null; item.Listens = []; return; }
-        var (tool, error, line) = Host.Declare(item.Source, out var listens);
+        var (tool, error, line) = Host.Declare(CodeOf(item), out var listens);
         item.Listens = listens;
         item.Tool = tool is not null && Clash(item.Id, tool) is null ? tool : null;
         item.DeclarationError = error is null ? (tool is not null && item.Tool is null ? Clash(item.Id, tool) : null)

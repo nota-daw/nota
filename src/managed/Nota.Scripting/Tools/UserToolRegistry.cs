@@ -57,7 +57,7 @@ public sealed class UserToolRegistry : IUserToolSource, IScriptDrafts
     {
         if (item.Tool is not { } tool || _service.TrustOf(item) != ScriptTrustState.Allowed)
             return Task.FromResult(new RunResult(false, null, $"{item.Name} is off", null, TimeSpan.Zero, false, false));
-        return _service.Host.RunAsync(new RunRequest(item.Source, item.Name, tool.Can, arguments, ScriptLimits.OneShot, confirmDestroy, console), ct);
+        return _service.Host.RunAsync(new RunRequest(_service.CodeOf(item), item.Name, tool.Can, arguments, ScriptLimits.OneShot, confirmDestroy, console), ct);
     }
 
     // ---- IScriptDrafts (ScriptTools) ----------------------------------------------------------
@@ -75,17 +75,32 @@ public sealed class UserToolRegistry : IUserToolSource, IScriptDrafts
             i.Tool is { } t ? JsonSerializer.Serialize(new { name = t.Name, description = t.Description, can = CatalogBridge.Word(t.Can), schema = JsonDocument.Parse(t.SchemaJson()).RootElement }) : null)
         : null;
 
-    public Guid Draft(Guid? id, string source, string by, string request)
+    public Guid Draft(Guid? id, string source, string by, string request) => Draft(id, source, by, request, ScriptKind.Script);
+
+    /// <summary>A tool patch's draft (draft_tool_patch, T075): the patch must compile.</summary>
+    public Guid DraftPatch(Guid? id, string patch, string by, string request)
     {
-        var (tool, error, line) = _service.Host.Declare(source);
+        var compiled = _service.CompilePatch(patch);
+        if (!compiled.Ok) throw new ArgumentException(string.Join("; ", compiled.Errors.Take(5)));
+        return Draft(id, patch, by, request, ScriptKind.ToolPatch);
+    }
+
+    private Guid Draft(Guid? id, string source, string by, string request, ScriptKind kind)
+    {
+        var (tool, error, line) = _service.Host.Declare(_service.CodeOf(kind, source));
         if (error is not null) throw new ArgumentException(line is { } l ? $"Line {l}: {error}" : error);
         ScriptItem item;
         if (id is { } existing)
+        {
             item = _service.Find(existing) ?? throw new ArgumentException($"There is no script with id {existing}");
+            if (item.Kind != kind)
+                throw new ArgumentException(item.Kind == ScriptKind.ToolPatch
+                    ? "That item is a tool patch: draft it with draft_tool_patch" : "That item is a script: draft it with draft_user_tool");
+        }
         else
         {
-            // A new item starts as an empty, allowed script whose whole text is the draft.
-            item = _service.Create(tool?.Name ?? "New script");
+            // A new item starts as an empty, allowed item whose whole text is the draft.
+            item = _service.Create(tool?.Name ?? (kind == ScriptKind.ToolPatch ? "New patch" : "New script"), "", kind);
         }
         if (tool is not null && _service.Clash(item.Id, tool) is { } clash) throw new ArgumentException(clash);
         item.Draft = new Draft(source, by, request, DateTimeOffset.Now);

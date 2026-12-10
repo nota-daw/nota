@@ -75,10 +75,14 @@ internal sealed partial class ScriptsPanel : Grid
         _search.TextChanged += (_, _) => RebuildList();
         var newBtn = new Button { Classes = { "ghost" }, Content = Loc.T("scripts.new_script"), HorizontalAlignment = HorizontalAlignment.Left };
         newBtn.Click += (_, _) => { _pick!.Hide(); NewScript(); };
+        var newPatch = new Button { Classes = { "ghost" }, Content = Loc.T("scripts.new_patch"), HorizontalAlignment = HorizontalAlignment.Left };
+        ToolTip.SetTip(newPatch, Loc.T("scripts.new_patch_tip"));
+        newPatch.Click += (_, _) => { _pick!.Hide(); NewPatch(); };
         var listPane = new DockPanel { Width = 300, MaxHeight = 420 };
         DockPanel.SetDock(_search, Dock.Top);
         listPane.Children.Add(_search);
-        var foot = new Border { Padding = new Thickness(8, 6), BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 1, 0, 0), Child = newBtn };
+        var foot = new Border { Padding = new Thickness(8, 6), BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { newBtn, newPatch } } };
         DockPanel.SetDock(foot, Dock.Bottom);
         listPane.Children.Add(foot);
         listPane.Children.Add(new ScrollViewer { Content = _list, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
@@ -123,6 +127,7 @@ internal sealed partial class ScriptsPanel : Grid
             (Loc.T("scripts.draft.discard"), false, DiscardDraft),
             (Loc.T("scripts.draft.allow"), true, AllowDraft));
         _problem = Bar(GlyphKind.Cross, NotaPalette.Danger);
+        _patch = Bar(GlyphKind.Patch, NotaPalette.TextSecondary, (Loc.T("scripts.patch.open"), true, OpenPatch));
 
         _editor.TextChanged += (_, _) => { if (_loading || _showingDraft) return; _dirty = true; UpdateHeader(); };
         _editor.TextArea.Caret.PositionChanged += (_, _) => UpdateStatus();
@@ -170,6 +175,7 @@ internal sealed partial class ScriptsPanel : Grid
         _body.Children.Add(Row(_trust.Bar, 0));
         _body.Children.Add(Row(_draft.Bar, 1));
         _body.Children.Add(Row(_problem.Bar, 2));
+        _body.Children.Add(Row(_patch.Bar, 2));
         _body.Children.Add(Row(_editor, 3));
         _body.Children.Add(Row(new Border { BorderBrush = NotaPalette.Seam, BorderThickness = new Thickness(0, 1, 0, 0), Child = inspectorPane }, 4));
         _body.Children.Add(Row(new Border { BorderBrush = NotaPalette.Seam, BorderThickness = new Thickness(0, 1, 0, 0), Child = consolePane }, 5));
@@ -220,6 +226,28 @@ internal sealed partial class ScriptsPanel : Grid
     }
 
     public void Focus(ScriptItem item) { Select(item); _editor.Focus(); }
+
+    private readonly (Border Bar, TextBlock Text) _patch;
+
+    /// <summary>A new tool patch (US5): made in the list, opened in the Patch editor.</summary>
+    public void NewPatch()
+    {
+        var item = _svc.Create(Loc.T("scripts.untitled_patch"), "", ScriptKind.ToolPatch);
+        Select(item);
+        OpenPatch();
+    }
+
+    private void OpenPatch()
+    {
+        if (_item is { Kind: ScriptKind.ToolPatch } item)
+            PatchEditor.Show(_svc, item, TopLevel.GetTopLevel(this) as Window, _ask);
+    }
+
+    // A tool patch shows here as the script it runs as, read-only (Show as script, FR-018).
+    private string Shown(ScriptItem item, string source) =>
+        item.Kind != ScriptKind.ToolPatch ? source
+        : _svc.CompilePatch(source) is { Ok: true } c ? c.Script
+        : string.Join("\n", _svc.CompilePatch(source).Errors.Select(e => "// " + e));
 
     public void NewScript()
     {
@@ -284,7 +312,7 @@ internal sealed partial class ScriptsPanel : Grid
             DockPanel.SetDock(chip, Dock.Right);
             row.Children.Add(chip);
         }
-        var glyph = new Glyph { Kind = item.Tool is null ? GlyphKind.Doc : GlyphKind.Action, Width = 12, Height = 12, Margin = new Thickness(0, 0, 8, 0), Foreground = NotaPalette.TextSecondary };
+        var glyph = new Glyph { Kind = item.Kind == ScriptKind.ToolPatch ? GlyphKind.Patch : item.Tool is null ? GlyphKind.Doc : GlyphKind.Action, Width = 12, Height = 12, Margin = new Thickness(0, 0, 8, 0), Foreground = NotaPalette.TextSecondary };
         DockPanel.SetDock(glyph, Dock.Left);
         row.Children.Add(glyph);
         row.Children.Add(name);
@@ -364,8 +392,8 @@ internal sealed partial class ScriptsPanel : Grid
         if (!keepText)
         {
             _loading = true;
-            if (_showingDraft) _editor.LoadDiff(LineDiff.Compute(item.Source, item.Draft!.Source));
-            else _editor.Load(item.Source, readOnly: false);
+            if (_showingDraft) _editor.LoadDiff(LineDiff.Compute(Shown(item, item.Source), Shown(item, item.Draft!.Source)));
+            else _editor.Load(Shown(item, item.Source), readOnly: item.Kind == ScriptKind.ToolPatch);
             _loading = false;
         }
         var trust = _svc.TrustOf(item);
@@ -373,7 +401,7 @@ internal sealed partial class ScriptsPanel : Grid
         _trust.Bar.IsVisible = trust == ScriptTrustState.Untrusted;
         if (item.Draft is { } d)
         {
-            var (added, removed) = LineDiff.Count(item.Source, d.Source);
+            var (added, removed) = LineDiff.Count(Shown(item, item.Source), Shown(item, d.Source));
             string from = d.By == "assistant" ? Loc.T("scripts.draft.from_assistant") : Loc.T("scripts.draft.from_mcp");
             _draft.Text.Text = (d.Request.Length > 0 ? $"{from} · “{d.Request}” · " : from + " · ")
                                + Loc.F("scripts.draft.lines", added, removed) + " " + Loc.T("scripts.draft.keeps_running");
@@ -382,6 +410,8 @@ internal sealed partial class ScriptsPanel : Grid
         _draft.Bar.IsVisible = item.Draft is not null;
         _problem.Text.Text = item.DeclarationError ?? "";
         _problem.Bar.IsVisible = item.DeclarationError is not null;
+        _patch.Text.Text = Loc.T("scripts.patch.bar");
+        _patch.Bar.IsVisible = item.Kind == ScriptKind.ToolPatch;
         UpdateHeader();
         UpdateStatus();
     }
@@ -433,7 +463,7 @@ internal sealed partial class ScriptsPanel : Grid
 
     private bool Save()
     {
-        if (_item is not { } item || _showingDraft) return true;
+        if (_item is not { } item || _showingDraft || item.Kind == ScriptKind.ToolPatch) return true;
         string? clash = _svc.Save(item, _editor.Text);
         if (clash is not null)
         {
