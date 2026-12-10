@@ -198,18 +198,18 @@ the user waived it for the spec only).
 
 ### Tests for US5
 
-- [ ] T068 [P] [US5] Smoke case `ScriptingTests.RunToolPatch()`: the "Alternate mute" patch (On bar start → If bar odd → set_track_mute) compiles, runs over 8 bars and mutes track 1 on odd bars; an incompatible wire is refused with a reason; Show as script returns JavaScript that does the same (US5-2, FR-020)
+- [X] T068 [P] [US5] Smoke case `ScriptingTests.RunToolPatch()`: the "Alternate mute" patch (On bar start → If bar odd → set_track_mute) compiles, runs over 8 bars and mutes track 1 on odd bars; an incompatible wire is refused with a reason; Show as script returns JavaScript that does the same (US5-2, FR-020)
 
 ### Implementation for US5
 
-- [ ] T069 [US5] Patch document model and JSON round-trip (format "nota.patch", `formatVersion` 1, blocks, wires, layout; unknown keys kept) in `src/managed/Nota.Scripting/Patches/PatchDocument.cs` (contracts/patch-format.md)
-- [ ] T070 [US5] Tool-patch block catalogue (`event.*`, `op.<catalogue name>` generated from `ToolCatalog` schemas, `user.<slug>`, `logic.*`, `value.*`, `list.*`) with port types `event` and `value`, in `src/managed/Nota.Scripting/Patches/ToolBlocks.cs`
-- [ ] T071 [US5] `ToolPatchCompiler` in `src/managed/Nota.Scripting/Patches/ToolPatchCompiler.cs`: type checks, lowering to the script IR run by `ScriptHost`, and printing that IR as read-only JavaScript (FR-020, research R12)
-- [ ] T072 [US5] `PatchEditor` control (hosted in a window for tool patches, and in the device editor window from step 7) in `src/managed/Nota.App/Scripting/PatchEditor.cs`: header (name and origin; Show as script; Listening state), block browser with search and group counts, dotted board — mockup.html § 3
-- [ ] T073 [US5] Board interactions in `src/managed/Nota.App/Scripting/PatchBoard.cs` (+ `.Wires.cs`, `.Boxes.cs`): drag from the browser, move boxes, wire from port to port with live type checking and a refusal tooltip, delete, select (orange outline), dashed event wires and solid value wires, port shapes (square event, diamond value, round audio, diamond control in Steel — device port kinds are drawn from step 7) — every edit undoable (FR-019)
-- [ ] T074 [US5] Box rendering in `src/managed/Nota.App/Scripting/PatchBox.cs`: raised like a Modular node (corner 7, `Shadow.Card`), header 22 tinted by family (event orange wash 16 %, operation Steel 24 %, logic `DeviceHeader`, audio `Success` 22 %, control T6 24 %), 18-px rows with inline values, error highlight on a failing box (US5-3)
-- [ ] T075 [US5] Enable `draft_tool_patch` in `ScriptTools` and open tool patches from the Scripts list (Script | Patch toggle)
-- [ ] T076 [US5] PR gates for delivery step 3 (Phase 13 closing tasks)
+- [X] T069 [US5] Patch document model and JSON round-trip (format "nota.patch", `formatVersion` 1, blocks, wires, layout; unknown keys kept) in `src/managed/Nota.Scripting/Patches/PatchDocument.cs` (contracts/patch-format.md)
+- [X] T070 [US5] Tool-patch block catalogue (`event.*`, `op.<catalogue name>` generated from `ToolCatalog` schemas, `user.<slug>`, `logic.*`, `value.*`, `list.*`) with port types `event` and `value`, in `src/managed/Nota.Scripting/Patches/ToolBlocks.cs`
+- [X] T071 [US5] `ToolPatchCompiler` in `src/managed/Nota.Scripting/Patches/ToolPatchCompiler.cs`: type checks, lowering to the script IR run by `ScriptHost`, and printing that IR as read-only JavaScript (FR-020, research R12)
+- [X] T072 [US5] `PatchEditor` control (hosted in a window for tool patches, and in the device editor window from step 7) in `src/managed/Nota.App/Scripting/PatchEditor.cs`: header (name and origin; Show as script; Listening state), block browser with search and group counts, dotted board — mockup.html § 3
+- [X] T073 [US5] Board interactions in `src/managed/Nota.App/Scripting/PatchBoard.cs` (+ `.Wires.cs`, `.Boxes.cs`): drag from the browser, move boxes, wire from port to port with live type checking and a refusal tooltip, delete, select (orange outline), dashed event wires and solid value wires, port shapes (square event, diamond value, round audio, diamond control in Steel — device port kinds are drawn from step 7) — every edit undoable (FR-019)
+- [X] T074 [US5] Box rendering in `src/managed/Nota.App/Scripting/PatchBox.cs`: raised like a Modular node (corner 7, `Shadow.Card`), header 22 tinted by family (event orange wash 16 %, operation Steel 24 %, logic `DeviceHeader`, audio `Success` 22 %, control T6 24 %), 18-px rows with inline values, error highlight on a failing box (US5-3)
+- [X] T075 [US5] Enable `draft_tool_patch` in `ScriptTools` and open tool patches from the Scripts list (Script | Patch toggle)
+- [X] T076 [US5] PR gates for delivery step 3 (Phase 13 closing tasks)
 
 ---
 

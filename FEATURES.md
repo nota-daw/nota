@@ -2148,6 +2148,14 @@ Coverage:
   value to restore) or kept. One run at a time per listener, the latest event kept; 50 ms,
   500 k statements, 16 MB; three failures in a row turn it off. Change, never destroy. The
   inspector's Listens to shows each with its filter, On stop and whether it is on.
+- **Tool patches**: a tool drawn as boxes and wires in the **Patch editor** (New tool patch
+  in the Scripts list). Boxes: 14 events, every catalogue operation, the user's tools, If,
+  For each, Repeat, Print, Math, Compare, And/Or/Not, values (number, text, yes/no, track,
+  random, tool parameter, get), lists. Event wires dashed, value wires solid, checked as you
+  wire (a refused wire says why); unwired inputs set on the box; errors outlined on the box,
+  a failed run's box too. Undo / Redo, saved on every change; Show as script prints the
+  JavaScript it lowers to (read-only). Saved as `<id>.patch.json` in the library or the
+  project. MCP `draft_tool_patch` drafts one for review.
 - **Trust**: scripts are saved in the library or embedded in the project (format v38). A
   project's script from outside this Nota opens off until you allow it; changing a script
   outside Nota turns it off again. **Review** lists them, each with its text or its changes

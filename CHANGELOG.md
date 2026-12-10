@@ -74,6 +74,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   listener can change the project but not delete. The inspector's **Listens to** lists each
   one, and the list tags a script that listens. Listeners start when the script is allowed
   and on, so a trusted project's start when it opens.
+- **Tool patches** (specs/127). Draw a tool as boxes and wires instead of code: **New tool
+  patch** in the Scripts list opens the **Patch editor**. Pick boxes from the browser
+  (events, every operation, your own tools, logic and values), drag from an output to an
+  input to wire them; a wire that cannot work turns red and says why, and a box with a
+  problem is outlined in red. Values you don't wire are set on the box. **On run** makes the
+  patch a tool (in the palette, on a key or MIDI, for the Assistant), the event boxes make
+  it listen like a script. Every change is one Undo step and is saved at once; **Show as
+  script** prints the JavaScript it runs as. A failed run marks the box it stopped at. The
+  Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 - **Edit tools in the clip editors** (#1224, #554). A tool palette in the editor's header
   picks **Select**, **Draw** or **Erase** (keys `1`, `2`, `5`). Draw places a note with
   one click — at the length and velocity its options set — and drags out its length; it
