@@ -4,6 +4,7 @@
 // Registration — populates nota::dsp::DeviceRegistry with all built-in devices and exposes cross-module helpers.
 
 #include "nota/devices/Register.h"
+#include "nota/customdevice/CustomDeviceApi.h"
 
 #include "effects/amp/Amp.h"
 #include "effects/auto_filter/AutoFilter.h"
@@ -118,6 +119,7 @@ void doRegisterAll() {
     regFx(AudioEffectKind::Chorus, [] { return std::make_shared<Chorus>(); });
     regFx(AudioEffectKind::Vocoder, [] { return std::make_shared<Vocoder>(); });
     regFx(AudioEffectKind::Color, [] { return std::make_shared<Color>(); });
+    regFx(AudioEffectKind::Custom, [] { return nota::customdevice::makeCustomAudioEffect(); });
 
     regInst(InstrumentKind::Synth, [] { return std::make_shared<Synth>(); });
     regInst(InstrumentKind::Sampler, [] { return std::make_shared<Sampler>(); });

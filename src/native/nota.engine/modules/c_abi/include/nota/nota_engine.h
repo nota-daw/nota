@@ -3873,6 +3873,62 @@ typedef enum NotaGamepadAxis {
  * matters, so the UI samples this on its own tick. */
 NOTA_API int32_t nota_gamepad_axis_values(NotaEngine* engine, int32_t pad, int32_t* out, int32_t max);
 
+/* ---- Custom devices (specs/127 step 4) ------------------------------------ */
+/* A Custom device runs a device program compiled from a user's DSP script
+ * (specs/127 contracts/device-program.md). chain: 0 audio effects (1 MIDI and 2 the
+ * instrument come in later steps and are refused for now). Message thread unless noted. */
+typedef struct NotaCustomProgram NotaCustomProgram; /* opaque, owned by the caller until set */
+
+typedef struct NotaCustomError {
+    int32_t code;        /* 0 none; see customdevice::ErrorCode */
+    int32_t code_offset; /* the instruction it is about, -1 when none */
+    char message[256];   /* UTF-8, NUL-terminated */
+} NotaCustomError;
+
+/* The intrinsic catalogue for a kind (0 audio, 1 MIDI, 2 instrument) as UTF-8 JSON: id,
+ * name, family, args (name, default), outputs, state, cost, rate, description. Copied into
+ * out (NUL-terminated when it fits); returns the length needed without the NUL. */
+NOTA_API int32_t nota_engine_custom_intrinsics_json(NotaEngine* engine, int32_t kind, char* out, int32_t capacity);
+
+/* Verify a device program and allocate one instance's memory. NULL + error on refusal. */
+NOTA_API NotaCustomProgram* nota_engine_custom_program_load(
+    NotaEngine* engine, const uint8_t* bytes, int32_t length, NotaCustomError* error);
+NOTA_API void nota_engine_custom_program_free(NotaCustomProgram* program); /* only if never set */
+
+/* Hand a program to a Custom device; the engine takes ownership in every case. The audio
+ * thread swaps it in at its next block with a 10 ms cross-fade and parameter values carry
+ * over by parameter id. checkpoint 1 makes it one undo step ("Edit custom device"): undo
+ * restores the earlier state, whose fingerprint (nota_engine_custom_fingerprint which 0)
+ * names the program to set again. NOTA_ERR_INVALID_ARG when the device is not a Custom device. */
+NOTA_API NotaResult nota_engine_custom_set(NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index,
+    NotaCustomProgram* program, int32_t checkpoint);
+
+/* Fault state: 0 running, 1 non-finite, 2 dropout, 3 untrusted, 4 no program, 5 over-run;
+ * -1 when the device is not a Custom device. *at_beat: where it happened; *overrun_ms for
+ * 2; *code_offset for 5. Any pointer may be NULL. Lock-free. */
+NOTA_API int32_t nota_engine_custom_fault(const NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index, double* at_beat, float* overrun_ms, int32_t* code_offset);
+/* Clear a fault: the program restarts from its initial state at the next block. */
+NOTA_API void nota_engine_custom_clear_fault(NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index);
+/* An untrusted device does not run its program (it passes audio through). */
+NOTA_API void nota_engine_custom_set_trusted(
+    NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index, int32_t trusted);
+/* The latest values sent to a scope or meter tap (0–3). Returns the count copied. Lock-free. */
+NOTA_API int32_t nota_engine_custom_tap_read(const NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index, int32_t tap_id, float* out, int32_t max_n);
+/* A program's SHA-256, 32 bytes into out. which 0: the program the device should run (the
+ * last one set, or the one restored state names after undo or a project opening); which 1:
+ * the one it runs now. When they differ, set the program named by 0. Returns 1, or 0 when
+ * the device is not a Custom device. */
+NOTA_API int32_t nota_engine_custom_fingerprint(
+    const NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index, int32_t which, uint8_t* out32);
+/* A parameter slot's value in its display unit (Hz, dB, ms…). Returns 1, or 0. */
+NOTA_API int32_t nota_engine_custom_param_display(
+    const NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index, int32_t slot, double* value);
+/* The custom device module's self-tests: returns the failure count, a line per check in out
+ * (NUL-terminated, truncated to capacity). */
+NOTA_API int32_t nota_engine_custom_self_test(char* out, int32_t capacity);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

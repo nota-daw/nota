@@ -7,12 +7,14 @@
 #include "devices/DeviceOps.h"
 #include "tracks/TrackOps.h"
 
+#include "nota/customdevice/CustomDeviceApi.h"
 #include "nota/dsp/EditorPreview.h"
 #include "nota/engine/Device.h"
 #include "nota/engine/Engine.h"
 #include "nota/engine/Rack.h"
 #include "nota/engine/Types.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -309,6 +311,20 @@ int32_t Engine::Device::scope(float* out, int32_t maxSamples) const {
     if (family_ == engine::DeviceFamily::MidiEffect)
         return p->runtime.devices().midiEffectScope(trackId_, idx, out, maxSamples);
     return p->runtime.devices().deviceScope(trackId_, idx, out, maxSamples);
+}
+bool Engine::Device::recordStateStep(const uint8_t* before, int32_t size) {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t idx = -1;
+    if (!resolve(p, idx) || family_ != engine::DeviceFamily::AudioEffect || (before == nullptr && size > 0))
+        return false;
+    return p->runtime.devices().recordDeviceState(
+        trackId_, idx, std::vector<uint8_t>(before, before + std::max<int32_t>(0, size)));
+}
+customdevice::ICustomDevice* Engine::Device::custom() const {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t idx = -1;
+    if (!resolve(p, idx) || family_ != engine::DeviceFamily::AudioEffect) return nullptr;
+    return customdevice::asCustomDevice(p->runtime.devices().deviceAt(trackId_, idx));
 }
 void Engine::Device::action(int32_t id, int32_t iarg, float farg) {
     std::shared_ptr<Engine::Impl> p;

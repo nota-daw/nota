@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// Custom audio effects (specs/127, delivery step 4): the engine module's own checks, the DSP
+// compiler's refusals and a fuzz of script text (whatever compiles, the engine accepts), and
+// scripts running in the engine — gain, tremolo, a delay, a lowpass, a non-finite fault, apply
+// with undo, trust and a project saved and opened again.
+// Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --custom-devices`.
+
+using Nota.Infrastructure;
+using Nota.Scripting.Devices;
+using Nota.Scripting.Dsp;
+using Nota.Scripting.Trust;
+
+namespace Nota.SmokeTest;
+
+internal static class CustomDeviceTests
+{
+    private const int Sr = 48000;
+    private const int Frames = Sr;   // one second
+
+    public static IEnumerable<(bool, string)> RunAll()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-custom-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            foreach (var r in SelfTests()) yield return r;
+            foreach (var r in Compiler()) yield return r;
+            foreach (var r in Fuzz()) yield return r;
+            foreach (var r in Running(dir)) yield return r;
+            foreach (var r in UndoAndTrust(dir)) yield return r;
+            foreach (var r in SaveAndOpen(dir)) yield return r;
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
+    // ---- the engine module -----------------------------------------------------------
+
+    private static IEnumerable<(bool, string)> SelfTests()
+    {
+        using var e = new NotaEngine();
+        var (failures, report) = e.CustomSelfTest();
+        if (failures > 0) Console.WriteLine(report);
+        yield return (failures == 0 && report.Contains("PASS"), $"custom device module self-tests pass ({failures} failures)");
+        var lib = DspIntrinsics.FromJson(e.CustomIntrinsicsJson(0));
+        yield return (lib.Find("lowpass") is { Outputs: 1 } && lib.Find("svf") is { Outputs: 3 } && lib.Find("spin") is null,
+            "the DSP library lists the filters and hides test-only intrinsics");
+    }
+
+    // ---- the compiler ----------------------------------------------------------------
+
+    private static DspIntrinsics? _lib;
+    private static DspIntrinsics Lib()
+    {
+        if (_lib is null)
+        {
+            using var e = new NotaEngine();
+            _lib = DspIntrinsics.FromJson(e.CustomIntrinsicsJson(0));
+        }
+        return _lib;
+    }
+
+    private static string Device(string body, string extra = "", string parms = "") =>
+        $$"""
+        {{extra}}
+        export default device({
+          kind: "audio",
+          params: { {{parms}} },
+          process(l, r) {
+        {{body}}
+          },
+        });
+        """;
+
+    private static IEnumerable<(bool, string)> Compiler()
+    {
+        var lib = Lib();
+        using var e = new NotaEngine();
+        var starter = DspCompiler.Compile(CustomDeviceService.StarterScript, lib);
+        yield return (starter.Ok && e.CustomCheckProgram(starter.Bytes) is null, "the starter script compiles and the engine accepts it");
+        var again = DspCompiler.Compile(CustomDeviceService.StarterScript, lib);
+        yield return (again.Bytes.AsSpan().SequenceEqual(starter.Bytes), "compiling is deterministic (same text, same fingerprint)");
+
+        (string Source, string Message, int Line)[] refusals =
+        [
+            (Device("    let i = 0;\n    while (i < 4) { i++; }\n    return l;"), "This loop has no fixed bound.", 7),
+            (Device("    return f(l);", "const f = x => f(x);"), "Recursion is not allowed.", 1),
+            (Device("    const o = { a: 1 };\n    return l;"), "Objects cannot be created in a device.", 6),
+            (Device("    const s = \"hi\";\n    return l;"), "Text is only allowed in names and labels.", 6),
+            (Device("    return [l * nope, r];"), "Unknown name \"nope\".", 6),
+            (Device("    return this;"), "this is not available in a device.", 6),
+            (Device("    for (let i = 0; i < 1000; i++) { l = l * 0.5; }\n    return l;"), "This loop has no fixed bound of 256 or fewer.", 6),
+            (Device("    gain = 1;\n    return l;", parms: "gain: percent(50)"), "\"gain\" is a parameter: the device reads it, the user sets it.", 6),
+            (Device("    const [a, b] = lowpass(l, 1000);\n    return a;"), "lowpass gives one value.", 6),
+            ("export default device({ kind: \"midi\" });", "Only audio effects can be built in this version.", 1),
+        ];
+        foreach (var (source, message, line) in refusals)
+        {
+            var r = DspCompiler.Compile(source, lib);
+            var first = r.Errors.FirstOrDefault();
+            yield return (!r.Ok && first is not null && first.Message == message && first.Line == line,
+                $"refused with \"{message}\" at line {line} (got {first})");
+        }
+
+        var svf = DspCompiler.Compile(Device("    const [lo, bp, hi] = svf(l, 800, 2);\n    return [lo + hi, bp];"), lib);
+        yield return (svf.Ok && e.CustomCheckProgram(svf.Bytes) is null, "a three-output intrinsic takes const [a, b, c] = …");
+        var helpers = DspCompiler.Compile(Device("    let s = 0;\n    for (let i = 1; i <= 4; i++) { s += half(l) * i; }\n    return s > 0 ? s : -s;",
+            "const half = x => x * 0.5;"), lib);
+        yield return (helpers.Ok && e.CustomCheckProgram(helpers.Bytes) is null, "helpers inline, fixed loops, ternaries and compound assignment compile");
+    }
+
+    // Whatever the compiler accepts, the engine's verifier accepts too; nothing throws.
+    private static IEnumerable<(bool, string)> Fuzz()
+    {
+        var lib = Lib();
+        using var e = new NotaEngine();
+        string[] seeds =
+        [
+            CustomDeviceService.StarterScript,
+            Device("    const y = d.read(ms(time)) * fb;\n    d.write(l + y);\n    return [l + y, r + y];", "const d = buffer(1, 1);",
+                "time: ms(250, 1, 1000), fb: percent(40)"),
+            Device("    ph = wrap(ph + rate / sr, 1);\n    const g = 0.5 + 0.5 * sin(tau * ph);\n    return [l * g, r * g];", "let ph = 0;",
+                "rate: hz(4, 0.1, 20)"),
+            Device("    let acc = 0;\n    for (let k = 0; k < 8; k++) { acc += w[k] * l; }\n    return [lowpass(acc, cut), lowpass(r, cut)];",
+                "const w = table(8, i => 1 / (i + 1));", "cut: hz(1200)"),
+        ];
+        string alphabet = " ()[]{};,.+-*/<>=!?:0123456789lrxyabcdefghijkmnopqstuvw\n";
+        var rng = new Random(127);
+        int compiled = 0, refusedByEngine = 0, crashed = 0;
+        for (int i = 0; i < 1500; i++)
+        {
+            var text = new System.Text.StringBuilder(seeds[i % seeds.Length]);
+            int edits = 1 + rng.Next(4);
+            for (int k = 0; k < edits && text.Length > 0; k++)
+            {
+                int at = rng.Next(text.Length);
+                switch (rng.Next(3))
+                {
+                    case 0: text.Remove(at, Math.Min(1 + rng.Next(3), text.Length - at)); break;
+                    case 1: text.Insert(at, alphabet[rng.Next(alphabet.Length)]); break;
+                    default: text[at] = alphabet[rng.Next(alphabet.Length)]; break;
+                }
+            }
+            try
+            {
+                var r = DspCompiler.Compile(text.ToString(), lib);
+                if (!r.Ok) continue;
+                compiled++;
+                if (e.CustomCheckProgram(r.Bytes) is { } err)
+                {
+                    refusedByEngine++;
+                    if (refusedByEngine <= 3) Console.WriteLine($"  engine refused: {err.Message}\n{text}");
+                }
+            }
+            catch (Exception ex)
+            {
+                crashed++;
+                if (crashed <= 3) Console.WriteLine($"  compiler threw {ex.GetType().Name}: {ex.Message}\n{text}");
+            }
+        }
+        yield return (crashed == 0, $"1,500 mutated scripts never make the compiler throw ({crashed} threw)");
+        yield return (refusedByEngine == 0 && compiled > 50, $"every mutated script that compiles is accepted by the engine ({compiled} compiled, {refusedByEngine} refused)");
+    }
+
+    // ---- in the engine ---------------------------------------------------------------
+
+    private static string Wav(string dir)
+    {
+        var path = Path.Combine(dir, "sine.wav");
+        if (File.Exists(path)) return path;
+        var inter = new float[Frames * 2];
+        for (int i = 0; i < Frames; i++) inter[2 * i] = inter[2 * i + 1] = 0.5f * MathF.Sin(2 * MathF.PI * 440 * i / Sr);
+        using (var w = new Nota.Infrastructure.WavWriter(path, Sr, 2, WavBitDepth.Float32)) w.WriteFrames(inter, Frames);
+        return path;
+    }
+
+    private static (NotaEngine E, int T, int D) Make(string dir)
+    {
+        var e = new NotaEngine();
+        e.SetBpm(120);
+        int t = e.AddAudioTrack();
+        e.AddAudioClip(t, Wav(dir), 0.0);
+        int d = e.AddBuiltinDevice(t, CustomDeviceService.AudioKind);
+        e.RenderOffline(new float[256], 128, Sr);   // the device's rate
+        return (e, t, d);
+    }
+
+    // Render one second from the start: the left channel.
+    private static float[] Render(NotaEngine e)
+    {
+        e.Seek(0);
+        e.Play();
+        var left = new float[Frames];
+        var buf = new float[512 * 2];
+        for (int at = 0; at < Frames; at += 512)
+        {
+            e.RenderOffline(buf, 512, Sr);
+            for (int i = 0; i < 512 && at + i < Frames; i++) left[at + i] = buf[2 * i];
+        }
+        e.Stop();
+        return left;
+    }
+
+    private static double Rms(float[] x, int from, int count)
+    {
+        double s = 0;
+        for (int i = from; i < from + count; i++) s += x[i] * x[i];
+        return Math.Sqrt(s / count);
+    }
+
+    private static IEnumerable<(bool, string)> Running(string dir)
+    {
+        var (e, t, d) = Make(dir);
+        using var _ = e;
+        var service = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-a")));
+        yield return (e.CustomFault(t, d).State == CustomFaultState.NoProgram, "a new custom device has no program and passes audio through");
+        var dry = Render(e);
+        double dryRms = Rms(dry, 4800, 38400);
+        yield return (dryRms > 0.1, $"the dry signal plays ({dryRms:F3})");
+
+        var gain = service.Apply(t, d, Device("    const g = dbToGain(gain);\n    return [l * g, r * g];", parms: "gain: db(-6.0206, -24, 24)"));
+        var half = Render(e);
+        double ratio = Rms(half, 4800, 38400) / dryRms;
+        yield return (gain.Ok && Math.Abs(ratio - 0.5) < 0.01, $"−6 dB of gain halves the level ({ratio:F3})");
+        yield return (Math.Abs(e.CustomParamDisplay(t, d, 0) + 6.0206) < 0.01, $"the parameter reads −6.02 dB ({e.CustomParamDisplay(t, d, 0):F2})");
+        e.DeviceSetParam(t, d, 0, 0.5f);   // the middle of −24…24: 0 dB
+        double unity = Rms(Render(e), 4800, 38400) / dryRms;
+        yield return (Math.Abs(unity - 1) < 0.01, $"setting the parameter changes the level ({unity:F3})");
+
+        var trem = service.Apply(t, d, Device("    ph = wrap(ph + 4 / sr, 1);\n    const g = 0.5 + 0.5 * sin(tau * ph);\n    return [l * g, r * g];", "let ph = 0;"));
+        var wet = Render(e);
+        double lo = double.MaxValue, hi = 0;
+        for (int at = 2400; at + 480 < Frames; at += 480) { double v = Rms(wet, at, 480); lo = Math.Min(lo, v); hi = Math.Max(hi, v); }
+        yield return (trem.Ok && hi > 0.8 * dryRms && lo < 0.2 * dryRms, $"a 4 Hz tremolo moves the level ({lo:F3} … {hi:F3})");
+
+        var delay = service.Apply(t, d, Device("    const y = dl.read(ms(50));\n    dl.write(l);\n    return [y, y];", "const dl = buffer(0.2, 1);"));
+        var late = Render(e);
+        double err = 0;
+        for (int i = 4800; i < 4800 + 9600; i++) err = Math.Max(err, Math.Abs(late[i] - dry[i - 2400]));
+        yield return (delay.Ok && err < 1e-3, $"a buffer delays the signal by 50 ms (max error {err:E1})");
+
+        var lp = service.Apply(t, d, Device("    return [lowpass(l, 100), lowpass(r, 100)];"));
+        double cut = Rms(Render(e), 4800, 38400) / dryRms;
+        yield return (lp.Ok && cut < 0.1, $"a 100 Hz lowpass takes most of a 440 Hz tone away ({cut:F3})");
+
+        var nan = service.Apply(t, d, Device("    return [l * exp(800), r * exp(800)];"));
+        var stopped = Render(e);
+        var fault = e.CustomFault(t, d);
+        double through = Rms(stopped, 4800, 38400) / dryRms;
+        yield return (nan.Ok && fault.State == CustomFaultState.NonFinite && Math.Abs(through - 1) < 0.01
+            && stopped.Take(64).All(x => x == 0f),
+            $"a script that makes infinities is stopped: its block silent, then audio passes through ({fault.State}, {through:F3})");
+        e.CustomClearFault(t, d);
+        service.Apply(t, d, CustomDeviceService.StarterScript);
+        double back = Rms(Render(e), 4800, 38400) / dryRms;
+        yield return (e.CustomFault(t, d).State == CustomFaultState.Running && Math.Abs(back - 1) < 0.01,
+            $"applying a working script runs again ({back:F3})");
+    }
+
+    private static IEnumerable<(bool, string)> UndoAndTrust(string dir)
+    {
+        var (e, t, d) = Make(dir);
+        using var _ = e;
+        string trustDir = Path.Combine(dir, "trust-b");
+        var service = new CustomDeviceService(e, new TrustStore(trustDir));
+        double dry = Rms(Render(e), 4800, 38400);
+        string halfSrc = Device("    return [l * 0.5, r * 0.5];");
+        string quarterSrc = Device("    return [l * 0.25, r * 0.25];");
+        var a = service.Apply(t, d, halfSrc);
+        var b = service.Apply(t, d, quarterSrc);
+        double q = Rms(Render(e), 4800, 38400) / dry;
+        yield return (a.Ok && b.Ok && Math.Abs(q - 0.25) < 0.01, $"the second apply runs ({q:F3})");
+        bool undone = e.Undo();
+        bool asks = e.CustomFingerprint(t, d) == a.Fingerprint && e.CustomFingerprint(t, d, running: true) == b.Fingerprint;
+        int synced = service.Sync();
+        double h = Rms(Render(e), 4800, 38400) / dry;
+        yield return (undone && asks && synced == 1 && Math.Abs(h - 0.5) < 0.01,
+            $"undo brings back the earlier script, one step per apply ({h:F3}, asked {asks}, synced {synced})");
+        yield return (service.SourceOf(t, d) == halfSrc, "after undo the editor's source is the earlier script");
+        e.Redo();
+        service.Sync();
+        double r = Rms(Render(e), 4800, 38400) / dry;
+        yield return (Math.Abs(r - 0.25) < 0.01 && service.SourceOf(t, d) == quarterSrc, $"redo applies the later script again ({r:F3})");
+
+        // Another Nota (an empty trust store) does not run what it has not allowed.
+        var stranger = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust-c")));
+        ((Nota.Application.IProjectCustomDevices)stranger).Apply(((Nota.Application.IProjectCustomDevices)service).Capture());
+        double passthrough = Rms(Render(e), 4800, 38400) / dry;
+        yield return (e.CustomFault(t, d).State == CustomFaultState.Untrusted && stranger.UntrustedCount() == 1 && Math.Abs(passthrough - 1) < 0.01,
+            $"a script this Nota has not allowed stays off and passes audio through ({passthrough:F3})");
+        stranger.Allow(t, d);
+        double allowed = Rms(Render(e), 4800, 38400) / dry;
+        yield return (e.CustomFault(t, d).State == CustomFaultState.Running && stranger.UntrustedCount() == 0 && Math.Abs(allowed - 0.25) < 0.01,
+            $"Allow turns it on ({allowed:F3})");
+    }
+
+    private static IEnumerable<(bool, string)> SaveAndOpen(string dir)
+    {
+        string project = Path.Combine(dir, "project.nota");
+        string trustDir = Path.Combine(dir, "trust-d");
+        string source = Device("    const g = dbToGain(gain);\n    return [l * g, r * g];", parms: "gain: db(0, -24, 24)");
+        string fp;
+        {
+            var (e, t, d) = Make(dir);
+            using var _ = e;
+            var service = new CustomDeviceService(e, new TrustStore(trustDir));
+            fp = service.Apply(t, d, source).Fingerprint;
+            e.DeviceSetParam(t, d, 0, 0.375f);   // −6 dB
+            var store = new ProjectStore { CustomDevices = service };
+            store.Save(e, new TransportState(120, 1, false, false), project);
+        }
+        yield return (File.Exists(Path.Combine(project, "custom", fp + ".js")), "the project keeps the script as custom/<fingerprint>.js");
+        {
+            using var e = new NotaEngine();
+            var service = new CustomDeviceService(e, new TrustStore(trustDir));
+            var store = new ProjectStore { CustomDevices = service };
+            store.Load(e, project);
+            var (t, d) = service.Devices().Single();
+            e.RenderOffline(new float[256], 128, Sr);
+            bool runs = e.CustomFingerprint(t, d, running: true) == fp && e.CustomFault(t, d).State == CustomFaultState.Running;
+            yield return (runs && service.SourceOf(t, d) == source, "an opened project's custom device runs its script again");
+            double db = e.CustomParamDisplay(t, d, 0);
+            yield return (Math.Abs(db + 6) < 0.01, $"and keeps its parameter value ({db:F2} dB)");
+        }
+    }
+}

@@ -5,6 +5,7 @@
 
 #include "core/EnginePrelude.h"
 #include <nota/math/Constants.h>
+#include <nota/customdevice/CustomDeviceApi.h>
 #include "core/EngineRuntime.h"
 #include "recording/RecordingOps.h"
 #include "model/Track.h"
@@ -257,8 +258,11 @@ bool EngineRuntime::applyMix(const MixChange& c, bool after) {
     if (c.kind == MixKind::DeviceNotes) {                                     // specs/049: an EQ-8's labels and notes
         auto* dev = devices().deviceAt(c.trackId, c.deviceIndex);
         const auto at = static_cast<size_t>(v);
-        if (!dev || !dynamic_cast<const dsp::capabilities::ISlotAnnotationDevice*>(dev) || at >= noteStates_.size())
-            return false; // gone (or no longer annotatable): skip
+        if (!dev ||
+            (!dynamic_cast<const dsp::capabilities::ISlotAnnotationDevice*>(dev) &&
+                !customdevice::asCustomDevice(dev)) ||
+            at >= noteStates_.size())
+            return false; // gone (or no longer a device whose state steps): skip
         const auto& st = noteStates_[at];
         dev->setState(st.data(), static_cast<int32_t>(st.size()));
         return true;

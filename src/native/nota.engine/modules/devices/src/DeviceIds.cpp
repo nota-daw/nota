@@ -18,7 +18,7 @@ struct SlugEntry {
     std::string_view slug;
 };
 
-constexpr std::array<SlugEntry, 28> kAudioEffects{{
+constexpr std::array<SlugEntry, 29> kAudioEffects{{
     {0, "eq"},
     {1, "compressor"},
     {2, "reverb"},
@@ -47,6 +47,7 @@ constexpr std::array<SlugEntry, 28> kAudioEffects{{
     {25, "chorus"},
     {26, "vocoder"},
     {27, "color"},
+    {28, "custom"},
 }};
 
 constexpr std::array<SlugEntry, 20> kInstruments{{

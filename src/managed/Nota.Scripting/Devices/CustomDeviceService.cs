@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+//
+// Custom devices (specs/127 step 4, T097, T098, T105): the DSP script behind each Custom audio
+// effect, compiled here and handed to the engine, which verifies the program and runs it.
+// Sources are kept by the program's fingerprint: a device's state names that fingerprint, so
+// after an undo or a project opening the device asks for its program again and Sync() gives
+// it. Applying in this Nota allows the source (trust by its text, FR-014); a project's source
+// this Nota has not allowed stays off (pass-through) until the user allows it.
+// Compiling is quick (a few ms for a long script) and happens on the calling thread; the
+// engine's calls are message-thread safe.
+
+using Nota.Application;
+using Nota.Scripting.Dsp;
+using Nota.Scripting.Trust;
+
+namespace Nota.Scripting.Devices;
+
+/// <summary>The result of applying a script to a custom device.</summary>
+public sealed record CustomApplyResult(bool Ok, IReadOnlyList<DspDiagnostic> Errors, string Fingerprint)
+{
+    public static CustomApplyResult Failed(params DspDiagnostic[] errors) => new(false, errors, "");
+}
+
+public sealed class CustomDeviceService : IProjectCustomDevices
+{
+    /// <summary>The engine's kind for a Custom audio effect (AudioEffectKind::Custom).</summary>
+    public const int AudioKind = 28;
+
+    /// <summary>What a new Custom audio effect starts with (US10-1).</summary>
+    public const string StarterScript =
+        """
+        // A custom audio effect. Change it and press Apply (Ctrl+S).
+        export default device({
+          kind: "audio",
+          name: "Custom",
+          params: {
+            gain: db(0, -24, 24).describe("Output level"),
+          },
+          process(l, r) {
+            const g = dbToGain(smooth(gain));
+            return [l * g, r * g];
+          },
+        });
+        """;
+
+    private readonly IAudioEngine _engine;
+    private readonly TrustStore _trust;
+    private readonly Dictionary<string, string> _sources = new(StringComparer.Ordinal);
+    private readonly object _gate = new();
+    private DspIntrinsics? _library;
+
+    /// <summary>A device's program or trust changed (the card and editor follow).</summary>
+    public event Action? Changed;
+
+    public CustomDeviceService(IAudioEngine engine, TrustStore trust)
+    {
+        _engine = engine;
+        _trust = trust;
+    }
+
+    /// <summary>The DSP library the engine offers for audio effects.</summary>
+    public DspIntrinsics Library => _library ??= DspIntrinsics.FromJson(_engine.CustomIntrinsicsJson(0));
+
+    public DspCompileResult Compile(string source) => DspCompiler.Compile(source, Library);
+
+    /// <summary>Errors in a script as the user types: the compiler's, then the engine's verifier.</summary>
+    public IReadOnlyList<DspDiagnostic> Check(string source)
+    {
+        var result = Compile(source);
+        if (!result.Ok) return result.Errors;
+        return _engine.CustomCheckProgram(result.Bytes) is { } e ? [ToDiagnostic(result.Program!, e)] : [];
+    }
+
+    /// <summary>Compile a script and give it to a device: one undo step ("Edit custom device")
+    /// when <paramref name="checkpoint"/>. Applying here allows the text (FR-014).</summary>
+    public CustomApplyResult Apply(int trackId, int deviceIndex, string source, bool checkpoint = true)
+    {
+        var result = Compile(source);
+        if (!result.Ok) return new CustomApplyResult(false, result.Errors, "");
+        string fp = DspProgram.FingerprintOf(result.Bytes);
+        lock (_gate) _sources[fp] = source;
+        if (_engine.CustomSetProgram(trackId, deviceIndex, result.Bytes, checkpoint) is { } error)
+            return CustomApplyResult.Failed(ToDiagnostic(result.Program!, error));
+        _trust.Allow(ItemId(fp), source);
+        _engine.CustomSetTrusted(trackId, deviceIndex, true);
+        Changed?.Invoke();
+        return new CustomApplyResult(true, [], fp);
+    }
+
+    /// <summary>The script behind a device's program; null when it is unknown (a device from a
+    /// project whose source went missing) or the device is not custom.</summary>
+    public string? SourceOf(int trackId, int deviceIndex)
+    {
+        string fp = _engine.CustomFingerprint(trackId, deviceIndex);
+        lock (_gate) return _sources.GetValueOrDefault(fp);
+    }
+
+    public bool IsCustom(int trackId, int deviceIndex) => _engine.TrackDeviceBuiltinKind(trackId, deviceIndex) == AudioKind;
+
+    /// <summary>A device's script came from elsewhere (a project, a preset) and is not allowed here.</summary>
+    public bool NeedsTrust(int trackId, int deviceIndex) =>
+        SourceOf(trackId, deviceIndex) is { } s && !_trust.IsAllowed(Fingerprint.Of(s));
+
+    /// <summary>The user allowed a device's script: every device running it starts.</summary>
+    public void Allow(int trackId, int deviceIndex)
+    {
+        string fp = _engine.CustomFingerprint(trackId, deviceIndex);
+        if (SourceOf(trackId, deviceIndex) is not { } source) return;
+        _trust.Allow(ItemId(fp), source);
+        Sync();
+    }
+
+    /// <summary>Give every custom device the program its state names (after undo, redo or a
+    /// project opening) and its trust. Returns how many devices changed program.</summary>
+    public int Sync()
+    {
+        int changed = 0;
+        foreach (var (t, d) in Devices())
+        {
+            string wanted = _engine.CustomFingerprint(t, d);
+            string running = _engine.CustomFingerprint(t, d, running: true);
+            string? source;
+            lock (_gate) source = _sources.GetValueOrDefault(wanted);
+            if (wanted != running && source is not null && IsZero(wanted) == false)
+            {
+                var result = Compile(source);
+                // A newer compiler may give other bytes: the device still runs its source.
+                if (result.Ok && _engine.CustomSetProgram(t, d, result.Bytes) is null)
+                {
+                    string now = DspProgram.FingerprintOf(result.Bytes);
+                    if (now != wanted) lock (_gate) _sources[now] = source;
+                    changed++;
+                }
+            }
+            _engine.CustomSetTrusted(t, d, source is null || _trust.IsAllowed(Fingerprint.Of(source)));
+        }
+        if (changed > 0) Changed?.Invoke();
+        return changed;
+    }
+
+    /// <summary>How many custom devices wait for the user's Allow (the trust bar counts them).</summary>
+    public int UntrustedCount() => Devices().Count(x => NeedsTrust(x.Track, x.Device));
+
+    /// <summary>Every custom audio effect on a track's chain now.</summary>
+    public IEnumerable<(int Track, int Device)> Devices()
+    {
+        for (int i = 0; i < _engine.TrackCount; i++)
+        {
+            if (!_engine.TryGetTrackInfo(i, out var info)) continue;
+            int n = _engine.TrackDeviceCount(info.Id);
+            for (int d = 0; d < n; d++)
+                if (_engine.TrackDeviceBuiltinKind(info.Id, d) == AudioKind) yield return (info.Id, d);
+        }
+    }
+
+    IReadOnlyDictionary<string, string> IProjectCustomDevices.Capture()
+    {
+        var used = new Dictionary<string, string>(StringComparer.Ordinal);
+        lock (_gate)
+            foreach (var (t, d) in Devices())
+            {
+                string fp = _engine.CustomFingerprint(t, d);
+                if (_sources.TryGetValue(fp, out var s)) used[fp] = s;
+            }
+        return used;
+    }
+
+    void IProjectCustomDevices.Apply(IReadOnlyDictionary<string, string> sources)
+    {
+        lock (_gate)
+            foreach (var (fp, s) in sources) _sources[fp] = s;
+        Sync();
+    }
+
+    // The engine's refusal (a verifier error) as a diagnostic at the line it is about.
+    private static DspDiagnostic ToDiagnostic(DspProgram program, CustomProgramError e)
+    {
+        int line = e.CodeOffset >= 0 ? program.LineAt(e.CodeOffset) : 0;
+        return new DspDiagnostic(Math.Max(1, line), 1, e.Message);
+    }
+
+    private static bool IsZero(string fp) => fp.Length == 0 || fp.All(c => c == '0');
+
+    // Trust records name an item; a device's is derived from its program.
+    private static Guid ItemId(string fp) =>
+        fp.Length >= 32 ? new Guid(Convert.FromHexString(fp[..32])) : Guid.Empty;
+}

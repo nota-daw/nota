@@ -800,7 +800,17 @@ public sealed class NoteMpeDto
 public sealed class ScriptingDto
 {
     public List<ScriptItemDto> Items { get; set; } = new();
+    /// <summary>Custom devices' DSP scripts (specs/127 step 4): each device's state names its
+    /// program's fingerprint; the source is custom/&lt;fingerprint&gt;.js.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<CustomDeviceSourceDto>? Devices { get; set; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class CustomDeviceSourceDto
+{
+    public string Fingerprint { get; set; } = "";
+    public string File { get; set; } = "";
 }
 
 public sealed class ScriptItemDto

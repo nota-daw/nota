@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+namespace Nota.Application;
+
+/// <summary>The sources of the open project's custom devices (specs/127 step 4), for the
+/// project store. Keyed by the program's fingerprint, which each device's state names, so a
+/// device finds its source again after a project opens or an undo.</summary>
+public interface IProjectCustomDevices
+{
+    /// <summary>Program fingerprint → DSP script, for every custom device in the project now.</summary>
+    IReadOnlyDictionary<string, string> Capture();
+
+    /// <summary>The project that opened carries these; its devices are given their programs
+    /// (a source this Nota has not allowed stays off until trusted, FR-014).</summary>
+    void Apply(IReadOnlyDictionary<string, string> sources);
+}

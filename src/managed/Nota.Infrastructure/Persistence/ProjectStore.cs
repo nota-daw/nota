@@ -19,7 +19,16 @@ public sealed class ProjectStore : IProjectStore
     /// <summary>The open project's scripts (specs/127); null = the project carries none.</summary>
     public IProjectScripts? Scripts { get; set; }
 
-    public void ForgetProject() { _uid = null; _fresh = true; Scripts?.Apply([]); }   // a new project carries no scripts
+    /// <summary>The open project's custom device sources (specs/127 step 4); null = none kept.</summary>
+    public IProjectCustomDevices? CustomDevices { get; set; }
+
+    public void ForgetProject()
+    {
+        _uid = null;
+        _fresh = true;
+        Scripts?.Apply([]);   // a new project carries no scripts
+        CustomDevices?.Apply(new Dictionary<string, string>());
+    }
 
     public IReadOnlyList<string> Save(IAudioEngine engine, TransportState transport, string dir)
     {
@@ -40,6 +49,7 @@ public sealed class ProjectStore : IProjectStore
         var doc = ProjectService.Load(dir);
         var warnings = ProjectService.Apply(doc, engine, dir);
         Scripts?.Apply(ReadScripts(doc, dir));
+        CustomDevices?.Apply(ReadCustomDevices(doc, dir));
         _uid = string.IsNullOrWhiteSpace(doc.Uid) ? null : doc.Uid;
         _fresh = false;
         var transport = new TransportState(
@@ -55,8 +65,9 @@ public sealed class ProjectStore : IProjectStore
     // tool patch: scripting/<id>.patch.json). Reading follows the manifest's file name.
     private void CaptureScripts(ProjectDocument doc)
     {
+        CaptureCustomDevices(doc);
         if (Scripts?.Capture() is not { Count: > 0 } items) return;
-        doc.Scripting = new ScriptingDto();
+        doc.Scripting ??= new ScriptingDto();
         foreach (var s in items)
         {
             string rel = s.Kind == "toolPatch" ? $"scripting/{s.Id:D}.patch.json" : $"scripting/{s.Id:D}.js";
@@ -71,6 +82,32 @@ public sealed class ProjectStore : IProjectStore
                 Draft = s.DraftSource is { } d ? new ScriptDraftDto { Source = d, By = s.DraftBy ?? "", Request = s.DraftRequest ?? "" } : null,
             });
         }
+    }
+
+    // Custom devices' scripts: custom/<program fingerprint>.js, listed under scripting.devices.
+    private void CaptureCustomDevices(ProjectDocument doc)
+    {
+        if (CustomDevices?.Capture() is not { Count: > 0 } sources) return;
+        doc.Scripting ??= new ScriptingDto();
+        doc.Scripting.Devices = new List<CustomDeviceSourceDto>();
+        foreach (var (fp, source) in sources.OrderBy(s => s.Key, StringComparer.Ordinal))
+        {
+            string rel = $"custom/{fp}.js";
+            doc.ScriptSources[rel] = source;
+            doc.Scripting.Devices.Add(new CustomDeviceSourceDto { Fingerprint = fp, File = rel });
+        }
+    }
+
+    private static Dictionary<string, string> ReadCustomDevices(ProjectDocument doc, string dir)
+    {
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var d in doc.Scripting?.Devices ?? [])
+        {
+            if (d.Fingerprint.Length == 0 || d.File.Contains("..")) continue;
+            try { sources[d.Fingerprint] = File.ReadAllText(Path.Combine(dir, d.File)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // missing: the device stays off
+        }
+        return sources;
     }
 
     // Same as Nota.Scripting's Fingerprint: SHA-256 of the text with LF line ends.

@@ -598,6 +598,15 @@ if (args.Length >= 1 && args[0] == "--scripting")
     return failures == 0 ? 0 : 1;
 }
 
+// Custom audio effects alone (specs/127 step 4): `--custom-devices`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--custom-devices")
+{
+    Console.WriteLine("-- custom devices: DSP scripts in the engine --");
+    foreach (var (ok, label) in CustomDeviceTests.RunAll()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "CUSTOM DEVICES PASSED" : $"CUSTOM DEVICES FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+
 // Content-addressed bundle alone (fast iteration): `--bundle`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--bundle")
 {
@@ -16741,6 +16750,7 @@ foreach (var (ok, label) in BundleContentTests.Run()) Check(ok, label);
 // --- scripting: scripts and user tools (specs/127) ---
 Console.WriteLine("-- scripting: scripts and user tools --");
 foreach (var (ok, label) in ScriptingTests.RunAll()) Check(ok, label);
+foreach (var (ok, label) in CustomDeviceTests.RunAll()) Check(ok, label);
 foreach (var (ok, label) in LanguageProjectTests.Run()) Check(ok, label);
 Console.WriteLine("-- project: version history --");
 foreach (var (ok, label) in HistoryTests.Run()) Check(ok, label);
