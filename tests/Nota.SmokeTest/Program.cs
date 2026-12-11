@@ -774,6 +774,14 @@ if (args.Length >= 1 && args[0] == "--template")
     Console.WriteLine(failures == 0 ? "TEMPLATE PASSED" : $"TEMPLATE FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// The demo song alone: `--demo`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--demo")
+{
+    Console.WriteLine("-- demo song --");
+    foreach (var (ok, label) in DemoProjectTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "DEMO PASSED" : $"DEMO FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Arrangement keyboard moves / new tracks from a drop alone: `--moves`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--moves")
 {
@@ -16888,6 +16896,9 @@ foreach (var (ok, label) in Milestone0602Tests.Run()) Check(ok, label);
 
 Console.WriteLine("-- default project template --");
 foreach (var (ok, label) in ProjectTemplateTests.Run()) Check(ok, label);
+
+Console.WriteLine("-- demo song --");
+foreach (var (ok, label) in DemoProjectTests.Run()) Check(ok, label);
 
 Console.WriteLine("-- return delete --");
 foreach (var (ok, label) in ReturnDeleteTests.Run()) Check(ok, label);
