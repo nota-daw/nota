@@ -40,7 +40,14 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     });
 
     [McpServerTool(Name = "add_device"), ToolSafety(Safety.Change), Description("Add a built-in audio effect (see list_device_kinds) to a track's chain. Returns the device index.")]
-    public Task<int> AddDevice(int trackId, [Description("Built-in effect kind id")] int kind) => Mutate(() => E.AddBuiltinDevice(trackId, kind));
+    public Task<int> AddDevice(int trackId, [Description("Built-in effect kind id")] int kind)
+    {
+        // A device of an experimental feature that is off is not offered (specs/127 FR-040).
+        var builtin = Nota.Application.BuiltinDeviceCatalog.Find(Nota.Application.BuiltinDeviceType.AudioEffect, kind);
+        if (!Nota.Application.Features.FeatureFlags.IsOn(builtin?.Feature))
+            throw new InvalidOperationException($"{builtin!.Name} is an experimental feature that is off; it can be turned on in Settings › Experimental.");
+        return Mutate(() => E.AddBuiltinDevice(trackId, kind));
+    }
 
     [McpServerTool(Name = "remove_device"), ToolSafety(Safety.Destroy), Description("Remove a device from a track's chain by index.")]
     public Task RemoveDevice(int trackId, int deviceIndex) => Mutate(() => E.RemoveDevice(trackId, deviceIndex));

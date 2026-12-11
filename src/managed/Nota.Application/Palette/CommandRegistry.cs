@@ -23,6 +23,8 @@ public sealed class PaletteCommand
     public string View { get; init; } = "";
     /// <summary>Hidden from the palette (the palette's own toggle).</summary>
     public bool HideInPalette { get; init; }
+    /// <summary>The experimental feature it belongs to (Features.FeatureFlags), or null.</summary>
+    public string? Feature { get; init; }
     public SemanticDescriptor? Descriptor { get; init; }
     public Func<PaletteContext, Availability> CanExecute { get; set; } = _ => Availability.Yes;
     public Action<PaletteContext, ApplyMode>? Execute { get; set; }

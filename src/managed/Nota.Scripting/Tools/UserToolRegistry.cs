@@ -34,8 +34,10 @@ public sealed class UserToolRegistry : IUserToolSource, IScriptDrafts
 
     internal void Rebuild()
     {
+        // With Scripting off (Settings › Experimental, FR-040) nothing is published.
+        bool on = Nota.Application.Features.FeatureFlags.IsOn(Nota.Application.Features.FeatureFlags.Scripting);
         var next = _service.Items
-            .Where(i => i.Tool is not null && _service.TrustOf(i) == ScriptTrustState.Allowed)
+            .Where(i => on && i.Tool is not null && _service.TrustOf(i) == ScriptTrustState.Allowed)
             .Select(i => (i, new UserToolInfo(i.Id, i.Tool!.ToolName, i.Tool.Name, i.Tool.PublishedDescription, i.Tool.SchemaJson(), i.Tool.Can)))
             .ToList();
         bool same = next.Count == _published.Count && next.Zip(_published).All(p => p.First.Item2 == p.Second.Info);

@@ -154,7 +154,7 @@ public partial class MainWindow
                     yield return Check(Loc.T("common.mixer"), MixerToggle.IsChecked == true, "view.mixer", MenuKit.Bound("view.mixer"));
                     break;
                 case ToolbarPart.Assistant:
-                    yield return Check(Loc.T("scripts.tab"), ScriptsToggle.IsChecked == true, "view.scripts", MenuKit.Bound("view.scripts"));
+                    if (ScriptingOn) yield return Check(Loc.T("scripts.tab"), ScriptsToggle.IsChecked == true, "view.scripts", MenuKit.Bound("view.scripts"));
                     yield return Check(Loc.T("assistant.title"), AssistantToggle.IsChecked == true, "view.assistant", MenuKit.Bound("view.assistant"));
                     break;
                 case ToolbarPart.MeterTrack:

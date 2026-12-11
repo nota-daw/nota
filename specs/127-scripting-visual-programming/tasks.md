@@ -356,6 +356,16 @@ as before this work, so the strict clang build and `dev-asan` are left to CI.
 
 ---
 
+## Phase 12b: Experimental feature flag (FR-040)
+
+**Goal**: everything of this feature is offered only with **Settings › Experimental ›
+Scripting** on (off by default; read at start).
+
+- [X] T151 `FeatureFlags` in `src/managed/Nota.Application/Features/FeatureFlags.cs` (the flags, their titles and descriptions; the values fixed for the run from `Settings.ExperimentalFeatures`) and the **Experimental** page in `src/managed/Nota.App/PreferencesWindow.Experimental.cs`
+- [X] T152 Gate the app: the Scripts panel, its key, View menu and overflow items, `view.scripts` and `device.editScript`, user tools in the palette and Shortcuts, listeners and user tools in `ScriptingService`, Custom devices in the browser, Edit on the card and in its menu
+- [X] T153 Gate the MCP server and the Assistant's catalogue: `[FeatureGate]` on `ScriptTools` and `CustomDeviceTools`
+- [X] T154 Smoke case `FeatureFlagTests`: off by default; with the flag off the gated MCP operations, browser entry and user tools are absent, a project with a custom device still opens and plays; with it on they are back
+
 ## Phase 13: Polish & cross-cutting concerns
 
 - [ ] T139 [P] User docs (EN + RU) for Scripts, user tools, listeners, tool patches, custom devices, the DSP script and the device editor window via the `nota-docs` skill

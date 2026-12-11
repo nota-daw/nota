@@ -59,6 +59,10 @@ public sealed class NotaMcpServer : IAsyncDisposable
         {
             PublishSafety(o.ToolCollection);
             o.ToolCollection ??= [];
+            // An experimental feature that is off keeps its tools back (specs/127 FR-040).
+            var heldBack = ToolSafety.HeldBack();
+            foreach (var tool in o.ToolCollection.Where(t => heldBack.Contains(t.ProtocolTool.Name)).ToList())
+                o.ToolCollection.Remove(tool);
             _collection = o.ToolCollection;
             SyncUserTools();
         });

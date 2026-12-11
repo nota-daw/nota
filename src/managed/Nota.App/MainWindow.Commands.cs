@@ -75,7 +75,9 @@ public partial class MainWindow
         B("view.modular", () => SetView(MainView.Modular));
         B("view.mixer", ToggleMixer);
         B("view.assistant", ToggleAssistant);
-        B("view.scripts", ToggleScripts);
+        // Scripting is an experimental feature (FR-040): its commands exist only when it is on.
+        bool scripting = Nota.Application.Features.FeatureFlags.IsOn(Nota.Application.Features.FeatureFlags.Scripting);
+        if (scripting) B("view.scripts", ToggleScripts);
         B("view.mixerFloat", () => SetMixerFloating(!MixerFloating));
         B("view.midiRoutes", ToggleMidiRoutes);   // specs/115
         B("view.connectPhone", ShowConnectPhone);
@@ -88,7 +90,7 @@ public partial class MainWindow
             c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
         B("device.focusNext", () => StepControllerDevice(+1), c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
         B("device.focusPrevious", () => StepControllerDevice(-1), c => Need(c.HasTrack, Loc.T("main.commands.select_a_track_first")));
-        B("device.editScript", () => { if (CustomScriptTarget() is { } d) CustomDevices.CustomDeviceBody.Open(Engine, d.Track, d.Device, this, () => _deviceChain?.Refresh()); },
+        if (scripting) B("device.editScript", () => { if (CustomScriptTarget() is { } d) CustomDevices.CustomDeviceBody.Open(Engine, d.Track, d.Device, this, () => _deviceChain?.Refresh()); },
             _ => Need(CustomScriptTarget() is not null, Loc.T("main.commands.no_custom_device")));
         B("view.popOutDetail", () => OnToggleDetailWindow(this, e));
         B("view.toggleOverview", () => OnMenuToggleOverview(this, e));
@@ -187,7 +189,7 @@ public partial class MainWindow
             ("prefs.gamepads", "Gamepads"), ("prefs.remote", "Remote"), ("prefs.mcp", "MCP"), ("prefs.assistant", "Assistant"),
             ("prefs.plugins", "Plug-ins"), ("prefs.downloads", "Downloads"),
             ("prefs.appearance", "Appearance"), ("prefs.graphics", "Graphics"), ("prefs.connections", "Connections"), ("prefs.language", "Language"), ("prefs.editing", "Editing"),
-            ("prefs.library", "Library"), ("prefs.shortcuts", "Shortcuts"), ("prefs.updates", "Updates"),
+            ("prefs.library", "Library"), ("prefs.shortcuts", "Shortcuts"), ("prefs.updates", "Updates"), ("prefs.experimental", "Experimental"),
         })
             B(id, () => ShowPreferencesPage(page));
 

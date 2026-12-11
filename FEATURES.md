@@ -2016,6 +2016,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   text (application menu, open and save panels) follows the language from the next start. The
   Remote phone page, MCP tool descriptions and logs are not translated.
 - **Shortcuts**: every keyboard shortcut, editable (custom keys, conflicts, reset); mouse gestures for reference.
+- **Experimental**: switches for features still being tried out, off by default and read at
+  start (the page says when a change waits for the next start). The first is **Scripting**.
 - Settings, logs and autosaves live in `~/Library/Application Support/Nota/` (macOS) and
   `%APPDATA%\Nota` (Windows).
 
@@ -2113,6 +2115,9 @@ Coverage:
 ---
 
 ## Scripts and your own tools
+
+An experimental feature: everything below is offered only with Settings › Experimental ›
+**Scripting** on (off by default). With it off a project's custom devices still open and play.
 
 - **Scripts panel** on the right, above the Assistant (View → Scripts, the title-bar key, the
   palette's Show scripts); with both open they split the height (drag the splitter, double-click

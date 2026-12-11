@@ -358,7 +358,7 @@ public sealed partial class BrowserViewModel : ObservableObject
         
         // The built-in devices come from one registry (BuiltinDeviceCatalog) — the command
         // palette reads the same list, with each device's semantic descriptor.
-        var builtins = BuiltinDeviceCatalog.All.Select(d => new BrowserItem
+        var builtins = BuiltinDeviceCatalog.Offered.Select(d => new BrowserItem
         {
             Name = d.Name,
             Kind = d.Type switch

@@ -35,6 +35,8 @@ internal sealed class CustomDeviceBody : IDeviceBody
 
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex)
     {
+        // With Scripting off (Settings › Experimental) the device plays, but is not edited here.
+        if (!MainWindow.ScriptingOn) return null;
         var edit = new Button { Content = Loc.T("custom.card.edit"), Classes = { "ghost" }, Padding = new Thickness(8, 0), Height = 18, FontSize = NotaType.RowLabel };
         ToolTip.SetTip(edit, Loc.T("custom.card.edit_tip"));
         edit.Click += (_, _) => Open(ctx, deviceIndex, edit);
@@ -71,6 +73,7 @@ internal sealed class CustomDeviceBody : IDeviceBody
         turnOn.Click += (_, _) => { engine.CustomClearFault(track, di); refresh?.Invoke(); };
         allow.Click += (_, _) => { svc?.Allow(track, di); refresh?.Invoke(); };
         edit.Click += (_, _) => Open(ctx, di, edit);
+        edit.IsVisible = MainWindow.ScriptingOn;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { edit, allow, turnOn } };
         var statusGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { status, buttons } };
         Grid.SetColumn(buttons, 1);

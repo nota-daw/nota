@@ -375,6 +375,10 @@ public sealed class Settings
     /// panel's splitter sizes it while a device is in XL. 0 = the default (460).</summary>
     public double XlPanelHeight { get; set; }
 
+    /// <summary>Experimental features turned on in Settings › Experimental, by flag id
+    /// (Features.FeatureFlags; specs/127 FR-040). Absent = off. Read when Nota starts.</summary>
+    public Dictionary<string, bool> ExperimentalFeatures { get; set; } = new();
+
     /// <summary>Label every note of the piano-roll keyboard: the keys column
     /// shows all note names (C, C#, D …) instead of only C. Off by default; a beginner aid
     /// set from Settings → Appearance.</summary>

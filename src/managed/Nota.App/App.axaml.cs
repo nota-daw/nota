@@ -178,6 +178,8 @@ public partial class App : Avalonia.Application
         // exists — and before the themes, whose load problems are interface text (spec 087):
         // the language is fixed for the run, so those texts are built once, in it.
         InstallLanguage(Services.GetRequiredService<ISettingsService>().Current, log);
+        // Experimental features (specs/127 FR-040), fixed for the run before anything asks.
+        Nota.Application.Features.FeatureFlags.Start(Services.GetRequiredService<ISettingsService>().Current);
         // Keyboard shortcuts (specs/096): the defaults with the user's keys on top. After the
         // language, as the actions' titles are interface text.
         var keySettings = Services.GetRequiredService<ISettingsService>();

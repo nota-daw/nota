@@ -7,6 +7,10 @@
 using Nota.Infrastructure;
 using Nota.SmokeTest;
 
+// Scripting (specs/127) is an experimental feature, off by default in the app; the smoke test
+// exercises it, so it is on here. CustomDeviceTests.RunFlags checks it off.
+Nota.Application.Features.FeatureFlags.Override(Nota.Application.Features.FeatureFlags.Scripting, true);
+
 int failures = 0;
 void Check(bool cond, string label)
 {
@@ -603,6 +607,7 @@ if (args.Length >= 1 && args[0] == "--custom-devices")
 {
     Console.WriteLine("-- custom devices: DSP scripts in the engine --");
     foreach (var (ok, label) in CustomDeviceTests.RunAll()) Check(ok, label);
+    foreach (var (ok, label) in CustomDeviceTests.RunFlags()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "CUSTOM DEVICES PASSED" : $"CUSTOM DEVICES FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
@@ -16760,6 +16765,7 @@ foreach (var (ok, label) in BundleContentTests.Run()) Check(ok, label);
 Console.WriteLine("-- scripting: scripts and user tools --");
 foreach (var (ok, label) in ScriptingTests.RunAll()) Check(ok, label);
 foreach (var (ok, label) in CustomDeviceTests.RunAll()) Check(ok, label);
+foreach (var (ok, label) in CustomDeviceTests.RunFlags()) Check(ok, label);
 foreach (var (ok, label) in LanguageProjectTests.Run()) Check(ok, label);
 Console.WriteLine("-- project: version history --");
 foreach (var (ok, label) in HistoryTests.Run()) Check(ok, label);

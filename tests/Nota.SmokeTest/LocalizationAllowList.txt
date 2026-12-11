@@ -2040,6 +2040,7 @@ Nota.App/MainWindow.Commands.cs	Plug-ins	# data: Preferences page id
 Nota.App/MainWindow.Commands.cs	Remote	# data: page id passed to ShowPreferencesPage
 Nota.App/MainWindow.Commands.cs	Shortcuts	# data: page id passed to ShowPreferencesPage
 Nota.App/MainWindow.Commands.cs	Updates	# data: page id passed to ShowPreferencesPage
+Nota.App/MainWindow.Commands.cs	Experimental	# data: page id passed to ShowPreferencesPage
 Nota.App/MainWindow.Files.cs	$"Nota Export.{ext}"	# data: suggested file name
 Nota.App/MainWindow.Freeze.cs	$"Audio {trackId}"	# data: default track name that is stored in the project
 Nota.App/MainWindow.History.cs	$"{Path.GetFileNameWithoutExtension(src)} ({version.CreatedAt.LocalDateTime:yyyy-MM-dd HH.mm}).nota"	# data: file name
@@ -2093,6 +2094,7 @@ Nota.App/PreferencesWindow.cs	Remote	# data: stable page id (Page.Id); the shown
 Nota.App/PreferencesWindow.cs	Return	# data: key name shown on a key cap (the keyboard spells it)
 Nota.App/PreferencesWindow.cs	Shortcuts	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Updates	# data: stable page id (Page.Id); the shown title is translated
+Nota.App/PreferencesWindow.cs	Experimental	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/Scripting/ScriptsPanel.cs	Tempo is	# data: JavaScript of the new-script template (code, not interface text)
 Nota.App/SessionView.Mixer.cs	Ext Out 1/2	# data: hardware output name
 Nota.App/Theme/NotaColourTheme.cs	$"{id}: file declares id '{theme.Id}'"	# data: diagnostics for people writing a theme file
@@ -2491,6 +2493,7 @@ Nota.Application/Palette/CommandCatalog.cs	preferences phone	# data: search keyw
 Nota.Application/Palette/CommandCatalog.cs	preferences store models sample packs	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences theme dark light skin accent scale text size waveform	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	preferences update automatic check version	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Palette/CommandCatalog.cs	preferences experimental feature flag beta preview scripting	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	quantise grid snap align	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	quit close leave	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
 Nota.Application/Palette/CommandCatalog.cs	rearrange reorder section content left before previous at playhead	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)

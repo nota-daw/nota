@@ -12,7 +12,7 @@ using Nota.Application;
 
 namespace Nota.Mcp.Tools;
 
-[McpServerToolType]
+[McpServerToolType, FeatureGate(Nota.Application.Features.FeatureFlags.Scripting)]
 public sealed class ScriptTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IServiceProvider services)
     : EngineTools(engine, dispatch, refresh)
 {

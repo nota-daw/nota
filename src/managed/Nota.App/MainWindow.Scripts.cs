@@ -31,6 +31,10 @@ public partial class MainWindow
 {
     private ScriptsPanel? _scriptsPanel;
 
+    /// <summary>Scripting is on for this run (Settings › Experimental, specs/127 FR-040).</summary>
+    internal static bool ScriptingOn =>
+        Nota.Application.Features.FeatureFlags.IsOn(Nota.Application.Features.FeatureFlags.Scripting);
+
     private ScriptsPanel ScriptsPanelView()
     {
         if (_scriptsPanel is not null) return _scriptsPanel;
@@ -134,7 +138,7 @@ public partial class MainWindow
             settings.Save();
             LayoutSide();
         };
-        if (AssistantSettings.Current.ScriptsShown) ShowScripts();
+        if (ScriptingOn && AssistantSettings.Current.ScriptsShown) ShowScripts();   // not when Scripting is off (FR-040)
         SyncScriptsToggle();
     }
 

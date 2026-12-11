@@ -36,6 +36,12 @@ request that implements any part of it still needs an issue to reference.
   draft rule as user tools: the user sees the patch with its changes and presses Allow;
   until then the previous version keeps playing (FR-021a).
 
+### Session 2026-12-11
+
+- Q: How does this much new functionality reach users? → A: Behind an experimental feature
+  flag. Settings gets an **Experimental** page of feature flags for new, large features;
+  Scripting is the first and is off by default (FR-040).
+
 ### Session 2026-12-10
 
 - Q: Where does a user make and edit a custom device? → A: On a track, like any device:
@@ -737,6 +743,16 @@ beside either view (FR-005a). Applying a change in either view is
   version and description; imported items are untrusted until allowed (FR-014).
 - **FR-033**: The format of scripts, patches and devices MUST carry a version so later
   Nota versions can open older ones.
+
+- **FR-040**: All of this feature MUST sit behind one experimental feature flag,
+  **Scripting**, in a new **Settings › Experimental** page that lists Nota's experimental
+  features, each with a switch and one line on what it adds. The flag is off by default and
+  is read when Nota starts, so a change applies at the next start; the page says so. With
+  it off nothing of this feature is offered: no Scripts panel, its key or menu items, no user
+  tools in the palette, Shortcuts or MCP server, no listeners, no scripting or custom-device
+  MCP operations, no Custom devices in the browser or palette, and no Edit on a custom
+  device. A project that already holds scripts or custom devices still opens, plays its
+  custom devices as before (trust rules unchanged) and keeps them when saved.
 
 ### Key Entities
 
