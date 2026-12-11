@@ -8,23 +8,14 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <string>
 
+#include <catch2/catch_test_macros.hpp>
+
 namespace {
 
-int gFail = 0;
-
-#define CHECK(cond)                                                                                                    \
-    do {                                                                                                               \
-        if (!(cond)) {                                                                                                 \
-            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                                       \
-            ++gFail;                                                                                                   \
-        }                                                                                                              \
-    } while (false)
-
-void testConfigFile() {
+TEST_CASE("Core: Config file") {
     const auto tmpDir = std::filesystem::temp_directory_path() / "nota_core_test_cfg";
     std::filesystem::remove_all(tmpDir);
     const std::string prev = nota::core::cfgfile::dataDirOverride();
@@ -37,7 +28,7 @@ void testConfigFile() {
     std::filesystem::remove_all(tmpDir);
 }
 
-void testEditorKeys() {
+TEST_CASE("Core: Editor keys") {
     const std::array<int32_t, 2> keys = {' ', 'a'};
     nota::core::editorkeys::setClaimed(keys.data(), static_cast<int32_t>(keys.size()));
     CHECK(nota::core::editorkeys::claims(' '));
@@ -54,15 +45,15 @@ void testEditorKeys() {
     const int32_t n =
         nota::core::editorkeys::drain(outChars.data(), outDown.data(), static_cast<int32_t>(outChars.size()));
     CHECK(n == 2);
-    CHECK(outChars[0] == 'A' && outDown[0] == 1);
-    CHECK(outChars[1] == ' ' && outDown[1] == 0);
+    CHECK((outChars[0] == 'A' && outDown[0] == 1));
+    CHECK((outChars[1] == ' ' && outDown[1] == 0));
     CHECK(nota::core::editorkeys::drain(outChars.data(), outDown.data(), static_cast<int32_t>(outChars.size())) == 0);
 
     nota::core::editorkeys::setClaimed(nullptr, 0);
     CHECK(!nota::core::editorkeys::claims('a'));
 }
 
-void testDynamicModule() {
+TEST_CASE("Core: Dynamic module") {
     nota::core::DynamicModule mod;
     CHECK(!mod.isLoaded());
     std::string err;
@@ -101,7 +92,7 @@ void testDynamicModule() {
 #endif
 }
 
-void testUtf8Path() {
+TEST_CASE("Core: UTF-8 path") {
     const auto base = std::filesystem::temp_directory_path() / nota::core::utf8ToPath("nota_core_test_utf8_Café_żółć");
     std::filesystem::remove_all(base);
 
@@ -125,11 +116,3 @@ void testUtf8Path() {
 }
 
 } // namespace
-
-int main() {
-    testConfigFile();
-    testEditorKeys();
-    testUtf8Path();
-    testDynamicModule();
-    return gFail == 0 ? 0 : 1;
-}
