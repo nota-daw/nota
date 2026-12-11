@@ -69,6 +69,8 @@ public static class CommandCatalog
         // chain — MIDI effects, instrument, audio effects (specs/107). No default key.
         C("device.focusNext", Loc.T("commands.device_focus_next"), Loc.T("commands.view"), "", ""),
         C("device.focusPrevious", Loc.T("commands.device_focus_previous"), Loc.T("commands.view"), "", ""),
+        // The focused custom device's script, else the track's first (specs/127 T100).
+        C("device.editScript", Loc.T("commands.device_edit_script"), Loc.T("commands.view"), "", "custom device script code dsp editor"),
         C("view.popOutDetail", Loc.T("commands.open_devices_in_a_window"), Loc.T("commands.view"), "", "detach float pop out"),
         C("view.toggleOverview", Loc.T("commands.toggle_overview"), Loc.T("commands.view"), "", "minimap", view: "Arrangement"),
         C("view.toggleSections", Loc.T("commands.toggle_sections"), Loc.T("commands.view"), "", "markers locators", view: "Arrangement"),

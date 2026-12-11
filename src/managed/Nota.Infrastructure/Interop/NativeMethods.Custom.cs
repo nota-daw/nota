@@ -43,6 +43,9 @@ internal static partial class NativeMethods
     internal static partial int CustomTapRead(IntPtr engine, int trackId, int chain, int deviceIndex, int tap,
         [Out] float[] output, int max);
 
+    [LibraryImport(Lib, EntryPoint = "nota_engine_custom_load")]
+    internal static partial float CustomLoad(IntPtr engine, int trackId, int chain, int deviceIndex);
+
     [LibraryImport(Lib, EntryPoint = "nota_engine_custom_fingerprint")]
     internal static partial int CustomFingerprint(IntPtr engine, int trackId, int chain, int deviceIndex, int which, [Out] byte[] out32);
 

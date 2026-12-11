@@ -29,7 +29,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   oscillators, smoothing and conversions (`lowpass`, `svf`, `buffer`, `lfo`, `dbToGain`…). It
   runs inside the engine like a built-in effect: its parameters are knobs on the card, with
   automation and MIDI Learn. **Edit** (or **Edit script** in the card's right-click menu)
-  opens the script; names complete as you type, it is
+  opens the script — so does **Edit custom device script** in the command palette, for the
+  selected device or the track's first; a chip in the editor's header shows how much of each
+  audio block the script takes. Names complete as you type, it is
   checked as you type, with the line of any error, and **Apply** (Ctrl+S) swaps it in while
   playing with a 10 ms cross-fade, as one undo step, keeping the values of knobs that kept
   their name. A script that produces a non-finite value or makes the audio drop out stops and

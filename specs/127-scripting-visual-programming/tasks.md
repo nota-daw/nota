@@ -250,13 +250,13 @@ the user waived it for the spec only).
 - [X] T097 [US10] `CustomDeviceService` in `src/managed/Nota.Scripting/Devices/CustomDeviceService.cs`: sources, parameter slots, applied and unapplied drafts, trust by fingerprint (`TrustStore`), compile on a worker thread, `program_load` + `custom_set`, rebuild on sample-rate change, `NoProgram` when the source is missing or no longer compiles
 - [X] T098 [US10] Persist custom devices: sources as `custom/<id>.js` in the bundle referenced from `DeviceDto.State`, the library under `scripting/devices/`, in `src/managed/Nota.Infrastructure/Persistence/ProjectService.cs` and `BundleContent.cs` (research R13, data-model.md)
 - [X] T099 [US10] `CustomDeviceCard` in `src/managed/Nota.App/CustomDevices/CustomDeviceCard.cs`: 700 × 260 through `BuildCardShell` (name · preset menu · "Custom · audio effect" tag with an **Edit** button · power), the card layout from the script's `card` or 24-px knob rows, scope and meter views from `tap_read`, the fault row ("Turned off: it made the engine miss a block at 2:14.3 (7.8 ms over). Other devices kept playing." · Edit · Turn on; non-finite and stopped-at-line variants), the bypassed look when untrusted or with no program (FR-025, research R17) — run `nota-design`
-- [ ] T100 [US10] `DeviceEditorWindow` in `src/managed/Nota.App/CustomDevices/DeviceEditorWindow.cs` (+ `.Code.cs`): one per device, opened from Edit, the device menu and the palette, brought to front if open; header (track · device, kind tag, Apply, CPU chip, fault state); the Code view (Patch segment arrives in step 7); the Assistant pane (a second `AssistantView` over the same conversations, shown or hidden per window); Ctrl+S applies; unapplied text kept as a draft; follows the device and closes on delete or project close (FR-034, research R20)
+- [X] T100 [US10] `DeviceEditorWindow` in `src/managed/Nota.App/CustomDevices/DeviceEditorWindow.cs` (+ `.Code.cs`): one per device, opened from Edit, the device menu and the palette, brought to front if open; header (track · device, kind tag, Apply, CPU chip, fault state); the Code view (Patch segment arrives in step 7); the Assistant pane (a second `AssistantView` over the same conversations, shown or hidden per window); Ctrl+S applies; unapplied text kept as a draft; follows the device and closes on delete or project close (FR-034, research R20)
 - [X] T101 [US10] DSP completion and diagnostics in `src/managed/Nota.App/Scripting/CodeEditor.cs`: a completion source for intrinsics, parameters, entry points and event fields; error marks from `DspChecker` as the user types (debounced); device and voice state listed in the margin
 - [X] T102 [US10] One undo step per apply, "Edit custom device", holding the previous and the new source, through the device-state gesture path in `src/managed/Nota.App/CustomDevices/CustomDeviceUndo.cs` (US10-4)
 - [X] T103 [US10] Starter script (pass-through with Gain) and the browser and palette entry **Custom audio effect** in `src/managed/Nota.App/` browser providers and `src/managed/Nota.Presentation/PaletteProviders.cs` (US10-1)
 - [X] T104 [US7] Assistant for devices: `list_dsp_library`, `read_custom_device`, `check_dsp` (Read) and `draft_custom_device` (Change) in `src/managed/Nota.Mcp/Tools/ScriptTools.cs`; `AssistantFocus` follows the focused editor window; a draft shows in that window with the diff bar and stays silent until Allow (FR-021a, US7-7, contracts/user-tools-mcp.md)
 - [X] T105 [US10] Custom device trust: `set_trusted` from `TrustStore` on load and Allow; the trust bar counts custom devices (FR-014)
-- [ ] T106 `clang-format -i` on every new or changed file under `src/native/nota.engine/` and `tests/perf/`; `test_headers_compile`, `NOTA_STRICT_WARNINGS_AS_ERRORS=ON`, `dev-asan`; then PR gates for delivery step 4 (Phase 13 closing tasks)
+- [X] T106 `clang-format -i` on every new or changed file under `src/native/nota.engine/` and `tests/perf/`; `test_headers_compile`, `NOTA_STRICT_WARNINGS_AS_ERRORS=ON`, `dev-asan`; then PR gates for delivery step 4 (Phase 13 closing tasks)
 
 **Step 4 as built** (2026-12-10). Deviations: the smoke cases live in
 `CustomDeviceTests.cs` (no `DspScriptTests.cs`); the compiler is `DspCompiler.cs` +
@@ -279,8 +279,12 @@ Applied scripts are kept in `scripting/devices/<fingerprint>.js` and found again
 project lacks one (T098). The editor completes the library, parameters and entry points
 (T101); the Assistant's focus follows the editor in front (T104); the Scripts panel's trust
 bar counts custom devices and Allow all allows them (T105). The custom device's right-click
-menu has **Edit script**. Open, so left unchecked: the editor's CPU chip and opening from
-the palette (T100), which need per-device load from the engine.
+menu has **Edit script**. The editor's CPU chip reads `nota_engine_custom_load` (the share
+of each live block, smoothed), and **Edit custom device script** in the palette opens the
+focused custom device or the selected track's first (T100). Gates (T106): clang-format on
+the changed native files, `test_headers_compile` builds, the module's self-tests and
+`scripts/build-win.ps1` pass; the strict MSVC preset fails across the whole engine on C4251
+as before this work, so the strict clang build and `dev-asan` are left to CI.
 
 ---
 

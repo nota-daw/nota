@@ -2167,8 +2167,9 @@ Coverage:
   Library: math and conversions, smoothing, filters (lowpass, highpass, bandpass, svf, ladder,
   biquad, allpass), oscillators and `lfo`, envelope follower, sample and hold, delay `buffer`s,
   a scope tap. Knobs on the
-  card per parameter (automation, MIDI Learn); Edit (or Edit script in the card's menu) opens
-  the script window: names complete and the script is checked as you
+  card per parameter (automation, MIDI Learn); Edit (or Edit script in the card's menu, or
+  Edit custom device script in the palette) opens the script window, with a CPU chip for the
+  share of each block the script takes: names complete and the script is checked as you
   type, Apply (Ctrl+S) is one undo step with a 10 ms cross-fade, values carried over by name.
   Faults (non-finite output, dropout, over-run) stop it and pass the audio through, shown on
   the card with Turn on; an untrusted script passes through until allowed. Saved in the

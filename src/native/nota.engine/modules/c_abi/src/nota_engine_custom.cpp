@@ -109,6 +109,11 @@ int32_t nota_engine_custom_tap_read(const NotaEngine* e, int32_t track_id, int32
     return device != nullptr ? device->tapRead(tap_id, out, max_n) : 0;
 }
 
+float nota_engine_custom_load(const NotaEngine* e, int32_t track_id, int32_t chain, int32_t device_index) {
+    const ICustomDevice* device = customAt(e, track_id, chain, device_index);
+    return device != nullptr ? device->load() : -1.0f;
+}
+
 int32_t nota_engine_custom_fingerprint(
     const NotaEngine* e, int32_t track_id, int32_t chain, int32_t device_index, int32_t which, uint8_t* out32) {
     const ICustomDevice* device = customAt(e, track_id, chain, device_index);

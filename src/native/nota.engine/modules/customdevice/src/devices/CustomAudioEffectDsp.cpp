@@ -136,6 +136,7 @@ void CustomAudioEffect::process(float* buf, int32_t frames) {
     const bool stopped =
         current_ == nullptr || !trusted_.load(std::memory_order_relaxed) || fault_.load(std::memory_order_acquire) != 0;
     if (stopped) {
+        load_.store(0.0f, std::memory_order_relaxed);
         if (fading_ != nullptr) {
             retire(fading_);
             fading_ = nullptr;
@@ -236,6 +237,10 @@ void CustomAudioEffect::process(float* buf, int32_t frames) {
         const double tookMs =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
         const double lastsMs = 1000.0 * frames / sr;
+        // The editor's CPU chip: a one-pole average over about 20 blocks.
+        const float share = static_cast<float>(tookMs / lastsMs);
+        const float was = load_.load(std::memory_order_relaxed);
+        load_.store(was + 0.05f * (share - was), std::memory_order_relaxed);
         if (tookMs >= lastsMs) raiseFault(Fault::Dropout, -1, static_cast<float>(tookMs - lastsMs));
     }
 }

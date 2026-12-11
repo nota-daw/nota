@@ -68,6 +68,9 @@ public sealed partial class NotaEngine
     public void CustomSetTrusted(int trackId, int deviceIndex, bool trusted)
     { ThrowIfDisposed(); NativeMethods.CustomSetTrusted(_handle, trackId, AudioChain, deviceIndex, trusted ? 1 : 0); }
 
+    public float CustomLoad(int trackId, int deviceIndex)
+    { ThrowIfDisposed(); return NativeMethods.CustomLoad(_handle, trackId, AudioChain, deviceIndex); }
+
     public int CustomTapRead(int trackId, int deviceIndex, int tap, float[] into)
     {
         ThrowIfDisposed();

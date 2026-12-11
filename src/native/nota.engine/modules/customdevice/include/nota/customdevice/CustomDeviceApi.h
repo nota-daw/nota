@@ -78,6 +78,9 @@ class NOTA_CUSTOMDEVICE_API ICustomDevice {
     virtual void clearFault() = 0;
     virtual void setTrusted(bool trusted) = 0;
     virtual int32_t tapRead(int32_t tapId, float* out, int32_t maxN) const = 0;
+    /// The share of a block's duration its program takes, smoothed over the last live blocks
+    /// (0 when it does not run; above 1 the audio drops out). Measured in real time only.
+    virtual float load() const = 0;
     /// The fingerprint (SHA-256) of the program the device should run: the last one set, or
     /// the one restored state names (undo, a project opening). All zero when none.
     virtual void fingerprint(uint8_t out[32]) const = 0;

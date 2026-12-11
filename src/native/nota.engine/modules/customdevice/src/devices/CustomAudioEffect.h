@@ -64,6 +64,7 @@ class CustomAudioEffect final : public dsp::Device, public ICustomDevice {
     void clearFault() override;
     void setTrusted(bool trusted) override;
     int32_t tapRead(int32_t tapId, float* out, int32_t maxN) const override;
+    float load() const override { return load_.load(std::memory_order_relaxed); }
     void fingerprint(uint8_t out[32]) const override;
     void runningFingerprint(uint8_t out[32]) const override;
     float paramDefault(int32_t slot) const override;
@@ -119,6 +120,7 @@ class CustomAudioEffect final : public dsp::Device, public ICustomDevice {
     std::atomic<int32_t> fault_{0};
     std::atomic<int32_t> faultOffset_{-1};
     std::atomic<float> faultOverrunMs_{0.0f};
+    std::atomic<float> load_{0.0f};
     std::atomic<double> faultBeat_{0.0};
 
     // Transport (audio thread).

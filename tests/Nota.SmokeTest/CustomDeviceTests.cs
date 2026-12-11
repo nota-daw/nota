@@ -459,6 +459,14 @@ internal static class CustomDeviceTests
         double apart = 0;
         for (int i = 0; i < Frames; i++) apart = Math.Max(apart, Math.Abs(live[i] - offline[i]));
         yield return (apart < Floor, $"a live render equals the offline export (max difference {apart:E1})");
+        // T100: the editor's CPU chip reads the share of each live block the script takes.
+        float load = e.CustomLoad(t, d);
+        e.CustomSetTrusted(t, d, false);
+        e.RenderOffline(new float[1024], 512, Sr);
+        float off = e.CustomLoad(t, d);
+        e.CustomSetTrusted(t, d, true);
+        yield return (load > 0 && load < 0.5f && off == 0 && e.CustomLoad(t, 99) == -1,
+            $"a running script reports its share of the block ({load * 100:F2} %), a stopped one 0, a missing device −1");
 
         int lane = e.AddAutomationLane(t, AutomationTarget.DeviceParam, d, 1);
         e.SetAutomationPoints(t, lane, [new AutomationPoint(0, 0f), new AutomationPoint(2, 1f)]);

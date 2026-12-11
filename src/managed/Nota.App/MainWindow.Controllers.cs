@@ -137,6 +137,22 @@ public partial class MainWindow
         return _deviceChain.SelectAddress(to);
     }
 
+    // The custom device "Edit script" opens (T100): the focused device when it is one, else
+    // the first on the selected track's audio chain.
+    private (int Track, int Device)? CustomScriptTarget()
+    {
+        var engine = Engine;
+        const int kind = CustomDevices.CustomDeviceBody.Kind;
+        if (_controllers?.Focused?.Address is { Section: FocusSection.Audio, Rack: null } a && a.Index >= 0
+            && a.Index < engine.TrackDeviceCount(a.TrackId) && engine.TrackDeviceBuiltinKind(a.TrackId, a.Index) == kind)
+            return (a.TrackId, a.Index);
+        int track = Timeline.SelectedTrackId;
+        if (track <= 0) return null;
+        for (int d = 0; d < engine.TrackDeviceCount(track); d++)
+            if (engine.TrackDeviceBuiltinKind(track, d) == kind) return (track, d);
+        return null;
+    }
+
     // "Show device" (specs/107 FR-003): the Devices panel on the focused track with the focused
     // device selected. A device inside a rack shows its rack.
     private void ShowControllerDevice(DeviceAddress a)

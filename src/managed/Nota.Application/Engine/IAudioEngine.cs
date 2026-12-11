@@ -1421,6 +1421,10 @@ public interface IAudioEngine : IDisposable
     CustomFault CustomFault(int trackId, int deviceIndex);
     void CustomClearFault(int trackId, int deviceIndex);
     void CustomSetTrusted(int trackId, int deviceIndex, bool trusted);
+    /// <summary>The share of a block's duration the device's program takes, smoothed over the
+    /// last live blocks (real time only): 0 when it does not run, above 1 the audio drops out; −1
+    /// when the device is not custom.</summary>
+    float CustomLoad(int trackId, int deviceIndex);
     /// <summary>The latest values sent to a scope or meter tap (0–3).</summary>
     int CustomTapRead(int trackId, int deviceIndex, int tap, float[] into);
     /// <summary>The SHA-256 (hex) of the program the device should run (the last set, or the one

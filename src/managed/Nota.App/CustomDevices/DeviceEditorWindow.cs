@@ -45,6 +45,8 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private readonly Border _draftBar;
     private readonly TextBlock _draftText = new() { FontSize = NotaType.Caption, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private bool _ok = true;
+    private readonly TextBlock _cpuText = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextSecondary, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _cpu;
 
     /// <summary>Open the editor for a custom device, or bring its window forward.</summary>
     public static void Show(CustomDeviceService svc, IAudioEngine engine, int trackId, int deviceIndex, Window? owner, Action applied)
@@ -88,8 +90,17 @@ internal sealed class DeviceEditorWindow : NotaWindow
         ToolTip.SetTip(_apply, Loc.T("custom.editor.apply_tip"));
         _apply.Click += (_, _) => Apply();
         var left = new StackPanel { Orientation = Orientation.Horizontal, Children = { name, tag, _state } };
-        var headGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { left, _apply } };
-        Grid.SetColumn(_apply, 1);
+        // The share of each block this script takes while it plays (T100); it turns Warning
+        // past half a block and Danger when the audio is about to drop out.
+        _cpu = new Border
+        {
+            Background = NotaPalette.Well, CornerRadius = NotaRadius.Cell, Padding = new Thickness(6, 1), Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center, Child = _cpuText,
+        };
+        ToolTip.SetTip(_cpu, Loc.T("custom.editor.cpu_tip"));
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { _cpu, _apply } };
+        var headGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { left, right } };
+        Grid.SetColumn(right, 1);
         var head = new Border { Padding = new Thickness(10, 7), BorderBrush = NotaPalette.Rule, BorderThickness = new Thickness(0, 0, 0, 1), Child = headGrid };
 
         // ---- the Assistant's draft: shown, never run until applied ---------------------------------
@@ -150,6 +161,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         Check();
         UpdateState();
         UpdateDraft();
+        UpdateCpu();
     }
 
     // What the editor offers: the DSP library, the script's own parameters (from the last text
@@ -214,6 +226,16 @@ internal sealed class DeviceEditorWindow : NotaWindow
         _applied();
     }
 
+    private void UpdateCpu()
+    {
+        float load = _engine.CustomLoad(_track, _device);
+        _cpu.IsVisible = load >= 0;
+        if (load < 0) return;
+        string pct = load is > 0 and < 0.01f ? "<" + NotaNum.Pct(0.01) : NotaNum.Pct(load);
+        _cpuText.Text = Loc.F("custom.editor.cpu", pct);
+        _cpuText.Foreground = load >= 0.9f ? NotaPalette.Danger : load >= 0.5f ? NotaPalette.Warning : NotaPalette.TextSecondary;
+    }
+
     private void UpdateState()
     {
         bool changed = _code.Text != _appliedText;
@@ -232,6 +254,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
             return;
         }
         UpdateDraft();
+        UpdateCpu();
         if (_svc.SourceOf(_track, _device) is { } now && now != _appliedText)
         {
             bool clean = _code.Text == _appliedText;

@@ -69,6 +69,12 @@ NOTA_API void nota_engine_custom_set_trusted(NotaEngine* engine, int32_t track_i
 NOTA_API int32_t nota_engine_custom_tap_read(const NotaEngine* engine, int32_t track_id, int32_t chain,
     int32_t device_index, int32_t tap_id, float* out, int32_t max_n);
 
+/* The share of a block's duration the program takes, smoothed over the last live blocks
+ * (real time only; 0 when it does not run; above 1 the audio drops out). -1 when the device
+ * is not a Custom device. Lock-free. The editor's CPU chip reads it (T100). */
+NOTA_API float nota_engine_custom_load(const NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index);
+
 /* A program's SHA-256 into out32. which 0: the program the device should run (the last one
  * set, or the one restored state names after undo or a project opening); which 1: the one
  * it runs now. When they differ the app sets the program named by 0 again. 1, or 0. */
