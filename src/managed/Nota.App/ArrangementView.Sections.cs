@@ -23,6 +23,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -90,9 +91,9 @@ public sealed partial class ArrangementView
     /// Skipped while a drag is reshaping the working copy.</summary>
     public void ReloadSections()
     {
-        if (_engine is not { } eng || _sectionsLane.IsDragging) return;
+        if (_liveEngine is not { } engine || _sectionsLane.IsDragging) return;
         _sections.Clear();
-        foreach (var s in eng.Sections)
+        foreach (var s in engine.Transport.GetSections())
             _sections.Add(new ArrangementSection { StartBeat = s.StartBeat, LengthBeats = s.LengthBeats, Name = s.Name });
         _sectionsLane.InvalidateVisual();
     }
@@ -102,9 +103,9 @@ public sealed partial class ArrangementView
     private void SectionsEdited()
     {
         _sections.Sort((a, b) => a.StartBeat.CompareTo(b.StartBeat));
-        if (_engine is { } eng)
+        if (_liveEngine is { } engine)
         {
-            eng.SetSections(_sections.Select(s => new SectionInfo(s.StartBeat, s.LengthBeats, s.Name)).ToList());
+            engine.Transport.SetSections(_sections.Select(s => new Nota.Engine.ArrangementSection(s.StartBeat, s.LengthBeats, s.Name)).ToList());
             ReloadSections();
         }
         _sectionsLane.InvalidateVisual();
@@ -223,7 +224,7 @@ public sealed partial class ArrangementView
         => SectionList.LastOrDefault(x => x.StartBeat <= _playheadBeats && _playheadBeats < x.StartBeat + x.LengthBeats);
 
     // A section that overlaps another can't take its content anywhere: whose is the shared part?
-    private bool SectionOverlapsAt(int index) => _engine is { } eng && index >= 0 && eng.SectionOverlaps(index);
+    private bool SectionOverlapsAt(int index) => _liveEngine is { } engine && index >= 0 && engine.Transport.SectionOverlaps(index);
 
     private string OverlapNote(ArrangementSection s)
         => Loc.F("arrangement.sections.overlaps_another_section_separate_them", SectionDisplayName(s));
@@ -234,13 +235,13 @@ public sealed partial class ArrangementView
     // Clips and sections are re-read. Clips only moved, so the track headers stay — rebuilding
     // them is what makes a big song slow (SC-004) — unless the song has take lanes: their
     // headers hold each take's place (its menu comps by it), so they are rebuilt.
-    private bool SectionContentEdit(Func<IAudioEngine, bool> edit)
+    private bool SectionContentEdit(Func<Nota.Engine.Engine, bool> edit)
     {
-        if (_engine is not { } eng) return false;
-        int Takes() { int n = 0; foreach (var t in _tracks) n += eng.TakeCount(t.Id); return n; }
-        bool takes = Takes() > 0;
-        if (!edit(eng)) return false;
-        takes |= Takes() > 0;
+        if (_liveEngine is not { } engine) return false;
+        bool HasTakes() => _tracks.Any(t => engine.Tracks.FindById(t.Id) is { TakeCount: > 0 });
+        bool takes = HasTakes();
+        if (!edit(engine)) return false;
+        takes |= HasTakes();
         ClearTimeSelection();
         Select(-1, -1);
         if (takes) Refresh(); else RefreshMovedClips();
@@ -253,10 +254,10 @@ public sealed partial class ArrangementView
     /// <summary>Move section <paramref name="index"/> (start order) and everything in its span
     /// to boundary <paramref name="toBoundary"/> — one undo step. False when refused or a no-op.</summary>
     internal bool MoveSectionWithContent(int index, int toBoundary)
-        => SectionContentEdit(eng => eng.MoveSection(index, toBoundary));
+        => SectionContentEdit(eng => eng.Transport.MoveSection(index, toBoundary));
 
     private bool DuplicateSectionWithContent(ArrangementSection s)
-        => Live(s) is { } live && SectionContentEdit(eng => eng.DuplicateSectionWithContent(SectionIndex(live)));
+        => Live(s) is { } live && SectionContentEdit(eng => eng.Transport.DuplicateSectionWithContent(SectionIndex(live)));
 
     // Duplicate (without content): an empty copy of the section right after it, the rest of
     // the song — later sections, clips, automation — pushed later by its length, as Duplicate
@@ -273,23 +274,23 @@ public sealed partial class ArrangementView
             SectionsEdited();   // one step: the copy arrives already named
             return true;
         }
-        var next = _sections.Select(x => new SectionInfo(x.StartBeat >= end - 1e-6 ? x.StartBeat + len : x.StartBeat, x.LengthBeats, x.Name))
-                            .Append(new SectionInfo(end, len, live.Name)).ToList();
+        var next = _sections.Select(x => new Nota.Engine.ArrangementSection(x.StartBeat >= end - 1e-6 ? x.StartBeat + len : x.StartBeat, x.LengthBeats, x.Name))
+                            .Append(new Nota.Engine.ArrangementSection(end, len, live.Name)).ToList();
         return SectionContentEdit(eng =>
         {
-            eng.BeginUndoGroup();
+            eng.History.BeginGroup();
             try
             {
-                eng.InsertTime(end, len, duplicate: false);   // false when nothing lies later: still a copy
-                eng.SetSections(next);
+                eng.Tracks.InsertTime(end, len, duplicate: false);   // false when nothing lies later: still a copy
+                eng.Transport.SetSections(next);
                 return true;
             }
-            finally { eng.EndUndoGroup(); }
+            finally { eng.History.EndGroup(); }
         });
     }
 
     private bool DeleteSectionWithContent(ArrangementSection s)
-        => Live(s) is { } live && SectionContentEdit(eng => eng.DeleteSectionWithContent(SectionIndex(live)));
+        => Live(s) is { } live && SectionContentEdit(eng => eng.Transport.DeleteSectionWithContent(SectionIndex(live)));
 
     /// <summary>Command palette: swap the section under the playhead with its neighbour, content
     /// and all. Returns what happened, for the status bar.</summary>

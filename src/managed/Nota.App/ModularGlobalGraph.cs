@@ -476,7 +476,7 @@ internal sealed class ModularGlobalGraph
             GlobalNodeKind.MidiEffect => _engine.MidiEffectParamName(a.Track, a.Slot, param),
             _ => _engine.DeviceParamName(a.Track, a.Slot, param),
         };
-        IRackAccess access = GlobalDeviceAccess.RackFor(_engine, a);
+        IRackAccess access = RackFor(_engine, a);
         return a.Kind switch
         {
             GlobalNodeKind.Instrument => access.ChainInstrumentParamName(a.Chain, param),
@@ -484,6 +484,11 @@ internal sealed class ModularGlobalGraph
             _ => access.ChainDeviceParamName(a.Chain, a.Slot, param),
         };
     }
+
+    public static IRackAccess RackFor(IAudioEngine engine, GlobalAddress a) => a.Rack <= RackMacroMapping.NestedRackBase
+        ? new InstrumentRackAccess(NestedRackEngineProxy.Create(engine, RackMacroMapping.NestedRackBase - a.Rack), a.Track)
+        : a.Rack <= -1000 ? new MidiRackAccess(engine, a.Track, -1000 - a.Rack)
+        : a.Rack < 0 ? new InstrumentRackAccess(engine, a.Track) : new EffectRackAccess(engine, a.Track, a.Rack);
 
     // Main/MIDI/sends flow left-to-right. Sidechains/CV can deliberately run backwards,
     // so they do not impose ordering on a presentation layout.

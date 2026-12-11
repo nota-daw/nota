@@ -27,7 +27,7 @@ using Nota.Application.Localization;
 
 namespace Nota.App.Controllers;
 
-public sealed class ControllerContextMenu(ControllerService service, DevicePagesStore pages, IAudioEngine engine)
+public sealed class ControllerContextMenu(ControllerService service, DevicePagesStore pages, Nota.Engine.Engine engine)
 {
     private const string Tag = "nota.controller-menu";
 

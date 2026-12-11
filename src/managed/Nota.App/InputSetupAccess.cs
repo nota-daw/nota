@@ -6,7 +6,6 @@
 // skips a track on one), and every picker told to refresh. Outside the running app (smoke
 // tests, headless harnesses) there are no services and no setup: every input is on.
 
-using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 
 namespace Nota.App;
@@ -21,35 +20,30 @@ internal static class InputSetupAccess
     // "System default" (uid "") or with the chosen device unplugged that is another device.
     private static string? _key;
 
-    public static string KeyOf(IAudioEngine engine)
-        => _key ??= InputSetups.KeyOf(engine.AudioSystem, engine.EffectiveInputUid(), engine.AsioDriver);
+    public static string KeyOf(Nota.Engine.Engine engine)
+        => _key ??= InputSetups.KeyOf(engine.Audio.Backend, engine.Audio.EffectiveInputUid, engine.Audio.AsioDriver);
 
     /// <summary>The setup of the device the engine captures from now; null = all defaults.</summary>
-    public static InputSetup? Current(IAudioEngine engine)
+    public static InputSetup? Current(Nota.Engine.Engine engine)
         => Settings is { } s && s.Current.InputSetups.TryGetValue(KeyOf(engine), out var v) ? v : null;
 
-    /// <summary>The device may have changed (start, any audio restart, a device plugged in or
-    /// out): find its key again. The per-device keys came in before any release had input
-    /// setups, so there is no older "System default" entry to hand over.</summary>
-    public static void Refresh(IAudioEngine engine) => _key = null;
-
-    public static void Store(IAudioEngine engine, InputSetup? setup)
+    public static void Store(Nota.Engine.Engine engine, InputSetup? setup)
     {
         if (Settings is not { } s) return;
         string key = KeyOf(engine);
         if (setup is null) s.Current.InputSetups.Remove(key);
         else s.Current.InputSetups[key] = setup;
         s.Save();
-        engine.SetDisabledInputs(InputSetups.OffChannels(Current(engine)));
+        engine.Audio.SetDisabledInputs(InputSetups.OffChannels(Current(engine)));
         InputSetups.NotifyChanged();
     }
 
     /// <summary>Tell the engine which inputs of the current device are switched off — at
     /// start, after a device change and after every edit.</summary>
-    public static void Push(IAudioEngine engine)
+    public static void Push(Nota.Engine.Engine engine)
     {
-        Refresh(engine);
-        engine.SetDisabledInputs(InputSetups.OffChannels(Current(engine)));
+        _key = null;
+        engine.Audio.SetDisabledInputs(InputSetups.OffChannels(Current(engine)));
         InputSetups.NotifyChanged(); // pickers and labels show the device's own names
     }
 }

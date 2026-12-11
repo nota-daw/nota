@@ -70,8 +70,14 @@ public sealed partial class Session
     public void StopScene(int scene) => EngineException.Check(
         NativeMethods.SessionStopScene(_engine.Handle, scene), nameof(StopScene));
 
-    public void ClearSlot(Track track, int scene) => EngineException.Check(
-        NativeMethods.SessionClearSlot(HandleFor(track), track.Id, scene), nameof(ClearSlot));
+    public void ClearSlot(Track track, int scene) =>
+        EngineException.Check(ClearSlotCore(track, scene), nameof(ClearSlot));
+
+    /// <summary>Clear a slot, returning false if the engine rejected the edit.</summary>
+    public bool TryClearSlot(Track track, int scene) => ClearSlotCore(track, scene) == EngineResult.Ok;
+
+    private EngineResult ClearSlotCore(Track track, int scene) =>
+        NativeMethods.SessionClearSlot(HandleFor(track), track.Id, scene);
 
     public void ReturnToArrangement() => EngineException.Check(
         NativeMethods.SessionBackToArrangement(_engine.Handle), nameof(ReturnToArrangement));

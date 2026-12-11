@@ -21,6 +21,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 using Nota.Presentation;
 using Nota.Presentation.Pattern;
 
@@ -33,7 +34,8 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     private const double LaneMarginRight = 12;
     private const double MinStepW = 10;   // the finest row keeps at least this per step; a page shows fewer bars
 
-    private readonly IAudioEngine _e;
+    private readonly MidiIo _midi;
+    private readonly Track _track;
     private readonly Func<NotaNote[]> _getNotes;
     private readonly Action<NotaNote[]> _setNotes;
     private readonly Action<NotaNote[]>? _setNotesLive;
@@ -65,19 +67,19 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     /// <summary>A short message for the status bar (a refused pitch, say).</summary>
     public event Action<string>? Status;
 
-    public int TrackId { get; }
+    public int TrackId => _track.Id;
 
     /// <param name="setNotesLive">No-undo write for every frame of a gesture after its first
     /// edit, so a painted run or a velocity sweep is one undo step. Falls back to
     /// <paramref name="setNotes"/> when the source has none (a Session slot).</param>
     /// <param name="trackColorIndex">The track's palette index: rows that aren't pads wear it.</param>
-    public PatternView(IAudioEngine engine, int trackId, string title,
+    public PatternView(MidiIo midi, Track track, string title,
                        Func<NotaNote[]> getNotes, Action<NotaNote[]> setNotes, Func<double> getLength,
                        Action<NotaNote[]>? setNotesLive, PatternRowStore store, ISettingsService? settings,
                        int trackColorIndex)
     {
-        _e = engine;
-        TrackId = trackId;
+        _midi = midi;
+        _track = track;
         _title = title;
         _getNotes = getNotes;
         _setNotes = setNotes;
@@ -102,7 +104,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     {
         if (_laneCtl.Busy) return;   // mid gesture: our own writes are already on screen
         bool rack = IsDrumRack();
-        if (rack != _isRack || (rack && !SamePads(DrumPads.Scan(_e, TrackId)))
+        if (rack != _isRack || (rack && !SamePads(DrumPads.Scan(_track.Rack)))
             || Math.Abs(Length() - _len) > 1e-9 || _builtBpb != BeatsPerBar)
         {
             Rebuild();
@@ -122,7 +124,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
 
     // ---- model ----------------------------------------------------------------------------
 
-    private bool IsDrumRack() => TrackId > 0 && _e.TrackInstrumentKind(TrackId) == 4;
+    private bool IsDrumRack() => _track.IsAvailable && _track.Devices.InstrumentKind == (int)InstrumentKind.DrumRack;
     private double Length() { double l = _getLength(); return l > 0 ? l : 4; }
 
     private bool SamePads(List<DrumPad> pads)
@@ -144,7 +146,7 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
         _isRack = IsDrumRack();
         if (_isRack)
         {
-            _pads = DrumPads.Scan(_e, TrackId);
+            _pads = DrumPads.Scan(_track.Rack);
             _rows = PatternRows.FromPads(_pads, state.Names);
         }
         else
@@ -420,14 +422,14 @@ public sealed partial class PatternView : UserControl, IPatternLaneHost
     {
         ReleaseHeld();
         if (row < 0 || row >= _rows.Count) return;
-        _e.TrackNoteOn(TrackId, _rows[row].Pitch, 1.0f);
+        if (_track.IsAvailable) _midi.NoteOn(_track, _rows[row].Pitch, 1.0f);
         _heldNote = _rows[row].Pitch;
     }
 
     internal void ReleaseHeld()
     {
         if (_heldNote < 0) return;
-        _e.TrackNoteOff(TrackId, _heldNote);
+        if (_track.IsAvailable) _midi.NoteOff(_track, _heldNote);
         _heldNote = -1;
     }
 

@@ -7,6 +7,8 @@
 // the binary, and both environment variables must be there before the engine starts), with its
 // own catalog and data dir, so nothing reaches the user's library.
 
+using Nota.Engine;
+using PluginLoadState = Nota.Application.PluginLoadState;
 using System.Diagnostics;
 using Nota.Application;
 using Nota.Infrastructure;
@@ -72,10 +74,10 @@ internal static class PluginLoadTests
         string fixture = Path.Combine(NativeDir, "nota-render-probe_artefacts", "Release", "VST3");
         string worker = Path.Combine(NativeDir, OperatingSystem.IsWindows() ? "nota-scanworker.exe" : "nota-scanworker");
         if (!Directory.Exists(fixture)) throw new DirectoryNotFoundException("Build nota-render-probe_VST3 before plug-in load tests.");
-        NotaEngine.ScanPlugins(worker, fixture, true);
-        int catalog = Enumerable.Range(0, NotaEngine.PluginCount)
-            .First(i => NotaEngine.PluginDescription(i)?.StartsWith("Nota Render Probe |") == true);
-        id = NotaEngine.PluginId(catalog) ?? "";
+        PluginHost.Scan(worker, fixture, true);
+        int catalog = Enumerable.Range(0, PluginHost.Count)
+            .First(i => PluginHost.GetDescription(i)?.StartsWith("Nota Render Probe |") == true);
+        id = PluginHost.GetId(catalog) ?? "";
         return catalog;
     }
 

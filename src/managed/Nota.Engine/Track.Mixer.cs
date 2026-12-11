@@ -55,12 +55,12 @@ public sealed partial class Track
         return ReadSend(_engine, Id, bus);
     }
 
-    internal static EngineResult WriteVolume(Engine engine, int id, float volume) => NativeMethods.SetTrackVolume(engine.Handle, id, volume);
-    internal static EngineResult WriteMute(Engine engine, int id, bool mute) => NativeMethods.SetTrackMute(engine.Handle, id, mute ? 1 : 0);
-    internal static EngineResult WriteSolo(Engine engine, int id, bool solo) => NativeMethods.SetTrackSolo(engine.Handle, id, solo ? 1 : 0);
-    internal static EngineResult WriteArmed(Engine engine, int id, bool armed) => NativeMethods.SetTrackArmed(engine.Handle, id, armed ? 1 : 0);
-    internal static EngineResult WriteCue(Engine engine, int id, bool enabled) => NativeMethods.SetTrackCue(engine.Handle, id, enabled ? 1 : 0);
-    internal static bool ReadCue(Engine engine, int id) => NativeMethods.GetTrackCue(engine.Handle, id) == 1;
-    internal static EngineResult WriteSend(Engine engine, int id, int bus, float gain) => NativeMethods.SetTrackSend(engine.Handle, id, bus, gain);
-    internal static float ReadSend(Engine engine, int id, int bus) => NativeMethods.GetTrackSend(engine.Handle, id, bus);
+    private static EngineResult WriteVolume(Engine engine, int id, float volume) => NativeMethods.SetTrackVolume(engine.Handle, id, volume);
+    private static EngineResult WriteMute(Engine engine, int id, bool mute) => NativeMethods.SetTrackMute(engine.Handle, id, mute ? 1 : 0);
+    private static EngineResult WriteSolo(Engine engine, int id, bool solo) => NativeMethods.SetTrackSolo(engine.Handle, id, solo ? 1 : 0);
+    private static EngineResult WriteArmed(Engine engine, int id, bool armed) => NativeMethods.SetTrackArmed(engine.Handle, id, armed ? 1 : 0);
+    private static EngineResult WriteCue(Engine engine, int id, bool enabled) => NativeMethods.SetTrackCue(engine.Handle, id, enabled ? 1 : 0);
+    private static bool ReadCue(Engine engine, int id) => NativeMethods.GetTrackCue(engine.Handle, id) == 1;
+    private static EngineResult WriteSend(Engine engine, int id, int bus, float gain) => NativeMethods.SetTrackSend(engine.Handle, id, bus, gain);
+    private static float ReadSend(Engine engine, int id, int bus) => NativeMethods.GetTrackSend(engine.Handle, id, bus);
 }

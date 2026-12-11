@@ -51,7 +51,7 @@ public partial class MainWindow
         var overrides = App.Services.GetRequiredService<ControllerOverrides>();
         overrides.LoadGlobal();
         _controllers.Overrides = overrides;
-        _controllerMenu = new ControllerContextMenu(_controllers, _devicePages, App.Services.GetRequiredService<Nota.Application.IAudioEngine>());
+        _controllerMenu = new ControllerContextMenu(_controllers, _devicePages, LiveEngine);
         _controllerMenu.Attach(this);   // the floating Mixer and the popped-out Devices attach on open
         _controllers.RunCommand = id => _commands.Run(id, onlyIfAvailable: true);
         _controllers.SessionShown = () => _session is { IsEffectivelyVisible: true };
@@ -74,7 +74,7 @@ public partial class MainWindow
         _devicePages.Changed += () => _controllers.RefreshFocus(force: true);
         if (_deviceChain is not null)
             _deviceChain.ControllerPagesRequested += device =>
-                _ = new DevicePageEditor(App.Services.GetRequiredService<Nota.Application.IAudioEngine>(), _devicePages, device, _devicePages).ShowDialog(this);
+                _ = new DevicePageEditor(LiveEngine, _devicePages, device, _devicePages).ShowDialog(this);
         var applier = App.Services.GetRequiredService<ControlApplier>();
 
         _controllerOverlay = NewControllerOverlay();
@@ -130,7 +130,7 @@ public partial class MainWindow
         var engine = Engine;
         int track = _controllers?.Focused?.Address.TrackId ?? Timeline.SelectedTrackId;
         if (track <= 0 || _deviceChain is null) return false;
-        var current = _controllers?.Focused?.Address ?? FocusedDevice.DefaultFor(engine, track);
+        var current = _controllers?.Focused?.Address ?? FocusedDevice.DefaultFor(LiveEngine, track);
         if (ChainOrder.Step(ChainOrder.Of(engine, track), current, delta) is not { } to) return false;
         if (current is not null && ChainOrder.TopLevel(current) == to && current.Rack is null) return false;
         if (_deviceChain.TrackId != track) ShowDevices(track, takeOverPanel: false);

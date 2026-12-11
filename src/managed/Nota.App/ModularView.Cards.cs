@@ -5,8 +5,8 @@
 // instrument, audio effect, plug-in) shows the same card body Detail draws — under Modular's own
 // header and port block, so the ports keep their place and the chain-only shell (reorder, fold,
 // XL, presets) stays in Detail. Each node also has XS, the compact parameter list Modular always
-// had. The size is the node's own: kept beside its position in the layout sidecar and shown to
-// the body through CardSizeEngineProxy, so switching it never resizes the Detail card. A device
+// had. The size is kept beside the node's position in the layout sidecar and passed to
+// the card context, so switching it never resizes the Detail card. A device
 // whose card comes in S starts at S, any other at L.
 
 using System;
@@ -46,13 +46,6 @@ public sealed partial class ModularView
 
     private static bool HasCard(GNode n) => n.Slot is Slot.Device or Slot.MidiFx or Slot.Instrument;
 
-    private CardFamily FamilyOf(GNode n) => n.Slot switch
-    {
-        Slot.Instrument => CardFamily.Instrument,
-        Slot.MidiFx => CardFamily.MidiEffect,
-        _ => CardFamily.Effect,
-    };
-
     /// <summary>True when the device's Detail card comes in S (research R2): a size param on a
     /// built-in, or a hosted plug-in's compact card. Racks are L only.</summary>
     private bool HasSmall(GNode n)
@@ -68,7 +61,7 @@ public sealed partial class ModularView
             }
             case Slot.MidiFx:
                 if (_engine.MidiEffectKind(t, n.SlotIndex) == MidiRackKind) return false;
-                return CardSizeEngineProxy.SizeParamOf(_engine, t, CardFamily.MidiEffect, n.SlotIndex) >= 0;
+                return MidiCardHeader.SizeParamIndex(_engine, t, n.SlotIndex) >= 0;
             case Slot.Device:
             {
                 int k = _engine.TrackDeviceBuiltinKind(t, n.SlotIndex);
@@ -114,13 +107,13 @@ public sealed partial class ModularView
     // ---- the card body -----------------------------------------------------------
 
     /// <summary>A card context for one node: the body's live refreshers run on Modular's tick,
-    /// its engine is the node's size proxy, and the chain-only callbacks (presets, XL) do nothing.</summary>
-    private DeviceCardContext NodeCardContext(GNode n, IAudioEngine engine)
+    /// its size comes from the node layout, and the chain-only callbacks (presets, XL) do nothing.</summary>
+    private DeviceCardContext NodeCardContext(GNode n)
     {
         int t = _trackId;
         string key = PosKey(n);
         return new DeviceCardContext(
-            engine, t,
+            _engine, t,
             _liveKnobs.Add,
             () => Changed?.Invoke(),
             (i, knob, val, fmt) => _liveKnobs.Add(() =>
@@ -140,7 +133,8 @@ public sealed partial class ModularView
             () => { },
             Factory,
             s => StatusRequested?.Invoke(s),
-            canXl: false, popout: false);
+            modularSize: new ModularCardSize(n.Size == ModularNodeSize.S,
+                mini => SetNodeSize(n, mini ? ModularNodeSize.S : ModularNodeSize.L)));
     }
 
     /// <summary>The node's Detail card body at its size, sized like Detail's (its width, the card
@@ -153,10 +147,7 @@ public sealed partial class ModularView
         int t = _trackId, i = n.SlotIndex;
         string key = PosKey(n);
         bool mini = n.Size == ModularNodeSize.S;
-        var proxy = CardSizeEngineProxy.Create(_engine, t, FamilyOf(n), n.Slot == Slot.Instrument ? -1 : i,
-            () => n.Size == ModularNodeSize.S,
-            m => SetNodeSize(n, m ? ModularNodeSize.S : ModularNodeSize.L));
-        var ctx = NodeCardContext(n, proxy);
+        var ctx = NodeCardContext(n);
 
         Control body;
         double width;
@@ -184,7 +175,7 @@ public sealed partial class ModularView
                     {
                         var strategy = _cardFactory.Resolve(kind);
                         body = strategy.Build(ctx, i);
-                        width = strategy.AutoWidth ? double.NaN : strategy.WidthFor(proxy, t, i);
+                        width = strategy.AutoWidth ? double.NaN : strategy.WidthFor(ctx, i);
                         fullBleed = strategy.FullBleed;
                     }
                     break;
@@ -195,7 +186,7 @@ public sealed partial class ModularView
                     if (kind == MidiRackKind) { body = new RackCardView(ctx).BuildMidiRackBody(i); width = 700; fullBleed = true; break; }
                     var mb = _midiFactory.Resolve(kind);
                     body = mb.Build(ctx, i);
-                    width = mb.WidthFor(proxy, t, i);
+                    width = mb.WidthFor(ctx, i);
                     fullBleed = mb.FullBleed;
                     break;
                 }
@@ -216,7 +207,7 @@ public sealed partial class ModularView
                     body = strategy.Build(ctx);
                     // A card that still draws its own frame is hosted whole, at its own size.
                     if (!strategy.BodyOnly) return Host(body, double.NaN, double.NaN, fullBleed: true, n.Bypassed);
-                    width = strategy.WidthFor(proxy, t);
+                    width = strategy.WidthFor(ctx.InstrumentIsMini);
                     fullBleed = true;
                     break;
                 }

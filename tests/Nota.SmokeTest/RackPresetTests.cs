@@ -14,7 +14,8 @@ internal static class RackPresetTests
 {
     public static IEnumerable<(bool ok, string label)> Run()
     {
-        using var source = new NotaEngine();
+        using var engine = new Nota.Engine.Engine();
+        using var source = new NotaEngine(engine);
         int rack = source.AddInstrumentRackTrack();
         int chain = source.RackAddChain(rack, 6);
         source.RackAddChainDevice(rack, chain, 3);
@@ -137,11 +138,11 @@ internal static class RackPresetTests
             string previewPath = PresetService.Save(grainPreset!, scratch);
             var subject = new AuditionSubject(AuditionSubjectKind.Preset, 10, previewPath, grainPreset!.DisplayName);
             var plan = audition.Plan(subject, AuditionTrackIds.Auto, null, out _);
-            using var rig = source.CreateAuditionRig();
+            using var rig = engine.Preview.CreateAuditionRig();
             bool plays = plan is not null && plan.Build(rig)
-                && rig.Render(plan.Notes, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling) > 0;
+                && rig.Render(plan.Notes.Span, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling) > 0;
             File.Delete(wav);
-            using var missingRig = source.CreateAuditionRig();
+            using var missingRig = engine.Preview.CreateAuditionRig();
             yield return (plays && plan is not null && !plan.Build(missingRig),
                 "preset: Grain audition renders its referenced sample and reports a missing file");
         }

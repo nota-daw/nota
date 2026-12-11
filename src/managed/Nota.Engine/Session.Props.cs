@@ -133,13 +133,13 @@ public sealed partial class Session
     public bool TryGetSlotTakeLength(Track track, int scene, out SlotTakeLengthInfo value)
     {
         bool ok = NativeMethods.SessionGetSlotTakeLength(HandleFor(track), track.Id, scene, out var native) != 0;
-        value = ok ? new SlotTakeLengthInfo(native.Mode, native.Bars, native.Beats) : default;
+        value = ok ? new SlotTakeLengthInfo((TakeLengthMode)native.Mode, native.Bars, native.Beats) : default;
         return ok;
     }
 
     public bool SetSlotTakeLength(Track track, int scene, SlotTakeLengthInfo value)
     {
-        var native = new NativeSlotTakeLength { Mode = value.Mode, Bars = value.Bars, Beats = value.Beats };
+        var native = new NativeSlotTakeLength { Mode = (int)value.Mode, Bars = value.Bars, Beats = value.Beats };
         return NativeMethods.SessionSetSlotTakeLength(HandleFor(track), track.Id, scene, in native) == EngineResult.Ok;
     }
 
@@ -149,13 +149,13 @@ public sealed partial class Session
     public bool TryGetSlotLandingRule(Track track, int scene, out SlotLandingRuleInfo value)
     {
         bool ok = NativeMethods.SessionGetSlotLandingRule(HandleFor(track), track.Id, scene, out var native) != 0;
-        value = ok ? new SlotLandingRuleInfo(native.Action, native.Scene, native.QuantBeats) : default;
+        value = ok ? new SlotLandingRuleInfo((TakeLandingAction)native.Action, native.Scene, native.QuantBeats) : default;
         return ok;
     }
 
     public bool SetSlotLandingRule(Track track, int scene, SlotLandingRuleInfo value)
     {
-        var native = new NativeSlotLandingRule { Action = value.Action, Scene = value.Scene, QuantBeats = value.QuantBeats };
+        var native = new NativeSlotLandingRule { Action = (int)value.Action, Scene = value.Scene, QuantBeats = value.QuantBeats };
         return NativeMethods.SessionSetSlotLandingRule(HandleFor(track), track.Id, scene, in native) == EngineResult.Ok;
     }
 
@@ -218,6 +218,8 @@ public sealed partial class Session
     public bool TakeSceneTempoChange(out double bpm, out int numerator, out int denominator) =>
         NativeMethods.SessionTakeSceneTempo(_engine.Handle, out bpm, out numerator, out denominator) != 0;
 
+    /// <summary>Read the clips heard during an active Session performance take. For a nonempty
+    /// destination, returns the total span count, which may exceed the capacity.</summary>
     public unsafe int ReadPassSpans(Span<SessionPassSpan> destination)
     {
         if (destination.IsEmpty)
@@ -248,9 +250,9 @@ public sealed partial class Session
         }
     }
 
-    internal bool RunAudioRecordSelfTest() => NativeMethods.AudioRecordSelfTest(_engine.Handle) != 0;
-    internal bool RunSessionAudioRecordSelfTest() => NativeMethods.SessionAudioRecordSelfTest(_engine.Handle) != 0;
-    internal int RunSessionPassSelfTest() => NativeMethods.SessionPassSelfTest(_engine.Handle);
+    public bool RunAudioRecordSelfTest() => NativeMethods.AudioRecordSelfTest(_engine.Handle) != 0;
+    public bool RunSessionAudioRecordSelfTest() => NativeMethods.SessionAudioRecordSelfTest(_engine.Handle) != 0;
+    public int RunSessionPassSelfTest() => NativeMethods.SessionPassSelfTest(_engine.Handle);
 }
 
 public readonly record struct SessionAudioSlotInfo(long SampleId, double LengthBeats, double SourceOffsetFrames,
@@ -260,8 +262,22 @@ public readonly record struct SessionClipProperties(int Color, int LaunchMode, d
     bool Loop, float VelocityAmount, int FollowA, int FollowB, int ChanceA, int ChanceB, double FollowBeats,
     int JumpScene, bool FollowBypass);
 
-public readonly record struct SlotTakeLengthInfo(int Mode, int Bars, int Beats);
-public readonly record struct SlotLandingRuleInfo(int Action, int Scene, double QuantBeats);
+public enum TakeLengthMode { Global = 0, Open = 1, Fixed = 2 }
+
+/// <summary>Length of the next take into a slot. Bars and beats apply in fixed mode.</summary>
+public readonly record struct SlotTakeLengthInfo(TakeLengthMode Mode, int Bars = 0, int Beats = 0)
+{
+    public const int MaxBars = 64;
+}
+
+public enum TakeLandingAction { Off = 0, NextScene = 1, Scene = 2 }
+
+/// <summary>What to launch after recording a new take. A negative quantum follows Session's launch quantization.</summary>
+public readonly record struct SlotLandingRuleInfo(TakeLandingAction Action, int Scene = 0, double QuantBeats = -1)
+{
+    public static SlotLandingRuleInfo Off => new(TakeLandingAction.Off);
+    public bool IsGlobalQuant => QuantBeats < 0;
+}
 public readonly record struct SceneProperties(int Color, double Tempo, int SigNumerator, int SigDenominator,
     int Follow, double FollowBeats);
 public readonly record struct SessionPassSpan(int TrackId, int Slot, double StartBeat, double EndBeat,

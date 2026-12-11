@@ -13,6 +13,7 @@
 // whole registry stays instant. Plugins without a build for this computer sink to the end,
 // under their own heading.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;

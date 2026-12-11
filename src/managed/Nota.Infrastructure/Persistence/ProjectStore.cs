@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Engine;
 using System.Text.Json.Nodes;
 using System.Security.Cryptography;
 using System.Text;
@@ -59,7 +60,7 @@ public sealed class ProjectStore : IProjectStore
                     foreach (var (key, value) in o)
                     {
                         if (key == "pluginId" && value is JsonValue v && v.TryGetValue(out string? id)
-                            && id.Length > 0 && !missing.Contains(id) && NotaEngine.PluginIndexOfId(id) < 0)
+                            && id.Length > 0 && !missing.Contains(id) && PluginHost.FindIndex(id) < 0)
                             missing.Add(id);
                         else Walk(value);
                     }

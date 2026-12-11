@@ -13,51 +13,44 @@
 // A slot or scene past the last row does nothing: the engine would read a direct launch of a row
 // that doesn't exist as "stop the track".
 
+using Nota.Engine;
+
 namespace Nota.Application.Controllers;
 
 public static class SessionLaunch
 {
     /// <summary>The slot's launch button went down, with <paramref name="velocity"/> 0..1.</summary>
-    public static void Press(IAudioEngine engine, int trackId, int scene, float velocity = 1f)
+    public static void Press(Nota.Engine.Engine engine, int trackId, int scene, float velocity = 1f)
     {
-        if (!HasRow(engine, scene) || !TrackExists(engine, trackId, out bool armed)) return;
-        int state = engine.SessionSlotState(trackId, scene);
-        if (state is 4 or 5 || engine.TryGetSessionRecordTarget(out int rt, out int rs, out _) && rt == trackId && rs == scene)
+        var session = engine.Session;
+        if (!HasRow(session, scene) || FindTrack(engine, trackId) is not { } track || !track.TryGetSnapshot(out var info)) return;
+        var state = session.GetSlotState(track, scene);
+        if (state is SlotState.Recording or SlotState.RecordPending ||
+            session.TryGetRecordTarget(out int target, out int row, out _) && target == trackId && row == scene)
         {
-            engine.StopSessionRecordSlot(trackId);
+            session.StopRecordingSlot(track);
             return;
         }
-        if (state != 0) { engine.LaunchSlotVelocity(trackId, scene, Math.Clamp(velocity, 0f, 1f)); return; }
-        if (armed) engine.RecordSessionSlot(trackId, scene);
-        else if (engine.GetSessionSlotStopButton(trackId, scene)) engine.StopSlot(trackId);
+
+        if (state != SlotState.Empty) session.LaunchSlot(track, scene, Math.Clamp(velocity, 0f, 1f));
+        else if (info.IsArmed) engine.Recorder.RecordSlot(track, scene);
+        else if (session.GetSlotStopButton(track, scene)) session.StopSlot(track);
     }
 
-    /// <summary>The slot's launch button came up: a Gate / Repeat clip stops (the engine ignores the
-    /// rest).</summary>
-    public static void Release(IAudioEngine engine, int trackId, int scene)
+    /// <summary>Release the slot's launch button. The engine stops Gate and Repeat clips.</summary>
+    public static void Release(Nota.Engine.Engine engine, int trackId, int scene)
     {
-        if (HasRow(engine, scene)) engine.ReleaseSlot(trackId, scene);
+        if (HasRow(engine.Session, scene) && FindTrack(engine, trackId) is { } track)
+            engine.Session.ReleaseSlot(track, scene);
     }
 
-    /// <summary>The scene's launch button: every slot of the row launches (empty ones stop their track
-    /// unless their stop button was removed).</summary>
-    public static void Scene(IAudioEngine engine, int scene)
+    /// <summary>Launch a scene, honoring each empty slot's stop button.</summary>
+    public static void Scene(Nota.Engine.Engine engine, int scene)
     {
-        if (HasRow(engine, scene)) engine.LaunchScene(scene);
+        if (HasRow(engine.Session, scene)) engine.Session.LaunchScene(scene);
     }
 
-    private static bool HasRow(IAudioEngine engine, int scene) => scene >= 0 && scene < engine.SceneCount;
+    private static bool HasRow(Session session, int scene) => scene >= 0 && scene < session.SceneCount;
 
-    private static bool TrackExists(IAudioEngine engine, int trackId, out bool armed)
-    {
-        armed = false;
-        int n = engine.TrackCount;
-        for (int i = 0; i < n; i++)
-            if (engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId)
-            {
-                armed = ti.Armed != 0;
-                return true;
-            }
-        return false;
-    }
+    private static Track? FindTrack(Nota.Engine.Engine engine, int trackId) => trackId > 0 ? engine.Tracks.FindById(trackId) : null;
 }

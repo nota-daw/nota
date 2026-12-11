@@ -127,15 +127,14 @@ internal sealed class VelocityMidiBody : IMidiDeviceBody
     public bool FullBleed => true;
 
     private static bool HasLayout(IAudioEngine e, int track, int mi) => e.MidiEffectParamCount(track, mi) > PView;
-    private static bool IsMini(IAudioEngine e, int track, int mi) => HasLayout(e, track, mi) && e.MidiEffectGetParam(track, mi, PView) >= 0.5f;
-    public double WidthFor(IAudioEngine engine, int trackId, int index) => IsMini(engine, trackId, index) ? 260 : 700;
+    public double WidthFor(DeviceCardContext ctx, int index) => ctx.MidiIsMini(index, PView) ? 260 : 700;
 
     public Control? HeaderAccessory(DeviceCardContext ctx, int index)
     {
         var e = ctx.Engine; int t = ctx.TrackId;
         if (!HasLayout(e, t, index)) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        if (!IsMini(e, t, index))
+        if (!ctx.MidiIsMini(index, PView))
         {
             var tag = Mono("", Cap, 8);
             void Sync() => tag.Text = Modes[VelocityModel.Mode(p => e.MidiEffectGetParam(t, index, p))];
@@ -144,7 +143,7 @@ internal sealed class VelocityMidiBody : IMidiDeviceBody
             ToolTip.SetTip(tag, "Velocity mode");
             row.Children.Add(tag); row.Children.Add(MidiCardHeader.LearnButton(ctx));
         }
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, index, PView, () => IsMini(e, t, index)));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, index, PView));
         return row;
     }
 
@@ -171,7 +170,7 @@ internal sealed class VelocityMidiBody : IMidiDeviceBody
         int Mode() => VelocityModel.Mode(G);
         bool IsFixed() => Mode() == 2;
 
-        bool mini = IsMini(engine, track, mi);
+        bool mini = ctx.MidiIsMini(mi, PView);
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }
 

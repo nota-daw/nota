@@ -3,6 +3,8 @@
 // Tempo reads. The tempo itself is the master track's Tempo automation lane (specs/099);
 // these convert through the map the engine derives from it. Also the master pan (PR 2).
 
+using ManagedEngineException = Nota.Engine.EngineException;
+
 namespace Nota.Infrastructure;
 
 public sealed partial class NotaEngine
@@ -15,7 +17,12 @@ public sealed partial class NotaEngine
     public int TempoLaneSelfTest() { ThrowIfDisposed(); return _engine.Transport.RunTempoLaneSelfTest(); }
 
     // Master pan (specs/099 PR 2).
-    public void SetMasterPan(float pan) { ThrowIfDisposed(); CheckEngineResult(_engine.Mixer.WriteMasterPan(pan)); }
+    public void SetMasterPan(float pan)
+    {
+        ThrowIfDisposed();
+        try { _engine.Mixer.SetMasterPan(pan); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
     public float MasterPan { get { ThrowIfDisposed(); return _engine.Mixer.MasterPan; } }
     public int MasterAutomationSelfTest() { ThrowIfDisposed(); return _engine.Mixer.RunMasterAutomationSelfTest(); }
 }

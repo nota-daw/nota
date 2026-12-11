@@ -59,7 +59,7 @@ public sealed partial class PreferencesWindow
             if (settings is null) return;
             settings.Current.SplitFades = on;
             settings.Save();
-            if (_main is not null) _main.Engine.SplitFades = on;
+            if (_main is not null) _main.LiveEngine.Tracks.SplitFades = on;
         });
 
         return Sections(

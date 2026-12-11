@@ -5,40 +5,40 @@
 // that preset's values.
 
 using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
 public sealed partial class NotaEngine
 {
     public int DevicePresetTag(int trackId, PresetSurface surface, int index)
-    { ThrowIfDisposed(); return EngineNativeMethods.DevicePresetTag(_handle, trackId, (int)surface, index); }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.Devices.GetPresetTag((PresetSurfaceKind)surface, index) ?? -1;
+    }
 
     public int SetDevicePresetTag(int trackId, PresetSurface surface, int index, string presetId, string name, float[]? loaded = null)
     {
         ThrowIfDisposed();
-        return EngineNativeMethods.DeviceSetPresetTag(_handle, trackId, (int)surface, index, presetId, name, loaded, loaded?.Length ?? 0);
+        return TryTrack(trackId)?.Devices.SetPresetTag((PresetSurfaceKind)surface, index, presetId, name, loaded) ?? -1;
     }
 
     public PresetTag? PresetTagInfo(int tag)
     {
         ThrowIfDisposed();
-        if (tag <= 0) return null;
-        var id = new byte[512]; var name = new byte[512];
-        int n = EngineNativeMethods.PresetTagInfo(_handle, tag, id, id.Length, name, name.Length, null, 0);
-        if (n < 0) return null;
-        var values = new float[n];
-        if (n > 0) EngineNativeMethods.PresetTagInfo(_handle, tag, id, id.Length, name, name.Length, values, n);
-        return new PresetTag(Utf8Z(id), Utf8Z(name), values);
+        var data = DeviceChain.GetPresetTagInfo(_engine, tag);
+        return data is null ? null : new PresetTag(data.Id, data.Name, data.Loaded);
     }
 
     public int DevicePresetModified(int trackId, PresetSurface surface, int index)
-    { ThrowIfDisposed(); return EngineNativeMethods.DevicePresetModified(_handle, trackId, (int)surface, index); }
-
-    public bool PresetTagSelfTest() { ThrowIfDisposed(); return EngineNativeMethods.PresetTagSelfTest(_handle) != 0; }
-
-    private static string Utf8Z(byte[] b)
     {
-        int n = System.Array.IndexOf(b, (byte)0);
-        return System.Text.Encoding.UTF8.GetString(b, 0, n < 0 ? b.Length : n);
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.Devices.IsPresetModified((PresetSurfaceKind)surface, index) ?? -1;
+    }
+
+    public bool PresetTagSelfTest()
+    {
+        ThrowIfDisposed();
+        return DeviceChain.RunPresetTagSelfTest(_engine);
     }
 }

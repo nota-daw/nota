@@ -34,15 +34,15 @@ static class GlobalRoutingChecks
         check(graph.Nodes.Any(n => n.Title == Loc.T("midi_input.all_inputs") && n.Address.Kind == GlobalNodeKind.Endpoint)
             && graph.Nodes.Any(n => n.Title == Loc.T("modular.global_midi_source") && n.Address.Kind == GlobalNodeKind.Input),
             "Global distinguishes the all-hardware source from each track's MIDI input");
-        var pick = MidiInputPick.Compact(engine, receiver, new[] { (a, "Alpha"), (b, "Beta"), (receiver, "Receiver") });
+        var pick = MidiInputPick.Compact(engine.RawEngine, receiver, new[] { (a, "Alpha"), (b, "Beta"), (receiver, "Receiver") });
         var current = pick.Items[pick.Current];
         check(current.FromTrack == MidiInputPick.KeepInternalSources && current.Label.Contains("Alpha") && current.Label.Contains("Beta"),
             "compact MIDI In selectors show the complete source list rather than selecting only its first track");
-        MidiInputPick.Apply(engine, receiver, current);
+        MidiInputPick.Apply(engine.RawEngine, receiver, current);
         check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { a, b }) && !engine.CanUndo
             && engine.GetTrackMidiInputs(receiver).Routes is [{ Uid: "test:Keys", Channels: var mask }] && mask == channels,
             "selecting the current multi-source entry preserves all internal routes and hardware ports/channels without history");
-        MidiInputPick.Apply(engine, receiver, pick.Items.Single(i => i.FromTrack == b));
+        MidiInputPick.Apply(engine.RawEngine, receiver, pick.Items.Single(i => i.FromTrack == b));
         check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b }) && engine.Undo()
             && engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { a, b }),
             "a legacy single-source pick still replaces the list atomically and undo restores every source");
@@ -62,8 +62,8 @@ static class GlobalRoutingChecks
             Directory.CreateDirectory(directory);
             using var frame = window.CaptureRenderedFrame(); frame?.Save(Path.Combine(directory, "midi-multiple-sources.png"));
         }
-        var timeline = new ArrangementView { Engine = engine };
-        var inspector = new TrackInspectorView(engine, timeline, _ => Array.Empty<FreezeEntry>(), () => false);
+        var timeline = new ArrangementView(engine.RawEngine, engine);
+        var inspector = new TrackInspectorView(engine.RawEngine, engine, timeline, _ => Array.Empty<FreezeEntry>(), () => false);
         window.Content = inspector; window.Height = 700; inspector.Show(receiver); pump();
         var chip = inspector.GetVisualDescendants().OfType<Button>()
             .Single(button => button.Content is TextBlock { Text: "Alpha, Beta" });
@@ -91,10 +91,10 @@ static class GlobalRoutingChecks
         check(engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { b }) && engine.Undo()
             && engine.GetTrackMidiSources(receiver).SequenceEqual(new[] { a, b }),
             "a source chosen in the Arrangement menu replaces the list in one undoable step");
-        timeline.Engine = null;
+        timeline.AttachEngine(null, null);
         window.Content = panel; window.Height = 460; panel.Refresh(true); pump();
         engine.RemoveTrack(b); engine.ClearUndoHistory(); panel.Refresh(true); pump();
-        var missingPick = MidiInputPick.Compact(engine, receiver, new[] { (a, "Alpha"), (receiver, "Receiver") });
+        var missingPick = MidiInputPick.Compact(engine.RawEngine, receiver, new[] { (a, "Alpha"), (receiver, "Receiver") });
         var missingGraph = ModularGlobalGraph.Build(engine);
         check(missingPick.Items[missingPick.Current].FromTrack == MidiInputPick.KeepInternalSources
             && missingPick.Items[missingPick.Current].Label.Contains(Loc.T("midi_input.from_removed_track")),
@@ -114,7 +114,7 @@ static class GlobalRoutingChecks
         int source = engine.AddInstrumentTrack(), receiver = engine.AddAudioTrack(), bus = engine.AddReturnTrack();
         engine.SetTrackMainOutput(source, receiver);
         int send = engine.TrackReturnIndex(bus); engine.SetTrackSend(source, send, 0.5f);
-        var view = new ModularView(engine);
+        var view = new ModularView(engine.RawEngine, engine);
         var window = new Window { Width = 1000, Height = 650, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         void CaptureActivity(string state)
@@ -155,7 +155,7 @@ static class GlobalRoutingChecks
         int child = engine.RackDevAddChainDevice(track, rack, 0, 4);
         engine.RackDevSetDryWet(track, rack, 1);
         engine.RackDevChainDeviceParamSet(track, rack, 0, child, 6, 1); // Utility Mute
-        var view = new ModularView(engine);
+        var view = new ModularView(engine.RawEngine, engine);
         var window = new Window { Width = 1000, Height = 650, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         var fixedEdges = view.EdgeList.Where(e => e.Global?.Kind == GlobalRouteKind.Fixed).ToArray();
@@ -187,7 +187,7 @@ static class GlobalRoutingChecks
         using var engine = new NotaEngine();
         int source = engine.AddInstrumentTrack(), receiver = engine.AddInstrumentTrack();
         engine.SetTrackMidiSources(receiver, new[] { source });
-        var view = new ModularView(engine);
+        var view = new ModularView(engine.RawEngine, engine);
         var window = new Window { Width = 1000, Height = 650, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         var cable = view.EdgeList.Single(e => e.Global is { Kind: GlobalRouteKind.Midi });
@@ -313,9 +313,9 @@ static class GlobalRoutingChecks
         check(graph.Edges.Any(e => e.Kind == GlobalRouteKind.Sidechain && e.TapPre && e.SourcePart == chain
             && e.From.Address.Kind == GlobalNodeKind.Instrument && e.From.Address.Chain == chain && e.To.Address.Rack == effectRack),
             "a part's pre-effects sidechain starts at its actual chain instrument output");
-        var rootAccess = new GlobalDeviceAccess(engine, graph.Nodes.First(n => n.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Chain: -1, Slot: 0 } && owner == dragTrack));
-        var childAccess = new GlobalDeviceAccess(engine, graph.Nodes.First(n => n.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Rack: -1, Chain: var c, Slot: 0 } && owner == track && c == chain));
-        var instrumentAccess = new GlobalDeviceAccess(engine, graph.Nodes.First(n => n.Address is { Track: var owner, Kind: GlobalNodeKind.Instrument, Rack: -1, Chain: var c } && owner == track && c == chain));
+        var rootAccess = new GlobalDeviceAccess(engine.RawEngine, graph.Nodes.First(n => n.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Chain: -1, Slot: 0 } && owner == dragTrack));
+        var childAccess = new GlobalDeviceAccess(engine.RawEngine, graph.Nodes.First(n => n.Address is { Track: var owner, Kind: GlobalNodeKind.AudioEffect, Rack: -1, Chain: var c, Slot: 0 } && owner == track && c == chain));
+        var instrumentAccess = new GlobalDeviceAccess(engine.RawEngine, graph.Nodes.First(n => n.Address is { Track: var owner, Kind: GlobalNodeKind.Instrument, Rack: -1, Chain: var c } && owner == track && c == chain));
         float macro = engine.PluginParamGet(track, -1, 0);
         rootAccess.Set(0, -23); childAccess.Set(0, -19); instrumentAccess.Set(0, 0.37f);
         check(Math.Abs(engine.DeviceGetParam(dragTrack, firstEffect, 0) + 23) < 1e-4
@@ -351,7 +351,7 @@ static class GlobalRoutingChecks
         check(serial.Edges.Any(e => e.From.Address.Track == audio && e.From.Address.Kind == GlobalNodeKind.Chain
             && e.From.Address.Chain == c0 && e.To.Address.Kind == GlobalNodeKind.Chain && e.To.Address.Chain == c1),
             "Serial Audio Effect Rack connects chain output to the next chain input");
-        var view = new ModularView(engine);
+        var view = new ModularView(engine.RawEngine, engine);
         var window = new Window { Width = 1400, Height = 900, Content = view }; window.Show(); view.ShowGlobal(); pump();
         check(view.Nodes.Count == serial.Nodes.Count && view.EdgeList.Count == serial.Edges.Count,
             "the real canvas materializes every Global node and cable");
@@ -419,7 +419,7 @@ static class GlobalRoutingChecks
             view.SaveLayout(bundle);
             using var restoredEngine = new NotaEngine();
             ProjectService.Apply(ProjectService.Load(bundle), restoredEngine, bundle);
-            var restoredView = new ModularView(restoredEngine);
+            var restoredView = new ModularView(restoredEngine.RawEngine, restoredEngine);
             var restoredWindow = new Window { Width = 1400, Height = 900, Content = restoredView };
             restoredWindow.Show(); restoredView.LoadLayout(bundle); restoredView.ShowGlobal(); pump();
             int audioIndex = Enumerable.Range(0, engine.TrackCount).First(i => engine.TryGetTrackInfo(i, out var ti) && ti.Id == dragTrack);
@@ -465,7 +465,7 @@ static class GlobalRoutingChecks
         engine.SetTrackMidiInputs(receiver, new MidiInputList(false, MidiInputRoute.AllChannels,
             [new MidiInputRoute("test:Keys", channels, "Keys")]));
         engine.SetTrackMidiSources(receiver, [b]);
-        var view = new ModularView(engine); var window = new Window { Width = 1200, Height = 760, Content = view };
+        var view = new ModularView(engine.RawEngine, engine); var window = new Window { Width = 1200, Height = 760, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         ModularView.GNode Source(int id) => view.Nodes.Single(n => n.Global?.Address.Track == id
@@ -538,7 +538,7 @@ static class GlobalRoutingChecks
         using var engine = new NotaEngine();
         int source = engine.AddAudioTrack(), unused = engine.AddReturnTrack(), r0 = engine.AddReturnTrack(), r1 = engine.AddReturnTrack();
         int plain = engine.AddAudioTrack();
-        var view = new ModularView(engine);
+        var view = new ModularView(engine.RawEngine, engine);
         var window = new Window { Width = 1200, Height = 760, Content = view }; window.Show(); view.ShowGlobal(); pump();
         const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         float Level(int from, int ret) => engine.GetTrackSend(from, engine.TrackReturnIndex(ret));
@@ -622,7 +622,7 @@ static class GlobalRoutingChecks
         using var engine = new NotaEngine();
         int source = engine.AddAudioTrack(), receiver = engine.AddAudioTrack(), other = engine.AddAudioTrack();
         engine.AddBuiltinDevice(source, 1);
-        var view = new ModularView(engine);
+        var view = new ModularView(engine.RawEngine, engine);
         var window = new Window { Width = 1200, Height = 760, Content = view }; window.Show(); view.ShowGlobal(); pump();
         const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         (ModularView.GNode From, ModularView.GNode To, Point Start, Point End) Arrange(int a, int b)
@@ -743,7 +743,7 @@ static class GlobalRoutingChecks
         foreach (var theme in new[] { "studio-dark", "studio-light", "ember-graphite", "ember-paper" })
         {
             NotaThemeService.Set(new AppearanceChoice(false, theme, theme, theme));
-            var view = new ModularView(engine);
+            var view = new ModularView(engine.RawEngine, engine);
             var window = new Window { Width = 1700, Height = 1000, Content = view };
             window.Show();
             view.ShowGlobal();
@@ -794,7 +794,7 @@ static class GlobalRoutingChecks
                 engine.RackDevAddChainDevice(t, address, pad, 1);
             }
         }
-        var view = new ModularView(engine);
+        var view = new ModularView(engine.RawEngine, engine);
         var window = new Window { Width = 1400, Height = 900, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         int devices = view.Nodes.Count(n => n.Global?.Address.Kind is GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect or GlobalNodeKind.Instrument);

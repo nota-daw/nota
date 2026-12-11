@@ -8,6 +8,8 @@
 // in for a missing uid (FR-006): a route keeps its device or sends nothing. The engine is only ever
 // handed a uid this says is Available, or "" (send nothing).
 
+using Nota.Engine;
+
 namespace Nota.Application.Midi;
 
 /// <summary>Where a saved port or role stands against the ports connected now.</summary>
@@ -86,12 +88,22 @@ public sealed class MidiRouteResolver
     // ---- the rules, as pure functions (the smoke test drives them directly) --------------------
 
     public static RouteAvailability ResolveInput(IReadOnlyList<MidiPortInfo> inputs, string? uid)
+        => ResolveInput(inputs, uid, static p => (p.Uid, p.OverLimit));
+
+    public static RouteAvailability ResolveInput(IReadOnlyList<MidiPort> inputs, string? uid)
+        => ResolveInput(inputs, uid, static p => (p.Uid, p.OverLimit));
+
+    private static RouteAvailability ResolveInput<T>(IReadOnlyList<T> inputs, string? uid,
+        Func<T, (string Uid, bool OverLimit)> describe)
     {
         if (string.IsNullOrEmpty(uid)) return RouteAvailability.Missing;
         int n = 0;
         bool over = false;
-        foreach (var p in inputs)
+        foreach (var port in inputs)
+        {
+            var p = describe(port);
             if (p.Uid == uid) { n++; over |= p.OverLimit; }
+        }
         return n switch
         {
             0 => RouteAvailability.Missing,

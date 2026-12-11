@@ -28,26 +28,27 @@ public partial class MainWindow
 
     private Control[] AudioFormatMenu(MainWindowViewModel vm)
     {
-        var engine = vm.Engine;
+        var engine = vm.LiveEngine;
+        var audio = engine.Audio;
         var items = new List<Control> { MenuKit.Caption(Loc.T("main.audio_format.buffer_size")) };
         switch (vm.BufferOwner)
         {
             case BufferOwner.Driver:
-                items.Add(MenuKit.Item(Loc.T("main.audio_format.driver_settings"), click: () => engine.OpenAsioControlPanel()));
+                items.Add(MenuKit.Item(Loc.T("main.audio_format.driver_settings"), click: () => audio.TryOpenAsioControlPanel()));
                 items.Add(MenuKit.Caption(Loc.T("main.audio_format.set_in_the_asio_drivers")));
                 break;
             case BufferOwner.Device:
                 items.Add(MenuKit.Caption(Loc.T("main.audio_format.exclusive_mode_uses_the_devices")));
                 break;
             default:
-                double rate = engine.NegotiatedSampleRate > 0 ? engine.NegotiatedSampleRate : engine.SampleRate;
-                int staged = engine.GetAudioConfig().BufferFrames;
-                bool recording = engine.IsRecording;
+                double rate = audio.NegotiatedSampleRate > 0 ? audio.NegotiatedSampleRate : audio.SampleRate;
+                int staged = audio.GetConfiguration().BufferFrames;
+                bool recording = engine.Recorder.IsRecording;
                 foreach (int frames in AudioFormatStatus.BufferSizes)
                 {
                     int size = frames;
                     var mi = MenuKit.Item(size == 0 ? Loc.T("main.audio_format.device_default") : size.ToString(),
-                        click: () => { if (size != engine.GetAudioConfig().BufferFrames) vm.SetAudioBufferFrames(size); },
+                        click: () => { if (size != audio.GetConfiguration().BufferFrames) vm.SetAudioBufferFrames(size); },
                         enabled: !recording);
                     mi.ToggleType = MenuItemToggleType.Radio;
                     mi.IsChecked = size == staged;

@@ -35,7 +35,8 @@ internal sealed class DeviceCardContext(
     Action? rackCopied = null,
     bool canXl = false,
     bool popout = false,
-    Func<double>? editBeat = null)
+    Func<double>? editBeat = null,
+    ModularCardSize? modularSize = null)
 {
     /// <summary>True for a card in a track's own chain, where XL can open the panel above it
     /// (specs/085); false in racks and pop-out windows.</summary>
@@ -48,6 +49,34 @@ internal sealed class DeviceCardContext(
     public IAudioEngine Engine => engine;
     public int TrackId => trackId;
     public double EditBeat => editBeat?.Invoke() ?? engine.PositionBeats;
+
+    public CardSize EffectSize(int index) => modularSize is { } size
+        ? (size.IsMini ? CardSize.S : CardSize.L)
+        : DeviceView.Size(engine, trackId, index);
+
+    public bool InstrumentIsMini => modularSize?.IsMini ?? InstrumentView.IsMini(engine, trackId);
+
+    public bool MidiIsMini(int index, int sizeParam) => modularSize?.IsMini
+        ?? (engine.MidiEffectParamCount(trackId, index) > sizeParam
+            && engine.MidiEffectGetParam(trackId, index, sizeParam) >= 0.5f);
+
+    public void SetEffectMini(int index, bool mini)
+    {
+        if (modularSize is { } size) size.SetMini(mini);
+        else DeviceView.SetMini(engine, trackId, index, mini);
+    }
+
+    public void SetInstrumentMini(bool mini)
+    {
+        if (modularSize is { } size) size.SetMini(mini);
+        else InstrumentView.SetMini(engine, trackId, mini);
+    }
+
+    public void SetMidiMini(int index, int sizeParam, bool mini)
+    {
+        if (modularSize is { } size) size.SetMini(mini);
+        else engine.MidiEffectSetParam(trackId, index, sizeParam, mini ? 1f : 0f);
+    }
 
     /// <summary>The shipped preset library — rack chain full-UI popups list their kind's presets from it.</summary>
     public IFactoryPresets? Factory => factory;
@@ -106,6 +135,9 @@ internal sealed class DeviceCardContext(
     /// <summary>A rack chain device went onto the shared device clipboard.</summary>
     public void RackCopied() => rackCopied?.Invoke();
 }
+
+/// <summary>Size to render for a Modular node and the callback that updates its layout.</summary>
+internal sealed record ModularCardSize(bool IsMini, Action<bool> SetMini);
 
 /// <summary>A device in a rack chain: the rack (its RackDev address), the chain, the section
 /// (audio effects or MIDI effects) and the index in it (specs/042).</summary>

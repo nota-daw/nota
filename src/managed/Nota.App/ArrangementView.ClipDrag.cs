@@ -11,6 +11,7 @@ using System;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Nota.Presentation;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -25,10 +26,11 @@ public sealed partial class ArrangementView
     // Instruments that take a dropped sample: Sampler, Instrument Rack, Drum Rack, Grain.
     internal bool TakesSample(int row)
     {
-        if (_engine is null || row < 0 || row >= _tracks.Count) return false;
+        if (_liveEngine is not { } engine || row < 0 || row >= _tracks.Count) return false;
         var t = _tracks[row];
         if (!t.IsInstrument || t.IsGroup || t.IsReturn) return false;
-        return _engine.TrackInstrumentKind(t.Id) is 1 or 3 or 4 or 10;
+        return engine.Tracks.FindById(t.Id) is { } track && (InstrumentKind)track.Devices.InstrumentKind
+            is InstrumentKind.Sampler or InstrumentKind.InstrumentRack or InstrumentKind.DrumRack or InstrumentKind.GrainSynth;
     }
 
     // Spring-loaded devices: the row a clip drag rests over opens in the Devices panel.

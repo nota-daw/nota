@@ -157,7 +157,7 @@ public partial class MainWindow
 
     private DeviceInsertService NewInsertion()
     {
-        var s = new DeviceInsertService(Engine, _factory, _presets, _kits, App.Services.GetService<PluginAvailability>());
+        var s = new DeviceInsertService(LiveEngine, Engine, _factory, _presets, _kits, App.Services.GetService<PluginAvailability>());
         s.InstrumentAdded += OnInstrumentAdded;   // "Add track ▸ Recent" (MainWindow.Recent.cs)
         s.InstrumentPresetApplied += RecordTrackInstrument;
         return s;

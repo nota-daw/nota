@@ -8,6 +8,7 @@
 // all go through here.
 
 using System.Collections.Generic;
+using Nota.Engine;
 
 namespace Nota.Application.Editing;
 
@@ -15,9 +16,11 @@ public static class TrackGroups
 {
     /// <summary>Moves <paramref name="trackId"/> out of the group that holds it, placing it right
     /// after the group's last track. False when the track isn't in a group.</summary>
-    public static bool LeaveGroup(IAudioEngine eng, int trackId)
+    public static bool LeaveGroup(Nota.Engine.Engine engine, int trackId)
     {
-        var regular = Regular(eng);
+        var tracks = engine.Tracks;
+        if (tracks.FindById(trackId) is not { } track) return false;
+        var regular = Regular(tracks);
         int gid = -1;
         foreach (var t in regular) if (t.Id == trackId) gid = t.GroupId;
         if (gid < 0) return false;
@@ -46,22 +49,26 @@ public static class TrackGroups
             if (inGroup.Contains(regular[i].Id)) dest = i + 1;
         }
 
-        eng.BeginUndoGroup();
+        var parentTrack = parent >= 0 ? tracks.FindById(parent) : null;
+        if (parent >= 0 && parentTrack is null) return false;
+
+        engine.History.BeginGroup();
         try
         {
-            eng.SetTrackGroup(trackId, parent);
-            eng.MoveTrack(trackId, dest);
+            if (!tracks.TrySetGroup(track, parentTrack)) return false;
+            tracks.TryMove(track, dest);
         }
-        finally { eng.EndUndoGroup(); }
+        finally { engine.History.EndGroup(); }
         return true;
     }
 
     /// <summary>The non-return tracks in engine order — the index space MoveTrack uses.</summary>
-    private static List<NotaTrackInfo> Regular(IAudioEngine eng)
+    private static List<TrackSnapshot> Regular(TrackCollection tracks)
     {
-        var list = new List<NotaTrackInfo>();
-        for (int i = 0; i < eng.TrackCount; i++)
-            if (eng.TryGetTrackInfo(i, out var ti) && !ti.IsReturn) list.Add(ti);
+        var list = new List<TrackSnapshot>();
+        int count = tracks.Count;
+        for (int i = 0; i < count; i++)
+            if (tracks.TryGetSnapshot(i, out var track) && track.Kind != TrackKind.Return) list.Add(track);
         return list;
     }
 }

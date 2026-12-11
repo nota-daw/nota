@@ -67,6 +67,7 @@ public sealed class ControllerService
     private const long ScanEveryMs = 2000;   // also catches inputs the engine opened late (after the audio device)
 
     private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.Engine _liveEngine;
     private readonly ControlApplier _applier;
     private readonly ISettingsService _settings;
     private readonly ILogSink? _log;
@@ -83,9 +84,10 @@ public sealed class ControllerService
     private readonly byte[] _sysex = new byte[512];
     private readonly int[] _events = new int[256 * 5];
 
-    public ControllerService(IAudioEngine engine, ControlApplier applier, ISettingsService settings, string userProfileDir, ILogSink? log = null)
+    public ControllerService(Nota.Engine.Engine liveEngine, IAudioEngine engine, ControlApplier applier, ISettingsService settings, string userProfileDir, ILogSink? log = null)
     {
         _engine = engine;
+        _liveEngine = liveEngine;
         _applier = applier;
         _settings = settings;
         _userDir = userProfileDir;
@@ -322,14 +324,14 @@ public sealed class ControllerService
     public void RefreshFocus(bool force = false)
     {
         int track = _selectedTrack;
-        var address = track == _panelTrack && _panelSelection is { } sel ? sel : FocusedDevice.DefaultFor(_engine, track);
-        var f = address is null ? null : FocusedDevice.Build(_engine, address, EditedPages);
+        var address = track == _panelTrack && _panelSelection is { } sel ? sel : FocusedDevice.DefaultFor(_liveEngine, track);
+        var f = address is null ? null : FocusedDevice.Build(_liveEngine, address, EditedPages);
         if (f is null && address is not null && !ReferenceEquals(address, _panelSelection)) address = null;
         if (f is null && _panelSelection is not null && track == _panelTrack)
         {
             // The panel's selection went (deleted device): the rule picks again.
-            address = FocusedDevice.DefaultFor(_engine, track);
-            f = address is null ? null : FocusedDevice.Build(_engine, address, EditedPages);
+            address = FocusedDevice.DefaultFor(_liveEngine, track);
+            f = address is null ? null : FocusedDevice.Build(_liveEngine, address, EditedPages);
         }
         string sig = Signature(f);
         bool moved = sig != _focusSignature;
@@ -959,7 +961,7 @@ public sealed class ControllerService
         // The order on screen: the Session's own columns while it shows (it folds groups on its
         // own), else the track list with the Arrangement's folds.
         var order = VisibleTrackOrder?.Invoke()
-                    ?? ControllerTrackStep.Order(ArrangementView.HierarchyOrder(_engine).Select(r => (r.Id, r.ParentGroupId)),
+                    ?? ControllerTrackStep.Order(ArrangementView.HierarchyOrder(_liveEngine.Tracks).Select(r => (r.Id, r.ParentGroupId)),
                                                  id => GroupCollapsed?.Invoke(id) == true);
         if (ControllerTrackStep.Step(order, _selectedTrack, delta) is not { } to) return;
         SelectTrack?.Invoke(to);
@@ -1082,10 +1084,10 @@ public sealed class ControllerService
     /// group followed by its members, specs/070), then the returns; never the master.</summary>
     public List<int> TrackIds()
     {
-        var ids = new List<int>(_engine.TrackCount);
-        foreach (var r in ArrangementView.HierarchyOrder(_engine)) ids.Add(r.Id);
-        foreach (int i in ArrangementView.DisplayOrder(_engine))
-            if (_engine.TryGetTrackInfo(i, out var ti) && ti.IsReturn) ids.Add(ti.Id);
+        var tracks = _liveEngine.Tracks;
+        var ids = new List<int>(tracks.Count);
+        foreach (var r in ArrangementView.HierarchyOrder(tracks)) ids.Add(r.Id);
+        foreach (var r in ArrangementView.ReturnRows(tracks)) ids.Add(r.Id);
         return ids;
     }
 

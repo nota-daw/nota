@@ -49,13 +49,13 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
     public string Subtitle => "Subtractive";
     public double CardWidth => 700;
 
-    public double WidthFor(IAudioEngine engine, int trackId) => InstrumentView.IsMini(engine, trackId) ? 260 : 700;
+    public double WidthFor(bool mini) => mini ? 260 : 700;
 
     public Control? HeaderAccessory(DeviceCardContext ctx)
     {
         var e = ctx.Engine; int t = ctx.TrackId;
         if (InstrumentView.Index(e, t) < 0) return null;
-        return MidiCardHeader.SizeToggle(ctx, () => InstrumentView.IsMini(e, t), m => InstrumentView.SetMini(e, t, m));
+        return MidiCardHeader.SizeToggle(ctx, () => ctx.InstrumentIsMini, ctx.SetInstrumentMini);
     }
 
     private const double WheelsW = 52, RailW = 170, TabH = 20, BodyH = 204, MiniRowH = 53;
@@ -126,7 +126,7 @@ internal sealed class VoltInstrumentCard : IInstrumentCard
     {
         var engine = ctx.Engine;
         int track = ctx.TrackId;
-        bool mini = InstrumentView.IsMini(engine, track);
+        bool mini = ctx.InstrumentIsMini;
         int pc = engine.PluginParamCount(track, -1);
         var idx = new Dictionary<string, int>();
         for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;

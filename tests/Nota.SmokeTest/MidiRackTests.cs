@@ -354,7 +354,7 @@ internal static class MidiRackTests
         var e = r.E;
         int t = r.T;
         var fx = new Nota.Mcp.Tools.MidiFxTools(e, new SyncDispatch(), new NoRefresh());
-        var rack = new Nota.Mcp.Tools.MidiRackTools(e, new SyncDispatch(), new NoRefresh());
+        var rack = new Nota.Mcp.Tools.MidiRackTools(e.RawEngine, new SyncDispatch(), new NoRefresh());
         yield return (fx.ListMidiFxKinds().Any(k => k.Kind == RackKind), "list_midi_fx_kinds lists the MIDI Effect Rack");
         int mi = Rig.Mi;
         rack.AddChain(t, mi, "Chords").Wait();

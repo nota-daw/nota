@@ -7,6 +7,7 @@
 
 using System;
 using Avalonia;
+using Nota.Application;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -41,8 +42,15 @@ internal static class MidiCardHeader
         return learn;
     }
 
-    public static Control SizeToggle(DeviceCardContext ctx, int index, int viewParam, Func<bool> isMini)
-        => SizeToggle(ctx, isMini, mini => ctx.Engine.MidiEffectSetParam(ctx.TrackId, index, viewParam, mini ? 1f : 0f));
+    public static int SizeParamIndex(IAudioEngine engine, int trackId, int index)
+    {
+        for (int i = engine.MidiEffectParamCount(trackId, index) - 1; i >= 0; i--)
+            if (DeviceView.IsViewParam(engine.MidiEffectParamName(trackId, index, i))) return i;
+        return -1;
+    }
+
+    public static Control SizeToggle(DeviceCardContext ctx, int index, int viewParam)
+        => SizeToggle(ctx, () => ctx.MidiIsMini(index, viewParam), mini => ctx.SetMidiMini(index, viewParam, mini));
 
     /// <summary>The S / L toggle over any size store — a MIDI effect's View param, or an
     /// instrument's "view" param (InstrumentView). Flipping it rebuilds the chain.</summary>

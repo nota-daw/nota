@@ -5,6 +5,7 @@
 // system file dialog counts as broken (#297), and an engine that starts without a working
 // audio output (#243). Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --linux-desktop`.
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Application.Input;
 using Nota.Infrastructure;
@@ -70,7 +71,7 @@ internal static class LinuxDesktopTests
             eng.Stop();
 
             // A saved UID must round-trip through the same getter used at desktop startup (#1143).
-            var outputs = NotaEngine.AudioOutputDevices();
+            var outputs = AudioIo.GetOutputDevices();
             if (outputs.Count > 0)
             {
                 string chosen = outputs[^1].Uid;

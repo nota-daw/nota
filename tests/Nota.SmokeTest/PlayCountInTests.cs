@@ -17,8 +17,9 @@ internal static class PlayCountInTests
 
     public static IEnumerable<(bool, string)> Run()
     {
-        using var e = new NotaEngine();
-        var vm = new TransportViewModel(e) { Bpm = 120 };
+        using var managed = new Nota.Engine.Engine();
+        using var e = new NotaEngine(managed);
+        var vm = new TransportViewModel(managed) { Bpm = 120 };
         e.SetCountIn(2);
         Apply(e); vm.Tick();
 

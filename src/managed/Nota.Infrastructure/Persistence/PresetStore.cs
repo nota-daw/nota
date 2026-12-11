@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Engine;
+
 namespace Nota.Infrastructure;
 
 /// <summary>IPresetStore over PresetService.</summary>
@@ -30,7 +32,7 @@ public sealed class PresetStore : IPresetStore
             case "plugin-instrument":
                 if (engine.TrackInstrumentPluginId(trackId) != doc.PluginId)
                 {
-                    int idx = NotaEngine.PluginIndexOfId(doc.PluginId);
+                    int idx = PluginHost.FindIndex(doc.PluginId);
                     if (idx < 0) return $"Plugin not installed: {doc.PluginId}";
                     engine.SetTrackInstrumentPlugin(trackId, idx);
                     swapped = true;

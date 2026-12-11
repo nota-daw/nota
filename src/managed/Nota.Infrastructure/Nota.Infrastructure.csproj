@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Infrastructure layer: P/Invoke (interop), persistence, settings, audio/midi config.
+<!-- Infrastructure layer: engine adapter, persistence, settings, audio/midi config.
      Implements the Application ports. -->
 <Project Sdk="Microsoft.NET.Sdk">
 
@@ -17,13 +17,10 @@
   </ItemGroup>
 
   <!-- Engine contract types (NotaNote, NotaTrackInfo, …) and ports live in the
-       Application namespace; make them ambient so the P/Invoke layer and services
+       Application namespace; make them ambient so the engine adapter and services
        reference them by simple name. -->
   <ItemGroup>
     <Using Include="Nota.Application" />
-    <Using Include="Nota.Engine.Interop.EngineHandle" Alias="EngineHandle" />
-    <Using Include="Nota.Engine.Interop.EngineResult" Alias="EngineResult" />
-    <Using Include="Nota.Engine.Interop.NativeMethods" Alias="EngineNativeMethods" />
   </ItemGroup>
 
   <!-- The smoke test checks the AI models' DSP ports (DemucsSpec, Resampler, basic-pitch

@@ -118,19 +118,19 @@ internal static class GroupLinkTests
         int g = e.CreateGroup(new[] { a, b });
         bool Armed(int id) { for (int i = 0; i < e.TrackCount; i++) if (e.TryGetTrackInfo(i, out var t) && t.Id == id) return t.Armed != 0; return false; }
 
-        TrackArm.Set(e, a, true, additive: false);
+        TrackArm.Set(e.RawEngine, a, true, additive: false);
         yield return (Armed(a) && !Armed(b), "unlinked, an arm click arms that track alone");
-        TrackArm.Set(e, a, false, additive: false);
+        TrackArm.Set(e.RawEngine, a, false, additive: false);
 
         e.SetTrackEditLink(g, true);
-        TrackArm.Set(e, c, true, additive: false);
-        bool changed = TrackArm.Set(e, a, true, additive: false);
+        TrackArm.Set(e.RawEngine, c, true, additive: false);
+        bool changed = TrackArm.Set(e.RawEngine, a, true, additive: false);
         yield return (changed && Armed(a) && Armed(b) && !Armed(c), "a plain arm click arms the linked set and disarms the rest");
-        TrackArm.Set(e, c, true, additive: true);
+        TrackArm.Set(e.RawEngine, c, true, additive: true);
         yield return (Armed(a) && Armed(b) && Armed(c), "⌘-click outside the set keeps the set armed");
-        TrackArm.Set(e, b, false, additive: false);
+        TrackArm.Set(e.RawEngine, b, false, additive: false);
         yield return (!Armed(a) && !Armed(b) && Armed(c), "disarming one member disarms the set");
-        TrackArm.Set(e, b, true, additive: true, linked: false);
+        TrackArm.Set(e.RawEngine, b, true, additive: true, linked: false);
         yield return (Armed(b) && !Armed(a), "the ⌥ bypass arms one member alone");
     }
 }

@@ -174,7 +174,7 @@ public sealed partial class ModularView
         var head = new DockPanel { LastChildFill = true };
         if (descriptor.Address.Kind is GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)
         {
-            var access = new GlobalDeviceAccess(_engine, descriptor);
+            var access = new GlobalDeviceAccess(_liveEngine, descriptor);
             if (access.CanBypass)
             {
                 var power = new SwitchTrack { IsOn = !access.Bypassed, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -227,7 +227,7 @@ public sealed partial class ModularView
     {
         if (node.Global is not { } g || g.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) return;
         _globalInspector?.Hide();
-        var access = new GlobalDeviceAccess(_engine, g);
+        var access = new GlobalDeviceAccess(_liveEngine, g);
         if (!access.IsCurrent) return;
         _globalInspectorAccess = access;
         var flyout = _globalInspector = new Flyout();

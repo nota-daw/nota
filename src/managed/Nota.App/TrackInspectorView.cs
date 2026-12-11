@@ -35,6 +35,7 @@ internal sealed class TrackInspectorView : UserControl
         (Loc.T("common.compact"), ArrangementView.CompactRowHeight), (Loc.T("track_inspector.standard"), ArrangementView.StandardRowHeight), (Loc.T("track_inspector.large"), ArrangementView.LargeRowHeight),
     };
 
+    private readonly Nota.Engine.Engine _liveEngine;
     private readonly IAudioEngine _engine;
     private readonly ArrangementView _timeline;
     private readonly Func<int, IReadOnlyList<FreezeEntry>> _freezeEntries;
@@ -45,9 +46,10 @@ internal sealed class TrackInspectorView : UserControl
     private TextBox? _nameBox;
     private TextBox? _offsetBox;   // the MIDI offset being typed (specs/085) must survive the poll too
 
-    public TrackInspectorView(IAudioEngine engine, ArrangementView timeline, Func<int, IReadOnlyList<FreezeEntry>> freezeEntries,
+    public TrackInspectorView(Nota.Engine.Engine liveEngine, IAudioEngine engine, ArrangementView timeline, Func<int, IReadOnlyList<FreezeEntry>> freezeEntries,
         Func<bool> engineSuspended)
     {
+        _liveEngine = liveEngine;
         _engine = engine;
         _timeline = timeline;
         _freezeEntries = freezeEntries;
@@ -118,15 +120,15 @@ internal sealed class TrackInspectorView : UserControl
           .Append(_timeline.TrackRowHeight(id)).Append('|');
         if (IsAudio(ti))
         {
-            var pick = RecordInputPick.Of(_engine, id);
-            sb.Append(pick).Append(_engine.GetTrackMonitor(id));
+            var pick = RecordInputPick.Of(_liveEngine, id);
+            sb.Append(pick).Append(_liveEngine.Tracks.FindById(id)?.Monitor == true);
             if (pick.Source > 0) sb.Append(TrackNames.Of(_engine, pick.Source));
             foreach (var c in _timeline.RecordInputChoices(id))
                 sb.Append('|').Append(c.Pick.Source).Append(':').Append(c.Pick.Input.First).Append('.').Append(c.Pick.Input.Width).Append('=').Append(c.Label);
         }
         if (ti.IsInstrument)
         {
-            foreach (int src in _engine.GetTrackMidiSources(id))
+            foreach (int src in _liveEngine.Tracks.FindById(id)?.GetMidiSources() ?? [])
                 sb.Append(src).Append(':').Append(TrackNames.Of(_engine, src)).Append(';');
             foreach (var c in _timeline.MidiSourceChoices(id))
                 sb.Append('|').Append(c.Id).Append('=').Append(c.Name);
@@ -188,7 +190,7 @@ internal sealed class TrackInspectorView : UserControl
                 (on, _) => { _engine.SetTrackSolo(id, on); Edited(); }));
         if (audio || ti.IsInstrument)
             state.Children.Add(Toggle(Loc.T("track_inspector.arm"), ti.Armed != 0, NotaPalette.Record, TrackArming.Tip,
-                (on, mods) => { TrackArming.Set(_engine, id, on, mods); Edited(); }));
+                (on, mods) => { TrackArming.Set(_liveEngine, id, on, mods); Edited(); }));
         if (CueKey.Shown(_engine))   // Cue (specs/089)
             state.Children.Add(CueKey.Create(_engine, id, 0, 24, NotaRadius.Field, out _, Edited));
         state.Columns = state.Children.Count;
@@ -247,18 +249,24 @@ internal sealed class TrackInspectorView : UserControl
     private Control InputRows(int id)
     {
         var choices = _timeline.RecordInputChoices(id);
-        var cur = RecordInputPick.Of(_engine, id);
+        var cur = RecordInputPick.Of(_liveEngine, id);
         int sel = choices.FindIndex(c => c.Pick.Matches(cur));
         string label = sel >= 0 ? choices[sel].Label : choices[0].Label;
         var rows = new StackPanel { Spacing = 8 };
         rows.Children.Add(SessionView.Row(Loc.T("common.record_input"), SessionView.Chip(label, false, a =>
             SessionView.Pick(a, choices.Select(c => (c.Pick, c.Label)), p => p.Matches(cur),
-                p => { p.ApplyTo(_engine, id); Edited(); }))));
+                p => { p.ApplyTo(_liveEngine, id); Edited(); }))));
 
         // Master can't be monitored (it would feed back), as on the header's monitor chip.
         bool canMonitor = cur.Source != -1;
-        bool monitor = _engine.GetTrackMonitor(id);
-        var chip = SessionView.Chip(monitor ? "On" : Loc.T("common.off"), monitor, _ => { _engine.SetTrackMonitor(id, !monitor); Edited(); });
+        var track = _liveEngine.Tracks.FindById(id);
+        bool monitor = track?.Monitor == true;
+        var chip = SessionView.Chip(monitor ? "On" : Loc.T("common.off"), monitor, _ =>
+        {
+            if (track is not { IsAvailable: true }) return;
+            track.Monitor = !track.Monitor;
+            Edited();
+        });
         chip.IsEnabled = canMonitor;
         ToolTip.SetTip(chip, canMonitor ? Loc.T("track_inspector.hear_the_input_live_through") : Loc.T("track_inspector.master_cant_be_monitored_it"));
         rows.Children.Add(SessionView.Row(Loc.T("track_inspector.monitor_input"), chip));
@@ -268,10 +276,11 @@ internal sealed class TrackInspectorView : UserControl
     // MIDI input (specs/086): device, channel, then MIDI from.
     private Control MidiInputRows(int id)
     {
-        var cur = _engine.GetTrackMidiInput(id);
-        var devices = MidiInputPick.Devices(_engine, id);
+        if (_liveEngine.Tracks.FindById(id) is not { } track) return new StackPanel();
+        var cur = track.GetMidiInput();
+        var devices = MidiInputPick.Devices(_liveEngine, id);
         // A list of ports or a set of channels (specs/115) shows as such, and its editor is one pick away.
-        string? listLabel = MidiInputPick.ListLabel(_engine, id);
+        string? listLabel = MidiInputPick.ListLabel(_liveEngine, id);
         const string PortsKey = "\u0001ports";
         string devLabel = listLabel ?? devices.Find(d => d.Uid == cur.Uid).Label ?? Loc.T("midi_input.all_inputs");
         var rows = new StackPanel { Spacing = 8 };
@@ -280,9 +289,8 @@ internal sealed class TrackInspectorView : UserControl
                 u => listLabel is not null ? u == PortsKey : u == cur.Uid,
                 u =>
                 {
-                    if (u == PortsKey) { MidiInputPick.OpenPorts(_engine, id, Edited); return; }
-                    _engine.SetTrackMidiInput(id, u, cur.Channel);
-                    Edited();
+                    if (u == PortsKey) { MidiInputPick.OpenPorts(_liveEngine, id, Edited); return; }
+                    if (track.IsAvailable && track.SetMidiInput(u, cur.Channel)) Edited();
                 }));
         ToolTip.SetTip(devChip, Loc.T("midi_input.tooltip"));
         rows.Children.Add(SessionView.Row(Loc.T("midi_input.menu"), devChip));
@@ -290,8 +298,8 @@ internal sealed class TrackInspectorView : UserControl
         string chLabel = cur.Channel > 0 ? channels[cur.Channel].Label : channels[0].Label;
         rows.Children.Add(SessionView.Row(Loc.T("midi_input.channel"), SessionView.Chip(chLabel, false, a =>
             SessionView.Pick(a, channels.Select(c => (c.Channel, c.Label)), c => c == cur.Channel,
-                c => { _engine.SetTrackMidiInput(id, cur.Uid, c); Edited(); }))));
-        if (MidiInputPick.MpeWarning(_engine, id))
+                c => { if (track.IsAvailable && track.SetMidiInput(cur.Uid, c)) Edited(); }))));
+        if (MidiInputPick.MpeWarning(_liveEngine, id))
             rows.Children.Add(Note(Loc.T("midi_input.mpe_warning")));
         rows.Children.Add(MidiFromRow(id));
         return rows;
@@ -299,18 +307,20 @@ internal sealed class TrackInspectorView : UserControl
 
     private Control MidiFromRow(int id)
     {
-        var sources = _engine.GetTrackMidiSources(id);
+        if (_liveEngine.Tracks.FindById(id) is not { } track) return new StackPanel();
+        var sources = track.GetMidiSources();
         int cur = sources.Length > 1 ? MidiInputPick.KeepInternalSources : sources.FirstOrDefault(-1);
         var choices = new List<(int Id, string Name)> { (-1, Loc.T("common.none")) };
         choices.AddRange(_timeline.MidiSourceChoices(id));
         // A source that was removed shows as such (#504), not as None.
-        string label = MidiInputPick.InternalSourcesLabel(_engine, id, choices);
+        string label = MidiInputPick.InternalSourcesLabel(_liveEngine, id, choices);
         if (sources.Length > 1) choices.Insert(0, (MidiInputPick.KeepInternalSources, label));
         var chip = SessionView.Chip(label, false, a =>
             SessionView.Pick(a, choices.Select(c => (c.Id, c.Name)), v => v == cur, v =>
             {
-                if (v == MidiInputPick.KeepInternalSources) return;
-                _engine.SetTrackMidiSource(id, v); Edited();
+                if (v == MidiInputPick.KeepInternalSources || !track.IsAvailable) return;
+                track.SetMidiSource(v);
+                Edited();
             }));
         ToolTip.SetTip(chip, Loc.T("track_inspector.play_another_instrument_tracks_midi"));
         return SessionView.Row(Loc.T("track_inspector.midi_from"), chip);

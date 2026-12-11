@@ -118,7 +118,7 @@ internal static class MasterAutomationTests
 
             // Export renders the same master automation.
             string exportPath = Path.Combine(temp, "export.wav");
-            new AudioExporter().ExportMaster(e, new ExportRequest(exportPath, 16, 120, Sr, WavBitDepth.Float32,
+            new AudioExporter().ExportMaster(e.RawEngine, new ExportRequest(exportPath, 16, 120, Sr, WavBitDepth.Float32,
                 RestoreLoop: false, RestoreMetronome: false));
             var exported = ReadFloatWav(exportPath);
             // Compared past the start: the EQ glides from where the last render left it.
@@ -157,7 +157,7 @@ internal static class MasterAutomationTests
             e.Seek(0); e.Play(); Render(e, Sr / 2); e.StopTransport();
             e.SetMasterPan(0f);
             string centred = Path.Combine(temp, "centred.wav");
-            new AudioExporter().ExportMaster(e, new ExportRequest(centred, 2, 120, Sr, WavBitDepth.Float32,
+            new AudioExporter().ExportMaster(e.RawEngine, new ExportRequest(centred, 2, 120, Sr, WavBitDepth.Float32,
                 RestoreLoop: false, RestoreMetronome: false));
             var cx = ReadFloatWav(centred);
             double cl = Rms(cx, 0, .01, .1), cr = Rms(cx, 1, .01, .1);
@@ -181,7 +181,7 @@ internal static class MasterAutomationTests
             // MCP: master pan and master lanes.
             var disp = new SyncDispatch(); var refresh = new NoRefresh();
             var automation = new Nota.Mcp.Tools.AutomationTools(e, disp, refresh);
-            var transport = new Nota.Mcp.Tools.TransportTools(e, disp, refresh);
+            var transport = new Nota.Mcp.Tools.TransportTools(e.RawEngine, disp, refresh);
             transport.SetMasterPan(.75f).Wait();
             int volumeLane = automation.AddAutomationLane(m, "volume").Result;
             int mcpPan = automation.AddAutomationLane(m, "pan").Result;

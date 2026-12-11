@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -47,18 +48,18 @@ public partial class MainWindow
 
     private void OnMainWindowClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (!_closeConfirmed && (_assistant is { IsBusy: true } || HasUnsavedChanges()))
+        if (!_closeConfirmed)
         {
             e.Cancel = true;
             if (!_closePromptOpen)
+            {
+                _closePromptOpen = true;
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = ConfirmCloseAsync());
+            }
             return;
         }
 
         CloseFloatingDetail();   // tear down the popped-out Devices/Clip window, if any
-        ShutdownGamepad();       // stop the IOKit pad thread before the engine dies
-        ShutdownRemote();        // phones leave (their held notes released) before the engine dies
-        _controllers?.ReleaseAll();   // controllers get their release messages (DAW mode off) (specs/051)
         if (!_recoveryOpenFailed) _recovery.EndSessionClean();
     }
 
@@ -66,7 +67,6 @@ public partial class MainWindow
     // (file panel dismissed) or fails keeps the app open.
     private async Task ConfirmCloseAsync()
     {
-        _closePromptOpen = true;
         try
         {
             if (!await ConfirmLeaveChangesAsync(Loc.T("main.recovery.unsaved_changes"),
@@ -75,6 +75,15 @@ public partial class MainWindow
                 AppRestart.Cancel();   // a language restart waits on this prompt (spec 068)
                 return;
             }
+            var log = App.Services.GetRequiredService<ILogSink>();
+            var render = _vm?.QuiesceAsync() ?? Task.CompletedTask;
+            StopPlayheadFrames();
+            ShutdownGamepad();
+            _controllers?.ReleaseAll();
+            var preview = Browser.Preview.ShutdownAsync();
+            var mcp = App.Services.GetRequiredService<McpService>().ShutdownAsync();
+            try { await Task.WhenAll(render, preview, mcp, ShutdownImportsAsync(), ShutdownRemoteAsync()); }
+            catch (Exception ex) { log.Error("Couldn't finish all shutdown work", ex); }
             _closeConfirmed = true;
         }
         finally { _closePromptOpen = false; }
@@ -104,7 +113,7 @@ public partial class MainWindow
         // projects now bring it up as "couldn't load" until it is tried again.
         try
         {
-            if (Nota.Infrastructure.NotaEngine.TakeFrozenPluginNotice() is { Length: > 0 } froze)
+            if (PluginHost.TakeFrozenPluginNotice() is { Length: > 0 } froze)
                 _vm.StatusText = Loc.F("main.plugin_froze_nota", froze);
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }

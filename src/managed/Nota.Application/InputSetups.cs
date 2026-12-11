@@ -33,6 +33,11 @@ public static class InputSetups
 
     /// <summary>The settings key of a capture device: its audio system and uid ("" = the
     /// system default input). Under ASIO the driver is the device.</summary>
+    public static string KeyOf(Nota.Engine.AudioBackend backend, string inputUid, string asioDriver)
+        => backend == Nota.Engine.AudioBackend.Asio ? $"asio:{asioDriver}" : $"device:{inputUid}";
+
+    /// <summary>The settings key of a capture device: its audio system and uid ("" = the
+    /// system default input). Under ASIO the driver is the device.</summary>
     public static string KeyOf(AudioSystem system, string inputUid, string asioDriver)
         => system == AudioSystem.Asio ? $"asio:{asioDriver}" : $"device:{inputUid}";
 

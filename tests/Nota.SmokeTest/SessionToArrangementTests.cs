@@ -8,6 +8,7 @@
 // Device-free: offline render at 48 kHz, 120 BPM, launch quantize one bar.
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -94,7 +95,7 @@ internal static class SessionToArrangementTests
     private static IEnumerable<(bool, string)> SelfTest()
     {
         using var e = new NotaEngine();
-        int r = e.SessionPassSelfTest();
+        int r = e.RawEngine.Session.RunSessionPassSelfTest();
         yield return (r == 0, $"session pass self-test (failed check {r})");
     }
 
@@ -109,18 +110,18 @@ internal static class SessionToArrangementTests
         e.LaunchSlot(a, 0);  // → beat 4
         clk.To(13);
         // While the take runs the Arrangement draws what has played so far: one open span on a.
-        var live = new NotaPassSpan[8];
-        int nLive = e.SessionPassSpans(live);
+        var live = new SessionPassSpan[8];
+        int nLive = e.RawEngine.Session.ReadPassSpans(live);
         bool liveOk = nLive == 1 && live[0].TrackId == a && live[0].Slot == 0 && Near(live[0].StartBeat, 4)
-            && live[0].Open == 1 && Near(live[0].EndBeat, clk.Beat, 0.05);
+            && live[0].IsOpen && Near(live[0].EndBeat, clk.Beat, 0.05);
         e.LaunchSlot(b, 0);  // → beat 16
         clk.To(29);
         e.StopSlot(b);       // → beat 32
         clk.To(48);
         e.SetRecording(false);
         e.StopTransport();
-        yield return (liveOk, $"mid-take, the playing slot is reported for drawing ({nLive}: {(nLive > 0 ? $"{live[0].StartBeat}..{live[0].EndBeat:0.##} open {live[0].Open}" : "")})");
-        yield return (e.SessionPassSpans(live) == 0, "after the take nothing is reported");
+        yield return (liveOk, $"mid-take, the playing slot is reported for drawing ({nLive}: {(nLive > 0 ? $"{live[0].StartBeat}..{live[0].EndBeat:0.##} open {live[0].IsOpen}" : "")})");
+        yield return (e.RawEngine.Session.ReadPassSpans(live) == 0, "after the take nothing is reported");
         var ca = Clips(e, a).Where(x => x.IsMidi).ToList();
         var cb = Clips(e, b).Where(x => x.IsMidi).ToList();
         yield return (ca.Count == 1 && Near(ca[0].StartBeat, 4) && Near(ca[0].LengthBeats, 44),
@@ -392,8 +393,8 @@ internal static class SessionToArrangementTests
         }
         {
             using var e = Project(out int a, out int b, out int c);
-            int lane = e.AddAutomationLane(e.MasterTrackId, AutomationTarget.Tempo, -1, -1);
-            e.SetAutomationPoints(e.MasterTrackId, lane, new[] { new AutomationPoint(0, 120, 0), new AutomationPoint(64, 120, 0) });
+            int lane = e.AddAutomationLane(e.MasterTrackId, Nota.Application.AutomationTarget.Tempo, -1, -1);
+            e.SetAutomationPoints(e.MasterTrackId, lane, new[] { new Nota.Application.AutomationPoint(0, 120, 0), new Nota.Application.AutomationPoint(64, 120, 0) });
             e.SetSceneProps(1, new NotaSceneProps { Color = -1, Tempo = 100 });
             e.SetTrackArmed(c, true);
             var clk = new Clock(e);
@@ -561,7 +562,7 @@ internal static class SessionToArrangementTests
         int span = -1;
         for (int k = 0; e.TryGetClipInfo(a, k, out var ci); k++)
             if (ci.IsMidi && Near(ci.StartBeat, 4)) span = k;
-        var mod = span >= 0 ? e.GetMidiClipController(a, span, MidiController.ModWheel) : Array.Empty<AutomationPoint>();
+        var mod = span >= 0 ? e.GetMidiClipController(a, span, MidiController.ModWheel) : Array.Empty<Nota.Application.AutomationPoint>();
         yield return (mod.Length >= 2 && mod.Max(x => x.Value) > 0.9f,
             $"the mod-wheel moves are in the written clip ({mod.Length} points, max {(mod.Length > 0 ? mod.Max(x => x.Value) : 0):0.##})");
     }

@@ -651,7 +651,7 @@ internal static partial class NativeMethods
     internal static partial int MosaicStatus(EngineHandle engine, int trackId, out NativeMosaicStatus status);
 
     [LibraryImport(Library, EntryPoint = "nota_aurora_table_info")]
-    internal static partial int AuroraTableInfo(IntPtr table, out NotaAuroraTableInfoRaw info);
+    internal static partial int AuroraTableInfo(AuroraTableHandle table, out NotaAuroraTableInfoRaw info);
 
     [LibraryImport(Library, EntryPoint = "nota_track_aurora_table_info")]
     internal static partial int AuroraTrackTableInfo(

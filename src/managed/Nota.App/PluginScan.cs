@@ -8,8 +8,7 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
-using Nota.Application;
+using Nota.Engine;
 using Nota.Presentation;
 using Nota.Application.Localization;
 
@@ -28,16 +27,6 @@ internal static class PluginScan
         }
     }
 
-    /// <summary>Ensures Nota's per-format user plug-in folders (e.g. plugins/VST3, plugins/VST2)
-    /// exist on disk and are registered as scan paths unless removed by the user.</summary>
-    public static void EnsureStoreScanPath(IPluginCatalog catalog, IPluginStore store)
-        => PluginStoreScanPaths.Ensure(catalog, store);
-
-    /// <summary>Re-adds the missing default scan paths for <paramref name="format"/> (plus Nota's
-    /// user plug-in folder for that format). User-added folders stay untouched.</summary>
-    public static int RestoreDefaultScanPaths(IPluginCatalog catalog, IPluginStore store, string format = "VST3")
-        => PluginStoreScanPaths.RestoreDefaults(catalog, store, format);
-
     /// <summary>Rescans off the UI thread, then rebuilds the browser lists. Returns the number
     /// of known plugins, or null when the scan worker is missing. <paramref name="onlyDir"/>
     /// limits the search to one folder (a store install); <paramref name="retryFailed"/>
@@ -47,15 +36,14 @@ internal static class PluginScan
         string? onlyDir = null, bool retryFailed = false)
     {
         if (WorkerPath is not { } worker) return null;
-        var catalog = App.Services.GetRequiredService<IPluginCatalog>();
-        var scan = Task.Run(() => catalog.Scan(worker, onlyDir, retryFailed));
+        var scan = Task.Run(() => PluginHost.Scan(worker, onlyDir, retryFailed));
         if (progress is not null)
         {
             // A first scan of a large plugin folder takes minutes: keep showing that it moves.
             while (!scan.IsCompleted)
             {
                 await Task.WhenAny(scan, Task.Delay(250));
-                if (catalog.ScanProgress is { } p) progress.Report(p);
+                if (PluginHost.GetScanProgress() is { } p) progress.Report(p);
             }
         }
         int n = await scan;

@@ -7,6 +7,7 @@
 // had (Ext 1 / Ext 2 / Ext 1/2). Driven without a device: a pretend 8-input device and the
 // capture ring fed directly (nota_take_record_test_n).
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Infrastructure;
 using Nota.Presentation;
@@ -44,7 +45,7 @@ internal static class MultiInputRecordTests
         string viaDefault = e.EffectiveInputUid();
         e.SetAudioInputDevice("nota-test-unplugged-input");
         string viaMissing = e.EffectiveInputUid();
-        var devices = NotaEngine.AudioInputDevices();
+        var devices = AudioIo.GetInputDevices();
         string? chosen = devices.Count > 0 ? devices[^1].Uid : null;
         string viaChosen = "";
         if (chosen is not null) { e.SetAudioInputDevice(chosen); viaChosen = e.EffectiveInputUid(); }
@@ -262,7 +263,7 @@ internal static class MultiInputRecordTests
         e.SetTrackInput(b, InputPick.Mono(1));
         int g = e.CreateGroup(new[] { a, b });
         e.SetTrackEditLink(g, true);
-        TrackArm.Set(e, a, true, additive: false);   // arming one arms the linked other
+        TrackArm.Set(e.RawEngine, a, true, additive: false);   // arming one arms the linked other
         yield return (e.TryGetTrackInfo(IndexOf(e, b), out var bi) && bi.Armed != 0, "arming one linked track arms the other");
         int lanes = e.TakeRecordTestArmed(DeviceFrames(), Inputs, Frames, 0.0);
         yield return (lanes == 2 && Clips(e, a) == 1 && Clips(e, b) == 1, $"both linked tracks record (#528; {lanes} lanes)");

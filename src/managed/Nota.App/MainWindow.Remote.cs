@@ -54,7 +54,7 @@ public partial class MainWindow : IRemoteHost
         var flyout = new Flyout
         {
             Placement = PlacementMode.BottomEdgeAlignedRight,
-            Content = new ConnectPhoneView(_remote, _vm.Settings, Engine),
+            Content = new ConnectPhoneView(_remote, _vm.Settings, _vm.LiveEngine, TrackBrush),
             FlyoutPresenterClasses = { "bare" },
         };
         flyout.ShowAt(RemoteBtn);
@@ -83,11 +83,11 @@ public partial class MainWindow : IRemoteHost
         if (!ReferenceEquals(RemoteDot.Fill, want)) RemoteDot.Fill = want;
     }
 
-    private void ShutdownRemote()
+    private async System.Threading.Tasks.Task ShutdownRemoteAsync()
     {
         if (_remote is null) return;
         _remote.Hub.Host = null;
-        _remote.ShutdownAsync().Wait(TimeSpan.FromSeconds(2));
+        await _remote.ShutdownAsync();
     }
 
     // ---- IRemoteHost --------------------------------------------------------------

@@ -6,6 +6,8 @@
 // metronome click goes. Kept per device in the app settings (OutputSetupAccess); edits apply
 // at once, without restarting the device.
 
+using Nota.Engine;
+using ClickDestination = Nota.Application.ClickDestination;
 using System;
 using System.Collections.Generic;
 using Avalonia.Controls;
@@ -21,13 +23,13 @@ public sealed partial class PreferencesWindow
 
     private ContentControl? _outputsHost;
 
-    private Control OutputsHost(IAudioEngine engine)
+    private Control OutputsHost(Nota.Engine.Engine engine)
     {
         _outputsHost = new ContentControl { Content = OutputsSection(engine) };
         return _outputsHost;
     }
 
-    private void RebuildOutputs(IAudioEngine engine)
+    private void RebuildOutputs(Nota.Engine.Engine engine)
     {
         if (_outputsHost is { } host) host.Content = OutputsSection(engine);
     }
@@ -45,6 +47,14 @@ public sealed partial class PreferencesWindow
     }
 
     // "Out 3/4 · Phones" — the device's name for the first channel when it gives one.
+    internal static string OutputPickLabel(Nota.Engine.Engine engine, int first, int width)
+    {
+        string pair = width == 2 ? Loc.F("preferences.outputs_pair", first, first + 1) : Loc.F("preferences.outputs_single", first);
+        string name = first - 1 < engine.Audio.OutputChannelCount ? engine.Audio.GetOutputChannelName(first - 1).Trim() : "";
+        return name.Length > 0 ? $"{pair} · {name}" : pair;
+    }
+
+    // "Out 3/4 · Phones" — the device's name for the first channel when it gives one.
     internal static string OutputPickLabel(IAudioEngine engine, int first, int width)
     {
         string pair = width == 2 ? Loc.F("preferences.outputs_pair", first, first + 1) : Loc.F("preferences.outputs_single", first);
@@ -52,11 +62,11 @@ public sealed partial class PreferencesWindow
         return name.Length > 0 ? $"{pair} · {name}" : pair;
     }
 
-    private Control OutputsSection(IAudioEngine engine)
+    private Control OutputsSection(Nota.Engine.Engine engine)
     {
-        int count = engine.AudioOutputChannelCount();
+        int count = engine.Audio.OutputChannelCount;
         var setup = OutputSetupAccess.Current(engine);
-        var state = engine.GetOutputRoutingState();
+        var state = engine.Audio.OutputRouting;
         if (count <= 0)
             return Section(Loc.T("preferences.outputs_pairs"), 8, Caption(Loc.T("preferences.outputs_no_device")));
 
@@ -88,7 +98,7 @@ public sealed partial class PreferencesWindow
             RebuildOutputs(engine);
         };
         rows.Add(Row(Loc.T("preferences.outputs_main"), main));
-        if (state.HasFlag(OutputRoutingState.MainFellBack))
+        if (state.HasFlag(AudioOutputRoutingState.MainFellBack))
             rows.Add(Row("", Caption(Loc.T("preferences.outputs_main_fallback"))));
 
         // Cue: "No cue output" first; Main's pair can't be picked (FR-004).
@@ -127,7 +137,7 @@ public sealed partial class PreferencesWindow
                 RebuildOutputs(engine);
             };
             rows.Add(Row(Loc.T("preferences.outputs_cue"), cue));
-            if (state.HasFlag(OutputRoutingState.CueUnavailable))
+            if (state.HasFlag(AudioOutputRoutingState.CueUnavailable))
                 rows.Add(Row("", Caption(Loc.T("preferences.outputs_cue_unavailable"))));
         }
 

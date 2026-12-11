@@ -61,7 +61,7 @@ internal static class MasterTempoLaneTests
         var disp = new SyncDispatch(); var refresh = new NoRefresh();
         var project = new Nota.Mcp.Tools.ProjectTools(e, disp, refresh);
         var automation = new Nota.Mcp.Tools.AutomationTools(e, disp, refresh);
-        var transport = new Nota.Mcp.Tools.TransportTools(e, disp, refresh);
+        var transport = new Nota.Mcp.Tools.TransportTools(e.RawEngine, disp, refresh);
         var ov = project.GetOverview().Result;
         var lanes = automation.ListAutomation(ov.MasterTrackId).Result;
         yield return (ov.TempoAutomated && ov.MasterTrackId == e.MasterTrackId && lanes.Any(l => l.Target == "tempo"),

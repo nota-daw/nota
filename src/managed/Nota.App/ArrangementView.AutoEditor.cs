@@ -193,7 +193,7 @@ public sealed partial class ArrangementView
                     // Single click: behave like the arrangement — move the playhead when stopped, do
                     // nothing while playing. Points come from double-clicking, never a single click.
                     _o.ClearAutoSelection();
-                    if (_o._engine is not { IsPlaying: true })
+                    if (_o._liveEngine?.Transport.IsPlaying != true)
                         _o.SeekTo(_o.XToBeat(pos.X));
                     return;
                 }

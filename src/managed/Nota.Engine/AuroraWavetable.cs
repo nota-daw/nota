@@ -18,50 +18,45 @@ public sealed class AuroraWavetable : IDisposable
         get { ObjectDisposedException.ThrowIf(_handle.IsClosed, this); return _handle; }
     }
 
-    public static int Build(string path, out AuroraWavetable? table)
+    public static AuroraWavetableResult Build(string path, out AuroraWavetable? table)
     {
         table = null;
         if (string.IsNullOrEmpty(path))
-            return -5; // ErrArgs
-        int result = NativeMethods.AuroraTableBuild(path, out IntPtr address);
-        if (result == 0 && address != IntPtr.Zero)
+            return AuroraWavetableResult.InvalidArgument;
+        var result = (AuroraWavetableResult)NativeMethods.AuroraTableBuild(path, out IntPtr address);
+        if (result == AuroraWavetableResult.Ok && address != IntPtr.Zero)
             table = new AuroraWavetable(address);
         return result;
     }
 
-    public static unsafe int FromFrames(float[] frames, int frameCount, string name, int origin, out AuroraWavetable? table)
+    public static unsafe AuroraWavetableResult FromFrames(float[] frames, int frameCount, string name, int origin, out AuroraWavetable? table)
     {
         table = null;
         if (frames is null || frameCount <= 0 || (long)frameCount * 2048 > frames.LongLength)
-            return -5; // ErrArgs
-        int result;
+            return AuroraWavetableResult.InvalidArgument;
+        AuroraWavetableResult result;
         IntPtr address;
         fixed (float* pointer = frames)
-            result = NativeMethods.AuroraTableFromFrames(pointer, frameCount, name ?? "", origin, out address);
-        if (result == 0 && address != IntPtr.Zero)
+            result = (AuroraWavetableResult)NativeMethods.AuroraTableFromFrames(pointer, frameCount, name ?? "", origin, out address);
+        if (result == AuroraWavetableResult.Ok && address != IntPtr.Zero)
             table = new AuroraWavetable(address);
         return result;
     }
 
     public AuroraWavetableInfo GetInfo()
     {
-        IntPtr address = Handle.DangerousGetHandle();
-        if (address == IntPtr.Zero || NativeMethods.AuroraTableInfo(address, out var raw) == 0)
-            return default;
-        return ToInfo(raw);
+        return NativeMethods.AuroraTableInfo(Handle, out var raw) != 0 ? ToInfo(raw) : default;
     }
 
     public unsafe float[] ReadFrames()
     {
-        IntPtr address = Handle.DangerousGetHandle();
-        if (address == IntPtr.Zero)
-            return [];
-        long count = NativeMethods.AuroraTableFrames(address, null, 0);
+        AuroraTableHandle handle = Handle;
+        long count = NativeMethods.AuroraTableFrames(handle, null, 0);
         if (count <= 0 || count > int.MaxValue)
             return [];
         var buffer = new float[count];
         fixed (float* pointer = buffer)
-            count = NativeMethods.AuroraTableFrames(address, pointer, buffer.LongLength);
+            count = NativeMethods.AuroraTableFrames(handle, pointer, buffer.LongLength);
         return count == buffer.LongLength ? buffer : [];
     }
 
@@ -99,19 +94,7 @@ public sealed class TrackAurora
     public bool SetTable(int oscillator, AuroraWavetable table, bool undoable = true)
     {
         ArgumentNullException.ThrowIfNull(table);
-        EngineHandle handle = Handle;
-        bool addedRef = false;
-        var tableHandle = table.Handle;
-        tableHandle.DangerousAddRef(ref addedRef);
-        try
-        {
-            return NativeMethods.AuroraSetTable(handle, _track.Id, oscillator, tableHandle.DangerousGetHandle(), undoable ? 1 : 0) != 0;
-        }
-        finally
-        {
-            if (addedRef)
-                tableHandle.DangerousRelease();
-        }
+        return NativeMethods.AuroraSetTable(Handle, _track.Id, oscillator, table.Handle, undoable ? 1 : 0) != 0;
     }
 
     public bool ClearTable(int oscillator) =>
@@ -171,8 +154,22 @@ public sealed class TrackAurora
     }
 }
 
+/// <summary>Metadata for a custom wavetable or a track's wavetable slot.</summary>
 public readonly record struct AuroraWavetableInfo(int Frames, int Origin, bool TruncatedLength, bool TruncatedFrames,
-    bool UseCustom, bool Missing, uint Serial, string Hash, string Name);
+    bool UseCustom, bool Missing, uint Serial, string Hash, string Name)
+{
+    public bool HasTable => Frames > 0;
+}
+
+public enum AuroraWavetableResult
+{
+    Ok = 0,
+    DecodeFailed = -1,
+    UnsupportedFormat = -2,
+    Silent = -3,
+    Empty = -4,
+    InvalidArgument = -5,
+}
 
 internal sealed class AuroraTableHandle : SafeHandle
 {

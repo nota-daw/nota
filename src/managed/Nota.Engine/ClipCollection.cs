@@ -21,21 +21,31 @@ public sealed partial class ClipCollection
     public int AddAudio(string path, double startBeat)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        _track.EnsureAvailable();
-        int index = AddAudio(_engine, _track.Id, path, startBeat);
-        if (index < 0)
+        if (!TryAddAudio(path, startBeat, out int index))
             throw new InvalidOperationException("The engine could not add this audio clip to the track.");
         return index;
+    }
+
+    public bool TryAddAudio(string path, double startBeat, out int index)
+    {
+        _track.EnsureAvailable();
+        index = AddAudio(_engine, _track.Id, path, startBeat);
+        return index >= 0;
     }
 
     /// <summary>Add a MIDI clip and return its current zero-based position.</summary>
     public int AddMidi(double startBeat, double lengthBeats)
     {
-        _track.EnsureAvailable();
-        int index = AddMidi(_engine, _track.Id, startBeat, lengthBeats);
-        if (index < 0)
+        if (!TryAddMidi(startBeat, lengthBeats, out int index))
             throw new InvalidOperationException("The engine could not add a MIDI clip to this track.");
         return index;
+    }
+
+    public bool TryAddMidi(double startBeat, double lengthBeats, out int index)
+    {
+        _track.EnsureAvailable();
+        index = AddMidi(_engine, _track.Id, startBeat, lengthBeats);
+        return index >= 0;
     }
 
     /// <summary>Replace the notes at the supplied clip position.</summary>
@@ -69,13 +79,13 @@ public sealed partial class ClipCollection
         return notes;
     }
 
-    internal static int AddMidi(Engine engine, int trackId, double startBeat, double lengthBeats) =>
+    private static int AddMidi(Engine engine, int trackId, double startBeat, double lengthBeats) =>
         NativeMethods.AddMidiClip(engine.Handle, trackId, startBeat, lengthBeats);
 
-    internal static int AddAudio(Engine engine, int trackId, string path, double startBeat) =>
+    private static int AddAudio(Engine engine, int trackId, string path, double startBeat) =>
         NativeMethods.AddAudioClip(engine.Handle, trackId, path, startBeat);
 
-    internal static unsafe EngineResult WriteNotes(Engine engine, int trackId, int index,
+    private static unsafe EngineResult WriteNotes(Engine engine, int trackId, int index,
         ReadOnlySpan<NativeMidiNote> notes, bool live)
     {
         fixed (NativeMidiNote* pointer = notes)
@@ -84,10 +94,10 @@ public sealed partial class ClipCollection
                 : NativeMethods.SetClipNotes(engine.Handle, trackId, index, pointer, notes.Length);
     }
 
-    internal static int CountNotes(Engine engine, int trackId, int index) =>
+    private static int CountNotes(Engine engine, int trackId, int index) =>
         Math.Max(0, NativeMethods.ClipNoteCount(engine.Handle, trackId, index));
 
-    internal static unsafe int ReadNotes(Engine engine, int trackId, int index, Span<NativeMidiNote> destination)
+    private static unsafe int ReadNotes(Engine engine, int trackId, int index, Span<NativeMidiNote> destination)
     {
         fixed (NativeMidiNote* pointer = destination)
             return Math.Clamp(NativeMethods.GetClipNotes(engine.Handle, trackId, index, pointer, destination.Length),

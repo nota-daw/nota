@@ -24,7 +24,7 @@ namespace Nota.App;
 internal sealed class DynamicEqDeviceBody : IDeviceBody
 {
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex, xl: true);
     public bool SupportsXl => true;
     public bool FullBleed => true;
@@ -78,7 +78,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
         bool AutoThr(int b) => P(DynEq.AutoThreshBase + b) >= 0.5f;
         bool LookaheadOn() => P(DynEq.LookaheadP) >= 0.5f;
         int PhaseOf() => Math.Clamp((int)Math.Round(P(DynEq.PhaseModeP)), 0, 1);
-        bool textOk = engine is not System.Reflection.DispatchProxy || engine is CardSizeEngineProxy;
+        bool textOk = engine is not System.Reflection.DispatchProxy;
 
         IBrush DirInk(int b, bool bright = false) => B(b, DynEq.RangeF) >= 0
             ? (bright ? NotaPalette.TextPrimary : ModInkBright)
@@ -148,7 +148,7 @@ internal sealed class DynamicEqDeviceBody : IDeviceBody
         };
 
         var bandHost = new ContentControl();
-        bool showFullInline = ctx.Popout || DeviceView.Size(engine, track, di) == CardSize.XL;
+        bool showFullInline = ctx.Popout || ctx.EffectSize(di) == CardSize.XL;
 
         Control BandPanel(int b)
         {

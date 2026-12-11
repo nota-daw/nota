@@ -23,6 +23,7 @@ public sealed partial class Track
         return ok;
     }
 
+    /// <summary>Read min/max peaks over the recorded range and return the number of buckets.</summary>
     public int ReadTakePeaks(int index, float[] outMinMax, int maxPoints)
     {
         ArgumentNullException.ThrowIfNull(outMinMax);
@@ -30,18 +31,21 @@ public sealed partial class Track
         return NativeMethods.TakePeaks(_engine.Handle, Id, index, outMinMax, maxPoints);
     }
 
+    /// <summary>Use the take over the given beat range, clamped to the recorded range.</summary>
     public bool CompTake(int takeId, double startBeat, double endBeat)
     {
         EnsureAvailable();
         return NativeMethods.TakeComp(_engine.Handle, Id, takeId, startBeat, endBeat) == EngineResult.Ok;
     }
 
+    /// <summary>Remove a take while preserving the audio the comp plays.</summary>
     public bool DeleteTake(int takeId)
     {
         EnsureAvailable();
         return NativeMethods.TakeDelete(_engine.Handle, Id, takeId) == EngineResult.Ok;
     }
 
+    /// <summary>Commit the comp to clips and remove its take lanes.</summary>
     public bool FlattenTakes()
     {
         EnsureAvailable();
@@ -80,13 +84,13 @@ public sealed partial class Track
         NativeMethods.TrackRestoreJoinedEdges(_engine.Handle, Id, edges, edges.Length);
     }
 
-    internal bool RunTakeRecordTest(float[] interleavedStereo, int frames, double startBeat)
+    public bool RunTakeRecordTest(float[] interleavedStereo, int frames, double startBeat)
     {
         EnsureAvailable();
         return NativeMethods.TakeRecordTest(_engine.Handle, Id, interleavedStereo, frames, startBeat) != 0;
     }
 
-    internal bool RunTakeRecordTestN(float[] interleaved, int channels, int frames, double startBeat)
+    public bool RunTakeRecordTestN(float[] interleaved, int channels, int frames, double startBeat)
     {
         EnsureAvailable();
         return NativeMethods.TakeRecordTestN(_engine.Handle, Id, interleaved, channels, frames, startBeat) != 0;

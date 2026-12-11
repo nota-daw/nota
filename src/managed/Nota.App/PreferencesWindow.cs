@@ -10,6 +10,7 @@
 // when the pane or window goes away) and a 5 s CPU check sampling the live DSP load +
 // dropout count.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -106,9 +107,8 @@ public sealed partial class PreferencesWindow : NotaWindow
     private readonly MainWindowViewModel? _main;
 
     private readonly IPluginCatalog _catalog = App.Services.GetRequiredService<IPluginCatalog>();
-    private readonly IAudioDeviceService _audioDevices = App.Services.GetRequiredService<IAudioDeviceService>();
-    private readonly IMidiDeviceService _midiDevices = App.Services.GetRequiredService<IMidiDeviceService>();
-    private readonly IGamepadService _gamepads = App.Services.GetRequiredService<IGamepadService>();
+    private readonly GamepadNotifications _gamepads = App.Services.GetRequiredService<GamepadNotifications>();
+    private readonly Nota.Engine.GamepadInput _gamepadInput = App.Services.GetRequiredService<Nota.Engine.Engine>().Gamepads;
 
     private static readonly double[] SampleRates = { 0, 44100, 48000, 88200, 96000 };
     private static int[] BufferSizes => AudioFormatStatus.BufferSizes;
@@ -353,18 +353,19 @@ public sealed partial class PreferencesWindow : NotaWindow
         if (_main is null) return Caption(Loc.T("preferences.audio_settings_are_unavailable_in"));
 
         _loading = true;
-        var engine = _main.Engine;
-        var cfg = engine.GetAudioConfig();
+        var engine = _main.LiveEngine;
+        var audio = engine.Audio;
+        var cfg = audio.GetConfiguration();
 
         var srCombo = Combo(150);
         foreach (var sr in SampleRates) srCombo.Items.Add(sr == 0 ? Loc.T("preferences.device_default") : NotaNum.Unit(sr, "0", "Hz"));
         srCombo.SelectedIndex = IndexOf(SampleRates, cfg.SampleRate);
-        srCombo.SelectionChanged += (_, _) => { int i = srCombo.SelectedIndex; if (i >= 0) { engine.SetAudioSampleRate(SampleRates[i]); Apply(); } };
+        srCombo.SelectionChanged += (_, _) => { int i = srCombo.SelectedIndex; if (i >= 0) { audio.SetSampleRate(SampleRates[i]); Apply(); } };
 
         var bufCombo = Combo(150);
         foreach (var b in BufferSizes) bufCombo.Items.Add(b == 0 ? Loc.T("preferences.device_default") : b.ToString());
         bufCombo.SelectedIndex = IndexOf(BufferSizes, cfg.BufferFrames);
-        bufCombo.SelectionChanged += (_, _) => { int i = bufCombo.SelectedIndex; if (i >= 0) { engine.SetAudioBufferFrames(BufferSizes[i]); Apply(); } };
+        bufCombo.SelectionChanged += (_, _) => { int i = bufCombo.SelectedIndex; if (i >= 0) { audio.SetBufferFrames(BufferSizes[i]); Apply(); } };
 
         _latencyValue = new TextBlock { FontSize = 11, FontFamily = NotaFonts.ValuesFamily, Foreground = TextPrimary };
         _latencyDetail = new TextBlock { FontSize = 11, FontFamily = NotaFonts.ValuesFamily, Foreground = TextTertiary, TextWrapping = TextWrapping.Wrap };
@@ -373,11 +374,11 @@ public sealed partial class PreferencesWindow : NotaWindow
 
         var device = new List<Control>();
         // Audio system (Windows, specs/049): WASAPI, or ASIO through the interface's own driver.
-        bool asioUi = OperatingSystem.IsWindows() && engine.AsioAvailable;
-        bool asio = asioUi && engine.AudioSystem == AudioSystem.Asio;
-        if (asioUi) AudioSystemRows(device, engine, asio);
+        bool asioUi = OperatingSystem.IsWindows() && AudioIo.IsAsioAvailable;
+        bool asio = asioUi && audio.Backend == Nota.Engine.AudioBackend.Asio;
+        if (asioUi) AudioSystemRows(device, audio, asio);
         if (asio)
-            AsioRows(device, engine, srCombo);
+            AsioRows(device, audio, srCombo);
         else
         {
             device.Add(Row(Loc.T("preferences.sample_rate"), srCombo));
@@ -391,7 +392,7 @@ public sealed partial class PreferencesWindow : NotaWindow
                 device.Add(Row(Loc.T("preferences.exclusive_mode"), SwitchRow(Loc.T("preferences.wasapi_exclusive_lowest_latency_mutes"), cfg.WasapiExclusive, on =>
                 {
                     if (_loading) return;
-                    engine.SetAudioWasapiExclusive(on);
+                    audio.SetWasapiExclusive(on);
                     Apply();
                 })));
                 device.Add(Row("", Caption(Loc.T("preferences.the_devices_native_sample_rate"))));
@@ -408,9 +409,9 @@ public sealed partial class PreferencesWindow : NotaWindow
 
     // "Audio system  [WASAPI | ASIO]". With no ASIO driver installed the ASIO item is disabled
     // and a caption says what to install (contracts/preferences-ui.md).
-    private void AudioSystemRows(List<Control> device, IAudioEngine engine, bool asio)
+    private void AudioSystemRows(List<Control> device, AudioIo audio, bool asio)
     {
-        var drivers = engine.AsioDrivers();
+        var drivers = AudioIo.GetAsioDrivers();
         var combo = Combo(150);
         combo.Items.Add("WASAPI");
         combo.Items.Add(new ComboBoxItem { Content = Loc.T("preferences.asio_caps"), IsEnabled = drivers.Count > 0 || asio });
@@ -419,8 +420,8 @@ public sealed partial class PreferencesWindow : NotaWindow
         {
             if (_loading || combo.SelectedIndex < 0) return;
             bool toAsio = combo.SelectedIndex == 1;
-            engine.SetAudioSystem(toAsio ? AudioSystem.Asio : AudioSystem.Wasapi);
-            if (toAsio && engine.AsioDriver.Length == 0 && drivers.Count > 0) engine.SetAsioDriver(drivers[0].Uid);
+            audio.SetBackend(toAsio ? Nota.Engine.AudioBackend.Asio : Nota.Engine.AudioBackend.Wasapi);
+            if (toAsio && audio.AsioDriver.Length == 0 && drivers.Count > 0) audio.SetAsioDriver(drivers[0].Uid);
             Apply();
             RebuildAudioPane();
         };
@@ -435,12 +436,12 @@ public sealed partial class PreferencesWindow : NotaWindow
     // on the Outputs and Inputs pages (specs/088).
     // Pairs come from the open driver, so they show once it runs; the buffer size is the
     // driver's own setting (FR-008), changed in its panel ("Driver settings…").
-    private void AsioRows(List<Control> device, IAudioEngine engine, ComboBox srCombo)
+    private void AsioRows(List<Control> device, AudioIo audio, ComboBox srCombo)
     {
-        bool running = engine.ActiveAudioSystem == AudioSystem.Asio;
-        var drivers = engine.AsioDrivers();
+        bool running = audio.ActiveBackend == Nota.Engine.AudioBackend.Asio;
+        var drivers = AudioIo.GetAsioDrivers();
         var driverCombo = Combo(280);
-        string saved = engine.AsioDriver;
+        string saved = audio.AsioDriver;
         int selected = -1;
         for (int i = 0; i < drivers.Count; i++)
             if (string.Equals(drivers[i].Uid, saved, StringComparison.OrdinalIgnoreCase)) selected = i;
@@ -455,9 +456,9 @@ public sealed partial class PreferencesWindow : NotaWindow
         {
             int i = driverCombo.SelectedIndex - offset;
             if (_loading || i < 0 || i >= drivers.Count) return;
-            engine.SetAsioDriver(drivers[i].Uid);   // a different driver: start from its first pairs
-            engine.SetAsioPair(false, 0);
-            engine.SetAsioPair(true, 0);
+            audio.SetAsioDriver(drivers[i].Uid);   // a different driver: start from its first pairs
+            audio.SetAsioPair(false, 0);
+            audio.SetAsioPair(true, 0);
             Apply();
             RebuildAudioPane();
         };
@@ -467,9 +468,9 @@ public sealed partial class PreferencesWindow : NotaWindow
         panel.IsEnabled = running || drivers.Count > 0;
         panel.Click += (_, _) =>
         {
-            if (running) { engine.OpenAsioControlPanel(); return; }
+            if (running) { audio.TryOpenAsioControlPanel(); return; }
             int i = driverCombo.SelectedIndex - offset;   // retry the driver shown, not a stale one
-            if (i >= 0 && i < drivers.Count) engine.SetAsioDriver(drivers[i].Uid);
+            if (i >= 0 && i < drivers.Count) audio.SetAsioDriver(drivers[i].Uid);
             Apply();
             RebuildAudioPane();
         };
@@ -490,7 +491,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         srCombo.SelectionChanged += (_, _) =>
         {
             int i = srCombo.SelectedIndex;
-            if (_loading || i <= 0 || engine.ActiveAudioSystem != AudioSystem.Asio) return;
+            if (_loading || i <= 0 || audio.ActiveBackend != Nota.Engine.AudioBackend.Asio) return;
             // The earlier handler applied the rate. A rate the driver refused is dropped by the
             // engine — the saved config goes back to "device default" — so the row follows it.
             ShowRefusal();
@@ -501,7 +502,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         };
         device.Add(Row(Loc.T("preferences.sample_rate"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { srCombo, refused } }));
 
-        int buf = engine.NegotiatedBufferFrames;
+        int buf = audio.NegotiatedBufferFrames;
         device.Add(Row(Loc.T("preferences.buffer_size"), Caption(running && buf > 0
             ? Loc.F("preferences.frames_set_in_the_drivers", buf)
             : Loc.T("preferences.set_in_the_drivers_settings"))));
@@ -509,7 +510,7 @@ public sealed partial class PreferencesWindow : NotaWindow
 
     // Channel pairs of the open driver, labelled from its own names ("Out 1 + 2", "Analog 3 + 4");
     // a last odd channel is a mono pair.
-    private ComboBox PairCombo(IAudioEngine engine, bool input, IReadOnlyList<string> channels)
+    private ComboBox PairCombo(AudioIo audio, bool input, IReadOnlyList<string> channels)
     {
         var combo = Combo(280);
         var firsts = new List<int>();
@@ -518,13 +519,13 @@ public sealed partial class PreferencesWindow : NotaWindow
             combo.Items.Add(PairLabel(channels[c], c + 1 < channels.Count ? channels[c + 1] : null));
             firsts.Add(c);
         }
-        int staged = engine.AsioPair(input);
+        int staged = audio.GetAsioPair(input);
         combo.SelectedIndex = Math.Max(0, firsts.IndexOf(staged));
         combo.SelectionChanged += (_, _) =>
         {
             int i = combo.SelectedIndex;
             if (_loading || i < 0 || i >= firsts.Count) return;
-            engine.SetAsioPair(input, firsts[i]);
+            audio.SetAsioPair(input, firsts[i]);
             Apply();
         };
         return combo;
@@ -568,13 +569,13 @@ public sealed partial class PreferencesWindow : NotaWindow
     {
         if (_main is null || _toneOn == on) return;
         _toneOn = on;
-        if (on) _main.Engine.SetFrequency((float)TestToneHz);
-        _main.Engine.SetTestTone(on);
+        if (on) _main.LiveEngine.Diagnostics.SetTestToneFrequency((float)TestToneHz);
+        _main.LiveEngine.Diagnostics.SetTestTone(on);
     }
 
     // Samples the smoothed DSP load (render time / block budget) every 100 ms for 5 s and
     // counts dropouts over the same window, then gives a verdict for the current buffer size.
-    private Control CpuCheckRow(IAudioEngine engine)
+    private Control CpuCheckRow(Nota.Engine.Engine engine)
     {
         var button = Btn(Loc.T("preferences.cpu_check"));
         button.Width = 132;
@@ -582,7 +583,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         button.Click += (_, _) =>
         {
             if (_cpuTimer is not null) return;
-            if (engine.NegotiatedSampleRate <= 0)
+            if (engine.Audio.NegotiatedSampleRate <= 0)
             {
                 result.Text = Loc.T("preferences.audio_device_not_running");
                 result.Foreground = NotaPalette.Danger;
@@ -590,12 +591,12 @@ public sealed partial class PreferencesWindow : NotaWindow
             }
             button.Content = Loc.T("preferences.measuring");
             result.Foreground = TextTertiary;
-            int ticks = 0, xrunsStart = engine.XrunCount;
+            int ticks = 0, xrunsStart = engine.Diagnostics.XrunCount;
             double sum = 0, peak = 0;
             _cpuTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             _cpuTimer.Tick += (_, _) =>
             {
-                double load = Math.Clamp(engine.CpuLoad, 0, 1);
+                double load = Math.Clamp(engine.Diagnostics.CpuLoad, 0, 1);
                 sum += load; peak = Math.Max(peak, load); ticks++;
                 if (ticks < CpuCheckTicks)
                 {
@@ -604,7 +605,7 @@ public sealed partial class PreferencesWindow : NotaWindow
                 }
                 StopCpuCheck();
                 button.Content = Loc.T("preferences.cpu_check");
-                int xruns = Math.Max(0, engine.XrunCount - xrunsStart);
+                int xruns = Math.Max(0, engine.Diagnostics.XrunCount - xrunsStart);
                 var (verdict, brush) = peak > 0.9 || xruns > 0
                     ? (Loc.T("preferences.overloaded_raise_the_buffer_size"), NotaPalette.Danger)
                     : peak > 0.7
@@ -635,8 +636,8 @@ public sealed partial class PreferencesWindow : NotaWindow
     {
         if (_loading || _main is null) return;
         _main.ApplyAudioSettings();             // re-reads the device's input setup (AudioApplied)
-        RebuildInputs(_main.Engine);           // ...its own inputs and names on the page (specs/086)
-        RebuildOutputs(_main.Engine);          // ...and its own output pairs (specs/089)
+        RebuildInputs(_main.LiveEngine);        // ...its own inputs and names on the page (specs/086)
+        RebuildOutputs(_main.LiveEngine);       // ...and its own output pairs (specs/089)
         UpdateLatency();
     }
 
@@ -645,22 +646,22 @@ public sealed partial class PreferencesWindow : NotaWindow
     private void UpdateLatency()
     {
         if (_main is null || _latencyValue is null || _latencyDetail is null) return;
-        double sr = _main.Engine.NegotiatedSampleRate;
-        int buf = _main.Engine.NegotiatedBufferFrames;
-        var eng = _main.Engine;
-        if (OperatingSystem.IsWindows() && eng.AudioSystem == AudioSystem.Asio && sr > 0)
+        var audio = _main.LiveEngine.Audio;
+        double sr = audio.NegotiatedSampleRate;
+        int buf = audio.NegotiatedBufferFrames;
+        if (OperatingSystem.IsWindows() && audio.Backend == Nota.Engine.AudioBackend.Asio && sr > 0)
         {
             string khz = NotaNum.Unit(sr / 1000, "0.#", "kHz");
-            if (eng.ActiveAudioSystem != AudioSystem.Asio)
+            if (audio.ActiveBackend != Nota.Engine.AudioBackend.Asio)
             {
-                string why = eng.AudioFallbackReason;
+                string why = audio.FallbackReason;
                 _latencyValue.Text = buf > 0 ? NotaNum.Unit(buf / sr * 1000, "0.0", "ms") : "";
                 _latencyDetail.Text = Loc.F("preferences.asio_unavailable_wasapi", why.Length > 0 ? why : Loc.T("preferences.the_driver_didnt_start"));
             }
             else
             {
-                int outLat = eng.OutputLatencyFrames > 0 ? eng.OutputLatencyFrames : buf;
-                int inLat = eng.InputLatencyFrames;
+                int outLat = audio.OutputLatencyFrames > 0 ? audio.OutputLatencyFrames : buf;
+                int inLat = audio.InputLatencyFrames;
                 string roundTrip = inLat > 0 ? Loc.F("preferences.round_trip", NotaNum.Unit((inLat + outLat) / sr * 1000, "0.0", "ms")) : "";
                 _latencyValue.Text = NotaNum.Unit(outLat / sr * 1000, "0.0", "ms");
                 _latencyDetail.Text = Loc.F("preferences.asio_frames", buf, khz, roundTrip);
@@ -668,9 +669,9 @@ public sealed partial class PreferencesWindow : NotaWindow
             _latencyValue.IsVisible = _latencyValue.Text.Length > 0;
             return;
         }
-        string mode = OperatingSystem.IsWindows() && _main.Engine.AudioExclusiveFallback
+        string mode = OperatingSystem.IsWindows() && audio.ExclusiveFallback
             ? " · " + Loc.T("preferences.exclusive_refused_shared")
-            : OperatingSystem.IsWindows() && _main.Engine.GetAudioConfig().WasapiExclusive ? " · " + Loc.T("preferences.exclusive") : "";
+            : OperatingSystem.IsWindows() && audio.GetConfiguration().WasapiExclusive ? " · " + Loc.T("preferences.exclusive") : "";
         string rate = NotaNum.Unit(sr / 1000, "0.#", "kHz");
         (_latencyValue.Text, _latencyDetail.Text) = sr <= 0
             ? ("", Loc.T("preferences.audio_device_not_running"))
@@ -686,8 +687,8 @@ public sealed partial class PreferencesWindow : NotaWindow
     {
         if (_main is null) return Caption(Loc.T("preferences.midi_settings_are_unavailable_in"));
 
-        var engine = _main.Engine;
-        var devices = _midiDevices.InputDevices();
+        var midi = _main.LiveEngine.Midi;
+        var devices = MidiIo.GetInputDevices();
         var items = new List<Control> { };
         if (devices.Count == 0)
             items.Add(EmptyBox(Loc.T("preferences.no_midi_inputs_detected_connect")));
@@ -695,11 +696,11 @@ public sealed partial class PreferencesWindow : NotaWindow
         {
             var rows = new List<Control>();
             // Enabled past the 16-input limit: listed but not opened (#1011, specs/115).
-            var overLimit = engine.MidiPorts().Where(p => p.OverLimit).Select(p => p.Uid).ToHashSet();
+            var overLimit = midi.GetPorts().Where(p => p.OverLimit).Select(p => p.Uid).ToHashSet();
             foreach (var dev in devices)
             {
                 string uid = dev.Uid;
-                bool on = engine.IsMidiInputEnabled(uid);
+                bool on = midi.IsInputEnabled(uid);
                 bool over = on && overLimit.Contains(uid);
                 var dot = Dot(on && !over ? NotaPalette.Success : BorderStrong);   // enabled: positive status
                 var name = new TextBlock
@@ -713,7 +714,7 @@ public sealed partial class PreferencesWindow : NotaWindow
                 {
                     dot.Fill = v ? NotaPalette.Success : BorderStrong;
                     name.Foreground = v ? TextPrimary : TextTertiary;
-                    engine.SetMidiInputEnabled(uid, v);
+                    midi.SetInputEnabled(uid, v);
                     _main.ApplyMidiSettings();
                 };
                 var row = ListRow(40, "Auto,*,Auto", dot, name, sw);
@@ -724,16 +725,16 @@ public sealed partial class PreferencesWindow : NotaWindow
             items.Add(Table(rows));
         }
         items.Add(Caption(Loc.T("preferences.switch_a_controller_off_to")));
-        return Sections(Section(Loc.T("preferences.midi_inputs"), 8, items.ToArray()), ControllersSection(), MpeSection(engine));
+        return Sections(Section(Loc.T("preferences.midi_inputs"), 8, items.ToArray()), ControllersSection(), MpeSection(midi));
     }
 
     private static readonly int[] MpeBendRanges = [12, 24, 48, 96];
 
     // MPE: each note on its own channel (2–16) with its own bend / pressure / slide. Channel 1
     // stays an ordinary keyboard, so turning this on costs a plain controller nothing.
-    private Control MpeSection(IAudioEngine engine)
+    private Control MpeSection(MidiIo midi)
     {
-        var (on, range) = engine.GetMpe();
+        var (on, range) = midi.GetMpe();
         var rangeCombo = Combo(150);
         foreach (var r in MpeBendRanges) rangeCombo.Items.Add(Loc.F("preferences.semitones", r));
         int idx = Array.IndexOf(MpeBendRanges, range);
@@ -743,13 +744,13 @@ public sealed partial class PreferencesWindow : NotaWindow
         {
             int k = rangeCombo.SelectedIndex;
             if (k < 0) return;
-            engine.SetMpe(engine.GetMpe().Enabled, MpeBendRanges[k]);
+            midi.SetMpe(midi.GetMpe().Enabled, MpeBendRanges[k]);
             _main!.ApplyMidiSettings();
         };
         var sw = SwitchRow(Loc.T("preferences.per_note_expression_from_mpe"), on, v =>
         {
             rangeCombo.IsEnabled = v;
-            engine.SetMpe(v, engine.GetMpe().BendRange);
+            midi.SetMpe(v, midi.GetMpe().BendRange);
             _main!.ApplyMidiSettings();
         });
         return Section("MPE", 8,
@@ -786,7 +787,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         void RebuildPads()
         {
             lastLabels.Clear();
-            var pads = _gamepads.Pads();
+            var pads = _gamepadInput.GetDevices();
             if (pads.Count == 0)
             {
                 padHost.Content = EmptyBox(Loc.T("preferences.no_gamepad_detected_connect_one"));
@@ -1680,7 +1681,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         return grid;
     }
 
-    private static void FillDeviceCombo(ComboBox combo, List<string> uids, IReadOnlyList<AudioDevice> devices, string savedUid)
+    private static void FillDeviceCombo(ComboBox combo, List<string> uids, IReadOnlyList<ConnectedDevice> devices, string savedUid)
     {
         uids.Clear();
         combo.Items.Add(Loc.T("preferences.system_default"));

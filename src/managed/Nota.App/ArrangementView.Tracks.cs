@@ -16,6 +16,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -112,8 +113,8 @@ public sealed partial class ArrangementView
 
     private bool PasteTracksAfter(int anchorTrackId)
     {
-        if (_engine is null || !_engine.HasTrackClipboard()) return false;
-        var newIds = _engine.PasteTracks(anchorTrackId);
+        if (_liveEngine?.Tracks is not { HasClipboard: true } tracks) return false;
+        var newIds = tracks.PasteAfter(anchorTrackId);
         if (newIds.Length == 0) return false;
         if (_clipboardHeights is { } heights) CarryHeights(heights, newIds);   // pasted rows keep their height
         Refresh();
@@ -124,8 +125,8 @@ public sealed partial class ArrangementView
 
     private bool DuplicateTracks(IReadOnlyList<int> ids)
     {
-        if (_engine is null || ids.Count == 0) return false;
-        var newIds = _engine.DuplicateTracks(ids.ToArray());
+        if (_liveEngine?.Tracks is not { } tracks || ids.Count == 0) return false;
+        var newIds = tracks.Duplicate(ids.ToArray()).Select(static track => track.Id).ToArray();
         if (newIds.Length == 0) return false;
         CarryHeightsFrom(ids, newIds);   // a duplicate keeps its source's height
         Refresh();
@@ -140,7 +141,7 @@ public sealed partial class ArrangementView
 
     private bool DeleteTracks(IReadOnlyList<int> ids)
     {
-        if (_engine is null || ids.Count == 0 || !_engine.RemoveTracks(ids.ToArray())) return false;
+        if (_liveEngine?.Tracks is not { } tracks || ids.Count == 0 || !tracks.Remove(ids.ToArray())) return false;
         Refresh();
         // Drop what went with them (a group takes its children); a surviving primary stays.
         bool Alive(int id) => _tracks.Any(t => t.Id == id) || _returns.Any(t => t.Id == id);
@@ -156,28 +157,29 @@ public sealed partial class ArrangementView
     /// last child. No-op without an anchor row. Call inside the caller's undo group.</summary>
     internal void PlaceNewTrack(int newTrackId, int anchorTrackId)
     {
-        if (_engine is null || anchorTrackId <= 0) return;
+        if (anchorTrackId <= 0 || _liveEngine?.Tracks is not { } tracks || tracks.FindById(newTrackId) is not { } track) return;
         var anchor = _tracks.FirstOrDefault(t => t.Id == anchorTrackId);
         if (anchor is null) return;   // a return / the master: new tracks stay at the end
         int parent = anchor.IsGroup ? anchor.Id : anchor.GroupId;
         int after = anchor.IsGroup ? LastDescendantOf(anchor.Id) : anchor.Id;
-        if (parent >= 0) _engine.SetTrackGroup(newTrackId, parent);
+        if (parent >= 0 && tracks.FindById(parent) is { } group) tracks.TrySetGroup(track, group);
         // The new track is the last regular one, so every other index is unaffected by its
         // removal inside MoveTrack: after's index + 1 is the slot right behind it.
         int idx = RegularIndexOf(after);
-        if (idx >= 0) _engine.MoveTrack(newTrackId, idx + 1);
+        if (idx >= 0) tracks.TryMove(track, idx + 1);
     }
 
     // The group's last descendant in engine order (collapsed children included), or the
     // group itself when it's empty — the new child goes behind it to become the last one.
     private int LastDescendantOf(int groupId)
     {
-        if (_engine is null) return groupId;
+        if (_liveEngine?.Tracks is not { } tracks) return groupId;
         var parents = new Dictionary<int, int>();
         var order = new List<int>();
-        for (int i = 0; i < _engine.TrackCount; i++)
+        int count = tracks.Count;
+        for (int i = 0; i < count; i++)
         {
-            if (!_engine.TryGetTrackInfo(i, out var ti) || ti.IsReturn) continue;
+            if (!tracks.TryGetSnapshot(i, out var ti) || ti.Kind == TrackKind.Return) continue;
             parents[ti.Id] = ti.GroupId;
             order.Add(ti.Id);
         }
@@ -200,7 +202,7 @@ public sealed partial class ArrangementView
 
     internal MenuFlyout? BuildTracksMenu(List<int> ids)
     {
-        if (_engine is null) return null;
+        if (_liveEngine?.Tracks is not { } tracks) return null;
         var flyout = new MenuFlyout();
         flyout.FlyoutPresenterClasses.Add("rows");
         MenuKit.AddGroups(flyout.Items,
@@ -209,7 +211,7 @@ public sealed partial class ArrangementView
             FreezeTracksMenuItems?.Invoke(ids),
             new Control[] { MenuKit.Item(Loc.T("arrangement.group_tracks"), GlyphKind.Folder, () => GroupTracks(-1), MenuKit.GroupKey) },
             MenuKit.ClipboardGroup(() => CopyTracksToClipboard(ids), () => CutTracks(ids),
-                () => PasteTracksAfter(ids[^1]), () => DuplicateTracks(ids), _engine.HasTrackClipboard()),
+                () => PasteTracksAfter(ids[^1]), () => DuplicateTracks(ids), tracks.HasClipboard),
             new Control[] { MenuKit.Danger(Loc.T("common.delete"), GlyphKind.Trash, () => DeleteTracks(ids), MenuKit.DeleteKey) });
         return flyout;
     }
@@ -229,17 +231,21 @@ public sealed partial class ArrangementView
     // stored; nothing when a selection disagrees). A pick is one undo step for all of them.
     private MenuItem TrackColourRow(IReadOnlyList<int> ids)
     {
-        var stored = ids.Select(id => _engine!.GetTrackColorIndex(id)).Distinct().ToList();
+        var stored = ids.Select(id => _liveEngine?.Tracks.FindById(id)?.ColorIndex ?? -1).Distinct().ToList();
         int current = stored.Count == 1 ? stored[0] : int.MinValue;
         return MenuKit.ColourGrid(current, ci => SetTrackColours(ids, ci));
     }
 
     internal void SetTrackColours(IReadOnlyList<int> ids, int colorIndex)
     {
-        if (_engine is null) return;
-        _engine.BeginUndoGroup();
-        try { foreach (var id in ids) _engine.SetTrackColorIndex(id, colorIndex); }
-        finally { _engine.EndUndoGroup(); }
+        if (_liveEngine is not { } engine) return;
+        engine.History.BeginGroup();
+        try
+        {
+            foreach (var id in ids)
+                if (engine.Tracks.FindById(id) is { } track) track.ColorIndex = colorIndex;
+        }
+        finally { engine.History.EndGroup(); }
         Refresh(); SessionChanged?.Invoke();
     }
 
@@ -254,7 +260,7 @@ public sealed partial class ArrangementView
     /// other tracks, the returns), with their menu labels.</summary>
     internal List<(RecordInputPick Pick, string Label)> RecordInputChoices(int trackId)
     {
-        var list = RecordInputPick.HardwareEntries(_engine, trackId, probe: true).Select(h => (h.Pick, h.Label)).ToList();
+        var list = RecordInputPick.HardwareEntries(_liveEngine, trackId, probe: true).Select(h => (h.Pick, h.Label)).ToList();
         list.Add((RecordInputPick.Track(-1), Loc.T("common.master")));
         foreach (var v in _tracks)
             if (v.Id != trackId) list.Add((RecordInputPick.Track(v.Id), v.Name.Length > 0 ? v.Name : Loc.F("common.track_n", v.Id)));

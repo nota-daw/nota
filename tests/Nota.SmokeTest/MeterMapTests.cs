@@ -12,7 +12,8 @@ internal static class MeterMapTests
 {
     public static IEnumerable<(bool, string)> Run()
     {
-        using var engine = new NotaEngine();
+        using var managed = new Nota.Engine.Engine();
+        using var engine = new NotaEngine(managed);
         MeterMarker[] meters = [new(0, 4, 4), new(1, 7, 8, 7, 0x1556, 3, 0b100), new(2, 6, 8, GridCount: 6, GridAccents: 0b000100)];
         yield return (engine.GetMeterMarkers().Length == 0, "meter: legacy default has no explicit markers");
         yield return (engine.SetMeterMarkers(meters) && meters.SequenceEqual(engine.GetMeterMarkers()),
@@ -130,7 +131,7 @@ internal static class MeterMapTests
             engine.StopTransport();
             MeterMarker[] countInMeters = [new(0, 4, 4), new(1, 7, 8, 3, 1u | (2u << 4))];
             engine.SetMeterMarkers(countInMeters);
-            var transportView = new TransportViewModel(engine) { ProjectMeterGrid = new MeterGrid(countInMeters) };
+            var transportView = new TransportViewModel(managed) { ProjectMeterGrid = new MeterGrid(countInMeters) };
             engine.Seek(4);
             engine.RenderOffline(samples, 256, rate);
             engine.PlayWithCountIn();

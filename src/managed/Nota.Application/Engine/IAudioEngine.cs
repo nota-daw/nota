@@ -7,6 +7,8 @@
 // self-tests, plugin catalog, device enumeration) are not part of this port — they
 // live on separate ports / static helpers.
 
+using Nota.Engine;
+
 namespace Nota.Application;
 
 /// <summary>Command-and-query surface of the real-time audio engine. All calls are
@@ -74,11 +76,6 @@ public interface IAudioEngine : IDisposable
     // --- Tracks & clips ----------------------------------------------------
     int AddAudioTrack();
     int AddAudioClip(int trackId, string path, double startBeat);
-    /// <summary>Starts a background decode of a WAV/FLAC/MP3 (null if it can't be opened).
-    /// Safe to drive off the UI thread — see <see cref="IAudioImport"/>.</summary>
-    IAudioImport? OpenAudioImport(string path);
-    /// <summary>Places a finished import on a track (no disk I/O). Returns the clip index or -1.</summary>
-    int AddImportedAudioClip(int trackId, IAudioImport import, double startBeat);
     void SetTrackVolume(int trackId, float volume);
     void SetTrackPan(int trackId, float pan);
     void SetTrackMute(int trackId, bool mute);
@@ -614,22 +611,10 @@ public interface IAudioEngine : IDisposable
     /// <summary>The sample id behind a zone (for TryGetSampleInfo / ReadSample), 0 = not loaded.</summary>
     long MosaicZoneSampleId(int trackId, int zone);
     // ---- Nota Aurora custom wavetables (specs/053) ----
-    /// <summary>Decodes a WAV / FLAC / MP3 and builds a conditioned, band-limited table on the
-    /// calling thread (any thread: it touches no engine state). Returns an
-    /// <see cref="AuroraTableResult"/>; on Ok, <paramref name="table"/> is a handle the caller
-    /// frees with <see cref="AuroraTableFree"/>.</summary>
-    int AuroraTableBuild(string path, out nint table);
-    /// <summary>A table from frames a project or preset saved (2048 floats each): only the mips
-    /// are rebuilt, so it plays exactly what was saved.</summary>
-    int AuroraTableFromFrames(float[] frames, int frameCount, string name, int origin, out nint table);
-    AuroraTableInfo AuroraTableInfoOf(nint table);
-    /// <summary>The handle's base frames (2048 × frames floats).</summary>
-    float[] AuroraTableFrames(nint table);
-    void AuroraTableFree(nint table);
     /// <summary>Puts the table into Aurora oscillator <paramref name="osc"/> (0/1) and plays it.
     /// <paramref name="undoable"/>: one undo step (sounding notes stop); false: in place (a project
     /// load). The engine keeps its own reference. False when the track isn't an Aurora.</summary>
-    bool AuroraSetTable(int trackId, int osc, nint table, bool undoable = true);
+    bool AuroraSetTable(int trackId, int osc, AuroraWavetable table, bool undoable = true);
     /// <summary>Removes the imported table (one undo step).</summary>
     bool AuroraClearTable(int trackId, int osc);
     /// <summary>Imported table (true) or the built-in bank (false). Undoable: one undo step
@@ -637,7 +622,7 @@ public interface IAudioEngine : IDisposable
     bool AuroraSetSource(int trackId, int osc, bool useCustom, bool undoable = false);
     /// <summary>Marks a table a project named but could not restore ("" clears).</summary>
     bool AuroraSetMissing(int trackId, int osc, string name);
-    bool TryGetAuroraTableInfo(int trackId, int osc, out AuroraTableInfo info);
+    bool TryGetAuroraTableInfo(int trackId, int osc, out AuroraWavetableInfo info);
     /// <summary>The slot's base frames, or an empty array.</summary>
     float[] AuroraTableRead(int trackId, int osc);
     /// <summary>A drawing preview: <paramref name="repFrames"/> then <paramref name="gridFrames"/>
@@ -1355,34 +1340,13 @@ public interface IAudioEngine : IDisposable
     /// 3 ok — a performance-only pass: nothing armed while the Session plays, so the take records the
     /// Session performance into the Arrangement alone (#971).</summary>
     int RecordStartStatus { get; }
-    /// <summary>The Session clips the running take has heard so far (#971), into <paramref name="buf"/>;
-    /// returns how many there are (may exceed the buffer). 0 when no take runs.</summary>
-    int SessionPassSpans(NotaPassSpan[] buf);
-    /// <summary>Track id of the in-progress audio take (0 when not capturing).</summary>
-    int AudioRecordTrackId { get; }
-    /// <summary>Beat where the in-progress audio take began.</summary>
-    double AudioRecordStartBeat { get; }
-    /// <summary>Length (beats) captured so far in the in-progress take (grows monotonically).</summary>
-    double AudioRecordLengthBeats { get; }
     /// <summary>Reserved track id for the master effect chain (drive it via the track device ops).</summary>
     int MasterTrackId { get; }
-    /// <summary>Live min/max peaks over the in-progress capture buffer (growing-take waveform). Returns buckets written.</summary>
-    int AudioRecordPeaks(float[] outMinMax, int maxPoints);
-    /// <summary>Every track the audio take is recording (specs/086: one take records every
-    /// armed audio track), and its live length / peaks per track.</summary>
-    int[] RecordingTracks();
-    double AudioRecordLengthBeatsOf(int trackId);
-    int AudioRecordPeaksOf(int trackId, float[] outMinMax, int maxPoints);
     /// <summary>Armed tracks the last take start could not record, with why.</summary>
     (int TrackId, RecordSkipReason Reason)[] RecordSkipped();
     /// <summary>Tests: one take on every armed audio track from <paramref name="channels"/>-wide
     /// device frames, through the real lane set-up; returns the lanes recorded.</summary>
     int TakeRecordTestArmed(float[] interleaved, int channels, int frames, double startBeat);
-    /// <summary>Notes held into the in-progress MIDI take, for drawing them growing. Fills
-    /// <paramref name="buffer"/> and returns the count (0 when no MIDI take records); trackId is
-    /// the take's track (0 = none), sessionScene the Session scene (-1 = arrangement take),
-    /// nowBeat the capture clock — the held notes' right edge, running through the count-in.</summary>
-    int RecordHeldNotes(NotaRecordHeldNote[] buffer, out int trackId, out int sessionScene, out double nowBeat);
     void Poll();
 
     // --- Undo / redo (M6-6) ------------------------------------------------
@@ -1465,14 +1429,6 @@ public interface IAudioEngine : IDisposable
     /// <summary>The takes on an audio track, in recording order.</summary>
     int TakeCount(int trackId);
     bool TryGetTakeInfo(int trackId, int index, out NotaTakeInfo info);
-    /// <summary>Min/max peaks over the take's recorded range; buckets written.</summary>
-    int GetTakePeaks(int trackId, int index, float[] outMinMax, int maxPoints);
-    /// <summary>The take plays over [startBeat, endBeat) (clamped to it). One undo step; false if nothing changed.</summary>
-    bool CompTake(int trackId, int takeId, double startBeat, double endBeat);
-    /// <summary>Removes a take; what plays is unchanged. One undo step.</summary>
-    bool DeleteTake(int trackId, int takeId);
-    /// <summary>Each recording's comp becomes one clip and its takes go. One undo step.</summary>
-    bool FlattenTakes(int trackId);
     /// <summary>The take an arrangement audio clip plays a section of; 0 = none.</summary>
     int ClipTakeId(int trackId, int clipIndex);
     /// <summary>Project load (no undo entry): a take from a file; its new id, or -1.</summary>
@@ -1578,21 +1534,6 @@ public interface IAudioEngine : IDisposable
     /// <summary>Drain what a test port's output received, oldest first, with due times.</summary>
     IReadOnlyList<MidiSentMessage> MidiTestOutputRead(string name);
 
-    // --- gamepad input (live note source) ----------------------------------
-    // Poll-driven: the UI ticks PollGamepadEvents and turns each edge into
-    // NoteOn/NoteOff — the same entry points the computer keyboard uses, so
-    // armed-track recording and the piano-roll highlight apply unchanged.
-    void GamepadStart();
-    void GamepadStop();
-    int GamepadCount { get; }
-    IReadOnlyList<GamepadDevice> Gamepads();
-    int PollGamepadEvents(GamepadButtonEvent[] buffer);
-    /// <summary>Latest position of every axis on <paramref name="pad"/>, written into
-    /// <paramref name="buffer"/> in <see cref="GamepadAxis"/> order as 0..127. Returns the
-    /// count written (0 for an out-of-range pad). Sampled rather than queued: a stick
-    /// would flood an event ring and only its latest position matters.</summary>
-    int GamepadAxisValues(int pad, int[] buffer);
-
     // --- Audio preview / audition (M7-4a) ----------------------------------
     void PreviewFile(string path);
     /// <summary>Auditions <paramref name="path"/> from <paramref name="startSeconds"/> in;
@@ -1610,16 +1551,6 @@ public interface IAudioEngine : IDisposable
     /// <summary>The last <paramref name="output"/>.Length (≤ 4096) mono samples the preview
     /// voice played, oldest first. Returns the count written.</summary>
     int ReadPreviewScope(float[] output);
-
-    // --- Preset audition ------------------------------------------------------
-    /// <summary>A fresh offline audition chain at the engine's sample rate (see
-    /// <see cref="IAuditionRig"/>). Safe to call from any thread.</summary>
-    IAuditionRig CreateAuditionRig();
-    /// <summary>UI thread: keeps a rendered rig's audio under <paramref name="key"/> (small LRU).</summary>
-    void StoreAudition(IAuditionRig rig, string key);
-    bool IsAuditionCached(string key);
-    /// <summary>Plays the cached audition from <paramref name="startSeconds"/>; false = not cached.</summary>
-    bool PreviewAuditionAt(string key, double startSeconds);
 
     // --- xrun / dropout telemetry (M7-8) -----------------------------------
     int XrunCount { get; }
@@ -1665,10 +1596,6 @@ public interface IAudioEngine : IDisposable
     /// <summary><paramref name="latch"/> marks a hardware/MIDI control: it keeps writing past
     /// the release until the transport stops. Mouse gestures pass false.</summary>
     void BeginAutomationWrite(int trackId, AutomationTarget target, int deviceIndex, int paramIndex, string paramId, bool latch = false);
-    /// <summary>Raised (UI thread) when a control begins an automation-write gesture, so the
-    /// arrangement can follow the touched param in automation mode. Args: trackId, target,
-    /// deviceIndex, paramIndex, paramId.</summary>
-    event System.Action<int, AutomationTarget, int, int, string>? AutomationTouched;
     void EndAutomationWrite(int trackId, AutomationTarget target, int deviceIndex, int paramIndex, string paramId);
     /// <summary>Hand every lane a hand-moved control took over back to playback.</summary>
     void ReenableAutomation();

@@ -15,3 +15,14 @@
 | Application documents | `.nota` and preset contracts retain the same keys, kinds, values and defaults. Keep serialized formats in persistence, including `MeterMarker` shape. |
 
 Explicit disposal and reset invalidate the applicable references before any ID can be reused. A failed operation preserves the app’s current error behavior through the compatibility adapter. The library treats C ABI numeric IDs as opaque and uses native queries as the authority for current state. Undo can make a previously deleted engine ID addressable again within the same project generation if the ABI restores that identity.
+
+## Direct application integration ownership
+
+| Data or object | Owner and lifetime in Delivery B |
+| --- | --- |
+| Live engine | Desktop composition root. Consumers borrow its capabilities. Closing a view detaches its work. App shutdown stops ticks and ingress, drains authoring work, cancels and cleans up jobs, stops live audio and tears down hosted plugins on the required thread before engine disposal. |
+| Project sample provenance | App project/media workflow. Maps current sample IDs to display names and validated source locations. Scope the lookup to the active project and update it on actual reset or replacement. Retain mappings for undo and save/reopen while their samples are relevant. Keep durable disk references in project and preset DTOs. |
+| Device editing target | The UI/controller feature pairs the engine owner with one explicit target carrying the project generation and actual device, rack-chain or nested-rack address. Modular display size belongs to the node/card state. Queued and retained targets must be revalidated before mutation. Reflection proxies, proxy type checks and synthetic-address arithmetic are not part of the final contract. |
+| Application document boundary | Project and preset persistence owns a narrow capture/restore port. It maps DTOs to engine capabilities at the boundary and never accepts `Engine` as its editing contract. |
+| Audio jobs and wavetables | Import, audition, encoder and `AuroraWavetable` values own their respective resources according to the library API. The initiating workflow cancels or disposes them on every exit path. An Aurora restore uses a scoped managed object during the library call. |
+| Remote and MCP input | Existing dispatchers and queues order control work. Resolve externally supplied IDs against the current project on the control thread, preserving protocol shape and the existing user-visible error behavior. |

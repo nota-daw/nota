@@ -14,7 +14,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Application.Controllers;
 
@@ -41,12 +41,13 @@ public sealed class FocusedDevice
     // ---- the focus rule ------------------------------------------------------------------------
 
     /// <summary>A track's device when nothing on it is selected: the instrument, else the first device.</summary>
-    public static DeviceAddress? DefaultFor(IAudioEngine e, int trackId)
+    public static DeviceAddress? DefaultFor(Nota.Engine.Engine e, int trackId)
     {
-        if (trackId <= 0) return null;
-        if (e.TrackInstrumentKind(trackId) != -2) return DeviceAddress.Instrument(trackId);
-        if (e.TrackMidiEffectCount(trackId) > 0) return new DeviceAddress(trackId, FocusSection.Midi, 0);
-        if (e.TrackDeviceCount(trackId) > 0) return new DeviceAddress(trackId, FocusSection.Audio, 0);
+        if (trackId <= 0 || e.Tracks.FindById(trackId) is not { } track) return null;
+        var devices = track.Devices;
+        if (devices.InstrumentKind != -2) return DeviceAddress.Instrument(trackId);
+        if (devices.MidiEffectCount > 0) return new DeviceAddress(trackId, FocusSection.Midi, 0);
+        if (devices.AudioEffectCount > 0) return new DeviceAddress(trackId, FocusSection.Audio, 0);
         return null;
     }
 
@@ -56,7 +57,7 @@ public sealed class FocusedDevice
     private sealed record Access(int Count, Func<int, string> Name, Func<int, string> Id, Func<int, ControllerTarget> Target, Func<int, ControllerTarget>? Macro = null);
 
     /// <summary>Resolve <paramref name="a"/>; null when it no longer exists.</summary>
-    public static FocusedDevice? Build(IAudioEngine e, DeviceAddress a, IDevicePageSource? edited)
+    public static FocusedDevice? Build(Nota.Engine.Engine e, DeviceAddress a, IDevicePageSource? edited)
     {
         if (Describe(e, a) is not { } d) return null;
         var (key, name, acc) = d;
@@ -123,7 +124,7 @@ public sealed class FocusedDevice
 
     /// <summary>The page reference (name, <c>id:</c> or <c>macro:</c>) of <paramref name="t"/> on the
     /// device at <paramref name="a"/>, or null when it isn't one of its parameters.</summary>
-    public static string? RefOf(IAudioEngine e, DeviceAddress a, ControllerTarget t)
+    public static string? RefOf(Nota.Engine.Engine e, DeviceAddress a, ControllerTarget t)
     {
         if (Describe(e, a) is not { } d) return null;
         bool plugin = DeviceTypeKey.IsPlugin(d.Key), rack = DeviceTypeKey.IsRack(d.Key);
@@ -156,48 +157,50 @@ public sealed class FocusedDevice
     }
 
     /// <summary>The type key of the device at <paramref name="a"/>, or null when it is gone.</summary>
-    public static string? TypeKeyOf(IAudioEngine e, DeviceAddress a) => Describe(e, a)?.Key;
+    public static string? TypeKeyOf(Nota.Engine.Engine e, DeviceAddress a) => Describe(e, a)?.Key;
 
     /// <summary>The type keys of every device in the project — track level and inside racks —
     /// which is what its pages copy keeps.</summary>
-    public static IEnumerable<string> TypeKeysIn(IAudioEngine e)
+    public static IEnumerable<string> TypeKeysIn(Nota.Engine.Engine e)
     {
-        for (int i = 0, n = e.TrackCount; i < n; i++)
+        for (int i = 0, n = e.Tracks.Count; i < n; i++)
         {
-            if (!e.TryGetTrackInfo(i, out var ti)) continue;
-            int t = ti.Id;
+            if (e.Tracks.At(i) is not { } track) continue;
+            int t = track.Id;
             if (TypeKeyOf(e, DeviceAddress.Instrument(t)) is { } ik)
             {
                 yield return ik;
                 if (ik == DeviceTypeKey.RackInstrument)
-                    for (int c = 0, cc = e.RackChainCount(t); c < cc; c++)
-                        for (int s = -1, sc = e.RackChainDeviceCount(t, c); s < sc; s++)   // −1: the chain's instrument
+                    for (int c = 0, count = track.Rack.ChainCount; c < count; c++)
+                        for (int s = -1, slots = track.Rack.GetChainDeviceCount(c); s < slots; s++)
                             if (TypeKeyOf(e, new DeviceAddress(t, FocusSection.Instrument, -1, new RackPath(c, s))) is { } rk) yield return rk;
             }
-            for (int m = 0, mc = e.TrackMidiEffectCount(t); m < mc; m++)
+            var devices = track.Devices;
+            for (int m = 0, count = devices.MidiEffectCount; m < count; m++)
                 if (TypeKeyOf(e, new DeviceAddress(t, FocusSection.Midi, m)) is { } mk)
                 {
                     yield return mk;
-                    if (mk == DeviceTypeKey.RackMidi)
-                        for (int c = 0, cc = e.MidiRackChainCount(t, m); c < cc; c++)
-                            for (int s = 0, sc = e.MidiRackChainDeviceCount(t, m, c); s < sc; s++)
-                                if (TypeKeyOf(e, new DeviceAddress(t, FocusSection.Midi, m, new RackPath(c, s))) is { } rk) yield return rk;
+                    if (mk != DeviceTypeKey.RackMidi) continue;
+                    var rack = devices.MidiRackAt(m);
+                    for (int c = 0, chains = rack.ChainCount; c < chains; c++)
+                        for (int s = 0, slots = rack.GetChainDeviceCount(c); s < slots; s++)
+                            if (TypeKeyOf(e, new DeviceAddress(t, FocusSection.Midi, m, new RackPath(c, s))) is { } rk) yield return rk;
                 }
-            for (int d = 0, dc = e.TrackDeviceCount(t); d < dc; d++)
+            for (int d = 0, count = devices.AudioEffectCount; d < count; d++)
                 if (TypeKeyOf(e, new DeviceAddress(t, FocusSection.Audio, d)) is { } dk)
                 {
                     yield return dk;
-                    if (dk == DeviceTypeKey.RackAudio)
-                        for (int c = 0, cc = e.RackDevChainCount(t, d); c < cc; c++)
-                            for (int s = 0, sc = e.RackDevChainDeviceCount(t, d, c); s < sc; s++)
-                                if (TypeKeyOf(e, new DeviceAddress(t, FocusSection.Audio, d, new RackPath(c, s))) is { } rk) yield return rk;
+                    if (dk != DeviceTypeKey.RackAudio || devices.AudioEffectAt(d)?.AsRack() is not { } rack) continue;
+                    for (int c = 0, chains = rack.ChainCount; c < chains; c++)
+                        for (int s = 0, slots = rack.GetChainDeviceCount(c); s < slots; s++)
+                            if (TypeKeyOf(e, new DeviceAddress(t, FocusSection.Audio, d, new RackPath(c, s))) is { } rk) yield return rk;
                 }
         }
     }
 
     /// <summary>Every parameter of the device at <paramref name="a"/>: its page reference (name or
     /// <c>id:</c>) and display name — what the page editor offers.</summary>
-    public static IReadOnlyList<(string Ref, string Name)> Parameters(IAudioEngine e, DeviceAddress a)
+    public static IReadOnlyList<(string Ref, string Name)> Parameters(Nota.Engine.Engine e, DeviceAddress a)
     {
         if (Describe(e, a) is not { } d) return Array.Empty<(string, string)>();
         var list = new List<(string, string)>(d.Acc.Count);
@@ -222,18 +225,25 @@ public sealed class FocusedDevice
     }
 
     /// <summary>A device's type key, display name and parameter access; null when it is gone.</summary>
-    private static (string Key, string Name, Access Acc)? Describe(IAudioEngine e, DeviceAddress a)
+    private static (string Key, string Name, Access Acc)? Describe(Nota.Engine.Engine e, DeviceAddress a)
     {
         int t = a.TrackId;
-        if (a.Rack is { } rp) return DescribeRackChild(e, a, rp);
+        if (e.Tracks.FindById(t) is not { } track) return null;
+        return a.Rack is { } rp ? DescribeRackChild(track, a, rp) : DescribeTopLevel(track, a);
+    }
+
+    private static (string Key, string Name, Access Acc)? DescribeTopLevel(Track track, DeviceAddress a)
+    {
+        int t = track.Id;
+        var devices = track.Devices;
         switch (a.Section)
         {
             case FocusSection.Instrument:
             {
-                int kind = e.TrackInstrumentKind(t);
+                int kind = devices.InstrumentKind;
                 if (kind == -2) return null;
-                string pid = e.TrackInstrumentPluginId(t);
-                var acc = new Access(e.PluginParamCount(t, -1), i => e.PluginParamName(t, -1, i), i => e.PluginParamId(t, -1, i),
+                string pid = devices.InstrumentPluginId;
+                var acc = new Access(devices.GetPluginParameterCount(-1), i => devices.GetPluginParameterName(-1, i), i => devices.GetPluginParameterId(-1, i),
                     i => ControllerTarget.PluginParam(t, -1, i), i => ControllerTarget.PluginParam(t, -1, i));
                 return (pid.Length > 0 ? DeviceTypeKey.Plugin(pid) : DeviceTypeKey.Builtin(FocusSection.Instrument, kind),
                     BuiltinName(FocusSection.Instrument, kind), acc);
@@ -241,78 +251,83 @@ public sealed class FocusedDevice
             case FocusSection.Audio:
             {
                 int di = a.Index;
-                if (di < 0 || di >= e.TrackDeviceCount(t)) return null;
-                string pid = e.TrackDevicePluginId(t, di);
-                int kind = e.TrackDeviceBuiltinKind(t, di);
+                if (di < 0 || di >= devices.AudioEffectCount) return null;
+                string pid = devices.GetAudioEffectPluginId(di);
+                int kind = devices.GetAudioEffectBuiltinKind(di);
                 if (pid.Length > 0 || DevicePageCatalog.RackKey(FocusSection.Audio, kind) is not null)
                 {
                     // A hosted plug-in, or an Audio Effect Rack (its macros are its params).
-                    var acc = new Access(e.PluginParamCount(t, di), i => e.PluginParamName(t, di, i), i => e.PluginParamId(t, di, i),
+                    var acc = new Access(devices.GetPluginParameterCount(di), i => devices.GetPluginParameterName(di, i), i => devices.GetPluginParameterId(di, i),
                         i => ControllerTarget.PluginParam(t, di, i), i => ControllerTarget.PluginParam(t, di, i));
-                    return (pid.Length > 0 ? DeviceTypeKey.Plugin(pid) : DeviceTypeKey.RackAudio, e.DeviceName(t, di), acc);
+                    return (pid.Length > 0 ? DeviceTypeKey.Plugin(pid) : DeviceTypeKey.RackAudio, devices.GetAudioEffectName(di), acc);
                 }
-                var bacc = new Access(e.DeviceParamCount(t, di), i => e.DeviceParamName(t, di, i), i => e.DeviceParamName(t, di, i),
+                var bacc = new Access(devices.GetAudioEffectParameterCount(di), i => devices.GetAudioEffectParameterName(di, i), i => devices.GetAudioEffectParameterName(di, i),
                     i => ControllerTarget.DeviceParam(t, di, i));
-                return (DeviceTypeKey.Builtin(FocusSection.Audio, kind), e.DeviceName(t, di), bacc);
+                return (DeviceTypeKey.Builtin(FocusSection.Audio, kind), devices.GetAudioEffectName(di), bacc);
             }
             default:
             {
                 int mi = a.Index;
-                if (mi < 0 || mi >= e.TrackMidiEffectCount(t)) return null;
-                int kind = e.MidiEffectKind(t, mi);
-                var acc = new Access(e.MidiEffectParamCount(t, mi), i => e.MidiEffectParamName(t, mi, i), i => e.MidiEffectParamName(t, mi, i),
+                if (mi < 0 || mi >= devices.MidiEffectCount) return null;
+                int kind = devices.GetMidiEffectKind(mi);
+                var acc = new Access(devices.GetMidiEffectParameterCount(mi), i => devices.GetMidiEffectParameterName(mi, i), i => devices.GetMidiEffectParameterName(mi, i),
                     i => ControllerTarget.MidiDeviceParam(t, mi, i), i => ControllerTarget.MidiDeviceParam(t, mi, i));
-                return (DeviceTypeKey.Builtin(FocusSection.Midi, kind), e.MidiEffectName(t, mi), acc);
+                return (DeviceTypeKey.Builtin(FocusSection.Midi, kind), devices.GetMidiEffectName(mi), acc);
             }
         }
     }
 
     // A device inside a rack: Instrument Rack (the instrument, index -1), Audio Effect Rack (an
     // audio effect at its index), MIDI Effect Rack (a MIDI effect at its index).
-    private static (string Key, string Name, Access Acc)? DescribeRackChild(IAudioEngine e, DeviceAddress a, RackPath rp)
+    private static (string Key, string Name, Access Acc)? DescribeRackChild(Track track, DeviceAddress a, RackPath rp)
     {
-        int t = a.TrackId, c = rp.Chain, s = rp.Slot;
+        int t = track.Id, c = rp.Chain, s = rp.Slot;
         switch (a.Section)
         {
             case FocusSection.Midi:
             {
-                int mi = a.Index, rack = ControllerTarget.MidiRackBase - mi;
-                if (c < 0 || c >= e.MidiRackChainCount(t, mi) || s < 0 || s >= e.MidiRackChainDeviceCount(t, mi, c)) return null;
-                int kind = e.MidiRackChainDeviceKind(t, mi, c, s);
-                var acc = new Access(e.MidiRackChainDeviceParamCount(t, mi, c, s), i => e.MidiRackChainDeviceParamName(t, mi, c, s, i),
-                    i => e.MidiRackChainDeviceParamName(t, mi, c, s, i), i => ControllerTarget.RackChainDeviceParam(t, rack, c, s, i));
-                return (DeviceTypeKey.Builtin(FocusSection.Midi, kind), e.MidiRackChainDeviceName(t, mi, c, s), acc);
+                int mi = a.Index, address = ControllerTarget.MidiRackBase - mi;
+                if (mi < 0 || mi >= track.Devices.MidiEffectCount) return null;
+                var rack = track.Devices.MidiRackAt(mi);
+                if (c < 0 || c >= rack.ChainCount || s < 0 || s >= rack.GetChainDeviceCount(c)) return null;
+                int kind = rack.GetChainDeviceKind(c, s);
+                string Name(int i) => rack.GetChainDeviceParameterName(c, s, i);
+                var acc = new Access(rack.GetChainDeviceParameterCount(c, s), Name, Name,
+                    i => ControllerTarget.RackChainDeviceParam(t, address, c, s, i));
+                return (DeviceTypeKey.Builtin(FocusSection.Midi, kind), rack.GetChainDeviceName(c, s), acc);
             }
             case FocusSection.Instrument when !rp.Midi:
             {
-                if (c < 0 || c >= e.RackChainCount(t)) return null;
+                var rack = track.Rack;
+                if (c < 0 || c >= rack.ChainCount) return null;
                 if (s < 0)
                 {
-                    int kind = e.RackChainInstrumentKind(t, c);
-                    string pid = e.RackChainInstrumentPluginId(t, c);
-                    var acc = new Access(e.RackChainInstrumentParamCount(t, c), i => e.RackChainInstrumentParamName(t, c, i),
-                        i => e.RackChainInstrumentParamId(t, c, i), i => ControllerTarget.RackChainInstrumentParam(t, -1, c, i));
+                    int kind = rack.GetChainInstrumentKind(c);
+                    string pid = rack.GetChainInstrumentPluginId(c);
+                    var acc = new Access(rack.GetChainInstrumentParameterCount(c), i => rack.GetChainInstrumentParameterName(c, i),
+                        i => rack.GetChainInstrumentParameterId(c, i), i => ControllerTarget.RackChainInstrumentParam(t, -1, c, i));
                     return (pid.Length > 0 ? DeviceTypeKey.Plugin(pid) : DeviceTypeKey.Builtin(FocusSection.Instrument, kind),
-                        e.RackChainInstrumentName(t, c), acc);
+                        rack.GetChainInstrumentName(c), acc);
                 }
-                if (s >= e.RackChainDeviceCount(t, c)) return null;
-                var dacc = new Access(e.RackChainDeviceParamCount(t, c, s), i => e.RackChainDeviceParamName(t, c, s, i),
-                    i => e.RackChainDeviceParamName(t, c, s, i), i => ControllerTarget.RackChainDeviceParam(t, -1, c, s, i));
-                return (DeviceTypeKey.Builtin(FocusSection.Audio, e.RackChainDeviceBuiltinKind(t, c, s)), e.RackChainDeviceName(t, c, s), dacc);
+                if (s >= rack.GetChainDeviceCount(c)) return null;
+                string Name(int i) => rack.GetChainDeviceParameterName(c, s, i);
+                var dacc = new Access(rack.GetChainDeviceParameterCount(c, s), Name, Name,
+                    i => ControllerTarget.RackChainDeviceParam(t, -1, c, s, i));
+                return (DeviceTypeKey.Builtin(FocusSection.Audio, rack.GetChainDeviceBuiltinKind(c, s)), rack.GetChainDeviceName(c, s), dacc);
             }
             case FocusSection.Audio when !rp.Midi:
             {
                 int di = a.Index;
-                if (di < 0 || di >= e.TrackDeviceCount(t) || c < 0 || c >= e.RackDevChainCount(t, di)) return null;
-                if (s < 0 || s >= e.RackDevChainDeviceCount(t, di, c)) return null;
-                var acc = new Access(e.RackDevChainDeviceParamCount(t, di, c, s), i => e.RackDevChainDeviceParamName(t, di, c, s, i),
-                    i => e.RackDevChainDeviceParamName(t, di, c, s, i), i => ControllerTarget.RackChainDeviceParam(t, di, c, s, i));
-                return (DeviceTypeKey.Builtin(FocusSection.Audio, e.RackDevChainDeviceBuiltinKind(t, di, c, s)), e.RackDevChainDeviceName(t, di, c, s), acc);
+                if (track.Devices.AudioEffectAt(di)?.AsRack() is not { } rack || c < 0 || c >= rack.ChainCount) return null;
+                if (s < 0 || s >= rack.GetChainDeviceCount(c)) return null;
+                string Name(int i) => rack.GetChainDeviceParameterName(c, s, i);
+                var acc = new Access(rack.GetChainDeviceParameterCount(c, s), Name, Name,
+                    i => ControllerTarget.RackChainDeviceParam(t, di, c, s, i));
+                return (DeviceTypeKey.Builtin(FocusSection.Audio, rack.GetChainDeviceBuiltinKind(c, s)), rack.GetChainDeviceName(c, s), acc);
             }
         }
-        // A MIDI effect inside an Instrument Rack's chain has no parameter access from here:
-        // the knobs follow the rack's macros instead.
-        return Describe(e, a with { Rack = null });
+        // MIDI devices inside an Instrument Rack are controlled through the rack macros.
+        return DescribeTopLevel(track, a);
     }
 
     private static string BuiltinName(FocusSection section, int kind)

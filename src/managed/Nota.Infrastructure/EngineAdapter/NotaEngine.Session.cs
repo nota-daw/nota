@@ -3,11 +3,7 @@
 
 using System.Buffers;
 using Nota.Application;
-using EngineMidiNote = Nota.Engine.MidiNote;
-using EngineSceneProps = Nota.Engine.SceneProperties;
-using EngineSessionClipProps = Nota.Engine.SessionClipProperties;
-using EngineSlotLandingRule = Nota.Engine.SlotLandingRuleInfo;
-using EngineSlotTakeLength = Nota.Engine.SlotTakeLengthInfo;
+using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
@@ -83,13 +79,7 @@ public sealed partial class NotaEngine
 
     /// <summary>Empties a session slot (stops it first if it's playing). False if already empty.</summary>
     public bool ClearSessionSlot(int trackId, int scene)
-    { ThrowIfDisposed(); return TryTrack(trackId) is { } track && InvokeClearSlot(track, scene); }
-
-    private bool InvokeClearSlot(Nota.Engine.Track track, int scene)
-    {
-        try { _engine.Session.ClearSlot(track, scene); return true; }
-        catch (Nota.Engine.EngineException) { return false; }
-    }
+    { ThrowIfDisposed(); return TryTrack(trackId) is { } track && _engine.Session.TryClearSlot(track, scene); }
 
     /// <summary>Appends a scene row; returns its index.</summary>
     public int AddScene()
@@ -134,16 +124,16 @@ public sealed partial class NotaEngine
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(notes);
-        EngineMidiNote[]? rented = null;
-        Span<EngineMidiNote> mapped = notes.Length <= 64
-            ? stackalloc EngineMidiNote[notes.Length]
-            : (rented = ArrayPool<EngineMidiNote>.Shared.Rent(notes.Length)).AsSpan(0, notes.Length);
+        MidiNote[]? rented = null;
+        Span<MidiNote> mapped = notes.Length <= 64
+            ? stackalloc MidiNote[notes.Length]
+            : (rented = ArrayPool<MidiNote>.Shared.Rent(notes.Length)).AsSpan(0, notes.Length);
         try
         {
             for (int i = 0; i < notes.Length; i++)
             {
                 NotaNote note = notes[i];
-                mapped[i] = new EngineMidiNote(note.Pitch, note.StartBeat, note.LengthBeats, note.Velocity,
+                mapped[i] = new MidiNote(note.Pitch, note.StartBeat, note.LengthBeats, note.Velocity,
                     note.ExprId, note.ArticulationId, note.Muted != 0);
             }
             _engine.Session.SetNotes(RequireTrack(trackId), scene, mapped);
@@ -151,7 +141,7 @@ public sealed partial class NotaEngine
         catch (Nota.Engine.EngineException error) { throw ToApplicationError(error); }
         finally
         {
-            if (rented is not null) ArrayPool<EngineMidiNote>.Shared.Return(rented);
+            if (rented is not null) ArrayPool<MidiNote>.Shared.Return(rented);
         }
     }
 
@@ -159,12 +149,12 @@ public sealed partial class NotaEngine
     {
         ThrowIfDisposed();
         if (TryTrack(trackId) is not { } track) return Array.Empty<NotaNote>();
-        EngineMidiNote[] notes = _engine.Session.GetNotes(track, scene);
+        MidiNote[] notes = _engine.Session.GetNotes(track, scene);
         if (notes.Length == 0) return Array.Empty<NotaNote>();
         var result = new NotaNote[notes.Length];
         for (int i = 0; i < notes.Length; i++)
         {
-            EngineMidiNote note = notes[i];
+            MidiNote note = notes[i];
             result[i] = new NotaNote(note.Pitch, note.StartBeat, note.LengthBeats, note.Velocity)
             {
                 ExprId = note.ExpressionId,
@@ -252,7 +242,7 @@ public sealed partial class NotaEngine
     {
         ThrowIfDisposed();
         if (TryTrack(trackId) is not { } track) return false;
-        return _engine.Session.SetClipProps(track, scene, new EngineSessionClipProps(
+        return _engine.Session.SetClipProps(track, scene, new SessionClipProperties(
             props.Color, props.LaunchMode, props.QuantBeats, props.Legato != 0, props.Loop != 0,
             props.VelocityAmount, props.FollowA, props.FollowB, props.ChanceA, props.ChanceB,
             props.FollowBeats, props.JumpScene, props.FollowBypass != 0));
@@ -275,7 +265,7 @@ public sealed partial class NotaEngine
         ThrowIfDisposed();
         if (TryTrack(trackId) is { } track && _engine.Session.TryGetSlotTakeLength(track, scene, out var v))
         {
-            value = new NotaSlotTakeLength { Mode = v.Mode, Bars = v.Bars, Beats = v.Beats };
+            value = new NotaSlotTakeLength { Mode = (int)v.Mode, Bars = v.Bars, Beats = v.Beats };
             return true;
         }
         value = default;
@@ -286,7 +276,7 @@ public sealed partial class NotaEngine
     {
         ThrowIfDisposed();
         return TryTrack(trackId) is { } track
-            && _engine.Session.SetSlotTakeLength(track, scene, new EngineSlotTakeLength(value.Mode, value.Bars, value.Beats));
+            && _engine.Session.SetSlotTakeLength(track, scene, new SlotTakeLengthInfo((TakeLengthMode)value.Mode, value.Bars, value.Beats));
     }
 
     public double SessionSlotTakeBeats(int trackId, int scene)
@@ -297,7 +287,7 @@ public sealed partial class NotaEngine
         ThrowIfDisposed();
         if (TryTrack(trackId) is { } track && _engine.Session.TryGetSlotLandingRule(track, scene, out var v))
         {
-            value = new NotaSlotLandingRule { Action = v.Action, Scene = v.Scene, QuantBeats = v.QuantBeats };
+            value = new NotaSlotLandingRule { Action = (int)v.Action, Scene = v.Scene, QuantBeats = v.QuantBeats };
             return true;
         }
         value = default;
@@ -308,7 +298,7 @@ public sealed partial class NotaEngine
     {
         ThrowIfDisposed();
         return TryTrack(trackId) is { } track
-            && _engine.Session.SetSlotLandingRule(track, scene, new EngineSlotLandingRule(value.Action, value.Scene, value.QuantBeats));
+            && _engine.Session.SetSlotLandingRule(track, scene, new SlotLandingRuleInfo((TakeLandingAction)value.Action, value.Scene, value.QuantBeats));
     }
 
     public bool CopySessionSlot(int srcTrackId, int srcScene, int dstTrackId, int dstScene)
@@ -341,7 +331,7 @@ public sealed partial class NotaEngine
     public void SetSceneProps(int scene, NotaSceneProps props)
     {
         ThrowIfDisposed();
-        _engine.Session.SetSceneProps(scene, new EngineSceneProps(props.Color, props.Tempo, props.SigNum, props.SigDen,
+        _engine.Session.SetSceneProps(scene, new SceneProperties(props.Color, props.Tempo, props.SigNum, props.SigDen,
             props.Follow, props.FollowBeats));
     }
 
@@ -355,14 +345,23 @@ public sealed partial class NotaEngine
     public int DuplicateScene(int scene) { ThrowIfDisposed(); return _engine.Session.DuplicateScene(scene); }
     public int CaptureScene(int at) { ThrowIfDisposed(); return _engine.Session.CaptureScene(at); }
 
-    public void LaunchSlotVelocity(int trackId, int scene, float velocity) =>
-        InvokeEngine(() => _engine.Session.LaunchSlot(RequireTrack(trackId), scene, velocity));
+    public void LaunchSlotVelocity(int trackId, int scene, float velocity)
+    {
+        ThrowIfDisposed();
+        if (TryTrack(trackId) is { } track) InvokeEngine(() => _engine.Session.LaunchSlot(track, scene, velocity));
+    }
 
-    public void ReleaseSlot(int trackId, int scene) =>
-        InvokeEngine(() => _engine.Session.ReleaseSlot(RequireTrack(trackId), scene));
+    public void ReleaseSlot(int trackId, int scene)
+    {
+        ThrowIfDisposed();
+        if (TryTrack(trackId) is { } track) InvokeEngine(() => _engine.Session.ReleaseSlot(track, scene));
+    }
 
-    public void TrackBackToArrangement(int trackId) =>
-        InvokeEngine(() => _engine.Session.ReturnTrackToArrangement(RequireTrack(trackId)));
+    public void TrackBackToArrangement(int trackId)
+    {
+        ThrowIfDisposed();
+        if (TryTrack(trackId) is { } track) InvokeEngine(() => _engine.Session.ReturnTrackToArrangement(track));
+    }
 
     public int SessionPlayingSlot(int trackId) { ThrowIfDisposed(); return TryTrack(trackId) is { } track ? _engine.Session.GetPlayingSlot(track) : -1; }
     public double SessionSlotPosition(int trackId) { ThrowIfDisposed(); return TryTrack(trackId) is { } track ? _engine.Session.GetSlotPosition(track) : 0; }

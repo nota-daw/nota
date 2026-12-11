@@ -43,7 +43,7 @@ internal sealed class VocoderDeviceBody : IDeviceBody
 
     public double Width => 700;
     public bool FullBleed => true;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public string? Subtitle => "Vocoder";
 

@@ -280,7 +280,7 @@ public sealed partial class DeviceChainView : UserControl
             var strategy = _cardFactory.Resolve(kind);
             var bodyCtx = NewCardContext();
             body = strategy.Build(bodyCtx, index);
-            width = strategy.AutoWidth ? double.NaN : strategy.WidthFor(_engine, _trackId, index);   // NaN → card sizes to content
+            width = strategy.AutoWidth ? double.NaN : strategy.WidthFor(bodyCtx, index);   // NaN → card sizes to content
             headerExtra = strategy.HeaderAccessory(bodyCtx, index);
             // A device that opens in XL also opens in its own window: the pop-out key after the size.
             if (strategy.SupportsXl) headerExtra = HeaderKeys(headerExtra, PopOutKey(index));

@@ -25,11 +25,20 @@ public sealed partial class TrackCollection
 
     public Track? At(int index) => TryGetInfo(index, out var info) ? GetOrCreate(info.Id) : null;
 
+    /// <summary>Read a clip snapshot for a track ID without creating a track or clip object.</summary>
+    public bool TryGetClipSnapshot(int trackId, int clipIndex, out ClipSnapshot snapshot) =>
+        ClipCollection.ReadSnapshot(_engine, trackId, clipIndex, out snapshot);
+
     public Track? FindById(int id)
     {
-        if (id == _engine.MasterTrackId)
+        _ = _engine.Handle;
+        if (id == Master.Id)
             return _engine.MasterTrack;
-        return TryGetInfoById(id, out _) ? GetOrCreate(id) : null;
+        if (!TryGetInfoById(id, out _, out int index))
+            return null;
+        Track track = GetOrCreate(id);
+        track.IndexHint = index;
+        return track;
     }
 
     public bool TryGetSnapshot(int index, out TrackSnapshot snapshot)
@@ -39,20 +48,27 @@ public sealed partial class TrackCollection
         return available;
     }
 
-    internal int AddAudioId() => NativeMethods.AddAudioTrack(_engine.Handle);
-    internal int AddInstrumentId() => NativeMethods.AddInstrumentTrack(_engine.Handle);
+    private int AddAudioId() => NativeMethods.AddAudioTrack(_engine.Handle);
+    private int AddInstrumentId() => NativeMethods.AddInstrumentTrack(_engine.Handle);
 
-    internal bool TryGetInfo(int index, out NativeTrackInfo info) =>
+    private bool TryGetInfo(int index, out NativeTrackInfo info) =>
         NativeMethods.GetTrackInfo(_engine.Handle, index, out info) != 0;
 
-    internal bool TryGetInfoById(int id, out NativeTrackInfo info)
+    internal bool TryGetInfoById(int id, out NativeTrackInfo info, out int index)
     {
+        if (_cacheGeneration == _engine.ProjectGeneration && _cache.TryGetValue(id, out var track))
+        {
+            index = track.IndexHint;
+            if (index >= 0 && TryGetInfo(index, out info) && info.Id == id)
+                return true;
+        }
         int count = Count;
-        for (int index = 0; index < count; index++)
+        for (index = 0; index < count; index++)
         {
             if (TryGetInfo(index, out info) && info.Id == id)
                 return true;
         }
+        index = -1;
         info = default;
         return false;
     }
@@ -109,6 +125,7 @@ public sealed partial class Track
 
     public int Id { get; }
     public bool IsMaster => _isMaster;
+    internal int IndexHint { get; set; } = -1;
     public ClipCollection Clips { get; }
     public DeviceChain Devices { get; }
     public AutomationLanes Automation { get; }
@@ -131,7 +148,11 @@ public sealed partial class Track
     private bool TryGetCurrentInfo(out NativeTrackInfo info)
     {
         if (!_isMaster && !_engine.IsDisposed && _engine.ProjectGeneration == _generation)
-            return _engine.Tracks.TryGetInfoById(Id, out info);
+        {
+            bool found = _engine.Tracks.TryGetInfoById(Id, out info, out int index);
+            IndexHint = index;
+            return found;
+        }
         info = default;
         return false;
     }
@@ -143,7 +164,7 @@ public sealed partial class Track
         EngineException.Check(SetPan(_engine, Id, pan), nameof(SetPan));
     }
 
-    internal static EngineResult SetPan(Engine engine, int id, float pan) =>
+    private static EngineResult SetPan(Engine engine, int id, float pan) =>
         NativeMethods.SetTrackPan(engine.Handle, id, pan);
 
     internal void EnsureAvailable()

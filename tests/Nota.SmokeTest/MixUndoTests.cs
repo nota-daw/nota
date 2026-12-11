@@ -21,6 +21,7 @@ internal static class MixUndoTests
         foreach (var r in OneHistory()) yield return r;
         foreach (var r in NotEdits()) yield return r;
         foreach (var r in Mcp()) yield return r;
+        foreach (var r in McpTrackOperations()) yield return r;
     }
 
     // ---- US3: an MCP call is one step -------------------------------------------------
@@ -31,12 +32,33 @@ internal static class MixUndoTests
         int t = eng.AddAudioTrack();
         eng.ClearUndoHistory();
         float v0 = Vol(eng, t), p0 = Pan(eng, t);
-        var tools = new Nota.Mcp.Tools.TrackTools(eng, new SyncDispatch(), new NoRefresh());
+        var tools = new Nota.Mcp.Tools.TrackTools(eng.RawEngine, new SyncDispatch(), new NoRefresh());
         tools.SetTrackVolume(t, 0.3f).GetAwaiter().GetResult();
         tools.SetTrackPan(t, -0.5f).GetAwaiter().GetResult();
         eng.Undo(); bool panBack = Pan(eng, t) == p0 && Vol(eng, t) == 0.3f;
         eng.Undo();
         yield return (panBack && Vol(eng, t) == v0 && !eng.CanUndo, "mix undo: each MCP set_track_volume / set_track_pan call is one step");
+    }
+
+    private static IEnumerable<(bool, string)> McpTrackOperations()
+    {
+        using var eng = new NotaEngine();
+        var tools = new Nota.Mcp.Tools.TrackTools(eng.RawEngine, new SyncDispatch(), new NoRefresh());
+        int first = tools.AddAudioTrack().GetAwaiter().GetResult();
+        int second = tools.AddAudioTrack().GetAwaiter().GetResult();
+        int group = tools.GroupTracks([first, second]).GetAwaiter().GetResult();
+        var track = eng.RawEngine.Tracks.FindById(first)!;
+        bool grouped = track.TryGetSnapshot(out var snapshot) && snapshot.GroupId == group;
+        tools.SetTrackGroup(first, int.MaxValue).GetAwaiter().GetResult();
+        bool invalidGroupIgnored = track.TryGetSnapshot(out snapshot) && snapshot.GroupId == group;
+        tools.SetGroupLink(group, true).GetAwaiter().GetResult();
+        bool linked = tools.GetGroupLink(group).GetAwaiter().GetResult();
+        tools.Ungroup(group).GetAwaiter().GetResult();
+        bool ungrouped = track.TryGetSnapshot(out snapshot) && snapshot.GroupId < 0;
+        bool missing = !tools.RemoveTrack(int.MaxValue).GetAwaiter().GetResult()
+                       && !tools.GetPianoFold(int.MaxValue).GetAwaiter().GetResult();
+        yield return (grouped && invalidGroupIgnored && linked && ungrouped && missing,
+            "MCP tracks: grouping, link, ungroup and unknown ids use the managed engine");
     }
 
     // ---- US4: playback, loads, freeze make no steps; recording merges --------------------
@@ -101,7 +123,7 @@ internal static class MixUndoTests
             eng.SetClipNotes(t, c, new[] { new NotaNote(60, 0, 2, 0.9f) });
             eng.SetTrackVolume(t, 0.6f);
             eng.ClearUndoHistory();
-            new TrackFreezer().Freeze(eng, t, 2.0, restoreLoop: false, restoreMetronome: false);
+            new TrackFreezer().Freeze(eng.RawEngine, t, 2.0, restoreLoop: false, restoreMetronome: false);
             bool same = true;
             for (int i = 0; i < 20 && eng.CanUndo; i++) { eng.Undo(); if (Info(eng, t).Id == t && Vol(eng, t) != 0.6f) same = false; }
             yield return (same, "mix undo: freezing a track adds no volume step");
@@ -295,8 +317,10 @@ internal static class MixUndoTests
         yield return (stepped && Vol(eng, t2) == v2 && !eng.CanUndo, $"mix undo: MixEdit.Step is one step (back to {Vol(eng, t2)}, want {v2})");
 
         // A drag allocates nothing per move (plan: performance): 1000 values inside an open gesture.
-        var drag = new MixGesture(eng, MixTarget.Volume(t2));
-        Action<double> setter = v => eng.SetTrackVolume(t2, (float)v);
+        var managed = eng.RawEngine;
+        var track = managed.Tracks.FindById(t2)!;
+        var drag = new MixGesture(managed, Nota.Engine.MixGestureTarget.Volume(t2));
+        Action<double> setter = v => { if (track.IsAvailable) track.SetVolume((float)v); };
         drag.Begin();
         drag.Change(0.5, setter);   // warm up the path (JIT, P/Invoke stub)
         long bytes0 = GC.GetAllocatedBytesForCurrentThread();

@@ -15,7 +15,7 @@ internal static class AuditionTests
 {
     public static IEnumerable<(bool Ok, string Label)> Run()
     {
-        using var engine = new NotaEngine();
+        using var engine = new Nota.Engine.Engine();
         var factory = new FactoryPresetCatalog();
         var audition = new PresetAudition(factory, new DrumKitService());
 
@@ -28,9 +28,9 @@ internal static class AuditionTests
             // CPU time, not wall time: the rig renders on this thread, and a busy machine (a build,
             // a parallel test run) stretches the wall clock of a heavy preset well past the budget.
             var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
-            using var rig = engine.CreateAuditionRig();
+            using var rig = engine.Preview.CreateAuditionRig();
             if (!plan.Build(rig)) return (plan, 0, 0, 0, 0, "build failed");
-            long frames = rig.Render(plan.Notes, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling);
+            long frames = rig.Render(plan.Notes.Span, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling);
             double ms = (Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalMilliseconds;
             var peaks = new float[1024];
             int n = rig.ReadPeaks(peaks, 512);
@@ -134,9 +134,9 @@ internal static class AuditionTests
         {
             var plan = audition.Plan(new AuditionSubject(AuditionSubjectKind.Preset, 20, "factory:chamber/" + factory.All().First(p => p.Id.StartsWith("chamber/")).DisplayName, ""),
                 "pop", null, out _)!;
-            using var rig = engine.CreateAuditionRig();
+            using var rig = engine.Preview.CreateAuditionRig();
             plan.Build(rig);
-            var t = Task.Run(() => rig.Render(plan.Notes, plan.Bpm, plan.PhraseBeats, 60, plan.Rolling));
+            var t = Task.Run(() => rig.Render(plan.Notes.Span, plan.Bpm, plan.PhraseBeats, 60, plan.Rolling));
             Thread.Sleep(2);
             rig.Cancel();
             bool done = t.Wait(2000);
@@ -147,15 +147,15 @@ internal static class AuditionTests
         {
             var plan = audition.Plan(new AuditionSubject(AuditionSubjectKind.Preset, 0, "factory:synth/Warm Pad", "Warm Pad"),
                 AuditionTrackIds.Auto, null, out _)!;
-            using var rig = engine.CreateAuditionRig();
+            using var rig = engine.Preview.CreateAuditionRig();
             plan.Build(rig);
-            rig.Render(plan.Notes, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling);
-            bool before = engine.IsAuditionCached(plan.Key);
-            engine.StoreAudition(rig, plan.Key);
-            bool after = engine.IsAuditionCached(plan.Key);
-            bool plays = engine.PreviewAuditionAt(plan.Key, 0.5) && engine.IsPreviewActive;
-            bool missing = !engine.PreviewAuditionAt("factory:nope", 0);
-            engine.StopPreview();
+            rig.Render(plan.Notes.Span, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling);
+            bool before = engine.Preview.IsAuditionCached(plan.Key);
+            engine.Preview.StoreAudition(rig, plan.Key);
+            bool after = engine.Preview.IsAuditionCached(plan.Key);
+            bool plays = engine.Preview.PlayAudition(plan.Key, 0.5) && engine.Preview.IsPlaying;
+            bool missing = !engine.Preview.PlayAudition("factory:nope", 0);
+            engine.Preview.Stop();
             yield return (!before && after && plays && missing && plan.Phrase == "pad chord",
                 "a stored audition replays by key (a pad plays its pad chord); an unknown key reports a miss");
         }

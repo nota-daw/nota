@@ -8,6 +8,7 @@
 // Opt-in live check against real releases: `-- --store-live <index.json> <id> [<id> …]`
 // (downloads from GitHub; with a scan worker beside the test, loads each bundle too).
 
+using Nota.Engine;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -244,10 +245,10 @@ internal static class PluginStoreTests
         // Progress, polled the way the app does while the scan runs.
         var seen = new List<PluginScanProgress>();
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var scan = Task.Run(() => NotaEngine.ScanPlugins(worker, dir, retryFailed: false));
+        var scan = Task.Run(() => PluginHost.Scan(worker, dir, retryFailed: false));
         while (!scan.IsCompleted)
         {
-            if (NotaEngine.ScanProgress is { } p) seen.Add(p);
+            if (PluginHost.GetScanProgress() is { } p) seen.Add(p);
             Thread.Sleep(20);
         }
         scan.GetAwaiter().GetResult();
@@ -257,13 +258,13 @@ internal static class PluginStoreTests
             $"a folder-only scan probes just that folder's {N} bundles ({Probed()} probed)");
         yield return (lines.Any(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"with [2-9] workers")) || Environment.ProcessorCount < 4,
             "probes run in parallel");
-        yield return (seen.Any(p => p.Total == N) && seen.Any(p => p.Done > 0 && p.Done < N) && NotaEngine.ScanProgress is null,
+        yield return (seen.Any(p => p.Total == N) && seen.Any(p => p.Done > 0 && p.Done < N) && PluginHost.GetScanProgress() is null,
             $"progress counts up while it runs ({seen.Count} samples) and clears after");
-        yield return (NotaEngine.ScanFailedCount == N && File.Exists(Path.Combine(home, "scan-failed.txt")),
-            $"bundles that load nothing are remembered as failed ({NotaEngine.ScanFailedCount})");
+        yield return (PluginHost.FailedScanCount == N && File.Exists(Path.Combine(home, "scan-failed.txt")),
+            $"bundles that load nothing are remembered as failed ({PluginHost.FailedScanCount})");
 
         sw.Restart();
-        NotaEngine.ScanPlugins(worker, dir, retryFailed: false);
+        PluginHost.Scan(worker, dir, retryFailed: false);
         var probed = Probed();
         // The skip-scan must probe nothing (functional) and run fast (budget).
         // The timing half is wall-clock, like every other budget: a shared runner
@@ -274,15 +275,15 @@ internal static class PluginStoreTests
             $"the next scan skips them ({probed} probed, {sw.Elapsed.TotalSeconds:0.0} s vs {first.TotalSeconds:0.0} s)");
 
         Directory.SetLastWriteTimeUtc(Path.Combine(dir, "Fake 07.vst3"), DateTime.UtcNow.AddMinutes(1));
-        NotaEngine.ScanPlugins(worker, dir, retryFailed: false);
+        PluginHost.Scan(worker, dir, retryFailed: false);
         yield return (Probed() == 1, $"a bundle that changed on disk is probed again ({Probed()} probed)");
 
-        NotaEngine.ScanPlugins(worker, dir, retryFailed: true);
+        PluginHost.Scan(worker, dir, retryFailed: true);
         yield return (Probed() == N, $"Rescan's retry probes every failed bundle again ({Probed()} probed)");
 
         Directory.Delete(dir, recursive: true);
-        NotaEngine.ScanPlugins(worker, Path.Combine(home, "logs"), retryFailed: false);
-        yield return (NotaEngine.ScanFailedCount == 0, $"deleted bundles are forgotten ({NotaEngine.ScanFailedCount} left)");
+        PluginHost.Scan(worker, Path.Combine(home, "logs"), retryFailed: false);
+        yield return (PluginHost.FailedScanCount == 0, $"deleted bundles are forgotten ({PluginHost.FailedScanCount} left)");
     }
 
     /// <summary>Catalog behaviour the store relies on, against a real VST3 bundle: a plugin found at a
@@ -306,11 +307,11 @@ internal static class PluginStoreTests
         var name = Path.GetFileName(bundle);
         ArchiveUnpacker.CopyBundle(bundle, Path.Combine(a, name));
 
-        List<string> Ids() => Enumerable.Range(0, NotaEngine.PluginCount).Select(i => NotaEngine.PluginId(i)!).ToList();
-        NotaEngine.ScanPlugins(worker);          // baseline: whatever the system folders hold
+        List<string> Ids() => Enumerable.Range(0, PluginHost.Count).Select(i => PluginHost.GetId(i)!).ToList();
+        PluginHost.Scan(worker);          // baseline: whatever the system folders hold
         var baseline = Ids();
-        NotaEngine.AddScanPath(a);
-        NotaEngine.ScanPlugins(worker);
+        PluginHost.AddScanPath(a);
+        PluginHost.Scan(worker);
         var idsA = Ids();
         var added = idsA.Except(baseline).ToList();
         yield return (added.Count > 0, $"the bundle scans in ({string.Join(", ", added)})");
@@ -319,16 +320,16 @@ internal static class PluginStoreTests
 
         // "Another machine": same bundle, different folder → different path hash.
         Directory.Move(Path.Combine(a, name), Path.Combine(b, name));
-        NotaEngine.RemoveScanPath(0);
-        NotaEngine.AddScanPath(b);
-        NotaEngine.ScanPlugins(worker);
+        PluginHost.RemoveScanPath(0);
+        PluginHost.AddScanPath(b);
+        PluginHost.Scan(worker);
         var idsB = Ids();
         yield return (!idsB.Contains(oldId) && idsB.Count == idsA.Count,
             "a bundle gone from disk drops out of the catalog on rescan");
-        int idx = NotaEngine.PluginIndexOfId(oldId);
+        int idx = PluginHost.FindIndex(oldId);
         yield return (idx >= 0 && idsB[idx] != oldId,
             $"the old identifier still resolves to the moved plugin ({(idx >= 0 ? idsB[idx] : "none")})");
-        yield return (NotaEngine.PluginIndexOfId(oldId[..oldId.LastIndexOf('-')] + "-deadbeef") < 0,
+        yield return (PluginHost.FindIndex(oldId[..oldId.LastIndexOf('-')] + "-deadbeef") < 0,
             "…but not with a different plugin uid");
     }
 

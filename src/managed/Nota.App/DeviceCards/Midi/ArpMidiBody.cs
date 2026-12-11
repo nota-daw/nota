@@ -60,8 +60,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
     public double Width => 700;
     public bool FullBleed => true;
 
-    private static bool IsMini(IAudioEngine e, int track, int mi) => e.MidiEffectParamCount(track, mi) > PView && e.MidiEffectGetParam(track, mi, PView) >= 0.5f;
-    public double WidthFor(IAudioEngine engine, int trackId, int index) => IsMini(engine, trackId, index) ? 260 : 700;
+    public double WidthFor(DeviceCardContext ctx, int index) => ctx.MidiIsMini(index, PView) ? 260 : 700;
 
     // ---- small builders -------------------------------------------------------------------
     private static TextBlock Caps(string t, IBrush? c = null, double fs = NotaType.KnobLabel) => new()
@@ -81,7 +80,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
     {
         var e = ctx.Engine; int t = ctx.TrackId, mi = index;
         if (e.MidiEffectParamCount(t, mi) <= PView) return null;
-        bool mini = IsMini(e, t, mi);
+        bool mini = ctx.MidiIsMini(mi, PView);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
 
         if (!mini)
@@ -92,7 +91,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
             row.Children.Add(MidiCardHeader.LearnButton(ctx)); row.Children.Add(bpm);
         }
 
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, mi, PView, () => IsMini(e, t, mi)));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, mi, PView));
         return row;
     }
 
@@ -112,7 +111,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
         void Learn(Control c, int p, string name) => MidiLearn.Bind(c, MidiTarget.MidiDeviceParam(track, mi, p), name);
 
         var ui = UiFor(track, mi);
-        bool mini = IsMini(engine, track, mi);
+        bool mini = ctx.MidiIsMini(mi, PView);
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }
 

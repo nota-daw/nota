@@ -57,15 +57,16 @@ public sealed partial class TrackCollection
         EngineException.Check(UngroupId(group.Id), nameof(Ungroup));
     }
 
-    internal int AddGroupId() => NativeMethods.AddGroupTrack(_engine.Handle);
-    internal int AddReturnId() => NativeMethods.AddReturnTrack(_engine.Handle);
-    internal int DuplicateId(int trackId) => NativeMethods.DuplicateTrack(_engine.Handle, trackId);
-    internal int AddLikeId(int trackId) => NativeMethods.AddTrackLike(_engine.Handle, trackId);
-    internal bool RemoveId(int trackId) => NativeMethods.RemoveTrack(_engine.Handle, trackId) == EngineResult.Ok;
-    internal EngineResult MoveId(int trackId, int index) => NativeMethods.MoveTrack(_engine.Handle, trackId, index);
-    internal EngineResult UngroupId(int groupId) => NativeMethods.Ungroup(_engine.Handle, groupId);
-    internal EngineResult SetGroupId(int trackId, int groupId) => NativeMethods.SetTrackGroup(_engine.Handle, trackId, groupId);
-    internal int ReturnIndex(int trackId) => NativeMethods.TrackReturnIndex(_engine.Handle, trackId);
+    private int AddGroupId() => NativeMethods.AddGroupTrack(_engine.Handle);
+    private int AddReturnId() => NativeMethods.AddReturnTrack(_engine.Handle);
+    private int DuplicateId(int trackId) => NativeMethods.DuplicateTrack(_engine.Handle, trackId);
+    private int AddLikeId(int trackId) => NativeMethods.AddTrackLike(_engine.Handle, trackId);
+    private bool RemoveId(int trackId) => NativeMethods.RemoveTrack(_engine.Handle, trackId) == EngineResult.Ok;
+    private EngineResult MoveId(int trackId, int index) => NativeMethods.MoveTrack(_engine.Handle, trackId, index);
+    private EngineResult UngroupId(int groupId) => NativeMethods.Ungroup(_engine.Handle, groupId);
+    private EngineResult SetGroupId(int trackId, int groupId) => NativeMethods.SetTrackGroup(_engine.Handle, trackId, groupId);
+    /// <summary>Get a track's return bus index, or -1 if the track is not a return.</summary>
+    public int GetReturnIndex(int trackId) => NativeMethods.TrackReturnIndex(_engine.Handle, trackId);
 
     /// <summary>Group the given current track IDs and return the new group, or null if rejected.</summary>
     public Track? Group(int[] trackIds)
@@ -84,10 +85,10 @@ public sealed partial class TrackCollection
     /// <summary>Remove the selected current track IDs as one edit.</summary>
     public bool Remove(int[] trackIds) => RemoveIds(trackIds);
 
-    internal int GroupIds(int[] trackIds) => trackIds is { Length: > 0 }
+    private int GroupIds(int[] trackIds) => trackIds is { Length: > 0 }
         ? NativeMethods.CreateGroup(_engine.Handle, trackIds, trackIds.Length) : -1;
 
-    internal int[] DuplicateIds(int[] trackIds)
+    private int[] DuplicateIds(int[] trackIds)
     {
         if (trackIds is not { Length: > 0 }) return [];
         var ids = new int[Count + 1];
@@ -96,7 +97,7 @@ public sealed partial class TrackCollection
         return count >= ids.Length ? ids : ids[..count];
     }
 
-    internal bool RemoveIds(int[] trackIds) => trackIds is { Length: > 0 }
+    private bool RemoveIds(int[] trackIds) => trackIds is { Length: > 0 }
         && NativeMethods.RemoveTracks(_engine.Handle, trackIds, trackIds.Length) == EngineResult.Ok;
 
     public bool TryMove(Track track, int index)

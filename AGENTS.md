@@ -37,8 +37,8 @@ branch targeting `develop`.
   and [the `Nota.Engine` migration](specs/127-managed-engine-library/plan.md).
   Declare managed `nota_*` imports only in `Nota.Engine/Interop`. Keep P/Invoke, native
   layouts and handle ownership internal to the library. Expose focused C# objects over
-  the pure C ABI. Keep `IAudioEngine` in `Nota.Application` and adapt it in
-  `Nota.Infrastructure/EngineAdapter`.
+  the pure C ABI and call their public API from app features. Confine the temporary
+  `IAudioEngine` adapter to existing consumers being migrated under #1246.
 - Use [`<nota/math/Constants.h>`](src/native/nota.engine/modules/math/include/nota/math/Constants.h)
   for mathematical constants in native C++. Match the precision of the surrounding DSP
   expression and preserve existing rounding when replacing a literal.

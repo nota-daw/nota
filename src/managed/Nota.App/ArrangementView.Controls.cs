@@ -19,6 +19,8 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
+using Nota.Engine;
+
 public sealed partial class ArrangementView
 {
     // ---- ruler ------------------------------------------------------------

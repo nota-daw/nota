@@ -7,11 +7,13 @@
 // Macros stay at rest. The groove is written on the shared 16-pad map (36 kick … 51 cowbell)
 // and played at a tempo that suits the kit's style.
 
+using Nota.Engine;
 using System.Collections.Generic;
 using System.IO;
 using Nota.Application;
 using Nota.Infrastructure.Kits;
 using Nota.Application.Localization;
+
 
 namespace Nota.Infrastructure;
 
@@ -23,7 +25,7 @@ public sealed partial class PresetAudition
 
     /// <summary>Sets the rig up as the kit. <paramref name="rhythm"/>: only the eight pads a
     /// Nota Rhythm takes, on its voices' notes.</summary>
-    private static bool SetupKit(IAuditionRig rig, KitDefinition kit, bool rhythm)
+    private static bool SetupKit(AuditionRig rig, KitDefinition kit, bool rhythm)
     {
         KitLibrary.Ensure(kit);   // first use renders the kit's one-shots
         if (!rig.UseKit()) return false;

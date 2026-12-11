@@ -29,6 +29,7 @@ internal static class AssistantToolTests
         using var e = new NotaEngine();
         var services = new ServiceCollection();
         services.AddSingleton<IAudioEngine>(e);
+        services.AddSingleton(e.RawEngine);
         var dispatch = new CancellationDispatch();
         services.AddSingleton<IEngineDispatch>(dispatch);
         services.AddSingleton<IArrangementRefresh>(new NoRefresh());
@@ -66,7 +67,7 @@ internal static class AssistantToolTests
         try
         {
             int port = FreePort();
-            server.StartAsync(e, new SyncDispatch(), new NoRefresh(), port).GetAwaiter().GetResult();
+            server.StartAsync(e, new SyncDispatch(), new NoRefresh(), port, s => s.AddSingleton(e.RawEngine)).GetAwaiter().GetResult();
             var transport = new ModelContextProtocol.Client.HttpClientTransport(
                 new ModelContextProtocol.Client.HttpClientTransportOptions { Endpoint = new Uri(server.Url!) });
             var client = ModelContextProtocol.Client.McpClient.CreateAsync(transport).GetAwaiter().GetResult();
@@ -155,7 +156,7 @@ internal static class AssistantToolTests
     private static IEnumerable<(bool, string)> Requests(ToolSelector selector, NotaEngine e, CancellationDispatch dispatch)
     {
         bool recording = false;
-        var executor = new ToolExecutor(selector, e, dispatch, new NoRefresh(), () => recording);
+        var executor = new ToolExecutor(selector, e.RawEngine, dispatch, new NoRefresh(), () => recording);
         var model = new ScriptedModel { Tools = ToolSupport.Yes };
         var conn = new ModelConnection(new MemorySettings(), (_, _, _) => model, new NoKeys());
         conn.SetSource(ModelSourceKind.Ollama);

@@ -70,7 +70,7 @@ internal static class MidiSourceSwitchTests
         e.SetTrackMute(a, true);
         e.SetTrackMute(b, true);
         e.SetTrackMidiSource(d, a);
-        TrackArm.Set(e, a, true, additive: false);
+        TrackArm.Set(e.RawEngine, a, true, additive: false);
         return e;
     }
 
@@ -140,7 +140,7 @@ internal static class MidiSourceSwitchTests
             $"removing the MIDI In track while its note is held releases it (peak {held:F3} → {after:G2})");
         yield return (e.GetTrackMidiSource(d) == a, "MIDI In still names the removed track");
         e.Undo();
-        TrackArm.Set(e, a, true, additive: false);
+        TrackArm.Set(e.RawEngine, a, true, additive: false);
         e.NoteOn(62, 0.9f);
         float back = Peak(e, 0.5);
         e.NoteOff(62);

@@ -7,6 +7,7 @@
 // moves its left edge back, and before 1.1 a note keeps its head and sounds from the clip start.
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -57,8 +58,8 @@ internal static class LiveRecordTests
         return e;
     }
 
-    private static int Held(NotaEngine e, NotaRecordHeldNote[] buf, out int track, out int scene, out double now)
-        => e.RecordHeldNotes(buf, out track, out scene, out now);
+    private static int Held(NotaEngine e, RecordHeldNote[] buf, out int track, out int scene, out double now)
+        => e.RawEngine.Recorder.ReadHeldNotes(buf, out track, out scene, out now);
 
     private static List<(NotaClipInfo Info, NotaNote[] Notes)> Clips(NotaEngine e, int track)
     {
@@ -73,7 +74,7 @@ internal static class LiveRecordTests
     private static IEnumerable<(bool, string)> Snapshot()
     {
         using var e = Armed(out int t);
-        var buf = new NotaRecordHeldNote[256];
+        var buf = new RecordHeldNote[256];
         yield return (Held(e, buf, out int t0, out int s0, out _) == 0 && t0 == 0 && s0 == -1,
             "held notes: nothing to read while not recording");
         e.SetCountIn(0);
@@ -90,7 +91,7 @@ internal static class LiveRecordTests
         Beats(e, 1.0);
         Held(e, buf, out _, out _, out double now2);
         yield return (now2 > now1 + 0.9 && now1 > pressed, $"held notes: the clock runs with the playhead ({now1:F2} → {now2:F2})");
-        yield return (e.RecordHeldNotes(Array.Empty<NotaRecordHeldNote>(), out _, out _, out _) == 1,
+        yield return (e.RawEngine.Recorder.ReadHeldNotes(Array.Empty<RecordHeldNote>(), out _, out _, out _) == 1,
             "held notes: an empty buffer still returns the count");
         e.NoteOff(60);
         e.SetRecording(false);
@@ -101,7 +102,7 @@ internal static class LiveRecordTests
     private static IEnumerable<(bool, string)> Release()
     {
         using var e = Armed(out int t);
-        var buf = new NotaRecordHeldNote[256];
+        var buf = new RecordHeldNote[256];
         e.SetCountIn(0);
         e.SetRecording(true);
         Beats(e, 0.5);
@@ -134,7 +135,7 @@ internal static class LiveRecordTests
     // to it; a take at 1.1 keeps the head before the clip and sounds the rest from 1.1.
     private static IEnumerable<(bool, string)> CountIn()
     {
-        var buf = new NotaRecordHeldNote[256];
+        var buf = new RecordHeldNote[256];
         using (var e = Armed(out int t))
         {
             e.Seek(16.0);
@@ -224,7 +225,7 @@ internal static class LiveRecordTests
 
         using (var e = Armed(out int t))
         {
-            var buf = new NotaRecordHeldNote[256];
+            var buf = new RecordHeldNote[256];
             e.Seek(8.0);
             Beats(e, 0.01);
             e.NoteOn(69, 0.8f);             // pressed while stopped
@@ -259,7 +260,7 @@ internal static class LiveRecordTests
         Beats(e, 0.5);
         e.TrackNoteOn(src, 71, 0.8f);
         Beats(e, 0.5);
-        var buf = new NotaRecordHeldNote[256];
+        var buf = new RecordHeldNote[256];
         int n = Held(e, buf, out int tr, out _, out _);
         bool seen = Enumerable.Range(0, Math.Min(n, buf.Length)).Any(i => buf[i].Pitch == 71 && buf[i].Source == 1);
         yield return (seen && tr == dst, $"routed: a note held on the source reads back as routed MIDI (n={n})");
@@ -329,7 +330,7 @@ internal static class LiveRecordTests
         }
         e.NoteOn(60, 0.8f);
         Beats(e, 0.5);
-        int n = e.RecordHeldNotes(new NotaRecordHeldNote[256], out int tr, out _, out _);
+        int n = e.RawEngine.Recorder.ReadHeldNotes(new RecordHeldNote[256], out int tr, out _, out _);
         yield return (n == 0 && tr == 0, $"session audio take: no MIDI preview (n={n}, track={tr})");
         e.NoteOff(60);
         Beats(e, 0.1);
@@ -349,7 +350,7 @@ internal static class LiveRecordTests
         Beats(e, 1.5);
         e.NoteOn(72, 0.9f);
         Beats(e, 0.5);
-        var buf = new NotaRecordHeldNote[256];
+        var buf = new RecordHeldNote[256];
         int n = Held(e, buf, out int tr, out int sc, out double now);
         double len = e.SessionSlotLength(t, 0);
         yield return (n == 1 && tr == t && sc == 0 && buf[0].StartBeat >= 0 && buf[0].StartBeat < Math.Max(len, 1e9) && now >= 0,

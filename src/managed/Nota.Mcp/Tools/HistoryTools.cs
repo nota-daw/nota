@@ -13,9 +13,9 @@ namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
 public sealed class HistoryTools(
-    IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh,
+    Nota.Engine.Engine engine, IEngineDispatch dispatch, IArrangementRefresh refresh,
     IProjectVersionsAccess project, IProjectHistory history)
-    : EngineTools(engine, dispatch, refresh)
+    : ToolGroup(dispatch, refresh, engine.History.BeginGroup, engine.History.EndGroup)
 {
     public sealed record VersionInfo(
         [property: Description("Version id, for switch_version / annotate_version")] string Id,

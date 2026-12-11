@@ -83,6 +83,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Nota.Presentation\Nota.Presentation.csproj" />
     <ProjectReference Include="..\Nota.Infrastructure\Nota.Infrastructure.csproj" />
+    <ProjectReference Include="..\Nota.Engine\Nota.Engine.csproj" />
     <ProjectReference Include="..\Nota.Mcp\Nota.Mcp.csproj" />
     <ProjectReference Include="..\Nota.Remote\Nota.Remote.csproj" />
   </ItemGroup>

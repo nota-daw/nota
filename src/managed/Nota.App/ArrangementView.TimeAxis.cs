@@ -17,17 +17,17 @@ public sealed partial class ArrangementView
     {
         double preview = MappingConvert(beat, false);
         return double.IsFinite(preview) ? preview
-            : _frozenAxisSeconds is { } f ? FrozenSeconds(f, beat) : _engine?.BeatToSeconds(beat) ?? beat * .5;
+            : _frozenAxisSeconds is { } f ? FrozenSeconds(f, beat) : _liveEngine?.Transport.BeatToSeconds(beat) ?? beat * .5;
     }
     private double TempoBeat(double seconds)
     {
         double preview = MappingConvert(seconds, true);
         return double.IsFinite(preview) ? preview
-            : _frozenAxisSeconds is { } f ? FrozenBeat(f, seconds) : _engine?.SecondsToBeat(seconds) ?? seconds * 2;
+            : _frozenAxisSeconds is { } f ? FrozenBeat(f, seconds) : _liveEngine?.Transport.SecondsToBeat(seconds) ?? seconds * 2;
     }
 
-    private double AudioPeakSeconds(double beat) => _mappingEngine?.BeatToSeconds(beat) ?? TempoSeconds(beat);
-    private double AudioPeakBeat(double seconds) => _mappingEngine?.SecondsToBeat(seconds) ?? TempoBeat(seconds);
+    private double AudioPeakSeconds(double beat) => _mappingEngine?.Transport.BeatToSeconds(beat) ?? TempoSeconds(beat);
+    private double AudioPeakBeat(double seconds) => _mappingEngine?.Transport.SecondsToBeat(seconds) ?? TempoBeat(seconds);
 
     // The drag-start axis (see FreezeTempoAxis): linear between samples, extended past the ends.
     private static double FrozenSeconds(double[] f, double beat)
@@ -60,20 +60,21 @@ public sealed partial class ArrangementView
     private double GridBarLength => _meterGrid?.AtBeat(PlayheadBeats).BarLength ?? (TempoAxis ? TempoBarLength : _beatsPerBar);
 
     // Whether the tempo is automated (the axis maps through it). Read on every refresh.
-    private void ReloadTempo() => _hasTempoMap = _engine?.IsTempoAutomated ?? false;
+    private void ReloadTempo() => _hasTempoMap = _liveEngine?.Transport.IsTempoAutomated ?? false;
 
     private (double start, double end) ClipScreenEdges(ClipVM clip)
         => !clip.IsMidi && _mappingEngine is { } engine
-            ? (SecondsToX(engine.BeatToSeconds(clip.StartBeat)), SecondsToX(engine.BeatToSeconds(clip.StartBeat + clip.LengthBeats)))
+            ? (SecondsToX(engine.Transport.BeatToSeconds(clip.StartBeat)), SecondsToX(engine.Transport.BeatToSeconds(clip.StartBeat + clip.LengthBeats)))
             : (BeatToX(clip.StartBeat), BeatToX(clip.StartBeat + clip.LengthBeats));
 
     // Warped clips re-stretch to a new tempo map off the UI thread (deferred build): poll it
     // through so they play the new timing as soon as they are ready.
     private async void BuildTempoWarpCaches()
     {
-        var engine = _engine;
-        if (engine is null) return;
-        while (ReferenceEquals(engine, _engine) && engine.WarpBuildPoll() > 0)
+        if (_liveEngine is not { } engine) return;
+        long generation = engine.ProjectGeneration;
+        while (ReferenceEquals(engine, _liveEngine) && !engine.IsDisposed
+               && engine.ProjectGeneration == generation && engine.Tracks.WarpBuildPoll() > 0)
             await Task.Delay(15);
     }
 }

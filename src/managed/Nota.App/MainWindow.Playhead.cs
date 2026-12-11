@@ -25,7 +25,7 @@ public partial class MainWindow
     {
         var vm = _vm;
         Window? owner = !_playheadFramesClosed && vm is { SuspendEnginePolling: false }
-            && vm.Engine.IsRunning && vm.Engine.IsPlaying ? VisiblePlayheadWindow() : null;
+            && vm.LiveEngine.Audio.IsRunning && vm.LiveEngine.Transport.IsPlaying ? VisiblePlayheadWindow() : null;
         if (!ReferenceEquals(owner, _playheadFrameOwner))
         {
             _playheadFrameOwner = owner;
@@ -45,14 +45,14 @@ public partial class MainWindow
         var vm = _vm;
         if (vm is null || vm.SuspendEnginePolling) { StopPlayheadFrames(); return; }
         // A minimize, docking or export may have happened since this frame was queued.
-        if (!ReferenceEquals(VisiblePlayheadWindow(), _playheadFrameOwner) || !vm.Engine.IsRunning)
+        if (!ReferenceEquals(VisiblePlayheadWindow(), _playheadFrameOwner) || !vm.LiveEngine.Audio.IsRunning)
         {
             EnsurePlayheadFrames();
             return;
         }
-        if (vm.Engine.TryGetTransportSnapshot(out var snapshot))
+        if (vm.LiveEngine.Transport.TryGetSnapshot(out var snapshot))
         {
-            double displayBeats = TransportDisplayPosition.At(snapshot);
+            double displayBeats = TransportDisplayPosition.At(in snapshot);
             if (IsVisible && WindowState != WindowState.Minimized)
                 Timeline.SetPlayheadFrame(snapshot.PositionBeats, displayBeats, snapshot.IsPlaying);
             // Editor cursors use cheap overlays too, including in the floating detail window.

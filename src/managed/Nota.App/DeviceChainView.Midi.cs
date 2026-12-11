@@ -32,7 +32,7 @@ public sealed partial class DeviceChainView
         }
         var body = _midiFactory.Resolve(kind);
         var ctx = NewCardContext();
-        double width = body.WidthFor(_engine, _trackId, index);
+        double width = body.WidthFor(ctx, index);
         var spec = new ShellSpec(
             Name: name, Subtitle: "MIDI", DeviceIndex: index, Count: count, Bypassed: bypassed, Bypassable: true,
             CanMove: true, CanDelete: true, PresetKind: kind, IsInstrument: false, Width: width, Kind: ChainKind.Midi,

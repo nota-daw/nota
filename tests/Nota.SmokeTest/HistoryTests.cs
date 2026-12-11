@@ -165,7 +165,7 @@ internal static class HistoryTests
         IProjectHistory history = new ProjectHistory("0.0.0-test");
         using var e = new NotaEngine();
         var window = new FakeProjectVersions(e, history);
-        var tools = new Nota.Mcp.Tools.HistoryTools(e, new SyncDispatch(), new NoRefresh(), window, history);
+        var tools = new Nota.Mcp.Tools.HistoryTools(e.RawEngine, new SyncDispatch(), new NoRefresh(), window, history);
         static bool Throws<T>(Func<Task> f) where T : Exception
         {
             try { f().GetAwaiter().GetResult(); return false; } catch (T) { return true; }

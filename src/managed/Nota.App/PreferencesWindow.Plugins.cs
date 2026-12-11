@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // Preferences → Plug-ins: plug-in window behavior, per-format scan folders (with dynamic
-// VST3 | VST2 | ... segmented switcher driven by IPluginCatalog.Formats), and rescan trigger.
+// VST3 | VST2 | ... segmented switcher driven by PluginHost), and rescan trigger.
 
 using System;
 using System.Collections.Generic;
@@ -18,6 +18,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Presentation;
+using Nota.Infrastructure;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -27,8 +29,8 @@ public sealed partial class PreferencesWindow
 
     private Control PluginsPane()
     {
-        var formats = _catalog.Formats.Where(f => f.IsFileBased).ToList();
-        if (formats.Count == 0) formats.Add(new PluginFormatInfo("VST3", "VST3", true));
+        var formats = PluginHost.GetFormats().Where(f => f.IsFileBased).ToList();
+        if (formats.Count == 0) formats.Add(new PluginFormat("VST3", "VST3", true));
         if (!formats.Any(f => string.Equals(f.Id, _pluginScanFormat, StringComparison.Ordinal)))
             _pluginScanFormat = formats[0].Id;
 
@@ -53,8 +55,8 @@ public sealed partial class PreferencesWindow
             if (_store.PluginsDirFor(_pluginScanFormat) is { } userDir
                 && string.Equals(path, userDir, StringComparison.Ordinal))
                 return true;
-            for (int i = 0, n = _catalog.DefaultScanPathCount(_pluginScanFormat); i < n; i++)
-                if (string.Equals(path, _catalog.DefaultScanPath(_pluginScanFormat, i), StringComparison.Ordinal))
+            for (int i = 0, n = PluginHost.GetDefaultScanPathCount(_pluginScanFormat); i < n; i++)
+                if (string.Equals(path, PluginHost.GetDefaultScanPath(_pluginScanFormat, i), StringComparison.Ordinal))
                     return true;
             return false;
         }
@@ -62,12 +64,12 @@ public sealed partial class PreferencesWindow
         void RenderFolders()
         {
             list.Children.Clear();
-            int n = _catalog.ScanPathCountFor(_pluginScanFormat);
+            int n = PluginHost.GetScanPathCount(_pluginScanFormat);
             if (_selFolder >= n) _selFolder = n - 1;
             for (int i = 0; i < n; i++)
             {
                 int idx = i;
-                var path = _catalog.ScanPathFor(_pluginScanFormat, i) ?? "?";
+                var path = PluginHost.GetScanPath(_pluginScanFormat, i) ?? "?";
                 bool sel = i == _selFolder;
                 var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
                 grid.Children.Add(new TextBlock
@@ -130,22 +132,22 @@ public sealed partial class PreferencesWindow
             if (folders.Count == 0) return;
             var path = folders[0].TryGetLocalPath();
             if (path is null) return;
-            _catalog.AddScanPathFor(_pluginScanFormat, path);
-            _selFolder = Math.Max(0, _catalog.ScanPathCountFor(_pluginScanFormat) - 1);
+            PluginHost.AddScanPath(_pluginScanFormat, path);
+            _selFolder = Math.Max(0, PluginHost.GetScanPathCount(_pluginScanFormat) - 1);
             RenderFolders();
         };
         removeBtn.Click += (_, _) =>
         {
-            int count = _catalog.ScanPathCountFor(_pluginScanFormat);
+            int count = PluginHost.GetScanPathCount(_pluginScanFormat);
             if (_selFolder < 0 || _selFolder >= count) return;
-            _catalog.RemoveScanPathFor(_pluginScanFormat, _selFolder);
+            PluginHost.RemoveScanPath(_pluginScanFormat, _selFolder);
             _selFolder = Math.Max(0, _selFolder - 1);
             RenderFolders();
         };
         restoreBtn.Click += (_, _) =>
         {
-            PluginScan.RestoreDefaultScanPaths(_catalog, _store, _pluginScanFormat);
-            _selFolder = Math.Max(0, _catalog.ScanPathCountFor(_pluginScanFormat) - 1);
+            PluginStoreScanPaths.RestoreDefaults(_store, _pluginScanFormat);
+            _selFolder = Math.Max(0, PluginHost.GetScanPathCount(_pluginScanFormat) - 1);
             RenderFolders();
         };
 
@@ -156,14 +158,14 @@ public sealed partial class PreferencesWindow
             if (_main is null) { rescanStatus.Text = Loc.T("preferences.plugin_scanning_is_unavailable_in"); return; }
             rescan.IsEnabled = false;
             rescan.Content = Loc.T("preferences.scanning");
-            int folders = formats.Sum(f => _catalog.ScanPathCountFor(f.Id));
+            int folders = formats.Sum(f => PluginHost.GetScanPathCount(f.Id));
             rescanStatus.Text = Loc.Plural("preferences.searching_folders", folders);
             try
             {
                 // An explicit Rescan also retries plugins that failed before.
                 var progress = new Progress<PluginScanProgress>(p => rescanStatus.Text = PluginScan.Describe(p));
                 int? n = await PluginScan.RescanAsync(_main, progress, retryFailed: true);
-                int failed = _catalog.FailedCount;
+                int failed = PluginHost.FailedScanCount;
                 rescanStatus.Text = n is not { } c ? Loc.T("preferences.scanner_worker_not_found")
                     : Loc.Plural("preferences.found_plugins", c) +
                       (failed > 0 ? Loc.F("preferences.couldnt_be_loaded_see_plugin", failed) : "");

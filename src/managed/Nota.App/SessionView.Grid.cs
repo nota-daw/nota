@@ -16,6 +16,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -36,7 +37,7 @@ public sealed partial class SessionView
 
     private void ReadRecordTarget()
     {
-        if (_engine.TryGetSessionRecordTarget(out int t, out int s, out double el)) { _recTrack = t; _recScene = s; _recElapsed = el; }
+        if (_liveEngine.Session.TryGetRecordTarget(out int t, out int s, out double el)) { _recTrack = t; _recScene = s; _recElapsed = el; }
         else { _recTrack = 0; _recScene = -1; _recElapsed = 0; }
     }
 
@@ -70,11 +71,11 @@ public sealed partial class SessionView
 
         var addScene = new Button { Content = Loc.T("session.grid.scene"), Classes = { "ghost" }, FontSize = 9, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(0) };
         ToolTip.SetTip(addScene, Loc.T("session.grid.add_a_scene_at_the"));
-        addScene.Click += (_, _) => { int s = _engine.InsertScene(_engine.SceneCount); Refresh(); if (s >= 0) Select(new Selection(SelKind.Scene, 0, s)); };
+        addScene.Click += (_, _) => { int s = _liveEngine.Session.InsertScene(_liveEngine.Session.SceneCount); Refresh(); if (s >= 0) Select(new Selection(SelKind.Scene, 0, s)); };
 
         var stopAll = new Button { HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(0) };
         ToolTip.SetTip(stopAll, Loc.T("session.stop_every_session_clip"));
-        stopAll.Click += (_, _) => { _engine.StopAllSession(); UpdateStates(); };
+        stopAll.Click += (_, _) => { StopAll(); };
 
         if (_across)
         {
@@ -285,7 +286,13 @@ public sealed partial class SessionView
                     Cursor = new Cursor(StandardCursorType.Hand), Child = arrText, IsVisible = false,
                 };
                 ToolTip.SetTip(_arr, Loc.T("session.grid.back_to_arrangement_for_this"));
-                _arr.PointerPressed += (_, e) => { e.Handled = true; o._engine.TrackBackToArrangement(c.TrackId); o.UpdateStates(); };
+                _arr.PointerPressed += (_, e) =>
+                {
+                    e.Handled = true;
+                    if (o._liveEngine.Tracks.FindById(c.TrackId) is { } track)
+                        o._liveEngine.Session.ReturnTrackToArrangement(track);
+                    o.UpdateStates();
+                };
                 DockPanel.SetDock(_arr, Dock.Right);
                 top.Children.Add(_arr);
             }
@@ -334,7 +341,9 @@ public sealed partial class SessionView
                 : _o._sel.Kind == SelKind.Bus && _o._sel.TrackId == _o.BusId(_c);
             Background = sel ? NotaPalette.SelHeaderBg : _c.Kind is ColKind.Return or ColKind.Master ? NotaPalette.Panel : NotaPalette.SurfaceCard;
             BorderBrush = Brushes.Transparent;
-            if (_arr is not null) _arr.IsVisible = _o._engine.SessionPlayingSlot(_c.TrackId) >= 0;
+            if (_arr is not null)
+                _arr.IsVisible = _o._liveEngine.Tracks.FindById(_c.TrackId) is { } track
+                    && _o._liveEngine.Session.GetPlayingSlot(track) >= 0;
         }
     }
 
@@ -373,37 +382,46 @@ public sealed partial class SessionView
         private int _peakCount;
         private bool _dropHover, _hoverLaunch, _hoverCentre;
         private Point _pressAt;
-        private bool _pressed, _dragging, _launched;
+        private bool _pressed, _dragging;
+        private Track? _launchedTrack;
 
         public SlotCell(SessionView o, Column c, int scene)
         {
             _o = o; _c = c; _scene = scene;
             Width = o.SlotW(c); Height = o.SlotH;
-            var eng = o._engine;
-            _filled = eng.SessionSlotState(c.TrackId, scene) != 0;
+            var engine = o._liveEngine;
+            var session = engine.Session;
+            var track = engine.Tracks.FindById(c.TrackId);
+            _filled = track is not null && session.GetSlotState(track, scene) != SlotState.Empty;
             _brush = _filled ? o.ClipBrush(c, scene) : c.Brush;
-            _stopButton = eng.GetSessionSlotStopButton(c.TrackId, scene);
-            if (!_filled && eng.TryGetSessionSlotTakeLength(c.TrackId, scene, out var take))
-                _prepared = TakeLengthText(take);
-            if (!_filled && eng.TryGetSessionSlotLandingRule(c.TrackId, scene, out var landing) && landing.LandingAction != SlotLandingAction.Off)
-                _landingTarget = landing.LandingAction == SlotLandingAction.NextScene ? -2 : landing.Scene;
-            if (_filled)
+            if (track is not null)
             {
-                _name = o.ClipName(c, scene);
-                _lenBeats = eng.SessionSlotLength(c.TrackId, scene);
-                _len = FormatLength(_lenBeats);
-                _followHeld = eng.TryGetSessionClipProps(c.TrackId, scene, out var cp) && cp.FollowBypass != 0
-                    && (cp.FollowA != (int)SessionFollowAction.None || cp.FollowB != (int)SessionFollowAction.None);
-                if (c.IsInstrument)
+                _stopButton = session.GetSlotStopButton(track, scene);
+                if (!_filled)
                 {
-                    foreach (var n in eng.GetSessionNotes(c.TrackId, scene))
-                        _notes.Add((n.StartBeat, n.LengthBeats, n.Pitch));
-                    if (_notes.Count > 0) { _minPitch = _notes.Min(n => n.Pitch); _maxPitch = _notes.Max(n => n.Pitch); }
+                    if (session.TryGetSlotTakeLength(track, scene, out var take))
+                        _prepared = TakeLengthText(take);
+                    if (session.TryGetSlotLandingRule(track, scene, out var landing) && landing.Action != TakeLandingAction.Off)
+                        _landingTarget = landing.Action == TakeLandingAction.NextScene ? -2 : landing.Scene;
                 }
                 else
                 {
-                    _peaks = new float[44 * 2];
-                    _peakCount = eng.GetSessionSlotPeaks(c.TrackId, scene, _peaks, 44);
+                    _name = o.ClipName(c, scene);
+                    _lenBeats = session.GetSlotLength(track, scene);
+                    _len = FormatLength(_lenBeats);
+                    _followHeld = session.TryGetClipProps(track, scene, out var cp) && cp.FollowBypass
+                        && (cp.FollowA != (int)SessionFollowAction.None || cp.FollowB != (int)SessionFollowAction.None);
+                    if (c.IsInstrument)
+                    {
+                        foreach (var n in session.GetNotes(track, scene))
+                            _notes.Add((n.StartBeat, n.LengthBeats, n.Pitch));
+                        if (_notes.Count > 0) { _minPitch = _notes.Min(n => n.Pitch); _maxPitch = _notes.Max(n => n.Pitch); }
+                    }
+                    else
+                    {
+                        _peaks = new float[44 * 2];
+                        _peakCount = session.ReadSlotPeaks(track, scene, _peaks, 44);
+                    }
                 }
             }
 
@@ -441,7 +459,7 @@ public sealed partial class SessionView
 
         public void Tick()
         {
-            int st = Recording ? 4 : _o._engine.SessionSlotState(_c.TrackId, _scene);
+            int st = (int)(Recording ? SlotState.Recording : _o.SlotStateAt(_c.TrackId, _scene));
             bool armed = _o._armed.Contains(_c.TrackId);
             bool drag = _o._dragTarget == (_c.TrackId, _scene);
             bool animating = st is 2 or 3 or 4;   // blink, progress, elapsed
@@ -456,7 +474,7 @@ public sealed partial class SessionView
             bool hl = LaunchZone.Contains(p), hc = CentreZone.Contains(p);
             if (hl != _hoverLaunch || hc != _hoverCentre) { _hoverLaunch = hl; _hoverCentre = hc; InvalidateVisual(); }
             Cursor = (_filled || Recording) && hl || !_filled && hc ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
-            bool queuedTip = _filled && hl && _o._engine.SessionSlotLaunchQueued(_c.TrackId, _scene);
+            bool queuedTip = _filled && hl && _o.SlotLaunchQueued(_c.TrackId, _scene);
             if (queuedTip != (ToolTip.GetTip(this) is not null)) ToolTip.SetTip(this, queuedTip ? Loc.T("session.grid.queued_alt_click_to_cancel") : null);
 
             if (_pressed && _filled && !_dragging && Math.Abs(p.X - _pressAt.X) + Math.Abs(p.Y - _pressAt.Y) > 5) _dragging = true;
@@ -488,25 +506,27 @@ public sealed partial class SessionView
             if (!pt.Properties.IsLeftButtonPressed) return;
             e.Handled = true;
 
-            if (Recording && LaunchZone.Contains(p)) { _o._engine.StopSessionRecordSlot(_c.TrackId); _o.Refresh(); return; }
+            var engine = _o._liveEngine;
+            if (engine.Tracks.FindById(_c.TrackId) is not { } track) return;
+            if (Recording && LaunchZone.Contains(p)) { engine.Session.StopRecordingSlot(track); _o.Refresh(); return; }
             if (_filled && LaunchZone.Contains(p) && (e.KeyModifiers & KeyModifiers.Alt) != 0
-                && _o._engine.SessionSlotLaunchQueued(_c.TrackId, _scene))
+                && _o.SlotLaunchQueued(_c.TrackId, _scene))
             {
                 _o.CancelSlotLaunch(_c.TrackId, _scene);   // #480: Alt+click withdraws a queued launch
                 return;
             }
             if (_filled && LaunchZone.Contains(p))
             {
-                _o._engine.LaunchSlotVelocity(_c.TrackId, _scene, 1f);
-                _launched = true;
+                engine.Session.LaunchSlot(track, _scene, 1f);
+                _launchedTrack = track;
                 e.Pointer.Capture(this);   // a Gate / Repeat clip stops when the button lets go
                 _o.UpdateStates();
                 return;
             }
             if (!_filled && !Recording && CentreZone.Contains(p))
             {
-                if (_o._armed.Contains(_c.TrackId)) { _o._engine.RecordSessionSlot(_c.TrackId, _scene); _o.Refresh(); }
-                else if (_stopButton) { _o._engine.StopSlot(_c.TrackId); _o.UpdateStates(); }
+                if (_o._armed.Contains(_c.TrackId)) { engine.Recorder.RecordSlot(track, _scene); _o.Refresh(); }
+                else if (_stopButton) { engine.Session.StopSlot(track); _o.UpdateStates(); }
                 return;
             }
 
@@ -523,7 +543,11 @@ public sealed partial class SessionView
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
-            if (_launched) { _launched = false; _o._engine.ReleaseSlot(_c.TrackId, _scene); }
+            if (_launchedTrack is { } track)
+            {
+                _launchedTrack = null;
+                if (track.IsAvailable) _o._liveEngine.Session.ReleaseSlot(track, _scene);
+            }
             bool wasDragging = _dragging;
             _pressed = _dragging = false;
             e.Pointer.Capture(null);
@@ -545,7 +569,6 @@ public sealed partial class SessionView
         public override void Render(DrawingContext ctx)
         {
             var r = new Rect(Bounds.Size);
-            var eng = _o._engine;
             bool selected = _o._sel.Kind == SelKind.Slot && _o._sel.TrackId == _c.TrackId && _o._sel.Scene == _scene;
             bool dropTarget = _dropHover || _o._dragTarget == (_c.TrackId, _scene);
 
@@ -576,10 +599,11 @@ public sealed partial class SessionView
                 return;
             }
 
-            int state = eng.SessionSlotState(_c.TrackId, _scene);
-            bool playing = state == 3, queued = state == 2;
+            var state = _o.SlotStateAt(_c.TrackId, _scene);
+            bool playing = state == SlotState.Playing, queued = state == SlotState.Queued;
             bool leaving = playing && QueuedElsewhere();   // another slot on this track is about to take over
-            double pos = playing ? eng.SessionSlotPosition(_c.TrackId) : 0;
+            var engine = _o._liveEngine;
+            double pos = playing && engine.Tracks.FindById(_c.TrackId) is { } track ? engine.Session.GetSlotPosition(track) : 0;
             double frac = playing && _lenBeats > 0 ? pos / _lenBeats : 0;
 
             IBrush bg = NotaPalette.Wash(_brush, playing ? (byte)0x45 : (byte)0x33);   // the clip's 20 % track tint
@@ -629,7 +653,7 @@ public sealed partial class SessionView
         private bool QueuedElsewhere()
         {
             for (int s = 0; s < _o._sceneCount; s++)
-                if (s != _scene && _o._engine.SessionSlotState(_c.TrackId, s) == 2) return true;
+                if (s != _scene && _o.SlotStateAt(_c.TrackId, s) == SlotState.Queued) return true;
             return false;
         }
 
@@ -656,7 +680,9 @@ public sealed partial class SessionView
         {
             // Waiting for the take to begin: a fresh take before its launch quantum, or a retried
             // one (⌘., specs/078) before the boundary it records from — slot state 5.
-            bool waiting = _o._recElapsed <= 0 || _o._engine.SessionSlotState(_c.TrackId, _scene) == 5;
+            var engine = _o._liveEngine;
+            if (engine.Tracks.FindById(_c.TrackId) is not { } track) return;
+            bool waiting = _o._recElapsed <= 0 || engine.Session.GetSlotState(track, _scene) == SlotState.RecordPending;
             FillCell(ctx, r, NotaPalette.Wash(NotaPalette.Record, 0x33), NotaPalette.Record);
             var lc = LaunchZone.Center;
             ctx.DrawEllipse(waiting && !_o._blinkOn ? NotaPalette.Wash(NotaPalette.Record, 0x66) : NotaPalette.Record, null, lc, 4.5, 4.5);
@@ -668,23 +694,24 @@ public sealed partial class SessionView
             if (!_c.IsInstrument)
             {
                 var buf = new float[44 * 2];
-                int n = _o._engine.AudioRecordPeaksOf(_c.TrackId, buf, 44);   // this slot's lane (specs/086)
+                int n = engine.Recorder.ReadAudioRecordPeaks(track, buf, 44);
                 DrawPeaks(ctx, new Rect(7, 25, r.Width - 14, r.Height - 31), buf, n, NotaPalette.DangerBright);
             }
-            else DrawRecordingNotes(ctx, new Rect(7, 25, r.Width - 14, r.Height - 31));
+            else DrawRecordingNotes(ctx, new Rect(7, 25, r.Width - 14, r.Height - 31), track);
         }
 
         // A MIDI slot being recorded (#56): the notes stored so far plus the keys held into it,
         // growing to the slot's clock; a held note that wrapped past the loop end draws as its
         // tail plus the part from the loop start. New notes settle in from the accent.
-        private void DrawRecordingNotes(DrawingContext ctx, Rect area)
+        private void DrawRecordingNotes(DrawingContext ctx, Rect area, Track track)
         {
             var rp = _o.RecordPreview;
-            var stored = _o._engine.GetSessionNotes(_c.TrackId, _scene);
-            ReadOnlySpan<NotaRecordHeldNote> held = rp is { } p0 && p0.TrackId == _c.TrackId && p0.SessionScene == _scene
-                ? p0.Held : ReadOnlySpan<NotaRecordHeldNote>.Empty;
+            var session = _o._liveEngine.Session;
+            var stored = session.GetNotes(track, _scene);
+            ReadOnlySpan<RecordHeldNote> held = rp is { } p0 && p0.TrackId == _c.TrackId && p0.SessionScene == _scene
+                ? p0.Held : ReadOnlySpan<RecordHeldNote>.Empty;
             if ((stored.Length == 0 && held.IsEmpty) || area.Width <= 0 || area.Height <= 3) return;
-            double slotLen = _o._engine.SessionSlotLength(_c.TrackId, _scene);
+            double slotLen = session.GetSlotLength(track, _scene);
             // An open-ended take shows whole bars recorded so far, not its provisional length.
             double len = Math.Min(slotLen > 0 ? slotLen : 4, Math.Max(4, Math.Ceiling((_o._recElapsed + 1e-6) / 4) * 4));
             int lo = 127, hi = 0;
@@ -743,7 +770,7 @@ public sealed partial class SessionView
             _o = o; _g = g; _scene = scene;
             Width = o.SlotW(g); Height = o.SlotH;
             foreach (int id in g.Children)
-                _kids.Add((id, o._engine.SessionSlotState(id, scene) != 0, ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(o._engine, id))));
+                _kids.Add((id, o.SlotFilled(id, scene), ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(o._engine, id))));
         }
 
         private static readonly Rect LaunchZone = new(3, 3, 18, 18);
@@ -753,7 +780,7 @@ public sealed partial class SessionView
         public void Tick()
         {
             int sig = 0;
-            foreach (var k in _kids) sig = sig * 5 + (k.Has ? _o._engine.SessionSlotState(k.Id, _scene) : 0);
+            foreach (var k in _kids) sig = sig * 5 + (k.Has ? (int)_o.SlotStateAt(k.Id, _scene) : 0);
             if (sig == _lastSig) return;
             _lastSig = sig;
             InvalidateVisual();
@@ -772,7 +799,7 @@ public sealed partial class SessionView
             e.Handled = true;
             var p = pt.Position;
             if (Any && LaunchZone.Contains(p) && (e.KeyModifiers & KeyModifiers.Alt) != 0
-                && _o._engine.SessionSlotLaunchQueued(_g.TrackId, _scene))
+                && _o.SlotLaunchQueued(_g.TrackId, _scene))
             { _o.CancelGroupLaunch(_g, _scene); return; }   // #480
             if (Any && LaunchZone.Contains(p)) { _o.LaunchGroup(_g, _scene); _o.UpdateStates(); return; }
             if (!Any && new Rect(Bounds.Width / 2 - 8, Bounds.Height / 2 - 8, 16, 16).Contains(p)) { _o.StopColumn(_g); _o.UpdateStates(); return; }
@@ -790,8 +817,7 @@ public sealed partial class SessionView
                 if (selected) DrawSelection(ctx, r);
                 return;
             }
-            var eng = _o._engine;
-            bool playingAny = _kids.Any(k => k.Has && eng.SessionSlotState(k.Id, _scene) == 3);
+            bool playingAny = _kids.Any(k => k.Has && _o.SlotStateAt(k.Id, _scene) == SlotState.Playing);
             FillCell(ctx, r, NotaPalette.Wash(_g.Brush, playingAny ? (byte)0x2E : (byte)0x17), playingAny ? NotaPalette.Wash(NotaPalette.Success, 0x80) : null);
             DrawTriangle(ctx, LaunchZone.Center, 8, 9, playingAny ? NotaPalette.Success : _hoverLaunch ? NotaPalette.TextPrimary : NotaPalette.TextSecondary);
             var label = Ft($"{_kids.Count(k => k.Has)} of {_kids.Count}", NotaFonts.Sans, 10, NotaPalette.TextSecondary);
@@ -801,7 +827,7 @@ public sealed partial class SessionView
             for (int i = _kids.Count - 1; i >= 0 && y > TopRowH; i--, y -= 6)
             {
                 var k = _kids[i];
-                IBrush ink = !k.Has ? NotaPalette.BorderDefault : eng.SessionSlotState(k.Id, _scene) == 3 ? NotaPalette.Success : k.Brush;
+                IBrush ink = !k.Has ? NotaPalette.BorderDefault : _o.SlotStateAt(k.Id, _scene) == SlotState.Playing ? NotaPalette.Success : k.Brush;
                 ctx.DrawRectangle(ink, null, new Rect(7, y, r.Width - 14, 3), NotaSkin.MapRadius(1), NotaSkin.MapRadius(1));
             }
             if (selected) DrawSelection(ctx, r);
@@ -839,14 +865,14 @@ public sealed partial class SessionView
         {
             _o = o; _scene = scene;
             Width = o.SceneW; Height = o.SceneH;
-            string n = o._engine.GetSceneName(scene);
+            string n = o._liveEngine.Session.GetSceneName(scene);
             _named = n.Length > 0;
             _name = _named ? n : Loc.F("session.scene", scene + 1);
-            o._engine.TryGetSceneProps(scene, out var p);
+            o._liveEngine.Session.TryGetSceneProps(scene, out var p);
             _color = p.Color >= 0 ? ArrangementView.TrackBrush(p.Color) : NotaPalette.BorderStrong;
             var parts = new List<string>();
             if (p.Tempo > 0) parts.Add(NotaNum.Str(p.Tempo, "0.##"));
-            if (p.SigNum > 0 && p.SigDen > 0) parts.Add($"{p.SigNum}/{p.SigDen}");
+            if (p.SigNumerator > 0 && p.SigDenominator > 0) parts.Add($"{p.SigNumerator}/{p.SigDenominator}");
             _badge = string.Join(" · ", parts);
         }
 
@@ -866,11 +892,11 @@ public sealed partial class SessionView
             bool queued = false;
             foreach (var c in _o.LaunchCols)
             {
-                int st = _o._engine.SessionSlotState(c.TrackId, _scene);
+                int st = (int)_o.SlotStateAt(c.TrackId, _scene);
                 if (st == 2) queued = true;
                 sig = unchecked(sig * 7 + st);
             }
-            if (_o._engine.SessionSceneQueued(_scene)) { queued = true; sig = unchecked(sig * 7 + 9); }   // #480: stops-only rows, restarts
+            if (_o.SceneQueued(_scene)) { queued = true; sig = unchecked(sig * 7 + 9); }   // #480: stops-only rows, restarts
             if (_o._sceneDragTarget == _scene) sig ^= 0x5A5A;
             if (sig == _lastSig && !queued) return;
             _lastSig = sig;
@@ -903,7 +929,7 @@ public sealed partial class SessionView
             if (_o._sceneDragTarget is { } to && wasDragging)
             {
                 _o._sceneDragTarget = null;
-                if (_o._engine.MoveScene(_scene, to)) { _o.Refresh(); _o.Select(new Selection(SelKind.Scene, 0, to)); _o.Say(Loc.T("session.grid.moved_scene")); }
+                if (_o._liveEngine.Session.MoveScene(_scene, to)) { _o.Refresh(); _o.Select(new Selection(SelKind.Scene, 0, to)); _o.Say(Loc.T("session.grid.moved_scene")); }
                 return;
             }
             if (_o._sceneDragTarget is not null) { _o._sceneDragTarget = null; _o.InvalidateAll(); }
@@ -927,7 +953,7 @@ public sealed partial class SessionView
             { _o.CancelSceneLaunch(_scene); return; }   // #480: Alt+click withdraws the queued scene
             if (LaunchBox.Contains(pt.Position)) { _o.LaunchSceneRow(_scene); _o.UpdateStates(); return; }
             _o.Select(new Selection(SelKind.Scene, 0, _scene));
-            if (e.ClickCount == 2) { _o.PromptText(this, _named ? _name : "", t => { _o._engine.SetSceneName(_scene, t); _o.RefreshScene(_scene); }); return; }
+            if (e.ClickCount == 2) { _o.PromptText(this, _named ? _name : "", t => { _o._liveEngine.Session.SetSceneName(_scene, t); _o.RefreshScene(_scene); }); return; }
             _pressed = true; _pressAt = pt.Position;
             e.Pointer.Capture(this);
         }
@@ -935,17 +961,16 @@ public sealed partial class SessionView
         public override void Render(DrawingContext ctx)
         {
             var r = new Rect(Bounds.Size);
-            var eng = _o._engine;
             bool playing = false, all = true, queued = false, any = false;
             foreach (var c in _o.LaunchCols)
             {
-                int st = eng.SessionSlotState(c.TrackId, _scene);
-                if (st == 0) continue;
+                var state = _o.SlotStateAt(c.TrackId, _scene);
+                if (state == SlotState.Empty) continue;
                 any = true;
-                if (st == 3) playing = true; else all = false;
-                if (st == 2) queued = true;
+                if (state == SlotState.Playing) playing = true; else all = false;
+                if (state == SlotState.Queued) queued = true;
             }
-            queued |= eng.SessionSceneQueued(_scene);   // #480: a row queued as a whole blinks, whatever its slots show
+            queued |= _o.SceneQueued(_scene);   // #480: a row queued as a whole blinks, whatever its slots show
             bool selected = _o._sel.Kind == SelKind.Scene && _o._sel.Scene == _scene;
             bool rowSel = _o._sel.Kind == SelKind.Slot && _o._sel.Scene == _scene;
             IBrush? edge = _o._sceneDragTarget == _scene ? NotaPalette.Accent : any && playing && all ? NotaPalette.Wash(NotaPalette.Success, 0x66) : null;
@@ -987,43 +1012,47 @@ public sealed partial class SessionView
 
     // Locate ▸ for an audio take (spec 092, #581); nothing for a MIDI clip.
     private Control[] LocateItems(int trackId, int scene)
-        => Locate is { } hooks && _engine.TryGetSessionAudioSlot(trackId, scene, out var sa)
+        => Locate is { } hooks && _liveEngine.Tracks.FindById(trackId) is { } track
+           && _liveEngine.Session.TryGetAudioSlot(track, scene, out var sa)
             ? new Control[] { LocateMenu.Build(hooks, sa.SampleId) }
             : Array.Empty<Control>();
 
     // Bypass / restore a clip's follow actions without changing them (#499).
-    private Control FollowBypassItem(int trackId, int scene)
+    private Control FollowBypassItem(Track track, int scene)
     {
-        bool held = _engine.TryGetSessionClipProps(trackId, scene, out var p) && p.FollowBypass != 0;
+        var session = _liveEngine.Session;
+        bool held = session.TryGetClipProps(track, scene, out var p) && p.FollowBypass;
         return MenuKit.Item(held ? Loc.T("session.grid.restore_follow_actions") : Loc.T("session.grid.bypass_follow_actions"), GlyphKind.Follow, () =>
         {
-            if (!_engine.TryGetSessionClipProps(trackId, scene, out var cur)) return;
-            cur.FollowBypass = cur.FollowBypass != 0 ? 0 : 1;
-            _engine.SetSessionClipProps(trackId, scene, cur);
-            RefreshSlot(trackId, scene);   // also rebuilds the inspector
-            Say(cur.FollowBypass != 0 ? Loc.T("session.follow_bypassed") : Loc.T("session.follow_restored"));
+            if (!track.IsAvailable || !session.TryGetClipProps(track, scene, out var cur)) return;
+            bool bypass = !cur.FollowBypass;
+            if (!session.SetClipProps(track, scene, cur with { FollowBypass = bypass })) return;
+            RefreshSlot(track.Id, scene);   // also rebuilds the inspector
+            Say(bypass ? Loc.T("session.follow_bypassed") : Loc.T("session.follow_restored"));
         });
     }
 
     private void ShowSlotMenu(Control anchor, Column c, int scene)
     {
-        bool filled = SlotFilled(c.TrackId, scene);
+        if (_liveEngine.Tracks.FindById(c.TrackId) is not { } track) return;
+        var session = _liveEngine.Session;
+        bool filled = session.GetSlotState(track, scene) != SlotState.Empty;
         var f = new MenuFlyout();
         if (filled)
         {
-            string name = _engine.GetSessionClipName(c.TrackId, scene);
+            string name = session.GetClipName(track, scene);
             MenuKit.AddGroups(f.Items,
                 new Control[] { MenuKit.Header(name.Length > 0 ? name : Loc.T("common.clip"), c.Brush, Loc.F("session.grid.scene_2", c.Name, scene + 1)) },
                 new Control?[]
                 {
-                    MenuKit.Item(Loc.T("session.launch"), GlyphKind.Play, () => _engine.LaunchSlot(c.TrackId, scene)),
+                    MenuKit.Item(Loc.T("session.launch"), GlyphKind.Play, () => { if (track.IsAvailable) session.LaunchSlot(track, scene); }),
                     // #480: only while the launch waits for its boundary.
-                    _engine.SessionSlotLaunchQueued(c.TrackId, scene)
+                    SlotLaunchQueued(c.TrackId, scene)
                         ? MenuKit.Item(Loc.T("session.grid.cancel_launch"), GlyphKind.Close, () => CancelSlotLaunch(c.TrackId, scene)) : null,
                     MenuKit.Item(Loc.T("common.edit"), GlyphKind.Edit, () => SlotEditRequested?.Invoke(c.TrackId, scene)),
                     MenuKit.Item(Loc.T("common.rename"), GlyphKind.Edit, () => RenameSelection(), new KeyGesture(Key.F2)),
                 }.OfType<Control>().ToArray(),
-                new Control[] { FollowBypassItem(c.TrackId, scene) },
+                new Control[] { FollowBypassItem(track, scene) },
                 LocateItems(c.TrackId, scene),
                 new Control[] { MenuKit.Item(Loc.T("session.grid.copy_to_arrangement"), GlyphKind.Arrow, () => CopySelectionToArrangement(), MenuKit.CopyToOtherViewKey) },
                 new Control[] { AddTrackSubmenu(c.TrackId) },
@@ -1034,9 +1063,9 @@ public sealed partial class SessionView
         {
             var create = new List<Control>();
             if (c.IsInstrument) create.Add(MenuKit.Item(Loc.T("session.insert_midi_clip"), GlyphKind.Plus, () => InsertMidiClip(c.TrackId, scene)));
-            create.Add(MenuKit.Item(Loc.T("session.record_here"), GlyphKind.Record, () => { _engine.RecordSessionSlot(c.TrackId, scene); Refresh(); }));
-            bool stop = _engine.GetSessionSlotStopButton(c.TrackId, scene);
-            create.Add(MenuKit.Item(stop ? Loc.T("session.grid.remove_stop_button") : Loc.T("session.grid.add_stop_button"), GlyphKind.Stop, () => { _engine.SetSessionSlotStopButton(c.TrackId, scene, !stop); RefreshSlot(c.TrackId, scene); }));
+            create.Add(MenuKit.Item(Loc.T("session.record_here"), GlyphKind.Record, () => { if (!track.IsAvailable) return; _liveEngine.Recorder.RecordSlot(track, scene); Refresh(); }));
+            bool stop = session.GetSlotStopButton(track, scene);
+            create.Add(MenuKit.Item(stop ? Loc.T("session.grid.remove_stop_button") : Loc.T("session.grid.add_stop_button"), GlyphKind.Stop, () => { if (!track.IsAvailable) return; session.SetSlotStopButton(track, scene, !stop); RefreshSlot(c.TrackId, scene); }));
             if (TakeLengthSubmenu(c, scene) is { } takeLength) create.Add(takeLength);
             if (LandingSubmenu(c, scene) is { } landing) create.Add(landing);
             MenuKit.AddGroups(f.Items, create,
@@ -1094,12 +1123,13 @@ public sealed partial class SessionView
             f.ShowAt(anchor, showAtPointer: true);
             return;
         }
+        if (_liveEngine.Tracks.FindById(c.TrackId) is not { } track) return;
         int pos = NavCols.FindIndex(x => x.TrackId == c.TrackId);
         f.FlyoutPresenterClasses.Add("rows");
-        int stored = _engine.GetTrackColorIndex(c.TrackId);
-        var colour = MenuKit.ColourGrid(stored, ci =>
+        var colour = MenuKit.ColourGrid(track.ColorIndex, ci =>
         {
-            _engine.SetTrackColorIndex(c.TrackId, ci);
+            if (!track.IsAvailable) return;
+            track.ColorIndex = ci;
             Refresh();
             ArrangementChanged?.Invoke();
         });
@@ -1116,7 +1146,8 @@ public sealed partial class SessionView
             {
                 MenuKit.Danger(c.Kind == ColKind.Group ? Loc.T("session.grid.delete_group_and_its_tracks") : Loc.T("common.delete"), GlyphKind.Trash, () =>
                 {
-                    _engine.RemoveTracks(new[] { c.TrackId });   // a group takes its tracks along, one undo step
+                    if (!track.IsAvailable) return;
+                    _liveEngine.Tracks.Remove([track.Id]);   // a group takes its tracks along, one undo step
                     Refresh();
                     ArrangementChanged?.Invoke();
                 }),
@@ -1125,24 +1156,28 @@ public sealed partial class SessionView
     }
 
     private void PromptRenameTrack(Control anchor, int trackId)
-        => PromptText(anchor, _engine.GetTrackName(trackId), t =>
+    {
+        if (_liveEngine.Tracks.FindById(trackId) is not { } track) return;
+        PromptText(anchor, track.Name, t =>
         {
-            _engine.SetTrackName(trackId, t);
+            if (!track.IsAvailable) return;
+            track.Name = t;
             Refresh();
             ArrangementChanged?.Invoke();   // the arrangement header shows the same name
         });
+    }
 
     private void ShowSceneMenu(Control anchor, int scene)
     {
         var f = new MenuFlyout();
-        string name = _engine.GetSceneName(scene);
+        string name = _liveEngine.Session.GetSceneName(scene);
         MenuKit.AddGroups(f.Items,
             new Control[] { MenuKit.Header(name.Length > 0 ? name : Loc.F("session.scene", scene + 1), null, Loc.F("session.grid.scene_n", scene + 1)) },
             new Control?[]
             {
                 MenuKit.Item(Loc.T("session.grid.launch_scene"), GlyphKind.Play, () => LaunchSceneRow(scene), MenuKit.Bound("session.launchScene")),
                 SceneQueued(scene) ? MenuKit.Item(Loc.T("session.grid.cancel_launch"), GlyphKind.Close, () => CancelSceneLaunch(scene)) : null,   // #480
-                MenuKit.Item(Loc.T("session.grid.stop_scene"), GlyphKind.Stop, () => _engine.StopScene(scene)),
+                MenuKit.Item(Loc.T("session.grid.stop_scene"), GlyphKind.Stop, () => _liveEngine.Session.StopScene(scene)),
                 MenuKit.Item(Loc.T("common.rename"), GlyphKind.Edit, () => RenameSelection(), new KeyGesture(Key.F2)),
             }.OfType<Control>().ToArray(),
             new Control[]
@@ -1151,7 +1186,7 @@ public sealed partial class SessionView
                 MenuKit.Item(Loc.T("session.grid.capture_playing_clips_below"), GlyphKind.Copy, CaptureScene),
                 MenuKit.Item(Loc.T("session.grid.copy_scene_to_arrangement"), GlyphKind.Arrow, () => CopySelectionToArrangement(), MenuKit.CopyToOtherViewKey, SelectedSlots().Length > 0),
             },
-            MenuKit.ClipboardGroup(null, null, () => PasteSelection(), () => DuplicateSelection(), ClipTransfer.FromArrangement(_engine)),
+            MenuKit.ClipboardGroup(null, null, () => PasteSelection(), () => DuplicateSelection(), ClipTransfer.FromArrangement(_liveEngine.Tracks)),
             new Control[] { MenuKit.Danger(Loc.T("session.grid.delete_scene"), GlyphKind.Trash, () => DeleteSelection(), MenuKit.DeleteKey, _sceneCount > 1) });
         f.ShowAt(anchor, showAtPointer: true);
     }

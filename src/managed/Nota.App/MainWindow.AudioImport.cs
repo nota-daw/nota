@@ -12,7 +12,9 @@
 //      worker thread so the UI keeps drawing. A one-shot is never warped;
 //   4. the track turns opaque and is selected.
 
+using Nota.Engine;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,6 +30,9 @@ namespace Nota.App;
 public partial class MainWindow
 {
     private readonly AudioAnalysisCache _analysis = new();
+    private readonly List<Task> _imports = new();
+    private CancellationTokenSource? _importCancellation;
+    private bool _importsStopping;
     private ISampleIndex SampleIndex => App.Services.GetRequiredService<ISampleIndex>();
 
     // Bumped on New/Open: an import still running belongs to the previous graph (its track id
@@ -44,11 +49,40 @@ public partial class MainWindow
     /// puts it on a new audio track. Never throws; reports through the status bar.</summary>
     private async Task ImportAudioInBackgroundAsync(string path, int trackId, double beat)
     {
-        if (_vm is null) return;
+        if (_vm is null || _importsStopping) return;
+        _importCancellation ??= new CancellationTokenSource();
+        Task work = RunAudioImportAsync(path, trackId, beat, _importCancellation.Token);
+        _imports.Add(work);
+        try { await work; }
+        finally { _imports.Remove(work); }
+    }
+
+    private async Task ShutdownImportsAsync()
+    {
+        _importsStopping = true;
+        if (_importCancellation is null) return;
+        _importCancellation.Cancel();
+        try { await Task.WhenAll(_imports); }
+        finally { _importCancellation.Dispose(); }
+    }
+
+    private async Task RunAudioImportAsync(string path, int trackId, double beat, CancellationToken shutdown)
+    {
+        var vm = _vm!;
+        var tracks = LiveEngine.Tracks;
+        var samples = App.Services.GetRequiredService<SampleProvenance>();
         string name = System.IO.Path.GetFileName(path);
         int epoch = _importEpoch;
         bool ownsTrack = trackId <= 0;
-        int t = ownsTrack ? Engine.AddAudioTrack() : trackId;
+        Nota.Engine.Track? track;
+        try { track = ownsTrack ? tracks.AddAudio() : tracks.FindById(trackId); }
+        catch (InvalidOperationException ex)
+        {
+            vm.StatusText = Loc.F("main.audio_import.failed_to_load_n", name, ex.Message);
+            return;
+        }
+        if (track is null) return;
+        int t = track.Id;
         var pending = new ArrangementView.PendingImport
         {
             TrackId = t, OwnsTrack = ownsTrack, StartBeat = beat,
@@ -57,37 +91,36 @@ public partial class MainWindow
         Timeline.AddPendingImport(pending);
         Timeline.Select(t, -1);   // the track it lands on (a new one included) is selected right away
         _session?.Refresh();
-        _vm.StatusText = Loc.F("main.audio_import.importing", name);
+        vm.StatusText = Loc.F("main.audio_import.importing", name);
 
-        // Not disposed: Progress<T> posts ticks asynchronously, so one can still arrive after
-        // this method returned — `finished` makes it a no-op instead of touching a dead import.
-        var cts = new CancellationTokenSource();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
         bool finished = false;
-        bool Alive() => epoch == _importEpoch && TrackExists(t);
+        bool TrackIsCurrent() => epoch == _importEpoch && track.IsAvailable;
+        bool Alive() => !cts.IsCancellationRequested && TrackIsCurrent();
         var progress = new Progress<ImportTick>(tick =>
         {
             if (finished) return;
             if (!Alive()) { cts.Cancel(); return; }   // track deleted / undone, or another project opened
             if (tick.SampleRate > 0)
-                pending.LengthBeats = tick.TotalFrames / tick.SampleRate * (double)_vm.Transport.Bpm / 60.0;
+                pending.LengthBeats = tick.TotalFrames / tick.SampleRate * (double)vm.Transport.Bpm / 60.0;
             pending.Peaks = tick.Peaks;
             pending.PeakCount = tick.Count;
             pending.Label = Loc.F("main.audio_import.processing_n", name, tick.Fraction * 100);
             Timeline.UpdatePendingImport();
         });
 
-        IAudioImport? job = null;
+        AudioImport? job = null;
         bool placed = false;
         try
         {
             string? project = _projectPath;
-            (job, double bpm, SampleInfo? info) = await Task.Run(() => DecodeImport(path, project, progress, cts.Token));
-            if (job is null) { _vm.StatusText = Loc.F("main.audio_import.failed_to_load", name); return; }
-            if (!Alive()) { _vm.StatusText = Loc.F("main.audio_import.import_of_cancelled", name); return; }
+            (job, double bpm, Nota.Application.Samples.SampleInfo? info) = await Task.Run(() => DecodeImport(path, project, progress, cts.Token));
+            if (job is null) { vm.StatusText = Loc.F("main.audio_import.failed_to_load", name); return; }
+            if (!Alive()) { vm.StatusText = Loc.F("main.audio_import.import_of_cancelled", name); return; }
 
-            int clip = Engine.AddImportedAudioClip(t, job, beat);
+            int clip = samples.PlaceImport(track, job, beat);
             job.Dispose(); job = null;   // the engine holds its own reference to the buffer
-            if (clip < 0) { _vm.StatusText = Loc.F("main.audio_import.failed_to_load", name); return; }
+            if (clip < 0) { vm.StatusText = Loc.F("main.audio_import.failed_to_load", name); return; }
             placed = true;
             pending.ClipPlaced = true;
 
@@ -95,7 +128,7 @@ public partial class MainWindow
             double warpBpm = WarpTempoFor(info, bpm, settings.SamplesWarpLoops);
             // Only material that plays in a key moves to it: a hit (an 808 included) would be
             // varispeeded — shorter, brighter, another sound — so one-shots keep their pitch.
-            int semis = settings.SamplesMatchKey && _vm.Transport.Key is { } projectKey
+            int semis = settings.SamplesMatchKey && vm.Transport.Key is { } projectKey
                         && info is { Kind: not SampleKind.OneShot, Key: { } sampleKey }
                 ? sampleKey.SemitonesTo(projectKey) : 0;
             if (warpBpm > 0 || semis != 0)
@@ -103,13 +136,13 @@ public partial class MainWindow
                 // Warp with the tempo the index / worker measured, deferring the (heavy) stretch
                 // to the engine's background build below instead of one UI-thread block. The
                 // transpose rides the same deferred build (a warped clip keeps its length).
-                Engine.SetDeferWarpBuild(true);
+                tracks.SetDeferWarpBuild(true);
                 try
                 {
-                    if (warpBpm > 0) warpBpm = Engine.AutoWarpClipAtBpm(t, clip, warpBpm);
-                    if (semis != 0) Engine.SetClipPitch(t, clip, semis);
+                    if (warpBpm > 0) warpBpm = track.Clips.AutoWarp(clip, warpBpm);
+                    if (semis != 0) track.Clips.SetPitch(clip, semis);
                 }
-                finally { Engine.SetDeferWarpBuild(false); }
+                finally { tracks.SetDeferWarpBuild(false); }
                 Timeline.Refresh();
                 await BuildImportWarpAsync(name, Alive);
             }
@@ -117,15 +150,15 @@ public partial class MainWindow
 
             Timeline.RemovePendingImport(pending);
             Timeline.Select(t, clip);   // the finished import becomes the active track
-            _vm.StatusText = ImportedText(name, info, warpBpm, semis);
+            vm.StatusText = ImportedText(name, info, warpBpm, semis);
         }
         catch (OperationCanceledException)
         {
-            _vm.StatusText = Loc.F("main.audio_import.import_of_cancelled", name);
+            vm.StatusText = Loc.F("main.audio_import.import_of_cancelled", name);
         }
         catch (Exception ex)
         {
-            _vm.StatusText = Loc.F("main.audio_import.failed_to_load_n", name, ex.Message);
+            vm.StatusText = Loc.F("main.audio_import.failed_to_load_n", name, ex.Message);
         }
         finally
         {
@@ -133,7 +166,7 @@ public partial class MainWindow
             job?.Dispose();
             Timeline.RemovePendingImport(pending);
             // Nothing landed on a track made just for this import → don't leave an empty row.
-            if (!placed && ownsTrack && Alive()) { Engine.RemoveTrack(t); Timeline.Refresh(); }
+            if (!placed && ownsTrack && TrackIsCurrent()) { tracks.Remove(track); Timeline.Refresh(); }
             _session?.Refresh();
         }
     }
@@ -142,7 +175,7 @@ public partial class MainWindow
     // a loop warps at the tempo the index settled (its name, or its length) unless the user
     // turned that off; a long take warps at its heard tempo, as imports always have. With no
     // index entry (the file couldn't be analysed) the worker's measured tempo decides.
-    private static double WarpTempoFor(SampleInfo? info, double measured, bool warpLoops) => info switch
+    private static double WarpTempoFor(Nota.Application.Samples.SampleInfo? info, double measured, bool warpLoops) => info switch
     {
         null => measured,
         { Kind: SampleKind.OneShot } => 0,
@@ -150,13 +183,13 @@ public partial class MainWindow
         _ => info.Bpm,
     };
 
-    private string ImportedText(string name, SampleInfo? info, double warpedBpm, int semis)
+    private string ImportedText(string name, Nota.Application.Samples.SampleInfo? info, double warpedBpm, int semis)
     {
         var parts = new System.Collections.Generic.List<string> { Loc.F("main.imported", name) };
         double project = (double)_vm!.Transport.Bpm;
         if (warpedBpm > 0)
             parts.Add(info is { Kind: SampleKind.Loop, Bpm: > 0 } && Math.Abs(info.Bpm - project) > 0.01
-                ? Loc.F("main.audio_import.loop_warped_bpm", SampleInfo.FormatBpm(info.Bpm), SampleInfo.FormatBpm(project))
+                ? Loc.F("main.audio_import.loop_warped_bpm", Nota.Application.Samples.SampleInfo.FormatBpm(info.Bpm), Nota.Application.Samples.SampleInfo.FormatBpm(project))
                 : string.Format(NotaNum.Culture, Loc.T("main.audio_import.warped_to_tempo_bpm"), warpedBpm));
         else if (info?.Kind == SampleKind.OneShot) parts.Add(Loc.T("main.audio_import.one_shot_not_warped"));
         if (semis != 0 && _vm.Transport.Key is { } k)
@@ -167,24 +200,24 @@ public partial class MainWindow
     // Worker thread: fingerprint + cache lookup, block-wise decode with throttled waveform
     // ticks, analysis (via the sample index), cache write. Returns (null, 0, null) when the
     // file can't be decoded.
-    private (IAudioImport? job, double bpm, SampleInfo? info) DecodeImport(string path, string? project,
+    private (AudioImport? job, double bpm, Nota.Application.Samples.SampleInfo? info) DecodeImport(string path, string? project,
                                                                           IProgress<ImportTick> progress, CancellationToken ct)
     {
         string? key = AudioAnalysisCache.Fingerprint(path);
         var cached = key is null ? null : _analysis.TryLoad(key, project);
-        var job = Engine.OpenAudioImport(path);
+        ct.ThrowIfCancellationRequested();
+        var job = AudioImport.Open(path);
         if (job is null) return (null, 0, null);
         try
         {
             if (cached is not null) job.SeedPeakTable(cached.PeakTable);
-            long total = job.TotalFrames;
-            double sr = job.SampleRate;
             void Report()
             {
+                var status = job.GetStatus();
                 var peaks = new float[ImportPeakBuckets * 2];
                 int n = job.ReadPeaks(peaks, ImportPeakBuckets);
-                double frac = total > 0 ? (double)job.DecodedFrames / total : 0;
-                progress.Report(new ImportTick(peaks, n, frac, total, sr));
+                double frac = status.TotalFrames > 0 ? (double)status.DecodedFrames / status.TotalFrames : 0;
+                progress.Report(new ImportTick(peaks, n, frac, status.TotalFrames, status.SampleRate));
             }
             Report();
             var sinceTick = Stopwatch.StartNew();
@@ -196,15 +229,15 @@ public partial class MainWindow
                 if (r == 0) break;
                 if (sinceTick.ElapsedMilliseconds >= ImportTickMs) { Report(); sinceTick.Restart(); }
             }
-            total = job.TotalFrames;   // a truncated file reports fewer frames once done
             Report();
+            ct.ThrowIfCancellationRequested();
 
             // The library index usually knows a sample already (the Files tab scanned it); a file
             // from elsewhere is analysed now — from the buffer just decoded — and remembered.
             var index = SampleIndex;
             var info = index.Get(path);
-            SampleAnalysis? measured = null;
-            if (info is null && (measured = job.Analyze()) is not null) info = index.Store(path, measured);
+            Nota.Application.Samples.SampleAnalysis? measured = null;
+            if (info is null && (measured = job.Analyze().ToApplication()) is not null) info = index.Store(path, measured);
             double bpm = cached?.Bpm ?? measured?.Bpm ?? job.DetectTempo();
             if (key is not null && cached is null) _analysis.Store(key, new AudioAnalysis(job.ReadPeakTable(), bpm), project);
             return (job, bpm, info);
@@ -220,7 +253,7 @@ public partial class MainWindow
     // UI thread only installs the finished cache, so a long file no longer stutters the app.
     private async Task BuildImportWarpAsync(string name, Func<bool> alive)
     {
-        long total = Engine.WarpBuildRemaining;
+        long total = LiveEngine.Tracks.WarpBuildRemaining;
         await PollWarpBuildAsync(alive, remaining =>
         {
             double frac = total > 0 ? Math.Clamp(1.0 - (double)remaining / total, 0.0, 1.0) : 1.0;
@@ -233,8 +266,9 @@ public partial class MainWindow
     // and idempotent, so they simply share the work.
     private async Task PollWarpBuildAsync(Func<bool>? alive = null, Action<long>? progress = null)
     {
+        var tracks = LiveEngine.Tracks;
         long remaining;
-        while ((alive?.Invoke() ?? true) && (remaining = Engine.WarpBuildPoll()) > 0)
+        while (!_importsStopping && (alive?.Invoke() ?? true) && (remaining = tracks.WarpBuildPoll()) > 0)
         {
             progress?.Invoke(remaining);
             await Task.Delay(WarpPollMs);
@@ -243,11 +277,6 @@ public partial class MainWindow
 
     private const int WarpPollMs = 15;
 
-    private bool TrackExists(int trackId)
-    {
-        int n = Engine.TrackCount;
-        for (int i = 0; i < n; i++)
-            if (Engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId) return true;
-        return false;
-    }
+    private bool TrackExists(int trackId) =>
+        trackId != LiveEngine.MasterTrack.Id && LiveEngine.Tracks.FindById(trackId) is not null;
 }

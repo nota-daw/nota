@@ -86,7 +86,7 @@ internal static class ArrangementAutomationRenderTests
             using (normal)
             using (frozen)
             {
-                bool froze = new TrackFreezer().Freeze(frozen, source, 4, restoreLoop: false, restoreMetronome: false);
+                bool froze = new TrackFreezer().Freeze(frozen.RawEngine, source, 4, restoreLoop: false, restoreMetronome: false);
                 normal.Play();
                 frozen.Play();
                 double error = RelativeError(Render(normal, 32000, 509, offline: false),
@@ -179,7 +179,7 @@ internal static class ArrangementAutomationRenderTests
             using (normal)
             using (frozen)
             {
-                bool froze = new TrackFreezer().Freeze(frozen, source, 4, restoreLoop: false, restoreMetronome: false);
+                bool froze = new TrackFreezer().Freeze(frozen.RawEngine, source, 4, restoreLoop: false, restoreMetronome: false);
                 normal.Play();
                 frozen.Play();
                 double error = RelativeError(Render(normal, 32000, 509, offline: false),
@@ -465,7 +465,7 @@ internal static class ArrangementAutomationRenderTests
                 float[] reference = Render(live, 32000, 509, offline: false);
                 double error = RelativeError(reference, Render(export, 32000, 8192, offline: true));
                 yield return (error < 2e-5, $"DynamicEq dynamic band automation matches export ({error:E2})");
-                bool froze = new TrackFreezer().Freeze(freeze, dynTrack, 4, restoreLoop: false, restoreMetronome: false);
+                bool froze = new TrackFreezer().Freeze(freeze.RawEngine, dynTrack, 4, restoreLoop: false, restoreMetronome: false);
                 freeze.Play();
                 double frozen = RelativeError(reference, Render(freeze, 32000, 251, offline: false));
                 yield return (froze && frozen < 2e-5, $"DynamicEq dynamic band automation matches Freeze ({frozen:E2})");
@@ -504,7 +504,7 @@ internal static class ArrangementAutomationRenderTests
             float[] reference = Render(live, 32000, 509, offline: false);
             double error = RelativeError(reference, Render(export, 32000, 8192, offline: true));
             yield return (error < 2e-5, $"Volt Filter 1 Freq automation matches export ({error:E2})");
-            bool froze = new TrackFreezer().Freeze(freeze, track, 4, restoreLoop: false, restoreMetronome: false);
+            bool froze = new TrackFreezer().Freeze(freeze.RawEngine, track, 4, restoreLoop: false, restoreMetronome: false);
             freeze.Play();
             double frozen = RelativeError(reference, Render(freeze, 32000, 251, offline: false));
             yield return (froze && frozen < 2e-5, $"Volt Filter 1 Freq automation matches Freeze ({frozen:E2})");
@@ -591,7 +591,7 @@ internal static class ArrangementAutomationRenderTests
                 float[] reference = Render(live, 32000, 509, offline: false);
                 double error = RelativeError(reference, Render(export, 32000, 8192, offline: true));
                 yield return (error < 2e-5, $"Effect Rack macro automation matches export ({error:E2})");
-                bool froze = new TrackFreezer().Freeze(freeze, track, 4, restoreLoop: false, restoreMetronome: false);
+                bool froze = new TrackFreezer().Freeze(freeze.RawEngine, track, 4, restoreLoop: false, restoreMetronome: false);
                 freeze.Play();
                 double frozen = RelativeError(reference, Render(freeze, 32000, 251, offline: false));
                 yield return (froze && frozen < 2e-5, $"Effect Rack macro automation matches Freeze ({frozen:E2})");
@@ -868,7 +868,7 @@ internal static class ArrangementAutomationRenderTests
                 float[] reference = Render(live, 32000, 509, offline: false);
                 double error = RelativeError(reference, Render(offline, 32000, 8192, offline: true));
                 yield return (error < 2e-5, $"Aurora Pitch Bend in {target} matches export ({error:E2})");
-                bool froze = new TrackFreezer().Freeze(freeze, track, 4, restoreLoop: false, restoreMetronome: false);
+                bool froze = new TrackFreezer().Freeze(freeze.RawEngine, track, 4, restoreLoop: false, restoreMetronome: false);
                 freeze.Play();
                 double frozen = RelativeError(reference, Render(freeze, 32000, 251, offline: false));
                 yield return (froze && frozen < 2e-5, $"Aurora Pitch Bend in {target} matches Freeze ({frozen:E2})");
@@ -889,7 +889,7 @@ internal static class ArrangementAutomationRenderTests
                 export.Play();
                 float[] reference = Render(live, frames, 512, offline: false);
                 double exported = RelativeError(reference, Render(export, frames, 8192, offline: true));
-                bool froze = new TrackFreezer().Freeze(freeze, track, 4, restoreLoop: false, restoreMetronome: false);
+                bool froze = new TrackFreezer().Freeze(freeze.RawEngine, track, 4, restoreLoop: false, restoreMetronome: false);
                 freeze.Play();
                 double frozen = RelativeError(reference, Render(freeze, frames, 509, offline: false));
                 yield return (exported < 2e-5, $"Aurora Pitch Bend automation at {rate} Hz matches export ({exported:E2})");

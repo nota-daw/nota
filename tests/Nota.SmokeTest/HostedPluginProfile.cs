@@ -4,6 +4,8 @@
 // Opt-in profile of an installed, licensed VST3. Offline device-path calls produce
 // no hardware audio and use an isolated catalog; never part of the normal smoke run.
 
+using Nota.Engine;
+using AutomationPoint = Nota.Application.AutomationPoint;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -36,7 +38,7 @@ internal static class HostedPluginProfile
         if (OperatingSystem.IsWindows())
             while (PeekMessage(out var message, IntPtr.Zero, 0, 0, 1))
             { TranslateMessage(in message); DispatchMessage(in message); }
-        else NotaEngine.PumpPluginHost();
+        else PluginHost.Pump();
     }
 
     public static void Run(string pluginPath, int frames = 128, int rate = 48000)
@@ -45,10 +47,10 @@ internal static class HostedPluginProfile
         NotaEngine.SetDataDir(scratch);
         string native = Path.GetFullPath("src/native/nota.engine/build");
         string worker = Path.Combine(native, OperatingSystem.IsWindows() ? "nota-scanworker.exe" : "nota-scanworker");
-        NotaEngine.ScanPlugins(worker, Path.GetDirectoryName(pluginPath)!, false);
+        PluginHost.Scan(worker, Path.GetDirectoryName(pluginPath)!, false);
         string name = Path.GetFileNameWithoutExtension(pluginPath);
-        int catalog = Enumerable.Range(0, NotaEngine.PluginCount)
-            .First(i => NotaEngine.PluginDescription(i)?.Contains(name, StringComparison.OrdinalIgnoreCase) == true);
+        int catalog = Enumerable.Range(0, PluginHost.Count)
+            .First(i => PluginHost.GetDescription(i)?.Contains(name, StringComparison.OrdinalIgnoreCase) == true);
         foreach (var (instances, helpers) in new[] { (1, 4), (4, 0), (4, 4) })
         {
             Console.WriteLine($"PROFILE loading {instances} {name}, helpers={helpers}; {rate} Hz / {frames} frames");

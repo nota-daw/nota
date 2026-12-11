@@ -21,6 +21,8 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
+using Nota.Engine;
+
 /// <summary>Audio-clip → MIDI conversion modes (arrangement clip context menu).</summary>
 public enum ClipConvertMode { Drums, Slice, Melody, Harmony }
 
@@ -229,6 +231,7 @@ public sealed partial class ArrangementView : UserControl
     }
 
     private IAudioEngine? _engine;
+    private Engine? _liveEngine;
 
     private readonly RulerControl _ruler;
     private readonly LaneControl _lanes;
@@ -582,17 +585,16 @@ public sealed partial class ArrangementView : UserControl
         DetachedFromVisualTree += (_, _) => StopTrackZoom();
     }
 
-    public IAudioEngine? Engine
+    public ArrangementView(Engine liveEngine, IAudioEngine engine) : this() => AttachEngine(liveEngine, engine);
+
+    internal void AttachEngine(Engine? liveEngine, IAudioEngine? engine)
     {
-        get => _engine;
-        set
-        {
-            if (!ReferenceEquals(_engine, value) && _mappingHandle != 0) _footerLanes.CancelGesture();
-            if (_engine is not null) _engine.AutomationTouched -= OnAutomationTouched;
-            _engine = value;
-            if (_engine is not null) _engine.AutomationTouched += OnAutomationTouched;
-            Refresh();
-        }
+        if (_mappingHandle != 0 && !ReferenceEquals(_liveEngine, liveEngine)) _footerLanes.CancelGesture();
+        if (_liveEngine is not null) _liveEngine.Automation.WriteStarted -= OnAutomationWriteStarted;
+        _liveEngine = liveEngine;
+        _engine = engine;
+        if (_liveEngine is not null) _liveEngine.Automation.WriteStarted += OnAutomationWriteStarted;
+        Refresh();
     }
 
     public double PixelsPerBeat => _pixelsPerBeat;
@@ -682,8 +684,7 @@ public sealed partial class ArrangementView : UserControl
         // Only reload while actually recording: automation record on + playing + no
         // hand-drag in progress. Otherwise this would clobber manual envelope editing.
         if (!_automationMode) return;
-        var eng = _engine;
-        if (eng is not { IsPlaying: true } || !eng.AutomationRecording) return;
+        if (_liveEngine is not { } engine || !engine.Transport.IsPlaying || !engine.Automation.IsRecording) return;
         if (_lanes.IsEditingPoint || _footerLanes.IsEditingPoint) return;
         foreach (var t in _tracks) LoadAutoPoints(t);
         foreach (var t in _returns) LoadAutoPoints(t);
@@ -1178,7 +1179,7 @@ public sealed partial class ArrangementView : UserControl
         _returns.Clear();
         _link = null;   // group Link sets (specs/076): rebuilt on next use
         var takePeaks = new Dictionary<(int, int, long), (float[], int)>();
-        if (_engine is { } eng)
+        if (_engine is { } eng && _liveEngine is { } engine)
         {
             int n = eng.TrackCount;
             for (int i = 0; i < n; i++)
@@ -1204,12 +1205,13 @@ public sealed partial class ArrangementView : UserControl
                     Name = IsProcessingTrack(ti.Id) ? Loc.T("arrangement.processing") : TrackNames.Of(eng, ti),
                     Volume = ti.Volume,
                     Pan = ti.Pan,
-                    EditLink = ti.IsGroup && eng.GetTrackEditLink(ti.Id),   // group Link (specs/076)
+                    EditLink = ti.IsGroup && _liveEngine?.Tracks.FindById(ti.Id)?.IsEditLinked == true,   // group Link (specs/076)
                 };
+                var track = _automationMode || ti.Type == 0 || ti.ClipCount > 0 ? engine.Tracks.At(i) : null;
                 if (_automationMode)
                 {
                     // First visit to this track's lane: show its first automated param, not Volume.
-                    if (!_autoTargets.TryGetValue(ti.Id, out var sel) && FirstAutomatedTarget(eng, ti.Id) is { } first)
+                    if (!_autoTargets.TryGetValue(ti.Id, out var sel) && FirstAutomatedTarget(track?.Automation) is { } first)
                         _autoTargets[ti.Id] = sel = first;
                     if (_autoTargets.ContainsKey(ti.Id))
                     {
@@ -1220,29 +1222,31 @@ public sealed partial class ArrangementView : UserControl
                     tvm.AutoLabel = AutoLabelFor(tvm);
                     LoadAutoPoints(tvm);
                 }
-                for (int c = 0; c < ti.ClipCount; c++)
+                var clips = track?.Clips;
+                for (int c = 0; clips is not null && c < ti.ClipCount; c++)
                 {
-                    if (!eng.TryGetClipInfo(ti.Id, c, out var ci)) continue;
+                    if (!clips.TryGetSnapshot(c, out var ci)) continue;
+                    bool midi = ci.Kind == ClipKind.Midi;
                     var cvm = new ClipVM
                     {
                         ClipIndex = c,
                         StartBeat = ci.StartBeat,
                         LengthBeats = ci.LengthBeats,
-                        IsMidi = ci.IsMidi,
-                        SharesSource = eng.GetClipSourceId(ti.Id, c) != 0,
-                        ArrangementLoop = eng.GetArrangementClipLoop(ti.Id, c),
+                        IsMidi = midi,
+                        SharesSource = clips.GetSourceId(c) != 0,
+                        ArrangementLoop = clips.GetArrangementLoop(c),
                         Active = ci.IsActive,
-                        Name = eng.GetClipName(ti.Id, c),
+                        Name = clips.GetName(c),
                     };
-                    NotaAudioClipInfo ai = default;
-                    bool audioInfo = !ci.IsMidi && eng.TryGetAudioClipInfo(ti.Id, c, out ai);
+                    AudioClipInfo ai = default;
+                    bool audioInfo = !midi && clips.TryGetAudioClipInfo(c, out ai);
                     // A warped clip's peaks also follow its warp markers, which the key can't see:
                     // it is always re-read.
-                    if (audioInfo && ai.WarpEnabled == 0) cvm.PeakSource = PeakSourceKey.Of(ai);
+                    if (audioInfo && !ai.WarpEnabled) cvm.PeakSource = PeakSourceKey.Of(ai);
                     ClipVM? same = null;
-                    if (ci.IsMidi)
+                    if (midi)
                     {
-                        cvm.Notes = eng.GetClipNotes(ti.Id, c);
+                        cvm.Notes = MidiEditorData.ToEditorNotes(clips.GetNotes(c));
                     }
                     else if (movedClips is not null && cvm.PeakSource is { } src
                              && movedClips.TryGetValue((ti.Id, src, ci.LengthBeats), out same))
@@ -1272,32 +1276,40 @@ public sealed partial class ArrangementView : UserControl
                         const int buckets = 2048;
                         var peaks = new float[buckets * 2];
                         var rms = new float[buckets];
-                        cvm.PeakCount = eng.GetClipPeaks(ti.Id, c, peaks, buckets, rms, useOverview: true);
+                        cvm.PeakCount = clips.ReadPeaks(c, peaks, buckets, rms, useOverview: true);
                         cvm.Peaks = peaks;
                         cvm.Rms = rms;
                     }
                     if (audioInfo)
                     {
-                        cvm.Warped = ai.WarpEnabled != 0 && ai.WarpBeats > 0;
-                        cvm.RetainedWarpTiming = cvm.Warped && eng.HasRetainedAudioTiming(ti.Id, c);
+                        cvm.Warped = ai.WarpEnabled && ai.WarpBeats > 0;
+                        cvm.RetainedWarpTiming = cvm.Warped && clips.HasRetainedAudioTiming(c);
                         if (cvm.Warped)
                             cvm.PeakSourceSpan = (ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats) - ai.WarpPlayStart;
-                        else if (eng.TryGetSampleInfo(ai.SampleId, out var sample) && sample.SampleRate > 0)
+                        else if (engine.Audio.TryGetSampleInfo(ai.SampleId, out var sample) && sample.SampleRate > 0)
                         {
                             double frames = sample.Frames - ai.SourceOffsetFrames;
                             if (ai.LengthFrames > 0) frames = Math.Min(frames, ai.LengthFrames);
                             cvm.PeakSourceSpan = frames / sample.SampleRate / Math.Pow(2, ai.PitchSemitones / 12.0);
                         }
                         if (cvm.ArrangementLoop is not null)
-                            cvm.AudioLoopTiming = eng.GetAudioLoopTiming(ti.Id, c);
+                            cvm.AudioLoopTiming = clips.GetAudioLoopTiming(c);
                         cvm.Gain = ai.Gain;
-                        cvm.Adsr = eng.GetClipAdsr(ti.Id, c);
-                        cvm.TakeId = eng.ClipTakeId(ti.Id, c);
+                        var adsr = clips.GetAdsr(c);
+                        cvm.Adsr = new ClipAdsr
+                        {
+                            AttackBeats = adsr.AttackBeats,
+                            DecayBeats = adsr.DecayBeats,
+                            ReleaseBeats = adsr.ReleaseBeats,
+                            Sustain = adsr.Sustain,
+                            Reserved = adsr.Reserved,
+                        };
+                        cvm.TakeId = track?.GetClipTakeId(c) ?? 0;
                         cvm.SourceOffsetFrames = ai.SourceOffsetFrames;
                     }
                     tvm.Clips.Add(cvm);
                 }
-                if (ti.Type == 0) LoadTakes(eng, tvm, takePeaks);
+                if (ti.Type == 0 && track is not null) LoadTakes(track, tvm, takePeaks);
                 MarkClipRuns(tvm);
                 (tvm.IsReturn ? _returns : _tracks).Add(tvm);
             }
@@ -1463,12 +1475,12 @@ public sealed partial class ArrangementView : UserControl
     /// <paramref name="beat"/> (double-click on empty lane space). Selects the new clip.</summary>
     internal void AddMidiClipAt(int trackId, double beat)
     {
-        if (_engine is null) return;
+        if (_liveEngine?.Tracks.FindById(trackId)?.Clips is not { } clips) return;
         double bar = Math.Max(1, _beatsPerBar);
         double start = Math.Max(0, Math.Floor(beat / bar) * bar);
-        int idx = _engine.AddMidiClip(trackId, start, bar);
+        bool created = clips.TryAddMidi(start, bar, out int idx);
         Refresh();
-        if (idx >= 0) { SelTrackId = trackId; SelClipIndex = idx; UpdateHeaderSelection(); Redraw(); }
+        if (created) { SelTrackId = trackId; SelClipIndex = idx; UpdateHeaderSelection(); Redraw(); }
     }
 
     // The whole clip selection as an engine block: the multi-selection when non-empty,
@@ -1481,13 +1493,16 @@ public sealed partial class ArrangementView : UserControl
         return Array.Empty<(int, int)>();
     }
 
+    private static ClipRef[] ToClipRefs((int TrackId, int ClipIndex)[] clips)
+        => Array.ConvertAll(clips, static clip => new ClipRef(clip.TrackId, clip.ClipIndex));
+
     // Re-select exactly the clips the last block paste/duplicate produced.
     // A move passes its map (old clip → new clip), so each clip picked alone with ⌥ stays alone
     // (specs/076); without one (duplicate, paste) the choice carries over when every clip had it.
     private void ReselectPlaced(ClipBlockMove? move = null)
     {
-        if (_engine is null) return;
-        var placed = _engine.LastPlacedClips();
+        if (_liveEngine is not { } engine) return;
+        var placed = Array.ConvertAll(engine.Tracks.GetLastPlacedClips(), static clip => (clip.TrackId, clip.Index));
         if (placed.Length > 0)
         {
             var aloneBefore = _selAlone.Where(c => _sel.Contains(c)).ToList();
@@ -1515,9 +1530,9 @@ public sealed partial class ArrangementView : UserControl
     /// (keyboard Cmd+D / context menu). The copies become the new selection. False if none.</summary>
     public bool DuplicateSelectedClip()
     {
-        if (_engine is null) return false;
+        if (_liveEngine is not { } engine) return false;
         var sel = SelectionBlock();
-        if (sel.Length == 0 || _engine.DuplicateClipBlock(sel) < 0) return false;
+        if (sel.Length == 0 || engine.Tracks.DuplicateClipBlock(ToClipRefs(sel)) < 0) return false;
         Refresh();
         ReselectPlaced();
         return true;
@@ -1526,9 +1541,9 @@ public sealed partial class ArrangementView : UserControl
     /// <summary>Copies the whole clip selection (with its automation) to the block clipboard.</summary>
     public bool CopySelectedClip()
     {
-        if (_engine is null) return false;
+        if (_liveEngine is not { } engine) return false;
         var sel = SelectionBlock();
-        if (sel.Length == 0 || !_engine.CopyClipBlock(sel)) return false;
+        if (sel.Length == 0 || !engine.Tracks.CopyClipBlock(ToClipRefs(sel))) return false;
         ClipTransfer.TookFromArrangement();
         FocusTopTrackOf(sel);
         return true;
@@ -1538,10 +1553,10 @@ public sealed partial class ArrangementView : UserControl
     /// the clips and their track automation.</summary>
     public bool CutSelectedClip()
     {
-        if (_engine is null) return false;
+        if (_liveEngine is not { } engine) return false;
         var sel = SelectionBlock();
         bool cut = false;
-        if (sel.Length > 0) RemovingClips(sel.Select(c => c.trackId), () => cut = _engine.CutClipBlock(sel));
+        if (sel.Length > 0) RemovingClips(sel.Select(c => c.trackId), () => cut = engine.Tracks.CutClipBlock(ToClipRefs(sel)));
         if (!cut) return false;
         ClipTransfer.TookFromArrangement();
         FocusTopTrackOf(sel);
@@ -1555,9 +1570,9 @@ public sealed partial class ArrangementView : UserControl
     /// A slot copied in the Session view lands the same way.</summary>
     public bool PasteClipboardAt(int trackId, double atBeat)
     {
-        if (_engine is null || trackId <= 0) return false;
+        if (_liveEngine is not { } engine || trackId <= 0) return false;
         if (ClipTransfer.FromSession) return PasteSessionSlot(atBeat, trackId);
-        if (_engine.PasteClipBlock(atBeat, trackId) <= 0) return false;
+        if (engine.Tracks.PasteClipBlock(atBeat, trackId) <= 0) return false;
         Refresh();
         ReselectPlaced();
         return true;
@@ -1569,12 +1584,12 @@ public sealed partial class ArrangementView : UserControl
     /// Session view: on its own track).</summary>
     public bool PasteClipboard()
     {
-        if (_engine is null) return false;
+        if (_liveEngine is not { } engine) return false;
         double at = Math.Max(0.0, _playheadBeats);
         int dest = PasteTargetTrackId();
         if (ClipTransfer.FromSession) return PasteSessionSlot(at, dest);
-        if (_engine.ClipboardBlockCount() == 0) return false;
-        if (_engine.PasteClipBlock(at, dest) <= 0)
+        if (engine.Tracks.ClipboardBlockCount == 0) return false;
+        if (engine.Tracks.PasteClipBlock(at, dest) <= 0)
         {
             if (dest <= 0) return false;
             StatusMessage?.Invoke(Loc.T("arrangement.paste_a_midi_clip_onto"));
@@ -1603,15 +1618,16 @@ public sealed partial class ArrangementView : UserControl
     // slot moves, emptying its slot in the same undo step.
     private bool PasteSessionSlot(double atBeat, int destTrackId)
     {
-        if (_engine is null || ClipTransfer.Slot is not { } src) return false;
-        _engine.BeginUndoGroup();
+        if (_liveEngine is not { } engine || ClipTransfer.Slot is not { } src) return false;
+        engine.History.BeginGroup();
         int placed;
         try
         {
-            placed = _engine.SessionSlotsToArrangement(new[] { (src.TrackId, src.Scene) }, atBeat, destTrackId);
-            if (placed > 0 && src.Cut) _engine.ClearSessionSlot(src.TrackId, src.Scene);
+            placed = engine.Tracks.SessionSlotsToArrangement([new ClipRef(src.TrackId, src.Scene)], atBeat, destTrackId);
+            if (placed > 0 && src.Cut && engine.Tracks.FindById(src.TrackId) is { } track)
+                engine.Session.TryClearSlot(track, src.Scene);
         }
-        finally { _engine.EndUndoGroup(); }
+        finally { engine.History.EndGroup(); }
         if (placed <= 0)
         {
             StatusMessage?.Invoke(Loc.T("arrangement.paste_a_midi_clip_onto"));
@@ -1624,7 +1640,7 @@ public sealed partial class ArrangementView : UserControl
     }
 
     /// <summary>True when ⌘V has something to paste onto the timeline (drives menu enablement).</summary>
-    public bool HasClipClipboard => _engine is not null && (ClipTransfer.FromSession || _engine.ClipboardBlockCount() > 0);
+    public bool HasClipClipboard => _liveEngine is { } engine && (ClipTransfer.FromSession || engine.Tracks.ClipboardBlockCount > 0);
 
     /// <summary>Copy to Session (⌘⇧C): the clip selection into session slots — each track's clips,
     /// in time order, down consecutive slots of one scene row; <paramref name="startScene"/> -1 =
@@ -1632,10 +1648,10 @@ public sealed partial class ArrangementView : UserControl
     /// filled, or -1 when nothing was copied.</summary>
     public int CopySelectionToSession(int startScene = -1)
     {
-        if (_engine is null) return -1;
+        if (_liveEngine is not { } engine) return -1;
         var sel = SelectionBlock();
         if (sel.Length == 0) return -1;
-        int scene = _engine.ArrangementClipsToSession(sel, startScene);
+        int scene = engine.Tracks.ArrangementClipsToSession(ToClipRefs(sel), startScene);
         if (scene < 0) return -1;
         SessionChanged?.Invoke();
         StatusMessage?.Invoke(sel.Length == 1 ? Loc.F("arrangement.copied_clip_to_session_scene", scene + 1)
@@ -2032,9 +2048,9 @@ public sealed partial class ArrangementView : UserControl
     /// ripple; req 5.3). Consumes the key whenever a range is active.</summary>
     public bool DeleteTimeSelection()
     {
-        if (_engine is null || !HasTimeSelection) return false;
+        if (_liveEngine is not { } engine || !HasTimeSelection) return false;
         var ids = TimeSelectionTrackIds();
-        if (ids.Length > 0) RemovingClips(ids, () => _engine.DeleteClipsInRange(ids, _timeSelStart, _timeSelEnd));
+        if (ids.Length > 0) RemovingClips(ids, () => engine.Tracks.DeleteClipsInRange(ids, _timeSelStart, _timeSelEnd));
         Refresh();
         return true;
     }
@@ -2043,9 +2059,9 @@ public sealed partial class ArrangementView : UserControl
     /// edges, so the selected slice becomes its own clip(s). False when there's no range.</summary>
     public bool SplitTimeSelection()
     {
-        if (_engine is null || !HasTimeSelection) return false;
+        if (_liveEngine is not { } engine || !HasTimeSelection) return false;
         var ids = TimeSelectionTrackIds();
-        if (ids.Length == 0 || !_engine.SplitClipsInRange(ids, _timeSelStart, _timeSelEnd)) return false;
+        if (ids.Length == 0 || !engine.Tracks.SplitClipsInRange(ids, _timeSelStart, _timeSelEnd)) return false;
         Refresh();
         ClipsSplit?.Invoke();
         return true;
@@ -2057,7 +2073,7 @@ public sealed partial class ArrangementView : UserControl
     /// nothing to consolidate.</summary>
     public bool ConsolidateSelection()
     {
-        if (_engine is null) return false;
+        if (_liveEngine is not { } engine) return false;
         int[] ids;
         double start, end;
         if (HasTimeSelection)
@@ -2074,7 +2090,7 @@ public sealed partial class ArrangementView : UserControl
                 { start = Math.Min(start, c.StartBeat); end = Math.Max(end, c.StartBeat + c.LengthBeats); }
             ids = sel.Select(s => s.trackId).Distinct().ToArray();
         }
-        if (ids.Length == 0 || end <= start || !_engine.ConsolidateRange(ids, start, end)) return false;
+        if (ids.Length == 0 || end <= start || !engine.Tracks.ConsolidateRange(ids, start, end)) return false;
         Refresh();
         ReselectPlaced();
         return true;
@@ -2086,9 +2102,9 @@ public sealed partial class ArrangementView : UserControl
     /// False when there's no range or it covers no clip.</summary>
     public bool CopyTimeSelection()
     {
-        if (_engine is null || !HasTimeSelection) return false;
+        if (_liveEngine is not { } engine || !HasTimeSelection) return false;
         var ids = TimeSelectionTrackIds();
-        if (ids.Length == 0 || !_engine.CopyRange(ids, _timeSelStart, _timeSelEnd)) return false;
+        if (ids.Length == 0 || !engine.Tracks.CopyRange(ids, _timeSelStart, _timeSelEnd)) return false;
         ClipTransfer.TookFromArrangement();
         FocusTrackId = ids[0];
         return true;
@@ -2098,10 +2114,10 @@ public sealed partial class ArrangementView : UserControl
     /// removed (one undo step). The range stays selected. False when nothing was cut.</summary>
     public bool CutTimeSelection()
     {
-        if (_engine is null || !HasTimeSelection) return false;
+        if (_liveEngine is not { } engine || !HasTimeSelection) return false;
         var ids = TimeSelectionTrackIds();
         bool cut = false;
-        if (ids.Length > 0) RemovingClips(ids, () => cut = _engine.CutRange(ids, _timeSelStart, _timeSelEnd));   // editors follow (#647)
+        if (ids.Length > 0) RemovingClips(ids, () => cut = engine.Tracks.CutRange(ids, _timeSelStart, _timeSelEnd));   // editors follow (#647)
         if (!cut) return false;
         ClipTransfer.TookFromArrangement();
         FocusTrackId = ids[0];
@@ -2113,9 +2129,9 @@ public sealed partial class ArrangementView : UserControl
     /// the copy, so repeated presses chain (req 4.1-range).</summary>
     public bool DuplicateTimeSelection()
     {
-        if (_engine is null || !HasTimeSelection) return false;
+        if (_liveEngine is not { } engine || !HasTimeSelection) return false;
         var ids = TimeSelectionTrackIds();
-        double len = ids.Length > 0 ? _engine.DuplicateRange(ids, _timeSelStart, _timeSelEnd) : 0;
+        double len = ids.Length > 0 ? engine.Tracks.DuplicateRange(ids, _timeSelStart, _timeSelEnd) : 0;
         if (len <= 0) return false;
         _timeSelStart = _timeSelEnd;
         _timeSelEnd = _timeSelStart + len;
@@ -2128,9 +2144,9 @@ public sealed partial class ArrangementView : UserControl
     /// onto the copy so repeated presses chain.</summary>
     public bool DuplicateTimeInsert()
     {
-        if (_engine is null || !HasTimeSelection) return false;
+        if (_liveEngine is not { } engine || !HasTimeSelection) return false;
         double len = _timeSelEnd - _timeSelStart;
-        if (!_engine.InsertTime(_timeSelEnd, len, duplicate: true)) return false;
+        if (!engine.Tracks.InsertTime(_timeSelEnd, len, duplicate: true)) return false;
         _timeSelStart = _timeSelEnd;
         _timeSelEnd = _timeSelStart + len;
         Refresh();
@@ -2141,8 +2157,8 @@ public sealed partial class ArrangementView : UserControl
     /// start, pushing everything after it right on every track. The selection stays on the gap.</summary>
     public bool InsertSilenceAtTimeSelection()
     {
-        if (_engine is null || !HasTimeSelection) return false;
-        if (!_engine.InsertTime(_timeSelStart, _timeSelEnd - _timeSelStart, duplicate: false)) return false;
+        if (_liveEngine is not { } engine || !HasTimeSelection) return false;
+        if (!engine.Tracks.InsertTime(_timeSelStart, _timeSelEnd - _timeSelStart, duplicate: false)) return false;
         Refresh();
         return true;
     }
@@ -2189,7 +2205,7 @@ public sealed partial class ArrangementView : UserControl
     /// touch and at least one of them is selected. One undo step. False when nothing changed.</summary>
     public bool FadeSelectedSplits()
     {
-        if (_engine is null || _sel.Count == 0) return false;
+        if (_liveEngine is not { } engine || _sel.Count == 0) return false;
         var tracks = new int[_sel.Count];
         var clips = new int[_sel.Count];
         int i = 0;
@@ -2199,7 +2215,7 @@ public sealed partial class ArrangementView : UserControl
             clips[i] = s.clip;
             i++;
         }
-        if (!_engine.FadeSplits(tracks, clips)) return false;
+        if (!engine.Tracks.FadeSplits(tracks, clips)) return false;
         Refresh();
         // The open audio editor caches the ADSR it loaded. Both sides of each join have to
         // reload, including a neighbour that was not selected, or the next edit writes the
@@ -2252,7 +2268,7 @@ public sealed partial class ArrangementView : UserControl
     internal void SeekTo(double beat)
     {
         beat = Math.Max(0, Snap(beat));
-        _engine?.Seek(beat);
+        _liveEngine?.Transport.Seek(beat);
         SetPlayhead(beat);   // immediate visual feedback (the timer keeps it in sync)
     }
 
@@ -2262,18 +2278,18 @@ public sealed partial class ArrangementView : UserControl
     /// deactivated clip stays on the timeline but plays nothing and is greyed. False if none.</summary>
     public bool ToggleSelectedClipsActive()
     {
-        if (_engine is null) return false;
+        if (_liveEngine?.Tracks is not { } tracks) return false;
         var sel = SelectionBlock();
         if (sel.Length == 0) return false;
         // Deactivate if any is currently active, so a mixed selection turns fully off first.
         bool anyActive = false;
         foreach (var (track, clip) in sel)
-            if (_engine.TryGetClipInfo(track, clip, out var ci) && ci.IsActive) { anyActive = true; break; }
+            if (tracks.TryGetClipSnapshot(track, clip, out var ci) && ci.IsActive) { anyActive = true; break; }
         bool target = !anyActive, any = false;
         foreach (var (track, clip) in sel)
         {
-            if (!_engine.TryGetClipInfo(track, clip, out _)) continue;   // tolerate a stale entry
-            _engine.SetClipActive(track, clip, target);
+            if (tracks.FindById(track)?.Clips is not { } clips || !clips.TryGetSnapshot(clip, out _)) continue;
+            clips.SetActive(clip, target);
             any = true;
         }
         if (any) Refresh();
@@ -2285,19 +2301,19 @@ public sealed partial class ArrangementView : UserControl
     /// selection turns on first, so a mixed state resolves to "all reversed".</summary>
     public bool ToggleSelectedClipsReverse()
     {
-        if (_engine is null) return false;
+        if (_liveEngine?.Tracks is not { } tracks) return false;
         var sel = SelectionBlock();
         if (sel.Length == 0) return false;
         bool anyForward = false, anyAudio = false;
         foreach (var (track, clip) in sel)
-            if (_engine.TryGetAudioClipInfo(track, clip, out var ai))
-            { anyAudio = true; if (ai.Reversed == 0) anyForward = true; }
+            if (tracks.FindById(track)?.Clips is { } clips && clips.TryGetAudioClipInfo(clip, out var ai))
+            { anyAudio = true; if (!ai.Reversed) anyForward = true; }
         if (!anyAudio) return false;
         bool target = anyForward, any = false;
         foreach (var (track, clip) in sel)
         {
-            if (!_engine.TryGetAudioClipInfo(track, clip, out _)) continue;   // MIDI / stale entry
-            _engine.SetClipReverse(track, clip, target);
+            if (tracks.FindById(track)?.Clips is not { } clips || !clips.TryGetAudioClipInfo(clip, out _)) continue;
+            clips.SetReverse(clip, target);
             RaiseClipGeometryChanged(track, clip);   // an open clip editor re-reads the new direction
             any = true;
         }
@@ -2310,12 +2326,12 @@ public sealed partial class ArrangementView : UserControl
 
     internal void MakeClipsUnique(IReadOnlyList<(int Track, int Clip)> members)
     {
-        if (_engine is not { } engine || members.Count == 0) return;
+        if (_liveEngine?.Tracks is not { } tracks || members.Count == 0) return;
         ClipSourcesChanging?.Invoke();
         OneUndoStep(() =>
         {
             foreach (var (track, clip) in members)
-                engine.MakeClipUnique(track, clip);
+                tracks.FindById(track)?.Clips.MakeUnique(clip);
         });
         Refresh();
     }
@@ -2339,7 +2355,7 @@ public sealed partial class ArrangementView : UserControl
 
     public bool DeleteSelectedClips()
     {
-        if (_engine is null || _sel.Count == 0) return false;
+        if (_liveEngine?.Tracks is not { } tracks || _sel.Count == 0) return false;
         // Delete highest clip index first: DeleteClip shifts later indices within a
         // track, and cross-track order is irrelevant. A selection can hold stale entries
         // (it survives edits and isn't cleared in automation mode), so tolerate an index
@@ -2348,7 +2364,7 @@ public sealed partial class ArrangementView : UserControl
         RemovingClips(_sel.Select(c => c.track), () => OneUndoStep(() =>   // a linked delete is one step (specs/076)
         {
             foreach (var (track, clip) in _sel.OrderByDescending(c => c.clip))
-                any |= _engine.TryDeleteClip(track, clip);
+                any |= tracks.FindById(track)?.Clips.Remove(clip) == true;
         }));
         _sel.Clear();
         ClearLinkState();
@@ -2579,7 +2595,7 @@ public sealed partial class ArrangementView : UserControl
             btnRow.Children.Add(ArmToggle(t.Armed, (v, mods) =>
             {
                 t.Armed = v;
-                if (_engine is not null) TrackArming.Set(_engine, t.Id, v, mods);
+                if (_liveEngine is { } engine) TrackArming.Set(engine, t.Id, v, mods);
             }));
 
         // Audio tracks: a monitor key after the arm hears the selected input live.
@@ -2594,31 +2610,31 @@ public sealed partial class ArrangementView : UserControl
         Control? picker = null;
         if (tier != HeaderTier.Compact && (isAudioTrack || t.IsInstrument))
             picker = isAudioTrack ? BuildInputCombo(t.Id, monitor) : BuildMidiSourceCombo(t.Id);
-        else monitor?.SetSource(_engine?.GetTrackRecordInput(t.Id) ?? 0);
+        else monitor?.SetSource(_liveEngine?.Tracks.FindById(t.Id)?.RecordInputSource ?? 0);
 
         // Volume: the value bar with its value written inside. Double-click resets to 0 dB.
-        int volTrackId = t.Id;   // M9-C: record volume moves while playing
+        var track = _liveEngine?.Tracks.FindById(t.Id);
         var fader = new MiniFader(t.Volume) { VerticalAlignment = VerticalAlignment.Center, Default = 1.0, Text = VolumeDbText };
         // One undo step per drag / reset (specs/009): opened before the automation write so a
         // recorded lane and the value undo together, closed after it.
-        var volUndo = _engine is { } ve ? new MixGesture(ve, MixTarget.Volume(volTrackId)) : null;
+        var volUndo = _liveEngine is { } engine ? new MixGesture(engine, MixGestureTarget.Volume(t.Id)) : null;
         fader.GestureBegin += () => volUndo?.Begin();
-        Action<double> setHdrVol = v => _engine?.SetTrackVolume(volTrackId, (float)v);
+        Action<double> setHdrVol = v => { if (track is { IsAvailable: true }) track.SetVolume((float)v); };
         fader.ValueChanged += v => Change(volUndo, v, setHdrVol);
-        fader.GestureBegin += () => _engine?.BeginAutomationWrite(volTrackId, AutomationTarget.Volume, -1, -1, "");
-        fader.GestureEnd   += () => _engine?.EndAutomationWrite(volTrackId, AutomationTarget.Volume, -1, -1, "");
+        fader.GestureBegin += () => WriteMixerAutomation(track, AutomationTarget.Volume, begin: true);
+        fader.GestureEnd   += () => WriteMixerAutomation(track, AutomationTarget.Volume, begin: false);
         fader.GestureEnd   += () => volUndo?.End();
         ValueEntry.Attach(fader, fader.EntryField(Loc.T("common.volume"), VolumeDbText));
         _volFaders[t.Id] = fader;
 
         // Pan: the small knob with its value beside it. Double-click centres.
         var pan = new PanBar(t.Pan) { VerticalAlignment = VerticalAlignment.Center };
-        var panUndo = _engine is { } pe ? new MixGesture(pe, MixTarget.Pan(volTrackId)) : null;
+        var panUndo = _liveEngine is { } mix ? new MixGesture(mix, MixGestureTarget.Pan(t.Id)) : null;
         pan.GestureBegin += () => panUndo?.Begin();
-        Action<double> setHdrPan = p => _engine?.SetTrackPan(volTrackId, (float)p);
+        Action<double> setHdrPan = p => { if (track is { IsAvailable: true }) track.SetPan((float)p); };
         pan.PanChanged  += p => Change(panUndo, p, setHdrPan);
-        pan.GestureBegin += () => _engine?.BeginAutomationWrite(volTrackId, AutomationTarget.Pan, -1, -1, "");
-        pan.GestureEnd   += () => _engine?.EndAutomationWrite(volTrackId, AutomationTarget.Pan, -1, -1, "");
+        pan.GestureBegin += () => WriteMixerAutomation(track, AutomationTarget.Pan, begin: true);
+        pan.GestureEnd   += () => WriteMixerAutomation(track, AutomationTarget.Pan, begin: false);
         pan.GestureEnd   += () => panUndo?.End();
         ValueEntry.Attach(pan, pan.EntryField(Loc.T("common.pan")));
         _panBars[t.Id] = pan;
@@ -2672,7 +2688,7 @@ public sealed partial class ArrangementView : UserControl
                     if (faderMin < FaderSqueezeW)
                     {
                         picker = null;
-                        monitor?.SetSource(_engine?.GetTrackRecordInput(t.Id) ?? 0);
+                        monitor?.SetSource(track?.RecordInputSource ?? 0);
                     }
                     else
                     {
@@ -2766,7 +2782,8 @@ public sealed partial class ArrangementView : UserControl
         var cell = new Grid { Margin = new Thickness(classic ? 4 : 0, 0, 0, 0), Children = { name } };
         name.PointerPressed += (_, e) =>
         {
-            if (e.ClickCount != 2 || !e.GetCurrentPoint(name).Properties.IsLeftButtonPressed || _engine is not { } engine) return;
+            if (e.ClickCount != 2 || !e.GetCurrentPoint(name).Properties.IsLeftButtonPressed
+                || _liveEngine is not { } engine || engine.Tracks.FindById(track.Id) is not { } target) return;
             e.Handled = true;
             var editor = new TextBox
             {
@@ -2782,7 +2799,7 @@ public sealed partial class ArrangementView : UserControl
                 cell.Children.Remove(editor);
                 cell.MinWidth = 0;
                 name.IsVisible = true;
-                if (!save || !ReferenceEquals(_engine, engine)) return;
+                if (!save || !ReferenceEquals(_liveEngine, engine) || !target.IsAvailable) return;
                 bool renameTrack = updated != name.Text;
                 if (renameClips)
                 {
@@ -2790,11 +2807,11 @@ public sealed partial class ArrangementView : UserControl
                     if (!renameTrack && clips.Length == 0) return;
                     OneUndoStep(() =>
                     {
-                        if (renameTrack) engine.SetTrackName(track.Id, updated);
-                        foreach (var clip in clips) engine.SetClipName(track.Id, clip.ClipIndex, updated);
+                        if (renameTrack) target.Name = updated;
+                        foreach (var clip in clips) target.Clips.SetName(clip.ClipIndex, updated);
                     });
                 }
-                else if (renameTrack) engine.SetTrackName(track.Id, updated);
+                else if (renameTrack) target.Name = updated;
                 else return;
                 Refresh();
             }
@@ -3001,7 +3018,7 @@ public sealed partial class ArrangementView : UserControl
         var flyout = new MenuFlyout();
         foreach (var mi in AddTrackItems()) flyout.Items.Add(mi);
         flyout.Items.Add(new Separator());
-        var paste = new MenuItem { Header = Loc.T("arrangement.paste_track"), IsEnabled = _engine.HasTrackClipboard(), Icon = MenuKit.Icon(GlyphKind.Paste), InputGesture = MenuKit.PasteKey };
+        var paste = new MenuItem { Header = Loc.T("arrangement.paste_track"), IsEnabled = _liveEngine?.Tracks.HasClipboard == true, Icon = MenuKit.Icon(GlyphKind.Paste), InputGesture = MenuKit.PasteKey };
         paste.Click += (_, _) => PasteTracksAfter(-1);
         flyout.Items.Add(paste);
         flyout.ShowAt(anchor, showAtPointer: true);
@@ -3035,7 +3052,7 @@ public sealed partial class ArrangementView : UserControl
         MenuItem? recInput = null;
         if (isAudio)
         {
-            var cur = RecordInputPick.Of(_engine, trackId);
+            var cur = RecordInputPick.Of(_liveEngine, trackId);
             string curName = Loc.T("arrangement.ext");
             var choices = new List<MenuItem>();
             void Src(string label, string shortName, RecordInputPick pick)
@@ -3043,11 +3060,11 @@ public sealed partial class ArrangementView : UserControl
                 bool on = pick.Matches(cur);
                 var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = on };
                 // Rebuild so the header's input selector and monitor chip show the new source.
-                mi.Click += (_, _) => { pick.ApplyTo(_engine, trackId); RebuildHeaders(); };
+                mi.Click += (_, _) => { pick.ApplyTo(_liveEngine, trackId); RebuildHeaders(); };
                 choices.Add(mi);
                 if (on) curName = shortName;
             }
-            var hardware = RecordInputPick.HardwareEntries(_engine, trackId, probe: true);
+            var hardware = RecordInputPick.HardwareEntries(_liveEngine, trackId, probe: true);
             foreach (var (pick, label, shortName) in hardware) Src(label, shortName, pick);
             int hwCount = hardware.Count;
             int fixedCount = hardware.Count + 1;   // the hardware entries + Master
@@ -3077,23 +3094,23 @@ public sealed partial class ArrangementView : UserControl
         }
 
         // MIDI input ▸ (instrument tracks): which device and channel reach the track (specs/086).
-        MenuItem? midiInput = vm is { IsInstrument: true } ? MidiInputPick.Menu(_engine, trackId) : null;
+        MenuItem? midiInput = vm is { IsInstrument: true } && _liveEngine is { } live ? MidiInputPick.Menu(live, trackId) : null;
 
         // MIDI from ▸ (instrument tracks only): play another instrument track's MIDI through
         // this track's instrument. The current source is ticked and shown on the item; one that
         // was removed shows as such (#504) rather than as None.
         MenuItem? midiFrom = null;
-        if (vm is { IsInstrument: true })
+        if (vm is { IsInstrument: true } && _liveEngine?.Tracks.FindById(trackId) is { } midiTrack)
         {
-            var currentSources = _engine.GetTrackMidiSources(trackId);
+            var currentSources = midiTrack.GetMidiSources();
             int curSrc = currentSources.Length > 1 ? MidiInputPick.KeepInternalSources : currentSources.FirstOrDefault(-1);
             var others = _tracks.Where(v => v.Id != trackId && v.IsInstrument).ToList();
-            string curName = MidiInputPick.InternalSourcesLabel(_engine, trackId, others.Select(v => (v.Id, v.Name)));
+            string curName = MidiInputPick.InternalSourcesLabel(_liveEngine!, trackId, others.Select(v => (v.Id, v.Name)));
             midiFrom = MenuKit.ValueItem(Loc.T("arrangement.midi_from"), GlyphKind.Note, curName);
             MenuItem Src(string label, int src)
             {
                 var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = curSrc == src };
-                mi.Click += (_, _) => { if (src != MidiInputPick.KeepInternalSources) _engine.SetTrackMidiSource(trackId, src); };
+                mi.Click += (_, _) => { if (src != MidiInputPick.KeepInternalSources && midiTrack.IsAvailable) midiTrack.SetMidiSource(src); };
                 return mi;
             }
             if (currentSources.Length > 1) { midiFrom.Items.Add(Src(curName, MidiInputPick.KeepInternalSources)); midiFrom.Items.Add(new Separator()); }
@@ -3122,7 +3139,7 @@ public sealed partial class ArrangementView : UserControl
         // Clipboard + lifecycle go through the same set commands as the keys (a group carries
         // its children); paste lands right after this track.
         var clipboard = MenuKit.ClipboardGroup(() => CopyTracksToClipboard(one), () => CutTracks(one),
-            () => PasteTracksAfter(trackId), () => DuplicateTracks(one), _engine.HasTrackClipboard());
+            () => PasteTracksAfter(trackId), () => DuplicateTracks(one), _liveEngine?.Tracks.HasClipboard == true);
 
         MenuKit.AddGroups(flyout.Items,
             new Control[] { MenuKit.Header(vm?.Name ?? "", TrackBrush(EffectiveColorIndex(_engine, trackId)), TrackBadge(trackId)) },
@@ -3143,17 +3160,17 @@ public sealed partial class ArrangementView : UserControl
         var sources = new List<(string, int)>();
         void Add(string name, RecordInputPick pick) { sources.Add((name, picks.Count)); picks.Add(pick); }
         // Every switched-on input of the device, then the pairs (specs/086).
-        foreach (var (pick, _, shortName) in RecordInputPick.HardwareEntries(_engine, trackId)) Add(shortName, pick);
+        foreach (var (pick, _, shortName) in RecordInputPick.HardwareEntries(_liveEngine, trackId)) Add(shortName, pick);
         Add(Loc.T("common.master"), RecordInputPick.Track(-1));
         foreach (var v in _tracks) if (v.Id != trackId) Add(v.Name.Length > 0 ? v.Name : Loc.F("common.track_n", v.Id), RecordInputPick.Track(v.Id));
         foreach (var v in _returns) Add(v.Name.Length > 0 ? v.Name : Loc.F("common.return_n", v.Id), RecordInputPick.Track(v.Id));
-        var cur = _engine is null ? new RecordInputPick(0, InputPick.Mono(0)) : RecordInputPick.Of(_engine, trackId);
+        var cur = _liveEngine is null ? new RecordInputPick(0, InputPick.Mono(0)) : RecordInputPick.Of(_liveEngine, trackId);
         int sel = picks.FindIndex(p => p.Matches(cur));
         monitor?.SetSource(sel >= 0 ? cur.Source : 0);
         return InPicker(sources, Math.Max(0, sel), k =>
         {
-            if (_engine is null) return;
-            picks[k].ApplyTo(_engine, trackId);
+            if (_liveEngine is not { } engine) return;
+            picks[k].ApplyTo(engine, trackId);
             monitor?.SetSource(picks[k].Source);
         });
     }
@@ -3170,7 +3187,8 @@ public sealed partial class ArrangementView : UserControl
 
     private MonitorChip MonitorToggle(int trackId)
     {
-        bool state = _engine?.GetTrackMonitor(trackId) ?? false;
+        var track = _liveEngine?.Tracks.FindById(trackId);
+        bool state = track?.Monitor == true;
         bool usable = true;
         var glyph = new Glyph(GlyphKind.Headphones, 11);
         var chip = HeaderKey(glyph);
@@ -3189,8 +3207,10 @@ public sealed partial class ArrangementView : UserControl
         {
             if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
             e.Handled = true;
-            state = !state; Paint();
-            _engine?.SetTrackMonitor(trackId, state);
+            if (track is not { IsAvailable: true }) return;
+            state = !state;
+            track.Monitor = state;
+            Paint();
         };
         return new MonitorChip { Chip = chip, SetSource = src => { usable = src != -1; Paint(); } };
     }
@@ -3202,7 +3222,7 @@ public sealed partial class ArrangementView : UserControl
     {
         // The live input (All inputs / a device, with its channel) or the track it takes MIDI
         // from (specs/086); the picker's values are the entries' indices.
-        if (_engine is not { } engine) return InPicker(new() { (Loc.T("midi_input.all_inputs"), 0) }, 0, _ => { });
+        if (_liveEngine is not { } engine) return InPicker(new() { (Loc.T("midi_input.all_inputs"), 0) }, 0, _ => { });
         var (entries, cur) = MidiInputPick.Compact(engine, trackId,
             _tracks.Where(v => v.IsInstrument).Select(v => (v.Id, v.Name.Length > 0 ? v.Name : Loc.F("common.track_n", v.Id))));
         var sources = entries.Select((en, i) => (en.Label, i)).ToList();
@@ -3273,12 +3293,21 @@ public sealed partial class ArrangementView : UserControl
     // Inline rename popup for a track header (Enter commits, Esc cancels).
     private void PromptRenameTrack(Control anchor, int trackId)
     {
-        if (_engine is null) return;
-        var box = new TextBox { Text = _engine.GetTrackName(trackId), Width = 180, FontSize = 11 };
+        if (_liveEngine is not { } engine || engine.Tracks.FindById(trackId) is not { } track) return;
+        var box = new TextBox { Text = track.Name, Width = 180, FontSize = 11 };
         var flyout = new Flyout { Content = box, Placement = PlacementMode.Bottom };
         box.KeyDown += (_, ke) =>
         {
-            if (ke.Key == Key.Enter) { _engine.SetTrackName(trackId, box.Text ?? ""); Refresh(); flyout.Hide(); ke.Handled = true; }
+            if (ke.Key == Key.Enter)
+            {
+                if (ReferenceEquals(_liveEngine, engine) && track.IsAvailable)
+                {
+                    track.Name = box.Text ?? "";
+                    Refresh();
+                }
+                flyout.Hide();
+                ke.Handled = true;
+            }
             else if (ke.Key == Key.Escape) { flyout.Hide(); ke.Handled = true; }
         };
         flyout.ShowAt(anchor);
@@ -3396,6 +3425,13 @@ public sealed partial class ArrangementView : UserControl
     // ---- Return / Master pinned footer -----------------------------------
     // A value from a control: inside its open undo gesture just set, otherwise a one-off step
     // (specs/009); no engine (design-time) → just set.
+    private void WriteMixerAutomation(Track? track, AutomationTarget target, bool begin)
+    {
+        if (_liveEngine is not { } engine || track is not { IsAvailable: true }) return;
+        if (begin) engine.Automation.BeginWrite(track, target, -1, -1, "");
+        else engine.Automation.EndWrite(track, target, -1, -1, "");
+    }
+
     private static void Change(MixGesture? undo, double value, Action<double> set)
     {
         if (undo is null) set(value); else undo.Change(value, set);
@@ -3461,8 +3497,9 @@ public sealed partial class ArrangementView : UserControl
         {
             var r = _returns[i];
             int id = r.Id;
+            var track = _liveEngine?.Tracks.FindById(id);
             var card = BuildSlimRow(r.Name, r.ColorIndex, id, "Brush.SurfaceCard", r.Volume, h,
-                v => _engine?.SetTrackVolume(id, (float)v), out var meter, out var fader, out var db, ret: r);
+                v => { if (track is { IsAvailable: true }) track.SetVolume((float)v); }, out var meter, out var fader, out var db, ret: r);
             _footerMeters[id] = meter;
             _footerFaders[id] = fader;
             _footerDb[id] = db;
@@ -3536,12 +3573,15 @@ public sealed partial class ArrangementView : UserControl
         db = dbText;
         fader = new MiniFader(volume) { VerticalAlignment = VerticalAlignment.Center, Default = 1.0, Text = VolumeDbText };
         // One undo step per drag / reset (specs/009): the master row targets the master volume.
-        var undo = _engine is { } ue ? new MixGesture(ue, masterSpine ? MixTarget.Master : MixTarget.Volume(trackId)) : null;
+        var track = _liveEngine?.Tracks.FindById(trackId);
+        var undo = _liveEngine is { } ue
+            ? new MixGesture(ue, masterSpine ? MixGestureTarget.Master : MixGestureTarget.Volume(trackId))
+            : null;
         fader.GestureBegin += () => undo?.Begin();
         if (ret is not null)
         {
-            fader.GestureBegin += () => _engine?.BeginAutomationWrite(trackId, AutomationTarget.Volume, -1, -1, "");
-            fader.GestureEnd   += () => _engine?.EndAutomationWrite(trackId, AutomationTarget.Volume, -1, -1, "");
+            fader.GestureBegin += () => WriteMixerAutomation(track, AutomationTarget.Volume, begin: true);
+            fader.GestureEnd   += () => WriteMixerAutomation(track, AutomationTarget.Volume, begin: false);
         }
         fader.GestureEnd   += () => undo?.End();
         // The dB read-out follows the drag, and double-clicking it types a value (as the bar does).
@@ -3591,12 +3631,12 @@ public sealed partial class ArrangementView : UserControl
             if (tier == HeaderTier.Large && ret is not null)
             {
                 var pan = new PanBar(ret.Pan) { VerticalAlignment = VerticalAlignment.Center };
-                var panUndo = _engine is { } pe ? new MixGesture(pe, MixTarget.Pan(trackId)) : null;
+                var panUndo = _liveEngine is { } pe ? new MixGesture(pe, MixGestureTarget.Pan(trackId)) : null;
                 pan.GestureBegin += () => panUndo?.Begin();
-                Action<double> setPan = p => _engine?.SetTrackPan(trackId, (float)p);
+                Action<double> setPan = p => { if (track is { IsAvailable: true }) track.SetPan((float)p); };
                 pan.PanChanged  += p => Change(panUndo, p, setPan);
-                pan.GestureBegin += () => _engine?.BeginAutomationWrite(trackId, AutomationTarget.Pan, -1, -1, "");
-                pan.GestureEnd   += () => _engine?.EndAutomationWrite(trackId, AutomationTarget.Pan, -1, -1, "");
+                pan.GestureBegin += () => WriteMixerAutomation(track, AutomationTarget.Pan, begin: true);
+                pan.GestureEnd   += () => WriteMixerAutomation(track, AutomationTarget.Pan, begin: false);
                 pan.GestureEnd   += () => panUndo?.End();
                 ValueEntry.Attach(pan, pan.EntryField(Loc.T("common.pan")));
                 _footerPans[trackId] = pan;
@@ -3808,15 +3848,13 @@ public sealed partial class ArrangementView : UserControl
     /// <summary>Colour index for a return bus (0/1).</summary>
     internal static int ReturnColorIndex(int returnIdx) => ReturnColorBase + (Math.Max(0, returnIdx) % NotaPalette.ReturnColors.Length);
 
-    /// <summary>The engine's track indices in the order the arrangement lists them: regular
-    /// tracks first, then the returns. A new track is appended after the returns in the
-    /// engine, so views walking the raw order showed it below them (#374).</summary>
-    internal static IEnumerable<int> DisplayOrder(IAudioEngine eng)
+    /// <summary>The return rows in engine order, displayed after the regular track hierarchy.</summary>
+    internal static IEnumerable<(int Index, int Id)> ReturnRows(TrackCollection tracks)
     {
-        int n = eng.TrackCount;
-        for (int pass = 0; pass < 2; pass++)
-            for (int i = 0; i < n; i++)
-                if (eng.TryGetTrackInfo(i, out var ti) && ti.IsReturn == (pass == 1)) yield return i;
+        int count = tracks.Count;
+        for (int i = 0; i < count; i++)
+            if (tracks.TryGetSnapshot(i, out var track) && track.Kind == TrackKind.Return)
+                yield return (i, track.Id);
     }
 
     /// <summary>The effective palette index for a track: its stored colour if set, else its

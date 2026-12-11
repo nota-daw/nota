@@ -34,13 +34,11 @@ internal readonly record struct PluginInfo(string Name, string Vendor, string Fo
         string id = deviceIndex < 0 ? engine.TrackInstrumentPluginId(track) : engine.TrackDevicePluginId(track, deviceIndex);
         string name = engine.DeviceName(track, deviceIndex), vendor = "", format = "";
         if (App.Services?.GetService(typeof(IPluginCatalog)) is IPluginCatalog cat && id.Length > 0
-            && cat.IndexOfId(id) is var ci and >= 0 && cat.Description(ci) is { } desc)
+            && cat.IndexOfId(id) is var ci and >= 0 && cat.Entry(ci) is { } entry)
         {
-            // "Name | Format | inst|fx | Manufacturer"
-            var parts = desc.Split('|');
-            if (parts.Length > 0 && parts[0].Trim().Length > 0) name = parts[0].Trim();
-            if (parts.Length > 1) format = parts[1].Trim();
-            if (parts.Length > 3) vendor = parts[3].Trim();
+            if (entry.Name.Length > 0) name = entry.Name;
+            format = entry.Format;
+            vendor = entry.Vendor;
         }
         if (format.Length == 0 && id.IndexOf('-') is var dash and > 0) format = id[..dash];
         if (format == "AudioUnit") format = "AU";

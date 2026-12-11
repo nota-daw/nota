@@ -95,11 +95,16 @@ public sealed class AutomationController
 
     public bool IsOverridden => NativeMethods.AutomationOverridden(_engine.Handle) != 0;
 
+    /// <summary>Raised synchronously on the calling thread after a write begins.</summary>
+    public event Action<Track, AutomationTarget, int, int, string>? WriteStarted;
+
     public void BeginWrite(Track track, AutomationTarget target, int deviceIndex, int parameterIndex, string parameterId, bool latch = false)
     {
         ArgumentNullException.ThrowIfNull(track);
         track.EnsureOwnedBy(_engine);
-        NativeMethods.BeginAutomationWrite(_engine.Handle, track.Id, (int)target, deviceIndex, parameterIndex, parameterId ?? "", latch ? 1 : 0);
+        string id = parameterId ?? "";
+        NativeMethods.BeginAutomationWrite(_engine.Handle, track.Id, (int)target, deviceIndex, parameterIndex, id, latch ? 1 : 0);
+        WriteStarted?.Invoke(track, target, deviceIndex, parameterIndex, id);
     }
 
     public void EndWrite(Track track, AutomationTarget target, int deviceIndex, int parameterIndex, string parameterId)
@@ -111,12 +116,12 @@ public sealed class AutomationController
 
     public void ReenableAll() => NativeMethods.ReenableAutomation(_engine.Handle);
 
-    internal bool RunAutomationSelfTest() => NativeMethods.AutomationSelfTest(_engine.Handle) != 0;
-    internal bool RunAutomationCurveSelfTest() => NativeMethods.AutomationCurveSelfTest(_engine.Handle) != 0;
-    internal bool RunPluginAutomationSelfTest() => NativeMethods.PluginAutomationSelfTest(_engine.Handle) != 0;
-    internal bool RunRackSelfTest() => NativeMethods.RackSelfTest(_engine.Handle) != 0;
-    internal bool RunAutomationWriteSelfTest() => NativeMethods.AutomationWriteSelfTest(_engine.Handle) != 0;
-    internal bool RunAutomationDeviceRemapSelfTest() => NativeMethods.AutomationDeviceRemapSelfTest(_engine.Handle) != 0;
+    public bool RunAutomationSelfTest() => NativeMethods.AutomationSelfTest(_engine.Handle) != 0;
+    public bool RunAutomationCurveSelfTest() => NativeMethods.AutomationCurveSelfTest(_engine.Handle) != 0;
+    public bool RunPluginAutomationSelfTest() => NativeMethods.PluginAutomationSelfTest(_engine.Handle) != 0;
+    public bool RunRackSelfTest() => NativeMethods.RackSelfTest(_engine.Handle) != 0;
+    public bool RunAutomationWriteSelfTest() => NativeMethods.AutomationWriteSelfTest(_engine.Handle) != 0;
+    public bool RunAutomationDeviceRemapSelfTest() => NativeMethods.AutomationDeviceRemapSelfTest(_engine.Handle) != 0;
 }
 
 public enum AutomationTarget

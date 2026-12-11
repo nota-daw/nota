@@ -16,4 +16,8 @@
     <EmbeddedResource Include="Controllers\DevicePages.json" LogicalName="Nota.ControllerPages.json" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Nota.Engine\Nota.Engine.csproj" />
+  </ItemGroup>
+
 </Project>

@@ -24,8 +24,8 @@ internal static class GroupMembershipTests
         e.AddBuiltinDevice(g, Utility);
         int fx = e.TrackDeviceCount(g);
 
-        yield return (!TrackGroups.LeaveGroup(e, g), "groups: a top-level group has no group to leave");
-        yield return (TrackGroups.LeaveGroup(e, a), "groups: a member leaves its group even when every track is grouped");
+        yield return (!TrackGroups.LeaveGroup(e.RawEngine, g), "groups: a top-level group has no group to leave");
+        yield return (TrackGroups.LeaveGroup(e.RawEngine, a), "groups: a member leaves its group even when every track is grouped");
         yield return (Info(e, a).GroupId == -1 && Info(e, b).GroupId == g && Info(e, c).GroupId == g,
             "groups: only that track leaves; the others stay members");
         yield return (Info(e, g).IsGroup && e.TrackDeviceCount(g) == fx, "groups: the group and its devices stay");
@@ -36,7 +36,7 @@ internal static class GroupMembershipTests
         // Nested: a track leaves an inner group into the outer one, not to the top level.
         int inner = e.CreateGroup(new[] { b, c });
         yield return (Info(e, inner).GroupId == g, "groups: (an inner group nests in the outer one)");
-        yield return (TrackGroups.LeaveGroup(e, b) && Info(e, b).GroupId == g && Info(e, c).GroupId == inner,
+        yield return (TrackGroups.LeaveGroup(e.RawEngine, b) && Info(e, b).GroupId == g && Info(e, c).GroupId == inner,
             "groups: leaving an inner group moves the track up one level");
 
         // Dissolving the whole group drops the group track; undo brings it back with its devices.
@@ -51,7 +51,7 @@ internal static class GroupMembershipTests
         int p = e2.AddAudioTrack(), x = e2.AddAudioTrack(), q = e2.AddAudioTrack();
         int h = e2.CreateGroup(new[] { p, q });
         yield return (Order(e2).SequenceEqual(new[] { h, p, x, q }), "groups: (members around an ungrouped track)");
-        yield return (TrackGroups.LeaveGroup(e2, p) && Info(e2, p).GroupId == -1
+        yield return (TrackGroups.LeaveGroup(e2.RawEngine, p) && Info(e2, p).GroupId == -1
             && Order(e2).IndexOf(p) > Order(e2).IndexOf(h) && Order(e2).IndexOf(p) < Order(e2).IndexOf(x),
             "groups: with non-adjacent members the track still lands right after the group, before the next track");
     }

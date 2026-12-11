@@ -38,7 +38,8 @@ public sealed class AudioEncoder : IDisposable
         Write(stereo, stereo.Length / 2);
     }
 
-    internal unsafe void Write(ReadOnlySpan<float> stereo, int frames)
+    /// <summary>Append a prefix of the interleaved stereo buffer.</summary>
+    public unsafe void Write(ReadOnlySpan<float> stereo, int frames)
     {
         lock (_gate)
         {

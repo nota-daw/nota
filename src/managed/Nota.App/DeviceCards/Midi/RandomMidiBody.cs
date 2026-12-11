@@ -52,15 +52,14 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
     public bool FullBleed => true;
 
     private static bool HasLayout(IAudioEngine e, int track, int mi) => e.MidiEffectParamCount(track, mi) > PLockBar;
-    private static bool IsMini(IAudioEngine e, int track, int mi) => HasLayout(e, track, mi) && e.MidiEffectGetParam(track, mi, PView) >= 0.5f;
-    public double WidthFor(IAudioEngine engine, int trackId, int index) => IsMini(engine, trackId, index) ? 260 : 700;
+    public double WidthFor(DeviceCardContext ctx, int index) => ctx.MidiIsMini(index, PView) ? 260 : 700;
 
     public Control? HeaderAccessory(DeviceCardContext ctx, int index)
     {
         var e = ctx.Engine; int t = ctx.TrackId;
         if (!HasLayout(e, t, index)) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        if (!IsMini(e, t, index))
+        if (!ctx.MidiIsMini(index, PView))
         {
             var tag = Mono("", Cap, 8);
             var bpm = Mono("", Cap, 8);
@@ -74,7 +73,7 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
             ToolTip.SetTip(tag, "Distribution");
             row.Children.Add(tag); row.Children.Add(MidiCardHeader.LearnButton(ctx)); row.Children.Add(bpm);
         }
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, index, PView, () => IsMini(e, t, index)));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, index, PView));
         return row;
     }
 
@@ -108,7 +107,7 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
         double Bpm() => engine.Bpm > 0 ? engine.Bpm : 120;
         bool Bypassed() => engine.MidiEffectBypassed(track, mi);
 
-        bool mini = IsMini(engine, track, mi);
+        bool mini = ctx.MidiIsMini(mi, PView);
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }
 

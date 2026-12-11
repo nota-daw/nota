@@ -15,7 +15,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Nota.Application;
+using Nota.Engine;
 using Nota.Presentation;
 using Nota.Application.Localization;
 
@@ -53,17 +53,17 @@ public sealed partial class ArrangementView
         Refresh();
     }
 
-    private void LoadTakes(IAudioEngine eng, TrackVM tvm, Dictionary<(int, int, long), (float[], int)> peaks)
+    private void LoadTakes(Track track, TrackVM tvm, Dictionary<(int, int, long), (float[], int)> peaks)
     {
-        int n = eng.TakeCount(tvm.Id);
+        int n = track.TakeCount;
         for (int k = 0; k < n; k++)
         {
-            if (!eng.TryGetTakeInfo(tvm.Id, k, out var info)) continue;
+            if (!track.TryGetTakeInfo(k, out var info)) continue;
             var key = (tvm.Id, info.Id, info.SampleId);
             if (!_takePeaks.TryGetValue(key, out var p))
             {
                 var buf = new float[TakePeakBuckets * 2];
-                p = (buf, eng.GetTakePeaks(tvm.Id, k, buf, TakePeakBuckets));
+                p = (buf, track.ReadTakePeaks(k, buf, TakePeakBuckets));
             }
             peaks[key] = p;
             tvm.Takes.Add(new TakeVM
@@ -90,8 +90,9 @@ public sealed partial class ArrangementView
 
     private void CompTake(int trackId, int takeId, double a, double b)
     {
-        if (_engine is null || Math.Abs(b - a) < 1e-9) return;
-        if (_engine.CompTake(trackId, takeId, Math.Min(a, b), Math.Max(a, b))) Refresh();
+        if (Math.Abs(b - a) < 1e-9) return;
+        if (_liveEngine?.Tracks.FindById(trackId)?.CompTake(takeId, Math.Min(a, b), Math.Max(a, b)) == true)
+            Refresh();
     }
 
     private MenuFlyout BuildTakeMenu(int trackId, TakeVM take)
@@ -101,9 +102,9 @@ public sealed partial class ArrangementView
         var use = MenuKit.Item(Loc.T("arrangement.takes.use_whole_take"), GlyphKind.Check,
             () => CompTake(trackId, take.Id, take.StartBeat, take.StartBeat + take.LengthBeats));
         var flatten = MenuKit.Danger(Loc.T("arrangement.takes.flatten_takes"), GlyphKind.Flatten,
-            () => { if (_engine?.FlattenTakes(trackId) == true) { _takesOpen.Remove(trackId); Refresh(); } });
+            () => { if (_liveEngine?.Tracks.FindById(trackId)?.FlattenTakes() == true) { _takesOpen.Remove(trackId); Refresh(); } });
         var del = MenuKit.Danger(Loc.T("arrangement.takes.delete_take"), GlyphKind.Trash,
-            () => { if (_engine?.DeleteTake(trackId, take.Id) == true) Refresh(); });
+            () => { if (_liveEngine?.Tracks.FindById(trackId)?.DeleteTake(take.Id) == true) Refresh(); });
         MenuKit.AddGroups(flyout.Items, new Control[] { header }, new Control[] { use, flatten }, new Control[] { del });
         return flyout;
     }

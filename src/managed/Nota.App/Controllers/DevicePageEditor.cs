@@ -32,7 +32,7 @@ public sealed class DevicePageEditor : NotaWindow
     private readonly ComboBox[] _knobs = new ComboBox[DevicePage.Knobs];
     private bool _filling;
 
-    public DevicePageEditor(IAudioEngine engine, DevicePagesStore store, DeviceAddress device, IDevicePageSource? current)
+    public DevicePageEditor(Nota.Engine.Engine engine, DevicePagesStore store, DeviceAddress device, IDevicePageSource? current)
     {
         _store = store;
         _typeKey = FocusedDevice.TypeKeyOf(engine, device) ?? "";

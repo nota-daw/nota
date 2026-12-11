@@ -131,9 +131,9 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
 
     // Two sizes (the instrument's "view" param, InstrumentView): L — every tab — and S, the
     // performance view: Morph and the side switch, the pad, and four sound knobs.
-    public double WidthFor(IAudioEngine engine, int trackId) => InstrumentView.IsMini(engine, trackId) ? 260 : CardWidth;
+    public double WidthFor(bool mini) => mini ? 260 : CardWidth;
     public Control? HeaderAccessory(DeviceCardContext ctx)
-        => MidiCardHeader.SizeToggle(ctx, () => InstrumentView.IsMini(ctx.Engine, ctx.TrackId), m => InstrumentView.SetMini(ctx.Engine, ctx.TrackId, m));
+        => MidiCardHeader.SizeToggle(ctx, () => ctx.InstrumentIsMini, ctx.SetInstrumentMini);
 
     public string? VoiceLabel(IAudioEngine engine, int trackId, int active)
     {
@@ -1193,7 +1193,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         }
 
         // ---- assembly -----------------------------------------------------------
-        bool mini = InstrumentView.IsMini(engine, track);
+        bool mini = ctx.InstrumentIsMini;
         var morphPanel = Section(MorphColumn(!mini));
         morphPanel.Width = mini ? 64 : MorphW;
         var body = new Grid

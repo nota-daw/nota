@@ -229,6 +229,8 @@ public sealed partial class DeviceChain
         NativeMethods.MidiEffectParamMax(Handle, _track.Id, index, parameterIndex);
     public float GetMidiEffectParameter(int index, int parameterIndex) =>
         NativeMethods.MidiEffectGetParam(Handle, _track.Id, index, parameterIndex);
+    public void SetMidiEffectParameter(int index, int parameterIndex, float value) =>
+        NativeMethods.MidiEffectSetParam(Handle, _track.Id, index, parameterIndex, value);
     public float GetMidiEffectParameterDefault(int index, int parameterIndex) =>
         NativeMethods.MidiEffectParamDefault(Handle, _track.Id, index, parameterIndex);
     public bool IsMidiEffectBypassed(int index) =>
@@ -257,5 +259,5 @@ public sealed partial class DeviceChain
     public bool SetMidiEffectCcDestinationPath(int index, int chain, int slot) =>
         NativeMethods.MidiEffectSetCcDestPath(Handle, _track.Id, index, chain, slot) == 0;
 
-    internal static bool RunReverbWrapSelfTest(Engine engine) => NativeMethods.ReverbWrapSelfTest(engine.Handle) != 0;
+    public static bool RunReverbWrapSelfTest(Engine engine) => NativeMethods.ReverbWrapSelfTest(engine.Handle) != 0;
 }

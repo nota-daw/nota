@@ -14,6 +14,7 @@
 using System.Text;
 using System.Text.Json;
 using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Remote;
 
@@ -32,7 +33,7 @@ public sealed partial class RemoteHub
     private sealed record SlotPreview(string Json, ulong Sig, bool Empty);
 
     private readonly Dictionary<int, SlotPreview> _previews = new();
-    private readonly Dictionary<int, (int State, double Len)> _previewSlotSeen = new();
+    private readonly Dictionary<int, (SlotState State, double Len)> _previewSlotSeen = new();
     private readonly float[] _peakBuf = new float[PreviewPeaks * 2];
     private int _previewCursor;
     private bool _previewsFresh;
@@ -44,7 +45,7 @@ public sealed partial class RemoteHub
     // The slots the phone's grid has: every track but groups and returns, every scene.
     private List<(TrackRow Track, int Scene)> PreviewSlots()
     {
-        int scenes = _engine.SceneCount;
+        int scenes = _engine.Session.SceneCount;
         var list = new List<(TrackRow, int)>();
         foreach (var r in _tracks)
         {
@@ -82,12 +83,13 @@ public sealed partial class RemoteHub
         foreach (var (t, s) in slots)
         {
             int key = SlotKey(t.Id, s);
-            int st = _engine.SessionSlotState(t.Id, s);
-            double len = st == 0 ? 0 : _engine.SessionSlotLength(t.Id, s);
+            if (FindTrack(t.Id) is not { } track) continue;
+            var st = _engine.Session.GetSlotState(track, s);
+            double len = st == SlotState.Empty ? 0 : _engine.Session.GetSlotLength(track, s);
             bool moved = !_previewSlotSeen.TryGetValue(key, out var seen) || seen.State != st || Math.Abs(seen.Len - len) > 1e-6;
-            bool recording = st is 4 or 5;
+            bool recording = st is SlotState.Recording or SlotState.RecordPending;
             if (recording) recordingSlots.Add(key);
-            if (moved || (recording && recordDue)) { ReadPreview(host, t, s, st, len); done.Add(key); }
+            if (moved || (recording && recordDue)) { ReadPreview(host, t, track, s, st, len); done.Add(key); }
         }
         if (slots.Count == 0) return;
         // Read as many slots as the time since the last tick earns, so one sweep takes
@@ -106,18 +108,21 @@ public sealed partial class RemoteHub
         }
     }
 
-    private void ReadPreview(IRemoteHost host, TrackRow t, int scene) =>
-        ReadPreview(host, t, scene, _engine.SessionSlotState(t.Id, scene), 0);
+    private void ReadPreview(IRemoteHost host, TrackRow t, int scene)
+    {
+        if (FindTrack(t.Id) is { } track)
+            ReadPreview(host, t, track, scene, _engine.Session.GetSlotState(track, scene), 0);
+    }
 
-    private void ReadPreview(IRemoteHost host, TrackRow t, int scene, int state, double len)
+    private void ReadPreview(IRemoteHost host, TrackRow t, Track track, int scene, SlotState state, double len)
     {
         int key = SlotKey(t.Id, scene);
-        if (state != 0 && len <= 0) len = _engine.SessionSlotLength(t.Id, scene);
+        if (state != SlotState.Empty && len <= 0) len = _engine.Session.GetSlotLength(track, scene);
         _previewSlotSeen[key] = (state, len);
-        string json = state == 0 ? EmptySlotJson(t.Id, scene) : BuildPreview(host, t, scene, state, len);
+        string json = state == SlotState.Empty ? EmptySlotJson(t.Id, scene) : BuildPreview(host, t, track, scene, state, len);
         ulong sig = Fnv(json);
         if (_previews.TryGetValue(key, out var was) && was.Sig == sig) return;
-        _previews[key] = new SlotPreview(json, sig, state == 0);
+        _previews[key] = new SlotPreview(json, sig, state == SlotState.Empty);
     }
 
     private static string EmptySlotJson(int trackId, int scene) => Json(w =>
@@ -127,11 +132,11 @@ public sealed partial class RemoteHub
         w.WriteString("k", "x");
     });
 
-    private string BuildPreview(IRemoteHost host, TrackRow t, int scene, int state, double len)
+    private string BuildPreview(IRemoteHost host, TrackRow t, Track track, int scene, SlotState state, double len)
     {
-        bool recording = state is 4 or 5;
+        bool recording = state is SlotState.Recording or SlotState.RecordPending;
         bool audio = t.Kind == "audio";
-        NotaNote[] notes = audio ? Array.Empty<NotaNote>() : _engine.GetSessionNotes(t.Id, scene);
+        MidiNote[] notes = audio ? [] : _engine.Session.GetNotes(track, scene);
         // A take being recorded shows whole bars recorded so far, as the desktop slot does.
         if (recording && !audio)
         {
@@ -139,7 +144,7 @@ public sealed partial class RemoteHub
             double sofar = Math.Max(4, Math.Ceiling((end + 1e-6) / 4) * 4);
             len = len > 0 ? Math.Min(len, sofar) : sofar;
         }
-        string name = _engine.GetSessionClipName(t.Id, scene);
+        string name = _engine.Session.GetClipName(track, scene);
         if (string.IsNullOrEmpty(name)) name = $"{t.Name} {scene + 1}";
         return Json(w =>
         {
@@ -152,8 +157,8 @@ public sealed partial class RemoteHub
             if (audio)
             {
                 w.WriteString("k", "p");
-                int count = recording ? (state == 4 ? _engine.AudioRecordPeaksOf(t.Id, _peakBuf, PreviewPeaks) : 0)
-                                      : _engine.GetSessionSlotPeaks(t.Id, scene, _peakBuf, PreviewPeaks);
+                int count = recording ? (state == SlotState.Recording ? _engine.Recorder.ReadAudioRecordPeaks(track, _peakBuf, PreviewPeaks) : 0)
+                                      : _engine.Session.ReadSlotPeaks(track, scene, _peakBuf, PreviewPeaks);
                 w.WriteStartArray("p");
                 foreach (int v in Peaks(_peakBuf, count)) w.WriteNumberValue(v);
                 w.WriteEndArray();
@@ -190,7 +195,7 @@ public sealed partial class RemoteHub
     /// <summary>A clip's notes on a 1/64-of-its-length grid: [start, length ≥ 1, pitch], the
     /// bars that land on one pitch row and overlap merged, at most <see cref="PreviewMaxNotes"/>
     /// (the first by start) — the clip's shape at the size a phone cell draws it.</summary>
-    internal static List<(int Start, int Len, int Pitch)> NoteBars(IReadOnlyList<NotaNote> notes, double clipLen)
+    internal static List<(int Start, int Len, int Pitch)> NoteBars(IReadOnlyList<MidiNote> notes, double clipLen)
     {
         var bars = new List<(int Start, int Len, int Pitch)>();
         if (clipLen <= 0) return bars;

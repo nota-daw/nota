@@ -55,10 +55,9 @@ engine embeddable and the UI replaceable.
 | `tests/Nota.SmokeTest` | End-to-end smoke test driven through the C ABI. |
 | `scripts` | Per-platform build and packaging scripts. |
 
-Managed dependency direction is strictly inward:
-`App -> Presentation -> Application`, with `Infrastructure` implementing
-Application's ports and using `Nota.Engine`. The standalone engine library has no managed Nota
-project dependencies.
+Managed UI dependencies follow `App -> Presentation -> Application`. Infrastructure implements
+application ports for persistence and desktop services. Features use public `Nota.Engine`
+capabilities for engine operations. The standalone library has no managed Nota project dependencies.
 
 ## Architecture rules (AR-*)
 
@@ -82,11 +81,12 @@ points are grouped by concern in `nota_engine_core.cpp`, `_audio`, `_track`, `_d
 `_rack`, `_session`, `_automation`, and `_modulation`.
 
 The standalone `Nota.Engine` library groups its public C# API by engine capability. P/Invoke,
-native wire layouts and opaque handle ownership stay internal. `Nota.Infrastructure/EngineAdapter`
-adapts the library to `Nota.Application` ports and keeps app policies such as project persistence.
-See the [managed engine migration](specs/127-managed-engine-library/plan.md) for the conversion
-of remaining adapter operations into capability calls. Platform interop stays with the platform
-service that owns it.
+native wire layouts and opaque handle ownership stay internal. The desktop composition root owns
+the live engine and shares it with features such as transport, audio I/O, preview, export and Remote.
+During #1246, `Nota.Infrastructure/EngineAdapter` also exposes this instance to remaining callers
+of `IAudioEngine`. Save-file schemas and sample provenance belong to project persistence.
+See the [managed API contract](specs/127-managed-engine-library/contracts/managed-engine.md)
+for identity, threading and native runtime requirements. Platform interop stays with its owning service.
 
 CMake generates the linker filters that expose the `nota_*` C ABI on macOS and Linux.
 Restricting exports keeps the dynamic loader from coalescing visible weak symbols with

@@ -177,7 +177,7 @@ internal static class PresetStateTests
     {
         using var eng = new NotaEngine();
         var cat = new FactoryPresetCatalog();
-        var svc = new DeviceInsertService(eng, cat, null, null);
+        var svc = new DeviceInsertService(eng.RawEngine, eng, cat, null, null);
         var two = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 0 && p.DisplayName != "Init").Take(2).ToList();
         if (two.Count < 2) { yield return (false, "preset: two Synth presets for the in-place drop"); yield break; }
         int t = eng.AddInstrumentTrack();

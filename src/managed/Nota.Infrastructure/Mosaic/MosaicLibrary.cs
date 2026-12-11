@@ -29,8 +29,8 @@ public static class MosaicRoots
     {
         void Apply()
         {
-            try { NotaEngine.SetPathRoot(MosaicPaths.SamplesRoot, settings.ResolvedSamplesFolder()); } catch { }
-            NotaEngine.SetPathRoot(MosaicPaths.DataRoot, NotaPaths.DataDir);
+            try { Nota.Engine.Engine.SetSamplePathRoot(MosaicPaths.SamplesRoot, settings.ResolvedSamplesFolder()); } catch { }
+            Nota.Engine.Engine.SetSamplePathRoot(MosaicPaths.DataRoot, NotaPaths.DataDir);
         }
         Apply();
         settings.Changed += Apply;
@@ -96,7 +96,7 @@ public static class MosaicSourceLibrary
         var s = MosaicSources.ById(id);
         string? dir = Ensure(id, progress);
         if (s is null || dir is null) return null;
-        NotaEngine.SetPathRoot(MosaicPaths.DataRoot, NotaPaths.DataDir);   // its files are "data:" references
+        Nota.Engine.Engine.SetSamplePathRoot(MosaicPaths.DataRoot, NotaPaths.DataDir);   // its files are "data:" references
         var prop = MultisampleMapper.MapFolder(dir, new MultisampleOptions { OctaveShift = 0, EdgeStretch = 12, RrMode = 2 });
         var inst = prop.Instruments.FirstOrDefault();
         if (inst is null) return null;
@@ -222,7 +222,7 @@ public sealed class MosaicPackLibrary : IMosaicPacks
 
     public double? DetectNote(string path)
     {
-        var mono = NotaEngine.DecodeMono(path, 1.5, out double sr);
+        var mono = Nota.Engine.AudioMedia.DecodeMono(path, 1.5, out double sr);
         if (mono is null || sr <= 0 || mono.Length < 8192) return null;
         // Past the attack: a quarter in, or 50 ms, whichever is later.
         int start = Math.Max((int)(0.05 * sr), mono.Length / 4);

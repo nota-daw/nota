@@ -273,13 +273,14 @@ internal static class RemoteTests
 
     private static IEnumerable<(bool, string)> Session()
     {
-        using var e = new NotaEngine();
+        using var engine = new Nota.Engine.Engine();
+        using var e = new NotaEngine(engine);
         e.SetBpm(120);
         int inst = e.AddInstrumentTrack();
         var pairing = new RemotePairing(null);
         var access = RemoteAccess.Control;
         var host = new FakeHost();
-        var hub = new RemoteHub(e, pairing) { Host = host, Access = () => access, HostName = "Test Mac" };
+        var hub = new RemoteHub(engine, pairing) { Host = host, Access = () => access, HostName = "Test Mac" };
         var server = new RemoteServer();
         int port = FreePort();
         bool started = true;
@@ -777,6 +778,16 @@ internal static class RemoteTests
         Send(new { t = "mute", id = inst, on = false });
         var toast = Wait("toast");
         yield return (toast is not null && e.TryGetTrackInfo(0, out var t2) && t2.Muted == 1, "a play-only phone can't change the mixer, and is told why");
+
+        access = RemoteAccess.Control;
+        int activity = hub.ActivityCount;
+        Send(new { t = "mute", id = inst, on = true });
+        bool queued = SpinWait.SpinUntil(() => hub.ActivityCount > activity, 2000);
+        engine.Reset();
+        var replacement = engine.Tracks.AddInstrument();
+        hub.Tick();
+        yield return (queued && inst == replacement.Id && replacement.TryGetSnapshot(out var fresh) && !fresh.IsMuted,
+            "a queued mixer edit for a closed project cannot mute a track with a reused ID");
 
         // Forgetting in Nota drops the phone and its token.
         hub.Forget(hub.Devices[0].DeviceId);

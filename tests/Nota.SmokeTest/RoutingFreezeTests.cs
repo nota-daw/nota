@@ -75,7 +75,7 @@ internal static class RoutingFreezeTests
                 e.SetTrackMainOutput(source, receiver); e.SetTrackSend(source, e.TrackReturnIndex(ret), 0.5f);
                 e.SetTrackMainOutput(ret, receiver); e.RenderOffline(new float[128], 64, Rate);
                 var live = Render(e); e.SetTrackSolo(other, true);
-                bool frozen = new TrackFreezer().Freeze(e, receiver, 0.5, restoreLoop: false, restoreMetronome: false);
+                bool frozen = new TrackFreezer().Freeze(e.RawEngine, receiver, 0.5, restoreLoop: false, restoreMetronome: false);
                 e.SetTrackSolo(other, false);
                 var printed = Render(e); e.SetTrackMute(source, true); var retained = Render(e);
                 yield return (frozen && live.Max(Math.Abs) > 0.01 && Difference(live, printed) < 1e-6 && Difference(live, retained) < 1e-6,

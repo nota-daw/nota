@@ -62,6 +62,7 @@ public sealed partial class ModularView : UserControl
     private const int ParamRowsShown = 8;                      // the list scrolls after eight
 
     private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.Engine _liveEngine;
 
     // toolbar / status widgets
     private readonly ToggleButton _trackBtn = Seg(Loc.T("common.track"), true);
@@ -138,9 +139,10 @@ public sealed partial class ModularView : UserControl
     private double _pulse;
     private double _cvPhase;
 
-    public ModularView(IAudioEngine engine)
+    public ModularView(Nota.Engine.Engine liveEngine, IAudioEngine engine)
     {
         _engine = engine;
+        _liveEngine = liveEngine;
         _grid = new GridLayer(this);
         _edges = new EdgeLayer(this);
         _mini = new MiniMap(this);

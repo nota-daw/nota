@@ -13,6 +13,11 @@
 // slots. A plugin missing on the opening machine is reported as a warning and
 // downgraded (instrument -> empty Synth; effect -> skipped), never crashing.
 
+using Nota.Engine;
+using AutomationPoint = Nota.Application.AutomationPoint;
+using AutomationTarget = Nota.Application.AutomationTarget;
+using PanLaw = Nota.Application.PanLaw;
+using PluginLoadState = Nota.Application.PluginLoadState;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -715,7 +720,7 @@ public sealed class ProjectService
             if (d.BuiltinKind < 0) // hosted plugin
             {
                 if (d.PluginId is not { Length: > 0 } pid) continue;
-                int idx = NotaEngine.PluginIndexOfId(pid);
+                int idx = PluginHost.FindIndex(pid);
                 di = idx >= 0 ? engine.AddTrackEffectPlugin(trackId, idx) : -1;
                 if (di < 0) { warnings.Add($"Plugin effect \"{pid}\" isn't installed and was skipped."); continue; }
                 if (d.State is { } stateRel)
@@ -772,9 +777,9 @@ public sealed class ProjectService
     {
         // A plug-in that froze Nota while loading last time comes up "couldn't load" rather than
         // freezing it again on the way in (#979, specs/113); its card offers Try again.
-        NotaEngine.PluginAutoloadScope(true);
+        PluginHost.SetAutoloadScope(true);
         try { return ApplyDocument(doc, engine, bundleDir); }
-        finally { NotaEngine.PluginAutoloadScope(false); }
+        finally { PluginHost.SetAutoloadScope(false); }
     }
 
     private static IReadOnlyList<string> ApplyDocument(ProjectDocument doc, IAudioEngine engine, string bundleDir)
@@ -895,7 +900,7 @@ public sealed class ProjectService
                 }
                 else if (t.Instrument is { Kind: < 0, PluginId: { Length: > 0 } pid })
                 {
-                    int idx = NotaEngine.PluginIndexOfId(pid);
+                    int idx = PluginHost.FindIndex(pid);
                     id = idx >= 0 ? engine.AddPluginInstrumentTrack(idx) : 0;
                     if (id <= 0)
                     {
@@ -1480,12 +1485,13 @@ public sealed class ProjectService
             if (!w.Missing && w.Sample.Length > 0 && w.Frames is > 0 and <= 256)
             {
                 string path = ResolveInBundle(bundleDir, w.Sample);
-                float[]? mono = File.Exists(path) ? NotaEngine.DecodeMono(path, 60.0, out _) : null;
+                float[]? mono = File.Exists(path) ? Nota.Engine.AudioMedia.DecodeMono(path, 60.0, out _) : null;
                 if (mono is not null && mono.Length == w.Frames * 2048
-                    && engine.AuroraTableFromFrames(mono, w.Frames, w.Name, w.Origin, out var h) == AuroraTableResult.Ok)
+                    && AuroraWavetable.FromFrames(mono, w.Frames, w.Name, w.Origin, out var table) == AuroraWavetableResult.Ok
+                    && table is not null)
                 {
-                    try { ok = engine.AuroraSetTable(id, w.Osc, h, undoable: false); }
-                    finally { engine.AuroraTableFree(h); }
+                    using (table)
+                        ok = engine.AuroraSetTable(id, w.Osc, table, undoable: false);
                     if (ok) engine.AuroraSetSource(id, w.Osc, w.UseCustom);
                 }
             }

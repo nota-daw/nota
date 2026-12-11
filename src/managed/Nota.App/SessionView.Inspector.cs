@@ -10,13 +10,13 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Input;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -54,7 +54,7 @@ public sealed partial class SessionView
         else if (ColumnFor(_sel.TrackId) is { } c)
         {
             if (c.Kind == ColKind.Group) BuildGroupInspector(stack, c, _sel.Scene);
-            else if (SlotFilled(c.TrackId, _sel.Scene) && !(_recTrack == c.TrackId && _recScene == _sel.Scene) && _engine.SessionSlotState(c.TrackId, _sel.Scene) != 4) BuildClipInspector(stack, c, _sel.Scene);
+            else if (SlotFilled(c.TrackId, _sel.Scene) && !(_recTrack == c.TrackId && _recScene == _sel.Scene) && SlotStateAt(c.TrackId, _sel.Scene) != SlotState.Recording) BuildClipInspector(stack, c, _sel.Scene);
             else BuildEmptyInspector(stack, c, _sel.Scene);
         }
         else if (_sel.Kind == SelKind.Bus && BusColumn(_sel.TrackId) is { } bus) BuildBusInspector(stack, bus);
@@ -68,7 +68,7 @@ public sealed partial class SessionView
         var dock = new DockPanel();
         DockPanel.SetDock(hint, Dock.Bottom);
         dock.Children.Add(hint);
-        dock.Children.Add(new ScrollViewer { Content = stack, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        dock.Children.Add(new ScrollViewer { Content = stack, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
         _inspectorHost.Child = dock;
     }
 
@@ -194,7 +194,7 @@ public sealed partial class SessionView
     private static Control Swatches(int current, Action<int> pick)
     {
         int bases = ArrangementView.PaletteBases;
-        var grid = new UniformGrid { Columns = bases };
+        var grid = new Avalonia.Controls.Primitives.UniformGrid { Columns = bases };
         for (int shade = 0; shade < 2; shade++)
             for (int b = 0; b < bases; b++)
             {
@@ -222,56 +222,56 @@ public sealed partial class SessionView
 
     private void BuildClipInspector(StackPanel s, Column c, int scene)
     {
-        if (!_engine.TryGetSessionClipProps(c.TrackId, scene, out var p)) return;
-        int id = c.TrackId;
-        void Set(Func<NotaSessionClipProps, NotaSessionClipProps> edit)
+        var session = _liveEngine.Session;
+        if (_liveEngine.Tracks.FindById(c.TrackId) is not { } track || !session.TryGetClipProps(track, scene, out var p)) return;
+        int id = track.Id;
+        void Set(Func<SessionClipProperties, SessionClipProperties> edit, bool refresh = true)
         {
-            if (!_engine.TryGetSessionClipProps(id, scene, out var cur)) return;
-            _engine.SetSessionClipProps(id, scene, edit(cur));
-            RefreshSlot(id, scene);
+            if (!track.IsAvailable || !session.TryGetClipProps(track, scene, out var cur)) return;
+            if (session.SetClipProps(track, scene, edit(cur)) && refresh) RefreshSlot(id, scene);
         }
         var brush = ClipBrush(c, scene);
-        double len = _engine.SessionSlotLength(id, scene);
+        double len = session.GetSlotLength(track, scene);
         string kind = c.IsInstrument ? "MIDI" : Loc.T("common.audio");
         s.Children.Add(Title(brush, ClipName(c, scene), $"{c.Name} · {SceneName(scene)} · {NotaText.Label(kind)}"));
 
-        _inspPreview = new InspectorPreview(this, c, scene, brush);
+        _inspPreview = new InspectorPreview(session, track, c.IsInstrument, scene, brush);
         s.Children.Add(new Border
         {
             Height = 68, CornerRadius = NotaRadius.Field, Background = NotaPalette.Wash(brush, 0x1F),
             BorderBrush = NotaPalette.BorderDefault, BorderThickness = new Thickness(1), ClipToBounds = true, Child = _inspPreview,
         });
 
-        bool loop = p.Loop != 0;
+        bool loop = p.Loop;
         s.Children.Add(TwoUp(
             Field(Loc.T("common.length"), FormatLength(len), NotaPalette.TextPrimary, a => Pick(a, LengthSteps, b => Math.Abs(b - len) < 1e-6,
-                b => { _engine.SetSessionSlotLength(id, scene, b); RefreshSlot(id, scene); })),
-            Field(Loc.T("common.loop"), loop ? "On" : Loc.T("session.inspector.off_one_shot"), loop ? NotaPalette.TextPrimary : NotaPalette.Warning, _ => Set(x => { x.Loop = loop ? 0 : 1; return x; })),
+                b => { if (!track.IsAvailable) return; session.SetSlotLength(track, scene, b); RefreshSlot(id, scene); })),
+            Field(Loc.T("common.loop"), loop ? "On" : Loc.T("session.inspector.off_one_shot"), loop ? NotaPalette.TextPrimary : NotaPalette.Warning, _ => Set(x => x with { Loop = !x.Loop })),
             Field(Loc.T("common.start"), "1.1.1", NotaPalette.TextSecondary, null),
             Field(Loc.T("session.inspector.loop_end"), FormatPosition(len), NotaPalette.TextSecondary, null)));
 
         var launch = new StackPanel { Spacing = 10 };
         launch.Children.Add(SectionHead(Loc.T("session.launch")));
-        var modes = Segmented(ModeLabels, Math.Clamp(p.LaunchMode, 0, 3), i => Set(x => { x.LaunchMode = i; return x; }));
+        var modes = Segmented(ModeLabels, Math.Clamp(p.LaunchMode, 0, 3), i => Set(x => x with { LaunchMode = i }));
         ToolTip.SetTip(modes, Loc.T("session.inspector.trigger_starts_gate_plays_while"));
         launch.Children.Add(modes);
         string quant = p.QuantBeats < 0 ? Loc.T("session.inspector.global") : QuantLabel(p.QuantBeats);
         var quantItems = new List<(double, string)> { (-1.0, Loc.T("session.inspector.global")) };
         foreach (var q in QuantSteps) quantItems.Add(q);
         launch.Children.Add(Row(Loc.T("common.quantize"), Chip(quant, false, a => Pick(a, quantItems, q => Math.Abs(q - p.QuantBeats) < 1e-6,
-            q => Set(x => { x.QuantBeats = q; return x; })))));
-        launch.Children.Add(Row(Loc.T("session.inspector.legato"), Chip(p.Legato != 0 ? "On" : Loc.T("common.off"), p.Legato != 0, _ => Set(x => { x.Legato = x.Legato != 0 ? 0 : 1; return x; }))));
+            q => Set(x => x with { QuantBeats = q })))));
+        launch.Children.Add(Row(Loc.T("session.inspector.legato"), Chip(p.Legato ? "On" : Loc.T("common.off"), p.Legato, _ => Set(x => x with { Legato = !x.Legato }))));
         var vel = new DragNumber(p.VelocityAmount * 100, 0, 100, 0.5, "0", 10) { Width = 44, Height = 22 };
         OneUndoStep(vel);
-        vel.ValueChanged += v => { if (_engine.TryGetSessionClipProps(id, scene, out var cur)) { cur.VelocityAmount = (float)(v / 100); _engine.SetSessionClipProps(id, scene, cur); } };
+        vel.ValueChanged += v => Set(x => x with { VelocityAmount = (float)(v / 100) }, refresh: false);
         ToolTip.SetTip(vel, Loc.T("session.inspector.velocity_amount_how_far_the"));
         launch.Children.Add(Row(Loc.T("session.inspector.velocity"), new Border { CornerRadius = NotaRadius.Cell, BorderBrush = NotaPalette.BorderDefault, BorderThickness = new Thickness(1), Child = vel }));
         s.Children.Add(launch);
 
         // Follow actions. The head's switch bypasses this clip's follow actions without changing
         // them (#499); it stays out of the greyed body so "Bypassed" / "Off globally" stay legible.
-        bool follow = _engine.SessionFollow;
-        bool bypassed = p.FollowBypass != 0;
+        bool follow = _liveEngine.Session.FollowEnabled;
+        bool bypassed = p.FollowBypass;
         var faBox = new StackPanel { Spacing = 10 };
         var fa = new StackPanel { Spacing = 10 };
         var faHead = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
@@ -288,7 +288,7 @@ public sealed partial class SessionView
         var faSwitch = new SwitchTrack { IsOn = !bypassed, IsDim = !follow };
         var faToggle = new Button { Padding = new Thickness(0), MinHeight = 0, Height = 14, Background = Brushes.Transparent, MinWidth = 0, Content = faSwitch, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(faToggle, Loc.T("session.inspector.follow_switch_tip"));
-        faToggle.Click += (_, _) => Set(x => { x.FollowBypass = x.FollowBypass != 0 ? 0 : 1; return x; });   // Set's RefreshSlot rebuilds the inspector
+        faToggle.Click += (_, _) => Set(x => x with { FollowBypass = !x.FollowBypass });   // Set's RefreshSlot rebuilds the inspector
         Grid.SetColumn(faToggle, 2); faHead.Children.Add(faToggle);
         faBox.Children.Add(faHead);
         faBox.Children.Add(fa);
@@ -324,25 +324,25 @@ public sealed partial class SessionView
         {
             int a = (int)Math.Round(v);
             chanceB.Text = $"{100 - a}";
-            if (_engine.TryGetSessionClipProps(id, scene, out var cur)) { cur.ChanceA = a; cur.ChanceB = 100 - a; _engine.SetSessionClipProps(id, scene, cur); }
+            Set(x => x with { ChanceA = a, ChanceB = 100 - a }, refresh: false);
         };
         ToolTip.SetTip(chanceA, Loc.T("session.inspector.chance_of_a_in_percent"));
-        fa.Children.Add(ActionRow("A", p.FollowA, a => Set(x => { x.FollowA = a; return x; }), chanceA));
-        fa.Children.Add(ActionRow("B", p.FollowB, a => Set(x => { x.FollowB = a; return x; }), chanceB));
+        fa.Children.Add(ActionRow("A", p.FollowA, a => Set(x => x with { FollowA = a }), chanceA));
+        fa.Children.Add(ActionRow("B", p.FollowB, a => Set(x => x with { FollowB = a }), chanceB));
         if (p.FollowA == (int)SessionFollowAction.Jump || p.FollowB == (int)SessionFollowAction.Jump)
         {
             var scenes = new List<(int, string)>();
             for (int i = 0; i < _sceneCount; i++) scenes.Add((i, SceneName(i)));
             fa.Children.Add(Row(Loc.T("session.inspector.jump_to"), Chip(SceneName(Math.Clamp(p.JumpScene, 0, Math.Max(0, _sceneCount - 1))), false,
-                a => Pick(a, scenes, i => i == p.JumpScene, i => Set(x => { x.JumpScene = i; return x; })))));
+                a => Pick(a, scenes, i => i == p.JumpScene, i => Set(x => x with { JumpScene = i })))));
         }
         double after = p.FollowBeats > 0 ? p.FollowBeats : len;
         fa.Children.Add(Row(Loc.T("session.inspector.after"), Chip(FormatDuration(after), false, a => Pick(a, FollowTimes, b => Math.Abs(b - p.FollowBeats) < 1e-6,
-            b => Set(x => { x.FollowBeats = b; return x; })))));
+            b => Set(x => x with { FollowBeats = b })))));
         s.Children.Add(faBox);
         if (!follow || bypassed) Inactive.Set(fa, true, interactive: true);
 
-        s.Children.Add(Swatches(p.Color, idx => Set(x => { x.Color = idx; return x; })));
+        s.Children.Add(Swatches(p.Color, idx => Set(x => x with { Color = idx })));
         s.Children.Add(Actions(
             (Loc.T("common.duplicate"), K("edit.duplicate"), () => DuplicateSelection()),
             (Loc.T("session.inspector.rename"), K("session.rename"), () => RenameSelection()),
@@ -354,8 +354,8 @@ public sealed partial class SessionView
     // A drag on a number is one undo step, however many values it passes through.
     private void OneUndoStep(DragNumber dn)
     {
-        dn.GestureBegin += _engine.BeginUndoGroup;
-        dn.GestureEnd += _engine.EndUndoGroup;
+        dn.GestureBegin += _liveEngine.History.BeginGroup;
+        dn.GestureEnd += _liveEngine.History.EndGroup;
     }
 
     private static string QuantLabel(double beats)
@@ -368,12 +368,13 @@ public sealed partial class SessionView
 
     private void BuildSceneInspector(StackPanel s, int scene)
     {
-        _engine.TryGetSceneProps(scene, out var p);
-        void Set(Func<NotaSceneProps, NotaSceneProps> edit)
+        var session = _liveEngine.Session;
+        if (!session.TryGetSceneProps(scene, out var p)) return;
+        void Set(Func<SceneProperties, SceneProperties> edit, bool refresh = true)
         {
-            if (!_engine.TryGetSceneProps(scene, out var cur)) return;
-            _engine.SetSceneProps(scene, edit(cur));
-            RefreshScene(scene);
+            if (!session.TryGetSceneProps(scene, out var cur)) return;
+            session.SetSceneProps(scene, edit(cur));
+            if (refresh) RefreshScene(scene);
         }
         int clips = 0;
         foreach (var c in LaunchCols) if (SlotFilled(c.TrackId, scene)) clips++;
@@ -385,10 +386,10 @@ public sealed partial class SessionView
         {
             var dn = new DragNumber(p.Tempo, 20, 999, 0.25, "0.00", 11) { Height = NotaSize.Shell - 2 };
             OneUndoStep(dn);
-            dn.ValueChanged += v => { if (_engine.TryGetSceneProps(scene, out var cur)) { cur.Tempo = v; _engine.SetSceneProps(scene, cur); } };
+            dn.ValueChanged += v => Set(x => x with { Tempo = v }, refresh: false);
             var clear = new Button { Classes = { "ghost" }, Width = 22, Height = 22, Padding = new Thickness(0), Content = new Glyph(GlyphKind.Close, 8), HorizontalContentAlignment = HorizontalAlignment.Center };
             ToolTip.SetTip(clear, Loc.T("session.inspector.launch_without_a_tempo_change"));
-            clear.Click += (_, _) => Set(x => { x.Tempo = 0; return x; });
+            clear.Click += (_, _) => Set(x => x with { Tempo = 0 });
             var row = new DockPanel { Children = { clear, dn } };
             DockPanel.SetDock(clear, Dock.Right);
             tempo = new StackPanel
@@ -404,11 +405,11 @@ public sealed partial class SessionView
         }
         else
             tempo = Field(Loc.T("session.inspector.tempo"), "—", NotaPalette.TextDisabled, _ =>
-                Set(x => { x.Tempo = GetTempo?.Invoke().Bpm ?? 120; return x; }));
-        string sig = p.SigNum > 0 && p.SigDen > 0 ? $"{p.SigNum}/{p.SigDen}" : "—";
-        var sigField = Field(Loc.T("session.inspector.signature"), sig, p.SigNum > 0 ? NotaPalette.TextPrimary : NotaPalette.TextDisabled, a =>
+                Set(x => x with { Tempo = GetTempo?.Invoke().Bpm ?? 120 }));
+        string sig = p.SigNumerator > 0 && p.SigDenominator > 0 ? $"{p.SigNumerator}/{p.SigDenominator}" : "—";
+        var sigField = Field(Loc.T("session.inspector.signature"), sig, p.SigNumerator > 0 ? NotaPalette.TextPrimary : NotaPalette.TextDisabled, a =>
             Pick(a, Array.ConvertAll(Signatures, x => ((x.Num, x.Den), x.Num == 0 ? Loc.T("common.none") : $"{x.Num}/{x.Den}")),
-                v => v.Num == p.SigNum && v.Den == p.SigDen, v => Set(x => { x.SigNum = v.Num; x.SigDen = v.Den; return x; })));
+                v => v.Num == p.SigNumerator && v.Den == p.SigDenominator, v => Set(x => x with { SigNumerator = v.Num, SigDenominator = v.Den })));
         s.Children.Add(TwoUp(tempo, sigField));
 
         var rows = new StackPanel { Spacing = 8 };
@@ -417,11 +418,11 @@ public sealed partial class SessionView
         foreach (double bars in new[] { 1.0, 2, 4, 8, 16, 32 }) followItems.Add((Bars(bars), Loc.F("session.inspector.next_after", FormatLength(Bars(bars)))));
         rows.Children.Add(Row(Loc.T("session.inspector.follow_action"), Chip(follow, p.Follow != 0, a => Pick(a, followItems,
             b => p.Follow == 0 ? b == 0 : Math.Abs(b - p.FollowBeats) < 1e-6,
-            b => Set(x => { x.Follow = b > 0 ? 1 : 0; if (b > 0) x.FollowBeats = b; return x; })))));
+            b => Set(x => b > 0 ? x with { Follow = 1, FollowBeats = b } : x with { Follow = 0 })))));
         rows.Children.Add(Row(Loc.T("session.inspector.select_next_scene_on_launch"), Chip(_selectNextOnLaunch ? "On" : Loc.T("common.off"), _selectNextOnLaunch, _ => { _selectNextOnLaunch = !_selectNextOnLaunch; RebuildInspector(); })));
         s.Children.Add(rows);
 
-        s.Children.Add(Swatches(p.Color, idx => Set(x => { x.Color = idx; return x; })));
+        s.Children.Add(Swatches(p.Color, idx => Set(x => x with { Color = idx })));
         s.Children.Add(Actions(
             (Loc.T("session.launch"), "", () => LaunchSceneRow(scene)),
             (Loc.T("session.inspector.insert_below"), K("session.insertScene"), () => InsertSceneAtSelection()),
@@ -435,23 +436,25 @@ public sealed partial class SessionView
 
     private void BuildEmptyInspector(StackPanel s, Column c, int scene)
     {
-        bool rec = (_recTrack == c.TrackId && _recScene == scene) || (_recScene >= 0 && _engine.SessionSlotState(c.TrackId, scene) == 4);
+        if (_liveEngine.Tracks.FindById(c.TrackId) is not { } track) return;
+        var session = _liveEngine.Session;
+        bool rec = SlotRecording(c.TrackId, scene);
         s.Children.Add(Title(NotaPalette.BorderStrong, rec ? Loc.T("session.recording") : Loc.T("session.inspector.empty_slot"), $"{c.Name} · {SceneName(scene)}"));
-        bool stop = _engine.GetSessionSlotStopButton(c.TrackId, scene);
+        bool stop = session.GetSlotStopButton(track, scene);
         var rows = new StackPanel { Spacing = 8 };
-        rows.Children.Add(Row(Loc.T("session.inspector.stop_button"), Chip(stop ? "On" : Loc.T("session.inspector.removed"), false, _ => { _engine.SetSessionSlotStopButton(c.TrackId, scene, !stop); RefreshSlot(c.TrackId, scene); })));
+        rows.Children.Add(Row(Loc.T("session.inspector.stop_button"), Chip(stop ? "On" : Loc.T("session.inspector.removed"), false, _ => { if (!track.IsAvailable) return; session.SetSlotStopButton(track, scene, !stop); RefreshSlot(c.TrackId, scene); })));
         rows.Children.Add(new TextBlock
         {
             Text = stop ? Loc.F("session.inspector.launching_this_scene_stops", c.Name) : Loc.F("session.inspector.launching_this_scene_keeps_playing", c.Name),
             FontSize = 10, LineHeight = 16, Foreground = NotaPalette.TextTertiary, TextWrapping = TextWrapping.Wrap,
         });
-        if (!rec) TakeLengthRows(rows, c, scene);
-        if (!rec) LandingRows(rows, c, scene);
+        if (!rec) TakeLengthRows(rows, track, scene);
+        if (!rec) LandingRows(rows, track, scene);
         s.Children.Add(rows);
         var actions = new List<(string, string, Action)>();
         if (c.IsInstrument) actions.Add((Loc.T("session.insert_midi_clip"), "", () => InsertMidiClip(c.TrackId, scene)));
-        actions.Add(rec ? (Loc.T("session.inspector.stop_recording"), "", () => { _engine.StopSessionRecordSlot(c.TrackId); Refresh(); })
-                        : (Loc.T("session.record_here"), "", () => { _engine.RecordSessionSlot(c.TrackId, scene); Refresh(); }));
+        actions.Add(rec ? (Loc.T("session.inspector.stop_recording"), "", () => { if (!track.IsAvailable) return; session.StopRecordingSlot(track); Refresh(); })
+                        : (Loc.T("session.record_here"), "", () => { if (!track.IsAvailable) return; _liveEngine.Recorder.RecordSlot(track, scene); Refresh(); }));
         if (CanPaste) actions.Add((Loc.T("common.paste"), K("edit.paste"), () => PasteSelection()));
         s.Children.Add(Actions(actions.ToArray()));
     }
@@ -461,64 +464,62 @@ public sealed partial class SessionView
     private static readonly int[] TakeLengthBars = { 1, 2, 3, 4, 8, 16 };
 
     // The quick picks (Global with what it resolves to now, Open, whole bars) and the current label.
-    private (List<(NotaSlotTakeLength Value, string Label)> Items, string Current) TakeLengthChoices(NotaSlotTakeLength take)
+    private (List<(SlotTakeLengthInfo Value, string Label)> Items, string Current) TakeLengthChoices(SlotTakeLengthInfo take)
     {
-        double global = _engine.SessionRecordLength;
+        double global = _liveEngine.Session.RecordLengthBeats;
         string globalText = Loc.F("session.take_length.global_value",
             global > 0 ? FormatLength(global) : Loc.T("session.take_length.open"));
-        var items = new List<(NotaSlotTakeLength, string)>
+        var items = new List<(SlotTakeLengthInfo, string)>
         {
-            (new NotaSlotTakeLength(SlotTakeMode.Global), globalText),
-            (new NotaSlotTakeLength(SlotTakeMode.Open), Loc.T("session.take_length.open")),
+            (new SlotTakeLengthInfo(TakeLengthMode.Global), globalText),
+            (new SlotTakeLengthInfo(TakeLengthMode.Open), Loc.T("session.take_length.open")),
         };
-        foreach (int b in TakeLengthBars) items.Add((new NotaSlotTakeLength(SlotTakeMode.Fixed, b), Loc.Plural("session.bars", b)));
-        return (items, take.TakeMode == SlotTakeMode.Global ? globalText : TakeLengthText(take));
+        foreach (int b in TakeLengthBars) items.Add((new SlotTakeLengthInfo(TakeLengthMode.Fixed, b), Loc.Plural("session.bars", b)));
+        return (items, take.Mode == TakeLengthMode.Global ? globalText : TakeLengthText(take));
     }
 
-    private static bool SameTake(NotaSlotTakeLength a, NotaSlotTakeLength b) => a.Mode == b.Mode && a.Bars == b.Bars && a.Beats == b.Beats;
-
-    private void SetTakeLength(Column c, int scene, NotaSlotTakeLength v)
+    private void SetTakeLength(Track track, int scene, SlotTakeLengthInfo v)
     {
-        _engine.SetSessionSlotTakeLength(c.TrackId, scene, v);
-        RefreshSlot(c.TrackId, scene);
+        if (track.IsAvailable && _liveEngine.Session.SetSlotTakeLength(track, scene, v)) RefreshSlot(track.Id, scene);
     }
 
     // "Take length ▸" in an empty slot's right-click menu: the same quick picks, right-click + pick.
     private MenuItem? TakeLengthSubmenu(Column c, int scene)
     {
-        if (!_engine.TryGetSessionSlotTakeLength(c.TrackId, scene, out var take)) return null;
+        if (_liveEngine.Tracks.FindById(c.TrackId) is not { } track || !_liveEngine.Session.TryGetSlotTakeLength(track, scene, out var take)) return null;
         var (items, current) = TakeLengthChoices(take);
         var sub = MenuKit.ValueItem(Loc.T("session.inspector.take_length"), GlyphKind.Loop, current);
         foreach (var (value, label) in items)
         {
             var v = value;
-            var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = SameTake(v, take) };
-            mi.Click += (_, _) => SetTakeLength(c, scene, v);
+            var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = v == take };
+            mi.Click += (_, _) => SetTakeLength(track, scene, v);
             sub.Items.Add(mi);
         }
         return sub;
     }
 
-    private void TakeLengthRows(StackPanel rows, Column c, int scene)
+    private void TakeLengthRows(StackPanel rows, Track track, int scene)
     {
-        if (!_engine.TryGetSessionSlotTakeLength(c.TrackId, scene, out var take)) return;
+        var session = _liveEngine.Session;
+        if (!session.TryGetSlotTakeLength(track, scene, out var take)) return;
         var (items, label) = TakeLengthChoices(take);
         // `take` follows the Bars · beats numbers below, so the chip and its checked pick do too.
-        var chip = Chip(label, take.TakeMode != SlotTakeMode.Global,
-            a => Pick(a, items, v => SameTake(v, take), v => SetTakeLength(c, scene, v)));
+        var chip = Chip(label, take.Mode != TakeLengthMode.Global,
+            a => Pick(a, items, v => v == take, v => SetTakeLength(track, scene, v)));
         rows.Children.Add(Row(Loc.T("session.inspector.take_length"), chip));
 
         var hint = new TextBlock
         {
-            Text = take.TakeMode switch
+            Text = take.Mode switch
             {
-                SlotTakeMode.Open => Loc.T("session.inspector.take_length_open_hint"),
-                SlotTakeMode.Fixed => Loc.T("session.inspector.take_length_hint"),
+                TakeLengthMode.Open => Loc.T("session.inspector.take_length_open_hint"),
+                TakeLengthMode.Fixed => Loc.T("session.inspector.take_length_hint"),
                 _ => Loc.T("session.inspector.take_length_global_hint"),
             },
             FontSize = 10, LineHeight = 16, Foreground = NotaPalette.TextTertiary, TextWrapping = TextWrapping.Wrap,
         };
-        if (take.TakeMode == SlotTakeMode.Fixed)
+        if (take.Mode == TakeLengthMode.Fixed)
         {
             // Bars and beats of the meter shown; the engine refuses 0 + 0 and anything past 64 bars,
             // which the hint then says in the warning ink. Beats saved under a longer meter (6 of
@@ -534,14 +535,14 @@ public sealed partial class SessionView
             }
             void Apply()
             {
-                bool ok = _engine.SetSessionSlotTakeLength(c.TrackId, scene, new NotaSlotTakeLength(SlotTakeMode.Fixed, bars, beats));
+                bool ok = track.IsAvailable && session.SetSlotTakeLength(track, scene, new SlotTakeLengthInfo(TakeLengthMode.Fixed, bars, beats));
                 hint.Foreground = ok ? NotaPalette.TextTertiary : NotaPalette.Warning;
                 if (!ok) return;
-                take = new NotaSlotTakeLength(SlotTakeMode.Fixed, bars, beats);
+                take = new SlotTakeLengthInfo(TakeLengthMode.Fixed, bars, beats);
                 chip.Content = Mono(TakeLengthText(take), 10, NotaPalette.TextOnAccent);
-                RefreshSlot(c.TrackId, scene, inspector: false);
+                RefreshSlot(track.Id, scene, inspector: false);
             }
-            var barsDn = Num(bars, NotaSlotTakeLength.MaxBars, v => { bars = v; Apply(); });
+            var barsDn = Num(bars, SlotTakeLengthInfo.MaxBars, v => { bars = v; Apply(); });
             var beatsDn = Num(beats, Math.Max(bpb - 1, beats), v => { beats = v; Apply(); });
             Control Boxed(Control child) => new Border { CornerRadius = NotaRadius.Cell, BorderBrush = NotaPalette.BorderDefault, BorderThickness = new Thickness(1), Child = child };
             var pair = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Boxed(barsDn), Mono(".", 10, NotaPalette.TextTertiary), Boxed(beatsDn) } };
@@ -553,77 +554,76 @@ public sealed partial class SessionView
 
     // The slot's landing rule (#481): once a fresh take recorded here is ready to play, launch the
     // next scene or a chosen one, on the global launch quantum or one of its own — once per take.
-    private List<(NotaSlotLandingRule Value, string Label)> LandingTargets(NotaSlotLandingRule cur)
+    private List<(SlotLandingRuleInfo Value, string Label)> LandingTargets(SlotLandingRuleInfo cur)
     {
-        var items = new List<(NotaSlotLandingRule, string)>
+        var items = new List<(SlotLandingRuleInfo, string)>
         {
-            (NotaSlotLandingRule.Off, Loc.T("session.landing.off")),
-            (new NotaSlotLandingRule(SlotLandingAction.NextScene, 0, cur.QuantBeats), Loc.T("session.landing.next_scene")),
+            (SlotLandingRuleInfo.Off, Loc.T("session.landing.off")),
+            (new SlotLandingRuleInfo(TakeLandingAction.NextScene, 0, cur.QuantBeats), Loc.T("session.landing.next_scene")),
         };
-        for (int s = 0; s < _engine.SceneCount; s++)
-            items.Add((new NotaSlotLandingRule(SlotLandingAction.Scene, s, cur.QuantBeats), Loc.F("session.landing.scene", SceneName(s))));
+        for (int s = 0; s < _liveEngine.Session.SceneCount; s++)
+            items.Add((new SlotLandingRuleInfo(TakeLandingAction.Scene, s, cur.QuantBeats), Loc.F("session.landing.scene", SceneName(s))));
         return items;
     }
 
-    private string LandingTargetText(NotaSlotLandingRule r) => r.LandingAction switch
+    private string LandingTargetText(SlotLandingRuleInfo r) => r.Action switch
     {
-        SlotLandingAction.NextScene => Loc.T("session.landing.next_scene"),
-        SlotLandingAction.Scene => Loc.F("session.landing.scene", SceneName(r.Scene)),
+        TakeLandingAction.NextScene => Loc.T("session.landing.next_scene"),
+        TakeLandingAction.Scene => Loc.F("session.landing.scene", SceneName(r.Scene)),
         _ => Loc.T("session.landing.off"),
     };
 
     private List<(double Value, string Label)> LandingQuants()
     {
-        var items = new List<(double, string)> { (-1.0, Loc.F("session.landing.global", QuantLabel(_engine.LaunchQuant))) };
+        var items = new List<(double, string)> { (-1.0, Loc.F("session.landing.global", QuantLabel(_liveEngine.Session.LaunchQuantizationBeats))) };
         foreach (var (b, label) in QuantSteps) items.Add((b, label));
         return items;
     }
 
-    private static bool SameLanding(NotaSlotLandingRule a, NotaSlotLandingRule b)
+    private static bool SameLanding(SlotLandingRuleInfo a, SlotLandingRuleInfo b)
         => a.Action == b.Action && a.Scene == b.Scene && (a.IsGlobalQuant ? b.IsGlobalQuant : Math.Abs(a.QuantBeats - b.QuantBeats) < 1e-9);
 
-    private void SetLanding(Column c, int scene, NotaSlotLandingRule v)
+    private void SetLanding(Track track, int scene, SlotLandingRuleInfo v)
     {
-        _engine.SetSessionSlotLandingRule(c.TrackId, scene, v);
-        RefreshSlot(c.TrackId, scene);
+        if (track.IsAvailable && _liveEngine.Session.SetSlotLandingRule(track, scene, v)) RefreshSlot(track.Id, scene);
     }
 
     // "When the take lands ▸" in an empty slot's right-click menu: the targets, on the rule's quantum.
     private MenuItem? LandingSubmenu(Column c, int scene)
     {
-        if (!_engine.TryGetSessionSlotLandingRule(c.TrackId, scene, out var rule)) return null;
+        if (_liveEngine.Tracks.FindById(c.TrackId) is not { } track || !_liveEngine.Session.TryGetSlotLandingRule(track, scene, out var rule)) return null;
         var sub = MenuKit.ValueItem(Loc.T("session.inspector.landing"), GlyphKind.Follow, LandingTargetText(rule));
         foreach (var (value, label) in LandingTargets(rule))
         {
             var v = value;
             var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = v.Action == rule.Action && v.Scene == rule.Scene };
-            mi.Click += (_, _) => SetLanding(c, scene, v);
+            mi.Click += (_, _) => SetLanding(track, scene, v);
             sub.Items.Add(mi);
         }
         return sub;
     }
 
-    private void LandingRows(StackPanel rows, Column c, int scene)
+    private void LandingRows(StackPanel rows, Track track, int scene)
     {
-        if (!_engine.TryGetSessionSlotLandingRule(c.TrackId, scene, out var rule)) return;
-        rows.Children.Add(Row(Loc.T("session.inspector.landing"), Chip(LandingTargetText(rule), rule.LandingAction != SlotLandingAction.Off,
-            a => Pick(a, LandingTargets(rule), v => v.Action == rule.Action && v.Scene == rule.Scene, v => SetLanding(c, scene, v)))));
-        if (rule.LandingAction == SlotLandingAction.Off) return;
+        if (!_liveEngine.Session.TryGetSlotLandingRule(track, scene, out var rule)) return;
+        rows.Children.Add(Row(Loc.T("session.inspector.landing"), Chip(LandingTargetText(rule), rule.Action != TakeLandingAction.Off,
+            a => Pick(a, LandingTargets(rule), v => v.Action == rule.Action && v.Scene == rule.Scene, v => SetLanding(track, scene, v)))));
+        if (rule.Action == TakeLandingAction.Off) return;
         var quants = LandingQuants();
         string quantText = rule.IsGlobalQuant ? quants[0].Label : QuantLabel(rule.QuantBeats);
         rows.Children.Add(Row(Loc.T("session.inspector.landing_on"), Chip(quantText, !rule.IsGlobalQuant,
-            a => Pick(a, quants, q => SameLanding(new NotaSlotLandingRule(rule.LandingAction, rule.Scene, q), rule),
-                q => SetLanding(c, scene, new NotaSlotLandingRule(rule.LandingAction, rule.Scene, q))))));
-        int target = rule.LandingAction == SlotLandingAction.NextScene ? (scene + 1) % Math.Max(1, _engine.SceneCount) : rule.Scene;
-        double q = rule.IsGlobalQuant ? _engine.LaunchQuant : rule.QuantBeats;
+            a => Pick(a, quants, q => SameLanding(new SlotLandingRuleInfo(rule.Action, rule.Scene, q), rule),
+                q => SetLanding(track, scene, new SlotLandingRuleInfo(rule.Action, rule.Scene, q))))));
+        int target = rule.Action == TakeLandingAction.NextScene ? (scene + 1) % Math.Max(1, _liveEngine.Session.SceneCount) : rule.Scene;
+        double q = rule.IsGlobalQuant ? _liveEngine.Session.LaunchQuantizationBeats : rule.QuantBeats;
         rows.Children.Add(new TextBlock
         {
-            Text = _engine.SessionFollow
+            Text = _liveEngine.Session.FollowEnabled
                 ? (q > 0 ? Loc.F("session.inspector.landing_hint", SceneName(target), QuantLabel(q))
                          : Loc.F("session.inspector.landing_hint_now", SceneName(target)))
                 : Loc.T("session.inspector.landing_off_globally"),
             FontSize = 10, LineHeight = 16, TextWrapping = TextWrapping.Wrap,
-            Foreground = _engine.SessionFollow ? NotaPalette.TextTertiary : NotaPalette.Warning,
+            Foreground = _liveEngine.Session.FollowEnabled ? NotaPalette.TextTertiary : NotaPalette.Warning,
         });
     }
 
@@ -655,28 +655,33 @@ public sealed partial class SessionView
     /// <summary>The selected clip's notes / waveform with a live playhead.</summary>
     private sealed class InspectorPreview : Control
     {
-        private readonly SessionView _o;
-        private readonly Column _c;
+        private readonly Session _session;
+        private readonly Track _track;
+        private readonly bool _isInstrument;
         private readonly int _scene;
         private readonly IBrush _brush;
-        private readonly NotaNote[] _notes = Array.Empty<NotaNote>();
+        private readonly MidiNote[] _notes = [];
         private readonly float[] _peaks = new float[96 * 2];
         private readonly int _peakCount;
         private readonly double _len;
 
-        public InspectorPreview(SessionView o, Column c, int scene, IBrush brush)
+        public InspectorPreview(Session session, Track track, bool isInstrument, int scene, IBrush brush)
         {
-            _o = o; _c = c; _scene = scene; _brush = brush;
-            _len = o._engine.SessionSlotLength(c.TrackId, scene);
-            if (c.IsInstrument) _notes = o._engine.GetSessionNotes(c.TrackId, scene);
-            else _peakCount = o._engine.GetSessionSlotPeaks(c.TrackId, scene, _peaks, 96);
+            _session = session;
+            _track = track;
+            _isInstrument = isInstrument;
+            _scene = scene;
+            _brush = brush;
+            _len = session.GetSlotLength(track, scene);
+            if (isInstrument) _notes = session.GetNotes(track, scene);
+            else _peakCount = session.ReadSlotPeaks(track, scene, _peaks, 96);
         }
 
         public override void Render(DrawingContext ctx)
         {
             var area = new Rect(10, 10, Math.Max(0, Bounds.Width - 20), Math.Max(0, Bounds.Height - 20));
             if (_len <= 0) return;
-            if (_c.IsInstrument && _notes.Length > 0)
+            if (_isInstrument && _notes.Length > 0)
             {
                 int lo = int.MaxValue, hi = int.MinValue;
                 foreach (var n in _notes) { lo = Math.Min(lo, n.Pitch); hi = Math.Max(hi, n.Pitch); }
@@ -690,11 +695,11 @@ public sealed partial class SessionView
                     ctx.DrawRectangle(_brush, null, new Rect(x, y, w, 5), NotaSkin.MapRadius(1), NotaSkin.MapRadius(1));
                 }
             }
-            else if (!_c.IsInstrument) DrawPeaks(ctx, area, _peaks, _peakCount, _brush);
+            else if (!_isInstrument) DrawPeaks(ctx, area, _peaks, _peakCount, _brush);
 
-            if (_o._engine.SessionSlotState(_c.TrackId, _scene) == 3)
+            if (_track.IsAvailable && _session.GetSlotState(_track, _scene) == SlotState.Playing)
             {
-                double x = area.X + Math.Clamp(_o._engine.SessionSlotPosition(_c.TrackId) / _len, 0, 1) * area.Width;
+                double x = area.X + Math.Clamp(_session.GetSlotPosition(_track) / _len, 0, 1) * area.Width;
                 ctx.DrawLine(PlayheadPen, new Point(Math.Round(x) + 0.5, area.Y - 4), new Point(Math.Round(x) + 0.5, area.Bottom + 4));
             }
         }

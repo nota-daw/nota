@@ -1,70 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
-//
-// Base for every MCP tool group: holds the shared engine + dispatch + refresh, and gives two
-// helpers so a tool body stays one line — Read (query on the UI thread) and Mutate (edit on the
-// UI thread, then refresh the UI). Exceptions are turned into a readable string rather than
-// thrown across the transport. A Mutate is one undo group, so a tool call undoes as one step
-// whatever it changed (specs/016); parameter writes go through DevParam / MidiParam /
-// PlugParam so a plain value change lands in that step too.
 
 using Nota.Application;
 using Nota.Application.Editing;
 
 namespace Nota.Mcp;
 
+/// <summary>Undo and parameter helpers for tools still using the application engine port.</summary>
 public abstract class EngineTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh)
+    : ToolGroup(dispatch, refresh, engine.BeginUndoGroup, engine.EndUndoGroup)
 {
     protected readonly IAudioEngine E = engine;
-    private readonly IEngineDispatch _d = dispatch;
-    private readonly IArrangementRefresh _r = refresh;
-
-    // The in-process Assistant sets this for one invocation. Capture it before dispatch so
-    // the queued callback can check it even when the dispatcher has a different context.
-    private static readonly AsyncLocal<CancellationToken> AssistantCancellation = new();
-
-    internal static async Task<T> InvokeAssistantAsync<T>(Func<ValueTask<T>> invoke, CancellationToken ct)
-    {
-        var previous = AssistantCancellation.Value;
-        AssistantCancellation.Value = ct;
-        try
-        {
-            ct.ThrowIfCancellationRequested();
-            return await invoke().ConfigureAwait(false);
-        }
-        finally { AssistantCancellation.Value = previous; }
-    }
-
-    protected static CancellationToken AssistantToken => AssistantCancellation.Value;
-
-    /// <summary>Run a read on the engine's UI thread and return the value.</summary>
-    protected Task<T> Read<T>(Func<T> func)
-    {
-        var ct = AssistantToken;
-        return _d.InvokeAsync(() =>
-        {
-            ct.ThrowIfCancellationRequested();
-            return func();
-        });
-    }
-
-    /// <summary>Run an edit on the UI thread, then refresh the arrangement/device panel.</summary>
-    protected Task Mutate(Action action) => Mutate(() =>
-    {
-        action();
-        return true;
-    });
-
-    /// <summary>Run an edit that returns a value on the UI thread, then refresh.</summary>
-    protected Task<T> Mutate<T>(Func<T> func) => Read(() =>
-    {
-        T v;
-        E.BeginUndoGroup();
-        try { v = func(); }
-        finally { E.EndUndoGroup(); }
-        _r.Refresh();
-        return v;
-    });
 
     /// <summary>Set a built-in audio effect's parameter as an undoable value change.</summary>
     protected void DevParam(int trackId, int deviceIndex, int paramIndex, float value)
@@ -95,24 +41,7 @@ public abstract class EngineTools(IAudioEngine engine, IEngineDispatch dispatch,
             : "the plug-in is still loading; set its parameters once it has loaded");
     }
 
-    /// <summary>
-    /// Hosted plug-ins load after they are inserted (specs/113). Gives the ones still loading up to
-    /// 10 s to land, one service pass per UI tick with this (MCP) thread waiting in between, so the
-    /// window stays responsive. Returns how many still load. Call it before an export (the render
-    /// holds the UI thread, so nothing attaches during it) and before writing a hosted plug-in's
-    /// parameters.
-    /// </summary>
-    protected async Task<int> SettlePluginLoadsAsync()
-    {
-        var until = DateTime.UtcNow.AddSeconds(10);
-        int left = await Read(() => E.WaitPluginLoads(0));
-        while (left > 0 && DateTime.UtcNow < until)
-        {
-            await Task.Delay(33, AssistantToken);
-            left = await Read(() => E.WaitPluginLoads(0));
-        }
-        return left;
-    }
+    protected Task<int> SettlePluginLoadsAsync() => WaitForPluginLoadsAsync(() => E.WaitPluginLoads(0));
 
     /// <summary>Resolve a track id to its enumeration index (0..TrackCount-1), or -1. UI thread.</summary>
     protected int IndexOfTrack(int trackId)

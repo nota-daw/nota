@@ -32,8 +32,8 @@ internal static class CardLayout
 
     // ---- S / L -----------------------------------------------------------------------------
     // In XL the card in the chain is a 260 placeholder; the editor is in the panel (specs/085).
-    public static double WidthFor(IAudioEngine engine, int trackId, int deviceIndex, double large)
-        => DeviceView.Size(engine, trackId, deviceIndex) == CardSize.L ? large : MiniWidth;
+    public static double WidthFor(DeviceCardContext ctx, int index, double large)
+        => ctx.EffectSize(index) == CardSize.L ? large : MiniWidth;
 
     public static Control? SizeToggle(DeviceCardContext ctx, int deviceIndex, bool xl = false)
     {
@@ -41,7 +41,7 @@ internal static class CardLayout
         if (DeviceView.Index(e, t, deviceIndex) < 0) return null;
         if (xl && ctx.CanXl && DeviceView.SupportsXlParam(e, t, deviceIndex))
             return MidiCardHeader.SizeToggle(ctx, () => DeviceView.Size(e, t, deviceIndex), s => SetSize(e, t, deviceIndex, s));
-        return MidiCardHeader.SizeToggle(ctx, () => DeviceView.IsMini(e, t, deviceIndex), m => DeviceView.SetMini(e, t, deviceIndex, m));
+        return MidiCardHeader.SizeToggle(ctx, () => ctx.EffectSize(deviceIndex) == CardSize.S, m => ctx.SetEffectMini(deviceIndex, m));
     }
 
     /// <summary>Sets a device's card size; XL first returns any other XL device on the track to L,
@@ -58,7 +58,7 @@ internal static class CardLayout
     }
 
     /// <summary>True when the body lays out at S: the card is set to S and the body is not in its own window.</summary>
-    public static bool IsMini(DeviceCardContext ctx, int deviceIndex) => !ctx.Popout && DeviceView.IsMini(ctx.Engine, ctx.TrackId, deviceIndex);
+    public static bool IsMini(DeviceCardContext ctx, int deviceIndex) => !ctx.Popout && ctx.EffectSize(deviceIndex) == CardSize.S;
 
     // ---- centre views ----------------------------------------------------------------------
     /// <summary>A column of knob cells beside the graph, stacked with an even gap and centred

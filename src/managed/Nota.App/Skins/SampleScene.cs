@@ -24,6 +24,7 @@ internal sealed class SampleScene : IDisposable
     public static SampleScene Shared => _shared ??= new SampleScene();
 
     public NotaEngine Engine { get; }
+    public Nota.Engine.Engine LiveEngine { get; }
     public int Drums { get; }
     public int Bass { get; }
     public int Keys { get; }
@@ -35,7 +36,8 @@ internal sealed class SampleScene : IDisposable
 
     private SampleScene()
     {
-        Engine = new NotaEngine();
+        LiveEngine = new Nota.Engine.Engine();
+        Engine = new NotaEngine(LiveEngine);
         var e = Engine;
         e.SetTimeSignature(4, 4);
 
@@ -79,6 +81,7 @@ internal sealed class SampleScene : IDisposable
     public void Dispose()
     {
         Engine.Dispose();
+        LiveEngine.Dispose();
         if (ReferenceEquals(_shared, this)) _shared = null;
     }
 

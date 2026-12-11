@@ -34,7 +34,7 @@ public sealed partial class DeviceChain
         return new PresetTagData(ReadNullTerminatedUtf8(id), ReadNullTerminatedUtf8(name), values);
     }
 
-    internal static bool RunPresetTagSelfTest(Engine engine) => NativeMethods.PresetTagSelfTest(engine.Handle) != 0;
+    public static bool RunPresetTagSelfTest(Engine engine) => NativeMethods.PresetTagSelfTest(engine.Handle) != 0;
 
     private static string ReadNullTerminatedUtf8(byte[] bytes)
     {

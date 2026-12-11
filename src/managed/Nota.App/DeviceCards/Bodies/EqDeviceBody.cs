@@ -25,7 +25,7 @@ namespace Nota.App;
 internal sealed class EqDeviceBody : IDeviceBody
 {
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex, xl: true);
     public bool SupportsXl => true;
     public bool FullBleed => true;
@@ -78,7 +78,7 @@ internal sealed class EqDeviceBody : IDeviceBody
         bool WarmOn() => P(Eq8.CharacterP) >= 0.5f;
         int PhaseOf() => Math.Clamp((int)Math.Round(P(Eq8.PhaseModeP)), 0, 2);
         int LinQualOf() => Math.Clamp((int)Math.Round(P(Eq8.LinQualityP)), 0, 3);
-        bool textOk = engine is not System.Reflection.DispatchProxy || engine is CardSizeEngineProxy;
+        bool textOk = engine is not System.Reflection.DispatchProxy;
         string LabelOf(int b) => engine.EqBandText(track, di, b, 0);
         void SetLabel(int b, string label) { engine.EqSetBandText(track, di, b, label, engine.EqBandText(track, di, b, 1)); RefreshAll(); }
 
@@ -145,7 +145,7 @@ internal sealed class EqDeviceBody : IDeviceBody
         };
 
         var bandHost = new ContentControl();
-        bool showFullInline = ctx.Popout || DeviceView.Size(engine, track, di) == CardSize.XL;
+        bool showFullInline = ctx.Popout || ctx.EffectSize(di) == CardSize.XL;
         Control BandPanel(int b)
         {
             bandReadouts.Clear();

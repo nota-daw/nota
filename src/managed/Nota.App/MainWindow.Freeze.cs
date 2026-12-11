@@ -122,7 +122,7 @@ public partial class MainWindow
             await RunBlockingAsync(Loc.T("common.freeze"), Loc.T("main.freeze.freezing_track"), async prog =>
             {
                 var frac = new Progress<double>(f => prog.Report(ProgressReport.At(f, Loc.F("main.freeze.freezing_track_n", f * 100))));
-                ok = await Task.Run(() => _freezer.Freeze(Engine, trackId, endBeats,
+                ok = await Task.Run(() => _freezer.Freeze(LiveEngine, trackId, endBeats,
                     _vm.Transport.LoopOn, _vm.Transport.MetronomeOn, frac));
             });
             _vm.StatusText = ok ? Loc.T("main.freeze.track_frozen_its_devices_are") : Loc.T("main.couldnt_freeze_this_track");
@@ -242,7 +242,7 @@ public partial class MainWindow
                         double all = (k + f) / trackIds.Count;
                         prog.Report(ProgressReport.At(all, Loc.F("main.freeze.freezing_track_of", k + 1, trackIds.Count, all * 100)));
                     });
-                    if (await Task.Run(() => _freezer.Freeze(Engine, trackIds[k], endBeats,
+                    if (await Task.Run(() => _freezer.Freeze(LiveEngine, trackIds[k], endBeats,
                             _vm.Transport.LoopOn, _vm.Transport.MetronomeOn, frac)))
                         done++;
                 }

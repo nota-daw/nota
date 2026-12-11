@@ -9,7 +9,7 @@ using Nota.Engine.Interop;
 namespace Nota.Engine;
 
 /// <summary>MIDI input enumeration and messages addressed to the engine.</summary>
-public sealed class MidiIo
+public sealed partial class MidiIo
 {
     private readonly Engine _engine;
 
@@ -37,6 +37,48 @@ public sealed class MidiIo
 
     public void SendController(Track track, int controller, float value) => EngineException.Check(
         NativeMethods.TrackController(HandleFor(track), track.Id, controller, value), nameof(SendController));
+
+    /// <summary>Send a note to the current audition track.</summary>
+    public void NoteOn(int pitch, float velocity) => EngineException.Check(
+        NativeMethods.NoteOn(_engine.Handle, pitch, velocity), nameof(NoteOn));
+
+    public void NoteOff(int pitch) => EngineException.Check(NativeMethods.NoteOff(_engine.Handle, pitch), nameof(NoteOff));
+
+    public void NoteOff(int pitch, float releaseVelocity) => EngineException.Check(
+        NativeMethods.NoteOffVelocity(_engine.Handle, pitch, releaseVelocity), nameof(NoteOff));
+
+    public void NoteOff(Track track, int pitch, float releaseVelocity) => EngineException.Check(
+        NativeMethods.TrackNoteOffVelocity(HandleFor(track), track.Id, pitch, releaseVelocity), nameof(NoteOff));
+
+    public void SendExpression(int pitch, ExpressionDimension dimension, float value) => EngineException.Check(
+        NativeMethods.NoteExpression(_engine.Handle, pitch, (int)dimension, value), nameof(SendExpression));
+
+    public void SendExpression(Track track, int pitch, ExpressionDimension dimension, float value) => EngineException.Check(
+        NativeMethods.TrackNoteExpression(HandleFor(track), track.Id, pitch, (int)dimension, value), nameof(SendExpression));
+
+    public void SendController(int controller, float value) => EngineException.Check(
+        NativeMethods.Controller(_engine.Handle, controller, value), nameof(SendController));
+
+    // ID-based routing for live input queues that may outlive their destination track.
+    public void SendTrackNoteOn(int trackId, int pitch, float velocity) => EngineException.Check(
+        NativeMethods.TrackNoteOn(_engine.Handle, trackId, pitch, velocity), nameof(SendTrackNoteOn));
+
+    public void SendTrackNoteOff(int trackId, int pitch) => EngineException.Check(
+        NativeMethods.TrackNoteOff(_engine.Handle, trackId, pitch), nameof(SendTrackNoteOff));
+
+    public void SendTrackNoteOff(int trackId, int pitch, float releaseVelocity) => EngineException.Check(
+        NativeMethods.TrackNoteOffVelocity(_engine.Handle, trackId, pitch, releaseVelocity), nameof(SendTrackNoteOff));
+
+    public void SendTrackExpression(int trackId, int pitch, ExpressionDimension dimension, float value) => EngineException.Check(
+        NativeMethods.TrackNoteExpression(_engine.Handle, trackId, pitch, (int)dimension, value), nameof(SendTrackExpression));
+
+    public void SendTrackController(int trackId, int controller, float value) => EngineException.Check(
+        NativeMethods.TrackController(_engine.Handle, trackId, controller, value), nameof(SendTrackController));
+
+    public float GetDeliveredController(int trackId, int controller) =>
+        NativeMethods.TrackDeliveredController(_engine.Handle, trackId, controller);
+
+    public int RunControllerSelfTest() => NativeMethods.MidiCtlSelfTest(_engine.Handle);
 
     public unsafe int CreateNoteExpression(ReadOnlySpan<ExpressionPoint> points)
     {
@@ -148,4 +190,5 @@ public sealed class MidiIo
 }
 
 public readonly record struct ExpressionPoint(int Dimension, float Beat, float Value);
+public enum ExpressionDimension { Bend = 0, Pressure = 1, Slide = 2, Sustain = 3 }
 public readonly record struct MidiRoleInfo(string Id, string Name, string? OutputUid, string? OutputName);

@@ -62,7 +62,7 @@ internal static class SendAutomationTests
         yield return (Math.Abs(eng.GetTrackSend(t, 0) - 0.2f) < 1e-6f && !eng.CanUndo,
             "sends: MixEdit.Step on a send adds no step");
 
-        var tools = new Nota.Mcp.Tools.TrackTools(eng, new SyncDispatch(), new NoRefresh());
+        var tools = new Nota.Mcp.Tools.TrackTools(eng.RawEngine, new SyncDispatch(), new NoRefresh());
         tools.SetSend(t, 0, 0.75f).GetAwaiter().GetResult();
         yield return (Math.Abs(eng.GetTrackSend(t, 0) - 0.75f) < 1e-6f && !eng.CanUndo,
             "sends: an MCP set_send call is not an undo step");

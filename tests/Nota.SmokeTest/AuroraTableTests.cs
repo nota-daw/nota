@@ -9,6 +9,7 @@
 // old state blob byte for byte and the factory sounds pass the null gate.
 // Also runnable alone: `--aurora-tables`.
 
+using Nota.Engine;
 using System.Text.Json.Nodes;
 using Nota.Application;
 using Nota.Infrastructure;
@@ -58,8 +59,8 @@ internal static class AuroraTableTests
             paramsOnly = BitConverter.ToSingle(blob, i * 4) == e.PluginParamGet(t, -1, i);
         yield return (paramsOnly, "aurora tables: the blob is exactly the parameters, in order");
 
-        var h = Build(e, Saw64(), 1, "saw");
-        e.AuroraSetTable(t, 0, h); e.AuroraTableFree(h);
+        var h = Build(Saw64(), 1, "saw");
+        e.AuroraSetTable(t, 0, h); h.Dispose();
         e.AuroraClearTable(t, 0);
         yield return (e.GetPluginState(t, -1).AsSpan().SequenceEqual(blob),
             "aurora tables: import then remove leaves the blob byte-identical to before");
@@ -68,8 +69,8 @@ internal static class AuroraTableTests
         var a = RenderChord(setup: null);
         var b = RenderChord(setup: (eng, tr) =>
         {
-            var th = Build(eng, AuroraFixtures.Morph(64), 64, "morph");
-            eng.AuroraSetTable(tr, 0, th, undoable: false); eng.AuroraTableFree(th);
+            var th = Build(AuroraFixtures.Morph(64), 64, "morph");
+            eng.AuroraSetTable(tr, 0, th, undoable: false); th.Dispose();
             eng.AuroraSetSource(tr, 0, false);
         });
         double res = ResidualDb(a, b);
@@ -79,13 +80,11 @@ internal static class AuroraTableTests
     // ---- T025: files to tables ----
     private static IEnumerable<(bool, string)> Conditioning(Dictionary<string, string> fx)
     {
-        using var e = new NotaEngine();
-        (int code, AuroraTableInfo info, float[] frames) B(string name)
+        (AuroraWavetableResult code, AuroraWavetableInfo info, float[] frames) B(string name)
         {
-            int r = e.AuroraTableBuild(fx[name], out var h);
-            if (r != 0) return (r, default, []);
-            try { return (r, e.AuroraTableInfoOf(h), e.AuroraTableFrames(h)); }
-            finally { e.AuroraTableFree(h); }
+            var result = AuroraWavetable.Build(fx[name], out var table);
+            using (table)
+                return table is null ? (result, default, []) : (result, table.GetInfo(), table.ReadFrames());
         }
 
         var c = B("cycle-2048.wav");
@@ -111,10 +110,10 @@ internal static class AuroraTableTests
         var vow = B("vowel-2s.flac");
         yield return (vow.code == 0 && vow.info is { Frames: 16, Origin: 2, TruncatedLength: false },
             $"aurora tables: a stereo FLAC recording gives 16 frames ({vow.code}, {vow.info.Frames})");
-        yield return (B("silence.wav").code == AuroraTableResult.ErrSilent, "aurora tables: silence is refused as silent");
-        yield return (B("broken.wav").code == AuroraTableResult.ErrDecode, "aurora tables: a broken WAV is refused as unreadable");
-        yield return (B("x.aiff").code == AuroraTableResult.ErrFormat, "aurora tables: AIFF is refused as an unsupported format");
-        yield return (e.AuroraTableBuild(Path.Combine(Path.GetDirectoryName(fx["x.aiff"])!, "nope.wav"), out _) == AuroraTableResult.ErrDecode,
+        yield return (B("silence.wav").code == AuroraWavetableResult.Silent, "aurora tables: silence is refused as silent");
+        yield return (B("broken.wav").code == AuroraWavetableResult.DecodeFailed, "aurora tables: a broken WAV is refused as unreadable");
+        yield return (B("x.aiff").code == AuroraWavetableResult.UnsupportedFormat, "aurora tables: AIFF is refused as an unsupported format");
+        yield return (AuroraWavetable.Build(Path.Combine(Path.GetDirectoryName(fx["x.aiff"])!, "nope.wav"), out _) == AuroraWavetableResult.DecodeFailed,
             "aurora tables: a file that is not there is refused as unreadable");
 
         foreach (var (name, r) in new[] { ("cycle", c), ("64-frame", t64), ("recording", lng), ("flac", vow) })
@@ -154,8 +153,8 @@ internal static class AuroraTableTests
         using var e = new NotaEngine();
         int t = e.AddWavetableSynthTrack();
         Render(e, 512);
-        e.AuroraTableBuild(fx["table-64x2048.wav"], out var h);
-        bool set = e.AuroraSetTable(t, 0, h); e.AuroraTableFree(h);
+        var h = BuildFile(fx["table-64x2048.wav"]);
+        bool set = e.AuroraSetTable(t, 0, h); h.Dispose();
         e.TryGetAuroraTableInfo(t, 0, out var i1);
         yield return (set && i1 is { Frames: 64, UseCustom: true } && i1.Name == "table-64x2048.wav",
             $"aurora tables: an import holds the table and plays it ({i1.Frames}, \"{i1.Name}\")");
@@ -195,8 +194,8 @@ internal static class AuroraTableTests
         int tp = -1;
         for (int i = 0; i < g.PluginParamCount(u, -1); i++) if (g.PluginParamId(u, -1, i) == "table") tp = i;
         float bank0 = g.PluginParamGet(u, -1, tp);
-        g.AuroraTableBuild(fx["table-64x2048.wav"], out var h2);
-        g.AuroraSetTable(u, 0, h2); g.AuroraTableFree(h2);
+        var h2 = BuildFile(fx["table-64x2048.wav"]);
+        g.AuroraSetTable(u, 0, h2); h2.Dispose();
         AuroraTableImporter.PickBank(g, u, 0, tp, "table", 1f);
         g.TryGetAuroraTableInfo(u, 0, out var p1);
         float bank1 = g.PluginParamGet(u, -1, tp);
@@ -230,8 +229,8 @@ internal static class AuroraTableTests
     {
         using var e = new NotaEngine();
         int t = e.AddWavetableSynthTrack();
-        e.AuroraTableBuild(fx["table-64x2048.wav"], out var h);
-        e.AuroraSetTable(t, 0, h); e.AuroraSetTable(t, 1, h); e.AuroraTableFree(h);
+        var h = BuildFile(fx["table-64x2048.wav"]);
+        e.AuroraSetTable(t, 0, h); e.AuroraSetTable(t, 1, h); h.Dispose();
         e.AuroraSetSource(t, 1, false);
         e.TryGetAuroraTableInfo(t, 0, out var src0);
         var frames0 = e.AuroraTableRead(t, 0);
@@ -310,8 +309,8 @@ internal static class AuroraTableTests
         var imported = RenderNote(48, (eng, t) =>
         {
             Set(eng, t, "position", 1f);
-            var h = Build(eng, cycle, 1, "analog-15");
-            eng.AuroraSetTable(t, 0, h, undoable: false); eng.AuroraTableFree(h);
+            var h = Build(cycle, 1, "analog-15");
+            eng.AuroraSetTable(t, 0, h, undoable: false); h.Dispose();
         });
         double rel = RelativeDb(builtin, imported);
         yield return (rel < -40, $"aurora tables: an imported copy of a built-in frame sounds like it at C3 ({rel:0} dB difference)");
@@ -320,8 +319,8 @@ internal static class AuroraTableTests
         var hi = RenderNote(96, (eng, t) =>
         {
             Set(eng, t, "cutoff", 1f); Set(eng, t, "unison", 0f);
-            var h = Build(eng, AuroraFixtures.Morph(64), 64, "bright");
-            eng.AuroraSetTable(t, 0, h, undoable: false); eng.AuroraTableFree(h);
+            var h = Build(AuroraFixtures.Morph(64), 64, "bright");
+            eng.AuroraSetTable(t, 0, h, undoable: false); h.Dispose();
         });
         double alias = AliasDb(hi, 440.0 * Math.Pow(2, (96 - 69) / 12.0));
         yield return (alias <= -60, $"aurora tables: a bright table at C7 does not fold back ({alias:0} dB alias energy vs harmonics)");
@@ -341,8 +340,8 @@ internal static class AuroraTableTests
             int t1 = Chord(e), t2 = Chord(e);
             foreach (var (t, o, file) in new[] { (t1, 0, "vowel-2s.flac"), (t1, 1, "table-64x2048.wav"), (t2, 0, "vowel-2s.flac") })
             {
-                e.AuroraTableBuild(fx[file], out var h);
-                e.AuroraSetTable(t, o, h); e.AuroraTableFree(h);
+                var h = BuildFile(fx[file]);
+                e.AuroraSetTable(t, o, h); h.Dispose();
             }
             Set(e, t1, "osc2on", 1f); Set(e, t1, "osc2level", 0.7f);
             e.AuroraSetSource(t2, 0, false);
@@ -413,8 +412,8 @@ internal static class AuroraTableTests
     {
         using var e = new NotaEngine();
         int t = e.AddWavetableSynthTrack();
-        e.AuroraTableBuild(fx["table-64x2048.wav"], out var h);
-        e.AuroraSetTable(t, 1, h); e.AuroraTableFree(h);
+        var h = BuildFile(fx["table-64x2048.wav"]);
+        e.AuroraSetTable(t, 1, h); h.Dispose();
         var frames = e.AuroraTableRead(t, 1);
         var doc = PresetService.Capture(e, t, -1, "Mine")!;
         yield return (doc.AuroraTables is { Count: 1 } && doc.AuroraTables[0] is { Osc: 1, Frames: 64 },
@@ -461,8 +460,8 @@ internal static class AuroraTableTests
             inRange &= sc[0] is >= 0 and <= 1 && sc[1] is >= 0 and <= 1;
         }
         yield return (inRange && hi - lo > 0.5 && sc[4] >= 1, $"aurora tables: a held note's played position moves with the LFO ({lo:0.00}..{hi:0.00})");
-        e.AuroraTableBuild(fx["cycle-2048.wav"], out var h);
-        e.AuroraSetTable(t, 1, h, undoable: false); e.AuroraTableFree(h);
+        var h = BuildFile(fx["cycle-2048.wav"]);
+        e.AuroraSetTable(t, 1, h, undoable: false); h.Dispose();
         e.InstrumentScope(t, sc);
         e.TryGetAuroraTableInfo(t, 1, out var info);
         yield return (sc[3] > 0 && sc[3] == (info.Serial & 0xFFFFFF), $"aurora tables: the scope carries the table serial ({sc[3]})");
@@ -474,8 +473,17 @@ internal static class AuroraTableTests
     }
 
     // ---- helpers ----
-    private static nint Build(NotaEngine e, float[] frames, int count, string name)
-        => e.AuroraTableFromFrames(frames, count, name, 0, out var h) == 0 ? h : throw new InvalidOperationException("build");
+    private static AuroraWavetable Build(float[] frames, int count, string name)
+    {
+        var result = AuroraWavetable.FromFrames(frames, count, name, 0, out var table);
+        return table ?? throw new InvalidOperationException($"Could not build {name} ({result}).");
+    }
+
+    private static AuroraWavetable BuildFile(string path)
+    {
+        var result = AuroraWavetable.Build(path, out var table);
+        return table ?? throw new InvalidOperationException($"Could not build {path} ({result}).");
+    }
 
     private static int[] TrackIds(NotaEngine e)
     {

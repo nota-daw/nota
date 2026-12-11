@@ -38,7 +38,7 @@ internal sealed class SynthInstrumentCard : IInstrumentCard
     public bool BodyOnly => true;
     public string Subtitle => "Subtractive";
 
-    public double WidthFor(IAudioEngine engine, int trackId) => InstrumentView.IsMini(engine, trackId) ? 260 : 700;
+    public double WidthFor(bool mini) => mini ? 260 : 700;
 
     // L: MIDI Learn · S/L. S: S/L only (the shell keeps the same, narrower, preset picker).
     public Control? HeaderAccessory(DeviceCardContext ctx)
@@ -46,8 +46,8 @@ internal sealed class SynthInstrumentCard : IInstrumentCard
         var e = ctx.Engine; int t = ctx.TrackId;
         if (InstrumentView.Index(e, t) < 0) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        if (!InstrumentView.IsMini(e, t)) row.Children.Add(MidiCardHeader.LearnButton(ctx));
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, () => InstrumentView.IsMini(e, t), m => InstrumentView.SetMini(e, t, m)));
+        if (!ctx.InstrumentIsMini) row.Children.Add(MidiCardHeader.LearnButton(ctx));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, () => ctx.InstrumentIsMini, ctx.SetInstrumentMini));
         return row;
     }
 
@@ -93,7 +93,7 @@ internal sealed class SynthInstrumentCard : IInstrumentCard
         void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
 
-        bool mini = InstrumentView.IsMini(engine, track);
+        bool mini = ctx.InstrumentIsMini;
         var readouts = new List<Action>();          // everything that re-reads a param
         int tab = 0;                                // the open tab: 0 Osc · 1 Env · 2 Filter
         var bodies = new (Control Graph, Control Row)[TabNames.Length];

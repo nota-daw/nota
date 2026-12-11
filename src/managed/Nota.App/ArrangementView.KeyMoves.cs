@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -19,7 +20,7 @@ public partial class ArrangementView
     /// as one block, stopping at the song start. False when no clip is selected.</summary>
     public bool NudgeSelectedClips(int dir, bool fine)
     {
-        if (_engine is null || _sel.Count == 0) return false;
+        if (_liveEngine is null || _sel.Count == 0) return false;
         // Starts come from the engine, not the drawn clips: a clip on a folded group's child is
         // still selected and moves with the block, like Duplicate and Copy already take it.
         var block = SelectedClipStarts();
@@ -38,7 +39,7 @@ public partial class ArrangementView
     /// clip is selected.</summary>
     public bool MoveSelectedClipsToTrack(int dir)
     {
-        if (_engine is null || _sel.Count == 0) return false;
+        if (_liveEngine is not { } engine || _sel.Count == 0) return false;
         // A group Link's partners (specs/076) stay on their own tracks: only the picked clips move.
         var block = SelectedClipStarts().Where(b => !IsLinkedPartner(b.track, b.clip))
             .Select(b => (b.track, b.clip, b.start, row: RowOfTrack(b.track))).ToList();
@@ -58,7 +59,7 @@ public partial class ArrangementView
         }
         var moves = block.Select(b => (b.track, b.clip, _tracks[b.row + shift].Id, b.start)).ToArray();
         if (MoveBlock(moves) is not { } move) return true;
-        if (_engine.LastMoveKeptDeviceAutomation())
+        if (engine.Tracks.LastMoveKeptDeviceAutomation)
             StatusMessage?.Invoke(Loc.T("arrangement.moved_across_tracks_device_automation"));
         Refresh();
         ReselectPlaced(move);
@@ -77,13 +78,15 @@ public partial class ArrangementView
     internal ClipBlockMove? MoveBlock(
         (int trackId, int clipIndex, int destTrackId, double newStartBeat)[] moves)
     {
-        if (_engine is null) return null;
+        if (_liveEngine is not { } engine) return null;
         var touched = moves.SelectMany(m => new[] { m.trackId, m.destTrackId }).Distinct().ToList();
         var before = touched.ToDictionary(t => t, ClipStarts);
-        if (!_engine.MoveClipBlock(moves)) return null;
+        var placements = Array.ConvertAll(moves,
+            static m => new ClipPlacementMove(m.trackId, m.clipIndex, m.destTrackId, m.newStartBeat));
+        if (!engine.Tracks.MoveClipBlock(placements)) return null;
         var after = touched.ToDictionary(t => t, ClipStarts);
         return new ClipBlockMove(ArrangementMoves.Reindex(before, moves.Select(m => (m.trackId, m.clipIndex)).ToList(),
-            _engine.LastPlacedClips(), after), before, after);
+            Array.ConvertAll(engine.Tracks.GetLastPlacedClips(), static p => (p.TrackId, p.Index)), after), before, after);
     }
 
     internal void RaiseClipsMoved(ClipBlockMove move) => ClipsMoved?.Invoke(move);
@@ -92,12 +95,12 @@ public partial class ArrangementView
     /// lands it (the clip editor's Start, specs/125 US10). False when the move was refused.</summary>
     public bool MoveClipTo(int trackId, int clipIndex, double startBeat)
     {
-        if (_engine is null || startBeat < 0) return false;
+        if (_liveEngine is not { } engine || startBeat < 0) return false;
         // A drag may carve the clips it lands on; a typed Start may not (US10): a move onto
         // another clip of the track is refused and leaves both as they are.
-        if (!_engine.TryGetClipInfo(trackId, clipIndex, out var self)) return false;
+        if (!engine.Tracks.TryGetClipSnapshot(trackId, clipIndex, out var self)) return false;
         double end = startBeat + self.LengthBeats;
-        for (int k = 0; _engine.TryGetClipInfo(trackId, k, out var other); k++)
+        for (int k = 0; engine.Tracks.TryGetClipSnapshot(trackId, k, out var other); k++)
             if (k != clipIndex && other.StartBeat < end - 1e-9 && startBeat < other.StartBeat + other.LengthBeats - 1e-9)
                 return false;
         if (MoveBlock(new[] { (trackId, clipIndex, trackId, startBeat) }) is not { } move) return false;
@@ -114,7 +117,7 @@ public partial class ArrangementView
     private IReadOnlyList<double> ClipStarts(int trackId)
     {
         var starts = new List<double>();
-        while (_engine!.TryGetClipInfo(trackId, starts.Count, out var ci)) starts.Add(ci.StartBeat);
+        while (_liveEngine?.Tracks.TryGetClipSnapshot(trackId, starts.Count, out var ci) == true) starts.Add(ci.StartBeat);
         return starts;
     }
 
@@ -123,7 +126,7 @@ public partial class ArrangementView
     {
         var block = new List<(int, int, double)>();
         foreach (var (track, clip) in _sel)
-            if (_engine!.TryGetClipInfo(track, clip, out var ci)) block.Add((track, clip, ci.StartBeat));
+            if (_liveEngine?.Tracks.TryGetClipSnapshot(track, clip, out var ci) == true) block.Add((track, clip, ci.StartBeat));
         return block;
     }
 

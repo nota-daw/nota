@@ -17,6 +17,25 @@ The first usable slice has `new Engine()`, `Tracks.AddAudio()`, `Tracks.AddInstr
 - Preserve the native authoring-thread requirements and document them on mutating capabilities. Run plugin hosting/pumping on its required thread, use serial access for an import job, and preserve concurrent cancellation for audition. Keep the existing render/poll modes and do not route hot reads or render buffers through a managed dispatcher. Resolve tracked device identity and mutate on the same serialized authoring path.
 - Copy borrowed native strings before a subsequent call can invalidate them. Keep C ABI layouts, packing, sentinels and raw result codes in internal interop. Marshal buffers in batches and test field/size mapping before using layout-equivalent fast paths. The public C# surface exposes no native pointer or raw wire struct.
 
-## Compatibility adapter
+## Extraction compatibility adapter
 
 Keep project and preset DTOs stable. Preserve ordering, device kinds, undo boundaries, sample provenance, saved/loaded note fields and all existing high-level outcomes at the application port. Keep user-facing policy in the DAW. For example, the library can report a rejected tempo change while the adapter preserves the app's existing no-op during active tempo automation. Tests must exercise adapter and standalone public API against the same native build.
+
+## Direct application integration
+
+| Boundary | Contract after Delivery B |
+| --- | --- |
+| Composition | The desktop composition root creates and owns one live `Engine`, after setting the process data directory. Windows and view models borrow it. Detached jobs retain their documented ownership and disposal path. |
+| Engine capabilities | A consumer accepts the capability or entity it operates on. Larger workflows can accept `Engine` where they coordinate multiple capabilities. Library failures use `EngineException` and documented result values. The workflow at the application boundary decides how to present or recover from a failure. |
+| Targets and snapshots | Bind to a retained engine object where identity is supported. A positional target carries its owning collection and position. Resolve it on the serialized control path. A queued edit carries enough project and target context to reject work after reset or after a reorder changes the selected object. Clear stale selections and reacquire current snapshots at refresh boundaries. |
+| File storage | Project and preset DTOs keep their existing schemas, IDs, numeric values and defaults. Filesystem paths, bundle copies, recovery and display names belong to project and media workflows. Convert at serialization or input/output boundaries. |
+| Application and protocol boundaries | Application services may expose workflow ports with independent responsibilities. MCP and Remote retain their existing tool and message contracts and scheduling. Layout state, localization, persistence and protocol representations remain with their consumers. |
+| Removal checks | Source checks cover managed source, project references and test support. Assembly checks cover production dependency direction and absence of retired types. A compatibility-only re-export, forwarding class, dynamic proxy, test shim or DI alias counts as a remaining adapter. |
+
+## Dependency and target discipline
+
+- The composition root owns `Engine`. DAW feature code accepts the engine capability, entity or value it needs. `Engine` is allowed only in the composition root and named workflows that coordinate several capabilities; a dependency check enforces the list. Standalone library callers use `Engine` as their entry point.
+- One explicit device-edit target carries the engine owner, project generation and track/chain/device address. Cards, controllers, MCP and persistence use it instead of reflection proxies, proxy type checks, synthetic-address arithmetic or `(trackId, chain, index)` tuples passed through UI code. Resolve the target on the serialized authoring thread before each mutation.
+- Persistence owns a narrow capture/restore boundary. Project and preset DTOs are mapped to engine capabilities inside the workflow; the `Engine` root is not a parameter of serialization code.
+- Migration allowlists for `IAudioEngine`, `Nota.Infrastructure.NotaEngine` and `Engine` shrink with every slice. Dual dependencies are transitional only; final code has none.
+- Move the behavioral documentation with the declaration: thread affinity, control-thread serialization, UI-safe reads, tempo-automation no-ops, count-in, gesture and undo boundaries, and absence/failure results.

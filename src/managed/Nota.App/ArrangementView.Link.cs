@@ -31,7 +31,7 @@ public sealed partial class ArrangementView
     // Rebuilt lazily after every Refresh (a toggle, a regroup and undo all refresh). _linkSeen
     // keeps the last one built, so a Refresh can tell when the link sets changed.
     private GroupLink? _link, _linkSeen;
-    private GroupLink Link => _link ??= _linkSeen = _engine is { } e ? TrackArm.Links(e) : GroupLink.None;
+    private GroupLink Link => _link ??= _linkSeen = _liveEngine is { } e ? TrackArm.Links(e) : GroupLink.None;
 
     // Clips picked with ⌥ on a linked track (one track alone): split, trim and fades on them stay
     // on their track, and no partners join them. Per clip, so a ⌘-click on another clip still
@@ -73,11 +73,11 @@ public sealed partial class ArrangementView
     internal List<(int track, int clip)> MatchesOf(int trackId, int clipIndex)
     {
         var found = new List<(int, int)>();
-        if (_engine is not { } eng) return found;
+        if (_liveEngine?.Tracks is not { } tracks) return found;
         var members = Link.Members(trackId);
-        if (members.Count == 0 || !eng.TryGetClipInfo(trackId, clipIndex, out var src)) return found;
+        if (members.Count == 0 || !tracks.TryGetClipSnapshot(trackId, clipIndex, out var src)) return found;
         foreach (var m in members)
-            for (int i = 0; eng.TryGetClipInfo(m, i, out var ci); i++)
+            for (int i = 0; tracks.TryGetClipSnapshot(m, i, out var ci); i++)
                 if (GroupLink.Matches(src.StartBeat, src.LengthBeats, ci.StartBeat, ci.LengthBeats))
                     found.Add((m, i));
         return found;
@@ -103,9 +103,9 @@ public sealed partial class ArrangementView
     private List<(int track, int clip)> ClipsSpanning(IEnumerable<int> trackIds, double beat)
     {
         var found = new List<(int, int)>();
-        if (_engine is not { } eng) return found;
+        if (_liveEngine?.Tracks is not { } tracks) return found;
         foreach (var t in trackIds)
-            for (int i = 0; eng.TryGetClipInfo(t, i, out var ci); i++)
+            for (int i = 0; tracks.TryGetClipSnapshot(t, i, out var ci); i++)
                 if (beat > ci.StartBeat + 1e-6 && beat < ci.StartBeat + ci.LengthBeats - 1e-6) found.Add((t, i));
         return found;
     }
@@ -114,7 +114,7 @@ public sealed partial class ArrangementView
     /// whatever the other tracks of the set have there, as one undo step. True when anything split.</summary>
     internal bool SplitLinkedAt(IEnumerable<(int track, int clip)> clips, double beat, bool linked = true)
     {
-        if (_engine is not { } eng) return false;
+        if (_liveEngine is not { } engine) return false;
         var targets = new HashSet<(int track, int clip)>(clips);
         if (linked)
         {
@@ -124,17 +124,21 @@ public sealed partial class ArrangementView
                 foreach (var c in ClipsSpanning(LinkTracks(linkedTracks).Except(linkedTracks), beat)) targets.Add(c);
         }
         bool any = false;
-        eng.BeginUndoGroup();
+        engine.History.BeginGroup();
         try
         {
             // Descending clip index: SplitClip inserts a clip, so a higher index first never
             // shifts a lower one still to visit on the same track.
             foreach (var (track, clip) in targets.OrderByDescending(c => c.clip).ToList())
-                if (eng.TryGetClipInfo(track, clip, out var ci)
+                if (engine.Tracks.FindById(track)?.Clips is { } trackClips
+                    && trackClips.TryGetSnapshot(clip, out var ci)
                     && beat > ci.StartBeat + 1e-6 && beat < ci.StartBeat + ci.LengthBeats - 1e-6)
-                { eng.SplitClip(track, clip, beat); any = true; }
+                {
+                    trackClips.Split(clip, beat);
+                    any = true;
+                }
         }
-        finally { eng.EndUndoGroup(); }
+        finally { engine.History.EndGroup(); }
         return any;
     }
 
@@ -160,7 +164,7 @@ public sealed partial class ArrangementView
     private void RelinkSelection()
     {
         _selLinked.Clear();
-        if (!Link.AnyLinked || _engine is not { } eng) return;
+        if (!Link.AnyLinked || _liveEngine is null) return;
         foreach (var bySet in _sel.Where(c => Link.IsLinked(c.track)).GroupBy(c => Link.RootOf(c.track)))
         {
             int pickedTrack = bySet.Any(c => c.track == SelTrackId) ? SelTrackId : bySet.First().track;
@@ -176,9 +180,9 @@ public sealed partial class ArrangementView
     /// <summary>Turns a group's Link on or off (one undo step) and says so.</summary>
     internal void SetGroupLink(int groupId, bool on)
     {
-        if (_engine is null) return;
+        if (_liveEngine?.Tracks.FindById(groupId) is not { } group) return;
         _ = Link;   // what the selection was linked by, so Refresh can reconcile it with the new sets
-        if (!_engine.SetTrackEditLink(groupId, on)) return;
+        if (!group.SetEditLink(on)) return;
         Refresh();
         if (on) StatusMessage?.Invoke(Loc.T("arrangement.link.the_groups_tracks_are_linked"));
     }
@@ -219,7 +223,7 @@ public sealed partial class ArrangementView
         {
             Foreground = NotaPalette.TextSecondary, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
         };
-        string group = _engine is { } eng ? eng.GetTrackName(Link.RootOf(t.Id)) : "";
+        string group = _liveEngine?.Tracks.FindById(Link.RootOf(t.Id))?.Name ?? "";
         ToolTip.SetTip(mark, Loc.F("arrangement.link.linked_with", group.Length > 0 ? group : Loc.T("common.group")));
         return mark;
     }
@@ -227,10 +231,10 @@ public sealed partial class ArrangementView
     /// <summary>Runs <paramref name="edit"/> as one undo step.</summary>
     internal void OneUndoStep(Action edit)
     {
-        if (_engine is not { } eng) { edit(); return; }
-        eng.BeginUndoGroup();
+        if (_liveEngine?.History is not { } history) { edit(); return; }
+        history.BeginGroup();
         try { edit(); }
-        finally { eng.EndUndoGroup(); }
+        finally { history.EndGroup(); }
     }
 
     /// <summary>Whether the click modifiers bypass the link (⌥ / Alt: act on one track).</summary>

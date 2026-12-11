@@ -10,6 +10,7 @@
 // Opt-in, since it needs the plug-in built and scanned:
 //   dotnet Nota.SmokeTest.dll --hosted-plugin <folder holding "Nota Pentad.vst3"> <nota-scanworker>
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Infrastructure;
 
@@ -19,11 +20,11 @@ internal static class HostedPluginTests
 {
     public static IEnumerable<(bool ok, string label)> Run(string vst3Dir, string scanWorker)
     {
-        NotaEngine.AddScanPath(vst3Dir);
-        int n = NotaEngine.ScanPlugins(scanWorker, vst3Dir, true);
+        PluginHost.AddScanPath(vst3Dir);
+        int n = PluginHost.Scan(scanWorker, vst3Dir, true);
         int idx = -1;
         for (int i = 0; i < n; i++)
-            if (NotaEngine.PluginDescription(i)?.StartsWith("Nota Pentad", StringComparison.Ordinal) == true) idx = i;
+            if (PluginHost.GetDescription(i)?.StartsWith("Nota Pentad", StringComparison.Ordinal) == true) idx = i;
         yield return (idx >= 0, $"the Nota Pentad VST3 is in the catalog ({n} plug-ins)");
         if (idx < 0) yield break;
 
@@ -103,11 +104,11 @@ internal static class HostedPluginTests
 
     public static IEnumerable<(bool ok, string label)> RunVst2Probe(string vst2Dir, string scanWorker)
     {
-        NotaEngine.AddScanPathFor("VST2", vst2Dir);
-        int n = NotaEngine.ScanPlugins(scanWorker, vst2Dir, true);
+        PluginHost.AddScanPath("VST2", vst2Dir);
+        int n = PluginHost.Scan(scanWorker, vst2Dir, true);
         int idx = -1;
         for (int i = 0; i < n; i++)
-            if (NotaEngine.PluginDescription(i)?.StartsWith("Nota VST2 Probe", StringComparison.Ordinal) == true) idx = i;
+            if (PluginHost.GetDescription(i)?.StartsWith("Nota VST2 Probe", StringComparison.Ordinal) == true) idx = i;
         yield return (idx >= 0, $"Nota VST2 Probe discovered via VST2 scan path ({n} plug-ins)");
         if (idx < 0) yield break;
 

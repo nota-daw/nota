@@ -3,6 +3,8 @@
 // Headless checks for specs/101 (#656): the cable-drop parameter picker, Modular device cards,
 // node sizes and their persistence — the real ModularView against a real engine, no audio device.
 
+using Nota.Engine;
+using AutomationPoint = Nota.Application.AutomationPoint;
 using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
@@ -31,11 +33,49 @@ T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.
 
 if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
 
+if (args.Contains("--arrangement-automation"))
+{
+    using var adapter = new NotaEngine();
+    var arrangementEngine = adapter.RawEngine;
+    var track = arrangementEngine.Tracks.AddAudio();
+    var target = Nota.Engine.AutomationTarget.Pan;
+    int lane = track.Automation.Add(target);
+    track.Automation.SetPoints(lane, [new(0, -0.5f), new(4, 0.5f)]);
+    arrangementEngine.History.Clear();
+
+    var arrangement = new ArrangementView(arrangementEngine, adapter) { AutomationMode = true };
+    var row = arrangement.Tracks.Single(t => t.Id == track.Id);
+    Check(row.AutoTarget == target && row.AutoPoints.Select(p => p.Value).SequenceEqual([-0.5f, 0.5f]),
+        "Arrangement loads the track's existing Pan envelope");
+
+    row.AutoPoints[1].Value = 0.25f;
+    arrangement.CommitAuto(row);
+    row.AutoPoints[1].Value = 0.75f;
+    arrangement.CommitAutoLive(row);
+    Check(track.Automation.Count == 1 && track.Automation.GetPoints(lane)[1].Value == 0.75f,
+        "the live edit updates the same lane");
+    Check(arrangementEngine.History.Undo() && !arrangementEngine.History.CanUndo
+        && track.Automation.GetPoints(lane)[1].Value == 0.5f,
+        "one undo restores the envelope from before the live edit");
+
+    var volume = Nota.Engine.AutomationTarget.Volume;
+    arrangementEngine.Automation.BeginWrite(track, volume, -1, -1, "");
+    Check(row.AutoTarget == volume, "Arrangement follows a control that begins an engine automation gesture");
+    arrangementEngine.Automation.EndWrite(track, volume, -1, -1, "");
+
+    arrangement._masterVm.AutoPoints.Add(new() { Beat = 0, Value = 0.5f });
+    arrangement.CommitAuto(arrangement._masterVm);
+    Check(arrangementEngine.Mixer.GetMasterVolumeAutomation().Single().Value == 0.5f
+        && arrangementEngine.MasterTrack.Automation.Count == 0,
+        "the master volume editor writes the mixer envelope");
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--arrangement-track-zoom"))
 {
     using var arrangementEngine = new NotaEngine();
     var tracks = Enumerable.Range(0, 16).Select(_ => arrangementEngine.AddAudioTrack()).ToArray();
-    var arrangement = new ArrangementView { Engine = arrangementEngine };
+    var arrangement = new ArrangementView(arrangementEngine.RawEngine, arrangementEngine);
     var host = new Window { Width = 1000, Height = 620, Content = arrangement };
     host.Show();
     Pump();
@@ -107,7 +147,133 @@ if (args.Contains("--arrangement-track-zoom"))
     host.MouseWheel(blank, new Vector(0, 1), modifiers);
     SettleZoom();
     Check(Near(Height(0), 37.5) && Near(Height(15), 37.5), "wheel below the tracks scales all tracks");
+
+    arrangement.SetTrackHeights([tracks[3]], 100.0);
+    arrangement.Select(tracks[3], -1);
+    bool pasted = arrangement.CopySelectedTracks() && arrangement.PasteTracks();
+    int pastedId = arrangement.SelectedTrackId;
+    Check(pasted && pastedId > 0 && pastedId != tracks[3] && Near(arrangement.TrackRowHeight(pastedId), 100),
+        "pasting a track selects the new row and carries its custom height");
+    bool duplicated = arrangement.DuplicateSelectedTracks();
+    int duplicateId = arrangement.SelectedTrackId;
+    Check(duplicated && duplicateId > 0 && duplicateId != pastedId && Near(arrangement.TrackRowHeight(duplicateId), 100),
+        "duplicating the pasted track keeps its height and selects the duplicate");
+    Check(arrangement.DeleteSelectedTracks() && arrangement.SelectedTrackId < 0
+        && arrangementEngine.RawEngine.Tracks.FindById(pastedId) is not null,
+        "deleting the duplicate clears its selection and keeps the pasted track");
     host.Close();
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--session-editor"))
+{
+    using var adapter = new NotaEngine();
+    var sessionEngine = adapter.RawEngine;
+    var track = sessionEngine.Tracks.AddInstrument();
+    while (sessionEngine.Session.SceneCount < 2) sessionEngine.Session.AddScene();
+    sessionEngine.Session.SetLaunchQuantization(0);
+    sessionEngine.Session.AddMidiClip(track, 0);
+    var session = new SessionView(sessionEngine, adapter);
+    session.Refresh();
+    session.SelectSlot(track.Id, 0);
+    session.LaunchSelection();
+    sessionEngine.RenderOffline(new float[1024], 512, 48000);
+    Check(sessionEngine.Session.GetPlayingSlot(track) == 0, "Session launches the selected slot through the engine");
+
+    Check(session.DuplicateSelection() && session.SelectedSlot == (track.Id, 1)
+        && sessionEngine.Session.GetSlotState(track, 1) == SlotState.Filled,
+        "duplicating the selected slot creates and selects the clip below");
+    Check(session.DeleteSelection() && !session.DeleteSelection()
+        && sessionEngine.Session.GetSlotState(track, 1) == SlotState.Empty
+        && sessionEngine.Session.GetPlayingSlot(track) == 0,
+        "deleting an already empty slot is harmless and the original keeps playing");
+
+    var column = Invoke(session, "ColumnFor", track.Id)!;
+    var takeMenu = (MenuItem)Invoke(session, "TakeLengthSubmenu", column, 1)!;
+    var firstFixedLength = takeMenu.Items.OfType<MenuItem>().ElementAt(2);
+    firstFixedLength.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+    var landingMenu = (MenuItem)Invoke(session, "LandingSubmenu", column, 1)!;
+    var nextScene = landingMenu.Items.OfType<MenuItem>().ElementAt(1);
+    nextScene.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+    Check(sessionEngine.Session.TryGetSlotTakeLength(track, 1, out var length)
+        && length == new SlotTakeLengthInfo(TakeLengthMode.Fixed, 1)
+        && sessionEngine.Session.TryGetSlotLandingRule(track, 1, out var landing)
+        && landing.Action == TakeLandingAction.NextScene && landing.IsGlobalQuant,
+        "empty-slot menus set a one-bar take and launch the next scene on the global quantum");
+
+    Directory.CreateDirectory(scratch);
+    const int rate = 48000;
+    string wave = Path.Combine(scratch, "audio-editor.wav");
+    using (var writer = new WavWriter(wave, rate, 1, WavBitDepth.Float32))
+    {
+        var samples = new float[rate];
+        for (int i = 0; i < samples.Length; i++) samples[i] = (float)(0.2 * Math.Sin(2 * Math.PI * 220 * i / rate));
+        writer.WriteFrames(samples, samples.Length);
+    }
+    var audio = sessionEngine.Tracks.AddAudio();
+    sessionEngine.Diagnostics.SetTestInputDevice(6);
+    var hardware = RecordInputPick.HardwareEntries(sessionEngine, audio.Id);
+    bool hasPair = hardware.Any(entry => entry.Pick.Input == InputPick.Pair(2));
+    var pair = new RecordInputPick(0, InputPick.Pair(2));
+    pair.ApplyTo(sessionEngine, audio.Id);
+    RecordInputPick.Track(-1).ApplyTo(sessionEngine, audio.Id);
+    Check(hasPair && RecordInputPick.Of(sessionEngine, audio.Id).Source == -1 && audio.GetInput() == (2, 2),
+        "the input picker offers channel pair 3/4 and remembers it while recording from Master");
+    int clip = audio.Clips.AddAudio(wave, 0);
+    int slot = SessionClip.Index(1);
+    Check(sessionEngine.Session.AddAudioFile(audio, 1, wave) > 0, "Session audio editor fixture imports a slot");
+    var arrangementEditor = new AudioClipEditorView(sessionEngine, audio, clip, NotaPalette.Accent, () => { });
+    var slotEditor = new AudioClipEditorView(sessionEngine, audio, slot, NotaPalette.Accent, () => { });
+    Invoke(arrangementEditor, "SetGain", 0.4);
+    Invoke(slotEditor, "SetGain", 0.7);
+    Invoke(slotEditor, "SetAdsr", new ClipAdsr { AttackBeats = 0.25, Sustain = 1 });
+    Check(audio.Clips.TryGetAudioClipInfo(clip, out var arrangementClip) && Math.Abs(arrangementClip.Gain - 0.4) < 1e-6
+        && sessionEngine.Session.TryGetAudioSlot(audio, 1, out var audioSlot) && Math.Abs(audioSlot.Gain - 0.7) < 1e-6
+        && audio.Clips.GetAdsr(slot).AttackBeats == 0.25 && audio.Clips.GetAdsr(clip).AttackBeats == 0,
+        "audio editors apply gain and ADSR to their own Arrangement clip or Session slot");
+
+    double[] markerFrames = Enumerable.Range(0, 180).Select(i => i * rate / 179.0).ToArray();
+    double[] markerBeats = Enumerable.Range(0, 180).Select(i => i * 2.0 / 179).ToArray();
+    audio.Clips.SetWarpMarkers(clip, markerFrames, markerBeats);
+    audio.Clips.SetWarp(clip, true, WarpMode.RePitch);
+    arrangementEditor.Reload();
+    Check(Prop<double[]>(arrangementEditor, "_mkBeat").SequenceEqual(markerBeats),
+        "the audio editor loads every marker in a dense warp");
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--midi-editor"))
+{
+    using var midiEngine = new Nota.Engine.Engine();
+    var track = midiEngine.Tracks.AddInstrument();
+    int clip = track.Clips.AddMidi(0, 4);
+    int expression = midiEngine.Midi.CreateNoteExpression([new ExpressionPoint(1, 0.125f, 0.4f)]);
+    var original = new MidiNote(60, 0, 0.25, 0.6f, expression, ArticulationId: 7, IsMuted: true);
+    track.Clips.SetNotes(clip, [original]);
+    midiEngine.History.Clear();
+
+    var pattern = new Nota.App.Pattern.PatternView(midiEngine.Midi, track, "MIDI",
+        () => MidiEditorData.ToEditorNotes(track.Clips.GetNotes(clip)),
+        notes => track.Clips.SetNotes(clip, MidiEditorData.ToEngineNotes(notes)),
+        () => 4,
+        notes => track.Clips.SetNotes(clip, MidiEditorData.ToEngineNotes(notes), live: true),
+        new Nota.Presentation.Pattern.PatternRowStore(), null, 0);
+    pattern.SetStepVelocity(0, 0, 0.7f, live: false, addWhenEmpty: false);
+    pattern.SetStepVelocity(0, 0, 0.8f, live: true, addWhenEmpty: false);
+    Check(expression > 0 && track.Clips.GetNotes(clip).Single() == original with { Velocity = 0.8f },
+        "Pattern velocity edits keep expression, articulation and mute");
+    Check(midiEngine.History.Undo() && !midiEngine.History.CanUndo && track.Clips.GetNotes(clip).Single() == original,
+        "a Pattern gesture with a live update undoes in one step");
+
+    var roll = new PianoRollView();
+    roll.SetClipIdentity(track.Id, clip);
+    roll.SetNotes(MidiEditorData.ToEditorNotes(track.Clips.GetNotes(clip)), 4);
+    var editor = new ClipEditorView(roll, "MIDI", 0, midiEngine.Tracks, track.Id, clip, 4);
+    var overlay = Prop<Control>(editor, "_envOverlay");
+    Invoke(overlay, "OnCommitted", new[] { 0.0, 1.0 }, new[] { 0.5, 0.8 }, new[] { 0.3f, 0f });
+    var points = track.Clips.GetMidiEnvelope(clip, MidiEnvelopeKind.Velocity);
+    Check(points.Length == 2 && points[0] == new Nota.Engine.AutomationPoint(0.0, 0.5f, 0.3f),
+        "the piano roll envelope saves curve and value directly on the MIDI clip");
     return failures == 0 ? 0 : 1;
 }
 
@@ -121,7 +287,7 @@ if (args.Contains("--arrangement-midi-stretch"))
 
     var grid = new GridSetting { Adaptive = false, FixedIndex = 3 };
     EditorGrids.Shared.Set(EditorKind.Arrangement, grid);
-    var arrangement = new ArrangementView { Engine = stretchEngine };
+    var arrangement = new ArrangementView(stretchEngine.RawEngine, stretchEngine);
     string status = "";
     arrangement.StatusMessage += message => status = message;
     var host = new Window { Width = 1300, Height = 650, Content = arrangement };
@@ -244,7 +410,7 @@ if (args.Contains("--arrangement-clip-loop"))
     int midi = midiEngine.AddInstrumentTrack();
     int clip = midiEngine.AddMidiClip(midi, 1, 2);
     midiEngine.SetClipNotes(midi, clip, [new NotaNote(60, 0.5, 1.0, 0.8f)]);
-    var arrangement = new ArrangementView { Engine = midiEngine };
+    var arrangement = new ArrangementView(midiEngine.RawEngine, midiEngine);
     var host = new Window { Width = 1000, Height = 650, Content = arrangement };
     host.Show();
     Pump();
@@ -504,7 +670,7 @@ if (args.Contains("--arrangement-clip-loop"))
         "the isolated audio repeat preserves its sound after save and reopen");
     Check(audioEngine.SetArrangementClipLoop(audio, 0, 0.125, 0.5, 0, 2, checkpoint: true),
         "a shorter audio source window can be looped");
-    var audioArrangement = new ArrangementView { Engine = audioEngine };
+    var audioArrangement = new ArrangementView(audioEngine.RawEngine, audioEngine);
     var audioVm = Invoke(audioArrangement, "FindClipVM", audio, 0);
     Check(audioVm is not null && Math.Abs(Prop<double>(audioVm, "PeakSourceSpan") - 0.5) < 1e-9,
         "loop waveform peaks retain the full half-second source span when loop bounds are narrower");
@@ -577,7 +743,7 @@ if (args.Contains("--arrangement-clip-copy"))
         && arrangementEngine.TryGetClipInfo(first, a, out var original) && original.LengthBeats == 2,
         "copying onto a source rejects the drop and preserves the original");
 
-    var arrangement = new ArrangementView { Engine = arrangementEngine };
+    var arrangement = new ArrangementView(arrangementEngine.RawEngine, arrangementEngine);
     var host = new Window { Width = 1000, Height = 650, Content = arrangement };
     host.Show();
     Pump();
@@ -724,7 +890,7 @@ if (args.Contains("--arrangement-clip-copy"))
         "Make unique unlinks only that clip and retains its placement and notes");
     Check(reopened.Undo() && reopened.GetClipSourceId(linkedSecond.Id, 0) == midiSource,
         "one undo restores the original source link");
-    var unlinkView = new ArrangementView { Engine = reopened };
+    var unlinkView = new ArrangementView(reopened.RawEngine, reopened);
     NotaNote[] originalBeforeUnlink = reopened.GetClipNotes(linkedFirst.Id, 0);
     reopened.SetClipNotesLive(linkedFirst.Id, 0, [new NotaNote(83, 0.25, 0.5, 0.7f)]);
     unlinkView.ClipSourcesChanging += () => reopened.SetClipNotesLive(linkedFirst.Id, 0, originalBeforeUnlink);
@@ -833,7 +999,7 @@ if (args.Contains("--piano-roll-follow"))
     int clip = followEngine.AddMidiClip(track, 12, 4);
     var note = new NotaNote(60, 1, 1, 0.75f);
     followEngine.SetClipNotes(track, clip, [note]);
-    var arrangement = new ArrangementView { Engine = followEngine };
+    var arrangement = new ArrangementView(followEngine.RawEngine, followEngine);
     var roll = new PianoRollView { FollowTimeline = arrangement };
     var clips = ClipSet.Single(track, clip, 12, 4);
     roll.SetClipIdentity(track, clip);
@@ -845,7 +1011,7 @@ if (args.Contains("--piano-roll-follow"))
             _ => Avalonia.Media.Brushes.Blue, recordingRefresh: recordingRefresh, preserveView: preserveView);
     }
     Reload();
-    var editor = new ClipEditorView(roll, "MIDI take", 12, followEngine, track, clip, 4);
+    var editor = new ClipEditorView(roll, "MIDI take", 12, followEngine.RawEngine.Tracks, track, clip, 4);
     var dock = new ContentControl { Content = editor };
     var docked = new Window { Width = 1000, Height = 660, Content = dock };
     docked.Show();
@@ -1054,7 +1220,7 @@ if (args.Contains("--arrangement-track-rename"))
     int otherTrack = renameEngine.AddInstrumentTrack();
     int otherClip = renameEngine.AddMidiClip(otherTrack, 0, 4);
     renameEngine.SetClipName(otherTrack, otherClip, "Other track clip");
-    var timeline = new ArrangementView { Engine = renameEngine };
+    var timeline = new ArrangementView(renameEngine.RawEngine, renameEngine);
     int deviceRequests = 0;
     timeline.TrackDevicesRequested += _ => deviceRequests++;
     var host = new Window { Width = 1000, Height = 600, Content = timeline };
@@ -1126,13 +1292,13 @@ if (args.Contains("--piano-roll-ghost-notes"))
     var leadNote = new NotaNote(60, 1, 1, 0.7f);
     ghostEngine.SetClipNotes(lead, leadClip, [leadNote]);
     ghostEngine.SetClipNotes(strings, stringClip, [new NotaNote(64, 1, 1, 0.7f)]);
-    var timeline = new ArrangementView { Engine = ghostEngine };
+    var timeline = new ArrangementView(ghostEngine.RawEngine, ghostEngine);
     timeline.Refresh();
     timeline.SelectAllClips();
     var roll = new PianoRollView { ClipNameOf = timeline.ClipDisplayName };
     roll.SetClips(ClipSet.Single(lead, leadClip, 4, 8),
         [new ClipNotes(lead, leadClip, [leadNote])], _ => Avalonia.Media.Brushes.Blue);
-    var editor = new ClipEditorView(roll, "Lead", 4, ghostEngine, lead, leadClip, 8);
+    var editor = new ClipEditorView(roll, "Lead", 4, ghostEngine.RawEngine.Tracks, lead, leadClip, 8);
     editor.ConfigureReferences(timeline);
     var host = new Window { Width = 1000, Height = 600, Content = editor };
     host.Show();
@@ -1537,7 +1703,7 @@ if (args.Contains("--piano-roll-recording-drags"))
 
 // ---- Modular against a real engine -----------------------------------------------------------
 using var engine = new NotaEngine();
-var view = new ModularView(engine);
+var view = new ModularView(engine.RawEngine, engine);
 var window = new Window { Width = 1400, Height = 900, Content = view };
 window.Show(); Pump();
 
@@ -1662,11 +1828,11 @@ if (Environment.GetEnvironmentVariable("NOTA_MODULAR_BIG_PLUGIN") is { Length: >
     if (!Directory.Exists(link)) Directory.CreateSymbolicLink(link, bundle);
     string worker = Environment.GetEnvironmentVariable("NOTA_SCAN_WORKER")
         ?? Path.GetFullPath("src/native/nota.engine/build/nota-scanworker");
-    NotaEngine.AddScanPath(only);
-    int found = NotaEngine.ScanPlugins(worker, only, true);
+    PluginHost.AddScanPath(only);
+    int found = PluginHost.Scan(worker, only, true);
     string want = Path.GetFileNameWithoutExtension(bundle);
     int ci = -1;
-    for (int i = 0; i < found; i++) if (NotaEngine.PluginDescription(i)?.StartsWith(want, StringComparison.OrdinalIgnoreCase) == true) { ci = i; break; }
+    for (int i = 0; i < found; i++) if (PluginHost.GetDescription(i)?.StartsWith(want, StringComparison.OrdinalIgnoreCase) == true) { ci = i; break; }
     Check(ci >= 0, $"{want} is in the catalog ({found} scanned)");
     if (ci >= 0)
     {
@@ -1716,7 +1882,7 @@ if (Environment.GetEnvironmentVariable("NOTA_MODULAR_SHOTS") is { Length: > 0 } 
     foreach (var theme in new[] { "studio-dark", "studio-light", "ember-graphite", "ember-paper" })
     {
         NotaThemeService.Set(new AppearanceChoice(false, theme, theme, theme));
-        var sv = new ModularView(engine);
+        var sv = new ModularView(engine.RawEngine, engine);
         var sw2 = new Window { Width = 1700, Height = 900, Content = sv }; sw2.Show();
         sv.Show(st); Pump(); Pump();
         sv.SetNodeSize(sv.Nodes.First(n => n.Id == $"dev{c2}"), ModularNodeSize.XS); Pump(); Pump();
@@ -1858,15 +2024,20 @@ static class CardChecks
         check(view.TryLinkAtControl(rowValue, lfo2) && engine.CvLinkCount(t) == linksBeforeRow + 1, "a drop on an XS row's value text links the row's parameter");
         view.SetNodeSize(cn, ModularNodeSize.S); pump(); pump();
 
-        // EQ-8 behind the size proxy keeps its band-label / note controls (only rack proxies drop them).
+        // EQ-8 keeps its band-label and note controls when its size comes from Modular.
         int eqT = engine.AddAudioTrack(); int eq = engine.AddBuiltinDevice(eqT, 0);
-        DeviceCardContext Ctx(Nota.Application.IAudioEngine e) => new(e, eqT, _ => { }, () => { }, (_, _, _, _) => { }, _ => { }, _ => { },
-            () => 0, _ => { }, _ => { }, () => { }, () => { }, _ => { }, () => { });
+        DeviceCardContext Ctx(ModularCardSize? size = null) => new(engine, eqT, _ => { }, () => { }, (_, _, _, _) => { }, _ => { }, _ => { },
+            () => 0, _ => { }, _ => { }, () => { }, () => { }, _ => { }, () => { }, modularSize: size);
         // The text controls are built either way but hidden without text support: count the hidden ones.
         int Count(Control c) => Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(c).OfType<Control>().Count(x => !x.IsVisible);
-        var direct = new EqDeviceBody().Build(Ctx(engine), eq);
-        var viaProxy = new EqDeviceBody().Build(Ctx(CardSizeEngineProxy.Create(engine, eqT, CardFamily.Effect, eq, () => false, _ => { })), eq);
-        check(Count(direct) == Count(viaProxy), $"EQ-8 through the size proxy shows the same controls as direct (hidden: {Count(viaProxy)} vs {Count(direct)})");
+        var direct = new EqDeviceBody().Build(Ctx(), eq);
+        bool nodeMini = false;
+        var modularContext = Ctx(new ModularCardSize(false, mini => nodeMini = mini));
+        var inModular = new EqDeviceBody().Build(modularContext, eq);
+        check(Count(direct) == Count(inModular), $"EQ-8 in Modular shows the same controls as Detail (hidden: {Count(inModular)} vs {Count(direct)})");
+        var eqDetailSize = DeviceView.Size(engine, eqT, eq);
+        modularContext.SetEffectMini(eq, true);
+        check(nodeMini && DeviceView.Size(engine, eqT, eq) == eqDetailSize, "an EQ-8 size change writes only to the Modular layout");
 
         // US4 (T026): XS ↔ L in place, cables re-anchored, neighbours still.
         cn = Node($"dev{comp}");
@@ -1888,7 +2059,7 @@ static class CardChecks
         string dir = Path.Combine(Path.GetTempPath(), "nota-modular-layout-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         view.SaveLayout(dir);
-        var view2 = new ModularView(engine);
+        var view2 = new ModularView(engine.RawEngine, engine);
         var w2 = new Window { Width = 1400, Height = 900, Content = view2 }; w2.Show();
         view2.LoadLayout(dir); view2.Show(t); pump(); pump();
         var cn2 = view2.Nodes.First(n => n.Id == $"dev{comp}");

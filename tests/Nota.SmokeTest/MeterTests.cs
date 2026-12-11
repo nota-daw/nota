@@ -17,8 +17,9 @@ internal static class MeterTests
 
     public static IEnumerable<(bool, string)> Run()
     {
-        using var e = new NotaEngine();
-        var vm = new TransportViewModel(e);
+        using var managed = new Nota.Engine.Engine();
+        using var e = new NotaEngine(managed);
+        var vm = new TransportViewModel(managed);
         e.Seek(3.0); Apply(e); vm.Tick();
         yield return (vm.PositionText == "1.4.00", "meter: beat 3 reads 1.4 in 4/4");
 

@@ -198,7 +198,8 @@ internal static class TakeLaneTests
 
         // Swipe take 1 over beats 1.5–2.5.
         int clipsBefore = clips;
-        yield return (e.CompTake(track, takes[0].Id, 1.5, 2.5), "comp a swiped range of take 1");
+        var takeTrack = e.RawEngine.Tracks.FindById(track)!;
+        yield return (takeTrack.CompTake(takes[0].Id, 1.5, 2.5), "comp a swiped range of take 1");
         var compAt = (int[])passAt.Clone();
         for (int f = 36000; f < 60000; f++) compAt[f] = 0;
         bad = Mismatch(Timeline(e, track, out _), compAt);
@@ -212,14 +213,14 @@ internal static class TakeLaneTests
         yield return (bad < 0, $"redo brings it back (first mismatch {bad})");
 
         // A range past what take 1 recorded clamps to its window (frames 24000..).
-        yield return (e.CompTake(track, takes[0].Id, 0.0, 1.5), "comp a range wider than the take");
+        yield return (takeTrack.CompTake(takes[0].Id, 0.0, 1.5), "comp a range wider than the take");
         for (int f = 24000; f < 36000; f++) compAt[f] = 0;
         bad = Mismatch(Timeline(e, track, out _), compAt);
         yield return (bad < 0, $"the comp clamps to what the take recorded (first mismatch {bad})");
-        yield return (!e.CompTake(track, takes[2].Id, 3.0, 4.0), "a range the take never recorded is refused");
+        yield return (!takeTrack.CompTake(takes[2].Id, 3.0, 4.0), "a range the take never recorded is refused");
 
         // Delete take 3: its section keeps sounding, as a plain clip.
-        yield return (e.DeleteTake(track, takes[2].Id), "delete a take");
+        yield return (takeTrack.DeleteTake(takes[2].Id), "delete a take");
         bad = Mismatch(Timeline(e, track, out _), compAt);
         clips = ClipCount(e, track);
         bool noRef = Enumerable.Range(0, clips).All(c => e.ClipTakeId(track, c) != takes[2].Id);
@@ -230,7 +231,7 @@ internal static class TakeLaneTests
         // Flatten: one clip, no takes, and it renders as the comp did — including joins that
         // no longer fade.
         var compSound = Render(e);
-        yield return (e.FlattenTakes(track), "flatten the takes");
+        yield return (takeTrack.FlattenTakes(), "flatten the takes");
         Timeline(e, track, out mirrored);
         bad = RenderMismatch(Render(e), compSound);
         clips = ClipCount(e, track);
@@ -273,7 +274,8 @@ internal static class TakeLaneTests
         Record(e, track, RecFrames, 1.0);
         var takes = Takes(e, track);
         if (takes.Length != 3) { yield return (false, $"tempo: a 3-pass recording makes 3 takes ({takes.Length})"); yield break; }
-        e.CompTake(track, takes[0].Id, 1.5, 2.5);
+        var takeTrack = e.RawEngine.Tracks.FindById(track)!;
+        takeTrack.CompTake(takes[0].Id, 1.5, 2.5);
         e.SetBpm(60);
         e.RenderOffline(new float[256 * 2], 256, Sr);   // the transport takes the new tempo
         var slow = Takes(e, track);
@@ -282,7 +284,7 @@ internal static class TakeLaneTests
         yield return (SectionsOnTakes(e, track), "after a tempo change the comp sections sit where their takes play them");
         yield return (e.Undo() && SectionsOnTakes(e, track), "...and after undoing an edit made at the old tempo");
         yield return (e.Redo() && SectionsOnTakes(e, track), "...and after redoing it");
-        yield return (e.FlattenTakes(track) && ClipCount(e, track) == 1,
+        yield return (takeTrack.FlattenTakes() && ClipCount(e, track) == 1,
             $"flatten after a tempo change still merges the comp into one clip ({ClipCount(e, track)})");
     }
 
@@ -320,7 +322,8 @@ internal static class TakeLaneTests
             yield break;
         }
         e.SetBpm(60);
-        bool shaped = e.CompTake(track, takes[0].Id, 0.5, 1.0)
+        var takeTrack = e.RawEngine.Tracks.FindById(track)!;
+        bool shaped = takeTrack.CompTake(takes[0].Id, 0.5, 1.0)
                       && ClipIs(e, track, takes[0].Id, 0.5, 24000, 24000)
                       && ClipIs(e, track, takes[2].Id, 0.0, 0, 24000)
                       && ClipIs(e, track, takes[1].Id, 1.0, 48000, 48000)
@@ -394,7 +397,8 @@ internal static class TakeLaneTests
         yield return (full,
             $"a reversed take section stays full-level at the join (head {comp[0]:G4}, join {comp[29999]:G4}/{comp[30000]:G4})");
         var before = Render(e);
-        yield return (e.FlattenTakes(track) && e.TakeCount(track) == 0, "flatten with one section left reversed");
+        var takeTrack = e.RawEngine.Tracks.FindById(track)!;
+        yield return (takeTrack.FlattenTakes() && e.TakeCount(track) == 0, "flatten with one section left reversed");
         int bad = RenderMismatch(Render(e), before);
         yield return (bad < 0, $"flatten keeps the full-level join (first mismatch {bad})");
 
@@ -438,7 +442,8 @@ internal static class TakeLaneTests
         }
         e.SetClipReverse(track, left, true);
         var before = Render(e);
-        bool flat = e.FlattenTakes(track) && e.TakeCount(track) == 0 && RenderMismatch(Render(e), before) < 0;
+        var takeTrack = e.RawEngine.Tracks.FindById(track)!;
+        bool flat = takeTrack.FlattenTakes() && e.TakeCount(track) == 0 && RenderMismatch(Render(e), before) < 0;
         // At 60 BPM the reversed section still ends at frame 30000, its neighbour now starts at
         // beat 1.25 = frame 60000: they no longer meet, so both ends fade against the silence.
         e.SetBpm(60);
@@ -486,9 +491,10 @@ internal static class TakeLaneTests
         }
         var before = Render(e);
         var takes = Takes(e, track);
-        bool edited = e.CompTake(track, takes[0].Id, 1.5, 2.5);
+        var takeTrack = e.RawEngine.Tracks.FindById(track)!;
+        bool edited = takeTrack.CompTake(takes[0].Id, 1.5, 2.5);
         var comp = Render(e);
-        edited &= e.FlattenTakes(track);
+        edited &= takeTrack.FlattenTakes();
         var flat = Render(e);
         int bad = RenderMismatch(flat, comp);
         yield return (edited && bad < 0, $"comp then flatten plays the same (first mismatch {bad})");
@@ -535,7 +541,8 @@ internal static class TakeLaneTests
         e.SetSections(new[] { new SectionInfo(0, 4, "A") });
         bool dup = e.DuplicateSectionWithContent(0);
         int takes = e.TakeCount(track);
-        bool flat = e.FlattenTakes(track);
+        var takeTrack = e.RawEngine.Tracks.FindById(track)!;
+        bool flat = takeTrack.FlattenTakes();
         int clips = ClipCount(e, track);
         yield return (dup && takes == 6 && flat && e.TakeCount(track) == 0 && clips == 2,
             $"duplicate a section with takes, then flatten: one clip per comp ({takes} takes before, {clips} clips after)");
@@ -568,7 +575,8 @@ internal static class TakeLaneTests
             {
                 Record(e, track, RecFrames, 1.0);
                 var takes = Takes(e, track);
-                e.CompTake(track, takes[0].Id, 1.5, 2.5);
+                var takeTrack = e.RawEngine.Tracks.FindById(track)!;
+                takeTrack.CompTake(takes[0].Id, 1.5, 2.5);
                 before = Timeline(e, track, out _);
                 numbers = takes.Select(t => t.Number).ToArray();
                 var w = new List<string>();
@@ -598,7 +606,8 @@ internal static class TakeLaneTests
             bool shared = Enumerable.Range(0, clips).All(c =>
                 d.TryGetAudioClipInfo(t2, c, out var ac) && reTakes.Any(t => t.Id == d.ClipTakeId(t2, c) && t.SampleId == ac.SampleId));
             yield return (linked && shared, "comp sections re-link to their takes and share the take's audio");
-            yield return (d.CompTake(t2, reTakes[1].Id, 0.0, 4.0) && d.FlattenTakes(t2) && d.TakeCount(t2) == 0,
+            var reopenedTrack = d.RawEngine.Tracks.FindById(t2)!;
+            yield return (reopenedTrack.CompTake(reTakes[1].Id, 0.0, 4.0) && reopenedTrack.FlattenTakes() && reopenedTrack.TakeCount == 0,
                 "reopened takes can be comped and flattened");
         }
         finally

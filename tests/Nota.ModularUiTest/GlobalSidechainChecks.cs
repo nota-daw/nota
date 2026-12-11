@@ -24,7 +24,7 @@ static class GlobalSidechainChecks
         e.SetRoutingSidechain(master, -1, -1, 1, pre, new(source, -1, true, 0, 1));
         e.SetRoutingSidechain(master, -1, -1, 1, post, new(source, -1, false, 0, 1));
         e.SetRoutingSidechain(master, rack, 0, 1, color, new(source, -1, false, 0, 1));
-        var view = new ModularView(e);
+        var view = new ModularView(e.RawEngine, e);
         var window = new Window { Width = 1000, Height = 650, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         var wires = view.EdgeList.Where(edge => edge.Global?.Kind == GlobalRouteKind.Sidechain).ToArray();
@@ -61,7 +61,7 @@ static class GlobalSidechainChecks
         int masterMidi = e.AddBuiltinDevice(master, 27);
         int masterChain = e.RackDevAddChain(master, masterRack, -1);
         int masterChild = e.RackDevAddChainDevice(master, masterRack, masterChain, 1);
-        var view = new ModularView(e); var window = new Window { Width = 1200, Height = 800, Content = view };
+        var view = new ModularView(e.RawEngine, e); var window = new Window { Width = 1200, Height = 800, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
         ModularView.GNode Output(int id, bool midi = false) => view.Nodes.Single(n => n.Global?.Address.Track == id && (midi

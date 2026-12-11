@@ -5,9 +5,10 @@ using Nota.Application.Samples;
 
 namespace Nota.Infrastructure;
 
-internal static class EngineSampleAnalysis
+/// <summary>Maps a decoded file's measurements to the sample index's analysis model.</summary>
+public static class EngineSampleAnalysis
 {
-    internal static SampleAnalysis? ToApplication(this Nota.Engine.SampleAnalysis? value) => value is null ? null
+    public static SampleAnalysis? ToApplication(this Nota.Engine.SampleAnalysis? value) => value is null ? null
         : new SampleAnalysis(value.DurationSeconds, value.SampleRate, value.Channels, value.Bpm,
             value.KeyTonic, value.KeyMode, value.KeyConfidence, value.TailRatio, value.PeakDb, value.RmsDb,
             value.Timbre.ToArray());

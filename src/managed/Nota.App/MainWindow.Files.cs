@@ -117,12 +117,12 @@ public partial class MainWindow
                     prog.Report(ProgressReport.At(f, Loc.F("main.files.exporting_n", noun, f * 100))));
                 if (opts.Stems)
                 {
-                    int count = await Task.Run(() => _exporter.ExportStems(Engine, request, frac));
+                    int count = await Task.Run(() => _exporter.ExportStems(LiveEngine, request, frac));
                     _vm.StatusText = Loc.F("common.pattern_n", Loc.Plural("main.files.exported_stems", count), System.IO.Path.GetFileName(path));
                 }
                 else
                 {
-                    await Task.Run(() => _exporter.ExportMaster(Engine, request, frac));
+                    await Task.Run(() => _exporter.ExportMaster(LiveEngine, request, frac));
                     _vm.StatusText = Loc.F("main.files.exported", System.IO.Path.GetFileName(path));
                 }
             });
@@ -365,7 +365,7 @@ public partial class MainWindow
             if (previousPath is null || !SamePath(previousPath, dir)) DropReplacedHistory(dir);
             var warnings = _projects.Save(Engine, TransportSnapshot(), dir);
             _learn?.SaveMappings(dir);   // MIDI-learn mappings ride in the bundle sidecar
-            _devicePages?.SaveProject(dir, Nota.Application.Controllers.FocusedDevice.TypeKeysIn(Engine));   // FR-018a
+            _devicePages?.SaveProject(dir, Nota.Application.Controllers.FocusedDevice.TypeKeysIn(LiveEngine));   // FR-018a
             _controllers?.Overrides?.SaveProject(dir, _controllers.TrackIndexOf);   // FR-034
             _modular?.SaveLayout(dir);   // modular-editor node/island positions (sidecar)
             Timeline.SaveTrackView(dir); // track heights + track-list width (sidecar)

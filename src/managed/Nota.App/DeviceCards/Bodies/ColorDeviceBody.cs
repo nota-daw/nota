@@ -27,7 +27,7 @@ internal sealed class ColorDeviceBody : IDeviceBody
     private static readonly int[] FftSizes = [512, 1024, 2048];
     public double Width => 560;
 
-    public double WidthFor(IAudioEngine engine, int trackId, int index) => CardLayout.WidthFor(engine, trackId, index, Width);
+    public double WidthFor(DeviceCardContext ctx, int index) => CardLayout.WidthFor(ctx, index, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int index) => CardLayout.SizeToggle(ctx, index);
 
     private static double ExpHz(double v, double lo, double hi) => lo * Math.Pow(hi / lo, Math.Clamp(v, 0, 1));

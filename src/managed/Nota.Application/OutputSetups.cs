@@ -56,6 +56,10 @@ public static class OutputSetups
     public static void NotifyChanged() => Changed?.Invoke();
 
     /// <summary>The settings key of a playback device (same scheme as inputs).</summary>
+    public static string KeyOf(Nota.Engine.AudioBackend backend, string outputUid, string asioDriver)
+        => InputSetups.KeyOf(backend, outputUid, asioDriver);
+
+    /// <summary>The settings key of a playback device (same scheme as inputs).</summary>
     public static string KeyOf(AudioSystem system, string outputUid, string asioDriver)
         => InputSetups.KeyOf(system, outputUid, asioDriver);
 

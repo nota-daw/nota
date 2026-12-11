@@ -10,12 +10,13 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.Application;
 
 public enum AuroraImportOutcome { Ok, Shortened, FirstFrames, Unreadable, Format, Silent, NotAurora }
 
-public readonly record struct AuroraImportResult(AuroraImportOutcome Outcome, AuroraTableInfo Info)
+public readonly record struct AuroraImportResult(AuroraImportOutcome Outcome, AuroraWavetableInfo Info)
 {
     public bool Loaded => Outcome is AuroraImportOutcome.Ok or AuroraImportOutcome.Shortened or AuroraImportOutcome.FirstFrames;
 
@@ -52,25 +53,22 @@ public static class AuroraTableImporter
         if (!IsSupported(path)) return new(AuroraImportOutcome.Format, default);
         var (code, table) = await Task.Run(() =>
         {
-            int r = engine.AuroraTableBuild(path, out var h);
-            return (r, h);
+            var result = AuroraWavetable.Build(path, out var wavetable);
+            return (result, wavetable);
         });
-        if (code != AuroraTableResult.Ok)
+        using var wavetable = table;
+        if (code != AuroraWavetableResult.Ok || wavetable is null)
             return new(code switch
             {
-                AuroraTableResult.ErrSilent => AuroraImportOutcome.Silent,
-                AuroraTableResult.ErrFormat => AuroraImportOutcome.Format,
+                AuroraWavetableResult.Silent => AuroraImportOutcome.Silent,
+                AuroraWavetableResult.UnsupportedFormat => AuroraImportOutcome.Format,
                 _ => AuroraImportOutcome.Unreadable,
             }, default);
-        try
-        {
-            var info = engine.AuroraTableInfoOf(table);
-            if (!engine.AuroraSetTable(trackId, osc, table, undoable: true)) return new(AuroraImportOutcome.NotAurora, info);
-            var outcome = info.TruncatedFrames ? AuroraImportOutcome.FirstFrames
-                : info.TruncatedLength ? AuroraImportOutcome.Shortened : AuroraImportOutcome.Ok;
-            return new(outcome, info);
-        }
-        finally { engine.AuroraTableFree(table); }
+        var info = wavetable.GetInfo();
+        if (!engine.AuroraSetTable(trackId, osc, wavetable, undoable: true)) return new(AuroraImportOutcome.NotAurora, info);
+        var outcome = info.TruncatedFrames ? AuroraImportOutcome.FirstFrames
+            : info.TruncatedLength ? AuroraImportOutcome.Shortened : AuroraImportOutcome.Ok;
+        return new(outcome, info);
     }
 
     /// <summary>Picks built-in bank <paramref name="value"/> (the table parameter

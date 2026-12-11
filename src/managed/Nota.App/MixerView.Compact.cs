@@ -20,6 +20,8 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
+using Nota.Engine;
+
 public sealed partial class MixerView
 {
     private const double CompactInset = 4;
@@ -133,14 +135,15 @@ public sealed partial class MixerView
         var bar = new PanBar(pan) { VerticalAlignment = VerticalAlignment.Center };
         if (master) _masterPanBar = bar;
         else if (id > 0) SyncOf(id).PanBar = bar;
-        var undo = new MixGesture(_engine, MixTarget.Pan(id));
+        var track = _liveEngine.Tracks.FindById(id);
+        var undo = new MixGesture(_liveEngine, MixGestureTarget.Pan(id));
         bar.GestureBegin += undo.Begin;
-        Action<double> setPan = p => _engine.SetTrackPan(id, (float)p);
+        Action<double> setPan = p => { if (track is { IsAvailable: true }) track.SetPan((float)p); };
         bar.PanChanged += p => undo.Change(p, setPan);
         if (id > 0)
         {
-            bar.GestureBegin += () => _engine.BeginAutomationWrite(id, AutomationTarget.Pan, -1, -1, "");
-            bar.GestureEnd   += () => _engine.EndAutomationWrite(id, AutomationTarget.Pan, -1, -1, "");
+            bar.GestureBegin += () => { if (track is { IsAvailable: true }) _liveEngine.Automation.BeginWrite(track, AutomationTarget.Pan, -1, -1, ""); };
+            bar.GestureEnd   += () => { if (track is { IsAvailable: true }) _liveEngine.Automation.EndWrite(track, AutomationTarget.Pan, -1, -1, ""); };
             if (!master) MidiLearn.Bind(bar, MidiTarget.TrackPan(id), "Track Pan");
         }
         bar.GestureEnd += undo.End;
@@ -150,7 +153,7 @@ public sealed partial class MixerView
         if (isGroup)
         {
             var bal = Tag("BAL", 7, 0.84, 11, Loc.T("mixer.groups_keep_a_unity_centre"));
-            bal.IsVisible = _engine.PanLaw == PanLaw.Stereo;
+            bal.IsVisible = _liveEngine.Mixer.PanLaw == PanLaw.Stereo;
             bal.Margin = new Thickness(3, 0, 0, 0);
             _balBadges.Add(bal);
             DockPanel.SetDock(bal, Dock.Right);
@@ -166,10 +169,15 @@ public sealed partial class MixerView
         var fader = new MeterFader(vol) { HorizontalAlignment = HorizontalAlignment.Center };
         var dbNum = DbField(vol);
         ToolTip.SetTip(dbNum, Loc.T("mixer.set_the_gain_drag_or"));
-        void SetVolume(double v) { if (id < 0) SetMasterVolume?.Invoke((float)v); else _engine.SetTrackVolume(id, (float)v); }
+        var track = id < 0 ? null : _liveEngine.Tracks.FindById(id);
+        void SetVolume(double v)
+        {
+            if (id < 0) SetMasterVolume?.Invoke((float)v);
+            else if (track is { IsAvailable: true }) track.SetVolume((float)v);
+        }
         if (id < 0) { _masterMeterFader = fader; _masterDb = dbNum; }
         else { var sync = SyncOf(id); sync.MeterFader = fader; sync.Db = dbNum; }
-        var undo = new MixGesture(_engine, id < 0 ? MixTarget.Master : MixTarget.Volume(id));
+        var undo = new MixGesture(_liveEngine, id < 0 ? MixGestureTarget.Master : MixGestureTarget.Volume(id));
         fader.GestureBegin += undo.Begin;
         dbNum.GestureBegin += undo.Begin;
         Action<double> setVol = SetVolume;
@@ -177,8 +185,8 @@ public sealed partial class MixerView
         dbNum.ValueChanged += d => { double v = DbToLin(d); undo.Change(v, setVol); fader.SetValueExternal(v); };
         if (id > 0)
         {
-            fader.GestureBegin += () => _engine.BeginAutomationWrite(id, AutomationTarget.Volume, -1, -1, "");
-            fader.GestureEnd   += () => _engine.EndAutomationWrite(id, AutomationTarget.Volume, -1, -1, "");
+            fader.GestureBegin += () => { if (track is { IsAvailable: true }) _liveEngine.Automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, ""); };
+            fader.GestureEnd   += () => { if (track is { IsAvailable: true }) _liveEngine.Automation.EndWrite(track, AutomationTarget.Volume, -1, -1, ""); };
         }
         fader.GestureEnd += undo.End;
         dbNum.GestureEnd += undo.End;
@@ -204,7 +212,7 @@ public sealed partial class MixerView
         stack.Children.Add(Wide(mute));
         stack.Children.Add(Wide(solo));
         if (_builtCueShown) stack.Children.Add(Wide(CueToggle(id, out sync.Cue)));
-        if (!isReturn) stack.Children.Add(Wide(ArmToggle(ti.Armed != 0, (v, additive) => TrackArming.Set(_engine, id, v, additive), out sync.Arm)));
+        if (!isReturn) stack.Children.Add(Wide(ArmToggle(ti.Armed != 0, (v, additive) => TrackArming.Set(_liveEngine, id, v, additive), out sync.Arm)));
         if (ti.IsGroup) { stack.Children.Add(Wide(LinkKey(id, out var linkSync))); sync.Link = linkSync; }   // group Link (specs/076)
         else sync.Link = null;
         return new Border { Height = ButtonsH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0), Child = stack };

@@ -39,7 +39,7 @@ public sealed partial class Transport
     public double SecondsToBeat(double seconds) => NativeMethods.TempoSecondsToBeat(_engine.Handle, seconds);
     public double TempoAt(double beat) => NativeMethods.TempoBpmAt(_engine.Handle, beat);
 
-    internal int RunTempoLaneSelfTest() => NativeMethods.TempoLaneSelfTest(_engine.Handle);
+    public int RunTempoLaneSelfTest() => NativeMethods.TempoLaneSelfTest(_engine.Handle);
 
     /// <summary>Read the last coherent rendered block for display interpolation.</summary>
     public bool TryGetSnapshot(out TransportSnapshot snapshot)

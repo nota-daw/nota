@@ -103,10 +103,10 @@ internal static class TempoMapCorrectnessTests
                     "tempo correctness: frozen notes follow musical beats after the tempo map changes");
                 capture.UnfreezeTrack(track);
                 capture.Seek(0); Render(capture, 1);
-                var bounce = new TrackFreezer().BounceRange(capture, track, 4, 8, false, false);
+                var bounce = new TrackFreezer().BounceRange(capture.RawEngine, track, 4, 8, false, false);
                 yield return (bounce?.Length == 8 * Sr,
                     "tempo correctness: a nonzero range bounce uses mapped start and end times");
-                var ending = new TrackFreezer().BounceRange(capture, track, 14, 16, false, false);
+                var ending = new TrackFreezer().BounceRange(capture.RawEngine, track, 14, 16, false, false);
                 yield return (ending?.Length == 4 * Sr && Energy(ending, 1.01, 1.12) > .001,
                     "tempo correctness: a late nonzero-range note survives the bounce");
             }

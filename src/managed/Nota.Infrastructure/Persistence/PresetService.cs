@@ -6,6 +6,7 @@
 // plugin-id API (AU/VST3), mirroring ProjectService's ownership model. Presets
 // are *.notapreset JSON files in an app-managed folder.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -363,7 +364,7 @@ public static class PresetService
             case "plugin-effect":
             {
                 if (targetTrackId <= 0) return Loc.T("common.select_a_track_first");
-                int idx = NotaEngine.PluginIndexOfId(doc.PluginId);
+                int idx = PluginHost.FindIndex(doc.PluginId);
                 if (idx < 0) return Loc.F("persistence.preset.plugin_not_installed", doc.PluginId);
                 int di = engine.AddTrackEffectPlugin(targetTrackId, idx);
                 if (di < 0) return Loc.T("persistence.preset.failed_to_load_plugin");
@@ -372,7 +373,7 @@ public static class PresetService
             }
             case "plugin-instrument":
             {
-                int idx = NotaEngine.PluginIndexOfId(doc.PluginId);
+                int idx = PluginHost.FindIndex(doc.PluginId);
                 if (idx < 0) return Loc.F("persistence.preset.plugin_not_installed", doc.PluginId);
                 int t = engine.AddPluginInstrumentTrack(idx);
                 if (t <= 0) return Loc.T("persistence.preset.failed_to_load_instrument");
@@ -494,13 +495,14 @@ public static class PresetService
                 }
             }
             catch (FormatException) { }
-            if (frames is null || engine.AuroraTableFromFrames(frames, entry.Frames, entry.Name, entry.Origin, out var h) != AuroraTableResult.Ok)
+            if (frames is null || AuroraWavetable.FromFrames(frames, entry.Frames, entry.Name, entry.Origin, out var table) != AuroraWavetableResult.Ok
+                || table is null)
             {
                 warn = $"The preset's Osc {o + 1} table \"{entry.Name}\" couldn't be read.";
                 continue;
             }
-            try { engine.AuroraSetTable(trackId, o, h, undoable); }
-            finally { engine.AuroraTableFree(h); }
+            using (table)
+                engine.AuroraSetTable(trackId, o, table, undoable);
             engine.AuroraSetSource(trackId, o, entry.UseCustom);
         }
         return warn;

@@ -2,10 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 using System.Buffers;
-using System.Runtime.InteropServices;
-using ManagedEngine = Nota.Engine.Engine;
 using ManagedEngineException = Nota.Engine.EngineException;
-using EngineTrack = Nota.Engine.Track;
 using EnginePanLaw = Nota.Engine.PanLaw;
 using EngineStereoMeter = Nota.Engine.StereoMeter;
 using EngineClickDestination = Nota.Engine.ClickDestination;
@@ -13,27 +10,30 @@ using EngineArrangementSection = Nota.Engine.ArrangementSection;
 using EngineMixGestureTarget = Nota.Engine.MixGestureTarget;
 using EngineMixTargetKind = Nota.Engine.MixTargetKind;
 using EngineStereoMeasure = Nota.Engine.StereoMeasureReading;
-using NativeMeterMarker = Nota.Engine.Interop.NativeMeterMarker;
-using NativeTrackMeter = Nota.Engine.Interop.NativeTrackMeter;
 
 namespace Nota.Infrastructure;
 
 /// <summary>
-/// Adapts the managed engine and the remaining legacy bindings to the DAW's engine port.
+/// Adapts the managed engine to the DAW's engine port.
 /// </summary>
 public sealed partial class NotaEngine : IAudioEngine
 {
-    private readonly ManagedEngine _engine;
-    private readonly EngineHandle _handle;
+    private readonly Nota.Engine.Engine _engine;
+    private readonly bool _ownsEngine;
+    private readonly SampleProvenance _samples;
 
-    public NotaEngine()
+    public NotaEngine() : this(new Nota.Engine.Engine()) => _ownsEngine = true;
+
+    public NotaEngine(Nota.Engine.Engine engine, SampleProvenance? samples = null)
     {
-        _engine = new ManagedEngine();
-        _handle = _engine.Handle;
+        _engine = engine ?? throw new ArgumentNullException(nameof(engine));
+        _samples = samples ?? new SampleProvenance(engine);
     }
 
+    public Nota.Engine.Engine RawEngine => _engine;
+
     /// <summary>Engine library version, e.g. "0.2.5" (src/native/nota.engine/VERSION).</summary>
-    public static string Version => ManagedEngine.Version;
+    public static string Version => Nota.Engine.Engine.Version;
 
     /// <summary>
     /// Tells the native engine where its per-user data lives (audio.json, midi.json,
@@ -42,12 +42,12 @@ public sealed partial class NotaEngine : IAudioEngine
     /// </summary>
     public static void SetDataDir(string? path)
     {
-        try { ManagedEngine.SetDataDirectory(path); }
+        try { Nota.Engine.Engine.SetDataDirectory(path); }
         catch (ManagedEngineException error) { throw ToApplicationError(error); }
     }
 
     /// <summary>Effective native data dir (the override, or what auto-detect resolved).</summary>
-    public static string DataDir => ManagedEngine.DataDirectory;
+    public static string DataDir => Nota.Engine.Engine.DataDirectory;
 
     /// <summary>Negotiated output sample rate, or 0 if not started.</summary>
     public double SampleRate
@@ -72,29 +72,25 @@ public sealed partial class NotaEngine : IAudioEngine
     /// <summary>Open the default output device and start the audio thread.</summary>
     public void Start()
     {
-        ThrowIfDisposed();
-        CheckEngineResult(_engine.Audio.StartOutput());
+        InvokeEngine(_engine.Audio.Start);
     }
 
     /// <summary>Stop the audio thread and close the device.</summary>
     public void Stop()
     {
-        ThrowIfDisposed();
-        CheckEngineResult(_engine.Audio.StopOutput());
+        InvokeEngine(_engine.Audio.Stop);
     }
 
     /// <summary>Enable/disable the diagnostic test tone (M0).</summary>
     public void SetTestTone(bool enabled)
     {
-        ThrowIfDisposed();
-        Check(EngineNativeMethods.SetTestTone(_handle, enabled ? 1 : 0));
+        InvokeEngine(() => _engine.Diagnostics.SetTestTone(enabled));
     }
 
     /// <summary>Set the test tone frequency in Hz (0 &lt; hz ≤ 20000).</summary>
     public void SetFrequency(float hz)
     {
-        ThrowIfDisposed();
-        Check(EngineNativeMethods.SetFrequency(_handle, hz));
+        InvokeEngine(() => _engine.Diagnostics.SetTestToneFrequency(hz));
     }
 
     // --- Transport ---------------------------------------------------------
@@ -214,7 +210,12 @@ public sealed partial class NotaEngine : IAudioEngine
 
     // --- Mixer -------------------------------------------------------------
 
-    public void SetMasterVolume(float volume) { ThrowIfDisposed(); CheckEngineResult(_engine.Mixer.WriteMasterVolume(volume)); }
+    public void SetMasterVolume(float volume)
+    {
+        ThrowIfDisposed();
+        try { _engine.Mixer.SetMasterVolume(volume); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
 
     // --- Level meters (M6-2) -----------------------------------------------
 
@@ -273,7 +274,12 @@ public sealed partial class NotaEngine : IAudioEngine
     public float CueVolume
     {
         get { ThrowIfDisposed(); return _engine.Mixer.CueVolume; }
-        set { ThrowIfDisposed(); CheckEngineResult(_engine.Mixer.WriteCueVolume(value)); }
+        set
+        {
+            ThrowIfDisposed();
+            try { _engine.Mixer.SetCueVolume(value); }
+            catch (ManagedEngineException error) { throw ToApplicationError(error); }
+        }
     }
 
     public ClickDestination ClickDestination
@@ -286,80 +292,86 @@ public sealed partial class NotaEngine : IAudioEngine
 
     // --- Live MIDI, arming & recording -------------------------------------
 
-    public void SetTrackArmed(int trackId, bool armed) { ThrowIfDisposed(); CheckEngineResult(EngineTrack.WriteArmed(_engine, trackId, armed)); }
-    public void NoteOn(int pitch, float velocity) { ThrowIfDisposed(); Check(EngineNativeMethods.NoteOn(_handle, pitch, velocity)); }
-    public void NoteOff(int pitch) { ThrowIfDisposed(); Check(EngineNativeMethods.NoteOff(_handle, pitch)); }
+    public void SetTrackArmed(int trackId, bool armed)
+    {
+        ThrowIfDisposed();
+        try { TryTrack(trackId)?.SetArmed(armed); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public void NoteOn(int pitch, float velocity)
+    {
+        ThrowIfDisposed();
+        try { _engine.Midi.NoteOn(pitch, velocity); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public void NoteOff(int pitch)
+    {
+        ThrowIfDisposed();
+        try { _engine.Midi.NoteOff(pitch); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
     /// <summary>A live note-off with its release velocity (0..1), as a MIDI note-off carries it.</summary>
-    public void NoteOffVelocity(int pitch, float releaseVelocity) { ThrowIfDisposed(); Check(EngineNativeMethods.NoteOffVelocity(_handle, pitch, releaseVelocity)); }
+    public void NoteOffVelocity(int pitch, float releaseVelocity)
+    {
+        ThrowIfDisposed();
+        try { _engine.Midi.NoteOff(pitch, releaseVelocity); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
     /// <summary>A note-off on one track with its release velocity (0..1).</summary>
     public void TrackNoteOffVelocity(int trackId, int pitch, float releaseVelocity)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.TrackNoteOffVelocity(_handle, trackId, pitch, releaseVelocity)); }
-    public void TrackNoteOn(int trackId, int pitch, float velocity) { ThrowIfDisposed(); Check(EngineNativeMethods.TrackNoteOn(_handle, trackId, pitch, velocity)); }
-    public void TrackNoteOff(int trackId, int pitch) { ThrowIfDisposed(); Check(EngineNativeMethods.TrackNoteOff(_handle, trackId, pitch)); }
-    public void NoteExpression(int pitch, NoteExpressionDim dim, float value) { ThrowIfDisposed(); Check(EngineNativeMethods.NoteExpression(_handle, pitch, (int)dim, value)); }
-    public void TrackNoteExpression(int trackId, int pitch, NoteExpressionDim dim, float value) { ThrowIfDisposed(); Check(EngineNativeMethods.TrackNoteExpression(_handle, trackId, pitch, (int)dim, value)); }
-    public void SendController(int ctl, float value) { ThrowIfDisposed(); Check(EngineNativeMethods.Controller(_handle, ctl, value)); }
-    public void SendTrackController(int trackId, int ctl, float value) { ThrowIfDisposed(); Check(EngineNativeMethods.TrackController(_handle, trackId, ctl, value)); }
-    public float DeliveredController(int trackId, int ctl) { ThrowIfDisposed(); return EngineNativeMethods.TrackDeliveredController(_handle, trackId, ctl); }
+    {
+        ThrowIfDisposed();
+        try { _engine.Midi.SendTrackNoteOff(trackId, pitch, releaseVelocity); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public void TrackNoteOn(int trackId, int pitch, float velocity)
+    {
+        ThrowIfDisposed();
+        try { _engine.Midi.SendTrackNoteOn(trackId, pitch, velocity); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public void TrackNoteOff(int trackId, int pitch)
+    {
+        ThrowIfDisposed();
+        try { _engine.Midi.SendTrackNoteOff(trackId, pitch); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public void NoteExpression(int pitch, NoteExpressionDim dim, float value)
+    {
+        ThrowIfDisposed();
+        try { _engine.Midi.SendExpression(pitch, (Nota.Engine.ExpressionDimension)dim, value); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public void TrackNoteExpression(int trackId, int pitch, NoteExpressionDim dim, float value)
+    {
+        ThrowIfDisposed();
+        try { _engine.Midi.SendTrackExpression(trackId, pitch, (Nota.Engine.ExpressionDimension)dim, value); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public void SendController(int ctl, float value)
+    {
+        ThrowIfDisposed();
+        try { _engine.Midi.SendController(ctl, value); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public void SendTrackController(int trackId, int ctl, float value)
+    {
+        ThrowIfDisposed();
+        try { _engine.Midi.SendTrackController(trackId, ctl, value); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public float DeliveredController(int trackId, int ctl) { ThrowIfDisposed(); return _engine.Midi.GetDeliveredController(trackId, ctl); }
     /// <summary>Device-free self-test of the clip controller curves (specs/020); 0 = pass.</summary>
-    public int MidiCtlSelfTest() { ThrowIfDisposed(); return EngineNativeMethods.MidiCtlSelfTest(_handle); }
-    public void SetAuditionTrack(int trackId) { ThrowIfDisposed(); EngineNativeMethods.SetAuditionTrack(_handle, trackId); }
-    public void SetRecording(bool enabled) { ThrowIfDisposed(); CheckEngineResult(_engine.Recorder.SetRecording(enabled)); }
+    public int MidiCtlSelfTest() { ThrowIfDisposed(); return _engine.Midi.RunControllerSelfTest(); }
+    public void SetAuditionTrack(int trackId) { ThrowIfDisposed(); _engine.Preview.SetAuditionTrack(trackId); }
+    public void SetRecording(bool enabled) { InvokeEngine(enabled ? _engine.Recorder.Start : _engine.Recorder.Stop); }
     public bool IsRecording { get { ThrowIfDisposed(); return _engine.Recorder.IsRecording; } }
     public RetryTakeResult RetryTake() { ThrowIfDisposed(); return (RetryTakeResult)_engine.Recorder.RetryTake(); }
     /// <summary>Why the last SetRecording(true) did (not) start: 0 ok, 1 no armed track, 2 audio input failed,
     /// 3 ok — a performance-only pass (nothing armed, the Session performance alone, #971).</summary>
-    public int RecordStartStatus { get { ThrowIfDisposed(); return _engine.Recorder.RecordStartStatus; } }
-    /// <summary>Device-free self-test of Session-performance recording (#971): spans and MIDI unroll; 0 = pass.</summary>
-    public int SessionPassSelfTest() { ThrowIfDisposed(); return _engine.Session.RunSessionPassSelfTest(); }
-    public int SessionPassSpans(NotaPassSpan[] buf)
-    {
-        ThrowIfDisposed();
-        if (buf is null || buf.Length == 0) return 0;
-        Nota.Engine.SessionPassSpan[]? rented = null;
-        Span<Nota.Engine.SessionPassSpan> spans = buf.Length <= 64
-            ? stackalloc Nota.Engine.SessionPassSpan[buf.Length]
-            : (rented = ArrayPool<Nota.Engine.SessionPassSpan>.Shared.Rent(buf.Length)).AsSpan(0, buf.Length);
-        try
-        {
-            int count = _engine.Session.ReadPassSpans(spans);
-            int limit = Math.Clamp(count, 0, buf.Length);
-            for (int i = 0; i < limit; i++)
-            {
-                var s = spans[i];
-                buf[i] = new NotaPassSpan
-                {
-                    TrackId = s.TrackId,
-                    Slot = s.Slot,
-                    StartBeat = s.StartBeat,
-                    EndBeat = s.EndBeat,
-                    SlotPos = s.SlotPosition,
-                    Open = s.IsOpen ? 1 : 0,
-                    Warped = s.IsWarped ? 1 : 0,
-                };
-            }
-            return count;
-        }
-        finally
-        {
-            if (rented is not null) ArrayPool<Nota.Engine.SessionPassSpan>.Shared.Return(rented);
-        }
-    }
-    /// <summary>Track id of the in-progress audio take (0 when not capturing), for drawing a growing clip.</summary>
-    public int AudioRecordTrackId { get { ThrowIfDisposed(); return _engine.Recorder.AudioRecordTrackId; } }
-    /// <summary>Beat where the in-progress audio take began.</summary>
-    public double AudioRecordStartBeat { get { ThrowIfDisposed(); return _engine.Recorder.AudioRecordStartBeat; } }
-    /// <summary>Length (beats) captured so far in the in-progress take.</summary>
-    public double AudioRecordLengthBeats { get { ThrowIfDisposed(); return _engine.Recorder.AudioRecordLengthBeats; } }
+    public int RecordStartStatus { get { ThrowIfDisposed(); return (int)_engine.Recorder.StartStatus; } }
     /// <summary>Reserved track id for the master effect chain.</summary>
     public int MasterTrackId { get { ThrowIfDisposed(); return _engine.MasterTrackId; } }
-    /// <summary>Live min/max peaks over the in-progress capture buffer (growing-take waveform). Returns buckets written.</summary>
-    public int AudioRecordPeaks(float[] outMinMax, int maxPoints) { ThrowIfDisposed(); return _engine.Recorder.ReadAudioRecordPeaks(outMinMax, maxPoints); }
-    public int[] RecordingTracks() { ThrowIfDisposed(); return _engine.Recorder.GetRecordingTrackIds(); }
-    public double AudioRecordLengthBeatsOf(int trackId)
-    { ThrowIfDisposed(); return TryTrack(trackId) is { } track ? _engine.Recorder.GetAudioRecordLengthBeats(track) : 0; }
-    public int AudioRecordPeaksOf(int trackId, float[] outMinMax, int maxPoints)
-    { ThrowIfDisposed(); return TryTrack(trackId) is { } track ? _engine.Recorder.ReadAudioRecordPeaks(track, outMinMax, maxPoints) : 0; }
     public (int TrackId, RecordSkipReason Reason)[] RecordSkipped()
     {
         ThrowIfDisposed();
@@ -378,35 +390,6 @@ public sealed partial class NotaEngine : IAudioEngine
     /// then the take ring (see <see cref="SetTestInputDevice"/>); the next poll drains it.</summary>
     public void InputBlockTest(float[] interleaved, int frames, int channels)
     { ThrowIfDisposed(); _engine.Recorder.RunInputBlockTest(interleaved, frames, channels); }
-    public int RecordHeldNotes(NotaRecordHeldNote[] buffer, out int trackId, out int sessionScene, out double nowBeat)
-    {
-        ThrowIfDisposed();
-        if (buffer is null || buffer.Length == 0)
-        {
-            trackId = 0; sessionScene = -1; nowBeat = 0;
-            return 0;
-        }
-        Nota.Engine.RecordHeldNote[]? rented = null;
-        Span<Nota.Engine.RecordHeldNote> notes = buffer.Length <= 64
-            ? stackalloc Nota.Engine.RecordHeldNote[buffer.Length]
-            : (rented = ArrayPool<Nota.Engine.RecordHeldNote>.Shared.Rent(buffer.Length)).AsSpan(0, buffer.Length);
-        try
-        {
-            int count = _engine.Recorder.ReadHeldNotes(notes, out trackId, out sessionScene, out nowBeat);
-            int limit = Math.Clamp(count, 0, buffer.Length);
-            for (int i = 0; i < limit; i++)
-            {
-                var n = notes[i];
-                buffer[i] = new NotaRecordHeldNote { Pitch = n.Pitch, Source = n.Source, StartBeat = n.StartBeat, Velocity = n.Velocity };
-            }
-            return count;
-        }
-        finally
-        {
-            if (rented is not null) ArrayPool<Nota.Engine.RecordHeldNote>.Shared.Return(rented);
-        }
-    }
-
     /// <summary>Message-thread pump: materialises recorded notes into clips. Call from the UI timer.</summary>
     public void Poll() { ThrowIfDisposed(); _engine.Poll(); }
 
@@ -425,7 +408,7 @@ public sealed partial class NotaEngine : IAudioEngine
     // --- Pan law (specs/006) -------------------------------------------------
     public PanLaw PanLaw { get { ThrowIfDisposed(); return (PanLaw)_engine.Mixer.PanLaw; } }
     public void SetPanLaw(PanLaw law, bool checkpoint = true)
-    { ThrowIfDisposed(); CheckEngineResult(_engine.Mixer.WritePanLaw((EnginePanLaw)law, checkpoint)); }
+    { InvokeEngine(() => _engine.Mixer.SetPanLaw((EnginePanLaw)law, checkpoint)); }
 
     // --- Arrangement sections (specs/016) ---------------------------------------
     public IReadOnlyList<SectionInfo> Sections
@@ -538,14 +521,16 @@ public sealed partial class NotaEngine : IAudioEngine
     public void RenderDeviceBlock(float[] outBuffer, int frames)
     {
         ThrowIfDisposed();
-        Check(EngineNativeMethods.RenderDeviceBlock(_handle, outBuffer, frames));
+        try { _engine.Diagnostics.RenderDeviceBlock(outBuffer, frames); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
     }
 
     /// <summary>Tests: one device block into Main and the Cue bus (specs/089); both stereo.</summary>
     public void RenderDeviceBlockCue(float[] main, float[]? cue, int frames)
     {
         ThrowIfDisposed();
-        Check(EngineNativeMethods.RenderDeviceBlockCue(_handle, main, cue, frames));
+        try { _engine.Diagnostics.RenderDeviceBlock(main, cue, frames); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
     }
 
     /// <summary>
@@ -563,72 +548,72 @@ public sealed partial class NotaEngine : IAudioEngine
 
     /// <summary>Decodes and auditions <paramref name="path"/> through the live output (one at a time).</summary>
     public void PreviewFile(string path)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.PreviewFile(_handle, path)); }
+    { InvokeEngine(() => _engine.Preview.PlayFile(path)); }
 
     /// <summary>Auditions <paramref name="path"/> from <paramref name="startSeconds"/> in (reuses the loaded file).</summary>
     public void PreviewFileAt(string path, double startSeconds)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.PreviewFileAt(_handle, path, startSeconds)); }
+    { InvokeEngine(() => _engine.Preview.PlayFile(path, startSeconds)); }
 
     /// <summary>Loops the audition until stopped.</summary>
     public void SetPreviewLoop(bool on)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.SetPreviewLoop(_handle, on ? 1 : 0)); }
+    { InvokeEngine(() => _engine.Preview.SetLoop(on)); }
 
     /// <summary>Audition level, linear gain.</summary>
     public void SetPreviewGain(float gain)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.SetPreviewGain(_handle, gain)); }
+    { InvokeEngine(() => _engine.Preview.SetGain(gain)); }
 
     /// <summary>Audition playhead in seconds into the file.</summary>
     public double PreviewPosition
-    { get { ThrowIfDisposed(); return EngineNativeMethods.PreviewPosition(_handle); } }
+    { get { ThrowIfDisposed(); return _engine.Preview.PositionSeconds; } }
 
     public int ReadPreviewScope(float[] output)
-    { ThrowIfDisposed(); return EngineNativeMethods.PreviewScope(_handle, output, Math.Min(output.Length, 4096)); }
+    { ThrowIfDisposed(); return _engine.Preview.ReadScope(output); }
 
     /// <summary>Stops the current audition.</summary>
     public void StopPreview()
-    { ThrowIfDisposed(); Check(EngineNativeMethods.StopPreview(_handle)); }
+    { InvokeEngine(() => _engine.Preview.Stop()); }
 
     /// <summary>Whether an audition is currently playing.</summary>
     public bool IsPreviewActive
-    { get { ThrowIfDisposed(); return EngineNativeMethods.PreviewActive(_handle) != 0; } }
+    { get { ThrowIfDisposed(); return _engine.Preview.IsPlaying; } }
 
     /// <summary>Device-free self-test: auditions a synthetic buffer and asserts audible output.</summary>
     public bool PreviewSelfTest()
-    { ThrowIfDisposed(); return EngineNativeMethods.PreviewSelfTest(_handle) != 0; }
+    { ThrowIfDisposed(); return _engine.Preview.RunSelfTest(); }
 
     // --- xrun / dropout telemetry (M7-8) ---
 
     /// <summary>Running count of audio-device dropouts since launch.</summary>
     public int XrunCount
-    { get { ThrowIfDisposed(); return EngineNativeMethods.XrunCount(_handle); } }
+    { get { ThrowIfDisposed(); return _engine.Diagnostics.XrunCount; } }
 
     /// <summary>Device-free self-test: notifying a dropout bumps the counter by one.</summary>
     public bool XrunSelfTest()
-    { ThrowIfDisposed(); return EngineNativeMethods.XrunSelfTest(_handle) != 0; }
+    { ThrowIfDisposed(); return _engine.Diagnostics.RunXrunSelfTest(); }
 
     /// <summary>Device-free self-test: a replaced engine graph is freed two renders later,
     /// not kept for the whole session.</summary>
     public bool GraphRetireSelfTest()
-    { ThrowIfDisposed(); return EngineNativeMethods.GraphRetireSelfTest(_handle) != 0; }
+    { ThrowIfDisposed(); return _engine.Diagnostics.RunGraphRetireSelfTest(); }
 
     /// <summary>Device-free self-test (#436): a hosted plug-in instrument renders once per block,
     /// every event at its sample offset; a built-in still renders between events.</summary>
     public bool TimedEventsSelfTest()
-    { ThrowIfDisposed(); return EngineNativeMethods.TimedEventsSelfTest(_handle) != 0; }
+    { ThrowIfDisposed(); return _engine.Diagnostics.RunTimedEventsSelfTest(); }
 
     /// <summary>Device-free self-test (specs/085): articulation scheduling and delivery. 0 = pass,
     /// else the number of the check that failed (see Engine::articulationSelfTest).</summary>
     public int ArticulationSelfTest()
-    { ThrowIfDisposed(); return EngineNativeMethods.ArticulationSelfTest(_handle); }
+    { ThrowIfDisposed(); return _engine.Diagnostics.RunArticulationSelfTest(); }
 
     /// <summary>Smoothed real-time DSP load, 0..1 (render time / block budget).</summary>
     public float CpuLoad
-    { get { ThrowIfDisposed(); return EngineNativeMethods.CpuLoad(_handle); } }
+    { get { ThrowIfDisposed(); return _engine.Diagnostics.CpuLoad; } }
 
     public DeviceTelemetryMode DeviceTelemetry
     {
-        get { ThrowIfDisposed(); return (DeviceTelemetryMode)EngineNativeMethods.DeviceTelemetry(_handle); }
-        set { ThrowIfDisposed(); Check(EngineNativeMethods.SetDeviceTelemetry(_handle, (int)value)); }
+        get { ThrowIfDisposed(); return (DeviceTelemetryMode)_engine.Diagnostics.DeviceTelemetry; }
+        set { InvokeEngine(() => _engine.Diagnostics.DeviceTelemetry = (Nota.Engine.TelemetryMode)value); }
     }
 
     /// <summary>
@@ -637,53 +622,90 @@ public sealed partial class NotaEngine : IAudioEngine
     /// </summary>
     public int RenderThreads
     {
-        get { ThrowIfDisposed(); return EngineNativeMethods.RenderThreads(_handle); }
-        set { ThrowIfDisposed(); Check(EngineNativeMethods.SetRenderThreads(_handle, value)); }
+        get { ThrowIfDisposed(); return _engine.Diagnostics.RenderThreads; }
+        set { InvokeEngine(() => _engine.Diagnostics.RenderThreads = value); }
     }
 
     /// <summary>CPU time the render threads have used, summed, in seconds (≈ constant while idle).</summary>
     public double RenderThreadsCpuSeconds
-    { get { ThrowIfDisposed(); return EngineNativeMethods.RenderThreadsCpuSeconds(_handle); } }
+    { get { ThrowIfDisposed(); return _engine.Diagnostics.RenderThreadsCpuSeconds; } }
 
     public long StreamThresholdBytes
     {
-        get { ThrowIfDisposed(); return EngineNativeMethods.StreamThresholdBytes(_handle); }
-        set { ThrowIfDisposed(); Check(EngineNativeMethods.SetStreamThresholdBytes(_handle, value)); }
+        get { ThrowIfDisposed(); return _engine.Samples.ThresholdBytes; }
+        set { InvokeEngine(() => _engine.Samples.ThresholdBytes = value); }
     }
 
     public SampleLoadPolicy SampleLoadPolicy
     {
-        get { ThrowIfDisposed(); return (SampleLoadPolicy)EngineNativeMethods.SampleLoadPolicy(_handle); }
-        set { ThrowIfDisposed(); Check(EngineNativeMethods.SetSampleLoadPolicy(_handle, (int)value)); }
+        get { ThrowIfDisposed(); return (SampleLoadPolicy)_engine.Samples.LoadingPolicy; }
+        set { InvokeEngine(() => _engine.Samples.LoadingPolicy = (Nota.Engine.SampleLoadingPolicy)value); }
     }
 
     public bool IsSampleStreaming(long sampleId)
     {
         ThrowIfDisposed();
-        return EngineNativeMethods.IsSampleStreaming(_handle, sampleId) != 0;
+        return _engine.Samples.IsStreaming(sampleId);
     }
 
     public NotaStreamingStats GetStreamingStats()
     {
         ThrowIfDisposed();
-        Check(LegacyWireConversions.StreamingStats(_handle, out var st));
-        return st;
+        try
+        {
+            var stats = _engine.Samples.ReadStatistics();
+            return new NotaStreamingStats
+            {
+                ActiveStreams = stats.ActiveStreams,
+                StreamThresholdBytes = stats.StreamThresholdBytes,
+                StreamCacheBytes = stats.StreamCacheBytes,
+                ResidentSampleBytes = stats.ResidentSampleBytes,
+                PagesFaulted = stats.PagesFaulted,
+                PagesServedAsync = stats.PagesServedAsync,
+                PagesServedSync = stats.PagesServedSync,
+                RtUnderruns = stats.RtUnderruns,
+            };
+        }
+        catch (ManagedEngineException error)
+        {
+            throw ToApplicationError(error);
+        }
     }
 
     public HybridBufferMode HybridBuffering
     {
-        get { ThrowIfDisposed(); return (HybridBufferMode)EngineNativeMethods.HybridBuffering(_handle); }
-        set { ThrowIfDisposed(); Check(EngineNativeMethods.SetHybridBuffering(_handle, (int)value)); }
+        get { ThrowIfDisposed(); return (HybridBufferMode)_engine.Diagnostics.Lookahead; }
+        set { InvokeEngine(() => _engine.Diagnostics.Lookahead = (Nota.Engine.LookaheadMode)value); }
     }
 
     public NotaHybridBufferStats GetHybridStats()
     {
         ThrowIfDisposed();
-        Check(LegacyWireConversions.HybridStats(_handle, out var st));
-        return st;
+        try
+        {
+            var stats = _engine.Diagnostics.ReadLookaheadStatistics();
+            return new NotaHybridBufferStats
+            {
+                Active = stats.Active ? 1 : 0,
+                LiveTracks = stats.LiveTracks,
+                AnticipativeTracks = stats.AnticipativeTracks,
+                LookaheadFrames = stats.LookaheadFrames,
+                ChunkFrames = stats.ChunkFrames,
+                CacheHits = stats.CacheHits,
+                CacheMisses = stats.CacheMisses,
+                Invalidations = stats.Invalidations,
+            };
+        }
+        catch (ManagedEngineException error)
+        {
+            throw ToApplicationError(error);
+        }
     }
 
-    public void Dispose() => _engine.Dispose();
+    public void Dispose()
+    {
+        if (_ownsEngine) _engine.Dispose();
+    }
 
     private void ThrowIfDisposed()
     {
@@ -698,17 +720,6 @@ public sealed partial class NotaEngine : IAudioEngine
         catch (ManagedEngineException error) { throw ToApplicationError(error); }
     }
 
-    private static NotaEngineException ToApplicationError(ManagedEngineException error) => new(error.Result.ToString());
+    private static NotaEngineException ToApplicationError(ManagedEngineException error) => new(error.ErrorName);
 
-    private static void CheckEngineResult(Nota.Engine.Interop.EngineResult result)
-    {
-        if (result != Nota.Engine.Interop.EngineResult.Ok)
-            throw new NotaEngineException(result.ToString());
-    }
-
-    private static void Check(EngineResult result)
-    {
-        if (result != EngineResult.Ok)
-            throw new NotaEngineException(result.ToString());
-    }
 }

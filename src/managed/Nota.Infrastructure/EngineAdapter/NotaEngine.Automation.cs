@@ -38,14 +38,11 @@ public sealed partial class NotaEngine
     { ThrowIfDisposed(); _engine.Automation.IsRecording = on; }
     public bool AutomationRecording
     { get { ThrowIfDisposed(); return _engine.Automation.IsRecording; } }
-    /// <summary>Fires on every control gesture-begin so the arrangement can follow a touched knob.</summary>
-    public event System.Action<int, AutomationTarget, int, int, string>? AutomationTouched;
     /// <summary><paramref name="latch"/> marks a hardware/MIDI control: it keeps writing
     /// past the release until the transport stops. Mouse gestures pass false.</summary>
     public void BeginAutomationWrite(int trackId, AutomationTarget target, int deviceIndex, int paramIndex, string paramId, bool latch = false)
     {
         ThrowIfDisposed();
-        AutomationTouched?.Invoke(trackId, target, deviceIndex, paramIndex, paramId ?? "");
         if (TryTrack(trackId) is { } track)
             _engine.Automation.BeginWrite(track, (EngineAutomationTarget)target, deviceIndex, paramIndex, paramId ?? "", latch);
     }

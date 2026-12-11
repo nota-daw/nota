@@ -4,22 +4,19 @@
 // Empty plugin catalog / preset library, so a BrowserViewModel can be built over the
 // factory catalog alone (no scanned plug-ins, no presets folder).
 
+using Nota.Engine;
 using Nota.Application;
+
 
 namespace Nota.SmokeTest;
 
 internal sealed class EmptyPluginCatalog : IPluginCatalog
 {
-    public int Scan(string workerPath) => 0;
+    public IReadOnlyList<PluginFormat> Formats => [new("VST3", "VST3", true)];
     public int Count => 0;
-    public string? Description(int index) => null;
-    public PluginCatalogEntry? Entry(int index) => null;
+    public PluginEntry? Entry(int index) => null;
     public string? Id(int index) => null;
     public int IndexOfId(string identifier) => -1;
-    public void AddScanPath(string dir) { }
-    public void RemoveScanPath(int index) { }
-    public int ScanPathCount => 0;
-    public string? ScanPath(int index) => null;
 }
 
 internal sealed class EmptyPresetLibrary : IPresetLibrary
@@ -64,20 +61,15 @@ internal sealed class FakePluginCatalog(params string[] initial) : IPluginCatalo
 {
     private string[] descriptions = initial;
     public void Set(params string[] list) => descriptions = list;
-    public int Scan(string workerPath) => descriptions.Length;
     public int Count => descriptions.Length;
-    public string? Description(int index) => index >= 0 && index < descriptions.Length ? descriptions[index] : null;
-    public PluginCatalogEntry? Entry(int index) => Parse(index, Id(index), Description(index));
-    public IReadOnlyList<PluginFormatInfo> Formats { get; init; } = [new("VST3", "VST3", true)];
+    private string? Description(int index) => index >= 0 && index < descriptions.Length ? descriptions[index] : null;
+    public PluginEntry? Entry(int index) => Parse(index, Id(index), Description(index));
+    public IReadOnlyList<PluginFormat> Formats { get; init; } = [new("VST3", "VST3", true)];
     public string? Id(int index) => index >= 0 && index < descriptions.Length ? $"fake:{index}" : null;
     public int IndexOfId(string identifier)
         => identifier.StartsWith("fake:", StringComparison.Ordinal) && int.TryParse(identifier[5..], out var i) && i < descriptions.Length ? i : -1;
-    public void AddScanPath(string dir) { }
-    public void RemoveScanPath(int index) { }
-    public int ScanPathCount => 0;
-    public string? ScanPath(int index) => null;
 
-    internal static PluginCatalogEntry? Parse(int index, string? id, string? description)
+    internal static PluginEntry? Parse(int index, string? id, string? description)
     {
         if (id is null || description is null) return null;
         var fields = description.Split('|', 5, StringSplitOptions.TrimEntries);

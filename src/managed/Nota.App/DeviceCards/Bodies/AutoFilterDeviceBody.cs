@@ -53,7 +53,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
     public double Width => 700;
     // S / L / XL (#531, #540): the size is the device's View param (DeviceView); S is a 260 card,
     // XL the L body stretched in the panel above the chain (or the pop-out window).
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex, xl: true);
     public bool SupportsXl => true;
     public bool FullBleed => true;
@@ -426,7 +426,7 @@ internal sealed class AutoFilterDeviceBody : IDeviceBody
 
         // Rows spread evenly down the L panel; a 1px rule keeps its height. Stretched (XL, the
         // pop-out window) the panel is tall: there each row is at most 26, together at the top.
-        bool tall = ctx.Popout || DeviceView.Size(engine, track, di) == CardSize.XL;
+        bool tall = ctx.Popout || ctx.EffectSize(di) == CardSize.XL;
         Control Rows(params Control[] rows)
         {
             var grid = new Grid { RowSpacing = 2, VerticalAlignment = tall ? VerticalAlignment.Top : VerticalAlignment.Stretch };

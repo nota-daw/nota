@@ -34,18 +34,6 @@ public sealed partial class NotaEngine
         return false;
     }
 
-    public int GetTakePeaks(int trackId, int index, float[] outMinMax, int maxPoints)
-    { ThrowIfDisposed(); return TryTrack(trackId) is { } track ? track.ReadTakePeaks(index, outMinMax, maxPoints) : 0; }
-
-    public bool CompTake(int trackId, int takeId, double startBeat, double endBeat)
-    { ThrowIfDisposed(); return TryTrack(trackId) is { } track && track.CompTake(takeId, startBeat, endBeat); }
-
-    public bool DeleteTake(int trackId, int takeId)
-    { ThrowIfDisposed(); return TryTrack(trackId) is { } track && track.DeleteTake(takeId); }
-
-    public bool FlattenTakes(int trackId)
-    { ThrowIfDisposed(); return TryTrack(trackId) is { } track && track.FlattenTakes(); }
-
     public int ClipTakeId(int trackId, int clipIndex)
     { ThrowIfDisposed(); return TryTrack(trackId) is { } track ? track.GetClipTakeId(clipIndex) : 0; }
 

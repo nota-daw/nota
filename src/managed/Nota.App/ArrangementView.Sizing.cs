@@ -729,7 +729,7 @@ public sealed partial class ArrangementView
 
     private bool CopyTracksToClipboard(IReadOnlyList<int> ids)
     {
-        if (_engine is null || ids.Count == 0 || !_engine.CopyTracks(ids.ToArray())) return false;
+        if (_liveEngine?.Tracks is not { } tracks || ids.Count == 0 || !tracks.Copy(ids.ToArray())) return false;
         _clipboardHeights = ids.Select(id => _trackHeights.TryGetValue(id, out var h) ? h : (double?)null).ToList();
         return true;
     }

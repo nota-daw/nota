@@ -7,31 +7,33 @@
 // isn't lost (its label says "not connected"); an MPE setup with a single channel gets a warning (MPE spreads notes over
 // channels).
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Controls;
-using Microsoft.Extensions.DependencyInjection;
-using Nota.Application;
 using Nota.Application.Localization;
 
 namespace Nota.App;
 
 internal static class MidiInputPick
 {
+    private static (string? Uid, int Channel, bool Connected) CurrentInput(Nota.Engine.Engine engine, int trackId)
+        => engine.Tracks.FindById(trackId)?.GetMidiInput() ?? (null, 0, true);
+
     /// <summary>The device entries: All inputs, then every enabled connected input, then the
     /// track's own device when it isn't connected.</summary>
-    public static List<(string? Uid, string Label, bool Connected)> Devices(IAudioEngine engine, int trackId)
+    public static List<(string? Uid, string Label, bool Connected)> Devices(Nota.Engine.Engine engine, int trackId)
     {
-        var cur = engine.GetTrackMidiInput(trackId);
+        var cur = CurrentInput(engine, trackId);
         var list = new List<(string?, string, bool)> { (null, Loc.T("midi_input.all_inputs"), true) };
-        IReadOnlyList<MidiDevice> devices;
-        try { devices = App.Services.GetService<IMidiDeviceService>()?.InputDevices() ?? Array.Empty<MidiDevice>(); }
-        catch (InvalidOperationException) { devices = Array.Empty<MidiDevice>(); }
+        IReadOnlyList<ConnectedDevice> devices;
+        try { devices = MidiIo.GetInputDevices(); }
+        catch (InvalidOperationException) { devices = []; }
         bool listed = cur.Uid is null;
         foreach (var d in devices)
         {
-            if (!engine.IsMidiInputEnabled(d.Uid) && d.Uid != cur.Uid) continue;
+            if (!engine.Midi.IsInputEnabled(d.Uid) && d.Uid != cur.Uid) continue;
             list.Add((d.Uid, d.Name.Length > 0 ? d.Name : d.Uid, cur.Uid != d.Uid || cur.Connected));
             if (d.Uid == cur.Uid) listed = true;
         }
@@ -41,10 +43,10 @@ internal static class MidiInputPick
 
     /// <summary>What the track listens to, short: "All inputs", a device, "· Ch 3" — or, for a list
     /// of ports or a set of channels (specs/115), "2 ports" / a device with "Ch 3, 7, 11".</summary>
-    public static string ShortLabel(IAudioEngine engine, int trackId)
+    public static string ShortLabel(Nota.Engine.Engine engine, int trackId)
     {
         if (ListLabel(engine, trackId) is { } list) return list;
-        var cur = engine.GetTrackMidiInput(trackId);
+        var cur = CurrentInput(engine, trackId);
         string dev = Loc.T("midi_input.all_inputs");
         foreach (var d in Devices(engine, trackId))
             if (d.Uid == cur.Uid) { dev = d.Label; break; }
@@ -54,24 +56,27 @@ internal static class MidiInputPick
 
     /// <summary>The label of an input specs/086's pickers can't show (two ports, or a set of
     /// channels on one); null when they can.</summary>
-    public static string? ListLabel(IAudioEngine engine, int trackId)
+    public static string? ListLabel(Nota.Engine.Engine engine, int trackId)
     {
-        var l = engine.GetTrackMidiInputs(trackId);
-        if (l.All) return null;
-        if (l.Routes.Count == 0) return Loc.T("midi_input.no_input");
-        if (l.Routes.Count > 1) return Loc.F("midi_input.ports.n_ports", l.Routes.Count);
-        var r = l.Routes[0];
-        var chs = r.ChannelList;
-        if (chs.Count <= 1 || chs.Count == 16) return null;
-        string dev = engine.MidiPorts().FirstOrDefault(p => p.Uid == r.Uid).Name ?? (r.Name.Length > 0 ? r.Name : r.Uid);
+        if (engine.Tracks.FindById(trackId) is not { } track) return null;
+        var (allInputs, _, routes) = track.GetMidiInputs();
+        if (allInputs) return null;
+        if (routes.Count == 0) return Loc.T("midi_input.no_input");
+        if (routes.Count > 1) return Loc.F("midi_input.ports.n_ports", routes.Count);
+        var route = routes[0];
+        var chs = Enumerable.Range(1, 16).Where(c => (route.Channels & (1 << (c - 1))) != 0).ToArray();
+        if (chs.Length <= 1 || chs.Length == 16) return null;
+        string dev = engine.Midi.GetPorts().FirstOrDefault(p => p.Uid == route.Uid).Name
+            ?? (route.Name.Length > 0 ? route.Name : route.Uid);
         return Loc.F("midi_input.ports.device_channels", dev, string.Join(", ", chs));
     }
 
     /// <summary>Opens "Ports and channels…" for the track (specs/115).</summary>
-    public static void OpenPorts(IAudioEngine engine, int trackId, Action? edited = null)
+    public static void OpenPorts(Nota.Engine.Engine engine, int trackId, Action? edited = null)
     {
         var owner = (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-        var win = new MidiInputPortsWindow(engine, trackId, engine.GetTrackName(trackId), edited);
+        if (engine.Tracks.FindById(trackId) is not { } track) return;
+        var win = new MidiInputPortsWindow(engine.Midi, track, edited);
         if (owner is not null) _ = win.ShowDialog(owner);
         else win.Show();
     }
@@ -93,9 +98,9 @@ internal static class MidiInputPick
     public const int KeepList = -2;
     public const int KeepInternalSources = -3;
 
-    public static string InternalSourcesLabel(IAudioEngine engine, int trackId, IEnumerable<(int Id, string Name)> instruments)
+    public static string InternalSourcesLabel(Nota.Engine.Engine engine, int trackId, IEnumerable<(int Id, string Name)> instruments)
     {
-        var sources = engine.GetTrackMidiSources(trackId);
+        var sources = engine.Tracks.FindById(trackId)?.GetMidiSources() ?? [];
         if (sources.Length == 0) return Loc.T("common.none");
         var names = instruments.ToDictionary(t => t.Id, t => t.Name);
         return string.Join(", ", sources.Select(id => names.TryGetValue(id, out var name)
@@ -107,11 +112,12 @@ internal static class MidiInputPick
     /// then "From" each other instrument track; and which entry is current. A MIDI In track that
     /// was removed stays listed, as "From a removed track" (#504), so the selector never shows
     /// another source as the one in use.</summary>
-    public static (List<Entry> Items, int Current) Compact(IAudioEngine engine, int trackId, IEnumerable<(int Id, string Name)> instruments)
+    public static (List<Entry> Items, int Current) Compact(Nota.Engine.Engine engine, int trackId, IEnumerable<(int Id, string Name)> instruments)
     {
-        var cur = engine.GetTrackMidiInput(trackId);
-        int from = engine.GetTrackMidiSource(trackId);
-        var fromTracks = engine.GetTrackMidiSources(trackId);
+        var cur = CurrentInput(engine, trackId);
+        var track = engine.Tracks.FindById(trackId);
+        int from = track?.GetMidiSource() ?? -1;
+        var fromTracks = track?.GetMidiSources() ?? [];
         var instrumentList = instruments.ToArray();
         bool multiple = fromTracks.Length > 1;
         var items = new List<Entry>();
@@ -152,46 +158,47 @@ internal static class MidiInputPick
     }
 
     /// <summary>Applies a compact entry: a live input clears MIDI from; a track sets it.</summary>
-    public static void Apply(IAudioEngine engine, int trackId, Entry e)
+    public static void Apply(Nota.Engine.Engine engine, int trackId, Entry e)
     {
-        if (e.FromTrack == KeepInternalSources) return;
+        if (e.FromTrack == KeepInternalSources || engine.Tracks.FindById(trackId) is not { } track) return;
         if (e.FromTrack == KeepList)
         {
-            engine.SetTrackMidiSource(trackId, -1);
+            track.SetMidiSource(-1);
             return;
         }
         if (e.FromTrack > 0)
         {
-            engine.SetTrackMidiSource(trackId, e.FromTrack);
+            track.SetMidiSource(e.FromTrack);
             return;
         }
-        engine.SetTrackMidiInput(trackId, e.Uid, engine.GetTrackMidiInput(trackId).Channel);
-        engine.SetTrackMidiSource(trackId, -1);
+        track.SetMidiInput(e.Uid, track.GetMidiInput().Channel);
+        track.SetMidiSource(-1);
     }
 
     /// <summary>MPE input on and the track listening to one channel: an MPE controller plays
     /// each note on its own channel, so most of them would not arrive.</summary>
-    public static bool MpeWarning(IAudioEngine engine, int trackId)
-        => engine.GetTrackMidiInput(trackId).Channel > 0 && engine.GetMpe().Enabled;
+    public static bool MpeWarning(Nota.Engine.Engine engine, int trackId)
+        => CurrentInput(engine, trackId).Channel > 0 && engine.Midi.GetMpe().Enabled;
 
     /// <summary>MIDI input ▸ for the track menu: the devices, Channel ▸, the MPE warning.</summary>
-    public static MenuItem Menu(IAudioEngine engine, int trackId, Action? edited = null)
+    public static MenuItem? Menu(Nota.Engine.Engine engine, int trackId, Action? edited = null)
     {
-        var cur = engine.GetTrackMidiInput(trackId);
+        if (engine.Tracks.FindById(trackId) is not { } track) return null;
+        var cur = track.GetMidiInput();
         var menu = MenuKit.ValueItem(Loc.T("midi_input.menu"), GlyphKind.Input, ShortLabel(engine, trackId));
+        bool hasPortList = ListLabel(engine, trackId) is not null;
         foreach (var d in Devices(engine, trackId))
         {
-            bool listed = ListLabel(engine, trackId) is not null;
-            var mi = new MenuItem { Header = d.Label, ToggleType = MenuItemToggleType.Radio, IsChecked = !listed && d.Uid == cur.Uid };
+            var mi = new MenuItem { Header = d.Label, ToggleType = MenuItemToggleType.Radio, IsChecked = !hasPortList && d.Uid == cur.Uid };
             string? uid = d.Uid;
-            mi.Click += (_, _) => { engine.SetTrackMidiInput(trackId, uid, cur.Channel); edited?.Invoke(); };
+            mi.Click += (_, _) => { if (track.IsAvailable && track.SetMidiInput(uid, cur.Channel)) edited?.Invoke(); };
             menu.Items.Add(mi);
         }
         // specs/115: several ports, or a set of channels — the list editor.
         var ports = new MenuItem
         {
             Header = Loc.T("midi_input.ports.menu"), ToggleType = MenuItemToggleType.Radio,
-            IsChecked = ListLabel(engine, trackId) is not null,
+            IsChecked = hasPortList,
         };
         ports.Click += (_, _) => OpenPorts(engine, trackId, edited);
         menu.Items.Add(ports);
@@ -202,7 +209,7 @@ internal static class MidiInputPick
         {
             var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = c == cur.Channel };
             int channel = c;
-            mi.Click += (_, _) => { engine.SetTrackMidiInput(trackId, cur.Uid, channel); edited?.Invoke(); };
+            mi.Click += (_, _) => { if (track.IsAvailable && track.SetMidiInput(cur.Uid, channel)) edited?.Invoke(); };
             ch.Items.Add(mi);
         }
         menu.Items.Add(ch);

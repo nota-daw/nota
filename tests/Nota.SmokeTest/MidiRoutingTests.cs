@@ -124,7 +124,7 @@ internal static class MidiRoutingTests
         yield return (e.GetExternalMidi(t2) is { OutputUid: "test:X", Channel: 2 } dd && dd.RoleId == role && e.GetExternalMidi(t5)?.Channel == 5,
             "roles: two tracks follow Stage Synth on their own channels");
         e.MidiTestPortRemove("X");
-        TrackArm.Set(e, t2, true, additive: false);
+        TrackArm.Set(e.RawEngine, t2, true, additive: false);
         Beats(e, 0.1);
         e.TrackNoteOn(t2, 60, 0.8f);
         Beats(e, 0.25);
@@ -262,7 +262,7 @@ internal static class MidiRoutingTests
         using var e = Engine();
         int t = External(e, "X", 5);
         e.AddMidiEffect(t, Arp);
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
         e.Play();
         Beats(e, 0.1);
         e.TrackNoteOn(t, 60, 0.8f);
@@ -319,7 +319,7 @@ internal static class MidiRoutingTests
     {
         using var e = Engine();
         int t = External(e, "X", 5);
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
         Beats(e, 0.1);
         e.TrackNoteOn(t, 60, 0.8f);
         Beats(e, 0.5);
@@ -353,8 +353,8 @@ internal static class MidiRoutingTests
     {
         using var e = Engine();
         int a = External(e, "X", 2), b = External(e, "X", 2);
-        TrackArm.Set(e, a, true, additive: false);
-        TrackArm.Set(e, b, true, additive: true);
+        TrackArm.Set(e.RawEngine, a, true, additive: false);
+        TrackArm.Set(e.RawEngine, b, true, additive: true);
         Beats(e, 0.1);
         e.TrackNoteOn(a, 60, 0.8f);
         e.TrackNoteOn(b, 64, 0.8f);
@@ -379,7 +379,7 @@ internal static class MidiRoutingTests
         e.MidiTestPortAdd("Synth 2");
         int t = e.AddExternalMidiTrack();
         e.SetExternalMidi(t, "test:Synth", 1);
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
         Beats(e, 0.1);
         e.TrackNoteOn(t, 60, 0.8f);
         Beats(e, 0.5);
@@ -397,7 +397,7 @@ internal static class MidiRoutingTests
         using var e = Engine();
         int src = e.MidiTestPortAdd("Seaboard");
         int t = External(e, "X", 0);
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
         Beats(e, 0.1);
         e.MidiTestInject(src, new byte[] { 0x91, 60, 100 });   // MPE: member channel 2
         e.MidiTestInject(src, new byte[] { 0x92, 64, 100 });   // member channel 3
@@ -431,7 +431,7 @@ internal static class MidiRoutingTests
         using var e = Engine();
         int a = e.MidiTestPortAdd("KeysA"), b = e.MidiTestPortAdd("KeysB");
         int t = External(e, "X", 0);
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
         Beats(e, 0.1);
         e.MidiTestInject(a, new byte[] { 0x91, 60, 100 });
         Beats(e, 0.1);
@@ -486,7 +486,7 @@ internal static class MidiRoutingTests
         int t = External(e, "X", 1);
         int d = e.AddAudioTrack();
         e.SetDeviceSidechainSource(d, e.AddBuiltinDevice(d, 1), t); // keeps the muted track rendering
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
         Beats(e, 0.1);
         e.MidiTestInject(src, new byte[] { 0xB0, 64, 127 });
         Beats(e, 0.1);
@@ -512,7 +512,7 @@ internal static class MidiRoutingTests
         using var e = Engine();
         int src = e.MidiTestPortAdd("Keys");
         int t = External(e, "X", 1);
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
         Beats(e, 0.1);
         e.MidiTestInject(src, new byte[] { 0xB0, 64, 127 });
         Beats(e, 0.1);
@@ -544,8 +544,8 @@ internal static class MidiRoutingTests
         int t = External(e, "X", 1);
         e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
         e.SetTrackMidiSources(t, [s]);
-        TrackArm.Set(e, t, true, additive: false);
-        TrackArm.Set(e, s, true, additive: true);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, s, true, additive: true);
         Beats(e, 0.1);
         e.MidiTestInject(keys, new byte[] { 0xB0, 64, 127 });
         e.MidiTestInject(pads, new byte[] { 0xB0, 64, 127 });
@@ -579,8 +579,8 @@ internal static class MidiRoutingTests
         int t = External(e, "X", 1);
         e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
         e.SetTrackMidiSources(t, [s]);
-        TrackArm.Set(e, t, true, additive: false);
-        TrackArm.Set(e, s, true, additive: true);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, s, true, additive: true);
         Beats(e, 0.1);
         e.MidiTestInject(keys, new byte[] { 0x90, 60, 100 });
         e.MidiTestInject(pads, new byte[] { 0x90, 60, 100 });
@@ -606,8 +606,8 @@ internal static class MidiRoutingTests
         int t = External(e, "X", 1);
         e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
         e.SetTrackMidiSources(t, [s]);
-        TrackArm.Set(e, t, true, additive: false);
-        TrackArm.Set(e, s, true, additive: true);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, s, true, additive: true);
         Beats(e, 0.1);
         e.SetTrackMute(t, true);
         Beats(e, 0.1);
@@ -638,8 +638,8 @@ internal static class MidiRoutingTests
         int t = External(e, "X", 1);
         e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
         e.SetTrackMidiSources(t, [s]);
-        TrackArm.Set(e, t, true, additive: false);
-        TrackArm.Set(e, s, true, additive: true);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, s, true, additive: true);
         Beats(e, 0.1);
         e.MidiTestInject(pads, new byte[] { 0x90, 60, 100 });
         Beats(e, 0.1);
@@ -668,7 +668,7 @@ internal static class MidiRoutingTests
         e.MidiTestPortAdd("Pads");
         int t = External(e, "X", 1);
         e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
         Beats(e, 0.1);
         e.MidiTestInject(keys, new byte[] { 0xB0, 66, 127 });
         e.MidiTestInject(keys, new byte[] { 0xB0, 67, 127 });
@@ -698,7 +698,7 @@ internal static class MidiRoutingTests
             new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys"),
             new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads"),
         }));
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.RawEngine, t, true, additive: false);
         Beats(e, 0.1);
         e.MidiTestInject(keys, new byte[] { 0xB0, 64, 127 });
         e.MidiTestInject(pads, new byte[] { 0xB0, 64, 127 });

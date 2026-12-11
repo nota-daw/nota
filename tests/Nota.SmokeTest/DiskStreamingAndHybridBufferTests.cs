@@ -265,21 +265,22 @@ internal static class DiskStreamingAndHybridBufferTests
 
     private static (bool Ok, string Label) CheckAudioImportStreaming(string longWav)
     {
-        using var e = new NotaEngine { SampleLoadPolicy = SampleLoadPolicy.Auto, RenderThreads = 2 };
+        using var engine = new Nota.Engine.Engine();
+        using var e = new NotaEngine(engine) { SampleLoadPolicy = SampleLoadPolicy.Auto, RenderThreads = 2 };
         e.RenderOffline(new float[512 * 2], 512, Rate);
         e.SetBpm(120);
         int t = e.AddAudioTrack();
 
-        using var job = e.OpenAudioImport(longWav);
+        using var job = Nota.Engine.AudioImport.Open(longWav);
         if (job == null) return (false, "AudioImportJob open returned null");
-        while (!job.IsDone)
+        while (!job.GetStatus().IsDone)
         {
             int rc = job.Step(1 << 16);
             if (rc < 0) return (false, "AudioImportJob step error");
         }
         var midPeaks = new float[64 * 2];
         int pkCount = job.ReadPeaks(midPeaks, 64);
-        int clip = e.AddImportedAudioClip(t, job, 0.0);
+        int clip = engine.Tracks.FindById(t)!.Clips.AddImported(job, 0.0);
         e.TryGetAudioClipInfo(t, clip, out var info);
 
         bool streamed = e.IsSampleStreaming(info.SampleId);

@@ -9,19 +9,20 @@
 
 using System;
 using System.Collections.Generic;
-using Nota.Application;
 using Nota.Application.Controllers;
 using Nota.Application.Editing;
+using Nota.Engine;
 
 namespace Nota.App.Controllers;
 
-public sealed class ControlApplier(IAudioEngine engine)
+public sealed class ControlApplier(Nota.Engine.Engine engine)
 {
     public const float VolumeMax = 1.5f;   // track/master fader travel (matches VFader.Max)
     public const float RackGainMax = 2.0f; // rack out / chain gain travel (matches the rack faders)
 
     private static readonly TimeSpan MixPause = TimeSpan.FromSeconds(1);
-    private readonly Dictionary<MixTarget, MixMovement> _mixUndo = new();
+    private readonly Dictionary<MixGestureTarget, MixMovement> _mixUndo = new();
+    private long _projectGeneration = engine.ProjectGeneration;
 
     /// <summary>Bar length for Rewind / Forward (the arrangement's, set by the main window).</summary>
     public Func<double> BeatsPerBar { get; set; } = () => 4.0;
@@ -37,12 +38,13 @@ public sealed class ControlApplier(IAudioEngine engine)
     /// <summary>Ends controller movements after their pause; call on every UI tick.</summary>
     public void Poll(long nowMs)
     {
+        RefreshProject();
         // A fader held by its touch sensor is one movement however long it rests: its release ends it.
         foreach (var (key, m) in _mixUndo)
             if (!_touchedMix.Contains(key)) m.Poll(nowMs);
     }
 
-    private void MixTouch(MixTarget target, Action set)
+    private void MixTouch(MixGestureTarget target, Action set)
     {
         if (!_mixUndo.TryGetValue(target, out var m)) _mixUndo[target] = m = new MixMovement(engine, target, MixPause);
         m.Touch(set, Environment.TickCount64);
@@ -51,21 +53,25 @@ public sealed class ControlApplier(IAudioEngine engine)
     // Motor faders held by their touch sensor (FR-024): the touch is the movement — automation
     // writes while held (not latching) and the undo step ends on release.
     private readonly HashSet<MidiTarget> _touched = new();
-    private readonly HashSet<MixTarget> _touchedMix = new();
+    private readonly HashSet<MixGestureTarget> _touchedMix = new();
 
     /// <summary>A touch-sensitive fader was touched: its movement starts now.</summary>
     public void TouchBegin(MidiTarget t)
     {
+        RefreshProject();
         if (!_touched.Add(t)) return;
         if (MixKey(t) is { } k) _touchedMix.Add(k);
-        if (Lane(t) is { } l) engine.BeginAutomationWrite(t.TrackId, l.Target, l.Device, l.Param, l.Id, latch: false);
+        if (Lane(t) is { } lane && engine.Tracks.FindById(t.TrackId) is { } track)
+            engine.Automation.BeginWrite(track, lane, -1, -1, "", latch: false);
     }
 
     /// <summary>The fader was let go: the automation write and the undo step end now.</summary>
     public void TouchEnd(MidiTarget t)
     {
+        RefreshProject();
         if (!_touched.Remove(t)) return;
-        if (Lane(t) is { } l) engine.EndAutomationWrite(t.TrackId, l.Target, l.Device, l.Param, l.Id);
+        if (Lane(t) is { } lane && engine.Tracks.FindById(t.TrackId) is { } track)
+            engine.Automation.EndWrite(track, lane, -1, -1, "");
         if (MixKey(t) is { } k)
         {
             _touchedMix.Remove(k);
@@ -73,26 +79,39 @@ public sealed class ControlApplier(IAudioEngine engine)
         }
     }
 
-    private static MixTarget? MixKey(MidiTarget t) => t.Kind switch
+    private static MixGestureTarget? MixKey(MidiTarget t) => t.Kind switch
     {
-        MidiTargetKind.TrackVolume => MixTarget.Volume(t.TrackId),
-        MidiTargetKind.TrackPan => MixTarget.Pan(t.TrackId),
-        MidiTargetKind.MasterVolume => MixTarget.Master,
+        MidiTargetKind.TrackVolume => MixGestureTarget.Volume(t.TrackId),
+        MidiTargetKind.TrackPan => MixGestureTarget.Pan(t.TrackId),
+        MidiTargetKind.MasterVolume => MixGestureTarget.Master,
         _ => null,
     };
 
-    private (AutomationTarget Target, int Device, int Param, string Id)? Lane(MidiTarget t) => t.Kind switch
+    private static AutomationTarget? Lane(MidiTarget t) => t.Kind switch
     {
-        MidiTargetKind.TrackVolume => (AutomationTarget.Volume, -1, -1, ""),
-        MidiTargetKind.TrackPan => (AutomationTarget.Pan, -1, -1, ""),
+        MidiTargetKind.TrackVolume => AutomationTarget.Volume,
+        MidiTargetKind.TrackPan => AutomationTarget.Pan,
         _ => null,
     };
 
     /// <summary>Drive a continuous target to <paramref name="norm"/> (0..1 of its travel).</summary>
     public void SetNormalized(MidiTarget t, double norm)
     {
+        RefreshProject();
         double outv = Math.Clamp(norm, 0, 1);
-        if (!_touched.Contains(t)) BeginLatchWrite(t);   // a hardware move is a latching automation gesture
+        if (t.Kind == MidiTargetKind.MasterVolume)
+        {
+            MixTouch(MixGestureTarget.Master, () => engine.Mixer.SetMasterVolume((float)(outv * VolumeMax)));
+            return;
+        }
+        if (t.Kind == MidiTargetKind.CueVolume)
+        {
+            engine.Mixer.SetCueVolume((float)(outv * VolumeMax));
+            return;
+        }
+        if (engine.Tracks.FindById(t.TrackId) is not { } track) return;
+        var devices = track.Devices;
+        if (!_touched.Contains(t)) BeginLatchWrite(track, t);   // a hardware move is a latching automation gesture
 
         switch (t.Kind)
         {
@@ -100,65 +119,59 @@ public sealed class ControlApplier(IAudioEngine engine)
             // pause (specs/009, specs/016).
             case MidiTargetKind.DeviceParam:
             {
-                float min = engine.DeviceParamMin(t.TrackId, t.DeviceIndex, t.ParamIndex);
-                float max = engine.DeviceParamMax(t.TrackId, t.DeviceIndex, t.ParamIndex);
-                MixTouch(MixTarget.DeviceParam(t.TrackId, t.DeviceIndex, t.ParamIndex),
-                    () => engine.DeviceSetParam(t.TrackId, t.DeviceIndex, t.ParamIndex, (float)(min + outv * (max - min))));
+                float min = devices.GetAudioEffectParameterMin(t.DeviceIndex, t.ParamIndex);
+                float max = devices.GetAudioEffectParameterMax(t.DeviceIndex, t.ParamIndex);
+                MixTouch(MixGestureTarget.DeviceParameter(t.TrackId, t.DeviceIndex, t.ParamIndex),
+                    () => devices.SetAudioEffectParameter(t.DeviceIndex, t.ParamIndex, (float)(min + outv * (max - min))));
                 break;
             }
             case MidiTargetKind.PluginParam:
-                MixTouch(MixTarget.PluginParam(t.TrackId, t.DeviceIndex, t.ParamIndex),
-                    () => engine.PluginParamSet(t.TrackId, t.DeviceIndex, t.ParamIndex, (float)outv));
+                MixTouch(MixGestureTarget.PluginParameter(t.TrackId, t.DeviceIndex, t.ParamIndex),
+                    () => devices.SetPluginParameter(t.DeviceIndex, t.ParamIndex, (float)outv));
                 break;
             case MidiTargetKind.MidiDeviceParam:
             {
-                float min = engine.MidiEffectParamMin(t.TrackId, t.DeviceIndex, t.ParamIndex);
-                float max = engine.MidiEffectParamMax(t.TrackId, t.DeviceIndex, t.ParamIndex);
-                MixTouch(MixTarget.MidiDeviceParam(t.TrackId, t.DeviceIndex, t.ParamIndex),
-                    () => engine.MidiEffectSetParam(t.TrackId, t.DeviceIndex, t.ParamIndex, (float)(min + outv * (max - min))));
+                float min = devices.GetMidiEffectParameterMin(t.DeviceIndex, t.ParamIndex);
+                float max = devices.GetMidiEffectParameterMax(t.DeviceIndex, t.ParamIndex);
+                MixTouch(MixGestureTarget.MidiDeviceParameter(t.TrackId, t.DeviceIndex, t.ParamIndex),
+                    () => devices.SetMidiEffectParameter(t.DeviceIndex, t.ParamIndex, (float)(min + outv * (max - min))));
                 break;
             }
             case MidiTargetKind.TrackVolume:
-                MixTouch(MixTarget.Volume(t.TrackId), () => engine.SetTrackVolume(t.TrackId, (float)(outv * VolumeMax)));
-                break;
-            case MidiTargetKind.MasterVolume:
-                MixTouch(MixTarget.Master, () => engine.SetMasterVolume((float)(outv * VolumeMax)));
-                break;
-            case MidiTargetKind.CueVolume: // a listening level: no undo step (specs/089)
-                engine.CueVolume = (float)(outv * VolumeMax); // the Cue fader's travel
+                MixTouch(MixGestureTarget.Volume(t.TrackId), () => track.SetVolume((float)(outv * VolumeMax)));
                 break;
             case MidiTargetKind.TrackPan:
-                MixTouch(MixTarget.Pan(t.TrackId), () => engine.SetTrackPan(t.TrackId, (float)(outv * 2.0 - 1.0)));
+                MixTouch(MixGestureTarget.Pan(t.TrackId), () => track.SetPan((float)(outv * 2.0 - 1.0)));
                 break;
             // A send level: one undo step per movement and its own lane (specs/072).
             case MidiTargetKind.TrackSend:
-                MixTouch(MixTarget.Send(t.TrackId, t.ParamIndex), () => engine.SetTrackSend(t.TrackId, t.ParamIndex, (float)outv));
+                MixTouch(MixGestureTarget.Send(t.TrackId, t.ParamIndex), () => track.SetSend(t.ParamIndex, (float)outv));
                 break;
             // Inside a rack (specs/051 R10): set as the rack card's own knobs do — they keep no
             // value undo of their own and have no automation lane.
             case MidiTargetKind.RackChainDeviceParam:
             {
                 var (c, d) = t.ChainSlot;
-                var (min, max) = ChainParamRange(t, c, d);
+                var (min, max) = ChainParamRange(track, t, c, d);
                 float v = (float)(min + outv * (max - min));
-                if (t.DeviceIndex <= MidiTarget.MidiRackBase) engine.MidiRackChainDeviceParamSet(t.TrackId, MidiTarget.MidiRackBase - t.DeviceIndex, c, d, t.ParamIndex, v);
-                else if (t.DeviceIndex < 0) engine.RackChainDeviceParamSet(t.TrackId, c, d, t.ParamIndex, v);
-                else engine.RackDevChainDeviceParamSet(t.TrackId, t.DeviceIndex, c, d, t.ParamIndex, v);
+                if (t.DeviceIndex <= MidiTarget.MidiRackBase) track.Devices.MidiRackAt(MidiTarget.MidiRackBase - t.DeviceIndex).SetChainDeviceParameter(c, d, t.ParamIndex, v);
+                else if (t.DeviceIndex < 0) track.Rack.SetChainDeviceParameter(c, d, t.ParamIndex, v);
+                else track.Devices.EffectRackAt(t.DeviceIndex).SetChainDeviceParameter(c, d, t.ParamIndex, v);
                 break;
             }
             case MidiTargetKind.RackChainInstrumentParam:
-                if (t.DeviceIndex < 0) engine.RackChainInstrumentParamSet(t.TrackId, t.Sub, t.ParamIndex, (float)outv);
-                else engine.RackDevChainInstrumentParamSet(t.TrackId, t.DeviceIndex, t.Sub, t.ParamIndex, (float)outv);
+                if (t.DeviceIndex < 0) track.Rack.SetChainInstrumentParameter(t.Sub, t.ParamIndex, (float)outv);
+                else track.Devices.EffectRackAt(t.DeviceIndex).SetChainInstrumentParameter(t.Sub, t.ParamIndex, (float)outv);
                 break;
             case MidiTargetKind.RackVolume or MidiTargetKind.RackChainGain when t.DeviceIndex <= MidiTarget.MidiRackBase:
                 break; // a MIDI Effect Rack has no audio level
             case MidiTargetKind.RackVolume:
-                if (t.DeviceIndex < 0) engine.RackSetVolume(t.TrackId, (float)(outv * RackGainMax));
-                else engine.RackDevSetVolume(t.TrackId, t.DeviceIndex, (float)(outv * RackGainMax));
+                if (t.DeviceIndex < 0) track.Rack.Volume = (float)(outv * RackGainMax);
+                else track.Devices.EffectRackAt(t.DeviceIndex).Volume = (float)(outv * RackGainMax);
                 break;
             case MidiTargetKind.RackChainGain:
-                if (t.DeviceIndex < 0) engine.RackSetChainGain(t.TrackId, t.ParamIndex, (float)(outv * RackGainMax));
-                else engine.RackDevSetChainGain(t.TrackId, t.DeviceIndex, t.ParamIndex, (float)(outv * RackGainMax));
+                if (t.DeviceIndex < 0) track.Rack.SetChainGain(t.ParamIndex, (float)(outv * RackGainMax));
+                else track.Devices.EffectRackAt(t.DeviceIndex).SetChainGain(t.ParamIndex, (float)(outv * RackGainMax));
                 break;
         }
     }
@@ -174,44 +187,44 @@ public sealed class ControlApplier(IAudioEngine engine)
     public double? CurrentNormalized(MidiTarget t)
     {
         static double Span(float v, float min, float max) => max > min ? Math.Clamp((v - min) / (max - min), 0, 1) : 0;
+        if (t.Kind == MidiTargetKind.MasterVolume) return Math.Clamp(engine.Mixer.MasterVolume / VolumeMax, 0, 1);
+        if (t.Kind == MidiTargetKind.CueVolume) return Math.Clamp(engine.Mixer.CueVolume / VolumeMax, 0, 1);
+        if (engine.Tracks.FindById(t.TrackId) is not { } track) return null;
+        var devices = track.Devices;
         switch (t.Kind)
         {
             case MidiTargetKind.DeviceParam:
-                return Span(engine.DeviceGetParam(t.TrackId, t.DeviceIndex, t.ParamIndex),
-                    engine.DeviceParamMin(t.TrackId, t.DeviceIndex, t.ParamIndex), engine.DeviceParamMax(t.TrackId, t.DeviceIndex, t.ParamIndex));
+                return Span(devices.GetAudioEffectParameter(t.DeviceIndex, t.ParamIndex),
+                    devices.GetAudioEffectParameterMin(t.DeviceIndex, t.ParamIndex), devices.GetAudioEffectParameterMax(t.DeviceIndex, t.ParamIndex));
             case MidiTargetKind.PluginParam:
-                return Math.Clamp(engine.PluginParamGet(t.TrackId, t.DeviceIndex, t.ParamIndex), 0, 1);
+                return Math.Clamp(devices.GetPluginParameter(t.DeviceIndex, t.ParamIndex), 0, 1);
             case MidiTargetKind.MidiDeviceParam:
-                return Span(engine.MidiEffectGetParam(t.TrackId, t.DeviceIndex, t.ParamIndex),
-                    engine.MidiEffectParamMin(t.TrackId, t.DeviceIndex, t.ParamIndex), engine.MidiEffectParamMax(t.TrackId, t.DeviceIndex, t.ParamIndex));
+                return Span(devices.GetMidiEffectParameter(t.DeviceIndex, t.ParamIndex),
+                    devices.GetMidiEffectParameterMin(t.DeviceIndex, t.ParamIndex), devices.GetMidiEffectParameterMax(t.DeviceIndex, t.ParamIndex));
             case MidiTargetKind.TrackVolume:
-                return TrackInfo(t.TrackId) is { } vi ? Math.Clamp(vi.Volume / VolumeMax, 0, 1) : null;
+                return track.TryGetSnapshot(out var vi) ? Math.Clamp(vi.Volume / VolumeMax, 0, 1) : null;
             case MidiTargetKind.TrackPan:
-                return TrackInfo(t.TrackId) is { } pi ? Math.Clamp((pi.Pan + 1) / 2, 0, 1) : null;
-            case MidiTargetKind.MasterVolume:
-                return Math.Clamp(engine.MasterVolume / VolumeMax, 0, 1);
-            case MidiTargetKind.CueVolume:
-                return Math.Clamp(engine.CueVolume / VolumeMax, 0, 1);
+                return track.TryGetSnapshot(out var pi) ? Math.Clamp((pi.Pan + 1) / 2, 0, 1) : null;
             case MidiTargetKind.TrackSend:
-                return Math.Clamp(engine.GetTrackSend(t.TrackId, t.ParamIndex), 0, 1);
+                return Math.Clamp(track.GetSend(t.ParamIndex), 0, 1);
             case MidiTargetKind.RackChainDeviceParam:
             {
                 var (c, d) = t.ChainSlot;
-                var (min, max) = ChainParamRange(t, c, d);
+                var (min, max) = ChainParamRange(track, t, c, d);
                 float v = t.DeviceIndex <= MidiTarget.MidiRackBase
-                    ? engine.MidiRackChainDeviceParamGet(t.TrackId, MidiTarget.MidiRackBase - t.DeviceIndex, c, d, t.ParamIndex)
-                    : t.DeviceIndex < 0 ? engine.RackChainDeviceParamGet(t.TrackId, c, d, t.ParamIndex)
-                    : engine.RackDevChainDeviceParamGet(t.TrackId, t.DeviceIndex, c, d, t.ParamIndex);
+                    ? track.Devices.MidiRackAt(MidiTarget.MidiRackBase - t.DeviceIndex).GetChainDeviceParameter(c, d, t.ParamIndex)
+                    : t.DeviceIndex < 0 ? track.Rack.GetChainDeviceParameter(c, d, t.ParamIndex)
+                    : track.Devices.EffectRackAt(t.DeviceIndex).GetChainDeviceParameter(c, d, t.ParamIndex);
                 return Span(v, min, max);
             }
             case MidiTargetKind.RackChainInstrumentParam:
-                return Math.Clamp(t.DeviceIndex < 0 ? engine.RackChainInstrumentParamGet(t.TrackId, t.Sub, t.ParamIndex)
-                    : engine.RackDevChainInstrumentParamGet(t.TrackId, t.DeviceIndex, t.Sub, t.ParamIndex), 0, 1);
+                return Math.Clamp(t.DeviceIndex < 0 ? track.Rack.GetChainInstrumentParameter(t.Sub, t.ParamIndex)
+                    : track.Devices.EffectRackAt(t.DeviceIndex).GetChainInstrumentParameter(t.Sub, t.ParamIndex), 0, 1);
             case MidiTargetKind.RackVolume when t.DeviceIndex > MidiTarget.MidiRackBase:
-                return Math.Clamp((t.DeviceIndex < 0 ? engine.RackVolume(t.TrackId) : engine.RackDevVolume(t.TrackId, t.DeviceIndex)) / RackGainMax, 0, 1);
+                return Math.Clamp((t.DeviceIndex < 0 ? track.Rack.Volume : track.Devices.EffectRackAt(t.DeviceIndex).Volume) / RackGainMax, 0, 1);
             case MidiTargetKind.RackChainGain when t.DeviceIndex > MidiTarget.MidiRackBase:
-                return Math.Clamp((t.DeviceIndex < 0 ? engine.RackChainGain(t.TrackId, t.ParamIndex)
-                    : engine.RackDevChainGain(t.TrackId, t.DeviceIndex, t.ParamIndex)) / RackGainMax, 0, 1);
+                return Math.Clamp((t.DeviceIndex < 0 ? track.Rack.GetChainGain(t.ParamIndex)
+                    : track.Devices.EffectRackAt(t.DeviceIndex).GetChainGain(t.ParamIndex)) / RackGainMax, 0, 1);
             default:
                 return null;
         }
@@ -223,28 +236,28 @@ public sealed class ControlApplier(IAudioEngine engine)
     // "release", so Live's Latch is the behaviour that fits. With record off, the engine
     // turns this into an override of an already-automated lane, and ignores it otherwise.
     // Targets with no automation lane of their own (master volume, rack chains) are skipped.
-    private void BeginLatchWrite(MidiTarget t)
+    private void BeginLatchWrite(Track track, MidiTarget t)
     {
         switch (t.Kind)
         {
             case MidiTargetKind.DeviceParam:
-                engine.BeginAutomationWrite(t.TrackId, AutomationTarget.DeviceParam, t.DeviceIndex, t.ParamIndex, "", latch: true);
+                engine.Automation.BeginWrite(track, AutomationTarget.DeviceParameter, t.DeviceIndex, t.ParamIndex, "", latch: true);
                 break;
             case MidiTargetKind.MidiDeviceParam:
-                engine.BeginAutomationWrite(t.TrackId, AutomationTarget.MidiDeviceParam, t.DeviceIndex, t.ParamIndex, "", latch: true);
+                engine.Automation.BeginWrite(track, AutomationTarget.MidiEffectParameter, t.DeviceIndex, t.ParamIndex, "", latch: true);
                 break;
             case MidiTargetKind.PluginParam:
-                engine.BeginAutomationWrite(t.TrackId, AutomationTarget.PluginParam, t.DeviceIndex, -1,
-                    engine.PluginParamId(t.TrackId, t.DeviceIndex, t.ParamIndex), latch: true);
+                engine.Automation.BeginWrite(track, AutomationTarget.PluginParameter, t.DeviceIndex, -1,
+                    track.Devices.GetPluginParameterId(t.DeviceIndex, t.ParamIndex), latch: true);
                 break;
             case MidiTargetKind.TrackVolume:
-                engine.BeginAutomationWrite(t.TrackId, AutomationTarget.Volume, -1, -1, "", latch: true);
+                engine.Automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, "", latch: true);
                 break;
             case MidiTargetKind.TrackPan:
-                engine.BeginAutomationWrite(t.TrackId, AutomationTarget.Pan, -1, -1, "", latch: true);
+                engine.Automation.BeginWrite(track, AutomationTarget.Pan, -1, -1, "", latch: true);
                 break;
             case MidiTargetKind.TrackSend:
-                engine.BeginAutomationWrite(t.TrackId, AutomationTarget.Send, t.ParamIndex, -1, "", latch: true);
+                engine.Automation.BeginWrite(track, AutomationTarget.Send, t.ParamIndex, -1, "", latch: true);
                 break;
         }
     }
@@ -253,18 +266,22 @@ public sealed class ControlApplier(IAudioEngine engine)
     /// (0..1, a pad's) only reaches a Session clip launch.</summary>
     public void Trigger(MidiTarget t, float velocity = 1f)
     {
+        var track = engine.Tracks.FindById(t.TrackId);
         switch (t.Kind)
         {
-            case MidiTargetKind.TransportPlay: engine.Play(); break;
-            case MidiTargetKind.TransportStop: engine.StopTransport(); break;
-            case MidiTargetKind.TransportRecord: engine.SetRecording(!engine.IsRecording); break;
+            case MidiTargetKind.TransportPlay: engine.Transport.Play(); break;
+            case MidiTargetKind.TransportStop: engine.Transport.Stop(); break;
+            case MidiTargetKind.TransportRecord:
+                if (engine.Recorder.IsRecording) engine.Recorder.Stop();
+                else engine.Recorder.Start();
+                break;
             case MidiTargetKind.TransportLoop:
                 if (ToggleLoop is { } toggle) toggle();
                 else
                 {
-                    double s = engine.LoopStart, e = engine.LoopEnd;
+                    double s = engine.Transport.LoopStart, e = engine.Transport.LoopEnd;
                     if (e <= s) { s = 0; e = 4 * BeatsPerBar(); }
-                    engine.SetLoop(!engine.LoopEnabled, s, e);
+                    engine.Transport.SetLoop(!engine.Transport.LoopEnabled, s, e);
                 }
                 break;
             case MidiTargetKind.TransportRewind or MidiTargetKind.TransportForward:
@@ -272,44 +289,58 @@ public sealed class ControlApplier(IAudioEngine engine)
                 // One bar: back to the start of this bar (or the previous one when already there),
                 // forward to the next bar line.
                 double bar = Math.Max(0.25, BeatsPerBar());
-                double pos = engine.PositionBeats;
+                double pos = engine.Transport.PositionBeats;
                 double barIndex = Math.Floor(pos / bar + 1e-9);
                 double to = t.Kind == MidiTargetKind.TransportForward
                     ? (barIndex + 1) * bar
                     : (pos - barIndex * bar > 1e-6 ? barIndex * bar : (barIndex - 1) * bar);
-                engine.Seek(Math.Max(0, to));
+                engine.Transport.Seek(Math.Max(0, to));
                 break;
             }
-            case MidiTargetKind.TrackMute: engine.SetTrackMute(t.TrackId, !(TrackInfo(t.TrackId)?.Muted > 0)); break;
-            case MidiTargetKind.TrackSolo: engine.SetTrackSolo(t.TrackId, !(TrackInfo(t.TrackId)?.Soloed > 0)); break;
-            case MidiTargetKind.TrackCue:
-                engine.SetTrackCue(t.TrackId, !engine.GetTrackCue(t.TrackId));
+            case MidiTargetKind.TrackMute when track is not null && track.TryGetSnapshot(out var muted):
+                track.SetMute(!muted.IsMuted);
+                break;
+            case MidiTargetKind.TrackSolo when track is not null && track.TryGetSnapshot(out var soloed):
+                track.SetSolo(!soloed.IsSoloed);
+                break;
+            case MidiTargetKind.TrackCue when track is not null:
+                track.SetCue(!track.IsCued);
                 CueKey.NotifyChanged();
                 break;
-            case MidiTargetKind.TrackArm: engine.SetTrackArmed(t.TrackId, !(TrackInfo(t.TrackId)?.Armed > 0)); break;
+            case MidiTargetKind.TrackArm when track is not null && track.TryGetSnapshot(out var armed):
+                track.SetArmed(!armed.IsArmed);
+                break;
             case MidiTargetKind.TrackSelect: TrackSelectRequested?.Invoke(t.TrackId); break;
             // A Session launch button (#601): what a click on it does, the Session view showing or not.
             case MidiTargetKind.SessionSlotLaunch: SessionLaunch.Press(engine, t.TrackId, t.ParamIndex, velocity); break;
             case MidiTargetKind.SessionSceneLaunch: SessionLaunch.Scene(engine, t.ParamIndex); break;
-            case MidiTargetKind.RackChainMute when t.DeviceIndex <= MidiTarget.MidiRackBase:
+            case MidiTargetKind.RackChainMute when track is not null && t.DeviceIndex <= MidiTarget.MidiRackBase:
             {
-                int mi = MidiTarget.MidiRackBase - t.DeviceIndex;
-                engine.MidiRackSetChainMute(t.TrackId, mi, t.ParamIndex, !engine.MidiRackChainMute(t.TrackId, mi, t.ParamIndex));
+                var rack = track.Devices.MidiRackAt(MidiTarget.MidiRackBase - t.DeviceIndex);
+                rack.SetChainMute(t.ParamIndex, !rack.IsChainMuted(t.ParamIndex));
                 break;
             }
-            case MidiTargetKind.RackChainSolo when t.DeviceIndex <= MidiTarget.MidiRackBase:
+            case MidiTargetKind.RackChainSolo when track is not null && t.DeviceIndex <= MidiTarget.MidiRackBase:
             {
-                int mi = MidiTarget.MidiRackBase - t.DeviceIndex;
-                engine.MidiRackSetChainSolo(t.TrackId, mi, t.ParamIndex, !engine.MidiRackChainSolo(t.TrackId, mi, t.ParamIndex));
+                var rack = track.Devices.MidiRackAt(MidiTarget.MidiRackBase - t.DeviceIndex);
+                rack.SetChainSolo(t.ParamIndex, !rack.IsChainSoloed(t.ParamIndex));
                 break;
             }
-            case MidiTargetKind.RackChainMute:
-                if (t.DeviceIndex < 0) engine.RackSetChainMute(t.TrackId, t.ParamIndex, !engine.RackChainMute(t.TrackId, t.ParamIndex));
-                else engine.RackDevSetChainMute(t.TrackId, t.DeviceIndex, t.ParamIndex, !engine.RackDevChainMute(t.TrackId, t.DeviceIndex, t.ParamIndex));
+            case MidiTargetKind.RackChainMute when track is not null:
+                if (t.DeviceIndex < 0) track.Rack.SetChainMute(t.ParamIndex, !track.Rack.IsChainMuted(t.ParamIndex));
+                else
+                {
+                    var rack = track.Devices.EffectRackAt(t.DeviceIndex);
+                    rack.SetChainMute(t.ParamIndex, !rack.IsChainMuted(t.ParamIndex));
+                }
                 break;
-            case MidiTargetKind.RackChainSolo:
-                if (t.DeviceIndex < 0) engine.RackSetChainSolo(t.TrackId, t.ParamIndex, !engine.RackChainSolo(t.TrackId, t.ParamIndex));
-                else engine.RackDevSetChainSolo(t.TrackId, t.DeviceIndex, t.ParamIndex, !engine.RackDevChainSolo(t.TrackId, t.DeviceIndex, t.ParamIndex));
+            case MidiTargetKind.RackChainSolo when track is not null:
+                if (t.DeviceIndex < 0) track.Rack.SetChainSolo(t.ParamIndex, !track.Rack.IsChainSoloed(t.ParamIndex));
+                else
+                {
+                    var rack = track.Devices.EffectRackAt(t.DeviceIndex);
+                    rack.SetChainSolo(t.ParamIndex, !rack.IsChainSoloed(t.ParamIndex));
+                }
                 break;
         }
     }
@@ -321,25 +352,27 @@ public sealed class ControlApplier(IAudioEngine engine)
         if (t.Kind == MidiTargetKind.SessionSlotLaunch) SessionLaunch.Release(engine, t.TrackId, t.ParamIndex);
     }
 
-    private (float Min, float Max) ChainParamRange(MidiTarget t, int chain, int slot)
+    private static (float Min, float Max) ChainParamRange(Track track, MidiTarget t, int chain, int slot)
     {
         if (t.DeviceIndex <= MidiTarget.MidiRackBase)
         {
             int mi = MidiTarget.MidiRackBase - t.DeviceIndex;
-            return (engine.MidiRackChainDeviceParamMin(t.TrackId, mi, chain, slot, t.ParamIndex),
-                    engine.MidiRackChainDeviceParamMax(t.TrackId, mi, chain, slot, t.ParamIndex));
+            return (track.Devices.MidiRackAt(mi).GetChainDeviceParameterMin(chain, slot, t.ParamIndex),
+                    track.Devices.MidiRackAt(mi).GetChainDeviceParameterMax(chain, slot, t.ParamIndex));
         }
         return t.DeviceIndex < 0
-            ? (engine.RackChainDeviceParamMin(t.TrackId, chain, slot, t.ParamIndex), engine.RackChainDeviceParamMax(t.TrackId, chain, slot, t.ParamIndex))
-            : (engine.RackDevChainDeviceParamMin(t.TrackId, t.DeviceIndex, chain, slot, t.ParamIndex),
-               engine.RackDevChainDeviceParamMax(t.TrackId, t.DeviceIndex, chain, slot, t.ParamIndex));
+            ? (track.Rack.GetChainDeviceParameterMin(chain, slot, t.ParamIndex), track.Rack.GetChainDeviceParameterMax(chain, slot, t.ParamIndex))
+            : (track.Devices.EffectRackAt(t.DeviceIndex).GetChainDeviceParameterMin(chain, slot, t.ParamIndex),
+               track.Devices.EffectRackAt(t.DeviceIndex).GetChainDeviceParameterMax(chain, slot, t.ParamIndex));
     }
 
-    private NotaTrackInfo? TrackInfo(int trackId)
+    private void RefreshProject()
     {
-        int n = engine.TrackCount;
-        for (int i = 0; i < n; i++)
-            if (engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId) return ti;
-        return null;
+        long generation = engine.ProjectGeneration;
+        if (_projectGeneration == generation) return;
+        _projectGeneration = generation;
+        _mixUndo.Clear();
+        _touched.Clear();
+        _touchedMix.Clear();
     }
 }

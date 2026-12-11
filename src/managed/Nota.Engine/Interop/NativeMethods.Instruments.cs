@@ -24,13 +24,13 @@ internal static partial class NativeMethods
     internal static unsafe partial int AuroraTableFromFrames(float* frames, int count, string name, int origin, out IntPtr table);
 
     [LibraryImport(Library, EntryPoint = "nota_aurora_table_frames")]
-    internal static unsafe partial long AuroraTableFrames(IntPtr table, float* output, long cap);
+    internal static unsafe partial long AuroraTableFrames(AuroraTableHandle table, float* output, long cap);
 
     [LibraryImport(Library, EntryPoint = "nota_aurora_table_free")]
     internal static partial void AuroraTableFree(IntPtr table);
 
     [LibraryImport(Library, EntryPoint = "nota_track_aurora_set_table")]
-    internal static partial int AuroraSetTable(EngineHandle engine, int trackId, int osc, IntPtr table, int checkpoint);
+    internal static partial int AuroraSetTable(EngineHandle engine, int trackId, int osc, AuroraTableHandle table, int checkpoint);
 
     [LibraryImport(Library, EntryPoint = "nota_track_aurora_clear_table")]
     internal static partial int AuroraClearTable(EngineHandle engine, int trackId, int osc);

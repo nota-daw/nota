@@ -6,6 +6,7 @@
 // from a hardware controller. (This is hardware MIDI Learn — distinct from MidiTools, which edits
 // note data inside clips.)
 
+using Nota.Engine;
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Application;
@@ -14,9 +15,9 @@ namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
 public sealed class MidiControlTools(
-    IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh,
-    IMidiDeviceService midiDevices, IMidiLearnAccess learn)
-    : EngineTools(engine, dispatch, refresh)
+    Nota.Engine.Engine engine, IEngineDispatch dispatch, IArrangementRefresh refresh,
+    IMidiLearnAccess learn)
+    : ToolGroup(dispatch, refresh, engine.History.BeginGroup, engine.History.EndGroup)
 {
     public sealed record MidiInputInfo(
         [property: Description("Stable device id (uid) to pass to enable/disable")] string Uid,
@@ -27,19 +28,19 @@ public sealed class MidiControlTools(
     [McpServerTool(Name = "list_midi_devices"), ToolSafety(Safety.Read), Description("List the connected MIDI input devices and whether Nota is listening to each.")]
     public Task<MidiInputInfo[]> ListMidiDevices() => Read(() =>
     {
-        var devices = midiDevices.InputDevices();
-        var overLimit = E.MidiPorts().Where(p => p.OverLimit).Select(p => p.Uid).ToHashSet();
+        var devices = MidiIo.GetInputDevices();
+        var overLimit = engine.Midi.GetPorts().Where(p => p.OverLimit).Select(p => p.Uid).ToHashSet();
         var result = new MidiInputInfo[devices.Count];
         for (int i = 0; i < devices.Count; i++)
-            result[i] = new MidiInputInfo(devices[i].Uid, devices[i].Name, E.IsMidiInputEnabled(devices[i].Uid), overLimit.Contains(devices[i].Uid));
+            result[i] = new MidiInputInfo(devices[i].Uid, devices[i].Name, engine.Midi.IsInputEnabled(devices[i].Uid), overLimit.Contains(devices[i].Uid));
         return result;
     });
 
     [McpServerTool(Name = "set_midi_device_enabled"), ToolSafety(Safety.Change), Description("Start or stop listening to a MIDI input device (by uid from list_midi_devices).")]
     public Task SetMidiDeviceEnabled(string uid, bool enabled) => Mutate(() =>
     {
-        E.SetMidiInputEnabled(uid, enabled);
-        E.ApplyMidi();
+        engine.Midi.SetInputEnabled(uid, enabled);
+        engine.Midi.ApplySettings();
     });
 
     [McpServerTool(Name = "get_midi_activity"), ToolSafety(Safety.Read), Description("List the distinct MIDI controls (CC / notes) seen recently across the enabled inputs — move a knob/pad on the controller, then call this to discover what it sends. Use clear_midi_activity to reset the window.")]

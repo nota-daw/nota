@@ -319,7 +319,8 @@ internal static class ControllerTests
             .Where(d => !known.Any(k => k.Section == d.Section && k.Kind == d.Kind)).Select(d => d.Name).ToList();
         yield return (missing.Count == 0, $"device pages: every built-in kind has controller pages{(missing.Count > 0 ? " — missing: " + string.Join(", ", missing) : "")}");
 
-        using var e = new NotaEngine();
+        using var engine = new Nota.Engine.Engine();
+        using var e = new NotaEngine(engine);
         var unresolved = new List<string>();
         var noPages = new List<string>();
         foreach (var (section, kind, key) in known)
@@ -332,7 +333,7 @@ internal static class ControllerTests
                 case FocusSection.Audio: a = new DeviceAddress(t, FocusSection.Audio, e.AddBuiltinDevice(t, kind)); break;
                 default: a = new DeviceAddress(t, FocusSection.Midi, e.AddMidiEffect(t, kind)); break;
             }
-            var f = FocusedDevice.Build(e, a, null);
+            var f = FocusedDevice.Build(engine, a, null);
             if (f is null || f.TypeKey != key || f.PageCount == 0) { noPages.Add($"{key} ({section} {kind})"); continue; }
             for (int p = 0; p < f.PageCount; p++)
                 for (int k = 0; k < f.Pages[p].Params.Count; k++)
@@ -357,31 +358,32 @@ internal static class ControllerTests
     // US2 (T041): the focus rule, pages, an unresolved reference, and the knob modes.
     private static IEnumerable<(bool, string)> KnobFocus()
     {
-        using var e = new NotaEngine();
+        using var engine = new Nota.Engine.Engine();
+        using var e = new NotaEngine(engine);
         int inst = e.AddInstrumentTrack();
         e.SetTrackBuiltinInstrument(inst, 6);           // Volt
         int fx = e.AddBuiltinDevice(inst, 1);           // Compressor
         int audio = e.AddAudioTrack();
         int eq = e.AddBuiltinDevice(audio, 16);         // EQ-3 on a track with no instrument
         int empty = e.AddAudioTrack();
-        yield return (FocusedDevice.DefaultFor(e, inst) == DeviceAddress.Instrument(inst)
-                      && FocusedDevice.DefaultFor(e, audio) == new DeviceAddress(audio, FocusSection.Audio, eq)
-                      && FocusedDevice.DefaultFor(e, empty) is null,
+        yield return (FocusedDevice.DefaultFor(engine, inst) == DeviceAddress.Instrument(inst)
+                      && FocusedDevice.DefaultFor(engine, audio) == new DeviceAddress(audio, FocusSection.Audio, eq)
+                      && FocusedDevice.DefaultFor(engine, empty) is null,
             "focus: a track's instrument, else its first device, else nothing");
 
-        var volt = FocusedDevice.Build(e, DeviceAddress.Instrument(inst), null)!;
-        var comp = FocusedDevice.Build(e, new DeviceAddress(inst, FocusSection.Audio, fx), null)!;
+        var volt = FocusedDevice.Build(engine, DeviceAddress.Instrument(inst), null)!;
+        var comp = FocusedDevice.Build(engine, new DeviceAddress(inst, FocusSection.Audio, fx), null)!;
         yield return (volt.TypeKey == "builtin:inst:volt" && comp.TypeKey == "builtin:fx:compressor"
                       && volt.Target(0, 0) is { Kind: ControllerTargetKind.PluginParam, Device: -1 } && e.PluginParamName(inst, -1, volt.Target(0, 0)!.Value.Param) == "Filter 1 Freq"
                       && comp.Target(0, 1) is { Kind: ControllerTargetKind.DeviceParam } ct && e.DeviceParamName(inst, fx, ct.Param) == "Ratio",
             "focus: knob 1 on Volt is Filter 1 Freq, knob 2 on the Compressor is Ratio");
 
         var edited = new FakePages("builtin:fx:compressor", new DevicePage("Mine", new[] { "Makeup", "No Such Param", null, "Thresh" }));
-        var mine = FocusedDevice.Build(e, new DeviceAddress(inst, FocusSection.Audio, fx), edited)!;
+        var mine = FocusedDevice.Build(engine, new DeviceAddress(inst, FocusSection.Audio, fx), edited)!;
         yield return (mine.PageCount == 1 && mine.PageName(0) == "Mine" && mine.Target(0, 0) is not null && mine.Target(0, 1) is null
                       && mine.Target(0, 2) is null && mine.Target(0, 3) is not null && mine.Target(0, 7) is null,
             "focus: edited pages win; a name that does not resolve and a null leave the knob empty");
-        yield return (FocusedDevice.Build(e, new DeviceAddress(inst, FocusSection.Audio, 5), null) is null,
+        yield return (FocusedDevice.Build(engine, new DeviceAddress(inst, FocusSection.Audio, 5), null) is null,
             "focus: a device that is gone resolves to nothing");
 
         var st = new ControllerState();

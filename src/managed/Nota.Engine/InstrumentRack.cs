@@ -25,6 +25,15 @@ public sealed class InstrumentRack
 
     public int ChainCount => NativeMethods.RackChainCount(Handle, _track.Id);
     public int AddChain(int instrumentKind) => NativeMethods.RackAddChain(Handle, _track.Id, instrumentKind);
+
+    /// <summary>Base of the explicit nested-rack address space (NOTA_RACK_NESTED_BASE).</summary>
+    public const int NestedRackBase = -100000;
+
+    /// <summary>The address of the nested rack hosted by instrument-rack <paramref name="chain"/>.</summary>
+    public static int NestedRackAddress(int chain) => NestedRackBase - chain;
+
+    /// <summary>The nested rack inside <paramref name="chain"/>; chain and child indices stay positional.</summary>
+    public EffectRack NestedRack(int chain) => new(_engine, _track, NestedRackAddress(chain));
     public int AddSamplerChain(string path, int rootNote, bool loop) =>
         NativeMethods.RackAddSamplerChain(Handle, _track.Id, path, rootNote, loop ? 1 : 0);
     public int AddPluginInstrumentChain(int catalogIndex) =>

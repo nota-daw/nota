@@ -21,11 +21,11 @@ namespace Nota.Mcp.Assistant;
 
 /// <summary>The Assistant's tools over a catalog. <paramref name="recording"/> says whether
 /// the transport records now (every call is refused then, FR-018).</summary>
-public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, Func<bool> recording)
+public sealed class ToolExecutor(ToolSelector selector, Nota.Engine.Engine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, Func<bool> recording)
     : IAssistantTools
 {
     private readonly ToolSelector _selector = selector;
-    private readonly IAudioEngine _engine = engine;
+    private readonly Nota.Engine.Engine _engine = engine;
     private readonly IEngineDispatch _dispatch = dispatch;
     private readonly IArrangementRefresh _refresh = refresh;
     private readonly Func<bool> _recording = recording;
@@ -138,7 +138,7 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
             ct.ThrowIfCancellationRequested();
             if (tool.Safety != Safety.Read && !_undoOpen)
             {
-                await _x._dispatch.InvokeAsync(() => _x._engine.BeginUndoGroup()).ConfigureAwait(false);
+                await _x._dispatch.InvokeAsync(_x._engine.History.BeginGroup).ConfigureAwait(false);
                 _undoOpen = true;
             }
 
@@ -148,7 +148,7 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
                 {
                     Services = _x._selector.Catalog.Services,
                 };
-                var result = await EngineTools.InvokeAssistantAsync(
+                var result = await ToolGroup.InvokeAssistantAsync(
                     () => tool.Function!.InvokeAsync(fnArgs, ct), ct).ConfigureAwait(false);
                 return Step(Serialize(result), null, confirmation);
             }
@@ -193,7 +193,7 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
                 {
                     try
                     {
-                        string name = await _x._dispatch.InvokeAsync(() => _x._engine.GetTrackName(id)).ConfigureAwait(false);
+                        string name = await _x._dispatch.InvokeAsync(() => _x._engine.Tracks.FindById(id)?.Name ?? "").ConfigureAwait(false);
                         if (name.Length > 0) return name;
                     }
                     catch (Exception) { }
@@ -216,7 +216,7 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
                     && p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out int id))
                 {
                     string name = "";
-                    try { name = await _x._dispatch.InvokeAsync(() => _x._engine.GetTrackName(id)).ConfigureAwait(false); }
+                    try { name = await _x._dispatch.InvokeAsync(() => _x._engine.Tracks.FindById(id)?.Name ?? "").ConfigureAwait(false); }
                     catch (Exception) { }
                     v = name.Length > 0 ? $"{id} “{name}”" : v;
                 }
@@ -232,7 +232,7 @@ public sealed class ToolExecutor(ToolSelector selector, IAudioEngine engine, IEn
             _undoOpen = false;
             await _x._dispatch.InvokeAsync(() =>
             {
-                _x._engine.EndUndoGroup();
+                _x._engine.History.EndGroup();
                 _x._refresh.Refresh();
             }).ConfigureAwait(false);
         }

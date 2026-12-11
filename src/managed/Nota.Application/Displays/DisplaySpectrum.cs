@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // An instrument's output as 64 log bands for its LED display (specs/114): the same tap the
-// desktop filter graph reads (IAudioEngine.InstrumentOutput, which keeps itself on for about a
+// desktop filter graph reads (the track's instrument output, which stays active for about a
 // second after each read), Hann-windowed, FFT'd and smoothed so it rises quickly and falls slowly.
 // Coarser than the card's (64 bands for 128 columns) — a dot matrix shows no more.
+
+using Nota.Engine;
 
 namespace Nota.Application.Displays;
 
@@ -25,9 +27,9 @@ internal sealed class DisplaySpectrum
     }
 
     /// <summary>Read the tap and analyse; false (bands falling) when there is nothing to read.</summary>
-    public bool Update(IAudioEngine e, int trackId)
+    public bool Update(Track track, double sampleRate)
     {
-        int n = e.InstrumentOutput(trackId, _buf);
+        int n = track.ReadInstrumentOutput(_buf);
         if (n < N)
         {
             for (int b = 0; b < BandCount; b++) Bands[b] = Math.Max(-120, Bands[b] - 3);
@@ -36,7 +38,7 @@ internal sealed class DisplaySpectrum
         int off = n - N;
         for (int i = 0; i < N; i++) { _re[i] = _buf[off + i] * Hann[i]; _im[i] = 0; }
         Fft(_re, _im);
-        double sr = e.SampleRate > 0 ? e.SampleRate : 48000;
+        double sr = sampleRate > 0 ? sampleRate : 48000;
         double binHz = sr / N;
         for (int b = 0; b < BandCount; b++)
         {

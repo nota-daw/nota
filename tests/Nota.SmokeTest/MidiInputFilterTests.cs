@@ -464,7 +464,7 @@ internal static class MidiInputFilterTests
         int a = Instrument(e), b = Instrument(e);
         int g = e.CreateGroup(new[] { a, b });
         e.SetTrackEditLink(g, true);
-        TrackArm.Set(e, a, true, additive: false);
+        TrackArm.Set(e.RawEngine, a, true, additive: false);
         e.ClearUndoHistory();
         Record(e, () => { KeyTap(e, 60); KeyTap(e, 64); });
         var pa = Pitches(e, a);

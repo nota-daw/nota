@@ -226,9 +226,10 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         win = new DeviceWindow(nm, E.GetTrackName(T), strategy.Subtitle, tickReg =>
         {
             bool two = InstrumentView.Index(proxy, T) >= 0;
-            double w = strategy.BodyOnly ? strategy.WidthFor(proxy, T) : 700;
+            bool mini = two && InstrumentView.IsMini(proxy, T);
+            double w = strategy.BodyOnly ? strategy.WidthFor(mini) : 700;
             return new DeviceWindowPage(BuildChainInstrumentBespoke(ik, sc, tickReg, w, () => win.Refill()), w, CardBodyH, WindowPresets(presets, () => win.Refill()),
-                two ? new DeviceWindowSize(InstrumentView.IsMini(proxy, T), m => InstrumentView.SetMini(proxy, T, m)) : null);
+                two ? new DeviceWindowSize(mini, m => InstrumentView.SetMini(proxy, T, m)) : null);
         }, status: () => InstrumentStatus(a, sc, proxy, strategy)) { ContextTrackId = T };
         win.ShowFrom(anchor);
     }

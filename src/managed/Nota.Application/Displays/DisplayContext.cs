@@ -9,21 +9,23 @@
 // thread beyond the lock-free reads the cards already make.
 
 using Nota.Application.Controllers;
+using Nota.Engine;
 
 namespace Nota.Application.Displays;
 
 public sealed class DisplayContext
 {
-    private readonly IAudioEngine _e;
+    private readonly Nota.Engine.Engine _engine;
     private readonly DisplayState _state;
     private float[]? _scope;
     private int _scopeN = -1;
     private double? _level, _gr, _lvl01;
 
-    public DisplayContext(IAudioEngine engine, DeviceAddress address, DisplayParams p, DisplayState state, double time,
+    public DisplayContext(Nota.Engine.Engine engine, Track track, DeviceAddress address, DisplayParams p, DisplayState state, double time,
         string typeKey, string deviceName, int page, string pageName, IReadOnlyList<string?> knobs, int turning)
     {
-        _e = engine;
+        _engine = engine;
+        Track = track;
         _state = state;
         Address = address;
         P = p;
@@ -38,7 +40,7 @@ public sealed class DisplayContext
 
     public DeviceAddress Address { get; }
     public int TrackId => Address.TrackId;
-    public IAudioEngine Engine => _e;
+    public Track Track { get; }
     public DisplayParams P { get; }
     /// <summary>Seconds, for anything that moves (an LFO, a playhead).</summary>
     public double Time { get; }
@@ -50,7 +52,7 @@ public sealed class DisplayContext
     public IReadOnlyList<string?> Knobs { get; }
     /// <summary>The knob being turned (0..7), −1 for none.</summary>
     public int Turning { get; }
-    public bool Playing => _e.IsPlaying;
+    public bool Playing => _engine.Transport.IsPlaying;
 
     /// <summary>The name of the knob being turned, or null.</summary>
     public string? TurningName => Turning >= 0 && Turning < Knobs.Count ? Knobs[Turning] : null;
@@ -66,7 +68,7 @@ public sealed class DisplayContext
     public double[] Spectrum()
     {
         if (Address.Section != FocusSection.Instrument) return _state.Silent;
-        _state.Spectrum.Update(_e, TrackId);
+        _state.Spectrum.Update(Track, _engine.Audio.SampleRate);
         return _state.Spectrum.Bands;
     }
 
@@ -78,9 +80,9 @@ public sealed class DisplayContext
             _scope = _state.ScopeBuffer(max);
             _scopeN = Address.Section switch
             {
-                FocusSection.Audio when Address.Rack is null => _e.DeviceScope(TrackId, Address.Index, _scope, _scope.Length),
-                FocusSection.Instrument => _e.InstrumentScope(TrackId, _scope),
-                FocusSection.Midi => _e.MidiEffectScope(TrackId, Address.Index, _scope),
+                FocusSection.Audio when Address.Rack is null => Track.Devices.ReadAudioEffectScope(Address.Index, _scope, _scope.Length),
+                FocusSection.Instrument => Track.ReadInstrumentScope(_scope),
+                FocusSection.Midi => Track.Devices.ReadMidiEffectScope(Address.Index, _scope),
                 _ => 0,
             };
         }
@@ -90,13 +92,13 @@ public sealed class DisplayContext
 
     /// <summary>The device's gain reduction in dB (≥ 0); 0 for devices without one.</summary>
     public double GainReduction() => _gr ??= Address.Section == FocusSection.Audio && Address.Rack is null
-        ? Math.Max(0, _e.DeviceGainReduction(TrackId, Address.Index)) : 0;
+        ? Math.Max(0, Track.Devices.GetAudioEffectGainReduction(Address.Index)) : 0;
 
     /// <summary>The track's output peak in dB (−90 when silent).</summary>
     public double TrackLevelDb()
     {
         if (_level is { } l) return l;
-        double peak = _e.TryGetTrackMeter(TrackId, out var m) ? Math.Max(m.PeakL, m.PeakR) : 0;
+        double peak = _engine.Mixer.TryReadTrackMeter(TrackId, out var m) ? Math.Max(m.PeakLeft, m.PeakRight) : 0;
         return (_level = peak > 1e-5 ? 20 * Math.Log10(peak) : -90).Value;
     }
 
@@ -108,10 +110,10 @@ public sealed class DisplayContext
 
     /// <summary>A MIDI effect's last note in / out (−1 none).</summary>
     public (int In, int Out) MidiLast() => Address.Section == FocusSection.Midi
-        ? (_e.MidiEffectLastIn(TrackId, Address.Index), _e.MidiEffectLastOut(TrackId, Address.Index)) : (-1, -1);
+        ? (Track.Devices.GetMidiEffectLastIn(Address.Index), Track.Devices.GetMidiEffectLastOut(Address.Index)) : (-1, -1);
 
     /// <summary>The playhead in beats and the tempo, for patterns that run with the song.</summary>
-    public double Beats => _e.PositionBeats;
+    public double Beats => _engine.Transport.PositionBeats;
 }
 
 /// <summary>What a watched device page keeps between frames: the spectrum's smoothing, the

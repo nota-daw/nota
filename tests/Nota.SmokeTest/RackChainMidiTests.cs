@@ -165,7 +165,7 @@ internal static class RackChainMidiTests
             yield return (dc >= 0 && e.RackChainMidiCount(t, dc) == 1, "duplicating a chain copies its MIDI effects");
 
             // 4. MCP.
-            var tools = new Nota.Mcp.Tools.RackTools(e, new SyncDispatch(), new NoRefresh());
+            var tools = new Nota.Mcp.Tools.RackTools(e.RawEngine, new SyncDispatch(), new NoRefresh());
             int added = tools.AddChainMidiFx(t, b, 2).Result;
             var list = tools.ListChainMidiFx(t, b).Result;
             yield return (added == 1 && list.Length == 2 && list[1].Kind == 2, "add_rack_chain_midi_fx / list_rack_chain_midi_fx");

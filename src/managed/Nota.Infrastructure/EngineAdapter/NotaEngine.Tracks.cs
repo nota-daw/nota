@@ -2,10 +2,9 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 using System.Buffers;
-using System.Runtime.InteropServices;
+using ManagedEngineException = Nota.Engine.EngineException;
 using EngineAutomationPoint = Nota.Engine.AutomationPoint;
 using EngineClipAdsr = Nota.Engine.ClipAdsrSettings;
-using EngineClipCollection = Nota.Engine.ClipCollection;
 using EngineClipPlacementMove = Nota.Engine.ClipPlacementMove;
 using EngineClipRef = Nota.Engine.ClipRef;
 using EngineExpressionPoint = Nota.Engine.ExpressionPoint;
@@ -71,77 +70,114 @@ public sealed partial class NotaEngine
     public int AddAudioTrack()
     {
         ThrowIfDisposed();
-        var id = _engine.Tracks.AddAudioId();
-        if (id <= 0) throw new NotaEngineException("Failed to add track.");
-        return id;
+        try { return _engine.Tracks.AddAudio().Id; }
+        catch (InvalidOperationException) { throw new NotaEngineException("Failed to add track."); }
     }
 
     /// <summary>Loads a WAV/FLAC/MP3 and places it at startBeat. Returns the clip index, or -1 on failure.</summary>
     public int AddAudioClip(int trackId, string path, double startBeat)
     {
         ThrowIfDisposed();
-        int c = EngineClipCollection.AddAudio(_engine, trackId, path, startBeat);
+        if (TryTrack(trackId) is not { } track || !track.Clips.TryAddAudio(path, startBeat, out int c))
+            return -1;
         RememberClipSource(trackId, c, path);
         return c;
     }
 
-    public void SetTrackVolume(int trackId, float volume) { ThrowIfDisposed(); CheckEngineResult(EngineTrack.WriteVolume(_engine, trackId, volume)); }
+    public void SetTrackVolume(int trackId, float volume)
+    {
+        ThrowIfDisposed();
+        try { TryTrack(trackId)?.SetVolume(volume); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
     public void SetTrackPan(int trackId, float pan)
     {
         ThrowIfDisposed();
-        CheckEngineResult(EngineTrack.SetPan(_engine, trackId, pan));
+        try { TryTrack(trackId)?.SetPan(pan); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
     }
-    public void SetTrackMute(int trackId, bool mute) { ThrowIfDisposed(); CheckEngineResult(EngineTrack.WriteMute(_engine, trackId, mute)); }
-    public void SetTrackCue(int trackId, bool on) { ThrowIfDisposed(); EngineTrack.WriteCue(_engine, trackId, on); }
-    public bool GetTrackCue(int trackId) { ThrowIfDisposed(); return EngineTrack.ReadCue(_engine, trackId); }
-    public void SetTrackSolo(int trackId, bool solo) { ThrowIfDisposed(); CheckEngineResult(EngineTrack.WriteSolo(_engine, trackId, solo)); }
+    public void SetTrackMute(int trackId, bool mute)
+    {
+        ThrowIfDisposed();
+        try { TryTrack(trackId)?.SetMute(mute); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public void SetTrackCue(int trackId, bool on)
+    {
+        ThrowIfDisposed();
+        try { TryTrack(trackId)?.SetCue(on); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public bool GetTrackCue(int trackId) { ThrowIfDisposed(); return TryTrack(trackId)?.IsCued ?? false; }
+    public void SetTrackSolo(int trackId, bool solo)
+    {
+        ThrowIfDisposed();
+        try { TryTrack(trackId)?.SetSolo(solo); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
     public int TrackCount { get { ThrowIfDisposed(); return _engine.Tracks.Count; } }
 
     /// <summary>Duplicate a track (deep copy) after the source; returns the new id or -1.</summary>
-    public int DuplicateTrack(int trackId) { ThrowIfDisposed(); return _engine.Tracks.DuplicateId(trackId); }
+    public int DuplicateTrack(int trackId) { ThrowIfDisposed(); return TryTrack(trackId) is { } track ? _engine.Tracks.Duplicate(track)?.Id ?? -1 : -1; }
     /// <summary>A new last track built like <paramref name="trackId"/>: its instrument, devices,
     /// mixer and sends, but no clips, Session clips or automation (#301). New id, or -1 for an
     /// unknown id, a return, a group, or an instrument / device that didn't copy. One undo step.</summary>
-    public int AddTrackLike(int trackId) { ThrowIfDisposed(); return _engine.Tracks.AddLikeId(trackId); }
+    public int AddTrackLike(int trackId) { ThrowIfDisposed(); return TryTrack(trackId) is { } track ? _engine.Tracks.AddLike(track)?.Id ?? -1 : -1; }
     /// <summary>Remove a track. False if the id is unknown.</summary>
-    public bool RemoveTrack(int trackId) { ThrowIfDisposed(); return _engine.Tracks.RemoveId(trackId); }
+    public bool RemoveTrack(int trackId) { ThrowIfDisposed(); return TryTrack(trackId) is { } track && _engine.Tracks.Remove(track); }
     /// <summary>Reorder a non-return track to toIndex within the regular track list.</summary>
     public void MoveTrack(int trackId, int toIndex) { ThrowIfDisposed(); if (TryTrack(trackId) is { } track) _engine.Tracks.TryMove(track, toIndex); }
     /// <summary>Add an empty top-level group (submix) track. Returns its id.</summary>
-    public int AddGroupTrack() { ThrowIfDisposed(); return _engine.Tracks.AddGroupId(); }
+    public int AddGroupTrack()
+    {
+        ThrowIfDisposed();
+        try { return _engine.Tracks.AddGroup().Id; }
+        catch (InvalidOperationException) { return -1; }
+    }
     /// <summary>Group the given tracks under a new group track; returns the group id (or -1).</summary>
-    public int CreateGroup(int[] trackIds) { ThrowIfDisposed(); return _engine.Tracks.GroupIds(trackIds); }
+    public int CreateGroup(int[] trackIds) { ThrowIfDisposed(); return _engine.Tracks.Group(trackIds)?.Id ?? -1; }
     /// <summary>Dissolve a group; its children reparent up one level.</summary>
     public void Ungroup(int groupId) { ThrowIfDisposed(); if (TryTrack(groupId) is { } group) _engine.Tracks.TryUngroup(group); }
     /// <summary>Move a track into groupId (-1 = top-level). Rejects cycles/returns.</summary>
-    public void SetTrackGroup(int trackId, int groupId) { ThrowIfDisposed(); if (TryTrack(trackId) is { } track) _engine.Tracks.TrySetGroup(track, groupId > 0 ? TryTrack(groupId) : null); }
+    public void SetTrackGroup(int trackId, int groupId)
+    {
+        ThrowIfDisposed();
+        var group = groupId >= 0 ? TryTrack(groupId) : null;
+        if ((groupId < 0 || group is not null) && TryTrack(trackId) is { } track)
+            _engine.Tracks.TrySetGroup(track, group);
+    }
 
     /// <summary>Duplicates a set of tracks (a group brings its children) after the set's last
     /// member, as one undo step. Returns the new ids in engine order (empty on failure).</summary>
     public int[] DuplicateTracks(int[] trackIds)
     {
         ThrowIfDisposed();
-        return _engine.Tracks.DuplicateIds(trackIds);
+        return _engine.Tracks.Duplicate(trackIds).Select(static track => track.Id).ToArray();
     }
 
     /// <summary>Removes a set of tracks (a group takes its children) as one undo step.</summary>
     public bool RemoveTracks(int[] trackIds)
     {
         ThrowIfDisposed();
-        return _engine.Tracks.RemoveIds(trackIds);
+        return _engine.Tracks.Remove(trackIds);
     }
 
     // --- Send / return buses (M6-1) ----------------------------------------
 
     /// <summary>Adds a return (aux) effect bus. Returns the track id (>0), or 0 if all return slots are used.</summary>
-    public int AddReturnTrack() { ThrowIfDisposed(); return _engine.Tracks.AddReturnId(); }
+    public int AddReturnTrack() { ThrowIfDisposed(); return _engine.Tracks.AddReturn()?.Id ?? 0; }
     /// <summary>Post-fader send level (0 = off) from a track to return bus `bus`.</summary>
-    public void SetTrackSend(int trackId, int bus, float level) { ThrowIfDisposed(); CheckEngineResult(EngineTrack.WriteSend(_engine, trackId, bus, level)); }
-    public float GetTrackSend(int trackId, int bus) { ThrowIfDisposed(); return EngineTrack.ReadSend(_engine, trackId, bus); }
+    public void SetTrackSend(int trackId, int bus, float level)
+    {
+        ThrowIfDisposed();
+        try { TryTrack(trackId)?.SetSend(bus, level); }
+        catch (ManagedEngineException error) { throw ToApplicationError(error); }
+    }
+    public float GetTrackSend(int trackId, int bus) { ThrowIfDisposed(); return TryTrack(trackId)?.GetSend(bus) ?? 0; }
     /// <summary>Number of return buses currently in the graph.</summary>
     public int ReturnTrackCount { get { ThrowIfDisposed(); return _engine.Tracks.ReturnCount; } }
     /// <summary>Bus slot for a return track (>=0), or -1 if the track is not a return.</summary>
-    public int TrackReturnIndex(int trackId) { ThrowIfDisposed(); return _engine.Tracks.ReturnIndex(trackId); }
+    public int TrackReturnIndex(int trackId) { ThrowIfDisposed(); return _engine.Tracks.GetReturnIndex(trackId); }
 
     // --- Arrangement geometry (M4) -----------------------------------------
 
@@ -162,7 +198,7 @@ public sealed partial class NotaEngine
     public bool TryGetClipInfo(int trackId, int clipIndex, out NotaClipInfo info)
     {
         ThrowIfDisposed();
-        bool available = EngineClipCollection.ReadSnapshot(_engine, trackId, clipIndex, out var value);
+        bool available = _engine.Tracks.TryGetClipSnapshot(trackId, clipIndex, out var value);
         info = new NotaClipInfo
         {
             StartBeat = value.StartBeat,
@@ -177,11 +213,11 @@ public sealed partial class NotaEngine
 
     /// <summary>Moves a clip to a new (snapped) start beat.</summary>
     public void MoveClip(int trackId, int clipIndex, double newStartBeat)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.Move(_engine, trackId, clipIndex, newStartBeat)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.Move(clipIndex, newStartBeat)); }
 
     /// <summary>Moves a clip to another same-type track (instrument→instrument or audio→audio, atomic). Same-track == MoveClip.</summary>
     public void MoveClipToTrack(int srcTrackId, int clipIndex, int destTrackId, double newStartBeat)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.MoveTo(_engine, srcTrackId, clipIndex, destTrackId, newStartBeat)); }
+    { InvokeEngine(() => RequireTrack(srcTrackId).Clips.MoveTo(clipIndex, RequireTrack(destTrackId), newStartBeat)); }
 
     /// <summary>Moves a group of clips at once (multi-selection drag): they carve only the clips
     /// that stay put, never each other; same-track clips keep their index. One undo step;
@@ -214,7 +250,7 @@ public sealed partial class NotaEngine
 
     /// <summary>Trims/resizes a clip to a new start + length in beats.</summary>
     public void TrimClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.Trim(_engine, trackId, clipIndex, newStartBeat, newLengthBeats)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.Trim(clipIndex, newStartBeat, newLengthBeats)); }
 
     public bool StretchMidiClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats)
     {
@@ -223,19 +259,19 @@ public sealed partial class NotaEngine
     }
 
     public void ResizeAudioClip(int trackId, int clipIndex, double newStartBeat, double newLengthBeats)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.ResizeAudio(_engine, trackId, clipIndex, newStartBeat, newLengthBeats)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.ResizeAudio(clipIndex, newStartBeat, newLengthBeats)); }
 
     /// <summary>Sets an unwarped audio clip's source region (clip Start/End); no-op on warped clips.</summary>
     public void SetClipSourceRegion(int trackId, int clipIndex, double offsetFrames, long lengthFrames)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.WriteSourceRegion(_engine, trackId, clipIndex, offsetFrames, lengthFrames)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.SetSourceRegion(clipIndex, offsetFrames, lengthFrames)); }
 
     /// <summary>Trims a warped clip's played window (beats over the warp); no-op on unwarped clips.</summary>
     public void SetClipWarpTrim(int trackId, int clipIndex, double playStart, double playEnd)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.WriteWarpTrim(_engine, trackId, clipIndex, playStart, playEnd)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.SetWarpTrim(clipIndex, playStart, playEnd)); }
 
     /// <summary>Sets an audio clip's linear playback gain (runtime).</summary>
     public void SetClipGain(int trackId, int clipIndex, float gain)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.WriteGain(_engine, trackId, clipIndex, gain)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.SetGain(clipIndex, gain)); }
 
     public ClipAdsr GetClipAdsr(int trackId, int clipIndex)
     {
@@ -262,36 +298,36 @@ public sealed partial class NotaEngine
     /// <summary>Clip deactivate (key 0): an inactive clip stays on the timeline but plays
     /// nothing (audio or MIDI). Works on audio and instrument tracks.</summary>
     public void SetClipActive(int trackId, int clipIndex, bool active)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.WriteActive(_engine, trackId, clipIndex, active)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.SetActive(clipIndex, active)); }
 
     /// <summary>Sets an audio clip's varispeed transpose in semitones (runtime).</summary>
     public void SetClipPitch(int trackId, int clipIndex, float semitones)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.WritePitch(_engine, trackId, clipIndex, semitones)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.SetPitch(clipIndex, semitones)); }
 
     /// <summary>Reverses an audio clip: the played region is read back-to-front. Nothing is
     /// re-rendered (the sample and any warp cache stay in file order), so this is as cheap
     /// as a gain change.</summary>
     public void SetClipReverse(int trackId, int clipIndex, bool reversed)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.WriteReverse(_engine, trackId, clipIndex, reversed)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.SetReverse(clipIndex, reversed)); }
 
     /// <summary>Enables/disables warp and picks the mode (rebuilds the stretch cache).</summary>
     public void SetClipWarp(int trackId, int clipIndex, bool enabled, int mode)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.WriteWarp(_engine, trackId, clipIndex, enabled, (Nota.Engine.WarpMode)mode)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.SetWarp(clipIndex, enabled, (Nota.Engine.WarpMode)mode)); }
 
     /// <summary>Sets a warped clip's target musical length in beats.</summary>
     public void SetClipWarpLength(int trackId, int clipIndex, double beats)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.WriteWarpLength(_engine, trackId, clipIndex, beats)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.SetWarpLength(clipIndex, beats)); }
 
     /// <summary>Detects the clip's source tempo, enables warp, and snaps its length
     /// to the beat grid so it conforms to the project BPM. Returns the detected BPM
     /// (0 when detection fails and the clip is left unchanged).</summary>
     public double AutoWarpClip(int trackId, int clipIndex)
-    { ThrowIfDisposed(); return EngineClipCollection.AutoWarp(_engine, trackId, clipIndex); }
+    { ThrowIfDisposed(); return TryTrack(trackId)?.Clips.AutoWarp(clipIndex) ?? 0; }
 
     /// <summary>Beats-mode warp: detects transients and pins a grid-snapped marker at
     /// each hit so percussion locks tightly to the grid. Returns detected BPM (0 = failed).</summary>
     public double BeatWarpClip(int trackId, int clipIndex)
-    { ThrowIfDisposed(); return EngineClipCollection.BeatWarp(_engine, trackId, clipIndex); }
+    { ThrowIfDisposed(); return TryTrack(trackId)?.Clips.BeatWarp(clipIndex) ?? 0; }
 
     /// <summary>Project load: when set, warp edits skip the (heavy) stretch so applying a
     /// project stays fast; the caches are then filled by <see cref="WarpBuildStep"/>.</summary>
@@ -385,15 +421,15 @@ public sealed partial class NotaEngine
 
     /// <summary>Splits a clip at an absolute beat. Returns the new clip index, or -1.</summary>
     public int SplitClip(int trackId, int clipIndex, double atBeat)
-    { ThrowIfDisposed(); return EngineClipCollection.Split(_engine, trackId, clipIndex, atBeat); }
+    { ThrowIfDisposed(); return TryTrack(trackId)?.Clips.Split(clipIndex, atBeat) ?? -1; }
 
     /// <summary>Duplicates a clip immediately after itself. Returns the new clip index, or -1.</summary>
     public int DuplicateClip(int trackId, int clipIndex)
-    { ThrowIfDisposed(); return EngineClipCollection.Duplicate(_engine, trackId, clipIndex); }
+    { ThrowIfDisposed(); return TryTrack(trackId)?.Clips.Duplicate(clipIndex) ?? -1; }
 
     /// <summary>Deletes a clip from its track.</summary>
     public void DeleteClip(int trackId, int clipIndex)
-    { ThrowIfDisposed(); CheckEngineResult(EngineClipCollection.Remove(_engine, trackId, clipIndex)); }
+    { InvokeEngine(() => RequireTrack(trackId).Clips.Delete(clipIndex)); }
 
     /// <summary>Deletes a clip, returning false when the engine rejects the index (stale selection)
     /// instead of throwing.</summary>
@@ -654,7 +690,10 @@ public sealed partial class NotaEngine
 
     /// <summary>The capture device's input channel count (0 when none is open).</summary>
     public int AudioInputChannelCount()
-    { ThrowIfDisposed(); return EngineNativeMethods.AudioInputChannelCount(_handle); }
+    {
+        ThrowIfDisposed();
+        return _engine.Audio.InputChannelCount;
+    }
 
     /// <summary>Sets an instrument track's MIDI input (specs/086): a device by uid (null = All
     /// inputs) and a channel (0 = all, 1–16).</summary>
@@ -702,7 +741,10 @@ public sealed partial class NotaEngine
 
     /// <summary>Tests: feeds a MIDI message as if hardware source <paramref name="source"/> sent it.</summary>
     public void PushMidiForTest(int source, int status, int channel, int d1, int d2)
-    { ThrowIfDisposed(); EngineNativeMethods.EnginePushMidiForTest(_handle, source, status, channel, d1, d2); }
+    {
+        ThrowIfDisposed();
+        _engine.Midi.PushTestMessage(source, status, channel, d1, d2);
+    }
 
     /// <summary>The source index of a connected MIDI input (-1 when not connected).</summary>
     public int MidiSourceOfUid(string uid)
@@ -710,55 +752,81 @@ public sealed partial class NotaEngine
 
     /// <summary>The name the capture device gives an input channel ("" when it gives none).</summary>
     public string AudioInputChannelName(int index)
-    { ThrowIfDisposed(); return ReadNativeString((b, c) => EngineNativeMethods.AudioInputChannelName(_handle, index, b, c)); }
+    {
+        ThrowIfDisposed();
+        return _engine.Audio.GetInputChannelName(index);
+    }
 
     /// <summary>Opens the selected capture device just to read its channels; returns the count.</summary>
     public int ProbeAudioInput()
-    { ThrowIfDisposed(); return EngineNativeMethods.AudioInputProbe(_handle); }
+    {
+        ThrowIfDisposed();
+        return _engine.Audio.ProbeInput();
+    }
 
     /// <summary>Inputs switched off on the Audio I/O page (0-based): a take skips a track on one.</summary>
     public void SetDisabledInputs(int[] channels)
-    { ThrowIfDisposed(); EngineNativeMethods.AudioInputSetDisabled(_handle, channels, channels.Length); }
+    {
+        ThrowIfDisposed();
+        _engine.Audio.SetDisabledInputs(channels);
+    }
 
     /// <summary>Tests: device frames into the capture ring, drained into the running take.</summary>
     public void FeedInputForTest(float[] interleaved, int frames, int channels)
-    { ThrowIfDisposed(); EngineNativeMethods.EngineFeedInputTest(_handle, interleaved, frames, channels); }
+    {
+        ThrowIfDisposed();
+        _engine.Diagnostics.FeedTestInput(interleaved, frames, channels);
+    }
 
     /// <summary>Tests: pretend a capture device with this many inputs is open (0 clears it).</summary>
     public void SetTestInputDevice(int channels)
-    { ThrowIfDisposed(); EngineNativeMethods.EngineSetTestInputDevice(_handle, channels); }
+    {
+        ThrowIfDisposed();
+        _engine.Diagnostics.SetTestInputDevice(channels);
+    }
 
     /// <summary>The playback device's output channel count (0 when none is open).</summary>
     public int AudioOutputChannelCount()
-    { ThrowIfDisposed(); return EngineNativeMethods.AudioOutputChannelCount(_handle); }
+    {
+        ThrowIfDisposed();
+        return _engine.Audio.OutputChannelCount;
+    }
 
     /// <summary>The name the playback device gives an output channel ("" when it gives none).</summary>
     public string AudioOutputChannelName(int index)
-    { ThrowIfDisposed(); return ReadNativeString((b, c) => EngineNativeMethods.AudioOutputChannelName(_handle, index, b, c)); }
+    {
+        ThrowIfDisposed();
+        return _engine.Audio.GetOutputChannelName(index);
+    }
 
     /// <summary>Where Main and Cue go (specs/089), 0-based; cueFirst &lt; 0 = no Cue output.
     /// False for an invalid routing (bad width, odd stereo first, overlapping pairs).</summary>
     public bool SetOutputRouting(int mainFirst, int mainWidth, int cueFirst, int cueWidth)
     {
         ThrowIfDisposed();
-        return EngineNativeMethods.AudioSetOutputRouting(_handle, mainFirst, mainWidth, cueFirst, cueWidth)
-               == EngineResult.Ok;
+        return _engine.Audio.TrySetOutputRouting(mainFirst, mainWidth, cueFirst, cueWidth);
     }
 
     /// <summary>The routing against the open device: see <see cref="OutputRoutingState"/>.</summary>
     public OutputRoutingState GetOutputRoutingState()
-    { ThrowIfDisposed(); return (OutputRoutingState)EngineNativeMethods.AudioOutputRoutingState(_handle); }
+    {
+        ThrowIfDisposed();
+        return (OutputRoutingState)_engine.Audio.OutputRouting;
+    }
 
     /// <summary>Tests: pretend the output device has this many outputs (0 clears it).</summary>
     public void SetTestOutputDevice(int channels)
-    { ThrowIfDisposed(); EngineNativeMethods.EngineSetTestOutputDevice(_handle, channels); }
+    {
+        ThrowIfDisposed();
+        _engine.Diagnostics.SetTestOutputDevice(channels);
+    }
 
     /// <summary>Tests: place Main and Cue on a device of <paramref name="deviceChannels"/> by the
     /// current routing, as the backends do; returns the routing state.</summary>
     public OutputRoutingState ScatterOutputsForTest(float[] main, float[]? cue, float[] deviceOut, int deviceChannels, int frames)
     {
         ThrowIfDisposed();
-        return (OutputRoutingState)EngineNativeMethods.AudioScatterTest(_handle, main, cue, deviceOut, deviceChannels, frames);
+        return (OutputRoutingState)_engine.Diagnostics.ScatterTestOutputs(main, cue, deviceOut, deviceChannels, frames);
     }
 
     /// <summary>Turns live input monitoring on/off for an audio track (hear its record input through the track).</summary>
@@ -771,12 +839,18 @@ public sealed partial class NotaEngine
 
     /// <summary>Test hook: feed the hardware-monitor ring without opening a capture device.</summary>
     public void PushMonitorFramesForTest(float[] interleavedStereo, int frames)
-    { ThrowIfDisposed(); EngineNativeMethods.EnginePushMonitorFrames(_handle, interleavedStereo, frames); }
+    {
+        ThrowIfDisposed();
+        _engine.Diagnostics.PushTestMonitorFrames(interleavedStereo, frames);
+    }
 
     /// <summary>Test hook (#563): the rate the pushed monitor frames were captured at (0 = the
     /// engine's) and the capture callback size in frames (0 = leave it).</summary>
     public void SetMonitorInputForTest(double sampleRate, int blockFrames)
-    { ThrowIfDisposed(); EngineNativeMethods.EngineSetMonitorInputTest(_handle, sampleRate, blockFrames); }
+    {
+        ThrowIfDisposed();
+        _engine.Diagnostics.SetTestMonitorInput(sampleRate, blockFrames);
+    }
 
     /// <inheritdoc/>
     public ulong RoutingMidiOutputSerial(int trackId, ulong identity)
@@ -943,15 +1017,6 @@ public sealed partial class NotaEngine
     public void SetFreezeState(int trackId, byte[] data)
     { ThrowIfDisposed(); if (data is { Length: > 0 } && TryTrack(trackId) is { } track) track.SetFreezeState(data); }
 
-    // Fill a growing buffer from a length-returning native getter, then decode UTF-8.
-    private static string ReadNativeString(System.Func<byte[], int, int> fill)
-    {
-        var buf = new byte[128];
-        int len = fill(buf, buf.Length);
-        if (len >= buf.Length) { buf = new byte[len + 1]; len = fill(buf, buf.Length); }
-        return len <= 0 ? "" : System.Text.Encoding.UTF8.GetString(buf, 0, System.Math.Min(len, buf.Length));
-    }
-
     /// <summary>Fetches waveform peaks (min,max pairs) for a clip. Returns the number of buckets written.</summary>
     public int GetClipPeaks(int trackId, int clipIndex, float[] outMinMax, int maxPoints, float[]? outRms = null, bool useOverview = false)
     { ThrowIfDisposed(); return TryTrack(trackId) is { } track ? track.Clips.ReadPeaks(clipIndex, outMinMax, maxPoints, outRms, useOverview) : 0; }
@@ -1020,85 +1085,44 @@ public sealed partial class NotaEngine
     public bool SetTrackSamplerSample(int trackId, string path, int rootNote = 60)
     {
         ThrowIfDisposed();
-        bool ok = EngineNativeMethods.SetTrackSamplerSample(_handle, trackId, path, rootNote) != 0;
+        bool ok = TryTrack(trackId)?.SetSamplerSample(path, rootNote) ?? false;
         if (ok && TryGetSamplerInfo(trackId, out var si)) RememberSampleName(si.SampleId, path);
         return ok;
     }
 
-    // Source names of loaded samples (the native buffer keeps only the audio).
-    private readonly Dictionary<long, string> _sampleNames = new();
+    private void RememberSampleName(long sampleId, string path, bool keepBundleCopy = false) =>
+        _samples.RememberSample(sampleId, path, keepBundleCopy);
 
-    private void RememberSampleName(long sampleId, string path, bool keepBundleCopy = false)
-    {
-        if (sampleId == 0) return;
-        lock (_sampleNames) _sampleNames[sampleId] = System.IO.Path.GetFileNameWithoutExtension(path);
-        RememberSampleSource(sampleId, path, keepBundleCopy);
-    }
-
-    // Where each loaded sample came from on disk (spec 092, #581): Locate finds the file a
-    // clip was made from, and the project keeps the path across a reload. Grain also needs
-    // a usable reference to the bundle copy when a preset is saved after reopening a project.
-    private readonly Dictionary<long, string> _sampleSources = new();
-
-    private void RememberSampleSource(long sampleId, string path, bool keepBundleCopy = false)
-    {
-        if (sampleId == 0 || string.IsNullOrEmpty(path)) return;
-        string full;
-        try { full = System.IO.Path.GetFullPath(path); } catch { return; }
-        if (IsBundleCopy(full))
-        {
-            if (!keepBundleCopy) return;
-        }
-        else if (Nota.Application.Browser.SampleFolderRules.IsSameOrInside(full, System.IO.Path.GetTempPath()))
-            return;   // Scratch files from freezes, stems and other renders are transient.
-        lock (_sampleSources) _sampleSources[sampleId] = full;
-    }
+    private void RememberSampleSource(long sampleId, string path) => _samples.RememberSource(sampleId, path);
 
     private void RememberClipSource(int trackId, int clipIndex, string path)
     {
         if (clipIndex >= 0 && TryGetAudioClipInfo(trackId, clipIndex, out var info))
-            RememberSampleSource(info.SampleId, path);
+            _samples.RememberSource(info.SampleId, path);
     }
 
-    /// <summary>A path inside a project bundle's samples folder (a copy, not a source).</summary>
-    internal static bool IsBundleCopy(string path)
-    {
-        var dir = System.IO.Path.GetDirectoryName(path);
-        if (dir is null || !string.Equals(System.IO.Path.GetFileName(dir), "samples", StringComparison.OrdinalIgnoreCase)) return false;
-        var bundle = System.IO.Path.GetDirectoryName(dir);
-        return bundle is not null && bundle.EndsWith(".nota", StringComparison.OrdinalIgnoreCase);
-    }
-
-    public string SampleSource(long sampleId)
-    { lock (_sampleSources) return _sampleSources.TryGetValue(sampleId, out var p) ? p : ""; }
-
-    public void SetSampleSource(long sampleId, string path)
-    {
-        if (sampleId == 0) return;
-        lock (_sampleSources)
-        {
-            if (string.IsNullOrEmpty(path)) _sampleSources.Remove(sampleId);
-            else _sampleSources[sampleId] = path;
-        }
-    }
-
-    public string SampleName(long sampleId)
-    { lock (_sampleNames) return _sampleNames.TryGetValue(sampleId, out var n) ? n : ""; }
-
-    public void SetSampleName(long sampleId, string name)
-    { if (sampleId != 0) lock (_sampleNames) _sampleNames[sampleId] = name ?? ""; }
+    public string SampleSource(long sampleId) => _samples.GetSource(sampleId);
+    public void SetSampleSource(long sampleId, string path) => _samples.SetSource(sampleId, path);
+    public string SampleName(long sampleId) => _samples.GetName(sampleId);
+    public void SetSampleName(long sampleId, string name) => _samples.SetName(sampleId, name);
 
     public bool SetTrackSamplerRoot(int trackId, int rootNote)
-    { ThrowIfDisposed(); return EngineNativeMethods.SetTrackSamplerRoot(_handle, trackId, rootNote) != 0; }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.SetSamplerRoot(rootNote) ?? false;
+    }
 
     public float SamplerPlayPosition(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.SamplerPlayPosition(_handle, trackId); }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.SamplerPlayPosition ?? -1f;
+    }
 
     /// <summary>Adds an empty MIDI clip to an instrument track. Returns clip index, or -1.</summary>
     public int AddMidiClip(int trackId, double startBeat, double lengthBeats)
     {
         ThrowIfDisposed();
-        return EngineClipCollection.AddMidi(_engine, trackId, startBeat, lengthBeats);
+        return TryTrack(trackId) is { } track && track.Clips.TryAddMidi(startBeat, lengthBeats, out int index) ? index : -1;
     }
 
     /// <summary>Replaces all notes of a MIDI clip (Piano Roll pushes the whole set).</summary>
@@ -1281,7 +1305,16 @@ public sealed partial class NotaEngine
 
     /// <summary>Built-in Sampler settings. False if the track's instrument isn't a Sampler.</summary>
     public bool TryGetSamplerInfo(int trackId, out NotaSamplerInfo info)
-    { ThrowIfDisposed(); return LegacyWireConversions.TrackSamplerInfo(_handle, trackId, out info) != 0; }
+    {
+        ThrowIfDisposed();
+        if (TryTrack(trackId) is { } track && track.TryGetSamplerInfo(out var sampler))
+        {
+            info = ToAppSamplerInfo(sampler);
+            return true;
+        }
+        info = default;
+        return false;
+    }
 
     /// <summary>Adds an instrument track with the built-in Nota Grain synth. Returns its id.</summary>
     public int AddGrainSynthTrack() => AddInstrumentTrackOf(EngineInstrumentKind.GrainSynth, "Failed to add Grain synth track.");
@@ -1311,268 +1344,211 @@ public sealed partial class NotaEngine
     public int AddTwinTrack() => AddInstrumentTrackOf(EngineInstrumentKind.Twin, "Failed to add Twin track.");
 
     public bool MosaicSetProgram(int trackId, string text, bool undoable = true)
-    { ThrowIfDisposed(); return EngineNativeMethods.MosaicSetProgram(_handle, trackId, text ?? "", undoable ? 1 : 0) != 0; }
-
-    public unsafe string MosaicProgram(int trackId)
     {
         ThrowIfDisposed();
-        int n = EngineNativeMethods.MosaicProgram(_handle, trackId, null, 0);
-        if (n <= 0) return "";
-        var buf = new byte[n];
-        fixed (byte* p = buf) n = Math.Min(n, EngineNativeMethods.MosaicProgram(_handle, trackId, p, buf.Length));
-        return System.Text.Encoding.UTF8.GetString(buf, 0, n);
+        return TryTrack(trackId)?.SetMosaicProgram(text, undoable) ?? false;
+    }
+
+    public string MosaicProgram(int trackId)
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.GetMosaicProgram() ?? "";
     }
 
     public bool TryGetMosaicStatus(int trackId, out NotaMosaicStatus status)
-    { ThrowIfDisposed(); return LegacyWireConversions.MosaicStatus(_handle, trackId, out status) != 0; }
+    {
+        ThrowIfDisposed();
+        if (TryTrack(trackId) is { } track && track.TryGetMosaicStatus(out var value))
+        {
+            status = ToAppMosaicStatus(value);
+            return true;
+        }
+        status = default;
+        return false;
+    }
 
     public long MosaicZoneSampleId(int trackId, int zone)
-    { ThrowIfDisposed(); return EngineNativeMethods.MosaicZoneSampleId(_handle, trackId, zone); }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.GetMosaicZoneSampleId(zone) ?? 0;
+    }
 
     /// <summary>Sets a named root Nota Mosaic's sample references resolve against
     /// ("samples:Downloaded/x.wav" → &lt;root&gt;/Downloaded/x.wav). Process-wide.</summary>
-    public static void SetPathRoot(string name, string path) => EngineNativeMethods.PathRootSet(name, path ?? "");
+    public static void SetPathRoot(string name, string path) => Nota.Engine.Engine.SetSamplePathRoot(name, path);
 
     /// <summary>Decodes up to <paramref name="maxSeconds"/> of a file's head as mono; null on failure.</summary>
-    public static unsafe float[]? DecodeMono(string path, double maxSeconds, out double sampleRate)
-    {
-        long n = EngineNativeMethods.FileDecodeMono(path, maxSeconds, null, 0, out sampleRate);
-        if (n <= 0 || n > int.MaxValue) return null;
-        var buf = new float[n];
-        fixed (float* p = buf) n = EngineNativeMethods.FileDecodeMono(path, maxSeconds, p, buf.LongLength, out sampleRate);
-        if (n <= 0) return null;
-        if (n < buf.LongLength) Array.Resize(ref buf, (int)n);
-        return buf;
-    }
-
-    // --- Nota Aurora custom wavetables (specs/053) ------------------------------
-
-    public int AuroraTableBuild(string path, out nint table)
-    {
-        table = 0;
-        if (string.IsNullOrEmpty(path)) return AuroraTableResult.ErrArgs;
-        int r = EngineNativeMethods.AuroraTableBuild(path, out var t);
-        table = r == AuroraTableResult.Ok ? t : 0;
-        return r;
-    }
-
-    public unsafe int AuroraTableFromFrames(float[] frames, int frameCount, string name, int origin, out nint table)
-    {
-        table = 0;
-        if (frames is null || frameCount <= 0 || (long)frameCount * 2048 > frames.LongLength) return AuroraTableResult.ErrArgs;
-        int r;
-        IntPtr t;
-        fixed (float* p = frames) r = EngineNativeMethods.AuroraTableFromFrames(p, frameCount, name ?? "", origin, out t);
-        table = r == AuroraTableResult.Ok ? t : 0;
-        return r;
-    }
-
-    public AuroraTableInfo AuroraTableInfoOf(nint table)
-    {
-        if (table == 0 || EngineNativeMethods.AuroraTableInfo(table, out var raw) == 0) return default;
-        return ToInfo(raw);
-    }
-
-    public unsafe float[] AuroraTableFrames(nint table)
-    {
-        if (table == 0) return [];
-        long n = EngineNativeMethods.AuroraTableFrames(table, null, 0);
-        if (n <= 0 || n > int.MaxValue) return [];
-        var buf = new float[n];
-        fixed (float* p = buf) n = EngineNativeMethods.AuroraTableFrames(table, p, buf.LongLength);
-        return n == buf.LongLength ? buf : [];
-    }
-
-    public void AuroraTableFree(nint table)
-    {
-        if (table != 0) EngineNativeMethods.AuroraTableFree(table);
-    }
-
-    public bool AuroraSetTable(int trackId, int osc, nint table, bool undoable = true)
-    { ThrowIfDisposed(); return table != 0 && EngineNativeMethods.AuroraSetTable(_handle, trackId, osc, table, undoable ? 1 : 0) != 0; }
-
-    public bool AuroraClearTable(int trackId, int osc)
-    { ThrowIfDisposed(); return EngineNativeMethods.AuroraClearTable(_handle, trackId, osc) != 0; }
-
-    public bool AuroraSetSource(int trackId, int osc, bool useCustom, bool undoable = false)
-    { ThrowIfDisposed(); return EngineNativeMethods.AuroraSetSource(_handle, trackId, osc, useCustom ? 1 : 0, undoable ? 1 : 0) != 0; }
-
-    public bool AuroraSetMissing(int trackId, int osc, string name)
-    { ThrowIfDisposed(); return EngineNativeMethods.AuroraSetMissing(_handle, trackId, osc, name ?? "") != 0; }
-
-    public bool TryGetAuroraTableInfo(int trackId, int osc, out AuroraTableInfo info)
-    {
-        ThrowIfDisposed();
-        info = default;
-        if (EngineNativeMethods.AuroraTrackTableInfo(_handle, trackId, osc, out var raw) == 0) return false;
-        info = ToInfo(raw);
-        return true;
-    }
-
-    public unsafe float[] AuroraTableRead(int trackId, int osc)
-    {
-        ThrowIfDisposed();
-        long n = EngineNativeMethods.AuroraTableRead(_handle, trackId, osc, null, 0);
-        if (n <= 0 || n > int.MaxValue) return [];
-        var buf = new float[n];
-        fixed (float* p = buf) n = EngineNativeMethods.AuroraTableRead(_handle, trackId, osc, p, buf.LongLength);
-        return n == buf.LongLength ? buf : [];
-    }
-
-    public unsafe float[] AuroraTablePreview(int trackId, int osc, int repFrames, int gridFrames, int points)
-    {
-        ThrowIfDisposed();
-        int n = EngineNativeMethods.AuroraTablePreview(_handle, trackId, osc, repFrames, gridFrames, points, null, 0);
-        if (n <= 0) return [];
-        var buf = new float[n];
-        fixed (float* p = buf) n = EngineNativeMethods.AuroraTablePreview(_handle, trackId, osc, repFrames, gridFrames, points, p, buf.Length);
-        return n == buf.Length ? buf : [];
-    }
-
-    public unsafe byte[] AuroraState(int trackId, bool includeTables)
-    {
-        ThrowIfDisposed();
-        int n = EngineNativeMethods.AuroraState(_handle, trackId, includeTables ? 1 : 0, null, 0);
-        if (n <= 0) return [];
-        var buf = new byte[n];
-        fixed (byte* p = buf) n = EngineNativeMethods.AuroraState(_handle, trackId, includeTables ? 1 : 0, p, buf.Length);
-        return n == buf.Length ? buf : [];
-    }
-
-    private static unsafe AuroraTableInfo ToInfo(in Nota.Engine.Interop.NotaAuroraTableInfoRaw raw)
-    {
-        string hash, name;
-        fixed (byte* h = raw.Hash) hash = Convert.ToHexString(new ReadOnlySpan<byte>(h, 16)).ToLowerInvariant();
-        fixed (byte* n = raw.Name)
-        {
-            int len = 0;
-            while (len < 255 && n[len] != 0) len++;
-            name = System.Text.Encoding.UTF8.GetString(n, len);
-        }
-        return new AuroraTableInfo(raw.Frames, raw.Origin, raw.TruncatedLength != 0, raw.TruncatedFrames != 0,
-            raw.UseCustom != 0, raw.Missing != 0, raw.Serial, hash, name);
-    }
+    public static float[]? DecodeMono(string path, double maxSeconds, out double sampleRate)
+        => Nota.Engine.AudioMedia.DecodeMono(path, maxSeconds, out sampleRate);
 
     /// <summary>UI editing channel for the track's instrument (e.g. Nota Rhythm step patterns).</summary>
     public void InstrumentAction(int trackId, int id, int iarg, float farg)
-    { ThrowIfDisposed(); EngineNativeMethods.InstrumentAction(_handle, trackId, id, iarg, farg); }
+    {
+        ThrowIfDisposed();
+        TryTrack(trackId)?.SendInstrumentAction(id, iarg, farg);
+    }
 
     public bool SetInstrumentStateUndoable(int trackId, byte[] data)
-    { ThrowIfDisposed(); return EngineNativeMethods.InstrumentSetStateUndoable(_handle, trackId, data, data.Length) != 0; }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.SetInstrumentStateUndoable(data) ?? false;
+    }
 
     public bool SetTrackGrainSample(int trackId, string path, int rootNote = 60)
     {
         ThrowIfDisposed();
-        bool ok = EngineNativeMethods.SetTrackGrainSample(_handle, trackId, path, rootNote) != 0;
+        bool ok = TryTrack(trackId)?.SetGrainSample(path, rootNote) ?? false;
         if (ok && TryGetGrainInfo(trackId, out var info)) RememberSampleName(info.SampleId, path, keepBundleCopy: true);
         return ok;
     }
 
     public bool SetTrackGrainRoot(int trackId, int rootNote)
-    { ThrowIfDisposed(); return EngineNativeMethods.SetTrackGrainRoot(_handle, trackId, rootNote) != 0; }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.SetGrainRoot(rootNote) ?? false;
+    }
 
     public bool TryGetGrainInfo(int trackId, out NotaSamplerInfo info)
-    { ThrowIfDisposed(); return LegacyWireConversions.TrackGrainInfo(_handle, trackId, out info) != 0; }
+    {
+        ThrowIfDisposed();
+        if (TryTrack(trackId) is { } track && track.TryGetGrainInfo(out var sampler))
+        {
+            info = ToAppSamplerInfo(sampler);
+            return true;
+        }
+        info = default;
+        return false;
+    }
+
+    private Nota.Engine.RhythmMachine? FindRhythm(int trackId)
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.Rhythm;
+    }
 
     public bool SetRhythmVoiceSample(int trackId, int voice, string path)
     {
         ThrowIfDisposed();
-        bool ok = EngineNativeMethods.RhythmSetVoiceSample(_handle, trackId, voice, path) != 0;
+        bool ok = TryTrack(trackId)?.Rhythm.SetVoiceSample(voice, path) ?? false;
         if (ok && TryGetRhythmVoiceInfo(trackId, voice, out var vi)) RememberSampleName(vi.SampleId, path);
         return ok;
     }
     public bool TryGetRhythmVoiceInfo(int trackId, int voice, out NotaSamplerInfo info)
-    { ThrowIfDisposed(); return LegacyWireConversions.RhythmVoiceInfo(_handle, trackId, voice, out info) != 0; }
+    {
+        ThrowIfDisposed();
+        if (TryTrack(trackId) is { } track && track.Rhythm.TryGetVoiceInfo(voice, out var sampler))
+        {
+            info = ToAppSamplerInfo(sampler);
+            return true;
+        }
+        info = default;
+        return false;
+    }
     public int RhythmVoiceSource(int trackId, int voice)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceSource(_handle, trackId, voice); }
+        => FindRhythm(trackId)?.GetVoiceSource(voice) ?? -1;
 
     public int RhythmVoiceDeviceCount(int trackId, int voice)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceDeviceCount(_handle, trackId, voice); }
+        => FindRhythm(trackId)?.GetVoiceDeviceCount(voice) ?? 0;
     public int RhythmAddVoiceDevice(int trackId, int voice, int kind)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmAddVoiceDevice(_handle, trackId, voice, kind); }
+        => FindRhythm(trackId)?.AddVoiceDevice(voice, kind) ?? -1;
     public bool RhythmRemoveVoiceDevice(int trackId, int voice, int dev)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmRemoveVoiceDevice(_handle, trackId, voice, dev) != 0; }
+        => FindRhythm(trackId)?.RemoveVoiceDevice(voice, dev) ?? false;
     public void RhythmMoveVoiceDevice(int trackId, int voice, int from, int to)
-    { ThrowIfDisposed(); EngineNativeMethods.RhythmMoveVoiceDevice(_handle, trackId, voice, from, to); }
+        => FindRhythm(trackId)?.MoveVoiceDevice(voice, from, to);
     public string RhythmVoiceDeviceName(int trackId, int voice, int dev)
-    { ThrowIfDisposed(); return System.Runtime.InteropServices.Marshal.PtrToStringUTF8(EngineNativeMethods.RhythmVoiceDeviceName(_handle, trackId, voice, dev)) ?? ""; }
+        => FindRhythm(trackId)?.GetVoiceDeviceName(voice, dev) ?? "";
     public int RhythmVoiceDeviceBuiltinKind(int trackId, int voice, int dev)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceDeviceBuiltinKind(_handle, trackId, voice, dev); }
+        => FindRhythm(trackId)?.GetVoiceDeviceBuiltinKind(voice, dev) ?? -1;
     public int RhythmVoiceDeviceParamCount(int trackId, int voice, int dev)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceDeviceParamCount(_handle, trackId, voice, dev); }
+        => FindRhythm(trackId)?.GetVoiceDeviceParameterCount(voice, dev) ?? 0;
     public string RhythmVoiceDeviceParamName(int trackId, int voice, int dev, int param)
-    { ThrowIfDisposed(); return System.Runtime.InteropServices.Marshal.PtrToStringUTF8(EngineNativeMethods.RhythmVoiceDeviceParamName(_handle, trackId, voice, dev, param)) ?? ""; }
+        => FindRhythm(trackId)?.GetVoiceDeviceParameterName(voice, dev, param) ?? "";
     public float RhythmVoiceDeviceParamMin(int trackId, int voice, int dev, int param)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceDeviceParamMin(_handle, trackId, voice, dev, param); }
+        => FindRhythm(trackId)?.GetVoiceDeviceParameterMin(voice, dev, param) ?? 0;
     public float RhythmVoiceDeviceParamMax(int trackId, int voice, int dev, int param)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceDeviceParamMax(_handle, trackId, voice, dev, param); }
+        => FindRhythm(trackId)?.GetVoiceDeviceParameterMax(voice, dev, param) ?? 1f;
     public float RhythmVoiceDeviceParamGet(int trackId, int voice, int dev, int param)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceDeviceParamGet(_handle, trackId, voice, dev, param); }
+        => FindRhythm(trackId)?.GetVoiceDeviceParameter(voice, dev, param) ?? 0;
     public void RhythmVoiceDeviceParamSet(int trackId, int voice, int dev, int param, float value)
-    { ThrowIfDisposed(); EngineNativeMethods.RhythmVoiceDeviceParamSet(_handle, trackId, voice, dev, param, value); }
+        => FindRhythm(trackId)?.SetVoiceDeviceParameter(voice, dev, param, value);
     public bool RhythmVoiceDeviceBypassed(int trackId, int voice, int dev)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceDeviceBypassed(_handle, trackId, voice, dev) != 0; }
+        => FindRhythm(trackId)?.IsVoiceDeviceBypassed(voice, dev) ?? false;
     public void RhythmSetVoiceDeviceBypassed(int trackId, int voice, int dev, bool bypassed)
-    { ThrowIfDisposed(); EngineNativeMethods.RhythmSetVoiceDeviceBypassed(_handle, trackId, voice, dev, bypassed ? 1 : 0); }
+        => FindRhythm(trackId)?.SetVoiceDeviceBypassed(voice, dev, bypassed);
     public float RhythmVoiceDeviceGainReduction(int trackId, int voice, int dev)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceDeviceGainReduction(_handle, trackId, voice, dev); }
+        => FindRhythm(trackId)?.GetVoiceDeviceGainReduction(voice, dev) ?? 0;
     public int RhythmVoiceDeviceScope(int trackId, int voice, int dev, float[] outSamples, int maxSamples)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceDeviceScope(_handle, trackId, voice, dev, outSamples, maxSamples); }
+        => FindRhythm(trackId)?.ReadVoiceDeviceScope(voice, dev, outSamples, maxSamples) ?? 0;
     public int RhythmVoiceDeviceLayerWave(int trackId, int voice, int dev, int layer, float[] outSamples, int maxSamples)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmVoiceDeviceLayerWave(_handle, trackId, voice, dev, layer, outSamples, maxSamples); }
+        => FindRhythm(trackId)?.ReadVoiceDeviceLayerWave(voice, dev, layer, outSamples, maxSamples) ?? 0;
     public void RhythmVoiceDeviceAction(int trackId, int voice, int dev, int id, int iarg, float farg)
-    { ThrowIfDisposed(); EngineNativeMethods.RhythmVoiceDeviceAction(_handle, trackId, voice, dev, id, iarg, farg); }
+        => FindRhythm(trackId)?.SendVoiceDeviceAction(voice, dev, id, iarg, farg);
     public string RhythmVoiceDeviceText(int trackId, int voice, int dev, int id)
-    {
-        ThrowIfDisposed();
-        int n = EngineNativeMethods.RhythmVoiceDeviceText(_handle, trackId, voice, dev, id, null, 0);
-        if (n <= 0) return "";
-        var buf = new byte[n + 1];
-        EngineNativeMethods.RhythmVoiceDeviceText(_handle, trackId, voice, dev, id, buf, buf.Length);
-        return System.Text.Encoding.UTF8.GetString(buf, 0, n);
-    }
+        => FindRhythm(trackId)?.GetVoiceDeviceText(voice, dev, id) ?? "";
     public string RhythmKitName(int trackId)
-    { ThrowIfDisposed(); return System.Runtime.InteropServices.Marshal.PtrToStringUTF8(EngineNativeMethods.RhythmKitName(_handle, trackId)) ?? ""; }
+        => FindRhythm(trackId)?.KitName ?? "";
     public void RhythmSetKitName(int trackId, string name)
-    { ThrowIfDisposed(); EngineNativeMethods.RhythmSetKitName(_handle, trackId, name ?? ""); }
+    {
+        if (FindRhythm(trackId) is { } rhythm)
+            rhythm.KitName = name;
+    }
     public string RhythmMacroName(int trackId, int macro)
-    { ThrowIfDisposed(); return System.Runtime.InteropServices.Marshal.PtrToStringUTF8(EngineNativeMethods.RhythmMacroName(_handle, trackId, macro)) ?? ""; }
+        => FindRhythm(trackId)?.GetMacroName(macro) ?? "";
     public void RhythmSetMacroName(int trackId, int macro, string name)
-    { ThrowIfDisposed(); EngineNativeMethods.RhythmSetMacroName(_handle, trackId, macro, name ?? ""); }
+        => FindRhythm(trackId)?.SetMacroName(macro, name);
     public int RhythmAddMacroMapping(int trackId, int macro, int voice, int device, int param, float lo, float hi)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmAddMacroMapping(_handle, trackId, macro, voice, device, param, lo, hi); }
+        => FindRhythm(trackId)?.AddMacroMapping(macro, voice, device, param, lo, hi) ?? -1;
     public int RhythmMacroMappingCount(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmMacroMappingCount(_handle, trackId); }
+        => FindRhythm(trackId)?.MacroMappingCount ?? 0;
     public bool RhythmTryGetMacroMapping(int trackId, int index, out RackMacroMapping mapping, out int curve)
     {
-        ThrowIfDisposed();
-        bool ok = EngineNativeMethods.RhythmMacroMappingInfo(_handle, trackId, index, out int m, out int v, out int d, out int p, out float lo, out float hi, out curve) != 0;
-        mapping = ok ? new RackMacroMapping(m, v, d, p, lo, hi) : default;
-        return ok;
+        if (FindRhythm(trackId) is { } rhythm && rhythm.TryGetMacroMapping(index, out var value, out curve))
+        {
+            mapping = new RackMacroMapping(value.Macro, value.Chain, value.Device, value.Parameter, value.RangeMin, value.RangeMax);
+            return true;
+        }
+        mapping = default;
+        curve = 0;
+        return false;
     }
     public bool RhythmRemoveMacroMapping(int trackId, int index)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmRemoveMacroMapping(_handle, trackId, index) != 0; }
+        => FindRhythm(trackId)?.RemoveMacroMapping(index) ?? false;
     public bool RhythmSetMacroMappingRange(int trackId, int index, float lo, float hi)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmSetMacroMappingRange(_handle, trackId, index, lo, hi) != 0; }
+        => FindRhythm(trackId)?.SetMacroMappingRange(index, lo, hi) ?? false;
     public bool RhythmSetMacroMappingCurve(int trackId, int index, int curve)
-    { ThrowIfDisposed(); return EngineNativeMethods.RhythmSetMacroMappingCurve(_handle, trackId, index, curve) != 0; }
+        => FindRhythm(trackId)?.SetMacroMappingCurve(index, curve) ?? false;
     public void RhythmClearMacros(int trackId)
-    { ThrowIfDisposed(); EngineNativeMethods.RhythmClearMacros(_handle, trackId); }
+        => FindRhythm(trackId)?.ClearMacros();
 
     public int GrainPlayPositions(int trackId, float[] outPos)
-    { ThrowIfDisposed(); return EngineNativeMethods.TrackGrainPlayPositions(_handle, trackId, outPos, outPos.Length); }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.ReadGrainPlayPositions(outPos) ?? 0;
+    }
 
     public int InstrumentVoiceCount(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.TrackActiveVoices(_handle, trackId); }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.ActiveVoiceCount ?? -1;
+    }
 
     public int InstrumentHeldNotes(int trackId, int[] outNotes)
-    { ThrowIfDisposed(); return EngineNativeMethods.TrackHeldNotes(_handle, trackId, outNotes, outNotes.Length); }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.ReadHeldNotes(outNotes) ?? 0;
+    }
 
     public int InstrumentScope(int trackId, float[] outv)
-    { ThrowIfDisposed(); return EngineNativeMethods.TrackInstrumentScope(_handle, trackId, outv, outv.Length); }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.ReadInstrumentScope(outv) ?? 0;
+    }
 
     public int InstrumentOutput(int trackId, float[] outv)
-    { ThrowIfDisposed(); return EngineNativeMethods.TrackInstrumentOutput(_handle, trackId, outv, outv.Length); }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.ReadInstrumentOutput(outv) ?? 0;
+    }
 
     // ---- External MIDI (specs/115) -------------------------------------------------------------
 
@@ -1582,60 +1558,46 @@ public sealed partial class NotaEngine
     public bool SetExternalMidi(int trackId, string outputUid, int channel, string outputName = "", string roleId = "")
     {
         ThrowIfDisposed();
-        return EngineNativeMethods.ExternalMidiSet(_handle, trackId, outputUid ?? "", outputName ?? "", roleId ?? "", channel)
-               == EngineResult.Ok;
+        return TryTrack(trackId)?.SetExternalMidi(outputUid, channel, outputName, roleId) ?? false;
     }
 
     public ExternalMidiDestination? GetExternalMidi(int trackId)
     {
         ThrowIfDisposed();
-        int channel = EngineNativeMethods.ExternalMidiChannel(_handle, trackId);
-        if (channel < 0) return null;
-        string Text(int field)
-        {
-            int n = EngineNativeMethods.ExternalMidiText(_handle, trackId, field, null, 0);
-            if (n <= 0) return "";
-            var buf = new byte[n + 1];
-            EngineNativeMethods.ExternalMidiText(_handle, trackId, field, buf, buf.Length);
-            return System.Text.Encoding.UTF8.GetString(buf, 0, n);
-        }
-        return new ExternalMidiDestination(Text(0), channel, Text(1), Text(2));
+        return TryTrack(trackId)?.GetExternalMidi() is { } destination
+            ? new ExternalMidiDestination(destination.OutputUid, destination.Channel, destination.OutputName, destination.RoleId)
+            : null;
     }
 
     public int ExternalMidiStatus(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.ExternalMidiStatus(_handle, trackId); }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.ExternalMidiStatus ?? -1;
+    }
 
     public uint ExternalMidiDropped(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.ExternalMidiDropped(_handle, trackId); }
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.ExternalMidiDropped ?? 0;
+    }
 
     public IReadOnlyList<MidiOutputRole> MidiRoles()
     {
         ThrowIfDisposed();
-        int n = EngineNativeMethods.MidiRoleCount(_handle);
-        var list = new List<MidiOutputRole>(n);
-        for (int i = 0; i < n; i++)
-        {
-            string Text(int field)
-            {
-                int len = EngineNativeMethods.MidiRoleText(_handle, i, field, null, 0);
-                if (len <= 0) return "";
-                var buf = new byte[len + 1];
-                EngineNativeMethods.MidiRoleText(_handle, i, field, buf, buf.Length);
-                return System.Text.Encoding.UTF8.GetString(buf, 0, len);
-            }
-            list.Add(new MidiOutputRole(Text(0), Text(1), Text(2), Text(3)));
-        }
-        return list;
+        return _engine.Midi.GetRoles().Select(static role =>
+            new MidiOutputRole(role.Id, role.Name, role.OutputUid ?? "", role.OutputName ?? "")).ToArray();
     }
 
     public bool SetMidiRoles(IReadOnlyList<MidiOutputRole> roles)
     {
         ThrowIfDisposed();
-        return EngineNativeMethods.MidiRolesSet(_handle, roles.Select(r => r.Id).ToArray(), roles.Select(r => r.Name).ToArray(),
-                   roles.Select(r => r.OutputUid ?? "").ToArray(), roles.Select(r => r.OutputName ?? "").ToArray(), roles.Count)
-               == EngineResult.Ok;
+        return _engine.Midi.SetRoles(roles.Select(static role =>
+            new Nota.Engine.MidiRoleInfo(role.Id, role.Name, role.OutputUid, role.OutputName)).ToArray());
     }
 
     public bool RebindMidiRole(string roleId, string outputUid, string outputName)
-    { ThrowIfDisposed(); return EngineNativeMethods.MidiRoleRebind(_handle, roleId, outputUid ?? "", outputName ?? "") == EngineResult.Ok; }
+    {
+        ThrowIfDisposed();
+        return _engine.Midi.RebindRole(roleId, outputUid, outputName);
+    }
 }

@@ -217,28 +217,28 @@ internal static class SessionInputTests
         using var e = new NotaEngine();
         int keys = e.AddInstrumentTrack(), drums = e.AddInstrumentTrack(), aud = e.AddAudioTrack();
         bool Armed(int id) { for (int i = 0; i < e.TrackCount; i++) if (e.TryGetTrackInfo(i, out var t) && t.Id == id) return t.Armed != 0; return false; }
-        TrackArm.Set(e, keys, true, additive: false);
-        bool changed = TrackArm.Set(e, drums, true, additive: false);
+        TrackArm.Set(e.RawEngine, keys, true, additive: false);
+        bool changed = TrackArm.Set(e.RawEngine, drums, true, additive: false);
         yield return (changed && Armed(drums) && !Armed(keys), "a plain arm click arms that track alone");
-        TrackArm.Set(e, aud, true, additive: true);
+        TrackArm.Set(e.RawEngine, aud, true, additive: true);
         yield return (Armed(drums) && Armed(aud), "⌘-click arms another track and keeps the first");
-        TrackArm.Set(e, aud, false, additive: false);
+        TrackArm.Set(e.RawEngine, aud, false, additive: false);
         yield return (Armed(drums) && !Armed(aud), "disarming leaves the other tracks armed");
 
         // Arm-on-select: the selection moves the one arm to the instrument track you're on…
-        TrackArm.Set(e, drums, false, additive: false);
-        yield return (TrackArm.FollowSelection(e, keys) && Armed(keys), "selecting an instrument track arms it");
-        yield return (TrackArm.FollowSelection(e, drums) && Armed(drums) && !Armed(keys), "…and selecting another moves the arm to it");
+        TrackArm.Set(e.RawEngine, drums, false, additive: false);
+        yield return (TrackArm.FollowSelection(e.RawEngine, keys) && Armed(keys), "selecting an instrument track arms it");
+        yield return (TrackArm.FollowSelection(e.RawEngine, drums) && Armed(drums) && !Armed(keys), "…and selecting another moves the arm to it");
         // …but leaves alone an audio track, and a set armed by hand.
-        yield return (!TrackArm.FollowSelection(e, aud) && !Armed(aud) && Armed(drums), "selecting an audio track doesn't arm it");
-        TrackArm.Set(e, keys, true, additive: true);
-        yield return (!TrackArm.FollowSelection(e, drums) && Armed(keys) && Armed(drums), "two armed tracks stay armed when the selection moves");
+        yield return (!TrackArm.FollowSelection(e.RawEngine, aud) && !Armed(aud) && Armed(drums), "selecting an audio track doesn't arm it");
+        TrackArm.Set(e.RawEngine, keys, true, additive: true);
+        yield return (!TrackArm.FollowSelection(e.RawEngine, drums) && Armed(keys) && Armed(drums), "two armed tracks stay armed when the selection moves");
         int synth = e.AddInstrumentTrack();
-        yield return (!TrackArm.FollowSelection(e, synth) && !Armed(synth), "…and a new track doesn't take the arm from them");
-        TrackArm.Set(e, keys, false, additive: false);
-        TrackArm.Set(e, drums, false, additive: false);
-        TrackArm.Set(e, aud, true, additive: false);
-        yield return (!TrackArm.FollowSelection(e, synth) && Armed(aud), "an armed audio track keeps its arm");
+        yield return (!TrackArm.FollowSelection(e.RawEngine, synth) && !Armed(synth), "…and a new track doesn't take the arm from them");
+        TrackArm.Set(e.RawEngine, keys, false, additive: false);
+        TrackArm.Set(e.RawEngine, drums, false, additive: false);
+        TrackArm.Set(e.RawEngine, aud, true, additive: false);
+        yield return (!TrackArm.FollowSelection(e.RawEngine, synth) && Armed(aud), "an armed audio track keeps its arm");
     }
 
     // A key held on an armed track, then the track disarmed (by its button, or by the arm moving
@@ -251,11 +251,11 @@ internal static class SessionInputTests
             int keys = e.AddInstrumentTrack(), other = e.AddInstrumentTrack();
             e.SetTrackBuiltinInstrument(keys, 0);
             e.SetTrackBuiltinInstrument(other, 0);
-            TrackArm.Set(e, keys, true, additive: false);
+            TrackArm.Set(e.RawEngine, keys, true, additive: false);
             e.NoteOn(60, 0.9f);
             float held = Peak(e, 0.5);
-            if (bySelection) TrackArm.FollowSelection(e, other);
-            else TrackArm.Set(e, keys, false, additive: false);
+            if (bySelection) TrackArm.FollowSelection(e.RawEngine, other);
+            else TrackArm.Set(e.RawEngine, keys, false, additive: false);
             Beats(e, 2.0);                     // past the release, the key still down
             float after = Peak(e, 0.5);
             e.NoteOff(60);
@@ -276,12 +276,12 @@ internal static class SessionInputTests
             int keys = e.AddInstrumentTrack();
             e.SetTrackBuiltinInstrument(keys, 0);
             int clip = e.AddMidiClip(keys, 16.0, 4.0);
-            TrackArm.Set(e, keys, true, additive: false);
+            TrackArm.Set(e.RawEngine, keys, true, additive: false);
             e.NoteOn(60, 0.9f);
             float held = Peak(e, 0.5);
             e.SetClipNotes(keys, clip, new[] { new NotaNote(67, 0.0, 1.0, 0.8f) });
             Beats(e, 0.5);
-            TrackArm.Set(e, keys, false, additive: false);
+            TrackArm.Set(e.RawEngine, keys, false, additive: false);
             Beats(e, 2.0);
             float after = Peak(e, 0.5);
             e.NoteOff(60);
@@ -295,14 +295,14 @@ internal static class SessionInputTests
             e.SetLaunchQuant(0.0);
             int keys = e.AddInstrumentTrack();
             e.SetTrackBuiltinInstrument(keys, 0);
-            TrackArm.Set(e, keys, true, additive: false);
+            TrackArm.Set(e.RawEngine, keys, true, additive: false);
             e.Seek(0);
             Beats(e, 0.01);
             e.RecordSessionSlot(keys, 0);
             Beats(e, 1.0);
             e.NoteOn(64, 0.9f);
             float held = Peak(e, 0.5);
-            TrackArm.Set(e, keys, false, additive: false);
+            TrackArm.Set(e.RawEngine, keys, false, additive: false);
             Beats(e, 2.0);
             float after = Peak(e, 0.5);
             e.NoteOff(64);
@@ -319,12 +319,12 @@ internal static class SessionInputTests
             e.SetTrackBuiltinInstrument(src, 0);
             e.SetTrackBuiltinInstrument(dst, 0);
             e.SetTrackMidiSource(dst, src);
-            TrackArm.Set(e, src, true, additive: false);
+            TrackArm.Set(e.RawEngine, src, true, additive: false);
             e.NoteOn(60, 0.9f);
             float held = Peak(e, 0.5);
             e.SetTrackBuiltinInstrument(src, 0);           // the source's instrument replaced
             Beats(e, 0.5);
-            TrackArm.Set(e, src, false, additive: false);
+            TrackArm.Set(e.RawEngine, src, false, additive: false);
             Beats(e, 2.0);
             float after = Peak(e, 0.5);
             e.NoteOff(60);
@@ -338,13 +338,13 @@ internal static class SessionInputTests
             {
                 int t = e.AddInstrumentTrack();
                 e.SetTrackBuiltinInstrument(t, 0);
-                TrackArm.Set(e, t, true, additive: k > 0);
+                TrackArm.Set(e.RawEngine, t, true, additive: k > 0);
                 all.Add(t);
             }
             int last = e.AddInstrumentTrack();
             e.NoteOn(60, 0.5f);
             float held = Peak(e, 0.5);
-            TrackArm.Set(e, last, true, additive: false); // disarms all seventy at once (past one block's 64 releases)
+            TrackArm.Set(e.RawEngine, last, true, additive: false); // disarms all seventy at once (past one block's 64 releases)
             Beats(e, 1.0);
             float after = Peak(e, 0.5);
             e.NoteOff(60);
@@ -364,13 +364,13 @@ internal static class SessionInputTests
         int a = e.AddInstrumentTrack(), b = e.AddInstrumentTrack();
         e.SetTrackBuiltinInstrument(a, 0);
         e.SetTrackBuiltinInstrument(b, 0);
-        TrackArm.Set(e, a, true, additive: false);
-        TrackArm.Set(e, b, true, additive: true);
+        TrackArm.Set(e.RawEngine, a, true, additive: false);
+        TrackArm.Set(e.RawEngine, b, true, additive: true);
         e.Play();
         Beats(e, 1.0);
         e.NoteOn(62, 0.8f);
         Beats(e, 0.5);
-        TrackArm.Set(e, a, false, additive: true);
+        TrackArm.Set(e.RawEngine, a, false, additive: true);
         Beats(e, 0.5);
         e.SetRecording(true);              // the take goes to b, the key still down
         Beats(e, 1.0);
@@ -398,13 +398,13 @@ internal static class SessionInputTests
         e.SetTrackBuiltinInstrument(b, 0);
         int clip = e.AddMidiClip(a, 0.0, 8.0);
         e.SetClipNotes(a, clip, new[] { new NotaNote(64, 0.0, 8.0, 0.8f) });
-        TrackArm.Set(e, a, true, additive: false);
+        TrackArm.Set(e.RawEngine, a, true, additive: false);
         e.Seek(0.0);
         e.Play();
         Beats(e, 0.5);
         e.TrackNoteOn(b, 64, 0.8f);
         Beats(e, 0.5);
-        TrackArm.Set(e, a, false, additive: false);
+        TrackArm.Set(e.RawEngine, a, false, additive: false);
         float peak = 0;
         var buf = new float[Chunk * 2];
         for (int k = 0; k < 64; k++)

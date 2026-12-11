@@ -15,6 +15,8 @@ public static class PluginHost
     /// <summary>Service plug-in host events on the host's UI thread.</summary>
     public static int Pump() => NativeMethods.PluginHostPump();
 
+    public static void OpenTestWindow() => EngineException.Check(NativeMethods.PluginHostOpenTestWindow(), nameof(OpenTestWindow));
+
     /// <summary>Scan through the matching native scanner worker. This call blocks.</summary>
     public static int Scan(string workerPath, string? directory = null, bool retryFailed = false)
     {
@@ -78,7 +80,6 @@ public static class PluginHost
 
     public static void SetAutoloadScope(bool enabled) => NativeMethods.PluginHostAutoloadScope(enabled ? 1 : 0);
     public static string TakeFrozenPluginNotice() => Utf8(NativeMethods.PluginHostFrozenNotice()) ?? "";
-    public static void SetPathRoot(string name, string path) => NativeMethods.PathRootSet(name, path ?? "");
 
     public static void SetEditorTypingKeys(int[] tokenChars)
     {
@@ -95,24 +96,11 @@ public static class PluginHost
         return NativeMethods.EditorKeysDrain(tokenChars, down, Math.Min(tokenChars.Length, down.Length));
     }
 
-    public static float[][] SpectrumAnalyzeOffline(float[] mono, double sampleRate, int hop, double dt, int maxFrames)
-    {
-        ArgumentNullException.ThrowIfNull(mono);
-        const int points = 256;
-        var flat = new float[maxFrames * points];
-        int count = NativeMethods.SpectrumAnalyzeOffline(mono, mono.Length, sampleRate, hop, dt, flat, maxFrames);
-        int valid = Math.Max(0, count);
-        var frames = new float[valid][];
-        for (int i = 0; i < valid; i++)
-            frames[i] = flat.AsSpan(i * points, points).ToArray();
-        return frames;
-    }
+    public static bool RunFxSelfTest() => NativeMethods.FxSelfTest() != 0;
+    public static bool RunPdcSelfTest() => NativeMethods.PdcSelfTest() != 0;
+    public static int RunPluginEditorSleepSelfTest(int catalogIndex) => NativeMethods.PluginEditorSleepSelfTest(catalogIndex);
 
-    internal static bool RunFxSelfTest() => NativeMethods.FxSelfTest() != 0;
-    internal static bool RunPdcSelfTest() => NativeMethods.PdcSelfTest() != 0;
-    internal static int RunPluginEditorSleepSelfTest(int catalogIndex) => NativeMethods.PluginEditorSleepSelfTest(catalogIndex);
-
-    internal static int ScanNative(string workerPath, string? directory, bool retryFailed) => directory is null && !retryFailed
+    private static int ScanNative(string workerPath, string? directory, bool retryFailed) => directory is null && !retryFailed
         ? NativeMethods.PluginHostScan(workerPath) : NativeMethods.PluginHostScanEx(workerPath, directory, retryFailed ? 1 : 0);
 
     private static string? Utf8(IntPtr value) => Marshal.PtrToStringUTF8(value);

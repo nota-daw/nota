@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Engine contract data: the blittable value types the audio-engine port exchanges
-// with callers. They mirror the native structs 1:1 and carry [StructLayout] so the
-// Infrastructure P/Invoke layer can marshal them without a copy. Kept in the
-// Application layer (not Infrastructure) so IAudioEngine — and the ViewModels that
-// depend on it — never reach across into Infrastructure.
-
-using System.Runtime.InteropServices;
+// Managed values exchanged through IAudioEngine. The infrastructure adapter maps
+// them to the Nota.Engine API.
 
 namespace Nota.Application;
 
 /// <summary>A time signature beginning at a zero-based bar number.</summary>
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public readonly record struct MeterMarker(int Bar, int Numerator, int Denominator, int ClickCount = 0, ulong ClickAccents = 0,
     int GridCount = 0, uint GridAccents = 0);
 
@@ -20,11 +14,9 @@ public readonly record struct ClickPatternPreset(int ClickCount, ulong ClickAcce
 
 public sealed record ClickSounds(string? Normal = null, string? Strong = null);
 
-[StructLayout(LayoutKind.Sequential)]
 public readonly record struct TempoMappingPreview(double Seconds, double MinimumSeconds,
     double MaximumSeconds, double BpmBefore, double BpmAfter);
 
-[StructLayout(LayoutKind.Sequential)]
 public readonly record struct RetainedAudioTiming(double OriginalStartBeat, double FlatBpm,
     double StartSeconds, double EndSeconds);
 
@@ -43,7 +35,6 @@ public enum RetryTakeResult
 
 /// <summary>A MIDI note, blittable and laid out to match the native NotaNoteData
 /// struct. Times are in beats, relative to the containing clip's start.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaNote(int pitch, double startBeat, double lengthBeats, float velocity)
 {
     public int Pitch = pitch;
@@ -68,7 +59,6 @@ public struct NotaNote(int pitch, double startBeat, double lengthBeats, float ve
 
 /// <summary>One articulation of a compiled articulation map (specs/085). Matches native
 /// NotaArticulationEntry: ids &gt; 0 and strictly ascending; actions are [ActionStart, ActionStart + ActionCount).</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaArticulationEntry
 {
     public int Id;
@@ -81,7 +71,6 @@ public struct NotaArticulationEntry
 }
 
 /// <summary>One MIDI action of a compiled articulation map. Matches native NotaArticulationAction.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaArticulationAction
 {
     /// <summary>0 keyswitch, 1 control change, 2 program change, 3 bank select MSB, 4 bank select LSB.</summary>
@@ -94,7 +83,6 @@ public struct NotaArticulationAction
 
 /// <summary>One breakpoint of a note's recorded expression (MPE). Matches native NotaExprPoint:
 /// Beat is the offset from the note's start; Value is semitones for Bend, 0..1 otherwise.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaExprPoint(NoteExpressionDim dim, float beat, float value)
 {
     public NoteExpressionDim Dim = dim;
@@ -102,20 +90,7 @@ public struct NotaExprPoint(NoteExpressionDim dim, float beat, float value)
     public float Value = value;
 }
 
-/// <summary>A note held into the in-progress MIDI take (live-recording preview). Matches native
-/// NotaRecordHeldNote. StartBeat is an absolute timeline beat for an arrangement take (it may
-/// precede the take's clip and be negative — played on the count-in), slot-local for Session.</summary>
-[StructLayout(LayoutKind.Sequential)]
-public struct NotaRecordHeldNote
-{
-    public int Pitch;
-    public int Source;      // 0 live input, 1 routed MIDI ("MIDI In")
-    public double StartBeat;
-    public float Velocity;
-}
-
 /// <summary>Track summary for the Arrangement View. Matches native NotaTrackInfo.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaTrackInfo
 {
     public int Id;
@@ -134,7 +109,6 @@ public struct NotaTrackInfo
 }
 
 /// <summary>Clip geometry on the timeline. Matches native NotaClipInfo.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaClipInfo
 {
     public double StartBeat;
@@ -147,7 +121,6 @@ public struct NotaClipInfo
 }
 
 /// <summary>Full audio-clip geometry for project save. Matches native NotaAudioClipInfo (M7-6b).</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaAudioClipInfo
 {
     public double StartBeat;
@@ -167,7 +140,6 @@ public struct NotaAudioClipInfo
 /// <summary>One take of an audio loop recording (specs/067). Matches native NotaTakeInfo. Every
 /// take of a recording has a loop-length buffer whose frame 0 sits at <see cref="OriginBeat"/>;
 /// the pass recorded <see cref="StartBeat"/> .. + <see cref="LengthBeats"/> of it.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaTakeInfo
 {
     public int Id;          // comp clips carry it (IAudioEngine.ClipTakeId)
@@ -188,7 +160,6 @@ public struct NotaTakeInfo
 /// Decay falls to <see cref="Sustain"/>, release fades to 0 over the clip's last
 /// <see cref="ReleaseBeats"/>. <see cref="Identity"/> (the default for every clip) plays the
 /// sample at its full length and level.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct ClipAdsr
 {
     public double AttackBeats;
@@ -229,7 +200,6 @@ public struct ClipAdsr
 }
 
 /// <summary>Decoded-sample metadata. Matches native NotaSampleInfo (M7-6b).</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaSampleInfo
 {
     public int Channels;
@@ -238,7 +208,6 @@ public struct NotaSampleInfo
 }
 
 /// <summary>Built-in Sampler settings. Matches native NotaSamplerInfo (M7-6b).</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaSamplerInfo
 {
     public long SampleId;
@@ -249,7 +218,6 @@ public struct NotaSamplerInfo
 /// <summary>Nota Mosaic's loading state. Matches native NotaMosaicStatus. State: 0 empty ·
 /// 1 loading · 2 ready; Disk* are the files' bytes on disk (progress), RamBytes the decoded
 /// samples' size; Missing = files that didn't decode.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaMosaicStatus
 {
     public int State;
@@ -263,26 +231,7 @@ public struct NotaMosaicStatus
     public long RamBytes;
 }
 
-/// <summary>A Nota Aurora custom wavetable, as the engine reports it (specs/053): its frame
-/// count (0 = the slot is empty), how the file was read (0 wavetable file, 1 single cycle,
-/// 2 recording), whether it was cut to 60 s or 256 frames, and, for a track's slot, the source
-/// flag and whether a project could not restore it (then <see cref="Name"/> is the name it had).
-/// <see cref="Serial"/> changes whenever the slot's table does; <see cref="Hash"/> is the
-/// engine's 128-bit content hash of the frames, as hex.</summary>
-public readonly record struct AuroraTableInfo(int Frames, int Origin, bool TruncatedLength, bool TruncatedFrames,
-    bool UseCustom, bool Missing, uint Serial, string Hash, string Name)
-{
-    public bool HasTable => Frames > 0;
-}
-
-/// <summary>Results of the Aurora table builders (native NOTA_AURORA_*).</summary>
-public static class AuroraTableResult
-{
-    public const int Ok = 0, ErrDecode = -1, ErrFormat = -2, ErrSilent = -3, ErrEmpty = -4, ErrArgs = -5;
-}
-
 /// <summary>Captured session audio take. Matches native NotaSessionAudioSlot (M7-6b).</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaSessionAudioSlot
 {
     public long SampleId;
@@ -313,21 +262,6 @@ public enum SessionFollowAction { None = 0, Stop, Again, Previous, Next, First, 
 /// Color is a track-palette index (-1 = the track's colour); QuantBeats &lt; 0 = global;
 /// ChanceA/B are relative weights 0..100; FollowBeats 0 = one pass. FollowBypass 1 holds
 /// the clip's follow actions without changing them (#499).</summary>
-/// <summary>One Session clip the running take has heard so far (#971): what the Arrangement draws
-/// while recording, before the clips are written at stop. Matches native NotaPassSpan.</summary>
-[StructLayout(LayoutKind.Sequential)]
-public struct NotaPassSpan
-{
-    public int TrackId;
-    public int Slot;
-    public double StartBeat;
-    public double EndBeat;
-    public double SlotPos;
-    public int Open;
-    public int Warped;
-}
-
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaSessionClipProps
 {
     public int Color;
@@ -351,7 +285,6 @@ public enum SlotTakeMode { Global = 0, Open = 1, Fixed = 2 }
 
 /// <summary>A Session slot's next-take length (#503). Matches native NotaSlotTakeLength.
 /// Bars 0..64 and Beats 0..beats-per-bar-1 apply to Fixed only (1 beat .. 64 bars).</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaSlotTakeLength
 {
     public int Mode;
@@ -369,7 +302,6 @@ public enum SlotLandingAction { Off = 0, NextScene = 1, Scene = 2 }
 /// <summary>A Session slot's landing rule (#481). Matches native NotaSlotLandingRule. Scene is the
 /// target for <see cref="SlotLandingAction.Scene"/>; QuantBeats &lt; 0 = the global launch quantum,
 /// 0 = at once, else up to <see cref="MaxQuantBeats"/>.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaSlotLandingRule
 {
     public int Action;
@@ -386,7 +318,6 @@ public struct NotaSlotLandingRule
 
 /// <summary>Scene row properties. Matches native NotaSceneProps (Session P0). Color is a
 /// track-palette index (-1 = neutral); Tempo / SigNum+SigDen &gt; 0 apply on launch.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaSceneProps
 {
     public int Color;
@@ -414,7 +345,6 @@ public enum SampleLoadPolicy
 }
 
 /// <summary>Native disk-streaming statistics returned by <see cref="IAudioEngine.GetStreamingStats"/>.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaStreamingStats
 {
     public int ActiveStreams;
@@ -435,7 +365,6 @@ public enum HybridBufferMode
 }
 
 /// <summary>Native hybrid lookahead buffer statistics returned by <see cref="IAudioEngine.GetHybridStats"/>.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaHybridBufferStats
 {
     public int Active;
@@ -456,7 +385,6 @@ public enum PluginSleepMode
 }
 
 /// <summary>Single track's post-fader meter reading returned by <see cref="IAudioEngine.ReadTrackMeters"/>.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public readonly record struct TrackMeterReading(int TrackId, NotaMeter Meter);
 
 /// <summary>Reusable per-view scratch cache for single-call batch track meter polling.</summary>
@@ -486,7 +414,6 @@ public sealed class TrackMeterBatch
 }
 
 /// <summary>Post-fader level meter (linear 0..1). Matches native NotaMeter (M6-2).</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct NotaMeter
 {
     public float PeakL;
@@ -633,7 +560,6 @@ public readonly record struct InputPick(int First, int Width)
 /// <summary>One Stereo Map row (specs/008), laid out like native NotaStereoMeasure: what a
 /// track / return / the master sends to the master, averaged over ~300 ms. Balance is on the
 /// pan scale (a mono source panned to p reads p); width = 1 − correlation, clamped 0..1.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct StereoMeasure
 {
     public int TrackId;
@@ -653,7 +579,6 @@ public enum MixKind { TrackVolume = 0, TrackPan = 1, MasterVolume = 2, DevicePar
 /// <see cref="TrackId"/> is ignored for the master volume; <see cref="DeviceIndex"/> /
 /// <see cref="ParamIndex"/> address a device parameter (−1 otherwise; a plugin parameter's
 /// device −1 is the track's instrument).</summary>
-[StructLayout(LayoutKind.Sequential)]
 public readonly record struct MixTarget(MixKind Kind, int TrackId, int DeviceIndex = -1, int ParamIndex = -1)
 {
     public static MixTarget Volume(int trackId) => new(MixKind.TrackVolume, trackId);
@@ -751,7 +676,6 @@ public enum NoteExpressionDim { Bend = 0, Pressure = 1, Slide = 2, Sustain = 3 }
 /// <summary>An automation breakpoint, blittable and laid out to match native
 /// NotaAutomationPoint (M9). Value is in the target's native units; Curve (M9-D)
 /// shapes the segment to the next point (0 linear, [-1,1]).</summary>
-[StructLayout(LayoutKind.Sequential)]
 public struct AutomationPoint(double beat, float value, float curve = 0f)
 {
     public double Beat = beat;
@@ -771,9 +695,6 @@ public enum AudioSystem { Wasapi = 0, Asio = 1 }
 
 /// <summary>What the audio driver asked for since the last poll (NotaAudioDeviceEvent).</summary>
 public enum AudioDeviceEvent { None = 0, ResetRequested = 1, DriverFailed = 2 }
-
-/// <summary>A MIDI input source: a stable UID (persistence key) and a display name (M7-2).</summary>
-public readonly record struct MidiDevice(string Uid, string Name);
 
 /// <summary>A connected MIDI input as the engine's MIDI thread numbers it (specs/051): the
 /// source index its events carry, a stable uid, the display name, and the output of the same
@@ -808,28 +729,12 @@ public readonly record struct MidiSentMessage(byte[] Bytes, ulong DueNs);
 /// message goes to the surface queue instead of the instruments. Status 0x80 note (on and
 /// off), 0xB0 CC, 0xD0 channel pressure, 0xE0 pitch bend; WholePort = 1 claims every channel
 /// message of the source.</summary>
-[StructLayout(LayoutKind.Sequential)]
 public readonly record struct MidiClaim(int Source, int WholePort, int Status, int Channel, int Data1)
 {
     public static MidiClaim Whole(int source) => new(source, 1, 0, 0, 0);
     public static MidiClaim Cc(int source, int channel, int cc) => new(source, 0, 0xB0, channel, cc);
     public static MidiClaim Note(int source, int channel, int note) => new(source, 0, 0x80, channel, note);
     public static MidiClaim PitchBend(int source, int channel) => new(source, 0, 0xE0, channel, 0);
-}
-
-/// <summary>A game controller usable as a live note source (macOS v1). The UID is
-/// the stable IORegistryEntryID stringified; the name is the HID product string.</summary>
-public readonly record struct GamepadDevice(string Uid, string Name);
-
-/// <summary>One gamepad button edge, blittable and matching NotaGamepadButtonEvent
-/// in the native C ABI. Pad is the slot for the pad that pressed it (a session-
-/// local index; pads are matched back to <see cref="GamepadDevice"/> by it).</summary>
-[StructLayout(LayoutKind.Sequential)]
-public struct GamepadButtonEvent
-{
-    public int Pressed;   // 1 = down, 0 = up
-    public int ButtonId;  // 1..N = HID usage; GamepadButton.Dpad* for the d-pad
-    public int Pad;       // pad slot at the time of the event
 }
 
 /// <summary>Stable ids for the gamepad d-pad (resolved from a hatswitch). All other
@@ -844,7 +749,7 @@ public enum GamepadButton
 }
 
 /// <summary>The pad's continuous controls, in the order
-/// <see cref="IAudioEngine.GamepadAxisValues"/> writes them. Values are 0..127: a stick
+/// the gamepad input API writes them. Values are 0..127: a stick
 /// axis is bipolar and rests at 64, trigger travel is unipolar and rests at 0. The
 /// triggers also fire L2/R2 button edges — the edge plays a note, the travel drives a
 /// mapped parameter.</summary>

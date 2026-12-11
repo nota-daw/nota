@@ -9,6 +9,7 @@
 // <dir>/scenario.nota (the same project with a generated 256-frame table on both
 // oscillators of every Aurora).
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Infrastructure;
 
@@ -35,12 +36,12 @@ internal static class AuroraFixtures
         WriteMono(P("silence.wav"), new float[44100]);
         WriteMono(P("sweep-3s.wav"), Sweep(44100 * 3, 44100));
         // A two-second stereo "vowel": a buzz through two moving formants, as FLAC.
-        using (var enc = new NativeEncoder(P("vowel-2s.flac"), 44100, 2, WavBitDepth.Pcm16))
+        using (var enc = Nota.Engine.AudioEncoder.OpenFlac(P("vowel-2s.flac"), 44100, 16))
         {
             var v = Vowel(44100 * 2, 44100);
             var st = new float[v.Length * 2];
             for (int i = 0; i < v.Length; i++) { st[2 * i] = v[i]; st[2 * i + 1] = v[i] * 0.8f; }
-            enc.WriteFrames(st, v.Length);
+            enc.Write(st, v.Length);
             enc.Close();
         }
         File.WriteAllBytes(P("broken.wav"), "RIFF\u0010\0\0\0WAVEjunkjunk"u8.ToArray());
@@ -157,9 +158,10 @@ internal static class AuroraFixtures
             if (tables is null) continue;
             for (int o = 0; o < 2; o++)
             {
-                if (eng.AuroraTableFromFrames(tables[o], 256, o == 0 ? "morph-256" : "sweep-256", 0, out var h) != 0) return 1;
-                try { eng.AuroraSetTable(t, o, h, undoable: false); }
-                finally { eng.AuroraTableFree(h); }
+                if (AuroraWavetable.FromFrames(tables[o], 256, o == 0 ? "morph-256" : "sweep-256", 0, out var table)
+                    != AuroraWavetableResult.Ok || table is null) return 1;
+                using (table)
+                    eng.AuroraSetTable(t, o, table, undoable: false);
             }
         }
         eng.SetLoop(true, 0, 16);   // the four bars loop

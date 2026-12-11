@@ -219,8 +219,8 @@ internal static class SkinPreviewRenderer
 
     private static Control? Build(Surface s, SampleScene scene) => s.Name switch
     {
-        "arrangement" => new ArrangementView { Engine = scene.Engine },
-        "mixer" => new MixerView(scene.Engine),
+        "arrangement" => new ArrangementView(scene.LiveEngine, scene.Engine),
+        "mixer" => new MixerView(scene.LiveEngine, scene.Engine),
         "device-rack" => new DeviceChainView(scene.Engine, App.Services.GetRequiredService<IFactoryPresets>()),
         "piano-roll" => PianoRoll(scene),
         "menu" => Menu(scene),
@@ -257,7 +257,7 @@ internal static class SkinPreviewRenderer
     // to render here), with the first row hovered.
     private static Control? Menu(SampleScene scene)
     {
-        var arrangement = new ArrangementView { Engine = scene.Engine };
+        var arrangement = new ArrangementView(scene.LiveEngine, scene.Engine);
         var flyout = arrangement.BuildTrackMenu(arrangement, scene.Keys);
         if (flyout is null) return null;
         var items = flyout.Items.OfType<Control>().ToList();

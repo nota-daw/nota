@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
 // Browser preset audition: resolves a row (factory preset, saved .notapreset, drum kit, bare
-// built-in device) into an offline render plan — the chain to build on an IAuditionRig and the
+// built-in device) into an offline render plan — the chain to build on an AuditionRig and the
 // phrase to play through it. Instruments get a phrase that suits the sound (a pad holds a
 // chord, a bass plays a riff), picked from the preset's category and the device; kits (Drum
 // Rack, Nota Rhythm) play a groove on their own pads (PresetAudition.Kits.cs); MIDI effects
@@ -10,12 +10,14 @@
 // track — a part or a genre loop (PresetAudition.Tracks.cs), chosen per device unless the
 // user picks — or the sample selected in the Files tab.
 
+using Nota.Engine;
 using System.Collections.Generic;
 using System.IO;
 using Nota.Application;
 
 using Nota.Application.Mosaic;
 using Nota.Application.Localization;
+
 
 namespace Nota.Infrastructure;
 

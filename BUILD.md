@@ -39,6 +39,17 @@ The script detects macOS or Linux and runs `scripts/build.macos.sh` or `scripts/
 Both scripts build the native engine and managed solution, then run the smoke and scanner
 checks. The macOS engine is a universal arm64 + x86_64 binary.
 
+## Using `Nota.Engine` in a C# tool
+
+Add a .NET 10 project reference to `src/managed/Nota.Engine/Nota.Engine.csproj`. Deploy the
+matching native `nota_engine` library (`.dylib`, `.so`, or `.dll`) and its sibling libraries
+from the same build beside your executable. Include the matching `nota-scanworker` when
+using plug-in scanning. The files must match the target OS and process architecture.
+
+`dotnet run --project tests/Nota.Engine.SmokeTest -c Release` exercises this layout with
+offline rendering and file I/O. Set `NotaNativeDir` as an MSBuild property to use another
+native build directory.
+
 ## Running the app
 
 Once you have built the native engine, launch the managed app in Release configuration.

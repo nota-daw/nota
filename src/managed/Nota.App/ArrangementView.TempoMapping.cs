@@ -10,19 +10,21 @@ using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
 using Nota.Presentation;
-
 namespace Nota.App;
+
+using Nota.Engine;
 
 public sealed partial class ArrangementView
 {
     private ulong _mappingHandle;
-    private IAudioEngine? _mappingEngine;
+    private Engine? _mappingEngine;
+    private long _mappingGeneration;
     private double _mappingOrigin, _mappingScale, _mappingPressX, _mappingStartSeconds;
     private double _mappingScrollBeat, _mappingBar, _mappingSnapStep;
     private bool _mappingSnap;
     private GridStep _mappingGridStep;
-    private TempoMappingPreview _mappingLimits;
-    private TempoMappingPreview? _mappingPreview;
+    private TempoMappingPreviewInfo _mappingLimits;
+    private TempoMappingPreviewInfo? _mappingPreview;
     private AutoPt[]? _mappingPoints;
 
     private bool IsTempoMappingTarget(TrackVM track) => IsMaster(track) && track.AutoTarget == AutomationTarget.Tempo;
@@ -46,16 +48,17 @@ public sealed partial class ArrangementView
 
     private bool BeginTimeMapping(double beat, double x)
     {
-        if (_engine is not { } engine || beat <= 0 || _mappingHandle != 0) return false;
-        ulong handle = engine.BeginTempoMapping(beat);
+        if (_liveEngine is not { } engine || beat <= 0 || _mappingHandle != 0) return false;
+        var transport = engine.Transport;
+        ulong handle = transport.BeginTempoMapping(beat);
         if (handle == 0) return false;
-        _mappingOrigin = engine.BeatToSeconds(_scrollBeats);
-        _mappingScale = _pixelsPerBeat * (TempoAxis ? 2 : engine.Bpm / 60.0);
+        _mappingOrigin = transport.BeatToSeconds(_scrollBeats);
+        _mappingScale = _pixelsPerBeat * (TempoAxis ? 2 : transport.Bpm / 60.0);
         _mappingPressX = x;
-        _mappingStartSeconds = engine.BeatToSeconds(beat);
-        if (!engine.TryPreviewTempoMapping(handle, _mappingStartSeconds, out _mappingLimits))
+        _mappingStartSeconds = transport.BeatToSeconds(beat);
+        if (!transport.TryPreviewTempoMapping(handle, _mappingStartSeconds, out _mappingLimits))
         {
-            engine.FinishTempoMapping(handle, false);
+            transport.FinishTempoMapping(handle, false);
             return false;
         }
         var snap = SnapGridState;
@@ -66,25 +69,27 @@ public sealed partial class ArrangementView
         _mappingBar = GridBarLength;
         _mappingScrollBeat = _scrollBeats;
         _mappingEngine = engine;
+        _mappingGeneration = engine.ProjectGeneration;
         _mappingHandle = handle;
         return true;
     }
 
     private bool UpdateTimeMapping(double x, KeyModifiers mods)
     {
-        if (_mappingEngine is not { } engine || !ReferenceEquals(_engine, engine)) return false;
+        if (_mappingEngine is not { } engine || !MappingIsCurrent(engine)) return false;
+        var transport = engine.Transport;
         double desired = _mappingStartSeconds + (x - _mappingPressX) / _mappingScale;
         if (Math.Abs(x - _mappingPressX) < 0.5) desired = _mappingStartSeconds;
         if (_mappingSnap && !mods.HasFlag(KeyModifiers.Alt) && desired != _mappingStartSeconds)
         {
-            double edge = engine.SecondsToBeat(Math.Clamp(desired, _mappingLimits.MinimumSeconds, _mappingLimits.MaximumSeconds));
+            double edge = transport.SecondsToBeat(Math.Clamp(desired, _mappingLimits.MinimumSeconds, _mappingLimits.MaximumSeconds));
             double best = _mappingStartSeconds, error = Math.Abs(best - desired);
             double from = Math.Max(0, edge - _mappingSnapStep), to = edge + _mappingSnapStep;
             var lines = _meterGrid?.Lines(from, to, region => _mappingGridStep.Beats(region.BarLength))
                 ?? SnapGrid.GridLines(from, to, _mappingSnapStep, _mappingBar);
             foreach (double beat in lines)
             {
-                double seconds = engine.BeatToSeconds(beat);
+                double seconds = transport.BeatToSeconds(beat);
                 double distance = Math.Abs(seconds - desired);
                 if (seconds < _mappingLimits.MinimumSeconds - 1e-9 || seconds > _mappingLimits.MaximumSeconds + 1e-9 ||
                     distance >= error) continue;
@@ -93,10 +98,10 @@ public sealed partial class ArrangementView
             }
             desired = best;
         }
-        if (!engine.TryPreviewTempoMapping(_mappingHandle, desired, out var preview))
-            return double.IsFinite(engine.ConvertTempoMapping(_mappingHandle, 0, toBeat: false));
+        if (!transport.TryPreviewTempoMapping(_mappingHandle, desired, out var preview))
+            return double.IsFinite(transport.ConvertTempoMapping(_mappingHandle, 0, toBeat: false));
         _mappingPreview = preview;
-        _mappingPoints = engine.GetTempoMappingPoints(_mappingHandle)
+        _mappingPoints = transport.GetTempoMappingPoints(_mappingHandle)
             .Select(point => new AutoPt { Beat = point.Beat, Value = point.Value, Curve = point.Curve }).ToArray();
         Redraw();
         return true;
@@ -110,10 +115,12 @@ public sealed partial class ArrangementView
         _mappingEngine = null;
         _mappingPreview = null;
         _mappingPoints = null;
-        bool finished = engine.FinishTempoMapping(handle, commit && ReferenceEquals(_engine, engine));
-        if (commit && finished && ReferenceEquals(_engine, engine) && engine.IsTempoAutomated)
+        if (!MappingIsCurrent(engine)) return;
+        var transport = engine.Transport;
+        bool finished = transport.FinishTempoMapping(handle, commit);
+        if (commit && finished && transport.IsTempoAutomated)
         {
-            _scrollBeats = Math.Max(0, engine.SecondsToBeat(_mappingOrigin));
+            _scrollBeats = Math.Max(0, transport.SecondsToBeat(_mappingOrigin));
             _pixelsPerBeat = _mappingScale / 2;
         }
         else _scrollBeats = _mappingScrollBeat;
@@ -122,8 +129,12 @@ public sealed partial class ArrangementView
         Refresh();
     }
 
+    private bool MappingIsCurrent(Engine engine)
+        => ReferenceEquals(_liveEngine, engine) && !engine.IsDisposed && engine.ProjectGeneration == _mappingGeneration;
+
     private double MappingConvert(double value, bool toBeat)
-        => _mappingEngine?.ConvertTempoMapping(_mappingHandle, value, toBeat) ?? double.NaN;
+        => _mappingEngine is { } engine && MappingIsCurrent(engine)
+            ? engine.Transport.ConvertTempoMapping(_mappingHandle, value, toBeat) : double.NaN;
 
     private static readonly IPen TimeMappingGuide = new Pen(NotaPalette.Accent, 1);
 

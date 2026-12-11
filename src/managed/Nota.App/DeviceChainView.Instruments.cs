@@ -32,7 +32,7 @@ public sealed partial class DeviceChainView
         if (kind == 5) UiProbe.BuildBegin();   // card build → first table paint (specs/053)
         var body = strategy.Build(ctx);
         if (!strategy.BodyOnly) return body;   // card owns its whole frame (not yet migrated)
-        double width = strategy.WidthFor(_engine, _trackId);
+        double width = strategy.WidthFor(ctx.InstrumentIsMini);
         var spec = new ShellSpec(
             Name: _engine.DeviceName(_trackId, -1), Subtitle: strategy.Subtitle, DeviceIndex: -1, Count: 1,
             Bypassed: _engine.DeviceBypassed(_trackId, -1), Bypassable: true, CanMove: false, CanDelete: true,

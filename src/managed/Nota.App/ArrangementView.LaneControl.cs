@@ -7,7 +7,6 @@ using System.Globalization;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -15,6 +14,7 @@ using Avalonia.Threading;
 using Nota.Application;
 using Nota.Presentation;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -41,7 +41,7 @@ public sealed partial class ArrangementView
             int trackId = ah.track.Id, index = ah.clip.ClipIndex;
             ClipVM? Clip() => _o._tracks.FirstOrDefault(t => t.Id == trackId)?.Clips.FirstOrDefault(c => c.ClipIndex == index);
             var fs = ClipAdsrKit.Fields(ah.handle, () => Clip()?.Adsr ?? ah.clip.Adsr,
-                a => { if (Clip() is { } c) CommitAdsr(trackId, c, a); }, ah.clip.LengthBeats, () => _o._engine?.Bpm ?? 120);
+                a => { if (Clip() is { } c) CommitAdsr(trackId, c, a); }, ah.clip.LengthBeats, () => _o._liveEngine?.Transport.Bpm ?? 120);
             _adsrFields = (trackId, index, ah.handle, fs);
             return fs;
         }
@@ -420,11 +420,11 @@ public sealed partial class ArrangementView
                             _groupPartners.Add((t.Id, c.ClipIndex));
                     }
             }
-            if (_o._engine is { } eng)
+            if (_o._liveEngine?.Tracks is { } tracks)
             {
                 var shown = new HashSet<(int, int)>(_groupMove.Select(m => (m.track, m.clip)));
                 foreach (var s in _o.Selection)
-                    if (!shown.Contains(s) && eng.TryGetClipInfo(s.track, s.clip, out var ci))
+                    if (!shown.Contains(s) && tracks.TryGetClipSnapshot(s.track, s.clip, out var ci))
                         _groupHidden.Add((s.track, s.clip, ci.StartBeat));
             }
             // Magnetic-snap targets: every other clip's edges + markers (exclude the group).
@@ -548,17 +548,17 @@ public sealed partial class ArrangementView
                         bool alone = _o.IsPickedAlone(_pendingTrackId, _pendingClipIndex);
                         _o.Select(_pendingTrackId, _pendingClipIndex, linked: !alone);
                     }
-                    var trimEng = _o._engine;
+                    var tracks = _o._liveEngine?.Tracks;
                     var others = group
                         ? _o.Selection.Where(p => p != (_pendingTrackId, _pendingClipIndex)).ToList()
                         : _o.SelectedPartnersOf(_pendingTrackId, _pendingClipIndex);
                     _trimPartners = new();
                     foreach (var (pt, pc) in _pendingMode is Drag.Loop or Drag.Slip ? Enumerable.Empty<(int, int)>() : others)
                     {
-                        if (trimEng is null || !trimEng.TryGetClipInfo(pt, pc, out var pci)) continue;
+                        if (tracks is null || !tracks.TryGetClipSnapshot(pt, pc, out var pci)) continue;
                         _trimPartners.Add(new TrimTarget
                         {
-                            Track = pt, Clip = pc, Midi = pci.IsMidi, Vm = _o.FindClipVM(pt, pc),
+                            Track = pt, Clip = pc, Midi = pci.Kind == ClipKind.Midi, Vm = _o.FindClipVM(pt, pc),
                             OrigStart = pci.StartBeat, OrigLen = pci.LengthBeats, Start = pci.StartBeat, Len = pci.LengthBeats,
                         });
                     }
@@ -744,15 +744,15 @@ public sealed partial class ArrangementView
         private void CommitCopy()
         {
             bool copied = false;
-            if (_copyDestinationValid && _groupMove is { Count: > 0 } group && _o._engine is { } engine)
+            if (_copyDestinationValid && _groupMove is { Count: > 0 } group && _o._liveEngine is { } engine)
             {
-                var copies = group.Select(clip => (clip.track, clip.clip,
+                var copies = group.Select(clip => new ClipPlacementMove(clip.track, clip.clip,
                     _o._tracks[clip.origRow + _moveRowDelta].Id, clip.vm.StartBeat)).ToList();
                 double delta = group[0].vm.StartBeat - group[0].origStart;
                 foreach (var clip in _groupHidden)
-                    copies.Add((clip.track, clip.clip, clip.track, clip.origStart + delta));
+                    copies.Add(new ClipPlacementMove(clip.track, clip.clip, clip.track, clip.origStart + delta));
                 var placement = copies.ToArray();
-                copied = IsLinkedCopyDrag ? engine.LinkClipBlockAt(placement) : engine.CopyClipBlockAt(placement);
+                copied = IsLinkedCopyDrag ? engine.Tracks.LinkClipBlockAt(placement) : engine.Tracks.CopyClipBlockAt(placement);
             }
 
             _copyDrag = false;
@@ -773,7 +773,6 @@ public sealed partial class ArrangementView
             if (_o.IsRowResizing) { e.Pointer.Capture(null); _o.EndRowResize(); return; }
             if (_takeSwipe is not null) { TakeSwipeReleased(e); return; }
             if (_o._automationMode) { _auto.AutoPointerReleased(e); return; }
-            var eng = _o._engine;
 
             if (_adsrDrag != AdsrHandle.None)
             {
@@ -812,7 +811,7 @@ public sealed partial class ArrangementView
                     _o.Select(_pendingTrackId, _pendingClipIndex, linked: false);
                 // Also drop the playhead where the user clicked (same as clicking empty lane) —
                 // but not during playback: scrubbing off the grid is disruptive, use the ruler.
-                if (_o._engine is not { IsPlaying: true })
+                if (_o._liveEngine?.Transport.IsPlaying != true)
                     _o.SeekTo(_o.XToBeat(_pressPos.X));
                 InvalidateVisual();
                 return;
@@ -836,7 +835,7 @@ public sealed partial class ArrangementView
                         _o.Select(groupLane ? _o._tracks[row].Id : -1, -1);
                         _o.ClearTimeSelection();
                         if (row >= 0 && row < _o._tracks.Count) _o.FocusTrackId = _o._tracks[row].Id;
-                        if (_o._engine is not { IsPlaying: true })
+                        if (_o._liveEngine?.Transport.IsPlaying != true)
                             _o.SeekTo(_o.XToBeat(_marqueePress.X));
                     }
                 }
@@ -867,7 +866,7 @@ public sealed partial class ArrangementView
                 _groupMove = null; _drag = Drag.None; _moveRowDelta = 0;
                 e.Pointer.Capture(null);
                 InvalidateVisual();
-                if (eng is not null && grabbed is not null && ClipSample(eng, grabbed) is { } item)
+                if (grabbed is not null && ClipSample(grabbed) is { } item)
                     _o.LoadClipIntoTrack(item, trackId);
                 return;
             }
@@ -890,7 +889,7 @@ public sealed partial class ArrangementView
                 bool moved = rowDelta != 0 || _groupMove.Any(m => Math.Abs(m.vm.StartBeat - m.origStart) > 1e-9);
                 bool committed = false;
                 Nota.Application.Editing.ClipBlockMove? move = null;
-                if (eng is not null && moved)
+                if (_o._liveEngine is not null && moved)
                 {
                     // One atomic group move: moving the clips one by one let an early clip
                     // carve a not-yet-moved member of the group (clips vanished / got cut).
@@ -908,7 +907,7 @@ public sealed partial class ArrangementView
                         foreach (var h in _groupHidden) moves.Add((h.track, h.clip, h.track, Math.Max(0, h.origStart + shift)));
                     move = _o.MoveBlock(moves.ToArray());
                     committed = move is not null;
-                    if (committed && eng.LastMoveKeptDeviceAutomation())   // explicit hint: only Volume/Pan followed across tracks (req 8.3.4)
+                    if (committed && _o._liveEngine?.Tracks.LastMoveKeptDeviceAutomation == true)   // explicit hint: only Volume/Pan followed across tracks (req 8.3.4)
                         _o.StatusMessage?.Invoke(Loc.T("arrangement.moved_across_tracks_device_automation"));
                 }
                 _groupMove = null; _drag = Drag.None; _moveRowDelta = 0;
@@ -925,32 +924,33 @@ public sealed partial class ArrangementView
             }
 
             if (_drag == Drag.None || _dragClip is null) { _drag = Drag.None; return; }
+            var tracks = _o._liveEngine?.Tracks;
+            var draggedClips = tracks?.FindById(_dragTrackId)?.Clips;
             // Skip a resize that didn't change anything (a click on the edge) — no undo step.
             bool changed = Math.Abs(_dragClip.StartBeat - _origStart) > 1e-9
                         || Math.Abs(_dragClip.LengthBeats - _origLen) > 1e-9;
             if (_drag == Drag.Slip && _dragClip.ArrangementLoop is { } slip)
             {
                 changed = Math.Abs(slip.Offset - _originalLoopOffset) > 1e-9;
-                if (eng is not null && changed)
-                    eng.SetArrangementClipLoop(_dragTrackId, _dragClipIndex, slip.Begin, slip.End, slip.Offset,
+                if (draggedClips is not null && changed)
+                    draggedClips.SetArrangementLoop(_dragClipIndex, slip.Begin, slip.End, slip.Offset,
                         _dragClip.LengthBeats, checkpoint: true);
             }
-            else if (eng is not null && changed && _drag == Drag.Loop)
+            else if (draggedClips is not null && changed && _drag == Drag.Loop)
             {
                 var region = _dragClip.ArrangementLoop ?? (0.0, _origLen, 0.0);
-                eng.SetArrangementClipLoop(_dragTrackId, _dragClipIndex, region.Item1, region.Item2, region.Item3,
+                draggedClips.SetArrangementLoop(_dragClipIndex, region.Item1, region.Item2, region.Item3,
                     _dragClip.LengthBeats, checkpoint: true);
                 _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
             }
-            else if (eng is not null && changed && IsStretching)
+            else if (draggedClips is not null && changed && IsStretching)
             {
                 _o.ClipSourcesChanging?.Invoke();
-                bool stretched = eng.StretchMidiClip(
-                    _dragTrackId, _dragClipIndex, _dragClip.StartBeat, _dragClip.LengthBeats);
+                bool stretched = draggedClips.TryStretchMidi(_dragClipIndex, _dragClip.StartBeat, _dragClip.LengthBeats);
                 if (stretched) _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
                 else _o.StatusMessage?.Invoke(Loc.T("arrangement.lane_control.stretch_midi_failed"));
             }
-            else if (eng is not null && changed)
+            else if (tracks is not null && changed)
             {
                 // Audio clips resize the grid-relative way: warped clips (or unwarped clips
                 // dragged past their source) stretch, otherwise trim — the engine picks.
@@ -968,8 +968,11 @@ public sealed partial class ArrangementView
                 _o.OneUndoStep(() =>
                 {
                     foreach (var (track, clip, midi, start, len) in targets)
-                        if (midi) eng.TrimClip(track, clip, start, len);
-                        else eng.ResizeAudioClip(track, clip, start, len);
+                    {
+                        if (tracks.FindById(track)?.Clips is not { } targetClips) continue;
+                        if (midi) targetClips.Trim(clip, start, len);
+                        else targetClips.ResizeAudio(clip, start, len);
+                    }
                 });
                 // An editor open on these clips still holds the pre-drag geometry.
                 foreach (var t in targets) _o.RaiseClipGeometryChanged(t.track, t.clip);
@@ -1021,10 +1024,14 @@ public sealed partial class ArrangementView
         }
 
         // The grabbed clip's audio as a sample file (null + a status line when it can't be).
-        private BrowserItem? ClipSample(IAudioEngine eng, ClipVM clip)
+        private BrowserItem? ClipSample(ClipVM clip)
         {
             string name = clip.Name.Length > 0 ? clip.Name : _o._tracks.Find(t => t.Id == _grabTrackId)?.Name ?? "";
-            try { return ClipAudioExport.AsSample(eng, _grabTrackId, clip.ClipIndex, name); }
+            try
+            {
+                return _o._liveEngine is { } engine && engine.Tracks.FindById(_grabTrackId) is { } track
+                    ? ClipAudioExport.AsSample(engine.Audio, track.Clips, clip.ClipIndex, name) : null;
+            }
             catch (Exception ex) { _o.StatusMessage?.Invoke(Loc.F("arrangement.lane_control.couldnt_take_the_clips_audio", ex.Message)); return null; }
         }
 
@@ -1033,8 +1040,8 @@ public sealed partial class ArrangementView
         private async System.Threading.Tasks.Task DragOutAsync()
         {
             _dragOutTried = true;
-            if (_pressArgs is not { } press || _grabClip is not { } clip || _o._engine is not { } eng) return;
-            if (ClipSample(eng, clip) is not { } item) return;
+            if (_pressArgs is not { } press || _grabClip is not { } clip) return;
+            if (ClipSample(clip) is not { } item) return;
             CancelGesture();
             press.Pointer.Capture(null);
             try { await BrowserView.DragItemAsync(press, item, fromClip: true); }
@@ -1076,14 +1083,15 @@ public sealed partial class ArrangementView
         // One engine edit (one undo step); an open clip editor re-reads it, the lane reloads.
         private void CommitAdsr(int trackId, ClipVM clip, ClipAdsr adsr)
         {
-            if (_o._engine is not { } eng) return;
+            if (_o._liveEngine?.Tracks is not { } tracks || tracks.FindById(trackId)?.Clips is not { } clips) return;
             // A linked clip's selected audio partners take the same shape, as one step (specs/076).
             var partners = _o.SelectedPartnersOf(trackId, clip.ClipIndex)
-                .Where(p => eng.TryGetClipInfo(p.track, p.clip, out var ci) && !ci.IsMidi).ToList();
+                .Where(p => tracks.TryGetClipSnapshot(p.track, p.clip, out var ci) && ci.Kind == ClipKind.Audio).ToList();
+            var settings = new ClipAdsrSettings(adsr.AttackBeats, adsr.DecayBeats, adsr.ReleaseBeats, adsr.Sustain, adsr.Reserved);
             _o.OneUndoStep(() =>
             {
-                eng.SetClipAdsr(trackId, clip.ClipIndex, adsr);
-                foreach (var p in partners) eng.SetClipAdsr(p.track, p.clip, adsr);
+                clips.SetAdsr(clip.ClipIndex, settings);
+                foreach (var p in partners) tracks.FindById(p.track)?.Clips.SetAdsr(p.clip, settings);
             });
             _o.RaiseClipGeometryChanged(trackId, clip.ClipIndex);
             foreach (var p in partners) _o.RaiseClipGeometryChanged(p.track, p.clip);
@@ -1189,16 +1197,16 @@ public sealed partial class ArrangementView
 
         private void EditLinkedGroup(int trackId, int clipIndex, bool makeUnique)
         {
-            if (_o._engine is not { } engine) return;
-            ulong sourceId = engine.GetClipSourceId(trackId, clipIndex);
+            if (_o._liveEngine?.Tracks is not { } tracks || tracks.FindById(trackId)?.Clips is not { } clips) return;
+            ulong sourceId = clips.GetSourceId(clipIndex);
             if (sourceId == 0) return;
 
             var members = new List<(int track, int clip)>();
-            for (int i = 0; i < engine.TrackCount; ++i)
+            for (int i = 0; i < tracks.Count; ++i)
             {
-                if (!engine.TryGetTrackInfo(i, out var track)) continue;
+                if (!tracks.TryGetSnapshot(i, out var track) || tracks.At(i)?.Clips is not { } trackClips) continue;
                 for (int clip = 0; clip < track.ClipCount; ++clip)
-                    if (engine.GetClipSourceId(track.Id, clip) == sourceId)
+                    if (trackClips.GetSourceId(clip) == sourceId)
                         members.Add((track.Id, clip));
             }
 
@@ -1210,7 +1218,7 @@ public sealed partial class ArrangementView
 
         private bool ApplyLoopSettings(int trackId, int clipIndex, double begin, double end, double offset, double duration)
         {
-            if (_o._engine?.SetArrangementClipLoop(trackId, clipIndex, begin, end, offset, duration, checkpoint: true)
+            if (_o._liveEngine?.Tracks.FindById(trackId)?.Clips.SetArrangementLoop(clipIndex, begin, end, offset, duration, checkpoint: true)
                 != true) return false;
             _o.Refresh();
             _o.RaiseClipGeometryChanged(trackId, clipIndex);
@@ -1350,7 +1358,7 @@ public sealed partial class ArrangementView
                                  track is null ? null : TrackBrush(track.ColorIndex), clip.IsMidi ? Loc.T("arrangement.lane_control.midi_clip") : Loc.T("arrangement.lane_control.audio_clip"));
 
             var rename = MenuKit.Item(Loc.T("common.rename"), GlyphKind.Edit,
-                () => PromptRename(clip.Name, s => { _o._engine?.SetClipName(trackId, idx, s); _o.Refresh(); }));
+                () => PromptRename(clip.Name, s => { _o._liveEngine?.Tracks.FindById(trackId)?.Clips.SetName(idx, s); _o.Refresh(); }));
 
             var edits = new List<Control>
             {
@@ -1374,7 +1382,7 @@ public sealed partial class ArrangementView
                 edits.Add(MenuKit.Item(Loc.T("arrangement.lane_control.make_repeat_unique"), GlyphKind.ChainLink, () =>
                 {
                     _o.ClipSourcesChanging?.Invoke();
-                    if (_o._engine?.MakeClipLoopOccurrenceUnique(trackId, idx, beat) is int occurrence && occurrence >= 0)
+                    if (_o._liveEngine?.Tracks.FindById(trackId)?.Clips.MakeLoopOccurrenceUnique(idx, beat) is int occurrence && occurrence >= 0)
                     {
                         _o.Refresh();
                         _o.Select(trackId, occurrence, linked: false);
@@ -1401,8 +1409,9 @@ public sealed partial class ArrangementView
                         : Loc.T("arrangement.lane_control.select_audio_clips_that"));
                 }));
             // Reverse (audio only): non-destructive, so the label reflects the clicked clip.
-            if (!clip.IsMidi && _o._engine is { } rev && rev.TryGetAudioClipInfo(trackId, idx, out var rai))
-                edits.Add(MenuKit.Item(rai.Reversed != 0 ? "Un-reverse" : Loc.T("common.reverse"), GlyphKind.Reverse,
+            if (!clip.IsMidi && _o._liveEngine?.Tracks.FindById(trackId)?.Clips is { } trackClips
+                && trackClips.TryGetAudioClipInfo(idx, out var rai))
+                edits.Add(MenuKit.Item(rai.Reversed ? "Un-reverse" : Loc.T("common.reverse"), GlyphKind.Reverse,
                     () => { EnsureSelected(); _o.ToggleSelectedClipsReverse(); }));
             // Consolidate: a right-click inside the time selection acts on that range; otherwise
             // on the multi-selection's span, or just this clip (bakes its edits into one clip).
@@ -1455,14 +1464,14 @@ public sealed partial class ArrangementView
             // M5-6: copy the clip selection into session slots — the first scene row where it
             // fits (⌘⇧C), or from a chosen scene down.
             var session = new List<Control>();
-            if (_o._engine is { } eng)
+            if (_o._liveEngine?.Session is { } clipSession)
             {
                 session.Add(MenuKit.Item(Loc.T("arrangement.lane_control.copy_to_session"), GlyphKind.Grid, () => { EnsureSelected(); _o.CopySelectionToSession(); }, MenuKit.CopyToOtherViewKey));
                 var toScene = MenuKit.Item(Loc.T("arrangement.lane_control.copy_to_scene"), GlyphKind.Grid);
-                for (int s = 0; s < eng.SceneCount; s++)
+                for (int s = 0; s < clipSession.SceneCount; s++)
                 {
                     int sc = s;
-                    string name = eng.GetSceneName(sc);
+                    string name = clipSession.GetSceneName(sc);
                     toScene.Items.Add(MenuKit.Item(name.Length > 0 ? $"{sc + 1} · {name}" : Loc.F("arrangement.lane_control.scene", sc + 1), null,
                         () => { EnsureSelected(); _o.CopySelectionToSession(sc); }));
                 }
@@ -1481,13 +1490,19 @@ public sealed partial class ArrangementView
             var del = MenuKit.Danger(Loc.T("common.delete"), GlyphKind.Trash, () =>
             {
                 if (inGroup) _o.DeleteSelectedClips();
-                else { _o.RemovingClips(new[] { trackId }, () => _o._engine?.DeleteClip(trackId, idx)); _o.Select(-1, -1); _o.Refresh(); }
+                else
+                {
+                    _o.RemovingClips([trackId], () => _o._liveEngine?.Tracks.FindById(trackId)?.Clips.Remove(idx));
+                    _o.Select(-1, -1);
+                    _o.Refresh();
+                }
             }, MenuKit.DeleteKey);
 
             // Locate ▸ In browser / In Finder: the file the audio came from (spec 092, #581).
             var locate = new List<Control>();
-            if (!inGroup && !clip.IsMidi && _o.Locate is { } hooks && _o._engine is { } leng
-                && leng.TryGetAudioClipInfo(trackId, idx, out var lai))
+            if (!inGroup && !clip.IsMidi && _o.Locate is { } hooks
+                && _o._liveEngine?.Tracks.FindById(trackId)?.Clips is { } locateClips
+                && locateClips.TryGetAudioClipInfo(idx, out var lai))
                 locate.Add(LocateMenu.Build(hooks, lai.SampleId));
 
             MenuKit.AddGroups(flyout.Items, new Control[] { header }, new Control[] { rename }, locate, edits, audio, session,
@@ -1582,33 +1597,35 @@ public sealed partial class ArrangementView
             // In-progress audio take (M-fix): audio clips only materialise on stop,
             // so draw a growing red region on every track the take records (specs/086) from
             // the take start to the playhead — otherwise recording gives no feedback.
-            if (_o._engine is { } re && re.AudioRecordTrackId > 0)
+            if (_o._liveEngine is { } engine && engine.Recorder.AudioRecordTrackId > 0)
             {
-                var recording = re.RecordingTracks();
+                var recorder = engine.Recorder;
+                var transport = engine.Transport;
+                var recording = recorder.GetRecordingTrackIds();
                 for (int i = rLo; i <= rHi; i++)
                     {
                         int rt = _o._tracks[i].Id;
-                        if (Array.IndexOf(recording, rt) < 0) continue;
+                        if (Array.IndexOf(recording, rt) < 0 || engine.Tracks.FindById(rt) is not { } track) continue;
                         double ry = RowTop(i), rh = RowH(i);
                         // Loop recording punches the loop region → draw a stable box over it.
                         // Otherwise the box grows by the actual captured length (monotonic),
                         // not the playhead.
                         double rx0, rx1;
-                        if (re.LoopEnabled)
+                        if (transport.LoopEnabled)
                         {
-                            rx0 = _o.BeatToX(re.LoopStart);
-                            rx1 = _o.BeatToX(re.LoopEnd);
+                            rx0 = _o.BeatToX(transport.LoopStart);
+                            rx1 = _o.BeatToX(transport.LoopEnd);
                         }
                         else
                         {
-                            rx0 = _o.BeatToX(re.AudioRecordStartBeat);
-                            rx1 = Math.Max(rx0, _o.BeatToX(re.AudioRecordStartBeat + re.AudioRecordLengthBeatsOf(rt)));
+                            rx0 = _o.BeatToX(recorder.AudioRecordStartBeat);
+                            rx1 = Math.Max(rx0, _o.BeatToX(recorder.AudioRecordStartBeat + recorder.GetAudioRecordLengthBeats(track)));
                         }
                         var rr = new Rect(rx0, ry + 2, Math.Max(2, rx1 - rx0), rh - 4);
                         ctx.DrawRectangle(RecFill, RecBorder, rr, NotaRadius.ValueBarValue, NotaRadius.ValueBarValue);
                         // Live waveform of what's being captured, so the take shows real
                         // signal rather than an empty box (clips only materialise on stop).
-                        DrawRecPeaks(ctx, re, rr, rt);
+                        DrawRecPeaks(ctx, recorder, rr, track);
                         if (rr.Width > 34)
                         {
                             var ft = new NotaFormattedText(Loc.T("arrangement.lane_control.rec"), CultureInfo.InvariantCulture,
@@ -1621,7 +1638,7 @@ public sealed partial class ArrangementView
 
             // The Session performance the take records (#971): its clips are written when the take
             // stops, so draw what has played so far, growing with the playhead, over what it replaces.
-            if (_o._engine is { } pe) DrawPassSpans(ctx, pe, rLo, rHi, w);
+            if (_o._liveEngine is { } live) DrawPassSpans(ctx, live, rLo, rHi, w);
 
             // Automation overlay (M9-A3): scrim + envelope + target pill per row.
             if (_o._automationMode) _auto.DrawAutomation(ctx, w);
@@ -1684,7 +1701,7 @@ public sealed partial class ArrangementView
             // ADSR drag readout: the stage being edited, in time and dB.
             if (_adsrDrag is not (AdsrHandle.None or AdsrHandle.AttackOrSustain) && _adsrClip is { } adc)
             {
-                var ft = new NotaFormattedText(ClipAdsrKit.Readout(_adsrDrag, adc.Adsr, _o._engine?.Bpm ?? 120), CultureInfo.InvariantCulture,
+                var ft = new NotaFormattedText(ClipAdsrKit.Readout(_adsrDrag, adc.Adsr, _o._liveEngine?.Transport.Bpm ?? 120), CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, Typeface.Default, 10, TooltipText);
                 double tx = Math.Clamp(_lastPos.X + 12, 6, Math.Max(6, w - ft.Width - 10));
                 double ty = Math.Max(4, _lastPos.Y - 24);
@@ -1728,7 +1745,7 @@ public sealed partial class ArrangementView
         }
 
         // A track's pitch range widened to the keys held into its recording take.
-        private static (int lo, int hi)? WithHeld((int lo, int hi)? range, ReadOnlySpan<NotaRecordHeldNote> held)
+        private static (int lo, int hi)? WithHeld((int lo, int hi)? range, ReadOnlySpan<RecordHeldNote> held)
         {
             if (held.IsEmpty) return range;
             int lo = range?.lo ?? int.MaxValue, hi = range?.hi ?? int.MinValue;
@@ -1864,11 +1881,11 @@ public sealed partial class ArrangementView
 
         // Live waveform for the in-progress take: fetch min/max peaks over the capture
         // buffer sized to the region width, and draw them like a normal clip waveform.
-        private void DrawRecPeaks(DrawingContext ctx, IAudioEngine eng, Rect r, int trackId)
+        private void DrawRecPeaks(DrawingContext ctx, Recorder recorder, Rect r, Track track)
         {
             if (r.Width < 2 || r.Height <= 4) return;
             int want = Math.Clamp((int)r.Width, 1, 512);
-            int n = eng.AudioRecordPeaksOf(trackId, _recPeaks, want);
+            int n = recorder.ReadAudioRecordPeaks(track, _recPeaks, want);
             if (n <= 0) return;
             double mid = r.Y + r.Height / 2;
             double amp = r.Height / 2 - 2;
@@ -1970,7 +1987,7 @@ public sealed partial class ArrangementView
             }
         }
 
-        private NotaPassSpan[] _passSpans = new NotaPassSpan[256];
+        private SessionPassSpan[] _passSpans = new SessionPassSpan[256];
 
         // A slot a running take has played, as last read: notes, loop length, loop, name, peaks.
         private sealed class PassSlot
@@ -1993,13 +2010,14 @@ public sealed partial class ArrangementView
         // #971: each Session clip the running take has heard, drawn as the clip it will write — the
         // slot's name, colour and notes repeated over the span — on a lane-coloured base, so the
         // Arrangement clips it replaces don't show through. Nothing here is in the project yet.
-        private void DrawPassSpans(DrawingContext ctx, IAudioEngine eng, int rLo, int rHi, double w)
+        private void DrawPassSpans(DrawingContext ctx, Nota.Engine.Engine engine, int rLo, int rHi, double w)
         {
-            int n = eng.IsRecording ? eng.SessionPassSpans(_passSpans) : 0;
+            var session = engine.Session;
+            int n = engine.Recorder.IsRecording ? session.ReadPassSpans(_passSpans) : 0;
             if (n > _passSpans.Length) // a long take: every span, not the first few hundred
             {
-                _passSpans = new NotaPassSpan[Math.Max(n + 64, _passSpans.Length * 2)];
-                n = Math.Min(eng.SessionPassSpans(_passSpans), _passSpans.Length);
+                _passSpans = new SessionPassSpan[Math.Max(n + 64, _passSpans.Length * 2)];
+                n = Math.Min(session.ReadPassSpans(_passSpans), _passSpans.Length);
             }
             if (n == 0) { _passSlots.Clear(); return; }
             long now = Environment.TickCount64;
@@ -2013,9 +2031,9 @@ public sealed partial class ArrangementView
                 int row = -1;
                 for (int i = rLo; i <= rHi; i++)
                     if (_o._tracks[i].Id == s.TrackId) { row = i; break; }
-                if (row < 0) continue;
+                if (row < 0 || engine.Tracks.FindById(s.TrackId) is not { } track) continue;
                 var t = _o._tracks[row];
-                var slot = PassSlotOf(eng, t, s, now);
+                var slot = PassSlotOf(session, track, t.IsInstrument, s.Slot, now);
                 double y = RowTop(row), rh = RowH(row);
                 ctx.FillRectangle(_o.IsSlimRowAt(row) ? GroupLaneBg : (row & 1) == 0 ? LaneBgA : LaneBgB,
                     new Rect(sx0, y + 1, Math.Max(1, sx1 - sx0), Math.Max(0, rh - 2)));
@@ -2036,24 +2054,25 @@ public sealed partial class ArrangementView
                 {
                     piece.Name = slot.Name;
                     piece.Gain = slot.Gain;
-                    piece.Warped = s.Warped != 0;
+                    piece.Warped = s.IsWarped;
                     DrawClipBody(ctx, t.ColorIndex, t.Name, piece, y, rh, false);
                 }
             }
         }
 
-        private PassSlot PassSlotOf(IAudioEngine eng, TrackVM t, in NotaPassSpan s, long now)
+        private PassSlot PassSlotOf(Session session, Track track, bool isInstrument, int scene, long now)
         {
-            if (_passSlots.TryGetValue((s.TrackId, s.Slot), out var slot) && now - slot.ReadAt < PassSlotRefreshMs)
+            var key = (track.Id, scene);
+            if (_passSlots.TryGetValue(key, out var slot) && now - slot.ReadAt < PassSlotRefreshMs)
                 return slot;
             slot ??= new PassSlot();
-            double len = eng.SessionSlotLength(s.TrackId, s.Slot);
+            double len = session.GetSlotLength(track, scene);
             slot.Len = len > 0 ? len : 4.0;
-            slot.Loop = !eng.TryGetSessionClipProps(s.TrackId, s.Slot, out var props) || props.Loop != 0;
-            slot.Name = eng.GetSessionClipName(s.TrackId, s.Slot);
-            if (t.IsInstrument)
+            slot.Loop = !session.TryGetClipProps(track, scene, out var props) || props.Loop;
+            slot.Name = session.GetClipName(track, scene);
+            if (isInstrument)
             {
-                slot.Notes = eng.GetSessionNotes(s.TrackId, s.Slot);
+                slot.Notes = MidiEditorData.ToEditorNotes(session.GetNotes(track, scene));
                 slot.MaxNoteLen = 0;
                 foreach (var nn in slot.Notes) slot.MaxNoteLen = Math.Max(slot.MaxNoteLen, nn.LengthBeats);
                 slot.Pitches = TrackPitchRange(new[] { new ClipVM { ClipIndex = -1, IsMidi = true, LengthBeats = slot.Len, Notes = slot.Notes } });
@@ -2061,11 +2080,11 @@ public sealed partial class ArrangementView
             else
             {
                 slot.Peaks ??= new float[PassPeakBuckets * 2];
-                slot.PeakCount = Math.Max(0, eng.GetSessionSlotPeaks(s.TrackId, s.Slot, slot.Peaks, PassPeakBuckets));
-                slot.Gain = eng.SessionSlotGain(s.TrackId, s.Slot);
+                slot.PeakCount = Math.Max(0, session.ReadSlotPeaks(track, scene, slot.Peaks, PassPeakBuckets));
+                slot.Gain = session.GetSlotGain(track, scene);
             }
             slot.ReadAt = now;
-            _passSlots[(s.TrackId, s.Slot)] = slot;
+            _passSlots[key] = slot;
             return slot;
         }
 
@@ -2073,13 +2092,13 @@ public sealed partial class ArrangementView
 
         // The repetitions of an audio slot over a span that reach the visible beats [visLo, visHi],
         // as clips carrying the matching slice of the slot's peaks (buckets spread evenly over the
-        // loop, as GetSessionSlotPeaks returns them).
-        private static IEnumerable<ClipVM> PassAudioPieces(float[]? peaks, int count, double len, bool loop, NotaPassSpan s,
+        // loop, as ReadSlotPeaks returns them).
+        private static IEnumerable<ClipVM> PassAudioPieces(float[]? peaks, int count, double len, bool loop, SessionPassSpan s,
             double visLo, double visHi)
         {
             if (len <= 0) yield break;
-            double origin = s.StartBeat - s.SlotPos;
-            long k0 = loop ? (long)Math.Floor(s.SlotPos / len + 1e-9) : 0;
+            double origin = s.StartBeat - s.SlotPosition;
+            long k0 = loop ? (long)Math.Floor(s.SlotPosition / len + 1e-9) : 0;
             if (loop) k0 = Math.Max(k0, (long)Math.Floor((visLo - origin) / len));
             for (long k = k0; origin + k * len < Math.Min(s.EndBeat, visHi) - 1e-9 && (loop || k == 0); k++)
             {
@@ -2104,11 +2123,11 @@ public sealed partial class ArrangementView
         // start, a note still sounding at the span start kept from there, cut at the span end — the
         // engine writes the same (unrollSlotMidi).
         private static NotaNote[] UnrollPassNotes(NotaNote[] notes, double len, bool loop, double maxNoteLen,
-            in NotaPassSpan s, double visLo, double visHi)
+            in SessionPassSpan s, double visLo, double visHi)
         {
             if (notes.Length == 0 || len <= 0) return notes;
             var outp = new List<NotaNote>();
-            double origin = s.StartBeat - s.SlotPos, span = s.EndBeat - s.StartBeat;
+            double origin = s.StartBeat - s.SlotPosition, span = s.EndBeat - s.StartBeat;
             double lo = Math.Max(s.StartBeat, visLo), hi = Math.Min(s.EndBeat, visHi);
             long kFirst = loop ? Math.Max(0, (long)Math.Floor((lo - maxNoteLen - origin) / len) - 1) : 0;
             for (long k = kFirst; (loop || k == 0) && origin + k * len < hi - 1e-9; k++)
@@ -2378,14 +2397,14 @@ public sealed partial class ArrangementView
         {
             _rpPeaks = null; _rpCount = 0; _rpDetail = null;
             (_rpTrack, _rpClip) = (trackId, clipIndex);
-            var eng = _o._engine;
-            if (eng is null || !eng.TryGetAudioClipInfo(trackId, clipIndex, out var ai)) return;
+            if (_o._liveEngine is not { } engine || engine.Tracks.FindById(trackId)?.Clips is not { } clips
+                || !clips.TryGetAudioClipInfo(clipIndex, out var ai)) return;
             const int buckets = 2048;
             var peaks = new float[buckets * 2];
             var rms = new float[buckets];
-            if (ai.WarpEnabled != 0 && ai.WarpBeats > 0)
+            if (ai.WarpEnabled && ai.WarpBeats > 0)
             {
-                int n = eng.GetClipWarpFullPeaks(trackId, clipIndex, peaks, buckets, rms, useOverview: true);
+                int n = clips.ReadWarpFullPeaks(clipIndex, peaks, buckets, rms, useOverview: true);
                 if (n <= 0) return;
                 _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = true;
                 _rpMTotal = ai.WarpBeats;
@@ -2394,8 +2413,8 @@ public sealed partial class ArrangementView
             }
             else
             {
-                if (ai.SampleId == 0 || !eng.TryGetSampleInfo(ai.SampleId, out var si) || si.Frames <= 0) return;
-                int n = eng.GetClipSourcePeaks(trackId, clipIndex, peaks, buckets, rms, useOverview: true);
+                if (ai.SampleId == 0 || !engine.Audio.TryGetSampleInfo(ai.SampleId, out var si) || si.Frames <= 0) return;
+                int n = clips.ReadSourcePeaks(clipIndex, peaks, buckets, rms, useOverview: true);
                 if (n <= 0) return;
                 _rpCount = n; _rpPeaks = peaks; _rpRms = rms; _rpWarped = false;
                 _rpMTotal = si.Frames;
@@ -2423,7 +2442,8 @@ public sealed partial class ArrangementView
             double lm0 = Math.Clamp(MaterialAt(0), 0, _rpMTotal), lm1 = Math.Clamp(MaterialAt(Bounds.Width), 0, _rpMTotal);
             bool smooth = _o.Waveform == WaveformStyle.Smooth;
             double scale = smooth ? WaveformPainter.Scale(this) : 1;
-            if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * _rpCount * 1.5 < Bounds.Width * scale && _o._engine is { } eng)
+            if (lm1 > lm0 && (lm1 - lm0) / _rpMTotal * _rpCount * 1.5 < Bounds.Width * scale
+                && _o._liveEngine?.Tracks.FindById(_rpTrack)?.Clips is { } clips)
             {
                 int n = Math.Clamp((int)Math.Ceiling(Bounds.Width * scale), 1, 8192);
                 if (_rpDetail is null || _rpDetailCount <= 0 || _rpDetailM0 != lm0 || _rpDetailM1 != lm1)
@@ -2431,8 +2451,8 @@ public sealed partial class ArrangementView
                     _rpDetail ??= new float[8192 * 2];
                     _rpDetailRms ??= new float[8192];
                     _rpDetailCount = _rpWarped
-                        ? eng.GetClipWarpPeaksRange(_rpTrack, _rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true)
-                        : eng.GetClipSourcePeaksRange(_rpTrack, _rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true);
+                        ? clips.ReadWarpPeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true)
+                        : clips.ReadSourcePeaksRange(_rpClip, lm0, lm1, _rpDetail, n, _rpDetailRms, useOverview: true);
                     (_rpDetailM0, _rpDetailM1) = (lm0, lm1);
                 }
                 if (_rpDetailCount > 0) (pk, rms, count, m0, m1) = (_rpDetail, _rpDetailRms, _rpDetailCount, lm0, lm1);
@@ -2637,29 +2657,29 @@ public sealed partial class ArrangementView
             if (c.DetailPeaks is not null && c.DetailCount == n
                 && PixelDistance(c.DetailF0, f0) < 0.5 && PixelDistance(c.DetailF1, f1) < 0.5)
                 return true;
-            var eng = _o._engine;
-            if (eng is null || trackId <= 0 || !eng.TryGetAudioClipInfo(trackId, c.ClipIndex, out var ai)) return false;
-            bool rev = ai.Reversed != 0;
+            if (trackId <= 0 || _o._liveEngine is not { } engine || engine.Tracks.FindById(trackId)?.Clips is not { } clips
+                || !clips.TryGetAudioClipInfo(c.ClipIndex, out var ai)) return false;
+            bool rev = ai.Reversed;
             double a = rev ? 1 - f1 : f0, b = rev ? 1 - f0 : f1;   // file-order fractions of the window
             var buf = c.DetailPeaks is { } old && old.Length >= n * 2 ? old : new float[n * 2];
             var rms = c.DetailRms is { } oldRms && oldRms.Length >= n ? oldRms : new float[n];
             int got;
             if (c.RetainedWarpTiming)
             {
-                got = eng.GetRetainedWarpPeaks(trackId, c.ClipIndex, f0, f1, buf, n, rms);
+                got = clips.ReadRetainedWarpPeaks(c.ClipIndex, f0, f1, buf, n, rms);
                 rev = false; // retained peaks are already in playback order
             }
-            else if (ai.WarpEnabled != 0 && ai.WarpBeats > 0)
+            else if (ai.WarpEnabled && ai.WarpBeats > 0)
             {
                 double ps = ai.WarpPlayStart, pe = ai.WarpPlayEnd > 0 ? ai.WarpPlayEnd : ai.WarpBeats;
-                got = eng.GetClipWarpPeaksRange(trackId, c.ClipIndex, ps + a * (pe - ps), ps + b * (pe - ps), buf, n, rms, useOverview: true);
+                got = clips.ReadWarpPeaksRange(c.ClipIndex, ps + a * (pe - ps), ps + b * (pe - ps), buf, n, rms, useOverview: true);
             }
             else
             {
                 double len = ai.LengthFrames;
-                if (len <= 0 && eng.TryGetSampleInfo(ai.SampleId, out var si)) len = si.Frames - ai.SourceOffsetFrames;
+                if (len <= 0 && engine.Audio.TryGetSampleInfo(ai.SampleId, out var si)) len = si.Frames - ai.SourceOffsetFrames;
                 if (len <= 0) return false;
-                got = eng.GetClipSourcePeaksRange(trackId, c.ClipIndex, ai.SourceOffsetFrames + a * len, ai.SourceOffsetFrames + b * len, buf, n, rms, useOverview: true);
+                got = clips.ReadSourcePeaksRange(c.ClipIndex, ai.SourceOffsetFrames + a * len, ai.SourceOffsetFrames + b * len, buf, n, rms, useOverview: true);
             }
             if (got <= 0) return false;
             if (rev)

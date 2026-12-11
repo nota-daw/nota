@@ -85,7 +85,7 @@ public sealed partial class ModulatorCollection
     public bool IsParameterModulated(int targetKind, int deviceIndex, int parameterIndex) =>
         NativeMethods.ParamModulated(Handle, targetKind, _track.Id, deviceIndex, parameterIndex) != 0;
 
-    internal static bool RunSelfTest(Engine engine) => NativeMethods.ModulationSelfTest(engine.Handle) != 0;
+    public static bool RunSelfTest(Engine engine) => NativeMethods.ModulationSelfTest(engine.Handle) != 0;
 }
 
 public readonly record struct CvRoute(int SourceKind, int SourceMod, int SourceDevice, int SourceChain, int SourceSlot,

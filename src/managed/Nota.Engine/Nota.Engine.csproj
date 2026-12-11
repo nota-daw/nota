@@ -9,8 +9,4 @@
     <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
   </PropertyGroup>
 
-  <ItemGroup>
-    <!-- The DAW's remaining bindings borrow the shared handle during the migration. -->
-    <InternalsVisibleTo Include="Nota.Infrastructure" />
-  </ItemGroup>
 </Project>

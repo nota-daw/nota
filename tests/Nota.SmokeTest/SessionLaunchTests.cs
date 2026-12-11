@@ -32,11 +32,13 @@ internal static class SessionLaunchTests
     // row 1 of drum are empty.
     private sealed class Rig : IDisposable
     {
-        public readonly NotaEngine E = new();
+        public readonly Nota.Engine.Engine Engine = new();
+        public readonly NotaEngine E;
         public readonly int Drum, Bass;
         private readonly float[] _buf = new float[Chunk * 2];
         public Rig()
         {
+            E = new NotaEngine(Engine);
             E.SetBpm(120);
             E.SetLaunchQuant(Bar);
             Drum = E.AddInstrumentTrack();
@@ -58,7 +60,11 @@ internal static class SessionLaunchTests
         {
             for (int g = 0; g < 200000 && E.PositionBeats < beat; g++) Block();
         }
-        public void Dispose() => E.Dispose();
+        public void Dispose()
+        {
+            E.Dispose();
+            Engine.Dispose();
+        }
     }
 
     private static void Mode(NotaEngine e, int track, int scene, SessionLaunchMode mode)
@@ -72,19 +78,19 @@ internal static class SessionLaunchTests
     {
         using var r = new Rig();
         var e = r.E;
-        SessionLaunch.Press(e, r.Drum, 0, 100 / 127f);
+        SessionLaunch.Press(r.Engine, r.Drum, 0, 100 / 127f);
         yield return (e.SessionSlotState(r.Drum, 0) == 2, $"session launch: a pad queues its clip (state {e.SessionSlotState(r.Drum, 0)})");
         r.To(0.5);
         yield return (e.SessionPlayingSlot(r.Drum) == 0, $"session launch: the clip plays (slot {e.SessionPlayingSlot(r.Drum)})");
-        SessionLaunch.Release(e, r.Drum, 0);
+        SessionLaunch.Release(r.Engine, r.Drum, 0);
         r.To(1.0);
         yield return (e.SessionPlayingSlot(r.Drum) == 0, "session launch: a Trigger clip plays on after the pad is let go");
 
         Mode(e, r.Bass, 1, SessionLaunchMode.Gate);
-        SessionLaunch.Press(e, r.Bass, 1);
+        SessionLaunch.Press(r.Engine, r.Bass, 1);
         r.To(Bar + 0.5);
         yield return (e.SessionPlayingSlot(r.Bass) == 1, $"session launch: a Gate clip plays while its pad is held (slot {e.SessionPlayingSlot(r.Bass)})");
-        SessionLaunch.Release(e, r.Bass, 1);
+        SessionLaunch.Release(r.Engine, r.Bass, 1);
         r.To(2 * Bar + 0.5);   // the stop waits for the launch quantum, as the on-screen button's does
         yield return (e.SessionPlayingSlot(r.Bass) == -1, $"session launch: letting go of the pad stops the Gate clip (slot {e.SessionPlayingSlot(r.Bass)})");
         yield return (e.SessionPlayingSlot(r.Drum) == 0, "session launch: the other track plays on");
@@ -97,12 +103,12 @@ internal static class SessionLaunchTests
         e.LaunchSlot(r.Drum, 0);
         r.To(0.5);
         e.SetSessionSlotStopButton(r.Drum, 1, false);
-        SessionLaunch.Press(e, r.Drum, 1);
+        SessionLaunch.Press(r.Engine, r.Drum, 1);
         r.To(Bar + 0.5);
         yield return (e.SessionPlayingSlot(r.Drum) == 0,
             $"session launch: an empty slot without its stop button leaves the track playing (slot {e.SessionPlayingSlot(r.Drum)})");
         e.SetSessionSlotStopButton(r.Drum, 1, true);
-        SessionLaunch.Press(e, r.Drum, 1);
+        SessionLaunch.Press(r.Engine, r.Drum, 1);
         r.To(2 * Bar + 0.5);
         yield return (e.SessionPlayingSlot(r.Drum) == -1,
             $"session launch: an empty slot with its stop button stops the track (slot {e.SessionPlayingSlot(r.Drum)})");
@@ -117,7 +123,7 @@ internal static class SessionLaunchTests
         e.LaunchSlot(r.Drum, 0);   // the transport rolls: the take starts without a count-in
         r.To(0.5);
         e.SetTrackArmed(r.Bass, true);
-        SessionLaunch.Press(e, r.Bass, 0);
+        SessionLaunch.Press(r.Engine, r.Bass, 0);
         r.To(1.0);
         bool rec = e.TryGetSessionRecordTarget(out int rt, out int rs, out _);
         yield return (rec && rt == r.Bass && rs == 0,
@@ -126,7 +132,7 @@ internal static class SessionLaunchTests
         r.To(1.5);
         e.NoteOff(60);
         r.To(2.0);
-        SessionLaunch.Press(e, r.Bass, 0);
+        SessionLaunch.Press(r.Engine, r.Bass, 0);
         r.To(2.5);
         yield return (!e.TryGetSessionRecordTarget(out _, out _, out _), "session launch: a second press stops the take");
         yield return (e.SessionSlotState(r.Bass, 0) != 0, $"session launch: the take is kept in the slot (state {e.SessionSlotState(r.Bass, 0)})");
@@ -139,12 +145,12 @@ internal static class SessionLaunchTests
         var e = r.E;
         e.LaunchSlot(r.Drum, 0);
         r.To(0.5);
-        SessionLaunch.Scene(e, 1);   // bass row 1, drum's empty slot stops it
+        SessionLaunch.Scene(r.Engine, 1);   // bass row 1, drum's empty slot stops it
         yield return (e.SessionSceneQueued(1), "session launch: a scene button queues its row");
         r.To(Bar + 0.5);
         yield return (e.SessionPlayingSlot(r.Bass) == 1 && e.SessionPlayingSlot(r.Drum) == -1,
             $"session launch: the row starts (bass {e.SessionPlayingSlot(r.Bass)}, drum {e.SessionPlayingSlot(r.Drum)})");
-        SessionLaunch.Scene(e, 2);
+        SessionLaunch.Scene(r.Engine, 2);
         r.To(2 * Bar + 0.5);
         yield return (e.SessionPlayingSlot(r.Bass) == 2 && e.SessionPlayingSlot(r.Drum) == 2,
             $"session launch: the next scene button starts its whole row (bass {e.SessionPlayingSlot(r.Bass)}, drum {e.SessionPlayingSlot(r.Drum)})");
@@ -158,16 +164,16 @@ internal static class SessionLaunchTests
         e.LaunchSlot(r.Bass, 1);
         r.To(0.5);
         int past = e.SceneCount;
-        SessionLaunch.Press(e, r.Drum, past);
-        SessionLaunch.Press(e, r.Drum, -1);
-        SessionLaunch.Scene(e, past);
-        SessionLaunch.Release(e, r.Drum, past);
+        SessionLaunch.Press(r.Engine, r.Drum, past);
+        SessionLaunch.Press(r.Engine, r.Drum, -1);
+        SessionLaunch.Scene(r.Engine, past);
+        SessionLaunch.Release(r.Engine, r.Drum, past);
         r.To(Bar + 0.5);
         yield return (e.SessionPlayingSlot(r.Drum) == 0 && e.SessionPlayingSlot(r.Bass) == 1 && !e.SessionSceneQueued(past - 1),
             $"session launch: a row past the last one does nothing (drum {e.SessionPlayingSlot(r.Drum)}, bass {e.SessionPlayingSlot(r.Bass)})");
         int gone = Math.Max(r.Drum, r.Bass) + 1000;
-        SessionLaunch.Press(e, gone, 0);
-        SessionLaunch.Release(e, gone, 0);
+        SessionLaunch.Press(r.Engine, gone, 0);
+        SessionLaunch.Release(r.Engine, gone, 0);
         r.To(2 * Bar + 0.5);
         yield return (e.SessionPlayingSlot(r.Drum) == 0 && e.SessionPlayingSlot(r.Bass) == 1,
             "session launch: a track that is gone does nothing");

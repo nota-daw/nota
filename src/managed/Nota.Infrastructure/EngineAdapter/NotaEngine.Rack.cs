@@ -1,13 +1,39 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
-using System.Runtime.InteropServices;
+using Nota.Engine;
 using Nota.Application;
 
 namespace Nota.Infrastructure;
 
 public sealed partial class NotaEngine
 {
+    private InstrumentRack? FindInstrumentRack(int trackId)
+    {
+        ThrowIfDisposed();
+        return TryTrack(trackId)?.Rack;
+    }
+
+    private static NotaSamplerInfo ToAppSamplerInfo(SamplerInfo value) => new()
+    {
+        SampleId = value.SampleId,
+        RootNote = value.RootNote,
+        Loop = value.Loop ? 1 : 0,
+    };
+
+    private static NotaMosaicStatus ToAppMosaicStatus(MosaicStatusInfo value) => new()
+    {
+        State = value.State,
+        FilesDone = value.FilesDone,
+        FilesTotal = value.FilesTotal,
+        Missing = value.Missing,
+        Zones = value.Zones,
+        Serial = value.Serial,
+        DiskDone = value.DiskDone,
+        DiskTotal = value.DiskTotal,
+        RamBytes = value.RamBytes,
+    };
+
     // --- Instrument Rack ----------------------------------------------------
     // Parallel chains (instrument + insert devices), per-chain controls and 8
     // macros with parameter mappings. Addressed by (trackId, chain, dev, param).
@@ -15,390 +41,432 @@ public sealed partial class NotaEngine
     public int AddInstrumentRackTrack()
     {
         ThrowIfDisposed();
-        int id = EngineNativeMethods.AddInstrumentRackTrack(_handle);
-        if (id <= 0) throw new NotaEngineException("Failed to create an Instrument Rack track.");
-        return id;
+        try
+        {
+            return _engine.Tracks.AddInstrument(InstrumentKind.InstrumentRack).Id;
+        }
+        catch (InvalidOperationException)
+        {
+            throw new NotaEngineException("Failed to create an Instrument Rack track.");
+        }
     }
 
     public int AddDrumRackTrack()
     {
         ThrowIfDisposed();
-        int id = EngineNativeMethods.AddDrumRackTrack(_handle);
-        if (id <= 0) throw new NotaEngineException("Failed to create a Drum Rack track.");
-        return id;
+        try
+        {
+            return _engine.Tracks.AddInstrument(InstrumentKind.DrumRack).Id;
+        }
+        catch (InvalidOperationException)
+        {
+            throw new NotaEngineException("Failed to create a Drum Rack track.");
+        }
     }
 
     public int RackAddSamplerChain(int trackId, string path, int rootNote, bool loop)
     {
-        ThrowIfDisposed();
-        int c = EngineNativeMethods.RackAddSamplerChain(_handle, trackId, path, rootNote, loop ? 1 : 0);
-        if (c >= 0 && RackChainSamplerInfo(trackId, c, out var si)) RememberSampleName(si.SampleId, path);
-        return c;
+        var rack = FindInstrumentRack(trackId);
+        int chain = rack?.AddSamplerChain(path, rootNote, loop) ?? -1;
+        if (chain >= 0 && rack!.TryGetChainSamplerInfo(chain, out var info))
+            RememberSampleName(info.SampleId, path);
+        return chain;
     }
 
     public bool RackSetChainSamplerSample(int trackId, int chain, string path, int rootNote)
     {
-        ThrowIfDisposed();
-        bool ok = EngineNativeMethods.RackSetChainSamplerSample(_handle, trackId, chain, path, rootNote) != 0;
-        if (ok && RackChainSamplerInfo(trackId, chain, out var si)) RememberSampleName(si.SampleId, path);
-        return ok;
+        if (FindInstrumentRack(trackId) is not { } rack || !rack.SetChainSamplerSample(chain, path, rootNote))
+            return false;
+        if (rack.TryGetChainSamplerInfo(chain, out var info))
+            RememberSampleName(info.SampleId, path);
+        return true;
     }
 
     public void RackOpenChainInstrumentEditor(int trackId, int chain)
-    { ThrowIfDisposed(); EngineNativeMethods.RackOpenChainInstrumentEditor(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.OpenChainInstrumentEditor(chain);
 
     public void RackOpenChainDeviceEditor(int trackId, int chain, int dev)
-    { ThrowIfDisposed(); EngineNativeMethods.RackOpenChainDeviceEditor(_handle, trackId, chain, dev); }
+        => FindInstrumentRack(trackId)?.OpenChainDeviceEditor(chain, dev);
 
     public string RackChainInstrumentPluginId(int trackId, int chain)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackChainInstrumentPluginId(_handle, trackId, chain)) ?? ""; }
+        => FindInstrumentRack(trackId)?.GetChainInstrumentPluginId(chain) ?? "";
 
     public byte[] RackGetChainInstrumentState(int trackId, int chain)
-    {
-        ThrowIfDisposed();
-        int size = EngineNativeMethods.RackChainInstrumentGetState(_handle, trackId, chain, null, 0);
-        if (size <= 0) return System.Array.Empty<byte>();
-        var buf = new byte[size];
-        EngineNativeMethods.RackChainInstrumentGetState(_handle, trackId, chain, buf, size);
-        return buf;
-    }
+        => FindInstrumentRack(trackId)?.GetChainInstrumentState(chain) ?? [];
 
     public int RackAddPluginInstrumentChain(int trackId, int catalogIndex)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackAddPluginInstrumentChain(_handle, trackId, catalogIndex); }
+        => FindInstrumentRack(trackId)?.AddPluginInstrumentChain(catalogIndex) ?? -1;
 
     public int RackAddPluginChainDevice(int trackId, int chain, int catalogIndex)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackAddPluginChainDevice(_handle, trackId, chain, catalogIndex); }
+        => FindInstrumentRack(trackId)?.AddPluginChainDevice(chain, catalogIndex) ?? -1;
 
     public int RackChainTriggerNote(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainTriggerNote(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainTriggerNote(chain) ?? -1;
 
     public void RackSetChainTriggerNote(int trackId, int chain, int note)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainTriggerNote(_handle, trackId, chain, note); }
+        => FindInstrumentRack(trackId)?.SetChainTriggerNote(chain, note);
 
     public string RackChainName(int trackId, int chain)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackChainName(_handle, trackId, chain)) ?? ""; }
+        => FindInstrumentRack(trackId)?.GetChainName(chain) ?? "";
 
     public void RackSetChainName(int trackId, int chain, string name)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainName(_handle, trackId, chain, name ?? ""); }
+        => FindInstrumentRack(trackId)?.SetChainName(chain, name);
 
     public int RackChainCount(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainCount(_handle, trackId); }
+        => FindInstrumentRack(trackId)?.ChainCount ?? 0;
 
     public int RackAddChain(int trackId, int instKind)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackAddChain(_handle, trackId, instKind); }
+        => FindInstrumentRack(trackId)?.AddChain(instKind) ?? -1;
 
     public bool RackRemoveChain(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackRemoveChain(_handle, trackId, chain) != 0; }
+        => FindInstrumentRack(trackId)?.RemoveChain(chain) ?? false;
 
     public bool RackSetChainInstrument(int trackId, int chain, int instKind)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackSetChainInstrument(_handle, trackId, chain, instKind) != 0; }
+        => FindInstrumentRack(trackId)?.SetChainInstrument(chain, instKind) ?? false;
 
     public int RackChainInstrumentKind(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainInstrumentKind(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainInstrumentKind(chain) ?? -2;
 
     public string RackChainInstrumentName(int trackId, int chain)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackChainInstrumentName(_handle, trackId, chain)) ?? ""; }
+        => FindInstrumentRack(trackId)?.GetChainInstrumentName(chain) ?? "";
 
     public int RackChainInstrumentParamCount(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainInstrumentParamCount(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainInstrumentParameterCount(chain) ?? 0;
 
     public string RackChainInstrumentParamName(int trackId, int chain, int param)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackChainInstrumentParamName(_handle, trackId, chain, param)) ?? ""; }
+        => FindInstrumentRack(trackId)?.GetChainInstrumentParameterName(chain, param) ?? "";
 
     public string RackChainInstrumentParamId(int trackId, int chain, int param)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackChainInstrumentParamId(_handle, trackId, chain, param)) ?? ""; }
+        => FindInstrumentRack(trackId)?.GetChainInstrumentParameterId(chain, param) ?? "";
 
     public float RackChainInstrumentParamGet(int trackId, int chain, int param)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainInstrumentParamGet(_handle, trackId, chain, param); }
+        => FindInstrumentRack(trackId)?.GetChainInstrumentParameter(chain, param) ?? 0;
 
     public void RackChainInstrumentParamSet(int trackId, int chain, int param, float normalized)
-    { ThrowIfDisposed(); EngineNativeMethods.RackChainInstrumentParamSet(_handle, trackId, chain, param, normalized); }
+        => FindInstrumentRack(trackId)?.SetChainInstrumentParameter(chain, param, normalized);
 
     public float RackChainInstrumentParamDefault(int trackId, int chain, int param)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainInstrumentParamDefault(_handle, trackId, chain, param); }
+        => FindInstrumentRack(trackId)?.GetChainInstrumentParameterDefault(chain, param) ?? 0;
 
     public int RackChainInstrumentScope(int trackId, int chain, float[] outv)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainInstrumentScope(_handle, trackId, chain, outv, outv.Length); }
+        => FindInstrumentRack(trackId)?.ReadChainInstrumentScope(chain, outv) ?? 0;
     public int RackChainInstrumentVoiceCount(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainInstrumentVoiceCount(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainInstrumentVoiceCount(chain) ?? -1;
     public int RackChainInstrumentHeldNotes(int trackId, int chain, int[] outNotes)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainInstrumentHeldNotes(_handle, trackId, chain, outNotes, outNotes.Length); }
+        => FindInstrumentRack(trackId)?.ReadChainInstrumentHeldNotes(chain, outNotes) ?? 0;
     public void RackChainInstrumentAction(int trackId, int chain, int id, int iarg, float farg)
-    { ThrowIfDisposed(); EngineNativeMethods.RackChainInstrumentAction(_handle, trackId, chain, id, iarg, farg); }
+        => FindInstrumentRack(trackId)?.SendChainInstrumentAction(chain, id, iarg, farg);
 
     public bool RackSetChainInstrumentStateUndoable(int trackId, int chain, byte[] data)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainInstrumentSetStateUndoable(_handle, trackId, chain, data, data.Length) != 0; }
+        => FindInstrumentRack(trackId)?.SetChainInstrumentStateUndoable(chain, data) ?? false;
 
     public bool RackChainInstrumentRecordStateUndo(int trackId, int chain, byte[] before)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainInstrumentRecordStateUndo(_handle, trackId, chain, before, before.Length) != 0; }
+        => FindInstrumentRack(trackId)?.RecordChainInstrumentStateUndo(chain, before) ?? false;
 
     public bool RackDevChainInstrumentRecordStateUndo(int trackId, int deviceIndex, int chain, byte[] before)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainInstrumentRecordStateUndo(_handle, trackId, deviceIndex, chain, before, before.Length) != 0; }
+        => FindEffectRack(trackId, deviceIndex)?.RecordChainInstrumentStateUndo(chain, before) ?? false;
 
     public bool RackChainSamplerInfo(int trackId, int chain, out NotaSamplerInfo info)
-    { ThrowIfDisposed(); return LegacyWireConversions.RackChainSamplerInfo(_handle, trackId, chain, out info) != 0; }
+    {
+        if (FindInstrumentRack(trackId) is { } rack && rack.TryGetChainSamplerInfo(chain, out var sampler))
+        {
+            info = ToAppSamplerInfo(sampler);
+            return true;
+        }
+        info = default;
+        return false;
+    }
 
     public bool RackSetChainSamplerRoot(int trackId, int chain, int rootNote)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackSetChainSamplerRoot(_handle, trackId, chain, rootNote) != 0; }
+        => FindInstrumentRack(trackId)?.SetChainSamplerRoot(chain, rootNote) ?? false;
 
     public float RackChainSamplerPlayPosition(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainSamplerPlayPosition(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainSamplerPlayPosition(chain) ?? -1f;
 
     public int RackChainDeviceCount(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainDeviceCount(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainDeviceCount(chain) ?? 0;
 
     public int RackAddChainDevice(int trackId, int chain, int deviceKind)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackAddChainDevice(_handle, trackId, chain, deviceKind); }
+        => FindInstrumentRack(trackId)?.AddChainDevice(chain, deviceKind) ?? -1;
 
     public bool RackRemoveChainDevice(int trackId, int chain, int dev)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackRemoveChainDevice(_handle, trackId, chain, dev) != 0; }
+        => FindInstrumentRack(trackId)?.RemoveChainDevice(chain, dev) ?? false;
 
     public bool RackMoveChainDevice(int trackId, int chain, int fromIndex, int toIndex)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackMoveChainDevice(_handle, trackId, chain, fromIndex, toIndex) != 0; }
+        => FindInstrumentRack(trackId)?.MoveChainDevice(chain, fromIndex, toIndex) ?? false;
 
     public string RackChainDeviceName(int trackId, int chain, int dev)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackChainDeviceName(_handle, trackId, chain, dev)) ?? ""; }
+        => FindInstrumentRack(trackId)?.GetChainDeviceName(chain, dev) ?? "";
 
     public int RackChainDeviceBuiltinKind(int trackId, int chain, int dev)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainDeviceBuiltinKind(_handle, trackId, chain, dev); }
+        => FindInstrumentRack(trackId)?.GetChainDeviceBuiltinKind(chain, dev) ?? -1;
 
     public int RackChainDeviceParamCount(int trackId, int chain, int dev)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainDeviceParamCount(_handle, trackId, chain, dev); }
+        => FindInstrumentRack(trackId)?.GetChainDeviceParameterCount(chain, dev) ?? 0;
 
     public string RackChainDeviceParamName(int trackId, int chain, int dev, int param)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackChainDeviceParamName(_handle, trackId, chain, dev, param)) ?? ""; }
+        => FindInstrumentRack(trackId)?.GetChainDeviceParameterName(chain, dev, param) ?? "";
 
     public float RackChainDeviceParamMin(int trackId, int chain, int dev, int param)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainDeviceParamMin(_handle, trackId, chain, dev, param); }
+        => FindInstrumentRack(trackId)?.GetChainDeviceParameterMin(chain, dev, param) ?? 0;
 
     public float RackChainDeviceParamMax(int trackId, int chain, int dev, int param)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainDeviceParamMax(_handle, trackId, chain, dev, param); }
+        => FindInstrumentRack(trackId)?.GetChainDeviceParameterMax(chain, dev, param) ?? 1f;
 
     public float RackChainDeviceParamGet(int trackId, int chain, int dev, int param)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainDeviceParamGet(_handle, trackId, chain, dev, param); }
+        => FindInstrumentRack(trackId)?.GetChainDeviceParameter(chain, dev, param) ?? 0;
 
     public void RackChainDeviceParamSet(int trackId, int chain, int dev, int param, float value)
-    { ThrowIfDisposed(); EngineNativeMethods.RackChainDeviceParamSet(_handle, trackId, chain, dev, param, value); }
+        => FindInstrumentRack(trackId)?.SetChainDeviceParameter(chain, dev, param, value);
 
     public void RackSetChainDeviceBypassed(int trackId, int chain, int dev, bool bypassed)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainDeviceBypassed(_handle, trackId, chain, dev, bypassed ? 1 : 0); }
+        => FindInstrumentRack(trackId)?.SetChainDeviceBypassed(chain, dev, bypassed);
 
     public bool RackChainDeviceBypassed(int trackId, int chain, int dev)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainDeviceBypassed(_handle, trackId, chain, dev) != 0; }
+        => FindInstrumentRack(trackId)?.IsChainDeviceBypassed(chain, dev) ?? false;
 
     public void RackSetChainGain(int trackId, int chain, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainGain(_handle, trackId, chain, v); }
+        => FindInstrumentRack(trackId)?.SetChainGain(chain, v);
 
     public void RackSetChainPan(int trackId, int chain, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainPan(_handle, trackId, chain, v); }
+        => FindInstrumentRack(trackId)?.SetChainPan(chain, v);
 
     public void RackSetChainMute(int trackId, int chain, bool mute)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainMute(_handle, trackId, chain, mute ? 1 : 0); }
+        => FindInstrumentRack(trackId)?.SetChainMute(chain, mute);
 
     public void RackSetChainSolo(int trackId, int chain, bool solo)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainSolo(_handle, trackId, chain, solo ? 1 : 0); }
+        => FindInstrumentRack(trackId)?.SetChainSolo(chain, solo);
 
     public float RackChainGain(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainGain(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainGain(chain) ?? 1f;
 
     public float RackChainPan(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainPan(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainPan(chain) ?? 0;
 
     public bool RackChainMute(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainMute(_handle, trackId, chain) != 0; }
+        => FindInstrumentRack(trackId)?.IsChainMuted(chain) ?? false;
 
     public bool RackChainSolo(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainSolo(_handle, trackId, chain) != 0; }
+        => FindInstrumentRack(trackId)?.IsChainSoloed(chain) ?? false;
 
     public float RackMacroGet(int trackId, int macro)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackMacroGet(_handle, trackId, macro); }
+        => FindInstrumentRack(trackId)?.GetMacro(macro) ?? 0;
 
     public void RackMacroSet(int trackId, int macro, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackMacroSet(_handle, trackId, macro, v); }
+        => FindInstrumentRack(trackId)?.SetMacro(macro, v);
 
     public int RackAddMacroMapping(int trackId, int macro, int chain, int deviceIndex, int paramIndex, float rangeMin, float rangeMax)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackAddMacroMapping(_handle, trackId, macro, chain, deviceIndex, paramIndex, rangeMin, rangeMax); }
+        => FindInstrumentRack(trackId)?.AddMacroMapping(macro, chain, deviceIndex, paramIndex, rangeMin, rangeMax) ?? -1;
 
     public int RackMappingCount(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackMappingCount(_handle, trackId); }
+        => FindInstrumentRack(trackId)?.MappingCount ?? 0;
 
     public bool RackTryGetMapping(int trackId, int index, out RackMacroMapping mapping)
     {
-        ThrowIfDisposed();
-        int ok = EngineNativeMethods.RackMappingInfo(_handle, trackId, index,
-            out int macro, out int chain, out int dev, out int param, out float lo, out float hi);
-        mapping = new RackMacroMapping(macro, chain, dev, param, lo, hi);
-        return ok != 0;
+        if (FindInstrumentRack(trackId) is { } rack && rack.TryGetMapping(index, out var value))
+        {
+            mapping = new RackMacroMapping(value.Macro, value.Chain, value.Device, value.Parameter, value.RangeMin, value.RangeMax);
+            return true;
+        }
+        mapping = default;
+        return false;
     }
 
     public bool RackRemoveMapping(int trackId, int index)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackRemoveMapping(_handle, trackId, index) != 0; }
+        => FindInstrumentRack(trackId)?.RemoveMapping(index) ?? false;
 
     public void RackChainZone(int trackId, int chain, out int keyLo, out int keyHi, out int velLo, out int velHi)
-    { ThrowIfDisposed(); EngineNativeMethods.RackChainZone(_handle, trackId, chain, out keyLo, out keyHi, out velLo, out velHi); }
+    {
+        if (FindInstrumentRack(trackId) is { } rack)
+            rack.GetChainZone(chain, out keyLo, out keyHi, out velLo, out velHi);
+        else
+            (keyLo, keyHi, velLo, velHi) = (0, 127, 0, 127);
+    }
 
     public void RackSetChainZone(int trackId, int chain, int keyLo, int keyHi, int velLo, int velHi)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainZone(_handle, trackId, chain, keyLo, keyHi, velLo, velHi); }
+        => FindInstrumentRack(trackId)?.SetChainZone(chain, keyLo, keyHi, velLo, velHi);
 
     public float RackChainMeter(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainMeter(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainMeter(chain) ?? 0;
 
     public string RackMacroName(int trackId, int macro)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackMacroName(_handle, trackId, macro)) ?? ""; }
+        => FindInstrumentRack(trackId)?.GetMacroName(macro) ?? "";
 
     public void RackSetMacroName(int trackId, int macro, string name)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetMacroName(_handle, trackId, macro, name ?? ""); }
+        => FindInstrumentRack(trackId)?.SetMacroName(macro, name);
 
     public float RackVolume(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackVolume(_handle, trackId); }
+        => FindInstrumentRack(trackId)?.Volume ?? 1f;
 
     public void RackSetVolume(int trackId, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetVolume(_handle, trackId, v); }
+    {
+        if (FindInstrumentRack(trackId) is { } rack)
+            rack.Volume = v;
+    }
 
     /// <summary>Copies a chain after itself (children, controls, its mappings); the new index or &lt;0. One undo step.</summary>
     public int RackDuplicateChain(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDuplicateChain(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.DuplicateChain(chain) ?? -1;
 
     /// <summary>Instrument Rack mono: one note at a time, last-note priority; glide bends between notes.</summary>
     public bool RackMono(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackMono(_handle, trackId) != 0; }
+        => FindInstrumentRack(trackId)?.Mono ?? false;
 
     public void RackSetMono(int trackId, bool on)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetMono(_handle, trackId, on ? 1 : 0); }
+    {
+        if (FindInstrumentRack(trackId) is { } rack)
+            rack.Mono = on;
+    }
 
     public float RackGlide(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackGlide(_handle, trackId); }
+        => FindInstrumentRack(trackId)?.Glide ?? 0;
 
     public void RackSetGlide(int trackId, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetGlide(_handle, trackId, v); }
+    {
+        if (FindInstrumentRack(trackId) is { } rack)
+            rack.Glide = v;
+    }
 
     public bool RackSetMappingRange(int trackId, int index, float rangeMin, float rangeMax)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackSetMappingRange(_handle, trackId, index, rangeMin, rangeMax) != 0; }
+        => FindInstrumentRack(trackId)?.SetMappingRange(index, rangeMin, rangeMax) ?? false;
 
     public int RackMappingCurve(int trackId, int index)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackMappingCurve(_handle, trackId, index); }
+        => FindInstrumentRack(trackId)?.GetMappingCurve(index) ?? 0;
 
     public bool RackSetMappingCurve(int trackId, int index, int curve)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackSetMappingCurve(_handle, trackId, index, curve) != 0; }
+        => FindInstrumentRack(trackId)?.SetMappingCurve(index, curve) ?? false;
 
     // ---- Drum Rack per-pad shaping + kit-level swing/humanize ----
     public void RackSetChainChoke(int trackId, int chain, int group)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainChoke(_handle, trackId, chain, group); }
+        => FindInstrumentRack(trackId)?.SetChainChoke(chain, group);
     public int RackChainChoke(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainChoke(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainChoke(chain) ?? 0;
     public void RackSetChainTune(int trackId, int chain, int semitones)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainTune(_handle, trackId, chain, semitones); }
+        => FindInstrumentRack(trackId)?.SetChainTune(chain, semitones);
     public int RackChainTune(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainTune(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainTune(chain) ?? 0;
     public void RackSetChainDecay(int trackId, int chain, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetChainDecay(_handle, trackId, chain, v); }
+        => FindInstrumentRack(trackId)?.SetChainDecay(chain, v);
     public float RackChainDecay(int trackId, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackChainDecay(_handle, trackId, chain); }
+        => FindInstrumentRack(trackId)?.GetChainDecay(chain) ?? 1f;
     public void RackSetSwing(int trackId, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetSwing(_handle, trackId, v); }
+    {
+        if (FindInstrumentRack(trackId) is { } rack)
+            rack.Swing = v;
+    }
     public float RackSwing(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackSwing(_handle, trackId); }
+        => FindInstrumentRack(trackId)?.Swing ?? 0;
     public void RackSetHumanize(int trackId, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackSetHumanize(_handle, trackId, v); }
+    {
+        if (FindInstrumentRack(trackId) is { } rack)
+            rack.Humanize = v;
+    }
     public float RackHumanize(int trackId)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackHumanize(_handle, trackId); }
+        => FindInstrumentRack(trackId)?.Humanize ?? 0;
 
     // specs/041: the Drum Rack card's Rack* surface for any rack address (a nested Drum Rack too).
     public int RackDevAddSamplerChain(int trackId, int deviceIndex, string path, int rootNote, bool loop)
     {
-        ThrowIfDisposed();
-        int c = EngineNativeMethods.RackDevAddSamplerChain(_handle, trackId, deviceIndex, path, rootNote, loop ? 1 : 0);
-        if (c >= 0 && RackDevChainSamplerInfo(trackId, deviceIndex, c, out var si)) RememberSampleName(si.SampleId, path);
-        return c;
+        var rack = FindEffectRack(trackId, deviceIndex);
+        int chain = rack?.AddSamplerChain(path, rootNote, loop) ?? -1;
+        if (chain >= 0 && rack!.TryGetChainSamplerInfo(chain, out var info))
+            RememberSampleName(info.SampleId, path);
+        return chain;
     }
     public bool RackDevSetChainSamplerSample(int trackId, int deviceIndex, int chain, string path, int rootNote)
     {
-        ThrowIfDisposed();
-        bool ok = EngineNativeMethods.RackDevSetChainSamplerSample(_handle, trackId, deviceIndex, chain, path, rootNote) != 0;
-        if (ok && RackDevChainSamplerInfo(trackId, deviceIndex, chain, out var si)) RememberSampleName(si.SampleId, path);
-        return ok;
+        if (FindEffectRack(trackId, deviceIndex) is not { } rack || !rack.SetChainSamplerSample(chain, path, rootNote))
+            return false;
+        if (rack.TryGetChainSamplerInfo(chain, out var info))
+            RememberSampleName(info.SampleId, path);
+        return true;
     }
     public int RackDevAddPluginInstrumentChain(int trackId, int deviceIndex, int catalogIndex)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevAddPluginInstrumentChain(_handle, trackId, deviceIndex, catalogIndex); }
+        => FindEffectRack(trackId, deviceIndex)?.AddPluginInstrumentChain(catalogIndex) ?? -1;
     public string RackDevChainName(int trackId, int deviceIndex, int chain)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackDevChainName(_handle, trackId, deviceIndex, chain)) ?? ""; }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainName(chain) ?? "";
     public void RackDevSetChainName(int trackId, int deviceIndex, int chain, string name)
-    { ThrowIfDisposed(); EngineNativeMethods.RackDevSetChainName(_handle, trackId, deviceIndex, chain, name ?? ""); }
+        => FindEffectRack(trackId, deviceIndex)?.SetChainName(chain, name);
     public int RackDevChainChoke(int trackId, int deviceIndex, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainChoke(_handle, trackId, deviceIndex, chain); }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainChoke(chain) ?? 0;
     public void RackDevSetChainChoke(int trackId, int deviceIndex, int chain, int group)
-    { ThrowIfDisposed(); EngineNativeMethods.RackDevSetChainChoke(_handle, trackId, deviceIndex, chain, group); }
+        => FindEffectRack(trackId, deviceIndex)?.SetChainChoke(chain, group);
     public int RackDevChainTune(int trackId, int deviceIndex, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainTune(_handle, trackId, deviceIndex, chain); }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainTune(chain) ?? 0;
     public void RackDevSetChainTune(int trackId, int deviceIndex, int chain, int semitones)
-    { ThrowIfDisposed(); EngineNativeMethods.RackDevSetChainTune(_handle, trackId, deviceIndex, chain, semitones); }
+        => FindEffectRack(trackId, deviceIndex)?.SetChainTune(chain, semitones);
     public float RackDevChainDecay(int trackId, int deviceIndex, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainDecay(_handle, trackId, deviceIndex, chain); }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainDecay(chain) ?? 1f;
     public void RackDevSetChainDecay(int trackId, int deviceIndex, int chain, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackDevSetChainDecay(_handle, trackId, deviceIndex, chain, v); }
+        => FindEffectRack(trackId, deviceIndex)?.SetChainDecay(chain, v);
     public float RackDevSwing(int trackId, int deviceIndex)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevSwing(_handle, trackId, deviceIndex); }
+        => FindEffectRack(trackId, deviceIndex)?.Swing ?? 0;
     public void RackDevSetSwing(int trackId, int deviceIndex, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackDevSetSwing(_handle, trackId, deviceIndex, v); }
+    {
+        if (FindEffectRack(trackId, deviceIndex) is { } rack)
+            rack.Swing = v;
+    }
     public float RackDevHumanize(int trackId, int deviceIndex)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevHumanize(_handle, trackId, deviceIndex); }
+        => FindEffectRack(trackId, deviceIndex)?.Humanize ?? 0;
     public void RackDevSetHumanize(int trackId, int deviceIndex, float v)
-    { ThrowIfDisposed(); EngineNativeMethods.RackDevSetHumanize(_handle, trackId, deviceIndex, v); }
+    {
+        if (FindEffectRack(trackId, deviceIndex) is { } rack)
+            rack.Humanize = v;
+    }
     public bool RackDevChainSamplerInfo(int trackId, int deviceIndex, int chain, out NotaSamplerInfo info)
-    { ThrowIfDisposed(); return LegacyWireConversions.RackDevChainSamplerInfo(_handle, trackId, deviceIndex, chain, out info) != 0; }
+    {
+        if (FindEffectRack(trackId, deviceIndex) is { } rack && rack.TryGetChainSamplerInfo(chain, out var sampler))
+        {
+            info = ToAppSamplerInfo(sampler);
+            return true;
+        }
+        info = default;
+        return false;
+    }
     public bool RackDevSetChainSamplerRoot(int trackId, int deviceIndex, int chain, int rootNote)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevSetChainSamplerRoot(_handle, trackId, deviceIndex, chain, rootNote) != 0; }
+        => FindEffectRack(trackId, deviceIndex)?.SetChainSamplerRoot(chain, rootNote) ?? false;
     public float RackDevChainSamplerPlayPosition(int trackId, int deviceIndex, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainSamplerPlayPosition(_handle, trackId, deviceIndex, chain); }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainSamplerPlayPosition(chain) ?? -1f;
     public string RackDevChainInstrumentParamId(int trackId, int deviceIndex, int chain, int param)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackDevChainInstrumentParamId(_handle, trackId, deviceIndex, chain, param)) ?? ""; }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainInstrumentParameterId(chain, param) ?? "";
     public float RackDevChainInstrumentParamDefault(int trackId, int deviceIndex, int chain, int param)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainInstrumentParamDefault(_handle, trackId, deviceIndex, chain, param); }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainInstrumentParameterDefault(chain, param) ?? 0;
     public int RackDevChainInstrumentScope(int trackId, int deviceIndex, int chain, float[] outv)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainInstrumentScope(_handle, trackId, deviceIndex, chain, outv, outv.Length); }
+        => FindEffectRack(trackId, deviceIndex)?.ReadChainInstrumentScope(chain, outv) ?? 0;
     public int RackDevChainInstrumentVoiceCount(int trackId, int deviceIndex, int chain)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainInstrumentVoiceCount(_handle, trackId, deviceIndex, chain); }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainInstrumentVoiceCount(chain) ?? -1;
     public int RackDevChainInstrumentHeldNotes(int trackId, int deviceIndex, int chain, int[] outNotes)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainInstrumentHeldNotes(_handle, trackId, deviceIndex, chain, outNotes, outNotes.Length); }
+        => FindEffectRack(trackId, deviceIndex)?.ReadChainInstrumentHeldNotes(chain, outNotes) ?? 0;
     public void RackDevChainInstrumentAction(int trackId, int deviceIndex, int chain, int id, int iarg, float farg)
-    { ThrowIfDisposed(); EngineNativeMethods.RackDevChainInstrumentAction(_handle, trackId, deviceIndex, chain, id, iarg, farg); }
+        => FindEffectRack(trackId, deviceIndex)?.SendChainInstrumentAction(chain, id, iarg, farg);
 
     public bool RackDevSetChainInstrumentStateUndoable(int trackId, int deviceIndex, int chain, byte[] data)
-    {
-        ThrowIfDisposed();
-        return EngineNativeMethods.RackDevChainInstrumentSetStateUndoable(_handle, trackId, deviceIndex, chain, data, data.Length) != 0;
-    }
+        => FindEffectRack(trackId, deviceIndex)?.SetChainInstrumentStateUndoable(chain, data) ?? false;
     public void RackDevOpenChainInstrumentEditor(int trackId, int deviceIndex, int chain)
-    { ThrowIfDisposed(); EngineNativeMethods.RackDevOpenChainInstrumentEditor(_handle, trackId, deviceIndex, chain); }
+        => FindEffectRack(trackId, deviceIndex)?.OpenChainInstrumentEditor(chain);
     public string RackDevChainInstrumentPluginId(int trackId, int deviceIndex, int chain)
-    { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.RackDevChainInstrumentPluginId(_handle, trackId, deviceIndex, chain)) ?? ""; }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainInstrumentPluginId(chain) ?? "";
     public byte[] RackDevGetChainInstrumentState(int trackId, int deviceIndex, int chain)
-    {
-        ThrowIfDisposed();
-        int size = EngineNativeMethods.RackDevChainInstrumentGetState(_handle, trackId, deviceIndex, chain, null, 0);
-        if (size <= 0) return System.Array.Empty<byte>();
-        var buf = new byte[size];
-        EngineNativeMethods.RackDevChainInstrumentGetState(_handle, trackId, deviceIndex, chain, buf, size);
-        return buf;
-    }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainInstrumentState(chain) ?? [];
 
     // Nota Mosaic as a chain instrument (specs/041), as MosaicSetProgram & co. for a track.
     public bool RackDevChainMosaicSetProgram(int trackId, int deviceIndex, int chain, string text, bool undoable = true)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainMosaicSetProgram(_handle, trackId, deviceIndex, chain, text ?? "", undoable ? 1 : 0) != 0; }
+        => FindEffectRack(trackId, deviceIndex)?.SetChainMosaicProgram(chain, text, undoable) ?? false;
 
-    public unsafe string RackDevChainMosaicProgram(int trackId, int deviceIndex, int chain)
-    {
-        ThrowIfDisposed();
-        int n = EngineNativeMethods.RackDevChainMosaicProgram(_handle, trackId, deviceIndex, chain, null, 0);
-        if (n <= 0) return "";
-        var buf = new byte[n];
-        fixed (byte* p = buf) n = System.Math.Min(n, EngineNativeMethods.RackDevChainMosaicProgram(_handle, trackId, deviceIndex, chain, p, buf.Length));
-        return System.Text.Encoding.UTF8.GetString(buf, 0, n);
-    }
+    public string RackDevChainMosaicProgram(int trackId, int deviceIndex, int chain)
+        => FindEffectRack(trackId, deviceIndex)?.GetChainMosaicProgram(chain) ?? "";
 
     public bool RackDevTryGetChainMosaicStatus(int trackId, int deviceIndex, int chain, out NotaMosaicStatus status)
-    { ThrowIfDisposed(); return LegacyWireConversions.RackDevChainMosaicStatus(_handle, trackId, deviceIndex, chain, out status) != 0; }
+    {
+        if (FindEffectRack(trackId, deviceIndex) is { } rack && rack.TryGetChainMosaicStatus(chain, out var value))
+        {
+            status = ToAppMosaicStatus(value);
+            return true;
+        }
+        status = default;
+        return false;
+    }
 
     public long RackDevChainMosaicZoneSampleId(int trackId, int deviceIndex, int chain, int zone)
-    { ThrowIfDisposed(); return EngineNativeMethods.RackDevChainMosaicZoneSampleId(_handle, trackId, deviceIndex, chain, zone); }
+        => FindEffectRack(trackId, deviceIndex)?.GetChainMosaicZoneSampleId(chain, zone) ?? 0;
 }

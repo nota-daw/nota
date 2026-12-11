@@ -7,10 +7,12 @@
 // 20 000 items. Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --palette`;
 // `-- --palette-dump <query>` prints what a query ranks.
 
+using Nota.Engine;
 using System.Diagnostics;
 using Nota.Application.Palette;
 using Nota.Infrastructure;
 using Nota.Presentation;
+
 
 namespace Nota.SmokeTest;
 
@@ -19,6 +21,7 @@ internal static class PaletteTests
     // A few well-known plug-ins, as the scan describes them ("Name | Format | inst|fx | Vendor | Category").
     private sealed class FakePlugins : IPluginCatalog
     {
+        public IReadOnlyList<Nota.Engine.PluginFormat> Formats => [new("VST3", "VST3", true)];
         private static readonly string[] Rows =
         {
             "Pro-Q 3 | VST3 | fx | FabFilter | Fx|EQ",
@@ -29,16 +32,11 @@ internal static class PaletteTests
             "OTT | VST3 | fx | Xfer Records | Fx|Dynamics",
             "Mystery Box | VST3 | fx | Someone | Fx",
         };
-        public int Scan(string workerPath) => Rows.Length;
         public int Count => Rows.Length;
-        public string? Description(int index) => index >= 0 && index < Rows.Length ? Rows[index] : null;
-        public PluginCatalogEntry? Entry(int index) => FakePluginCatalog.Parse(index, Id(index), Description(index));
+        private string? Description(int index) => index >= 0 && index < Rows.Length ? Rows[index] : null;
+        public PluginEntry? Entry(int index) => FakePluginCatalog.Parse(index, Id(index), Description(index));
         public string? Id(int index) => $"fake:{index}";
         public int IndexOfId(string identifier) => -1;
-        public void AddScanPath(string dir) { }
-        public void RemoveScanPath(int index) { }
-        public int ScanPathCount => 0;
-        public string? ScanPath(int index) => null;
     }
 
     internal static (PaletteIndex Index, PaletteSearch Search, Settings Settings) BuildIndex()
@@ -211,7 +209,7 @@ internal static class PaletteTests
     {
         using var eng = new NotaEngine();
         var factory = new FactoryPresetCatalog();
-        var svc = new DeviceInsertService(eng, factory, null, null);
+        var svc = new DeviceInsertService(eng.RawEngine, eng, factory, null, null);
         var browser = new BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), factory);
         BrowserItem Dev(int kind, BrowserItemKind k) => (k == BrowserItemKind.BuiltinEffect ? browser.EffectTree : k == BrowserItemKind.BuiltinMidiEffect ? browser.MidiTree : browser.InstrumentTree)
             .First(d => d.Kind == k && d.BuiltinKind == kind);
@@ -293,7 +291,7 @@ internal static class PaletteTests
         try
         {
             var store = new PresetStore();
-            var svc = new DeviceInsertService(eng, factory, store, null);
+            var svc = new DeviceInsertService(eng.RawEngine, eng, factory, store, null);
             BrowserItem Row(FactoryPresetInfo p) => new() { Name = p.DisplayName, Kind = BrowserItemKind.Preset, Path = "factory:" + p.Id };
             var auroraPresets = factory.All().Where(p => p.IsInstrument && p.BuiltinKind == 5).ToList();
 

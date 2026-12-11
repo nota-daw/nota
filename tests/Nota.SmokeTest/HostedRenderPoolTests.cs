@@ -4,6 +4,9 @@
 // Real VST3 instances through the shipped JUCE adapters and engine C ABI. Run in a
 // child process with its own catalog, so the fixture never enters the user's library.
 
+using Nota.Engine;
+using AutomationTarget = Nota.Application.AutomationTarget;
+using AutomationPoint = Nota.Application.AutomationPoint;
 using System.Diagnostics;
 using System.Text.Json;
 using Nota.Application;
@@ -248,9 +251,9 @@ internal static class HostedRenderPoolTests
             string fixture = Path.Combine(NativeDir, "nota-render-probe_artefacts", "Release", "VST3");
             string worker = Path.Combine(NativeDir, OperatingSystem.IsWindows() ? "nota-scanworker.exe" : "nota-scanworker");
             if (!Directory.Exists(fixture)) throw new DirectoryNotFoundException("Build nota-render-probe_VST3 before hosted render tests.");
-            NotaEngine.ScanPlugins(worker, fixture, true);
-            int catalog = Enumerable.Range(0, NotaEngine.PluginCount)
-                .First(i => NotaEngine.PluginDescription(i)?.StartsWith("Nota Render Probe |") == true);
+            PluginHost.Scan(worker, fixture, true);
+            int catalog = Enumerable.Range(0, PluginHost.Count)
+                .First(i => PluginHost.GetDescription(i)?.StartsWith("Nota Render Probe |") == true);
             yield return (catalog >= 0, "real VST3 fixture scanned into isolated temporary catalog");
 
             foreach (var result in AutomationChecks(catalog, scratch)) yield return result;
@@ -731,7 +734,7 @@ internal static class HostedRenderPoolTests
             if (target is AutomationTargetDevice.Instrument or AutomationTargetDevice.InstrumentRack or AutomationTargetDevice.EffectRack)
             {
                 using var frozen = Make(target, out int track);
-                bool froze = new TrackFreezer().Freeze(frozen, track, 4, restoreLoop: false, restoreMetronome: false);
+                bool froze = new TrackFreezer().Freeze(frozen.RawEngine, track, 4, restoreLoop: false, restoreMetronome: false);
                 frozen.Play();
                 double freezeDelta = PeakDifference(a, Capture(frozen, 251, offline: false));
                 yield return (froze && freezeDelta < 2e-6,
@@ -888,9 +891,9 @@ internal static class HostedRenderPoolTests
             NotaEngine.SetDataDir(scratch);
 
             int delyIdx = -1, bpasIdx = -1;
-            for (int i = 0; i < NotaEngine.PluginCount; i++)
+            for (int i = 0; i < PluginHost.Count; i++)
             {
-                string desc = NotaEngine.PluginDescription(i) ?? "";
+                string desc = PluginHost.GetDescription(i) ?? "";
                 if (desc.Contains("AUDelay | AudioUnit", StringComparison.Ordinal)) delyIdx = i;
                 else if (desc.Contains("AUBandpass | AudioUnit", StringComparison.Ordinal)) bpasIdx = i;
             }

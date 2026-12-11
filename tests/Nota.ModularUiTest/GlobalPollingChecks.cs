@@ -20,7 +20,7 @@ static class GlobalPollingChecks
         int chain = engine.RackDevAddChain(target, rack, 0);
         engine.RackDevAddChainDevice(target, rack, chain, 1);
         engine.SetTrackSend(source, bus, 0.5f);
-        var view = new ModularView(engine);
+        var view = new ModularView(engine.RawEngine, engine);
         var window = new Window { Width = 1200, Height = 760, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         void Poll() { for (int i = 0; i < 8; ++i) view.Tick(false); pump(); }

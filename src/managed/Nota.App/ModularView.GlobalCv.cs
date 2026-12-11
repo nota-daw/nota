@@ -24,14 +24,14 @@ public sealed partial class ModularView
             if (_globalExposedCv.TryGetValue(node.Key, out var parameters))
                 foreach (int p in parameters.Order())
                     if (IsGlobalCvParameter(node, p)) node.Port("param:" + p, PortKind.Cv, true,
-                        GlobalRouteKind.Cv, new GlobalDeviceAccess(_engine, node).Name(p), p);
+                        GlobalRouteKind.Cv, new GlobalDeviceAccess(_liveEngine, node).Name(p), p);
         return graph;
     }
 
     private bool IsGlobalCvParameter(GlobalNode node, int parameter)
     {
         if (node.Missing || node.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) return false;
-        var access = new GlobalDeviceAccess(_engine, node);
+        var access = new GlobalDeviceAccess(_liveEngine, node);
         if (!CurrentGlobalTrack(node) || !access.IsCurrent || parameter < 0 || parameter >= access.Count) return false;
         var a = node.Address;
         if (a.Chain < 0) return !IsExcludedParam(a.Track, a.Kind == GlobalNodeKind.Instrument ? 1 : a.Kind == GlobalNodeKind.MidiEffect ? 2 : 0,
@@ -128,7 +128,7 @@ public sealed partial class ModularView
         foreach (var node in onlyTarget is null ? GlobalProjection().Nodes : new[] { onlyTarget }.AsEnumerable())
         {
             if (node.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) continue;
-            var access = new GlobalDeviceAccess(_engine, node); var seen = ParamPickerModel.NewSeen(); bool headed = false;
+            var access = new GlobalDeviceAccess(_liveEngine, node); var seen = ParamPickerModel.NewSeen(); bool headed = false;
             string group = node.Owner + " / " + node.Title;
             for (int p = 0; p < access.Count; ++p)
             {

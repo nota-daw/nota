@@ -50,7 +50,7 @@ public partial class MainWindow
             await RunBlockingAsync(Loc.T("common.paste_bounced_audio"), Loc.T("main.rendering"), async prog =>
             {
                 var frac = new Progress<double>(f => prog.Report(ProgressReport.At(f, Loc.F("main.rendering_n", f * 100))));
-                pcm = await Task.Run(() => _freezer.BounceRange(Engine, sourceId, src.Start, src.End,
+                pcm = await Task.Run(() => _freezer.BounceRange(LiveEngine, sourceId, src.Start, src.End,
                     _vm.Transport.LoopOn, _vm.Transport.MetronomeOn, frac));
             });
         }

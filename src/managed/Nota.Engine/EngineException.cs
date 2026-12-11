@@ -15,6 +15,7 @@ public sealed class EngineException : Exception
     }
 
     public string Operation { get; }
+    public string ErrorName => Result.ToString();
     public int ErrorCode => (int)Result;
     internal EngineResult Result { get; }
 

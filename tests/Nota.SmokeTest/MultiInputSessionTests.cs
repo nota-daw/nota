@@ -55,7 +55,7 @@ internal static class MultiInputSessionTests
         e.RecordSessionSlot(cello, 0);
         yield return (e.SessionSlotState(vox, 0) == 4 && e.SessionSlotState(cello, 0) == 4,
             $"two slots record at once (states {e.SessionSlotState(vox, 0)}, {e.SessionSlotState(cello, 0)})");
-        yield return (e.RecordingTracks().Length == 2, $"…in one take of two lanes ({e.RecordingTracks().Length})");
+        yield return (e.RawEngine.Recorder.GetRecordingTrackIds().Length == 2, $"…in one take of two lanes ({e.RawEngine.Recorder.GetRecordingTrackIds().Length})");
 
         e.FeedInputForTest(Device(2 * Beat), 2 * Beat, Inputs);
         e.StopSessionRecordSlot(cello);   // the cello stops after two beats
@@ -65,7 +65,7 @@ internal static class MultiInputSessionTests
 
         e.FeedInputForTest(Device(2 * Beat), 2 * Beat, Inputs);
         e.StopSessionRecordSlot(vox);
-        yield return (e.RecordingTracks().Length == 0 && e.SessionSlotState(vox, 0) != 4, "stopping the last slot ends the take");
+        yield return (e.RawEngine.Recorder.GetRecordingTrackIds().Length == 0 && e.SessionSlotState(vox, 0) != 4, "stopping the last slot ends the take");
 
         bool vOk = e.TryGetSessionAudioSlot(vox, 0, out var v), cOk = e.TryGetSessionAudioSlot(cello, 0, out var c);
         yield return (vOk && cOk && v.SampleId != 0 && c.SampleId != 0 && v.SampleId != c.SampleId,
@@ -122,9 +122,9 @@ internal static class MultiInputSessionTests
         e.RecordSessionSlot(cello, 0);
         e.FeedInputForTest(Device(Beat), Beat, Inputs);
         var r = e.RetryTake();
-        yield return (r == RetryTakeResult.Session && e.RecordingTracks().Length == 2
+        yield return (r == RetryTakeResult.Session && e.RawEngine.Recorder.GetRecordingTrackIds().Length == 2
                       && e.SessionSlotState(vox, 0) == 4 && e.SessionSlotState(cello, 0) == 4,
-            $"retry restarts both slots of the take ({r}, {e.RecordingTracks().Length} lanes, states {e.SessionSlotState(vox, 0)}, {e.SessionSlotState(cello, 0)})");
+            $"retry restarts both slots of the take ({r}, {e.RawEngine.Recorder.GetRecordingTrackIds().Length} lanes, states {e.SessionSlotState(vox, 0)}, {e.SessionSlotState(cello, 0)})");
         yield return (!e.TryGetSessionAudioSlot(vox, 0, out var v0) || v0.SampleId == 0,
             "…with nothing of the discarded attempt in a slot");
 
@@ -146,8 +146,8 @@ internal static class MultiInputSessionTests
         e.TryGetSessionAudioSlot(bass, 1, out var b1);
         e.FeedInputForTest(Device(Beat), Beat, Inputs);
         e.RetryTake();
-        yield return (e.RecordingTracks().Length == 1 && e.SessionSlotState(vox, 1) == 4,
-            $"retry after one slot stopped restarts only the one still recording ({e.RecordingTracks().Length} lanes)");
+        yield return (e.RawEngine.Recorder.GetRecordingTrackIds().Length == 1 && e.SessionSlotState(vox, 1) == 4,
+            $"retry after one slot stopped restarts only the one still recording ({e.RawEngine.Recorder.GetRecordingTrackIds().Length} lanes)");
         yield return (b1.SampleId != 0 && e.TryGetSessionAudioSlot(bass, 1, out var b2) && b2.SampleId == b1.SampleId,
             "…and the stopped slot keeps its take");
         e.StopSessionRecord();
@@ -175,8 +175,8 @@ internal static class MultiInputSessionTests
         e.RecordSessionSlot(cello, 1);
         e.FeedInputForTest(Device(Beat), Beat, Inputs);
         e.RemoveScene(1);
-        yield return (e.RecordingTracks().Length == 1,
-            $"removing a joined slot's row ends that slot's recording ({e.RecordingTracks().Length} lanes)");
+        yield return (e.RawEngine.Recorder.GetRecordingTrackIds().Length == 1,
+            $"removing a joined slot's row ends that slot's recording ({e.RawEngine.Recorder.GetRecordingTrackIds().Length} lanes)");
         e.FeedInputForTest(Device(Beat), Beat, Inputs);
         e.StopSessionRecord();
         yield return (!e.TryGetSessionAudioSlot(cello, 1, out var c) || c.SampleId == 0,

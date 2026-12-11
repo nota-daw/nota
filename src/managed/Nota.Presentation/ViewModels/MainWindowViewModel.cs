@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// M4.1-A: root view model. Owns the engine lifetime + the playhead clock and
+// M4.1-A: root view model. Owns the playhead and autosave clocks and
 // exposes child VMs. As later sub-steps land, more of the window (arrangement,
 // browser, device chain) moves under here; for now the arrangement/toolbar/
 // keyboard stay in code-behind but drive the engine via this VM.
@@ -9,6 +9,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.Presentation;
 
@@ -20,6 +21,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private int _lastXrunCount;
     private readonly DropoutCounter _dropouts = new();
 
+    public Nota.Engine.Engine LiveEngine { get; }
     public IAudioEngine Engine { get; }
     public TransportViewModel Transport { get; }
     public BrowserViewModel Browser { get; }
@@ -81,7 +83,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     // A render (export, freeze, bounce) holds the engine from before it settles plug-in loads
     // until it finishes, so a second one can't start while the first still waits.
-    private bool _renderReserved;
+    private TaskCompletionSource? _activeRender;
+    private bool _closing;
 
     /// <summary>
     /// Starts a render (export, freeze, bounce): reserves the engine, settles hosted plug-ins
@@ -92,8 +95,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public async Task<bool> TryBeginRenderAsync()
     {
-        if (_renderReserved) return false;
-        _renderReserved = true;
+        if (_closing || _activeRender is not null) return false;
+        _activeRender = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await SettlePluginLoadsAsync();
         SuspendEnginePolling = true;
         return true;
@@ -103,7 +106,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public void EndRender()
     {
         SuspendEnginePolling = false;
-        _renderReserved = false;
+        var render = _activeRender;
+        _activeRender = null;
+        render?.TrySetResult();
+    }
+
+    /// <summary>Prevent new renders and wait for an existing render to release the engine.</summary>
+    public Task QuiesceAsync()
+    {
+        _closing = true;
+        Dispose();
+        return _activeRender?.Task ?? Task.CompletedTask;
     }
 
     /// <summary>
@@ -117,7 +130,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         try
         {
-            int left = Engine.WaitPluginLoads(0); // one service pass; usually nothing is loading
+            int left = LiveEngine.WaitForPluginLoads(0); // one service pass; usually nothing is loading
             if (left == 0) return;
             string before = StatusText;
             StatusText = Loc.T("main.waiting_for_plugins_render");
@@ -125,7 +138,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             while (left > 0 && DateTime.UtcNow < until)
             {
                 await Task.Delay(33);
-                left = Engine.WaitPluginLoads(0);
+                left = LiveEngine.WaitForPluginLoads(0);
             }
             if (left > 0)
             {
@@ -137,11 +150,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         catch (Exception ex) { _log.Error("Couldn't settle plug-in loads before a render", ex); }
     }
 
-    public MainWindowViewModel(IAudioEngine engine, TransportViewModel transport,
+    public MainWindowViewModel(Nota.Engine.Engine liveEngine, IAudioEngine engine, TransportViewModel transport,
                                BrowserViewModel browser, ISettingsService settings,
                                IPeriodicTimerFactory timers, EngineBuildInfo build,
                                ILogSink log)
     {
+        LiveEngine = liveEngine;
         Engine = engine;
         Transport = transport;
         Browser = browser;
@@ -150,12 +164,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         // No output must not stop Nota from opening (#243): the engine falls back to a silent
         // device, and if even that fails the app still starts, with audio off.
-        try { Engine.Start(); }
-        catch (NotaEngineException ex) { _log.Error("The audio engine couldn't start", ex); }
-        Engine.SetBpm(120);
-        Engine.SetTimeSignature(4, 4);
+        try { LiveEngine.Audio.Start(); }
+        catch (EngineException ex) { _log.Error("The audio engine couldn't start", ex); }
+        LiveEngine.Transport.SetBpm(120);
+        LiveEngine.Transport.SetTimeSignature(4, 4);
         UpdateEngineInfo();
-        _log.Info($"Engine started · {Engine.SampleRate:0}\u2009Hz");
+        _log.Info($"Engine started · {LiveEngine.Audio.SampleRate:0}\u2009Hz");
         if (NoAudioOutput is { } why) { _log.Warn(why); StatusText = why; }
         else if (AsioFallbackStatus() is { } asio) { _log.Warn(asio); StatusText = asio; }
 
@@ -180,14 +194,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (SuspendEnginePolling) return; // export in progress — render thread owns the engine
         // Hosted plug-ins load their binary off the UI thread (#979, specs/113); this attaches the
         // loaded ones and flags overdue ones. Device cards follow the state themselves.
-        try { Engine.ServicePluginLoads(); }
+        try { LiveEngine.ServicePluginLoads(); }
         catch (Exception ex) { _log.Error("Plug-in load service failed", ex); }
-        Engine.Poll(); // materialise recorded notes
+        LiveEngine.Poll(); // materialise recorded notes
         Transport.Tick();
-        PlayheadUpdated?.Invoke(Engine.PositionBeats);
-        if (Engine.IsRecording) RecordingTick?.Invoke();
+        PlayheadUpdated?.Invoke(LiveEngine.Transport.PositionBeats);
+        if (LiveEngine.Recorder.IsRecording) RecordingTick?.Invoke();
         ReportDropouts();
-        if (_applyAfterPanel && !Engine.AsioPanelOpen) { _applyAfterPanel = false; ApplyAudioSettings(); AudioDeviceRestarted?.Invoke(); }
+        if (_applyAfterPanel && !LiveEngine.Audio.IsAsioControlPanelOpen) { _applyAfterPanel = false; ApplyAudioSettings(); AudioDeviceRestarted?.Invoke(); }
         PollAudioDevice();
     }
 
@@ -203,25 +217,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     // playing from the same spot. Never restarted from inside a driver callback.
     private void PollAudioDevice()
     {
-        var ev = Engine.PollDeviceEvent();
-        if (ev == AudioDeviceEvent.None) return;
-        bool wasPlaying = Engine.IsPlaying && !Engine.IsRecording;
-        double position = Engine.PositionBeats;
-        _log.Info(ev == AudioDeviceEvent.ResetRequested ? "Audio driver asked for a reset" : "Audio driver stopped responding");
+        var ev = LiveEngine.Audio.PollDeviceEvent();
+        if (ev == AudioIoEvent.None) return;
+        bool wasPlaying = LiveEngine.Transport.IsPlaying && !LiveEngine.Recorder.IsRecording;
+        double position = LiveEngine.Transport.PositionBeats;
+        _log.Info(ev == AudioIoEvent.ResetRequested ? "Audio driver asked for a reset" : "Audio driver stopped responding");
         ApplyAudioSettings();
-        if (ev == AudioDeviceEvent.ResetRequested && Engine.ActiveAudioSystem == AudioSystem.Asio)
-            StatusText = Loc.F("main.audio_driver_settings_changed_frames", Engine.NegotiatedBufferFrames);
-        if (wasPlaying && Engine.IsRunning)
+        if (ev == AudioIoEvent.ResetRequested && LiveEngine.Audio.ActiveBackend == AudioBackend.Asio)
+            StatusText = Loc.F("main.audio_driver_settings_changed_frames", LiveEngine.Audio.NegotiatedBufferFrames);
+        if (wasPlaying && LiveEngine.Audio.IsRunning)
         {
-            Engine.Seek(position);
-            Engine.Play();
+            LiveEngine.Transport.Seek(position);
+            LiveEngine.Transport.Play();
         }
         AudioDeviceRestarted?.Invoke();
     }
 
     private void OnAutosaveTick()
     {
-        if (!SuspendEnginePolling && Engine.TrackCount > 0) AutosaveRequested?.Invoke();
+        if (!SuspendEnginePolling && LiveEngine.Tracks.Count > 0) AutosaveRequested?.Invoke();
     }
 
     // Surface any new audio dropouts (M7-8): log to stderr, count them in the status bar
@@ -229,7 +243,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     // counter is passive.
     private void ReportDropouts()
     {
-        int count = Engine.XrunCount;
+        int count = LiveEngine.Diagnostics.XrunCount;
         if (count <= _lastXrunCount) return;
         _lastXrunCount = count;
         Console.Error.WriteLine($"[xrun] audio dropout #{count} at {DateTime.Now:o}");
@@ -244,7 +258,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// The log still gets every dropout.</summary>
     public void ResetDropouts()
     {
-        _dropouts.Reset(Engine.XrunCount);
+        _dropouts.Reset(LiveEngine.Diagnostics.XrunCount);
         ShowDropouts();
     }
 
@@ -263,7 +277,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         // The driver's thread is inside its own (modal) panel: restarting now would wait on it
         // and freeze the UI. Apply when the panel closes; the tick picks it up.
-        if (Engine.AsioPanelOpen)
+        if (LiveEngine.Audio.IsAsioControlPanelOpen)
         {
             _applyAfterPanel = true;
             RefusedSampleRate = 0;   // the old refusal no longer answers this new request
@@ -272,15 +286,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         // Don't restart the backend mid-playback.
-        if (Engine.IsPlaying) Transport.PlayStopCommand.Execute(null);
+        if (LiveEngine.Transport.IsPlaying) Transport.PlayStopCommand.Execute(null);
 
-        double askedRate = Engine.GetAudioConfig().SampleRate;
+        double askedRate = LiveEngine.Audio.GetConfiguration().SampleRate;
         SuspendEnginePolling = true;
         try
         {
-            Engine.ApplyAudio();
+            LiveEngine.Audio.ApplySettings();
         }
-        catch (NotaEngineException ex)
+        catch (EngineException ex)
         {
             _log.Error("Audio device apply failed", ex);
             StatusText = Loc.F("main.audio_device_error", ex.Message);
@@ -294,12 +308,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         // The engine drops a rate the ASIO driver refused (back to device default). Remember
         // it here, so Settings can say why — also when the apply waited for the driver's panel.
-        RefusedSampleRate = askedRate > 0 && Engine.ActiveAudioSystem == AudioSystem.Asio
-                            && Engine.GetAudioConfig().SampleRate == 0 ? askedRate : 0;
+        RefusedSampleRate = askedRate > 0 && LiveEngine.Audio.ActiveBackend == AudioBackend.Asio
+                            && LiveEngine.Audio.GetConfiguration().SampleRate == 0 ? askedRate : 0;
         UpdateEngineInfo();
         ResetDropouts();
-        int buf = Engine.NegotiatedBufferFrames;
-        _log.Info($"Audio applied · {Engine.NegotiatedSampleRate:0}\u2009Hz · {buf} frames");
+        int buf = LiveEngine.Audio.NegotiatedBufferFrames;
+        _log.Info($"Audio applied · {LiveEngine.Audio.NegotiatedSampleRate:0}\u2009Hz · {buf} frames");
         if (NoAudioOutput is { } why)
         {
             _log.Warn(why);
@@ -312,12 +326,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             StatusText = asio;
             return StatusText;
         }
-        if (Engine.ActiveAudioSystem == AudioSystem.Asio)
+        if (LiveEngine.Audio.ActiveBackend == AudioBackend.Asio)
         {
-            StatusText = Loc.F("main.audio_asio_hz_frames", AsioDriverName(), Engine.NegotiatedSampleRate, buf);
+            StatusText = Loc.F("main.audio_asio_hz_frames", AsioDriverName(), LiveEngine.Audio.NegotiatedSampleRate, buf);
             return StatusText;
         }
-        bool fallback = Engine.AudioExclusiveFallback;
+        bool fallback = LiveEngine.Audio.ExclusiveFallback;
         if (fallback)
         {
             _log.Warn("WASAPI exclusive mode refused — fell back to shared");
@@ -325,29 +339,29 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return StatusText;
         }
         StatusText = buf > 0
-            ? Loc.F("main.audio_hz_frames", Engine.NegotiatedSampleRate, buf)
-            : Loc.F("main.audio_hz", Engine.NegotiatedSampleRate);
+            ? Loc.F("main.audio_hz_frames", LiveEngine.Audio.NegotiatedSampleRate, buf)
+            : Loc.F("main.audio_hz", LiveEngine.Audio.NegotiatedSampleRate);
         return StatusText;
     }
 
     private void UpdateEngineInfo()
     {
-        double sr = Engine.NegotiatedSampleRate > 0 ? Engine.NegotiatedSampleRate : Engine.SampleRate;
+        double sr = LiveEngine.Audio.NegotiatedSampleRate > 0 ? LiveEngine.Audio.NegotiatedSampleRate : LiveEngine.Audio.SampleRate;
         // The silent stand-in (no output opened) is "running" but negotiated nothing.
-        EngineInfo = AudioFormatStatus.Text(sr, Engine.IsRunning && !Engine.AudioSilentFallback ? Engine.NegotiatedBufferFrames : 0);
+        EngineInfo = AudioFormatStatus.Text(sr, LiveEngine.Audio.IsRunning && !LiveEngine.Audio.SilentFallback ? LiveEngine.Audio.NegotiatedBufferFrames : 0);
     }
 
     /// <summary>Who sets the running device's buffer: Nota, the ASIO driver, or the device
     /// itself in WASAPI exclusive mode. An ASIO start that fell back to WASAPI is shared mode,
     /// even when exclusive is still saved.</summary>
     public BufferOwner BufferOwner => AudioFormatStatus.Owner(
-        Engine.ActiveAudioSystem == AudioSystem.Asio,
+        LiveEngine.Audio.ActiveBackend == AudioBackend.Asio,
         AudioFormatStatus.ExclusiveIsRunning(
             OperatingSystem.IsWindows(),
-            Engine.AudioSystem == AudioSystem.Asio,
-            Engine.ActiveAudioSystem == AudioSystem.Asio,
-            Engine.GetAudioConfig().WasapiExclusive,
-            Engine.AudioExclusiveFallback));
+            LiveEngine.Audio.Backend == AudioBackend.Asio,
+            LiveEngine.Audio.ActiveBackend == AudioBackend.Asio,
+            LiveEngine.Audio.GetConfiguration().WasapiExclusive,
+            LiveEngine.Audio.ExclusiveFallback));
 
     /// <summary>The status bar's buffer menu (#373): stage the size (0 = device default), restart
     /// the backend on it, carry on playing from the same spot, and let an open Settings ▸ Audio
@@ -355,15 +369,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// take that started from elsewhere while the menu stayed open.</summary>
     public void SetAudioBufferFrames(int frames)
     {
-        if (Engine.IsRecording) return;
-        bool wasPlaying = Engine.IsPlaying;
-        double position = Engine.PositionBeats;
-        Engine.SetAudioBufferFrames(frames);
+        if (LiveEngine.Recorder.IsRecording) return;
+        bool wasPlaying = LiveEngine.Transport.IsPlaying;
+        double position = LiveEngine.Transport.PositionBeats;
+        LiveEngine.Audio.SetBufferFrames(frames);
         ApplyAudioSettings();
-        if (wasPlaying && Engine.IsRunning)
+        if (wasPlaying && LiveEngine.Audio.IsRunning)
         {
-            Engine.Seek(position);
-            Engine.Play();
+            LiveEngine.Transport.Seek(position);
+            LiveEngine.Transport.Play();
         }
         AudioDeviceRestarted?.Invoke();
     }
@@ -372,8 +386,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// (FR-011): the status line naming the driver and the reason, else null.</summary>
     public string? AsioFallbackStatus()
     {
-        if (Engine.AudioSystem != AudioSystem.Asio || Engine.ActiveAudioSystem == AudioSystem.Asio) return null;
-        string reason = Engine.AudioFallbackReason;
+        if (LiveEngine.Audio.Backend != AudioBackend.Asio || LiveEngine.Audio.ActiveBackend == AudioBackend.Asio) return null;
+        string reason = LiveEngine.Audio.FallbackReason;
         if (reason.Length > 0) reason = char.ToUpperInvariant(reason[0]) + reason[1..] + ".";
         return Loc.F("main.asio_driver_couldnt_start_using", AsioDriverName(), reason).TrimEnd();
     }
@@ -381,8 +395,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>Display name of the staged ASIO driver (the first installed when none is staged).</summary>
     public string AsioDriverName()
     {
-        var drivers = Engine.AsioDrivers();
-        string id = Engine.AsioDriver;
+        var drivers = AudioIo.GetAsioDrivers();
+        string id = LiveEngine.Audio.AsioDriver;
         foreach (var d in drivers)
             if (string.Equals(d.Uid, id, StringComparison.OrdinalIgnoreCase)) return d.Name;
         return id.Length == 0 && drivers.Count > 0 ? drivers[0].Name : "ASIO";
@@ -391,8 +405,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>Why nothing is heard when no output device opened (the engine runs silently
     /// or not at all), else null.</summary>
     public string? NoAudioOutput
-        => !Engine.IsRunning ? Loc.T("main.no_audio_output_could_be_opened_outputs")
-         : Engine.AudioSilentFallback ? Loc.T("main.no_audio_output_device_opened_outputs")
+        => !LiveEngine.Audio.IsRunning ? Loc.T("main.no_audio_output_could_be_opened_outputs")
+         : LiveEngine.Audio.SilentFallback ? Loc.T("main.no_audio_output_device_opened_outputs")
          : null;
 
     /// <summary>
@@ -404,11 +418,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         try
         {
-            Engine.ApplyMidi();
+            LiveEngine.Midi.ApplySettings();
             _log.Info("MIDI inputs updated");
             StatusText = Loc.T("main.midi_inputs_updated");
         }
-        catch (NotaEngineException ex)
+        catch (EngineException ex)
         {
             _log.Error("MIDI apply failed", ex);
             StatusText = Loc.F("main.midi_error", ex.Message);
@@ -419,6 +433,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         _clock.Stop();
         _autosave.Stop();
-        Engine.Dispose();
+        Settings.Changed -= ApplyToolbarSide;
     }
 }

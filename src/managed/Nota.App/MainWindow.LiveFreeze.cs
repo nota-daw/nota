@@ -256,7 +256,7 @@ public partial class MainWindow
             await RunBlockingAsync(title, Loc.T("main.rendering"), async prog =>
             {
                 var frac = new Progress<double>(f => prog.Report(ProgressReport.At(f, Loc.F("main.rendering_n", f * 100))));
-                ok = await Task.Run(() => _freezer.Freeze(Engine, sourceId, endBeats,
+                ok = await Task.Run(() => _freezer.Freeze(LiveEngine, sourceId, endBeats,
                     _vm.Transport.LoopOn, _vm.Transport.MetronomeOn, frac));
             });
         }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
-using System.Runtime.InteropServices;
+using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
@@ -9,81 +9,99 @@ public sealed partial class NotaEngine
 {
     // --- audio device settings (M7-1) ---
 
-    /// <summary>Re-scans connected audio devices and returns the playback-capable ones.</summary>
-    public static IReadOnlyList<AudioDevice> AudioOutputDevices() => Nota.Engine.AudioIo.GetOutputDevices()
-        .Select(static device => new AudioDevice(device.Uid, device.Name)).ToArray();
-
-    /// <summary>Re-scans connected audio devices and returns the capture-capable ones.</summary>
-    public static IReadOnlyList<AudioDevice> AudioInputDevices() => Nota.Engine.AudioIo.GetInputDevices()
-        .Select(static device => new AudioDevice(device.Uid, device.Name)).ToArray();
-
     /// <summary>Stages the output device (UID; "" = system default). Call <see cref="ApplyAudio"/> to apply.</summary>
     public void SetAudioOutputDevice(string uid)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.AudioSetOutputDevice(_handle, uid ?? "")); }
+        => InvokeEngine(() => _engine.Audio.SetOutputDevice(uid));
 
     /// <summary>Stages the input device (UID; "" = system default). Call <see cref="ApplyAudio"/> to apply.</summary>
     public void SetAudioInputDevice(string uid)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.AudioSetInputDevice(_handle, uid ?? "")); }
+        => InvokeEngine(() => _engine.Audio.SetInputDevice(uid));
 
     /// <summary>Stages the sample rate (0 = device default). Call <see cref="ApplyAudio"/> to apply.</summary>
     public void SetAudioSampleRate(double sampleRate)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.AudioSetSampleRate(_handle, sampleRate)); }
+        => InvokeEngine(() => _engine.Audio.SetSampleRate(sampleRate));
 
     /// <summary>Stages the buffer size in frames (0 = device default). Call <see cref="ApplyAudio"/> to apply.</summary>
     public void SetAudioBufferFrames(int frames)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.AudioSetBufferFrames(_handle, frames)); }
+        => InvokeEngine(() => _engine.Audio.SetBufferFrames(frames));
 
     /// <summary>Stages WASAPI exclusive mode (Windows only; ignored on other platforms).
     /// Call <see cref="ApplyAudio"/> to apply. When enabled, Nota opens the output
     /// device exclusively — other apps can't play through it, and the device's
     /// native sample rate / buffer size override any requested values.</summary>
     public void SetAudioWasapiExclusive(bool on)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.AudioSetWasapiExclusive(_handle, on ? 1 : 0)); }
+        => InvokeEngine(() => _engine.Audio.SetWasapiExclusive(on));
 
     /// <summary>Currently staged audio config (output UID, input UID, sample rate, buffer frames,
     /// WASAPI exclusive flag).</summary>
     public (string OutputUid, string InputUid, double SampleRate, int BufferFrames, bool WasapiExclusive) GetAudioConfig()
     {
         ThrowIfDisposed();
-        return (
-            Marshal.PtrToStringUTF8(EngineNativeMethods.AudioOutputDevice(_handle)) ?? "",
-            Marshal.PtrToStringUTF8(EngineNativeMethods.AudioInputDevice(_handle)) ?? "",
-            EngineNativeMethods.AudioSampleRate(_handle),
-            EngineNativeMethods.AudioBufferFrames(_handle),
-            EngineNativeMethods.AudioWasapiExclusive(_handle) != 0);
+        var config = _engine.Audio.GetConfiguration();
+        return (config.OutputUid, config.InputUid, config.SampleRate, config.BufferFrames, config.WasapiExclusive);
     }
 
     /// <summary>The uid of the input device the staged config opens: the chosen one when it is
     /// connected, else the system default ("" when there is none) — specs/086.</summary>
     public string EffectiveInputUid()
-    { ThrowIfDisposed(); return ReadNativeString((b, c) => EngineNativeMethods.AudioEffectiveInputUid(_handle, b, c)); }
+    {
+        ThrowIfDisposed();
+        return _engine.Audio.EffectiveInputUid;
+    }
 
     /// <summary>The uid of the output device the staged config opens (specs/089).</summary>
     public string EffectiveOutputUid()
-    { ThrowIfDisposed(); return ReadNativeString((b, c) => EngineNativeMethods.AudioEffectiveOutputUid(_handle, b, c)); }
+    {
+        ThrowIfDisposed();
+        return _engine.Audio.EffectiveOutputUid;
+    }
 
     /// <summary>Persists the staged config and restarts the backend. Throws on device failure.</summary>
     public void ApplyAudio()
-    { ThrowIfDisposed(); Check(EngineNativeMethods.AudioApply(_handle)); }
+        => InvokeEngine(() => _engine.Audio.ApplySettings());
 
     /// <summary>Negotiated sample rate after the backend started (0 if not running).</summary>
     public double NegotiatedSampleRate
-    { get { ThrowIfDisposed(); return EngineNativeMethods.AudioNegotiatedSampleRate(_handle); } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.NegotiatedSampleRate;
+        }
+    }
 
     /// <summary>Negotiated buffer size in frames after the backend started (0 if unknown).</summary>
     public int NegotiatedBufferFrames
-    { get { ThrowIfDisposed(); return EngineNativeMethods.AudioNegotiatedBufferFrames(_handle); } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.NegotiatedBufferFrames;
+        }
+    }
 
     /// <summary>True if the last <see cref="ApplyAudio"/> requested WASAPI exclusive mode
     /// but the device refused it and the backend fell back to shared mode. Always false
     /// on platforms without exclusive mode. Read after ApplyAudio() to warn the user.</summary>
     public bool AudioExclusiveFallback
-    { get { ThrowIfDisposed(); return EngineNativeMethods.AudioExclusiveFallback(_handle) != 0; } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.ExclusiveFallback;
+        }
+    }
 
     /// <summary>True when no output device opened and the engine runs on a silent stand-in
     /// device: everything works, nothing is heard until a device opens (Settings → Audio).</summary>
     public bool AudioSilentFallback
-    { get { ThrowIfDisposed(); return EngineNativeMethods.AudioSilentFallback(_handle) != 0; } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.SilentFallback;
+        }
+    }
 
     // --- ASIO (Windows; specs/049) ---
     // Staged like the device settings above: ApplyAudio() persists and restarts. Off Windows
@@ -91,114 +109,154 @@ public sealed partial class NotaEngine
 
     /// <summary>The staged audio system (WASAPI or ASIO).</summary>
     public AudioSystem AudioSystem
-    { get { ThrowIfDisposed(); return EngineNativeMethods.AudioSystem(_handle) == 1 ? AudioSystem.Asio : AudioSystem.Wasapi; } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.Backend == AudioBackend.Asio ? AudioSystem.Asio : AudioSystem.Wasapi;
+        }
+    }
 
     /// <summary>The audio system actually running: WASAPI after a failed ASIO start fell back.</summary>
     public AudioSystem ActiveAudioSystem
-    { get { ThrowIfDisposed(); return EngineNativeMethods.AudioActiveSystem(_handle) == 1 ? AudioSystem.Asio : AudioSystem.Wasapi; } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.ActiveBackend == AudioBackend.Asio ? AudioSystem.Asio : AudioSystem.Wasapi;
+        }
+    }
 
     /// <summary>True if this build can drive ASIO drivers (Windows).</summary>
-    public bool AsioAvailable => EngineNativeMethods.AudioAsioAvailable() != 0;
+    public bool AsioAvailable => AudioIo.IsAsioAvailable;
 
     /// <summary>Re-scans the installed ASIO drivers: Uid is the driver's CLSID, Name its
     /// display name (duplicates numbered).</summary>
     public IReadOnlyList<AudioDevice> AsioDrivers()
-    {
-        EngineNativeMethods.AudioRefreshDevices();
-        int n = EngineNativeMethods.AudioAsioDriverCount();
-        var list = new List<AudioDevice>(n);
-        for (int i = 0; i < n; i++)
-            list.Add(new AudioDevice(
-                Marshal.PtrToStringUTF8(EngineNativeMethods.AudioAsioDriverId(i)) ?? "",
-                Marshal.PtrToStringUTF8(EngineNativeMethods.AudioAsioDriverName(i)) ?? ""));
-        return list;
-    }
+        => AudioIo.GetAsioDrivers().Select(static driver => new AudioDevice(driver.Uid, driver.Name)).ToArray();
 
     /// <summary>Stages the audio system. Call <see cref="ApplyAudio"/> to apply.</summary>
     public void SetAudioSystem(AudioSystem system)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.AudioSetSystem(_handle, (int)system)); }
+        => InvokeEngine(() => _engine.Audio.SetBackend((AudioBackend)system));
 
     /// <summary>Stages the ASIO driver by id ("" = the first installed). Call <see cref="ApplyAudio"/>.</summary>
     public void SetAsioDriver(string id)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.AudioSetAsioDriver(_handle, id ?? "")); }
+        => InvokeEngine(() => _engine.Audio.SetAsioDriver(id));
 
     /// <summary>The staged ASIO driver id ("" = none chosen).</summary>
     public string AsioDriver
-    { get { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.AudioAsioDriver(_handle)) ?? ""; } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.AsioDriver;
+        }
+    }
 
     /// <summary>Channel names of the open ASIO driver (empty when ASIO isn't running).</summary>
     public IReadOnlyList<string> AsioChannels(bool input)
     {
         ThrowIfDisposed();
-        int flag = input ? 1 : 0;
-        int n = EngineNativeMethods.AudioAsioChannelCount(_handle, flag);
-        var list = new List<string>(n);
-        for (int i = 0; i < n; i++)
-            list.Add(Marshal.PtrToStringUTF8(EngineNativeMethods.AudioAsioChannelName(_handle, flag, i)) ?? $"{i + 1}");
-        return list;
+        return _engine.Audio.GetAsioChannels(input);
     }
 
     /// <summary>The staged first channel of the ASIO input or output pair.</summary>
     public int AsioPair(bool input)
-    { ThrowIfDisposed(); return EngineNativeMethods.AudioAsioPair(_handle, input ? 1 : 0); }
+    {
+        ThrowIfDisposed();
+        return _engine.Audio.GetAsioPair(input);
+    }
 
     /// <summary>Stages the ASIO pair by its first channel. Call <see cref="ApplyAudio"/>.</summary>
     public void SetAsioPair(bool input, int firstChannel)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.AudioSetAsioPair(_handle, input ? 1 : 0, Math.Max(0, firstChannel))); }
+        => InvokeEngine(() => _engine.Audio.SetAsioPair(input, firstChannel));
 
     /// <summary>Opens the running ASIO driver's own settings panel; false if none runs.</summary>
     public bool OpenAsioControlPanel()
-    { ThrowIfDisposed(); return EngineNativeMethods.AudioAsioOpenControlPanel(_handle) == EngineResult.Ok; }
+    {
+        ThrowIfDisposed();
+        return _engine.Audio.TryOpenAsioControlPanel();
+    }
 
     /// <summary>True while the ASIO driver's own settings panel is open: hold applies back.</summary>
     public bool AsioPanelOpen
-    { get { ThrowIfDisposed(); return EngineNativeMethods.AudioAsioPanelOpen(_handle) != 0; } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.IsAsioControlPanelOpen;
+        }
+    }
 
     /// <summary>What the driver asked for since the last call (cleared on read).</summary>
     public AudioDeviceEvent PollDeviceEvent()
-    { ThrowIfDisposed(); return (AudioDeviceEvent)EngineNativeMethods.AudioPollDeviceEvent(_handle); }
+    {
+        ThrowIfDisposed();
+        return (AudioDeviceEvent)_engine.Audio.PollDeviceEvent();
+    }
 
     /// <summary>Why the last ASIO start failed and WASAPI runs instead ("" if it didn't).</summary>
     public string AudioFallbackReason
-    { get { ThrowIfDisposed(); return Marshal.PtrToStringUTF8(EngineNativeMethods.AudioFallbackReason(_handle)) ?? ""; } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.FallbackReason;
+        }
+    }
 
     /// <summary>The running device's input latency in frames (0 = unknown).</summary>
     public int InputLatencyFrames
-    { get { ThrowIfDisposed(); return EngineNativeMethods.AudioInputLatencyFrames(_handle); } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.InputLatencyFrames;
+        }
+    }
 
     /// <summary>The running device's output latency in frames (0 = unknown).</summary>
     public int OutputLatencyFrames
-    { get { ThrowIfDisposed(); return EngineNativeMethods.AudioOutputLatencyFrames(_handle); } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Audio.OutputLatencyFrames;
+        }
+    }
 
     /// <summary>Device-free ASIO self-test on a fake driver (every platform).</summary>
-    public static bool AsioSelfTest() => EngineNativeMethods.AsioSelfTest() == 1;
+    public static bool AsioSelfTest() => AudioIo.RunAsioSelfTest();
 
     // --- MIDI device settings (M7-2) ---
 
     /// <summary>Re-scans connected MIDI input sources.</summary>
-    public static IReadOnlyList<MidiDevice> MidiInputDevices() => Nota.Engine.MidiIo.GetInputDevices()
-        .Select(static device => new MidiDevice(device.Uid, device.Name)).ToArray();
-
     /// <summary>Whether the MIDI input with <paramref name="uid"/> is active in the staged config.</summary>
     public bool IsMidiInputEnabled(string uid)
-    { ThrowIfDisposed(); return EngineNativeMethods.MidiInputEnabled(_handle, uid ?? "") != 0; }
+    {
+        ThrowIfDisposed();
+        return _engine.Midi.IsInputEnabled(uid);
+    }
 
     /// <summary>Stages whether the MIDI input is active. Call <see cref="ApplyMidi"/> to apply.</summary>
     public void SetMidiInputEnabled(string uid, bool enabled)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.MidiSetInputEnabled(_handle, uid ?? "", enabled ? 1 : 0)); }
+        => InvokeEngine(() => _engine.Midi.SetInputEnabled(uid, enabled));
 
     /// <summary>MPE input: channels per MPE zones, and the member channels' bend range in
     /// semitones (staged; <see cref="ApplyMidi"/> persists and reconnects).</summary>
     public (bool Enabled, int BendRange) GetMpe()
-    { ThrowIfDisposed(); return (EngineNativeMethods.MidiMpeEnabled(_handle) != 0, EngineNativeMethods.MidiMpeBendRange(_handle)); }
+    {
+        ThrowIfDisposed();
+        return _engine.Midi.GetMpe();
+    }
     /// <summary>The MPE decoder's self-test: 0 = pass, else the first failed check.</summary>
-    public static int MpeSelfTest() => EngineNativeMethods.MpeSelfTest();
+    public static int MpeSelfTest() => MidiIo.RunMpeSelfTest();
     public void SetMpe(bool enabled, int bendRange)
-    { ThrowIfDisposed(); Check(EngineNativeMethods.MidiSetMpe(_handle, enabled ? 1 : 0, Math.Clamp(bendRange, 1, 96))); }
+        => InvokeEngine(() => _engine.Midi.SetMpe(enabled, bendRange));
 
     /// <summary>Persists the staged MIDI selection and reconnects the MIDI port.</summary>
     public void ApplyMidi()
-    { ThrowIfDisposed(); Check(EngineNativeMethods.MidiApply(_handle)); }
+        => InvokeEngine(() => _engine.Midi.ApplySettings());
 
     /// <summary>MIDI-learn: drains incoming CC/note-on events into <paramref name="quadBuffer"/>
     /// (4 int32 per event: kind, channel, number, value) and returns the event count.
@@ -206,120 +264,107 @@ public sealed partial class NotaEngine
     public int PollMidiControlEvents(int[] quadBuffer)
     {
         ThrowIfDisposed();
-        if (quadBuffer is null || quadBuffer.Length < 4) return 0;
-        return EngineNativeMethods.MidiPollControlEvents(_handle, quadBuffer, quadBuffer.Length / 4);
+        return _engine.Midi.ReadControlEvents(quadBuffer);
     }
 
     // --- control surfaces (specs/051) ---
 
-    public uint MidiPortsGeneration => EngineNativeMethods.MidiPortsGeneration();
+    public uint MidiPortsGeneration => MidiIo.PortsGeneration;
 
     public IReadOnlyList<MidiPortInfo> MidiPorts()
     {
         ThrowIfDisposed();
-        int n = EngineNativeMethods.MidiPortCount(_handle);
-        var list = new List<MidiPortInfo>(n);
-        for (int i = 0; i < n; i++)
-            list.Add(new MidiPortInfo(
-                Marshal.PtrToStringUTF8(EngineNativeMethods.MidiPortUid(_handle, i)) ?? "",
-                Marshal.PtrToStringUTF8(EngineNativeMethods.MidiPortName(_handle, i)) ?? "",
-                EngineNativeMethods.MidiPortSource(_handle, i),
-                Marshal.PtrToStringUTF8(EngineNativeMethods.MidiPortOutputUid(_handle, i)) ?? "",
-                EngineNativeMethods.MidiPortOverLimit(_handle, i) != 0));
-        return list;
+        return _engine.Midi.GetPorts().Select(static port =>
+            new MidiPortInfo(port.Uid, port.Name, port.Source, port.OutputUid, port.OverLimit)).ToArray();
     }
 
     public IReadOnlyList<MidiOutputInfo> MidiOutputs()
     {
         ThrowIfDisposed();
-        int n = EngineNativeMethods.MidiOutputCount(_handle);
-        var list = new List<MidiOutputInfo>(n);
-        for (int i = 0; i < n; i++)
-            list.Add(new MidiOutputInfo(
-                Marshal.PtrToStringUTF8(EngineNativeMethods.MidiOutputUid(_handle, i)) ?? "",
-                Marshal.PtrToStringUTF8(EngineNativeMethods.MidiOutputName(_handle, i)) ?? ""));
-        return list;
+        return _engine.Midi.GetOutputs().Select(static port => new MidiOutputInfo(port.Uid, port.Name)).ToArray();
     }
 
     /// <summary>The source-index assignment self-test (#1011): 0 = pass.</summary>
-    public static int MidiIndexSelfTest(int simulatedPorts) => EngineNativeMethods.MidiIndexSelfTest(simulatedPorts);
+    public static int MidiIndexSelfTest(int simulatedPorts) => MidiIo.RunIndexSelfTest(simulatedPorts);
 
     public bool MidiTestPortRemove(string name)
-    { ThrowIfDisposed(); return EngineNativeMethods.MidiTestPortRemove(_handle, name ?? "") == EngineResult.Ok; }
+    {
+        ThrowIfDisposed();
+        return _engine.Midi.RemoveTestPort(name);
+    }
 
     public IReadOnlyList<MidiSentMessage> MidiTestOutputRead(string name)
     {
         ThrowIfDisposed();
-        var all = new List<MidiSentMessage>();
-        var bytes = new byte[8192];
-        var due = new ulong[512];
-        var lens = new int[512];
-        while (true)
-        {
-            int n = EngineNativeMethods.MidiTestOutputRead(_handle, name ?? "", bytes, bytes.Length, due, lens, lens.Length);
-            int at = 0;
-            for (int i = 0; i < n; i++)
-            {
-                all.Add(new MidiSentMessage(bytes.AsSpan(at, lens[i]).ToArray(), due[i]));
-                at += lens[i];
-            }
-            if (n < lens.Length) return all;
-        }
+        return _engine.Midi.ReadTestOutput(name).Select(static message =>
+            new MidiSentMessage(message.Bytes, message.DueNanoseconds)).ToArray();
     }
 
-    public unsafe bool SetMidiClaims(ReadOnlySpan<MidiClaim> claims)
+    public bool SetMidiClaims(ReadOnlySpan<MidiClaim> claims)
     {
         ThrowIfDisposed();
-        fixed (MidiClaim* p = claims)
-            return LegacyWireConversions.MidiSetClaims(_handle, p, claims.Length) == EngineResult.Ok;
+        Span<MidiMessageClaim> mapped = claims.Length <= 64
+            ? stackalloc MidiMessageClaim[claims.Length]
+            : new MidiMessageClaim[claims.Length];
+        for (int i = 0; i < claims.Length; i++)
+        {
+            MidiClaim claim = claims[i];
+            mapped[i] = new MidiMessageClaim(claim.Source, claim.WholePort != 0, claim.Status, claim.Channel, claim.Data1);
+        }
+        return _engine.Midi.TrySetClaims(mapped);
     }
 
     public void SetMidiLearnListening(bool listening)
-    { ThrowIfDisposed(); EngineNativeMethods.MidiSetLearnListening(_handle, listening ? 1 : 0); }
+    {
+        ThrowIfDisposed();
+        _engine.Midi.SetLearnListening(listening);
+    }
 
     public int PollMidiSurfaceEvents(int[] quintBuffer)
     {
         ThrowIfDisposed();
-        if (quintBuffer is null || quintBuffer.Length < 5) return 0;
-        return EngineNativeMethods.MidiPollSurfaceEvents(_handle, quintBuffer, quintBuffer.Length / 5);
+        return _engine.Midi.ReadSurfaceEvents(quintBuffer);
     }
 
     public uint MidiSurfaceDropped
-    { get { ThrowIfDisposed(); return EngineNativeMethods.MidiSurfaceDropped(_handle); } }
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _engine.Midi.DroppedSurfaceEvents;
+        }
+    }
 
     public int PollMidiSysex(out int source, byte[] buffer)
     {
         ThrowIfDisposed();
-        source = -1;
-        if (buffer is null) return 0;
-        return EngineNativeMethods.MidiPollSysex(_handle, out source, buffer, buffer.Length);
+        return _engine.Midi.ReadSysex(out source, buffer);
     }
 
-    public unsafe bool MidiSend(string outputUid, ReadOnlySpan<byte> bytes)
+    public bool MidiSend(string outputUid, ReadOnlySpan<byte> bytes)
     {
         ThrowIfDisposed();
-        if (string.IsNullOrEmpty(outputUid) || bytes.IsEmpty) return false;
-        fixed (byte* p = bytes)
-            return EngineNativeMethods.MidiSend(_handle, outputUid, p, bytes.Length) == EngineResult.Ok;
+        return _engine.Midi.TrySend(outputUid, bytes);
     }
 
     /// <summary>The control-surface layer's self-test (claims, SysEx, loopback): 0 = pass.</summary>
-    public static int MidiSurfaceSelfTest() => EngineNativeMethods.MidiSurfaceSelfTest();
+    public static int MidiSurfaceSelfTest() => MidiIo.RunSurfaceSelfTest();
 
     public int MidiTestPortAdd(string name)
-    { ThrowIfDisposed(); return EngineNativeMethods.MidiTestPortAdd(_handle, name ?? ""); }
-
-    public unsafe bool MidiTestInject(int source, ReadOnlySpan<byte> bytes)
     {
         ThrowIfDisposed();
-        if (bytes.IsEmpty) return false;
-        fixed (byte* p = bytes)
-            return EngineNativeMethods.MidiTestInject(_handle, source, p, bytes.Length) == EngineResult.Ok;
+        return _engine.Midi.AddTestPort(name);
+    }
+
+    public bool MidiTestInject(int source, ReadOnlySpan<byte> bytes)
+    {
+        ThrowIfDisposed();
+        return _engine.Midi.TryInjectTestMessage(source, bytes);
     }
 
     public int MidiTestTakeSent(int source, byte[] buffer)
     {
         ThrowIfDisposed();
-        return buffer is null ? 0 : EngineNativeMethods.MidiTestTakeSent(_handle, source, buffer, buffer.Length);
+        return _engine.Midi.ReadTestMessages(source, buffer);
     }
 }

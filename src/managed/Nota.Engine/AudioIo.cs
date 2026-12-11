@@ -7,7 +7,7 @@ using Nota.Engine.Interop;
 namespace Nota.Engine;
 
 /// <summary>Lifecycle of the engine's live audio output.</summary>
-public sealed class AudioIo
+public sealed partial class AudioIo
 {
     private readonly Engine _engine;
 
@@ -58,8 +58,8 @@ public sealed class AudioIo
         return buffer;
     }
 
-    internal EngineResult StartOutput() => NativeMethods.Start(_engine.Handle);
-    internal EngineResult StopOutput() => NativeMethods.Stop(_engine.Handle);
+    private EngineResult StartOutput() => NativeMethods.Start(_engine.Handle);
+    private EngineResult StopOutput() => NativeMethods.Stop(_engine.Handle);
 
     private static IReadOnlyList<ConnectedDevice> GetDevices(bool capture)
     {

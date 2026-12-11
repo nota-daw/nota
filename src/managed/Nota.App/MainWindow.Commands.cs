@@ -50,7 +50,7 @@ public partial class MainWindow
         B("file.exit", Close);   // the close button's path: unsaved changes still ask first (#316)
 
         // ---- Edit
-        B("edit.undo", () => OnMenuUndo(this, e), _ => Need(_vm?.Engine.CanUndo == true, Loc.T("main.commands.nothing_to_undo")));
+        B("edit.undo", () => OnMenuUndo(this, e), _ => Need(_vm?.LiveEngine.History.CanUndo == true, Loc.T("main.commands.nothing_to_undo")));
         B("edit.redo", () => OnMenuRedo(this, e));
         B("edit.duplicate", () => OnMenuDuplicate(this, e));
         B("edit.split", () => OnMenuSplit(this, e), c => Need(c.SelectedClips > 0 || c.HasTimeSelection, Loc.T("main.commands.select_a_clip_or_a")));
@@ -232,8 +232,8 @@ public partial class MainWindow
     private void ToggleLockEnvelopes()
     {
         if (_vm is null) return;
-        bool locked = !_vm.Engine.AutomationLock;
-        _vm.Engine.SetAutomationLock(locked);
+        bool locked = !_vm.LiveEngine.Tracks.AutomationLock;
+        _vm.LiveEngine.Tracks.AutomationLock = locked;
         if (MenuItemFor("edit.lockEnvelopes") is { } mi) mi.IsChecked = locked;
         _vm.StatusText = locked ? Loc.T("main.commands.envelopes_locked_clip_moves_keep")
                                 : Loc.T("main.commands.envelopes_follow_clips");

@@ -24,7 +24,7 @@ static class GlobalCvChecks
         int rack = e.AddInstrumentRackTrack(), outer = e.RackAddChain(rack, 4);
         int host = RackMacroMapping.NestedRackBase - outer, pad = e.RackDevAddChain(rack, host, 0);
         int nested = e.RackDevAddChainDevice(rack, host, pad, 4);
-        var view = new ModularView(e); var window = new Window { Width = 1200, Height = 800, Content = view };
+        var view = new ModularView(e.RawEngine, e); var window = new Window { Width = 1200, Height = 800, Content = view };
         window.Show(); view.ShowGlobal(); pump();
         const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
         ModularView.GNode Node(int track, GlobalNodeKind kind, int slot, int chain = -1, int rack = -1)

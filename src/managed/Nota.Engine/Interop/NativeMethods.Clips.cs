@@ -84,7 +84,7 @@ internal static partial class NativeMethods
     internal static partial EngineResult ClipSetWarpMarkers(EngineHandle engine, int trackId, int clipIndex, [In] double[] srcFrames, [In] double[] beats, int count);
 
     [LibraryImport(Library, EntryPoint = "nota_clip_get_warp_markers")]
-    internal static partial int ClipGetWarpMarkers(EngineHandle engine, int trackId, int clipIndex, [Out] double[] outSrc, [Out] double[] outBeat, int maxCount);
+    internal static partial int ClipGetWarpMarkers(EngineHandle engine, int trackId, int clipIndex, [Out] double[]? outSrc, [Out] double[]? outBeat, int maxCount);
 
     [LibraryImport(Library, EntryPoint = "nota_clips_fade_splits")]
     internal static partial EngineResult ClipsFadeSplits(EngineHandle engine, [In] int[] trackIds, [In] int[] clipIndices, int count);

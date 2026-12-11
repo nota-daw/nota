@@ -10,6 +10,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Nota.Application;
+using Nota.Engine;
 using Nota.Application.Samples;
 
 namespace Nota.Remote;
@@ -26,9 +27,9 @@ public sealed partial class RemoteHub
     {
         private string? _transport, _mixer, _session, _learn, _focus;
         private readonly Dictionary<int, string> _lit = new();
-        private readonly Dictionary<int, NotaNote[]> _clipNotes = new();
-        public readonly double Pos = hub._engine.PositionBeats;
-        public readonly bool Playing = hub._engine.IsPlaying;
+        private readonly Dictionary<int, MidiNote[]> _clipNotes = new();
+        public readonly double Pos = hub._engine.Transport.PositionBeats;
+        public readonly bool Playing = hub._engine.Transport.IsPlaying;
 
         public string Transport => _transport ??= hub.BuildTransport(host);
         public string Mixer => _mixer ??= hub.BuildMixer(host);
@@ -42,10 +43,10 @@ public sealed partial class RemoteHub
             if (host.LearnPendingName is { } p) w.WriteString("pend", p); else w.WriteNull("pend");
         });
         public string Lit(int track) => _lit.TryGetValue(track, out var s) ? s : _lit[track] = hub.BuildLit(this, track);
-        public NotaNote[] ClipNotes(int track, int clip)
+        public MidiNote[] ClipNotes(Track track, int clip)
         {
-            int key = track * 4096 + clip;
-            return _clipNotes.TryGetValue(key, out var n) ? n : _clipNotes[key] = hub._engine.GetClipNotes(track, clip);
+            int key = track.Id * 4096 + clip;
+            return _clipNotes.TryGetValue(key, out var n) ? n : _clipNotes[key] = track.Clips.GetNotes(clip);
         }
     }
 
@@ -105,21 +106,27 @@ public sealed partial class RemoteHub
     private void RefreshProject(IRemoteHost host)
     {
         var rows = new List<TrackRow>();
-        int n = _engine.TrackCount;
+        int n = _engine.Tracks.Count;
         for (int i = 0; i < n; i++)
         {
-            if (!_engine.TryGetTrackInfo(i, out var ti)) continue;
-            string kind = ti.IsGroup ? "group" : ti.IsReturn ? "return" : !ti.IsInstrument ? "audio"
-                : _engine.TrackInstrumentKind(ti.Id) is RemoteParams.DrumRackKind or RemoteParams.RhythmKind ? "drum" : "inst";
+            if (!_engine.Tracks.TryGetSnapshot(i, out var ti) || FindTrack(ti.Id) is not { } track) continue;
+            string kind = ti.Kind switch
+            {
+                TrackKind.Group => "group",
+                TrackKind.Return => "return",
+                TrackKind.Audio => "audio",
+                _ when track.Devices.InstrumentKind is RemoteParams.DrumRackKind or RemoteParams.RhythmKind => "drum",
+                _ => "inst",
+            };
             string dev = kind switch
             {
                 "audio" => "Audio",
                 "group" => "Group",
                 "return" => "Return",
-                _ => RemoteParams.InstrumentName(_engine, ti.Id),
+                _ => RemoteParams.InstrumentName(track),
             };
-            bool mpe = kind == "inst" && _engine.TrackInstrumentSupportsMpe(ti.Id);
-            rows.Add(new TrackRow(ti.Id, _engine.GetTrackName(ti.Id), host.TrackColor(ti.Id), kind, dev, ti.GroupId, i, mpe));
+            bool mpe = kind == "inst" && track.Devices.InstrumentSupportsMpe;
+            rows.Add(new TrackRow(ti.Id, track.Name, host.TrackColor(ti.Id), kind, dev, ti.GroupId, i, mpe));
         }
         _tracks = rows;
         _groupMembers = GroupMembers(rows.Select(r => (r.Id, r.Group, r.Kind == "group", r.Kind == "return")).ToList());
@@ -156,7 +163,7 @@ public sealed partial class RemoteHub
             }
             else w.WriteNull("key");
 
-            w.WriteNumber("scenes", _engine.SceneCount);
+            w.WriteNumber("scenes", _engine.Session.SceneCount);
             w.WriteStartArray("sections");
             foreach (var (name, beat) in host.Sections)
             {
@@ -226,7 +233,8 @@ public sealed partial class RemoteHub
     private void WritePads(Utf8JsonWriter w, int trackId)
     {
         w.WriteStartArray("pads");
-        if (_engine.TrackInstrumentKind(trackId) == RemoteParams.RhythmKind)
+        var track = FindTrack(trackId);
+        if (track?.Devices.InstrumentKind == RemoteParams.RhythmKind)
         {
             for (int v = 0; v < RhythmModel.MidiNotes.Length; v++)
             {
@@ -236,16 +244,16 @@ public sealed partial class RemoteHub
                 w.WriteEndArray();
             }
         }
-        else
+        else if (track is not null)
         {
-            int chains = _engine.RackChainCount(trackId);
+            int chains = track.Rack.ChainCount;
             for (int ch = 0; ch < chains; ch++)
             {
-                int note = _engine.RackChainTriggerNote(trackId, ch);
+                int note = track.Rack.GetChainTriggerNote(ch);
                 if (note is < 0 or > 127) continue;
                 w.WriteStartArray();
                 w.WriteNumberValue(note);
-                w.WriteStringValue(_engine.RackChainName(trackId, ch));
+                w.WriteStringValue(track.Rack.GetChainName(ch));
                 w.WriteEndArray();
             }
         }
@@ -305,15 +313,15 @@ public sealed partial class RemoteHub
     private string BuildTransport(IRemoteHost host) => Json(w =>
     {
         w.WriteString("t", "tp");
-        w.WriteBoolean("play", _engine.IsPlaying);
+        w.WriteBoolean("play", _engine.Transport.IsPlaying);
         w.WriteBoolean("rec", host.Recording);
         w.WriteBoolean("loop", host.LoopOn);
         w.WriteBoolean("met", host.MetronomeOn);
-        w.WriteNumber("pos", Math.Round(_engine.PositionBeats, 3));
-        w.WriteNumber("bpm", Math.Round(_engine.Bpm, 2));
-        w.WriteNumber("ls", Math.Round(_engine.LoopStart, 3));
-        w.WriteNumber("le", Math.Round(_engine.LoopEnd, 3));
-        w.WriteBoolean("can", _engine.CanUndo);
+        w.WriteNumber("pos", Math.Round(_engine.Transport.PositionBeats, 3));
+        w.WriteNumber("bpm", Math.Round(_engine.Transport.Bpm, 2));
+        w.WriteNumber("ls", Math.Round(_engine.Transport.LoopStart, 3));
+        w.WriteNumber("le", Math.Round(_engine.Transport.LoopEnd, 3));
+        w.WriteBoolean("can", _engine.History.CanUndo);
     });
 
     // ---- sounding notes ----------------------------------------------------------------
@@ -323,25 +331,25 @@ public sealed partial class RemoteHub
     private string BuildLit(Snapshot snap, int trackId)
     {
         var set = new SortedSet<int>();
-        if (snap.Playing && TrackInfo(trackId) is { } ti && ti.IsInstrument)
+        if (snap.Playing && FindTrack(trackId) is { } track && track.TryGetSnapshot(out var ti) && ti.Kind == TrackKind.Instrument)
         {
-            if (_engine.ArrangementActive)
+            if (_engine.Session.IsArrangementActive)
                 for (int ci = 0; ci < ti.ClipCount; ci++)
                 {
-                    if (!_engine.TryGetClipInfo(trackId, ci, out var info) || !info.IsMidi || info.Active == 0) continue;
+                    if (!track.Clips.TryGetSnapshot(ci, out var info) || info.Kind != ClipKind.Midi || !info.IsActive) continue;
                     double local = snap.Pos - info.StartBeat;
                     if (local < 0 || local >= info.LengthBeats) continue;
-                    foreach (var n in snap.ClipNotes(trackId, ci))
+                    foreach (var n in snap.ClipNotes(track, ci))
                         if (local >= n.StartBeat && local < n.StartBeat + n.LengthBeats) set.Add(n.Pitch);
                 }
-            int scenes = _engine.SceneCount;
+            int scenes = _engine.Session.SceneCount;
             for (int s = 0; s < scenes; s++)
             {
-                if (_engine.SessionSlotState(trackId, s) != 3) continue;
-                double len = _engine.SessionSlotLength(trackId, s);
+                if (_engine.Session.GetSlotState(track, s) != SlotState.Playing) continue;
+                double len = _engine.Session.GetSlotLength(track, s);
                 if (len <= 0) continue;
-                double local = _engine.SessionSlotPosition(trackId);   // the slot's own loop clock
-                foreach (var n in _engine.GetSessionNotes(trackId, s))
+                double local = _engine.Session.GetSlotPosition(track);   // the slot's own loop clock
+                foreach (var n in _engine.Session.GetNotes(track, s))
                     if (local >= n.StartBeat && local < n.StartBeat + n.LengthBeats) set.Add(n.Pitch);
             }
         }
@@ -358,46 +366,36 @@ public sealed partial class RemoteHub
         });
     }
 
-    private NotaTrackInfo? TrackInfo(int trackId)
-    {
-        var row = _tracks.FirstOrDefault(r => r.Id == trackId);
-        if (row is not null && _engine.TryGetTrackInfo(row.Index, out var ti) && ti.Id == trackId) return ti;
-        int n = _engine.TrackCount;
-        for (int i = 0; i < n; i++)
-            if (_engine.TryGetTrackInfo(i, out var t2) && t2.Id == trackId) return t2;
-        return null;
-    }
-
     // ---- mixer ---------------------------------------------------------------------------
 
     private string BuildMixer(IRemoteHost host) => Json(w =>
     {
         w.WriteString("t", "mix");
         w.WriteStartArray("ch");
-        int n = _engine.TrackCount;
+        int n = _engine.Tracks.Count;
         for (int i = 0; i < n; i++)
         {
-            if (!_engine.TryGetTrackInfo(i, out var ti)) continue;
-            _engine.TryGetTrackMeter(ti.Id, out var m);
+            if (!_engine.Tracks.TryGetSnapshot(i, out var ti)) continue;
+            _engine.Mixer.TryReadTrackMeter(ti.Id, out var m);
             w.WriteStartArray();
             w.WriteNumberValue(ti.Id);
             w.WriteNumberValue(Math.Round(ti.Volume, 4));
             w.WriteNumberValue(Math.Round(ti.Pan, 3));
-            w.WriteNumberValue(ti.Muted);
-            w.WriteNumberValue(ti.Soloed);
-            w.WriteNumberValue(ti.Armed);
-            w.WriteNumberValue(MeterPos(m.PeakL));
-            w.WriteNumberValue(MeterPos(m.PeakR));
+            w.WriteNumberValue(ti.IsMuted ? 1 : 0);
+            w.WriteNumberValue(ti.IsSoloed ? 1 : 0);
+            w.WriteNumberValue(ti.IsArmed ? 1 : 0);
+            w.WriteNumberValue(MeterPos(m.PeakLeft));
+            w.WriteNumberValue(MeterPos(m.PeakRight));
             w.WriteStringValue(_heldFaders.TryGetValue(ti.Id, out var h) ? h.Name : "");
             w.WriteNumberValue(h.Conn);
             w.WriteEndArray();
         }
         w.WriteEndArray();
-        var mm = _engine.MasterMeter();
+        var mm = _engine.Mixer.ReadMasterMeter();
         w.WriteStartArray("m");
         w.WriteNumberValue(Math.Round(host.MasterVolume, 4));
-        w.WriteNumberValue(MeterPos(mm.PeakL));
-        w.WriteNumberValue(MeterPos(mm.PeakR));
+        w.WriteNumberValue(MeterPos(mm.PeakLeft));
+        w.WriteNumberValue(MeterPos(mm.PeakRight));
         w.WriteStringValue(_heldFaders.TryGetValue(MasterFaderId, out var mh) ? mh.Name : "");
         w.WriteNumberValue(mh.Conn);
         w.WriteEndArray();
@@ -411,7 +409,7 @@ public sealed partial class RemoteHub
 
     private string BuildXy(IRemoteHost host, Snapshot snap, RemoteClient c)
     {
-        var def = c.TrackId > 0 ? RemoteParams.DefaultXy(_engine, c.TrackId) : null;
+        var def = FindTrack(c.TrackId) is { } track ? RemoteParams.DefaultXy(track) : null;
         return Json(w =>
         {
             w.WriteString("t", "xy");
@@ -423,11 +421,12 @@ public sealed partial class RemoteHub
                 w.WriteStartObject(name);
                 if (p is not null)
                 {
-                    double v = RemoteParams.Get(_engine, p);
+                    var target = FindTrack(p.TrackId);
+                    double v = RemoteParams.Get(target, p);
                     w.WriteString("n", p.Name);
                     w.WriteString("d", p.Device);
                     w.WriteNumber("v", Math.Round(v, 4));
-                    w.WriteString("txt", RemoteParams.Text(_engine, p, v));
+                    w.WriteString("txt", RemoteParams.Text(target, p, v));
                 }
                 WriteMap(w, "map", host.PhoneMappingName(ctl, c.TrackId));
                 WriteMap(w, "tilt", host.PhoneMappingName(tiltCtl, c.TrackId));
@@ -454,7 +453,9 @@ public sealed partial class RemoteHub
         if (_macroCacheTick != _tick) { _macroCache.Clear(); _macroCacheTick = _tick; }
         if (_macroCache.TryGetValue(trackId, out var cached)) return cached;
         var row = _tracks.FirstOrDefault(r => r.Id == trackId);
-        var list = row is null || row.Kind is "group" ? new List<RemoteMacroDevice>() : RemoteMacros.For(_engine, trackId, host.DevicePages);
+        var list = row is { Kind: not "group" } && FindTrack(trackId) is { } track
+            ? RemoteMacros.For(track, address => Nota.Application.Controllers.FocusedDevice.Build(_engine, address, host.DevicePages))
+            : [];
         _macroCache[trackId] = list;
         return list;
     }
@@ -510,11 +511,12 @@ public sealed partial class RemoteHub
                     w.WriteStartObject();
                     if (i < ps.Count && ps[i] is { } p)
                     {
-                        double v = RemoteParams.Get(_engine, p);
+                        var target = FindTrack(p.TrackId);
+                        double v = RemoteParams.Get(target, p);
                         w.WriteString("n", p.Name);
                         w.WriteNumber("v", Math.Round(v, 4));
-                        w.WriteString("txt", RemoteParams.Text(_engine, p, v));
-                        w.WriteBoolean("a", RemoteParams.Automated(_engine, p));
+                        w.WriteString("txt", RemoteParams.Text(target, p, v));
+                        w.WriteBoolean("a", RemoteParams.Automated(target, p));
                     }
                     WriteMap(w, "map", host.PhoneMappingName(PhoneControls.Macro1 + i, c.TrackId));
                     w.WriteEndObject();
@@ -588,7 +590,7 @@ public sealed partial class RemoteHub
 
     private string BuildSession(Snapshot snap, IRemoteHost host)
     {
-        int scenes = _engine.SceneCount;
+        int scenes = _engine.Session.SceneCount;
         var sel = host.SessionSelection;
         return Json(w =>
         {
@@ -615,12 +617,12 @@ public sealed partial class RemoteHub
             // slots, shows no slot in state 2) — the phone's hold-to-cancel asks this, not the slots.
             w.WriteStartArray("q");
             for (int s = 0; s < scenes; s++)
-                if (_engine.SessionSceneQueued(s)) w.WriteNumberValue(s);
+                if (_engine.Session.IsSceneQueued(s)) w.WriteNumberValue(s);
             w.WriteEndArray();
             w.WriteStartArray("tr");
             foreach (var r in _tracks)
             {
-                if (r.Kind == "return") continue;
+                if (r.Kind == "return" || FindTrack(r.Id) is not { } track) continue;
                 w.WriteStartObject();
                 w.WriteNumber("id", r.Id);
                 if (r.Kind == "group")
@@ -637,16 +639,16 @@ public sealed partial class RemoteHub
                 }
                 // #480: the slot whose launch waits, also a restart of the slot already playing.
                 for (int s = 0; s < scenes; s++)
-                    if (_engine.SessionSlotLaunchQueued(r.Id, s)) { w.WriteNumber("w", s); break; }
+                    if (_engine.Session.IsSlotLaunchQueued(track, s)) { w.WriteNumber("w", s); break; }
                 w.WriteStartArray("c");
                 for (int s = 0; s < scenes; s++)
                 {
-                    int st = _engine.SessionSlotState(r.Id, s);
-                    double len = st == 0 ? 0 : _engine.SessionSlotLength(r.Id, s);
+                    var st = _engine.Session.GetSlotState(track, s);
+                    double len = st == SlotState.Empty ? 0 : _engine.Session.GetSlotLength(track, s);
                     // Progress runs on the slot's own loop clock (the engine's), not the song position.
-                    double prog = st == 3 && len > 0 ? Math.Clamp(_engine.SessionSlotPosition(r.Id) / len, 0, 1) : 0;
+                    double prog = st == SlotState.Playing && len > 0 ? Math.Clamp(_engine.Session.GetSlotPosition(track) / len, 0, 1) : 0;
                     w.WriteStartArray();
-                    w.WriteNumberValue(st);
+                    w.WriteNumberValue((int)st);
                     w.WriteNumberValue(Math.Round(len, 2));
                     w.WriteNumberValue(Math.Round(prog, 3));
                     w.WriteEndArray();

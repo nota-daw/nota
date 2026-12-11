@@ -42,7 +42,7 @@ internal sealed class StrataDeviceBody : IDeviceBody
     private const double MinDb = -24, MaxDb = 12;
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
 
     // Set tempo from loop (#372): the song takes the loop's tempo when the first pass closes,

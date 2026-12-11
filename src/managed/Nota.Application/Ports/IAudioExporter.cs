@@ -50,7 +50,7 @@ public readonly record struct ExportRequest(
 public interface IAudioExporter
 {
     /// <param name="progress">Optional 0..1 sink reported as the bounce advances.</param>
-    void ExportMaster(IAudioEngine engine, ExportRequest request, IProgress<double>? progress = null);
+    void ExportMaster(Nota.Engine.Engine engine, ExportRequest request, IProgress<double>? progress = null);
 
     /// <summary>Renders one file per non-return track (stems) into the folder given by
     /// <see cref="ExportRequest.Path"/>, in the request's format. Each track is
@@ -58,5 +58,5 @@ public interface IAudioExporter
     /// their sends. Restores mutes + backend afterwards. Returns the number of stem
     /// files written.</summary>
     /// <param name="progress">Optional 0..1 sink reported across all stems.</param>
-    int ExportStems(IAudioEngine engine, ExportRequest request, IProgress<double>? progress = null);
+    int ExportStems(Nota.Engine.Engine engine, ExportRequest request, IProgress<double>? progress = null);
 }

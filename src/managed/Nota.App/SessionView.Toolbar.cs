@@ -44,6 +44,7 @@ public sealed partial class SessionView
 
     private Control BuildToolbar()
     {
+        var session = _liveEngine.Session;
         _recDot = new Glyph(GlyphKind.Record, 8);
         _recText = new TextBlock { Text = Loc.T("session.toolbar.session_rec"), FontSize = 10, FontWeight = FontWeight.SemiBold };
         _recBtn = new Button
@@ -74,12 +75,12 @@ public sealed partial class SessionView
         quant.Click += (_, _) =>
         {
             var f = new MenuFlyout();
-            double cur = _engine.LaunchQuant;
+            double cur = session.LaunchQuantizationBeats;
             foreach (var (beats, label) in QuantSteps)
             {
                 var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = Math.Abs(beats - cur) < 1e-6 };
                 // The inspector too: a slot's landing rule shows the boundary it would use (#481).
-                mi.Click += (_, _) => { _engine.SetLaunchQuant(beats); SyncToolbar(); RebuildInspector(); };
+                mi.Click += (_, _) => { session.SetLaunchQuantization(beats); SyncToolbar(); RebuildInspector(); };
                 f.Items.Add(mi);
             }
             f.ShowAt(quant);
@@ -93,7 +94,7 @@ public sealed partial class SessionView
             Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { _followSwitch, _followText } },
         };
         ToolTip.SetTip(follow, Loc.T("session.toolbar.follow_actions_on_or_off"));
-        follow.Click += (_, _) => { _engine.SessionFollow = !_engine.SessionFollow; SyncToolbar(); RebuildInspector(); };
+        follow.Click += (_, _) => { session.FollowEnabled = !session.FollowEnabled; SyncToolbar(); RebuildInspector(); };
 
         var capture = new Button { Content = Loc.T("session.toolbar.capture_scene"), Height = NotaSize.Shell, Padding = new Thickness(10, 0), FontSize = 10 };
         ToolTip.SetTip(capture, Loc.T("session.toolbar.copy_the_clips_playing_now"));
@@ -121,7 +122,7 @@ public sealed partial class SessionView
 
         _backBtn = new Button { Content = Loc.T("session.toolbar.back_to_arrangement"), Height = NotaSize.Shell, Padding = new Thickness(10, 0), FontSize = 10 };
         ToolTip.SetTip(_backBtn, Loc.T("session.toolbar.stop_session_clips_and_hand"));
-        _backBtn.Click += (_, _) => { _engine.BackToArrangement(); UpdateStates(); };
+        _backBtn.Click += (_, _) => { session.ReturnToArrangement(); UpdateStates(); };
 
         var stopAll = new Button
         {
@@ -133,7 +134,7 @@ public sealed partial class SessionView
             },
         };
         ToolTip.SetTip(stopAll, Loc.T("session.stop_every_session_clip"));
-        stopAll.Click += (_, _) => { _engine.StopAllSession(); UpdateStates(); };
+        stopAll.Click += (_, _) => { session.StopAll(); UpdateStates(); };
 
         // Turn the grid (specs/108): scenes down ↔ scenes across; the same setting as Preferences →
         // Editing → Session grid.
@@ -165,7 +166,7 @@ public sealed partial class SessionView
         {
             var f = new MenuFlyout();
             void Add(string header, Action act) { var mi = new MenuItem { Header = header }; mi.Click += (_, _) => act(); f.Items.Add(mi); }
-            if (!_backBtn!.IsVisible) Add(Loc.T("session.toolbar.back_to_arrangement"), () => { _engine.BackToArrangement(); UpdateStates(); });
+            if (!_backBtn!.IsVisible) Add(Loc.T("session.toolbar.back_to_arrangement"), () => { session.ReturnToArrangement(); UpdateStates(); });
             if (!capture.IsVisible) Add(Loc.T("session.toolbar.capture_scene"), CaptureScene);
             if (!sectionsWell.IsVisible)
             {
@@ -173,7 +174,7 @@ public sealed partial class SessionView
                 Add(_showSends ? Loc.T("session.toolbar.hide_sends") : Loc.T("session.toolbar.show_sends"), () => { _showSends = !_showSends; Refresh(); });
                 Add(_showMixer ? Loc.T("session.toolbar.hide_mixer") : Loc.T("session.toolbar.show_mixer"), () => { _showMixer = !_showMixer; Refresh(); });
             }
-            if (!follow.IsVisible) Add(_engine.SessionFollow ? Loc.T("session.toolbar.turn_follow_off") : Loc.T("session.toolbar.turn_follow_on"), () => { _engine.SessionFollow = !_engine.SessionFollow; SyncToolbar(); RebuildInspector(); });
+            if (!follow.IsVisible) Add(session.FollowEnabled ? Loc.T("session.toolbar.turn_follow_off") : Loc.T("session.toolbar.turn_follow_on"), () => { session.FollowEnabled = !session.FollowEnabled; SyncToolbar(); RebuildInspector(); });
             f.ShowAt(more);
         };
 
@@ -219,9 +220,14 @@ public sealed partial class SessionView
     private void SessionRec()
     {
         // A take in progress: keep it (it loops back), whatever the button's scene.
-        if (_engine.TryGetSessionRecordTarget(out _, out _, out _)) { _engine.StopSessionRecord(); Refresh(); return; }
-        int scene = _sel.Scene;
-        int id = _engine.RecordSessionScene(scene);
+        var session = _liveEngine.Session;
+        if (session.TryGetRecordTarget(out _, out _, out _))
+        {
+            _liveEngine.Recorder.StopSessionRecording();
+            Refresh();
+            return;
+        }
+        int id = session.RecordScene(_sel.Scene);
         if (id == 0) { Say(Loc.T("session.toolbar.arm_a_track_with_an")); return; }
         Refresh();
     }
@@ -229,21 +235,22 @@ public sealed partial class SessionView
     /// <summary>Re-reads the engine's session settings into the toolbar (after a load).</summary>
     public void SyncToolbar()
     {
-        double q = _engine.LaunchQuant;
+        var session = _liveEngine.Session;
+        double q = session.LaunchQuantizationBeats;
         string ql = q > 0 ? BeatsText(q) : Loc.T("common.none");
         foreach (var (beats, label) in QuantSteps) if (Math.Abs(beats - q) < 1e-6) ql = label;
         if (_quantLabel is not null) _quantLabel.Text = ql;
 
-        bool follow = _engine.SessionFollow;
+        bool follow = session.FollowEnabled;
         if (_followSwitch is not null) _followSwitch.IsOn = follow;
         if (_followText is not null) _followText.Foreground = follow ? NotaPalette.TextPrimary : NotaPalette.TextMuted;
 
         if (_fixedSeg is not null)
         {
-            double len = _engine.SessionRecordLength;
+            double len = session.RecordLengthBeats;
             int sel = Array.FindIndex(FixedBars, b => Math.Abs(b * 4 - len) < 1e-6);
             var seg = Segmented(Array.ConvertAll(FixedBars, b => b == 0 ? Loc.T("common.off") : b.ToString(NotaNum.Culture)), sel < 0 ? 0 : sel,
-                i => { _engine.SessionRecordLength = FixedBars[i] * 4.0; RebuildInspector(); }, mono: true); // "Global (…)" follows it (#503)
+                i => { session.RecordLengthBeats = FixedBars[i] * 4.0; RebuildInspector(); }, mono: true); // "Global (…)" follows it (#503)
             _fixedSeg.Child = seg;
         }
         if (_turnBtn is not null) ToolTip.SetTip(_turnBtn, _across ? Loc.T("session.toolbar.turn_to_down") : Loc.T("session.toolbar.turn_to_across"));
@@ -261,7 +268,7 @@ public sealed partial class SessionView
             _recDot!.Foreground = rec ? NotaPalette.RecordInk : NotaPalette.Record;
             _recText!.Foreground = rec ? NotaPalette.RecordInk : NotaPalette.TextSecondary;
         }
-        if (_posText is not null) _posText.Text = FormatPosition(_engine.PositionBeats);
+        if (_posText is not null) _posText.Text = FormatPosition(_liveEngine.Transport.PositionBeats);
         if (_tempoText is not null && GetTempo?.Invoke() is { } t) _tempoText.Text = $"{NotaNum.Bpm(t.Bpm)} · {t.Num}/{t.Den}";
         if (_backBtn is not null)
         {

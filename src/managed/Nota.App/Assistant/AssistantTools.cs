@@ -7,7 +7,6 @@
 // moment); calls are marshalled to the UI thread by the same dispatch the MCP server uses.
 
 using System;
-using Nota.Application;
 using Nota.Application.Assistant;
 using Nota.Application.Assistant.Model;
 using Nota.Mcp;
@@ -15,12 +14,12 @@ using Nota.Mcp.Assistant;
 
 namespace Nota.App;
 
-internal sealed class AssistantTools(McpService mcp, IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh) : IAssistantTools
+internal sealed class AssistantTools(McpService mcp, Nota.Engine.Engine engine, IEngineDispatch dispatch, IArrangementRefresh refresh) : IAssistantTools
 {
     private readonly Lazy<ToolExecutor> _executor = new(() =>
     {
         var catalog = ToolCatalog.Build(mcp.BuildToolServices());
-        return new ToolExecutor(new ToolSelector(catalog), engine, dispatch, refresh, () => engine.IsRecording);
+        return new ToolExecutor(new ToolSelector(catalog), engine, dispatch, refresh, () => engine.Recorder.IsRecording);
     });
 
     public IToolTurn Begin(string request, string? previousRequest, ChatMode mode) =>

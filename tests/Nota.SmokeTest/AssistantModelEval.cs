@@ -58,7 +58,7 @@ internal static class AssistantModelEval
             using var e = new NotaEngine();
             Demo(e);
             var sp = Services(e);
-            var executor = new ToolExecutor(new ToolSelector(ToolCatalog.Build(sp)), e, new SyncDispatch(), new NoRefresh(), () => false);
+            var executor = new ToolExecutor(new ToolSelector(ToolCatalog.Build(sp)), e.RawEngine, new SyncDispatch(), new NoRefresh(), () => false);
             var responder = new ModelResponder(conn, Manual(), null, executor);
             string before = Overview(sp);
 
@@ -126,6 +126,7 @@ internal static class AssistantModelEval
     {
         var s = new ServiceCollection();
         s.AddSingleton<IAudioEngine>(e);
+        s.AddSingleton(e.RawEngine);
         s.AddSingleton<IEngineDispatch>(new SyncDispatch());
         s.AddSingleton<IArrangementRefresh>(new NoRefresh());
         return s.BuildServiceProvider();

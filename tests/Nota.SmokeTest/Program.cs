@@ -4,6 +4,9 @@
 // M1 smoke test: transport + audio graph + file playback + mixer, exercised
 // through the offline render path (no audio device needed).
 
+using Nota.Engine;
+using AutomationTarget = Nota.Application.AutomationTarget;
+using AutomationPoint = Nota.Application.AutomationPoint;
 using Nota.Infrastructure;
 using Nota.SmokeTest;
 
@@ -224,13 +227,14 @@ if (args.Contains("--hosted-au-pool"))
     var presentation = typeof(Nota.Presentation.MainWindowViewModel).Assembly;
     var engineAssembly = typeof(Nota.Engine.Engine).Assembly;
 
-    Check(NoRef(application, "Avalonia", "Nota."),
-        "Application has no references to Avalonia or other Nota assemblies");
+    Check(NoRef(application, "Avalonia") && application.GetReferencedAssemblies().All(reference =>
+            reference.Name is null || !reference.Name.StartsWith("Nota.", StringComparison.Ordinal) || reference.Name == "Nota.Engine"),
+        "Application only references Nota.Engine among Nota assemblies and stays Avalonia-free");
     Check(NoRef(presentation, "Avalonia", "Nota.Infrastructure"),
         "Presentation references neither Avalonia nor Infrastructure");
     Check(NoRef(engineAssembly, "Avalonia", "Nota."),
         "Engine has no references to Avalonia or other Nota assemblies");
-    foreach (var (ok, label) in EngineInteropBoundary.CheckWireLayouts()) Check(ok, label);
+    foreach (var (ok, label) in EngineInteropBoundary.CheckAssemblies()) Check(ok, label);
     foreach (var (ok, label) in EngineInteropBoundary.CheckSources()) Check(ok, label);
 }
 
@@ -296,10 +300,10 @@ if (args.Contains("--hosted-au-pool"))
 if (args.Length >= 2 && args[0] == "--scan")
 {
     Console.WriteLine("-- plugin scan (M3-1) --");
-    int n = NotaEngine.ScanPlugins(args[1]);
+    int n = PluginHost.Scan(args[1]);
     Console.WriteLine($"known plugins: {n}");
     for (int i = 0; i < n; i++)
-        Console.WriteLine($"  [{i}] {NotaEngine.PluginDescription(i)}");
+        Console.WriteLine($"  [{i}] {PluginHost.GetDescription(i)}");
     return 0;
 }
 
@@ -608,8 +612,36 @@ if (args.Length >= 1 && args[0] == "--transport-display")
 }
 
 // Refactor integration guards without hosted plug-in isolation/deadline benchmarks.
+if (args.Contains("--engine-adoption"))
+{
+    CheckEngineAdoption();
+    foreach (var (ok, label) in PlayCountInTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in TempoFollowTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in MeterTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
+void CheckEngineAdoption()
+{
+    using var engine = new Nota.Engine.Engine();
+    using var adapter = new NotaEngine(engine);
+    var track = engine.Tracks.FindById(adapter.AddInstrumentTrack());
+    Check(track is not null, "direct and compatibility callers address the same project");
+    var gesture = new Nota.Application.Editing.MixGesture(engine, Nota.Engine.MixGestureTarget.Volume(track!.Id));
+    gesture.Begin();
+    adapter.Reset();
+    Check(track is { IsAvailable: false } && engine.Tracks.Count == 0,
+        "project replacement invalidates retained direct references");
+    Check(!gesture.IsOpen, "project replacement expires active direct mixer gestures");
+    gesture.End();
+    adapter.Dispose();
+    Check(!engine.IsDisposed && engine.Tracks.AddAudio().IsAvailable,
+        "disposing a borrowed adapter leaves the live engine under its owner's control");
+}
+
 if (args.Length >= 1 && args[0] == "--engine-integration")
 {
+    CheckEngineAdoption();
     foreach (var (ok, label) in TrackMeterAndTelemetryTests.Run()) Check(ok, label);
     foreach (var (ok, label) in SilenceGateAndBusMaskTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TimelineIndexAndRoutingTests.Run()) Check(ok, label);
@@ -1488,12 +1520,12 @@ if (args.Length >= 1 && args[0] == "--history")
 if (args.Length >= 2 && args[0] == "--hostcheck")
 {
     Console.WriteLine("-- hosted plugin check (M3-3) --");
-    NotaEngine.ScanPlugins(args[1]); // ensure the catalog is populated
-    int count = NotaEngine.PluginCount;
+    PluginHost.Scan(args[1]); // ensure the catalog is populated
+    int count = PluginHost.Count;
     int instIdx = -1, fxIdx = -1;
     for (int i = 0; i < count; i++)
     {
-        var d = NotaEngine.PluginDescription(i) ?? "";
+        var d = PluginHost.GetDescription(i) ?? "";
         if (instIdx < 0 && d.Contains("AudioUnit") && d.Contains("| inst |")) instIdx = i;
         if (fxIdx < 0 && d.Contains("AudioUnit") && d.Contains("| fx |")) fxIdx = i;
     }
@@ -1506,7 +1538,7 @@ if (args.Length >= 2 && args[0] == "--hostcheck")
 
     if (instIdx >= 0)
     {
-        Console.WriteLine($"instrument: {NotaEngine.PluginDescription(instIdx)}");
+        Console.WriteLine($"instrument: {PluginHost.GetDescription(instIdx)}");
         int tid = eng.AddPluginInstrumentTrack(instIdx);
         eng.WaitPluginLoads(60000); // plug-ins load after they are inserted (specs/113)
         Check(tid > 0, "load hosted instrument onto a new track");
@@ -1531,7 +1563,7 @@ if (args.Length >= 2 && args[0] == "--hostcheck")
 
         if (fxIdx >= 0)
         {
-            Console.WriteLine($"effect: {NotaEngine.PluginDescription(fxIdx)}");
+            Console.WriteLine($"effect: {PluginHost.GetDescription(fxIdx)}");
             int di = eng.AddTrackEffectPlugin(tid, fxIdx);
             eng.WaitPluginLoads(60000);
             Check(di >= 0, "add hosted effect to the track chain");
@@ -10203,7 +10235,7 @@ Check(engine.SessionAudioRecordSelfTest(), "session audio slot captures + loops 
     var req = new ExportRequest(nPath, 2.0, 120.0, 48000, WavBitDepth.Float32,
         RestoreLoop: false, RestoreMetronome: false, Normalize: true, Dither: false);
     bool neIdle = !ne.IsRunning;
-    exporter.ExportMaster(ne, req);
+    exporter.ExportMaster(ne.RawEngine, req);
     Check(neIdle && !ne.IsRunning, "export leaves a backend that was never started stopped");
 
     var nraw = File.ReadAllBytes(nPath);
@@ -10248,23 +10280,23 @@ Check(engine.SessionAudioRecordSelfTest(), "session audio slot captures + loops 
 }
 
 // -- M7: export encoders (FLAC/MP3) — ABI level ------------------------------
-// NativeEncoder is the managed face of the nota_encoder_* C ABI. Here we only
+// AudioEncoder wraps the encoder exports. Here we only
 // prove the lifecycle contract: a bad path fails open, discard leaves a deletable
 // file. End-to-end (render → encode → decode round-trip) lands with US1/US2 below.
 {
     bool badPathThrew = false;
-    try { _ = new NativeEncoder(Path.Combine(Path.GetTempPath(), "no-such-dir", "x.flac"), 48000, 2, WavBitDepth.Pcm24); }
+    try { _ = AudioEncoder.OpenFlac(Path.Combine(Path.GetTempPath(), "no-such-dir", "x.flac"), 48000, 24); }
     catch (IOException) { badPathThrew = true; }
     Check(badPathThrew, "FLAC encoder open on a bad path throws");
 
     string encTmp = Path.Combine(Path.GetTempPath(), $"nota-enc-{Guid.NewGuid():N}.mp3");
     try
     {
-        using (var enc = new NativeEncoder(encTmp, 48000, 2, 320))
+        using (var enc = Nota.Engine.AudioEncoder.OpenMp3(encTmp, 48000, 320))
         {
             var tone = new float[4800 * 2];
             for (int i = 0; i < 4800; i++) { tone[i * 2] = 0.5f; tone[i * 2 + 1] = 0.5f; }
-            enc.WriteFrames(tone, 4800);
+            enc.Write(tone, 4800);
             enc.Discard(); // failure-path release: no finish, file stays deletable
         }
         Check(File.Exists(encTmp), "discarded encoder leaves its partial file");
@@ -10281,14 +10313,14 @@ Check(engine.SessionAudioRecordSelfTest(), "session audio slot captures + loops 
         {
             var impulse = new float[sampleRate * 2];
             impulse[6000 * 2] = impulse[6000 * 2 + 1] = 0.8f;
-            using (var enc = new NativeEncoder(gapless, sampleRate, 2, bitrate))
-                enc.WriteFrames(impulse, sampleRate);
+            using (var enc = Nota.Engine.AudioEncoder.OpenMp3(gapless, sampleRate, bitrate))
+                enc.Write(impulse, sampleRate);
             var decoded = NotaEngine.DecodeMono(gapless, 10, out _);
             Check(decoded is not null && decoded.Length == sampleRate, $"MP3 {sampleRate}/{bitrate} gapless length ({decoded?.Length})");
-            using var importer = new NotaEngine();
-            using var imported = importer.OpenAudioImport(gapless);
-            Check(imported is not null && imported.TotalFrames == sampleRate,
-                  $"MP3 {sampleRate}/{bitrate} streaming import length ({imported?.TotalFrames})");
+            using var imported = Nota.Engine.AudioImport.Open(gapless);
+            var status = imported?.GetStatus();
+            Check(status?.TotalFrames == sampleRate,
+                  $"MP3 {sampleRate}/{bitrate} streaming import length ({status?.TotalFrames})");
             if (decoded is not null)
             {
                 int peak = 0;
@@ -10319,8 +10351,8 @@ Check(engine.SessionAudioRecordSelfTest(), "session audio slot captures + loops 
     string fFlac = fWav.Replace(".wav", ".flac");
     try
     {
-        new AudioExporter().ExportMaster(fe, new ExportRequest(fWav, 4.0, 120, 48000, WavBitDepth.Pcm24, false, false));
-        new AudioExporter().ExportMaster(fe, new ExportRequest(fFlac, 4.0, 120, 48000, WavBitDepth.Pcm24, false, false,
+        new AudioExporter().ExportMaster(fe.RawEngine, new ExportRequest(fWav, 4.0, 120, 48000, WavBitDepth.Pcm24, false, false));
+        new AudioExporter().ExportMaster(fe.RawEngine, new ExportRequest(fFlac, 4.0, 120, 48000, WavBitDepth.Pcm24, false, false,
                                                                Format: ExportFormat.Flac));
 
         byte[] magic = File.ReadAllBytes(fFlac);
@@ -10343,7 +10375,7 @@ Check(engine.SessionAudioRecordSelfTest(), "session audio slot captures + loops 
 
         // Normalize to −1 dBTP through the FLAC path: decoded peak must respect the ceiling.
         string fNorm = fWav.Replace(".wav", ".norm.flac");
-        new AudioExporter().ExportMaster(fe, new ExportRequest(fNorm, 4.0, 120, 48000, WavBitDepth.Pcm24, false, false,
+        new AudioExporter().ExportMaster(fe.RawEngine, new ExportRequest(fNorm, 4.0, 120, 48000, WavBitDepth.Pcm24, false, false,
                                                                Normalize: true, Format: ExportFormat.Flac));
         var normMono = NotaEngine.DecodeMono(fNorm, 10.0, out _);
         float normPeak = normMono is null ? 1f : normMono.Max();
@@ -10371,9 +10403,9 @@ Check(engine.SessionAudioRecordSelfTest(), "session audio slot captures + loops 
     string early = late.Replace(".wav", ".early.wav");
     try
     {
-        new AudioExporter().ExportMaster(re, new ExportRequest(late, 4.0, 120, 48000, WavBitDepth.Pcm24,
+        new AudioExporter().ExportMaster(re.RawEngine, new ExportRequest(late, 4.0, 120, 48000, WavBitDepth.Pcm24,
                                                                RestoreLoop: true, RestoreMetronome: false, StartBeats: 8.0));
-        new AudioExporter().ExportMaster(re, new ExportRequest(early, 4.0, 120, 48000, WavBitDepth.Pcm24,
+        new AudioExporter().ExportMaster(re.RawEngine, new ExportRequest(early, 4.0, 120, 48000, WavBitDepth.Pcm24,
                                                                RestoreLoop: true, RestoreMetronome: false));
         var lateMono = NotaEngine.DecodeMono(late, 10.0, out _);
         var earlyMono = NotaEngine.DecodeMono(early, 10.0, out _);
@@ -10400,7 +10432,7 @@ Check(engine.SessionAudioRecordSelfTest(), "session audio slot captures + loops 
     string mMp3 = Path.Combine(Path.GetTempPath(), $"nota-mp3-{Guid.NewGuid():N}.mp3");
     try
     {
-        new AudioExporter().ExportMaster(me, new ExportRequest(mMp3, 4.0, 120, 48000, WavBitDepth.Pcm24, false, false,
+        new AudioExporter().ExportMaster(me.RawEngine, new ExportRequest(mMp3, 4.0, 120, 48000, WavBitDepth.Pcm24, false, false,
                                                                Format: ExportFormat.Mp3, Mp3BitrateKbps: 320));
         Check(File.Exists(mMp3), "MP3 export wrote its file");
         byte[] mp3 = File.ReadAllBytes(mMp3);
@@ -10437,7 +10469,7 @@ Check(engine.SessionAudioRecordSelfTest(), "session audio slot captures + loops 
     string dir = Path.Combine(Path.GetTempPath(), $"nota-stems-{Guid.NewGuid():N}");
     try
     {
-        int n = new AudioExporter().ExportStems(se, new ExportRequest(dir, 4.0, 120, 48000, WavBitDepth.Pcm24, false, false,
+        int n = new AudioExporter().ExportStems(se.RawEngine, new ExportRequest(dir, 4.0, 120, 48000, WavBitDepth.Pcm24, false, false,
                                                                      Format: ExportFormat.Flac));
         var files = Directory.GetFiles(dir, "*.flac");
         Check(n == 2 && files.Length == 2, $"FLAC stems wrote one file per track ({n} reported, {files.Length} found)");
@@ -10455,6 +10487,52 @@ Check(engine.SessionAudioRecordSelfTest(), "session audio slot captures + loops 
     finally { try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { } }
 }
 
+// -- export failure restores loop, metronome and track mutes ------------------
+{
+    using var ee = new Nota.Engine.Engine();
+    ee.Transport.SetBpm(120);
+    ee.Transport.SetTimeSignature(4, 4);
+    var t1 = ee.Tracks.AddInstrument();
+    var t2 = ee.Tracks.AddAudio();
+    t1.SetMute(false);
+    t2.SetMute(true);
+    ee.Transport.SetLoop(true, 4.0, 12.0);
+    ee.Transport.SetMetronome(true);
+
+    string badFile = Path.Combine(Path.GetTempPath(), $"nota-missing-{Guid.NewGuid():N}", "out.flac");
+    bool masterFailed = false;
+    try
+    {
+        new AudioExporter().ExportMaster(ee, new ExportRequest(badFile, 2.0, 120, 48000, WavBitDepth.Pcm24,
+            RestoreLoop: true, RestoreMetronome: true, Format: ExportFormat.Flac));
+    }
+    catch (IOException) { masterFailed = true; }
+    Check(masterFailed && ee.Transport.LoopEnabled && Math.Abs(ee.Transport.LoopStart - 4.0) < 1e-9
+          && Math.Abs(ee.Transport.LoopEnd - 12.0) < 1e-9,
+        "failed master export restores loop region");
+
+    string badFolder = Path.Combine(Path.GetTempPath(), $"nota-file-not-dir-{Guid.NewGuid():N}");
+    File.WriteAllText(badFolder, "not a directory");
+    bool stemsFailed = false;
+    try
+    {
+        new AudioExporter().ExportStems(ee, new ExportRequest(badFolder, 2.0, 120, 48000, WavBitDepth.Pcm24,
+            RestoreLoop: true, RestoreMetronome: true, Format: ExportFormat.Flac));
+    }
+    catch (IOException) { stemsFailed = true; }
+    finally { try { File.Delete(badFolder); } catch { } }
+
+    bool m1 = ee.Tracks.TryGetSnapshot(0, out var s1) && !s1.IsMuted;
+    bool m2 = ee.Tracks.TryGetSnapshot(1, out var s2) && s2.IsMuted;
+    var clickBuf = new float[2048 * 2];
+    ee.Transport.Seek(0);
+    ee.Transport.Play();
+    ee.RenderOffline(clickBuf, 2048, 48000);
+    ee.Transport.Stop();
+    Check(stemsFailed && m1 && m2 && ee.Transport.LoopEnabled && Rms(clickBuf, 2048) > 1e-4f,
+        "failed stem export restores track mutes, loop and metronome");
+}
+
 // -- freeze / bounce on an engine that was never started (export-restart-headless) --
 // TrackFreezer stops the backend for the capture and used to start it unconditionally
 // afterwards, which threw with no output device. It must restore what was there: nothing.
@@ -10466,9 +10544,9 @@ Check(engine.SessionAudioRecordSelfTest(), "session audio slot captures + loops 
     fz.SetClipNotes(fzTrk, fzClip, new[] { new NotaNote(60, 0.0, 2.0, 0.9f) });
     var freezer = new TrackFreezer();
     bool fzIdle = !fz.IsRunning;
-    var bounced = freezer.BounceRange(fz, fzTrk, 0.0, 2.0, restoreLoop: false, restoreMetronome: false);
+    var bounced = freezer.BounceRange(fz.RawEngine, fzTrk, 0.0, 2.0, restoreLoop: false, restoreMetronome: false);
     Check(fzIdle && bounced is { Length: > 0 } && !fz.IsRunning, "bounce leaves a backend that was never started stopped");
-    bool frozen = freezer.Freeze(fz, fzTrk, 2.0, restoreLoop: false, restoreMetronome: false);
+    bool frozen = freezer.Freeze(fz.RawEngine, fzTrk, 2.0, restoreLoop: false, restoreMetronome: false);
     Check(frozen && !fz.IsRunning, "freeze leaves a backend that was never started stopped");
 }
 
@@ -10795,12 +10873,12 @@ Console.WriteLine("-- M7-6b: audio round-trip --");
 
 // ===================== M7-6c: plugin identity resolution ====================
 Console.WriteLine("-- M7-6c: plugin identity --");
-if (NotaEngine.PluginCount > 0)
+if (PluginHost.Count > 0)
 {
-    string? pid = NotaEngine.PluginId(0);
+    string? pid = PluginHost.GetId(0);
     Check(!string.IsNullOrEmpty(pid), "catalog entry exposes a stable id");
-    Check(pid != null && NotaEngine.PluginIndexOfId(pid) == 0, "id resolves back to its catalog index");
-    Check(NotaEngine.PluginIndexOfId("does.not.exist::0") < 0, "unknown id resolves to -1");
+    Check(pid != null && PluginHost.FindIndex(pid) == 0, "id resolves back to its catalog index");
+    Check(PluginHost.FindIndex("does.not.exist::0") < 0, "unknown id resolves to -1");
 }
 else
 {
@@ -10813,8 +10891,8 @@ else
 // user's audio.json. Real device apply is covered by manual verification.
 Console.WriteLine("-- M7-1: audio device settings --");
 {
-    var outs = NotaEngine.AudioOutputDevices();
-    var ins  = NotaEngine.AudioInputDevices();
+    var outs = AudioIo.GetOutputDevices();
+    var ins  = AudioIo.GetInputDevices();
     Console.WriteLine($"  [INFO] {outs.Count} output device(s), {ins.Count} input device(s)");
     bool uidsOk = true;
     foreach (var d in outs) if (string.IsNullOrEmpty(d.Uid)) uidsOk = false;
@@ -10888,7 +10966,7 @@ Console.WriteLine("-- specs/049: ASIO --");
 // setters only mutate the staged config, so this needs no hardware.
 Console.WriteLine("-- M7-2: MIDI device settings --");
 {
-    var midis = NotaEngine.MidiInputDevices();
+    var midis = MidiIo.GetInputDevices();
     Console.WriteLine($"  [INFO] {midis.Count} MIDI input(s)");
     bool uidsOk = true;
     foreach (var d in midis) if (string.IsNullOrEmpty(d.Uid)) uidsOk = false;
@@ -14583,7 +14661,7 @@ Console.WriteLine("-- simultaneous instrument + audio record --");
     me.SetTrackArmed(aud, true);
     me.Seek(0);
     me.SetRecording(true);
-    Check(me.AudioRecordTrackId == aud, $"audio take started on the armed audio track ({me.AudioRecordTrackId})");
+    Check(me.RawEngine.Recorder.AudioRecordTrackId == aud, $"audio take started on the armed audio track ({me.RawEngine.Recorder.AudioRecordTrackId})");
     Check(me.IsRecording, "recording is active (MIDI take too)");
     var mbuf = new float[2048 * 2];
     me.NoteOn(48, 0.9f);
@@ -15603,8 +15681,8 @@ Console.WriteLine("-- MCP tools --");
     mcpEng.SetBpm(120); mcpEng.SetTimeSignature(4, 4);
     var mcpDisp = new Nota.SmokeTest.SyncDispatch();
     var mcpRefr = new Nota.SmokeTest.NoRefresh();
-    var mcpTransport = new Nota.Mcp.Tools.TransportTools(mcpEng, mcpDisp, mcpRefr);
-    var mcpTracks = new Nota.Mcp.Tools.TrackTools(mcpEng, mcpDisp, mcpRefr);
+    var mcpTransport = new Nota.Mcp.Tools.TransportTools(mcpEng.RawEngine, mcpDisp, mcpRefr);
+    var mcpTracks = new Nota.Mcp.Tools.TrackTools(mcpEng.RawEngine, mcpDisp, mcpRefr);
     var mcpInstr = new Nota.Mcp.Tools.InstrumentTools(mcpEng, mcpDisp, mcpRefr);
     var mcpDevices = new Nota.Mcp.Tools.DeviceTools(mcpEng, mcpDisp, mcpRefr);
     var mcpMidi = new Nota.Mcp.Tools.MidiTools(mcpEng, mcpDisp, mcpRefr);
@@ -15668,7 +15746,7 @@ Console.WriteLine("-- MCP tools --");
 
     // ---- Phase 2: session, racks, sampling, mixer ----
     var mcpSession = new Nota.Mcp.Tools.SessionTools(mcpEng, mcpDisp, mcpRefr);
-    var mcpRack = new Nota.Mcp.Tools.RackTools(mcpEng, mcpDisp, mcpRefr);
+    var mcpRack = new Nota.Mcp.Tools.RackTools(mcpEng.RawEngine, mcpDisp, mcpRefr);
     var mcpMixer = new Nota.Mcp.Tools.MixerTools(mcpEng, mcpDisp, mcpRefr);
 
     // Session: fill a MIDI slot on the Volt track, write notes, read the grid back.
@@ -15777,9 +15855,9 @@ Console.WriteLine("-- MCP tools --");
     var mcpCatalog = new Nota.Infrastructure.PluginCatalog();
     var mcpExporter = new Nota.Infrastructure.AudioExporter();
     var mcpPresets = new Nota.Mcp.Tools.PresetTools(mcpEng, mcpDisp, mcpRefr, mcpFactory, mcpPresetStore, mcpPresetLib, mcpSettings);
-    var mcpEffRack = new Nota.Mcp.Tools.EffectRackTools(mcpEng, mcpDisp, mcpRefr);
+    var mcpEffRack = new Nota.Mcp.Tools.EffectRackTools(mcpEng.RawEngine, mcpDisp, mcpRefr);
     var mcpPlugins = new Nota.Mcp.Tools.PluginTools(mcpEng, mcpDisp, mcpRefr, mcpCatalog);
-    var mcpExport = new Nota.Mcp.Tools.ExportTools(mcpEng, mcpDisp, mcpRefr, mcpExporter);
+    var mcpExport = new Nota.Mcp.Tools.ExportTools(mcpEng.RawEngine, mcpDisp, mcpRefr, mcpExporter);
 
     // Presets: the factory library lists and an instrument preset applies as a new track.
     var mcpFactoryList = mcpPresets.ListFactoryPresets().Result;
@@ -15869,11 +15947,10 @@ Console.WriteLine("-- MCP tools --");
         "MCP copy_rhythm_bank copies A to D");
 
     // ---- MIDI controllers + MIDI Learn over MCP ----
-    var mcpMidiDevSvc = new Nota.Infrastructure.MidiDeviceService();
     var mcpLearnFake = new Nota.SmokeTest.FakeMidiLearn();
     mcpLearnFake.Seed(new Nota.Mcp.MidiMappingInfo(0, "Cutoff", "Cc", 0, 74, 0, 1, false, "CC 74 · ch1"));
     mcpLearnFake.SeedSeen(new Nota.Mcp.MidiControlSeen("CC", 0, 74, 100, 3));
-    var mcpMidiCtl = new Nota.Mcp.Tools.MidiControlTools(mcpEng, mcpDisp, mcpRefr, mcpMidiDevSvc, mcpLearnFake);
+    var mcpMidiCtl = new Nota.Mcp.Tools.MidiControlTools(mcpEng.RawEngine, mcpDisp, mcpRefr, mcpLearnFake);
     var mcpMidiDevList = mcpMidiCtl.ListMidiDevices().Result;                  // no throw (0 is fine headless)
     var mcpMidiMaps = mcpMidiCtl.GetMidiMappings().Result;
     var mcpMidiAct = mcpMidiCtl.GetMidiActivity().Result;
@@ -16394,41 +16471,45 @@ Console.WriteLine("-- background audio import --");
             return (v, 0.5 * v);
         });
 
-        using var ie = new NotaEngine();
+        using var importEngine = new Nota.Engine.Engine();
+        using var ie = new NotaEngine(importEngine);
         ie.SetBpm(120); ie.SetTimeSignature(4, 4);
 
-        Check(ie.OpenAudioImport(Path.Combine(dir, "missing.wav")) is null, "import: unreadable file → null");
+        Check(AudioImport.Open(Path.Combine(dir, "missing.wav")) is null, "import: unreadable file → null");
 
         string waveAlias = Path.Combine(dir, "swell.WAVE");
         File.Copy(swell, waveAlias);
-        using (var aliasJob = ie.OpenAudioImport(waveAlias))
+        using (var aliasJob = Nota.Engine.AudioImport.Open(waveAlias))
         {
-            Check(aliasJob is not null && aliasJob.TotalFrames == 44100 * 30 && aliasJob.Channels == 2,
+            Check(aliasJob?.GetStatus() is { TotalFrames: 44100 * 30, Channels: 2 },
                   "import: .WAVE uses the WAV decoder");
             if (aliasJob is not null)
             {
                 while (aliasJob.Step(1 << 16) == 1) { }
-                Check(aliasJob.IsDone && aliasJob.DecodedFrames == aliasJob.TotalFrames,
+                var status = aliasJob.GetStatus();
+                Check(status.IsDone && status.DecodedFrames == status.TotalFrames,
                       "import: .WAVE decodes to completion");
             }
         }
         string invalidWave = Path.Combine(dir, "invalid.wave");
         File.WriteAllText(invalidWave, "not a WAV file");
-        Check(ie.OpenAudioImport(invalidWave) is null, "import: invalid .wave rejected");
+        Check(AudioImport.Open(invalidWave) is null, "import: invalid .wave rejected");
 
-        using (var job = ie.OpenAudioImport(swell)!)
+        using (var job = Nota.Engine.AudioImport.Open(swell)!)
         {
-            Check(job is not null && job.TotalFrames == 44100 * 30 && job.Channels == 2 && job.SampleRate == 44100,
-                  $"import: header read up front ({job?.TotalFrames} frames, {job?.Channels} ch)");
+            var header = job?.GetStatus();
+            Check(header is { TotalFrames: 44100 * 30, Channels: 2, SampleRate: 44100 },
+                  $"import: header read up front ({header?.TotalFrames} frames, {header?.Channels} ch)");
             // Decode one small block → only the head of the waveform is drawable.
-            Check(job!.Step(44100) == 1 && job.DecodedFrames == 44100, "import: step decodes one block");
+            Check(job!.Step(44100) == 1 && job.GetStatus().DecodedFrames == 44100, "import: step decodes one block");
             var early = new float[256 * 2];
             int en = job.ReadPeaks(early, 256);
             bool headReady = early[0] <= early[1], tailPending = early[(en - 1) * 2] > early[(en - 1) * 2 + 1];
             Check(en == 256 && headReady && tailPending, "import: partial peaks — decoded head drawn, tail pending (1,-1)");
             int guard = 0;
             while (job.Step(1 << 16) == 1 && ++guard < 10000) { }
-            Check(job.IsDone && job.DecodedFrames == job.TotalFrames, "import: decodes to completion");
+            var complete = job.GetStatus();
+            Check(complete.IsDone && complete.DecodedFrames == complete.TotalFrames, "import: decodes to completion");
             var done = new float[256 * 2];
             job.ReadPeaks(done, 256);
             bool allReady = true;
@@ -16436,7 +16517,7 @@ Console.WriteLine("-- background audio import --");
             Check(allReady, "import: every bucket drawable once done");
 
             int it = ie.AddAudioTrack();
-            int ic = ie.AddImportedAudioClip(it, job, 0.0);
+            int ic = importEngine.Tracks.FindById(it)!.Clips.AddImported(job, 0.0);
             Check(ic >= 0, "import: finished buffer placed on a track");
 
             // Engine peaks (table path: 256 buckets over 1.3M frames) vs a brute-force reference.
@@ -16457,13 +16538,13 @@ Console.WriteLine("-- background audio import --");
 
             // Seeding a fresh job with the table shows the WHOLE waveform before any decode.
             var table = job.ReadPeakTable();
-            using var seeded = ie.OpenAudioImport(swell)!;
+            using var seeded = Nota.Engine.AudioImport.Open(swell)!;
             Check(seeded.SeedPeakTable(table), "import: cached overview accepted");
             var sp = new float[256 * 2];
             seeded.ReadPeaks(sp, 256);
             double sd = 0;
             for (int i = 0; i < 512; i++) sd = Math.Max(sd, Math.Abs(sp[i] - done[i]));
-            Check(seeded.DecodedFrames == 0 && sd < 0.02, $"import: seeded waveform complete before decoding (max diff {sd:E1})");
+            Check(seeded.GetStatus().DecodedFrames == 0 && sd < 0.02, $"import: seeded waveform complete before decoding (max diff {sd:E1})");
             Check(!seeded.SeedPeakTable(new float[10]), "import: overview of another length rejected");
         }
 
@@ -16477,11 +16558,11 @@ Console.WriteLine("-- background audio import --");
         int ct = ie.AddAudioTrack();
         double jobBpm;
         int cc;
-        using (var cj = ie.OpenAudioImport(clicks)!)
+        using (var cj = Nota.Engine.AudioImport.Open(clicks)!)
         {
             while (cj.Step(1 << 16) == 1) { }
             jobBpm = cj.DetectTempo();
-            cc = ie.AddImportedAudioClip(ct, cj, 0.0);
+            cc = importEngine.Tracks.FindById(ct)!.Clips.AddImported(cj, 0.0);
         }   // disposing the job must not free the buffer the engine now plays
         Check(Math.Abs(jobBpm - syncBpm) < 1e-9 && Math.Abs(jobBpm - 128) < 8,
               $"import: worker tempo matches auto-warp's ({jobBpm:F1} vs {syncBpm:F1})");
@@ -16970,7 +17051,7 @@ foreach (var (ok, label) in PluginPreviewTests.Run()) Check(ok, label);
 // The Linux JUCE message pump (.specify/bugs/linux-plugin-black-window): exported on every
 // platform and a safe no-op before any hosted plugin exists (the app ticks it on Linux).
 Console.WriteLine("-- plugin host pump --");
-Check(NotaEngine.PumpPluginHost() == 0 && NotaEngine.PumpPluginHost() == 0,
+Check(PluginHost.Pump() == 0 && PluginHost.Pump() == 0,
     "plugin host pump: exported, non-blocking no-op with no plugin loaded");
 foreach (var (ok, label) in PumpPacerTests.Run()) Check(ok, label);
 

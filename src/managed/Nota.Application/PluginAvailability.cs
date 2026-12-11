@@ -3,9 +3,11 @@
 //
 // New-device choices use these preferences. Saved devices resolve through the full catalog.
 
+using Nota.Engine;
+
 namespace Nota.Application;
 
-public sealed record PluginDuplicate(PluginCatalogEntry Disabled, PluginCatalogEntry Preferred);
+public sealed record PluginDuplicate(PluginEntry Disabled, PluginEntry Preferred);
 
 public sealed class PluginAvailability(IPluginCatalog catalog, ISettingsService? settings)
 {
@@ -25,7 +27,7 @@ public sealed class PluginAvailability(IPluginCatalog catalog, ISettingsService?
 
     public bool CanInsert(int index) => catalog.Id(index) is { Length: > 0 } id && IsEnabled(id);
 
-    public IEnumerable<PluginCatalogEntry> Entries(bool includeDisabled = false)
+    public IEnumerable<PluginEntry> Entries(bool includeDisabled = false)
     {
         int count = catalog.Count;
         for (int i = 0; i < count; i++)
@@ -42,7 +44,7 @@ public sealed class PluginAvailability(IPluginCatalog catalog, ISettingsService?
         SaveDisabledIds(disabled);
     }
 
-    public IReadOnlyList<PluginFormatInfo> FormatPriority()
+    public IReadOnlyList<PluginFormat> FormatPriority()
     {
         var formats = catalog.Formats.ToDictionary(f => f.Id, StringComparer.Ordinal);
         return (settings?.Current.PluginFormatPriority ?? [])

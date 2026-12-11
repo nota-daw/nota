@@ -32,7 +32,7 @@ internal interface IInstrumentCard
     /// <summary>Card width for this track's instrument — a card with S / L sizes (the
     /// instrument's "view" param, see InstrumentView) returns 260 for S. A width under 300
     /// makes the shell compact (no type badge, a narrower preset picker). Only used when BodyOnly.</summary>
-    double WidthFor(Nota.Application.IAudioEngine engine, int trackId) => CardWidth;
+    double WidthFor(bool mini) => CardWidth;
 
     /// <summary>Extra controls for the shell header, left of the bypass (e.g. the S / L
     /// toggle). Only used when BodyOnly.</summary>

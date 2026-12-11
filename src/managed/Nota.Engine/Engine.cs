@@ -14,6 +14,7 @@ public sealed class Engine : IDisposable
 {
     private readonly EngineHandle _handle;
     private int _disposed;
+    private long _projectGeneration;
 
     public Engine()
     {
@@ -28,6 +29,9 @@ public sealed class Engine : IDisposable
         History = new EditHistory(this);
         Audio = new AudioIo(this);
         Midi = new MidiIo(this);
+        Gamepads = new GamepadInput(this);
+        Diagnostics = new EngineDiagnostics(this);
+        Samples = new SampleStreaming(this);
         Preview = new Preview(this);
         Session = new Session(this);
         Recorder = new Recorder(this);
@@ -43,6 +47,9 @@ public sealed class Engine : IDisposable
     public static void SetDataDirectory(string? path) =>
         EngineException.Check(NativeMethods.SetDataDirectory(path ?? ""), nameof(SetDataDirectory));
 
+    /// <summary>Set a named root for sample references such as <c>samples:Drums/kick.wav</c>.</summary>
+    public static void SetSamplePathRoot(string name, string? path) => NativeMethods.PathRootSet(name, path ?? "");
+
     public Transport Transport { get; }
     public TrackCollection Tracks { get; }
     public Track MasterTrack { get; }
@@ -50,6 +57,9 @@ public sealed class Engine : IDisposable
     public EditHistory History { get; }
     public AudioIo Audio { get; }
     public MidiIo Midi { get; }
+    public GamepadInput Gamepads { get; }
+    public EngineDiagnostics Diagnostics { get; }
+    public SampleStreaming Samples { get; }
     public Preview Preview { get; }
     public Session Session { get; }
     public Recorder Recorder { get; }
@@ -64,8 +74,9 @@ public sealed class Engine : IDisposable
 
     public int WaitForPluginLoads(int timeoutMilliseconds) => NativeMethods.PluginLoadsWait(Handle, timeoutMilliseconds);
 
-    internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
-    internal long ProjectGeneration { get; private set; }
+    public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+    /// <summary>A version stamp that changes when the engine resets its project.</summary>
+    public long ProjectGeneration => Volatile.Read(ref _projectGeneration);
 
     internal EngineHandle Handle
     {
@@ -80,8 +91,8 @@ public sealed class Engine : IDisposable
     public void Reset()
     {
         EngineHandle handle = Handle;
-        ProjectGeneration++;
         NativeMethods.Reset(handle);
+        Interlocked.Increment(ref _projectGeneration);
     }
 
     /// <summary>Render the supplied interleaved stereo buffer at the current offline rate.</summary>
@@ -91,7 +102,8 @@ public sealed class Engine : IDisposable
     public void RenderOffline(Span<float> stereo, double sampleRate) =>
         RenderOffline(stereo, FramesIn(stereo), sampleRate);
 
-    internal unsafe void RenderOffline(Span<float> stereo, int frames, double? sampleRate)
+    /// <summary>Render the requested prefix of the interleaved buffer at the given rate or the current offline rate.</summary>
+    public unsafe void RenderOffline(Span<float> stereo, int frames, double? sampleRate)
     {
         EngineHandle handle = Handle;
         if (frames > stereo.Length / 2)

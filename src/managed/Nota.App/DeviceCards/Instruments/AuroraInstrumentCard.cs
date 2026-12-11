@@ -35,6 +35,8 @@
 // moved and returns at once when none did: the readouts, the four graphs and the matrix
 // are only touched when there is something new to say.
 
+using Nota.Engine;
+using AutomationTarget = Nota.Application.AutomationTarget;
 using System;
 using System.Collections.Generic;
 using Avalonia;
@@ -141,7 +143,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         for (int o = 0; o < 2; o++) stacks[o] = new AuroraTableView { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 40 };
         // Imported tables (specs/053): what each oscillator holds, re-read when its serial or
         // its source changes, or a parameter moves (an undo, a preset), plus a passing note (loading, an error, a shortened file) for the caption.
-        var tinfo = new AuroraTableInfo[2];
+        var tinfo = new AuroraWavetableInfo[2];
         bool canImport = engine.TryGetAuroraTableInfo(track, 0, out tinfo[0]);   // false inside a rack chain
         if (canImport) engine.TryGetAuroraTableInfo(track, 1, out tinfo[1]);
         var knownSerial = new[] { tinfo[0].Serial & 0xFFFFFF, tinfo[1].Serial & 0xFFFFFF };

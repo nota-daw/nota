@@ -15,6 +15,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Nota.Application;
+using Nota.Engine;
 using Nota.Application.Samples;
 
 namespace Nota.Remote;
@@ -30,12 +31,13 @@ public sealed partial class RemoteHub
     private static readonly TimeSpan SilenceRelease = TimeSpan.FromMilliseconds(2500);
     private static readonly TimeSpan SilenceDrop = TimeSpan.FromSeconds(20);
 
-    private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.Engine _engine;
     private readonly ConcurrentDictionary<int, RemoteClient> _clients = new();
-    private readonly ConcurrentQueue<(RemoteClient Client, RemoteCommand Cmd)> _inbox = new();
+    private readonly ConcurrentQueue<(RemoteClient Client, RemoteCommand Cmd, long ProjectGeneration)> _inbox = new();
     private int _activity;
     private volatile bool _devicesDirty;
     private int _tick;
+    private long _projectGeneration;
 
     public RemotePairing Pairing { get; }
     /// <summary>The app side. Until it is set, Tick does nothing (the window isn't up yet).</summary>
@@ -45,9 +47,10 @@ public sealed partial class RemoteHub
     /// <summary>The computer's name for the phone's banners, read off the UI thread.</summary>
     public string HostName { get; set; } = Environment.MachineName;
 
-    public RemoteHub(IAudioEngine engine, RemotePairing pairing)
+    public RemoteHub(Nota.Engine.Engine engine, RemotePairing pairing)
     {
         _engine = engine;
+        _projectGeneration = engine.ProjectGeneration;
         Pairing = pairing;
     }
 
@@ -113,12 +116,11 @@ public sealed partial class RemoteHub
                 // instead of ringing until the phone disconnects.
                 if (c.Authenticated && m.TryGetProperty("h", out var held) && held.ValueKind == JsonValueKind.Array)
                     foreach (var (track, pitch) in c.UnclaimHeld(held))
-                        _engine.TrackNoteOff(track, pitch);
+                        _engine.Midi.SendTrackNoteOff(track, pitch);
                 return Task.CompletedTask;
         }
         if (!c.Authenticated) return Task.CompletedTask;
 
-        Interlocked.Increment(ref _activity);
         switch (t)
         {
             case "on":
@@ -128,14 +130,14 @@ public sealed partial class RemoteHub
                 float v = (float)Math.Clamp(Num(m, "v", 0.8), 0.01, 1.0);
                 int track = c.TrackId;
                 if (track <= 0) break;
-                if (c.NoteOn(p, track) is int prev) _engine.TrackNoteOff(prev, p);
-                _engine.TrackNoteOn(track, p, v);
+                if (c.NoteOn(p, track) is int prev) _engine.Midi.SendTrackNoteOff(prev, p);
+                _engine.Midi.SendTrackNoteOn(track, p, v);
                 break;
             }
             case "off":
             {
                 int p = Int(m, "p");
-                if (c.NoteOff(p, out int track)) _engine.TrackNoteOff(track, p);
+                if (c.NoteOff(p, out int track)) _engine.Midi.SendTrackNoteOff(track, p);
                 break;
             }
             case "x":
@@ -147,15 +149,16 @@ public sealed partial class RemoteHub
                 if (d is < 0 or > 2 || !c.TrackOf(p, out int track)) break;
                 double v = Num(m, "v", d == 2 ? 0.5 : 0.0);
                 v = d == 0 ? Math.Clamp(v, -24, 24) : Math.Clamp(v, 0, 1);
-                _engine.TrackNoteExpression(track, p, (NoteExpressionDim)d, (float)v);
+                _engine.Midi.SendTrackExpression(track, p, (ExpressionDimension)d, (float)v);
                 break;
             }
             case "panic": ReleaseNotes(c); break;
             case "bye": _ = c.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye"); break;
             default:
-                _inbox.Enqueue((c, RemoteCommand.Parse(t, m)));
+                _inbox.Enqueue((c, RemoteCommand.Parse(t, m), _engine.ProjectGeneration));
                 break;
         }
+        Interlocked.Increment(ref _activity);
         return Task.CompletedTask;
     }
 
@@ -213,7 +216,7 @@ public sealed partial class RemoteHub
 
     private void ReleaseNotes(RemoteClient c)
     {
-        foreach (var (track, pitch) in c.TakeAllHeld()) _engine.TrackNoteOff(track, pitch);
+        foreach (var (track, pitch) in c.TakeAllHeld()) _engine.Midi.SendTrackNoteOff(track, pitch);
     }
 
     // ---- UI thread ------------------------------------------------------------
@@ -264,9 +267,23 @@ public sealed partial class RemoteHub
         if (host is null) return;
         _tick++;
 
+        long generation = _engine.ProjectGeneration;
+        if (_projectGeneration != generation)
+        {
+            _projectGeneration = generation;
+            _projectJson = null;
+            _previewsFresh = false;
+            _mixUndo.Clear();
+            _heldFaders.Clear();
+            _ledPages.Clear();
+            foreach (var client in _clients.Values) EndDrag(client);
+        }
+
         while (_inbox.TryDequeue(out var item))
         {
             if (!item.Client.Authenticated || !_clients.ContainsKey(item.Client.ConnectionId)) continue;
+            if (item.ProjectGeneration != generation && item.Cmd.T is not ("sub" or "name" or "follow" or "mfollow"))
+                continue;
             try { Apply(host, item.Client, item.Cmd); }
             catch (Exception) { /* a stale id from a phone must never take the UI clock down */ }
         }

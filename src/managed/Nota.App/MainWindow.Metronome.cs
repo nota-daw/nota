@@ -60,7 +60,7 @@ public partial class MainWindow
             var grid = Timeline.ProjectMeterGrid;
             double beat = Timeline.PlayheadBeats;
             var at = grid?.AtBeat(beat);
-            if (!vm.Engine.IsPlaying || !ReferenceEquals(body.Content, pattern) ||
+            if (!vm.LiveEngine.Transport.IsPlaying || !ReferenceEquals(body.Content, pattern) ||
                 (at?.Marker.Bar ?? 0) != pattern.RegionBar)
             {
                 pattern.ClearPlayhead();
@@ -323,7 +323,7 @@ public partial class MainWindow
 
         private async Task<bool> SetSound(bool strong, string? path)
         {
-            _error.IsVisible = !await _vm.Engine.SetClickSoundAsync(strong, path);
+            _error.IsVisible = !await _vm.LiveEngine.Transport.SetClickSoundAsync(strong, path);
             if (_error.IsVisible) return false;
             var sounds = _vm.Settings.Current.MetronomeSounds;
             _vm.Settings.Current.MetronomeSounds = strong ? sounds with { Strong = path } : sounds with { Normal = path };

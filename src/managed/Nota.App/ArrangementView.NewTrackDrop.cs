@@ -15,27 +15,30 @@ public partial class ArrangementView
 {
     internal void MoveClipsToNewTracks(IReadOnlyList<int> sourceTracks, IReadOnlyList<(int track, int clip, double start)> clips)
     {
-        if (_engine is null || sourceTracks.Count == 0 || clips.Count == 0) { Refresh(); return; }
+        if (_liveEngine is not { } engine || sourceTracks.Count == 0 || clips.Count == 0) { Refresh(); return; }
         var newIds = new Dictionary<int, int>();
         Nota.Application.Editing.ClipBlockMove? move = null;
         bool ok = true;
-        _engine.BeginUndoGroup();
+        engine.History.BeginGroup();
         try
         {
             foreach (var src in sourceTracks)
             {
-                int id = _engine.AddTrackLike(src);
-                if (id < 0) { ok = false; break; }
-                newIds[src] = id;
+                if (engine.Tracks.FindById(src) is not { } source || engine.Tracks.AddLike(source) is not { } copy)
+                {
+                    ok = false;
+                    break;
+                }
+                newIds[src] = copy.Id;
             }
             ok = ok && (move = MoveBlock(clips.Select(c => (c.track, c.clip, newIds[c.track], c.start)).ToArray())) is not null;
         }
-        finally { _engine.EndUndoGroup(); }
+        finally { engine.History.EndGroup(); }
         // Half-done (a source the engine wouldn't copy, or a refused move): take the tracks back.
-        if (!ok && newIds.Count > 0) _engine.Undo();
+        if (!ok && newIds.Count > 0) engine.History.Undo();
         Refresh();
         if (!ok) { StatusMessage?.Invoke(Loc.T("arrangement.new_track_drop.couldnt_move_the_clips_to")); return; }
-        if (_engine.LastMoveKeptDeviceAutomation())
+        if (engine.Tracks.LastMoveKeptDeviceAutomation)
             StatusMessage?.Invoke(Loc.T("arrangement.new_track_drop.moved_to_new_tracks_device"));
         ReselectPlaced();
         ClipsMoved?.Invoke(move!);

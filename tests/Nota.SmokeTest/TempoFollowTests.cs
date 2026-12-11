@@ -19,8 +19,9 @@ internal static class TempoFollowTests
 
     public static IEnumerable<(bool, string)> Run()
     {
-        using var e = new NotaEngine();
-        var vm = new TransportViewModel(e) { Bpm = 120 };
+        using var managed = new Nota.Engine.Engine();
+        using var e = new NotaEngine(managed);
+        var vm = new TransportViewModel(managed) { Bpm = 120 };
         Apply(e); vm.Tick();
 
         // An outside tempo (what MCP set_tempo does) reaches the view-model on the next tick.

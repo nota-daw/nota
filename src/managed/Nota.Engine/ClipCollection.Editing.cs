@@ -58,6 +58,12 @@ public sealed partial class ClipCollection
         return Remove(_engine, _track.Id, index) == EngineResult.Ok;
     }
 
+    public void Delete(int index)
+    {
+        _track.EnsureAvailable();
+        EngineException.Check(Remove(_engine, _track.Id, index), nameof(Delete));
+    }
+
     public void SetActive(int index, bool active)
     {
         _track.EnsureAvailable();
@@ -158,17 +164,17 @@ public sealed partial class ClipCollection
         return available;
     }
 
-    internal static EngineResult Move(Engine engine, int trackId, int index, double beat) => NativeMethods.ClipMove(engine.Handle, trackId, index, beat);
-    internal static EngineResult MoveTo(Engine engine, int trackId, int index, int destinationId, double beat) =>
+    private static EngineResult Move(Engine engine, int trackId, int index, double beat) => NativeMethods.ClipMove(engine.Handle, trackId, index, beat);
+    private static EngineResult MoveTo(Engine engine, int trackId, int index, int destinationId, double beat) =>
         NativeMethods.ClipMoveToTrack(engine.Handle, trackId, index, destinationId, beat);
-    internal static EngineResult Trim(Engine engine, int trackId, int index, double beat, double length) =>
+    private static EngineResult Trim(Engine engine, int trackId, int index, double beat, double length) =>
         NativeMethods.ClipTrim(engine.Handle, trackId, index, beat, length);
-    internal static EngineResult StretchMidi(Engine engine, int trackId, int index, double beat, double length) =>
+    private static EngineResult StretchMidi(Engine engine, int trackId, int index, double beat, double length) =>
         NativeMethods.ClipStretchMidi(engine.Handle, trackId, index, beat, length);
-    internal static int Split(Engine engine, int trackId, int index, double beat) => NativeMethods.ClipSplit(engine.Handle, trackId, index, beat);
-    internal static int Duplicate(Engine engine, int trackId, int index) => NativeMethods.ClipDuplicate(engine.Handle, trackId, index);
-    internal static EngineResult Remove(Engine engine, int trackId, int index) => NativeMethods.ClipDelete(engine.Handle, trackId, index);
-    internal static EngineResult WriteActive(Engine engine, int trackId, int index, bool active) =>
+    private static int Split(Engine engine, int trackId, int index, double beat) => NativeMethods.ClipSplit(engine.Handle, trackId, index, beat);
+    private static int Duplicate(Engine engine, int trackId, int index) => NativeMethods.ClipDuplicate(engine.Handle, trackId, index);
+    private static EngineResult Remove(Engine engine, int trackId, int index) => NativeMethods.ClipDelete(engine.Handle, trackId, index);
+    private static EngineResult WriteActive(Engine engine, int trackId, int index, bool active) =>
         NativeMethods.ClipSetActive(engine.Handle, trackId, index, active ? 1 : 0);
 }
 

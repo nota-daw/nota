@@ -21,6 +21,7 @@ using Nota.Application;
 using Nota.Application.Editing.EditTools;
 using static Nota.App.ClipEditorKit;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -29,7 +30,7 @@ public sealed partial class ClipEditorView : UserControl
     public PianoRollView Roll { get; }
 
     private EnvOverlay? _envOverlay;
-    private readonly IAudioEngine? _engine;
+    private readonly TrackCollection? _tracks;
     private readonly TextBlock _nameText;
     private readonly Border _colorBar;
     private readonly ClipPropsView _props;
@@ -41,14 +42,14 @@ public sealed partial class ClipEditorView : UserControl
     private bool _envMode, _toolsActive;
 
     public ClipEditorView(PianoRollView roll, string clipName, double startBeat,
-                          IAudioEngine? engine = null, int trackId = -1, int clipIndex = -1, double lengthBeats = 4,
+                          TrackCollection? tracks = null, int trackId = -1, int clipIndex = -1, double lengthBeats = 4,
                           Action<bool>? setTrackMode = null, ClipGeometry? geometry = null)
     {
         Roll = roll;
-        _engine = engine;
-        if (engine is not null && trackId > 0 && clipIndex >= 0)
+        _tracks = tracks;
+        if (trackId > 0 && clipIndex >= 0 && tracks?.FindById(trackId) is { } track)
         {
-            _envOverlay = new EnvOverlay(roll, engine, trackId, clipIndex, lengthBeats);
+            _envOverlay = new EnvOverlay(roll, track, clipIndex, lengthBeats);
             clipName = ClipName(trackId, clipIndex, clipName);
         }
 
@@ -147,7 +148,7 @@ public sealed partial class ClipEditorView : UserControl
     private string ClipName(int trackId, int clipIndex, string fallback)
     {
         if (Roll.ClipNameOf?.Invoke(trackId, clipIndex) is { } label) return label;
-        var named = _engine?.GetClipName(trackId, clipIndex);
+        var named = _tracks?.FindById(trackId)?.Clips.GetName(clipIndex);
         return string.IsNullOrWhiteSpace(named) ? fallback : named;
     }
 
@@ -176,13 +177,12 @@ public sealed partial class ClipEditorView : UserControl
     // Another clip became active: name, colour, start and the envelope target follow it.
     private void OnActiveClipChanged()
     {
-        if (_engine is null) return;
         var a = Roll.ActiveClip;
-        if (a.TrackId <= 0) return;
+        if (a.TrackId <= 0 || _tracks?.FindById(a.TrackId) is not { } track) return;
         RefreshClipName();
         _colorBar.Background = Roll.TrackBrush;
         _props.SetStart(a.StartBeat);
-        _envOverlay = new EnvOverlay(Roll, _engine, a.TrackId, a.ClipIndex, a.LengthBeats)
+        _envOverlay = new EnvOverlay(Roll, track, a.ClipIndex, a.LengthBeats)
         {
             Offset = Roll.Clips.EditorStart(Roll.Clips.Active),
         };
@@ -428,15 +428,15 @@ public sealed partial class ClipEditorView : UserControl
     private sealed class EnvOverlay : UserControl
     {
         private static readonly string[] Targets = { Loc.T("common.velocity"), Loc.T("common.volume") };
-        private readonly IAudioEngine _engine;
-        private readonly int _trackId, _clipIndex;
+        private readonly Nota.Engine.Track _track;
+        private readonly int _clipIndex;
         private readonly EnvCanvas _canvas;
         private readonly TextBlock _targetText;
-        private MidiClipEnvelope _target = MidiClipEnvelope.Velocity;
+        private MidiEnvelopeKind _target = MidiEnvelopeKind.Velocity;
 
-        public EnvOverlay(PianoRollView roll, IAudioEngine engine, int trackId, int clipIndex, double lengthBeats)
+        public EnvOverlay(PianoRollView roll, Nota.Engine.Track track, int clipIndex, double lengthBeats)
         {
-            _engine = engine; _trackId = trackId; _clipIndex = clipIndex;
+            _track = track; _clipIndex = clipIndex;
             _canvas = new EnvCanvas(roll, lengthBeats) { Committed = OnCommitted };
             _targetText = new TextBlock { Text = Targets[0], FontSize = NotaType.Body, Foreground = NotaPalette.TextPrimary, VerticalAlignment = VerticalAlignment.Center };
 
@@ -465,9 +465,9 @@ public sealed partial class ClipEditorView : UserControl
             {
                 if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
-                ShowMenu(chip, Targets, _target == MidiClipEnvelope.Volume ? 1 : 0, i =>
+                ShowMenu(chip, Targets, _target == MidiEnvelopeKind.Volume ? 1 : 0, i =>
                 {
-                    _target = i == 1 ? MidiClipEnvelope.Volume : MidiClipEnvelope.Velocity;
+                    _target = i == 1 ? MidiEnvelopeKind.Volume : MidiEnvelopeKind.Velocity;
                     _targetText.Text = Targets[i];
                     Load();
                 });
@@ -492,7 +492,8 @@ public sealed partial class ClipEditorView : UserControl
 
         private void Load()
         {
-            var pts = _engine.GetMidiClipEnvelope(_trackId, _clipIndex, _target);
+            if (!_track.IsAvailable) return;
+            var pts = _track.Clips.GetMidiEnvelope(_clipIndex, _target);
             var b = new double[pts.Length]; var v = new double[pts.Length]; var c = new float[pts.Length];
             for (int i = 0; i < pts.Length; i++) { b[i] = pts[i].Beat; v[i] = pts[i].Value; c[i] = pts[i].Curve; }
             _canvas.SetPoints(b, v, c);
@@ -500,9 +501,10 @@ public sealed partial class ClipEditorView : UserControl
 
         private void OnCommitted(double[] beats, double[] values, float[] curves)
         {
-            var pts = new AutomationPoint[beats.Length];
-            for (int i = 0; i < beats.Length; i++) pts[i] = new AutomationPoint(beats[i], (float)values[i], curves[i]);
-            _engine.SetMidiClipEnvelope(_trackId, _clipIndex, _target, pts);
+            if (!_track.IsAvailable || !_track.Clips.TryGetSnapshot(_clipIndex, out var clip) || clip.Kind != ClipKind.Midi) return;
+            var pts = new Nota.Engine.AutomationPoint[beats.Length];
+            for (int i = 0; i < beats.Length; i++) pts[i] = new Nota.Engine.AutomationPoint(beats[i], (float)values[i], curves[i]);
+            _track.Clips.SetMidiEnvelope(_clipIndex, _target, pts);
         }
     }
 

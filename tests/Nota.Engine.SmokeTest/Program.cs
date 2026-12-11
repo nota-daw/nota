@@ -64,12 +64,34 @@ try
     int chain = rack.AddChain();
     Check(chain >= 0 && rack.AddAudioEffect(chain, 4) >= 0, "an effect rack exposes positional chains and child effects");
 
+    Track nestedHost = engine.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+    int nestedChain = nestedHost.Rack.AddChain((int)InstrumentKind.DrumRack);
+    EffectRack nested = nestedHost.Rack.NestedRack(nestedChain);
+    int nestedSubChain = nested.AddChain();
+    Check(nestedChain >= 0 && nested.ChainCount == 1 && nestedSubChain >= 0 && nested.AddAudioEffect(nestedSubChain, 4) >= 0,
+        "a nested rack is addressed by its positional chain and exposes its own positional chains");
+
+    engine.Tracks.Move(nestedHost, 0);
+    Check(engine.Tracks.FindById(track.Id) == track && track.Clips.GetNotes(clip).SequenceEqual(phrase),
+        "track lookup follows its identity after a reorder");
+
     using (var audition = engine.Preview.CreateAuditionRig())
     {
         Check(audition.SetInstrument(0) && audition.Render([new AuditionNote(0, 0.25, 60, 0.8f)], 120, 0.5, 0) > 0,
             "a detached audition renders without an audio device");
         Check(engine.Preview.StoreAudition(audition, "standalone-smoke") && engine.Preview.IsAuditionCached("standalone-smoke"),
             "an audition stores its rendered result in the engine preview cache");
+    }
+
+    using (var cancelled = engine.Preview.CreateAuditionRig())
+    {
+        Check(cancelled.SetInstrument(0), "a detached audition can be configured before cancellation");
+        cancelled.Cancel();
+        Check(cancelled.Render([new AuditionNote(0, 0.25, 60, 0.8f)], 120, 0.5, 0) == -1,
+            "a cancelled audition produces no rendered result");
+        cancelled.Dispose();
+        cancelled.Cancel();
+        Throws<ObjectDisposedException>(() => _ = cancelled.Seconds);
     }
 
     string audioPath = Path.Combine(dataDirectory, "phrase.flac");
@@ -82,6 +104,8 @@ try
         Check(status.IsDone && status.SampleRate == 48_000 && status.TotalFrames == stereo.Length / 2 && status.Channels == 2,
             "FLAC encoder and import job agree on the source format");
         Check(engine.Tracks.AddAudio().Clips.AddImported(import, 0) >= 0, "a decoded import can be attached to a track");
+        import.Dispose();
+        Throws<ObjectDisposedException>(() => import.Step(512));
     }
 
     engine.Reset();

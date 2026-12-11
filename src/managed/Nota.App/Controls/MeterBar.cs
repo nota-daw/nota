@@ -36,9 +36,14 @@ public sealed class MeterBar : Control
     }
 
     /// <summary>Feed a fresh reading. The bar takes the value at once; the hold keeps the maximum.</summary>
-    public void Push(NotaMeter m)
+    public void Push(Nota.Engine.StereoMeter m) => Push(m.PeakLeft, m.PeakRight);
+
+    /// <summary>Feed a fresh reading. The bar takes the value at once; the hold keeps the maximum.</summary>
+    public void Push(NotaMeter m) => Push(m.PeakL, m.PeakR);
+
+    private void Push(float peakL, float peakR)
     {
-        double l = MeterScale.Norm(m.PeakL), r = MeterScale.Norm(m.PeakR);
+        double l = MeterScale.Norm(peakL), r = MeterScale.Norm(peakR);
         double hl = Math.Max(_holdL, l), hr = Math.Max(_holdR, r);
         // Readings arrive at the UI clock even in silence: repaint only when something moved,
         // or every meter redraws ~30×/s while idle (#55).

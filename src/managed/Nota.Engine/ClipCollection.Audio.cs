@@ -78,7 +78,26 @@ public sealed partial class ClipCollection
         ArgumentNullException.ThrowIfNull(outBeats);
         _track.EnsureAvailable();
         return NativeMethods.ClipGetWarpMarkers(_engine.Handle, _track.Id, index,
-            outSourceFrames, outBeats, outSourceFrames.Length);
+            outSourceFrames, outBeats, Math.Min(outSourceFrames.Length, outBeats.Length));
+    }
+
+    /// <summary>Read all markers in source-frame order, including dense transient warps.</summary>
+    public (double[] SourceFrames, double[] Beats) GetWarpMarkers(int index)
+    {
+        _track.EnsureAvailable();
+        var handle = _engine.Handle;
+        int capacity = NativeMethods.ClipGetWarpMarkers(handle, _track.Id, index, null, null, 0);
+        while (capacity > 0)
+        {
+            var sourceFrames = new double[capacity];
+            var beats = new double[capacity];
+            int count = NativeMethods.ClipGetWarpMarkers(handle, _track.Id, index, sourceFrames, beats, capacity);
+            if (count <= 0) break;
+            if (count == capacity) return (sourceFrames, beats);
+            if (count < capacity) return (sourceFrames[..count], beats[..count]);
+            capacity = count;
+        }
+        return ([], []);
     }
 
     public unsafe bool HasRetainedAudioTiming(int index)
@@ -274,27 +293,27 @@ public sealed partial class ClipCollection
         return BeatWarp(_engine, _track.Id, index);
     }
 
-    internal static EngineResult ResizeAudio(Engine engine, int trackId, int index, double beat, double length) =>
+    private static EngineResult ResizeAudio(Engine engine, int trackId, int index, double beat, double length) =>
         NativeMethods.ClipResizeAudio(engine.Handle, trackId, index, beat, length);
-    internal static EngineResult WriteSourceRegion(Engine engine, int trackId, int index, double offset, long length) =>
+    private static EngineResult WriteSourceRegion(Engine engine, int trackId, int index, double offset, long length) =>
         NativeMethods.ClipSetSourceRegion(engine.Handle, trackId, index, offset, length);
-    internal static EngineResult WriteWarpTrim(Engine engine, int trackId, int index, double start, double end) =>
+    private static EngineResult WriteWarpTrim(Engine engine, int trackId, int index, double start, double end) =>
         NativeMethods.ClipSetWarpTrim(engine.Handle, trackId, index, start, end);
-    internal static EngineResult WriteGain(Engine engine, int trackId, int index, float gain) =>
+    private static EngineResult WriteGain(Engine engine, int trackId, int index, float gain) =>
         NativeMethods.ClipSetGain(engine.Handle, trackId, index, gain);
-    internal static EngineResult WritePitch(Engine engine, int trackId, int index, float semitones) =>
+    private static EngineResult WritePitch(Engine engine, int trackId, int index, float semitones) =>
         NativeMethods.ClipSetPitch(engine.Handle, trackId, index, semitones);
-    internal static EngineResult WriteReverse(Engine engine, int trackId, int index, bool reversed) =>
+    private static EngineResult WriteReverse(Engine engine, int trackId, int index, bool reversed) =>
         NativeMethods.ClipSetReverse(engine.Handle, trackId, index, reversed ? 1 : 0);
-    internal static EngineResult WriteWarp(Engine engine, int trackId, int index, bool enabled, WarpMode mode) =>
+    private static EngineResult WriteWarp(Engine engine, int trackId, int index, bool enabled, WarpMode mode) =>
         NativeMethods.ClipSetWarp(engine.Handle, trackId, index, enabled ? 1 : 0, (int)mode);
-    internal static EngineResult WriteWarpLength(Engine engine, int trackId, int index, double beats) =>
+    private static EngineResult WriteWarpLength(Engine engine, int trackId, int index, double beats) =>
         NativeMethods.ClipSetWarpLength(engine.Handle, trackId, index, beats);
-    internal static double AutoWarp(Engine engine, int trackId, int index) => NativeMethods.ClipAutoWarp(engine.Handle, trackId, index);
-    internal static double AutoWarp(Engine engine, int trackId, int index, double sourceBpm) =>
+    private static double AutoWarp(Engine engine, int trackId, int index) => NativeMethods.ClipAutoWarp(engine.Handle, trackId, index);
+    private static double AutoWarp(Engine engine, int trackId, int index, double sourceBpm) =>
         NativeMethods.ClipAutoWarpBpm(engine.Handle, trackId, index, sourceBpm);
-    internal static double BeatWarp(Engine engine, int trackId, int index) => NativeMethods.ClipBeatWarp(engine.Handle, trackId, index);
-    internal static int AddImported(Engine engine, int trackId, AudioImport source, double startBeat) =>
+    private static double BeatWarp(Engine engine, int trackId, int index) => NativeMethods.ClipBeatWarp(engine.Handle, trackId, index);
+    private static int AddImported(Engine engine, int trackId, AudioImport source, double startBeat) =>
         NativeMethods.TrackAddImportedClip(engine.Handle, trackId, source.Handle, startBeat);
 }
 

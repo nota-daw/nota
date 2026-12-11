@@ -45,13 +45,15 @@ internal static class ClipSourceTests
                 "source: a Session take remembers its file too");
 
             // Double-click, drop and File → Import decode in the background, then place the clip.
-            using (var imp = new NotaEngine())
+            using (var engine = new Nota.Engine.Engine())
             {
-                int it = imp.AddAudioTrack();
-                using var job = imp.OpenAudioImport(wav);
+                var samples = new SampleProvenance(engine);
+                var track = engine.Tracks.AddAudio();
+                using var job = Nota.Engine.AudioImport.Open(wav);
                 while (job is not null && job.Step(1 << 16) > 0) { }
-                int ic = job is null ? -1 : imp.AddImportedAudioClip(it, job, 0);
-                yield return (ic >= 0 && imp.TryGetAudioClipInfo(it, ic, out var ii) && imp.SampleSource(ii.SampleId) == Path.GetFullPath(wav),
+                int clip = job is null ? -1 : samples.PlaceImport(track, job, 0);
+                yield return (clip >= 0 && track.Clips.TryGetAudioClipInfo(clip, out var info)
+                    && samples.GetSource(info.SampleId) == Path.GetFullPath(wav),
                     "source: a clip imported in the background remembers its file");
             }
 

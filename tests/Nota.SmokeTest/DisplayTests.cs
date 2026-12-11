@@ -50,7 +50,8 @@ internal static class DisplayTests
         var unregistered = known.Where(k => DeviceDisplays.PagesOf(k.TypeKey).Count == 0).Select(k => k.TypeKey).ToList();
         yield return (unregistered.Count == 0, $"displays: every built-in device has its own pictures{(unregistered.Count > 0 ? " — missing: " + string.Join(", ", unregistered) : "")}");
 
-        using var e = new NotaEngine();
+        using var engine = new Nota.Engine.Engine();
+        using var e = new NotaEngine(engine);
         var misnamed = new List<string>();
         var threw = new List<string>();
         var dark = new List<string>();
@@ -66,7 +67,8 @@ internal static class DisplayTests
                 case FocusSection.Audio: a = new DeviceAddress(t, FocusSection.Audio, e.AddBuiltinDevice(t, kind)); break;
                 default: a = new DeviceAddress(t, FocusSection.Midi, e.AddMidiEffect(t, kind)); break;
             }
-            var fd = FocusedDevice.Build(e, a, null);
+            var fd = FocusedDevice.Build(engine, a, null);
+            var track = engine.Tracks.FindById(t)!;
             if (fd is null) continue;
             var registered = DeviceDisplays.PagesOf(key);
             for (int p = 0; p < fd.PageCount; p++)
@@ -77,14 +79,14 @@ internal static class DisplayTests
                 var page = DeviceDisplays.Find(key, p, pageName);
                 if (page is null) continue;
                 var knobs = fd.Knobs(p).Select(k => k.Target is null ? null : k.Name).ToArray();
-                var ps = new DisplayParams(e, a);
+                var ps = new DisplayParams(track, a);
                 var state = new DisplayState();
                 LedFrame Draw(double time, int turning)
                 {
                     var f = new LedFrame();
                     state.NextFrame();
-                    page.Draw(new DisplayContext(e, a, ps, state, time, key, fd.DeviceName, p, pageName, knobs, turning), f);
-                    _ = page.Readout?.Invoke(new DisplayContext(e, a, ps, state, time, key, fd.DeviceName, p, pageName, knobs, turning));
+                    page.Draw(new DisplayContext(engine, track, a, ps, state, time, key, fd.DeviceName, p, pageName, knobs, turning), f);
+                    _ = page.Readout?.Invoke(new DisplayContext(engine, track, a, ps, state, time, key, fd.DeviceName, p, pageName, knobs, turning));
                     return f;
                 }
                 LedFrame first;
@@ -117,7 +119,7 @@ internal static class DisplayTests
                 if (dump is { Length: > 0 })
                 {
                     var full = new LedFrame();
-                    DisplayRenderer.Render(new DisplayContext(e, a, ps, state, 1.0, key, DisplayRenderer.ShortName(fd.DeviceName), p, pageName, knobs, -1), full, null);
+                    DisplayRenderer.Render(new DisplayContext(engine, track, a, ps, state, 1.0, key, DisplayRenderer.ShortName(fd.DeviceName), p, pageName, knobs, -1), full, null);
                     string stem = Path.Combine(dump, $"{key.Replace(':', '_')}__{p + 1}_{Safe(pageName)}");
                     File.WriteAllText(stem + ".txt", full.ToAscii());
                     File.WriteAllText(stem + ".rle", Convert.ToBase64String(full.Rle4()));   // the wire frame, for pictures

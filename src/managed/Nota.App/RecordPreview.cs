@@ -8,7 +8,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -17,7 +17,7 @@ internal sealed class RecordPreview
     /// <summary>How long a new note takes to settle from the accent into its own colour.</summary>
     public const double AppearMs = 150;
 
-    private readonly NotaRecordHeldNote[] _buf = new NotaRecordHeldNote[256];
+    private readonly RecordHeldNote[] _buf = new RecordHeldNote[256];
     private int _count;
     // Appear animation: when each take note was first seen (held, or newly stored), keyed by
     // pitch + start (absolute beat for an arrangement take, slot-local for Session).
@@ -39,7 +39,7 @@ internal sealed class RecordPreview
     public int TakeClipIndex { get; private set; } = -1;
     public double TakeClipStart { get; private set; }
     public bool Active => TrackId > 0;
-    public ReadOnlySpan<NotaRecordHeldNote> Held => _buf.AsSpan(0, _count);
+    public ReadOnlySpan<RecordHeldNote> Held => _buf.AsSpan(0, _count);
     /// <summary>True while any note is still animating (drives the optional fast repaint).</summary>
     public bool Animating => _appear.Count > 0;
 
@@ -47,15 +47,15 @@ internal sealed class RecordPreview
 
     /// <summary>Read the engine's held notes and advance the appear animation. Call once per
     /// recording tick, after Engine.Poll (so a released note is already in its clip).</summary>
-    public void Update(IAudioEngine eng)
+    public void Update(Nota.Engine.Engine engine)
     {
-        int n = eng.RecordHeldNotes(_buf, out int track, out int scene, out double now);
-        if (track != TrackId || scene != SessionScene) { _primed = false; _seen.Clear(); _appear.Clear(); }
+        int n = engine.Recorder.ReadHeldNotes(_buf, out int trackId, out int scene, out double now);
+        if (trackId != TrackId || scene != SessionScene) { _primed = false; _seen.Clear(); _appear.Clear(); }
         _count = Math.Clamp(n, 0, _buf.Length);
-        TrackId = track;
+        TrackId = trackId;
         SessionScene = scene;
         NowBeat = now;
-        if (track <= 0) { Clear(); return; }
+        if (trackId <= 0 || engine.Tracks.FindById(trackId) is not { } track) { Clear(); return; }
 
         long t = Stopwatch.GetTimestamp();
         for (int i = 0; i < _count; i++)
@@ -68,21 +68,21 @@ internal sealed class RecordPreview
         TakeClipIndex = -1;
         if (scene >= 0)
         {
-            foreach (var x in eng.GetSessionNotes(track, scene)) Saw((x.Pitch, Key(x.StartBeat)), t);
+            foreach (var x in engine.Session.GetNotes(track, scene)) Saw((x.Pitch, Key(x.StartBeat)), t);
         }
         else
         {
             // The take is the clip under the capture clock — or, during the count-in, the
             // first clip after it (the one the take opened at the record start).
             double bestStart = double.MaxValue;
-            for (int c = 0; c < 4096 && eng.TryGetClipInfo(track, c, out var ci); c++)
+            for (int c = 0; c < 4096 && engine.Tracks.TryGetClipSnapshot(trackId, c, out var ci); c++)
             {
-                if (!ci.IsMidi) continue;
+                if (ci.Kind != ClipKind.Midi) continue;
                 if (now >= ci.StartBeat && now < ci.StartBeat + ci.LengthBeats) { TakeClipIndex = c; TakeClipStart = ci.StartBeat; break; }
                 if (ci.StartBeat > now && ci.StartBeat < bestStart) { bestStart = ci.StartBeat; TakeClipIndex = c; TakeClipStart = ci.StartBeat; }
             }
             if (TakeClipIndex >= 0)
-                foreach (var x in eng.GetClipNotes(track, TakeClipIndex))
+                foreach (var x in track.Clips.GetNotes(TakeClipIndex))
                     Saw((x.Pitch, Key(TakeClipStart + x.StartBeat)), t);
         }
         _primed = true;

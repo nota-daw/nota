@@ -29,7 +29,8 @@ internal sealed class ConnectPhoneView : Border
 {
     private readonly RemoteService _remote;
     private readonly ISettingsService _settings;
-    private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.Engine _engine;
+    private readonly Func<int, IBrush> _trackColor;
     private readonly StackPanel _body = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private QrView? _qr;
@@ -37,11 +38,12 @@ internal sealed class ConnectPhoneView : Border
     private Arc? _ring;
     private string _lastDevices = "";
 
-    public ConnectPhoneView(RemoteService remote, ISettingsService settings, IAudioEngine engine)
+    public ConnectPhoneView(RemoteService remote, ISettingsService settings, Nota.Engine.Engine engine, Func<int, IBrush> trackColor)
     {
         _remote = remote;
         _settings = settings;
         _engine = engine;
+        _trackColor = trackColor;
         Width = 400;
         Background = NotaPalette.SurfaceRaised;
         BorderBrush = NotaPalette.BorderStrong;
@@ -148,8 +150,8 @@ internal sealed class ConnectPhoneView : Border
         names.Children.Add(new TextBlock { Text = d.Name, FontSize = 11, FontWeight = FontWeight.Medium, Foreground = NotaPalette.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis });
         names.Children.Add(new TextBlock { Text = sub, FontSize = 9, FontFamily = NotaFonts.ValuesFamily, Foreground = weak ? NotaPalette.Warning : NotaPalette.TextTertiary });
 
-        var trackBar = new Border { Width = 4, Height = 18, CornerRadius = NotaRadius.Field, VerticalAlignment = VerticalAlignment.Center, Background = d.TrackId > 0 ? TrackColorBrush(d.TrackId) : NotaPalette.BorderStrong };
-        var trackName = new TextBlock { Text = d.TrackId > 0 ? _engine.GetTrackName(d.TrackId) : "—", FontSize = 10, Foreground = NotaPalette.TextSecondary, Width = 70, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var trackBar = new Border { Width = 4, Height = 18, CornerRadius = NotaRadius.Field, VerticalAlignment = VerticalAlignment.Center, Background = d.TrackId > 0 ? _trackColor(d.TrackId) : NotaPalette.BorderStrong };
+        var trackName = new TextBlock { Text = d.TrackId > 0 ? _engine.Tracks.FindById(d.TrackId)?.Name ?? "" : "—", FontSize = 10, Foreground = NotaPalette.TextSecondary, Width = 70, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
 
         var x = new Border
         {
@@ -170,8 +172,6 @@ internal sealed class ConnectPhoneView : Border
         Grid.SetColumn(x, 4); g.Children.Add(x);
         return new Border { BorderBrush = NotaPalette.BorderDefault, BorderThickness = new Thickness(0, rule ? 1 : 0, 0, 0), Child = g };
     }
-
-    private IBrush TrackColorBrush(int trackId) => ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(_engine, trackId));
 
     // The code and its countdown move every second; the QR follows the code.
     private void Tick()

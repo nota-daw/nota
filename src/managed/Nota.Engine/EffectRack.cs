@@ -308,6 +308,6 @@ public sealed class EffectRack
 
     public float LiveSelector => NativeMethods.RackDevLiveSelector(Handle, _track.Id, DeviceAddress);
 
-    internal static bool RunRackDeviceSelfTest(Engine engine) => NativeMethods.RackDeviceSelfTest(engine.Handle) != 0;
-    internal static bool RunDrumRackSelfTest(Engine engine) => NativeMethods.DrumRackSelfTest(engine.Handle) != 0;
+    public static bool RunRackDeviceSelfTest(Engine engine) => NativeMethods.RackDeviceSelfTest(engine.Handle) != 0;
+    public static bool RunDrumRackSelfTest(Engine engine) => NativeMethods.DrumRackSelfTest(engine.Handle) != 0;
 }

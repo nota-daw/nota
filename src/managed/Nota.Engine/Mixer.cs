@@ -30,10 +30,10 @@ public sealed class Mixer
     public void SetPanLaw(PanLaw law, bool checkpoint = true) => EngineException.Check(
         WritePanLaw(law, checkpoint), nameof(SetPanLaw));
 
-    internal EngineResult WriteMasterVolume(float gain) => NativeMethods.SetMasterVolume(_engine.Handle, gain);
-    internal EngineResult WriteMasterPan(float pan) => NativeMethods.SetMasterPan(_engine.Handle, pan);
-    internal EngineResult WriteCueVolume(float gain) => NativeMethods.SetCueVolume(_engine.Handle, gain);
-    internal EngineResult WritePanLaw(PanLaw law, bool checkpoint) =>
+    private EngineResult WriteMasterVolume(float gain) => NativeMethods.SetMasterVolume(_engine.Handle, gain);
+    private EngineResult WriteMasterPan(float pan) => NativeMethods.SetMasterPan(_engine.Handle, pan);
+    private EngineResult WriteCueVolume(float gain) => NativeMethods.SetCueVolume(_engine.Handle, gain);
+    private EngineResult WritePanLaw(PanLaw law, bool checkpoint) =>
         NativeMethods.SetPanLaw(_engine.Handle, (int)law, checkpoint ? 1 : 0);
 
     public StereoMeter ReadMasterMeter()
@@ -75,15 +75,22 @@ public sealed class Mixer
         }
     }
 
-    internal unsafe int ReadNativeTrackMeters(Span<NativeTrackMeter> meters)
+    private unsafe int ReadNativeTrackMeters(Span<NativeTrackMeter> meters)
     {
         fixed (NativeTrackMeter* pointer = meters)
             return NativeMethods.ReadTrackMeters(_engine.Handle, pointer, meters.Length);
     }
 
-    internal int RunMasterAutomationSelfTest() => NativeMethods.MasterAutomationSelfTest(_engine.Handle);
+    public int RunMasterAutomationSelfTest() => NativeMethods.MasterAutomationSelfTest(_engine.Handle);
 
     public void RequestRoutingKeyActivity() => NativeMethods.RequestRoutingKeyActivity(_engine.Handle);
+
+    public unsafe int BeginMixGesture(MixGestureTarget target)
+    {
+        Span<MixGestureTarget> one = stackalloc MixGestureTarget[1];
+        one[0] = target;
+        return BeginMixGesture(one);
+    }
 
     public unsafe int BeginMixGesture(ReadOnlySpan<MixGestureTarget> targets)
     {
@@ -153,7 +160,7 @@ public sealed class Mixer
         }
     }
 
-    internal bool RunMixUndoSelfTest() => NativeMethods.MixUndoSelfTest(_engine.Handle) != 0;
+    public bool RunMixUndoSelfTest() => NativeMethods.MixUndoSelfTest(_engine.Handle) != 0;
 
     public unsafe AutomationPoint[] GetMasterVolumeAutomation()
     {
@@ -186,7 +193,21 @@ public enum MixTargetKind
     PresetTag = 6,
     TrackSend = 8,
 }
-public readonly record struct MixGestureTarget(MixTargetKind Kind, int TrackId, int DeviceIndex = -1, int ParameterIndex = -1);
+public readonly record struct MixGestureTarget(MixTargetKind Kind, int TrackId, int DeviceIndex = -1, int ParameterIndex = -1)
+{
+    public static MixGestureTarget Volume(int trackId) => new(MixTargetKind.TrackVolume, trackId);
+    public static MixGestureTarget Pan(int trackId) => new(MixTargetKind.TrackPan, trackId);
+    public static MixGestureTarget Send(int trackId, int bus) => new(MixTargetKind.TrackSend, trackId, bus);
+    public static MixGestureTarget Master => new(MixTargetKind.MasterVolume, -1);
+    public static MixGestureTarget DeviceParameter(int trackId, int deviceIndex, int parameterIndex) =>
+        new(MixTargetKind.DeviceParameter, trackId, deviceIndex, parameterIndex);
+    public static MixGestureTarget MidiDeviceParameter(int trackId, int index, int parameterIndex) =>
+        new(MixTargetKind.MidiDeviceParameter, trackId, index, parameterIndex);
+    public static MixGestureTarget PluginParameter(int trackId, int deviceIndex, int parameterIndex) =>
+        new(MixTargetKind.PluginParameter, trackId, deviceIndex, parameterIndex);
+    public static MixGestureTarget PresetTag(int trackId, int surface, int index) =>
+        new(MixTargetKind.PresetTag, trackId, index, surface);
+}
 public readonly record struct StereoMeasureReading(int TrackId, float LevelDb, float Balance, float Width, float Correlation);
 public readonly record struct StereoMeter(float PeakLeft, float PeakRight, float RmsLeft, float RmsRight);
 public readonly record struct TrackMeter(int TrackId, StereoMeter Meter);

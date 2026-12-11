@@ -58,9 +58,14 @@ internal sealed class MeterFader : Control
             () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), def is { } d ? Math.Clamp(d, 0, Max) / Max : null);
 
     /// <summary>Feed a fresh reading; repaints only when something moved (#55).</summary>
-    public void Push(NotaMeter m)
+    public void Push(Nota.Engine.StereoMeter m) => Push(m.PeakLeft, m.PeakRight);
+
+    /// <summary>Feed a fresh reading; repaints only when something moved (#55).</summary>
+    public void Push(NotaMeter m) => Push(m.PeakL, m.PeakR);
+
+    private void Push(float peakL, float peakR)
     {
-        double l = MeterScale.Norm(m.PeakL), r = MeterScale.Norm(m.PeakR);
+        double l = MeterScale.Norm(peakL), r = MeterScale.Norm(peakR);
         double hl = Math.Max(_holdL, l), hr = Math.Max(_holdR, r);
         if (l == _levelL && r == _levelR && hl == _holdL && hr == _holdR) return;
         _levelL = l; _levelR = r; _holdL = hl; _holdR = hr;

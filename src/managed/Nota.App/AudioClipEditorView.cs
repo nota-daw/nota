@@ -27,14 +27,17 @@ using Nota.Application.Editing.EditTools;
 using Nota.App.Input;
 using static Nota.App.ClipEditorKit;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
 public sealed class AudioClipEditorView : UserControl
 {
-    private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.Engine _engine;
+    private readonly Nota.Engine.Track _track;
+    private readonly ClipCollection _clips;
     private readonly Action _onChanged;
-    public int TrackId { get; }
+    public int TrackId => _track.Id;
     public int ClipIndex { get; }
 
     private readonly WaveformView _wave = new();
@@ -79,17 +82,19 @@ public sealed class AudioClipEditorView : UserControl
     private static readonly string[] WarpModes = { Loc.T("audio_clip_editor.beats"), Loc.T("audio_clip_editor.tones"), Loc.T("audio_clip_editor.texture"), Loc.T("audio_clip_editor.complex"), Loc.T("audio_clip_editor.complex_pro"), "Re-Pitch" };
     private static readonly string[] EnvTargets = { Loc.T("common.volume"), Loc.T("common.pan") };
 
-    public AudioClipEditorView(IAudioEngine engine, int trackId, int clipIndex, IBrush clipColor, Action onChanged)
+    public AudioClipEditorView(Nota.Engine.Engine engine, Nota.Engine.Track track, int clipIndex, IBrush clipColor, Action onChanged)
     {
         ValueEntry.SetScope(this, true);   // Tab in a value box walks the values shown here
         _engine = engine;
-        TrackId = trackId;
+        _track = track;
+        _clips = track.Clips;
         ClipIndex = clipIndex;
         _onChanged = onChanged;
         _wave.SetColor(clipColor);
         _wave.MarkersCommitted = (src, beat) =>
         {
-            WarpEdit(() => _engine.SetClipWarpMarkers(TrackId, ClipIndex, src, beat));
+            if (!_track.IsAvailable) return;
+            WarpEdit(() => _clips.SetWarpMarkers(ClipIndex, src, beat));
             Reload();
             _onChanged();
         };
@@ -99,41 +104,46 @@ public sealed class AudioClipEditorView : UserControl
             var pk = new float[n * 2];
             var rms = new float[n];
             int got = 0;
+            if (!_track.IsAvailable) return (pk, rms, got);
             if (_warpEnabled)
             {
-                if (_engine.TryGetAudioClipInfo(TrackId, ClipIndex, out var wi) && wi.WarpBeats > 0)
-                    got = _engine.GetClipWarpPeaksRange(TrackId, ClipIndex, f0 * wi.WarpBeats, f1 * wi.WarpBeats, pk, n, rms, useOverview: true);
+                if (_clips.TryGetAudioClipInfo(ClipIndex, out var wi) && wi.WarpBeats > 0)
+                    got = _clips.ReadWarpPeaksRange(ClipIndex, f0 * wi.WarpBeats, f1 * wi.WarpBeats, pk, n, rms, useOverview: true);
             }
             else if (_srcFrames > 0)
-                got = _engine.GetClipSourcePeaksRange(TrackId, ClipIndex, f0 * _srcFrames, f1 * _srcFrames, pk, n, rms, useOverview: true);
+                got = _clips.ReadSourcePeaksRange(ClipIndex, f0 * _srcFrames, f1 * _srcFrames, pk, n, rms, useOverview: true);
             return (pk, rms, got);
         };
         _wave.SourceRegionCommitted = (off, len) =>
         {
-            _engine.SetClipSourceRegion(TrackId, ClipIndex, off, len);
+            if (!_track.IsAvailable) return;
+            _clips.SetSourceRegion(ClipIndex, off, len);
             Reload();
             _onChanged();
         };
         _wave.WarpTrimCommitted = (ps, pe) =>
         {
-            WarpEdit(() => _engine.SetClipWarpTrim(TrackId, ClipIndex, ps, pe));
+            if (!_track.IsAvailable) return;
+            WarpEdit(() => _clips.SetWarpTrim(ClipIndex, ps, pe));
             Reload();
             _onChanged();
         };
         _wave.SplitRequested = at =>
         {
+            if (!_track.IsAvailable) return;
             // Split (US4): the arrangement clip is cut through the same split the arrangement uses.
-            if (!_engine.TryGetClipInfo(TrackId, ClipIndex, out var ci) || at <= ci.StartBeat + 1e-6 || at >= ci.StartBeat + ci.LengthBeats - 1e-6) return;
-            _engine.SplitClip(TrackId, ClipIndex, at);
+            if (!_clips.TryGetSnapshot(ClipIndex, out var ci) || at <= ci.StartBeat + 1e-6 || at >= ci.StartBeat + ci.LengthBeats - 1e-6) return;
+            _clips.Split(ClipIndex, at);
             Reload();
             _onChanged();
         };
         _wave.EnvelopeCommitted = (beats, values, curves) =>
         {
-            var pts = new AutomationPoint[beats.Length];
-            for (int i = 0; i < beats.Length; i++) pts[i] = new AutomationPoint(beats[i], (float)values[i], curves[i]);
-            if (_envTarget == 1) _engine.SetClipPanEnvelope(TrackId, ClipIndex, pts);
-            else _engine.SetClipVolumeEnvelope(TrackId, ClipIndex, pts);
+            if (!_track.IsAvailable) return;
+            var pts = new Nota.Engine.AutomationPoint[beats.Length];
+            for (int i = 0; i < beats.Length; i++) pts[i] = new Nota.Engine.AutomationPoint(beats[i], (float)values[i], curves[i]);
+            if (_envTarget == 1) _clips.SetPanEnvelope(ClipIndex, pts);
+            else _clips.SetVolumeEnvelope(ClipIndex, pts);
             _onChanged();
         };
         _wave.AdsrCommitted = SetAdsr;
@@ -251,8 +261,8 @@ public sealed class AudioClipEditorView : UserControl
                 PanelToggle(() => ClipPanelPrefs.Shown(ClipPanelKind.Audio), on => ClipPanelPrefs.SetShown(ClipPanelKind.Audio, on)),
             },
         };
-        var name = engine.GetClipName(trackId, clipIndex);
-        var header = Header(clipColor, string.IsNullOrWhiteSpace(name) ? Loc.F("common.audio_n", trackId) : name, "AUDIO", tabs,
+        var name = _clips.GetName(clipIndex);
+        var header = Header(clipColor, string.IsNullOrWhiteSpace(name) ? Loc.F("common.audio_n", track.Id) : name, "AUDIO", tabs,
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { new ClipToolPalette(ToolEditor.Audio), _envTargetDrop } },
             right, out _, out _);
         DockPanel.SetDock(header, Dock.Top);
@@ -378,14 +388,15 @@ public sealed class AudioClipEditorView : UserControl
     // Re-reads clip geometry + peaks + sample metadata and refreshes the inspector.
     public void Reload()
     {
-        if (_engine.TryGetClipInfo(TrackId, ClipIndex, out var ci))
+        if (!_track.IsAvailable) return;
+        if (_clips.TryGetSnapshot(ClipIndex, out var ci))
         {
             _startBeat = ci.StartBeat;
             _lengthBeats = ci.LengthBeats > 0 ? ci.LengthBeats : _lengthBeats;
             _startText.Text = Position(_startBeat);
             _lengthText.Text = Duration(_lengthBeats);
         }
-        if (_engine.TryGetAudioClipInfo(TrackId, ClipIndex, out var ai))
+        if (_clips.TryGetAudioClipInfo(ClipIndex, out var ai))
         {
             _pitch = (int)Math.Round(ai.PitchSemitones);
             _pitchText.Text = Semis(_pitch);
@@ -393,16 +404,16 @@ public sealed class AudioClipEditorView : UserControl
             _gain = ai.Gain;
             _syncGain();
             _wave.SetGain(ai.Gain);
-            _reversed = ai.Reversed != 0;
+            _reversed = ai.Reversed;
             _wave.SetReversed(_reversed);   // draw the waveform the way the clip now plays
             _syncReverse();
-            _warpEnabled = ai.WarpEnabled != 0;
-            _warpMode = Math.Clamp(ai.WarpMode, 0, WarpModes.Length - 1);
+            _warpEnabled = ai.WarpEnabled;
+            _warpMode = Math.Clamp((int)ai.WarpMode, 0, WarpModes.Length - 1);
             _syncWarp();
             _warpModeText.Text = WarpModes[_warpMode];
             _warpModeText.Foreground = _warpEnabled ? NotaPalette.TextPrimary : NotaPalette.TextDisabled;
             PaintHint();
-            if (ai.SampleId != 0 && _engine.TryGetSampleInfo(ai.SampleId, out var si) && si.SampleRate > 0)
+            if (ai.SampleId != 0 && _engine.Audio.TryGetSampleInfo(ai.SampleId, out var si) && si.SampleRate > 0)
             {
                 double secs = si.Frames / si.SampleRate;
                 string ch = si.Channels == 1 ? Loc.T("audio_clip_editor.mono") : si.Channels == 2 ? Loc.T("audio_clip_editor.stereo") : $"{si.Channels} ch";
@@ -415,8 +426,8 @@ public sealed class AudioClipEditorView : UserControl
 
         // Sample geometry (for the BPM readouts and the Start/End brackets).
         double srcSR = 0; long srcFrames = 0; bool haveSample = false;
-        _engine.TryGetAudioClipInfo(TrackId, ClipIndex, out var gi);
-        if (gi.SampleId != 0 && _engine.TryGetSampleInfo(gi.SampleId, out var gs) && gs.Frames > 0)
+        _clips.TryGetAudioClipInfo(ClipIndex, out var gi);
+        if (gi.SampleId != 0 && _engine.Audio.TryGetSampleInfo(gi.SampleId, out var gs) && gs.Frames > 0)
         { haveSample = true; srcSR = gs.SampleRate; srcFrames = gs.Frames; }
         _wave.SetSourceRate(srcSR);
         _srcFrames = srcFrames;
@@ -431,11 +442,11 @@ public sealed class AudioClipEditorView : UserControl
         {
             // Show the FULL warp with markers + Start/End trim brackets (trim the played
             // window without stretching).
-            int n = _engine.GetClipWarpFullPeaks(TrackId, ClipIndex, peaks, 1024, rms, useOverview: true);
+            int n = _clips.ReadWarpFullPeaks(ClipIndex, peaks, 1024, rms, useOverview: true);
             _wave.SetPeaks(peaks, rms, n);
             // Every marker: the last one is the warp's length, which the playhead, ruler and
             // brackets measure by (a 128-marker buffer cut transient-warped clips short, #537).
-            var (ms, mb) = WarpMarkers.Read(_engine, TrackId, ClipIndex);
+            var (ms, mb) = _clips.GetWarpMarkers(ClipIndex);
             markers = ms.Length;
             _wave.SetMarkers(ms, mb, markers);
             _mkSrc = ms; _mkBeat = mb;
@@ -446,7 +457,7 @@ public sealed class AudioClipEditorView : UserControl
         else
         {
             _wave.SetWarpTrim(0, 0, 0);       // warp trim brackets off (unwarped)
-            int n = _engine.GetClipSourcePeaks(TrackId, ClipIndex, peaks, 1024, rms, useOverview: true);
+            int n = _clips.ReadSourcePeaks(ClipIndex, peaks, 1024, rms, useOverview: true);
             _wave.SetPeaks(peaks, rms, n);
             _wave.SetMarkers(Array.Empty<double>(), Array.Empty<double>(), 0);
             _mkSrc = _mkBeat = Array.Empty<double>();
@@ -474,12 +485,13 @@ public sealed class AudioClipEditorView : UserControl
     // clip — stopped too, where play will start, as the piano roll does (#277).
     public void OnPlayhead(double beats, bool playing)
     {
+        if (!_track.IsAvailable) return;
         double frac;
         int scene = SessionClip.SceneOf(ClipIndex);
         if (scene >= 0)
         {
             // A Session slot runs on its own loop clock: follow the slot, not the song position.
-            double pos = _engine.SessionSlotState(TrackId, scene) == 3 ? _engine.SessionSlotPosition(TrackId) : -1;
+            double pos = _engine.Session.GetSlotState(_track, scene) == SlotState.Playing ? _engine.Session.GetSlotPosition(_track) : -1;
             frac = pos >= 0 && _lengthBeats > 0 && pos <= _lengthBeats ? pos / _lengthBeats : -1;
         }
         else
@@ -511,7 +523,7 @@ public sealed class AudioClipEditorView : UserControl
         {
             _tempoUnknown.IsVisible = false;
             _tempo.IsVisible = true;
-            _tempo.Value = _engine.Bpm;
+            _tempo.Value = _engine.Transport.Bpm;
             _tempo.BeginEdit();
             e.Handled = true;
         };
@@ -572,27 +584,28 @@ public sealed class AudioClipEditorView : UserControl
     // markers keep their timing); an unwarped clip turns Warp on at that tempo.
     private void SetTempo(double bpm)
     {
+        if (!_track.IsAvailable) return;
         bpm = ClipTempo.Clamp(bpm);
         if (_warpEnabled && _clipBpm > 0 && _mkBeat.Length >= 2)
         {
             if (Math.Abs(bpm - _clipBpm) < 0.005) { _wave.PreviewMarkerBeats(_mkBeat); return; }
             var (beats, ps, pe) = ClipTempo.Scale(_mkBeat, _playStart, _playEnd, _clipBpm, bpm);
             var src = _mkSrc;
-            _engine.BeginUndoGroup();
+            _engine.History.BeginGroup();
             try
             {
                 WarpEdit(() =>
                 {
-                    _engine.SetClipWarpMarkers(TrackId, ClipIndex, src, beats);
-                    _engine.SetClipWarpTrim(TrackId, ClipIndex, ps, pe > 0 ? pe : beats[^1]);
+                    _clips.SetWarpMarkers(ClipIndex, src, beats);
+                    _clips.SetWarpTrim(ClipIndex, ps, pe > 0 ? pe : beats[^1]);
                 });
             }
-            finally { _engine.EndUndoGroup(); }
+            finally { _engine.History.EndGroup(); }
         }
         else if (!_warpEnabled)
         {
             double used = 0;
-            WarpEdit(() => used = _engine.AutoWarpClipAtBpm(TrackId, ClipIndex, bpm));
+            WarpEdit(() => used = _clips.AutoWarp(ClipIndex, bpm));
             if (used > 0) _detectedBpm = used;
             ShowDetected();
         }
@@ -608,26 +621,28 @@ public sealed class AudioClipEditorView : UserControl
     // file): the clip keeps playing its previous cache until the background build lands.
     private void WarpEdit(Action edit)
     {
-        _engine.SetDeferWarpBuild(true);
+        _engine.Tracks.SetDeferWarpBuild(true);
         try { edit(); }
-        finally { _engine.SetDeferWarpBuild(false); }
+        finally { _engine.Tracks.SetDeferWarpBuild(false); }
         WarpBuildRequested?.Invoke();
     }
 
     private void Resize(int deltaBeats)
     {
+        if (!_track.IsAvailable) return;
         double len = Math.Max(0.25, _lengthBeats + deltaBeats);
         // Warped clips own a musical target length; unwarped clips trim the source.
-        if (_warpEnabled) WarpEdit(() => _engine.SetClipWarpLength(TrackId, ClipIndex, len));
-        else _engine.TrimClip(TrackId, ClipIndex, _startBeat, len);
+        if (_warpEnabled) WarpEdit(() => _clips.SetWarpLength(ClipIndex, len));
+        else _clips.Trim(ClipIndex, _startBeat, len);
         Reload();
         _onChanged();
     }
 
     private void SetGain(double g)
     {
+        if (!_track.IsAvailable) return;
         _gain = Math.Clamp(g, 0, 2);
-        _engine.SetClipGain(TrackId, ClipIndex, (float)_gain);
+        _clips.SetGain(ClipIndex, (float)_gain);
         _wave.SetGain(_gain);
         _onChanged();
     }
@@ -636,23 +651,26 @@ public sealed class AudioClipEditorView : UserControl
 
     private void ToggleReverse()
     {
-        _engine.SetClipReverse(TrackId, ClipIndex, !_reversed);
+        if (!_track.IsAvailable) return;
+        _clips.SetReverse(ClipIndex, !_reversed);
         Reload();          // picks the new state up (and re-reads the played peaks)
         _onChanged();
     }
 
     private void ToggleWarp()
     {
+        if (!_track.IsAvailable) return;
         _warpEnabled = !_warpEnabled;
-        WarpEdit(() => _engine.SetClipWarp(TrackId, ClipIndex, _warpEnabled, _warpMode));
+        WarpEdit(() => _clips.SetWarp(ClipIndex, _warpEnabled, (WarpMode)_warpMode));
         Reload();
         _onChanged();
     }
 
     private void SetWarpMode(int mode)
     {
+        if (!_track.IsAvailable) return;
         _warpMode = Math.Clamp(mode, 0, WarpModes.Length - 1);
-        WarpEdit(() => _engine.SetClipWarp(TrackId, ClipIndex, _warpEnabled, _warpMode));
+        WarpEdit(() => _clips.SetWarp(ClipIndex, _warpEnabled, (WarpMode)_warpMode));
         Reload();
         _onChanged();
     }
@@ -662,7 +680,8 @@ public sealed class AudioClipEditorView : UserControl
     // material, in which case the clip is left as-is.
     private void AutoWarp()
     {
-        WarpEdit(() => _detectedBpm = _engine.AutoWarpClip(TrackId, ClipIndex));
+        if (!_track.IsAvailable) return;
+        WarpEdit(() => _detectedBpm = _clips.AutoWarp(ClipIndex));
         ShowDetected();
         Reload();
         _onChanged();
@@ -672,7 +691,8 @@ public sealed class AudioClipEditorView : UserControl
     // percussion locks tightly to the grid ("Beats"). Fails on flat material.
     private void TransientWarp()
     {
-        WarpEdit(() => _detectedBpm = _engine.BeatWarpClip(TrackId, ClipIndex));
+        if (!_track.IsAvailable) return;
+        WarpEdit(() => _detectedBpm = _clips.BeatWarp(ClipIndex));
         ShowDetected();
         Reload();
         _onChanged();
@@ -699,8 +719,16 @@ public sealed class AudioClipEditorView : UserControl
     // ---- ADSR ----------------------------------------------------------------
     private void LoadAdsr()
     {
-        _adsr = _engine.GetClipAdsr(TrackId, ClipIndex);
-        _wave.SetAdsr(_adsr, _lengthBeats, _engine.Bpm);
+        var adsr = _clips.GetAdsr(ClipIndex);
+        _adsr = new ClipAdsr
+        {
+            AttackBeats = adsr.AttackBeats,
+            DecayBeats = adsr.DecayBeats,
+            ReleaseBeats = adsr.ReleaseBeats,
+            Sustain = adsr.Sustain,
+            Reserved = adsr.Reserved,
+        };
+        _wave.SetAdsr(_adsr, _lengthBeats, _engine.Transport.Bpm);
         SyncAdsr();
     }
 
@@ -709,9 +737,11 @@ public sealed class AudioClipEditorView : UserControl
     // One engine edit (one undo step); the arrangement reloads and draws the same shape.
     private void SetAdsr(ClipAdsr a)
     {
+        if (!_track.IsAvailable) return;
         _adsr = a.Fit(_lengthBeats);
-        _engine.SetClipAdsr(TrackId, ClipIndex, _adsr);
-        _wave.SetAdsr(_adsr, _lengthBeats, _engine.Bpm);
+        _clips.SetAdsr(ClipIndex, new ClipAdsrSettings(_adsr.AttackBeats, _adsr.DecayBeats,
+            _adsr.ReleaseBeats, _adsr.Sustain, _adsr.Reserved));
+        _wave.SetAdsr(_adsr, _lengthBeats, _engine.Transport.Bpm);
         SyncAdsr();
         _onChanged();
     }
@@ -722,7 +752,7 @@ public sealed class AudioClipEditorView : UserControl
 
     private double TimeNorm(double beats) => _lengthBeats > 0 ? Math.Sqrt(Math.Clamp(beats / _lengthBeats, 0, 1)) : 0;
     private double NormTime(double v) => v * v * _lengthBeats;
-    private string AdsrTime(double beats) => NotaNum.Time(beats * 60.0 / Math.Max(1, _engine.Bpm));
+    private string AdsrTime(double beats) => NotaNum.Time(beats * 60.0 / Math.Max(1, _engine.Transport.Bpm));
 
     private void SetEnvTarget(int target)
     {
@@ -775,9 +805,10 @@ public sealed class AudioClipEditorView : UserControl
     // Loads the active target's envelope into the waveform with its value axis.
     private void LoadEnvelope()
     {
+        if (!_track.IsAvailable) return;
         var env = _envTarget == 1
-            ? _engine.GetClipPanEnvelope(TrackId, ClipIndex)
-            : _engine.GetClipVolumeEnvelope(TrackId, ClipIndex);
+            ? _clips.GetPanEnvelope(ClipIndex)
+            : _clips.GetVolumeEnvelope(ClipIndex);
         var eb = new double[env.Length]; var ev = new double[env.Length]; var ec = new float[env.Length];
         for (int i = 0; i < env.Length; i++) { eb[i] = env[i].Beat; ev[i] = env[i].Value; ec[i] = env[i].Curve; }
         double min = _envTarget == 1 ? -1 : 0, max = 1;
@@ -787,8 +818,9 @@ public sealed class AudioClipEditorView : UserControl
 
     private void Pitch(int d)
     {
+        if (!_track.IsAvailable) return;
         _pitch = Math.Clamp(_pitch + d, -48, 48);
-        WarpEdit(() => _engine.SetClipPitch(TrackId, ClipIndex, _pitch));
+        WarpEdit(() => _clips.SetPitch(ClipIndex, _pitch));
         Reload();          // pitch changes the clip's beat-length (varispeed)
         _onChanged();
     }

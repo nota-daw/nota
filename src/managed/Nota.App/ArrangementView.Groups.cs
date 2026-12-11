@@ -11,8 +11,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Engine;
 using Nota.Presentation;
 
 namespace Nota.App;
@@ -71,18 +71,18 @@ public sealed partial class ArrangementView
     /// <summary>Every non-return track in the order the arrangement lists its rows — each group
     /// immediately followed by its children — ignoring collapse. The Mixer lists its strips in
     /// this order (specs/070).</summary>
-    internal static IReadOnlyList<HierarchyRow> HierarchyOrder(IAudioEngine eng)
+    internal static IReadOnlyList<HierarchyRow> HierarchyOrder(TrackCollection tracks)
     {
-        var infos = new List<(int Index, NotaTrackInfo Info)>();
-        int n = eng.TrackCount;
+        var infos = new List<(int Index, TrackSnapshot Info)>();
+        int n = tracks.Count;
         for (int i = 0; i < n; i++)
-            if (eng.TryGetTrackInfo(i, out var ti) && !ti.IsReturn) infos.Add((i, ti));
-        BuildForest(infos, t => t.Info.Id, t => t.Info.GroupId, t => t.Info.IsGroup, out var children, out var roots);
+            if (tracks.TryGetSnapshot(i, out var ti) && ti.Kind != TrackKind.Return) infos.Add((i, ti));
+        BuildForest(infos, t => t.Info.Id, t => t.Info.GroupId, t => t.Info.Kind == TrackKind.Group, out var children, out var roots);
         var rows = new List<HierarchyRow>(infos.Count);
-        void Walk((int Index, NotaTrackInfo Info) t, int depth, int parent)
+        void Walk((int Index, TrackSnapshot Info) t, int depth, int parent)
         {
             rows.Add(new HierarchyRow(t.Index, t.Info.Id, depth, parent));
-            if (depth < 32 && t.Info.IsGroup && children.TryGetValue(t.Info.Id, out var kids))   // depth-guarded: a malformed chain must not hang
+            if (depth < 32 && t.Info.Kind == TrackKind.Group && children.TryGetValue(t.Info.Id, out var kids))   // depth-guarded: a malformed chain must not hang
                 foreach (var k in kids) Walk(k, depth + 1, t.Info.Id);
         }
         foreach (var r in roots) Walk(r, 0, -1);
@@ -231,14 +231,14 @@ public sealed partial class ArrangementView
     /// nothing is multi-selected) under a new group track. Returns the group id or -1.</summary>
     private int GroupTracks(int fallbackTrackId)
     {
-        if (_engine is null) return -1;
+        if (_liveEngine is not { } engine) return -1;
         var set = new HashSet<int>(_selTracks);
         if (SelTrackId > 0) set.Add(SelTrackId);
         if (fallbackTrackId > 0) set.Add(fallbackTrackId);
         // Exclude returns; keep the arrangement's row order stable for a tidy result.
         var ids = _tracks.Where(t => set.Contains(t.Id) && !t.IsReturn).Select(t => t.Id).ToArray();
         if (ids.Length == 0) return -1;
-        int gid = _engine.CreateGroup(ids);
+        int gid = engine.Tracks.Group(ids)?.Id ?? -1;
         if (gid <= 0) return -1;
         _selTracks.Clear();
         Refresh();
@@ -257,7 +257,7 @@ public sealed partial class ArrangementView
     /// devices stay. One undo step.</summary>
     private void RemoveFromGroup(int trackId)
     {
-        if (_engine is null || !TrackGroups.LeaveGroup(_engine, trackId)) return;
+        if (_liveEngine is not { } engine || !TrackGroups.LeaveGroup(engine, trackId)) return;
         Refresh();
         Select(trackId, -1);
         SessionChanged?.Invoke();
@@ -265,8 +265,8 @@ public sealed partial class ArrangementView
 
     private void UngroupGroup(int groupId)
     {
-        if (_engine is null || groupId <= 0) return;
-        _engine.Ungroup(groupId);
+        if (groupId <= 0 || _liveEngine is not { } engine || engine.Tracks.FindById(groupId) is not { } group) return;
+        if (!engine.Tracks.TryUngroup(group)) return;
         _fold.Remove(groupId);   // after the ungroup, so the refresh it triggers sees the new tree
         Refresh();
         SessionChanged?.Invoke();
@@ -281,7 +281,8 @@ public sealed partial class ArrangementView
     /// Membership + order are separate engine edits, made as one undo step.</summary>
     private void HandleHeaderDrop(int id, double y)
     {
-        if (_engine is null || _tracks.Count == 0) { Select(id, -1); return; }
+        if (_liveEngine is not { } engine || _tracks.Count == 0 || engine.Tracks.FindById(id) is not { } track)
+        { Select(id, -1); return; }
         var dragged = _tracks.FirstOrDefault(t => t.Id == id);
         if (dragged is null) { Select(id, -1); return; }
         int desiredParent, destIdx;
@@ -299,13 +300,17 @@ public sealed partial class ArrangementView
             destIdx = RegularIndexOf(target.Id);   // position next to the target in the flat list
         }
         if (desiredParent == dragged.GroupId && destIdx == RegularIndexOf(id)) { Select(id, -1); return; }
-        _engine.BeginUndoGroup();
+        engine.History.BeginGroup();
         try
         {
-            if (desiredParent != dragged.GroupId) _engine.SetTrackGroup(id, desiredParent);
-            if (destIdx >= 0) _engine.MoveTrack(id, destIdx);
+            if (desiredParent != dragged.GroupId)
+            {
+                var parent = desiredParent >= 0 ? engine.Tracks.FindById(desiredParent) : null;
+                if (desiredParent < 0 || parent is not null) engine.Tracks.TrySetGroup(track, parent);
+            }
+            if (destIdx >= 0) engine.Tracks.TryMove(track, destIdx);
         }
-        finally { _engine.EndUndoGroup(); }
+        finally { engine.History.EndGroup(); }
         Refresh();
         Select(id, -1);
         SessionChanged?.Invoke();
@@ -314,21 +319,21 @@ public sealed partial class ArrangementView
     /// <summary>How many non-return tracks the engine holds (MoveTrack's index space).</summary>
     private int RegularCount()
     {
-        if (_engine is null) return 0;
-        int n = 0;
-        for (int i = 0; i < _engine.TrackCount; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && !ti.IsReturn) n++;
+        if (_liveEngine is not { } engine) return 0;
+        int n = 0, count = engine.Tracks.Count;
+        for (int i = 0; i < count; i++)
+            if (engine.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind != TrackKind.Return) n++;
         return n;
     }
 
     /// <summary>Index of a track among the engine's non-return tracks (the space MoveTrack uses).</summary>
     private int RegularIndexOf(int trackId)
     {
-        if (_engine is null) return -1;
-        int idx = 0;
-        for (int i = 0; i < _engine.TrackCount; i++)
+        if (_liveEngine is not { } engine) return -1;
+        int idx = 0, count = engine.Tracks.Count;
+        for (int i = 0; i < count; i++)
         {
-            if (!_engine.TryGetTrackInfo(i, out var ti) || ti.IsReturn) continue;
+            if (!engine.Tracks.TryGetSnapshot(i, out var ti) || ti.Kind == TrackKind.Return) continue;
             if (ti.Id == trackId) return idx;
             idx++;
         }

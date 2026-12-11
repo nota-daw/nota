@@ -8,6 +8,7 @@
 // the views must do afterwards (refresh, reveal the chain, remember a preset label, keep card
 // state glued to a moved device) comes back in the InsertResult.
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Application.Localization;
 
@@ -69,15 +70,17 @@ public sealed record InsertResult
 
 public sealed class DeviceInsertService
 {
+    private readonly Nota.Engine.Engine _liveEngine;
     private readonly IAudioEngine _engine;
     private readonly IFactoryPresets _factory;
     private readonly IPresetStore? _presets;
     private readonly IDrumKits? _kits;
     private readonly PluginAvailability? _plugins;
 
-    public DeviceInsertService(IAudioEngine engine, IFactoryPresets factory, IPresetStore? presets, IDrumKits? kits,
+    public DeviceInsertService(Nota.Engine.Engine liveEngine, IAudioEngine engine, IFactoryPresets factory, IPresetStore? presets, IDrumKits? kits,
         PluginAvailability? plugins = null)
     {
+        _liveEngine = liveEngine;
         _engine = engine;
         _factory = factory;
         _presets = presets;
@@ -144,42 +147,25 @@ public sealed class DeviceInsertService
     /// <summary>A new track playing the instrument, with a 4-beat MIDI clip at <paramref name="beat"/>.</summary>
     public int CreateInstrumentTrack(BrowserItem item, double beat)
     {
-        int t;
+        Track track;
         if (item.Kind == BrowserItemKind.PluginInstrument)
         {
             int index = item.ResolvePluginIndex(_plugins);
             if (index < 0) return 0;
-            t = _engine.AddPluginInstrumentTrack(index);
+            track = _liveEngine.Tracks.AddPluginInstrument(index);
         }
         else
         {
-            t = item.BuiltinKind switch
-            {
-                4 => _engine.AddDrumRackTrack(),
-                3 => _engine.AddInstrumentRackTrack(),
-                2 => _engine.AddPhysicalSynthTrack(),
-                5 => _engine.AddWavetableSynthTrack(),
-                6 => _engine.AddVoltSynthTrack(),
-                7 => _engine.AddBassSynthTrack(),
-                8 => _engine.AddPendulumSynthTrack(),
-                9 => _engine.AddOperatorSynthTrack(),
-                10 => _engine.AddGrainSynthTrack(),
-                11 => _engine.AddFluxSynthTrack(),
-                12 => _engine.AddRhythmTrack(),
-                13 => _engine.AddMonolithTrack(),
-                14 => _engine.AddPentadTrack(),
-                15 => _engine.AddConsortTrack(),
-                16 => _engine.AddKeysTrack(),
-                17 => _engine.AddMosaicTrack(),
-                18 => _engine.AddTwinTrack(),
-                19 => _engine.AddExternalMidiTrack(),   // External MIDI (specs/115): no destination yet
-                1 => _engine.AddSamplerInstrumentTrack(),
-                _ => _engine.AddInstrumentTrack(),
-            };
-            if (item.BuiltinKind == RhythmModel.Kind && _kits is not null) _kits.LoadInto(_engine, t, _kits.DefaultRhythmKit, out _);   // a Rhythm starts on a factory kit
+            var kind = item.BuiltinKind is >= 0 and <= 19
+                ? (InstrumentKind)item.BuiltinKind
+                : InstrumentKind.Synth;
+            track = _liveEngine.Tracks.AddInstrument(kind);
+            if (item.BuiltinKind == RhythmModel.Kind && _kits is not null)
+                _kits.LoadInto(_engine, track.Id, _kits.DefaultRhythmKit, out _);
         }
-        if (t > 0) { _engine.AddMidiClip(t, beat, 4.0); InstrumentAdded?.Invoke(item); }
-        return t;
+        track.Clips.TryAddMidi(beat, 4.0, out _);
+        InstrumentAdded?.Invoke(item);
+        return track.Id;
     }
 
     /// <summary>Swaps a plain instrument track's instrument. False — nothing changed — when it can't.</summary>

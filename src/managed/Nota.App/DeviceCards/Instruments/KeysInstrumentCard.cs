@@ -37,15 +37,15 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
     public bool BodyOnly => true;
     public string Subtitle => "Electric piano";
 
-    public double WidthFor(IAudioEngine engine, int trackId) => InstrumentView.IsMini(engine, trackId) ? 260 : 700;
+    public double WidthFor(bool mini) => mini ? 260 : 700;
 
     public Control? HeaderAccessory(DeviceCardContext ctx)
     {
         var e = ctx.Engine; int t = ctx.TrackId;
         if (InstrumentView.Index(e, t) < 0) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        if (!InstrumentView.IsMini(e, t)) row.Children.Add(MidiCardHeader.LearnButton(ctx));
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, () => InstrumentView.IsMini(e, t), m => InstrumentView.SetMini(e, t, m)));
+        if (!ctx.InstrumentIsMini) row.Children.Add(MidiCardHeader.LearnButton(ctx));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, () => ctx.InstrumentIsMini, ctx.SetInstrumentMini));
         return row;
     }
 
@@ -84,7 +84,7 @@ internal sealed class KeysInstrumentCard : IInstrumentCard
         int Sel(string id, int n) => KeysModel.Index(G(id), n);
         bool On(string id) => G(id) >= 0.5f;
 
-        bool mini = InstrumentView.IsMini(engine, track);
+        bool mini = ctx.InstrumentIsMini;
         var readouts = new List<Action>();
         var scope = new float[KeysModel.ScopeLength];
         int Sc(int k) => (int)Math.Round(scope[k]);

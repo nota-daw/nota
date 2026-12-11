@@ -14,7 +14,7 @@ public sealed class Recorder
     internal Recorder(Engine engine) => _engine = engine;
 
     public bool IsRecording => NativeMethods.IsRecording(_engine.Handle) != 0;
-    public int RecordStartStatus => NativeMethods.RecordStartStatus(_engine.Handle);
+    public RecordingStartStatus StartStatus => (RecordingStartStatus)NativeMethods.RecordStartStatus(_engine.Handle);
     public int AudioRecordTrackId => NativeMethods.AudioRecordTrack(_engine.Handle);
     public double AudioRecordStartBeat => NativeMethods.AudioRecordStartBeat(_engine.Handle);
     public double AudioRecordLengthBeats => NativeMethods.AudioRecordLengthBeats(_engine.Handle);
@@ -22,7 +22,7 @@ public sealed class Recorder
     public void Start() => EngineException.Check(SetRecording(true), nameof(Start));
     public void Stop() => EngineException.Check(SetRecording(false), nameof(Stop));
 
-    public int RetryTake() => NativeMethods.RetryTake(_engine.Handle);
+    public TakeRetryResult RetryTake() => (TakeRetryResult)NativeMethods.RetryTake(_engine.Handle);
 
     public void RecordSlot(Track track, int scene)
     {
@@ -66,7 +66,7 @@ public sealed class Recorder
         return NativeMethods.AudioRecordPeaksOf(_engine.Handle, track.Id, outMinMax, maxPoints);
     }
 
-    public (int TrackId, int Reason)[] GetSkippedTracks()
+    public (int TrackId, RecordingSkipReason Reason)[] GetSkippedTracks()
     {
         EngineHandle handle = _engine.Handle;
         int count = NativeMethods.RecordSkipped(handle, null, null, 0);
@@ -75,12 +75,14 @@ public sealed class Recorder
         var ids = new int[count];
         var reasons = new int[count];
         int written = Math.Min(count, NativeMethods.RecordSkipped(handle, ids, reasons, count));
-        var result = new (int, int)[Math.Max(0, written)];
+        var result = new (int, RecordingSkipReason)[Math.Max(0, written)];
         for (int i = 0; i < result.Length; i++)
-            result[i] = (ids[i], reasons[i]);
+            result[i] = (ids[i], (RecordingSkipReason)reasons[i]);
         return result;
     }
 
+    /// <summary>Read held notes for the active MIDI take. Returns the total count, which may
+    /// exceed the destination length. The capture clock runs through the count-in.</summary>
     public unsafe int ReadHeldNotes(Span<RecordHeldNote> destination, out int trackId, out int sessionScene, out double nowBeat)
     {
         EngineHandle handle = _engine.Handle;
@@ -108,16 +110,22 @@ public sealed class Recorder
         }
     }
 
-    internal EngineResult SetRecording(bool enabled) => NativeMethods.SetRecording(_engine.Handle, enabled ? 1 : 0);
+    private EngineResult SetRecording(bool enabled) => NativeMethods.SetRecording(_engine.Handle, enabled ? 1 : 0);
 
-    internal int RunTakeRecordTestArmed(float[] interleaved, int channels, int frames, double startBeat) =>
+    public int RunTakeRecordTestArmed(float[] interleaved, int channels, int frames, double startBeat) =>
         NativeMethods.TakeRecordTestArmed(_engine.Handle, interleaved, channels, frames, startBeat);
 
-    internal int RunTakeRecordTestArmedDisarm(float[] interleaved, int channels, int frames, double startBeat, int disarmTrackId, int disarmAtFrame) =>
+    public int RunTakeRecordTestArmedDisarm(float[] interleaved, int channels, int frames, double startBeat, int disarmTrackId, int disarmAtFrame) =>
         NativeMethods.TakeRecordTestArmedDisarm(_engine.Handle, interleaved, channels, frames, startBeat, disarmTrackId, disarmAtFrame);
 
-    internal void RunInputBlockTest(float[] interleaved, int frames, int channels) =>
+    public void RunInputBlockTest(float[] interleaved, int frames, int channels) =>
         NativeMethods.InputBlockTest(_engine.Handle, interleaved, frames, channels);
 }
 
+/// <summary>A held note started by live input (source 0) or routed MIDI (source 1).
+/// Its start is in timeline beats for Arrangement or slot-local beats for Session.</summary>
 public readonly record struct RecordHeldNote(int Pitch, int Source, double StartBeat, float Velocity);
+
+public enum RecordingStartStatus { Started = 0, NoArmedTrack = 1, AudioInputFailed = 2, SessionPerformance = 3 }
+public enum RecordingSkipReason { InputUnavailable = 1, TooMany = 2, SwitchedOff = 3, MixedSources = 4 }
+public enum TakeRetryResult { Failed = -1, None = 0, Arrangement = 1, Session = 2 }

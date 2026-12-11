@@ -7,7 +7,7 @@
 // copy or cut decides which one ⌘V takes from in either view. So clips copied on the
 // timeline paste into session slots, and a slot copied in the grid pastes onto the timeline.
 
-using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -37,6 +37,6 @@ internal static class ClipTransfer
     public static bool FromSession => Last == Source.Session && Slot is not null;
 
     /// <summary>⌘V should paste the arrangement's block clipboard.</summary>
-    public static bool FromArrangement(IAudioEngine engine)
-        => Last == Source.Arrangement && engine.ClipboardBlockCount() > 0;
+    public static bool FromArrangement(TrackCollection tracks)
+        => Last == Source.Arrangement && tracks.ClipboardBlockCount > 0;
 }

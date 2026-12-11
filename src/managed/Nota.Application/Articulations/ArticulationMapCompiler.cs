@@ -6,6 +6,8 @@
 // articulations are left out, so a note that asks for one plays the default. The engine
 // validates the table again; this only shapes it.
 
+using Nota.Engine;
+
 namespace Nota.Application.Articulations;
 
 public sealed record CompiledArticulationMap(int DefaultId, NotaArticulationEntry[] Entries, NotaArticulationAction[] Actions);
@@ -63,8 +65,11 @@ public static class ArticulationMapAssignment
 
     /// <summary>The track's map, or null when it has none (or what it holds can't be read).</summary>
     public static ArticulationMap? Read(IAudioEngine engine, int trackId)
-    {
-        var json = engine.GetTrackArticulationMapJson(trackId);
-        return json is null ? null : ArticulationMapFile.Read(json, "").Map;
-    }
+        => ReadJson(engine.GetTrackArticulationMapJson(trackId));
+
+    public static ArticulationMap? Read(Track? track)
+        => ReadJson(track?.GetArticulationMapJson());
+
+    private static ArticulationMap? ReadJson(string? json)
+        => json is null ? null : ArticulationMapFile.Read(json, "").Map;
 }

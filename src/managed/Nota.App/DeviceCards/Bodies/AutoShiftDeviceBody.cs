@@ -62,10 +62,10 @@ internal sealed class AutoShiftDeviceBody : IDeviceBody
 
     public double Width => 700;
     // S / L (#531): the size is the device's View param (DeviceView); S is a 260 card.
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => DeviceView.IsMini(engine, trackId, deviceIndex) ? 260 : Width;
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => ctx.EffectSize(deviceIndex) == CardSize.S ? 260 : Width;
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex)
         => DeviceView.Index(ctx.Engine, ctx.TrackId, deviceIndex) < 0 ? null
-            : MidiCardHeader.SizeToggle(ctx, () => DeviceView.IsMini(ctx.Engine, ctx.TrackId, deviceIndex), m => DeviceView.SetMini(ctx.Engine, ctx.TrackId, deviceIndex, m));
+            : MidiCardHeader.SizeToggle(ctx, () => ctx.EffectSize(deviceIndex) == CardSize.S, m => ctx.SetEffectMini(deviceIndex, m));
     public bool FullBleed => true;
     public string? Subtitle => "Pitch";
 
@@ -654,7 +654,7 @@ internal sealed class AutoShiftDeviceBody : IDeviceBody
             var body = new DockPanel { Margin = new Thickness(6), Children = { Docked(knobs, Dock.Bottom), Docked(sel, Dock.Bottom), trace } };
             return new Border { Background = NotaPalette.SurfaceCard, Child = new RuleSection { Margin = new Thickness(5), Child = body } };
         }
-        Control root = DeviceView.IsMini(engine, track, di) ? MiniBody() : LargeBody();
+        Control root = ctx.EffectSize(di) == CardSize.S ? MiniBody() : LargeBody();
 
         void Refresh()
         {

@@ -66,7 +66,7 @@ internal sealed class LensDeviceBody : IDeviceBody
     private static readonly IBrush MutedC = NotaPalette.TextTertiary;
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex, xl: true);
     // XL (specs/085): the L body stretched in the panel above the chain; the pop-out key in the
     // header opens it in its own window (the chain view adds it, as for every XL device).

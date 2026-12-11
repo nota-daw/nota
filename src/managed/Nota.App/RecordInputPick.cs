@@ -9,7 +9,7 @@
 
 using System.Collections.Generic;
 using Nota.Application;
-using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -20,14 +20,15 @@ internal readonly record struct RecordInputPick(int Source, InputPick Input)
     /// asks the engine to look at the selected device when it hasn't been open yet; views
     /// built on their own don't (opening an input device is slow and may ask for microphone
     /// access).</summary>
-    public static List<(RecordInputPick Pick, string Label, string Short)> HardwareEntries(IAudioEngine? engine, int trackId = 0, bool probe = false)
+    public static List<(RecordInputPick Pick, string Label, string Short)> HardwareEntries(Nota.Engine.Engine? engine, int trackId = 0, bool probe = false)
     {
-        int count = engine?.AudioInputChannelCount() ?? 0;
-        if (count <= 0 && probe && engine is not null) count = engine.ProbeAudioInput();
-        InputPick? cur = engine is not null && trackId > 0 && engine.GetTrackRecordInput(trackId) == 0 ? engine.GetTrackInput(trackId) : null;
+        int count = engine?.Audio.InputChannelCount ?? 0;
+        if (count <= 0 && probe && engine is not null) count = engine.Audio.ProbeInput();
+        var track = trackId > 0 ? engine?.Tracks.FindById(trackId) : null;
+        InputPick? cur = track is { RecordInputSource: 0 } ? HardwarePick(track) : null;
         var setup = engine is null ? null : InputSetupAccess.Current(engine);
         var list = new List<(RecordInputPick, string, string)>();
-        foreach (var e in InputPickList.Build(count, engine is null ? null : engine.AudioInputChannelName, setup, cur))
+        foreach (var e in InputPickList.Build(count, engine is null ? null : engine.Audio.GetInputChannelName, setup, cur))
             list.Add((new(0, e.Pick), e.Label, e.Short));
         return list;
     }
@@ -37,13 +38,14 @@ internal readonly record struct RecordInputPick(int Source, InputPick Input)
         => hardware.FindAll(h => !h.Pick.Input.IsStereo).Count > InputPickList.SubmenuThreshold;
 
     /// <summary>The short label of the track's hardware pick, with the user's name for it.</summary>
-    public static string ShortLabel(IAudioEngine engine, InputPick p) => InputPickList.ShortLabel(p, InputSetupAccess.Current(engine));
+    public static string ShortLabel(Nota.Engine.Engine engine, InputPick p) => InputPickList.ShortLabel(p, InputSetupAccess.Current(engine));
 
     /// <summary>A track's current pick. The input only matters for the hardware source.</summary>
-    public static RecordInputPick Of(IAudioEngine engine, int trackId)
+    public static RecordInputPick Of(Nota.Engine.Engine? engine, int trackId)
     {
-        int src = engine.GetTrackRecordInput(trackId);
-        return new(src, src == 0 ? engine.GetTrackInput(trackId) : InputPick.Stereo12);
+        var track = engine?.Tracks.FindById(trackId);
+        int source = track?.RecordInputSource ?? 0;
+        return new(source, source == 0 && track is not null ? HardwarePick(track) : InputPick.Stereo12);
     }
 
     /// <summary>A track or return as a source (any input setting: only hardware has one).</summary>
@@ -53,9 +55,16 @@ internal readonly record struct RecordInputPick(int Source, InputPick Input)
     public bool Matches(RecordInputPick current)
         => Source == current.Source && (Source != 0 || Input == current.Input);
 
-    public void ApplyTo(IAudioEngine engine, int trackId)
+    public void ApplyTo(Nota.Engine.Engine? engine, int trackId)
     {
-        if (Source == 0) engine.SetTrackInput(trackId, Input);
-        engine.SetTrackRecordInput(trackId, Source);
+        if (engine?.Tracks.FindById(trackId) is not { } track) return;
+        if (Source == 0) track.SetInput(Input.First, Input.Width);
+        track.RecordInputSource = Source;
+    }
+
+    private static InputPick HardwarePick(Track track)
+    {
+        var (first, width) = track.GetInput();
+        return new InputPick(first, width);
     }
 }

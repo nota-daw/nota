@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Nota.Application;
 using Nota.Infrastructure;
@@ -23,6 +24,8 @@ public sealed class RemoteService
     private readonly ISettingsService _settings;
     private readonly ILogSink _log;
     private readonly RemoteServer _server = new();
+    private readonly SemaphoreSlim _serverChanges = new(1, 1);
+    private bool _shuttingDown;
 
     public RemoteHub Hub { get; }
     public RemotePairing Pairing { get; }
@@ -36,7 +39,7 @@ public sealed class RemoteService
     /// <summary>Why the server isn't running although Remote is on (the port is taken…).</summary>
     public string? Error { get; private set; }
 
-    public RemoteService(IAudioEngine engine, ISettingsService settings, ILogSink log)
+    public RemoteService(Nota.Engine.Engine engine, ISettingsService settings, ILogSink log)
     {
         _settings = settings;
         _log = log;
@@ -105,13 +108,17 @@ public sealed class RemoteService
     /// <summary>Reconcile the server with Settings.</summary>
     public async Task ApplyAsync()
     {
-        var s = _settings.Current;
+        await _serverChanges.WaitAsync();
         try
         {
-            if (s.RemoteEnabled && _server.Running && _server.Port != s.RemotePort)
+            if (_shuttingDown) return;
+            var s = _settings.Current;
+            if (_server.Running && (!s.RemoteEnabled || _server.Port != s.RemotePort))
             {
                 Hub.DisconnectAll();
                 await _server.StopAsync();
+                Error = null;
+                _log.Info("Nota Remote stopped");
             }
             if (s.RemoteEnabled && !_server.Running)
             {
@@ -119,29 +126,29 @@ public sealed class RemoteService
                 Error = null;
                 _log.Info($"Nota Remote listening on port {s.RemotePort} ({Url ?? "no network"})");
             }
-            else if (!s.RemoteEnabled && _server.Running)
-            {
-                Hub.DisconnectAll();
-                await _server.StopAsync();
-                Error = null;
-                _log.Info("Nota Remote stopped");
-            }
         }
         catch (Exception e)
         {
             Error = e is IOException || e.InnerException is System.Net.Sockets.SocketException
-                ? Loc.F("remote.port_is_in_use_by", s.RemotePort)
+                ? Loc.F("remote.port_is_in_use_by", _settings.Current.RemotePort)
                 : e.Message;
             _log.Error($"Nota Remote: {e.Message}");
         }
+        finally { _serverChanges.Release(); }
         RaiseChanged();
     }
 
     /// <summary>Stop on quit, releasing every phone's held notes before the engine goes.</summary>
     public async Task ShutdownAsync()
     {
-        Hub.DisconnectAll();
-        await _server.StopAsync();
+        await _serverChanges.WaitAsync();
+        try
+        {
+            _shuttingDown = true;
+            Hub.DisconnectAll();
+            await _server.StopAsync();
+        }
+        finally { _serverChanges.Release(); }
     }
 
     // The name people know the computer by ("Studio Mac"), not its network host name.

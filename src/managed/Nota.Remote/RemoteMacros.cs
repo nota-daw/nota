@@ -10,6 +10,7 @@
 
 using Nota.Application;
 using Nota.Application.Controllers;
+using Nota.Engine;
 
 namespace Nota.Remote;
 
@@ -30,22 +31,23 @@ public sealed record RemoteMacroDevice(string Name, DeviceAddress Address, strin
 
 public static class RemoteMacros
 {
-    /// <summary>The devices of <paramref name="trackId"/> in chain order with their pages.</summary>
-    public static List<RemoteMacroDevice> For(IAudioEngine e, int trackId, IDevicePageSource? edited)
+    /// <summary>List the track's devices in chain order with their controller pages.</summary>
+    public static List<RemoteMacroDevice> For(Track track, Func<DeviceAddress, FocusedDevice?> resolve)
     {
         var list = new List<RemoteMacroDevice>();
-        if (trackId <= 0) return list;
-        for (int m = 0, mc = e.TrackMidiEffectCount(trackId); m < mc; m++)
-            Add(list, e, new DeviceAddress(trackId, FocusSection.Midi, m), edited);
-        if (e.TrackInstrumentKind(trackId) != -2) Add(list, e, DeviceAddress.Instrument(trackId), edited);
-        for (int d = 0, dc = e.TrackDeviceCount(trackId); d < dc; d++)
-            Add(list, e, new DeviceAddress(trackId, FocusSection.Audio, d), edited);
+        int trackId = track.Id;
+        var devices = track.Devices;
+        for (int m = 0, count = devices.MidiEffectCount; m < count; m++)
+            Add(list, track, new DeviceAddress(trackId, FocusSection.Midi, m), resolve);
+        if (devices.InstrumentKind != -2) Add(list, track, DeviceAddress.Instrument(trackId), resolve);
+        for (int d = 0, count = devices.AudioEffectCount; d < count; d++)
+            Add(list, track, new DeviceAddress(trackId, FocusSection.Audio, d), resolve);
         return list;
     }
 
-    private static void Add(List<RemoteMacroDevice> list, IAudioEngine e, DeviceAddress a, IDevicePageSource? edited)
+    private static void Add(List<RemoteMacroDevice> list, Track track, DeviceAddress a, Func<DeviceAddress, FocusedDevice?> resolve)
     {
-        var f = FocusedDevice.Build(e, a, edited);
+        var f = resolve(a);
         if (f is null) return;
         var pages = new List<RemoteMacroPage>(Math.Max(1, f.PageCount));
         for (int p = 0; p < f.PageCount; p++)
@@ -57,7 +59,7 @@ public static class RemoteMacros
             pages.Add(new RemoteMacroPage(f.PageName(p) is { Length: > 0 } n ? n : (p + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), ps));
         }
         if (pages.Count == 0) pages.Add(new RemoteMacroPage("1", new RemoteParam?[DevicePage.Knobs]));
-        string name = a.Section == FocusSection.Instrument ? RemoteParams.InstrumentName(e, a.TrackId) : f.DeviceName;
+        string name = a.Section == FocusSection.Instrument ? RemoteParams.InstrumentName(track) : f.DeviceName;
         list.Add(new RemoteMacroDevice(name, a, f.TypeKey, pages));
     }
 

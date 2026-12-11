@@ -16,6 +16,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Engine;
 using Nota.Presentation;
 using Nota.Application.Localization;
 
@@ -40,7 +41,7 @@ public sealed partial class SessionView
         public required Action UpdateMeter { get; init; }
     }
 
-    private int ReturnRows => Math.Min(_engine.ReturnTrackCount, 4);
+    private int ReturnRows => Math.Min(_liveEngine.Tracks.ReturnCount, 4);
 
     private List<(int Id, string Name)> Returns()
     {
@@ -104,20 +105,20 @@ public sealed partial class SessionView
     // Every track's info, read once per UI tick, so the sections below the grid follow volume,
     // pan and M / S / Arm changed anywhere else — the docked Mixer sits right next to them
     // (specs/054), and track headers, automation, undo and controllers move them too.
-    private readonly Dictionary<int, NotaTrackInfo> _mixInfo = new();
+    private readonly Dictionary<int, TrackSnapshot> _mixInfo = new();
 
     private void SnapshotMixInfo()
     {
         _mixInfo.Clear();
-        int n = _engine.TrackCount;
+        int n = _liveEngine.Tracks.Count;
         for (int i = 0; i < n; i++)
-            if (_engine.TryGetTrackInfo(i, out var t)) _mixInfo[t.Id] = t;
+            if (_liveEngine.Tracks.TryGetSnapshot(i, out var t)) _mixInfo[t.Id] = t;
         // Arming elsewhere (the docked Mixer, a track header) must also make an empty slot
         // record: the cells read _armed, and they tick after this.
         foreach (var c in _cols)
         {
             if (c.Kind != ColKind.Track || !_mixInfo.TryGetValue(c.TrackId, out var ct)) continue;
-            if (ct.Armed != 0) _armed.Add(c.TrackId); else _armed.Remove(c.TrackId);
+            if (ct.IsArmed) _armed.Add(c.TrackId); else _armed.Remove(c.TrackId);
         }
     }
 
@@ -125,11 +126,10 @@ public sealed partial class SessionView
     {
         var root = new StackPanel { Spacing = Gap, Orientation = _across ? Orientation.Horizontal : Orientation.Vertical };
         bool hasTrack = c.Kind != ColKind.Master;
-        NotaTrackInfo ti = default;
-        if (hasTrack)
-            for (int i = 0; i < _engine.TrackCount; i++)
-                if (_engine.TryGetTrackInfo(i, out var t) && t.Id == c.TrackId) { ti = t; break; }
-        if (c.Kind == ColKind.Track && ti.Armed != 0) _armed.Add(c.TrackId); else _armed.Remove(c.TrackId);
+        var track = hasTrack ? _liveEngine.Tracks.FindById(c.TrackId) : null;
+        TrackSnapshot ti = default;
+        track?.TryGetSnapshot(out ti);
+        if (c.Kind == ColKind.Track && ti.IsArmed) _armed.Add(c.TrackId); else _armed.Remove(c.TrackId);
 
         if (_showIO) root.Children.Add(Section(Named(InputRow(c), Loc.T("common.input")), Named(MonitorRow(c), Loc.T("session.mixer.monitor")), Named(OutputRow(c), Loc.T("common.output"))));
 
@@ -143,18 +143,18 @@ public sealed partial class SessionView
             var sendNames = _across ? Returns().Select(r => r.Name).Concat(Enumerable.Repeat("", ReturnRows)).ToList() : null;
             for (int b = 0; b < ReturnRows; b++)
             {
-                if (c.Kind is ColKind.Track or ColKind.Group)
+                if (c.Kind is ColKind.Track or ColKind.Group && track is not null)
                 {
-                    int bus = b, id = c.TrackId;
+                    int bus = b;
                     // The send amount is written inside the bar (style guide: shell sliders).
                     static string SendText(double v) => v <= 0.005 ? "–" : NotaNum.Str(v * 100, "0");
-                    var f = new MiniFader(_engine.GetTrackSend(id, bus), 1.0) { Default = 0, Text = SendText };
-                    SendControl.Attach(f, _engine, id, bus);   // undoable, writes automation (specs/072)
+                    var f = new MiniFader(track.GetSend(bus), 1.0) { Default = 0, Text = SendText };
+                    f.ValueChanged += v => { if (track.IsAvailable) track.SetSend(bus, (float)v); };
                     ValueEntry.Attach(f, f.EntryField(Loc.T("session.mixer.send"), SendText));
                     sendSyncs.Add(() =>
                     {
-                        if (f.Dragging) return;
-                        double v = _engine.GetTrackSend(id, bus);
+                        if (f.Dragging || !track.IsAvailable) return;
+                        double v = track.GetSend(bus);
                         if (Math.Abs(v - f.Value) > 1e-3) f.Value = v;
                     });
                     rows.Add(_across ? Named(FaderRow(f, null), Loc.F("session.mixer.send_n", (char)('A' + b), sendNames![b])) : FaderRow(f, null));
@@ -165,19 +165,19 @@ public sealed partial class SessionView
         }
 
         Action meter = () => { };
-        var follow = new List<Action<NotaTrackInfo>>();
+        var follow = new List<Action<TrackSnapshot>>();
         bool cueShown = CueKey.Shown(_engine);   // Cue keys (specs/089)
         if (_showMixer)
         {
             Control panRow;
-            if (hasTrack)
+            if (track is not null)
             {
                 int id = c.TrackId;
                 var pan = new PanBar(ti.Pan) { VerticalAlignment = VerticalAlignment.Center };   // draws its own C / 12L readout
-                var panUndo = new MixGesture(_engine, MixTarget.Pan(id));   // one undo step per drag (specs/009)
+                var panUndo = new MixGesture(_liveEngine, MixGestureTarget.Pan(id));
                 pan.GestureBegin += panUndo.Begin;
                 pan.GestureEnd += panUndo.End;
-                Action<double> setPan = p => _engine.SetTrackPan(id, (float)p);
+                Action<double> setPan = p => { if (track.IsAvailable) track.SetPan((float)p); };
                 pan.PanChanged += p => panUndo.Change(p, setPan);
                 ValueEntry.Attach(pan, pan.EntryField(Loc.T("common.pan")));
                 follow.Add(t => { if (!pan.Dragging && Math.Abs(pan.Pan - t.Pan) > 1e-3) pan.Pan = t.Pan; });
@@ -188,12 +188,15 @@ public sealed partial class SessionView
             double vol0 = hasTrack ? ti.Volume : GetMasterVolume?.Invoke() ?? 1f;
             static string DbText(double v) => v <= 1e-4 ? "−∞" : NotaNum.Db(AudioMath.LinToDb(v), signed: true);
             var vol = new MiniFader(vol0, 1.5) { Default = 1.0, Text = DbText };
-            var volUndo = new MixGesture(_engine, hasTrack ? MixTarget.Volume(c.TrackId) : MixTarget.Master);
+            var volUndo = new MixGesture(_liveEngine, hasTrack ? MixGestureTarget.Volume(c.TrackId) : MixGestureTarget.Master);
             vol.GestureBegin += volUndo.Begin;
             vol.GestureEnd += volUndo.End;
             Action<double> setVol = v =>
             {
-                if (hasTrack) _engine.SetTrackVolume(c.TrackId, (float)v);
+                if (hasTrack)
+                {
+                    if (track is { IsAvailable: true }) track.SetVolume((float)v);
+                }
                 else SetMasterVolume?.Invoke((float)v);
             };
             vol.ValueChanged += v => volUndo.Change(v, setVol);
@@ -206,17 +209,22 @@ public sealed partial class SessionView
             {
                 NotaMeter m = default;
                 if (hasTrack) { if (!_meterBatch.TryGet(c.TrackId, out m)) m = default; }
-                else m = _engine.MasterMeter();
+                else
+                {
+                    var master = _liveEngine.Mixer.ReadMasterMeter();
+                    mL.Level = master.PeakLeft; mR.Level = master.PeakRight;
+                    return;
+                }
                 mL.Level = m.PeakL; mR.Level = m.PeakR;
             };
 
             var btns = new UniformGrid { Rows = 1, Height = ButtonRowH, Margin = new Thickness(4, 0) };
-            if (hasTrack)
+            if (track is not null)
             {
                 int id = c.TrackId;
-                btns.Children.Add(MixToggle("M", ti.Muted != 0, false, (v, _) => _engine.SetTrackMute(id, v), out var syncMute));
-                btns.Children.Add(MixToggle("S", ti.Soloed != 0, false, (v, _) => _engine.SetTrackSolo(id, v), out var syncSolo));
-                follow.Add(t => { syncMute(t.Muted != 0); syncSolo(t.Soloed != 0); });
+                btns.Children.Add(MixToggle("M", ti.IsMuted, false, (v, _) => { if (track.IsAvailable) track.SetMute(v); }, out var syncMute));
+                btns.Children.Add(MixToggle("S", ti.IsSoloed, false, (v, _) => { if (track.IsAvailable) track.SetSolo(v); }, out var syncSolo));
+                follow.Add(t => { syncMute(t.IsMuted); syncSolo(t.IsSoloed); });
                 if (cueShown)   // Cue (specs/089)
                 {
                     var cue = CueKey.Create(_engine, id, 0, 20, NotaRadius.Cell, out var syncCue);
@@ -226,17 +234,17 @@ public sealed partial class SessionView
                 }
                 if (c.Kind == ColKind.Track)
                 {
-                    btns.Children.Add(MixToggle(null, ti.Armed != 0, true, (v, additive) =>
+                    btns.Children.Add(MixToggle(null, ti.IsArmed, true, (v, additive) =>
                     {
-                        TrackArming.Set(_engine, id, v, additive);
+                        TrackArming.Set(_liveEngine, id, v, additive);
                         if (v) _armed.Add(id); else _armed.Remove(id);
                         UpdateStates();
                     }, out var syncArm));
-                    follow.Add(t => syncArm(t.Armed != 0));
+                    follow.Add(t => syncArm(t.IsArmed));
                 }
                 else if (c.Kind == ColKind.Group)   // a group's Link key (specs/076)
                 {
-                    bool linkOn = _engine.GetTrackEditLink(id);
+                    bool linkOn = track.IsEditLinked;
                     var glyph = new Glyph(GlyphKind.ChainLink, 10);
                     var key = new Border { Height = 17, Margin = new Thickness(1, 0), CornerRadius = NotaRadius.Field, BorderThickness = new Thickness(1), Child = glyph, Cursor = new Cursor(StandardCursorType.Hand) };
                     ToolTip.SetTip(key, ArrangementView.LinkTip);
@@ -245,12 +253,12 @@ public sealed partial class SessionView
                     {
                         if (!e.GetCurrentPoint(key).Properties.IsLeftButtonPressed) return;
                         e.Handled = true;
-                        if (!_engine.SetTrackEditLink(id, !linkOn)) return;
+                        if (!track.IsAvailable || !track.SetEditLink(!linkOn)) return;
                         linkOn = !linkOn; ArrangementView.PaintLinkChip(key, glyph, linkOn);
                         ArrangementChanged?.Invoke();   // the Arrangement repaints its headers
                     };
                     btns.Children.Add(key);
-                    follow.Add(_ => { bool v = _engine.GetTrackEditLink(id); if (v != linkOn) { linkOn = v; ArrangementView.PaintLinkChip(key, glyph, v); } });
+                    follow.Add(_ => { bool v = track.IsEditLinked; if (v != linkOn) { linkOn = v; ArrangementView.PaintLinkChip(key, glyph, v); } });
                 }
             }
             root.Children.Add(Section(panRow, Named(FaderRow(vol, null), Loc.T("common.volume")), meters, btns));
@@ -348,51 +356,45 @@ public sealed partial class SessionView
 
         // An audio track's hardware input appears once per channel pick: every input, then the
         // stereo pairs (#340, specs/086).
-        var items = new List<(RecordInputPick Value, string Label)>();
-        RecordInputPick cur;
         if (c.IsInstrument) // the live input (All inputs / a device) or a track to take MIDI from (specs/086)
         {
-            var (entries, curEntry) = MidiInputPick.Compact(_engine, c.TrackId, names.Where(n => n.Instrument).Select(n => (n.Id, n.Name)));
+            var (entries, curEntry) = MidiInputPick.Compact(_liveEngine, c.TrackId, names.Where(n => n.Instrument).Select(n => (n.Id, n.Name)));
             var mcb = new ComboBox { Height = IoRowH, FontSize = 10, Padding = new Thickness(6, 0), HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(4, 0) };
             foreach (var en in entries) mcb.Items.Add(new ComboBoxItem { Content = en.Label, FontSize = 10 });
             mcb.SelectedIndex = curEntry;
             int tid = c.TrackId;
             mcb.SelectionChanged += (_, _) =>
             {
-                if (mcb.SelectedIndex >= 0 && mcb.SelectedIndex < entries.Count) MidiInputPick.Apply(_engine, tid, entries[mcb.SelectedIndex]);
+                if (mcb.SelectedIndex >= 0 && mcb.SelectedIndex < entries.Count) MidiInputPick.Apply(_liveEngine, tid, entries[mcb.SelectedIndex]);
             };
             ToolTip.SetTip(mcb, Loc.T("session.mixer.midi_input_every_input_or"));
             return mcb;
         }
-        else
-        {
-            foreach (var (pick, _, shortName) in RecordInputPick.HardwareEntries(_engine, c.TrackId)) items.Add((pick, shortName));
-            items.Add((RecordInputPick.Track(-1), Loc.T("common.master")));
-            foreach (var n in names) items.Add((RecordInputPick.Track(n.Id), n.Name));
-            cur = RecordInputPick.Of(_engine, c.TrackId);
-        }
+
+        var items = new List<(RecordInputPick Value, string Label)>();
+        foreach (var (pick, _, shortName) in RecordInputPick.HardwareEntries(_liveEngine, c.TrackId)) items.Add((pick, shortName));
+        items.Add((RecordInputPick.Track(-1), Loc.T("common.master")));
+        foreach (var n in names) items.Add((RecordInputPick.Track(n.Id), n.Name));
+        var cur = RecordInputPick.Of(_liveEngine, c.TrackId);
         var cb = new ComboBox { Height = IoRowH, FontSize = 9, Padding = new Thickness(6, 0), HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(4, 0) };
         foreach (var it in items) cb.Items.Add(new ComboBoxItem { Content = it.Label, FontSize = 9 });
         int sel = items.FindIndex(it => it.Value.Matches(cur));
         cb.SelectedIndex = sel >= 0 ? sel : 0;
-        int id = c.TrackId;
-        bool inst = c.IsInstrument;
         cb.SelectionChanged += (_, _) =>
         {
-            if (cb.SelectedIndex < 0) return;
-            var v = items[cb.SelectedIndex].Value;
-            if (inst) _engine.SetTrackMidiSource(id, v.Source); else v.ApplyTo(_engine, id);
+            if (cb.SelectedIndex >= 0 && cb.SelectedIndex < items.Count)
+                items[cb.SelectedIndex].Value.ApplyTo(_liveEngine, c.TrackId);
         };
-        ToolTip.SetTip(cb, inst ? Loc.T("session.mixer.midi_input_every_input_or") : Loc.T("common.record_input"));
+        ToolTip.SetTip(cb, Loc.T("common.record_input"));
         return cb;
     }
 
     private Control MonitorRow(Column c)
     {
-        if (c.Kind != ColKind.Track || !c.IsAudio) return new Border { Height = IoRowH };
-        int id = c.TrackId;
-        bool on = _engine.GetTrackMonitor(id);
-        var seg = Segmented(new[] { "In", Loc.T("common.auto") }, on ? 0 : 1, i => _engine.SetTrackMonitor(id, i == 0), compact: true);
+        if (c.Kind != ColKind.Track || !c.IsAudio || _liveEngine.Tracks.FindById(c.TrackId) is not { } track)
+            return new Border { Height = IoRowH };
+        var seg = Segmented(new[] { "In", Loc.T("common.auto") }, track.Monitor ? 0 : 1,
+            i => { if (track.IsAvailable) track.Monitor = i == 0; }, compact: true);
         seg.Margin = new Thickness(4, 0);
         ToolTip.SetTip(seg, Loc.T("session.mixer.in_hear_the_input_live"));
         return seg;

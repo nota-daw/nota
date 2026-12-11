@@ -166,8 +166,9 @@ internal static class TempoMapCopyTakeTests
             int take = e.RestoreTake(track, wav, 1, 1, 0, offset, rate / 2);
             int later = e.RestoreTake(track, wav, 2, 2, 0, laterOffset, rate / 2);
             double initialStart = e.SecondsToBeat(offset / (double)rate), laterStart = e.SecondsToBeat(laterOffset / (double)rate);
-            bool comped = e.CompTake(track, take, initialStart, initialStart + .25) &&
-                e.CompTake(track, later, laterStart, laterStart + .25);
+            var takeTrack = e.RawEngine.Tracks.FindById(track)!;
+            bool comped = takeTrack.CompTake(take, initialStart, initialStart + .25) &&
+                takeTrack.CompTake(later, laterStart, laterStart + .25);
             e.SetSections(new[] { new SectionInfo(0, 4, "A"), new SectionInfo(4, 4, "B"), new SectionInfo(8, 4, "C") });
             var beforeTakes = Takes(e, track); var beforeClips = Clips(e, track);
             e.ClearUndoHistory();
@@ -191,7 +192,7 @@ internal static class TempoMapCopyTakeTests
                 Clips(e, track).SequenceEqual(beforeClips) && e.Redo() && Takes(e, track).SequenceEqual(afterTakes) &&
                 Clips(e, track).SequenceEqual(afterClips), $"tempo takes: section undo/redo restores take and comp snapshots ({label})");
             double start = targetStart + .1, end = targetStart + .2;
-            bool swiped = e.CompTake(track, target.Id, start, end);
+            bool swiped = takeTrack.CompTake(target.Id, start, end);
             double expectedOffset = Math.Round(offset + (e.BeatToSeconds(start) - e.BeatToSeconds(targetStart)) * rate);
             var selected = Clips(e, track).Where(c => c.Take == target.Id && Near(c.Offset, expectedOffset)).ToArray();
             yield return (swiped && selected.Length == 1 && Math.Abs(selected[0].Start - start) <= 2.0 / rate,

@@ -37,8 +37,8 @@ branch targeting `develop`.
   and [the `Nota.Engine` migration](specs/127-managed-engine-library/plan.md).
   Declare managed `nota_*` imports only in `Nota.Engine/Interop`. Keep P/Invoke, native
   layouts and handle ownership internal to the library. Expose focused C# objects over
-  the pure C ABI. Keep `IAudioEngine` in `Nota.Application` and adapt it in
-  `Nota.Infrastructure/EngineAdapter`.
+  the pure C ABI and call their public API from app features. Confine the temporary
+  `IAudioEngine` adapter to existing consumers being migrated under #1246.
 - **Native engine readability & architecture gates** ([`ARCHITECTURE.md`](ARCHITECTURE.md),
   [`.specify/memory/constitution.md`](.specify/memory/constitution.md), [`.clangd`](.clangd)):
   keep strict `PUBLIC include/` vs `PRIVATE src/` module boundaries (`test_headers_compile`

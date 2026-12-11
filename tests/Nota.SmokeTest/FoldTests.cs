@@ -84,14 +84,14 @@ internal static class FoldTests
             e.RackSetChainTriggerNote(t, c, note);
             e.RackSetChainName(t, c, name);
         }
-        var pads = DrumPads.ByNote(DrumPads.Scan(e, t));
+        var pads = DrumPads.ByNote(DrumPads.Scan(e.RawEngine.Tracks.FindById(t)!.Rack));
         yield return (pads.Count == 3 && pads[36] == "Kick / Kick 2" && pads[42] == "Hat closed", "pads on one note share a row named after both");
         var m = PianoRowMap.Folded(Min, Max, pads, null, 0, new[] { 37 });
         yield return (m.Count == 4 && m.Label(m.RowOf(38)) == "Snare" && m.PitchAt(0) == 42, "a kit folds to one named row per pad, lowest at the bottom");
         int empty = m.RowOf(37);
         yield return (empty >= 0 && m.Mark(empty) == PianoRowMark.NoPad && m.Label(empty) is null, "a note with no pad keeps an unnamed row");
         e.RackSetChainName(t, 1, "Clap");
-        var renamed = PianoRowMap.Folded(Min, Max, DrumPads.ByNote(DrumPads.Scan(e, t)), null, 0, Array.Empty<int>());
+        var renamed = PianoRowMap.Folded(Min, Max, DrumPads.ByNote(DrumPads.Scan(e.RawEngine.Tracks.FindById(t)!.Rack)), null, 0, Array.Empty<int>());
         yield return (renamed.Label(renamed.RowOf(38)) == "Clap", "renaming a pad renames its row");
     }
 
