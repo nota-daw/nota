@@ -493,6 +493,17 @@ public static partial class DeviceDisplays
                 new[] { "D1", "D2", "D3", "O1", "O2", "O3", "TONE" })),
         };
 
+        // A custom audio effect (specs/127): its parameters are whatever its script declares,
+        // so the page's knobs as bars, over the track's output level.
+        d["builtin:fx:custom"] = new[]
+        {
+            Page("Main", (c, f) =>
+            {
+                Bars(c, f);
+                Widgets.Meter(f, 0, LedFrame.Bottom - 1, 128, 2, c.TrackLevel(), Widgets.Mid);
+            }),
+        };
+
         d["builtin:fx:shutter"] = new[]
         {
             Page("Main", (c, f) =>

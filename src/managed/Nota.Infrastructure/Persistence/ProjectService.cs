@@ -48,7 +48,8 @@ public sealed class ProjectService
     /// v36 (specs/115) adds MidiInputs on tracks, ExternalMidi on instruments and the project's
     /// MidiOutputRoles.
     /// v37 (#1110) adds independent MainOutput, internal MidiFromTracks lists and Master CV routing.
-    public const int CurrentFormatVersion = 37;
+    /// v38 (specs/127) adds the project's embedded scripts and user tools (Scripting, scripting/).
+    public const int CurrentFormatVersion = 38;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";
@@ -1335,6 +1336,14 @@ public sealed class ProjectService
                 if (File.Exists(path) && new FileInfo(path).Length == kv.Value.Length) continue;
                 BundleContent.WriteAtomic(path, tmp => File.WriteAllBytes(tmp, kv.Value));
             }
+        }
+
+        foreach (var (rel, text) in doc.ScriptSources)
+        {
+            string path = ResolveInBundle(bundleDir, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (File.Exists(path) && File.ReadAllText(path) == text) continue;
+            BundleContent.WriteAtomic(path, tmp => File.WriteAllText(tmp, text));
         }
 
         string manifest = Path.Combine(bundleDir, ManifestName);

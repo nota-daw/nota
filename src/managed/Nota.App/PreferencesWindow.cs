@@ -99,6 +99,7 @@ public sealed partial class PreferencesWindow : NotaWindow
             new Page("Shortcuts", Loc.T("preferences.shortcuts"), Loc.T("preferences.shortcuts_subtitle"), GlyphKind.Shortcuts),
             new Page("Connections", Loc.T("preferences.connections.title"), Loc.T("preferences.connections.subtitle"), GlyphKind.Globe),
             new Page("Updates", Loc.T("preferences.updates"), Loc.T("preferences.new_versions_of_nota"), GlyphKind.Update),
+            new Page("Experimental", Loc.T("preferences.experimental.title"), Loc.T("preferences.experimental.subtitle"), GlyphKind.Flask),
         }),
     };
 
@@ -340,6 +341,7 @@ public sealed partial class PreferencesWindow : NotaWindow
         "Library" => LibraryPane(),
         "Connections" => ConnectionsPane(),
         "Updates" => UpdatesPane(),
+        "Experimental" => ExperimentalPane(),
         _ => ShortcutsPane(),
     };
 

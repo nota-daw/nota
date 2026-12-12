@@ -19,12 +19,14 @@ internal sealed class AssistantTools(McpService mcp, IAudioEngine engine, IEngin
 {
     private readonly Lazy<ToolExecutor> _executor = new(() =>
     {
-        var catalog = ToolCatalog.Build(mcp.BuildToolServices());
+        var catalog = mcp.Catalog;   // shared with scripts; carries the user tools (specs/127)
         return new ToolExecutor(new ToolSelector(catalog), engine, dispatch, refresh, () => engine.IsRecording);
     });
 
     public IToolTurn Begin(string request, string? previousRequest, ChatMode mode) =>
-        _executor.Value.Begin(request, previousRequest, mode);
+        _executor.Value.Begin(request, previousRequest, mode, AssistantFocus.PinnedTools);
+
+    public string? Focus => AssistantFocus.Describe();
 
     public bool WantsChange(string request) => _executor.Value.WantsChange(request);
 }

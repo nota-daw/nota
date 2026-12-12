@@ -142,6 +142,8 @@ public static class ProjectMigrations
         // v36 -> v37 (#1110): optional MainOutput, MidiFromTracks and Master CV sources/links.
         // Absence retains Group/Master audio, the scalar MIDI source and no Master CV; no tree rewrite.
         new Migration(36, _ => { }),
+        // v37 -> v38 (specs/127): optional Scripting (embedded scripts and user tools). No-op.
+        new Migration(37, _ => { }),
     };
 
     private static void MigrateTempoPoints(JsonObject root)

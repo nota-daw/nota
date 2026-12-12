@@ -104,6 +104,27 @@ public partial class App : Avalonia.Application
         services.AddSingleton<Nota.Mcp.IArrangementRefresh>(sp => sp.GetRequiredService<ArrangementRefresh>());
         services.AddSingleton<ProjectVersionsBridge>();
         services.AddSingleton<McpService>();
+        // Scripts and user tools (specs/127): the library, trust and the runtime; the MCP server
+        // publishes the tools and the project store embeds the project's.
+        services.AddSingleton(sp =>
+        {
+            var mcp = sp.GetRequiredService<McpService>();
+            var scripting = new Nota.Scripting.ScriptingService(NotaPaths.SubDir("scripting"), () => mcp.Catalog,
+                sp.GetRequiredService<IAudioEngine>(), sp.GetRequiredService<Nota.Mcp.IEngineDispatch>(),
+                sp.GetRequiredService<Nota.Mcp.IArrangementRefresh>());
+            mcp.Scripting = scripting.Tools;
+            if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.Scripts = scripting;
+            return scripting;
+        });
+        // Custom devices (specs/127 step 4): DSP scripts compiled for the engine, trusted like scripts.
+        services.AddSingleton(sp =>
+        {
+            var custom = new Nota.Scripting.Devices.CustomDeviceService(sp.GetRequiredService<IAudioEngine>(),
+                sp.GetRequiredService<Nota.Scripting.ScriptingService>().Trust,
+                System.IO.Path.Combine(NotaPaths.SubDir("scripting"), "devices"));
+            if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.CustomDevices = custom;
+            return custom;
+        });
         services.AddSingleton<RemoteService>();
         // Presentation.
         services.AddSingleton<TransportViewModel>();
@@ -157,6 +178,8 @@ public partial class App : Avalonia.Application
         // exists — and before the themes, whose load problems are interface text (spec 087):
         // the language is fixed for the run, so those texts are built once, in it.
         InstallLanguage(Services.GetRequiredService<ISettingsService>().Current, log);
+        // Experimental features (specs/127 FR-040), fixed for the run before anything asks.
+        Nota.Application.Features.FeatureFlags.Start(Services.GetRequiredService<ISettingsService>().Current);
         // Keyboard shortcuts (specs/096): the defaults with the user's keys on top. After the
         // language, as the actions' titles are interface text.
         var keySettings = Services.GetRequiredService<ISettingsService>();

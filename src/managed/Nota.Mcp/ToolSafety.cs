@@ -20,8 +20,25 @@ public sealed class ToolSafetyAttribute(Safety safety) : Attribute
     public Safety Safety { get; } = safety;
 }
 
+/// <summary>The tools of this class belong to an experimental feature (Settings › Experimental,
+/// specs/127 FR-040): with it off for the run they are not published to the MCP server or the
+/// Assistant.</summary>
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class FeatureGateAttribute(string feature) : Attribute
+{
+    public string Feature { get; } = feature;
+}
+
 public static class ToolSafety
 {
+    /// <summary>Whether a tool class is offered in this run (its feature, if any, is on).</summary>
+    public static bool Offered(Type toolClass) =>
+        Nota.Application.Features.FeatureFlags.IsOn(toolClass.GetCustomAttribute<FeatureGateAttribute>()?.Feature);
+
+    /// <summary>The names of the tools held back in this run (their feature is off).</summary>
+    public static IReadOnlySet<string> HeldBack() =>
+        AllMethods().Where(m => !Offered(m.Method.DeclaringType!)).Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
+
     private static Dictionary<string, Safety>? _byName;
 
     /// <summary>Every MCP tool of this assembly by name, with its safety (null when undeclared).</summary>
@@ -31,6 +48,9 @@ public static class ToolSafety
 
     /// <summary>The tool methods of this assembly: name, method and declared safety.</summary>
     public static IEnumerable<(string Name, MethodInfo Method, Safety? Safety)> Methods() =>
+        AllMethods().Where(m => Offered(m.Method.DeclaringType!));
+
+    private static IEnumerable<(string Name, MethodInfo Method, Safety? Safety)> AllMethods() =>
         typeof(ToolSafety).Assembly.GetTypes()
             .Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() is not null)
             .SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))

@@ -48,6 +48,7 @@ public partial class MainWindow
         _vm.Browser.DevicesRebuilt += RefreshPaletteDevices;
         _vm.Browser.PresetsRebuilt += RefreshPalettePresets;
         _vm.Browser.LibraryChanged += RefreshPaletteDevices;   // favourites and tags
+        InitUserToolsPalette();   // "Your tools" (specs/127)
     }
 
     private void RefreshPaletteTracks() => _paletteIndex.Set("tracks", new TrackPaletteProvider(Engine).Build());
@@ -108,7 +109,7 @@ public partial class MainWindow
 
     private CommandPaletteView CreatePalette()
     {
-        var p = new CommandPaletteView(_paletteSearch!, _paletteIndex) { Apply = ApplyPaletteItem };
+        var p = new CommandPaletteView(_paletteSearch!, _paletteIndex) { Apply = ApplyPaletteItem, FormFor = UserToolFormFor };
         p.Closed += () =>
         {
             // Esc / click outside / applied: focus goes back where it was (CP-20).
@@ -120,7 +121,8 @@ public partial class MainWindow
     }
 
     private Availability ActionAvailability(string id, PaletteContext ctx)
-        => _commands.Get(id) is { } c ? c.CanExecute(ctx) : Availability.No(Loc.T("main.palette.not_available"));
+        => id.Length == 0 ? Availability.Yes   // a user tool (specs/127): it says itself why it could not run
+        : _commands.Get(id) is { } c ? c.CanExecute(ctx) : Availability.No(Loc.T("main.palette.not_available"));
 
     // ---- context (CP-2, CP-3) ---------------------------------------------------------------
 
@@ -198,6 +200,10 @@ public partial class MainWindow
         RecordUse(item.Id, fromPalette: true);
         switch (item.Kind)
         {
+            case PaletteKind.Action when item.Payload is UserToolPick tool:
+                _ = RunUserToolAsync(tool.Id);
+                return null;
+
             case PaletteKind.Action:
                 if (item.Payload is string id) _commands.Run(id, ctx, mode, onlyIfAvailable: true);
                 return null;

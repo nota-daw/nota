@@ -498,6 +498,7 @@ public sealed partial class SessionView
             if (_filled && LaunchZone.Contains(p))
             {
                 _o._engine.LaunchSlotVelocity(_c.TrackId, _scene, 1f);
+                _o.SlotLaunched?.Invoke(_c.TrackId, _scene);
                 _launched = true;
                 e.Pointer.Capture(this);   // a Gate / Repeat clip stops when the button lets go
                 _o.UpdateStates();
@@ -1016,7 +1017,7 @@ public sealed partial class SessionView
                 new Control[] { MenuKit.Header(name.Length > 0 ? name : Loc.T("common.clip"), c.Brush, Loc.F("session.grid.scene_2", c.Name, scene + 1)) },
                 new Control?[]
                 {
-                    MenuKit.Item(Loc.T("session.launch"), GlyphKind.Play, () => _engine.LaunchSlot(c.TrackId, scene)),
+                    MenuKit.Item(Loc.T("session.launch"), GlyphKind.Play, () => LaunchSlotHere(c.TrackId, scene)),
                     // #480: only while the launch waits for its boundary.
                     _engine.SessionSlotLaunchQueued(c.TrackId, scene)
                         ? MenuKit.Item(Loc.T("session.grid.cancel_launch"), GlyphKind.Close, () => CancelSlotLaunch(c.TrackId, scene)) : null,

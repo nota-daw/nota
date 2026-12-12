@@ -42,7 +42,7 @@ internal sealed class CommandPaletteView : UserControl
     private readonly TextBox _input;
     private readonly Border _card, _pill;
     private readonly TextBlock _pillText, _count, _status, _layoutText;
-    private readonly Border _layoutRow;
+    private readonly Border _layoutRow, _formHost;
     private readonly StackPanel _chips, _list, _hints;
     private readonly ScrollViewer _scroll;
 
@@ -60,6 +60,9 @@ internal sealed class CommandPaletteView : UserControl
     public Func<PaletteItem, ApplyMode, PaletteContext, PaletteContext?>? Apply { get; set; }
     /// <summary>Raised after the palette closed (Esc, click outside, applied).</summary>
     public event Action? Closed;
+    /// <summary>A form to fill in before the item runs (a user tool's parameters, specs/127
+    /// T037), or null to apply it at once.</summary>
+    public Func<PaletteItem, Control?>? FormFor { get; set; }
 
     public bool IsOpen => IsVisible;
     public PaletteContext Context => _ctx;
@@ -76,7 +79,7 @@ internal sealed class CommandPaletteView : UserControl
             VerticalAlignment = VerticalAlignment.Center, AcceptsReturn = false, AcceptsTab = false,
             Foreground = NotaPalette.TextPrimary,
         };
-        _input.TextChanged += (_, _) => { if (!_suppressText) { _sel = 0; Refresh(); } };
+        _input.TextChanged += (_, _) => { if (!_suppressText) { HideForm(); _sel = 0; Refresh(); } };
         _input.AddHandler(KeyDownEvent, OnInputKey, RoutingStrategies.Tunnel);
 
         _pillText = Mono(11, NotaPalette.TextStrong);
@@ -131,11 +134,14 @@ internal sealed class CommandPaletteView : UserControl
             BorderBrush = NotaPalette.BorderDefault, BorderThickness = new Thickness(0, 1, 0, 0), Child = footGrid,
         };
 
+        _formHost = new Border { IsVisible = false };
+
         var body = new DockPanel();
         DockPanel.SetDock(field, Dock.Top); body.Children.Add(field);
         DockPanel.SetDock(chipRow, Dock.Top); body.Children.Add(chipRow);
         DockPanel.SetDock(_layoutRow, Dock.Top); body.Children.Add(_layoutRow);
         DockPanel.SetDock(footer, Dock.Bottom); body.Children.Add(footer);
+        DockPanel.SetDock(_formHost, Dock.Bottom); body.Children.Add(_formHost);
         body.Children.Add(listWrap);
 
         // A floating layer, so it alone in the window casts a blurred shadow (Shadow.Modal):
@@ -186,6 +192,7 @@ internal sealed class CommandPaletteView : UserControl
     {
         if (!IsVisible) return;
         IsVisible = false;
+        HideForm(focusInput: false);
         _results = null;
         _list.Children.Clear();
         _rowControls.Clear();
@@ -489,6 +496,7 @@ internal sealed class CommandPaletteView : UserControl
         if (_results is null || _sel < 0 || _sel >= _results.Items.Count) return;
         var hit = _results.Items[_sel];
         if (hit.Disabled) return;   // the row says why; the palette stays (CP-4)
+        if (FormFor?.Invoke(hit.Item) is { } form) { ShowForm(form); return; }
         var next = Apply?.Invoke(hit.Item, mode, _ctx);
         if (next is not null && (mode & ApplyMode.KeepOpen) != 0 && IsVisible)
         {
@@ -497,6 +505,23 @@ internal sealed class CommandPaletteView : UserControl
             _input.Focus();
         }
         else Close();
+    }
+
+    // ---- a form under the list (specs/127 T037) ---------------------------------------------
+
+    public void ShowForm(Control form)
+    {
+        _formHost.Child = form;
+        _formHost.IsVisible = true;
+        if (form is Nota.App.Scripting.UserToolForm f) Dispatcher.UIThread.Post(f.FocusFirst, DispatcherPriority.Input);
+    }
+
+    public void HideForm(bool focusInput = true)
+    {
+        if (!_formHost.IsVisible) return;
+        _formHost.Child = null;
+        _formHost.IsVisible = false;
+        if (focusInput) _input.Focus();
     }
 
     // ---- bits ------------------------------------------------------------------------------

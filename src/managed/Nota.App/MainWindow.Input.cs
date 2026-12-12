@@ -60,7 +60,7 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
-        if (e.Source is TextBox || e.Source is NumericUpDown) return;
+        if (e.Source is TextBox || e.Source is NumericUpDown || e.Source is AvaloniaEdit.Editing.TextArea) return;   // the Scripts editor too (specs/127)
         // Keys in the Assistant panel (its links, Back / Next / Done) are the panel's: Return or
         // Space on a focused link runs the link, not Stop or Play (specs/098).
         if (InAssistant(e.Source)) return;
@@ -175,7 +175,7 @@ public partial class MainWindow
     // Shared with the floating detail window (see HandleFloatingKeyDown).
     internal void HandleKeyDown(KeyEventArgs e)
     {
-        if (_vm is null || Keys.Capturing || _vm.SuspendEnginePolling || e.Source is TextBox || e.Source is NumericUpDown
+        if (_vm is null || Keys.Capturing || _vm.SuspendEnginePolling || e.Source is TextBox || e.Source is NumericUpDown || e.Source is AvaloniaEdit.Editing.TextArea
             || InAssistant(e.Source)) { base.OnKeyDown(e); return; }
 
         // Every key here is a binding (specs/096): Keys.Is asks the user's keys, so the gates
@@ -417,6 +417,15 @@ public partial class MainWindow
         var focus = ScopeOf(e.Source);
         foreach (var a in Keys.Bindings.Actions)
         {
+            // A user tool's key (specs/127 T038): window-wide, runs it with its defaults.
+            if (a.Id.StartsWith(Nota.Application.Input.KeyBindings.DynamicPrefix, StringComparison.Ordinal))
+            {
+                if (!Keys.Bindings.Matches(a.Id, chord) || !Guid.TryParse(a.Id.AsSpan(Nota.Application.Input.KeyBindings.DynamicPrefix.Length), out var tool)) continue;
+                if (_heldKeys.Contains(e.Key)) return true;
+                _heldKeys.Add(e.Key);
+                _ = RunUserToolAsync(tool);
+                return true;
+            }
             if (!a.IsCommand || !(a.Scope.IsWindowLayer() || a.Scope == focus)) continue;
             // Copy, cut, paste and delete are always handled by the window and the focused views
             // above, which know what is selected; their menu handlers act on the clip editor even

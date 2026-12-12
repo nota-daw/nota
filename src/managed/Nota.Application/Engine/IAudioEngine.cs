@@ -1394,8 +1394,47 @@ public interface IAudioEngine : IDisposable
     /// <see cref="EndUndoGroup"/> undo as one step. Nests.</summary>
     void BeginUndoGroup();
     void EndUndoGroup();
+    /// <summary>Close the innermost undo group without keeping it (specs/127). Outermost: every
+    /// edit since its begin is reverted and no step is left (true). Nested: it only closes
+    /// (false); the enclosing group decides. Mute, solo, sends, bypass and transport are not
+    /// reverted.</summary>
+    bool CancelUndoGroup();
+    /// <summary>Until the matching <see cref="ResumeHistory"/>, edits push no undo step and the
+    /// redo branch stays: a script listener's edits during playback (specs/127 R5). Nests.</summary>
+    void SuspendHistory();
+    void ResumeHistory();
     /// <summary>Forget the undo/redo history; the current state becomes the baseline.</summary>
     void ClearUndoHistory();
+
+    // --- Custom devices (specs/127 step 4) --------------------------------
+    // A Custom audio effect runs a device program compiled from a DSP script. chain 0 is the
+    // audio effects (MIDI and instruments come later). See nota_engine_custom_*.
+    /// <summary>The DSP library for a kind (0 audio) as the engine's JSON catalogue.</summary>
+    string CustomIntrinsicsJson(int kind);
+    /// <summary>Verify a program without running it: null when the engine accepts it.</summary>
+    CustomProgramError? CustomCheckProgram(byte[] program);
+    /// <summary>Verify a program and hand it to a Custom device; it swaps in with a 10 ms
+    /// cross-fade and keeps parameter values by id. Null on success. <paramref name="checkpoint"/>
+    /// makes it one undo step; after undo, <see cref="CustomFingerprint"/> names the program to
+    /// set again (without a checkpoint).</summary>
+    CustomProgramError? CustomSetProgram(int trackId, int deviceIndex, byte[] program, bool checkpoint = false, int chain = 0);
+    CustomFault CustomFault(int trackId, int deviceIndex);
+    void CustomClearFault(int trackId, int deviceIndex);
+    void CustomSetTrusted(int trackId, int deviceIndex, bool trusted, int chain = 0);
+    /// <summary>The share of a block's duration the device's program takes, smoothed over the
+    /// last live blocks (real time only): 0 when it does not run, above 1 the audio drops out; −1
+    /// when the device is not custom.</summary>
+    float CustomLoad(int trackId, int deviceIndex);
+    /// <summary>The latest values sent to a scope or meter tap (0–3).</summary>
+    int CustomTapRead(int trackId, int deviceIndex, int tap, float[] into);
+    /// <summary>The SHA-256 (hex) of the program the device should run (the last set, or the one
+    /// restored state names after undo or a project opening), or with <paramref name="running"/>
+    /// the one it runs now. Empty for a device that is not custom; all zeros for none.</summary>
+    string CustomFingerprint(int trackId, int deviceIndex, bool running = false, int chain = 0);
+    /// <summary>A parameter slot's value in its display unit (Hz, dB, ms…).</summary>
+    double CustomParamDisplay(int trackId, int deviceIndex, int slot);
+    /// <summary>The custom device module's self-tests: failures and a line per check.</summary>
+    (int Failures, string Report) CustomSelfTest();
 
     // --- Pan law (specs/006) ---------------------------------------------
     /// <summary>Project pan law (graph-level, undoable). See nota_engine_set_pan_law.</summary>

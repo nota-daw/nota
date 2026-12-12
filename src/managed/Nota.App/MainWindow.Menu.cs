@@ -75,6 +75,8 @@ public partial class MainWindow
     // Undo/redo swaps the whole graph snapshot, so refresh every view that reads it.
     private void RefreshAfterUndoRedo()
     {
+        // A custom device whose script the step changed asks for that script's program (specs/127).
+        App.Services.GetService<Nota.Scripting.Devices.CustomDeviceService>()?.Sync();
         Timeline.Refresh();
         _session?.Refresh();
         // Reflect device-chain edits (a removed device coming back, #109) on the track the

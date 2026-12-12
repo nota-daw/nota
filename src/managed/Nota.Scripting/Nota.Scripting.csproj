@@ -1,0 +1,24 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- User scripts and tools (specs/127): a sandboxed JavaScript runtime (Jint) over the MCP tool
+     catalogue, user tools published to the palette, keys, MIDI, MCP and the Assistant, and
+     content-based trust. Free of Avalonia: the app supplies the UI thread through
+     IEngineDispatch and draws the Scripts panel itself. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Jint" Version="4.18.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Nota.Application\Nota.Application.csproj" />
+    <ProjectReference Include="..\Nota.Mcp\Nota.Mcp.csproj" />
+  </ItemGroup>
+
+</Project>

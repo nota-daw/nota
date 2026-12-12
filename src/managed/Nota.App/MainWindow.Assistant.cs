@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The Assistant panel in the main window (specs/098): a column on the right of the work area,
-// full height beside the body (browser and main view over the Mixer and Detail panels). Opened
+// The Assistant panel in the main window (specs/098): in the right-hand area of the work area,
+// full height beside the body (browser and main view over the Mixer and Detail panels), under
+// the Scripts panel when that is shown too (specs/127, MainWindow.Scripts.cs § side area). Opened
 // and closed by the toolbar key, View ▸ Assistant and view.assistant (⌘⇧H); its width and
 // whether it was open are remembered. The panel's view is built the first time it opens, and
 // only then does the manual index load (on a background thread) — startup is untouched.
@@ -29,6 +30,7 @@ namespace Nota.App;
 public partial class MainWindow
 {
     private const double AssistantMinWidth = 280, AssistantMaxWidth = 560, AssistantDefaultWidth = 360;
+    private const double ScriptsMinWidth = 320;   // the Scripts panel's narrow layout
 
     private AssistantView? _assistant;
     private ShowMeController? _showMe;
@@ -299,13 +301,8 @@ public partial class MainWindow
     internal void ShowAssistant(bool focus = true)
     {
         EnsureAssistant();
-        var col = WorkGrid.ColumnDefinitions[2];
-        col.MinWidth = AssistantMinWidth;
-        col.MaxWidth = AssistantMaxWidth;
-        col.Width = new GridLength(Math.Clamp(AssistantSettings.Current.AssistantWidth, AssistantMinWidth, AssistantMaxWidth));
         AssistantPanel.IsVisible = true;
-        AssistantSplitter.IsVisible = true;
-        FitAssistant();
+        LayoutSide();
         RememberAssistant(shown: true);
         SyncAssistantToggle();
         if (focus) _assistant!.FocusInput();
@@ -317,11 +314,8 @@ public partial class MainWindow
         _assistant?.StopTurn();   // closing the panel stops the request (FR-019)
         // The width is remembered when the user drags the edge, not here: the column may be
         // narrowed for the moment by a narrow window (FitAssistant).
-        var col = WorkGrid.ColumnDefinitions[2];
         AssistantPanel.IsVisible = false;
-        AssistantSplitter.IsVisible = false;
-        col.MinWidth = 0;
-        col.Width = new GridLength(0);
+        LayoutSide();
         RememberAssistant(shown: false);
         SyncAssistantToggle();
         Timeline.Focus();
@@ -334,13 +328,14 @@ public partial class MainWindow
 
     private void FitAssistant()
     {
-        if (!AssistantPanel.IsVisible) return;
+        if (!SideDock.IsVisible) return;
         var col = WorkGrid.ColumnDefinitions[2];
+        double min = SideMinWidth;
         double browser = BrowserGrid.ColumnDefinitions[0].ActualWidth;
         double room = WorkGrid.Bounds.Width - browser - MainViewMinWidth;
         if (room <= 0 || WorkGrid.Bounds.Width <= 0) return;
-        double want = Math.Clamp(AssistantSettings.Current.AssistantWidth, AssistantMinWidth, AssistantMaxWidth);
-        col.Width = new GridLength(Math.Max(AssistantMinWidth, Math.Min(want, room)));
+        double want = Math.Clamp(AssistantSettings.Current.AssistantWidth, min, AssistantMaxWidth);
+        col.Width = new GridLength(Math.Max(min, Math.Min(want, room)));
     }
 
     private void RestoreAssistant()
@@ -360,6 +355,7 @@ public partial class MainWindow
             WorkGrid.ColumnDefinitions[2].Width = new GridLength(AssistantDefaultWidth);
             RememberAssistantWidth(AssistantDefaultWidth);
         };
+        RestoreScripts();
         if (AssistantSettings.Current.AssistantShown) ShowAssistant(focus: false);
         SyncAssistantToggle();
     }
@@ -408,6 +404,7 @@ public partial class MainWindow
     /// edits are closed into one step (R6), so the undo never lands inside it.</summary>
     private async System.Threading.Tasks.Task<bool> StopAssistantEditsAsync()
     {
+        await StopScriptsAsync();   // a running script is reverted first (specs/127)
         if (_assistant is not { IsBusy: true } a) return false;
         await a.StopTurnAsync();
         return true;

@@ -22,6 +22,7 @@
 #include "session/SessionPass.h"
 #include "nota/devices/ExternalMidi.h"
 #include "nota/devices/racks/RackCore.h"
+#include "nota/customdevice/CustomDeviceApi.h"
 
 #include <algorithm>
 #include <array>
@@ -199,6 +200,8 @@ void EngineRuntime::renderOffline(float* out, int32_t frames) {
         return;
     }
     io_.stopPreview(); // audition must never bleed into a bounce (M7-4a)
+    // A slow block offline is not a dropout: custom devices must not fault on it (FR-026).
+    const customdevice::OfflineRenderGuard offline;
     if (transport_.sampleRate() <= 0) transport_.setSampleRate(44100.0);
     const double sr = transport_.sampleRate();
     // Re-prepare every node for the render rate ONCE, only when it actually changed (an export

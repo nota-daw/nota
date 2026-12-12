@@ -456,6 +456,12 @@ public sealed partial class DeviceChainView
                 var rightMi = new MenuItem { Header = Loc.T("device_chain.shell.move_right"), IsEnabled = di < s.Count - 1, Icon = MenuKit.Icon(GlyphKind.StepRight) }; rightMi.Click += (_, _) => Move(di + 1);
                 flyout.Items.Add(left); flyout.Items.Add(rightMi);
             }
+            if (MainWindow.ScriptingOn && s.Kind == ChainKind.Effect && _engine.TrackDeviceBuiltinKind(_trackId, di) == CustomDevices.CustomDeviceBody.Kind)
+            {
+                var script = new MenuItem { Header = Loc.T("custom.card.edit_script"), Icon = MenuKit.Icon(GlyphKind.Edit) };
+                script.Click += (_, _) => CustomDevices.CustomDeviceBody.Open(_engine, _trackId, di, headerBar, () => { Rebuild(); Changed?.Invoke(); });
+                flyout.Items.Add(script);
+            }
             // This device's page in the user manual (a plug-in gets the plug-ins page).
             var docs = new MenuItem { Header = Loc.T("common.documentation") };
             docs.Click += (_, _) =>

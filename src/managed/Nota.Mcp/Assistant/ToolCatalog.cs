@@ -44,7 +44,31 @@ public sealed class ToolCatalog
         _byName = all.ToDictionary(t => t.Name, StringComparer.Ordinal);
     }
 
-    public ToolDescriptor? Find(string name) => _byName.GetValueOrDefault(name);
+    public ToolDescriptor? Find(string name) => _byName.GetValueOrDefault(name) ?? User.FirstOrDefault(t => t.Name == name);
+
+    private IUserToolSource? _userTools;
+    private IReadOnlyList<ToolDescriptor>? _user;
+
+    /// <summary>The tools users made (specs/127), offered as group "User" beside the built-ins.</summary>
+    public IUserToolSource? UserTools
+    {
+        get => _userTools;
+        set
+        {
+            if (_userTools is not null) _userTools.Changed -= Invalidate;
+            _userTools = value;
+            _user = null;
+            if (value is not null) value.Changed += Invalidate;
+        }
+    }
+
+    private void Invalidate() => _user = null;
+
+    /// <summary>The user tools now, as descriptors whose function runs the tool.</summary>
+    public IReadOnlyList<ToolDescriptor> User => _user ??= (_userTools?.Tools ?? [])
+        .Select(u => new ToolDescriptor(u.Name, u.Description, "User", u.SchemaJson, u.Safety,
+            ParameterDescriptions(JsonDocument.Parse(u.SchemaJson).RootElement), new UserToolFunction(_userTools!, u)))
+        .ToList();
 
     /// <summary>Every [McpServerTool] of Nota.Mcp over <paramref name="services"/> — the
     /// registrations the MCP server gets (engine, dispatch, refresh and the app's singletons).</summary>
@@ -64,6 +88,30 @@ public sealed class ToolCatalog
                 safety ?? Safety.Destroy, ParameterDescriptions(pt.InputSchema), fn));
         }
         return new ToolCatalog(list, services);
+    }
+
+    /// <summary>A user tool as an AIFunction: the arguments as one JSON object to the source.</summary>
+    private sealed class UserToolFunction(IUserToolSource source, UserToolInfo info) : AIFunction
+    {
+        private readonly JsonElement _schema = JsonDocument.Parse(info.SchemaJson).RootElement.Clone();
+        public override string Name => info.Name;
+        public override string Description => info.Description;
+        public override JsonElement JsonSchema => _schema;
+
+        protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
+        {
+            var o = new System.Text.Json.Nodes.JsonObject();
+            foreach (var (k, v) in arguments)
+                o[k] = v switch
+                {
+                    null => null,
+                    JsonElement j => System.Text.Json.Nodes.JsonNode.Parse(j.GetRawText()),
+                    _ => System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(v, McpJsonUtilities.DefaultOptions)),
+                };
+            using var doc = JsonDocument.Parse(o.ToJsonString());
+            string result = await source.InvokeAsync(info.Name, doc.RootElement.Clone(), cancellationToken).ConfigureAwait(false);
+            return JsonDocument.Parse(result).RootElement.Clone();
+        }
     }
 
     private static IReadOnlyList<string> ParameterDescriptions(JsonElement schema)

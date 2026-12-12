@@ -19,6 +19,8 @@ namespace Nota.Mcp;
 public sealed class NotaMcpServer : IAsyncDisposable
 {
     private WebApplication? _app;
+    private IUserToolSource? _userTools;
+    private McpServerPrimitiveCollection<McpServerTool>? _collection;
 
     public bool Running => _app is not null;
     public string? Url { get; private set; }
@@ -27,7 +29,7 @@ public sealed class NotaMcpServer : IAsyncDisposable
     /// <paramref name="configureServices"/> shares extra app singletons (plugin catalog, presets,
     /// exporter, settings…) that tool classes need by constructor injection.</summary>
     public async Task StartAsync(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, int port,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null, IUserToolSource? userTools = null)
     {
         if (_app is not null) return;
 
@@ -53,7 +55,19 @@ public sealed class NotaMcpServer : IAsyncDisposable
             .WithHttpTransport()
             .WithToolsFromAssembly();                        // discovers [McpServerToolType] in this assembly
         // Each tool's [ToolSafety] as the protocol's hints (specs/124 contracts/tools.md).
-        builder.Services.PostConfigure<McpServerOptions>(o => PublishSafety(o.ToolCollection));
+        builder.Services.PostConfigure<McpServerOptions>(o =>
+        {
+            PublishSafety(o.ToolCollection);
+            o.ToolCollection ??= [];
+            // An experimental feature that is off keeps its tools back (specs/127 FR-040).
+            var heldBack = ToolSafety.HeldBack();
+            foreach (var tool in o.ToolCollection.Where(t => heldBack.Contains(t.ProtocolTool.Name)).ToList())
+                o.ToolCollection.Remove(tool);
+            _collection = o.ToolCollection;
+            SyncUserTools();
+        });
+        _userTools = userTools;
+        if (userTools is not null) userTools.Changed += SyncUserTools;
 
         var app = builder.Build();
         app.MapMcp();                                        // Streamable HTTP endpoint at "/"
@@ -75,8 +89,27 @@ public sealed class NotaMcpServer : IAsyncDisposable
         }
     }
 
+    /// <summary>The user tools in the collection follow the source (specs/127 R7): removing and
+    /// adding raises the collection's Changed, which the SDK sends as tools/list_changed.</summary>
+    private void SyncUserTools()
+    {
+        if (_collection is not { } c) return;
+        var want = _userTools?.Tools ?? [];
+        lock (c)
+        {
+            foreach (var old in c.OfType<UserMcpTool>().ToList())
+                if (!want.Contains(old.Info)) c.Remove(old);
+            var have = c.OfType<UserMcpTool>().Select(t => t.Info).ToHashSet();
+            foreach (var info in want)
+                if (!have.Contains(info) && !c.TryGetPrimitive(info.Name, out _)) c.Add(new UserMcpTool(_userTools!, info));
+        }
+    }
+
     public async Task StopAsync()
     {
+        if (_userTools is not null) _userTools.Changed -= SyncUserTools;
+        _userTools = null;
+        _collection = null;
         if (_app is { } a)
         {
             _app = null; Url = null;

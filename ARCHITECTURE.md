@@ -44,6 +44,7 @@ engine embeddable and the UI replaceable.
 | `src/native/nota.engine/modules/media` | Sample buffers, streaming playback, tempo/warp, codecs (`FLAC`, `LAME`), import (`nota_media`). |
 | `src/native/nota.engine/modules/dsp` | Shared C++20 DSP primitives, filters, voices, RT utilities, device & plugin contracts (`nota_dsp`). |
 | `src/native/nota.engine/modules/devices` | Built-in effects, instruments, MIDI FX, racks, and `DeviceIds` registry (`nota_devices`). |
+| `src/native/nota.engine/modules/customdevice` | User-defined devices: the device-program verifier, the interpreter, the intrinsic registry and the Custom device hosts; depends on `dsp` only (`nota_customdevice`). |
 | `src/native/nota.engine/modules/pluginscanner` | Thread-safe `PluginCatalog`, format registry, out-of-process scan + `nota-scanworker` (`nota_pluginscanner`). |
 | `src/native/nota.engine/modules/pluginhost` | JUCE-based VST3/AU hosting, play-head, editor windows, plugin device adapters (`nota_pluginhost`). |
 | `src/native/nota.engine/modules/io` | Audio, MIDI, MPE, ASIO session, and gamepad hardware drivers (`nota_io`). |
@@ -118,7 +119,7 @@ a driver that won't start falls back to WASAPI. Backends report device latency
 
 ### Native module, readability, and formatting gates
 
-The native codebase (`src/native/nota.engine/`) enforces modular boundaries, file readability, and strict C++20 checks across `modules/{math,media,dsp,devices,pluginscanner,pluginhost,io,engine,c_abi}`:
+The native codebase (`src/native/nota.engine/`) enforces modular boundaries, file readability, and strict C++20 checks across `modules/{math,media,dsp,devices,customdevice,pluginscanner,pluginhost,io,engine,c_abi}`:
 
 - **Module DAG & header isolation**: every module exposes only `include/` as `PUBLIC` and keeps `src/` `PRIVATE` (`cmake/NotaModuleHelpers.cmake`). Public headers (`modules/*/include/nota/**`) must stay cycle-free, compile standalone (`test_headers_compile`), and never include third-party SDK headers (`dr_*`, `FLAC`, `lame`, `juce`, `miniaudio`, `rtmidi`, `signalsmith`, `nlohmann`) or OS framework headers. Objective-C++ bridges live exclusively in `*_mac.mm` files (never override `.cpp` language to `OBJCXX`). Central OOP registries (`AudioCodecRegistry`, `DeviceRegistry`, `PluginFormatRegistry`, `AudioDriverRegistry`, `MidiDriverRegistry`) replace monolithic `switch` factories.
 - **File size & decomposition**: public `Engine::*` domain headers under `modules/engine/include/nota/engine/` stay concise (`< 180` lines each). Engine internals are decomposed by domain (`core/`, `model/`, `render/`, `tracks/`, `clips/`, `devices/`, `session/`, `recording/`, `automation/`, `io/`), and larger built-in devices (`> 400` lines) split into focused `Params` / `Dsp` / `Device` files so no `> 1,000`-line monolithic device or engine TU blocks comprehension.

@@ -78,6 +78,7 @@
             <NativeMenuItem Header="{app:T 'main.command_palette'}" app:Commands.Id="view.palette"/>
             <NativeMenuItemSeparator/>
             <NativeMenuItem Header="{app:T 'common.mixer'}" app:Commands.Id="view.mixer"/>
+            <NativeMenuItem Header="{app:T 'scripts.tab'}" app:Commands.Id="view.scripts"/>
             <NativeMenuItem Header="{app:T 'assistant.title'}" app:Commands.Id="view.assistant"/>
             <NativeMenuItem Header="{app:T 'main.mixer_in_its_own_window'}" app:Commands.Id="view.mixerFloat" ToggleType="CheckBox"/>
             <NativeMenuItem Header="{app:T 'midi_routes.title'}" app:Commands.Id="view.midiRoutes" ToggleType="CheckBox"/>
@@ -349,6 +350,10 @@
           <ToggleButton x:Name="MixerToggle" Classes="tp-icon" Click="OnToggleMixerButton">
             <app:Glyph Kind="Mixer" Size="16"/>
           </ToggleButton>
+          <!-- Scripts beside the Assistant (specs/127 FR-005a). Runs view.scripts. -->
+          <ToggleButton x:Name="ScriptsToggle" Classes="tp-icon" Click="OnToggleScriptsButton">
+            <app:Glyph Kind="Doc" Size="16"/>
+          </ToggleButton>
           <!-- Assistant: answers from the manual and Show me (specs/098). Runs view.assistant. -->
           <ToggleButton x:Name="AssistantToggle" Classes="tp-icon" Click="OnToggleAssistantButton">
             <app:Glyph Kind="Assistant" Size="16"/>
@@ -491,7 +496,8 @@
 
 
     <!-- Work area: the body (browser + main view over the Mixer and Detail panels) beside the
-         Assistant panel (specs/098), which takes the full height on the right. The splitter is
+         side area, which takes the full height on the right: Scripts (specs/127) over the
+         Assistant (specs/098), each shown on its own, split by a row splitter when both are. The splitter is
          a 6px grab strip over the 1px seam, like the browser's. -->
     <Grid x:Name="WorkGrid" Background="{DynamicResource Brush.Seam}">
       <Grid.ColumnDefinitions>
@@ -669,8 +675,42 @@
 
       <GridSplitter x:Name="AssistantSplitter" Grid.Column="1" Width="6" MinWidth="0" Margin="-2,0,-4,0"
                     IsVisible="False" Background="Transparent" ResizeDirection="Columns"/>
+      <Grid x:Name="SideDock" Grid.Column="2" Margin="1,0,0,0" IsVisible="False" Background="{DynamicResource Brush.Seam}">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="0"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+      <!-- Scripts panel (specs/127): scripts and your own tools; built on first use. -->
+      <Border x:Name="ScriptsSide" Grid.Row="0" IsVisible="False" ClipToBounds="True"
+              Background="{DynamicResource Brush.BgApp}" BorderThickness="0"
+              CornerRadius="{StaticResource Radius.Docked}">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Height="32" Background="{DynamicResource Brush.Panel}"
+                  BorderBrush="{DynamicResource Brush.Seam}" BorderThickness="0,0,0,1">
+            <Grid Margin="12,0,6,0" ColumnDefinitions="*,Auto,Auto">
+              <TextBlock Text="{app:T 'scripts.tab'}" Classes="Title" VerticalAlignment="Center"/>
+              <Button Grid.Column="1" Classes="ghost" Height="22" Padding="6,0"
+                      Foreground="{DynamicResource Brush.TextTertiary}" Click="OnScriptsNew"
+                      ToolTip.Tip="{app:T 'scripts.new_script'}"
+                      AutomationProperties.Name="{app:T 'scripts.new_script'}">
+                <app:Glyph Kind="Plus"/>
+              </Button>
+              <Button Grid.Column="2" Classes="ghost" Height="22" Margin="2,0,0,0" Padding="6,0"
+                      Foreground="{DynamicResource Brush.TextTertiary}" Click="OnScriptsClose"
+                      ToolTip.Tip="{app:T 'scripts.close'}"
+                      AutomationProperties.Name="{app:T 'scripts.close'}">
+                <app:Glyph Kind="Close"/>
+              </Button>
+            </Grid>
+          </Border>
+          <ContentControl x:Name="ScriptsHost"/>
+        </DockPanel>
+      </Border>
+      <GridSplitter x:Name="SideSplitter" Grid.Row="1" Height="6" MinHeight="0" Margin="0,-3,0,-3"
+                    IsVisible="False" Background="Transparent" ResizeDirection="Rows"/>
       <!-- Assistant panel (specs/098): a chat answered from the user manual. -->
-      <Border x:Name="AssistantPanel" Grid.Column="2" Margin="1,0,0,0" IsVisible="False" ClipToBounds="True"
+      <Border x:Name="AssistantPanel" Grid.Row="2" IsVisible="False" ClipToBounds="True"
               Background="{DynamicResource Brush.BgApp}" BorderThickness="0"
               CornerRadius="{StaticResource Radius.Docked}">
         <DockPanel>
@@ -711,6 +751,7 @@
           <ContentControl x:Name="AssistantHost"/>
         </DockPanel>
       </Border>
+      </Grid>
     </Grid>
   </DockPanel>
     <!-- MIDI-learn glass: highlights mappable controls + captures the learn click. -->

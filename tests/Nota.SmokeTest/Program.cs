@@ -7,6 +7,10 @@
 using Nota.Infrastructure;
 using Nota.SmokeTest;
 
+// Scripting (specs/127) is an experimental feature, off by default in the app; the smoke test
+// exercises it, so it is on here. CustomDeviceTests.RunFlags checks it off.
+Nota.Application.Features.FeatureFlags.Override(Nota.Application.Features.FeatureFlags.Scripting, true);
+
 int failures = 0;
 void Check(bool cond, string label)
 {
@@ -583,6 +587,34 @@ if (args.Length >= 1 && args[0] == "--language-project")
 {
     foreach (var (ok, label) in LanguageProjectTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "LANGUAGE PROJECT PASSED" : $"LANGUAGE PROJECT FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+
+// Scripts and user tools alone (specs/127): `--scripting`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--scripting")
+{
+    Console.WriteLine("-- scripting: scripts and user tools --");
+    foreach (var (ok, label) in ScriptingTests.RunAll()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "SCRIPTING PASSED" : $"SCRIPTING FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+
+// Custom audio effects alone (specs/127 step 4): `--custom-devices`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--custom-devices")
+{
+    Console.WriteLine("-- custom devices: DSP scripts in the engine --");
+    foreach (var (ok, label) in CustomDeviceTests.RunAll()) Check(ok, label);
+    foreach (var (ok, label) in CustomDeviceTests.RunFlags()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "CUSTOM DEVICES PASSED" : $"CUSTOM DEVICES FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+
+// The custom-effect cost comparison alone (SC-012, for interpreter work): `--custom-cost`.
+if (args.Length >= 1 && args[0] == "--custom-cost")
+{
+    Console.WriteLine("-- custom devices: cost against built-in effects --");
+    foreach (var (ok, label) in CustomDeviceTests.RunCost()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "CUSTOM COST PASSED" : $"CUSTOM COST FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 
@@ -16725,6 +16757,12 @@ foreach (var (ok, label) in EditToolTests.Run()) Check(ok, label);
 // --- project: content-addressed bundle (samples / plugin states named by hash) ---
 Console.WriteLine("-- project: content-addressed bundle --");
 foreach (var (ok, label) in BundleContentTests.Run()) Check(ok, label);
+
+// --- scripting: scripts and user tools (specs/127) ---
+Console.WriteLine("-- scripting: scripts and user tools --");
+foreach (var (ok, label) in ScriptingTests.RunAll()) Check(ok, label);
+foreach (var (ok, label) in CustomDeviceTests.RunAll()) Check(ok, label);
+foreach (var (ok, label) in CustomDeviceTests.RunFlags()) Check(ok, label);
 foreach (var (ok, label) in LanguageProjectTests.Run()) Check(ok, label);
 Console.WriteLine("-- project: version history --");
 foreach (var (ok, label) in HistoryTests.Run()) Check(ok, label);

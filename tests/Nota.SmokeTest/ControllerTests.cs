@@ -324,6 +324,7 @@ internal static class ControllerTests
         var noPages = new List<string>();
         foreach (var (section, kind, key) in known)
         {
+            if (DevicePageCatalog.PagesFromProgram(section, kind)) continue;   // a custom device: its program's parameters
             int t = e.AddInstrumentTrack();
             DeviceAddress a;
             switch (section)

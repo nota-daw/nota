@@ -94,12 +94,19 @@ public enum MidiTargetKind
     // row (ParamIndex); a scene is its row (ParamIndex) alone. A row is a position in the grid, as
     // on a pad grid: a mapping drives whatever slot or scene sits at that row.
     SessionSlotLaunch, SessionSceneLaunch,
+    // A user tool (specs/127 T039). Appended: saved as an int, with the tool's stable id in
+    // midimap.json's Key so a rename keeps the mapping. A note or button runs it with its
+    // defaults; a CC sets its first number parameter.
+    UserTool,
 }
 
 /// <summary>Stable identity of a mappable control. TrackId is a runtime engine id;
 /// persistence translates it to/from a track position (see the project DTOs).</summary>
-public readonly record struct MidiTarget(MidiTargetKind Kind, int TrackId, int DeviceIndex, int ParamIndex, int Sub = -1)
+public readonly record struct MidiTarget(MidiTargetKind Kind, int TrackId, int DeviceIndex, int ParamIndex, int Sub = -1, string? Key = null)
 {
+    /// <summary>A user tool, by its stable id (specs/127 T039).</summary>
+    public static MidiTarget UserTool(Guid id) => new(MidiTargetKind.UserTool, -1, -1, -1, -1, id.ToString("N"));
+
     /// <summary>A rack chain device's parameter: chain and slot packed in <see cref="Sub"/>.</summary>
     public static MidiTarget RackChainDeviceParam(int track, int rack, int chain, int slot, int p)
         => new(MidiTargetKind.RackChainDeviceParam, track, rack, p, chain * 1024 + slot);

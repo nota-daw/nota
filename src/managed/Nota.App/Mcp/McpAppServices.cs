@@ -96,6 +96,38 @@ public sealed class McpService(
     IProcessCpu processCpu, Nota.App.Controllers.ControllerService controllers, Nota.App.Controllers.ControlApplier applier)
 {
     private readonly NotaMcpServer _server = new();
+    private readonly object _catalogGate = new();
+    private Nota.Mcp.Assistant.ToolCatalog? _catalog;
+    private Nota.Scripting.Tools.UserToolRegistry? _scripting;
+
+    /// <summary>The user tools (specs/127): published by the server, offered by the Assistant,
+    /// and the AI's drafts go to it. Set once at startup, before the server starts.</summary>
+    public Nota.Scripting.Tools.UserToolRegistry? Scripting
+    {
+        get => _scripting;
+        set
+        {
+            _scripting = value;
+            lock (_catalogGate)
+                if (_catalog is not null) _catalog.UserTools = value;
+        }
+    }
+
+    /// <summary>The built-in operations over <see cref="BuildToolServices"/>, shared by the
+    /// Assistant and scripts. Built on first use (reflecting ~400 tools takes a moment).</summary>
+    public Nota.Mcp.Assistant.ToolCatalog Catalog
+    {
+        get
+        {
+            lock (_catalogGate)
+                return _catalog ??= new Func<Nota.Mcp.Assistant.ToolCatalog>(() =>
+                {
+                    var c = Nota.Mcp.Assistant.ToolCatalog.Build(BuildToolServices());
+                    c.UserTools = _scripting;
+                    return c;
+                })();
+        }
+    }
 
     public bool Running => _server.Running;
     public string? Url => _server.Url;
@@ -142,6 +174,9 @@ public sealed class McpService(
         s.AddSingleton(processCpu);
         s.AddSingleton<IProjectKeyAccess>(new ProjectKeyAccess(transport));
         s.AddSingleton<IThemeAccess>(new ThemeAccess());
+        if (_scripting is { } drafts) s.AddSingleton<IScriptDrafts>(drafts);
+        // Custom devices (specs/127 step 4): resolved when a tool runs, from the app's container.
+        s.AddSingleton<ICustomDeviceAuthoring>(_ => App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
     }
 
     /// <summary>Reconcile the server with <see cref="Settings.McpEnabled"/> / <see cref="Settings.McpPort"/>.</summary>
@@ -152,7 +187,7 @@ public sealed class McpService(
         {
             if (s.McpEnabled && !_server.Running)
             {
-                await _server.StartAsync(engine, dispatch, refresh, s.McpPort, ShareServices);
+                await _server.StartAsync(engine, dispatch, refresh, s.McpPort, ShareServices, _scripting);
                 log.Info($"MCP server listening on {_server.Url} (loopback)");
             }
             else if (!s.McpEnabled && _server.Running)

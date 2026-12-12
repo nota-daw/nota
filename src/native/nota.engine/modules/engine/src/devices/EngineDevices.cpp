@@ -231,6 +231,7 @@ Instrument* DeviceOps::editStateInstrument(int32_t trackId, int32_t deviceIndex,
 void DeviceOps::pushInstrumentEdit(int32_t trackId, int32_t deviceIndex, int32_t chain, std::vector<uint8_t> before,
     std::vector<uint8_t> after, MixKind kind) {
     if (before.empty() || after == before) return;
+    if (rt_.historySuspended()) return; // specs/127 R5
     rt_.redoStack_.clear();
     // Inside an open undo group (a whole pattern written step by step), the edits of one
     // instrument fold into the group's entry for it: the first `before`, the latest `after`.

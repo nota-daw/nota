@@ -1568,6 +1568,10 @@ Places where a screen's needs override a general rule, kept on purpose:
 - **The clip editors moved their controls (#1224):** the settings strip, the second header
   row and the audio editor's column became one side panel with a section rail; every
   control kept a home (the control map in specs/125, FR-030).
+- **Geist Mono in the Scripts editor (specs/127):** code needs its columns, so the editor
+  sets script text in Geist Mono (`NotaFonts.CodeFamily`, which the values overlay leaves
+  alone in every look). Syntax is told by weight and ink only — keywords and `nota.` calls
+  600, strings ink 2, comments ink 3 — never by hue. Everything around the editor stays Geist.
 - **Primary actions by weight, not colour**: Nota has no solid-orange action button.
 - **No in-window menubar row.** macOS uses the system menu; Windows / Linux keep the native
   menu bar. The title bar is 32.

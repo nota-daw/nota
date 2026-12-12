@@ -33,6 +33,8 @@ public partial class MainWindow
         Keys.SetTip(AutomationToggle, Loc.T("main.menu_keys.show_parameter_automation_lanes_a"), "view.automation");
         Keys.SetTip(MixerToggle, Loc.T("main.menu_keys.show_or_hide_the_mixer"), "view.mixer");
         Keys.SetTip(AssistantToggle, Loc.T("assistant.toggle_tip"), "view.assistant");
+        Keys.SetTip(ScriptsToggle, Loc.T("scripts.tab_tip"), "view.scripts");
+        ScriptsToggle.IsVisible = ScriptingOn;
         foreach (var (c, id) in new (Control, string)[]
                  {
                      (RecordBtn, "transport.record"), (LoopRecordCell, "transport.loopRecordMode"), (MetronomeBtn, "transport.metronome"),
@@ -48,6 +50,7 @@ public partial class MainWindow
             RemoveWithSeparatorAbove(menu, "prefs.open");
         }
         if (!HasMenuKey) RemoveWithSeparatorAbove(menu, "view.menuBar");   // macOS: the menu is in the system bar (#518)
+        if (!ScriptingOn) RemoveWithSeparatorAbove(menu, "view.scripts");  // Settings › Experimental (specs/127 FR-040)
         Collect(menu);
         // A key a menu item carries reaches every scope on macOS: the conflict check reads which.
         // macOS: Settings… lives in the app menu (App.axaml), which carries its key too.

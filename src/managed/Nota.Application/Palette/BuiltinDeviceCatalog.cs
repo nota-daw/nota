@@ -17,6 +17,9 @@ public enum BuiltinDeviceType { Instrument, AudioEffect, MidiEffect }
 /// (instrument kind / built-in effect kind / MIDI effect kind).</summary>
 public sealed record BuiltinDevice(string Name, BuiltinDeviceType Type, int Kind, string Sub, SemanticDescriptor Descriptor)
 {
+    /// <summary>The experimental feature that offers it (Nota.Application.Features.FeatureFlags), or null.</summary>
+    public string? Feature { get; init; }
+
     /// <summary>The browser library key ("bi:6", "be:2", "bm:0") — favourites, tags, frecency.</summary>
     public string LibraryKey => Type switch
     {
@@ -162,6 +165,9 @@ public static class BuiltinDeviceCatalog
         new("Nota Color", A, 27, Loc.T("palette.devices.color"), D("pitch", "color bass spectral resonator",
             "bright clean", "", "bass synth", "tuning", "dubstep",
             Loc.T("palette.devices.color_description"))),
+        new("Custom audio effect", A, 28, Loc.T("palette.devices.custom"), D("custom", "script dsp programmable",
+            "", "", "", "", "",
+            Loc.T("palette.devices.custom_description"))) { Feature = Nota.Application.Features.FeatureFlags.Scripting },
         new("Nota Vocoder", A, 26, Loc.T("palette.devices.vocoder"), D("vocoder", "talkbox robot choir channel",
             "metallic vintage", "", "vocals synth", "modulation", "synthwave",
             Loc.T("palette.devices.shapes_this_tracks_sound_with"))),
@@ -210,6 +216,10 @@ public static class BuiltinDeviceCatalog
             "", "", "keys synth", "", "",
             Loc.T("palette.devices.splits_notes_across_chains_of"))),
     };
+
+    /// <summary>The devices the browser and the palette offer in this run: those of an
+    /// experimental feature that is off (Settings › Experimental) are left out.</summary>
+    public static IEnumerable<BuiltinDevice> Offered => All.Where(d => Nota.Application.Features.FeatureFlags.IsOn(d.Feature));
 
     public static IEnumerable<BuiltinDevice> OfType(BuiltinDeviceType t) => All.Where(d => d.Type == t);
 

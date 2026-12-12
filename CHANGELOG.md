@@ -22,6 +22,65 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Added
+- **Settings › Experimental** (specs/127). A new page for features that are still being tried
+  out, one switch each, off by default; a change applies the next time Nota starts. The
+  first is **Scripting**: the Scripts panel, your own tools and custom devices below appear
+  only with it on. A project that already holds custom devices still opens and plays them.
+- **Custom audio effects** (specs/127). **Custom audio effect** (browser › Audio effects ›
+  Custom) is an effect you write: a short script in a JavaScript subset with `params`, `state`
+  and a `process(l, r)` that runs for every sample, from a library of filters, delay buffers,
+  oscillators, smoothing and conversions (`lowpass`, `svf`, `buffer`, `lfo`, `dbToGain`…). It
+  runs inside the engine like a built-in effect: its parameters are knobs on the card, with
+  automation and MIDI Learn. **Edit** (or **Edit script** in the card's right-click menu)
+  opens the script — so does **Edit custom device script** in the command palette, for the
+  selected device or the track's first; a chip in the editor's header shows how much of each
+  audio block the script takes. Names complete as you type, it is
+  checked as you type, with the line of any error, and **Apply** (Ctrl+S) swaps it in while
+  playing with a 10 ms cross-fade, as one undo step, keeping the values of knobs that kept
+  their name. A script that produces a non-finite value or makes the audio drop out stops and
+  passes the sound through, and the card says why with **Turn on**. A script from another
+  Nota stays off until you allow it, and the Scripts panel's trust bar counts it. Every
+  applied script is also kept in your library, so a device pasted from another project still
+  finds it. The Assistant can read a custom device, check a script and leave a draft
+  (`draft_custom_device`) that runs only once you apply it; with an editor open, "this" means
+  that device.
+- **Scripts and your own tools** (specs/127). A new **Scripts** panel on the right, above
+  the Assistant (both can be open at once; View → Scripts or the title-bar key), runs
+  JavaScript that calls any of Nota's MCP operations as `nota.<operation>()`; a run is
+  one undo step and is reverted, with the failing line, on an error, a limit or Stop.
+  `export default tool({...})` makes a script your own tool with parameters: it is offered
+  in the command palette under **Your tools**, where a tool with parameters opens a form
+  (value bars, switches, choices, a track) before it runs; it can have a key in Settings ›
+  Shortcuts › Your tools and a MIDI mapping (MIDI Learn on the Scripts panel's Run button:
+  a note runs it, a knob sets its first number parameter, one movement is one undo step);
+  and it is published to the MCP server and the Assistant as `user_<name>`. The AI can
+  draft a new version of a tool, shown in the editor as a diff, which runs only after you
+  allow it. Scripts can be embedded in a project (format v38); one from outside this Nota
+  stays off until you allow it, and **Review** shows each with its text or its changes
+  since you last allowed it. The Assistant knows which script is open, so
+  "fix this" works, and its draft appears in the open editor.
+- **Scripts that listen** (specs/127). `on(event, handler, options)` runs a handler when
+  something happens: the transport starts or stops, a bar or beat, a section, the tempo, a
+  macro or parameter, a MIDI note or CC, the selection, a Session clip or scene launch, with a
+  filter (`{ section: "Chorus" }`). A listener's edits are performance, like automation: they
+  never enter the undo history, and when the transport stops the values it moved go back
+  (**Restore**, the default; a value you moved by hand meanwhile goes back to yours) or stay
+  (`onStop: "keep"`). One run at a time per listener, only the latest waiting event kept,
+  limits of 50 ms; three failures in a row turn a listener off and say so in the console. A
+  listener can change the project but not delete. The inspector's **Listens to** lists each
+  one, and the list tags a script that listens. Listeners start when the script is allowed
+  and on, so a trusted project's start when it opens.
+- **Tool patches** (specs/127). Draw a tool as boxes and wires instead of code: **New tool
+  patch** in the Scripts list opens the **Patch editor**. Pick boxes from the browser
+  (events, every operation, your own tools, logic and values), drag from an output to an
+  input to wire them; a wire that cannot work turns red and says why, and a box with a
+  problem is outlined in red. Values you don't wire are set on the box. **On run** makes the
+  patch a tool (in the palette, on a key or MIDI, for the Assistant), the event boxes make
+  it listen like a script. Every change is one Undo step and is saved at once; **Show as
+  script** prints the JavaScript it runs as. A failed run marks the box it stopped at. The
+  Assistant can draft a patch (`draft_tool_patch`) for you to allow.
+
 ## [0.62.3] — 2026-12-09
 
 ### Added

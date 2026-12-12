@@ -200,6 +200,7 @@ public partial class MainWindow : Window
         applier.TrackSelectRequested += id => Timeline.SelectTrackFromOutside(id);
         applier.BeatsPerBar = () => Timeline.BeatsPerBar;
         applier.ToggleLoop = () => vm.Transport.LoopOn = !vm.Transport.LoopOn;
+        applier.RunUserTool = OnMidiUserTool;
         _controllers = App.Services.GetRequiredService<Nota.App.Controllers.ControllerService>();
         _midiRoutes = App.Services.GetRequiredService<Nota.Application.Midi.MidiRouteResolver>();
         _controllers.AttachLearn(_learn);
@@ -584,6 +585,7 @@ public partial class MainWindow : Window
         };
         _session.SlotEditRequested += (t, s) => OpenSessionClipEditor(t, s);
         _session.ShowInModularRequested += id => ShowInModular(id);   // specs/095
+        InitScriptEvents();   // script listeners (specs/127 step 2)
         _session.ItemDropped += OnSessionDrop;                        // browser drag & drop (M7-5)
         HookSessionDeviceMoves(_session);                             // a device card dropped on a column (specs/043)
         _session.ArrangementChanged += () => Timeline.Refresh();      // M5-6
@@ -733,6 +735,8 @@ public partial class MainWindow : Window
             if (_deviceChain is { } dc && dc.TrackId > 0) dc.Refresh();
             if (_session?.IsVisible == true) _session.Refresh();   // session tools edit slots + scenes
         };
+        App.Services.GetRequiredService<Nota.Scripting.ScriptingService>();   // user tools before the server lists tools
+        App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>();
         _ = App.Services.GetRequiredService<McpService>().ApplyAsync();
 
         // TEMP visual-check hook (NOTA_DEBUG_SESSION) — Amplifier card on an audio track.

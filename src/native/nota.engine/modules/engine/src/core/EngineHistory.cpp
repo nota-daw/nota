@@ -5,6 +5,7 @@
 
 #include "core/EnginePrelude.h"
 #include <nota/math/Constants.h>
+#include <nota/customdevice/CustomDeviceApi.h>
 #include "core/EngineRuntime.h"
 #include "recording/RecordingOps.h"
 #include "model/Track.h"
@@ -29,6 +30,7 @@ namespace nota::detail {
 
 void EngineRuntime::pushUndo() {
     if (!authoring_) return;
+    if (historySuspended()) return; // a listener's edit: performance, not history (specs/127 R5)
     // Inside an undo group only the first snapshot counts (endUndoGroup keeps the pre-group
     // graph), so later ones aren't stacked: a gesture of many edits (a kit filling a Drum
     // Rack's pads) would otherwise push the older history off the depth limit.
@@ -256,8 +258,11 @@ bool EngineRuntime::applyMix(const MixChange& c, bool after) {
     if (c.kind == MixKind::DeviceNotes) {                                     // specs/049: an EQ-8's labels and notes
         auto* dev = devices().deviceAt(c.trackId, c.deviceIndex);
         const auto at = static_cast<size_t>(v);
-        if (!dev || !dynamic_cast<const dsp::capabilities::ISlotAnnotationDevice*>(dev) || at >= noteStates_.size())
-            return false; // gone (or no longer annotatable): skip
+        if (!dev ||
+            (!dynamic_cast<const dsp::capabilities::ISlotAnnotationDevice*>(dev) &&
+                !customdevice::asCustomDevice(dev)) ||
+            at >= noteStates_.size())
+            return false; // gone (or no longer a device whose state steps): skip
         const auto& st = noteStates_[at];
         dev->setState(st.data(), static_cast<int32_t>(st.size()));
         return true;
@@ -385,6 +390,7 @@ void EngineRuntime::endMixGesture(int32_t handle) {
     if (it == mixGestures_.end()) return;
     OpenMixGesture g = std::move(*it);
     mixGestures_.erase(it);
+    if (historySuspended()) return; // specs/127 R5
     std::vector<MixChange> changes;
     for (auto& c : g.targets) {
         float v = 0.0f;

@@ -30,6 +30,9 @@ public sealed class ControlApplier(IAudioEngine engine)
     /// selection, or the first four bars). Set by the main window; the fallback toggles the
     /// engine's region with the same four-bar default.</summary>
     public Action? ToggleLoop { get; set; }
+    /// <summary>Run a user tool (specs/127 T039): null runs it with its defaults, a value 0..1
+    /// goes into its first number parameter. Set by the main window.</summary>
+    public Action<MidiTarget, double?>? RunUserTool { get; set; }
 
     /// <summary>A Select button asked for this track (the main window selects it like a header click).</summary>
     public event Action<int>? TrackSelectRequested;

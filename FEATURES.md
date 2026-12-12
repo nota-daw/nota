@@ -21,6 +21,7 @@ Contents
 - [Windows and interface](#windows-and-interface)
 - [Preferences](#preferences)
 - [MCP / AI control](#mcp--ai-control)
+- [Scripts and your own tools](#scripts-and-your-own-tools)
 - [Other](#other)
 
 ---
@@ -2015,6 +2016,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   text (application menu, open and save panels) follows the language from the next start. The
   Remote phone page, MCP tool descriptions and logs are not translated.
 - **Shortcuts**: every keyboard shortcut, editable (custom keys, conflicts, reset); mouse gestures for reference.
+- **Experimental**: switches for features still being tried out, off by default and read at
+  start (the page says when a change waits for the next start). The first is **Scripting**.
 - Settings, logs and autosaves live in `~/Library/Application Support/Nota/` (macOS) and
   `%APPDATA%\Nota` (Windows).
 
@@ -2108,6 +2111,76 @@ Coverage:
 - **MIDI devices and MIDI Learn over MCP**: list connected MIDI inputs, toggle listening,
   survey the controller's CCs and notes, view and edit bindings (range, inversion,
   deletion), and enter learn mode.
+
+---
+
+## Scripts and your own tools
+
+An experimental feature: everything below is offered only with Settings › Experimental ›
+**Scripting** on (off by default). With it off a project's custom devices still open and play.
+
+- **Scripts panel** on the right, above the Assistant (View → Scripts, the title-bar key, the
+  palette's Show scripts); with both open they split the height (drag the splitter, double-click
+  it to reset). A picker with the project's scripts and the library's, a code editor (line
+  numbers, syntax by weight, the failing line marked), Run / Stop (Ctrl+Enter, Ctrl+S saves),
+  a folding tool section and a console with the run's log lines.
+- **JavaScript over every MCP operation**: a script calls `nota.<operation>({...})` for any
+  tool the MCP server has (`nota.list()`, `nota.describe(name)`), plus `log`, `warn`,
+  `clamp`, `jitter`, `seed`. A run is **one undo step**; an error, a limit or Stop reverts
+  it and says the line. Sandboxed: no files, network, timers or .NET; limits of 2 s,
+  10 M statements, 64 MB and a recursion depth of 256.
+- **Your own tools**: `export default tool({ name, description, can, params, run })` with
+  typed parameters (`number`, `int`, `percent`, `ms`, `yesNo`, `text`, `choice`, `track`,
+  `clip`, `device`). A tool is published as `user_<name>` to the MCP server and the
+  Assistant (live: an edit or turning it off updates the list) and appears in the command
+  palette under **Your tools** (a tool with parameters opens a form there: value bars,
+  switches, choices, a track; Enter runs). `can` (read / change / destroy) caps what it may
+  call; a deleting call asks first from the panel.
+- **Keys and MIDI for your tools**: each tool is a key action in Settings › Shortcuts ›
+  Your tools (kept by the tool's id, so a rename keeps the key); MIDI Learn maps a
+  controller to the open tool's Run button — a note or button runs it with its defaults, a
+  knob sets its first number parameter (runs coalesced, one movement one undo step).
+- **AI drafts**: the AI can list and read your tools and propose a new version
+  (`list_user_tools`, `read_user_tool`, `draft_user_tool`); a draft never runs until you
+  **Allow** it, and your allowed version keeps working meanwhile; the editor shows the draft
+  as a diff (added and removed lines marked). The Assistant knows which
+  script is open ("fix this", "add a parameter"); `read_user_tool` without an id reads it, and
+  a draft for it shows in the editor at once.
+- **Listeners**: `on(event, handler, { onStop, ...filter })` for `transportStart`,
+  `transportStop`, `bar`, `beat`, `section`, `tempo`, `macro`, `param`, `midiNote`, `midiCc`,
+  `selection`, `clipLaunch`, `sceneLaunch`, late by at most one UI frame. Edits a listener makes
+  leave no undo step; on stop they are restored (default, a hand edit meanwhile becomes the
+  value to restore) or kept. One run at a time per listener, the latest event kept; 50 ms,
+  500 k statements, 16 MB; three failures in a row turn it off. Change, never destroy. The
+  inspector's Listens to shows each with its filter, On stop and whether it is on.
+- **Tool patches**: a tool drawn as boxes and wires in the **Patch editor** (New tool patch
+  in the Scripts list). Boxes: 14 events, every catalogue operation, the user's tools, If,
+  For each, Repeat, Print, Math, Compare, And/Or/Not, values (number, text, yes/no, track,
+  random, tool parameter, get), lists. Event wires dashed, value wires solid, checked as you
+  wire (a refused wire says why); unwired inputs set on the box; errors outlined on the box,
+  a failed run's box too. Undo / Redo, saved on every change; Show as script prints the
+  JavaScript it lowers to (read-only). Saved as `<id>.patch.json` in the library or the
+  project. MCP `draft_tool_patch` drafts one for review.
+- **Trust**: scripts are saved in the library or embedded in the project (format v38). A
+  project's script from outside this Nota opens off until you allow it; changing a script
+  outside Nota turns it off again. **Review** lists them, each with its text or its changes
+  since you last allowed it here: Allow one, Allow all or Keep off.
+- **Custom audio effect** (device kind 28, browser › Audio effects › Custom): an effect written
+  as a DSP script (a JavaScript subset: `params` of hz, db, percent, ms, choice, toggle; `state`;
+  fixed-bound `for` loops; helper functions) compiled to a verified device program that the
+  engine's `customdevice` module interprets on the audio thread with no allocation or locks.
+  Library: math and conversions, smoothing, filters (lowpass, highpass, bandpass, svf, ladder,
+  biquad, allpass), oscillators and `lfo`, envelope follower, sample and hold, delay `buffer`s,
+  a scope tap. Knobs on the
+  card per parameter (automation, MIDI Learn); Edit (or Edit script in the card's menu, or
+  Edit custom device script in the palette) opens the script window, with a CPU chip for the
+  share of each block the script takes: names complete and the script is checked as you
+  type, Apply (Ctrl+S) is one undo step with a 10 ms cross-fade, values carried over by name.
+  Faults (non-finite output, dropout, over-run) stop it and pass the audio through, shown on
+  the card with Turn on; an untrusted script passes through until allowed. Saved in the
+  project as `custom/<fingerprint>.js` and kept in the data folder's `scripting/devices/`, where
+  a project missing one finds it; the Scripts panel's trust bar counts untrusted devices. MCP `list_dsp_library`, `read_custom_device`,
+  `check_dsp`, `draft_custom_device`.
 
 ---
 

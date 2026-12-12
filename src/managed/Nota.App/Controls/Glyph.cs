@@ -38,6 +38,7 @@ internal enum GlyphKind
     Arrangement, Session, Modular, Keyboard, Sliders, Downloads, Star, StarFilled, Bookmark, Doc, Midi, Map, History, Sidebar, Options, Search, CaretRight, CaretDown, Levels, Gamepad, Phone, Plug, Library, Appearance, Shortcuts, MidiPort, Action, Track, Device, Preset, Patch, PatchCable, Loop, Overdub, Replace, Speaker, SpeakerMute, SpeakerLow, SpeakerHigh, Metronome, Follow, Snap, Automation, Mixer, Apple, Windows, Linux, ChainLink, Update,
     Output, Globe,                 // Settings → Outputs and Language
     Lock, LockOpen,                // a reference (read-only) clip in the multi-clip editor, and the unlocked toggle
+    Flask,                         // Settings › Experimental: features that are still being tried out
     DockIn,                        // PopOut's opposite: bring a floating window back into the main one
     Expand, Shrink,                // a panel filling the window, and back to its split
     TurnGrid,                      // the Session toolbar's key that turns the grid: scenes down ↔ across (specs/108)
@@ -608,6 +609,7 @@ internal sealed class Glyph : Control
         // A padlock, shut and open: a clip locked as reference in the multi-clip editor (specs/029).
         [GlyphKind.Lock] = ("M5 11 h14 v10 h-14 z M8 11 v-3 a4 4 0 0 1 8 0 v3", null),
         [GlyphKind.LockOpen] = ("M5 11 h14 v10 h-14 z M8 11 v-3 a4 4 0 0 1 7.8 -1.2", null),
+        [GlyphKind.Flask] = ("M9 3 h6 M10 3 v6 l-5.5 10 a1.5 1.5 0 0 0 1.3 2 h12.4 a1.5 1.5 0 0 0 1.3 -2 l-5.5 -10 v-6 M7.5 15 h9", null),
         [GlyphKind.Eye] = ("M2 12 Q7 5 12 5 Q17 5 22 12 Q17 19 12 19 Q7 19 2 12 Z M15 12 A3 3 0 1 1 9 12 A3 3 0 1 1 15 12", null),
         [GlyphKind.EyeOff] = ("M4 4 L20 20 M9 6 Q16 3 22 12 Q20 15 18 16 M6 8 Q4 9 2 12 Q7 19 12 19 Q14 19 16 18", null),
         // Two arrows out to opposite corners (fill the window), and the same arrows turned in.

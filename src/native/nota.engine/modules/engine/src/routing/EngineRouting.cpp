@@ -375,6 +375,10 @@ bool EngineRuntime::setTrackSendConnections(int32_t trackId, const std::vector<s
     std::vector<size_t> order;
     if (!mainAudioOrder(candidate, order)) return false;
     pushUndo();
+    if (historySuspended() || undoStack_.empty()) { // specs/127 R5: no step to carry the sends
+        republishWithTrackRaw(trackId, nt);
+        return true;
+    }
     auto* entry = &undoStack_.back();
     if (undoGroupDepth_ > 0)
         for (size_t i = undoGroupBase_; i < undoStack_.size(); ++i)

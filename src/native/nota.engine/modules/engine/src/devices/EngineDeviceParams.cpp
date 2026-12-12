@@ -9,6 +9,7 @@
 #include "devices/DeviceOps.h"
 #include "model/Graph.h"
 #include "model/Track.h"
+#include "nota/customdevice/CustomDeviceApi.h"
 #include "nota/devices/DeviceIds.h"
 #include "nota/dsp/DeviceRegistry.h"
 #include "nota/dsp/capabilities/ISlotAnnotationDevice.h"
@@ -27,7 +28,8 @@ namespace nota::detail {
 float DeviceOps::deviceParamDefault(int32_t t, int32_t d, int32_t p) const {
     auto* dev = deviceAt(t, d);
     if (!dev) return 0.0f;
-    if (dev->builtinKind() < 0) return dev->getParam(p); // plugin: keep current
+    if (dev->builtinKind() < 0) return dev->getParam(p);                                  // plugin: keep current
+    if (auto* custom = customdevice::asCustomDevice(dev)) return custom->paramDefault(p); // the program knows
     auto fresh = dsp::DeviceRegistry::createChainEffect(dev->builtinKind());
     return fresh ? fresh->getParam(p) : dev->getParam(p);
 }
@@ -176,7 +178,14 @@ bool DeviceOps::setEqBandText(
     eq->setSlotAnnotationText(band, label, note);
     auto after = dev->getState();
     if (after == before) return false;
-    // One mix-only undo step that swaps the device's annotation state (specs/049).
+    pushDeviceStateStep(trackId, deviceIndex, std::move(before), std::move(after));
+    return true;
+}
+
+// One mix-only undo step that swaps a device's state blob: an EQ-8's annotations (specs/049),
+// a custom device's program and values (specs/127).
+void DeviceOps::pushDeviceStateStep(
+    int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before, std::vector<uint8_t> after) {
     rt_.noteStates_.push_back(std::move(before));
     rt_.noteStates_.push_back(std::move(after));
     const auto at = static_cast<float>(rt_.noteStates_.size() - 2);
@@ -187,6 +196,14 @@ bool DeviceOps::setEqBandText(
     }
     rt_.redoStack_.clear();
     compactNoteStates();
+}
+
+bool DeviceOps::recordDeviceState(int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before) {
+    auto* dev = deviceAt(trackId, deviceIndex);
+    if (!dev) return false;
+    auto after = dev->getState();
+    if (after == before) return false;
+    pushDeviceStateStep(trackId, deviceIndex, std::move(before), std::move(after));
     return true;
 }
 

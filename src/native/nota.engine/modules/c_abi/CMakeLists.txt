@@ -18,6 +18,7 @@ set(NOTA_C_ABI_SOURCES
     src/nota_engine_rack_midi.cpp
     src/nota_engine_import.cpp
     src/nota_engine_audition.cpp
+    src/nota_engine_custom.cpp
     src/nota_encoder.cpp
     src/abi_pluginscanner.cpp
 )
@@ -42,6 +43,7 @@ target_link_libraries(nota_engine
         nota::core
         nota::engine
         nota::devices
+        nota::customdevice
         nota::dsp
         nota::media
         nota::io

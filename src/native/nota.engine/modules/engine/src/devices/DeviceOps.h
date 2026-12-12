@@ -234,6 +234,9 @@ class DeviceOps {
         int32_t atIndex); // ... or of the copied MIDI effect (one of the two at a time)
     void setLatencyConfigurationParam(Device& device, int32_t param, float value);
     void compactNoteStates(bool force = false);
+    void pushDeviceStateStep(
+        int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before, std::vector<uint8_t> after);
+    bool recordDeviceState(int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before);
 
   private:
     std::shared_ptr<Instrument> cloneInstrumentBody(const Instrument& src) const;

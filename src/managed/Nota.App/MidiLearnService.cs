@@ -54,6 +54,8 @@ public sealed class MidiLearnService
     public event Action? ArmedChanged;
     public event Action? PendingChanged;
     public event Action? MappingsChanged;
+    /// <summary>Every control event drained (isNote, channel, number, value), for script listeners (specs/127).</summary>
+    public event Action<bool, int, int, int>? Incoming;
 
     /// <summary>Learn mode: controls highlight and a click selects a target to bind.</summary>
     public bool Armed
@@ -278,6 +280,7 @@ public sealed class MidiLearnService
             // discover, and it never binds — a key let go after clicking a control isn't a choice.
             bool noteOff = kind == MidiSourceKind.Note && value == 0;
             if (!noteOff) RecordSeen(kind == MidiSourceKind.Note, channel, number, value);
+            Incoming?.Invoke(kind == MidiSourceKind.Note, channel, number, value);
 
             if (_pending is { } p && !noteOff)
             {
@@ -332,6 +335,23 @@ public sealed class MidiLearnService
 
     private void Apply(MidiMapping m, int value127)
     {
+        if (m.Target.Kind == MidiTargetKind.UserTool)
+        {
+            // A note or a gamepad button fires the tool with its defaults on the press; a CC,
+            // an axis or a phone control sets its first number parameter (specs/127 T039).
+            bool button = m.SourceKind == MidiSourceKind.Note
+                || (m.SourceKind == MidiSourceKind.Gamepad && !GamepadControls.IsAxis(m.Number));
+            if (button)
+            {
+                bool on = value127 > 0;
+                if (on != m.TriggerLatch) { m.TriggerLatch = on; if (on) _applier.RunUserTool?.Invoke(m.Target, null); }
+                return;
+            }
+            double norm = Math.Clamp(value127 / 127.0, 0, 1);
+            if (m.Invert) norm = 1.0 - norm;
+            _applier.RunUserTool?.Invoke(m.Target, m.RangeMin + norm * (m.RangeMax - m.RangeMin));
+            return;
+        }
         if (m.SourceKind == MidiSourceKind.Note)
         {
             // A note-on fires a button, with its velocity for a clip launch (#601); its note-off
@@ -398,6 +418,8 @@ public sealed class MidiLearnService
         public string DisplayName { get; set; } = "";
         /// <summary>A per-track phone control's track (−1 = none).</summary>
         public int ScopeTrackIndex { get; set; } = -1;
+        /// <summary>A user tool's stable id (specs/127 T039); null for every other target.</summary>
+        public string? Key { get; set; }
     }
 
     public void SaveMappings(string bundleDir)
@@ -421,6 +443,7 @@ public sealed class MidiLearnService
                 Invert = m.Invert,
                 DisplayName = m.DisplayName,
                 ScopeTrackIndex = m.ScopeTrackId > 0 ? IndexOfTrackId(m.ScopeTrackId) : -1,
+                Key = t.Key,
             });
         }
         var json = System.Text.Json.JsonSerializer.Serialize(list, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
@@ -446,7 +469,7 @@ public sealed class MidiLearnService
                     _mappings.Add(new MidiMapping
                     {
                         Target = new MidiTarget(kind, trackId, d.DeviceIndex,
-                            kind == MidiTargetKind.PluginParam ? PluginParamIndex(trackId, d) : d.ParamIndex),
+                            kind == MidiTargetKind.PluginParam ? PluginParamIndex(trackId, d) : d.ParamIndex, -1, d.Key),
                         DisplayName = d.DisplayName,
                         SourceKind = (MidiSourceKind)d.SourceKind,
                         Channel = d.Channel,

@@ -137,6 +137,7 @@ target_link_libraries(nota_engine_core
         nota::io
     PRIVATE
         nota::math
+        nota::customdevice
         nota::pluginhost
         nota::pluginscanner
 )
