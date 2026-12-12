@@ -11,6 +11,7 @@ public domain, or AGPL-compatible copyleft.
 | Dependency | Version | Purpose | License | Status |
 |---|---|---|---|---|
 | .NET runtime | 10 | Managed runtime | MIT | ✅ in use |
+| [Roslyn](https://github.com/dotnet/roslyn/blob/main/License.txt) | .NET 10 SDK | Microsoft.CodeAnalysis and Microsoft.CodeAnalysis.CSharp (architecture tests only) | MIT | ✅ SDK compiler assemblies, excluded from desktop distribution |
 | Avalonia | 12 | UI framework | MIT | ✅ in use |
 | Avalonia.Headless | 12.1.4 | Tempo interaction test harness (test only) | MIT | ✅ in use — package license expression checked |
 | JUCE | 8.0.14 | Plugin hosting (VST3 / AU) | **AGPL-3.0** | ✅ in use — CPM release tarball — see note 1 |

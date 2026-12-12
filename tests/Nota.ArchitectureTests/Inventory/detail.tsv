@@ -1,0 +1,9 @@
+path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/DetailWindow.cs	DetailWindow	011-editor-host	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.Detail.cs	MainWindow	011-editor-host	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.Detail.cs	MainWindow.BuildClipEditor	011-editor-host	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.Detail.cs	MainWindow.FollowClips	011-editor-host	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.Detail.cs	MainWindow.FollowSessionSlot	011-editor-host	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.Detail.cs	MainWindow.FollowTrack	011-editor-host	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.Detail.cs	MainWindow.ShowDevices	011-editor-host	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MainWindow.DetailWindow.cs	MainWindow	011-editor-host	seed	unreviewed	-	-	-	-
