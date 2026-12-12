@@ -123,12 +123,13 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
 
     public IReadOnlyList<ScriptItem> Items
     {
-        get { lock (_gate) return _items.ToList(); }
+        // An embedded copy shadows the library item until the project closes.
+        get { lock (_gate) return _items.GroupBy(i => i.Id).Select(g => g.Last()).ToList(); }
     }
 
     public ScriptItem? Find(Guid id)
     {
-        lock (_gate) return _items.FirstOrDefault(i => i.Id == id);
+        lock (_gate) return _items.LastOrDefault(i => i.Id == id);
     }
 
     public ScriptTrustState TrustOf(ScriptItem item) =>
@@ -143,6 +144,16 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
         string? problem = Save(item, source, allowRename: false);
         if (problem is not null) item.DeclarationError = problem;
         return item;
+    }
+
+    public void SavePatch(ScriptItem item, string source)
+    {
+        if (TrustOf(item) != ScriptTrustState.Untrusted) { Save(item, source, allowRename: false); return; }
+        // Layout edits are not permission to evaluate a project patch.
+        item.Source = source;
+        item.Version++;
+        if (item.Origin == ScriptOrigin.Library) _library.Save(item);
+        Changed?.Invoke();
     }
 
     /// <summary>Save new text for an item (FR-008). Written in this Nota, so it stays allowed. The

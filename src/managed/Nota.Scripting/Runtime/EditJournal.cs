@@ -66,12 +66,12 @@ public sealed class EditJournal(IAudioEngine engine)
             }
             case "set_master_volume":
                 KeepValue(("master", 0, 0), () => engine.MasterVolume, engine.SetMasterVolume); break;
-            case "set_track_mute" when Info(track) is { } i:
-                Keep(("mute", track, 0), () => engine.SetTrackMute(track, i.Muted != 0)); break;
-            case "set_track_solo" when Info(track) is { } i:
-                Keep(("solo", track, 0), () => engine.SetTrackSolo(track, i.Soloed != 0)); break;
-            case "set_track_arm" when Info(track) is { } i:
-                Keep(("arm", track, 0), () => engine.SetTrackArmed(track, i.Armed != 0)); break;
+            case "set_track_mute" when Info(track) is not null:
+                KeepValue(("mute", track, 0), () => Info(track)?.Muted ?? float.NaN, v => engine.SetTrackMute(track, v != 0)); break;
+            case "set_track_solo" when Info(track) is not null:
+                KeepValue(("solo", track, 0), () => Info(track)?.Soloed ?? float.NaN, v => engine.SetTrackSolo(track, v != 0)); break;
+            case "set_track_arm" when Info(track) is not null:
+                KeepValue(("arm", track, 0), () => Info(track)?.Armed ?? float.NaN, v => engine.SetTrackArmed(track, v != 0)); break;
             case "set_send":
             {
                 int bus = Int(args, "returnBus");
@@ -81,14 +81,14 @@ public sealed class EditJournal(IAudioEngine engine)
             case "set_device_bypass":
             {
                 int device = Int(args, "deviceIndex");
-                bool was = engine.DeviceBypassed(track, device);
-                Keep(("bypass", track, device), () => engine.SetDeviceBypassed(track, device, was));
+                KeepValue(("bypass", track, device), () => engine.DeviceBypassed(track, device) ? 1 : 0,
+                    v => engine.SetDeviceBypassed(track, device, v != 0));
                 break;
             }
             case "set_track_monitor":
             {
-                bool was = engine.GetTrackMonitor(track);
-                Keep(("monitor", track, 0), () => engine.SetTrackMonitor(track, was));
+                KeepValue(("monitor", track, 0), () => engine.GetTrackMonitor(track) ? 1 : 0,
+                    v => engine.SetTrackMonitor(track, v != 0));
                 break;
             }
             case "play" or "stop":

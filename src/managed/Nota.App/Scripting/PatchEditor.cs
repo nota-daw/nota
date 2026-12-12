@@ -219,7 +219,7 @@ internal sealed class PatchEditor : NotaWindow
         _runError = null;
         _runErrorBox = null;
         _saving = true;
-        try { _svc.Save(_item, _doc.ToJson(), allowRename: false); }
+        try { _svc.SavePatch(_item, _doc.ToJson()); }
         finally { _saving = false; }
         Show();
     }

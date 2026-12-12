@@ -5,6 +5,7 @@
 
 #include "devices/RackOps.h"
 
+#include "nota/customdevice/CustomDeviceApi.h"
 #include "nota/devices/racks/RackCore.h"
 #include "nota/dsp/Device.h"
 #include "nota/engine/Engine.h"
@@ -151,6 +152,13 @@ int32_t Engine::RackChain::deviceCount() const {
     int32_t di = -1;
     int32_t ci = -1;
     return resolve(p, di, ci) ? p->runtime.racks().chainDeviceCount(trackId_, di, ci) : 0;
+}
+customdevice::ICustomDevice* Engine::RackChain::custom(int32_t slot) const {
+    std::shared_ptr<Engine::Impl> p;
+    int32_t di = -1, ci = -1;
+    if (!resolve(p, di, ci)) return nullptr;
+    auto* rack = p->runtime.racks().coreAt(trackId_, di);
+    return rack ? customdevice::asCustomDevice(rack->chainDeviceAt(ci, slot)) : nullptr;
 }
 int32_t Engine::RackChain::deviceKind(int32_t slot) const {
     std::shared_ptr<Engine::Impl> p;

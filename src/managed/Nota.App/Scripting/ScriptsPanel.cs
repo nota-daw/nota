@@ -195,6 +195,10 @@ internal sealed partial class ScriptsPanel : Grid
         _svc.Changed += () => Dispatcher.UIThread.Post(Refresh);
         if (Devices is { } devices) devices.Changed += () => Dispatcher.UIThread.Post(Refresh);
         // A listener started, stopped or turned itself off: the inspector's "Listens to" follows.
+        _svc.Host.ListenerConsole += (id, line) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_item?.Id == id) AddConsole(line);
+        });
         _svc.Host.ListenersChanged += () => Dispatcher.UIThread.Post(() => _inspector.Show(_item));
         Refresh();
     }
@@ -567,15 +571,17 @@ internal sealed partial class ScriptsPanel : Grid
     private async void AllowProject()
     {
         var items = _svc.ProjectItems.Where(i => _svc.TrustOf(i) == ScriptTrustState.Untrusted).ToList();
-        var devices = Devices is { } d ? d.Devices().Where(x => d.NeedsTrust(x.Track, x.Device)).ToList() : [];
+        var devices = Devices is { } d ? d.Devices().Where(x => d.NeedsTrust(x.Track, x.Device, x.Chain)).ToList() : [];
         if (items.Count + devices.Count == 0) return;
         var engine = App.Services?.GetService(typeof(Nota.Application.IAudioEngine)) as Nota.Application.IAudioEngine;
         var names = items.Select(i => i.Name).Concat(devices.Select(x =>
-            engine is null ? "" : engine.GetTrackName(x.Track) + " · " + engine.DeviceName(x.Track, x.Device)));
+            engine is null ? "" : engine.GetTrackName(x.Track) + " · " + (x.Chain == 0
+                ? engine.DeviceName(x.Track, x.Device)
+                : engine.RackDevChainDeviceName(x.Track, x.Chain - 2, x.Device >> 16, x.Device & 0xffff))));
         if (!await _ask(Loc.T("scripts.trust.allow_all"), Loc.F("scripts.trust.allow_all_confirm", items.Count + devices.Count, string.Join(", ", names)), Loc.T("scripts.trust.allow_all")))
             return;
         foreach (var i in items) _svc.Allow(i);
-        foreach (var x in devices) Devices?.Allow(x.Track, x.Device);
+        foreach (var x in devices) Devices?.Allow(x.Track, x.Device, x.Chain);
     }
 
     // T048: each item with its text or its diff against the version last allowed here.

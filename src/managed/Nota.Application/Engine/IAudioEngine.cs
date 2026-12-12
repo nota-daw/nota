@@ -1417,10 +1417,10 @@ public interface IAudioEngine : IDisposable
     /// cross-fade and keeps parameter values by id. Null on success. <paramref name="checkpoint"/>
     /// makes it one undo step; after undo, <see cref="CustomFingerprint"/> names the program to
     /// set again (without a checkpoint).</summary>
-    CustomProgramError? CustomSetProgram(int trackId, int deviceIndex, byte[] program, bool checkpoint = false);
+    CustomProgramError? CustomSetProgram(int trackId, int deviceIndex, byte[] program, bool checkpoint = false, int chain = 0);
     CustomFault CustomFault(int trackId, int deviceIndex);
     void CustomClearFault(int trackId, int deviceIndex);
-    void CustomSetTrusted(int trackId, int deviceIndex, bool trusted);
+    void CustomSetTrusted(int trackId, int deviceIndex, bool trusted, int chain = 0);
     /// <summary>The share of a block's duration the device's program takes, smoothed over the
     /// last live blocks (real time only): 0 when it does not run, above 1 the audio drops out; −1
     /// when the device is not custom.</summary>
@@ -1430,7 +1430,7 @@ public interface IAudioEngine : IDisposable
     /// <summary>The SHA-256 (hex) of the program the device should run (the last set, or the one
     /// restored state names after undo or a project opening), or with <paramref name="running"/>
     /// the one it runs now. Empty for a device that is not custom; all zeros for none.</summary>
-    string CustomFingerprint(int trackId, int deviceIndex, bool running = false);
+    string CustomFingerprint(int trackId, int deviceIndex, bool running = false, int chain = 0);
     /// <summary>A parameter slot's value in its display unit (Hz, dB, ms…).</summary>
     double CustomParamDisplay(int trackId, int deviceIndex, int slot);
     /// <summary>The custom device module's self-tests: failures and a line per check.</summary>

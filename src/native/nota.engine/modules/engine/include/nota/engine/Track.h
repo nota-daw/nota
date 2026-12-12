@@ -52,6 +52,7 @@ class NOTA_ENGINE_CORE_API Engine::Track {
     int32_t returnIndex() const;
     bool meter(float& pkL, float& pkR, float& rmsL, float& rmsR) const;
     int32_t latencySamples() const;
+    void refreshDelayCompensation();
 
     bool isFrozen() const;
     int64_t beginFreeze(double lengthBeats, double tailSec = 2.0, double startBeat = 0.0);

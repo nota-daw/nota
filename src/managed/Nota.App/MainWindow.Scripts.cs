@@ -289,7 +289,7 @@ public partial class MainWindow
     {
         if (!Guid.TryParseExact(target.Key, "N", out var id)) return;
         _midiTools ??= new ControlRuns(RunUserToolFromControlAsync, a => Dispatcher.UIThread.Post(a, DispatcherPriority.Render),
-            () => Engine.BeginUndoGroup(), () => Engine.EndUndoGroup(), TimeSpan.FromSeconds(1));
+            () => Engine.BeginUndoGroup(), () => Engine.EndUndoGroup(), TimeSpan.FromSeconds(1), () => Engine.CancelUndoGroup());
         if (_midiToolsTick is null)
         {
             _midiToolsTick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };

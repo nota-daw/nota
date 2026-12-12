@@ -76,7 +76,7 @@ constexpr uint32_t tag(const char (&s)[5]) noexcept {
 }
 
 bool readParams(Reader& r, ProgramImage& img) {
-    const uint32_t n = r.count<uint16_t>(40);
+    const uint32_t n = r.count<uint16_t>(38);
     for (uint32_t i = 0; i < n && r.ok(); ++i) {
         ParamDef p;
         p.id = r.get<uint32_t>();

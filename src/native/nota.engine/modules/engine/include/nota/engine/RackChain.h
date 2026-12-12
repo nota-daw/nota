@@ -11,6 +11,10 @@
 #include <memory>
 #include <string>
 
+namespace nota::customdevice {
+class ICustomDevice;
+}
+
 namespace nota {
 
 class NOTA_ENGINE_CORE_API Engine::RackChain {
@@ -88,6 +92,7 @@ class NOTA_ENGINE_CORE_API Engine::RackChain {
     void openDeviceEditor(int32_t dev);
     int32_t deviceCount() const;
     int32_t deviceKind(int32_t slot) const;
+    customdevice::ICustomDevice* custom(int32_t slot) const;
     std::string deviceName(int32_t slot) const;
     int32_t deviceParamCount(int32_t slot) const;
     std::string deviceParamName(int32_t slot, int32_t param) const;

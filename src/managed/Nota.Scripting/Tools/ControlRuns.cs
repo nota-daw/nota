@@ -22,18 +22,19 @@ public sealed class ControlRuns
 
     private readonly Func<Guid, double?, Task<bool>> _run;
     private readonly Action<Action> _post;
-    private readonly Action _beginGroup, _endGroup;
+    private readonly Action _beginGroup, _endGroup, _cancelGroup;
     private readonly long _pauseMs;
     private readonly Dictionary<Guid, State> _tools = new();
 
     /// <param name="run">Runs the tool (null = defaults, else the first number parameter, 0..1); true when it went well.</param>
     /// <param name="post">Schedules work for the next UI frame.</param>
-    public ControlRuns(Func<Guid, double?, Task<bool>> run, Action<Action> post, Action beginGroup, Action endGroup, TimeSpan pause)
+    public ControlRuns(Func<Guid, double?, Task<bool>> run, Action<Action> post, Action beginGroup, Action endGroup, TimeSpan pause, Action cancelGroup)
     {
         _run = run;
         _post = post;
         _beginGroup = beginGroup;
         _endGroup = endGroup;
+        _cancelGroup = cancelGroup;
         _pauseMs = (long)pause.TotalMilliseconds;
     }
 
@@ -84,7 +85,7 @@ public sealed class ControlRuns
             if (!ok)
             {
                 s.HasValue = false;
-                if (s.Open) Close(s);
+                if (s.Open) { s.Open = false; _cancelGroup(); }
                 return;
             }
         }

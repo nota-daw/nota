@@ -44,13 +44,13 @@ public sealed partial class NotaEngine
         return error;
     }
 
-    public CustomProgramError? CustomSetProgram(int trackId, int deviceIndex, byte[] program, bool checkpoint = false)
+    public CustomProgramError? CustomSetProgram(int trackId, int deviceIndex, byte[] program, bool checkpoint = false, int chain = 0)
     {
         ThrowIfDisposed();
         IntPtr handle = LoadCustom(program, out var error);
         if (handle == IntPtr.Zero) return error;
         // The engine takes the program in every case.
-        return NativeMethods.CustomSet(_handle, trackId, AudioChain, deviceIndex, handle, checkpoint ? 1 : 0) == NativeMethods.NotaResult.Ok
+        return NativeMethods.CustomSet(_handle, trackId, chain, deviceIndex, handle, checkpoint ? 1 : 0) == NativeMethods.NotaResult.Ok
             ? null
             : new CustomProgramError(-1, -1, "That device is not a custom device.");
     }
@@ -65,8 +65,8 @@ public sealed partial class NotaEngine
     public void CustomClearFault(int trackId, int deviceIndex)
     { ThrowIfDisposed(); NativeMethods.CustomClearFault(_handle, trackId, AudioChain, deviceIndex); }
 
-    public void CustomSetTrusted(int trackId, int deviceIndex, bool trusted)
-    { ThrowIfDisposed(); NativeMethods.CustomSetTrusted(_handle, trackId, AudioChain, deviceIndex, trusted ? 1 : 0); }
+    public void CustomSetTrusted(int trackId, int deviceIndex, bool trusted, int chain = 0)
+    { ThrowIfDisposed(); NativeMethods.CustomSetTrusted(_handle, trackId, chain, deviceIndex, trusted ? 1 : 0); }
 
     public float CustomLoad(int trackId, int deviceIndex)
     { ThrowIfDisposed(); return NativeMethods.CustomLoad(_handle, trackId, AudioChain, deviceIndex); }
@@ -77,11 +77,11 @@ public sealed partial class NotaEngine
         return NativeMethods.CustomTapRead(_handle, trackId, AudioChain, deviceIndex, tap, into, into.Length);
     }
 
-    public string CustomFingerprint(int trackId, int deviceIndex, bool running = false)
+    public string CustomFingerprint(int trackId, int deviceIndex, bool running = false, int chain = 0)
     {
         ThrowIfDisposed();
         var buf = new byte[32];
-        return NativeMethods.CustomFingerprint(_handle, trackId, AudioChain, deviceIndex, running ? 1 : 0, buf) != 0
+        return NativeMethods.CustomFingerprint(_handle, trackId, chain, deviceIndex, running ? 1 : 0, buf) != 0
             ? Convert.ToHexStringLower(buf)
             : "";
     }

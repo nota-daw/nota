@@ -34,6 +34,7 @@ internal static class CustomDeviceTests
             foreach (var r in TremoloAndSwap(dir)) yield return r;
             foreach (var r in UndoAndTrust(dir)) yield return r;
             foreach (var r in SaveAndOpen(dir)) yield return r;
+            foreach (var r in RackRoundTrip(dir)) yield return r;
             foreach (var r in Assistant(dir)) yield return r;
             foreach (var r in Cost(dir)) yield return r;
         }
@@ -344,7 +345,7 @@ internal static class CustomDeviceTests
                 using var e = new NotaEngine();
                 var svc = new CustomDeviceService(e, new TrustStore(Path.Combine(dir, "trust")));
                 new ProjectStore { CustomDevices = svc }.Load(e, project);
-                var (t, d) = svc.Devices().Single();
+                var (t, d, _) = svc.Devices().Single();
                 var dry = new float[512 * 2];
                 e.RenderOffline(dry, 512, Sr);
                 bool runs = e.CustomFingerprint(t, d, running: true) == fp && e.CustomFault(t, d).State == CustomFaultState.Running;
@@ -447,7 +448,6 @@ internal static class CustomDeviceTests
         yield return (nan.Ok && fault.State == CustomFaultState.NonFinite && Math.Abs(through - 1) < 0.01
             && stopped.Take(64).All(x => x == 0f),
             $"a script that makes infinities is stopped: its block silent, then audio passes through ({fault.State}, {through:F3})");
-        e.CustomClearFault(t, d);
         service.Apply(t, d, CustomDeviceService.StarterScript);
         double back = Rms(Render(e), 4800, 38400) / dryRms;
         yield return (e.CustomFault(t, d).State == CustomFaultState.Running && Math.Abs(back - 1) < 0.01,
@@ -634,6 +634,31 @@ internal static class CustomDeviceTests
             $"Allow turns it on ({allowed:F3})");
     }
 
+    private static IEnumerable<(bool, string)> RackRoundTrip(string dir)
+    {
+        string project = Path.Combine(dir, "rack.nota");
+        string source = Device("    return [l * x, r * x];", parms: "x: number(0.5, 0, 1)");
+        var trust = new TrustStore(Path.Combine(dir, "trust-rack"));
+        string fp;
+        {
+            var (e, t, d) = Make(dir);
+            using var owner = e;
+            var svc = new CustomDeviceService(e, trust);
+            fp = svc.Apply(t, d, source).Fingerprint;
+            yield return (fp.Length == 64, "a unitless one-character parameter is accepted");
+            int rack = e.GroupDevices(t, -1, 0, false, d, 1);
+            yield return (rack >= 0 && svc.Devices().Any(x => x.Chain != 0), "grouped custom effect stays discoverable");
+            new ProjectStore { CustomDevices = svc }.Save(e, new TransportState(120, 1, false, false), project);
+        }
+        using var reopened = new NotaEngine();
+        var service = new CustomDeviceService(reopened, trust);
+        new ProjectStore { CustomDevices = service }.Load(reopened, project);
+        reopened.RenderOffline(new float[256], 128, Sr);
+        yield return (File.Exists(Path.Combine(project, "custom", fp + ".js")) &&
+            service.Devices().Any(x => x.Chain != 0 && reopened.CustomFingerprint(x.Track, x.Device, true, x.Chain) == fp),
+            "a rack child regains its program from the project bundle");
+    }
+
     private static IEnumerable<(bool, string)> SaveAndOpen(string dir)
     {
         string project = Path.Combine(dir, "project.nota");
@@ -659,7 +684,7 @@ internal static class CustomDeviceTests
             var service = new CustomDeviceService(e, new TrustStore(trustDir));
             var store = new ProjectStore { CustomDevices = service };
             store.Load(e, project);
-            var (t, d) = service.Devices().Single();
+            var (t, d, _) = service.Devices().Single();
             e.RenderOffline(new float[256], 128, Sr);
             bool runs = e.CustomFingerprint(t, d, running: true) == fp && e.CustomFault(t, d).State == CustomFaultState.Running;
             yield return (runs && service.SourceOf(t, d) == source, "an opened project's custom device runs its script again");
@@ -676,7 +701,7 @@ internal static class CustomDeviceTests
             using var e = new NotaEngine();
             var service = new CustomDeviceService(e, new TrustStore(trustDir), withLibrary ? libDir : null);
             new ProjectStore { CustomDevices = service }.Load(e, project);
-            var (t, d) = service.Devices().Single();
+            var (t, d, _) = service.Devices().Single();
             e.RenderOffline(new float[256], 128, Sr);
             bool runs = e.CustomFingerprint(t, d, running: true) == fp && service.SourceOf(t, d) == source;
             yield return (withLibrary ? runs : !runs && service.SourceOf(t, d) is null,

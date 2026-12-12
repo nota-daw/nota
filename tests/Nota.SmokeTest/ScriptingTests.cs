@@ -79,9 +79,9 @@ internal static class ScriptingTests
         var posted = new Queue<Action>();
         var ran = new List<double?>();
         TaskCompletionSource<bool>? inFlight = null;
-        int begun = 0, ended = 0;
+        int begun = 0, ended = 0, cancelled = 0;
         var runs = new Nota.Scripting.Tools.ControlRuns((_, v) => { ran.Add(v); inFlight = new(); return inFlight.Task; },
-            posted.Enqueue, () => begun++, () => ended++, TimeSpan.FromSeconds(1));
+            posted.Enqueue, () => begun++, () => ended++, TimeSpan.FromSeconds(1), () => cancelled++);
         var tool = Guid.NewGuid();
         void Frame() { while (posted.Count > 0) posted.Dequeue()(); }
         for (int i = 1; i <= 10; i++) runs.Push(tool, i / 10.0, 0);
@@ -102,6 +102,10 @@ internal static class ScriptingTests
         Frame();
         inFlight!.SetResult(true);
         yield return (ran.Count == 3 && ran[2] is null && begun == 1, "a button runs with the defaults, no movement");
+        runs.Push(tool, 0.5, 3000);
+        Frame();
+        inFlight!.SetResult(false);
+        yield return (cancelled == 1 && ended == 1 && !runs.Moving, "failed MIDI movement cancels its outer undo group");
     }
 
     // T042: the draft's diff in order, with the moved and changed lines where they are.
@@ -388,6 +392,21 @@ internal static class ScriptingTests
 
     private static IEnumerable<(bool, string)> Trust(ScriptingService s, string dir)
     {
+        var local = s.Create("Shared", "on('bar', () => log(1));");
+        var project = (Nota.Application.IProjectScripts)s;
+        project.Apply([new Nota.Application.ProjectScript(local.Id, "script", "Shared", local.Source, 1, "", "", true)]);
+        yield return (s.Items.Count(x => x.Id == local.Id) == 1 && s.Find(local.Id)?.Origin == ScriptOrigin.Project,
+            "scripting: an embedded listener shadows its library copy");
+        project.Apply([]);
+        yield return (s.Find(local.Id) == local, "scripting: closing the project restores the library copy");
+        s.Delete(local);
+        var patch = new Nota.Scripting.Patches.PatchDocument("tool", "Imported");
+        patch.AddBlock("event.run", 0, 0, id: "go");
+        project.Apply([new Nota.Application.ProjectScript(Guid.NewGuid(), "toolPatch", "Imported", patch.ToJson(), 1, "", "", true)]);
+        var imported = s.ProjectItems.Single();
+        s.SavePatch(imported, imported.Source + " ");
+        yield return (s.TrustOf(imported) == ScriptTrustState.Untrusted && imported.Tool is null,
+            "scripting: editing a project patch does not grant trust");
         const string src = "export default tool({ name: 'From elsewhere', run() { return 1; } });";
         var id = Guid.NewGuid();
         ((Nota.Application.IProjectScripts)s).Apply([new Nota.Application.ProjectScript(id, "script", "From elsewhere", src, 3, "", "", true)]);

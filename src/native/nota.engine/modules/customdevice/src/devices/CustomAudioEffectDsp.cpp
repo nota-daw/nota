@@ -31,6 +31,11 @@ void CustomAudioEffect::adoptPending() noexcept {
     }
     LoadedProgram* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
     if (next == nullptr) return;
+    // A fault belongs to the displaced program. Never crossfade its bad output into the fix.
+    if (fault_.exchange(0, std::memory_order_acq_rel) != 0 && current_ != nullptr) {
+        retire(current_);
+        current_ = nullptr;
+    }
     fading_ = current_;
     fadeLeft_ = fading_ != nullptr ? fadeLength_ : 0;
     current_ = next;

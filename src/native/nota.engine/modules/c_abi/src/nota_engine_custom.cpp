@@ -10,6 +10,8 @@
 #include "nota/engine/DeviceChain.h"
 #include "nota/engine/Engine.h"
 #include "nota/engine/Track.h"
+#include "nota/engine/Rack.h"
+#include "nota/engine/RackChain.h"
 #include "nota_engine_internal.h"
 
 #include <algorithm>
@@ -32,7 +34,16 @@ using nota::customdevice::ICustomDevice;
 constexpr double kLoadRate = 48000.0;
 
 ICustomDevice* customAt(const NotaEngine* e, int32_t trackId, int32_t chain, int32_t deviceIndex) {
-    if (e == nullptr || chain != 0) return nullptr;
+    if (e == nullptr || deviceIndex < 0) return nullptr;
+    // Zero is the track chain. For rack children, chain encodes the rack address + 2
+    // and the high 16 bits of deviceIndex select its chain (low 16 bits select the effect).
+    if (chain != 0) {
+        if (chain < 0 && chain > nota::engine::kNestedRackBase + 2) return nullptr;
+        if (chain < INT32_MIN + 2) return nullptr;
+        return nota::c_abi::rackHandle(nota::c_abi::ceng(e), trackId, chain - 2)
+            .chain(deviceIndex >> 16)
+            .custom(deviceIndex & 0xffff);
+    }
     return nota::c_abi::trackHandle(nota::c_abi::ceng(e), trackId).devices().device(deviceIndex).custom();
 }
 
@@ -77,13 +88,17 @@ NotaResult nota_engine_custom_set(NotaEngine* e, int32_t track_id, int32_t chain
     std::unique_ptr<NotaCustomProgram> owned(program);
     ICustomDevice* device = customAt(e, track_id, chain, device_index);
     if (device == nullptr || !owned || !owned->program) return NOTA_ERR_INVALID_ARG;
-    auto handle = nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).devices().device(device_index);
+    if (chain != 0 && checkpoint != 0) return NOTA_ERR_INVALID_ARG;
+    auto track = nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id);
+    const auto oldLatency = track.latencySamples();
+    auto handle = chain == 0 ? track.devices().device(device_index) : nota::Engine::Device{};
     std::vector<uint8_t> before;
     if (checkpoint != 0) {
         before.resize(static_cast<size_t>(std::max(0, handle.getState(nullptr, 0))));
         handle.getState(before.data(), static_cast<int32_t>(before.size()));
     }
     device->setProgram(std::move(owned->program));
+    if (track.latencySamples() != oldLatency) track.refreshDelayCompensation();
     if (checkpoint != 0) handle.recordStateStep(before.data(), static_cast<int32_t>(before.size()));
     return NOTA_OK;
 }
