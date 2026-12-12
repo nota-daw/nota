@@ -35,12 +35,17 @@ public sealed class RunTransaction(IAudioEngine engine, IEngineDispatch dispatch
         _open = true;
     }
 
-    public Task CommitAsync()
+    public Task CommitAsync(RunTransaction? parent = null)
     {
         if (!_open) return Task.CompletedTask;
         return dispatch.InvokeAsync(() =>
         {
             if (undoable) engine.EndUndoGroup();
+            if (parent is not null)
+            {
+                parent.Journal.Absorb(Journal);
+                parent.Undoable |= Undoable;
+            }
             Journal.Clear();
             refresh.Refresh();
             return true;

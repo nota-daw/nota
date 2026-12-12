@@ -53,7 +53,9 @@ public sealed partial class DspCompiler
     }
 
     /// <summary>Check and compile <paramref name="source"/>. Never throws.</summary>
-    public static DspCompileResult Compile(string source, DspIntrinsics lib)
+    public static DspCompileResult Compile(string source, DspIntrinsics lib) => Compile(source, lib, []);
+
+    internal static DspCompileResult Compile(string source, DspIntrinsics lib, IReadOnlyList<uint> slotIds)
     {
         Module module;
         try
@@ -66,7 +68,9 @@ public sealed partial class DspCompiler
         }
         try
         {
-            return new DspCompiler(lib).Build(module);
+            var compiler = new DspCompiler(lib);
+            compiler._program.SlotIds.AddRange(slotIds);
+            return compiler.Build(module);
         }
         catch (DspError e)
         {
@@ -199,8 +203,15 @@ public sealed partial class DspCompiler
                 throw new DspError(value, "A parameter is percent(…), db(…), hz(…), ms(…), cents(…), noteValue(…), number(…), int(…), choice(…) or toggle(…).");
             var args = call.Arguments;
             double A(int i, double def) => i < args.Count ? ConstOf(args[i]) : def;
-            byte slot = (byte)_params.Count;
             uint id = DspParam.IdOf(name);
+            int index = _program.SlotIds.IndexOf(id);
+            if (index < 0)
+            {
+                index = _program.SlotIds.Count;
+                if (index >= MaxParams) throw new DspError(prop, "All 64 automation slots are in use or reserved.");
+                _program.SlotIds.Add(id);
+            }
+            byte slot = (byte)index;
             var none = Array.Empty<string>();
             DspParam param = helper.Name switch
             {
@@ -381,7 +392,7 @@ public sealed partial class DspCompiler
         _ => null,
     };
 
-    private static double FoldCall(DspOp op, double[] a) => op switch
+    private static double? FoldCall(DspOp op, double[] a) => op switch
     {
         DspOp.Sin => Math.Sin(a[0]), DspOp.Cos => Math.Cos(a[0]), DspOp.Tan => Math.Tan(a[0]), DspOp.Tanh => Math.Tanh(a[0]),
         DspOp.Exp => Math.Exp(a[0]), DspOp.Log => a[0] > 0 ? Math.Log(a[0]) : 0, DspOp.Sqrt => a[0] > 0 ? Math.Sqrt(a[0]) : 0,
@@ -390,7 +401,7 @@ public sealed partial class DspCompiler
         DspOp.Min => Math.Min(a[0], a[1]), DspOp.Max => Math.Max(a[0], a[1]),
         DspOp.Clamp => Math.Max(a[1], Math.Min(a[2], a[0])),
         DspOp.Wrap => a[1] == 0 ? 0 : a[0] - a[1] * Math.Floor(a[0] / a[1]),
-        _ => 0,
+        _ => null,
     };
 
     // ---- helpers ---------------------------------------------------------------------

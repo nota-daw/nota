@@ -154,6 +154,17 @@ public sealed class EditJournal(IAudioEngine engine)
         Clear();
     }
 
+    // The outer run owns the first value captured across all successful nested calls.
+    internal void Absorb(EditJournal child)
+    {
+        foreach (var key in child._order)
+        {
+            var entry = child._entries[key];
+            if (_entries.TryAdd(key, entry)) _order.Add(key);
+            else _entries[key].Last = entry.Last;
+        }
+    }
+
     public void Clear()
     {
         _entries.Clear();

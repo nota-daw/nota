@@ -35,7 +35,13 @@ public sealed partial class ScriptHost : IDisposable
     private readonly IArrangementRefresh _refresh;
     private readonly BlockingCollection<Action> _queue = new();
     private readonly Thread _worker;
+    private readonly object _runs = new();
+    private readonly HashSet<CancellationTokenSource> _pending = [];
     private CancellationTokenSource? _current;
+    // Worker-only context inherited by nested user tools.
+    private RunTransaction? _parent;
+    private bool _inListener;
+    private EditJournal? _restore;
 
     [ThreadStatic] private static int _depth;
 
@@ -53,7 +59,7 @@ public sealed partial class ScriptHost : IDisposable
     }
 
     /// <summary>A run is going on (Stop has something to stop).</summary>
-    public bool Busy => _current is not null;
+    public bool Busy { get { lock (_runs) return _pending.Count != 0; } }
 
     /// <summary>Run a script. Never call from the worker; a nested run (a user tool calling a user
     /// tool) goes through <see cref="RunNested"/>.</summary>
@@ -61,19 +67,40 @@ public sealed partial class ScriptHost : IDisposable
     {
         if (Thread.CurrentThread == _worker) return Task.FromResult(RunNested(request, ct));
         var done = new TaskCompletionSource<RunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _queue.Add(() =>
+        lock (_runs)
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            _current = cts;
-            try { done.SetResult(Execute(request, cts.Token)); }
-            catch (Exception e) { done.SetException(e); }
-            finally { _current = null; }
-        });
+            var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _pending.Add(cts);
+            _queue.Add(() =>
+            {
+                lock (_runs) _current = cts;
+                try { done.SetResult(Execute(request, cts.Token)); }
+                catch (Exception e) { done.SetException(e); }
+                finally
+                {
+                    lock (_runs) { _pending.Remove(cts); _current = null; }
+                    cts.Dispose();
+                }
+            });
+        }
         return done.Task;
     }
 
     /// <summary>Stop the run going on now; it is reverted.</summary>
-    public void Stop() => _current?.Cancel();
+    public void Stop() { lock (_runs) _current?.Cancel(); }
+
+    // The queue barrier completes after cancellation, rollback and UI refresh, even for tools
+    // submitted outside the panel or waiting behind another run.
+    public Task StopAsync()
+    {
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_runs)
+        {
+            foreach (var run in _pending) run.Cancel();
+            _queue.Add(() => drained.SetResult());
+        }
+        return drained.Task;
+    }
 
     private RunResult RunNested(RunRequest request, CancellationToken ct)
     {
@@ -92,15 +119,19 @@ public sealed partial class ScriptHost : IDisposable
         _depth++;
         var limits = request.Limits ?? ScriptLimits.OneShot;
         var clock = new ScriptClock(limits.Time, ct);
-        var tx = new RunTransaction(_engine, _dispatch, _refresh, request.Undoable);
+        var parent = _parent;
+        var tx = new RunTransaction(_engine, _dispatch, _refresh, request.Undoable && !_inListener);
+        _parent = tx;
         var total = Stopwatch.StartNew();
         string? resultJson = null, error = null, limit = null;
         int? line = null;
         try
         {
+            ct.ThrowIfCancellationRequested();
             var js = NewEngine(limits, clock);
             var console = request.Console ?? (_ => { });
-            var bridge = new CatalogBridge(js, _catalog(), Users, _dispatch, tx, clock, request, ct);
+            var bridge = new CatalogBridge(js, _catalog(), Users, _dispatch, tx, clock, request, ct) { Listener = _inListener };
+            if (_inListener) bridge.Rebind(tx, ct, _restore);
             ObjectInstance? declared = null;
             Install(js, bridge, console, d => declared = d);
             clock.Reset();
@@ -127,11 +158,12 @@ public sealed partial class ScriptHost : IDisposable
         catch (OperationCanceledException) { error = "Stopped"; }
         catch (Acornima.ParseErrorException e) { error = e.Description; line = e.LineNumber; }
         catch (JintException e) { error = e.Message; }
-        finally { _depth--; }
+        finally { _depth--; _parent = parent; }
 
+        if (ct.IsCancellationRequested) error = "Stopped";
         bool ok = error is null;
         bool reverted = false;
-        if (ok) tx.CommitAsync().GetAwaiter().GetResult();
+        if (ok) tx.CommitAsync(parent).GetAwaiter().GetResult();
         else { tx.RevertAsync().GetAwaiter().GetResult(); reverted = true; }
         bool step = ok && tx.Changed && tx.Undoable && request.Undoable;
         return new RunResult(ok, resultJson, error, line, total.Elapsed, step, reverted) { Limit = limit };

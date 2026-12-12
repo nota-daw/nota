@@ -246,7 +246,10 @@ public sealed partial class ScriptHost
         }
         if (payload is null || s.Cts.IsCancellationRequested || !l.Enabled || s.Js is not { } js || s.Bridge is not { } bridge) return;
         var run = new RunTransaction(_engine, _dispatch, _refresh, false);
-        bridge.Rebind(run, s.Cts.Token, l.Spec.OnStop == StopMode.Restore ? s.Restore : null);
+        _parent = run;
+        _inListener = true;
+        _restore = l.Spec.OnStop == StopMode.Restore ? s.Restore : null;
+        bridge.Rebind(run, s.Cts.Token, _restore);
         s.Clock?.Reset();
         int changesBefore = bridge.Changes;
         string? error = null;
@@ -262,9 +265,9 @@ public sealed partial class ScriptHost
         catch (StatementsCountOverflowException) { error = "Stopped: the listener went over its statement limit"; }
         catch (MemoryLimitExceededException) { error = "Stopped: the listener went over its memory limit"; }
         catch (RecursionDepthOverflowException) { error = "Stopped: the listener went over its recursion limit"; }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) { error = "Stopped"; }
         catch (JintException e) { error = e.Message; }
-        finally { _depth--; }
+        finally { _depth--; _parent = null; _inListener = false; _restore = null; }
 
         l.Runs++;
         bool changed = bridge.Changes != changesBefore;

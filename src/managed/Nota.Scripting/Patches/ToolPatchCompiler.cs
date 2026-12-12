@@ -162,8 +162,11 @@ public static partial class ToolPatchCompiler
             var seen = new HashSet<string>();
             var todo = new Stack<string>([start]);
             while (todo.Count > 0)
-                foreach (var w in _wires.Where(w => w.FromBlock == todo.Pop() && IsEventWire(w)))
+            {
+                var from = todo.Pop();
+                foreach (var w in _wires.Where(w => w.FromBlock == from && IsEventWire(w)))
                     if (seen.Add(w.ToBlock)) todo.Push(w.ToBlock);
+            }
             return seen;
         }
 

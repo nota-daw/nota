@@ -218,6 +218,11 @@ internal static class ScriptingTests
         var mute = Run(s, $"nota.set_track_mute({{ trackId: {id}, mute: true }});\nnota.set_send({{ trackId: {id}, returnBus: 0, level: 0.9 }});\nthrow new Error('no');");
         e.TryGetTrackInfo(e.TrackCount - 1, out var info);
         yield return (!mute.Ok && info.Muted == 0, "scripting: a reverted run unmutes what it muted (the journal covers what undo does not)");
+        var nested = s.Create("Mute nested", $"export default tool({{ name: 'Mute nested', can: 'change', run() {{ nota.set_track_mute({{ trackId: {id}, mute: true }}); }} }});");
+        var outer = Run(s, "nota.user_mute_nested(); throw new Error('outer');");
+        e.TryGetTrackInfo(e.TrackCount - 1, out info);
+        yield return (outer.Error == "outer" && info.Muted == 0, $"scripting: outer rollback includes nested mute ({outer.Error})");
+        s.Delete(nested);
         e.RemoveTrack(id);
         e.ClearUndoHistory();
 
@@ -433,6 +438,13 @@ internal static class ScriptingTests
                       && two.Draft?.Request == "make it two",
             $"scripting: …and reads them back ({s.ProjectItems.Count} items)");
 
+        var items = json["scripting"]!["items"]!.AsArray();
+        items[0]!["file"] = Path.Combine(bundle, "scripting", b + ".js");
+        items[1]!["file"] = "../outside.js";
+        File.WriteAllText(Path.Combine(bundle, ProjectService.ManifestName), json.ToJsonString());
+        store.Load(e2, bundle);
+        yield return (s.ProjectItems.Count == 0, "scripting: absolute and parent-relative manifest paths are ignored");
+
         var old = JsonNode.Parse(File.ReadAllText(Path.Combine(bundle, ProjectService.ManifestName)))!.AsObject();
         old["formatVersion"] = 37;
         old.Remove("scripting");
@@ -523,6 +535,8 @@ internal static class ScriptingTests
         tool.AddBlock("event.run", 0, 0, id: "go");
         tool.AddBlock("op.set_track_mute", 200, 0, new JsonObject { ["trackId"] = "nope", ["mute"] = true }, "bad");
         tool.AddWire(Nota.Scripting.Patches.PatchWire.Parse("go.fired", "bad.run")!);
+        tool.AddBlock("op.set_track_mute", 400, 0, new JsonObject { ["trackId"] = "nope", ["mute"] = false }, "next");
+        tool.AddWire(Nota.Scripting.Patches.PatchWire.Parse("bad.done", "next.run")!);
         var t = s.Create("Mute missing", tool.ToJson(), ScriptKind.ToolPatch);
         var run = s.RunAsync(t, null, null).GetAwaiter().GetResult();
         string? box = s.BlockAt(t, run.ErrorLine);
@@ -608,6 +622,17 @@ internal static class ScriptingTests
         Flush(s);
         yield return (!s.Host.Listening.Contains(item.Id), "scripting: a deleted script stops listening");
 
+        int before = e.TrackCount;
+        var structural = s.Create("Structure", "on('tempo', () => { nota.add_audio_track(); });");
+        Flush(s);
+        s.Events.Tick();
+        e.SetBpm(119);
+        Apply(e);
+        s.Events.Tick();
+        Flush(s);
+        yield return (e.TrackCount == before && s.Host.ListenerState(structural.Id) is [{ Failures: > 0 }],
+            "scripting: listeners refuse structural edits before they change the project");
+        s.Delete(structural);
         var bad = s.Create("Fails", "on('tempo', function () { throw new Error('boom'); });");
         Flush(s);
         s.Events.Tick();                  // the tempo's baseline
@@ -645,6 +670,16 @@ internal static class ScriptingTests
         string Raise(string mode) => "function raise() { nota.set_track_volume({ trackId: " + track + ", volume: 0.25 }); }\n"
             + "on('transportStart', raise" + mode + ");\non('tempo', raise" + mode + ");";
 
+        var nested = s.Create("Lower", $"export default tool({{ name: 'Lower', can: 'change', run() {{ nota.set_track_volume({{ trackId: {track}, volume: 0.4 }}); }} }});");
+        var caller = s.Create("Call lower", "on('transportStart', () => nota.user_lower());");
+        Flush(s);
+        Transport(s, e, true);
+        float lowered = Volume(e, track);
+        Transport(s, e, false);
+        yield return (Math.Abs(lowered - 0.4f) < 1e-4 && Math.Abs(Volume(e, track) - 0.8f) < 1e-4 && !e.CanUndo,
+            $"scripting: Restore includes nested tool edits ({lowered} → {Volume(e, track)})");
+        s.Delete(caller);
+        s.Delete(nested);
         var restore = s.Create("Raise", Raise(""));
         Flush(s);
         Transport(s, e, true);
@@ -704,7 +739,7 @@ internal static class ScriptingTests
             sw.Restart();
             s.Events.Tick();
             slowest = Math.Max(slowest, sw.Elapsed.TotalMilliseconds);
-            if (ticks % 64 == 0) Flush(s);         // the worker keeps up, as in a real session
+            if (ticks % 24 == 0) Flush(s);         // drain before the next beat (26.8 ticks), avoiding coalescing
         }
         Flush(s);
         int beats = (int)Math.Floor(e.PositionBeats);

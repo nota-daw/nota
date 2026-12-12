@@ -135,6 +135,8 @@ internal sealed class CatalogBridge
             if (!yes) throw Error(name, $"{name} was not allowed");
             _destroyAllowed = true;
         }
+        if (Listener && builtIn is { Group: not "User" } && safety != Safety.Read && !EditJournal.Restorable.Contains(name))
+            throw Error(name, "Listeners can only change values they can restore.");
         if (safety != Safety.Read) Changes++;
         if (safety != Safety.Read)
             _dispatch.InvokeAsync(() =>

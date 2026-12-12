@@ -58,6 +58,8 @@ public sealed class DspProgram
     public byte Kind { get; set; }
     public uint Latency { get; set; }
     public string Name { get; set; } = "";
+    // The slot index is the automation address. Keep retired IDs so their lanes stay dormant.
+    internal List<uint> SlotIds { get; } = new();
     public List<DspParam> Params { get; } = new();
     public List<double> Constants { get; } = new();
     public List<double> State { get; } = new();
@@ -87,7 +89,9 @@ public sealed class DspProgram
     {
         var w = new Writer();
         w.Bytes("NCDP"u8);
-        w.U16(1); w.U8(Kind); w.U8(0); w.U8(0); w.U32(Latency); w.U16(9);
+        w.U16(1); w.U8(Kind); w.U8(0); w.U8(0); w.U32(Latency);
+        bool retired = SlotIds.Count > Params.Count;
+        w.U16((ushort)(retired ? 10 : 9));
 
         w.Section("PARM", s =>
         {
@@ -133,6 +137,8 @@ public sealed class DspProgram
             s.U32((uint)Lines.Count);
             foreach (var l in Lines) { s.U32(l.CodeOffset); s.U32(l.Line); s.U32(l.Column); }
         });
+        // Distinguish otherwise identical programs with different reserved automation lanes.
+        if (retired) w.Section("SLOT", s => { foreach (uint id in SlotIds) s.U32(id); });
         byte[] hash = SHA256.HashData(w.ToArray());
         w.Section("META", s => { s.Bytes(hash); s.U32(CompilerVersion); });
         return w.ToArray();

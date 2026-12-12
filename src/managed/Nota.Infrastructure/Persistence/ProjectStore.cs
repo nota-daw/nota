@@ -98,14 +98,27 @@ public sealed class ProjectStore : IProjectStore
         }
     }
 
+    // Only read files produced by the bundle writer. A symlink at either level can escape it.
+    private static string? ReadBundleSource(string dir, string relative, string expected)
+    {
+        if (relative != expected) return null;
+        string path = Path.Combine(dir, expected);
+        try
+        {
+            if ((File.GetAttributes(Path.GetDirectoryName(path)!) & FileAttributes.ReparsePoint) != 0 ||
+                (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return null;
+            return File.ReadAllText(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     private static Dictionary<string, string> ReadCustomDevices(ProjectDocument doc, string dir)
     {
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var d in doc.Scripting?.Devices ?? [])
         {
-            if (d.Fingerprint.Length == 0 || d.File.Contains("..")) continue;
-            try { sources[d.Fingerprint] = File.ReadAllText(Path.Combine(dir, d.File)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // missing: the device stays off
+            if (d.Fingerprint is { Length: 64 } fp && fp.All(Uri.IsHexDigit) &&
+                ReadBundleSource(dir, d.File, $"custom/{fp}.js") is { } source) sources[fp] = source;
         }
         return sources;
     }
@@ -121,11 +134,9 @@ public sealed class ProjectStore : IProjectStore
         var list = new List<ProjectScript>();
         foreach (var d in doc.Scripting?.Items ?? [])
         {
-            if (!Guid.TryParse(d.Id, out var id) || d.File.Contains("..")) continue;
-            string path = Path.Combine(dir, d.File);
-            string source;
-            try { source = File.ReadAllText(path); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            if (!Guid.TryParse(d.Id, out var id)) continue;
+            string expected = d.Kind == "toolPatch" ? $"scripting/{id:D}.patch.json" : $"scripting/{id:D}.js";
+            if (ReadBundleSource(dir, d.File, expected) is not { } source) continue;
             list.Add(new ProjectScript(id, d.Kind, d.Name, source, d.Version, d.Author ?? "", d.Description ?? "", d.Enabled,
                 d.Draft?.Source, d.Draft?.By, d.Draft?.Request));
         }

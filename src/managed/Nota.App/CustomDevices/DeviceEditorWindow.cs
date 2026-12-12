@@ -28,12 +28,14 @@ namespace Nota.App.CustomDevices;
 
 internal sealed class DeviceEditorWindow : NotaWindow
 {
-    private static readonly Dictionary<(int Track, int Device), DeviceEditorWindow> Open = new();
-    private static readonly Dictionary<(int Track, int Device), string> Drafts = new();
+    private static readonly Dictionary<(int Track, long Device), DeviceEditorWindow> Open = new();
+    private static readonly Dictionary<(int Track, long Device), string> Drafts = new();
 
     private readonly CustomDeviceService _svc;
     private readonly IAudioEngine _engine;
-    private readonly int _track, _device;
+    private readonly int _track;
+    private int _device;
+    private readonly long _id;
     private readonly Action _applied;
     private readonly CodeEditor _code = new();
     private readonly TextBlock _problem = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, TextWrapping = TextWrapping.Wrap };
@@ -51,10 +53,11 @@ internal sealed class DeviceEditorWindow : NotaWindow
     /// <summary>Open the editor for a custom device, or bring its window forward.</summary>
     public static void Show(CustomDeviceService svc, IAudioEngine engine, int trackId, int deviceIndex, Window? owner, Action applied)
     {
-        if (Open.TryGetValue((trackId, deviceIndex), out var w)) { w.Activate(); return; }
+        var key = (trackId, engine.TrackDeviceId(trackId, deviceIndex));
+        if (Open.TryGetValue(key, out var w)) { w.Activate(); return; }
         w = new DeviceEditorWindow(svc, engine, trackId, deviceIndex, applied);
-        Open[(trackId, deviceIndex)] = w;
-        w.Closed += (_, _) => Open.Remove((trackId, deviceIndex));
+        Open[key] = w;
+        w.Closed += (_, _) => Open.Remove(key);
         if (owner is not null) w.Show(owner); else w.Show();
     }
 
@@ -64,6 +67,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         _engine = engine;
         _track = trackId;
         _device = deviceIndex;
+        _id = engine.TrackDeviceId(trackId, deviceIndex);
         _applied = applied;
         _appliedText = svc.SourceOf(trackId, deviceIndex) ?? CustomDeviceService.StarterScript;
         Title = Loc.F("custom.editor.title", engine.GetTrackName(trackId), engine.DeviceName(trackId, deviceIndex));
@@ -105,9 +109,9 @@ internal sealed class DeviceEditorWindow : NotaWindow
 
         // ---- the Assistant's draft: shown, never run until applied ---------------------------------
         var load = new Button { Content = Loc.T("custom.editor.draft_load"), Classes = { "ghost" } };
-        load.Click += (_, _) => { if (_svc.DraftOf(_track, _device) is { } d) _code.Load(d.Source, readOnly: false); };
+        load.Click += (_, _) => { if (Locate() && _svc.DraftOf(_track, _device) is { } d) _code.Load(d.Source, readOnly: false); };
         var discard = new Button { Content = Loc.T("scripts.draft.discard"), Classes = { "ghost" } };
-        discard.Click += (_, _) => { _svc.DiscardDraft(_track, _device); UpdateDraft(); };
+        discard.Click += (_, _) => { if (!Locate()) return; _svc.DiscardDraft(_track, _device); UpdateDraft(); };
         var draftButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { discard, load } };
         var draftGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         var glyph = new Glyph { Kind = GlyphKind.Assistant, Width = 14, Height = 14, Foreground = NotaPalette.AccentBright, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -131,10 +135,10 @@ internal sealed class DeviceEditorWindow : NotaWindow
         Content = root;
 
         _code.Completions = Completions;
-        _code.Load(Drafts.GetValueOrDefault((trackId, deviceIndex)) ?? _appliedText, readOnly: false);
+        _code.Load(Drafts.GetValueOrDefault((_track, _id)) ?? _appliedText, readOnly: false);
         _code.TextChanged += (_, _) =>
         {
-            Drafts[(_track, _device)] = _code.Text;
+            Drafts[(_track, _id)] = _code.Text;
             _check.Stop();
             _check.Start();
             UpdateState();
@@ -214,6 +218,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
 
     private void Apply()
     {
+        if (!Locate()) { Close(); return; }
         var result = _svc.Apply(_track, _device, _code.Text);
         if (!result.Ok)
         {
@@ -221,7 +226,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
             return;
         }
         _appliedText = _code.Text;
-        Drafts.Remove((_track, _device));
+        Drafts.Remove((_track, _id));
         UpdateState();
         _applied();
     }
@@ -243,13 +248,28 @@ internal sealed class DeviceEditorWindow : NotaWindow
         _state.Text = changed ? Loc.T("custom.editor.unapplied") : Loc.T("custom.editor.applied");
     }
 
+    private bool Locate()
+    {
+        if (_id == 0) return false;
+        int count = _engine.TrackDeviceCount(_track);
+        if (_device < count && _engine.TrackDeviceId(_track, _device) == _id) return true;
+        for (int i = 0; i < count; i++)
+        {
+            if (_engine.TrackDeviceId(_track, i) != _id) continue;
+            if (IsActive) AssistantFocus.Device = (_track, i);
+            _device = i;
+            return true;
+        }
+        return false;
+    }
+
     // The device went away (deleted, the project closed): the window goes with it. An undo that
     // brought back another script shows that script when nothing is typed over it.
     private void Follow()
     {
-        if (_device >= _engine.TrackDeviceCount(_track) || !_svc.IsCustom(_track, _device))
+        if (!Locate())
         {
-            Drafts.Remove((_track, _device));
+            Drafts.Remove((_track, _id));
             Close();
             return;
         }

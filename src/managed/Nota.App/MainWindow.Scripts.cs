@@ -152,7 +152,9 @@ public partial class MainWindow
 
     private async Task StopScriptsAsync()
     {
+        var stopped = App.Services.GetRequiredService<ScriptingService>().Host.StopAsync();
         if (_scriptsPanel is { Running: true } p) await p.StopAsync();
+        await stopped;
     }
 
     private void StopScriptsOnQuit() => App.Services.GetService<ScriptingService>()?.Host.Stop();

@@ -261,7 +261,7 @@ public partial class MainWindow : IRemoteHost
     bool IRemoteHost.Undo()
     {
         // The Assistant is editing: stop it, then undo once its step has closed (R6).
-        if (_assistant is { IsBusy: true })
+        if (_assistant is { IsBusy: true } || App.Services.GetRequiredService<Nota.Scripting.ScriptingService>().Host.Busy)
         {
             _ = StopAssistantEditsAsync().ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() => ((IRemoteHost)this).Undo()),
                 System.Threading.Tasks.TaskScheduler.Default);
