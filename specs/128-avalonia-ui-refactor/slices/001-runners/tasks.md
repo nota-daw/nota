@@ -15,4 +15,4 @@ Follow ID order. Adjacent [P] items may overlap after earlier prerequisites. Use
 
 ## Phase 2 · Review
 
-- [ ] T007 Run the platform build and smoke per `specs/128-avalonia-ui-refactor/quickstart.md`. Record local SC-001/002 evidence, address applicable licensing and user documentation gates and run convergence on this directory before submission.
+- [X] T007 Run the platform build and smoke per `specs/128-avalonia-ui-refactor/quickstart.md`. Record local SC-001/002 evidence, address applicable licensing and user documentation gates and run convergence on this directory before submission.
