@@ -40,6 +40,7 @@ public domain, or AGPL-compatible copyleft.
 | Jint | 4.18.2 | JavaScript runtime for user scripts and tools (specs/127) | **BSD-2-Clause** | ✅ in use — NuGet, package license expression checked |
 | Acornima | 1.9.1 | JavaScript parser, Jint's dependency (specs/127) | **BSD-3-Clause** | ✅ in use — NuGet (transitive), package license expression checked |
 | Avalonia.AvaloniaEdit | 12.0.0 | Code editor in the Scripts panel (specs/127) | MIT | ✅ in use — NuGet, package license expression checked |
+| Catch2 | v3.16.1 | C++ unit testing framework (test only) | **BSL-1.0** | ✅ in use — CMake dependency via CPM |
 
 Status key: ✅ cleared · ⚠️ cleared with a condition · ⏳ planned · ❌ rejected (incompatible).
 

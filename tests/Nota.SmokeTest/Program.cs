@@ -212,8 +212,8 @@ if (args.Contains("--hosted-au-pool"))
     return failures == 0 ? 0 : 1;
 }
 
-// --- architecture boundary checks (Phase 0.7) --------------------------------
-// Enforce the DDD dependency direction at test time: the compiler drops unused
+// --- architecture boundary checks -------------------------------------------
+// Enforce the managed dependency direction at test time: the compiler drops unused
 // references, so a forbidden name appearing in an assembly's referenced set means
 // that layer actually reached across a boundary it shouldn't.
 {
@@ -224,14 +224,11 @@ if (args.Contains("--hosted-au-pool"))
         return !forbidden.Any(f => refs.Any(r => r.StartsWith(f, StringComparison.Ordinal)));
     }
 
-    var domain = typeof(Nota.Domain.Project).Assembly;
     var application = typeof(Nota.Application.IAudioEngine).Assembly;
     var presentation = typeof(Nota.Presentation.MainWindowViewModel).Assembly;
 
-    Check(NoRef(domain, "Avalonia", "Nota."),
-        "Domain depends on nothing but the BCL");
-    Check(NoRef(application, "Avalonia", "Nota.Infrastructure", "Nota.Presentation"),
-        "Application references neither Avalonia nor Infrastructure/Presentation");
+    Check(NoRef(application, "Avalonia", "Nota."),
+        "Application has no references to Avalonia or other Nota assemblies");
     Check(NoRef(presentation, "Avalonia", "Nota.Infrastructure"),
         "Presentation references neither Avalonia nor Infrastructure");
 }
