@@ -5,7 +5,9 @@
 // band-limited with polyBLEP; sine, triangle and the LFO are exact; noise is a seeded
 // xorshift so a render is the same every time.
 
+#include <nota/math/Constants.h>
 #include "intrinsics/IntrinsicRegistry.h"
+#include "vm/Interpreter.h"
 
 #include <cmath>
 #include <cstdint>
@@ -14,12 +16,10 @@ namespace nota::customdevice {
 
 namespace {
 
-constexpr double kTau = 6.283185307179586;
-
 double advance(double* phase, double hz, double sr) noexcept {
     const double p = *phase;
     double next = p + (std::isfinite(hz) ? hz : 0.0) / sr;
-    next -= std::floor(next);
+    if (next >= 1.0 || next < 0.0) next -= std::floor(next);
     *phase = next;
     return p;
 }
@@ -27,11 +27,11 @@ double advance(double* phase, double hz, double sr) noexcept {
 // sin(2π·p) for a phase p in [0, 1): fold to a quarter turn, then an odd Taylor polynomial to
 // z^13 (|z| ≤ π/2, error below 1e-9) — several times cheaper than std::sin per sample.
 double sinTurn(double p) noexcept {
-    double x = p - std::floor(p + 0.5); // [-0.5, 0.5)
+    double x = p >= 0.5 ? p - 1.0 : p; // [-0.5, 0.5)
     if (x > 0.25) x = 0.5 - x;
     else if (x < -0.25)
         x = -0.5 - x;
-    const double z = kTau * x, z2 = z * z;
+    const double z = nota::math::tau<double> * x, z2 = z * z;
     return z * (1.0 + z2 * (-1.0 / 6 +
                                z2 * (1.0 / 120 + z2 * (-1.0 / 5040 +
                                                           z2 * (1.0 / 362880 + z2 * (-1.0 / 39916800 +
@@ -96,6 +96,26 @@ void lfo(const double* in, double* out, double* s, const IntrinsicContext& c) no
     }
 }
 
+// Preserve the scalar phase recurrence. Separating it from the sine polynomial lets the
+// compiler vectorise the common sine case without changing the phase at chunk boundaries.
+void lfoChunk(const double* in, double* out, double* state, const IntrinsicContext& ctx, int32_t n) noexcept {
+    const double* shape = in + kChunk;
+    bool sineOnly = true;
+    for (int32_t i = 0; i < n; ++i) sineOnly &= shape[i] == 0.0;
+    if (!sineOnly) {
+        for (int32_t i = 0; i < n; ++i) {
+            const double args[] = {in[i], shape[i]};
+            lfo(args, out + i, state, ctx);
+        }
+        return;
+    }
+    double phases[kChunk];
+    double phase = *state;
+    for (int32_t i = 0; i < n; ++i) phases[i] = advance(&phase, in[i], ctx.sampleRate);
+    *state = phase;
+    for (int32_t i = 0; i < n; ++i) out[i] = sinTurn(phases[i]);
+}
+
 } // namespace
 
 void registerOscillators(IntrinsicRegistry& r) {
@@ -107,7 +127,7 @@ void registerOscillators(IntrinsicRegistry& r) {
     r.add("oscillators", "tri", {{"hz"}}, 1, 1, 4, tri, "A triangle wave, −1 to 1.");
     r.add("oscillators", "noise", {}, 1, 1, 3, noise, "White noise, −1 to 1, the same every render.");
     r.add("oscillators", "lfo", {{"hz"}, {"shape", 0.0, true}}, 1, 1, 5, lfo,
-        "A low-frequency wave, −1 to 1; shape 0 sine, 1 triangle, 2 saw, 3 square.");
+        "A low-frequency wave, −1 to 1; shape 0 sine, 1 triangle, 2 saw, 3 square.", Rate::Any, false, lfoChunk);
 }
 
 } // namespace nota::customdevice

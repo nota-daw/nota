@@ -40,6 +40,7 @@ LoadedProgram::LoadedProgram(std::shared_ptr<const ProgramImage> image, const Ve
     for (const auto& site : img.sites) {
         const Intrinsic* fn = reg.find(site.intrinsic);
         kernels_.push_back(fn->kernel);
+        chunkKernels_.push_back(fn->chunk);
         siteIn_.push_back(fn->inputs());
         siteOut_.push_back(fn->outputs);
     }

@@ -90,7 +90,7 @@ bool IntrinsicRegistry::usable(uint16_t id) const noexcept {
 
 void IntrinsicRegistry::add(std::string_view family, std::string_view name, std::initializer_list<IntrinsicArg> args,
     uint8_t outputs, uint16_t state, uint16_t cost, Kernel kernel, std::string_view description, Rate rate,
-    bool testOnly) {
+    bool testOnly, ChunkKernel chunk) {
     Intrinsic i;
     i.id = static_cast<uint16_t>(all_.size());
     i.family = family;
@@ -100,6 +100,7 @@ void IntrinsicRegistry::add(std::string_view family, std::string_view name, std:
     i.state = state;
     i.cost = cost;
     i.kernel = kernel;
+    i.chunk = chunk;
     i.description = description;
     i.rate = rate;
     i.testOnly = testOnly;

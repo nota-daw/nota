@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
 // Golden fixture (specs/127 T078): a feedback delay with device state and a buffer.
 let fb = 0;
 const line = buffer(1.0, 2);

@@ -27,6 +27,10 @@ struct IntrinsicContext {
 
 using Kernel = void (*)(const double* in, double* out, double* state, const IntrinsicContext& ctx) noexcept;
 
+// Optional planar kernel. Inputs and outputs may alias, as in the scalar interpreter.
+using ChunkKernel = void (*)(
+    const double* in, double* out, double* state, const IntrinsicContext& ctx, int32_t n) noexcept;
+
 struct IntrinsicArg {
     std::string_view name;
     double def = 0.0;
@@ -48,6 +52,7 @@ struct Intrinsic {
     bool testOnly = false; // listed and accepted only with NOTA_CUSTOM_TEST_INTRINSICS=1
     std::string_view description;
     Kernel kernel = nullptr;
+    ChunkKernel chunk = nullptr;
 
     uint8_t inputs() const noexcept { return static_cast<uint8_t>(args.size()); }
 };
@@ -72,7 +77,7 @@ class IntrinsicRegistry {
     /// Used by the family files while the registry is built.
     void add(std::string_view family, std::string_view name, std::initializer_list<IntrinsicArg> args, uint8_t outputs,
         uint16_t state, uint16_t cost, Kernel kernel, std::string_view description, Rate rate = Rate::Any,
-        bool testOnly = false);
+        bool testOnly = false, ChunkKernel chunk = nullptr);
 
   private:
     IntrinsicRegistry();

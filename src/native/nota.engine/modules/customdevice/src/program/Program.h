@@ -38,8 +38,9 @@ class LoadedProgram {
     double* state() noexcept { return state_.data(); } // device state
     double* siteState() noexcept { return state_.data() + image_->deviceSlots; }
     BufferView* buffers() noexcept { return buffers_.data(); }
-    double* smoothed() noexcept { return smoothed_.data(); }                // per slot, display units
-    float* smoothingCoefficient() noexcept { return smoothCoef_.data(); }   // per slot, per sample
+    double* smoothed() noexcept { return smoothed_.data(); }              // per slot, display units
+    float* smoothingCoefficient() noexcept { return smoothCoef_.data(); } // per slot, per sample
+    ChunkKernel chunkKernel(uint32_t site) const noexcept { return chunkKernels_[site]; }
     const Kernel* kernels() const noexcept { return kernels_.data(); }      // per call site
     const uint8_t* siteInputs() const noexcept { return siteIn_.data(); }   // per call site
     const uint8_t* siteOutputs() const noexcept { return siteOut_.data(); } // per call site
@@ -74,6 +75,7 @@ class LoadedProgram {
     std::vector<double> smoothed_;
     std::vector<float> smoothCoef_;
     std::vector<Kernel> kernels_;
+    std::vector<ChunkKernel> chunkKernels_;
     std::vector<uint8_t> siteIn_, siteOut_;
     const EntryDef* process_ = nullptr;
     bool chunked_ = false;

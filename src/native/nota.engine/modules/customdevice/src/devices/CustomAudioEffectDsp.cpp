@@ -77,6 +77,11 @@ bool CustomAudioEffect::runChunk(LoadedProgram& p, Frame& f, ChunkFrame& cf, dou
             const double t = targets_[def.slot], c = coef[def.slot];
             double v = s[def.slot];
             double* lane = lanes + static_cast<ptrdiff_t>(def.slot) * kChunk;
+            if (c == 0.0 || v == t) {
+                std::fill_n(lane, n, t);
+                s[def.slot] = t;
+                continue;
+            }
             for (int32_t i = 0; i < n; ++i) {
                 v = t + c * (v - t);
                 lane[i] = v;

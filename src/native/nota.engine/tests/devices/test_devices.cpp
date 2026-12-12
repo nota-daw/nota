@@ -47,8 +47,9 @@ TEST_CASE("Devices: Registration and slugs") {
     const auto midiKinds = DeviceRegistry::midiEffectKinds();
 
     SECTION("Registration") {
-        CHECK(fxKinds.size() == 28u);
-        CHECK(chainFxKinds.size() == 27u);
+        CHECK(fxKinds.size() == 29u);
+        CHECK(chainFxKinds.size() == 28u);
+        CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::Custom)) != nullptr);
         CHECK(instKinds.size() == 20u);
         CHECK(midiKinds.size() == 7u);
         CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::EffectRack)) == nullptr);

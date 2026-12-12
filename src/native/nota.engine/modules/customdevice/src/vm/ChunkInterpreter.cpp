@@ -53,6 +53,7 @@ template <typename F> inline void lanes(double* a, F f) noexcept {
 
 bool chunkable(const ProgramImage& img, const EntryDef& e) noexcept {
     const auto& reg = IntrinsicRegistry::instance();
+    uint32_t loopEnd = 0;
     for (uint32_t pc = e.codeOffset; pc < e.codeOffset + e.length; ++pc) {
         const Instr& in = img.code[pc];
         switch (in.op) {
@@ -65,7 +66,10 @@ bool chunkable(const ProgramImage& img, const EntryDef& e) noexcept {
         case Op::Send:
         case Op::Ldev:
         case Op::Stev: return false;
+        case Op::Loop: loopEnd = std::max(loopEnd, pc + 1u + (in.imm >> 16)); break;
         case Op::Call: {
+            // Repeated calls to the same site must advance in sample order, not iteration order.
+            if (pc < loopEnd) return false;
             const Intrinsic* fn = reg.find(img.sites[in.imm].intrinsic);
             if (fn == nullptr || fn->inputs() > kMaxCallArgs || fn->outputs > kMaxCallArgs) return false;
             break;
@@ -210,6 +214,10 @@ bool runEntryChunk(LoadedProgram& p, const EntryDef& e, ChunkFrame& f, int64_t& 
             double args[kMaxCallArgs], outs[kMaxCallArgs];
             double* state = ss + s.stateOffset;
             double* out = R + in.b * C; // a call reads its inputs from a.., writes its outputs to b..
+            if (auto chunk = p.chunkKernel(in.imm)) {
+                chunk(a, out, state, f.intrinsics, n);
+                break;
+            }
             for (int32_t i = 0; i < n; ++i) {
                 for (int j = 0; j < ni; ++j) args[j] = a[j * C + i];
                 kern(args, outs, state, f.intrinsics);

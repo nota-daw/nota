@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
 // Golden fixture (specs/127 T078): soft clipping with a helper and a ternary.
 function shape(x, k) {
   return tanh(x * k) / k;

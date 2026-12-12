@@ -3,6 +3,7 @@
 //
 // Smoothing (research R16): one-pole low-passes that keep their value per call site.
 
+#include <nota/math/Constants.h>
 #include "intrinsics/IntrinsicRegistry.h"
 
 #include <cmath>
@@ -11,11 +12,9 @@ namespace nota::customdevice {
 
 namespace {
 
-constexpr double kTau = 6.283185307179586;
-
 void onePole(const double* in, double* out, double* s, const IntrinsicContext& ctx) noexcept {
     const double hz = in[1] > 0.0 ? in[1] : 0.0;
-    const double a = std::exp(-kTau * hz / ctx.sampleRate);
+    const double a = std::exp(-nota::math::tau<double> * hz / ctx.sampleRate);
     s[0] = in[0] + a * (s[0] - in[0]);
     out[0] = s[0];
 }

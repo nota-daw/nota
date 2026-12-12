@@ -6,6 +6,7 @@
 // input stage; a transposed direct-form II biquad; a first-order allpass. State is plain f64
 // per call site, so a program instance holds it with no objects to construct.
 
+#include <nota/math/Constants.h>
 #include "intrinsics/IntrinsicRegistry.h"
 
 #include <algorithm>
@@ -15,15 +16,13 @@ namespace nota::customdevice {
 
 namespace {
 
-constexpr double kPi = 3.141592653589793;
-
 struct Svf {
     double lp, bp, hp;
 };
 
 Svf svfTick(double x, double hz, double q, double* s, double sr) noexcept {
     const double fc = std::clamp(hz, 10.0, 0.49 * sr);
-    const double g = std::tan(kPi * fc / sr);
+    const double g = std::tan(nota::math::pi<double> * fc / sr);
     const double k = 1.0 / std::max(q, 0.05);
     const double a1 = 1.0 / (1.0 + g * (g + k));
     const double a2 = g * a1;
@@ -54,7 +53,7 @@ void svf(const double* in, double* out, double* s, const IntrinsicContext& c) no
 
 void ladder(const double* in, double* out, double* s, const IntrinsicContext& c) noexcept {
     const double fc = std::clamp(in[1], 10.0, 0.45 * c.sampleRate);
-    const double g = std::tan(kPi * fc / c.sampleRate);
+    const double g = std::tan(nota::math::pi<double> * fc / c.sampleRate);
     const double G = g / (1.0 + g);
     const double k = 4.0 * std::clamp(in[2], 0.0, 1.0);
     const double sigma = (G * G * G * s[0] + G * G * s[1] + G * s[2] + s[3]) / (1.0 + g);

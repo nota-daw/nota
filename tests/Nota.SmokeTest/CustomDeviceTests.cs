@@ -412,6 +412,9 @@ internal static class CustomDeviceTests
         double dryRms = Rms(dry, 4800, 38400);
         yield return (dryRms > 0.1, $"the dry signal plays ({dryRms:F3})");
 
+        var folded = service.Apply(t, d, Device("    return [l * fold(3, 1), r * fold(3, 1)];"));
+        yield return (folded.Ok && Math.Abs(Rms(Render(e), 4800, 38400) / dryRms - 1) < 0.01,
+            "constant fold(3, 1) reflects to -1 and preserves level");
         var gain = service.Apply(t, d, Device("    const g = dbToGain(gain);\n    return [l * g, r * g];", parms: "gain: db(-6.0206, -24, 24)"));
         var half = Render(e);
         double ratio = Rms(half, 4800, 38400) / dryRms;
@@ -473,6 +476,12 @@ internal static class CustomDeviceTests
         for (int i = 0; i < Frames; i++) diff = Math.Max(diff, Math.Abs(chunked[i] - single[i]));
         yield return (diff == 0 && Rms(chunked, 4800, 38400) > 0.05,
             $"a chunked process() sounds exactly like the sample-by-sample one (max difference {diff:E1})");
+
+        const string Loop = "    let y = 0; for (let i = 0; i < 2; i++) { y += sine(440); } ";
+        var looped = Run(Device(Loop + "return [y, y];"));
+        var reference = Run(Device(Loop + "last = y; return [y, y];", "let last = 0;"));
+        yield return (looped.SequenceEqual(reference) && Rms(looped, 4800, 38400) > 0.5,
+            "a loop advances its oscillator twice per sample in sample order");
 
         var rect = Run(Device("    return [l > 0 ? l : 0, r];"));
         var dry = Run(Device("    return [l, r];"));
@@ -636,6 +645,9 @@ internal static class CustomDeviceTests
             var (e, t, d) = Make(dir);
             using var _ = e;
             var service = new CustomDeviceService(e, new TrustStore(trustDir), libDir);
+            service.Apply(t, d, Device("    return [l, r];", parms: "gain: db(0, -24, 24), mix: percent(50)"));
+            service.Apply(t, d, Device("    return [l, r];", parms: "mix: percent(50), gain: db(0, -24, 24)"));
+            yield return (service.ParamsOf(t, d) is [{ Slot: 1 }, { Slot: 0 }], "reordering controls preserves automation addresses");
             fp = service.Apply(t, d, source).Fingerprint;
             e.DeviceSetParam(t, d, 0, 0.375f);   // −6 dB
             var store = new ProjectStore { CustomDevices = service };
@@ -653,6 +665,8 @@ internal static class CustomDeviceTests
             yield return (runs && service.SourceOf(t, d) == source, "an opened project's custom device runs its script again");
             double db = e.CustomParamDisplay(t, d, 0);
             yield return (Math.Abs(db + 6) < 0.01, $"and keeps its parameter value ({db:F2} dB)");
+            service.Apply(t, d, Device("    return [l, r];", parms: "depth: percent(10), gain: db(0, -24, 24)"));
+            yield return (service.ParamsOf(t, d) is [{ Slot: 2 }, { Slot: 0 }], "removed automation slots stay reserved across save and reload");
         }
         // T098: the script also went to the library; a project without it finds it there.
         yield return (File.Exists(Path.Combine(libDir, fp + ".js")), "an applied script is kept in scripting/devices/");
@@ -695,7 +709,7 @@ internal static class CustomDeviceTests
     }
 
     // SC-012 (T085): a script costs at most three times a comparable built-in effect. Eight
-    // copies on one track, two seconds rendered, the best of three runs. (The perf gate's
+    // copies on one track, two seconds rendered, the median of seven runs after warm-up. (The perf gate's
     // harness is also built against older engines, which have no custom devices.)
     private static IEnumerable<(bool, string)> Cost(string dir)
     {
@@ -718,17 +732,18 @@ internal static class CustomDeviceTests
             }
             var buf = new float[512 * 2];
             e.RenderOffline(buf, 512, Sr);
-            double best = double.MaxValue;
-            for (int run = 0; run < 3; run++)
+            var times = new double[7];
+            for (int run = -1; run < times.Length; run++)
             {
                 e.Seek(0);
                 e.Play();
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 for (int at = 0; at < 2 * Sr; at += 512) e.RenderOffline(buf, 512, Sr);
-                best = Math.Min(best, sw.Elapsed.TotalMilliseconds);
+                if (run >= 0) times[run] = sw.Elapsed.TotalMilliseconds;
                 e.Stop();
             }
-            return best;
+            Array.Sort(times);
+            return times[times.Length / 2];
         }
         double orbit = Time(9, null), trem = Time(0, tremolo);
         double vintage = Time(8, null), soft = Time(0, drive);
