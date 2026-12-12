@@ -153,6 +153,7 @@ public partial class MainWindow
     private async Task StopScriptsAsync()
     {
         var stopped = App.Services.GetRequiredService<ScriptingService>().Host.StopAsync();
+        if (_midiTools is { } midi) await midi.FinishAsync();
         if (_scriptsPanel is { Running: true } p) await p.StopAsync();
         await stopped;
     }

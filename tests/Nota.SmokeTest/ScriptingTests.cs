@@ -104,8 +104,16 @@ internal static class ScriptingTests
         yield return (ran.Count == 3 && ran[2] is null && begun == 1, "a button runs with the defaults, no movement");
         runs.Push(tool, 0.5, 3000);
         Frame();
+        var second = Guid.NewGuid();
+        runs.Push(second, 0.7, 3010);
+        Frame();
+        yield return (begun == 2 && ran.Count == 4, "a second controller waits without nesting another undo group");
         inFlight!.SetResult(false);
-        yield return (cancelled == 1 && ended == 1 && !runs.Moving, "failed MIDI movement cancels its outer undo group");
+        yield return (cancelled == 1 && ended == 1 && begun == 3 && ran.Last() == 0.7,
+            "a failed movement rolls back before the second control starts");
+        inFlight!.SetResult(true);
+        runs.Poll(4200);
+        yield return (ended == 2 && cancelled == 1 && !runs.Moving, "the second movement commits independently");
     }
 
     // T042: the draft's diff in order, with the moved and changed lines where they are.
