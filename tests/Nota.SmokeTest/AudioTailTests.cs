@@ -52,24 +52,24 @@ internal static class AudioTailTests
     private static (float[] After, bool QuietAtEnd) AfterStop(string wav, bool withReverb, int seconds, int thenSeconds,
         bool editAfterStop = false)
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        int t = e.AddAudioTrack();
-        e.AddAudioClip(t, wav, 0.0);
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        int t = e.Tracks.AddAudio().Id;
+        e.Tracks.FindById(t)!.Clips.AddAudio(wav, 0.0);
         if (withReverb)
         {
-            int d = e.AddBuiltinDevice(t, Reverb);
+            int d = e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(Reverb) ?? -1;
             SetByName(e, t, d, "decay", 0.95f);
             SetByName(e, t, d, "dry/wet", 0.6f);
         }
-        e.Seek(0.0);
-        e.Play();
+        e.Transport.Seek(0.0);
+        e.Transport.Play();
         Render(e, seconds * Rate);
-        e.StopTransport();
+        e.Transport.Stop();
         if (editAfterStop)
         {
             Render(e, Block);
-            e.SetClipGain(t, 0, 0.5f);
+            e.Tracks.FindById(t)!.Clips.SetGain(0, 0.5f);
         }
         var after = Render(e, Rate);
         bool quiet = true;
@@ -85,13 +85,13 @@ internal static class AudioTailTests
     // RMS of the 3.5–4.5 s after Stop, with 0.25 s of the tone played into two delays in series.
     private static double LateEcho(string wav)
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        int t = e.AddAudioTrack();
-        e.AddAudioClip(t, wav, 0.0);
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        int t = e.Tracks.AddAudio().Id;
+        e.Tracks.FindById(t)!.Clips.AddAudio(wav, 0.0);
         for (int k = 0; k < 2; k++)
         {
-            int d = e.AddBuiltinDevice(t, Delay);
+            int d = e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(Delay) ?? -1;
             SetByName(e, t, d, "sync", 0f);
             SetByName(e, t, d, "time l", 1f);
             SetByName(e, t, d, "time r", 1f);
@@ -99,41 +99,41 @@ internal static class AudioTailTests
             SetByName(e, t, d, "wow depth", 0f);
             SetByName(e, t, d, "wet only", 1f);
         }
-        e.Seek(0.0);
-        e.Play();
+        e.Transport.Seek(0.0);
+        e.Transport.Play();
         Render(e, Rate / 4);
-        e.StopTransport();
+        e.Transport.Stop();
         var after = Render(e, 5 * Rate);
         return Rms(after, Rate * 7 / 2, Rate * 9 / 2);
     }
 
     private static bool NeverPlayed()
     {
-        using var e = new NotaEngine();
-        int t = e.AddAudioTrack();
-        e.AddBuiltinDevice(t, Reverb);
+        using var e = new Nota.Engine.Engine();
+        int t = e.Tracks.AddAudio().Id;
+        e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(Reverb);
         return Render(e, Rate).All(v => v == 0f);
     }
 
-    private static void SetByName(NotaEngine e, int t, int d, string name, float norm)
+    private static void SetByName(Nota.Engine.Engine e, int t, int d, string name, float norm)
     {
-        for (int p = 0; p < e.DeviceParamCount(t, d); p++)
-            if (e.DeviceParamName(t, d, p).Contains(name, StringComparison.OrdinalIgnoreCase))
+        for (int p = 0; p < (e.Tracks.FindById(t)?.Devices.GetAudioEffectParameterCount(d) ?? 0); p++)
+            if ((e.Tracks.FindById(t)?.Devices.GetAudioEffectParameterName(d, p) ?? "").Contains(name, StringComparison.OrdinalIgnoreCase))
             {
-                float lo = e.DeviceParamMin(t, d, p), hi = e.DeviceParamMax(t, d, p);
-                e.DeviceSetParam(t, d, p, lo + (hi - lo) * norm);
+                float lo = e.Tracks.FindById(t)?.Devices.GetAudioEffectParameterMin(d, p) ?? 0, hi = e.Tracks.FindById(t)?.Devices.GetAudioEffectParameterMax(d, p) ?? 0;
+                e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(d, p, lo + (hi - lo) * norm);
                 return;
             }
     }
 
-    private static float[] Render(NotaEngine e, int frames)
+    private static float[] Render(Nota.Engine.Engine e, int frames)
     {
         var all = new float[frames * 2];
         var b = new float[Block * 2];
         for (int done = 0; done < frames; done += Block)
         {
             int n = Math.Min(Block, frames - done);
-            e.RenderOffline(b, n);
+            e.RenderOffline(b, n, null);
             Array.Copy(b, 0, all, done * 2, n * 2);
         }
         return all;

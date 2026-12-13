@@ -7,6 +7,7 @@
 // go silent and never fold into Main.
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -43,24 +44,23 @@ internal static class CueOutputTests
         {
             int[] cuedIdx;
             {
-                using var e = new NotaEngine();
-                int a = e.AddAudioTrack(), b = e.AddAudioTrack(), c = e.AddAudioTrack();
-                e.SetTrackCue(a, true);
-                e.SetTrackCue(c, true);
-                e.CueVolume = 0.5f;
-                ProjectService.Save(ProjectService.Capture(e, transport, new List<string>()), bundle, e);
+                using var e = new Nota.Engine.Engine();
+                var a = e.Tracks.AddAudio(); _ = e.Tracks.AddAudio(); var c = e.Tracks.AddAudio();
+                a.SetCue(true);
+                c.SetCue(true);
+                e.Mixer.SetCueVolume(0.5f);
+                ProjectService.Save(ProjectService.Capture(e.Project(), transport, new List<string>()), bundle, e.Audio);
                 cuedIdx = new[] { 0, 2 };
-                _ = b;
             }
             var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(bundle, ProjectService.ManifestName)))!;
             yield return (json["formatVersion"]?.GetValue<int>() == ProjectService.CurrentFormatVersion,
                 $"projects save as the current format ({json["formatVersion"]})");
             {
-                using var e = new NotaEngine();
-                var w = ProjectService.Apply(ProjectService.Load(bundle), e, bundle);
-                var ids = Enumerable.Range(0, e.TrackCount).Select(i => e.TryGetTrackInfo(i, out var ti) ? ti.Id : -1).ToArray();
-                bool cues = ids.Length == 3 && ids.Select((id, i) => e.GetTrackCue(id) == cuedIdx.Contains(i)).All(x => x);
-                yield return (cues && Math.Abs(e.CueVolume - 0.5f) < 1e-6f && w.Count == 0,
+                using var e = new Nota.Engine.Engine();
+                var w = ProjectService.Apply(ProjectService.Load(bundle), e.Project(), bundle);
+                var tracks = Enumerable.Range(0, e.Tracks.Count).Select(i => e.Tracks.At(i)).ToArray();
+                bool cues = tracks.Length == 3 && tracks.Select((t, i) => t!.IsCued == cuedIdx.Contains(i)).All(x => x);
+                yield return (cues && Math.Abs(e.Mixer.CueVolume - 0.5f) < 1e-6f && w.Count == 0,
                     "save → reopen restores the cued tracks and the Cue level (SC-006)");
             }
             // A v31 project: nothing in Cue, unity Cue level.
@@ -70,12 +70,12 @@ internal static class CueOutputTests
             foreach (var t in node["tracks"]!.AsArray()) t!.AsObject().Remove("cue");
             File.WriteAllText(Path.Combine(bundle, ProjectService.ManifestName), node.ToJsonString());
             {
-                using var e = new NotaEngine();
-                e.CueVolume = 0.25f; // whatever the session had before
+                using var e = new Nota.Engine.Engine();
+                e.Mixer.SetCueVolume(0.25f); // whatever the session had before
                 var doc = ProjectService.Load(bundle);
-                ProjectService.Apply(doc, e, bundle);
-                bool none = Enumerable.Range(0, e.TrackCount).All(i => e.TryGetTrackInfo(i, out var ti) && !e.GetTrackCue(ti.Id));
-                yield return (doc.FormatVersion == ProjectService.CurrentFormatVersion && none && Math.Abs(e.CueVolume - 1f) < 1e-6f,
+                ProjectService.Apply(doc, e.Project(), bundle);
+                bool none = Enumerable.Range(0, e.Tracks.Count).All(i => !e.Tracks.At(i)!.IsCued);
+                yield return (doc.FormatVersion == ProjectService.CurrentFormatVersion && none && Math.Abs(e.Mixer.CueVolume - 1f) < 1e-6f,
                     "a v31 project migrates past v32 with nothing in Cue at unity Cue level");
             }
         }
@@ -97,19 +97,19 @@ internal static class CueOutputTests
         return path;
     }
 
-    private static NotaEngine Engine()
+    private static Nota.Engine.Engine CreateEngine()
     {
-        var e = new NotaEngine();
-        e.SetBpm(120);
+        var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
         return e;
     }
 
     // Prepare the nodes, roll from bar 1 and render `frames` as the device does: Main and Cue.
-    private static (float[] Main, float[] Cue) Play(NotaEngine e, int frames, bool cue = true)
+    private static (float[] Main, float[] Cue) Play(Nota.Engine.Engine e, int frames, bool cue = true)
     {
         e.RenderOffline(new float[2], 1, Rate);
-        e.Seek(0.0);
-        e.Play();
+        e.Transport.Seek(0.0);
+        e.Transport.Play();
         var main = new float[frames * 2];
         var cueAll = new float[frames * 2];
         var b = new float[Block * 2];
@@ -117,7 +117,7 @@ internal static class CueOutputTests
         for (int done = 0; done < frames; done += Block)
         {
             int n = Math.Min(Block, frames - done);
-            if (cue) e.RenderDeviceBlockCue(b, c, n); else e.RenderDeviceBlock(b, n);
+            if (cue) e.Diagnostics.RenderDeviceBlock(b, c, n); else e.Diagnostics.RenderDeviceBlock(b, n);
             Array.Copy(b, 0, main, done * 2, n * 2);
             if (cue) Array.Copy(c, 0, cueAll, done * 2, n * 2);
         }
@@ -139,64 +139,65 @@ internal static class CueOutputTests
     {
         const int N = Rate / 2;
         {
-            using var e = Engine();
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, wav, 0.0);
-            e.SetTrackCue(t, true);
-            e.SetTrackVolume(t, 0f);
+            using var e = CreateEngine();
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(wav, 0.0);
+            t.SetCue(true);
+            t.SetVolume(0f);
             var (main, cue) = Play(e, N);
-            yield return (e.GetTrackCue(t), "a track can be put in Cue");
+            yield return (t.IsCued, "a track can be put in Cue");
             yield return (Near(Rms(cue), ClipRms) && Rms(main) == 0, $"Cue is pre-fader: fader down, Cue still {Rms(cue):F4} (clip {ClipRms:F4})");
         }
         {
-            using var e = Engine();
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, wav, 0.0);
-            e.SetTrackCue(t, true);
-            e.SetTrackMute(t, true);
+            using var e = CreateEngine();
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(wav, 0.0);
+            t.SetCue(true);
+            t.SetMute(true);
             var (main, cue) = Play(e, N);
             yield return (Near(Rms(cue), ClipRms) && Rms(main) == 0, "Cue is pre-mute: a muted cued track is heard in Cue only");
         }
         {
-            using var e = Engine();
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, wav, 0.0);
-            int other = e.AddAudioTrack();
-            e.SetTrackSolo(other, true);
-            e.SetTrackCue(t, true);
+            using var e = CreateEngine();
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(wav, 0.0);
+            var other = e.Tracks.AddAudio();
+            other.SetSolo(true);
+            t.SetCue(true);
             var (main, cue) = Play(e, N);
             yield return (Near(Rms(cue), ClipRms) && Rms(main) == 0, "Cue is pre-solo: a solo elsewhere doesn't silence Cue");
         }
         {
-            using var e = Engine();
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, wav, 0.0);
-            int d = e.AddBuiltinDevice(t, 4); // Utility
-            e.DeviceSetParam(t, d, 0, 6.0206f); // Gain ×2
-            e.SetTrackCue(t, true);
+            using var e = CreateEngine();
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(wav, 0.0);
+            int d = t.Devices.AddAudioEffectIndex(4); // Utility
+            t.Devices.SetAudioEffectParameter(d, 0, 6.0206f); // Gain ×2
+            t.SetCue(true);
             var (_, cue) = Play(e, N);
             yield return (Near(Rms(cue), 2 * ClipRms, 0.05), $"Cue is post-devices: +6 dB Utility doubles Cue ({Rms(cue):F4})");
         }
         {
-            using var e = Engine();
-            int a = e.AddAudioTrack(), b = e.AddAudioTrack(), c = e.AddAudioTrack();
-            e.AddAudioClip(a, wav, 0.0);
-            e.AddAudioClip(b, wav, 0.0);
-            e.AddAudioClip(c, wav, 0.0);
-            e.SetTrackCue(a, true);
-            e.SetTrackCue(b, true);
+            using var e = CreateEngine();
+            var a = e.Tracks.AddAudio(); var b = e.Tracks.AddAudio(); var c = e.Tracks.AddAudio();
+            a.Clips.AddAudio(wav, 0.0);
+            b.Clips.AddAudio(wav, 0.0);
+            c.Clips.AddAudio(wav, 0.0);
+            a.SetCue(true);
+            b.SetCue(true);
             var (_, cue) = Play(e, N);
             yield return (Near(Rms(cue), 2 * ClipRms), "two cued tracks sum in Cue; an uncued one stays out");
         }
         {
-            using var e = Engine();
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, wav, 0.0);
-            e.SetTrackCue(t, true);
-            e.CueVolume = 0.5f;
+            using var e = CreateEngine();
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(wav, 0.0);
+            t.SetCue(true);
+            e.Mixer.SetCueVolume(0.5f);
             var (_, cue) = Play(e, N);
             yield return (Near(Rms(cue), 0.5 * ClipRms), "the Cue level scales Cue");
-            yield return (Math.Abs(e.CueMeter().PeakL - Amp * 0.5f) < 0.01f, $"the Cue meter reads after the Cue level ({e.CueMeter().PeakL:F3})");
+            var cueMeter = e.Mixer.ReadCueMeter();
+            yield return (Math.Abs(cueMeter.PeakLeft - Amp * 0.5f) < 0.01f, $"the Cue meter reads after the Cue level ({cueMeter.PeakLeft:F3})");
         }
     }
 
@@ -205,66 +206,66 @@ internal static class CueOutputTests
         {
             // The dry-vocal case of #483: a monitored input in Cue, muted in Main — the performer
             // hears it, the audience doesn't. Heard with the transport stopped, like monitoring.
-            using var e = Engine();
-            int mon = e.AddAudioTrack();
-            e.SetTrackRecordInput(mon, 0);
-            e.SetTrackMonitor(mon, true);
-            e.SetTrackMute(mon, true);
-            e.SetTrackCue(mon, true);
+            using var e = CreateEngine();
+            var mon = e.Tracks.AddAudio();
+            mon.RecordInputSource = 0;
+            mon.Monitor = true;
+            mon.SetMute(true);
+            mon.SetCue(true);
             e.RenderOffline(new float[2], 1, Rate);
             var sine = new float[8192 * 2];
             for (int i = 0; i < 8192; i++) sine[i * 2] = sine[i * 2 + 1] = 0.5f * MathF.Sin(2f * MathF.PI * 440f * i / Rate);
-            e.PushMonitorFramesForTest(sine, 8192);
+            e.Diagnostics.PushTestMonitorFrames(sine, 8192);
             var m = new float[2048 * 2];
             var c = new float[2048 * 2];
-            e.RenderDeviceBlockCue(m, c, 2048);
+            e.Diagnostics.RenderDeviceBlock(m, c, 2048);
             yield return (Rms(c) > 0.1 && m.All(v => v == 0f), $"a monitored input in Cue, muted in Main: heard only in Cue ({Rms(c):F3})");
         }
         const int N = Rate / 2;
         {
             // A muted, cued group: its children feed its Cue tap; nothing reaches Main — not
             // even through a child's send to a return.
-            using var e = Engine();
-            int grp = e.AddGroupTrack();
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, wav, 0.0);
-            e.SetTrackGroup(t, grp);
-            int ret = e.AddReturnTrack();
-            e.SetTrackSend(t, 0, 1f);
-            e.SetTrackMute(grp, true);
-            e.SetTrackCue(grp, true);
+            using var e = CreateEngine();
+            var grp = e.Tracks.AddGroup()!;
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(wav, 0.0);
+            e.Tracks.SetGroup(t, grp);
+            var ret = e.Tracks.AddReturn();
+            t.SetSend(0, 1f);
+            grp.SetMute(true);
+            grp.SetCue(true);
             var (main, cue) = Play(e, N);
             yield return (Rms(cue) > 0.5 * ClipRms && Rms(main) == 0,
                 $"a muted cued group: its children in Cue ({Rms(cue):F4}), Main silent, sends too");
-            e.SetTrackCue(grp, false);
+            grp.SetCue(false);
             var (main2, _) = Play(e, N);
             yield return (Rms(main2) == 0, "…and the group's mute still silences everything once it leaves Cue");
             _ = ret;
         }
         {
             // Review on #566: a group nested in a muted, cued group still reaches its Cue tap.
-            using var e = Engine();
-            int outer = e.AddGroupTrack();
-            int inner = e.AddGroupTrack();
-            e.SetTrackGroup(inner, outer);
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, wav, 0.0);
-            e.SetTrackGroup(t, inner);
-            e.SetTrackMute(outer, true);
-            e.SetTrackCue(outer, true);
+            using var e = CreateEngine();
+            var outer = e.Tracks.AddGroup()!;
+            var inner = e.Tracks.AddGroup()!;
+            e.Tracks.SetGroup(inner, outer);
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(wav, 0.0);
+            e.Tracks.SetGroup(t, inner);
+            outer.SetMute(true);
+            outer.SetCue(true);
             var (main, cue) = Play(e, N);
             yield return (Rms(cue) > 0.5 * ClipRms && Rms(main) == 0,
                 $"a nested group under a muted cued group reaches its Cue ({Rms(cue):F4}), Main silent");
         }
         {
-            using var e = Engine();
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, wav, 0.0);
-            int ret = e.AddReturnTrack();
-            e.SetTrackSend(t, 0, 1f);
-            e.SetTrackMute(t, false);
-            e.SetTrackMute(ret, true);
-            e.SetTrackCue(ret, true);
+            using var e = CreateEngine();
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(wav, 0.0);
+            var ret = e.Tracks.AddReturn()!;
+            t.SetSend(0, 1f);
+            t.SetMute(false);
+            ret.SetMute(true);
+            ret.SetCue(true);
             var (_, cue) = Play(e, N);
             yield return (Rms(cue) > 0.1 * ClipRms, "a muted cued return is heard in Cue");
         }
@@ -274,31 +275,31 @@ internal static class CueOutputTests
     private static IEnumerable<(bool, string)> MainUntouched(string wav)
     {
         const int N = Rate / 2;
-        float[] Run(Action<NotaEngine, int> setup, bool cue)
+        float[] Run(Action<Nota.Engine.Engine, Track> setup, bool cue)
         {
-            using var e = Engine();
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, wav, 0.0);
-            e.SetTrackVolume(t, 0.7f);
+            using var e = CreateEngine();
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(wav, 0.0);
+            t.SetVolume(0.7f);
             setup(e, t);
             return Play(e, N, cue).Main;
         }
         var reference = Run((_, _) => { }, cue: false);
-        var cued = Run((e, t) => { e.SetTrackCue(t, true); e.CueVolume = 2f; }, cue: true);
-        var quiet = Run((e, t) => { e.SetTrackCue(t, true); e.CueVolume = 0f; }, cue: true);
+        var cued = Run((e, t) => { t.SetCue(true); e.Mixer.SetCueVolume(2f); }, cue: true);
+        var quiet = Run((e, t) => { t.SetCue(true); e.Mixer.SetCueVolume(0f); }, cue: true);
         yield return (reference.SequenceEqual(cued) && reference.SequenceEqual(quiet),
             "Main is bit-identical with the track in Cue at any Cue level (SC-001)");
-        using (var e = Engine())
+        using (var e = CreateEngine())
         {
             // A bounce has no Cue bus: a click sent to Cue never lands in the file (FR-016).
-            e.AddAudioTrack();
-            e.SetMetronome(true);
-            e.ClickDestination = ClickDestination.Cue;
+            e.Tracks.AddAudio();
+            e.Transport.SetMetronome(true);
+            e.Transport.SetClickDestination(Nota.Engine.ClickDestination.Cue);
             e.RenderOffline(new float[2], 1, Rate);
-            e.Seek(0.0);
-            e.Play();
+            e.Transport.Seek(0.0);
+            e.Transport.Play();
             var b = new float[Rate * 2];
-            e.RenderOffline(b, Rate);
+            e.RenderOffline(b);
             yield return (b.All(v => v == 0f), "a bounce never carries a click sent to Cue");
         }
     }
@@ -310,11 +311,11 @@ internal static class CueOutputTests
         const int N = Rate; // two beats at 120 bpm
         float[] Main(int dest, bool metronome, out float[] cue, float gain = 1f)
         {
-            using var e = Engine();
-            e.AddAudioTrack();
-            e.SetMetronome(metronome);
-            e.ClickDestination = (ClickDestination)dest;
-            e.SetClickVolume(gain);
+            using var e = CreateEngine();
+            e.Tracks.AddAudio();
+            e.Transport.SetMetronome(metronome);
+            e.Transport.SetClickDestination((Nota.Engine.ClickDestination)dest);
+            e.Transport.SetClickVolume(gain);
             var r = Play(e, N);
             cue = r.Cue;
             return r.Main;
@@ -349,97 +350,97 @@ internal static class CueOutputTests
 
     private static IEnumerable<(bool, string)> Placement()
     {
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         var main = Stereo(0.25f, -0.25f);
         var cue = Stereo(0.5f, -0.5f);
 
-        yield return (e.SetOutputRouting(0, 2, 2, 2), "Main 1/2 + Cue 3/4 is a valid routing");
+        yield return (e.Audio.TrySetOutputRouting(0, 2, 2, 2), "Main 1/2 + Cue 3/4 is a valid routing");
         var dev = new float[Frames * 4];
-        var st = e.ScatterOutputsForTest(main, cue, dev, 4, Frames);
-        yield return (st == OutputRoutingState.Ok, "4 outputs: routing state ok");
+        var st = e.Diagnostics.ScatterTestOutputs(main, cue, dev, 4, Frames);
+        yield return (st == AudioOutputRoutingState.Ok, "4 outputs: routing state ok");
         yield return (Channel(dev, 4, 0, 0.25f) && Channel(dev, 4, 1, -0.25f), "Main lands on outputs 1/2");
         yield return (Channel(dev, 4, 2, 0.5f) && Channel(dev, 4, 3, -0.5f), "Cue lands on outputs 3/4");
 
-        yield return (e.SetOutputRouting(2, 2, 0, 2), "Main 3/4 + Cue 1/2 is valid");
+        yield return (e.Audio.TrySetOutputRouting(2, 2, 0, 2), "Main 3/4 + Cue 1/2 is valid");
         dev = new float[Frames * 4];
-        e.ScatterOutputsForTest(main, cue, dev, 4, Frames);
+        e.Diagnostics.ScatterTestOutputs(main, cue, dev, 4, Frames);
         yield return (Channel(dev, 4, 2, 0.25f) && Channel(dev, 4, 0, 0.5f), "Main can leave 1/2");
 
-        e.SetOutputRouting(0, 2, -1, 2);
+        e.Audio.TrySetOutputRouting(0, 2, -1, 2);
         dev = new float[Frames * 6];
-        e.ScatterOutputsForTest(main, cue, dev, 6, Frames);
+        e.Diagnostics.ScatterTestOutputs(main, cue, dev, 6, Frames);
         bool othersZero = true;
         for (int c = 2; c < 6; c++) othersZero &= Channel(dev, 6, c, 0f);
         yield return (othersZero, "no Cue output: every other output is zero");
 
-        e.SetOutputRouting(0, 2, 4, 1); // Cue on output 5 alone
+        e.Audio.TrySetOutputRouting(0, 2, 4, 1); // Cue on output 5 alone
         dev = new float[Frames * 5];
-        e.ScatterOutputsForTest(main, Stereo(0.2f, 0.6f), dev, 5, Frames);
+        e.Diagnostics.ScatterTestOutputs(main, Stereo(0.2f, 0.6f), dev, 5, Frames);
         yield return (Channel(dev, 5, 4, 0.4f), "a single-channel Cue gets the L+R sum halved");
     }
 
     private static IEnumerable<(bool, string)> Fallbacks()
     {
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         var main = Stereo(0.25f, 0.25f);
         var cue = Stereo(0.5f, 0.5f);
 
         // Cue 3/4 on a stereo device: silent, never in Main (FR-014, SC-004).
-        e.SetOutputRouting(0, 2, 2, 2);
+        e.Audio.TrySetOutputRouting(0, 2, 2, 2);
         var dev = new float[Frames * 2];
-        var st = e.ScatterOutputsForTest(main, cue, dev, 2, Frames);
-        yield return (st == OutputRoutingState.CueUnavailable, "stereo device: Cue reported unavailable");
+        var st = e.Diagnostics.ScatterTestOutputs(main, cue, dev, 2, Frames);
+        yield return (st == AudioOutputRoutingState.CueUnavailable, "stereo device: Cue reported unavailable");
         yield return (Channel(dev, 2, 0, 0.25f) && Channel(dev, 2, 1, 0.25f), "stereo device: Main is exactly Main");
 
         // Main 3/4 on a stereo device falls back to 1/2 (FR-015).
-        e.SetOutputRouting(2, 2, -1, 2);
+        e.Audio.TrySetOutputRouting(2, 2, -1, 2);
         dev = new float[Frames * 2];
-        st = e.ScatterOutputsForTest(main, cue, dev, 2, Frames);
-        yield return (st == OutputRoutingState.MainFellBack && Channel(dev, 2, 0, 0.25f), "missing Main pair falls back to 1/2");
+        st = e.Diagnostics.ScatterTestOutputs(main, cue, dev, 2, Frames);
+        yield return (st == AudioOutputRoutingState.MainFellBack && Channel(dev, 2, 0, 0.25f), "missing Main pair falls back to 1/2");
 
         // Main 3/4, Cue 1/2 on a stereo device: Main takes 1/2, Cue goes silent.
-        e.SetOutputRouting(2, 2, 0, 2);
+        e.Audio.TrySetOutputRouting(2, 2, 0, 2);
         dev = new float[Frames * 2];
-        st = e.ScatterOutputsForTest(main, cue, dev, 2, Frames);
-        yield return (st == (OutputRoutingState.MainFellBack | OutputRoutingState.CueUnavailable) && Channel(dev, 2, 0, 0.25f),
+        st = e.Diagnostics.ScatterTestOutputs(main, cue, dev, 2, Frames);
+        yield return (st == (AudioOutputRoutingState.MainFellBack | AudioOutputRoutingState.CueUnavailable) && Channel(dev, 2, 0, 0.25f),
             "fallback Main wins over a Cue on its pair");
 
         // The engine's own state against a pretend device.
-        e.SetOutputRouting(0, 2, 2, 2);
-        e.SetTestOutputDevice(4);
-        yield return (e.AudioOutputChannelCount() == 4 && e.GetOutputRoutingState() == OutputRoutingState.Ok,
+        e.Audio.TrySetOutputRouting(0, 2, 2, 2);
+        e.Diagnostics.SetTestOutputDevice(4);
+        yield return (e.Audio.OutputChannelCount == 4 && e.Audio.OutputRouting == AudioOutputRoutingState.Ok,
             "4-output test device: routing ok");
-        e.SetTestOutputDevice(2);
-        yield return (e.GetOutputRoutingState() == OutputRoutingState.CueUnavailable, "2-output test device: Cue unavailable");
-        e.SetTestOutputDevice(0);
+        e.Diagnostics.SetTestOutputDevice(2);
+        yield return (e.Audio.OutputRouting == AudioOutputRoutingState.CueUnavailable, "2-output test device: Cue unavailable");
+        e.Diagnostics.SetTestOutputDevice(0);
     }
 
     private static IEnumerable<(bool, string)> RoutingValidation()
     {
-        using var e = new NotaEngine();
-        yield return (!e.SetOutputRouting(1, 2, -1, 2), "a stereo pair must start on an odd output (1/2, 3/4 …)");
-        yield return (!e.SetOutputRouting(0, 3, -1, 2), "width is 1 or 2");
-        yield return (!e.SetOutputRouting(0, 2, 0, 2), "Main and Cue can't share a pair");
-        yield return (!e.SetOutputRouting(0, 2, 1, 1), "Cue can't take one of Main's outputs");
-        yield return (e.SetOutputRouting(0, 2, -1, 2), "no Cue output is valid");
-        yield return (e.SetOutputRouting(0, 1, 1, 1), "two single outputs side by side are valid");
+        using var e = new Nota.Engine.Engine();
+        yield return (!e.Audio.TrySetOutputRouting(1, 2, -1, 2), "a stereo pair must start on an odd output (1/2, 3/4 …)");
+        yield return (!e.Audio.TrySetOutputRouting(0, 3, -1, 2), "width is 1 or 2");
+        yield return (!e.Audio.TrySetOutputRouting(0, 2, 0, 2), "Main and Cue can't share a pair");
+        yield return (!e.Audio.TrySetOutputRouting(0, 2, 1, 1), "Cue can't take one of Main's outputs");
+        yield return (e.Audio.TrySetOutputRouting(0, 2, -1, 2), "no Cue output is valid");
+        yield return (e.Audio.TrySetOutputRouting(0, 1, 1, 1), "two single outputs side by side are valid");
     }
 
     private static IEnumerable<(bool, string)> SetupRules()
     {
         var s = OutputSetups.Default();
-        yield return (s.MainFirst == 1 && s.MainWidth == 2 && !s.HasCue && s.Click == ClickDestination.Main,
+        yield return (s.MainFirst == 1 && s.MainWidth == 2 && !s.HasCue && s.Click == Nota.Application.ClickDestination.Main,
             "a new device: Main 1/2, no Cue, click to Main");
         yield return (OutputSetups.Default(asioPair: 2).MainFirst == 3, "ASIO's saved output pair seeds Main (FR-005)");
         var c = OutputSetups.WithCue(s, 3, 2);
         yield return (c.CueFirst == 3, "Cue on 3/4");
         yield return (OutputSetups.WithCue(c, 1, 2).CueFirst == 3, "Cue on Main's pair is refused");
         yield return (OutputSetups.WithMain(c, 3, 2).CueFirst is null, "moving Main onto Cue drops Cue");
-        var k = OutputSetups.WithClick(c, ClickDestination.Cue, 0);
-        yield return (OutputSetups.WithCue(k, null, 2).Click == ClickDestination.Main, "no Cue output sends the click back to Main");
-        yield return (OutputSetups.WithClick(s, ClickDestination.Cue, 0).Click == ClickDestination.Main,
+        var k = OutputSetups.WithClick(c, Nota.Application.ClickDestination.Cue, 0);
+        yield return (OutputSetups.WithCue(k, null, 2).Click == Nota.Application.ClickDestination.Main, "no Cue output sends the click back to Main");
+        yield return (OutputSetups.WithClick(s, Nota.Application.ClickDestination.Cue, 0).Click == Nota.Application.ClickDestination.Main,
             "the click can't go to a Cue that isn't set");
-        yield return (OutputSetups.ClickGain(OutputSetups.WithClick(s, ClickDestination.Main, -60)) == 0f
+        yield return (OutputSetups.ClickGain(OutputSetups.WithClick(s, Nota.Application.ClickDestination.Main, -60)) == 0f
                       && MathF.Abs(OutputSetups.ClickGain(s) - 1f) < 1e-6f, "click level: −60 dB silent, 0 dB unity");
     }
 }

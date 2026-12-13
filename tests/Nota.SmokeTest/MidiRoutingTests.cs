@@ -8,6 +8,7 @@
 // each message was due on the render clock.
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 using Nota.Presentation;
 
@@ -50,21 +51,21 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> MultipleSourceOverview()
     {
         using var e = Engine();
-        int a = e.AddInstrumentTrack(), b = e.AddInstrumentTrack(), d = e.AddInstrumentTrack();
-        e.SetTrackName(a, "Alpha"); e.SetTrackName(b, "Beta"); e.SetTrackMidiSources(d, [a, b]); e.ClearUndoHistory();
-        var row = Nota.Application.Midi.MidiRoutesQuery.Rows(e).Single(r => r.TrackId == d);
+        int a = e.Tracks.AddInstrument().Id, b = e.Tracks.AddInstrument().Id, d = e.Tracks.AddInstrument().Id;
+        e.Tracks.FindById(a)?.Name = "Alpha"; e.Tracks.FindById(b)?.Name = "Beta"; e.Tracks.FindById(d)?.SetMidiSources([a, b]); e.History.Clear();
+        var row = Nota.Application.Midi.MidiRoutesQuery.Rows(e.Tracks, e.Midi).Single(r => r.TrackId == d);
         yield return (row.MidiSources.Select(s => s.Key).SequenceEqual(new[] { "track:" + a, "track:" + b })
             && row.MidiFrom == row.MidiSources[0] && !row.HasMissing
-            && Nota.Application.Midi.MidiRoutesQuery.Rows(e, "track:" + b).Select(r => r.TrackId).SequenceEqual(new[] { d }) && !e.CanUndo,
+            && Nota.Application.Midi.MidiRoutesQuery.Rows(e.Tracks, e.Midi, "track:" + b).Select(r => r.TrackId).SequenceEqual(new[] { d }) && !e.History.CanUndo,
             "MIDI routes lists and filters every internal source while retaining the first-source compatibility field");
-        var tools = new Nota.Mcp.Tools.MidiTools(e, new SyncDispatch(), new NoRefresh());
+        var tools = new Nota.Mcp.Tools.MidiTools(e.Tracks, e.Transport, e.Midi, e.History, new SyncDispatch(), new NoRefresh());
         var exposed = tools.GetMidiRoutes(source: "track:" + b).GetAwaiter().GetResult().Single();
         yield return (exposed.TrackId == d && exposed.MidiSources.Select(s => s.Name).SequenceEqual(new[] { "Alpha", "Beta" })
             && exposed.MidiFrom?.Name == "Alpha", "get_midi_routes exposes the complete source list and can filter by its second source");
-        e.RemoveTrack(b); e.ClearUndoHistory();
-        var missing = Nota.Application.Midi.MidiRoutesQuery.Rows(e).Single(r => r.TrackId == d);
+        e.Tracks.Remove(e.Tracks.FindById(b)!); e.History.Clear();
+        var missing = Nota.Application.Midi.MidiRoutesQuery.Rows(e.Tracks, e.Midi).Single(r => r.TrackId == d);
         yield return (missing.HasMissing && missing.MidiSources[0].Availability == Nota.Application.Midi.RouteAvailability.Available
-            && missing.MidiSources[1].Availability == Nota.Application.Midi.RouteAvailability.Missing && !e.CanUndo,
+            && missing.MidiSources[1].Availability == Nota.Application.Midi.RouteAvailability.Missing && !e.History.CanUndo,
             "a missing nonprimary MIDI source remains visible and marks the routes row missing without changing history");
     }
 
@@ -74,33 +75,33 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> RoutesOverview()
     {
         using var e = Engine();
-        e.MidiTestPortAdd("Keys");
-        e.MidiTestPortAdd("Pads");
-        int a = e.AddInstrumentTrack(), b = e.AddInstrumentTrack(), c = e.AddInstrumentTrack();
-        e.SetTrackMidiInputs(a, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.Mask(new[] { 2 }), "Keys") }));
-        e.SetTrackMidiSource(b, a);
-        e.SetTrackMidiInputs(c, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads") }));
+        e.Midi.AddTestPort("Keys");
+        e.Midi.AddTestPort("Pads");
+        int a = e.Tracks.AddInstrument().Id, b = e.Tracks.AddInstrument().Id, c = e.Tracks.AddInstrument().Id;
+        e.Tracks.FindById(a)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Keys", TrackMidiRoute.Mask(new[] { 2 }), "Keys")]);
+        e.Tracks.FindById(b)?.SetMidiSource(a);
+        e.Tracks.FindById(c)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Pads", TrackMidiRoute.AllChannels, "Pads")]);
         int d = External(e, "Synth", 5);
-        e.SetTrackName(a, "Lead");
-        double pos = e.PositionBeats;
-        var rows = Nota.Application.Midi.MidiRoutesQuery.Rows(e);
+        e.Tracks.FindById(a)?.Name = "Lead";
+        double pos = e.Transport.PositionBeats;
+        var rows = Nota.Application.Midi.MidiRoutesQuery.Rows(e.Tracks, e.Midi);
         var ra = rows.FirstOrDefault(r => r.TrackId == a);
         var rb = rows.FirstOrDefault(r => r.TrackId == b);
         var rd = rows.FirstOrDefault(r => r.TrackId == d);
         yield return (rows.Count == 4 && ra?.Inputs is [{ Name: "Keys", Detail: "2" }] && rb?.MidiFrom?.Name == "Lead"
                       && rd?.Destination is { Name: "Synth", Detail: "5", Availability: Nota.Application.Midi.RouteAvailability.Available },
             $"MIDI routes: one row per instrument track — inputs with channels, MIDI In by the source's current name, External MIDI's port and channel ({rows.Count} rows)");
-        var fromA = Nota.Application.Midi.MidiRoutesQuery.Rows(e, source: "track:" + a);
-        var toSynth = Nota.Application.Midi.MidiRoutesQuery.Rows(e, destination: "test:Synth");
-        var fromKeys = Nota.Application.Midi.MidiRoutesQuery.Rows(e, source: "test:Keys");
+        var fromA = Nota.Application.Midi.MidiRoutesQuery.Rows(e.Tracks, e.Midi, source: "track:" + a);
+        var toSynth = Nota.Application.Midi.MidiRoutesQuery.Rows(e.Tracks, e.Midi, destination: "test:Synth");
+        var fromKeys = Nota.Application.Midi.MidiRoutesQuery.Rows(e.Tracks, e.Midi, source: "test:Keys");
         yield return (fromA.Select(r => r.TrackId).SequenceEqual(new[] { b }) && toSynth.Select(r => r.TrackId).SequenceEqual(new[] { d })
                       && fromKeys.Select(r => r.TrackId).SequenceEqual(new[] { a }),
             "…filtered by a source track, a source port or a destination");
-        e.MidiTestPortRemove("Keys");
-        var gone = Nota.Application.Midi.MidiRoutesQuery.Rows(e).First(r => r.TrackId == a);
+        e.Midi.RemoveTestPort("Keys");
+        var gone = Nota.Application.Midi.MidiRoutesQuery.Rows(e.Tracks, e.Midi).First(r => r.TrackId == a);
         yield return (gone.Inputs is [{ Availability: Nota.Application.Midi.RouteAvailability.Missing, Name: "Keys" }] && gone.HasMissing,
             "…a disconnected controller's route stays listed, marked missing, by its saved name");
-        yield return (e.PositionBeats == pos && e.GetTrackMidiSource(b) == a && e.GetExternalMidi(d)?.OutputUid == "test:Synth",
+        yield return (e.Transport.PositionBeats == pos && (e.Tracks.FindById(b)?.GetMidiSource() ?? -1) == a && e.Tracks.FindById(d)?.GetExternalMidi()?.OutputUid == "test:Synth",
             "…and reading it changes neither playback nor routing");
     }
 
@@ -112,84 +113,84 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> OutputRoleRebind()
     {
         using var e = Engine();
-        e.MidiTestPortAdd("X");
-        e.MidiTestPortAdd("X2");
-        e.MidiTestPortAdd("Y");
-        string role = Nota.Application.Midi.MidiOutputRoles.Create(e, "Stage Synth", "test:X", "X");
-        int t2 = e.AddExternalMidiTrack(), t5 = e.AddExternalMidiTrack();
-        e.SetExternalMidi(t2, "", 2);
-        e.SetExternalMidi(t5, "", 5);
-        Nota.Application.Midi.MidiOutputRoles.Assign(e, t2, role);
-        Nota.Application.Midi.MidiOutputRoles.Assign(e, t5, role);
-        yield return (e.GetExternalMidi(t2) is { OutputUid: "test:X", Channel: 2 } dd && dd.RoleId == role && e.GetExternalMidi(t5)?.Channel == 5,
+        e.Midi.AddTestPort("X");
+        e.Midi.AddTestPort("X2");
+        e.Midi.AddTestPort("Y");
+        string role = Nota.Application.Midi.MidiOutputRoles.Create(e.Midi, "Stage Synth", "test:X", "X");
+        int t2 = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi).Id, t5 = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi).Id;
+        e.Tracks.FindById(t2)?.SetExternalMidi("", 2, "", "");
+        e.Tracks.FindById(t5)?.SetExternalMidi("", 5, "", "");
+        Nota.Application.Midi.MidiOutputRoles.Assign(e.Midi, e.Tracks.FindById(t2)!, role);
+        Nota.Application.Midi.MidiOutputRoles.Assign(e.Midi, e.Tracks.FindById(t5)!, role);
+        yield return (e.Tracks.FindById(t2)?.GetExternalMidi() is { OutputUid: "test:X", Channel: 2 } dd && dd.RoleId == role && e.Tracks.FindById(t5)?.GetExternalMidi()?.Channel == 5,
             "roles: two tracks follow Stage Synth on their own channels");
-        e.MidiTestPortRemove("X");
-        TrackArm.Set(e, t2, true, additive: false);
+        e.Midi.RemoveTestPort("X");
+        TrackArm.Set(e.Tracks, e.Recorder, t2, true, additive: false);
         Beats(e, 0.1);
-        e.TrackNoteOn(t2, 60, 0.8f);
+        e.Midi.SendTrackNoteOn(t2, 60, 0.8f);
         Beats(e, 0.25);
-        e.TrackNoteOff(t2, 60);
+        e.Midi.SendTrackNoteOff(t2, 60);
         Beats(e, 0.25);
-        int spare = e.MidiTestOutputRead("X2").Count;   // reading lets the MIDI out thread look at the ports
-        yield return (e.ExternalMidiStatus(t2) == 2 && spare == 0,
+        int spare = e.Midi.ReadTestOutput("X2").Count;   // reading lets the MIDI out thread look at the ports
+        yield return ((e.Tracks.FindById(t2)?.ExternalMidiStatus ?? -1) == 2 && spare == 0,
             "…its port gone, the role reads unavailable and a similarly named spare gets nothing");
-        var preview = Nota.Application.Midi.MidiOutputRoles.UsedBy(e, role);
+        var preview = Nota.Application.Midi.MidiOutputRoles.UsedBy(e.Tracks, role);
         yield return (preview.OrderBy(x => x).SequenceEqual(new[] { t2, t5 }.OrderBy(x => x)), "…the rebind preview lists exactly the two tracks");
-        e.Play();
+        e.Transport.Play();
         Beats(e, 0.1); // the transport is rolling once a block has run
         bool refused = false;
-        try { Nota.Application.Midi.MidiOutputRoles.Rebind(e, role, "test:Y", "Y"); } catch (InvalidOperationException) { refused = true; }
-        e.StopTransport();
+        try { Nota.Application.Midi.MidiOutputRoles.Rebind(e.Transport, e.Midi, role, "test:Y", "Y"); } catch (InvalidOperationException) { refused = true; }
+        e.Transport.Stop();
         Beats(e, 0.1);
-        yield return (refused && e.GetExternalMidi(t2)?.OutputUid == "test:X", "…refused while the transport plays");
-        e.ClearUndoHistory();
-        Nota.Application.Midi.MidiOutputRoles.Rebind(e, role, "test:Y", "Y");
-        e.TrackNoteOn(t2, 62, 0.8f);
-        e.TrackNoteOn(t5, 64, 0.8f);
+        yield return (refused && e.Tracks.FindById(t2)?.GetExternalMidi()?.OutputUid == "test:X", "…refused while the transport plays");
+        e.History.Clear();
+        Nota.Application.Midi.MidiOutputRoles.Rebind(e.Transport, e.Midi, role, "test:Y", "Y");
+        e.Midi.SendTrackNoteOn(t2, 62, 0.8f);
+        e.Midi.SendTrackNoteOn(t5, 64, 0.8f);
         Beats(e, 0.25);
-        e.TrackNoteOff(t2, 62);
-        e.TrackNoteOff(t5, 64);
+        e.Midi.SendTrackNoteOff(t2, 62);
+        e.Midi.SendTrackNoteOff(t5, 64);
         Beats(e, 0.25);
-        var y = e.MidiTestOutputRead("Y");
+        var y = e.Midi.ReadTestOutput("Y");
         bool on2 = y.Any(m => IsOn(m.Bytes) && m.Bytes[1] == 62 && (m.Bytes[0] & 0x0F) == 1);
         bool on5 = y.Any(m => IsOn(m.Bytes) && m.Bytes[1] == 64 && (m.Bytes[0] & 0x0F) == 4);
         yield return (on2 && on5, $"…rebound with the transport stopped: both play the new port, on channels 2 and 5 ({Hex(y)})");
-        var doc = ProjectService.Capture(e, new TransportState(120.0, 1.0, false, false), new List<string>());
-        e.Undo();
-        yield return (e.GetExternalMidi(t2)?.OutputUid == "test:X" && e.GetExternalMidi(t5)?.OutputUid == "test:X"
-                      && e.MidiRoles().First().OutputUid == "test:X", "…one undo puts the role and both tracks back");
+        var doc = ProjectService.Capture(e.Project(), new TransportState(120.0, 1.0, false, false), new List<string>());
+        e.History.Undo();
+        yield return (e.Tracks.FindById(t2)?.GetExternalMidi()?.OutputUid == "test:X" && e.Tracks.FindById(t5)?.GetExternalMidi()?.OutputUid == "test:X"
+                      && e.Midi.GetRoles().First().OutputUid == "test:X", "…one undo puts the role and both tracks back");
         string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-midi-roles-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            ProjectService.Save(doc, dir, e);
+            ProjectService.Save(doc, dir, e.Audio);
             using var back = Engine();
-            ProjectService.Apply(ProjectService.Load(dir), back, dir);
-            var ext = new List<ExternalMidiDestination>();
-            for (int i = 0; i < back.TrackCount; i++)
-                if (back.TryGetTrackInfo(i, out var ti) && back.GetExternalMidi(ti.Id) is { } x) ext.Add(x);
-            yield return (back.MidiRoles() is [{ Name: "Stage Synth", OutputUid: "test:Y" }] && ext.Count == 2
+            ProjectService.Apply(ProjectService.Load(dir), back.Project(), dir);
+            var ext = new List<ExternalMidiInfo>();
+            for (int i = 0; i < back.Tracks.Count; i++)
+                if (back.Tracks.TryGetSnapshot(i, out var ti) && back.Tracks.FindById(ti.Id)?.GetExternalMidi() is { } x) ext.Add(x);
+            yield return (back.Midi.GetRoles() is [{ Name: "Stage Synth", OutputUid: "test:Y" }] && ext.Count == 2
                           && ext.All(x => x.RoleId == role && x.OutputUid == "test:Y") && ext.Select(x => x.Channel).OrderBy(c => c).SequenceEqual(new[] { 2, 5 }),
                 "…saved and reopened, both tracks still follow the role, no per-track edit");
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
         bool deleteRefused = false;
-        try { Nota.Application.Midi.MidiOutputRoles.Delete(e, role); } catch (ArgumentException) { deleteRefused = true; }
-        yield return (deleteRefused && e.MidiRoles().Count == 1, "…a role tracks still follow can't be deleted");
+        try { Nota.Application.Midi.MidiOutputRoles.Delete(e.Tracks, e.Midi, role); } catch (ArgumentException) { deleteRefused = true; }
+        yield return (deleteRefused && e.Midi.GetRoles().Count == 1, "…a role tracks still follow can't be deleted");
     }
 
     // ---- helpers ------------------------------------------------------------------------------
 
-    private static NotaEngine Engine()
+    private static Nota.Engine.Engine Engine()
     {
-        var e = new NotaEngine();
-        e.SetBpm(120);
-        e.SetMetronome(false);
-        e.SetCountIn(0);
+        var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        e.Transport.SetMetronome(false);
+        e.Transport.SetCountIn(0);
         return e;
     }
 
-    private static void Beats(NotaEngine e, double beats)
+    private static void Beats(Nota.Engine.Engine e, double beats)
     {
         var b = new float[Chunk * 2];
         int frames = (int)Math.Round(beats * Spb);
@@ -197,19 +198,19 @@ internal static class MidiRoutingTests
     }
 
     // An External MIDI track sending to test port `port` on `channel`.
-    private static int External(NotaEngine e, string port, int channel)
+    private static int External(Nota.Engine.Engine e, string port, int channel)
     {
-        e.MidiTestPortAdd(port);
-        int t = e.AddExternalMidiTrack();
-        e.SetExternalMidi(t, "test:" + port, channel);
-        return t;
+        e.Midi.AddTestPort(port);
+        var track = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi);
+        track.SetExternalMidi("test:" + port, channel);
+        return track.Id;
     }
 
     private static bool IsOn(byte[] m) => m.Length == 3 && (m[0] & 0xF0) == 0x90 && m[2] > 0;
     private static bool IsOff(byte[] m) => m.Length == 3 && ((m[0] & 0xF0) == 0x80 || ((m[0] & 0xF0) == 0x90 && m[2] == 0));
 
     // Note Ons that no later Note Off (same channel and pitch) or All Notes Off ends.
-    private static int Unpaired(IReadOnlyList<MidiSentMessage> msgs)
+    private static int Unpaired(IReadOnlyList<MidiOutputMessage> msgs)
     {
         var open = new Dictionary<(int, int), int>();
         foreach (var m in msgs)
@@ -224,7 +225,7 @@ internal static class MidiRoutingTests
         return open.Values.Sum();
     }
 
-    private static string Hex(IEnumerable<MidiSentMessage> msgs, int max = 12) =>
+    private static string Hex(IEnumerable<MidiOutputMessage> msgs, int max = 12) =>
         string.Join(" ", msgs.Take(max).Select(m => Convert.ToHexString(m.Bytes)));
 
     // ---- US1: External MIDI -------------------------------------------------------------------
@@ -235,21 +236,21 @@ internal static class MidiRoutingTests
     {
         using var e = Engine();
         int t = External(e, "X", 5);
-        e.AddMidiEffect(t, Arp);
-        e.AddSessionMidiClip(t, 0, 4.0);
-        e.SetSessionNotes(t, 0, new[] { new NotaNote(60, 0.0, 4.0, 0.9f), new NotaNote(64, 0.0, 4.0, 0.9f) });
-        e.Play();
-        e.LaunchSlot(t, 0);
+        e.Tracks.FindById(t)?.Devices.AddMidiEffect(Arp);
+        e.Session.AddMidiClip(e.Tracks.FindById(t)!, 0, 4.0);
+        e.Session.SetNotes(e.Tracks.FindById(t)!, 0, new[] { new MidiNote(60, 0.0, 4.0, 0.9f), new MidiNote(64, 0.0, 4.0, 0.9f) });
+        e.Transport.Play();
+        e.Session.LaunchSlot(e.Tracks.FindById(t)!, 0);
         Beats(e, 3.0);
-        e.StopSlot(t);
+        e.Session.StopSlot(e.Tracks.FindById(t)!);
         Beats(e, 1.0);
-        e.StopTransport();
+        e.Transport.Stop();
         Beats(e, 0.25);
-        var msgs = e.MidiTestOutputRead("X");
+        var msgs = e.Midi.ReadTestOutput("X");
         var ons = msgs.Where(m => IsOn(m.Bytes)).ToList();
         bool ch5 = msgs.All(m => (m.Bytes[0] & 0x0F) == 4);
-        bool ordered = msgs.Zip(msgs.Skip(1)).All(p => p.First.DueNs <= p.Second.DueNs);
-        var steps = ons.Zip(ons.Skip(1)).Select(p => (double)(p.Second.DueNs - p.First.DueNs)).Where(d => d > 0).ToList();
+        bool ordered = msgs.Zip(msgs.Skip(1)).All(p => p.First.DueNanoseconds <= p.Second.DueNanoseconds);
+        var steps = ons.Zip(ons.Skip(1)).Select(p => (double)(p.Second.DueNanoseconds - p.First.DueNanoseconds)).Where(d => d > 0).ToList();
         bool steady = steps.Count >= 2 && steps.Max() - steps.Min() < 1e9 / Sr * 2; // within 2 samples
         yield return (ons.Count >= 4 && ch5, $"External MIDI: a Session clip through Nota Arp reaches the port on channel 5 ({ons.Count} notes; {Hex(msgs)})");
         yield return (Unpaired(msgs) == 0, $"…every Note On has its Note Off ({Unpaired(msgs)} left sounding)");
@@ -261,15 +262,15 @@ internal static class MidiRoutingTests
     {
         using var e = Engine();
         int t = External(e, "X", 5);
-        e.AddMidiEffect(t, Arp);
-        TrackArm.Set(e, t, true, additive: false);
-        e.Play();
+        e.Tracks.FindById(t)?.Devices.AddMidiEffect(Arp);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
+        e.Transport.Play();
         Beats(e, 0.1);
-        e.TrackNoteOn(t, 60, 0.8f);
+        e.Midi.SendTrackNoteOn(t, 60, 0.8f);
         Beats(e, 2.0);
-        e.TrackNoteOff(t, 60);
+        e.Midi.SendTrackNoteOff(t, 60);
         Beats(e, 1.0);
-        var msgs = e.MidiTestOutputRead("X");
+        var msgs = e.Midi.ReadTestOutput("X");
         int ons = msgs.Count(m => IsOn(m.Bytes));
         yield return (ons >= 3 && msgs.All(m => (m.Bytes[0] & 0x0F) == 4) && Unpaired(msgs) == 0,
             $"External MIDI: a key held through Nota Arp plays the port on channel 5 and lets go with the key ({ons} notes, {Unpaired(msgs)} left)");
@@ -283,33 +284,33 @@ internal static class MidiRoutingTests
         {
             using var e = Engine();
             int t = External(e, "X", 5);
-            e.MidiTestPortAdd("Y");
-            e.AddMidiClip(t, 0.0, 8.0);
-            e.SetClipNotes(t, 0, new[] { new NotaNote(60, 0.0, 8.0, 0.9f) });
-            if (change == "undo") e.SetExternalMidi(t, "test:Y", 5); // undo goes back to X
+            e.Midi.AddTestPort("Y");
+            e.Tracks.FindById(t)!.Clips.AddMidi(0.0, 8.0);
+            e.Tracks.FindById(t)!.Clips.SetNotes(0, new[] { new MidiNote(60, 0.0, 8.0, 0.9f) });
+            if (change == "undo") e.Tracks.FindById(t)?.SetExternalMidi("test:Y", 5, "", ""); // undo goes back to X
             string at = change == "undo" ? "Y" : "X";
-            e.Play();
+            e.Transport.Play();
             Beats(e, 1.0);
-            bool sent = e.MidiTestOutputRead(at).Any(m => IsOn(m.Bytes));
+            bool sent = e.Midi.ReadTestOutput(at).Any(m => IsOn(m.Bytes));
             switch (change)
             {
-                case "stop": e.StopTransport(); break;
-                case "remove": e.RemoveTrack(t); break;
-                case "re-route": e.SetExternalMidi(t, "test:Y", 5); break;
-                case "mute": e.SetTrackMute(t, true); break;
-                case "undo": e.Undo(); break;
+                case "stop": e.Transport.Stop(); break;
+                case "remove": e.Tracks.Remove(e.Tracks.FindById(t)!); break;
+                case "re-route": e.Tracks.FindById(t)?.SetExternalMidi("test:Y", 5, "", ""); break;
+                case "mute": e.Tracks.FindById(t)?.SetMute(true); break;
+                case "undo": e.History.Undo(); break;
             }
             Beats(e, 0.5);
-            var after = e.MidiTestOutputRead(at);
+            var after = e.Midi.ReadTestOutput(at);
             bool released = after.Any(m => IsOff(m.Bytes) && m.Bytes[1] == 60 && (m.Bytes[0] & 0x0F) == 4);
             yield return (sent && released, $"External MIDI: {change} while a clip note sounds sends its Note Off to test:{at} ({Hex(after)})");
             if (change == "re-route")
             {
-                var y = e.MidiTestOutputRead("Y");
+                var y = e.Midi.ReadTestOutput("Y");
                 yield return (!y.Any(m => IsOff(m.Bytes)), $"…and nothing of it to the new output ({Hex(y)})");
             }
             if (change == "undo")
-                yield return (e.GetExternalMidi(t)?.OutputUid == "test:X", "…and undo restores the old destination");
+                yield return (e.Tracks.FindById(t)?.GetExternalMidi()?.OutputUid == "test:X", "…and undo restores the old destination");
         }
     }
 
@@ -319,33 +320,33 @@ internal static class MidiRoutingTests
     {
         using var e = Engine();
         int t = External(e, "X", 5);
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
         Beats(e, 0.1);
-        e.TrackNoteOn(t, 60, 0.8f);
+        e.Midi.SendTrackNoteOn(t, 60, 0.8f);
         Beats(e, 0.5);
-        e.MidiTestOutputRead("X");
-        e.MidiTestPortRemove("X");
-        e.MidiTestOutputRead("X");                 // the service notices it gone
-        int gone = e.ExternalMidiStatus(t);
-        e.TrackNoteOn(t, 64, 0.8f);                // nothing reaches a missing device
+        e.Midi.ReadTestOutput("X");
+        e.Midi.RemoveTestPort("X");
+        e.Midi.ReadTestOutput("X");                 // the service notices it gone
+        int gone = e.Tracks.FindById(t)?.ExternalMidiStatus ?? -1;
+        e.Midi.SendTrackNoteOn(t, 64, 0.8f);                // nothing reaches a missing device
         Beats(e, 0.5);
-        e.TrackNoteOff(t, 64);
+        e.Midi.SendTrackNoteOff(t, 64);
         Beats(e, 0.25);
-        e.MidiTestPortAdd("X");                    // plugged back in
-        var back = e.MidiTestOutputRead("X");
-        e.TrackNoteOn(t, 67, 0.8f);
+        e.Midi.AddTestPort("X");                    // plugged back in
+        var back = e.Midi.ReadTestOutput("X");
+        e.Midi.SendTrackNoteOn(t, 67, 0.8f);
         Beats(e, 0.25);
-        var next = e.MidiTestOutputRead("X");
+        var next = e.Midi.ReadTestOutput("X");
         bool order = back.Count >= 3 && IsOff(back[0].Bytes) && back[0].Bytes[1] == 60
                      && back.Any(m => m.Bytes.SequenceEqual(new byte[] { 0xB4, 64, 0 }))
                      && back.Any(m => m.Bytes.SequenceEqual(new byte[] { 0xB4, 123, 0 }))
                      && !back.Any(m => IsOn(m.Bytes) || (IsOff(m.Bytes) && m.Bytes[1] == 64));
         yield return (gone == 2, $"External MIDI: an unplugged output reads as unavailable (status {gone})");
         yield return (order, $"…on its return: the held note's Note Off, Sustain off and All Notes Off, nothing else ({Hex(back)})");
-        yield return (next.Any(m => IsOn(m.Bytes) && m.Bytes[1] == 67) && e.ExternalMidiStatus(t) == 1,
+        yield return (next.Any(m => IsOn(m.Bytes) && m.Bytes[1] == 67) && (e.Tracks.FindById(t)?.ExternalMidiStatus ?? -1) == 1,
             $"…then it plays again ({Hex(next)})");
-        e.TrackNoteOff(t, 60);
-        e.TrackNoteOff(t, 67);
+        e.Midi.SendTrackNoteOff(t, 60);
+        e.Midi.SendTrackNoteOff(t, 67);
     }
 
     // Two routes on one output and channel: each releases its own note, one reset per channel.
@@ -353,22 +354,22 @@ internal static class MidiRoutingTests
     {
         using var e = Engine();
         int a = External(e, "X", 2), b = External(e, "X", 2);
-        TrackArm.Set(e, a, true, additive: false);
-        TrackArm.Set(e, b, true, additive: true);
+        TrackArm.Set(e.Tracks, e.Recorder, a, true, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, b, true, additive: true);
         Beats(e, 0.1);
-        e.TrackNoteOn(a, 60, 0.8f);
-        e.TrackNoteOn(b, 64, 0.8f);
+        e.Midi.SendTrackNoteOn(a, 60, 0.8f);
+        e.Midi.SendTrackNoteOn(b, 64, 0.8f);
         Beats(e, 0.5);
-        e.MidiTestOutputRead("X");
-        e.MidiTestPortRemove("X");
-        e.MidiTestOutputRead("X");
-        e.MidiTestPortAdd("X");
-        var back = e.MidiTestOutputRead("X");
+        e.Midi.ReadTestOutput("X");
+        e.Midi.RemoveTestPort("X");
+        e.Midi.ReadTestOutput("X");
+        e.Midi.AddTestPort("X");
+        var back = e.Midi.ReadTestOutput("X");
         int resets = back.Count(m => m.Bytes.SequenceEqual(new byte[] { 0xB1, 123, 0 }));
         bool both = back.Any(m => IsOff(m.Bytes) && m.Bytes[1] == 60) && back.Any(m => IsOff(m.Bytes) && m.Bytes[1] == 64);
         yield return (both && resets == 1, $"two routes on one output and channel: each sends its Note Off, one All Notes Off ({Hex(back)})");
-        e.TrackNoteOff(a, 60);
-        e.TrackNoteOff(b, 64);
+        e.Midi.SendTrackNoteOff(a, 60);
+        e.Midi.SendTrackNoteOff(b, 64);
     }
 
     // Story 1 #5, SC-003: a destination that isn't there sends nothing — not to a similarly
@@ -376,18 +377,18 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> MissingOutputSendsNothing()
     {
         using var e = Engine();
-        e.MidiTestPortAdd("Synth 2");
-        int t = e.AddExternalMidiTrack();
-        e.SetExternalMidi(t, "test:Synth", 1);
-        TrackArm.Set(e, t, true, additive: false);
+        e.Midi.AddTestPort("Synth 2");
+        int t = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi).Id;
+        e.Tracks.FindById(t)?.SetExternalMidi("test:Synth", 1, "", "");
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
         Beats(e, 0.1);
-        e.TrackNoteOn(t, 60, 0.8f);
+        e.Midi.SendTrackNoteOn(t, 60, 0.8f);
         Beats(e, 0.5);
-        e.TrackNoteOff(t, 60);
+        e.Midi.SendTrackNoteOff(t, 60);
         Beats(e, 0.25);
-        var near = e.MidiTestOutputRead("Synth 2");
-        yield return (e.ExternalMidiStatus(t) == 2 && near.Count == 0,
-            $"External MIDI: a missing output reads as unavailable and a similarly named port gets nothing (status {e.ExternalMidiStatus(t)}, {near.Count} messages)");
+        var near = e.Midi.ReadTestOutput("Synth 2");
+        yield return ((e.Tracks.FindById(t)?.ExternalMidiStatus ?? -1) == 2 && near.Count == 0,
+            $"External MIDI: a missing output reads as unavailable and a similarly named port gets nothing (status {e.Tracks.FindById(t)?.ExternalMidiStatus ?? -1}, {near.Count} messages)");
     }
 
     // Story 1 #7, research R5: Keep channels sends the MPE configuration, then each note on its own
@@ -395,15 +396,15 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> KeepChannelsIsMpe()
     {
         using var e = Engine();
-        int src = e.MidiTestPortAdd("Seaboard");
+        int src = e.Midi.AddTestPort("Seaboard");
         int t = External(e, "X", 0);
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
         Beats(e, 0.1);
-        e.MidiTestInject(src, new byte[] { 0x91, 60, 100 });   // MPE: member channel 2
-        e.MidiTestInject(src, new byte[] { 0x92, 64, 100 });   // member channel 3
-        e.MidiTestInject(src, new byte[] { 0xE1, 0x00, 0x50 }); // a bend on the first note
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0x91, 60, 100 });   // MPE: member channel 2
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0x92, 64, 100 });   // member channel 3
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xE1, 0x00, 0x50 }); // a bend on the first note
         Beats(e, 0.5);
-        var msgs = e.MidiTestOutputRead("X");
+        var msgs = e.Midi.ReadTestOutput("X");
         bool config = msgs.Count >= 3 && msgs[0].Bytes.SequenceEqual(new byte[] { 0xB0, 101, 0 })
                       && msgs[1].Bytes.SequenceEqual(new byte[] { 0xB0, 100, 6 }) && msgs[2].Bytes.SequenceEqual(new byte[] { 0xB0, 6, 15 });
         var on60 = msgs.FirstOrDefault(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
@@ -413,15 +414,15 @@ internal static class MidiRoutingTests
         yield return (config, $"Keep channels: the MPE configuration message goes first ({Hex(msgs, 5)})");
         yield return (c60 > 0 && c64 > 0 && c60 != c64 && bendThere,
             $"…each note on its own member channel, its bend on that channel (channels {c60 + 1}, {c64 + 1}; {Hex(msgs)})");
-        e.SetExternalMidi(t, "test:X", 5);
+        e.Tracks.FindById(t)?.SetExternalMidi("test:X", 5, "", "");
         Beats(e, 0.25);
-        e.MidiTestInject(src, new byte[] { 0x91, 67, 100 });
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0x91, 67, 100 });
         Beats(e, 0.25);
-        var after = e.MidiTestOutputRead("X");
+        var after = e.Midi.ReadTestOutput("X");
         bool released = after.Any(m => IsOff(m.Bytes) && m.Bytes[1] == 60 && (m.Bytes[0] & 0x0F) == c60);
         bool on5 = after.Any(m => IsOn(m.Bytes) && m.Bytes[1] == 67 && (m.Bytes[0] & 0x0F) == 4);
         yield return (released && on5, $"…switched to channel 5: the member channels' notes end, the next note plays on 5 ({Hex(after)})");
-        foreach (var b in new byte[][] { [0x81, 60, 0], [0x82, 64, 0], [0x81, 67, 0] }) e.MidiTestInject(src, b);
+        foreach (var b in new byte[][] { [0x81, 60, 0], [0x82, 64, 0], [0x81, 67, 0] }) e.Midi.TryInjectTestMessage(src, b);
     }
 
     // Two ports hold one pitch: each Note On is owed its Note Off on the member channel it went
@@ -429,19 +430,19 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> KeepChannelsSharedPitch()
     {
         using var e = Engine();
-        int a = e.MidiTestPortAdd("KeysA"), b = e.MidiTestPortAdd("KeysB");
+        int a = e.Midi.AddTestPort("KeysA"), b = e.Midi.AddTestPort("KeysB");
         int t = External(e, "X", 0);
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
         Beats(e, 0.1);
-        e.MidiTestInject(a, new byte[] { 0x91, 60, 100 });
+        e.Midi.TryInjectTestMessage(a, new byte[] { 0x91, 60, 100 });
         Beats(e, 0.1);
-        e.MidiTestInject(b, new byte[] { 0x91, 60, 100 });
+        e.Midi.TryInjectTestMessage(b, new byte[] { 0x91, 60, 100 });
         Beats(e, 0.1);
-        e.MidiTestInject(a, new byte[] { 0x81, 60, 0 });
+        e.Midi.TryInjectTestMessage(a, new byte[] { 0x81, 60, 0 });
         Beats(e, 0.1);
-        e.MidiTestInject(b, new byte[] { 0x81, 60, 0 });
+        e.Midi.TryInjectTestMessage(b, new byte[] { 0x81, 60, 0 });
         Beats(e, 0.25);
-        var msgs = e.MidiTestOutputRead("X");
+        var msgs = e.Midi.ReadTestOutput("X");
         var ons = msgs.Where(m => IsOn(m.Bytes) && m.Bytes[1] == 60).ToList();
         var offs = msgs.Where(m => IsOff(m.Bytes) && m.Bytes[1] == 60).ToList();
         int ch = ons.Count > 0 ? ons[0].Bytes[0] & 0x0F : -1;
@@ -457,19 +458,19 @@ internal static class MidiRoutingTests
     {
         using var e = Engine();
         int t = External(e, "X", 1);
-        e.AddMidiClip(t, 0.0, 8.0);
-        e.SetClipNotes(t, 0, new[] { new NotaNote(60, 0.0, 1.5, 0.8f), new NotaNote(62, 2.0, 1.0, 0.8f) });
-        int d = e.AddAudioTrack();
-        int keyed = e.AddBuiltinDevice(d, 1);
-        e.SetDeviceSidechainSource(d, keyed, t);
-        e.Play();
+        e.Tracks.FindById(t)!.Clips.AddMidi(0.0, 8.0);
+        e.Tracks.FindById(t)!.Clips.SetNotes(0, new[] { new MidiNote(60, 0.0, 1.5, 0.8f), new MidiNote(62, 2.0, 1.0, 0.8f) });
+        int d = e.Tracks.AddAudio().Id;
+        int keyed = e.Tracks.FindById(d)?.Devices.AddAudioEffectIndex(1) ?? -1;
+        e.Tracks.FindById(d)?.Devices.SetAudioEffectSidechainSource(keyed, t);
+        e.Transport.Play();
         Beats(e, 1.0);
-        bool before = e.MidiTestOutputRead("X").Any(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
-        e.SetTrackMute(t, true);
+        bool before = e.Midi.ReadTestOutput("X").Any(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
+        e.Tracks.FindById(t)?.SetMute(true);
         Beats(e, 3.0);
-        e.StopTransport();
+        e.Transport.Stop();
         Beats(e, 0.25);
-        var muted = e.MidiTestOutputRead("X");
+        var muted = e.Midi.ReadTestOutput("X");
         bool released = muted.Any(m => IsOff(m.Bytes) && m.Bytes[1] == 60)
                         || muted.Any(m => (m.Bytes[0] & 0xF0) == 0xB0 && m.Bytes.Length == 3 && m.Bytes[1] == 123);
         bool silent = !muted.Any(m => IsOn(m.Bytes));
@@ -482,55 +483,55 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> UnmuteRestoresHeldPedal()
     {
         using var e = Engine();
-        int src = e.MidiTestPortAdd("Keys");
+        int src = e.Midi.AddTestPort("Keys");
         int t = External(e, "X", 1);
-        int d = e.AddAudioTrack();
-        e.SetDeviceSidechainSource(d, e.AddBuiltinDevice(d, 1), t); // keeps the muted track rendering
-        TrackArm.Set(e, t, true, additive: false);
+        int d = e.Tracks.AddAudio().Id;
+        e.Tracks.FindById(d)?.Devices.SetAudioEffectSidechainSource(e.Tracks.FindById(d)?.Devices.AddAudioEffectIndex(1) ?? -1, t); // keeps the muted track rendering
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
         Beats(e, 0.1);
-        e.MidiTestInject(src, new byte[] { 0xB0, 64, 127 });
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xB0, 64, 127 });
         Beats(e, 0.1);
-        e.SetTrackMute(t, true);
+        e.Tracks.FindById(t)?.SetMute(true);
         Beats(e, 0.25);
-        e.SetTrackMute(t, false);
+        e.Tracks.FindById(t)?.SetMute(false);
         Beats(e, 0.1);
-        e.MidiTestInject(src, new byte[] { 0x90, 60, 100 });
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0x90, 60, 100 });
         Beats(e, 0.1);
-        var msgs = e.MidiTestOutputRead("X").ToList();
+        var msgs = e.Midi.ReadTestOutput("X").ToList();
         int up = msgs.FindLastIndex(m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64 && m.Bytes[2] < 64);
         int down = msgs.FindLastIndex(m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64 && m.Bytes[2] >= 64);
         int on = msgs.FindIndex(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
         yield return (up >= 0 && down > up && on > down,
             $"unmute presses a held pedal again before the next note ({Hex(msgs)})");
-        e.MidiTestInject(src, new byte[] { 0x80, 60, 0 });
-        e.MidiTestInject(src, new byte[] { 0xB0, 64, 0 });
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0x80, 60, 0 });
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xB0, 64, 0 });
     }
 
     // A pedal let go while the track was muted (and skipped: no key, no Cue) stays up on unmute.
     private static IEnumerable<(bool, string)> PedalLetGoWhileMutedStaysUp()
     {
         using var e = Engine();
-        int src = e.MidiTestPortAdd("Keys");
+        int src = e.Midi.AddTestPort("Keys");
         int t = External(e, "X", 1);
-        TrackArm.Set(e, t, true, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
         Beats(e, 0.1);
-        e.MidiTestInject(src, new byte[] { 0xB0, 64, 127 });
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xB0, 64, 127 });
         Beats(e, 0.1);
-        e.SetTrackMute(t, true);
+        e.Tracks.FindById(t)?.SetMute(true);
         Beats(e, 0.1);
-        e.MidiTestInject(src, new byte[] { 0xB0, 64, 0 });
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xB0, 64, 0 });
         Beats(e, 0.1);
-        e.SetTrackMute(t, false);
+        e.Tracks.FindById(t)?.SetMute(false);
         Beats(e, 0.1);
-        e.MidiTestInject(src, new byte[] { 0x90, 60, 100 });
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0x90, 60, 100 });
         Beats(e, 0.1);
-        var msgs = e.MidiTestOutputRead("X").ToList();
+        var msgs = e.Midi.ReadTestOutput("X").ToList();
         int on = msgs.FindIndex(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
         int lastPedal = msgs.FindLastIndex(on < 0 ? msgs.Count - 1 : on,
             m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64);
         bool up = lastPedal >= 0 && msgs[lastPedal].Bytes[2] < 64;
         yield return (on >= 0 && up, $"a pedal let go while muted stays up on unmute ({Hex(msgs)})");
-        e.MidiTestInject(src, new byte[] { 0x80, 60, 0 });
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0x80, 60, 0 });
     }
 
     // A pedal two MIDI sources hold: the track's own player lets go while it is muted, but the
@@ -538,34 +539,34 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> SharedPedalStaysDownThroughMute()
     {
         using var e = Engine();
-        int keys = e.MidiTestPortAdd("Keys"), pads = e.MidiTestPortAdd("Pads");
-        int s = e.AddInstrumentTrack();
-        e.SetTrackMidiInputs(s, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads") }));
+        int keys = e.Midi.AddTestPort("Keys"), pads = e.Midi.AddTestPort("Pads");
+        int s = e.Tracks.AddInstrument().Id;
+        e.Tracks.FindById(s)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Pads", TrackMidiRoute.AllChannels, "Pads")]);
         int t = External(e, "X", 1);
-        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
-        e.SetTrackMidiSources(t, [s]);
-        TrackArm.Set(e, t, true, additive: false);
-        TrackArm.Set(e, s, true, additive: true);
+        e.Tracks.FindById(t)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Keys", TrackMidiRoute.AllChannels, "Keys")]);
+        e.Tracks.FindById(t)?.SetMidiSources([s]);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, s, true, additive: true);
         Beats(e, 0.1);
-        e.MidiTestInject(keys, new byte[] { 0xB0, 64, 127 });
-        e.MidiTestInject(pads, new byte[] { 0xB0, 64, 127 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0xB0, 64, 127 });
+        e.Midi.TryInjectTestMessage(pads, new byte[] { 0xB0, 64, 127 });
         Beats(e, 0.1);
-        e.SetTrackMute(t, true);
+        e.Tracks.FindById(t)?.SetMute(true);
         Beats(e, 0.1);
-        e.MidiTestInject(keys, new byte[] { 0xB0, 64, 0 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0xB0, 64, 0 });
         Beats(e, 0.1);
-        e.SetTrackMute(t, false);
+        e.Tracks.FindById(t)?.SetMute(false);
         Beats(e, 0.1);
-        e.MidiTestInject(keys, new byte[] { 0x90, 60, 100 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0x90, 60, 100 });
         Beats(e, 0.1);
-        var msgs = e.MidiTestOutputRead("X").ToList();
+        var msgs = e.Midi.ReadTestOutput("X").ToList();
         int on = msgs.FindIndex(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
         int lastPedal = msgs.FindLastIndex(on < 0 ? msgs.Count - 1 : on,
             m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64);
         bool down = lastPedal >= 0 && msgs[lastPedal].Bytes[2] >= 64;
         yield return (on >= 0 && down, $"a pedal another source still holds stays down through a mute ({Hex(msgs)})");
-        e.MidiTestInject(keys, new byte[] { 0x80, 60, 0 });
-        e.MidiTestInject(pads, new byte[] { 0xB0, 64, 0 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0x80, 60, 0 });
+        e.Midi.TryInjectTestMessage(pads, new byte[] { 0xB0, 64, 0 });
     }
 
     // Two sources press one pitch: however many Note Ons reached the output, a mute sends as many
@@ -573,26 +574,26 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> RepeatedNoteOnsAllEnd()
     {
         using var e = Engine();
-        int keys = e.MidiTestPortAdd("Keys"), pads = e.MidiTestPortAdd("Pads");
-        int s = e.AddInstrumentTrack();
-        e.SetTrackMidiInputs(s, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads") }));
+        int keys = e.Midi.AddTestPort("Keys"), pads = e.Midi.AddTestPort("Pads");
+        int s = e.Tracks.AddInstrument().Id;
+        e.Tracks.FindById(s)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Pads", TrackMidiRoute.AllChannels, "Pads")]);
         int t = External(e, "X", 1);
-        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
-        e.SetTrackMidiSources(t, [s]);
-        TrackArm.Set(e, t, true, additive: false);
-        TrackArm.Set(e, s, true, additive: true);
+        e.Tracks.FindById(t)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Keys", TrackMidiRoute.AllChannels, "Keys")]);
+        e.Tracks.FindById(t)?.SetMidiSources([s]);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, s, true, additive: true);
         Beats(e, 0.1);
-        e.MidiTestInject(keys, new byte[] { 0x90, 60, 100 });
-        e.MidiTestInject(pads, new byte[] { 0x90, 60, 100 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0x90, 60, 100 });
+        e.Midi.TryInjectTestMessage(pads, new byte[] { 0x90, 60, 100 });
         Beats(e, 0.1);
-        e.SetTrackMute(t, true);
+        e.Tracks.FindById(t)?.SetMute(true);
         Beats(e, 0.25);
-        var msgs = e.MidiTestOutputRead("X").ToList();
+        var msgs = e.Midi.ReadTestOutput("X").ToList();
         int ons = msgs.Count(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
         yield return (ons > 0 && Unpaired(msgs) == 0,
             $"every Note On two sources sent on one pitch ends at a mute ({ons} on; {Hex(msgs)})");
-        e.MidiTestInject(keys, new byte[] { 0x80, 60, 0 });
-        e.MidiTestInject(pads, new byte[] { 0x80, 60, 0 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0x80, 60, 0 });
+        e.Midi.TryInjectTestMessage(pads, new byte[] { 0x80, 60, 0 });
     }
 
     // A routed note pressed while the receiver was muted never reached its synth: after the
@@ -600,31 +601,31 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> NoteHeardOnlyWhileMutedDoesNotHold()
     {
         using var e = Engine();
-        int keys = e.MidiTestPortAdd("Keys"), pads = e.MidiTestPortAdd("Pads");
-        int s = e.AddInstrumentTrack();
-        e.SetTrackMidiInputs(s, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads") }));
+        int keys = e.Midi.AddTestPort("Keys"), pads = e.Midi.AddTestPort("Pads");
+        int s = e.Tracks.AddInstrument().Id;
+        e.Tracks.FindById(s)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Pads", TrackMidiRoute.AllChannels, "Pads")]);
         int t = External(e, "X", 1);
-        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
-        e.SetTrackMidiSources(t, [s]);
-        TrackArm.Set(e, t, true, additive: false);
-        TrackArm.Set(e, s, true, additive: true);
+        e.Tracks.FindById(t)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Keys", TrackMidiRoute.AllChannels, "Keys")]);
+        e.Tracks.FindById(t)?.SetMidiSources([s]);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, s, true, additive: true);
         Beats(e, 0.1);
-        e.SetTrackMute(t, true);
+        e.Tracks.FindById(t)?.SetMute(true);
         Beats(e, 0.1);
-        e.MidiTestInject(pads, new byte[] { 0x90, 60, 100 });
+        e.Midi.TryInjectTestMessage(pads, new byte[] { 0x90, 60, 100 });
         Beats(e, 0.1);
-        e.SetTrackMute(t, false);
+        e.Tracks.FindById(t)?.SetMute(false);
         Beats(e, 0.1);
-        e.MidiTestOutputRead("X");
-        e.MidiTestInject(keys, new byte[] { 0x90, 60, 100 });
+        e.Midi.ReadTestOutput("X");
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0x90, 60, 100 });
         Beats(e, 0.1);
-        e.MidiTestInject(keys, new byte[] { 0x80, 60, 0 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0x80, 60, 0 });
         Beats(e, 0.1);
-        var msgs = e.MidiTestOutputRead("X").ToList();
+        var msgs = e.Midi.ReadTestOutput("X").ToList();
         int on = msgs.FindIndex(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
         bool off = on >= 0 && msgs.Skip(on + 1).Any(m => IsOff(m.Bytes) && m.Bytes[1] == 60);
         yield return (off, $"a routed note pressed only while muted doesn't hold the next note on its pitch ({Hex(msgs)})");
-        e.MidiTestInject(pads, new byte[] { 0x80, 60, 0 });
+        e.Midi.TryInjectTestMessage(pads, new byte[] { 0x80, 60, 0 });
     }
 
     // A routed note held from before the mute and let go while muted no longer holds its pitch:
@@ -632,29 +633,29 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> NoteLetGoWhileMutedDoesNotHold()
     {
         using var e = Engine();
-        int keys = e.MidiTestPortAdd("Keys"), pads = e.MidiTestPortAdd("Pads");
-        int s = e.AddInstrumentTrack();
-        e.SetTrackMidiInputs(s, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads") }));
+        int keys = e.Midi.AddTestPort("Keys"), pads = e.Midi.AddTestPort("Pads");
+        int s = e.Tracks.AddInstrument().Id;
+        e.Tracks.FindById(s)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Pads", TrackMidiRoute.AllChannels, "Pads")]);
         int t = External(e, "X", 1);
-        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
-        e.SetTrackMidiSources(t, [s]);
-        TrackArm.Set(e, t, true, additive: false);
-        TrackArm.Set(e, s, true, additive: true);
+        e.Tracks.FindById(t)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Keys", TrackMidiRoute.AllChannels, "Keys")]);
+        e.Tracks.FindById(t)?.SetMidiSources([s]);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, s, true, additive: true);
         Beats(e, 0.1);
-        e.MidiTestInject(pads, new byte[] { 0x90, 60, 100 });
+        e.Midi.TryInjectTestMessage(pads, new byte[] { 0x90, 60, 100 });
         Beats(e, 0.1);
-        e.SetTrackMute(t, true);
+        e.Tracks.FindById(t)?.SetMute(true);
         Beats(e, 0.1);
-        e.MidiTestInject(pads, new byte[] { 0x80, 60, 0 });
+        e.Midi.TryInjectTestMessage(pads, new byte[] { 0x80, 60, 0 });
         Beats(e, 0.1);
-        e.SetTrackMute(t, false);
+        e.Tracks.FindById(t)?.SetMute(false);
         Beats(e, 0.1);
-        e.MidiTestOutputRead("X");
-        e.MidiTestInject(keys, new byte[] { 0x90, 60, 100 });
+        e.Midi.ReadTestOutput("X");
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0x90, 60, 100 });
         Beats(e, 0.1);
-        e.MidiTestInject(keys, new byte[] { 0x80, 60, 0 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0x80, 60, 0 });
         Beats(e, 0.1);
-        var msgs = e.MidiTestOutputRead("X").ToList();
+        var msgs = e.Midi.ReadTestOutput("X").ToList();
         int on = msgs.FindIndex(m => IsOn(m.Bytes) && m.Bytes[1] == 60);
         bool off = on >= 0 && msgs.Skip(on + 1).Any(m => IsOff(m.Bytes) && m.Bytes[1] == 60);
         yield return (off, $"a routed note let go while muted doesn't hold the next note on its pitch ({Hex(msgs)})");
@@ -664,18 +665,18 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> RemovedInputLiftsEveryPedal()
     {
         using var e = Engine();
-        int keys = e.MidiTestPortAdd("Keys");
-        e.MidiTestPortAdd("Pads");
+        int keys = e.Midi.AddTestPort("Keys");
+        e.Midi.AddTestPort("Pads");
         int t = External(e, "X", 1);
-        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys") }));
-        TrackArm.Set(e, t, true, additive: false);
+        e.Tracks.FindById(t)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Keys", TrackMidiRoute.AllChannels, "Keys")]);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
         Beats(e, 0.1);
-        e.MidiTestInject(keys, new byte[] { 0xB0, 66, 127 });
-        e.MidiTestInject(keys, new byte[] { 0xB0, 67, 127 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0xB0, 66, 127 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0xB0, 67, 127 });
         Beats(e, 0.1);
-        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[] { new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads") }));
+        e.Tracks.FindById(t)!.SetMidiInputs(false, TrackMidiRoute.AllChannels, [new("test:Pads", TrackMidiRoute.AllChannels, "Pads")]);
         Beats(e, 0.1);
-        var msgs = e.MidiTestOutputRead("X").ToList();
+        var msgs = e.Midi.ReadTestOutput("X").ToList();
         bool Last(int cc, out bool up)
         {
             int i = msgs.FindLastIndex(m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == cc);
@@ -691,31 +692,28 @@ internal static class MidiRoutingTests
     private static IEnumerable<(bool, string)> TwoInputsHoldOnePedal()
     {
         using var e = Engine();
-        int keys = e.MidiTestPortAdd("Keys"), pads = e.MidiTestPortAdd("Pads");
+        int keys = e.Midi.AddTestPort("Keys"), pads = e.Midi.AddTestPort("Pads");
         int t = External(e, "X", 1);
-        e.SetTrackMidiInputs(t, new MidiInputList(false, MidiInputRoute.AllChannels, new[]
-        {
-            new MidiInputRoute("test:Keys", MidiInputRoute.AllChannels, "Keys"),
-            new MidiInputRoute("test:Pads", MidiInputRoute.AllChannels, "Pads"),
-        }));
-        TrackArm.Set(e, t, true, additive: false);
+        e.Tracks.FindById(t)!.SetMidiInputs(false, TrackMidiRoute.AllChannels,
+            [new("test:Keys", TrackMidiRoute.AllChannels, "Keys"), new("test:Pads", TrackMidiRoute.AllChannels, "Pads")]);
+        TrackArm.Set(e.Tracks, e.Recorder, t, true, additive: false);
         Beats(e, 0.1);
-        e.MidiTestInject(keys, new byte[] { 0xB0, 64, 127 });
-        e.MidiTestInject(pads, new byte[] { 0xB0, 64, 127 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0xB0, 64, 127 });
+        e.Midi.TryInjectTestMessage(pads, new byte[] { 0xB0, 64, 127 });
         Beats(e, 0.1);
-        e.MidiTestInject(keys, new byte[] { 0xB0, 64, 0 });
+        e.Midi.TryInjectTestMessage(keys, new byte[] { 0xB0, 64, 0 });
         Beats(e, 0.1);
-        bool LastSustainUp(List<MidiSentMessage> msgs) // true when the last CC64 sent is a pedal-up
+        bool LastSustainUp(List<MidiOutputMessage> msgs) // true when the last CC64 sent is a pedal-up
         {
             int i = msgs.FindLastIndex(m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64);
             return i >= 0 && msgs[i].Bytes[2] < 64;
         }
-        var first = e.MidiTestOutputRead("X").ToList();
+        var first = e.Midi.ReadTestOutput("X").ToList();
         yield return (first.Any(m => m.Bytes.Length == 3 && m.Bytes[0] == 0xB0 && m.Bytes[1] == 64) && !LastSustainUp(first),
             $"sustain one input lets go stays down while another holds it ({Hex(first)})");
-        e.MidiTestInject(pads, new byte[] { 0xB0, 64, 0 });
+        e.Midi.TryInjectTestMessage(pads, new byte[] { 0xB0, 64, 0 });
         Beats(e, 0.1);
-        var last = e.MidiTestOutputRead("X").ToList();
+        var last = e.Midi.ReadTestOutput("X").ToList();
         yield return (LastSustainUp(last), $"the last input letting go lifts the shared sustain ({Hex(last)})");
     }
 
@@ -727,19 +725,19 @@ internal static class MidiRoutingTests
         for (int i = 0; i < 8; i++)
         {
             int t = External(e, "P" + i, i + 1);
-            e.AddMidiEffect(t, Arp);
-            e.AddMidiClip(t, 0.0, 120.0);
-            e.SetClipNotes(t, 0, new[] { new NotaNote(48 + i, 0.0, 120.0, 0.8f), new NotaNote(55 + i, 0.0, 120.0, 0.8f) });
+            e.Tracks.FindById(t)?.Devices.AddMidiEffect(Arp);
+            e.Tracks.FindById(t)!.Clips.AddMidi(0.0, 120.0);
+            e.Tracks.FindById(t)!.Clips.SetNotes(0, new[] { new MidiNote(48 + i, 0.0, 120.0, 0.8f), new MidiNote(55 + i, 0.0, 120.0, 0.8f) });
             tracks.Add(t);
         }
-        e.Play();
+        e.Transport.Play();
         Beats(e, 120.0); // a minute at 120 BPM
         uint dropped = 0;
         int notes = 0;
         foreach (var (t, i) in tracks.Select((t, i) => (t, i)))
         {
-            dropped += e.ExternalMidiDropped(t);
-            notes += e.MidiTestOutputRead("P" + i).Count(m => IsOn(m.Bytes));
+            dropped += e.Tracks.FindById(t)?.ExternalMidiDropped ?? 0;
+            notes += e.Midi.ReadTestOutput("P" + i).Count(m => IsOn(m.Bytes));
         }
         yield return (dropped == 0 && notes > 8 * 100, $"eight External MIDI tracks through Nota Arp for a minute drop nothing ({notes} notes, {dropped} dropped)");
     }

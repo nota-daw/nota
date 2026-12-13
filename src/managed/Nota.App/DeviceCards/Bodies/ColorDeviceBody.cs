@@ -14,6 +14,8 @@ using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
 using static Nota.App.DeviceCardKit;
+using SidechainKey = Nota.Engine.SidechainKey;
+
 namespace Nota.App;
 
 internal sealed class ColorDeviceBody : IDeviceBody
@@ -27,7 +29,7 @@ internal sealed class ColorDeviceBody : IDeviceBody
     private static readonly int[] FftSizes = [512, 1024, 2048];
     public double Width => 560;
 
-    public double WidthFor(IAudioEngine engine, int trackId, int index) => CardLayout.WidthFor(engine, trackId, index, Width);
+    public double WidthFor(DeviceCardContext ctx, int index) => CardLayout.WidthFor(ctx, index, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int index) => CardLayout.SizeToggle(ctx, index);
 
     private static double ExpHz(double v, double lo, double hi) => lo * Math.Pow(hi / lo, Math.Clamp(v, 0, 1));
@@ -35,12 +37,18 @@ internal sealed class ColorDeviceBody : IDeviceBody
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var e = ctx.Engine; int track = ctx.TrackId;
-        float P(int p) => e.DeviceGetParam(track, index, p);
-        void Begin(int p) => e.BeginAutomationWrite(track, AutomationTarget.DeviceParam, index, p, "");
-        void End(int p) => e.EndAutomationWrite(track, AutomationTarget.DeviceParam, index, p, "");
-        void Set(int p, double v) { Begin(p); e.DeviceSetParam(track, index, p, (float)Math.Clamp(v, 0, 1)); End(p); }
-        void SetLatency(int p, float v) => MixEdit.Step(e, () => e.DeviceSetParam(track, index, p, v), MixTarget.DeviceParam(track, index, p));
+        int track = ctx.TrackId;
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Set(int p, double v) { Begin(p); edit.Set(p, (float)Math.Clamp(v, 0, 1)); End(p); }
+        void SetLatency(int p, float v)
+        {
+            if (!edit.IsChainEffect && ctx.Mixer is { } mixer)
+                MixEdit.Step(mixer, () => edit.Set(p, v), Nota.Engine.MixGestureTarget.DeviceParameter(track, index, p));
+            else edit.Set(p, v);
+        }
         var refreshers = new List<Action>();
         void Refresh() { foreach (var f in refreshers) f(); }
 
@@ -56,14 +64,14 @@ internal sealed class ColorDeviceBody : IDeviceBody
             string? label = null, string? tip = null)
         {
             var value = new TextBlock { Text = format(P(p)), FontSize = NotaType.KnobValue, Foreground = TextPrimary };
-            var knob = new Knob(P(p), 1) { Accent = true, Width = size, Height = size, Default = e.DeviceParamDefault(track, index, p), Format = format, Bipolar = bipolar };
-            knob.ValueChanged += v => { e.DeviceSetParam(track, index, p, (float)v); value.Text = format(v); Refresh(); };
+            var knob = new Knob(P(p), 1) { Accent = true, Width = size, Height = size, Default = edit.Default(p), Format = format, Bipolar = bipolar };
+            knob.ValueChanged += v => { edit.Set(p, (float)v); value.Text = format(v); Refresh(); };
             knob.GestureBegin += () => Begin(p); knob.GestureEnd += () => End(p);
-            MidiLearn.Bind(knob, MidiTarget.DeviceParam(track, index, p), e.DeviceParamName(track, index, p));
-            var field = ValueEntry.DeviceParam(e, track, index, p, e.DeviceParamName(track, index, p), format, Refresh);
+            edit.Learn(knob, p, edit.Name(p));
+            var field = edit.Field(p, edit.Name(p), format, Refresh);
             ValueEntry.AttachAll(knob, field); ValueEntry.AttachAll(value, field);
             refreshers.Add(() => { if (!knob.Dragging) { if (Math.Abs(knob.Value - P(p)) > 1e-5) knob.Value = P(p); value.Text = format(P(p)); } });
-            var cell = KnobCell(label ?? e.DeviceParamName(track, index, p), knob, value, cellW);
+            var cell = KnobCell(label ?? edit.Name(p), knob, value, cellW);
             if (tip is not null) ToolTip.SetTip(cell, tip);
             return cell;
         }
@@ -87,14 +95,14 @@ internal sealed class ColorDeviceBody : IDeviceBody
         spectrum.EdgeGestureEnd += edge => End(edge == 0 ? Low : High);
         spectrum.EdgeChanged += (edge, hz) =>
         {
-            if (edge == 0) e.DeviceSetParam(track, index, Low, (float)NormHz(hz, 40, 2000));
-            else e.DeviceSetParam(track, index, High, (float)NormHz(hz, 1000, 20000));
+            if (edge == 0) edit.Set(Low, (float)NormHz(hz, 40, 2000));
+            else edit.Set(High, (float)NormHz(hz, 1000, 20000));
             Refresh();
         };
         spectrum.EdgeReset += edge =>
         {
             int p = edge == 0 ? Low : High;
-            Set(p, e.DeviceParamDefault(track, index, p));
+            Set(p, edit.Default(p));
             Refresh();
         };
 
@@ -137,7 +145,7 @@ internal sealed class ColorDeviceBody : IDeviceBody
         double shownLatency = double.NaN;
         refreshers.Add(() =>
         {
-            int count = e.DeviceScope(track, index, telemetry, telemetry.Length);
+            int count = edit.ReadScope(telemetry, telemetry.Length);
             midiMask = count > MidiMaskSlot ? (int)telemetry[MidiMaskSlot] : 0;
             if (count >= 2 && telemetry[0] > 0)
             {
@@ -167,7 +175,7 @@ internal sealed class ColorDeviceBody : IDeviceBody
 
         Control ToggleFor(int param)
         {
-            string name = e.DeviceParamName(track, index, param);
+            string name = edit.Name(param);
             bool On() => P(param) >= .5f;
             var toggle = Switch(name, On, () =>
             {
@@ -176,8 +184,8 @@ internal sealed class ColorDeviceBody : IDeviceBody
                 ctx.NotifyChanged();
             }, out var sync);
             refreshers.Add(sync);
-            MidiLearn.Bind(toggle, MidiTarget.DeviceParam(track, index, param), name);
-            ValueEntry.AttachAll(toggle, ValueEntry.DeviceParam(e, track, index, param, name, Percent, Refresh));
+            edit.Learn(toggle, param, name);
+            ValueEntry.AttachAll(toggle, edit.Field(param, name, Percent, Refresh));
             return toggle;
         }
 
@@ -197,7 +205,7 @@ internal sealed class ColorDeviceBody : IDeviceBody
 
         Control BuildKeyBlock(bool compact)
         {
-            int Source() => e.DeviceSidechainSource(track, index);
+            int Source() => edit.SidechainSource;
             bool Midi() => Source() >= 0;
             int displayMask = Midi() ? midiMask : ManualMask();
             refreshers.Add(() => displayMask = Midi() ? midiMask : ManualMask());
@@ -215,7 +223,7 @@ internal sealed class ColorDeviceBody : IDeviceBody
                     Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
                     Child = new DockPanel { Children = { chev, label } },
                 };
-                MidiLearn.Bind(box, MidiTarget.DeviceParam(track, index, param), e.DeviceParamName(track, index, param));
+                edit.Learn(box, param, edit.Name(param));
                 refreshers.Add(() => label.Text = items[Cur()]);
                 box.PointerPressed += (_, ev) =>
                 {
@@ -247,7 +255,7 @@ internal sealed class ColorDeviceBody : IDeviceBody
             };
             string sourceName = Loc.T("device.color.note_source");
             AutomationProperties.SetName(source, sourceName);
-            bool canRoute = track != e.MasterTrackId && e.DeviceAcceptsSidechain(track, index);
+            bool canRoute = ctx.Tracks is { } tracks && track != tracks.Master.Id && edit.AcceptsSidechain;
             source.Click += (_, _) =>
             {
                 int current = Source();
@@ -258,7 +266,7 @@ internal sealed class ColorDeviceBody : IDeviceBody
                     item.Click += (_, _) =>
                     {
                         if (id == current) return;
-                        int result = e.SetDeviceSidechainKey(track, index, id, SidechainKey.WholeTrack);
+                        int result = edit.SetSidechainKey(id, SidechainKey.WholeTrack);
                         if (result == 0)
                         {
                             midiMask = 0;
@@ -271,10 +279,10 @@ internal sealed class ColorDeviceBody : IDeviceBody
                     sourceMenu.Items.Add(item);
                 }
                 Add(-1, Loc.T("device.color.manual_notes"));
-                if (canRoute)
-                    for (int i = 0; i < e.TrackCount; i++)
-                        if (e.TryGetTrackInfo(i, out var info) && info.Id != track && info.IsInstrument)
-                            Add(info.Id, TrackNames.Of(e, info));
+                if (canRoute && ctx.Tracks is { } tracks)
+                    for (int i = 0; i < tracks.Count; i++)
+                        if (tracks.TryGetSnapshot(i, out var info) && info.Id != track && info.Kind == Nota.Engine.TrackKind.Instrument)
+                            Add(info.Id, TrackNames.Of(tracks, info));
                 sourceMenu.ShowAt(source);
             };
 
@@ -290,13 +298,13 @@ internal sealed class ColorDeviceBody : IDeviceBody
                 {
                     if (Midi()) return;
                     int mask = ManualMask() ^ (1 << note);
-                    e.BeginUndoGroup();
+                    edit.BeginUndoGroup();
                     try
                     {
                         for (int n = 0; n < 12; n++) Set(NoteC + n, (mask >> n) & 1);
                         Set(Scale, 1);
                     }
-                    finally { e.EndUndoGroup(); }
+                    finally { edit.EndUndoGroup(); }
                     Refresh(); ctx.NotifyChanged();
                 }, out var sync, fill: true, padX: 0, fontSize: 7.5);
                 AutomationProperties.SetName(cell, name);
@@ -320,7 +328,7 @@ internal sealed class ColorDeviceBody : IDeviceBody
                 if (manual != null) manual.IsVisible = !midi;
                 notes.IsHitTestVisible = !midi;
                 int id = Source();
-                label.Text = midi ? TrackNames.Of(e, id) : Loc.T("device.color.midi");
+                label.Text = midi && ctx.Tracks is { } tracks ? TrackNames.Of(tracks, id) : Loc.T("device.color.midi");
                 source.Width = (midi || compact) ? (compact ? 110 : 182) : 40;
                 source.Foreground = midi ? AccentBright : TextSecondary;
                 ToolTip.SetTip(source, midi ? Loc.F("device.color.note_source_track", label.Text) : sourceName);
@@ -360,7 +368,7 @@ internal sealed class ColorDeviceBody : IDeviceBody
             AutomationProperties.SetName(prePitchToggle, Loc.T("device.color.pre_enabled"));
             var spectral = CardLayout.Line(3,
                 KnobFor(Morph, Percent),
-                LatencyToggle(Gate, e.DeviceParamName(track, index, Gate), Loc.T("device.color.gate_with_latency")),
+                LatencyToggle(Gate, edit.Name(Gate), Loc.T("device.color.gate_with_latency")),
                 KnobFor(GateThreshold, v => NotaNum.F($"{v * 80 - 80:0.0}\u2009dBFS"), cellW: 64),
                 pitchDivider,
                 prePitchToggle,

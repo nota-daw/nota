@@ -32,12 +32,12 @@ public sealed class DevicePageEditor : NotaWindow
     private readonly ComboBox[] _knobs = new ComboBox[DevicePage.Knobs];
     private bool _filling;
 
-    public DevicePageEditor(IAudioEngine engine, DevicePagesStore store, DeviceAddress device, IDevicePageSource? current)
+    public DevicePageEditor(Nota.Engine.TrackCollection tracks, DevicePagesStore store, DeviceAddress device, IDevicePageSource? current)
     {
         _store = store;
-        _typeKey = FocusedDevice.TypeKeyOf(engine, device) ?? "";
-        _params = FocusedDevice.Parameters(engine, device);
-        var focused = FocusedDevice.Build(engine, device, current);
+        _typeKey = FocusedDevice.TypeKeyOf(tracks, device) ?? "";
+        _params = FocusedDevice.Parameters(tracks, device);
+        var focused = FocusedDevice.Build(tracks, device, current);
         Title = Loc.F("controllers.pages.title", focused?.DeviceName is { Length: > 0 } n ? n : _typeKey);
         Width = 620;
         SizeToContent = SizeToContent.Height;

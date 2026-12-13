@@ -7,10 +7,12 @@
 // 20 000 items. Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --palette`;
 // `-- --palette-dump <query>` prints what a query ranks.
 
+using Nota.Engine;
 using System.Diagnostics;
 using Nota.Application.Palette;
 using Nota.Infrastructure;
 using Nota.Presentation;
+
 
 namespace Nota.SmokeTest;
 
@@ -19,6 +21,7 @@ internal static class PaletteTests
     // A few well-known plug-ins, as the scan describes them ("Name | Format | inst|fx | Vendor | Category").
     private sealed class FakePlugins : IPluginCatalog
     {
+        public IReadOnlyList<Nota.Engine.PluginFormat> Formats => [new("VST3", "VST3", true)];
         private static readonly string[] Rows =
         {
             "Pro-Q 3 | VST3 | fx | FabFilter | Fx|EQ",
@@ -29,16 +32,11 @@ internal static class PaletteTests
             "OTT | VST3 | fx | Xfer Records | Fx|Dynamics",
             "Mystery Box | VST3 | fx | Someone | Fx",
         };
-        public int Scan(string workerPath) => Rows.Length;
         public int Count => Rows.Length;
-        public string? Description(int index) => index >= 0 && index < Rows.Length ? Rows[index] : null;
-        public PluginCatalogEntry? Entry(int index) => FakePluginCatalog.Parse(index, Id(index), Description(index));
+        private string? Description(int index) => index >= 0 && index < Rows.Length ? Rows[index] : null;
+        public PluginEntry? Entry(int index) => FakePluginCatalog.Parse(index, Id(index), Description(index));
         public string? Id(int index) => $"fake:{index}";
         public int IndexOfId(string identifier) => -1;
-        public void AddScanPath(string dir) { }
-        public void RemoveScanPath(int index) { }
-        public int ScanPathCount => 0;
-        public string? ScanPath(int index) => null;
     }
 
     internal static (PaletteIndex Index, PaletteSearch Search, Settings Settings) BuildIndex()
@@ -209,9 +207,9 @@ internal static class PaletteTests
 
     private static IEnumerable<(bool, string)> EngineChecks()
     {
-        using var eng = new NotaEngine();
+        using var eng = new Nota.Engine.Engine();
         var factory = new FactoryPresetCatalog();
-        var svc = new DeviceInsertService(eng, factory, null, null);
+        var svc = new DeviceInsertService(eng.Tracks, eng.Mixer, eng.History, factory, null, null);
         var browser = new BrowserViewModel(new EmptyPluginCatalog(), new EmptyPresetLibrary(), factory);
         BrowserItem Dev(int kind, BrowserItemKind k) => (k == BrowserItemKind.BuiltinEffect ? browser.EffectTree : k == BrowserItemKind.BuiltinMidiEffect ? browser.MidiTree : browser.InstrumentTree)
             .First(d => d.Kind == k && d.BuiltinKind == kind);
@@ -219,7 +217,7 @@ internal static class PaletteTests
         var reverb = Dev(2, BrowserItemKind.BuiltinEffect); var volt = Dev(6, BrowserItemKind.BuiltinInstrument);
         var aurora = Dev(5, BrowserItemKind.BuiltinInstrument);
 
-        string Chain(int t) => string.Join(",", Enumerable.Range(0, eng.TrackDeviceCount(t)).Select(i => eng.TrackDeviceBuiltinKind(t, i)));
+        string Chain(int t) => string.Join(",", Enumerable.Range(0, eng.Tracks.FindById(t)?.Devices.AudioEffectCount ?? 0).Select(i => eng.Tracks.FindById(t)?.Devices.GetAudioEffectBuiltinKind(i) ?? -1));
         int Track() { int t = svc.CreateInstrumentTrack(volt, 0); svc.Insert(eq, new InsertTarget(t)); svc.Insert(delay, new InsertTarget(t)); return t; }
 
         // Devices, card 0 selected: the palette's target vs the drag & drop gap after it.
@@ -243,38 +241,38 @@ internal static class PaletteTests
 
         int g = Track();
         var instItem = new PaletteItem { Kind = PaletteKind.Device, Id = "d:bi:5", Name = "Nota Aurora", Role = PaletteDeviceRole.Instrument, Payload = aurora };
-        int tracksBefore = eng.TrackCount;
+        int tracksBefore = eng.Tracks.Count;
         svc.Insert(aurora, PaletteInsert.TargetFor(arr with { TrackId = g }, instItem, ApplyMode.Default));
-        yield return (eng.TrackInstrumentKind(g) == 5 && eng.TrackCount == tracksBefore && Chain(g) == "0,3",
+        yield return ((eng.Tracks.FindById(g)?.Devices.InstrumentKind ?? -2) == 5 && eng.Tracks.Count == tracksBefore && Chain(g) == "0,3",
             "an instrument replaces the track's instrument and keeps its effects (CP-3)");
         var r = svc.Insert(aurora, PaletteInsert.TargetFor(arr with { TrackId = g }, instItem, ApplyMode.NewTrack));
-        yield return (r.CreatedTrack && eng.TrackCount == tracksBefore + 1, "⌘Enter puts an instrument on a new track");
+        yield return (r.CreatedTrack && eng.Tracks.Count == tracksBefore + 1, "⌘Enter puts an instrument on a new track");
 
         // Double-click in the browser (#145): the selected instrument track swaps its
         // instrument, clips and effects kept, one undo step; ⌥, no selection, an audio track
         // or a rack start a track instead.
-        int s = Track(); int n = eng.TrackCount;
+        int s = Track(); int n = eng.Tracks.Count;
         var swap = svc.Insert(aurora, svc.ActivationTarget(s, alwaysNewTrack: false));
-        yield return (swap.Ok && swap.InstrumentReplaced && !swap.CreatedTrack && eng.TrackCount == n && eng.TrackInstrumentKind(s) == 5
-                      && Chain(s) == "0,3" && eng.TryGetClipInfo(s, 0, out _),
+        yield return (swap.Ok && swap.InstrumentReplaced && !swap.CreatedTrack && eng.Tracks.Count == n && (eng.Tracks.FindById(s)?.Devices.InstrumentKind ?? -2) == 5
+                      && Chain(s) == "0,3" && eng.Tracks.TryGetClipSnapshot(s, 0, out _),
             $"browser double-click swaps the selected track's instrument, keeping clips and effects ({swap.Status})");
-        yield return (eng.Undo() && eng.TrackInstrumentKind(s) == 6 && Chain(s) == "0,3" && eng.TrackCount == n, "…and one undo brings the old instrument back");
-        int audio = eng.AddAudioTrack(), rack = svc.CreateInstrumentTrack(Dev(3, BrowserItemKind.BuiltinInstrument), 0);
+        yield return (eng.History.Undo() && (eng.Tracks.FindById(s)?.Devices.InstrumentKind ?? -2) == 6 && Chain(s) == "0,3" && eng.Tracks.Count == n, "…and one undo brings the old instrument back");
+        int audio = eng.Tracks.AddAudio().Id, rack = svc.CreateInstrumentTrack(Dev(3, BrowserItemKind.BuiltinInstrument), 0);
         yield return (svc.ActivationTarget(s, alwaysNewTrack: true).NewTrack && svc.ActivationTarget(-1, false).NewTrack
                       && svc.ActivationTarget(audio, false).NewTrack && svc.ActivationTarget(rack, false).NewTrack,
             "…while ⌥, no selection, an audio track or a rack start a new track");
 
         int h = Track();
-        int devicesBefore = eng.TrackDeviceCount(h);
+        int devicesBefore = eng.Tracks.FindById(h)?.Devices.AudioEffectCount ?? 0;
         svc.Insert(reverb, new InsertTarget(h, InsertPlacement.Insert, 1));
-        bool undone = eng.Undo() && eng.TrackDeviceCount(h) == devicesBefore && Chain(h) == "0,3";
+        bool undone = eng.History.Undo() && (eng.Tracks.FindById(h)?.Devices.AudioEffectCount ?? 0) == devicesBefore && Chain(h) == "0,3";
         yield return (undone, "one insertion is one undo step (add + move)");
 
         var fp = factory.All().First(p => p.IsInstrument && p.BuiltinKind == 5 && p.Category == "Pads");
         var presetRow = new BrowserItem { Name = fp.DisplayName, Kind = BrowserItemKind.Preset, Path = "factory:" + fp.Id };
-        int k = Track(); int count0 = eng.TrackCount;
+        int k = Track(); int count0 = eng.Tracks.Count;
         var pr = svc.ApplyPreset(presetRow, new InsertTarget(k, InPlace: true));
-        yield return (pr.Ok && eng.TrackCount == count0 && eng.TrackInstrumentKind(k) == 5 && Chain(k) == "0,3",
+        yield return (pr.Ok && eng.Tracks.Count == count0 && (eng.Tracks.FindById(k)?.Devices.InstrumentKind ?? -2) == 5 && Chain(k) == "0,3",
             "an instrument preset loads in place, swapping the instrument (palette)");
         var dropped = svc.ApplyPreset(presetRow, new InsertTarget(k));
         yield return (dropped.CreatedTrack, "…while one not asked in place still starts its own track");
@@ -285,37 +283,38 @@ internal static class PaletteTests
     // Dropping a preset on the arrangement (bug preset-drop-new-track): on a plain instrument
     // track it loads into that track's instrument — factory or file preset, same kind or not;
     // on empty space it still starts a track.
-    private static IEnumerable<(bool, string)> PresetDrops(NotaEngine eng, FactoryPresetCatalog factory,
+    private static IEnumerable<(bool, string)> PresetDrops(Nota.Engine.Engine eng, FactoryPresetCatalog factory,
         BrowserItem volt, BrowserItem aurora, Func<int> track, Func<int, string> chain)
     {
         string dir = Path.Combine(Path.GetTempPath(), "nota-preset-drop-" + Environment.ProcessId);
         Directory.CreateDirectory(dir);
         try
         {
-            var store = new PresetStore();
-            var svc = new DeviceInsertService(eng, factory, store, null);
+            var samples = new Nota.Application.Samples.SampleProvenance(eng.Tracks);
+            var store = new PresetStore(eng.Tracks, eng.History, samples, eng.Audio);
+            var svc = new DeviceInsertService(eng.Tracks, eng.Mixer, eng.History, factory, store, null);
             BrowserItem Row(FactoryPresetInfo p) => new() { Name = p.DisplayName, Kind = BrowserItemKind.Preset, Path = "factory:" + p.Id };
             var auroraPresets = factory.All().Where(p => p.IsInstrument && p.BuiltinKind == 5).ToList();
 
-            int t = track(); int n0 = eng.TrackCount;
+            int t = track(); int n0 = eng.Tracks.Count;
             var r1 = svc.DropOnArrangement(Row(auroraPresets[0]), t, 0);
             var r2 = svc.DropOnArrangement(Row(auroraPresets[1]), t, 0);
-            yield return (r1.Ok && r2.Ok && !r1.CreatedTrack && !r2.CreatedTrack && eng.TrackCount == n0
-                          && eng.TrackInstrumentKind(t) == 5 && chain(t) == "0,3" && r1.InstrumentReplaced && !r2.InstrumentReplaced,
+            yield return (r1.Ok && r2.Ok && !r1.CreatedTrack && !r2.CreatedTrack && eng.Tracks.Count == n0
+                          && (eng.Tracks.FindById(t)?.Devices.InstrumentKind ?? -2) == 5 && chain(t) == "0,3" && r1.InstrumentReplaced && !r2.InstrumentReplaced,
                 "a factory preset dropped on an instrument track loads there; a second one replaces it");
 
             // A user preset file of another instrument: saved from a Volt, dropped on the Aurora track.
             int v = svc.CreateInstrumentTrack(volt, 0);
-            store.Save(eng, v, -1, "Drop Test", dir);
+            store.Save(eng.Tracks.FindById(v)!, Nota.Engine.PresetSurfaceKind.Instrument, -1, "Drop Test", dir);
             string file = Directory.EnumerateFiles(dir, "*" + PresetService.Extension).First();
             var userRow = new BrowserItem { Name = "Drop Test", Kind = BrowserItemKind.Preset, Path = file };
-            int n1 = eng.TrackCount;
+            int n1 = eng.Tracks.Count;
             var r3 = svc.DropOnArrangement(userRow, t, 0);
-            yield return (r3.Ok && !r3.CreatedTrack && r3.InstrumentReplaced && eng.TrackCount == n1 && eng.TrackInstrumentKind(t) == 6 && chain(t) == "0,3",
+            yield return (r3.Ok && !r3.CreatedTrack && r3.InstrumentReplaced && eng.Tracks.Count == n1 && (eng.Tracks.FindById(t)?.Devices.InstrumentKind ?? -2) == 6 && chain(t) == "0,3",
                 $"a preset file dropped on an instrument track swaps its instrument in place ({r3.Status})");
 
             var r4 = svc.DropOnArrangement(Row(auroraPresets[0]), -1, 8);
-            yield return (r4.CreatedTrack && eng.TrackCount == n1 + 1, "a preset dropped on empty space still starts a track");
+            yield return (r4.CreatedTrack && eng.Tracks.Count == n1 + 1, "a preset dropped on empty space still starts a track");
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }

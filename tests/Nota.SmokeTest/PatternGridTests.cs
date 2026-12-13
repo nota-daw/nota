@@ -6,6 +6,7 @@
 // from the clip, the GM starter set), the note edits, and the pattern-rows.json sidecar.
 // The grid is the clip, so the load-bearing checks are that edits touch only what they should.
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Presentation;
 using Nota.Presentation.Pattern;
@@ -77,13 +78,13 @@ internal static class PatternGridTests
                       "pattern: an empty row with no history is 1/16");
     }
 
-    private static List<NotaNote> Clip() => new()
+    private static List<MidiNote> Clip() => new()
     {
-        new NotaNote(36, 0, 0.25, 0.8f),
-        new NotaNote(36, 1, 0.25, 0.8f),
-        new NotaNote(38, 1, 0.25, 0.9f),
-        new NotaNote(42, 0.25 + 0.1, 0.1, 0.5f),   // off-grid at 1/16
-        new NotaNote(60, 2, 1, 0.7f),              // a pitch with no row
+        new MidiNote(36, 0, 0.25, 0.8f),
+        new MidiNote(36, 1, 0.25, 0.8f),
+        new MidiNote(38, 1, 0.25, 0.9f),
+        new MidiNote(42, 0.25 + 0.1, 0.1, 0.5f),   // off-grid at 1/16
+        new MidiNote(60, 2, 1, 0.7f),              // a pitch with no row
     };
 
     // SC-006: edits touch only their row; resolution views change nothing.
@@ -127,10 +128,10 @@ internal static class PatternGridTests
         yield return (removed == 1 && notes.All(n => n.Pitch != 38), "pattern: removing a row deletes only its notes");
 
         // MPE / articulation ride along with an edited note.
-        notes = new List<NotaNote> { new NotaNote(36, 0, 0.25, 0.5f) { ExprId = 7, ArticulationId = 3 } };
+        notes = new List<MidiNote> { new MidiNote(36, 0, 0.25, 0.5f) { ExpressionId = 7, ArticulationId = 3 } };
         PatternNoteEdits.SetVelocity(notes, 36, StepResolution.Sixteenth, 0, Bar, 0.9f);
         PatternNoteEdits.Repitch(notes, 36, 37);
-        yield return (notes[0].ExprId == 7 && notes[0].ArticulationId == 3 && notes[0].Pitch == 37,
+        yield return (notes[0].ExpressionId == 7 && notes[0].ArticulationId == 3 && notes[0].Pitch == 37,
                       "pattern: an edited note keeps its expression and articulation");
     }
 
@@ -146,19 +147,19 @@ internal static class PatternGridTests
         PatternNoteEdits.SetMuted(notes, p => p == 36, false);
         PatternNoteEdits.Solo(notes, 38);
         yield return (PatternNoteEdits.RowSoloed(notes, 38) && !PatternNoteEdits.RowSoloed(notes, 36)
-                      && notes.All(n => (n.Pitch == 38) == (n.Muted == 0)),
+                      && notes.All(n => (n.Pitch == 38) == !n.IsMuted),
                       "pattern: solo keeps the row playing and mutes every other note of the clip");
         yield return (PatternNoteEdits.SoloedPitch(notes) == 38 && PatternNoteEdits.SoloedPitch(Clip()) is null,
                       "pattern: the soloed pitch is the only one still playing, none when nothing is muted");
-        var partly = new List<NotaNote> { new(36, 0, 0.25, 0.8f) { Muted = 1 }, new(36, 1, 0.25, 0.8f) };
+        var partly = new List<MidiNote> { new(36, 0, 0.25, 0.8f) { IsMuted = true }, new(36, 1, 0.25, 0.8f) };
         yield return (PatternNoteEdits.SoloedPitch(partly) is null, "pattern: a partly muted row alone in the clip is not a solo");
-        var one = new List<NotaNote> { new(36, 0, 0.25, 0.8f) };
+        var one = new List<MidiNote> { new(36, 0, 0.25, 0.8f) };
         yield return (!PatternNoteEdits.RowSoloed(one, 36), "pattern: a row that is the clip's only sound does not read as soloed");
     }
 
     private static IEnumerable<(bool, string)> Velocity()
     {
-        var notes = new List<NotaNote>();
+        var notes = new List<MidiNote>();
         PatternNoteEdits.SetVelocity(notes, 36, StepResolution.Eighth, 3, Bar, 0.4f);
         yield return (notes.Count == 1 && Near(notes[0].StartBeat, 1.5) && Near(notes[0].Velocity, 0.4f),
                       "pattern: Shift-press on an empty step places a note at the pointer's velocity");
@@ -179,7 +180,7 @@ internal static class PatternGridTests
     // SC-005 at the logic level: a stroke over a range, across two resolutions, idempotent.
     private static IEnumerable<(bool, string)> Painting()
     {
-        var notes = new List<NotaNote>();
+        var notes = new List<MidiNote>();
         for (int s = 0; s < 8; s++) PatternNoteEdits.Paint(notes, 42, StepResolution.Sixteenth, s, Bar, on: true);
         for (int s = 0; s < 4; s++) PatternNoteEdits.Paint(notes, 46, StepResolution.EighthT, s, Bar, on: true);
         yield return (notes.Count(n => n.Pitch == 42) == 8 && notes.Count(n => n.Pitch == 46) == 4,
@@ -197,7 +198,7 @@ internal static class PatternGridTests
         var seeded = PatternRows.Seed(Clip());   // notes on 36, 38, 42 and 60
         yield return (seeded.Select(r => r.Pitch).SequenceEqual(Enumerable.Range(36, 36)) && seeded.All(r => r.Name is null),
                       "pattern: a non-rack track's first rows are every semitone of the octaves its notes span , low on top");
-        var empty = PatternRows.Seed(new List<NotaNote>());
+        var empty = PatternRows.Seed(new List<MidiNote>());
         yield return (empty.Select(r => r.Pitch).SequenceEqual(Enumerable.Range(36, 12)) && empty.All(r => r.Name is null),
                       "pattern: an empty clip starts on C2–B2, rows named by their notes");
 

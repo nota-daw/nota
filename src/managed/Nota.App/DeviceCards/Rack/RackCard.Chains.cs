@@ -20,6 +20,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Engine;
 using Nota.Presentation;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
@@ -36,8 +37,13 @@ internal sealed partial class RackCardView
     private sealed record RcParams(int Count, Func<int, string> Name, Func<int, float> Min, Func<int, float> Max,
         Func<int, float> Get, Action<int, float> Set, Func<float, string> Text);
 
-    private RcParams RcParamsOf(int c, RcSlot slot, int idx)
+    private RcParams RcParamsOf(int c, RcSlot slot, int idx, DeviceEditTarget? device)
     {
+        if (device is not null)
+            return new(slot != RcSlot.Effect || device.BuiltinKind.HasValue ? device.ParameterCount : 0,
+                device.GetParameterName, p => device.GetParameterRange(p).Minimum, p => device.GetParameterRange(p).Maximum,
+                p => device.TryGetParameter(p, out float value) ? value : 0f,
+                (p, value) => device.TrySetParameter(p, value), slot == RcSlot.Instrument ? Pct : DeviceParamControls.Fmt);
         var a = _ra;
         return slot switch
         {
@@ -54,7 +60,7 @@ internal sealed partial class RackCardView
     private static int RcTarget(RcSlot slot, int idx) => slot switch
     {
         RcSlot.Instrument => -1,
-        RcSlot.Midi => RackMacroMapping.MidiDeviceBase - idx,
+        RcSlot.Midi => RackMapping.MidiDeviceAddress(idx),
         _ => idx,
     };
 
@@ -273,24 +279,49 @@ internal sealed partial class RackCardView
         return new(to, d.BuiltinKind, File: path);
     }
 
-    // Apply a resolved preset to the device it brought: the chain's instrument (device −1), or
-    // the effect / MIDI effect at `device` in chain c.
+    // Apply a resolved preset to the instrument or audio effect it added to the chain.
     private void RcApplyPreset(RcPreset pr, int c, int device)
     {
-        IAudioEngine target = pr.For switch
+        if (pr.For == RcPresetFor.Effect)
         {
-            RcPresetFor.Instrument => pr.KitId.Length > 0 ? NestedRackEngineProxy.Create(E, c) : ChainInstrumentProxy(c),
-            RcPresetFor.Effect => ChainDeviceProxy(_ra, c, device, pr.Kind),
-            _ => RackChainMidiEngineProxy.Create(E, _ra, c),
-        };
+            if (_ra.BindEffect?.Invoke(c, device) is not { } effect) return;
+            string warning = pr.FactoryId.Length > 0
+                ? _ctx.Factory?.ApplyRackEffectInPlace(effect, pr.FactoryId) ?? ""
+                : (App.Services?.GetService(typeof(IPresetStore)) as IPresetStore)?.ApplyRackEffectFileInPlace(effect, pr.File) ?? "";
+            if (warning.Length > 0) _ctx.Status(warning);
+            return;
+        }
         string warn;
         if (pr.KitId.Length > 0)
         {
             warn = "";
-            if (App.Services?.GetService(typeof(IDrumKits)) is IDrumKits kits) kits.LoadInto(target, T, pr.KitId, out warn);
+            if (App.Services?.GetService(typeof(IDrumKits)) is IDrumKits kits
+                && App.Services?.GetService(typeof(Nota.Application.Samples.SampleProvenance)) is Nota.Application.Samples.SampleProvenance samples
+                && _ctx.TargetTrack?.Rack.GetNestedDrumRack(c) is { } rack)
+                kits.LoadRack(rack, samples, pr.KitId, out warn);
         }
-        else if (pr.FactoryId.Length > 0) warn = _ctx.Factory?.ApplyInPlace(target, pr.FactoryId, T, device) ?? "";
-        else warn = (App.Services?.GetService(typeof(IPresetStore)) as IPresetStore)?.ApplyFileInPlace(target, pr.File, T, device) ?? "";
+        else if (_ra.BindInstrument?.Invoke(c)?.Instrument is { } instrument
+            && App.Services?.GetService(typeof(Nota.Engine.EditHistory)) is Nota.Engine.EditHistory history
+            && App.Services?.GetService(typeof(Nota.Application.Samples.SampleProvenance)) is Nota.Application.Samples.SampleProvenance media)
+        {
+            warn = pr.FactoryId.Length > 0
+                ? _ctx.Factory?.ApplyRackInstrumentInPlace(instrument, history, media, pr.FactoryId) ?? ""
+                : (App.Services?.GetService(typeof(IPresetStore)) as IPresetStore)?.ApplyRackInstrumentFileInPlace(instrument, pr.File) ?? "";
+        }
+        else return;
+        if (warn.Length > 0) _ctx.Status(warn);
+    }
+
+    private void RcApplyMidiPreset(RcPreset pr, int chain, int slot, string name)
+    {
+        if (_ra.BindMidi?.Invoke(chain, slot) is not { } target)
+        {
+            _ctx.Status(Loc.F("common.couldnt_load", name));
+            return;
+        }
+        string warn = pr.FactoryId.Length > 0
+            ? _ctx.Factory?.ApplyRackMidiInPlace(target, pr.FactoryId) ?? ""
+            : (App.Services?.GetService(typeof(IPresetStore)) as IPresetStore)?.ApplyRackMidiFileInPlace(target, pr.File) ?? "";
         if (warn.Length > 0) _ctx.Status(warn);
     }
 
@@ -327,7 +358,7 @@ internal sealed partial class RackCardView
             // A Drum Rack may sit in an Instrument Rack chain; an Instrument Rack can't (specs/041).
             if (_rp.TakesInstrument && it.Kind == BrowserItemKind.BuiltinInstrument && it.BuiltinKind == 3) { why = Loc.T("device.rack.chains.an_instrument_rack_cant_go"); return false; }
             // External MIDI plays a whole track out to a port, never a chain inside a rack (specs/115).
-            if (it.Kind == BrowserItemKind.BuiltinInstrument && it.BuiltinKind == Nota.Application.ExternalMidiDestination.Kind) { why = Loc.T("device.rack.external_midi_cant_go"); return false; }
+            if (it.Kind == BrowserItemKind.BuiltinInstrument && it.BuiltinKind == Nota.Engine.ExternalMidiInfo.Kind) { why = Loc.T("device.rack.external_midi_cant_go"); return false; }
             if (_rp.TakesInstrument) return true;
             why = _rp.Kind == RackKind.MidiEffect ? Loc.T("device.rack.a_midi_effect_rack_takes") : Loc.T("device.rack.an_audio_effect_rack_takes");
             return false;
@@ -356,7 +387,7 @@ internal sealed partial class RackCardView
         if (it.Kind == BrowserItemKind.Preset)
         {
             var pr = RcResolvePreset(it);
-            E.BeginUndoGroup(); // the device and its preset are one step
+            BeginUndoGroup(); // the device and its preset are one step
             try
             {
                 switch (pr.For)
@@ -375,12 +406,12 @@ internal sealed partial class RackCardView
                     case RcPresetFor.Midi:
                     {
                         int j = a.AddChainMidi(c, pr.Kind);
-                        if (j >= 0) RcApplyPreset(pr, c, j);
+                        if (j >= 0) RcApplyMidiPreset(pr, c, j, it.Name);
                         break;
                     }
                 }
             }
-            finally { E.EndUndoGroup(); }
+            finally { EndUndoGroup(); }
             Sel = c;
             DeferRebuild();
             return;
@@ -408,14 +439,14 @@ internal sealed partial class RackCardView
         int c = -1;
         if (it.Kind == BrowserItemKind.Preset && RcResolvePreset(it) is { For: RcPresetFor.Instrument } pr)
         {
-            E.BeginUndoGroup(); // the chain and its preset are one step
+            BeginUndoGroup(); // the chain and its preset are one step
             try
             {
                 c = a.AddChain(pr.Kind);
                 if (c >= 0 && a.ChainInstrumentKind(c) == pr.Kind) RcApplyPreset(pr, c, -1);
                 else if (c >= 0) { a.RemoveChain(c); c = -1; _ctx.Status(Loc.F("common.couldnt_load", it.Name)); }
             }
-            finally { E.EndUndoGroup(); }
+            finally { EndUndoGroup(); }
         }
         else if (it.Kind == BrowserItemKind.BuiltinInstrument)
         {
@@ -430,13 +461,13 @@ internal sealed partial class RackCardView
         }
         else
         {
-            E.BeginUndoGroup(); // the new chain and what lands on it are one step
+            BeginUndoGroup(); // the new chain and what lands on it are one step
             try
             {
                 c = a.AddChain(-1);
                 if (c >= 0) RcDropOnChain(c, it);
             }
-            finally { E.EndUndoGroup(); }
+            finally { EndUndoGroup(); }
         }
         if (c >= 0) Sel = c;
         DeferRebuild();
@@ -575,7 +606,7 @@ internal sealed partial class RackCardView
     private void RcAddMidiMenu(Control anchor, int c)
     {
         var f = new MenuFlyout();
-        if (_ra.RackAddress is not null && E.DeviceClipboardKind() is 2 or 4 && RcCanPaste(c)) { f.Items.Add(RcPasteItem(c)); f.Items.Add(new Separator()); }
+        if (_ra.RackAddress is not null && ClipboardKind is 2 or 4 && RcCanPaste(c)) { f.Items.Add(RcPasteItem(c)); f.Items.Add(new Separator()); }
         foreach (var (name, kind) in RcMidiKinds)
         {
             var mi = new MenuItem { Header = name };
@@ -590,6 +621,14 @@ internal sealed partial class RackCardView
     private Control RcCompactCard(int c, RcSlot slot, int idx)
     {
         var a = _ra;
+        var bind = slot switch
+        {
+            RcSlot.Midi => a.BindMidi,
+            RcSlot.Effect => a.BindEffect,
+            _ => null,
+        };
+        var device = slot == RcSlot.Instrument ? a.BindInstrument?.Invoke(c) : bind?.Invoke(c, idx);
+        bool Current() => slot == RcSlot.Instrument ? CurrentInstrument(a, device) : bind is null || device is { IsAvailable: true };
         string name; string tag; bool bypassed; int kind; RackDeviceFamily family;
         switch (slot)
         {
@@ -614,6 +653,17 @@ internal sealed partial class RackCardView
             Width = 6, Height = 6, CornerRadius = NotaRadius.Field, VerticalAlignment = VerticalAlignment.Center,
             Background = bypassed ? NotaPalette.TextDisabled : NotaPalette.Success, Cursor = canBypass ? new Cursor(StandardCursorType.Hand) : Cursor.Default,
         };
+        void ToggleBypass()
+        {
+            if (!Current()) return;
+            if (device is not null)
+            {
+                if (!device.TrySetBypassed(!device.IsBypassed)) return;
+            }
+            else if (slot == RcSlot.Midi) a.SetChainMidiBypassed(c, idx, !bypassed);
+            else a.SetChainDeviceBypassed(c, idx, !bypassed);
+            DeferRebuild();
+        }
         if (canBypass)
         {
             ToolTip.SetTip(dot, bypassed ? Loc.T("device.rack.chains.turn_on") : Loc.T("device.rack.chains.turn_off"));
@@ -621,8 +671,7 @@ internal sealed partial class RackCardView
             {
                 if (!e.GetCurrentPoint(dot).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
-                if (slot == RcSlot.Midi) a.SetChainMidiBypassed(c, idx, !bypassed); else a.SetChainDeviceBypassed(c, idx, !bypassed);
-                DeferRebuild();
+                ToggleBypass();
             };
         }
         // An effect's card also holds the Remove control: like a compact track card it drops the
@@ -641,6 +690,7 @@ internal sealed partial class RackCardView
         {
             var remove = DeviceCardKit.RemoveButton(Loc.T("device.rack.remove_device"), () =>
             {
+                if (!Current()) return;
                 if (RcSelOf(c, slot, idx) is { } sel) { RcDelete(sel); return; }
                 if (slot == RcSlot.Midi) a.RemoveChainMidi(c, idx); else a.RemoveChainDevice(c, idx);
                 DeferRebuild();
@@ -657,15 +707,16 @@ internal sealed partial class RackCardView
         };
 
         // Parameters: the key ones at rest, every one while mapping (so any can be mapped).
-        var P = RcParamsOf(c, slot, idx);
+        var P = RcParamsOf(c, slot, idx, device);
         int target = RcTarget(slot, idx);
         IEnumerable<int> shown = _rs.Mapping
             ? Enumerable.Range(0, P.Count)
             : RackKeyParams.Resolve(family, kind, P.Count, P.Name);
         var rows = new StackPanel { Spacing = 2 };
-        foreach (int p in shown)
-            if (slot != RcSlot.Effect || DeviceView.IsSoundParam(E, kind, p))
-                rows.Children.Add(RcParamRow(c, target, P, p));
+        if (Current())
+            foreach (int p in shown)
+                if (slot != RcSlot.Effect || IsBuiltinSoundParam(kind, p))
+                    rows.Children.Add(RcParamRow(c, target, P, p, device));
         Control body = _rs.Mapping
             ? new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
             : rows;
@@ -692,18 +743,19 @@ internal sealed partial class RackCardView
 
         void Open()
         {
+            if (!Current()) return;
             switch (slot)
             {
-                case RcSlot.Instrument: OpenChainInstrumentGui(a, c, card); break;
-                case RcSlot.Midi: RcOpenChainMidi(c, idx, card); break;
-                default: OpenChainDeviceGui(a, c, idx, card); break;
+                case RcSlot.Instrument: OpenChainInstrumentGui(a, c, card, device); break;
+                case RcSlot.Midi: RcOpenChainMidi(c, idx, card, device); break;
+                default: OpenChainDeviceGui(a, c, idx, card, device); break;
             }
         }
         open.PointerPressed += (_, e) => { if (e.GetCurrentPoint(open).Properties.IsLeftButtonPressed) { e.Handled = true; Open(); } };
         head.PointerPressed += (_, e) =>
         {
             var pt = e.GetCurrentPoint(head).Properties;
-            if (pt.IsRightButtonPressed) { e.Handled = true; RcCardMenu(card, c, slot, idx, bypassed, Open); }
+            if (pt.IsRightButtonPressed) { e.Handled = true; if (Current()) RcCardMenu(card, c, slot, idx, bypassed, Open, ToggleBypass, Current); }
             else if (pt.IsLeftButtonPressed && e.ClickCount == 2) { e.Handled = true; Open(); }
         };
         if (slot == RcSlot.Instrument) { grip.IsVisible = false; return card; }
@@ -720,7 +772,7 @@ internal sealed partial class RackCardView
         return host;
     }
 
-    private void RcCardMenu(Control anchor, int c, RcSlot slot, int idx, bool bypassed, Action open)
+    private void RcCardMenu(Control anchor, int c, RcSlot slot, int idx, bool bypassed, Action open, Action toggleBypass, Func<bool> current)
     {
         var a = _ra;
         var f = new MenuFlyout();
@@ -730,17 +782,13 @@ internal sealed partial class RackCardView
         if (slot == RcSlot.Instrument)
         {
             var replace = new MenuItem { Header = Loc.T("device.rack.chains.replace_instrument") };
-            replace.Click += (_, _) => RcInstrumentMenu(anchor, c);
+            replace.Click += (_, _) => { if (current()) RcInstrumentMenu(anchor, c); };
             f.Items.Add(replace);
         }
         else
         {
             var b = new MenuItem { Header = bypassed ? Loc.T("device.rack.chains.turn_on") : Loc.T("device.rack.chains.turn_off") };
-            b.Click += (_, _) =>
-            {
-                if (slot == RcSlot.Midi) a.SetChainMidiBypassed(c, idx, !bypassed); else a.SetChainDeviceBypassed(c, idx, !bypassed);
-                DeferRebuild();
-            };
+            b.Click += (_, _) => toggleBypass();
             f.Items.Add(b);
             if (_ra.RackAddress is not null) { f.Items.Add(new Separator()); RcAddDeviceMenuItems(f, c, slot, idx); }
             else
@@ -748,6 +796,7 @@ internal sealed partial class RackCardView
                 f.Items.Add(new Separator());
                 f.Items.Add(MenuKit.Danger(Loc.T("common.delete"), GlyphKind.Trash, () =>
                 {
+                    if (!current()) return;
                     if (slot == RcSlot.Midi) a.RemoveChainMidi(c, idx); else a.RemoveChainDevice(c, idx);
                     DeferRebuild();
                 }, MenuKit.DeleteKey));
@@ -758,7 +807,7 @@ internal sealed partial class RackCardView
 
     // ---- a parameter row in a compact card --------------------------------------------
 
-    private Control RcParamRow(int c, int target, RcParams P, int p)
+    private Control RcParamRow(int c, int target, RcParams P, int p, DeviceEditTarget? device)
     {
         var a = _ra;
         string name = P.Name(p);
@@ -789,10 +838,15 @@ internal sealed partial class RackCardView
         var track = new SliderTrack { Norm = (P.Get(p) - min) / span };
         if (mapped) track.Ink = NotaPalette.Teal;
         if (mapped || mapping) track.IsHitTestVisible = false; // a mapped parameter follows its macro
-        track.Changed += v => { P.Set(p, (float)(min + v * span)); value.Text = P.Text(P.Get(p)); };
+        track.Changed += v =>
+        {
+            if (device is { IsAvailable: false }) return;
+            P.Set(p, (float)(min + v * span));
+            value.Text = P.Text(P.Get(p));
+        };
         _ctx.AddRackParamRefresher(() =>
         {
-            if (track.Dragging) return;
+            if (track.Dragging || device is { IsAvailable: false }) return;
             float nv = P.Get(p);
             double n = (nv - min) / span;
             if (Math.Abs(n - track.Norm) > 1e-4) track.Norm = n;
@@ -814,7 +868,7 @@ internal sealed partial class RackCardView
             {
                 if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
-                RcToggleMapping(c, target, p, P);
+                if (device is not { IsAvailable: false }) RcToggleMapping(c, target, p, P);
             };
         }
         else if (mapped)
@@ -851,13 +905,13 @@ internal sealed partial class RackCardView
         var a = _ra;
         int curve = RcMacroCurve(macro);
         bool was = MappedMacro(a, c, target, p) >= 0;
-        E.BeginUndoGroup();
+        BeginUndoGroup();
         try
         {
             int i = a.AddMacroMapping(macro, c, target, p, min, max);
             if (i >= 0 && !was && curve > 0) a.SetMappingCurve(i, curve);
         }
-        finally { E.EndUndoGroup(); }
+        finally { EndUndoGroup(); }
     }
 
     /// <summary>A macro's curve: its targets' common curve, −1 when they differ (Mixed), 0 with none.</summary>
@@ -877,18 +931,23 @@ internal sealed partial class RackCardView
     private static Control RcDock(Control c, Dock d) { DockPanel.SetDock(c, d); return c; }
 
     // A chain's MIDI effect in the device window: its parameters as rows.
-    private void RcOpenChainMidi(int c, int j, Control anchor)
+    private void RcOpenChainMidi(int c, int j, Control anchor, DeviceEditTarget? device)
     {
         var a = _ra;
-        var P = RcParamsOf(c, RcSlot.Midi, j);
+        var P = RcParamsOf(c, RcSlot.Midi, j, device);
         Control Row(int p)
         {
             float min = P.Min(p), max = P.Max(p), span = Math.Max(1e-6f, max - min);
-            var row = SliderRow(P.Name(p), () => (P.Get(p) - min) / span, v => { P.Set(p, (float)(min + v * span)); _ctx.InvokeRackParamRefreshers(); },
+            var row = SliderRow(P.Name(p), () => (P.Get(p) - min) / span, v =>
+                {
+                    if (device is { IsAvailable: false }) return;
+                    P.Set(p, (float)(min + v * span));
+                    _ctx.InvokeRackParamRefreshers();
+                },
                 () => P.Text(P.Get(p)), out var sync, labelWidth: 70);
             _ctx.AddRackParamRefresher(sync);
             return row;
         }
-        OpenParamWindow(anchor, a.ChainMidiName(c, j), P.Count, Row, () => Loc.F("device.rack.chains.midi_effect", RcChainName(c), j + 1));
+        OpenParamWindow(anchor, a.ChainMidiName(c, j), P.Count, Row, () => device is { IsAvailable: false } ? "" : Loc.F("device.rack.chains.midi_effect", RcChainName(c), j + 1));
     }
 }

@@ -44,21 +44,21 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
-        float G(string id) => idx.TryGetValue(id, out var i) ? engine.PluginParamGet(track, -1, i) : 0f;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
+        float G(string id) => idx.TryGetValue(id, out var i) ? edit.Get(i) : 0f;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
         (int, string) P(string id) => (I(id), id);
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
 
         var readouts = new List<Action>();
-        var filtCurve = new MonolithFilterCurve { Spectrum = new FilterSpectrum(engine, track) };
-        var fEnv = new VoltEnv(engine, track) { MinHeight = 50 };
-        var aEnv = new VoltEnv(engine, track) { MinHeight = 50 };
+        var filtCurve = new MonolithFilterCurve { Spectrum = new FilterSpectrum(edit) };
+        var fEnv = new VoltEnv(edit) { MinHeight = 50 };
+        var aEnv = new VoltEnv(edit) { MinHeight = 50 };
         var envScale = new EnvTimeScale();
 
         void Refresh()
@@ -83,14 +83,14 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
             if (I(id) is not (var i and >= 0)) return new Panel();
             var value = new TextBlock { Text = fmt(G(id)), FontSize = 8, Foreground = TxtC, Width = valW, VerticalAlignment = VerticalAlignment.Center };
             value.BindResource(TextBlock.FontFamilyProperty, "Font.Measure");
-            var knob = new Knob(G(id), 1.0) { Accent = true, Inline = true, ArcColor = mod ? TealC : null, Default = engine.InstrumentParamDefault(track, i) };
+            var knob = new Knob(G(id), 1.0) { Accent = true, Inline = true, ArcColor = mod ? TealC : null, Default = edit.Default(i) };
             knob.Format = v => fmt((float)v);
-            knob.ValueChanged += v => { engine.PluginParamSet(track, -1, i, (float)v); value.Text = fmt((float)v); Refresh(); };
-            knob.GestureBegin += () => engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id);
-            knob.GestureEnd += () => engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id);
+            knob.ValueChanged += v => { edit.Set(i, (float)v); value.Text = fmt((float)v); Refresh(); };
+            knob.GestureBegin += () => edit.Begin(id);
+            knob.GestureEnd += () => edit.End(id);
             ctx.AddInstFader(i, knob, value, fmt);
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, i), id);
-            ValueEntry.Attach(knob, engine.PluginParamName(track, -1, i), value);
+            edit.BindLearn(knob, i, id);
+            ValueEntry.Attach(knob, edit.Name(i), value);
             return Row(4, knob, value);
         }
 
@@ -99,7 +99,7 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
         {
             var wrap = Switch(label, () => G(id) > 0.5f, () => { SetP(id, G(id) > 0.5f ? 0f : 1f); Refresh(); }, out var sync);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(wrap, MidiTarget.PluginParam(track, -1, pi), label);
+            if (I(id) is var pi and >= 0) edit.BindLearn(wrap, pi, label);
             return wrap;
         }
 
@@ -109,7 +109,7 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
             int n = names.Length;
             var seg = DeviceCardKit.Segments(names, () => Sel(id, n), iv => { SetP(id, iv / (float)(n - 1)); Refresh(); }, out var sync, padX: n > 4 ? 3 : 5, fontSize: fs);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;
         }
 
@@ -122,7 +122,7 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
             for (int i = 0; i < 6; i++)
             { int iv = i; var wi = new MonolithWaveIcon(i, osc3) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; var b = new Border { Width = 22, Height = 16, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Cell, Cursor = new Cursor(StandardCursorType.Hand), Child = wi }; b.PointerPressed += (_, _) => { SetP(id, iv / 5f); Hi(); Refresh(); }; arr[i] = b; ic[i] = wi; row.Children.Add(b); }
             readouts.Add(Hi); Hi();
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(row, pi, id);
             return row;
         }
 
@@ -130,12 +130,12 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
         Control HSlider(string id, string name, Func<double, string> fmt, double nameW = 30, double valW = 20, IBrush? col = null)
         {
             int pi = I(id);
-            var row = DeviceCardKit.SliderRow(name, () => G(id), n => { if (pi >= 0) engine.PluginParamSet(track, -1, pi, (float)n); Refresh(); }, () => fmt(G(id)), out var sync,
-                begin: () => { if (pi >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); },
-                end: () => { if (pi >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); },
+            var row = DeviceCardKit.SliderRow(name, () => G(id), n => { if (pi >= 0) edit.Set(pi, (float)n); Refresh(); }, () => fmt(G(id)), out var sync,
+                begin: () => { if (pi >= 0) edit.Begin(id); },
+                end: () => { if (pi >= 0) edit.End(id); },
                 labelWidth: nameW, valueWidth: valW);
             readouts.Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), name);
+            if (pi >= 0) edit.BindLearn(row, pi, name);
             return row;
         }
 
@@ -151,7 +151,7 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
             lay.Children.Add(mark); mark.Width = 12;
             bool drag = false; DispatcherTimer? springT = null;
             void Vis(double v) { double h = host.Bounds.Height; if (h <= 0) h = 60; Canvas.SetTop(mark, (1 - v) * (h - 2)); }
-            void From(PointerEventArgs e) { double h = host.Bounds.Height; double v = h > 0 ? Math.Clamp(1 - e.GetPosition(host).Y / h, 0, 1) : 0.5; if (pi >= 0) engine.PluginParamSet(track, -1, pi, (float)v); Vis(v); Refresh(); }
+            void From(PointerEventArgs e) { double h = host.Bounds.Height; double v = h > 0 ? Math.Clamp(1 - e.GetPosition(host).Y / h, 0, 1) : 0.5; if (pi >= 0) edit.Set(pi, (float)v); Vis(v); Refresh(); }
             void Spring()
             {
                 springT?.Stop();
@@ -160,13 +160,13 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
                 {
                     double v = G(id); v += (0.5 - v) * 0.32;
                     if (Math.Abs(v - 0.5) < 0.002) { v = 0.5; springT!.Stop(); }
-                    if (pi >= 0) engine.PluginParamSet(track, -1, pi, (float)v); Vis(v); Refresh();
+                    if (pi >= 0) edit.Set(pi, (float)v); Vis(v); Refresh();
                 };
                 springT.Start();
             }
-            host.PointerPressed += (_, e) => { springT?.Stop(); drag = true; if (pi >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); e.Pointer.Capture(host); From(e); };
+            host.PointerPressed += (_, e) => { springT?.Stop(); drag = true; if (pi >= 0) edit.Begin(id); e.Pointer.Capture(host); From(e); };
             host.PointerMoved += (_, e) => { if (drag) From(e); };
-            void EndDrag() { drag = false; if (pi >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); if (spring) Spring(); }
+            void EndDrag() { drag = false; if (pi >= 0) edit.End(id); if (spring) Spring(); }
             host.PointerReleased += (_, e) => { if (drag) { EndDrag(); e.Pointer.Capture(null); } };
             host.PointerCaptureLost += (_, _) => { if (drag) EndDrag(); };
             host.SizeChanged += (_, _) => Vis(G(id));
@@ -177,7 +177,7 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
             var nm = new TextBlock { Text = NotaText.Label(name), FontSize = NotaType.KnobLabel, FontWeight = FontWeight.Medium, Foreground = MutedC, HorizontalAlignment = HorizontalAlignment.Center };
             DockPanel.SetDock(nm, Dock.Bottom); DockPanel.SetDock(valTxt, Dock.Bottom);
             col2.Children.Add(valTxt); col2.Children.Add(nm); col2.Children.Add(host);
-            if (pi >= 0) MidiLearn.Bind(col2, MidiTarget.PluginParam(track, -1, pi), name);
+            if (pi >= 0) edit.BindLearn(col2, pi, name);
             return col2;
         }
 
@@ -255,12 +255,12 @@ internal sealed class MonolithInstrumentCard : IInstrumentCard
         {
             filtCurve.VerticalAlignment = VerticalAlignment.Stretch;
             filtCurve.Changed = (c, r) => {
-                if (I("cutoff") is var ci and >= 0) engine.PluginParamSet(track, -1, ci, (float)c);
-                if (I("emph") is var ri and >= 0) engine.PluginParamSet(track, -1, ri, (float)r);
+                if (I("cutoff") is var ci and >= 0) edit.Set(ci, (float)c);
+                if (I("emph") is var ri and >= 0) edit.Set(ri, (float)r);
                 Refresh();
             };
-            filtCurve.DragStarted += () => { engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, "cutoff"); };
-            filtCurve.DragEnded += () => { engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, "cutoff"); };
+            filtCurve.DragStarted += () => { edit.Begin("cutoff"); };
+            filtCurve.DragEnded += () => { edit.End("cutoff"); };
             var graph = new Border { Margin = new Thickness(0, 3, 0, 0), Child = filtCurve };
             // The graph takes the whole height; the knobs and switches sit in a column to its
             // right, as on Nota Volt (#531).

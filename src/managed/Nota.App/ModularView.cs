@@ -61,7 +61,15 @@ public sealed partial class ModularView : UserControl
     private const double ParamRowH = 18, ParamGap = 2;         // an expanded parameter row
     private const int ParamRowsShown = 8;                      // the list scrolls after eight
 
-    private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.TrackCollection _tracks;
+    private readonly Nota.Engine.AudioIo _audio;
+    private readonly Nota.Engine.MidiIo _midi;
+    private readonly Nota.Engine.Mixer _mixer;
+    private readonly Nota.Engine.Transport _transport;
+    private readonly Nota.Engine.EditHistory _history;
+    private readonly Action? _servicePluginLoads;
+    private Nota.Engine.Track? TrackOf(int id) => id == _tracks.Master.Id ? _tracks.Master : _tracks.FindById(id);
+    private Nota.Engine.Track? CurrentTrack => _trackId > 0 ? TrackOf(_trackId) : null;
 
     // toolbar / status widgets
     private readonly ToggleButton _trackBtn = Seg(Loc.T("common.track"), true);
@@ -138,9 +146,26 @@ public sealed partial class ModularView : UserControl
     private double _pulse;
     private double _cvPhase;
 
-    public ModularView(IAudioEngine engine)
+    private readonly Nota.Application.Samples.SampleProvenance _samples;
+
+    public ModularView(
+        Nota.Engine.TrackCollection tracks,
+        Nota.Engine.AudioIo audio,
+        Nota.Engine.MidiIo midi,
+        Nota.Engine.Mixer mixer,
+        Nota.Engine.Transport transport,
+        Nota.Engine.EditHistory history,
+        Nota.Application.Samples.SampleProvenance? samples = null,
+        Action? servicePluginLoads = null)
     {
-        _engine = engine;
+        _tracks = tracks;
+        _audio = audio;
+        _midi = midi;
+        _mixer = mixer;
+        _transport = transport;
+        _history = history;
+        _samples = samples ?? new(tracks);
+        _servicePluginLoads = servicePluginLoads;
         _grid = new GridLayer(this);
         _edges = new EdgeLayer(this);
         _mini = new MiniMap(this);
@@ -255,8 +280,9 @@ public sealed partial class ModularView : UserControl
     /// neither a group nor a return, or -1 for a project with none.</summary>
     public int FirstPatchableTrack()
     {
-        for (int i = 0; i < _engine.TrackCount; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && !ti.IsGroup && !ti.IsReturn) return ti.Id;
+        for (int i = 0; i < _tracks.Count; i++)
+            if (_tracks.TryGetSnapshot(i, out var ti) && ti.Kind is not (Nota.Engine.TrackKind.Group or Nota.Engine.TrackKind.Return))
+                return ti.Id;
         return -1;
     }
 
@@ -364,11 +390,11 @@ public sealed partial class ModularView : UserControl
 
     private int DocIndexOf(int trackId)
     {
-        int n = _engine.TrackCount;
-        for (int i = 0; i < n; i++) if (_engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId) return i;
+        int n = _tracks.Count;
+        for (int i = 0; i < n; i++) if (_tracks.TryGetSnapshot(i, out var ti) && ti.Id == trackId) return i;
         return -1;
     }
-    private int TrackIdAt(int docIndex) => _engine.TryGetTrackInfo(docIndex, out var ti) ? ti.Id : -1;
+    private int TrackIdAt(int docIndex) => docIndex >= 0 && docIndex < _tracks.Count && _tracks.TryGetSnapshot(docIndex, out var ti) ? ti.Id : -1;
 
     /// <summary>Per-UI-tick: follow automation on the knobs and animate the playback pulse.</summary>
     public void Tick(bool playing)
@@ -411,27 +437,30 @@ public sealed partial class ModularView : UserControl
         _globalInspector?.Hide();
         ParamPickerPanel.CloseOpen();   // its list may name a device that just left the chain
         if (_global) { RebuildGlobal(); return; }
-        if (_trackId <= 0) { _grid.InvalidateVisual(); _edges.InvalidateVisual(); _mini.InvalidateVisual(); return; }
+        if (_trackId <= 0 || CurrentTrack is not { } currentTrack) { _grid.InvalidateVisual(); _edges.InvalidateVisual(); _mini.InvalidateVisual(); return; }
 
-        bool master = _trackId == _engine.MasterTrackId;
-        bool known = _engine.TryGetTrackInfo(TrackIndex(_trackId), out var ti) && !master;
-        bool isInstrument = known && ti.IsInstrument;
-        bool isGroup = master || known && ti.IsGroup;   // group/Master sums into its own effect chain
-        string trackName = master ? Loc.T("common.master") : _engine.GetTrackName(_trackId);
+        bool master = _trackId == _tracks.Master.Id;
+        Nota.Engine.TrackSnapshot ti = default;
+        bool known = !master && currentTrack.TryGetSnapshot(out ti);
+        bool isInstrument = known && ti.Kind == Nota.Engine.TrackKind.Instrument;
+        bool isGroup = master || known && ti.Kind == Nota.Engine.TrackKind.Group;   // group/Master sums into its own effect chain
+        string trackName = master ? Loc.T("common.master") : currentTrack.Name;
         if (string.IsNullOrEmpty(trackName)) trackName = isInstrument ? Loc.F("modular.instrument", _trackId) : isGroup ? Loc.T("common.group") : Loc.F("common.audio_n", _trackId);
 
         // Pre-scan incoming CV links (this track) so each modulated param gets its own input
         // port on its node — built before the nodes so their port blocks know the count.
+        var devices = currentTrack.Devices;
+        var mods = currentTrack.Modulation;
         _cvTargets.Clear();
-        int lc0 = _engine.CvLinkCount(_trackId);
+        int lc0 = mods.CvLinkCount;
         for (int i = 0; i < lc0; i++)
         {
-            int tk = _engine.CvLinkTargetKind(_trackId, i);
-            int dev = _engine.CvLinkDevice(_trackId, i);
-            int prm = _engine.CvLinkParam(_trackId, i);
-            string pname = tk == 1 ? _engine.PluginParamName(_trackId, -1, prm)
-                         : tk == 2 ? _engine.MidiEffectParamName(_trackId, dev, prm)
-                                   : _engine.DeviceParamName(_trackId, dev, prm);
+            int tk = mods.GetCvLinkTargetKind(i);
+            int dev = mods.GetCvLinkDevice(i);
+            int prm = mods.GetCvLinkParameter(i);
+            string pname = tk == 1 ? devices.GetPluginParameterName(-1, prm)
+                         : tk == 2 ? devices.GetMidiEffectParameterName(dev, prm)
+                                   : devices.GetAudioEffectParameterName(dev, prm);
             var key = (tk, dev);
             if (!_cvTargets.TryGetValue(key, out var list)) { list = new List<string>(); _cvTargets[key] = list; }
             list.Add(pname);
@@ -443,7 +472,7 @@ public sealed partial class ModularView : UserControl
         GNode? prevMidi = null;    // last node emitting MIDI
 
         // 1) MIDI FX chain (instrument tracks only) — before the instrument.
-        int mfx = isInstrument ? _engine.TrackMidiEffectCount(_trackId) : 0;
+        int mfx = isInstrument ? devices.MidiEffectCount : 0;
         for (int i = 0; i < mfx; i++)
         {
             var n = MidiEffectNode(i, new Point(x, y));
@@ -474,7 +503,7 @@ public sealed partial class ModularView : UserControl
         }
 
         // 3) Insert-effect chain.
-        int dc = _engine.TrackDeviceCount(_trackId);
+        int dc = devices.AudioEffectCount;
         for (int i = 0; i < dc; i++)
         {
             var n = DeviceNode(i, new Point(x, y));
@@ -494,14 +523,14 @@ public sealed partial class ModularView : UserControl
         // Modulator nodes (Phase 3) — a row below the signal chain. Keyed by mod id so
         // CV links can find their source node.
         var modNodes = new Dictionary<int, GNode>();
-        int mc = _engine.ModulatorCount(_trackId);
+        int mc = mods.Count;
         // Below the tallest chain node (a card can be taller than the old row allowance).
         double chainH = 0;
         foreach (var cn in _nodes) chainH = Math.Max(chainH, cn.View.DesiredSize.Height > 0 ? cn.View.DesiredSize.Height : 0);
         double mx = 40, my = y + Math.Max(300, chainH + 60);
         for (int i = 0; i < mc; i++)
         {
-            int modId = _engine.ModulatorIdAt(_trackId, i);
+            int modId = mods.GetIdAt(i);
             if (modId < 0) continue;
             var mn = ModulatorNode(modId, new Point(mx, my));
             AddNode(mn);
@@ -514,8 +543,8 @@ public sealed partial class ModularView : UserControl
         {
             if (mn.IsMathNode)
             {
-                int ia = (int)Math.Round(_engine.ModulatorGet(_trackId, mn.ModId, 10));
-                int ib = (int)Math.Round(_engine.ModulatorGet(_trackId, mn.ModId, 11));
+                int ia = (int)Math.Round(mods.ReadFieldById(mn.ModId, 10));
+                int ib = (int)Math.Round(mods.ReadFieldById(mn.ModId, 11));
                 if (ia >= 0 && modNodes.TryGetValue(ia, out var sa) && sa != mn)
                     _edgeList.Add(new GEdge(sa, PortKind.Cv, mn, PortKind.Cv) { ToMathInput = 0, ModInputField = 10, Tip = $"{sa.Title} → {mn.Title}.A" });
                 if (ib >= 0 && modNodes.TryGetValue(ib, out var sb) && sb != mn)
@@ -524,7 +553,7 @@ public sealed partial class ModularView : UserControl
             else if (mn.IsScopeNode)
             {
                 // Scope input edge: modulator CV-out → the scope's single CV-in port.
-                int ia = (int)Math.Round(_engine.ModulatorGet(_trackId, mn.ModId, 10));
+                int ia = (int)Math.Round(mods.ReadFieldById(mn.ModId, 10));
                 if (ia >= 0 && modNodes.TryGetValue(ia, out var sa) && sa != mn)
                     _edgeList.Add(new GEdge(sa, PortKind.Cv, mn, PortKind.Cv) { ModInputField = 10, Tip = $"{sa.Title} → {mn.Title}" });
             }
@@ -532,26 +561,26 @@ public sealed partial class ModularView : UserControl
 
         // CV links (Phase 3/14): dashed brass edges. Source is a modulator node or,
         // for param → param links, the source device node.
-        int lc = _engine.CvLinkCount(_trackId);
+        int lc = mods.CvLinkCount;
         var cvSeen = new Dictionary<(int, int), int>();   // (targetKind,dev) → next input-port index
         for (int i = 0; i < lc; i++)
         {
-            int dev = _engine.CvLinkDevice(_trackId, i);
-            int tk = _engine.CvLinkTargetKind(_trackId, i);
+            int dev = mods.GetCvLinkDevice(i);
+            int tk = mods.GetCvLinkTargetKind(i);
             GNode? sNode;
-            if (_engine.CvLinkSourceKind(_trackId, i) == 1)
-                sNode = _nodes.FirstOrDefault(n => n.Slot == Slot.Device && n.SlotIndex == _engine.CvLinkSourceDevice(_trackId, i));
+            if (mods.GetCvLinkSourceKind(i) == 1)
+                sNode = _nodes.FirstOrDefault(n => n.Slot == Slot.Device && n.SlotIndex == mods.GetCvLinkSourceDevice(i));
             else
-                sNode = modNodes.TryGetValue(_engine.CvLinkSource(_trackId, i), out var mn2) ? mn2 : null;
+                sNode = modNodes.TryGetValue(mods.GetCvLinkSource(i), out var mn2) ? mn2 : null;
             if (sNode == null) continue;
             var tNode = tk == 1 ? _nodes.FirstOrDefault(n => n.Slot == Slot.Instrument)
                       : tk == 2 ? _nodes.FirstOrDefault(n => n.Slot == Slot.MidiFx && n.SlotIndex == dev)
                                 : _nodes.FirstOrDefault(n => n.Slot == Slot.Device && n.SlotIndex == dev);
             if (tNode == null || tNode == sNode) continue;
-            int prm = _engine.CvLinkParam(_trackId, i);
-            string pname = tk == 1 ? _engine.PluginParamName(_trackId, -1, prm)
-                         : tk == 2 ? _engine.MidiEffectParamName(_trackId, dev, prm)
-                                   : _engine.DeviceParamName(_trackId, dev, prm);
+            int prm = mods.GetCvLinkParameter(i);
+            string pname = tk == 1 ? devices.GetPluginParameterName(-1, prm)
+                         : tk == 2 ? devices.GetMidiEffectParameterName(dev, prm)
+                                   : devices.GetAudioEffectParameterName(dev, prm);
             int cvIdx = cvSeen.TryGetValue((tk, dev), out var seen) ? seen : 0;   // matches _cvTargets order
             cvSeen[(tk, dev)] = cvIdx + 1;
             _edgeList.Add(new GEdge(sNode, PortKind.Cv, tNode, PortKind.Cv)
@@ -560,9 +589,9 @@ public sealed partial class ModularView : UserControl
 
         int edges = _edgeList.Count;
         _status.Text = Loc.F("modular.pattern_n", trackName, Loc.F("modular.nodes", _nodes.Count), Loc.Plural("modular.edges", edges));
-        var cfg = _engine.GetAudioConfig();
+        var cfg = _audio.GetConfiguration();
         double ms = cfg.BufferFrames > 0 && cfg.SampleRate > 0 ? cfg.BufferFrames / cfg.SampleRate * 1000.0 : 0;
-        _statusRight.Text = Loc.F("modular.khz_ms", _engine.SampleRate / 1000.0, cfg.BufferFrames, ms);
+        _statusRight.Text = Loc.F("modular.khz_ms", _audio.SampleRate / 1000.0, cfg.BufferFrames, ms);
 
         // Re-apply selection to the surviving node (structural edits rebuild the nodes).
         if (_selId != null)
@@ -605,15 +634,17 @@ public sealed partial class ModularView : UserControl
 
     private const double IslandW = 460;
 
-    private GNode IslandNode(int trackId, int trackIndex, NotaTrackInfo ti)
+    private GNode IslandNode(int trackId, int trackIndex, Nota.Engine.TrackSnapshot ti)
     {
-        string name = _engine.GetTrackName(trackId);
+        var tr = TrackOf(trackId);
+        string name = tr?.Name ?? "";
         if (string.IsNullOrEmpty(name)) name = Loc.F("common.track_n", trackId);
-        var color = ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(_engine, trackId));
-        int mfx = ti.IsInstrument ? _engine.TrackMidiEffectCount(trackId) : 0;
-        int dev = _engine.TrackDeviceCount(trackId);
-        int mods = _engine.ModulatorCount(trackId);
-        int cv = _engine.CvLinkCount(trackId);
+        var color = ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(_tracks, trackId));
+        bool inst = ti.Kind == Nota.Engine.TrackKind.Instrument;
+        int mfx = inst ? tr?.Devices.MidiEffectCount ?? 0 : 0;
+        int dev = tr?.Devices.AudioEffectCount ?? 0;
+        int mods = tr?.Modulation.Count ?? 0;
+        int cv = tr?.Modulation.CvLinkCount ?? 0;
         int nodes = mfx + 1 /* source */ + dev + mods + 1 /* out */;
 
         var n = new GNode($"isl{trackId}", name, color, new Point(40, 60)) { Slot = Slot.Island, SlotIndex = trackId };
@@ -621,7 +652,7 @@ public sealed partial class ModularView : UserControl
         return n;
     }
 
-    private void BuildIslandView(GNode n, NotaTrackInfo ti, int nodeCount, int dev, int mods, int cv)
+    private void BuildIslandView(GNode n, Nota.Engine.TrackSnapshot ti, int nodeCount, int dev, int mods, int cv)
     {
         int trackId = n.SlotIndex;
         bool hasMods = mods > 0;
@@ -649,7 +680,10 @@ public sealed partial class ModularView : UserControl
         col.Children.Add(Row(headBorder, 1));
 
         // collapsed pipe: [source] —bar— [N devices ▸] —bar— [Out]
-        string srcName = ti.IsInstrument ? (_engine.TrackInstrumentKind(trackId) >= 0 ? _engine.DeviceName(trackId, -1) : Loc.T("common.instrument")) : Loc.T("modular.audio_in");
+        var devChain = TrackOf(trackId)?.Devices;
+        string srcName = ti.Kind == Nota.Engine.TrackKind.Instrument
+            ? ((devChain?.InstrumentKind ?? -1) >= 0 ? devChain!.GetAudioEffectName(-1) : Loc.T("common.instrument"))
+            : Loc.T("modular.audio_in");
         var pipe = new Grid { Margin = new Thickness(10, 0), VerticalAlignment = VerticalAlignment.Center };
         if (dev > 0)
         {
@@ -677,9 +711,10 @@ public sealed partial class ModularView : UserControl
         {
             var mrow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(10, 0), VerticalAlignment = VerticalAlignment.Center };
             int show = Math.Min(mods, 4);
+            var trackMods = TrackOf(trackId)?.Modulation;
             for (int i = 0; i < show; i++)
             {
-                int id = _engine.ModulatorIdAt(trackId, i);
+                int id = trackMods?.GetIdAt(i) ?? 0;
                 mrow.Children.Add(IslandChip(Loc.F("modular.lfo_caps_n", id), Brass, -1));
             }
             if (mods > show) mrow.Children.Add(new TextBlock { Text = $"+{mods - show}", FontSize = 9, Foreground = Text3, VerticalAlignment = VerticalAlignment.Center });
@@ -739,12 +774,13 @@ public sealed partial class ModularView : UserControl
 
     private GNode InstrumentNode(Point at, string trackName)
     {
-        int kind = _engine.TrackInstrumentKind(_trackId);
-        string name = kind >= 0 ? _engine.DeviceName(_trackId, -1) : Loc.T("common.instrument");
+        var dev = CurrentTrack?.Devices;
+        int kind = dev?.InstrumentKind ?? -1;
+        string name = kind >= 0 ? dev!.GetAudioEffectName(-1) : Loc.T("common.instrument");
         var n = new GNode($"inst", name, Slate, at)
         {
             AudioOut = true, MidiIn = true, CvIn = true, Slot = Slot.Instrument,   // params are CV targets
-            Bypassed = _engine.DeviceBypassed(_trackId, -1),                        // -1: the instrument (#148)
+            Bypassed = dev?.IsAudioEffectBypassed(-1) ?? false,                     // -1: the instrument (#148)
         };
         n.CvInputLabels = CvInputsFor(1, -1);
         PrepareSize(n);
@@ -755,8 +791,9 @@ public sealed partial class ModularView : UserControl
 
     private GNode DeviceNode(int index, Point at)
     {
-        string name = _engine.DeviceName(_trackId, index);
-        bool bypassed = _engine.DeviceBypassed(_trackId, index);
+        var dev = CurrentTrack?.Devices;
+        string name = dev?.GetAudioEffectName(index) ?? "";
+        bool bypassed = dev?.IsAudioEffectBypassed(index) ?? false;
         var n = new GNode($"dev{index}", name, Sage, at)
         {
             AudioIn = true, AudioOut = true, CvIn = true, Bypassed = bypassed, Slot = Slot.Device, SlotIndex = index,
@@ -771,8 +808,9 @@ public sealed partial class ModularView : UserControl
 
     private GNode MidiEffectNode(int index, Point at)
     {
-        string name = _engine.MidiEffectName(_trackId, index);
-        bool bypassed = _engine.MidiEffectBypassed(_trackId, index);
+        var dev = CurrentTrack?.Devices;
+        string name = dev?.GetMidiEffectName(index) ?? "";
+        bool bypassed = dev?.IsMidiEffectBypassed(index) ?? false;
         var n = new GNode($"mfx{index}", name, Mauve, at)
         {
             MidiIn = true, MidiOut = true, CvIn = true, Bypassed = bypassed, Slot = Slot.MidiFx, SlotIndex = index,   // params are CV targets
@@ -830,16 +868,19 @@ public sealed partial class ModularView : UserControl
     {
         int t = _trackId, i = n.SlotIndex;
         n.Params.Clear();
+        if (TrackOf(t) is not { } trackObj) return;
+        var d = trackObj.Devices;
+        var m = trackObj.Modulation;
         switch (n.Slot)
         {
             case Slot.Instrument:
-                PopulateParams(n, _engine.PluginParamCount(t, -1), p => _engine.ParamModulated(1, t, -1, p), InstrumentParam); break;
+                PopulateParams(n, d.GetPluginParameterCount(-1), p => m.IsParameterModulated(1, -1, p), InstrumentParam); break;
             case Slot.Device:
-                PopulateParams(n, _engine.DeviceParamCount(t, i), p => _engine.DeviceParamModulated(t, i, p),
+                PopulateParams(n, d.GetAudioEffectParameterCount(i), p => m.IsDeviceParameterModulated(i, p),
                     p => DeviceParam(i, p), p => !IsExcludedParam(t, 0, i, p));
                 break;
             case Slot.MidiFx:
-                PopulateParams(n, _engine.MidiEffectParamCount(t, i), p => _engine.ParamModulated(2, t, i, p), p => MidiEffectParam(i, p)); break;
+                PopulateParams(n, d.GetMidiEffectParameterCount(i), p => m.IsParameterModulated(2, i, p), p => MidiEffectParam(i, p)); break;
         }
     }
 
@@ -851,19 +892,21 @@ public sealed partial class ModularView : UserControl
 
     private Control DeviceParam(int device, int param)
     {
-        var e = _engine; int t = _trackId, d = device, pp = param;
-        string name = e.DeviceParamName(t, d, pp);
-        float min = e.DeviceParamMin(t, d, pp), max = e.DeviceParamMax(t, d, pp);
+        if (CurrentTrack is not { } tr) return new Border();
+        var dev = tr.Devices; var m = tr.Modulation;
+        int t = _trackId, d = device, pp = param;
+        string name = dev.GetAudioEffectParameterName(d, pp);
+        float min = dev.GetAudioEffectParameterMin(d, pp), max = dev.GetAudioEffectParameterMax(d, pp);
         double span = Math.Max(1e-6, max - min);
-        float val = e.DeviceGetParam(t, d, pp);
-        bool modulated = e.DeviceParamModulated(t, d, pp);
+        float val = dev.GetAudioEffectParameter(d, pp);
+        bool modulated = m.IsDeviceParameterModulated(d, pp);
         bool exposed = _exposedParams.Contains((t, d, pp));
         string Text(double frac) => Fmt((float)(min + frac * span));
-        var row = ParamRow(name, (val - min) / span, (e.DeviceParamDefault(t, d, pp) - min) / span, Text,
-            frac => e.DeviceSetParam(t, d, pp, (float)(min + frac * span)),
-            () => e.BeginAutomationWrite(t, AutomationTarget.DeviceParam, d, pp, ""),
-            () => e.EndAutomationWrite(t, AutomationTarget.DeviceParam, d, pp, ""),
-            () => (e.DeviceGetParam(t, d, pp) - min) / span,
+        var row = ParamRow(name, (val - min) / span, (dev.GetAudioEffectParameterDefault(d, pp) - min) / span, Text,
+            frac => dev.SetAudioEffectParameter(d, pp, (float)(min + frac * span)),
+            () => tr.Automation.BeginWrite(Nota.Engine.AutomationTarget.DeviceParameter, d, pp, ""),
+            () => tr.Automation.EndWrite(Nota.Engine.AutomationTarget.DeviceParameter, d, pp, ""),
+            () => (dev.GetAudioEffectParameter(d, pp) - min) / span,
             out var track,
             labelInk: exposed ? BrassBright : modulated ? Text2 : null, modulated: modulated,
             // Right-click → CV modulation menu (create / edit / remove a link).
@@ -874,16 +917,18 @@ public sealed partial class ModularView : UserControl
 
     private Control MidiEffectParam(int index, int param)
     {
-        var e = _engine; int t = _trackId, ix = index, pp = param;
-        string name = e.MidiEffectParamName(t, ix, pp);
-        float min = e.MidiEffectParamMin(t, ix, pp), max = e.MidiEffectParamMax(t, ix, pp);
+        if (CurrentTrack is not { } tr) return new Border();
+        var dev = tr.Devices; var m = tr.Modulation;
+        int t = _trackId, ix = index, pp = param;
+        string name = dev.GetMidiEffectParameterName(ix, pp);
+        float min = dev.GetMidiEffectParameterMin(ix, pp), max = dev.GetMidiEffectParameterMax(ix, pp);
         double span = Math.Max(1e-6, max - min);
-        float val = e.MidiEffectGetParam(t, ix, pp);
-        bool modulated = e.ParamModulated(2, t, ix, pp);
+        float val = dev.GetMidiEffectParameter(ix, pp);
+        bool modulated = m.IsParameterModulated(2, ix, pp);
         string Text(double frac) => Fmt((float)(min + frac * span));
-        var row = ParamRow(name, (val - min) / span, (e.MidiEffectParamDefault(t, ix, pp) - min) / span, Text,
-            frac => e.MidiEffectSetParam(t, ix, pp, (float)(min + frac * span)), null, null,
-            () => (e.MidiEffectGetParam(t, ix, pp) - min) / span,
+        var row = ParamRow(name, (val - min) / span, (dev.GetMidiEffectParameterDefault(ix, pp) - min) / span, Text,
+            frac => dev.SetMidiEffectParameter(ix, pp, (float)(min + frac * span)), null, null,
+            () => (dev.GetMidiEffectParameter(ix, pp) - min) / span,
             out var track, labelInk: modulated ? Text2 : null, modulated: modulated,
             context: c => ShowModulateMenu(c, 2, ix, pp, name));
         MidiLearn.Bind(track, MidiTarget.MidiDeviceParam(t, ix, pp), name);
@@ -892,17 +937,19 @@ public sealed partial class ModularView : UserControl
 
     private Control InstrumentParam(int param)
     {
-        var e = _engine; int t = _trackId, pp = param;
-        string name = e.PluginParamName(t, -1, pp);
-        string pid = e.PluginParamId(t, -1, pp);
-        float val = e.PluginParamGet(t, -1, pp);   // normalized 0..1
-        bool modulated = e.ParamModulated(1, t, -1, pp);
+        if (CurrentTrack is not { } tr) return new Border();
+        var dev = tr.Devices; var m = tr.Modulation;
+        int t = _trackId, pp = param;
+        string name = dev.GetPluginParameterName(-1, pp);
+        string pid = dev.GetPluginParameterId(-1, pp);
+        float val = dev.GetPluginParameter(-1, pp);   // normalized 0..1
+        bool modulated = m.IsParameterModulated(1, -1, pp);
         // Instrument params are modulated by dragging a CV cable onto the node (no right-click menu).
-        var row = ParamRow(name, val, e.InstrumentParamDefault(t, pp), frac => frac.ToString("0.00", NotaNum.Culture),
-            frac => e.PluginParamSet(t, -1, pp, (float)frac),
-            () => e.BeginAutomationWrite(t, AutomationTarget.PluginParam, -1, -1, pid),
-            () => e.EndAutomationWrite(t, AutomationTarget.PluginParam, -1, -1, pid),
-            () => e.PluginParamGet(t, -1, pp),
+        var row = ParamRow(name, val, dev.GetInstrumentParameterDefault(pp), frac => frac.ToString("0.00", NotaNum.Culture),
+            frac => dev.SetPluginParameter(-1, pp, (float)frac),
+            () => tr.Automation.BeginWrite(Nota.Engine.AutomationTarget.PluginParameter, -1, -1, pid),
+            () => tr.Automation.EndWrite(Nota.Engine.AutomationTarget.PluginParameter, -1, -1, pid),
+            () => dev.GetPluginParameter(-1, pp),
             out var track, labelInk: modulated ? Text2 : null, modulated: modulated);
         MidiLearn.Bind(track, MidiTarget.PluginParam(t, -1, pp), name);   // so a cable dropped on the row links it
         return row;
@@ -985,8 +1032,8 @@ public sealed partial class ModularView : UserControl
     /// id, or -1.</summary>
     internal int AddModulatorAt(int kind, Point? viewportPoint = null)
     {
-        if (_trackId <= 0) return -1;
-        int id = _engine.ModulatorAdd(_trackId, kind);
+        if (CurrentTrack is not { } track) return -1;
+        int id = track.Modulation.AddId((Nota.Engine.ModulatorKind)kind);
         if (id < 0) return -1;
         var scr = viewportPoint ?? _pointerInViewport ?? Center();
         _savedPos[$"{_trackId}/mod{id}"] = new Point((scr.X - _pan.X) / _scale - 60, (scr.Y - _pan.Y) / _scale - 28);
@@ -998,7 +1045,7 @@ public sealed partial class ModularView : UserControl
 
     private void RemoveModulatorNode(GNode n)
     {
-        _engine.ModulatorRemove(_trackId, n.ModId);
+        CurrentTrack?.Modulation.RemoveById(n.ModId);
         _savedPos.Clear();
         Rebuild(); Changed?.Invoke();
     }
@@ -1016,7 +1063,7 @@ public sealed partial class ModularView : UserControl
 
     private GNode ModulatorNode(int modId, Point at)
     {
-        int kind = _engine.ModulatorKind(_trackId, modId);
+        int kind = CurrentTrack is { } tr ? (int)tr.Modulation.GetKindById(modId) : 0;
         var (title, badge) = ModKindLabel(kind);
         var n = new GNode($"mod{modId}", $"{title} {modId}", Brass, at)
         { Slot = Slot.Modulator, ModId = modId, ModKind = kind, CvOut = true, CvIn = kind == 6, Badge = badge };
@@ -1106,11 +1153,11 @@ public sealed partial class ModularView : UserControl
 
     private Control MathOpCombo(int modId)
     {
-        int t = _trackId; var e = _engine;
+        var mods = CurrentTrack?.Modulation;
         var combo = new ComboBox { FontSize = NotaType.KnobValue, HorizontalAlignment = HorizontalAlignment.Stretch, Height = 22 };
         foreach (var s in MathOpNames) combo.Items.Add(s);
-        combo.SelectedIndex = Math.Clamp((int)Math.Round(e.ModulatorGet(t, modId, 0)), 0, MathOpNames.Length - 1);
-        combo.SelectionChanged += (_, _) => { if (combo.SelectedIndex >= 0) { e.ModulatorSet(t, modId, 0, combo.SelectedIndex); Rebuild(); } };
+        combo.SelectedIndex = Math.Clamp((int)Math.Round(mods?.ReadFieldById(modId, 0) ?? 0f), 0, MathOpNames.Length - 1);
+        combo.SelectionChanged += (_, _) => { if (combo.SelectedIndex >= 0 && mods is not null) { mods.SetFieldById(modId, 0, combo.SelectedIndex); Rebuild(); } };
         return combo;
     }
 
@@ -1118,9 +1165,9 @@ public sealed partial class ModularView : UserControl
 
     private Control MidiSourceRow(int modId)
     {
-        int t = _trackId; var e = _engine;
-        var seg = DeviceCardKit.Segments(MidiSourceNames, () => (int)Math.Round(e.ModulatorGet(t, modId, 0)),   // field 0 = source select
-            i => { e.ModulatorSet(t, modId, 0, i); Rebuild(); }, out _, fill: true);
+        var mods = CurrentTrack?.Modulation;
+        var seg = DeviceCardKit.Segments(MidiSourceNames, () => (int)Math.Round(mods?.ReadFieldById(modId, 0) ?? 0f),   // field 0 = source select
+            i => { mods?.SetFieldById(modId, 0, i); Rebuild(); }, out _, fill: true);
         return SelectRow(seg);
     }
 
@@ -1143,15 +1190,15 @@ public sealed partial class ModularView : UserControl
     // LFO waveform selector. The Sync/Free toggle sits on the Rate row (ModRateCell).
     private Control WaveSyncRow(int modId)
     {
-        int t = _trackId; var e = _engine;
-        var seg = DeviceCardKit.Segments(WaveNames, () => (int)Math.Round(e.ModulatorGet(t, modId, 0)),
-            i => { e.ModulatorSet(t, modId, 0, i); Rebuild(); }, out _, fill: true, padX: 3);
+        var mods = CurrentTrack?.Modulation;
+        var seg = DeviceCardKit.Segments(WaveNames, () => (int)Math.Round(mods?.ReadFieldById(modId, 0) ?? 0f),
+            i => { mods?.SetFieldById(modId, 0, i); Rebuild(); }, out _, fill: true, padX: 3);
         return SelectRow(seg);
     }
 
     // A compact Sync/Free toggle beside the Rate row's name.
     private Border SyncToggle(int modId, bool synced) =>
-        ToggleLabel(synced ? Loc.T("modular.sync") : Loc.T("modular.free"), null, () => { _engine.ModulatorSet(_trackId, modId, 1, synced ? 0f : 1f); Rebuild(); });
+        ToggleLabel(synced ? Loc.T("modular.sync") : Loc.T("modular.free"), null, () => { CurrentTrack?.Modulation.SetFieldById(modId, 1, synced ? 0f : 1f); Rebuild(); });
 
     // A small clickable label chip (Sync/Free, the Scope's ms/Sync).
     private static Border ToggleLabel(string text, string? tip, Action onClick)
@@ -1170,32 +1217,32 @@ public sealed partial class ModularView : UserControl
     // A modulator field as a value row (0..1 bar → [min,max] field value).
     private Control ModFieldCell(string label, int modId, int field, float min, float max, Func<double, string> fmt)
     {
-        int t = _trackId; var e = _engine;
+        var mods = CurrentTrack?.Modulation;
         double span = Math.Max(1e-6, max - min);
-        float v0 = e.ModulatorGet(t, modId, field);
+        float v0 = mods?.ReadFieldById(modId, field) ?? min;
         return ParamRow(label, (v0 - min) / span, null, frac => fmt((float)(min + frac * span)),
-            frac => e.ModulatorSet(t, modId, field, (float)(min + frac * span)), null, null,
-            () => (e.ModulatorGet(t, modId, field) - min) / span, out _);
+            frac => mods?.SetFieldById(modId, field, (float)(min + frac * span)), null, null,
+            () => ((mods?.ReadFieldById(modId, field) ?? min) - min) / span, out _);
     }
 
     // Rate row: musical divisions when synced, Hz when free. The Sync/Free toggle sits beside its name.
     private Control ModRateCell(int modId)
     {
-        int t = _trackId; var e = _engine;
-        bool synced = e.ModulatorGet(t, modId, 1) > 0.5f;
+        var mods = CurrentTrack?.Modulation;
+        bool synced = (mods?.ReadFieldById(modId, 1) ?? 0f) > 0.5f;
         int field = synced ? 3 : 2;
         float min = synced ? 0.0625f : 0.01f, max = synced ? 4f : 20f;
         Func<double, string> fmt = synced ? DivisionLabel : v => v.ToString("0.00", NotaNum.Culture) + "\u2009Hz";
         double span = Math.Max(1e-6, max - min);
-        float v0 = e.ModulatorGet(t, modId, field);
+        float v0 = mods?.ReadFieldById(modId, field) ?? min;
         var label = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 4,
             Children = { new TextBlock { Text = Loc.T("modular.rate"), FontSize = NotaType.RowLabel, Foreground = Text3, VerticalAlignment = VerticalAlignment.Center }, SyncToggle(modId, synced) },
         };
         return ParamRow(Loc.T("modular.rate"), (v0 - min) / span, null, frac => fmt((float)(min + frac * span)),
-            frac => e.ModulatorSet(t, modId, field, (float)(min + frac * span)), null, null,
-            () => (e.ModulatorGet(t, modId, field) - min) / span, out _, labelControl: label);
+            frac => mods?.SetFieldById(modId, field, (float)(min + frac * span)), null, null,
+            () => ((mods?.ReadFieldById(modId, field) ?? min) - min) / span, out _, labelControl: label);
     }
 
     private static string DivisionLabel(double beats)
@@ -1209,7 +1256,6 @@ public sealed partial class ModularView : UserControl
     // targetKind: 0 device, 1 instrument (device = -1), 2 MIDI-FX (device = chain index).
     private void ShowModulateMenu(Control anchor, int targetKind, int device, int param, string paramName)
     {
-        int t = _trackId; var e = _engine;
         var flyout = new MenuFlyout();
         flyout.Items.Add(MenuKit.Header(paramName, null, Loc.T("modular.parameter")));
         flyout.Items.Add(new Separator());
@@ -1221,28 +1267,29 @@ public sealed partial class ModularView : UserControl
         // Remove goes last, in the destructive group.
         MenuItem? remove = null;
         var (owner, li) = FindModulation(targetKind, device, param);
-        if (owner >= 0)
+        if (owner >= 0 && TrackOf(owner) is { } ownerTrack)
         {
-            bool cross = e.CvLinkTargetTrack(owner, li) >= 0;
-            string srcLabel = e.CvLinkSourceKind(owner, li) == 1
-                ? e.DeviceParamName(owner, e.CvLinkSourceDevice(owner, li), e.CvLinkSourceParam(owner, li))
-                : Loc.F("modular.lfo_caps_n", e.CvLinkSource(owner, li));
+            var ownerMods = ownerTrack.Modulation;
+            bool cross = ownerMods.GetCvLinkTargetTrack(li) >= 0;
+            string srcLabel = ownerMods.GetCvLinkSourceKind(li) == 1
+                ? ownerTrack.Devices.GetAudioEffectParameterName(ownerMods.GetCvLinkSourceDevice(li), ownerMods.GetCvLinkSourceParameter(li))
+                : Loc.F("modular.lfo_caps_n", ownerMods.GetCvLinkSource(li));
             var edit = new MenuItem { Header = Loc.F("modular.edit_modulation", srcLabel + (cross ? " (" + TrackName(owner) + ")" : "")) };
             edit.Click += (_, _) => ShowLinkEditor(anchor, owner, li);
             flyout.Items.Add(edit);
             remove = MenuKit.Danger(Loc.T("modular.remove_modulation"), null,
-                () => { e.CvLinkRemove(owner, li); Rebuild(); Changed?.Invoke(); });
+                () => { ownerMods.RemoveCvLink(li); Rebuild(); Changed?.Invoke(); });
         }
-        else
+        else if (CurrentTrack?.Modulation is { } trackMods)
         {
             int sources = 0;
             // Same-track modulators.
-            int mc = e.ModulatorCount(t);
+            int mc = trackMods.Count;
             for (int i = 0; i < mc; i++)
             {
-                int modId = e.ModulatorIdAt(t, i);
-                var mi = new MenuItem { Header = Loc.F("modular.modulate_with", e.ModulatorKind(t, modId) == 1 ? "Env" : "LFO", modId) };
-                mi.Click += (_, _) => { e.CvLinkAddToTarget(t, modId, targetKind, -1, device, param); Rebuild(); Changed?.Invoke(); };
+                int modId = trackMods.GetIdAt(i);
+                var mi = new MenuItem { Header = Loc.F("modular.modulate_with", (int)trackMods.GetKindById(modId) == 1 ? "Env" : "LFO", modId) };
+                mi.Click += (_, _) => { trackMods.AddCvLinkToTarget(modId, targetKind, -1, device, param); Rebuild(); Changed?.Invoke(); };
                 flyout.Items.Add(mi); sources++;
             }
             // Exposed parameters on this track as sources (param → param), and other tracks'
@@ -1265,6 +1312,7 @@ public sealed partial class ModularView : UserControl
         }
 
         // Expose toggle — only device params can be CV sources (param source is device-only).
+        int t = _trackId;
         if (targetKind == 0)
         {
             flyout.Items.Add(new Separator());
@@ -1287,17 +1335,19 @@ public sealed partial class ModularView : UserControl
     // scanning every track so cross-track links (owned elsewhere) are found. (-1,-1) if none.
     private (int owner, int index) FindModulation(int targetKind, int device, int param)
     {
-        int n = _engine.TrackCount;
+        int n = _tracks.Count;
         for (int i = 0; i < n; i++)
         {
-            if (!_engine.TryGetTrackInfo(i, out var ti)) continue;
-            int owner = ti.Id, lc = _engine.CvLinkCount(owner);
+            if (_tracks.At(i) is not { } ownerTrack) continue;
+            int owner = ownerTrack.Id;
+            var mods = ownerTrack.Modulation;
+            int lc = mods.CvLinkCount;
             for (int c = 0; c < lc; c++)
             {
-                int tgt = _engine.CvLinkTargetTrack(owner, c);
+                int tgt = mods.GetCvLinkTargetTrack(c);
                 int real = tgt < 0 ? owner : tgt;
-                if (real == _trackId && _engine.CvLinkTargetKind(owner, c) == targetKind
-                    && _engine.CvLinkDevice(owner, c) == device && _engine.CvLinkParam(owner, c) == param)
+                if (real == _trackId && mods.GetCvLinkTargetKind(c) == targetKind
+                    && mods.GetCvLinkDevice(c) == device && mods.GetCvLinkParameter(c) == param)
                     return (owner, c);
             }
         }
@@ -1306,7 +1356,7 @@ public sealed partial class ModularView : UserControl
 
     private string TrackName(int trackId)
     {
-        string nm = _engine.GetTrackName(trackId);
+        string nm = TrackOf(trackId)?.Name ?? "";
         return string.IsNullOrEmpty(nm) ? Loc.F("common.track_n", trackId) : nm;
     }
 
@@ -1333,7 +1383,7 @@ public sealed partial class ModularView : UserControl
 
     private void RemoveModInputEdge(GEdge e)
     {
-        _engine.ModulatorSet(e.Global?.To.Address.Track ?? _trackId, e.To.ModId, e.ModInputField, -1);
+        TrackOf(e.Global?.To.Address.Track ?? _trackId)?.Modulation.SetFieldById(e.To.ModId, e.ModInputField, -1);
         _selectedEdge = null; Rebuild(); Changed?.Invoke();
     }
 
@@ -1361,13 +1411,13 @@ public sealed partial class ModularView : UserControl
 
     private void ShowLinkEditor(Control anchor, int ownerTrack, int linkIndex, bool atPointer = false, string? titleText = null)
     {
-        int t = ownerTrack; var e = _engine;
-        int modId = e.CvLinkSource(t, linkIndex);
+        if (TrackOf(ownerTrack)?.Modulation is not { } mods) return;
+        int modId = mods.GetCvLinkSource(linkIndex);
         var title = new TextBlock { Text = titleText ?? Loc.F("modular.cv_link_lfo_caps", modId), FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = Text3, TextWrapping = TextWrapping.Wrap };
 
-        var depth = new Slider { Minimum = -1, Maximum = 1, Value = e.CvLinkDepth(t, linkIndex), Width = 180, SmallChange = 0.05, LargeChange = 0.2 };
-        var depthVal = MonoValue(((int)Math.Round(e.CvLinkDepth(t, linkIndex) * 100)) + "\u2009%");
-        depth.PropertyChanged += (_, ev) => { if (ev.Property == Slider.ValueProperty) { e.SetCvLinkDepth(t, linkIndex, (float)depth.Value); depthVal.Text = ((int)Math.Round(depth.Value * 100)) + "\u2009%"; } };
+        var depth = new Slider { Minimum = -1, Maximum = 1, Value = mods.GetCvLinkDepth(linkIndex), Width = 180, SmallChange = 0.05, LargeChange = 0.2 };
+        var depthVal = MonoValue(((int)Math.Round(mods.GetCvLinkDepth(linkIndex) * 100)) + "\u2009%");
+        depth.PropertyChanged += (_, ev) => { if (ev.Property == Slider.ValueProperty) { mods.SetCvLinkDepth(linkIndex, (float)depth.Value); depthVal.Text = ((int)Math.Round(depth.Value * 100)) + "\u2009%"; } };
         var depthRow = new DockPanel { LastChildFill = true };
         var dl = new TextBlock { Text = Loc.T("modular.depth"), FontSize = 8, FontWeight = FontWeight.SemiBold, Foreground = Text3, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         DockPanel.SetDock(dl, Dock.Left); DockPanel.SetDock(depthVal, Dock.Right);
@@ -1375,19 +1425,19 @@ public sealed partial class ModularView : UserControl
 
         var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
         var modeNames = new[] { Loc.T("modular.add_2"), Loc.T("modular.multiply"), Loc.T("modular.override") };
-        int curMode = e.CvLinkMode(t, linkIndex);
+        int curMode = mods.GetCvLinkMode(linkIndex);
         var chips = new Border[3];
         void SyncModes(int sel) { for (int i = 0; i < 3; i++) { bool on = i == sel; chips[i].Background = on ? NotaPalette.Accent : Brushes.Transparent; chips[i].BorderBrush = on ? NotaPalette.Accent : BorderStrong; ((TextBlock)chips[i].Child!).Foreground = on ? BrassBright : Text2; } }
         for (int i = 0; i < 3; i++)
         {
             int mode = i;
-            chips[i] = SegChip(modeNames[i], i == curMode, () => { e.SetCvLinkMode(t, linkIndex, mode); SyncModes(mode); });
+            chips[i] = SegChip(modeNames[i], i == curMode, () => { mods.SetCvLinkMode(linkIndex, mode); SyncModes(mode); });
             modeRow.Children.Add(chips[i]);
         }
 
         var flyout = new Flyout { Placement = atPointer ? Avalonia.Controls.PlacementMode.Pointer : Avalonia.Controls.PlacementMode.Bottom };
         var remove = new Button { Content = Loc.T("modular.remove_modulation"), FontSize = 10, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
-        remove.Click += (_, _) => { flyout.Hide(); e.CvLinkRemove(t, linkIndex); Rebuild(); Changed?.Invoke(); };
+        remove.Click += (_, _) => { flyout.Hide(); mods.RemoveCvLink(linkIndex); Rebuild(); Changed?.Invoke(); };
 
         var panel = new StackPanel { Spacing = 8, Width = 220, Children = { title, depthRow, new TextBlock { Text = Loc.T("modular.mode"), FontSize = 8, FontWeight = FontWeight.SemiBold, Foreground = Text3 }, modeRow, remove } };
         flyout.Content = panel;
@@ -1797,8 +1847,11 @@ public sealed partial class ModularView : UserControl
             int target = LaneTarget(n);
             if (target != n.SlotIndex)
             {
-                if (n.Slot == Slot.MidiFx) _engine.MoveMidiEffect(_trackId, n.SlotIndex, target);
-                else _engine.MoveDevice(_trackId, n.SlotIndex, target);
+                if (CurrentTrack?.Devices is { } d)
+                {
+                    if (n.Slot == Slot.MidiFx) d.MoveMidiEffect(n.SlotIndex, target);
+                    else d.MoveAudioEffect(n.SlotIndex, target);
+                }
                 _savedPos.Clear();
                 Rebuild(); Changed?.Invoke();
                 return;
@@ -1891,14 +1944,14 @@ public sealed partial class ModularView : UserControl
             // Wire the dragged modulator into the Math node's nearest input (A or B).
             if (target.ModId == _connectMod) return;   // no self-input
             bool b = Math.Abs(world.Y - target.MathInAnchor(true).Y) < Math.Abs(world.Y - target.MathInAnchor(false).Y);
-            _engine.ModulatorSet(_trackId, target.ModId, b ? 11 : 10, _connectMod);
+            CurrentTrack?.Modulation.SetFieldById(target.ModId, b ? 11 : 10, _connectMod);
             Rebuild(); Changed?.Invoke();
         }
         else if (target.IsScopeNode)
         {
             // Wire the dragged modulator into the Scope's single CV input (field 10).
             if (target.ModId == _connectMod) return;   // no self-input
-            _engine.ModulatorSet(_trackId, target.ModId, 10, _connectMod);
+            CurrentTrack?.Modulation.SetFieldById(target.ModId, 10, _connectMod);
             Rebuild(); Changed?.Invoke();
         }
         else ShowTargetPicker(target, _connectMod);
@@ -1989,9 +2042,10 @@ public sealed partial class ModularView : UserControl
 
     private void ToggleBypass(GNode n)
     {
-        if (n.Slot == Slot.MidiFx) _engine.SetMidiEffectBypassed(_trackId, n.SlotIndex, !_engine.MidiEffectBypassed(_trackId, n.SlotIndex));
-        else if (n.Slot == Slot.Device) _engine.SetDeviceBypassed(_trackId, n.SlotIndex, !_engine.DeviceBypassed(_trackId, n.SlotIndex));
-        else if (n.Slot == Slot.Instrument) _engine.SetDeviceBypassed(_trackId, -1, !_engine.DeviceBypassed(_trackId, -1));   // -1: the instrument (#148)
+        if (CurrentTrack?.Devices is not { } d) return;
+        if (n.Slot == Slot.MidiFx) d.SetMidiEffectBypassed(n.SlotIndex, !d.IsMidiEffectBypassed(n.SlotIndex));
+        else if (n.Slot == Slot.Device) d.SetAudioEffectBypassed(n.SlotIndex, !d.IsAudioEffectBypassed(n.SlotIndex));
+        else if (n.Slot == Slot.Instrument) d.SetAudioEffectBypassed(-1, !d.IsAudioEffectBypassed(-1));   // -1: the instrument (#148)
         else return;
         Rebuild(); Changed?.Invoke();
     }
@@ -2004,8 +2058,9 @@ public sealed partial class ModularView : UserControl
 
     private void DeleteNode(GNode n)
     {
-        if (n.Slot == Slot.MidiFx) _engine.RemoveMidiEffect(_trackId, n.SlotIndex);
-        else if (n.Slot == Slot.Device) _engine.RemoveDevice(_trackId, n.SlotIndex);
+        if (CurrentTrack?.Devices is not { } d) return;
+        if (n.Slot == Slot.MidiFx) d.RemoveMidiEffect(n.SlotIndex);
+        else if (n.Slot == Slot.Device) d.RemoveAudioEffect(n.SlotIndex);
         else return;
         _expanded.Remove(n.Id);
         _savedPos.Clear();   // indices shift → re-lay-out cleanly
@@ -2016,8 +2071,9 @@ public sealed partial class ModularView : UserControl
     // chain's copy / paste makes — copying the state blob alone lost the params (#238).
     private void DuplicateNode(GNode n)
     {
-        int ni = n.Slot == Slot.Device ? _engine.DuplicateDevice(_trackId, n.SlotIndex)
-               : n.Slot == Slot.MidiFx ? _engine.DuplicateMidiEffect(_trackId, n.SlotIndex) : -1;
+        if (CurrentTrack?.Devices is not { } d) return;
+        int ni = n.Slot == Slot.Device ? d.DuplicateAudioEffect(n.SlotIndex)
+               : n.Slot == Slot.MidiFx ? d.DuplicateMidiEffect(n.SlotIndex) : -1;
         if (ni < 0) return;
         _savedPos.Clear();
         Rebuild(); Changed?.Invoke();
@@ -2160,7 +2216,7 @@ public sealed partial class ModularView : UserControl
         else if (delete && _selectedEdge is { Global.Editable: false }) { _status.Text = Loc.T("modular.global_fixed_audio_chain"); e.Handled = true; }
         else if (delete && _selectedEdge is { IsCv: true, LinkOwner: >= 0 } ce)
         {
-            _engine.CvLinkRemove(ce.LinkOwner, ce.LinkIndex); _selectedEdge = null;
+            TrackOf(ce.LinkOwner)?.Modulation.RemoveCvLink(ce.LinkIndex); _selectedEdge = null;
             Rebuild(); Changed?.Invoke(); e.Handled = true;
         }
         else if (delete && _selectedEdge is { IsCv: true, ModInputField: >= 0 } me)
@@ -2262,8 +2318,8 @@ public sealed partial class ModularView : UserControl
 
     private int TrackIndex(int trackId)
     {
-        int n = _engine.TrackCount;
-        for (int i = 0; i < n; i++) if (_engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId) return i;
+        int n = _tracks.Count;
+        for (int i = 0; i < n; i++) if (_tracks.TryGetSnapshot(i, out var ti) && ti.Id == trackId) return i;
         return 0;
     }
 

@@ -9,6 +9,8 @@
 using System.Text.Json.Nodes;
 using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Application.Samples;
+using Nota.Engine;
 using Nota.Infrastructure;
 using Nota.Presentation;
 
@@ -20,8 +22,9 @@ internal static class PresetStateTests
 
     public static IEnumerable<(bool ok, string label)> Run()
     {
-        using var eng = new NotaEngine();
-        yield return (eng.PresetTagSelfTest(), "preset: the engine self-test (tag inside a gesture undoes and redoes)");
+        using var eng = new Nota.Engine.Engine();
+        var samples = new SampleProvenance(eng.Tracks);
+        yield return (DeviceChain.RunPresetTagSelfTest(eng), "preset: the engine self-test (tag inside a gesture undoes and redoes)");
 
         var cat = new FactoryPresetCatalog();
         var delays = cat.All().Where(p => !p.IsInstrument && !p.IsMidiEffect && p.BuiltinKind == Delay).Take(2).ToList();
@@ -31,129 +34,136 @@ internal static class PresetStateTests
         if (delays.Count < 2 || synths.Count < 1 || arps.Count < 1) yield break;
         var (a, b) = (delays[0], delays[1]);
 
-        int t = eng.AddInstrumentTrack();
-        int d = eng.AddBuiltinDevice(t, Delay);
-        const PresetSurface Fx = PresetSurface.Effect;
-        yield return (eng.DevicePresetTag(t, Fx, d) == 0 && eng.DevicePresetModified(t, Fx, d) == -1 && PresetEdit.Name(eng, t, Fx, d) == "",
+        var track = eng.Tracks.AddInstrument();
+        int d = track.Devices.AddAudioEffectIndex(Delay);
+        const PresetSurfaceKind Fx = PresetSurfaceKind.Effect;
+        const PresetSurfaceKind FxKind = PresetSurfaceKind.Effect;
+        yield return (track.Devices.GetPresetTag(FxKind, d) == 0 && track.Devices.IsPresetModified(FxKind, d) == -1 && PresetEdit.Name(track, Fx, d) == "",
             "preset: a new device has no preset (Init)");
-        yield return (eng.DevicePresetTag(t, Fx, 9) == -1 && eng.DevicePresetTag(9999, Fx, 0) == -1, "preset: no such device reads -1");
+        yield return (track.Devices.GetPresetTag(FxKind, 9) == -1 && eng.Tracks.Master.Devices.GetPresetTag(FxKind, 99) == -1, "preset: no such device reads -1");
 
-        int color = eng.AddBuiltinDevice(t, 27);
-        eng.SetDevicePresetTag(t, Fx, color, "smoke:color", "Color");
-        eng.DeviceSetParam(t, color, 28, 0);
-        bool fftUnchanged = eng.DevicePresetModified(t, Fx, color) == 0;
-        eng.DeviceSetParam(t, color, 22, 1);
-        bool gateChanged = eng.DevicePresetModified(t, Fx, color) == 1;
-        eng.DeviceSetParam(t, color, 22, 0);
-        eng.DeviceSetParam(t, color, 31, 1);
-        bool preChanged = eng.DevicePresetModified(t, Fx, color) == 1;
+        int color = track.Devices.AddAudioEffectIndex(27);
+        track.Devices.SetPresetTag(FxKind, color, "smoke:color", "Color");
+        track.Devices.SetAudioEffectParameter(color, 28, 0);
+        bool fftUnchanged = track.Devices.IsPresetModified(FxKind, color) == 0;
+        track.Devices.SetAudioEffectParameter(color, 22, 1);
+        bool gateChanged = track.Devices.IsPresetModified(FxKind, color) == 1;
+        track.Devices.SetAudioEffectParameter(color, 22, 0);
+        track.Devices.SetAudioEffectParameter(color, 31, 1);
+        bool preChanged = track.Devices.IsPresetModified(FxKind, color) == 1;
         yield return (fftUnchanged && gateChanged && preChanged,
             "preset: Color FFT is excluded while Gate and Pre enable mark the preset changed");
-        eng.RemoveDevice(t, color);
+        track.Devices.RemoveAudioEffect(color);
 
-        eng.ClearUndoHistory();
-        string w = PresetEdit.Apply(eng, t, Fx, d, a.Id, a.DisplayName, () => cat.ApplyInPlace(eng, a.Id, t, d));
-        yield return (w == "" && PresetEdit.Name(eng, t, Fx, d) == a.DisplayName && eng.DevicePresetModified(t, Fx, d) == 0,
+        eng.History.Clear();
+        string w = PresetEdit.Apply(track, eng.Mixer, eng.History, Fx, d, a.Id, a.DisplayName,
+            () => cat.ApplyInPlace(track, eng.History, samples, a.Id, d));
+        yield return (w == "" && PresetEdit.Name(track, Fx, d) == a.DisplayName && track.Devices.IsPresetModified(FxKind, d) == 0,
             $"preset: applying \"{a.DisplayName}\" names the device, unchanged");
-        var tag = eng.PresetTagInfo(eng.DevicePresetTag(t, Fx, d));
-        yield return (tag is { } tg && tg.Id == a.Id && tg.Loaded.Length == eng.DeviceParamCount(t, d), "preset: the tag keeps the id and the loaded values");
+        var tag = track.Devices.GetPresetTagInfo(track.Devices.GetPresetTag(FxKind, d));
+        yield return (tag is { } tg && tg.Id == a.Id && tg.Loaded.Length == track.Devices.GetAudioEffectParameterCount(d), "preset: the tag keeps the id and the loaded values");
 
         // Turning a sound knob marks it; turning it back clears it.
-        float v0 = eng.DeviceGetParam(t, d, 0), lo = eng.DeviceParamMin(t, d, 0), hi = eng.DeviceParamMax(t, d, 0);
+        float v0 = track.Devices.GetAudioEffectParameter(d, 0), lo = track.Devices.GetAudioEffectParameterMin(d, 0), hi = track.Devices.GetAudioEffectParameterMax(d, 0);
         float moved = v0 + (v0 < (lo + hi) / 2 ? 0.3f : -0.3f) * (hi - lo);
-        eng.DeviceSetParam(t, d, 0, moved);
-        yield return (eng.DevicePresetModified(t, Fx, d) == 1, "preset: moving a parameter marks it changed");
-        eng.DeviceSetParam(t, d, 0, v0);
-        yield return (eng.DevicePresetModified(t, Fx, d) == 0, "preset: moving it back clears the mark");
-        eng.DeviceSetParam(t, d, 0, v0 + 1e-6f * (hi - lo));
-        yield return (eng.DevicePresetModified(t, Fx, d) == 0, "preset: float noise below the tolerance isn't a change");
-        eng.DeviceSetParam(t, d, 0, v0);
+        track.Devices.SetAudioEffectParameter(d, 0, moved);
+        yield return (track.Devices.IsPresetModified(FxKind, d) == 1, "preset: moving a parameter marks it changed");
+        track.Devices.SetAudioEffectParameter(d, 0, v0);
+        yield return (track.Devices.IsPresetModified(FxKind, d) == 0, "preset: moving it back clears the mark");
+        track.Devices.SetAudioEffectParameter(d, 0, v0 + 1e-6f * (hi - lo));
+        yield return (track.Devices.IsPresetModified(FxKind, d) == 0, "preset: float noise below the tolerance isn't a change");
+        track.Devices.SetAudioEffectParameter(d, 0, v0);
 
         // One undo step per preset, name included.
-        PresetEdit.Apply(eng, t, Fx, d, b.Id, b.DisplayName, () => cat.ApplyInPlace(eng, b.Id, t, d));
-        var afterB = Enumerable.Range(0, eng.DeviceParamCount(t, d)).Select(i => eng.DeviceGetParam(t, d, i)).ToArray();
-        yield return (PresetEdit.Name(eng, t, Fx, d) == b.DisplayName && eng.DevicePresetModified(t, Fx, d) == 0,
+        PresetEdit.Apply(track, eng.Mixer, eng.History, Fx, d, b.Id, b.DisplayName,
+            () => cat.ApplyInPlace(track, eng.History, samples, b.Id, d));
+        var afterB = Enumerable.Range(0, track.Devices.GetAudioEffectParameterCount(d)).Select(i => track.Devices.GetAudioEffectParameter(d, i)).ToArray();
+        yield return (PresetEdit.Name(track, Fx, d) == b.DisplayName && track.Devices.IsPresetModified(FxKind, d) == 0,
             $"preset: switching to \"{b.DisplayName}\"");
-        bool u1 = eng.Undo();
-        yield return (u1 && PresetEdit.Name(eng, t, Fx, d) == a.DisplayName && eng.DevicePresetModified(t, Fx, d) == 0,
+        bool u1 = eng.History.Undo();
+        yield return (u1 && PresetEdit.Name(track, Fx, d) == a.DisplayName && track.Devices.IsPresetModified(FxKind, d) == 0,
             "preset: undo brings back the previous preset's sound and name");
-        bool u2 = eng.Undo();
-        yield return (u2 && eng.DevicePresetTag(t, Fx, d) == 0, "preset: undo again goes back to no preset");
-        bool r1 = eng.Redo() && eng.Redo();
-        var redone = Enumerable.Range(0, eng.DeviceParamCount(t, d)).Select(i => eng.DeviceGetParam(t, d, i)).ToArray();
-        yield return (r1 && PresetEdit.Name(eng, t, Fx, d) == b.DisplayName && redone.SequenceEqual(afterB),
+        bool u2 = eng.History.Undo();
+        yield return (u2 && track.Devices.GetPresetTag(FxKind, d) == 0, "preset: undo again goes back to no preset");
+        bool r1 = eng.History.Redo() && eng.History.Redo();
+        var redone = Enumerable.Range(0, track.Devices.GetAudioEffectParameterCount(d)).Select(i => track.Devices.GetAudioEffectParameter(d, i)).ToArray();
+        yield return (r1 && PresetEdit.Name(track, Fx, d) == b.DisplayName && redone.SequenceEqual(afterB),
             "preset: redo applies both again");
 
         // Init clears the name, as one step.
-        PresetEdit.Apply(eng, t, Fx, d, "", "", () => cat.ResetInPlace(eng, t, d, false));
-        yield return (eng.DevicePresetTag(t, Fx, d) == 0 && PresetEdit.Name(eng, t, Fx, d) == "", "preset: Init clears the name");
-        yield return (eng.Undo() && PresetEdit.Name(eng, t, Fx, d) == b.DisplayName, "preset: undoing Init brings the name back");
+        PresetEdit.Apply(track, eng.Mixer, eng.History, Fx, d, "", "",
+            () => cat.ResetInPlace(track, eng.History, samples, d, false));
+        yield return (track.Devices.GetPresetTag(FxKind, d) == 0 && PresetEdit.Name(track, Fx, d) == "", "preset: Init clears the name");
+        yield return (eng.History.Undo() && PresetEdit.Name(track, Fx, d) == b.DisplayName, "preset: undoing Init brings the name back");
 
         // A preset that doesn't apply leaves the name alone.
-        PresetEdit.Apply(eng, t, Fx, d, "no-such-id", "Nope", () => cat.ApplyInPlace(eng, "no-such-id", t, d));
-        yield return (PresetEdit.Name(eng, t, Fx, d) == b.DisplayName, "preset: an unknown preset leaves the name as it was");
+        PresetEdit.Apply(track, eng.Mixer, eng.History, Fx, d, "no-such-id", "Nope",
+            () => cat.ApplyInPlace(track, eng.History, samples, "no-such-id", d));
+        yield return (PresetEdit.Name(track, Fx, d) == b.DisplayName, "preset: an unknown preset leaves the name as it was");
 
         // Copies keep the name and the loaded values.
-        int dup = eng.DuplicateDevice(t, d);
-        yield return (dup >= 0 && PresetEdit.Name(eng, t, Fx, dup) == b.DisplayName && eng.DevicePresetModified(t, Fx, dup) == 0,
+        int dup = track.Devices.DuplicateAudioEffect(d);
+        yield return (dup >= 0 && PresetEdit.Name(track, Fx, dup) == b.DisplayName && track.Devices.IsPresetModified(FxKind, dup) == 0,
             "preset: a duplicate keeps the preset name");
-        eng.DeviceSetParam(t, dup, 0, moved);
-        yield return (eng.DevicePresetModified(t, Fx, dup) == 1 && eng.DevicePresetModified(t, Fx, d) == 0,
+        track.Devices.SetAudioEffectParameter(dup, 0, moved);
+        yield return (track.Devices.IsPresetModified(FxKind, dup) == 1 && track.Devices.IsPresetModified(FxKind, d) == 0,
             "preset: changing the duplicate marks only the duplicate");
-        int t2 = eng.AddAudioTrack();
-        bool pasted = eng.CopyDevice(t, d) && eng.PasteDevice(t2, -1) is var pi && pi >= 0
-                      && PresetEdit.Name(eng, t2, Fx, pi) == b.DisplayName;
+        var track2 = eng.Tracks.AddAudio();
+        bool pasted = track.Devices.CopyAudioEffect(d) && track2.Devices.PasteAudioEffect(-1) is var pi && pi >= 0
+                      && PresetEdit.Name(track2, Fx, pi) == b.DisplayName;
         yield return (pasted, "preset: copy and paste to another track keeps the name");
-        eng.MoveDevice(t, dup, 0);
-        yield return (PresetEdit.Name(eng, t, Fx, 0) == b.DisplayName && eng.DevicePresetModified(t, Fx, 0) == 1,
+        track.Devices.MoveAudioEffect(dup, 0);
+        yield return (PresetEdit.Name(track, Fx, 0) == b.DisplayName && track.Devices.IsPresetModified(FxKind, 0) == 1,
             "preset: a moved device keeps its name and its change");
 
         // View settings aren't the sound: EQ's analyzer switch doesn't mark it.
-        int eq = eng.AddBuiltinDevice(t, Eq);
-        PresetEdit.Apply(eng, t, Fx, eq, "test:eq", "Test EQ", () => "");
-        int an = Enumerable.Range(0, eng.DeviceParamCount(t, eq)).FirstOrDefault(i => eng.DeviceParamName(t, eq, i) == "Analyzer", -1);
-        if (an >= 0) eng.DeviceSetParam(t, eq, an, eng.DeviceGetParam(t, eq, an) > 0.5f ? 0f : 1f);
-        yield return (an >= 0 && eng.DevicePresetModified(t, Fx, eq) == 0, "preset: the EQ analyzer switch is a view setting, not a change");
+        int eq = track.Devices.AddAudioEffectIndex(Eq);
+        PresetEdit.Apply(track, eng.Mixer, eng.History, Fx, eq, "test:eq", "Test EQ", () => "");
+        int an = Enumerable.Range(0, track.Devices.GetAudioEffectParameterCount(eq)).FirstOrDefault(i => track.Devices.GetAudioEffectParameterName(eq, i) == "Analyzer", -1);
+        if (an >= 0) track.Devices.SetAudioEffectParameter(eq, an, track.Devices.GetAudioEffectParameter(eq, an) > 0.5f ? 0f : 1f);
+        yield return (an >= 0 && track.Devices.IsPresetModified(FxKind, eq) == 0, "preset: the EQ analyzer switch is a view setting, not a change");
 
         // The instrument and MIDI effects carry names too.
         var s = synths[0];
-        PresetEdit.Apply(eng, t, PresetSurface.Instrument, -1, s.Id, s.DisplayName, () => cat.ApplyInPlace(eng, s.Id, t, -1));
-        yield return (PresetEdit.Name(eng, t, PresetSurface.Instrument, -1) == s.DisplayName
-                      && eng.DevicePresetModified(t, PresetSurface.Instrument, -1) == 0, $"preset: the Synth takes \"{s.DisplayName}\"");
-        int view = InstrumentView.Index(eng, t);
-        if (view >= 0) eng.PluginParamSet(t, -1, view, eng.PluginParamGet(t, -1, view) > 0.5f ? 0f : 1f);
-        yield return (eng.DevicePresetModified(t, PresetSurface.Instrument, -1) == 0, "preset: the card size (view) isn't a change");
-        int sp = Enumerable.Range(0, eng.PluginParamCount(t, -1)).First(i => i != view);
-        float sv = eng.PluginParamGet(t, -1, sp);
-        eng.PluginParamSet(t, -1, sp, sv > 0.5f ? sv - 0.3f : sv + 0.3f);
-        yield return (eng.DevicePresetModified(t, PresetSurface.Instrument, -1) == 1, "preset: a Synth knob marks it changed");
+        PresetEdit.Apply(track, eng.Mixer, eng.History, PresetSurfaceKind.Instrument, -1, s.Id, s.DisplayName,
+            () => cat.ApplyInPlace(track, eng.History, samples, s.Id, -1));
+        yield return (PresetEdit.Name(track, PresetSurfaceKind.Instrument, -1) == s.DisplayName
+                      && track.Devices.IsPresetModified(PresetSurfaceKind.Instrument, -1) == 0, $"preset: the Synth takes \"{s.DisplayName}\"");
+        int view = InstrumentView.Index(track.Devices);
+        if (view >= 0) track.Devices.SetPluginParameter(-1, view, track.Devices.GetPluginParameter(-1, view) > 0.5f ? 0f : 1f);
+        yield return (track.Devices.IsPresetModified(PresetSurfaceKind.Instrument, -1) == 0, "preset: the card size (view) isn't a change");
+        int sp = Enumerable.Range(0, track.Devices.GetPluginParameterCount(-1)).First(i => i != view);
+        float sv = track.Devices.GetPluginParameter(-1, sp);
+        track.Devices.SetPluginParameter(-1, sp, sv > 0.5f ? sv - 0.3f : sv + 0.3f);
+        yield return (track.Devices.IsPresetModified(PresetSurfaceKind.Instrument, -1) == 1, "preset: a Synth knob marks it changed");
 
         var ap = arps[0];
-        int m = eng.AddMidiEffect(t, Arp);
-        PresetEdit.Apply(eng, t, PresetSurface.MidiEffect, m, ap.Id, ap.DisplayName, () => cat.ApplyInPlace(eng, ap.Id, t, m));
-        yield return (PresetEdit.Name(eng, t, PresetSurface.MidiEffect, m) == ap.DisplayName
-                      && eng.DevicePresetModified(t, PresetSurface.MidiEffect, m) == 0, $"preset: the Arpeggiator takes \"{ap.DisplayName}\"");
+        int m = track.Devices.AddMidiEffect(Arp);
+        PresetEdit.Apply(track, eng.Mixer, eng.History, PresetSurfaceKind.MidiEffect, m, ap.Id, ap.DisplayName,
+            () => cat.ApplyInPlace(track, eng.History, samples, ap.Id, m));
+        yield return (PresetEdit.Name(track, PresetSurfaceKind.MidiEffect, m) == ap.DisplayName
+                      && track.Devices.IsPresetModified(PresetSurfaceKind.MidiEffect, m) == 0, $"preset: the Arpeggiator takes \"{ap.DisplayName}\"");
 
         // Save → reopen: names, ids and the changed state come back.
         string dir = Path.Combine(Path.GetTempPath(), "nota-preset-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var doc = ProjectService.Capture(eng, new TransportState(120, 1, false, false), new List<string>());
-            ProjectService.Save(doc, dir, eng);
-            using var e2 = new NotaEngine();
-            ProjectService.Apply(ProjectService.Load(dir), e2, dir);
-            int rt = -1;
-            for (int i = 0; i < e2.TrackCount; i++)
-                if (e2.TryGetTrackInfo(i, out var ti) && ti.IsInstrument) { rt = ti.Id; break; }
-            yield return (rt > 0 && PresetEdit.Name(e2, rt, Fx, 0) == b.DisplayName && e2.DevicePresetModified(rt, Fx, 0) == 1
-                          && PresetEdit.Name(e2, rt, Fx, 1) == b.DisplayName && e2.DevicePresetModified(rt, Fx, 1) == 0,
+            var doc = ProjectService.Capture(eng.Project(samples), new TransportState(120, 1, false, false), new List<string>());
+            ProjectService.Save(doc, dir, eng.Audio);
+            using var e2 = new Nota.Engine.Engine();
+            ProjectService.Apply(ProjectService.Load(dir), e2.Project(), dir);
+            Track? rtrack = null;
+            for (int i = 0; i < e2.Tracks.Count; i++)
+                if (e2.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind == TrackKind.Instrument) { rtrack = e2.Tracks.At(i); break; }
+            yield return (rtrack is not null && PresetEdit.Name(rtrack, Fx, 0) == b.DisplayName && rtrack.Devices.IsPresetModified(FxKind, 0) == 1
+                          && PresetEdit.Name(rtrack, Fx, 1) == b.DisplayName && rtrack.Devices.IsPresetModified(FxKind, 1) == 0,
                 "preset: a reopened project keeps each effect's preset and its changed state");
-            yield return (rt > 0 && e2.PresetTagInfo(e2.DevicePresetTag(rt, Fx, 1))?.Id == b.Id, "preset: the preset id round-trips");
-            yield return (rt > 0 && PresetEdit.Name(e2, rt, PresetSurface.Instrument, -1) == s.DisplayName
-                          && e2.DevicePresetModified(rt, PresetSurface.Instrument, -1) == 1,
+            yield return (rtrack is not null && rtrack.Devices.GetPresetTagInfo(rtrack.Devices.GetPresetTag(FxKind, 1))?.Id == b.Id, "preset: the preset id round-trips");
+            yield return (rtrack is not null && PresetEdit.Name(rtrack, PresetSurfaceKind.Instrument, -1) == s.DisplayName
+                          && rtrack.Devices.IsPresetModified(PresetSurfaceKind.Instrument, -1) == 1,
                 "preset: the instrument reopens with its preset, still changed");
-            yield return (rt > 0 && PresetEdit.Name(e2, rt, PresetSurface.MidiEffect, 0) == ap.DisplayName
-                          && e2.DevicePresetModified(rt, PresetSurface.MidiEffect, 0) == 0,
+            yield return (rtrack is not null && PresetEdit.Name(rtrack, PresetSurfaceKind.MidiEffect, 0) == ap.DisplayName
+                          && rtrack.Devices.IsPresetModified(PresetSurfaceKind.MidiEffect, 0) == 0,
                 "preset: the MIDI effect reopens with its preset");
         }
         finally
@@ -175,65 +185,66 @@ internal static class PresetStateTests
     // sound in place: undo brings back the old sound together with the old name.
     private static IEnumerable<(bool, string)> InPlaceDrops()
     {
-        using var eng = new NotaEngine();
+        using var eng = new Nota.Engine.Engine();
+        var samples = new SampleProvenance(eng.Tracks);
         var cat = new FactoryPresetCatalog();
-        var svc = new DeviceInsertService(eng, cat, null, null);
+        var svc = new DeviceInsertService(eng.Tracks, eng.Mixer, eng.History, cat, null, null);
         var two = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 0 && p.DisplayName != "Init").Take(2).ToList();
         if (two.Count < 2) { yield return (false, "preset: two Synth presets for the in-place drop"); yield break; }
-        int t = eng.AddInstrumentTrack();
-        eng.SetTrackBuiltinInstrument(t, 0);
+        var track = eng.Tracks.AddInstrument();
+        track.Devices.SetInstrument(0);
         BrowserItem Row(FactoryPresetInfo p) => new() { Name = p.DisplayName, Kind = BrowserItemKind.Preset, Path = "factory:" + p.Id };
-        float[] Sound() => Enumerable.Range(0, eng.PluginParamCount(t, -1)).Select(i => eng.PluginParamGet(t, -1, i)).ToArray();
-        const PresetSurface Ins = PresetSurface.Instrument;
+        float[] Sound() => Enumerable.Range(0, track.Devices.GetPluginParameterCount(-1)).Select(i => track.Devices.GetPluginParameter(-1, i)).ToArray();
+        const PresetSurfaceKind Ins = PresetSurfaceKind.Instrument;
 
-        var r1 = svc.ApplyPreset(Row(two[0]), new InsertTarget(t, InPlace: true));
+        var r1 = svc.ApplyPreset(Row(two[0]), new InsertTarget(track.Id, InPlace: true));
         var first = Sound();
-        var r2 = svc.ApplyPreset(Row(two[1]), new InsertTarget(t, InPlace: true));
+        var r2 = svc.ApplyPreset(Row(two[1]), new InsertTarget(track.Id, InPlace: true));
         var second = Sound();
-        yield return (r1.Ok && r2.Ok && !r2.InstrumentReplaced && PresetEdit.Name(eng, t, Ins, -1) == two[1].DisplayName
-                      && eng.DevicePresetModified(t, Ins, -1) == 0 && !first.SequenceEqual(second),
+        yield return (r1.Ok && r2.Ok && !r2.InstrumentReplaced && PresetEdit.Name(track, Ins, -1) == two[1].DisplayName
+                      && track.Devices.IsPresetModified(PresetSurfaceKind.Instrument, -1) == 0 && !first.SequenceEqual(second),
             $"preset: \"{two[1].DisplayName}\" dropped on the same instrument loads in place and names it");
-        yield return (eng.Undo() && PresetEdit.Name(eng, t, Ins, -1) == two[0].DisplayName && Sound().SequenceEqual(first),
+        yield return (eng.History.Undo() && PresetEdit.Name(track, Ins, -1) == two[0].DisplayName && Sound().SequenceEqual(first),
             "preset: undoing an in-place drop brings back the old sound and the old name together");
         // Another kind of instrument replaces the tagged one: undo brings the old one back named.
         var others = cat.All().Where(p => p.IsInstrument && p.BuiltinKind > 0 && p.DisplayName != "Init").Take(1).ToList();
         if (others.Count == 0) { yield return (false, "preset: a preset for another instrument kind"); yield break; }
         var other = others[0];
-        var r3 = svc.ApplyPreset(Row(other), new InsertTarget(t, InPlace: true));
-        bool swapped = r3.Ok && eng.TrackInstrumentKind(t) == other.BuiltinKind && PresetEdit.Name(eng, t, Ins, -1) == other.DisplayName;
-        yield return (swapped && eng.Undo() && eng.TrackInstrumentKind(t) == 0 && PresetEdit.Name(eng, t, Ins, -1) == two[0].DisplayName,
-            $"preset: undoing a swap to \"{other.DisplayName}\" brings back the old instrument with its name ({PresetEdit.Name(eng, t, Ins, -1)})");
-        yield return (eng.Redo() && eng.TrackInstrumentKind(t) == other.BuiltinKind && PresetEdit.Name(eng, t, Ins, -1) == other.DisplayName,
-            $"preset: redo brings the swap back with its name ({PresetEdit.Name(eng, t, Ins, -1)})");
+        var r3 = svc.ApplyPreset(Row(other), new InsertTarget(track.Id, InPlace: true));
+        bool swapped = r3.Ok && track.Devices.InstrumentKind == other.BuiltinKind && PresetEdit.Name(track, Ins, -1) == other.DisplayName;
+        yield return (swapped && eng.History.Undo() && track.Devices.InstrumentKind == 0 && PresetEdit.Name(track, Ins, -1) == two[0].DisplayName,
+            $"preset: undoing a swap to \"{other.DisplayName}\" brings back the old instrument with its name ({PresetEdit.Name(track, Ins, -1)})");
+        yield return (eng.History.Redo() && track.Devices.InstrumentKind == other.BuiltinKind && PresetEdit.Name(track, Ins, -1) == other.DisplayName,
+            $"preset: redo brings the swap back with its name ({PresetEdit.Name(track, Ins, -1)})");
     }
 
     // An edit that publishes a fresh instrument (a Mosaic program, a drum or Grain sample) is
     // still the preset the old one was loaded from: the name stays, undo and redo keep it.
     private static IEnumerable<(bool, string)> ReplacedInstruments()
     {
-        using var eng = new NotaEngine();
+        using var eng = new Nota.Engine.Engine();
         string wav = Path.Combine(Path.GetTempPath(), $"nota-smoke-preset-{Guid.NewGuid():N}.wav");
         WavWriter.WriteSine(wav, seconds: 0.2, freq: 330, sampleRate: 44100);
-        const PresetSurface Ins = PresetSurface.Instrument;
-        var cases = new (string Kind, Func<int> Add, Func<int, bool> Edit)[]
+        const PresetSurfaceKind Ins = PresetSurfaceKind.Instrument;
+        var cases = new (string Kind, Func<Track> Add, Func<Track, bool> Edit)[]
         {
-            ("Mosaic", eng.AddMosaicTrack, t => eng.MosaicSetProgram(t, eng.MosaicProgram(t) + "\n")),
-            ("Rhythm", eng.AddRhythmTrack, t => eng.SetRhythmVoiceSample(t, 0, wav)),
-            ("Grain", eng.AddGrainSynthTrack, t => eng.SetTrackGrainSample(t, wav)),
-            ("Sampler", eng.AddSamplerInstrumentTrack, t => eng.SetTrackSamplerSample(t, wav)),
+            ("Mosaic", () => eng.Tracks.AddInstrument(InstrumentKind.Mosaic), t => t.SetMosaicProgram(t.GetMosaicProgram() + "\n")),
+            ("Rhythm", () => eng.Tracks.AddInstrument(InstrumentKind.RhythmMachine), t => t.Rhythm.SetVoiceSample(0, wav)),
+            ("Grain", () => eng.Tracks.AddInstrument(InstrumentKind.GrainSynth), t => t.SetGrainSample(wav)),
+            ("Sampler", () => eng.Tracks.AddInstrument(InstrumentKind.Sampler), t => t.SetSamplerSample(wav)),
         };
         try
         {
             foreach (var (kind, add, edit) in cases)
             {
-                int t = add();
-                eng.SetDevicePresetTag(t, Ins, -1, "smoke:" + kind, kind + " Preset");
-                eng.ClearUndoHistory();
-                bool edited = edit(t);
-                yield return (edited && PresetEdit.Name(eng, t, Ins, -1) == kind + " Preset",
-                    $"preset: a {kind} edit that swaps in a fresh instrument keeps its name ({PresetEdit.Name(eng, t, Ins, -1)})");
-                yield return (eng.Undo() && PresetEdit.Name(eng, t, Ins, -1) == kind + " Preset"
-                              && eng.Redo() && PresetEdit.Name(eng, t, Ins, -1) == kind + " Preset",
+                var track = add();
+                track.Devices.SetPresetTag(PresetSurfaceKind.Instrument, -1, "smoke:" + kind, kind + " Preset");
+                eng.History.Clear();
+                bool edited = edit(track);
+                yield return (edited && PresetEdit.Name(track, Ins, -1) == kind + " Preset",
+                    $"preset: a {kind} edit that swaps in a fresh instrument keeps its name ({PresetEdit.Name(track, Ins, -1)})");
+                yield return (eng.History.Undo() && PresetEdit.Name(track, Ins, -1) == kind + " Preset"
+                              && eng.History.Redo() && PresetEdit.Name(track, Ins, -1) == kind + " Preset",
                     $"preset: undo and redo of the {kind} edit keep the name");
             }
         }

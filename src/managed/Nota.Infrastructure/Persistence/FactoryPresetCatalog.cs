@@ -10,6 +10,8 @@
 using System.Collections.Generic;
 using System.Linq;
 using Nota.Application;
+using Nota.Application.Samples;
+using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
@@ -3073,18 +3075,48 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
     /// <summary>The preset's browser description (device, category), or null.</summary>
     public FactoryPresetInfo? Info(string id) => _infoById.TryGetValue(id, out var info) ? info : null;
 
-    public string Apply(IAudioEngine engine, string id, int targetTrackId)
+    public string Apply(TrackCollection tracks, EditHistory history, SampleProvenance samples, string id, Track? targetTrack = null)
         => _byId.TryGetValue(id, out var doc)
-            ? PresetService.Apply(doc, engine, targetTrackId)
+            ? PresetService.Apply(doc, tracks, history, samples, targetTrack)
             : "Unknown factory preset.";
 
-    public string ApplyInPlace(IAudioEngine engine, string id, int trackId, int deviceIndex)
+    public string ApplyInPlace(Track track, EditHistory history, SampleProvenance samples, string id, int deviceIndex)
         => _byId.TryGetValue(id, out var doc)
-            ? PresetService.ApplyInPlace(doc, engine, trackId, deviceIndex)
+            ? PresetService.ApplyInPlace(doc, track, history, samples, deviceIndex)
             : "Unknown factory preset.";
 
-    public string ResetInPlace(IAudioEngine engine, int trackId, int deviceIndex, bool midiEffect)
-        => PresetService.ResetInPlace(engine, trackId, deviceIndex, midiEffect);
+    public string ApplyMosaicInPlace(Nota.Engine.Track track, string id)
+        => _byId.TryGetValue(id, out var doc) ? PresetService.ApplyMosaicInPlace(doc, track) : "Unknown factory preset.";
+
+    public string ResetMosaic(Nota.Engine.Track track)
+    {
+        string warning = PresetService.ApplyMosaicInPlace(new PresetDocument
+        {
+            Type = "builtin-instrument",
+            BuiltinKind = MosaicModel.Kind,
+        }, track);
+        if (warning.Length == 0 && track.GetMosaicProgram().Length > 0) track.SetMosaicProgram("");
+        return warning;
+    }
+
+    public string ApplyRackInstrumentInPlace(Nota.Engine.ChainInstrument instrument, Nota.Engine.EditHistory history,
+        Nota.Application.Samples.SampleProvenance samples, string id, Action<Nota.Engine.ChainInstrument>? onReplaced = null)
+        => _byId.TryGetValue(id, out var doc)
+            ? PresetService.ApplyRackInstrumentInPlace(doc, instrument, history, samples, onReplaced)
+            : "Unknown factory preset.";
+
+    public string ApplyRackMidiInPlace(Nota.Engine.DeviceEditTarget target, string id)
+        => _byId.TryGetValue(id, out var doc)
+            ? PresetService.ApplyRackMidiInPlace(doc, target)
+            : "Unknown factory preset.";
+
+    public string ApplyRackEffectInPlace(Nota.Engine.DeviceEditTarget target, string id)
+        => _byId.TryGetValue(id, out var doc)
+            ? PresetService.ApplyRackEffectInPlace(doc, target)
+            : "Unknown factory preset.";
+
+    public string ResetInPlace(Track track, EditHistory history, SampleProvenance samples, int deviceIndex, bool midiEffect)
+        => PresetService.ResetInPlace(track, history, samples, deviceIndex, midiEffect);
 
     public IReadOnlyDictionary<string, float>? InstrumentParams(string id)
         => _byId.TryGetValue(id, out var doc) && doc.NamedParams is { Count: > 0 } named ? named : null;

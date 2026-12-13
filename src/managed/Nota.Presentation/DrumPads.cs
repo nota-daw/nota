@@ -5,7 +5,7 @@
 // after the pad itself (a kit voice or a dropped sample) or else its instrument. Shared by the
 // Drum pattern grid and the piano roll's folded keyboard (specs/045).
 
-using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Presentation;
 
@@ -14,19 +14,19 @@ public readonly record struct DrumPad(int Chain, int Note, string Name);
 public static class DrumPads
 {
     /// <summary>The track's pads, lowest note first.</summary>
-    public static List<DrumPad> Scan(IAudioEngine e, int trackId)
+    public static List<DrumPad> Scan(InstrumentRack rack)
     {
         var pads = new List<DrumPad>();
-        int n = e.RackChainCount(trackId);
+        int n = rack.ChainCount;
         for (int c = 0; c < n; c++)
         {
-            int note = e.RackChainTriggerNote(trackId, c);
+            int note = rack.GetChainTriggerNote(c);
             // Prefer the pad's own name: every Sampler pad reports the same instrument name,
             // which would make the rows unreadable.
             if (note >= 0)
             {
-                string nm = e.RackChainName(trackId, c);
-                pads.Add(new DrumPad(c, note, nm.Length > 0 ? nm : e.RackChainInstrumentName(trackId, c)));
+                string nm = rack.GetChainName(c);
+                pads.Add(new DrumPad(c, note, nm.Length > 0 ? nm : rack.GetChainInstrumentName(c)));
             }
         }
         pads.Sort((x, y) => x.Note.CompareTo(y.Note));

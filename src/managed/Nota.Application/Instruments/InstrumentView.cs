@@ -18,20 +18,20 @@ public static class InstrumentView
     public static bool IsViewParam(string id) => id == ParamId;
 
     /// <summary>The index of the instrument's view param, or -1 when it has only one size.</summary>
-    public static int Index(IAudioEngine engine, int trackId)
+    public static int Index(Nota.Engine.DeviceChain devices)
     {
-        int pc = engine.PluginParamCount(trackId, -1);
+        int pc = devices.GetPluginParameterCount(-1);
         for (int i = pc - 1; i >= 0; i--)
-            if (engine.PluginParamId(trackId, -1, i) == ParamId) return i;
+            if (devices.GetPluginParameterId(-1, i) == ParamId) return i;
         return -1;
     }
 
     /// <summary>True when the instrument's card is set to the mini (S) size.</summary>
-    public static bool IsMini(IAudioEngine engine, int trackId)
-        => Index(engine, trackId) is var i and >= 0 && engine.PluginParamGet(trackId, -1, i) >= 0.5f;
+    public static bool IsMini(Nota.Engine.DeviceChain devices)
+        => Index(devices) is var i and >= 0 && devices.GetPluginParameter(-1, i) >= 0.5f;
 
-    public static void SetMini(IAudioEngine engine, int trackId, bool mini)
+    public static void SetMini(Nota.Engine.DeviceChain devices, bool mini)
     {
-        if (Index(engine, trackId) is var i and >= 0) engine.PluginParamSet(trackId, -1, i, mini ? 1f : 0f);
+        if (Index(devices) is var i and >= 0) devices.SetPluginParameter(-1, i, mini ? 1f : 0f);
     }
 }

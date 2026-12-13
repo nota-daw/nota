@@ -78,24 +78,24 @@ internal static class ArticulationManagerTests
         yield return (wrong.Count == 0, $"articulations: MIDI values read as numbers 0–127 or, for keyswitches, note names (C1 = 24){(wrong.Count > 0 ? "; wrong: " + string.Join(", ", wrong) : "")}");
 
         // ---- an edit reaches every track holding the map, as one undo step; a duplicate is left alone ----
-        using var e = new NotaEngine();
-        int t1 = e.AddInstrumentTrack(), t2 = e.AddInstrumentTrack(), t3 = e.AddInstrumentTrack(), t4 = e.AddInstrumentTrack();
+        using var e = new Nota.Engine.Engine();
+        int t1 = e.Tracks.AddInstrument().Id, t2 = e.Tracks.AddInstrument().Id, t3 = e.Tracks.AddInstrument().Id, t4 = e.Tracks.AddInstrument().Id;
         var shared = ArticulationFileTests.Full();
         var other = shared.DuplicateAs("Copy");
-        ArticulationMapAssignment.Assign(e, t1, shared);
-        ArticulationMapAssignment.Assign(e, t2, shared);
-        ArticulationMapAssignment.Assign(e, t3, other);
-        yield return (ArticulationMapUsage.TracksUsing(e, shared.Id).SequenceEqual(new[] { t1, t2 }) && ArticulationMapUsage.TracksUsing(e, other.Id).SequenceEqual(new[] { t3 }),
+        ArticulationMapAssignment.Assign(e.Tracks.FindById(t1), shared);
+        ArticulationMapAssignment.Assign(e.Tracks.FindById(t2), shared);
+        ArticulationMapAssignment.Assign(e.Tracks.FindById(t3), other);
+        yield return (ArticulationMapUsage.TracksUsing(e.Tracks, shared.Id).SequenceEqual(new[] { t1, t2 }) && ArticulationMapUsage.TracksUsing(e.Tracks, other.Id).SequenceEqual(new[] { t3 }),
             "articulations: the tracks using a map are found by its id");
-        e.ClearUndoHistory();
+        e.History.Clear();
         var edited = ArticulationMapFile.Read(ArticulationMapFile.Write(shared), "").Map!;
         edited.Find(2)!.NoteOffsetMs = -180;
-        int n = ArticulationMapUsage.ApplyEverywhere(e, edited);
-        double OffsetOn(int t) => ArticulationMapAssignment.Read(e, t)!.Find(2)!.NoteOffsetMs;
-        yield return (n == 2 && OffsetOn(t1) == -180 && OffsetOn(t2) == -180 && OffsetOn(t3) == -150.5 && ArticulationMapAssignment.Read(e, t4) is null,
+        int n = ArticulationMapUsage.ApplyEverywhere(e.Tracks, e.History, edited);
+        double OffsetOn(int t) => ArticulationMapAssignment.Read(e.Tracks.FindById(t))!.Find(2)!.NoteOffsetMs;
+        yield return (n == 2 && OffsetOn(t1) == -180 && OffsetOn(t2) == -180 && OffsetOn(t3) == -150.5 && ArticulationMapAssignment.Read(e.Tracks.FindById(t4)) is null,
             $"articulations: an edit reaches both tracks holding the map ({n}); the duplicate's track and a track without a map are untouched");
-        e.Undo();
-        yield return (OffsetOn(t1) == -150.5 && OffsetOn(t2) == -150.5 && !e.CanUndo,
+        e.History.Undo();
+        yield return (OffsetOn(t1) == -150.5 && OffsetOn(t2) == -150.5 && !e.History.CanUndo,
             "articulations: one undo takes the edit off every track that got it");
 
         // ---- the manager's list: the library's maps plus project-only copies ----
@@ -104,7 +104,7 @@ internal static class ArticulationManagerTests
         {
             var lib = new Nota.Infrastructure.Articulations.ArticulationLibraryStore(dir);
             lib.Save(shared);
-            var cat = ArticulationMapUsage.Catalog(e, lib);
+            var cat = ArticulationMapUsage.Catalog(e.Tracks, lib);
             yield return (cat.Count == 2 && cat.Single(x => x.Map.Id == shared.Id).OnlyInProject == false
                           && cat.Single(x => x.Map.Id == other.Id).OnlyInProject,
                 "articulations: the manager lists library maps once and flags a map only the project holds");
@@ -114,18 +114,18 @@ internal static class ArticulationManagerTests
             var newer = ArticulationMapFile.Read(ArticulationMapFile.Write(shared), "").Map!;
             newer.Find(2)!.NoteOffsetMs = -321;
             lib.Save(newer);
-            ArticulationMapUsage.ApplyEverywhere(e, newer);
-            e.Undo();
-            var cat2 = ArticulationMapUsage.Catalog(e, lib);
+            ArticulationMapUsage.ApplyEverywhere(e.Tracks, e.History, newer);
+            e.History.Undo();
+            var cat2 = ArticulationMapUsage.Catalog(e.Tracks, lib);
             var listed = cat2.Single(x => x.Map.Id == shared.Id);
             yield return (cat2.Count == 2 && listed.DiffersFromLibrary && !listed.OnlyInProject
-                          && ArticulationMapFile.Write(listed.Map) == ArticulationMapFile.Write(ArticulationMapAssignment.Read(e, t1)!),
+                          && ArticulationMapFile.Write(listed.Map) == ArticulationMapFile.Write(ArticulationMapAssignment.Read(e.Tracks.FindById(t1))!),
                 "articulations: when the project's copy differs from the library's, the manager lists the project's, flagged");
             listed.Map.Name = "Restored project map";
             lib.Save(listed.Map);
-            int restored = ArticulationMapUsage.ApplyEverywhere(e, listed.Map);
+            int restored = ArticulationMapUsage.ApplyEverywhere(e.Tracks, e.History, listed.Map);
             yield return (restored == 2 && OffsetOn(t1) == -150.5 && OffsetOn(t2) == -150.5
-                          && !ArticulationMapUsage.Catalog(e, lib).Single(x => x.Map.Id == shared.Id).DiffersFromLibrary,
+                          && !ArticulationMapUsage.Catalog(e.Tracks, lib).Single(x => x.Map.Id == shared.Id).DiffersFromLibrary,
                 "articulations: saving a small edit after undo preserves the restored project offsets on every track");
 
             // Copy readable map files to other filenames, including a differing version of the
@@ -137,14 +137,14 @@ internal static class ArticulationManagerTests
             different.Name = "Another copy";
             File.WriteAllText(Path.Combine(dir, "different.notamap"), ArticulationMapFile.Write(different));
             var readable = lib.List();
-            var duplicateCatalog = ArticulationMapUsage.Catalog(e, lib);
+            var duplicateCatalog = ArticulationMapUsage.Catalog(e.Tracks, lib);
             yield return (readable.Count == 4 && duplicateCatalog.Count == 3
                           && duplicateCatalog.Count(x => x.Map.Id == shared.Id) == 1
                           && duplicateCatalog.Count(x => x.Map.Id == onlyInLibrary.Id) == 1
                           && OffsetOn(t1) == -150.5 && !duplicateCatalog.Single(x => x.Map.Id == shared.Id).DiffersFromLibrary,
                 "articulations: copied map files with duplicate IDs do not block the manager or replace the project's map");
-            using var emptyProject = new NotaEngine();
-            var libraryCatalog = ArticulationMapUsage.Catalog(emptyProject, lib);
+            using var emptyProject = new Nota.Engine.Engine();
+            var libraryCatalog = ArticulationMapUsage.Catalog(emptyProject.Tracks, lib);
             yield return (libraryCatalog.Count == 2 && libraryCatalog.All(x => !x.OnlyInProject && !x.DiffersFromLibrary)
                           && ArticulationMapFile.Write(libraryCatalog.Single(x => x.Map.Id == onlyInLibrary.Id).Map)
                              == ArticulationMapFile.Write(readable.First(x => x.Id == onlyInLibrary.Id)),
@@ -153,15 +153,15 @@ internal static class ArticulationManagerTests
         finally { try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch (IOException) { } }
 
         // ---- removing an articulation and saving leaves the notes' ids alone (data-model: ids are not reused) ----
-        int t5 = e.AddInstrumentTrack();
-        int c5 = e.AddMidiClip(t5, 0, 4);
-        e.SetClipNotes(t5, c5, new[] { new NotaNote(60, 0, 1, 0.8f) { ArticulationId = 7 }, new NotaNote(62, 1, 1, 0.8f) { ArticulationId = 9 } });
-        ArticulationMapAssignment.Assign(e, t5, shared);
+        int t5 = e.Tracks.AddInstrument().Id;
+        int c5 = e.Tracks.FindById(t5)!.Clips.AddMidi(0, 4);
+        e.Tracks.FindById(t5)!.Clips.SetNotes(c5, new[] { new Nota.Engine.MidiNote(60, 0, 1, 0.8f) { ArticulationId = 7 }, new Nota.Engine.MidiNote(62, 1, 1, 0.8f) { ArticulationId = 9 } });
+        ArticulationMapAssignment.Assign(e.Tracks.FindById(t5), shared);
         var pruned = ArticulationMapFile.Read(ArticulationMapFile.Write(shared), "").Map!;
         ArticulationMapEdits.Remove(pruned, 7);
-        int took = ArticulationMapUsage.ApplyEverywhere(e, pruned);
-        var kept = e.GetClipNotes(t5, c5).Select(x => x.ArticulationId).OrderBy(x => x).ToArray();
-        var onTrack = ArticulationMapAssignment.Read(e, t5)!;
+        int took = ArticulationMapUsage.ApplyEverywhere(e.Tracks, e.History, pruned);
+        var kept = e.Tracks.FindById(t5)!.Clips.GetNotes(c5).Select(x => x.ArticulationId).OrderBy(x => x).ToArray();
+        var onTrack = ArticulationMapAssignment.Read(e.Tracks.FindById(t5))!;
         yield return (took == 3 && kept.SequenceEqual(new[] { 7, 9 }) && onTrack.Find(7) is null && ArticulationMapEdits.NextId(onTrack) > 9,
             $"articulations: saving a map without an articulation keeps the notes' ids ({string.Join(",", kept)}) and the id stays retired on the track ({took} tracks)");
 
@@ -181,14 +181,14 @@ internal static class ArticulationManagerTests
         var unstable = maps.Where(x => x.Map is null
             || ArticulationMapFile.Write(ArticulationMapFile.Read(ArticulationMapFile.Write(x.Map), x.Map.Name).Map!) != ArticulationMapFile.Write(x.Map)).Select(x => x.Name).ToList();
         // ---- the manager's effective-offset readout takes the right track offset (T053) ----
-        e.SetTrackMidiOffsetMs(t1, -100);
-        e.SetTrackMidiOffsetMs(t2, -40);
-        e.SetTrackMidiOffsetMs(t5, -40);
-        double? onSelected = ArticulationMapUsage.TrackOffsetFor(e, shared.Id, t1);
-        double? mixed = ArticulationMapUsage.TrackOffsetFor(e, shared.Id, t3);   // t3 holds another map
-        e.SetTrackMidiOffsetMs(t1, -40);
-        double? sharedOff = ArticulationMapUsage.TrackOffsetFor(e, shared.Id, 0);
-        double? unused = ArticulationMapUsage.TrackOffsetFor(e, "no-such-map", t1);
+        e.Tracks.FindById(t1)?.SetMidiOffsetMs(-100);
+        e.Tracks.FindById(t2)?.SetMidiOffsetMs(-40);
+        e.Tracks.FindById(t5)?.SetMidiOffsetMs(-40);
+        double? onSelected = ArticulationMapUsage.TrackOffsetFor(e.Tracks, shared.Id, t1);
+        double? mixed = ArticulationMapUsage.TrackOffsetFor(e.Tracks, shared.Id, t3);   // t3 holds another map
+        e.Tracks.FindById(t1)?.SetMidiOffsetMs(-40);
+        double? sharedOff = ArticulationMapUsage.TrackOffsetFor(e.Tracks, shared.Id, 0);
+        double? unused = ArticulationMapUsage.TrackOffsetFor(e.Tracks, "no-such-map", t1);
         yield return (onSelected == -100 && mixed is null && sharedOff == -40 && unused is null,
             $"articulations: the manager's readout uses the selected track's offset when it holds the map ({onSelected}), else the one all its tracks share ({sharedOff}); none when they differ or no track holds it");
 

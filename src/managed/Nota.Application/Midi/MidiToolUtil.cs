@@ -4,6 +4,7 @@
 // Shared machinery for the clip tools: chord grouping, note hygiene (sort, clamp,
 // de-overlap), and the shaping curves the time/velocity tools draw through.
 
+using Nota.Engine;
 namespace Nota.Application.Midi;
 
 public static class MidiToolUtil
@@ -13,9 +14,9 @@ public static class MidiToolUtil
 
     public const double MinLength = 1.0 / 64;
 
-    public static List<NotaNote> Sorted(IEnumerable<NotaNote> notes)
+    public static List<MidiNote> Sorted(IEnumerable<MidiNote> notes)
     {
-        var list = new List<NotaNote>(notes);
+        var list = new List<MidiNote>(notes);
         list.Sort(static (a, b) =>
         {
             int c = a.StartBeat.CompareTo(b.StartBeat);
@@ -26,7 +27,7 @@ public static class MidiToolUtil
 
     /// <summary>A new note. A note made from another one (an arpeggio step, an ornament, a run)
     /// passes that note's <paramref name="articulation"/> so it plays with the same technique.</summary>
-    public static NotaNote Note(int pitch, double start, double length, double velocity, int articulation = 0) => new(
+    public static MidiNote Note(int pitch, double start, double length, double velocity, int articulation = 0) => new(
         Math.Clamp(pitch, 0, 127),
         start,
         Math.Max(MinLength, length),
@@ -34,19 +35,19 @@ public static class MidiToolUtil
 
     /// <summary>Drops notes that start past the clip, trims those that overrun it, and
     /// clamps pitch and velocity. Every tool ends with this so nothing has to be careful.</summary>
-    public static List<NotaNote> Tidy(IEnumerable<NotaNote> notes, double lengthBeats)
+    public static List<MidiNote> Tidy(IEnumerable<MidiNote> notes, double lengthBeats)
     {
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
         foreach (var n in notes)
         {
             double start = Math.Max(0, n.StartBeat);
             if (start >= lengthBeats - 1e-9) continue;
             double len = Math.Min(Math.Max(MinLength, n.LengthBeats), lengthBeats - start);
             var m = n;
-            m.Pitch = Math.Clamp(n.Pitch, 0, 127);
-            m.StartBeat = start;
-            m.LengthBeats = Math.Max(MinLength, len);
-            m.Velocity = (float)Math.Clamp(n.Velocity, 0.01, 1.0);
+            m = m with { Pitch = Math.Clamp(n.Pitch, 0, 127) };
+            m = m with { StartBeat = start };
+            m = m with { LengthBeats = Math.Max(MinLength, len) };
+            m = m with { Velocity = (float)Math.Clamp(n.Velocity, 0.01, 1.0) };
             outp.Add(m);
         }
         return Sorted(outp);
@@ -55,11 +56,11 @@ public static class MidiToolUtil
     /// <summary>Removes exact duplicates (same pitch at the same instant) and shortens a
     /// note that runs into the next one on the same pitch, which is what a MIDI stream
     /// needs to stay unambiguous.</summary>
-    public static List<NotaNote> Deoverlap(List<NotaNote> notes)
+    public static List<MidiNote> Deoverlap(List<MidiNote> notes)
     {
         var sorted = Sorted(notes);
         var byPitch = new Dictionary<int, int>();   // pitch -> index of the last note kept
-        var result = new List<NotaNote>(sorted.Count);
+        var result = new List<MidiNote>(sorted.Count);
         foreach (var n in sorted)
         {
             if (byPitch.TryGetValue(n.Pitch, out int prev))
@@ -67,7 +68,7 @@ public static class MidiToolUtil
                 var p = result[prev];
                 if (Math.Abs(p.StartBeat - n.StartBeat) < 1e-6) continue;   // duplicate
                 double maxLen = n.StartBeat - p.StartBeat;
-                if (p.LengthBeats > maxLen) { p.LengthBeats = Math.Max(MinLength, maxLen); result[prev] = p; }
+                if (p.LengthBeats > maxLen) { p = p with { LengthBeats = Math.Max(MinLength, maxLen) }; result[prev] = p; }
             }
             result.Add(n);
             byPitch[n.Pitch] = result.Count - 1;
@@ -76,14 +77,14 @@ public static class MidiToolUtil
     }
 
     /// <summary>Groups notes into chords by start time. Each group is ascending by pitch.</summary>
-    public static List<List<NotaNote>> Chords(IReadOnlyList<NotaNote> notes, double tolerance = ChordTolerance)
+    public static List<List<MidiNote>> Chords(IReadOnlyList<MidiNote> notes, double tolerance = ChordTolerance)
     {
-        var groups = new List<List<NotaNote>>();
+        var groups = new List<List<MidiNote>>();
         var sorted = Sorted(notes);
         foreach (var n in sorted)
         {
             if (groups.Count > 0 && n.StartBeat - groups[^1][0].StartBeat <= tolerance) groups[^1].Add(n);
-            else groups.Add(new List<NotaNote> { n });
+            else groups.Add(new List<MidiNote> { n });
         }
         foreach (var g in groups) g.Sort(static (a, b) => a.Pitch.CompareTo(b.Pitch));
         return groups;

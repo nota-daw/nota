@@ -6,6 +6,7 @@
 // within a clip, and one undo step for an edit spanning clips.
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --multiclip`.
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Infrastructure;
@@ -15,7 +16,7 @@ namespace Nota.SmokeTest;
 internal static class MultiClipTests
 {
     private static bool Near(double a, double b) => Math.Abs(a - b) < 1e-9;
-    private static NotaNote N(int pitch, double start, double end, float vel = 0.8f) => new(pitch, start, end - start, vel);
+    private static MidiNote N(int pitch, double start, double end, float vel = 0.8f) => new(pitch, start, end - start, vel);
 
     public static IEnumerable<(bool Ok, string Label)> Run()
     {
@@ -69,12 +70,12 @@ internal static class MultiClipTests
         yield return (Near(one.Origin, 24) && Near(one.ToEditor(0, 5), 5) && !one.IsMulti,
             "multiclip: a one-clip set's editor beats are its clip-local beats");
 
-        var notes = new List<NotaNote> { N(60, 1, 2), N(64, 9, 10), N(62, 17, 18), N(60, 3, 4) };
+        var notes = new List<MidiNote> { N(60, 1, 2), N(64, 9, 10), N(62, 17, 18), N(60, 3, 4) };
         var owners = new List<int> { 0, 1, 2, 0 };
         var split = s.Split(notes, owners);
         yield return (split.Count == 3 && split[0].Notes.Count == 2 && split[1].Notes.Count == 1 && Near(split[1].Notes[0].StartBeat, 1)
                       && Near(split[2].Notes[0].StartBeat, 1), "multiclip: Split gives each clip its notes in clip-local beats");
-        var back = new List<NotaNote>(); var backOwners = new List<int>();
+        var back = new List<MidiNote>(); var backOwners = new List<int>();
         s.Merge(split, back, backOwners);
         bool round = back.Count == notes.Count;
         for (int k = 0; round && k < notes.Count; k++)
@@ -100,14 +101,14 @@ internal static class MultiClipTests
     {
         // Two C4s overlapping: note 1 placed over note 0.
         var notes = new[] { N(60, 0, 2), N(60, 1, 2) };
-        var outN = new List<NotaNote>(); var outP = new List<int>(); var outO = new List<int>();
+        var outN = new List<MidiNote>(); var outP = new List<int>(); var outO = new List<int>();
         NoteOverwrite.Settle(notes, new[] { 1 }, outN, outP, new[] { 0, 1 }, outO);
         yield return (outN.Count == 2 && Near(outN[0].LengthBeats, 2) && outO.SequenceEqual(new[] { 0, 1 }),
             "multiclip: a placed note never cuts a note of another clip");
         NoteOverwrite.Settle(notes, new[] { 1 }, outN, outP, new[] { 3, 3 }, outO);
         yield return (outN.Count == 2 && Near(outN[0].LengthBeats, 1) && outO.SequenceEqual(new[] { 3, 3 }),
             "multiclip: within one clip the spec 007 rule still cuts");
-        var plain = new List<NotaNote>(); var plainP = new List<int>();
+        var plain = new List<MidiNote>(); var plainP = new List<int>();
         NoteOverwrite.Settle(notes, new[] { 1 }, plain, plainP);
         yield return (plain.Count == outN.Count && Near(plain[0].LengthBeats, outN[0].LengthBeats),
             "multiclip: without owners Settle is unchanged");
@@ -166,23 +167,24 @@ internal static class MultiClipTests
     // FR-011's basis: the host commits each clip inside one undo group.
     private static IEnumerable<(bool, string)> GroupedUndo()
     {
-        using var e = new NotaEngine();
-        int t1 = e.AddInstrumentTrack();
-        int t2 = e.AddInstrumentTrack();
-        int a = e.AddMidiClip(t1, 0.0, 4.0);
-        int b = e.AddMidiClip(t2, 4.0, 4.0);
-        e.SetClipNotes(t1, a, new[] { N(60, 0, 1) });
-        e.SetClipNotes(t2, b, new[] { N(48, 0, 1) });
-        e.BeginUndoGroup();
+        using var e = new Nota.Engine.Engine();
+        var first = e.Tracks.AddInstrument().Clips;
+        var second = e.Tracks.AddInstrument().Clips;
+        int a = first.AddMidi(0.0, 4.0);
+        int b = second.AddMidi(4.0, 4.0);
+        first.SetNotes(a, new[] { new Nota.Engine.MidiNote(60, 0, 1, 0.8f) });
+        second.SetNotes(b, new[] { new Nota.Engine.MidiNote(48, 0, 1, 0.8f) });
+        e.History.BeginGroup();
         try
         {
-            e.SetClipNotes(t1, a, new[] { N(61, 0, 1) });
-            e.SetClipNotes(t2, b, new[] { N(49, 0, 1) });
+            first.SetNotes(a, new[] { new Nota.Engine.MidiNote(61, 0, 1, 0.8f) });
+            second.SetNotes(b, new[] { new Nota.Engine.MidiNote(49, 0, 1, 0.8f) });
         }
-        finally { e.EndUndoGroup(); }
-        bool edited = e.GetClipNotes(t1, a)[0].Pitch == 61 && e.GetClipNotes(t2, b)[0].Pitch == 49;
-        e.Undo();
-        var na = e.GetClipNotes(t1, a); var nb = e.GetClipNotes(t2, b);
+        finally { e.History.EndGroup(); }
+        bool edited = first.GetNotes(a)[0].Pitch == 61 && second.GetNotes(b)[0].Pitch == 49;
+        e.History.Undo();
+        var na = first.GetNotes(a);
+        var nb = second.GetNotes(b);
         yield return (edited && na.Length == 1 && na[0].Pitch == 60 && nb.Length == 1 && nb[0].Pitch == 48,
             "multiclip: one undo restores every clip of a grouped edit");
     }

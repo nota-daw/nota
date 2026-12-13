@@ -10,14 +10,15 @@
 
 using System.Diagnostics;
 using System.Text.RegularExpressions;
-using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
+using Nota.Presentation;
 
 namespace Nota.SmokeTest;
 
 internal static class ScopeViewTests
 {
-    private const int Lfo = 0, Scope = 6, Block = 256;
+    private const int Block = 256;
 
     public static IEnumerable<(bool ok, string label)> Run()
     {
@@ -35,22 +36,22 @@ internal static class ScopeViewTests
 
     private static IEnumerable<(bool, string)> History()
     {
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentTrack();
-        int lfo = e.ModulatorAdd(t, Lfo);
-        e.ModulatorSet(t, lfo, 1, 0f);    // free running
-        e.ModulatorSet(t, lfo, 2, 1f);    // 1 Hz
-        int sc = e.ModulatorAdd(t, Scope);
-        e.ModulatorSet(t, sc, 10, lfo);   // input = the LFO
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument();
+        int lfo = t.Modulation.AddId(ModulatorKind.Lfo);
+        t.Modulation.SetFieldById(lfo, 1, 0f);    // free running
+        t.Modulation.SetFieldById(lfo, 2, 1f);    // 1 Hz
+        int sc = t.Modulation.AddId(ModulatorKind.Scope);
+        t.Modulation.SetFieldById(sc, 10, lfo);   // input = the LFO
         var v = new float[ScopeTrace.HistoryLength]; var dt = new float[ScopeTrace.HistoryLength];
-        yield return (e.ModulatorScopeTimed(t, sc, v, dt) == 0, "scope: a new Scope has no history yet");
+        yield return (t.Modulation.ReadScopeTimed(sc, v, dt) == 0, "scope: a new Scope has no history yet");
 
         var buf = new float[Block * 2];
-        e.Seek(0); e.Play();
+        e.Transport.Seek(0); e.Transport.Play();
         const int blocks = 600;   // ~3 s
-        for (int b = 0; b < blocks; b++) e.RenderOffline(buf, Block);
-        e.StopTransport();
-        int n = e.ModulatorScopeTimed(t, sc, v, dt);
+        for (int b = 0; b < blocks; b++) e.RenderOffline(buf, Block, null);
+        e.Transport.Stop();
+        int n = t.Modulation.ReadScopeTimed(sc, v, dt);
         double sr = n > 0 && dt[0] > 0 ? Math.Round(Block / dt[0]) : 0;   // the render rate
         double sum = 0; float lo = 1, hi = -1; bool steps = true;
         for (int i = 0; i < n; i++)
@@ -63,60 +64,60 @@ internal static class ScopeViewTests
         yield return (lo < -0.98f && hi > 0.98f, $"scope: the history is the LFO's swing ({lo:F2} … {hi:F2})");
 
         var v10 = new float[10]; var dt10 = new float[10];
-        int m = e.ModulatorScopeTimed(t, sc, v10, dt10);
+        int m = t.Modulation.ReadScopeTimed(sc, v10, dt10);
         yield return (m == 10 && v10.AsSpan().SequenceEqual(v.AsSpan(n - 10, 10)),
             "scope: a short read returns the newest entries, oldest → newest");
 
         // Past the ring's length the reader still gets the newest values, within the safe margin.
-        for (int b = 0; b < ScopeTrace.HistoryLength; b++) e.RenderOffline(buf, Block);
-        int full = e.ModulatorScopeTimed(t, sc, v, dt);
-        float live = e.ModulatorValue(t, lfo);
+        for (int b = 0; b < ScopeTrace.HistoryLength; b++) e.RenderOffline(buf, Block, null);
+        int full = t.Modulation.ReadScopeTimed(sc, v, dt);
+        float live = t.Modulation.GetValueById(lfo);
         yield return (full > ScopeTrace.HistoryLength - 300 && full < ScopeTrace.HistoryLength,
             $"scope: a full ring reads {full} of {ScopeTrace.HistoryLength} (a margin the audio thread may be writing)");
-        yield return (Math.Abs(v[full - 1] - e.ModulatorValue(t, sc)) < 0.2f || Math.Abs(v[full - 1] - live) < 0.2f,
+        yield return (Math.Abs(v[full - 1] - t.Modulation.GetValueById(sc)) < 0.2f || Math.Abs(v[full - 1] - live) < 0.2f,
             "scope: the last entry is the current value");
 
         var dummy = new float[16];
-        yield return (e.ModulatorScopeTimed(t, lfo, dummy, dummy) == 0 && e.ModulatorScopeTimed(t, 999, dummy, dummy) == 0,
+        yield return (t.Modulation.ReadScopeTimed(lfo, dummy, dummy) == 0 && t.Modulation.ReadScopeTimed(999, dummy, dummy) == 0,
             "scope: an LFO or a missing id has no history");
-        yield return (e.ModulatorScope(t, sc, dummy) == 16, "scope: the untimed read still works (newest values)");
+        yield return (t.Modulation.ReadScope(sc, dummy) == 16, "scope: the untimed read still works (newest values)");
 
         // The history survives a republish of the track (another node added).
-        int before = e.ModulatorScopeTimed(t, sc, v, dt);
-        e.ModulatorAdd(t, Lfo);
-        yield return (e.ModulatorScopeTimed(t, sc, v, dt) == before, "scope: adding another node keeps the trace");
+        int before = t.Modulation.ReadScopeTimed(sc, v, dt);
+        t.Modulation.AddId(ModulatorKind.Lfo);
+        yield return (t.Modulation.ReadScopeTimed(sc, v, dt) == before, "scope: adding another node keeps the trace");
     }
 
     private static IEnumerable<(bool, string)> Settings()
     {
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentTrack();
-        int sc = e.ModulatorAdd(t, Scope);
-        float F(int f) => e.ModulatorGet(t, sc, f);
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument();
+        int sc = t.Modulation.AddId(ModulatorKind.Scope);
+        float F(int f) => t.Modulation.ReadFieldById(sc, f);
         yield return (F(13) == 1000f && F(14) == 0f && F(15) == 4f && F(16) == 1f && F(17) == 0f && F(18) == 76f,
             "scope: defaults are a 1 s window, free, 4 beats, 1×, no trigger, 76 px");
-        e.ModulatorSet(t, sc, 13, 20000f); bool msHi = F(13) == 8000f;
-        e.ModulatorSet(t, sc, 13, 1f); bool msLo = F(13) == 50f;
-        e.ModulatorSet(t, sc, 16, 3f); bool z4 = F(16) == 4f;
-        e.ModulatorSet(t, sc, 16, 100f); bool z8 = F(16) == 8f;
-        e.ModulatorSet(t, sc, 18, 500f); bool hHi = F(18) == 320f;
-        e.ModulatorSet(t, sc, 15, 64f); bool bHi = F(15) == 32f;
+        t.Modulation.SetFieldById(sc, 13, 20000f); bool msHi = F(13) == 8000f;
+        t.Modulation.SetFieldById(sc, 13, 1f); bool msLo = F(13) == 50f;
+        t.Modulation.SetFieldById(sc, 16, 3f); bool z4 = F(16) == 4f;
+        t.Modulation.SetFieldById(sc, 16, 100f); bool z8 = F(16) == 8f;
+        t.Modulation.SetFieldById(sc, 18, 500f); bool hHi = F(18) == 320f;
+        t.Modulation.SetFieldById(sc, 15, 64f); bool bHi = F(15) == 32f;
         yield return (msHi && msLo && z4 && z8 && hHi && bHi, "scope: the window, zoom, beats and height clamp (8 s / 50 ms, 4× / 8×, 32 beats, 320 px)");
 
-        e.ModulatorSet(t, sc, 13, 2500f); e.ModulatorSet(t, sc, 14, 1f); e.ModulatorSet(t, sc, 15, 2f);
-        e.ModulatorSet(t, sc, 16, 2f); e.ModulatorSet(t, sc, 17, 1f); e.ModulatorSet(t, sc, 18, 180f);
+        t.Modulation.SetFieldById(sc, 13, 2500f); t.Modulation.SetFieldById(sc, 14, 1f); t.Modulation.SetFieldById(sc, 15, 2f);
+        t.Modulation.SetFieldById(sc, 16, 2f); t.Modulation.SetFieldById(sc, 17, 1f); t.Modulation.SetFieldById(sc, 18, 180f);
         var w = new List<string>();
-        var doc = ProjectService.Capture(e, new TransportState(120, 1, false, false), w);
+        var doc = ProjectService.Capture(e.Project(), new TransportState(120, 1, false, false), w);
         string dir = Path.Combine(Path.GetTempPath(), "nota-scope-" + Guid.NewGuid().ToString("N"));
         try
         {
-            ProjectService.Save(doc, dir, e);
-            using (var e2 = new NotaEngine())
+            ProjectService.Save(doc, dir, e.Audio);
+            using (var e2 = new Nota.Engine.Engine())
             {
-                ProjectService.Apply(ProjectService.Load(dir), e2, dir);
-                e2.TryGetTrackInfo(0, out var ti);
-                int id = e2.ModulatorIdAt(ti.Id, 0);
-                float G(int f) => e2.ModulatorGet(ti.Id, id, f);
+                ProjectService.Apply(ProjectService.Load(dir), e2.Project(), dir);
+                var t2 = e2.Tracks.At(0)!;
+                int id = t2.Modulation.GetIdAt(0);
+                float G(int f) => t2.Modulation.ReadFieldById(id, f);
                 yield return (G(13) == 2500f && G(14) == 1f && G(15) == 2f && G(16) == 2f && G(17) == 1f && G(18) == 180f,
                     "scope: the settings survive save and reopen");
             }
@@ -125,13 +126,13 @@ internal static class ScopeViewTests
             string json = File.ReadAllText(manifest);
             string stripped = Regex.Replace(json, ",\\s*\"Scope(WindowMs|Sync|WindowBeats|Zoom|Trigger|Height)\"\\s*:\\s*[^,}\\]\\s]+", "", RegexOptions.IgnoreCase);
             File.WriteAllText(manifest, stripped);
-            using (var e3 = new NotaEngine())
+            using (var e3 = new Nota.Engine.Engine())
             {
-                ProjectService.Apply(ProjectService.Load(dir), e3, dir);
-                e3.TryGetTrackInfo(0, out var ti);
-                int id = e3.ModulatorIdAt(ti.Id, 0);
-                float G(int f) => e3.ModulatorGet(ti.Id, id, f);
-                yield return (stripped != json && e3.ModulatorKind(ti.Id, id) == Scope
+                ProjectService.Apply(ProjectService.Load(dir), e3.Project(), dir);
+                var t3 = e3.Tracks.At(0)!;
+                int id = t3.Modulation.GetIdAt(0);
+                float G(int f) => t3.Modulation.ReadFieldById(id, f);
+                yield return (stripped != json && t3.Modulation.GetKindById(id) == ModulatorKind.Scope
                               && G(13) == 1000f && G(14) == 0f && G(16) == 1f && G(17) == 0f && G(18) == 76f,
                     "scope: an older project opens with the default settings");
             }

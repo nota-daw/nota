@@ -13,12 +13,16 @@
 // not deleted.
 
 using Nota.Application.Localization;
+using Nota.Application.Samples;
+using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
 /// <summary>An audio clip read for separation: its shape, and the source audio to separate.</summary>
 public sealed class StemSource : StemJob
 {
+    public required Track Track { get; init; }
+    public required AudioClipInfo SourceClip { get; init; }
     public required AudioClipDto Shape { get; init; }        // the clip, for the stem clips to copy
     public required double SampleRate { get; init; }
     public required long SourceFrames { get; init; }          // the whole source's length
@@ -39,7 +43,7 @@ public sealed class StemFiles : StemResult
     }
 }
 
-public sealed class ClipAi(IAudioEngine engine, IModelStore models) : IClipAi
+public sealed class ClipAi(TrackCollection tracks, AudioIo audio, EditHistory history, SampleProvenance samples, IModelStore models) : IClipAi
 {
     // Unwarped clips: separate only the region the clip plays, plus a second either side so the
     // model hears some context at the edges.
@@ -57,13 +61,14 @@ public sealed class ClipAi(IAudioEngine engine, IModelStore models) : IClipAi
 
     public StemJob ReadStemSource(int trackId, int clipIndex)
     {
-        if (!engine.TryGetAudioClipInfo(trackId, clipIndex, out var ac))
+        var track = tracks.FindById(trackId) ?? throw new InvalidOperationException("That isn't an audio clip.");
+        if (!track.Clips.TryGetAudioClipInfo(clipIndex, out var ac))
             throw new InvalidOperationException("That isn't an audio clip.");
-        if (!engine.TryGetSampleInfo(ac.SampleId, out var si) || si.Frames <= 0 || si.Channels <= 0 || si.SampleRate <= 0)
+        if (!audio.TryGetSampleInfo(ac.SampleId, out var si) || si.Frames <= 0 || si.Channels <= 0 || si.SampleRate <= 0)
             throw new InvalidOperationException("This clip has no audio to separate.");
 
         long from = 0, to = si.Frames;
-        if (ac.WarpEnabled == 0)
+        if (!ac.WarpEnabled)
         {
             long margin = (long)(MarginSeconds * si.SampleRate);
             long start = (long)Math.Floor(ac.SourceOffsetFrames);
@@ -76,7 +81,7 @@ public sealed class ClipAi(IAudioEngine engine, IModelStore models) : IClipAi
         if (to - from < si.SampleRate * 0.1)
             throw new InvalidOperationException("This clip is too short to separate.");
 
-        var data = engine.ReadSample(ac.SampleId);
+        var data = audio.ReadSample(ac.SampleId);
         int ch = si.Channels, n = (int)(to - from);
         var left = new float[n];
         var right = new float[n];
@@ -88,12 +93,13 @@ public sealed class ClipAi(IAudioEngine engine, IModelStore models) : IClipAi
             right[i] = ch > 1 ? data[at + 1] : data[at];
         }
 
-        string name = engine.GetClipName(trackId, clipIndex) is { Length: > 0 } cn ? cn
-                    : engine.GetTrackName(trackId) is { Length: > 0 } tn ? tn : "Audio";
+        string name = track.Clips.GetName(clipIndex) is { Length: > 0 } cn ? cn
+                    : track.Name is { Length: > 0 } tn ? tn : "Audio";
         return new StemSource
         {
             TrackId = trackId, ClipIndex = clipIndex, Name = name,
-            Shape = AudioClipState.Capture(engine, trackId, clipIndex, ac),
+            Track = track, SourceClip = ac,
+            Shape = AudioClipState.Capture(track, clipIndex, ac),
             SampleRate = si.SampleRate, SourceFrames = si.Frames, From = from, Left = left, Right = right,
         };
     }
@@ -144,36 +150,41 @@ public sealed class ClipAi(IAudioEngine engine, IModelStore models) : IClipAi
     {
         var src = (StemSource)job;
         var files = (StemFiles)stems;
-        int srcIndex = -1, parent = -1;
-        for (int i = 0; i < engine.TrackCount; i++)
-            if (engine.TryGetTrackInfo(i, out var ti) && ti.Id == src.TrackId) { srcIndex = i; parent = ti.GroupId; break; }
-        if (srcIndex < 0) throw new InvalidOperationException("The clip's track is gone.");
+        var srcTrack = src.Track;
+        if (!tracks.Contains(srcTrack) || !srcTrack.TryGetSnapshot(out var srcSnapshot, out int srcIndex))
+            throw new InvalidOperationException("The clip's track is gone.");
+        if (!srcTrack.Clips.TryGetAudioClipInfo(src.ClipIndex, out var currentClip) || currentClip != src.SourceClip)
+            throw new InvalidOperationException("The clip changed while separating its stems.");
+        Track? parent = srcSnapshot.GroupId >= 0 ? tracks.FindById(srcSnapshot.GroupId) : null;
 
-        engine.BeginUndoGroup();
+        history.BeginGroup();
         try
         {
             var ids = new int[StemSeparator.Stems.Length];
             for (int s = 0; s < ids.Length; s++)
             {
-                int id = engine.AddAudioTrack();
-                ids[s] = id;
-                engine.SetTrackName(id, StemSeparator.Stems[s]);
-                if (parent >= 0) engine.SetTrackGroup(id, parent);
-                engine.MoveTrack(id, srcIndex + 1 + s);
+                var stemTrack = tracks.AddAudio();
+                ids[s] = stemTrack.Id;
+                stemTrack.Name = StemSeparator.Stems[s];
+                if (parent is not null) tracks.SetGroup(stemTrack, parent);
+                tracks.Move(stemTrack, srcIndex + 1 + s);
                 var shape = Clone(src.Shape);
                 shape.Name = $"{src.Name} {StemSeparator.Stems[s]}";
                 shape.Active = true;
-                if (AudioClipState.Restore(engine, id, shape, files.Paths[s]) < 0)
+                int ci = AudioClipState.Restore(stemTrack, shape, files.Paths[s]);
+                if (ci < 0)
                     throw new InvalidOperationException("Nota couldn't load the separated stems.");
+                if (stemTrack.Clips.TryGetAudioClipInfo(ci, out var info))
+                    samples.RememberSource(info.SampleId, files.Paths[s]);
             }
-            int group = engine.CreateGroup(ids);
-            if (group > 0) engine.SetTrackName(group, $"{src.Name} Stems");
-            engine.SetClipActive(src.TrackId, src.ClipIndex, false);
-            return group;
+            var group = tracks.Group(ids);
+            if (group is not null) group.Name = $"{src.Name} Stems";
+            srcTrack.Clips.SetActive(src.ClipIndex, false);
+            return group?.Id ?? -1;
         }
         finally
         {
-            engine.EndUndoGroup();
+            history.EndGroup();
         }
     }
 

@@ -7,20 +7,22 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Application.Samples;
+using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
 internal static class SamplerPresetSource
 {
-    internal static PresetSamplerSource? Capture(IAudioEngine engine, NotaSamplerInfo sampler)
+    internal static PresetSamplerSource? Capture(AudioIo audio, SampleProvenance samples, in SamplerInfo sampler)
     {
-        if (sampler.SampleId == 0 || !engine.TryGetSampleInfo(sampler.SampleId, out var info)) return null;
-        float[] pcm = engine.ReadSample(sampler.SampleId);
-        return pcm.Length == 0 ? null : new(engine.SampleName(sampler.SampleId), sampler.RootNote,
-            BundleContent.WavSampleRate(info), info.Channels, Convert.ToBase64String(MemoryMarshal.AsBytes(pcm.AsSpan())));
+        if (sampler.SampleId == 0 || !audio.TryGetSampleInfo(sampler.SampleId, out var info)) return null;
+        float[] pcm = audio.ReadSample(sampler.SampleId);
+        return pcm.Length == 0 ? null : new(samples.GetName(sampler.SampleId), sampler.RootNote,
+            BundleContent.WavSampleRate(info.SampleRate), info.Channels, Convert.ToBase64String(MemoryMarshal.AsBytes(pcm.AsSpan())));
     }
 
-    internal static string Apply(PresetDocument preset, IAudioEngine engine, int track, bool undoable)
+    internal static string Apply(PresetDocument preset, Track track, EditHistory history, SampleProvenance samples, bool undoable)
     {
         if (preset.StateBase64.Length == 0) return "";
         byte[] state;
@@ -28,33 +30,67 @@ internal static class SamplerPresetSource
         catch (FormatException) { return Loc.T("device.sampler.invalid_preset_state"); }
         if (state.Length < 24) return Loc.T("device.sampler.invalid_preset_state");
 
-        if (undoable) engine.BeginUndoGroup();
+        if (undoable) history.BeginGroup();
         try
         {
+            var devices = track.Devices;
             if (preset.SamplerSource is { } source)
             {
                 string? path = Prepare(source);
-                if (path is null || !engine.SetTrackSamplerSample(track, path, source.RootNote))
+                if (path is null || !track.SetSamplerSample(path, source.RootNote))
                     return Loc.F("persistence.preset.couldnt_load_the_sample", source.Name);
-                if (source.Name.Length > 0 && engine.TryGetSamplerInfo(track, out var loaded))
-                    engine.SetSampleName(loaded.SampleId, source.Name);
+                if (track.TryGetSamplerInfo(out var loaded))
+                {
+                    samples.RememberSample(loaded.SampleId, path, keepBundleCopy: true);
+                    if (source.Name.Length > 0) samples.SetName(loaded.SampleId, source.Name);
+                }
 
                 // Replacing a source publishes a new instrument. The preceding
                 // graph checkpoint already owns the complete old patch.
-                engine.SetPluginState(track, -1, state);
+                devices.SetPluginState(-1, state);
             }
             else if (undoable)
             {
-                for (int i = 0; i < engine.PluginParamCount(track, -1); i++)
-                    if (PresetService.TrySamplerPresetParam(true, preset.NamedParams, engine.PluginParamId(track, -1, i), out float value))
-                        engine.PluginParamSet(track, -1, i, value);
-                engine.SetInstrumentStateUndoable(track, SamplerSliceProgram.Read(state).Encode());
+                int count = devices.GetPluginParameterCount(-1);
+                for (int i = 0; i < count; i++)
+                    if (PresetService.TrySamplerPresetParam(true, preset.NamedParams, devices.GetPluginParameterId(-1, i), out float value))
+                        devices.SetPluginParameter(-1, i, value);
+                track.SetInstrumentStateUndoable(SamplerSliceProgram.Read(state).Encode());
             }
             else
-                engine.SetPluginState(track, -1, state);
+                devices.SetPluginState(-1, state);
             return "";
         }
-        finally { if (undoable) engine.EndUndoGroup(); }
+        finally { if (undoable) history.EndGroup(); }
+    }
+
+    internal static string ApplyToChain(PresetDocument preset, Nota.Engine.ChainInstrument instrument,
+        Nota.Application.Samples.SampleProvenance samples, Action<Nota.Engine.ChainInstrument>? onReplaced = null)
+    {
+        byte[] state;
+        try { state = Convert.FromBase64String(preset.StateBase64); }
+        catch (FormatException) { return Loc.T("device.sampler.invalid_preset_state"); }
+        if (state.Length < 24) return Loc.T("device.sampler.invalid_preset_state");
+
+        if (preset.SamplerSource is { } source)
+        {
+            string? path = Prepare(source);
+            if (path is null || instrument.ReplaceSamplerSample(path, source.RootNote) is not { } replacement)
+                return Loc.F("persistence.preset.couldnt_load_the_sample", source.Name);
+            if (source.Name.Length > 0 && replacement.TryGetSamplerInfo(out var loaded))
+                samples.SetName(loaded.SampleId, source.Name);
+            replacement.RestoreStateUndoable(state);
+            onReplaced?.Invoke(replacement);
+        }
+        else
+        {
+            var target = instrument.Target;
+            for (int i = 0; i < target.ParameterCount; i++)
+                if (PresetService.TrySamplerPresetParam(true, preset.NamedParams, instrument.GetParameterId(i), out float value))
+                    target.TrySetParameter(i, value);
+            instrument.RestoreStateUndoable(SamplerSliceProgram.Read(state).Encode());
+        }
+        return "";
     }
 
     private static string? Prepare(PresetSamplerSource source)

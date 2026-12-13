@@ -14,7 +14,6 @@ using Nota.Application;
 namespace Nota.App;
 
 internal sealed class DeviceCardContext(
-    IAudioEngine engine,
     int trackId,
     Action<Action> addDeviceRefresher,
     Action notifyChanged,
@@ -35,8 +34,28 @@ internal sealed class DeviceCardContext(
     Action? rackCopied = null,
     bool canXl = false,
     bool popout = false,
-    Func<double>? editBeat = null)
+    Func<double>? editBeat = null,
+    ModularCardSize? modularSize = null,
+    Nota.Engine.Track? targetTrack = null,
+    Nota.Engine.EffectRack? nestedDrumRack = null,
+    Nota.Engine.DeviceEditTarget? rackEffect = null,
+    Func<int, MidiTarget?>? rackEffectLearnTarget = null,
+    bool chainEffect = false,
+    Nota.Engine.TrackCollection? tracks = null,
+    Nota.Engine.ChainInstrument? chainInstrument = null,
+    Func<int, MidiTarget?>? rackInstrumentLearnTarget = null,
+    Nota.Engine.MidiIo? midi = null,
+    Nota.Engine.Transport? transport = null,
+    Nota.Engine.AudioIo? audio = null,
+    Nota.Application.Samples.SampleProvenance? samples = null,
+    Nota.Engine.Mixer? mixer = null,
+    Nota.Engine.EditHistory? history = null,
+    Action? servicePluginLoads = null,
+    Action<Nota.Engine.ChainInstrument>? onChainInstrumentReplaced = null)
 {
+    // The card body and header share the editor so both follow replacements made by the card.
+    private InstrumentCardEditing? _instrumentEdit;
+
     /// <summary>True for a card in a track's own chain, where XL can open the panel above it
     /// (specs/085); false in racks and pop-out windows.</summary>
     public bool CanXl => canXl;
@@ -45,9 +64,67 @@ internal sealed class DeviceCardContext(
     /// whatever the card's size, and stretches to the window.</summary>
     public bool Popout => popout;
 
-    public IAudioEngine Engine => engine;
     public int TrackId => trackId;
-    public double EditBeat => editBeat?.Invoke() ?? engine.PositionBeats;
+    public Nota.Engine.Track? TargetTrack => targetTrack;
+    public Nota.Engine.DeviceChain? Devices => targetTrack is { IsAvailable: true } t ? t.Devices : null;
+    public Nota.Engine.TrackCollection? Tracks => tracks;
+    public Nota.Engine.MidiIo? Midi => midi;
+    public Nota.Engine.Transport? Transport => transport;
+    public Nota.Engine.AudioIo? Audio => audio;
+    public Nota.Engine.Mixer? Mixer => mixer;
+    public Nota.Engine.EditHistory? History => history;
+    public Nota.Application.Samples.SampleProvenance? Samples => samples;
+    public Nota.Engine.EffectRack? NestedDrumRack => nestedDrumRack;
+    public bool IsChainEffect => chainEffect;
+    public void ServicePluginLoads() => servicePluginLoads?.Invoke();
+    public InstrumentCardEditing EditInstrument() => _instrumentEdit ??= new(this, chainInstrument);
+    public void NotifyChainInstrumentReplaced(Nota.Engine.ChainInstrument instrument) => onChainInstrumentReplaced?.Invoke(instrument);
+    public MidiTarget? RackInstrumentLearnTarget(int parameter) => rackInstrumentLearnTarget?.Invoke(parameter);
+    public EffectCardEditing EditEffect(int index) => new(this, index, rackEffect, rackEffectLearnTarget);
+    public double EditBeat => editBeat?.Invoke() ?? transport?.PositionBeats ?? 0.0;
+
+    public CardSize EffectSize(int index)
+    {
+        if (modularSize is { } size) return size.IsMini ? CardSize.S : CardSize.L;
+        if (rackEffect is null) return Devices is { } d ? DeviceView.Size(d, index) : CardSize.L;
+        int parameter = RackEffectViewParameter();
+        if (!rackEffect.TryGetParameter(parameter, out float value)) return CardSize.L;
+        return (int)MathF.Round(value) switch { 1 => CardSize.S, 2 => CardSize.XL, _ => CardSize.L };
+    }
+
+    private int RackEffectViewParameter()
+    {
+        if (rackEffect is null) return -1;
+        for (int p = rackEffect.ParameterCount - 1; p >= 0; p--)
+            if (rackEffect.GetParameterName(p) == DeviceView.ParamName) return p;
+        return -1;
+    }
+
+    public bool InstrumentIsMini => modularSize?.IsMini ?? EditInstrument().IsMini;
+
+    public bool MidiIsMini(int index, int sizeParam) => modularSize?.IsMini
+        ?? (Devices is { } d
+            && d.GetMidiEffectParameterCount(index) > sizeParam
+            && d.GetMidiEffectParameter(index, sizeParam) >= 0.5f);
+
+    public void SetEffectMini(int index, bool mini)
+    {
+        if (modularSize is { } size) size.SetMini(mini);
+        else if (rackEffect is { } target) target.TrySetParameter(RackEffectViewParameter(), mini ? 1f : 0f);
+        else if (Devices is { } d) DeviceView.SetMini(d, index, mini);
+    }
+
+    public void SetInstrumentMini(bool mini)
+    {
+        if (modularSize is { } size) size.SetMini(mini);
+        else EditInstrument().SetMini(mini);
+    }
+
+    public void SetMidiMini(int index, int sizeParam, bool mini)
+    {
+        if (modularSize is { } size) size.SetMini(mini);
+        else if (Devices is { } d) d.SetMidiEffectParameter(index, sizeParam, mini ? 1f : 0f);
+    }
 
     /// <summary>The shipped preset library — rack chain full-UI popups list their kind's presets from it.</summary>
     public IFactoryPresets? Factory => factory;
@@ -106,6 +183,9 @@ internal sealed class DeviceCardContext(
     /// <summary>A rack chain device went onto the shared device clipboard.</summary>
     public void RackCopied() => rackCopied?.Invoke();
 }
+
+/// <summary>Size to render for a Modular node and the callback that updates its layout.</summary>
+internal sealed record ModularCardSize(bool IsMini, Action<bool> SetMini);
 
 /// <summary>A device in a rack chain: the rack (its RackDev address), the chain, the section
 /// (audio effects or MIDI effects) and the index in it (specs/042).</summary>

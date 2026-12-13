@@ -18,8 +18,9 @@ engine embeddable and the UI replaceable.
 |  Nota.App             Avalonia views, windows, input, device cards  |
 |  Nota.Presentation    view-models                                   |
 |  Nota.Mcp             MCP server (AI drives the app)                |
-|  Nota.Infrastructure  P/Invoke interop, .nota persistence, services |
+|  Nota.Infrastructure  app adapters, .nota persistence, services    |
 |  Nota.Application     ports (interfaces), use cases                 |
+|  Nota.Engine          standalone C# API and engine bindings        |
 +-------------------------------+-------------------------------------+
                                 |  C ABI  (nota/nota_engine.h)
 +-------------------------------+-------------------------------------+
@@ -35,7 +36,8 @@ engine embeddable and the UI replaceable.
 | Path | What lives there |
 |---|---|
 | `src/managed/Nota.Application` | Ports (interfaces) and use cases. Has no project dependencies. |
-| `src/managed/Nota.Infrastructure` | P/Invoke interop (`Interop/`), `.nota` project persistence, device services. |
+| `src/managed/Nota.Infrastructure` | App adapters, `.nota` project persistence, device services. |
+| `src/managed/Nota.Engine` | Standalone C# engine API, handle ownership and C ABI bindings. |
 | `src/managed/Nota.Presentation` | View-models. |
 | `src/managed/Nota.App` | Avalonia views, windows, device cards, input handling. Composition root. |
 | `src/managed/Nota.Mcp` | MCP server so an AI agent can drive the app. Off unless enabled in Preferences. |
@@ -54,9 +56,11 @@ engine embeddable and the UI replaceable.
 | `tests/Nota.SmokeTest` | End-to-end smoke test driven through the C ABI. |
 | `scripts` | Per-platform build and packaging scripts. |
 
-Managed dependency direction is strictly inward:
-`App -> Presentation -> Application`, with `Infrastructure` implementing
-Application's ports. Nothing outside `Nota.Infrastructure/Interop` may touch the engine.
+`Nota.App` composes Application, Presentation, Infrastructure, MCP, Remote and Engine.
+Presentation, Infrastructure, MCP and Remote each reference Application and Engine.
+Application references Engine for engine-driven use cases. Infrastructure implements the
+application ports for persistence and desktop services. The standalone Engine library has no
+managed Nota project dependencies.
 
 ## Architecture rules (AR-*)
 
@@ -75,9 +79,21 @@ engine internals.
 ## The C ABI boundary
 
 `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` is the entire contract. The managed
-side reaches it only through `Nota.Infrastructure/Interop`. The ABI is sliced across
-several translation units by concern: `nota_engine_core.cpp`, `_audio`, `_track`,
-`_device`, `_rack`, `_session`, `_automation`, `_modulation`.
+side reaches it through `Nota.Engine/Interop`. Native entry
+points are grouped by concern in `nota_engine_core.cpp`, `_audio`, `_track`, `_device`,
+`_rack`, `_session`, `_automation`, and `_modulation`.
+
+The standalone `Nota.Engine` library groups its public C# API by engine capability. P/Invoke,
+native wire layouts and opaque handle ownership stay internal. The desktop composition root owns
+the live engine and passes focused capabilities or engine entities to features. Multi-capability
+workflows that take the root are named in the smoke boundary check. Device editors use
+`DeviceEditTarget` to bind a device to its owner and project generation. Project and preset
+persistence map their document types to public capabilities. Sample provenance belongs to the
+project workflow. The smoke harnesses own their engine instances and exercise the same API.
+Run `dotnet run --project tests/Nota.SmokeTest -- --engine-boundary` to check retired
+symbols, dependency direction and ABI import placement.
+See the [managed API contract](specs/129-managed-engine-library/contracts/managed-engine.md)
+for identity, threading and native runtime requirements. Platform interop stays with its owning service.
 
 CMake generates the linker filters that expose the `nota_*` C ABI on macOS and Linux.
 Restricting exports keeps the dynamic loader from coalescing visible weak symbols with

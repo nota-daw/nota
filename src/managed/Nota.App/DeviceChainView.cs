@@ -9,6 +9,7 @@
 // Sends card (M6-1) and a dashed "+ Add device" target. Reads over the engine's
 // device API; edits go straight to the engine.
 
+using Nota.Engine;
 using System;
 using System.Globalization;
 using Avalonia;
@@ -42,7 +43,6 @@ public sealed partial class DeviceChainView : UserControl
     /// <summary>Raised to save a rack chain's instrument as a preset; arg is the chain index.</summary>
     public event Action<int>? RackPresetSaveRequested;
 
-    private readonly IAudioEngine _engine;
     private readonly IFactoryPresets _factory;
     private readonly IPluginCatalog? _catalog;   // maps a copied plugin's id → catalog index for paste
     private readonly IDrumKits? _kits;           // the Drum Rack card's preset list
@@ -70,7 +70,10 @@ public sealed partial class DeviceChainView : UserControl
 
     /// <summary>Raised to save a device/instrument as a preset (M7-4c); arg is the
     /// device index, or -1 for the track's instrument. MainWindow does the prompt+save.</summary>
-    public event Action<int>? PresetSaveRequested;
+    public event Action<PresetSurfaceKind, int>? PresetSaveRequested;
+
+    private void RequestTrackPresetSave(int index) =>
+        PresetSaveRequested?.Invoke(index < 0 ? PresetSurfaceKind.Instrument : PresetSurfaceKind.Effect, index);
 
     /// <summary>Raised when a browser item is dropped on the device panel; MainWindow
     /// routes it (effect → the shown track at the target slot; instrument → replaces the
@@ -107,9 +110,31 @@ public sealed partial class DeviceChainView : UserControl
         Margin = new Thickness(2),
     };
 
-    public DeviceChainView(IAudioEngine engine, IFactoryPresets factory, IPluginCatalog? catalog = null, IDrumKits? kits = null, IMosaicPacks? mosaic = null)
+    private readonly Nota.Engine.TrackCollection _tracks;
+    private readonly Nota.Engine.AudioIo _audio;
+    private readonly Nota.Engine.MidiIo? _midi;
+    private readonly Nota.Engine.Transport? _transport;
+    private readonly Nota.Engine.Mixer? _mixer;
+    private readonly Nota.Engine.EditHistory? _history;
+    private readonly Nota.Application.Samples.SampleProvenance _samples;
+    private readonly Action? _servicePluginLoads;
+    private Nota.Engine.Track? CurrentTrack => _trackId > 0 ? _tracks.FindById(_trackId) : null;
+    private Nota.Engine.DeviceChain? CurrentDevices => CurrentTrack?.Devices;
+
+    public DeviceChainView(Nota.Engine.TrackCollection tracks, IFactoryPresets factory, Nota.Engine.AudioIo audio,
+        IPluginCatalog? catalog = null, IDrumKits? kits = null, IMosaicPacks? mosaic = null,
+        Nota.Engine.MidiIo? midi = null, Nota.Engine.Transport? transport = null,
+        Nota.Engine.Mixer? mixer = null, Nota.Engine.EditHistory? history = null,
+        Nota.Application.Samples.SampleProvenance? samples = null, Action? servicePluginLoads = null)
     {
-        _engine = engine;
+        _tracks = tracks;
+        _audio = audio;
+        _midi = midi;
+        _transport = transport;
+        _mixer = mixer ?? App.Services?.GetService(typeof(Nota.Engine.Mixer)) as Nota.Engine.Mixer;
+        _history = history ?? App.Services?.GetService(typeof(Nota.Engine.EditHistory)) as Nota.Engine.EditHistory;
+        _samples = samples ?? new(tracks);
+        _servicePluginLoads = servicePluginLoads;
         _factory = factory;
         _catalog = catalog;
         _kits = kits;
@@ -181,22 +206,12 @@ public sealed partial class DeviceChainView : UserControl
     public int TrackId => _trackId;
 
     private bool IsInstrumentTrack(int trackId)
-    {
-        int n = _engine.TrackCount;
-        for (int i = 0; i < n; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId) return ti.IsInstrument;
-        return false;
-    }
+        => _tracks.FindById(trackId) is { } track && track.TryGetSnapshot(out var ti) && ti.Kind == Nota.Engine.TrackKind.Instrument;
 
-    private bool IsReturnTrack(int trackId) => _engine.TrackReturnIndex(trackId) >= 0;
+    private bool IsReturnTrack(int trackId) => _tracks.GetReturnIndex(trackId) >= 0;
 
     private bool IsGroupTrack(int trackId)
-    {
-        int n = _engine.TrackCount;
-        for (int i = 0; i < n; i++)
-            if (_engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId) return ti.IsGroup;
-        return false;
-    }
+        => _tracks.FindById(trackId) is { } track && track.TryGetSnapshot(out var ti) && ti.Kind == Nota.Engine.TrackKind.Group;
 
     // Clearing the row takes cards out of the tree, and a card losing pointer capture can
     // ask for a rebuild from inside this one; the nested call then filled the row and this
@@ -224,22 +239,22 @@ public sealed partial class DeviceChainView : UserControl
         _instLiveViz = null; _instFaders.Clear();   // rebuilt only when a built-in instrument card is shown
         _deviceLiveRefreshers.Clear();               // compressor GR meter/curve
         _rackParamRefreshers.Clear();                // rack chain param faders (macro live-follow)
-        int devCount = _trackId > 0 ? _engine.TrackDeviceCount(_trackId) : 0;
+        int devCount = CurrentDevices?.AudioEffectCount ?? 0;
         _xlIndex = ResolveXl();
         BuildXl(devCount);
         if (_trackId <= 0) { _row.Children.Add(Hint(Loc.T("device_chain.select_a_track"))); return; }
 
         // MIDI effects sit before the instrument (they shape the note stream).
-        int midiCount = _engine.TrackMidiEffectCount(_trackId);
-        _sel.Prune(midiCount, IsInstrumentTrack(_trackId), _engine.TrackDeviceCount(_trackId));   // an edit elsewhere shrank the chain
+        int midiCount = CurrentDevices?.MidiEffectCount ?? 0;
+        _sel.Prune(midiCount, IsInstrumentTrack(_trackId), CurrentDevices?.AudioEffectCount ?? 0);   // an edit elsewhere shrank the chain
         for (int i = 0; i < midiCount; i++) _row.Children.Add(Card(MidiDeviceCard(i, midiCount), FocusSection.Midi, i));
 
         if (IsInstrumentTrack(_trackId)) _row.Children.Add(Card(_instrumentCard = InstrumentCard(), FocusSection.Instrument, -1));
 
-        int count = _engine.TrackDeviceCount(_trackId);
+        int count = CurrentDevices?.AudioEffectCount ?? 0;
         for (int i = 0; i < count; i++) _row.Children.Add(Card(DeviceCard(i, count), FocusSection.Audio, i));
 
-        int returns = _engine.ReturnTrackCount;
+        int returns = _tracks.ReturnCount;
         if (returns > 0 && !IsReturnTrack(_trackId) && !IsGroupTrack(_trackId)) _row.Children.Add(SendsCard());
 
         _row.Children.Add(AddDeviceCard());
@@ -256,10 +271,11 @@ public sealed partial class DeviceChainView : UserControl
 
     private Control DeviceCard(int index, int count)
     {
-        int kind = _engine.TrackDeviceBuiltinKind(_trackId, index);
-        bool bypassed = _engine.DeviceBypassed(_trackId, index);
-        string name = _engine.DeviceName(_trackId, index);
-        if (_engine.DeviceFolded(_trackId, index)) return FoldedStrip(ChainKind.Effect, index, name, bypassable: true, bypassed);   // built-in or plug-in
+        if (CurrentDevices is not { } d) return new Border();
+        int kind = d.GetAudioEffectBuiltinKind(index);
+        bool bypassed = d.IsAudioEffectBypassed(index);
+        string name = d.GetAudioEffectName(index);
+        if (d.IsDeviceFolded(index)) return FoldedStrip(ChainKind.Effect, index, name, bypassable: true, bypassed);   // built-in or plug-in
         if (index == _xlIndex) return XlPlaceholder(index, count, kind, name, bypassed);   // its editor is in the XL panel (specs/085)
         if (kind >= 0 && InWindow(index)) return WindowPlaceholder(index, count, kind, name, bypassed);   // ... or in its own window
 
@@ -272,7 +288,7 @@ public sealed partial class DeviceChainView : UserControl
         if (kind == 5)   // Audio Effect Rack — full-bleed body (fills the shell; no body inset
         {                // that would overflow its fixed width and skew hit-testing).
             body = new RackCardView(NewCardContext()).BuildEffectRackBody(index); width = 700; fullBleed = true;
-            int chains = _engine.RackDevChainCount(_trackId, index);
+            int chains = d.EffectRackAt(index).ChainCount;
             tag = Loc.Plural("device_chain.rack_chains", chains);
         }
         else
@@ -280,7 +296,7 @@ public sealed partial class DeviceChainView : UserControl
             var strategy = _cardFactory.Resolve(kind);
             var bodyCtx = NewCardContext();
             body = strategy.Build(bodyCtx, index);
-            width = strategy.AutoWidth ? double.NaN : strategy.WidthFor(_engine, _trackId, index);   // NaN → card sizes to content
+            width = strategy.AutoWidth ? double.NaN : strategy.WidthFor(bodyCtx, index);   // NaN → card sizes to content
             headerExtra = strategy.HeaderAccessory(bodyCtx, index);
             // A device that opens in XL also opens in its own window: the pop-out key after the size.
             if (strategy.SupportsXl) headerExtra = HeaderKeys(headerExtra, PopOutKey(index));
@@ -299,10 +315,10 @@ public sealed partial class DeviceChainView : UserControl
     // A fresh seam over this view's engine/track + live-refresh registry + orchestration
     // callbacks, handed to a card strategy. Cheap; only built while (re)building the row.
     private DeviceCardContext NewCardContext()
-        => new(_engine, _trackId, _deviceLiveRefreshers.Add, () => Changed?.Invoke(),
+        => new(_trackId, _deviceLiveRefreshers.Add, () => Changed?.Invoke(),
                (i, k, v, f) => _instFaders.Add((i, k, v, f)),
                viz => _instLiveViz = viz,
-               i => PresetSaveRequested?.Invoke(i),
+               RequestTrackPresetSave,
                () => _rackSelChain, v => _rackSelChain = v,
                _rackParamRefreshers.Add,
                () => { foreach (var r in _rackParamRefreshers) r(); },
@@ -314,7 +330,8 @@ public sealed partial class DeviceChainView : UserControl
                () => _rackSel,
                SelectRackDevice,
                RackCopied,
-               canXl: true, editBeat: EditBeat);
+               canXl: true, editBeat: EditBeat, targetTrack: _tracks.FindById(_trackId), tracks: _tracks, midi: _midi, transport: _transport, audio: _audio, samples: _samples,
+               mixer: _mixer, history: _history, servicePluginLoads: _servicePluginLoads);
 
     // ---- instrument / sends / add ----------------------------------------
 
@@ -327,29 +344,31 @@ public sealed partial class DeviceChainView : UserControl
     {
         var columns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = SendColumnGap, VerticalAlignment = VerticalAlignment.Center };
         int shown = 0;
-        for (int i = 0; i < _engine.TrackCount; i++)
+        var track = CurrentTrack;
+        if (track is not null)
+        for (int i = 0; i < _tracks.Count; i++)
         {
-            if (!_engine.TryGetTrackInfo(i, out var ti) || !ti.IsReturn) continue;
-            int bus = _engine.TrackReturnIndex(ti.Id);
+            if (!_tracks.TryGetSnapshot(i, out var ti) || ti.Kind != Nota.Engine.TrackKind.Return) continue;
+            int bus = _tracks.GetReturnIndex(ti.Id);
             if (bus < 0) continue;
             char letter = (char)('A' + bus);
-            string returnName = TrackNames.Of(_engine, ti);
+            string returnName = TrackNames.Of(_tracks, ti);
 
-            var value = new TextBlock { Text = Pct(_engine.GetTrackSend(_trackId, bus)), Foreground = TextPrimary };
+            var value = new TextBlock { Text = Pct(track.GetSend(bus)), Foreground = TextPrimary };
             value.BindResource(TextBlock.FontFamilyProperty, "Font.Measure");
-            var knob = new Knob(_engine.GetTrackSend(_trackId, bus), 1.0) { Accent = true, Default = 0, Format = v => Pct((float)v) };
+            var knob = new Knob(track.GetSend(bus), 1.0) { Accent = true, Default = 0, Format = v => Pct((float)v) };
             int b = bus;
-            SendControl.Attach(knob, _engine, _trackId, b, v => value.Text = Pct((float)v));   // undoable, writes automation (specs/072)
+            SendControl.Attach(knob, track, b, v => value.Text = Pct((float)v));   // undoable, writes automation (specs/072)
             // Follow the Session / Mixer send faders and automation (#138).
             _deviceLiveRefreshers.Add(() =>
             {
                 if (knob.Dragging) return;
-                float v = _engine.GetTrackSend(_trackId, b);
+                float v = track.GetSend(b);
                 if (Math.Abs(v - knob.Value) > 1e-3) { knob.Value = v; value.Text = Pct(v); }
             });
 
             // The return's colour and letter over the knob, so the column reads as that bus.
-            int colorIdx = ArrangementView.EffectiveColorIndex(_engine, ti.Id);
+            int colorIdx = ArrangementView.EffectiveColorIndex(_tracks, ti.Id);
             var swatch = new Border
             {
                 Width = 8, Height = 8, CornerRadius = NotaRadius.Fine, VerticalAlignment = VerticalAlignment.Center,
@@ -375,9 +394,9 @@ public sealed partial class DeviceChainView : UserControl
             _deviceLiveRefreshers.Add(() =>
             {
                 if (++tick % 15 != 0) return;
-                int c = ArrangementView.EffectiveColorIndex(_engine, retId);
+                int c = ArrangementView.EffectiveColorIndex(_tracks, retId);
                 if (c != colorIdx) { colorIdx = c; swatch.Background = ArrangementView.TrackBrush(c); }
-                string n = _engine.GetTrackName(retId);
+                string n = _tracks.FindById(retId)?.Name ?? "";
                 if (n.Length > 0 && n != shownName) { shownName = n; nameLbl.Text = NotaText.Label(n); ToolTip.SetTip(column, Loc.F("session.mixer.send_n", letter, n)); }
             });
             columns.Children.Add(column);

@@ -22,40 +22,40 @@ internal static class DeviceRemoveUndoTests
         foreach (var r in Latency()) yield return r;
     }
 
-    private static string Chain(NotaEngine e, int t)
+    private static string Chain(Nota.Engine.Engine e, int t)
     {
-        var k = new int[e.TrackDeviceCount(t)];
-        for (int i = 0; i < k.Length; i++) k[i] = e.TrackDeviceBuiltinKind(t, i);
+        var k = new int[e.Tracks.FindById(t)?.Devices.AudioEffectCount ?? 0];
+        for (int i = 0; i < k.Length; i++) k[i] = e.Tracks.FindById(t)?.Devices.GetAudioEffectBuiltinKind(i) ?? -1;
         return string.Join(",", k);
     }
 
     private static IEnumerable<(bool, string)> Restore()
     {
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentTrack();
-        e.SetTrackBuiltinInstrument(t, 0);
-        e.AddBuiltinDevice(t, Eq8);
-        int c = e.AddBuiltinDevice(t, Compressor);
-        e.AddBuiltinDevice(t, Reverb);
-        e.DeviceSetParam(t, c, 0, -30f);   // threshold
-        e.DeviceSetParam(t, c, 1, 8f);     // ratio
-        e.SetDeviceBypassed(t, c, true);
-        int m = e.AddMidiEffect(t, Arp);
-        e.MidiEffectSetParam(t, m, 1, 3f);
-        float arpParam = e.MidiEffectGetParam(t, m, 1);
+        using var e = new Nota.Engine.Engine();
+        int t = e.Tracks.AddInstrument().Id;
+        e.Tracks.FindById(t)?.Devices.TrySetBuiltinInstrument(0);
+        e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(Eq8);
+        int c = e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(Compressor) ?? -1;
+        e.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(Reverb);
+        e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(c, 0, -30f);   // threshold
+        e.Tracks.FindById(t)!.Devices.SetAudioEffectParameter(c, 1, 8f);     // ratio
+        e.Tracks.FindById(t)?.Devices.SetAudioEffectBypassed(c, true);
+        int m = e.Tracks.FindById(t)?.Devices.AddMidiEffect(Arp) ?? -1;
+        e.Tracks.FindById(t)?.Devices.SetMidiEffectParameter(m, 1, 3f);
+        float arpParam = e.Tracks.FindById(t)?.Devices.GetMidiEffectParameter(m, 1) ?? 0;
         string before = Chain(e, t);
 
-        e.RemoveDevice(t, c);
+        e.Tracks.FindById(t)!.Devices.RemoveAudioEffectOrThrow(c);
         yield return (Chain(e, t) == "0,2", $"device undo: the Compressor is removed ({Chain(e, t)})");
-        yield return (e.Undo() && Chain(e, t) == before, $"device undo: undo puts it back in place ({Chain(e, t)} vs {before})");
-        yield return (Math.Abs(e.DeviceGetParam(t, c, 0) + 30f) < 1e-3 && Math.Abs(e.DeviceGetParam(t, c, 1) - 8f) < 1e-3 && e.DeviceBypassed(t, c),
-            $"device undo: with its values and bypass (thr {e.DeviceGetParam(t, c, 0):F1}, ratio {e.DeviceGetParam(t, c, 1):F1}, bypassed {e.DeviceBypassed(t, c)})");
-        yield return (e.Redo() && Chain(e, t) == "0,2", "device undo: redo removes it again");
-        e.Undo();
+        yield return (e.History.Undo() && Chain(e, t) == before, $"device undo: undo puts it back in place ({Chain(e, t)} vs {before})");
+        yield return (Math.Abs((e.Tracks.FindById(t)?.Devices.GetAudioEffectParameter(c, 0) ?? 0) + 30f) < 1e-3 && Math.Abs((e.Tracks.FindById(t)?.Devices.GetAudioEffectParameter(c, 1) ?? 0) - 8f) < 1e-3 && (e.Tracks.FindById(t)?.Devices.IsAudioEffectBypassed(c) ?? false),
+            $"device undo: with its values and bypass (thr {e.Tracks.FindById(t)?.Devices.GetAudioEffectParameter(c, 0) ?? 0:F1}, ratio {e.Tracks.FindById(t)?.Devices.GetAudioEffectParameter(c, 1) ?? 0:F1}, bypassed {e.Tracks.FindById(t)?.Devices.IsAudioEffectBypassed(c) ?? false})");
+        yield return (e.History.Redo() && Chain(e, t) == "0,2", "device undo: redo removes it again");
+        e.History.Undo();
 
-        e.RemoveMidiEffect(t, m);
-        yield return (e.TrackMidiEffectCount(t) == 0 && e.Undo() && e.TrackMidiEffectCount(t) == 1
-                      && Math.Abs(e.MidiEffectGetParam(t, m, 1) - arpParam) < 1e-3,
+        e.Tracks.FindById(t)?.Devices.RemoveMidiEffect(m);
+        yield return ((e.Tracks.FindById(t)?.Devices.MidiEffectCount ?? 0) == 0 && e.History.Undo() && (e.Tracks.FindById(t)?.Devices.MidiEffectCount ?? 0) == 1
+                      && Math.Abs((e.Tracks.FindById(t)?.Devices.GetMidiEffectParameter(m, 1) ?? 0) - arpParam) < 1e-3,
             "device undo: a removed MIDI effect comes back with its values");
     }
 
@@ -63,44 +63,44 @@ internal static class DeviceRemoveUndoTests
     // Compressor drops that; undo (and redo) must recompute it, not keep the last value.
     private static IEnumerable<(bool, string)> Latency()
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        e.SetMetronome(false);
-        int a = e.AddInstrumentTrack();
-        e.SetTrackBuiltinInstrument(a, 0);
-        int c = e.AddBuiltinDevice(a, Compressor);
-        e.DeviceSetParam(a, c, Lookahead, 10f);
-        e.SetTrackMute(a, true);
-        int b = e.AddInstrumentTrack();
-        e.SetTrackBuiltinInstrument(b, 0);
-        int clip = e.AddMidiClip(b, 0.0, 4.0);
-        e.SetClipNotes(b, clip, new[] { new NotaNote(60, 0.0, 2.0, 1.0f) });
-        int lat = e.TrackLatencySamples(a);
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        e.Transport.SetMetronome(false);
+        int a = e.Tracks.AddInstrument().Id;
+        e.Tracks.FindById(a)?.Devices.TrySetBuiltinInstrument(0);
+        int c = e.Tracks.FindById(a)?.Devices.AddAudioEffectIndex(Compressor) ?? -1;
+        e.Tracks.FindById(a)!.Devices.SetAudioEffectParameter(c, Lookahead, 10f);
+        e.Tracks.FindById(a)?.SetMute(true);
+        int b = e.Tracks.AddInstrument().Id;
+        e.Tracks.FindById(b)?.Devices.TrySetBuiltinInstrument(0);
+        int clip = e.Tracks.FindById(b)!.Clips.AddMidi(0.0, 4.0);
+        e.Tracks.FindById(b)!.Clips.SetNotes(clip, new[] { new Nota.Engine.MidiNote(60, 0.0, 2.0, 1.0f) });
+        int lat = e.Tracks.FindById(a)?.Devices.LatencySamples ?? 0;
 
         int Onset()
         {
-            e.StopTransport();
-            e.Seek(0.0);
+            e.Transport.Stop();
+            e.Transport.Seek(0.0);
             var buf = new float[256 * 2];
-            e.RenderOffline(buf, 256);    // drain the stop / seek
-            e.RenderOffline(buf, 256);
-            e.Play();
+            e.RenderOffline(buf, 256, sampleRate: null);    // drain the stop / seek
+            e.RenderOffline(buf, 256, sampleRate: null);
+            e.Transport.Play();
             for (int done = 0; done < 48000; done += 256)
             {
-                e.RenderOffline(buf, 256);
+                e.RenderOffline(buf, 256, sampleRate: null);
                 for (int i = 0; i < 256; i++)
-                    if (Math.Abs(buf[i * 2]) > 1e-4f) { e.StopTransport(); return done + i; }
+                    if (Math.Abs(buf[i * 2]) > 1e-4f) { e.Transport.Stop(); return done + i; }
             }
-            e.StopTransport();
+            e.Transport.Stop();
             return -1;
         }
 
         int with = Onset();
-        e.RemoveDevice(a, c);
+        e.Tracks.FindById(a)!.Devices.RemoveAudioEffectOrThrow(c);
         int without = Onset();
-        e.Undo();
+        e.History.Undo();
         int undone = Onset();
-        e.Redo();
+        e.History.Redo();
         int redone = Onset();
         yield return (lat > 0 && Math.Abs(with - without - lat) <= 2,
             $"device undo: the look-ahead delays the other track and removing it doesn't ({with} vs {without}, latency {lat})");

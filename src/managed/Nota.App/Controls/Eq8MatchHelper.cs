@@ -69,9 +69,7 @@ internal static class Eq8MatchHelper
 
     /// <summary>Compute 8 balanced or peak-adaptive EQ bands matching `refSpec - srcSpec` and apply atomically in one Undo group.</summary>
     public static void ApplyMatch(
-        IAudioEngine engine,
-        int track,
-        int device,
+        EffectCardEditing edit,
         float[] srcSpec,
         float[] refSpec,
         double amountFraction = 0.75,
@@ -137,27 +135,26 @@ internal static class Eq8MatchHelper
             bands[b] = (ty, freq, delta, q);
         }
 
-        engine.BeginUndoGroup();
+        edit.BeginUndoGroup();
         try
         {
             for (int b = 0; b < EqMath.Bands; b++)
             {
-                EqActions.WriteParam(engine, track, device, Eq8.P(b, Eq8.On), Math.Abs(bands[b].Gain) > 0.25 ? 1f : 0f);
-                EqActions.WriteParam(engine, track, device, Eq8.P(b, Eq8.TypeF), bands[b].Type);
-                EqActions.WriteParam(engine, track, device, Eq8.P(b, Eq8.FreqF), (float)bands[b].Freq);
-                EqActions.WriteParam(engine, track, device, Eq8.P(b, Eq8.GainF), (float)bands[b].Gain);
-                EqActions.WriteParam(engine, track, device, Eq8.P(b, Eq8.QF), (float)bands[b].Q);
-                EqActions.WriteParam(engine, track, device, Eq8.SlopeBase + b, 0f);
-                EqActions.WriteParam(engine, track, device, Eq8.ChannelBase + b, EqMath.St);
+                EqActions.WriteParam(edit, Eq8.P(b, Eq8.On), Math.Abs(bands[b].Gain) > 0.25 ? 1f : 0f);
+                EqActions.WriteParam(edit, Eq8.P(b, Eq8.TypeF), bands[b].Type);
+                EqActions.WriteParam(edit, Eq8.P(b, Eq8.FreqF), (float)bands[b].Freq);
+                EqActions.WriteParam(edit, Eq8.P(b, Eq8.GainF), (float)bands[b].Gain);
+                EqActions.WriteParam(edit, Eq8.P(b, Eq8.QF), (float)bands[b].Q);
+                EqActions.WriteParam(edit, Eq8.SlopeBase + b, 0f);
+                EqActions.WriteParam(edit, Eq8.ChannelBase + b, EqMath.St);
             }
         }
-        finally { engine.EndUndoGroup(); }
+        finally { edit.EndUndoGroup(); }
     }
 
     public static Control BuildMatchPanel(
-        IAudioEngine engine,
-        int track,
-        int device,
+        DeviceCardContext ctx,
+        EffectCardEditing edit,
         Eq8MatchState state,
         Func<float[]?> getLivePre,
         Func<(bool Valid, float[] Spec)> getSidechain,
@@ -168,10 +165,11 @@ internal static class Eq8MatchHelper
         bool compact = false)
     {
         var status = new TextBlock { FontSize = 8.5, Foreground = TextSecondary, TextWrapping = TextWrapping.Wrap };
-        static string TrackTag(IAudioEngine e, int tr)
+        string TrackTag(int track)
         {
-            for (int i = 0; i < e.TrackCount; i++)
-                if (e.TryGetTrackInfo(i, out var ti) && ti.Id == tr) return TrackNames.Of(e, ti);
+            if (ctx.Tracks is { } tracks)
+                for (int i = 0; i < tracks.Count; i++)
+                    if (tracks.TryGetSnapshot(i, out var info) && info.Id == track) return TrackNames.Of(tracks, info);
             return Loc.T("device.eq.match.ready");
         }
 
@@ -247,7 +245,7 @@ internal static class Eq8MatchHelper
                 {
                     state.LocalRefSpec = avg;
                     Eq8MatchBank.SharedRefSpec = (float[])avg.Clone();
-                    Eq8MatchBank.SharedRefLabel = TrackTag(engine, track);
+                    Eq8MatchBank.SharedRefLabel = TrackTag(ctx.TrackId);
                 }
                 else
                 {
@@ -296,7 +294,7 @@ internal static class Eq8MatchHelper
             UpdateStatus();
         };
 
-        var scPickBtn = EqActions.BuildSidechainDropdown(engine, track, device, () => { UpdateStatus(); onSidechainPicked(); }, out scSync);
+        var scPickBtn = EqActions.BuildSidechainDropdown(edit, () => { UpdateStatus(); onSidechainPicked(); }, out scSync);
 
         // Amount slider (0..200%, default 75%)
         var amtVal = new TextBlock { FontSize = 8, Foreground = TextPrimary, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -344,8 +342,8 @@ internal static class Eq8MatchHelper
             if (!sc.Valid || src is null) { UpdateStatus(); return; }
             state.LocalRefSpec = (float[])sc.Spec.Clone();
             Eq8MatchBank.SharedRefSpec = (float[])sc.Spec.Clone();
-            Eq8MatchBank.SharedRefLabel = TrackTag(engine, engine.DeviceSidechainSource(track, device));
-            ApplyMatch(engine, track, device, src, sc.Spec, Eq8MatchBank.AmountFraction, Eq8MatchBank.AdaptivePeakMode);
+            Eq8MatchBank.SharedRefLabel = TrackTag(edit.SidechainSource);
+            ApplyMatch(edit, src, sc.Spec, Eq8MatchBank.AmountFraction, Eq8MatchBank.AdaptivePeakMode);
             UpdateStatus();
             onApplied();
         };
@@ -355,7 +353,7 @@ internal static class Eq8MatchHelper
             var src = state.SourceSpec ?? getLivePre();
             var rf = state.RefSpec ?? (getSidechain().Valid ? getSidechain().Spec : null);
             if (src is null || rf is null) { UpdateStatus(); return; }
-            ApplyMatch(engine, track, device, src, rf, Eq8MatchBank.AmountFraction, Eq8MatchBank.AdaptivePeakMode);
+            ApplyMatch(edit, src, rf, Eq8MatchBank.AmountFraction, Eq8MatchBank.AdaptivePeakMode);
             UpdateStatus();
             onApplied();
         };
@@ -383,9 +381,8 @@ internal static class Eq8MatchHelper
 
     public static void ShowMatchFlyout(
         Control anchor,
-        IAudioEngine engine,
-        int track,
-        int device,
+        DeviceCardContext ctx,
+        EffectCardEditing edit,
         Eq8MatchState state,
         Func<float[]?> getLivePre,
         Func<(bool Valid, float[] Spec)> getSidechain,
@@ -393,7 +390,7 @@ internal static class Eq8MatchHelper
         Action onSidechainPicked,
         Action onApplied)
     {
-        var content = BuildMatchPanel(engine, track, device, state, getLivePre, getSidechain, setOverlay, onSidechainPicked, onApplied, out var syncStatus);
+        var content = BuildMatchPanel(ctx, edit, state, getLivePre, getSidechain, setOverlay, onSidechainPicked, onApplied, out var syncStatus);
         var liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         liveTimer.Tick += (_, _) => syncStatus();
         var fly = new Flyout

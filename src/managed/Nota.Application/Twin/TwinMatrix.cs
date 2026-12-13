@@ -10,6 +10,8 @@
 using System;
 using System.Collections.Generic;
 
+using Nota.Engine;
+
 namespace Nota.Application.Twin;
 
 public static class TwinMatrix
@@ -42,19 +44,19 @@ public static class TwinMatrix
 
     /// <summary>A destination's name: "Morph", or the side param's own ("Ladder Cutoff"), read
     /// from the engine so it never drifts from the param table.</summary>
-    public static string DestinationName(IAudioEngine e, int trackId, int dst)
+    public static string DestinationName(InstrumentEdit instrument, int dst)
     {
         if (dst >= 0 && dst < Virtual.Length) return Virtual[dst];
-        if (dst >= DestinationCount) return "";
-        string name = e.PluginParamName(trackId, -1, Index(e, trackId, "lo.a." + SideDestinationIds[dst - Virtual.Length]));
+        if (dst < 0 || dst >= DestinationCount) return "";
+        string name = instrument.Name(Index(instrument, "lo.a." + SideDestinationIds[dst - Virtual.Length]));
         int dot = name.IndexOf(" · ", StringComparison.Ordinal);
         return dot >= 0 ? name[(dot + 3)..] : name;
     }
 
     /// <summary>The group a destination sits in for menus ("Osc1", "Ladder"…; "" for the virtual ones).</summary>
-    public static string DestinationGroup(IAudioEngine e, int trackId, int dst)
+    public static string DestinationGroup(InstrumentEdit instrument, int dst)
     {
-        string n = DestinationName(e, trackId, dst);
+        string n = DestinationName(instrument, dst);
         int sp = dst < Virtual.Length ? -1 : n.LastIndexOf(' ');
         return sp > 0 ? n[..sp] : "";
     }
@@ -62,63 +64,61 @@ public static class TwinMatrix
     public readonly record struct Route(int Slot, int Source, int Destination, float DepthA, float DepthB);
 
     /// <summary>The part's slots that hold a source and a destination.</summary>
-    public static List<Route> Routes(IAudioEngine e, int trackId, string part = "lo")
+    public static List<Route> Routes(InstrumentEdit instrument, string part = "lo")
     {
         var list = new List<Route>();
-        var at = IndexMap(e, trackId);
+        var at = IndexMap(instrument);
         for (int r = 1; r <= Slots; r++)
         {
-            int src = Step(e.PluginParamGet(trackId, -1, at[$"{part}.m{r}.src"]), SrcScale);
-            int dst = Step(e.PluginParamGet(trackId, -1, at[$"{part}.m{r}.dst"]), DstScale);
+            int src = Step(instrument.Get(at[$"{part}.m{r}.src"]), SrcScale);
+            int dst = Step(instrument.Get(at[$"{part}.m{r}.dst"]), DstScale);
             if (src == 0 || dst == 0) continue;
-            list.Add(new Route(r, src, dst, Bip(e.PluginParamGet(trackId, -1, at[$"{part}.a.m{r}amt"])),
-                Bip(e.PluginParamGet(trackId, -1, at[$"{part}.b.m{r}amt"]))));
+            list.Add(new Route(r, src, dst, Bip(instrument.Get(at[$"{part}.a.m{r}amt"])),
+                Bip(instrument.Get(at[$"{part}.b.m{r}amt"]))));
         }
         return list;
     }
 
     /// <summary>Puts a route in the first free slot (or `slot`), one undo step. Returns the slot
     /// (1..64), or −1 when every slot is taken — the matrix is full.</summary>
-    public static int Add(IAudioEngine e, int trackId, int source, int destination, float depthA, float depthB, string part = "lo", int slot = 0)
+    public static int Add(InstrumentEdit instrument, int source, int destination, float depthA, float depthB, string part = "lo", int slot = 0)
     {
-        var at = IndexMap(e, trackId);
+        var at = IndexMap(instrument);
         if (slot <= 0)
             for (int r = 1; r <= Slots && slot <= 0; r++)
-                if (Step(e.PluginParamGet(trackId, -1, at[$"{part}.m{r}.src"]), SrcScale) == 0
-                    || Step(e.PluginParamGet(trackId, -1, at[$"{part}.m{r}.dst"]), DstScale) == 0) slot = r;
+                if (Step(instrument.Get(at[$"{part}.m{r}.src"]), SrcScale) == 0
+                    || Step(instrument.Get(at[$"{part}.m{r}.dst"]), DstScale) == 0) slot = r;
         if (slot <= 0 || slot > Slots) return -1;
-        Write(e, trackId, at, part, slot, source, destination, depthA, depthB);
+        Write(instrument, at, part, slot, source, destination, depthA, depthB);
         return slot;
     }
 
     /// <summary>Empties a slot (source, destination, both depths), one undo step.</summary>
-    public static void Remove(IAudioEngine e, int trackId, int slot, string part = "lo")
-        => Write(e, trackId, IndexMap(e, trackId), part, slot, 0, 0, 0f, 0f);
+    public static void Remove(InstrumentEdit instrument, int slot, string part = "lo")
+        => Write(instrument, IndexMap(instrument), part, slot, 0, 0, 0f, 0f);
 
-    private static void Write(IAudioEngine e, int trackId, Dictionary<string, int> at, string part, int slot, int src, int dst, float da, float db)
+    private static void Write(InstrumentEdit instrument, Dictionary<string, int> at, string part, int slot, int src, int dst, float da, float db)
     {
         var ids = new[] { $"{part}.m{slot}.src", $"{part}.m{slot}.dst", $"{part}.a.m{slot}amt", $"{part}.b.m{slot}amt" };
         var vals = new[] { src / (float)SrcScale, dst / (float)DstScale, 0.5f + 0.5f * Math.Clamp(da, -1f, 1f), 0.5f + 0.5f * Math.Clamp(db, -1f, 1f) };
-        var targets = new MixTarget[ids.Length];
-        for (int k = 0; k < ids.Length; k++) targets[k] = MixTarget.PluginParam(trackId, -1, at[ids[k]]);
-        int g = e.BeginMixGesture(targets);
-        for (int k = 0; k < ids.Length; k++) e.PluginParamSet(trackId, -1, at[ids[k]], vals[k]);
-        e.EndMixGesture(g);
+        var changes = new (int Index, float Value)[ids.Length];
+        for (int k = 0; k < ids.Length; k++) changes[k] = (at[ids[k]], vals[k]);
+        instrument.WriteParameters(changes);
     }
 
     private static int Step(float v, int scale) => (int)Math.Round(Math.Clamp(v, 0f, 1f) * scale);
     private static float Bip(float v) => (v - 0.5f) * 2f;
-    private static int Index(IAudioEngine e, int trackId, string id)
+    private static int Index(InstrumentEdit instrument, string id)
     {
-        int n = e.PluginParamCount(trackId, -1);
-        for (int i = 0; i < n; i++) if (e.PluginParamId(trackId, -1, i) == id) return i;
+        int n = instrument.Count;
+        for (int i = 0; i < n; i++) if (instrument.Id(i) == id) return i;
         return -1;
     }
-    private static Dictionary<string, int> IndexMap(IAudioEngine e, int trackId)
+    private static Dictionary<string, int> IndexMap(InstrumentEdit instrument)
     {
-        int n = e.PluginParamCount(trackId, -1);
+        int n = instrument.Count;
         var m = new Dictionary<string, int>(n);
-        for (int i = 0; i < n; i++) m[e.PluginParamId(trackId, -1, i)] = i;
+        for (int i = 0; i < n; i++) m[instrument.Id(i)] = i;
         return m;
     }
 }

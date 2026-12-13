@@ -81,3 +81,29 @@ public static class InputPickList
         return name.Length == 0 || name == (channel + 1).ToString() ? "" : name;
     }
 }
+
+/// <summary>Which hardware input channels an audio track records and monitors (#340): both as a
+/// stereo pair (1/2), or input 1 / input 2 alone — a mono source, placed in the middle.</summary>
+public enum InputChannels { Stereo = 0, Mono1 = 1, Mono2 = 2 }
+
+/// <summary>An audio track's hardware input (specs/086): device channel <see cref="First"/>
+/// (0-based) alone — a mono source, heard and recorded in the middle — or the stereo pair
+/// First/First+1 (First even).</summary>
+public readonly record struct InputPick(int First, int Width)
+{
+    public const int MaxChannels = 64;
+    public static readonly InputPick Stereo12 = new(0, 2);
+    public static InputPick Mono(int first) => new(first, 1);
+    public static InputPick Pair(int first) => new(first, 2);
+    public bool IsStereo => Width == 2;
+    public bool IsValid => First >= 0 && (Width == 1 || Width == 2) && First + Width <= MaxChannels && (Width == 1 || First % 2 == 0);
+    /// <summary>The old three-value pick, when this is one of them.</summary>
+    public InputChannels? AsChannels => this == Stereo12 ? InputChannels.Stereo
+        : this == Mono(0) ? InputChannels.Mono1 : this == Mono(1) ? InputChannels.Mono2 : null;
+    public static InputPick From(InputChannels c) => c switch
+    {
+        InputChannels.Mono1 => Mono(0),
+        InputChannels.Mono2 => Mono(1),
+        _ => Stereo12,
+    };
+}

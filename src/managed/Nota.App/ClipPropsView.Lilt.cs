@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 using Nota.Infrastructure;
 using static Nota.App.ClipEditorKit;
 using ActionKind = Nota.App.PianoRollView.LiltAction;
@@ -216,7 +217,7 @@ public sealed partial class ClipPropsView
             CancelPreview();
             var selected = _roll.SelectedNotes();
             var first = selected.FirstOrDefault(n => _roll.LiltOf(n) != null);
-            int id = first.ExprId;
+            int id = first.ExpressionId;
             if (last == id) return;
             last = id;
             var state = _roll.LiltOf(first);

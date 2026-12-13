@@ -78,15 +78,17 @@ lighter path — see the end of this section.**
 no edits to `Engine` track creation or `RackCore` needed unless exposing a dedicated C ABI
 helper in `modules/c_abi/src/nota_engine_track.cpp` and `modules/c_abi/include/nota/nota_engine.h`).
 
-**Managed:** `NativeMethods.Tracks.cs` (`[LibraryImport]`), `NotaEngine.Tracks.cs`
-(wrapper), `IAudioEngine.cs` (interface); `Nota.Application/Palette/BuiltinDeviceCatalog.cs`
+**Managed:** follow the [engine interop boundary](../../../ARCHITECTURE.md#the-c-abi-boundary).
+Declare managed ABI imports in `Nota.Engine/Interop`. Expose the operation on the public
+track, instrument or device capability and pass that capability to the feature.
+Use `DeviceEditTarget` for edits to a bound device, including rack children. Update `Nota.Application/Palette/BuiltinDeviceCatalog.cs`
 (the one device list the browser and the command palette read: name, `Kind = N`, sub text **and
 a semantic descriptor** — role, aliases, character, sound/source, genre, a one-line
 description; the palette smoke test `--palette` fails without a role and aliases), and its
 browser category in `Nota.Application/Palette/DeviceCategories.cs` (the category chip it is listed
 under — Synths, Dynamics…; the `-- design: browser --` check fails until it has one);
-`DeviceInsertService.CreateInstrumentTrack` in Nota.Presentation (`N => Engine.Add…` — the
-one place drag & drop, the browser and the palette create the track);
+`DeviceInsertService.CreateInstrumentTrack` in Nota.Presentation (the shared insertion
+path for drag and drop, the browser and the palette);
 `ProjectService.cs` (`{ Kind: N }`) + `PresetService.cs` (`N =>`); rack/drum
 "add chain / add pad" menus in `DeviceCards/Rack/RackCardView.cs`
 (`AddChainButton`, `ShowAddPadMenu`).
@@ -145,17 +147,17 @@ To add an editor, write a class and register it — no `switch` to edit (open/cl
   `Control Build(ctx, deviceIndex)`) in `DeviceCards/Bodies/`; register in
   `DeviceCardFactory`. The shared device shell (bypass/reorder/remove) wraps it —
   the body has NO instrument live-follow; use `ctx.AddDeviceRefresher(a)` for the
-  60 Hz visual and read/write params with `engine.DeviceGetParam/DeviceSetParam` +
-  `BeginAutomationWrite/EndAutomationWrite` (see `AutoFilterDeviceBody`/`VintageDeviceBody`).
+  60 Hz visual. Bind parameter reads, writes and gestures with `ctx.EditEffect(deviceIndex)`
+  (see `AutoFilterDeviceBody` and `VintageDeviceBody`).
 - **MIDI effect**: `class NameMidiBody : IMidiDeviceBody` in `DeviceCards/Midi/`;
   register in `MidiDeviceCardFactory`. The racks live in `DeviceCards/Rack/RackCardView.cs`.
 
-Everything a card needs comes through **`ctx`** (never reach into the view): `ctx.Engine`,
-`ctx.TrackId`; `ctx.AddDeviceRefresher(a)` for a 60 Hz visual; `ctx.AddInstFader(i,knob,val)`
-+ `ctx.SetInstLiveViz(refresh)` for instrument live-follow; `ctx.NotifyChanged()` /
-`ctx.RequestRebuild()` / `ctx.RequestPresetSave(i)`. Stateless strategies are singletons —
-all per-rebuild state stays behind `ctx`. Shared builders: `DeviceParamControls` (param
-faders + sidechain), `InstrumentControls.InstKnob`, `SamplerEditor`.
+Use `DeviceCardContext` for the bound device and card state. `ctx.EditInstrument()` binds
+instrument edits, including rack instruments. `ctx.AddInstFader(i, knob, val)` and
+`ctx.SetInstLiveViz(refresh)` support instrument live-follow. Use `ctx.NotifyChanged()`,
+`ctx.RequestRebuild()` and `ctx.RequestPresetSave(i)` for card actions. Stateless strategies
+are singletons. Store per-rebuild state in the context. Reuse `DeviceParamControls`,
+`InstrumentControls.InstKnob` and `SamplerEditor`.
 
 Follow the mockup language:
 
@@ -213,7 +215,7 @@ Follow the mockup language:
   - The size itself is **editor state**: store it in an appended param (`View`, 0 = L,
     1 = S) so it persists with the project and clones, but keep it out of presets (in-place
     preset apply skips `View`), and out of the automation menu.
-  - Plumbing (MIDI effects): `IMidiDeviceBody.WidthFor(engine, track, index)` returns 260/700
+  - Plumbing (MIDI effects): `IMidiDeviceBody.WidthFor(ctx, index)` returns 260/700
     from `View`; `HeaderAccessory(ctx, index)` puts the S/L toggle (and L-only extras) in the
     shell header; the toggle writes `View` and calls `ctx.RequestRebuild()`. Per-card UI
     state that should survive the rebuild (active tab, selected lane) lives in a static map
@@ -222,7 +224,7 @@ Follow the mockup language:
     DSP (its default in the constructor is the instrument's default size — Synth opens as S);
     `InstrumentView` (Nota.Application) finds/reads/writes it, and presets, A/B, the automation
     menu (by id) and the rack chain card (by the name "View") already skip it. The card implements
-    `IInstrumentCard.WidthFor(engine, track)` + `HeaderAccessory(ctx)` with
+    `IInstrumentCard.WidthFor(ctx)` + `HeaderAccessory(ctx)` with
     `MidiCardHeader.SizeToggle(ctx, isMini, setMini)`; the shell goes compact under 300px.
 - **Lay panels as a signal chain**: bordered titled sections left→right with `▸`
   arrows (Osc → Noise → Filter → Amp). Each panel = `Border` (SurfaceCard fill,
@@ -263,14 +265,13 @@ Colours/tokens: never hardcode — reuse the `DeviceCardKit` brushes (`Card2`, `
 - **Smoke test** (`tests/Nota.SmokeTest/Program.cs`): assert kind/`builtinKind`,
   name, param count, param round-trip, clone (duplicate the track), and that each
   mode renders audible + finite (RMS>0). Instruments add a track + note; effects
-  do `AddBuiltinDevice(track, kind)` over an audio clip and check `DeviceName`/
-  `DeviceGetParam`. Run `dotnet run --project tests/Nota.SmokeTest`.
+  use `track.Devices.AddAudioEffect(kind)` over an audio clip and read the effect's
+  name and parameter through `track.Devices`. Run `dotnet run --project tests/Nota.SmokeTest`.
 - **Visual check** (no click automation on macOS — see `nota-ui-verify`): add a
   temporary `NOTA_DEBUG_SESSION`-guarded block at the end of
   `MainWindow.OnDataContextChanged` (a `DispatcherTimer` firing ~2.5 s). For an
   instrument add its track; for an effect add an **audio** track +
-  `Engine.AddBuiltinDevice(t, kind)` (an audio track has no instrument card, so the
-  effect card is first and not pushed off-screen); then `ShowDevices(t)`. Launch
+  `track.Devices.AddAudioEffect(kind)` to put the effect card first; then `ShowDevices(t)`. Launch
   with the env var, `screencapture`, crop with `sips`, then **revert the hook and
   rebuild.** To shoot a non-default tab, briefly flip the tab's default `Content`.
 

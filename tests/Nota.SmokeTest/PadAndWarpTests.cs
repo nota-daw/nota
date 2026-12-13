@@ -4,13 +4,14 @@
 // Drum Rack pads and warp on/off.
 // - A Sampler pad plays its sample through as a one-shot: a short note doesn't cut it (#312).
 //   A looped pad still stops on note-off, so it can't ring forever.
-// - A pad audition (TrackNoteOn) plays only the rack's own track, never the armed ones (#307).
+// - A pad audition (Midi.NoteOn) plays only the rack's own track, never the armed ones (#307).
 // - Warp off → on restores the markers as they were, through undo and a save / load; a split
 //   made with warp off seeds fresh markers for the half instead, after a save / load too (#310).
 // - A one-shot pad whose loop turns on after its note-off releases instead of looping on.
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --pad-warp`.
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -28,7 +29,7 @@ internal static class PadAndWarpTests
         foreach (var r in WarpToggle(wav)) yield return r;
     }
 
-    private static double Rms(NotaEngine e, int blocks)
+    private static double Rms(Nota.Engine.Engine e, int blocks)
     {
         var buf = new float[Block * 2];
         double sum = 0;
@@ -45,13 +46,13 @@ internal static class PadAndWarpTests
     {
         foreach (bool loop in new[] { false, true })
         {
-            using var e = new NotaEngine();
-            int t = e.AddDrumRackTrack();
-            int p = e.RackAddSamplerChain(t, wav, 60, loop);
-            e.RackSetChainTriggerNote(t, p, 60);
-            e.TrackNoteOn(t, 60, 1f);
+            using var e = new Nota.Engine.Engine();
+            var t = e.Tracks.AddInstrument(InstrumentKind.DrumRack);
+            int p = t.Rack.AddSamplerChain(wav, 60, loop);
+            t.Rack.SetChainTriggerNote(p, 60);
+            e.Midi.NoteOn(t, 60, 1f);
             Rms(e, 2);
-            e.TrackNoteOff(t, 60);
+            e.Midi.NoteOff(t, 60);
             Rms(e, 40);                    // ~0.46 s on: well inside the sample, past any release
             double later = Rms(e, 4);
             if (!loop)
@@ -63,18 +64,18 @@ internal static class PadAndWarpTests
         // The loop switched on while a released one-shot still sounds: it releases rather
         // than looping on with nothing left to stop it.
         {
-            using var e = new NotaEngine();
-            int t = e.AddDrumRackTrack();
-            int p = e.RackAddSamplerChain(t, wav, 60, false);
-            e.RackSetChainTriggerNote(t, p, 60);
+            using var e = new Nota.Engine.Engine();
+            var t = e.Tracks.AddInstrument(InstrumentKind.DrumRack);
+            int p = t.Rack.AddSamplerChain(wav, 60, false);
+            t.Rack.SetChainTriggerNote(p, 60);
             int loopParam = -1;
-            for (int i = 0; i < e.RackChainInstrumentParamCount(t, p); i++)
-                if (e.RackChainInstrumentParamId(t, p, i) == "loopmode") loopParam = i;
-            e.TrackNoteOn(t, 60, 1f);
+            for (int i = 0; i < t.Rack.GetChainInstrumentParameterCount(p); i++)
+                if (t.Rack.GetChainInstrumentParameterId(p, i) == "loopmode") loopParam = i;
+            e.Midi.NoteOn(t, 60, 1f);
             Rms(e, 2);
-            e.TrackNoteOff(t, 60);
+            e.Midi.NoteOff(t, 60);
             Rms(e, 4);
-            if (loopParam >= 0) e.RackChainInstrumentParamSet(t, p, loopParam, 0.5f);
+            if (loopParam >= 0) t.Rack.SetChainInstrumentParameter(p, loopParam, 0.5f);
             Rms(e, 350);                   // ~4 s: past the 2 s sample, so only a loop still sounds
             double later = Rms(e, 4);
             yield return (loopParam >= 0 && later < 1e-3, $"a released one-shot whose loop turns on fades out (rms {later:F5})");
@@ -83,26 +84,26 @@ internal static class PadAndWarpTests
         // Switched to Mono with Glide while a released one-shot still sounds, the next note
         // glides on that voice and is held: it doesn't inherit the old note's key-up.
         {
-            using var e = new NotaEngine();
-            int t = e.AddDrumRackTrack();
-            int p = e.RackAddSamplerChain(t, wav, 60, true);   // looped, so only a release ends it
-            e.RackSetChainTriggerNote(t, p, 60);
+            using var e = new Nota.Engine.Engine();
+            var t = e.Tracks.AddInstrument(InstrumentKind.DrumRack);
+            int p = t.Rack.AddSamplerChain(wav, 60, true);   // looped, so only a release ends it
+            t.Rack.SetChainTriggerNote(p, 60);
             int ParamOf(string id)
             {
-                for (int i = 0; i < e.RackChainInstrumentParamCount(t, p); i++)
-                    if (e.RackChainInstrumentParamId(t, p, i) == id) return i;
+                for (int i = 0; i < t.Rack.GetChainInstrumentParameterCount(p); i++)
+                    if (t.Rack.GetChainInstrumentParameterId(p, i) == id) return i;
                 return -1;
             }
             int loopP = ParamOf("loopmode"), voiceP = ParamOf("voicemode"), glideP = ParamOf("glide");
-            e.RackChainInstrumentParamSet(t, p, loopP, 0f);    // a one-shot for this first note
-            e.TrackNoteOn(t, 60, 1f);
+            t.Rack.SetChainInstrumentParameter(p, loopP, 0f);    // a one-shot for this first note
+            e.Midi.NoteOn(t, 60, 1f);
             Rms(e, 2);
-            e.TrackNoteOff(t, 60);                              // held back: it plays through
+            e.Midi.NoteOff(t, 60);                              // held back: it plays through
             Rms(e, 1);
-            e.RackChainInstrumentParamSet(t, p, voiceP, 0.5f);  // Mono …
-            e.RackChainInstrumentParamSet(t, p, glideP, 0.3f);  // … with Glide
-            e.RackChainInstrumentParamSet(t, p, loopP, 0.5f);   // looped again
-            e.TrackNoteOn(t, 60, 1f);                           // legato onto the sounding voice
+            t.Rack.SetChainInstrumentParameter(p, voiceP, 0.5f);  // Mono …
+            t.Rack.SetChainInstrumentParameter(p, glideP, 0.3f);  // … with Glide
+            t.Rack.SetChainInstrumentParameter(p, loopP, 0.5f);   // looped again
+            e.Midi.NoteOn(t, 60, 1f);                           // legato onto the sounding voice
             Rms(e, 350);                                        // ~4 s, past the sample: only a held loop sounds
             double held = Rms(e, 4);
             yield return (loopP >= 0 && voiceP >= 0 && glideP >= 0 && held > 0.05,
@@ -112,23 +113,23 @@ internal static class PadAndWarpTests
 
     private static IEnumerable<(bool, string)> PadAudition(string wav)
     {
-        using var e = new NotaEngine();
-        int synth = e.AddInstrumentTrack();
-        e.SetTrackArmed(synth, true);
-        int t = e.AddDrumRackTrack();
-        int p = e.RackAddSamplerChain(t, wav, 60, false);
-        e.RackSetChainTriggerNote(t, p, 72);   // the armed synth would sound on this note too
-        e.SetTrackMute(t, true);               // hear only what reaches the armed track
-        e.TrackNoteOn(t, 72, 1f);
+        using var e = new Nota.Engine.Engine();
+        var synth = e.Tracks.AddInstrument();
+        synth.SetArmed(true);
+        var t = e.Tracks.AddInstrument(InstrumentKind.DrumRack);
+        int p = t.Rack.AddSamplerChain(wav, 60, false);
+        t.Rack.SetChainTriggerNote(p, 72);   // the armed synth would sound on this note too
+        t.SetMute(true);               // hear only what reaches the armed track
+        e.Midi.NoteOn(t, 72, 1f);
         double armed = Rms(e, 8);
-        e.TrackNoteOff(t, 72);
+        e.Midi.NoteOff(t, 72);
         yield return (armed < 1e-4, $"pad audition reaches only the rack's track, not an armed one (armed track rms {armed:F5})");
     }
 
-    private static (double[] src, double[] beat) Markers(NotaEngine e, int t, int c)
+    private static (double[] src, double[] beat) Markers(Track t, int c)
     {
         var s = new double[16]; var b = new double[16];
-        int n = e.GetClipWarpMarkers(t, c, s, b);
+        int n = t.Clips.GetWarpMarkers(c, s, b);
         return (s[..Math.Max(0, n)], b[..Math.Max(0, n)]);
     }
 
@@ -138,48 +139,48 @@ internal static class PadAndWarpTests
 
     private static IEnumerable<(bool, string)> WarpToggle(string wav)
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        int t = e.AddAudioTrack();
-        int c = e.AddAudioClip(t, wav, 0.0);
-        e.SetClipWarp(t, c, true, 3);
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        var t = e.Tracks.AddAudio();
+        int c = t.Clips.AddAudio(wav, 0.0);
+        t.Clips.SetWarp(c, true, (WarpMode)3);
         // A hand-placed middle marker, the kind of work a re-seed would throw away.
-        e.SetClipWarpMarkers(t, c, new[] { 0.0, Sr * 0.5, Sr * 2.0 }, new[] { 0.0, 1.5, 4.0 });
-        var placed = Markers(e, t, c);
+        t.Clips.SetWarpMarkers(c, new[] { 0.0, Sr * 0.5, Sr * 2.0 }, new[] { 0.0, 1.5, 4.0 });
+        var placed = Markers(t, c);
 
-        e.SetClipWarp(t, c, false, 3);
-        e.SetClipWarp(t, c, true, 3);
-        yield return (placed.src.Length == 3 && Same(Markers(e, t, c), placed),
-            $"warp off → on restores the markers ({Markers(e, t, c).src.Length} markers)");
-        e.Undo();   // back to off …
-        bool offAgain = e.TryGetAudioClipInfo(t, c, out var ui) && ui.WarpEnabled == 0;
-        e.Redo();   // … and on again
-        yield return (offAgain && e.TryGetAudioClipInfo(t, c, out var ai) && ai.WarpEnabled != 0 && Same(Markers(e, t, c), placed),
+        t.Clips.SetWarp(c, false, (WarpMode)3);
+        t.Clips.SetWarp(c, true, (WarpMode)3);
+        yield return (placed.src.Length == 3 && Same(Markers(t, c), placed),
+            $"warp off → on restores the markers ({Markers(t, c).src.Length} markers)");
+        e.History.Undo();   // back to off …
+        bool offAgain = t.Clips.TryGetAudioClipInfo(c, out var ui) && !ui.WarpEnabled;
+        e.History.Redo();   // … and on again
+        yield return (offAgain && t.Clips.TryGetAudioClipInfo(c, out var ai) && ai.WarpEnabled && Same(Markers(t, c), placed),
             "warp toggle undo / redo keeps the markers");
 
         // Save with warp off, reload, switch it back on: the markers come back too.
-        e.SetClipWarp(t, c, false, 3);
+        t.Clips.SetWarp(c, false, (WarpMode)3);
         string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-warp-off-" + Guid.NewGuid().ToString("N") + ".nota");
         var transport = new TransportState(120.0, 1.0, false, false);
         try
         {
-            ProjectService.Save(ProjectService.Capture(e, transport, new List<string>()), dir, e);
-            using var d = new NotaEngine();
-            ProjectService.Apply(ProjectService.Load(dir), d, dir);
-            int dt = -1;
-            for (int i = 0; i < d.TrackCount; i++)
-                if (d.TryGetTrackInfo(i, out var ti) && !ti.IsInstrument && ti.ClipCount == 1) dt = ti.Id;
-            bool offAfterLoad = d.TryGetAudioClipInfo(dt, 0, out var li) && li.WarpEnabled == 0;
-            d.SetClipWarp(dt, 0, true, 3);
-            yield return (offAfterLoad && Same(Markers(d, dt, 0), placed), "warp-off markers survive a save / load and come back on re-enable");
+            ProjectService.Save(ProjectService.Capture(e.Project(), transport, new List<string>()), dir, e.Audio);
+            using var d = new Nota.Engine.Engine();
+            ProjectService.Apply(ProjectService.Load(dir), d.Project(), dir);
+            Track? dt = null;
+            for (int i = 0; i < d.Tracks.Count; i++)
+                if (d.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind == TrackKind.Audio && ti.ClipCount == 1) dt = d.Tracks.At(i);
+            bool offAfterLoad = dt!.Clips.TryGetAudioClipInfo(0, out var li) && !li.WarpEnabled;
+            dt.Clips.SetWarp(0, true, (WarpMode)3);
+            yield return (offAfterLoad && Same(Markers(dt, 0), placed), "warp-off markers survive a save / load and come back on re-enable");
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
 
         // Split with warp off: the right half's region moved, so re-enabling seeds markers for it.
-        int right = e.SplitClip(t, c, 2.0);
-        e.SetClipWarp(t, right, true, 3);
-        var rm = Markers(e, t, right);
-        bool inside = e.TryGetAudioClipInfo(t, right, out var ri) && rm.src.Length >= 2
+        int right = t.Clips.Split(c, 2.0);
+        t.Clips.SetWarp(right, true, (WarpMode)3);
+        var rm = Markers(t, right);
+        bool inside = t.Clips.TryGetAudioClipInfo(right, out var ri) && rm.src.Length >= 2
                       && rm.src[0] >= ri.SourceOffsetFrames - 1 && rm.src[^1] <= ri.SourceOffsetFrames + ri.LengthFrames + 1;
         yield return (inside, $"a half split off with warp off gets markers for its own audio ({string.Join(", ", rm.src.Select(s => s.ToString("F0")))})");
 
@@ -188,18 +189,18 @@ internal static class PadAndWarpTests
         string dir2 = Path.Combine(Path.GetTempPath(), "nota-smoke-warp-split-" + Guid.NewGuid().ToString("N") + ".nota");
         try
         {
-            ProjectService.Save(ProjectService.Capture(e, transport, new List<string>()), dir2, e);
-            using var d = new NotaEngine();
-            ProjectService.Apply(ProjectService.Load(dir2), d, dir2);
-            int dt = -1;
-            for (int i = 0; i < d.TrackCount; i++)
-                if (d.TryGetTrackInfo(i, out var ti) && !ti.IsInstrument && ti.ClipCount == 2) dt = ti.Id;
+            ProjectService.Save(ProjectService.Capture(e.Project(), transport, new List<string>()), dir2, e.Audio);
+            using var d = new Nota.Engine.Engine();
+            ProjectService.Apply(ProjectService.Load(dir2), d.Project(), dir2);
+            Track? dt = null;
+            for (int i = 0; i < d.Tracks.Count; i++)
+                if (d.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind == TrackKind.Audio && ti.ClipCount == 2) dt = d.Tracks.At(i);
             int left = -1;
             for (int k = 0; k < 2; k++)
-                if (d.TryGetAudioClipInfo(dt, k, out var ki) && ki.WarpEnabled == 0) left = k;
-            d.SetClipWarp(dt, left, true, 3);
-            var lm = Markers(d, dt, left);
-            bool within = d.TryGetAudioClipInfo(dt, left, out var lj) && lm.src.Length >= 2
+                if (dt!.Clips.TryGetAudioClipInfo(k, out var ki) && !ki.WarpEnabled) left = k;
+            dt!.Clips.SetWarp(left, true, (WarpMode)3);
+            var lm = Markers(dt, left);
+            bool within = dt.Clips.TryGetAudioClipInfo(left, out var lj) && lm.src.Length >= 2
                           && lm.src[^1] <= lj.SourceOffsetFrames + lj.LengthFrames + 1;
             yield return (left >= 0 && within,
                 $"a half split with warp off, saved and reloaded, re-seeds on re-enable ({string.Join(", ", lm.src.Select(s => s.ToString("F0")))})");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using Avalonia;
@@ -110,8 +111,8 @@ public sealed partial class PianoRollView
 
     // A reference clip's notes as clip-relative spans, cut to the clip. A looped Arrangement clip
     // repeats its source region [Begin, End) from Offset, as the Arrangement draws it.
-    private static IEnumerable<(NotaNote Note, double Begin, double End)> ReferenceSpans(
-        ArrangementView.ClipVM clip, NotaNote[] notes, double visibleFrom, double visibleTo)
+    private static IEnumerable<(MidiNote Note, double Begin, double End)> ReferenceSpans(
+        ArrangementView.ClipVM clip, MidiNote[] notes, double visibleFrom, double visibleTo)
     {
         if (clip.ArrangementLoop is { } loop && loop.End > loop.Begin)
         {

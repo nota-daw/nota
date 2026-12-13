@@ -18,55 +18,55 @@ internal static class DeviceFoldTests
 
     public static IEnumerable<(bool ok, string label)> Run()
     {
-        using var eng = new NotaEngine();
-        int t = eng.AddInstrumentTrack();
-        int eq = eng.AddBuiltinDevice(t, Eq), ut = eng.AddBuiltinDevice(t, Utility);
-        int arp = eng.AddMidiEffect(t, Arp);
+        using var eng = new Nota.Engine.Engine();
+        var devices = eng.Tracks.AddInstrument().Devices;
+        int eq = devices.AddAudioEffectIndex(Eq);
+        int ut = devices.AddAudioEffectIndex(Utility);
+        int arp = devices.AddMidiEffect(Arp);
         yield return (eq == 0 && ut == 1 && arp == 0, "fold: a track with an instrument, two effects and a MIDI effect");
-        yield return (!eng.DeviceFolded(t, -1) && !eng.DeviceFolded(t, eq) && !eng.DeviceFolded(t, ut) && !eng.MidiEffectFolded(t, arp),
+        yield return (!devices.IsDeviceFolded(-1) && !devices.IsDeviceFolded(eq) && !devices.IsDeviceFolded(ut) && !devices.IsMidiEffectFolded(arp),
             "fold: new devices start unfolded");
 
-        eng.SetDeviceFolded(t, eq, true);
-        eng.SetDeviceFolded(t, -1, true);
-        eng.SetMidiEffectFolded(t, arp, true);
-        yield return (eng.DeviceFolded(t, eq) && !eng.DeviceFolded(t, ut) && eng.DeviceFolded(t, -1) && eng.MidiEffectFolded(t, arp),
+        devices.SetDeviceFolded(eq, true);
+        devices.SetDeviceFolded(-1, true);
+        devices.SetMidiEffectFolded(arp, true);
+        yield return (devices.IsDeviceFolded(eq) && !devices.IsDeviceFolded(ut) && devices.IsDeviceFolded(-1) && devices.IsMidiEffectFolded(arp),
             "fold: set/get round-trips for an effect, the instrument and a MIDI effect");
-        yield return (!eng.DeviceBypassed(t, eq) && !eng.DeviceBypassed(t, -1) && !eng.MidiEffectBypassed(t, arp), "fold: folding doesn't bypass");
+        yield return (!devices.IsAudioEffectBypassed(eq) && !devices.IsAudioEffectBypassed(-1) && !devices.IsMidiEffectBypassed(arp), "fold: folding doesn't bypass");
         // The folded instrument strip's switch is the instrument's bypass (#148): it toggles while folded.
-        eng.SetDeviceBypassed(t, -1, true);
-        bool offFolded = eng.DeviceBypassed(t, -1) && eng.DeviceFolded(t, -1);
-        eng.SetDeviceBypassed(t, -1, false);
-        yield return (offFolded && !eng.DeviceBypassed(t, -1) && eng.DeviceFolded(t, -1),
+        devices.SetAudioEffectBypassed(-1, true);
+        bool offFolded = devices.IsAudioEffectBypassed(-1) && devices.IsDeviceFolded(-1);
+        devices.SetAudioEffectBypassed(-1, false);
+        yield return (offFolded && !devices.IsAudioEffectBypassed(-1) && devices.IsDeviceFolded(-1),
             "fold: a folded instrument switches off and on and stays folded");
 
-        eng.SetDeviceFolded(t, 99, true); eng.SetMidiEffectFolded(t, 99, true); eng.SetDeviceFolded(9999, 0, true);
-        yield return (!eng.DeviceFolded(t, 99) && !eng.MidiEffectFolded(t, 99) && !eng.DeviceFolded(9999, 0),
+        devices.SetDeviceFolded(99, true);
+        devices.SetMidiEffectFolded(99, true);
+        yield return (!devices.IsDeviceFolded(99) && !devices.IsMidiEffectFolded(99) && eng.Tracks.FindById(9999) is null,
             "fold: out of range is a no-op and reads unfolded");
 
         // The flag is on the device, so it travels with it.
-        eng.MoveDevice(t, 0, 1);
-        yield return (!eng.DeviceFolded(t, 0) && eng.DeviceFolded(t, 1) && eng.TrackDeviceBuiltinKind(t, 1) == Eq,
+        devices.MoveAudioEffect(0, 1);
+        yield return (!devices.IsDeviceFolded(0) && devices.IsDeviceFolded(1) && devices.GetAudioEffectBuiltinKind(1) == Eq,
             "fold: a moved device keeps its fold");
-        eng.RemoveDevice(t, 1);
-        yield return (eng.TrackDeviceCount(t) == 1 && !eng.DeviceFolded(t, 0), "fold: delete the folded device");
-        yield return (eng.Undo() && eng.TrackDeviceCount(t) == 2 && eng.DeviceFolded(t, 1) && !eng.DeviceFolded(t, 0),
+        devices.RemoveAudioEffectOrThrow(1);
+        yield return (devices.AudioEffectCount == 1 && !devices.IsDeviceFolded(0), "fold: delete the folded device");
+        yield return (eng.History.Undo() && devices.AudioEffectCount == 2 && devices.IsDeviceFolded(1) && !devices.IsDeviceFolded(0),
             "fold: undoing the delete brings the device back folded");
 
         // Save/load keeps exactly the folded devices folded.
         string dir = Path.Combine(Path.GetTempPath(), "nota-fold-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var doc = ProjectService.Capture(eng, new TransportState(120, 1, false, false), new List<string>());
-            ProjectService.Save(doc, dir, eng);
-            using var eng2 = new NotaEngine();
-            ProjectService.Apply(ProjectService.Load(dir), eng2, dir);
-            int t2 = -1;
-            for (int i = 0; i < eng2.TrackCount; i++)
-                if (eng2.TryGetTrackInfo(i, out var ti) && ti.IsInstrument) t2 = ti.Id;
-            yield return (t2 > 0 && eng2.TrackDeviceCount(t2) == 2 && eng2.TrackMidiEffectCount(t2) == 1,
+            var doc = ProjectService.Capture(eng.Project(), new TransportState(120, 1, false, false), new List<string>());
+            ProjectService.Save(doc, dir, eng.Audio);
+            using var eng2 = new Nota.Engine.Engine();
+            ProjectService.Apply(ProjectService.Load(dir), eng2.Project(), dir);
+            var restored = eng2.Tracks.At(0)?.Devices;
+            yield return (restored is { AudioEffectCount: 2, MidiEffectCount: 1 },
                 "fold: the project reopens with its chain");
-            yield return (t2 > 0 && !eng2.DeviceFolded(t2, 0) && eng2.DeviceFolded(t2, 1)
-                          && eng2.DeviceFolded(t2, -1) && eng2.MidiEffectFolded(t2, 0),
+            yield return (restored is not null && !restored.IsDeviceFolded(0) && restored.IsDeviceFolded(1)
+                          && restored.IsDeviceFolded(-1) && restored.IsMidiEffectFolded(0),
                 "fold: save/load keeps the effect, instrument and MIDI-effect folds");
         }
         finally

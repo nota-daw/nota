@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
-using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -17,88 +17,94 @@ internal static class MainRoutingParallelTests
         {
             (float[] Audio, double WorkerMs) Complex(int threads)
             {
-                using var e = new NotaEngine { RenderThreads = threads };
-                e.SetBpm(120); e.SetMetronome(false);
-                int last = e.AddAudioTrack(), group = e.AddGroupTrack();
-                int[] buses = [e.AddAudioTrack(), e.AddAudioTrack()];
-                e.AddBuiltinDevice(last, 0); e.AddBuiltinDevice(group, 2);
-                foreach (int bus in buses) { e.AddBuiltinDevice(bus, 0); e.AddBuiltinDevice(bus, 4); e.SetTrackMainOutput(bus, group); }
-                e.SetTrackMainOutput(group, last);
-                int r0 = e.AddReturnTrack(), r1 = e.AddReturnTrack();
-                e.AddBuiltinDevice(r0, 2); e.AddBuiltinDevice(r1, 0);
-                e.SetTrackMainOutput(r0, r1); e.SetTrackMainOutput(r1, last);
-                int[] tracks = new int[8], comps = new int[8];
+                using var e = new Nota.Engine.Engine();
+                e.Diagnostics.RenderThreads = threads;
+                e.Transport.SetBpm(120); e.Transport.SetMetronome(false);
+                var last = e.Tracks.AddAudio(); var group = e.Tracks.AddGroup();
+                var buses = new[] { e.Tracks.AddAudio(), e.Tracks.AddAudio() };
+                last.Devices.AddAudioEffectIndex(0); group.Devices.AddAudioEffectIndex(2);
+                foreach (var bus in buses) { bus.Devices.AddAudioEffectIndex(0); bus.Devices.AddAudioEffectIndex(4); bus.RouteOutputTo(group); }
+                group.RouteOutputTo(last);
+                var r0 = e.Tracks.AddReturn()!; var r1 = e.Tracks.AddReturn()!;
+                r0.Devices.AddAudioEffectIndex(2); r1.Devices.AddAudioEffectIndex(0);
+                r0.RouteOutputTo(r1); r1.RouteOutputTo(last);
+                var tracks = new Track[8]; var comps = new int[8];
                 for (int i = 0; i < tracks.Length; ++i)
                 {
-                    int t = tracks[i] = e.AddAudioTrack();
-                    e.AddAudioClip(t, path, 0); e.SetTrackVolume(t, 0.12f);
-                    e.SetTrackPan(t, (i - 3.5f) / 4);
+                    var t = tracks[i] = e.Tracks.AddAudio();
+                    t.Clips.AddAudio(path, 0); t.SetVolume(0.12f);
+                    t.SetPan((i - 3.5f) / 4);
                     // Consecutive planar effects must use each actual worker's scratch.
-                    e.AddBuiltinDevice(t, 0); e.AddBuiltinDevice(t, 4);
-                    comps[i] = e.AddBuiltinDevice(t, 1); e.AddBuiltinDevice(t, 2);
-                    e.SetTrackMainOutput(t, buses[i % 2]); e.SetTrackSend(t, i % 2, 0.15f);
+                    t.Devices.AddAudioEffectIndex(0); t.Devices.AddAudioEffectIndex(4);
+                    comps[i] = t.Devices.AddAudioEffectIndex(1); t.Devices.AddAudioEffectIndex(2);
+                    t.RouteOutputTo(buses[i % 2]); t.SetSend(i % 2, 0.15f);
                 }
-                e.SetDeviceSidechainSource(tracks[0], comps[0], tracks[3]);
-                e.SetDeviceSidechainSource(tracks[4], comps[4], tracks[5]);
-                e.SetDeviceSidechainSource(tracks[5], comps[5], tracks[4]);
-                int rk = e.AddBuiltinDevice(tracks[6], 5), chain = e.RackDevAddChain(tracks[6], rk, 0);
-                int child = e.RackDevAddChainDevice(tracks[6], rk, chain, 1);
-                e.SetRoutingSidechain(tracks[6], rk, chain, 1, child, new(tracks[7], -1, true, 0, 1));
+                tracks[0].Devices.SetAudioEffectSidechainSource(comps[0], tracks[3].Id);
+                tracks[4].Devices.SetAudioEffectSidechainSource(comps[4], tracks[5].Id);
+                tracks[5].Devices.SetAudioEffectSidechainSource(comps[5], tracks[4].Id);
+                int rkIdx = tracks[6].Devices.AddAudioEffectIndex(5);
+                var rk = tracks[6].Devices.EffectRackAt(rkIdx);
+                int chain = rk.AddChain(0);
+                int child = rk.AddAudioEffect(chain, 1);
+                tracks[6].SetRoutingSidechain(rkIdx, chain, 1, child, new(tracks[7].Id, -1, true, 0, 1));
                 // An External MIDI adapter keeps its serial processing contract in
                 // a wave which also contains worker-capable audio processors.
-                e.MidiTestPortAdd("main-waves"); int external = e.AddExternalMidiTrack();
-                e.SetExternalMidi(external, "test:main-waves", 1); e.SetTrackMainOutput(external, -1);
-                int inst = e.AddInstrumentTrack(); e.SetTrackBuiltinInstrument(inst, 0); e.SetTrackVolume(inst, 0.1f);
-                e.SetTrackMainOutput(inst, buses[0]); e.SetTrackMidiSources(external, [inst]);
-                int clip = e.AddMidiClip(inst, 0, 4); e.SetClipNotes(inst, clip, [new NotaNote(60, 0, 1, 0.5f)]);
-                var block = new float[512 * 2]; e.RenderOffline(block, 512, Rate); e.Seek(0); e.Play();
-                var output = new float[block.Length * 40]; double start = e.RenderThreadsCpuSeconds;
-                for (int i = 0; i < 40; ++i) { e.RenderOffline(block, 512); block.CopyTo(output, i * block.Length); }
-                return (output, (e.RenderThreadsCpuSeconds - start) * 1000);
+                e.Midi.AddTestPort("main-waves"); var external = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi);
+                external.SetExternalMidi("test:main-waves", 1); external.DisconnectOutput();
+                var inst = e.Tracks.AddInstrument(); inst.Devices.SetInstrument(0); inst.SetVolume(0.1f);
+                inst.RouteOutputTo(buses[0]); external.SetMidiSources([inst.Id]);
+                int clip = inst.Clips.AddMidi(0, 4); inst.Clips.SetNotes(clip, [new MidiNote(60, 0, 1, 0.5f)]);
+                var block = new float[512 * 2]; e.RenderOffline(block, 512, Rate); e.Transport.Seek(0); e.Transport.Play();
+                var output = new float[block.Length * 40]; double start = e.Diagnostics.RenderThreadsCpuSeconds;
+                for (int i = 0; i < 40; ++i) { e.RenderOffline(block, 512, null); block.CopyTo(output, i * block.Length); }
+                return (output, (e.Diagnostics.RenderThreadsCpuSeconds - start) * 1000);
             }
             var serial = Complex(0); var parallel = Complex(4);
             yield return (serial.Audio.SequenceEqual(parallel.Audio) && parallel.Audio.Max(Math.Abs) > 0.001f && parallel.WorkerMs > 1,
                 $"custom main DAG: independent branches, buses, returns, planar/rack FX and MIDI are bit-identical on 0/4 workers; workers participate ({parallel.WorkerMs:F1} ms)");
 
-            using (var e = new NotaEngine { RenderThreads = 4 })
+            using (var e = new Nota.Engine.Engine())
             {
-                e.SetMetronome(false);
+                e.Diagnostics.RenderThreads = 4;
+                e.Transport.SetMetronome(false);
                 for (int i = 0; i < 4; ++i)
-                { int t = e.AddAudioTrack(); e.AddAudioClip(t, path, 0); e.AddBuiltinDevice(t, 4); e.SetTrackMainOutput(t, e.MasterTrackId); }
-                var block = new float[1024]; e.RenderOffline(block, 512, Rate); e.Play(); e.RenderDeviceBlock(block, 512);
-                double start = e.RenderThreadsCpuSeconds;
-                for (int i = 0; i < 64; ++i) e.RenderDeviceBlock(block, 512);
-                double workerMs = (e.RenderThreadsCpuSeconds - start) * 1000;
+                { var t = e.Tracks.AddAudio(); t.Clips.AddAudio(path, 0); t.Devices.AddAudioEffectIndex(4); t.RouteOutputToMaster(); }
+                var block = new float[1024]; e.RenderOffline(block, 512, Rate); e.Transport.Play(); e.Diagnostics.RenderDeviceBlock(block, 512);
+                double start = e.Diagnostics.RenderThreadsCpuSeconds;
+                for (int i = 0; i < 64; ++i) e.Diagnostics.RenderDeviceBlock(block, 512);
+                double workerMs = (e.Diagnostics.RenderThreadsCpuSeconds - start) * 1000;
                 yield return (workerMs < 10 && block.Max(Math.Abs) > 0.001f,
                     $"light custom main routing leaves real-time helpers parked ({workerMs:F2} ms worker CPU)");
             }
-            using (var e = new NotaEngine { RenderThreads = 4 })
+            using (var e = new Nota.Engine.Engine())
             {
-                e.SetMetronome(false);
+                e.Diagnostics.RenderThreads = 4;
+                e.Transport.SetMetronome(false);
                 for (int i = 0; i < 256; ++i)
                 {
-                    int t = e.AddAudioTrack(); e.AddAudioClip(t, path, 0); e.SetTrackVolume(t, 0.005f);
-                    e.AddBuiltinDevice(t, 2); e.AddBuiltinDevice(t, 2); e.SetTrackMainOutput(t, e.MasterTrackId);
+                    var t = e.Tracks.AddAudio(); t.Clips.AddAudio(path, 0); t.SetVolume(0.005f);
+                    t.Devices.AddAudioEffectIndex(2); t.Devices.AddAudioEffectIndex(2); t.RouteOutputToMaster();
                 }
-                var block = new float[128]; e.RenderOffline(block, 64, Rate); e.Play();
-                double start = e.RenderThreadsCpuSeconds;
-                for (int i = 0; i < 120; ++i) e.RenderDeviceBlock(block, 64);
-                double workerMs = (e.RenderThreadsCpuSeconds - start) * 1000;
+                var block = new float[128]; e.RenderOffline(block, 64, Rate); e.Transport.Play();
+                double start = e.Diagnostics.RenderThreadsCpuSeconds;
+                for (int i = 0; i < 120; ++i) e.Diagnostics.RenderDeviceBlock(block, 64);
+                double workerMs = (e.Diagnostics.RenderThreadsCpuSeconds - start) * 1000;
                 yield return (workerMs > 1 && block.Max(Math.Abs) > 0.001f,
                     $"overloaded custom main routing joins the shared adaptive real-time pool ({workerMs:F1} ms worker CPU)");
             }
-            using (var e = new NotaEngine { RenderThreads = 4 })
+            using (var e = new Nota.Engine.Engine())
             {
-                e.SetMetronome(false);
-                int a = e.AddAudioTrack(), b = e.AddAudioTrack(), source = e.AddAudioTrack();
-                e.AddAudioClip(source, path, 0); e.AddBuiltinDevice(source, 2); e.SetTrackMainOutput(source, a);
-                e.RenderOffline(new float[512], 256, Rate); e.Play();
+                e.Diagnostics.RenderThreads = 4;
+                e.Transport.SetMetronome(false);
+                var a = e.Tracks.AddAudio(); var b = e.Tracks.AddAudio(); var source = e.Tracks.AddAudio();
+                source.Clips.AddAudio(path, 0); source.Devices.AddAudioEffectIndex(2); source.RouteOutputTo(a);
+                e.RenderOffline(new float[512], 256, Rate); e.Transport.Play();
                 long blocks = 0; bool stop = false; Exception? error = null;
                 var render = new Thread(() => {
                     try
                     {
                         var buffer = new float[512];
-                        while (!Volatile.Read(ref stop)) { e.RenderOffline(buffer, 256); Interlocked.Increment(ref blocks); }
+                        while (!Volatile.Read(ref stop)) { e.RenderOffline(buffer, 256, null); Interlocked.Increment(ref blocks); }
                     }
                     catch (Exception ex) { error = ex; }
                 });
@@ -107,15 +113,15 @@ internal static class MainRoutingParallelTests
                 {
                     for (int round = 0; round < 2; ++round)
                     {
-                        var ids = new List<int>();
+                        var added = new List<Track>();
                         for (int i = 0; i < 24; ++i)
                         {
-                            int t = e.AddAudioTrack(); e.AddAudioClip(t, path, 0); e.AddBuiltinDevice(t, 2);
-                            e.SetTrackMainOutput(t, i % 2 == 0 ? a : b); ids.Add(t);
-                            e.SetTrackMainOutput(source, i % 2 == 0 ? b : a);
-                            e.Undo(); e.Redo(); Thread.Sleep(1);
+                            var t = e.Tracks.AddAudio(); t.Clips.AddAudio(path, 0); t.Devices.AddAudioEffectIndex(2);
+                            t.RouteOutputTo(i % 2 == 0 ? a : b); added.Add(t);
+                            source.RouteOutputTo(i % 2 == 0 ? b : a);
+                            e.History.Undo(); e.History.Redo(); Thread.Sleep(1);
                         }
-                        foreach (int t in ids) e.RemoveTrack(t);
+                        foreach (var t in added) e.Tracks.Remove(t);
                     }
                     SpinWait.SpinUntil(() => Interlocked.Read(ref blocks) >= 100 || error is not null, TimeSpan.FromSeconds(2));
                 }

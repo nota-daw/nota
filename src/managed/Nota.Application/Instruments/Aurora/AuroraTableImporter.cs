@@ -10,12 +10,13 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.Application;
 
 public enum AuroraImportOutcome { Ok, Shortened, FirstFrames, Unreadable, Format, Silent, NotAurora }
 
-public readonly record struct AuroraImportResult(AuroraImportOutcome Outcome, AuroraTableInfo Info)
+public readonly record struct AuroraImportResult(AuroraImportOutcome Outcome, AuroraWavetableInfo Info)
 {
     public bool Loaded => Outcome is AuroraImportOutcome.Ok or AuroraImportOutcome.Shortened or AuroraImportOutcome.FirstFrames;
 
@@ -44,33 +45,29 @@ public static class AuroraTableImporter
         return false;
     }
 
-    /// <summary>Builds the table on a worker, then (back on the calling thread) puts it into
-    /// oscillator <paramref name="osc"/> of the Aurora on <paramref name="trackId"/> as one undo
-    /// step. Call from the UI thread so the hand-over runs there.</summary>
-    public static async Task<AuroraImportResult> ImportAsync(IAudioEngine engine, int trackId, int osc, string path)
+    /// <summary>Builds the table on a worker and calls <paramref name="install"/> before
+    /// disposing the temporary table handle. Call from the UI thread to install there.</summary>
+    public static async Task<AuroraImportResult> ImportAsync(string path, Func<AuroraWavetable, bool> install)
     {
         if (!IsSupported(path)) return new(AuroraImportOutcome.Format, default);
         var (code, table) = await Task.Run(() =>
         {
-            int r = engine.AuroraTableBuild(path, out var h);
-            return (r, h);
+            var result = AuroraWavetable.Build(path, out var wavetable);
+            return (result, wavetable);
         });
-        if (code != AuroraTableResult.Ok)
+        using var wavetable = table;
+        if (code != AuroraWavetableResult.Ok || wavetable is null)
             return new(code switch
             {
-                AuroraTableResult.ErrSilent => AuroraImportOutcome.Silent,
-                AuroraTableResult.ErrFormat => AuroraImportOutcome.Format,
+                AuroraWavetableResult.Silent => AuroraImportOutcome.Silent,
+                AuroraWavetableResult.UnsupportedFormat => AuroraImportOutcome.Format,
                 _ => AuroraImportOutcome.Unreadable,
             }, default);
-        try
-        {
-            var info = engine.AuroraTableInfoOf(table);
-            if (!engine.AuroraSetTable(trackId, osc, table, undoable: true)) return new(AuroraImportOutcome.NotAurora, info);
-            var outcome = info.TruncatedFrames ? AuroraImportOutcome.FirstFrames
-                : info.TruncatedLength ? AuroraImportOutcome.Shortened : AuroraImportOutcome.Ok;
-            return new(outcome, info);
-        }
-        finally { engine.AuroraTableFree(table); }
+        var info = wavetable.GetInfo();
+        if (!install(wavetable)) return new(AuroraImportOutcome.NotAurora, info);
+        var outcome = info.TruncatedFrames ? AuroraImportOutcome.FirstFrames
+            : info.TruncatedLength ? AuroraImportOutcome.Shortened : AuroraImportOutcome.Ok;
+        return new(outcome, info);
     }
 
     /// <summary>Picks built-in bank <paramref name="value"/> (the table parameter
@@ -78,15 +75,24 @@ public static class AuroraTableImporter
     /// <paramref name="osc"/>. When the oscillator was playing its imported table, it also goes
     /// back to the bank. The two are one undo step: undo brings back both the old bank and the
     /// imported table.</summary>
-    public static void PickBank(IAudioEngine engine, int trackId, int osc, int paramIndex, string paramId, float value)
+    public static void PickBank(InstrumentEdit instrument, int osc, int paramIndex, string paramId, float value)
     {
-        engine.BeginAutomationWrite(trackId, AutomationTarget.PluginParam, -1, -1, paramId);
+        if (!instrument.IsAvailable) return;
+        if (instrument.InChain)
+        {
+            instrument.WriteParameters([(paramIndex, value)]);
+            return;
+        }
+
+        var aurora = instrument.Track.Aurora;
+        instrument.BeginWrite(paramId);
         try
         {
-            if (engine.TryGetAuroraTableInfo(trackId, osc, out var info) && info.UseCustom)
-                engine.AuroraSetSource(trackId, osc, false, undoable: true);
-            engine.PluginParamSet(trackId, -1, paramIndex, value);
+            if (aurora.TryGetTableInfo(osc, out var info) && info.UseCustom)
+                aurora.SetSource(osc, false, undoable: true);
+            // Switching table source can republish the instrument during this gesture.
+            instrument.Track.Devices.SetPluginParameter(-1, paramIndex, value);
         }
-        finally { engine.EndAutomationWrite(trackId, AutomationTarget.PluginParam, -1, -1, paramId); }
+        finally { instrument.Track.Automation.EndWrite(Nota.Engine.AutomationTarget.PluginParameter, -1, -1, paramId); }
     }
 }

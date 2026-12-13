@@ -19,25 +19,26 @@ internal static class BundleContentTests
     public static IEnumerable<(bool Ok, string Label)> Run()
     {
         string tmp = Path.GetTempPath();
-        string wav = Path.Combine(tmp, "nota_smoke_bundle_sine.wav");
+        string wav = Path.Combine(tmp, $"nota_smoke_bundle_{Guid.NewGuid():N}.wav");
         WavWriter.WriteSine(wav, seconds: 0.5, freq: 330, sampleRate: 44100);
         string dir = Path.Combine(tmp, "nota-smoke-bundle-" + Guid.NewGuid().ToString("N") + ".nota");
         string legacy = Path.Combine(tmp, "nota-smoke-bundle-legacy-" + Guid.NewGuid().ToString("N") + ".nota");
         var transport = new TransportState(120.0, 1.0, false, false);
         try
         {
-            using var src = new NotaEngine();
-            int aTrk = src.AddAudioTrack();
-            src.AddAudioClipEx(aTrk, wav, startBeat: 0, sourceOffsetFrames: 0, lengthFrames: 0, gain: 1f);
-            src.AddAudioClipEx(aTrk, wav, startBeat: 4, sourceOffsetFrames: 0, lengthFrames: 0, gain: 1f);
-            src.AddSamplerTrack(wav, rootNote: 60, loop: false);
-            src.AddInstrumentTrack();
-            src.AddInstrumentTrack();   // two default Synths: identical state blobs
+            using var src = new Nota.Engine.Engine();
+            var audio = src.Tracks.AddAudio().Clips;
+            audio.AddAudio(wav, startBeat: 0, sourceOffsetFrames: 0, lengthFrames: 0, gain: 1f);
+            audio.AddAudio(wav, startBeat: 4, sourceOffsetFrames: 0, lengthFrames: 0, gain: 1f);
+            src.Tracks.AddSampler(wav);
+            src.Tracks.AddInstrument();
+            src.Tracks.AddInstrument();   // two default Synths: identical state blobs
+            var source = src.Project();
 
             var w = new List<string>();
-            var doc = ProjectService.Capture(src, transport, w);
+            var doc = ProjectService.Capture(source, transport, w);
             yield return (w.Count == 0, $"capture without warnings ({w.Count})");
-            ProjectService.Save(doc, dir, src);
+            ProjectService.Save(doc, dir, src.Audio);
 
             string samples = Path.Combine(dir, "samples"), states = Path.Combine(dir, "plugin-states");
             var wavs = Directory.GetFiles(samples).Select(Path.GetFileName).ToArray();
@@ -52,25 +53,26 @@ internal static class BundleContentTests
             string wavPath = Path.Combine(samples, wavs[0]!);
             var stamp = DateTime.UtcNow.AddHours(-1);
             File.SetLastWriteTimeUtc(wavPath, stamp);
-            ProjectService.Save(ProjectService.Capture(src, transport, new List<string>()), dir, src);
+            ProjectService.Save(ProjectService.Capture(source, transport, new List<string>()), dir, src.Audio);
             yield return (File.GetLastWriteTimeUtc(wavPath) == stamp, "re-save skips a sample already on disk");
 
             // Stray files: an old-style sample and a temp are pruned, a foreign file is kept.
             File.WriteAllText(Path.Combine(samples, "sample-99.wav"), "x");
             File.WriteAllText(Path.Combine(samples, wavs[0] + ".tmp"), "x");
             File.WriteAllText(Path.Combine(samples, "notes.txt"), "x");
-            ProjectService.Save(ProjectService.Capture(src, transport, new List<string>()), dir, src);
+            ProjectService.Save(ProjectService.Capture(source, transport, new List<string>()), dir, src.Audio);
             yield return (!File.Exists(Path.Combine(samples, "sample-99.wav")) && !File.Exists(Path.Combine(samples, wavs[0] + ".tmp")),
                 "unreferenced samples and temp files are pruned");
             yield return (File.Exists(Path.Combine(samples, "notes.txt")), "files a save didn't write are left alone");
 
             // Reload, re-save: names are reused (seeded from the file names), nothing new appears.
             string manifestBefore = File.ReadAllText(Path.Combine(dir, ProjectService.ManifestName));
-            using (var dst = new NotaEngine())
+            using (var dst = new Nota.Engine.Engine())
             {
-                var aw = ProjectService.Apply(ProjectService.Load(dir), dst, dir);
-                yield return (aw.Count == 0 && dst.TrackCount == 4, $"content-named bundle reloads ({aw.Count} warnings, {dst.TrackCount} tracks)");
-                ProjectService.Save(ProjectService.Capture(dst, transport, new List<string>()), dir, dst);
+                var target = dst.Project();
+                var aw = ProjectService.Apply(ProjectService.Load(dir), target, dir);
+                yield return (aw.Count == 0 && dst.Tracks.Count == 4, $"content-named bundle reloads ({aw.Count} warnings, {dst.Tracks.Count} tracks)");
+                ProjectService.Save(ProjectService.Capture(target, transport, new List<string>()), dir, dst.Audio);
             }
             string manifestAfter = File.ReadAllText(Path.Combine(dir, ProjectService.ManifestName));
             yield return (Regex.Matches(manifestAfter, "samples/[0-9a-f]{32}\\.wav").Cast<Match>().Select(m => m.Value).Distinct()
@@ -84,22 +86,31 @@ internal static class BundleContentTests
             File.Move(Path.Combine(lSamples, wavs[0]!), Path.Combine(lSamples, "sample-7.wav"));
             string lManifest = Path.Combine(legacy, ProjectService.ManifestName);
             File.WriteAllText(lManifest, File.ReadAllText(lManifest).Replace("samples/" + wavs[0], "samples/sample-7.wav"));
-            using (var le = new NotaEngine())
+            using (var le = new Nota.Engine.Engine())
             {
-                var lw = ProjectService.Apply(ProjectService.Load(legacy), le, legacy);
+                var target = le.Project();
+                var lw = ProjectService.Apply(ProjectService.Load(legacy), target, legacy);
                 yield return (lw.Count == 0, $"legacy-named bundle loads ({lw.Count} warnings)");
-                ProjectService.Save(ProjectService.Capture(le, transport, new List<string>()), legacy, le);
+                ProjectService.Save(ProjectService.Capture(target, transport, new List<string>()), legacy, le.Audio);
             }
             var lWavs = Directory.GetFiles(lSamples, "*.wav").Select(Path.GetFileName).ToArray();
             yield return (lWavs.Length == 1 && lWavs[0] == wavs[0],
                 $"legacy sample migrates to the same content name ({string.Join(", ", lWavs)})");
 
             // A change-detection capture is never saved.
-            var cheap = ProjectService.Capture(src, transport, new List<string>(), contentNames: false);
+            var cheap = ProjectService.Capture(source, transport, new List<string>(), contentNames: false);
             bool threw = false;
-            try { ProjectService.Save(cheap, Path.Combine(tmp, "nota-smoke-never-" + Guid.NewGuid().ToString("N")), src); }
+            try { ProjectService.Save(cheap, Path.Combine(tmp, "nota-smoke-never-" + Guid.NewGuid().ToString("N")), src.Audio); }
             catch (InvalidOperationException) { threw = true; }
             yield return (threw, "saving a session-named (change-detection) capture is refused");
+
+            var orphaned = ProjectService.Load(legacy);
+            orphaned.Tracks[0].GroupId = 1; // points at a Sampler rather than a group
+            using var restored = new Nota.Engine.Engine();
+            ProjectService.Apply(orphaned, restored.Project(), legacy);
+            var first = restored.Tracks.At(0)!;
+            yield return (first.TryGetSnapshot(out var info) && info.GroupId < 0 && info.ClipCount == 2,
+                "legacy bundle still loads its clips when a saved group reference is invalid");
         }
         finally
         {

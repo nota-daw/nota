@@ -9,8 +9,6 @@
 // monitor resamples, steered by the queue so the two clocks can't drift apart.
 // Also runnable alone: `dotnet Nota.SmokeTest.dll --monitor-input-rate`.
 
-using Nota.Infrastructure;
-
 namespace Nota.SmokeTest;
 
 internal static class MonitorInputRateTests
@@ -71,13 +69,13 @@ internal static class MonitorInputRateTests
     // its end have arrived (a capture callback lands just before the output one).
     private static float[] Monitor(double nominalIn, double actualIn, double outRate, int seconds, double tone = Hz)
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
         // Before monitoring is on: it would otherwise open the machine's real input, whose
         // blocks would land in the same ring as the test's.
-        e.SetMonitorInputForTest(nominalIn, InBlock);
-        int t = e.AddAudioTrack();
-        e.SetTrackMonitor(t, true);
+        e.Diagnostics.SetTestMonitorInput(nominalIn, InBlock);
+        int t = e.Tracks.AddAudio().Id;
+        e.Tracks.FindById(t)?.Monitor = true;
         int total = (int)(seconds * outRate);
         var all = new float[total * 2];
         var buf = new float[OutBlock * 2];
@@ -90,7 +88,7 @@ internal static class MonitorInputRateTests
             {
                 for (int i = 0; i < InBlock; i++)
                     block[i * 2] = block[i * 2 + 1] = Amp * (float)Math.Sin(2 * Math.PI * tone * (inDone + i) / nominalIn);
-                e.PushMonitorFramesForTest(block, InBlock);
+                e.Diagnostics.PushTestMonitorFrames(block, InBlock);
                 inDone += InBlock;
             }
             int n = Math.Min(OutBlock, total - done);

@@ -2,64 +2,113 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 // A parameter editor keeps an object's identity, not just the slot it happened to occupy.
 
-using Nota.Application;
+using System;
+using Nota.Engine;
 
 namespace Nota.App;
 
-internal sealed class GlobalDeviceAccess(IAudioEngine engine, GlobalNode node)
+internal sealed class GlobalDeviceAccess
 {
-    private GlobalAddress A => node.Address;
-    private bool Instrument => A.Kind == GlobalNodeKind.Instrument;
-    private bool Midi => A.Kind == GlobalNodeKind.MidiEffect;
-    private IRackAccess? _rack;
-    private IRackAccess Rack => _rack ??= RackFor(engine, A);
-    public bool IsCurrent => node.ObjectId != 0 && engine.RoutingObjectId(A.Track, A.Rack, A.Chain, (int)A.Kind, A.Slot) == node.ObjectId;
-    public bool CanBypass => A.Chain < 0 || !Instrument;
-    public int Count => !IsCurrent ? 0 : A.Chain < 0
-        ? Instrument ? engine.PluginParamCount(A.Track, -1) : Midi ? engine.MidiEffectParamCount(A.Track, A.Slot) : engine.DeviceParamCount(A.Track, A.Slot)
-        : Instrument ? Rack.ChainInstrumentParamCount(A.Chain) : Midi ? Rack.ChainMidiParamCount(A.Chain, A.Slot) : Rack.ChainDeviceParamCount(A.Chain, A.Slot);
-    public string Name(int p) => A.Chain < 0
-        ? Instrument ? engine.PluginParamName(A.Track, -1, p) : Midi ? engine.MidiEffectParamName(A.Track, A.Slot, p) : engine.DeviceParamName(A.Track, A.Slot, p)
-        : Instrument ? Rack.ChainInstrumentParamName(A.Chain, p) : Midi ? Rack.ChainMidiParamName(A.Chain, A.Slot, p) : Rack.ChainDeviceParamName(A.Chain, A.Slot, p);
-    public float Min(int p) => Instrument ? 0 : A.Chain < 0
-        ? Midi ? engine.MidiEffectParamMin(A.Track, A.Slot, p) : engine.DeviceParamMin(A.Track, A.Slot, p)
-        : Midi ? Rack.ChainMidiParamMin(A.Chain, A.Slot, p) : Rack.ChainDeviceParamMin(A.Chain, A.Slot, p);
-    public float Max(int p) => Instrument ? 1 : A.Chain < 0
-        ? Midi ? engine.MidiEffectParamMax(A.Track, A.Slot, p) : engine.DeviceParamMax(A.Track, A.Slot, p)
-        : Midi ? Rack.ChainMidiParamMax(A.Chain, A.Slot, p) : Rack.ChainDeviceParamMax(A.Chain, A.Slot, p);
-    public float Get(int p) => !IsCurrent ? 0 : A.Chain < 0
-        ? Instrument ? engine.PluginParamGet(A.Track, -1, p) : Midi ? engine.MidiEffectGetParam(A.Track, A.Slot, p) : engine.DeviceGetParam(A.Track, A.Slot, p)
-        : Instrument ? Rack.ChainInstrumentParamGet(A.Chain, p) : Midi ? Rack.ChainMidiParamGet(A.Chain, A.Slot, p) : Rack.ChainDeviceParamGet(A.Chain, A.Slot, p);
-    public void Set(int p, float value)
+    private readonly GlobalNode _node;
+    private readonly Track? _track;
+    private readonly ParameterSurface? _surface;
+    private readonly DeviceEditTarget? _rackDevice;
+
+    public GlobalDeviceAccess(TrackCollection tracks, GlobalNode node)
     {
-        if (!IsCurrent || p < 0 || p >= Count) return;
-        if (A.Chain < 0)
+        _node = node;
+        _track = tracks.FindById(node.Address.Track);
+        if (_track is null || node.ObjectId == 0) return;
+        var address = node.Address;
+        if (address.Chain >= 0)
         {
-            if (Instrument) engine.PluginParamSet(A.Track, -1, p, value);
-            else if (Midi) engine.MidiEffectSetParam(A.Track, A.Slot, p, value);
-            else engine.DeviceSetParam(A.Track, A.Slot, p, value);
+            var target = OpenRackDevice(_track, address);
+            if (target?.Identity == node.ObjectId) _rackDevice = target;
         }
-        else if (Instrument) Rack.ChainInstrumentParamSet(A.Chain, p, value);
-        else if (Midi) Rack.ChainMidiParamSet(A.Chain, A.Slot, p, value);
-        else Rack.ChainDeviceParamSet(A.Chain, A.Slot, p, value);
+        else _surface = Open(_track, address);
     }
-    public bool Bypassed => IsCurrent && (A.Chain < 0
-        ? Midi ? engine.MidiEffectBypassed(A.Track, A.Slot) : engine.DeviceBypassed(A.Track, Instrument ? -1 : A.Slot)
-        : !Instrument && (Midi ? Rack.ChainMidiBypassed(A.Chain, A.Slot) : Rack.ChainDeviceBypassed(A.Chain, A.Slot)));
+
+    private sealed record ParameterSurface(Func<int> Count, Func<int, string> Name, Func<int, float> Min, Func<int, float> Max,
+        Func<int, float> Get, Action<int, float> Set, Func<bool>? IsBypassed = null, Action<bool>? SetBypassed = null);
+
+    public bool IsCurrent => _rackDevice?.IsAvailable ?? (_surface is not null && _track is { IsAvailable: true } track
+        && track.GetRoutingObjectId(_node.Address.Rack, _node.Address.Chain, (int)_node.Address.Kind, _node.Address.Slot) == _node.ObjectId);
+
+    public int? RackEffectKind => _node.Address.Kind == GlobalNodeKind.AudioEffect ? _rackDevice?.BuiltinKind : null;
+    public bool CanBypass => _rackDevice?.CanBypass ?? (_surface?.SetBypassed is not null);
+    public int Count => _rackDevice?.ParameterCount ?? (IsCurrent ? _surface!.Count() : 0);
+    public string Name(int parameter) => _rackDevice?.GetParameterName(parameter) ?? (IsCurrent ? _surface!.Name(parameter) : "");
+    public (float Minimum, float Maximum) Range(int parameter) =>
+        _rackDevice?.GetParameterRange(parameter) ?? (IsCurrent ? (_surface!.Min(parameter), _surface.Max(parameter)) : (0f, 1f));
+    public float Get(int parameter)
+    {
+        if (_rackDevice is { } target) return target.TryGetParameter(parameter, out float value) ? value : 0f;
+        return IsCurrent ? _surface!.Get(parameter) : 0f;
+    }
+
+    public bool Bypassed => _rackDevice?.IsBypassed ?? (IsCurrent && _surface!.IsBypassed?.Invoke() == true);
+
+    public void Set(int parameter, float value)
+    {
+        if (_rackDevice is { } target) target.TrySetParameter(parameter, value);
+        else if (parameter >= 0 && parameter < Count) _surface!.Set(parameter, value);
+    }
+
     public void ToggleBypass()
     {
-        if (!IsCurrent || !CanBypass) return;
-        bool value = !Bypassed;
-        if (A.Chain < 0)
-        {
-            if (Midi) engine.SetMidiEffectBypassed(A.Track, A.Slot, value);
-            else engine.SetDeviceBypassed(A.Track, Instrument ? -1 : A.Slot, value);
-        }
-        else if (Midi) Rack.SetChainMidiBypassed(A.Chain, A.Slot, value);
-        else Rack.SetChainDeviceBypassed(A.Chain, A.Slot, value);
+        if (_rackDevice is { } target) target.TrySetBypassed(!target.IsBypassed);
+        else if (IsCurrent && _surface is { SetBypassed: { } set, IsBypassed: { } read }) set(!read());
     }
-    public static IRackAccess RackFor(IAudioEngine engine, GlobalAddress a) => a.Rack <= RackMacroMapping.NestedRackBase
-        ? new InstrumentRackAccess(NestedRackEngineProxy.Create(engine, RackMacroMapping.NestedRackBase - a.Rack), a.Track)
-        : a.Rack <= -1000 ? new MidiRackAccess(engine, a.Track, -1000 - a.Rack)
-        : a.Rack < 0 ? new InstrumentRackAccess(engine, a.Track) : new EffectRackAccess(engine, a.Track, a.Rack);
+
+    // Translate the routing snapshot's rack address when binding the device.
+    private static DeviceEditTarget? OpenRackDevice(Track track, GlobalAddress address)
+    {
+        int chain = address.Chain, slot = address.Slot;
+        if (address.Kind == GlobalNodeKind.MidiEffect)
+        {
+            if (address.Rack == -1) return track.Rack.GetChainMidiTarget(chain, slot);
+            return address.Rack is > InstrumentRack.NestedRackBase and <= MidiEffectRack.AddressBase
+                ? track.Devices.MidiRackAt(MidiEffectRack.IndexFromAddress(address.Rack)).GetChainDeviceTarget(chain, slot)
+                : null;
+        }
+        if (address.Rack == -1)
+            return address.Kind switch
+            {
+                GlobalNodeKind.Instrument => track.Rack.GetChainInstrumentTarget(chain),
+                GlobalNodeKind.AudioEffect => track.Rack.GetChainDeviceTarget(chain, slot),
+                _ => null,
+            };
+
+        var rack = address.Rack switch
+        {
+            _ when InstrumentRack.NestedRackChain(address.Rack) is int outerChain => track.Rack.NestedRack(outerChain),
+            >= 0 => track.Devices.EffectRackAt(address.Rack),
+            _ => null,
+        };
+        return address.Kind switch
+        {
+            GlobalNodeKind.Instrument => rack?.GetChainInstrumentTarget(chain),
+            GlobalNodeKind.AudioEffect => rack?.GetChainDeviceTarget(chain, slot),
+            _ => null,
+        };
+    }
+
+    private static ParameterSurface Open(Track track, GlobalAddress address)
+    {
+        int slot = address.Slot;
+        var devices = track.Devices;
+        if (address.Kind == GlobalNodeKind.Instrument)
+            return new(() => devices.GetPluginParameterCount(-1), p => devices.GetPluginParameterName(-1, p), static _ => 0, static _ => 1,
+                p => devices.GetPluginParameter(-1, p), (p, value) => devices.SetPluginParameter(-1, p, value),
+                () => devices.IsAudioEffectBypassed(-1), bypassed => devices.SetAudioEffectBypassed(-1, bypassed));
+        if (address.Kind == GlobalNodeKind.MidiEffect)
+            return new(() => devices.GetMidiEffectParameterCount(slot), p => devices.GetMidiEffectParameterName(slot, p),
+                p => devices.GetMidiEffectParameterMin(slot, p), p => devices.GetMidiEffectParameterMax(slot, p),
+                p => devices.GetMidiEffectParameter(slot, p), (p, value) => devices.SetMidiEffectParameter(slot, p, value),
+                () => devices.IsMidiEffectBypassed(slot), bypassed => devices.SetMidiEffectBypassed(slot, bypassed));
+        return new(() => devices.GetAudioEffectParameterCount(slot), p => devices.GetAudioEffectParameterName(slot, p),
+            p => devices.GetAudioEffectParameterMin(slot, p), p => devices.GetAudioEffectParameterMax(slot, p),
+            p => devices.GetAudioEffectParameter(slot, p), (p, value) => devices.SetAudioEffectParameter(slot, p, value),
+            () => devices.IsAudioEffectBypassed(slot), bypassed => devices.SetAudioEffectBypassed(slot, bypassed));
+    }
 }

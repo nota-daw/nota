@@ -20,12 +20,13 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
 internal sealed class SidechainSourcePicker
 {
-    private readonly IAudioEngine _engine;
+    private readonly TrackCollection _tracks;
     private readonly int _ownTrack;
     private readonly Func<SidechainKey> _get;
     private readonly Func<int, int, int> _set;
@@ -42,12 +43,12 @@ internal sealed class SidechainSourcePicker
     public event Action<SidechainKey>? Picked;
 
     /// <param name="get">The consumer's key now.</param>
-    /// <param name="set">Set (source, part); returns 0, or -2 when no route is free.</param>
+    /// <param name="set">Set (source, part). Returns 0 on success or -2 when no route is free.</param>
     /// <param name="none">The no-key entry ("Internal" for a detector, "None" for React).</param>
-    public SidechainSourcePicker(IAudioEngine engine, int ownTrack, Func<SidechainKey> get, Func<int, int, int> set,
+    public SidechainSourcePicker(TrackCollection tracks, int ownTrack, Func<SidechainKey> get, Func<int, int, int> set,
         string none = "Internal", double minWidth = 92)
     {
-        _engine = engine;
+        _tracks = tracks;
         _ownTrack = ownTrack;
         _get = get;
         _set = set;
@@ -72,9 +73,10 @@ internal sealed class SidechainSourcePicker
             if (Shape() != _shape) { Rebuild(); return; }   // the rows went stale while open: pick again
             var k = _keys[s];
             if (k == _get()) return;
-            if (_set(k.Source, k.Part) == -2)
+            int result = _set(k.SourceTrackId, k.Part);
+            if (result != 0)
             {
-                ToolTip.SetTip(Combo, Loc.T("device.sidechain.no_free_routes_every_sidechain"));
+                if (result == -2) ToolTip.SetTip(Combo, Loc.T("device.sidechain.no_free_routes_every_sidechain"));
                 Sync();
                 return;
             }
@@ -83,16 +85,17 @@ internal sealed class SidechainSourcePicker
     }
 
     /// <summary>"Internal", "Drums" or "Drums · Kick" (with "missing" for a deleted part).</summary>
-    public string SourceName() => Name(_engine, _get(), _none);
+    public string SourceName() => Name(_tracks, _get(), _none);
 
     /// <summary>The name of a key's source, as the cards and readouts show it.</summary>
-    public static string Name(IAudioEngine engine, SidechainKey k, string none = "Internal")
+    public static string Name(TrackCollection? tracks, SidechainKey k, string none = "Internal")
     {
-        if (k.Source < 0) return none;
-        string track = TrackNames.Of(engine, k.Source);
+        if (k.SourceTrackId < 0) return none;
+        if (tracks is null) return Loc.F("common.track_n", k.SourceTrackId);
+        string track = TrackNames.Of(tracks, k.SourceTrackId);
         if (k.Part == SidechainKey.WholeTrack) return track;
         if (k.Part == SidechainKey.Missing) return Loc.F("device.sidechain.missing", track);
-        string part = engine.TrackPartName(k.Source, k.Part);
+        string part = tracks.FindById(k.SourceTrackId)?.Devices.GetPartName(k.Part) ?? "";
         return $"{track} · {(part.Length > 0 ? part : $"Part {k.Part + 1}")}";
     }
 
@@ -116,19 +119,21 @@ internal sealed class SidechainSourcePicker
     private string Shape()
     {
         var sb = new StringBuilder();
-        bool full = _engine.SidechainRoutesFree() == 0;
+        var probe = _tracks.FindById(_ownTrack)?.Devices ?? _tracks.At(0)?.Devices;
+        bool full = probe is not null && probe.SidechainRoutesFree == 0;
         sb.Append(full ? 'F' : 'o');
-        for (int i = 0; i < _engine.TrackCount; i++)
+        for (int i = 0; i < _tracks.Count; i++)
         {
-            if (!_engine.TryGetTrackInfo(i, out var ti) || ti.Id == _ownTrack) continue;
-            sb.Append('|').Append(ti.Id).Append(':').Append(TrackNames.Of(_engine, ti));
-            if (full && _engine.SidechainRouteInUse(ti.Id, SidechainKey.WholeTrack)) sb.Append('^');
-            int parts = _engine.TrackPartCount(ti.Id);
-            if (parts > 0 && _engine.IsTrackFrozen(ti.Id)) sb.Append('*');
+            if (!_tracks.TryGetSnapshot(i, out var ti) || ti.Id == _ownTrack) continue;
+            if (_tracks.At(i) is not { IsAvailable: true } srcTrack) continue;
+            sb.Append('|').Append(ti.Id).Append(':').Append(TrackNames.Of(_tracks, ti));
+            if (full && srcTrack.Devices.IsSidechainRouteInUse(ti.Id, SidechainKey.WholeTrack)) sb.Append('^');
+            int parts = srcTrack.Devices.PartCount;
+            if (parts > 0 && srcTrack.IsFrozen) sb.Append('*');
             for (int p = 0; p < parts; p++)
             {
-                sb.Append('/').Append(_engine.TrackPartName(ti.Id, p));
-                if (full && _engine.SidechainRouteInUse(ti.Id, p)) sb.Append('^');
+                sb.Append('/').Append(srcTrack.Devices.GetPartName(p));
+                if (full && srcTrack.Devices.IsSidechainRouteInUse(ti.Id, p)) sb.Append('^');
             }
         }
         return sb.ToString();
@@ -148,52 +153,50 @@ internal sealed class SidechainSourcePicker
     /// <summary>Every source a key on <paramref name="ownTrack"/> may pick, in track order, each
     /// track followed by its parts — for the cards that list sources in their own flyout.
     /// <paramref name="parts"/> false lists whole tracks only (a MIDI key has no parts).</summary>
-    public static List<Entry> Entries(IAudioEngine engine, int ownTrack, SidechainKey cur, bool parts = true)
+    public static List<Entry> Entries(TrackCollection? tracks, int ownTrack, SidechainKey cur, bool parts = true)
     {
         var list = new List<Entry>();
-        bool full = engine.SidechainRoutesFree() == 0;
+        if (tracks is null) return list;
+        var probe = tracks.FindById(ownTrack)?.Devices ?? tracks.At(0)?.Devices;
+        bool full = probe is not null && probe.SidechainRoutesFree == 0;
         // A source is takeable when it already has a route, when it is the one this key holds
         // (moving off it frees that route), or while any route is free.
-        bool Takeable(int src, int part) => !full || engine.SidechainRouteInUse(src, part) || cur == new SidechainKey(src, part);
+        bool Takeable(DeviceChain devices, int src, int part) => !full || devices.IsSidechainRouteInUse(src, part) || cur == new SidechainKey(src, part);
         string NoRoute = Loc.T("device.sidechain.no_free_routes_every_sidechain");
-        for (int i = 0; i < engine.TrackCount; i++)
+        for (int i = 0; i < tracks.Count; i++)
         {
-            if (!engine.TryGetTrackInfo(i, out var ti) || ti.Id == ownTrack) continue;
-            bool whole = Takeable(ti.Id, SidechainKey.WholeTrack);
-            list.Add(new Entry(new SidechainKey(ti.Id, SidechainKey.WholeTrack), TrackNames.Of(engine, ti), false, whole, whole ? null : NoRoute));
-            int n = parts ? engine.TrackPartCount(ti.Id) : 0;
-            bool frozen = n > 0 && engine.IsTrackFrozen(ti.Id);
+            if (!tracks.TryGetSnapshot(i, out var ti) || ti.Id == ownTrack) continue;
+            if (tracks.At(i) is not { IsAvailable: true } srcTrack) continue;
+            var devices = srcTrack.Devices;
+            bool whole = Takeable(devices, ti.Id, SidechainKey.WholeTrack);
+            list.Add(new Entry(new SidechainKey(ti.Id, SidechainKey.WholeTrack), TrackNames.Of(tracks, ti), false, whole, whole ? null : NoRoute));
+            int n = parts ? devices.PartCount : 0;
+            bool frozen = n > 0 && srcTrack.IsFrozen;
             for (int p = 0; p < n; p++)
             {
-                string name = engine.TrackPartName(ti.Id, p);
-                bool ok = !frozen && Takeable(ti.Id, p);
+                string name = devices.GetPartName(p);
+                bool ok = !frozen && Takeable(devices, ti.Id, p);
                 list.Add(new Entry(new SidechainKey(ti.Id, p), name.Length > 0 ? name : Loc.F("device.sidechain.part", p + 1), true, ok,
                     frozen ? Loc.T("device.sidechain.frozen_its_parts_dont_play") : ok ? null : NoRoute));
             }
-            if (parts && cur.Source == ti.Id && cur.Part == SidechainKey.Missing)
+            if (parts && cur.SourceTrackId == ti.Id && cur.Part == SidechainKey.Missing)
                 list.Add(new Entry(cur, Loc.T("device.sidechain.missing_part"), true, false, Loc.T("device.sidechain.the_keyed_part_was_deleted")));
         }
         return list;
     }
 
-    /// <summary>Key a device off a picked source; a full route pool leaves the key as it was.
-    /// Returns false then (the card may say so).</summary>
-    public static bool SetDeviceKey(IAudioEngine engine, int track, int di, SidechainKey k)
-        => engine.SetDeviceSidechainKey(track, di, k.Source, k.Part) != -2;
-
-    /// <summary>A device's key sources as menu rows for the cards whose pickers are plain menus:
-    /// each track, then its parts as "Track · Part". A row the route pool can't take (or a frozen
-    /// track's part) has no Pick and carries the reason in Tip — show it disabled.</summary>
-    public static List<(string Label, bool Checked, Action? Pick, string? Tip)> MenuRows(IAudioEngine engine, int track, int di,
+    /// <summary>Tracks and source parts for a device's key menu, with disabled rows for unavailable routes.</summary>
+    public static List<(string Label, bool Checked, Action? Pick, string? Tip)> MenuRows(DeviceCardContext ctx, EffectCardEditing edit,
         Action changed, string prefix = "")
     {
-        var cur = engine.DeviceSidechainKey(track, di);
+        var current = edit.CurrentSidechainKey;
+        var tracks = ctx.Tracks;
         var rows = new List<(string, bool, Action?, string?)>();
-        foreach (var en in Entries(engine, track, cur))
+        foreach (var entry in Entries(tracks, ctx.TrackId, current))
         {
-            var k = en.Key;
-            Action? pick = en.Enabled ? () => { SetDeviceKey(engine, track, di, k); changed(); } : null;
-            rows.Add((prefix + Name(engine, k), cur == k, pick, en.Tip));
+            var key = entry.Key;
+            Action? pick = entry.Enabled ? () => { if (edit.SetSidechainKey(key.SourceTrackId, key.Part) == 0) changed(); } : null;
+            rows.Add((prefix + Name(tracks, key), current == key, pick, entry.Tip));
         }
         return rows;
     }
@@ -223,13 +226,13 @@ internal sealed class SidechainSourcePicker
         void Add(SidechainKey k, string label, bool indent, bool enabled, string? tip)
         {
             _keys.Add(k);
-            var row = new Row(label, k.Source < 0 ? label : Name(_engine, k, _none));
+            var row = new Row(label, k.SourceTrackId < 0 ? label : Name(_tracks, k, _none));
             var item = new ComboBoxItem { Content = row, IsEnabled = enabled, Padding = new Thickness(indent ? 18 : 6, 2, 6, 2) };
             if (tip != null) ToolTip.SetTip(item, tip);
             Combo.Items.Add(item);
         }
         Add(SidechainKey.None, _none, false, true, null);
-        foreach (var e in Entries(_engine, _ownTrack, cur)) Add(e.Key, e.Label, e.IsPart, e.Enabled, e.Tip);
+        foreach (var e in Entries(_tracks, _ownTrack, cur)) Add(e.Key, e.Label, e.IsPart, e.Enabled, e.Tip);
         int at = _keys.IndexOf(cur);
         Combo.SelectedIndex = at >= 0 ? at : 0;
         _shape = Shape();

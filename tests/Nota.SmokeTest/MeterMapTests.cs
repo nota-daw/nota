@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
 using Nota.Application;
+using MeterMarker = Nota.Engine.MeterMarker;
 using Nota.Application.Editing;
 using Nota.Infrastructure;
 using Nota.Presentation;
@@ -12,31 +13,31 @@ internal static class MeterMapTests
 {
     public static IEnumerable<(bool, string)> Run()
     {
-        using var engine = new NotaEngine();
+        using var engine = new Nota.Engine.Engine();
         MeterMarker[] meters = [new(0, 4, 4), new(1, 7, 8, 7, 0x1556, 3, 0b100), new(2, 6, 8, GridCount: 6, GridAccents: 0b000100)];
-        yield return (engine.GetMeterMarkers().Length == 0, "meter: legacy default has no explicit markers");
-        yield return (engine.SetMeterMarkers(meters) && meters.SequenceEqual(engine.GetMeterMarkers()),
+        yield return (engine.Transport.GetMeterMarkers().Length == 0, "meter: legacy default has no explicit markers");
+        yield return (engine.Transport.TrySetMeterMarkers(meters) && meters.SequenceEqual(engine.Transport.GetMeterMarkers()),
             "meter: markers round-trip through the C ABI");
-        yield return (!engine.SetMeterMarkers([new(0, 4, 4), new(0, 7, 8)]) &&
-            meters.SequenceEqual(engine.GetMeterMarkers()), "meter: invalid markers leave the project unchanged");
+        yield return (!engine.Transport.TrySetMeterMarkers([new(0, 4, 4), new(0, 7, 8)]) &&
+            meters.SequenceEqual(engine.Transport.GetMeterMarkers()), "meter: invalid markers leave the project unchanged");
         var grid = new MeterGrid(meters);
         var lines = grid.AccentLines(0, 10, 120).ToArray();
         yield return (lines.Length == 2 && Math.Abs(lines[0] - (4 + 7.0 / 3)) < 1e-9 && lines[1] == 8.5,
             "meter: visual accents land on triplets and other subdivisions independently of clicks");
-        engine.AddAudioTrack();
-        yield return (meters.SequenceEqual(engine.GetMeterMarkers()) && engine.Undo() &&
-            meters.SequenceEqual(engine.GetMeterMarkers()) && engine.Undo() && engine.GetMeterMarkers().Length == 0 &&
-            engine.Redo() && meters.SequenceEqual(engine.GetMeterMarkers()),
+        engine.Tracks.AddAudio();
+        yield return (meters.SequenceEqual(engine.Transport.GetMeterMarkers()) && engine.History.Undo() &&
+            meters.SequenceEqual(engine.Transport.GetMeterMarkers()) && engine.History.Undo() && engine.Transport.GetMeterMarkers().Length == 0 &&
+            engine.History.Redo() && meters.SequenceEqual(engine.Transport.GetMeterMarkers()),
             "meter: unrelated edits preserve markers and undo/redo restores them");
 
         var path = Path.Combine(Path.GetTempPath(), $"nota-meter-{Guid.NewGuid():N}.nota");
         try
         {
-            var doc = ProjectService.Capture(engine, new TransportState(120, 1, false, false), new List<string>());
-            ProjectService.Save(doc, path, engine);
-            using var reopened = new NotaEngine();
-            var warnings = ProjectService.Apply(ProjectService.Load(path), reopened, path);
-            yield return (warnings.Count == 0 && meters.SequenceEqual(reopened.GetMeterMarkers()),
+            var doc = ProjectService.Capture(engine.Project(), new TransportState(120, 1, false, false), new List<string>());
+            ProjectService.Save(doc, path, engine.Audio);
+            using var reopened = new Nota.Engine.Engine();
+            var warnings = ProjectService.Apply(ProjectService.Load(path), reopened.Project(), path);
+            yield return (warnings.Count == 0 && meters.SequenceEqual(reopened.Transport.GetMeterMarkers()),
                 "meter: project save and reopen restores markers");
         }
         finally
@@ -45,11 +46,11 @@ internal static class MeterMapTests
         }
 
         const int rate = 48000;
-        engine.SetBpm(120);
-        engine.SetClickVolume(1);
-        engine.SetMetronome(true);
-        engine.Seek(0);
-        engine.Play();
+        engine.Transport.SetBpm(120);
+        engine.Transport.SetClickVolume(1);
+        engine.Transport.SetMetronome(true);
+        engine.Transport.Seek(0);
+        engine.Transport.Play();
         var samples = new float[rate * 10];
         engine.RenderOffline(samples, samples.Length / 2, rate);
         bool ClickAt(double seconds)
@@ -60,11 +61,11 @@ internal static class MeterMapTests
         yield return (ClickAt(0) && ClickAt(1.5) && !ClickAt(1.75) && ClickAt(2) && ClickAt(2.25) &&
             ClickAt(3.5) && ClickAt(3.75) && ClickAt(4), "meter: audible click follows meter transitions");
 
-        engine.StopTransport();
+        engine.Transport.Stop();
         MeterMarker[] patterns = [new(0, 4, 4, 8, 2 | (2UL << 4) | (1UL << 6)), new(1, 4, 4, 4, 1UL << 2)];
-        bool configured = engine.SetMeterMarkers(patterns) && engine.GetMeterMarkers().SequenceEqual(patterns);
-        engine.Seek(0);
-        engine.Play();
+        bool configured = engine.Transport.TrySetMeterMarkers(patterns) && engine.Transport.GetMeterMarkers().SequenceEqual(patterns);
+        engine.Transport.Seek(0);
+        engine.Transport.Play();
         Array.Clear(samples);
         engine.RenderOffline(samples, samples.Length / 2, rate);
         yield return (configured && ClickAt(0) && !ClickAt(.25) && ClickAt(.5) && !ClickAt(2) && ClickAt(2.5),
@@ -81,10 +82,10 @@ internal static class MeterMapTests
         yield return (strong is >= 28 and <= 31 && normal is >= 18 and <= 21,
             $"meter: custom Strong plays the accent away from the downbeat ({strong} vs {normal} cycles)");
 
-        engine.Seek(0);
+        engine.Transport.Seek(0);
         var beforeEdit = new float[rate / 2];
         engine.RenderOffline(beforeEdit, beforeEdit.Length / 2, rate);
-        bool editedWhileRolling = engine.SetMeterMarkers([patterns[0] with { ClickAccents = 2UL << 2 }, patterns[1]]);
+        bool editedWhileRolling = engine.Transport.TrySetMeterMarkers([patterns[0] with { ClickAccents = 2UL << 2 }, patterns[1]]);
         var afterEdit = new float[rate];
         engine.RenderOffline(afterEdit, afterEdit.Length / 2, rate);
         yield return (editedWhileRolling && afterEdit.AsSpan(0, 256).ContainsAnyExcept(0f) &&
@@ -100,13 +101,13 @@ internal static class MeterMapTests
             WavWriter.WriteSine(strongPath, .02, 500, 24000);
             WavWriter.WriteSine(normalPath, .02, 100, 48000);
             WavWriter.WriteSine(longPath, 2.1, 100, 48000);
-            engine.StopTransport();
-            engine.SetMeterMarkers([patterns[0]]);
-            bool soundsLoaded = engine.SetClickSound(true, strongPath) && engine.SetClickSound(false, normalPath);
-            bool invalidRejected = !engine.SetClickSound(true, strongPath + ".missing") &&
-                !engine.SetClickSound(true, longPath);
-            engine.Seek(0);
-            engine.Play();
+            engine.Transport.Stop();
+            engine.Transport.TrySetMeterMarkers([patterns[0]]);
+            bool soundsLoaded = engine.Transport.SetClickSound(true, strongPath) && engine.Transport.SetClickSound(false, normalPath);
+            bool invalidRejected = !engine.Transport.SetClickSound(true, strongPath + ".missing") &&
+                !engine.Transport.SetClickSound(true, longPath);
+            engine.Transport.Seek(0);
+            engine.Transport.Play();
             Array.Clear(samples);
             engine.RenderOffline(samples, samples.Length / 2, rate);
             strong = PositiveCrossings(.5);
@@ -114,12 +115,12 @@ internal static class MeterMapTests
             yield return (soundsLoaded && invalidRejected && strong == 10 && normal == 2 && !ClickAt(.25),
                 $"meter: custom audio plays at its source pitch on Strong and Normal pulses ({strong} vs {normal} cycles)");
 
-            engine.StopTransport();
-            engine.SetMetronome(false);
-            engine.Seek(0);
+            engine.Transport.Stop();
+            engine.Transport.SetMetronome(false);
+            engine.Transport.Seek(0);
             engine.RenderOffline(samples, 256, rate);
-            engine.SetCountIn(1);
-            engine.PlayWithCountIn();
+            engine.Transport.SetCountIn(1);
+            engine.Transport.PlayWithCountIn();
             Array.Clear(samples);
             engine.RenderOffline(samples, rate, rate);
             strong = PositiveCrossings(.5);
@@ -127,14 +128,14 @@ internal static class MeterMapTests
             yield return (strong == 10 && normal == 2 && !ClickAt(.25),
                 $"meter: count-in uses the same custom sounds ({strong} vs {normal} cycles)");
 
-            engine.StopTransport();
+            engine.Transport.Stop();
             MeterMarker[] countInMeters = [new(0, 4, 4), new(1, 7, 8, 3, 1u | (2u << 4))];
-            engine.SetMeterMarkers(countInMeters);
-            var transportView = new TransportViewModel(engine) { ProjectMeterGrid = new MeterGrid(countInMeters) };
-            engine.Seek(4);
+            engine.Transport.TrySetMeterMarkers(countInMeters);
+            var transportView = new TransportViewModel(engine.Transport, engine.Recorder, engine.Mixer, engine.Tracks) { ProjectMeterGrid = new MeterGrid(countInMeters) };
+            engine.Transport.Seek(4);
             engine.RenderOffline(samples, 256, rate);
-            engine.PlayWithCountIn();
-            double remaining = engine.CountInBeats;
+            engine.Transport.PlayWithCountIn();
+            double remaining = engine.Transport.CountInBeats;
             transportView.Tick();
             yield return (transportView.PositionText == "−1.1", "meter: count-in readout uses the starting region");
             Array.Clear(samples);
@@ -142,13 +143,13 @@ internal static class MeterMapTests
             engine.RenderOffline(samples, countInFrames + 256, rate);
             yield return (remaining == 7 && PositiveCrossings(0) == 2 &&
                 !ClickAt(7.0 / 12) && PositiveCrossings(7.0 / 6) == 10 &&
-                engine.IsPlaying && Math.Abs(engine.PositionBeats - (4 + 256.0 / (rate / 2))) < 1e-6,
+                engine.Transport.IsPlaying && Math.Abs(engine.Transport.PositionBeats - (4 + 256.0 / (rate / 2))) < 1e-6,
                 "meter: count-in at a 7/8 boundary uses its triplet pattern and rolls after seven eighth notes");
             transportView.Tick();
             yield return (transportView.PositionText.StartsWith("2.1.", StringComparison.Ordinal),
                 "meter: transport position follows the active region");
 
-            yield return (engine.SetClickSound(true, null), "meter: the built-in sound can be restored");
+            yield return (engine.Transport.SetClickSound(true, null), "meter: the built-in sound can be restored");
         }
         finally
         {

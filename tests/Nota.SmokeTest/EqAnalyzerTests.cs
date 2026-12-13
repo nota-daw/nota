@@ -9,7 +9,7 @@
 // frame. Also runnable alone: `--eq-analyzer`.
 
 using System.Diagnostics;
-using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -112,16 +112,17 @@ internal static class EqAnalyzerTests
 
     private sealed class Rig : IDisposable
     {
-        public readonly NotaEngine E = new();
-        public readonly int T, D;
+        public readonly Nota.Engine.Engine E = new();
+        public readonly Track T;
+        public readonly int D;
         private readonly float[] _sc;
         private bool _playing;
         public Rig(string wav, int kind = Eq8Kind)
         {
-            E.SetBpm(120);
-            T = E.AddAudioTrack();
-            E.AddAudioClip(T, wav, 0.0);
-            D = E.AddBuiltinDevice(T, kind);
+            E.Transport.SetBpm(120);
+            T = E.Tracks.AddAudio();
+            T.Clips.AddAudio(wav, 0.0);
+            D = T.Devices.AddAudioEffectIndex(kind);
             _sc = new float[kind == Eq8Kind ? Scope8 : Scope3];
         }
         /// <summary>Plays the next <paramref name="frames"/> of the clip through the device, carrying
@@ -129,20 +130,20 @@ internal static class EqAnalyzerTests
         public void Feed(int frames)
         {
             var b = new float[frames * 2];
-            if (!_playing) { E.Seek(0); E.Play(); _playing = true; }
-            E.RenderOffline(b, frames);
+            if (!_playing) { E.Transport.Seek(0); E.Transport.Play(); _playing = true; }
+            E.RenderOffline(b, frames, null);
         }
         /// <summary>Waits a display frame, then reads the telemetry (which runs the analysis).</summary>
         public float[] Read(int waitMs = 35)
         {
             Thread.Sleep(waitMs);
-            E.DeviceScope(T, D, _sc, _sc.Length);
+            T.Devices.ReadAudioEffectScope(D, _sc, _sc.Length);
             return _sc;
         }
         public void Reset()
         {
-            E.DeviceAction(T, D, 0, 0, 0);
-            if (_playing) E.StopTransport();
+            T.Devices.SendAudioEffectAction(D, 0, 0, 0);
+            if (_playing) E.Transport.Stop();
             _playing = false;
         }
         public void Dispose() => E.Dispose();
@@ -234,7 +235,7 @@ internal static class EqAnalyzerTests
         // Steady (SC-003): the ballistics run on the display clock, so measure them on a fixed one,
         // 1470 new samples every 1/30 s, rather than on a CI runner's scheduling.
         {
-            var curves = NotaEngine.SpectrumAnalyzeOffline(PinkSamples(Rate * 3), Rate, 1470, 1470.0 / Rate, 80);
+            var curves = AudioMedia.AnalyzeSpectrum(PinkSamples(Rate * 3), Rate, 1470, 1470.0 / Rate, 80);
             const int Settle = 10;   // the curve rises from the floor first
             double change = 0; int pairs = 0;
             for (int f = Settle + 1; f < curves.Length; f++, pairs++)
@@ -316,7 +317,7 @@ internal static class EqAnalyzerTests
         // Peak hold: the peak stays ~1.5 s after the curve falls, then falls too.
         using (var r = new Rig(Sine(tmp, 1000)))
         {
-            r.E.DeviceSetParam(r.T, r.D, AnaPeak, 1);
+            r.T.Devices.SetAudioEffectParameter(r.D, AnaPeak, 1);
             r.Reset();
             r.Feed(8192);
             var s = r.Read();
@@ -344,7 +345,7 @@ internal static class EqAnalyzerTests
             while (gone.ElapsedMilliseconds < 3500 && s[PostAt + pk] > -149.5f) s = r.Read(33);
             yield return (s[Analysed] > 0.5f && s[PostAt + pk] <= -149.5f && s[PeakAt + pk] > -140,
                 $"the held peak keeps showing after the curve has gone (analysed {s[Analysed]}, curve {s[PostAt + pk]:F0} dB, peak {s[PeakAt + pk]:F0} dB)");
-            r.E.DeviceSetParam(r.T, r.D, AnaPeak, 0);
+            r.T.Devices.SetAudioEffectParameter(r.D, AnaPeak, 0);
             r.Reset();
             r.Feed(8192);
             s = r.Read();
@@ -357,7 +358,7 @@ internal static class EqAnalyzerTests
         // a spike against its neighbours (it did on the Mac, as points' holds ran out apart).
         using (var r = new Rig(DrumLoop(tmp)))
         {
-            r.E.DeviceSetParam(r.T, r.D, AnaPeak, 1);
+            r.T.Devices.SetAudioEffectParameter(r.D, AnaPeak, 1);
             r.Reset();
             double notch = 0, spike = 0, below = 0;
             for (int f = 0; f < 130; f++)
@@ -381,14 +382,14 @@ internal static class EqAnalyzerTests
         // Pre shows the input with its peak; Off analyses nothing.
         using (var r = new Rig(Sine(tmp, 1000)))
         {
-            r.E.DeviceSetParam(r.T, r.D, Analyzer, 0);
+            r.T.Devices.SetAudioEffectParameter(r.D, Analyzer, 0);
             r.Reset();
             r.Feed(8192);
             var s = r.Read();
             int pk = Argmax(s, PreAt);
             yield return (s[Analysed] > 0.5f && Math.Abs(s[PreAt + pk] - SineDb) < 3 && s[PostAt + pk] < -140,
                 $"Pre analyses the input alone ({s[PreAt + pk]:F1} dB in, {s[PostAt + pk]:F0} dB out)");
-            r.E.DeviceSetParam(r.T, r.D, Analyzer, 2);
+            r.T.Devices.SetAudioEffectParameter(r.D, Analyzer, 2);
             r.Reset();
             r.Feed(8192);
             s = r.Read();
@@ -407,7 +408,7 @@ internal static class EqAnalyzerTests
                 r.Feed(2048);
                 Thread.Sleep(35);
                 var sw = Stopwatch.StartNew();
-                r.E.DeviceScope(r.T, r.D, sc, sc.Length);
+                r.T.Devices.ReadAudioEffectScope(r.D, sc, sc.Length);
                 took.Add(sw.Elapsed.TotalMilliseconds);
             }
             took.Sort();
@@ -419,30 +420,30 @@ internal static class EqAnalyzerTests
     private static IEnumerable<(bool, string)> ParamsAndSound(List<string> tmp)
     {
         string wav = Sine(tmp, 440);
-        using var e = new NotaEngine();
-        int t = e.AddAudioTrack();
-        e.AddAudioClip(t, wav, 0.0);
-        int d = e.AddBuiltinDevice(t, Eq8Kind);
-        yield return (e.DeviceParamCount(t, d) >= 62 && e.DeviceGetParam(t, d, AnaRange) == 1f && e.DeviceGetParam(t, d, AnaPeak) == 0f
-                      && e.DeviceParamName(t, d, AnaRange) == "Analyzer Range" && e.DeviceParamName(t, d, AnaPeak) == "Analyzer Peak",
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddAudio();
+        t.Clips.AddAudio(wav, 0.0);
+        int d = t.Devices.AddAudioEffectIndex(Eq8Kind);
+        yield return (t.Devices.GetAudioEffectParameterCount(d) >= 62 && t.Devices.GetAudioEffectParameter(d, AnaRange) == 1f && t.Devices.GetAudioEffectParameter(d, AnaPeak) == 0f
+                      && t.Devices.GetAudioEffectParameterName(d, AnaRange) == "Analyzer Range" && t.Devices.GetAudioEffectParameterName(d, AnaPeak) == "Analyzer Peak",
             "EQ-8 appends Analyzer Range (default 90 dB) and Analyzer Peak (default off)");
 
         float[] Render()
         {
             var b = new float[8192 * 2];
-            e.Seek(0); e.Play(); e.RenderOffline(b, 8192); e.StopTransport();
+            e.Transport.Seek(0); e.Transport.Play(); e.RenderOffline(b, 8192, null); e.Transport.Stop();
             return b;
         }
-        e.DeviceSetParam(t, d, 3, 6f);   // band 1 shelf +6 dB, so the EQ does something
+        t.Devices.SetAudioEffectParameter(d, 3, 6f);   // band 1 shelf +6 dB, so the EQ does something
         Render(); Render();              // let the gain glide settle
         var before = Render();
         bool repeatable = before.AsSpan().SequenceEqual(Render());
-        e.DeviceSetParam(t, d, AnaRange, 2f);
-        e.DeviceSetParam(t, d, AnaPeak, 1f);
+        t.Devices.SetAudioEffectParameter(d, AnaRange, 2f);
+        t.Devices.SetAudioEffectParameter(d, AnaPeak, 1f);
         var after = Render();
         yield return (repeatable && before.AsSpan().SequenceEqual(after), $"Range and Peak are display only: the sound is bit-identical (render repeatable: {repeatable})");
 
-        var doc = ProjectService.Capture(e, new TransportState(120.0, 1.0, false, false), new List<string>());
+        var doc = ProjectService.Capture(e.Project(), new TransportState(120.0, 1.0, false, false), new List<string>());
         var dev = doc.Tracks.SelectMany(tr => tr.Devices).First(x => x.BuiltinKind == Eq8Kind);
         bool saved = dev.Params.Length >= 62 && dev.Params[AnaRange] == 2f && dev.Params[AnaPeak] == 1f;
         dev.Params = dev.Params[..60];   // as written before 0.58.1
@@ -450,14 +451,14 @@ internal static class EqAnalyzerTests
         Directory.CreateDirectory(dir);
         try
         {
-            using var old = new NotaEngine();
-            ProjectService.Apply(doc, old, dir);
-            int ot = -1;
-            for (int i = 0; i < old.TrackCount; i++)
-                if (old.TryGetTrackInfo(i, out var ti) && !ti.IsInstrument && !ti.IsReturn && !ti.IsGroup) { ot = ti.Id; break; }
+            using var old = new Nota.Engine.Engine();
+            ProjectService.Apply(doc, old.Project(), dir);
+            Track? ot = null;
+            for (int i = 0; i < old.Tracks.Count; i++)
+                if (old.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind == TrackKind.Audio) { ot = old.Tracks.At(i); break; }
             int od = 0;
-            yield return (saved && ot >= 0 && old.DeviceGetParam(ot, od, AnaRange) == 1f && old.DeviceGetParam(ot, od, AnaPeak) == 0f
-                          && old.DeviceGetParam(ot, od, 3) == 6f,
+            yield return (saved && ot is not null && ot.Devices.GetAudioEffectParameter(od, AnaRange) == 1f && ot.Devices.GetAudioEffectParameter(od, AnaPeak) == 0f
+                          && ot.Devices.GetAudioEffectParameter(od, 3) == 6f,
                 "Range and Peak are saved; an older project opens with the defaults and its bands unchanged");
         }
         finally { Directory.Delete(dir, true); }

@@ -291,6 +291,16 @@ int32_t Engine::DeviceChain::rhythmVoiceDeviceCount(int32_t voice) const {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().rhythmVoiceDeviceCount(trackId_, voice) : 0;
 }
+uint64_t Engine::DeviceChain::rhythmVoiceDeviceId(int32_t voice, int32_t dev) const {
+    auto p = impl_.lock();
+    const auto* device = p ? p->runtime.tracks().rhythmVoiceDevice(trackId_, voice, dev) : nullptr;
+    return device ? device->lineage() : 0;
+}
+std::vector<uint8_t> Engine::DeviceChain::rhythmVoiceDeviceState(int32_t voice, int32_t dev) const {
+    auto p = impl_.lock();
+    const auto* device = p ? p->runtime.tracks().rhythmVoiceDevice(trackId_, voice, dev) : nullptr;
+    return device ? device->getState() : std::vector<uint8_t>{};
+}
 int32_t Engine::DeviceChain::rhythmAddVoiceDevice(int32_t voice, int32_t kind) {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().rhythmAddVoiceDevice(trackId_, voice, kind) : -1;

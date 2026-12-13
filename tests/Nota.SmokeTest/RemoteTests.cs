@@ -37,11 +37,11 @@ internal static class RemoteTests
     }
 
     // Render a few blocks and return the loudest.
-    private static float Loudest(NotaEngine e, int blocks = 8)
+    private static float Loudest(Nota.Engine.Engine e, int blocks = 8)
     {
         var b = new float[512 * 2];
         float max = 0;
-        for (int i = 0; i < blocks; i++) { e.RenderOffline(b, 512); max = Math.Max(max, Rms(b, 512)); }
+        for (int i = 0; i < blocks; i++) { e.RenderOffline(b, 512, null); max = Math.Max(max, Rms(b, 512)); }
         return max;
     }
 
@@ -103,65 +103,65 @@ internal static class RemoteTests
 
     private static IEnumerable<(bool, string)> Engine()
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        int a = e.AddInstrumentTrack();
-        int b = e.AddInstrumentTrack();
-        e.SetTrackMute(b, false);
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        int a = e.Tracks.AddInstrument().Id;
+        int b = e.Tracks.AddInstrument().Id;
+        e.Tracks.FindById(b)?.SetMute(false);
         Loudest(e, 2);
 
-        e.TrackNoteOn(a, 60, 0.9f);
+        e.Midi.SendTrackNoteOn(a, 60, 0.9f);
         float on = Loudest(e);
         yield return (on > 0.005f, $"a track-addressed note plays its unarmed track (rms={on:F4})");
-        e.TrackNoteOff(a, 60);
+        e.Midi.SendTrackNoteOff(a, 60);
         Loudest(e, 40);
         float off = Loudest(e, 4);
         yield return (off < 1e-3f, $"its note-off releases it (rms={off:F5})");
 
         // The same note on the other track only, then mute that track: silence proves it went
         // nowhere else.
-        e.SetTrackMute(b, true);
-        e.TrackNoteOn(b, 64, 0.9f);
+        e.Tracks.FindById(b)?.SetMute(true);
+        e.Midi.SendTrackNoteOn(b, 64, 0.9f);
         float leak = Loudest(e);
         yield return (leak < 1e-4f, $"an addressed note plays only its own track (rms={leak:F5} with that track muted)");
-        e.TrackNoteOff(b, 64);
+        e.Midi.SendTrackNoteOff(b, 64);
         Loudest(e, 40);
 
         // A finger sliding across pads over Wi-Fi: on/off pairs arrive in one burst, inside one
         // audio block. Live events all sit at offset 0 there and offs sort ahead of ons, so
         // without care each note's off ran before its on and the notes rang forever.
-        e.SetTrackMute(b, false);
-        foreach (int p in new[] { 60, 62, 64, 65, 67 }) { e.TrackNoteOn(a, p, 0.9f); e.TrackNoteOff(a, p); }
-        e.TrackNoteOn(a, 69, 0.9f); e.TrackNoteOff(a, 69); e.TrackNoteOn(a, 69, 0.9f); e.TrackNoteOff(a, 69);
+        e.Tracks.FindById(b)?.SetMute(false);
+        foreach (int p in new[] { 60, 62, 64, 65, 67 }) { e.Midi.SendTrackNoteOn(a, p, 0.9f); e.Midi.SendTrackNoteOff(a, p); }
+        e.Midi.SendTrackNoteOn(a, 69, 0.9f); e.Midi.SendTrackNoteOff(a, 69); e.Midi.SendTrackNoteOn(a, 69, 0.9f); e.Midi.SendTrackNoteOff(a, 69);
         Loudest(e, 60);
         float burst = Loudest(e, 4);
         yield return (burst < 1e-3f, $"a burst of quick on/off pairs in one block leaves no note hanging (rms={burst:F5})");
 
         // Ordinary live input keeps its rule: nothing armed, nothing plays.
-        e.NoteOn(67, 0.9f);
+        e.Midi.NoteOn(67, 0.9f);
         float live = Loudest(e);
         yield return (live < 1e-4f, $"ordinary live notes still need an armed track (rms={live:F5})");
-        e.NoteOff(67);
+        e.Midi.NoteOff(67);
 
         // Recording: a phone note on the take's track is captured; on another track it is not.
-        using var r = new NotaEngine();
-        r.SetBpm(120);
-        int rec = r.AddInstrumentTrack();
-        int other = r.AddInstrumentTrack();
-        r.SetTrackArmed(rec, true);
-        r.SetRecording(true);
+        using var r = new Nota.Engine.Engine();
+        r.Transport.SetBpm(120);
+        int rec = r.Tracks.AddInstrument().Id;
+        int other = r.Tracks.AddInstrument().Id;
+        r.Tracks.FindById(rec)?.SetArmed(true);
+        r.Recorder.Start();
         Loudest(r, 4);
-        r.TrackNoteOn(rec, 60, 0.8f);
-        r.TrackNoteOn(other, 72, 0.8f);
+        r.Midi.SendTrackNoteOn(rec, 60, 0.8f);
+        r.Midi.SendTrackNoteOn(other, 72, 0.8f);
         Loudest(r, 20);
-        r.TrackNoteOff(rec, 60);
-        r.TrackNoteOff(other, 72);
+        r.Midi.SendTrackNoteOff(rec, 60);
+        r.Midi.SendTrackNoteOff(other, 72);
         Loudest(r, 4);
-        r.SetRecording(false);
+        r.Recorder.Stop();
         r.Poll();
         var notes = new List<int>();
-        if (r.TryGetTrackInfo(0, out var ti))
-            for (int c = 0; c < ti.ClipCount; c++) notes.AddRange(r.GetClipNotes(rec, c).Select(n => n.Pitch));
+        if (r.Tracks.TryGetSnapshot(0, out var ti))
+            for (int c = 0; c < ti.ClipCount; c++) notes.AddRange((r.Tracks.FindById(rec)?.Clips.GetNotes(c) ?? []).Select(n => n.Pitch));
         yield return (notes.Contains(60), "a phone note on the armed track is recorded into the take");
         yield return (!notes.Contains(72), "a phone note on another track is not recorded into it");
     }
@@ -273,9 +273,9 @@ internal static class RemoteTests
 
     private static IEnumerable<(bool, string)> Session()
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        int inst = e.AddInstrumentTrack();
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        int inst = e.Tracks.AddInstrument().Id;
         var pairing = new RemotePairing(null);
         var access = RemoteAccess.Control;
         var host = new FakeHost();
@@ -361,7 +361,7 @@ internal static class RemoteTests
         yield return (denied?.GetProperty("why").GetString() == "forgotten", "an unknown token is turned away");
         Send(new { t = "mute", id = inst, on = true });
         Thread.Sleep(80); hub.Tick();
-        yield return (e.TryGetTrackInfo(0, out var t0) && t0.Muted == 0, "nothing is accepted before pairing");
+        yield return (e.Tracks.TryGetSnapshot(0, out var t0) && !t0.IsMuted, "nothing is accepted before pairing");
 
         Send(new { t = "pair", code = pairing.Code, name = "Anna's iPhone", screen = "Mixer", pg = 1 });
         var welcome = Wait("welcome");
@@ -407,8 +407,8 @@ internal static class RemoteTests
 
         // Clip previews on Scenes (#557; specs/090 contracts/clips-message.md): sent to a phone
         // on Scenes only, the whole grid once, then only what changed; notes capped.
-        e.AddSessionMidiClip(inst, 0, 8);
-        e.SetSessionNotes(inst, 0, new[] { new NotaNote(60, 0, 1, 0.8f), new NotaNote(64, 2, 2, 0.8f), new NotaNote(67, 4, 4, 0.8f) });
+        e.Session.AddMidiClip(e.Tracks.FindById(inst)!, 0, 8);
+        e.Session.SetNotes(e.Tracks.FindById(inst)!, 0, new[] { new Nota.Engine.MidiNote(60, 0, 1, 0.8f), new Nota.Engine.MidiNote(64, 2, 2, 0.8f), new Nota.Engine.MidiNote(67, 4, 4, 0.8f) });
         yield return (Wait("clips", 300) is null, "no clip previews while the phone is off Scenes");
         Send(new { t = "sub", s = "Scenes" });
         var clips = Wait("clips");
@@ -422,7 +422,7 @@ internal static class RemoteTests
                 && c0.GetProperty("n")[1].EnumerateArray().Select(v => v.GetInt32()).SequenceEqual(new[] { 16, 16, 64 }),
             "opening Scenes sends every filled slot: name, colour, length and its notes on the 1/64 grid");
         yield return (Wait("clips", 1500) is null, "an unchanged clip is not sent again");
-        e.SetSessionNotes(inst, 0, Enumerable.Range(0, 300).Select(i => new NotaNote(36 + i % 60, i * 8.0 / 300, 0.01, 0.8f)).ToArray());
+        e.Session.SetNotes(e.Tracks.FindById(inst)!, 0, Enumerable.Range(0, 300).Select(i => new Nota.Engine.MidiNote(36 + i % 60, i * 8.0 / 300, 0.01, 0.8f)).ToArray());
         var edited = Wait("clips", 3000);
         var s0b = Slot(edited, 0);
         yield return (edited?.GetProperty("all").GetBoolean() == false && s0b is { } cb && cb.GetProperty("n").GetArrayLength() is > 0 and <= 128
@@ -430,7 +430,7 @@ internal static class RemoteTests
             "an edit re-sends just that slot, with at most 128 note bars");
         Send(new { t = "sub", s = "Mixer" });
         Thread.Sleep(60); hub.Tick();
-        e.SetSessionNotes(inst, 0, new[] { new NotaNote(48, 0, 1, 0.8f) });
+        e.Session.SetNotes(e.Tracks.FindById(inst)!, 0, new[] { new Nota.Engine.MidiNote(48, 0, 1, 0.8f) });
         yield return (Wait("clips", 800) is null, "a phone off Scenes gets no previews when clips change");
         Send(new { t = "sub", s = "Scenes" });
         var again = Wait("clips");
@@ -441,30 +441,30 @@ internal static class RemoteTests
         var ramp = new float[48000 * 2];
         for (int i = 0; i < ramp.Length; i++) ramp[i] = (float)(0.8 * i / ramp.Length * Math.Sin(2 * Math.PI * 220 * i / 48000.0));
         using (var ww = new Nota.Infrastructure.WavWriter(rampWav, 48000, 1, WavBitDepth.Float32)) ww.WriteFrames(ramp, ramp.Length);
-        int aud = e.AddAudioTrack();
-        bool audioIn = e.AddSessionAudioFile(aud, 0, rampWav);
+        int aud = e.Tracks.AddAudio().Id;
+        bool audioIn = e.Session.AddAudioFile(e.Tracks.FindById(aud)!, 0, rampWav) != 0;
         var withAudio = Wait("clips", 3000, m => m.GetProperty("s").EnumerateArray().Any(x => x.GetProperty("id").GetInt32() == aud));
         var pk = withAudio?.GetProperty("s").EnumerateArray().First(x => x.GetProperty("id").GetInt32() == aud);
         var peaks = pk is { } pp && pp.TryGetProperty("p", out var pa) ? pa.EnumerateArray().Select(v => v.GetInt32()).ToArray() : Array.Empty<int>();
         yield return (audioIn && pk?.GetProperty("k").GetString() == "p" && peaks.Length == 48 && peaks.Max() == 99 && peaks.All(v => v is >= 0 and <= 99)
                 && peaks[0] < peaks[^1],
             $"an audio clip's preview is 48 peaks scaled to its loudest part (first {peaks.FirstOrDefault()}, last {peaks.LastOrDefault()})");
-        e.RemoveTrack(aud);
+        e.Tracks.Remove(e.Tracks.FindById(aud)!);
         try { File.Delete(rampWav); } catch { }
 
         // Groups on Scenes (#662; specs/102 contracts/session-message.md): a group comes with
         // its tracks' ids and no slots of its own; launching or stopping it acts on every track
         // below it, as the desktop's group slot does.
-        int m1 = e.AddInstrumentTrack(), m2 = e.AddInstrumentTrack();
-        int grp = e.CreateGroup(new[] { m1, m2 });
-        foreach (int m in new[] { m1, m2 }) { e.AddSessionMidiClip(m, 0, 4); e.SetSessionNotes(m, 0, new[] { new NotaNote(60, 0, 1, 0.8f) }); }
+        int m1 = e.Tracks.AddInstrument().Id, m2 = e.Tracks.AddInstrument().Id;
+        int grp = e.Tracks.Group(new[] { m1, m2 })?.Id ?? -1;
+        foreach (int m in new[] { m1, m2 }) { e.Session.AddMidiClip(e.Tracks.FindById(m)!, 0, 4); e.Session.SetNotes(e.Tracks.FindById(m)!, 0, new[] { new Nota.Engine.MidiNote(60, 0, 1, 0.8f) }); }
         var gses = Wait("ses", 3000, m => m.GetProperty("tr").EnumerateArray().Any(x => x.GetProperty("id").GetInt32() == grp));
         var gEntry = gses?.GetProperty("tr").EnumerateArray().First(x => x.GetProperty("id").GetInt32() == grp);
         yield return (grp > 0 && gEntry is { } ge && ge.TryGetProperty("k", out var gk)
                 && gk.EnumerateArray().Select(v => v.GetInt32()).SequenceEqual(new[] { m1, m2 }) && ge.GetProperty("c").GetArrayLength() == 0
                 && !gses!.Value.GetProperty("tr").EnumerateArray().Any(x => x.GetProperty("id").GetInt32() != grp && x.TryGetProperty("k", out _)),
             "Scenes lists a group with its tracks' ids and no slots of its own");
-        bool Live(int id) => e.SessionSlotState(id, 0) is 2 or 3;
+        bool Live(int id) => (int)e.Session.GetSlotState(e.Tracks.FindById(id)!, 0) is 2 or 3;
         Send(new { t = "launch", id = grp, i = 0 });
         WaitFor(() => Live(m1) && Live(m2));
         yield return (Live(m1) && Live(m2), "launching a group's slot launches each of its tracks' clips in that scene");
@@ -491,13 +491,13 @@ internal static class RemoteTests
         // The controller's focus as `foc`, sent on change only.
         void Drain(string t) { lock (inbox) inbox.RemoveAll(m => m.GetProperty("t").GetString() == t); }
         Drain("foc");
-        int comp = e.AddBuiltinDevice(inst, 1), eq3 = e.AddBuiltinDevice(inst, 16);
-        host.ControllerFocus = new RemoteControllerFocus("KeyLab", "device", 0, inst, "Bass", e.DeviceName(inst, eq3), eq3, 1, 4, "Filter", 0, 0);
+        int comp = e.Tracks.FindById(inst)?.Devices.AddAudioEffectIndex(1) ?? -1, eq3 = e.Tracks.FindById(inst)?.Devices.AddAudioEffectIndex(16) ?? -1;
+        host.ControllerFocus = new RemoteControllerFocus("KeyLab", "device", 0, inst, "Bass", e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(eq3) ?? "", eq3, 1, 4, "Filter", 0, 0);
         var foc = Wait("foc", 3000, m => m.GetProperty("on").GetBoolean() && m.GetProperty("pg").GetInt32() == 1);
         Drain("foc");
         Thread.Sleep(150); hub.Tick(); hub.Tick();
         var focAgain = Wait("foc", 300);
-        yield return (foc is { } fo && fo.GetProperty("dev").GetString() == e.DeviceName(inst, eq3) && fo.GetProperty("md").GetInt32() == eq3
+        yield return (foc is { } fo && fo.GetProperty("dev").GetString() == (e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(eq3) ?? "") && fo.GetProperty("md").GetInt32() == eq3
                 && fo.GetProperty("pn").GetInt32() == 4 && fo.GetProperty("tn").GetString() == "Bass" && focAgain is null,
             "the controller's focus reaches the phone once, with device, page and its Macros index");
         host.ControllerFocus = null;
@@ -510,9 +510,9 @@ internal static class RemoteTests
         Send(new { t = "sub", s = "Macros", i = 0 });
         Wait("mac", 3000);
         Drain("mac");
-        host.ControllerFocus = new RemoteControllerFocus("KeyLab", "device", 0, inst, "Bass", e.DeviceName(inst, comp), comp, 0, 2, "", 0, 0);
+        host.ControllerFocus = new RemoteControllerFocus("KeyLab", "device", 0, inst, "Bass", e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(comp) ?? "", comp, 0, 2, "", 0, 0);
         var mFol = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() > 0
-            && m.GetProperty("devs")[m.GetProperty("di").GetInt32()].GetString()!.StartsWith(e.DeviceName(inst, comp)));   // a device of many knobs is paged ("· 1/3")
+            && m.GetProperty("devs")[m.GetProperty("di").GetInt32()].GetString()!.StartsWith(e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(comp) ?? ""));   // a device of many knobs is paged ("· 1/3")
         Drain("mac");
         Send(new { t = "sub", s = "Macros", i = 0 });
         var mPick = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() == 0);
@@ -524,13 +524,13 @@ internal static class RemoteTests
         // phone sends its old pick (review of #930).
         Send(new { t = "sub", s = "Scenes" });
         WaitFor(() => false, 200);
-        host.ControllerFocus = new RemoteControllerFocus("KeyLab", "device", 0, inst, "Bass", e.DeviceName(inst, eq3), eq3, 0, 2, "", 0, 0);
+        host.ControllerFocus = new RemoteControllerFocus("KeyLab", "device", 0, inst, "Bass", e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(eq3) ?? "", eq3, 0, 2, "", 0, 0);
         Wait("foc", 3000, m => m.GetProperty("on").GetBoolean() && m.GetProperty("md").GetInt32() == eq3);
         Drain("mac");
         Send(new { t = "sub", s = "Macros", i = 0 });
         var mOpen = Wait("mac", 3000);
         yield return (mOpen is { } mo && mo.GetProperty("di").GetInt32() > 0
-                && mo.GetProperty("devs")[mo.GetProperty("di").GetInt32()].GetString()!.StartsWith(e.DeviceName(inst, eq3)),
+                && mo.GetProperty("devs")[mo.GetProperty("di").GetInt32()].GetString()!.StartsWith(e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(eq3) ?? ""),
             "Macros opened after the controller moved keep the controller's device");
         host.ControllerFocus = null;
         Send(new { t = "follow", on = false });
@@ -542,7 +542,7 @@ internal static class RemoteTests
         var mDev = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() == 1 && m.TryGetProperty("pgs", out var pgs) && pgs.GetArrayLength() == 2);
         Send(new { t = "nav", s = "pageAt", i = 1 });
         var mPage = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() == 1 && m.GetProperty("pg").GetInt32() == 1);
-        yield return (mDev is { } md2 && md2.GetProperty("devs")[1].GetString() == e.DeviceName(inst, comp)
+        yield return (mDev is { } md2 && md2.GetProperty("devs")[1].GetString() == (e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(comp) ?? "")
                 && mPage is { } mp && mp.GetProperty("pgs")[1].GetString() == "Sidechain" && mp.GetProperty("k")[0].GetProperty("n").GetString() == "SC HP",
             "Macros: one entry per device; nav picks the Compressor and its Sidechain page, its knobs follow");
         var led = Wait("led", 3000, m => m.GetProperty("di").GetInt32() == 1 && m.GetProperty("pg").GetInt32() == 1);
@@ -560,26 +560,26 @@ internal static class RemoteTests
         yield return (mPast is null, "Macros: Page ▶ on the last page stays");
 
         // A press that names a page the phone no longer shows drives nothing; the shown page does.
-        int scHp = Enumerable.Range(0, e.DeviceParamCount(inst, comp)).First(k => e.DeviceParamName(inst, comp, k) == "SC HP");
-        float scHp0 = e.DeviceGetParam(inst, comp, scHp);
+        int scHp = Enumerable.Range(0, e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameterCount(comp) ?? 0).First(k => (e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameterName(comp, k) ?? "") == "SC HP");
+        float scHp0 = e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameter(comp, scHp) ?? 0;
         int learnCalls0 = host.PhoneControlCalls;
         Send(new { t = "mac", i = 0, v = 0.9, ph = 1, id = inst, di = 1, pg = 0 });
         Send(new { t = "mac", i = 0, v = 0.95, ph = 2, id = inst, di = 1, pg = 0 });
         Thread.Sleep(80); hub.Tick(); hub.Tick();
-        float scHpStale = e.DeviceGetParam(inst, comp, scHp);
+        float scHpStale = e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameter(comp, scHp) ?? 0;
         int learnCallsStale = host.PhoneControlCalls - learnCalls0;
         Send(new { t = "mac", i = 0, v = 0.9, ph = 1, id = inst, di = 1, pg = 1 });
         Send(new { t = "mac", i = 0, v = 0.9, ph = 2, id = inst, di = 1, pg = 1 });
-        WaitFor(() => { hub.Tick(); return e.DeviceGetParam(inst, comp, scHp) != scHp0; }, 2000);
-        yield return (scHpStale == scHp0 && learnCallsStale == 0 && e.DeviceGetParam(inst, comp, scHp) != scHp0,
+        WaitFor(() => { hub.Tick(); return (e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameter(comp, scHp) ?? 0) != scHp0; }, 2000);
+        yield return (scHpStale == scHp0 && learnCallsStale == 0 && (e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameter(comp, scHp) ?? 0) != scHp0,
             "Macros: a touch from a page the phone no longer shows changes nothing (not even MIDI Learn); one from the shown page does");
         // A move and release with no press on this connection (the phone reconnected mid-touch) drive nothing.
-        int scLp = Enumerable.Range(0, e.DeviceParamCount(inst, comp)).First(k => e.DeviceParamName(inst, comp, k) == "SC LP");
-        float scLp0 = e.DeviceGetParam(inst, comp, scLp);
+        int scLp = Enumerable.Range(0, e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameterCount(comp) ?? 0).First(k => (e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameterName(comp, k) ?? "") == "SC LP");
+        float scLp0 = e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameter(comp, scLp) ?? 0;
         Send(new { t = "mac", i = 1, v = 0.05, ph = 0 });
         Send(new { t = "mac", i = 1, v = 0.05, ph = 2 });
         Thread.Sleep(80); hub.Tick(); hub.Tick();
-        yield return (e.DeviceGetParam(inst, comp, scLp) == scLp0, "Macros: a move without its press on this connection changes nothing");
+        yield return ((e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameter(comp, scLp) ?? 0) == scLp0, "Macros: a move without its press on this connection changes nothing");
 
         // Macros follows the controller to another track (on by default), not when the phone turns
         // it off, and catches up when it is turned back on.
@@ -600,10 +600,10 @@ internal static class RemoteTests
 
         // Stepping back onto the track the controller is on takes the controller's device and page
         // (its focus didn't move, so no foc arrives), not the track's instrument.
-        host.ControllerFocus = new RemoteControllerFocus("KeyLab", "device", 0, inst, "", e.DeviceName(inst, comp), comp, 1, 2, "Sidechain", 0, 0)
+        host.ControllerFocus = new RemoteControllerFocus("KeyLab", "device", 0, inst, "", e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(comp) ?? "", comp, 1, 2, "Sidechain", 0, 0)
             { Address = new Nota.Application.Controllers.DeviceAddress(inst, Nota.Application.Controllers.FocusSection.Audio, comp) };
         Wait("mac", 3000, m => m.GetProperty("id").GetInt32() == inst && m.GetProperty("di").GetInt32() == 1 && m.GetProperty("pg").GetInt32() == 1);
-        var away = Enumerable.Range(0, e.TrackCount).Select(k => e.TryGetTrackInfo(k, out var ti) ? ti : default).Where(ti => !ti.IsReturn && ti.Id > 0).Select(ti => ti.Id).ToList();
+        var away = Enumerable.Range(0, e.Tracks.Count).Select(k => e.Tracks.TryGetSnapshot(k, out var ti) ? ti : default).Where(ti => ti.Kind != Nota.Engine.TrackKind.Return && ti.Id > 0).Select(ti => ti.Id).ToList();
         int dir = away.IndexOf(inst) > 0 ? -1 : 1;
         Send(new { t = "nav", s = "track", i = dir });
         Wait("mac", 3000, m => m.GetProperty("id").GetInt32() != inst);
@@ -617,20 +617,20 @@ internal static class RemoteTests
         Drain("led");
         Thread.Sleep(120); hub.Tick(); hub.Tick();
         yield return (Wait("led", 300) is null, "Macros closed: no LED frames");
-        e.RemoveDevice(inst, eq3); e.RemoveDevice(inst, comp);
+        e.Tracks.FindById(inst)!.Devices.RemoveAudioEffectOrThrow(eq3); e.Tracks.FindById(inst)!.Devices.RemoveAudioEffectOrThrow(comp);
 
         // Holding a queued slot or scene cancels its launch (#480): launched one beat into a
         // 4-beat quantum, the launches wait; the phone's cancel withdraws them before the bar.
-        double quant0 = e.LaunchQuant;
-        e.SetLaunchQuant(4); e.Seek(1);
+        double quant0 = e.Session.LaunchQuantizationBeats;
+        e.Session.SetLaunchQuantization(4); e.Transport.Seek(1);
         var tiny = new float[64 * 2];
-        bool Queued(int id) => e.SessionSlotState(id, 0) == 2;
-        bool Rendered(Func<bool> done) { e.RenderOffline(tiny, 64); return done(); }
+        bool Queued(int id) => (int)e.Session.GetSlotState(e.Tracks.FindById(id)!, 0) == 2;
+        bool Rendered(Func<bool> done) { e.RenderOffline(tiny, 64, null); return done(); }
         Send(new { t = "launch", id = grp, i = 0 });
         WaitFor(() => Queued(m1) && Queued(m2));
         Send(new { t = "cancel", id = grp, i = 0 });
         WaitFor(() => Rendered(() => !Live(m1) && !Live(m2)));
-        yield return (!Live(m1) && !Live(m2), $"cancel on a queued group slot withdraws each track's launch ({e.SessionSlotState(m1, 0)}, {e.SessionSlotState(m2, 0)})");
+        yield return (!Live(m1) && !Live(m2), $"cancel on a queued group slot withdraws each track's launch ({(int)e.Session.GetSlotState(e.Tracks.FindById(m1)!, 0)}, {(int)e.Session.GetSlotState(e.Tracks.FindById(m2)!, 0)})");
         Send(new { t = "scene", i = 0 });
         WaitFor(() => Queued(m1) && Queued(m2));
         // The Session message names what waits: the row (q) and each track's waiting slot (w).
@@ -640,17 +640,17 @@ internal static class RemoteTests
         Send(new { t = "cancelScene", i = 0 });
         WaitFor(() => Rendered(() => !Live(m1) && !Live(m2)));
         yield return (!Live(m1) && !Live(m2), "cancelScene withdraws a queued scene launch");
-        e.StopTransport(); e.Seek(0); e.SetLaunchQuant(quant0);
-        e.RemoveTrack(m1); e.RemoveTrack(m2); e.RemoveTrack(grp);
+        e.Transport.Stop(); e.Transport.Seek(0); e.Session.SetLaunchQuantization(quant0);
+        e.Tracks.Remove(e.Tracks.FindById(m1)!); e.Tracks.Remove(e.Tracks.FindById(m2)!); e.Tracks.Remove(e.Tracks.FindById(grp)!);
 
         // A big grid at the real UI clock (33 ms): an edit that keeps a slot's state and length
         // (only its notes change) still reaches the phone within a second — the sweep is sized
         // by time, not by a fixed number of slots per tick.
-        var big = Enumerable.Range(0, 15).Select(_ => e.AddInstrumentTrack()).ToArray();
-        int scenesBefore = e.SceneCount;
-        while (e.SceneCount < 32) e.AddScene();
+        var big = Enumerable.Range(0, 15).Select(_ => e.Tracks.AddInstrument().Id).ToArray();
+        int scenesBefore = e.Session.SceneCount;
+        while (e.Session.SceneCount < 32) e.Session.AddScene();
         foreach (var bt in big.Prepend(inst))
-            for (int sc = 1; sc < 32; sc++) { e.AddSessionMidiClip(bt, sc, 4); e.SetSessionNotes(bt, sc, new[] { new NotaNote(60, 0, 1, 0.8f) }); }
+            for (int sc = 1; sc < 32; sc++) { e.Session.AddMidiClip(e.Tracks.FindById(bt)!, sc, 4); e.Session.SetNotes(e.Tracks.FindById(bt)!, sc, new[] { new Nota.Engine.MidiNote(60, 0, 1, 0.8f) }); }
         Send(new { t = "sub", s = "Mixer" });
         Thread.Sleep(60); hub.Tick();
         Send(new { t = "sub", s = "Scenes" });
@@ -658,7 +658,7 @@ internal static class RemoteTests
         for (int k = 0; k < 40; k++) { hub.Tick(); Thread.Sleep(33); }
         lock (inbox) inbox.RemoveAll(m => m.GetProperty("t").GetString() == "clips");
         int far = big[^1];
-        e.SetSessionNotes(far, 31, new[] { new NotaNote(72, 1, 2, 0.8f) });
+        e.Session.SetNotes(e.Tracks.FindById(far)!, 31, new[] { new Nota.Engine.MidiNote(72, 1, 2, 0.8f) });
         var sw = System.Diagnostics.Stopwatch.StartNew();
         JsonElement? farMsg = null;
         while (sw.ElapsedMilliseconds < 2500 && farMsg is null)
@@ -674,8 +674,8 @@ internal static class RemoteTests
         }
         long farMs = sw.ElapsedMilliseconds;
         yield return (farMsg is not null && farMs < 1000, $"on a 16 × 32 grid at a 33 ms tick a note edit reaches the phone within a second ({farMs} ms)");
-        foreach (var bt in big) e.RemoveTrack(bt);
-        while (e.SceneCount > scenesBefore && e.RemoveScene(e.SceneCount - 1)) { }
+        foreach (var bt in big) e.Tracks.Remove(e.Tracks.FindById(bt)!);
+        while (e.Session.SceneCount > scenesBefore && e.Session.RemoveScene(e.Session.SceneCount - 1)) { }
         Send(new { t = "sub", s = "Mixer" });
 
         Send(new { t = "ping", c = 1 });
@@ -757,16 +757,16 @@ internal static class RemoteTests
         Send(new { t = "off", p = 65 });
         Loudest(e, 30);
 
-        float remoteVol0 = e.TryGetTrackInfo(0, out var rv0) ? rv0.Volume : -1;
+        float remoteVol0 = e.Tracks.TryGetSnapshot(0, out var rv0) ? rv0.Volume : -1;
         Send(new { t = "vol", id = inst, v = 0.5, ph = 2 });
         Send(new { t = "mute", id = inst, on = true });
-        WaitFor(() => e.TryGetTrackInfo(0, out var t) && Math.Abs(t.Volume - 0.5f) < 1e-3 && t.Muted == 1 && host.Refreshes > 0);
-        yield return (e.TryGetTrackInfo(0, out var t1) && Math.Abs(t1.Volume - 0.5f) < 1e-3 && t1.Muted == 1, "fader and mute from the phone reach the track");
+        WaitFor(() => e.Tracks.TryGetSnapshot(0, out var t) && Math.Abs(t.Volume - 0.5f) < 1e-3 && t.IsMuted && host.Refreshes > 0);
+        yield return (e.Tracks.TryGetSnapshot(0, out var t1) && Math.Abs(t1.Volume - 0.5f) < 1e-3 && t1.IsMuted, "fader and mute from the phone reach the track");
         // A phone touch is one undo step (specs/009-mix-param-undo).
-        e.Undo();
-        e.TryGetTrackInfo(0, out var tu);
+        e.History.Undo();
+        e.Tracks.TryGetSnapshot(0, out var tu);
         yield return (tu.Volume == remoteVol0, $"undo takes back the phone's fader move ({tu.Volume}, want {remoteVol0})");
-        e.Redo();
+        e.History.Redo();
         yield return (host.Refreshes > 0, "Nota redraws after a phone edit");
         Send(new { t = "play" });
         WaitFor(() => host.Plays == 1);
@@ -776,7 +776,17 @@ internal static class RemoteTests
         access = RemoteAccess.PlayNotes;
         Send(new { t = "mute", id = inst, on = false });
         var toast = Wait("toast");
-        yield return (toast is not null && e.TryGetTrackInfo(0, out var t2) && t2.Muted == 1, "a play-only phone can't change the mixer, and is told why");
+        yield return (toast is not null && e.Tracks.TryGetSnapshot(0, out var t2) && t2.IsMuted, "a play-only phone can't change the mixer, and is told why");
+
+        access = RemoteAccess.Control;
+        int activity = hub.ActivityCount;
+        Send(new { t = "mute", id = inst, on = true });
+        bool queued = SpinWait.SpinUntil(() => hub.ActivityCount > activity, 2000);
+        e.Reset();
+        var replacement = e.Tracks.AddInstrument();
+        hub.Tick();
+        yield return (queued && inst == replacement.Id && replacement.TryGetSnapshot(out var fresh) && !fresh.IsMuted,
+            "a queued mixer edit for a closed project cannot mute a track with a reused ID");
 
         // Forgetting in Nota drops the phone and its token.
         hub.Forget(hub.Devices[0].DeviceId);

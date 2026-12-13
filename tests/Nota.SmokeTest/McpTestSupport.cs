@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// Test doubles for exercising the MCP tool classes over a real NotaEngine without Kestrel or a
+// Test doubles for exercising the MCP tool classes over a real engine without Kestrel or a
 // UI thread: dispatch runs synchronously, refresh is a no-op.
 
 using System;
@@ -40,7 +40,7 @@ internal sealed class FakeMidiLearn : Nota.Mcp.IMidiLearnAccess
 
 /// <summary>The version tools' window facade over a real engine + history: save = capture,
 /// save and commit; switch = checkout and re-apply. Unsaved changes are whatever the test says.</summary>
-internal sealed class FakeProjectVersions(Nota.Infrastructure.NotaEngine engine, Nota.Application.IProjectHistory history)
+internal sealed class FakeProjectVersions(Nota.Infrastructure.ProjectTarget project, Nota.Application.IProjectHistory history)
     : Nota.Mcp.IProjectVersionsAccess
 {
     public string? ProjectPath { get; set; }
@@ -51,8 +51,8 @@ internal sealed class FakeProjectVersions(Nota.Infrastructure.NotaEngine engine,
     public Task<bool> SaveVersionAsync(string? note)
     {
         if (ProjectPath is null) return Task.FromResult(false);
-        var doc = Nota.Infrastructure.ProjectService.Capture(engine, new Nota.Application.TransportState(120, 1, false, false), new List<string>());
-        Nota.Infrastructure.ProjectService.Save(doc, ProjectPath, engine);
+        var doc = Nota.Infrastructure.ProjectService.Capture(project, new Nota.Application.TransportState(120, 1, false, false), new List<string>());
+        Nota.Infrastructure.ProjectService.Save(doc, ProjectPath, project.Audio);
         if (HistoryEnabled) history.Commit(ProjectPath, note);
         HasUnsavedChanges = false;
         return Task.FromResult(true);
@@ -61,10 +61,27 @@ internal sealed class FakeProjectVersions(Nota.Infrastructure.NotaEngine engine,
     public Task<bool> SwitchToVersionAsync(string versionId)
     {
         history.Checkout(ProjectPath!, versionId);
-        Nota.Infrastructure.ProjectService.Apply(Nota.Infrastructure.ProjectService.Load(ProjectPath!), engine, ProjectPath!);
+        Nota.Infrastructure.ProjectService.Apply(Nota.Infrastructure.ProjectService.Load(ProjectPath!), project, ProjectPath!);
         HasUnsavedChanges = false;
         return Task.FromResult(true);
     }
 
     public void NotifyHistoryChanged() => Redraws++;
+}
+
+internal static class PersistenceTestExtensions
+{
+    public static Nota.Infrastructure.ProjectTarget Project(this Nota.Engine.Engine engine,
+        Nota.Application.Samples.SampleProvenance? samples = null) =>
+        new(engine.Reset, engine.Tracks, engine.Transport, engine.Mixer, engine.Midi, engine.Session,
+            engine.Audio, samples ?? new(engine.Tracks));
+
+    public static Nota.Infrastructure.ProjectStore ProjectStore(this Nota.Engine.Engine engine,
+        Nota.Application.Samples.SampleProvenance? samples = null) =>
+        new(new Nota.Application.ProjectReset(engine.Reset), engine.Tracks, engine.Transport,
+            engine.Mixer, engine.Midi, engine.Session, engine.Audio, samples ?? new(engine.Tracks));
+
+    public static Nota.Infrastructure.ClipAi ClipAi(this Nota.Engine.Engine engine, Nota.Application.IModelStore models,
+        Nota.Application.Samples.SampleProvenance? samples = null) =>
+        new(engine.Tracks, engine.Audio, engine.History, samples ?? new(engine.Tracks), models);
 }

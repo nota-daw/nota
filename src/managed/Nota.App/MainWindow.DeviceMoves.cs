@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Nota.Application;
+using Nota.Engine;
 using Nota.Presentation;
 using Nota.Application.Localization;
 
@@ -37,19 +38,22 @@ public partial class MainWindow
         ApplyInsertResult(Insertion.Insert(item, new InsertTarget(t, InsertPlacement.ReplaceInstrument)));
     }
 
+    private Nota.Engine.Track? TrackOrMaster(int id)
+        => id == Engine.Tracks.Master.Id ? Engine.Tracks.Master : Engine.Tracks.FindById(id);
+
     // Any clip on the track, in the arrangement or a Session slot.
     private bool TrackHasClips(int trackId)
     {
-        for (int i = 0; i < Engine.TrackCount; i++)
-            if (Engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId && ti.ClipCount > 0) return true;
-        for (int s = 0; s < Engine.SceneCount; s++)
-            if (Engine.SessionSlotState(trackId, s) != 0) return true;
+        if (Engine.Tracks.FindById(trackId) is not { } track) return false;
+        if (track.TryGetSnapshot(out var ti) && ti.ClipCount > 0) return true;
+        for (int s = 0; s < Engine.Session.SceneCount; s++)
+            if (Engine.Session.GetSlotState(track, s) != Nota.Engine.SlotState.Empty) return true;
         return false;
     }
 
     // The track's name as the Arrangement shows it (an unnamed instrument track reads as its instrument).
     private string TrackLabel(int trackId)
-        => trackId == Engine.MasterTrackId ? Loc.T("common.master") : TrackNames.Of(Engine, trackId);
+        => trackId == Engine.Tracks.Master.Id ? Loc.T("common.master") : TrackNames.Of(Engine.Tracks, trackId);
 
     // Asks before a device-panel action takes a track that has clips; a track without clips goes
     // without asking (one undo brings it back either way).
@@ -65,7 +69,7 @@ public partial class MainWindow
     private async Task OnTrackDeleteRequestedAsync(int trackId, bool cut, int selected = 1)
     {
         if (_vm is null || trackId <= 0) return;
-        string name = TrackLabel(trackId), inst = Engine.DeviceName(trackId, -1);
+        string name = TrackLabel(trackId), inst = Engine.Tracks.FindById(trackId)?.Devices.GetAudioEffectName(-1) ?? "";
         if (selected > 1)
         {
             if (!await new ConfirmWindow(Loc.T("main.device_moves.delete_track"), Loc.F("main.device_moves.delete_track_the_track_and", name, selected),
@@ -93,24 +97,26 @@ public partial class MainWindow
             return;
         int moved = 0, failed = 0;
         var shift = new Dictionary<DeviceFamily, int>();   // earlier moves of a section close its gaps
-        Engine.BeginUndoGroup();
+        Engine.History.BeginGroup();
         try
         {
             foreach (var r in moves.Where(m => m.Family != DeviceFamily.Instrument).Concat(moves.Where(m => m.Family == DeviceFamily.Instrument)))
             {
                 int gone = shift.TryGetValue(r.Family, out var g) ? g : 0;
                 var req = r with { Index = r.Family == DeviceFamily.Instrument ? r.Index : r.Index - gone };
-                int at = Engine.TransferDevice(req.SrcTrackId, req.Family, req.Index, req.DstTrackId, -1, false, out _);
+                if (TrackOrMaster(req.SrcTrackId) is not { } srcTrack || TrackOrMaster(req.DstTrackId) is not { } dstTrack)
+                { failed++; continue; }
+                int at = srcTrack.Devices.TransferDevice((int)req.Family, req.Index, dstTrack, -1, false, out _);
                 if (at < 0) { failed++; continue; }
                 _deviceChain?.DeviceTransferred(req, at);
                 shift[r.Family] = gone + 1;
                 moved++;
             }
         }
-        finally { Engine.EndUndoGroup(); }
+        finally { Engine.History.EndGroup(); }
         Timeline.Refresh();
         _session?.Refresh();
-        if (dstId != Engine.MasterTrackId) Timeline.Select(dstId, -1);
+        if (dstId != Engine.Tracks.Master.Id) Timeline.Select(dstId, -1);
         ShowDevices(dstId);
         _vm.StatusText = failed == 0 ? Loc.F("main.device_moves.moved_devices_to", moved, dst) : Loc.F("main.device_moves.moved_devices_to_couldnt_move", moved, dst, failed);
     }
@@ -120,17 +126,19 @@ public partial class MainWindow
     private async Task OnDeviceMoveRequestedAsync(DeviceMoveRequest r)
     {
         if (_vm is null) return;
+        if (TrackOrMaster(r.SrcTrackId) is not { } srcTrack || TrackOrMaster(r.DstTrackId) is not { } dstTrack) return;
         string src = TrackLabel(r.SrcTrackId), dst = TrackLabel(r.DstTrackId);
         string device = r.Family switch
         {
-            DeviceFamily.Instrument => Engine.DeviceName(r.SrcTrackId, -1),
-            DeviceFamily.Midi => Engine.MidiEffectName(r.SrcTrackId, r.Index),
-            _ => Engine.DeviceName(r.SrcTrackId, r.Index),
+            DeviceFamily.Instrument => srcTrack.Devices.GetAudioEffectName(-1),
+            DeviceFamily.Midi => srcTrack.Devices.GetMidiEffectName(r.Index),
+            _ => srcTrack.Devices.GetAudioEffectName(r.Index),
         };
         if (r.Family == DeviceFamily.Instrument && !r.Copy
             && !await ConfirmTrackGoesAsync(r.SrcTrackId, Loc.F("main.device_moves.move_to_and_delete_with", device, dst, src), Loc.T("main.device_moves.move")))
             return;
-        int at = Engine.TransferDevice(r.SrcTrackId, r.Family, r.Index, r.DstTrackId, -1, r.Copy, out var flags);
+        int at = srcTrack.Devices.TransferDevice((int)r.Family, r.Index, dstTrack, -1, r.Copy, out int rawFlags);
+        var flags = (TransferFlags)rawFlags;
         if (at < 0)
         {
             _vm.StatusText = at == -2 ? Loc.F("main.device_moves.cant_take", dst, device) : at == -3 ? Loc.F("main.device_moves.couldnt_copy", device) : Loc.F("main.device_moves.couldnt_move", device);
@@ -140,7 +148,7 @@ public partial class MainWindow
         Timeline.Refresh();   // a moved instrument took its source track with it
         _session?.Refresh();
         // The device panel follows the device to its new track.
-        if (r.DstTrackId != Engine.MasterTrackId) Timeline.Select(r.DstTrackId, -1);
+        if (r.DstTrackId != Engine.Tracks.Master.Id) Timeline.Select(r.DstTrackId, -1);
         ShowDevices(r.DstTrackId);
         string msg = r.Copy ? Loc.F("main.device_moves.copied_to", device, dst) : Loc.F("main.device_moves.moved_to", device, dst);
         if (flags.HasFlag(TransferFlags.SidechainCleared)) msg += Loc.T("main.device_moves.sidechain_cleared");

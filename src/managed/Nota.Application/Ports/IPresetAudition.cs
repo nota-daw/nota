@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Engine;
+
 namespace Nota.Application;
 
 /// <summary>What a browser row auditions: a preset (factory "factory:…" id, a saved .notapreset
@@ -32,14 +34,14 @@ public sealed record AuditionPlan(
     bool IsEffect,                        // an audio effect: the player offers the track choice
     string TrackId,                       // resolved (never Auto) for effects, "" otherwise
     string TrackName,                     // "House", or the sample's file name
-    Func<IAuditionRig, bool> Build,
-    IReadOnlyList<AuditionNote> Notes,
+    Func<AuditionRig, bool> Build,
+    ReadOnlyMemory<AuditionNote> Notes,
     double Bpm,
     double PhraseBeats,
     double TailSeconds,
     bool Rolling);
 
-/// <summary>Turns browser rows into offline auditions (see <see cref="IAuditionRig"/>).</summary>
+/// <summary>Turns browser rows into offline auditions (see <see cref="AuditionRig"/>).</summary>
 public interface IPresetAudition
 {
     /// <summary>The demo tracks, in menu order (parts first, then genres).</summary>

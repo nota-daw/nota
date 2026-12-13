@@ -133,7 +133,7 @@ PluginLoader::~PluginLoader() {
     {
         std::unique_lock<std::mutex> lock(state_->mx);
         if (!state_->stuck) {
-            constexpr auto kShutdownWait = std::chrono::milliseconds(250);
+            constexpr auto kShutdownWait = std::chrono::milliseconds(2000);
             state_->exitCv.wait_for(lock, kShutdownWait, [this] { return state_->exited; });
         }
         canJoin = state_->exited;

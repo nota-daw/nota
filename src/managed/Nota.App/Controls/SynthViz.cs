@@ -47,17 +47,16 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
     private const double Pad = 6;
 
     private readonly K _k;
-    private readonly IAudioEngine _e;
-    private readonly int _t;
+    private readonly InstrumentCardEditing _edit;
     private readonly Dictionary<string, int> _idx;
     private int _drag = -1;   // Env: 0 attack · 1 decay/sustain · 2 release. Filter: 0 pad.
 
     /// <summary>The mini (S) card's filter window: short captions, no axis, a wash under the curve.</summary>
     public bool Mini { get; init; }
 
-    public SynthViz(K k, IAudioEngine engine, int track, Dictionary<string, int> idx)
+    public SynthViz(K k, InstrumentCardEditing edit, Dictionary<string, int> idx)
     {
-        _k = k; _e = engine; _t = track; _idx = idx;
+        _k = k; _edit = edit; _idx = idx;
         MinWidth = 180; MinHeight = 56;
         if (k != K.Osc) { Cursor = new Cursor(StandardCursorType.Hand); ValueEntry.AttachHost(this); }
     }
@@ -86,9 +85,9 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
         int i = I(id);
         if (i < 0) return null;
         return new ValueField(name, () => G(id), text, v => Set(id, v),
-            () => _e.BeginAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, id),
-            () => _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, id),
-            _e.PluginParamDefault(_t, -1, i)) { After = () => { InvalidateVisual(); Changed?.Invoke(); } };
+            () => _edit.Begin(id),
+            () => _edit.End(id),
+            _edit.Default(i)) { After = () => { InvalidateVisual(); Changed?.Invoke(); } };
     }
 
     private IReadOnlyList<ValueField>? Fields(params string[] names)
@@ -117,8 +116,8 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
     public void Refresh() => InvalidateVisual();
 
     private int I(string id) => _idx.TryGetValue(id, out var i) ? i : -1;
-    private float G(string id) { int i = I(id); return i >= 0 ? _e.PluginParamGet(_t, -1, i) : 0f; }
-    private void Set(string id, double v) { int i = I(id); if (i >= 0) _e.PluginParamSet(_t, -1, i, (float)Math.Clamp(v, 0, 1)); }
+    private float G(string id) { int i = I(id); return i >= 0 ? _edit.Get(i) : 0f; }
+    private void Set(string id, double v) { int i = I(id); if (i >= 0) _edit.Set(i, (float)Math.Clamp(v, 0, 1)); }
 
     // ---- the engine's maps, mirrored (Synth.h) -----------------------------
     private static double ExpMap(double v, double lo, double hi) => lo * Math.Pow(hi / lo, Math.Clamp(v, 0, 1));
@@ -155,7 +154,7 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
         {
             int i = I(id); if (i < 0) return;
             double w = (x1 - x0);
-            list.Add((new Rect(x0 + w * fx, top, w * fw, bot - top), MidiTarget.PluginParam(_t, -1, i), name));
+            if (_edit.LearnTarget(i) is { } target) list.Add((new Rect(x0 + w * fx, top, w * fw, bot - top), target, name));
         }
         if (_k == K.Adsr)
         {
@@ -202,8 +201,8 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
         void One(string id)
         {
             if (I(id) < 0) return;
-            if (begin) _e.BeginAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, id);
-            else _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, id);
+            if (begin) _edit.Begin(id);
+            else _edit.End(id);
         }
         if (_k == K.Filter) { One("cutoff"); One("resonance"); }
         else if (_drag == 0) One("attack");

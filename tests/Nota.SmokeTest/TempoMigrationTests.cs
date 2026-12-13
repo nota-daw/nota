@@ -5,6 +5,7 @@
 // with its tempo on the master Tempo lane and every bar where it was. The expected times come
 // from LegacyTempoReference, an independent integration of the old step / linear / Bezier map.
 
+using Nota.Engine;
 using System.Text.Json.Nodes;
 using Nota.Application;
 using Nota.Infrastructure;
@@ -36,11 +37,11 @@ internal static class TempoMigrationTests
         return dir;
     }
 
-    private static (NotaEngine engine, ProjectDocument doc) Open(string bundle)
+    private static (Nota.Engine.Engine engine, ProjectDocument doc) Open(string bundle)
     {
-        var e = new NotaEngine();
+        var e = new Nota.Engine.Engine();
         var doc = ProjectService.Load(bundle);
-        ProjectService.Apply(doc, e, bundle);
+        ProjectService.Apply(doc, e.Project(), bundle);
         return (e, doc);
     }
 
@@ -65,15 +66,15 @@ internal static class TempoMigrationTests
             var (e, doc) = Open(Bundle(root, "stepped-linear-smooth", arr));
             using (e)
             {
-                int lanes = e.AutomationLaneCount(e.MasterTrackId);
-                bool hasLane = Enumerable.Range(0, lanes).Any(i => e.AutomationLaneInfo(e.MasterTrackId, i).Target == AutomationTarget.Tempo);
-                yield return (hasLane && e.IsTempoAutomated && !doc.TempoClamped,
+                int lanes = e.MasterTrack.Automation.Count;
+                bool hasLane = Enumerable.Range(0, lanes).Any(i => e.MasterTrack.Automation.TryGetInfo(i, out var info) && info.Target == AutomationTarget.Tempo);
+                yield return (hasLane && e.Transport.IsTempoAutomated && !doc.TempoClamped,
                     "tempo migration: #568 tempo points open as the master Tempo lane");
                 double worst = 0;
                 for (int bar = 0; bar <= 200; bar++)
                 {
                     double beat = bar * 4;
-                    worst = Math.Max(worst, Math.Abs(e.BeatToSeconds(beat) - LegacyTempoReference.Seconds(legacy, beat)));
+                    worst = Math.Max(worst, Math.Abs(e.Transport.BeatToSeconds(beat) - LegacyTempoReference.Seconds(legacy, beat)));
                 }
                 yield return (worst < 1e-3, $"tempo migration: bars 1–200 start within 1 ms of the #568 map (worst {worst * 1000:0.000} ms)");
             }
@@ -82,13 +83,13 @@ internal static class TempoMigrationTests
             var (w, wdoc) = Open(Bundle(root, "out-of-range", wild));
             using (w)
             {
-                yield return (wdoc.TempoClamped && Math.Abs(w.TempoAt(0) - 300) < 1e-9 && Math.Abs(w.TempoAt(10) - 20) < 1e-9,
+                yield return (wdoc.TempoClamped && Math.Abs(w.Transport.TempoAt(0) - 300) < 1e-9 && Math.Abs(w.Transport.TempoAt(10) - 20) < 1e-9,
                     "tempo migration: tempo outside 20–300 BPM is limited and flagged for the one-time notice");
             }
 
             var (plain, _) = Open(Bundle(root, "single-tempo", null, bpm: 97));
             using (plain)
-                yield return (!plain.IsTempoAutomated && plain.AutomationLaneCount(plain.MasterTrackId) == 0,
+                yield return (!plain.Transport.IsTempoAutomated && (plain.Tracks.FindById(plain.MasterTrackId)?.Automation.Count ?? 0) == 0,
                     "tempo migration: a project without tempo points keeps its single tempo");
 
             // 2,049 alternating steps: each change is a same-beat pair on the lane (4,097 points),
@@ -97,8 +98,8 @@ internal static class TempoMigrationTests
             for (int i = 0; i < 2049; i++) many.Add(Point(i * 2, i % 2 == 0 ? 120 : 90, 0));
             var (mm, _) = Open(Bundle(root, "many-steps", many));
             using (mm)
-                yield return (mm.IsTempoAutomated && Math.Abs(mm.TempoAt(4096.5) - 120) < 1e-9 && Math.Abs(mm.TempoAt(4095) - 90) < 1e-9,
-                    $"tempo migration: a 2,049-step map opens ({mm.GetAutomationPoints(mm.MasterTrackId, 0).Length} lane points)");
+                yield return (mm.Transport.IsTempoAutomated && Math.Abs(mm.Transport.TempoAt(4096.5) - 120) < 1e-9 && Math.Abs(mm.Transport.TempoAt(4095) - 90) < 1e-9,
+                    $"tempo migration: a 2,049-step map opens ({(mm.Tracks.FindById(mm.MasterTrackId)?.Automation.GetPoints(0) ?? []).Length} lane points)");
 
             // 600 steep Bezier ramps between 40 and 280 BPM: split as finely as one ramp alone
             // would be (up to 64 pieces), the lane would pass the engine's 4,096 map points and
@@ -115,15 +116,15 @@ internal static class TempoMigrationTests
             {
                 double cvWorst = 0;
                 foreach (int beat in new[] { 2, 301, 600, 899, 1200 })   // the reference is slow: a few beats
-                    cvWorst = Math.Max(cvWorst, Math.Abs(cv.BeatToSeconds(beat) - LegacyTempoReference.Seconds(curvy, beat)));
-                yield return (cv.IsTempoAutomated && curvyBeats <= TempoMigration.MaxMapPoints && curvyBeats > 1201 && cvWorst < 0.05,
+                    cvWorst = Math.Max(cvWorst, Math.Abs(cv.Transport.BeatToSeconds(beat) - LegacyTempoReference.Seconds(curvy, beat)));
+                yield return (cv.Transport.IsTempoAutomated && curvyBeats <= TempoMigration.MaxMapPoints && curvyBeats > 1201 && cvWorst < 0.05,
                     $"tempo migration: 600 steep curves fit the engine's map ({curvyBeats} of {TempoMigration.MaxMapPoints} points, worst {cvWorst * 1000:0.0} ms)");
             }
 
             var broken = new JsonArray { Point(4, 120), Point(2, 90) };   // first point not at 0, beats backwards
             var (b, _) = Open(Bundle(root, "malformed", broken));
             using (b)
-                yield return (!b.IsTempoAutomated, "tempo migration: a malformed tempo map is dropped, the stored tempo kept");
+                yield return (!b.Transport.IsTempoAutomated, "tempo migration: a malformed tempo map is dropped, the stored tempo kept");
         }
         finally { Directory.Delete(root, recursive: true); }
     }

@@ -34,12 +34,12 @@ internal static class LanguageProjectTests
                 Loc.Install(language == "fr" ? fr : null, language);
                 string dir = Path.Combine(tmp, $"nota-smoke-lang-{language}-" + Guid.NewGuid().ToString("N") + ".nota");
                 dirs.Add(dir);
-                using var engine = new NotaEngine();
-                int audio = engine.AddAudioTrack();
-                engine.SetTrackName(audio, "Voix Léa — take 2");
-                engine.AddAudioClipEx(audio, wav, startBeat: 0, sourceOffsetFrames: 0, lengthFrames: 0, gain: 1f);
-                engine.AddInstrumentTrack();
-                ProjectService.Save(ProjectService.Capture(engine, transport, new List<string>()), dir, engine);
+                using var engine = new Nota.Engine.Engine();
+                var audio = engine.Tracks.AddAudio();
+                audio.Name = "Voix Léa — take 2";
+                audio.Clips.AddAudio(wav, startBeat: 0, sourceOffsetFrames: 0, lengthFrames: 0, gain: 1f);
+                engine.Tracks.AddInstrument();
+                ProjectService.Save(ProjectService.Capture(engine.Project(), transport, new List<string>()), dir, engine.Audio);
                 manifests[language] = File.ReadAllText(Path.Combine(dir, ProjectService.ManifestName));
             }
             yield return (manifests.Values.All(m => m.Contains("Voix L") && m.Contains("take 2")),

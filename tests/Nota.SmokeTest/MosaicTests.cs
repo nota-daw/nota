@@ -10,6 +10,8 @@
 
 using Nota.Application;
 using Nota.Application.Mosaic;
+using Nota.Application.Samples;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -18,15 +20,17 @@ internal static class MosaicTests
 {
     private const int Sr = 48000;
 
-    private static int Pi(NotaEngine e, int t, string id)
+    private static Track AddMosaic(Nota.Engine.Engine e) => e.Tracks.AddInstrument((InstrumentKind)MosaicModel.Kind);
+
+    private static int Pi(Track t, string id)
     {
-        int n = e.PluginParamCount(t, -1);
-        for (int i = 0; i < n; i++) if (e.PluginParamId(t, -1, i) == id) return i;
+        int n = t.Devices.GetPluginParameterCount(-1);
+        for (int i = 0; i < n; i++) if (t.Devices.GetPluginParameterId(-1, i) == id) return i;
         return -1;
     }
-    private static void P(NotaEngine e, int t, string id, float v) => e.PluginParamSet(t, -1, Pi(e, t, id), v);
+    private static void P(Track t, string id, float v) => t.Devices.SetPluginParameter(-1, Pi(t, id), v);
 
-    private static float[] Render(NotaEngine e, int frames, int block = 512)
+    private static float[] Render(Nota.Engine.Engine e, int frames, int block = 512)
     {
         var all = new float[frames * 2];
         var b = new float[block * 2];
@@ -71,21 +75,21 @@ internal static class MosaicTests
         return path;
     }
 
-    private static bool WaitReady(NotaEngine e, int t, int ms = 5000)
+    private static bool WaitReady(Nota.Engine.Engine e, Track t, int ms = 5000)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < ms)
         {
-            if (e.TryGetMosaicStatus(t, out var s) && s.State == 2) { Render(e, 256); return true; }
+            if (t.TryGetMosaicStatus(out var s) && s.State == 2) { Render(e, 256); return true; }
             Thread.Sleep(5);
         }
         return false;
     }
 
-    private static List<MosaicModel.Sounding> Sounding(NotaEngine e, int t)
+    private static List<MosaicModel.Sounding> Sounding(Track t)
     {
         var sc = new float[MosaicModel.ScopeLength];
-        int n = e.InstrumentScope(t, sc);
+        int n = t.ReadInstrumentScope(sc);
         var snap = new MosaicModel.Snapshot();
         MosaicModel.Parse(sc.AsSpan(0, n), snap);
         return snap.Zones.ToList();
@@ -164,185 +168,185 @@ internal static class MosaicTests
                       && MosaicPaths.Resolve("samples:Downloaded/P/a.wav", "/S", null) == Path.Combine("/S", "Downloaded", "P", "a.wav"),
             "sample references are relative to the Samples folder");
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = e.AddMosaicTrack();
-            yield return (t > 0 && e.TrackInstrumentKind(t) == MosaicModel.Kind && e.DeviceName(t, -1) == "Nota Mosaic",
-                $"AddMosaicTrack adds kind 17 Nota Mosaic (got {e.TrackInstrumentKind(t)} '{e.DeviceName(t, -1)}')");
-            int pc = e.PluginParamCount(t, -1);
+            var t = AddMosaic(e);
+            yield return (t.Id > 0 && t.Devices.InstrumentKind == MosaicModel.Kind && t.Devices.GetAudioEffectName(-1) == "Nota Mosaic",
+                $"AddMosaic adds kind 17 Nota Mosaic (got {t.Devices.InstrumentKind} '{t.Devices.GetAudioEffectName(-1)}')");
+            int pc = t.Devices.GetPluginParameterCount(-1);
             var ids = new HashSet<string>();
             bool names = true;
-            for (int i = 0; i < pc; i++) { ids.Add(e.PluginParamId(t, -1, i)); if (e.PluginParamName(t, -1, i).Length == 0) names = false; }
+            for (int i = 0; i < pc; i++) { ids.Add(t.Devices.GetPluginParameterId(-1, i)); if (t.Devices.GetPluginParameterName(-1, i).Length == 0) names = false; }
             yield return (pc == 34 && ids.Count == pc && names, $"Nota Mosaic exposes 34 params with unique ids and names (got {pc})");
-            yield return (e.TrackInstrumentSupportsMpe(t), "Nota Mosaic reports MPE support");
-            yield return (InstrumentView.Index(e, t) >= 0 && !InstrumentView.IsMini(e, t), "Nota Mosaic has an S / L view param and opens as L");
-            yield return (MosaicModel.Poly(e.PluginParamGet(t, -1, Pi(e, t, "polyphony"))) == 64 && MosaicModel.PerKey(e.PluginParamGet(t, -1, Pi(e, t, "perkey"))) == 2,
+            yield return (t.Devices.InstrumentSupportsMpe, "Nota Mosaic reports MPE support");
+            yield return (InstrumentView.Index(t.Devices) >= 0 && !InstrumentView.IsMini(t.Devices), "Nota Mosaic has an S / L view param and opens as L");
+            yield return (MosaicModel.Poly(t.Devices.GetPluginParameter(-1, Pi(t, "polyphony"))) == 64 && MosaicModel.PerKey(t.Devices.GetPluginParameter(-1, Pi(t, "perkey"))) == 2,
                 "defaults: Poly 64, 2 strikes per key");
 
             // Empty → silent.
-            e.TrackNoteOn(t, 60, 0.8f);
+            e.Midi.NoteOn(t, 60, 0.8f);
             yield return (Rms(Render(e, 4096)) < 1e-6, "an empty Mosaic is silent");
-            e.TrackNoteOff(t, 60);
+            e.Midi.NoteOff(t, 60);
             Render(e, 256);
 
-            yield return (e.MosaicSetProgram(t, text), "the program is accepted");
-            yield return (e.MosaicProgram(t) == text, "the engine returns the program text verbatim");
+            yield return (t.SetMosaicProgram(text), "the program is accepted");
+            yield return (t.GetMosaicProgram() == text, "the engine returns the program text verbatim");
             bool ready = WaitReady(e, t);
-            e.TryGetMosaicStatus(t, out var st);
+            t.TryGetMosaicStatus(out var st);
             yield return (ready && st.FilesTotal == 6 && st.FilesDone == 6 && st.Missing == 0 && st.Zones == 7 && st.RamBytes > 0,
                 $"the samples load in the background (state {st.State}, {st.FilesDone}/{st.FilesTotal}, {st.Zones} zones, {st.RamBytes} B)");
 
             // Soft C4: the p zone, at its own pitch.
-            e.TrackNoteOn(t, 60, 0.3f);
+            e.Midi.NoteOn(t, 60, 0.3f);
             var b = Render(e, Sr / 4);
-            var z = Sounding(e, t);
+            var z = Sounding(t);
             yield return (z.Count == 1 && z[0].Zone == 0 && Rms(b) > 0.01, $"a soft C4 plays the p zone (zones {string.Join(",", z.Select(s => s.Zone))}, rms {Rms(b):F3})");
             yield return (Energy(b, Hz(60), 2000) > 20 * Energy(b, Hz(62), 2000), "the zone plays at its root's pitch on its root");
-            e.TrackNoteOff(t, 60);
+            e.Midi.NoteOff(t, 60);
             Render(e, Sr / 2);
 
             // D4 from the C4 root: two semitones up.
-            e.TrackNoteOn(t, 62, 0.3f);
+            e.Midi.NoteOn(t, 62, 0.3f);
             b = Render(e, Sr / 4);
             yield return (Energy(b, Hz(62), 2000) > 20 * Energy(b, Hz(60), 2000), "a key away from the root is transposed (D4 from a C4 sample)");
-            e.TrackNoteOff(t, 62);
+            e.Midi.NoteOff(t, 62);
             Render(e, Sr / 2);
 
             // Loud C4: the f layer, round-robin 1 then 2.
             var seq = new List<int>();
             for (int k = 0; k < 3; k++)
             {
-                e.TrackNoteOn(t, 60, 0.9f);
+                e.Midi.NoteOn(t, 60, 0.9f);
                 Render(e, 512);
-                seq.Add(Sounding(e, t).Where(s => s.State == 0).Select(s => s.Zone).FirstOrDefault(-1));
-                e.TrackNoteOff(t, 60);
+                seq.Add(Sounding(t).Where(s => s.State == 0).Select(s => s.Zone).FirstOrDefault(-1));
+                e.Midi.NoteOff(t, 60);
                 Render(e, Sr / 2);
             }
             yield return (seq.SequenceEqual(new[] { 1, 2, 1 }), $"loud C4 picks the f layer, sequential round-robin 1 → 2 → 1 (got {string.Join(" → ", seq)})");
 
             // Release trigger: sounds on key-up, quieter after a long hold. (The release sample,
             // an octave above its key, plays at half speed: 0.6 s — let the loop's ones finish.)
-            P(e, t, "release", 0f);   // a short amp release so the release sample stands alone
+            P(t, "release", 0f);   // a short amp release so the release sample stands alone
             Render(e, Sr);
-            e.TrackNoteOn(t, 60, 0.3f);
+            e.Midi.NoteOn(t, 60, 0.3f);
             Render(e, 1024);
-            e.TrackNoteOff(t, 60);
+            e.Midi.NoteOff(t, 60);
             var rb = Render(e, Sr / 8);
-            var rz = Sounding(e, t);
+            var rz = Sounding(t);
             double shortRel = Energy(rb, Hz(72));
 
             yield return (rz.Any(s => s.Zone == 6), $"key-up starts the release zone (zones {string.Join(",", rz.Select(s => s.Zone + ":" + s.State))})");
             Render(e, Sr);
-            e.TrackNoteOn(t, 60, 0.3f);
+            e.Midi.NoteOn(t, 60, 0.3f);
             Render(e, Sr * 2 + 100);
-            e.TrackNoteOff(t, 60);
+            e.Midi.NoteOff(t, 60);
             double longRel = Energy(Render(e, Sr / 8), Hz(72));
             double dropDb = 10 * Math.Log10(Math.Max(1e-12, longRel) / Math.Max(1e-12, shortRel));
             yield return (dropDb < -4.5 && dropDb > -8, $"after a 2 s hold the release sample is about 6 dB quieter ({dropDb:F1} dB)");
             Render(e, Sr);
-            P(e, t, "relon", 0f);
-            e.TrackNoteOn(t, 60, 0.3f); Render(e, 1024); e.TrackNoteOff(t, 60); Render(e, 256);
-            yield return (!Sounding(e, t).Any(s => s.Zone == 6), "Release triggers off: no release zone");
-            P(e, t, "relon", 1f);
+            P(t, "relon", 0f);
+            e.Midi.NoteOn(t, 60, 0.3f); Render(e, 1024); e.Midi.NoteOff(t, 60); Render(e, 256);
+            yield return (!Sounding(t).Any(s => s.Zone == 6), "Release triggers off: no release zone");
+            P(t, "relon", 1f);
             Render(e, Sr);
 
             // Pedal: key-up while CC64 is down keeps the note; lifting it releases.
-            e.TrackNoteExpression(t, -1, NoteExpressionDim.Sustain, 1f);
-            e.TrackNoteOn(t, 60, 0.3f); Render(e, 1024); e.TrackNoteOff(t, 60); Render(e, 2048);
-            var ped = Sounding(e, t);
-            var sc = new float[MosaicModel.ScopeLength]; e.InstrumentScope(t, sc);
+            e.Midi.SendExpression(t, -1, ExpressionDimension.Sustain, 1f);
+            e.Midi.NoteOn(t, 60, 0.3f); Render(e, 1024); e.Midi.NoteOff(t, 60); Render(e, 2048);
+            var ped = Sounding(t);
+            var sc = new float[MosaicModel.ScopeLength]; t.ReadInstrumentScope(sc);
             yield return (ped.Any(s => s.Zone == 0 && s.State == 1) && sc[MosaicModel.ScPedal] > 0.5f && !ped.Any(s => s.Zone == 6),
                 $"with the pedal down a released key keeps sounding, no release sample yet ({string.Join(",", ped.Select(s => s.Zone + ":" + s.State))})");
-            e.TrackNoteExpression(t, -1, NoteExpressionDim.Sustain, 0f);
+            e.Midi.SendExpression(t, -1, ExpressionDimension.Sustain, 0f);
             Render(e, 512);
-            yield return (Sounding(e, t).Any(s => s.Zone == 6), "lifting the pedal fires the release sample");
+            yield return (Sounding(t).Any(s => s.Zone == 6), "lifting the pedal fires the release sample");
             Render(e, Sr);
 
             // MPE bend: +2 semitones on a held note.
-            e.TrackNoteOn(t, 60, 0.3f);
-            e.TrackNoteExpression(t, 60, NoteExpressionDim.Bend, 2f);
+            e.Midi.NoteOn(t, 60, 0.3f);
+            e.Midi.SendExpression(t, 60, ExpressionDimension.Bend, 2f);
             b = Render(e, Sr / 4);
             yield return (Energy(b, Hz(62), 4000) > 10 * Energy(b, Hz(60), 4000), "an MPE bend of +2 st retunes the held note");
-            e.TrackNoteOff(t, 60);
+            e.Midi.NoteOff(t, 60);
             Render(e, Sr);
 
             // Per key: four strikes of one key ring at most two at a time.
-            P(e, t, "relon", 0f);
-            for (int k = 0; k < 4; k++) { e.TrackNoteOn(t, 60, 0.3f); Render(e, 256); }
+            P(t, "relon", 0f);
+            for (int k = 0; k < 4; k++) { e.Midi.NoteOn(t, 60, 0.3f); Render(e, 256); }
             Render(e, 4096);
-            int sameKey = e.InstrumentVoiceCount(t);
+            int sameKey = t.ActiveVoiceCount;
             yield return (sameKey == 2, $"Per key 2: four strikes of C4 leave 2 voices (got {sameKey})");
-            e.TrackNoteOff(t, 60);
+            e.Midi.NoteOff(t, 60);
             Render(e, Sr);
 
             // Polyphony 16: 24 keys hold 16 voices.
-            P(e, t, "polyphony", 0f);
-            for (int k = 30; k < 54; k++) e.TrackNoteOn(t, k, 0.3f);
+            P(t, "polyphony", 0f);
+            for (int k = 30; k < 54; k++) e.Midi.NoteOn(t, k, 0.3f);
             Render(e, 4096);
-            int poly = e.InstrumentVoiceCount(t);
+            int poly = t.ActiveVoiceCount;
             yield return (poly == 16, $"Poly 16: 24 keys keep 16 voices (got {poly})");
-            for (int k = 30; k < 54; k++) e.TrackNoteOff(t, k);
-            P(e, t, "polyphony", 2f / 3f); P(e, t, "relon", 1f);
+            for (int k = 30; k < 54; k++) e.Midi.NoteOff(t, k);
+            P(t, "polyphony", 2f / 3f); P(t, "relon", 1f);
             Render(e, Sr);
 
             // State, duplicate, swap.
-            P(e, t, "cutoff", 0.4f);
-            var state = e.GetPluginState(t, -1);
-            int t2 = e.AddMosaicTrack();
-            e.SetPluginState(t2, -1, state);
-            yield return (e.MosaicProgram(t2) == text && Math.Abs(e.PluginParamGet(t2, -1, Pi(e, t2, "cutoff")) - 0.4f) < 1e-5 && WaitReady(e, t2),
+            P(t, "cutoff", 0.4f);
+            var state = t.Devices.GetPluginState(-1);
+            var t2 = AddMosaic(e);
+            t2.Devices.SetPluginState(-1, state);
+            yield return (t2.GetMosaicProgram() == text && Math.Abs(t2.Devices.GetPluginParameter(-1, Pi(t2, "cutoff")) - 0.4f) < 1e-5 && WaitReady(e, t2),
                 "the state carries params + program to another track, which loads it");
-            int t3 = e.DuplicateTrack(t);
-            yield return (t3 > 0 && e.MosaicProgram(t3) == text && e.TryGetMosaicStatus(t3, out var s3) && s3.State == 2,
+            var t3 = e.Tracks.Duplicate(t);
+            yield return (t3 is not null && t3.GetMosaicProgram() == text && t3.TryGetMosaicStatus(out var s3) && s3.State == 2,
                 "duplicating the track shares the loaded samples (ready at once)");
-            yield return (e.SetTrackBuiltinInstrument(e.AddInstrumentTrack(), 17), "a track's instrument can be swapped to Nota Mosaic");
+            yield return (e.Tracks.AddInstrument().Devices.TrySetBuiltinInstrument(17), "a track's instrument can be swapped to Nota Mosaic");
 
             // A zone edit (same files) swaps in at once and keeps playing.
-            e.TrackNoteOn(t, 60, 0.3f); Render(e, 1024);
+            e.Midi.NoteOn(t, 60, 0.3f); Render(e, 1024);
             var edited = MosaicProgram.Parse(text); edited.Zones[0].GainDb = -6;
-            e.MosaicSetProgram(t, edited.Serialize(), undoable: false);
-            e.TryGetMosaicStatus(t, out var se);
+            t.SetMosaicProgram(edited.Serialize(), undoable: false);
+            t.TryGetMosaicStatus(out var se);
             var eb = Render(e, 2048);
             yield return (se.State == 2 && Rms(eb) > 0.005, $"a zone edit is ready at once and the held note keeps sounding (state {se.State}, rms {Rms(eb):F3})");
-            e.TrackNoteOff(t, 60);
+            e.Midi.NoteOff(t, 60);
 
             // An undoable edit: one undo step brings the old program back.
             var edited2 = MosaicProgram.Parse(text); edited2.Zones[0].Root = 61;
-            e.MosaicSetProgram(t, edited2.Serialize());
-            bool readyNow = e.TryGetMosaicStatus(t, out var su) && su.State == 2;
-            bool changed = MosaicProgram.Parse(e.MosaicProgram(t)).Zones[0].Root == 61;
-            e.Undo();
-            yield return (readyNow && changed && MosaicProgram.Parse(e.MosaicProgram(t)).Zones[0].Root == 60,
+            t.SetMosaicProgram(edited2.Serialize());
+            bool readyNow = t.TryGetMosaicStatus(out var su) && su.State == 2;
+            bool changed = MosaicProgram.Parse(t.GetMosaicProgram()).Zones[0].Root == 61;
+            e.History.Undo();
+            yield return (readyNow && changed && MosaicProgram.Parse(t.GetMosaicProgram()).Zones[0].Root == 60,
                 "an undoable program edit is ready at once and undoes in one step");
 
             // A missing file is counted; the rest plays.
             var miss = MosaicProgram.Parse(text); miss.Files[3] = Path.Combine(dir, "nope.wav");
-            int tm = e.AddMosaicTrack();
-            e.MosaicSetProgram(tm, miss.Serialize());
+            var tm = AddMosaic(e);
+            tm.SetMosaicProgram(miss.Serialize());
             WaitReady(e, tm);
-            e.TryGetMosaicStatus(tm, out var sm);
+            tm.TryGetMosaicStatus(out var sm);
             yield return (sm.State == 2 && sm.Missing == 1, $"a missing sample is reported (missing {sm.Missing})");
 
             // Roots resolve references.
-            NotaEngine.SetPathRoot("samples", dir);
+            Nota.Engine.Engine.SetSamplePathRoot("samples", dir);
             var rooted = MosaicProgram.Single("samples:pno_g4_f.wav", 67, "Rooted");
-            int tr = e.AddMosaicTrack();
-            e.MosaicSetProgram(tr, rooted.Serialize());
+            var tr = AddMosaic(e);
+            tr.SetMosaicProgram(rooted.Serialize());
             bool rr = WaitReady(e, tr);
-            e.TrackNoteOn(tr, 67, 0.8f);
+            e.Midi.NoteOn(tr, 67, 0.8f);
             var rbuf = Render(e, 4096);
             yield return (rr && Rms(rbuf) > 0.01, "a samples: reference resolves against the Samples root");
-            e.TrackNoteOff(tr, 67);
+            e.Midi.NoteOff(tr, 67);
         }
 
         // ---- loading is asynchronous: silent until ready ------------------------------------
         {
             string big = Tone(dir, "big_c4.wav", Hz(60), 30.0);
-            using var e = new NotaEngine();
-            int t = e.AddMosaicTrack();
-            e.MosaicSetProgram(t, MosaicProgram.Single(big, 60, "Big").Serialize());
-            e.TryGetMosaicStatus(t, out var s0);
-            e.TrackNoteOn(t, 60, 0.8f);
+            using var e = new Nota.Engine.Engine();
+            var t = AddMosaic(e);
+            t.SetMosaicProgram(MosaicProgram.Single(big, 60, "Big").Serialize());
+            t.TryGetMosaicStatus(out var s0);
+            e.Midi.NoteOn(t, 60, 0.8f);
             var early = Render(e, 256);
             bool loadedLater = WaitReady(e, t);
             yield return ((s0.State == 1 && Rms(early) < 1e-6 || s0.State == 2) && loadedLater, $"a program is silent while it loads, then ready (first state {s0.State})");
@@ -378,11 +382,11 @@ internal static class MosaicTests
             var brush = SfzImporter.Import(Path.Combine(sfzDir, "Programs", "main.sfz"), new Dictionary<int, int> { [110] = 100 });
             yield return (brush.Program.Files.Any(f => f.EndsWith("brush.wav")) && !brush.Program.Files.Any(f => f.EndsWith("sticks.wav")),
                 "importing again with CC110 = 100 picks the other articulation");
-            using var e = new NotaEngine();
-            int t = e.AddMosaicTrack();
-            e.MosaicSetProgram(t, res.Program.Serialize());
+            using var e = new Nota.Engine.Engine();
+            var t = AddMosaic(e);
+            t.SetMosaicProgram(res.Program.Serialize());
             bool ok = WaitReady(e, t);
-            e.TrackNoteOn(t, 60, 0.3f);
+            e.Midi.NoteOn(t, 60, 0.3f);
             yield return (ok && Rms(Render(e, 4096)) > 0.01, "an imported SFZ plays");
 
             // #349 (Salamander Grand Piano): a dropped folder opens its instrument, not a fragment
@@ -412,16 +416,16 @@ internal static class MosaicTests
 
             // The card loads a dropped SFZ as an undoable program and then sets its params on the
             // instrument that published: one undo brings back the old zones with their own release.
-            using (var ue = new NotaEngine())
+            using (var ue = new Nota.Engine.Engine())
             {
-                int ut = ue.AddMosaicTrack();
-                int ri = Pi(ue, ut, "release");
-                ue.PluginParamSet(ut, -1, ri, 0.2f);
-                ue.MosaicSetProgram(ut, SfzImporter.Import(upFound!).Program.Serialize());
-                ue.PluginParamSet(ut, -1, ri, relN);
-                float after = ue.PluginParamGet(ut, -1, ri);
-                ue.Undo();
-                float undone = ue.PluginParamGet(ut, -1, ri);
+                var ut = AddMosaic(ue);
+                int ri = Pi(ut, "release");
+                ut.Devices.SetPluginParameter(-1, ri, 0.2f);
+                ut.SetMosaicProgram(SfzImporter.Import(upFound!).Program.Serialize());
+                ut.Devices.SetPluginParameter(-1, ri, relN);
+                float after = ut.Devices.GetPluginParameter(-1, ri);
+                ue.History.Undo();
+                float undone = ut.Devices.GetPluginParameter(-1, ri);
                 yield return (Math.Abs(after - relN) < 1e-4 && Math.Abs(undone - 0.2f) < 1e-4,
                     $"undoing an SFZ drop brings back the old release too ({undone:F3}, was 0.200)");
             }
@@ -442,21 +446,28 @@ internal static class MosaicTests
                               && fprog.MaxRoundRobin == Math.Max(1, src.RoundRobin) && fprog.ReleaseZones == (src.Releases ? src.Roots.Length : 0),
                     $"factory multisample '{src.Name}': {fprog?.Summary()} ({ms:0} ms)");
             }
-            using var e = new NotaEngine();
-            NotaEngine.SetPathRoot("data", NotaPaths.DataDir);
+            using var e = new Nota.Engine.Engine();
+            var samples = new SampleProvenance(e.Tracks);
+            Nota.Engine.Engine.SetSamplePathRoot("data", NotaPaths.DataDir);
             foreach (var fp in mine.Where(p => p.DisplayName != "Init"))
             {
-                int before = e.TrackCount;
-                string w = cat.Apply(e, fp.Id, -1);
-                int t = 0;
-                for (int i = 0; i < e.TrackCount; i++) if (e.TryGetTrackInfo(i, out var ti)) t = ti.Id;
-                bool ok = w.Length == 0 && WaitReady(e, t, 10000);
-                e.TrackNoteOn(t, 60, 0.8f);
-                var b = Render(e, Sr / 2);
-                e.TrackNoteOff(t, 60);
-                Render(e, Sr);
-                double peak = b.Max(Math.Abs);
-                yield return (ok && b.All(float.IsFinite) && Rms(b) > 0.01 && peak < 1.2, $"factory preset '{fp.DisplayName}' plays C4 (rms {Rms(b):F3}, peak {peak:F2}{(w.Length > 0 ? ", " + w : "")})");
+                string w = cat.Apply(e.Tracks, e.History, samples, fp.Id);
+                Track? t = null;
+                if (e.Tracks.Count > 0 && e.Tracks.TryGetSnapshot(e.Tracks.Count - 1, out var ti)) t = e.Tracks.FindById(ti.Id);
+                bool ok = w.Length == 0 && t is not null && WaitReady(e, t, 10000);
+                if (t is not null)
+                {
+                    e.Midi.NoteOn(t, 60, 0.8f);
+                    var b = Render(e, Sr / 2);
+                    e.Midi.NoteOff(t, 60);
+                    Render(e, Sr);
+                    double peak = b.Max(Math.Abs);
+                    yield return (ok && b.All(float.IsFinite) && Rms(b) > 0.01 && peak < 1.2, $"factory preset '{fp.DisplayName}' plays C4 (rms {Rms(b):F3}, peak {peak:F2}{(w.Length > 0 ? ", " + w : "")})");
+                }
+                else
+                {
+                    yield return (false, $"factory preset '{fp.DisplayName}' created track");
+                }
             }
         }
 
@@ -489,7 +500,7 @@ internal static class MosaicTests
             Tone(md, "tb_take3.wav", Hz(76), 0.5);   // no note in the name: pitch analysis
             double? Detect(string path)
             {
-                var mono = NotaEngine.DecodeMono(path, 1.0, out double sr);
+                var mono = AudioMedia.DecodeMono(path, 1.0, out double sr);
                 if (mono is null) return null;
                 double hz = AudioPitch.YinHz(mono, mono.Length / 4, 2048, sr);
                 return hz > 0 ? 69 + 12 * Math.Log2(hz / 440.0) : null;
@@ -510,38 +521,40 @@ internal static class MosaicTests
                 var built = MultisampleMapper.Build(inst);
                 yield return (built.Groups.Count == 3 && built.Zones.Count(z => z.Release) == 1 && built.VelocityLayers == 2 && built.Zones.Where(z => !z.Release).All(z => z.KeyLo <= z.Root && z.Root <= z.KeyHi),
                     $"the mapped instrument builds a program ({built.Summary()})");
-                using var e = new NotaEngine();
-                int t = e.AddMosaicTrack();
-                e.MosaicSetProgram(t, built.Serialize());
+                using var e = new Nota.Engine.Engine();
+                var t = AddMosaic(e);
+                t.SetMosaicProgram(built.Serialize());
                 bool ok = WaitReady(e, t);
-                e.TrackNoteOn(t, 74, 0.9f);
+                e.Midi.NoteOn(t, 74, 0.9f);
                 var b = Render(e, Sr / 4);
                 yield return (ok && Energy(b, Hz(74), 2000) > 10 * Energy(b, Hz(72), 2000), "a mapped program plays the right pitch between roots");
             }
         }
         // ---- project, presets, packs, MCP -----------------------------------------------------------
         {
-            using var e = new NotaEngine();
-            int t = e.AddMosaicTrack();
-            e.MosaicSetProgram(t, text);
-            P(e, t, "cutoff", 0.3f);
+            using var e = new Nota.Engine.Engine();
+            var samples = new SampleProvenance(e.Tracks);
+            var t = AddMosaic(e);
+            t.SetMosaicProgram(text);
+            P(t, "cutoff", 0.3f);
             WaitReady(e, t);
             // A project keeps the program (references) and the params; nothing is bundled.
             string bundle = Path.Combine(dir, "proj.nota");
-            ProjectService.Save(ProjectService.Capture(e, new TransportState(120.0, 1.0, false, false), new List<string>()), bundle, e);
+            ProjectService.Save(ProjectService.Capture(e.Project(samples), new TransportState(120.0, 1.0, false, false), new List<string>()), bundle, e.Audio);
             bool bundled = Directory.Exists(Path.Combine(bundle, "samples")) && Directory.EnumerateFiles(Path.Combine(bundle, "samples")).Any();
-            using var e2 = new NotaEngine();
-            var warns = ProjectService.Apply(ProjectService.Load(bundle), e2, bundle);
-            int t2 = 0;
-            for (int i = 0; i < e2.TrackCount; i++) if (e2.TryGetTrackInfo(i, out var ti) && e2.TrackInstrumentKind(ti.Id) == MosaicModel.Kind) t2 = ti.Id;
-            yield return (t2 > 0 && e2.MosaicProgram(t2) == text && Math.Abs(e2.PluginParamGet(t2, -1, Pi(e2, t2, "cutoff")) - 0.3f) < 1e-5 && WaitReady(e2, t2) && !bundled,
+            using var e2 = new Nota.Engine.Engine();
+            var warns = ProjectService.Apply(ProjectService.Load(bundle), e2.Project(), bundle);
+            Track? t2 = null;
+            for (int i = 0; i < e2.Tracks.Count; i++)
+                if (e2.Tracks.TryGetSnapshot(i, out var ti) && e2.Tracks.FindById(ti.Id) is { } tr && tr.Devices.InstrumentKind == MosaicModel.Kind) t2 = tr;
+            yield return (t2 is not null && t2.GetMosaicProgram() == text && Math.Abs(t2.Devices.GetPluginParameter(-1, Pi(t2, "cutoff")) - 0.3f) < 1e-5 && WaitReady(e2, t2) && !bundled,
                 $"a project reopens its Mosaic: program, params, samples referenced not copied ({string.Join("; ", warns)})");
 
             // A user preset carries the program; applying it in place loads both.
-            var doc = PresetService.Capture(e, t, -1, "Mine");
-            int t3 = e.AddMosaicTrack();
-            string w = doc is null ? "no doc" : PresetService.ApplyInPlace(doc, e, t3, -1);
-            yield return (doc?.MosaicProgram == text && w.Length == 0 && e.MosaicProgram(t3) == text && Math.Abs(e.PluginParamGet(t3, -1, Pi(e, t3, "cutoff")) - 0.3f) < 1e-5,
+            var doc = PresetService.Capture(t, e.Audio, samples, -1, "Mine");
+            var t3 = AddMosaic(e);
+            string w = doc is null ? "no doc" : PresetService.ApplyInPlace(doc, t3, e.History, samples, -1);
+            yield return (doc?.MosaicProgram == text && w.Length == 0 && t3.GetMosaicProgram() == text && Math.Abs(t3.Devices.GetPluginParameter(-1, Pi(t3, "cutoff")) - 0.3f) < 1e-5,
                 "a saved Mosaic preset carries its program and loads it in place");
 
             // Packs → presets: an SFZ pack and a pack of named files.
@@ -555,40 +568,43 @@ internal static class MosaicTests
                 $"installed packs become Mosaic presets once per version ({nSfz} sfz, {nNamed} named, rescan {again}; {string.Join(", ", list.Select(p => p.Folder + "/" + p.Name))})");
             var packProg = lib.Read(list.First(p => p.Source == "sfz").Path);
             yield return (packProg is not null && packProg.PackId == "test-sfz" && packProg.Zones.Count == 4, "a pack preset names its pack and holds the imported zones");
-            int t4 = e.AddMosaicTrack();
-            string w4 = lib.ApplyInPlace(e, list.First(p => p.Source == "folder").Path, t4);
-            yield return (w4.Length == 0 && WaitReady(e, t4) && MosaicProgram.Parse(e.MosaicProgram(t4)).Zones.Count > 0, "a pack preset loads into a Mosaic");
+            var t4 = AddMosaic(e);
+            string w4 = lib.ApplyInPlace(t4, list.First(p => p.Source == "folder").Path);
+            yield return (w4.Length == 0 && WaitReady(e, t4) && MosaicProgram.Parse(t4.GetMosaicProgram()).Zones.Count > 0, "a pack preset loads into a Mosaic");
 
             // MCP.
-            var mcp = new Nota.Mcp.Tools.MosaicTools(e, new SyncDispatch(), new NoRefresh(), lib, new FactoryPresetCatalog());
-            var inst = new Nota.Mcp.Tools.InstrumentTools(e, new SyncDispatch(), new NoRefresh());
-            yield return (inst.ListInstrumentKinds().Any(k => k.Kind == 17 && k.Name == "Nota Mosaic") && inst.AddInstrumentTrack(17).Result is var mt && e.TrackInstrumentKind(mt) == 17,
+            var mcp = new Nota.Mcp.Tools.MosaicTools(e.Tracks, e.Mixer, e.History, samples,
+                new SyncDispatch(), new NoRefresh(), lib, new FactoryPresetCatalog(),
+                new PresetStore(e.Tracks, e.History, samples, e.Audio));
+            var inst = new Nota.Mcp.Tools.InstrumentTools(e.Tracks, e.Mixer, e.Audio, e.History, new SyncDispatch(), new NoRefresh());
+            yield return (inst.ListInstrumentKinds().Any(k => k.Kind == 17 && k.Name == "Nota Mosaic") && inst.AddInstrumentTrack(17).Result is var mt && e.Tracks.FindById(mt)?.Devices.InstrumentKind == 17,
                 "MCP add_instrument_track(17) adds a Nota Mosaic");
-            var r = mcp.ReadMosaic(t, includeZones: true).Result;
+            var r = mcp.ReadMosaic(t.Id, includeZones: true).Result;
             yield return (r is not null && r.Zones == 7 && r.Groups.Length == 3 && r.ZoneList?.Length == 7 && r.Loading == "ready" && r.VoiceLimit == 64,
                 $"read_mosaic reads the program ({r?.Summary})");
-            string s1 = mcp.SetMosaic(t, polyphony: 32, perKey: 3, releaseVolumeDb: -12, velocityCurve: -40, filter: "LP", cutoffHz: 2000).Result;
-            yield return (!s1.StartsWith("error") && MosaicModel.Poly(e.PluginParamGet(t, -1, Pi(e, t, "polyphony"))) == 32
-                          && MosaicModel.PerKey(e.PluginParamGet(t, -1, Pi(e, t, "perkey"))) == 3 && Math.Abs(MosaicModel.RelVolDb(e.PluginParamGet(t, -1, Pi(e, t, "relvol"))) + 12) < 0.1
-                          && MosaicModel.VelCurve(e.PluginParamGet(t, -1, Pi(e, t, "velcurve"))) == -40 && Math.Abs(MosaicModel.CutoffHz(e.PluginParamGet(t, -1, Pi(e, t, "cutoff"))) - 2000) < 5,
+            string s1 = mcp.SetMosaic(t.Id, polyphony: 32, perKey: 3, releaseVolumeDb: -12, velocityCurve: -40, filter: "LP", cutoffHz: 2000).Result;
+            yield return (!s1.StartsWith("error") && MosaicModel.Poly(t.Devices.GetPluginParameter(-1, Pi(t, "polyphony"))) == 32
+                          && MosaicModel.PerKey(t.Devices.GetPluginParameter(-1, Pi(t, "perkey"))) == 3 && Math.Abs(MosaicModel.RelVolDb(t.Devices.GetPluginParameter(-1, Pi(t, "relvol"))) + 12) < 0.1
+                          && MosaicModel.VelCurve(t.Devices.GetPluginParameter(-1, Pi(t, "velcurve"))) == -40 && Math.Abs(MosaicModel.CutoffHz(t.Devices.GetPluginParameter(-1, Pi(t, "cutoff"))) - 2000) < 5,
                 $"set_mosaic sets polyphony, per key, release level, velocity curve and filter ({s1})");
-            string s2 = mcp.SetMosaicZone(t, 0, root: "C#4", velHi: 50, gainDb: -3).Result;
-            var z0 = MosaicProgram.Parse(e.MosaicProgram(t)).Zones[0];
+            string s2 = mcp.SetMosaicZone(t.Id, 0, root: "C#4", velHi: 50, gainDb: -3).Result;
+            var z0 = MosaicProgram.Parse(t.GetMosaicProgram()).Zones[0];
             yield return (z0.Root == 61 && z0.VelHi == 50 && Math.Abs(z0.GainDb + 3) < 1e-6, $"set_mosaic_zone edits a zone ({s2})");
-            string s3 = mcp.SetMosaicGroup(t, 1, roundRobinMode: "Random", gainDb: 2).Result;
-            var g1 = MosaicProgram.Parse(e.MosaicProgram(t)).Groups[1];
+            string s3 = mcp.SetMosaicGroup(t.Id, 1, roundRobinMode: "Random", gainDb: 2).Result;
+            var g1 = MosaicProgram.Parse(t.GetMosaicProgram()).Groups[1];
             yield return (g1.RrMode == 1 && Math.Abs(g1.GainDb - 2) < 1e-6, $"set_mosaic_group edits a group ({s3})");
             var imp = mcp.ImportSfz(Path.Combine(dir, "sfz", "Programs", "main.sfz"), -1, "110=100").Result;
-            yield return (imp.TrackId > 0 && imp.Imported == 4 && e.MosaicProgram(imp.TrackId).Contains("brush.wav"), $"import_sfz loads an SFZ with an articulation ({imp.Summary})");
+            yield return (imp.TrackId > 0 && imp.Imported == 4 && e.Tracks.FindById(imp.TrackId)?.GetMosaicProgram().Contains("brush.wav") == true, $"import_sfz loads an SFZ with an articulation ({imp.Summary})");
             var dry = mcp.CreateMultisample(Path.Combine(dir, "mapper"), dryRun: true).Result;
             yield return (dry.Instruments.Length == 1 && dry.OctaveShift == 12 && dry.TrackId < 0, $"create_multisample previews ({dry.OctaveVerdict})");
             var made = mcp.CreateMultisample(Path.Combine(dir, "mapper"), dryRun: false, savePresets: true).Result;
-            yield return (made.TrackId > 0 && made.Presets.Length == 1 && WaitReady(e, made.TrackId), "create_multisample loads the instrument and saves its preset");
+            var madeTrack = e.Tracks.FindById(made.TrackId);
+            yield return (madeTrack is not null && made.Presets.Length == 1 && WaitReady(e, madeTrack), "create_multisample loads the instrument and saves its preset");
             var presets = mcp.ListMosaicPresets().Result;
             yield return (presets.Any(p => p.Kind == "factory" && p.Name == "Felt Piano") && presets.Any(p => p.Kind == "sfz"), $"list_mosaic_presets lists factory and pack presets ({presets.Length})");
             int lt = mcp.LoadMosaicPreset("Glass Mallets").Result;
-            yield return (lt > 0 && WaitReady(e, lt, 10000) && mcp.LoadMosaicPreset("No Such Thing").Result == -1, "load_mosaic_preset loads by name (and refuses an unknown one)");
+            var ltTrack = e.Tracks.FindById(lt);
+            yield return (ltTrack is not null && WaitReady(e, ltTrack, 10000) && mcp.LoadMosaicPreset("No Such Thing").Result == -1, "load_mosaic_preset loads by name (and refuses an unknown one)");
         }
-
     }
 }
