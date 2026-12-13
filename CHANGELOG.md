@@ -81,6 +81,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   script** prints the JavaScript it runs as. A failed run marks the box it stopped at. The
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
+### Fixed
+- **Time signature markers with Follow Playhead** (#1213). Time signature markers and the
+  meter track grid now scroll with the Arrangement during `Follow Playhead` playback,
+  recentering, and scrollbar clamping, while pausing Follow during marker drags so dragged
+  markers do not jump back.
+
 ## [0.62.3] — 2026-12-09
 
 ### Added
