@@ -1,0 +1,92 @@
+diff --git a/coverage.yml b/coverage.yml
+index 50ba159..4c65f25 100644
+--- a/coverage.yml
++++ b/coverage.yml
+@@ -91,8 +91,8 @@ sections:
+ 
+   editing:
+     - page: editing/piano-roll
+-      covers: [MIDI clip editor, draw/select/move notes, velocity, keys (arrows, ⇧ octave, ⌘A/⌘D), Pattern step grid (any MIDI clip, per-row step size, velocity in the steps), typing notes from the computer keyboard, several clips at once (clip strip, reference clips), header row + side panel + status line, edit tools (Select/Draw/Paint/Line/Erase/Split/Mute, secondary tool, chord stamp, keep in scale), segment bend in lanes]
+-      sources: [src/managed/Nota.App/PianoRollView.cs, src/managed/Nota.Application/Editing/VelocityReset.cs, src/managed/Nota.App/PianoRollView.ClipStrip.cs, src/managed/Nota.Application/Editing/ClipSet.cs, src/managed/Nota.App/ClipEditorView.cs, src/managed/Nota.App/ClipEditorKit.cs, src/managed/Nota.App/Pattern/PatternView.cs, src/managed/Nota.App/Pattern/PatternLane.cs, src/managed/Nota.App/MainWindow.Input.cs, src/managed/Nota.App/ClipToolPalette.cs, src/managed/Nota.App/ClipSidePanel.cs, src/managed/Nota.App/PianoRollView.Tools.cs, src/managed/Nota.App/PianoRollView.Tools.Strokes.cs]
++      covers: [MIDI clip editor, draw/select/move notes, velocity, keys (arrows, ⇧ octave, ⌘A/⌘D), Pattern step grid (any MIDI clip, per-row step size, velocity in the steps), typing notes from the computer keyboard, several clips at once (clip strip, reference clips), header row + side panel + status line, edit tools (Select/Draw/Paint/Line/Erase/Split/Mute, secondary tool, chord stamp, keep in scale), segment bend in lanes, LILT pitch and manual vibrato]
++      sources: [src/managed/Nota.App/PianoRollView.cs, src/managed/Nota.Application/Editing/VelocityReset.cs, src/managed/Nota.App/PianoRollView.ClipStrip.cs, src/managed/Nota.Application/Editing/ClipSet.cs, src/managed/Nota.App/ClipEditorView.cs, src/managed/Nota.App/ClipEditorKit.cs, src/managed/Nota.App/Pattern/PatternView.cs, src/managed/Nota.App/Pattern/PatternLane.cs, src/managed/Nota.App/MainWindow.Input.cs, src/managed/Nota.App/ClipToolPalette.cs, src/managed/Nota.App/ClipSidePanel.cs, src/managed/Nota.App/PianoRollView.Tools.cs, src/managed/Nota.App/PianoRollView.Tools.Strokes.cs, src/managed/Nota.App/ClipPropsView.Lilt.cs]
+       mockup: Nota Clip Editor.html
+       status: done
+     - page: editing/audio-clips
+diff --git a/src/content/docs/editing/piano-roll.mdx b/src/content/docs/editing/piano-roll.mdx
+index 0432d4e..6728fd9 100644
+--- a/src/content/docs/editing/piano-roll.mdx
++++ b/src/content/docs/editing/piano-roll.mdx
+@@ -6,6 +6,7 @@ sidebar:
+ updated: "0.62.2"
+ status: done
+ sources:
++  - src/managed/Nota.App/ClipPropsView.Lilt.cs
+   - src/native/nota.engine/modules/engine/src/model/MidiClip.h
+   - src/managed/Nota.App/PianoRollView.cs
+   - src/managed/Nota.App/Pattern/PatternView.cs
+@@ -243,6 +244,25 @@ note the status line says so: expression is always drawn over a note.
+ straight away. Drawn expression works on any note — no MPE controller needed — and plays on the synths
+ that take [MPE](../../control/midi/#pitch-wheel-aftertouch-and-mpe).
+ 
++## Vibrato and pitch
++
++Select sustained notes and open **Notes**. Turn off **LILT pitch** for manual vibrato.
++Set the depth in cents, rate in Hz, onset and fade. **Generate vibrato** skips notes with
++a bend. **Replace bend** rebuilds their curves.
++
++For LILT, put `LILT_Vibrato_v1.onnx` and `LILT_Expression_v2.onnx` in the `LILT` folder
++beside the executable. Enable **LILT pitch**, click **Generate or update pitch** and install
++the AI runtime if prompted. Click again for a fresh take. Drag a slider to hear changes,
++or retake only the vibrato, attack, release or drift. Draw directly on a note in **BEND**.
++Resizing recalculates the take at the same rate. Duplicates get their own takes.
++**Remove** keeps your drawn offsets. You can generate again on the same selection.
++
++For a solo instrument, switch off **MPE output** and match **Channel** and **Range (st)**
++to the instrument. Leave **CC** at −1 for pitch bend. To send pitch on CC 21, for example,
++set **CC** to 21 and map it to bipolar pitch with 64 at the centre in the instrument.
++Avoid overlapping notes on that channel. For chords, enable MPE on both ends with
++channel 1 as master and channels 2–16 as members. Match the bend ranges.
++
+ ## Velocity
+ 
+ <At id="ui:clip-editor" /> The lane under the notes shows each note's velocity as a stem. Drag a stem to set it; with
+diff --git a/src/content/docs/ru/editing/piano-roll.mdx b/src/content/docs/ru/editing/piano-roll.mdx
+index 2982220..1560ace 100644
+--- a/src/content/docs/ru/editing/piano-roll.mdx
++++ b/src/content/docs/ru/editing/piano-roll.mdx
+@@ -6,6 +6,7 @@ sidebar:
+ updated: "0.62.2"
+ status: done
+ sources:
++  - src/managed/Nota.App/ClipPropsView.Lilt.cs
+   - src/native/nota.engine/modules/engine/src/model/MidiClip.h
+   - src/managed/Nota.App/PianoRollView.cs
+   - src/managed/Nota.App/Pattern/PatternView.cs
+@@ -246,6 +247,26 @@ tools**. Выбранный инструмент сохраняется при 
+ выразительность работает на любой ноте, MPE-контроллер не нужен, и играет на синтах с
+ [MPE](../../control/midi/#колесо-pitch-bend-aftertouch-и-mpe).
+ 
++## Вибрато и высота тона
++
++Выделите длинные ноты и откройте **Notes**. Выключите **LILT pitch** для ручной настройки.
++Задайте глубину в центах, частоту в герцах, задержку и время затухания. **Generate vibrato**
++пропускает ноты с изгибом тона. **Replace bend** заменяет их кривые.
++
++Для LILT положите `LILT_Vibrato_v1.onnx` и `LILT_Expression_v2.onnx` в папку `LILT` рядом
++с исполняемым файлом. Включите **LILT pitch**, нажмите **Generate or update pitch** и при
++необходимости установите среду выполнения. Повторное нажатие создаёт новый дубль.
++Двигайте ползунки для прослушивания или замените только вибрато, атаку, окончание или
++дрейф. В режиме **BEND** рисуйте прямо на ноте. При изменении длины ноты дубль
++пересчитывается с той же частотой. У копий свои дубли. **Remove** сохраняет ручные
++поправки. Можно сразу создать новый дубль на тех же нотах.
++
++Для сольного инструмента выключите **MPE output**, согласуйте **Channel** и **Range (st)**
++с инструментом. Для pitch bend оставьте **CC** на −1. Например, для передачи через CC 21
++укажите 21 и назначьте этот контроллер на высоту тона с центром в 64. Избегайте
++перекрытия нот на одном канале. Для аккордов включите MPE с обеих сторон, задайте
++главный канал 1, каналы нот 2–16 и одинаковый диапазон изгиба.
++
+ ## Velocity
+ 
+ <At id="ui:clip-editor" /> Потяните верхнюю часть ноты, чтобы изменить velocity выделенных нот вместе прямо на сетке.
