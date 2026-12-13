@@ -171,6 +171,12 @@ void PluginInstrument::noteOn(int32_t pitch, float velocity) {
                     member = i;
                     break;
                 }
+        } else {
+            // A conventional channel shares one pitch target. At the next attack
+            // clear the previous key's expression without lifting its pedal.
+            // A sustained MPE member stays reserved until pedal-up.
+            const auto& previous = voices_[static_cast<size_t>(member)];
+            if (previous.sustained && previous.route.channel() == eventRoute.channel()) releaseRoute(member);
         }
         // At capacity play straight on the master rather than stealing another note's bend.
         if (member >= 0 && voices_[static_cast<size_t>(member)].pitch < 0) {

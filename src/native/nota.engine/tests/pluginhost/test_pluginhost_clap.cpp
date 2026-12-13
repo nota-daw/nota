@@ -197,6 +197,55 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     check(8, 0x82, 67, 0);
     check(9, 0xe2, 0, 64);
 
+    // A solo receiver listens only on channel 5. The pedal holds the first
+    // note, but the next key takes over that channel's shared pitch wheel.
+    MockClapInstance::receivedCount = 0;
+    inst->eventRoute = {5 | (2 << 5), 9};
+    inst->noteOn(60, 1.0f);
+    inst->noteExpression(60, nota::dsp::ExprBend, 2.0f);
+    inst->controller(nota::dsp::kCtlSustain, 1.0f);
+    inst->noteOff(60);
+    inst->render(audio.data(), 256);
+    REQUIRE(MockClapInstance::receivedCount == 5);
+    check(0, 0x94, 60, 127);
+    check(1, 0xe4, 127, 127);
+    check(3, 0xb4, 64, 127);
+    check(4, 0x84, 60, 0);
+    inst->eventRoute = {5 | (2 << 5), 10};
+    inst->noteOn(62, 1.0f);
+    inst->noteExpression(62, nota::dsp::ExprBend, -2.0f);
+    inst->controller(nota::dsp::kCtlSustain, 0.0f);
+    inst->noteOff(62);
+    inst->render(audio.data(), 256);
+    REQUIRE(MockClapInstance::receivedCount == 12);
+    check(5, 0xe4, 0, 64);
+    check(6, 0x94, 62, 127);
+    check(7, 0xe4, 0, 0);
+    check(8, 0xb0, 64, 0);
+    check(9, 0xb4, 64, 0);
+    check(10, 0x84, 62, 0);
+    check(11, 0xe4, 0, 64);
+
+    // On channel 1 a fallback sounds, but loses its controller mapping.
+    MockClapInstance::receivedCount = 0;
+    inst->eventRoute = {1 | (2 << 5) | (22 << 12), 11};
+    inst->noteOn(63, 1.0f);
+    inst->controller(nota::dsp::kCtlSustain, 1.0f);
+    inst->noteOff(63);
+    inst->eventRoute = {1 | (2 << 5) | (22 << 12), 12};
+    inst->noteOn(63, 1.0f);
+    inst->noteExpression(63, nota::dsp::ExprBend, 2.0f);
+    inst->noteOff(63);
+    inst->controller(nota::dsp::kCtlSustain, 0.0f);
+    inst->render(audio.data(), 256);
+    REQUIRE(MockClapInstance::receivedCount == 9);
+    check(3, 0xb0, 21, 64);
+    check(4, 0x90, 63, 127);
+    check(5, 0xb0, 21, 127);
+    check(6, 0x80, 63, 0);
+    check(7, 0xb0, 64, 0);
+    check(8, 0xb0, 21, 64);
+
     // Exercise a real Chord device in front of the hosted instrument, including
     // the bypass and the default 30 ms strum crossing a block boundary.
     nota::devices::registerBuiltinDevices();
