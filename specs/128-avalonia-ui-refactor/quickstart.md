@@ -30,16 +30,17 @@ Run switches separately. These existing checks supplement the [workflow cases](c
 
 ## New checks after stage 0
 
-The following commands are planned interfaces. The projects do not exist at the planning commit.
+Run the xUnit suite and architecture self-test from the repository root.
 
 ~~~sh
 dotnet build Nota.sln -c Release
-dotnet run --project tests/Nota.UnitTests -c Release --no-build
+dotnet test tests/Nota.UnitTests -c Release --no-build
 dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --self-test
-dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --check
 ~~~
 
-Expect named results and exit 0. The self-test must prove the negative fixtures in [quality.md](contracts/quality.md) are rejected with correct rule IDs and locations. In CI compare the baseline against the target merge base. Wire both executables into scripts/build.macos.sh, scripts/build-linux.sh and scripts/build-win.ps1 after solution build and before smoke. Retain existing checks in .github/workflows/ci.yml and platform-specific builds. A passing solution build by itself is insufficient.
+Expect exit 0. Use `--list-tests` for discovery or `--filter FullyQualifiedName=Nota.UnitTests.PianoRowMapTests.FoldKeepsUsedPitch` to select one xUnit test. A filter matching zero cases must fail.
+
+From package 002, also run `dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --check` with the inputs required by that stage. The self-test must prove the negative fixtures in [quality.md](contracts/quality.md) are rejected with correct rule IDs and locations. In CI compare the baseline against the target merge base. The three platform scripts run xUnit after the solution build and before smoke. Add architecture checks alongside it at the CI report stage. Retain existing checks in .github/workflows/ci.yml and platform-specific builds. A passing solution build by itself is insufficient.
 
 During moves verify linked Compile paths in Nota.SmokeTest.csproj, DesignTokenCheck source paths, localization allowlists and reflection-based calls in Nota.ModularUiTest, including MergeLinkedNoteEdits and RestorePreviewNotes. Update paths atomically. Never suppress a check to make a move pass.
 

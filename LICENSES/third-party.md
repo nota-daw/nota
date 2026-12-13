@@ -13,6 +13,9 @@ public domain, or AGPL-compatible copyleft.
 | .NET runtime | 10 | Managed runtime | MIT | ✅ in use |
 | [Roslyn](https://github.com/dotnet/roslyn/blob/main/License.txt) | .NET 10 SDK | Microsoft.CodeAnalysis and Microsoft.CodeAnalysis.CSharp (architecture tests only) | MIT | ✅ SDK compiler assemblies, excluded from desktop distribution |
 | Avalonia | 12 | UI framework | MIT | ✅ in use |
+| xunit.v3.mtp-off | 4.0.4 | Managed unit tests | Apache-2.0 | ✅ test only, NuGet license checked |
+| xunit.runner.visualstudio | 4.0.2 | xUnit discovery and execution through VSTest | Apache-2.0 | ✅ test only, NuGet license checked |
+| Microsoft.NET.Test.Sdk | 18.13.0 | .NET test host | MIT | ✅ test only, NuGet license checked |
 | Avalonia.Headless | 12.1.4 | Tempo interaction test harness (test only) | MIT | ✅ in use — package license expression checked |
 | JUCE | 8.0.14 | Plugin hosting (VST3 / AU) | **AGPL-3.0** | ✅ in use — CPM release tarball — see note 1 |
 | Steinberg VST3 SDK | bundled with JUCE 8 | VST3 hosting | MIT | ✅ in use — see note 2 |

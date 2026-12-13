@@ -7,17 +7,17 @@
 Run from the root after a Release build. Each line below is a separate command.
 
 ~~~sh
-dotnet run --project tests/Nota.UnitTests -c Release --no-build -- --list
-dotnet run --project tests/Nota.UnitTests -c Release --no-build -- --case PianoRowMap.FoldKeepsUsedPitch
-dotnet run --project tests/Nota.UnitTests -c Release --no-build
+dotnet test tests/Nota.UnitTests -c Release --no-build --list-tests
+dotnet test tests/Nota.UnitTests -c Release --no-build --filter FullyQualifiedName=Nota.UnitTests.PianoRowMapTests.FoldKeepsUsedPitch
+dotnet test tests/Nota.UnitTests -c Release --no-build
 dotnet run --project tests/Nota.ArchitectureTests -c Release --no-build -- --self-test
 ~~~
 
 | Check | Observed exit and evidence |
 |---|---|
-| Unit discovery | 0, FoldKeepsUsedPitch and TiePrefersHigherPitch in ordinal order |
+| Unit discovery | 0, FoldKeepsUsedPitch and TiePrefersHigherPitch discovered by xUnit v3 |
 | Exact case and complete suite | 0, one and two passes respectively |
-| Unknown case, absent case name, unsupported option | 2 each, no silent success |
+| Empty selection (`--filter FullyQualifiedName=Missing`) | 1, enforced by UnitTests.runsettings |
 | Deliberate failing assertion | 1, one failed and one passed. A disposable source copy changed the expected folded count from two to three. No mutation in the checkout. |
 | Compiler self-test | 0, SDK Roslyn 5.0.0.0 resolved two partial declarations as one symbol |
 | Architecture runner without arguments, invalid switch, conflicting or excess arguments | 2 each |
@@ -32,6 +32,8 @@ Compared the immutable seed and ownership table to tracked App and Presentation 
 Built Nota.sln in Release into an empty artifacts directory using .NET SDK 10.0.100. Zero errors, 38 warnings as on the base. Ran both executables from the clean output. No Avalonia or native engine libraries in either runner output, and no runner dependency in the shipping projects. Only the test project references the SDK compiler assemblies. The MIT license is recorded in LICENSES/third-party.md. No user-facing changes, manual edits, shortcuts or ABI changes.
 
 ## Platform run and convergence
+
+The xUnit revision on top of `016b601c` passed `NOTA_UNIVERSAL_BINARY=OFF bash scripts/build.sh` on macOS arm64 with SDK 10.0.100. CTest passed 59/59. Both xUnit tests ran before the full smoke suite, followed by the scan scale and path checks. The solution-level class filter also ran both tests. The managed build reported 37 warnings and zero errors. Linux and Windows still require CI verification.
 
 Candidate `061198d5f8d1cec8d0e215015ad0eae51806c1bd` passed the macOS host build with native CTest 59/59, scanner self-test, full smoke, scan scale, default scan paths and upgrade checks. Repeated the six focused checks from the baseline, with identical assertion counts. Compared compiler diagnostics to the base, with no new warnings. Windows and Linux were not run locally.
 

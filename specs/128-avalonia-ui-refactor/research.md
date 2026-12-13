@@ -46,8 +46,8 @@ Nearest-rank percentiles. The second population includes constructors, operators
 
 ## 4. Verification and tooling
 
-**Decision.** Use two managed-only executable test projects following Nota's existing runner convention, with named cases, summaries and nonzero failure exits. Reference compiler assemblies from the selected SDK for the architecture tool only. Validate that reference layout on all build platforms. Preserve SmokeTest and ModularUiTest.
+**Decision.** Use xUnit v3 for managed unit tests and a separate executable for architecture diagnostics. Reference compiler assemblies from the selected SDK for the architecture tool only. Validate that reference layout on all build platforms. Preserve SmokeTest and ModularUiTest.
 
-**Rationale.** The local probe built using the SDK's Roslyn binaries. Existing smoke assertions already inspect emitted assembly references. They cannot see unused declared dependencies or which App symbol accesses Infrastructure. Check all three levels. No third-party test runner is necessary for the first pass.
+**Rationale.** The local probe built using the SDK's Roslyn binaries. Existing smoke assertions already inspect emitted assembly references. They cannot see unused declared dependencies or which App symbol accesses Infrastructure. Check all three levels. xUnit discovers tests without a hand-maintained registry and supports filtering through dotnet test and IDE test explorers.
 
 **Alternatives.** A grep-only layer check misses aliases and qualified names. Building the solution alone does not execute the checks. New packages require the dependency review in CONTRIBUTING.md before introduction. Existing headless checks are valuable for input mechanics. An additional screenshot platform is outside this scope.

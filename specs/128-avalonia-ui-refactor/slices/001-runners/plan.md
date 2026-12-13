@@ -4,12 +4,13 @@
 
 ## Approach
 
-Build separate .NET 10 test executables. Reference Application and Presentation in the unit runner. Use SDK Roslyn only in the architecture runner. Include an inventory seed but allow pending dispositions.
+Build separate .NET 10 test executables. Use xUnit v3 with the VSTest adapter and Microsoft.NET.Test.Sdk for discovery and execution. Reference Application and Presentation in the unit project. Run the suite after the Release build on each platform and fail empty selections. Use SDK Roslyn only in the architecture runner. Include an inventory seed but allow pending dispositions.
 
 ## Review boundary
 
 - `tests/Nota.UnitTests/Nota.UnitTests.csproj`
-- `tests/Nota.UnitTests/Program.cs`
+- `tests/Nota.UnitTests/PianoRowMapTests.cs` and `tests/Nota.UnitTests/UnitTests.runsettings`
+- `scripts/build.macos.sh`, `scripts/build-linux.sh` and `scripts/build-win.ps1`
 - `tests/Nota.ArchitectureTests/Nota.ArchitectureTests.csproj`
 - `tests/Nota.ArchitectureTests/Program.cs`
 - `tests/Nota.ArchitectureTests/Inventory/`

@@ -8,7 +8,7 @@ Make the local runner useful before adding policy enforcement.
 
 ## Acceptance scenarios
 
-1. A pure rule runs by name with no window or engine. Failure and empty selection return nonzero.
+1. An xUnit test for a pure rule runs by name through `dotnet test` with no window or engine. Failure and empty selection return nonzero.
 2. The registry reconciles the 511 historical paths with the current tree. Each mixed file can record several decisions.
 3. A clean Release solution build produces two separate test executables. The architecture entry point rejects unavailable inputs until its checker lands.
 
