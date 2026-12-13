@@ -978,6 +978,25 @@ if (args.Contains("--piano-roll-follow"))
     Pump();
     Check(MeterMarkersAligned(),
         "time signature markers stay aligned after RecenterOnPlayhead");
+
+    // Dragging a time signature marker pauses Follow Playhead so the dragged marker does not jump back.
+    meterArr.SetPlayheadFrame(20, 20, false);
+    meterArr.RecenterOnPlayhead();
+    Pump();
+    var draggedMarker = meterLane.Children[1];
+    var markerPoint = draggedMarker.TranslatePoint(new Point(4, 4), meterHost)!.Value;
+    var markerDragTo = markerPoint + new Vector(40, 0);
+    meterHost.MouseDown(markerPoint, Avalonia.Input.MouseButton.Left);
+    meterHost.MouseMove(markerDragTo, Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    Pump();
+    double draggedX = Canvas.GetLeft(draggedMarker);
+    double scrollDuringDrag = meterArr.ScrollBeats;
+    meterArr.SetPlayheadFrame(60, 60, true);
+    Pump();
+    Check(meterArr.ScrollBeats == scrollDuringDrag && Math.Abs(Canvas.GetLeft(draggedMarker) - draggedX) < 1e-6,
+        "Follow Playhead waits while dragging a time signature marker");
+    meterHost.MouseUp(markerDragTo, Avalonia.Input.MouseButton.Left);
+    Pump();
     meterHost.Close();
     return failures == 0 ? 0 : 1;
 }
