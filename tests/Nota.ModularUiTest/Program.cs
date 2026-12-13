@@ -548,6 +548,55 @@ if (args.Contains("--arrangement-clip-loop"))
     Check(audioVm is not null && Math.Abs(Prop<double>(audioVm, "PeakSourceSpan") - 0.5) < 1e-9,
         "loop waveform peaks retain the full half-second source span when loop bounds are narrower");
 
+    using var audioRepeatEngine = new NotaEngine();
+    audioRepeatEngine.SetBpm(120);
+    int audioRepeatTrack = audioRepeatEngine.AddAudioTrack();
+    int audioRepeatClip = audioRepeatEngine.AddAudioClip(audioRepeatTrack, path, 1);
+    var audioRepeatArrangement = new ArrangementView { Engine = audioRepeatEngine };
+    var audioRepeatHost = new Window { Width = 1000, Height = 650, Content = audioRepeatArrangement };
+    audioRepeatHost.Show();
+    Pump();
+    var audioLanes = Prop<Control>(audioRepeatArrangement, "_lanes");
+    double audioRowBottom = (double)Invoke(audioRepeatArrangement, "RowTop", 1)!;
+    Point AudioCornerAt(double beat) => audioLanes.TranslatePoint(
+        new Point((double)Invoke(audioRepeatArrangement, "BeatToX", beat)!, audioRowBottom - 8), audioRepeatHost)!.Value;
+    Point AudioUpperAt(double beat) => audioLanes.TranslatePoint(
+        new Point((double)Invoke(audioRepeatArrangement, "BeatToX", beat)!, audioRowBottom - 20), audioRepeatHost)!.Value;
+    void DragAudioEdge(Point from, Point to)
+    {
+        audioRepeatHost.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        audioRepeatHost.MouseMove(to, Avalonia.Input.RawInputModifiers.LeftMouseButton | Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+        audioRepeatHost.MouseUp(to, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+    }
+    DragAudioEdge(AudioCornerAt(1.99), AudioCornerAt(3.49));
+    Check(audioRepeatEngine.GetArrangementClipLoop(audioRepeatTrack, audioRepeatClip) == (0.0, 1.0, 0.0)
+        && audioRepeatEngine.TryGetClipInfo(audioRepeatTrack, audioRepeatClip, out var loopedAudio)
+        && Math.Abs(loopedAudio.LengthBeats - 2.5) < 0.05,
+        "repeat handle creates a loop on an audio clip");
+    DragAudioEdge(AudioUpperAt(3.49), AudioUpperAt(1.99));
+    Check(audioRepeatEngine.GetArrangementClipLoop(audioRepeatTrack, audioRepeatClip) is null
+        && audioRepeatEngine.TryGetClipInfo(audioRepeatTrack, audioRepeatClip, out var unloopedAudio)
+        && Math.Abs(unloopedAudio.LengthBeats - 1.0) < 0.05,
+        "resizing an audio clip back to its original length via the upper edge clears the loop");
+    Check(audioRepeatEngine.Undo()
+        && audioRepeatEngine.GetArrangementClipLoop(audioRepeatTrack, audioRepeatClip) == (0.0, 1.0, 0.0)
+        && audioRepeatEngine.TryGetClipInfo(audioRepeatTrack, audioRepeatClip, out var restoredAudioLoop)
+        && Math.Abs(restoredAudioLoop.LengthBeats - 2.5) < 0.05,
+        "one undo restores the audio loop and repeated length after shrinking back");
+    audioRepeatArrangement.Refresh();
+    Pump();
+    DragAudioEdge(AudioCornerAt(3.49), AudioCornerAt(1.74));
+    Check(audioRepeatEngine.GetArrangementClipLoop(audioRepeatTrack, audioRepeatClip) is null
+        && audioRepeatEngine.TryGetClipInfo(audioRepeatTrack, audioRepeatClip, out var trimmedAudio)
+        && Math.Abs(trimmedAudio.LengthBeats - 0.75) < 0.05,
+        "shrinking an audio clip below its original length via the bottom-right corner clears the loop and trims it");
+    DragAudioEdge(AudioUpperAt(1.74), AudioUpperAt(3.49));
+    Check(audioRepeatEngine.GetArrangementClipLoop(audioRepeatTrack, audioRepeatClip) is null,
+        "extending an un-repeated audio clip from the upper right edge does not re-enable looping");
+    audioRepeatHost.Close();
+
     return failures == 0 ? 0 : 1;
 }
 
