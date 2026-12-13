@@ -42,6 +42,60 @@ internal static class UtilityTruePeakTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+
+        // Two-track PDC alignment and non-automatable latency-configuration contract for TP Limit.
+        string sinePath = Path.Combine(Path.GetTempPath(), $"nota-utility-pdc-{Guid.NewGuid():N}.wav");
+        WavWriter.WriteStereo(sinePath, 0.5, sampleRate, i =>
+        {
+            double x = 0.25 * Math.Sin(2.0 * Math.PI * 1000.0 * i / sampleRate);
+            return (x, x);
+        });
+        try
+        {
+            using var e = new NotaEngine();
+            int t1 = e.AddAudioTrack();
+            int t2 = e.AddAudioTrack();
+            e.SetTrackVolume(t1, 1.0f);
+            e.SetTrackVolume(t2, 1.0f);
+            e.AddAudioClip(t1, sinePath, 0);
+            e.AddAudioClip(t2, sinePath, 0);
+            int d1 = e.AddBuiltinDevice(t1, UtilityKind);
+            int d2 = e.AddBuiltinDevice(t2, UtilityKind);
+            // Invert track 1 so identical, phase-aligned tracks cancel to silence.
+            e.DeviceSetParam(t1, d1, 7, 1f); // InvertL
+            e.DeviceSetParam(t1, d1, 8, 1f); // InvertR
+
+            int autoLane = e.AddAutomationLane(t2, Nota.Application.AutomationTarget.DeviceParam, d2, TpLimitParam);
+            yield return (autoLane < 0, "Utility TP Limit is rejected from automation (latency configuration param)");
+
+            float RenderPeakAfterSettle()
+            {
+                e.Seek(0);
+                e.Play();
+                var buf = new float[256 * 2];
+                float peak = 0f;
+                for (int b = 0; b < 12; b++)
+                {
+                    e.RenderOffline(buf, 256, sampleRate);
+                    if (b >= 2)
+                        for (int i = 0; i < buf.Length; i++) peak = Math.Max(peak, Math.Abs(buf[i]));
+                }
+                e.StopTransport();
+                return peak;
+            }
+
+            float offPeak = RenderPeakAfterSettle();
+            e.DeviceSetParam(t2, d2, TpLimitParam, 1f);
+            float onPeak = RenderPeakAfterSettle();
+            e.DeviceSetParam(t2, d2, TpLimitParam, 0f);
+            float restoredPeak = RenderPeakAfterSettle();
+            yield return (offPeak < 1e-4f && onPeak < 1e-4f && restoredPeak < 1e-4f,
+                $"Utility TP Limit toggle keeps two tracks phase-aligned via PDC (off {offPeak:E2}, on {onPeak:E2}, back {restoredPeak:E2})");
+        }
+        finally
+        {
+            if (File.Exists(sinePath)) File.Delete(sinePath);
+        }
     }
 
     private static float MeasureDrySamplePeak(string wavPath, int sampleRate, int totalFrames, int block)

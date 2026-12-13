@@ -148,6 +148,7 @@ class Utility : public Device {
     bool isIdle() const override { return idle_; }
     void wake() override;
     int32_t latencySamples() const override { return get(TpLimit) >= 0.5f ? kTpLookahead : 0; }
+    bool isLatencyConfigurationParam(int32_t i) const override { return i == TpLimit; }
 
     // Telemetry, the histories, the bands and the configured width (see the header note).
     // Writes as much of that layout as fits in maxSamples. Torn reads are fine.
@@ -290,6 +291,7 @@ class Utility : public Device {
     Biquad hp1_, hp2_;
     float kb0_[2] = {}, kb1_[2] = {}, kb2_[2] = {}, ka1_[2] = {}, ka2_[2] = {};
     KW kIn_[2], kOut_[2];
+    const dsp::TruePeakMeter::Coefficients* tpCoefs_ = nullptr;
     dsp::TruePeakMeter tpM_[2], limDet_[2];
     std::array<float, kTpLookahead * 2> laBuf_{};
     int32_t laW_ = 0;

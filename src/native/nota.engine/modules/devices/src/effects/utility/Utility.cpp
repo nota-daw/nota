@@ -43,11 +43,13 @@ Utility::Utility() {
     p_[TpLimit].store(0.0f);
     p_[TpCeiling].store(-1.0f);
     p_[View].store(0.0f); // L
+    tpCoefs_ = &dsp::TruePeakMeter::coefs();
     clearHistory();
 }
 
 void Utility::setSampleRate(double sr, int32_t /*maxBlock*/) {
     std::lock_guard<std::mutex> lock(mx_);
+    tpCoefs_ = &dsp::TruePeakMeter::coefs();
     sr_ = sr > 0 ? sr : 44100.0;
     computeKWeighting();
     blockLen_ = std::max(1, static_cast<int>(std::lround(sr_ * 0.1)));
@@ -236,7 +238,7 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
         resetTpLimiter();
         tpWasOn_ = tpOn;
     }
-    const auto& tpCoefs = dsp::TruePeakMeter::coefs();
+    const auto& tpCoefs = *tpCoefs_;
     const float guardRel = 1.0f - rel;
 
     float inPk = 0, outPk = 0;
