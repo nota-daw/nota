@@ -1,0 +1,7 @@
+[
+  { "Member": "Nota.App.App.OnFrameworkInitializationCompleted()", "Assembly": "Nota.Infrastructure" },
+  { "Member": "Nota.App.App.OnFrameworkInitializationCompleted()", "Assembly": "Nota.Remote" },
+  { "Member": "Nota.App.App.OnFrameworkInitializationCompleted()", "Assembly": "Nota.Mcp" },
+  { "Member": "Nota.App.App.OnFrameworkInitializationCompleted()", "Assembly": "Nota.Scripting" },
+  { "Member": "Nota.App.App.OnFrameworkInitializationCompleted()", "Assembly": "Nota.App.App.Services" }
+]

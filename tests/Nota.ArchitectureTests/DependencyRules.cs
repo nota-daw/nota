@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+record Adapter(string Member, string Assembly);
+
+static class DependencyRules
+{
+    internal static bool Allowed(string project, string target, bool direct)
+    {
+        if (target == "Avalonia" || target.StartsWith("Avalonia.", StringComparison.Ordinal))
+            return project is not ("Nota.Application" or "Nota.Presentation");
+        if (!target.StartsWith("Nota.", StringComparison.Ordinal)) return true;
+        return project switch
+        {
+            "Nota.App" => target is "Nota.Presentation" or "Nota.Infrastructure" or "Nota.Mcp" or "Nota.Remote"
+                or "Nota.Scripting" || (!direct && target == "Nota.Application"),
+            "Nota.Scripting" => target is "Nota.Application" or "Nota.Mcp",
+            "Nota.Infrastructure" or "Nota.Presentation" or "Nota.Mcp" or "Nota.Remote" => target == "Nota.Application",
+            _ => false
+        };
+    }
+
+    internal static IEnumerable<Finding> Symbols(SemanticModel model, Adapter[] adapters)
+    {
+        var root = model.SyntaxTree.GetRoot();
+        foreach (var name in root.DescendantNodes(n => n is not UsingDirectiveSyntax).OfType<SimpleNameSyntax>())
+        {
+            var symbol = model.GetSymbolInfo(name).Symbol;
+            if (symbol is null or INamespaceSymbol) continue;
+            var assembly = symbol.ContainingAssembly?.Name;
+            if (symbol is IPropertySymbol { Name: "Services" } && symbol.ContainingType.ToDisplayString() == "Nota.App.App")
+                assembly = "Nota.App.App.Services";
+            else if (assembly is not ("Nota.Infrastructure" or "Nota.Remote" or "Nota.Mcp" or "Nota.Scripting"))
+                continue;
+            var member = name.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+            if (member == null) continue;
+            SyntaxNode declaration = member is BaseFieldDeclarationSyntax field
+                ? name.Ancestors().OfType<VariableDeclaratorSyntax>().FirstOrDefault() ?? field.Declaration.Variables.First()
+                : member;
+            var owner = Names.Owner(model, declaration);
+            if (adapters.Contains(new Adapter(owner, assembly))) continue;
+            yield return new("DEP", owner, $"{assembly}:{symbol.OriginalDefinition}", 1, model.SyntaxTree.FilePath,
+                Names.Start(name), Names.End(name));
+        }
+    }
+}
