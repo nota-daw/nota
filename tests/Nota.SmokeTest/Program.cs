@@ -111,6 +111,11 @@ if (args.Contains("--issue-1088"))
     foreach (var (ok, label) in CeilingTruePeakTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--utility-true-peak"))
+{
+    foreach (var (ok, label) in UtilityTruePeakTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--issue-1084"))
 {
     using var e = new NotaEngine();
@@ -6200,6 +6205,7 @@ Console.WriteLine("-- Nota Dynamic EQ-8 --");
 // ============================ Nota Ceiling =================================
 Console.WriteLine("-- Nota Ceiling --");
 foreach (var (ok, label) in CeilingTruePeakTests.Run()) Check(ok, label);
+foreach (var (ok, label) in UtilityTruePeakTests.Run()) Check(ok, label);
 {
     using var le = new NotaEngine();
     le.SetBpm(120); le.SetTimeSignature(4, 4);

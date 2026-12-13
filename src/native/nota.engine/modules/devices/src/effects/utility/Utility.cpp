@@ -121,29 +121,31 @@ NOTA_ALWAYS_INLINE float Utility::kweight(KW& s, float x) const {
     return y2;
 }
 
-NOTA_ALWAYS_INLINE float Utility::catmull(float y0, float y1, float y2, float y3, float t) {
-    const float a = y1, b = 0.5f * (y2 - y0), d = 0.5f * (y3 - y1), c = y2;
-    return a + t * (b + t * ((3 * (c - a) - 2 * b - d) + t * (2 * (a - c) + b + d)));
+float Utility::applyTruePeakGuard(float peak, float release) {
+    const uint64_t sample = tpGuardSample_++;
+    while (
+        tpGuardSize_ > 0 && sample - tpGuardWindow_[tpGuardHead_].sample > static_cast<uint64_t>(kTpGuardProtection)) {
+        tpGuardHead_ = (tpGuardHead_ + 1) & (kTpGuardCapacity - 1);
+        --tpGuardSize_;
+    }
+    while (tpGuardSize_ > 0 && tpGuardWindow_[(tpGuardHead_ + tpGuardSize_ - 1) & (kTpGuardCapacity - 1)].value <= peak)
+        --tpGuardSize_;
+    tpGuardWindow_[(tpGuardHead_ + tpGuardSize_) & (kTpGuardCapacity - 1)] = {peak, sample};
+    ++tpGuardSize_;
+    tpGuardPeak_ = std::max(tpGuardWindow_[tpGuardHead_].value, tpGuardPeak_ * release);
+    return tpGuardPeak_;
 }
 
-NOTA_ALWAYS_INLINE float Utility::truePeak(Tp& s, float x) {
-    float pk = std::fabs(s.y2);
-    for (int k = 1; k < 4; ++k)
-        pk = std::max(pk, std::fabs(catmull(s.y0, s.y1, s.y2, x, static_cast<float>(k) * 0.25f)));
-    s.y0 = s.y1;
-    s.y1 = s.y2;
-    s.y2 = x;
-    return pk;
-}
-
-NOTA_ALWAYS_INLINE float Utility::isp(Tp& s, float x) {
-    const float y3 = 2.0f * x - s.y2;
-    float pk = std::fabs(x);
-    for (int k = 1; k < 4; ++k) pk = std::max(pk, std::fabs(catmull(s.y1, s.y2, x, y3, static_cast<float>(k) * 0.25f)));
-    s.y0 = s.y1;
-    s.y1 = s.y2;
-    s.y2 = x;
-    return pk;
+void Utility::resetTpLimiter() {
+    limDet_[0].reset();
+    limDet_[1].reset();
+    laBuf_.fill(0.0f);
+    laW_ = 0;
+    tpGuardHead_ = 0;
+    tpGuardSize_ = 0;
+    tpGuardSample_ = 0;
+    tpGuardPeak_ = 0.0f;
+    limEnv_ = 1.0f;
 }
 
 template <bool Automated>
@@ -203,7 +205,8 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
         sGm_ = gm;
         sGs_ = gs;
         sAuto_ = autoT;
-        limEnv_ = 1.0f;
+        resetTpLimiter();
+        tpWasOn_ = tpOn;
         const bool ringOk = !ringL_.empty();
         uint32_t w = ringW_.load(std::memory_order_relaxed);
         if (ringOk) {
@@ -228,6 +231,13 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
         outPkA_.store(outPkA_.load(std::memory_order_relaxed) * fall, std::memory_order_relaxed);
         return;
     }
+
+    if (tpOn != tpWasOn_) {
+        resetTpLimiter();
+        tpWasOn_ = tpOn;
+    }
+    const auto& tpCoefs = dsp::TruePeakMeter::coefs();
+    const float guardRel = 1.0f - rel;
 
     float inPk = 0, outPk = 0;
     double sLL = 0, sRR = 0, sLR = 0, sMM = 0, sSS = 0;
@@ -280,14 +290,18 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
         r *= g; // output gain / auto match / mute
         blkG2_ += static_cast<double>(g) * g;
 
-        if (tpOn) { // zero-latency true-peak safety limiter
-            const float est = std::max(isp(limH_[0], l), isp(limH_[1], r));
-            limEnv_ += (1.0f - limEnv_) * rel;
-            if (est * limEnv_ > ceil) limEnv_ = ceil / est;
-            l *= limEnv_;
-            r *= limEnv_;
-            l = std::clamp(l, -ceil, ceil);
-            r = std::clamp(r, -ceil, ceil);
+        if (tpOn) { // lookahead true-peak safety limiter (kTpLookahead samples, reported to PDC)
+            const float dL = std::max(std::fabs(l), limDet_[0].push(l, tpCoefs));
+            const float dR = std::max(std::fabs(r), limDet_[1].push(r, tpCoefs));
+            const float guard = applyTruePeakGuard(std::max(dL, dR), guardRel);
+            limEnv_ = guard > ceil ? ceil / guard : 1.0f;
+            const float dryL = laBuf_[static_cast<size_t>(laW_ * 2)];
+            const float dryR = laBuf_[static_cast<size_t>(laW_ * 2 + 1)];
+            laBuf_[static_cast<size_t>(laW_ * 2)] = l;
+            laBuf_[static_cast<size_t>(laW_ * 2 + 1)] = r;
+            if (++laW_ >= kTpLookahead) laW_ = 0;
+            l = std::clamp(dryL * limEnv_, -ceil, ceil);
+            r = std::clamp(dryR * limEnv_, -ceil, ceil);
             blkLimMin_ = std::min(blkLimMin_, limEnv_);
         } else {
             limEnv_ = 1.0f;
@@ -309,7 +323,7 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
         }
         blkOutSq_ += static_cast<double>(l) * l + static_cast<double>(r) * r;
         blkOutPk_ = std::max(blkOutPk_, std::max(ol, orr));
-        blkOutTp_ = std::max(blkOutTp_, std::max(truePeak(tpM_[0], l), truePeak(tpM_[1], r)));
+        blkOutTp_ = std::max(blkOutTp_, std::max(tpM_[0].push(l, tpCoefs), tpM_[1].push(r, tpCoefs)));
 
         if (ringOk) {
             ringL_[w & ringMask_] = l;
@@ -561,7 +575,7 @@ std::string Utility::deviceText(int32_t id) const {
                "1 Target. "
                "Target -36..0 in the Meter's unit. Meter: 0 LUFS-S (short-term loudness), 1 Peak (sample peak, dBFS), "
                "2 RMS "
-               "(dBFS). TP Limit 0/1: a zero-latency true-peak safety limiter at TP Ceiling (-6..0 dBTP). Toggles: >= "
+               "(dBFS). TP Limit 0/1: a true-peak safety limiter at TP Ceiling (-6..0 dBTP). Toggles: >= "
                "0.5 = on. "
                "device_action 0 = gain match once (Gain moves so the output matches the reference over the last 3 s), "
                "1 = reset the meters.";
@@ -772,13 +786,13 @@ void Utility::resetDsp() {
     for (int c = 0; c < 2; ++c) {
         kIn_[c] = KW{};
         kOut_[c] = KW{};
-        tpM_[c] = Tp{};
-        limH_[c] = Tp{};
+        tpM_[c].reset();
     }
     hp1_.clear();
     hp2_.clear();
     lpSide_ = 0.0f;
-    limEnv_ = 1.0f;
+    resetTpLimiter();
+    tpWasOn_ = get(TpLimit) >= 0.5f;
     smCoef_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.005 * sr_)));
     autoCoef_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.03 * sr_)));
     relCoef_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.08 * sr_)));
