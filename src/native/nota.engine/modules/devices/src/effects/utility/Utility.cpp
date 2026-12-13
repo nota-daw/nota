@@ -203,6 +203,16 @@ float Utility::channelTruePeak(const std::vector<float>& ring, uint32_t end, int
     return peak;
 }
 
+void Utility::scanTruePeak(uint32_t ringEnd) {
+    const int32_t todo = blkCount_ - tpScanned_;
+    if (todo <= 0) return;
+    float tp = std::max(blkOutTp_, blkOutPk_);
+    tp = channelTruePeak(ringL_, ringEnd, todo, tp);
+    tp = channelTruePeak(ringR_, ringEnd, todo, tp);
+    blkOutTp_ = tp;
+    tpScanned_ = blkCount_;
+}
+
 void Utility::resetTpLimiter() {
     limDet_[0].reset();
     limDet_[1].reset();
@@ -296,6 +306,7 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
             left -= take;
             if (blkCount_ >= blockLen_) endBlock(ringPos);
         }
+        scanTruePeak(ringPos);
         const float fall = std::exp(-static_cast<float>(frames) / static_cast<float>(0.3 * sr_)); // ~300 ms peak fall
         inPkA_.store(inPkA_.load(std::memory_order_relaxed) * fall, std::memory_order_relaxed);
         outPkA_.store(outPkA_.load(std::memory_order_relaxed) * fall, std::memory_order_relaxed);
@@ -402,6 +413,7 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
         runLoop.template operator()<false>();
     }
     ringW_.store(w, std::memory_order_release);
+    scanTruePeak(w);
 
     const double sMM = 0.25 * (sLL + 2.0 * sLR + sRR);
     const double sSS = 0.25 * (sLL - 2.0 * sLR + sRR);
@@ -748,9 +760,8 @@ void Utility::endBlock(uint32_t ringEnd) {
     wOutSq_[at] = blkOutSq_ / (2.0 * n);
     wInPk_[at] = blkInPk_;
     wOutPk_[at] = blkOutPk_;
-    float blkTp = channelTruePeak(ringL_, ringEnd, n, blkOutPk_);
-    blkTp = channelTruePeak(ringR_, ringEnd, n, blkTp);
-    wOutTp_[at] = blkTp;
+    scanTruePeak(ringEnd);
+    wOutTp_[at] = blkOutTp_;
     // The output with the block's gain divided out (0 = muted: no reading).
     const double g2 = blkG2_ / n;
     wPreK_[at] = g2 > 1e-10 ? wOutK_[at] / g2 : 0.0;
@@ -760,9 +771,10 @@ void Utility::endBlock(uint32_t ringEnd) {
     winFill_ = std::min(winFill_ + 1, kWin);
     const float limDb = blkLimMin_ < 1.0f ? -20.0f * std::log10(std::max(1e-6f, blkLimMin_)) : 0.0f;
     blkInK_ = blkOutK_ = blkInSq_ = blkOutSq_ = blkG2_ = 0.0;
-    blkInPk_ = blkOutPk_ = 0.0f;
+    blkInPk_ = blkOutPk_ = blkOutTp_ = 0.0f;
     blkLimMin_ = 1.0f;
     blkCount_ = 0;
+    tpScanned_ = 0;
 
     // Mean / max over the last `k` blocks.
     auto mean = [&](const double* a, int k) {
@@ -842,9 +854,10 @@ void Utility::resetMeters() {
     winW_ = 0;
     winFill_ = 0;
     blkInK_ = blkOutK_ = blkInSq_ = blkOutSq_ = blkG2_ = 0.0;
-    blkInPk_ = blkOutPk_ = 0.0f;
+    blkInPk_ = blkOutPk_ = blkOutTp_ = 0.0f;
     blkLimMin_ = 1.0f;
     blkCount_ = 0;
+    tpScanned_ = 0;
     clearHistory();
     for (auto* a : {&inLufsA_, &outLufsA_, &inMomA_, &outMomA_, &inRmsA_, &outRmsA_, &inRms3A_, &outRms3A_, &inPeak1A_,
              &outPeak1A_, &inPeak3A_, &outPeak3A_, &truePk3A_, &preLufsA_, &preRms3A_, &prePeak3A_})

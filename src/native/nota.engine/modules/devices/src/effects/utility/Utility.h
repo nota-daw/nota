@@ -258,6 +258,7 @@ class Utility : public Device {
     };
     float applyTruePeakGuard(float peak, float release);
     float channelTruePeak(const std::vector<float>& ring, uint32_t end, int32_t count, float peak) const;
+    void scanTruePeak(uint32_t ringEnd);
     void initTpCoefs();
     void resetTpLimiter();
 
@@ -306,9 +307,9 @@ class Utility : public Device {
     float limEnv_ = 1.0f;
     float autoDb_ = 0.0f;
     float emaL_ = 0, emaR_ = 0, emaM_ = 0, emaS_ = 0;
-    int blockLen_ = 4410, blkCount_ = 0;
+    int blockLen_ = 4410, blkCount_ = 0, tpScanned_ = 0;
     double blkInK_ = 0, blkOutK_ = 0, blkInSq_ = 0, blkOutSq_ = 0, blkG2_ = 0;
-    float blkInPk_ = 0, blkOutPk_ = 0, blkLimMin_ = 1.0f;
+    float blkInPk_ = 0, blkOutPk_ = 0, blkOutTp_ = 0, blkLimMin_ = 1.0f;
     double wInK_[kWin] = {}, wOutK_[kWin] = {}, wInSq_[kWin] = {}, wOutSq_[kWin] = {};
     float wInPk_[kWin] = {}, wOutPk_[kWin] = {}, wOutTp_[kWin] = {};
     double wPreK_[kWin] = {}, wPreSq_[kWin] = {}; // the output before Gain and the ride
