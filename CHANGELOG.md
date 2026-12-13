@@ -87,6 +87,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   metering and `TP Limit` detection, adding a 16-sample lookahead (reported to PDC only while
   `TP Limit` is enabled, non-automatable) so short inter-sample bursts stay within the
   configured ceiling.
+- **Time signature markers with Follow Playhead** (#1213). Time signature markers and the
+  meter track grid now scroll with the Arrangement during `Follow Playhead` playback,
+  recentering, and scrollbar clamping, while pausing Follow during marker drags so dragged
+  markers do not jump back.
 
 ## [0.62.3] — 2026-12-09
 
