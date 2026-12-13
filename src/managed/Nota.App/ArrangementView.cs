@@ -789,6 +789,7 @@ public sealed partial class ArrangementView : UserControl
         if (Math.Abs(target - _scrollBeats) < 1e-6) return false;
         _scrollBeats = target;
         _hScroll.Value = target;   // the InvalidateVisual calls below repaint with the new scroll
+        PositionMeterMarkers();
         return true;
     }
 
@@ -1358,7 +1359,7 @@ public sealed partial class ArrangementView : UserControl
             ? TempoBeat(Math.Max(0, TempoSeconds(_totalBeats) - laneWidth / (_pixelsPerBeat * 2)))
             : _totalBeats - viewportBeats;
         _hScroll.Maximum = Math.Max(0, maximum);
-        if (_scrollBeats > _hScroll.Maximum) { _scrollBeats = _hScroll.Maximum; }
+        if (_scrollBeats > _hScroll.Maximum) { _scrollBeats = _hScroll.Maximum; PositionMeterMarkers(); }
         _hScroll.ViewportSize = laneWidth > 0 ? XToBeat(laneWidth) - XToBeat(0) : _totalBeats;
         _hScroll.Value = _scrollBeats;
     }
