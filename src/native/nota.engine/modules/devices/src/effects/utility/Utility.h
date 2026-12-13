@@ -257,6 +257,7 @@ class Utility : public Device {
         uint64_t sample = 0;
     };
     float applyTruePeakGuard(float peak, float release);
+    void initTpCoefs();
     void resetTpLimiter();
 
     // ---- 100 ms blocks: loudness windows, histories and the auto-match ride --------------
@@ -292,6 +293,9 @@ class Utility : public Device {
     float kb0_[2] = {}, kb1_[2] = {}, kb2_[2] = {}, ka1_[2] = {}, ka2_[2] = {};
     KW kIn_[2], kOut_[2];
     const dsp::TruePeakMeter::Coefficients* tpCoefs_ = nullptr;
+    float tpInvL1_ = 0.5f;
+    float tpThresh_ = 0.0f;
+    int tpHotL_ = dsp::TruePeakMeter::kTaps, tpHotR_ = dsp::TruePeakMeter::kTaps;
     dsp::TruePeakMeter tpM_[2], limDet_[2];
     std::array<float, kTpLookahead * 2> laBuf_{};
     int32_t laW_ = 0;

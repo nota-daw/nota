@@ -23,6 +23,7 @@ class NOTA_DSP_API TruePeakMeter {
     TruePeakMeter() = default;
 
     void reset() noexcept;
+    void advance(float x) NOTA_RT_SAFE;
     float push(float x) NOTA_RT_SAFE;
     float detect(float x) NOTA_RT_SAFE;
 
@@ -37,6 +38,13 @@ class NOTA_DSP_API TruePeakMeter {
 
 inline float TruePeakMeter::push(float x) NOTA_RT_SAFE {
     return push(x, coefs());
+}
+
+NOTA_ALWAYS_INLINE void TruePeakMeter::advance(float x) NOTA_RT_SAFE {
+    const std::size_t idx = static_cast<std::size_t>(w_);
+    hist_[idx] = x;
+    hist_[idx + 16u] = x;
+    w_ = (w_ + 1) & 15;
 }
 
 NOTA_ALWAYS_INLINE float TruePeakMeter::push(float x, const Coefficients& c) NOTA_RT_SAFE {

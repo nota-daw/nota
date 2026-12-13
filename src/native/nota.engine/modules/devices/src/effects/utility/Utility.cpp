@@ -43,13 +43,13 @@ Utility::Utility() {
     p_[TpLimit].store(0.0f);
     p_[TpCeiling].store(-1.0f);
     p_[View].store(0.0f); // L
-    tpCoefs_ = &dsp::TruePeakMeter::coefs();
+    initTpCoefs();
     clearHistory();
 }
 
 void Utility::setSampleRate(double sr, int32_t /*maxBlock*/) {
     std::lock_guard<std::mutex> lock(mx_);
-    tpCoefs_ = &dsp::TruePeakMeter::coefs();
+    initTpCoefs();
     sr_ = sr > 0 ? sr : 44100.0;
     computeKWeighting();
     blockLen_ = std::max(1, static_cast<int>(std::lround(sr_ * 0.1)));
@@ -136,6 +136,20 @@ float Utility::applyTruePeakGuard(float peak, float release) {
     ++tpGuardSize_;
     tpGuardPeak_ = std::max(tpGuardWindow_[tpGuardHead_].value, tpGuardPeak_ * release);
     return tpGuardPeak_;
+}
+
+void Utility::initTpCoefs() {
+    tpCoefs_ = &dsp::TruePeakMeter::coefs();
+    float maxL1 = 1.0f;
+    for (const auto& phase : *tpCoefs_) {
+        double sum = 0.0;
+        for (float v : phase) sum += std::fabs(static_cast<double>(v));
+        maxL1 = std::max(maxL1, static_cast<float>(sum));
+    }
+    // Exact upper bound on the FIR L1 norm (with margin for float rounding): by Holder's
+    // inequality, if every sample in the 16-tap window has |x| <= blkOutTp_ * tpInvL1_, the
+    // interpolated true peak cannot exceed blkOutTp_.
+    tpInvL1_ = 1.0f / (maxL1 * 1.0001f);
 }
 
 void Utility::resetTpLimiter() {
@@ -240,101 +254,248 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
     }
     const auto& tpCoefs = *tpCoefs_;
     const float guardRel = 1.0f - rel;
+    const float tpInvL1 = tpInvL1_;
+
+    const auto snapIfClose = [](float& cur, float target) {
+        if (std::fabs(target - cur) < 1e-6f) cur = target;
+    };
+    if constexpr (!Automated) {
+        snapIfClose(sGm_, gm);
+        snapIfClose(sGs_, gs);
+        snapIfClose(sGL_, gLT);
+        snapIfClose(sGR_, gRT);
+        snapIfClose(sGain_, gainT);
+        snapIfClose(sAuto_, autoT);
+    }
+    const bool settled =
+        !Automated && sGm_ == gm && sGs_ == gs && sGL_ == gLT && sGR_ == gRT && sGain_ == gainT && sAuto_ == autoT;
 
     float inPk = 0, outPk = 0;
-    double sLL = 0, sRR = 0, sLR = 0, sMM = 0, sSS = 0;
+    double sLL = 0, sRR = 0, sLR = 0;
     const bool ringOk = !ringL_.empty();
     uint32_t w = ringW_.load(std::memory_order_relaxed);
+    const uint32_t ringMask = ringMask_;
+    float* const ringL = ringOk ? ringL_.data() : nullptr;
+    float* const ringR = ringOk ? ringR_.data() : nullptr;
 
-    for (int32_t i = 0; i < frames; ++i) {
-        float l = buf[i * 2], r = buf[i * 2 + 1];
-        const float al = std::fabs(l), ar = std::fabs(r);
-        inPk = std::max(inPk, std::max(al, ar));
-        {
-            const float kl = kweight(kIn_[0], l), kr = kweight(kIn_[1], r);
-            blkInK_ += static_cast<double>(kl) * kl + static_cast<double>(kr) * kr;
-        }
-        blkInSq_ += static_cast<double>(l) * l + static_cast<double>(r) * r;
-        blkInPk_ = std::max(blkInPk_, std::max(al, ar));
+    double blkInK = blkInK_, blkOutK = blkOutK_, blkInSq = blkInSq_, blkOutSq = blkOutSq_, blkG2 = blkG2_;
+    float blkInPk = blkInPk_, blkOutPk = blkOutPk_, blkOutTp = blkOutTp_, tpThresh = tpThresh_;
+    int tpHotL = tpHotL_, tpHotR = tpHotR_, blkCount = blkCount_;
+    const int blockLen = blockLen_;
 
-        switch (mode) {       // channel mode
-        case 1: r = l; break; // Left  → both
-        case 2: l = r; break; // Right → both
-        case 3: {
-            float t = l;
-            l = r;
-            r = t;
-            break;
-        } // Swap
-        default: break; // Stereo
-        }
+    const auto flushEndBlock = [&]() {
+        blkInK_ = blkInK;
+        blkOutK_ = blkOutK;
+        blkInSq_ = blkInSq;
+        blkOutSq_ = blkOutSq;
+        blkG2_ = blkG2;
+        blkInPk_ = blkInPk;
+        blkOutPk_ = blkOutPk;
+        blkOutTp_ = blkOutTp;
+        tpThresh_ = tpThresh;
+        tpHotL_ = tpHotL;
+        tpHotR_ = tpHotR;
+        blkCount_ = blkCount;
+        endBlock();
+        blkInK = blkInK_;
+        blkOutK = blkOutK_;
+        blkInSq = blkInSq_;
+        blkOutSq = blkOutSq_;
+        blkG2 = blkG2_;
+        blkInPk = blkInPk_;
+        blkOutPk = blkOutPk_;
+        blkOutTp = blkOutTp_;
+        tpThresh = tpThresh_;
+        tpHotL = tpHotL_;
+        tpHotR = tpHotR_;
+        blkCount = blkCount_;
+    };
 
-        sGm_ += (gm - sGm_) * sm;
-        sGs_ += (gs - sGs_) * sm;
-        sGL_ += (gLT - sGL_) * sm;
-        sGR_ += (gRT - sGR_) * sm;
-        const float gainTarget = Automated && !mute && i != 0 ? automation->at(i) : gainT;
-        sGain_ += (gainTarget - sGain_) * sm;
-        sAuto_ += (autoT - sAuto_) * sa;
+    const auto meterIn = [&](float l, float r) NOTA_FORCE_INLINE_LAMBDA {
+        const float amax = std::max(std::fabs(l), std::fabs(r));
+        inPk = std::max(inPk, amax);
+        const float kl = kweight(kIn_[0], l), kr = kweight(kIn_[1], r);
+        blkInK += static_cast<double>(kl) * kl + static_cast<double>(kr) * kr;
+        blkInSq += static_cast<double>(l) * l + static_cast<double>(r) * r;
+        blkInPk = std::max(blkInPk, amax);
+    };
 
-        float mid = 0.5f * (l + r), side = 0.5f * (l - r);
-        if (monoOn) side = crossover(side); // bass → mono
-        mid *= sGm_;
-        side *= sGs_;
-        l = mid + side;
-        r = mid - side;
-        l *= sGL_;
-        r *= sGR_; // balance
-        if (invL) l = -l;
-        if (invR) r = -r;
-        const float g = sGain_ * sAuto_;
-        l *= g;
-        r *= g; // output gain / auto match / mute
-        blkG2_ += static_cast<double>(g) * g;
-
-        if (tpOn) { // lookahead true-peak safety limiter (kTpLookahead samples, reported to PDC)
-            const float dL = std::max(std::fabs(l), limDet_[0].push(l, tpCoefs));
-            const float dR = std::max(std::fabs(r), limDet_[1].push(r, tpCoefs));
-            const float guard = applyTruePeakGuard(std::max(dL, dR), guardRel);
-            limEnv_ = guard > ceil ? ceil / guard : 1.0f;
-            const float dryL = laBuf_[static_cast<size_t>(laW_ * 2)];
-            const float dryR = laBuf_[static_cast<size_t>(laW_ * 2 + 1)];
-            laBuf_[static_cast<size_t>(laW_ * 2)] = l;
-            laBuf_[static_cast<size_t>(laW_ * 2 + 1)] = r;
-            if (++laW_ >= kTpLookahead) laW_ = 0;
-            l = std::clamp(dryL * limEnv_, -ceil, ceil);
-            r = std::clamp(dryR * limEnv_, -ceil, ceil);
-            blkLimMin_ = std::min(blkLimMin_, limEnv_);
+    const auto pushTp = [&](dsp::TruePeakMeter& m, int& hot, float x, float ax) NOTA_FORCE_INLINE_LAMBDA {
+        if (ax > tpThresh) hot = dsp::TruePeakMeter::kTaps;
+        if (hot > 0) {
+            --hot;
+            const float tp = m.push(x, tpCoefs);
+            if (tp > blkOutTp) {
+                blkOutTp = tp;
+                tpThresh = tp * tpInvL1;
+            }
         } else {
-            limEnv_ = 1.0f;
+            m.advance(x);
         }
-        buf[i * 2] = l;
-        buf[i * 2 + 1] = r;
+    };
 
+    const auto meterOut = [&](float l, float r) NOTA_FORCE_INLINE_LAMBDA {
         const float ol = std::fabs(l), orr = std::fabs(r);
-        outPk = std::max(outPk, std::max(ol, orr));
+        const float omax = std::max(ol, orr);
+        outPk = std::max(outPk, omax);
         sLL += static_cast<double>(l) * l;
         sRR += static_cast<double>(r) * r;
         sLR += static_cast<double>(l) * r;
-        const double m = 0.5 * (static_cast<double>(l) + r), s = 0.5 * (static_cast<double>(l) - r);
-        sMM += m * m;
-        sSS += s * s;
-        {
-            const float kl = kweight(kOut_[0], l), kr = kweight(kOut_[1], r);
-            blkOutK_ += static_cast<double>(kl) * kl + static_cast<double>(kr) * kr;
-        }
-        blkOutSq_ += static_cast<double>(l) * l + static_cast<double>(r) * r;
-        blkOutPk_ = std::max(blkOutPk_, std::max(ol, orr));
-        blkOutTp_ = std::max(blkOutTp_, std::max(tpM_[0].push(l, tpCoefs), tpM_[1].push(r, tpCoefs)));
-
+        const float kl = kweight(kOut_[0], l), kr = kweight(kOut_[1], r);
+        blkOutK += static_cast<double>(kl) * kl + static_cast<double>(kr) * kr;
+        blkOutSq += static_cast<double>(l) * l + static_cast<double>(r) * r;
+        blkOutPk = std::max(blkOutPk, omax);
+        pushTp(tpM_[0], tpHotL, l, ol);
+        pushTp(tpM_[1], tpHotR, r, orr);
         if (ringOk) {
-            ringL_[w & ringMask_] = l;
-            ringR_[w & ringMask_] = r;
+            const uint32_t idx = w & ringMask;
+            ringL[idx] = l;
+            ringR[idx] = r;
         }
         ++w;
-        if (++blkCount_ >= blockLen_) endBlock();
+        if (++blkCount >= blockLen) flushEndBlock();
+    };
+
+    if (!tpOn && settled) {
+        limEnv_ = 1.0f;
+        const float g = sGain_ * sAuto_;
+        const double g2 = static_cast<double>(g) * g;
+        const float outGL = (invL ? -1.0f : 1.0f) * sGL_ * g;
+        const float outGR = (invR ? -1.0f : 1.0f) * sGR_ * g;
+        const bool plainStereo = mode == 0 && !monoOn && sGm_ == 1.0f && sGs_ == 1.0f;
+        const bool identityAudio = plainStereo && outGL == 1.0f && outGR == 1.0f;
+        if (identityAudio) {
+            for (int32_t i = 0; i < frames; ++i) {
+                const float l = buf[i * 2], r = buf[i * 2 + 1];
+                const float ol = std::fabs(l), orr = std::fabs(r), omax = std::max(ol, orr);
+                inPk = std::max(inPk, omax);
+                outPk = std::max(outPk, omax);
+                const float ikl = kweight(kIn_[0], l), ikr = kweight(kIn_[1], r);
+                blkInK += static_cast<double>(ikl) * ikl + static_cast<double>(ikr) * ikr;
+                const float okl = kweight(kOut_[0], l), okr = kweight(kOut_[1], r);
+                blkOutK += static_cast<double>(okl) * okl + static_cast<double>(okr) * okr;
+                const double l2 = static_cast<double>(l) * l, r2 = static_cast<double>(r) * r;
+                const double sq = l2 + r2;
+                sLL += l2;
+                sRR += r2;
+                sLR += static_cast<double>(l) * r;
+                blkInSq += sq;
+                blkOutSq += sq;
+                blkInPk = std::max(blkInPk, omax);
+                blkOutPk = std::max(blkOutPk, omax);
+                blkG2 += 1.0;
+                pushTp(tpM_[0], tpHotL, l, ol);
+                pushTp(tpM_[1], tpHotR, r, orr);
+                if (ringOk) {
+                    const uint32_t idx = w & ringMask;
+                    ringL[idx] = l;
+                    ringR[idx] = r;
+                }
+                ++w;
+                if (++blkCount >= blockLen) flushEndBlock();
+            }
+        } else {
+            const float cGm = sGm_, cGs = sGs_;
+            for (int32_t i = 0; i < frames; ++i) {
+                float l = buf[i * 2], r = buf[i * 2 + 1];
+                meterIn(l, r);
+                if (!plainStereo) {
+                    if (mode == 1) r = l;
+                    else if (mode == 2)
+                        l = r;
+                    else if (mode == 3)
+                        std::swap(l, r);
+                    float mid = 0.5f * (l + r), side = 0.5f * (l - r);
+                    if (monoOn) side = crossover(side);
+                    mid *= cGm;
+                    side *= cGs;
+                    l = mid + side;
+                    r = mid - side;
+                }
+                l *= outGL;
+                r *= outGR;
+                blkG2 += g2;
+                buf[i * 2] = l;
+                buf[i * 2 + 1] = r;
+                meterOut(l, r);
+            }
+        }
+    } else {
+        // Keep the general / true-peak limiter path out of the default settled loop so
+        // its register pressure never degrades the common case (instruction gate).
+        const auto runGeneral = [&]<bool TpMode>() NOTA_NOINLINE_LAMBDA {
+            for (int32_t i = 0; i < frames; ++i) {
+                float l = buf[i * 2], r = buf[i * 2 + 1];
+                meterIn(l, r);
+                if (mode == 1) r = l;
+                else if (mode == 2)
+                    l = r;
+                else if (mode == 3)
+                    std::swap(l, r);
+
+                sGm_ += (gm - sGm_) * sm;
+                sGs_ += (gs - sGs_) * sm;
+                sGL_ += (gLT - sGL_) * sm;
+                sGR_ += (gRT - sGR_) * sm;
+                const float gainTarget = Automated && !mute && i != 0 ? automation->at(i) : gainT;
+                sGain_ += (gainTarget - sGain_) * sm;
+                sAuto_ += (autoT - sAuto_) * sa;
+
+                float mid = 0.5f * (l + r), side = 0.5f * (l - r);
+                if (monoOn) side = crossover(side);
+                mid *= sGm_;
+                side *= sGs_;
+                l = (mid + side) * sGL_;
+                r = (mid - side) * sGR_;
+                if (invL) l = -l;
+                if (invR) r = -r;
+                const float g = sGain_ * sAuto_;
+                l *= g;
+                r *= g;
+                blkG2 += static_cast<double>(g) * g;
+
+                if constexpr (TpMode) {
+                    const float dL = std::max(std::fabs(l), limDet_[0].push(l, tpCoefs));
+                    const float dR = std::max(std::fabs(r), limDet_[1].push(r, tpCoefs));
+                    const float guard = applyTruePeakGuard(std::max(dL, dR), guardRel);
+                    limEnv_ = guard > ceil ? ceil / guard : 1.0f;
+                    const float dryL = laBuf_[static_cast<size_t>(laW_ * 2)];
+                    const float dryR = laBuf_[static_cast<size_t>(laW_ * 2 + 1)];
+                    laBuf_[static_cast<size_t>(laW_ * 2)] = l;
+                    laBuf_[static_cast<size_t>(laW_ * 2 + 1)] = r;
+                    if (++laW_ >= kTpLookahead) laW_ = 0;
+                    l = std::clamp(dryL * limEnv_, -ceil, ceil);
+                    r = std::clamp(dryR * limEnv_, -ceil, ceil);
+                    blkLimMin_ = std::min(blkLimMin_, limEnv_);
+                } else {
+                    limEnv_ = 1.0f;
+                }
+                buf[i * 2] = l;
+                buf[i * 2 + 1] = r;
+                meterOut(l, r);
+            }
+        };
+        if (tpOn) runGeneral.template operator()<true>();
+        else
+            runGeneral.template operator()<false>();
     }
+
+    blkInK_ = blkInK;
+    blkOutK_ = blkOutK;
+    blkInSq_ = blkInSq;
+    blkOutSq_ = blkOutSq;
+    blkG2_ = blkG2;
+    blkInPk_ = blkInPk;
+    blkOutPk_ = blkOutPk;
+    blkOutTp_ = blkOutTp;
+    tpThresh_ = tpThresh;
+    tpHotL_ = tpHotL;
+    tpHotR_ = tpHotR;
+    blkCount_ = blkCount;
     ringW_.store(w, std::memory_order_release);
+
+    const double sMM = 0.25 * (sLL + 2.0 * sLR + sRR);
+    const double sSS = 0.25 * (sLL - 2.0 * sLR + sRR);
 
     if (inSilent && outPk <= 1.0e-5f) quietSec_ += static_cast<double>(frames) / sr_;
     else
@@ -689,6 +850,9 @@ void Utility::endBlock() {
     const float limDb = blkLimMin_ < 1.0f ? -20.0f * std::log10(std::max(1e-6f, blkLimMin_)) : 0.0f;
     blkInK_ = blkOutK_ = blkInSq_ = blkOutSq_ = blkG2_ = 0.0;
     blkInPk_ = blkOutPk_ = blkOutTp_ = 0.0f;
+    tpThresh_ = 0.0f;
+    tpHotL_ = dsp::TruePeakMeter::kTaps;
+    tpHotR_ = dsp::TruePeakMeter::kTaps;
     blkLimMin_ = 1.0f;
     blkCount_ = 0;
 
@@ -771,6 +935,9 @@ void Utility::resetMeters() {
     winFill_ = 0;
     blkInK_ = blkOutK_ = blkInSq_ = blkOutSq_ = blkG2_ = 0.0;
     blkInPk_ = blkOutPk_ = blkOutTp_ = 0.0f;
+    tpThresh_ = 0.0f;
+    tpHotL_ = dsp::TruePeakMeter::kTaps;
+    tpHotR_ = dsp::TruePeakMeter::kTaps;
     blkLimMin_ = 1.0f;
     blkCount_ = 0;
     clearHistory();
@@ -790,6 +957,9 @@ void Utility::resetDsp() {
         kOut_[c] = KW{};
         tpM_[c].reset();
     }
+    tpThresh_ = 0.0f;
+    tpHotL_ = dsp::TruePeakMeter::kTaps;
+    tpHotR_ = dsp::TruePeakMeter::kTaps;
     hp1_.clear();
     hp2_.clear();
     lpSide_ = 0.0f;
