@@ -62,9 +62,11 @@ struct Note {
     std::shared_ptr<const NoteExpr> expr; // resolved from exprId; null = none
     bool muted = false;
 
+    uint32_t playbackId = 0; // Runtime only. The expression store ID changes on every preview.
+
     dsp::NoteRoute route() const noexcept {
         if (!expr || expr->dim[ExprBend].empty() || expr->dim[NoteExpr::routeDim].empty()) return {};
-        return {static_cast<int32_t>(expr->dim[NoteExpr::routeDim].front().value), exprId};
+        return {static_cast<int32_t>(expr->dim[NoteExpr::routeDim].front().value), playbackId};
     }
 };
 

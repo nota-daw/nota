@@ -16,7 +16,7 @@ namespace nota::dsp {
 // Packed as NoteBendRoute in the managed editor. Zero preserves ordinary MIDI playback.
 struct NoteRoute {
     int32_t packed;
-    int32_t expressionId;
+    uint32_t noteId; // Stable while a live edit replaces the expression payload.
     int32_t channel() const noexcept { return packed & 31; }
     int32_t range() const noexcept { return (packed >> 5) & 127; }
     int32_t controller() const noexcept { return (packed >> 12) - 1; }

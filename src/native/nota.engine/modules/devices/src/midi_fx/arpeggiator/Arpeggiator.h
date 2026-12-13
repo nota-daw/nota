@@ -121,13 +121,14 @@ class Arpeggiator final : public MidiDevice {
         int32_t pitch;
         float vel;
         uint32_t seq;
+        dsp::NoteRoute route;
     };
     static constexpr int kMaxHeld = 32;
     Held heldBuf_[kMaxHeld];
     int held_ = 0;
     int physDown_ = 0;
     uint32_t seqCtr_ = 0;
-    void addHeld(int32_t pitch, float vel);
+    void addHeld(int32_t pitch, dsp::NoteRoute route, float vel);
     void removeHeld(int32_t pitch);
 
     // --- pending events (absolute beats) ---
@@ -136,10 +137,12 @@ class Arpeggiator final : public MidiDevice {
         float vel;
         double onBeat;
         double offBeat;
+        dsp::NoteRoute route;
     };
     struct POff {
         int32_t pitch;
         double beat;
+        dsp::NoteRoute route;
     };
     static constexpr int kSeqMax = 256;     // notes in one pass of the pattern
     static constexpr int kMaxPending = 128; // releases: at most one per pitch
@@ -151,9 +154,9 @@ class Arpeggiator final : public MidiDevice {
     POff offBuf_[kMaxPending];
     int nOffs_ = 0;
 
-    void pushOn(int32_t pitch, float vel, double onBeat, double offBeat);
+    void pushOn(int32_t pitch, dsp::NoteRoute route, float vel, double onBeat, double offBeat);
     void clearOns() { onHead_ = nOns_ = 0; }
-    void pushOff(int32_t pitch, double beat, MidiEv* out, int& nOut, int maxOut);
+    void pushOff(int32_t pitch, dsp::NoteRoute route, double beat, MidiEv* out, int& nOut, int maxOut);
     void cancelOff(int32_t pitch);
     void renderSteps(MidiEv* out, int& nOut, int maxOut, int frames, double b0, double b1, double spb, int retrig);
     void firePendingUntil(
@@ -165,15 +168,17 @@ class Arpeggiator final : public MidiDevice {
         int32_t frames, MidiEv* out, int& nOut, int maxOut);
 
     // Emit a note now if its onset is in this block, else defer it to the pending-on queue.
-    void place(int pitch, float vel, double onBeat, double offBeat, double b0, double b1, double spb, int32_t frames,
-        MidiEv* out, int& nOut, int maxOut);
+    void place(int pitch, dsp::NoteRoute route, float vel, double onBeat, double offBeat, double b0, double b1,
+        double spb, int32_t frames, MidiEv* out, int& nOut, int maxOut);
 
     // --- note sequence: the held chord expanded over the octaves (blocks in OctMode order),
     //     then walked in the note order across that whole range. Chord = all of it at once.
     int seqBuf_[kSeqMax];
     float seqVel_[kSeqMax];
+    dsp::NoteRoute seqRoute_[kSeqMax];
     int rangeBuf_[kSeqMax];
     float rangeVel_[kSeqMax];
+    dsp::NoteRoute rangeRoute_[kSeqMax];
     void buildSequence(int* seq, float* vel, int& len);
     int octaveRandom(long kp);
 

@@ -712,7 +712,12 @@ bool ClipOps::replaceClipNotes(
     const auto index = static_cast<size_t>(clipIndex);
     std::vector<Note> replacement;
     replacement.reserve(static_cast<size_t>(count));
-    for (int32_t i = 0; i < count; ++i) { replacement.push_back(noteFromData(notes[i])); }
+    // Live pitch edits keep the clip's note order, including simultaneous unisons.
+    const auto& previous = old->midiClips[index].notes;
+    for (int32_t i = 0; i < count; ++i) {
+        const auto slot = static_cast<size_t>(i);
+        replacement.push_back(noteFromData(notes[i], slot < previous.size() ? &previous[slot] : nullptr));
+    }
 
     const uint64_t sourceId = old->midiClips[index].sourceId;
     if (sourceId == 0) {
@@ -803,7 +808,7 @@ int32_t ClipOps::noteExprPoints(int32_t id, ExprPointData* out, int32_t maxPoint
     return out ? std::min(n, maxPoints) : n;
 }
 
-Note ClipOps::noteFromData(const NoteData& d) const {
+Note ClipOps::noteFromData(const NoteData& d, const Note* previous) const {
     Note n;
     n.pitch = d.pitch;
     n.startBeat = d.startBeat;
@@ -817,6 +822,12 @@ Note ClipOps::noteFromData(const NoteData& d) const {
         if (it != exprStore_.end()) {
             n.exprId = d.exprId;
             n.expr = it->second;
+            if (previous && previous->pitch == n.pitch && previous->startBeat == n.startBeat)
+                n.playbackId = previous->playbackId;
+            if (!n.playbackId && !n.expr->dim[NoteExpr::routeDim].empty()) {
+                n.playbackId = nextPlaybackId_++;
+                if (!nextPlaybackId_) ++nextPlaybackId_;
+            }
         }
     }
     return n;

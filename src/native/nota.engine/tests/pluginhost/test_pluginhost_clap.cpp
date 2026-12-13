@@ -7,6 +7,11 @@
 #include "fixtures/HostTestHelpers.h"
 #include "fixtures/MockClapHostBackend.h"
 
+#include "nota/devices/DeviceIds.h"
+#include "nota/devices/Register.h"
+#include "nota/dsp/DeviceRegistry.h"
+#include "nota/dsp/MidiDevice.h"
+#include "nota/dsp/rt/MidiControllerTypes.h"
 #include "nota/dsp/Device.h"
 #include "nota/dsp/Instrument.h"
 #include "nota/dsp/rt/ExpressionTypes.h"
@@ -30,6 +35,39 @@
 namespace {
 
 using nota::test::waitLoaded;
+
+TEST_CASE("Hosted note routes survive MIDI transformations and scheduled releases") {
+    nota::devices::registerBuiltinDevices();
+    using Kind = nota::devices::MidiEffectKind;
+    for (auto kind : {Kind::MidiRandom, Kind::MidiNoteLength, Kind::Arpeggiator, Kind::MidiScale, Kind::MidiVelocity}) {
+        CAPTURE(static_cast<int32_t>(kind));
+        auto effect = nota::dsp::DeviceRegistry::createMidiEffect(static_cast<int32_t>(kind));
+        REQUIRE(effect);
+        effect->setSampleRate(48000, 256);
+        if (kind == Kind::MidiRandom) {
+            effect->setParam(0, 1.0f); // always randomize
+            effect->setParam(3, 1.0f); // include timing
+        }
+        const nota::dsp::NoteRoute route{48 << 5, 1234};
+        int starts = 0, ends = 0;
+        for (int i = 0; i < 500; ++i) {
+            const nota::dsp::MidiEv input{0, i == 0, 60, i == 0 ? 0.9f : 0.0f, 1.0f, route};
+            nota::dsp::MidiEv events[64];
+            int count = 0;
+            effect->process(
+                &input, (i == 0 || i == 94) ? 1 : 0, events, count, 64, 256, i * 256.0 / 24000, 24000, true);
+            for (int j = 0; j < count; ++j) {
+                REQUIRE(events[j].route.packed == route.packed);
+                REQUIRE(events[j].route.noteId == route.noteId);
+                if (events[j].on) ++starts;
+                else
+                    ++ends;
+            }
+        }
+        CHECK(starts > 0);
+        CHECK(ends > 0);
+    }
+}
 
 TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     auto cat = std::make_shared<nota::test::FakeCatalog>();
@@ -116,6 +154,96 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     check(0, 0x91, 69, 127);
     check(1, 0x81, 69, 0);
     check(2, 0xe1, 0, 64);
+
+    // A preview replaces its curve and can change the bend range and target
+    // without retriggering the key. Neutralize the previous controller.
+    MockClapInstance::receivedCount = 0;
+    inst->eventRoute = {48 << 5, 6};
+    inst->noteOn(65, 1.0f);
+    inst->noteExpression(65, nota::dsp::ExprBend, 48.0f);
+    inst->eventRoute = {(2 << 5) | (22 << 12), 6};
+    inst->noteExpression(65, nota::dsp::ExprBend, -2.0f);
+    inst->noteOff(65);
+    inst->render(audio.data(), 256);
+    REQUIRE(MockClapInstance::receivedCount == 6);
+    check(0, 0x91, 65, 127);
+    check(1, 0xe1, 127, 127);
+    check(2, 0xe1, 0, 64);
+    check(3, 0xb1, 21, 0);
+    check(4, 0x81, 65, 0);
+    check(5, 0xb1, 21, 64);
+
+    // Repeating a key while the pedal holds its previous voice needs a fresh member.
+    MockClapInstance::receivedCount = 0;
+    inst->eventRoute = {48 << 5, 7};
+    inst->noteOn(67, 1.0f);
+    inst->noteExpression(67, nota::dsp::ExprBend, 48.0f);
+    inst->controller(nota::dsp::kCtlSustain, 1.0f);
+    inst->noteOff(67);
+    inst->noteOn(67, 1.0f);
+    inst->noteExpression(67, nota::dsp::ExprBend, -48.0f);
+    inst->render(audio.data(), 256);
+    REQUIRE(MockClapInstance::receivedCount == 6);
+    check(2, 0xb0, 64, 127);
+    check(3, 0x81, 67, 0);
+    check(4, 0x92, 67, 127);
+    check(5, 0xe2, 0, 0);
+    inst->controller(nota::dsp::kCtlSustain, 0.0f);
+    inst->noteOff(67);
+    inst->render(audio.data(), 256);
+    REQUIRE(MockClapInstance::receivedCount == 10);
+    check(6, 0xb0, 64, 0);
+    check(7, 0xe1, 0, 64);
+    check(8, 0x82, 67, 0);
+    check(9, 0xe2, 0, 64);
+
+    // Exercise a real Chord device in front of the hosted instrument, including
+    // the bypass and the default 30 ms strum crossing a block boundary.
+    nota::devices::registerBuiltinDevices();
+    auto chord =
+        nota::dsp::DeviceRegistry::createMidiEffect(static_cast<int32_t>(nota::devices::MidiEffectKind::MidiChord));
+    REQUIRE(chord);
+    chord->setSampleRate(48000, 256);
+    const nota::dsp::NoteRoute route{48 << 5, 8};
+    nota::dsp::MidiEv key{0, true, 60, 1.0f, 2.0f, route};
+    nota::dsp::MidiEv events[16];
+    int count = 0;
+    chord->setBypassed(true);
+    chord->process(&key, 1, events, count, 16, 256, 0.0, 24000.0, true);
+    REQUIRE(count == 1);
+    CHECK(events[0].route.noteId == route.noteId);
+    CHECK(events[0].route.packed == route.packed);
+    chord->setBypassed(false);
+    MockClapInstance::receivedCount = 0;
+    for (int block = 0; block < 6; ++block) {
+        chord->process(&key, block == 0 ? 1 : 0, events, count, 16, 256, block * 256.0 / 24000, 24000, true);
+        for (int j = 0; j < count; ++j) {
+            inst->eventRoute = events[j].route;
+            inst->noteOn(events[j].pitch, events[j].vel);
+        }
+    }
+    inst->eventRoute = route;
+    inst->noteExpression(60, nota::dsp::ExprBend, 48.0f);
+    inst->render(audio.data(), 256);
+    REQUIRE(MockClapInstance::receivedCount == 4);
+    check(0, 0x91, 60, 127);
+    check(1, 0x92, 64, 127);
+    check(2, 0xe1, 127, 127);
+    check(3, 0xe2, 127, 127);
+    key.on = false;
+    chord->process(&key, 1, events, count, 16, 256, 0.064, 24000, true);
+    REQUIRE(count == 2);
+    for (int j = 0; j < count; ++j) {
+        CHECK_FALSE(events[j].on);
+        CHECK(events[j].route.noteId == route.noteId);
+        inst->eventRoute = events[j].route;
+        inst->noteOff(events[j].pitch);
+    }
+    inst->eventRoute = {};
+    inst->render(audio.data(), 256);
+    REQUIRE(MockClapInstance::receivedCount == 8);
+    check(4, 0x81, 60, 0);
+    check(6, 0x82, 64, 0);
 
     inst->pluginParamSet(0, 0.75f);
     CHECK(inst->lastTouchedPluginParam() == 0);

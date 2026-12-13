@@ -253,6 +253,33 @@ internal static class HostedRenderPoolTests
                 .First(i => NotaEngine.PluginDescription(i)?.StartsWith("Nota Render Probe |") == true);
             yield return (catalog >= 0, "real VST3 fixture scanned into isolated temporary catalog");
 
+            // Keep the key down across graph publications. Each edit allocates a fresh
+            // expression ID. The VST3 probe exposes the bend on member 2 as a DC offset.
+            using (var livePitch = new NotaEngine { RenderThreads = 0 })
+            {
+                livePitch.RenderOffline(new float[Block * 2], Block, Rate);
+                int track = livePitch.AddPluginInstrumentTrack(catalog);
+                livePitch.WaitPluginLoads(60000);
+                int clip = livePitch.AddMidiClip(track, 0, 8);
+                NotaNote WithBend(float bend) => new NotaNote(57, 0, 8, 0.8f)
+                {
+                    ExprId = livePitch.CreateNoteExpression([
+                        new NotaExprPoint(NoteExpressionDim.Bend, 0, bend),
+                        new NotaExprPoint(NoteExpressionDim.BendRoute, 0, NoteBendRoute.Encode(0, 48))])
+                };
+                double Mean() => Render(livePitch, 32).Skip(Block * 32).Average();
+                livePitch.SetClipNotes(track, clip, [WithBend(48)]);
+                livePitch.Seek(0);
+                livePitch.Play();
+                double initial = Mean();
+                livePitch.SetClipNotesLive(track, clip, [WithBend(-48)]);
+                double preview = Mean();
+                livePitch.SetClipNotes(track, clip, [WithBend(24)]);
+                double committed = Mean();
+                yield return (initial > 0.02 && preview < -0.02 && committed > 0.01 && committed < initial * 0.8,
+                    $"VST3 live pitch follows expression replacements on a held member ({initial:F3}, {preview:F3}, {committed:F3})");
+            }
+
             foreach (var result in AutomationChecks(catalog, scratch)) yield return result;
             if (automationOnly) yield break;
             foreach (var result in BufferChecks(catalog)) yield return result;

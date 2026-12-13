@@ -139,6 +139,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
         int32_t pitch = -1;
         bool pressure = false;
         bool slide = false;
+        bool sustained = false;
     };
     std::array<Voice, 16> voices_{};
     int32_t routedChannel(int32_t pitch) const noexcept;
@@ -151,6 +152,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     uint8_t noteCounts_[128]{};
     int32_t heldNotesCount_ = 0;
     bool sustainDown_ = false;
+    uint16_t pedalChannels_ = 0;
     std::atomic<bool> live_{false};
     std::atomic<bool> hasTail_{false};
     std::atomic<bool> parallelRender_{false};
