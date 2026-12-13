@@ -18,6 +18,12 @@ void Check(bool cond, string label)
     if (!cond) failures++;
 }
 
+if (args is ["--lilt", var kit, var runtime])
+{
+    LiltTests.Run(kit, runtime, Check);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--sampler-slicing") || args.Contains("--sampler-perf"))
 {
     foreach (var (ok, label) in SamplerSliceTests.Run(args.Contains("--sampler-perf"))) Check(ok, label);

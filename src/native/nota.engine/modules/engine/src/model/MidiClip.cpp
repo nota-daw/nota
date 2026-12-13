@@ -15,7 +15,7 @@ namespace nota::detail {
 
 float NoteExpr::valueAt(int32_t d, double beat) const {
     const auto& p = dim[d];
-    if (p.empty()) return kExprNeutral[d];
+    if (p.empty()) return d < kExprDims ? kExprNeutral[d] : 0.0f;
     if (beat <= p.front().beat) return p.front().value;
     if (beat >= p.back().beat) return p.back().value;
     auto it = std::upper_bound(p.begin(), p.end(), beat, [](double b, const ExprPoint& e) { return b < e.beat; });

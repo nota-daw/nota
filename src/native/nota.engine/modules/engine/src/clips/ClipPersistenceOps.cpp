@@ -768,8 +768,17 @@ int32_t ClipOps::createNoteExpr(const ExprPointData* points, int32_t count) {
     auto e = std::make_shared<NoteExpr>();
     for (int32_t i = 0; i < count; ++i) {
         const auto& p = points[i];
-        if (p.dim < 0 || p.dim >= kExprDims || !std::isfinite(p.beat) || !std::isfinite(p.value)) continue;
-        const float v = p.dim == ExprBend ? std::clamp(p.value, -96.0f, 96.0f) : std::clamp(p.value, 0.0f, 1.0f);
+        if (p.dim < 0 || p.dim == 3 || p.dim >= NoteExpr::storedDims || !std::isfinite(p.beat) ||
+            !std::isfinite(p.value))
+            continue;
+        float v = p.value;
+        if (p.dim == NoteExpr::routeDim) {
+            if (v < 0 || v > 524287 || v != std::floor(v) || !dsp::NoteRoute{static_cast<int32_t>(v), 0}.valid())
+                continue;
+        } else if (p.dim != NoteExpr::settingsDim) {
+            v = p.dim == ExprBend || p.dim > NoteExpr::routeDim ? std::clamp(v, -96.0f, 96.0f)
+                                                                : std::clamp(v, 0.0f, 1.0f);
+        }
         e->dim[p.dim].push_back({std::max(0.0f, p.beat), v});
     }
     for (auto& d : e->dim)
@@ -786,7 +795,7 @@ int32_t ClipOps::noteExprPoints(int32_t id, ExprPointData* out, int32_t maxPoint
         e = it->second;
     }
     int32_t n = 0;
-    for (int32_t d = 0; d < kExprDims; ++d)
+    for (int32_t d = 0; d < NoteExpr::storedDims; ++d)
         for (const auto& p : e->dim[d]) {
             if (out && n < maxPoints) out[n] = ExprPointData{d, p.beat, p.value};
             ++n;

@@ -17,6 +17,8 @@ internal static class MidiClipStretchTests
             new(NoteExpressionDim.Bend, 0, 0),
             new(NoteExpressionDim.Bend, 0.5f, 0.75f),
             new(NoteExpressionDim.Pressure, 0.25f, 0.5f),
+            new(NoteExpressionDim.LiltVibrato, 0.25f, -0.25f),
+            new(NoteExpressionDim.LiltSettings, 1f, 1234f),
         ]);
         var original = new NotaNote(64, 1, 2, 0.75f) { ExprId = expression, Muted = 1 };
         engine.SetClipNotes(track, clip, [original]);
@@ -44,6 +46,8 @@ internal static class MidiClipStretchTests
                 && velocity.Beat == 2 * scale && velocity.Value == 0.5f
                 && volume.Beat == 3 * scale && volume.Value == 0.25f
                 && points.Any(p => p.Dim == NoteExpressionDim.Bend && p.Beat == 0.5 * scale && p.Value == 0.75f)
+                && points.Any(p => p.Dim == NoteExpressionDim.LiltSettings && p.Beat == 1 && p.Value == 1234f)
+                && points.Any(p => p.Dim == NoteExpressionDim.LiltVibrato && p.Beat == 0.25 * scale && p.Value == -0.25f)
                 && points.Any(p => p.Dim == NoteExpressionDim.Pressure && p.Beat == 0.25 * scale && p.Value == 0.5f);
         }
 

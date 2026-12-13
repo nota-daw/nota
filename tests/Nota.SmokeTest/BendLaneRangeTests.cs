@@ -13,8 +13,9 @@ internal static class BendLaneRangeTests
 {
     public static IEnumerable<(bool Ok, string Label)> Run()
     {
-        yield return (string.Join(",", BendLaneRange.Steps) == "2,12,24,48,96",
-            "the steps are ±2, 12, 24, 48 and 96 semitones");
+        yield return (System.Linq.Enumerable.SequenceEqual(BendLaneRange.Steps, new[] { 0.5, 1.0, 2, 12, 24, 48, 96 }),
+            "the steps are ±0.5, 1, 2, 12, 24, 48 and 96 semitones");
+        yield return (BendLaneRange.Shown(BendLaneRange.Vibrato, 0.25) == 0.5, "25 cents fits the fine bend view");
         yield return (BendLaneRange.Default == 2, "the lane opens at ±2 before a range is picked");
 
         // Nothing picked: the lane fits what is there, as before.

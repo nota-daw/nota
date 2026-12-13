@@ -244,6 +244,7 @@ public sealed partial class PianoRollView : UserControl
     // its beat in the clip it was copied from, with that clip (specs/029 pastes it back there).
     private readonly record struct ClipboardNote(NotaNote Note, int TrackId, int ClipIndex);
     private static readonly List<ClipboardNote> s_clipboard = new();
+    private static bool s_cutPending;
 
     // The last note touched — clicked, moved, resized or its velocity drawn — in any clip (#44):
     // a new note takes its length and velocity. Before any is touched, a new note is one grid
@@ -1114,6 +1115,7 @@ public sealed partial class PianoRollView : UserControl
         foreach (int i in sel) { var n = _notes[i]; minStart = Math.Min(minStart, n.StartBeat); maxEnd = Math.Max(maxEnd, n.StartBeat + n.LengthBeats); }
         double shift = Math.Max(SnapStep, maxEnd - minStart);
         var copies = new List<NotaNote>(sel.Count);
+        var lengths = new List<(int, double)>();
         var copyOwners = new List<int>(sel.Count);
         foreach (int i in sel)
         {
@@ -1125,11 +1127,16 @@ public sealed partial class PianoRollView : UserControl
             int slot = AutoExpand ? _owner[i] : _set.ShiftTarget(_owner[i], n.StartBeat);
             if (slot < 0) continue;
             double end = _set.EditorEnd(slot);
-            if (!AutoExpand && n.StartBeat + n.LengthBeats > end) n.LengthBeats = Math.Max(MinNoteLen, end - n.StartBeat);
+            if (!AutoExpand && n.StartBeat + n.LengthBeats > end)
+            {
+                n.LengthBeats = Math.Max(MinNoteLen, end - n.StartBeat);
+            }
+            lengths.Add((copies.Count, _notes[i].LengthBeats));
             copies.Add(n);
             copyOwners.Add(slot);
         }
         if (copies.Count == 0) return false;
+        RetimePitches(copies, lengths, duplicate: true);
         // Like a duplicated clip in the arrangement, the copies overwrite what they land on
         // straight away, with the same rule a settled placement uses (NoteOverwrite).
         int baseIdx = _notes.Count;
@@ -1529,6 +1536,7 @@ public sealed partial class PianoRollView : UserControl
         var sel = _selection.Where(i => i >= 0 && i < _notes.Count).OrderBy(i => i).ToList();
         if (sel.Count == 0) return false;
         s_clipboard.Clear();
+        s_cutPending = false;
         foreach (int i in sel)
         {
             var c = _notes[i];
@@ -1540,7 +1548,12 @@ public sealed partial class PianoRollView : UserControl
     }
 
     /// <summary>Copies then deletes the selection. Undoable.</summary>
-    public bool CutSelection() => CopySelection() && DeleteSelection();
+    public bool CutSelection()
+    {
+        if (!CopySelection() || !DeleteSelection()) return false;
+        s_cutPending = true;
+        return true;
+    }
 
     /// <summary>Pastes the clipboard on top of the copied notes' original position (whatever
     /// the transport is doing) and selects the copies, ready to be moved off with the arrows or
@@ -1552,6 +1565,7 @@ public sealed partial class PianoRollView : UserControl
         if (s_clipboard.Count == 0) return false;
         SettlePlacement();
         int baseIdx = _notes.Count;
+        var lengths = new List<(int, double)>();
         foreach (var c in s_clipboard)
         {
             var n = c.Note;
@@ -1560,10 +1574,15 @@ public sealed partial class PianoRollView : UserControl
             n.StartBeat = at;
             if (!AutoExpand && n.StartBeat >= end - 1e-9) continue;                     // past the clip end → skip
             if (!AutoExpand && n.StartBeat + n.LengthBeats > end)          // trim a note that overruns
+            {
                 n.LengthBeats = Math.Max(MinNoteLen, end - n.StartBeat);
+            }
+            lengths.Add((_notes.Count, c.Note.LengthBeats));
             AddNote(n, slot);
         }
         if (_notes.Count == baseIdx) return false;
+        RetimePitches(_notes, lengths, duplicate: !s_cutPending);
+        s_cutPending = false;
         _selection.Clear();
         for (int k = baseIdx; k < _notes.Count; k++) _selection.Add(k);
         _placementPending = true;
@@ -1645,7 +1664,10 @@ public sealed partial class PianoRollView : UserControl
     {
         if (_selection.Count == 0) return false;
         double step = SnapGridState.SnapOn ? SnapStep : MinNoteLen;
+        var lengths = _selection.Where(i => i >= 0 && i < _notes.Count && _notes[i].ExprId > 0)
+            .ToDictionary(i => i, i => _notes[i].LengthBeats);
         if (!NoteOverwrite.ResizeBy(_notes, _selection, dir * step, MinNoteLen, i => AutoExpand ? double.MaxValue : _set.EditorEnd(_owner[i]))) return false;
+        RetimePitches(_notes, lengths.Select(pair => (pair.Key, pair.Value)));
         _placementPending = true;
         Invalidate(); CommitNotes(); Changed?.Invoke();
         return true;
@@ -1928,7 +1950,9 @@ public sealed partial class PianoRollView : UserControl
             if (!NotaNote.Same(original, note)) changes.Add((index, note));
         }
         if (changes.Count == 0) return;
+        var lengths = changes.Select(change => (change.Index, _notes[change.Index].LengthBeats)).ToArray();
         foreach (var (index, note) in changes) _notes[index] = note;
+        if (field == NoteField.Length) RetimePitches(_notes, lengths);
         if (field != NoteField.Velocity) _placementPending = true;
         CommitNotes();
         Invalidate();
@@ -2585,7 +2609,8 @@ public sealed partial class PianoRollView : UserControl
         private bool _duplicateStarted;
         private Point _panPointer;
         private double _panBeat, _panY;
-        private enum Mode { None, Move, Duplicate, Velocity, Resize, ResizeLeft, Stretch, Pan, Marquee, PlayheadPending, Scrub, Place, Erase, Stroke, MuteSweep }
+        private enum Mode { None, Move, Duplicate, Velocity, Resize, ResizeLeft, Stretch, Pan, Marquee, PlayheadPending, Scrub, Place, Erase, Stroke, MuteSweep, InlineBend }
+        private NotaNote _inlineNote;
         private double _pressX;
         private const double PlayheadGrabPx = 3, ScrubSlop = 3;
         private Mode _drag = Mode.None;
@@ -2954,6 +2979,19 @@ public sealed partial class PianoRollView : UserControl
             if (tool is EditTool.Paint or EditTool.Line) { BeginStroke(e, p, tool); return; }
             if (tool == EditTool.Split) { SplitAt(e, p, hit); return; }
             if (tool == EditTool.Mute) { BeginMute(e, p); return; }
+            if (tool == EditTool.Draw && hit >= 0 && _o.Lane == LaneMode.Bend && _o.CreateExpression is not null && Touchable(hit))
+            {
+                if (!_o._selection.Contains(hit)) { _o._selection.Clear(); _o._selection.Add(hit); }
+                _primary = hit;
+                _inlineNote = _o._notes[hit];
+                _drag = Mode.InlineBend;
+                _o._expr.BeginInline(hit, _free);
+                UpdateInlineBend(p);
+                e.Pointer.Capture(this);
+                e.Handled = true;
+                _o.Invalidate(); _o.Changed?.Invoke();
+                return;
+            }
             if (tool == EditTool.Draw && hit < 0 && !(_o.OnPlayheadLine(p.X, PlayheadGrabPx) && !shift)) { BeginDraw(e, p); return; }
 
             // A double-click on empty grid adds the note when a single click doesn't (Settings →
@@ -3068,9 +3106,28 @@ public sealed partial class PianoRollView : UserControl
             e.Handled = true;
         }
 
+        private bool InlineTargetValid() => _o.Lane == LaneMode.Bend && Touchable(_primary)
+            && NotaNote.Same(_inlineNote, _o._notes[_primary]);
+
+        private void UpdateInlineBend(Point p)
+        {
+            if (!InlineTargetValid()) { EndInlineBend(false); return; }
+            double center = PitchToY(_inlineNote.Pitch) + RowH * 0.5;
+            double beat = Math.Clamp(XToBeat(p.X), _inlineNote.StartBeat, _inlineNote.StartBeat + _inlineNote.LengthBeats);
+            _o._expr.DrawInline(beat, (float)Math.Clamp((center - p.Y) / RowH, -96, 96));
+        }
+
+        private void EndInlineBend(bool commit)
+        {
+            _drag = Mode.None;
+            _o._expr.EndInline(_primary, commit && InlineTargetValid());
+            Avalonia.Threading.Dispatcher.UIThread.Post(_o.ApplyDeferredFold);
+        }
+
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             var p = e.GetPosition(this);
+            if (_drag == Mode.InlineBend) { UpdateInlineBend(p); return; }
             _free = (e.KeyModifiers & KeyModifiers.Alt) != 0;   // live, so Alt can toggle mid-drag
             if (_drag == Mode.Pan)
             {
@@ -3540,6 +3597,7 @@ public sealed partial class PianoRollView : UserControl
             switch (_drag)
             {
                 case Mode.None: return false;
+                case Mode.InlineBend: EndInlineBend(false); break;
                 case Mode.Erase: EndErase(commit: false); break;
                 case Mode.Stroke: EndStroke(commit: false); break;
                 case Mode.MuteSweep: EndMute(commit: false); break;
@@ -3577,6 +3635,7 @@ public sealed partial class PianoRollView : UserControl
             }
             _o.StopAudition();
             if (_drag == Mode.None) { e.Pointer.Capture(null); return; }
+            if (_drag == Mode.InlineBend) { EndInlineBend(true); e.Pointer.Capture(null); return; }
             if (_drag == Mode.Erase) { EndErase(commit: true); e.Pointer.Capture(null); return; }
             if (_drag == Mode.Stroke) { EndStroke(commit: true); e.Pointer.Capture(null); return; }
             if (_drag == Mode.MuteSweep) { EndMute(commit: true); e.Pointer.Capture(null); return; }
@@ -3660,6 +3719,8 @@ public sealed partial class PianoRollView : UserControl
                 if (was == Mode.PlayheadPending && _o._selection.Count > 0) { _o._selection.Clear(); _o.Invalidate(); _o.Changed?.Invoke(); }
                 return;
             }
+            if (_dragMoved && was is Mode.Resize or Mode.ResizeLeft or Mode.Stretch or Mode.Duplicate)
+                _o.RetimePitches(_o._notes, _orig.Select(pair => (pair.Key, pair.Value.len)), was == Mode.Duplicate);
             _orig.Clear();
             if (was is Mode.Resize or Mode.ResizeLeft or Mode.Place && _dragMoved) _o.Remember(_primary);
             if (was != Mode.Marquee && _dragMoved)

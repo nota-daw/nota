@@ -9,6 +9,8 @@
 #include "nota/dsp/EditorPreview.h"
 #include "nota/dsp/Instrument.h"
 #include "nota/dsp/PluginContracts.h"
+#include "nota/dsp/MidiTypes.h"
+#include "nota/dsp/rt/ExpressionTypes.h"
 #include "nota/dsp/rt/MidiControllerTypes.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/math/StereoOps.h"
@@ -126,8 +128,60 @@ void PluginInstrument::trackNoteOff(int32_t pitch) noexcept {
     if (noteCounts_[pitch] > 0 && --noteCounts_[pitch] == 0) --heldNotesCount_;
 }
 
+// Zero-based channels. An MPE voice owns a lower-zone member until release.
+// Include the immutable expression id to disambiguate overlapping unisons.
+int32_t PluginInstrument::routedChannel(int32_t pitch) const noexcept {
+    if (!eventRoute.valid()) return -1;
+    const int32_t first = eventRoute.channel() ? eventRoute.channel() - 1 : 1;
+    const int32_t last = eventRoute.channel() ? first + 1 : 16;
+    for (int32_t i = first; i < last; ++i) {
+        const auto& voice = voices_[static_cast<size_t>(i)];
+        if (voice.pitch == pitch && voice.route.expressionId == eventRoute.expressionId &&
+            voice.route.packed == eventRoute.packed)
+            return i;
+    }
+    return -1;
+}
+
+void PluginInstrument::sendBend(int32_t channel, dsp::NoteRoute route, float value) {
+    const int32_t saved = eventChannel;
+    eventChannel = channel + 1;
+    const float wheel = std::clamp(value / static_cast<float>(route.range()), -1.0f, 1.0f);
+    const int32_t cc = route.controller();
+    if (cc < 0) controller(dsp::kCtlPitchWheel, wheel);
+    else if (!dsp::ctlIsReserved(cc) && !dsp::ctlIsSwitch(cc))
+        controller(cc, (wheel + 1.0f) * 0.5f);
+    eventChannel = saved;
+}
+
+void PluginInstrument::releaseRoute(int32_t channel) {
+    auto& voice = voices_[static_cast<size_t>(channel)];
+    if (voice.pitch < 0) return;
+    sendBend(channel, voice.route, 0.0f);
+    const auto ch = static_cast<uint8_t>(channel);
+    if (voice.pressure) pushMidiEvent(static_cast<uint8_t>(0xD0u | ch), 0, 0, 2, eventOffset);
+    if (voice.slide) pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), 74, 64, 3, eventOffset);
+    voice = {};
+}
+
 void PluginInstrument::noteOn(int32_t pitch, float velocity) {
-    const uint8_t ch = static_cast<uint8_t>(chan() - 1);
+    uint8_t ch = static_cast<uint8_t>(chan() - 1);
+    if (eventRoute.valid() && velocity > 0.0f) {
+        int32_t member = eventRoute.channel() - 1;
+        if (member < 0) {
+            for (int32_t i = 1; i < 16; ++i)
+                if (voices_[static_cast<size_t>(i)].pitch < 0) {
+                    member = i;
+                    break;
+                }
+        }
+        // At capacity play straight on the master rather than stealing another note's bend.
+        if (member >= 0 && voices_[static_cast<size_t>(member)].pitch < 0) {
+            ch = static_cast<uint8_t>(member);
+            usedChannels_ |= static_cast<uint16_t>(1u << ch);
+            voices_[ch] = {eventRoute, pitch, false, false};
+        }
+    }
     const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
     pushMidiEvent(static_cast<uint8_t>(0x90u | ch), note, u7(velocity), 3, eventOffset);
     trackNoteOn(pitch, velocity);
@@ -135,9 +189,22 @@ void PluginInstrument::noteOn(int32_t pitch, float velocity) {
 }
 
 void PluginInstrument::noteOff(int32_t pitch) {
-    const uint8_t ch = static_cast<uint8_t>(chan() - 1);
+    int32_t member = routedChannel(pitch);
+    // A graph replacement or a removed MIDI source can synthesize a bare release.
+    // Only fall back to the held route when there is no ordinary key of that pitch.
+    if (member < 0 && eventChannel == 0 && pitch >= 0 && pitch < 128 && noteCounts_[pitch] > 0) {
+        int32_t remaining = noteCounts_[pitch];
+        for (int32_t i = 0; i < 16; ++i) {
+            if (voices_[static_cast<size_t>(i)].pitch == pitch && --remaining == 0) {
+                member = i;
+                break;
+            }
+        }
+    }
+    const uint8_t ch = static_cast<uint8_t>(member >= 0 ? member : chan() - 1);
     const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
     pushMidiEvent(static_cast<uint8_t>(0x80u | ch), note, 0, 3, eventOffset);
+    if (member >= 0 && voices_[ch].pitch == pitch) releaseRoute(member);
     trackNoteOff(pitch);
     gate_.wake();
 }
@@ -148,6 +215,7 @@ void PluginInstrument::allNotesOff() {
             pushMidiEvent(static_cast<uint8_t>(0xB0u | static_cast<uint8_t>(c - 1)), 123, 0, 3, eventOffset);
         }
     }
+    for (int32_t i = 0; i < 16; ++i) releaseRoute(i);
     heldNotesCount_ = 0;
     std::memset(noteCounts_, 0, sizeof(noteCounts_));
     sustainDown_ = false;
@@ -155,7 +223,20 @@ void PluginInstrument::allNotesOff() {
 }
 
 void PluginInstrument::noteExpression(int32_t pitch, int32_t dim, float value) {
-    if (pitch >= 0 && dim == 1) {
+    if (eventRoute.valid()) {
+        const int32_t member = routedChannel(pitch);
+        if (member < 0) return;
+        const auto ch = static_cast<uint8_t>(member);
+        auto& voice = voices_[ch];
+        if (dim == dsp::ExprBend) sendBend(member, eventRoute, value);
+        else if (dim == dsp::ExprPressure) {
+            voice.pressure = true;
+            pushMidiEvent(static_cast<uint8_t>(0xD0u | ch), u7(value), 0, 2, eventOffset);
+        } else if (dim == dsp::ExprSlide && eventRoute.controller() != 74) {
+            voice.slide = true;
+            pushMidiEvent(static_cast<uint8_t>(0xB0u | ch), 74, u7(value), 3, eventOffset);
+        }
+    } else if (pitch >= 0 && dim == dsp::ExprPressure) {
         const uint8_t ch = static_cast<uint8_t>(chan() - 1);
         const uint8_t note = static_cast<uint8_t>(std::clamp(pitch, 0, 127));
         pushMidiEvent(static_cast<uint8_t>(0xA0u | ch), note, u7(value), 3, eventOffset);

@@ -1001,6 +1001,250 @@ if (args.Contains("--piano-roll-follow"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args is ["--lilt-editor", var ortLibrary])
+{
+    List<NotaExprPoint[]> curves = [[], [new(NoteExpressionDim.Bend, 0, .25f), new(NoteExpressionDim.Pressure, 0, .4f)]];
+    int commits = 0;
+    var roll = new PianoRollView
+    {
+        Bpm = () => 120,
+        ExpressionOf = id => curves[id],
+        CreateExpression = points => { curves.Add(points); return curves.Count - 1; },
+        Commit = _ => commits++,
+    };
+    roll.SetClipIdentity(1, 0);
+    roll.SetNotes([new NotaNote(60, 0, 4, .5f) { ExprId = 1 }, new NotaNote(64, 0, 4, .6f)], 4);
+    var selection = Prop<HashSet<int>>(roll, "_selection");
+    selection.Add(0);
+    var inspector = new ClipPropsView(roll, 0);
+    string models = Path.Combine(AppContext.BaseDirectory, "LILT");
+    string RunEdit(PianoRollView.LiltAction action, int channel = 0, string? folder = null)
+    {
+        var task = roll.EditLilt(action, new(), NoteBendRoute.Encode(channel, 48), ortLibrary, folder ?? models);
+        while (!task.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
+        return task.GetAwaiter().GetResult();
+    }
+    NotaExprPoint[] ReadLayer(NoteExpressionDim dim) =>
+        curves[roll.SourceNotes[0].ExprId].Where(p => p.Dim == dim).ToArray();
+    Check(RunEdit(PianoRollView.LiltAction.Apply, 1) != "" && commits == 0, "protect overlapping channel notes");
+    Check(RunEdit(PianoRollView.LiltAction.Apply, 0, scratch) != "" && commits == 0, "missing models preserve notes");
+    var pending = roll.EditLilt(PianoRollView.LiltAction.Apply, new(), NoteBendRoute.Encode(0, 48), ortLibrary, models);
+    selection.Add(1);
+    while (!pending.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
+    Check(pending.GetAwaiter().GetResult() != "" && commits == 0, "discard a stale take when the selection changes");
+    selection.Remove(1);
+    var message = RunEdit(PianoRollView.LiltAction.Apply);
+    Check(message.Length == 0 && commits == 1 && roll.SourceNotes[1].ExprId == 0, "generate on one MPE note " + message);
+    var attack = ReadLayer(NoteExpressionDim.LiltExpression);
+    var vib = ReadLayer(NoteExpressionDim.LiltVibrato);
+    Check(RunEdit(PianoRollView.LiltAction.Vibrato) == "" && attack.Length > 0 &&
+        attack.SequenceEqual(ReadLayer(NoteExpressionDim.LiltExpression)) &&
+        !vib.SequenceEqual(ReadLayer(NoteExpressionDim.LiltVibrato)), "vibrato retake leaves attack untouched");
+    Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" && ReadLayer(NoteExpressionDim.BendRoute).Length == 0
+        && ReadLayer(NoteExpressionDim.Bend).All(p => Math.Abs(p.Value - .25f) < .00001), "bypass restores authored pitch");
+    Check(RunEdit(PianoRollView.LiltAction.Bypass) == "" && ReadLayer(NoteExpressionDim.BendRoute).Length == 1,
+        "resume without inference");
+    Check(RunEdit(PianoRollView.LiltAction.Remove) == "" && ReadLayer(NoteExpressionDim.LiltSettings).Length == 0
+        && ReadLayer(NoteExpressionDim.Pressure).Single().Value == .4f && commits == 5, "remove preserves pressure");
+    Check(RunEdit(PianoRollView.LiltAction.Apply) == "" && ReadLayer(NoteExpressionDim.LiltVibrato).Length > 2,
+        "generate again after removing LILT with an authored bend");
+    var firstTake = ReadLayer(NoteExpressionDim.Bend);
+    Check(RunEdit(PianoRollView.LiltAction.Apply) == "" && !firstTake.SequenceEqual(ReadLayer(NoteExpressionDim.Bend)),
+        "explicit generation on existing pitch produces a fresh take");
+    Check(RunEdit(PianoRollView.LiltAction.Remove) == "" && ReadLayer(NoteExpressionDim.Bend).All(p => Math.Abs(p.Value - .25f) < .00001),
+        "regeneration does not stack previous layers");
+    roll.SetNotes([new NotaNote(60, 0, 4, .5f)], 8);
+    selection.Add(0);
+    Check(RunEdit(PianoRollView.LiltAction.Apply) == "" && RunEdit(PianoRollView.LiltAction.Remove) == "" &&
+        roll.SourceNotes[0].ExprId == 0 && RunEdit(PianoRollView.LiltAction.Apply) == "" &&
+        ReadLayer(NoteExpressionDim.Bend).Length > 2, "regenerate on the same note after clearing all pitch");
+
+    roll.SetNotes([new NotaNote(60, 0, 8, .5f) { ExprId = 1 }], 16);
+    selection.Add(0);
+    var regular = new LiltControls(Speed: 6, Humanization: 0, Asymmetry: 0, Onset: 0, FadeIn: .05, FadeOut: .1);
+    var generate = roll.EditLilt(PianoRollView.LiltAction.Apply, regular, NoteBendRoute.Encode(5, 2, 21), ortLibrary, models);
+    while (!generate.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
+    Check(generate.GetAwaiter().GetResult() == "", "generate a steady 6 Hz reference");
+    double Frequency(NotaExprPoint[] points)
+    {
+        var crossings = points.Zip(points.Skip(1)).Where(pair => pair.First.Value <= 0 && pair.Second.Value > 0)
+            .Select(pair => pair.First.Beat - pair.First.Value * (pair.Second.Beat - pair.First.Beat) /
+                (pair.Second.Value - pair.First.Value)).Where(beat => beat > .25 && beat < points[^1].Beat - .25).ToArray();
+        return crossings.Length < 2 ? 0 : (crossings.Length - 1) * 2.0 / (crossings[^1] - crossings[0]);
+    }
+    var prior = roll.LiltOf(roll.SourceNotes[0])!;
+    foreach (double length in new[] { 4.0, 6.0 })
+    {
+        int before = commits;
+        roll.EditSelectedNoteField(PianoRollView.NoteField.Length, length);
+        var current = roll.LiltOf(roll.SourceNotes[0])!;
+        var wave = ReadLayer(NoteExpressionDim.LiltVibrato);
+        double hz = Frequency(wave);
+        Check(commits == before + 1 && Math.Abs(hz - 6) < .02 && wave[^1].Beat <= length && wave[^1].Value == 0 &&
+            current.Seeds.Vibrato != prior.Seeds.Vibrato && current.Seeds with { Vibrato = prior.Seeds.Vibrato } == prior.Seeds
+            && current.Route == prior.Route && Math.Abs(ReadLayer(NoteExpressionDim.LiltRelease)[^1].Beat - length) < .02,
+            $"length {length} retakes only vibrato at {hz:F3} Hz and relocates release in one edit");
+        prior = current;
+    }
+    var original = roll.SourceNotes[0];
+    int checkpoint = commits;
+    Check(roll.DuplicateSelection() && commits == checkpoint + 1, "duplicate in one edit");
+    var copy = roll.SelectedNotes().Single();
+    var copied = roll.LiltOf(copy)!;
+    var copyPoints = curves[copy.ExprId];
+    Check(roll.SourceNotes.Any(n => NotaNote.Same(n, original)) && copied.Seeds.Vibrato != prior.Seeds.Vibrato &&
+        copied.Route == prior.Route && copied.Controls == prior.Controls &&
+        !copyPoints.Where(x => x.Dim == NoteExpressionDim.LiltVibrato).SequenceEqual(ReadLayer(NoteExpressionDim.LiltVibrato)) &&
+        copyPoints.Where(x => x.Dim == NoteExpressionDim.LiltRelease).SequenceEqual(ReadLayer(NoteExpressionDim.LiltRelease)),
+        "duplicate varies a regular vibrato and preserves source, controller and release");
+    Check(roll.CopySelection() && roll.PasteClipboard() &&
+        roll.LiltOf(roll.SelectedNotes().Single())!.Seeds.Vibrato != copied.Seeds.Vibrato, "pasting generates a fresh vibrato");
+    roll.SetNotes([original], 16);
+    ClipToolPrefs.State.SetPrimary(Nota.Application.Editing.EditTools.EditTool.Select);
+    var host = new Window { Width = 1100, Height = 540, Content = roll };
+    host.Show();
+    Pump();
+    var grid = Prop<Control>(roll, "_gridControl");
+    double y = (double)Invoke(grid, "PitchToY", original.Pitch)! + roll.RowH * .6;
+    Point At(double beat) => grid.TranslatePoint(new Point(roll.BeatToX(beat), y), host)!.Value;
+    host.MouseDown(At(5.98), Avalonia.Input.MouseButton.Left);
+    host.MouseMove(At(3.98), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(At(3.98), Avalonia.Input.MouseButton.Left);
+    var trimmed = roll.SourceNotes[0];
+    Check(trimmed.LengthBeats < 5 && roll.LiltOf(trimmed)!.Seeds.Vibrato != prior.Seeds.Vibrato &&
+        Math.Abs(Frequency(ReadLayer(NoteExpressionDim.LiltVibrato)) - 6) < .02, "dragging a note edge retakes at 6 Hz");
+    var modifier = Avalonia.Input.RawInputModifiers.Control;
+    host.MouseDown(At(1), Avalonia.Input.MouseButton.Left, modifier);
+    host.MouseMove(At(6), Avalonia.Input.RawInputModifiers.LeftMouseButton | modifier);
+    host.MouseUp(At(6), Avalonia.Input.MouseButton.Left, modifier);
+    Check(roll.SourceNotes.Count == 2 && roll.SourceNotes[0].ExprId == trimmed.ExprId &&
+        roll.LiltOf(roll.SourceNotes[1])!.Seeds.Vibrato != roll.LiltOf(trimmed)!.Seeds.Vibrato,
+        "Ctrl-drag retakes just the duplicate");
+    host.Close();
+    roll.SetNotes([new NotaNote(62, 0, 8, .6f)], 16);
+    selection.Add(0);
+    Check(roll.GenerateVibrato(25, 6, 0, .1, .1, -1, false) == "", "generate manual vibrato");
+    double manualHz = Frequency(ReadLayer(NoteExpressionDim.Bend));
+    roll.EditSelectedNoteField(PianoRollView.NoteField.Length, 4);
+    Check(manualHz > 5 && Math.Abs(Frequency(ReadLayer(NoteExpressionDim.Bend)) - manualHz) < .02,
+        "manual vibrato retains frequency on resize");
+    Check(RunEdit(PianoRollView.LiltAction.Apply) == "" && RunEdit(PianoRollView.LiltAction.Remove) == "" &&
+        ReadLayer(NoteExpressionDim.Bend).Length == 0, "converting manual vibrato does not leave a second oscillator");
+
+    var inspectorHost = new Window { Width = 340, Height = 860, Content = inspector.NotesBody };
+    inspectorHost.Show();
+    Pump();
+    void WaitFor(Func<bool> ready)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!ready() && timer.Elapsed < TimeSpan.FromSeconds(5)) Pump();
+    }
+    void ClickPitch(string text)
+    {
+        var button = inspectorHost.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, text));
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => button.IsEffectivelyEnabled);
+    }
+    string apply = Nota.Application.Localization.Loc.T("clip_props.lilt_apply");
+    ClickPitch(apply);
+    ClickPitch(Nota.Application.Localization.Loc.T("clip_props.lilt_remove"));
+    Check(roll.SourceNotes[0].ExprId == 0, "inspector removes the generated curve");
+    ClickPitch(apply);
+    var baseline = roll.LiltOf(roll.SourceNotes[0]);
+    Check(baseline != null, "inspector generates after removal without reselecting");
+    var depthSlider = inspectorHost.GetVisualDescendants().OfType<MiniFader>()
+        .First(f => f.IsEffectivelyVisible && f.Default == 35);
+    int live = 0;
+    roll.CommitLive = _ => live++;
+    int beforeDrag = commits;
+    Point start = depthSlider.TranslatePoint(new Point(15, 8), inspectorHost)!.Value;
+    inspectorHost.MouseDown(start, Avalonia.Input.MouseButton.Left);
+    inspectorHost.MouseMove(start - new Vector(0, 14), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    WaitFor(() => live > 0);
+    Check(live > 0 && commits == beforeDrag, "drag previews pitch before release without an undo entry");
+    inspectorHost.MouseMove(start - new Vector(0, 21), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    inspectorHost.MouseMove(start - new Vector(0, 28), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    inspectorHost.MouseUp(start - new Vector(0, 28), Avalonia.Input.MouseButton.Left);
+    WaitFor(() => commits > beforeDrag);
+    var edited = roll.LiltOf(roll.SourceNotes[0]);
+    Check(commits == beforeDrag + 1 && edited != null && edited.Seeds == baseline?.Seeds &&
+        Math.Abs(edited.Controls.Depth - 55) < .01, "latest depth wins and one gesture commits once without rerolling");
+    var first = roll.SourceNotes[0];
+    var second = new NotaNote(64, 4, 4, .6f);
+    roll.SetNotes([first, second, new NotaNote(67, 8, 2, .7f)], 12);
+    selection.Add(1);
+    var different = roll.EditLilt(PianoRollView.LiltAction.Apply, new(Speed: 7, Attack: .25),
+        NoteBendRoute.Encode(3, 12, 21), ortLibrary, models);
+    WaitFor(() => different.IsCompleted);
+    Check(different.GetAwaiter().GetResult() == "", "generate a second note with its own settings");
+    selection.UnionWith([0, 2]);
+    var secondBefore = roll.LiltOf(roll.SourceNotes[1])!;
+    int multiStart = commits;
+    var adjustDepth = typeof(MiniFader).GetMethod("SetValue", Any | BindingFlags.DeclaredOnly)!;
+    adjustDepth.Invoke(depthSlider, [42.0]);
+    WaitFor(() => commits > multiStart);
+    var secondAfter = roll.LiltOf(roll.SourceNotes[1])!;
+    Check(roll.LiltOf(roll.SourceNotes[0])?.Controls.Depth == 42 &&
+        secondAfter == (secondBefore with { Controls = secondBefore.Controls with { Depth = 42 } }) &&
+        roll.SourceNotes[2].ExprId == 0, "multi-edit changes only the touched control on existing LILT notes");
+    adjustDepth.Invoke(depthSlider, [60.0]);
+    ClickPitch(Nota.Application.Localization.Loc.T("clip_props.lilt_remove"));
+    Pump();
+    Check(roll.SourceNotes.All(n => n.ExprId == 0), "a pending parameter edit cannot restore removed pitch");
+    inspectorHost.Close();
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--piano-roll-pitch"))
+{
+    List<NotaExprPoint[]> curves =
+    [
+        [],
+        [
+            new(NoteExpressionDim.Bend, 0, 0), new(NoteExpressionDim.Bend, 1, 0),
+            new(NoteExpressionDim.LiltVibrato, 0.5f, 0.25f), new(NoteExpressionDim.Pressure, 0.5f, 0.8f),
+            new(NoteExpressionDim.BendRoute, 0, 2), new(NoteExpressionDim.LiltSettings, 3, 0.2f),
+        ],
+    ];
+    int commits = 0;
+    var roll = new PianoRollView
+    {
+        ExpressionOf = id => curves[id],
+        CreateExpression = points => { curves.Add(points); return curves.Count - 1; },
+        Commit = _ => commits++,
+    };
+    roll.SetClipIdentity(1, 0);
+    roll.SetNotes([new NotaNote(60, 1, 1, 0.5f) { ExprId = 1 }, new NotaNote(62, 1, 1, 0.5f) { ExprId = 1 }], 4);
+    roll.SetLaneMode(PianoRollView.LaneMode.Bend);
+    ClipToolPrefs.State.SetPrimary(Nota.Application.Editing.EditTools.EditTool.Draw);
+    var host = new Window { Width = 1000, Height = 600, Content = roll };
+    host.Show();
+    Pump();
+    var grid = Prop<Control>(roll, "_gridControl");
+    double center = (double)Invoke(grid, "PitchToY", 60)! + roll.RowH / 2;
+    Point At(double beat, double pitch) => grid.TranslatePoint(
+        new Point(roll.BeatToX(beat), center - pitch * roll.RowH), host)!.Value;
+    host.MouseDown(At(1.25, 0), Avalonia.Input.MouseButton.Left);
+    host.MouseMove(At(1.75, 1), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+    host.MouseUp(At(1.75, 1), Avalonia.Input.MouseButton.Left);
+    NotaExprPoint[] Curve(int i) => curves[roll.SourceNotes[i].ExprId];
+    Check(commits == 1 && Curve(0).Any(p => p.Dim == NoteExpressionDim.Bend && p.Value > 0.8f)
+        && roll.SourceNotes[1].ExprId == 1, "drawing pitch on a note leaves its overlapping copy untouched");
+    roll.EditSelectedNoteField(PianoRollView.NoteField.Length, 2);
+    Check(Curve(0).Any(p => p.Dim == NoteExpressionDim.LiltVibrato && p.Beat == 1)
+        && Curve(0).Any(p => p.Dim == NoteExpressionDim.Bend && p.Beat == 2)
+        && Curve(0).Any(p => p.Dim == NoteExpressionDim.Pressure && p.Beat == 0.5f)
+        && Curve(0).Any(p => p.Dim == NoteExpressionDim.LiltSettings && p.Beat == 3),
+        "resizing scales pitch and takes while preserving pressure and settings");
+    Check((bool)Invoke(roll, "TrySplitNote", 0, 2.0)! && new[] { 0, 2 }.All(i =>
+        Curve(i).Count(p => p.Dim == NoteExpressionDim.BendRoute && p.Beat == 0) == 1
+        && Curve(i).Any(p => p.Dim == NoteExpressionDim.LiltSettings && p.Beat == 3)
+        && Curve(i).Where(p => p.Dim == NoteExpressionDim.Bend).All(p => p.Beat is >= 0 and <= 1)),
+        "both halves of a split keep their route, settings and local pitch timing");
+    host.Close();
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-navigation"))
 {
     var original = new NotaNote(60, 1, 1, 0.5f);

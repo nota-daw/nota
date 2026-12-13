@@ -41,13 +41,14 @@ void EngineRuntime::noteExprEvents(const Note& note, double onS, double offS, in
     const int32_t end = static_cast<int32_t>(std::min<double>(frames, offS));
     if (first >= frames) return;
     const NoteExpr& e = *note.expr;
+    const auto route = note.route();
     for (int32_t d = 0; d < kExprDims; ++d) {
         const auto& c = e.dim[d];
         if (c.empty()) continue;
         auto valueAt = [&](int32_t off) {
             return e.valueAt(d, map ? map->beatAt((sampleStart + off - shift) / sr) - startBeat : (off - onS) / spb);
         };
-        if (n < cap) out[n++] = ExprEv{first, note.pitch, d, valueAt(first)};
+        if (n < cap) out[n++] = ExprEv{first, note.pitch, d, valueAt(first), route};
         if (c.size() < 2) continue;
         // While the curve moves (one step past its last point, to land on it).
         const double moveFrom =
@@ -57,7 +58,7 @@ void EngineRuntime::noteExprEvents(const Note& note, double onS, double offS, in
             (map ? map->secondsAt(startBeat + c.back().beat) * sr + shift - sampleStart : onS + c.back().beat * spb) +
             kExprStep;
         for (int32_t off = (first / kExprStep + 1) * kExprStep; off < end && n < cap; off += kExprStep)
-            if (off >= moveFrom && off <= moveTo) out[n++] = ExprEv{off, note.pitch, d, valueAt(off)};
+            if (off >= moveFrom && off <= moveTo) out[n++] = ExprEv{off, note.pitch, d, valueAt(off), route};
     }
 }
 

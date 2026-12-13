@@ -7,6 +7,7 @@
 #include "hosting/PluginEditorWindow.h"
 #include "nota/dsp/Instrument.h"
 #include "nota/dsp/PluginContracts.h"
+#include "nota/dsp/MidiTypes.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/dsp/rt/TransportInfo.h"
 #include "nota/pluginhost/IHostedPluginInstance.h"
@@ -133,6 +134,16 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     std::vector<dsp::HostedMidiEvent> pending_;
     std::vector<dsp::HostedMidiEvent> piece_;
     uint16_t usedChannels_ = 1u;
+    struct Voice {
+        dsp::NoteRoute route{};
+        int32_t pitch = -1;
+        bool pressure = false;
+        bool slide = false;
+    };
+    std::array<Voice, 16> voices_{};
+    int32_t routedChannel(int32_t pitch) const noexcept;
+    void sendBend(int32_t channel, dsp::NoteRoute route, float value);
+    void releaseRoute(int32_t channel);
     GuiNoteQueue guiNotes_;
     EditorHost editor_;
     dsp::TransportInfo transport_{};

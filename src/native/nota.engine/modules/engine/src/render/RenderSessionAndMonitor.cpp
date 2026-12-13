@@ -88,9 +88,10 @@ int EngineRuntime::computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, dou
                                    : (offAbs - p) * spb + shiftS >= 0.0 && (offAbs - p) * spb + shiftS < frames;
             if (onIn && n < 1024)
                 evs[n++] = {static_cast<int32_t>((onAbs - p) * spb + shiftS), true, note.pitch, note.velocity * velGain,
-                    static_cast<float>(note.lengthBeats)};
+                    static_cast<float>(note.lengthBeats), note.route()};
             if (offIn && n < 1024)
-                evs[n++] = {static_cast<int32_t>((offAbs - p) * spb + shiftS), false, note.pitch, 0.0f, 0.0f};
+                evs[n++] = {
+                    static_cast<int32_t>((offAbs - p) * spb + shiftS), false, note.pitch, 0.0f, 0.0f, note.route()};
             if (note.expr)
                 noteExprEvents(
                     note, (onAbs - p) * spb + shiftS, (offAbs - p) * spb + shiftS, frames, spb, xev, xn, kMaxBlockExpr);

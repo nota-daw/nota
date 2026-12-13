@@ -13,6 +13,7 @@
 
 #include "model/ArticulationTable.h"
 #include "model/TrackContent.h"
+#include <nota/dsp/MidiTypes.h>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -31,7 +32,9 @@ struct ExprPoint {
 };
 
 struct NoteExpr {
-    std::vector<ExprPoint> dim[kExprDims]; // each sorted by beat; empty = not recorded
+    // Only the first kExprDims are audible. Slot 3 is reserved for the live sustain pedal.
+    static constexpr int32_t routeDim = 4, settingsDim = 9, storedDims = 10;
+    std::vector<ExprPoint> dim[storedDims]; // each sorted by beat; empty = not recorded
 
     bool empty() const {
         for (const auto& d : dim)
@@ -55,6 +58,11 @@ struct Note {
     int32_t exprId = 0;                   // the engine's expression store id (0 = none)
     std::shared_ptr<const NoteExpr> expr; // resolved from exprId; null = none
     bool muted = false;
+
+    dsp::NoteRoute route() const noexcept {
+        if (!expr || expr->dim[ExprBend].empty() || expr->dim[NoteExpr::routeDim].empty()) return {};
+        return {static_cast<int32_t>(expr->dim[NoteExpr::routeDim].front().value), exprId};
+    }
 };
 
 struct MidiClip {
