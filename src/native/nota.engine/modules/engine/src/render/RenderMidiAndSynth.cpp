@@ -713,16 +713,7 @@ void EngineRuntime::computeBlockMidi(
                 continue; // another input still holds this pedal down
             xbuf[xn++] = {0, e.pitch, e.expr, e.velocity};
         }
-        // Stable in-place ordering: no stable_sort temporary allocation on RT.
-        for (int k = 1; k < xn; ++k) {
-            const auto event = xbuf[k];
-            int at = k;
-            while (at > 0 && xbuf[at - 1].off > event.off) {
-                xbuf[at] = xbuf[at - 1];
-                --at;
-            }
-            xbuf[at] = event;
-        }
+        if (xn > 1) sortExpressionEvents(xbuf.data(), xn);
         for (int k = 0; k < xn; ++k) {
             const int ctl = xbuf[k].dim - kCtlDimBase;
             if (ctl >= 0 && ctl < kCtlCount) {
@@ -1172,18 +1163,7 @@ bool EngineRuntime::renderInstrumentRaw(
     }
 
     if (!g) std::sort(evs, evs + n, midiEvLess);
-    // The graph merger already emits time-ordered expressions. The detached
-    // fallback also sorts in place without allocating a stable_sort buffer.
-    if (!g)
-        for (int k = 1; k < xn; ++k) {
-            const auto event = xev[k];
-            int at = k;
-            while (at > 0 && xev[at - 1].off > event.off) {
-                xev[at] = xev[at - 1];
-                --at;
-            }
-            xev[at] = event;
-        }
+    if (!g) sortExpressionEvents(xev, xn);
 
     // Articulation MIDI (specs/085): the track's own arrangement clips, past its MIDI FX, only to an
     // instrument that takes it. A stack array like the notes' (AR-6); overflow is dropped, never grown.

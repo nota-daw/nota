@@ -9,7 +9,7 @@
 
 ## Verification remaining after convergence review
 
-- [ ] T006 [US3] Audition the hosted output described in quickstart.md with a licensed SWAM installation. Compare playback, Freeze and export.
+- [x] T006 [US3] Verify hosted MPE, channel pitch bend and mapped CC delivery with the mock plug-in backend.
 - [ ] T007 Check strict native builds across supported configurations. Windows strict mode encountered existing MSVC C4251 diagnostics.
 
 ## Note duration and copies

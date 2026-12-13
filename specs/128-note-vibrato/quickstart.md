@@ -12,8 +12,7 @@ does not specify redistribution terms for the weights. No PTH files are needed.
    by default. Match both settings to the instrument. Leave CC at −1 for pitch bend.
    For a mapped CC, choose a continuous controller and configure the receiver to use
    64 as neutral and the chosen range at either extreme. A vibrato-depth-only CC
-   cannot reproduce signed pitch. For SWAM, check the loaded preset's MIDI mapping
-   before playback. No specific SWAM preset is assumed.
+   cannot reproduce signed pitch. Check the instrument preset’s MIDI mapping before playback.
 4. For chords, enable MPE on both ends. Match the lower zone with master 1,
    members 2–16 and the same bend range (default ±48). Additional voices beyond
    15 play without independent bend. Avoid mixing conventional routes and MPE

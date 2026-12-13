@@ -14,6 +14,7 @@
 #include "model/ArticulationTable.h"
 #include "model/TrackContent.h"
 #include <nota/dsp/MidiTypes.h>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -43,6 +44,8 @@ struct NoteExpr {
     }
     // Linear between points, held before the first and after the last.
     float valueAt(int32_t d, double beat) const;
+    // Caller owns the cursor for one curve during one render block.
+    float valueAt(int32_t d, double beat, std::size_t& right) const;
 };
 
 // Ramer–Douglas–Peucker: the fewest points that stay within `tol` of the curve (first and

@@ -162,15 +162,7 @@ void EngineRuntime::renderSessionSlotRaw(
     if (g) gatherMergedMidi(g, t, evs, n, xev, xn, blockStart, spb, true);
     else {
         n = computeSessionMidi(t, evs, frames, spb, xev, xn);
-        for (int k = 1; k < xn; ++k) { // stable, in place: no allocation on the audio thread
-            const auto event = xev[k];
-            int at = k;
-            while (at > 0 && xev[at - 1].off > event.off) {
-                xev[at] = xev[at - 1];
-                --at;
-            }
-            xev[at] = event;
-        }
+        sortExpressionEvents(xev, xn);
     }
 
     // The monitored live expression, after the offset-0 notes (as in renderInstrumentRaw).

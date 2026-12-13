@@ -16,6 +16,9 @@
 #include <algorithm>
 
 namespace nota::detail {
+// Stable sample order keeps simultaneous controller changes in delivery order.
+void sortExpressionEvents(ExprEv* events, int count);
+
 namespace render_internal {
 constexpr float kToneGain = 0.2f;
 constexpr float kMetroGain = 0.5f;
@@ -197,16 +200,16 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
     };
     int k = 0, x = 0, a = 0;
     auto note = [&](const MidiEv& ev) {
-        inst.eventRoute = ev.route;
+        if (ev.route.packed) inst.eventRoute = ev.route;
         if (ev.on) sendNoteOn(inst, ev.pitch, ev.vel);
         else
             sendNoteOff(inst, ev.pitch, ev.vel);
-        inst.eventRoute = {};
+        if (ev.route.packed) inst.eventRoute = {};
     };
     auto expression = [&](const ExprEv& e) {
-        inst.eventRoute = e.route;
+        if (e.route.packed) inst.eventRoute = e.route;
         deliverExpr(inst, e.pitch, e.dim, e.value);
-        inst.eventRoute = {};
+        if (e.route.packed) inst.eventRoute = {};
     };
     auto deliverNext = [&](int32_t aOff, int32_t nOff, int32_t xOff) {
         if (aOff <= nOff && aOff <= xOff) { // an articulation goes ahead of the note it selects

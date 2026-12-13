@@ -197,6 +197,28 @@ internal static class MpeTests
                 "the expression store returns a curve as given, sorted per dimension");
         }
 
+        // The block-local segment cursor must skip dense breakpoints and restart after a seek.
+        static float[] RenderRamp(int segments)
+        {
+            using var engine = new NotaEngine();
+            engine.SetBpm(120);
+            int track = engine.AddInstrumentTrack();
+            engine.SetTrackBuiltinInstrument(track, 0);
+            int clip = engine.AddMidiClip(track, 0, 4);
+            var ramp = Enumerable.Range(0, segments + 1).Select(i =>
+                new NotaExprPoint(NoteExpressionDim.Bend, (float)i / segments, 12f * i / segments)).ToArray();
+            // Five simultaneous bends give five interleaved runs of eight events per block.
+            int expression = engine.CreateNoteExpression(ramp);
+            var chord = new[] { 45, 52, 57, 60, 64 }.Select(p =>
+                new NotaNote(p, 0, 2, 0.15f) { ExprId = expression }).ToArray();
+            engine.SetClipNotes(track, clip, chord);
+            _ = PlayFrom(engine, 0, 18);
+            return PlayFrom(engine, 0, 55);
+        }
+        var sparse = RenderRamp(1);
+        yield return (sparse.Any(v => v != 0) && sparse.SequenceEqual(RenderRamp(1024)),
+            "dense and sparse pitch ramps render identically across blocks and a transport restart");
+
         // Record: a note bent smoothly up an octave and pressed, on the armed track.
         using var r = new NotaEngine();
         r.SetBpm(120);

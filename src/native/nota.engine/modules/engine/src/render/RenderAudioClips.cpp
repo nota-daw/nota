@@ -204,7 +204,7 @@ void EngineRuntime::renderAnticipativeInstrumentBlock(Graph* g, Track& t, size_t
         if (inst->deliveredCtl[ctl].load(std::memory_order_relaxed) != v)
             exprScratch[xn++] = {0, -1, kCtlDimBase + ctl, v};
     }
-    std::stable_sort(exprScratch, exprScratch + xn, [](const ExprEv& a, const ExprEv& b) { return a.off < b.off; });
+    sortExpressionEvents(exprScratch, xn);
 
     int an = 0;
     if (artTable && inst->takesArticulations()) {
