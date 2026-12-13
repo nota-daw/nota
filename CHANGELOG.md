@@ -86,6 +86,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   back to or below its single-period length now clears its default arrangement loop (in one
   undo step), so subsequent upper-edge drags resize normally instead of repeating again,
   while preserving wider saved loops on grow and split audio fade timing.
+- **Time signature markers with Follow Playhead** (#1213). Time signature markers and the
+  meter track grid now scroll with the Arrangement during `Follow Playhead` playback,
+  recentering, and scrollbar clamping, while pausing Follow during marker drags so dragged
+  markers do not jump back.
 
 ## [0.62.3] — 2026-12-09
 
