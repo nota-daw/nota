@@ -374,6 +374,45 @@ if (args.Contains("--arrangement-clip-loop"))
     Check(midiEngine.Undo() && midiEngine.Undo(), "consolidation and the loop length edit are undoable");
 
     Check(midiEngine.Undo() && midiEngine.GetArrangementClipLoop(midi, clip) is null, "one undo removes the loop");
+
+    // Repeating a MIDI clip then resizing it back to its original length clears the loop,
+    // so subsequent upper-edge drags extend normally instead of repeating again.
+    arrangement.Refresh();
+    Pump();
+    Point UpperEdgeAt(double beat) => lanes.TranslatePoint(
+        new Point((double)Invoke(arrangement, "BeatToX", beat)!, rowBottom - 20), host)!.Value;
+    void DragEdge(Point from, Point to)
+    {
+        host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        host.MouseMove(to, Avalonia.Input.RawInputModifiers.LeftMouseButton | Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+        host.MouseUp(to, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+    }
+    DragEdge(At(2.99), At(5.49));
+    Check(midiEngine.GetArrangementClipLoop(midi, clip) == (0.0, 2.0, 0.0),
+        "repeat handle creates a loop on the MIDI clip");
+    DragEdge(UpperEdgeAt(5.49), UpperEdgeAt(2.99));
+    Check(midiEngine.GetArrangementClipLoop(midi, clip) is null
+        && midiEngine.TryGetClipInfo(midi, clip, out var unlooped) && Math.Abs(unlooped.LengthBeats - 2.0) < 0.05,
+        "resizing back to the original length via the upper edge clears the loop");
+    Check(midiEngine.Undo() && midiEngine.GetArrangementClipLoop(midi, clip) == (0.0, 2.0, 0.0)
+        && midiEngine.TryGetClipInfo(midi, clip, out var restoredLoop) && Math.Abs(restoredLoop.LengthBeats - 4.5) < 0.05,
+        "one undo restores the loop and repeated length after shrinking back");
+    arrangement.Refresh();
+    Pump();
+    DragEdge(At(5.49), At(2.99));
+    Check(midiEngine.GetArrangementClipLoop(midi, clip) is null
+        && midiEngine.TryGetClipInfo(midi, clip, out var unloopedCorner) && Math.Abs(unloopedCorner.LengthBeats - 2.0) < 0.05,
+        "resizing back to the original length via the bottom-right corner also clears the loop");
+    DragEdge(UpperEdgeAt(2.99), UpperEdgeAt(4.99));
+    Check(midiEngine.GetArrangementClipLoop(midi, clip) is null
+        && midiEngine.TryGetClipInfo(midi, clip, out var extendedNormally) && Math.Abs(extendedNormally.LengthBeats - 4.0) < 0.05,
+        "extending from the upper right edge after un-repeating extends normally without repeating");
+    Check(midiEngine.Undo() && midiEngine.Undo() && midiEngine.Undo()
+        && midiEngine.GetArrangementClipLoop(midi, clip) is null
+        && midiEngine.TryGetClipInfo(midi, clip, out var resetClip) && Math.Abs(resetClip.LengthBeats - 2.0) < 0.05,
+        "undo returns the clip to its initial 2-beat state");
     host.Close();
 
     midiEngine.SetTrackBuiltinInstrument(midi, 0);

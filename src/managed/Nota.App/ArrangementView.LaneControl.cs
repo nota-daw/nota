@@ -938,8 +938,21 @@ public sealed partial class ArrangementView
             else if (eng is not null && changed && _drag == Drag.Loop)
             {
                 var region = _dragClip.ArrangementLoop ?? (0.0, _origLen, 0.0);
-                eng.SetArrangementClipLoop(_dragTrackId, _dragClipIndex, region.Item1, region.Item2, region.Item3,
-                    _dragClip.LengthBeats, checkpoint: true);
+                if (ShouldClearLoopAfterResize(_dragClip.IsMidi, region, _dragClip.LengthBeats))
+                {
+                    _o.ClipSourcesChanging?.Invoke();
+                    _o.OneUndoStep(() =>
+                    {
+                        eng.TrimClip(_dragTrackId, _dragClipIndex, _dragClip.StartBeat, _dragClip.LengthBeats);
+                        if (_dragClip.ArrangementLoop is not null)
+                            eng.ClearArrangementClipLoop(_dragTrackId, _dragClipIndex, checkpoint: false);
+                    });
+                }
+                else
+                {
+                    eng.SetArrangementClipLoop(_dragTrackId, _dragClipIndex, region.Item1, region.Item2, region.Item3,
+                        _dragClip.LengthBeats, checkpoint: true);
+                }
                 _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
             }
             else if (eng is not null && changed && IsStretching)
@@ -968,7 +981,13 @@ public sealed partial class ArrangementView
                 _o.OneUndoStep(() =>
                 {
                     foreach (var (track, clip, midi, start, len) in targets)
-                        if (midi) eng.TrimClip(track, clip, start, len);
+                        if (midi)
+                        {
+                            bool clearLoop = growsRight
+                                && ShouldClearLoopAfterResize(true, eng.GetArrangementClipLoop(track, clip), len);
+                            eng.TrimClip(track, clip, start, len);
+                            if (clearLoop) eng.ClearArrangementClipLoop(track, clip, checkpoint: false);
+                        }
                         else eng.ResizeAudioClip(track, clip, start, len);
                 });
                 // An editor open on these clips still holds the pre-drag geometry.
@@ -2181,6 +2200,19 @@ public sealed partial class ArrangementView
             // while still showing its content/geometry. Inset so the (selection) border stays.
             if (!c.Active)
                 ctx.DrawRectangle(InactiveVeil, null, rect.Deflate(1), ClipRadius, ClipRadius);
+        }
+
+        private static bool ShouldClearLoopAfterResize(
+            bool midi, (double Begin, double End, double Offset)? loop, double newLen)
+        {
+            if (!midi || loop is not { } r) return false;
+            double period = r.End - r.Begin;
+            if (period <= 0) return false;
+            double phase = r.Offset % period;
+            if (phase < 0) phase += period;
+            return Math.Abs(r.Begin) <= 1e-9
+                && (phase <= 1e-9 || Math.Abs(phase - period) <= 1e-9)
+                && newLen <= period + 1e-9;
         }
 
         private static bool HasMultipleLoopOccurrences(ClipVM clip)
