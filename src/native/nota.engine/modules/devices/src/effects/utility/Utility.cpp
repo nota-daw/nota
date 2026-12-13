@@ -222,6 +222,9 @@ void Utility::resetTpLimiter() {
     tpGuardSize_ = 0;
     tpGuardSample_ = 0;
     tpGuardPeak_ = 0.0f;
+    tpSm1_.fill(1.0f);
+    tpSm2_.fill(1.0f);
+    tpSmW_ = 0;
     limEnv_ = 1.0f;
 }
 
@@ -369,7 +372,13 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
                 const float dL = std::max(std::fabs(l), limDet_[0].push(l, tpCoefs));
                 const float dR = std::max(std::fabs(r), limDet_[1].push(r, tpCoefs));
                 const float guard = applyTruePeakGuard(std::max(dL, dR), guardRel);
-                limEnv_ = guard > ceil ? ceil / guard : 1.0f;
+                const float targetEnv = guard > ceil ? ceil / guard : 1.0f;
+                // Two cascaded 4-sample boxcars (7-sample triangle inside the 8-sample lookahead
+                // margin) prevent a 1-sample gain cliff from ringing past the ceiling.
+                tpSm1_[tpSmW_] = targetEnv;
+                tpSm2_[tpSmW_] = 0.25f * (tpSm1_[0] + tpSm1_[1] + tpSm1_[2] + tpSm1_[3]);
+                tpSmW_ = (tpSmW_ + 1u) & (kTpSmoothLen - 1u);
+                limEnv_ = 0.25f * (tpSm2_[0] + tpSm2_[1] + tpSm2_[2] + tpSm2_[3]);
                 const float dryL = laBuf_[static_cast<size_t>(laW_ * 2)];
                 const float dryR = laBuf_[static_cast<size_t>(laW_ * 2 + 1)];
                 laBuf_[static_cast<size_t>(laW_ * 2)] = l;

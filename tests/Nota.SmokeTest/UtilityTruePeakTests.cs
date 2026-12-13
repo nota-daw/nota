@@ -43,6 +43,31 @@ internal static class UtilityTruePeakTests
             if (File.Exists(path)) File.Delete(path);
         }
 
+        // Regression: sudden gain drop on nonzero audio preceding a loud transient must not ring past the ceiling.
+        string plateauPath = Path.Combine(Path.GetTempPath(), $"nota-utility-tp-drop-{Guid.NewGuid():N}.wav");
+        WavWriter.WriteStereo(plateauPath, (double)totalFrames / sampleRate, sampleRate, i =>
+        {
+            double x = 0.0;
+            if (i >= 1024 && i < 2048)
+                x = 0.085 * Math.Min(1.0, (i - 1024) / 64.0);
+            else if (i == 2048)
+                x = 1.0;
+            return (x, x);
+        });
+        try
+        {
+            float busGain = MeasureDrySamplePeak(plateauPath, sampleRate, totalFrames, 256);
+            var (dropMeter, dropKaiser) = Measure(
+                plateauPath, sampleRate, totalFrames, 256, busGain, tpLimit: true, ceilingDb: -1.0f, gainDb: 20.0f);
+            yield return (dropMeter <= -0.95f && dropMeter > -2.5f
+                          && dropKaiser <= -0.90f && dropKaiser > -2.5f,
+                $"Utility TP Limit on plateau + +20 dB spike: meter {dropMeter:F3} dBTP, 16x Kaiser {dropKaiser:F3} dBTP <= -1 dBTP ceiling");
+        }
+        finally
+        {
+            if (File.Exists(plateauPath)) File.Delete(plateauPath);
+        }
+
         // Two-track PDC alignment and non-automatable latency-configuration contract for TP Limit.
         string sinePath = Path.Combine(Path.GetTempPath(), $"nota-utility-pdc-{Guid.NewGuid():N}.wav");
         WavWriter.WriteStereo(sinePath, 0.5, sampleRate, i =>
@@ -117,13 +142,14 @@ internal static class UtilityTruePeakTests
     }
 
     private static (float meterDbTp, float kaiserDbTp) Measure(
-        string wavPath, int sampleRate, int totalFrames, int block, float busGain, bool tpLimit, float ceilingDb)
+        string wavPath, int sampleRate, int totalFrames, int block, float busGain, bool tpLimit, float ceilingDb, float gainDb = 0f)
     {
         using var e = new NotaEngine();
         int t = e.AddAudioTrack();
         e.SetTrackVolume(t, 1.0f);
         e.AddAudioClip(t, wavPath, 0);
         int d = e.AddBuiltinDevice(t, UtilityKind);
+        e.DeviceSetParam(t, d, 0, gainDb);
         e.DeviceSetParam(t, d, TpCeilingParam, ceilingDb);
         e.DeviceSetParam(t, d, TpLimitParam, tpLimit ? 1f : 0f);
         e.Play();

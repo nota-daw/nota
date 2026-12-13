@@ -252,6 +252,7 @@ class Utility : public Device {
     static constexpr int32_t kTpGuardProtection =
         kTpLookahead + 2 * kTpDelay; // covers delay + FIR reconstruction window
     static constexpr size_t kTpGuardCapacity = 64;
+    static constexpr size_t kTpSmoothLen = 4; // two cascaded 4-sample boxcars (7-sample triangle)
     struct GuardEntry {
         float value = 0.0f;
         uint64_t sample = 0;
@@ -303,6 +304,8 @@ class Utility : public Device {
     size_t tpGuardHead_ = 0, tpGuardSize_ = 0;
     uint64_t tpGuardSample_ = 0;
     float tpGuardPeak_ = 0.0f;
+    std::array<float, kTpSmoothLen> tpSm1_{1.0f, 1.0f, 1.0f, 1.0f}, tpSm2_{1.0f, 1.0f, 1.0f, 1.0f};
+    size_t tpSmW_ = 0;
     bool tpWasOn_ = false;
     float limEnv_ = 1.0f;
     float autoDb_ = 0.0f;
