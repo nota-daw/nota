@@ -938,7 +938,8 @@ public sealed partial class ArrangementView
             else if (eng is not null && changed && _drag == Drag.Loop)
             {
                 var region = _dragClip.ArrangementLoop ?? (0.0, _origLen, 0.0);
-                if (ShouldClearLoopAfterResize(region, _dragClip.LengthBeats))
+                bool hasTiming = !_dragClip.IsMidi && eng.GetAudioLoopTiming(_dragTrackId, _dragClipIndex) is not null;
+                if (ShouldClearLoopAfterResize(region, hasTiming, _origLen, _dragClip.LengthBeats))
                 {
                     _o.ClipSourcesChanging?.Invoke();
                     _o.OneUndoStep(() =>
@@ -970,9 +971,9 @@ public sealed partial class ArrangementView
                 // dragged past their source) stretch, otherwise trim — the engine picks.
                 // MIDI clips trim as before. A linked clip's partners get the same edges, all
                 // in one undo step (specs/076).
-                var targets = new List<(int track, int clip, bool midi, double start, double len)>
-                    { (_dragTrackId, _dragClipIndex, _dragClip.IsMidi, _dragClip.StartBeat, _dragClip.LengthBeats) };
-                foreach (var p in _trimPartners) targets.Add((p.Track, p.Clip, p.Midi, p.Start, p.Len));
+                var targets = new List<(int track, int clip, bool midi, double start, double len, double origLen)>
+                    { (_dragTrackId, _dragClipIndex, _dragClip.IsMidi, _dragClip.StartBeat, _dragClip.LengthBeats, _origLen) };
+                foreach (var p in _trimPartners) targets.Add((p.Track, p.Clip, p.Midi, p.Start, p.Len, p.OrigLen));
                 // Several clips of one track: a grown edge may reach the next selected clip, so
                 // the clip whose grown edge leads goes first and nothing is carved before it
                 // is resized (ends: latest first; starts: earliest first).
@@ -981,9 +982,10 @@ public sealed partial class ArrangementView
                 _o.ClipSourcesChanging?.Invoke();
                 _o.OneUndoStep(() =>
                 {
-                    foreach (var (track, clip, midi, start, len) in targets)
+                    foreach (var (track, clip, midi, start, len, origLen) in targets)
                     {
-                        if (growsRight && ShouldClearLoopAfterResize(eng.GetArrangementClipLoop(track, clip), len))
+                        bool hasTiming = !midi && eng.GetAudioLoopTiming(track, clip) is not null;
+                        if (growsRight && ShouldClearLoopAfterResize(eng.GetArrangementClipLoop(track, clip), hasTiming, origLen, len))
                             eng.ClearArrangementClipLoop(track, clip, checkpoint: true);
                         if (midi) eng.TrimClip(track, clip, start, len);
                         else eng.ResizeAudioClip(track, clip, start, len);
@@ -2202,15 +2204,13 @@ public sealed partial class ArrangementView
         }
 
         private static bool ShouldClearLoopAfterResize(
-            (double Begin, double End, double Offset)? loop, double newLen)
+            (double Begin, double End, double Offset)? loop, bool hasSavedTiming, double origLen, double newLen)
         {
-            if (loop is not { } r) return false;
+            if (hasSavedTiming || loop is not { } r || newLen >= origLen - 1e-9) return false;
             double period = r.End - r.Begin;
             if (period <= 0) return false;
-            double phase = r.Offset % period;
-            if (phase < 0) phase += period;
             return Math.Abs(r.Begin) <= 1e-9
-                && (phase <= 1e-9 || Math.Abs(phase - period) <= 1e-9)
+                && Math.Abs(r.Offset) <= 1e-9
                 && newLen <= period + 1e-9;
         }
 

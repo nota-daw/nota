@@ -413,6 +413,19 @@ if (args.Contains("--arrangement-clip-loop"))
         && midiEngine.GetArrangementClipLoop(midi, clip) is null
         && midiEngine.TryGetClipInfo(midi, clip, out var resetClip) && Math.Abs(resetClip.LengthBeats - 2.0) < 0.05,
         "undo returns the clip to its initial 2-beat state");
+    Check(midiEngine.SetArrangementClipLoop(midi, clip, 0, 8, 0, 2, checkpoint: true),
+        "setting a wider 8-beat loop on a 2-beat clip succeeds");
+    arrangement.Refresh();
+    Pump();
+    DragEdge(new Point(UpperEdgeAt(2.99).X, UpperEdgeAt(2.99).Y - 10),
+        new Point(UpperEdgeAt(3.99).X, UpperEdgeAt(3.99).Y - 10));
+    Check(midiEngine.GetArrangementClipLoop(midi, clip) == (0.0, 8.0, 0.0)
+        && midiEngine.TryGetClipInfo(midi, clip, out var grownLoopClip) && Math.Abs(grownLoopClip.LengthBeats - 3.0) < 0.05,
+        "growing a clip that already has a wider loop preserves its loop");
+    Check(midiEngine.Undo() && midiEngine.Undo()
+        && midiEngine.GetArrangementClipLoop(midi, clip) is null
+        && midiEngine.TryGetClipInfo(midi, clip, out var restoredInitial) && Math.Abs(restoredInitial.LengthBeats - 2.0) < 0.05,
+        "undo returns the clip to its unlooped 2-beat state after wider-loop check");
     host.Close();
 
     midiEngine.SetTrackBuiltinInstrument(midi, 0);
@@ -595,6 +608,19 @@ if (args.Contains("--arrangement-clip-loop"))
     DragAudioEdge(AudioUpperAt(1.74), AudioUpperAt(3.49));
     Check(audioRepeatEngine.GetArrangementClipLoop(audioRepeatTrack, audioRepeatClip) is null,
         "extending an un-repeated audio clip from the upper right edge does not re-enable looping");
+
+    // Split audio loop retains saved fade timing when its right piece is shrunk to one period.
+    Check(audioRepeatEngine.SetArrangementClipLoop(audioRepeatTrack, audioRepeatClip, 0, 1, 0, 4, checkpoint: true),
+        "looping the audio clip over 4 beats succeeds");
+    int splitAudioRight = audioRepeatEngine.SplitClip(audioRepeatTrack, audioRepeatClip, 2.0);
+    Check(splitAudioRight == 1 && audioRepeatEngine.GetAudioLoopTiming(audioRepeatTrack, splitAudioRight) is not null,
+        "splitting the looped audio clip saves fade timing on the right piece");
+    audioRepeatArrangement.Refresh();
+    Pump();
+    DragAudioEdge(AudioUpperAt(4.99), AudioUpperAt(2.99));
+    Check(audioRepeatEngine.GetArrangementClipLoop(audioRepeatTrack, splitAudioRight) == (0.0, 1.0, 1.0)
+        && audioRepeatEngine.GetAudioLoopTiming(audioRepeatTrack, splitAudioRight) is not null,
+        "shrinking a split audio loop piece to one period preserves its loop and saved fade timing");
     audioRepeatHost.Close();
 
     return failures == 0 ? 0 : 1;
