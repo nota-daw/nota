@@ -257,12 +257,13 @@ class Utility : public Device {
         uint64_t sample = 0;
     };
     float applyTruePeakGuard(float peak, float release);
+    float channelTruePeak(const std::vector<float>& ring, uint32_t end, int32_t count, float peak) const;
     void initTpCoefs();
     void resetTpLimiter();
 
     // ---- 100 ms blocks: loudness windows, histories and the auto-match ride --------------
     static constexpr int kWin = 30; // 3 s of blocks
-    void endBlock();
+    void endBlock(uint32_t ringEnd);
 
     void clearHistory();
     // Audio thread (or before the device runs): meters, holds, histories, the auto-match ride.
@@ -293,10 +294,8 @@ class Utility : public Device {
     float kb0_[2] = {}, kb1_[2] = {}, kb2_[2] = {}, ka1_[2] = {}, ka2_[2] = {};
     KW kIn_[2], kOut_[2];
     const dsp::TruePeakMeter::Coefficients* tpCoefs_ = nullptr;
-    float tpInvL1_ = 0.5f;
-    float tpThresh_ = 0.0f;
-    int tpHotL_ = dsp::TruePeakMeter::kTaps, tpHotR_ = dsp::TruePeakMeter::kTaps;
-    dsp::TruePeakMeter tpM_[2], limDet_[2];
+    float tpSlopeK_ = 0.55f;
+    dsp::TruePeakMeter limDet_[2];
     std::array<float, kTpLookahead * 2> laBuf_{};
     int32_t laW_ = 0;
     std::array<GuardEntry, kTpGuardCapacity> tpGuardWindow_{};
@@ -309,7 +308,7 @@ class Utility : public Device {
     float emaL_ = 0, emaR_ = 0, emaM_ = 0, emaS_ = 0;
     int blockLen_ = 4410, blkCount_ = 0;
     double blkInK_ = 0, blkOutK_ = 0, blkInSq_ = 0, blkOutSq_ = 0, blkG2_ = 0;
-    float blkInPk_ = 0, blkOutPk_ = 0, blkOutTp_ = 0, blkLimMin_ = 1.0f;
+    float blkInPk_ = 0, blkOutPk_ = 0, blkLimMin_ = 1.0f;
     double wInK_[kWin] = {}, wOutK_[kWin] = {}, wInSq_[kWin] = {}, wOutSq_[kWin] = {};
     float wInPk_[kWin] = {}, wOutPk_[kWin] = {}, wOutTp_[kWin] = {};
     double wPreK_[kWin] = {}, wPreSq_[kWin] = {}; // the output before Gain and the ride

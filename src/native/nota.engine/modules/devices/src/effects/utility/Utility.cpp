@@ -140,16 +140,67 @@ float Utility::applyTruePeakGuard(float peak, float release) {
 
 void Utility::initTpCoefs() {
     tpCoefs_ = &dsp::TruePeakMeter::coefs();
-    float maxL1 = 1.0f;
-    for (const auto& phase : *tpCoefs_) {
-        double sum = 0.0;
-        for (float v : phase) sum += std::fabs(static_cast<double>(v));
-        maxL1 = std::max(maxL1, static_cast<float>(sum));
+    double maxK = 0.0;
+    for (size_t p = 0; p < 3u; ++p) {
+        const double t = static_cast<double>(p + 1u) * 0.25;
+        double acc = 0.0;
+        double sumAbs = 0.0;
+        for (int32_t i = 0; i < dsp::TruePeakMeter::kTaps - 1; ++i) {
+            double d = static_cast<double>((*tpCoefs_)[p][static_cast<size_t>(i)]);
+            if (i == kTpDelay - 1) d -= (1.0 - t);
+            else if (i == kTpDelay)
+                d -= t;
+            acc += d;
+            sumAbs += std::fabs(acc);
+        }
+        maxK = std::max(maxK, sumAbs);
     }
-    // Exact upper bound on the FIR L1 norm (with margin for float rounding): by Holder's
-    // inequality, if every sample in the 16-tap window has |x| <= blkOutTp_ * tpInvL1_, the
-    // interpolated true peak cannot exceed blkOutTp_.
-    tpInvL1_ = 1.0f / (maxL1 * 1.0001f);
+    // Exact Abel-summation upper bound (with margin for float rounding): for every 16-tap window,
+    // |sum c[i]*x[i]| <= max(|x[7]|, |x[8]|) + tpSlopeK_ * max|x[k+1] - x[k]|.
+    tpSlopeK_ = static_cast<float>(maxK * 1.001);
+}
+
+float Utility::channelTruePeak(const std::vector<float>& ring, uint32_t end, int32_t count, float peak) const {
+    if (ring.empty() || count <= 0) return peak;
+    const auto& coefs = *tpCoefs_;
+    const float slopeK = tpSlopeK_;
+    const uint32_t ringSize = ringMask_ + 1u;
+    const uint32_t first = end - static_cast<uint32_t>(count);
+
+    constexpr int32_t kChunk = 64;
+    constexpr int32_t kPad = dsp::TruePeakMeter::kTaps - 1;
+    float scratch[kChunk + kPad];
+
+    for (int32_t off = 0; off < count; off += kChunk) {
+        const int32_t len = std::min(kChunk, count - off);
+        const int32_t span = len + kPad;
+        const uint32_t pos = (first + static_cast<uint32_t>(off) - static_cast<uint32_t>(kPad)) & ringMask_;
+        const float* x = ring.data() + pos;
+        if (pos + static_cast<uint32_t>(span) > ringSize) {
+            for (int32_t k = 0; k < span; ++k) scratch[k] = ring[(pos + static_cast<uint32_t>(k)) & ringMask_];
+            x = scratch;
+        }
+
+        float maxAbs = 0.0f;
+        float maxDiff = 0.0f;
+        for (int32_t k = 0; k < span - 1; ++k) {
+            maxAbs = std::max(maxAbs, std::fabs(x[k]));
+            maxDiff = std::max(maxDiff, std::fabs(x[k + 1] - x[k]));
+        }
+        maxAbs = std::max(maxAbs, std::fabs(x[span - 1]));
+
+        const float margin = slopeK * maxDiff;
+        if (maxAbs + margin <= peak) continue;
+
+        for (int32_t j = 0; j < len; ++j) {
+            const float* w = x + j;
+            const float center = std::max(std::fabs(w[kTpDelay - 1]), std::fabs(w[kTpDelay]));
+            if (center + margin <= peak) continue;
+            peak = std::max(peak, std::fabs(w[kTpDelay - 1]));
+            for (size_t p = 0; p < 3u; ++p) peak = std::max(peak, std::fabs(math::dot16(coefs[p].data(), w)));
+        }
+    }
+    return peak;
 }
 
 void Utility::resetTpLimiter() {
@@ -225,6 +276,7 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
         tpWasOn_ = tpOn;
         const bool ringOk = !ringL_.empty();
         uint32_t w = ringW_.load(std::memory_order_relaxed);
+        const uint32_t ringStart = w;
         if (ringOk) {
             for (int32_t i = 0; i < frames; ++i) {
                 ringL_[w & ringMask_] = 0.0f;
@@ -234,13 +286,15 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
             ringW_.store(w, std::memory_order_release);
         }
         const float g = sGain_ * sAuto_;
+        uint32_t ringPos = ringStart;
         int32_t left = frames;
         while (left > 0) {
             const int32_t take = std::min(left, blockLen_ - blkCount_);
             blkG2_ += static_cast<double>(g) * g * static_cast<double>(take);
             blkCount_ += take;
+            ringPos += static_cast<uint32_t>(take);
             left -= take;
-            if (blkCount_ >= blockLen_) endBlock();
+            if (blkCount_ >= blockLen_) endBlock(ringPos);
         }
         const float fall = std::exp(-static_cast<float>(frames) / static_cast<float>(0.3 * sr_)); // ~300 ms peak fall
         inPkA_.store(inPkA_.load(std::memory_order_relaxed) * fall, std::memory_order_relaxed);
@@ -254,26 +308,11 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
     }
     const auto& tpCoefs = *tpCoefs_;
     const float guardRel = 1.0f - rel;
-    const float tpInvL1 = tpInvL1_;
 
     float inPk = 0, outPk = 0;
     double sLL = 0, sRR = 0, sLR = 0;
     const bool ringOk = !ringL_.empty();
     uint32_t w = ringW_.load(std::memory_order_relaxed);
-
-    const auto pushTp = [&](dsp::TruePeakMeter& m, int& hot, float x, float ax) NOTA_FORCE_INLINE_LAMBDA {
-        if (ax > tpThresh_) hot = dsp::TruePeakMeter::kTaps;
-        if (hot > 0) {
-            --hot;
-            const float tp = m.push(x, tpCoefs);
-            if (tp > blkOutTp_) {
-                blkOutTp_ = tp;
-                tpThresh_ = tp * tpInvL1;
-            }
-        } else {
-            m.advance(x);
-        }
-    };
 
     const auto runLoop = [&]<bool TpMode>() NOTA_FORCE_INLINE_LAMBDA {
         for (int32_t i = 0; i < frames; ++i) {
@@ -345,15 +384,13 @@ NOTA_ALWAYS_INLINE void Utility::processBlock(float* buf, int32_t frames, GainAu
             }
             blkOutSq_ += static_cast<double>(l) * l + static_cast<double>(r) * r;
             blkOutPk_ = std::max(blkOutPk_, std::max(ol, orr));
-            pushTp(tpM_[0], tpHotL_, l, ol);
-            pushTp(tpM_[1], tpHotR_, r, orr);
 
             if (ringOk) {
                 ringL_[w & ringMask_] = l;
                 ringR_[w & ringMask_] = r;
             }
             ++w;
-            if (++blkCount_ >= blockLen_) endBlock();
+            if (++blkCount_ >= blockLen_) endBlock(w);
         }
     };
 
@@ -702,7 +739,7 @@ void Utility::computeKWeighting() {
     }
 }
 
-void Utility::endBlock() {
+void Utility::endBlock(uint32_t ringEnd) {
     const int n = blkCount_;
     const int at = winW_;
     wInK_[at] = blkInK_ / n;
@@ -711,7 +748,9 @@ void Utility::endBlock() {
     wOutSq_[at] = blkOutSq_ / (2.0 * n);
     wInPk_[at] = blkInPk_;
     wOutPk_[at] = blkOutPk_;
-    wOutTp_[at] = blkOutTp_;
+    float blkTp = channelTruePeak(ringL_, ringEnd, n, blkOutPk_);
+    blkTp = channelTruePeak(ringR_, ringEnd, n, blkTp);
+    wOutTp_[at] = blkTp;
     // The output with the block's gain divided out (0 = muted: no reading).
     const double g2 = blkG2_ / n;
     wPreK_[at] = g2 > 1e-10 ? wOutK_[at] / g2 : 0.0;
@@ -721,10 +760,7 @@ void Utility::endBlock() {
     winFill_ = std::min(winFill_ + 1, kWin);
     const float limDb = blkLimMin_ < 1.0f ? -20.0f * std::log10(std::max(1e-6f, blkLimMin_)) : 0.0f;
     blkInK_ = blkOutK_ = blkInSq_ = blkOutSq_ = blkG2_ = 0.0;
-    blkInPk_ = blkOutPk_ = blkOutTp_ = 0.0f;
-    tpThresh_ = 0.0f;
-    tpHotL_ = dsp::TruePeakMeter::kTaps;
-    tpHotR_ = dsp::TruePeakMeter::kTaps;
+    blkInPk_ = blkOutPk_ = 0.0f;
     blkLimMin_ = 1.0f;
     blkCount_ = 0;
 
@@ -806,10 +842,7 @@ void Utility::resetMeters() {
     winW_ = 0;
     winFill_ = 0;
     blkInK_ = blkOutK_ = blkInSq_ = blkOutSq_ = blkG2_ = 0.0;
-    blkInPk_ = blkOutPk_ = blkOutTp_ = 0.0f;
-    tpThresh_ = 0.0f;
-    tpHotL_ = dsp::TruePeakMeter::kTaps;
-    tpHotR_ = dsp::TruePeakMeter::kTaps;
+    blkInPk_ = blkOutPk_ = 0.0f;
     blkLimMin_ = 1.0f;
     blkCount_ = 0;
     clearHistory();
@@ -827,11 +860,7 @@ void Utility::resetDsp() {
     for (int c = 0; c < 2; ++c) {
         kIn_[c] = KW{};
         kOut_[c] = KW{};
-        tpM_[c].reset();
     }
-    tpThresh_ = 0.0f;
-    tpHotL_ = dsp::TruePeakMeter::kTaps;
-    tpHotR_ = dsp::TruePeakMeter::kTaps;
     hp1_.clear();
     hp2_.clear();
     lpSide_ = 0.0f;
