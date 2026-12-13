@@ -197,6 +197,28 @@ internal static class MpeTests
                 "the expression store returns a curve as given, sorted per dimension");
         }
 
+        // The block-local segment cursor must skip dense breakpoints and restart after a seek.
+        static float[] RenderRamp(int segments)
+        {
+            using var engine = new NotaEngine();
+            engine.SetBpm(120);
+            int track = engine.AddInstrumentTrack();
+            engine.SetTrackBuiltinInstrument(track, 0);
+            int clip = engine.AddMidiClip(track, 0, 4);
+            var ramp = Enumerable.Range(0, segments + 1).Select(i =>
+                new NotaExprPoint(NoteExpressionDim.Bend, (float)i / segments, 12f * i / segments)).ToArray();
+            // Five simultaneous bends give five interleaved runs of eight events per block.
+            int expression = engine.CreateNoteExpression(ramp);
+            var chord = new[] { 45, 52, 57, 60, 64 }.Select(p =>
+                new NotaNote(p, 0, 2, 0.15f) { ExprId = expression }).ToArray();
+            engine.SetClipNotes(track, clip, chord);
+            _ = PlayFrom(engine, 0, 18);
+            return PlayFrom(engine, 0, 55);
+        }
+        var sparse = RenderRamp(1);
+        yield return (sparse.Any(v => v != 0) && sparse.SequenceEqual(RenderRamp(1024)),
+            "dense and sparse pitch ramps render identically across blocks and a transport restart");
+
         // Record: a note bent smoothly up an octave and pressed, on the armed track.
         using var r = new NotaEngine();
         r.SetBpm(120);
@@ -251,7 +273,17 @@ internal static class MpeTests
             int u = e.AddInstrumentTrack();
             e.SetTrackBuiltinInstrument(u, 0);
             int c = e.AddMidiClip(u, 0, 4);
-            var n = new NotaNote(57, 0, 4, 0.8f) { ExprId = e.CreateNoteExpression(new[] { new NotaExprPoint(NoteExpressionDim.Bend, 0f, 12f) }) };
+            NotaExprPoint[] take =
+            [
+                new(NoteExpressionDim.Bend, 0f, 12f),
+                new(NoteExpressionDim.BendRoute, 0f, NoteBendRoute.Encode(16, 2, 21)),
+                new(NoteExpressionDim.LiltVibrato, 1f, -0.42f),
+                new(NoteExpressionDim.LiltExpression, 0.25f, 1.2f),
+                new(NoteExpressionDim.LiltRelease, 3.75f, -1.2f),
+                new(NoteExpressionDim.LiltDrift, 2f, -0.1f),
+                new(NoteExpressionDim.LiltSettings, 12f, 16777215f),
+            ];
+            var n = new NotaNote(57, 0, 4, 0.8f) { ExprId = e.CreateNoteExpression(take) };
             var m = new NotaNote(64, 0, 4, 0.8f);
             e.SetClipNotes(u, c, new[] { n, m });
             var x = PlayFrom(e);
@@ -270,8 +302,8 @@ internal static class MpeTests
                 if (e2.TryGetTrackInfo(i, out var lti) && lti.IsInstrument && lti.ClipCount > 0)
                     foreach (var ln in e2.GetClipNotes(lti.Id, 0)) if (ln.Pitch == 57) loaded = ln;
             var lc = loaded is { } l ? e2.GetNoteExpression(l.ExprId) : Array.Empty<NotaExprPoint>();
-            yield return (lc.Length == 1 && lc[0].Dim == NoteExpressionDim.Bend && lc[0].Value == 12f,
-                "recorded MPE survives save and load");
+            yield return (lc.SequenceEqual(take) && NoteBendRoute.Decode(lc[1].Value) == (16, 2, 21),
+                "recorded MPE, note routing, signed LILT components and retake settings survive save and load");
             try { Directory.Delete(bundle, true); } catch { /* temp */ }
         }
     }

@@ -14,13 +14,24 @@
 namespace nota::detail {
 
 float NoteExpr::valueAt(int32_t d, double beat) const {
+    std::size_t right = 0;
+    return valueAt(d, beat, right);
+}
+
+float NoteExpr::valueAt(int32_t d, double beat, std::size_t& right) const {
     const auto& p = dim[d];
-    if (p.empty()) return kExprNeutral[d];
+    if (p.empty()) return d < kExprDims ? kExprNeutral[d] : 0.0f;
     if (beat <= p.front().beat) return p.front().value;
     if (beat >= p.back().beat) return p.back().value;
-    auto it = std::upper_bound(p.begin(), p.end(), beat, [](double b, const ExprPoint& e) { return b < e.beat; });
-    const ExprPoint& b = *it;
-    const ExprPoint& a = *(it - 1);
+    // Most 64-sample steps stay in one segment or advance exactly one point.
+    // Bound the work on a seek or a dense group of points with a binary search.
+    if (right < p.size() && beat >= p[right].beat) ++right;
+    if (right == 0 || right >= p.size() || beat < p[right - 1].beat || beat >= p[right].beat) {
+        auto it = std::upper_bound(p.begin(), p.end(), beat, [](double b, const ExprPoint& e) { return b < e.beat; });
+        right = static_cast<std::size_t>(it - p.begin());
+    }
+    const ExprPoint& b = p[right];
+    const ExprPoint& a = p[right - 1];
     const double t = b.beat > a.beat ? (beat - a.beat) / (b.beat - a.beat) : 1.0;
     return static_cast<float>(a.value + (b.value - a.value) * t);
 }

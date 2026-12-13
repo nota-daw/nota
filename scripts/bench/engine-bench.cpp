@@ -7,11 +7,12 @@
 // exports — keep it to long-standing ABI).
 //
 //   engine-bench idle
-//   engine-bench <audio|inst|flux|consort|pentad|keyed|rack|ceiling|eq|dyneq|cv> <tracks> <offline|rt|export> <clip.wav> [block]
+//   engine-bench <audio|inst|bend|flux|consort|pentad|keyed|rack|ceiling|eq|dyneq|cv> <tracks> <offline|rt|export> <clip.wav> [block]
 //
 // idle     — engine created, nothing playing: process CPU over 5 s (% of one core).
 // audio    — <tracks> audio tracks, each a WAV clip + Reverb.
 // inst     — <tracks> instrument tracks (Nota Synth), each a MIDI clip of chords.
+// bend     — the same chords with a dense per-note pitch curve.
 // flux     — the same chords on Nota Flux tracks (its control runs on a 64-frame grid).
 // consort / pentad — sparse notes with silent gaps and late note-ons in 64-frame blocks.
 // keyed    — audio tracks as above; every track after the first also gets a Compressor keyed
@@ -83,7 +84,7 @@ void* engineSymbol(const char* name) {
 
 int usage() {
     std::fprintf(stderr,
-        "usage: engine-bench idle | engine-bench <audio|inst|flux|consort|pentad|keyed|rack|ceiling|eq|dyneq|cv> "
+        "usage: engine-bench idle | engine-bench <audio|inst|bend|flux|consort|pentad|keyed|rack|ceiling|eq|dyneq|cv> "
         "<tracks> <offline|rt|export> <clip.wav> [block]\n");
     return 2;
 }
@@ -116,13 +117,26 @@ int main(int argc, char** argv) {
     const bool sleepWake = scenario == "consort" || scenario == "pentad";
     if ((!sleepWake && scenario != "audio" && scenario != "inst" && scenario != "flux" && scenario != "keyed" &&
             scenario != "rack" && scenario != "ceiling" && scenario != "eq" && scenario != "dyneq" &&
-            scenario != "cv") ||
+            scenario != "cv" && scenario != "bend") ||
         (mode != "offline" && mode != "rt" && mode != "export") || tracks <= 0)
         return usage();
 
     const int rate = 48000, seconds = 10;
     if (sleepWake) nota_transport_set_bpm(e, 120.0);
 
+    int32_t expression = 0;
+    if (scenario == "bend") {
+        // Resolve on demand so older engines can still run the other scenarios.
+        auto create = reinterpret_cast<decltype(&nota_note_expr_create)>(engineSymbol("nota_note_expr_create"));
+        if (!create) return usage();
+        std::vector<NotaExprPoint> points;
+        for (int j = 0; j < 128; ++j) {
+            const int phase = j % 32;
+            points.push_back({0, j / 128.0f, (phase < 16 ? phase - 8 : 24 - phase) * 0.04f});
+        }
+        expression = create(e, points.data(), static_cast<int32_t>(points.size()));
+        if (expression <= 0) return usage();
+    }
     int32_t key = -1; // keyed: the first track
     for (int i = 0; i < tracks; ++i) {
         if (scenario == "audio" || scenario == "keyed" || scenario == "rack" || scenario == "ceiling" ||
@@ -210,6 +224,7 @@ int main(int argc, char** argv) {
                     n.start_beat = beat;
                     n.length_beats = 0.9;
                     n.velocity = 0.8f;
+                    n.expr_id = expression;
                     notes.push_back(n);
                 }
             nota_clip_set_notes(e, t, c, notes.data(), (int32_t)notes.size());

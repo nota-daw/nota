@@ -92,14 +92,14 @@ class MidiChord final : public MidiDevice {
     template <class Emit> void releaseKey(const MidiEv& e, int64_t at, Emit& emit) {
         Key& kk = keys_[e.pitch];
         if (kk.n == 0) {
-            emit(at, false, e.pitch, e.vel);
+            emit(at, false, e.pitch, e.vel, 0.0f, e.route);
             return;
         } // not ours (e.g. after reset)
         for (int q = 0; q < kk.n; ++q) {
             int p = kk.out[q];
             if (outCount_[p] > 0 && --outCount_[p] > 0) continue; // another key still holds it
             if (cancelPending(p)) continue;                       // never sounded
-            emit(at, false, p, e.vel);
+            emit(at, false, p, e.vel, 0.0f, outputRoute_[p]);
         }
         kk.n = 0;
         if (held_ > 0) --held_;
@@ -120,10 +120,12 @@ class MidiChord final : public MidiDevice {
         float vel;
         uint32_t chord;
         float dur;
+        dsp::NoteRoute route;
     };
     Pend pend_[kMaxPend];
     int nPend_ = 0;
     Key keys_[128];
+    dsp::NoteRoute outputRoute_[128]{};
     int outCount_[128] = {};
     int held_ = 0;
     int64_t clock_ = 0;

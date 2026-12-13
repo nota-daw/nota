@@ -39,6 +39,7 @@ class RenderProbe final : public juce::AudioProcessor {
     void prepareToPlay(double rate, int) override {
         rate_ = rate;
         phase_ = 0;
+        bendSignal_ = 0.0f;
         state_ = 0.1;
         notes_.fill(false);
     }
@@ -83,6 +84,9 @@ class RenderProbe final : public juce::AudioProcessor {
         for (int i = 0; i < buffer.getNumSamples(); ++i) {
             while (event != midi.cend() && (*event).samplePosition <= i) {
                 const auto msg = (*event).getMessage();
+                // Encode the first MPE member's pitch in the output for live edit tests.
+                if (msg.isPitchWheel() && msg.getChannel() == 2)
+                    bendSignal_ = static_cast<float>(msg.getPitchWheelValue() - 8192) / 32768.0f;
                 if (msg.isNoteOn()) {
                     notes_[static_cast<size_t>(msg.getNoteNumber())] = true;
                     pitch_ = msg.getNoteNumber();
@@ -99,7 +103,8 @@ class RenderProbe final : public juce::AudioProcessor {
             const float side = buffer.getNumChannels() > 2 ? buffer.getReadPointer(2)[i] * 0.1f : 0.0f;
             for (int c = 0; c < std::min(2, buffer.getNumChannels()); ++c) {
                 buffer.getWritePointer(c)[i] = buffer.getReadPointer(c)[i] * gain + tone * gain + side +
-                                               static_cast<float>(state_ * 1e-9) + callSignal;
+                                               (sounding ? bendSignal_ : 0.0f) + static_cast<float>(state_ * 1e-9) +
+                                               callSignal;
             }
         }
         for (int c = 2; c < buffer.getNumChannels(); ++c) {
@@ -127,6 +132,7 @@ class RenderProbe final : public juce::AudioProcessor {
     double phase_ = 0;
     double state_ = 0.1;
     int pitch_ = 60;
+    float bendSignal_ = 0.0f;
     juce::AudioParameterBool* partitionSensitive_ = nullptr;
 };
 

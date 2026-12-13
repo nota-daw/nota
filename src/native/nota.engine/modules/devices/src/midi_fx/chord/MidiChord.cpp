@@ -107,17 +107,17 @@ void MidiChord::process(
     const MidiEv* in, int nIn, MidiEv* out, int& nOut, int maxOut, int32_t frames, double, double spb, bool) {
     nOut = 0;
     const int64_t blockEnd = clock_ + frames;
-    auto emit = [&](int64_t at, bool on, int pitch, float vel, float dur = 0.0f) {
+    auto emit = [&](int64_t at, bool on, int pitch, float vel, float dur, dsp::NoteRoute route) {
         if (nOut >= maxOut) return;
         int off = static_cast<int>(at - clock_);
-        out[nOut++] = {std::clamp(off, 0, std::max(0, frames - 1)), on, pitch, vel, dur};
+        out[nOut++] = {std::clamp(off, 0, std::max(0, frames - 1)), on, pitch, vel, dur, route};
     };
 
     // 1) Strummed note-ons that now fall inside this block (still flushed when bypassed,
     //    so a chord started before the bypass completes and its offs stay balanced).
     for (int k = 0; k < nPend_;) {
         if (pend_[k].abs < blockEnd) {
-            emit(pend_[k].abs, true, pend_[k].pitch, pend_[k].vel, pend_[k].dur);
+            emit(pend_[k].abs, true, pend_[k].pitch, pend_[k].vel, pend_[k].dur, pend_[k].route);
             if (pend_[k].chord == chordSeq_) sounded_.fetch_add(1, std::memory_order_relaxed);
             pend_[k] = pend_[--nPend_];
         } else
@@ -130,7 +130,7 @@ void MidiChord::process(
             const MidiEv& e = in[i];
             if (!e.on && keys_[e.pitch].n > 0) releaseKey(e, clock_ + e.off, emit);
             else
-                emit(clock_ + e.off, e.on, e.pitch, e.vel, e.dur);
+                emit(clock_ + e.off, e.on, e.pitch, e.vel, e.dur, e.route);
         }
         clock_ = blockEnd;
         return;
@@ -210,16 +210,17 @@ void MidiChord::process(
                 sounded_.fetch_add(1, std::memory_order_relaxed);
                 continue;
             } // already sounding
+            outputRoute_[pit[q]] = e.route;
             int64_t at = absEv + static_cast<int64_t>(std::llround(strumSamp * q));
             // A clip note's length carries over (shortened by the strum delay) for devices after us.
             const float dur = e.dur > 0.0f && spb > 0.0
                                   ? std::max(1.0f / 256.0f, e.dur - static_cast<float>(strumSamp * q / spb))
                                   : 0.0f;
             if (at < blockEnd) {
-                emit(at, true, pit[q], vel[q], dur);
+                emit(at, true, pit[q], vel[q], dur, e.route);
                 sounded_.fetch_add(1, std::memory_order_relaxed);
             } else if (nPend_ < kMaxPend)
-                pend_[nPend_++] = {at, pit[q], vel[q], chordSeq_, dur};
+                pend_[nPend_++] = {at, pit[q], vel[q], chordSeq_, dur, e.route};
         }
         ++held_;
     }

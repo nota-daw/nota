@@ -54,7 +54,9 @@ typedef struct NotaNoteData {
 } NotaNoteData;
 
 /* One breakpoint of a note's recorded expression (MPE). dim: 0 bend (semitones), 1 pressure
- * 0..1, 2 slide 0..1; beat is the offset from the note's start. */
+ * 0..1, 2 slide 0..1; beat is the offset from the note's start. Stored-only fields:
+ * 4 route (channel | range << 5 | (CC + 1) << 12, channel 0 MPE, CC -1 pitch wheel),
+ * 5..8 vibrato/attack/release/drift (semitones), 9 editor settings (beat = field index). */
 typedef struct NotaExprPoint {
     int32_t dim;
     float beat;

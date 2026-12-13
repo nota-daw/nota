@@ -101,13 +101,18 @@ void MidiRack::emitMerged(const MidiEv& ev, MidiEv* out, int& nOut, int maxOut) 
             if (rt.held[p] < 255) ++rt.held[p];
             return;
         }
+        rt.heldRoute[p] = ev.route;
         if (rt.held[p] < 255) ++rt.held[p];
     } else {
         if (rt.held[p] == 0) return; // nothing of ours sounds there
         --rt.held[p];
         if (rackMerge() && rt.held[p] > 0) return; // another source still holds it
     }
-    if (nOut < maxOut) out[nOut++] = ev;
+    if (nOut < maxOut) {
+        out[nOut] = ev;
+        if (!ev.on && rackMerge()) out[nOut].route = rt.heldRoute[p];
+        ++nOut;
+    }
 }
 
 void MidiRack::cutAll(const RackState& st, MidiEv* out, int& nOut, int maxOut) {
@@ -116,7 +121,7 @@ void MidiRack::cutAll(const RackState& st, MidiEv* out, int& nOut, int maxOut) {
     rt.inheritedOutput = false;
     for (int32_t p = 0; p < 128; ++p) {
         while (rt.held[p] > 0) {
-            if (nOut < maxOut) out[nOut++] = MidiEv{0, false, p, 0.0f, 0.0f};
+            if (nOut < maxOut) out[nOut++] = MidiEv{0, false, p, 0.0f, 0.0f, rt.heldRoute[p]};
             if (rackMerge()) rt.held[p] = 0;
             else
                 --rt.held[p];
@@ -187,6 +192,7 @@ void MidiRack::processBlock(const MidiEv* in, int nIn, MidiEv* out, int& nOut, i
         for (int i = 0; i < nIn && nOut < maxOut; ++i) {
             uint8_t& h = rt.rawHeld[std::clamp(in[i].pitch, 0, 127)];
             if (in[i].on) {
+                rt.rawRoute[std::clamp(in[i].pitch, 0, 127)] = in[i].route;
                 if (h < 255) ++h;
             } else if (h > 0) {
                 --h;
@@ -198,7 +204,7 @@ void MidiRack::processBlock(const MidiEv* in, int nIn, MidiEv* out, int& nOut, i
     if (rt.bypassed) {
         for (int32_t p = 0; p < 128; ++p)
             for (; rt.rawHeld[p] > 0; --rt.rawHeld[p])
-                if (nOut < maxOut) out[nOut++] = MidiEv{0, false, p, 0.0f, 0.0f};
+                if (nOut < maxOut) out[nOut++] = MidiEv{0, false, p, 0.0f, 0.0f, rt.rawRoute[p]};
         rt.bypassed = false;
     }
 

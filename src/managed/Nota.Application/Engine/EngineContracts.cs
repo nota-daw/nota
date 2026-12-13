@@ -746,7 +746,31 @@ public static class MidiController
 /// <summary>A per-note expression dimension (MPE). Matches native ExprDim: Bend in semitones
 /// (the whole-instrument wheel −1..+1), Pressure 0..1, Slide (CC74 timbre) 0..1 with 0.5 neutral.</summary>
 /// <remarks>Sustain (the CC64 pedal, 0/1) is instrument-wide only — send it with pitch −1.</remarks>
-public enum NoteExpressionDim { Bend = 0, Pressure = 1, Slide = 2, Sustain = 3 }
+public enum NoteExpressionDim
+{
+    Bend = 0, Pressure = 1, Slide = 2, Sustain = 3,
+    // Stored in the project only. The renderer plays the resulting Bend curve.
+    BendRoute = 4, LiltVibrato = 5, LiltExpression = 6, LiltRelease = 7, LiltDrift = 8, LiltSettings = 9,
+}
+
+/// <summary>One exact integer in the BendRoute point at beat zero. Channel zero selects
+/// MPE, controller −1 selects the pitch wheel. Range is the receiver's semitones per side.</summary>
+public static class NoteBendRoute
+{
+    public static float Encode(int channel, int range, int controller = -1)
+    {
+        if (channel is < 0 or > 16) throw new ArgumentOutOfRangeException(nameof(channel));
+        if (range is < 1 or > 96) throw new ArgumentOutOfRangeException(nameof(range));
+        if (controller is < -1 or > 119) throw new ArgumentOutOfRangeException(nameof(controller));
+        return channel | (range << 5) | ((controller + 1) << 12);
+    }
+
+    public static (int Channel, int Range, int Controller) Decode(float value)
+    {
+        int packed = (int)value;
+        return (packed & 31, (packed >> 5) & 127, (packed >> 12) - 1);
+    }
+}
 
 /// <summary>An automation breakpoint, blittable and laid out to match native
 /// NotaAutomationPoint (M9). Value is in the target's native units; Curve (M9-D)

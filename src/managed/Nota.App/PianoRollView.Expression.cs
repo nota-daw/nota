@@ -114,13 +114,47 @@ public sealed partial class PianoRollView
     private NotaNote WithCurve(NotaNote n, NoteExpressionDim d, IReadOnlyList<(float Beat, float Value)>? curve)
     {
         if (CreateExpression is null) return n;
-        var pts = ExprOf(n.ExprId).Where(p => p.Dim != d).ToList();
+        bool clearPitch = d == NoteExpressionDim.Bend && (curve is null || curve.Count == 0);
+        var pts = ExprOf(n.ExprId).Where(p => p.Dim != d && !(clearPitch && IsPitchData(p.Dim))).ToList();
         if (curve is not null) foreach (var (b, v) in curve) pts.Add(new NotaExprPoint(d, b, v));
         var arr = pts.ToArray();
         int id = arr.Length == 0 ? 0 : CreateExpression(arr);
+        if (arr.Length != 0 && id <= 0) return n;
         if (id > 0) _exprCache[id] = arr;   // known already: skip the round trip
         n.ExprId = id;
         return n;
+    }
+
+    private static bool IsPitchMetadata(NoteExpressionDim dim) =>
+        dim is NoteExpressionDim.BendRoute or NoteExpressionDim.LiltSettings;
+
+    private static bool IsPitchData(NoteExpressionDim dim) => IsPitchMetadata(dim) || dim is
+        NoteExpressionDim.Bend or NoteExpressionDim.LiltVibrato or NoteExpressionDim.LiltExpression
+        or NoteExpressionDim.LiltRelease or NoteExpressionDim.LiltDrift;
+
+    // Store once on release. Generated vibrato runs in seconds, ordinary drawn bends
+    // retain the editor's proportional stretch behaviour.
+    private NotaNote StretchDrawnPitch(NotaNote note, double oldLength)
+    {
+        if (oldLength == note.LengthBeats) return note;
+        var points = ExprOf(note.ExprId);
+        if (!points.Any(p => p.Dim == NoteExpressionDim.Bend)) return note;
+        var scaled = points.ToArray();
+        double factor = note.LengthBeats / oldLength;
+        for (int i = 0; i < scaled.Length; i++)
+            if (IsPitchData(scaled[i].Dim) && !IsPitchMetadata(scaled[i].Dim))
+                scaled[i].Beat = (float)(scaled[i].Beat * factor);
+        return StorePitch(note, scaled);
+    }
+
+    private NotaNote StorePitch(NotaNote note, NotaExprPoint[] points)
+    {
+        if (CreateExpression is null) return note;
+        int id = CreateExpression(points);
+        if (id <= 0) return note;
+        _exprCache[id] = points;
+        note.ExprId = id;
+        return note;
     }
 
     // Ramer–Douglas–Peucker: a freehand stroke keeps the points that shape it.
@@ -172,6 +206,16 @@ public sealed partial class PianoRollView
         var after = new List<NotaExprPoint>();
         foreach (var dim in ExprOf(left.ExprId).Select(point => point.Dim).Distinct())
         {
+            if (IsPitchMetadata(dim))
+            {
+                foreach (var point in ExprOf(left.ExprId))
+                {
+                    if (point.Dim != dim) continue;
+                    before.Add(point);
+                    after.Add(point);
+                }
+                continue;
+            }
             var curve = CurveOf(left, dim);
             float atCut = ValueAt(curve, cut, Neutral(dim));
             foreach (var (beat, value) in curve)
@@ -243,11 +287,17 @@ public sealed partial class PianoRollView
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             int i = RowAt(e.GetPosition(this));
-            if (i != _hover) { _hover = i; InvalidateVisual(); }
+            if (i != _hover)
+            {
+                _hover = i;
+                ToolTip.SetTip(this, i >= 0 && Tabs[i].Mode == LaneMode.Bend ? Loc.T("piano_roll.expression.inline_tip") : null);
+                InvalidateVisual();
+            }
         }
 
         protected override void OnPointerExited(PointerEventArgs e)
         {
+            ToolTip.SetTip(this, null);
             if (_hover != -1) { _hover = -1; InvalidateVisual(); }
         }
     }
@@ -278,11 +328,12 @@ public sealed partial class PianoRollView
 
         /// <summary>The curve a gesture is reshaping right now (for the note grid's live view).</summary>
         internal List<(float Beat, float Value)>? EditingCurve(int i, NoteExpressionDim d)
-            => _drag != Drag.None && d == Dim && _work.TryGetValue(i, out var w) ? w : null;
+            => _drag != Drag.None && d == Dim && _work.TryGetValue(i, out var w) ? w
+                : d == NoteExpressionDim.Bend ? _o.PreviewBend(i) : null;
         internal bool Editing(int i) => _drag != Drag.None && _work.ContainsKey(i);
 
         private List<(float Beat, float Value)> Curve(int i)
-            => _work.TryGetValue(i, out var w) ? w : _o.CurveOf(_o._notes[i], Dim);
+            => EditingCurve(i, Dim) ?? _o.CurveOf(_o._notes[i], Dim);
 
         // ---- value ↔ y ----
         private double ValueToY(float v)
@@ -331,7 +382,7 @@ public sealed partial class PianoRollView
             f.ShowAt(this, showAtPointer: true);
         }
 
-        private static string RangeLabel(double r) => "±" + NotaNum.Unit(r, "0", "st");
+        private static string RangeLabel(double r) => "±" + NotaNum.Unit(r, "0.#", "st");
 
         public override void Render(DrawingContext ctx)
         {
@@ -593,6 +644,42 @@ public sealed partial class PianoRollView
         }
 
         private void Refresh() { InvalidateVisual(); _o._gridControl.InvalidateVisual(); }
+
+        // The note grid supplies pitch-space coordinates, the lane supplies its existing
+        // stroke and preview. Only the pressed note participates, even in a selected chord.
+        internal void BeginInline(int index, bool straight)
+        {
+            ForgetPoints();
+            _orig.Clear(); _work.Clear(); _stroke.Clear();
+            _orig[index] = _o.CurveOf(_o._notes[index], NoteExpressionDim.Bend);
+            _straight = straight;
+            _drag = Drag.Draw;
+        }
+
+        internal void DrawInline(double beat, float value)
+        {
+            var sample = (beat, value);
+            if (_straight && _stroke.Count == 2) _stroke[1] = sample;
+            else if (_stroke.Count != 0 && _stroke[^1].Beat == beat) _stroke[^1] = sample;
+            else _stroke.Add(sample);
+            ApplyStroke();
+            Refresh();
+        }
+
+        internal void EndInline(int index, bool commit)
+        {
+            _drag = Drag.None;
+            var curve = _work.GetValueOrDefault(index);
+            _orig.Clear(); _work.Clear(); _stroke.Clear();
+            Refresh();
+            if (!commit || curve is null || !CanEditNote(index)) return;
+            var original = _o._notes[index];
+            var updated = _o.WithCurve(original, NoteExpressionDim.Bend, curve);
+            if (original.ExprId == updated.ExprId) return;
+            _o._notes[index] = updated;
+            _o.CommitNotes();
+            _o.Changed?.Invoke();
+        }
 
         // The stroke replaces each target's curve over the stretch it covers; outside it the
         // curve keeps its old values (pinned at the stroke's edges, so nothing else moves); with nothing

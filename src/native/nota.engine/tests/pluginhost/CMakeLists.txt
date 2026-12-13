@@ -16,7 +16,7 @@ nota_add_catch2_test(catch2_test_pluginhost_clap
     SOURCE
         test_pluginhost_clap.cpp
     LIBRARIES
-        ${_pluginhost_libs})
+        ${_pluginhost_libs} nota::devices)
 
 nota_add_catch2_test(catch2_test_pluginhost_vst2
     PREFIX

@@ -10,6 +10,7 @@
 #include "core/EnginePrelude.h"
 
 #include "model/Graph.h"
+#include <nota/dsp/MidiTypes.h>
 
 #include <cstdint>
 #include <memory>
@@ -76,10 +77,14 @@ struct RecordedCtl {
 using RecordedCtlQueue = SpscRingBuffer<RecordedCtl, 1u << 14>;
 // A clip note's expression at a sample offset of the block (the render pass replays these).
 struct ExprEv {
+    ExprEv() = default;
+    constexpr ExprEv(int32_t offset, int32_t key, int32_t dimension, float v, dsp::NoteRoute routing = {})
+        : off(offset), pitch(key), dim(dimension), value(v), route(routing) {}
     int32_t off;
     int32_t pitch;
     int32_t dim;
     float value;
+    dsp::NoteRoute route;
 };
 
 // Captured input frame (input thread -> message), lock-free up-queue (M4-3).

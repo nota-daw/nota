@@ -5,7 +5,7 @@
 // press from the shared tool state, so a hold that starts mid-drag changes nothing), and the
 // gestures Select does not have. Draw places a note with one click at the snapped position —
 // the Draw options give its length and velocity — and the drag that follows sets its length
-// (⌘/Ctrl: velocity, ⇧: move); a press on a note moves it as in Select. Erase collects every
+// (⌘/Ctrl: velocity, ⇧: move); a press on a note draws pitch in Bend mode or moves it otherwise. Erase collects every
 // note its drag touches (shown faint) and removes them on release, in one undo step. In every
 // tool but Select a right-click deletes the note under the pointer (Select keeps the
 // articulation menu there, specs/085). Select's Lasso shape selects the notes a drawn loop
@@ -304,7 +304,8 @@ public sealed partial class PianoRollView
                 if (_hoverNote >= 0) { _hoverNote = -1; _o.Invalidate(); }
                 return true;
             }
-            if (tool == EditTool.Draw && HitTest(p, out _) < 0 && !_o.OnPlayheadLine(p.X, PlayheadGrabPx))
+            if (tool == EditTool.Draw && (_o.Lane == LaneMode.Bend && _o.CreateExpression is not null
+                || HitTest(p, out _) < 0 && !_o.OnPlayheadLine(p.X, PlayheadGrabPx)))
             {
                 if (_cursorKind != 4) { _cursorKind = 4; Cursor = DrawCursor; }
                 if (_hoverNote >= 0) { _hoverNote = -1; _o.Invalidate(); }

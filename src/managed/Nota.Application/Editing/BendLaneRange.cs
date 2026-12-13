@@ -16,9 +16,11 @@ namespace Nota.Application.Editing;
 public static class BendLaneRange
 {
     /// <summary>The ranges the lane can show, in ± semitones, smallest first.</summary>
-    public static IReadOnlyList<double> Steps { get; } = new[] { 2.0, 12, 24, 48, 96 };
+    public static IReadOnlyList<double> Steps { get; } = new[] { Vibrato, 1.0, 2, 12, 24, 48, 96 };
 
-    /// <summary>The range before the user picks one: the smallest step.</summary>
+    public const double Vibrato = 0.5;
+
+    /// <summary>The range before the user picks one.</summary>
     public const double Default = 2;
 
     // Rounding slack: a bend stored at 12.0004 st still fits ±12.

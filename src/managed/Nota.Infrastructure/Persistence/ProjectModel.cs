@@ -766,6 +766,12 @@ public sealed class NoteMpeDto
     public float[]? Bend { get; set; }
     public float[]? Pressure { get; set; }
     public float[]? Slide { get; set; }
+    public float[]? BendRoute { get; set; }
+    public float[]? LiltVibrato { get; set; }
+    public float[]? LiltExpression { get; set; }
+    public float[]? LiltRelease { get; set; }
+    public float[]? LiltDrift { get; set; }
+    public float[]? LiltSettings { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 
@@ -778,7 +784,18 @@ public sealed class NoteMpeDto
             foreach (var p in points) if (p.Dim == d) { list.Add(p.Beat); list.Add(p.Value); }
             return list.Count > 0 ? list.ToArray() : null;
         }
-        return new NoteMpeDto { Bend = Of(NoteExpressionDim.Bend), Pressure = Of(NoteExpressionDim.Pressure), Slide = Of(NoteExpressionDim.Slide) };
+        return new NoteMpeDto
+        {
+            Bend = Of(NoteExpressionDim.Bend),
+            Pressure = Of(NoteExpressionDim.Pressure),
+            Slide = Of(NoteExpressionDim.Slide),
+            BendRoute = Of(NoteExpressionDim.BendRoute),
+            LiltVibrato = Of(NoteExpressionDim.LiltVibrato),
+            LiltExpression = Of(NoteExpressionDim.LiltExpression),
+            LiltRelease = Of(NoteExpressionDim.LiltRelease),
+            LiltDrift = Of(NoteExpressionDim.LiltDrift),
+            LiltSettings = Of(NoteExpressionDim.LiltSettings),
+        };
     }
 
     public NotaExprPoint[] ToPoints()
@@ -792,6 +809,12 @@ public sealed class NoteMpeDto
         Add(NoteExpressionDim.Bend, Bend);
         Add(NoteExpressionDim.Pressure, Pressure);
         Add(NoteExpressionDim.Slide, Slide);
+        Add(NoteExpressionDim.BendRoute, BendRoute);
+        Add(NoteExpressionDim.LiltVibrato, LiltVibrato);
+        Add(NoteExpressionDim.LiltExpression, LiltExpression);
+        Add(NoteExpressionDim.LiltRelease, LiltRelease);
+        Add(NoteExpressionDim.LiltDrift, LiltDrift);
+        Add(NoteExpressionDim.LiltSettings, LiltSettings);
         return list.ToArray();
     }
 }

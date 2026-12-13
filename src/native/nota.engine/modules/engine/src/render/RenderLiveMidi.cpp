@@ -9,6 +9,7 @@
 #include "model/EngineTypes.h"
 #include "model/ArticulationTable.h"
 #include "render/RenderHelpers.h"
+#include "render/RenderTypes.h"
 #include "model/ArticulationSchedule.h"
 #include "render/RenderGraphExecutor.h"
 #include "nota/devices/racks/MidiRack.h"
@@ -29,9 +30,55 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <utility>
 #include <vector>
 
 namespace nota::detail {
+
+namespace {
+// Each note contributes a sorted run. Merge adjacent runs with bounded scratch
+// instead of shifting an entire chord for every sample of the next curve.
+void mergeExpressionRuns(ExprEv* events, int count) {
+    ExprEv scratch[kMaxBlockExpr];
+    auto earlier = [](const ExprEv& a, const ExprEv& b) { return a.off < b.off; };
+    auto* src = events;
+    auto* dst = scratch;
+    for (;;) {
+        int first = 0;
+        while (first < count) {
+            int mid = first + 1;
+            while (mid < count && src[mid - 1].off <= src[mid].off) ++mid;
+            if (first == 0 && mid == count) {
+                if (src != events) std::copy_n(src, count, events);
+                return;
+            }
+            int end = mid;
+            if (end < count) ++end;
+            while (end < count && src[end - 1].off <= src[end].off) ++end;
+            std::merge(src + first, src + mid, src + mid, src + end, dst + first, earlier);
+            first = end;
+        }
+        std::swap(src, dst);
+    }
+}
+} // namespace
+
+void sortExpressionEvents(ExprEv* events, int count) {
+    for (int k = 1; k < count; ++k) {
+        if (events[k - 1].off <= events[k].off) continue;
+        if (count > 32 && count <= kMaxBlockExpr) {
+            mergeExpressionRuns(events, count);
+            return;
+        }
+        const auto event = events[k];
+        int at = k;
+        do {
+            events[at] = events[at - 1];
+            --at;
+        } while (at > 0 && events[at - 1].off > event.off);
+        events[at] = event;
+    }
+}
 
 void EngineRuntime::noteExprEvents(const Note& note, double onS, double offS, int32_t frames, double spb, ExprEv* out,
     int& n, int cap, const TempoMap* map, double sr, double sampleStart, double startBeat, double shift) {
@@ -41,13 +88,16 @@ void EngineRuntime::noteExprEvents(const Note& note, double onS, double offS, in
     const int32_t end = static_cast<int32_t>(std::min<double>(frames, offS));
     if (first >= frames) return;
     const NoteExpr& e = *note.expr;
+    const auto route = note.route();
     for (int32_t d = 0; d < kExprDims; ++d) {
         const auto& c = e.dim[d];
         if (c.empty()) continue;
+        std::size_t right = 0;
         auto valueAt = [&](int32_t off) {
-            return e.valueAt(d, map ? map->beatAt((sampleStart + off - shift) / sr) - startBeat : (off - onS) / spb);
+            return e.valueAt(
+                d, map ? map->beatAt((sampleStart + off - shift) / sr) - startBeat : (off - onS) / spb, right);
         };
-        if (n < cap) out[n++] = ExprEv{first, note.pitch, d, valueAt(first)};
+        if (n < cap) out[n++] = ExprEv{first, note.pitch, d, valueAt(first), route};
         if (c.size() < 2) continue;
         // While the curve moves (one step past its last point, to land on it).
         const double moveFrom =
@@ -57,7 +107,7 @@ void EngineRuntime::noteExprEvents(const Note& note, double onS, double offS, in
             (map ? map->secondsAt(startBeat + c.back().beat) * sr + shift - sampleStart : onS + c.back().beat * spb) +
             kExprStep;
         for (int32_t off = (first / kExprStep + 1) * kExprStep; off < end && n < cap; off += kExprStep)
-            if (off >= moveFrom && off <= moveTo) out[n++] = ExprEv{off, note.pitch, d, valueAt(off)};
+            if (off >= moveFrom && off <= moveTo) out[n++] = ExprEv{off, note.pitch, d, valueAt(off), route};
     }
 }
 

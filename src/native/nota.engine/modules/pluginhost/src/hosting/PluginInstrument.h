@@ -7,6 +7,7 @@
 #include "hosting/PluginEditorWindow.h"
 #include "nota/dsp/Instrument.h"
 #include "nota/dsp/PluginContracts.h"
+#include "nota/dsp/MidiTypes.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/dsp/rt/TransportInfo.h"
 #include "nota/pluginhost/IHostedPluginInstance.h"
@@ -133,6 +134,17 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     std::vector<dsp::HostedMidiEvent> pending_;
     std::vector<dsp::HostedMidiEvent> piece_;
     uint16_t usedChannels_ = 1u;
+    struct Voice {
+        dsp::NoteRoute route{};
+        int32_t pitch = -1;
+        bool pressure = false;
+        bool slide = false;
+        bool sustained = false;
+    };
+    std::array<Voice, 16> voices_{};
+    int32_t routedChannel(int32_t pitch) const noexcept;
+    void sendBend(int32_t channel, dsp::NoteRoute route, float value);
+    void releaseRoute(int32_t channel);
     GuiNoteQueue guiNotes_;
     EditorHost editor_;
     dsp::TransportInfo transport_{};
@@ -140,6 +152,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     uint8_t noteCounts_[128]{};
     int32_t heldNotesCount_ = 0;
     bool sustainDown_ = false;
+    uint16_t pedalChannels_ = 0;
     std::atomic<bool> live_{false};
     std::atomic<bool> hasTail_{false};
     std::atomic<bool> parallelRender_{false};

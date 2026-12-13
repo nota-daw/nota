@@ -64,6 +64,7 @@ class NOTA_DSP_API Instrument {
     virtual bool takesTimedEvents() const { return false; }
     int32_t eventOffset = 0;
     int32_t eventChannel = 0;
+    NoteRoute eventRoute{};
     // Render-thread flag for an editor audition that bypassed normal pad MIDI.
     bool editorAuditionStarted = false;
     virtual void programChange(int32_t /*program*/) {}
