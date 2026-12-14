@@ -61,7 +61,7 @@ internal static class PluginAvailabilityTests
                 "plugin availability: confirmation disables only the reviewed lower-ranked entries");
 
             var restarted = new PluginAvailability(catalog, new SettingsService(path));
-            browser.Scan("unused");
+            browser.RefreshPluginCatalog();
             yield return (!restarted.IsEnabled(vst3) && restarted.IsEnabled(vst2)
                 && restarted.FormatPriority()[0].Id == "VST2" && !browser.InstrumentTree.Any(e => e.PluginId == vst3),
                 "plugin availability: disabled IDs and format priority survive rescanning and settings reload");

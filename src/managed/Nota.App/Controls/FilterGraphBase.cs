@@ -313,18 +313,17 @@ internal sealed class FilterSpectrum
 {
     public const int N = 2048;
     private const int BandCount = 128;
-    private readonly IAudioEngine? _engine;
-    private readonly int _trackId;
+    private readonly InstrumentCardEditing? _instrument;
     private readonly float[] _buf = new float[N];
     private readonly double[] _re = new double[N], _im = new double[N];
     private static readonly double[] Hann = BuildHann();
     public double[] Bands { get; } = Fill(new double[BandCount], -120);
     public bool Live { get; private set; }
     /// <summary>True when the graph reads the instrument's output tap on its own timer.</summary>
-    public bool Tapped => _engine is not null;
+    public bool Tapped => _instrument?.HasOutputTap == true;
 
     /// <summary>Reads an instrument's output tap.</summary>
-    public FilterSpectrum(IAudioEngine engine, int trackId) { _engine = engine; _trackId = trackId; }
+    public FilterSpectrum(InstrumentCardEditing instrument) => _instrument = instrument;
     /// <summary>Fed by its owner through <see cref="Feed"/>.</summary>
     public FilterSpectrum() { }
 
@@ -334,10 +333,11 @@ internal sealed class FilterSpectrum
     /// <summary>Read and analyse; false when nothing changed worth a redraw.</summary>
     public bool Update(double lo, double hi)
     {
-        if (_engine is null) return false;
-        int n = _engine.InstrumentOutput(_trackId, _buf);
+        if (_instrument is null) return false;
+        int n = _instrument.ReadOutput(_buf);
         if (n < N) { if (!Live) return false; Live = false; return true; }
-        return Analyse(lo, hi, _engine.SampleRate > 0 ? _engine.SampleRate : 48000);
+        double sampleRate = _instrument.SampleRate;
+        return Analyse(lo, hi, sampleRate > 0 ? sampleRate : 48000);
     }
 
     /// <summary>Analyse N samples of the owner's ring from <paramref name="offset"/>; fewer goes quiet.</summary>

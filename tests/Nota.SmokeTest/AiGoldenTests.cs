@@ -10,6 +10,8 @@
 
 using System.Text.Json;
 using Nota.Application;
+using Nota.Application.Samples;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -121,49 +123,51 @@ internal static class AiGoldenTests
         for (int i = 0; i < l.Length; i++) { inter[2 * i] = l[i]; inter[2 * i + 1] = r[i]; }
         using (var w = new Nota.Infrastructure.WavWriter(wav, rate, 2, WavBitDepth.Float32)) w.WriteFrames(inter, l.Length);
 
-        using var eng = new NotaEngine();
-        eng.SetBpm(120);
-        int t = eng.AddAudioTrack();
-        eng.SetTrackName(t, "Mix");
-        int c = eng.AddAudioClipEx(t, wav, 4, 2 * rate, 8 * rate, 1f);   // beat 4 (2 s), 8 s from 2 s into the file
+        using var eng = new Nota.Engine.Engine();
+        eng.Transport.SetBpm(120);
+        var samples = new SampleProvenance(eng.Tracks);
+        var track = eng.Tracks.AddAudio();
+        track.Name = "Mix";
+        int c = track.Clips.AddAudio(wav, 4, 2 * rate, 8 * rate, 1f);   // beat 4 (2 s), 8 s from 2 s into the file
+        if (track.Clips.TryGetAudioClipInfo(c, out var info)) samples.RememberSource(info.SampleId, wav);
         File.Delete(wav);
-        int before = eng.TrackCount;
+        int before = eng.Tracks.Count;
 
-        var ai = new ClipAi(eng, new FixedModels(runtime, Path.Combine(dir, "htdemucs.onnx")));
-        var job = ai.ReadStemSource(t, c);
+        var ai = eng.ClipAi(new FixedModels(runtime, Path.Combine(dir, "htdemucs.onnx")), samples);
+        var job = ai.ReadStemSource(track.Id, c);
         int group;
         using (var stems = ai.Separate(job))
             group = ai.ApplyStems(job, stems);
 
-        var tracks = Enumerable.Range(0, eng.TrackCount).Select(i => { eng.TryGetTrackInfo(i, out var ti); return ti; }).ToList();
+        var tracks = Enumerable.Range(0, eng.Tracks.Count).Select(i => { eng.Tracks.TryGetSnapshot(i, out var ti); return ti; }).ToList();
         var kids = tracks.Where(x => x.GroupId == group).ToList();
-        yield return (group > 0 && eng.TrackCount == before + 5 && tracks[1].Id == group
-                      && kids.Select(k => eng.GetTrackName(k.Id)).SequenceEqual(StemSeparator.Stems),
+        yield return (group > 0 && eng.Tracks.Count == before + 5 && tracks[1].Id == group
+                      && kids.Select(k => eng.Tracks.FindById(k.Id)!.Name).SequenceEqual(StemSeparator.Stems),
             "Separate Stems puts a group of Drums, Bass, Other, Vocals right under the clip's track");
-        eng.TryGetAudioClipInfo(t, c, out var orig);
-        bool shaped = kids.All(k => eng.TryGetAudioClipInfo(k.Id, 0, out var sc)
+        track.Clips.TryGetAudioClipInfo(c, out var orig);
+        bool shaped = kids.All(k => eng.Tracks.FindById(k.Id)!.Clips.TryGetAudioClipInfo(0, out var sc)
             && sc.StartBeat == orig.StartBeat && sc.SourceOffsetFrames == orig.SourceOffsetFrames && sc.LengthFrames == orig.LengthFrames);
         yield return (shaped, "…each stem clip shaped exactly like the original");
-        yield return (eng.TryGetClipInfo(t, c, out var oc) && !oc.IsActive && eng.GetClipName(kids[3].Id, 0) == "Mix Vocals",
+        yield return (track.Clips.TryGetSnapshot(c, out var oc) && !oc.IsActive && eng.Tracks.FindById(kids[3].Id)!.Clips.GetName(0) == "Mix Vocals",
             "…the original clip switched off, the stem clips named after it");
 
-        eng.Undo();
-        bool undone = eng.TrackCount == before && eng.TryGetClipInfo(t, c, out var uc) && uc.IsActive;
-        eng.Redo();
-        yield return (undone && eng.TrackCount == before + 5, "…as one undo step");
+        eng.History.Undo();
+        bool undone = eng.Tracks.Count == before && track.Clips.TryGetSnapshot(c, out var uc) && uc.IsActive;
+        eng.History.Redo();
+        yield return (undone && eng.Tracks.Count == before + 5, "…as one undo step");
 
         // The stems summed against the clip itself, over the clip's span (2 s … 10 s).
         float[] Render()
         {
             var buf = new float[11 * rate * 2];
-            eng.Seek(0); eng.Play();
+            eng.Transport.Seek(0); eng.Transport.Play();
             eng.RenderOffline(buf, 11 * rate, rate);
-            eng.Stop();
+            eng.Transport.Stop();
             return buf;
         }
         var sum = Render();
-        eng.SetClipActive(t, c, true);
-        eng.SetTrackMute(group, true);
+        track.Clips.SetActive(c, true);
+        eng.Tracks.FindById(group)!.SetMute(true);
         var mix = Render();
         double err = 0, sig = 0;
         for (int i = 2 * rate * 2 + 2000; i < 10 * rate * 2 - 2000; i++) { double d = sum[i] - mix[i]; err += d * d; sig += mix[i] * (double)mix[i]; }
@@ -177,26 +181,28 @@ internal static class AiGoldenTests
     {
         var wav = Path.Combine(Path.GetTempPath(), $"nota-ai-mcp-{Guid.NewGuid():N}.wav");
         using (var w = new Nota.Infrastructure.WavWriter(wav, 22050, 1, WavBitDepth.Float32)) w.WriteFrames(mono22[..(22050 * 8)], 22050 * 8);
-        using var eng = new NotaEngine();
-        eng.SetBpm(120);
-        int t = eng.AddAudioTrack();
-        int c = eng.AddAudioClipEx(t, wav, 0, 0, 0, 1f);
+        using var eng = new Nota.Engine.Engine();
+        eng.Transport.SetBpm(120);
+        var samples = new SampleProvenance(eng.Tracks);
+        var t = eng.Tracks.AddAudio();
+        int c = t.Clips.AddAudio(wav, 0, 0, 0, 1f);
+        if (t.Clips.TryGetAudioClipInfo(c, out var info)) samples.RememberSource(info.SampleId, wav);
         File.Delete(wav);
 
         var store = new FixedModels(runtime, Path.Combine(dir, "htdemucs.onnx"), Path.Combine(dir, "nmp.onnx"));
-        var tools = new Nota.Mcp.Tools.AiTools(eng, new SyncDispatch(), new NoRefresh(), store, new ClipAi(eng, store));
-        var conv = tools.ConvertAudioToMidi(t, c, "harmony").GetAwaiter().GetResult();
-        var notes = eng.GetClipNotes(conv.TrackId, conv.ClipIndex);
+        var tools = new Nota.Mcp.Tools.AiTools(eng.Tracks, eng.Transport, eng.History, new SyncDispatch(), new NoRefresh(), store, eng.ClipAi(store, samples));
+        var conv = tools.ConvertAudioToMidi(t.Id, c, "harmony").GetAwaiter().GetResult();
+        var notes = eng.Tracks.FindById(conv.TrackId)!.Clips.GetNotes(conv.ClipIndex);
         yield return (conv.Notes > 10 && notes.Length == conv.Notes && notes.All(n => n.StartBeat >= 0 && n.StartBeat < 16 && n.Velocity > 0),
             $"convert_audio_to_midi puts {conv.Notes} notes on a new track, inside the clip's 16 beats");
-        var mel = tools.ConvertAudioToMidi(t, c, "melody").GetAwaiter().GetResult();
-        var line = eng.GetClipNotes(mel.TrackId, mel.ClipIndex).OrderBy(n => n.StartBeat).ToArray();
+        var mel = tools.ConvertAudioToMidi(t.Id, c, "melody").GetAwaiter().GetResult();
+        var line = eng.Tracks.FindById(mel.TrackId)!.Clips.GetNotes(mel.ClipIndex).OrderBy(n => n.StartBeat).ToArray();
         bool mono = line.Zip(line.Skip(1)).All(p => p.First.StartBeat + p.First.LengthBeats <= p.Second.StartBeat + 1e-9);
         yield return (mel.Notes > 0 && mel.Notes < conv.Notes && mono, $"…'melody' keeps one line ({mel.Notes} notes, none overlapping)");
 
-        var none = new Nota.Mcp.Tools.AiTools(eng, new SyncDispatch(), new NoRefresh(), new FixedModels(null, null, null), new ClipAi(eng, new FixedModels(null, null, null)));
+        var none = new Nota.Mcp.Tools.AiTools(eng.Tracks, eng.Transport, eng.History, new SyncDispatch(), new NoRefresh(), new FixedModels(null, null, null), eng.ClipAi(new FixedModels(null, null, null), samples));
         string? msg = null;
-        try { none.SeparateStems(t, c).GetAwaiter().GetResult(); } catch (InvalidOperationException e) { msg = e.Message; }
+        try { none.SeparateStems(t.Id, c).GetAwaiter().GetResult(); } catch (InvalidOperationException e) { msg = e.Message; }
         yield return (msg?.Contains("Settings → Downloads → AI Models") == true, "without the model, separate_stems tells the AI to ask the user to install it");
     }
 

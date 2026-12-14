@@ -44,7 +44,7 @@ public sealed partial class ScriptHost
         public readonly string Label = label;
         public readonly CancellationTokenSource Cts = new();
         public readonly List<Listener> Listeners = [];
-        public Engine? Js;
+        public Jint.Engine? Js;
         public CatalogBridge? Bridge;
         public ScriptClock? Clock;
         /// <summary>What its Restore listeners moved since the transport started. UI thread.</summary>
@@ -142,7 +142,7 @@ public sealed partial class ScriptHost
         var limits = ScriptLimits.Listener;
         var clock = new ScriptClock(limits.Time, session.Cts.Token);
         var js = NewEngine(limits, clock);
-        var setupTx = new RunTransaction(_engine, _dispatch, _refresh, false);
+        var setupTx = new RunTransaction(_tracks, _transport, _mixer, _history, _dispatch, _refresh, false);
         // No one to ask while playing: a listener can change, never destroy.
         var request = new RunRequest(source, session.Label, ceiling > Safety.Change ? Safety.Change : ceiling,
             Limits: limits, Console: session.Console, Undoable: false);
@@ -153,7 +153,7 @@ public sealed partial class ScriptHost
         clock.Reset();
         Install(js, bridge, session.Console, _ => { }, (spec, handler) =>
             session.Listeners.Add(new Listener(spec, handler)));
-        session.Restore = new EditJournal(_engine);
+        session.Restore = new EditJournal(_tracks, _transport, _mixer);
         try
         {
             _depth++;
@@ -211,9 +211,9 @@ public sealed partial class ScriptHost
     private void RestoreSession(Session s)
     {
         if (s.Restore is not { IsEmpty: false } journal) return;
-        _engine.SuspendHistory();
+        _history.Suspend();
         try { journal.Revert(sparingUserEdits: true); }
-        finally { _engine.ResumeHistory(); }
+        finally { _history.Resume(); }
         _refresh.Refresh();
     }
 
@@ -245,7 +245,7 @@ public sealed partial class ScriptHost
             l.Pending = null;
         }
         if (payload is null || s.Cts.IsCancellationRequested || !l.Enabled || s.Js is not { } js || s.Bridge is not { } bridge) return;
-        var run = new RunTransaction(_engine, _dispatch, _refresh, false);
+        var run = new RunTransaction(_tracks, _transport, _mixer, _history, _dispatch, _refresh, false);
         _parent = run;
         _inListener = true;
         _restore = l.Spec.OnStop == StopMode.Restore ? s.Restore : null;
@@ -275,9 +275,9 @@ public sealed partial class ScriptHost
             // A failed run puts back its own partial edits (FR-006), without an undo step.
             _dispatch.InvokeAsync(() =>
             {
-                _engine.SuspendHistory();
+                _history.Suspend();
                 try { run.Journal.Revert(); }
-                finally { _engine.ResumeHistory(); }
+                finally { _history.Resume(); }
                 s.Restore?.Resync();
                 return true;
             }).GetAwaiter().GetResult();
@@ -300,7 +300,7 @@ public sealed partial class ScriptHost
     private static string Where(JavaScriptException e) => e.Location.Start.Line > 0 ? $"Line {e.Location.Start.Line}: " : "";
 
     // on(event, handler, options): the spec, or a TypeError naming what is wrong.
-    internal static ListenerSpec ReadListener(Engine js, string ev, JsValue handler, JsValue options)
+    internal static ListenerSpec ReadListener(Jint.Engine js, string ev, JsValue handler, JsValue options)
     {
         if (!ListenerSpec.Events.Contains(ev))
             throw new JavaScriptException(js.Intrinsics.TypeError, $"on(): there is no event \"{ev}\" (one of {string.Join(", ", ListenerSpec.Events)})");

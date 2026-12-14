@@ -53,25 +53,24 @@ internal sealed class BeatRepeatDeviceBody : IDeviceBody
 
     public double Width => 700;
     // S / L (#531): the size is the device's View param (DeviceView); S is a 260 card.
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => DeviceView.IsMini(engine, trackId, deviceIndex) ? 260 : Width;
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => ctx.EffectSize(deviceIndex) == CardSize.S ? 260 : Width;
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex)
-        => DeviceView.Index(ctx.Engine, ctx.TrackId, deviceIndex) < 0 ? null
-            : MidiCardHeader.SizeToggle(ctx, () => DeviceView.IsMini(ctx.Engine, ctx.TrackId, deviceIndex), m => DeviceView.SetMini(ctx.Engine, ctx.TrackId, deviceIndex, m));
+        => ctx.Devices is not { } d || DeviceView.Index(d, deviceIndex) < 0 ? null
+            : MidiCardHeader.SizeToggle(ctx, () => ctx.EffectSize(deviceIndex) == CardSize.S, m => ctx.SetEffectMini(deviceIndex, m));
     public bool FullBleed => true;
     public string? Subtitle => "Repeat";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) => engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) => edit.Set(p, (float)Math.Clamp(v, 0, 1));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        double Def(int p) => engine.DeviceParamDefault(track, di, p);
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        double Def(int p) => edit.Default(p);
         bool On(int p) => P(p) >= 0.5f;
         int Sel(int p, int n) => Math.Clamp((int)Math.Round(P(p) * (n - 1)), 0, n - 1);
 
@@ -91,7 +90,7 @@ internal sealed class BeatRepeatDeviceBody : IDeviceBody
         int GateSteps() => Steps16(P(Gate));
         double BarBeats() => Sc(S_BarBeats) > 0 ? Sc(S_BarBeats) : 4;
         double IntervalBeats() { double b = BarBeats(); return new[] { 0.5, 1, 2, b, 2 * b, 4 * b }[Sel(Interval, 6)]; }
-        double Bpm() => Sc(S_Bpm) > 1 ? Sc(S_Bpm) : Math.Max(1, engine.Bpm);
+        double Bpm() => Sc(S_Bpm) > 1 ? Sc(S_Bpm) : Math.Max(1, ctx.Transport?.Bpm ?? 120);
         // Grid: 0..3 straight, 4/5 the legacy 1/8T and 1/16T; Triplet turns a straight grid to triplets.
         int GridBase() { int g = Sel(GridP, 6); return g >= 4 ? g - 3 : g; }
         bool Trip() => Sel(GridP, 6) >= 4 || On(Triplet);
@@ -118,7 +117,7 @@ internal sealed class BeatRepeatDeviceBody : IDeviceBody
         static T Docked<T>(T c, Dock d) where T : Control { DockPanel.SetDock(c, d); return c; }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
         static T GRow<T>(T c, int row) where T : Control { Grid.SetRow(c, row); return c; }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         // Gauge knob bound to a device param (automation gesture + MIDI learn + live follow).
         // `steps` > 1 snaps a discrete param; `lit` brightens the label and value (the knob that matters now).
@@ -308,7 +307,7 @@ internal sealed class BeatRepeatDeviceBody : IDeviceBody
             v.ResetRequested += h => { Reset(param(h)); RefreshAll(); };
         }
 
-        ValueField F(int p, string name, Func<double, string> fmt) => ValueEntry.DeviceParam(engine, track, di, p, name, fmt, RefreshAll);
+        ValueField F(int p, string name, Func<double, string> fmt) => edit.Field(p, name, fmt, RefreshAll);
 
         // ---- shared knob formats ----
         string ChanceF(double v) => PctF(v);
@@ -439,7 +438,7 @@ internal sealed class BeatRepeatDeviceBody : IDeviceBody
         {
             var btns = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
             btns.Children.Add(RepeatButton(fill: true));
-            btns.Children.Add(Col(Latch(-1, () => false, () => engine.DeviceAction(track, di, A_Reset, 0, 0), () => "Reset",
+            btns.Children.Add(Col(Latch(-1, () => false, () => edit.SendAction(A_Reset, 0, 0), () => "Reset",
                 Loc.T("device.beat_repeat.reset_stop_the_repeat_and"), fill: true), 1));
             bool Forced() => Sc(S_Forced) > 0.5;
             var state = Info(() =>
@@ -565,11 +564,11 @@ internal sealed class BeatRepeatDeviceBody : IDeviceBody
             var body = new DockPanel { Margin = new Thickness(6), Children = { Docked(knobs, Dock.Bottom), Docked(sel, Dock.Bottom), timeline } };
             return new Border { Background = NotaPalette.SurfaceCard, Child = new RuleSection { Margin = new Thickness(5), Child = body } };
         }
-        Control root = DeviceView.IsMini(engine, track, di) ? MiniBody() : LargeBody();
+        Control root = ctx.EffectSize(index) == CardSize.S ? MiniBody() : LargeBody();
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kScope);
+            scN = edit.ReadScope(scope, kScope);
             bool full = scN >= kScope;
             double ib = IntervalBeats();
             if (centreTab == 0 && timeline is not null)

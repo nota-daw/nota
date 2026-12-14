@@ -26,12 +26,13 @@ public sealed partial class DeviceChainView
     internal const double FoldedW = 28;
 
     private bool IsFolded(ChainKind k, int di)
-        => k == ChainKind.Midi ? _engine.MidiEffectFolded(_trackId, di) : _engine.DeviceFolded(_trackId, di);
+        => CurrentDevices is { } d && (k == ChainKind.Midi ? d.IsMidiEffectFolded(di) : d.IsDeviceFolded(di));
 
     private void SetFolded(ChainKind k, int di, bool folded)
     {
-        if (k == ChainKind.Midi) _engine.SetMidiEffectFolded(_trackId, di, folded);
-        else _engine.SetDeviceFolded(_trackId, di, folded);
+        if (CurrentDevices is not { } d) return;
+        if (k == ChainKind.Midi) d.SetMidiEffectFolded(di, folded);
+        else d.SetDeviceFolded(di, folded);
         Rebuild();
     }
 
@@ -52,8 +53,9 @@ public sealed partial class DeviceChainView
             {
                 if (!e.GetCurrentPoint(bypass).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;   // not a drag, not a selection click, not a fold toggle
-                if (k == ChainKind.Midi) _engine.SetMidiEffectBypassed(_trackId, di, !bypassed);
-                else _engine.SetDeviceBypassed(_trackId, di, !bypassed);
+                if (CurrentDevices is not { } d) return;
+                if (k == ChainKind.Midi) d.SetMidiEffectBypassed(di, !bypassed);
+                else d.SetAudioEffectBypassed(di, !bypassed);
                 Rebuild(); Changed?.Invoke();
             };
             power.Child = bypass;

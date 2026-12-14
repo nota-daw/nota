@@ -7,6 +7,7 @@
 // in the app settings keyed by audio system and device — a project opened on a laptop with
 // two outputs never routes to an output that isn't there.
 
+using Nota.Engine;
 using System;
 
 namespace Nota.Application;
@@ -56,9 +57,10 @@ public static class OutputSetups
     public static void NotifyChanged() => Changed?.Invoke();
 
     /// <summary>The settings key of a playback device (same scheme as inputs).</summary>
-    public static string KeyOf(AudioSystem system, string outputUid, string asioDriver)
-        => InputSetups.KeyOf(system, outputUid, asioDriver);
+    public static string KeyOf(Nota.Engine.AudioBackend backend, string outputUid, string asioDriver)
+        => InputSetups.KeyOf(backend, outputUid, asioDriver);
 
+    /// <summary>The settings key of a playback device (same scheme as inputs).</summary>
     /// <summary>Two picks (1-based first, width) share a channel.</summary>
     public static bool Overlaps(int aFirst, int aWidth, int bFirst, int bWidth)
         => aFirst < bFirst + bWidth && bFirst < aFirst + aWidth;

@@ -10,13 +10,14 @@ using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Application;
 using Nota.Application.Samples;
+using EditHistory = Nota.Engine.EditHistory;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
 public sealed class SampleLibraryTools(
-    IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, ISampleIndex index, IProjectKeyAccess projectKey)
-    : EngineTools(engine, dispatch, refresh)
+    EditHistory history, IEngineDispatch dispatch, IArrangementRefresh refresh, ISampleIndex index, IProjectKeyAccess projectKey)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     public sealed record LibrarySample(
         string Path,

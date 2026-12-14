@@ -12,6 +12,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
+using SidechainKey = Nota.Engine.SidechainKey;
 
 namespace Nota.App;
 
@@ -442,14 +443,14 @@ internal static class EqMath
         return 20.0 * Math.Log10(Math.Max(h, 1e-12));
     }
 
-    public static ValueField[] BandFields(IAudioEngine e, int track, int device, int band, int freqP, int gainP, int qP,
+    public static ValueField[] BandFields(EffectCardEditing edit, int band, int freqP, int gainP, int qP,
         bool hasGain, Action after)
     {
         ValueField F(string name, int p, Func<double, double> toN, Func<double, double> fromN, Func<double, string> text) => new(
-            Loc.F("device.eq.band_heading", band + 1) + NotaNum.F($" · {name}"), () => toN(e.DeviceGetParam(track, device, p)), n => text(fromN(n)),
-            n => e.DeviceSetParam(track, device, p, (float)fromN(Math.Clamp(n, 0, 1))),
-            () => e.BeginAutomationWrite(track, AutomationTarget.DeviceParam, device, p, ""),
-            () => e.EndAutomationWrite(track, AutomationTarget.DeviceParam, device, p, "")) { After = after };
+            Loc.F("device.eq.band_heading", band + 1) + NotaNum.F($" · {name}"), () => toN(edit.Get(p)), n => text(fromN(n)),
+            n => edit.Set(p, (float)fromN(Math.Clamp(n, 0, 1))),
+            () => edit.Begin(p),
+            () => edit.End(p)) { After = after };
         var freq = F(Loc.T("common.frequency"), freqP, FreqToN, NToFreq, Hz);
         var q = F("Q", qP, v => Math.Log(Math.Clamp(v, 0.025, 40) / 0.025) / Math.Log(1600),
             n => 0.025 * Math.Pow(1600, n), v => NotaNum.F($"{v:0.00}"));
@@ -870,146 +871,140 @@ internal static class EqGraphOverlay
 /// <summary>Shared atomic editing helpers (Split M/S, Split L/R, Reset, Delete, Sidechain picker) for EQ-8 and Dynamic EQ-8.</summary>
 internal static class EqActions
 {
-    public static void WriteParam(IAudioEngine e, int track, int device, int param, double value)
+    public static void WriteParam(EffectCardEditing edit, int param, double value)
     {
-        if (param < 0 || param >= e.DeviceParamCount(track, device)) return;
-        float clamped = (float)Math.Clamp(value, e.DeviceParamMin(track, device, param), e.DeviceParamMax(track, device, param));
-        e.BeginAutomationWrite(track, AutomationTarget.DeviceParam, device, param, "");
-        e.DeviceSetParam(track, device, param, clamped);
-        e.EndAutomationWrite(track, AutomationTarget.DeviceParam, device, param, "");
+        if (param < 0 || param >= edit.ParameterCount) return;
+        float clamped = (float)Math.Clamp(value, edit.Minimum(param), edit.Maximum(param));
+        edit.Begin(param);
+        edit.Set(param, clamped);
+        edit.End(param);
     }
 
-    public static int FindFreeBand(IAudioEngine e, int track, int device, bool isDynamic)
+    public static int FindFreeBand(EffectCardEditing edit, bool isDynamic)
     {
         for (int b = 0; b < EqMath.Bands; b++)
         {
             int onP = isDynamic ? b * DynEq.PerBand + DynEq.On : b * Eq8.PerBand + Eq8.On;
-            if (e.DeviceGetParam(track, device, onP) <= 0.5f) return b;
+            if (edit.Get(onP) <= 0.5f) return b;
         }
         return -1;
     }
 
     /// <summary>Splits an active band into two identical bands routed to `chFirst` and `chSecond` (e.g. Mid/Side or Left/Right)
     /// using an inactive band slot in a single atomic Undo group.</summary>
-    public static int SplitBand(IAudioEngine e, int track, int device, int srcBand, int chFirst, int chSecond, bool isDynamic)
+    public static int SplitBand(EffectCardEditing edit, int srcBand, int chFirst, int chSecond, bool isDynamic)
     {
-        int dst = FindFreeBand(e, track, device, isDynamic);
+        int dst = FindFreeBand(edit, isDynamic);
         if (dst < 0 || srcBand == dst) return -1;
-        e.BeginUndoGroup();
+        edit.BeginUndoGroup();
         try
         {
             if (isDynamic)
             {
                 int srcBase = srcBand * DynEq.PerBand, dstBase = dst * DynEq.PerBand;
                 for (int f = 0; f < DynEq.PerBand; f++)
-                    WriteParam(e, track, device, dstBase + f, e.DeviceGetParam(track, device, srcBase + f));
-                WriteParam(e, track, device, dstBase + DynEq.On, 1f);
-                WriteParam(e, track, device, DynEq.KeyBase + dst, e.DeviceGetParam(track, device, DynEq.KeyBase + srcBand));
-                WriteParam(e, track, device, DynEq.SlopeBase + dst, e.DeviceGetParam(track, device, DynEq.SlopeBase + srcBand));
-                WriteParam(e, track, device, DynEq.AutoThreshBase + dst, e.DeviceGetParam(track, device, DynEq.AutoThreshBase + srcBand));
-                WriteParam(e, track, device, DynEq.KneeBase + dst, e.DeviceGetParam(track, device, DynEq.KneeBase + srcBand));
-                WriteParam(e, track, device, DynEq.ChannelBase + srcBand, chFirst);
-                WriteParam(e, track, device, DynEq.ChannelBase + dst, chSecond);
+                    WriteParam(edit, dstBase + f, edit.Get(srcBase + f));
+                WriteParam(edit, dstBase + DynEq.On, 1f);
+                WriteParam(edit, DynEq.KeyBase + dst, edit.Get(DynEq.KeyBase + srcBand));
+                WriteParam(edit, DynEq.SlopeBase + dst, edit.Get(DynEq.SlopeBase + srcBand));
+                WriteParam(edit, DynEq.AutoThreshBase + dst, edit.Get(DynEq.AutoThreshBase + srcBand));
+                WriteParam(edit, DynEq.KneeBase + dst, edit.Get(DynEq.KneeBase + srcBand));
+                WriteParam(edit, DynEq.ChannelBase + srcBand, chFirst);
+                WriteParam(edit, DynEq.ChannelBase + dst, chSecond);
             }
             else
             {
                 int srcBase = srcBand * Eq8.PerBand, dstBase = dst * Eq8.PerBand;
                 for (int f = 0; f < Eq8.PerBand; f++)
-                    WriteParam(e, track, device, dstBase + f, e.DeviceGetParam(track, device, srcBase + f));
-                WriteParam(e, track, device, dstBase + Eq8.On, 1f);
-                WriteParam(e, track, device, Eq8.SlopeBase + dst, e.DeviceGetParam(track, device, Eq8.SlopeBase + srcBand));
-                WriteParam(e, track, device, Eq8.ChannelBase + srcBand, chFirst);
-                WriteParam(e, track, device, Eq8.ChannelBase + dst, chSecond);
+                    WriteParam(edit, dstBase + f, edit.Get(srcBase + f));
+                WriteParam(edit, dstBase + Eq8.On, 1f);
+                WriteParam(edit, Eq8.SlopeBase + dst, edit.Get(Eq8.SlopeBase + srcBand));
+                WriteParam(edit, Eq8.ChannelBase + srcBand, chFirst);
+                WriteParam(edit, Eq8.ChannelBase + dst, chSecond);
             }
             return dst;
         }
-        finally { e.EndUndoGroup(); }
+        finally { edit.EndUndoGroup(); }
     }
 
-    public static void ResetBand(IAudioEngine e, int track, int device, int band, bool isDynamic)
+    public static void ResetBand(EffectCardEditing edit, int band, bool isDynamic)
     {
-        e.BeginUndoGroup();
+        edit.BeginUndoGroup();
         try
         {
             if (isDynamic)
             {
                 int o = band * DynEq.PerBand;
-                WriteParam(e, track, device, o + DynEq.GainF, 0f);
-                WriteParam(e, track, device, o + DynEq.QF, e.DeviceParamDefault(track, device, o + DynEq.QF));
-                WriteParam(e, track, device, o + DynEq.ModeF, DynEq.Static);
-                WriteParam(e, track, device, o + DynEq.ThrF, -24f);
-                WriteParam(e, track, device, o + DynEq.RangeF, -6f);
-                WriteParam(e, track, device, o + DynEq.AtkF, 10f);
-                WriteParam(e, track, device, o + DynEq.RelF, 120f);
-                WriteParam(e, track, device, DynEq.SlopeBase + band, 0f);
-                WriteParam(e, track, device, DynEq.ChannelBase + band, EqMath.St);
-                WriteParam(e, track, device, DynEq.KeyBase + band, 0f);
-                WriteParam(e, track, device, DynEq.AutoThreshBase + band, 0f);
-                WriteParam(e, track, device, DynEq.KneeBase + band, 6f);
+                WriteParam(edit, o + DynEq.GainF, 0f);
+                WriteParam(edit, o + DynEq.QF, edit.Default(o + DynEq.QF));
+                WriteParam(edit, o + DynEq.ModeF, DynEq.Static);
+                WriteParam(edit, o + DynEq.ThrF, -24f);
+                WriteParam(edit, o + DynEq.RangeF, -6f);
+                WriteParam(edit, o + DynEq.AtkF, 10f);
+                WriteParam(edit, o + DynEq.RelF, 120f);
+                WriteParam(edit, DynEq.SlopeBase + band, 0f);
+                WriteParam(edit, DynEq.ChannelBase + band, EqMath.St);
+                WriteParam(edit, DynEq.KeyBase + band, 0f);
+                WriteParam(edit, DynEq.AutoThreshBase + band, 0f);
+                WriteParam(edit, DynEq.KneeBase + band, 6f);
             }
             else
             {
                 int o = band * Eq8.PerBand;
-                WriteParam(e, track, device, o + Eq8.GainF, 0f);
-                WriteParam(e, track, device, o + Eq8.QF, e.DeviceParamDefault(track, device, o + Eq8.QF));
-                WriteParam(e, track, device, Eq8.SlopeBase + band, 0f);
-                WriteParam(e, track, device, Eq8.ChannelBase + band, EqMath.St);
+                WriteParam(edit, o + Eq8.GainF, 0f);
+                WriteParam(edit, o + Eq8.QF, edit.Default(o + Eq8.QF));
+                WriteParam(edit, Eq8.SlopeBase + band, 0f);
+                WriteParam(edit, Eq8.ChannelBase + band, EqMath.St);
             }
         }
-        finally { e.EndUndoGroup(); }
+        finally { edit.EndUndoGroup(); }
     }
 
-    public static void DisableBands(IAudioEngine e, int track, int device, IEnumerable<int> bands, bool isDynamic)
+    public static void DisableBands(EffectCardEditing edit, IEnumerable<int> bands, bool isDynamic)
     {
-        e.BeginUndoGroup();
+        edit.BeginUndoGroup();
         try
         {
             foreach (int b in bands)
             {
                 int p = isDynamic ? b * DynEq.PerBand + DynEq.On : b * Eq8.PerBand + Eq8.On;
-                WriteParam(e, track, device, p, 0f);
+                WriteParam(edit, p, 0f);
             }
         }
-        finally { e.EndUndoGroup(); }
+        finally { edit.EndUndoGroup(); }
     }
 
-    public static string SidechainShortLabel(IAudioEngine e, int track, int device)
-    {
-        if (e.DeviceSidechainSource(track, device) < 0) return Loc.T("device.eq.sidechain_button");
-        var key = e.DeviceSidechainKey(track, device);
-        return key.Source >= 0 ? SidechainSourcePicker.Name(e, key) : Loc.T("device.eq.sidechain_button");
-    }
+    public static string SidechainShortLabel(EffectCardEditing edit) =>
+        edit.SidechainName(Loc.T("device.eq.sidechain_button"));
 
-    public static void PopulateSidechainMenu(MenuFlyout fly, IAudioEngine engine, int track, int device, Action notifyAndRefresh)
+    public static void PopulateSidechainMenu(MenuFlyout fly, EffectCardEditing edit, Action notifyAndRefresh)
     {
         var none = new Avalonia.Controls.MenuItem
         {
             Header = Loc.T("device.eq.no_sidechain"),
             ToggleType = Avalonia.Controls.MenuItemToggleType.Radio,
-            IsChecked = engine.DeviceSidechainSource(track, device) < 0,
+            IsChecked = edit.SidechainSource < 0,
         };
-        none.Click += (_, _) => { engine.SetDeviceSidechainSource(track, device, -1); notifyAndRefresh(); };
+        none.Click += (_, _) => { if (edit.SetSidechainKey(-1, SidechainKey.WholeTrack) == 0) notifyAndRefresh(); };
         fly.Items.Add(none);
         fly.Items.Add(new Avalonia.Controls.Separator());
-        foreach (var row in SidechainSourcePicker.MenuRows(engine, track, device, notifyAndRefresh))
+        foreach (var row in edit.SidechainMenuRows(notifyAndRefresh))
             fly.Items.Add(SidechainSourcePicker.MenuItemFor(row));
     }
 
-    public static void ShowSidechainMenu(Control anchor, IAudioEngine engine, int track, int device, Action notifyAndRefresh)
+    public static void ShowSidechainMenu(Control anchor, EffectCardEditing edit, Action notifyAndRefresh)
     {
         var fly = new MenuFlyout();
-        PopulateSidechainMenu(fly, engine, track, device, notifyAndRefresh);
+        PopulateSidechainMenu(fly, edit, notifyAndRefresh);
         fly.ShowAt(anchor);
     }
 
-    public static Control BuildSidechainDropdown(IAudioEngine engine, int track, int device, Action notifyAndRefresh, out Action sync)
+    public static Control BuildSidechainDropdown(EffectCardEditing edit, Action notifyAndRefresh, out Action sync)
     {
         Action? selfSync = null;
         var (btn, doSync) = DeviceCardKit.Dropdown(
-            () => engine.DeviceSidechainSource(track, device) >= 0
-                ? SidechainSourcePicker.Name(engine, engine.DeviceSidechainKey(track, device))
-                : Loc.T("device.eq.no_sidechain"),
-            fly => PopulateSidechainMenu(fly, engine, track, device, () => { selfSync?.Invoke(); notifyAndRefresh(); }),
+            () => edit.SidechainName(Loc.T("device.eq.no_sidechain")),
+            fly => PopulateSidechainMenu(fly, edit, () => { selfSync?.Invoke(); notifyAndRefresh(); }),
             Loc.T("device.eq.sidechain_tip"));
         selfSync = doSync;
         sync = doSync;

@@ -196,11 +196,11 @@ internal static class ArticulationImportTests
                 "articulations: deleting a map removes it; deleting it again reports nothing to delete");
 
             // Import → library → track → read back, through the real engine.
-            using var e = new Nota.Infrastructure.NotaEngine();
-            int t = e.AddInstrumentTrack();
+            using var e = new Nota.Engine.Engine();
+            var track = e.Tracks.AddInstrument();
             var fromLib = lib.Get(imported.Id)!;
-            yield return (ArticulationMapAssignment.Assign(e, t, fromLib)
-                          && ArticulationMapAssignment.Read(e, t) is { } onTrack
+            yield return (ArticulationMapAssignment.Assign(track, fromLib)
+                          && ArticulationMapAssignment.Read(track) is { } onTrack
                           && ArticulationMapFile.Write(onTrack) == ArticulationMapFile.Write(imported),
                 "articulations: an imported map goes from the library onto a track and reads back equal");
         }

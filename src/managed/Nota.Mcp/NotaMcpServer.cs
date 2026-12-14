@@ -12,7 +12,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
-using Nota.Application;
 
 namespace Nota.Mcp;
 
@@ -26,10 +25,9 @@ public sealed class NotaMcpServer : IAsyncDisposable
     public string? Url { get; private set; }
 
     /// <summary>Starts the loopback HTTP MCP server on <paramref name="port"/>. Idempotent.
-    /// <paramref name="configureServices"/> shares extra app singletons (plugin catalog, presets,
-    /// exporter, settings…) that tool classes need by constructor injection.</summary>
-    public async Task StartAsync(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, int port,
-        Action<IServiceCollection>? configureServices = null, IUserToolSource? userTools = null)
+    /// <paramref name="registerToolServices"/> supplies the live capabilities, dispatcher
+    /// and app services used by the tools.</summary>
+    public async Task StartAsync(int port, Action<IServiceCollection> registerToolServices, IUserToolSource? userTools = null)
     {
         if (_app is not null) return;
 
@@ -44,11 +42,7 @@ public sealed class NotaMcpServer : IAsyncDisposable
         builder.Logging.ClearProviders();                    // don't spam the app's console
         builder.WebHost.ConfigureKestrel(k => k.ListenLocalhost(port));   // loopback only
 
-        // Share the app's live singletons with the tool classes.
-        builder.Services.AddSingleton(engine);
-        builder.Services.AddSingleton(dispatch);
-        builder.Services.AddSingleton(refresh);
-        configureServices?.Invoke(builder.Services);
+        registerToolServices(builder.Services);
 
         builder.Services
             .AddMcpServer(o => { o.ServerInfo = new() { Name = "Nota", Version = "1" }; })

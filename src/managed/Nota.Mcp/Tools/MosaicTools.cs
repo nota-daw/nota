@@ -10,12 +10,16 @@ using System.Globalization;
 using ModelContextProtocol.Server;
 using Nota.Application;
 using Nota.Application.Mosaic;
+using Nota.Application.Editing;
+using Nota.Application.Samples;
+using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IMosaicPacks packs, IFactoryPresets factory)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class MosaicTools(TrackCollection tracks, Mixer mixer, EditHistory history, SampleProvenance samples,
+    IEngineDispatch dispatch, IArrangementRefresh refresh, IMosaicPacks packs, IFactoryPresets factory, IPresetStore presetStore)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     public sealed record GroupRow(int Index, string Name, int Zones, double GainDb, double TuneCents, int RoundRobin, string RoundRobinMode, bool Release);
     public sealed record ZoneRow(int Index, string File, string Root, string Keys, string Velocity, int Group, int Step, bool Release,
@@ -31,18 +35,29 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public sealed record MultisampleResult(string OctaveVerdict, int OctaveShift, MappedInstrumentRow[] Instruments, int TrackId, string[] Presets);
     public sealed record PresetRow(string Name, string Kind, string Folder);
 
+    private Track TrackAt(int id) => tracks.FindById(id) ?? throw new InvalidOperationException($"No track {id}.");
+
     private float Get(int t, string id)
     {
-        int pc = E.PluginParamCount(t, -1);
-        for (int i = 0; i < pc; i++) if (E.PluginParamId(t, -1, i) == id) return E.PluginParamGet(t, -1, i);
+        var devices = TrackAt(t).Devices;
+        int count = devices.GetPluginParameterCount(-1);
+        for (int p = 0; p < count; p++) if (devices.GetPluginParameterId(-1, p) == id) return devices.GetPluginParameter(-1, p);
         return 0f;
     }
-    private void Set(int t, string id, double v)
+
+    private void Set(int t, string id, double value)
     {
-        int pc = E.PluginParamCount(t, -1);
-        for (int i = 0; i < pc; i++) if (E.PluginParamId(t, -1, i) == id) { PlugParam(t, -1, i, (float)Math.Clamp(v, 0, 1)); return; }
+        var devices = TrackAt(t).Devices;
+        int count = devices.GetPluginParameterCount(-1);
+        for (int p = 0; p < count; p++)
+        {
+            if (devices.GetPluginParameterId(-1, p) != id) continue;
+            MixEdit.Step(mixer, () => devices.SetPluginParameter(-1, p, (float)Math.Clamp(value, 0, 1)), MixGestureTarget.PluginParameter(t, -1, p));
+            return;
+        }
     }
-    private bool IsMosaic(int t) => E.TrackInstrumentKind(t) == MosaicModel.Kind;
+
+    private bool IsMosaic(int t) => tracks.FindById(t)?.Devices.InstrumentKind == MosaicModel.Kind;
 
     [McpServerTool(Name = "read_mosaic"), ToolSafety(Safety.Read), Description(
         "Read a Nota Mosaic track (built-in instrument kind 17, the multisample instrument). Returns a summary, a guide, the "
@@ -53,10 +68,10 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public Task<MosaicReading?> ReadMosaic(int trackId, bool includeZones = false) => Read<MosaicReading?>(() =>
     {
         if (!IsMosaic(trackId)) return null;
-        var p = MosaicProgram.Parse(E.MosaicProgram(trackId));
-        E.TryGetMosaicStatus(trackId, out var st);
+        var p = MosaicProgram.Parse(TrackAt(trackId).GetMosaicProgram());
+        TrackAt(trackId).TryGetMosaicStatus(out var st);
         var sc = new float[MosaicModel.ScopeLength];
-        int n = E.InstrumentScope(trackId, sc);
+        int n = TrackAt(trackId).ReadInstrumentScope(sc);
         var snap = new MosaicModel.Snapshot();
         MosaicModel.Parse(sc.AsSpan(0, Math.Max(0, n)), snap);
         string loading = st.FilesTotal == 0 ? "empty" : st.State == 1 ? $"loading {st.FilesDone}/{st.FilesTotal}" : "ready";
@@ -109,7 +124,7 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
         if (transposeSemitones is { } ts) Set(trackId, "transpose", 0.5 + Math.Clamp(Math.Round(ts), -24, 24) / 48.0);
         if (glideMs is { } g) Set(trackId, "glide", g <= 0 ? 0 : Math.Log(Math.Clamp(g, 1, 2000)) / Math.Log(2000.0));
         if (volumeDb is { } vd) Set(trackId, "volume", Math.Pow(10, Math.Clamp(vd, -60, 0) / 20.0));
-        string summary = MosaicModel.Summary(MosaicProgram.Parse(E.MosaicProgram(trackId)), id => Get(trackId, id));
+        string summary = MosaicModel.Summary(MosaicProgram.Parse(TrackAt(trackId).GetMosaicProgram()), id => Get(trackId, id));
         return errors.Count == 0 ? summary : $"error: could not use {string.Join(", ", errors)} · {summary}";
     });
 
@@ -123,7 +138,7 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
         int? group = null, int? step = null, bool? release = null, bool remove = false) => Mutate(() =>
     {
         if (!IsMosaic(trackId)) return $"error: track {trackId} is not a Nota Mosaic";
-        var p = MosaicProgram.Parse(E.MosaicProgram(trackId));
+        var p = MosaicProgram.Parse(TrackAt(trackId).GetMosaicProgram());
         MosaicZone z;
         if (zone < 0)
         {
@@ -155,7 +170,7 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
             if (step is { } sp) z.Seq = Math.Max(1, sp);
             if (release is { } rl) z.Release = rl;
         }
-        E.MosaicSetProgram(trackId, p.Serialize());
+        TrackAt(trackId).SetMosaicProgram(p.Serialize());
         return p.Summary();
     });
 
@@ -166,7 +181,7 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
         int? roundRobin = null, string? roundRobinMode = null) => Mutate(() =>
     {
         if (!IsMosaic(trackId)) return $"error: track {trackId} is not a Nota Mosaic";
-        var p = MosaicProgram.Parse(E.MosaicProgram(trackId));
+        var p = MosaicProgram.Parse(TrackAt(trackId).GetMosaicProgram());
         MosaicGroup g;
         if (group < 0) { g = new MosaicGroup { Name = $"Group {p.Groups.Count + 1}" }; p.Groups.Add(g); }
         else if (group >= p.Groups.Count) return $"error: group {group} doesn't exist ({p.Groups.Count} groups)";
@@ -181,7 +196,7 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
             if (m < 0) return $"error: roundRobinMode '{roundRobinMode}'";
             g.RrMode = m;
         }
-        E.MosaicSetProgram(trackId, p.Serialize());
+        TrackAt(trackId).SetMosaicProgram(p.Serialize());
         return p.Summary();
     });
 
@@ -201,8 +216,8 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
         }
         var res = SfzImporter.Import(path, ccs, packs.ToRef);
         res.Program.SourceRef = packs.ToRef(path);
-        int t = trackId > 0 && IsMosaic(trackId) ? trackId : E.AddMosaicTrack();
-        E.MosaicSetProgram(t, res.Program.Serialize());
+        int t = trackId > 0 && IsMosaic(trackId) ? trackId : tracks.AddInstrument(InstrumentKind.Mosaic).Id;
+        TrackAt(t).SetMosaicProgram(res.Program.Serialize());
         var r = res.Report;
         return new SfzImport(t, r.Summary(), r.Regions, r.Imported, r.Groups, r.Includes, r.Missing,
             r.Ignored.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} ({kv.Value})").ToArray(),
@@ -243,8 +258,8 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
         prog.SourceRef = packs.ToRef(folder);
         int t = await Mutate(() =>
         {
-            int tt = trackId > 0 && IsMosaic(trackId) ? trackId : E.AddMosaicTrack();
-            E.MosaicSetProgram(tt, prog.Serialize());
+            int tt = trackId > 0 && IsMosaic(trackId) ? trackId : tracks.AddInstrument(InstrumentKind.Mosaic).Id;
+            TrackAt(tt).SetMosaicProgram(prog.Serialize());
             return tt;
         });
         return new MultisampleResult(prop.OctaveWhy, prop.OctaveShift, rows, t, saved.ToArray());
@@ -263,17 +278,22 @@ public sealed class MosaicTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "background. Returns the track id, or -1 when no preset matches (or the chain holds no Mosaic).")]
     public Task<int> LoadMosaicPreset(string name, int trackId = -1, string? folder = null, int chain = -1) => Mutate(() =>
     {
-        if (chain >= 0 && E.RackChainInstrumentKind(trackId, chain) != MosaicModel.Kind) return -1;
+        var bound = chain >= 0 ? tracks.FindById(trackId)?.Rack.GetChainInstrumentTarget(chain) : null;
+        if (chain >= 0 && bound is not { BuiltinKind: MosaicModel.Kind }) return -1;
         var fp = factory.All().FirstOrDefault(p => p.IsInstrument && p.BuiltinKind == MosaicModel.Kind && string.Equals(p.DisplayName, name, StringComparison.OrdinalIgnoreCase));
         var pp = fp.Id is { Length: > 0 } ? null : packs.Presets().FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)
             && (folder is null || string.Equals(p.Folder, folder, StringComparison.OrdinalIgnoreCase)));
         if (fp.Id is not { Length: > 0 } && pp is null) return -1;
-        // A chain's Mosaic takes the preset through the chain view the rack card's editor uses.
-        var e = chain >= 0 ? RackChainEngineProxy.Create(E, chain) : E;
-        int t = chain >= 0 ? trackId : trackId > 0 && IsMosaic(trackId) ? trackId : E.AddMosaicTrack();
-        if (pp is null) factory.ApplyInPlace(e, fp.Id!, t, -1);
-        else packs.ApplyInPlace(e, pp.Path, t);
-        return t;
+        if (bound?.Instrument is { } instrument)
+        {
+            if (pp is null) factory.ApplyRackInstrumentInPlace(instrument, history, samples, fp.Id!);
+            else presetStore.ApplyRackInstrumentFileInPlace(instrument, pp.Path);
+            return trackId;
+        }
+        var track = trackId > 0 && IsMosaic(trackId) ? TrackAt(trackId) : tracks.AddInstrument(InstrumentKind.Mosaic);
+        if (pp is null) factory.ApplyMosaicInPlace(track, fp.Id!);
+        else packs.ApplyInPlace(track, pp.Path);
+        return track.Id;
     });
 
     [McpServerTool(Name = "scan_sample_packs"), ToolSafety(Safety.Change), Description(

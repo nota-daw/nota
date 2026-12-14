@@ -461,3 +461,7 @@ public sealed class KeyBindingOverride
     public string? Primary { get; set; }
     public string? Alternative { get; set; }
 }
+
+public readonly record struct ClickPatternPreset(int ClickCount, ulong ClickAccents, ClickSounds? Sounds = null);
+
+public sealed record ClickSounds(string? Normal = null, string? Strong = null);

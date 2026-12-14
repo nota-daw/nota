@@ -14,6 +14,7 @@
 using System.Globalization;
 using System.Text;
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 using Nota.Presentation;
 
@@ -23,7 +24,7 @@ internal static class RackRedesignTests
 {
     private const int Rate = 48000, Block = 512, EffectFrames = 24 * Block; // ~0.26 s of audio
     private const int Synth = 0, Physical = 2, Volt = 6, Pentad = 14;  // instrument kinds
-    private const int Eq3 = 16, Reverb = 2, Utility = 4, EffectRack = 5; // device kinds
+    private const int Eq3 = 16, Reverb = 2, Utility = 4, EffectRackKind = 5; // device kinds
     private const int RackControl = -3, Selector = 0;                    // NOTA_RACK_CONTROL target
 
     /// <summary>The smoke-test sections, in run order.</summary>
@@ -55,19 +56,19 @@ internal static class RackRedesignTests
         string dir = FixtureDir();
         Directory.CreateDirectory(dir);
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = BuildInstrumentRack(e);
-            File.WriteAllBytes(Path.Combine(dir, "instrument.bin"), e.GetPluginState(t, -1));
-            File.WriteAllText(Path.Combine(dir, "instrument.txt"), DumpInstrumentRack(e, t));
+            var t = BuildInstrumentRack(e);
+            File.WriteAllBytes(Path.Combine(dir, "instrument.bin"), t.Devices.GetPluginState(-1));
+            File.WriteAllText(Path.Combine(dir, "instrument.txt"), DumpInstrumentRack(t));
         }
 
         string wav = ToneFile();
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
             var (t, d) = BuildEffectRack(e, wav);
-            File.WriteAllBytes(Path.Combine(dir, "effect.bin"), e.GetPluginState(t, d));
-            File.WriteAllText(Path.Combine(dir, "effect.txt"), DumpEffectRack(e, t, d));
+            File.WriteAllBytes(Path.Combine(dir, "effect.bin"), t.Devices.GetPluginState(d));
+            File.WriteAllText(Path.Combine(dir, "effect.txt"), DumpEffectRack(t, d));
             File.WriteAllBytes(Path.Combine(dir, "effect.f32"), FloatsToBytes(RenderEffect(e)));
         }
         Console.WriteLine($"rack fixtures written to {dir}");
@@ -75,70 +76,72 @@ internal static class RackRedesignTests
 
     // Three chains with zones, devices, names and mix; four macros, one of them with two
     // targets on different curves (the "Mixed" case), one inverted range; glide set.
-    private static int BuildInstrumentRack(NotaEngine e)
+    private static Track BuildInstrumentRack(Nota.Engine.Engine e)
     {
-        int t = e.AddInstrumentRackTrack();
-        while (e.RackChainCount(t) > 0) e.RackRemoveChain(t, 0);
-        int a = e.RackAddChain(t, Synth), b = e.RackAddChain(t, Physical), c = e.RackAddChain(t, Volt);
-        e.RackSetChainZone(t, a, 0, 70, 0, 127);
-        e.RackSetChainZone(t, b, 58, 127, 0, 127);
-        e.RackSetChainZone(t, c, 36, 84, 96, 127);
-        e.RackSetChainName(t, a, "Low");
-        e.RackSetChainName(t, c, "Hard hits");
-        e.RackSetChainGain(t, a, 0.8f);
-        e.RackSetChainPan(t, b, 0.2f);
-        e.RackSetChainPan(t, c, -0.15f);
-        e.RackSetChainMute(t, b, true);
-        e.RackSetChainSolo(t, c, true);
-        e.RackChainInstrumentParamSet(t, a, 0, 0.62f);
-        int eq = e.RackAddChainDevice(t, a, Eq3);
-        e.RackChainDeviceParamSet(t, a, eq, 0, 3.5f);
-        e.RackAddChainDevice(t, c, Reverb);
+        var t = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        var ir = t.Rack;
+        while (ir.ChainCount > 0) ir.RemoveChain(0);
+        int a = ir.AddChain(Synth), b = ir.AddChain(Physical), c = ir.AddChain(Volt);
+        ir.SetChainZone(a, 0, 70, 0, 127);
+        ir.SetChainZone(b, 58, 127, 0, 127);
+        ir.SetChainZone(c, 36, 84, 96, 127);
+        ir.SetChainName(a, "Low");
+        ir.SetChainName(c, "Hard hits");
+        ir.SetChainGain(a, 0.8f);
+        ir.SetChainPan(b, 0.2f);
+        ir.SetChainPan(c, -0.15f);
+        ir.SetChainMute(b, true);
+        ir.SetChainSolo(c, true);
+        ir.SetChainInstrumentParameter(a, 0, 0.62f);
+        int eq = ir.AddChainDevice(a, Eq3);
+        ir.SetChainDeviceParameter(a, eq, 0, 3.5f);
+        ir.AddChainDevice(c, Reverb);
 
-        e.RackSetMacroName(t, 0, "Bright");
-        e.RackSetMacroName(t, 1, "Space");
-        e.RackMacroSet(t, 0, 0.6f);
-        e.RackMacroSet(t, 1, 0.35f);
-        e.RackMacroSet(t, 3, 0.25f);
-        int m0 = e.RackAddMacroMapping(t, 0, a, -1, 0, 0.3f, 0.9f);
-        int m1 = e.RackAddMacroMapping(t, 0, b, -1, 1, 0.2f, 0.8f);
-        e.RackSetMappingCurve(t, m0, 0);   // Lin
-        e.RackSetMappingCurve(t, m1, 2);   // Log: macro 1 is "Mixed"
-        int m2 = e.RackAddMacroMapping(t, 1, c, 0, 0, 0.6f, 0.0f); // inverted
-        e.RackSetMappingCurve(t, m2, 1);   // Exp
-        int m3 = e.RackAddMacroMapping(t, 3, a, 0, 0, -6f, 6f);
-        e.RackSetMappingCurve(t, m3, 3);   // S
-        e.RackSetVolume(t, 0.8f);
-        e.RackSetGlide(t, 0.3f);
+        ir.SetMacroName(0, "Bright");
+        ir.SetMacroName(1, "Space");
+        ir.SetMacro(0, 0.6f);
+        ir.SetMacro(1, 0.35f);
+        ir.SetMacro(3, 0.25f);
+        int m0 = ir.AddMacroMapping(0, a, -1, 0, 0.3f, 0.9f);
+        int m1 = ir.AddMacroMapping(0, b, -1, 1, 0.2f, 0.8f);
+        ir.SetMappingCurve(m0, 0);   // Lin
+        ir.SetMappingCurve(m1, 2);   // Log: macro 1 is "Mixed"
+        int m2 = ir.AddMacroMapping(1, c, 0, 0, 0.6f, 0.0f); // inverted
+        ir.SetMappingCurve(m2, 1);   // Exp
+        int m3 = ir.AddMacroMapping(3, a, 0, 0, -6f, 6f);
+        ir.SetMappingCurve(m3, 3);   // S
+        ir.Volume = 0.8f;
+        ir.Glide = 0.3f;
         return t;
     }
 
     // Select mode, two deterministic chains (Utility gain, EQ-3), select ranges that overlap
     // around the selector, dry/wet, latency compensation, one macro target.
-    private static (int t, int d) BuildEffectRack(NotaEngine e, string wav)
+    private static (Track t, int d) BuildEffectRack(Nota.Engine.Engine e, string wav)
     {
-        int t = e.AddAudioTrack();
-        e.AddAudioClip(t, wav, 0);
-        int d = e.AddBuiltinDevice(t, EffectRack);
-        while (e.RackDevChainCount(t, d) > 0) e.RackDevRemoveChain(t, d, 0);
-        int a = e.RackDevAddChain(t, d, -1), b = e.RackDevAddChain(t, d, -1);
-        int u = e.RackDevAddChainDevice(t, d, a, Utility);
-        e.RackDevChainDeviceParamSet(t, d, a, u, 0, -6f);
-        int q = e.RackDevAddChainDevice(t, d, b, Eq3);
-        e.RackDevChainDeviceParamSet(t, d, b, q, 0, 6f);
-        e.RackDevSetChainZone(t, d, a, 0, 63);
-        e.RackDevSetChainZone(t, d, b, 30, 127);
-        e.RackDevSetChainGain(t, d, b, 0.7f);
-        e.RackDevSetChainPan(t, d, a, -0.3f);
-        e.RackDevSetMode(t, d, 2);
-        e.RackDevSetChainSelect(t, d, 0.3f);
-        e.RackDevSetDryWet(t, d, 0.7f);
-        e.RackDevSetPdc(t, d, true);
-        e.RackDevSetVolume(t, d, 0.9f);
-        e.RackDevSetMacroName(t, d, 0, "Tone");
-        e.RackDevMacroSet(t, d, 0, 0.4f);
-        int m = e.RackDevAddMacroMapping(t, d, 0, b, q, 2, -12f, 12f);
-        e.RackDevSetMappingCurve(t, d, m, 3);
+        var t = e.Tracks.AddAudio();
+        t.Clips.AddAudio(wav, 0);
+        int d = t.Devices.AddAudioEffectIndex(EffectRackKind);
+        var er = t.Devices.EffectRackAt(d);
+        while (er.ChainCount > 0) er.RemoveChain(0);
+        int a = er.AddChain(-1), b = er.AddChain(-1);
+        int u = er.AddAudioEffect(a, Utility);
+        er.SetChainDeviceParameter(a, u, 0, -6f);
+        int q = er.AddAudioEffect(b, Eq3);
+        er.SetChainDeviceParameter(b, q, 0, 6f);
+        er.SetChainZone(a, 0, 63);
+        er.SetChainZone(b, 30, 127);
+        er.SetChainGain(b, 0.7f);
+        er.SetChainPan(a, -0.3f);
+        er.Mode = 2;
+        er.ChainSelect = 0.3f;
+        er.DryWet = 0.7f;
+        er.PdcEnabled = true;
+        er.Volume = 0.9f;
+        er.SetMacroName(0, "Tone");
+        er.SetMacro(0, 0.4f);
+        int m = er.AddMacroMapping(0, b, q, 2, -12f, 12f);
+        er.SetMappingCurve(m, 3);
         return (t, d);
     }
 
@@ -149,19 +152,19 @@ internal static class RackRedesignTests
         return path;
     }
 
-    private static float[] RenderEffect(NotaEngine e)
+    private static float[] RenderEffect(Nota.Engine.Engine e)
     {
         var all = new float[EffectFrames * 2];
         var buf = new float[Block * 2];
-        e.Seek(0);
-        e.Play();
+        e.Transport.Seek(0);
+        e.Transport.Play();
         for (int done = 0; done < EffectFrames; done += Block)
         {
             int n = Math.Min(Block, EffectFrames - done);
             e.RenderOffline(buf, n, Rate);
             Array.Copy(buf, 0, all, done * 2, n * 2);
         }
-        e.Stop();
+        e.Transport.Stop();
         return all;
     }
 
@@ -169,61 +172,63 @@ internal static class RackRedesignTests
 
     private static string F(float v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
 
-    public static string DumpInstrumentRack(NotaEngine e, int t)
+    public static string DumpInstrumentRack(Track t)
     {
+        var ir = t.Rack;
         var s = new StringBuilder();
-        int n = e.RackChainCount(t);
+        int n = ir.ChainCount;
         s.Append($"chains {n}").Append('\n');
         for (int c = 0; c < n; c++)
         {
-            e.RackChainZone(t, c, out int kl, out int kh, out int vl, out int vh);
-            s.Append($"chain {c} name='{e.RackChainName(t, c)}' inst={e.RackChainInstrumentKind(t, c)} " +
-                         $"gain={F(e.RackChainGain(t, c))} pan={F(e.RackChainPan(t, c))} mute={e.RackChainMute(t, c)} " +
-                         $"solo={e.RackChainSolo(t, c)} keys={kl}-{kh} vel={vl}-{vh}").Append('\n');
-            int ip = Math.Min(8, e.RackChainInstrumentParamCount(t, c));
-            for (int p = 0; p < ip; p++) s.Append($"  inst p{p}={F(e.RackChainInstrumentParamGet(t, c, p))}").Append('\n');
-            for (int d = 0; d < e.RackChainDeviceCount(t, c); d++)
+            ir.GetChainZone(c, out int kl, out int kh, out int vl, out int vh);
+            s.Append($"chain {c} name='{ir.GetChainName(c)}' inst={ir.GetChainInstrumentKind(c)} " +
+                         $"gain={F(ir.GetChainGain(c))} pan={F(ir.GetChainPan(c))} mute={ir.IsChainMuted(c)} " +
+                         $"solo={ir.IsChainSoloed(c)} keys={kl}-{kh} vel={vl}-{vh}").Append('\n');
+            int ip = Math.Min(8, ir.GetChainInstrumentParameterCount(c));
+            for (int p = 0; p < ip; p++) s.Append($"  inst p{p}={F(ir.GetChainInstrumentParameter(c, p))}").Append('\n');
+            for (int d = 0; d < ir.GetChainDeviceCount(c); d++)
             {
-                s.Append($"  dev {d} kind={e.RackChainDeviceBuiltinKind(t, c, d)}");
-                for (int p = 0; p < e.RackChainDeviceParamCount(t, c, d); p++)
-                    if (e.RackChainDeviceParamName(t, c, d, p) != "View")   // the card size (#531) is editor state, not a setting
-                        s.Append(' ').Append(F(e.RackChainDeviceParamGet(t, c, d, p)));
+                s.Append($"  dev {d} kind={ir.GetChainDeviceBuiltinKind(c, d)}");
+                for (int p = 0; p < ir.GetChainDeviceParameterCount(c, d); p++)
+                    if (ir.GetChainDeviceParameterName(c, d, p) != "View")   // the card size (#531) is editor state, not a setting
+                        s.Append(' ').Append(F(ir.GetChainDeviceParameter(c, d, p)));
                 s.Append('\n');
             }
         }
-        for (int m = 0; m < 8; m++) s.Append($"macro {m} '{e.RackMacroName(t, m)}' {F(e.RackMacroGet(t, m))}").Append('\n');
-        for (int i = 0; i < e.RackMappingCount(t); i++)
-            if (e.RackTryGetMapping(t, i, out var mm))
-                s.Append($"map {i} m{mm.Macro} c{mm.Chain} d{mm.DeviceIndex} p{mm.ParamIndex} {F(mm.RangeMin)}..{F(mm.RangeMax)} curve={e.RackMappingCurve(t, i)}").Append('\n');
-        s.Append($"volume {F(e.RackVolume(t))} glide {F(e.RackGlide(t))}").Append('\n');
+        for (int m = 0; m < 8; m++) s.Append($"macro {m} '{ir.GetMacroName(m)}' {F(ir.GetMacro(m))}").Append('\n');
+        for (int i = 0; i < ir.MappingCount; i++)
+            if (ir.TryGetMapping(i, out var mm))
+                s.Append($"map {i} m{mm.Macro} c{mm.Chain} d{mm.Device} p{mm.Parameter} {F(mm.RangeMin)}..{F(mm.RangeMax)} curve={ir.GetMappingCurve(i)}").Append('\n');
+        s.Append($"volume {F(ir.Volume)} glide {F(ir.Glide)}").Append('\n');
         return s.ToString();
     }
 
-    public static string DumpEffectRack(NotaEngine e, int t, int d)
+    public static string DumpEffectRack(Track t, int d)
     {
+        var er = t.Devices.EffectRackAt(d);
         var s = new StringBuilder();
-        int n = e.RackDevChainCount(t, d);
+        int n = er.ChainCount;
         s.Append($"chains {n}").Append('\n');
         for (int c = 0; c < n; c++)
         {
-            e.RackDevChainZone(t, d, c, out int lo, out int hi);
-            s.Append($"chain {c} gain={F(e.RackDevChainGain(t, d, c))} pan={F(e.RackDevChainPan(t, d, c))} " +
-                         $"mute={e.RackDevChainMute(t, d, c)} solo={e.RackDevChainSolo(t, d, c)} select={lo}-{hi}").Append('\n');
-            for (int k = 0; k < e.RackDevChainDeviceCount(t, d, c); k++)
+            er.GetChainZone(c, out int lo, out int hi);
+            s.Append($"chain {c} gain={F(er.GetChainGain(c))} pan={F(er.GetChainPan(c))} " +
+                         $"mute={er.IsChainMuted(c)} solo={er.IsChainSoloed(c)} select={lo}-{hi}").Append('\n');
+            for (int k = 0; k < er.GetChainDeviceCount(c); k++)
             {
-                s.Append($"  dev {k} kind={e.RackDevChainDeviceBuiltinKind(t, d, c, k)}");
-                for (int p = 0; p < e.RackDevChainDeviceParamCount(t, d, c, k); p++)
-                    if (e.RackDevChainDeviceParamName(t, d, c, k, p) != "View")   // the card size (#531) is editor state, not a setting
-                        s.Append(' ').Append(F(e.RackDevChainDeviceParamGet(t, d, c, k, p)));
+                s.Append($"  dev {k} kind={er.GetChainDeviceBuiltinKind(c, k)}");
+                for (int p = 0; p < er.GetChainDeviceParameterCount(c, k); p++)
+                    if (er.GetChainDeviceParameterName(c, k, p) != "View")   // the card size (#531) is editor state, not a setting
+                        s.Append(' ').Append(F(er.GetChainDeviceParameter(c, k, p)));
                 s.Append('\n');
             }
         }
-        for (int m = 0; m < 8; m++) s.Append($"macro {m} '{e.RackDevMacroName(t, d, m)}' {F(e.RackDevMacroGet(t, d, m))}").Append('\n');
-        for (int i = 0; i < e.RackDevMappingCount(t, d); i++)
-            if (e.RackDevTryGetMapping(t, d, i, out var mm))
-                s.Append($"map {i} m{mm.Macro} c{mm.Chain} d{mm.DeviceIndex} p{mm.ParamIndex} {F(mm.RangeMin)}..{F(mm.RangeMax)} curve={e.RackDevMappingCurve(t, d, i)}").Append('\n');
-        s.Append($"mode {e.RackDevMode(t, d)} select {F(e.RackDevChainSelect(t, d))} drywet {F(e.RackDevDryWet(t, d))} " +
-                     $"pdc {e.RackDevPdc(t, d)} volume {F(e.RackDevVolume(t, d))}").Append('\n');
+        for (int m = 0; m < 8; m++) s.Append($"macro {m} '{er.GetMacroName(m)}' {F(er.GetMacro(m))}").Append('\n');
+        for (int i = 0; i < er.MappingCount; i++)
+            if (er.TryGetMapping(i, out var mm))
+                s.Append($"map {i} m{mm.Macro} c{mm.Chain} d{mm.Device} p{mm.Parameter} {F(mm.RangeMin)}..{F(mm.RangeMax)} curve={er.GetMappingCurve(i)}").Append('\n');
+        s.Append($"mode {er.Mode} select {F(er.ChainSelect)} drywet {F(er.DryWet)} " +
+                     $"pdc {er.PdcEnabled} volume {F(er.Volume)}").Append('\n');
         return s.ToString();
     }
 
@@ -252,22 +257,22 @@ internal static class RackRedesignTests
             yield break;
         }
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = e.AddInstrumentRackTrack();
-            e.SetPluginState(t, -1, File.ReadAllBytes(Path.Combine(dir, "instrument.bin")));
-            string want = File.ReadAllText(Path.Combine(dir, "instrument.txt")).ReplaceLineEndings("\n"), got = DumpInstrumentRack(e, t);
+            var t = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+            t.Devices.SetPluginState(-1, File.ReadAllBytes(Path.Combine(dir, "instrument.bin")));
+            string want = File.ReadAllText(Path.Combine(dir, "instrument.txt")).ReplaceLineEndings("\n"), got = DumpInstrumentRack(t);
             yield return (got == want, "v8 Instrument Rack blob loads with every setting (zones, mix, macros, per-target curves, glide)"
                                        + (got == want ? "" : $"\n--- want\n{want}--- got\n{got}"));
         }
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = e.AddAudioTrack();
-            e.AddAudioClip(t, ToneFile(), 0);
-            int d = e.AddBuiltinDevice(t, EffectRack);
-            e.SetPluginState(t, d, File.ReadAllBytes(Path.Combine(dir, "effect.bin")));
-            string want = File.ReadAllText(Path.Combine(dir, "effect.txt")).ReplaceLineEndings("\n"), got = DumpEffectRack(e, t, d);
+            var t = e.Tracks.AddAudio();
+            t.Clips.AddAudio(ToneFile(), 0);
+            int d = t.Devices.AddAudioEffectIndex(EffectRackKind);
+            t.Devices.SetPluginState(d, File.ReadAllBytes(Path.Combine(dir, "effect.bin")));
+            string want = File.ReadAllText(Path.Combine(dir, "effect.txt")).ReplaceLineEndings("\n"), got = DumpEffectRack(t, d);
             yield return (got == want, "v8 Audio Effect Rack blob loads with every setting (Select mode, select ranges, dry/wet, PDC)"
                                        + (got == want ? "" : $"\n--- want\n{want}--- got\n{got}"));
             var refAudio = BytesToFloats(File.ReadAllBytes(Path.Combine(dir, "effect.f32")));
@@ -287,84 +292,87 @@ internal static class RackRedesignTests
 
     private static IEnumerable<(bool, string)> MappingRules()
     {
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
 
         // One macro per target: mapping a mapped parameter again moves it, range kept.
-        int t = e.AddInstrumentRackTrack();
-        while (e.RackChainCount(t) > 0) e.RackRemoveChain(t, 0);
-        int a = e.RackAddChain(t, Synth), b = e.RackAddChain(t, Physical);
-        int m = e.RackAddMacroMapping(t, 0, a, -1, 5, 0.2f, 0.7f);
-        int again = e.RackAddMacroMapping(t, 3, a, -1, 5, 0f, 1f);
-        e.RackTryGetMapping(t, again, out var moved);
-        yield return (again == m && e.RackMappingCount(t) == 1 && moved.Macro == 3 && Near(moved.RangeMin, 0.2f) && Near(moved.RangeMax, 0.7f),
-            $"mapping a mapped parameter moves it to the new macro and keeps its range ({e.RackMappingCount(t)} mapping, macro {moved.Macro})");
-        yield return (e.Undo() && e.RackTryGetMapping(t, 0, out var back) && back.Macro == 0, "moving a mapping to another macro is one undo step");
+        var t = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        var ir = t.Rack;
+        while (ir.ChainCount > 0) ir.RemoveChain(0);
+        int a = ir.AddChain(Synth), b = ir.AddChain(Physical);
+        int m = ir.AddMacroMapping(0, a, -1, 5, 0.2f, 0.7f);
+        int again = ir.AddMacroMapping(3, a, -1, 5, 0f, 1f);
+        ir.TryGetMapping(again, out var moved);
+        yield return (again == m && ir.MappingCount == 1 && moved.Macro == 3 && Near(moved.RangeMin, 0.2f) && Near(moved.RangeMax, 0.7f),
+            $"mapping a mapped parameter moves it to the new macro and keeps its range ({ir.MappingCount} mapping, macro {moved.Macro})");
+        yield return (e.History.Undo() && ir.TryGetMapping(0, out var back) && back.Macro == 0, "moving a mapping to another macro is one undo step");
 
         // Deleting a chain drops its mappings and re-indexes the rest.
-        e.RackAddMacroMapping(t, 1, b, -1, 0, 0f, 1f);
-        e.RackRemoveChain(t, a);
-        e.RackTryGetMapping(t, 0, out var left);
-        yield return (e.RackMappingCount(t) == 1 && left.Chain == 0 && left.Macro == 1,
-            $"deleting a chain drops its mappings and shifts the others ({e.RackMappingCount(t)} left, on chain {left.Chain})");
+        ir.AddMacroMapping(1, b, -1, 0, 0f, 1f);
+        ir.RemoveChain(a);
+        ir.TryGetMapping(0, out var left);
+        yield return (ir.MappingCount == 1 && left.Chain == 0 && left.Macro == 1,
+            $"deleting a chain drops its mappings and shifts the others ({ir.MappingCount} left, on chain {left.Chain})");
 
         // The selector as a macro target (Audio Effect Rack): the chain argument is ignored.
-        int at = e.AddAudioTrack();
-        int d = e.AddBuiltinDevice(at, EffectRack);
-        while (e.RackDevChainCount(at, d) < 2) e.RackDevAddChain(at, d, -1);
-        int sm = e.RackDevAddMacroMapping(at, d, 1, 99, RackControl, Selector, 0.2f, 0.8f);
-        e.RackDevMacroSet(at, d, 1, 1f);
-        float hi = e.RackDevChainSelect(at, d);
-        e.RackDevMacroSet(at, d, 1, 0f);
-        float lo = e.RackDevChainSelect(at, d);
+        var at = e.Tracks.AddAudio();
+        int d = at.Devices.AddAudioEffectIndex(EffectRackKind);
+        var er = at.Devices.EffectRackAt(d);
+        while (er.ChainCount < 2) er.AddChain(-1);
+        int sm = er.AddMacroMapping(1, 99, RackControl, Selector, 0.2f, 0.8f);
+        er.SetMacro(1, 1f);
+        float hi = er.ChainSelect;
+        er.SetMacro(1, 0f);
+        float lo = er.ChainSelect;
         yield return (sm >= 0 && Near(hi, 0.8f) && Near(lo, 0.2f),
             string.Create(CultureInfo.InvariantCulture, $"a macro mapped to the selector drives it over its range ({lo:0.##}–{hi:0.##})"));
-        e.RackDevRemoveChain(at, d, 0);
-        yield return (e.RackDevMappingCount(at, d) == 1, "the selector mapping survives deleting a chain");
+        er.RemoveChain(0);
+        yield return (er.MappingCount == 1, "the selector mapping survives deleting a chain");
 
         // Mappings, the selector target and curves survive the blob (v9 round trip).
-        e.RackDevSetMappingCurve(at, d, sm, 2);
-        string before = DumpEffectRack(e, at, d);
-        int at2 = e.AddAudioTrack();
-        int d2 = e.AddBuiltinDevice(at2, EffectRack);
-        e.SetPluginState(at2, d2, e.GetPluginState(at, d));
-        string after = DumpEffectRack(e, at2, d2);
+        er.SetMappingCurve(sm, 2);
+        string before = DumpEffectRack(at, d);
+        var at2 = e.Tracks.AddAudio();
+        int d2 = at2.Devices.AddAudioEffectIndex(EffectRackKind);
+        at2.Devices.SetPluginState(d2, at.Devices.GetPluginState(d));
+        string after = DumpEffectRack(at2, d2);
         yield return (before == after, "a rack blob round-trips its selector mapping and curves" + (before == after ? "" : $"\n{before}\n{after}"));
 
         // A MIDI effect without a state blob reports none and refuses an empty one.
-        int it = e.AddInstrumentTrack();
-        int arp = e.AddMidiEffect(it, 0);
-        yield return (e.MidiEffectGetState(it, arp).Length == 0 && !e.MidiEffectSetState(it, arp, Array.Empty<byte>(), true),
+        var it = e.Tracks.AddInstrument();
+        int arp = it.Devices.AddMidiEffect(0);
+        yield return (it.Devices.GetMidiEffectState(arp).Length == 0 && !it.Devices.SetMidiEffectState(arp, Array.Empty<byte>(), true),
             "a params-only MIDI effect has no state blob");
     }
 
     private static IEnumerable<(bool, string)> KeyParamsTable()
     {
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentRackTrack();
-        while (e.RackChainCount(t) > 0) e.RackRemoveChain(t, 0);
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        var ir = t.Rack;
+        while (ir.ChainCount > 0) ir.RemoveChain(0);
 
         foreach (int k in RackKeyParams.Kinds(RackDeviceFamily.Instrument))
         {
-            int c = e.RackAddChain(t, k);
-            if (c < 0 || e.RackChainInstrumentKind(t, c) != k) { yield return (false, $"instrument kind {k} can be a rack chain"); continue; }
-            int n = e.RackChainInstrumentParamCount(t, c);
-            yield return Check(RackDeviceFamily.Instrument, k, e.RackChainInstrumentName(t, c), n, p => e.RackChainInstrumentParamName(t, c, p));
+            int c = ir.AddChain(k);
+            if (c < 0 || ir.GetChainInstrumentKind(c) != k) { yield return (false, $"instrument kind {k} can be a rack chain"); continue; }
+            int n = ir.GetChainInstrumentParameterCount(c);
+            yield return Check(RackDeviceFamily.Instrument, k, ir.GetChainInstrumentName(c), n, p => ir.GetChainInstrumentParameterName(c, p));
         }
-        int host = e.RackAddChain(t, Synth);
+        int host = ir.AddChain(Synth);
         foreach (int k in RackKeyParams.Kinds(RackDeviceFamily.AudioEffect))
         {
-            int d = e.RackAddChainDevice(t, host, k);
+            int d = ir.AddChainDevice(host, k);
             if (d < 0) { yield return (false, $"audio effect kind {k} can be a chain device"); continue; }
-            int n = e.RackChainDeviceParamCount(t, host, d);
-            yield return Check(RackDeviceFamily.AudioEffect, k, e.RackChainDeviceName(t, host, d), n, p => e.RackChainDeviceParamName(t, host, d, p));
+            int n = ir.GetChainDeviceParameterCount(host, d);
+            yield return Check(RackDeviceFamily.AudioEffect, k, ir.GetChainDeviceName(host, d), n, p => ir.GetChainDeviceParameterName(host, d, p));
         }
-        int it = e.AddInstrumentTrack();
+        var it = e.Tracks.AddInstrument();
         foreach (int k in RackKeyParams.Kinds(RackDeviceFamily.MidiEffect))
         {
-            int m = e.AddMidiEffect(it, k);
+            int m = it.Devices.AddMidiEffect(k);
             if (m < 0) { yield return (false, $"MIDI effect kind {k} exists"); continue; }
-            int n = e.MidiEffectParamCount(it, m);
-            yield return Check(RackDeviceFamily.MidiEffect, k, e.MidiEffectName(it, m), n, p => e.MidiEffectParamName(it, m, p));
+            int n = it.Devices.GetMidiEffectParameterCount(m);
+            yield return Check(RackDeviceFamily.MidiEffect, k, it.Devices.GetMidiEffectName(m), n, p => it.Devices.GetMidiEffectParameterName(m, p));
         }
 
         // A kind without an entry (the Sampler) falls back to its first parameters.
@@ -385,7 +393,7 @@ internal static class RackRedesignTests
 
     // ---- mono / glide (US1) -----------------------------------------------------------
 
-    private static float[] RenderFrames(NotaEngine e, int frames)
+    private static float[] RenderFrames(Nota.Engine.Engine e, int frames)
     {
         var all = new float[frames * 2];
         var buf = new float[Block * 2];
@@ -421,24 +429,25 @@ internal static class RackRedesignTests
 
     private static double Hz(int note) => 440.0 * Math.Pow(2, (note - 69) / 12.0);
 
-    private static int Held(NotaEngine e, int t, int c, out string list)
+    private static int Held(Track t, int c, out string list)
     {
         var buf = new int[16];
-        int n = e.RackChainInstrumentHeldNotes(t, c, buf);
+        int n = t.Rack.ReadChainInstrumentHeldNotes(c, buf);
         list = string.Join(",", buf.Take(Math.Max(0, n)));
         return n;
     }
 
-    private static int PentadRack(NotaEngine e)
+    private static Track PentadRack(Nota.Engine.Engine e)
     {
-        int t = e.AddInstrumentRackTrack();
-        while (e.RackChainCount(t) > 0) e.RackRemoveChain(t, 0);
-        int c = e.RackAddChain(t, Pentad);
-        for (int p = 0; p < e.RackChainInstrumentParamCount(t, c); p++)
+        var t = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        var ir = t.Rack;
+        while (ir.ChainCount > 0) ir.RemoveChain(0);
+        int c = ir.AddChain(Pentad);
+        for (int p = 0; p < ir.GetChainInstrumentParameterCount(c); p++)
         {
-            string n = e.RackChainInstrumentParamName(t, c, p);
-            if (n == "Amp-Env Release" || n == "Amp-Env Attack") e.RackChainInstrumentParamSet(t, c, p, 0f);
-            if (n == "Glide Time") e.RackChainInstrumentParamSet(t, c, p, 0f); // the rack glides, not Pentad
+            string n = ir.GetChainInstrumentParameterName(c, p);
+            if (n == "Amp-Env Release" || n == "Amp-Env Attack") ir.SetChainInstrumentParameter(c, p, 0f);
+            if (n == "Glide Time") ir.SetChainInstrumentParameter(c, p, 0f); // the rack glides, not Pentad
         }
         return t;
     }
@@ -446,52 +455,52 @@ internal static class RackRedesignTests
     private static IEnumerable<(bool, string)> MonoGlide()
     {
         string F2(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = PentadRack(e);
-            e.TrackNoteOn(t, 48, 0.8f);
-            e.TrackNoteOn(t, 60, 0.8f);
+            var t = PentadRack(e);
+            e.Midi.NoteOn(t, 48, 0.8f);
+            e.Midi.NoteOn(t, 60, 0.8f);
             RenderFrames(e, Block * 4);
-            int poly = Held(e, t, 0, out var pl);
-            e.TrackNoteOff(t, 48); e.TrackNoteOff(t, 60);
+            int poly = Held(t, 0, out var pl);
+            e.Midi.NoteOff(t, 48); e.Midi.NoteOff(t, 60);
             RenderFrames(e, Block * 8);
-            yield return (poly == 2 && !e.RackMono(t), $"poly by default: both keys sound ({pl})");
+            yield return (poly == 2 && !t.Rack.Mono, $"poly by default: both keys sound ({pl})");
 
-            e.RackSetMono(t, true);
-            e.TrackNoteOn(t, 48, 0.8f);
+            t.Rack.Mono = true;
+            e.Midi.NoteOn(t, 48, 0.8f);
             RenderFrames(e, Block * 4);
-            e.TrackNoteOn(t, 60, 0.8f);
+            e.Midi.NoteOn(t, 60, 0.8f);
             RenderFrames(e, Block * 4);
-            int mono = Held(e, t, 0, out var ml);
-            yield return (e.RackMono(t) && mono == 1 && ml == "60", $"mono: the last key takes over ({ml})");
-            e.TrackNoteOff(t, 60);
+            int mono = Held(t, 0, out var ml);
+            yield return (t.Rack.Mono && mono == 1 && ml == "60", $"mono: the last key takes over ({ml})");
+            e.Midi.NoteOff(t, 60);
             RenderFrames(e, Block * 4);
-            int back = Held(e, t, 0, out var bl);
+            int back = Held(t, 0, out var bl);
             yield return (back == 1 && bl == "48", $"mono: releasing it returns to the key still held ({bl})");
-            e.TrackNoteOff(t, 48);
+            e.Midi.NoteOff(t, 48);
             RenderFrames(e, Block * 8);
-            yield return (Held(e, t, 0, out _) == 0, "mono: no note left hanging");
+            yield return (Held(t, 0, out _) == 0, "mono: no note left hanging");
         }
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = PentadRack(e);
-            e.RackSetMono(t, true);
-            e.RackSetGlide(t, 0.6f); // 300 ms
-            e.TrackNoteOn(t, 48, 0.8f);
+            var t = PentadRack(e);
+            t.Rack.Mono = true;
+            t.Rack.Glide = 0.6f; // 300 ms
+            e.Midi.NoteOn(t, 48, 0.8f);
             RenderFrames(e, Rate / 4);
-            e.TrackNoteOn(t, 60, 0.8f);
+            e.Midi.NoteOn(t, 60, 0.8f);
             var a = RenderFrames(e, Rate / 2);
             double start = Pitch(a, 0, 2048), end = Pitch(a, Rate * 2 / 5, 2048);
             yield return (start > 0 && start < Hz(60) * 0.8 && Math.Abs(end - Hz(60)) < Hz(60) * 0.04,
                 $"glide: the new note starts near the old pitch and arrives in time ({F2(start)} → {F2(end)} Hz, target {F2(Hz(60))})");
-            e.TrackNoteOff(t, 60); e.TrackNoteOff(t, 48);
+            e.Midi.NoteOff(t, 60); e.Midi.NoteOff(t, 48);
             RenderFrames(e, Block * 8);
 
-            e.RackSetGlide(t, 0f);
-            e.TrackNoteOn(t, 48, 0.8f);
+            t.Rack.Glide = 0f;
+            e.Midi.NoteOn(t, 48, 0.8f);
             RenderFrames(e, Rate / 4);
-            e.TrackNoteOn(t, 60, 0.8f);
+            e.Midi.NoteOn(t, 60, 0.8f);
             var b = RenderFrames(e, Rate / 10);
             double now = Pitch(b, 0, 2048);
             yield return (Math.Abs(now - Hz(60)) < Hz(60) * 0.04, $"no glide at 0 ms: the new note is in tune at once ({F2(now)} Hz)");
@@ -500,60 +509,62 @@ internal static class RackRedesignTests
 
     private static IEnumerable<(bool, string)> DuplicateChain()
     {
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentRackTrack();
-        while (e.RackChainCount(t) > 0) e.RackRemoveChain(t, 0);
-        int a = e.RackAddChain(t, Synth), b = e.RackAddChain(t, Volt);
-        e.RackSetChainZone(t, a, 10, 70, 5, 120);
-        e.RackSetChainGain(t, a, 0.6f);
-        e.RackSetChainName(t, a, "Low");
-        e.RackChainInstrumentParamSet(t, a, 5, 0.3f);
-        int eq = e.RackAddChainDevice(t, a, Eq3);
-        e.RackChainDeviceParamSet(t, a, eq, 1, 0.37f);
-        e.RackAddMacroMapping(t, 0, a, -1, 5, 0.1f, 0.9f);
-        e.RackAddMacroMapping(t, 1, b, -1, 0, 0f, 1f);
-        int d = e.RackDuplicateChain(t, a);
-        e.RackChainZone(t, d, out int kl, out int kh, out int vl, out int vh);
-        bool same = d == 1 && e.RackChainCount(t) == 3 && e.RackChainInstrumentKind(t, d) == Synth && e.RackChainName(t, d) == "Low"
-                    && kl == 10 && kh == 70 && vl == 5 && vh == 120 && Near(e.RackChainGain(t, d), 0.6f)
-                    && e.RackChainDeviceCount(t, d) == 1 && Near(e.RackChainDeviceParamGet(t, d, 0, 1), e.RackChainDeviceParamGet(t, a, eq, 1))
-                    && e.RackChainInstrumentKind(t, 2) == Volt;
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        var ir = t.Rack;
+        while (ir.ChainCount > 0) ir.RemoveChain(0);
+        int a = ir.AddChain(Synth), b = ir.AddChain(Volt);
+        ir.SetChainZone(a, 10, 70, 5, 120);
+        ir.SetChainGain(a, 0.6f);
+        ir.SetChainName(a, "Low");
+        ir.SetChainInstrumentParameter(a, 5, 0.3f);
+        int eq = ir.AddChainDevice(a, Eq3);
+        ir.SetChainDeviceParameter(a, eq, 1, 0.37f);
+        ir.AddMacroMapping(0, a, -1, 5, 0.1f, 0.9f);
+        ir.AddMacroMapping(1, b, -1, 0, 0f, 1f);
+        int d = ir.DuplicateChain(a);
+        ir.GetChainZone(d, out int kl, out int kh, out int vl, out int vh);
+        bool same = d == 1 && ir.ChainCount == 3 && ir.GetChainInstrumentKind(d) == Synth && ir.GetChainName(d) == "Low"
+                    && kl == 10 && kh == 70 && vl == 5 && vh == 120 && Near(ir.GetChainGain(d), 0.6f)
+                    && ir.GetChainDeviceCount(d) == 1 && Near(ir.GetChainDeviceParameter(d, 0, 1), ir.GetChainDeviceParameter(a, eq, 1))
+                    && ir.GetChainInstrumentKind(2) == Volt;
         yield return (same, "duplicate chain: the copy sits after the original with its instrument, devices, zone and mix"
-            + (same ? "" : $" [d={d} n={e.RackChainCount(t)} kind={e.RackChainInstrumentKind(t, d)} name='{e.RackChainName(t, d)}' zone={kl}-{kh}/{vl}-{vh} gain={e.RackChainGain(t, d)} devs={e.RackChainDeviceCount(t, d)} eq={(e.RackChainDeviceCount(t, d) > 0 ? e.RackChainDeviceParamGet(t, d, 0, 1) : -1)} k2={e.RackChainInstrumentKind(t, 2)}]"));
+            + (same ? "" : $" [d={d} n={ir.ChainCount} kind={ir.GetChainInstrumentKind(d)} name='{ir.GetChainName(d)}' zone={kl}-{kh}/{vl}-{vh} gain={ir.GetChainGain(d)} devs={ir.GetChainDeviceCount(d)} eq={(ir.GetChainDeviceCount(d) > 0 ? ir.GetChainDeviceParameter(d, 0, 1) : -1)} k2={ir.GetChainInstrumentKind(2)}]"));
         int onCopy = 0, onVolt = 0;
-        for (int i = 0; i < e.RackMappingCount(t); i++)
-            if (e.RackTryGetMapping(t, i, out var m)) { if (m.Chain == d && m.Macro == 0) onCopy++; if (m.Chain == 2 && m.Macro == 1) onVolt++; }
-        yield return (e.RackMappingCount(t) == 3 && onCopy == 1 && onVolt == 1, "duplicate chain: the copy gets the chain's mappings, later chains keep theirs");
-        yield return (e.Undo() && e.RackChainCount(t) == 2 && e.RackMappingCount(t) == 2, "duplicate chain is one undo step");
+        for (int i = 0; i < ir.MappingCount; i++)
+            if (ir.TryGetMapping(i, out var m)) { if (m.Chain == d && m.Macro == 0) onCopy++; if (m.Chain == 2 && m.Macro == 1) onVolt++; }
+        yield return (ir.MappingCount == 3 && onCopy == 1 && onVolt == 1, "duplicate chain: the copy gets the chain's mappings, later chains keep theirs");
+        yield return (e.History.Undo() && ir.ChainCount == 2 && ir.MappingCount == 2, "duplicate chain is one undo step");
     }
 
     // ---- curves, inverted ranges (US2) -------------------------------------------------
 
     private static IEnumerable<(bool, string)> CurvesAndRanges()
     {
-        using var e = new NotaEngine();
-        int t = e.AddInstrumentRackTrack();
-        while (e.RackChainCount(t) > 0) e.RackRemoveChain(t, 0);
-        int c = e.RackAddChain(t, Synth);
-        int a = e.RackAddMacroMapping(t, 0, c, -1, 5, 0f, 1f);
-        int b = e.RackAddMacroMapping(t, 0, c, -1, 6, 0f, 1f);
-        e.RackSetMappingCurve(t, a, 1);
-        e.RackSetMappingCurve(t, b, 2);
-        yield return (e.RackMappingCurve(t, a) != e.RackMappingCurve(t, b), "one macro can hold different curves per target (the Mixed case)");
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        var ir = t.Rack;
+        while (ir.ChainCount > 0) ir.RemoveChain(0);
+        int c = ir.AddChain(Synth);
+        int a = ir.AddMacroMapping(0, c, -1, 5, 0f, 1f);
+        int b = ir.AddMacroMapping(0, c, -1, 6, 0f, 1f);
+        ir.SetMappingCurve(a, 1);
+        ir.SetMappingCurve(b, 2);
+        yield return (ir.GetMappingCurve(a) != ir.GetMappingCurve(b), "one macro can hold different curves per target (the Mixed case)");
 
-        e.BeginUndoGroup();
-        e.RackSetMappingCurve(t, a, 3);
-        e.RackSetMappingCurve(t, b, 3);
-        e.EndUndoGroup();
-        yield return (e.RackMappingCurve(t, a) == 3 && e.RackMappingCurve(t, b) == 3, "picking a curve for the macro sets every target");
-        yield return (e.Undo() && e.RackMappingCurve(t, a) == 1 && e.RackMappingCurve(t, b) == 2, "picking a curve is one undo step");
+        e.History.BeginGroup();
+        ir.SetMappingCurve(a, 3);
+        ir.SetMappingCurve(b, 3);
+        e.History.EndGroup();
+        yield return (ir.GetMappingCurve(a) == 3 && ir.GetMappingCurve(b) == 3, "picking a curve for the macro sets every target");
+        yield return (e.History.Undo() && ir.GetMappingCurve(a) == 1 && ir.GetMappingCurve(b) == 2, "picking a curve is one undo step");
 
         // min above max inverts: the macro at its top drives the parameter to the range's min end.
-        int inv = e.RackAddMacroMapping(t, 1, c, -1, 7, 0.8f, 0.2f);
-        e.RackMacroSet(t, 1, 1f);
-        float top = e.RackChainInstrumentParamGet(t, c, 7);
-        e.RackMacroSet(t, 1, 0f);
-        float bottom = e.RackChainInstrumentParamGet(t, c, 7);
+        int inv = ir.AddMacroMapping(1, c, -1, 7, 0.8f, 0.2f);
+        ir.SetMacro(1, 1f);
+        float top = ir.GetChainInstrumentParameter(c, 7);
+        ir.SetMacro(1, 0f);
+        float bottom = ir.GetChainInstrumentParameter(c, 7);
         yield return (inv >= 0 && Near(top, 0.2f) && Near(bottom, 0.8f),
             string.Create(CultureInfo.InvariantCulture, $"a range with min above max inverts the response ({bottom:0.##} → {top:0.##})"));
     }
@@ -562,27 +573,28 @@ internal static class RackRedesignTests
 
     private static IEnumerable<(bool, string)> AudioSelect()
     {
-        using var e = new NotaEngine();
-        int t = e.AddAudioTrack();
-        e.AddAudioClip(t, ToneFile(), 0);
-        int d = e.AddBuiltinDevice(t, EffectRack);
-        while (e.RackDevChainCount(t, d) > 0) e.RackDevRemoveChain(t, d, 0);
-        int quiet = e.RackDevAddChain(t, d, -1), loud = e.RackDevAddChain(t, d, -1);
-        int u = e.RackDevAddChainDevice(t, d, quiet, Utility);
-        for (int p = 0; p < e.RackDevChainDeviceParamCount(t, d, quiet, u); p++)
-            if (e.RackDevChainDeviceParamName(t, d, quiet, u, p) == "Mute") e.RackDevChainDeviceParamSet(t, d, quiet, u, p, 1f);
-        e.RackDevSetChainZone(t, d, quiet, 0, 63);
-        e.RackDevSetChainZone(t, d, loud, 64, 127);
-        e.RackDevSetMode(t, d, 2);
-        e.RackDevSetDryWet(t, d, 1f);
-        e.RackDevAddMacroMapping(t, d, 0, 0, RackControl, Selector, 0f, 1f);
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddAudio();
+        t.Clips.AddAudio(ToneFile(), 0);
+        int d = t.Devices.AddAudioEffectIndex(EffectRackKind);
+        var er = t.Devices.EffectRackAt(d);
+        while (er.ChainCount > 0) er.RemoveChain(0);
+        int quiet = er.AddChain(-1), loud = er.AddChain(-1);
+        int u = er.AddAudioEffect(quiet, Utility);
+        for (int p = 0; p < er.GetChainDeviceParameterCount(quiet, u); p++)
+            if (er.GetChainDeviceParameterName(quiet, u, p) == "Mute") er.SetChainDeviceParameter(quiet, u, p, 1f);
+        er.SetChainZone(quiet, 0, 63);
+        er.SetChainZone(loud, 64, 127);
+        er.Mode = 2;
+        er.DryWet = 1f;
+        er.AddMacroMapping(0, 0, RackControl, Selector, 0f, 1f);
 
         float Level(float macro)
         {
-            e.RackDevMacroSet(t, d, 0, macro);
-            e.Seek(0); e.Play();
+            er.SetMacro(0, macro);
+            e.Transport.Seek(0); e.Transport.Play();
             var buf = RenderFrames(e, Rate / 4);
-            e.Stop();
+            e.Transport.Stop();
             double sum = 0;
             for (int i = Rate / 8 * 2; i < buf.Length; i++) sum += buf[i] * buf[i];
             return (float)Math.Sqrt(sum / (buf.Length - Rate / 8 * 2));
@@ -591,67 +603,68 @@ internal static class RackRedesignTests
         yield return (low < 1e-4f && high > 0.02f,
             string.Create(CultureInfo.InvariantCulture, $"a macro on the selector switches which chain plays (rms {low:0.####} → {high:0.###})"));
 
-        int dup = e.RackDevDuplicateChain(t, d, loud);
-        e.RackDevChainZone(t, d, dup, out int lo, out int hi);
-        yield return (dup == 2 && e.RackDevChainCount(t, d) == 3 && lo == 64 && hi == 127, "duplicate chain on an Audio Effect Rack keeps its select range");
+        int dup = er.DuplicateChain(loud);
+        er.GetChainZone(dup, out int lo, out int hi);
+        yield return (dup == 2 && er.ChainCount == 3 && lo == 64 && hi == 127, "duplicate chain on an Audio Effect Rack keeps its select range");
     }
 
     // ---- review follow-ups: undo restores driven values, mono survives edits and switches ----
 
     private static IEnumerable<(bool, string)> EditsKeepState()
     {
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = e.AddInstrumentRackTrack();
-            while (e.RackChainCount(t) > 0) e.RackRemoveChain(t, 0);
-            int c = e.RackAddChain(t, Synth);
-            e.RackMacroSet(t, 0, 0f);
-            e.RackMacroSet(t, 3, 1f);
-            e.RackAddMacroMapping(t, 0, c, -1, 5, 0.2f, 0.7f);
-            float before = e.RackChainInstrumentParamGet(t, c, 5);
-            e.RackAddMacroMapping(t, 3, c, -1, 5, 0.2f, 0.7f); // moves it to macro 3, at its top
-            float moved = e.RackChainInstrumentParamGet(t, c, 5);
-            e.Undo();
-            float undone = e.RackChainInstrumentParamGet(t, c, 5);
-            e.Redo();
-            float redone = e.RackChainInstrumentParamGet(t, c, 5);
+            var t = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+            var ir = t.Rack;
+            while (ir.ChainCount > 0) ir.RemoveChain(0);
+            int c = ir.AddChain(Synth);
+            ir.SetMacro(0, 0f);
+            ir.SetMacro(3, 1f);
+            ir.AddMacroMapping(0, c, -1, 5, 0.2f, 0.7f);
+            float before = ir.GetChainInstrumentParameter(c, 5);
+            ir.AddMacroMapping(3, c, -1, 5, 0.2f, 0.7f); // moves it to macro 3, at its top
+            float moved = ir.GetChainInstrumentParameter(c, 5);
+            e.History.Undo();
+            float undone = ir.GetChainInstrumentParameter(c, 5);
+            e.History.Redo();
+            float redone = ir.GetChainInstrumentParameter(c, 5);
             yield return (Near(before, 0.2f) && Near(moved, 0.7f) && Near(undone, 0.2f) && Near(redone, 0.7f),
                 string.Create(CultureInfo.InvariantCulture, $"undo and redo restore what a macro drives ({before:0.##} → {moved:0.##}, undo {undone:0.##}, redo {redone:0.##})"));
         }
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = PentadRack(e);
-            e.RackSetMono(t, true);
-            e.TrackNoteOn(t, 48, 0.8f);
+            var t = PentadRack(e);
+            t.Rack.Mono = true;
+            e.Midi.NoteOn(t, 48, 0.8f);
             RenderFrames(e, Block * 4);
-            e.RackSetMacroName(t, 0, "Edited");   // an undoable edit swaps the rack object
-            e.TrackNoteOn(t, 60, 0.8f);
+            t.Rack.SetMacroName(0, "Edited");   // an undoable edit swaps the rack object
+            e.Midi.NoteOn(t, 60, 0.8f);
             RenderFrames(e, Block * 4);
-            Held(e, t, 0, out var afterEdit);
-            e.TrackNoteOff(t, 60);
+            Held(t, 0, out var afterEdit);
+            e.Midi.NoteOff(t, 60);
             RenderFrames(e, Block * 4);
-            Held(e, t, 0, out var back);
-            e.TrackNoteOff(t, 48);
+            Held(t, 0, out var back);
+            e.Midi.NoteOff(t, 48);
             RenderFrames(e, Block * 8);
-            yield return (afterEdit == "60" && back == "48" && Held(e, t, 0, out _) == 0,
+            yield return (afterEdit == "60" && back == "48" && Held(t, 0, out _) == 0,
                 $"mono plays on through a rack edit (new key {afterEdit}, back to {back})");
         }
 
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = PentadRack(e);
-            foreach (int p in new[] { 48, 52, 55 }) e.TrackNoteOn(t, p, 0.8f);
+            var t = PentadRack(e);
+            foreach (int p in new[] { 48, 52, 55 }) e.Midi.NoteOn(t, p, 0.8f);
             RenderFrames(e, Block * 4);
-            e.RackSetMono(t, true);
+            t.Rack.Mono = true;
             RenderFrames(e, Block * 4);
-            Held(e, t, 0, out var onSwitch);
-            e.TrackNoteOn(t, 60, 0.8f);
+            Held(t, 0, out var onSwitch);
+            e.Midi.NoteOn(t, 60, 0.8f);
             RenderFrames(e, Block * 4);
-            Held(e, t, 0, out var next);
-            foreach (int p in new[] { 48, 52, 55, 60 }) e.TrackNoteOff(t, p);
+            Held(t, 0, out var next);
+            foreach (int p in new[] { 48, 52, 55, 60 }) e.Midi.NoteOff(t, p);
             RenderFrames(e, Block * 8);
-            yield return (onSwitch == "55" && next == "60" && Held(e, t, 0, out _) == 0,
+            yield return (onSwitch == "55" && next == "60" && Held(t, 0, out _) == 0,
                 $"switching mono on with a chord held keeps only the last key ({onSwitch}, then {next})");
         }
     }

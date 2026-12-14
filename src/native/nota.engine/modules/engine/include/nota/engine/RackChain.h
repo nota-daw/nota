@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace nota::customdevice {
 class ICustomDevice;
@@ -101,12 +102,17 @@ class NOTA_ENGINE_CORE_API Engine::RackChain {
     float deviceParamMax(int32_t slot, int32_t param) const;
     float deviceParamGet(int32_t slot, int32_t param) const;
     void deviceParamSet(int32_t slot, int32_t param, float value);
+    int32_t devicePluginParamCount(int32_t slot) const;
+    std::string devicePluginParamName(int32_t slot, int32_t param) const;
+    float devicePluginParamGet(int32_t slot, int32_t param) const;
+    bool devicePluginParamSet(int32_t slot, int32_t param, float value);
     void setDeviceBypassed(int32_t slot, bool bypassed);
     bool deviceBypassed(int32_t slot) const;
     float deviceGainReduction(int32_t slot) const;
     int32_t deviceScope(int32_t slot, float* out, int32_t maxSamples) const;
     int32_t deviceLayerWave(int32_t slot, int32_t layer, float* out, int32_t maxSamples) const;
     std::string deviceText(int32_t slot, int32_t id) const;
+    std::vector<uint8_t> deviceState(int32_t slot) const;
     void deviceAction(int32_t slot, int32_t id, int32_t iarg, float farg);
 
     int32_t addMidiEffect(int32_t kind);

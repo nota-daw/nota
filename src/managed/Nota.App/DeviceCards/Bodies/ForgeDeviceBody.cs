@@ -47,26 +47,25 @@ internal sealed class ForgeDeviceBody : IDeviceBody
     private static readonly string[] OsNames = { "Off", "2×", "4×", "8×" };
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Saturation";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        int pc = engine.DeviceParamCount(track, di);
-        float P(int p) => p < pc ? engine.DeviceGetParam(track, di, p) : 0.5f;
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) { if (p < pc) engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1)); }
+        var edit = ctx.EditEffect(index);
+        int pc = edit.ParameterCount;
+        float P(int p) => p < pc ? edit.Get(p) : 0.5f;
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) { if (p < pc) edit.Set(p, (float)Math.Clamp(v, 0, 1)); }
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        double Def(int p) => engine.DeviceParamDefault(track, di, p);
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        double Def(int p) => edit.Default(p);
         bool On(int p) => P(p) >= 0.5f;
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         var readouts = new List<Action>();
         // MIDI learn on a control whose param follows the selected stage: rebinds when it moves.
@@ -87,7 +86,7 @@ internal sealed class ForgeDeviceBody : IDeviceBody
         int RouteI() => Math.Clamp((int)Math.Round(P(Routing) * 3), 0, 3);
         int TypeI(int s) => Math.Clamp((int)Math.Round(P(TypeP(s)) * 5), 0, 5);
         bool Single() => RouteI() >= 2;
-        bool Active() => !engine.DeviceBypassed(track, di);
+        bool Active() => !edit.IsBypassed;
         int OsI() => Math.Clamp((int)Math.Round(P(OS) * 3), 0, 3);
 
         // ---- units (Forge.h) ----------------------------------------------------------------
@@ -215,7 +214,7 @@ internal sealed class ForgeDeviceBody : IDeviceBody
             outBox.PointerCaptureLost += (_, _) => { if (od) { od = false; End(OutP(s)); } };
             Learn(outBox, OutP(s));
             ToolTip.SetTip(outBox, MenuKit.Keys(Loc.F("device.forge.stage_output_12_12_db", s + 1)));
-            ValueEntry.Attach(outBox, ValueEntry.DeviceParam(engine, track, di, OutP(s), $"Stage {s + 1} output", OutF, Refresh), outTxt);
+            ValueEntry.Attach(outBox, edit.Field(OutP(s), $"Stage {s + 1} output", OutF, Refresh), outTxt);
 
             readouts.Add(() =>
             {
@@ -255,7 +254,7 @@ internal sealed class ForgeDeviceBody : IDeviceBody
         transfer.ResetRequested += _ => { Reset(Amount); Refresh(); };
         Learn(transfer, Amount);
         ToolTip.SetTip(transfer, MenuKit.Keys(Loc.T("device.forge.input_output_through_the_device")));
-        ValueEntry.Attach(transfer, new ValueField("Amount", () => P(Amount), AmtF, v => Raw(Amount, v), () => Begin(Amount), () => End(Amount), engine.DeviceParamDefault(track, di, Amount)) { After = Refresh });
+        ValueEntry.Attach(transfer, new ValueField("Amount", () => P(Amount), AmtF, v => Raw(Amount, v), () => Begin(Amount), () => End(Amount), edit.Default(Amount)) { After = Refresh });
         var harm = new FgHarmonicsView { Height = 50 };
         ToolTip.SetTip(harm, Loc.T("device.forge.harmonics_2_9_of_a"));
         var graphs = new DockPanel
@@ -353,7 +352,7 @@ internal sealed class ForgeDeviceBody : IDeviceBody
 
         // ---- assemble ---------------------------------------------------------------
         Control root;
-        if (CardLayout.IsMini(ctx, di))
+        if (CardLayout.IsMini(ctx, index))
         {
             // S (#531): the transfer curve and the harmonics over Amount · Wet · Out.
             Control MK(int p, string name, Func<double, string> fmt, bool bipolar = false)
@@ -383,7 +382,7 @@ internal sealed class ForgeDeviceBody : IDeviceBody
         var onArr = new bool[3];
         refreshNow = () =>
         {
-            scN = engine.DeviceScope(track, di, scope, ForgeMath.kScope);
+            scN = edit.ReadScope(scope, ForgeMath.kScope);
             for (int s = 0; s < 3; s++) onArr[s] = On(OnP(s));
             bool single = Single(), active = Active();
             string mainLbl = single ? Loc.F("device.forge.stage", sel + 1, ForgeMath.Role(RouteI(), sel).Split(' ')[0].ToLowerInvariant()) : "static";

@@ -13,8 +13,8 @@ using Avalonia.Controls;
 using Avalonia.Automation;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 using static Nota.App.DeviceCardKit;
 
 namespace Nota.App;
@@ -27,19 +27,19 @@ internal sealed class ExternalMidiInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId;
-        var dest = engine.GetExternalMidi(track) ?? new ExternalMidiDestination("", 1);
+        var track = ctx.TargetTrack;
+        var midi = ctx.Midi;
+        var dest = track?.GetExternalMidi() ?? new ExternalMidiInfo("", 1, "", "");
 
         var status = new TextBlock
         {
-            Text = StatusText(engine, track), TextWrapping = TextWrapping.Wrap,
+            Text = StatusText(track), TextWrapping = TextWrapping.Wrap,
             FontSize = NotaType.DeviceBody, Foreground = NotaPalette.TextSecondary,
             VerticalAlignment = VerticalAlignment.Center,
         };
         ctx.AddDeviceRefresher(() =>
         {
-            string now = StatusText(engine, track);
+            string now = StatusText(track);
             if (status.Text != now) status.Text = now;
         });
 
@@ -57,7 +57,7 @@ internal sealed class ExternalMidiInstrumentCard : IInstrumentCard
             Spacing = NotaSpace.DeviceInsetWide,
             Children =
             {
-                DestinationField(Loc.T("device.external_midi.output"), OutputText(engine, dest), () => OutputMenu(ctx, dest)),
+                DestinationField(Loc.T("device.external_midi.output"), OutputText(midi, dest), () => OutputMenu(ctx, dest)),
                 DestinationField(Loc.T("device.external_midi.channel"), ChannelText(dest.Channel), () => ChannelMenu(ctx, dest)),
                 new Border
                 {
@@ -112,67 +112,72 @@ internal sealed class ExternalMidiInstrumentCard : IInstrumentCard
 
     // ---- text ------------------------------------------------------------------------------
 
-    private static string OutputText(IAudioEngine engine, ExternalMidiDestination d)
+    private static string OutputText(MidiIo? midi, ExternalMidiInfo d)
     {
         // A role shows itself and the port it is bound to: "Stage Synth → Port X" (FR-014).
-        if (d.RoleId.Length > 0 && engine.MidiRoles().FirstOrDefault(r => r.Id == d.RoleId) is { } role)
+        if (midi is null) return Loc.T("device.external_midi.no_output");
+        if (d.RoleId.Length > 0 && midi.GetRoles().FirstOrDefault(r => r.Id == d.RoleId) is { } role)
             return role.OutputUid.Length == 0 ? Loc.F("device.external_midi.role_unbound", role.Name)
-                : Loc.F("device.external_midi.role_port", role.Name, PortName(engine, role.OutputUid, role.OutputName));
+                : Loc.F("device.external_midi.role_port", role.Name, PortName(midi, role.OutputUid, role.OutputName));
         if (d.OutputUid.Length == 0) return Loc.T("device.external_midi.no_output");
-        var connected = engine.MidiOutputs().FirstOrDefault(o => o.Uid == d.OutputUid);
+        var connected = midi.GetOutputs().FirstOrDefault(o => o.Uid == d.OutputUid);
         return connected.Uid is not null ? connected.Name : (d.OutputName.Length > 0 ? d.OutputName : d.OutputUid);
     }
 
     internal static string ChannelText(int channel) =>
-        channel == ExternalMidiDestination.KeepChannels ? Loc.T("device.external_midi.keep_channels") : Loc.F("device.external_midi.channel_n", channel);
+        channel == Nota.Engine.ExternalMidiInfo.KeepChannels ? Loc.T("device.external_midi.keep_channels") : Loc.F("device.external_midi.channel_n", channel);
 
-    private static string StatusText(IAudioEngine engine, int track)
+    private static string StatusText(Track? track)
     {
-        int s = engine.ExternalMidiStatus(track);
+        if (track is not { IsAvailable: true }) return Loc.T("device.external_midi.choose_output");
+        int s = track.ExternalMidiStatus;
         string text = s switch
         {
             1 => Loc.T("device.external_midi.sending"),
             2 => Loc.T("device.external_midi.not_connected"),
             _ => Loc.T("device.external_midi.choose_output"),
         };
-        uint dropped = engine.ExternalMidiDropped(track);
+        uint dropped = track.ExternalMidiDropped;
         return dropped > 0 ? text + " · " + Loc.F("device.external_midi.dropped", dropped) : text;
     }
 
     // ---- menus -----------------------------------------------------------------------------
 
-    private static string PortName(IAudioEngine engine, string uid, string saved)
+    private static string PortName(MidiIo midi, string uid, string saved)
     {
-        var o = engine.MidiOutputs().FirstOrDefault(x => x.Uid == uid);
+        var o = midi.GetOutputs().FirstOrDefault(x => x.Uid == uid);
         return o.Uid is not null ? o.Name : saved.Length > 0 ? saved : uid;
     }
 
-    private static MenuFlyout OutputMenu(DeviceCardContext ctx, ExternalMidiDestination d)
+    private static MenuFlyout OutputMenu(DeviceCardContext ctx, ExternalMidiInfo d)
     {
         var f = new MenuFlyout();
+        if (ctx.Midi is not { } midi) return f;
         // Roles first (specs/115 US4): picking one makes the track follow it.
-        foreach (var r in ctx.Engine.MidiRoles())
+        foreach (var r in midi.GetRoles())
         {
             string id = r.Id;
             string text = r.OutputUid.Length == 0 ? Loc.F("device.external_midi.role_unbound", r.Name)
-                : Loc.F("device.external_midi.role_port", r.Name, PortName(ctx.Engine, r.OutputUid, r.OutputName));
+                : Loc.F("device.external_midi.role_port", r.Name, PortName(midi, r.OutputUid, r.OutputName));
             f.Items.Add(MenuKit.Item(text, d.RoleId == id ? GlyphKind.Check : null, () =>
             {
-                Nota.Application.Midi.MidiOutputRoles.Assign(ctx.Engine, ctx.TrackId, id);
+                if (ctx.TargetTrack is { } track)
+                    Nota.Application.Midi.MidiOutputRoles.Assign(midi, track, id);
                 ctx.NotifyChanged();
                 ctx.RequestRebuild();
             }));
         }
         f.Items.Add(MenuKit.Item(Loc.T("device.external_midi.manage_roles"), null, () =>
         {
+            if (ctx.Tracks is not { } tracks || ctx.Transport is not { } transport) return;
             var owner = (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-            var win = new MidiRolesWindow(ctx.Engine, () => { ctx.NotifyChanged(); });
+            var win = new MidiRolesWindow(tracks, midi, transport, () => { ctx.NotifyChanged(); });
             win.Closed += (_, _) => ctx.RequestRebuild();
             if (owner is not null) _ = win.ShowDialog(owner);
             else win.Show();
         }));
         f.Items.Add(new Separator());
-        var outputs = ctx.Engine.MidiOutputs();
+        var outputs = midi.GetOutputs();
         // The saved port first when it isn't connected: still chosen, shown by its saved name.
         if (d.RoleId.Length == 0 && d.OutputUid.Length > 0 && !outputs.Any(o => o.Uid == d.OutputUid))
             f.Items.Add(MenuKit.Item(Loc.F("device.external_midi.missing_output", d.OutputName.Length > 0 ? d.OutputName : d.OutputUid),
@@ -191,7 +196,7 @@ internal sealed class ExternalMidiInstrumentCard : IInstrumentCard
         return f;
     }
 
-    private static MenuFlyout ChannelMenu(DeviceCardContext ctx, ExternalMidiDestination d)
+    private static MenuFlyout ChannelMenu(DeviceCardContext ctx, ExternalMidiInfo d)
     {
         var f = new MenuFlyout();
         for (int c = 1; c <= 16; c++)
@@ -201,18 +206,19 @@ internal sealed class ExternalMidiInstrumentCard : IInstrumentCard
                 () => SetChannel(ctx, ch)));
         }
         f.Items.Add(new Separator());
-        f.Items.Add(MenuKit.Item(ChannelText(ExternalMidiDestination.KeepChannels),
-            d.Channel == ExternalMidiDestination.KeepChannels ? GlyphKind.Check : null,
-            () => SetChannel(ctx, ExternalMidiDestination.KeepChannels)));
+        f.Items.Add(MenuKit.Item(ChannelText(Nota.Engine.ExternalMidiInfo.KeepChannels),
+            d.Channel == Nota.Engine.ExternalMidiInfo.KeepChannels ? GlyphKind.Check : null,
+            () => SetChannel(ctx, Nota.Engine.ExternalMidiInfo.KeepChannels)));
         return f;
     }
 
     // A port picked by hand leaves any role it followed (specs/115 US4: a role is picked as a role).
     private static void Set(DeviceCardContext ctx, string uid, string name, int channel)
     {
-        var cur = ctx.Engine.GetExternalMidi(ctx.TrackId);
+        if (ctx.TargetTrack is not { IsAvailable: true } track) return;
+        var cur = track.GetExternalMidi();
         if (cur is { } c && c.OutputUid == uid && c.Channel == channel && c.RoleId.Length == 0) return;
-        ctx.Engine.SetExternalMidi(ctx.TrackId, uid, channel, name, "");
+        track.SetExternalMidi(uid, channel, name, "");
         ctx.NotifyChanged();
         ctx.RequestRebuild();
     }
@@ -220,8 +226,9 @@ internal sealed class ExternalMidiInstrumentCard : IInstrumentCard
     // A channel pick changes only the channel: the output, and any role the track follows, stay.
     private static void SetChannel(DeviceCardContext ctx, int channel)
     {
-        if (ctx.Engine.GetExternalMidi(ctx.TrackId) is not { } cur || cur.Channel == channel) return;
-        ctx.Engine.SetExternalMidi(ctx.TrackId, cur.OutputUid, channel, cur.OutputName, cur.RoleId);
+        if (ctx.TargetTrack is not { IsAvailable: true } track) return;
+        if (track.GetExternalMidi() is not { } cur || cur.Channel == channel) return;
+        track.SetExternalMidi(cur.OutputUid, channel, cur.OutputName, cur.RoleId);
         ctx.NotifyChanged();
         ctx.RequestRebuild();
     }

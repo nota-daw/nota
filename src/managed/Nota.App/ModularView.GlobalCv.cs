@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -19,26 +20,25 @@ public sealed partial class ModularView
 
     private ModularGlobalGraph GlobalProjection()
     {
-        var graph = ModularGlobalGraph.Build(_engine);
+        var graph = ModularGlobalGraph.Build(_tracks, _midi);
         foreach (var node in graph.Nodes)
             if (_globalExposedCv.TryGetValue(node.Key, out var parameters))
                 foreach (int p in parameters.Order())
                     if (IsGlobalCvParameter(node, p)) node.Port("param:" + p, PortKind.Cv, true,
-                        GlobalRouteKind.Cv, new GlobalDeviceAccess(_engine, node).Name(p), p);
+                        GlobalRouteKind.Cv, new GlobalDeviceAccess(_tracks, node).Name(p), p);
         return graph;
     }
 
     private bool IsGlobalCvParameter(GlobalNode node, int parameter)
     {
         if (node.Missing || node.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) return false;
-        var access = new GlobalDeviceAccess(_engine, node);
+        var access = new GlobalDeviceAccess(_tracks, node);
         if (!CurrentGlobalTrack(node) || !access.IsCurrent || parameter < 0 || parameter >= access.Count) return false;
         var a = node.Address;
         if (a.Chain < 0) return !IsExcludedParam(a.Track, a.Kind == GlobalNodeKind.Instrument ? 1 : a.Kind == GlobalNodeKind.MidiEffect ? 2 : 0,
             a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot, parameter);
         if (a.Kind != GlobalNodeKind.AudioEffect) return access.Name(parameter) != DeviceView.ParamName;
-        int kind = _engine.RackDevChainDeviceBuiltinKind(a.Track, a.Rack, a.Chain, a.Slot);
-        return kind < 0 ? access.Name(parameter) != DeviceView.ParamName : DeviceView.IsSoundParam(_engine, kind, parameter);
+        return access.RackEffectKind is int kind && TrackOf(a.Track)?.Devices is { } d && DeviceView.IsBuiltinSoundParam(d, kind, parameter);
     }
 
     internal bool ExposeGlobalCvParameter(GlobalNode node, int parameter)
@@ -86,20 +86,21 @@ public sealed partial class ModularView
 
     private bool ApplyGlobalModInput(GlobalNode target, int field, int source)
     {
-        if (!CurrentGlobalTrack(target) || _engine.RoutingObjectId(target.Address.Track, -1, -1, 5, target.Address.Slot) != target.ObjectId)
+        if (!CurrentGlobalTrack(target) || TrackOf(target.Address.Track) is not { } track
+            || track.GetRoutingObjectId(-1, -1, 5, target.Address.Slot) != target.ObjectId)
         { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
-        if (field is 10 or 11 && _engine.ModulatorGet(target.Address.Track, target.Address.Slot, field) == source) return true;
-        if (field is not (10 or 11) || !_engine.SetRoutingModInput(target.Address.Track, target.Address.Slot, field, source))
+        if (field is 10 or 11 && track.Modulation.ReadFieldById(target.Address.Slot, field) == source) return true;
+        if (field is not (10 or 11) || !track.Modulation.SetModulatorInput(target.Address.Slot, field, source))
         { _status.Text = Loc.T("modular.global_local_mod_input"); return false; }
         _selectedEdge = null; Rebuild(); Changed?.Invoke(); return true;
     }
 
-    private CvRouting GlobalCvRoute(GlobalNode source, GlobalPort output, GlobalNode target, int parameter, float depth = 1, int mode = 0)
+    private Nota.Engine.CvRoute GlobalCvRoute(GlobalNode source, GlobalPort output, GlobalNode target, int parameter, float depth = 1, int mode = 0)
     {
         var s = source.Address; var t = target.Address;
         bool mod = s.Kind == GlobalNodeKind.Modulator;
         int p = mod ? -1 : int.Parse(output.Key.AsSpan(6), CultureInfo.InvariantCulture);
-        int slot = t.Kind == GlobalNodeKind.Instrument ? -1 : t.Kind == GlobalNodeKind.MidiEffect ? RackMacroMapping.MidiDeviceBase - t.Slot : t.Slot;
+        int slot = t.Kind == GlobalNodeKind.Instrument ? -1 : t.Kind == GlobalNodeKind.MidiEffect ? RackMapping.MidiDeviceAddress(t.Slot) : t.Slot;
         return new(mod ? 0 : 1, mod ? s.Slot : -1, mod ? -1 : s.Chain < 0 ? s.Slot : s.Rack,
             mod ? -1 : s.Chain, mod || s.Chain < 0 ? -1 : s.Slot, p,
             t.Kind == GlobalNodeKind.Instrument ? 1 : t.Kind == GlobalNodeKind.MidiEffect ? 2 : 0,
@@ -110,14 +111,15 @@ public sealed partial class ModularView
     private bool CommitGlobalCv(GlobalNode source, GlobalPort output, GlobalNode target, int parameter,
         ulong identity = 0, float depth = 1, int mode = 0)
     {
-        if (!CurrentGlobalCvSource(source, output) || !IsGlobalCvParameter(target, parameter))
+        if (!CurrentGlobalCvSource(source, output) || !IsGlobalCvParameter(target, parameter) || TrackOf(source.Address.Track) is not { } srcTrack)
         { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
         var next = GlobalCvRoute(source, output, target, parameter, depth, mode);
-        int before = _engine.CvLinkCount(source.Address.Track);
-        int result = _engine.SetRoutingCv(source.Address.Track, identity, next);
+        var mods = srcTrack.Modulation;
+        int before = mods.CvLinkCount;
+        int result = mods.SetCvRoute(identity, next);
         if (result < 0)
         { _status.Text = result == -2 ? Loc.T("modular.global_cv_duplicate") : Loc.T("modular.global_cv_rejected"); return false; }
-        if (identity == 0 && _engine.CvLinkCount(source.Address.Track) == before)
+        if (identity == 0 && mods.CvLinkCount == before)
         { _status.Text = Loc.T("modular.global_cv_duplicate"); return true; }
         _selectedEdge = null; Rebuild(); Changed?.Invoke(); return true;
     }
@@ -128,7 +130,7 @@ public sealed partial class ModularView
         foreach (var node in onlyTarget is null ? GlobalProjection().Nodes : new[] { onlyTarget }.AsEnumerable())
         {
             if (node.Address.Kind is not (GlobalNodeKind.Instrument or GlobalNodeKind.AudioEffect or GlobalNodeKind.MidiEffect)) continue;
-            var access = new GlobalDeviceAccess(_engine, node); var seen = ParamPickerModel.NewSeen(); bool headed = false;
+            var access = new GlobalDeviceAccess(_tracks, node); var seen = ParamPickerModel.NewSeen(); bool headed = false;
             string group = node.Owner + " / " + node.Title;
             for (int p = 0; p < access.Count; ++p)
             {
@@ -159,20 +161,20 @@ public sealed partial class ModularView
         if (edge.Global is not { Kind: GlobalRouteKind.Cv } route || CurrentGlobalCvEdge(route) is null)
         { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
         if (route.ModInputField >= 0) return ApplyGlobalModInput(route.To, route.ModInputField, -1);
-        if (!_engine.RemoveRoutingCv(route.From.Address.Track, route.Identity)) return false;
+        if (TrackOf(route.From.Address.Track)?.Modulation.RemoveRoutingCv(route.Identity) != true) return false;
         _selectedEdge = null; Rebuild(); Changed?.Invoke(); return true;
     }
 
-    private CvRouting? ReadGlobalCv(GlobalEdge route)
+    private Nota.Engine.CvRoute? ReadGlobalCv(GlobalEdge route)
     {
-        int owner = route.From.Address.Track;
-        for (int i = 0; i < _engine.CvLinkCount(owner); ++i) if (_engine.RoutingCvId(owner, i) == route.Identity)
+        if (TrackOf(route.From.Address.Track)?.Modulation is not { } mods) return null;
+        for (int i = 0; i < mods.CvLinkCount; ++i) if (mods.GetRoutingCvId(i) == route.Identity)
         {
-            var path = _engine.CvLinkPath(owner, i);
-            return new(_engine.CvLinkSourceKind(owner, i), _engine.CvLinkSource(owner, i), _engine.CvLinkSourceDevice(owner, i),
-                path.SourceChain, path.SourceSlot, _engine.CvLinkSourceParam(owner, i), _engine.CvLinkTargetKind(owner, i),
-                _engine.CvLinkTargetTrack(owner, i), _engine.CvLinkDevice(owner, i), path.TargetChain, path.TargetSlot,
-                _engine.CvLinkParam(owner, i), _engine.CvLinkDepth(owner, i), _engine.CvLinkMode(owner, i));
+            var path = mods.GetCvLinkPath(i);
+            return new(mods.GetCvLinkSourceKind(i), mods.GetCvLinkSource(i), mods.GetCvLinkSourceDevice(i),
+                path.SourceChain, path.SourceSlot, mods.GetCvLinkSourceParameter(i), mods.GetCvLinkTargetKind(i),
+                mods.GetCvLinkTargetTrack(i), mods.GetCvLinkDevice(i), path.TargetChain, path.TargetSlot,
+                mods.GetCvLinkParameter(i), mods.GetCvLinkDepth(i), mods.GetCvLinkMode(i));
         }
         return null;
     }

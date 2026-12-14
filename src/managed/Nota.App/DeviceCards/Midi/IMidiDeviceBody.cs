@@ -15,7 +15,7 @@ internal interface IMidiDeviceBody
 
     /// <summary>The card width for this device instance — a body with a size toggle (Nota
     /// Arp S / L) reads its own state. Default: <see cref="Width"/>.</summary>
-    double WidthFor(Nota.Application.IAudioEngine engine, int trackId, int index) => Width;
+    double WidthFor(DeviceCardContext ctx, int index) => Width;
 
     /// <summary>Optional controls shown in the shell header, left of the bypass switch
     /// (Nota Arp: MIDI Learn · tempo · the S / L size toggle). Default: none.</summary>

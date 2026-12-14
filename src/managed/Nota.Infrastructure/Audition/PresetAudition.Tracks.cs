@@ -5,11 +5,13 @@
 // bass) and short genre loops, each composed here from Nota's own factory sounds — a kit for
 // the drums, factory presets for the rest. A track renders part by part into the rig's source
 // on first use and is then kept, normalized to one peak level so an effect compares fairly
-// across tracks, for the rest of the session (see IAuditionRig.CacheSource).
+// across tracks, for the rest of the session (see AuditionRig.CacheSource).
 
+using Nota.Engine;
 using System.Collections.Generic;
 using Nota.Application;
 using Nota.Infrastructure.Kits;
+
 
 namespace Nota.Infrastructure;
 
@@ -150,7 +152,7 @@ public sealed partial class PresetAudition
 
     /// <summary>Makes the track the rig's source: from the session cache, else rendered part
     /// by part (worker thread) and cached.</summary>
-    private bool UseTrack(IAuditionRig rig, DemoTrack t)
+    private bool UseTrack(AuditionRig rig, DemoTrack t)
     {
         string key = "track:" + t.Info.Id;
         if (rig.UseCachedSource(key)) return true;
@@ -165,7 +167,7 @@ public sealed partial class PresetAudition
         return mixed > 0 && rig.CacheSource(key, SourcePeak);
     }
 
-    private bool SetupPart(IAuditionRig rig, string sound)
+    private bool SetupPart(AuditionRig rig, string sound)
     {
         if (sound.StartsWith("kit:", StringComparison.Ordinal))
             return KitCatalog.ById(sound[4..]) is { } kit && SetupKit(rig, kit, rhythm: false);

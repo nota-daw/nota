@@ -74,6 +74,14 @@ void ensureJuceGui() {
 
     // Prime Desktop, LookAndFeel, ShutdownDetector::getListeners(), and static LeakCounters
     // BEFORE registering JuceShutdownGuard so process teardown runs shutdownJuce_GUI() first.
+    {
+        struct PrimeTimer final : private juce::Timer {
+            PrimeTimer() { startTimer(10000); }
+            ~PrimeTimer() override { stopTimer(); }
+            void timerCallback() override {}
+        };
+        const PrimeTimer primeTimer;
+    }
 #if defined(__linux__) || defined(__FreeBSD__)
     const bool hasDisplay = std::getenv("DISPLAY") != nullptr || std::getenv("WAYLAND_DISPLAY") != nullptr;
 #else

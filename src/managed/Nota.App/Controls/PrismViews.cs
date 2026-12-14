@@ -55,8 +55,7 @@ internal sealed class PrismSpectrum : Control, IValueHandles
     private const double TopDb = -6, BottomDb = -96;
     private const double MinGap = 0.0335;   // ⅓ octave in normalized crossover units (log 20 Hz … 20 kHz)
     private static readonly IBrush InFill = PrismInk.Alpha(((ISolidColorBrush)NotaPalette.TextPrimary).Color, 0x12);
-    private readonly IAudioEngine _engine;
-    private readonly int _track, _device;
+    private readonly EffectCardEditing _edit;
     private readonly float[] _buf = new float[FftN];
     private readonly double[] _re = new double[FftN], _im = new double[FftN], _hann = new double[FftN];
     private readonly double[] _inDb = new double[Bins], _outDb = new double[Bins];
@@ -70,9 +69,9 @@ internal sealed class PrismSpectrum : Control, IValueHandles
     public event Action<int>? DragEnded;
     public event Action<int>? BandClicked;
 
-    public PrismSpectrum(IAudioEngine engine, int track, int device)
+    public PrismSpectrum(EffectCardEditing edit)
     {
-        _engine = engine; _track = track; _device = device;
+        _edit = edit;
         for (int i = 0; i < FftN; i++) _hann[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (FftN - 1));
         Array.Fill(_inDb, -120); Array.Fill(_outDb, -120);
         ClipToBounds = true;
@@ -94,7 +93,7 @@ internal sealed class PrismSpectrum : Control, IValueHandles
 
     private void Analyze(int layer, double[] db)
     {
-        int n = _engine.DeviceLayerWave(_track, _device, layer, _buf, FftN);
+        int n = _edit.ReadLayerWave(layer, _buf, FftN);
         if (n < FftN) { for (int k = 1; k < Bins; k++) db[k] = Math.Max(-120, db[k] - 2.5); return; }
         for (int i = 0; i < FftN; i++) { _re[i] = _buf[i] * _hann[i]; _im[i] = 0; }
         Fft(_re, _im);

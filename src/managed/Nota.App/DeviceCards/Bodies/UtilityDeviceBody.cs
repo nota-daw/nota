@@ -49,25 +49,24 @@ internal sealed class UtilityDeviceBody : IDeviceBody
     private static readonly int[] Slopes = { 6, 12, 24 };
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Utility";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
+        var edit = ctx.EditEffect(index);
         var mn = new float[kParams];
         var mx = new float[kParams];
-        for (int p = 0; p < kParams; p++) { mn[p] = engine.DeviceParamMin(track, di, p); mx[p] = engine.DeviceParamMax(track, di, p); if (mx[p] <= mn[p]) mx[p] = mn[p] + 1; }
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, float v) => engine.DeviceSetParam(track, di, p, Math.Clamp(v, mn[p], mx[p]));
+        for (int p = 0; p < kParams; p++) { mn[p] = edit.Minimum(p); mx[p] = edit.Maximum(p); if (mx[p] <= mn[p]) mx[p] = mn[p] + 1; }
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, float v) => edit.Set(p, Math.Clamp(v, mn[p], mx[p]));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
         bool On(int p) => P(p) >= 0.5f;
         int Idx(int p) => Math.Clamp((int)Math.Round(P(p)), (int)mn[p], (int)mx[p]);
 
@@ -91,7 +90,7 @@ internal sealed class UtilityDeviceBody : IDeviceBody
         }
         double N(int p) => ToN(p, P(p));
         void SetN(int p, double n) => Raw(p, (float)FromN(p, n));
-        double DefN(int p) => ToN(p, engine.DeviceParamDefault(track, di, p));
+        double DefN(int p) => ToN(p, edit.Default(p));
 
         var readouts = new List<Action>();
         void RefreshAll() { for (int i = 0; i < readouts.Count; i++) readouts[i](); }
@@ -135,7 +134,7 @@ internal sealed class UtilityDeviceBody : IDeviceBody
         static TextBlock Mono(string t, double fs, IBrush c)
         { var tb = new TextBlock { Text = t, FontSize = fs, Foreground = c, VerticalAlignment = VerticalAlignment.Center }; tb.BindResource(TextBlock.FontFamilyProperty, "Font.Measure"); return tb; }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         // Gauge knob bound to a device param (automation gesture + MIDI learn + live follow).
         Control K(int p, string name, Func<double, string> fmt, IBrush? arc = null, Func<bool>? dim = null, double cellW = 44, double size = 34, bool bipolar = false)
@@ -266,7 +265,7 @@ internal sealed class UtilityDeviceBody : IDeviceBody
         // meets the reference (the input's level or Target) over the last 3 s, in the meter's unit.
         void GainMatch()
         {
-            scN = engine.DeviceScope(track, di, scope, kBandAt);
+            scN = edit.ReadScope(scope, kBandAt);
             double pre = ScDb(S_OutPreMatch), refL = On(MatchTo) ? P(Target) : ScDb(S_InMatch);
             if (pre <= -70 || refL <= -70) return;
             SetP(Gain, (float)Math.Clamp(refL - pre, -24, 24));
@@ -274,7 +273,7 @@ internal sealed class UtilityDeviceBody : IDeviceBody
         void ResetLevels()
         {
             SetP(Gain, 0f);
-            engine.DeviceAction(track, di, 1, 0, 0);
+            edit.SendAction(1, 0, 0);
         }
         string GainMatchTip = Loc.T("device.utility.gain_match_moves_gain_once");
         string ResetTip = Loc.T("device.utility.reset_gain_back_to_0");
@@ -448,7 +447,7 @@ internal sealed class UtilityDeviceBody : IDeviceBody
                 _ => NotaNum.F($"correlation {CorrF(Sc(S_Corr))} · {MonoText()}"),
             };
         });
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(NewField(), null,
                 K(Gain, "GAIN", GainF, cellW: 56), K(Width_, "WIDTH", WidthF, cellW: 56),
                 K(Balance, "BALANCE", BalF, cellW: 56), K(MonoFreq, "MONO", MonoF, dim: () => !On(MonoBelow), cellW: 56))
@@ -463,7 +462,7 @@ internal sealed class UtilityDeviceBody : IDeviceBody
         {
             // The band analysis (an FFT) runs only while a tab that draws it is showing.
             bool bands = centreTab != 2;
-            scN = engine.DeviceScope(track, di, scope, bands ? kScope : kBandAt);
+            scN = edit.ReadScope(scope, bands ? kScope : kBandAt);
             bool haveBands = bands && scN >= kScope && Sc(S_Analysed) > 0.5;
             bool loud = false;
             if (haveBands) for (int b = 0; b < kBands; b++) if (scope[kBandAt + B_Level * kBands + b] > -100) { loud = true; break; }

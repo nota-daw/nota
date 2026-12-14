@@ -5,6 +5,7 @@
 // on any other track they are the track's own rows (a pitch and a name), made the first time
 // from the pitches already in the clip, or from the General MIDI drum notes on an empty clip.
 
+using Nota.Engine;
 using Nota.Application;
 
 namespace Nota.Presentation.Pattern;
@@ -57,7 +58,7 @@ public static class PatternRows
 
     /// <summary>The first row set of a non-rack track, low on top: every semitone of the octaves
     /// the clip's notes span, or C2–B2 when the clip is empty. No names: rows read as notes.</summary>
-    public static List<StoredRow> Seed(IReadOnlyList<NotaNote> notes)
+    public static List<StoredRow> Seed(IReadOnlyList<MidiNote> notes)
     {
         var pitches = new SortedSet<int>();
         foreach (var n in notes) if (n.Pitch is >= 0 and <= 127) pitches.Add(n.Pitch);

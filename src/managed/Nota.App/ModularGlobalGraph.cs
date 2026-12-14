@@ -9,6 +9,7 @@ using System.Linq;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Application.Midi;
+using Nota.Engine;
 using PortKind = Nota.App.ModularView.PortKind;
 
 namespace Nota.App;
@@ -57,22 +58,31 @@ internal sealed class ModularGlobalGraph
 {
     public List<GlobalNode> Nodes { get; } = new();
     public List<GlobalEdge> Edges { get; } = new();
-    private readonly IAudioEngine _engine;
+    private readonly TrackCollection _tracks;
+    private readonly MidiIo _midi;
     private readonly Dictionary<int, GlobalNode> _inputs = new(), _outputs = new(), _midiOutputs = new();
     private readonly Dictionary<GlobalAddress, GlobalNode> _addressed = new();
     private readonly Dictionary<(int Track, int Part), GlobalNode> _partPre = new(), _partPost = new();
     private readonly Dictionary<int, GlobalNode> _instrumentAudio = new();
     private readonly List<(GlobalNode From, GlobalNode To)> _layoutDependencies = new();
     private int _row;
-    private ModularGlobalGraph(IAudioEngine engine) => _engine = engine;
-    public static ModularGlobalGraph Build(IAudioEngine engine)
+    private ModularGlobalGraph(TrackCollection tracks, MidiIo midi)
     {
-        var graph = new ModularGlobalGraph(engine);
-        var tracks = new List<NotaTrackInfo>();
-        for (int i = 0; i < engine.TrackCount; i++) if (engine.TryGetTrackInfo(i, out var t)) tracks.Add(t);
-        foreach (var t in tracks) graph.Track(t, false);
-        graph.Track(new NotaTrackInfo { Id = engine.MasterTrackId, Type = 0, GroupId = -1 }, true);
-        graph.Routes(tracks);
+        _tracks = tracks;
+        _midi = midi;
+    }
+    private Track? TrackOf(int id) => id == _tracks.Master.Id ? _tracks.Master : _tracks.FindById(id);
+
+    public static ModularGlobalGraph Build(TrackCollection collection, MidiIo midi)
+    {
+        var graph = new ModularGlobalGraph(collection, midi);
+        var tracks = new List<(Track Track, TrackSnapshot Snapshot)>();
+        for (int i = 0; i < collection.Count; i++)
+            if (collection.At(i) is { } track && track.TryGetSnapshot(out var t)) tracks.Add((track, t));
+        foreach (var (track, t) in tracks) graph.AddTrack(track, t.Kind, t.GroupId, false);
+        var master = collection.Master;
+        graph.AddTrack(master, TrackKind.Audio, -1, true);
+        graph.Routes(tracks, master);
         graph.LayoutColumns();
         return graph;
     }
@@ -102,11 +112,13 @@ internal sealed class ModularGlobalGraph
 
     private GlobalNode Node(GlobalAddress a, string name, string owner, int column, int row, string suffix = "", string? runtimeKey = null)
     {
-        ulong id = a.Kind is GlobalNodeKind.Input or GlobalNodeKind.Output ? _engine.RoutingObjectId(a.Track, -1, -1, 4, -1)
-            : a.Kind == GlobalNodeKind.Modulator ? _engine.RoutingObjectId(a.Track, -1, -1, 5, a.Slot)
-            : (int)a.Kind <= 3 ? _engine.RoutingObjectId(a.Track, a.Rack, a.Chain, (int)a.Kind, a.Slot) : 0;
+        var tr = TrackOf(a.Track);
+        ulong id = tr is null ? 0
+            : a.Kind is GlobalNodeKind.Input or GlobalNodeKind.Output ? tr.GetRoutingObjectId(-1, -1, 4, -1)
+            : a.Kind == GlobalNodeKind.Modulator ? tr.GetRoutingObjectId(-1, -1, 5, a.Slot)
+            : (int)a.Kind <= 3 ? tr.GetRoutingObjectId(a.Rack, a.Chain, (int)a.Kind, a.Slot) : 0;
         string key = runtimeKey ?? (id > 0 ? $"g:{a.Track}:{(int)a.Kind}:{id}{suffix}" : $"g:{a.DocumentPath}{suffix}");
-        var node = new GlobalNode(key, name, owner, a, column, row) { ObjectId = id, TrackId = _engine.RoutingObjectId(a.Track, -1, -1, 4, -1) };
+        var node = new GlobalNode(key, name, owner, a, column, row) { ObjectId = id, TrackId = tr?.GetRoutingObjectId(-1, -1, 4, -1) ?? 0 };
         node.PersistenceSuffix = suffix;
         Nodes.Add(node);
         if (suffix.Length == 0) _addressed[a] = node;
@@ -116,42 +128,46 @@ internal sealed class ModularGlobalGraph
         int index = -1, int part = -1, bool pre = false, float level = 1)
         => Edges.Add(new(from, fromPort, to, toPort, kind, index, part, pre, level));
 
-    private void Track(NotaTrackInfo track, bool master)
+    private void AddTrack(Track track, TrackKind trackKind, int groupId, bool master)
     {
         int t = track.Id, row = _row, x = 0;
-        string owner = master ? Loc.T("common.master") : _engine.GetTrackName(t);
+        bool isGroup = !master && trackKind == TrackKind.Group;
+        bool isReturn = !master && trackKind == TrackKind.Return;
+        bool isInstrument = !master && trackKind == TrackKind.Instrument;
+        string owner = master ? Loc.T("common.master") : track.Name;
         if (owner.Length == 0) owner = Loc.F("common.track_n", t);
-        string inputName = master || track.IsGroup || track.IsReturn ? Loc.T("modular.tracks_in")
-            : track.IsInstrument ? Loc.T("modular.global_midi_source") : Loc.T("modular.audio_in");
+        string inputName = master || isGroup || isReturn ? Loc.T("modular.tracks_in")
+            : isInstrument ? Loc.T("modular.global_midi_source") : Loc.T("modular.audio_in");
         var input = Node(new(t, -1, -1, GlobalNodeKind.Input, -1), inputName, owner, x++, row);
-        input.Port(track.IsInstrument ? "midi" : "audio", track.IsInstrument ? PortKind.Midi : PortKind.Audio, true);
-        if (master || track.IsGroup || track.IsReturn || !track.IsInstrument)
+        input.Port(isInstrument ? "midi" : "audio", isInstrument ? PortKind.Midi : PortKind.Audio, true);
+        if (master || isGroup || isReturn || !isInstrument)
             input.Port("audio", PortKind.Audio, false, GlobalRouteKind.Main);
-        if (track.IsInstrument) input.Port("midi", PortKind.Midi, false, GlobalRouteKind.Hardware);
+        if (isInstrument) input.Port("midi", PortKind.Midi, false, GlobalRouteKind.Hardware);
         _inputs[t] = input;
         GlobalNode prev = input;
-        string prevPort = track.IsInstrument ? "midi" : "audio";
-        if (track.IsInstrument)
+        string prevPort = isInstrument ? "midi" : "audio";
+        var devices = track.Devices;
+        if (isInstrument)
         {
-            for (int i = 0; i < _engine.TrackMidiEffectCount(t); i++)
+            for (int i = 0; i < devices.MidiEffectCount; i++)
             {
-                var pair = Device(new(t, -1, -1, GlobalNodeKind.MidiEffect, i), _engine.MidiEffectName(t, i), owner,
-                    _engine.MidiEffectKind(t, i), ref x, row, _engine.MidiEffectBypassed(t, i));
+                var pair = Device(new(t, -1, -1, GlobalNodeKind.MidiEffect, i), devices.GetMidiEffectName(i), owner,
+                    devices.GetMidiEffectKind(i), ref x, row, devices.IsMidiEffectBypassed(i));
                 Link(prev, prevPort, pair.In, "midi"); prev = pair.Out; prevPort = "midi";
             }
             _midiOutputs[t] = prev;
             prev.Port("midi", PortKind.Midi, true, GlobalRouteKind.Midi);
-            var instrument = Device(new(t, -1, -1, GlobalNodeKind.Instrument, -1), _engine.DeviceName(t, -1), owner,
-                _engine.TrackInstrumentKind(t), ref x, row, _engine.DeviceBypassed(t, -1));
+            var instrument = Device(new(t, -1, -1, GlobalNodeKind.Instrument, -1), devices.GetAudioEffectName(-1), owner,
+                devices.InstrumentKind, ref x, row, devices.IsAudioEffectBypassed(-1));
             Link(prev, "midi", instrument.In, "midi"); prev = instrument.Out; prevPort = "audio";
             _instrumentAudio[t] = instrument.Out;
             // The legacy internal MIDI source bypasses the receiving track's MIDI effects.
             instrument.In.Port("midi_in", PortKind.Midi, false, GlobalRouteKind.Midi, Loc.T("modular.midi_in"));
         }
-        for (int i = 0; i < _engine.TrackDeviceCount(t); i++)
+        for (int i = 0; i < devices.AudioEffectCount; i++)
         {
-            var pair = Device(new(t, -1, -1, GlobalNodeKind.AudioEffect, i), _engine.DeviceName(t, i), owner,
-                _engine.TrackDeviceBuiltinKind(t, i), ref x, row, _engine.DeviceBypassed(t, i));
+            var pair = Device(new(t, -1, -1, GlobalNodeKind.AudioEffect, i), devices.GetAudioEffectName(i), owner,
+                devices.GetAudioEffectBuiltinKind(i), ref x, row, devices.IsAudioEffectBypassed(i));
             Link(prev, prevPort, pair.In, "audio"); prev = pair.Out; prevPort = "audio";
         }
         var output = Node(new(t, -1, -1, GlobalNodeKind.Output, -1), master ? Loc.T("common.master") : Loc.T("modular.track_output"), owner, x, row)
@@ -161,10 +177,11 @@ internal sealed class ModularGlobalGraph
         Link(prev, prevPort, output, "audio");
         _outputs[t] = output;
         // Modulators are separate nodes, never hidden in a track summary.
-        for (int i = 0; i < _engine.ModulatorCount(t); i++)
+        var mods = track.Modulation;
+        for (int i = 0; i < mods.Count; i++)
         {
-            int id = _engine.ModulatorIdAt(t, i);
-            int kind = _engine.ModulatorKind(t, id);
+            int id = mods.GetIdAt(i);
+            int kind = (int)mods.GetKindById(id);
             var mod = Node(new(t, -1, -1, GlobalNodeKind.Modulator, id), $"{ModularView.ModKindLabel(kind).title} {id}", owner, i, ++_row)
                 .Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
             if (kind == 5) mod.Port("a", PortKind.Cv, false, GlobalRouteKind.Cv, "A").Port("b", PortKind.Cv, false, GlobalRouteKind.Cv, "B");
@@ -182,22 +199,34 @@ internal sealed class ModularGlobalGraph
         else n.Port("midi", PortKind.Midi, false);
         n.Port(midi ? "midi" : "audio", midi ? PortKind.Midi : PortKind.Audio, true);
         n.Port("cv", PortKind.Cv, false, GlobalRouteKind.Cv);
-        int detector = midi ? 0 : _engine.RoutingSidechainKind(a.Track, a.Rack, a.Chain, inst ? 0 : 1, inst ? -1 : a.Slot);
+        var ownerTrack = TrackOf(a.Track);
+        int detector = midi || ownerTrack is null ? 0 : ownerTrack.GetRoutingSidechainKind(a.Rack, a.Chain, inst ? 0 : 1, inst ? -1 : a.Slot);
         if (detector != 0)
             n.Port("key", detector == 2 ? PortKind.Midi : PortKind.Audio, false, GlobalRouteKind.Sidechain,
                 detector == 2 ? Loc.T("modular.global_midi_key") : Loc.T("modular.global_sidechain"));
         IRackAccess? access = null;
         int rack = -1;
-        if (a.Chain == -1)
+        if (_tracks.FindById(a.Track) is { } track)
         {
-            if (inst && kind is 3 or 4) { access = new InstrumentRackAccess(_engine, a.Track); rack = -1; }
-            if (!inst && !midi && kind == 5) { access = new EffectRackAccess(_engine, a.Track, a.Slot); rack = a.Slot; }
-            if (midi && kind == 6) { access = new MidiRackAccess(_engine, a.Track, a.Slot); rack = -1000 - a.Slot; }
-        }
-        else if (inst && kind == 4 && a.Rack == -1)
-        {
-            access = new InstrumentRackAccess(NestedRackEngineProxy.Create(_engine, a.Chain), a.Track);
-            rack = RackMacroMapping.NestedRackBase - a.Chain;
+            if (a.Chain == -1)
+            {
+                if (inst && kind is 3 or 4) access = new InstrumentRackAccess(track.Rack);
+                if (!inst && !midi && kind == 5)
+                {
+                    rack = a.Slot;
+                    access = new EffectRackAccess(track.Devices.EffectRackAt(a.Slot), a.Slot);
+                }
+                if (midi && kind == 6)
+                {
+                    rack = -1000 - a.Slot;
+                    access = new MidiRackAccess(track.Devices.MidiRackAt(a.Slot), a.Slot);
+                }
+            }
+            else if (inst && kind == 4 && a.Rack == -1)
+            {
+                rack = InstrumentRack.NestedRackAddress(a.Chain);
+                access = new EffectRackAccess(track.Rack.NestedRack(a.Chain), rack);
+            }
         }
         return access is null ? (n, n) : Rack(n, access, rack, inst, midi, ref x, row);
     }
@@ -308,12 +337,12 @@ internal sealed class ModularGlobalGraph
         return detail;
     }
 
-    private void Routes(List<NotaTrackInfo> tracks)
+    private void Routes(List<(Track Track, TrackSnapshot Snapshot)> tracks, Track master)
     {
-        foreach (var t in tracks)
+        foreach (var (track, t) in tracks)
         {
-            int dest = _engine.GetTrackMainOutput(t.Id);
-            if (dest == -2) dest = t.GroupId > 0 ? t.GroupId : _engine.MasterTrackId;
+            int dest = track.GetMainOutput();
+            if (dest == -2) dest = t.GroupId > 0 ? t.GroupId : master.Id;
             if (dest == -1) _outputs[t.Id].Detail += " · " + Loc.T("modular.global_main_disconnected");
             else if (_inputs.TryGetValue(dest, out var target)) Link(_outputs[t.Id], "audio", target, "audio", GlobalRouteKind.Main);
             else
@@ -324,16 +353,16 @@ internal sealed class ModularGlobalGraph
                 missing.Port("audio", PortKind.Audio, false, GlobalRouteKind.Main);
                 Link(_outputs[t.Id], "audio", missing, "audio", GlobalRouteKind.Main);
             }
-            foreach (var ret in tracks.Where(v => v.IsReturn))
+            foreach (var (_, ret) in tracks.Where(v => v.Snapshot.Kind == TrackKind.Return))
             {
-                int bus = _engine.TrackReturnIndex(ret.Id);
-                float level = _engine.GetTrackSend(t.Id, bus);
+                int bus = _tracks.GetReturnIndex(ret.Id);
+                float level = track.GetSend(bus);
                 if (level == 0) continue;
                 Link(_outputs[t.Id], "send", _inputs[ret.Id], "audio", GlobalRouteKind.Send, bus, level: level);
             }
-            if (t.Type == 0 && _engine.GetTrackMonitor(t.Id))
+            if (t.Kind == TrackKind.Audio && track.Monitor)
             {
-                int source = _engine.GetTrackRecordInput(t.Id);
+                int source = track.RecordInputSource;
                 if (source > 0 && _outputs.TryGetValue(source, out var monitored))
                 {
                     monitored.Port("monitor", PortKind.Audio, true, GlobalRouteKind.Monitor, Loc.T("modular.global_previous_block"));
@@ -341,10 +370,10 @@ internal sealed class ModularGlobalGraph
                 }
                 else if (source > 0) Missing(source, _inputs[t.Id], "audio", PortKind.Audio, GlobalRouteKind.Monitor);
             }
-            if (t.IsInstrument)
+            if (t.Kind == TrackKind.Instrument)
             {
                 var instrument = _addressed[new(t.Id, -1, -1, GlobalNodeKind.Instrument, -1)];
-                foreach (int source in _engine.GetTrackMidiSources(t.Id))
+                foreach (int source in track.GetMidiSources())
                 {
                     if (_midiOutputs.TryGetValue(source, out var from)) Link(from, "midi", instrument, "midi_in", GlobalRouteKind.Midi);
                     else Missing(source, instrument, "midi_in", PortKind.Midi, GlobalRouteKind.Midi);
@@ -355,7 +384,7 @@ internal sealed class ModularGlobalGraph
         {
             var a = n.Address;
             if (!n.Ports.Any(p => p.Key == "key")) continue;
-            if (!_engine.TryGetRoutingSidechain(a.Track, a.Rack, a.Chain, a.Kind == GlobalNodeKind.Instrument ? 0 : 1,
+            if (TrackOf(a.Track) is not { } ownerTrack || !ownerTrack.TryGetRoutingSidechain(a.Rack, a.Chain, a.Kind == GlobalNodeKind.Instrument ? 0 : 1,
                 a.Kind == GlobalNodeKind.Instrument ? -1 : a.Slot, out var settings)) continue;
             int source = settings.Source, part = settings.Part; bool pre = settings.TapPre;
             var signal = n.Ports.Single(p => p.Key == "key").Signal;
@@ -379,53 +408,58 @@ internal sealed class ModularGlobalGraph
                     else if (_instrumentAudio.TryGetValue(source, out var instrument)) from = instrument;
                 }
                 string port = $"key:{part}:{pre}";
-                string label = part >= 0 ? _engine.TrackPartName(source, part) : pre ? Loc.T("modular.global_pre_effects") : Loc.T("modular.global_post_fader");
+                string label = part >= 0 ? (TrackOf(source)?.Devices.GetPartName(part) ?? "") : pre ? Loc.T("modular.global_pre_effects") : Loc.T("modular.global_post_fader");
                 from.Port(port, PortKind.Audio, true, GlobalRouteKind.Sidechain, label);
                 Link(from, port, n, "key", GlobalRouteKind.Sidechain, part: part, pre: pre);
             }
             else Missing(source, n, "key", PortKind.Audio, GlobalRouteKind.Sidechain, part, pre);
         }
-        foreach (var t in tracks.Append(new NotaTrackInfo { Id = _engine.MasterTrackId }))
+        foreach (var track in tracks.Select(x => x.Track).Append(master))
         {
-            for (int i = 0; i < _engine.CvLinkCount(t.Id); i++)
+            var mods = track.Modulation;
+            for (int i = 0; i < mods.CvLinkCount; i++)
             {
-                int targetTrack = _engine.CvLinkTargetTrack(t.Id, i);
-                if (targetTrack < 0) targetTrack = t.Id;
-                int kind = _engine.CvLinkTargetKind(t.Id, i), dev = _engine.CvLinkDevice(t.Id, i);
-                var path = _engine.CvLinkPath(t.Id, i);
+                int targetTrack = mods.GetCvLinkTargetTrack(i);
+                if (targetTrack < 0) targetTrack = track.Id;
+                int kind = mods.GetCvLinkTargetKind(i), dev = mods.GetCvLinkDevice(i);
+                var path = mods.GetCvLinkPath(i);
                 GlobalAddress address = path.TargetChain >= 0
-                    ? new(targetTrack, dev, path.TargetChain, path.TargetSlot == -1 ? GlobalNodeKind.Instrument : path.TargetSlot <= RackMacroMapping.MidiDeviceBase ? GlobalNodeKind.MidiEffect : GlobalNodeKind.AudioEffect,
-                        path.TargetSlot <= RackMacroMapping.MidiDeviceBase ? RackMacroMapping.MidiDeviceBase - path.TargetSlot : path.TargetSlot)
+                    ? new(targetTrack, dev, path.TargetChain, path.TargetSlot == -1 ? GlobalNodeKind.Instrument : path.TargetSlot <= RackMapping.MidiDeviceBase ? GlobalNodeKind.MidiEffect : GlobalNodeKind.AudioEffect,
+                        path.TargetSlot <= RackMapping.MidiDeviceBase ? RackMapping.MidiDeviceIndex(path.TargetSlot) : path.TargetSlot)
                     : new(targetTrack, -1, -1, kind == 1 ? GlobalNodeKind.Instrument : kind == 2 ? GlobalNodeKind.MidiEffect : GlobalNodeKind.AudioEffect, kind == 1 ? -1 : dev);
                 if (!_addressed.TryGetValue(address, out var to)) continue;
                 GlobalNode? from = null;
-                if (_engine.CvLinkSourceKind(t.Id, i) == 0)
-                    _addressed.TryGetValue(new(t.Id, -1, -1, GlobalNodeKind.Modulator, _engine.CvLinkSource(t.Id, i)), out from);
+                if (mods.GetCvLinkSourceKind(i) == 0)
+                    _addressed.TryGetValue(new(track.Id, -1, -1, GlobalNodeKind.Modulator, mods.GetCvLinkSource(i)), out from);
                 else
                 {
-                    int device = _engine.CvLinkSourceDevice(t.Id, i);
+                    int device = mods.GetCvLinkSourceDevice(i);
                     GlobalAddress source = path.SourceChain >= 0
-                        ? NestedAddress(t.Id, device, path.SourceChain, path.SourceSlot)
-                        : new(t.Id, -1, -1, GlobalNodeKind.AudioEffect, device);
+                        ? NestedAddress(track.Id, device, path.SourceChain, path.SourceSlot)
+                        : new(track.Id, -1, -1, GlobalNodeKind.AudioEffect, device);
                     _addressed.TryGetValue(source, out from);
                 }
                 if (from is null) continue;
-                string sourcePort = _engine.CvLinkSourceKind(t.Id, i) == 0 ? "cv" : $"param:{_engine.CvLinkSourceParam(t.Id, i)}";
+                int sourceParam = mods.GetCvLinkSourceParameter(i);
+                int targetParam = mods.GetCvLinkParameter(i);
+                string sourcePort = mods.GetCvLinkSourceKind(i) == 0 ? "cv" : $"param:{sourceParam}";
                 from.Port(sourcePort, PortKind.Cv, true, GlobalRouteKind.Cv,
-                    sourcePort == "cv" ? "CV" : GlobalParamName(from.Address, _engine.CvLinkSourceParam(t.Id, i)));
-                string targetPort = $"cv:{i}:{t.Id}";
-                to.Port(targetPort, PortKind.Cv, false, GlobalRouteKind.Cv, GlobalParamName(to.Address, _engine.CvLinkParam(t.Id, i)), _engine.CvLinkParam(t.Id, i));
+                    sourcePort == "cv" ? "CV" : GlobalParamName(from.Address, sourceParam));
+                string targetPort = $"cv:{i}:{track.Id}";
+                to.Port(targetPort, PortKind.Cv, false, GlobalRouteKind.Cv, GlobalParamName(to.Address, targetParam), targetParam);
                 Edges.Add(new(from, sourcePort, to, targetPort, GlobalRouteKind.Cv, RouteIndex: i,
-                    Identity: _engine.RoutingCvId(t.Id, i), Parameter: _engine.CvLinkParam(t.Id, i)));
+                    Identity: mods.GetRoutingCvId(i), Parameter: targetParam));
             }
         }
         foreach (var mod in Nodes.Where(n => n.Address.Kind == GlobalNodeKind.Modulator).ToArray())
         {
-            int kind = _engine.ModulatorKind(mod.Address.Track, mod.Address.Slot);
+            if (TrackOf(mod.Address.Track) is not { } modTrack) continue;
+            var mods = modTrack.Modulation;
+            int kind = (int)mods.GetKindById(mod.Address.Slot);
             if (kind is not (5 or 6)) continue;
             for (int field = 10; field <= (kind == 5 ? 11 : 10); field++)
             {
-                int source = (int)Math.Round(_engine.ModulatorGet(mod.Address.Track, mod.Address.Slot, field));
+                int source = (int)Math.Round(mods.ReadFieldById(mod.Address.Slot, field));
                 if (source < 0) continue;
                 if (!_addressed.TryGetValue(new(mod.Address.Track, -1, -1, GlobalNodeKind.Modulator, source), out var from))
                 {
@@ -436,7 +470,7 @@ internal sealed class ModularGlobalGraph
                 Edges.Add(new(from, "cv", mod, field == 10 ? "a" : "b", GlobalRouteKind.Cv, ModInputField: field));
             }
         }
-        foreach (var row in MidiRoutesQuery.Rows(_engine))
+        foreach (var row in MidiRoutesQuery.Rows(_tracks, _midi))
         {
             var input = _inputs[row.TrackId];
             if (row.AllInputs)
@@ -465,18 +499,19 @@ internal sealed class ModularGlobalGraph
         }
     }
     private static GlobalAddress NestedAddress(int track, int rack, int chain, int slot)
-        => new(track, rack, chain, slot == -1 ? GlobalNodeKind.Instrument : slot <= RackMacroMapping.MidiDeviceBase ? GlobalNodeKind.MidiEffect : GlobalNodeKind.AudioEffect,
-            slot <= RackMacroMapping.MidiDeviceBase ? RackMacroMapping.MidiDeviceBase - slot : slot);
+        => new(track, rack, chain, slot == -1 ? GlobalNodeKind.Instrument : slot <= RackMapping.MidiDeviceBase ? GlobalNodeKind.MidiEffect : GlobalNodeKind.AudioEffect,
+            slot <= RackMapping.MidiDeviceBase ? RackMapping.MidiDeviceIndex(slot) : slot);
 
     private string GlobalParamName(GlobalAddress a, int param)
     {
+        if (TrackOf(a.Track) is not { } track) return "";
         if (a.Chain < 0) return a.Kind switch
         {
-            GlobalNodeKind.Instrument => _engine.PluginParamName(a.Track, -1, param),
-            GlobalNodeKind.MidiEffect => _engine.MidiEffectParamName(a.Track, a.Slot, param),
-            _ => _engine.DeviceParamName(a.Track, a.Slot, param),
+            GlobalNodeKind.Instrument => track.Devices.GetPluginParameterName(-1, param),
+            GlobalNodeKind.MidiEffect => track.Devices.GetMidiEffectParameterName(a.Slot, param),
+            _ => track.Devices.GetAudioEffectParameterName(a.Slot, param),
         };
-        IRackAccess access = GlobalDeviceAccess.RackFor(_engine, a);
+        IRackAccess access = RackFor(track, a.Rack);
         return a.Kind switch
         {
             GlobalNodeKind.Instrument => access.ChainInstrumentParamName(a.Chain, param),
@@ -484,6 +519,11 @@ internal sealed class ModularGlobalGraph
             _ => access.ChainDeviceParamName(a.Chain, a.Slot, param),
         };
     }
+
+    private static IRackAccess RackFor(Track track, int rack) => InstrumentRack.NestedRackChain(rack) is int outerChain
+        ? new EffectRackAccess(track.Rack.NestedRack(outerChain), rack)
+        : rack <= -1000 ? new MidiRackAccess(track.Devices.MidiRackAt(-1000 - rack), -1000 - rack)
+        : rack < 0 ? new InstrumentRackAccess(track.Rack) : new EffectRackAccess(track.Devices.EffectRackAt(rack), rack);
 
     // Main/MIDI/sends flow left-to-right. Sidechains/CV can deliberately run backwards,
     // so they do not impose ordering on a presentation layout.

@@ -24,6 +24,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Nota.Engine;
 using Nota.Application;
 using Nota.Application.Localization;
 using static Nota.App.DeviceCardKit;
@@ -42,7 +43,7 @@ internal sealed class StrataDeviceBody : IDeviceBody
     private const double MinDb = -24, MaxDb = 12;
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
 
     // Set tempo from loop (#372): the song takes the loop's tempo when the first pass closes,
@@ -50,14 +51,7 @@ internal sealed class StrataDeviceBody : IDeviceBody
     // removing devices shifts the index, so the watch follows the Strata by its instance id.
     private const int StrataKind = 15, LayerRecording = 2;   // Strata::LS_Rec
     private const int S_Id = S_Pending + 1;
-    private static readonly HashSet<(IAudioEngine, int, int)> TempoWatch = new();
-
-    private static float InstanceAt(IAudioEngine engine, int track, int di, float[] sc, out int n)
-    {
-        n = di < engine.TrackDeviceCount(track) && engine.TrackDeviceBuiltinKind(track, di) == StrataKind
-            ? engine.DeviceScope(track, di, sc, sc.Length) : 0;
-        return n > S_Id ? sc[S_Id] : 0f;
-    }
+    private static readonly HashSet<int> TempoWatch = new();
 
     // One cycle of a Strata state blob as Strata plays it, written as a 32-bit float WAV: the
     // layers mixed at their gains and the feedback's fade (the layer being recorded is unfinished
@@ -102,49 +96,51 @@ internal sealed class StrataDeviceBody : IDeviceBody
     // or not (a loop started from the assistant or on a track that isn't selected).
     private static DispatcherTimer? _tempoScan;
 
-    public static void StartTempoScan(IAudioEngine engine)
+    public static void StartTempoScan(TrackCollection tracks, Transport transport)
     {
         if (_tempoScan is not null) return;
-        var sc = new float[S_Id + 1];
+        var scope = new float[S_Id + 1];
         _tempoScan = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _tempoScan.Tick += (_, _) =>
         {
-            for (int i = 0; i < engine.TrackCount; i++)
+            for (int i = 0; i < tracks.Count; i++)
             {
-                if (!engine.TryGetTrackInfo(i, out var ti)) continue;
-                int count = engine.TrackDeviceCount(ti.Id);
-                for (int di = 0; di < count; di++)
+                if (tracks.At(i) is not { } track) continue;
+                var devices = track.Devices;
+                for (int index = 0; index < devices.AudioEffectCount; index++)
                 {
-                    if (engine.TrackDeviceBuiltinKind(ti.Id, di) != StrataKind) continue;
-                    int n = engine.DeviceScope(ti.Id, di, sc, sc.Length);
-                    if (n > S_LoopBpm && (int)sc[0] == M_Rec && sc[S_LoopBpm] <= 0 && engine.DeviceGetParam(ti.Id, di, SetTempo) > 0.5f)
-                        WatchTempo(engine, ti.Id, di);
+                    if (devices.GetAudioEffectBuiltinKind(index) != StrataKind) continue;
+                    int count = devices.ReadAudioEffectScope(index, scope, scope.Length);
+                    if (count <= S_Id || !RecordingFirstPass(scope) || TempoWatch.Contains((int)scope[S_Id])
+                        || devices.GetAudioEffectParameter(index, SetTempo) <= 0.5f || devices.AudioEffectAt(index) is not { } effect)
+                        continue;
+
+                    WatchTempo(transport.SetBpm,
+                        buffer => effect.TryGetIndex(out int slot) ? devices.ReadAudioEffectScope(slot, buffer, buffer.Length) : 0,
+                        () => effect.TryGetIndex(out int slot) && devices.GetAudioEffectParameter(slot, SetTempo) > 0.5f);
                 }
             }
         };
         _tempoScan.Start();
     }
 
-    private static void WatchTempo(IAudioEngine engine, int track, int di)
+    private static bool RecordingFirstPass(float[] scope) => (int)scope[0] == M_Rec && scope[S_LoopBpm] <= 0;
+
+    private static void WatchTempo(Action<double> setBpm, Func<float[], int> readScope, Func<bool> enabled)
     {
-        var sc = new float[S_Id + 1];
-        float id = InstanceAt(engine, track, di, sc, out _);
-        if (id <= 0 || !TempoWatch.Add((engine, track, (int)id))) return;
+        var scope = new float[S_Id + 1];
+        int id = readScope(scope) > S_Id ? (int)scope[S_Id] : 0;
+        if (id <= 0 || !TempoWatch.Add(id)) return;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         timer.Tick += (_, _) =>
         {
-            int n;
-            if (InstanceAt(engine, track, di, sc, out n) != id)
-            {
-                int count = engine.TrackDeviceCount(track);   // moved: find it again
-                for (di = 0; di < count && InstanceAt(engine, track, di, sc, out n) != id; di++) { }
-                if (di >= count) n = 0;                        // removed
-            }
-            if (n > S_LoopBpm && (int)sc[0] == M_Rec && sc[S_LoopBpm] <= 0) return;   // still on the first pass
+            bool current = readScope(scope) > S_Id && scope[S_Id] == id;
+            if (current && RecordingFirstPass(scope)) return;
+
             timer.Stop();
-            TempoWatch.Remove((engine, track, (int)id));
-            float lb = n > S_LoopBpm && sc[3] > 0 ? sc[S_LoopBpm] : 0f;            // closed (not cleared or gone)
-            if (lb >= 20 && lb <= 300 && engine.DeviceGetParam(track, di, SetTempo) > 0.5f) engine.SetBpm(Math.Round(lb, 2));
+            TempoWatch.Remove(id);
+            float bpm = current && scope[3] > 0 ? scope[S_LoopBpm] : 0f;
+            if (bpm is >= 20 and <= 300 && enabled()) setBpm(Math.Round(bpm, 2));
         };
         timer.Start();
     }
@@ -154,12 +150,14 @@ internal sealed class StrataDeviceBody : IDeviceBody
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine; int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        float Mn(int p) => engine.DeviceParamMin(track, di, p);
-        float Mx(int p) => engine.DeviceParamMax(track, di, p);
-        void SetR(int p, float v) => engine.DeviceSetParam(track, di, p, v);
-        void Act(int id, int iarg = 0, float farg = 0) => engine.DeviceAction(track, di, id, iarg, farg);
+        var edit = ctx.EditEffect(index);
+        var trackDevices = ctx.TargetTrack?.Devices;
+        var insert = edit.IsChainEffect ? null : trackDevices?.AudioEffectAt(index);
+        float P(int p) => edit.Get(p);
+        float Mn(int p) => edit.Minimum(p);
+        float Mx(int p) => edit.Maximum(p);
+        void SetR(int p, float v) => edit.Set(p, v);
+        void Act(int id, int iarg = 0, float farg = 0) => edit.SendAction(id, iarg, farg);
         bool On(int p) => P(p) > 0.5f;
 
         var readouts = new List<Action>();
@@ -279,10 +277,10 @@ internal sealed class StrataDeviceBody : IDeviceBody
             double ValOf(double n) { double x = lmn + Math.Clamp(n, 0, 1) * lspan; return log ? Math.Exp(x) : x; }
             float def = p switch { Feedback => 100f, Speed => 1f, _ => 0f };
             var row = SliderRow(name, () => NormOf(P(p)), n => SetR(p, (float)ValOf(n)), () => fmt(P(p)), out var sync,
-                begin: () => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, ""),
-                end: () => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, ""),
+                begin: () => edit.Begin(p),
+                end: () => edit.End(p),
                 reset: () => SetR(p, def), labelWidth: 54, valueWidth: 40, textAt: n => fmt(ValOf(n)));
-            MidiLearn.Bind(row, MidiTarget.DeviceParam(track, di, p), name);
+            edit.Learn(row, p, name);
             readouts.Add(sync);
             return row;
         }
@@ -291,13 +289,13 @@ internal sealed class StrataDeviceBody : IDeviceBody
             int n = names.Length;
             var seg = Segments(names, () => Math.Clamp((int)Math.Round(P(p)), 0, n - 1), iv => SetR(p, iv), out var sync);
             readouts.Add(sync);
-            MidiLearn.Bind(seg, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(seg, p, edit.Name(p));
             return seg;
         }
         Control Toggle(int p, string label, string tip)
         {
             var b = Switch(label, () => On(p), () => SetR(p, On(p) ? 0f : 1f), out var sync);
-            MidiLearn.Bind(b, MidiTarget.DeviceParam(track, di, p), label);
+            edit.Learn(b, p, label);
             ToolTip.SetTip(b, tip);
             readouts.Add(sync); return b;
         }
@@ -361,7 +359,7 @@ internal sealed class StrataDeviceBody : IDeviceBody
             if (top is null) return;
             // The loop as it is when Export is pressed; the mix and the file are made off the UI
             // thread (a long loop at a high rate is hundreds of MB of audio).
-            var blob = engine.DeviceGetState(track, di);
+            var blob = edit.CaptureState();
             if (blob.Length < 20 || BitConverter.ToInt32(blob, 8) <= 0 || BitConverter.ToInt32(blob, 16) <= 0) return;   // nothing recorded
             float fb = Math.Clamp(P(Feedback) * 0.01f, 0f, 1f);
             double speed = Math.Clamp(P(Speed), 0.25f, 4f);
@@ -400,10 +398,11 @@ internal sealed class StrataDeviceBody : IDeviceBody
         };
         // A small fingerprint of one take: the layer's peak envelope (a finished layer is never
         // rewritten, so a slot recorded again reads differently). Reads that layer only.
-        float[] TakePrint(int dev, int k)
+        float[] TakePrint(int k, int? insertSlot = null)
         {
             var w = new float[512];
-            int n = engine.DeviceLayerWave(track, dev, k, w, w.Length);
+            int n = insertSlot is int slot ? trackDevices!.ReadAudioEffectLayerWave(slot, k, w, w.Length)
+                : edit.ReadLayerWave(k, w, w.Length);
             return n > 0 ? w[..n] : Array.Empty<float>();
         }
         void ShowLayerMenu(int k, Control anchor)
@@ -432,12 +431,11 @@ internal sealed class StrataDeviceBody : IDeviceBody
         {
             var top = root is null ? null : TopLevel.GetTopLevel(root);
             if (top is null) return;
-            float id = scN > S_Id ? scope[S_Id] : 0f;   // follow this Strata if devices move while the dialog is open
             var now = LayerNow(k);
             if (now != Nota.Infrastructure.StrataLayerExportResult.Written) { ctx.Status(Outcome(now, k, "")); return; }
             // The take chosen now, by its fingerprint: the slot may be undone and recorded again while
             // the dialog is open.
-            var chosen = TakePrint(di, k);
+            var chosen = TakePrint(k);
             var file = await top.PickSaveFileAsync(new FilePickerSaveOptions
             {
                 Title = Loc.F("device.strata.export_layer_title", k + 1),
@@ -447,19 +445,16 @@ internal sealed class StrataDeviceBody : IDeviceBody
             });
             string? path = file?.TryGetLocalPath();
             if (path is null) return;
-            int at = di;
-            if (id > 0)
+            int? insertSlot = null;
+            if (insert is not null && insert.TryGetIndex(out int indexNow))
+                insertSlot = indexNow;
+            if (!edit.IsAvailable || (insert is not null && insertSlot is null)
+                || !TakePrint(k, insertSlot).AsSpan().SequenceEqual(chosen))
             {
-                var sc = new float[S_Id + 1];
-                int count = engine.TrackDeviceCount(track);
-                if (InstanceAt(engine, track, at, sc, out _) != id)
-                    for (at = 0; at < count && InstanceAt(engine, track, at, sc, out _) != id; at++) { }
-                if (at >= count) { ctx.Status(Loc.F("device.strata.layer_gone", k + 1)); return; }
+                ctx.Status(Loc.F("device.strata.layer_gone", k + 1));
+                return;
             }
-            if (!TakePrint(at, k).AsSpan().SequenceEqual(chosen))
-            { ctx.Status(Loc.F("device.strata.layer_gone", k + 1)); return; }   // gone, or the slot holds another take now
-            // The layer as it is now, read from the device state (what a saved project keeps).
-            var blob = engine.DeviceGetState(track, at);
+            var blob = insertSlot is int slot ? trackDevices!.GetAudioEffectState(slot) : edit.CaptureState();
             var r = await System.Threading.Tasks.Task.Run(() => Nota.Infrastructure.StrataLayerExport.WriteLayerWav(blob, k, path));
             ctx.Status(Outcome(r, k, path));
         }
@@ -476,7 +471,7 @@ internal sealed class StrataDeviceBody : IDeviceBody
         // ---------- live refresh ----------
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, scope.Length);
+            scN = edit.ReadScope(scope, scope.Length);
             if (scN < 6) return;
             int mode = (int)Sc(0), loopBars = Math.Max(0, (int)Sc(1)), lc = (int)Sc(3), recL = (int)Sc(4);
             float phase = Sc(2), recProg = Sc(5);
@@ -488,7 +483,8 @@ internal sealed class StrataDeviceBody : IDeviceBody
             int quant = Math.Clamp((int)Math.Round(P(Quantize)), 0, 2);
 
             // Set tempo from loop: when the first pass closes, the song takes the loop's tempo.
-            if (firstPass && On(SetTempo)) WatchTempo(engine, track, di);
+            if (edit.IsChainEffect && firstPass && On(SetTempo) && scN > S_Id && !TempoWatch.Contains((int)scope[S_Id]) && ctx.Transport is { } transport)
+                WatchTempo(transport.SetBpm, buffer => edit.ReadScope(buffer, buffer.Length), () => On(SetTempo));
 
             // Counter + beat ticks (a tick per beat, or per bar for a long loop).
             if (counting) barNum.Text = NotaNum.F($"−{countIn}");
@@ -563,7 +559,7 @@ internal sealed class StrataDeviceBody : IDeviceBody
                 muteBtns[k].BorderBrush = muted ? NotaPalette.Mute : NotaPalette.BorderStrong;
                 mtxt.Foreground = muted ? NotaPalette.InkOn(NotaPalette.Mute) : TextTertiary;
                 layerRows[k].Background = rec ? NotaPalette.Wash(NotaPalette.Record, 0x14) : Sunken;
-                int wn = engine.DeviceLayerWave(track, di, k, waveBuf, waveBuf.Length);
+                int wn = edit.ReadLayerWave(k, waveBuf, waveBuf.Length);
                 var env = new float[Math.Max(1, wn)];
                 for (int i = 0; i < wn; i++) env[i] = Math.Clamp(waveBuf[i], 0f, 1f);
                 byte a = (byte)(0xE6 - (lc - 1 - k) * shadeStep);   // older layers fade, as Feedback sinks them
@@ -579,7 +575,7 @@ internal sealed class StrataDeviceBody : IDeviceBody
 
         // ---------- S (#531): the bar counter and the beat ticks over the four transport actions
         // and Feedback · Input gain · Speed ----------
-        if (CardLayout.IsMini(ctx, di))
+        if (CardLayout.IsMini(ctx, index))
         {
             Control MiniKnob(int p, string name, Func<double, string> fmt, bool log)
             {
@@ -588,11 +584,11 @@ internal sealed class StrataDeviceBody : IDeviceBody
                 double NormOf(double v) { double x = log ? Math.Log(Math.Clamp(v, mn, mx)) : Math.Clamp(v, mn, mx); return (x - lmn) / Math.Max(1e-9, lspan); }
                 double ValOf(double n) { double x = lmn + Math.Clamp(n, 0, 1) * lspan; return log ? Math.Exp(x) : x; }
                 var val = new TextBlock { Foreground = TextPrimary, FontFamily = NotaFonts.ValuesFamily };
-                var knob = new Knob(NormOf(P(p)), 1.0) { Accent = true, Default = NormOf(engine.DeviceParamDefault(track, di, p)), Width = 34, Height = 34 };
+                var knob = new Knob(NormOf(P(p)), 1.0) { Accent = true, Default = NormOf(edit.Default(p)), Width = 34, Height = 34 };
                 knob.ValueChanged += n => { SetR(p, (float)ValOf(n)); val.Text = fmt(P(p)); };
-                knob.GestureBegin += () => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-                knob.GestureEnd += () => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-                MidiLearn.Bind(knob, MidiTarget.DeviceParam(track, di, p), name);
+                knob.GestureBegin += () => edit.Begin(p);
+                knob.GestureEnd += () => edit.End(p);
+                edit.Learn(knob, p, name);
                 readouts.Add(() => { if (!knob.Dragging) { double c = NormOf(P(p)); if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c; } val.Text = fmt(P(p)); });
                 return KnobCell(name, knob, val, 60);
             }

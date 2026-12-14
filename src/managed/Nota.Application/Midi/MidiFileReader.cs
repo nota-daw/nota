@@ -5,6 +5,7 @@
 // survive — tempo, controllers and program changes are dropped (Nota's clips hold notes
 // only; the project keeps its own tempo). Times come out in quarter-note beats.
 
+using Nota.Engine;
 using System.Text;
 
 namespace Nota.Application.Midi;
@@ -16,7 +17,7 @@ public sealed class MidiFilePart
     public string Name { get; init; } = "";
     /// <summary>Every note sits on MIDI channel 10 (the General MIDI drum channel).</summary>
     public bool IsDrums { get; init; }
-    public List<NotaNote> Notes { get; } = new();
+    public List<MidiNote> Notes { get; } = new();
 }
 
 public sealed class MidiFileData
@@ -28,9 +29,9 @@ public sealed class MidiFileData
     public double LengthBeats { get; set; }
 
     /// <summary>Every part merged into one sorted note list.</summary>
-    public List<NotaNote> AllNotes()
+    public List<MidiNote> AllNotes()
     {
-        var all = new List<NotaNote>();
+        var all = new List<MidiNote>();
         foreach (var p in Parts) all.AddRange(p.Notes);
         return MidiToolUtil.Sorted(all);
     }
@@ -91,7 +92,7 @@ public static class MidiFileReader
         int running = 0;
         // Open notes keyed by channel*128 + pitch; queued so overlapping same-pitch notes pair FIFO.
         var open = new Dictionary<int, Queue<(long tick, int vel)>>();
-        var byChannel = new SortedDictionary<int, List<NotaNote>>();
+        var byChannel = new SortedDictionary<int, List<MidiNote>>();
 
         void Close(int ch, int pitch, long at)
         {
@@ -99,7 +100,7 @@ public static class MidiFileReader
             var (on, vel) = q.Dequeue();
             double start = on / ppq, lenBeats = Math.Max(MidiToolUtil.MinLength, (at - on) / ppq);
             if (!byChannel.TryGetValue(ch, out var list)) byChannel[ch] = list = new();
-            list.Add(new NotaNote(pitch, start, lenBeats, vel / 127f));
+            list.Add(new MidiNote(pitch, start, lenBeats, vel / 127f));
         }
 
         while (pos < end)

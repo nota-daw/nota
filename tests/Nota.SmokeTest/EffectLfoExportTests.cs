@@ -13,7 +13,7 @@
 // must match it. Volt's and Aurora's free LFOs (on Level) are compared by their loudness contour,
 // their oscillators being free-running.
 
-using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -82,36 +82,36 @@ internal static class EffectLfoExportTests
         return path;
     }
 
-    private static NotaEngine MakeEffect(string wav, Case c) => MakeEffect(wav, c, out _, out _);
+    private static Nota.Engine.Engine MakeEffect(string wav, Case c) => MakeEffect(wav, c, out _, out _);
 
-    private static NotaEngine MakeEffect(string wav, Case c, out int t, out int d, string? wav2 = null, double beat2 = 0)
+    private static Nota.Engine.Engine MakeEffect(string wav, Case c, out Track t, out int d, string? wav2 = null, double beat2 = 0)
     {
-        var e = new NotaEngine();
-        e.SetBpm(Bpm);
-        t = e.AddAudioTrack();
-        e.AddAudioClip(t, wav, 0.0);
-        if (wav2 != null) e.AddAudioClip(t, wav2, beat2);
-        d = e.AddBuiltinDevice(t, c.Kind);
-        foreach (var (p, v) in c.Params) e.DeviceSetParam(t, d, p, v);
+        var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(Bpm);
+        t = e.Tracks.AddAudio();
+        t.Clips.AddAudio(wav, 0.0);
+        if (wav2 != null) t.Clips.AddAudio(wav2, beat2);
+        d = t.Devices.AddAudioEffectIndex(c.Kind);
+        foreach (var (p, v) in c.Params) t.Devices.SetAudioEffectParameter(d, p, v);
         e.RenderOffline(new float[128], 64, Sr); // the device's rate
         return e;
     }
 
-    private static int Pi(NotaEngine e, int t, string id)
+    private static int Pi(Track t, string id)
     {
-        int n = e.PluginParamCount(t, -1);
-        for (int i = 0; i < n; i++) if (e.PluginParamId(t, -1, i) == id) return i;
+        int n = t.Devices.GetPluginParameterCount(-1);
+        for (int i = 0; i < n; i++) if (t.Devices.GetPluginParameterId(-1, i) == id) return i;
         throw new InvalidOperationException($"no param {id}");
     }
 
     // Volt or Aurora holding a C4 for the whole song, LFO 1 on Level at full depth: free at 2 Hz, or
     // synced to one cycle per beat.
-    private static NotaEngine MakeSynth(bool aurora, float shape, bool synced = false)
+    private static Nota.Engine.Engine MakeSynth(bool aurora, float shape, bool synced = false)
     {
-        var e = new NotaEngine();
-        e.SetBpm(Bpm);
-        int t = aurora ? e.AddWavetableSynthTrack() : e.AddVoltSynthTrack();
-        void P(string id, float v) => e.PluginParamSet(t, -1, Pi(e, t, id), v);
+        var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(Bpm);
+        var t = e.Tracks.AddInstrument(aurora ? InstrumentKind.WavetableSynth : InstrumentKind.VoltSynth);
+        void P(string id, float v) => t.Devices.SetPluginParameter(-1, Pi(t, id), v);
         P("lfo1depth", 1f);
         P("lfo1shape", shape);
         P("lfo1sync", synced ? 3f / 7f : 0f); // 3/7: one beat
@@ -122,13 +122,13 @@ internal static class EffectLfoExportTests
                      ? new[] { "osc2on", "sublevel", "unison", "fxchoruson", "fxreverbon" }
                      : new[] { "osc2level", "unison", "vibamt", "noise" })
             P(id, 0f);
-        int c = e.AddMidiClip(t, 0, 64);
-        e.SetClipNotes(t, c, new[] { new NotaNote(60, 0, 64, 1f) });
+        int c = t.Clips.AddMidi(0, 64);
+        t.Clips.SetNotes(c, [new MidiNote(60, 0, 64, 1f)]);
         e.RenderOffline(new float[128], 64, Sr);
         return e;
     }
 
-    private static float[] Render(NotaEngine e, bool export, int frames)
+    private static float[] Render(Nota.Engine.Engine e, bool export, int frames)
     {
         int block = export ? 8192 : 512;
         var all = new float[frames * 2];
@@ -137,20 +137,20 @@ internal static class EffectLfoExportTests
         for (int done = 0; done < frames;)
         {
             int m = Math.Min(block, frames - done);
-            if (!export) e.RenderDeviceBlock(buf, m);
+            if (!export) e.Diagnostics.RenderDeviceBlock(buf, m);
             else if (first) { e.RenderOffline(buf, m, Sr); first = false; } // an export re-prepares at its rate
-            else e.RenderOffline(buf, m);
+            else e.RenderOffline(buf, m, sampleRate: null);
             Array.Copy(buf, 0, all, done * 2, m * 2);
             done += m;
         }
         return all;
     }
 
-    private static void Play(NotaEngine e, double beat) { e.StopTransport(); e.Seek(beat); e.Play(); }
+    private static void Play(Nota.Engine.Engine e, double beat) { e.Transport.Stop(); e.Transport.Seek(beat); e.Transport.Play(); }
 
     // The renders of one case: a reference play from bar 1 on a fresh engine, then the others, each
     // with the song second its buffer starts at.
-    private static List<(string Label, float[] Out, double Start)> Renders(Func<NotaEngine> make, int seconds = Seconds)
+    private static List<(string Label, float[] Out, double Start)> Renders(Func<Nota.Engine.Engine> make, int seconds = Seconds)
     {
         var r = new List<(string, float[], double)>();
         using (var e = make())
@@ -325,34 +325,34 @@ internal static class EffectLfoExportTests
     {
         var ph = Cases.First(c => c.Kind == Phaser);
         const double At = 5.12; // a multiple of both block sizes
-        NotaEngine Make(out int t, out int d)
+        Nota.Engine.Engine Make(out Track t, out int d)
         {
-            var e = new NotaEngine();
-            e.SetBpm(Bpm);
-            t = e.AddVoltSynthTrack();
-            int clip = e.AddMidiClip(t, 0, 16);
-            e.SetClipNotes(t, clip, new[] { new NotaNote(60, 0, 2, 1f), new NotaNote(60, 7, 5, 1f) });
-            d = e.AddBuiltinDevice(t, Phaser);
-            foreach (var (p, v) in ph.Params) e.DeviceSetParam(t, d, p, v);
+            var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(Bpm);
+            t = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+            int clip = t.Clips.AddMidi(0, 16);
+            t.Clips.SetNotes(clip, [new MidiNote(60, 0, 2, 1f), new MidiNote(60, 7, 5, 1f)]);
+            d = t.Devices.AddAudioEffectIndex(Phaser);
+            foreach (var (p, v) in ph.Params) t.Devices.SetAudioEffectParameter(d, p, v);
             e.RenderOffline(new float[128], 64, Sr);
             return e;
         }
         double PhaseAt(bool export, double startBeat)
         {
-            using var e = Make(out int t, out int d);
+            using var e = Make(out var t, out int d);
             Play(e, startBeat);
             Render(e, export, (int)Math.Round((At - startBeat * 60.0 / Bpm) * Sr));
-            return LfoPhase(e, t, d);
+            return LfoPhase(t, d);
         }
 
         double a, b;
-        using (var e = Make(out int t, out int d))
+        using (var e = Make(out var t, out int d))
         {
             Play(e, 0);
             Render(e, false, (int)(2.6 * Sr));
-            a = LfoPhase(e, t, d);
+            a = LfoPhase(t, d);
             Render(e, false, Sr / 2);
-            b = LfoPhase(e, t, d);
+            b = LfoPhase(t, d);
         }
         yield return (a == b, $"a quiet Volt track's chain sleeps: its Phaser's LFO stands still in the gap ({a:0.0000} → {b:0.0000})");
 
@@ -363,10 +363,10 @@ internal static class EffectLfoExportTests
     }
 
     // The LFO phase in the telemetry: Auto Filter's S_LfoPhase (0..1) and Phaser's S_WinPhase (0..2) are both slot 5.
-    private static double LfoPhase(NotaEngine e, int t, int d)
+    private static double LfoPhase(Track t, int d)
     {
         var s = new float[64];
-        e.DeviceScope(t, d, s, s.Length);
+        t.Devices.ReadAudioEffectScope(d, s, s.Length);
         return s[5];
     }
 
@@ -378,14 +378,14 @@ internal static class EffectLfoExportTests
         try
         {
             var af = Cases[0];
-            using var e = MakeEffect(wav, af, out int t, out int d);
+            using var e = MakeEffect(wav, af, out var t, out int d);
             Play(e, 0);
             Render(e, false, 2 * Sr);
-            double before = LfoPhase(e, t, d);
+            double before = LfoPhase(t, d);
             const float newRate = 0.6f; // 0.49 → 1.45 Hz
-            e.DeviceSetParam(t, d, 10, newRate);
+            t.Devices.SetAudioEffectParameter(d, 10, newRate);
             Render(e, false, 512);
-            double after = LfoPhase(e, t, d);
+            double after = LfoPhase(t, d);
             double step = ((after - before) % 1.0 + 1.0) % 1.0;
             double lo = 512 * 0.01 * Math.Pow(4000, 0.47) / Sr, hi = 512 * 0.01 * Math.Pow(4000, newRate) / Sr;
             bool ok = step > lo * 0.5 && step < hi * 1.5;

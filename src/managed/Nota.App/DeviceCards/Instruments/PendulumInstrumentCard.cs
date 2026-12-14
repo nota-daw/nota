@@ -44,11 +44,11 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
     public string Subtitle => "Gen keys";
     public double CardWidth => 700;
 
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int active)
+    public string? VoiceLabel(InstrumentCardEditing edit, int active)
     {
-        for (int i = 0, n = engine.PluginParamCount(trackId, -1); i < n; i++)
-            if (engine.PluginParamId(trackId, -1, i) == "balls")
-                return $"{PendulumModel.BallCount(engine.PluginParamGet(trackId, -1, i))} balls";
+        for (int i = 0, n = edit.Count; i < n; i++)
+            if (edit.Id(i) == "balls")
+                return $"{PendulumModel.BallCount(edit.Get(i))} balls";
         return null;
     }
 
@@ -60,18 +60,18 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        float G(string id) => I(id) is var i and >= 0 ? engine.PluginParamGet(track, -1, i) : 0f;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
-        void Begin(string id) { if (I(id) >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
-        void End(string id) { if (I(id) >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
+        float G(string id) => I(id) is var i and >= 0 ? edit.Get(i) : 0f;
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
+        void Begin(string id) { if (I(id) >= 0) edit.Begin(id); }
+        void End(string id) { if (I(id) >= 0) edit.End(id); }
         void Write(string id, float v) { Begin(id); SetP(id, v); End(id); }
-        float Def(string id) => I(id) is var i and >= 0 ? engine.InstrumentParamDefault(track, i) : 0f;
+        float Def(string id) => I(id) is var i and >= 0 ? edit.Default(i) : 0f;
         int Sel(string id, int n) => PendulumModel.Index(G(id), n);
         int Count() => PendulumModel.BallCount(G("balls"));
         bool Synced() => G("sync") >= 0.5f;
@@ -121,7 +121,8 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
             double now = clock.Elapsed.TotalSeconds, dt = Math.Clamp(now - lastT, 0, 0.1);
             lastT = now;
             int count = Count(), motion = Sel("motion", 4);
-            double cyc = PendulumModel.CycleSeconds(G, engine.Bpm) * Math.Abs(PendulumModel.RateSigned(G("rate")) * 2.0);
+            double bpm = ctx.Transport?.Bpm is > 0 ? ctx.Transport.Bpm : 120;
+            double cyc = PendulumModel.CycleSeconds(G, bpm) * Math.Abs(PendulumModel.RateSigned(G("rate")) * 2.0);
             snap.Balls = count; snap.Held = held.Length;
             for (int b = 0; b < PendulumModel.MaxBalls; b++)
             {
@@ -135,16 +136,16 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
                 double toWall = dir == 0 ? -1 : Math.Abs(next - ph) / Math.Abs(inc);
                 snap.BallState[b] = new PendulumModel.Ball(ph, PendulumModel.Position(ph, motion), dir, -1, toWall, 1e9, rate, -1);
             }
-            double bpb = 4, beat = now * engine.Bpm / 60.0;
+            double bpb = 4, beat = now * bpm / 60.0;
             snap.BarPos = beat / bpb - Math.Floor(beat / bpb);
             snap.StepCount = 16;
         }
 
         void Poll()
         {
-            int n = engine.InstrumentScope(track, scope);
+            int n = edit.ReadScope(scope);
             PendulumModel.Parse(scope.AsSpan(0, Math.Max(0, n)), snap);
-            int hn = engine.InstrumentHeldNotes(track, heldBuf);
+            int hn = edit.ReadHeldNotes(heldBuf);
             if (hn != held.Length) held = new int[hn];
             Array.Copy(heldBuf, held, hn);
             if (!snap.Live) Simulate();
@@ -166,7 +167,7 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
             bar.Set(snap, PendulumModel.QuantNames[Sel("quantize", 3)], G("chordsort") >= 0.5f ? "down" : "up");
             ballList.Set(snap, count, DivLabel());
             voiceBars.Set(snap.Levels);
-            int voices = snap.Live ? snap.Voices : Math.Max(0, engine.InstrumentVoiceCount(track));
+            int voices = snap.Live ? snap.Voices : Math.Max(0, edit.VoiceCount);
             lastNote.Text = Loc.F("device.pendulum.last_note", PendulumModel.NoteName(snap.LastPitch), Loc.Plural("device.pendulum.voices", voices));
         }
 
@@ -177,15 +178,15 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
             var value = new TextBlock { Text = fmt(G(id)), Foreground = TextPrimary };
             var knob = new Knob(G(id), 1.0)
             {
-                Accent = true, ArcColor = arc, Default = engine.InstrumentParamDefault(track, pi),
+                Accent = true, ArcColor = arc, Default = edit.Default(pi),
                 Width = size, Height = size,
             };
             knob.Format = v => fmt((float)v);
-            knob.ValueChanged += v => { engine.PluginParamSet(track, -1, pi, (float)v); value.Text = fmt((float)v); Refresh(); };
+            knob.ValueChanged += v => { edit.Set(pi, (float)v); value.Text = fmt((float)v); Refresh(); };
             knob.GestureBegin += () => Begin(id);
             knob.GestureEnd += () => End(id);
             ctx.AddInstFader(pi, knob, value, fmt);
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            edit.BindLearn(knob, pi, edit.Name(pi));
             var cell = KnobCell(label, knob, value, cellW);
             cell.VerticalAlignment = VerticalAlignment.Center;
             return cell;
@@ -197,7 +198,7 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
             var seg = Segments(names, () => Sel(id, n), iv => { Write(id, iv / (float)(n - 1)); Refresh(); }, out var sync,
                 dim: dim, padX: padX, fontSize: fontSize);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, edit.Name(pi));
             return seg;
         }
 
@@ -208,11 +209,11 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
             var row = SliderRow(label, () => G(id), v => { SetP(id, (float)v); Refresh(); }, text, out var sync,
                 begin: pi >= 0 ? () => Begin(id) : null,
                 end: pi >= 0 ? () => End(id) : null,
-                reset: pi >= 0 ? () => { Write(id, engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+                reset: pi >= 0 ? () => { Write(id, edit.Default(pi)); Refresh(); } : null,
                 bipolar: bipolar, labelWidth: labelWidth, valueWidth: valueWidth, modulation: modulation);
             row.ColumnSpacing = 5;
             readouts.Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            if (pi >= 0) edit.BindLearn(row, pi, edit.Name(pi));
             return row;
         }
 
@@ -243,7 +244,7 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
             };
             readouts.Add(Paint);
             Paint();
-            if (id is not null && I(id) is var pi and >= 0) MidiLearn.Bind(b, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            if (id is not null && I(id) is var pi and >= 0) edit.BindLearn(b, pi, edit.Name(pi));
             return b;
         }
 
@@ -382,7 +383,7 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
         var steppers = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Children = { StepBtn(GlyphKind.Minus, -1, Loc.T("device.pendulum.one_ball_fewer_2_at")), StepBtn(GlyphKind.Plus, +1, Loc.T("device.pendulum.one_ball_more_6_at")) } };
         var countRow = Row((Cap("BALLS"), "Auto"), (countText, "Auto"), (new Panel(), "*"), (steppers, "Auto"));
         countRow.ColumnSpacing = 6;
-        if (I("balls") is var bi and >= 0) MidiLearn.Bind(countRow, MidiTarget.PluginParam(track, -1, bi), engine.PluginParamName(track, -1, bi));
+        if (I("balls") is var bi and >= 0) edit.BindLearn(countRow, bi, edit.Name(bi));
 
         var sortSeg = Chips("chordsort", new[] { "Up", "Down" }, padX: 4, fontSize: 7);
         ToolTip.SetTip(sortSeg, Loc.T("device.pendulum.up_the_low_wall_plays"));
@@ -477,7 +478,7 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
             int m = Math.Clamp(Sel("scalemode", n) - s, 0, n - 1);
             Write("scalemode", m / (float)(n - 1)); Refresh();
         };
-        if (I("scalemode") is var smi and >= 0) MidiLearn.Bind(scaleBox, MidiTarget.PluginParam(track, -1, smi), engine.PluginParamName(track, -1, smi));
+        if (I("scalemode") is var smi and >= 0) edit.BindLearn(scaleBox, smi, edit.Name(smi));
         var scaleRow = Row((Cap("SCALE"), "Auto"), (scaleBox, "*"));
         scaleRow.ColumnSpacing = 5;
 

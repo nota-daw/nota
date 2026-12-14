@@ -342,14 +342,6 @@ public sealed partial class BrowserViewModel : ObservableObject
         _ => true,
     };
 
-    /// <summary>Rescan plugins out-of-process, then rebuild the lists.</summary>
-    public int Scan(string workerPath)
-    {
-        int n = _catalog.Scan(workerPath);
-        RefreshPluginCatalog();
-        return n;
-    }
-
     public void Rebuild()
     {
         _instrTree.Clear();

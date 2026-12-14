@@ -31,9 +31,7 @@ internal sealed class EqBottomDock
     private readonly TextBox? _labelBox;
 
     public EqBottomDock(
-        IAudioEngine engine,
-        int track,
-        int device,
+        EffectCardEditing edit,
         Func<int> getSelected,
         Func<int, bool> isMultiSelected,
         Action<int, bool> selectBand, // (band, toggleMulti)
@@ -51,22 +49,22 @@ internal sealed class EqBottomDock
         Action onLabelExit,
         Action refreshAll)
     {
-        float P(int p) => p >= 0 && p < engine.DeviceParamCount(track, device)
-            ? engine.DeviceGetParam(track, device, p) : 0f;
-        void Begin(int p) { if (p >= 0) engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, device, p, ""); }
-        void End(int p) { if (p >= 0) engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, device, p, ""); }
+        float P(int p) => p >= 0 && p < edit.ParameterCount
+            ? edit.Get(p) : 0f;
+        void Begin(int p) { if (p >= 0) edit.Begin(p); }
+        void End(int p) { if (p >= 0) edit.End(p); }
         void SetP(int p, float v)
         {
-            if (p < 0 || p >= engine.DeviceParamCount(track, device)) return;
-            float clamped = Math.Clamp(v, engine.DeviceParamMin(track, device, p), engine.DeviceParamMax(track, device, p));
+            if (p < 0 || p >= edit.ParameterCount) return;
+            float clamped = Math.Clamp(v, edit.Minimum(p), edit.Maximum(p));
             Begin(p);
-            engine.DeviceSetParam(track, device, p, clamped);
+            edit.Set(p, clamped);
             End(p);
         }
         void Learn(Control c, int p)
         {
-            if (p >= 0 && p < engine.DeviceParamCount(track, device))
-                MidiLearn.Bind(c, MidiTarget.DeviceParam(track, device, p), engine.DeviceParamName(track, device, p));
+            if (p >= 0 && p < edit.ParameterCount)
+                edit.Learn(c, p, edit.Name(p));
         }
 
         static TextBlock Mono(string t, double fs, IBrush c)
@@ -455,9 +453,7 @@ internal static class EqBodyChrome
     }
 
     public static (Control Bar, Action Sync) BuildTopOverlayBar(
-        IAudioEngine engine,
-        int track,
-        int device,
+        EffectCardEditing edit,
         Control curve,
         Action<Rect> setReserved,
         int anaP,
@@ -474,21 +470,21 @@ internal static class EqBodyChrome
         Action refreshAll,
         Action? onSidechainChanged = null)
     {
-        float P(int p) => p >= 0 && p < engine.DeviceParamCount(track, device)
-            ? engine.DeviceGetParam(track, device, p) : 0f;
+        float P(int p) => p >= 0 && p < edit.ParameterCount
+            ? edit.Get(p) : 0f;
         void SetP(int p, float v)
         {
-            if (p < 0 || p >= engine.DeviceParamCount(track, device)) return;
-            float c = Math.Clamp(v, engine.DeviceParamMin(track, device, p), engine.DeviceParamMax(track, device, p));
-            engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, device, p, "");
-            engine.DeviceSetParam(track, device, p, c);
-            engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, device, p, "");
+            if (p < 0 || p >= edit.ParameterCount) return;
+            float c = Math.Clamp(v, edit.Minimum(p), edit.Maximum(p));
+            edit.Begin(p);
+            edit.Set(p, c);
+            edit.End(p);
             refreshAll();
         }
         void Learn(Control c, int p)
         {
-            if (p >= 0 && p < engine.DeviceParamCount(track, device))
-                MidiLearn.Bind(c, MidiTarget.DeviceParam(track, device, p), engine.DeviceParamName(track, device, p));
+            if (p >= 0 && p < edit.ParameterCount)
+                edit.Learn(c, p, edit.Name(p));
         }
         static TextBlock Mono(string t, double fs, IBrush ink)
         {
@@ -643,7 +639,7 @@ internal static class EqBodyChrome
 
             fly.Items.Add(new Separator());
             var rst = new MenuItem { Header = Loc.T("device.eq.menu.reset_peaks") };
-            rst.Click += (_, _) => { engine.DeviceAction(track, device, 0, 0, 0f); refreshAll(); };
+            rst.Click += (_, _) => { edit.SendAction(0, 0, 0f); refreshAll(); };
             fly.Items.Add(rst);
 
             fly.ShowAt(moreBtn);
@@ -663,13 +659,13 @@ internal static class EqBodyChrome
             scBtn.PointerPressed += (_, e) =>
             {
                 if (!e.GetCurrentPoint(scBtn).Properties.IsLeftButtonPressed) return;
-                EqActions.ShowSidechainMenu(scBtn, engine, track, device, () => { onSidechainChanged(); refreshAll(); });
+                EqActions.ShowSidechainMenu(scBtn, edit, () => { onSidechainChanged(); refreshAll(); });
                 e.Handled = true;
             };
             syncs.Add(() =>
             {
-                bool active = engine.DeviceSidechainSource(track, device) >= 0;
-                scTxt.Text = EqActions.SidechainShortLabel(engine, track, device);
+                bool active = edit.SidechainSource >= 0;
+                scTxt.Text = EqActions.SidechainShortLabel(edit);
                 scBtn.Background = active ? NotaPalette.AccentSubtle : Sunken;
                 scBtn.BorderBrush = active ? Brass : BorderDef;
                 scTxt.Foreground = active ? AccentBright : TextSecondary;

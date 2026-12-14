@@ -6,6 +6,7 @@
 // every generator takes the same signature. The clip's length is the canvas —
 // a generator fills it and stops.
 
+using Nota.Engine;
 namespace Nota.Application.Midi;
 
 using U = MidiToolUtil;
@@ -31,7 +32,7 @@ public static class MidiGenerators
         },
         RunRhythm);
 
-    private static List<NotaNote> RunRhythm(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunRhythm(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         double rate = s.RateBeats("rate");
         int steps = s.Int("steps");
@@ -48,7 +49,7 @@ public static class MidiGenerators
         // beat one reads as a mistake however the dice fell.
         if (density >= 0.2) basePattern[0] = true;
 
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
         int total = (int)Math.Ceiling(ctx.LengthBeats / rate);
         for (int i = 0; i < total; i++)
         {
@@ -101,10 +102,10 @@ public static class MidiGenerators
         },
         RunSeed);
 
-    private static List<NotaNote> RunSeed(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunSeed(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         var src = U.Sorted(input);
-        if (src.Count < 2) return new List<NotaNote>(src);
+        if (src.Count < 2) return new List<MidiNote>(src);
 
         double pitchVar = s["pitchvar"], rhythmVar = s["rhythmvar"], density = s["density"];
         double velVar = s["velocity"];
@@ -131,7 +132,7 @@ public static class MidiGenerators
         int lo = range > 0 ? centre - range : low;
         int hi = range > 0 ? centre + range : high;
 
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
         int pitch = src[0].Pitch;
         double t = src[0].StartBeat;
         int step = 0;
@@ -186,7 +187,7 @@ public static class MidiGenerators
         },
         RunStacks);
 
-    private static List<NotaNote> RunStacks(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunStacks(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         int voices = s.Int("voices"), intervalMode = s.Int("interval"), voicing = s.Int("voicing");
         int spread = s.Int("spread");
@@ -207,7 +208,7 @@ public static class MidiGenerators
             _ => new[] { 0, 1, 2, 3, 4, 5 },
         };
 
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
         foreach (var root in U.Sorted(input))
         {
             var stack = new List<int> { root.Pitch };
@@ -262,7 +263,7 @@ public static class MidiGenerators
         },
         RunEuclidean);
 
-    private static List<NotaNote> RunEuclidean(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunEuclidean(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         int steps = s.Int("steps");
         int pulses = Math.Min(s.Int("pulses"), steps);
@@ -276,7 +277,7 @@ public static class MidiGenerators
         // A second Euclidean ride over the hits themselves picks which ones land hard.
         var accentPattern = accents > 0 ? U.Euclid(Math.Max(1, pulses), accents, 0) : Array.Empty<bool>();
 
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
         int total = (int)Math.Ceiling(ctx.LengthBeats / rate);
         int hitIndex = 0;
         for (int i = 0; i < total; i++)
@@ -311,7 +312,7 @@ public static class MidiGenerators
         },
         RunMelodicSteps);
 
-    private static List<NotaNote> RunMelodicSteps(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunMelodicSteps(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         int steps = s.Int("steps"), range = s.Int("range"), contour = s.Int("contour");
         double rate = s.RateBeats("rate"), gate = s["gate"];
@@ -341,7 +342,7 @@ public static class MidiGenerators
         var rests = new bool[steps];
         for (int i = 0; i < steps; i++) rests[i] = rng.NextDouble() > density;
 
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
         int total = (int)Math.Ceiling(ctx.LengthBeats / rate);
         for (int i = 0; i < total; i++)
         {
@@ -377,7 +378,7 @@ public static class MidiGenerators
         },
         RunShape);
 
-    private static List<NotaNote> RunShape(IReadOnlyList<NotaNote> input, MidiToolSettings s, MidiToolContext ctx)
+    private static List<MidiNote> RunShape(IReadOnlyList<MidiNote> input, MidiToolSettings s, MidiToolContext ctx)
     {
         int shape = s.Int("shape"), range = s.Int("range"), rootNote = s.Int("root");
         double rate = s.RateBeats("rate"), cycles = s["cycles"], phase = s["phase"];
@@ -385,7 +386,7 @@ public static class MidiGenerators
         bool velFollow = s.Flag("velfollow"), inScale = s.Flag("scale");
         var rng = U.Rng(ctx, "shape");
 
-        var outp = new List<NotaNote>();
+        var outp = new List<MidiNote>();
         int total = (int)Math.Ceiling(ctx.LengthBeats / rate);
         double walk = 0.5;
 

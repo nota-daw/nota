@@ -94,7 +94,7 @@ public sealed partial class DeviceChainView
             {
                 if (_instrumentCard is null || !IsInstrumentTrack(_trackId)) return (false, default);
                 if (showHints) RingOver(_instrumentCard);
-                int kind = _engine.TrackInstrumentKind(_trackId);
+                int kind = CurrentDevices?.InstrumentKind ?? 0;
                 // A rack takes the instrument as a new chain / pad (the default routing).
                 return (true, kind is 3 or 4 ? default : new DeviceDropTarget(DeviceDropMode.Replace, -1, false));
             }
@@ -188,10 +188,11 @@ public sealed partial class DeviceChainView
         if (_sel.Members.LastOrDefault(m => m.Section != DeviceSection.Instrument) is { Section: var sec, Index: var di } && HasEffectSelection)
         {
             bool midi = sec == DeviceSection.Midi;
-            int n = midi ? _engine.TrackMidiEffectCount(_trackId) : _engine.TrackDeviceCount(_trackId);
+            if (CurrentDevices is not { } d) return Nota.Application.Palette.InsertPoint.None;
+            int n = midi ? d.MidiEffectCount : d.AudioEffectCount;
             if (di < n)
                 return new(midi ? Nota.Application.Palette.ChainSection.Midi : Nota.Application.Palette.ChainSection.Audio, di,
-                    midi ? _engine.MidiEffectName(_trackId, di) : _engine.DeviceName(_trackId, di));
+                    midi ? d.GetMidiEffectName(di) : d.GetAudioEffectName(di));
         }
         return Nota.Application.Palette.InsertPoint.None;
     }

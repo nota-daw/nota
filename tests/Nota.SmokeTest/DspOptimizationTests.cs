@@ -15,11 +15,11 @@ internal static class DspOptimizationTests
 {
     private const int Block = 512;
 
-    private static float[] Render(NotaEngine e, int blocks)
+    private static float[] Render(Nota.Engine.Engine e, int blocks)
     {
         var all = new float[blocks * Block * 2];
         var b = new float[Block * 2];
-        for (int i = 0; i < blocks; i++) { e.RenderOffline(b, Block); Array.Copy(b, 0, all, i * Block * 2, Block * 2); }
+        for (int i = 0; i < blocks; i++) { e.RenderOffline(b, Block, sampleRate: null); Array.Copy(b, 0, all, i * Block * 2, Block * 2); }
         return all;
     }
     private static double Rms(float[] st)
@@ -36,42 +36,40 @@ internal static class DspOptimizationTests
     }
 
     // The same 3-track session (synth + audio + send/return), built twice from scratch.
-    private static void BuildThreeTrack(NotaEngine e)
+    private static void BuildThreeTrack(Nota.Engine.Engine e)
     {
-        e.SetBpm(120);
-        int src = e.AddInstrumentTrack();
-        int clip = e.AddMidiClip(src, 0.0, 4.0);
-        e.SetClipNotes(src, clip, new[] { new NotaNote(60, 0.0, 4.0, 0.9f), new NotaNote(64, 2.0, 2.0, 0.8f) });
-        e.AddBuiltinDevice(src, 0);   // EQ-8, flat by default
-        int audio = e.AddAudioTrack();
-        e.AddBuiltinDevice(audio, 4); // Utility, unity gain
-        int ret = e.AddReturnTrack();
-        e.AddBuiltinDevice(ret, 4);   // Utility, unity gain, no tail
-        e.SetTrackSend(src, 0, 0.5f);
+        e.Transport.SetBpm(120);
+        var source = e.Tracks.AddInstrument();
+        int clip = source.Clips.AddMidi(0.0, 4.0);
+        source.Clips.SetNotes(clip, [new(60, 0.0, 4.0, 0.9f), new(64, 2.0, 2.0, 0.8f)]);
+        source.Devices.AddAudioEffectIndex(0);                  // EQ-8, flat by default
+        e.Tracks.AddAudio().Devices.AddAudioEffectIndex(4);     // Utility, unity gain
+        e.Tracks.AddReturn()!.Devices.AddAudioEffectIndex(4);   // Utility, unity gain, no tail
+        source.SetSend(0, 0.5f);
     }
     private static float[] RenderThreeTrack()
     {
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         BuildThreeTrack(e);
-        e.Seek(0); e.Play();
+        e.Transport.Seek(0); e.Transport.Play();
         var out_ = Render(e, 24);
-        e.StopTransport();
+        e.Transport.Stop();
         return out_;
     }
 
     private static float[] RenderEightTracks()
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
         for (int i = 0; i < 8; i++)
         {
-            int t = e.AddInstrumentTrack();
-            int clip = e.AddMidiClip(t, 0.0, 4.0);
-            e.SetClipNotes(t, clip, new[] { new NotaNote(60 + i, 0.0, 4.0, 0.8f) });
+            var clips = e.Tracks.AddInstrument().Clips;
+            int clip = clips.AddMidi(0.0, 4.0);
+            clips.SetNotes(clip, [new(60 + i, 0.0, 4.0, 0.8f)]);
         }
-        e.Seek(0); e.Play();
+        e.Transport.Seek(0); e.Transport.Play();
         var out_ = Render(e, 12);
-        e.StopTransport();
+        e.Transport.Stop();
         return out_;
     }
 
@@ -92,10 +90,10 @@ internal static class DspOptimizationTests
             $"8 instrument tracks on different notes render bit-identically twice (rms {rms8:F4}, maxdiff {diff8:E1})");
 
         // Silence transparency: tracks but no clips/notes render exact zeros.
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            e.AddInstrumentTrack();
-            e.AddAudioTrack();
+            e.Tracks.AddInstrument();
+            e.Tracks.AddAudio();
             var silent = Render(e, 8);
             int nonzero = 0;
             foreach (var v in silent) if (v != 0.0f) nonzero++;

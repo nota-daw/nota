@@ -5,6 +5,7 @@
 // anything else that wants to run a tool (MCP, tests). Adding a tool means adding
 // it to All — nothing else in the app enumerates them.
 
+using Nota.Engine;
 namespace Nota.Application.Midi;
 
 public static class MidiToolCatalog
@@ -51,16 +52,16 @@ public enum MidiToolBlend
 /// "apply" means, so the UI, MCP and tests can't drift on it.</summary>
 public static class MidiToolRunner
 {
-    public static List<NotaNote> Apply(
+    public static List<MidiNote> Apply(
         MidiTool tool,
-        IReadOnlyList<NotaNote> clip,
+        IReadOnlyList<MidiNote> clip,
         IReadOnlyCollection<int>? selection,
         MidiToolSettings settings,
         MidiToolContext ctx,
         MidiToolBlend blend = MidiToolBlend.Replace)
     {
-        var scoped = new List<NotaNote>();
-        var untouched = new List<NotaNote>();
+        var scoped = new List<MidiNote>();
+        var untouched = new List<MidiNote>();
         bool hasSelection = selection is { Count: > 0 };
 
         for (int i = 0; i < clip.Count; i++)
@@ -71,7 +72,7 @@ public static class MidiToolRunner
 
         var produced = tool.Run(scoped, settings, ctx);
 
-        var result = new List<NotaNote>(untouched);
+        var result = new List<MidiNote>(untouched);
         if (blend == MidiToolBlend.Add) result.AddRange(scoped);
         result.AddRange(produced);
         return MidiToolUtil.Deoverlap(MidiToolUtil.Tidy(result, ctx.LengthBeats));

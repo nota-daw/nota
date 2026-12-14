@@ -7,7 +7,9 @@ using System.Linq;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
-using Dim = Nota.Application.NoteExpressionDim;
+using Nota.Engine;
+using AutomationPoint = Nota.Engine.AutomationPoint;
+using Dim = Nota.Engine.ExpressionDimension;
 
 namespace Nota.App;
 
@@ -17,7 +19,7 @@ public sealed partial class PianoRollView
         int controller, bool replaceBend)
     {
         double bpm = Bpm?.Invoke() ?? 0;
-        var selected = _selection.Where(i => !IsLocked(i) && _notes[i].Muted == 0)
+        var selected = _selection.Where(i => !IsLocked(i) && !_notes[i].IsMuted)
             .OrderBy(i => _notes[i].StartBeat).ToArray();
         if (!double.IsFinite(bpm) || bpm <= 0 || selected.Length == 0 || !(depthCents > 0 && depthCents <= 100)
             || !(rate >= 4 && rate <= 8) || !(delay >= 0 && delay <= 1) || !(fade >= 0.01 && fade <= 1))
@@ -33,7 +35,7 @@ public sealed partial class PianoRollView
         {
             int index = selected[i];
             var note = _notes[index];
-            bool hasBend = CurveOf(note, NoteExpressionDim.Bend).Count != 0;
+            bool hasBend = CurveOf(note, Dim.Bend).Count != 0;
             if (replaceBend != hasBend) continue;
             double duration = note.LengthBeats / beatsPerSecond;
 
@@ -43,9 +45,9 @@ public sealed partial class PianoRollView
             double hz = Math.Clamp(rate + variation * 0.6, 4, 8);
             if (duration - delay - fade < 1 / hz) continue;
             var settings = new ManualVibrato(hz, depthCents, variation * Math.Tau + phaseOffset, delay, fade, false);
-            var updated = StorePitch(note, settings.Render(ExprOf(note.ExprId), note.LengthBeats,
+            var updated = StorePitch(note, settings.Render(ExprOf(note.ExpressionId), note.LengthBeats,
                 1 / beatsPerSecond, replace: true));
-            if (updated.ExprId == note.ExprId) continue;
+            if (updated.ExpressionId == note.ExpressionId) continue;
             _notes[index] = updated;
             changed = true;
         }
@@ -73,7 +75,7 @@ public sealed partial class PianoRollView
         {
             var note = _notes[index];
             double end = note.StartBeat + note.LengthBeats;
-            if (Enumerable.Range(0, _notes.Count).Any(i => i != index && _notes[i].Muted == 0
+            if (Enumerable.Range(0, _notes.Count).Any(i => i != index && !_notes[i].IsMuted
                 && _notes[i].StartBeat < end && _notes[i].StartBeat + _notes[i].LengthBeats > note.StartBeat))
                 return Loc.T("clip_props.vibrato_cc_unavailable");
 
@@ -102,14 +104,14 @@ public sealed partial class PianoRollView
     // later resize does not need the optional instrument timing controller.
     private sealed record ManualVibrato(double Hz, double Depth, double Phase, double Delay, double Fade, bool Auto)
     {
-        internal static ManualVibrato? Read(NotaExprPoint[] points)
+        internal static ManualVibrato? Read(ExpressionPoint[] points)
         {
-            var fields = points.Where(x => x.Dim == Dim.LiltSettings).OrderBy(x => x.Beat).Select(x => x.Value).ToArray();
+            var fields = points.Where(x => x.Dimension == (int)Dim.LiltSettings).OrderBy(x => x.Beat).Select(x => x.Value).ToArray();
             return fields is [-1, > 0 and <= 100, > 0 and <= 100, _, >= 0 and <= 1, > 0 and <= 1, _]
                 ? new(fields[1], fields[2], fields[3], fields[4], fields[5], fields[6] != 0) : null;
         }
 
-        internal NotaExprPoint[] Render(NotaExprPoint[] source, double length, double seconds, bool replace)
+        internal ExpressionPoint[] Render(ExpressionPoint[] source, double length, double seconds, bool replace)
         {
             double duration = length * seconds;
             double end = Auto ? duration - Delay : duration;
@@ -128,21 +130,21 @@ public sealed partial class PianoRollView
                 if (end < duration) curve.Add(((float)(end / seconds), 0));
             }
             curve.Add(((float)length, 0));
-            var layer = Thin(curve, .0001f).Select(x => new NotaExprPoint(Dim.LiltVibrato, x.Beat, x.Value)).ToArray();
-            var result = source.Where(x => !IsPitchData(x.Dim) || x.Dim == Dim.BendRoute).ToList();
-            var terms = new List<(NotaExprPoint[], int)> { (layer, 1) };
+            var layer = Thin(curve, .0001f).Select(x => new ExpressionPoint((int)Dim.LiltVibrato, x.Beat, x.Value)).ToArray();
+            var result = source.Where(x => !IsPitchData((Dim)x.Dimension) || x.Dimension == (int)Dim.BendRoute).ToList();
+            var terms = new List<(ExpressionPoint[], int)> { (layer, 1) };
             if (!replace)
             {
-                var bend = source.Where(x => x.Dim == Dim.Bend).ToArray();
-                var prior = source.Where(x => x.Dim == Dim.LiltVibrato).ToArray();
+                var bend = source.Where(x => x.Dimension == (int)Dim.Bend).ToArray();
+                var prior = source.Where(x => x.Dimension == (int)Dim.LiltVibrato).ToArray();
                 if (bend.Length > 0) terms.Add((bend, 1));
                 if (prior.Length > 0) terms.Add((prior, -1));
             }
             AddBend(result, terms, true, (float)length);
             result.AddRange(layer);
             float[] fields = [-1, (float)Hz, (float)Depth, (float)Phase, (float)Delay, (float)Fade, Auto ? 1 : 0];
-            result.AddRange(fields.Select((v, i) => new NotaExprPoint(Dim.LiltSettings, i, v)));
-            return result.OrderBy(x => x.Dim).ToArray();
+            result.AddRange(fields.Select((v, i) => new ExpressionPoint((int)Dim.LiltSettings, i, v)));
+            return result.OrderBy(x => x.Dimension).ToArray();
         }
     }
 

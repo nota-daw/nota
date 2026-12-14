@@ -346,34 +346,36 @@ internal static class AssistantChatTests
         {
             var transport = new TransportState(120, 1, false, false);
             string? Uid(string dir) => JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "project.json")))?["uid"]?.GetValue<string>();
-            using var eng = new NotaEngine();
-            var store = new ProjectStore();
+            using var eng = new Nota.Engine.Engine();
+            var store = eng.ProjectStore();
             store.ForgetProject();
-            store.Save(eng, transport, a);
+            store.Save(transport, a);
             string? first = Uid(a);
             yield return (Guid.TryParse(first, out _) && store.ProjectUid == first, "assistant-chat: saving a new project writes a uid");
-            store.Save(eng, transport, a);
+            store.Save(transport, a);
             yield return (Uid(a) == first, "assistant-chat: saving again keeps it");
 
-            var reopened = new ProjectStore();
-            using (var e2 = new NotaEngine()) reopened.Load(e2, a);
+            using var e2 = new Nota.Engine.Engine();
+            var reopened = e2.ProjectStore();
+            reopened.Load(a);
             yield return (reopened.ProjectUid == first, "assistant-chat: opening a project reads its uid");
-            reopened.Save(eng, transport, b);
+            reopened.Save(transport, b);
             yield return (Uid(b) == first, "assistant-chat: Save As keeps the uid");
 
             var node = JsonNode.Parse(File.ReadAllText(Path.Combine(b, "project.json")))!.AsObject();
             node.Remove("uid");
             File.WriteAllText(Path.Combine(b, "project.json"), node.ToJsonString());
-            var old = new ProjectStore();
-            using (var e3 = new NotaEngine()) old.Load(e3, b);
+            using var e3 = new Nota.Engine.Engine();
+            var old = e3.ProjectStore();
+            old.Load(b);
             yield return (old.ProjectUid is null, "assistant-chat: a project from before has no uid when opened");
-            old.Save(eng, transport, b);
+            old.Save(transport, b);
             yield return (Guid.TryParse(Uid(b), out _) && Uid(b) != first, "assistant-chat: …and gets one on its next save");
 
             store.ForgetProject();
-            store.Save(eng, transport, a);
+            store.Save(transport, a);
             yield return (Uid(a) != first, "assistant-chat: a new project saved over another gets its own uid");
-            yield return (!store.Fingerprint(eng, transport).Contains("\"uid\""), "assistant-chat: the uid isn't part of the unsaved-changes fingerprint");
+            yield return (!store.Fingerprint(transport).Contains("\"uid\""), "assistant-chat: the uid isn't part of the unsaved-changes fingerprint");
         }
         finally
         {

@@ -15,6 +15,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
 using Nota.Application;
+using MeterMarker = Nota.Engine.MeterMarker;
 using Nota.Application.Localization;
 using Nota.Presentation;
 using Nota.Infrastructure;
@@ -60,7 +61,7 @@ public partial class MainWindow
             var grid = Timeline.ProjectMeterGrid;
             double beat = Timeline.PlayheadBeats;
             var at = grid?.AtBeat(beat);
-            if (!vm.Engine.IsPlaying || !ReferenceEquals(body.Content, pattern) ||
+            if (!vm.Engine.Transport.IsPlaying || !ReferenceEquals(body.Content, pattern) ||
                 (at?.Marker.Bar ?? 0) != pattern.RegionBar)
             {
                 pattern.ClearPlayhead();
@@ -323,7 +324,7 @@ public partial class MainWindow
 
         private async Task<bool> SetSound(bool strong, string? path)
         {
-            _error.IsVisible = !await _vm.Engine.SetClickSoundAsync(strong, path);
+            _error.IsVisible = !await _vm.Engine.Transport.SetClickSoundAsync(strong, path);
             if (_error.IsVisible) return false;
             var sounds = _vm.Settings.Current.MetronomeSounds;
             _vm.Settings.Current.MetronomeSounds = strong ? sounds with { Strong = path } : sounds with { Normal = path };

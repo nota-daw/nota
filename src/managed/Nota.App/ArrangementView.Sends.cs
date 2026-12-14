@@ -17,6 +17,8 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
+using Nota.Engine;
+
 public sealed partial class ArrangementView
 {
     private const double SendRowTop = 6;
@@ -24,7 +26,7 @@ public sealed partial class ArrangementView
     private const double SendCellW = 41, SendCellGap = 4;
 
     // Header send knobs, refreshed each meter tick so other surfaces move them.
-    private readonly List<(int trackId, int bus, Knob knob, TextBlock? value, Control cell, string name)> _sendKnobs = new();
+    private readonly List<(Track track, int bus, Knob knob, TextBlock? value, Control cell, string name)> _sendKnobs = new();
 
     /// <summary>Whether a track card at this height shows its send row (specs/069 FR-001).
     /// The Large layout below the preset has no room for another line, so the knobs wait
@@ -37,10 +39,10 @@ public sealed partial class ArrangementView
     private List<(int bus, string name)> SendBuses()
     {
         var buses = new List<(int bus, string name)>();
-        if (_engine is not { } e) return buses;
+        if (_engine?.Tracks is not { } tracks) return buses;
         foreach (var r in _returns)
         {
-            int bus = e.TrackReturnIndex(r.Id);
+            int bus = tracks.GetReturnIndex(r.Id);
             if (bus >= 0) buses.Add((bus, r.Name));
         }
         buses.Sort((a, b) => a.bus.CompareTo(b.bus));
@@ -55,9 +57,9 @@ public sealed partial class ArrangementView
 
     private int ReturnOnBus(int bus)
     {
-        if (_engine is not { } e) return -1;
-        for (int i = 0; i < e.TrackCount; i++)
-            if (e.TryGetTrackInfo(i, out var ti) && ti.IsReturn && e.TrackReturnIndex(ti.Id) == bus) return ti.Id;
+        if (_engine?.Tracks is not { } tracks) return -1;
+        for (int i = 0; i < tracks.Count; i++)
+            if (tracks.TryGetSnapshot(i, out var ti) && ti.Kind == TrackKind.Return && tracks.GetReturnIndex(ti.Id) == bus) return ti.Id;
         return -1;
     }
 
@@ -71,9 +73,9 @@ public sealed partial class ArrangementView
     // Move a shown send lane to its return's current bus; its return gone → back to Volume.
     private void ResyncSendTarget(TrackVM t)
     {
-        if (_engine is not { } e) return;
+        if (_engine?.Tracks is not { } tracks) return;
         if (!_autoSendReturn.TryGetValue(t.Id, out int r)) { NoteSendTarget(t); return; }
-        int bus = e.TrackReturnIndex(r);
+        int bus = tracks.GetReturnIndex(r);
         if (bus == t.AutoDeviceIndex) return;
         if (bus < 0)
         {
@@ -89,9 +91,9 @@ public sealed partial class ArrangementView
     // Reads the engine, not _returns: a Refresh labels the lanes before it rebuilds the returns.
     private string SendBusName(int bus)
     {
-        if (_engine is not { } e) return "";
-        for (int i = 0; i < e.TrackCount; i++)
-            if (e.TryGetTrackInfo(i, out var ti) && ti.IsReturn && e.TrackReturnIndex(ti.Id) == bus) return TrackNames.Of(e, ti);
+        if (_engine?.Tracks is not { } tracks) return "";
+        for (int i = 0; i < tracks.Count; i++)
+            if (tracks.TryGetSnapshot(i, out var ti) && ti.Kind == TrackKind.Return && tracks.GetReturnIndex(ti.Id) == bus) return TrackNames.Of(tracks, ti);
         return "";
     }
     private static string SendLevelText(double v) => v <= 0.005 ? "–" : NotaNum.Str(v * 100, "0");
@@ -101,7 +103,7 @@ public sealed partial class ArrangementView
     /// is the width the card's controls have; cells drop their letter and level below it.</summary>
     private Control? BuildSendRow(TrackVM t, double contentW)
     {
-        if (_engine is not { } e) return null;
+        if (_engine?.Tracks.FindById(t.Id) is not { } track) return null;
         var buses = SendBuses();
         if (buses.Count == 0) return null;
         bool full = buses.Count * SendCellW + (buses.Count - 1) * SendCellGap <= contentW;
@@ -111,7 +113,7 @@ public sealed partial class ArrangementView
         for (int i = 0; i < buses.Count; i++)
         {
             var (bus, name) = buses[i];
-            float level = e.GetTrackSend(t.Id, bus);
+            float level = track.GetSend(bus);
             var knob = new Knob(level, 1.0) { Inline = true, Accent = true, Default = 0, Format = v => NotaNum.Pct(v) };
             var cell = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Background = Brushes.Transparent };
             cell.Children.Add(knob);
@@ -125,13 +127,13 @@ public sealed partial class ArrangementView
             ToolTip.SetTip(cell, SendTip(bus, name, level));
             int b = bus;
             var shown = value;
-            SendControl.Attach(knob, e, t.Id, b, v =>
+            SendControl.Attach(knob, track, b, v =>
             {
                 if (shown is not null) shown.Text = SendLevelText(v);
                 ToolTip.SetTip(cell, SendTip(b, name, v));
             });
             ValueEntry.Attach(knob, Loc.F("common.send", SendLetter(bus)), value);
-            _sendKnobs.Add((t.Id, bus, knob, value, cell, name));
+            _sendKnobs.Add((track, bus, knob, value, cell, name));
             Grid.SetColumn(cell, i);
             row.Children.Add(cell);
         }
@@ -139,12 +141,12 @@ public sealed partial class ArrangementView
     }
 
     // Follow sends changed elsewhere — the Mixer, the Sends card, MCP — unless in the hand.
-    private void FollowSends(IAudioEngine e)
+    private void FollowSends()
     {
-        foreach (var (id, bus, knob, value, cell, name) in _sendKnobs)
+        foreach (var (track, bus, knob, value, cell, name) in _sendKnobs)
         {
-            if (knob.Dragging) continue;
-            double v = e.GetTrackSend(id, bus);
+            if (knob.Dragging || !track.IsAvailable) continue;
+            double v = track.GetSend(bus);
             if (Math.Abs(knob.Value - v) <= 1e-3) continue;
             knob.Value = v;
             if (value is not null) value.Text = SendLevelText(v);

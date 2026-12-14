@@ -16,6 +16,7 @@ using Avalonia.Media;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 using Nota.Scripting.Devices;
 using static Nota.App.DeviceCardKit;
 
@@ -33,6 +34,8 @@ internal sealed class CustomDeviceBody : IDeviceBody
 
     private static CustomDeviceService? Service => App.Services?.GetService<CustomDeviceService>();
 
+    private static Nota.Engine.CustomDevices? Custom => App.Services?.GetService<Nota.Engine.CustomDevices>();
+
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex)
     {
         // With Scripting off (Settings › Experimental) the device plays, but is not edited here.
@@ -44,23 +47,24 @@ internal sealed class CustomDeviceBody : IDeviceBody
     }
 
     private static void Open(DeviceCardContext ctx, int deviceIndex, Control anchor) =>
-        Open(ctx.Engine, ctx.TrackId, deviceIndex, anchor, ctx.RequestRebuild);
+        Open(ctx.Tracks, Custom, ctx.TrackId, deviceIndex, anchor, ctx.RequestRebuild);
 
     /// <summary>Open a custom device's editor (the card's Edit, its menu, the palette).</summary>
-    public static void Open(IAudioEngine engine, int trackId, int deviceIndex, Control? anchor, Action applied)
+    public static void Open(TrackCollection? tracks, Nota.Engine.CustomDevices? custom, int trackId, int deviceIndex, Control? anchor, Action applied)
     {
-        if (Service is not { } svc) return;
-        DeviceEditorWindow.Show(svc, engine, trackId, deviceIndex, anchor is null ? null : TopLevel.GetTopLevel(anchor) as Window, applied);
+        if (Service is not { } svc || tracks is null || custom is null) return;
+        DeviceEditorWindow.Show(svc, custom, tracks, trackId, deviceIndex, anchor is null ? null : TopLevel.GetTopLevel(anchor) as Window, applied);
     }
 
     public Control Build(DeviceCardContext ctx, int deviceIndex)
     {
-        var engine = ctx.Engine;
+        var editEffect = ctx.EditEffect(deviceIndex);
         int track = ctx.TrackId, di = deviceIndex;
         var svc = Service;
+        var custom = Custom;
         // A device just added has never had a script: it starts with the starter (US10-1),
         // part of the add rather than an undo step of its own.
-        if (svc is not null && IsZero(engine.CustomFingerprint(track, di)))
+        if (svc is not null && custom is not null && IsZero(custom.GetFingerprint(track, di)))
             svc.Apply(track, di, CustomDeviceService.StarterScript, checkpoint: false);
         var defs = svc?.ParamsOf(track, di) ?? [];
 
@@ -70,7 +74,7 @@ internal sealed class CustomDeviceBody : IDeviceBody
         var allow = new Button { Content = Loc.T("custom.card.allow"), Classes = { "ghost" }, Padding = new Thickness(8, 0), Height = 18, FontSize = NotaType.RowLabel };
         var edit = new Button { Content = Loc.T("custom.card.edit"), Classes = { "ghost" }, Padding = new Thickness(8, 0), Height = 18, FontSize = NotaType.RowLabel };
         Action? refresh = null;
-        turnOn.Click += (_, _) => { engine.CustomClearFault(track, di); refresh?.Invoke(); };
+        turnOn.Click += (_, _) => { custom?.ClearFault(track, di); refresh?.Invoke(); };
         allow.Click += (_, _) => { svc?.Allow(track, di); refresh?.Invoke(); };
         edit.Click += (_, _) => Open(ctx, di, edit);
         edit.IsVisible = MainWindow.ScriptingOn;
@@ -87,24 +91,24 @@ internal sealed class CustomDeviceBody : IDeviceBody
         {
             int slot = p.Slot;
             var def = p;
-            string Text() => CustomDeviceService.Format(def, engine.CustomParamDisplay(track, di, slot));
+            string Text() => CustomDeviceService.Format(def, custom?.GetParamDisplay(track, di, slot) ?? 0);
             var value = new TextBlock { Text = Text(), Foreground = TextPrimary };
-            var knob = new Knob(engine.DeviceGetParam(track, di, slot), 1.0)
+            var knob = new Knob(editEffect.Get(slot), 1.0)
             {
                 Accent = true, Width = 34, Height = 34,
-                Default = engine.DeviceParamDefault(track, di, slot),
+                Default = editEffect.Default(slot),
                 Bipolar = def.Min < 0 && def.Max > 0,
             };
-            knob.ValueChanged += v => { engine.DeviceSetParam(track, di, slot, (float)Math.Clamp(v, 0, 1)); value.Text = Text(); };
-            knob.GestureBegin += () => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, slot, "");
-            knob.GestureEnd += () => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, slot, "");
+            knob.ValueChanged += v => { editEffect.Set(slot, (float)Math.Clamp(v, 0, 1)); value.Text = Text(); };
+            knob.GestureBegin += () => editEffect.Begin(slot);
+            knob.GestureEnd += () => editEffect.End(slot);
             MidiLearn.Bind(knob, MidiTarget.DeviceParam(track, di, slot), def.Name);
             if (def.Description.Length > 0) ToolTip.SetTip(knob, def.Description);
             readouts.Add(() =>
             {
                 if (!knob.Dragging)
                 {
-                    double c = engine.DeviceGetParam(track, di, slot);
+                    double c = editEffect.Get(slot);
                     if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c;
                 }
                 value.Text = Text();
@@ -124,11 +128,11 @@ internal sealed class CustomDeviceBody : IDeviceBody
         root.Children.Add(statusRow);
         root.Children.Add(Section(new Border { Padding = new Thickness(4), Child = centre }));
 
-        string lastFp = engine.CustomFingerprint(track, di);
+        string lastFp = custom?.GetFingerprint(track, di) ?? "";
         int tick = 0;
         void Refresh()
         {
-            var f = engine.CustomFault(track, di);
+            var f = custom?.GetFault(track, di) ?? new CustomFault(CustomFaultState.NoProgram, 0, 0, -1);
             bool needsTrust = svc?.NeedsTrust(track, di) ?? false;
             bool noSource = svc?.SourceOf(track, di) is null;
             (string? text, bool showTurnOn, bool showAllow) = f.State switch
@@ -154,8 +158,9 @@ internal sealed class CustomDeviceBody : IDeviceBody
         {
             // Twice a second: the fault, trust and (after an undo elsewhere) the program it asks for.
             if (++tick % 30 != 0) { foreach (var r in readouts) r(); return; }
-            string fp = engine.CustomFingerprint(track, di);
-            if (fp != engine.CustomFingerprint(track, di, running: true) && svc is not null && svc.Sync() > 0) { }
+            if (custom is null) return;
+            string fp = custom.GetFingerprint(track, di);
+            if (fp != custom.GetFingerprint(track, di, running: true) && svc is not null && svc.Sync() > 0) { }
             if (fp != lastFp) { lastFp = fp; ctx.RequestRebuild(); return; }
             Refresh();
         });

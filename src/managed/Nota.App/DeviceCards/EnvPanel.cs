@@ -96,11 +96,12 @@ internal static class EnvPanel
     /// in the instrument's scope.</summary>
     internal static void FollowVoice(DeviceCardContext ctx, int offset, Func<bool>? visible, params VoltEnv[] envs)
     {
+        var edit = ctx.EditInstrument();
         var buf = new float[offset + envs.Length * 2];
         ctx.AddDeviceRefresher(() =>
         {
             if (visible is not null && !visible()) return;
-            if (ctx.Engine.InstrumentScope(ctx.TrackId, buf) < buf.Length) return;
+            if (edit.ReadScope(buf) < buf.Length) return;
             for (int i = 0; i < envs.Length; i++) envs[i].SetPlay((int)buf[offset + i * 2], buf[offset + i * 2 + 1]);
         });
     }

@@ -67,12 +67,12 @@ public sealed partial class DeviceChainView
     // go back to L. One XL device writes nothing.
     private int ResolveXl()
     {
-        if (_trackId <= 0) return -1;
-        int n = _engine.TrackDeviceCount(_trackId);
+        if (CurrentDevices is not { } d) return -1;
+        int n = d.AudioEffectCount;
         int owner = -1, first = -1, found = 0;
         for (int i = 0; i < n; i++)
         {
-            if (!XlCapable(i) || DeviceView.Size(_engine, _trackId, i) != CardSize.XL) continue;
+            if (!XlCapable(i) || DeviceView.Size(d, i) != CardSize.XL) continue;
             found++;
             if (first < 0) first = i;
             if (owner < 0 && Extra(ChainKind.Effect, i).XlOwner) owner = i;
@@ -80,7 +80,7 @@ public sealed partial class DeviceChainView
         int pick = owner >= 0 ? owner : first;
         if (found > 1)
             for (int i = 0; i < n; i++)
-                if (i != pick && XlCapable(i) && DeviceView.Size(_engine, _trackId, i) == CardSize.XL) DeviceView.SetSize(_engine, _trackId, i, CardSize.L);
+                if (i != pick && XlCapable(i) && DeviceView.Size(d, i) == CardSize.XL) DeviceView.SetSize(d, i, CardSize.L);
         for (int i = 0; i < n; i++)
             if (XlCapable(i)) Extra(ChainKind.Effect, i).XlOwner = i == pick;
         return pick;
@@ -89,8 +89,9 @@ public sealed partial class DeviceChainView
     // A built-in effect whose body opens in XL, shown as a card (not folded) in the track's chain.
     private bool XlCapable(int index)
     {
-        int kind = _engine.TrackDeviceBuiltinKind(_trackId, index);
-        return kind >= 0 && kind != 5 && !_engine.DeviceFolded(_trackId, index) && _cardFactory.Resolve(kind).SupportsXl;
+        if (CurrentDevices is not { } d) return false;
+        int kind = d.GetAudioEffectBuiltinKind(index);
+        return kind >= 0 && kind != 5 && !d.IsDeviceFolded(index) && _cardFactory.Resolve(kind).SupportsXl;
     }
 
     // Fills the panel row for the shown track and lays the view out for it.
@@ -126,7 +127,8 @@ public sealed partial class DeviceChainView
     // built here only — its card in the chain is a placeholder — so its live views tick once.
     private Control XlPanel(int index, int count)
     {
-        int kind = _engine.TrackDeviceBuiltinKind(_trackId, index);
+        if (CurrentDevices is not { } d) return new Border();
+        int kind = d.GetAudioEffectBuiltinKind(index);
         var strategy = _cardFactory.Resolve(kind);
         var ctx = NewCardContext();
         var body = strategy.Build(ctx, index);
@@ -138,8 +140,8 @@ public sealed partial class DeviceChainView
         extras.Children.Add(PopOutKey(index));
         extras.Children.Add(close);
         var spec = new ShellSpec(
-            Name: _engine.DeviceName(_trackId, index), Subtitle: strategy.Subtitle ?? "BUILT-IN", DeviceIndex: index, Count: count,
-            Bypassed: _engine.DeviceBypassed(_trackId, index), Bypassable: true, CanMove: true, CanDelete: false, PresetKind: kind,
+            Name: d.GetAudioEffectName(index), Subtitle: strategy.Subtitle ?? "BUILT-IN", DeviceIndex: index, Count: count,
+            Bypassed: d.IsAudioEffectBypassed(index), Bypassable: true, CanMove: true, CanDelete: false, PresetKind: kind,
             IsInstrument: false, Width: double.NaN, Kind: ChainKind.Effect, HeaderExtra: extras, Height: double.NaN, Xl: true);
         var card = BuildCardShell(spec, strategy.FullBleed ? body : new Border { Padding = new Thickness(NotaSpace.DeviceInset), Child = body });
         // Cancel (Esc) in the panel (a text box that takes it keeps it) closes it.
@@ -183,8 +185,8 @@ public sealed partial class DeviceChainView
     // Close (the panel's ×, Esc): the device goes back to L.
     private void CloseXl(int index)
     {
-        if (_trackId <= 0 || index >= _engine.TrackDeviceCount(_trackId)) return;
-        DeviceView.SetSize(_engine, _trackId, index, CardSize.L);
+        if (CurrentDevices is not { } d || index >= d.AudioEffectCount) return;
+        DeviceView.SetSize(d, index, CardSize.L);
         Rebuild();
     }
 }

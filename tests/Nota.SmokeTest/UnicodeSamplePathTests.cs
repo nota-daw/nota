@@ -40,21 +40,21 @@ internal static class UnicodeSamplePathTests
         }
         using (var w = new Nota.Infrastructure.WavWriter(Path.Combine(root, "a.wav"), Rate, 2, WavBitDepth.Float32))
             w.WriteFrames(src, Frames);
-        using (var enc = new NativeEncoder(Path.Combine(root, "a.flac"), Rate, 2, WavBitDepth.Pcm16))
-        { enc.WriteFrames(src, Frames); enc.Close(); }
-        using (var enc = new NativeEncoder(Path.Combine(root, "a.mp3"), Rate, 2, 192))
-        { enc.WriteFrames(src, Frames); enc.Close(); }
+        using (var enc = Nota.Engine.AudioEncoder.OpenFlac(Path.Combine(root, "a.flac"), Rate, 16))
+        { enc.Write(src, Frames); enc.Close(); }
+        using (var enc = Nota.Engine.AudioEncoder.OpenMp3(Path.Combine(root, "a.mp3"), Rate, 192))
+        { enc.Write(src, Frames); enc.Close(); }
         var wav = Place("a.wav", "Canción é.wav");
         var flac = Place("a.flac", "Canción é.flac");
         var mp3 = Place("a.mp3", "Canción é.mp3");
 
-        using var e = new NotaEngine();
-        int t = e.AddAudioTrack();
+        using var e = new Nota.Engine.Engine();
+        var track = e.Tracks.AddAudio();
 
         foreach (var (path, fmt, tol) in new[] { (wav, "WAV", 1e-6f), (flac, "FLAC", 2.0f / 32768f), (mp3, "MP3", -1f) })
         {
-            float[] decoded = Decode(e, t, path);
-            float[] imported = Import(e, t, path);
+            float[] decoded = Decode(e.Audio, track.Clips, path);
+            float[] imported = Import(e.Audio, track.Clips, path);
             yield return (decoded.Length > 0, $"#974: a {fmt} under a non-ASCII path decodes ({decoded.Length / 2} frames)");
             yield return (imported.Length > 0, $"#974: …and imports in the background ({imported.Length / 2} frames)");
             if (tol > 0)
@@ -79,19 +79,19 @@ internal static class UnicodeSamplePathTests
         try { Directory.Delete(root, recursive: true); } catch (IOException) { }
     }
 
-    private static float[] Decode(NotaEngine e, int track, string path)
+    private static float[] Decode(Nota.Engine.AudioIo audio, Nota.Engine.ClipCollection clips, string path)
     {
-        int c = e.AddAudioClip(track, path, 0.0);
-        return c >= 0 && e.TryGetAudioClipInfo(track, c, out var info) ? e.ReadSample(info.SampleId) : Array.Empty<float>();
+        return clips.TryAddAudio(path, 0.0, out int clip) && clips.TryGetAudioClipInfo(clip, out var info)
+            ? audio.ReadSample(info.SampleId) : [];
     }
 
-    private static float[] Import(NotaEngine e, int track, string path)
+    private static float[] Import(Nota.Engine.AudioIo audio, Nota.Engine.ClipCollection clips, string path)
     {
-        using var job = e.OpenAudioImport(path);
-        if (job is null) return Array.Empty<float>();
+        using var job = Nota.Engine.AudioImport.Open(path);
+        if (job is null) return [];
         while (job.Step(1 << 14) > 0) { }
-        int c = e.AddImportedAudioClip(track, job, 0.0);
-        return c >= 0 && e.TryGetAudioClipInfo(track, c, out var info) ? e.ReadSample(info.SampleId) : Array.Empty<float>();
+        int clip = clips.AddImported(job, 0.0);
+        return clip >= 0 && clips.TryGetAudioClipInfo(clip, out var info) ? audio.ReadSample(info.SampleId) : [];
     }
 
     private static float MaxDiff(float[] a, float[] b)

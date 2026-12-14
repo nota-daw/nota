@@ -8,12 +8,15 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Application;
+using Nota.Application.Samples;
+using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class DrumKitTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IDrumKits kits)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class DrumKitTools(TrackCollection tracks, EditHistory history, SampleProvenance samples,
+    IEngineDispatch dispatch, IArrangementRefresh refresh, IDrumKits kits)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     public sealed record KitRow(string Id, string Name, string Description, int Pads, bool Rendered);
     public sealed record KitLoadResult(int TrackId, int Pads, string Warning);
@@ -37,8 +40,8 @@ public sealed class DrumKitTools(IAudioEngine engine, IEngineDispatch dispatch, 
         + "Returns the new track id and how many pads were loaded.")]
     public Task<KitLoadResult> AddDrumKitTrack(string kitId) => Mutate(() =>
     {
-        int t = kits.CreateTrack(E, kitId, out string warning);
-        return new KitLoadResult(t, t > 0 ? E.RackChainCount(t) : 0, warning);
+        int t = kits.CreateTrack(tracks, history, samples, kitId, out string warning);
+        return new KitLoadResult(t, t > 0 ? tracks.FindById(t)!.Rack.ChainCount : 0, warning);
     });
 
     [McpServerTool(Name = "add_rhythm_kit_track"), ToolSafety(Safety.Change), Description(
@@ -47,8 +50,8 @@ public sealed class DrumKitTools(IAudioEngine engine, IEngineDispatch dispatch, 
         + "number of voices loaded.")]
     public Task<KitLoadResult> AddRhythmKitTrack(string kitId) => Mutate(() =>
     {
-        int t = kits.CreateRhythmTrack(E, kitId, out string warning);
-        return new KitLoadResult(t, t > 0 ? LoadedVoices(t) : 0, warning);
+        int t = kits.CreateRhythmTrack(tracks, samples, kitId, out string warning);
+        return new KitLoadResult(t, t > 0 ? LoadedVoices(tracks.FindById(t)!.Rhythm) : 0, warning);
     });
 
     [McpServerTool(Name = "load_drum_kit"), ToolSafety(Safety.Change), Description(
@@ -56,15 +59,16 @@ public sealed class DrumKitTools(IAudioEngine engine, IEngineDispatch dispatch, 
         + "steps — with a factory kit.")]
     public Task<KitLoadResult> LoadDrumKit(int trackId, string kitId) => Mutate(() =>
     {
-        bool ok = kits.LoadInto(E, trackId, kitId, out string warning);
-        bool rhythm = E.TrackInstrumentKind(trackId) == RhythmModel.Kind;
-        return new KitLoadResult(ok ? trackId : -1, !ok ? 0 : rhythm ? LoadedVoices(trackId) : E.RackChainCount(trackId), warning);
+        var track = tracks.FindById(trackId) ?? throw new ArgumentException($"Track {trackId} does not exist.");
+        bool ok = kits.LoadInto(track, history, samples, kitId, out string warning);
+        bool rhythm = track.Devices.InstrumentKind == RhythmModel.Kind;
+        return new KitLoadResult(ok ? trackId : -1, !ok ? 0 : rhythm ? LoadedVoices(track.Rhythm) : track.Rack.ChainCount, warning);
     });
 
-    private int LoadedVoices(int trackId)
+    private static int LoadedVoices(RhythmMachine rhythm)
     {
         int n = 0;
-        for (int v = 0; v < RhythmModel.Voices; v++) if (E.RhythmVoiceSource(trackId, v) == 1) n++;
+        for (int v = 0; v < RhythmModel.Voices; v++) if (rhythm.GetVoiceSource(v) == 1) n++;
         return n;
     }
 }

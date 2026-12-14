@@ -9,14 +9,15 @@
 using System.ComponentModel;
 using System.Globalization;
 using ModelContextProtocol.Server;
+using Nota.Engine;
 using Nota.Application;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
 public sealed class ControllerTools(
-    IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IControllerAccess controllers)
-    : EngineTools(engine, dispatch, refresh)
+    MidiIo midi, EditHistory history, IEngineDispatch dispatch, IArrangementRefresh refresh, IControllerAccess controllers)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     private static bool TestPortsEnabled => Environment.GetEnvironmentVariable("NOTA_CONTROLLER_TEST") == "1";
 
@@ -69,10 +70,10 @@ public sealed class ControllerTools(
     {
         if (!TestPortsEnabled) throw new InvalidOperationException("controller_inject needs NOTA_CONTROLLER_TEST=1.");
         var data = Hex(bytes);
-        int source = E.MidiTestPortAdd(portName);
+        int source = midi.AddTestPort(portName);
         if (source < 0) throw new InvalidOperationException("No free MIDI source for a test port.");
         controllers.Rescan();
-        if (data.Length > 0 && !E.MidiTestInject(source, data)) throw new InvalidOperationException("The bytes were not accepted.");
+        if (data.Length > 0 && !midi.TryInjectTestMessage(source, data)) throw new InvalidOperationException("The bytes were not accepted.");
         return "test:" + portName;
     });
 
@@ -80,9 +81,9 @@ public sealed class ControllerTools(
     public Task<string> ControllerSent(string portName) => Read(() =>
     {
         if (!TestPortsEnabled) throw new InvalidOperationException("controller_sent needs NOTA_CONTROLLER_TEST=1.");
-        int source = E.MidiTestPortAdd(portName);   // the existing port's source
+        int source = midi.AddTestPort(portName);   // the existing port's source
         var buf = new byte[64 * 1024];
-        int n = E.MidiTestTakeSent(source, buf);
+        int n = midi.ReadTestMessages(source, buf);
         return string.Join(' ', buf.Take(n).Select(b => b.ToString("X2", CultureInfo.InvariantCulture)));
     });
 

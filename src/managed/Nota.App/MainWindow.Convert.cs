@@ -7,6 +7,7 @@
 // mono via GetClipAudioMono, analysed by AudioOnsets (pure permissive DSP), sliced to temp
 // WAVs and loaded onto rack pads; a MIDI clip triggers them under the source clip.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -27,18 +28,20 @@ public partial class MainWindow
     {
         if (_vm is null) return;
         float[] mono;
+        var srcTrack = Engine.Tracks.FindById(trackId);
+        if (srcTrack is null) return;
         double sr, startBeat = 0, clipBeats = 0;
         try
         {
-            int n = Engine.GetClipAudioMono(trackId, clipIndex, null, out sr);
+            int n = srcTrack.Clips.ReadAudioMono(clipIndex, null, out sr);
             if (n <= 0 || sr <= 0) { _vm.StatusText = Loc.T("main.convert.this_clip_has_no_audio"); return; }
             mono = new float[n];
-            Engine.GetClipAudioMono(trackId, clipIndex, mono, out sr);
+            srcTrack.Clips.ReadAudioMono(clipIndex, mono, out sr);
 
             // Map onsets onto the clip's *displayed* beat length, which already accounts for warp/
             // tempo (a re-warped clip spans a different number of beats). Linear source→beats within
             // the clip; falls back to raw source time at the project tempo when the length is unknown.
-            if (Engine.TryGetClipInfo(trackId, clipIndex, out var ci)) { startBeat = ci.StartBeat; clipBeats = ci.LengthBeats; }
+            if (srcTrack.Clips.TryGetSnapshot(clipIndex, out var ci)) { startBeat = ci.StartBeat; clipBeats = ci.LengthBeats; }
             if (clipBeats <= 0) clipBeats = n / sr * (double)_vm.Transport.Bpm / 60.0;
         }
         catch (Exception ex) { _vm.StatusText = Loc.F("main.convert.convert_failed", ex.Message); return; }
@@ -83,8 +86,8 @@ public partial class MainWindow
         const int firstNote = 36, maxPads = 64;
         int minSlice = (int)(sr * 0.005);
         double toBeat = mono.Length > 0 ? clipBeats / mono.Length : 0;   // source frame → clip beat
-        int dr = Engine.AddDrumRackTrack();
-        var notes = new List<NotaNote>();
+        int dr = Engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.DrumRack).Id;
+        var notes = new List<MidiNote>();
         int pads = 0;
         for (int i = 0; i < cuts.Count && pads < maxPads; i++)
         {
@@ -93,7 +96,7 @@ public partial class MainWindow
             if (b - a < minSlice) continue;
             int note = firstNote + pads;
             if (LoadPad(dr, mono, sr, a, b, note) < 0) continue;
-            notes.Add(new NotaNote(note, a * toBeat, Math.Max(0.05, (b - a) * toBeat), 0.9f));
+            notes.Add(new MidiNote(note, a * toBeat, Math.Max(0.05, (b - a) * toBeat), 0.9f));
             pads++;
             prog.Report(ProgressReport.At((double)(i + 1) / cuts.Count, Loc.F("main.convert.slicing_pads", pads)));
         }
@@ -127,7 +130,7 @@ public partial class MainWindow
             if (!best.TryGetValue(cls[i], out var cur) || vel[i] > cur.str) best[cls[i]] = (onsets[i], vel[i]);
 
         prog.Report(ProgressReport.Indeterminate(Loc.T("main.convert.building_pads")));
-        int dr = Engine.AddDrumRackTrack();
+        int dr = Engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.DrumRack).Id;
         // Build one pad per class that occurred, voiced by its strongest hit.
         var loaded = new HashSet<DrumClass>();
         foreach (var (c, info) in best)
@@ -135,11 +138,11 @@ public partial class MainWindow
             int a = info.onset, b = Math.Min(mono.Length, a + (int)(sr * 0.20));
             if (LoadPad(dr, mono, sr, a, b, padNote[c]) >= 0) loaded.Add(c);
         }
-        var notes = new List<NotaNote>();
+        var notes = new List<MidiNote>();
         for (int i = 0; i < onsets.Count; i++)
         {
             if (!loaded.Contains(cls[i])) continue;
-            notes.Add(new NotaNote(padNote[cls[i]], onsets[i] * toBeat, noteLen, Math.Clamp(0.3f + vel[i] * 0.7f, 0.2f, 1f)));
+            notes.Add(new MidiNote(padNote[cls[i]], onsets[i] * toBeat, noteLen, Math.Clamp(0.3f + vel[i] * 0.7f, 0.2f, 1f)));
         }
         FinishConvert(dr, startBeat, clipBeats, notes, notes.Count == 0 ? Loc.T("main.convert.no_drum_hits_found") : Loc.F("main.convert.converted_hits", notes.Count));
     }
@@ -181,14 +184,14 @@ public partial class MainWindow
 
         double toBeat = mono.Length > 0 ? clipBeats / mono.Length : 0;
         int minFrames = Math.Max(1, (int)(0.06 * sr / hop));   // drop notes shorter than ~60 ms
-        var notes = new List<NotaNote>();
+        var notes = new List<MidiNote>();
         int cur = -1, curStart = 0; float peak = 0;
         void Flush(int endFrame)
         {
             if (cur >= 12 && cur <= 108 && endFrame - curStart >= minFrames)
             {
                 double a = (double)curStart * hop, b = (double)endFrame * hop;
-                notes.Add(new NotaNote(cur, a * toBeat, Math.Max(0.05, (b - a) * toBeat),
+                notes.Add(new MidiNote(cur, a * toBeat, Math.Max(0.05, (b - a) * toBeat),
                                        Math.Clamp(0.25f + peak * 4f, 0.25f, 1f)));
             }
         }
@@ -200,9 +203,10 @@ public partial class MainWindow
         Flush(frames);
 
         if (notes.Count == 0) { Status(Loc.T("main.convert.no_melody_found")); return; }
-        int t = Engine.AddVoltSynthTrack();         // Nota Volt
-        int mc = Engine.AddMidiClip(t, startBeat, Math.Max(0.25, clipBeats));
-        Engine.SetClipNotes(t, mc, notes.ToArray());
+        var track = Engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.VoltSynth);
+        int t = track.Id;
+        int mc = track.Clips.AddMidi(startBeat, Math.Max(0.25, clipBeats));
+        track.Clips.SetNotes(mc, notes.ToArray());
         Timeline.Refresh(); Timeline.Select(t, mc); ShowDevices(t); _session?.Refresh();
         Status(Loc.F("main.convert.converted_melody_notes_new_track", notes.Count, t));
     }
@@ -221,9 +225,10 @@ public partial class MainWindow
         if (melody) heard = Transcription.Monophonic(heard);
         var notes = Transcription.ToClipNotes(heard, mono.Length / sr, clipBeats);
         if (notes.Length == 0) { Status(Loc.F("main.convert.no_found", what)); return; }
-        int t = Engine.AddVoltSynthTrack();         // Nota Volt
-        int mc = Engine.AddMidiClip(t, startBeat, Math.Max(0.25, clipBeats));
-        Engine.SetClipNotes(t, mc, notes);
+        var track = Engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.VoltSynth);
+        int t = track.Id;
+        int mc = track.Clips.AddMidi(startBeat, Math.Max(0.25, clipBeats));
+        track.Clips.SetNotes(mc, notes);
         Timeline.Refresh(); Timeline.Select(t, mc); ShowDevices(t); _session?.Refresh();
         Status(Loc.F("main.convert.converted_notes_new_track", what, notes.Length, t));
     }
@@ -238,12 +243,13 @@ public partial class MainWindow
         var spans = await Task.Run(() => AudioHarmony.Detect(mono, sr, minNoteSec: 0.5 * secPerBeat));
         if (spans.Count == 0) { Status(Loc.T("main.convert.no_harmony_found")); return; }
         double toBeat = mono.Length > 0 ? clipBeats / mono.Length : 0;
-        var notes = new List<NotaNote>(spans.Count);
+        var notes = new List<MidiNote>(spans.Count);
         foreach (var s in spans)
-            notes.Add(new NotaNote(s.Pitch, s.StartSample * toBeat, Math.Max(0.05, (s.EndSample - s.StartSample) * toBeat), s.Velocity));
-        int t = Engine.AddVoltSynthTrack();         // Nota Volt (polyphonic)
-        int mc = Engine.AddMidiClip(t, startBeat, Math.Max(0.25, clipBeats));
-        Engine.SetClipNotes(t, mc, notes.ToArray());
+            notes.Add(new MidiNote(s.Pitch, s.StartSample * toBeat, Math.Max(0.05, (s.EndSample - s.StartSample) * toBeat), s.Velocity));
+        var track = Engine.Tracks.AddInstrument(Nota.Engine.InstrumentKind.VoltSynth);
+        int t = track.Id;
+        int mc = track.Clips.AddMidi(startBeat, Math.Max(0.25, clipBeats));
+        track.Clips.SetNotes(mc, notes.ToArray());
         Timeline.Refresh(); Timeline.Select(t, mc); ShowDevices(t); _session?.Refresh();
         Status(Loc.F("main.convert.converted_harmony_notes_new_track", notes.Count, t));
     }
@@ -278,17 +284,24 @@ public partial class MainWindow
         try
         {
             using (var w = new WavWriter(path, (int)Math.Round(sr), 1, WavBitDepth.Float32)) w.WriteFrames(buf, len);
-            return Engine.RackAddSamplerChain(drumTrack, path, note, false);
+            return Engine.Tracks.FindById(drumTrack)?.Rack.AddSamplerChain(path, note, false) ?? -1;
         }
         finally { try { File.Delete(path); } catch { /* best-effort */ } }
     }
 
-    private void FinishConvert(int dr, double startBeat, double clipBeats, List<NotaNote> notes, string status)
+    private void FinishConvert(int dr, double startBeat, double clipBeats, List<MidiNote> notes, string status)
     {
-        if (notes.Count == 0) { Engine.RemoveTrack(dr); if (_vm is not null) _vm.StatusText = status; Timeline.Refresh(); return; }
+        var drTrack = Engine.Tracks.FindById(dr);
+        if (notes.Count == 0)
+        {
+            if (drTrack is not null) Engine.Tracks.Remove(drTrack);
+            if (_vm is not null) _vm.StatusText = status;
+            Timeline.Refresh();
+            return;
+        }
         double lenBeats = Math.Max(0.25, clipBeats);
-        int mc = Engine.AddMidiClip(dr, startBeat, lenBeats);
-        Engine.SetClipNotes(dr, mc, notes.ToArray());
+        int mc = drTrack?.Clips.AddMidi(startBeat, lenBeats) ?? -1;
+        if (drTrack is not null && mc >= 0) drTrack.Clips.SetNotes(mc, notes.ToArray());
         Timeline.Refresh();
         Timeline.Select(dr, mc);
         ShowDevices(dr);

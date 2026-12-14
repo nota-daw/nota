@@ -7,6 +7,7 @@
 // the track lists that isn't connected keeps its row under its saved name, marked missing, and
 // keeps its channels (FR-006). Edits apply live, like the other input pickers.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,8 +15,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
-using Microsoft.Extensions.DependencyInjection;
-using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Application.Midi;
 
@@ -23,17 +22,17 @@ namespace Nota.App;
 
 public sealed class MidiInputPortsWindow : NotaWindow
 {
-    private readonly IAudioEngine _engine;
-    private readonly int _trackId;
+    private readonly MidiIo _midi;
+    private readonly Nota.Engine.Track _track;
     private readonly Action? _edited;
     private readonly StackPanel _rows = new() { Spacing = 6 };
 
-    public MidiInputPortsWindow(IAudioEngine engine, int trackId, string trackName, Action? edited = null)
+    public MidiInputPortsWindow(MidiIo midi, Nota.Engine.Track track, Action? edited = null)
     {
-        _engine = engine;
-        _trackId = trackId;
+        _midi = midi;
+        _track = track;
         _edited = edited;
-        Title = Loc.F("midi_input.ports.title", trackName);
+        Title = Loc.F("midi_input.ports.title", track.Name);
         Width = 620;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
@@ -41,7 +40,7 @@ public sealed class MidiInputPortsWindow : NotaWindow
         Background = NotaPalette.BgApp;
 
         var all = new Button { Content = Loc.T("midi_input.all_inputs"), Classes = { "ghost" } };
-        all.Click += (_, _) => { Apply(MidiInputList.Everything); Rebuild(); };
+        all.Click += (_, _) => { Apply(allInputs: true, []); Rebuild(); };
         var close = new Button { Content = Loc.T("common.close"), Classes = { "primary" } };
         close.Click += (_, _) => Close();
 
@@ -67,19 +66,19 @@ public sealed class MidiInputPortsWindow : NotaWindow
     }
 
     // Every enabled connected input, then a listed port that isn't connected (by its saved name).
-    private List<(string Uid, string Name, RouteAvailability State)> Ports(MidiInputList cur)
+    private List<(string Uid, string Name, RouteAvailability State)> Ports(IReadOnlyList<TrackMidiRoute> routes)
     {
-        var ports = _engine.MidiPorts();
+        var ports = _midi.GetPorts();
         var rows = new List<(string, string, RouteAvailability)>();
-        IReadOnlyList<MidiDevice> devices;
-        try { devices = App.Services.GetService<IMidiDeviceService>()?.InputDevices() ?? Array.Empty<MidiDevice>(); }
-        catch (InvalidOperationException) { devices = Array.Empty<MidiDevice>(); }
+        IReadOnlyList<ConnectedDevice> devices;
+        try { devices = MidiIo.GetInputDevices(); }
+        catch (InvalidOperationException) { devices = []; }
         foreach (var d in devices)
-            if (_engine.IsMidiInputEnabled(d.Uid) || cur.Routes.Any(r => r.Uid == d.Uid))
+            if (_midi.IsInputEnabled(d.Uid) || routes.Any(r => r.Uid == d.Uid))
                 rows.Add((d.Uid, d.Name.Length > 0 ? d.Name : d.Uid, MidiRouteResolver.ResolveInput(ports, d.Uid)));
         foreach (var p in ports.Where(p => p.Uid.StartsWith("test:", StringComparison.Ordinal) && rows.All(r => r.Item1 != p.Uid)))
             rows.Add((p.Uid, p.Name, RouteAvailability.Available));
-        foreach (var r in cur.Routes.Where(r => rows.All(x => x.Item1 != r.Uid)))
+        foreach (var r in routes.Where(r => rows.All(x => x.Item1 != r.Uid)))
             rows.Add((r.Uid, r.Name.Length > 0 ? r.Name : r.Uid, RouteAvailability.Missing));
         return rows;
     }
@@ -87,21 +86,22 @@ public sealed class MidiInputPortsWindow : NotaWindow
     private void Rebuild()
     {
         _rows.Children.Clear();
-        var cur = _engine.GetTrackMidiInputs(_trackId);
-        var ports = Ports(cur);
+        if (!_track.IsAvailable) return;
+        var (allInputs, _, routes) = _track.GetMidiInputs();
+        var ports = Ports(routes);
         if (ports.Count == 0)
         {
             _rows.Children.Add(new TextBlock { Text = Loc.T("midi_input.ports.none"), Foreground = NotaPalette.TextTertiary, FontSize = 10 });
             return;
         }
-        if (!cur.All && cur.Routes.Count == 0)
+        if (!allInputs && routes.Count == 0)
             _rows.Children.Add(new TextBlock { Text = Loc.T("midi_input.ports.no_input"), Foreground = NotaPalette.TextSecondary, FontSize = 11, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-        foreach (var (uid, name, state) in ports) _rows.Children.Add(Row(cur, uid, name, state));
+        foreach (var (uid, name, state) in ports) _rows.Children.Add(Row(allInputs, routes, uid, name, state));
     }
 
-    private Control Row(MidiInputList cur, string uid, string name, RouteAvailability state)
+    private Control Row(bool allInputs, IReadOnlyList<TrackMidiRoute> routes, string uid, string name, RouteAvailability state)
     {
-        ushort mask = cur.All ? (ushort)0 : cur.Routes.FirstOrDefault(r => r.Uid == uid).Channels;
+        ushort mask = allInputs ? (ushort)0 : routes.FirstOrDefault(r => r.Uid == uid).Channels;
         string label = state switch
         {
             RouteAvailability.Missing => Loc.F("midi_input.not_connected", name),
@@ -136,8 +136,9 @@ public sealed class MidiInputPortsWindow : NotaWindow
     // every input: All inputs is its own button.
     private void Toggle(string uid, string name, int channel, bool on)
     {
-        var cur = _engine.GetTrackMidiInputs(_trackId);
-        var routes = cur.All ? new List<MidiInputRoute>() : cur.Routes.ToList();
+        if (!_track.IsAvailable) return;
+        var (allInputs, _, currentRoutes) = _track.GetMidiInputs();
+        var routes = allInputs ? new List<TrackMidiRoute>() : currentRoutes.ToList();
         int at = routes.FindIndex(r => r.Uid == uid);
         ushort bit = (ushort)(1 << (channel - 1));
         ushort m = (ushort)((at >= 0 ? routes[at].Channels : 0) & ~bit);
@@ -147,14 +148,14 @@ public sealed class MidiInputPortsWindow : NotaWindow
             if (m == 0) routes.RemoveAt(at);
             else routes[at] = routes[at] with { Channels = m };
         }
-        else if (m != 0) routes.Add(new MidiInputRoute(uid, m, name));
-        Apply(new MidiInputList(false, MidiInputRoute.AllChannels, routes));
+        else if (m != 0) routes.Add(new TrackMidiRoute(uid, m, name));
+        Apply(allInputs: false, routes);
         if (routes.Count == 0 || at < 0) Rebuild(); // the no-input line comes and goes
     }
 
-    private void Apply(MidiInputList list)
+    private void Apply(bool allInputs, IReadOnlyList<TrackMidiRoute> routes)
     {
-        _engine.SetTrackMidiInputs(_trackId, list);
-        _edited?.Invoke();
+        if (_track.IsAvailable && _track.SetMidiInputs(allInputs, ushort.MaxValue, routes))
+            _edited?.Invoke();
     }
 }
