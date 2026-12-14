@@ -1009,14 +1009,17 @@ if (args.Contains("--piano-roll-follow"))
     Pump();
     var extLanes = Prop<Control>(extArr, "_lanes");
     var extScroll = Prop<ThinScrollBar>(extArr, "_hScroll");
+    var extRange = Prop<TextBlock>(extArr, "_overviewRange");
     double initialEnd = extArr.TimelineEndBeat;
+    string initialRangeText = extRange.Text ?? "";
     bool ExtCentered(double beat)
         => Math.Abs(extArr.ScrollBeats - Math.Max(0, beat - extLanes.Bounds.Width / (2.0 * extArr.PixelsPerBeat))) < 1e-3;
     extArr.SetPlayheadFrame(120, 120, true);
     Pump();
     Check(extArr.TimelineEndBeat > 120 && extArr.PlayheadOffscreen() == 0 && ExtCentered(120)
-          && extScroll.Maximum >= extArr.ScrollBeats && Math.Abs(extScroll.Value - extArr.ScrollBeats) < 1e-6,
-        "Follow Playhead extends arrangement range and keeps playhead centered beyond the end");
+          && extScroll.Maximum >= extArr.ScrollBeats && Math.Abs(extScroll.Value - extArr.ScrollBeats) < 1e-6
+          && (extRange.Text ?? "") != initialRangeText,
+        "Follow Playhead extends arrangement range, updates overview bar count, and keeps playhead centered beyond the end");
     extArr.SetPlayheadFrame(220, 220, true);
     Pump();
     Check(extArr.TimelineEndBeat > 220 && extArr.PlayheadOffscreen() == 0 && ExtCentered(220),
@@ -1031,13 +1034,38 @@ if (args.Contains("--piano-roll-follow"))
     extArr.SetPlayheadFrame(340, 340, false);
     Check(extArr.RevealPlayhead() && extArr.TimelineEndBeat > 340 && extArr.PlayheadOffscreen() == 0,
         "Show Playhead extends arrangement range to reveal a playhead beyond the end");
-    extArr.SetPlayheadFrame(0, 0, false);
-    extArr.ScrollByBeats(-extArr.ScrollBeats);
+    // Switching or creating a project reuses the same engine: ResetFollowRange drops the extension and resets scroll.
+    extArr.ResetFollowRange();
     extArr.Refresh();
     Pump();
-    Check(extArr.TimelineEndBeat == initialEnd,
-        "returning to the start while stopped restores the default arrangement end");
+    Check(extArr.TimelineEndBeat == initialEnd && extArr.ScrollBeats == 0,
+        "ResetFollowRange restores default arrangement end and scroll when loading a new project");
     extHost.Close();
+
+    // Changing-tempo arrangement (TempoAxis): Follow Playhead and Show Playhead keep the playhead on screen beyond the end.
+    using var tempoEngine = new NotaEngine();
+    tempoEngine.AddAudioTrack();
+    int tempoLane = tempoEngine.AddAutomationLane(tempoEngine.MasterTrackId, Nota.Application.AutomationTarget.Tempo, -1, -1);
+    tempoEngine.SetAutomationPoints(tempoEngine.MasterTrackId, tempoLane,
+        [new(0, 120f), new(32, 60f), new(96, 180f)]);
+    var tempoArr = new ArrangementView { Engine = tempoEngine, FollowPlayhead = true };
+    var tempoHost = new Window { Width = 900, Height = 500, Content = tempoArr };
+    tempoHost.Show();
+    tempoArr.Refresh();
+    Pump();
+    var tempoLanes = Prop<Control>(tempoArr, "_lanes");
+    var beatToXMethod = typeof(ArrangementView).GetMethod("BeatToX", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    double TempoBeatToX(double b) => (double)beatToXMethod.Invoke(tempoArr, [b])!;
+    tempoArr.SetPlayheadFrame(140, 140, true);
+    Pump();
+    Check(tempoEngine.IsTempoAutomated && tempoArr.TimelineEndBeat > 140 && tempoArr.PlayheadOffscreen() == 0
+          && Math.Abs(TempoBeatToX(140) - tempoLanes.Bounds.Width / 2.0) < 2.0,
+        "Follow Playhead centers playhead beyond the end on a tempo-automated timeline");
+    tempoArr.SetPlayheadFrame(260, 260, false);
+    Check(tempoArr.RevealPlayhead() && tempoArr.TimelineEndBeat > 260 && tempoArr.PlayheadOffscreen() == 0
+          && TempoBeatToX(260) >= 0 && TempoBeatToX(260) <= tempoLanes.Bounds.Width,
+        "Show Playhead reveals a playhead beyond the end on a tempo-automated timeline");
+    tempoHost.Close();
     return failures == 0 ? 0 : 1;
 }
 

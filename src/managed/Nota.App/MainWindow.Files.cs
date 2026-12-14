@@ -473,6 +473,7 @@ public partial class MainWindow
         _importEpoch++;                  // imports still running belong to the old graph
         Timeline.ClearPendingImports();
         Timeline.ForgetAutoTargets();    // lane targets are per-project track/device indices
+        Timeline.ResetFollowRange();     // clear any temporary follow-playhead extension from the old project
         ResetClipEditor();               // every clip editor points into the old graph
         _blockMoves.Clear();             // ...and the clip moves it remembers are the old project's
         _blockMovesDone = 0;

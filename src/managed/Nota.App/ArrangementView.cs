@@ -781,6 +781,15 @@ public sealed partial class ArrangementView : UserControl
         _overview.InvalidateVisual();
     }
 
+    /// <summary>Clear any temporary follow-playhead extension when loading or starting a project.</summary>
+    public void ResetFollowRange()
+    {
+        _followTimelineEnd = 0;
+        _scrollBeats = 0;
+        _displayPlayheadBeats = 0;
+        _playheadBeats = 0;
+    }
+
     // Keep the horizontal range ahead of the playhead when Follow Playhead or Show Playhead
     // tracks playback/recording beyond the last clip.
     private bool ExtendTimelineForPlayhead(double playheadBeats, double laneWidth)
@@ -809,12 +818,17 @@ public sealed partial class ArrangementView : UserControl
     {
         double laneWidth = _lanes.Bounds.Width;
         if (laneWidth <= 0 || _pixelsPerBeat <= 0) return false;
-        ExtendTimelineForPlayhead(_displayPlayheadBeats, laneWidth);
+        bool extended = ExtendTimelineForPlayhead(_displayPlayheadBeats, laneWidth);
         double target = Math.Clamp(ScrollBeatForX(_displayPlayheadBeats, laneWidth / 2.0), 0, Math.Max(0, _hScroll.Maximum));
-        if (Math.Abs(target - _scrollBeats) < 1e-6) return false;
+        if (Math.Abs(target - _scrollBeats) < 1e-6)
+        {
+            if (extended) UpdateOverviewRange();
+            return false;
+        }
         _scrollBeats = target;
         _hScroll.Value = target;   // the InvalidateVisual calls below repaint with the new scroll
         PositionMeterMarkers();
+        UpdateOverviewRange();
         return true;
     }
 
