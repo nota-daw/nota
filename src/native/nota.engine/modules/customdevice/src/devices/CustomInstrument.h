@@ -91,15 +91,19 @@ class CustomInstrument final : public dsp::Instrument, public CustomDeviceCore {
     Frame frameFor(LoadedProgram& p) noexcept;
     bool runVoiceEntry(LoadedProgram& p, int32_t index, Role role) noexcept;
     int32_t pickVoice(int32_t pitch) noexcept;
-    // Run every active voice of p over [start, start + n) into the scratch sums.
-    bool renderVoices(LoadedProgram& p, Voices& voices, ChunkFrame& cf, Frame& f, int32_t n, int64_t& budget,
-        int32_t& faultAt) noexcept;
+    // Run every active voice of p over [start, start + n) into the scratch sums, with its
+    // parameters heading for targets.
+    bool renderVoices(LoadedProgram& p, Voices& voices, const double* targets, ChunkFrame& cf, Frame& f, int32_t n,
+        int64_t& budget, int32_t& faultAt) noexcept;
     void stopAll() noexcept;
 
     LoadedProgram* current_ = nullptr; // audio thread
     LoadedProgram* fading_ = nullptr;  // audio thread
     Voices voices_{};                  // current_'s
     Voices fadeVoices_{};              // fading_'s
+    // fading_'s parameter values as they were when it was replaced: the new program's values,
+    // in its own ranges, would make the fading voices jump.
+    std::array<double, kMaxParams> fadeTargets_{};
     int32_t fadeLeft_ = 0, fadeLength_ = 480;
     uint64_t order_ = 0;
 

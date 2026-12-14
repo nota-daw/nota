@@ -147,6 +147,7 @@ public partial class App : Avalonia.Application
                 sp.GetRequiredService<Nota.Scripting.ScriptingService>().Trust,
                 System.IO.Path.Combine(NotaPaths.SubDir("scripting"), "devices"));
             if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.CustomDevices = custom;
+            if (sp.GetRequiredService<IPresetStore>() is PresetStore presets) presets.CustomDevices = custom;
             return custom;
         });
         services.AddSingleton<RemoteService>();

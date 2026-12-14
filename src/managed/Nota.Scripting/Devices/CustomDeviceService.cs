@@ -13,6 +13,7 @@
 // engine's calls are message-thread safe.
 
 using Nota.Application;
+using Nota.Application.Localization;
 using Nota.Engine;
 using Nota.Scripting.Dsp;
 using Nota.Scripting.Trust;
@@ -310,13 +311,13 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// <see cref="MaxSampleSeconds"/>). Not an undo step. Returns an error, or null.</summary>
     public string? LoadSample(int trackId, int slot, string path)
     {
-        if (slot is < 0 or >= DspCompiler.MaxSamples) return "There are eight sample slots.";
+        if (slot is < 0 or >= DspCompiler.MaxSamples) return Loc.T("custom.sample.slots");
         float[]? mono;
         double rate;
         try { mono = Nota.Engine.AudioMedia.DecodeMono(path, MaxSampleSeconds, out rate); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e.Message; }
-        if (mono is not { Length: > 0 }) return "This file could not be read as audio.";
-        return SetSample(trackId, slot, SampleWav.Write(mono, rate)) ? null : "The instrument did not take the sample.";
+        if (mono is not { Length: > 0 }) return Loc.T("custom.sample.unreadable");
+        return SetSample(trackId, slot, SampleWav.Write(mono, rate)) ? null : Loc.T("custom.sample.refused");
     }
 
     /// <summary>Empty a sample slot.</summary>
@@ -489,6 +490,20 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
             lock (_gate) _samples[fp] = wav;
             KeepSample(fp, wav);
         }
+    }
+
+    CustomDeviceSources? IProjectCustomDevices.CaptureDevice(int trackId, int deviceIndex, int chain)
+    {
+        string fp = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
+        if (IsZero(fp) || SourceFor(fp) is not { } source) return null;
+        var samples = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        if (KindAt(deviceIndex, chain) == 2)
+            for (int s = 0; s < DspCompiler.MaxSamples; s++)
+            {
+                string sample = _custom.GetSampleFingerprint(trackId, deviceIndex, s);
+                if (!IsZero(sample) && SampleFor(sample) is { } wav) samples[sample] = wav;
+            }
+        return new CustomDeviceSources(new Dictionary<string, string>(StringComparer.Ordinal) { [fp] = source }, samples);
     }
 
     void IProjectCustomDevices.Apply(IReadOnlyDictionary<string, string> sources)

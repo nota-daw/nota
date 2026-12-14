@@ -21,4 +21,13 @@ public interface IProjectCustomDevices
 
     /// <summary>The samples a project that is opening carries; called before <see cref="Apply"/>.</summary>
     void ApplySamples(IReadOnlyDictionary<string, byte[]> samples) { }
+
+    /// <summary>The script and samples one custom device's state names, for a preset; null when
+    /// it has no script.</summary>
+    CustomDeviceSources? CaptureDevice(int trackId, int deviceIndex, int chain) => null;
 }
+
+/// <summary>A custom device's script (program fingerprint → stored source) and samples (sample
+/// fingerprint → audio file), as <see cref="IProjectCustomDevices"/> captures and applies them.</summary>
+public sealed record CustomDeviceSources(
+    IReadOnlyDictionary<string, string> Scripts, IReadOnlyDictionary<string, byte[]> Samples);

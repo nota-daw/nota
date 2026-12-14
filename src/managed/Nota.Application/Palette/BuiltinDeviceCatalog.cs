@@ -227,7 +227,8 @@ public static class BuiltinDeviceCatalog
     /// experimental feature that is off (Settings › Experimental) are left out.</summary>
     public static IEnumerable<BuiltinDevice> Offered => All.Where(d => Nota.Application.Features.FeatureFlags.IsOn(d.Feature));
 
-    public static IEnumerable<BuiltinDevice> OfType(BuiltinDeviceType t) => All.Where(d => d.Type == t);
+    /// <summary>The offered devices of one type (an experimental feature that is off hides its own).</summary>
+    public static IEnumerable<BuiltinDevice> OfType(BuiltinDeviceType t) => Offered.Where(d => d.Type == t);
 
     public static BuiltinDevice? Find(BuiltinDeviceType t, int kind) => All.FirstOrDefault(d => d.Type == t && d.Kind == kind);
 }

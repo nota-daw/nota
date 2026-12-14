@@ -211,7 +211,8 @@ internal static class CustomInstrumentTests
         for (int i = 0; i < ramp.Length; i++) ramp[i] = 0.25f + 0.5f * i / ramp.Length;
         File.WriteAllBytes(wav, SampleWav.Write(ramp, Sr));
         string script = Inst("    process() { return note.gate * s.play(1, 1); },", "const s = sample();");
-        string fp;
+        string fp, program;
+        string presets = Path.Combine(dir, "presets-i");
         double played;
         {
             var (e, track, service) = Make(dir, Path.Combine(dir, "lib-i"));
@@ -230,6 +231,27 @@ internal static class CustomInstrumentTests
             var store = e.ProjectStore();
             store.CustomDevices = service;
             store.Save(new TransportState(120, 1, false, false), project);
+            program = e.CustomDevices.GetFingerprint(track.Id, Dev);
+            var presetStore = new PresetStore(e.Tracks, e.History, new Nota.Application.Samples.SampleProvenance(e.Tracks), e.Audio)
+            {
+                CustomDevices = service,
+            };
+            yield return (presetStore.Save(track, PresetSurfaceKind.Instrument, -1, "Ramp", presets), "a Custom instrument saves as a preset");
+        }
+        {
+            // A preset brings its script and its sample: this engine has no library to find either in.
+            using var e = new Nota.Engine.Engine();
+            var service = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-i")));
+            var presetStore = new PresetStore(e.Tracks, e.History, new Nota.Application.Samples.SampleProvenance(e.Tracks), e.Audio)
+            {
+                CustomDevices = service,
+            };
+            var file = new PresetLibrary().List(presets).FirstOrDefault(x => x.DisplayName == "Ramp");
+            string? error = file.Path is null ? "no preset file" : presetStore.ApplyFromFile(file.Path, 0);
+            var (t, d, _) = service.Devices().Single();
+            yield return (error == "" && e.CustomDevices.GetFingerprint(t, d, running: true) == program,
+                $"the preset gives a new instrument its script {error}");
+            yield return (e.CustomDevices.GetSampleFingerprint(t, d, 0, loaded: true) == fp, "and its sample");
         }
         yield return (File.Exists(Path.Combine(project, "custom", "samples", fp + ".wav")), "the project keeps the sample as custom/samples/<fingerprint>.wav");
         {

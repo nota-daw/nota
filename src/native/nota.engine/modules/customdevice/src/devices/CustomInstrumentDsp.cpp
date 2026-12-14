@@ -82,6 +82,7 @@ void CustomInstrument::adoptPending() noexcept {
     }
     fading_ = current_;
     fadeVoices_ = voices_;
+    fadeTargets_ = targets_; // still the displaced program's: updateTargets last ran for it
     fadeLength_ = std::max(1, static_cast<int32_t>(next->sampleRate() * 0.01));
     fadeLeft_ = fading_ != nullptr ? fadeLength_ : 0;
     voices_ = Voices{};
@@ -155,6 +156,7 @@ int32_t CustomInstrument::pickVoice(int32_t pitch) noexcept {
 
 void CustomInstrument::noteOn(int32_t pitch, float velocity) {
     adoptPending();
+    adoptSamples(); // a note can come before render(): its noteOn must read the samples loaded now
     if (current_ == nullptr || !trusted() || faulted() || pitch < 0 || pitch > 127) return;
     updateTargets(*current_);
     const int32_t i = pickVoice(pitch);
@@ -207,8 +209,8 @@ void CustomInstrument::stopAll() noexcept {
     }
 }
 
-bool CustomInstrument::renderVoices(
-    LoadedProgram& p, Voices& voices, ChunkFrame& cf, Frame& f, int32_t n, int64_t& budget, int32_t& faultAt) noexcept {
+bool CustomInstrument::renderVoices(LoadedProgram& p, Voices& voices, const double* targets, ChunkFrame& cf, Frame& f,
+    int32_t n, int64_t& budget, int32_t& faultAt) noexcept {
     Scratch& x = scratch_;
     std::fill_n(x.sumL.data(), n, 0.0);
     std::fill_n(x.sumR.data(), n, 0.0);
@@ -217,7 +219,7 @@ bool CustomInstrument::renderVoices(
     std::array<double, kMaxVoices> peak{};
     if (p.chunked()) {
         cf.n = n;
-        cf.smoothed = smoothLanes(p, targets_.data(), n);
+        cf.smoothed = smoothLanes(p, targets, n);
         cf.out[0] = x.outL.data();
         cf.out[1] = x.outR.data();
         for (int32_t k = 0; k < count; ++k) {
@@ -242,7 +244,7 @@ bool CustomInstrument::renderVoices(
     } else {
         for (int32_t i = 0; i < n; ++i) {
             const auto at = static_cast<size_t>(i);
-            smoothStep(p, targets_.data());
+            smoothStep(p, targets);
             f.globals[static_cast<int>(Global::Beat)] = cf.beat[i];
             for (int32_t k = 0; k < count; ++k) {
                 const Voice& v = voices[static_cast<size_t>(k)];
@@ -339,16 +341,17 @@ void CustomInstrument::render(float* out, int32_t frames) {
     for (int32_t start = 0; start < frames && ok; start += kChunk) {
         const int32_t n = std::min(kChunk, frames - start);
         for (int32_t i = 0; i < n; ++i) x.beat[static_cast<size_t>(i)] = beat_ + step * i;
-        ok = renderVoices(*current_, voices_, cf, f, n, budget, faultAt);
+        ok = renderVoices(*current_, voices_, targets_.data(), cf, f, n, budget, faultAt);
         if (!ok) break;
         std::copy_n(x.sumL.data(), n, curL.data());
         std::copy_n(x.sumR.data(), n, curR.data());
         if (fading_ != nullptr) {
             int32_t ignored = -1;
             Frame ff = frameFor(*fading_);
+            ff.params = fadeTargets_.data();
             ChunkFrame fcf = cf;
-            fcf.params = targets_.data();
-            if (renderVoices(*fading_, fadeVoices_, fcf, ff, n, fadeBudget, ignored)) {
+            fcf.params = fadeTargets_.data();
+            if (renderVoices(*fading_, fadeVoices_, fadeTargets_.data(), fcf, ff, n, fadeBudget, ignored)) {
                 for (int32_t i = 0; i < n; ++i) {
                     const auto at = static_cast<size_t>(i);
                     const double g = static_cast<double>(std::max(0, fadeLeft_ - i)) / fadeLength_;

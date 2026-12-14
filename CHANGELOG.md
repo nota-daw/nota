@@ -72,7 +72,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   oscillators and envelopes (`adsr()` is new). `const s = sample()` declares a sample: load a
   sound into it on the card (Load…, or drop a file on its row) and play it with
   `s.play(speed, loop)` (one value, or `[l, r]`) or read it with `s.read(position, channel)`;
-  samples are saved with the project. A new one starts with two detuned saws through a
+  samples are saved with the project, and a preset of the instrument carries its script and
+  samples. A new one starts with two detuned saws through a
   filter. Applying a script fades the old voices out over 10 ms; the card shows the sounding
   voices against the script's, and the editor header its voice count.
 - **Scripts and your own tools** (specs/127). A new **Scripts** panel on the right, above
