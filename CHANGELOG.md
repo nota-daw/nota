@@ -96,6 +96,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Nota Utility true-peak ceiling** (#1091). Replaced the 4-point Catmull-Rom estimator with
+  the shared 4× SIMD FIR true-peak meter (`dsp::TruePeakMeter`) for both `S_TruePeak`
+  metering and `TP Limit` detection, adding a 16-sample lookahead (reported to PDC only while
+  `TP Limit` is enabled, non-automatable) so short inter-sample bursts stay within the
+  configured ceiling.
 - **Arrangement clip repeat persistence** (#1212). Resizing a repeated MIDI or audio clip
   back to or below its single-period length now clears its default arrangement loop (in one
   undo step), so subsequent upper-edge drags resize normally instead of repeating again,

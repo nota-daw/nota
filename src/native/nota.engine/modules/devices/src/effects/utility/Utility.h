@@ -7,7 +7,7 @@
 // mid and side are traded, 200 % = side only), mono below a cutoff at 6 / 12 / 24 dB/oct,
 // L/R balance, per-channel phase invert, mute, output gain; level matching (a one-shot
 // Gain match and a continuous Auto Match, to the input's level or to a Target in the
-// meter's unit — LUFS-S, sample peak or RMS) and a zero-latency true-peak safety limiter.
+// meter's unit — LUFS-S, sample peak or RMS) and a true-peak safety limiter.
 //
 //   in ─▶ meters ─▶ channel mode ─▶ M/S ─▶ mono below (side HP) ─▶ width ─▶ L/R
 //      ─▶ balance ─▶ phase ─▶ gain · auto match · mute ─▶ TP limiter ─▶ meters ─▶ out
@@ -147,6 +147,8 @@ class Utility : public Device {
     bool hasTail() const override { return false; }
     bool isIdle() const override { return idle_; }
     void wake() override;
+    int32_t latencySamples() const override { return get(TpLimit) >= 0.5f ? kTpLookahead : 0; }
+    bool isLatencyConfigurationParam(int32_t i) const override { return i == TpLimit; }
 
     // Telemetry, the histories, the bands and the configured width (see the header note).
     // Writes as much of that layout as fits in maxSamples. Torn reads are fine.
@@ -244,20 +246,26 @@ class Utility : public Device {
     float kweight(KW& s, float x) const;
     void computeKWeighting();
 
-    // ---- true peak --------------------------------------------------------------------
-    // Meter: 4× Catmull-Rom between the last two samples (one sample late, fine for a meter).
-    struct Tp {
-        float y0 = 0, y1 = 0, y2 = 0;
+    // ---- true peak (4× SIMD FIR, matching Nota Ceiling) ----------------------------------
+    static constexpr int32_t kTpDelay = dsp::TruePeakMeter::kDelay;
+    static constexpr int32_t kTpLookahead = 2 * kTpDelay; // 16 samples (~0.33 ms at 48 kHz)
+    static constexpr int32_t kTpGuardProtection =
+        kTpLookahead + 2 * kTpDelay; // covers delay + FIR reconstruction window
+    static constexpr size_t kTpGuardCapacity = 64;
+    static constexpr size_t kTpSmoothLen = 4; // two cascaded 4-sample boxcars (7-sample triangle)
+    struct GuardEntry {
+        float value = 0.0f;
+        uint64_t sample = 0;
     };
-    static float catmull(float y0, float y1, float y2, float y3, float t);
-    static inline float truePeak(Tp& s, float x);
-    // Limiter: the inter-sample peak between the previous sample and this one, with the next
-    // sample extrapolated — no look-ahead, so no latency.
-    static float isp(Tp& s, float x);
+    float applyTruePeakGuard(float peak, float release);
+    float channelTruePeak(const std::vector<float>& ring, uint32_t end, int32_t count, float peak) const;
+    void scanTruePeak(uint32_t ringEnd);
+    void initTpCoefs();
+    void resetTpLimiter();
 
     // ---- 100 ms blocks: loudness windows, histories and the auto-match ride --------------
     static constexpr int kWin = 30; // 3 s of blocks
-    void endBlock();
+    void endBlock(uint32_t ringEnd);
 
     void clearHistory();
     // Audio thread (or before the device runs): meters, holds, histories, the auto-match ride.
@@ -287,11 +295,22 @@ class Utility : public Device {
     Biquad hp1_, hp2_;
     float kb0_[2] = {}, kb1_[2] = {}, kb2_[2] = {}, ka1_[2] = {}, ka2_[2] = {};
     KW kIn_[2], kOut_[2];
-    Tp tpM_[2], limH_[2];
+    const dsp::TruePeakMeter::Coefficients* tpCoefs_ = nullptr;
+    float tpSlopeK_ = 0.55f;
+    dsp::TruePeakMeter limDet_[2];
+    std::array<float, kTpLookahead * 2> laBuf_{};
+    int32_t laW_ = 0;
+    std::array<GuardEntry, kTpGuardCapacity> tpGuardWindow_{};
+    size_t tpGuardHead_ = 0, tpGuardSize_ = 0;
+    uint64_t tpGuardSample_ = 0;
+    float tpGuardPeak_ = 0.0f;
+    std::array<float, kTpSmoothLen> tpSm1_{1.0f, 1.0f, 1.0f, 1.0f}, tpSm2_{1.0f, 1.0f, 1.0f, 1.0f};
+    size_t tpSmW_ = 0;
+    bool tpWasOn_ = false;
     float limEnv_ = 1.0f;
     float autoDb_ = 0.0f;
     float emaL_ = 0, emaR_ = 0, emaM_ = 0, emaS_ = 0;
-    int blockLen_ = 4410, blkCount_ = 0;
+    int blockLen_ = 4410, blkCount_ = 0, tpScanned_ = 0;
     double blkInK_ = 0, blkOutK_ = 0, blkInSq_ = 0, blkOutSq_ = 0, blkG2_ = 0;
     float blkInPk_ = 0, blkOutPk_ = 0, blkOutTp_ = 0, blkLimMin_ = 1.0f;
     double wInK_[kWin] = {}, wOutK_[kWin] = {}, wInSq_[kWin] = {}, wOutSq_[kWin] = {};
