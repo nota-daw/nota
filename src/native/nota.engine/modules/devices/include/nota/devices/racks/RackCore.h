@@ -148,6 +148,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
 
     bool chainsHostPlugin() const;
     void setRates(double sr, int32_t maxBlock);
+    void setChainsNonRealtime(bool nonRealtime, bool reprepare = true);
     void ensureChainBlockCapacity(int32_t frames);
     void setTelemetryMode(dsp::TelemetryMode mode);
 
@@ -536,6 +537,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
     std::atomic<float> liveSel_{0.5f};
     double sampleRate_ = 44100.0;
     int32_t maxBlock_ = kMaxBlock;
+    bool nonRealtime_ = false;
     dsp::TelemetryMode telemetryMode_ = dsp::TelemetryMode::OnDemand;
 
     static bool chainSupportsParallel(const RackChain& c);

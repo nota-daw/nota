@@ -714,6 +714,9 @@ engine::HybridStats Engine::Diagnostics::hybridStats() const {
     }
     return out;
 }
+void Engine::Diagnostics::setOfflineRender(bool offline, double sampleRate) {
+    if (auto p = impl_.lock()) p->runtime.setOfflineRender(offline, sampleRate);
+}
 void Engine::Diagnostics::renderOffline(float* out, int32_t frames) {
     if (auto p = impl_.lock()) p->runtime.renderOffline(out, frames);
 }

@@ -116,6 +116,7 @@ bool IoOps::start() {
     rt_.monitorSharedClock_.store(ok && backend_->sharesInputClock(), std::memory_order_relaxed);
     if (ok && outputRoutingSet_) backend_->setOutputRouting(outputRouting_); // specs/089
     if (ok) {
+        rt_.clearOfflineRenderForStart();
         rt_.transport_.setSampleRate(backend_->sampleRate());
         rt_.propagateSampleRate(backend_->sampleRate()); // re-prepare every node (incl. master + racks) at the new rate
         rt_.clips().reconfigureAllWarpStreams();         // warp transpose + window sizes depend on the device SR

@@ -50,6 +50,7 @@ class NOTA_DSP_API Instrument {
     virtual ~Instrument();
 
     virtual void setSampleRate(double sr) = 0;
+    virtual void setNonRealtime(bool /*nonRealtime*/, bool /*reprepare*/ = true) {}
     virtual void ensureBlockCapacity(int32_t /*frames*/) {}
 
     virtual bool takesBlockMidi() const { return false; }

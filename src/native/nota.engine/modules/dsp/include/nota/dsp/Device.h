@@ -68,6 +68,7 @@ class NOTA_DSP_API Device {
     void inheritLineage(uint64_t id) noexcept { lineage_ = id; }
 
     virtual void setSampleRate(double sr, int32_t maxBlock) = 0;
+    virtual void setNonRealtime(bool /*nonRealtime*/, bool /*reprepare*/ = true) {}
     virtual void ensureBlockCapacity(int32_t /*frames*/) {}
 
     virtual void process(float* buf, int32_t frames) = 0;

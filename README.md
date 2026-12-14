@@ -63,13 +63,6 @@
 
 <table>
   <tr>
-    <td width="78%"><img src="assets/screenshots/session.webp" alt="Session grid with clips on five tracks and mixer controls below"><br><sub><b>Session</b> — launch individual clips or a whole scene</sub></td>
-    <td width="22%"><img src="assets/screenshots/remote-scenes.webp" alt="Scenes screen in Nota Remote with playing and queued clips"><br><sub><b>Nota Remote</b> — launch from your phone</sub></td>
-  </tr>
-</table>
-
-<table>
-  <tr>
     <td width="50%"><img src="assets/screenshots/arrangement.webp" alt="Arrangement timeline with a song and its device chain"><br><sub><b>Arrangement</b> — edit a performance on the timeline</sub></td>
     <td width="50%"><img src="assets/screenshots/modular-global.png" alt="Global view of devices and cables connecting tracks to the master output"><br><sub><b>Modular</b> — trace signal paths across tracks</sub></td>
   </tr>
@@ -79,13 +72,28 @@
   </tr>
   <tr>
     <td width="50%"><img src="assets/screenshots/mixer.webp" alt="Mixer with faders and live meters"><br><sub><b>Mixer</b> — faders, sends and live meters</sub></td>
-    <td width="50%"><img src="assets/screenshots/plugin-downloads.webp" alt="Settings → Downloads: a catalogue of open-source plugins to install"><br><sub><b>Downloads</b> — 200+ free open-source plugins, one click to install</sub></td>
+    <td width="50%"><img src="assets/screenshots/plugin-downloads.webp" alt="Settings → Downloads: a catalogue of open-source plugins to install"><br><sub><b>Downloads</b> — browse and install free plug-ins</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="assets/screenshots/arrangement-light.webp" alt="Arrangement view in the Studio Light theme"><br><sub><b>Studio Light</b> — the same look in light greys, for daytime sessions</sub></td>
-    <td width="50%"><img src="assets/screenshots/appearance.webp" alt="Settings → Appearance: the New or Classic look, solid or tinted clips, and the colour themes as preview cards"><br><sub><b>Appearance</b> — Studio or Ember themes, the classic look, or your own theme</sub></td>
+    <td width="50%"><img src="assets/screenshots/appearance.webp" alt="Settings → Appearance: the New and Classic looks, clip styles and theme previews"><br><sub><b>Appearance</b> — Studio or Ember themes, the classic look, or your own theme</sub></td>
   </tr>
 </table>
+
+### Session and Nota Remote
+
+Launch clips and scenes from the desktop or your phone. In **Macros**, the LED display
+shows how the sound changes as you turn a knob.
+
+![Session view playing the Drop scene with clip previews and track meters](assets/screenshots/session.webp)
+
+<p align="center">
+  <img width="19%" src="assets/screenshots/remote-pads.webp" alt="Pads with drum sounds">
+  <img width="19%" src="assets/screenshots/remote-keys.webp" alt="Keys in piano keyboard mode">
+  <img width="19%" src="assets/screenshots/remote-mixer.webp" alt="Mixer with live level meters">
+  <img width="19%" src="assets/screenshots/remote-macros.webp" alt="Macros with a filter curve on the LED display">
+  <img width="19%" src="assets/screenshots/remote-scenes.webp" alt="Scenes with clip previews and launch buttons">
+</p>
 
 ## Features
 
