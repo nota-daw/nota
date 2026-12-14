@@ -397,12 +397,10 @@ public sealed partial class DeviceChainView
         _ => track.Devices.InstrumentKind == 3 ? track.Rack.ChainCount : 0,
     };
     private bool SelectedIsRack => SingleSelection is { } s && RackChains(s) > 0;
-    private GroupShape SelectionShape => _sel.Shape(MidiCount, FxCount);
+    private GroupShape SelectionShape => _sel.Shape(MidiCount, FxCount, CurrentDevices?.InstrumentKind ?? -1);
 
-    private string GroupRefusalText(int r) => (GroupRefusal)r switch
+    private static string GroupRefusalText(int r) => (GroupRefusal)r switch
     {
-        GroupRefusal.InstrumentCantNest when CurrentDevices?.InstrumentKind == (int)InstrumentKind.Custom
-            => Loc.T("device.rack.custom_cant_go"),
         GroupRefusal.NotContiguous => Loc.T("device_chain.clipboard.select_devices_next_to_each"),
         GroupRefusal.RackInRun => Loc.T("device_chain.clipboard.a_rack_cant_go_inside"),
         GroupRefusal.CantHost => Loc.T("device_chain.clipboard.a_plug_in_cant_go"),

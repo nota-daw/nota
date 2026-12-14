@@ -11,6 +11,7 @@
 using Nota.Application.Samples;
 using Nota.Engine;
 using Nota.Application;
+using Nota.Application.Instruments;
 using Nota.Application.Localization;
 
 namespace Nota.Presentation;
@@ -324,6 +325,26 @@ public sealed class DeviceInsertService
         return AddToTrack(item, t);
     }
 
+    // A built-in instrument dropped on an Instrument Rack becomes a new chain; External MIDI and
+    // a Custom instrument play a whole track and stay out (specs/115, 127).
+    private InsertResult AddRackChain(BrowserItem item, int t, InstrumentRack rack)
+    {
+        if (RackChainRules.WhyNot(item.BuiltinKind) is { } no) return InsertResult.Fail(no);
+        rack.AddChain(item.BuiltinKind);
+        return Done(t, Loc.F("device_insert.added_chain", item.Name));
+    }
+
+    // A built-in instrument dropped on a Drum Rack takes the next free pad.
+    private InsertResult AddDrumPad(BrowserItem item, int t, InstrumentRack rack)
+    {
+        if (RackChainRules.WhyNot(item.BuiltinKind) is { } no) return InsertResult.Fail(no);
+        int note = NextFreeDrumPad(t);
+        if (note < 0) return InsertResult.Fail(Loc.T("device_insert.all_16_pads_are_used"));
+        int c = rack.AddChain(item.BuiltinKind);
+        if (c >= 0) rack.SetChainTriggerNote(c, note);
+        return Done(t, Loc.F("device_insert.added_pad", item.Name));
+    }
+
     // The Devices-panel / Modular default routing (was MainWindow.DropBrowserItem).
     private InsertResult AddToTrack(BrowserItem item, int t)
     {
@@ -333,20 +354,10 @@ public sealed class DeviceInsertService
         var rack = track.Rack;
         switch (item.Kind)
         {
-            // A Custom instrument's script lives with its track, not yet in a rack chain (specs/127).
-            case BrowserItemKind.BuiltinInstrument when kind is 3 or 4 && item.BuiltinKind == (int)InstrumentKind.Custom:
-                return InsertResult.Fail(Loc.T("device.rack.custom_cant_go"));
             case BrowserItemKind.BuiltinInstrument when kind == 3:      // Instrument Rack → new chain
-                rack.AddChain(item.BuiltinKind);
-                return Done(t, Loc.F("device_insert.added_chain", item.Name));
+                return AddRackChain(item, t, rack);
             case BrowserItemKind.BuiltinInstrument when kind == 4:      // Drum Rack → next free pad
-            {
-                int note = NextFreeDrumPad(t);
-                if (note < 0) return InsertResult.Fail(Loc.T("device_insert.all_16_pads_are_used"));
-                int c = rack.AddChain(item.BuiltinKind);
-                if (c >= 0) rack.SetChainTriggerNote(c, note);
-                return Done(t, Loc.F("device_insert.added_pad", item.Name));
-            }
+                return AddDrumPad(item, t, rack);
             case BrowserItemKind.PluginInstrument when kind == 3:      // Instrument Rack → plugin chain
                 return rack.AddPluginInstrumentChain(item.ResolvePluginIndex(_plugins)) < 0
                     ? InsertResult.Fail(Loc.F("common.couldnt_load", item.Name)) : Done(t, Loc.F("device_insert.added_chain", item.Name));

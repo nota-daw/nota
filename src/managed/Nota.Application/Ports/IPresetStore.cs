@@ -7,6 +7,9 @@ namespace Nota.Application;
 /// the browser is <see cref="IPresetLibrary"/>.</summary>
 public interface IPresetStore
 {
+    /// <summary>Where a Custom instrument's script and samples come from and go to (specs/127).</summary>
+    IProjectCustomDevices? CustomDevices { get; set; }
+
     /// <summary>Loads a preset file and applies it to a track. Returns a warning
     /// string ("" = clean).</summary>
     string ApplyFromFile(string path, int targetTrackId);

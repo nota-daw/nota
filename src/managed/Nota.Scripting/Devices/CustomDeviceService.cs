@@ -26,22 +26,22 @@ public sealed record CustomApplyResult(bool Ok, IReadOnlyList<DspDiagnostic> Err
     public static CustomApplyResult Failed(params DspDiagnostic[] errors) => new(false, errors, "");
 }
 
-public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICustomDeviceAuthoring
+public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICustomDeviceAuthoring, ICustomDeviceEditing
 {
     /// <summary>The engine's kind for a Custom audio effect (AudioEffectKind::Custom).</summary>
-    public const int AudioKind = 28;
+    public const int AudioKind = CustomDeviceKinds.Audio;
 
     /// <summary>The engine's kind for a Custom MIDI effect (MidiEffectKind::Custom).</summary>
-    public const int MidiKind = 7;
+    public const int MidiKind = CustomDeviceKinds.Midi;
 
     /// <summary>The engine's chain number for a track's MIDI effects (chain 0 is its audio chain).</summary>
-    public const int MidiChain = 1;
+    public const int MidiChain = CustomDeviceKinds.MidiChain;
 
     /// <summary>The engine's kind for a Custom instrument (InstrumentKind::Custom).</summary>
-    public const int InstrumentKind = 20;
+    public const int InstrumentKind = CustomDeviceKinds.Instrument;
 
     /// <summary>The device index that names a track's instrument (on chain 0).</summary>
-    public const int InstrumentDevice = -1;
+    public const int InstrumentDevice = CustomDeviceKinds.InstrumentDevice;
 
     /// <summary>How long a sample may be, in seconds.</summary>
     public const double MaxSampleSeconds = 600;
@@ -204,8 +204,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     public DspIntrinsics LibraryFor(string source) => LibraryOfKind(DspCompiler.KindOf(source));
 
     /// <summary>The kind of device on a chain slot: 0 audio effect, 1 MIDI effect, 2 instrument.</summary>
-    public static int KindAt(int deviceIndex, int chain) =>
-        chain == MidiChain ? 1 : chain == 0 && deviceIndex == InstrumentDevice ? 2 : 0;
+    public static int KindAt(int deviceIndex, int chain) => CustomDeviceKinds.KindAt(deviceIndex, chain);
 
     public DspCompileResult Compile(string source) => DspCompiler.Compile(source, LibraryFor(source));
 
