@@ -79,8 +79,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     private static readonly IPen MarqueePen = new Pen(NotaPalette.Accent, 1) { DashStyle = new DashStyle(new[] { 3.0, 3.0 }, 0) };
     private static readonly IBrush MarqueeFill = NotaPalette.Wash(NotaPalette.Accent, 0x16);
 
-    private readonly IAudioEngine _engine;
-    private readonly int _track, _device;
+    private readonly EffectCardEditing _edit;
     private int _selected, _drag = -1;
     private readonly HashSet<int> _multi = new();
     private readonly double[] _dragStartFreq = new double[Eq8.Bands];
@@ -118,12 +117,10 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     public double TopRightReserved { get; set; }
     private readonly Rect[] _labelBox = new Rect[Eq8.Bands];
 
-    public Eq8Curve(IAudioEngine engine, int track, int device)
+    internal Eq8Curve(EffectCardEditing edit)
     {
         ValueEntry.AttachHost(this, menu: false);
-        _engine = engine;
-        _track = track;
-        _device = device;
+        _edit = edit;
         Focusable = true;
         ClipToBounds = true;
         MinHeight = 60;
@@ -182,47 +179,47 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         InvalidateVisual();
     }
 
-    private float Pd(int p) => p < _engine.DeviceParamCount(_track, _device) ? _engine.DeviceGetParam(_track, _device, p) : 0f;
-    private float P(int band, int field) => _engine.DeviceGetParam(_track, _device, Eq8.P(band, field));
+    private float Pd(int p) => p < _edit.ParameterCount ? _edit.Get(p) : 0f;
+    private float P(int band, int field) => _edit.Get(Eq8.P(band, field));
     private void SetP(int band, int field, double v) => SetRaw(Eq8.P(band, field), v);
     private void SetRaw(int p, double v)
     {
-        if (p >= _engine.DeviceParamCount(_track, _device)) return;
-        float mn = _engine.DeviceParamMin(_track, _device, p), mx = _engine.DeviceParamMax(_track, _device, p);
-        _engine.DeviceSetParam(_track, _device, p, (float)Math.Clamp(v, mn, mx));
+        if (p >= _edit.ParameterCount) return;
+        float mn = _edit.Minimum(p), mx = _edit.Maximum(p);
+        _edit.Set(p, (float)Math.Clamp(v, mn, mx));
     }
     private void Gesture(int p, Action edit)
     {
-        _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, p, "");
+        _edit.Begin(p);
         edit();
-        _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, p, "");
+        _edit.End(p);
     }
 
     private bool BandOn(int b) => P(b, Eq8.On) > 0.5f;
     private int BandType(int b) => Math.Clamp((int)Math.Round(P(b, Eq8.TypeF)), 0, EqMath.NumTypes - 1);
     private int Slope(int b) => Math.Clamp((int)Math.Round(Pd(Eq8.SlopeBase + b)), 0, 8);
     private int Chan(int b) => Math.Clamp((int)Math.Round(Pd(Eq8.ChannelBase + b)), 0, EqMath.NumChannels - 1);
-    private double ScaleK => _engine.DeviceParamCount(_track, _device) > Eq8.ScaleP ? Math.Clamp(Pd(Eq8.ScaleP), 0, 200) / 100.0 : 1.0;
-    private int AnaMode => _engine.DeviceParamCount(_track, _device) > Eq8.AnalyzerP ? Math.Clamp((int)Math.Round(Pd(Eq8.AnalyzerP)), 0, 2) : Eq8.AnaPost;
-    private double AnaRange => _engine.DeviceParamCount(_track, _device) > Eq8.AnaRangeP ? Eq8.RangeDb((int)Math.Round(Pd(Eq8.AnaRangeP))) : 90.0;
-    private bool PeakOn => _engine.DeviceParamCount(_track, _device) > Eq8.AnaPeakP && Pd(Eq8.AnaPeakP) >= 0.5f;
-    private bool LabelsOn => _engine.DeviceParamCount(_track, _device) <= Eq8.LabelsP || Pd(Eq8.LabelsP) >= 0.5f;
-    private double GraphRange => _engine.DeviceParamCount(_track, _device) > Eq8.GraphRangeP ? EqMath.GraphRangeDb((int)Math.Round(Pd(Eq8.GraphRangeP))) : 18.0;
-    private double AnaTilt => _engine.DeviceParamCount(_track, _device) > Eq8.AnaTiltP ? EqMath.TiltSlope((int)Math.Round(Pd(Eq8.AnaTiltP))) : 4.5;
-    private bool CollisionOn => _engine.DeviceParamCount(_track, _device) <= Eq8.CollisionP || Pd(Eq8.CollisionP) >= 0.5f;
-    private bool PianoOn => _engine.DeviceParamCount(_track, _device) > Eq8.PianoRulerP && Pd(Eq8.PianoRulerP) >= 0.5f;
-    private int PhaseOf() => _engine.DeviceParamCount(_track, _device) > Eq8.PhaseModeP ? Math.Clamp((int)Math.Round(Pd(Eq8.PhaseModeP)), 0, 2) : 0;
-    private int LinQuality => _engine.DeviceParamCount(_track, _device) > Eq8.LinQualityP ? Math.Clamp((int)Math.Round(Pd(Eq8.LinQualityP)), 0, 3) : 1;
-    private int SoloIdx => _engine.DeviceParamCount(_track, _device) > Eq8.SoloBandP ? Math.Clamp((int)Math.Round(Pd(Eq8.SoloBandP)), 0, Eq8.Bands) - 1 : -1;
-    private bool AdaptiveQOn => _engine.DeviceParamCount(_track, _device) > Eq8.AdaptiveQP && Pd(Eq8.AdaptiveQP) >= 0.5f;
-    private string Label(int b) => _engine.EqBandText(_track, _device, b, 0);
+    private double ScaleK => _edit.ParameterCount > Eq8.ScaleP ? Math.Clamp(Pd(Eq8.ScaleP), 0, 200) / 100.0 : 1.0;
+    private int AnaMode => _edit.ParameterCount > Eq8.AnalyzerP ? Math.Clamp((int)Math.Round(Pd(Eq8.AnalyzerP)), 0, 2) : Eq8.AnaPost;
+    private double AnaRange => _edit.ParameterCount > Eq8.AnaRangeP ? Eq8.RangeDb((int)Math.Round(Pd(Eq8.AnaRangeP))) : 90.0;
+    private bool PeakOn => _edit.ParameterCount > Eq8.AnaPeakP && Pd(Eq8.AnaPeakP) >= 0.5f;
+    private bool LabelsOn => _edit.ParameterCount <= Eq8.LabelsP || Pd(Eq8.LabelsP) >= 0.5f;
+    private double GraphRange => _edit.ParameterCount > Eq8.GraphRangeP ? EqMath.GraphRangeDb((int)Math.Round(Pd(Eq8.GraphRangeP))) : 18.0;
+    private double AnaTilt => _edit.ParameterCount > Eq8.AnaTiltP ? EqMath.TiltSlope((int)Math.Round(Pd(Eq8.AnaTiltP))) : 4.5;
+    private bool CollisionOn => _edit.ParameterCount <= Eq8.CollisionP || Pd(Eq8.CollisionP) >= 0.5f;
+    private bool PianoOn => _edit.ParameterCount > Eq8.PianoRulerP && Pd(Eq8.PianoRulerP) >= 0.5f;
+    private int PhaseOf() => _edit.ParameterCount > Eq8.PhaseModeP ? Math.Clamp((int)Math.Round(Pd(Eq8.PhaseModeP)), 0, 2) : 0;
+    private int LinQuality => _edit.ParameterCount > Eq8.LinQualityP ? Math.Clamp((int)Math.Round(Pd(Eq8.LinQualityP)), 0, 3) : 1;
+    private int SoloIdx => _edit.ParameterCount > Eq8.SoloBandP ? Math.Clamp((int)Math.Round(Pd(Eq8.SoloBandP)), 0, Eq8.Bands) - 1 : -1;
+    private bool AdaptiveQOn => _edit.ParameterCount > Eq8.AdaptiveQP && Pd(Eq8.AdaptiveQP) >= 0.5f;
+    private string Label(int b) => _edit.GetBandText(b, 0);
 
     private readonly (bool gain, ValueField[] fields)?[] _bandFields = new (bool, ValueField[])?[Eq8.Bands];
     private ValueField[] BandFields(int b)
     {
         bool g = Eq8.HasGain(BandType(b));
         if (_bandFields[b] is { } c && c.gain == g) return c.fields;
-        var fs = EqMath.BandFields(_engine, _track, _device, b, Eq8.P(b, Eq8.FreqF), Eq8.P(b, Eq8.GainF),
+        var fs = EqMath.BandFields(_edit, b, Eq8.P(b, Eq8.FreqF), Eq8.P(b, Eq8.GainF),
             Eq8.P(b, Eq8.QF), g, () => { Edited?.Invoke(); InvalidateVisual(); });
         _bandFields[b] = (g, fs);
         return fs;
@@ -377,7 +374,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         if (Nota.App.Input.Keys.Is(e, "edit.delete"))
         {
             var targets = _multi.Count > 0 ? (IEnumerable<int>)_multi : new[] { _selected };
-            EqActions.DisableBands(_engine, _track, _device, targets, isDynamic: false);
+            EqActions.DisableBands(_edit, targets, isDynamic: false);
             Edited?.Invoke();
             InvalidateVisual();
             e.Handled = true;
@@ -427,7 +424,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         {
             if (_grabHot && FirstFreeBand() is var target and >= 0)
             {
-                _engine.BeginUndoGroup();
+                _edit.BeginUndoGroup();
                 try
                 {
                     Gesture(Eq8.P(target, Eq8.TypeF), () => SetP(target, Eq8.TypeF, Eq8.Bell));
@@ -438,7 +435,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
                     Gesture(Eq8.ChannelBase + target, () => SetRaw(Eq8.ChannelBase + target, Eq8.St));
                     Gesture(Eq8.P(target, Eq8.On), () => SetP(target, Eq8.On, 1));
                 }
-                finally { _engine.EndUndoGroup(); }
+                finally { _edit.EndUndoGroup(); }
                 _grabHot = false;
                 SelectedBand = target;
                 hit = target;
@@ -476,23 +473,23 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             _dragStartQ[b] = P(b, Eq8.QF);
         }
         e.Pointer.Capture(this);
-        _engine.BeginUndoGroup();
+        _edit.BeginUndoGroup();
         _dragUndoOpen = true;
         _gestGainAny = false;
         foreach (int b in ActiveDragGroup())
         {
             _gestFreqB[b] = true;
-            _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(b, Eq8.FreqF), "");
+            _edit.Begin(Eq8.P(b, Eq8.FreqF));
             if (Eq8.HasGain(BandType(b)) && ScaleK > 0.01)
             {
                 _gestGainB[b] = true;
                 _gestGainAny = true;
-                _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(b, Eq8.GainF), "");
+                _edit.Begin(Eq8.P(b, Eq8.GainF));
             }
             if (EqMath.HasQ(BandType(b)))
             {
                 _gestQB[b] = true;
-                _engine.BeginAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(b, Eq8.QF), "");
+                _edit.Begin(Eq8.P(b, Eq8.QF));
             }
         }
         e.Handled = true;
@@ -523,11 +520,11 @@ public sealed class Eq8Curve : Control, IValueEntryHost
     {
         for (int b = 0; b < Eq8.Bands; b++)
         {
-            if (_gestFreqB[b]) { _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(b, Eq8.FreqF), ""); _gestFreqB[b] = false; }
-            if (_gestGainB[b]) { _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(b, Eq8.GainF), ""); _gestGainB[b] = false; }
-            if (_gestQB[b]) { _engine.EndAutomationWrite(_track, AutomationTarget.DeviceParam, _device, Eq8.P(b, Eq8.QF), ""); _gestQB[b] = false; }
+            if (_gestFreqB[b]) { _edit.End(Eq8.P(b, Eq8.FreqF)); _gestFreqB[b] = false; }
+            if (_gestGainB[b]) { _edit.End(Eq8.P(b, Eq8.GainF)); _gestGainB[b] = false; }
+            if (_gestQB[b]) { _edit.End(Eq8.P(b, Eq8.QF)); _gestQB[b] = false; }
         }
-        if (_dragUndoOpen) { _dragUndoOpen = false; _engine.EndUndoGroup(); }
+        if (_dragUndoOpen) { _dragUndoOpen = false; _edit.EndUndoGroup(); }
         _drag = -1; _gestGainAny = _dragFine = _dragCtrlQ = false;
         InvalidateVisual();
     }
@@ -541,7 +538,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         double mult = WheelInput.ZoomFactor(e.Delta.Y, fine ? 1.03 : 1.15);
         var targets = _multi.Contains(b) ? (IEnumerable<int>)_multi : new[] { b };
-        _engine.BeginUndoGroup();
+        _edit.BeginUndoGroup();
         try
         {
             foreach (int t in targets)
@@ -551,7 +548,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
                 Gesture(Eq8.P(t, Eq8.QF), () => SetP(t, Eq8.QF, q));
             }
         }
-        finally { _engine.EndUndoGroup(); }
+        finally { _edit.EndUndoGroup(); }
         Edited?.Invoke(); InvalidateVisual();
         e.Handled = true;
     }
@@ -571,7 +568,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         if (PianoOn) f = EqMath.SnapToSemitone(f);
         double g = GainAtY(p.Y);
         int ty = EqGraphOverlay.SmartTypeAt(xN, g);
-        _engine.BeginUndoGroup();
+        _edit.BeginUndoGroup();
         try
         {
             Gesture(Eq8.P(free, Eq8.TypeF), () => SetP(free, Eq8.TypeF, ty));
@@ -582,7 +579,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
             Gesture(Eq8.ChannelBase + free, () => SetRaw(Eq8.ChannelBase + free, Eq8.St));
             Gesture(Eq8.P(free, Eq8.On), () => SetP(free, Eq8.On, 1));
         }
-        finally { _engine.EndUndoGroup(); }
+        finally { _edit.EndUndoGroup(); }
         SelectedBand = free;
     }
 
@@ -623,15 +620,15 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         }
         fly.Items.Add(chSub);
 
-        bool canSplit = EqActions.FindFreeBand(_engine, _track, _device, isDynamic: false) >= 0;
+        bool canSplit = EqActions.FindFreeBand(_edit, isDynamic: false) >= 0;
         var splitMs = new MenuItem { Header = Loc.T("device.eq.menu.split_ms"), IsEnabled = canSplit };
         if (!canSplit) ToolTip.SetTip(splitMs, Loc.T("device.eq.band_disabled_split"));
-        splitMs.Click += (_, _) => { EqActions.SplitBand(_engine, _track, _device, b, Eq8.Mid, Eq8.Side, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
+        splitMs.Click += (_, _) => { EqActions.SplitBand(_edit, b, Eq8.Mid, Eq8.Side, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
         fly.Items.Add(splitMs);
 
         var splitLr = new MenuItem { Header = Loc.T("device.eq.menu.split_lr"), IsEnabled = canSplit };
         if (!canSplit) ToolTip.SetTip(splitLr, Loc.T("device.eq.band_disabled_split"));
-        splitLr.Click += (_, _) => { EqActions.SplitBand(_engine, _track, _device, b, Eq8.Left, Eq8.Right, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
+        splitLr.Click += (_, _) => { EqActions.SplitBand(_edit, b, Eq8.Left, Eq8.Right, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
         fly.Items.Add(splitLr);
 
         fly.Items.Add(new Separator());
@@ -640,7 +637,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         toggle.Click += (_, _) => { Gesture(Eq8.P(b, Eq8.On), () => SetP(b, Eq8.On, BandOn(b) ? 0 : 1)); Edited?.Invoke(); InvalidateVisual(); };
         fly.Items.Add(toggle);
 
-        if (_engine.DeviceParamCount(_track, _device) > Eq8.SoloBandP)
+        if (_edit.ParameterCount > Eq8.SoloBandP)
         {
             int curSolo = (int)Math.Round(Pd(Eq8.SoloBandP));
             var solo = new MenuItem { Header = Loc.T("device.eq.menu.solo_band"), ToggleType = MenuItemToggleType.CheckBox, IsChecked = curSolo == b + 1 };
@@ -649,13 +646,13 @@ public sealed class Eq8Curve : Control, IValueEntryHost
         }
 
         var rst = new MenuItem { Header = Loc.T("device.eq.menu.reset_band") };
-        rst.Click += (_, _) => { EqActions.ResetBand(_engine, _track, _device, b, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
+        rst.Click += (_, _) => { EqActions.ResetBand(_edit, b, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
         fly.Items.Add(rst);
 
         if (BandOn(b))
         {
             var dis = new MenuItem { Header = Loc.T("device.eq.menu.delete_band") };
-            dis.Click += (_, _) => { EqActions.DisableBands(_engine, _track, _device, new[] { b }, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
+            dis.Click += (_, _) => { EqActions.DisableBands(_edit, new[] { b }, isDynamic: false); Edited?.Invoke(); InvalidateVisual(); };
             fly.Items.Add(dis);
         }
 
@@ -678,7 +675,7 @@ public sealed class Eq8Curve : Control, IValueEntryHost
 
         double X(double f) => Eq8.FreqToN(f) * w;
         double Y(double d) => YOf(d);
-        double sr = _engine.SampleRate > 0 ? _engine.SampleRate : 44100;
+        double sr = _edit.SampleRate > 0 ? _edit.SampleRate : 44100;
         double gRange = GraphRange;
 
         Point? pHover = piano ? (_drag >= 0 ? new Point(X(P(_drag, Eq8.FreqF)), h * 0.5) : _hoverPos) : null;

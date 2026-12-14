@@ -44,10 +44,10 @@ public partial class MainWindow
     // instrument preset. Built-in only: a preset never brings a plug-in.
     private void RecordTrackInstrument(int trackId)
     {
-        if (_vm is null || trackId <= 0) return;
-        int kind = Engine.TrackInstrumentKind(trackId);
+        if (_vm is null || trackId <= 0 || Engine.Tracks.FindById(trackId) is not { } tr) return;
+        int kind = tr.Devices.InstrumentKind;
         if (kind < 0) return;
-        RecentInstruments.RecordAndSave(_vm.Settings, RecentInstrument.Builtin(kind, Engine.DeviceName(trackId, -1)));
+        RecentInstruments.RecordAndSave(_vm.Settings, RecentInstrument.Builtin(kind, tr.Devices.GetAudioEffectName(-1)));
     }
 
     // The menu items for the recent list: each adds a track with that instrument right after
@@ -74,13 +74,13 @@ public partial class MainWindow
         else item = new BrowserItem { Name = e.Name, Kind = BrowserItemKind.BuiltinInstrument, BuiltinKind = e.BuiltinKindId };
 
         int trackId;
-        Engine.BeginUndoGroup();
+        Engine.History.BeginGroup();
         try
         {
             trackId = Insertion.CreateInstrumentTrack(item, 0.0);   // records it as most recent
             if (trackId > 0) Timeline.PlaceNewTrack(trackId, anchorTrackId);
         }
-        finally { Engine.EndUndoGroup(); }
+        finally { Engine.History.EndGroup(); }
         if (trackId <= 0) { _vm.StatusText = Loc.F("common.couldnt_load", e.Name); return; }
         Timeline.Refresh();
         Timeline.RevealTrack(trackId);

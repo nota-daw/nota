@@ -27,12 +27,11 @@ public enum ControllerTargetKind
 
 /// <summary>A control's target, independent of the app's MIDI Learn types. Device / Param / Sub
 /// follow MIDI Learn's addressing: Device = the device index (-1 the instrument; for rack
-/// children the rack: −1 Instrument Rack, ≥ 0 Audio Effect Rack, ≤ <see cref="MidiRackBase"/> − mi
+/// children the rack: −1 Instrument Rack, ≥ 0 Audio Effect Rack, ≤ <see cref="Nota.Engine.MidiEffectRack.AddressBase"/> − mi
 /// MIDI Effect Rack), Param = the parameter (TrackSend: the send), Sub = the chain (a chain
 /// device: chain × 1024 + slot).</summary>
 public readonly record struct ControllerTarget(ControllerTargetKind Kind, int TrackId = -1, int Device = -1, int Param = -1, int Sub = -1)
 {
-    public const int MidiRackBase = -1000;
     public static ControllerTarget DeviceParam(int t, int d, int p) => new(ControllerTargetKind.DeviceParam, t, d, p);
     public static ControllerTarget PluginParam(int t, int d, int p) => new(ControllerTargetKind.PluginParam, t, d, p);
     public static ControllerTarget MidiDeviceParam(int t, int d, int p) => new(ControllerTargetKind.MidiDeviceParam, t, d, p);
@@ -62,12 +61,12 @@ public sealed class RoleRouter
 
     /// <summary>The claim table entries for <paramref name="profile"/> on <paramref name="source"/>.
     /// <paramref name="learned"/> holds MIDI Learn sources as (isNote, channel, number).</summary>
-    public static List<MidiClaim> BuildClaims(ControllerProfile profile, int source, ISet<(bool isNote, int channel, int number)> learned)
+    public static List<Nota.Engine.MidiMessageClaim> BuildClaims(ControllerProfile profile, int source, ISet<(bool isNote, int channel, int number)> learned)
     {
-        var claims = new List<MidiClaim>();
+        var claims = new List<Nota.Engine.MidiMessageClaim>();
         if (profile.Protocol != ControllerProtocol.Generic || profile.ClaimAll)
         {
-            claims.Add(MidiClaim.Whole(source));
+            claims.Add(new(source, true, 0, 0, 0));
             return claims;
         }
         foreach (var d in profile.Controls)
@@ -77,7 +76,7 @@ public sealed class RoleRouter
             {
                 if (status == 0xB0 && learned.Contains((false, d.Channel, number))) continue;
                 if (status == 0x80 && learned.Contains((true, d.Channel, number))) continue;
-                claims.Add(new MidiClaim(source, 0, status, d.Channel, number));
+                claims.Add(new(source, false, status, d.Channel, number));
             }
         }
         return claims;

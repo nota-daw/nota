@@ -9,6 +9,7 @@
 // (InputSetupAccess); edits apply at once. Under ASIO one driver is both sides: it is picked
 // on the Audio page; Outputs picks its Main and Cue pairs (specs/089), Inputs its input pair.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using Avalonia;
@@ -30,21 +31,22 @@ public sealed partial class PreferencesWindow
         if (_main is null) return Caption(Loc.T("preferences.audio_settings_are_unavailable_in"));
         _loading = true;
         var engine = _main.Engine;
+        var audio = engine.Audio;
         var rows = new List<Control>();
-        if (IsAsio(engine))
+        if (IsAsio(audio))
         {
-            rows.Add(AsioDeviceRow(engine));   // the output pair is Main, below (specs/089)
+            rows.Add(AsioDeviceRow(audio));   // the output pair is Main, below (specs/089)
         }
         else
         {
             var combo = Combo(280);
-            FillDeviceCombo(combo, _outputUids, _audioDevices.OutputDevices(), engine.GetAudioConfig().OutputUid);
-            combo.SelectionChanged += (_, _) => { int i = combo.SelectedIndex; if (i >= 0 && i < _outputUids.Count) { engine.SetAudioOutputDevice(_outputUids[i]); Apply(); } };
+            FillDeviceCombo(combo, _outputUids, AudioIo.GetOutputDevices(), audio.GetConfiguration().OutputUid);
+            combo.SelectionChanged += (_, _) => { int i = combo.SelectedIndex; if (i >= 0 && i < _outputUids.Count) { audio.SetOutputDevice(_outputUids[i]); Apply(); } };
             rows.Add(Row(Loc.T("common.output"), combo));
         }
         var body = Sections(
             Section(Loc.T("preferences.audio_device"), 6, rows.ToArray()),
-            OutputsHost(engine),   // Main and Cue pairs, the click (specs/089)
+            OutputsHost(engine.Audio, engine.Transport),   // Main and Cue pairs, the click (specs/089)
             Section(Loc.T("preferences.test"), 8, TestToneRow()));
         _loading = false;
         return body;
@@ -54,40 +56,40 @@ public sealed partial class PreferencesWindow
     {
         if (_main is null) return Caption(Loc.T("preferences.audio_settings_are_unavailable_in"));
         _loading = true;
-        var engine = _main.Engine;
+        var audio = _main.Engine.Audio;
         var rows = new List<Control>();
-        if (IsAsio(engine))
+        if (IsAsio(audio))
         {
-            rows.Add(AsioDeviceRow(engine));
-            if (engine.ActiveAudioSystem == AudioSystem.Asio)
+            rows.Add(AsioDeviceRow(audio));
+            if (audio.ActiveBackend == Nota.Engine.AudioBackend.Asio)
             {
-                var ins = engine.AsioChannels(true);
-                rows.Add(Row(Loc.T("common.input"), ins.Count > 0 ? PairCombo(engine, input: true, ins) : Caption(Loc.T("preferences.no_inputs_on_this_driver"))));
+                var ins = audio.GetAsioChannels(true);
+                rows.Add(Row(Loc.T("common.input"), ins.Count > 0 ? PairCombo(audio, input: true, ins) : Caption(Loc.T("preferences.no_inputs_on_this_driver"))));
             }
         }
         else
         {
             var combo = Combo(280);
-            FillDeviceCombo(combo, _inputUids, _audioDevices.InputDevices(), engine.GetAudioConfig().InputUid);
-            combo.SelectionChanged += (_, _) => { int i = combo.SelectedIndex; if (i >= 0 && i < _inputUids.Count) { engine.SetAudioInputDevice(_inputUids[i]); Apply(); } };
+            FillDeviceCombo(combo, _inputUids, AudioIo.GetInputDevices(), audio.GetConfiguration().InputUid);
+            combo.SelectionChanged += (_, _) => { int i = combo.SelectedIndex; if (i >= 0 && i < _inputUids.Count) { audio.SetInputDevice(_inputUids[i]); Apply(); } };
             rows.Add(Row(Loc.T("common.input"), combo));
         }
         var body = Sections(
             Section(Loc.T("preferences.audio_device"), 6, rows.ToArray()),
-            InputsHost(engine));
+            InputsHost(audio));
         _loading = false;
         return body;
     }
 
-    private static bool IsAsio(IAudioEngine engine) =>
-        OperatingSystem.IsWindows() && engine.AsioAvailable && engine.AudioSystem == AudioSystem.Asio;
+    private static bool IsAsio(AudioIo audio) =>
+        OperatingSystem.IsWindows() && AudioIo.IsAsioAvailable && audio.Backend == Nota.Engine.AudioBackend.Asio;
 
     // "Driver   Focusrite USB ASIO — the ASIO driver is both input and output.  [Change on the Audio page]"
-    private Control AsioDeviceRow(IAudioEngine engine)
+    private Control AsioDeviceRow(AudioIo audio)
     {
-        string uid = engine.AsioDriver;
+        string uid = audio.AsioDriver;
         string name = uid;
-        foreach (var d in engine.AsioDrivers())
+        foreach (var d in AudioIo.GetAsioDrivers())
             if (string.Equals(d.Uid, uid, StringComparison.OrdinalIgnoreCase)) name = d.Name;
         if (name.Length == 0) name = Loc.T("preferences.asio_caps");
         var go = Btn(Loc.T("preferences.change_on_audio_page"));
@@ -104,43 +106,43 @@ public sealed partial class PreferencesWindow
     // the device's inputs, its names and switches its own entry in the settings.
     private ContentControl? _inputsHost;
 
-    private Control InputsHost(IAudioEngine engine)
+    private Control InputsHost(AudioIo audio)
     {
-        _inputsHost = new ContentControl { Content = InputsSection(engine) };
+        _inputsHost = new ContentControl { Content = InputsSection(audio) };
         return _inputsHost;
     }
 
-    private void RebuildInputs(IAudioEngine engine)
+    private void RebuildInputs(AudioIo audio)
     {
-        if (_inputsHost is { } host) host.Content = InputsSection(engine);
+        if (_inputsHost is { } host) host.Content = InputsSection(audio);
     }
 
-    private Control InputsSection(IAudioEngine engine)
+    private Control InputsSection(AudioIo audio)
     {
-        int count = engine.AudioInputChannelCount();
-        if (count <= 0) count = engine.ProbeAudioInput();
+        int count = audio.InputChannelCount;
+        if (count <= 0) count = audio.ProbeInput();
         if (count <= 0)
             return Section(Loc.T("preferences.inputs"), 8, Caption(Loc.T("preferences.inputs_no_device")));
 
         var rows = new List<Control> { Caption(Loc.T("preferences.inputs_hint"), muted: true) };
-        for (int c = 0; c < count; c++) rows.Add(InputRow(engine, c));
+        for (int c = 0; c < count; c++) rows.Add(InputRow(audio, c));
         if (count >= 2)
         {
             rows.Add(new Border { Height = 6 });
             rows.Add(Caption(Loc.T("preferences.inputs_pairs"), muted: true));
-            for (int c = 0; c + 1 < count; c += 2) rows.Add(PairRow(engine, c));
+            for (int c = 0; c + 1 < count; c += 2) rows.Add(PairRow(audio, c));
         }
         return Section(Loc.T("preferences.inputs"), 4, rows.ToArray());
     }
 
     // "In 3   [switch]   Mic/Line 3   [ name… ]"
-    private Control InputRow(IAudioEngine engine, int channel)
+    private Control InputRow(AudioIo audio, int channel)
     {
-        var setup = InputSetupAccess.Current(engine);
+        var setup = InputSetupAccess.Current(audio);
         var pick = InputPick.Mono(channel);
-        string device = InputPickList.DeviceName(engine.AudioInputChannelName, channel);
+        string device = InputPickList.DeviceName(audio.GetInputChannelName, channel);
         var sw = new ToggleSwitch(InputSetups.IsOn(setup, channel), large: false) { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
-        sw.Changed += on => InputSetupAccess.Store(engine, InputSetups.WithOn(InputSetupAccess.Current(engine), channel, on));
+        sw.Changed += on => InputSetupAccess.Store(audio, InputSetups.WithOn(InputSetupAccess.Current(audio), channel, on));
         ToolTip.SetTip(sw, Loc.T("preferences.inputs_switch_tip"));
         var deviceName = new TextBlock
         {
@@ -148,31 +150,31 @@ public sealed partial class PreferencesWindow
             Foreground = TextTertiary, Width = InputDeviceW, VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        var name = NameBox(engine, pick, device.Length > 0 ? device : Loc.F("record_input_pick.in_n", channel + 1));
+        var name = NameBox(audio, pick, device.Length > 0 ? device : Loc.F("record_input_pick.in_n", channel + 1));
         return InputFormRow(Loc.F("record_input_pick.in_n", channel + 1), InputLine(sw, deviceName, name));
     }
 
-    private Control PairRow(IAudioEngine engine, int first)
+    private Control PairRow(AudioIo audio, int first)
     {
         var pick = InputPick.Pair(first);
-        var name = NameBox(engine, pick, Loc.F("record_input_pick.in_pair", first + 1, first + 2));
+        var name = NameBox(audio, pick, Loc.F("record_input_pick.in_pair", first + 1, first + 2));
         return InputFormRow(Loc.F("record_input_pick.in_pair", first + 1, first + 2), InputLine(null, null, name));
     }
 
     // The user's name for an input or pair: committed on Enter or leaving the field; empty
     // goes back to the device's name.
-    private TextBox NameBox(IAudioEngine engine, InputPick pick, string placeholder)
+    private TextBox NameBox(AudioIo audio, InputPick pick, string placeholder)
     {
         var box = new TextBox
         {
-            Text = InputSetups.NameOf(InputSetupAccess.Current(engine), pick) ?? "", PlaceholderText = placeholder,
+            Text = InputSetups.NameOf(InputSetupAccess.Current(audio), pick) ?? "", PlaceholderText = placeholder,
             Classes = { "field" }, FontSize = 12, Width = InputNameW, MaxLength = 40, VerticalAlignment = VerticalAlignment.Center,
         };
         void Commit()
         {
             string now = box.Text?.Trim() ?? "";
-            if (now == (InputSetups.NameOf(InputSetupAccess.Current(engine), pick) ?? "")) return;
-            InputSetupAccess.Store(engine, InputSetups.WithName(InputSetupAccess.Current(engine), pick, now));
+            if (now == (InputSetups.NameOf(InputSetupAccess.Current(audio), pick) ?? "")) return;
+            InputSetupAccess.Store(audio, InputSetups.WithName(InputSetupAccess.Current(audio), pick, now));
         }
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Commit(); e.Handled = true; } };
         box.LostFocus += (_, _) => Commit();

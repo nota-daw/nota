@@ -10,8 +10,9 @@ using System.Threading.Tasks;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
+using Nota.Engine;
 using Nota.Infrastructure;
-using Dim = Nota.Application.NoteExpressionDim;
+using Dim = Nota.Engine.ExpressionDimension;
 
 namespace Nota.App;
 
@@ -31,13 +32,13 @@ public sealed partial class PianoRollView
             (float)Controls.Drift, Route, Bypassed ? 1 : 0, Phase,
         ];
 
-        internal static LiltState? Read(NotaExprPoint[] points)
+        internal static LiltState? Read(ExpressionPoint[] points)
         {
             var f = new float[18];
             int mask = 0;
             foreach (var p in points)
             {
-                if (p.Dim != Dim.LiltSettings || p.Beat is not (>= 0 and < 18) || !float.IsFinite(p.Value)) continue;
+                if (p.Dimension != (int)Dim.LiltSettings || p.Beat is not (>= 0 and < 18) || !float.IsFinite(p.Value)) continue;
                 f[(int)p.Beat] = p.Value;
                 mask |= 1 << (int)p.Beat;
             }
@@ -47,7 +48,7 @@ public sealed partial class PianoRollView
         }
     }
 
-    internal LiltState? LiltOf(NotaNote note) => LiltState.Read(ExprOf(note.ExprId));
+    internal LiltState? LiltOf(MidiNote note) => LiltState.Read(ExprOf(note.ExpressionId));
 
     private static LiltState NextState(LiltState? old, LiltAction action, LiltControls controls, float route)
     {
@@ -84,7 +85,7 @@ public sealed partial class PianoRollView
         for (int i = 0; i < _notes.Count; i++)
         {
             var other = _notes[i];
-            if (i == index || other.Muted != 0 || other.StartBeat >= n.StartBeat + n.LengthBeats
+            if (i == index || other.IsMuted || other.StartBeat >= n.StartBeat + n.LengthBeats
                 || n.StartBeat >= other.StartBeat + other.LengthBeats) continue;
             var target = selected.TryGetValue(i, out var planned) ? planned : LiltOf(other);
             int ch = target is { Bypassed: false } ? NoteBendRoute.Decode(target.Route).Channel : 1;
@@ -93,7 +94,7 @@ public sealed partial class PianoRollView
         return true;
     }
 
-    private sealed record PitchPreview(ClipSet Clip, int[] Indices, NotaNote[] Original, NotaNote[] Updated);
+    private sealed record PitchPreview(ClipSet Clip, int[] Indices, MidiNote[] Original, MidiNote[] Updated);
     private PitchPreview? _pitchPreview;
     internal string? LiltRuntime => _liltFiles?.Runtime;
     private readonly SemaphoreSlim _pitchWorker = new(1, 1);
@@ -106,7 +107,7 @@ public sealed partial class PianoRollView
         // Restore the engine baseline before taking the gesture's single undo checkpoint.
         if (HasLivePath) PushLive(_notes, _owner);
         if (commit && preview.Indices.Select((j, i) => j < _notes.Count && _selection.Contains(j)
-            && !IsLocked(j) && NotaNote.Same(_notes[j], preview.Original[i])).All(ok => ok))
+            && !IsLocked(j) && _notes[j] == preview.Original[i]).All(ok => ok))
         {
             for (int i = 0; i < preview.Indices.Length; i++) _notes[preview.Indices[i]] = preview.Updated[i];
             CommitNotes();
@@ -131,7 +132,7 @@ public sealed partial class PianoRollView
         double bpm = Bpm?.Invoke() ?? 0;
         bool infer = action is not (LiltAction.Bypass or LiltAction.Remove);
         int[] indices = selection.Where(i => i >= 0 && i < _notes.Count && !IsLocked(i) &&
-            _notes[i].Muted == 0 && _owner[i] == _set.Active
+            !_notes[i].IsMuted && _owner[i] == _set.Active
             && ((action == LiltAction.Apply && adjust == null) || LiltOf(_notes[i]) != null)).ToArray();
         if (indices.Length == 0 || CreateExpression == null || !(bpm > 0 && double.IsFinite(bpm)))
             return Loc.T("clip_props.lilt_select");
@@ -140,7 +141,7 @@ public sealed partial class PianoRollView
         if (notes.Length > 4096 || notes.Sum(n => n.LengthBeats) * seconds > 3600 ||
             notes.Any(n => infer && n.LengthBeats * seconds is not (>= .01 and <= 600)))
             return Loc.T("clip_props.lilt_duration");
-        var source = notes.Select(n => ExprOf(n.ExprId)).ToArray();
+        var source = notes.Select(n => ExprOf(n.ExpressionId)).ToArray();
         var old = source.Select(LiltState.Read).ToArray();
         var states = old.Select(x => adjust != null ? adjust(x!) : NextState(x, action, controls, route)).ToArray();
         var planned = indices.Zip(states).ToDictionary(pair => pair.First, pair => pair.Second);
@@ -150,7 +151,7 @@ public sealed partial class PianoRollView
         if (infer && (runtime == null || !File.Exists(Path.Combine(models, "LILT_Vibrato_v1.onnx"))
             || !File.Exists(Path.Combine(models, "LILT_Expression_v2.onnx")))) return Loc.T("clip_props.lilt_missing");
 
-        NotaExprPoint[][] output;
+        ExpressionPoint[][] output;
         try
         {
             await _pitchWorker.WaitAsync(cancel);
@@ -159,7 +160,7 @@ public sealed partial class PianoRollView
                 output = await Task.Run(() =>
                 {
                     using var generator = infer ? new LiltGenerator(runtime!, models) : null;
-                    var result = new NotaExprPoint[notes.Length][];
+                    var result = new ExpressionPoint[notes.Length][];
                     for (int i = 0; i < notes.Length; i++)
                     {
                         cancel.ThrowIfCancellationRequested();
@@ -182,14 +183,14 @@ public sealed partial class PianoRollView
         if (!ReferenceEquals(clip, _set) || _clipKey != clipKey || !_selection.SetEquals(selection) ||
             Bpm?.Invoke() != bpm || CreateExpression == null ||
             indices.Where((j, i) => j >= _notes.Count || !_selection.Contains(j) || IsLocked(j)
-                || _owner[j] != _set.Active || !NotaNote.Same(notes[i], _notes[j])).Any() || !Safe())
+                || _owner[j] != _set.Active || notes[i] != _notes[j]).Any() || !Safe())
             return Loc.T("clip_props.lilt_stale");
         for (int i = 0; i < notes.Length; i++)
         {
             int id = output[i].Length == 0 ? 0 : CreateExpression(output[i]);
             if (id <= 0 && output[i].Length != 0) return Loc.T("clip_props.lilt_failed");
             if (id > 0) _exprCache[id] = output[i];
-            notes[i].ExprId = id;
+            notes[i] = notes[i] with { ExpressionId = id };
         }
         if (infer) _liltFiles = (runtime!, models);
         _expr.ForgetPoints();
@@ -215,22 +216,22 @@ public sealed partial class PianoRollView
         return "";
     }
 
-    private static NotaExprPoint[] ComposeLilt(NotaExprPoint[] source, LiltState? old, LiltState state,
+    private static ExpressionPoint[] ComposeLilt(ExpressionPoint[] source, LiltState? old, LiltState state,
         LiltAction action, LiltTake? take, double secondsPerBeat, float? end = null)
     {
-        var result = source.Where(p => !IsPitchData(p.Dim)).ToList();
-        var terms = new List<(NotaExprPoint[] Curve, int Sign)>();
-        var bend = source.Where(p => p.Dim == Dim.Bend).ToArray();
+        var result = source.Where(p => !IsPitchData((Dim)p.Dimension)).ToList();
+        var terms = new List<(ExpressionPoint[] Curve, int Sign)>();
+        var bend = source.Where(p => p.Dimension == (int)Dim.Bend).ToArray();
         if (bend.Length != 0) terms.Add((bend, 1));
         void Layer(Dim dim, LiltAction retake, double[]? samples)
         {
-            var previous = source.Where(p => p.Dim == dim).ToArray();
+            var previous = source.Where(p => p.Dimension == (int)dim).ToArray();
             bool replace = action == LiltAction.Apply || action == retake;
             var next = previous;
             if (replace && samples != null)
             {
                 var raw = samples.Select((x, i) => ((float)(i / (LiltGenerator.Rate * secondsPerBeat)), (float)(x / 100))).ToList();
-                next = Thin(raw, .0001f).Select(p => new NotaExprPoint(dim, p.Beat, p.Value)).ToArray();
+                next = Thin(raw, .0001f).Select(p => new ExpressionPoint((int)dim, p.Beat, p.Value)).ToArray();
             }
             bool wasOn = old is { Bypassed: false } ||
                 (old == null && dim == Dim.LiltVibrato && ManualVibrato.Read(source) != null);
@@ -248,13 +249,13 @@ public sealed partial class PianoRollView
         AddBend(result, terms, !state.Bypassed && action != LiltAction.Remove, end);
         if (action != LiltAction.Remove)
         {
-            if (!state.Bypassed) result.Add(new(Dim.BendRoute, 0, state.Route));
-            result.AddRange(state.Fields().Select((v, i) => new NotaExprPoint(Dim.LiltSettings, i, v)));
+            if (!state.Bypassed) result.Add(new((int)Dim.BendRoute, 0, state.Route));
+            result.AddRange(state.Fields().Select((v, i) => new ExpressionPoint((int)Dim.LiltSettings, i, v)));
         }
-        return result.OrderBy(p => p.Dim).ToArray();
+        return result.OrderBy(p => p.Dimension).ToArray();
     }
 
-    private static void AddBend(List<NotaExprPoint> result, List<(NotaExprPoint[] Curve, int Sign)> terms,
+    private static void AddBend(List<ExpressionPoint> result, List<(ExpressionPoint[] Curve, int Sign)> terms,
         bool keepFlat, float? end = null)
     {
         // Preserve authored edits by adding only the changed layers' difference at
@@ -279,6 +280,6 @@ public sealed partial class PianoRollView
             combined.Add((beat, (float)Math.Clamp(value, -96, 96)));
         }
         if (keepFlat || combined.Any(p => Math.Abs(p.Value) > .00001f))
-            result.AddRange(Thin(combined, .000001f).Select(p => new NotaExprPoint(Dim.Bend, p.Beat, p.Value)));
+            result.AddRange(Thin(combined, .000001f).Select(p => new ExpressionPoint((int)Dim.Bend, p.Beat, p.Value)));
     }
 }

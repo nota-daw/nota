@@ -5,6 +5,7 @@
 // devices, before the master fader) and the parameters of master devices — play, export,
 // save, and follow device removal + undo like a track's.
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Infrastructure;
 
@@ -14,7 +15,7 @@ internal static class MasterAutomationTests
 {
     private const int Sr = 48000;   // 120 BPM: one beat = 0.5 s
 
-    private static float[] Render(NotaEngine e, int frames)
+    private static float[] Render(Nota.Engine.Engine e, int frames)
     {
         var buf = new float[frames * 2];
         e.RenderOffline(buf, frames, Sr);
@@ -51,18 +52,18 @@ internal static class MasterAutomationTests
         return Array.Empty<float>();
     }
 
-    private static int ParamIndex(NotaEngine e, int track, int dev, string name)
+    private static int ParamIndex(Nota.Engine.DeviceChain devices, int dev, string name)
     {
-        for (int i = 0; i < e.DeviceParamCount(track, dev); i++)
-            if (e.DeviceParamName(track, dev, i) == name) return i;
+        for (int i = 0; i < devices.GetAudioEffectParameterCount(dev); i++)
+            if (devices.GetAudioEffectParameterName(dev, i) == name) return i;
         return -1;
     }
 
     public static IEnumerable<(bool, string)> Run()
     {
-        using (var self = new NotaEngine())
+        using (var self = new Nota.Engine.Engine())
         {
-            int failed = self.MasterAutomationSelfTest();
+            int failed = self.Mixer.RunMasterAutomationSelfTest();
             yield return (failed == 0, $"master automation: engine self-test (failed check {failed})");
         }
 
@@ -72,25 +73,25 @@ internal static class MasterAutomationTests
         {
             string wav = Path.Combine(temp, "sine.wav");
             WavWriter.WriteSine(wav, 10, 440, Sr);
-            using var e = new NotaEngine();
-            e.SetBpm(120); Render(e, 1);
-            int m = e.MasterTrackId;
-            int track = e.AddAudioTrack();
-            e.AddAudioClip(track, wav, 0);
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120); Render(e, 1);
+            var master = e.MasterTrack;
+            var automation = master.Automation;
+            e.Tracks.AddAudio().Clips.AddAudio(wav, 0);
 
             // Centre pan is pass-through: the master pan stage never changes an unpanned mix.
-            e.Seek(0); e.Play();
+            e.Transport.Seek(0); e.Transport.Play();
             var plain = Render(e, Sr);
-            e.StopTransport();
+            e.Transport.Stop();
             double refL = Rms(plain, 0, .2, .8), refR = Rms(plain, 1, .2, .8);
             yield return (refL > .1 && Math.Abs(refL - refR) < 1e-6, "master pan: centre leaves the mix untouched");
 
             // Pan −1 → 1 over 16 beats (8 s): Balance law, centre at unity, near side never boosted.
-            int pan = e.AddAutomationLane(m, AutomationTarget.Pan, -1, -1);
-            e.SetAutomationPoints(m, pan, new[] { new AutomationPoint(0, -1, 0), new AutomationPoint(16, 1, 0) });
-            e.Seek(0); e.Play();
+            int pan = automation.Add(AutomationTarget.Pan);
+            automation.SetPoints(pan, new[] { new AutomationPoint(0, -1, 0), new AutomationPoint(16, 1, 0) });
+            e.Transport.Seek(0); e.Transport.Play();
             var swept = Render(e, Sr * 8);
-            e.StopTransport();
+            e.Transport.Stop();
             // At 2 s the pan is −0.5: L stays at unity, R = √2·sin(π/8) ≈ 0.541.
             double l2 = Rms(swept, 0, 1.95, 2.05) / refL, r2 = Rms(swept, 1, 1.95, 2.05) / refR;
             double lStart = Rms(swept, 0, .4, .5) / refL, rStart = Rms(swept, 1, .4, .5) / refR;   // pan ≈ −0.89
@@ -102,23 +103,23 @@ internal static class MasterAutomationTests
 
             // A master EQ's Output lane −12 → 0 dB changes the level of the mix (no boost: the master
             // clamps at ±1).
-            int eq = e.AddBuiltinDevice(m, 0);
-            int output = ParamIndex(e, m, eq, "Output");
-            int devLane = e.AddAutomationLane(m, AutomationTarget.DeviceParam, eq, output);
-            e.SetAutomationPoints(m, devLane, new[] { new AutomationPoint(0, -12, 0), new AutomationPoint(16, 0, 0) });
-            e.RemoveAutomationLane(m, pan);   // level only from here
-            devLane = e.AutomationLaneCount(m) - 1;
-            e.SetMasterPan(0);
-            e.Seek(0); e.Play();
+            int eq = master.Devices.AddAudioEffectIndex(0);
+            int output = ParamIndex(master.Devices, eq, "Output");
+            int devLane = automation.Add(AutomationTarget.DeviceParameter, eq, output);
+            automation.SetPoints(devLane, new[] { new AutomationPoint(0, -12, 0), new AutomationPoint(16, 0, 0) });
+            automation.Remove(pan);   // level only from here
+            devLane = automation.Count - 1;
+            e.Mixer.SetMasterPan(0);
+            e.Transport.Seek(0); e.Transport.Play();
             var leveled = Render(e, Sr * 8);
-            e.StopTransport();
+            e.Transport.Stop();
             double early = Db(Rms(leveled, 0, .2, .4) / refL), late = Db(Rms(leveled, 0, 7.6, 7.8) / refL);
             yield return (eq >= 0 && output >= 0 && devLane >= 0 && early < -9 && late > -2 && late - early > 8,
                 $"master device: an EQ Output lane moves the master level ({early:0.0} dB → {late:0.0} dB)");
 
             // Export renders the same master automation.
             string exportPath = Path.Combine(temp, "export.wav");
-            new AudioExporter().ExportMaster(e, new ExportRequest(exportPath, 16, 120, Sr, WavBitDepth.Float32,
+            new AudioExporter(e).ExportMaster(new ExportRequest(exportPath, 16, 120, Sr, WavBitDepth.Float32,
                 RestoreLoop: false, RestoreMetronome: false));
             var exported = ReadFloatWav(exportPath);
             // Compared past the start: the EQ glides from where the last render left it.
@@ -128,36 +129,37 @@ internal static class MasterAutomationTests
                 $"master device: export matches playback (mid {xMid:0.0}/{mid:0.0} dB, end {xLate:0.0}/{late:0.0} dB)");
 
             // Save / reload: master lanes and the master pan knob value.
-            int pan2 = e.AddAutomationLane(m, AutomationTarget.Pan, -1, -1);
-            e.SetAutomationPoints(m, pan2, new[] { new AutomationPoint(0, .5f, 0) });
-            e.SetMasterPan(-.25f);
+            int pan2 = automation.Add(AutomationTarget.Pan);
+            automation.SetPoints(pan2, new[] { new AutomationPoint(0, .5f, 0) });
+            e.Mixer.SetMasterPan(-.25f);
             string bundle = Path.Combine(temp, "master.nota");
-            var doc = ProjectService.Capture(e, new TransportState(120, 1, false, false), new List<string>());
-            ProjectService.Save(doc, bundle, e);
-            using var restored = new NotaEngine();
-            ProjectService.Apply(ProjectService.Load(bundle), restored, bundle);
-            int rm = restored.MasterTrackId;
-            var targets = Enumerable.Range(0, restored.AutomationLaneCount(rm))
-                .Select(i => restored.AutomationLaneInfo(rm, i).Target).ToList();
-            yield return (Math.Abs(restored.MasterPan + .25f) < 1e-6 && restored.TrackDeviceCount(rm) == 1
-                          && targets.Contains(AutomationTarget.Pan) && targets.Contains(AutomationTarget.DeviceParam),
-                $"master automation: save/reload keeps the master pan ({restored.MasterPan:0.00}) and its Pan + device lanes");
+            var doc = ProjectService.Capture(e.Project(), new TransportState(120, 1, false, false), new List<string>());
+            ProjectService.Save(doc, bundle, e.Audio);
+            using var restored = new Nota.Engine.Engine();
+            ProjectService.Apply(ProjectService.Load(bundle), restored.Project(), bundle);
+            var restoredAutomation = restored.MasterTrack.Automation;
+            var targets = new HashSet<AutomationTarget>();
+            for (int i = 0; i < restoredAutomation.Count; i++)
+                if (restoredAutomation.TryGetInfo(i, out var lane)) targets.Add(lane.Target);
+            yield return (Math.Abs(restored.Mixer.MasterPan + .25f) < 1e-6 && restored.MasterTrack.Devices.AudioEffectCount == 1
+                          && targets.Contains(AutomationTarget.Pan) && targets.Contains(AutomationTarget.DeviceParameter),
+                $"master automation: save/reload keeps the master pan ({restored.Mixer.MasterPan:0.00}) and its Pan + device lanes");
 
             // Removing the master EQ drops its lane; undo brings back device and lane.
-            int before = e.AutomationLaneCount(m);
-            e.RemoveDevice(m, eq);
-            int removed = e.AutomationLaneCount(m);
-            bool undone = e.Undo();
-            yield return (removed == before - 1 && e.TrackDeviceCount(m) == 1 && undone && e.AutomationLaneCount(m) == before,
-                $"master device: removing it drops its lane, undo restores both ({before} → {removed} → {e.AutomationLaneCount(m)})");
+            int before = automation.Count;
+            master.Devices.RemoveAudioEffectOrThrow(eq);
+            int removed = automation.Count;
+            bool undone = e.History.Undo();
+            yield return (removed == before - 1 && master.Devices.AudioEffectCount == 1 && undone && automation.Count == before,
+                $"master device: removing it drops its lane, undo restores both ({before} → {removed} → {automation.Count})");
 
             // An export starts where it starts: no ramp from the pan the last playback left behind.
-            e.RemoveAutomationLane(m, e.AutomationLaneCount(m) - 1);   // the Pan lane: the knob leads
-            e.SetMasterPan(1f);
-            e.Seek(0); e.Play(); Render(e, Sr / 2); e.StopTransport();
-            e.SetMasterPan(0f);
+            automation.Remove(automation.Count - 1);   // the Pan lane: the knob leads
+            e.Mixer.SetMasterPan(1f);
+            e.Transport.Seek(0); e.Transport.Play(); Render(e, Sr / 2); e.Transport.Stop();
+            e.Mixer.SetMasterPan(0f);
             string centred = Path.Combine(temp, "centred.wav");
-            new AudioExporter().ExportMaster(e, new ExportRequest(centred, 2, 120, Sr, WavBitDepth.Float32,
+            new AudioExporter(e).ExportMaster(new ExportRequest(centred, 2, 120, Sr, WavBitDepth.Float32,
                 RestoreLoop: false, RestoreMetronome: false));
             var cx = ReadFloatWav(centred);
             double cl = Rms(cx, 0, .01, .1), cr = Rms(cx, 1, .01, .1);
@@ -166,28 +168,27 @@ internal static class MasterAutomationTests
 
             // Master lanes follow a loop wrap inside one render call: loop beats 0–4 (2 s) with a
             // −1 → 1 pan lane; just after the wrap the pan is back near −1.
-            int wrapLane = e.AddAutomationLane(m, AutomationTarget.Pan, -1, -1);
-            e.SetAutomationPoints(m, wrapLane, new[] { new AutomationPoint(0, -1, 0), new AutomationPoint(4, 1, 0) });
-            e.SetLoop(true, 0, 4);
-            e.Seek(0); e.Play();
+            int wrapLane = automation.Add(AutomationTarget.Pan);
+            automation.SetPoints(wrapLane, new[] { new AutomationPoint(0, -1, 0), new AutomationPoint(4, 1, 0) });
+            e.Transport.SetLoop(true, 0, 4);
+            e.Transport.Seek(0); e.Transport.Play();
             var looped = Render(e, Sr * 3);
-            e.StopTransport(); e.SetLoop(false, 0, 4);
+            e.Transport.Stop(); e.Transport.SetLoop(false, 0, 4);
             double wl = Rms(looped, 0, 2.15, 2.25) / refL, wr = Rms(looped, 1, 2.15, 2.25) / refR;
             // R/L: the master EQ's Output lane still moves the level, the balance is the pan's.
             yield return (wl > .05 && wr / wl < .3,
                 $"master pan: a lane follows the loop wrap inside one render (after the wrap R/L {wr / wl:0.00}, ≈0.17 expected)");
-            e.RemoveAutomationLane(m, wrapLane);
+            automation.Remove(wrapLane);
 
             // MCP: master pan and master lanes.
             var disp = new SyncDispatch(); var refresh = new NoRefresh();
-            var automation = new Nota.Mcp.Tools.AutomationTools(e, disp, refresh);
-            var transport = new Nota.Mcp.Tools.TransportTools(e, disp, refresh);
+            var tools = new Nota.Mcp.Tools.AutomationTools(e.Tracks, e.History, disp, refresh);
+            var transport = new Nota.Mcp.Tools.TransportTools(e.Transport, e.Recorder, e.Mixer, e.History, disp, refresh);
             transport.SetMasterPan(.75f).Wait();
-            int volumeLane = automation.AddAutomationLane(m, "volume").Result;
-            int mcpPan = automation.AddAutomationLane(m, "pan").Result;
-            var lanes = automation.ListAutomation(m).Result;
-            lanes = automation.ListAutomation(m).Result;
-            yield return (Math.Abs(e.MasterPan - .75f) < 1e-6 && volumeLane == -1 && mcpPan >= 0
+            int volumeLane = tools.AddAutomationLane(master.Id, "volume").Result;
+            int mcpPan = tools.AddAutomationLane(master.Id, "pan").Result;
+            var lanes = tools.ListAutomation(master.Id).Result;
+            yield return (Math.Abs(e.Mixer.MasterPan - .75f) < 1e-6 && volumeLane == -1 && mcpPan >= 0
                           && lanes.Any(l => l.Target == "pan") && lanes.Any(l => l.Target == "device_param"),
                 "master automation: MCP sets the master pan and lists the master's pan and device lanes");
         }

@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Nota.Engine;
 using Nota.Infrastructure;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;
@@ -30,7 +31,7 @@ internal static class ScriptingTests
         foreach (var r in ControlRunsCoalesce()) yield return r;
         foreach (var r in Diffs()) yield return r;
         string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-scripting-" + Guid.NewGuid().ToString("N"));
-        using var e = new NotaEngine();
+        using var e = new Nota.Engine.Engine();
         var (service, catalog) = Make(e, dir);
         try
         {
@@ -126,17 +127,17 @@ internal static class ScriptingTests
         yield return (Nota.Scripting.Model.LineDiff.Count("", "one\ntwo") == (2, 1), "from empty: the new lines, and the empty one removed");
     }
 
-    private static (ScriptingService, ToolCatalog) Make(NotaEngine e, string dir)
+    private static (ScriptingService, ToolCatalog) Make(Nota.Engine.Engine e, string dir)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IAudioEngine>(e);
+        AssistantToolTests.AddCapabilities(services, e);
         services.AddSingleton<IEngineDispatch>(new SyncDispatch());
         services.AddSingleton<IArrangementRefresh>(new NoRefresh());
         ScriptingService? service = null;
         services.AddSingleton<IScriptDrafts>(_ => service!.Tools);
         var sp = services.BuildServiceProvider();
         var catalog = ToolCatalog.Build(sp);
-        service = new ScriptingService(dir, () => catalog, e, new SyncDispatch(), new NoRefresh());
+        service = new ScriptingService(dir, () => catalog, e.Tracks, e.Transport, e.Mixer, e.History, new SyncDispatch(), new NoRefresh());
         catalog.UserTools = service.Tools;
         return (service, catalog);
     }
@@ -152,34 +153,34 @@ internal static class ScriptingTests
 
     private static IEnumerable<(bool, string)> UndoCancel()
     {
-        using var e = new NotaEngine();
-        e.AddAudioTrack();
-        e.ClearUndoHistory();
-        e.AddAudioTrack();                       // one step the cancel must not touch
-        int tracks = e.TrackCount;
-        bool canUndo = e.CanUndo, canRedo = e.CanRedo;
-        e.BeginUndoGroup();
-        e.BeginUndoGroup();
-        e.AddAudioTrack();
-        e.AddInstrumentTrack();
-        bool nested = e.CancelUndoGroup();       // inner: only closes
-        e.SetBpm(97);
-        bool outer = e.CancelUndoGroup();
-        yield return (!nested && outer && e.TrackCount == tracks && e.CanUndo == canUndo && e.CanRedo == canRedo,
-            $"scripting: undo cancel reverts the outermost group and leaves no step (tracks {e.TrackCount}/{tracks}, nested {nested}, outer {outer})");
-        e.Undo();
-        yield return (e.TrackCount == tracks - 1, "scripting: the step before the cancelled group is still the one Undo takes");
+        using var e = new Nota.Engine.Engine();
+        e.Tracks.AddAudio();
+        e.History.Clear();
+        e.Tracks.AddAudio();                       // one step the cancel must not touch
+        int tracks = e.Tracks.Count;
+        bool canUndo = e.History.CanUndo, canRedo = e.History.CanRedo;
+        e.History.BeginGroup();
+        e.History.BeginGroup();
+        e.Tracks.AddAudio();
+        e.Tracks.AddInstrument();
+        bool nested = e.History.CancelGroup();       // inner: only closes
+        e.Transport.SetBpm(97);
+        bool outer = e.History.CancelGroup();
+        yield return (!nested && outer && e.Tracks.Count == tracks && e.History.CanUndo == canUndo && e.History.CanRedo == canRedo,
+            $"scripting: undo cancel reverts the outermost group and leaves no step (tracks {e.Tracks.Count}/{tracks}, nested {nested}, outer {outer})");
+        e.History.Undo();
+        yield return (e.Tracks.Count == tracks - 1, "scripting: the step before the cancelled group is still the one Undo takes");
 
-        e.Redo();
-        e.Undo();                                // a redo branch to keep
-        bool redoBefore = e.CanRedo;
-        e.BeginUndoGroup();
-        e.AddAudioTrack();
-        e.CancelUndoGroup();
-        yield return (redoBefore && e.CanRedo, "scripting: a cancelled group puts the redo branch back");
-        e.BeginUndoGroup();
-        bool empty = e.CancelUndoGroup();
-        yield return (empty && e.CanRedo, "scripting: cancelling a group that changed nothing changes nothing");
+        e.History.Redo();
+        e.History.Undo();                                // a redo branch to keep
+        bool redoBefore = e.History.CanRedo;
+        e.History.BeginGroup();
+        e.Tracks.AddAudio();
+        e.History.CancelGroup();
+        yield return (redoBefore && e.History.CanRedo, "scripting: a cancelled group puts the redo branch back");
+        e.History.BeginGroup();
+        bool empty = e.History.CancelGroup();
+        yield return (empty && e.History.CanRedo, "scripting: cancelling a group that changed nothing changes nothing");
     }
 
     // ---- T015: catalogue parity ---------------------------------------------------------------------
@@ -202,41 +203,42 @@ internal static class ScriptingTests
 
     // ---- T016: one undo step, revert on error -------------------------------------------------------
 
-    private static IEnumerable<(bool, string)> UndoAndRevert(ScriptingService s, NotaEngine e)
+    private static IEnumerable<(bool, string)> UndoAndRevert(ScriptingService s, Nota.Engine.Engine e)
     {
-        e.ClearUndoHistory();
-        int tracks = e.TrackCount;
-        double bpm = e.Bpm;
+        e.History.Clear();
+        int tracks = e.Tracks.Count;
+        double bpm = e.Transport.Bpm;
         var ok = Run(s, "nota.add_audio_track();\nnota.add_audio_track();\nnota.set_tempo({ bpm: 133 });");
-        yield return (ok.Ok && ok.LeftUndoStep && e.TrackCount == tracks + 2, $"scripting: a run that adds two tracks works ({ok.Error})");
-        e.Undo();
-        yield return (e.TrackCount == tracks && !e.CanUndo, $"scripting: one Undo takes the whole run back ({e.TrackCount}/{tracks})");
-        e.SetBpm(bpm);
-        e.ClearUndoHistory();
+        yield return (ok.Ok && ok.LeftUndoStep && e.Tracks.Count == tracks + 2, $"scripting: a run that adds two tracks works ({ok.Error})");
+        e.History.Undo();
+        yield return (e.Tracks.Count == tracks && !e.History.CanUndo, $"scripting: one Undo takes the whole run back ({e.Tracks.Count}/{tracks})");
+        e.Transport.SetBpm(bpm);
+        e.History.Clear();
 
         var tempoOnly = Run(s, "nota.set_tempo({ bpm: 131 });");
-        yield return (tempoOnly.Ok && !tempoOnly.LeftUndoStep && !e.CanUndo,
+        yield return (tempoOnly.Ok && !tempoOnly.LeftUndoStep && !e.History.CanUndo,
             "scripting: a run that only sets the tempo says it left no undo step (Nota keeps none for tempo)");
-        e.SetBpm(bpm);
+        e.Transport.SetBpm(bpm);
 
         var bad = Run(s, "nota.add_audio_track();\nnota.set_track_mute({ trackId: nota.add_audio_track(), mute: true });\nlet x = 1;\nx++;\n\n\nthrow new Error('boom');");
         yield return (!bad.Ok && bad.Reverted && bad.ErrorLine == 7 && bad.Error == "boom",
             $"scripting: a throwing script reports its line ({bad.ErrorLine}: {bad.Error})");
-        yield return (e.TrackCount == tracks && !e.CanUndo && !e.CanRedo,
-            $"scripting: …and leaves the project and history as they were ({e.TrackCount}/{tracks})");
+        yield return (e.Tracks.Count == tracks && !e.History.CanUndo && !e.History.CanRedo,
+            $"scripting: …and leaves the project and history as they were ({e.Tracks.Count}/{tracks})");
 
-        int id = e.AddAudioTrack();
-        e.ClearUndoHistory();
+        var track = e.Tracks.AddAudio();
+        int id = track.Id;
+        e.History.Clear();
         var mute = Run(s, $"nota.set_track_mute({{ trackId: {id}, mute: true }});\nnota.set_send({{ trackId: {id}, returnBus: 0, level: 0.9 }});\nthrow new Error('no');");
-        e.TryGetTrackInfo(e.TrackCount - 1, out var info);
-        yield return (!mute.Ok && info.Muted == 0, "scripting: a reverted run unmutes what it muted (the journal covers what undo does not)");
+        e.Tracks.TryGetSnapshot(e.Tracks.Count - 1, out var info);
+        yield return (!mute.Ok && !info.IsMuted, "scripting: a reverted run unmutes what it muted (the journal covers what undo does not)");
         var nested = s.Create("Mute nested", $"export default tool({{ name: 'Mute nested', can: 'change', run() {{ nota.set_track_mute({{ trackId: {id}, mute: true }}); }} }});");
         var outer = Run(s, "nota.user_mute_nested(); throw new Error('outer');");
-        e.TryGetTrackInfo(e.TrackCount - 1, out info);
-        yield return (outer.Error == "outer" && info.Muted == 0, $"scripting: outer rollback includes nested mute ({outer.Error})");
+        e.Tracks.TryGetSnapshot(e.Tracks.Count - 1, out info);
+        yield return (outer.Error == "outer" && !info.IsMuted, $"scripting: outer rollback includes nested mute ({outer.Error})");
         s.Delete(nested);
-        e.RemoveTrack(id);
-        e.ClearUndoHistory();
+        e.Tracks.Remove(track);
+        e.History.Clear();
 
         var tool = Run(s, "nota.remove_track({ trackId: 99999 });", _ => Task.FromResult(false));
         yield return (!tool.Ok && tool.Error!.Contains("not allowed"), $"scripting: a destroying call asks first; No stops the run ({tool.Error})");
@@ -261,7 +263,7 @@ internal static class ScriptingTests
 
     // ---- T030: user tools published ------------------------------------------------------------------
 
-    private static IEnumerable<(bool, string)> UserToolPublish(ScriptingService s, ToolCatalog catalog, NotaEngine e, string dir)
+    private static IEnumerable<(bool, string)> UserToolPublish(ScriptingService s, ToolCatalog catalog, Nota.Engine.Engine e, string dir)
     {
         const string src = """
             export default tool({
@@ -279,19 +281,24 @@ internal static class ScriptingTests
             $"scripting: a saved tool is published as user_double_tempo ({item.DeclarationError ?? "ok"})");
         yield return (catalog.Find("user_double_tempo") is { Group: "User" }, "scripting: the Assistant's catalogue offers it in group User");
 
-        e.SetBpm(100);
+        e.Transport.SetBpm(100);
         Apply(e);                                // the tempo takes effect at the next block
-        e.ClearUndoHistory();
+        e.History.Clear();
         string result = s.Tools.InvokeAsync("user_double_tempo", JsonDocument.Parse("{\"factor\":1.5}").RootElement, default).GetAwaiter().GetResult();
         Apply(e);
-        yield return (Math.Abs(e.Bpm - 150) < 1e-6 && result.Contains("150"), $"scripting: calling it runs it with the arguments ({result}, {e.Bpm})");
+        yield return (Math.Abs(e.Transport.Bpm - 150) < 1e-6 && result.Contains("150"), $"scripting: calling it runs it with the arguments ({result}, {e.Transport.Bpm})");
 
         var server = new NotaMcpServer();
         string? problem = null;
         bool listed = false, updated = false, gone = false;
         try
         {
-            server.StartAsync(e, new SyncDispatch(), new NoRefresh(), FreePort(), userTools: s.Tools).GetAwaiter().GetResult();
+            server.StartAsync(FreePort(), services =>
+            {
+                AssistantToolTests.AddCapabilities(services, e);
+                services.AddSingleton<IEngineDispatch>(new SyncDispatch());
+                services.AddSingleton<IArrangementRefresh>(new NoRefresh());
+            }, userTools: s.Tools).GetAwaiter().GetResult();
             var transport = new ModelContextProtocol.Client.HttpClientTransport(
                 new ModelContextProtocol.Client.HttpClientTransportOptions { Endpoint = new Uri(server.Url!) });
             var client = ModelContextProtocol.Client.McpClient.CreateAsync(transport).GetAwaiter().GetResult();
@@ -385,14 +392,14 @@ internal static class ScriptingTests
 
     // ---- T043: the sandbox -------------------------------------------------------------------------------
 
-    private static IEnumerable<(bool, string)> Sandbox(ScriptingService s, NotaEngine e)
+    private static IEnumerable<(bool, string)> Sandbox(ScriptingService s, Nota.Engine.Engine e)
     {
         var r = Run(s, "export default tool({ name: 'Probe', can: 'read', run() { return [typeof require, typeof fetch, typeof importNamespace, typeof System, typeof process, typeof setTimeout, typeof XMLHttpRequest]; } });");
         yield return (r.Ok && r.ResultJson!.Replace("\"undefined\"", "").Trim('[', ']', ',').Replace(",", "") == "",
             $"scripting: no require, fetch, CLR, process or timers ({r.ResultJson})");
-        double bpm = e.Bpm;
+        double bpm = e.Transport.Bpm;
         var ro = Run(s, "export default tool({ name: 'Sneaky', can: 'read', run() { nota.set_tempo({ bpm: 61 }); } });");
-        yield return (!ro.Ok && ro.Error!.Contains("needs 'change'") && e.Bpm == bpm,
+        yield return (!ro.Ok && ro.Error!.Contains("needs 'change'") && e.Transport.Bpm == bpm,
             $"scripting: a read tool cannot change the project ({ro.Error})");
     }
 
@@ -442,24 +449,27 @@ internal static class ScriptingTests
 
     // ---- T014: format v38 -------------------------------------------------------------------------------------
 
-    private static IEnumerable<(bool, string)> ProjectRoundTrip(ScriptingService s, NotaEngine e, string dir)
+    private static IEnumerable<(bool, string)> ProjectRoundTrip(ScriptingService s, Nota.Engine.Engine e, string dir)
     {
         string bundle = Path.Combine(dir, "p.nota");
-        var store = new ProjectStore { Scripts = s };
+        var store = e.ProjectStore();
+        store.Scripts = s;
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
         ((Nota.Application.IProjectScripts)s).Apply([
             new Nota.Application.ProjectScript(a, "script", "One", "log('one');", 1, "", "", true),
             new Nota.Application.ProjectScript(b, "script", "Two", "log('two');\r\nlog(2);", 1, "me", "two lines", false, "log('draft');", "assistant", "make it two"),
         ]);
-        store.Save(e, new Nota.Application.TransportState(120, 1, false, false), bundle);
+        store.Save(new Nota.Application.TransportState(120, 1, false, false), bundle);
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(bundle, ProjectService.ManifestName)))!;
         yield return ((int)json["formatVersion"]! == 38 && json["scripting"]?["items"]?.AsArray().Count == 2
                       && File.Exists(Path.Combine(bundle, "scripting", a + ".js")),
             "scripting: a v38 project writes its scripts (manifest entries and scripting/<id>.js)");
         ((Nota.Application.IProjectScripts)s).Apply([]);
-        using var e2 = new NotaEngine();
-        store.Load(e2, bundle);
+        using var e2 = new Nota.Engine.Engine();
+        var store2 = e2.ProjectStore();
+        store2.Scripts = s;
+        store2.Load(bundle);
         var two = s.Find(b);
         yield return (s.ProjectItems.Count == 2 && two is { Enabled: false, Description: "two lines" } && two.Source == "log('two');\r\nlog(2);"
                       && two.Draft?.Request == "make it two",
@@ -469,7 +479,7 @@ internal static class ScriptingTests
         items[0]!["file"] = Path.Combine(bundle, "scripting", b + ".js");
         items[1]!["file"] = "../outside.js";
         File.WriteAllText(Path.Combine(bundle, ProjectService.ManifestName), json.ToJsonString());
-        store.Load(e2, bundle);
+        store2.Load(bundle);
         yield return (s.ProjectItems.Count == 0, "scripting: absolute and parent-relative manifest paths are ignored");
 
         var old = JsonNode.Parse(File.ReadAllText(Path.Combine(bundle, ProjectService.ManifestName)))!.AsObject();
@@ -481,16 +491,16 @@ internal static class ScriptingTests
         ((Nota.Application.IProjectScripts)s).Apply([]);
     }
 
-    private static void Apply(NotaEngine e) => e.RenderOffline(new float[512], 256, 48000.0);
+    private static void Apply(Nota.Engine.Engine e) => e.RenderOffline(new float[512], 256, 48000.0);
 
     // ---- step 3: tool patches (T068) ------------------------------------------------------------
 
     // "Alternate mute": On bar start → bar mod 2 → If = 1 → set_track_mute on, else off. It
     // compiles, mutes the track on odd bars over 8 bars, round-trips, refuses a wrong wire with a
     // reason, shows as script, and a failing box is named by the error's line.
-    private static IEnumerable<(bool, string)> RunToolPatch(ScriptingService s, NotaEngine e)
+    private static IEnumerable<(bool, string)> RunToolPatch(ScriptingService s, Nota.Engine.Engine e)
     {
-        int track = e.AddAudioTrack();
+        int track = e.Tracks.AddAudio().Id;
         var doc = new Nota.Scripting.Patches.PatchDocument("tool", "Alternate mute");
         doc.AddBlock("event.bar", 60, 70, id: "bar");
         doc.AddBlock("logic.math", 220, 150, new JsonObject { ["op"] = "mod", ["b"] = 2 }, "odd");
@@ -533,23 +543,21 @@ internal static class ScriptingTests
         Flush(s);
         yield return (item.Kind == ScriptKind.ToolPatch && item.DeclarationError is null && item.Listens is [{ Event: "bar" }] && s.Host.Listening.Contains(item.Id),
             $"scripting: a saved tool patch listens like a script ({item.DeclarationError})");
-        e.SetBpm(120);
-        e.Seek(0);
-        e.Play();
+        e.Transport.SetBpm(120);
+        e.Transport.Seek(0);
+        e.Transport.Play();
         var buf = new float[2 * 2048];
         var muted = new List<string>();
         int lastBar = 0;
-        for (int guard = 0; guard < 2000 && e.PositionBeats < 31.9; guard++)
+        for (int guard = 0; guard < 2000 && e.Transport.PositionBeats < 31.9; guard++)
         {
             e.RenderOffline(buf, 2048, 48000.0);
             s.Events.Tick();
             Flush(s);
-            int bar = (int)Math.Floor(e.PositionBeats / 4) + 1;
+            int bar = (int)Math.Floor(e.Transport.PositionBeats / 4) + 1;
             if (bar == lastBar) continue;
             lastBar = bar;
-            bool on = false;
-            for (int i = 0; i < e.TrackCount; i++)
-                if (e.TryGetTrackInfo(i, out var info) && info.Id == track) on = info.Muted != 0;
+            bool on = e.Tracks.FindById(track)?.TryGetSnapshot(out var info) == true && info.IsMuted;
             muted.Add(bar + (on ? "m" : "-"));
         }
         Transport(s, e, false);
@@ -577,34 +585,34 @@ internal static class ScriptingTests
     // T058: under history suspend (nesting) edits push no undo step and the redo branch stays.
     private static IEnumerable<(bool, string)> RunHistorySuspend()
     {
-        using var e = new NotaEngine();
-        e.ClearUndoHistory();
-        int id = e.AddAudioTrack();
-        e.Undo();
-        bool redo = e.CanRedo;
-        int tracks = e.TrackCount;
-        e.SuspendHistory();
-        e.SuspendHistory();
-        int a = e.AddAudioTrack();
-        e.ResumeHistory();
-        e.AddAudioTrack();                 // still suspended: the outer one is open
-        e.SetTrackVolume(a, 0.3f);
-        e.ResumeHistory();
-        yield return (redo && e.CanRedo && !e.CanUndo && e.TrackCount == tracks + 2,
-            $"scripting: edits under history suspend push no step and keep redo (undo {e.CanUndo}, redo {e.CanRedo}, tracks {e.TrackCount}/{tracks + 2})");
-        e.AddAudioTrack();
-        yield return (e.CanUndo && !e.CanRedo, "scripting: after resume an edit is a step again");
-        e.ResumeHistory();                 // one too many: ignored
-        e.AddAudioTrack();
-        yield return (e.CanUndo, "scripting: a stray resume does not suspend or break history");
+        using var e = new Nota.Engine.Engine();
+        e.History.Clear();
+        int id = e.Tracks.AddAudio().Id;
+        e.History.Undo();
+        bool redo = e.History.CanRedo;
+        int tracks = e.Tracks.Count;
+        e.History.Suspend();
+        e.History.Suspend();
+        var a = e.Tracks.AddAudio();
+        e.History.Resume();
+        e.Tracks.AddAudio();                 // still suspended: the outer one is open
+        a.SetVolume(0.3f);
+        e.History.Resume();
+        yield return (redo && e.History.CanRedo && !e.History.CanUndo && e.Tracks.Count == tracks + 2,
+            $"scripting: edits under history suspend push no step and keep redo (undo {e.History.CanUndo}, redo {e.History.CanRedo}, tracks {e.Tracks.Count}/{tracks + 2})");
+        e.Tracks.AddAudio();
+        yield return (e.History.CanUndo && !e.History.CanRedo, "scripting: after resume an edit is a step again");
+        e.History.Resume();                 // one too many: ignored
+        e.Tracks.AddAudio();
+        yield return (e.History.CanUndo, "scripting: a stray resume does not suspend or break history");
         _ = id;
     }
 
     // Play or stop the transport offline, then read it into the hub and let the listeners run.
-    private static void Transport(ScriptingService s, NotaEngine e, bool play)
+    private static void Transport(ScriptingService s, Nota.Engine.Engine e, bool play)
     {
-        if (play) e.Play(); else e.StopTransport();
-        for (int i = 0; i < 4 && e.IsPlaying != play; i++) Apply(e);
+        if (play) e.Transport.Play(); else e.Transport.Stop();
+        for (int i = 0; i < 4 && e.Transport.IsPlaying != play; i++) Apply(e);
         s.Events.Tick();
         Flush(s);
     }
@@ -612,30 +620,26 @@ internal static class ScriptingTests
     // The worker runs in order: a run queued behind the listeners' finishes after them.
     private static void Flush(ScriptingService s) => s.Host.RunAsync(new RunRequest("", "flush")).GetAwaiter().GetResult();
 
-    private static float Volume(NotaEngine e, int track)
-    {
-        for (int i = 0; i < e.TrackCount; i++)
-            if (e.TryGetTrackInfo(i, out var info) && info.Id == track) return info.Volume;
-        return float.NaN;
-    }
+    private static float Volume(Nota.Engine.Engine e, int track) =>
+        e.Tracks.FindById(track)?.TryGetSnapshot(out var info) == true ? info.Volume : float.NaN;
 
     // T056: a bar listener logs 1–8 over 8 bars; one that throws three times turns itself off.
-    private static IEnumerable<(bool, string)> RunListeners(ScriptingService s, NotaEngine e)
+    private static IEnumerable<(bool, string)> RunListeners(ScriptingService s, Nota.Engine.Engine e)
     {
         var logs = new List<string>();
         var errors = new List<ConsoleLine>();
         void OnLine(Guid _, ConsoleLine l) { lock (logs) { if (l.Kind == ConsoleKind.Log) logs.Add(l.Text); else errors.Add(l); } }
         s.Host.ListenerConsole += OnLine;
-        e.SetBpm(120);
-        e.SetTimeSignature(4, 4);
-        e.Seek(0);
+        e.Transport.SetBpm(120);
+        e.Transport.SetTimeSignature(4, 4);
+        e.Transport.Seek(0);
         var item = s.Create("Bars", "on('bar', function (ev) { log(ev.bar); });");
         Flush(s);
         yield return (item.Listens is [{ Event: "bar", OnStop: Nota.Scripting.Events.StopMode.Restore }] && s.Host.Listening.Contains(item.Id),
             "scripting: a script with on('bar', …) is read as a listener and starts listening");
-        e.Play();
+        e.Transport.Play();
         var buf = new float[2 * 2048];
-        for (int guard = 0; guard < 2000 && e.PositionBeats < 31.9; guard++)
+        for (int guard = 0; guard < 2000 && e.Transport.PositionBeats < 31.9; guard++)
         {
             e.RenderOffline(buf, 2048, 48000.0);
             s.Events.Tick();
@@ -649,15 +653,15 @@ internal static class ScriptingTests
         Flush(s);
         yield return (!s.Host.Listening.Contains(item.Id), "scripting: a deleted script stops listening");
 
-        int before = e.TrackCount;
+        int before = e.Tracks.Count;
         var structural = s.Create("Structure", "on('tempo', () => { nota.add_audio_track(); });");
         Flush(s);
         s.Events.Tick();
-        e.SetBpm(119);
+        e.Transport.SetBpm(119);
         Apply(e);
         s.Events.Tick();
         Flush(s);
-        yield return (e.TrackCount == before && s.Host.ListenerState(structural.Id) is [{ Failures: > 0 }],
+        yield return (e.Tracks.Count == before && s.Host.ListenerState(structural.Id) is [{ Failures: > 0 }],
             "scripting: listeners refuse structural edits before they change the project");
         s.Delete(structural);
         var bad = s.Create("Fails", "on('tempo', function () { throw new Error('boom'); });");
@@ -665,7 +669,7 @@ internal static class ScriptingTests
         s.Events.Tick();                  // the tempo's baseline
         for (int i = 0; i < 4; i++)
         {
-            e.SetBpm(121 + i);
+            e.Transport.SetBpm(121 + i);
             Apply(e);
             s.Events.Tick();
             Flush(s);
@@ -683,17 +687,18 @@ internal static class ScriptingTests
         s.Delete(bad);
         Flush(s);
         s.Host.ListenerConsole -= OnLine;
-        e.SetBpm(120);
+        e.Transport.SetBpm(120);
     }
 
     // T057: Restore puts the value back on stop and leaves no undo step; Keep keeps it; a hand
     // edit during playback becomes the value to restore to.
-    private static IEnumerable<(bool, string)> RunRestoreOnStop(ScriptingService s, NotaEngine e)
+    private static IEnumerable<(bool, string)> RunRestoreOnStop(ScriptingService s, Nota.Engine.Engine e)
     {
-        int track = e.AddAudioTrack();
-        e.SetTrackVolume(track, 0.8f);
+        var trackObj = e.Tracks.AddAudio();
+        int track = trackObj.Id;
+        trackObj.SetVolume(0.8f);
         Apply(e);
-        e.ClearUndoHistory();
+        e.History.Clear();
         string Raise(string mode) => "function raise() { nota.set_track_volume({ trackId: " + track + ", volume: 0.25 }); }\n"
             + "on('transportStart', raise" + mode + ");\non('tempo', raise" + mode + ");";
 
@@ -703,7 +708,7 @@ internal static class ScriptingTests
         Transport(s, e, true);
         float lowered = Volume(e, track);
         Transport(s, e, false);
-        yield return (Math.Abs(lowered - 0.4f) < 1e-4 && Math.Abs(Volume(e, track) - 0.8f) < 1e-4 && !e.CanUndo,
+        yield return (Math.Abs(lowered - 0.4f) < 1e-4 && Math.Abs(Volume(e, track) - 0.8f) < 1e-4 && !e.History.CanUndo,
             $"scripting: Restore includes nested tool edits ({lowered} → {Volume(e, track)})");
         s.Delete(caller);
         s.Delete(nested);
@@ -711,17 +716,17 @@ internal static class ScriptingTests
         Flush(s);
         Transport(s, e, true);
         float during = Volume(e, track);
-        bool noStep = !e.CanUndo;
+        bool noStep = !e.History.CanUndo;
         Transport(s, e, false);
-        yield return (Math.Abs(during - 0.25f) < 1e-4 && Math.Abs(Volume(e, track) - 0.8f) < 1e-4 && noStep && !e.CanUndo,
-            $"scripting: Restore puts the listener's value back on stop and leaves no undo step ({during} → {Volume(e, track)}, undo {e.CanUndo})");
+        yield return (Math.Abs(during - 0.25f) < 1e-4 && Math.Abs(Volume(e, track) - 0.8f) < 1e-4 && noStep && !e.History.CanUndo,
+            $"scripting: Restore puts the listener's value back on stop and leaves no undo step ({during} → {Volume(e, track)}, undo {e.History.CanUndo})");
 
         Transport(s, e, true);
-        e.SetTrackVolume(track, 0.6f);    // the user moves the fader while it plays
+        trackObj.SetVolume(0.6f);    // the user moves the fader while it plays
         Apply(e);
         float hand = Volume(e, track);
         s.Events.Tick();                  // the tempo's baseline
-        e.SetBpm(131);
+        e.Transport.SetBpm(131);
         Apply(e);
         s.Events.Tick();                  // the listener writes again
         Flush(s);
@@ -732,7 +737,7 @@ internal static class ScriptingTests
         s.Delete(restore);
         Flush(s);
 
-        e.SetTrackVolume(track, 0.8f);
+        trackObj.SetVolume(0.8f);
         var keep = s.Create("Keep", Raise(", { onStop: 'keep' }"));
         Flush(s);
         Transport(s, e, true);
@@ -741,20 +746,20 @@ internal static class ScriptingTests
             $"scripting: Keep leaves the listener's value when the transport stops ({Volume(e, track)})");
         s.Delete(keep);
         Flush(s);
-        e.SetBpm(120);
+        e.Transport.SetBpm(120);
     }
 
     // T066 (SC-005): 20 beat listeners at 140 BPM over 10 minutes of offline-driven time. Every
     // beat reaches every listener, none fails, and a frame's event work stays far below a frame.
-    private static IEnumerable<(bool, string)> RunListenerLoad(ScriptingService s, NotaEngine e)
+    private static IEnumerable<(bool, string)> RunListenerLoad(ScriptingService s, Nota.Engine.Engine e)
     {
-        e.SetBpm(140);
-        e.Seek(0);
+        e.Transport.SetBpm(140);
+        e.Transport.Seek(0);
         var items = Enumerable.Range(0, 20)
             .Select(i => s.Create("Beat " + i, "var n = 0; on('beat', function (ev) { n++; if (ev.beat < 1) throw new Error('beat'); });"))
             .ToList();
         Flush(s);
-        e.Play();
+        e.Transport.Play();
         const int block = 768;                     // 16 ms at 48 kHz: one UI frame per tick
         var buf = new float[2 * block];
         double slowest = 0;
@@ -769,18 +774,18 @@ internal static class ScriptingTests
             if (ticks % 24 == 0) Flush(s);         // drain before the next beat (26.8 ticks), avoiding coalescing
         }
         Flush(s);
-        int beats = (int)Math.Floor(e.PositionBeats);
-        e.StopTransport();
+        int beats = (int)Math.Floor(e.Transport.PositionBeats);
+        e.Transport.Stop();
         Apply(e);
         var runs = items.Select(i => s.Host.ListenerState(i.Id) is [var st] ? st : default).ToList();
         long least = runs.Min(r => r.Runs);
         bool allOn = runs.All(r => r.Enabled && r.Failures == 0);
-        yield return (allOn && least >= beats * 0.98 && slowest < 4.0,
+        yield return TimingBudget.Check(allOn && least >= beats * 0.98, slowest < 4.0,
             $"scripting: 20 beat listeners over 10 min at 140 BPM: each ran {least} times for ~{beats} beats, none failed, slowest tick {slowest:F2} ms");
         foreach (var i in items) s.Delete(i);
         Flush(s);
-        e.Seek(0);
-        e.SetBpm(120);
+        e.Transport.Seek(0);
+        e.Transport.SetBpm(120);
     }
 
     private static int FreePort()

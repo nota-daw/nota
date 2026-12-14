@@ -1115,6 +1115,11 @@ NOTA_API int32_t nota_track_rhythm_voice_source(const NotaEngine* engine, int32_
  * new index or -1; remove/move return 1 on success. Params use each device's own units (min..max).
  * The kit label names the factory kit the voices were loaded from ("" = none); display only. */
 NOTA_API int32_t nota_rhythm_voice_device_count(const NotaEngine* engine, int32_t track_id, int32_t voice);
+/* A voice effect's lineage at this position, or zero when absent. */
+NOTA_API uint64_t nota_rhythm_voice_device_id(const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev);
+/* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
+NOTA_API int32_t nota_rhythm_voice_device_get_state(
+    const NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev, uint8_t* out, int32_t capacity);
 NOTA_API int32_t nota_rhythm_add_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t device_kind);
 NOTA_API int32_t nota_rhythm_remove_voice_device(NotaEngine* engine, int32_t track_id, int32_t voice, int32_t dev);
 NOTA_API int32_t nota_rhythm_move_voice_device(
@@ -3187,6 +3192,17 @@ NOTA_API float nota_rackdev_chain_device_param_get(
     const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t param);
 NOTA_API void nota_rackdev_chain_device_param_set(
     NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t param, float value);
+/* Hosted effect parameters use normalized values. Call on the control thread. A missing or
+   unloaded effect has zero parameters. Invalid reads return an empty name or zero. */
+NOTA_API int32_t nota_rackdev_chain_device_plugin_param_count(
+    const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev);
+NOTA_API const char* nota_rackdev_chain_device_plugin_param_name(
+    const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t param);
+NOTA_API float nota_rackdev_chain_device_plugin_param_get(
+    const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t param);
+/* Clamps finite values to [0, 1]. Returns NOTA_ERR_INVALID_ARG when an edit cannot be applied. */
+NOTA_API NotaResult nota_rackdev_chain_device_plugin_param_set(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t param, float value);
 NOTA_API void nota_rackdev_set_chain_device_bypassed(
     NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, int32_t dev, int32_t bypassed);
 NOTA_API int32_t nota_rackdev_chain_device_bypassed(
@@ -3201,6 +3217,9 @@ NOTA_API int32_t nota_rackdev_chain_device_layer_wave(const NotaEngine* engine, 
     int32_t chain, int32_t dev, int32_t layer, float* out, int32_t max_samples);
 NOTA_API int32_t nota_rackdev_chain_device_text(const NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, int32_t id, char* out, int32_t cap);
+/* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
+NOTA_API int32_t nota_rackdev_chain_device_get_state(const NotaEngine* engine, int32_t track_id, int32_t device_index,
+    int32_t chain, int32_t dev, uint8_t* out, int32_t capacity);
 NOTA_API void nota_rackdev_chain_device_action(NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, int32_t id, int32_t iarg, float farg);
 NOTA_API void nota_rackdev_set_chain_gain(

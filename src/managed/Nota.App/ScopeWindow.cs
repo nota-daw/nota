@@ -20,15 +20,16 @@ namespace Nota.App;
 internal sealed class ScopeWindow : NotaWindow
 {
     private readonly ModularView _view;
-    private readonly IAudioEngine _engine;
+    private readonly Nota.Engine.Track _track;
+    private readonly Nota.Engine.Transport _transport;
     private readonly int _trackId, _modId;
     private readonly List<Action> _ticks = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private bool _refillQueued;
 
-    public ScopeWindow(ModularView view, IAudioEngine engine, int trackId, int modId, string title)
+    public ScopeWindow(ModularView view, Nota.Engine.Track track, Nota.Engine.Transport transport, int trackId, int modId, string title)
     {
-        _view = view; _engine = engine; _trackId = trackId; _modId = modId;
+        _view = view; _track = track; _transport = transport; _trackId = trackId; _modId = modId;
         Title = title;
         Width = 720; Height = 340; MinWidth = 420; MinHeight = 220;
         CanResize = true;
@@ -43,7 +44,7 @@ internal sealed class ScopeWindow : NotaWindow
     private void Refill()
     {
         _ticks.Clear();
-        var viz = new ModularView.ScopeViz(_engine, _trackId, _modId, () => _view.ScopeHeld(_trackId, _modId));
+        var viz = new ModularView.ScopeViz(_track, _transport, _modId, () => _view.ScopeHeld(_trackId, _modId));
         _ticks.Add(viz.Update);
         var controls = _view.ScopeControls(_trackId, _modId, _ticks.Add, QueueRefill);
         var side = new Border { Width = 214, Child = controls, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
@@ -63,7 +64,7 @@ internal sealed class ScopeWindow : NotaWindow
 
     private void Tick()
     {
-        if (_engine.ModulatorKind(_trackId, _modId) != ScopeTrace.Kind) { Close(); return; }   // deleted
+        if (!_track.IsAvailable || (int)_track.Modulation.GetKindById(_modId) != ScopeTrace.Kind) { Close(); return; }   // deleted
         for (int i = 0; i < _ticks.Count; i++) _ticks[i]();
     }
 

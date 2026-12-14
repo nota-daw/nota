@@ -146,10 +146,10 @@ internal static class AuroraNullTests
     private static string Sanitize(string name)
         => string.Concat(name.Select(c => char.IsLetterOrDigit(c) ? c : '_'));
 
-    private static int Pi(NotaEngine e, int t, string id)
+    private static int Pi(Nota.Engine.Engine e, int t, string id)
     {
-        int n = e.PluginParamCount(t, -1);
-        for (int i = 0; i < n; i++) if (e.PluginParamId(t, -1, i) == id) return i;
+        int n = e.Tracks.FindById(t)?.Devices.GetPluginParameterCount(-1) ?? 0;
+        for (int i = 0; i < n; i++) if ((e.Tracks.FindById(t)?.Devices.GetPluginParameterId(-1, i) ?? "") == id) return i;
         return -1;
     }
 
@@ -157,27 +157,27 @@ internal static class AuroraNullTests
     // double render a determinism proof. Empty array = unknown param id (preset drift).
     private static float[] RenderPreset((string Name, (string Id, float V)[] Params) p)
     {
-        using var eng = new NotaEngine();
-        eng.SetBpm(120);
-        int t = eng.AddInstrumentTrack();
-        eng.SetTrackBuiltinInstrument(t, Aurora);
+        using var eng = new Nota.Engine.Engine();
+        eng.Transport.SetBpm(120);
+        int t = eng.Tracks.AddInstrument().Id;
+        eng.Tracks.FindById(t)?.Devices.TrySetBuiltinInstrument(Aurora);
         foreach (var (id, v) in p.Params)
         {
             int idx = Pi(eng, t, id);
             if (idx < 0) return Array.Empty<float>();
-            eng.PluginParamSet(t, -1, idx, v);
+            eng.Tracks.FindById(t)!.Devices.SetPluginParameter(-1, idx, v);
         }
-        int clip = eng.AddMidiClip(t, 0, 4);
-        eng.SetClipNotes(t, clip, new[]
+        int clip = eng.Tracks.FindById(t)!.Clips.AddMidi(0, 4);
+        eng.Tracks.FindById(t)!.Clips.SetNotes(clip, new[]
         {
-            new NotaNote(48, 0, 4, 0.8f), new NotaNote(55, 0, 4, 0.75f),
-            new NotaNote(60, 0, 4, 0.7f), new NotaNote(64, 0, 4, 0.7f),
+            new Nota.Engine.MidiNote(48, 0, 4, 0.8f), new Nota.Engine.MidiNote(55, 0, 4, 0.75f),
+            new Nota.Engine.MidiNote(60, 0, 4, 0.7f), new Nota.Engine.MidiNote(64, 0, 4, 0.7f),
         });
         const int frames = (int)(2.5 * Sr), block = 512;
         var buf = new float[frames * 2];
         var chunk = new float[block * 2];
-        eng.Seek(0);
-        eng.Play();
+        eng.Transport.Seek(0);
+        eng.Transport.Play();
         for (int done = 0; done < frames;)
         {
             int m = Math.Min(block, frames - done);
@@ -185,7 +185,7 @@ internal static class AuroraNullTests
             Array.Copy(chunk, 0, buf, done * 2, m * 2);
             done += m;
         }
-        eng.StopTransport();
+        eng.Transport.Stop();
         return buf;
     }
 

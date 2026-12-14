@@ -365,17 +365,17 @@ public partial class MainWindow
         if (_assistant is not null) return;
         var meaning = ManualMeaning.Shared(App.Services.GetRequiredService<IModelStore>());
         var engine = Engine;
-        ManualMeaning.Busy = () => engine.IsRecording;   // no background embedding while recording
+        ManualMeaning.Busy = () => engine.Recorder.IsRecording;   // no background embedding while recording
         var manual = new ManualResponder(
             async () => await ManualIndexSource.LoadAsync(),
             meaning,
             () => Loc.Language);
         // A connected model answers (specs/124); Search only, a failure or a recording → the manual.
         // …and acts in the project through the MCP tools, in process (US3).
-        var tools = new AssistantTools(App.Services.GetRequiredService<McpService>(), engine,
+        var tools = new AssistantTools(App.Services.GetRequiredService<McpService>(), engine.Tracks, engine.History, engine.Recorder,
             App.Services.GetRequiredService<Nota.Mcp.IEngineDispatch>(), App.Services.GetRequiredService<Nota.Mcp.IArrangementRefresh>());
         IAssistantResponder responder = AssistantConnection is { } conn
-            ? new ModelResponder(conn, manual, () => engine.IsRecording, tools)
+            ? new ModelResponder(conn, manual, () => engine.Recorder.IsRecording, tools)
             : manual;
         _assistant = new AssistantView(responder);
         _assistant.ConversationChanged += SaveAssistantChat;
@@ -389,11 +389,11 @@ public partial class MainWindow
         // Recording: the manual answers, no tool runs, and a running request stops (FR-018).
         if (_vm is { } vm)
         {
-            _assistant.SetRecording(engine.IsRecording);
+            _assistant.SetRecording(engine.Recorder.IsRecording);
             vm.Transport.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName != nameof(vm.Transport.RecordOn) || _assistant is null) return;
-                bool rec = engine.IsRecording;
+                bool rec = engine.Recorder.IsRecording;
                 _assistant.SetRecording(rec);
                 if (rec) _assistant.StopTurn();
             };

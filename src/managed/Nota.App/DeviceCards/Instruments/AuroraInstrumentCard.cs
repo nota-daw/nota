@@ -35,6 +35,7 @@
 // moved and returns at once when none did: the readouts, the four graphs and the matrix
 // are only touched when there is something new to say.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using Avalonia;
@@ -120,16 +121,16 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        var edit = ctx.EditInstrument();
+        var aurora = edit.Instrument is { InChain: false, IsAvailable: true } instrument ? instrument.Track.Aurora : null;
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>(pc * 2);
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        float G(string id) => I(id) is var i and >= 0 ? engine.PluginParamGet(track, -1, i) : 0f;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
-        void Begin(string id) { if (I(id) >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
-        void End(string id) { if (I(id) >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
+        float G(string id) => I(id) is var i and >= 0 ? edit.Get(i) : 0f;
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
+        void Begin(string id) { if (I(id) >= 0) edit.Begin(id); }
+        void End(string id) { if (I(id) >= 0) edit.End(id); }
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
         (int, string) P(string id) => (I(id), id);
 
@@ -141,9 +142,9 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         for (int o = 0; o < 2; o++) stacks[o] = new AuroraTableView { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 40 };
         // Imported tables (specs/053): what each oscillator holds, re-read when its serial or
         // its source changes, or a parameter moves (an undo, a preset), plus a passing note (loading, an error, a shortened file) for the caption.
-        var tinfo = new AuroraTableInfo[2];
-        bool canImport = engine.TryGetAuroraTableInfo(track, 0, out tinfo[0]);   // false inside a rack chain
-        if (canImport) engine.TryGetAuroraTableInfo(track, 1, out tinfo[1]);
+        var tinfo = new AuroraWavetableInfo[2];
+        bool canImport = aurora?.TryGetTableInfo(0, out tinfo[0]) == true;
+        if (canImport) aurora!.TryGetTableInfo(1, out tinfo[1]);
         var knownSerial = new[] { tinfo[0].Serial & 0xFFFFFF, tinfo[1].Serial & 0xFFFFFF };
         var note = new string?[2];
         var noteUntil = new DateTime[2];
@@ -155,13 +156,14 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         void ReloadInfo(int o)
         {
             if (!canImport) return;
-            engine.TryGetAuroraTableInfo(track, o, out tinfo[o]);
+            tinfo[o] = default;
+            if (edit.IsAvailable) aurora!.TryGetTableInfo(o, out tinfo[o]);
             knownSerial[o] = tinfo[o].Serial & 0xFFFFFF;
         }
         var oscDimmed = new List<Control>[] { new(), new() };   // what an off oscillator greys
-        var filtGraph = new VoltFilter(engine, track) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 60, Spectrum = new FilterSpectrum(engine, track) };
-        var env1 = new VoltEnv(engine, track) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
-        var env2 = new VoltEnv(engine, track) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
+        var filtGraph = new VoltFilter(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 60, Spectrum = new FilterSpectrum(edit) };
+        var env1 = new VoltEnv(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
+        var env2 = new VoltEnv(edit) { VerticalAlignment = VerticalAlignment.Stretch, MinHeight = 50 };
         var lfoStrip = new AuroraLfoStrip { VerticalAlignment = VerticalAlignment.Stretch };
 
         var hint = new TextBlock
@@ -184,7 +186,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             bool moved = !primed;
             for (int i = 0; i < pc; i++)
             {
-                float v = engine.PluginParamGet(track, -1, i);
+                float v = edit.Get(i);
                 if (v != snapshot[i]) { snapshot[i] = v; moved = true; }
             }
             primed = true;
@@ -195,7 +197,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         // (an undo, a preset). The windows repaint only when their lit step moves.
         void Follow()
         {
-            int n = engine.InstrumentScope(track, scope);
+            int n = edit.ReadScope(scope);
             for (int o = 0; o < 2; o++)
             {
                 bool stale = n >= 4 && (uint)scope[2 + o] != knownSerial[o]
@@ -215,7 +217,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             if (frames <= 0) return null;
             int rep = Math.Min(frames, 16), grid = Math.Min(frames, 64);
             const int points = 96;
-            var data = engine.AuroraTablePreview(track, o, rep, grid, points);
+            var data = edit.IsAvailable && aurora is not null ? aurora.ReadTablePreview(o, rep, grid, points) : [];
             return data.Length == (rep + grid) * points ? new AuroraTableView.Preview(data, rep, grid, points, frames) : null;
         }
         void Refresh(bool force)
@@ -277,15 +279,15 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             };
             var knob = new Knob(G(id), 1.0)
             {
-                Accent = true, ArcColor = arc, Default = engine.InstrumentParamDefault(track, pi),
+                Accent = true, ArcColor = arc, Default = edit.Default(pi),
                 Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center,
             };
             knob.Format = v => fmt((float)v);
-            knob.ValueChanged += v => { engine.PluginParamSet(track, -1, pi, (float)v); value.Text = fmt((float)v); Touch(); };
+            knob.ValueChanged += v => { edit.Set(pi, (float)v); value.Text = fmt((float)v); Touch(); };
             knob.GestureBegin += () => Begin(id);
             knob.GestureEnd += () => End(id);
             ctx.AddInstFader(pi, knob, value, fmt);
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), learn);
+            edit.BindLearn(knob, pi, learn);
             return label.Length == 0
                 ? new StackPanel { Width = cellW, Spacing = 0, Children = { knob, value } }
                 : KnobCell(label, knob, value, cellW);
@@ -299,15 +301,15 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             var shadow = new TextBlock();   // not in the tree; AddInstFader needs somewhere to write
             var knob = new Knob(G(id), 1.0)
             {
-                Accent = true, ArcColor = arc, Default = engine.InstrumentParamDefault(track, pi),
+                Accent = true, ArcColor = arc, Default = edit.Default(pi),
                 Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center,
             };
-            knob.ValueChanged += v => { engine.PluginParamSet(track, -1, pi, (float)v); Touch(); };
+            knob.ValueChanged += v => { edit.Set(pi, (float)v); Touch(); };
             knob.GestureBegin += () => Begin(id);
             knob.GestureEnd += () => End(id);
             ctx.AddInstFader(pi, knob, shadow, fmt);
             readouts.Add(() => ToolTip.SetTip(knob, learn + " · " + fmt(G(id))));
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), learn);
+            edit.BindLearn(knob, pi, learn);
             knob.Format = v => fmt((float)v);
             ValueEntry.Attach(knob, learn);   // no value line: the box sits on the knob
             return knob;
@@ -331,7 +333,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
                 if (!e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed) return;
                 if (e.ClickCount == 2)
                 {
-                    Begin(id); SetP(id, engine.InstrumentParamDefault(track, pi)); End(id);
+                    Begin(id); SetP(id, edit.Default(pi)); End(id);
                     Touch(); e.Handled = true; return;
                 }
                 drag = true; y0 = e.GetPosition(cell).Y; v0 = G(id);
@@ -351,11 +353,11 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             readouts.Add(() =>
             {
                 value.Text = fmt(G(id));
-                bool moved = Math.Abs(G(id) - engine.InstrumentParamDefault(track, pi)) > 1e-4f;
+                bool moved = Math.Abs(G(id) - edit.Default(pi)) > 1e-4f;
                 cap.Foreground = moved && ink is null ? TextPrimary : TextTertiary;
             });
             ToolTip.SetTip(cell, learn + Loc.T("device.aurora.drag_to_change_double_click"));
-            MidiLearn.Bind(cell, MidiTarget.PluginParam(track, -1, pi), learn);
+            edit.BindLearn(cell, pi, learn);
             return cell;
         }
 
@@ -365,7 +367,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             var seg = Segments(names, current ?? (() => Sel(id, n)),
                 pick ?? (iv => { SetP(id, iv / (float)(n - 1)); Touch(); }), out var sync, fill: fill);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;
         }
         Control StopChips(string id, string[] names, float[] stops, bool fill = false)
@@ -375,7 +377,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         {
             var host = Switch(label, () => G(id) >= 0.5f, () => { SetP(id, G(id) >= 0.5f ? 0f : 1f); Touch(); }, out var sync, liveLabel: live);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(host, MidiTarget.PluginParam(track, -1, pi), label);
+            if (I(id) is var pi and >= 0) edit.BindLearn(host, pi, label);
             return host;
         }
 
@@ -436,7 +438,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             w.ValueChanged += v => { SetP(id, (float)v); Touch(); };
             w.GestureBegin += () => Begin(id);
             w.GestureEnd += () => End(id);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(w, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(w, pi, id);
             readouts.Add(() => { if (!w.Dragging) w.Norm = G(id); });
             if (!spring) ValueEntry.Attach(w, w.EntryField(id == "modwheel" ? "Mod wheel" : id, NotaNum.Pct));   // the bend wheel springs back
             return w;
@@ -523,7 +525,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             };
             readouts.Add(() => name.Text = names[Sel(id, n)]);
             ToolTip.SetTip(box, learn + Loc.T("device.aurora.click_to_pick_scroll_to_step"));
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(box, MidiTarget.PluginParam(track, -1, pi), learn);
+            if (I(id) is var pi and >= 0) edit.BindLearn(box, pi, learn);
             return box;
         }
 
@@ -541,12 +543,26 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             noteUntil[o] = DateTime.UtcNow.AddSeconds(seconds);
             capUpdates[o]?.Invoke();
         }
+        void TableChanged(int o)
+        {
+            edit.Rebind(null);
+            ReloadInfo(o);
+            ctx.NotifyChanged();
+        }
         async void Import(int o, string path)
         {
-            if (!canImport || loading[o]) return;
+            if (!canImport || !edit.IsAvailable || loading[o]) return;
             loading[o] = true; capUpdates[o]?.Invoke();
             AuroraImportResult r;
-            try { r = await AuroraTableImporter.ImportAsync(engine, track, o, path); }
+            try
+            {
+                r = await AuroraTableImporter.ImportAsync(path, table =>
+                {
+                    if (!edit.IsAvailable || !aurora!.SetTable(o, table)) return false;
+                    edit.Rebind(null);
+                    return true;
+                });
+            }
             finally { loading[o] = false; }
             ReloadInfo(o);
             Note(o, r.Message);
@@ -612,9 +628,10 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             box.BindResource(Border.BoxShadowProperty, "Shadow.Groove");
             void Pick(int iv)
             {
-                bool was = Imported(o);
-                if (I(id) >= 0) AuroraTableImporter.PickBank(engine, track, o, I(id), id, iv / (float)(n - 1));
-                if (was) { ReloadInfo(o); ctx.NotifyChanged(); }
+                int parameter = I(id);
+                if (parameter < 0 || edit.Instrument is not { IsAvailable: true } target) return;
+                AuroraTableImporter.PickBank(target, o, parameter, id, iv / (float)(n - 1));
+                if (!target.InChain && !target.IsAvailable) TableChanged(o);
                 Touch();
             }
             box.PointerPressed += (_, e) =>
@@ -637,7 +654,11 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
                     if (tinfo[o].HasTable)
                     {
                         var own = new MenuItem { Header = tinfo[o].Name, ToggleType = MenuItemToggleType.Radio, IsChecked = imp };
-                        own.Click += (_, _) => { engine.AuroraSetSource(track, o, true, undoable: true); ReloadInfo(o); ctx.NotifyChanged(); Touch(); };
+                        own.Click += (_, _) =>
+                        {
+                            if (!edit.IsAvailable || !aurora!.SetSource(o, true, undoable: true)) return;
+                            TableChanged(o); Touch();
+                        };
                         fly.Items.Add(own);
                     }
                     var import = new MenuItem { Header = Loc.T("device.aurora.import") };
@@ -647,7 +668,11 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
                     {
                         fly.Items.Add(new Separator());
                         fly.Items.Add(MenuKit.Danger(Loc.T("device.aurora.remove_imported_table"), null,
-                            () => { engine.AuroraClearTable(track, o); ReloadInfo(o); ctx.NotifyChanged(); Touch(); }));
+                            () =>
+                            {
+                                if (!edit.IsAvailable || !aurora!.ClearTable(o)) return;
+                                TableChanged(o); Touch();
+                            }));
                     }
                 }
                 fly.ShowAt(box);
@@ -666,7 +691,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
                     ? Loc.F("device.aurora.imported_click_for_the_banks", learn, tinfo[o].Name)
                     : learn + Loc.T("device.aurora.click_to_pick_or_import"));
             });
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(box, MidiTarget.PluginParam(track, -1, pi), learn);
+            if (I(id) is var pi and >= 0) edit.BindLearn(box, pi, learn);
             return box;
         }
 
@@ -990,7 +1015,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         var mtxIdx = new int[SrcNames.Length, DestNames.Length];
         for (int s = 0; s < SrcNames.Length; s++)
             for (int d = 0; d < DestNames.Length; d++) mtxIdx[s, d] = I($"mtx{s}_{d}");
-        var matrix = new VoltMatrix(engine, track, mtxIdx, SrcNames, DestNames) { VerticalAlignment = VerticalAlignment.Stretch };
+        var matrix = new VoltMatrix(edit, mtxIdx, SrcNames, DestNames) { VerticalAlignment = VerticalAlignment.Stretch };
         matrix.Changed += Touch;
         readouts.Add(matrix.Refresh);
         var modHint = new TextBlock
@@ -1193,7 +1218,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
                 if (pt.IsLeftButtonPressed) { Step(+1); e.Handled = true; }
                 else if (pt.IsRightButtonPressed) { Step(-1); e.Handled = true; }
             };
-            if (I(destId) is var dpi and >= 0) MidiLearn.Bind(dest, MidiTarget.PluginParam(track, -1, dpi), $"Macro {mv + 1} Dest");
+            if (I(destId) is var dpi and >= 0) edit.BindLearn(dest, dpi, $"Macro {mv + 1} Dest");
 
             var words = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center, Children = { name, dest, nums } };
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 3 };

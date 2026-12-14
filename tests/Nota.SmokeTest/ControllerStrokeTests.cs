@@ -8,6 +8,7 @@
 // `dotnet run --project tests/Nota.SmokeTest -- --controller-stroke`.
 
 using Nota.Application.Editing;
+using Nota.Engine;
 
 namespace Nota.SmokeTest;
 

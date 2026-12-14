@@ -66,7 +66,7 @@ internal sealed class LensDeviceBody : IDeviceBody
     private static readonly IBrush MutedC = NotaPalette.TextTertiary;
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex, xl: true);
     // XL (specs/085): the L body stretched in the panel above the chain; the pop-out key in the
     // header opens it in its own window (the chain view adds it, as for every XL device).
@@ -76,17 +76,17 @@ internal sealed class LensDeviceBody : IDeviceBody
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
+        int track = ctx.TrackId;
 
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, float v) => engine.DeviceSetParam(track, di, p, Math.Clamp(v, 0f, 1f));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, float v) => edit.Set(p, Math.Clamp(v, 0f, 1f));
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
         bool On(int p) => P(p) >= 0.5f;
         int Sel(int p, int n) => Math.Clamp((int)Math.Round(P(p) * (n - 1)), 0, n - 1);
-        float Def(int p) => engine.DeviceParamDefault(track, di, p);
+        float Def(int p) => edit.Default(p);
 
         var readouts = new List<Action>();
         var data = new LensData();
@@ -105,9 +105,9 @@ internal sealed class LensDeviceBody : IDeviceBody
         int TraceCount() => (int)Math.Round(1 + P(TracesP) * 7);
         double WfSpan() => WfSpans[Sel(WfSpeedP, 3)];
         static double KeyDb(double v) => -24 + 48 * Math.Clamp(v, 0, 1);
-        bool scOk = engine.DeviceAcceptsSidechain(track, di);
-        int KeySrc() => scOk ? engine.DeviceSidechainSource(track, di) : -1;
-        string SrcName(int id) { string n = TrackNames.Of(engine, id); return n == "—" ? Loc.T("common.none") : n; }
+        bool scOk = edit.AcceptsSidechain;
+        int KeySrc() => scOk ? edit.SidechainSource : -1;
+        string SrcName(int id) { string n = ctx.Tracks is { } tracks ? TrackNames.Of(tracks, id) : "—"; return n == "—" ? Loc.T("common.none") : n; }
 
         static string Ms(double sec) => sec >= 1 ? Inv($"{sec:0.00} s") : sec >= 0.001 ? Inv($"{sec * 1000:0.00} ms") : Inv($"{sec * 1e6:0} µs");
         static string Sec(double s) => s >= 1 ? Inv($"{s:0.0} s") : Inv($"{s * 1000:0} ms");
@@ -121,7 +121,7 @@ internal sealed class LensDeviceBody : IDeviceBody
         { var tb = new TextBlock { Text = t, FontSize = fs, Foreground = c, VerticalAlignment = VerticalAlignment.Center }; tb.BindResource(TextBlock.FontFamilyProperty, "Font.Measure"); return tb; }
         static Control Docked(Control c, Dock d) { DockPanel.SetDock(c, d); return c; }
         static Control Col(Control c, int col) { Grid.SetColumn(c, col); return c; }
-        Control Learn(Control c, int p) { MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p)); return c; }
+        Control Learn(Control c, int p) { edit.Learn(c, p, edit.Name(p)); return c; }
 
         Control K(int p, string name, Func<double, string> fmt, double size = 34, double cellW = 52, IBrush? arc = null)
         {
@@ -329,13 +329,14 @@ internal sealed class LensDeviceBody : IDeviceBody
                 void Item(string n, int id)
                 {
                     var mi = new MenuItem { Header = n, ToggleType = MenuItemToggleType.Radio, IsChecked = id == cur };
-                    mi.Click += (_, _) => { engine.SetDeviceSidechainSource(track, di, id); ctx.NotifyChanged(); foreach (var a in readouts) a(); };
+                    mi.Click += (_, _) => { edit.SetSidechainSource(id); ctx.NotifyChanged(); foreach (var a in readouts) a(); };
                     fly.Items.Add(mi);
                 }
                 Item(Loc.T("common.none"), -1);
                 fly.Items.Add(new Separator());
-                for (int i = 0; i < engine.TrackCount; i++)
-                    if (engine.TryGetTrackInfo(i, out var ti) && ti.Id != track) Item(SrcName(ti.Id), ti.Id);
+                if (ctx.Tracks is { } tracks)
+                    for (int i = 0; i < tracks.Count; i++)
+                        if (tracks.TryGetSnapshot(i, out var ti) && ti.Id != ctx.TrackId) Item(SrcName(ti.Id), ti.Id);
                 fly.ShowAt(box);
                 e.Handled = true;
             };
@@ -366,7 +367,7 @@ internal sealed class LensDeviceBody : IDeviceBody
                 Row("A POS", CursorAP, v => Ms(v * TimeDiv() * 8)),
                 Row("B POS", CursorBP, v => Ms(v * TimeDiv() * 8)),
                 CardLayout.Pair(
-                    Button("Re-arm", Loc.T("device.lens.arm_the_next_single_capture"), () => { engine.DeviceAction(track, di, A_Rearm, 0, 0f); foreach (var a in readouts) a(); }),
+                    Button("Re-arm", Loc.T("device.lens.arm_the_next_single_capture"), () => { edit.SendAction(A_Rearm, 0, 0f); foreach (var a in readouts) a(); }),
                     Button(Loc.T("device.lens.export_wav"), Loc.T("device.lens.write_the_captured_scope_window"), ExportWav)),
                 Toggle(CursorSnapP, Loc.T("device.lens.snap_to_peaks")));
             // Both panels are built here: their rows register readouts, and a refresh that built
@@ -387,7 +388,7 @@ internal sealed class LensDeviceBody : IDeviceBody
             CardLayout.ReadoutBox(wfNote.Ctl),
             LogNote()));
 
-        bool mini = CardLayout.IsMini(ctx, di);
+        bool mini = CardLayout.IsMini(ctx, index);
         int centreTab = mini ? 0 : Sel(GraphP, 3);
         // ---- assembly -----------------------------------------------------------------
         var freezeToggle = Switch("Freeze", () => On(FreezeP), () => SetP(FreezeP, On(FreezeP) ? 0f : 1f), out var freezeSync);
@@ -417,7 +418,7 @@ internal sealed class LensDeviceBody : IDeviceBody
             var top = TopLevel.GetTopLevel(scopeView);
             if (top is null) return;
             var raw = new float[65536];
-            int n = engine.DeviceLayerWave(track, di, L_Raw, raw, raw.Length);
+            int n = edit.ReadLayerWave(L_Raw, raw, raw.Length);
             if (n <= 0) return;
             var file = await top.PickSaveFileAsync(new FilePickerSaveOptions
             {
@@ -443,7 +444,7 @@ internal sealed class LensDeviceBody : IDeviceBody
             double dt = Math.Min(0.25, now - lastT);
             lastT = now;
 
-            scN = engine.DeviceScope(track, di, scope, kScope);
+            scN = edit.ReadScope(scope, kScope);
             data.SampleRate = Sc(M_SampleRate) > 0 ? Sc(M_SampleRate) : 48000;
             data.TopDb = TopDb(); data.RangeDb = RangeDb();
             data.VoltDiv = VoltDiv(); data.TimeDivSec = TimeDiv();
@@ -465,8 +466,8 @@ internal sealed class LensDeviceBody : IDeviceBody
 
             if (centreTab == 0)
             {
-                engine.DeviceLayerWave(track, di, L_Spectrum, data.Spec, LensData.Curve);
-                engine.DeviceLayerWave(track, di, L_Peak, data.Peak, LensData.Curve);
+                edit.ReadLayerWave(L_Spectrum, data.Spec, LensData.Curve);
+                edit.ReadLayerWave(L_Peak, data.Peak, LensData.Curve);
                 spectrum.Tick();
             }
             else if (centreTab == 1)
@@ -476,9 +477,9 @@ internal sealed class LensDeviceBody : IDeviceBody
                 data.KeyGain = Math.Pow(10, KeyDb(P(KeyGainP)) / 20);
                 data.Stacked = On(LayoutP);
                 data.KeyName = KeySrc() >= 0 ? SrcName(KeySrc()) : "key";
-                if (data.SyncOn) engine.DeviceLayerWave(track, di, L_Sync, data.Sync, data.Sync.Length);
-                else if (data.KeyOn) engine.DeviceLayerWave(track, di, L_KeyTrace, data.KeyTrace, LensData.TraceN);
-                engine.DeviceLayerWave(track, di, L_Trace, data.Trace, LensData.TraceN);
+                if (data.SyncOn) edit.ReadLayerWave(L_Sync, data.Sync, data.Sync.Length);
+                else if (data.KeyOn) edit.ReadLayerWave(L_KeyTrace, data.KeyTrace, LensData.TraceN);
+                edit.ReadLayerWave(L_Trace, data.Trace, LensData.TraceN);
                 data.AgeGhosts(dt);
                 if (On(PersistP))
                 {
@@ -492,8 +493,8 @@ internal sealed class LensDeviceBody : IDeviceBody
             }
             else
             {
-                engine.DeviceLayerWave(track, di, L_Spectrum, data.Spec, LensData.Curve);
-                engine.DeviceLayerWave(track, di, L_Waterfall, wfRow, LensData.WfBins);
+                edit.ReadLayerWave(L_Spectrum, data.Spec, LensData.Curve);
+                edit.ReadLayerWave(L_Waterfall, wfRow, LensData.WfBins);
                 // Overlap = how much of the time between rows the row actually covers: at 0 %
                 // a row is the single frame that ends it, at 87.5 % it peak-holds nearly the
                 // whole interval, so a transient survives a 60-second window.

@@ -6,13 +6,22 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory history, IEngineDispatch dispatch, IArrangementRefresh refresh)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
+    private Track? TrackAt(int trackId) => tracks.FindById(trackId);
+    private DeviceChain? Devices(int trackId) => TrackAt(trackId)?.Devices;
+    private int Kind(int trackId, int deviceIndex) => Devices(trackId)?.GetAudioEffectBuiltinKind(deviceIndex) ?? -1;
+    private int ParamCount(int trackId, int deviceIndex) => Devices(trackId)?.GetAudioEffectParameterCount(deviceIndex) ?? 0;
+    private float GetParam(int trackId, int deviceIndex, int p) => Devices(trackId)?.GetAudioEffectParameter(deviceIndex, p) ?? 0f;
+    private string Text(int trackId, int deviceIndex, int id) => Devices(trackId)?.GetAudioEffectText(deviceIndex, id) ?? "";
+    private int Scope(int trackId, int deviceIndex, float[] sc, int n) => Devices(trackId)?.ReadAudioEffectScope(deviceIndex, sc, n) ?? 0;
+    private void DevParam(int trackId, int deviceIndex, int paramIndex, float value) => DevParam(tracks, mixer, trackId, deviceIndex, paramIndex, value);
     // Built-in audio-effect kinds (matches the engine's builtinKind() ids).
     private static readonly (int Kind, string Name)[] Kinds =
     {
@@ -33,9 +42,10 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     [McpServerTool(Name = "list_devices"), ToolSafety(Safety.Read), Description("List a track's insert effects (device index, built-in kind, name, bypass state).")]
     public Task<Device[]> ListDevices(int trackId) => Read(() =>
     {
-        int dc = E.TrackDeviceCount(trackId);
+        if (Devices(trackId) is not { } devices) return Array.Empty<Device>();
+        int dc = devices.AudioEffectCount;
         var ds = new Device[dc];
-        for (int i = 0; i < dc; i++) ds[i] = new Device(i, E.TrackDeviceBuiltinKind(trackId, i), E.DeviceName(trackId, i), E.DeviceBypassed(trackId, i));
+        for (int i = 0; i < dc; i++) ds[i] = new Device(i, Kind(trackId, i), devices.GetAudioEffectName(i), devices.IsAudioEffectBypassed(i));
         return ds;
     });
 
@@ -46,14 +56,14 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         var builtin = Nota.Application.BuiltinDeviceCatalog.Find(Nota.Application.BuiltinDeviceType.AudioEffect, kind);
         if (!Nota.Application.Features.FeatureFlags.IsOn(builtin?.Feature))
             throw new InvalidOperationException($"{builtin!.Name} is an experimental feature that is off; it can be turned on in Settings › Experimental.");
-        return Mutate(() => E.AddBuiltinDevice(trackId, kind));
+        return Mutate(() => Devices(trackId)?.AddAudioEffectIndex(kind) ?? -1);
     }
 
     [McpServerTool(Name = "remove_device"), ToolSafety(Safety.Destroy), Description("Remove a device from a track's chain by index.")]
-    public Task RemoveDevice(int trackId, int deviceIndex) => Mutate(() => E.RemoveDevice(trackId, deviceIndex));
+    public Task RemoveDevice(int trackId, int deviceIndex) => Mutate(() => Devices(trackId)?.RemoveAudioEffect(deviceIndex));
 
     [McpServerTool(Name = "move_device"), ToolSafety(Safety.Change), Description("Reorder a device within a track's chain.")]
-    public Task MoveDevice(int trackId, int fromIndex, int toIndex) => Mutate(() => E.MoveDevice(trackId, fromIndex, toIndex));
+    public Task MoveDevice(int trackId, int fromIndex, int toIndex) => Mutate(() => Devices(trackId)?.MoveAudioEffect(fromIndex, toIndex));
 
     public sealed record DeviceMoveResult(int Index, bool SidechainCleared, bool LinksDropped, bool SourceTrackRemoved);
 
@@ -73,11 +83,13 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
             "instrument" => DeviceFamily.Instrument,
             _ => throw new ArgumentException("chain must be 'audio', 'midi' or 'instrument'."),
         };
-        int r = E.TransferDevice(trackId, family, index, targetTrackId, atIndex, copy, out var f);
+        int f = 0;
+        int r = Devices(trackId) is { } dev && TrackAt(targetTrackId) is { } dst ? dev.TransferDevice((int)family, index, dst, atIndex, copy, out f) : -1;
         if (r == -2) throw new InvalidOperationException($"Track {targetTrackId} can't take that device (MIDI effects and instruments need an instrument track).");
         if (r == -3) throw new InvalidOperationException("The device couldn't be copied (a plug-in that won't load a second time).");
         if (r < 0) throw new ArgumentException("No such device or track, or the target is the source track.");
-        return new DeviceMoveResult(r, f.HasFlag(TransferFlags.SidechainCleared), f.HasFlag(TransferFlags.LinksDropped), f.HasFlag(TransferFlags.SourceTrackRemoved));
+        var flags = (TransferFlags)f;
+        return new DeviceMoveResult(r, flags.HasFlag(TransferFlags.SidechainCleared), flags.HasFlag(TransferFlags.LinksDropped), flags.HasFlag(TransferFlags.SourceTrackRemoved));
     });
 
     public sealed record GroupResult(string RackType, int Index);
@@ -91,7 +103,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         [Description("First audio effect of the run, -1 = none")] int fxFirst = -1,
         [Description("How many audio effects")] int fxCount = 0) => Mutate(() =>
     {
-        int r = E.GroupDevices(trackId, midiFirst, midiCount, withInstrument, fxFirst, fxCount);
+        int r = Devices(trackId)?.GroupDevices(midiFirst, midiCount, withInstrument, fxFirst, fxCount) ?? -1;
         bool ok = withInstrument ? r == -1 : r >= 0 || r <= -1000;
         if (!ok)
             throw new InvalidOperationException((GroupRefusal)r switch
@@ -122,7 +134,8 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
             "instrument" => DeviceFamily.Instrument,
             _ => throw new ArgumentException("chain must be 'audio', 'midi' or 'instrument'."),
         };
-        int n = E.UngroupRack(trackId, family, index, out var dropped);
+        int dropped = 0;
+        int n = Devices(trackId)?.UngroupRack((int)family, index, out dropped) ?? -1;
         if (n < 0)
             throw new InvalidOperationException((UngroupRefusal)n switch
             {
@@ -131,22 +144,24 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
                 UngroupRefusal.NoInstrument => "The Instrument Rack's chain has no instrument.",
                 _ => "That device isn't a rack.",
             });
-        return new UngroupResult(n, dropped.HasFlag(UngroupDropped.MacroMappings), dropped.HasFlag(UngroupDropped.ChainMix));
+        var dropFlags = (UngroupDropped)dropped;
+        return new UngroupResult(n, dropFlags.HasFlag(UngroupDropped.MacroMappings), dropFlags.HasFlag(UngroupDropped.ChainMix));
     });
 
     [McpServerTool(Name = "set_device_bypass"), ToolSafety(Safety.Change), Description("Bypass or enable a device. deviceIndex -1 is the track's instrument: bypassed, it makes no sound (its MIDI effects and audio effects keep running).")]
-    public Task SetDeviceBypass(int trackId, int deviceIndex, bool bypassed) => Mutate(() => E.SetDeviceBypassed(trackId, deviceIndex, bypassed));
+    public Task SetDeviceBypass(int trackId, int deviceIndex, bool bypassed) => Mutate(() => Devices(trackId)?.SetAudioEffectBypassed(deviceIndex, bypassed));
 
     [McpServerTool(Name = "get_device_params"), ToolSafety(Safety.Read), Description("List a device's parameters (index, name, min, max, current value).")]
     public Task<Param[]> GetDeviceParams(int trackId, int deviceIndex) => Read(() =>
     {
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
+        if (Devices(trackId) is not { } devices) return Array.Empty<Param>();
+        int pc = devices.GetAudioEffectParameterCount(deviceIndex);
         var ps = new List<Param>(pc);
         for (int i = 0; i < pc; i++)
         {
-            string name = E.DeviceParamName(trackId, deviceIndex, i);
+            string name = devices.GetAudioEffectParameterName(deviceIndex, i);
             if (name.Length == 0) continue;
-            ps.Add(new Param(i, name, E.DeviceParamMin(trackId, deviceIndex, i), E.DeviceParamMax(trackId, deviceIndex, i), E.DeviceGetParam(trackId, deviceIndex, i)));
+            ps.Add(new Param(i, name, devices.GetAudioEffectParameterMin(deviceIndex, i), devices.GetAudioEffectParameterMax(deviceIndex, i), devices.GetAudioEffectParameter(deviceIndex, i)));
         }
         return ps.ToArray();
     });
@@ -155,27 +170,27 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public Task SetDeviceParam(int trackId, int deviceIndex, int paramIndex, float value) => Mutate(() => DevParam(trackId, deviceIndex, paramIndex, value));
 
     [McpServerTool(Name = "load_device_file"), ToolSafety(Safety.Change), Description("Load an audio file into a device that takes one — Nota Chamber: a user impulse response (WAV / FLAC / MP3; mono, stereo or 4-channel true stereo), which also selects it. Returns true on success.")]
-    public Task<bool> LoadDeviceFile(int trackId, int deviceIndex, [Description("Absolute path to the audio file")] string path) => Mutate(() => E.DeviceLoadFile(trackId, deviceIndex, path));
+    public Task<bool> LoadDeviceFile(int trackId, int deviceIndex, [Description("Absolute path to the audio file")] string path) => Mutate(() => Devices(trackId)?.LoadAudioEffectFile(deviceIndex, path) ?? false);
 
     [McpServerTool(Name = "get_device_text"), ToolSafety(Safety.Read), Description("Read a device's resource text. Nota Chamber: id 0 = current IR name, 1 = its category, 2 = the loaded user IR's name, 10 = the built-in IR list (name, category, seconds per line; the IR param selects entry round(v × 16), 1.0 = the user IR). Nota Lens: id 0 = the analysis summary, 1 = the third-octave band table, 2 = the scope measurements, 3 = the strongest spectral peaks, 4 = the A/B cursor measurements — or use read_analyzer, which returns all of it parsed. Delay (kind 3): id 0 = a one-line summary of what it is doing now (sync division or free times, ping-pong, feedback, mix, or that it is frozen). Reverb (kind 2): id 0 = a one-line summary (algorithm, RT60, pre-delay, diffusion, mix, early reflections / vintage, or that the tail is frozen). Compressor (kind 1): id 0 = a one-line summary (character, threshold, ratio, knee, attack / release, detector, range, mix, the reduction right now, external key / unlinked / Listen) — or use read_dynamics for the numbers. Auto Filter (kind 7): id 0 = a one-line summary (type, slope, cutoff, Q, what the envelope and LFO drive and by how much, drive, mix, sidechain key), 1 = the live reading (modulated cutoff with its note, resonance, envelope level, LFO value and phase, onsets counted), 2 = a guide to what each 0..1 parameter value means — or use read_filter_motion for the numbers. Nota Vintage (kind 8): id 0 = a one-line summary (character, drive, tone model and shelves, wow / flutter with their rates, noise, crackle, wear, stage, mix, output, oversampling, auto-comp), 1 = the live reading (in / out peaks, THD with the 2nd and 3rd harmonics, asymmetry, wow and flutter in cents, band-limit, hiss level, auto-comp gain), 2 = a guide to what each 0..1 parameter value means — or use read_vintage for the numbers. Nota Valve (kind 6): id 0 = a one-line summary (model, gain, the tone stack with the middle's frequency, bright / deep, even-only, cabinet with mic, distance, axis and position, low / high cut, gate, mix, output, oversampling, auto-comp), 1 = the live reading (in / out peaks, THD with the 2nd and 3rd harmonics, estimated aliasing, drive, gate open / closed, auto-comp gain, the cab's loss at 4 kHz vs on-axis), 2 = a guide to the parameter values and units — or use read_valve for the numbers. Nota Utility (kind 4): id 0 = a one-line summary (channel mode, width and its L/R or M/S law, mono below with its slope, balance, phase, mute, gain, auto match and its reference, true-peak limit), 1 = the live reading (in / out LUFS-S, peak and RMS, true peak, the delta in the meter's unit, correlation, width, energy balance, auto-match gain, limiter reduction), 2 = a guide to the parameter values and units — or use read_utility for the numbers. Nota Shutter (kind 19): id 0 = a one-line summary (Gate / Duck, threshold, return, shape with attack / hold / release, floor, lookahead, retrigger, internal / external key, the key filter band, peak hold, Listen), 1 = the live reading (state, gain, reduction now and peak, in / out / detector levels, the share of the window it was open, openings in the last bar and since reset, key level, latency), 2 = a guide to what each 0..1 parameter value means — or use read_shutter for the numbers. Nota Auto Shift (kind 10): id 0 = a one-line summary (key and scale or the MIDI target settings, key source, amount, speed, range, human, shift and fine, formant preserve and shift, mix, detection range and sensitivity, skip sibilants, follow), 1 = the live reading (detected note and cents, frequency, clarity, target and correction, ratio, input level, MIDI note held, share sung in scale, the best and runner-up key, Learn running, latency), 2 = a guide to what each 0..1 parameter value means — or use read_auto_shift for the numbers. Nota Beat Repeat (kind 11): id 0 = a one-line summary (mode, interval, grid, offset, gate, chance, variation, pitch and pitch decay, decay, volume, the repeat filter with its type, band and narrowing, mix, Repeat held, latch), 1 = the live reading (idle / capturing / repeating, the pass of how many, the slice in ms and beats, the repeat's gain, pitch and filter, in / repeat / out levels, bar and beat, bursts and skipped intervals since reset), 2 = a guide to what each 0..1 parameter value means — or use read_beat_repeat for the numbers. Nota Dynamic EQ-8 (kind 13): id 0 = a one-line summary (bands on and dynamic, the Dynamic switch, each band on with its type, frequency, gain, Q and — for a dynamic band — mode, threshold, range, attack / release and key, solo, output, whether a key track is routed), 1 = the live reading (in / out peaks, whether a key arrives, each band's detector level and — for a dynamic band — its threshold and the gain it has now of its range, CPU), 2 = a guide to the parameter layout and units — or use read_dynamic_eq for the numbers and set_dynamic_eq_band to edit a band. Nota Ceiling (kind 14): id 0 = a one-line summary (character, gain, ceiling and whether it is true-peak, release or auto, look-ahead, stereo link, key high-pass, key track, the loudness target, Delta), 1 = the live reading (gain reduction now, its mean and deepest over the last 4 s and since reset, in / out peaks and their holds, true peak, the share of time over the ceiling, the release in use and its range, transients that reached the clip, LUFS M / S / I and the distance to the target, LRA, PLR, latency), 2 = a guide to the parameter values and units — or use read_ceiling for the numbers. Nota Crush (kind 12): id 0 = a one-line summary (mode, bits, rate with the hold, drive, wet, dither / jitter / noise, post filter, output, anti-alias, auto gain, DC filter), 1 = the live reading (in / out peak and RMS, crest, peak holds, bits with the level count and quantisation noise, the reduced rate, hold and Nyquist, THD+N, images above the Nyquist, the driven peak and folds, auto gain, CPU), 2 = a guide to what each 0..1 parameter value means — or use read_crush for the numbers. Nota Orbit (kind 9): id 0 = a one-line summary (waveform, free rate in Hz or the Sync division, shape / glide, phase with the mode it makes — tremolo, auto-pan or offset pan — amount, mix), 1 = the live reading (the LFO rate and period, locked to the song or free-running, its place in the two-cycle window, the L / R gain now, the pan and its swing, the floor, in / out levels, tempo and bar, CPU), 2 = a guide to what each 0..1 parameter value means incl. the Division table — or use read_orbit for the numbers. Nota EQ-3 (kind 16): id 0 = a one-line summary (slope, the two crossovers, each band's gain or kill, the fader range, output), 1 = the live reading (in / out peaks, each band's level after its gain and the gain in effect now, the crossovers in use, CPU), 2 = a guide to what each 0..1 parameter value means — or use read_eq3 for the numbers and set_eq3 to play it in dB and Hz. Nota Forge (kind 17): id 0 = a one-line summary (routing, amount, wet, output, each stage on with its type, role, drive, out, feedback, bias, tone and width, the LFO → drive with its rate, env → tone, the master tone / bias / width offsets when set, oversampling and an aliasing warning), 1 = the live reading (in / out peak and RMS, THD of a −6 dB sine through the device and through each stage with its flavour, the LFO value, drive offset and rate, the envelope, the master tilt now, oversampling, latency, CPU), 2 = a guide to what each 0..1 parameter value means — or use read_forge for the numbers and the curve, set_forge and set_forge_stage to play it in units. Nota Level (kind 18): id 0 = a one-line summary (the target or the reference track, scale, auto with its glide or manual with its gain, max gain, trim, true-peak safe with the ceiling and look-ahead), 1 = the live reading (state, input and output loudness on the scale, momentary and short-term, the target in effect, the distance to it, the correction, gain applied and wanted, limiter reduction, true peak, correlation, latency), 2 = a guide to what each 0..1 parameter value means — or use read_level for the numbers and set_level to play it in LUFS and dB. Nota EQ-8 (kind 0): id 0 = a one-line summary (bands on, scale, each band on with its type, frequency, gain, Q, slope for the cuts and channel when not stereo, output, auto gain, analyzer), 1 = the live reading (in / out peaks, the auto gain in effect, CPU), 2 = a guide to the parameter layout and units — or use read_eq8 for the numbers, set_eq8_band to edit a band and set_eq8 for the globals. Nota Flanger (kind 23): id 0 = a one-line summary, 1 = the live reading (delay per channel, the notch and its sweep, levels), 2 = a guide to the parameter values — or use read_flanger / set_flanger. Nota Phaser (kind 24): id 0 = a one-line summary (stages and notches, LFO, center, depth, feedback and its mode, mix), 1 = the live reading (fc per channel, the first notch and its sweep, null and peak depth, levels), 2 = a guide to the parameter values — or use read_phaser / set_phaser. Nota Chorus (kind 25): id 0 = a one-line summary (mode, LFO, offset, HPF, amount, feedback, width, warmth, mix), 1 = the live reading (each voice's delay and detune now, the sweep, levels), 2 = a guide to the parameter values — or use read_chorus / set_chorus.")]
-    public Task<string> GetDeviceText(int trackId, int deviceIndex, int id) => Read(() => E.DeviceText(trackId, deviceIndex, id));
+    public Task<string> GetDeviceText(int trackId, int deviceIndex, int id) => Read(() => Text(trackId, deviceIndex, id));
 
     [McpServerTool(Name = "device_action"), ToolSafety(Safety.Change), Description("Run a device's own command — the few things that are actions rather than parameters. Delay (kind 3): id 0 clears the loop (empties the delay buffer, so whatever is still circulating stops; useful after Freeze). Reverb (kind 2): id 0 kills the tail (empties the reverb's buffers, so whatever is still ringing — or frozen — stops). Auto Filter (kind 7): id 0 restarts the LFO (from its start phase; in Sync the cycle is re-anchored to the current beat), id 1 resets the envelope follower (drops a held peak). Nota Vintage (kind 8): id 0 resets the wear (restarts the wow and flutter at their zero phase and silences a ringing crackle). Nota Valve (kind 6): id 0 resets the amp (clears the filters, the gate and the auto-comp). Nota Utility (kind 4): id 0 gain match — moves Gain once so the output meets the reference (the input's level, or Target when Match To = 1) over the last 3 s in the Meter's unit; id 1 resets the meters (level history, holds and the auto-match ride). Nota Shutter (kind 19): id 0 resets the meters (peak reduction, the opening count, the history); id 1 sets the history window read_shutter and the card show (intArg 0 = 250 ms, 1 = 1 s, 2 = 4 s). Nota Auto Shift (kind 10): id 0 resets the analysis (the sung-note histogram and the pitch history); id 1 is Learn — intArg 1 starts listening (clears the histogram), 0 stops and sets Key + Scale (Major / Minor) to the best match and Key Source to Manual, 2 cancels. Nota Beat Repeat (kind 11): id 0 resets (stops the repeat, clears the timeline, the meters and the burst count); id 1 fires a repeat now, as if the interval hit (ignores Chance; while the transport plays — to hold one, set the Repeat param to 1). Nota Ceiling (kind 14): id 0 resets the peaks (the peak and true-peak holds, the max reduction, the clip count and the 4 s level window); id 1 resets the loudness (integrated, LRA, the 60 s window) and the peaks. Nota Crush (kind 12): id 0 resets the meters (the peak holds and the spectrum average). Nota Orbit (kind 9): id 0 restarts the LFO (free run: from phase 0; with Sync on and the transport playing it stays locked to the bar), id 1 resets the meters. Nota EQ-3 (kind 16): id 0 resets the meters (the peaks and the spectrum average). Nota Forge (kind 17): id 0 restarts the LFO (free run: from phase 0) and resets the meters. Nota Level (kind 18): id 0 restarts the measurement from the loudness now (RESET — the ride catches up at once), id 1 is MATCH (switches to Manual with the gain set to the distance to the target; see level_match). Nota EQ-8 (kind 0): id 0 resets the meters (the peaks and the spectrum averages). Nota Flanger (kind 23): id 0 restarts the LFO (free run: from phase 0), id 1 clears the delay line (stops a ringing comb), id 2 resets the meters. Nota Phaser (kind 24): id 0 restarts the LFO (free run: from phase 0), id 1 clears the all-pass stages (stops a whistling loop), id 2 resets the meters. Nota Chorus (kind 25): id 0 restarts the LFO (free run: from phase 0), id 1 clears the delay lines (stops a ringing feedback loop), id 2 resets the meters. Devices without a command ignore the call.")]
     public Task DeviceAction(int trackId, int deviceIndex, [Description("Command id — see the device's list in this description")] int id,
-        int intArg = 0, float floatArg = 0) => Mutate(() => E.DeviceAction(trackId, deviceIndex, id, intArg, floatArg));
+        int intArg = 0, float floatArg = 0) => Mutate(() => Devices(trackId)?.SendAudioEffectAction(deviceIndex, id, intArg, floatArg));
 
     public sealed record Sidechain(bool Accepts, int SourceTrackId, int SourcePart, string SourceName, bool TapPre, float GainDb, float Mix);
 
     // "Drums" / "Drums · Kick" / "Drums · missing" (specs/050).
-    private string KeyName(SidechainKey k)
+    private string KeyName(int source, int part)
     {
-        if (k.Source < 0) return "none";
-        string track = E.GetTrackName(k.Source) is { Length: > 0 } nm ? nm : $"track {k.Source}";
-        return k.Part switch
+        if (source < 0) return "none";
+        string track = TrackAt(source)?.Name is { Length: > 0 } nm ? nm : $"track {source}";
+        return part switch
         {
             SidechainKey.WholeTrack => track,
             SidechainKey.Missing => track + " · missing",
-            _ => track + " · " + E.TrackPartName(k.Source, k.Part),
+            _ => track + " · " + (TrackAt(source)?.Devices.GetPartName(part) ?? ""),
         };
     }
 
@@ -190,9 +205,12 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     [McpServerTool(Name = "get_device_sidechain"), ToolSafety(Safety.Read), Description("Read a device's sidechain routing: whether it can take a key at all (the Compressor, Ceiling, Nota Shutter, Nota Auto Shift — its MIDI source —, Nota Vocoder — its carrier track — and plugins with a sidechain bus), the source track id (-1 = the device keys off its own track), whether the source is tapped pre-FX (true) or post-fader (false), the detector gain in dB and the effect's sidechain dry/wet mix (0..1). sourcePart is the pad / chain / voice of the source track's instrument the key listens to (-1 = the whole track, -2 = the keyed part was deleted and the key is silent); sourceName reads it as \"Drums · Kick\".")]
     public Task<Sidechain> GetDeviceSidechain(int trackId, int deviceIndex) => Read(() =>
     {
-        var k = E.DeviceSidechainKey(trackId, deviceIndex);
-        return new Sidechain(E.DeviceAcceptsSidechain(trackId, deviceIndex), E.DeviceSidechainSource(trackId, deviceIndex), k.Part, KeyName(k),
-            E.DeviceSidechainTapPre(trackId, deviceIndex), E.DeviceSidechainGain(trackId, deviceIndex), E.DeviceSidechainMix(trackId, deviceIndex));
+        if (Devices(trackId) is not { } devices) return new Sidechain(false, -1, SidechainKey.WholeTrack, "none", false, 0f, 0f);
+        var k = devices.GetAudioEffectSidechainKey(deviceIndex);
+        int src = k?.SourceTrackId ?? -1;
+        int part = k?.Part ?? SidechainKey.WholeTrack;
+        return new Sidechain(devices.DoesAudioEffectAcceptSidechain(deviceIndex), devices.GetAudioEffectSidechainSource(deviceIndex), part, KeyName(src, part),
+            devices.GetAudioEffectSidechainTapPre(deviceIndex), devices.GetAudioEffectSidechainGain(deviceIndex), devices.GetAudioEffectSidechainMix(deviceIndex));
     });
 
     [McpServerTool(Name = "set_device_sidechain"), ToolSafety(Safety.Change), Description("Route a sidechain key into a device — e.g. duck a bass or pad under the kick with a Compressor (kind 1), or make a pad speak with a vocal through Nota Vocoder (kind 26, on the vocal track, which is the modulator: set its Carrier param to Track (1.0) and pass the pad track here as the carrier; tapPre true takes the pad before its effects, gainDb trims it; with Carrier Saw or Noise it needs no source): pass the kick track as sourceTrackId, then shape the key with the Compressor's params (SC HP / SC LP / SC Q / SC Gain / Hold; External Key must be on, which is its default). Nota Shutter (kind 19) gates or ducks against a key the same way (Flip = 1 for Duck; Det HP / Det LP shape the key; External Key on, its default). Nota Auto Shift (kind 10) takes an instrument track here as its MIDI source: with Key Source = 1 (MIDI) the voice is pulled to that track's notes (its clips after its MIDI effects, even while muted). sourceTrackId -1 clears the source (the device keys off its own track). Optional: tapPre (true = the source before its effects and fader, false = after), gainDb (extra detector gain, ±24 dB). Leave an optional argument out to keep its current value. No effect on devices that take no sidechain. To key off just one part of the source — a Drum Rack pad (duck the bass from the kick pad only), an Instrument Rack chain or a Nota Rhythm voice — pass its index as sourcePart (from list_sidechain_sources); for a part, tapPre true takes it before its own pad / chain effects, false after them and its level and pan. A muted pad still drives its key. Fails when all sidechain routes are in use.")]
@@ -200,11 +218,12 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         bool? tapPre = null, float? gainDb = null,
         [Description("Part of the source track's instrument (pad / chain / voice index), -1 or omitted = the whole track")] int? sourcePart = null) => Mutate(() =>
     {
+        if (Devices(trackId) is not { } devices) return;
         int part = sourcePart ?? SidechainKey.WholeTrack;
-        if (sourceTrackId < 0) E.SetDeviceSidechainSource(trackId, deviceIndex, -1);
-        else ThrowOnKey(E.SetDeviceSidechainKey(trackId, deviceIndex, sourceTrackId, part), sourceTrackId, part);
-        if (tapPre is { } pre) E.SetDeviceSidechainTapPre(trackId, deviceIndex, pre);
-        if (gainDb is { } g) E.SetDeviceSidechainGain(trackId, deviceIndex, Math.Clamp(g, -24f, 24f));
+        if (sourceTrackId < 0) devices.SetAudioEffectSidechainSource(deviceIndex, -1);
+        else ThrowOnKey(devices.SetAudioEffectSidechainKey(deviceIndex, sourceTrackId, part), sourceTrackId, part);
+        if (tapPre is { } pre) devices.SetAudioEffectSidechainTapPre(deviceIndex, pre);
+        if (gainDb is { } g) devices.SetAudioEffectSidechainGain(deviceIndex, Math.Clamp(g, -24f, 24f));
     });
 
     public sealed record SidechainPart(int Index, string Name, bool RouteInUse);
@@ -214,17 +233,18 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     [McpServerTool(Name = "list_sidechain_sources"), ToolSafety(Safety.Read), Description("List what a sidechain key can listen to: every track, and for a track whose instrument has parts — a Drum Rack's pads, an Instrument Rack's chains, Nota Rhythm's eight voices — each part with its index (pass it as sourcePart to set_device_sidechain / set_instrument_sidechain). Whole tracks and parts share one pool of sidechain routes: routeInUse says a source already has one (a further key on it costs none); when routesFree is 0 only those can be picked. A frozen track's parts are silent until it is unfrozen.")]
     public Task<SidechainSources> ListSidechainSources() => Read(() =>
     {
+        var master = tracks.Master.Devices;
         var list = new List<SidechainSource>();
-        for (int i = 0; i < E.TrackCount; i++)
+        for (int i = 0; i < tracks.Count; i++)
         {
-            if (!E.TryGetTrackInfo(i, out var ti)) continue;
-            int n = E.TrackPartCount(ti.Id);
+            if (tracks.At(i) is not { } track) continue;
+            int n = track.Devices.PartCount;
             var parts = new SidechainPart[n];
-            for (int p = 0; p < n; p++) parts[p] = new SidechainPart(p, E.TrackPartName(ti.Id, p), E.SidechainRouteInUse(ti.Id, p));
-            list.Add(new SidechainSource(ti.Id, KeyName(new SidechainKey(ti.Id, SidechainKey.WholeTrack)), n > 0 && E.IsTrackFrozen(ti.Id),
-                E.SidechainRouteInUse(ti.Id, SidechainKey.WholeTrack), parts));
+            for (int p = 0; p < n; p++) parts[p] = new SidechainPart(p, track.Devices.GetPartName(p), master.IsSidechainRouteInUse(track.Id, p));
+            list.Add(new SidechainSource(track.Id, KeyName(track.Id, SidechainKey.WholeTrack), n > 0 && track.IsFrozen,
+                master.IsSidechainRouteInUse(track.Id, SidechainKey.WholeTrack), parts));
         }
-        return new SidechainSources(E.SidechainRouteCapacity(), E.SidechainRoutesFree(), list.ToArray());
+        return new SidechainSources(master.SidechainRouteCapacity, master.SidechainRoutesFree, list.ToArray());
     });
 
     public sealed record InstrumentSidechain(bool Accepts, int SourceTrackId, int SourcePart, string SourceName);
@@ -232,17 +252,21 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     [McpServerTool(Name = "get_instrument_sidechain"), ToolSafety(Safety.Read), Description("Read what a track's instrument listens to — Nota Flux's React (the synth moves with another track's level and onsets): whether the instrument listens at all, the source track id (-1 = none), the part of its instrument (-1 = the whole track, -2 = the part was deleted) and the source's name. React always hears the source after its effects.")]
     public Task<InstrumentSidechain> GetInstrumentSidechain(int trackId) => Read(() =>
     {
-        var k = E.InstrumentSidechainKey(trackId);
-        return new InstrumentSidechain(E.InstrumentAcceptsSidechain(trackId), k.Source, k.Part, KeyName(k));
+        if (Devices(trackId) is not { } devices) return new InstrumentSidechain(false, -1, SidechainKey.WholeTrack, "none");
+        var k = devices.GetInstrumentSidechainKey();
+        int src = k?.SourceTrackId ?? -1;
+        int part = k?.Part ?? SidechainKey.WholeTrack;
+        return new InstrumentSidechain(devices.DoesInstrumentAcceptSidechain(), src, part, KeyName(src, part));
     });
 
     [McpServerTool(Name = "set_instrument_sidechain"), ToolSafety(Safety.Change), Description("Point a track's listening instrument (Nota Flux's React) at another track, or at one pad / chain / voice of it with sourcePart (from list_sidechain_sources) — e.g. make Flux pulse with the kick pad of a Drum Rack. sourceTrackId -1 clears it. Fails when all sidechain routes are in use.")]
     public Task SetInstrumentSidechain(int trackId, [Description("Source track id, or -1 for none")] int sourceTrackId,
         [Description("Part of the source track's instrument, -1 or omitted = the whole track")] int? sourcePart = null) => Mutate(() =>
     {
+        if (Devices(trackId) is not { } devices) return;
         int part = sourcePart ?? SidechainKey.WholeTrack;
-        if (sourceTrackId < 0) E.SetInstrumentSidechainSource(trackId, -1);
-        else ThrowOnKey(E.SetInstrumentSidechainKey(trackId, sourceTrackId, part), sourceTrackId, part);
+        if (sourceTrackId < 0) devices.SetInstrumentSidechainSource(-1);
+        else ThrowOnKey(devices.SetInstrumentSidechainKey(sourceTrackId, part), sourceTrackId, part);
     });
 
     public sealed record DynamicsReading(string Summary, double GainReductionDb, double InputPeakDb, double InputRmsDb,
@@ -260,7 +284,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         const int kScope = 14, envN = 2048;
         var sc = new float[kScope + 2 * envN];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         static double Db(float lin) => lin > 1e-6f ? Math.Round(20 * Math.Log10(lin), 1) : -120;
         int hits = 0; bool armed = true; double deepest = 0;
         if (n >= sc.Length)
@@ -271,7 +295,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
                 else if (!armed && sc[i] < 0.5f) armed = true;
             }
         float V(int i) => n > i ? sc[i] : 0f;
-        return new DynamicsReading(E.DeviceText(trackId, deviceIndex, 0), Math.Round(V(4), 2), Db(V(0)), Db(V(2)), Db(V(1)), Db(V(3)),
+        return new DynamicsReading(Text(trackId, deviceIndex, 0), Math.Round(V(4), 2), Db(V(0)), Db(V(2)), Db(V(1)), Db(V(3)),
             Db(V(5)), V(12) > 0.5f, Math.Round(V(6), 2), Math.Round(V(7), 1), (int)V(10), V(8), hits, Math.Round(deepest, 1));
     });
 
@@ -291,7 +315,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         const int tele = 16, hist = 2048;
         var sc = new float[tele + 2 * hist];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         static double HzOf(double norm) => Math.Round(30 * Math.Pow(600, Math.Clamp(norm, 0, 1)), 1);
         static double Db(float lin) => lin > 1e-6f ? Math.Round(20 * Math.Log10(lin), 1) : -120;
@@ -309,8 +333,8 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         int note = (int)Math.Round(midi);
         string[] names = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         string noteName = $"{names[((note % 12) + 12) % 12]}{note / 12 - 1} {(int)Math.Round((midi - note) * 100):+0;-0;0} ct";
-        return new FilterMotion(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1), hz, HzOf(V(1)), noteName,
-            HzOf(E.DeviceGetParam(trackId, deviceIndex, 0)), Math.Round(V(2), 3), Db(V(3)), V(12) > 0.5f, Math.Round(V(4), 3),
+        return new FilterMotion(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1), hz, HzOf(V(1)), noteName,
+            HzOf(GetParam(trackId, deviceIndex, 0)), Math.Round(V(2), 3), Db(V(3)), V(12) > 0.5f, Math.Round(V(4), 3),
             Math.Round(V(5) * 360, 1), Db(V(6)), Db(V(7)), (int)V(11), recent, HzOf(lo), HzOf(hi), V(9));
     });
 
@@ -330,7 +354,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         const int tele = 32, curve = 48, hist = 1024;
         var sc = new float[tele + curve + 2 * hist];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         static double Db(float lin) => lin > 1e-6f ? Math.Round(20 * Math.Log10(lin), 1) : -120;
         string[] modes = { "Vinyl", "Cassette", "Reel", "VHS", "Tube", "Analog" };
@@ -343,7 +367,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
             }
         var h = new double[6];
         for (int k = 0; k < 6; k++) h[k] = Math.Round(V(14 + k), 1);
-        return new VintageReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new VintageReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             modes[Math.Clamp((int)V(23), 0, 5)], Db(V(0)), Db(V(1)), Math.Round(V(12) * 100, 2), Db(V(20)), h, Math.Round(V(21), 3),
             Math.Round(V(8), 1), Math.Round(V(6), 3), Math.Round(V(9), 1), Math.Round(V(7), 2), Math.Round(lo, 1), Math.Round(hi, 1),
             Math.Round(V(10)), Math.Round(V(11), 1), Math.Round(V(22), 1), V(3) > 0 ? Math.Round(V(5) / V(3) * 1000, 2) : 0, V(3));
@@ -367,7 +391,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         const int tele = 32, resp = 96;
         var sc = new float[tele + 4 * resp];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         static double Db(float lin) => lin > 1e-6f ? Math.Round(20 * Math.Log10(lin), 1) : -120;
         string[] models = { "Clean", "Boost", "Blues", "Rock", "Lead", "Heavy", "Bass" };
@@ -387,7 +411,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         }
         var h = new double[6];
         for (int k = 0; k < 6; k++) h[k] = Math.Round(V(6 + k), 1);
-        return new ValveReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new ValveReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             models[Math.Clamp((int)V(17), 0, 6)], Db(V(0)), Db(V(1)), Math.Round(V(4) * 100, 2), Db(V(12)), h, Math.Round(V(15), 1),
             Math.Max(1, (int)V(18)), Math.Round(V(16), 2), V(14) > 0.5f, Math.Round(V(23), 1), Math.Round(V(13), 1), Math.Round(V(20)),
             Math.Round(V(19), 1), Math.Round(V(27), 1), Curve(tele), Curve(tele + 2 * resp), V(3));
@@ -414,7 +438,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         const int tele = 48, hist = 80, bands = 32, resp = 96;
         const int bandAt = tele + 6 * hist;
         var sc = new float[bandAt + 5 * bands + resp];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         float L(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
@@ -432,7 +456,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
                     Math.Round(sc[bandAt + 2 * bands + b], 2), R1(sc[bandAt + 3 * bands + b]), Math.Round(sc[bandAt + 4 * bands + b])));
             }
         }
-        return new UtilityReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new UtilityReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             meters[Math.Clamp((int)V(24), 0, 2)], R1(inL), R1(outL), inL > -119 && outL > -119 ? R1(outL - inL) : 0,
             R1(L(5)), R1(L(6)), R1(L(9)), R1(L(10)), R1(L(7)), R1(L(8)), R1(L(11)),
             Math.Round(V(4), 2), Math.Round(V(21)), Math.Round(V(22)), R1(V(20)), R1(V(14)), R1(V(15)), Math.Round(V(23)),
@@ -462,11 +486,11 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         const int tele = 24, hist = 128, pat = tele + 3 * hist;
         var sc = new float[pat + 8];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         static double R1(double v) => Math.Round(v, 1);
         string[] states = { "closed", "attack", "open", "hold", "release" };
-        bool duck = E.DeviceGetParam(trackId, deviceIndex, 7) >= 0.5f;
+        bool duck = GetParam(trackId, deviceIndex, 7) >= 0.5f;
         double win = V(20) > 0 ? V(20) : 1;
         var pts = new List<ShutterPoint>();
         if (n >= pat)
@@ -477,9 +501,9 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
                 for (int i = a; i < b; i++) { pk = Math.Max(pk, sc[tele + i]); g = Math.Min(g, sc[tele + hist + i]); }
                 pts.Add(new ShutterPoint(Math.Round((1 - (double)b / hist) * win * 1000), R1(pk), Math.Round(g, 3)));
             }
-        return new ShutterReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new ShutterReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             duck ? "Duck" : "Gate", states[Math.Clamp((int)Math.Round(V(5)), 0, 4)], Math.Round(V(1), 3), R1(V(2)), R1(V(18)),
-            R1(V(0)), R1(V(6)), R1(V(3)), R1(V(14)), V(13) > 0.5f, E.DeviceSidechainSource(trackId, deviceIndex),
+            R1(V(0)), R1(V(6)), R1(V(3)), R1(V(14)), V(13) > 0.5f, (Devices(trackId)?.GetAudioEffectSidechainSource(deviceIndex) ?? -1),
             R1(V(15)), R1(V(16)), R1(V(17)), Math.Round(V(7), 2), win, (int)V(8), (int)V(9), (int)V(12), pts.ToArray(), V(10),
             new[] { "Off", "Volume", "Map" }[Math.Clamp((int)Math.Round(V(pat + 4)), 0, 2)], (int)V(pat + 1) + 1, (int)V(pat + 5),
             Math.Round(V(pat), 3), Math.Round(V(pat + 3), 3));
@@ -509,11 +533,11 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string[] keys = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         string[] scales = { "Chromatic", "Major", "Minor", "Penta Maj", "Penta Min" };
         var sc = new float[tele + 12 + 3 * hist];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         static double R1(double v) => Math.Round(v, 1);
         string NoteName(double m) => m > 0.5 ? keys[((int)Math.Round(m) % 12 + 12) % 12] + ((int)Math.Round(m) / 12 - 1) : "";
-        float P(int i) => E.DeviceGetParam(trackId, deviceIndex, i);
+        float P(int i) => GetParam(trackId, deviceIndex, i);
         float ks = P(8);
         string src = ks < 0.25f ? "Auto" : ks < 0.75f ? "Manual" : "MIDI";
         int mask = (int)V(26);
@@ -534,10 +558,10 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
                 pts.Add(new PitchPoint(Math.Round((1 - (double)b / hist) * win * 1000), Avg(tele + 12), Avg(tele + 12 + hist), Avg(tele + 12 + 2 * hist)));
             }
         double det = V(0);
-        return new AutoShiftReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1), src,
+        return new AutoShiftReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1), src,
             V(6) > 0.5f, V(7) > 0.5f, Math.Round(det, 2), NoteName(det), det > 0.5 ? Math.Round((det - Math.Round(det)) * 100) : 0, R1(V(5)), Math.Round(V(4), 2),
             Math.Round(V(1), 2), NoteName(V(1)), Math.Round(V(3)), Math.Round(V(28), 4), R1(V(29)), scale, notes.ToArray(), Math.Round(V(22), 2), pcs,
-            R1(V(23)), Guess(16, 17, 18), Guess(19, 20, 21), V(15) > 0.5f, E.DeviceSidechainSource(trackId, deviceIndex), V(14) > 0.5f, (int)V(11),
+            R1(V(23)), Guess(16, 17, 18), Guess(19, 20, 21), V(15) > 0.5f, (Devices(trackId)?.GetAudioEffectSidechainSource(deviceIndex) ?? -1), V(14) > 0.5f, (int)V(11),
             (int)V(12), (int)V(13), (int)V(10), R1(win), pts.ToArray(), V(8));
     });
 
@@ -561,13 +585,13 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         const int tele = 32, cells = 64, wave = 128;
         var sc = new float[tele + 3 * cells + wave];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         static double R1(double v) => Math.Round(v, 1);
         string[] modes = { "Mix", "Insert", "Gate" };
         string[] states = { "idle", "capturing", "repeating" };
         string[] kinds = { "dry", "capture", "repeat" };
-        int mode = Math.Clamp((int)Math.Round(E.DeviceGetParam(trackId, deviceIndex, 13) * 2), 0, 2);
+        int mode = Math.Clamp((int)Math.Round(GetParam(trackId, deviceIndex, 13) * 2), 0, 2);
         double win = V(8) > 0 ? V(8) : 8;
         var steps = new List<BeatRepeatStep>();
         if (n >= tele + 3 * cells)
@@ -584,7 +608,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
                 }
                 steps.Add(new BeatRepeatStep(Math.Round((double)a / cells * win, 3), R1(pk), kinds[kind], Math.Round(g, 3)));
             }
-        return new BeatRepeatReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new BeatRepeatReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             modes[mode], states[Math.Clamp((int)Math.Round(V(3)), 0, 2)], (int)V(4), (int)V(5), V(18) > 0.5f,
             Math.Round(V(9), 3), Math.Round(V(10), 4), R1(V(11)), Math.Round(V(19), 3), R1(V(20)), Math.Round(V(21)), Math.Round(V(22), 2),
             R1(V(0)), R1(V(1)), R1(V(2)), Math.Round(V(12), 2), (int)V(13), Math.Round(V(14), 2), Math.Round(V(6), 3), (int)V(23), (int)V(29),
@@ -615,12 +639,12 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         const int tele = 40, lvl = 64, loud = 120, lvlAt = tele, loudAt = tele + 7 * lvl;
         var sc = new float[loudAt + 3 * loud];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
         string[] chars = { "Clean", "Punch", "Glue" };
-        float Pm(int p) => E.DeviceGetParam(trackId, deviceIndex, p);
+        float Pm(int p) => GetParam(trackId, deviceIndex, p);
         var cells = new List<CeilingCell>();
         var louds = new List<CeilingLoudness>();
         if (n >= sc.Length)
@@ -642,7 +666,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
             }
         }
         double target = Pm(10), lufsI = Db(5);
-        return new CeilingReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new CeilingReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             chars[Math.Clamp((int)Math.Round(Pm(4)), 0, 2)], R1(Pm(0)), Pm(7) >= 0.5f, Pm(8) >= 0.5f,
             R1(V(2)), R1(V(14)), R1(V(15)), R1(V(9)), R1(Db(0)), R1(Db(1)), R1(Db(7)), R1(Db(8)), R1(Db(10)), Math.Round(V(13), 3),
             Math.Round(V(16)), Math.Round(V(17)), Math.Round(V(18)), (int)V(19), R1(Db(3)), R1(Db(4)), R1(lufsI), R1(target),
@@ -670,11 +694,11 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         const int tele = 32, bands = 40;
         var sc = new float[tele + 2 * bands];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
-        float Pm(int p) => E.DeviceGetParam(trackId, deviceIndex, p);
+        float Pm(int p) => GetParam(trackId, deviceIndex, p);
         string[] modes = { "Digital", "Analog", "Fold" };
         var spec = new List<CrushBand>();
         if (n >= sc.Length)
@@ -685,7 +709,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
                 double hz = 20 * Math.Pow(1000, (k + 0.5) / 20);
                 spec.Add(new CrushBand(Math.Round(hz), R1(Math.Max(-120, 10 * Math.Log10(Math.Max(1e-12, pi)))), R1(Math.Max(-120, 10 * Math.Log10(Math.Max(1e-12, po))))));
             }
-        return new CrushReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new CrushReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             modes[Math.Clamp((int)Math.Round(Pm(2) * 2), 0, 2)], R1(V(8)), Math.Round(V(9)), R1(V(10)),
             Math.Round(V(6)), V(7), Math.Round(V(20)), R1(-12 + Pm(10) * 36), Math.Round(Pm(7), 3), Math.Round(V(21)),
             Pm(8) >= 0.5f, Pm(11) >= 0.5f, Pm(12) >= 0.5f, R1(Db(0)), R1(Db(1)), R1(Db(2)), R1(Db(3)), R1(V(4)), R1(Db(25)), R1(Db(24)),
@@ -720,15 +744,15 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
 
     private ForgeReading ForgeRead(int trackId, int deviceIndex)
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 17) throw new ArgumentException("not a Nota Forge (kind 17)");
+        if (Kind(trackId, deviceIndex) != 17) throw new ArgumentException("not a Nota Forge (kind 17)");
         const int tele = 32, harm = 8, pts = 129, curveOff = tele + harm * 4;
         var sc = new float[curveOff + pts * 8];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
-        float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : 0.5f;
+        int pc = ParamCount(trackId, deviceIndex);
+        float Pm(int p) => p < pc ? GetParam(trackId, deviceIndex, p) : 0.5f;
         int routing = Math.Clamp((int)Math.Round(Pm(6) * 3), 0, 3);
         double[] Harm(int set) { var h = new double[harm]; for (int k = 0; k < harm; k++) h[k] = R1(n >= curveOff ? sc[tele + set * harm + k] : -120); return h; }
         var stages = new ForgeStage[3];
@@ -745,7 +769,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         bool sync = Pm(10) >= 0.5f;
         string rate = sync ? ForgeDivs[Math.Clamp((int)Math.Round(Pm(9) * 7), 0, 7)] : NotaNumInv($"{0.05 * Math.Pow(400, Pm(9)):0.00} Hz");
         int os = Math.Clamp((int)Math.Round(Pm(26) * 3), 0, 3);
-        return new ForgeReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1), ForgeRoutes[routing],
+        return new ForgeReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1), ForgeRoutes[routing],
             R1(Pm(0) * 30), Math.Round(Pm(2), 3), R1((Pm(3) - 0.5) * 48), R1(Pm(7) * 100), R1(Pm(8) * 100), sync, rate, Math.Round(V(25), 3),
             os == 0 ? "Off" : $"{1 << os}x", R1((Pm(1) - 0.5) * 200), R1((Pm(4) - 0.5) * 200), R1(Pm(5) * 200), stages,
             R1(V(13)), ForgeFlavors[Math.Clamp((int)V(17), 0, 3)], Harm(0), curve, R1(Db(0)), R1(Db(1)), R1(Db(2)), R1(Db(3)),
@@ -756,9 +780,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
 
     private void ForgeSet(int trackId, int deviceIndex, int p, double v)
     {
-        E.BeginAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
-        E.DeviceSetParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
-        E.EndAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
+DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
     }
 
     [McpServerTool(Name = "set_forge"), ToolSafety(Safety.Change), Description(
@@ -774,7 +796,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         double? lfoHz = null, int? oversampling = null, double? masterTonePercent = null, double? masterBiasPercent = null,
         double? masterWidthPercent = null) => Mutate(() =>
         {
-            if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 17) throw new ArgumentException("not a Nota Forge (kind 17)");
+            if (Kind(trackId, deviceIndex) != 17) throw new ArgumentException("not a Nota Forge (kind 17)");
             void S(int p, double v) => ForgeSet(trackId, deviceIndex, p, v);
             if (routing is not null)
             {
@@ -819,7 +841,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string? type = null, double? drivePercent = null, double? outDb = null, double? feedbackPercent = null, double? biasPercent = null,
         double? toneDb = null, double? widthPercent = null) => Mutate(() =>
         {
-            if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 17) throw new ArgumentException("not a Nota Forge (kind 17)");
+            if (Kind(trackId, deviceIndex) != 17) throw new ArgumentException("not a Nota Forge (kind 17)");
             if (stage is < 1 or > 3) throw new ArgumentException("stage must be 1, 2 or 3");
             int b = 11 + (stage - 1) * 5, sh = 27 + (stage - 1) * 3;
             void S(int p, double v) => ForgeSet(trackId, deviceIndex, p, v);
@@ -861,14 +883,14 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
 
     private LevelReading LevelRead(int trackId, int deviceIndex)
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 18) throw new ArgumentException("not a Nota Level (kind 18)");
+        if (Kind(trackId, deviceIndex) != 18) throw new ArgumentException("not a Nota Level (kind 18)");
         var sc = new float[21];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         float L(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
-        float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : 0.5f;
+        int pc = ParamCount(trackId, deviceIndex);
+        float Pm(int p) => p < pc ? GetParam(trackId, deviceIndex, p) : 0.5f;
         bool auto = Pm(2) >= 0.5f, fast = Pm(4) < 0.5f, primed = V(18) > 0.5f, silent = V(15) > 0.5f;
         int scale = Math.Clamp((int)Math.Round(Pm(1) * 2), 0, 2);
         double window = 0.4 * Math.Pow(25, Pm(5)), maxG = Pm(6) * 24;
@@ -876,9 +898,9 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string held = V(20) > 0.3f && Pm(7) >= 0.5f ? "true-peak" : clamp == 1 ? "max gain" : clamp == 2 ? "max cut" : "";
         string state = !primed ? "waiting for signal" : silent ? "silent, holding" : !auto ? "manual"
             : clamp == 1 ? "held at +max gain" : clamp == 2 ? "held at -max gain" : Math.Abs(V(19)) < 1 ? "on target" : "tracking";
-        int src = E.DeviceSidechainSource(trackId, deviceIndex);
-        string reference = src >= 0 ? $"track {src}" + (E.GetTrackName(src) is { Length: > 0 } nm ? $" ({nm})" : "") : "none";
-        return new LevelReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1), auto ? "Auto" : "Manual", state,
+        int src = (Devices(trackId)?.GetAudioEffectSidechainSource(deviceIndex) ?? -1);
+        string reference = src >= 0 ? $"track {src}" + (TrackAt(src)?.Name is { Length: > 0 } nm ? $" ({nm})" : "") : "none";
+        return new LevelReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1), auto ? "Auto" : "Manual", state,
             R1(-36 + Pm(0) * 36), reference, LevelScales[scale], fast ? "Fast" : "Slow", Math.Round(window, 2), Math.Round(window * (fast ? 0.25 : 1), 2),
             R1(maxG), R1((Pm(3) - 0.5) * 24), R1((Pm(9) - 0.5) * 48), Pm(7) >= 0.5f, R1(-6 + Pm(8) * 6),
             R1(L(9)), R1(L(10)), R1(L(2)), R1(L(11)), R1(L(0)), R1(L(1)), R1(L(3)), R1(V(19)), R1(V(12)), R1(V(4)), R1(V(8)), R1(V(13)),
@@ -897,7 +919,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string? response = null, double? windowSeconds = null, double? maxGainDb = null, double? trimDb = null, double? manualGainDb = null,
         bool? truePeakSafe = null, double? ceilingDbtp = null, int? referenceTrackId = null) => Mutate(() =>
         {
-            if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 18) throw new ArgumentException("not a Nota Level (kind 18)");
+            if (Kind(trackId, deviceIndex) != 18) throw new ArgumentException("not a Nota Level (kind 18)");
             void S(int p, double v) => ForgeSet(trackId, deviceIndex, p, v);
             if (targetLufs is { } t) S(0, (Math.Clamp(t, -36, 0) + 36) / 36);
             if (scale is not null)
@@ -929,15 +951,15 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
                 {
                     "manual" => true, "auto" => false, _ => throw new ArgumentException("mode must be Auto or Manual"),
                 };
-                bool wasAuto = E.DeviceGetParam(trackId, deviceIndex, 2) >= 0.5f;
+                bool wasAuto = GetParam(trackId, deviceIndex, 2) >= 0.5f;
                 if (manual && wasAuto && manualGainDb is null)
                 {
                     var sc = new float[21];
-                    if (E.DeviceScope(trackId, deviceIndex, sc, sc.Length) > 12) S(9, 0.5 + Math.Round(sc[12], 1) / 48);
+                    if (Scope(trackId, deviceIndex, sc, sc.Length) > 12) S(9, 0.5 + Math.Round(sc[12], 1) / 48);
                 }
                 S(2, manual ? 0 : 1);
             }
-            if (referenceTrackId is { } rt) E.SetDeviceSidechainSource(trackId, deviceIndex, rt < 0 ? -1 : rt);
+            if (referenceTrackId is { } rt) Devices(trackId)?.SetAudioEffectSidechainSource(deviceIndex, rt < 0 ? -1 : rt);
             return LevelRead(trackId, deviceIndex);
         });
 
@@ -947,11 +969,11 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "Returns the device as read back.")]
     public Task<LevelReading> LevelMatch(int trackId, int deviceIndex) => Mutate(() =>
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 18) throw new ArgumentException("not a Nota Level (kind 18)");
+        if (Kind(trackId, deviceIndex) != 18) throw new ArgumentException("not a Nota Level (kind 18)");
         var sc = new float[21];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         if (n < 21 || sc[18] < 0.5f) throw new InvalidOperationException("nothing measured yet — play audio through the track first");
-        double maxG = E.DeviceGetParam(trackId, deviceIndex, 6) * 24, trim = (E.DeviceGetParam(trackId, deviceIndex, 3) - 0.5) * 24;
+        double maxG = GetParam(trackId, deviceIndex, 6) * 24, trim = (GetParam(trackId, deviceIndex, 3) - 0.5) * 24;
         double want = Math.Clamp(sc[3] - sc[9] - trim, -maxG, maxG);
         ForgeSet(trackId, deviceIndex, 9, 0.5 + Math.Round(want, 1) / 48);
         ForgeSet(trackId, deviceIndex, 2, 0);
@@ -979,18 +1001,18 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public Task<OrbitReading> ReadOrbit(int trackId, int deviceIndex) => Read(() =>
     {
         var sc = new float[32];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
         static double GDb(double g) => g < 1e-3 ? -120 : Math.Round(20 * Math.Log10(g), 1);
-        float Pm(int p) => E.DeviceGetParam(trackId, deviceIndex, p);
+        float Pm(int p) => GetParam(trackId, deviceIndex, p);
         int wave = Math.Clamp((int)Math.Round(Pm(2) * 4), 0, 4);
         int div = Math.Clamp((int)Math.Round(Pm(7) * 15), 0, 15);
         double deg = Math.Round(Pm(4) * 360);
         string mode = deg <= 15 || deg >= 345 ? "tremolo" : Math.Abs(deg - 180) <= 15 ? "auto-pan" : "offset pan";
         double rate = V(7);
-        return new OrbitReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new OrbitReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             OrbitWaves[wave], Pm(6) >= 0.5f, OrbitDivs[div], Math.Round(rate, 3), rate > 0 ? Math.Round(1000 / rate) : 0,
             Math.Round(Pm(3), 3), deg, mode, Math.Round(Pm(1), 3), Math.Round(Pm(5), 3), GDb(1 - Pm(1) * Pm(5)),
             GDb(n > 3 ? V(3) : 1), GDb(n > 4 ? V(4) : 1), Math.Round(V(5), 3), Math.Round(V(16), 3), Math.Round(V(17), 3),
@@ -1021,20 +1043,20 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
 
     private FlangerReading FlangerRead(int trackId, int deviceIndex)
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 23) throw new ArgumentException("not a Nota Flanger (kind 23)");
+        if (Kind(trackId, deviceIndex) != 23) throw new ArgumentException("not a Nota Flanger (kind 23)");
         var sc = new float[32];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
         static double R2(double v) => Math.Round(v, 2);
-        float Pm(int p) => E.DeviceGetParam(trackId, deviceIndex, p);
+        float Pm(int p) => GetParam(trackId, deviceIndex, p);
         int wave = Math.Clamp((int)Math.Round(Pm(5) * 2), 0, 2);
         int div = Math.Clamp((int)Math.Round(Pm(7) * 8), 0, 8);
         double fb = (Pm(3) - 0.5) * 1.9;
         string mode = Math.Abs(fb) >= 0.85 ? "resonant" : fb <= -0.15 ? "negative" : fb >= 0.15 ? "positive" : "through";
         double rate = V(6);
-        return new FlangerReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new FlangerReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             FlangerWaves[wave], Pm(6) >= 0.5f, FlangerDivs[div], Math.Round(rate, 3), rate > 0 ? Math.Round(1000 / rate) : 0,
             Math.Round(Pm(8) * 180), R2(0.1 * Math.Pow(80, Pm(1))), R1(Pm(2) * 100), R1(fb * 100), R1(Pm(4) * 100), mode,
             R2(V(12)), R2(V(13)), R2(V(3)), R2(V(4)), Math.Round(V(14)), Math.Round(V(15)), Math.Round(V(16)),
@@ -1054,7 +1076,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string? division = null, bool? sync = null, double? stereoDeg = null, double? delayMs = null, double? depthPercent = null,
         double? feedbackPercent = null, double? mixPercent = null) => Mutate(() =>
         {
-            if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 23) throw new ArgumentException("not a Nota Flanger (kind 23)");
+            if (Kind(trackId, deviceIndex) != 23) throw new ArgumentException("not a Nota Flanger (kind 23)");
             void S(int p, double v) => ForgeSet(trackId, deviceIndex, p, v);
             if (waveform is not null)
             {
@@ -1105,21 +1127,21 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
 
     private PhaserReading PhaserRead(int trackId, int deviceIndex)
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 24) throw new ArgumentException("not a Nota Phaser (kind 24)");
+        if (Kind(trackId, deviceIndex) != 24) throw new ArgumentException("not a Nota Phaser (kind 24)");
         var sc = new float[32];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
         static double R2(double v) => Math.Round(v, 2);
-        float Pm(int p) => E.DeviceGetParam(trackId, deviceIndex, p);
+        float Pm(int p) => GetParam(trackId, deviceIndex, p);
         int wave = Math.Clamp((int)Math.Round(Pm(5) * 2), 0, 2);
         int div = Math.Clamp((int)Math.Round(Pm(7) * 8), 0, 8);
         int stages = PhaserStages[Math.Clamp((int)Math.Round(Pm(9) * 4), 0, 4)];
         double fb = (Pm(3) - 0.5) * 1.9;
         string mode = Math.Abs(fb) >= 0.85 ? "resonant" : fb <= -0.15 ? "negative" : fb >= 0.15 ? "positive" : "clean";
         double rate = V(6);
-        return new PhaserReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new PhaserReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             stages, fb < 0 ? stages / 2 - 1 : stages / 2, PhaserWaves[wave], Pm(6) >= 0.5f, PhaserDivs[div],
             Math.Round(rate, 3), rate > 0 ? Math.Round(1000 / rate) : 0, Math.Round(Pm(8) * 180),
             Math.Round(50 * Math.Pow(100, Pm(1))), R2(Pm(2) * 3), R1(fb * 100), R1(Pm(4) * 100), mode,
@@ -1140,7 +1162,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string? division = null, bool? sync = null, double? stereoDeg = null, double? centerHz = null, double? depthOctaves = null,
         double? feedbackPercent = null, double? mixPercent = null) => Mutate(() =>
         {
-            if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 24) throw new ArgumentException("not a Nota Phaser (kind 24)");
+            if (Kind(trackId, deviceIndex) != 24) throw new ArgumentException("not a Nota Phaser (kind 24)");
             void S(int p, double v) => ForgeSet(trackId, deviceIndex, p, v);
             if (stages is { } st)
             {
@@ -1198,25 +1220,25 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
 
     private ChorusReading ChorusRead(int trackId, int deviceIndex)
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 25) throw new ArgumentException("not a Nota Chorus (kind 25)");
+        if (Kind(trackId, deviceIndex) != 25) throw new ArgumentException("not a Nota Chorus (kind 25)");
         var sc = new float[32];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, sc.Length);
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
         static double R2(double v) => Math.Round(v, 2);
-        float Pm(int p) => E.DeviceGetParam(trackId, deviceIndex, p);
+        float Pm(int p) => GetParam(trackId, deviceIndex, p);
         int mode = Math.Clamp((int)Math.Round(Pm(1) * 2), 0, 2);
         int div = Math.Clamp((int)Math.Round(Pm(3) * 8), 0, 8);
         int voices = mode == 1 ? 3 : 2;
         double fb = (Pm(7) - 0.5) * 1.8;
-        bool bypassed = E.DeviceBypassed(trackId, deviceIndex);
+        bool bypassed = Devices(trackId)?.IsAudioEffectBypassed(deviceIndex) ?? false;
         string state = bypassed ? "bypass" : mode == 2 ? "wet only" : Math.Abs(fb) >= 0.6 ? "resonant" : voices == 3 ? "3 voices" : "2 voices";
         double rate = V(10);
         double hp = Pm(5) < 0.01f ? 0 : 20 * Math.Pow(100, Pm(5));
         string[] names = mode == 1 ? new[] { "V1", "V2", "V3" } : new[] { "L", "R" };
         var now = names.Select((nm, i) => new ChorusVoiceReading(nm, R2(V(3 + i)), R1(V(6 + i)))).ToList();
-        return new ChorusReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new ChorusReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             ChorusModes[mode], voices, Pm(2) >= 0.5f, ChorusDivs[div], Math.Round(rate, 3), rate > 0 ? Math.Round(1000 / rate) : 0,
             mode == 1 ? 120 : Math.Round(Pm(4) * 180), Math.Round(hp), R1(Pm(6) * 100), R1(fb * 100), Math.Round(Pm(8) * 200),
             R1(Pm(9) * 100), mode == 2 ? 100 : R1(Pm(10) * 100), state, R2(V(16)), R2(V(17)), R1(V(18)), now,
@@ -1236,7 +1258,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         bool? sync = null, double? offsetDeg = null, double? hpfHz = null, double? amountPercent = null, double? feedbackPercent = null,
         double? widthPercent = null, double? warmthPercent = null, double? mixPercent = null) => Mutate(() =>
         {
-            if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 25) throw new ArgumentException("not a Nota Chorus (kind 25)");
+            if (Kind(trackId, deviceIndex) != 25) throw new ArgumentException("not a Nota Chorus (kind 25)");
             void S(int p, double v) => ForgeSet(trackId, deviceIndex, p, v);
             if (mode is not null)
             {
@@ -1295,9 +1317,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     private void WriteEqParam(int trackId, int deviceIndex, int pc, int p, double value)
     {
         if (p < 0 || p >= pc) return;
-        E.BeginAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
-        E.DeviceSetParam(trackId, deviceIndex, p, (float)value);
-        E.EndAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
+        DevParam(trackId, deviceIndex, p, (float)value);
     }
 
     private static int SlopeToParam(int slopeDb) => slopeDb switch
@@ -1324,8 +1344,8 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         float V(int i) => sc is not null && n > i ? sc[i] : 0f;
         float Db(int i) => sc is not null && n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
-        float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : 0f;
+        int pc = ParamCount(trackId, deviceIndex);
+        float Pm(int p) => p < pc ? GetParam(trackId, deviceIndex, p) : 0f;
         int o = b * 10, ty = Math.Clamp((int)Math.Round(Pm(o + 1)), 0, 9), md = Math.Clamp((int)Math.Round(Pm(o + 5)), 0, 2);
         bool on = Pm(o) > 0.5f, gain = ty is 1 or 2 or 4 or 7 or 8, hasSlope = ty is 0 or 1 or 2 or 4 or 5 or 7;
         bool ext = Pm(81) >= 0.5f || Pm(84 + b) >= 0.5f;
@@ -1336,20 +1356,20 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
             isDyn, R1(Db(8 + b)), isDyn ? R1(V(b)) : 0, gain ? R1(Pm(o + 3) + (isDyn ? V(b) : 0)) : 0,
             pc > 109 + b && Pm(109 + b) >= 0.5f, pc > 117 + b ? R1(Pm(117 + b)) : 6.0,
             hasSlope ? ParamToSlopeDb((int)Math.Round(pc > 93 + b ? Pm(93 + b) : 0f)) : 12,
-            E.EqBandText(trackId, deviceIndex, b, 0), E.EqBandText(trackId, deviceIndex, b, 1));
+            Devices(trackId)?.GetEqBandText(deviceIndex, b, 0) ?? "", Devices(trackId)?.GetEqBandText(deviceIndex, b, 1) ?? "");
     }
 
     private DynEqReading DynEqRead(int trackId, int deviceIndex, bool spectrum)
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 13) throw new ArgumentException("not a Nota Dynamic EQ-8 (kind 13)");
+        if (Kind(trackId, deviceIndex) != 13) throw new ArgumentException("not a Nota Dynamic EQ-8 (kind 13)");
         const int tele = 32, spec = 96;
         var sc = new float[tele + spec];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, spectrum ? sc.Length : tele);
+        int n = Scope(trackId, deviceIndex, sc, spectrum ? sc.Length : tele);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
-        float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : 0f;
+        int pc = ParamCount(trackId, deviceIndex);
+        float Pm(int p) => p < pc ? GetParam(trackId, deviceIndex, p) : 0f;
         bool dyn = pc <= 83 || Pm(83) >= 0.5f;
         var bands = new DynEqBand[8];
         for (int b = 0; b < 8; b++) bands[b] = DynEqBandRead(trackId, deviceIndex, b, sc, n);
@@ -1368,8 +1388,8 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         int anaRng = Eq8RangeDb[Math.Clamp((int)Math.Round(pc > 126 ? Pm(126) : 1f), 0, 2)];
         bool anaPk = pc > 127 && Pm(127) >= 0.5f;
         string spd = EqSpeedNames[Math.Clamp((int)Math.Round(pc > 136 ? Pm(136) : 1f), 0, 2)];
-        return new DynEqReading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1), dyn,
-            Math.Clamp((int)Math.Round(Pm(82)), 0, 8), R1(Pm(80)), E.DeviceSidechainSource(trackId, deviceIndex), V(21) > 0.5f,
+        return new DynEqReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1), dyn,
+            Math.Clamp((int)Math.Round(Pm(82)), 0, 8), R1(Pm(80)), (Devices(trackId)?.GetAudioEffectSidechainSource(deviceIndex) ?? -1), V(21) > 0.5f,
             R1(Db(19)), R1(Db(20)), V(16), bands, valid, sp.ToArray(),
             ph, look, (int)Math.Round(V(23)), ana, anaRng, anaPk, spd);
     }
@@ -1399,17 +1419,18 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         bool? autoThresh = null, [Description("0..18 dB")] double? kneeDb = null, bool? brickwall = null,
         [Description("Band label ≤ 24 chars")] string? label = null, [Description("Band note ≤ 2000 chars")] string? note = null) => Mutate(() =>
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 13) throw new ArgumentException("not a Nota Dynamic EQ-8 (kind 13)");
+        if (Kind(trackId, deviceIndex) != 13) throw new ArgumentException("not a Nota Dynamic EQ-8 (kind 13)");
         if (band < 1 || band > 8) throw new ArgumentException("band is 1..8");
-        int o = (band - 1) * 10, pc = E.DeviceParamCount(trackId, deviceIndex);
+        int o = (band - 1) * 10, pc = ParamCount(trackId, deviceIndex);
         void S(int p, double v) => WriteEqParam(trackId, deviceIndex, pc, p, v);
         int? tyP = type is null ? null : Idx(DynEqTypes, type, "type");
         int? mdP = mode is null ? null : Idx(DynEqModes, mode, "mode");
         int? slP = brickwall == true ? 8 : slope is { } sl ? SlopeToParam(sl) : null;
         int? chP = channel is null ? null : Idx(Eq8Channels, channel, "channel");
         if (label is not null || note is not null)
-            E.EqSetBandText(trackId, deviceIndex, band - 1, label ?? E.EqBandText(trackId, deviceIndex, band - 1, 0),
-                note ?? E.EqBandText(trackId, deviceIndex, band - 1, 1));
+            if (Devices(trackId) is { } eqDev)
+                eqDev.SetEqBandText(deviceIndex, band - 1, label ?? eqDev.GetEqBandText(deviceIndex, band - 1, 0),
+                    note ?? eqDev.GetEqBandText(deviceIndex, band - 1, 1));
         if (tyP is { } tv) S(o + 1, tv);
         if (freqHz is { } f) S(o + 2, f);
         if (gainDb is { } g) S(o + 3, g);
@@ -1426,7 +1447,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         if (key is not null)
         {
             bool ext = Idx(new[] { "Self", "Ext" }, key, "key") == 1;
-            if (!ext && E.DeviceGetParam(trackId, deviceIndex, 81) >= 0.5f)
+            if (!ext && GetParam(trackId, deviceIndex, 81) >= 0.5f)
             {
                 for (int b = 0; b < 8; b++) if (b != band - 1) S(84 + b, 1);
                 S(81, 0);
@@ -1448,8 +1469,8 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         bool? analyzerPeak = null, string? analyzerSpeed = null, double? analyzerTiltDb = null, bool? analyzerFreeze = null,
         bool? collision = null, bool? pianoRuler = null, bool? labels = null) => Mutate(() =>
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 13) throw new ArgumentException("not a Nota Dynamic EQ-8 (kind 13)");
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
+        if (Kind(trackId, deviceIndex) != 13) throw new ArgumentException("not a Nota Dynamic EQ-8 (kind 13)");
+        int pc = ParamCount(trackId, deviceIndex);
         void S(int p, double v) => WriteEqParam(trackId, deviceIndex, pc, p, v);
         if (outputDb is { } od) S(80, Math.Clamp(od, -18, 18));
         if (soloBand is { } sb) S(82, Math.Clamp(sb, 0, 8));
@@ -1490,12 +1511,12 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     {
         const int tele = 16, spec = AnalyzerPoints;
         var sc = new float[tele + spec];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, spectrum ? sc.Length : tele);
+        int n = Scope(trackId, deviceIndex, sc, spectrum ? sc.Length : tele);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
-        float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : 0f;
+        int pc = ParamCount(trackId, deviceIndex);
+        float Pm(int p) => p < pc ? GetParam(trackId, deviceIndex, p) : 0f;
         bool iso = pc > 10 && Pm(10) >= 0.5f;
         string[] names = { "Low", "Mid", "High" };
         var bands = new Eq3Band[3];
@@ -1508,7 +1529,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         var sp = new List<DynEqSpectrumBand>();
         bool valid = spectrum && n >= sc.Length && V(7) > 0.5f;
         if (valid) sp.AddRange(AnalyzerBands(sc, tele));
-        return new Eq3Reading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1),
+        return new Eq3Reading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1),
             iso ? "Isolator" : "Classic", iso ? -24 : -15, iso ? 6 : 15,
             Math.Round(50 * Math.Pow(40, Pm(6))), Math.Round(500 * Math.Pow(36, Pm(7))), Pm(8) >= 0.5f ? 48 : 24, R1((Pm(9) - 0.5) * 48),
             R1(Db(0)), R1(Db(1)), V(5), bands, valid, sp.ToArray());
@@ -1537,14 +1558,12 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         [Description("24 or 48 dB/oct")] int? slope = null, [Description("Output, −24..+24 dB")] double? outputDb = null,
         [Description("\"Isolator\" or \"Classic\"")] string? range = null) => Mutate(() =>
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 16) throw new ArgumentException("not a Nota EQ-3 (kind 16)");
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
-        float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : 0f;
+        if (Kind(trackId, deviceIndex) != 16) throw new ArgumentException("not a Nota EQ-3 (kind 16)");
+        int pc = ParamCount(trackId, deviceIndex);
+        float Pm(int p) => p < pc ? GetParam(trackId, deviceIndex, p) : 0f;
         void S(int p, double v)
         {
-            E.BeginAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
-            E.DeviceSetParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
-            E.EndAutomationWrite(trackId, AutomationTarget.DeviceParam, deviceIndex, p, "");
+            DevParam(trackId, deviceIndex, p, (float)Math.Clamp(v, 0, 1));
         }
         bool iso = pc > 10 && Pm(10) >= 0.5f;
         if (range is not null && pc > 10)
@@ -1614,33 +1633,33 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
 
     private Eq8Band Eq8BandRead(int trackId, int deviceIndex, int b)
     {
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
-        float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : p == 56 ? 100f : 0f;
+        int pc = ParamCount(trackId, deviceIndex);
+        float Pm(int p) => p < pc ? GetParam(trackId, deviceIndex, p) : p == 56 ? 100f : 0f;
         int o = b * 5, ty = Math.Clamp((int)Math.Round(Pm(o + 1)), 0, 9);
         bool gain = ty is 1 or 2 or 4 or 7 or 8, hasSlope = ty is 0 or 1 or 2 or 4 or 5 or 7;
         double scale = Math.Clamp(Pm(56), 0, 200) / 100;
         return new Eq8Band(b + 1, Pm(o) > 0.5f, DynEqTypes[ty], Math.Round(Pm(o + 2)), gain ? Math.Round(Pm(o + 3), 1) : 0,
             gain ? Math.Round(Pm(o + 3) * scale, 1) : 0, Math.Round(Pm(o + 4), 2),
             hasSlope ? ParamToSlopeDb((int)Math.Round(Pm(40 + b))) : 12, Eq8Channels[Math.Clamp((int)Math.Round(Pm(48 + b)), 0, 4)],
-            E.EqBandText(trackId, deviceIndex, b, 0), E.EqBandText(trackId, deviceIndex, b, 1));
+            Devices(trackId)?.GetEqBandText(deviceIndex, b, 0) ?? "", Devices(trackId)?.GetEqBandText(deviceIndex, b, 1) ?? "");
     }
 
     private Eq8Reading Eq8Read(int trackId, int deviceIndex, bool spectrum)
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 0) throw new ArgumentException("not a Nota EQ-8 (kind 0)");
+        if (Kind(trackId, deviceIndex) != 0) throw new ArgumentException("not a Nota EQ-8 (kind 0)");
         const int tele = 16, spec = AnalyzerPoints;
         var sc = new float[tele + 3 * spec];
-        int n = E.DeviceScope(trackId, deviceIndex, sc, spectrum ? sc.Length : tele);
+        int n = Scope(trackId, deviceIndex, sc, spectrum ? sc.Length : tele);
         float V(int i) => n > i ? sc[i] : 0f;
         float Db(int i) => n > i ? sc[i] : -120f;
         static double R1(double v) => Math.Round(v, 1);
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
-        float Pm(int p) => p < pc ? E.DeviceGetParam(trackId, deviceIndex, p) : p == 56 ? 100f : p == 59 ? 1f : 0f;
+        int pc = ParamCount(trackId, deviceIndex);
+        float Pm(int p) => p < pc ? GetParam(trackId, deviceIndex, p) : p == 56 ? 100f : p == 59 ? 1f : 0f;
         var bands = new Eq8Band[8];
         for (int b = 0; b < 8; b++) bands[b] = Eq8BandRead(trackId, deviceIndex, b);
         bool valid = spectrum && n >= sc.Length && V(5) > 0.5f;
         DynEqSpectrumBand[] Spec(int at) => valid ? AnalyzerBands(sc, at) : Array.Empty<DynEqSpectrumBand>();
-        return new Eq8Reading(E.DeviceText(trackId, deviceIndex, 0), E.DeviceText(trackId, deviceIndex, 1), R1(Pm(56)), R1(Pm(57)),
+        return new Eq8Reading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1), R1(Pm(56)), R1(Pm(57)),
             Pm(58) >= 0.5f, R1(V(2)), Eq8Analyzer[Math.Clamp((int)Math.Round(Pm(59)), 0, 2)],
             Eq8RangeDb[Math.Clamp((int)Math.Round(pc > 60 ? Pm(60) : 1f), 0, 2)], Pm(61) >= 0.5f, R1(Db(0)), R1(Db(1)), V(3), bands,
             valid, Spec(tele), Spec(tele + spec),
@@ -1648,7 +1667,7 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
             EqQualityNames[Math.Clamp((int)Math.Round(pc > 65 ? Pm(65) : 1f), 0, 3)],
             pc > 73 && Pm(73) >= 0.5f, EqCharNames[pc > 74 && Pm(74) >= 0.5f ? 1 : 0],
             Math.Clamp((int)Math.Round(pc > 72 ? Pm(72) : 0f), 0, 8),
-            pc <= 70 || Pm(70) >= 0.5f, E.DeviceSidechainSource(trackId, deviceIndex), (int)Math.Round(V(6)));
+            pc <= 70 || Pm(70) >= 0.5f, (Devices(trackId)?.GetAudioEffectSidechainSource(deviceIndex) ?? -1), (int)Math.Round(V(6)));
     }
 
     [McpServerTool(Name = "read_eq8"), ToolSafety(Safety.Read), Description(
@@ -1672,16 +1691,17 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         string? channel = null, [Description("The band's label, ≤ 24 characters")] string? label = null,
         [Description("The band's note, ≤ 2000 characters")] string? note = null, bool? brickwall = null) => Mutate(() =>
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 0) throw new ArgumentException("not a Nota EQ-8 (kind 0)");
+        if (Kind(trackId, deviceIndex) != 0) throw new ArgumentException("not a Nota EQ-8 (kind 0)");
         if (band < 1 || band > 8) throw new ArgumentException("band is 1..8");
-        int o = (band - 1) * 5, pc = E.DeviceParamCount(trackId, deviceIndex);
+        int o = (band - 1) * 5, pc = ParamCount(trackId, deviceIndex);
         void S(int p, double v) => WriteEqParam(trackId, deviceIndex, pc, p, v);
         int? ti = type is null ? null : Idx(DynEqTypes, type, "type");
         int? ci = channel is null ? null : Idx(Eq8Channels, channel, "channel");
         int? slParam = brickwall == true ? 8 : slope is { } slVal ? SlopeToParam(slVal) : null;
         if (label is not null || note is not null)
-            E.EqSetBandText(trackId, deviceIndex, band - 1, label ?? E.EqBandText(trackId, deviceIndex, band - 1, 0),
-                note ?? E.EqBandText(trackId, deviceIndex, band - 1, 1));
+            if (Devices(trackId) is { } eqDev)
+                eqDev.SetEqBandText(deviceIndex, band - 1, label ?? eqDev.GetEqBandText(deviceIndex, band - 1, 0),
+                    note ?? eqDev.GetEqBandText(deviceIndex, band - 1, 1));
         if (ti is { } tv) S(o + 1, tv);
         if (freqHz is { } f) S(o + 2, Math.Clamp(f, 20, 20000));
         if (gainDb is { } g) S(o + 3, Math.Clamp(g, -30, 30));
@@ -1705,8 +1725,8 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
         [Description("0 = off, 1..8 = solo band")] int? soloBand = null, bool? collision = null, double? analyzerTiltDb = null,
         string? analyzerSpeed = null, bool? analyzerFreeze = null, bool? pianoRuler = null, bool? labels = null) => Mutate(() =>
     {
-        if (E.TrackDeviceBuiltinKind(trackId, deviceIndex) != 0) throw new ArgumentException("not a Nota EQ-8 (kind 0)");
-        int pc = E.DeviceParamCount(trackId, deviceIndex);
+        if (Kind(trackId, deviceIndex) != 0) throw new ArgumentException("not a Nota EQ-8 (kind 0)");
+        int pc = ParamCount(trackId, deviceIndex);
         void S(int p, double v) => WriteEqParam(trackId, deviceIndex, pc, p, v);
         if (scalePercent is { } sp) S(56, Math.Clamp(sp, 0, 200));
         if (outputDb is { } od) S(57, Math.Clamp(od, -24, 24));
@@ -1752,21 +1772,21 @@ public sealed class DeviceTools(IAudioEngine engine, IEngineDispatch dispatch, I
     public Task<AnalyzerReading> ReadAnalyzer(int trackId, int deviceIndex) => Read(() =>
     {
         var bands = new List<AnalyzerBand>();
-        foreach (var line in E.DeviceText(trackId, deviceIndex, 1).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var line in Text(trackId, deviceIndex, 1).Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var f = line.Split('\t');
             if (f.Length >= 2 && Num(f[0]) is { } hz && Num(f[1]) is { } db) bands.Add(new AnalyzerBand(hz, db));
         }
         var peaks = new List<AnalyzerPeak>();
-        foreach (var line in E.DeviceText(trackId, deviceIndex, 3).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var line in Text(trackId, deviceIndex, 3).Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var f = line.Split('\t');
             if (f.Length >= 3 && Num(f[0]) is { } hz && Num(f[1]) is { } db) peaks.Add(new AnalyzerPeak(hz, db, f[2].Trim()));
         }
         return new AnalyzerReading(
-            E.DeviceText(trackId, deviceIndex, 0),
-            E.DeviceText(trackId, deviceIndex, 2),
-            E.DeviceText(trackId, deviceIndex, 4),
+            Text(trackId, deviceIndex, 0),
+            Text(trackId, deviceIndex, 2),
+            Text(trackId, deviceIndex, 4),
             bands.ToArray(), peaks.ToArray());
     });
 

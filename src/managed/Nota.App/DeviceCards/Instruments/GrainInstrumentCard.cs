@@ -68,31 +68,31 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
     private static string Release(float v) => NotaNum.Time(ExpMap(v, 0.003, 6.0));
     private static string GrRate(double v) => NotaNum.Unit(v, "0", "gr/s");
 
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int active)
+    public string? VoiceLabel(InstrumentCardEditing edit, int active)
     {
         float size = 0.42f, density = 0.6f;
-        int pc = engine.PluginParamCount(trackId, -1);
+        int pc = edit.Count;
         for (int k = 0; k < pc; k++)
         {
-            string id = engine.PluginParamId(trackId, -1, k);
-            if (id == "grainsize") size = engine.PluginParamGet(trackId, -1, k);
-            else if (id == "density") density = engine.PluginParamGet(trackId, -1, k);
+            string id = edit.Id(k);
+            if (id == "grainsize") size = edit.Get(k);
+            else if (id == "density") density = edit.Get(k);
         }
         return GrRate(GrainsPerSec(size, density));
     }
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        float G(string id) => I(id) is var i and >= 0 ? engine.PluginParamGet(track, -1, i) : 0f;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
-        void Begin(string id) { if (I(id) >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
-        void End(string id) { if (I(id) >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
+        float G(string id) => I(id) is var i and >= 0 ? edit.Get(i) : 0f;
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
+        void Begin(string id) { if (I(id) >= 0) edit.Begin(id); }
+        void End(string id) { if (I(id) >= 0) edit.End(id); }
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
         int Mode() => Sel("scanmode", 3);
 
@@ -115,14 +115,14 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
         string sampleName = "";
         void LoadPeaks()
         {
-            engine.TryGetGrainInfo(track, out var gi);
+            if (ctx.TargetTrack is not { IsAvailable: true } t || !t.TryGetGrainInfo(out var gi)) return;
             rootNote = gi.RootNote;
             if (gi.SampleId == sampleId) return;
             sampleId = gi.SampleId;
-            sampleName = gi.SampleId != 0 ? engine.SampleName(gi.SampleId) : "";
-            if (gi.SampleId != 0 && engine.TryGetSampleInfo(gi.SampleId, out var si) && si.Channels > 0 && si.Frames > 0)
+            sampleName = gi.SampleId != 0 ? ctx.Samples?.GetName(gi.SampleId) ?? "" : "";
+            if (gi.SampleId != 0 && ctx.Audio is { } audio && audio.TryGetSampleInfo(gi.SampleId, out var si) && si.Channels > 0 && si.Frames > 0)
             {
-                var raw = engine.ReadSample(gi.SampleId);
+                var raw = audio.ReadSample(gi.SampleId);
                 wave.SetPeaks(Peaks(raw, si.Channels, si.Frames), si.SampleRate > 0 ? (double)si.Frames / si.SampleRate : 0);
                 sampleSec = si.SampleRate > 0 ? (double)si.Frames / si.SampleRate : 0;
                 sampleKHz = si.SampleRate / 1000.0;
@@ -159,14 +159,14 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
         wave.Reset = () =>
         {
             if (I("position") is not (var pi and >= 0)) return;
-            Begin("position"); SetP("position", engine.InstrumentParamDefault(track, pi)); End("position");
+            Begin("position"); SetP("position", edit.Default(pi)); End("position");
             Refresh();
         };
         ToolTip.SetTip(wave, MenuKit.Keys(Loc.T("device.grain.drag_to_move_the_read")));
         // ⌥-click types the read position (specs/035); double-click keeps its own reset.
         if (I("position") is var gpi and >= 0)
-            ValueEntry.AttachAll(wave, ValueEntry.InstrumentParam(engine, track, gpi, "position", "Position", v => Pct((float)v), Refresh) with { Default = null });
-        if (I("position") is var wpi and >= 0) MidiLearn.Bind(wave, MidiTarget.PluginParam(track, -1, wpi), "Position");
+            ValueEntry.AttachAll(wave, ValueEntry.InstrumentParam(edit, gpi, "position", "Position", v => Pct((float)v), Refresh) with { Default = null });
+        if (I("position") is var wpi and >= 0) edit.BindLearn(wave, wpi, "Position");
 
         // ---- shared builders --------------------------------------------------
         static TextBlock Cap(string t, IBrush? c = null) => new()
@@ -195,15 +195,15 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
             };
             var knob = new Knob(G(id), 1.0)
             {
-                Accent = true, ArcColor = arc, Default = engine.InstrumentParamDefault(track, pi),
+                Accent = true, ArcColor = arc, Default = edit.Default(pi),
                 Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center,
             };
             knob.Format = v => fmt((float)v);
-            knob.ValueChanged += v => { engine.PluginParamSet(track, -1, pi, (float)v); value.Text = fmt((float)v); Refresh(); };
+            knob.ValueChanged += v => { edit.Set(pi, (float)v); value.Text = fmt((float)v); Refresh(); };
             knob.GestureBegin += () => Begin(id);
             knob.GestureEnd += () => End(id);
             ctx.AddInstFader(pi, knob, value, fmt);
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), learn);
+            edit.BindLearn(knob, pi, learn);
             var cell = KnobCell(label, knob, value, cellW);
             cell.VerticalAlignment = VerticalAlignment.Center;
             return cell;
@@ -215,7 +215,7 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
             var seg = Segments(names, () => Sel(id, n), iv => { Begin(id); SetP(id, iv / (float)(n - 1)); End(id); Refresh(); },
                 out var sync, dim: dim);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), learn);
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, learn);
             return seg;
         }
 
@@ -225,10 +225,10 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
             var row = SliderRow(label, () => G(id), v => { SetP(id, (float)v); Refresh(); }, text, out var sync,
                 begin: pi >= 0 ? () => Begin(id) : null,
                 end: pi >= 0 ? () => End(id) : null,
-                reset: pi >= 0 ? () => { SetP(id, engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+                reset: pi >= 0 ? () => { SetP(id, edit.Default(pi)); Refresh(); } : null,
                 bipolar: bipolar, dim: dim, labelWidth: 46, valueWidth: 40, modulation: mod);
             readouts.Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), label);
+            if (pi >= 0) edit.BindLearn(row, pi, label);
             return row;
         }
 
@@ -270,7 +270,7 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
                 }
             }
             readouts.Add(Paint); Paint();
-            if (I("grainshape") is var pi and >= 0) MidiLearn.Bind(g, MidiTarget.PluginParam(track, -1, pi), "Grain Shape");
+            if (I("grainshape") is var pi and >= 0) edit.BindLearn(g, pi, "Grain Shape");
             return g;
         }
 
@@ -285,7 +285,7 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
         // belongs to the sample (saved with it) rather than being an automatable param.
         Control RootCell()
         {
-            void SetRoot(int n) { rootNote = Math.Clamp(n, 0, 127); engine.SetTrackGrainRoot(track, rootNote); Refresh(); }
+            void SetRoot(int n) { rootNote = Math.Clamp(n, 0, 127); if (ctx.TargetTrack is { IsAvailable: true } t) t.SetGrainRoot(rootNote); Refresh(); }
             var text = Mono(SamplerModel.NoteName(rootNote), TextPrimary, 9);
             text.HorizontalAlignment = HorizontalAlignment.Center;
             readouts.Add(() => text.Text = SamplerModel.NoteName(rootNote));
@@ -474,8 +474,8 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
         void Tick()
         {
             LoadPeaks();
-            headN = engine.GrainPlayPositions(track, heads);
-            int n = engine.InstrumentScope(track, scope);
+            headN = ctx.TargetTrack is { IsAvailable: true } t ? t.ReadGrainPlayPositions(heads) : 0;
+            int n = edit.ReadScope(scope);
             if (n >= 2)
             {
                 voices = (int)scope[0];

@@ -26,7 +26,7 @@ namespace Nota.Scripting.Runtime;
 
 internal sealed class CatalogBridge
 {
-    private readonly Engine _js;
+    private readonly Jint.Engine _js;
     private readonly ToolCatalog _catalog = null!;   // null only while a declaration is read
     private readonly IUserToolSource? _users;
     private readonly IEngineDispatch _dispatch;
@@ -58,7 +58,7 @@ internal sealed class CatalogBridge
 
     private EditJournal? _stop;
 
-    public CatalogBridge(Engine js, ToolCatalog? catalog, IUserToolSource? users, IEngineDispatch dispatch,
+    public CatalogBridge(Jint.Engine js, ToolCatalog? catalog, IUserToolSource? users, IEngineDispatch dispatch,
         RunTransaction tx, ScriptClock clock, RunRequest request, CancellationToken ct)
     {
         _js = js;
@@ -150,7 +150,7 @@ internal sealed class CatalogBridge
                         _tx.Journal.BeforeCall(name, args);
                         _stop?.BeforeCall(name, args);
                     }
-                    _tx.Engine.SuspendHistory();
+                    _tx.History.Suspend();
                 }
                 else if (EditJournal.Covered.Contains(name)) _tx.Journal.BeforeCall(name, args);
                 else _tx.Undoable = true;   // engine undo records it
@@ -183,7 +183,7 @@ internal sealed class CatalogBridge
             if (Listener && safety != Safety.Read)
                 _dispatch.InvokeAsync(() =>
                 {
-                    _tx.Engine.ResumeHistory();
+                    _tx.History.Resume();
                     _tx.Journal.AfterCall();
                     _stop?.AfterCall();
                     return true;

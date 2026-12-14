@@ -38,16 +38,15 @@ internal sealed class SynthInstrumentCard : IInstrumentCard
     public bool BodyOnly => true;
     public string Subtitle => "Subtractive";
 
-    public double WidthFor(IAudioEngine engine, int trackId) => InstrumentView.IsMini(engine, trackId) ? 260 : 700;
+    public double WidthFor(bool mini) => mini ? 260 : 700;
 
     // L: MIDI Learn · S/L. S: S/L only (the shell keeps the same, narrower, preset picker).
     public Control? HeaderAccessory(DeviceCardContext ctx)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
-        if (InstrumentView.Index(e, t) < 0) return null;
+        if (ctx.EditInstrument().ViewIndex < 0) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        if (!InstrumentView.IsMini(e, t)) row.Children.Add(MidiCardHeader.LearnButton(ctx));
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, () => InstrumentView.IsMini(e, t), m => InstrumentView.SetMini(e, t, m)));
+        if (!ctx.InstrumentIsMini) row.Children.Add(MidiCardHeader.LearnButton(ctx));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, () => ctx.InstrumentIsMini, ctx.SetInstrumentMini));
         return row;
     }
 
@@ -83,23 +82,23 @@ internal sealed class SynthInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
-        float G(string id) => idx.TryGetValue(id, out var i) ? engine.PluginParamGet(track, -1, i) : 0f;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
+        float G(string id) => idx.TryGetValue(id, out var i) ? edit.Get(i) : 0f;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
 
-        bool mini = InstrumentView.IsMini(engine, track);
+        bool mini = ctx.InstrumentIsMini;
         var readouts = new List<Action>();          // everything that re-reads a param
         int tab = 0;                                // the open tab: 0 Osc · 1 Env · 2 Filter
         var bodies = new (Control Graph, Control Row)[TabNames.Length];
-        var osc = new SynthViz(SynthViz.K.Osc, engine, track, idx);
-        var env = new SynthViz(SynthViz.K.Adsr, engine, track, idx);
-        var flt = new SynthViz(SynthViz.K.Filter, engine, track, idx) { Mini = mini };
+        var osc = new SynthViz(SynthViz.K.Osc, edit, idx);
+        var env = new SynthViz(SynthViz.K.Adsr, edit, idx);
+        var flt = new SynthViz(SynthViz.K.Filter, edit, idx) { Mini = mini };
 
         void Refresh()
         {
@@ -119,7 +118,7 @@ internal sealed class SynthInstrumentCard : IInstrumentCard
             int n = names.Length;
             var seg = Segments(names, () => Sel(id, n), iv => { SetP(id, iv / (float)(n - 1)); Refresh(); }, out var sync);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;
         }
 
@@ -175,7 +174,7 @@ internal sealed class SynthInstrumentCard : IInstrumentCard
             out var velSync,
             liveLabel: () => G("velamp") > 1e-3f ? $"Vel → Vol  {NotaNum.Pct(G("velamp"))}" : Loc.T("device.synth.vel_vol_off"));
         readouts.Add(velSync);
-        if (I("velamp") is var vi and >= 0) MidiLearn.Bind(velSwitch, MidiTarget.PluginParam(track, -1, vi), "Vel → Vol");
+        if (I("velamp") is var vi and >= 0) edit.BindLearn(velSwitch, vi, "Vel → Vol");
 
         var envRow = Row(
             Knob("attack", "Attack", v => Secs(v, 0.001, 2.0)),
@@ -272,12 +271,12 @@ internal sealed class SynthInstrumentCard : IInstrumentCard
         {
             int pi = I(id);
             var row = SliderRow(label, () => G(id), v => { SetP(id, (float)v); Refresh(); }, text, out var sync,
-                begin: pi >= 0 ? () => engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id) : null,
-                end: pi >= 0 ? () => engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id) : null,
-                reset: pi >= 0 ? () => { SetP(id, engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+                begin: pi >= 0 ? () => edit.Begin(id) : null,
+                end: pi >= 0 ? () => edit.End(id) : null,
+                reset: pi >= 0 ? () => { SetP(id, edit.Default(pi)); Refresh(); } : null,
                 bipolar: bipolar, labelWidth: 42, valueWidth: 40);
             readouts.Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), id);
+            if (pi >= 0) edit.BindLearn(row, pi, id);
             return row;
         }
 
@@ -381,12 +380,12 @@ internal sealed class SynthInstrumentCard : IInstrumentCard
     }
 
 
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int active)
+    public string? VoiceLabel(InstrumentCardEditing edit, int active)
     {
-        int i = -1, pc = engine.PluginParamCount(trackId, -1);
-        for (int k = 0; k < pc; k++) if (engine.PluginParamId(trackId, -1, k) == "voicemode") { i = k; break; }
+        int i = -1, pc = edit.Count;
+        for (int k = 0; k < pc; k++) if (edit.Id(k) == "voicemode") { i = k; break; }
         if (i < 0) return null;
-        int mode = Math.Clamp((int)Math.Round(engine.PluginParamGet(trackId, -1, i) * 2), 0, 2);
+        int mode = Math.Clamp((int)Math.Round(edit.Get(i) * 2), 0, 2);
         return mode == 0 ? null : $"{Math.Min(active, 1)}/1";
     }
 

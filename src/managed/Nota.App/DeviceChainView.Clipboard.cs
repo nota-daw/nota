@@ -7,6 +7,7 @@
 // device can be pasted onto another track. Reorder is also possible by dragging a card's
 // ⠿ handle; an accent bar marks the drop gap within the same domain (MIDI FX / audio FX).
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -48,8 +49,8 @@ public sealed partial class DeviceChainView
     // Exactly one device: the single-device commands (Save preset, the instrument's own menu).
     private ChainSlot? SingleSelection => _sel.Count == 1 ? _sel.Members[0] : null;
 
-    private int MidiCount => _engine.TrackMidiEffectCount(_trackId);
-    private int FxCount => _engine.TrackDeviceCount(_trackId);
+    private int MidiCount => CurrentDevices?.MidiEffectCount ?? 0;
+    private int FxCount => CurrentDevices?.AudioEffectCount ?? 0;
 
     private void SelectDevice(ChainKind kind, int index, KeyModifiers mods = KeyModifiers.None)
     {
@@ -132,8 +133,8 @@ public sealed partial class DeviceChainView
         DeviceAddress? a = null;
         if (_trackId > 0 && _rackSel is { } r)
         {
-            var path = new RackPath(r.Chain, r.Index, r.Midi && r.Rack > MidiTarget.MidiRackBase);
-            a = r.Rack <= MidiTarget.MidiRackBase ? new DeviceAddress(_trackId, FocusSection.Midi, MidiTarget.MidiRackBase - r.Rack, path)
+            var path = new RackPath(r.Chain, r.Index, r.Midi && r.Rack > MidiEffectRack.AddressBase);
+            a = r.Rack <= MidiEffectRack.AddressBase ? new DeviceAddress(_trackId, FocusSection.Midi, MidiEffectRack.IndexFromAddress(r.Rack), path)
               : r.Rack < 0 ? new DeviceAddress(_trackId, FocusSection.Instrument, -1, path)
               : new DeviceAddress(_trackId, FocusSection.Audio, r.Rack, path);
         }
@@ -162,8 +163,9 @@ public sealed partial class DeviceChainView
     // so the preset label in _clip rides along only while the clipboard still holds the track's copy.
     private bool _clipFromTrack;
     internal void RackCopied() => _clipFromTrack = false;
-    private ChainKind ClipKind => _engine.DeviceClipboardKind() switch { 1 => ChainKind.Effect, 2 => ChainKind.Midi, _ => ChainKind.Instrument };
-    private bool CanPaste => _trackId > 0 && _engine.DeviceClipboardKind() != 0;
+    private int ClipboardKind => (CurrentDevices ?? _tracks.Master.Devices).DeviceClipboardKind;
+    private ChainKind ClipKind => ClipboardKind switch { 1 => ChainKind.Effect, 2 => ChainKind.Midi, _ => ChainKind.Instrument };
+    private bool CanPaste => _trackId > 0 && ClipboardKind != 0;
 
     private void CopySelectedDevice() => TryCopySelectedDevice();
 
@@ -172,14 +174,15 @@ public sealed partial class DeviceChainView
     private bool TryCopySelectedDevice()
     {
         if (!HasDeviceSelection) return false;
+        if (CurrentDevices is not { } d) return false;
         if (SingleSelection is { } one)
         {
             var k = KindOf(one.Section); int di = one.Index;
             bool ok = k switch
             {
-                ChainKind.Instrument => _engine.CopyInstrument(_trackId),
-                ChainKind.Effect => _engine.CopyDevice(_trackId, di),
-                _ => _engine.CopyMidiEffect(_trackId, di),
+                ChainKind.Instrument => d.CopyInstrument(),
+                ChainKind.Effect => d.CopyAudioEffect(di),
+                _ => d.CopyMidiEffect(di),
             };
             if (!ok) return false;
             _clipFromTrack = true;
@@ -187,7 +190,7 @@ public sealed partial class DeviceChainView
             _clip = new DeviceClip { Kind = k, Preset = ex.Preset, PresetId = ex.PresetId };
             return true;
         }
-        if (_engine.CopyDevices(_trackId, _sel.Indices(DeviceSection.Midi).ToArray(), _sel.HasInstrument,
+        if (d.CopyDevices(_sel.Indices(DeviceSection.Midi).ToArray(), _sel.HasInstrument,
                 _sel.Indices(DeviceSection.Audio).ToArray()) < 0)
             return false;
         _clipFromTrack = false; _clip = null;
@@ -201,16 +204,17 @@ public sealed partial class DeviceChainView
         if (_sel.HasInstrument) { TrackDeleteRequested?.Invoke(_trackId, false, _sel.Count); return; }
         if (SingleSelection is { } one) { RemoveDeviceAt(KindOf(one.Section), one.Index); return; }
         int n = _sel.Count;
-        _engine.BeginUndoGroup();
+        if (CurrentDevices is not { } d) return;
+        _history?.BeginGroup();
         try
         {
             // Highest index first, so the ones still to go keep theirs.
             foreach (int i in _sel.Indices(DeviceSection.Audio).OrderByDescending(i => i))
-            { _engine.RemoveDevice(_trackId, i); ExtrasRemoved(ChainKind.Effect, i); }
+            { d.RemoveAudioEffect(i); ExtrasRemoved(ChainKind.Effect, i); }
             foreach (int i in _sel.Indices(DeviceSection.Midi).OrderByDescending(i => i))
-            { _engine.RemoveMidiEffect(_trackId, i); ExtrasRemoved(ChainKind.Midi, i); }
+            { d.RemoveMidiEffect(i); ExtrasRemoved(ChainKind.Midi, i); }
         }
-        finally { _engine.EndUndoGroup(); }
+        finally { _history?.EndGroup(); }
         ClearDeviceSelection();
         StatusMessage?.Invoke(Loc.F("device_chain.clipboard.deleted_devices", n));
         Rebuild(); Changed?.Invoke();
@@ -221,8 +225,9 @@ public sealed partial class DeviceChainView
     private void RemoveDeviceAt(ChainKind k, int di)
     {
         if (k == ChainKind.Instrument) { TrackDeleteRequested?.Invoke(_trackId, false, 1); return; }
-        if (k == ChainKind.Effect) _engine.RemoveDevice(_trackId, di);
-        else if (k == ChainKind.Midi) _engine.RemoveMidiEffect(_trackId, di);
+        if (CurrentDevices is not { } d) return;
+        if (k == ChainKind.Effect) d.RemoveAudioEffect(di);
+        else if (k == ChainKind.Midi) d.RemoveMidiEffect(di);
         else return;
         ExtrasRemoved(k, di);
         RemapSelection(k, i => i == di ? -1 : i > di ? i - 1 : i);   // the selection stays on its own devices
@@ -256,7 +261,8 @@ public sealed partial class DeviceChainView
         if (!HasEffectSelection) return;
         var copies = new List<(ChainKind Kind, int Index)>();
         bool failed = false;
-        _engine.BeginUndoGroup();
+        if (CurrentDevices is not { } d) return;
+        _history?.BeginGroup();
         try
         {
             foreach (var k in new[] { ChainKind.Effect, ChainKind.Midi })
@@ -269,7 +275,7 @@ public sealed partial class DeviceChainView
                     {
                         int end = k == ChainKind.Midi ? MidiCount : FxCount;
                         int src = a + i;
-                        int newIdx = k == ChainKind.Midi ? _engine.DuplicateMidiEffect(_trackId, src) : _engine.DuplicateDevice(_trackId, src);
+                        int newIdx = k == ChainKind.Midi ? d.DuplicateMidiEffect(src) : d.DuplicateAudioEffect(src);
                         if (newIdx < 0) { failed = true; continue; }
                         if (newIdx < end) ExtrasMoved(k, end, newIdx);
                         TrackExtras().Remove(ExtraKey(k, newIdx));
@@ -277,7 +283,7 @@ public sealed partial class DeviceChainView
                         int to = b + 1 + i;   // after the run and the copies before it
                         if (newIdx != to)
                         {
-                            if (k == ChainKind.Midi) _engine.MoveMidiEffect(_trackId, newIdx, to); else _engine.MoveDevice(_trackId, newIdx, to);
+                            if (k == ChainKind.Midi) d.MoveMidiEffect(newIdx, to); else d.MoveAudioEffect(newIdx, to);
                             ExtrasMoved(k, newIdx, to);
                         }
                         var copy = Extra(k, to); copy.Preset = from.Preset; copy.PresetId = from.PresetId;
@@ -290,7 +296,7 @@ public sealed partial class DeviceChainView
                 }
             }
         }
-        finally { _engine.EndUndoGroup(); }
+        finally { _history?.EndGroup(); }
         if (failed) StatusMessage?.Invoke(Loc.T("device_chain.clipboard.some_devices_cant_be_duplicated"));
         if (copies.Count > 0) SelectDevices(copies);
         Rebuild(); Changed?.Invoke();
@@ -318,8 +324,8 @@ public sealed partial class DeviceChainView
 
     private void PasteDevice()
     {
-        if (!CanPaste) return;
-        if (_engine.DeviceClipboardKind() == 4) { PasteDevices(); return; }
+        if (!CanPaste || CurrentDevices is not { } d) return;
+        if (ClipboardKind == 4) { PasteDevices(); return; }
         var c = _clipFromTrack && _clip is { } own && own.Kind == ClipKind ? own : new DeviceClip { Kind = ClipKind };
         if (c.Kind == ChainKind.Instrument) { PasteInstrument(c); return; }
         if (c.Kind != ChainKind.Effect && c.Kind != ChainKind.Midi) return;
@@ -327,7 +333,7 @@ public sealed partial class DeviceChainView
         int at = PasteAt(SectionOf(c.Kind));
         int end = c.Kind == ChainKind.Midi ? MidiCount : FxCount;
         if (at > end) at = -1;
-        int newIdx = c.Kind == ChainKind.Midi ? _engine.PasteMidiEffect(_trackId, at) : _engine.PasteDevice(_trackId, at);
+        int newIdx = c.Kind == ChainKind.Midi ? d.PasteMidiEffect(at) : d.PasteAudioEffect(at);
         if (newIdx < 0) return;
         // A fresh slot: drop any stale entry, and let the extras after it shift up with their devices.
         if (newIdx < end) ExtrasMoved(c.Kind, end, newIdx);
@@ -341,9 +347,10 @@ public sealed partial class DeviceChainView
     // selected device there (else at the end), an instrument replaces this track's; one undo step.
     private void PasteDevices()
     {
+        if (CurrentDevices is not { } d) return;
         int mEnd = MidiCount, fEnd = FxCount;
         int midiAt = PasteAt(DeviceSection.Midi), fxAt = PasteAt(DeviceSection.Audio);
-        int n = _engine.PasteDevices(_trackId, midiAt, fxAt, out int skipped);
+        int n = d.PasteDevices(midiAt, fxAt, out int skipped);
         if (n < 0) { StatusMessage?.Invoke(n == -3 ? Loc.T("device_chain.clipboard.couldnt_paste_a_device_failed") : Loc.T("device_chain.clipboard.nothing_to_paste")); return; }
         if (n == 0) { StatusMessage?.Invoke(Loc.T("device_chain.clipboard.this_track_cant_take_the")); return; }
         int km = MidiCount - mEnd, kf = FxCount - fEnd;
@@ -366,13 +373,14 @@ public sealed partial class DeviceChainView
     private void PasteInstrument(DeviceClip c)
     {
         if (HasDeviceSelection && !_sel.HasInstrument) { StatusMessage?.Invoke(Loc.T("device_chain.clipboard.paste_an_instrument_on_an")); return; }
-        int r = _engine.PasteInstrument(_trackId);
+        if (CurrentDevices is not { } d) return;
+        int r = d.PasteInstrument();
         if (r == -2) { StatusMessage?.Invoke(Loc.T("device_chain.clipboard.only_an_instrument_track_takes_2")); return; }
         if (r < 0) { StatusMessage?.Invoke(Loc.T("device_chain.clipboard.couldnt_paste_the_instrument")); return; }
         ForgetInstrumentState(_trackId);
         var ex = Extra(ChainKind.Instrument, -1); ex.Preset = c.Preset; ex.PresetId = c.PresetId;
         SelectDevices(new[] { (ChainKind.Instrument, -1) });
-        StatusMessage?.Invoke(Loc.F("device_chain.clipboard.pasted", _engine.DeviceName(_trackId, -1)));
+        StatusMessage?.Invoke(Loc.F("device_chain.clipboard.pasted", d.GetAudioEffectName(-1)));
         Rebuild(); Changed?.Invoke();
     }
 
@@ -382,11 +390,11 @@ public sealed partial class DeviceChainView
     // what is selected (DeviceSelection.Shape); links on the devices follow them (specs/044).
 
     // A one-chain rack card the selection can ungroup: its chain count (0 when not a rack).
-    private int RackChains(ChainSlot s) => s.Section switch
+    private int RackChains(ChainSlot s) => CurrentTrack is not { } track ? 0 : s.Section switch
     {
-        DeviceSection.Audio => _engine.TrackDeviceBuiltinKind(_trackId, s.Index) == 5 ? _engine.RackDevChainCount(_trackId, s.Index) : 0,
-        DeviceSection.Midi => _engine.MidiEffectKind(_trackId, s.Index) == 6 ? _engine.MidiRackChainCount(_trackId, s.Index) : 0,
-        _ => _engine.TrackInstrumentKind(_trackId) == 3 ? _engine.RackChainCount(_trackId) : 0,
+        DeviceSection.Audio => track.Devices.GetAudioEffectBuiltinKind(s.Index) == 5 ? track.Devices.EffectRackAt(s.Index).ChainCount : 0,
+        DeviceSection.Midi => track.Devices.GetMidiEffectKind(s.Index) == 6 ? track.Devices.MidiRackAt(s.Index).ChainCount : 0,
+        _ => track.Devices.InstrumentKind == 3 ? track.Rack.ChainCount : 0,
     };
     private bool SelectedIsRack => SingleSelection is { } s && RackChains(s) > 0;
     private GroupShape SelectionShape => _sel.Shape(MidiCount, FxCount);
@@ -413,7 +421,7 @@ public sealed partial class DeviceChainView
             if (TrackExtras().TryGetValue(ExtraKey(KindOf(m.Section), m.Index), out var ex)) wrapped.Add(ex);
         int n = _sel.Count;
         string first = n == 1 && SingleSelection is { } one ? CardName(KindOf(one.Section), one.Index) : "";
-        int r = _engine.GroupDevices(_trackId, shape.MidiFirst, shape.MidiCount, shape.WithInstrument, shape.FxFirst, shape.FxCount);
+        int r = CurrentDevices?.GroupDevices(shape.MidiFirst, shape.MidiCount, shape.WithInstrument, shape.FxFirst, shape.FxCount) ?? -1;
         bool ok = shape.WithInstrument ? r == -1 : r >= 0 || r <= -1000;
         if (!ok) { StatusMessage?.Invoke(GroupRefusalText(r)); return; }
         ChainKind rackKind; int rackIdx; string rackName;
@@ -452,7 +460,7 @@ public sealed partial class DeviceChainView
     }
 
     private string CardName(ChainKind k, int di)
-        => k == ChainKind.Midi ? _engine.MidiEffectName(_trackId, di) : _engine.DeviceName(_trackId, k == ChainKind.Instrument ? -1 : di);
+        => CurrentDevices is not { } d ? "" : k == ChainKind.Midi ? d.GetMidiEffectName(di) : d.GetAudioEffectName(k == ChainKind.Instrument ? -1 : di);
 
     private void UngroupSelectedDevice()
     {
@@ -461,7 +469,8 @@ public sealed partial class DeviceChainView
         var k = KindOf(s.Section);
         TrackExtras().TryGetValue(ExtraKey(k, s.Index), out var rex);
         int mBefore = MidiCount, fBefore = FxCount;
-        int n = _engine.UngroupRack(_trackId, FamilyOf(k), k == ChainKind.Instrument ? 0 : s.Index, out var dropped);
+        int dropped = 0;
+        int n = CurrentDevices?.UngroupRack((int)FamilyOf(k), k == ChainKind.Instrument ? 0 : s.Index, out dropped) ?? -1;
         if (n < 0)
         {
             StatusMessage?.Invoke((UngroupRefusal)n switch
@@ -503,7 +512,7 @@ public sealed partial class DeviceChainView
         }
         SelectDevices(restored);
         string msg = n == 1 ? Loc.T("device_chain.clipboard.took_the_device_out_of") : Loc.F("device_chain.clipboard.took_devices_out_of_the", n);
-        if (dropped != UngroupDropped.None) msg += Loc.T("device_chain.clipboard.its_macros_and_chain_settings");
+        if ((UngroupDropped)dropped != UngroupDropped.None) msg += Loc.T("device_chain.clipboard.its_macros_and_chain_settings");
         StatusMessage?.Invoke(msg);
         Rebuild(); Changed?.Invoke();
     }
@@ -553,9 +562,9 @@ public sealed partial class DeviceChainView
         var flyout = new MenuFlyout();
         string name = kind switch
         {
-            ChainKind.Instrument => _engine.DeviceName(_trackId, -1),
-            ChainKind.Midi => _engine.MidiEffectName(_trackId, di),
-            _ => _engine.DeviceName(_trackId, di),
+            ChainKind.Instrument => CurrentDevices?.GetAudioEffectName(-1) ?? "",
+            ChainKind.Midi => CurrentDevices?.GetMidiEffectName(di) ?? "",
+            _ => CurrentDevices?.GetAudioEffectName(di) ?? "",
         };
         string badge = kind switch
         {
@@ -574,14 +583,14 @@ public sealed partial class DeviceChainView
                 new Control[] { ReplaceInstrumentMenu() },
                 new Control[]
                 {
-                    MenuKit.Item(Loc.T("common.save_preset"), GlyphKind.Save, () => PresetSaveRequested?.Invoke(-1)),
+                    MenuKit.Item(Loc.T("common.save_preset"), GlyphKind.Save, () => RequestTrackPresetSave(-1)),
                     PagesItem(DeviceAddress.Instrument(_trackId)),
                 },
                 new Control[]
                 {
                     MenuKit.Item(Loc.T("common.copy"), GlyphKind.Copy, CopySelectedDevice, MenuKit.CopyKey),
                     MenuKit.Item(Loc.T("common.cut"), GlyphKind.Cut, CutSelectedDevice, MenuKit.CutKey),
-                    MenuKit.Item(Loc.T("common.paste"), GlyphKind.Paste, PasteDevice, MenuKit.PasteKey, _engine.DeviceClipboardKind() == 3),
+                    MenuKit.Item(Loc.T("common.paste"), GlyphKind.Paste, PasteDevice, MenuKit.PasteKey, ClipboardKind == 3),
                 },
                 MoveToTrackGroup(kind, di),
                 new Control[] { GroupItem() },
@@ -593,7 +602,8 @@ public sealed partial class DeviceChainView
         MenuKit.AddGroups(flyout.Items,
             new Control[]
             {
-                MenuKit.Item(Loc.T("common.save_preset"), GlyphKind.Save, () => PresetSaveRequested?.Invoke(kind == ChainKind.Midi ? PresetService.MidiEffectBase - di : di)),
+                MenuKit.Item(Loc.T("common.save_preset"), GlyphKind.Save, () =>
+                    PresetSaveRequested?.Invoke(kind == ChainKind.Midi ? PresetSurfaceKind.MidiEffect : PresetSurfaceKind.Effect, di)),
                 PagesItem(new DeviceAddress(_trackId, kind == ChainKind.Midi ? FocusSection.Midi : FocusSection.Audio, di)),
             },
             new Control[]
@@ -672,11 +682,11 @@ public sealed partial class DeviceChainView
         switch (group)
         {
             case Nota.Presentation.Assistant.DeviceGroup.Instrument:
-                return _engine.TrackInstrumentKind(_trackId) == engineKind ? _instrumentCard : null;
+                return CurrentDevices?.InstrumentKind == engineKind ? _instrumentCard : null;
             case Nota.Presentation.Assistant.DeviceGroup.MidiEffect:
-                return DomainCards(ChainKind.Midi).FirstOrDefault(c => c.Tag is DevTag t && _engine.MidiEffectKind(_trackId, t.Index) == engineKind);
+                return DomainCards(ChainKind.Midi).FirstOrDefault(c => c.Tag is DevTag t && CurrentDevices?.GetMidiEffectKind(t.Index) == engineKind);
             default:
-                return DomainCards(ChainKind.Effect).FirstOrDefault(c => c.Tag is DevTag t && _engine.TrackDeviceBuiltinKind(_trackId, t.Index) == engineKind);
+                return DomainCards(ChainKind.Effect).FirstOrDefault(c => c.Tag is DevTag t && CurrentDevices?.GetAudioEffectBuiltinKind(t.Index) == engineKind);
         }
     }
 
@@ -742,8 +752,9 @@ public sealed partial class DeviceChainView
             int to = gap > from ? gap - 1 : gap;
             to = Math.Clamp(to, 0, m - 1);
             if (to == from) return;
-            if (kindL == ChainKind.Midi) _engine.MoveMidiEffect(_trackId, from, to);
-            else _engine.MoveDevice(_trackId, from, to);
+            if (CurrentDevices is not { } d) return;
+            if (kindL == ChainKind.Midi) d.MoveMidiEffect(from, to);
+            else d.MoveAudioEffect(from, to);
             ExtrasMoved(kindL, from, to);
             SelectDevices(new[] { (kindL, to) });
             Rebuild(); Changed?.Invoke();
@@ -761,19 +772,20 @@ public sealed partial class DeviceChainView
         var final = others.Take(at).Concat(group).Concat(others.Skip(at)).ToList();
         var cur = Enumerable.Range(0, m).ToList();
         if (cur.SequenceEqual(final)) return;
-        _engine.BeginUndoGroup();
+        if (CurrentDevices is not { } d) return;
+        _history?.BeginGroup();
         try
         {
             for (int p = 0; p < m; p++)
             {
                 if (cur[p] == final[p]) continue;
                 int from = cur.IndexOf(final[p]);
-                if (k == ChainKind.Midi) _engine.MoveMidiEffect(_trackId, from, p); else _engine.MoveDevice(_trackId, from, p);
+                if (k == ChainKind.Midi) d.MoveMidiEffect(from, p); else d.MoveAudioEffect(from, p);
                 ExtrasMoved(k, from, p);
                 int id = cur[from]; cur.RemoveAt(from); cur.Insert(p, id);
             }
         }
-        finally { _engine.EndUndoGroup(); }
+        finally { _history?.EndGroup(); }
         SelectDevices(Enumerable.Range(at, group.Count).Select(i => (k, i)));
         Rebuild(); Changed?.Invoke();
     }

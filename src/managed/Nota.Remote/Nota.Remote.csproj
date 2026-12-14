@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nota.Application\Nota.Application.csproj" />
+    <ProjectReference Include="..\Nota.Engine\Nota.Engine.csproj" />
   </ItemGroup>
 
   <!-- The phone app. `npm run build` in src/web/remote writes into wwwroot/, which is build

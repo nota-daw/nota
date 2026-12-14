@@ -69,7 +69,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
     private static readonly Dictionary<(int, string), List<int>> MatrixColPrefs = new();
     // LFO 1, LFO 2, Mod env, Velocity, Mod wheel, Pressure, Pad X (TwinMatrix.Sources indices).
     private static readonly int[] DefaultMatrixRows = { 1, 2, 6, 7, 13, 10, 15 };
-    private static IEnumerable<int> DefaultMatrixCols(IAudioEngine e, int track) => new[]
+    private static IEnumerable<int> DefaultMatrixCols() => new[]
     {
         1, // Morph
         Nota.Application.Twin.TwinMatrix.DestinationOfSide("ldcut"), Nota.Application.Twin.TwinMatrix.DestinationOfSide("mmcut"),
@@ -131,31 +131,32 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
 
     // Two sizes (the instrument's "view" param, InstrumentView): L — every tab — and S, the
     // performance view: Morph and the side switch, the pad, and four sound knobs.
-    public double WidthFor(IAudioEngine engine, int trackId) => InstrumentView.IsMini(engine, trackId) ? 260 : CardWidth;
+    public double WidthFor(bool mini) => mini ? 260 : CardWidth;
     public Control? HeaderAccessory(DeviceCardContext ctx)
-        => MidiCardHeader.SizeToggle(ctx, () => InstrumentView.IsMini(ctx.Engine, ctx.TrackId), m => InstrumentView.SetMini(ctx.Engine, ctx.TrackId, m));
+        => MidiCardHeader.SizeToggle(ctx, () => ctx.InstrumentIsMini, ctx.SetInstrumentMini);
 
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int active)
+    public string? VoiceLabel(InstrumentCardEditing edit, int active)
     {
-        int n = engine.PluginParamCount(trackId, -1);
+        int n = edit.Count;
         for (int i = 0; i < n; i++)
-            if (engine.PluginParamId(trackId, -1, i) == "voices")
-                return $"{active}/{Voices(engine.PluginParamGet(trackId, -1, i))}";
+            if (edit.Id(i) == "voices")
+                return $"{active}/{Voices(edit.Get(i))}";
         return null;
     }
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
+        if (edit.Instrument is not { } instrument) return new Border();
         int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
-        float G(string id) => I(id) is var i and >= 0 ? engine.PluginParamGet(track, -1, i) : 0f;
-        void SetP(string id, float v) { if (I(id) is var i and >= 0) engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f)); }
-        void Begin(string id) { if (I(id) >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
-        void End(string id) { if (I(id) >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); }
+        float G(string id) => I(id) is var i and >= 0 ? edit.Get(i) : 0f;
+        void SetP(string id, float v) { if (I(id) is var i and >= 0) edit.Set(i, Math.Clamp(v, 0f, 1f)); }
+        void Begin(string id) { if (I(id) >= 0) edit.Begin(id); }
+        void End(string id) { if (I(id) >= 0) edit.End(id); }
         // A one-shot change (a switch, a segment, a reset): its own undo step and automation write.
         void Once(string id, float v) { Begin(id); SetP(id, v); End(id); }
         int Sel(string id, int n) => Math.Clamp((int)Math.Round(G(id) * (n - 1)), 0, n - 1);
@@ -199,16 +200,16 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             var value = new TextBlock { Text = fmt(G(id)), Foreground = TextPrimary };
             var knob = new Knob(G(id), 1.0)
             {
-                Accent = true, ArcColor = arc, Default = engine.InstrumentParamDefault(track, pi),
+                Accent = true, ArcColor = arc, Default = edit.Default(pi),
                 Width = size, Height = size,
             };
             knob.Format = v => fmt((float)v);
-            knob.ValueChanged += v => { engine.PluginParamSet(track, -1, pi, (float)v); value.Text = fmt((float)v); Refresh(); };
+            knob.ValueChanged += v => { edit.Set(pi, (float)v); value.Text = fmt((float)v); Refresh(); };
             knob.GestureBegin += () => Begin(id);
             knob.GestureEnd += () => End(id);
             if (rows is null) ctx.AddInstFader(pi, knob, value, fmt);
             else rows.Add(() => { if (!knob.Dragging) { knob.Value = G(id); value.Text = fmt(G(id)); } });
-            MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            edit.BindLearn(knob, pi, edit.Name(pi));
             if (id.StartsWith(Side, StringComparison.Ordinal) && I(Other + id[Side.Length..]) >= 0)
             {
                 string oid = Other + id[Side.Length..];
@@ -232,7 +233,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             int n = names.Length;
             var seg = Segments(names, () => Sel(id, n), iv => SetParam(id, iv / (float)(n - 1)), out var sync, padX: padX);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, edit.Name(pi));
             return seg;
         }
 
@@ -240,7 +241,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         {
             var host = Switch(label, () => G(id) >= 0.5f, () => SetParam(id, G(id) >= 0.5f ? 0f : 1f), out var sync);
             readouts.Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(host, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            if (I(id) is var pi and >= 0) edit.BindLearn(host, pi, edit.Name(pi));
             return host;
         }
 
@@ -280,12 +281,12 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         Control PSlider(string id, string label, Func<float, string> fmt, string[] marks, bool bare = false, double labelW = 38, double valueW = 34)
         {
             if (!idx.TryGetValue(id, out var pi)) return new Panel();
-            float def = engine.InstrumentParamDefault(track, pi);
+            float def = edit.Default(pi);
             var row = SliderRow(bare ? "" : label, () => G(id), v => { SetP(id, (float)v); Refresh(); }, () => bare ? "" : fmt(G(id)), out var sync,
                 begin: () => Begin(id), end: () => End(id), reset: () => { Begin(id); SetP(id, def); End(id); Refresh(); },
                 labelWidth: bare ? 0 : labelW, valueWidth: bare ? 0 : valueW);
             readouts.Add(sync);
-            MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), engine.PluginParamName(track, -1, pi));
+            edit.BindLearn(row, pi, edit.Name(pi));
             ToolTip.SetTip(row, label);
             return new StackPanel { Spacing = 0, Children = { row, SliderMarks(marks, bare ? 0 : labelW + 8, bare ? 8 : valueW + 8) } };
         }
@@ -321,7 +322,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         // instrument's output spectrum behind it.
         TwinFilterView FilterGraph(double w, double h)
         {
-            var g = new TwinFilterView { Width = w, Height = h, Spectrum = new FilterSpectrum(engine, track) };
+            var g = new TwinFilterView { Width = w, Height = h, Spectrum = new FilterSpectrum(edit) };
             g.Get = G; g.Set = (id, v) => { SetP(id, v); Refresh(); }; g.Begin = Begin; g.End = End;
             g.Bind(Side);
             readouts.Add(g.Refresh);
@@ -390,7 +391,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             var sb = mod ? Sl(S(e + "vel"), "Velocity", Pct) : Sl(S(e + "curve"), "Curve", Pct);
             pair.Children.Add(sa); Grid.SetColumn(sb, 1); pair.Children.Add(sb);
             var knobs = pair;
-            var view = new VoltEnv(engine, track) { Height = EnvGraphH, MinHeight = 60 };
+            var view = new VoltEnv(edit) { Height = EnvGraphH, MinHeight = 60 };
             (int, string) Q(string id) => (I(S(id)), S(id));
             view.Target(title, Q(e + "a"), Q(e + "d"), Q(e + "s"), Q(e + "r"));
             view.Shape(Q(e + "dcurve"), Q(e + "rcurve"), Q(e + "exp"));
@@ -409,7 +410,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             var envScope = new float[ScEnvUp + 6];
             ctx.AddDeviceRefresher(() =>
             {
-                if (tab != EnvTabIx || engine.InstrumentScope(track, envScope) < envScope.Length) return;
+                if (tab != EnvTabIx || edit.ReadScope(envScope) < envScope.Length) return;
                 int b = partIx == 0 ? ScEnvLo : ScEnvUp;
                 for (int k = 0; k < 3; k++) envViews[k].SetPlay((int)envScope[b + k * 2], envScope[b + k * 2 + 1]);
             });
@@ -434,7 +435,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             switches.Children.Add(sw); switches.Children.Add(mode);
             var shapes = Segments(LfoShapes, () => Sel(S(l + "shape"), 6), iv => SetParam(S(l + "shape"), iv / 5f), out var shapeSync, fill: true, padX: 2);
             readouts.Add(shapeSync);
-            if (I(S(l + "shape")) is var si and >= 0) MidiLearn.Bind(shapes, MidiTarget.PluginParam(track, -1, si), engine.PluginParamName(track, -1, si));
+            if (I(S(l + "shape")) is var si and >= 0) edit.BindLearn(shapes, si, edit.Name(si));
             var knobs = n == 3
                 ? Row(rateCell, divCell, PKnob(S(l + "fade"), "Fade", Fade, cellW: kw), PKnob(S(l + "amt"), "Amount", Pct, cellW: kw, arc: Teal),
                     PKnob(S("lfo3sym"), "Symmetry", Pct, cellW: kw), PKnob(S("lfo3curve"), "Curve", Bip, cellW: kw))
@@ -474,9 +475,9 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             pad.ZChanged = z => { SetP("padz", (float)z); Refresh(); };
             pad.GestureBegin = () => { Begin("padx"); Begin("pady"); Begin("padz"); };
             pad.GestureEnd = () => { End("padx"); End("pady"); End("padz"); };
-            pad.Reset = () => { engine.BeginUndoGroup(); Once("padx", 0.5f); Once("pady", 0.5f); engine.EndUndoGroup(); Refresh(); };
+            pad.Reset = () => { instrument.History.BeginGroup(); Once("padx", 0.5f); Once("pady", 0.5f); instrument.History.EndGroup(); Refresh(); };
             readouts.Add(() => pad.SetValues(G("padx"), G("pady"), G("padz")));
-            if (I("padx") is var pi and >= 0) MidiLearn.Bind(pad, MidiTarget.PluginParam(track, -1, pi), "Pad X");
+            if (I("padx") is var pi and >= 0) edit.BindLearn(pad, pi, "Pad X");
             var legendText = new TextBlock { FontSize = NotaType.KnobValue, FontFamily = NotaFonts.ValuesFamily, Foreground = TextSecondary, HorizontalAlignment = HorizontalAlignment.Center };
             readouts.Add(() => legendText.Text = $"X {Bip(G("padx"))} · Y {Bip(G("pady"))} · Z {Pct(G("padz"))}");
             ToolTip.SetTip(pad, Loc.T("device.twin.pad_hint"));
@@ -508,8 +509,8 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             for (int k = 1; k < Nota.Application.Twin.TwinMatrix.DestinationCount; k++)
             {
                 int kv = k;
-                string name = Nota.Application.Twin.TwinMatrix.DestinationName(engine, track, k);
-                string grp = Nota.Application.Twin.TwinMatrix.DestinationGroup(engine, track, k);
+                string name = Nota.Application.Twin.TwinMatrix.DestinationName(instrument, k);
+                string grp = Nota.Application.Twin.TwinMatrix.DestinationGroup(instrument, k);
                 var mi = new MenuItem { Header = grp.Length > 0 ? name[(grp.Length + 1)..] : name };
                 mi.Click += (_, _) => pick(kv);
                 if (grp.Length == 0) { f.Items.Add(mi); continue; }
@@ -575,7 +576,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             Height = 150,
             Corner = Loc.T("device.twin.matrix_corner"),
             SourceName = k => k >= 0 && k < Nota.Application.Twin.TwinMatrix.Sources.Length ? Nota.Application.Twin.TwinMatrix.Sources[k] : "",
-            DestinationName = k => Nota.Application.Twin.TwinMatrix.DestinationName(engine, track, k),
+            DestinationName = k => Nota.Application.Twin.TwinMatrix.DestinationName(instrument, k),
         };
         var routeCount = new TextBlock { FontSize = NotaType.KnobValue, FontFamily = NotaFonts.ValuesFamily, Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
         var offGridText = new TextBlock { FontSize = NotaType.KnobLabel, Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
@@ -585,7 +586,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         {
             var cells = Cells();
             Fit(visRows, cells.Select(c => c.Src), DefaultMatrixRows, GridRows, MaxRows, keepRow);
-            Fit(visCols, cells.Select(c => c.Dst), DefaultMatrixCols(engine, track), GridCols, MaxCols, keepCol);
+            Fit(visCols, cells.Select(c => c.Dst), DefaultMatrixCols(), GridCols, MaxCols, keepCol);
             matrix.Set(visRows.ToArray(), visCols.ToArray(), cells);
             routeCount.Text = $"{cells.Count} / {Nota.Application.Twin.TwinMatrix.Slots}";
             hidden = cells.Where(c => !visRows.Contains(c.Src) || !visCols.Contains(c.Dst)).ToList();
@@ -623,14 +624,14 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         {
             int k = Slot(s, d);
             creating = k <= 0;
-            if (creating) engine.BeginUndoGroup();
+            if (creating) instrument.History.BeginGroup();
             else { gestId = $"{Part}{sideKey}.m{k}amt"; Begin(gestId); }
         };
         matrix.GestureEnd += (s, d) =>
         {
             if (gestId is not null) End(gestId);
             if (gestOther is not null) End(gestOther);
-            if (creating) engine.EndUndoGroup();
+            if (creating) instrument.History.EndGroup();
             gestId = gestOther = null;
             creating = false;
         };
@@ -639,7 +640,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             int k = Slot(s, d);
             if (k <= 0)
             {
-                k = Nota.Application.Twin.TwinMatrix.Add(engine, track, s, d, v, v, PartKey);
+                k = Nota.Application.Twin.TwinMatrix.Add(instrument, s, d, v, v, PartKey);
                 if (k <= 0) { ctx.Status(Loc.T("device.twin.matrix_full_64_routes")); return; }
                 if (creating)
                 {
@@ -656,7 +657,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         matrix.Removed += (s, d) =>
         {
             int k = Slot(s, d);
-            if (k > 0) Nota.Application.Twin.TwinMatrix.Remove(engine, track, k, PartKey);
+            if (k > 0) Nota.Application.Twin.TwinMatrix.Remove(instrument, k, PartKey);
             Refresh();
         };
         matrix.HeaderClicked += (isRow, i) =>
@@ -699,7 +700,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         }
         var modFxType = Segments(ModFxTypes, () => Sel(S("modfxtype"), 4), iv => SetParam(S("modfxtype"), iv / 3f), out var modFxTypeSync, fill: true, padX: 1, fontSize: 8);
         readouts.Add(modFxTypeSync);
-        if (I(S("modfxtype")) is var mti and >= 0) MidiLearn.Bind(modFxType, MidiTarget.PluginParam(track, -1, mti), engine.PluginParamName(track, -1, mti));
+        if (I(S("modfxtype")) is var mti and >= 0) edit.BindLearn(modFxType, mti, edit.Name(mti));
         var fxBody = Chain(
             Island("Mod FX", Toggle("On", S("modfxon")), 190, FxBody("modfxon",
                 modFxType, Graph(new TwinFxView(TwinFxView.Kind.ModFx), 174, 40),
@@ -723,7 +724,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         var grid = new TwinStepGrid { Height = 92 };
         int EditPat() => Sel("seq.pattern", 8);
         Nota.Application.Twin.TwinPatterns.Pattern? Pat() => pats?[EditPat()];
-        void LoadPats() { pats = Nota.Application.Twin.TwinPatterns.FromState(engine.GetPluginState(track, -1)); }
+        void LoadPats() { pats = Nota.Application.Twin.TwinPatterns.FromState(instrument.CaptureState()); }
         void SyncGrid()
         {
             grid.Pattern = Pat();
@@ -735,8 +736,8 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         }
         void SeqAct(Nota.Application.Twin.TwinPatterns.Act a, int iarg = 0, float farg = 0f)
         {
-            Nota.Application.Twin.TwinPatterns.Do(engine, track, Nota.Application.Twin.TwinPatterns.Act.SelectPattern, EditPat());
-            Nota.Application.Twin.TwinPatterns.Do(engine, track, a, iarg, farg);
+            Nota.Application.Twin.TwinPatterns.Do(instrument, Nota.Application.Twin.TwinPatterns.Act.SelectPattern, EditPat());
+            Nota.Application.Twin.TwinPatterns.Do(instrument, a, iarg, farg);
             LoadPats(); SyncGrid(); Refresh();
         }
         var stepInfo = new TextBlock { FontSize = NotaType.KnobValue, FontFamily = NotaFonts.ValuesFamily, Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center, Width = 130, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -754,8 +755,8 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         // layout — or another track), recording stops rather than staying armed out of sight.
         grid.DetachedFromVisualTree += (_, _) =>
         {
-            if (stepRec) Nota.Application.Twin.TwinPatterns.Do(engine, track, Nota.Application.Twin.TwinPatterns.Act.StepRecordArm, 0);
-            if (motionRec) Nota.Application.Twin.TwinPatterns.Do(engine, track, Nota.Application.Twin.TwinPatterns.Act.MotionRecordArm, -1);
+            if (stepRec) Nota.Application.Twin.TwinPatterns.Do(instrument, Nota.Application.Twin.TwinPatterns.Act.StepRecordArm, 0);
+            if (motionRec) Nota.Application.Twin.TwinPatterns.Do(instrument, Nota.Application.Twin.TwinPatterns.Act.MotionRecordArm, -1);
             stepRec = motionRec = false;
         };
 
@@ -800,23 +801,23 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         var recBtn = TextAction(Loc.T("common.record"), Loc.T("device.twin.step_record_play_a_chord"), () =>
         {
             stepRec = !stepRec;
-            Nota.Application.Twin.TwinPatterns.Do(engine, track, Nota.Application.Twin.TwinPatterns.Act.SelectPattern, EditPat());
-            Nota.Application.Twin.TwinPatterns.Do(engine, track, Nota.Application.Twin.TwinPatterns.Act.StepRecordArm, stepRec ? 1 : 0);
+            Nota.Application.Twin.TwinPatterns.Do(instrument, Nota.Application.Twin.TwinPatterns.Act.SelectPattern, EditPat());
+            Nota.Application.Twin.TwinPatterns.Do(instrument, Nota.Application.Twin.TwinPatterns.Act.StepRecordArm, stepRec ? 1 : 0);
             Refresh();
         });
         readouts.Add(() => Lit(recBtn, stepRec));
         var toClip = TextAction(Loc.T("device.twin.to_clip"), Loc.T("device.twin.write_this_pattern_as_a_midi_clip"), () =>
         {
-            double at = Math.Floor(engine.PositionBeats / 4.0) * 4.0;
+            double at = Math.Floor(ctx.EditBeat / 4.0) * 4.0;
             // A clip plays the parts as the keys do; say so when that isn't how the pattern plays.
-            switch (Nota.Application.Twin.TwinPatterns.ToClipBlock(engine, track, EditPat()))
+            switch (Nota.Application.Twin.TwinPatterns.ToClipBlock(instrument, EditPat()))
             {
                 case Nota.Application.Twin.TwinPatterns.ClipBlock.LayerOnePart: ctx.Status(Loc.T("device.twin.to_clip_layer_one_part")); return;
                 case Nota.Application.Twin.TwinPatterns.ClipBlock.SplitBothParts: ctx.Status(Loc.T("device.twin.to_clip_split_both_parts")); return;
                 case Nota.Application.Twin.TwinPatterns.ClipBlock.SplitOtherSide: ctx.Status(Loc.T("device.twin.to_clip_split_other_side")); return;
                 case Nota.Application.Twin.TwinPatterns.ClipBlock.InRack: ctx.Status(Loc.T("device.twin.to_clip_in_rack")); return;
             }
-            Nota.Application.Twin.TwinPatterns.ToClip(engine, track, EditPat(), at);
+            Nota.Application.Twin.TwinPatterns.ToClip(instrument, EditPat(), at);
             ctx.NotifyChanged(); Refresh();
         });
         var pagePick = Segments(new[] { "1–16", "17–32", "33–48", "49–64" }, () => page, k => { page = k; SyncGrid(); }, out var pageSync, padX: 3);
@@ -824,25 +825,25 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         var restBtn = TextAction(Loc.T("device.twin.rest"), Loc.T("device.twin.make_the_selected_step_a_rest"), () => { if (grid.Selected >= 0) SeqAct(Nota.Application.Twin.TwinPatterns.Act.ClearStep, grid.Selected); });
         var laneTargets = new List<(string Name, int Index)> { ("None", -1), ("Morph", I(Part + "morph")), ("Pad X", I("padx")), ("Pad Y", I("pady")), ("Pad Z", I("padz")) };
         foreach (var id in Nota.Application.Twin.TwinMatrix.SideDestinationIds)
-            if (I(Side + id) is var li and >= 0) laneTargets.Add((Nota.Application.Twin.TwinMatrix.DestinationName(engine, track, Nota.Application.Twin.TwinMatrix.DestinationOfSide(id)) + $" ({(sideIx == 0 ? "A" : "B")})", li));
+            if (I(Side + id) is var li and >= 0) laneTargets.Add((Nota.Application.Twin.TwinMatrix.DestinationName(instrument, Nota.Application.Twin.TwinMatrix.DestinationOfSide(id)) + $" ({(sideIx == 0 ? "A" : "B")})", li));
         var lanePick = Segments(new[] { "1", "2", "3", "4" }, () => laneSel, k =>
         {
             laneSel = k;
             // Recording moves with the lane: the engine pauses the lane being recorded, not the old one.
-            if (motionRec) Nota.Application.Twin.TwinPatterns.Do(engine, track, Nota.Application.Twin.TwinPatterns.Act.MotionRecordArm, laneSel);
+            if (motionRec) Nota.Application.Twin.TwinPatterns.Do(instrument, Nota.Application.Twin.TwinPatterns.Act.MotionRecordArm, laneSel);
             SyncGrid(); Refresh();
         }, out var laneSync, padX: 4);
         readouts.Add(laneSync);
         var targetPick = SeqPicker(() =>
             {
                 int tg = Pat()?.Lanes[laneSel].Target ?? -1;
-                return tg < 0 ? Loc.T("device.twin.no_target") : laneTargets.FirstOrDefault(x => x.Index == tg).Name ?? engine.PluginParamName(track, -1, tg);
+                return tg < 0 ? Loc.T("device.twin.no_target") : laneTargets.FirstOrDefault(x => x.Index == tg).Name ?? edit.Name(tg);
             }, Loc.T("device.twin.what_this_motion_lane_sets"), () => laneTargets.Select(x => x.Name).ToArray(),
             k => SeqAct(Nota.Application.Twin.TwinPatterns.Act.MotionTarget, laneSel << 16 | (laneTargets[k].Index < 0 ? 0xFFFF : laneTargets[k].Index)));
         var motionRecBtn = TextAction(Loc.T("device.twin.rec_motion"), Loc.T("device.twin.record_the_lane"), () =>
         {
             motionRec = !motionRec;
-            Nota.Application.Twin.TwinPatterns.Do(engine, track, Nota.Application.Twin.TwinPatterns.Act.MotionRecordArm, motionRec ? laneSel : -1);
+            Nota.Application.Twin.TwinPatterns.Do(instrument, Nota.Application.Twin.TwinPatterns.Act.MotionRecordArm, motionRec ? laneSel : -1);
             Refresh();
         });
         readouts.Add(() => Lit(motionRecBtn, motionRec));
@@ -855,12 +856,12 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         var seqScope = new float[32];
         ctx.AddDeviceRefresher(() =>
         {
-            if (engine.InstrumentScope(track, seqScope) < 25) return;
+            if (edit.ReadScope(seqScope) < 25) return;
             if ((int)seqScope[3] != seenRev) { seenRev = (int)seqScope[3]; LoadPats(); }
             int play = (int)seqScope[0];
-            if (stepRec) Nota.Application.Twin.TwinPatterns.Do(engine, track, Nota.Application.Twin.TwinPatterns.Act.StepRecordPoll);
+            if (stepRec) Nota.Application.Twin.TwinPatterns.Do(instrument, Nota.Application.Twin.TwinPatterns.Act.StepRecordPoll);
             if (motionRec && play >= 0 && play != lastPlay && Pat()?.Lanes[laneSel].Target is int tg and >= 0)
-                Nota.Application.Twin.TwinPatterns.Do(engine, track, Nota.Application.Twin.TwinPatterns.Act.MotionSet, laneSel << 8 | play, engine.PluginParamGet(track, -1, tg));
+                Nota.Application.Twin.TwinPatterns.Do(instrument, Nota.Application.Twin.TwinPatterns.Act.MotionSet, laneSel << 8 | play, edit.Get(tg));
             lastPlay = play;
             grid.PlayStep = play;
             grid.RecStep = (int)seqScope[24];
@@ -875,7 +876,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             knob.ValueChanged += v => { SetP("seq.swing", (float)v); value.Text = Pct((float)v); };
             knob.GestureBegin += () => Begin("seq.swing");
             knob.GestureEnd += () => End("seq.swing");
-            if (si >= 0) { ctx.AddInstFader(si, knob, value, Pct); MidiLearn.Bind(knob, MidiTarget.PluginParam(track, -1, si), "Sequencer Swing"); }
+            if (si >= 0) { ctx.AddInstFader(si, knob, value, Pct); edit.BindLearn(knob, si, "Sequencer Swing"); }
             value.Text = Pct(G("seq.swing"));
             return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { knob, value } };
         }
@@ -969,9 +970,9 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             var menu = new MenuItem(); // a holder: its items move into the flyout below
             if (layout != 0)
             {
-                Item(menu, Loc.T("device.twin.copy_lower_to_upper"), () => Nota.Application.Twin.TwinParts.Apply(engine, track, Nota.Application.Twin.TwinParts.Edit.CopyLowerToUpper));
-                Item(menu, Loc.T("device.twin.copy_upper_to_lower"), () => Nota.Application.Twin.TwinParts.Apply(engine, track, Nota.Application.Twin.TwinParts.Edit.CopyUpperToLower));
-                Item(menu, Loc.T("device.twin.swap_parts"), () => Nota.Application.Twin.TwinParts.Apply(engine, track, Nota.Application.Twin.TwinParts.Edit.Swap));
+                Item(menu, Loc.T("device.twin.copy_lower_to_upper"), () => Nota.Application.Twin.TwinParts.Apply(instrument, Nota.Application.Twin.TwinParts.Edit.CopyLowerToUpper));
+                Item(menu, Loc.T("device.twin.copy_upper_to_lower"), () => Nota.Application.Twin.TwinParts.Apply(instrument, Nota.Application.Twin.TwinParts.Edit.CopyUpperToLower));
+                Item(menu, Loc.T("device.twin.swap_parts"), () => Nota.Application.Twin.TwinParts.Apply(instrument, Nota.Application.Twin.TwinParts.Edit.Swap));
             }
             foreach (var (part, name) in new[] { ("lo", Loc.T("device.twin.load_into_lower")), ("up", Loc.T("device.twin.load_into_upper")) })
             {
@@ -981,7 +982,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
                     if (!p.IsInstrument || p.BuiltinKind != Nota.Application.Twin.TwinMatrix.Kind || ctx.Factory!.InstrumentParams(p.Id) is not { } prm) continue;
                     Item(sub, p.DisplayName, () =>
                     {
-                        Nota.Application.Twin.TwinParts.LoadIntoPart(engine, track, prm, part);
+                        Nota.Application.Twin.TwinParts.LoadIntoPart(instrument, prm, part);
                         EditParts[track] = part == "lo" ? 0 : 1;
                     });
                 }
@@ -993,7 +994,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
                     first = false;
                     Item(sub, title, () =>
                     {
-                        Nota.Application.Twin.TwinParts.LoadIntoPart(engine, track, prm, part);
+                        Nota.Application.Twin.TwinParts.LoadIntoPart(instrument, prm, part);
                         EditParts[track] = part == "lo" ? 0 : 1;
                     });
                 }
@@ -1021,7 +1022,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             var keyScope = new float[32];
             ctx.AddDeviceRefresher(() =>
             {
-                if (!learn || engine.InstrumentScope(track, keyScope) < 26) return;
+                if (!learn || edit.ReadScope(keyScope) < 26) return;
                 int k = (int)keyScope[25];
                 if (lastKey != int.MinValue && k >= 0 && k != lastKey) { learn = false; SetParam("splitkey", k / 127f); }
                 lastKey = k;
@@ -1142,7 +1143,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             col.Children.Add(ends);
             ctx.AddDeviceRefresher(() =>
             {
-                int got = engine.InstrumentScope(track, scope);
+                int got = edit.ReadScope(scope);
                 if (got < 23) return;
                 int cap = 4 + Math.Clamp((int)Math.Round(G("voices") * 8), 0, 8), lo = layout == 0 ? cap : LowerShare(G("share"), cap);
                 strip.Set(scope[6 + partIx], partIx == 0 ? scope.AsSpan(8, lo) : scope.AsSpan(8 + lo, cap - lo));
@@ -1172,7 +1173,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
                 b.PointerPressed += (_, e) =>
                 {
                     if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
-                    Nota.Application.Twin.TwinSides.Apply(engine, track, edit, PartKey);
+                    Nota.Application.Twin.TwinSides.Apply(instrument, edit, PartKey);
                     ctx.NotifyChanged();
                     ctx.RequestRebuild();
                     e.Handled = true;
@@ -1193,7 +1194,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         }
 
         // ---- assembly -----------------------------------------------------------
-        bool mini = InstrumentView.IsMini(engine, track);
+        bool mini = ctx.InstrumentIsMini;
         var morphPanel = Section(MorphColumn(!mini));
         morphPanel.Width = mini ? 64 : MorphW;
         var body = new Grid

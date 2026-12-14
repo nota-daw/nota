@@ -9,7 +9,9 @@
 
 using System.Diagnostics;
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
+using PluginLoadState = Nota.Engine.PluginLoadState;
 
 namespace Nota.SmokeTest;
 
@@ -68,14 +70,14 @@ internal static class PluginLoadTests
 
     private static int ScanProbe(string scratch, out string id)
     {
-        NotaEngine.SetDataDir(scratch);
+        Nota.Engine.Engine.SetDataDirectory(scratch);
         string fixture = Path.Combine(NativeDir, "nota-render-probe_artefacts", "Release", "VST3");
         string worker = Path.Combine(NativeDir, OperatingSystem.IsWindows() ? "nota-scanworker.exe" : "nota-scanworker");
         if (!Directory.Exists(fixture)) throw new DirectoryNotFoundException("Build nota-render-probe_VST3 before plug-in load tests.");
-        NotaEngine.ScanPlugins(worker, fixture, true);
-        int catalog = Enumerable.Range(0, NotaEngine.PluginCount)
-            .First(i => NotaEngine.PluginDescription(i)?.StartsWith("Nota Render Probe |") == true);
-        id = NotaEngine.PluginId(catalog) ?? "";
+        PluginHost.Scan(worker, fixture, true);
+        int catalog = Enumerable.Range(0, PluginHost.Count)
+            .First(i => PluginHost.GetDescription(i)?.StartsWith("Nota Render Probe |") == true);
+        id = PluginHost.GetId(catalog) ?? "";
         return catalog;
     }
 
@@ -87,21 +89,19 @@ internal static class PluginLoadTests
     // bindings happen at start-up and while the user works, well before a plug-in's load.
     private static void WarmUpInterop()
     {
-        using var w = new NotaEngine();
+        using var w = new Nota.Engine.Engine();
         w.RenderOffline(new float[256], 128, 48000);
-        w.RenderOffline(new float[256], 128);   // its own entry point: the checks render while a load is out
-        int t = w.AddAudioTrack();
-        int d = w.AddBuiltinDevice(t, 0);
+        w.RenderOffline(new float[256], 128, sampleRate: null);   // its own entry point: the checks render while a load is out
+        var t = w.Tracks.AddAudio();
+        int d = t.Devices.AddAudioEffectIndex(0);
         w.ServicePluginLoads();
-        w.WaitPluginLoads(0);
-        w.DevicePluginLoadState(t, d);
-        w.DevicePluginLoadReasonCode(t, d);
-        w.DevicePluginLoadReasonArg(t, d);
-        w.DevicePluginLoadAction(t, d, PluginLoadAction.KeepWaiting);
-        w.PluginParamCount(t, d);
-        w.TrackDeviceCount(t);
-        w.RemoveDevice(t, d);
-        w.Undo();
+        w.WaitForPluginLoads(0);
+        _ = t.Devices.GetPluginLoadStatus(d);
+        t.Devices.PerformPluginLoadAction(d, (int)PluginLoadAction.KeepWaiting);
+        t.Devices.GetPluginParameterCount(d);
+        _ = t.Devices.AudioEffectCount;
+        t.Devices.RemoveAudioEffect(d);
+        w.History.Undo();
         Thread.Sleep(1);
         _ = Stopwatch.StartNew().ElapsedMilliseconds;
     }
@@ -115,46 +115,50 @@ internal static class PluginLoadTests
         {
             int catalog = ScanProbe(scratch, out _);
             WarmUpInterop();   // before the blocking load (Linux: see WarmUpInterop)
-            using var e = new NotaEngine();
+            using var e = new Nota.Engine.Engine();
             e.RenderOffline(new float[256], 128, 48000);
-            int t = e.AddInstrumentTrack();
+            var t = e.Tracks.AddInstrument();
             var clock = Stopwatch.StartNew();
-            int stuck = e.AddTrackEffectPlugin(t, catalog);   // its binary blocks for RemovalDelayMs
-            int behind = e.AddTrackEffectPlugin(t, catalog);
+            int stuck = t.Devices.AddAudioPluginIndex(catalog);   // its binary blocks for RemovalDelayMs
+            int behind = t.Devices.AddAudioPluginIndex(catalog);
             AwaitLoaderTook(e, t, stuck);
-            yield return (e.DevicePluginLoadState(t, behind) == PluginLoadState.Waiting
-                          && e.DevicePluginLoadReasonCode(t, behind) == PluginLoadReason.WaitingFor
-                          && e.DevicePluginLoadReasonArg(t, behind) == "Nota Render Probe",
+            var stBehind = t.Devices.GetPluginLoadStatus(behind);
+            yield return (stBehind.State == PluginLoadState.Waiting
+                          && stBehind.ReasonCode == (int)PluginLoadReason.WaitingFor
+                          && stBehind.ReasonArgument == "Nota Render Probe",
                 "a second load waits for the first, naming it");
-            e.RemoveDevice(t, stuck);
+            t.Devices.RemoveAudioEffect(stuck);
             behind = 0;   // the chain closed up
-            while (clock.ElapsedMilliseconds < RemovalDelayMs - 500 && e.DevicePluginLoadState(t, behind) == PluginLoadState.Waiting)
+            while (clock.ElapsedMilliseconds < RemovalDelayMs - 500 && t.Devices.GetPluginLoadStatus(behind).State == PluginLoadState.Waiting)
             {
                 e.ServicePluginLoads();
                 Thread.Sleep(20);
             }
-            yield return (e.DevicePluginLoadState(t, behind) == PluginLoadState.Failed
-                          && e.DevicePluginLoadReasonCode(t, behind) == PluginLoadReason.RestartRequired
+            stBehind = t.Devices.GetPluginLoadStatus(behind);
+            yield return (stBehind.State == PluginLoadState.Failed
+                          && stBehind.ReasonCode == (int)PluginLoadReason.RestartRequired
                           && clock.ElapsedMilliseconds < RemovalDelayMs,
                 $"once the removed load is past its deadline the one behind it ends, asking for a restart ({clock.ElapsedMilliseconds} ms)");
-            int later = e.AddTrackEffectPlugin(t, catalog);
-            yield return (e.DevicePluginLoadState(t, later) == PluginLoadState.Failed
-                          && e.DevicePluginLoadReasonCode(t, later) == PluginLoadReason.RestartRequired,
+            int later = t.Devices.AddAudioPluginIndex(catalog);
+            var stLater = t.Devices.GetPluginLoadStatus(later);
+            yield return (stLater.State == PluginLoadState.Failed
+                          && stLater.ReasonCode == (int)PluginLoadReason.RestartRequired,
                 "…as does a new insert while that load is still out");
-            e.Undo();   // the later insert
-            e.Undo();   // the removal
-            yield return (e.TrackDeviceCount(t) == 2 && e.DevicePluginLoadState(t, 0) == PluginLoadState.Failed
-                          && e.DevicePluginLoadReasonCode(t, 0) == PluginLoadReason.Removed,
+            e.History.Undo();   // the later insert
+            e.History.Undo();   // the removal
+            var st0 = t.Devices.GetPluginLoadStatus(0);
+            yield return (t.Devices.AudioEffectCount == 2 && st0.State == PluginLoadState.Failed
+                          && st0.ReasonCode == (int)PluginLoadReason.Removed,
                 "undo brings the removed plug-in back as \"couldn't load\", saying it was removed while loading");
             while (clock.ElapsedMilliseconds < RemovalDelayMs + 500) { e.ServicePluginLoads(); Thread.Sleep(20); }
-            e.DevicePluginLoadAction(t, 0, PluginLoadAction.TryAgain);
-            e.DevicePluginLoadAction(t, 1, PluginLoadAction.TryAgain);
-            int left = e.WaitPluginLoads(10000);
-            yield return (left == 0 && e.DevicePluginLoadState(t, 0) == PluginLoadState.Loaded
-                          && e.DevicePluginLoadState(t, 1) == PluginLoadState.Loaded,
+            t.Devices.PerformPluginLoadAction(0, (int)PluginLoadAction.TryAgain);
+            t.Devices.PerformPluginLoadAction(1, (int)PluginLoadAction.TryAgain);
+            int left = e.WaitForPluginLoads(10000);
+            yield return (left == 0 && t.Devices.GetPluginLoadStatus(0).State == PluginLoadState.Loaded
+                          && t.Devices.GetPluginLoadStatus(1).State == PluginLoadState.Loaded,
                 "once the load comes back, Try again loads both");
         }
-        finally { NotaEngine.SetDataDir(null); }
+        finally { Nota.Engine.Engine.SetDataDirectory(null); }
     }
 
     // Removing a loading plug-in, undoing and choosing Try again before its deadline, while the
@@ -167,27 +171,29 @@ internal static class PluginLoadTests
         {
             int catalog = ScanProbe(scratch, out _);
             WarmUpInterop();   // before the blocking load (Linux: see WarmUpInterop)
-            using var e = new NotaEngine();
+            using var e = new Nota.Engine.Engine();
             e.RenderOffline(new float[256], 128, 48000);
-            int t = e.AddInstrumentTrack();
+            var t = e.Tracks.AddInstrument();
             var clock = Stopwatch.StartNew();
-            int fx = e.AddTrackEffectPlugin(t, catalog);   // its binary blocks for RetryDelayMs
+            int fx = t.Devices.AddAudioPluginIndex(catalog);   // its binary blocks for RetryDelayMs
             AwaitLoaderTook(e, t, fx);   // its binary load is in flight, not just queued
-            e.RemoveDevice(t, fx);
-            e.Undo();
-            bool removed = e.DevicePluginLoadState(t, fx) == PluginLoadState.Failed
-                           && e.DevicePluginLoadReasonCode(t, fx) == PluginLoadReason.Removed;
-            e.DevicePluginLoadAction(t, fx, PluginLoadAction.TryAgain);
+            t.Devices.RemoveAudioEffect(fx);
+            e.History.Undo();
+            var stFx = t.Devices.GetPluginLoadStatus(fx);
+            bool removed = stFx.State == PluginLoadState.Failed
+                           && stFx.ReasonCode == (int)PluginLoadReason.Removed;
+            t.Devices.PerformPluginLoadAction(fx, (int)PluginLoadAction.TryAgain);
             long retriedAt = clock.ElapsedMilliseconds;
             yield return (removed && retriedAt < TimeoutMs, $"removed while loading, undone and tried again before its deadline ({retriedAt} ms)");
-            int left = e.WaitPluginLoads(10000);
+            int left = e.WaitForPluginLoads(10000);
+            stFx = t.Devices.GetPluginLoadStatus(fx);
             yield return (left == 0 && clock.ElapsedMilliseconds >= RetryDelayMs
-                          && e.DevicePluginLoadState(t, fx) == PluginLoadState.Loaded && e.PluginParamCount(t, fx) > 0,
-                $"the retried plug-in loads once, after the first load returns ({e.DevicePluginLoadState(t, fx)}, {e.DevicePluginLoadReasonCode(t, fx)})");
+                          && stFx.State == PluginLoadState.Loaded && t.Devices.GetPluginParameterCount(fx) > 0,
+                $"the retried plug-in loads once, after the first load returns ({stFx.State}, {(PluginLoadReason)stFx.ReasonCode})");
             for (int i = 0; i < 10; i++) { e.ServicePluginLoads(); Thread.Sleep(20); }
-            yield return (e.DevicePluginLoadState(t, fx) == PluginLoadState.Loaded, "…and stays loaded");
+            yield return (t.Devices.GetPluginLoadStatus(fx).State == PluginLoadState.Loaded, "…and stays loaded");
         }
-        finally { NotaEngine.SetDataDir(null); }
+        finally { Nota.Engine.Engine.SetDataDirectory(null); }
     }
 
     private const int RetryDelayMs = 1500;
@@ -195,11 +201,11 @@ internal static class PluginLoadTests
     // Services loads until the loader thread has taken the device's binary load (it reads
     // Loading): right after an insert the thread may not have woken yet, and the device is
     // then only queued.
-    private static void AwaitLoaderTook(NotaEngine e, int trackId, int device)
+    private static void AwaitLoaderTook(Nota.Engine.Engine e, Track track, int device)
     {
         var sw = Stopwatch.StartNew();
         e.ServicePluginLoads();
-        while (e.DevicePluginLoadState(trackId, device) == PluginLoadState.Waiting && sw.ElapsedMilliseconds < 200)
+        while (track.Devices.GetPluginLoadStatus(device).State == PluginLoadState.Waiting && sw.ElapsedMilliseconds < 200)
         {
             Thread.Sleep(2);
             e.ServicePluginLoads();
@@ -217,130 +223,132 @@ internal static class PluginLoadTests
             // ---- the freeze guard (US3), before anything loads the binary -----------------
             // Nota "ended" while the probe's main-thread step ran: the record is still there.
             File.WriteAllText(Path.Combine(scratch, "plugin-loading.txt"), id + "\nNota Render Probe\n");
-            string notice = NotaEngine.TakeFrozenPluginNotice();
-            yield return (notice == "Nota Render Probe" && NotaEngine.TakeFrozenPluginNotice() == "",
+            string notice = PluginHost.TakeFrozenPluginNotice();
+            yield return (notice == "Nota Render Probe" && PluginHost.TakeFrozenPluginNotice() == "",
                 $"a leftover loading record names the plug-in once (got '{notice}')");
             string froze = Path.Combine(scratch, "plugins-froze-nota.txt");
             yield return (!File.Exists(Path.Combine(scratch, "plugin-loading.txt"))
                           && File.Exists(froze) && File.ReadAllText(froze).Contains(id),
                 "…and marks it as having frozen Nota");
 
-            using var e = new NotaEngine();
+            using var e = new Nota.Engine.Engine();
             e.RenderOffline(new float[256], 128, 48000);
-            int t = e.AddInstrumentTrack();
-            NotaEngine.PluginAutoloadScope(true);
-            int frozen = e.AddTrackEffectPlugin(t, catalog);
-            NotaEngine.PluginAutoloadScope(false);
-            yield return (frozen >= 0 && e.DevicePluginLoadState(t, frozen) == PluginLoadState.Failed
-                          && e.DevicePluginLoadReasonCode(t, frozen) == PluginLoadReason.FrozeNota,
-                $"on project open it comes up \"couldn't load\" without loading ({e.DevicePluginLoadReasonCode(t, frozen)})");
+            var t = e.Tracks.AddInstrument();
+            PluginHost.SetAutoloadScope(true);
+            int frozen = t.Devices.AddAudioPluginIndex(catalog);
+            PluginHost.SetAutoloadScope(false);
+            var stFrozen = t.Devices.GetPluginLoadStatus(frozen);
+            yield return (frozen >= 0 && stFrozen.State == PluginLoadState.Failed
+                          && stFrozen.ReasonCode == (int)PluginLoadReason.FrozeNota,
+                $"on project open it comes up \"couldn't load\" without loading ({(PluginLoadReason)stFrozen.ReasonCode})");
             var blob = new byte[] { 7, 0, 255, 1, 42, 9 };
-            e.SetPluginState(t, frozen, blob);
-            yield return (e.GetPluginState(t, frozen).SequenceEqual(blob) && e.TrackDevicePluginId(t, frozen) == id,
+            t.Devices.SetPluginState(frozen, blob);
+            yield return (t.Devices.GetPluginState(frozen).SequenceEqual(blob) && t.Devices.GetAudioEffectPluginId(frozen) == id,
                 "a device that couldn't load keeps its identity and saved state byte for byte");
-            var store = new ProjectStore();
+            var store = e.ProjectStore();
             var transport = new TransportState(120, 1, false, false);
-            string savedFingerprint = store.Fingerprint(e, transport);
-            yield return (store.Fingerprint(e, transport) == savedFingerprint,
+            string savedFingerprint = store.Fingerprint(transport);
+            yield return (store.Fingerprint(transport) == savedFingerprint,
                 "#1055 unchanged plug-in state keeps the fingerprint stable");
-            e.SetPluginState(t, frozen, new byte[] { 7, 0, 255, 1, 42, 10 });
-            yield return (store.Fingerprint(e, transport) != savedFingerprint,
+            t.Devices.SetPluginState(frozen, new byte[] { 7, 0, 255, 1, 42, 10 });
+            yield return (store.Fingerprint(transport) != savedFingerprint,
                 "#1055 a state-only plug-in edit changes the project fingerprint");
-            e.SetPluginState(t, frozen, blob);
+            t.Devices.SetPluginState(frozen, blob);
 
             // ---- a binary that blocks while it loads (US1) --------------------------------
             WarmUpInterop();   // after the freeze guard: the first engine reads the leftover record
             var sw = Stopwatch.StartNew();
-            int fx = e.AddTrackEffectPlugin(t, catalog);
+            int fx = t.Devices.AddAudioPluginIndex(catalog);
             long insertMs = sw.ElapsedMilliseconds;
-            var first = e.DevicePluginLoadState(t, fx);
+            var first = t.Devices.GetPluginLoadStatus(fx).State;
             yield return (fx >= 0 && insertMs < LoadDelayMs / 2 && first is PluginLoadState.Waiting or PluginLoadState.Loading,
                 $"inserting returns at once, the device still loading ({insertMs} ms, {first})");
-            yield return (e.PluginParamCount(t, fx) == 0, "…with no parameters until it loads");
+            yield return (t.Devices.GetPluginParameterCount(fx) == 0, "…with no parameters until it loads");
 
             var buf = new float[256];
-            e.RenderOffline(buf, 128);   // the engine renders through the loading device
+            e.RenderOffline(buf, 128, sampleRate: null);   // the engine renders through the loading device
             bool sawNotResponding = false, kept = false;
             long slowestService = 0;
             sw.Restart();
-            while (sw.ElapsedMilliseconds < 20000 && e.DevicePluginLoadState(t, fx) != PluginLoadState.Loaded)
+            while (sw.ElapsedMilliseconds < 20000 && t.Devices.GetPluginLoadStatus(fx).State != PluginLoadState.Loaded)
             {
                 var s = Stopwatch.StartNew();
                 e.ServicePluginLoads();
                 slowestService = Math.Max(slowestService, s.ElapsedMilliseconds);
-                if (e.DevicePluginLoadState(t, fx) == PluginLoadState.NotResponding && !kept)
+                if (t.Devices.GetPluginLoadStatus(fx).State == PluginLoadState.NotResponding && !kept)
                 {
                     sawNotResponding = true;
-                    kept = e.DevicePluginLoadAction(t, fx, PluginLoadAction.KeepWaiting)
-                           && e.DevicePluginLoadState(t, fx) == PluginLoadState.Loading;
+                    kept = t.Devices.PerformPluginLoadAction(fx, (int)PluginLoadAction.KeepWaiting)
+                           && t.Devices.GetPluginLoadStatus(fx).State == PluginLoadState.Loading;
                 }
                 Thread.Sleep(20);
             }
             yield return (sawNotResponding && kept, $"past its {TimeoutMs} ms deadline it reads not responding; Keep waiting resumes it");
-            yield return (e.DevicePluginLoadState(t, fx) == PluginLoadState.Loaded && e.PluginParamCount(t, fx) > 0,
+            yield return (t.Devices.GetPluginLoadStatus(fx).State == PluginLoadState.Loaded && t.Devices.GetPluginParameterCount(fx) > 0,
                 $"the load lands after {sw.ElapsedMilliseconds} ms and the plug-in has its parameters");
             // The caller (the UI thread in the app) never waited on the binary.
             yield return (slowestService < LoadDelayMs / 3, $"servicing loads never blocks on the binary (slowest {slowestService} ms)");
 
             // ---- a lane made while its plug-in loads resolves when it lands (US2) ---------
-            int gain = Enumerable.Range(0, e.PluginParamCount(t, fx)).First(i => e.PluginParamName(t, fx, i) == "Gain");
-            string gainId = e.PluginParamId(t, fx, gain);
-            int fx2 = e.AddTrackEffectPlugin(t, catalog);
-            int lane = e.AddPluginAutomationLane(t, fx2, gainId);
-            int before = e.AutomationLaneInfo(t, lane).ParamIndex;
-            int left = e.WaitPluginLoads(10000);
-            int after = e.AutomationLaneInfo(t, lane).ParamIndex;
+            int gain = Enumerable.Range(0, t.Devices.GetPluginParameterCount(fx)).First(i => t.Devices.GetPluginParameterName(fx, i) == "Gain");
+            string gainId = t.Devices.GetPluginParameterId(fx, gain);
+            int fx2 = t.Devices.AddAudioPluginIndex(catalog);
+            int lane = t.Automation.AddPluginLane(fx2, gainId);
+            int before = t.Automation.TryGetInfo(lane, out var l0) ? l0.ParameterIndex : -2;
+            int left = e.WaitForPluginLoads(10000);
+            int after = t.Automation.TryGetInfo(lane, out var l1) ? l1.ParameterIndex : -2;
             yield return (left == 0 && before == -1 && after == gain,
                 $"a plug-in-param lane made while loading resolves once it loads ({before} → {after})");
 
             // ---- a CV link onto a hosted instrument that is still loading (project open) ---
-            int inst = e.AddPluginInstrumentTrack(catalog);
-            int mod = e.ModulatorAdd(inst, 0);
-            int link = e.CvLinkAddToTarget(inst, mod, 1, -1, -1, gain);   // 1 = the instrument
-            bool keptWhileLoading = link >= 0 && e.CvLinkCount(inst) == 1;
-            e.WaitPluginLoads(10000);
-            yield return (keptWhileLoading && e.CvLinkCount(inst) == 1 && e.DevicePluginLoadState(inst, -1) == PluginLoadState.Loaded,
+            var inst = e.Tracks.AddPluginInstrument(catalog)!;
+            int modulatorId = inst.Modulation.AddId(ModulatorKind.Lfo);
+            int link = inst.Modulation.AddCvLinkToTarget(modulatorId, 1, -1, -1, gain);   // 1 = the instrument
+            bool keptWhileLoading = link >= 0 && inst.Modulation.CvLinkCount == 1;
+            e.WaitForPluginLoads(10000);
+            yield return (keptWhileLoading && inst.Modulation.CvLinkCount == 1 && inst.Devices.GetPluginLoadStatus(-1).State == PluginLoadState.Loaded,
                 $"a CV link onto a loading instrument's parameter is kept until it loads (link {link})");
 
             // ---- give up, then try again --------------------------------------------------
-            int fx3 = e.AddTrackEffectPlugin(t, catalog);
-            bool gaveUp = e.DevicePluginLoadAction(t, fx3, PluginLoadAction.GiveUp);
-            yield return (gaveUp && e.DevicePluginLoadState(t, fx3) == PluginLoadState.Failed
-                          && e.DevicePluginLoadReasonCode(t, fx3) == PluginLoadReason.GaveUp,
-                $"Give up leaves a \"couldn't load\" device ({e.DevicePluginLoadReasonCode(t, fx3)})");
+            int fx3 = t.Devices.AddAudioPluginIndex(catalog);
+            bool gaveUp = t.Devices.PerformPluginLoadAction(fx3, (int)PluginLoadAction.GiveUp);
+            var st3 = t.Devices.GetPluginLoadStatus(fx3);
+            yield return (gaveUp && st3.State == PluginLoadState.Failed
+                          && st3.ReasonCode == (int)PluginLoadReason.GaveUp,
+                $"Give up leaves a \"couldn't load\" device ({(PluginLoadReason)st3.ReasonCode})");
             Thread.Sleep(200);   // the loader thread comes back from the given-up load
             e.ServicePluginLoads();
-            yield return (e.DevicePluginLoadState(t, fx3) == PluginLoadState.Failed,
+            yield return (t.Devices.GetPluginLoadStatus(fx3).State == PluginLoadState.Failed,
                 "…and a late result of a given-up load is dropped");
-            e.DevicePluginLoadAction(t, fx3, PluginLoadAction.TryAgain);
-            e.WaitPluginLoads(10000);
-            yield return (e.DevicePluginLoadState(t, fx3) == PluginLoadState.Loaded, "Try again loads it");
+            t.Devices.PerformPluginLoadAction(fx3, (int)PluginLoadAction.TryAgain);
+            e.WaitForPluginLoads(10000);
+            yield return (t.Devices.GetPluginLoadStatus(fx3).State == PluginLoadState.Loaded, "Try again loads it");
 
             // Try again on the device held back as having frozen Nota loads it, and unmarks it.
-            e.DevicePluginLoadAction(t, frozen, PluginLoadAction.TryAgain);
-            e.WaitPluginLoads(10000);
-            yield return (e.DevicePluginLoadState(t, frozen) == PluginLoadState.Loaded && !File.ReadAllText(froze).Contains(id),
+            t.Devices.PerformPluginLoadAction(frozen, (int)PluginLoadAction.TryAgain);
+            e.WaitForPluginLoads(10000);
+            yield return (t.Devices.GetPluginLoadStatus(frozen).State == PluginLoadState.Loaded && !File.ReadAllText(froze).Contains(id),
                 "a plug-in that froze Nota loads when tried again, and is no longer held back");
 
             // ---- copies load the same way, with the source's state ------------------------
-            e.PluginParamSet(t, fx, gain, 0.25f);
-            bool copied = e.CopyDevice(t, fx);
-            int at = copied ? e.PasteDevice(t, e.TrackDeviceCount(t)) : -1;
-            e.WaitPluginLoads(10000);
-            yield return (at >= 0 && Math.Abs(e.PluginParamGet(t, at, gain) - 0.25f) < 1e-3,
+            t.Devices.SetPluginParameter(fx, gain, 0.25f);
+            bool copied = t.Devices.CopyAudioEffect(fx);
+            int at = copied ? t.Devices.PasteAudioEffect(t.Devices.AudioEffectCount) : -1;
+            e.WaitForPluginLoads(10000);
+            yield return (at >= 0 && Math.Abs(t.Devices.GetPluginParameter(at, gain) - 0.25f) < 1e-3,
                 "a copied plug-in loads with its source's state");
 
             // ---- grouping a loading plug-in into a rack moves it; its load goes on -----------
-            int rt = e.AddAudioTrack();
-            int rfx = e.AddTrackEffectPlugin(rt, catalog);   // attaches only when serviced
-            bool wasLoading = e.DevicePluginLoadState(rt, rfx) is PluginLoadState.Waiting or PluginLoadState.Loading;
-            int rack = e.GroupDevices(rt, -1, 0, false, rfx, 1);
-            e.WaitPluginLoads(10000);
-            int back = rack >= 0 ? e.UngroupRack(rt, DeviceFamily.Audio, rack, out _) : -1;
+            var rt = e.Tracks.AddAudio();
+            int rfx = rt.Devices.AddAudioPluginIndex(catalog);   // attaches only when serviced
+            bool wasLoading = rt.Devices.GetPluginLoadStatus(rfx).State is PluginLoadState.Waiting or PluginLoadState.Loading;
+            int rack = rt.Devices.GroupDevices(-1, 0, false, rfx, 1);
+            e.WaitForPluginLoads(10000);
+            int back = rack >= 0 ? rt.Devices.UngroupRack((int)DeviceFamily.Audio, rack, out _) : -1;
             yield return (wasLoading && rack >= 0 && back >= 0
-                          && e.DevicePluginLoadState(rt, 0) == PluginLoadState.Loaded && e.PluginParamCount(rt, 0) > 0,
-                $"a plug-in grouped into a rack while it loads still loads there ({e.DevicePluginLoadState(rt, 0)})");
+                          && rt.Devices.GetPluginLoadStatus(0).State == PluginLoadState.Loaded && rt.Devices.GetPluginParameterCount(0) > 0,
+                $"a plug-in grouped into a rack while it loads still loads there ({rt.Devices.GetPluginLoadStatus(0).State})");
         }
-        finally { NotaEngine.SetDataDir(null); }
+        finally { Nota.Engine.Engine.SetDataDirectory(null); }
     }
 }

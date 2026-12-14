@@ -9,8 +9,7 @@
 // sample rate, also when events split the blocks. With the transport stopped a synced LFO
 // still moves.
 
-using Nota.Application;
-using Nota.Infrastructure;
+using Nota.Engine;
 
 namespace Nota.SmokeTest;
 
@@ -20,10 +19,10 @@ internal static class SynthLfoSyncTests
     private const double Bpm = 120;
     private const int Bins = 64; // dip position resolution: 1/64 beat
 
-    private static int Pi(NotaEngine e, int t, string id)
+    private static int Pi(Track t, string id)
     {
-        int n = e.PluginParamCount(t, -1);
-        for (int i = 0; i < n; i++) if (e.PluginParamId(t, -1, i) == id) return i;
+        int n = t.Devices.GetPluginParameterCount(-1);
+        for (int i = 0; i < n; i++) if (t.Devices.GetPluginParameterId(-1, i) == id) return i;
         throw new InvalidOperationException($"no param {id}");
     }
 
@@ -31,36 +30,37 @@ internal static class SynthLfoSyncTests
     // With `events` the note carries pitch-bend expression points every 0.37 beat (a hundredth of
     // a semitone, inaudible): the engine renders a block in slices up to each event, so the LFO
     // must carry on from where the block's earlier slices ended.
-    private static NotaEngine Make(bool aurora, int lfo, out int t, bool events = false)
+    private static Nota.Engine.Engine Make(bool aurora, int lfo, out Track t, bool events = false)
     {
-        var e = new NotaEngine();
-        e.SetBpm(Bpm);
-        int tt = aurora ? e.AddWavetableSynthTrack() : e.AddVoltSynthTrack();
-        void P(string id, float v) => e.PluginParamSet(tt, -1, Pi(e, tt, id), v);
+        var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(Bpm);
+        var track = e.Tracks.AddInstrument(aurora ? InstrumentKind.WavetableSynth : InstrumentKind.VoltSynth);
+        t = track;
+        void P(string id, float v) => track.Devices.SetPluginParameter(-1, Pi(track, id), v);
         P($"lfo{lfo}depth", 1f);
         P($"lfo{lfo}shape", 0f);
         P($"lfo{lfo}sync", 3f / 7f);                // 1 beat
         P($"mtx{lfo + 1}_5", 0f);                  // LFO → Level, full
-        int c = e.AddMidiClip(tt, 0, 64);
-        var note = new NotaNote(48, 0, 64, 1f);
-        if (events)
-            note.ExprId = e.CreateNoteExpression(Enumerable.Range(0, 170)
-                .Select(i => new NotaExprPoint(NoteExpressionDim.Bend, i * 0.37f, i % 2 == 0 ? 0f : 0.01f)).ToArray());
-        e.SetClipNotes(tt, c, new[] { note });
-        t = tt;
+        int c = t.Clips.AddMidi(0, 64);
+        int expr = events
+            ? e.Midi.CreateNoteExpression(Enumerable.Range(0, 170)
+                .Select(i => new ExpressionPoint((int)ExpressionDimension.Bend, i * 0.37f, i % 2 == 0 ? 0f : 0.01f)).ToArray())
+            : 0;
+        var note = new MidiNote(48, 0, 64, 1f, ExpressionId: expr);
+        t.Clips.SetNotes(c, new[] { note });
         return e;
     }
 
-    private static float[] Render(NotaEngine e, bool offline, int block, int frames, int sr = 0)
+    private static float[] Render(Nota.Engine.Engine e, bool offline, int block, int frames, int sr = 0)
     {
         var all = new float[frames * 2];
         var buf = new float[block * 2];
         for (int done = 0; done < frames;)
         {
             int m = Math.Min(block, frames - done);
-            if (!offline) e.RenderDeviceBlock(buf, m);
+            if (!offline) e.Diagnostics.RenderDeviceBlock(buf, m);
             else if (sr > 0) { e.RenderOffline(buf, m, sr); sr = 0; }
-            else e.RenderOffline(buf, m);
+            else e.RenderOffline(buf, m, null);
             Array.Copy(buf, 0, all, done * 2, m * 2);
             done += m;
         }
@@ -96,7 +96,7 @@ internal static class SynthLfoSyncTests
     // Distance between two beat fractions, around the cycle.
     private static double Apart(double a, double b) { double d = Math.Abs(a - b) % 1.0; return Math.Min(d, 1.0 - d); }
 
-    private static void Play(NotaEngine e, double beat) { e.StopTransport(); e.Seek(beat); e.Play(); }
+    private static void Play(Nota.Engine.Engine e, double beat) { e.Transport.Stop(); e.Transport.Seek(beat); e.Transport.Play(); }
 
     public static IEnumerable<(bool, string)> Run()
     {
@@ -135,9 +135,9 @@ internal static class SynthLfoSyncTests
         // With the transport stopped a synced LFO keeps moving (a note played from the keyboard).
         foreach (bool aurora in new[] { true, false })
         {
-            using var e = Make(aurora, 1, out int t);
+            using var e = Make(aurora, 1, out var t);
             e.RenderOffline(new float[128], 64, Sr);
-            e.TrackNoteOn(t, 48, 1f);
+            e.Midi.NoteOn(t, 48, 1f);
             var st = Render(e, false, 512, Sr * 3);
             double spb = Sr * 60.0 / Bpm, lo = double.MaxValue, hi = 0;
             for (int k = 0; k < 16; k++)
@@ -147,7 +147,7 @@ internal static class SynthLfoSyncTests
                 for (int i = s0; i < s0 + (int)(spb / 16); i++) sum += st[i * 2] * st[i * 2];
                 lo = Math.Min(lo, sum); hi = Math.Max(hi, sum);
             }
-            e.TrackNoteOff(t, 48);
+            e.Midi.NoteOff(t, 48);
             yield return (hi > 0 && lo < hi * 0.5,
                 $"{(aurora ? "Aurora" : "Volt")}: a synced LFO still moves with the transport stopped (quietest/loudest 1/16 beat {lo / Math.Max(hi, 1e-30):0.00})");
         }

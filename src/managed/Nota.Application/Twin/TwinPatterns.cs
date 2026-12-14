@@ -13,6 +13,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Nota.Engine;
+
+using EngineAutomationPoint = Nota.Engine.AutomationPoint;
 
 namespace Nota.Application.Twin;
 
@@ -31,12 +34,14 @@ public static class TwinPatterns
         public int Gate = 50; // 1..100 %, GateTie
         public bool IsRest => Notes.Count == 0;
     }
+
     public sealed class Lane
     {
         public int Target = -1; // param index
         public bool Smooth;
         public ushort[] Values = Enumerable.Repeat(MotionUnset, Steps).ToArray();
     }
+
     public sealed class Pattern
     {
         public int Length = 16;
@@ -186,11 +191,11 @@ public static class TwinPatterns
         MotionRecordArm, ClearMotion, StepRecordPoll,
     }
 
-    public static void Do(IAudioEngine e, int trackId, Act a, int iarg = 0, float farg = 0f) => e.InstrumentAction(trackId, (int)a, iarg, farg);
+    public static void Do(InstrumentEdit instrument, Act a, int iarg = 0, float farg = 0f) => instrument.SendAction((int)a, iarg, farg);
 
     /// <summary>Replaces a pattern's steps with `rows` (the text form; the length becomes the row
     /// count) — one undo step. Returns "" or what it could not read.</summary>
-    public static string WritePattern(IAudioEngine e, int trackId, int pattern, IReadOnlyList<string> rows)
+    public static string WritePattern(InstrumentEdit instrument, int pattern, IReadOnlyList<string> rows)
     {
         if (rows.Count is < 1 or > Steps) return $"{rows.Count} rows — a pattern has 1..{Steps}";
         var steps = new List<Step>();
@@ -200,22 +205,22 @@ public static class TwinPatterns
             if (st is null) return $"row {i + 1}: {err}";
             steps.Add(st);
         }
-        e.BeginUndoGroup();
+        instrument.History.BeginGroup();
         try
         {
-            Do(e, trackId, Act.SelectPattern, pattern);
-            Do(e, trackId, Act.SetLength, steps.Count);
+            Do(instrument, Act.SelectPattern, pattern);
+            Do(instrument, Act.SetLength, steps.Count);
             for (int i = 0; i < steps.Count; i++)
             {
-                Do(e, trackId, Act.ClearStep, i);
-                foreach (var n in steps[i].Notes) Do(e, trackId, Act.AddStepNote, i << 8 | n, steps[i].Velocity / 127f);
-                Do(e, trackId, Act.SetStepVelocity, i, steps[i].Velocity / 127f);
-                Do(e, trackId, Act.SetStepGate, i, steps[i].Gate >= GateTie ? 1.01f : steps[i].Gate / 100f);
+                Do(instrument, Act.ClearStep, i);
+                foreach (var n in steps[i].Notes) Do(instrument, Act.AddStepNote, i << 8 | n, steps[i].Velocity / 127f);
+                Do(instrument, Act.SetStepVelocity, i, steps[i].Velocity / 127f);
+                Do(instrument, Act.SetStepGate, i, steps[i].Gate >= GateTie ? 1.01f : steps[i].Gate / 100f);
             }
         }
         finally
         {
-            e.EndUndoGroup();
+            instrument.History.EndGroup();
         }
         return "";
     }
@@ -237,21 +242,21 @@ public static class TwinPatterns
     }
 
     /// <summary>Whether <see cref="ToClip"/> can write the pattern (it refuses what it can't reproduce).</summary>
-    public static ClipBlock ToClipBlock(IAudioEngine e, int trackId, int pattern)
+    public static ClipBlock ToClipBlock(InstrumentEdit instrument, int pattern)
     {
-        if (e.TrackInstrumentKind(trackId) != TwinMatrix.Kind) return ClipBlock.None;
-        if (e is RackChainEngineProxy) return ClipBlock.InRack;
-        var set = FromState(e.GetPluginState(trackId, -1));
+        if (instrument.Kind != TwinMatrix.Kind) return ClipBlock.None;
+        if (instrument.InChain) return ClipBlock.InRack;
+        var set = FromState(instrument.CaptureState());
         if (set is null || pattern < 0 || pattern >= Patterns) return ClipBlock.None;
-        return Block(set[pattern], ParamReader(e, trackId).G);
+        return Block(set[pattern], ParamReader(instrument).G);
     }
 
-    private static (Dictionary<string, int> At, Func<string, float> G) ParamReader(IAudioEngine e, int trackId)
+    private static (Dictionary<string, int> At, Func<string, float> G) ParamReader(InstrumentEdit instrument)
     {
         var at = new Dictionary<string, int>();
-        int pc = e.PluginParamCount(trackId, -1);
-        for (int i = 0; i < pc; i++) at[e.PluginParamId(trackId, -1, i)] = i;
-        return (at, id => e.PluginParamGet(trackId, -1, at[id]));
+        int pc = instrument.Count;
+        for (int i = 0; i < pc; i++) at[instrument.Id(i)] = i;
+        return (at, id => instrument.Get(at[id]));
     }
 
     private static int StepOf(float v, int n) => Math.Clamp((int)Math.Round(v * (n - 1), MidpointRounding.AwayFromZero), 0, n - 1);
@@ -278,21 +283,20 @@ public static class TwinPatterns
     /// sequencer off — one undo step. Automation already on those parameters outside the clip stays.
     /// Returns the clip index, or -1 (also when <see cref="ToClipBlock"/> says the clip couldn't
     /// sound as the sequencer does).</summary>
-    public static int ToClip(IAudioEngine e, int trackId, int pattern, double startBeat)
+    public static int ToClip(InstrumentEdit instrument, int pattern, double startBeat)
     {
-        if (e.TrackInstrumentKind(trackId) != TwinMatrix.Kind) return -1;
-        var set = FromState(e.GetPluginState(trackId, -1));
+        if (instrument.Kind != TwinMatrix.Kind) return -1;
+        var set = FromState(instrument.CaptureState());
         if (set is null || pattern < 0 || pattern >= Patterns) return -1;
         var pat = set[pattern];
-        if (e is RackChainEngineProxy) return -1; // ClipBlock.InRack
-        var (at, G) = ParamReader(e, trackId);
+        if (instrument.InChain) return -1; // ClipBlock.InRack
+        var (at, G) = ParamReader(instrument);
         if (Block(pat, G) != ClipBlock.None) return -1;
         int pc = at.Count;
         double sb = RateBeats[StepOf(G("seq.rate"), 6)];
         double swing = G("seq.swing") * 0.5 * sb;
         double On(int k) => k * sb + ((k & 1) == 1 ? swing : 0);
-
-        var notes = new List<NotaNote>();
+        var notes = new List<MidiNote>();
         for (int k = 0; k < pat.Length; k++)
         {
             var s = pat.Steps[k];
@@ -308,40 +312,37 @@ public static class TwinPatterns
                 // at that onset, as the live sequencer cuts it there before retriggering.
                 for (int j = last + 1; j < pat.Length; j++)
                     if (pat.Steps[j].Notes.Contains(n)) { off = Math.Min(off, On(j)); break; }
-                notes.Add(new NotaNote(n, On(k), off - On(k), s.Velocity / 127f));
+                notes.Add(new MidiNote(n, On(k), off - On(k), s.Velocity / 127f));
             }
         }
         // The clip runs to the pattern's end, or on to its last note-off when a swung long note (or a
         // tie on the last step) rings past it, so every note keeps its live length.
         double length = Math.Max(sb, pat.Length * sb);
         foreach (var n in notes) length = Math.Max(length, n.StartBeat + n.LengthBeats);
-        e.BeginUndoGroup();
+        instrument.History.BeginGroup();
         try
         {
-            int clip = e.AddMidiClip(trackId, startBeat, length);
-            if (clip < 0) return -1;
-            e.SetClipNotes(trackId, clip, notes.ToArray());
+            if (!instrument.Track.Clips.TryAddMidi(startBeat, length, out int clip)) return -1;
+            instrument.Track.Clips.SetNotes(clip, notes.ToArray());
             foreach (var lane in pat.Lanes)
             {
                 if (lane.Target < 0 || lane.Target >= pc || lane.Values.Take(pat.Length).All(v => v == MotionUnset)) continue;
-                int li = e.AddPluginAutomationLane(trackId, -1, e.PluginParamId(trackId, -1, lane.Target));
+                int li = instrument.Track.Automation.AddPluginLane(-1, instrument.Id(lane.Target));
                 if (li < 0) continue;
-                float knob = e.PluginParamGet(trackId, -1, lane.Target); // what an empty step plays
-                var pts = MotionPoints(pat, lane, sb, On, On(pat.Length), length, knob).Select(p => new AutomationPoint(startBeat + p.Beat, p.Value)).ToList();
+                float knob = instrument.Get(lane.Target); // what an empty step plays
+                var pts = MotionPoints(pat, lane, sb, On, On(pat.Length), length, knob).Select(p => new EngineAutomationPoint(startBeat + p.Beat, p.Value));
                 // An existing lane keeps its points before and after the clip.
                 double end = startBeat + length;
-                var kept = e.GetAutomationPoints(trackId, li).Where(p => p.Beat < startBeat || p.Beat > end);
-                e.SetAutomationPoints(trackId, li, kept.Concat(pts).OrderBy(p => p.Beat).ToArray());
+                var kept = instrument.Track.Automation.GetPoints(li).Where(p => p.Beat < startBeat || p.Beat > end);
+                instrument.Track.Automation.SetPoints(li, kept.Concat(pts).OrderBy(p => p.Beat).ToArray());
             }
             int seqOn = at["seq.on"];
-            int g = e.BeginMixGesture(MixTarget.PluginParam(trackId, -1, seqOn)); // undoes with the clip
-            e.PluginParamSet(trackId, -1, seqOn, 0f);
-            e.EndMixGesture(g);
+            instrument.WriteParameters([(seqOn, 0f)]);   // undoes with the clip
             return clip;
         }
         finally
         {
-            e.EndUndoGroup();
+            instrument.History.EndGroup();
         }
     }
 

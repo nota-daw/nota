@@ -62,16 +62,16 @@ internal static class TrackMonitorTests
     // rendered in `chunks` (cycled), after `warmupSeconds` of `warmup` chunks if given.
     private static float[] Monitor(string wav, int[] chunks, int[]? warmup = null, double warmupSeconds = 0.5)
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        int src = e.AddAudioTrack();
-        e.AddAudioClip(src, wav, 0.0);
-        int mon = e.AddAudioTrack();
-        e.SetTrackRecordInput(mon, src);
-        e.SetTrackMonitor(mon, true);
-        e.SetTrackSolo(mon, true);
-        e.Seek(0.0);
-        e.Play();
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        int src = e.Tracks.AddAudio().Id;
+        e.Tracks.FindById(src)!.Clips.AddAudio(wav, 0.0);
+        int mon = e.Tracks.AddAudio().Id;
+        e.Tracks.FindById(mon)?.RecordInputSource = src;
+        e.Tracks.FindById(mon)?.Monitor = true;
+        e.Tracks.FindById(mon)?.SetSolo(true);
+        e.Transport.Seek(0.0);
+        e.Transport.Play();
         var head = warmup != null ? Render(e, warmup, (int)(Rate * warmupSeconds)) : [];
         var tail = Render(e, chunks, 3 * Rate - head.Length / 2);
         return [.. head, .. tail];
@@ -107,14 +107,14 @@ internal static class TrackMonitorTests
 
     private static float Sine(int i) => 0.4f * (float)Math.Sin(2 * Math.PI * 330 * i / Rate);
 
-    private static float[] Render(NotaEngine e, int[] chunks, int frames)
+    private static float[] Render(Nota.Engine.Engine e, int[] chunks, int frames)
     {
         var all = new float[frames * 2];
         var b = new float[chunks.Max() * 2];
         for (int done = 0, k = 0; done < frames; k++)
         {
             int n = Math.Min(chunks[k % chunks.Length], frames - done);
-            e.RenderOffline(b, n);
+            e.RenderOffline(b, n, null);
             Array.Copy(b, 0, all, done * 2, n * 2);
             done += n;
         }

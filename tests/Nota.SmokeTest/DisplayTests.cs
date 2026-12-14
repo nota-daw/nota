@@ -50,7 +50,7 @@ internal static class DisplayTests
         var unregistered = known.Where(k => DeviceDisplays.PagesOf(k.TypeKey).Count == 0).Select(k => k.TypeKey).ToList();
         yield return (unregistered.Count == 0, $"displays: every built-in device has its own pictures{(unregistered.Count > 0 ? " — missing: " + string.Join(", ", unregistered) : "")}");
 
-        using var e = new NotaEngine();
+        using var engine = new Nota.Engine.Engine();
         var misnamed = new List<string>();
         var threw = new List<string>();
         var dark = new List<string>();
@@ -58,15 +58,16 @@ internal static class DisplayTests
         int pagesDrawn = 0;
         foreach (var (section, kind, key) in known)
         {
-            int t = e.AddInstrumentTrack();
+            var track = engine.Tracks.AddInstrument();
+            int t = track.Id;
             DeviceAddress a;
             switch (section)
             {
-                case FocusSection.Instrument: e.SetTrackBuiltinInstrument(t, kind); a = DeviceAddress.Instrument(t); break;
-                case FocusSection.Audio: a = new DeviceAddress(t, FocusSection.Audio, e.AddBuiltinDevice(t, kind)); break;
-                default: a = new DeviceAddress(t, FocusSection.Midi, e.AddMidiEffect(t, kind)); break;
+                case FocusSection.Instrument: track.Devices.TrySetBuiltinInstrument(kind); a = DeviceAddress.Instrument(t); break;
+                case FocusSection.Audio: a = new DeviceAddress(t, FocusSection.Audio, track.Devices.AddAudioEffectIndex(kind)); break;
+                default: a = new DeviceAddress(t, FocusSection.Midi, track.Devices.AddMidiEffect(kind)); break;
             }
-            var fd = FocusedDevice.Build(e, a, null);
+            var fd = FocusedDevice.Build(engine.Tracks, a, null);
             if (fd is null) continue;
             var registered = DeviceDisplays.PagesOf(key);
             for (int p = 0; p < fd.PageCount; p++)
@@ -77,14 +78,14 @@ internal static class DisplayTests
                 var page = DeviceDisplays.Find(key, p, pageName);
                 if (page is null) continue;
                 var knobs = fd.Knobs(p).Select(k => k.Target is null ? null : k.Name).ToArray();
-                var ps = new DisplayParams(e, a);
+                var ps = new DisplayParams(track, a);
                 var state = new DisplayState();
                 LedFrame Draw(double time, int turning)
                 {
                     var f = new LedFrame();
                     state.NextFrame();
-                    page.Draw(new DisplayContext(e, a, ps, state, time, key, fd.DeviceName, p, pageName, knobs, turning), f);
-                    _ = page.Readout?.Invoke(new DisplayContext(e, a, ps, state, time, key, fd.DeviceName, p, pageName, knobs, turning));
+                    page.Draw(new DisplayContext(engine, track, a, ps, state, time, key, fd.DeviceName, p, pageName, knobs, turning), f);
+                    _ = page.Readout?.Invoke(new DisplayContext(engine, track, a, ps, state, time, key, fd.DeviceName, p, pageName, knobs, turning));
                     return f;
                 }
                 LedFrame first;
@@ -102,22 +103,22 @@ internal static class DisplayTests
                 for (int k = 0; k < knobs.Length && !moved; k++)
                 {
                     if (fd.Target(p, k) is not { } tg) continue;
-                    var old = Read(e, tg);
-                    Write(e, tg, old < 0.5 ? 0.95 : 0.05);
+                    var old = Read(track.Devices, tg);
+                    Write(track.Devices, tg, old < 0.5 ? 0.95 : 0.05);
                     try
                     {
                         var after = Draw(1.0, -1).Rle4();   // the same Turning both times: a highlight alone must not pass
                         moved = !after.AsSpan().SequenceEqual(before);
                     }
                     catch (Exception ex) { threw.Add($"{key}/{pageName} knob {k + 1}: {ex.GetType().Name} {ex.Message}"); }
-                    Write(e, tg, old);
+                    Write(track.Devices, tg, old);
                 }
                 if (!moved && knobs.Any(n => n is not null)) still.Add($"{key}/{pageName}");
 
                 if (dump is { Length: > 0 })
                 {
                     var full = new LedFrame();
-                    DisplayRenderer.Render(new DisplayContext(e, a, ps, state, 1.0, key, DisplayRenderer.ShortName(fd.DeviceName), p, pageName, knobs, -1), full, null);
+                    DisplayRenderer.Render(new DisplayContext(engine, track, a, ps, state, 1.0, key, DisplayRenderer.ShortName(fd.DeviceName), p, pageName, knobs, -1), full, null);
                     string stem = Path.Combine(dump, $"{key.Replace(':', '_')}__{p + 1}_{Safe(pageName)}");
                     File.WriteAllText(stem + ".txt", full.ToAscii());
                     File.WriteAllText(stem + ".rle", Convert.ToBase64String(full.Rle4()));   // the wire frame, for pictures
@@ -132,40 +133,40 @@ internal static class DisplayTests
 
     private static string Safe(string s) => new(s.Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
 
-    private static double Read(NotaEngine e, ControllerTarget t)
+    private static double Read(Nota.Engine.DeviceChain devices, ControllerTarget t)
     {
         switch (t.Kind)
         {
-            case ControllerTargetKind.PluginParam: return e.PluginParamGet(t.TrackId, t.Device, t.Param);
+            case ControllerTargetKind.PluginParam: return devices.GetPluginParameter(t.Device, t.Param);
             case ControllerTargetKind.DeviceParam:
             {
-                float lo = e.DeviceParamMin(t.TrackId, t.Device, t.Param), hi = e.DeviceParamMax(t.TrackId, t.Device, t.Param);
-                return hi > lo ? (e.DeviceGetParam(t.TrackId, t.Device, t.Param) - lo) / (hi - lo) : 0;
+                float lo = devices.GetAudioEffectParameterMin(t.Device, t.Param), hi = devices.GetAudioEffectParameterMax(t.Device, t.Param);
+                return hi > lo ? (devices.GetAudioEffectParameter(t.Device, t.Param) - lo) / (hi - lo) : 0;
             }
             case ControllerTargetKind.MidiDeviceParam:
             {
-                float lo = e.MidiEffectParamMin(t.TrackId, t.Device, t.Param), hi = e.MidiEffectParamMax(t.TrackId, t.Device, t.Param);
-                return hi > lo ? (e.MidiEffectGetParam(t.TrackId, t.Device, t.Param) - lo) / (hi - lo) : 0;
+                float lo = devices.GetMidiEffectParameterMin(t.Device, t.Param), hi = devices.GetMidiEffectParameterMax(t.Device, t.Param);
+                return hi > lo ? (devices.GetMidiEffectParameter(t.Device, t.Param) - lo) / (hi - lo) : 0;
             }
             default: return 0;
         }
     }
 
-    private static void Write(NotaEngine e, ControllerTarget t, double n)
+    private static void Write(Nota.Engine.DeviceChain devices, ControllerTarget t, double n)
     {
         switch (t.Kind)
         {
-            case ControllerTargetKind.PluginParam: e.PluginParamSet(t.TrackId, t.Device, t.Param, (float)n); break;
+            case ControllerTargetKind.PluginParam: devices.SetPluginParameter(t.Device, t.Param, (float)n); break;
             case ControllerTargetKind.DeviceParam:
             {
-                float lo = e.DeviceParamMin(t.TrackId, t.Device, t.Param), hi = e.DeviceParamMax(t.TrackId, t.Device, t.Param);
-                e.DeviceSetParam(t.TrackId, t.Device, t.Param, (float)(lo + n * (hi - lo)));
+                float lo = devices.GetAudioEffectParameterMin(t.Device, t.Param), hi = devices.GetAudioEffectParameterMax(t.Device, t.Param);
+                devices.SetAudioEffectParameter(t.Device, t.Param, (float)(lo + n * (hi - lo)));
                 break;
             }
             case ControllerTargetKind.MidiDeviceParam:
             {
-                float lo = e.MidiEffectParamMin(t.TrackId, t.Device, t.Param), hi = e.MidiEffectParamMax(t.TrackId, t.Device, t.Param);
-                e.MidiEffectSetParam(t.TrackId, t.Device, t.Param, (float)(lo + n * (hi - lo)));
+                float lo = devices.GetMidiEffectParameterMin(t.Device, t.Param), hi = devices.GetMidiEffectParameterMax(t.Device, t.Param);
+                devices.SetMidiEffectParameter(t.Device, t.Param, (float)(lo + n * (hi - lo)));
                 break;
             }
         }

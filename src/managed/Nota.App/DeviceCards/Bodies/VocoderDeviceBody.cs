@@ -30,6 +30,7 @@ using Avalonia.Media;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
+using SidechainKey = Nota.Engine.SidechainKey;
 
 namespace Nota.App;
 
@@ -43,7 +44,7 @@ internal sealed class VocoderDeviceBody : IDeviceBody
 
     public double Width => 700;
     public bool FullBleed => true;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public string? Subtitle => "Vocoder";
 
@@ -64,16 +65,16 @@ internal sealed class VocoderDeviceBody : IDeviceBody
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) => engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1));
+        int track = ctx.TrackId;
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) => edit.Set(p, (float)Math.Clamp(v, 0, 1));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, double v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         var readouts = new List<Action>();
         void RefreshAll() { for (int i = 0; i < readouts.Count; i++) readouts[i](); }
@@ -81,16 +82,12 @@ internal sealed class VocoderDeviceBody : IDeviceBody
         int scN = 0;
         double Sc(int i) => scN > i ? scope[i] : 0;
 
-        bool On() => !engine.DeviceBypassed(track, di);
-        int Source() => engine.DeviceSidechainSource(track, di);
+        bool On() => !edit.IsBypassed;
+        int Source() => edit.SidechainSource;
         int CarrierI() => CarrierOf(P(Carrier));                     // 0 Saw · 1 Noise · 2 Track
         bool HasTrack() => Source() >= 0 && TrackExists(Source());
         bool Passing() => CarrierI() == 2 && !HasTrack();             // Track carrier, none picked: the track passes through
-        bool TrackExists(int id)
-        {
-            for (int i = 0; i < engine.TrackCount; i++) if (engine.TryGetTrackInfo(i, out var ti) && ti.Id == id) return true;
-            return false;
-        }
+        bool TrackExists(int id) => ctx.Tracks?.FindById(id) is not null;
 
         // ---- small builders ---------------------------------------------------------
         static TextBlock Mono(string t, double fs, IBrush c) => new()
@@ -114,7 +111,7 @@ internal sealed class VocoderDeviceBody : IDeviceBody
         Control K(int p, string name, Func<double, string> fmt, string tip, int steps = 0, double size = 34, double cellW = 53)
         {
             var val = Mono(fmt(P(p)), 8, TextPrimary);
-            var knob = new Knob(P(p), 1.0) { Accent = true, Default = engine.DeviceParamDefault(track, di, p), Width = size, Height = size };
+            var knob = new Knob(P(p), 1.0) { Accent = true, Default = edit.Default(p), Width = size, Height = size };
             knob.Format = v => fmt(steps > 1 ? Math.Round(v * (steps - 1)) / (steps - 1) : v);   // read-out at any value: typing searches it
             knob.ValueChanged += v =>
             {
@@ -175,15 +172,16 @@ internal sealed class VocoderDeviceBody : IDeviceBody
         List<(int Id, string Name, int Color)> Candidates()
         {
             var parent = new Dictionary<int, int>();
-            var infos = new List<NotaTrackInfo>();
-            for (int i = 0; i < engine.TrackCount; i++)
-                if (engine.TryGetTrackInfo(i, out var ti)) { infos.Add(ti); parent[ti.Id] = ti.GroupId; }
+            if (ctx.Tracks is not { } tracks) return [];
+            var infos = new List<Nota.Engine.TrackSnapshot>();
+            for (int i = 0; i < tracks.Count; i++)
+                if (tracks.TryGetSnapshot(i, out var ti)) { infos.Add(ti); parent[ti.Id] = ti.GroupId; }
             var banned = new HashSet<int> { track };
             for (int g = parent.TryGetValue(track, out var p0) ? p0 : -1, guard = 0; g > 0 && guard < 32; guard++)
             { banned.Add(g); g = parent.TryGetValue(g, out var pg) ? pg : -1; }
             var list = new List<(int, string, int)>();
             foreach (var ti in infos)
-                if (!banned.Contains(ti.Id)) list.Add((ti.Id, TrackNames.Of(engine, ti), ArrangementView.EffectiveColorIndex(engine, ti.Id)));
+                if (!banned.Contains(ti.Id)) list.Add((ti.Id, TrackNames.Of(tracks, ti), ArrangementView.EffectiveColorIndex(tracks, ti.Id)));
             return list;
         }
 
@@ -202,9 +200,9 @@ internal sealed class VocoderDeviceBody : IDeviceBody
         readouts.Add(() =>
         {
             bool has = HasTrack(), use = CarrierI() == 2;
-            srcName.Text = has ? SidechainSourcePicker.Name(engine, engine.DeviceSidechainKey(track, di)) : "None";
+            srcName.Text = has ? SidechainSourcePicker.Name(ctx.Tracks, edit.CurrentSidechainKey) : "None";
             srcName.Foreground = has && use ? TextPrimary : TextDisabled;
-            dot.Background = has ? ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(engine, Source())) : NotaPalette.Rule;
+            dot.Background = has && ctx.Tracks is { } tracks ? ArrangementView.TrackBrush(ArrangementView.EffectiveColorIndex(tracks, Source())) : NotaPalette.Rule;
         });
         picker.PointerEntered += (_, _) => picker.BorderBrush = Brass;
         picker.PointerExited += (_, _) => picker.BorderBrush = NotaPalette.Rule;
@@ -212,7 +210,7 @@ internal sealed class VocoderDeviceBody : IDeviceBody
         {
             if (!e.GetCurrentPoint(picker).Properties.IsLeftButtonPressed) return;
             var fly = new MenuFlyout();
-            var cur = HasTrack() ? engine.DeviceSidechainKey(track, di) : SidechainKey.None;
+            var cur = HasTrack() ? edit.CurrentSidechainKey : SidechainKey.None;
             void Add(SidechainKey k, string name, bool enabled = true, string? tip = null)
             {
                 // The current source is ticked, like every choice menu (spec 034); one the route
@@ -221,8 +219,8 @@ internal sealed class VocoderDeviceBody : IDeviceBody
                 if (tip != null) ToolTip.SetTip(mi, tip);
                 mi.Click += (_, _) =>
                 {
-                    if (!SidechainSourcePicker.SetDeviceKey(engine, track, di, k)) return;   // no free route
-                    if (k.Source >= 0 && CarrierI() != 2) SetP(Carrier, 1);   // picking a track means using it
+                    if (edit.SetSidechainKey(k.SourceTrackId, k.Part) != 0) return;   // no free route
+                    if (k.SourceTrackId >= 0 && CarrierI() != 2) SetP(Carrier, 1);   // picking a track means using it
                     ctx.NotifyChanged(); RefreshAll();
                 };
                 fly.Items.Add(mi);
@@ -232,16 +230,16 @@ internal sealed class VocoderDeviceBody : IDeviceBody
             // The candidate tracks, each with its pads / chains / voices (specs/050).
             var ok = new HashSet<int>();
             foreach (var c in Candidates()) ok.Add(c.Id);
-            foreach (var en in SidechainSourcePicker.Entries(engine, track, cur))
-                if (ok.Contains(en.Key.Source))
-                    Add(en.Key, SidechainSourcePicker.Name(engine, en.Key), en.Enabled, en.Tip);
+            foreach (var en in SidechainSourcePicker.Entries(ctx.Tracks, track, cur))
+                if (ok.Contains(en.Key.SourceTrackId))
+                    Add(en.Key, SidechainSourcePicker.Name(ctx.Tracks, en.Key), en.Enabled, en.Tip);
             fly.ShowAt(picker);
             e.Handled = true;
         };
         ToolTip.SetTip(picker, Loc.T("device.vocoder.carrier_track_the_track_the"));
 
-        var tap = Segments(new[] { "Pre", "Post" }, () => engine.DeviceSidechainTapPre(track, di) ? 0 : 1,
-            i => { engine.SetDeviceSidechainTapPre(track, di, i == 0); ctx.NotifyChanged(); }, out var tapSync, padX: 3, fontSize: 8,
+        var tap = Segments(new[] { "Pre", "Post" }, () => edit.SidechainTapPre ? 0 : 1,
+            i => { edit.SetSidechainTapPre(i == 0); ctx.NotifyChanged(); }, out var tapSync, padX: 3, fontSize: 8,
             dim: () => CarrierI() != 2 || !HasTrack());
         readouts.Add(tapSync);
         ToolTip.SetTip(tap, Loc.T("device.vocoder.where_the_carrier_track_is"));
@@ -272,8 +270,8 @@ internal sealed class VocoderDeviceBody : IDeviceBody
         graph.ResetRequested += edge => { Reset(edge == 0 ? Low : High); RefreshAll(); };
         Learn(graph, Low);
         ToolTip.SetTip(graph, MenuKit.Keys(Loc.T("device.vocoder.the_modulators_level_in_each")));
-        ValueEntry.AttachHandles(graph, [ValueEntry.DeviceParam(engine, track, di, Low, "Low", v => HzF(LowHz(v)), RefreshAll)],
-            [ValueEntry.DeviceParam(engine, track, di, High, "High", v => HzF(HighHz(v)), RefreshAll)]);
+        ValueEntry.AttachHandles(graph, [edit.Field(Low, "Low", v => HzF(LowHz(v)), RefreshAll)],
+            [edit.Field(High, "High", v => HzF(HighHz(v)), RefreshAll)]);
 
         Control BandsK(double cw = 50) => K(Bands, "Bands", v => BandsOf(v).ToString(NotaNum.Culture), Loc.T("device.vocoder.bands_how_many_bands_8"), steps: 25, cellW: cw);
         Control FormantK(double cw = 50) => K(Formant, "Formant", v => StF(SemisOf(v)), Loc.T("device.vocoder.formant_moves_the_carriers_bands"), steps: 25, cellW: cw);
@@ -285,7 +283,7 @@ internal sealed class VocoderDeviceBody : IDeviceBody
         // (the graph over the carrier choice and Bands, Formant, Dry/wet and Gain)
         // ======================================================================
         Control root;
-        if (CardLayout.IsMini(ctx, di))
+        if (CardLayout.IsMini(ctx, index))
             root = CardLayout.Mini(graph, CarSeg(), BandsK(56), FormantK(56), MixK(34, 56), GainK(56));
         else
         {
@@ -313,12 +311,12 @@ internal sealed class VocoderDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kTele);
+            scN = edit.ReadScope(scope, kTele);
             bool on = On(), has = !Passing();
             graph.Set(scope, scN, LowHz(P(Low)), HighHz(P(High)), on, has);
             float key = (float)Sc(S_KeyPeak);
-            keyMeter.Push(new NotaMeter { PeakL = key, PeakR = key });
-            outMeter.Push(new NotaMeter { PeakL = (float)Sc(S_OutPeakL), PeakR = (float)Sc(S_OutPeakR) });
+            keyMeter.Push(new Nota.Engine.StereoMeter(key, key, 0f, 0f));
+            outMeter.Push(new Nota.Engine.StereoMeter((float)Sc(S_OutPeakL), (float)Sc(S_OutPeakR), 0f, 0f));
             RefreshAll();
         }
         ctx.AddDeviceRefresher(Refresh);

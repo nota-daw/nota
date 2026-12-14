@@ -12,6 +12,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application;
+using MeterMarker = Nota.Engine.MeterMarker;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
 
@@ -135,7 +136,7 @@ public sealed partial class ArrangementView
 
     private void ReloadMeters()
     {
-        var markers = _engine?.GetMeterMarkers() ?? [];
+        var markers = _engine?.Transport.GetMeterMarkers() ?? [];
         if (markers.SequenceEqual(_meterMarkers)) return;
         CancelMeterDrag();
         _meterMarkers = markers;
@@ -370,7 +371,7 @@ public sealed partial class ArrangementView
     private bool CommitMeters(MeterMarker[] markers)
     {
         if (markers.SequenceEqual(_meterMarkers)) return true;
-        if (_engine?.SetMeterMarkers(markers) != true) return false;
+        if (_engine?.Transport.TrySetMeterMarkers(markers) != true) return false;
         ReloadMeters();
         Redraw();
         return true;

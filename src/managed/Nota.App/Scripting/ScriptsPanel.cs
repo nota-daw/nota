@@ -573,11 +573,9 @@ internal sealed partial class ScriptsPanel : Grid
         var items = _svc.ProjectItems.Where(i => _svc.TrustOf(i) == ScriptTrustState.Untrusted).ToList();
         var devices = Devices is { } d ? d.Devices().Where(x => d.NeedsTrust(x.Track, x.Device, x.Chain)).ToList() : [];
         if (items.Count + devices.Count == 0) return;
-        var engine = App.Services?.GetService(typeof(Nota.Application.IAudioEngine)) as Nota.Application.IAudioEngine;
+        var custom = App.Services?.GetService(typeof(Nota.Engine.CustomDevices)) as Nota.Engine.CustomDevices;
         var names = items.Select(i => i.Name).Concat(devices.Select(x =>
-            engine is null ? "" : engine.GetTrackName(x.Track) + " · " + (x.Chain == 0
-                ? engine.DeviceName(x.Track, x.Device)
-                : engine.RackDevChainDeviceName(x.Track, x.Chain - 2, x.Device >> 16, x.Device & 0xffff))));
+            custom is null ? "" : custom.GetDeviceDisplayName(x.Track, x.Device, x.Chain)));
         if (!await _ask(Loc.T("scripts.trust.allow_all"), Loc.F("scripts.trust.allow_all_confirm", items.Count + devices.Count, string.Join(", ", names)), Loc.T("scripts.trust.allow_all")))
             return;
         foreach (var i in items) _svc.Allow(i);

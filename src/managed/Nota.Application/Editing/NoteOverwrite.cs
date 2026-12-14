@@ -7,6 +7,7 @@
 // the smoke test drives it directly. With several clips open in one editor (specs/029) each
 // note has an owner clip, and notes only ever overwrite notes of their own clip.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 
@@ -25,7 +26,7 @@ public static class NoteOverwrite
     /// its start lies under a same-pitch placed note, cut where the earliest placed note it runs
     /// into starts, else kept. Placed notes themselves are always kept. Allocation-free when
     /// <paramref name="placed"/> is a list or an array (the piano roll calls it per frame).</summary>
-    public static NoteFate Fate(int index, IReadOnlyList<NotaNote> notes, IReadOnlyCollection<int> placed,
+    public static NoteFate Fate(int index, IReadOnlyList<MidiNote> notes, IReadOnlyCollection<int> placed,
                                 IReadOnlyList<int>? owners = null)
     {
         var m = notes[index];
@@ -56,7 +57,7 @@ public static class NoteOverwrite
         => owners is null || (i >= 0 && i < owners.Count && owners[i] == own);
 
     // True when placed note i removes m; otherwise tightens `cut` if m runs into it.
-    private static bool Against(in NotaNote m, IReadOnlyList<NotaNote> notes, int i, ref double cut)
+    private static bool Against(in MidiNote m, IReadOnlyList<MidiNote> notes, int i, ref double cut)
     {
         if (i < 0 || i >= notes.Count) return false;
         var c = notes[i];
@@ -72,7 +73,7 @@ public static class NoteOverwrite
     /// the new indices of the placed notes, in the order of <paramref name="placed"/>. With
     /// <paramref name="owners"/>, only notes of the same owner affect each other, and
     /// <paramref name="ownersOut"/> receives the survivors' owners.</summary>
-    public static void Settle(IReadOnlyList<NotaNote> notes, IReadOnlyCollection<int> placed, List<NotaNote> output, List<int> placedOut,
+    public static void Settle(IReadOnlyList<MidiNote> notes, IReadOnlyCollection<int> placed, List<MidiNote> output, List<int> placedOut,
                               IReadOnlyList<int>? owners = null, List<int>? ownersOut = null)
     {
         output.Clear();
@@ -89,7 +90,7 @@ public static class NoteOverwrite
             {
                 var f = Fate(i, notes, placed, owners);
                 if (f.Kind == NoteFateKind.Removed) continue;
-                if (f.Kind == NoteFateKind.Cut) m.LengthBeats = f.CutLength;
+                if (f.Kind == NoteFateKind.Cut) m = m with { LengthBeats = f.CutLength };
             }
             newIndex[i] = output.Count;
             output.Add(m);
@@ -101,11 +102,11 @@ public static class NoteOverwrite
     /// <summary>Changes the length of the notes at <paramref name="indices"/> by
     /// <paramref name="delta"/> beats, keeping their starts: never below <paramref name="minLen"/>,
     /// never past <paramref name="clipLength"/>. Returns whether any note changed.</summary>
-    public static bool ResizeBy(List<NotaNote> notes, IEnumerable<int> indices, double delta, double minLen, double clipLength)
+    public static bool ResizeBy(List<MidiNote> notes, IEnumerable<int> indices, double delta, double minLen, double clipLength)
         => ResizeBy(notes, indices, delta, minLen, _ => clipLength);
 
     /// <summary>As above, with each note's own limit — the end of the clip that holds it (specs/029).</summary>
-    public static bool ResizeBy(List<NotaNote> notes, IEnumerable<int> indices, double delta, double minLen, Func<int, double> endOf)
+    public static bool ResizeBy(List<MidiNote> notes, IEnumerable<int> indices, double delta, double minLen, Func<int, double> endOf)
     {
         bool changed = false;
         foreach (int i in indices)
@@ -118,7 +119,7 @@ public static class NoteOverwrite
             if (delta > 0) len = Math.Min(len, Math.Max(n.LengthBeats, max));
             else len = Math.Max(len, Math.Min(n.LengthBeats, minLen));
             if (Math.Abs(len - n.LengthBeats) < Eps) continue;
-            n.LengthBeats = len;
+            n = n with { LengthBeats = len };
             notes[i] = n;
             changed = true;
         }

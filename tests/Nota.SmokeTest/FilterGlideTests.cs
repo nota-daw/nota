@@ -9,6 +9,7 @@
 // The tones are quiet so a resonance sweeping across them stays clear of the ±1 clip.
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --glide`.
 
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -50,24 +51,24 @@ internal static class FilterGlideTests
 
     private static (bool, string) Case(string wav, string name, int kind, Dictionary<int, float> setup, (int Param, float Value) jump)
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        int t = e.AddAudioTrack();
-        e.AddAudioClip(t, wav, startBeat: 0.0);
-        int d = e.AddBuiltinDevice(t, kind);
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        var t = e.Tracks.AddAudio();
+        t.Clips.AddAudio(wav, startBeat: 0.0);
+        int d = t.Devices.AddAudioEffectIndex(kind);
         if (d < 0) return (false, $"{name}: device added");
-        foreach (var (p, v) in setup) e.DeviceSetParam(t, d, p, v);
+        foreach (var (p, v) in setup) t.Devices.SetAudioEffectParameter(d, p, v);
 
         var outL = new float[Chunk * Chunks];
         var buf = new float[Chunk * 2];
-        e.Seek(0); e.Play();
+        e.Transport.Seek(0); e.Transport.Play();
         for (int k = 0; k < Chunks; k++)
         {
-            if (k == StepAt) e.DeviceSetParam(t, d, jump.Param, jump.Value);
-            e.RenderOffline(buf, Chunk);
+            if (k == StepAt) t.Devices.SetAudioEffectParameter(d, jump.Param, jump.Value);
+            e.RenderOffline(buf, Chunk, null);
             for (int i = 0; i < Chunk; i++) outL[k * Chunk + i] = buf[i * 2];
         }
-        e.StopTransport();
+        e.Transport.Stop();
 
         double Peak4(int fromChunk, int toChunk)
         {

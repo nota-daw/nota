@@ -6,8 +6,9 @@
 // cache + double2 SIMD scalar reference parity (< -120 dBFS), gliding/M-S/AutoGain
 // parity across 0 vs 4 worker threads, and SIMD/EQ self-test (#1050).
 
-using Nota.Application;
-using Nota.Infrastructure;
+using Nota.Engine;
+using AutomationPoint = Nota.Engine.AutomationPoint;
+using AutomationTarget = Nota.Engine.AutomationTarget;
 
 namespace Nota.SmokeTest;
 
@@ -45,7 +46,7 @@ internal static class TrackSnapshotArenaSimdTests
         return path;
     }
 
-    private static float[] RenderBlocks(NotaEngine e, int framesPerBlock, int blocks)
+    private static float[] RenderBlocks(Nota.Engine.Engine e, int framesPerBlock, int blocks)
     {
         var all = new float[blocks * framesPerBlock * 2];
         var buf = new float[framesPerBlock * 2];
@@ -200,43 +201,44 @@ internal static class TrackSnapshotArenaSimdTests
     private static (bool ok, string label) CheckCowTrackIsolationAndUndoParity()
     {
         const int block = 512;
-        static (NotaEngine e, int instTrk, int audioTrk, int clipM, int modLane) MakeCowSession(int threads, string wav)
+        static (Nota.Engine.Engine e, Track instTrk, Track audioTrk, int clipM, int modLane) MakeCowSession(int threads, string wav)
         {
-            var e = new NotaEngine { RenderThreads = threads };
+            var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = threads;
             e.RenderOffline(new float[block * 2], block, Rate);
-            e.SetBpm(120);
-            e.SetMetronome(false);
+            e.Transport.SetBpm(120);
+            e.Transport.SetMetronome(false);
 
-            for (int i = 0; i < 6; i++) e.AddScene();
+            for (int i = 0; i < 6; i++) e.Session.AddScene();
 
-            int instTrk = e.AddVoltSynthTrack();
-            e.SetTrackVolume(instTrk, 0.30f);
+            var instTrk = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
+            instTrk.SetVolume(0.30f);
             int firstClip = 0;
             for (int c = 0; c < 60; c++)
             {
-                int mc = e.AddMidiClip(instTrk, c * 4.0, 2.0);
-                e.SetClipNotes(instTrk, mc, [new NotaNote(48 + (c % 12), 0.0, 0.5, 0.8f)]);
+                int mc = instTrk.Clips.AddMidi(c * 4.0, 2.0);
+                instTrk.Clips.SetNotes(mc, [new MidiNote(48 + (c % 12), 0.0, 0.5, 0.8f)]);
                 if (c == 0) firstClip = mc;
             }
-            int mod = e.ModulatorAdd(instTrk, 0);
-            int eq = e.AddBuiltinDevice(instTrk, EqKind);
-            int cv = e.CvLinkAddToTarget(instTrk, mod, 0, -1, eq, 2);
-            if (cv >= 0) e.SetCvLinkDepth(instTrk, cv, 0.25f);
+            int mod = instTrk.Modulation.AddId((ModulatorKind)0);
+            int eq = instTrk.Devices.AddAudioEffectIndex(EqKind);
+            int cv = instTrk.Modulation.AddCvLinkToTarget(mod, 0, -1, eq, 2);
+            if (cv >= 0) instTrk.Modulation.SetCvLinkDepth(cv, 0.25f);
 
-            int audioTrk = e.AddAudioTrack();
-            e.SetTrackVolume(audioTrk, 0.25f);
+            var audioTrk = e.Tracks.AddAudio();
+            audioTrk.SetVolume(0.25f);
             for (int c = 0; c < 60; c++)
-                e.AddAudioClip(audioTrk, wav, c * 4.0);
-            int autoLane = e.AddAutomationLane(audioTrk, AutomationTarget.Volume, -1, -1);
-            e.SetAutomationPoints(audioTrk, autoLane, [new AutomationPoint(0.0, 0.25f), new AutomationPoint(16.0, 0.35f)]);
+                audioTrk.Clips.AddAudio(wav, c * 4.0);
+            int autoLane = audioTrk.Automation.Add(AutomationTarget.Volume, -1, -1);
+            audioTrk.Automation.SetPoints(autoLane, [new AutomationPoint(0.0, 0.25f), new AutomationPoint(16.0, 0.35f)]);
 
             // Add 28 extra tracks with slots + clips to exercise shared CowSlices across publishes.
             for (int t = 0; t < 28; t++)
             {
-                int k = (t % 2 == 0) ? e.AddAudioTrack() : e.AddInstrumentTrack();
-                e.SetTrackVolume(k, 0.1f);
-                if (t % 2 == 0) e.AddAudioClip(k, wav, 8.0 + t);
-                else e.AddSessionMidiClip(k, 0, 2.0);
+                var k = (t % 2 == 0) ? e.Tracks.AddAudio() : e.Tracks.AddInstrument();
+                k.SetVolume(0.1f);
+                if (t % 2 == 0) k.Clips.AddAudio(wav, 8.0 + t);
+                else e.Session.AddMidiClip(k, 0, 2.0);
             }
             return (e, instTrk, audioTrk, firstClip, autoLane);
         }
@@ -247,14 +249,14 @@ internal static class TrackSnapshotArenaSimdTests
         using var _0 = e0;
         using var _4 = e4;
 
-        e0.ClearUndoHistory();
-        e4.ClearUndoHistory();
+        e0.History.Clear();
+        e4.History.Clear();
 
-        static float[] PlayFromBeatZero(NotaEngine eng, int blocks)
+        static float[] PlayFromBeatZero(Nota.Engine.Engine eng, int blocks)
         {
-            eng.StopTransport();
-            eng.Seek(0.0);
-            eng.Play();
+            eng.Transport.Stop();
+            eng.Transport.Seek(0.0);
+            eng.Transport.Play();
             return RenderBlocks(eng, block, blocks);
         }
 
@@ -266,12 +268,12 @@ internal static class TrackSnapshotArenaSimdTests
             return (false, "CoW 30-track session baseline parity 0 vs 4 threads");
 
         // Rapid edits across distinct slices: transpose MIDI notes on clip 0, add session gain, edit automation.
-        e0.SetClipNotes(it0, mc0, [new NotaNote(67, 0.0, 0.5, 0.9f), new NotaNote(71, 0.25, 0.5, 0.85f)]);
-        e4.SetClipNotes(it4, mc4, [new NotaNote(67, 0.0, 0.5, 0.9f), new NotaNote(71, 0.25, 0.5, 0.85f)]);
-        e0.SetAutomationPoints(at0, lane0, [new AutomationPoint(0.0, 0.45f), new AutomationPoint(8.0, 0.15f)]);
-        e4.SetAutomationPoints(at4, lane4, [new AutomationPoint(0.0, 0.45f), new AutomationPoint(8.0, 0.15f)]);
-        e0.SetSessionSlotGain(at0, 0, 0.7f);
-        e4.SetSessionSlotGain(at4, 0, 0.7f);
+        it0.Clips.SetNotes(mc0, [new MidiNote(67, 0.0, 0.5, 0.9f), new MidiNote(71, 0.25, 0.5, 0.85f)]);
+        it4.Clips.SetNotes(mc4, [new MidiNote(67, 0.0, 0.5, 0.9f), new MidiNote(71, 0.25, 0.5, 0.85f)]);
+        at0.Automation.SetPoints(lane0, [new AutomationPoint(0.0, 0.45f), new AutomationPoint(8.0, 0.15f)]);
+        at4.Automation.SetPoints(lane4, [new AutomationPoint(0.0, 0.45f), new AutomationPoint(8.0, 0.15f)]);
+        e0.Session.SetSlotGain(at0, 0, 0.7f);
+        e4.Session.SetSlotGain(at4, 0, 0.7f);
 
         float[] edited0 = PlayFromBeatZero(e0, 12);
         float[] edited4 = PlayFromBeatZero(e4, 12);
@@ -281,13 +283,13 @@ internal static class TrackSnapshotArenaSimdTests
             return (false, "CoW multi-edit state parity 0 vs 4 threads");
 
         // Undo back all 3 edits and verify restoration + 0 vs 4 parity, then Redo and re-check parity.
-        for (int u = 0; u < 3; u++) { e0.Undo(); e4.Undo(); }
+        for (int u = 0; u < 3; u++) { e0.History.Undo(); e4.History.Undo(); }
         float[] undone0 = PlayFromBeatZero(e0, 12);
         float[] undone4 = PlayFromBeatZero(e4, 12);
         if (!undone0.SequenceEqual(undone4) || PeakOf(undone0) <= 0.01)
             return (false, "CoW multi-undo parity 0 vs 4 threads");
 
-        for (int r = 0; r < 3; r++) { e0.Redo(); e4.Redo(); }
+        for (int r = 0; r < 3; r++) { e0.History.Redo(); e4.History.Redo(); }
         float[] redone0 = PlayFromBeatZero(e0, 12);
         float[] redone4 = PlayFromBeatZero(e4, 12);
         if (!redone0.SequenceEqual(redone4) || PeakOf(redone0) <= 0.01)
@@ -300,36 +302,38 @@ internal static class TrackSnapshotArenaSimdTests
     // 128 -> 8192 -> 16384 -> 256 frame transitions for RackInstrument, DrumRack, and RackDevice.
     private static (bool ok, string label) CheckScratchArenaLiveToOfflineTransition()
     {
-        static NotaEngine MakeRackSession(int threads)
+        static Nota.Engine.Engine MakeRackSession(int threads)
         {
-            var e = new NotaEngine { RenderThreads = threads };
-            e.SetBpm(120);
-            e.SetMetronome(false);
+            var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = threads;
+            e.Transport.SetBpm(120);
+            e.Transport.SetMetronome(false);
 
             // Track 1: Instrument Rack holding Volt + nested RackDevice inside chain.
-            int ir = e.AddInstrumentRackTrack();
-            int ch0 = e.RackAddChain(ir, VoltKind);
-            e.RackAddChainDevice(ir, ch0, DelayKind);
-            e.SetTrackVolume(ir, 0.25f);
-            int c1 = e.AddMidiClip(ir, 0.0, 16.0);
-            e.SetClipNotes(ir, c1, [new NotaNote(55, 0.0, 8.0, 0.85f), new NotaNote(62, 0.5, 7.5, 0.8f)]);
+            var ir = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+            int ch0 = ir.Rack.AddChain(VoltKind);
+            ir.Rack.AddChainDevice(ch0, DelayKind);
+            ir.SetVolume(0.25f);
+            int c1 = ir.Clips.AddMidi(0.0, 16.0);
+            ir.Clips.SetNotes(c1, [new MidiNote(55, 0.0, 8.0, 0.85f), new MidiNote(62, 0.5, 7.5, 0.8f)]);
 
             // Top-level RackDevice on track 1 (Series + Parallel chains).
-            int rd = e.AddBuiltinDevice(ir, RackDeviceKind);
-            int rc = e.RackDevAddChain(ir, rd, -1);
-            e.RackDevAddChainDevice(ir, rd, rc, EqKind);
+            int rd = ir.Devices.AddAudioEffectIndex(RackDeviceKind);
+            var rack = ir.Devices.EffectRackAt(rd);
+            int rc = rack.AddChain(-1);
+            rack.AddAudioEffect(rc, EqKind);
 
             // Track 2: Drum Rack holding Volt pads + insert EQ.
-            int dr = e.AddDrumRackTrack();
-            int pd = e.RackAddChain(dr, VoltKind);
-            e.RackSetChainTriggerNote(dr, pd, 36);
-            e.RackAddChainDevice(dr, pd, EqKind);
-            e.SetTrackVolume(dr, 0.2f);
-            int c2 = e.AddMidiClip(dr, 0.0, 16.0);
-            e.SetClipNotes(dr, c2, [new NotaNote(36, 0.0, 4.0, 0.9f), new NotaNote(36, 1.0, 4.0, 0.85f)]);
+            var dr = e.Tracks.AddInstrument(InstrumentKind.DrumRack);
+            int pd = dr.Rack.AddChain(VoltKind);
+            dr.Rack.SetChainTriggerNote(pd, 36);
+            dr.Rack.AddChainDevice(pd, EqKind);
+            dr.SetVolume(0.2f);
+            int c2 = dr.Clips.AddMidi(0.0, 16.0);
+            dr.Clips.SetNotes(c2, [new MidiNote(36, 0.0, 4.0, 0.9f), new MidiNote(36, 1.0, 4.0, 0.85f)]);
 
-            e.Seek(0.0);
-            e.Play();
+            e.Transport.Seek(0.0);
+            e.Transport.Play();
             return e;
         }
 
@@ -358,34 +362,35 @@ internal static class TrackSnapshotArenaSimdTests
         const int block = 512, numBlocks = 8;
         string wav = MultiToneStereoWav();
 
-        static (NotaEngine e, int trk, int eqIdx) MakeEqSession(int threads, string clipPath, bool enableEq)
+        static (Nota.Engine.Engine e, Track trk, int eqIdx) MakeEqSession(int threads, string clipPath, bool enableEq)
         {
-            var e = new NotaEngine { RenderThreads = threads };
+            var e = new Nota.Engine.Engine();
+            e.Diagnostics.RenderThreads = threads;
             e.RenderOffline(new float[block * 2], block, Rate);
-            e.SetBpm(120);
-            e.SetMetronome(false);
+            e.Transport.SetBpm(120);
+            e.Transport.SetMetronome(false);
 
-            int trk = e.AddAudioTrack();
-            e.SetTrackVolume(trk, 0.6f);
-            e.AddAudioClip(trk, clipPath, 0.0);
+            var trk = e.Tracks.AddAudio();
+            trk.SetVolume(0.6f);
+            trk.Clips.AddAudio(clipPath, 0.0);
             int eq = -1;
             if (enableEq)
             {
-                eq = e.AddBuiltinDevice(trk, EqKind);
-                for (int b = 0; b < 8; b++) e.DeviceSetParam(trk, eq, b * 5 + 0, 0.0f);
+                eq = trk.Devices.AddAudioEffectIndex(EqKind);
+                for (int b = 0; b < 8; b++) trk.Devices.SetAudioEffectParameter(eq, b * 5 + 0, 0.0f);
                 foreach (var (band, type, freq, gainDb, q, slope) in StaticEqBands)
                 {
-                    e.DeviceSetParam(trk, eq, band * 5 + 0, 1.0f);
-                    e.DeviceSetParam(trk, eq, band * 5 + 1, type);
-                    e.DeviceSetParam(trk, eq, band * 5 + 2, (float)freq);
-                    e.DeviceSetParam(trk, eq, band * 5 + 3, (float)gainDb);
-                    e.DeviceSetParam(trk, eq, band * 5 + 4, (float)q);
-                    e.DeviceSetParam(trk, eq, 40 + band, slope);
-                    e.DeviceSetParam(trk, eq, 48 + band, 0.0f); // ChStereo
+                    trk.Devices.SetAudioEffectParameter(eq, band * 5 + 0, 1.0f);
+                    trk.Devices.SetAudioEffectParameter(eq, band * 5 + 1, type);
+                    trk.Devices.SetAudioEffectParameter(eq, band * 5 + 2, (float)freq);
+                    trk.Devices.SetAudioEffectParameter(eq, band * 5 + 3, (float)gainDb);
+                    trk.Devices.SetAudioEffectParameter(eq, band * 5 + 4, (float)q);
+                    trk.Devices.SetAudioEffectParameter(eq, 40 + band, slope);
+                    trk.Devices.SetAudioEffectParameter(eq, 48 + band, 0.0f); // ChStereo
                 }
             }
-            e.Seek(0.0);
-            e.Play();
+            e.Transport.Seek(0.0);
+            e.Transport.Play();
             return (e, trk, eq);
         }
 
@@ -426,14 +431,14 @@ internal static class TrackSnapshotArenaSimdTests
             return (false, $"Eq double2 SIMD matches scalar RBJ reference (< -120 dBFS, err={maxErr:E3})");
 
         // Exercise gliding + Mid/Side routing + AutoGain across blocks (0 vs 4 thread parity).
-        eq0.DeviceSetParam(trk0, eqIdx0, 48 + 2, 1.0f); // Band 2 -> Mid
-        eq4.DeviceSetParam(trk4, eqIdx4, 48 + 2, 1.0f);
-        eq0.DeviceSetParam(trk0, eqIdx0, 48 + 3, 2.0f); // Band 3 -> Side
-        eq4.DeviceSetParam(trk4, eqIdx4, 48 + 3, 2.0f);
-        eq0.DeviceSetParam(trk0, eqIdx0, 58, 1.0f);     // AutoGain = On
-        eq4.DeviceSetParam(trk4, eqIdx4, 58, 1.0f);
-        eq0.DeviceSetParam(trk0, eqIdx0, 2 * 5 + 2, 1800.0f);
-        eq4.DeviceSetParam(trk4, eqIdx4, 2 * 5 + 2, 1800.0f);
+        trk0.Devices.SetAudioEffectParameter(eqIdx0, 48 + 2, 1.0f); // Band 2 -> Mid
+        trk4.Devices.SetAudioEffectParameter(eqIdx4, 48 + 2, 1.0f);
+        trk0.Devices.SetAudioEffectParameter(eqIdx0, 48 + 3, 2.0f); // Band 3 -> Side
+        trk4.Devices.SetAudioEffectParameter(eqIdx4, 48 + 3, 2.0f);
+        trk0.Devices.SetAudioEffectParameter(eqIdx0, 58, 1.0f);     // AutoGain = On
+        trk4.Devices.SetAudioEffectParameter(eqIdx4, 58, 1.0f);
+        trk0.Devices.SetAudioEffectParameter(eqIdx0, 2 * 5 + 2, 1800.0f);
+        trk4.Devices.SetAudioEffectParameter(eqIdx4, 2 * 5 + 2, 1800.0f);
 
         float[] ms0 = RenderBlocks(eq0, block, 6);
         float[] ms4 = RenderBlocks(eq4, block, 6);
@@ -450,6 +455,6 @@ internal static class TrackSnapshotArenaSimdTests
         yield return CheckCowTrackIsolationAndUndoParity();
         yield return CheckScratchArenaLiveToOfflineTransition();
         yield return CheckEqCacheVectorizedScalarAndMsParity();
-        yield return (NotaEngine.FxSelfTest(), "SIMD & native Eq scalar reference self-test (FxSelfTest)");
+        yield return (PluginHost.RunFxSelfTest(), "SIMD & native Eq scalar reference self-test (RunFxSelfTest)");
     }
 }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 // Destination spans and partial-take anchors must follow the map after authoring edits.
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Infrastructure;
 
@@ -14,25 +15,25 @@ internal static class TempoMapCopyTakeTests
     private static bool Has(AutomationPoint[] points, double beat, float value) =>
         points.Any(p => Near(p.Beat, beat) && Math.Abs(p.Value - value) < 1e-6);
 
-    private static NotaEngine Engine(double first, double last, double boundary = 4, bool mapped = true,
+    private static Nota.Engine.Engine Engine(double first, double last, double boundary = 4, bool mapped = true,
         TempoShape shape = TempoShape.Step)
     {
-        var e = new NotaEngine(); e.SetBpm(first); e.RenderOffline(new float[2], 1, Sr);
+        var e = new Nota.Engine.Engine(); e.Transport.SetBpm(first); e.RenderOffline(new float[2], 1, Sr);
         if (mapped) e.SetTempoPoints(new[] { new TempoPoint(0, first, shape), new TempoPoint(boundary, last) });
-        e.SplitFades = false;
+        e.Tracks.SplitFades = false;
         return e;
     }
 
-    private static (double Start, double Offset, long Frames, long Sample, int Take)[] Clips(NotaEngine e, int track)
+    private static (double Start, double Offset, long Frames, long Sample, int Take)[] Clips(Nota.Engine.Engine e, int track)
     {
         var result = new List<(double, double, long, long, int)>();
-        for (int i = 0; e.TryGetAudioClipInfo(track, i, out var c); ++i)
-            result.Add((c.StartBeat, c.SourceOffsetFrames, c.LengthFrames, c.SampleId, e.ClipTakeId(track, i)));
+        for (int i = 0; e.Tracks.FindById(track)!.Clips.TryGetAudioClipInfo(i, out var c); ++i)
+            result.Add((c.StartBeat, c.SourceOffsetFrames, c.LengthFrames, c.SampleId, e.Tracks.FindById(track)?.GetClipTakeId(i) ?? 0));
         return result.OrderBy(c => c.Item1).ToArray();
     }
 
-    private static NotaTakeInfo[] Takes(NotaEngine e, int track) => Enumerable.Range(0, e.TakeCount(track))
-        .Select(i => { e.TryGetTakeInfo(track, i, out var k); return k; }).OrderBy(k => k.Id).ToArray();
+    private static Nota.Engine.TakeInfo[] Takes(Nota.Engine.Engine e, int track) => Enumerable.Range(0, e.Tracks.FindById(track)?.TakeCount ?? 0)
+        .Select(i => { e.Tracks.FindById(track)!.TryGetTakeInfo(i, out var k); return k; }).OrderBy(k => k.Id).ToArray();
 
     public static IEnumerable<(bool, string)> Run()
     {
@@ -62,15 +63,15 @@ internal static class TempoMapCopyTakeTests
         foreach (bool warped in new[] { false, true })
         {
             using var e = Engine(slowSource ? 60 : 120, slowSource ? 120 : 60);
-            int track = e.AddAudioTrack();
-            e.AddAudioClip(track, slowSource ? four : two, 0);
-            e.SetClipReverse(track, 0, reverse);
-            if (warped) { e.SetClipWarp(track, 0, true, 0); e.SetClipWarpLength(track, 0, 4); }
+            int track = e.Tracks.AddAudio().Id;
+            e.Tracks.FindById(track)!.Clips.AddAudio(slowSource ? four : two, 0);
+            e.Tracks.FindById(track)!.Clips.SetReverse(0, reverse);
+            if (warped) { e.Tracks.FindById(track)!.Clips.SetWarp(0, true, (Nota.Engine.WarpMode)0); e.Tracks.FindById(track)!.Clips.SetWarpLength(0, 4); }
             double neighborStart = slowSource ? 8 : 7;
-            int neighbor = e.AddAudioClip(track, two, neighborStart);
-            e.TryGetAudioClipInfo(track, neighbor, out var originalNeighbor);
-            var before = Clips(e, track); e.ClearUndoHistory();
-            double range = e.DuplicateRange(new[] { track }, 0, 4);
+            int neighbor = e.Tracks.FindById(track)!.Clips.AddAudio(two, neighborStart);
+            e.Tracks.FindById(track)!.Clips.TryGetAudioClipInfo(neighbor, out var originalNeighbor);
+            var before = Clips(e, track); e.History.Clear();
+            double range = e.Tracks.DuplicateRange(new[] { track }, 0, 4);
             var after = Clips(e, track);
             double copyEnd = warped ? 8 : slowSource ? 12 : 6;
             var copy = after.Single(c => Near(c.Start, 4));
@@ -79,30 +80,30 @@ internal static class TempoMapCopyTakeTests
             bool neighborCorrect = copyEnd >= neighborStart + (slowSource ? 4 : 2)
                 ? remainder.Length == 0
                 : remainder.Length == 1 && Near(remainder[0].Start, Math.Max(copyEnd, neighborStart)) &&
-                    Near(remainder[0].Offset, Math.Max(0, e.BeatToSeconds(copyEnd) - e.BeatToSeconds(neighborStart)) * Sr);
+                    Near(remainder[0].Offset, Math.Max(0, e.Transport.BeatToSeconds(copyEnd) - e.Transport.BeatToSeconds(neighborStart)) * Sr);
             yield return (Near(range, 4) && neighborCorrect,
                 $"tempo copies: duplicate clears the actual landing span (slow source {slowSource}, reverse {reverse}, warped {warped})");
             yield return (Near(copy.Offset, before[0].Offset) && copy.Frames == before[0].Frames &&
                 after.Any(c => c == before[0]), "tempo copies: range copy retains source frames and original clip");
-            yield return (e.Undo() && !e.CanUndo && Clips(e, track).SequenceEqual(before) &&
-                e.Redo() && Clips(e, track).SequenceEqual(after), "tempo copies: range duplication is one undo/redo step");
+            yield return (e.History.Undo() && !e.History.CanUndo && Clips(e, track).SequenceEqual(before) &&
+                e.History.Redo() && Clips(e, track).SequenceEqual(after), "tempo copies: range duplication is one undo/redo step");
         }
         // An unchanged beat span keeps the existing range semantics: silence in
         // the selected range also overwrites content in the destination gap.
         foreach (bool mapped in new[] { false, true })
         {
             using var e = Engine(120, 120, mapped: mapped);
-            int track = e.AddAudioTrack();
-            int a = e.AddAudioClip(track, two, 0); e.TrimClip(track, a, 0, 1);
-            int b = e.AddAudioClip(track, two, 2); e.TrimClip(track, b, 2, 1);
-            int neighbor = e.AddAudioClip(track, four, 5.25); e.TrimClip(track, neighbor, 5.25, .5);
-            var before = Clips(e, track); e.ClearUndoHistory();
-            e.DuplicateRange(new[] { track }, 0, 4);
+            int track = e.Tracks.AddAudio().Id;
+            int a = e.Tracks.FindById(track)!.Clips.AddAudio(two, 0); e.Tracks.FindById(track)!.Clips.Trim(a, 0, 1);
+            int b = e.Tracks.FindById(track)!.Clips.AddAudio(two, 2); e.Tracks.FindById(track)!.Clips.Trim(b, 2, 1);
+            int neighbor = e.Tracks.FindById(track)!.Clips.AddAudio(four, 5.25); e.Tracks.FindById(track)!.Clips.Trim(neighbor, 5.25, .5);
+            var before = Clips(e, track); e.History.Clear();
+            e.Tracks.DuplicateRange(new[] { track }, 0, 4);
             var after = Clips(e, track);
             yield return (after.Select(c => c.Start).SequenceEqual(new[] { 0.0, 2, 4, 6 }),
                 $"tempo copies: constant-tempo range gaps retain their overwrite behavior, mapped {mapped}");
-            yield return (e.Undo() && !e.CanUndo && Clips(e, track).SequenceEqual(before) &&
-                e.Redo() && Clips(e, track).SequenceEqual(after),
+            yield return (e.History.Undo() && !e.History.CanUndo && Clips(e, track).SequenceEqual(before) &&
+                e.History.Redo() && Clips(e, track).SequenceEqual(after),
                 $"tempo copies: fixed-span gap overwrite restores in one undo/redo step, mapped {mapped}");
         }
     }
@@ -116,26 +117,26 @@ internal static class TempoMapCopyTakeTests
             if (method == 2 && crossTrack) continue;
             double sourceLen = slowSource ? 2 : 4, destLen = slowSource ? 4 : 2;
             using var e = Engine(slowSource ? 60 : 120, slowSource ? 120 : 60, sourceLen);
-            int src = e.AddAudioTrack(), dst = crossTrack ? e.AddAudioTrack() : src;
-            int clip = e.AddAudioClip(src, wav, 0);
-            int srcLane = e.AddAutomationLane(src, AutomationTarget.Volume, -1, -1);
-            int dstLane = crossTrack ? e.AddAutomationLane(dst, AutomationTarget.Volume, -1, -1) : srcLane;
+            int src = e.Tracks.AddAudio().Id, dst = crossTrack ? e.Tracks.AddAudio().Id : src;
+            int clip = e.Tracks.FindById(src)!.Clips.AddAudio(wav, 0);
+            int srcLane = e.Tracks.FindById(src)?.Automation.Add(AutomationTarget.Volume, -1, -1) ?? -1;
+            int dstLane = crossTrack ? e.Tracks.FindById(dst)?.Automation.Add(AutomationTarget.Volume, -1, -1) ?? -1 : srcLane;
             double destination = method == 2 ? sourceLen : 8;
             var carried = new[] { new AutomationPoint(0, .1f), new AutomationPoint(sourceLen * .25, .2f),
                 new AutomationPoint(sourceLen * .75, .3f) };
             var landing = new[] { new AutomationPoint(destination + .25, .99f),
                 new AutomationPoint(destination + destLen - .25, .98f),
                 new AutomationPoint(destination + destLen + .5, .77f) };
-            e.SetAutomationPoints(src, srcLane, crossTrack ? carried : carried.Concat(landing).OrderBy(p => p.Beat).ToArray());
-            if (crossTrack) e.SetAutomationPoints(dst, dstLane, landing);
-            var beforeSrc = e.GetAutomationPoints(src, srcLane); var beforeDst = e.GetAutomationPoints(dst, dstLane);
+            e.Tracks.FindById(src)!.Automation.SetPoints(srcLane, crossTrack ? carried : carried.Concat(landing).OrderBy(p => p.Beat).ToArray());
+            if (crossTrack) e.Tracks.FindById(dst)!.Automation.SetPoints(dstLane, landing);
+            var beforeSrc = e.Tracks.FindById(src)?.Automation.GetPoints(srcLane) ?? []; var beforeDst = e.Tracks.FindById(dst)?.Automation.GetPoints(dstLane) ?? [];
             var beforeClips = Clips(e, dst);
-            bool copied = method == 1 ? e.CopyRange(new[] { src }, 0, sourceLen)
-                : e.CopyClipBlock(new[] { (src, clip) });
-            e.ClearUndoHistory();
-            bool placed = method == 2 ? e.DuplicateClipBlock(new[] { (src, clip) }) > 0
-                : e.PasteClipBlock(destination, dst) >= 0;
-            var afterSrc = e.GetAutomationPoints(src, srcLane); var afterDst = e.GetAutomationPoints(dst, dstLane);
+            bool copied = method == 1 ? e.Tracks.CopyRange(new[] { src }, 0, sourceLen)
+                : e.Tracks.CopyClipBlock([new(src, clip)]);
+            e.History.Clear();
+            bool placed = method == 2 ? e.Tracks.DuplicateClipBlock([new(src, clip)]) > 0
+                : e.Tracks.PasteClipBlock(destination, dst) >= 0;
+            var afterSrc = e.Tracks.FindById(src)?.Automation.GetPoints(srcLane) ?? []; var afterDst = e.Tracks.FindById(dst)?.Automation.GetPoints(dstLane) ?? [];
             var afterClips = Clips(e, dst);
             string label = $"method {method}, slow source {slowSource}, cross-track {crossTrack}";
             yield return (copied && placed && !afterDst.Any(p => p.Value is .99f or .98f) &&
@@ -144,10 +145,10 @@ internal static class TempoMapCopyTakeTests
             yield return (carried.All(p => Has(afterDst, destination + p.Beat, p.Value)) &&
                 carried.All(p => Has(afterSrc, p.Beat, p.Value)),
                 $"tempo copies: paste retains beat-relative offsets and source automation ({label})");
-            yield return (e.Undo() && !e.CanUndo && e.GetAutomationPoints(src, srcLane).SequenceEqual(beforeSrc) &&
-                e.GetAutomationPoints(dst, dstLane).SequenceEqual(beforeDst) && Clips(e, dst).SequenceEqual(beforeClips) &&
-                e.Redo() && e.GetAutomationPoints(src, srcLane).SequenceEqual(afterSrc) &&
-                e.GetAutomationPoints(dst, dstLane).SequenceEqual(afterDst) && Clips(e, dst).SequenceEqual(afterClips),
+            yield return (e.History.Undo() && !e.History.CanUndo && (e.Tracks.FindById(src)?.Automation.GetPoints(srcLane) ?? []).SequenceEqual(beforeSrc) &&
+                (e.Tracks.FindById(dst)?.Automation.GetPoints(dstLane) ?? []).SequenceEqual(beforeDst) && Clips(e, dst).SequenceEqual(beforeClips) &&
+                e.History.Redo() && (e.Tracks.FindById(src)?.Automation.GetPoints(srcLane) ?? []).SequenceEqual(afterSrc) &&
+                (e.Tracks.FindById(dst)?.Automation.GetPoints(dstLane) ?? []).SequenceEqual(afterDst) && Clips(e, dst).SequenceEqual(afterClips),
                 $"tempo copies: paste undo/redo restores audio and automation together ({label})");
         }
     }
@@ -160,19 +161,20 @@ internal static class TempoMapCopyTakeTests
         foreach (string operation in new[] { "move later", "move earlier", "duplicate", "delete earlier" })
         {
             using var e = Engine(first, last, mapped: mapped, shape: shape);
-            int track = e.AddAudioTrack();
-            long offset = (long)Math.Round(e.BeatToSeconds(5) * rate);
-            long laterOffset = (long)Math.Round(e.BeatToSeconds(9) * rate);
-            int take = e.RestoreTake(track, wav, 1, 1, 0, offset, rate / 2);
-            int later = e.RestoreTake(track, wav, 2, 2, 0, laterOffset, rate / 2);
-            double initialStart = e.SecondsToBeat(offset / (double)rate), laterStart = e.SecondsToBeat(laterOffset / (double)rate);
-            bool comped = e.CompTake(track, take, initialStart, initialStart + .25) &&
-                e.CompTake(track, later, laterStart, laterStart + .25);
-            e.SetSections(new[] { new SectionInfo(0, 4, "A"), new SectionInfo(4, 4, "B"), new SectionInfo(8, 4, "C") });
+            int track = e.Tracks.AddAudio().Id;
+            long offset = (long)Math.Round(e.Transport.BeatToSeconds(5) * rate);
+            long laterOffset = (long)Math.Round(e.Transport.BeatToSeconds(9) * rate);
+            int take = e.Tracks.FindById(track)?.RestoreTake(wav, 1, 1, 0, offset, rate / 2) ?? -1;
+            int later = e.Tracks.FindById(track)?.RestoreTake(wav, 2, 2, 0, laterOffset, rate / 2) ?? -1;
+            double initialStart = e.Transport.SecondsToBeat(offset / (double)rate), laterStart = e.Transport.SecondsToBeat(laterOffset / (double)rate);
+            var takeTrack = e.Tracks.FindById(track)!;
+            bool comped = takeTrack.CompTake(take, initialStart, initialStart + .25) &&
+                takeTrack.CompTake(later, laterStart, laterStart + .25);
+            e.Transport.SetSections(new[] { new Nota.Engine.ArrangementSection(0, 4, "A"), new Nota.Engine.ArrangementSection(4, 4, "B"), new Nota.Engine.ArrangementSection(8, 4, "C") });
             var beforeTakes = Takes(e, track); var beforeClips = Clips(e, track);
-            e.ClearUndoHistory();
-            bool edited = operation switch { "move later" => e.MoveSection(1, 3), "move earlier" => e.MoveSection(1, 0),
-                "duplicate" => e.DuplicateSectionWithContent(1), _ => e.DeleteSectionWithContent(0) };
+            e.History.Clear();
+            bool edited = operation switch { "move later" => e.Transport.MoveSection(1, 3), "move earlier" => e.Transport.MoveSection(1, 0),
+                "duplicate" => e.Transport.DuplicateSectionWithContent(1), _ => e.Transport.DeleteSectionWithContent(0) };
             var afterTakes = Takes(e, track); var afterClips = Clips(e, track);
             double expectedFirst = initialStart + (operation == "move later" ? 4 : operation == "duplicate" ? 0 : -4);
             double expectedLater = laterStart + (operation == "move later" || operation == "delete earlier" ? -4
@@ -187,12 +189,12 @@ internal static class TempoMapCopyTakeTests
                 target.LengthFrames == rate / 2 && (operation != "duplicate" || target.Group != original.Group) &&
                 afterClips.Any(c => c.Take == target.Id && Near(c.Start, targetStart) && Near(c.Offset, offset)),
                 $"tempo takes: comp clips and independent copied takes share their anchor ({label})");
-            yield return (e.Undo() && !e.CanUndo && Takes(e, track).SequenceEqual(beforeTakes) &&
-                Clips(e, track).SequenceEqual(beforeClips) && e.Redo() && Takes(e, track).SequenceEqual(afterTakes) &&
+            yield return (e.History.Undo() && !e.History.CanUndo && Takes(e, track).SequenceEqual(beforeTakes) &&
+                Clips(e, track).SequenceEqual(beforeClips) && e.History.Redo() && Takes(e, track).SequenceEqual(afterTakes) &&
                 Clips(e, track).SequenceEqual(afterClips), $"tempo takes: section undo/redo restores take and comp snapshots ({label})");
             double start = targetStart + .1, end = targetStart + .2;
-            bool swiped = e.CompTake(track, target.Id, start, end);
-            double expectedOffset = Math.Round(offset + (e.BeatToSeconds(start) - e.BeatToSeconds(targetStart)) * rate);
+            bool swiped = takeTrack.CompTake(target.Id, start, end);
+            double expectedOffset = Math.Round(offset + (e.Transport.BeatToSeconds(start) - e.Transport.BeatToSeconds(targetStart)) * rate);
             var selected = Clips(e, track).Where(c => c.Take == target.Id && Near(c.Offset, expectedOffset)).ToArray();
             yield return (swiped && selected.Length == 1 && Math.Abs(selected[0].Start - start) <= 2.0 / rate,
                 $"tempo takes: comp swipe selects the original recorded samples after section edit ({label})");

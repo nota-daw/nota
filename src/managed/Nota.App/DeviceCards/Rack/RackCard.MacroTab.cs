@@ -8,6 +8,7 @@
 // curve keys then show none chosen and "Mixed" until one is picked, which applies to all
 // the macro's targets as one undo step.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using Avalonia;
@@ -49,9 +50,9 @@ internal sealed partial class RackCardView
 
         var curveKeys = Segments(RcCurveNames, () => RcMacroCurve(m) is var k && k >= 0 && targets.Count > 0 ? k : -1, k =>
         {
-            E.BeginUndoGroup();
+            BeginUndoGroup();
             try { foreach (int i in targets) a.SetMappingCurve(i, k); }
-            finally { E.EndUndoGroup(); }
+            finally { EndUndoGroup(); }
             DeferRebuild();
         }, out var curveSync, padX: 4, fontSize: NotaType.KnobLabel, dim: () => targets.Count == 0);
         var preview = new RackCurvePreview { Curve = targets.Count == 0 ? 0 : curve, Position = a.MacroGet(m), VerticalAlignment = VerticalAlignment.Center };
@@ -97,24 +98,24 @@ internal sealed partial class RackCardView
 
     // What a mapping drives: its chain's colour, "Chain · Device ·", the parameter, and how to
     // read and show its values.
-    private (IBrush Hue, string Where, string Param, float Min, float Max, Func<float, string> Text) RcTargetInfo(RackMacroMapping m)
+    private (IBrush Hue, string Where, string Param, float Min, float Max, Func<float, string> Text) RcTargetInfo(RackMapping m)
     {
         var a = _ra;
-        if (m.DeviceIndex == RackMacroMapping.RackControl)
+        if (m.Device == RackMapping.RackControl)
             return (NotaPalette.VizInk, "Rack ·", "Selector", 0f, 1f, v => NotaNum.F($"{v * 127:0}"));
         string chain = RcChainName(m.Chain);
-        if (m.DeviceIndex == -1)
-            return (ChainHue(m.Chain), $"{chain} · {RcShort(a.ChainInstrumentName(m.Chain))} ·", a.ChainInstrumentParamName(m.Chain, m.ParamIndex), 0f, 1f, v => Pct(v));
-        if (m.DeviceIndex <= RackMacroMapping.MidiDeviceBase)
+        if (m.Device == -1)
+            return (ChainHue(m.Chain), $"{chain} · {RcShort(a.ChainInstrumentName(m.Chain))} ·", a.ChainInstrumentParamName(m.Chain, m.Parameter), 0f, 1f, v => Pct(v));
+        if (m.Device <= RackMapping.MidiDeviceBase)
         {
-            int j = RackMacroMapping.MidiDeviceBase - m.DeviceIndex;
-            return (ChainHue(m.Chain), $"{chain} · {RcShort(a.ChainMidiName(m.Chain, j))} ·", a.ChainMidiParamName(m.Chain, j, m.ParamIndex),
-                a.ChainMidiParamMin(m.Chain, j, m.ParamIndex), a.ChainMidiParamMax(m.Chain, j, m.ParamIndex), DeviceParamControls.Fmt);
+            int j = RackMapping.MidiDeviceIndex(m.Device);
+            return (ChainHue(m.Chain), $"{chain} · {RcShort(a.ChainMidiName(m.Chain, j))} ·", a.ChainMidiParamName(m.Chain, j, m.Parameter),
+                a.ChainMidiParamMin(m.Chain, j, m.Parameter), a.ChainMidiParamMax(m.Chain, j, m.Parameter), DeviceParamControls.Fmt);
         }
-        if (m.DeviceIndex == RackMacroMapping.PadControls)
-            return (ChainHue(m.Chain), $"{chain} ·", $"Pad {m.ParamIndex + 1}", 0f, 1f, v => Pct(v));
-        return (ChainHue(m.Chain), $"{chain} · {RcShort(a.ChainDeviceName(m.Chain, m.DeviceIndex))} ·", a.ChainDeviceParamName(m.Chain, m.DeviceIndex, m.ParamIndex),
-            a.ChainDeviceParamMin(m.Chain, m.DeviceIndex, m.ParamIndex), a.ChainDeviceParamMax(m.Chain, m.DeviceIndex, m.ParamIndex), DeviceParamControls.Fmt);
+        if (m.Device == RackMapping.PadControls)
+            return (ChainHue(m.Chain), $"{chain} ·", $"Pad {m.Parameter + 1}", 0f, 1f, v => Pct(v));
+        return (ChainHue(m.Chain), $"{chain} · {RcShort(a.ChainDeviceName(m.Chain, m.Device))} ·", a.ChainDeviceParamName(m.Chain, m.Device, m.Parameter),
+            a.ChainDeviceParamMin(m.Chain, m.Device, m.Parameter), a.ChainDeviceParamMax(m.Chain, m.Device, m.Parameter), DeviceParamControls.Fmt);
     }
 
     private static string RcShort(string device) => device.StartsWith("Nota ", StringComparison.Ordinal) ? device[5..] : device;
@@ -140,8 +141,8 @@ internal sealed partial class RackCardView
         var range = RcMono(RangeText(m.RangeMin, m.RangeMax), NotaPalette.TextSecondary, 7.5);
         range.HorizontalAlignment = HorizontalAlignment.Right;
         bool grouped = false;
-        bar.Began += () => { if (!grouped) { E.BeginUndoGroup(); grouped = true; } };
-        bar.Committed += () => { if (grouped) { E.EndUndoGroup(); grouped = false; } };
+        bar.Began += () => { if (!grouped) { BeginUndoGroup(); grouped = true; } };
+        bar.Committed += () => { if (grouped) { EndUndoGroup(); grouped = false; } };
         bar.Changed += (lo, hi) =>
         {
             float l = (float)(min + lo * span), h = (float)(min + hi * span);

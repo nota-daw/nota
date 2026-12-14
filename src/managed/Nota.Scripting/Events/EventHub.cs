@@ -8,12 +8,12 @@
 // wants are worked out (Interest), so with no listeners a tick reads nothing. UI thread.
 
 using System.Text.Json.Nodes;
-using Nota.Application;
 using Nota.Application.Editing;
+using Nota.Engine;
 
 namespace Nota.Scripting.Events;
 
-public sealed class EventHub(IAudioEngine engine)
+public sealed class EventHub(TrackCollection tracks, Transport transport)
 {
     private readonly HashSet<string> _interest = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Kind, int Track, int Device, int Param), (int Refs, float Value)> _watched = new();
@@ -68,8 +68,8 @@ public sealed class EventHub(IAudioEngine engine)
     public void Tick()
     {
         if (_interest.Count == 0) return;
-        bool playing = engine.IsPlaying;
-        double pos = engine.PositionBeats;
+        bool playing = transport.IsPlaying;
+        double pos = transport.PositionBeats;
         if (playing != _playing)
         {
             _playing = playing;
@@ -79,7 +79,7 @@ public sealed class EventHub(IAudioEngine engine)
         }
         if (playing && (Wants("bar") || Wants("beat")))
         {
-            var markers = engine.GetMeterMarkers();
+            var markers = transport.GetMeterMarkers();
             if (markers.Length == 0)
             {
                 var (num, den) = TimeSignature?.Invoke() ?? (4, 4);
@@ -104,7 +104,7 @@ public sealed class EventHub(IAudioEngine engine)
         if (playing && Wants("section")) TickSection(pos);
         if (Wants("tempo"))
         {
-            double bpm = engine.Bpm;
+            double bpm = transport.Bpm;
             if (!double.IsNaN(_bpm) && Math.Abs(bpm - _bpm) > 1e-6) Publish("tempo", new JsonObject { ["bpm"] = bpm });
             _bpm = bpm;
         }
@@ -113,7 +113,7 @@ public sealed class EventHub(IAudioEngine engine)
 
     private void TickSection(double pos)
     {
-        var sections = engine.Sections;
+        var sections = transport.GetSections();
         int at = -1;
         for (int i = 0; i < sections.Count; i++)
             if (pos >= sections[i].StartBeat && pos < sections[i].StartBeat + sections[i].LengthBeats) { at = i; break; }
@@ -142,9 +142,10 @@ public sealed class EventHub(IAudioEngine engine)
     {
         try
         {
+            if (tracks.FindById(key.Track) is not { } track) return null;
             return key.Kind == "macro"
-                ? engine.RackMacroGet(key.Track, key.Param)
-                : engine.DeviceGetParam(key.Track, key.Device, key.Param);
+                ? track.Rack.GetMacro(key.Param)
+                : track.Devices.GetAudioEffectParameter(key.Device, key.Param);
         }
         catch (Exception) { return null; }   // the track or device is gone
     }

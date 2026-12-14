@@ -1334,7 +1334,7 @@ Nota.App/DeviceCards/Instruments/OperatorInstrumentCard.cs	carrier → out	# dat
 Nota.App/DeviceCards/Instruments/OperatorInstrumentCard.cs	mod → 	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/OperatorInstrumentCard.cs	out	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/PendulumInstrumentCard.cs	$"Root · {PendulumModel.RootNames[curRoot]}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Instruments/PendulumInstrumentCard.cs	$"{PendulumModel.BallCount(engine.PluginParamGet(trackId, -1, i))} balls"	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.App/DeviceCards/Instruments/PendulumInstrumentCard.cs	$"{PendulumModel.BallCount(edit.Get(i))} balls"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/PendulumInstrumentCard.cs	Auto	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/PendulumInstrumentCard.cs	Balls	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/PendulumInstrumentCard.cs	Down	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1699,7 +1699,7 @@ Nota.App/DeviceCards/Instruments/VoltInstrumentCard.cs	Wheel → LFO	# data: dev
 Nota.App/DeviceCards/Instruments/VoltInstrumentCard.cs	→ Cutoff	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/VoltInstrumentCard.cs	→ Level	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Instruments/VoltInstrumentCard.cs	→ Pitch	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/ArpMidiBody.cs	$"{e.Bpm:0.0} BPM"	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.App/DeviceCards/Midi/ArpMidiBody.cs	$"{transport.Bpm:0.0} BPM"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ArpMidiBody.cs	As played	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ArpMidiBody.cs	Beat	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ArpMidiBody.cs	Chord	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1744,7 +1744,7 @@ Nota.App/DeviceCards/Midi/ChordMidiBody.cs	root off	# data: device parameter, po
 Nota.App/DeviceCards/Midi/ChordMidiBody.cs	scale	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/ChordMidiBody.cs	semitones · interval · velocity	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/LengthMidiBody.cs	$"{Divs[i]} note"	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/LengthMidiBody.cs	$"{e.Bpm:0.0} BPM"	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.App/DeviceCards/Midi/LengthMidiBody.cs	$"{transport.Bpm:0.0} BPM"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/LengthMidiBody.cs	Division	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/LengthMidiBody.cs	GATE	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/LengthMidiBody.cs	Gate %	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1765,7 +1765,7 @@ Nota.App/DeviceCards/Midi/MidiCardHeader.cs	MIDI learn	# data: device parameter,
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	 · held	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"bar {ShownBar() + 1}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"seed {Seed(G)}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"{e.Bpm:0.0} BPM"	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.App/DeviceCards/Midi/RandomMidiBody.cs	$"{transport.Bpm:0.0} BPM"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	+max	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	CHANCE	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Midi/RandomMidiBody.cs	DICE	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -1856,6 +1856,10 @@ Nota.App/DeviceCards/PluginCard.cs	Plug-in instrument	# data: device parameter, 
 Nota.App/DeviceCards/PluginCard.cs	Previous page	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/PluginCard.cs	Sidechain	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/PluginCard.cs	Unknown vendor	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.App/DeviceCards/Rack/DrumPadParameters.cs	Decay	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
+Nota.App/DeviceCards/Rack/DrumPadParameters.cs	Pan	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
+Nota.App/DeviceCards/Rack/DrumPadParameters.cs	Tune	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
+Nota.App/DeviceCards/Rack/DrumPadParameters.cs	Volume	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.App/DeviceCards/Rack/MacroPanel.cs	$"Macro {m + 1}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/MacroPanel.cs	$"Macro · {m + 1}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/MacroPanel.cs	Macro 	# data: saved in the project in English; translated when drawn (MidiMapView.Shown)
@@ -1888,7 +1892,7 @@ Nota.App/DeviceCards/Rack/RackCard.Chains.cs	Nota Volt	# data: device parameter,
 Nota.App/DeviceCards/Rack/RackCard.Chains.cs	Plug	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/RackCard.Chains.cs	Solo chain	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/RackCard.MacroTab.cs	$"Macro {m + 1}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/DeviceCards/Rack/RackCard.MacroTab.cs	$"Pad {m.ParamIndex + 1}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.App/DeviceCards/Rack/RackCard.MacroTab.cs	$"Pad {m.Parameter + 1}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/RackCard.MacroTab.cs	Curve	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/RackCard.MacroTab.cs	Curve · mixed	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/DeviceCards/Rack/RackCard.MacroTab.cs	Exp	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -2115,15 +2119,10 @@ Nota.Application/Accent.cs	Panel	# data: colour token name (theme-file key, spec
 Nota.Application/Accent.cs	Record	# data: colour token name (theme-file key, spec 084)
 Nota.Application/Accent.cs	Solo	# data: colour token name (theme-file key, spec 084)
 Nota.Application/Accent.cs	Success	# data: colour token name (theme-file key, spec 084)
+Nota.Application/Editing/SectionNames.cs	Section 	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Editing/SnapGrid.cs	1 bar	# data: note-value names of the snap ladder; the bar steps are shown through Loc in NameOf
 Nota.Application/Editing/SnapGrid.cs	2 bars	# data: note-value names of the snap ladder; the bar steps are shown through Loc in NameOf
 Nota.Application/Editing/SnapGrid.cs	4 bars	# data: note-value names of the snap ladder; the bar steps are shown through Loc in NameOf
-Nota.Application/Engine/EngineContracts.cs	Decay	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Engine/EngineContracts.cs	Pan	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Engine/EngineContracts.cs	Pressure	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Engine/EngineContracts.cs	Tune	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Engine/EngineContracts.cs	Volume	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
-Nota.Application/Engine/SectionNames.cs	Section 	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/DeviceView.cs	View	# data: the engine's param name for an effect's card size, never shown
 Nota.Application/Instruments/KeysModel.cs	 pickup	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Instruments/KeysModel.cs	 voices	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -2244,6 +2243,7 @@ Nota.Application/Instruments/SamplerModel.cs	the key relative to the root note.\
 Nota.Application/Instruments/ScopeTrace.cs	$"{bars} bars"	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Instruments/ScopeTrace.cs	1 bar	# data: time-division value label
 Nota.Application/Midi/MidiFileReader.cs	Drums	# data: track name taken into the project
+Nota.Application/Midi/MidiController.cs	Pressure	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP
 Nota.Application/Midi/MidiGenerators.cs	 deg	# data: unit of a parameter value
 Nota.Application/Midi/MidiGenerators.cs	 oct	# data: unit of a parameter value
 Nota.Application/Midi/MidiScales.cs	Chromatic	# data: device parameter and value names, scale names (FR-004); instrument tool text for MCP

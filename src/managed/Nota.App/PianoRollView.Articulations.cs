@@ -101,7 +101,7 @@ public sealed partial class PianoRollView
         {
             if (_notes[i].ArticulationId == id) continue;
             var n = _notes[i];   // copy the note: its expression and everything else travel with it
-            n.ArticulationId = Math.Max(0, id);
+            n = n with { ArticulationId = Math.Max(0, id) };
             _notes[i] = n;
             changed = true;
         }
@@ -119,7 +119,7 @@ public sealed partial class PianoRollView
         _artMaps.Remove(TrackOfSlot(_owner[hit]));   // the menu shows the map as it is now
         var map = CachedArticulationMap(TrackOfSlot(_owner[hit]));
         var flyout = new MenuFlyout();
-        bool mute = Nota.Application.Editing.EditTools.NoteMute.Target(targets.Select(i => _notes[i].Muted != 0));
+        bool mute = Nota.Application.Editing.EditTools.NoteMute.Target(targets.Select(i => _notes[i].IsMuted));
         flyout.Items.Add(MenuKit.Item(mute ? Loc.T("piano_roll.mute_notes") : Loc.T("piano_roll.unmute_notes"),
             click: () => SetMute(targets, mute), enabled: targets.Count > 0));
         var join = JoinCandidates();
@@ -161,7 +161,7 @@ public sealed partial class PianoRollView
         foreach (int i in targets)
         {
             var note = _notes[i];
-            note.Muted = mute ? 1 : 0;
+            note = note with { IsMuted = mute };
             _notes[i] = note;
         }
         CommitNotes();
@@ -174,7 +174,7 @@ public sealed partial class PianoRollView
         if (hit < 0 || hit >= _notes.Count || IsLocked(hit)) return false;
         var note = _notes[hit];
         return beat - note.StartBeat >= 1.0 / 1024 && note.StartBeat + note.LengthBeats - beat >= 1.0 / 1024
-            && (note.ExprId == 0 || (CreateExpression is not null && ExprOf(note.ExprId).Length > 0));
+            && (note.ExpressionId == 0 || (CreateExpression is not null && ExprOf(note.ExpressionId).Length > 0));
     }
 
     private void SplitNote(int hit, double beat) => SplitNotes(new[] { hit }, beat);
@@ -208,9 +208,9 @@ public sealed partial class PianoRollView
         var left = _notes[hit];
         var right = left;
         double cut = beat - left.StartBeat;
-        right.StartBeat = beat;
-        right.LengthBeats -= cut;
-        left.LengthBeats = cut;
+        right = right with { StartBeat = beat };
+        right = right with { LengthBeats = right.LengthBeats - (cut) };
+        left = left with { LengthBeats = cut };
         if (!SplitExpression(ref left, ref right, (float)cut)) return false;
         _notes[hit] = left;
         AddNote(right, _owner[hit]);
@@ -229,7 +229,7 @@ public sealed partial class PianoRollView
         {
             var note = _notes[i];
             if (_owner[i] != owner || note.Pitch != first.Pitch || note.Velocity != first.Velocity
-                || note.ArticulationId != first.ArticulationId || note.Muted != first.Muted || note.ExprId != 0 || note.StartBeat > end + 1e-8)
+                || note.ArticulationId != first.ArticulationId || note.IsMuted != first.IsMuted || note.ExpressionId != 0 || note.StartBeat > end + 1e-8)
                 return Array.Empty<int>();
             end = Math.Max(end, note.StartBeat + note.LengthBeats);
         }
@@ -242,7 +242,7 @@ public sealed partial class PianoRollView
         if (picked.Length == 0) return;
         int first = picked[0];
         var note = _notes[first];
-        note.LengthBeats = picked.Max(i => _notes[i].StartBeat + _notes[i].LengthBeats) - note.StartBeat;
+        note = note with { LengthBeats = picked.Max(i => _notes[i].StartBeat + _notes[i].LengthBeats) - note.StartBeat };
         _notes[first] = note;
         int remainingIndex = first - picked.Skip(1).Count(i => i < first);
         foreach (int i in picked.Skip(1).OrderByDescending(i => i)) RemoveNoteAt(i);

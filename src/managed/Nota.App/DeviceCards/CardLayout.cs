@@ -32,33 +32,32 @@ internal static class CardLayout
 
     // ---- S / L -----------------------------------------------------------------------------
     // In XL the card in the chain is a 260 placeholder; the editor is in the panel (specs/085).
-    public static double WidthFor(IAudioEngine engine, int trackId, int deviceIndex, double large)
-        => DeviceView.Size(engine, trackId, deviceIndex) == CardSize.L ? large : MiniWidth;
+    public static double WidthFor(DeviceCardContext ctx, int index, double large)
+        => ctx.EffectSize(index) == CardSize.L ? large : MiniWidth;
 
     public static Control? SizeToggle(DeviceCardContext ctx, int deviceIndex, bool xl = false)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
-        if (DeviceView.Index(e, t, deviceIndex) < 0) return null;
-        if (xl && ctx.CanXl && DeviceView.SupportsXlParam(e, t, deviceIndex))
-            return MidiCardHeader.SizeToggle(ctx, () => DeviceView.Size(e, t, deviceIndex), s => SetSize(e, t, deviceIndex, s));
-        return MidiCardHeader.SizeToggle(ctx, () => DeviceView.IsMini(e, t, deviceIndex), m => DeviceView.SetMini(e, t, deviceIndex, m));
+        if (ctx.Devices is not { } devices || DeviceView.Index(devices, deviceIndex) < 0) return null;
+        if (xl && ctx.CanXl && DeviceView.SupportsXlParam(devices, deviceIndex))
+            return MidiCardHeader.SizeToggle(ctx, () => DeviceView.Size(devices, deviceIndex), s => SetSize(devices, deviceIndex, s));
+        return MidiCardHeader.SizeToggle(ctx, () => ctx.EffectSize(deviceIndex) == CardSize.S, m => ctx.SetEffectMini(deviceIndex, m));
     }
 
     /// <summary>Sets a device's card size; XL first returns any other XL device on the track to L,
     /// so a track has one XL panel (specs/085).</summary>
-    public static void SetSize(IAudioEngine engine, int trackId, int deviceIndex, CardSize size)
+    public static void SetSize(Nota.Engine.DeviceChain devices, int deviceIndex, CardSize size)
     {
         if (size == CardSize.XL)
         {
-            int n = engine.TrackDeviceCount(trackId);
+            int n = devices.AudioEffectCount;
             for (int i = 0; i < n; i++)
-                if (i != deviceIndex && DeviceView.Size(engine, trackId, i) == CardSize.XL) DeviceView.SetSize(engine, trackId, i, CardSize.L);
+                if (i != deviceIndex && DeviceView.Size(devices, i) == CardSize.XL) DeviceView.SetSize(devices, i, CardSize.L);
         }
-        DeviceView.SetSize(engine, trackId, deviceIndex, size);
+        DeviceView.SetSize(devices, deviceIndex, size);
     }
 
     /// <summary>True when the body lays out at S: the card is set to S and the body is not in its own window.</summary>
-    public static bool IsMini(DeviceCardContext ctx, int deviceIndex) => !ctx.Popout && DeviceView.IsMini(ctx.Engine, ctx.TrackId, deviceIndex);
+    public static bool IsMini(DeviceCardContext ctx, int deviceIndex) => !ctx.Popout && ctx.EffectSize(deviceIndex) == CardSize.S;
 
     // ---- centre views ----------------------------------------------------------------------
     /// <summary>A column of knob cells beside the graph, stacked with an even gap and centred

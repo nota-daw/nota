@@ -64,17 +64,15 @@ internal sealed class ChordMidiBody : IMidiDeviceBody
     public double Width => 700;
     public bool FullBleed => true;
 
-    private static bool HasLayout(IAudioEngine e, int track, int mi) => e.MidiEffectParamCount(track, mi) > PView;
-    private static bool IsMini(IAudioEngine e, int track, int mi) => HasLayout(e, track, mi) && e.MidiEffectGetParam(track, mi, PView) >= 0.5f;
-    public double WidthFor(IAudioEngine engine, int trackId, int index) => IsMini(engine, trackId, index) ? 260 : 700;
+    private static bool HasLayout(Nota.Engine.DeviceChain? devices, int mi) => devices is not null && devices.GetMidiEffectParameterCount(mi) > PView;
+    public double WidthFor(DeviceCardContext ctx, int index) => ctx.MidiIsMini(index, PView) ? 260 : 700;
 
     public Control? HeaderAccessory(DeviceCardContext ctx, int index)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
-        if (!HasLayout(e, t, index)) return null;
+        if (!HasLayout(ctx.Devices, index)) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        if (!IsMini(e, t, index)) row.Children.Add(MidiCardHeader.LearnButton(ctx));
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, index, PView, () => IsMini(e, t, index)));
+        if (!ctx.MidiIsMini(index, PView)) row.Children.Add(MidiCardHeader.LearnButton(ctx));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, index, PView));
         return row;
     }
 
@@ -137,21 +135,24 @@ internal sealed class ChordMidiBody : IMidiDeviceBody
     // ---- body -------------------------------------------------------------------------------------
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine; int track = ctx.TrackId, mi = index;
-        if (!HasLayout(engine, track, mi)) return new TextBlock { Text = "Nota Chord", Margin = new Thickness(8) };
-        float G(int p) => engine.MidiEffectGetParam(track, mi, p);
+        if (ctx.TargetTrack is not { IsAvailable: true } targetTrack) return new TextBlock { Text = "Nota Chord", Margin = new Thickness(8) };
+        var devices = targetTrack.Devices;
+        var automation = targetTrack.Automation;
+        int track = ctx.TrackId, mi = index;
+        if (!HasLayout(devices, mi)) return new TextBlock { Text = "Nota Chord", Margin = new Thickness(8) };
+        float G(int p) => devices.GetMidiEffectParameter(mi, p);
         int GI(int p) => (int)Math.Round(G(p));
-        float Def(int p) => engine.MidiEffectParamDefault(track, mi, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.MidiDeviceParam, mi, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.MidiDeviceParam, mi, p, "");
+        float Def(int p) => devices.GetMidiEffectParameterDefault(mi, p);
+        void Begin(int p) => automation.BeginWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
+        void End(int p) => automation.EndWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
         void Learn(Control c, int p, string name) => MidiLearn.Bind(c, MidiTarget.MidiDeviceParam(track, mi, p), name);
 
         var ui = UiFor(track, mi);
-        bool mini = IsMini(engine, track, mi);
+        bool mini = ctx.MidiIsMini(mi, PView);
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }
         void Edited() { ui.EditTicks = Stopwatch.GetTimestamp(); Refresh(); }
-        void S(int p, double v) { engine.MidiEffectSetParam(track, mi, p, (float)v); }
+        void S(int p, double v) { devices.SetMidiEffectParameter(mi, p, (float)v); }
         void SetShift(int s, int st) { S(Voice1 + s, st); S(On1 + s, 1); ui.CustomPinned = false; Edited(); }
         void ApplyType(int i)
         {
@@ -170,9 +171,9 @@ internal sealed class ChordMidiBody : IMidiDeviceBody
         var lit = new List<(int, bool)>();
         void Poll()
         {
-            int sn = engine.MidiEffectScope(track, mi, scope);
+            int sn = devices.ReadMidiEffectScope(mi, scope);
             int lastRoot = sn >= 4 ? (int)scope[0] : -1, held = sn >= 4 ? (int)scope[1] : 0;
-            bool bypassed = engine.MidiEffectBypassed(track, mi);
+            bool bypassed = devices.IsMidiEffectBypassed(mi);
             bool keep = G(KeepRoot) >= 0.5f;
             lit.Clear();
             if (held > 0 && !bypassed && lastRoot >= 0)
@@ -193,7 +194,7 @@ internal sealed class ChordMidiBody : IMidiDeviceBody
                 {
                     double sinceEdit = Stopwatch.GetElapsedTime(ui.EditTicks).TotalMilliseconds;
                     if (ui.EditTicks != 0 && sinceEdit < strum * notes.Count + 250) ms = sinceEdit;            // replay after an edit
-                    else if (engine.IsPlaying && engine.Bpm > 0) ms = (engine.PositionBeats % 4.0 + 4.0) % 4.0 * 60000.0 / engine.Bpm;   // once per bar
+                    else if (ctx.Transport is { IsPlaying: true, Bpm: > 0 } tr) ms = (tr.PositionBeats % 4.0 + 4.0) % 4.0 * 60000.0 / tr.Bpm;   // once per bar
                 }
                 for (int i = 0; i < notes.Count; i++) if (ms >= i * strum) lit.Add((notes[i].Pitch, notes[i].Played));
             }

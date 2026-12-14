@@ -11,23 +11,27 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Application.Midi;
+using Nota.Engine;
 
 namespace Nota.App;
 
 public sealed class MidiRolesWindow : NotaWindow
 {
-    private readonly IAudioEngine _engine;
+    private readonly TrackCollection _tracks;
+    private readonly MidiIo _midi;
+    private readonly Transport _transport;
     private readonly Action? _edited;
     private readonly StackPanel _rows = new() { Spacing = 8 };
     private readonly TextBlock _status = new() { FontSize = 10, Foreground = NotaPalette.TextTertiary, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly StackPanel _confirm = new() { Spacing = 8, IsVisible = false };
 
-    public MidiRolesWindow(IAudioEngine engine, Action? edited = null)
+    public MidiRolesWindow(TrackCollection tracks, MidiIo midi, Transport transport, Action? edited = null)
     {
-        _engine = engine;
+        _tracks = tracks;
+        _midi = midi;
+        _transport = transport;
         _edited = edited;
         Title = Loc.T("midi_roles.title");
         Width = 560;
@@ -41,8 +45,8 @@ public sealed class MidiRolesWindow : NotaWindow
         {
             int n = 1;
             string name;
-            do name = Loc.F("midi_roles.new_role_n", n++); while (MidiOutputRoles.CheckName(_engine, name) is not null);
-            MidiOutputRoles.Create(_engine, name);
+            do name = Loc.F("midi_roles.new_role_n", n++); while (MidiOutputRoles.CheckName(_midi, name) is not null);
+            MidiOutputRoles.Create(_midi, name);
         });
         var close = new Button { Content = Loc.T("common.close"), Classes = { "primary" } };
         close.Click += (_, _) => Close();
@@ -93,51 +97,53 @@ public sealed class MidiRolesWindow : NotaWindow
     private void Rebuild()
     {
         _rows.Children.Clear();
-        var roles = _engine.MidiRoles();
+        var roles = _midi.GetRoles();
         if (roles.Count == 0)
             _rows.Children.Add(new TextBlock { Text = Loc.T("midi_roles.none"), Foreground = NotaPalette.TextTertiary, FontSize = 10 });
         foreach (var r in roles) _rows.Children.Add(Row(r));
     }
 
-    private Control Row(MidiOutputRole role)
+    private Control Row(MidiRoleInfo role)
     {
+        string boundUid = role.OutputUid ?? "";
+        string boundName = role.OutputName ?? "";
         var name = new TextBox { Text = role.Name, Width = 150, MaxLength = MidiOutputRoles.MaxNameLength };
-        name.LostFocus += (_, _) => { if (name.Text is { } t && t.Trim() != role.Name) Try(() => MidiOutputRoles.Rename(_engine, role.Id, t)); };
+        name.LostFocus += (_, _) => { if (name.Text is { } t && t.Trim() != role.Name) Try(() => MidiOutputRoles.Rename(_midi, role.Id, t)); };
 
         // The output picker: the bound output first when it isn't connected, kept by its name.
-        var outputs = _engine.MidiOutputs().ToList();
+        var outputs = _midi.GetOutputs().ToList();
         var pick = new ComboBox { Width = 200 };
         var uids = new System.Collections.Generic.List<string> { "" };
         pick.Items.Add(Loc.T("midi_roles.unbound"));
-        if (role.OutputUid.Length > 0 && outputs.All(o => o.Uid != role.OutputUid))
+        if (boundUid.Length > 0 && outputs.All(o => o.Uid != boundUid))
         {
-            uids.Add(role.OutputUid);
-            pick.Items.Add(Loc.F("device.external_midi.missing_output", role.OutputName.Length > 0 ? role.OutputName : role.OutputUid));
+            uids.Add(boundUid);
+            pick.Items.Add(Loc.F("device.external_midi.missing_output", boundName.Length > 0 ? boundName : boundUid));
         }
         foreach (var o in outputs) { uids.Add(o.Uid); pick.Items.Add(o.Name); }
-        pick.SelectedIndex = Math.Max(0, uids.IndexOf(role.OutputUid));
-        bool playing = _engine.IsPlaying;
+        pick.SelectedIndex = Math.Max(0, uids.IndexOf(boundUid));
+        bool playing = _transport.IsPlaying;
         pick.IsEnabled = !playing;   // a rebind waits for the transport to stop (FR-015)
-        var users = MidiOutputRoles.UsedBy(_engine, role.Id).Select(_engine.GetTrackName).ToList();
+        var users = MidiOutputRoles.UsedBy(_tracks, role.Id).Select(id => _tracks.FindById(id)?.Name ?? "").ToList();
         ToolTip.SetTip(pick, playing ? Loc.T("midi_roles.stop_to_rebind")
             : users.Count > 0 ? Loc.F("midi_roles.rebind_moves", string.Join(", ", users)) : null);
         pick.SelectionChanged += (_, _) =>
         {
             int i = pick.SelectedIndex;
-            if (i < 0 || i >= uids.Count || uids[i] == role.OutputUid) return;
+            if (i < 0 || i >= uids.Count || uids[i] == boundUid) return;
             string uid = uids[i];
             string outName = outputs.FirstOrDefault(o => o.Uid == uid).Name ?? "";
             // A role nobody follows just binds; one tracks follow shows them first (FR-015).
-            if (users.Count == 0) { Try(() => MidiOutputRoles.Rebind(_engine, role.Id, uid, outName)); return; }
+            if (users.Count == 0) { Try(() => MidiOutputRoles.Rebind(_transport, _midi, role.Id, uid, outName)); return; }
             Confirm(Loc.F("midi_roles.confirm_rebind", role.Name, outName.Length > 0 ? outName : uid, string.Join(", ", users)), () =>
             {
-                Try(() => MidiOutputRoles.Rebind(_engine, role.Id, uid, outName));
+                Try(() => MidiOutputRoles.Rebind(_transport, _midi, role.Id, uid, outName));
                 _status.Text = Loc.F("midi_roles.moved", string.Join(", ", users));
             });
         };
 
         var delete = new Button { Content = Loc.T("common.delete"), Classes = { "ghost" } };
-        delete.Click += (_, _) => Try(() => MidiOutputRoles.Delete(_engine, role.Id));
+        delete.Click += (_, _) => Try(() => MidiOutputRoles.Delete(_tracks, _midi, role.Id));
         var used = new TextBlock
         {
             Text = users.Count == 0 ? Loc.T("midi_roles.unused") : Loc.F("midi_roles.used_by", string.Join(", ", users)),

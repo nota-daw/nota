@@ -9,6 +9,8 @@
 
 using System;
 using Nota.Application;
+using Nota.Application.Samples;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.App;
@@ -42,82 +44,115 @@ internal interface ISamplerAccess
     FilterSpectrum? Spectrum() => null;
 }
 
-internal sealed class TrackSamplerAccess(IAudioEngine engine, int trackId) : ISamplerAccess
+internal sealed class TrackSamplerAccess(Track track, InstrumentCardEditing edit, TrackCollection tracks,
+    AudioIo audio, Transport transport, SampleProvenance samples) : ISamplerAccess
 {
-    public byte[] State() => engine.GetPluginState(trackId, -1);
-    public bool SetProgram(SamplerSliceProgram program) => engine.SetInstrumentStateUndoable(trackId, program.Encode());
-    public void Audition(int note) => engine.InstrumentAction(trackId, 1, note, 1);
+    public byte[] State() => edit.Instrument?.CaptureState() ?? [];
+    public bool SetProgram(SamplerSliceProgram program) => edit.IsAvailable && track.SetInstrumentStateUndoable(program.Encode());
+    public void Audition(int note) => edit.Instrument?.SendAction(1, note, 1);
     public bool CanCreateMidi => true;
     public bool CreateMidi(SamplerSlice[] slices, double sampleRate, double bpm, double position, string name)
     {
-        if (slices.Length == 0 || sampleRate <= 0) return false;
+        if (slices.Length == 0 || sampleRate <= 0 || edit.Instrument is not { IsAvailable: true } instrument) return false;
         position = Math.Max(0, position);
-        double startSeconds = engine.BeatToSeconds(position);
+        double startSeconds = transport.BeatToSeconds(position);
         var notes = SamplerSliceProgram.ToMidi(slices, sampleRate, bpm,
-            elapsed => engine.SecondsToBeat(startSeconds + elapsed) - position);
+            elapsed => transport.SecondsToBeat(startSeconds + elapsed) - position);
         double length = notes[^1].StartBeat + notes[^1].LengthBeats;
-        engine.BeginUndoGroup();
+        var history = instrument.History;
+        var clips = track.Clips;
+        history.BeginGroup();
         try
         {
-            int clip = engine.AddMidiClip(trackId, position, length);
-            if (clip < 0) return false;
-            engine.SetClipNotes(trackId, clip, notes);
-            if (name.Length > 0) engine.SetClipName(trackId, clip, name);
+            if (!clips.TryAddMidi(position, length, out int clip)) return false;
+            clips.SetNotes(clip, notes);
+            if (name.Length > 0) clips.SetName(clip, name);
             return true;
         }
-        finally { engine.EndUndoGroup(); }
+        finally { history.EndGroup(); }
     }
 
     public bool SliceToDrumRack(SamplerSlice[] slices, SamplerSliceProgram program, double position, string name)
-        => SamplerDrumRackExport.Create(engine, trackId, slices, program, position, name) > 0;
+        => edit.Instrument is { IsAvailable: true } instrument
+            && SamplerDrumRackExport.Create(tracks, track, audio, transport, instrument.History, samples, slices, program, position, name) > 0;
 
-    public int ParamCount() => engine.PluginParamCount(trackId, -1);
-    public string ParamId(int i) => engine.PluginParamId(trackId, -1, i);
-    public float ParamGet(int i) => engine.PluginParamGet(trackId, -1, i);
-    public void ParamSet(int i, float val) => engine.PluginParamSet(trackId, -1, i, val);
-    public float ParamDefault(int i) => engine.InstrumentParamDefault(trackId, i);
+    public int ParamCount() => edit.Count;
+    public string ParamId(int i) => edit.Id(i);
+    public float ParamGet(int i) => edit.Get(i);
+    public void ParamSet(int i, float val) => edit.Set(i, val);
+    public float ParamDefault(int i) => edit.Default(i);
     public bool Info(out long sampleId, out int root)
     {
-        if (engine.TryGetSamplerInfo(trackId, out var si)) { sampleId = si.SampleId; root = si.RootNote; return true; }
-        sampleId = 0; root = 60; return false;
+        if (edit.IsAvailable && track.TryGetSamplerInfo(out var info))
+        {
+            sampleId = info.SampleId;
+            root = info.RootNote;
+            return true;
+        }
+        sampleId = 0;
+        root = 60;
+        return false;
     }
-    public void SetRoot(int note) => engine.SetTrackSamplerRoot(trackId, note);
-    public void LoadSample(string path) => engine.SetTrackSamplerSample(trackId, path, 60);
-    public float PlayPosition() => engine.SamplerPlayPosition(trackId);
-    public void BeginGesture(string id) => engine.BeginAutomationWrite(trackId, AutomationTarget.PluginParam, -1, -1, id);
-    public void EndGesture(string id) => engine.EndAutomationWrite(trackId, AutomationTarget.PluginParam, -1, -1, id);
+
+    public void SetRoot(int note)
+    {
+        if (edit.IsAvailable) track.SetSamplerRoot(note);
+    }
+
+    public void LoadSample(string path)
+    {
+        if (edit.IsAvailable && track.SetSamplerSample(path) && track.TryGetSamplerInfo(out var info))
+            samples.RememberSample(info.SampleId, path);
+    }
+
+    public float PlayPosition() => edit.IsAvailable ? track.SamplerPlayPosition : -1f;
+    public void BeginGesture(string id) => edit.Begin(id);
+    public void EndGesture(string id) => edit.End(id);
     public bool Automatable => true;
-    public string ParamName(int i) => engine.PluginParamName(trackId, -1, i);
-    public int Scope(float[] buf) => engine.InstrumentScope(trackId, buf);
-    public void Learn(Avalonia.Controls.Control c, int i) => MidiLearn.Bind(c, MidiTarget.PluginParam(trackId, -1, i), ParamName(i));
-    public FilterSpectrum? Spectrum() => new(engine, trackId);
+    public string ParamName(int i) => edit.Name(i);
+    public int Scope(float[] buf) => edit.ReadScope(buf);
+    public void Learn(Avalonia.Controls.Control c, int i) => edit.BindLearn(c, i, ParamName(i));
+    public FilterSpectrum? Spectrum() => new(edit);
 }
 
-internal sealed class ChainSamplerAccess(IAudioEngine engine, int trackId, int chain, int address = -1) : ISamplerAccess
+internal sealed class ChainSamplerAccess(Nota.Engine.ChainInstrument instrument, Func<int, MidiTarget?> learn,
+    Nota.Application.Samples.SampleProvenance? samples) : ISamplerAccess
 {
-    public byte[] State() => engine.RackDevGetChainInstrumentState(trackId, address, chain);
-    public bool SetProgram(SamplerSliceProgram program) => engine.RackDevSetChainInstrumentStateUndoable(trackId, address, chain, program.Encode());
-    public void Audition(int note) => engine.RackDevChainInstrumentAction(trackId, address, chain, 1, note, 1);
+    private Nota.Engine.ChainInstrument _instrument = instrument;
+    public Nota.Engine.ChainInstrument Instrument => _instrument;
+    internal void Rebind(Nota.Engine.ChainInstrument replacement) => _instrument = replacement;
+    public byte[] State() => _instrument.CaptureState();
+    public bool SetProgram(SamplerSliceProgram program) => _instrument.RestoreStateUndoable(program.Encode());
+    public void Audition(int note) => _instrument.SendAction(1, note, 1);
 
-    public int ParamCount() => engine.RackDevChainInstrumentParamCount(trackId, address, chain);
-    public string ParamId(int i) => engine.RackDevChainInstrumentParamId(trackId, address, chain, i);
-    public float ParamGet(int i) => engine.RackDevChainInstrumentParamGet(trackId, address, chain, i);
-    public void ParamSet(int i, float val) => engine.RackDevChainInstrumentParamSet(trackId, address, chain, i, val);
-    public float ParamDefault(int i) => engine.RackDevChainInstrumentParamDefault(trackId, address, chain, i);
+    public int ParamCount() => _instrument.Target.ParameterCount;
+    public string ParamId(int i) => _instrument.GetParameterId(i);
+    public float ParamGet(int i) => _instrument.Target.TryGetParameter(i, out float value) ? value : 0f;
+    public void ParamSet(int i, float val) => _instrument.Target.TrySetParameter(i, val);
+    public float ParamDefault(int i) => _instrument.GetParameterDefault(i);
     public bool Info(out long sampleId, out int root)
     {
-        if (engine.RackDevChainSamplerInfo(trackId, address, chain, out var si)) { sampleId = si.SampleId; root = si.RootNote; return true; }
+        if (_instrument.TryGetSamplerInfo(out var si)) { sampleId = si.SampleId; root = si.RootNote; return true; }
         sampleId = 0; root = 60; return false;
     }
-    public void SetRoot(int note) => engine.RackDevSetChainSamplerRoot(trackId, address, chain, note);
-    public void LoadSample(string path) => engine.RackDevSetChainSamplerSample(trackId, address, chain, path, 60);
-    public float PlayPosition() => engine.RackDevChainSamplerPlayPosition(trackId, address, chain);
+    public void SetRoot(int note) => _instrument.SetSamplerRoot(note);
+    public void LoadSample(string path)
+    {
+        if (_instrument.ReplaceSamplerSample(path, 60) is not { } replacement) return;
+        _instrument = replacement;
+        if (_instrument.TryGetSamplerInfo(out var info)) samples?.RememberSample(info.SampleId, path);
+    }
+
+    public float PlayPosition() => _instrument.SamplerPlayPosition;
     public void BeginGesture(string id) { }   // chain instrument params follow macros, not direct automation
     public void EndGesture(string id) { }
     public bool Automatable => false;
-    public string ParamName(int i) => engine.RackDevChainInstrumentParamName(trackId, address, chain, i);
+    public string ParamName(int i) => _instrument.Target.GetParameterName(i);
     public int Scope(float[] buf) => 0;
-    public void Learn(Avalonia.Controls.Control c, int i) { }
+    public void Learn(Avalonia.Controls.Control c, int i)
+    {
+        if (_instrument.Target.IsAvailable && learn(i) is { } target) MidiLearn.Bind(c, target, ParamName(i));
+    }
 }
 
 /// <summary>The envelope graph's view of a Sampler's params, wherever the Sampler lives (#531).</summary>

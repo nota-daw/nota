@@ -10,6 +10,8 @@
 using System;
 using System.Collections.Generic;
 
+using Nota.Engine;
+
 namespace Nota.Application.Editing;
 
 public static class ControllerStroke
@@ -71,7 +73,7 @@ public static class ControllerStroke
             {
                 var last = outp[^1];
                 double span = orig[kept].Beat - last.Beat;
-                if (span > 0) last.Curve = AutomationCurve.Sub(last.Curve, (a - Junction - last.Beat) / span);
+                if (span > 0) last = last with { Curve = AutomationCurve.Sub(last.Curve, (a - Junction - last.Beat) / span) };
                 outp[^1] = last;
             }
             outp.Add(new AutomationPoint(a - Junction, ValueAt(orig, a - Junction)));

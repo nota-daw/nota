@@ -51,30 +51,28 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
     public double Width => 700;
     public bool FullBleed => true;
 
-    private static bool HasLayout(IAudioEngine e, int track, int mi) => e.MidiEffectParamCount(track, mi) > PLockBar;
-    private static bool IsMini(IAudioEngine e, int track, int mi) => HasLayout(e, track, mi) && e.MidiEffectGetParam(track, mi, PView) >= 0.5f;
-    public double WidthFor(IAudioEngine engine, int trackId, int index) => IsMini(engine, trackId, index) ? 260 : 700;
+    private static bool HasLayout(Nota.Engine.DeviceChain? devices, int mi) => devices is not null && devices.GetMidiEffectParameterCount(mi) > PLockBar;
+    public double WidthFor(DeviceCardContext ctx, int index) => ctx.MidiIsMini(index, PView) ? 260 : 700;
 
     public Control? HeaderAccessory(DeviceCardContext ctx, int index)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
-        if (!HasLayout(e, t, index)) return null;
+        if (ctx.Devices is not { } devices || !HasLayout(devices, index)) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        if (!IsMini(e, t, index))
+        if (!ctx.MidiIsMini(index, PView))
         {
             var tag = Mono("", Cap, 8);
             var bpm = Mono("", Cap, 8);
             void Sync()
             {
-                tag.Text = Dists[Math.Clamp((int)Math.Round(e.MidiEffectGetParam(t, index, PDist)), 0, 2)];
-                bpm.Text = $"{e.Bpm:0.0} BPM";
+                tag.Text = Dists[Math.Clamp((int)Math.Round(devices.GetMidiEffectParameter(index, PDist)), 0, 2)];
+                if (ctx.Transport is { } transport) bpm.Text = $"{transport.Bpm:0.0} BPM";
             }
             Sync();
             ctx.AddDeviceRefresher(Sync);
             ToolTip.SetTip(tag, "Distribution");
             row.Children.Add(tag); row.Children.Add(MidiCardHeader.LearnButton(ctx)); row.Children.Add(bpm);
         }
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, index, PView, () => IsMini(e, t, index)));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, index, PView));
         return row;
     }
 
@@ -96,19 +94,22 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
     // ---- body -------------------------------------------------------------------------------------
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine; int track = ctx.TrackId, mi = index;
-        if (!HasLayout(engine, track, mi)) return new TextBlock { Text = "Nota Random", Margin = new Thickness(8) };
-        float G(int p) => engine.MidiEffectGetParam(track, mi, p);
-        float Def(int p) => engine.MidiEffectParamDefault(track, mi, p);
-        void S(int p, double v) => engine.MidiEffectSetParam(track, mi, p, (float)v);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.MidiDeviceParam, mi, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.MidiDeviceParam, mi, p, "");
+        if (ctx.TargetTrack is not { IsAvailable: true } targetTrack) return new TextBlock { Text = "Nota Random", Margin = new Thickness(8) };
+        var devices = targetTrack.Devices;
+        var automation = targetTrack.Automation;
+        int track = ctx.TrackId, mi = index;
+        if (!HasLayout(devices, mi)) return new TextBlock { Text = "Nota Random", Margin = new Thickness(8) };
+        float G(int p) => devices.GetMidiEffectParameter(mi, p);
+        float Def(int p) => devices.GetMidiEffectParameterDefault(mi, p);
+        void S(int p, double v) => devices.SetMidiEffectParameter(mi, p, (float)v);
+        void Begin(int p) => automation.BeginWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
+        void End(int p) => automation.EndWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
         void Set(int p, double v) { Begin(p); S(p, v); End(p); }
         void Learn(Control c, int p, string name) => MidiLearn.Bind(c, MidiTarget.MidiDeviceParam(track, mi, p), name);
-        double Bpm() => engine.Bpm > 0 ? engine.Bpm : 120;
-        bool Bypassed() => engine.MidiEffectBypassed(track, mi);
+        double Bpm() => ctx.Transport?.Bpm is > 0 ? ctx.Transport.Bpm : 120;
+        bool Bypassed() => devices.IsMidiEffectBypassed(mi);
 
-        bool mini = IsMini(engine, track, mi);
+        bool mini = ctx.MidiIsMini(mi, PView);
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }
 
@@ -119,8 +120,8 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
         {
             if (!Bypassed())
             {
-                double pos = engine.IsPlaying
-                    ? engine.PositionBeats
+                double pos = ctx.Transport?.IsPlaying == true
+                    ? ctx.Transport.PositionBeats
                     : Stopwatch.GetElapsedTime(ClockStart).TotalMinutes * Bpm();
                 now = (pos % BarBeats + BarBeats) % BarBeats;
                 bar = Math.Max(0, (int)Math.Floor(pos / BarBeats));
@@ -323,7 +324,7 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
             trk.Changed += n => { S(p, stepped ? Math.Round(n * max) : Math.Round(n * max, 3)); Refresh(); };
             trk.GestureBegin += () => Begin(p);
             trk.GestureEnd += () => End(p);
-            Learn(trk, p, engine.MidiEffectParamName(track, mi, p));
+            Learn(trk, p, devices.GetMidiEffectParameterName(mi, p));
             readouts.Add(() => { if (!trk.Dragging) trk.Norm = G(p) / max; });
             return trk;
         }
@@ -356,7 +357,7 @@ internal sealed class RandomMidiBody : IMidiDeviceBody
             var seg = DeviceCardKit.Segments(names, () => Math.Clamp((int)Math.Round(G(p)), 0, names.Length - 1),
                 i => { Set(p, i); Refresh(); }, out var sync, fill: true, padX: 2, fontSize: 8);
             readouts.Add(sync);
-            Learn(seg, p, engine.MidiEffectParamName(track, mi, p));
+            Learn(seg, p, devices.GetMidiEffectParameterName(mi, p));
             ToolTip.SetTip(seg, tip);
             return seg;
         }

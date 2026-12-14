@@ -6,6 +6,7 @@
 // the dropped-on instrument track, the rest each get a new track below — the same spread the
 // multi-file audio drop uses. A session slot takes the whole file merged into one clip.
 
+using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.IO;
 using Nota.Application;
@@ -23,7 +24,7 @@ public partial class MainWindow
         string baseName = Path.GetFileNameWithoutExtension(item.Path);
         bool multi = file.Parts.Count > 1;
         int firstTrack = -1;
-        Engine.BeginUndoGroup();   // tracks + clips + notes undo as one step
+        Engine.History.BeginGroup();   // tracks + clips + notes undo as one step
         try
         {
             for (int i = 0; i < file.Parts.Count; i++)
@@ -31,15 +32,15 @@ public partial class MainWindow
                 var part = file.Parts[i];
                 bool reuse = i == 0 && IsPlainInstrumentTrack(trackId);
                 int t = reuse ? trackId : AddTrackForMidiPart(part, multi ? PartName(part, i) : baseName);
-                if (t <= 0) continue;
-                int clip = Engine.AddMidiClip(t, beat, file.LengthBeats);
+                if (t <= 0 || Engine.Tracks.FindById(t) is not { } tr) continue;
+                int clip = tr.Clips.AddMidi(beat, file.LengthBeats);
                 if (clip < 0) continue;
-                Engine.SetClipNotes(t, clip, part.Notes.ToArray());
-                Engine.SetClipName(t, clip, multi ? $"{baseName} · {PartName(part, i)}" : baseName);
+                tr.Clips.SetNotes(clip, part.Notes.ToArray());
+                tr.Clips.SetName(clip, multi ? $"{baseName} · {PartName(part, i)}" : baseName);
                 if (firstTrack < 0) firstTrack = t;
             }
         }
-        finally { Engine.EndUndoGroup(); }
+        finally { Engine.History.EndGroup(); }
         if (firstTrack > 0) _lastInstrumentTrackId = firstTrack;
         _vm.StatusText = multi ? Loc.F("main.midi_import.imported_parts", item.Name, file.Parts.Count) : Loc.F("main.imported", item.Name);
         return firstTrack;
@@ -50,13 +51,14 @@ public partial class MainWindow
         if (_vm is null) return;
         if (!instrumentTrack) { _vm.StatusText = Loc.T("main.midi_import.drop_midi_files_onto_instrument"); return; }
         if (ReadMidiFile(item) is not { } file) return;
-        Engine.BeginUndoGroup();
+        if (Engine.Tracks.FindById(trackId) is not { } st) return;
+        Engine.History.BeginGroup();
         try
         {
-            Engine.AddSessionMidiClip(trackId, scene, file.LengthBeats);
-            Engine.SetSessionNotes(trackId, scene, file.AllNotes().ToArray());
+            Engine.Session.AddMidiClip(st, scene, file.LengthBeats);
+            Engine.Session.SetNotes(st, scene, file.AllNotes().ToArray());
         }
-        finally { Engine.EndUndoGroup(); }
+        finally { Engine.History.EndGroup(); }
         _vm.StatusText = Loc.F("main.added_to_slot", item.Name);
     }
 
@@ -79,24 +81,19 @@ public partial class MainWindow
     // A drum part (GM channel 10) gets a Rhythm on its factory kit, anything else the default synth.
     private int AddTrackForMidiPart(MidiFilePart part, string name)
     {
-        int t;
+        var tr = Engine.Tracks.AddInstrument(
+            part.IsDrums ? Nota.Engine.InstrumentKind.RhythmMachine : Nota.Engine.InstrumentKind.VoltSynth);
+        if (tr is null) return -1;
         if (part.IsDrums)
         {
-            t = Engine.AddRhythmTrack();
-            _kits.LoadInto(Engine, t, _kits.DefaultRhythmKit, out _);
+            _kits.LoadInto(tr, Engine.History,
+                App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), _kits.DefaultRhythmKit, out _);
         }
-        else t = Engine.AddVoltSynthTrack();
-        if (t > 0 && name.Length > 0) Engine.SetTrackName(t, name);
-        return t;
+        if (name.Length > 0) tr.Name = name;
+        return tr.Id;
     }
 
     private bool IsPlainInstrumentTrack(int trackId)
-    {
-        if (trackId <= 0) return false;
-        int n = Engine.TrackCount;
-        for (int i = 0; i < n; i++)
-            if (Engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId)
-                return ti.IsInstrument && !ti.IsGroup;
-        return false;
-    }
+        => trackId > 0 && Engine.Tracks.FindById(trackId) is { } tr
+           && tr.TryGetSnapshot(out var ti) && ti.Kind == Nota.Engine.TrackKind.Instrument;
 }

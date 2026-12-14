@@ -11,6 +11,7 @@
 
 using System.Text.Json.Nodes;
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -31,66 +32,66 @@ internal static class PluginPreviewTests
 
     public static IEnumerable<(bool ok, string label)> Run()
     {
-        using var eng = new NotaEngine();
-        int t = eng.AddInstrumentTrack();
-        int eq = eng.AddBuiltinDevice(t, Eq), ut = eng.AddBuiltinDevice(t, Utility);
+        using var eng = new Nota.Engine.Engine();
+        int t = eng.Tracks.AddInstrument().Id;
+        int eq = eng.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(Eq) ?? -1, ut = eng.Tracks.FindById(t)?.Devices.AddAudioEffectIndex(Utility) ?? -1;
         yield return (eq == 0 && ut == 1, "preview: a track with an instrument and two effects");
-        yield return (eng.GetPluginPreview(t, eq).Length == 0 && eng.PluginPreviewSerial(t, eq) == 0
-                      && eng.PluginPreviewSerial(t, -1) == 0,
+        yield return ((eng.Tracks.FindById(t)?.Devices.GetPluginPreview(eq) ?? []).Length == 0 && (eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(eq) ?? 0) == 0
+                      && (eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(-1) ?? 0) == 0,
             "preview: new devices have none (serial 0)");
 
         var a = Blob(1);
-        bool setA = eng.SetPluginPreview(t, eq, a);
-        int sa = eng.PluginPreviewSerial(t, eq);
-        yield return (setA && sa > 0 && Same(eng.GetPluginPreview(t, eq), a) && eng.PluginPreviewSerial(t, ut) == 0,
+        bool setA = eng.Tracks.FindById(t)?.Devices.SetPluginPreview(eq, a) ?? false;
+        int sa = eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(eq) ?? 0;
+        yield return (setA && sa > 0 && Same(eng.Tracks.FindById(t)?.Devices.GetPluginPreview(eq) ?? [], a) && (eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(ut) ?? 0) == 0,
             "preview: set/get round-trips on one effect only");
         var b = Blob(2, 5000);
-        eng.SetPluginPreview(t, eq, b);
-        int sb = eng.PluginPreviewSerial(t, eq);
-        yield return (sb > 0 && sb != sa && Same(eng.GetPluginPreview(t, eq), b), "preview: a new picture gets a new serial");
+        eng.Tracks.FindById(t)?.Devices.SetPluginPreview(eq, b);
+        int sb = eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(eq) ?? 0;
+        yield return (sb > 0 && sb != sa && Same(eng.Tracks.FindById(t)?.Devices.GetPluginPreview(eq) ?? [], b), "preview: a new picture gets a new serial");
         var i1 = Blob(3);
-        yield return (eng.SetPluginPreview(t, -1, i1) && Same(eng.GetPluginPreview(t, -1), i1) && eng.PluginPreviewSerial(t, -1) > 0,
+        yield return ((eng.Tracks.FindById(t)?.Devices.SetPluginPreview(-1, i1) ?? false) && Same(eng.Tracks.FindById(t)?.Devices.GetPluginPreview(-1) ?? [], i1) && (eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(-1) ?? 0) > 0,
             "preview: the instrument holds one too");
 
-        yield return (!eng.SetPluginPreview(t, 99, a) && !eng.SetPluginPreview(9999, 0, a)
-                      && eng.GetPluginPreview(t, 99).Length == 0 && eng.PluginPreviewSerial(9999, 0) == 0,
+        yield return (!(eng.Tracks.FindById(t)?.Devices.SetPluginPreview(99, a) ?? false) && !(eng.Tracks.FindById(9999)?.Devices.SetPluginPreview(0, a) ?? false)
+                      && (eng.Tracks.FindById(t)?.Devices.GetPluginPreview(99) ?? []).Length == 0 && (eng.Tracks.FindById(9999)?.Devices.GetPluginPreviewSerial(0) ?? 0) == 0,
             "preview: an unknown device is refused and reads none");
-        yield return (!eng.SetPluginPreview(t, ut, new byte[4 * 1024 * 1024 + 1]) && eng.PluginPreviewSerial(t, ut) == 0,
+        yield return (!(eng.Tracks.FindById(t)?.Devices.SetPluginPreview(ut, new byte[4 * 1024 * 1024 + 1]) ?? false) && (eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(ut) ?? 0) == 0,
             "preview: over 4 MB is refused");
 
         // It's on the device, so it travels with it.
-        eng.MoveDevice(t, 0, 1);
-        yield return (eng.PluginPreviewSerial(t, 0) == 0 && eng.PluginPreviewSerial(t, 1) == sb && eng.TrackDeviceBuiltinKind(t, 1) == Eq,
+        eng.Tracks.FindById(t)!.Devices.MoveAudioEffect(0, 1);
+        yield return ((eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(0) ?? 0) == 0 && (eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(1) ?? 0) == sb && (eng.Tracks.FindById(t)?.Devices.GetAudioEffectBuiltinKind(1) ?? -1) == Eq,
             "preview: a moved device keeps its picture");
-        int dup = eng.DuplicateDevice(t, 1);
-        yield return (dup == 2 && Same(eng.GetPluginPreview(t, dup), b) && eng.PluginPreviewSerial(t, dup) == sb,
+        int dup = eng.Tracks.FindById(t)?.Devices.DuplicateAudioEffect(1) ?? -1;
+        yield return (dup == 2 && Same(eng.Tracks.FindById(t)?.Devices.GetPluginPreview(dup) ?? [], b) && (eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(dup) ?? 0) == sb,
             "preview: a duplicate shares the picture");
-        int t2 = eng.AddAudioTrack();
-        int pasted = eng.CopyDevice(t, 1) ? eng.PasteDevice(t2, -1) : -1;
-        yield return (pasted == 0 && Same(eng.GetPluginPreview(t2, pasted), b), "preview: copy/paste onto another track carries it");
-        int t3 = eng.DuplicateTrack(t);
-        yield return (t3 > 0 && Same(eng.GetPluginPreview(t3, 1), b), "preview: a duplicated track's devices keep theirs");
-        eng.RemoveDevice(t, 2);
-        yield return (eng.Undo() && Same(eng.GetPluginPreview(t, 2), b), "preview: undoing a delete brings the picture back");
+        int t2 = eng.Tracks.AddAudio().Id;
+        int pasted = eng.Tracks.FindById(t)?.Devices.CopyAudioEffect(1) ?? false ? eng.Tracks.FindById(t2)?.Devices.PasteAudioEffect(-1) ?? -1 : -1;
+        yield return (pasted == 0 && Same(eng.Tracks.FindById(t2)?.Devices.GetPluginPreview(pasted) ?? [], b), "preview: copy/paste onto another track carries it");
+        int t3 = eng.Tracks.Duplicate(eng.Tracks.FindById(t)!)?.Id ?? -1;
+        yield return (t3 > 0 && Same(eng.Tracks.FindById(t3)?.Devices.GetPluginPreview(1) ?? [], b), "preview: a duplicated track's devices keep theirs");
+        eng.Tracks.FindById(t)!.Devices.RemoveAudioEffectOrThrow(2);
+        yield return (eng.History.Undo() && Same(eng.Tracks.FindById(t)?.Devices.GetPluginPreview(2) ?? [], b), "preview: undoing a delete brings the picture back");
 
-        eng.SetPluginPreview(t, 2, Array.Empty<byte>());
-        yield return (eng.GetPluginPreview(t, 2).Length == 0 && eng.PluginPreviewSerial(t, 2) == 0 && Same(eng.GetPluginPreview(t, 1), b),
+        eng.Tracks.FindById(t)?.Devices.SetPluginPreview(2, Array.Empty<byte>());
+        yield return ((eng.Tracks.FindById(t)?.Devices.GetPluginPreview(2) ?? []).Length == 0 && (eng.Tracks.FindById(t)?.Devices.GetPluginPreviewSerial(2) ?? 0) == 0 && Same(eng.Tracks.FindById(t)?.Devices.GetPluginPreview(1) ?? [], b),
             "preview: empty clears it (the shared copy elsewhere stays)");
 
         // Save/load keeps each device's picture.
         string dir = Path.Combine(Path.GetTempPath(), "nota-preview-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var doc = ProjectService.Capture(eng, new TransportState(120, 1, false, false), new List<string>());
-            ProjectService.Save(doc, dir, eng);
-            using var eng2 = new NotaEngine();
-            ProjectService.Apply(ProjectService.Load(dir), eng2, dir);
+            var doc = ProjectService.Capture(eng.Project(), new TransportState(120, 1, false, false), new List<string>());
+            ProjectService.Save(doc, dir, eng.Audio);
+            using var eng2 = new Nota.Engine.Engine();
+            ProjectService.Apply(ProjectService.Load(dir), eng2.Project(), dir);
             int r = -1;
-            for (int i = 0; i < eng2.TrackCount && r < 0; i++)
-                if (eng2.TryGetTrackInfo(i, out var ti) && ti.IsInstrument) r = ti.Id;
-            yield return (r > 0 && eng2.TrackDeviceCount(r) == 3, "preview: the project reopens with its chain");
-            yield return (r > 0 && eng2.PluginPreviewSerial(r, 0) == 0 && Same(eng2.GetPluginPreview(r, 1), b)
-                          && eng2.PluginPreviewSerial(r, 2) == 0 && Same(eng2.GetPluginPreview(r, -1), i1),
+            for (int i = 0; i < eng2.Tracks.Count && r < 0; i++)
+                if (eng2.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind == Nota.Engine.TrackKind.Instrument) r = ti.Id;
+            yield return (r > 0 && (eng2.Tracks.FindById(r)?.Devices.AudioEffectCount ?? 0) == 3, "preview: the project reopens with its chain");
+            yield return (r > 0 && (eng2.Tracks.FindById(r)?.Devices.GetPluginPreviewSerial(0) ?? 0) == 0 && Same(eng2.Tracks.FindById(r)?.Devices.GetPluginPreview(1) ?? [], b)
+                          && (eng2.Tracks.FindById(r)?.Devices.GetPluginPreviewSerial(2) ?? 0) == 0 && Same(eng2.Tracks.FindById(r)?.Devices.GetPluginPreview(-1) ?? [], i1),
                 "preview: save/load keeps exactly the pictures there were");
 
             // A picture that can't be read is decoration lost, not a project that won't open.
@@ -102,14 +103,14 @@ internal static class PluginPreviewTests
                 bool opened; int r3 = -1; bool plain = false;
                 try
                 {
-                    using var eng3 = new NotaEngine();
-                    ProjectService.Apply(ProjectService.Load(dir), eng3, dir);
-                    for (int i = 0; i < eng3.TrackCount && r3 < 0; i++)
-                        if (eng3.TryGetTrackInfo(i, out var ti) && ti.IsInstrument) r3 = ti.Id;
+                    using var eng3 = new Nota.Engine.Engine();
+                    ProjectService.Apply(ProjectService.Load(dir), eng3.Project(), dir);
+                    for (int i = 0; i < eng3.Tracks.Count && r3 < 0; i++)
+                        if (eng3.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind == Nota.Engine.TrackKind.Instrument) r3 = ti.Id;
                     // Root reads a mode-000 file anyway; then the pictures are simply back.
                     plain = Environment.UserName == "root"
-                            || (eng3.PluginPreviewSerial(r3, 1) == 0 && eng3.PluginPreviewSerial(r3, -1) == 0);
-                    opened = r3 > 0 && eng3.TrackDeviceCount(r3) == 3;
+                            || ((eng3.Tracks.FindById(r3)?.Devices.GetPluginPreviewSerial(1) ?? 0) == 0 && (eng3.Tracks.FindById(r3)?.Devices.GetPluginPreviewSerial(-1) ?? 0) == 0);
+                    opened = r3 > 0 && (eng3.Tracks.FindById(r3)?.Devices.AudioEffectCount ?? 0) == 3;
                 }
                 catch (Exception) { opened = false; }
                 foreach (var rel in rels) File.SetUnixFileMode(Path.Combine(dir, rel), UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -123,47 +124,47 @@ internal static class PluginPreviewTests
 
         // Grouped into a rack, a device's picture rides the rack's blob: a duplicated rack and a
         // saved and reopened one both give it back on ungroup.
-        using (var re = new NotaEngine())
+        using (var re = new Nota.Engine.Engine())
         {
-            int rt = re.AddAudioTrack();
-            int rEq = re.AddBuiltinDevice(rt, Eq);
-            re.SetPluginPreview(rt, rEq, b);
-            bool wrapped = re.WrapDeviceInRack(rt, rEq) >= 0 && re.TrackDeviceBuiltinKind(rt, 0) != Eq;
+            int rt = re.Tracks.AddAudio().Id;
+            int rEq = re.Tracks.FindById(rt)?.Devices.AddAudioEffectIndex(Eq) ?? -1;
+            re.Tracks.FindById(rt)?.Devices.SetPluginPreview(rEq, b);
+            bool wrapped = (re.Tracks.FindById(rt)?.Devices.WrapInRack(rEq) ?? -1) >= 0 && (re.Tracks.FindById(rt)?.Devices.GetAudioEffectBuiltinKind(0) ?? -1) != Eq;
             var transport = new TransportState(120, 1, false, false);
-            var store = new ProjectStore();
-            byte[] previousState = re.GetPluginState(rt, 0);
-            string saved = store.Fingerprint(re, transport);
-            bool refreshed = re.UngroupRack(rt, DeviceFamily.Audio, 0, out _) >= 0
-                             && re.SetPluginPreview(rt, 0, a)
-                             && re.WrapDeviceInRack(rt, 0) >= 0;
-            yield return (refreshed && !Same(re.GetPluginState(rt, 0), previousState)
-                          && store.Fingerprint(re, transport) == saved,
+            var store = re.ProjectStore();
+            byte[] previousState = re.Tracks.FindById(rt)?.Devices.GetPluginState(0) ?? [];
+            string saved = store.Fingerprint(transport);
+            bool refreshed = re.Tracks.FindById(rt)!.Devices.UngroupRack((int)DeviceFamily.Audio, 0, out _) >= 0
+                             && (re.Tracks.FindById(rt)?.Devices.SetPluginPreview(0, a) ?? false)
+                             && (re.Tracks.FindById(rt)?.Devices.WrapInRack(0) ?? -1) >= 0;
+            yield return (refreshed && !Same(re.Tracks.FindById(rt)?.Devices.GetPluginState(0) ?? [], previousState)
+                          && store.Fingerprint(transport) == saved,
                 "fingerprint: refreshing only a rack child's editor picture leaves the project clean");
-            float oldValue = re.RackDevChainDeviceParamGet(rt, 0, 0, 0, 0);
-            float maxValue = re.RackDevChainDeviceParamMax(rt, 0, 0, 0, 0);
-            float newValue = oldValue == maxValue ? re.RackDevChainDeviceParamMin(rt, 0, 0, 0, 0) : maxValue;
-            re.RackDevChainDeviceParamSet(rt, 0, 0, 0, 0, newValue);
-            yield return (store.Fingerprint(re, transport) != saved,
+            float oldValue = re.Tracks.FindById(rt)?.Devices.EffectRackAt(0)?.GetChainDeviceParameter(0, 0, 0) ?? 0;
+            float maxValue = re.Tracks.FindById(rt)?.Devices.EffectRackAt(0)?.GetChainDeviceParameterMax(0, 0, 0) ?? 1f;
+            float newValue = oldValue == maxValue ? re.Tracks.FindById(rt)?.Devices.EffectRackAt(0)?.GetChainDeviceParameterMin(0, 0, 0) ?? 0 : maxValue;
+            re.Tracks.FindById(rt)?.Devices.EffectRackAt(0)?.SetChainDeviceParameter(0, 0, 0, newValue);
+            yield return (store.Fingerprint(transport) != saved,
                 "fingerprint: a rack child's settings still make the project dirty");
-            re.SetPluginState(rt, 0, previousState);
-            int copy = re.DuplicateDevice(rt, 0);
-            bool dupBack = copy == 1 && re.UngroupRack(rt, DeviceFamily.Audio, 1, out _) >= 0
-                           && re.TrackDeviceBuiltinKind(rt, 1) == Eq && Same(re.GetPluginPreview(rt, 1), b);
+            re.Tracks.FindById(rt)!.Devices.SetPluginState(0, previousState);
+            int copy = re.Tracks.FindById(rt)?.Devices.DuplicateAudioEffect(0) ?? -1;
+            bool dupBack = copy == 1 && re.Tracks.FindById(rt)!.Devices.UngroupRack((int)DeviceFamily.Audio, 1, out _) >= 0
+                           && (re.Tracks.FindById(rt)?.Devices.GetAudioEffectBuiltinKind(1) ?? -1) == Eq && Same(re.Tracks.FindById(rt)?.Devices.GetPluginPreview(1) ?? [], b);
             yield return (wrapped && dupBack, "preview: a duplicated rack's device gives its picture back on ungroup");
-            re.RemoveDevice(rt, 1);
+            re.Tracks.FindById(rt)!.Devices.RemoveAudioEffectOrThrow(1);
 
             string rdir = Path.Combine(Path.GetTempPath(), "nota-preview-rack-" + Guid.NewGuid().ToString("N"));
             try
             {
-                var doc = ProjectService.Capture(re, new TransportState(120, 1, false, false), new List<string>());
-                ProjectService.Save(doc, rdir, re);
-                using var re2 = new NotaEngine();
-                ProjectService.Apply(ProjectService.Load(rdir), re2, rdir);
+                var doc = ProjectService.Capture(re.Project(), new TransportState(120, 1, false, false), new List<string>());
+                ProjectService.Save(doc, rdir, re.Audio);
+                using var re2 = new Nota.Engine.Engine();
+                ProjectService.Apply(ProjectService.Load(rdir), re2.Project(), rdir);
                 int rt2 = -1;
-                for (int i = 0; i < re2.TrackCount && rt2 < 0; i++)
-                    if (re2.TryGetTrackInfo(i, out var ti) && !ti.IsInstrument && re2.TrackDeviceCount(ti.Id) == 1) rt2 = ti.Id;
-                bool back = rt2 > 0 && re2.UngroupRack(rt2, DeviceFamily.Audio, 0, out _) >= 0
-                            && re2.TrackDeviceBuiltinKind(rt2, 0) == Eq && Same(re2.GetPluginPreview(rt2, 0), b);
+                for (int i = 0; i < re2.Tracks.Count && rt2 < 0; i++)
+                    if (re2.Tracks.TryGetSnapshot(i, out var ti) && ti.Kind != Nota.Engine.TrackKind.Instrument && (re2.Tracks.FindById(ti.Id)?.Devices.AudioEffectCount ?? 0) == 1) rt2 = ti.Id;
+                bool back = rt2 > 0 && re2.Tracks.FindById(rt2)!.Devices.UngroupRack((int)DeviceFamily.Audio, 0, out _) >= 0
+                            && (re2.Tracks.FindById(rt2)?.Devices.GetAudioEffectBuiltinKind(0) ?? -1) == Eq && Same(re2.Tracks.FindById(rt2)?.Devices.GetPluginPreview(0) ?? [], b);
                 yield return (back, "preview: a saved and reopened rack's device gives its picture back on ungroup");
             }
             finally

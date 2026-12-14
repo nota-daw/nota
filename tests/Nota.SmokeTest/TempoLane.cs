@@ -6,9 +6,8 @@
 // the engine now derives its tempo map from: a step holds its tempo to the next point and
 // jumps there (two points on one beat), a ramp is a lane segment with that curve.
 
-using Nota.Application;
-using Nota.Infrastructure;
 
+using Nota.Engine;
 namespace Nota.SmokeTest;
 
 internal enum TempoShape { Step, Linear, Curve }
@@ -20,7 +19,7 @@ internal readonly record struct TempoPoint(double Beat, double Bpm, TempoShape S
 internal static class TempoLane
 {
     /// <summary>The master Tempo lane's index (added when missing).</summary>
-    public static int Lane(NotaEngine e) => e.AddAutomationLane(e.MasterTrackId, AutomationTarget.Tempo, -1, -1);
+    public static int Lane(Nota.Engine.Engine e) => e.MasterTrack.Automation.Add(AutomationTarget.Tempo);
 
     /// <summary>The lane points a map of tempo points becomes.</summary>
     public static AutomationPoint[] ToLane(IReadOnlyList<TempoPoint> map)
@@ -39,14 +38,14 @@ internal static class TempoLane
 
     /// <summary>Writes <paramref name="map"/> as the master Tempo lane (one undo step); an empty
     /// map clears the lane, so the transport tempo leads again.</summary>
-    public static void SetTempoPoints(this NotaEngine e, IReadOnlyList<TempoPoint> map)
-        => e.SetAutomationPoints(e.MasterTrackId, Lane(e), ToLane(map));
+    public static void SetTempoPoints(this Nota.Engine.Engine e, IReadOnlyList<TempoPoint> map)
+        => e.MasterTrack.Automation.SetPoints(Lane(e), ToLane(map));
 
     /// <summary>The master Tempo lane as it stands.</summary>
-    public static AutomationPoint[] Points(NotaEngine e) => e.GetAutomationPoints(e.MasterTrackId, Lane(e));
+    public static AutomationPoint[] Points(Nota.Engine.Engine e) => e.MasterTrack.Automation.GetPoints(Lane(e));
 
     /// <summary>Whether the lane holds exactly what <paramref name="map"/> writes.</summary>
-    public static bool Holds(NotaEngine e, IReadOnlyList<TempoPoint> map)
+    public static bool Holds(Nota.Engine.Engine e, IReadOnlyList<TempoPoint> map)
     {
         var have = Points(e); var want = ToLane(map);
         return have.Length == want.Length && have.Zip(want).All(x =>

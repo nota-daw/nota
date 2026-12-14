@@ -7,6 +7,7 @@
 // MCP and the Assistant follow (UserToolRegistry). Message thread, except runs.
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;
 using Nota.Scripting.Library;
@@ -34,13 +35,21 @@ public sealed class ScriptingService : IProjectScripts, IDisposable
 
     /// <param name="scriptingDir">The data folder's scripting/ (NotaPaths.SubDir("scripting")).</param>
     /// <param name="catalog">The built-in operations (the Assistant's catalogue).</param>
-    public ScriptingService(string scriptingDir, Func<ToolCatalog> catalog, IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh)
+    public ScriptingService(
+        string scriptingDir,
+        Func<ToolCatalog> catalog,
+        TrackCollection tracks,
+        Transport transport,
+        Mixer mixer,
+        EditHistory history,
+        IEngineDispatch dispatch,
+        IArrangementRefresh refresh)
     {
         _library = new ScriptLibrary(scriptingDir);
         Trust = new TrustStore(scriptingDir);
         _catalog = catalog;
-        Host = new ScriptHost(catalog, engine, dispatch, refresh);
-        Events = new EventHub(engine);
+        Host = new ScriptHost(catalog, tracks, transport, mixer, history, dispatch, refresh);
+        Events = new EventHub(tracks, transport);
         Host.Events = Events;
         Tools = new UserToolRegistry(this);
         Host.Users = Tools;

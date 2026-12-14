@@ -9,7 +9,7 @@
 // presets only), Loop, Auto (selecting plays it) and a preview-volume fader (⌥-click
 // types a level, double-click = 0 dB). A sample's waveform is decoded off the UI thread through the engine's background
 // import. A preset is rendered OFFLINE: IPresetAudition plans a phrase that suits it, a
-// worker builds and renders a standalone rig (see IAuditionRig), and the engine keeps the
+// worker builds and renders a standalone rig (see AuditionRig), and the engine keeps the
 // result in its audition cache; the row below the selection is then pre-rendered, so
 // arrowing down a list plays at once. Playback is the engine's audition voice, polled for
 // its playhead while live. Auto / Loop / volume / source / view persist in Settings. In a
@@ -17,6 +17,7 @@
 // goes (the meta line carries it), the fader folds into a speaker that pops it up, then
 // Loop, then the time readout.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,6 +35,8 @@ using Avalonia.Threading;
 using Nota.Application;
 using Nota.Presentation;
 using Nota.Application.Localization;
+
+using EnginePreview = Nota.Engine.Preview;
 
 namespace Nota.App;
 
@@ -55,7 +58,8 @@ public sealed class PreviewPlayer : UserControl
     private bool _volCompact;
     private readonly DispatcherTimer _poll, _renderHint;
 
-    private IAudioEngine? _engine;
+    private EnginePreview? _preview;
+    private AudioIo? _audio;
     private ISettingsService? _settings;
     private IPresetAudition? _audition;
     private BrowserItem? _item;           // the sample, or the preset / device row
@@ -87,13 +91,14 @@ public sealed class PreviewPlayer : UserControl
     {
         public AuditionPlan Plan { get; } = plan;
         public bool Prefetch { get; set; } = prefetch;
-        private IAuditionRig? _rig;
+        private AuditionRig? _rig;
         private volatile bool _cancelled;
         public bool Cancelled => _cancelled;
-        public void Attach(IAuditionRig rig) { lock (this) { _rig = rig; if (_cancelled) rig.Cancel(); } }
+        public void Attach(AuditionRig rig) { lock (this) { _rig = rig; if (_cancelled) rig.Cancel(); } }
         public void Cancel() { lock (this) { _cancelled = true; _rig?.Cancel(); } }
     }
     private RenderJob? _job;
+    private readonly List<Task> _previewWork = new();
     private string? _playWhenReady;       // audition key to start once its render lands
 
     /// <summary>Audition failed or started — for the status line.</summary>
@@ -246,9 +251,10 @@ public sealed class PreviewPlayer : UserControl
 
     /// <summary>Wire the engine (playback, decode, render), the settings (Auto / Loop / volume /
     /// source / view) and the preset planner.</summary>
-    public void Attach(IAudioEngine engine, ISettingsService settings, IPresetAudition audition)
+    public void Attach(EnginePreview preview, AudioIo audio, ISettingsService settings, IPresetAudition audition)
     {
-        _engine = engine;
+        _preview = preview;
+        _audio = audio;
         _settings = settings;
         _audition = audition;
         _autoFiles = settings.Current.BrowserPreviewAuto;
@@ -260,9 +266,28 @@ public sealed class PreviewPlayer : UserControl
         _fxTrack = track == AuditionTrackIds.Sample || audition.Tracks.Any(t => t.Id == track) ? track : AuditionTrackIds.Auto;
         SetSpectrum(settings.Current.BrowserPreviewSpectrum, persist: false);
         // The Appearance → Waveform choice draws the well too, and follows it live (#107).
-        void ApplyWaveform() => _wave.Style = (WaveformStyle)Math.Clamp(settings.Current.ArrangementWaveform, 0, 2);
         ApplyWaveform();
         settings.Changed += ApplyWaveform;
+    }
+
+    private void ApplyWaveform()
+    {
+        if (_settings is { } settings)
+            _wave.Style = (WaveformStyle)Math.Clamp(settings.Current.ArrangementWaveform, 0, 2);
+    }
+
+    internal async Task ShutdownAsync()
+    {
+        StopPlayback();
+        _poll.Stop();
+        _renderHint.Stop();
+        _loadGen++;
+        _job?.Cancel();
+        _preview = null;
+        _audio = null;
+        if (_settings is { } settings) settings.Changed -= ApplyWaveform;
+        await Task.WhenAll(_previewWork);
+        _previewWork.Clear();
     }
 
     /// <summary>The browser selection moved. A sample loads its waveform, a preset or built-in
@@ -354,7 +379,7 @@ public sealed class PreviewPlayer : UserControl
         }
         if (_cache.TryGetValue(_plan.Key, out var hit)) ShowInfo(hit);
         else _metaParts = AuditionMeta(_plan, 0);
-        bool cached = _engine?.IsAuditionCached(_plan.Key) == true;
+        bool cached = _preview?.IsAuditionCached(_plan.Key) == true;
         if (cached && hit is not null)
         {
             if (play) Play(0);
@@ -372,14 +397,14 @@ public sealed class PreviewPlayer : UserControl
 
     private void Play(double from)
     {
-        if (_engine is null || _item is null) return;
+        if (_preview is null || _item is null) return;
         try
         {
-            _engine.SetPreviewLoop(_loop);
-            _engine.SetPreviewGain((float)(_volume.Value * _volume.Value));
+            _preview.SetLoop(_loop);
+            _preview.SetGain((float)(_volume.Value * _volume.Value));
             if (_plan is { } plan)
             {
-                if (!_engine.PreviewAuditionAt(plan.Key, Math.Max(0, from)))
+                if (!_preview.PlayAudition(plan.Key, Math.Max(0, from)))
                 {
                     // Not rendered yet (or dropped from the engine's cache): play when it lands.
                     _playWhenReady = plan.Key;
@@ -390,7 +415,7 @@ public sealed class PreviewPlayer : UserControl
                     return;
                 }
             }
-            else _engine.PreviewFileAt(_item.Path, Math.Max(0, from));
+            else _preview.PlayFile(_item.Path, Math.Max(0, from));
             _playing = true;
             _pos = from;
             _poll.Start();
@@ -406,7 +431,7 @@ public sealed class PreviewPlayer : UserControl
 
     private void Stop()
     {
-        try { _engine?.StopPreview(); } catch { /* engine gone */ }
+        try { _preview?.Stop(); } catch { /* engine gone */ }
         _playing = false;
         _pos = 0;
         _poll.Stop();
@@ -416,8 +441,8 @@ public sealed class PreviewPlayer : UserControl
 
     private void Poll()
     {
-        if (_engine is null || !_playing) { _poll.Stop(); return; }
-        if (!_engine.IsPreviewActive)
+        if (_preview is null || !_playing) { _poll.Stop(); return; }
+        if (!_preview.IsPlaying)
         {
             // Ran off the end (or something else stopped the audition — a project load).
             _playing = false;
@@ -427,8 +452,8 @@ public sealed class PreviewPlayer : UserControl
         }
         else
         {
-            _pos = _engine.PreviewPosition;
-            if (_spectrum) _wave.FeedSpectrum(_engine, _engine.SampleRate);
+            _pos = _preview.PositionSeconds;
+            if (_spectrum && _audio is not null) _wave.FeedSpectrum(_preview, _audio.SampleRate);
         }
         Refresh();
     }
@@ -436,7 +461,7 @@ public sealed class PreviewPlayer : UserControl
     private void SetLoop(bool on, bool persist)
     {
         _loop = on;
-        try { _engine?.SetPreviewLoop(on); } catch { }
+        try { _preview?.SetLoop(on); } catch { }
         _loopBtn.Background = on ? NotaPalette.Accent : Brushes.Transparent;
         _loopBtn.BorderBrush = on ? NotaPalette.Accent : NotaPalette.Seam;
         _loopIcon.Foreground = on ? NotaPalette.TextOnAccent : NotaPalette.TextTertiary;
@@ -481,7 +506,7 @@ public sealed class PreviewPlayer : UserControl
         v = Math.Clamp(v, 0, 1);
         _volume.Value = v;
         _volumePop.Value = v;
-        try { _engine?.SetPreviewGain((float)(v * v)); } catch { }
+        try { _preview?.SetGain((float)(v * v)); } catch { }
         _volWaves.Kind = v <= 0.001 ? GlyphKind.SpeakerMute : v < 0.5 ? GlyphKind.SpeakerLow : GlyphKind.SpeakerHigh;
         var db = NotaNum.Db(v <= 0.001 ? double.NegativeInfinity : 40 * Math.Log10(v));
         ToolTip.SetTip(_volumeBox, Loc.F("preview_player.preview_volume_click_to_type", db, NotaNum.Thin));
@@ -662,8 +687,7 @@ public sealed class PreviewPlayer : UserControl
 
     private void StartRender(AuditionPlan plan, bool prefetch)
     {
-        var engine = _engine;
-        if (engine is null) return;
+        if (_preview is not { } preview) return;
         if (_job is { } running)
         {
             if (running.Plan.Key == plan.Key) { if (!prefetch) running.Prefetch = false; return; }
@@ -672,33 +696,43 @@ public sealed class PreviewPlayer : UserControl
         var job = new RenderJob(plan, prefetch);
         _job = job;
         if (!prefetch) _renderHint.Start();
-        Task.Run(() =>
-        {
-            IAuditionRig? rig = null;
-            try
-            {
-                rig = engine.CreateAuditionRig();
-                job.Attach(rig);
-                if (job.Cancelled || !plan.Build(rig)) { rig.Dispose(); rig = null; }
-                else if (rig.Render(plan.Notes, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling) <= 0) { rig.Dispose(); rig = null; }
-            }
-            catch { rig?.Dispose(); rig = null; }
-            float[]? peaks = null;
-            double seconds = 0;
-            if (rig is not null)
-            {
-                var minMax = new float[PeakPoints * 2];
-                int n = rig.ReadPeaks(minMax, PeakPoints);
-                peaks = ToAmplitudes(minMax, n);
-                seconds = rig.Seconds;
-            }
-            Dispatcher.UIThread.Post(() => RenderDone(job, rig, peaks, seconds));
-        });
+        _previewWork.RemoveAll(static task => task.IsCompleted);
+        _previewWork.Add(RenderAsync(preview, job));
     }
 
-    private void RenderDone(RenderJob job, IAuditionRig? rig, float[]? peaks, double seconds)
+    private async Task RenderAsync(EnginePreview preview, RenderJob job)
+    {
+        var plan = job.Plan;
+        var (result, peaks, seconds) = await Task.Run(() =>
+        {
+            AuditionRig? rig = null;
+            try
+            {
+                rig = preview.CreateAuditionRig();
+                job.Attach(rig);
+                if (!job.Cancelled && plan.Build(rig) &&
+                    rig.Render(plan.Notes.Span, plan.Bpm, plan.PhraseBeats, plan.TailSeconds, plan.Rolling) > 0)
+                {
+                    var minMax = new float[PeakPoints * 2];
+                    int count = rig.ReadPeaks(minMax, PeakPoints);
+                    return (rig, ToAmplitudes(minMax, count), rig.Seconds);
+                }
+            }
+            catch { /* The UI shows the existing failed-preview status. */ }
+            rig?.Dispose();
+            return ((AuditionRig?)null, (float[]?)null, 0d);
+        });
+        RenderDone(job, result, peaks, seconds);
+    }
+
+    private void RenderDone(RenderJob job, AuditionRig? rig, float[]? peaks, double seconds)
     {
         if (_job == job) { _job = null; _renderHint.Stop(); }
+        if (_preview is null)
+        {
+            rig?.Dispose();
+            return;
+        }
         var plan = job.Plan;
         bool current = _plan?.Key == plan.Key;
         if (rig is null)
@@ -713,7 +747,7 @@ public sealed class PreviewPlayer : UserControl
             if (!current || job.Cancelled) Prefetch();
             return;
         }
-        try { _engine?.StoreAudition(rig, plan.Key); }
+        try { _preview?.StoreAudition(rig, plan.Key); }
         catch { }
         finally { rig.Dispose(); }
         var info = new FileInfoCache(seconds, AuditionMeta(plan, seconds), peaks);
@@ -731,11 +765,11 @@ public sealed class PreviewPlayer : UserControl
     // Only when idle; a new selection cancels it (or adopts it, if it is that row).
     private void Prefetch()
     {
-        if (_job is not null || _audition is null || _engine is null) return;
+        if (_job is not null || _audition is null || _preview is null) return;
         if (SubjectOf(_next) is not { } s) return;
         var plan = _audition.Plan(s, _fxTrack, _samplePath, out _);
         if (plan is null || plan.Key == _plan?.Key) return;
-        if (_cache.ContainsKey(plan.Key) && _engine.IsAuditionCached(plan.Key)) return;
+        if (_cache.ContainsKey(plan.Key) && _preview.IsAuditionCached(plan.Key)) return;
         StartRender(plan, prefetch: true);
     }
 
@@ -749,17 +783,18 @@ public sealed class PreviewPlayer : UserControl
             ShowInfo(hit);
             if (hit.Peaks is not null) return;
         }
-        var engine = _engine;
-        if (engine is null) return;
-        Task.Run(() =>
+        if (_preview is null) return;
+        _previewWork.RemoveAll(static task => task.IsCompleted);
+        _previewWork.Add(Task.Run(() =>
         {
-            IAudioImport? job = null;
+            AudioImport? job = null;
             try
             {
-                job = engine.OpenAudioImport(path);
+                job = AudioImport.Open(path);
                 if (job is null) { Post(gen, path, new FileInfoCache(0, new[] { "unsupported" }, null), final: true); return; }
-                double dur = job.SampleRate > 0 ? job.TotalFrames / job.SampleRate : 0;
-                var meta = FormatMeta(path, dur, job.SampleRate, job.Channels);
+                var status = job.GetStatus();
+                double dur = status.SampleRate > 0 ? status.TotalFrames / status.SampleRate : 0;
+                var meta = FormatMeta(path, dur, status.SampleRate, status.Channels);
                 Post(gen, path, new FileInfoCache(dur, meta, null), final: false);
                 var peaks = new float[PeakPoints * 2];
                 var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -781,13 +816,14 @@ public sealed class PreviewPlayer : UserControl
             }
             catch { /* unreadable file: leave the well empty */ }
             finally { job?.Dispose(); }
-        });
+        }));
     }
 
     private void Post(int gen, string path, FileInfoCache info, bool final)
     {
         Dispatcher.UIThread.Post(() =>
         {
+            if (_preview is null) return;
             if (final) Remember(path, info);
             if (gen == _loadGen && _plan is null && _item?.Path == path) ShowInfo(info);
         });
@@ -949,9 +985,9 @@ public sealed class PreviewWaveform : Control
     }
 
     /// <summary>Analyses the preview voice's latest output (called on the player's poll tick).</summary>
-    public void FeedSpectrum(IAudioEngine engine, double sampleRate)
+    public void FeedSpectrum(EnginePreview preview, double sampleRate)
     {
-        int n = engine.ReadPreviewScope(_scope);
+        int n = preview.ReadScope(_scope);
         if (n < FftN) { ClearSpectrum(); return; }
         for (int i = 0; i < FftN; i++) { _re[i] = _scope[i] * _hann[i]; _im[i] = 0; }
         Fft.Transform(_re, _im);

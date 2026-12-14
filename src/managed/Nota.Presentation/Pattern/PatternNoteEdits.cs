@@ -7,6 +7,7 @@
 // pitch, or one the user never clicked, is left exactly as it was. Notes are copied and
 // changed in place (never rebuilt) so their MPE / articulation / mute ride along.
 
+using Nota.Engine;
 using Nota.Application;
 
 namespace Nota.Presentation.Pattern;
@@ -30,7 +31,7 @@ public static class PatternNoteEdits
 
     /// <summary>The row's steps over a clip: index = step, from the notes of <paramref name="pitch"/>
     /// that start inside the clip.</summary>
-    public static StepCell[] Cells(IReadOnlyList<NotaNote> notes, int pitch, StepResolution res, double lengthBeats)
+    public static StepCell[] Cells(IReadOnlyList<MidiNote> notes, int pitch, StepResolution res, double lengthBeats)
     {
         int n = res.StepCount(lengthBeats);
         var idx = new List<int>?[n];
@@ -51,7 +52,7 @@ public static class PatternNoteEdits
             foreach (int i in list)
             {
                 vel = Math.Max(vel, notes[i].Velocity);
-                muted &= notes[i].Muted != 0;
+                muted &= notes[i].IsMuted;
                 if (!res.OnGrid(notes[i].StartBeat)) off.Add(notes[i].StartBeat);
             }
             cells[s] = new StepCell(list.ToArray(), Math.Clamp(vel, 0f, 1f), off.Count > 0, off.ToArray()) { Muted = muted };
@@ -65,7 +66,7 @@ public static class PatternNoteEdits
         => res.OnGrid(beat) ? (int)Math.Round(beat / res.Beats) : res.StepOf(beat);
 
     /// <summary>Indices of the row's notes in <paramref name="step"/>.</summary>
-    public static List<int> InStep(IReadOnlyList<NotaNote> notes, int pitch, StepResolution res, int step, double lengthBeats)
+    public static List<int> InStep(IReadOnlyList<MidiNote> notes, int pitch, StepResolution res, int step, double lengthBeats)
     {
         var found = new List<int>();
         int n = res.StepCount(lengthBeats);
@@ -78,12 +79,12 @@ public static class PatternNoteEdits
         return found;
     }
 
-    public static bool IsOn(IReadOnlyList<NotaNote> notes, int pitch, StepResolution res, int step, double lengthBeats)
+    public static bool IsOn(IReadOnlyList<MidiNote> notes, int pitch, StepResolution res, int step, double lengthBeats)
         => InStep(notes, pitch, res, step, lengthBeats).Count > 0;
 
     /// <summary>Light or clear one step. Clearing removes every note in it, on-grid or not.
     /// Returns false when the step already was what was asked (nothing changed).</summary>
-    public static bool Paint(List<NotaNote> notes, int pitch, StepResolution res, int step, double lengthBeats, bool on,
+    public static bool Paint(List<MidiNote> notes, int pitch, StepResolution res, int step, double lengthBeats, bool on,
                              float velocity = DefaultVelocity)
     {
         if (step < 0 || step >= res.StepCount(lengthBeats)) return false;
@@ -92,7 +93,7 @@ public static class PatternNoteEdits
         {
             // An off-grid note alone doesn't make the step "on" for painting: the click adds the on-grid hit.
             foreach (int i in inStep) if (res.OnGrid(notes[i].StartBeat)) return false;
-            notes.Add(new NotaNote(pitch, res.BeatOf(step), res.NoteLength(step, lengthBeats), Math.Clamp(velocity, MinVelocity, 1f)));
+            notes.Add(new MidiNote(pitch, res.BeatOf(step), res.NoteLength(step, lengthBeats), Math.Clamp(velocity, MinVelocity, 1f)));
             return true;
         }
         if (inStep.Count == 0) return false;
@@ -101,7 +102,7 @@ public static class PatternNoteEdits
     }
 
     /// <summary>Flip a step: an on-grid hit there turns it off, otherwise it turns on.</summary>
-    public static void Toggle(List<NotaNote> notes, int pitch, StepResolution res, int step, double lengthBeats)
+    public static void Toggle(List<MidiNote> notes, int pitch, StepResolution res, int step, double lengthBeats)
     {
         bool lit = false;
         foreach (int i in InStep(notes, pitch, res, step, lengthBeats)) if (res.OnGrid(notes[i].StartBeat)) { lit = true; break; }
@@ -109,7 +110,7 @@ public static class PatternNoteEdits
     }
 
     /// <summary>Set the velocity of every note in the step, or place one at that velocity.</summary>
-    public static void SetVelocity(List<NotaNote> notes, int pitch, StepResolution res, int step, double lengthBeats, float velocity,
+    public static void SetVelocity(List<MidiNote> notes, int pitch, StepResolution res, int step, double lengthBeats, float velocity,
                                    bool addWhenEmpty = true)
     {
         velocity = Math.Clamp(velocity, MinVelocity, 1f);
@@ -117,37 +118,37 @@ public static class PatternNoteEdits
         if (inStep.Count == 0)
         {
             if (addWhenEmpty && step >= 0 && step < res.StepCount(lengthBeats))
-                notes.Add(new NotaNote(pitch, res.BeatOf(step), res.NoteLength(step, lengthBeats), velocity));
+                notes.Add(new MidiNote(pitch, res.BeatOf(step), res.NoteLength(step, lengthBeats), velocity));
             return;
         }
-        foreach (int i in inStep) { var n = notes[i]; n.Velocity = velocity; notes[i] = n; }
+        foreach (int i in inStep) { var n = notes[i]; n = n with { Velocity = velocity }; notes[i] = n; }
     }
 
     /// <summary>Today's Shift-click: default ↔ full velocity; an empty step gets an accented hit.</summary>
-    public static void Accent(List<NotaNote> notes, int pitch, StepResolution res, int step, double lengthBeats)
+    public static void Accent(List<MidiNote> notes, int pitch, StepResolution res, int step, double lengthBeats)
     {
         var inStep = InStep(notes, pitch, res, step, lengthBeats);
         if (inStep.Count == 0) { Paint(notes, pitch, res, step, lengthBeats, true, AccentVelocity); return; }
         float loud = 0f;
         foreach (int i in inStep) loud = Math.Max(loud, notes[i].Velocity);
         float v = loud >= AccentFloor ? DefaultVelocity : AccentVelocity;
-        foreach (int i in inStep) { var n = notes[i]; n.Velocity = v; notes[i] = n; }
+        foreach (int i in inStep) { var n = notes[i]; n = n with { Velocity = v }; notes[i] = n; }
     }
 
     /// <summary>Move every note of <paramref name="from"/> to <paramref name="to"/>. Returns the count moved.</summary>
-    public static int Repitch(List<NotaNote> notes, int from, int to)
+    public static int Repitch(List<MidiNote> notes, int from, int to)
     {
         int moved = 0;
         for (int i = 0; i < notes.Count; i++)
-            if (notes[i].Pitch == from) { var n = notes[i]; n.Pitch = to; notes[i] = n; moved++; }
+            if (notes[i].Pitch == from) { var n = notes[i]; n = n with { Pitch = to }; notes[i] = n; moved++; }
         return moved;
     }
 
     /// <summary>Delete every note of <paramref name="pitch"/>. Returns the count removed.</summary>
-    public static int RemovePitch(List<NotaNote> notes, int pitch) => notes.RemoveAll(n => n.Pitch == pitch);
+    public static int RemovePitch(List<MidiNote> notes, int pitch) => notes.RemoveAll(n => n.Pitch == pitch);
 
     /// <summary>Delete the notes on the rows' pitches; others stay. Returns the count removed.</summary>
-    public static int Clear(List<NotaNote> notes, IReadOnlyCollection<int> rowPitches)
+    public static int Clear(List<MidiNote> notes, IReadOnlyCollection<int> rowPitches)
     {
         var set = rowPitches as ISet<int> ?? new HashSet<int>(rowPitches);
         return notes.RemoveAll(n => set.Contains(n.Pitch));
@@ -156,13 +157,13 @@ public static class PatternNoteEdits
     // ---- mute and solo (a row's state lives in its notes' own mute flag) ------------------
 
     /// <summary>A row is muted when it has notes and every one of them is muted.</summary>
-    public static bool RowMuted(IReadOnlyList<NotaNote> notes, int pitch)
+    public static bool RowMuted(IReadOnlyList<MidiNote> notes, int pitch)
     {
         bool any = false;
         foreach (var n in notes)
         {
             if (n.Pitch != pitch) continue;
-            if (n.Muted == 0) return false;
+            if (!n.IsMuted) return false;
             any = true;
         }
         return any;
@@ -170,27 +171,27 @@ public static class PatternNoteEdits
 
     /// <summary>A row is soloed when its notes all play and every other note of the clip is muted
     /// (and there is another note to silence).</summary>
-    public static bool RowSoloed(IReadOnlyList<NotaNote> notes, int pitch)
+    public static bool RowSoloed(IReadOnlyList<MidiNote> notes, int pitch)
     {
         bool mine = false, other = false;
         foreach (var n in notes)
         {
-            if (n.Pitch == pitch) { if (n.Muted != 0) return false; mine = true; }
-            else { if (n.Muted == 0) return false; other = true; }
+            if (n.Pitch == pitch) { if (n.IsMuted) return false; mine = true; }
+            else { if (!n.IsMuted) return false; other = true; }
         }
         return mine && other;
     }
 
     /// <summary>The soloed pitch: the one pitch whose notes still play while every other note is
     /// muted, or null when no row is soloed.</summary>
-    public static int? SoloedPitch(IReadOnlyList<NotaNote> notes)
+    public static int? SoloedPitch(IReadOnlyList<MidiNote> notes)
     {
         // The one pitch still playing, if any, soloed only by the same test RowSoloed uses: all
         // its notes play and every other pitch's notes are muted (a partly muted row is not a solo).
         int? playing = null;
         foreach (var n in notes)
         {
-            if (n.Muted != 0) continue;
+            if (n.IsMuted) continue;
             if (playing is int p && p != n.Pitch) return null;
             playing = n.Pitch;
         }
@@ -198,23 +199,24 @@ public static class PatternNoteEdits
     }
 
     /// <summary>Mute or unmute the notes whose pitch <paramref name="which"/> picks. Returns the count changed.</summary>
-    public static int SetMuted(List<NotaNote> notes, Func<int, bool> which, bool muted)
+    public static int SetMuted(List<MidiNote> notes, Func<int, bool> which, bool muted)
     {
-        int changed = 0, flag = muted ? 1 : 0;
+        int changed = 0;
         for (int i = 0; i < notes.Count; i++)
         {
-            if (!which(notes[i].Pitch) || notes[i].Muted == flag) continue;
-            var n = notes[i]; n.Muted = flag; notes[i] = n; changed++;
+            if (!which(notes[i].Pitch) || notes[i].IsMuted == muted) continue;
+            notes[i] = notes[i] with { IsMuted = muted };
+            changed++;
         }
         return changed;
     }
 
     /// <summary>Solo a row: its notes play, every other note of the clip is muted. Returns the count changed.</summary>
-    public static int Solo(List<NotaNote> notes, int pitch)
+    public static int Solo(List<MidiNote> notes, int pitch)
         => SetMuted(notes, p => p == pitch, false) + SetMuted(notes, p => p != pitch, true);
 
     /// <summary>Notes whose pitch has no row, and those pitches (ascending).</summary>
-    public static (int Count, List<int> Pitches) Unmapped(IReadOnlyList<NotaNote> notes, IReadOnlyCollection<int> rowPitches)
+    public static (int Count, List<int> Pitches) Unmapped(IReadOnlyList<MidiNote> notes, IReadOnlyCollection<int> rowPitches)
     {
         var set = rowPitches as ISet<int> ?? new HashSet<int>(rowPitches);
         var pitches = new SortedSet<int>();
@@ -224,7 +226,7 @@ public static class PatternNoteEdits
     }
 
     /// <summary>Start beats of the row's notes inside the clip (for detection).</summary>
-    public static List<double> Starts(IReadOnlyList<NotaNote> notes, int pitch, double lengthBeats)
+    public static List<double> Starts(IReadOnlyList<MidiNote> notes, int pitch, double lengthBeats)
     {
         var starts = new List<double>();
         foreach (var n in notes)

@@ -72,7 +72,7 @@ public partial class MainWindow
             {
                 case BrowserItemKind.Sample:
                     if (instrumentTrack) { _vm.StatusText = Loc.T("main.dnd.drop_samples_onto_audio_slots"); break; }
-                    if (Engine.AddSessionAudioFile(trackId, scene, item.Path))
+                    if (Engine.Tracks.FindById(trackId) is { } dstTrack && Engine.Session.AddAudioFile(dstTrack, scene, item.Path) != 0)
                     {
                         _vm.StatusText = Loc.F("main.added_to_slot", item.Name);
                         landed = true;
@@ -93,14 +93,14 @@ public partial class MainWindow
                 default: // instruments and presets (#313): replace, add a chain / pad, or start a track
                 {
                     InsertResult ir;
-                    Engine.BeginUndoGroup();
+                    Engine.History.BeginGroup();
                     try
                     {
                         ir = Insertion.DropOnSession(item, trackId);
                         // A new track goes right after the column it was dropped on.
                         if (ir.Ok && ir.CreatedTrack && trackId > 0) Timeline.PlaceNewTrack(ir.TrackId, trackId);
                     }
-                    finally { Engine.EndUndoGroup(); }
+                    finally { Engine.History.EndGroup(); }
                     if (ir.ToRackCard)   // an instrument preset on an Instrument Rack: a new chain, from its card
                     {
                         ShowDevices(ir.TrackId);
@@ -157,7 +157,8 @@ public partial class MainWindow
 
     private DeviceInsertService NewInsertion()
     {
-        var s = new DeviceInsertService(Engine, _factory, _presets, _kits, App.Services.GetService<PluginAvailability>());
+        var s = new DeviceInsertService(Engine.Tracks, Engine.Mixer, Engine.History, _factory, _presets, _kits, App.Services.GetService<PluginAvailability>(),
+            App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>());
         s.InstrumentAdded += OnInstrumentAdded;   // "Add track ▸ Recent" (MainWindow.Recent.cs)
         s.InstrumentPresetApplied += RecordTrackInstrument;
         return s;
@@ -171,7 +172,7 @@ public partial class MainWindow
         _vm.StatusText = r.Status;
         if (!r.Ok) return;
         int t = r.TrackId;
-        if (t > 0 && (r.InstrumentReplaced || r.CreatedTrack) && Insertion.TryTrackInfo(t, out var ti) && ti.IsInstrument)
+        if (t > 0 && (r.InstrumentReplaced || r.CreatedTrack) && Insertion.TryTrackInfo(t, out var ti) && ti.Kind == Nota.Engine.TrackKind.Instrument)
             _lastInstrumentTrackId = t;
         if (r.InstrumentReplaced) RefreshDeviceChainIfShowing(t);
         if (r.Placed is { } p) _deviceChain?.AdoptPlacement(t, p.Midi, p.Added, p.Final, p.Replaced);
@@ -201,7 +202,7 @@ public partial class MainWindow
     // window fails, just stays closed: the card's Open editor reports the failure if asked.
     private void OpenAddedPluginWindow(int trackId, int deviceIndex)
     {
-        try { Engine.OpenPluginEditor(trackId, deviceIndex); }
+        try { Engine.Tracks.FindById(trackId)?.Devices.OpenPluginEditor(deviceIndex); }
         catch { /* no editor: nothing to open */ }
     }
 

@@ -9,7 +9,7 @@
 
 using System.Threading.Tasks;
 using Avalonia.Input;
-using Nota.Application;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -24,8 +24,8 @@ internal static class DeviceDrag
 
     /// <summary>The dragged device can land on <paramref name="trackId"/>: not its own track, and
     /// a track that takes its kind (MIDI effects and the instrument need an instrument track).</summary>
-    public static bool CanTake(IAudioEngine engine, int trackId)
-        => Current is { } c && DeviceChainView.CanTake(engine, c.Kind, trackId, c.TrackId);
+    public static bool CanTake(TrackCollection tracks, int trackId)
+        => Current is { } c && DeviceChainView.CanTake(tracks, c.Kind, trackId, c.TrackId);
 
     /// <summary>The move (or ⌥ copy) the drop asks for.</summary>
     public static DeviceMoveRequest? RequestFor(int trackId, KeyModifiers mods)

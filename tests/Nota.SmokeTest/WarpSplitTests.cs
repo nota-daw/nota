@@ -21,17 +21,17 @@ internal static class WarpSplitTests
         string wav = Path.Combine(Path.GetTempPath(), "nota_smoke_warp_split.wav");
         WavWriter.WriteSine(wav, seconds: 30.0, freq: 330, sampleRate: Sr);
 
-        using var e = new NotaEngine();
-        e.SplitFades = false; // this test's sample-exact guarantee is the split with no fade
-        e.SetBpm(120);
-        int t = e.AddAudioTrack();
-        int c = e.AddAudioClip(t, wav, 0.0);
-        e.SetClipWarp(t, c, true, 3);
-        e.SetClipWarpLength(t, c, 64);   // 30 s stretched over 64 beats (32 s): a real stretch
+        using var e = new Nota.Engine.Engine();
+        e.Tracks.SplitFades = false; // this test's sample-exact guarantee is the split with no fade
+        e.Transport.SetBpm(120);
+        var track = e.Tracks.AddAudio();
+        int c = track.Clips.AddAudio(wav, 0.0);
+        track.Clips.SetWarp(c, true, Nota.Engine.WarpMode.Complex);
+        track.Clips.SetWarpLength(c, 64);   // 30 s stretched over 64 beats (32 s): a real stretch
         var whole = Render(e, 16);
 
         var sw = Stopwatch.StartNew();
-        int right = e.SplitClip(t, c, 7.3);
+        int right = track.Clips.Split(c, 7.3);
         long ms = sw.ElapsedMilliseconds;
         var split = Render(e, 16);
         double diff = MaxDiff(whole, split);
@@ -39,7 +39,7 @@ internal static class WarpSplitTests
         yield return TimingBudget.Check(right == c + 1, ms < 100, $"warp split of a 30 s clip doesn't re-stretch it ({ms} ms)");
 
         sw.Restart();
-        bool cut = e.CutRange(new[] { t }, 9.0, 10.0);
+        bool cut = e.Tracks.CutRange([track.Id], 9.0, 10.0);
         ms = sw.ElapsedMilliseconds;
         var afterCut = Render(e, 16);
         // Up to the cut and from its end on, the audio is the clip's own, untouched.
@@ -50,17 +50,17 @@ internal static class WarpSplitTests
 
         // A beat that isn't a whole number of frames (123 BPM): split after split, each slice
         // still lines up with the original stretch instead of drifting a frame per split.
-        using var f = new NotaEngine();
-        f.SplitFades = false;
-        f.SetBpm(123);
+        using var f = new Nota.Engine.Engine();
+        f.Tracks.SplitFades = false;
+        f.Transport.SetBpm(123);
         Render(f, 1, 123);               // the tempo lands before the clip is stretched
-        int ft = f.AddAudioTrack();
-        int fc = f.AddAudioClip(ft, wav, 0.0);
-        f.SetClipWarp(ft, fc, true, 3);
-        f.SetClipWarpLength(ft, fc, 64);
+        var fClips = f.Tracks.AddAudio().Clips;
+        int fc = fClips.AddAudio(wav, 0.0);
+        fClips.SetWarp(fc, true, Nota.Engine.WarpMode.Complex);
+        fClips.SetWarpLength(fc, 64);
         var fWhole = Render(f, 16, 123);
         int last = fc;
-        for (int b = 1; b <= 6 && last >= 0; b++) last = f.SplitClip(ft, last, b);
+        for (int b = 1; b <= 6 && last >= 0; b++) last = fClips.Split(last, b);
         var fr = Render(f, 16, 123);
         double drift = MaxDiff(fWhole, fr);
         for (int i = 0; i < fr.Length; i += 2) if (Math.Abs(fr[i] - fWhole[i]) > 1e-6) Console.WriteLine($"DBGD frame {i/2} beat {(i/2)/(Sr*60.0/123):F4} whole {fWhole[i]:F4} split {fr[i]:F4}");
@@ -68,19 +68,19 @@ internal static class WarpSplitTests
     }
 
     // The first `beats` beats from the top, interleaved stereo.
-    private static float[] Render(NotaEngine e, double beats, double bpm = 120)
+    private static float[] Render(Nota.Engine.Engine e, double beats, double bpm = 120)
     {
         int frames = (int)(beats * Sr * 60 / bpm);
         var all = new float[frames * 2];
         var buf = new float[Block * 2];
-        e.Seek(0); e.Play();
+        e.Transport.Seek(0); e.Transport.Play();
         for (int off = 0; off < frames; off += Block)
         {
             int n = Math.Min(Block, frames - off);
             e.RenderOffline(buf, n, Sr);
             Array.Copy(buf, 0, all, off * 2, n * 2);
         }
-        e.StopTransport();
+        e.Transport.Stop();
         return all;
     }
 

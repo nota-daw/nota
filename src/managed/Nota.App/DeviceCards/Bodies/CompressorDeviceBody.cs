@@ -46,22 +46,21 @@ internal sealed class CompressorDeviceBody : IDeviceBody
     private static readonly double[] Windows = { 300, 600, 1000, 1500, 2000 };
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Dynamics";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        float Mn(int p) => engine.DeviceParamMin(track, di, p);
-        float Mx(int p) => engine.DeviceParamMax(track, di, p);
-        float Def(int p) => engine.DeviceParamDefault(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) => engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, Mn(p), Mx(p)));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        float Mn(int p) => edit.Minimum(p);
+        float Mx(int p) => edit.Maximum(p);
+        float Def(int p) => edit.Default(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) => edit.Set(p, (float)Math.Clamp(v, Mn(p), Mx(p)));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, double v) { Begin(p); Raw(p, v); End(p); }
         void Reset(int p) => SetP(p, Def(p));
@@ -122,7 +121,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
             var wrap = Switch(label, () => On(p), () => SetP(p, On(p) ? 0 : 1), out var sync);
             readouts.Add(sync);
             ToolTip.SetTip(wrap, tip);
-            MidiLearn.Bind(wrap, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(wrap, p, edit.Name(p));
             return wrap;
         }
 
@@ -132,7 +131,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
             int n = names.Length;
             var seg = Segments(names, () => Sel(p, n), iv => SetP(p, iv), out var sync, fill: fill, padX: padX);
             readouts.Add(sync);
-            MidiLearn.Bind(seg, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(seg, p, edit.Name(p));
             return seg;
         }
 
@@ -151,7 +150,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
             }
             b.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return; SetP(p, On(p) ? 0 : 1); Hi(); e.Handled = true; };
             ToolTip.SetTip(b, tip);
-            MidiLearn.Bind(b, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(b, p, edit.Name(p));
             readouts.Add(Hi); Hi();
             return b;
         }
@@ -165,7 +164,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
             knob.ValueChanged += n => { Raw(p, map.V(n)); val.Text = fmt(P(p)); };
             knob.GestureBegin += () => Begin(p);
             knob.GestureEnd += () => End(p);
-            MidiLearn.Bind(knob, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(knob, p, edit.Name(p));
             readouts.Add(() => { if (!knob.Dragging) { double c = map.N(P(p)); if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c; } val.Text = fmt(P(p)); });
             return KnobCell(name, knob, val, cellW);
         }
@@ -176,7 +175,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
             var row = DeviceCardKit.SliderRow("", () => map.N(P(p)), n => Raw(p, map.V(n)), () => fmt(P(p)), out var sync,
                 begin: () => Begin(p), end: () => End(p), reset: () => Reset(p), valueWidth: valW, modulation: teal);
             readouts.Add(sync);
-            MidiLearn.Bind(row, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+            edit.Learn(row, p, edit.Name(p));
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("40,*"), VerticalAlignment = VerticalAlignment.Center };
             g.Children.Add(Caps(label));
             g.Children.Add(Col(row, 1));
@@ -248,7 +247,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
             transfer.Changed += (thr, ratio) => { Raw(Threshold, thr); Raw(Ratio, ratio); };
             transfer.Reset += () => { Reset(Threshold); Reset(Ratio); };
             ValueEntry.AttachAll(transfer, F("Threshold", () => Threshold, Lin, Db), F("Ratio", () => Ratio, Log, RatioF));
-            MidiLearn.Bind(transfer, MidiTarget.DeviceParam(track, di, Threshold), "Thresh");
+            edit.Learn(transfer, Threshold, "Thresh");
             readouts.Add(() => { if (!transfer.Dragging) transfer.Set(P(Threshold), P(Ratio), P(Knee), P(Range), KeyDb()); });
 
             var graphs = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 6 };
@@ -276,8 +275,8 @@ internal sealed class CompressorDeviceBody : IDeviceBody
         // CENTRE — Sidechain
         // ======================================================================
         // The key source: a track, or one pad / chain / voice of it (specs/050).
-        var picker = new SidechainSourcePicker(engine, track, () => engine.DeviceSidechainKey(track, di),
-            (src, part) => engine.SetDeviceSidechainKey(track, di, src, part));
+        var picker = new SidechainSourcePicker(ctx.Tracks!, ctx.TrackId, () => edit.CurrentSidechainKey,
+            (src, part) => edit.SetSidechainKey(src, part));
 
         var key = new CompKeyView();
         Control SidechainTab()
@@ -291,7 +290,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
             key.Reset += h => Reset(h == 0 ? ScHP : ScLP);
             var keyQ = F("SC Q", () => ScQ, Log, v => NotaNum.F($"{v:0.00}"), reset: false);
             ValueEntry.AttachHandles(key, [F("SC HP", () => ScHP, Log, HpF), keyQ], [F("SC LP", () => ScLP, Log, LpF), keyQ]);
-            MidiLearn.Bind(key, MidiTarget.DeviceParam(track, di, ScHP), "SC HP");
+            edit.Learn(key, ScHP, "SC HP");
             readouts.Add(() =>
             {
                 if (!key.Dragging) key.SetFilter(P(ScHP), P(ScLP), P(ScQ), On(ScListen));
@@ -374,7 +373,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
         {
             var charSeg = Segments(Chars, () => Sel(Character, 5), iv => SetP(Character, iv), out var charSync, padX: 6);
             readouts.Add(charSync);
-            MidiLearn.Bind(charSeg, MidiTarget.DeviceParam(track, di, Character), engine.DeviceParamName(track, di, Character));
+            edit.Learn(charSeg, Character, edit.Name(Character));
             ToolTip.SetTip(charSeg, Loc.T("device.compressor.character_the_voicing_clean_as"));
             return charSeg;
         }
@@ -428,12 +427,12 @@ internal sealed class CompressorDeviceBody : IDeviceBody
             picker.Picked += k =>
             {
                 // Picking a source means using it.
-                if (k.Source >= 0 && !On(External)) SetP(External, 1);
+                if (k.SourceTrackId >= 0 && !On(External)) SetP(External, 1);
                 ctx.NotifyChanged();
             };
             ToolTip.SetTip(combo, Loc.T("device.compressor.key_source_internal_keys_off"));
-            var tap = Segments(new[] { "Pre", "Post" }, () => engine.DeviceSidechainTapPre(track, di) ? 0 : 1,
-                i => { engine.SetDeviceSidechainTapPre(track, di, i == 0); ctx.NotifyChanged(); }, out var tapSync, fill: true);
+            var tap = Segments(new[] { "Pre", "Post" }, () => edit.SidechainTapPre ? 0 : 1,
+                i => { edit.SetSidechainTapPre(i == 0); ctx.NotifyChanged(); }, out var tapSync, fill: true);
             readouts.Add(tapSync);
             ToolTip.SetTip(tap, Loc.T("device.compressor.where_the_source_is_tapped"));
             var listen = Latch(ScListen, "Listen", Loc.T("device.compressor.listen_hear_the_filtered_key"));
@@ -442,7 +441,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
                 Labelled("SOURCE", combo),
                 Labelled("TAP", tap),
                 Rule(),
-                SliderRow(engine.DeviceParamName(track, di, ScGain), ScGain, SDb, Lin(ScGain))));
+                SliderRow(edit.Name(ScGain), ScGain, SDb, Lin(ScGain))));
         }
 
         // ======================================================================
@@ -475,7 +474,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
                     extras.Foreground = TextTertiary; break;
             }
         });
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(CurveTab(), CharSeg(),
                 KM(Threshold, "THRESH", Db, Lin(Threshold), 56), KM(Ratio, "RATIO", RatioF, Log(Ratio), 56),
                 KM(Release, "RELEASE", Ms, Log(Release), 56), KM(Mix, "DRY/WET", PctF, Lin(Mix), 56))
@@ -488,7 +487,7 @@ internal sealed class CompressorDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, ScopeLen);
+            scN = edit.ReadScope(scope, ScopeLen);
             if (scN >= kScope + 2 * EnvN)
             {
                 Array.Copy(scope, kScope, envIn, 0, EnvN);

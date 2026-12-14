@@ -201,6 +201,28 @@ void nota_rackdev_chain_device_param_set(
     if (e) nota::c_abi::rackHandle(nota::c_abi::eng(e), t, di).chain(c).deviceParamSet(d, p, v);
 }
 
+int32_t nota_rackdev_chain_device_plugin_param_count(const NotaEngine* e, int32_t t, int32_t di, int32_t c, int32_t d) {
+    return e ? nota::c_abi::rackHandle(nota::c_abi::ceng(e), t, di).chain(c).devicePluginParamCount(d) : 0;
+}
+
+const char* nota_rackdev_chain_device_plugin_param_name(
+    const NotaEngine* e, int32_t t, int32_t di, int32_t c, int32_t d, int32_t p) {
+    return nota::c_abi::cacheThreadString(
+        e ? nota::c_abi::rackHandle(nota::c_abi::ceng(e), t, di).chain(c).devicePluginParamName(d, p) : std::string{});
+}
+
+float nota_rackdev_chain_device_plugin_param_get(
+    const NotaEngine* e, int32_t t, int32_t di, int32_t c, int32_t d, int32_t p) {
+    return e ? nota::c_abi::rackHandle(nota::c_abi::ceng(e), t, di).chain(c).devicePluginParamGet(d, p) : 0.0f;
+}
+
+NotaResult nota_rackdev_chain_device_plugin_param_set(
+    NotaEngine* e, int32_t t, int32_t di, int32_t c, int32_t d, int32_t p, float v) {
+    return e && nota::c_abi::rackHandle(nota::c_abi::eng(e), t, di).chain(c).devicePluginParamSet(d, p, v)
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
+}
+
 void nota_rackdev_set_chain_device_bypassed(NotaEngine* e, int32_t t, int32_t di, int32_t c, int32_t d, int32_t b) {
     if (e) nota::c_abi::rackHandle(nota::c_abi::eng(e), t, di).chain(c).setDeviceBypassed(d, b != 0);
 }
@@ -228,6 +250,13 @@ int32_t nota_rackdev_chain_device_text(
     if (!e) return 0;
     return nota::c_abi::copyCStringNul(
         nota::c_abi::rackHandle(nota::c_abi::ceng(e), t, di).chain(c).deviceText(d, id), out, cap);
+}
+
+int32_t nota_rackdev_chain_device_get_state(
+    const NotaEngine* e, int32_t t, int32_t di, int32_t c, int32_t d, uint8_t* out, int32_t capacity) {
+    return e ? nota::c_abi::copyByteVector(
+                   nota::c_abi::rackHandle(nota::c_abi::ceng(e), t, di).chain(c).deviceState(d), out, capacity)
+             : 0;
 }
 
 void nota_rackdev_chain_device_action(

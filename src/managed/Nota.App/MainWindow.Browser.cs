@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -72,8 +73,8 @@ public partial class MainWindow
     private HashSet<int> TrackIds()
     {
         var ids = new HashSet<int>();
-        for (int i = 0; i < Engine.TrackCount; i++)
-            if (Engine.TryGetTrackInfo(i, out var ti)) ids.Add(ti.Id);
+        for (int i = 0; i < Engine.Tracks.Count; i++)
+            if (Engine.Tracks.TryGetSnapshot(i, out var ti)) ids.Add(ti.Id);
         return ids;
     }
 
@@ -134,10 +135,11 @@ public partial class MainWindow
     // the selected clip's source file.
     private void InitLocate()
     {
+        var samples = App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>();
         var hooks = new LocateHooks
         {
-            Source = id => ClipFiles.Source(Engine, id),
-            BundleCopy = id => ClipFiles.BundleCopy(Engine, id, _projectPath),
+            Source = id => ClipFiles.Source(samples, id),
+            BundleCopy = id => ClipFiles.BundleCopy(Engine.Audio, id, _projectPath),
             InBrowser = path => Browser.RevealFile(path),
             InFileManager = path =>
             {
@@ -158,12 +160,14 @@ public partial class MainWindow
 
     // The selected arrangement clip's source file, when it is one audio clip with a known source.
     private string? ArrangementSource()
-        => SelectedClip(out int t, out int c, out bool midi) && !midi && Engine.TryGetAudioClipInfo(t, c, out var ai)
-            ? ClipFiles.Source(Engine, ai.SampleId) : null;
+        => SelectedClip(out int t, out int c, out bool midi) && !midi
+            && Engine.Tracks.FindById(t)?.Clips.TryGetAudioClipInfo(c, out var ai) == true
+            ? ClipFiles.Source(App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), ai.SampleId) : null;
 
     private string? SessionSource(int trackId, int scene)
-        => trackId > 0 && scene >= 0 && Engine.TryGetSessionAudioSlot(trackId, scene, out var sa)
-            ? ClipFiles.Source(Engine, sa.SampleId) : null;
+        => trackId > 0 && scene >= 0 && Engine.Tracks.FindById(trackId) is { } track
+            && Engine.Session.TryGetAudioSlot(track, scene, out var sa)
+            ? ClipFiles.Source(App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), sa.SampleId) : null;
 
     // Reveal a sample / folder / project in the OS file manager (Finder / Explorer / files).
     private void OnBrowserReveal(BrowserItem item)
@@ -258,29 +262,37 @@ public partial class MainWindow
         await new TagEditorWindow(lib, key).ShowDialog(this);
     }
 
-    private async void OnSavePreset(int deviceIndex)
+    private async void OnSavePreset(PresetSurfaceKind surface, int index)
     {
         if (_vm is null || _deviceChain is null) return;
         int trackId = _deviceChain.TrackId;
         if (trackId <= 0) { _vm.StatusText = Loc.T("common.select_a_track_first"); return; }
+        if (Engine.Tracks.FindById(trackId) is not { } track) return;
 
-        string label = deviceIndex <= PresetService.MidiEffectBase
-            ? Engine.MidiEffectName(trackId, PresetService.MidiEffectBase - deviceIndex)
-            : Engine.DeviceName(trackId, deviceIndex);
+        var devices = track.Devices;
+        string label = surface == PresetSurfaceKind.MidiEffect
+            ? devices.GetMidiEffectName(index)
+            : devices.GetAudioEffectName(index);
         if (string.IsNullOrEmpty(label)) label = Loc.T("common.instrument");
         // The preset it was loaded from is the likelier name to start from (specs/048).
-        var (surface, index) = deviceIndex <= PresetService.MidiEffectBase ? (PresetSurface.MidiEffect, PresetService.MidiEffectBase - deviceIndex)
-            : deviceIndex < 0 ? (PresetSurface.Instrument, -1) : (PresetSurface.Effect, deviceIndex);
-        if (Nota.Application.Editing.PresetEdit.Name(Engine, trackId, surface, index) is { Length: > 0 } loaded) label = loaded;
+        if (Nota.Application.Editing.PresetEdit.Name(track, surface, index) is { Length: > 0 } loaded) label = loaded;
+        ulong ReadIdentity() => surface switch
+        {
+            PresetSurfaceKind.Instrument => (ulong)Math.Max(0, devices.InstrumentId),
+            PresetSurfaceKind.Effect => (ulong)Math.Max(0, devices.GetAudioEffectId(index)),
+            _ => devices.GetMidiEffectIdentity(index),
+        };
+        ulong identity = ReadIdentity();
         var name = await new TextPromptWindow(Loc.T("common.save_preset"), Loc.T("main.browser.preset_name"), label).ShowDialog<string?>(this);
-        if (string.IsNullOrEmpty(name)) return;
+        if (string.IsNullOrEmpty(name) || !track.IsAvailable) return;
+        if (identity != 0 && ReadIdentity() != identity) return;
 
         try
         {
-            if (!_presets.Save(Engine, trackId, deviceIndex, name, _vm.Settings.PresetsFolder()))
+            if (!_presets.Save(track, surface, index, name, _vm.Settings.PresetsFolder()))
             { _vm.StatusText = Loc.T("main.browser.nothing_to_save_built_in"); return; }
             // The device now holds that preset: its name, no " *".
-            Engine.SetDevicePresetTag(trackId, surface, index, "user:" + name, name);
+            devices.SetPresetTag(surface, index, "user:" + name, name);
             _deviceChain.Refresh();
             _vm.Browser.RebuildPresets();
             _vm.StatusText = Loc.F("main.browser.saved_preset", name);
@@ -298,14 +310,15 @@ public partial class MainWindow
         int trackId = _deviceChain.TrackId;
         if (trackId <= 0) return;
 
-        string label = Engine.RackChainInstrumentName(trackId, chain);
+        if (Engine.Tracks.FindById(trackId)?.Rack.GetChainInstrumentTarget(chain)?.Instrument is not { } target) return;
+        string label = target.Name;
         if (string.IsNullOrEmpty(label)) label = Loc.T("common.instrument");
         var name = await new TextPromptWindow(Loc.T("common.save_preset"), Loc.T("main.browser.preset_name"), label).ShowDialog<string?>(this);
         if (string.IsNullOrEmpty(name)) return;
 
         try
         {
-            if (!_presets.SaveRackChainInstrument(Engine, trackId, chain, name, _vm.Settings.PresetsFolder()))
+            if (!_presets.SaveRackChainInstrument(target, name, _vm.Settings.PresetsFolder()))
             { _vm.StatusText = Loc.T("main.browser.only_plug_in_chain_instruments"); return; }
             _vm.Browser.RebuildPresets();
             _vm.StatusText = Loc.F("main.browser.saved_preset", name);

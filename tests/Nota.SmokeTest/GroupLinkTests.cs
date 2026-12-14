@@ -25,54 +25,54 @@ internal static class GroupLinkTests
 
     private static IEnumerable<(bool, string)> Flag()
     {
-        using var e = new NotaEngine();
-        int a = e.AddAudioTrack(), b = e.AddAudioTrack();
-        int g = e.CreateGroup(new[] { a, b });
-        yield return (g > 0 && !e.GetTrackEditLink(g), "a new group starts unlinked");
-        yield return (e.SetTrackEditLink(g, true) && e.GetTrackEditLink(g), "Link turns on on a group");
-        yield return (!e.SetTrackEditLink(a, true) && !e.GetTrackEditLink(a), "Link is refused on an audio track");
-        yield return (!e.SetTrackEditLink(99999, true) && !e.GetTrackEditLink(99999), "Link is refused on an unknown track");
+        using var e = new Nota.Engine.Engine();
+        var a = e.Tracks.AddAudio();
+        var b = e.Tracks.AddAudio();
+        var group = e.Tracks.Group([a.Id, b.Id])!;
+        yield return (group.Id > 0 && !group.IsEditLinked, "a new group starts unlinked");
+        yield return (group.SetEditLink(true) && group.IsEditLinked, "Link turns on on a group");
+        yield return (!a.SetEditLink(true) && !a.IsEditLinked, "Link is refused on an audio track");
+        yield return (e.Tracks.FindById(99999) is null, "Link is refused on an unknown track");
         // Setting the same value again adds no undo step: one undo turns it off.
-        e.SetTrackEditLink(g, true);
-        yield return (e.Undo() && !e.GetTrackEditLink(g), "Link is one undo step (and a repeat set adds none)");
-        yield return (e.Redo() && e.GetTrackEditLink(g), "redo turns Link back on");
-        int[] copies = e.DuplicateTracks(new[] { g });
-        int copy = copies.FirstOrDefault(id => e.GetTrackEditLink(id));
-        yield return (copy > 0 && copy != g, "a duplicated group keeps its Link");
+        group.SetEditLink(true);
+        yield return (e.History.Undo() && !group.IsEditLinked, "Link is one undo step (and a repeat set adds none)");
+        yield return (e.History.Redo() && group.IsEditLinked, "redo turns Link back on");
+        var copy = e.Tracks.Duplicate([group.Id]).FirstOrDefault(track => track.IsEditLinked);
+        yield return (copy is not null && copy.Id != group.Id, "a duplicated group keeps its Link");
     }
 
     private static IEnumerable<(bool, string)> Persisted()
     {
-        using var src = new NotaEngine();
-        int a = src.AddAudioTrack(), b = src.AddAudioTrack();
-        int g = src.CreateGroup(new[] { a, b });
-        src.SetTrackEditLink(g, true);
-        var doc = ProjectService.Capture(src, new TransportState(120.0, 1.0, false, false), new List<string>());
+        using var src = new Nota.Engine.Engine();
+        int a = src.Tracks.AddAudio().Id, b = src.Tracks.AddAudio().Id;
+        int g = src.Tracks.Group(new[] { a, b })?.Id ?? -1;
+        src.Tracks.FindById(g)!.SetEditLink(true);
+        var doc = ProjectService.Capture(src.Project(), new TransportState(120.0, 1.0, false, false), new List<string>());
         yield return (doc.Tracks.Count(t => t.EditLink == true) == 1 && doc.Tracks.Count(t => t.EditLink is not null) == 1,
             "only the linked group writes EditLink");
         string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-link-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            using (var dst = new NotaEngine())
+            using (var dst = new Nota.Engine.Engine())
             {
-                ProjectService.Apply(doc, dst, dir);
-                yield return (Groups(dst).Count(dst.GetTrackEditLink) == 1, "Link survives save and load");
+                ProjectService.Apply(doc, dst.Project(), dir);
+                yield return (Groups(dst).Count(id => dst.Tracks.FindById(id)?.IsEditLinked == true) == 1, "Link survives save and load");
             }
             foreach (var t in doc.Tracks) t.EditLink = null;   // as written before specs/076
-            using (var old = new NotaEngine())
+            using (var old = new Nota.Engine.Engine())
             {
-                ProjectService.Apply(doc, old, dir);
-                yield return (Groups(old).Count > 0 && !Groups(old).Any(old.GetTrackEditLink), "an older project opens unlinked");
+                ProjectService.Apply(doc, old.Project(), dir);
+                yield return (Groups(old).Count > 0 && !Groups(old).Any(id => old.Tracks.FindById(id)?.IsEditLinked == true), "an older project opens unlinked");
             }
         }
         finally { Directory.Delete(dir, true); }
     }
 
-    private static List<int> Groups(NotaEngine e)
+    private static List<int> Groups(Nota.Engine.Engine e)
     {
         var ids = new List<int>();
-        for (int i = 0; i < e.TrackCount; i++) if (e.TryGetTrackInfo(i, out var t) && t.IsGroup) ids.Add(t.Id);
+        for (int i = 0; i < e.Tracks.Count; i++) if (e.Tracks.TryGetSnapshot(i, out var t) && t.Kind == Nota.Engine.TrackKind.Group) ids.Add(t.Id);
         return ids;
     }
 
@@ -113,24 +113,24 @@ internal static class GroupLinkTests
 
     private static IEnumerable<(bool, string)> LinkedArm()
     {
-        using var e = new NotaEngine();
-        int a = e.AddAudioTrack(), b = e.AddAudioTrack(), c = e.AddAudioTrack();
-        int g = e.CreateGroup(new[] { a, b });
-        bool Armed(int id) { for (int i = 0; i < e.TrackCount; i++) if (e.TryGetTrackInfo(i, out var t) && t.Id == id) return t.Armed != 0; return false; }
+        using var e = new Nota.Engine.Engine();
+        int a = e.Tracks.AddAudio().Id, b = e.Tracks.AddAudio().Id, c = e.Tracks.AddAudio().Id;
+        int g = e.Tracks.Group(new[] { a, b })?.Id ?? -1;
+        bool Armed(int id) => e.Tracks.FindById(id) is { } track && track.TryGetSnapshot(out var info) && info.IsArmed;
 
-        TrackArm.Set(e, a, true, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, a, true, additive: false);
         yield return (Armed(a) && !Armed(b), "unlinked, an arm click arms that track alone");
-        TrackArm.Set(e, a, false, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, a, false, additive: false);
 
-        e.SetTrackEditLink(g, true);
-        TrackArm.Set(e, c, true, additive: false);
-        bool changed = TrackArm.Set(e, a, true, additive: false);
+        e.Tracks.FindById(g)!.SetEditLink(true);
+        TrackArm.Set(e.Tracks, e.Recorder, c, true, additive: false);
+        bool changed = TrackArm.Set(e.Tracks, e.Recorder, a, true, additive: false);
         yield return (changed && Armed(a) && Armed(b) && !Armed(c), "a plain arm click arms the linked set and disarms the rest");
-        TrackArm.Set(e, c, true, additive: true);
+        TrackArm.Set(e.Tracks, e.Recorder, c, true, additive: true);
         yield return (Armed(a) && Armed(b) && Armed(c), "⌘-click outside the set keeps the set armed");
-        TrackArm.Set(e, b, false, additive: false);
+        TrackArm.Set(e.Tracks, e.Recorder, b, false, additive: false);
         yield return (!Armed(a) && !Armed(b) && Armed(c), "disarming one member disarms the set");
-        TrackArm.Set(e, b, true, additive: true, linked: false);
+        TrackArm.Set(e.Tracks, e.Recorder, b, true, additive: true, linked: false);
         yield return (Armed(b) && !Armed(a), "the ⌥ bypass arms one member alone");
     }
 }

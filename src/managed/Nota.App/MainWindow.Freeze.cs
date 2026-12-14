@@ -32,11 +32,11 @@ public partial class MainWindow
     // Instrument + audio tracks can be frozen; returns, groups and the master can't.
     private bool IsFreezable(int trackId)
     {
-        if (trackId <= 0 || trackId == Engine.MasterTrackId) return false;
-        for (int i = 0; i < Engine.TrackCount; i++)
-            if (Engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId)
-                return !ti.IsReturn && !ti.IsGroup;
-        return false;
+        if (trackId <= 0 || trackId == Engine.Tracks.Master.Id) return false;
+        return Engine.Tracks.FindById(trackId) is { } track
+            && track.TryGetSnapshot(out var ti)
+            && ti.Kind != Nota.Engine.TrackKind.Return
+            && ti.Kind != Nota.Engine.TrackKind.Group;
     }
 
     // Reflect the current track's freeze state onto the header button (called from ShowDevices).
@@ -53,7 +53,7 @@ public partial class MainWindow
         EnsureLiveFreezeMenu();
         if (!freezable) return;
 
-        bool frozen = Engine.IsTrackFrozen(trackId);
+        bool frozen = Engine.Tracks.FindById(trackId)?.IsFrozen ?? false;
         FreezeLabel.Text = frozen ? Loc.T("main.freeze.frozen") : Loc.T("common.freeze");
         IBrush idle = NotaPalette.TextSecondary;
         FreezeIcon.Foreground = frozen ? IceBrush : idle;
@@ -67,7 +67,7 @@ public partial class MainWindow
         if (_deviceChain is null) return;
         // Dim when in-place frozen, or when this is a sleeping live-freeze source (press Edit
         // to wake it). An open edit session leaves the chain fully interactive.
-        bool inPlace = IsFreezable(trackId) && Engine.IsTrackFrozen(trackId);
+        bool inPlace = IsFreezable(trackId) && (Engine.Tracks.FindById(trackId)?.IsFrozen ?? false);
         bool sleeping = LinkForSource(trackId) is { State: LinkState.Frozen };
         bool dim = inPlace || sleeping;
         // Undim only what this dimmed: a pass over a chain that was never dimmed would wipe
@@ -91,7 +91,7 @@ public partial class MainWindow
         menu.Items.Add(_flattenItem);
         // Flatten needs a frozen buffer to bounce, so gate it on the current state.
         menu.Opening += (_, _) =>
-        { if (_flattenItem is not null) _flattenItem.IsEnabled = _freezeTrackId > 0 && Engine.IsTrackFrozen(_freezeTrackId); };
+        { if (_flattenItem is not null) _flattenItem.IsEnabled = _freezeTrackId > 0 && (Engine.Tracks.FindById(_freezeTrackId)?.IsFrozen ?? false); };
         FreezeBtn.ContextMenu = menu;
     }
 
@@ -103,7 +103,7 @@ public partial class MainWindow
     private async Task ToggleFreezeAsync(int trackId)
     {
         if (_vm is null || !IsFreezable(trackId)) return;
-        if (Engine.IsTrackFrozen(trackId)) UnfreezeTrack(trackId);
+        if (Engine.Tracks.FindById(trackId)?.IsFrozen ?? false) UnfreezeTrack(trackId);
         else await FreezeTrackAsync(trackId);
     }
 
@@ -135,7 +135,7 @@ public partial class MainWindow
 
     private void UnfreezeTrack(int trackId)
     {
-        Engine.UnfreezeTrack(trackId);
+        Engine.Tracks.FindById(trackId)?.Unfreeze();
         if (_vm is not null) _vm.StatusText = Loc.T("main.freeze.track_unfrozen");
         AfterFreezeChange();
     }
@@ -181,7 +181,7 @@ public partial class MainWindow
         }
 
         if (!IsFreezable(trackId)) return items;
-        if (Engine.IsTrackFrozen(trackId))
+        if (Engine.Tracks.FindById(trackId)?.IsFrozen ?? false)
         {
             items.Add(new(Loc.T("main.freeze.unfreeze_track"), GlyphKind.Freeze,
                 () => { Timeline.Select(trackId, -1); UnfreezeTrack(trackId); }));
@@ -210,8 +210,8 @@ public partial class MainWindow
     {
         var items = new List<Control>();
         var plain = trackIds.Where(id => IsFreezable(id) && LinkForSource(id) is null && LinkForFrozen(id) is null).ToList();
-        var live = plain.Where(id => !Engine.IsTrackFrozen(id)).ToList();
-        var frozen = plain.Where(id => Engine.IsTrackFrozen(id)).ToList();
+        var live = plain.Where(id => !(Engine.Tracks.FindById(id)?.IsFrozen ?? false)).ToList();
+        var frozen = plain.Where(id => Engine.Tracks.FindById(id)?.IsFrozen ?? false).ToList();
         if (live.Count > 0)
             items.Add(MenuKit.Item(live.Count == 1 ? Loc.T("main.freeze.freeze_track") : Loc.F("main.freeze.freeze_tracks", live.Count), GlyphKind.Freeze,
                 () => _ = FreezeTracksAsync(live)));
@@ -259,7 +259,7 @@ public partial class MainWindow
 
     private void UnfreezeTracks(IReadOnlyList<int> trackIds)
     {
-        foreach (var id in trackIds) Engine.UnfreezeTrack(id);
+        foreach (var id in trackIds) Engine.Tracks.FindById(id)?.Unfreeze();
         if (_vm is not null) _vm.StatusText = trackIds.Count == 1 ? Loc.T("main.freeze.track_unfrozen") : Loc.F("main.freeze.tracks_unfrozen", trackIds.Count);
         AfterFreezeChange();
     }
@@ -273,7 +273,7 @@ public partial class MainWindow
     private async Task FlattenTrackAsync(int trackId)
     {
         if (_vm is null || !IsFreezable(trackId)) return;
-        if (!Engine.IsTrackFrozen(trackId)) { _vm.StatusText = Loc.T("main.freeze.freeze_the_track_first_then"); return; }
+        if (!(Engine.Tracks.FindById(trackId)?.IsFrozen ?? false)) { _vm.StatusText = Loc.T("main.freeze.freeze_the_track_first_then"); return; }
 
         bool ok = await new ConfirmWindow(Loc.T("main.flatten_track"),
             Loc.T("main.freeze.flatten_replaces_this_tracks_instrument") +
@@ -294,30 +294,31 @@ public partial class MainWindow
     // old track's mixer strip + name/colour and its list position, then remove the original.
     private int FlattenFrozenTrack(int trackId)
     {
-        string tmp = WriteFreezeBlobToWav(Engine.GetFreezeState(trackId));
+        var oldTrack = Engine.Tracks.FindById(trackId) ?? throw new InvalidOperationException("Track not found");
+        string tmp = WriteFreezeBlobToWav(oldTrack.GetFreezeState());
 
         // Capture the old track's identity + mixer strip + list index before it's removed.
         int oldIndex = -1; float vol = 1f, pan = 0f;
-        for (int i = 0; i < Engine.TrackCount; i++)
-            if (Engine.TryGetTrackInfo(i, out var ti) && ti.Id == trackId) { oldIndex = i; vol = ti.Volume; pan = ti.Pan; break; }
-        string oldName = Engine.GetTrackName(trackId);
-        int color = Engine.GetTrackColorIndex(trackId);
+        for (int i = 0; i < Engine.Tracks.Count; i++)
+            if (Engine.Tracks.TryGetSnapshot(i, out var ti) && ti.Id == trackId) { oldIndex = i; vol = ti.Volume; pan = ti.Pan; break; }
+        string oldName = oldTrack.Name;
+        int color = oldTrack.ColorIndex;
         var sends = new float[4];
-        for (int b = 0; b < 4; b++) sends[b] = Engine.GetTrackSend(trackId, b);
+        for (int b = 0; b < 4; b++) sends[b] = oldTrack.GetSend(b);
 
         try
         {
-            int newId = Engine.AddAudioTrack();
-            Engine.SetTrackName(newId, oldName is { Length: > 0 } ? oldName : $"Audio {trackId}");
-            if (color >= 0) Engine.SetTrackColorIndex(newId, color);
-            Engine.SetTrackVolume(newId, vol);
-            Engine.SetTrackPan(newId, pan);
-            for (int b = 0; b < 4; b++) Engine.SetTrackSend(newId, b, sends[b]);
-            Engine.AddAudioClip(newId, tmp, 0);
+            var newTrack = Engine.Tracks.AddAudio();
+            newTrack.Name = oldName is { Length: > 0 } ? oldName : $"Audio {trackId}";
+            if (color >= 0) newTrack.ColorIndex = color;
+            newTrack.SetVolume(vol);
+            newTrack.SetPan(pan);
+            for (int b = 0; b < 4; b++) newTrack.SetSend(b, sends[b]);
+            newTrack.Clips.AddAudio(tmp, 0);
 
-            Engine.RemoveTrack(trackId);
-            if (oldIndex >= 0) Engine.MoveTrack(newId, oldIndex);   // slot it where the original sat
-            return newId;
+            Engine.Tracks.Remove(oldTrack);
+            if (oldIndex >= 0) Engine.Tracks.Move(newTrack, oldIndex);   // slot it where the original sat
+            return newTrack.Id;
         }
         finally
         {
@@ -338,7 +339,7 @@ public partial class MainWindow
 
         var pcm = new float[frames * 2];
         Buffer.BlockCopy(blob, header, pcm, 0, (int)pcmBytes);
-        int sr = Engine.SampleRate > 0 ? (int)Math.Round(Engine.SampleRate) : 44100;
+        int sr = Engine.Audio.SampleRate > 0 ? (int)Math.Round(Engine.Audio.SampleRate) : 44100;
         string tmp = Path.Combine(Path.GetTempPath(), $"nota-freeze-{Guid.NewGuid():N}.wav");
         using (var w = new WavWriter(tmp, sr, 2, WavBitDepth.Float32)) w.WriteFrames(pcm, (int)frames);
         return tmp;

@@ -5,8 +5,8 @@
 // instrument, audio effect, plug-in) shows the same card body Detail draws — under Modular's own
 // header and port block, so the ports keep their place and the chain-only shell (reorder, fold,
 // XL, presets) stays in Detail. Each node also has XS, the compact parameter list Modular always
-// had. The size is the node's own: kept beside its position in the layout sidecar and shown to
-// the body through CardSizeEngineProxy, so switching it never resizes the Detail card. A device
+// had. The size is kept beside the node's position in the layout sidecar and passed to
+// the card context, so switching it never resizes the Detail card. A device
 // whose card comes in S starts at S, any other at L.
 
 using System;
@@ -46,34 +46,27 @@ public sealed partial class ModularView
 
     private static bool HasCard(GNode n) => n.Slot is Slot.Device or Slot.MidiFx or Slot.Instrument;
 
-    private CardFamily FamilyOf(GNode n) => n.Slot switch
-    {
-        Slot.Instrument => CardFamily.Instrument,
-        Slot.MidiFx => CardFamily.MidiEffect,
-        _ => CardFamily.Effect,
-    };
-
     /// <summary>True when the device's Detail card comes in S (research R2): a size param on a
     /// built-in, or a hosted plug-in's compact card. Racks are L only.</summary>
     private bool HasSmall(GNode n)
     {
-        int t = _trackId;
+        if (_tracks.FindById(_trackId)?.Devices is not { } devices) return false;
         switch (n.Slot)
         {
             case Slot.Instrument:
             {
-                int k = _engine.TrackInstrumentKind(t);
+                int k = devices.InstrumentKind;
                 if (k is InstrumentRackKind or DrumRackKind) return false;
-                return k == -1 || InstrumentView.Index(_engine, t) >= 0;
+                return k == -1 || InstrumentView.Index(devices) >= 0;
             }
             case Slot.MidiFx:
-                if (_engine.MidiEffectKind(t, n.SlotIndex) == MidiRackKind) return false;
-                return CardSizeEngineProxy.SizeParamOf(_engine, t, CardFamily.MidiEffect, n.SlotIndex) >= 0;
+                if (devices.GetMidiEffectKind(n.SlotIndex) == MidiRackKind) return false;
+                return MidiCardHeader.SizeParamIndex(devices, n.SlotIndex) >= 0;
             case Slot.Device:
             {
-                int k = _engine.TrackDeviceBuiltinKind(t, n.SlotIndex);
+                int k = devices.GetAudioEffectBuiltinKind(n.SlotIndex);
                 if (k == EffectRackKind) return false;
-                return k == -1 || DeviceView.Index(_engine, t, n.SlotIndex) >= 0;
+                return k == -1 || DeviceView.Index(devices, n.SlotIndex) >= 0;
             }
             default: return false;
         }
@@ -114,19 +107,19 @@ public sealed partial class ModularView
     // ---- the card body -----------------------------------------------------------
 
     /// <summary>A card context for one node: the body's live refreshers run on Modular's tick,
-    /// its engine is the node's size proxy, and the chain-only callbacks (presets, XL) do nothing.</summary>
-    private DeviceCardContext NodeCardContext(GNode n, IAudioEngine engine)
+    /// its size comes from the node layout, and the chain-only callbacks (presets, XL) do nothing.</summary>
+    private DeviceCardContext NodeCardContext(GNode n)
     {
         int t = _trackId;
         string key = PosKey(n);
         return new DeviceCardContext(
-            engine, t,
+            t,
             _liveKnobs.Add,
             () => Changed?.Invoke(),
             (i, knob, val, fmt) => _liveKnobs.Add(() =>
             {
                 if (knob.Dragging) return;
-                float v = _engine.PluginParamGet(t, -1, i);
+                float v = _tracks.FindById(t)?.Devices.GetPluginParameter(-1, i) ?? 0f;
                 if (Math.Abs(v - knob.Value) > 1e-3) { knob.Value = v; val.Text = (fmt ?? DeviceCardKit.Pct)(v); }
             }),
             viz => { if (viz is not null) _instLiveViz.Add(viz); },
@@ -140,7 +133,11 @@ public sealed partial class ModularView
             () => { },
             Factory,
             s => StatusRequested?.Invoke(s),
-            canXl: false, popout: false);
+            modularSize: new ModularCardSize(n.Size == ModularNodeSize.S,
+                mini => SetNodeSize(n, mini ? ModularNodeSize.S : ModularNodeSize.L)),
+            targetTrack: _tracks.FindById(t), tracks: _tracks,
+            midi: _midi, transport: _transport, audio: _audio, samples: _samples,
+            mixer: _mixer, history: _history, servicePluginLoads: _servicePluginLoads);
     }
 
     /// <summary>The node's Detail card body at its size, sized like Detail's (its width, the card
@@ -153,10 +150,7 @@ public sealed partial class ModularView
         int t = _trackId, i = n.SlotIndex;
         string key = PosKey(n);
         bool mini = n.Size == ModularNodeSize.S;
-        var proxy = CardSizeEngineProxy.Create(_engine, t, FamilyOf(n), n.Slot == Slot.Instrument ? -1 : i,
-            () => n.Size == ModularNodeSize.S,
-            m => SetNodeSize(n, m ? ModularNodeSize.S : ModularNodeSize.L));
-        var ctx = NodeCardContext(n, proxy);
+        var ctx = NodeCardContext(n);
 
         Control body;
         double width;
@@ -168,11 +162,11 @@ public sealed partial class ModularView
             {
                 case Slot.Device:
                 {
-                    int kind = _engine.TrackDeviceBuiltinKind(t, i);
+                    int kind = ctx.Devices?.GetAudioEffectBuiltinKind(i) ?? -2;
                     if (kind == -1)
                     {
                         var st = PluginState(key, mini);
-                        body = PluginCard.Build(ctx, i, PluginInfo.Of(_engine, t, i), st);
+                        body = PluginCard.Build(ctx, i, PluginInfo.Of(ctx.TargetTrack, i), st);
                         width = st.Mini ? PluginCard.MiniWidth : PluginCard.FullWidth;
                         fullBleed = true;
                     }
@@ -184,39 +178,39 @@ public sealed partial class ModularView
                     {
                         var strategy = _cardFactory.Resolve(kind);
                         body = strategy.Build(ctx, i);
-                        width = strategy.AutoWidth ? double.NaN : strategy.WidthFor(proxy, t, i);
+                        width = strategy.AutoWidth ? double.NaN : strategy.WidthFor(ctx, i);
                         fullBleed = strategy.FullBleed;
                     }
                     break;
                 }
                 case Slot.MidiFx:
                 {
-                    int kind = _engine.MidiEffectKind(t, i);
+                    int kind = ctx.Devices?.GetMidiEffectKind(i) ?? -1;
                     if (kind == MidiRackKind) { body = new RackCardView(ctx).BuildMidiRackBody(i); width = 700; fullBleed = true; break; }
                     var mb = _midiFactory.Resolve(kind);
                     body = mb.Build(ctx, i);
-                    width = mb.WidthFor(proxy, t, i);
+                    width = mb.WidthFor(ctx, i);
                     fullBleed = mb.FullBleed;
                     break;
                 }
                 case Slot.Instrument:
                 {
-                    int kind = _engine.TrackInstrumentKind(t);
+                    int kind = ctx.Devices?.InstrumentKind ?? -2;
                     if (kind == InstrumentRackKind) { body = new RackCardView(ctx).BuildInstrumentRackBody(out _); width = 700; fullBleed = true; break; }
                     if (kind == DrumRackKind) { body = new RackCardView(ctx).BuildDrumRackBody(out _); width = 700; fullBleed = true; break; }
                     if (kind == -1)
                     {
                         var st = PluginState(key, mini);
-                        body = PluginCard.Build(ctx, -1, PluginInfo.Of(_engine, t, -1), st);
+                        body = PluginCard.Build(ctx, -1, PluginInfo.Of(ctx.TargetTrack, -1), st);
                         width = st.Mini ? PluginCard.MiniWidth : PluginCard.FullWidth;
                         fullBleed = true;
                         break;
                     }
-                    var strategy = _instrumentFactory.Resolve(kind, _engine.PluginParamCount(t, -1) > 0);
+                    var strategy = _instrumentFactory.Resolve(kind, (ctx.Devices?.GetPluginParameterCount(-1) ?? 0) > 0);
                     body = strategy.Build(ctx);
                     // A card that still draws its own frame is hosted whole, at its own size.
                     if (!strategy.BodyOnly) return Host(body, double.NaN, double.NaN, fullBleed: true, n.Bypassed);
-                    width = strategy.WidthFor(proxy, t);
+                    width = strategy.WidthFor(ctx.InstrumentIsMini);
                     fullBleed = true;
                     break;
                 }

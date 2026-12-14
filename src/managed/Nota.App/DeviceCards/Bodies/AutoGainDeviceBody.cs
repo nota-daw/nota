@@ -39,40 +39,39 @@ internal sealed class AutoGainDeviceBody : IDeviceBody
     };
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Leveler";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        int pc = engine.DeviceParamCount(track, di);
-        float P(int p) => p < pc ? engine.DeviceGetParam(track, di, p) : 0.5f;
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) { if (p < pc) engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1)); }
+        var edit = ctx.EditEffect(index);
+        int pc = edit.ParameterCount;
+        float P(int p) => p < pc ? edit.Get(p) : 0.5f;
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) { if (p < pc) edit.Set(p, (float)Math.Clamp(v, 0, 1)); }
         void SetP(int p, double v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        double Def(int p) => engine.DeviceParamDefault(track, di, p);
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        double Def(int p) => edit.Default(p);
         bool On(int p) => P(p) >= 0.5f;
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         var readouts = new List<Action>();
         void RefreshAll() { for (int i = 0; i < readouts.Count; i++) readouts[i](); }
         var sc = new float[kScope];
         int scN = 0;
         double Sc(int i) => scN > i ? sc[i] : 0;
-        bool Active() => !engine.DeviceBypassed(track, di);
+        bool Active() => !edit.IsBypassed;
         bool Manual() => !On(Auto);
         bool Primed() => Sc(S_Primed) > 0.5;
         double MaxG() => MaxGainDb(P(MaxGain));
 
         // ---- reference track (the device's sidechain) ---------------------------------------
         // The reference may be one pad / chain / voice of a track (specs/050).
-        string RefName() => SidechainSourcePicker.Name(engine, engine.DeviceSidechainKey(track, di));
-        int Ref() => engine.DeviceSidechainSource(track, di);
+        string RefName() => SidechainSourcePicker.Name(ctx.Tracks, edit.CurrentSidechainKey);
+        int Ref() => edit.SidechainSource;
         bool HasRef() => Ref() >= 0;
 
         // ---- units ---------------------------------------------------------------------------
@@ -178,13 +177,13 @@ internal sealed class AutoGainDeviceBody : IDeviceBody
                 double v = TargetNorm(lufs);
                 list.Add((label, !HasRef() && Math.Abs(TargetLufs(P(Target)) - lufs) < 0.05, () =>
                 {
-                    if (HasRef()) { engine.SetDeviceSidechainSource(track, di, -1); ctx.NotifyChanged(); }
+                    if (HasRef()) { edit.SetSidechainSource(-1); ctx.NotifyChanged(); }
                     SetP(Target, v);
                 }));
             }
             list.Add(null);
-            list.Add((Loc.T("device.auto_gain.fixed_target_no_reference"), !HasRef(), () => { engine.SetDeviceSidechainSource(track, di, -1); ctx.NotifyChanged(); }));
-            Menu(at, list, SidechainSourcePicker.MenuRows(engine, track, di, ctx.NotifyChanged, "Match track: "));
+            list.Add((Loc.T("device.auto_gain.fixed_target_no_reference"), !HasRef(), () => { edit.SetSidechainSource(-1); ctx.NotifyChanged(); }));
+            Menu(at, list, SidechainSourcePicker.MenuRows(ctx, edit, ctx.NotifyChanged, "Match track: "));
         }
 
         // Gauge knob over a normalized param (automation gesture, MIDI learn, live follow).
@@ -249,7 +248,7 @@ internal sealed class AutoGainDeviceBody : IDeviceBody
         fader.ResetRequested += () => { Reset(Gain); RefreshAll(); };
         Learn(fader, Gain);
         ToolTip.SetTip(fader, MenuKit.Keys(Loc.T("device.auto_gain.the_correction_around_0_db")));
-        ValueEntry.Attach(fader, ValueEntry.DeviceParam(engine, track, di, Gain, "Gain", v => Sgn(GainDb(v)) + "\u2009dB", RefreshAll));
+        ValueEntry.Attach(fader, edit.Field(Gain, "Gain", v => Sgn(GainDb(v)) + "\u2009dB", RefreshAll));
 
         var maxTop = Mono("", 7, TextDisabled);
         var modeTag = Mono("", 7, TextDisabled);
@@ -273,7 +272,7 @@ internal sealed class AutoGainDeviceBody : IDeviceBody
                 double want = Math.Clamp(Sc(S_Target) - Sc(S_Measured) - TrimDb(P(Trim)), -MaxG(), MaxG());
                 SetP(Gain, GainNorm(Math.Round(want * 10) / 10));
             }
-            else engine.DeviceAction(track, di, 0, 0, 0);
+            else edit.SendAction(0, 0, 0);
             RefreshAll();
         };
         readouts.Add(() =>
@@ -308,7 +307,7 @@ internal sealed class AutoGainDeviceBody : IDeviceBody
         hist.ResetRequested += () => { Reset(Target); RefreshAll(); };
         Learn(hist, Target);
         ToolTip.SetTip(hist, MenuKit.Keys(Loc.T("device.auto_gain.the_last_8_s_input")));
-        ValueEntry.Attach(hist, ValueEntry.DeviceParam(engine, track, di, Target, "Target", TargetF, RefreshAll));
+        ValueEntry.Attach(hist, edit.Field(Target, "Target", TargetF, RefreshAll));
 
         // ======================================================================
         // Meters (the second view) and Response (its panel)
@@ -363,7 +362,7 @@ internal sealed class AutoGainDeviceBody : IDeviceBody
         ceilBox.PointerCaptureLost += (_, _) => { if (cd) { cd = false; End(Ceiling); } };
         Learn(ceilBox, Ceiling);
         ToolTip.SetTip(ceilBox, MenuKit.Keys(Loc.T("device.auto_gain.ceiling_6_0_dbtp_drag")));
-        ValueEntry.Attach(ceilBox, ValueEntry.DeviceParam(engine, track, di, Ceiling, "Ceiling", v => NotaNum.F($"{CeilingDb(v):0.0;−0.0;0.0}\u2009dBTP"), RefreshAll), ceilTxt);
+        ValueEntry.Attach(ceilBox, edit.Field(Ceiling, "Ceiling", v => NotaNum.F($"{CeilingDb(v):0.0;−0.0;0.0}\u2009dBTP"), RefreshAll), ceilTxt);
         readouts.Add(() =>
         {
             ceilTxt.Text = NotaNum.F($"{CeilingDb(P(Ceiling)):0.0;−0.0;0.0}\u2009dBTP");
@@ -437,7 +436,7 @@ internal sealed class AutoGainDeviceBody : IDeviceBody
             new Border { Padding = new Thickness(8, 6), Child = gainArea });
         (Control, Control) ResponsePanel() => (CardLayout.Head(CardLayout.Title(Loc.T("device.auto_gain.response")), respSeg),
             CardLayout.Rows(winRow, maxRow, CardLayout.Rule(), safeRow));
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(hist, modeSeg,
                 TargetKnob(56), K(Trim, "TRIM", TrimF, Loc.T("device.auto_gain.trim_a_fixed_offset_after"), 56, bipolar: true),
                 K(WindowP, "WINDOW", WindowF, Loc.T("device.auto_gain.window_how_long_the_ride"), 56),
@@ -452,7 +451,7 @@ internal sealed class AutoGainDeviceBody : IDeviceBody
         // One history sample per UI tick (the graph spans N ticks ≈ 8 s); edits only repaint.
         void Tick()
         {
-            scN = engine.DeviceScope(track, di, sc, kScope);
+            scN = edit.ReadScope(sc, kScope);
             bool on = Active();
             float tgt = Primed() || HasRef() ? (float)Sc(S_Target) : (float)TargetLufs(P(Target));
             hist.Push(on ? (float)Sc(S_InMom) : -120f, (float)(on ? Sc(S_OutMom) : Sc(S_InMom)), tgt);
