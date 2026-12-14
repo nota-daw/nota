@@ -161,7 +161,9 @@ std::vector<uint8_t> CustomDeviceCore::saveState() const {
     uint8_t fp[32];
     fingerprint(fp);
     out.insert(out.end(), fp, fp + 32);
-    if (image_) {
+    // The values go with the fingerprint: restored state still waiting for its program (a preset
+    // or undo naming another script) saves its own values, not the running program's.
+    if (image_ && !restoredPending_) {
         put<uint16_t>(out, static_cast<uint16_t>(image_->params.size()));
         for (const auto& p : image_->params) {
             put<uint32_t>(out, p.id);

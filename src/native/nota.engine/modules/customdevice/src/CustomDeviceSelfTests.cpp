@@ -360,6 +360,20 @@ void hostCases(Report& r) {
         auto copy = std::static_pointer_cast<CustomAudioEffect>(a.clone());
         r.check(copy && std::fabs(copy->getParam(0) - 0.9f) < 1e-6f && copy->paramCount() == 1,
             "a cloned device runs the same program with the same values");
+        // State waiting for another program (a preset or undo naming another script) saves its
+        // own values with its fingerprint, not the running program's.
+        CustomAudioEffect c;
+        c.setSampleRate(48000, 64);
+        c.setProgram(load(gainProgram(11), e));
+        c.setParam(0, 0.3f);
+        c.setState(state.data(), static_cast<int32_t>(state.size()));
+        const auto waiting = c.getState();
+        CustomAudioEffect w;
+        w.setSampleRate(48000, 64);
+        w.setState(waiting.data(), static_cast<int32_t>(waiting.size()));
+        w.setProgram(load(gainProgram(7), e));
+        r.check(waiting == state && std::fabs(w.getParam(0) - 0.9f) < 1e-6f,
+            "state waiting for its program saves its own values");
         a.setTrusted(false);
         r.check(a.fault(nullptr, nullptr, nullptr) == Fault::Untrusted, "an untrusted program is not run");
     }
