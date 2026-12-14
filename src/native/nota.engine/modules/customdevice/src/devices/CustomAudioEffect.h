@@ -33,6 +33,7 @@ class CustomAudioEffect final : public dsp::Device, public CustomDeviceCore {
     void setSampleRate(double sr, int32_t maxBlock) override;
     void process(float* buf, int32_t frames) override;
     int32_t latencySamples() const override;
+    int32_t programKind() const noexcept override { return 0; }
     std::vector<uint8_t> getState() const override { return saveState(); }
     void setState(const uint8_t* data, int32_t size) override { restoreState(data, size); }
     const char* displayName() const override { return "Custom"; }

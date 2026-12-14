@@ -150,6 +150,7 @@
     "custom.editor.apply": "Apply",
     "custom.editor.apply_tip": "Run this script on the device (Ctrl+S). One undo step.",
     "custom.editor.ok": "The script is fine.",
+    "custom.editor.not_applied": "The device did not take this script.",
     "custom.editor.applied": "Applied",
     "custom.editor.unapplied": "Not applied yet",
     "custom.editor.draft": "The Assistant wrote a draft for this device. It does not run until you apply it.",

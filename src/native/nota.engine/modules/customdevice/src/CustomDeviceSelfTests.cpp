@@ -398,11 +398,11 @@ struct MidiRun {
     std::vector<dsp::MidiEv> out; // offsets made absolute
 };
 
-void runMidi(
-    CustomMidiEffect& d, int64_t& clock, const std::vector<dsp::MidiEv>& in, MidiRun& run, int32_t frames = 512) {
+void runMidi(CustomMidiEffect& d, int64_t& clock, const std::vector<dsp::MidiEv>& in, MidiRun& run,
+    int32_t frames = 512, int maxOut = 1024) {
     std::vector<dsp::MidiEv> out(1024);
     int n = 0;
-    d.process(in.data(), static_cast<int>(in.size()), out.data(), n, 1024, frames, 0.0, 24000.0, true);
+    d.process(in.data(), static_cast<int>(in.size()), out.data(), n, maxOut, frames, 0.0, 24000.0, true);
     for (int i = 0; i < n; ++i) {
         auto e = out[static_cast<size_t>(i)];
         e.off += static_cast<int32_t>(clock);
@@ -607,6 +607,39 @@ void midiCases(Report& r) {
             runMidi(d, clock, {note(true, 60, 1.0f, 0)}, run);
             r.check(run.out.empty(), "a pitch of -0.5 never plays");
         }
+    }
+    {
+        // A note-off sent before its note-on but timed earlier ends nothing: the note stays
+        // known, so a reset still ends it.
+        CustomMidiEffect d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000, 512);
+        int64_t clock = 0;
+        MidiRun run;
+        runMidi(d, clock, {note(true, 60, 0.8f, 100), note(false, 60, 0.0f, 0)}, run);
+        const bool onlyOn = run.out.size() == 1 && has(run, true, 60, 100);
+        d.reset();
+        runMidi(d, clock, {}, run);
+        r.check(onlyOn && has(run, false, 60, 512) && d.isIdle(),
+            "the held notes follow the output's time order, so a reset ends a reordered note");
+    }
+    {
+        // Note-offs the caller has no room for wait for the next block instead of being lost.
+        CustomMidiEffect d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000, 512);
+        int64_t clock = 0;
+        MidiRun run;
+        runMidi(
+            d, clock, {note(true, 60, 1, 0), note(true, 62, 1, 0), note(true, 64, 1, 0), note(true, 65, 1, 0)}, run);
+        run.out.clear();
+        runMidi(d, clock, {note(false, 60, 0, 5), note(false, 62, 0, 5), note(false, 64, 0, 5), note(false, 65, 0, 5)},
+            run, 512, 2);
+        const bool two = run.out.size() == 2;
+        runMidi(d, clock, {}, run);
+        const auto offs = std::count_if(run.out.begin(), run.out.end(), [](const dsp::MidiEv& m) { return !m.on; });
+        r.check(two && offs == 4 && has(run, false, 64, 1024) && has(run, false, 65, 1024) && d.isIdle(),
+            "note-offs past the caller's room end their notes at the start of the next block");
     }
     {
         // Past the held-input limit, a note-off of an untracked input never releases another's notes.

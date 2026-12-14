@@ -79,10 +79,13 @@ void CustomDeviceCore::setRate(double sr) {
     if (image_ && before != sr) setProgram(ProgramPtr(std::make_unique<LoadedProgram>(image_, layout_, sr).release()));
 }
 
-void CustomDeviceCore::setProgram(ProgramPtr program) {
+bool CustomDeviceCore::setProgram(ProgramPtr program) {
     drainRetired();
-    if (!program) return;
+    if (!program) return false;
     const ProgramImage& next = program->image();
+    // A program of another kind reads frame state this device does not give it (an
+    // instrument's voice on an effect): it is refused, never run.
+    if (next.kind != programKind()) return false;
     // Carry values over by parameter id; a new parameter starts at its default. Values that
     // restored state brought (undo, a project opening) win over the running program's.
     std::array<float, kMaxParams> values{};
@@ -113,6 +116,7 @@ void CustomDeviceCore::setProgram(ProgramPtr program) {
     if (program->sampleRate() != sr) program.reset(std::make_unique<LoadedProgram>(image_, layout_, sr).release());
     // A program the audio thread never picked up is still ours to free.
     freeProgram(pending_.exchange(program.release(), std::memory_order_acq_rel));
+    return true;
 }
 
 int32_t CustomDeviceCore::slotCount() const {

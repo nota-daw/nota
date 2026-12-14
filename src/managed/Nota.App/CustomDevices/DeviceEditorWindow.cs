@@ -219,13 +219,15 @@ internal sealed class DeviceEditorWindow : NotaWindow
     }
 
     // The script as typed: the first problem, on its line.
-    private void Check()
+    private void Check() => Show(_svc.Check(_code.Text));
+
+    // The first problem, on its line; none: the script is fine.
+    private void Show(IReadOnlyList<CustomScriptProblem> errors)
     {
-        var errors = _svc.Check(_code.Text);
         _ok = errors.Count == 0;
         if (errors.FirstOrDefault() is { } first)
         {
-            _code.ErrorLine = first.Line;
+            _code.ErrorLine = first.Line > 0 ? first.Line : null;
             _problem.Foreground = NotaPalette.Danger;
             _problem.Text = first.Text;
         }
@@ -241,9 +243,11 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private void Apply()
     {
         if (!Locate()) { Close(); return; }
-        if (!_svc.Apply(_track, _device, _code.Text, checkpoint: true, _chain))
+        // Why it did not take, even when the script itself is fine (made for another kind of device).
+        if (_svc.Apply(_track, _device, _code.Text, checkpoint: true, _chain) is { Count: > 0 } problems)
         {
-            Check();
+            Show(problems);
+            UpdateState();
             return;
         }
         _appliedText = _code.Text;

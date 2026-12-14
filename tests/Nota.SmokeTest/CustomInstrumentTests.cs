@@ -28,6 +28,7 @@ internal static class CustomInstrumentTests
         foreach (var r in Mpe(dir)) yield return r;
         foreach (var r in Samples(dir)) yield return r;
         foreach (var r in NotInRacks()) yield return r;
+        foreach (var r in WrongKind(dir)) yield return r;
     }
 
     private static DspIntrinsics? _lib;
@@ -309,6 +310,24 @@ internal static class CustomInstrumentTests
     }
 
     // A Custom instrument's script and samples live with its track: a rack chain never makes one.
+    // An instrument's program never runs on an audio effect: it would read voice state the
+    // effect does not have. The engine refuses it, and the editor says why.
+    private static IEnumerable<(bool, string)> WrongKind(string dir)
+    {
+        var (e, track, service) = Make(dir);
+        using var _ = e;
+        int fx = track.Devices.AddAudioEffectIndex(28);
+        string script = Inst("    process() { return note.gate; },");
+        var compiled = DspCompiler.Compile(script, service.InstrumentLibrary);
+        string before = e.CustomDevices.GetFingerprint(track.Id, fx);
+        yield return (compiled.Ok && e.CustomDevices.SetProgram(track.Id, fx, compiled.Bytes) is not null
+                && e.CustomDevices.GetFingerprint(track.Id, fx) == before,
+            "the engine refuses an instrument's program on an audio effect");
+        var problems = ((Nota.Application.ICustomDeviceEditing)service).Apply(track.Id, fx, script, true, 0);
+        yield return (problems.Count == 1 && problems[0].Text.Contains("audio effect"),
+            $"and the editor is told why: {problems.FirstOrDefault()?.Text}");
+    }
+
     private static IEnumerable<(bool, string)> NotInRacks()
     {
         using var e = new Nota.Engine.Engine();

@@ -104,7 +104,7 @@ NotaResult nota_engine_custom_set(NotaEngine* e, int32_t track_id, int32_t chain
             before.resize(static_cast<size_t>(std::max(0, inst.getState(nullptr, 0))));
             inst.getState(before.data(), static_cast<int32_t>(before.size()));
         }
-        device->setProgram(std::move(owned->program));
+        if (!device->setProgram(std::move(owned->program))) return NOTA_ERR_INVALID_ARG;
         if (checkpoint != 0) inst.recordInstrumentState(-1, before.data(), static_cast<int32_t>(before.size()));
         return NOTA_OK;
     }
@@ -117,7 +117,7 @@ NotaResult nota_engine_custom_set(NotaEngine* e, int32_t track_id, int32_t chain
         before.resize(static_cast<size_t>(std::max(0, handle.getState(nullptr, 0))));
         handle.getState(before.data(), static_cast<int32_t>(before.size()));
     }
-    device->setProgram(std::move(owned->program));
+    if (!device->setProgram(std::move(owned->program))) return NOTA_ERR_INVALID_ARG;
     if (track.latencySamples() != oldLatency) track.refreshDelayCompensation();
     if (checkpoint != 0) handle.recordStateStep(before.data(), static_cast<int32_t>(before.size()));
     return NOTA_OK;

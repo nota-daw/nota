@@ -70,6 +70,7 @@ class CustomInstrument final : public dsp::Instrument, public CustomDeviceCore {
     std::shared_ptr<dsp::Instrument> clone() const override;
 
     // ICustomDevice
+    int32_t programKind() const noexcept override { return 2; }
     bool setSample(int32_t slot, const float* interleaved, int32_t frames, int32_t channels, double rate,
         const uint8_t* fingerprint32) override;
     bool sampleFingerprint(int32_t slot, int32_t which, uint8_t* out32) const override;

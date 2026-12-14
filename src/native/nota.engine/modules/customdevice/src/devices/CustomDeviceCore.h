@@ -35,7 +35,7 @@ class CustomDeviceCore : public ICustomDevice {
     CustomDeviceCore& operator=(const CustomDeviceCore&) = delete;
 
     // ICustomDevice
-    void setProgram(ProgramPtr program) override;
+    bool setProgram(ProgramPtr program) override;
     Fault fault(double* atBeat, float* overrunMs, int32_t* codeOffset) const override;
     void clearFault() override;
     void setTrusted(bool trusted) override;

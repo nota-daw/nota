@@ -31,8 +31,10 @@ public sealed partial class CustomDeviceService
             .Select(p => new CustomParamView(p.Slot, p.Name, p.Description, p.Min, p.Max, v => Format(p, v)))
             .ToList();
 
-    bool ICustomDeviceEditing.Apply(int trackId, int deviceIndex, string source, bool checkpoint, int chain) =>
-        Apply(trackId, deviceIndex, source, checkpoint, chain).Ok;
+    IReadOnlyList<CustomScriptProblem> ICustomDeviceEditing.Apply(int trackId, int deviceIndex, string source, bool checkpoint, int chain) =>
+        Apply(trackId, deviceIndex, source, checkpoint, chain) is { Ok: false } r
+            ? r.Errors.Select(e => new CustomScriptProblem(e.Line, e.ToString())).DefaultIfEmpty(new CustomScriptProblem(0, Loc.T("custom.editor.not_applied"))).ToList()
+            : [];
 
     string? ICustomDeviceEditing.SourceOf(int trackId, int deviceIndex, int chain) => SourceOf(trackId, deviceIndex, chain);
 

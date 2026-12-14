@@ -75,8 +75,11 @@ class NOTA_CUSTOMDEVICE_API ICustomDevice {
     virtual ~ICustomDevice();
 
     /// Take ownership of `program`; it replaces the current one on the audio thread with a
-    /// 10 ms cross-fade. Parameter values carry over by parameter id.
-    virtual void setProgram(ProgramPtr program) = 0;
+    /// 10 ms cross-fade. Parameter values carry over by parameter id. False, and nothing
+    /// changes, when the program is for another kind of device (programKind()).
+    virtual bool setProgram(ProgramPtr program) = 0;
+    /// The kind of program this device runs: 0 audio effect, 1 MIDI effect, 2 instrument.
+    virtual int32_t programKind() const noexcept = 0;
     virtual Fault fault(double* atBeat, float* overrunMs, int32_t* codeOffset) const = 0;
     virtual void clearFault() = 0;
     virtual void setTrusted(bool trusted) = 0;

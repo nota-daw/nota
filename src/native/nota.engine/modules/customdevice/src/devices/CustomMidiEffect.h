@@ -50,6 +50,7 @@ class CustomMidiEffect final : public dsp::MidiDevice, public CustomDeviceCore {
     std::shared_ptr<dsp::MidiDevice> clone() const override;
     std::vector<uint8_t> getState() const override { return saveState(); }
     void setState(const uint8_t* data, int32_t size) override { restoreState(data, size); }
+    int32_t programKind() const noexcept override { return 1; }
 
     /// Notes sent that did not fit the queue or the block's output, since the device was made.
     int32_t dropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
@@ -88,6 +89,8 @@ class CustomMidiEffect final : public dsp::MidiDevice, public CustomDeviceCore {
     bool deliver(const dsp::MidiEv& e) noexcept;
     bool releaseInstead(const dsp::MidiEv& off) noexcept;
     void releaseAll() noexcept;
+    static int32_t findSounding(const Sounding* notes, int32_t n, const dsp::MidiEv& off) noexcept;
+    void settle(dsp::MidiEv* out, int& nOut, int maxOut) noexcept;
     void passThrough(const dsp::MidiEv* in, int nIn) noexcept;
     bool runNote(const dsp::MidiEv& e, Frame& f, int64_t& budget, int32_t& faultAt) noexcept;
     Input* openInput(const dsp::MidiEv& e) noexcept;
@@ -110,6 +113,13 @@ class CustomMidiEffect final : public dsp::MidiDevice, public CustomDeviceCore {
     // reached the output counts, so a release still in the queue does not hide its note.
     std::array<Sounding, kSounding> sounding_{};
     int32_t soundingN_ = 0;
+    // While a block is made, sounding_ follows the events as they are sent; at its end it is
+    // made again from the block's start, in the order the output plays them (settle()).
+    std::array<Sounding, kSounding> blockStart_{};
+    int32_t blockStartN_ = 0;
+    // Note-offs the caller's buffer had no room for: they end their notes first next block.
+    std::array<dsp::MidiEv, kSounding> carry_{};
+    int32_t carryN_ = 0;
     // Held input notes, each tracked by pitch and routing so overlapping notes keep apart.
     std::array<Input, kInputs> inputs_{};
     int32_t inputsN_ = 0;

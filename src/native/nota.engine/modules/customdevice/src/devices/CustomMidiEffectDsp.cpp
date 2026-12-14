@@ -95,17 +95,7 @@ bool CustomMidiEffect::deliver(const dsp::MidiEv& e) noexcept {
         sounding_[static_cast<size_t>(soundingN_++)] = Sounding{e.pitch, e.route};
         return true;
     }
-    // A note-off ends the sounding note of its pitch and routing, else any of its pitch.
-    int32_t hit = -1;
-    for (int32_t i = 0; i < soundingN_; ++i) {
-        const Sounding& s = sounding_[static_cast<size_t>(i)];
-        if (s.pitch != e.pitch) continue;
-        if (sameRoute(s.route, e.route)) {
-            hit = i;
-            break;
-        }
-        if (hit < 0) hit = i;
-    }
+    const int32_t hit = findSounding(sounding_.data(), soundingN_, e);
     if (outN_ + soundingN_ + (hit < 0 ? 1 : 0) > cap) { // only an off that ends nothing can miss
         dropped_.fetch_add(1, std::memory_order_relaxed);
         return false;
@@ -113,6 +103,64 @@ bool CustomMidiEffect::deliver(const dsp::MidiEv& e) noexcept {
     outBuf_[static_cast<size_t>(outN_++)] = e;
     if (hit >= 0) sounding_[static_cast<size_t>(hit)] = sounding_[static_cast<size_t>(--soundingN_)];
     return true;
+}
+
+// A note-off ends the sounding note of its pitch and routing, else any of its pitch.
+int32_t CustomMidiEffect::findSounding(const Sounding* notes, int32_t n, const dsp::MidiEv& off) noexcept {
+    int32_t hit = -1;
+    for (int32_t i = 0; i < n; ++i) {
+        const Sounding& s = notes[i];
+        if (s.pitch != off.pitch) continue;
+        if (sameRoute(s.route, off.route)) return i;
+        if (hit < 0) hit = i;
+    }
+    return hit;
+}
+
+// Into the caller's buffer in time order, and the sounding notes made again in that order from
+// the block's start: a note-off sent before its note-on but timed after it still ends it, and
+// one timed before it ends nothing (and is not sent), so the note stays known and a reset ends
+// it. A note-off the caller has no room for waits for the next block, its note still known.
+void CustomMidiEffect::settle(dsp::MidiEv* out, int& nOut, int maxOut) noexcept {
+    // An insertion sort: stable (same-sample notes keep their order), allocation-free, and
+    // quick on the nearly sorted output a block makes.
+    for (int32_t i = 1; i < outN_; ++i) {
+        const dsp::MidiEv e = outBuf_[static_cast<size_t>(i)];
+        int32_t j = i;
+        for (; j > 0 && outBuf_[static_cast<size_t>(j - 1)].off > e.off; --j)
+            outBuf_[static_cast<size_t>(j)] = outBuf_[static_cast<size_t>(j - 1)];
+        outBuf_[static_cast<size_t>(j)] = e;
+    }
+    std::copy_n(blockStart_.begin(), blockStartN_, sounding_.begin());
+    soundingN_ = blockStartN_;
+    carryN_ = 0;
+    for (int32_t i = 0; i < outN_; ++i) {
+        const dsp::MidiEv& e = outBuf_[static_cast<size_t>(i)];
+        if (e.on) {
+            if (nOut < maxOut && soundingN_ < kSounding) {
+                out[nOut++] = e;
+                sounding_[static_cast<size_t>(soundingN_++)] = Sounding{e.pitch, e.route};
+            } else
+                dropped_.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+        const int32_t hit = findSounding(sounding_.data(), soundingN_, e);
+        if (hit < 0) continue;
+        if (nOut < maxOut) {
+            out[nOut++] = e;
+            sounding_[static_cast<size_t>(hit)] = sounding_[static_cast<size_t>(--soundingN_)];
+        } else if (carryN_ < kSounding) {
+            carry_[static_cast<size_t>(carryN_++)] = e;
+        }
+    }
+    // Note-ons sent (sounding or queued) minus queued note-offs, per pitch, as emit() needs.
+    std::array<int32_t, 128> n{};
+    for (int32_t i = 0; i < soundingN_; ++i) ++n[static_cast<size_t>(sounding_[static_cast<size_t>(i)].pitch)];
+    for (int32_t i = 0; i < queued_; ++i) {
+        const dsp::MidiEv& q = queue_[static_cast<size_t>(i)].ev;
+        n[static_cast<size_t>(q.pitch)] += q.on ? 1 : -1;
+    }
+    for (size_t p = 0; p < n.size(); ++p) sent_[p] = static_cast<uint16_t>(std::clamp(n[p], 0, int32_t{UINT16_MAX}));
 }
 
 void CustomMidiEffect::onSend(void* self, const double* r) noexcept {
@@ -258,6 +306,15 @@ void CustomMidiEffect::process(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out,
     beat_ = beatStart;
     beatsPerSample_ = playing && spb > 0 ? 1.0 / spb : 0.0;
     outN_ = 0;
+    std::copy_n(sounding_.begin(), soundingN_, blockStart_.begin());
+    blockStartN_ = soundingN_;
+    // What the caller had no room for last block ends its notes first.
+    for (int32_t i = 0; i < carryN_; ++i) {
+        dsp::MidiEv e = carry_[static_cast<size_t>(i)];
+        e.off = 0;
+        deliver(e);
+    }
+    carryN_ = 0;
     adoptPending();
     if (takeReset()) {
         releaseAll();
@@ -344,18 +401,8 @@ void CustomMidiEffect::process(const dsp::MidiEv* in, int nIn, dsp::MidiEv* out,
         }
     }
 
-    // Into the caller's buffer in time order. An insertion sort: stable (same-sample notes keep
-    // their order), allocation-free, and quick on the nearly sorted output a block makes.
-    for (int32_t i = 1; i < outN_; ++i) {
-        const dsp::MidiEv e = outBuf_[static_cast<size_t>(i)];
-        int32_t j = i;
-        for (; j > 0 && outBuf_[static_cast<size_t>(j - 1)].off > e.off; --j)
-            outBuf_[static_cast<size_t>(j)] = outBuf_[static_cast<size_t>(j - 1)];
-        outBuf_[static_cast<size_t>(j)] = e;
-    }
-    for (int32_t i = 0; i < outN_ && nOut < maxOut; ++i) out[nOut++] = outBuf_[static_cast<size_t>(i)];
-    if (outN_ > nOut) dropped_.fetch_add(outN_ - nOut, std::memory_order_relaxed);
-    idle_.store(queued_ == 0 && soundingN_ == 0, std::memory_order_relaxed);
+    settle(out, nOut, maxOut);
+    idle_.store(queued_ == 0 && soundingN_ == 0 && carryN_ == 0, std::memory_order_relaxed);
     clock_ += frames_;
 }
 

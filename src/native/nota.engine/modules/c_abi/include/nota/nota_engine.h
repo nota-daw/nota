@@ -3931,7 +3931,9 @@ NOTA_API void nota_engine_custom_program_free(NotaCustomProgram* program); /* on
  * thread swaps it in at its next block with a 10 ms cross-fade and parameter values carry
  * over by parameter id. checkpoint 1 makes it one undo step ("Edit custom device"): undo
  * restores the earlier state, whose fingerprint (nota_engine_custom_fingerprint which 0)
- * names the program to set again. NOTA_ERR_INVALID_ARG when the device is not a Custom device. */
+ * names the program to set again. NOTA_ERR_INVALID_ARG, and nothing changes, when the device
+ * is not a Custom device or the program is for another kind of device (an instrument's on an
+ * audio effect: it would read voice state the effect does not have). */
 NOTA_API NotaResult nota_engine_custom_set(NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index,
     NotaCustomProgram* program, int32_t checkpoint);
 

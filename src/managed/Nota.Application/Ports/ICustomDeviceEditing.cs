@@ -52,8 +52,9 @@ public interface ICustomDeviceEditing
     IReadOnlyList<CustomParamView> ParamsOf(int trackId, int deviceIndex, int chain);
 
     /// <summary>Compile and give the device a script; one undo step when
-    /// <paramref name="checkpoint"/>. False when it does not compile or load.</summary>
-    bool Apply(int trackId, int deviceIndex, string source, bool checkpoint, int chain);
+    /// <paramref name="checkpoint"/>. Empty when it took; else why not (it does not compile, it
+    /// is for another kind of device, the device refused it).</summary>
+    IReadOnlyList<CustomScriptProblem> Apply(int trackId, int deviceIndex, string source, bool checkpoint, int chain);
 
     /// <summary>The device's script; null when it is unknown.</summary>
     string? SourceOf(int trackId, int deviceIndex, int chain);
