@@ -16,6 +16,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="../../src/managed/Nota.App/Controllers/Profiles/*.json" Link="Profiles/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/managed/Nota.Application/Nota.Application.csproj" />
     <ProjectReference Include="../../src/managed/Nota.Presentation/Nota.Presentation.csproj" />
   </ItemGroup>

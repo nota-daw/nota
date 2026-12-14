@@ -19,6 +19,7 @@ static partial class Cases
         var trusted = new Snapshot(1, "Enforce", limits);
         var widened = new Snapshot(1, "Enforce", new() { [item.Key] = 502 });
         var report = new Report("test", 1, [item]);
+        Promotion(item, report, trusted, widened);
         Reject(() => BaselinePolicy.Validate(report, trusted, widened, [], false), "Reject widened ceilings");
         Reject(() => BaselinePolicy.Validate(report with { Findings = [] }, trusted, trusted, [], false),
             "Require removal of obsolete ceilings");
@@ -44,6 +45,30 @@ static partial class Cases
             "Exceptions apply only to a reviewed target and bound");
         Expect(!(waiver with { Expires = DateOnly.MinValue }).Covers(item, "abc")
             && !(waiver with { Key = "*" }).Covers(item, "abc"), "Reject expired and broad exceptions");
+    }
+
+    static void Promotion(Finding item, Report growth, Snapshot strict, Snapshot higher)
+    {
+        var previous = strict with { Mode = "Report" };
+        var clean = growth with { Findings = [item with { Value = 501 }] };
+        Expect(BaselinePolicy.Validate(clean, previous, strict, [], false).Length == 0,
+            "Promotion accepts existing debt within its ceiling");
+        var result = BaselinePolicy.Enforce(growth, previous, strict, [], false, out var increases);
+        Expect(BaselinePolicy.ExitCode(previous, increases) == 0 && result == 1,
+            "The same growth blocks on the promotion itself");
+        Reject(() => BaselinePolicy.Enforce(clean, previous, previous, [], false, out _),
+            "The promotion build cannot keep both snapshots in Report");
+        Reject(() => BaselinePolicy.Validate(clean, strict, previous, [], false), "Reject Enforce to Report");
+        Reject(() => BaselinePolicy.Validate(clean, strict, strict with { Mode = "Bootstrap" }, [], false),
+            "Reject Bootstrap re-entry");
+        Reject(() => BaselinePolicy.Validate(growth, previous, higher, [], false),
+            "Promotion cannot widen a limit");
+        Reject(() => BaselinePolicy.Validate(clean, higher, higher, [], false),
+            "A smaller type requires a smaller ceiling");
+        Expect(BaselinePolicy.Validate(clean, higher, strict, [], false).Length == 0,
+            "Accept the exact reduction from 502 to 501");
+        Reject(() => BaselinePolicy.Validate(clean, previous, strict, [], true),
+            "Promotion cannot skip to final validation");
     }
 
     static void Reject(Action run, string description)

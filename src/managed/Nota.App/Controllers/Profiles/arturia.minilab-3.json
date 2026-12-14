@@ -1,0 +1,116 @@
+{
+  "format": 1,
+  "id": "arturia.minilab-3",
+  "name": "Arturia MiniLab 3",
+  "protocol": "generic",
+  "source": "Arturia MiniLab 3 MIDI implementation chart, DAWs column, channel 1. Hardware capture confirmed CC 28 (main encoder) and CC 29 (Shift + turn) send 65 clockwise and 62 counterclockwise. https://support.arturia.com/hc/en-us/articles/6189475866396-MiniLab-3-General-Questions",
+  "match": {
+    "portNames": [
+      "^minilab ?3( [0-9]+)?$",
+      "^minilab ?3 midi( [0-9]+)?$",
+      "^(minilab ?3:)?minilab ?3 midi( 1)?( [0-9]+:[0-9]+)?$"
+    ]
+  },
+  "pickup": true,
+  "controls": [
+    {
+      "role": "knob",
+      "index": 1,
+      "message": "cc",
+      "channel": 1,
+      "number": 86
+    },
+    {
+      "role": "knob",
+      "index": 2,
+      "message": "cc",
+      "channel": 1,
+      "number": 87
+    },
+    {
+      "role": "knob",
+      "index": 3,
+      "message": "cc",
+      "channel": 1,
+      "number": 89
+    },
+    {
+      "role": "knob",
+      "index": 4,
+      "message": "cc",
+      "channel": 1,
+      "number": 90
+    },
+    {
+      "role": "knob",
+      "index": 5,
+      "message": "cc",
+      "channel": 1,
+      "number": 110
+    },
+    {
+      "role": "knob",
+      "index": 6,
+      "message": "cc",
+      "channel": 1,
+      "number": 111
+    },
+    {
+      "role": "knob",
+      "index": 7,
+      "message": "cc",
+      "channel": 1,
+      "number": 116
+    },
+    {
+      "role": "knob",
+      "index": 8,
+      "message": "cc",
+      "channel": 1,
+      "number": 117
+    },
+    {
+      "role": "fader",
+      "index": 1,
+      "message": "cc",
+      "channel": 1,
+      "number": 14
+    },
+    {
+      "role": "fader",
+      "index": 2,
+      "message": "cc",
+      "channel": 1,
+      "number": 15
+    },
+    {
+      "role": "fader",
+      "index": 3,
+      "message": "cc",
+      "channel": 1,
+      "number": 30
+    },
+    {
+      "role": "fader",
+      "index": 4,
+      "message": "cc",
+      "channel": 1,
+      "number": 31
+    },
+    {
+      "role": "jog",
+      "message": "cc",
+      "channel": 1,
+      "number": 28,
+      "encoder": "relative-offset-direction"
+    },
+    {
+      "role": "track-next",
+      "roleLeft": "track-prev",
+      "message": "cc",
+      "channel": 1,
+      "number": 29,
+      "encoder": "relative-offset-direction"
+    }
+  ]
+}

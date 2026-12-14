@@ -19,7 +19,7 @@ public static class ControlClassifier
 {
     /// <summary>Classify a captured run of channel messages (status nibble, channel 0..15, d1, d2),
     /// in arrival order. Null when nothing usable was captured.</summary>
-    public static ClassifiedControl? Classify(IReadOnlyList<(int Status, int Channel, int D1, int D2)> events)
+    public static ClassifiedControl? Classify(IReadOnlyList<(int Status, int Channel, int D1, int D2)> events, string? portName = null)
     {
         if (events.Count == 0) return null;
         var bend = events.FirstOrDefault(e => e.Status == 0xE0);
@@ -45,6 +45,8 @@ public static class ControlClassifier
             return new ClassifiedControl(ControlMessage.Cc14, ch, number, EncoderMode.Absolute);
 
         var values = ccs.Where(e => e.D1 == number).Select(e => e.D2).ToList();
+        if (portName is not null && MiniLabPorts.IsWheel(portName, ch, number) && values.All(v => v is 65 or 62))
+            return new ClassifiedControl(ControlMessage.Cc, ch, number, EncoderMode.RelativeOffsetDirection);
         return new ClassifiedControl(ControlMessage.Cc, ch, number, Encoder(values) is { } enc ? enc : EncoderMode.Absolute,
             Encoder(values) is null && LooksRelative(values));
     }
