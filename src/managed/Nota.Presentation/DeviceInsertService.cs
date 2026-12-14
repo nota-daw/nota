@@ -158,7 +158,7 @@ public sealed class DeviceInsertService
         }
         else
         {
-            var kind = item.BuiltinKind is >= 0 and <= 19
+            var kind = item.BuiltinKind is >= 0 and <= 20
                 ? (InstrumentKind)item.BuiltinKind
                 : InstrumentKind.Synth;
             track = _tracks.AddInstrument(kind);
@@ -333,6 +333,9 @@ public sealed class DeviceInsertService
         var rack = track.Rack;
         switch (item.Kind)
         {
+            // A Custom instrument's script lives with its track, not yet in a rack chain (specs/127).
+            case BrowserItemKind.BuiltinInstrument when kind is 3 or 4 && item.BuiltinKind == (int)InstrumentKind.Custom:
+                return InsertResult.Fail(Loc.T("device.rack.custom_cant_go"));
             case BrowserItemKind.BuiltinInstrument when kind == 3:      // Instrument Rack → new chain
                 rack.AddChain(item.BuiltinKind);
                 return Done(t, Loc.F("device_insert.added_chain", item.Name));

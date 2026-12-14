@@ -2180,6 +2180,7 @@
     "device.rack.each_note_goes_to_every": "Each note goes to every chain whose zone it hits. Outputs merge before the instrument.",
     "device.rack.effect_of": "{0} · effect {1} of {2}",
     "device.rack.external_midi_cant_go": "External MIDI plays a whole track — put it on its own track, not in a rack.",
+    "device.rack.custom_cant_go": "A Custom instrument goes on its own track, not in a rack.",
     "device.rack.instrument_rack_chain": "Instrument Rack · chain {0}{1}",
     "device.rack.keys_c_1_g9_vel": "Keys C−1–G9 · vel 0–127",
     "device.rack.macro_tab.drag_the_ends_min_above": "Drag the ends · min above max inverts",

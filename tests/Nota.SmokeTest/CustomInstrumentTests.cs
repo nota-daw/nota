@@ -27,6 +27,7 @@ internal static class CustomInstrumentTests
         foreach (var r in Voices(dir)) yield return r;
         foreach (var r in Mpe(dir)) yield return r;
         foreach (var r in Samples(dir)) yield return r;
+        foreach (var r in NotInRacks()) yield return r;
     }
 
     private static DspIntrinsics? _lib;
@@ -280,5 +281,18 @@ internal static class CustomInstrumentTests
             double again = Mean(x, 0, 4800);
             yield return (Math.Abs(again - played) < 1e-4, $"and plays it as before ({again:F4} vs {played:F4})");
         }
+    }
+
+    // A Custom instrument's script and samples live with its track: a rack chain never makes one.
+    private static IEnumerable<(bool, string)> NotInRacks()
+    {
+        using var e = new Nota.Engine.Engine();
+        var rack = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack).Rack;
+        int c = rack.AddChain((int)InstrumentKind.Custom);
+        yield return (c < 0 || rack.GetChainInstrumentKind(c) != (int)InstrumentKind.Custom,
+            "an Instrument Rack chain never holds a Custom instrument");
+        int other = rack.AddChain((int)InstrumentKind.Synth);
+        yield return (other >= 0 && !rack.SetChainInstrument(other, (int)InstrumentKind.Custom),
+            "and a chain's instrument cannot be swapped for one");
     }
 }

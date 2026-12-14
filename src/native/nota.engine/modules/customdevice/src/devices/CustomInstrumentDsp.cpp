@@ -157,6 +157,7 @@ int32_t CustomInstrument::pickVoice(int32_t pitch) noexcept {
 void CustomInstrument::noteOn(int32_t pitch, float velocity) {
     adoptPending();
     adoptSamples(); // a note can come before render(): its noteOn must read the samples loaded now
+    applyReset();   // and a reset asked for before it must not end the voice it starts
     if (current_ == nullptr || !trusted() || faulted() || pitch < 0 || pitch > 127) return;
     updateTargets(*current_);
     const int32_t i = pickVoice(pitch);
@@ -198,6 +199,12 @@ void CustomInstrument::noteExpression(int32_t pitch, int32_t dim, float value) {
         else if (dim == 2)
             v.slide = std::clamp(x, 0.0, 1.0);
     }
+}
+
+void CustomInstrument::applyReset() noexcept {
+    if (!takeReset()) return;
+    if (current_ != nullptr) current_->reset();
+    stopAll();
 }
 
 void CustomInstrument::stopAll() noexcept {
@@ -292,10 +299,7 @@ void CustomInstrument::render(float* out, int32_t frames) {
     const math::ScopedNoDenormals noDenormals;
     adoptPending();
     adoptSamples();
-    if (takeReset()) {
-        if (current_ != nullptr) current_->reset();
-        stopAll();
-    }
+    applyReset();
     const double step = playing_ ? beatsPerSample_ : 0.0;
     if (current_ == nullptr || !trusted() || faulted()) {
         setLoad(0.0f);
@@ -317,7 +321,11 @@ void CustomInstrument::render(float* out, int32_t frames) {
     const int64_t perSample = std::max<int64_t>(1, current_->layout().costPerSample);
     const int64_t voiceSamples = static_cast<int64_t>(frames) * current_->voiceCount();
     int64_t budget = 2 * kMaxCostPerCall + 2 * perSample * voiceSamples;
-    int64_t fadeBudget = budget;
+    // The fading program's own cost and voices: a cheaper new program must not cut its fade short.
+    int64_t fadeBudget = 0;
+    if (fading_ != nullptr)
+        fadeBudget = 2 * kMaxCostPerCall + 2 * std::max<int64_t>(1, fading_->layout().costPerSample) *
+                                               static_cast<int64_t>(frames) * fading_->voiceCount();
     int32_t faultAt = -1;
     bool ok = true;
 

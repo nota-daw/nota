@@ -96,6 +96,8 @@ class CustomInstrument final : public dsp::Instrument, public CustomDeviceCore {
     bool renderVoices(LoadedProgram& p, Voices& voices, const double* targets, ChunkFrame& cf, Frame& f, int32_t n,
         int64_t& budget, int32_t& faultAt) noexcept;
     void stopAll() noexcept;
+    // A reset asked for (a cleared fault, a transport stop): voices and program state start over.
+    void applyReset() noexcept;
 
     LoadedProgram* current_ = nullptr; // audio thread
     LoadedProgram* fading_ = nullptr;  // audio thread
