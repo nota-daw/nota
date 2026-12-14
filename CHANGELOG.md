@@ -24,6 +24,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- Arturia MiniLab 3 profiles map eight knobs and four faders in the DAW program,
+  use the large encoder for navigation and handle transport on the separate
+  Mackie Control port. Pads 4–7 show loop, stop, play and record status even
+  when you control Nota from the computer. The OLED shows track and device names,
+  then parameter values as you move the controls (#1211).
 - Generate note pitch with local LILT models in the Notes inspector. Retake vibrato, attack,
   release or drift independently and draw on notes with Bend active. Route pitch to MPE
   members or a solo instrument's pitch wheel or mapped CC on a chosen channel (#1240, #1245).
@@ -96,6 +101,18 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   (`kAudioUnitProperty_OfflineRender`), and VST2 (`kVstProcessLevelOffline`) plug-ins into
   offline processing mode (including inside racks) and restore realtime mode afterwards, so
   disk-streaming sample libraries wait for sample reads instead of dropping notes.
+- **Nota Utility true-peak ceiling** (#1091). Replaced the 4-point Catmull-Rom estimator with
+  the shared 4× SIMD FIR true-peak meter (`dsp::TruePeakMeter`) for both `S_TruePeak`
+  metering and `TP Limit` detection, adding a 16-sample lookahead (reported to PDC only while
+  `TP Limit` is enabled, non-automatable) so short inter-sample bursts stay within the
+  configured ceiling.
+- **Arrangement clip repeat persistence** (#1212). Resizing a repeated MIDI or audio clip
+  back to or below its single-period length now clears its default arrangement loop (in one
+  undo step), so subsequent upper-edge drags resize normally instead of repeating again,
+  while preserving wider saved loops on grow and split audio fade timing.
+- **Follow Playhead beyond the arrangement end** (#641). `Follow Playhead` and `Show Playhead`
+  now extend the Arrangement scroll range as playback or recording advances past the last clip,
+  preserving the reached viewport across refreshes until returning to the existing range.
 - **Time signature markers with Follow Playhead** (#1213). Time signature markers and the
   meter track grid now scroll with the Arrangement during `Follow Playhead` playback,
   recentering, and scrollbar clamping, while pausing Follow during marker drags so dragged

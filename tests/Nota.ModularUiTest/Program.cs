@@ -30,6 +30,63 @@ const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingF
 object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
 T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
 
+if (args.Contains("--minilab"))
+{
+    using var live = new Engine();
+    var first = live.Tracks.AddAudio();
+    var second = live.Tracks.AddAudio();
+    first.Name = "Bass";
+    second.Name = "Lead";
+    var applier = new Nota.App.Controllers.ControlApplier(live);
+    var learn = new MidiLearnService(live.Tracks, live.Midi, live.Session, applier);
+    var target = MidiTarget.TrackPan(first.Id);
+    Invoke(learn, "Bind", new MidiBinding(target, "Pan"), MidiSourceKind.Cc, 0, 86, -1);
+
+    string text = "";
+    var feedback = new Nota.App.Controllers.MiniLabFeedback(bytes =>
+    {
+        if (bytes[8] == 0x60) text = System.Text.Encoding.ASCII.GetString(bytes);
+        return true;
+    }, "MiniLab");
+    var state = new Nota.Application.Controllers.ControllerState();
+    state.SetMode(new(Nota.Application.Controllers.KnobModeKind.Volume));
+    void Tick(int track, long now) =>
+        feedback.Update(live.Transport, live.Recorder, live.Tracks, applier, track, null, state, now);
+    Tick(first.Id, 0);
+    Tick(first.Id, 100);
+    Check(text.Contains("Bass"), "Volume mode shows the selected track");
+    Tick(second.Id, 200);
+    Check(text.Contains("Lead"), "Changing tracks refreshes the idle OLED in mixer mode");
+    var incoming = new List<(bool Note, int Channel, int Number, int Value)>();
+    learn.Incoming += (note, channel, number, value) => incoming.Add((note, channel, number, value));
+    Check(!learn.DispatchFromController(false, 0, 87, 127, feedback.Learned)
+        && incoming.Count == 0 && learn.RecentControls().Count == 0 && learn.EventCount == 0,
+        "Unmapped surface controls stay out of MIDI Learn activity");
+    Check(learn.DispatchFromController(false, 0, 86, 127, feedback.Learned), "MIDI Learn handles the MiniLab CC");
+    Check(incoming.SequenceEqual([(false, 0, 86, 127)])
+        && learn.RecentControls().SequenceEqual([(false, 0, 86, 127, 1)]),
+        "A learned CC reaches scripts and Recent Controls once");
+    Tick(second.Id, 300);
+    Check(text.Contains("Bass") && text.Contains("100%") && applier.CurrentNormalized(target) == 1,
+        "The OLED reads back the learned target on the other track");
+    Tick(second.Id, 1800);
+    Check(text.Contains("Lead"), "The OLED restores the current track after the learned value");
+    var other = MidiTarget.TrackPan(second.Id);
+    Invoke(learn, "Bind", new MidiBinding(other, "Pan"), MidiSourceKind.Cc, 0, 86, -1);
+    var applied = new List<MidiTarget>();
+    learn.DispatchFromController(false, 0, 86, 0, m => applied.Add(m.Target));
+    Check(applied.SequenceEqual([target, other]) && learn.EventCount == 2
+        && incoming.SequenceEqual([(false, 0, 86, 127), (false, 0, 86, 0)])
+        && learn.RecentControls().SequenceEqual([(false, 0, 86, 0, 2)]),
+        "A zero CC applies both mappings once and reports one movement");
+    Invoke(learn, "Bind", new MidiBinding(other, "Pan"), MidiSourceKind.Note, 1, 60, -1);
+    learn.DispatchFromController(true, 1, 60, 0);
+    Check(incoming.Count == 3 && incoming[^1] == (true, 1, 60, 0)
+        && learn.RecentControls().Count == 1, "Note releases reach scripts without adding discovery hits");
+    feedback.Release();
+    return failures;
+}
+
 if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
 
 if (args.Contains("--arrangement-automation"))
@@ -554,6 +611,77 @@ if (args.Contains("--arrangement-clip-loop"))
     Check(midiEngine.History.Undo() && midiEngine.History.Undo(), "consolidation and the loop length edit are undoable");
 
     Check(midiEngine.History.Undo() && midiObj.Clips.GetArrangementLoop(clip) is null, "one undo removes the loop");
+
+    // Repeating a MIDI clip then resizing it back to its original length clears the loop,
+    // so subsequent upper-edge drags extend normally instead of repeating again.
+    arrangement.Refresh();
+    Pump();
+    Point UpperEdgeAt(double beat) => lanes.TranslatePoint(
+        new Point((double)Invoke(arrangement, "BeatToX", beat)!, rowBottom - 20), host)!.Value;
+    void DragEdge(Point from, Point to)
+    {
+        host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        host.MouseMove(to, Avalonia.Input.RawInputModifiers.LeftMouseButton | Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+        host.MouseUp(to, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+    }
+    DragEdge(At(2.99), At(5.49));
+    Check(midiObj.Clips.GetArrangementLoop(clip) == (0.0, 2.0, 0.0),
+        "repeat handle creates a loop on the MIDI clip");
+    DragEdge(UpperEdgeAt(5.49), UpperEdgeAt(2.99));
+    Check(midiObj.Clips.GetArrangementLoop(clip) is null
+        && midiObj.Clips.TryGetSnapshot(clip, out var unlooped) && Math.Abs(unlooped.LengthBeats - 2.0) < 0.05,
+        "resizing back to the original length via the upper edge clears the loop");
+    Check(midiEngine.History.Undo() && midiObj.Clips.GetArrangementLoop(clip) == (0.0, 2.0, 0.0)
+        && midiObj.Clips.TryGetSnapshot(clip, out var restoredLoop) && Math.Abs(restoredLoop.LengthBeats - 4.5) < 0.05,
+        "one undo restores the loop and repeated length after shrinking back");
+    arrangement.Refresh();
+    Pump();
+    DragEdge(At(5.49), At(2.99));
+    Check(midiObj.Clips.GetArrangementLoop(clip) is null
+        && midiObj.Clips.TryGetSnapshot(clip, out var unloopedCorner) && Math.Abs(unloopedCorner.LengthBeats - 2.0) < 0.05,
+        "resizing back to the original length via the bottom-right corner also clears the loop");
+    DragEdge(UpperEdgeAt(2.99), UpperEdgeAt(4.99));
+    Check(midiObj.Clips.GetArrangementLoop(clip) is null
+        && midiObj.Clips.TryGetSnapshot(clip, out var extendedNormally) && Math.Abs(extendedNormally.LengthBeats - 4.0) < 0.05,
+        "extending from the upper right edge after un-repeating extends normally without repeating");
+    Check(midiEngine.History.Undo() && midiEngine.History.Undo() && midiEngine.History.Undo()
+        && midiObj.Clips.GetArrangementLoop(clip) is null
+        && midiObj.Clips.TryGetSnapshot(clip, out var resetClip) && Math.Abs(resetClip.LengthBeats - 2.0) < 0.05,
+        "undo returns the clip to its initial 2-beat state");
+    Check(midiObj.Clips.SetArrangementLoop(clip, 0, 8, 0, 2, checkpoint: true),
+        "setting a wider 8-beat loop on a 2-beat clip succeeds");
+    arrangement.Refresh();
+    Pump();
+    DragEdge(new Point(UpperEdgeAt(2.99).X, UpperEdgeAt(2.99).Y - 10),
+        new Point(UpperEdgeAt(3.99).X, UpperEdgeAt(3.99).Y - 10));
+    Check(midiObj.Clips.GetArrangementLoop(clip) == (0.0, 8.0, 0.0)
+        && midiObj.Clips.TryGetSnapshot(clip, out var grownLoopClip) && Math.Abs(grownLoopClip.LengthBeats - 3.0) < 0.05,
+        "growing a clip that already has a wider loop preserves its loop");
+    Check(midiEngine.History.Undo() && midiEngine.History.Undo()
+        && midiObj.Clips.GetArrangementLoop(clip) is null
+        && midiObj.Clips.TryGetSnapshot(clip, out var restoredInitial) && Math.Abs(restoredInitial.LengthBeats - 2.0) < 0.05,
+        "undo returns the clip to its unlooped 2-beat state after wider-loop check");
+
+    // Splitting a repeated MIDI clip on a period boundary gives the right piece Offset == period;
+    // shrinking it back to one period clears the loop so later upper-edge drags extend normally.
+    Check(midiObj.Clips.SetArrangementLoop(clip, 0, 2, 0, 8, checkpoint: true),
+        "setting an 8-beat loop on the 2-beat MIDI clip succeeds");
+    int splitMidiRight = midiObj.Clips.Split(clip, 3.0);
+    Check(splitMidiRight == 1 && midiObj.Clips.GetArrangementLoop(splitMidiRight) == (0.0, 2.0, 2.0),
+        "splitting the looped MIDI clip on a period boundary sets Offset == period on the right piece");
+    arrangement.Refresh();
+    Pump();
+    DragEdge(UpperEdgeAt(8.99), UpperEdgeAt(4.99));
+    Check(midiObj.Clips.GetArrangementLoop(splitMidiRight) is null
+        && midiObj.Clips.TryGetSnapshot(splitMidiRight, out var unloopedSplitMidi)
+        && Math.Abs(unloopedSplitMidi.LengthBeats - 2.0) < 0.05,
+        "shrinking a period-aligned split MIDI piece to one period clears its loop");
+    Check(midiEngine.History.Undo() && midiEngine.History.Undo() && midiEngine.History.Undo()
+        && midiObj.Clips.GetArrangementLoop(clip) is null
+        && !midiObj.Clips.TryGetSnapshot(1, out _),
+        "undo restores the single unlooped MIDI clip after split-piece check");
     host.Close();
 
     midiObj.Devices.SetInstrument(0);
@@ -690,6 +818,68 @@ if (args.Contains("--arrangement-clip-loop"))
     var audioVm = Invoke(audioArrangement, "FindClipVM", audio, 0);
     Check(audioVm is not null && Math.Abs(Prop<double>(audioVm, "PeakSourceSpan") - 0.5) < 1e-9,
         "loop waveform peaks retain the full half-second source span when loop bounds are narrower");
+
+    using var audioRepeatEngine = new Engine();
+    audioRepeatEngine.Transport.SetBpm(120);
+    var audioRepeatTrackObj = audioRepeatEngine.Tracks.AddAudio();
+    int audioRepeatClip = audioRepeatTrackObj.Clips.AddAudio(path, 1);
+    var audioRepeatArrangement = new ArrangementView(audioRepeatEngine);
+    var audioRepeatHost = new Window { Width = 1000, Height = 650, Content = audioRepeatArrangement };
+    audioRepeatHost.Show();
+    Pump();
+    var audioLanes = Prop<Control>(audioRepeatArrangement, "_lanes");
+    double audioRowBottom = (double)Invoke(audioRepeatArrangement, "RowTop", 1)!;
+    Point AudioCornerAt(double beat) => audioLanes.TranslatePoint(
+        new Point((double)Invoke(audioRepeatArrangement, "BeatToX", beat)!, audioRowBottom - 8), audioRepeatHost)!.Value;
+    Point AudioUpperAt(double beat) => audioLanes.TranslatePoint(
+        new Point((double)Invoke(audioRepeatArrangement, "BeatToX", beat)!, audioRowBottom - 20), audioRepeatHost)!.Value;
+    void DragAudioEdge(Point from, Point to)
+    {
+        audioRepeatHost.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        audioRepeatHost.MouseMove(to, Avalonia.Input.RawInputModifiers.LeftMouseButton | Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+        audioRepeatHost.MouseUp(to, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+    }
+    DragAudioEdge(AudioCornerAt(1.99), AudioCornerAt(3.49));
+    Check(audioRepeatTrackObj.Clips.GetArrangementLoop(audioRepeatClip) == (0.0, 1.0, 0.0)
+        && audioRepeatTrackObj.Clips.TryGetSnapshot(audioRepeatClip, out var loopedAudio)
+        && Math.Abs(loopedAudio.LengthBeats - 2.5) < 0.05,
+        "repeat handle creates a loop on an audio clip");
+    DragAudioEdge(AudioUpperAt(3.49), AudioUpperAt(1.99));
+    Check(audioRepeatTrackObj.Clips.GetArrangementLoop(audioRepeatClip) is null
+        && audioRepeatTrackObj.Clips.TryGetSnapshot(audioRepeatClip, out var unloopedAudio)
+        && Math.Abs(unloopedAudio.LengthBeats - 1.0) < 0.05,
+        "resizing an audio clip back to its original length via the upper edge clears the loop");
+    Check(audioRepeatEngine.History.Undo()
+        && audioRepeatTrackObj.Clips.GetArrangementLoop(audioRepeatClip) == (0.0, 1.0, 0.0)
+        && audioRepeatTrackObj.Clips.TryGetSnapshot(audioRepeatClip, out var restoredAudioLoop)
+        && Math.Abs(restoredAudioLoop.LengthBeats - 2.5) < 0.05,
+        "one undo restores the audio loop and repeated length after shrinking back");
+    audioRepeatArrangement.Refresh();
+    Pump();
+    DragAudioEdge(AudioCornerAt(3.49), AudioCornerAt(1.74));
+    Check(audioRepeatTrackObj.Clips.GetArrangementLoop(audioRepeatClip) is null
+        && audioRepeatTrackObj.Clips.TryGetSnapshot(audioRepeatClip, out var trimmedAudio)
+        && Math.Abs(trimmedAudio.LengthBeats - 0.75) < 0.05,
+        "shrinking an audio clip below its original length via the bottom-right corner clears the loop and trims it");
+    DragAudioEdge(AudioUpperAt(1.74), AudioUpperAt(3.49));
+    Check(audioRepeatTrackObj.Clips.GetArrangementLoop(audioRepeatClip) is null,
+        "extending an un-repeated audio clip from the upper right edge does not re-enable looping");
+
+    // Split audio loop retains saved fade timing when its right piece is shrunk to one period.
+    Check(audioRepeatTrackObj.Clips.SetArrangementLoop(audioRepeatClip, 0, 1, 0, 4, checkpoint: true),
+        "looping the audio clip over 4 beats succeeds");
+    int splitAudioRight = audioRepeatTrackObj.Clips.Split(audioRepeatClip, 2.0);
+    Check(splitAudioRight == 1 && audioRepeatTrackObj.Clips.GetAudioLoopTiming(splitAudioRight) is not null,
+        "splitting the looped audio clip saves fade timing on the right piece");
+    audioRepeatArrangement.Refresh();
+    Pump();
+    DragAudioEdge(AudioUpperAt(4.99), AudioUpperAt(2.99));
+    Check(audioRepeatTrackObj.Clips.GetArrangementLoop(splitAudioRight) == (0.0, 1.0, 1.0)
+        && audioRepeatTrackObj.Clips.GetAudioLoopTiming(splitAudioRight) is not null,
+        "shrinking a split audio loop piece to one period preserves its loop and saved fade timing");
+    audioRepeatHost.Close();
 
     return failures == 0 ? 0 : 1;
 }
@@ -1190,6 +1380,74 @@ if (args.Contains("--piano-roll-follow"))
     meterHost.MouseUp(markerDragTo, Avalonia.Input.MouseButton.Left);
     Pump();
     meterHost.Close();
+
+    // Follow Playhead and Show Playhead extend the arrangement range beyond the last clip during playback/recording.
+    using var emptyEngine = new Engine();
+    emptyEngine.Tracks.AddAudio();
+    var extArr = new ArrangementView(emptyEngine) { FollowPlayhead = true };
+    var extHost = new Window { Width = 900, Height = 500, Content = extArr };
+    extHost.Show();
+    extArr.Refresh();
+    Pump();
+    var extLanes = Prop<Control>(extArr, "_lanes");
+    var extScroll = Prop<ThinScrollBar>(extArr, "_hScroll");
+    var extRange = Prop<TextBlock>(extArr, "_overviewRange");
+    double initialEnd = extArr.TimelineEndBeat;
+    string initialRangeText = extRange.Text ?? "";
+    bool ExtCentered(double beat)
+        => Math.Abs(extArr.ScrollBeats - Math.Max(0, beat - extLanes.Bounds.Width / (2.0 * extArr.PixelsPerBeat))) < 1e-3;
+    extArr.SetPlayheadFrame(120, 120, true);
+    Pump();
+    Check(extArr.TimelineEndBeat > 120 && extArr.PlayheadOffscreen() == 0 && ExtCentered(120)
+          && extScroll.Maximum >= extArr.ScrollBeats && Math.Abs(extScroll.Value - extArr.ScrollBeats) < 1e-6
+          && (extRange.Text ?? "") != initialRangeText,
+        "Follow Playhead extends arrangement range, updates overview bar count, and keeps playhead centered beyond the end");
+    extArr.SetPlayheadFrame(220, 220, true);
+    Pump();
+    Check(extArr.TimelineEndBeat > 220 && extArr.PlayheadOffscreen() == 0 && ExtCentered(220),
+        "Follow Playhead continues scrolling as playback/recording advances further");
+    double stoppedScroll = extArr.ScrollBeats;
+    double stoppedEnd = extArr.TimelineEndBeat;
+    extArr.SetPlayheadFrame(220, 220, false);
+    extArr.Refresh();
+    Pump();
+    Check(Math.Abs(extArr.ScrollBeats - stoppedScroll) < 1e-6 && extArr.TimelineEndBeat >= stoppedEnd,
+        "stopping and refreshing without new clips keeps the extended arrangement view in place");
+    extArr.SetPlayheadFrame(340, 340, false);
+    Check(extArr.RevealPlayhead() && extArr.TimelineEndBeat > 340 && extArr.PlayheadOffscreen() == 0,
+        "Show Playhead extends arrangement range to reveal a playhead beyond the end");
+    // Switching or creating a project reuses the same engine: ResetFollowRange drops the extension and resets scroll.
+    extArr.ResetFollowRange();
+    extArr.Refresh();
+    Pump();
+    Check(extArr.TimelineEndBeat == initialEnd && extArr.ScrollBeats == 0,
+        "ResetFollowRange restores default arrangement end and scroll when loading a new project");
+    extHost.Close();
+
+    // Changing-tempo arrangement (TempoAxis): Follow Playhead and Show Playhead keep the playhead on screen beyond the end.
+    using var tempoEngine = new Engine();
+    tempoEngine.Tracks.AddAudio();
+    int tempoLane = tempoEngine.MasterTrack.Automation.Add(Nota.Engine.AutomationTarget.Tempo);
+    tempoEngine.MasterTrack.Automation.SetPoints(tempoLane,
+        [new(0, 120f), new(32, 60f), new(96, 180f)]);
+    var tempoArr = new ArrangementView(tempoEngine) { FollowPlayhead = true };
+    var tempoHost = new Window { Width = 900, Height = 500, Content = tempoArr };
+    tempoHost.Show();
+    tempoArr.Refresh();
+    Pump();
+    var tempoLanes = Prop<Control>(tempoArr, "_lanes");
+    var beatToXMethod = typeof(ArrangementView).GetMethod("BeatToX", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    double TempoBeatToX(double b) => (double)beatToXMethod.Invoke(tempoArr, [b])!;
+    tempoArr.SetPlayheadFrame(140, 140, true);
+    Pump();
+    Check(tempoEngine.Transport.IsTempoAutomated && tempoArr.TimelineEndBeat > 140 && tempoArr.PlayheadOffscreen() == 0
+          && Math.Abs(TempoBeatToX(140) - tempoLanes.Bounds.Width / 2.0) < 2.0,
+        "Follow Playhead centers playhead beyond the end on a tempo-automated timeline");
+    tempoArr.SetPlayheadFrame(260, 260, false);
+    Check(tempoArr.RevealPlayhead() && tempoArr.TimelineEndBeat > 260 && tempoArr.PlayheadOffscreen() == 0
+          && TempoBeatToX(260) >= 0 && TempoBeatToX(260) <= tempoLanes.Bounds.Width,
+        "Show Playhead reveals a playhead beyond the end on a tempo-automated timeline");
+    tempoHost.Close();
     return failures == 0 ? 0 : 1;
 }
 

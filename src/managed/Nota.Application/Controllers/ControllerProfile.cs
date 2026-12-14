@@ -19,7 +19,7 @@ namespace Nota.Application.Controllers;
 public enum ControllerProtocol { Generic, Mcu, Hui }
 public enum ProfileOrigin { Shipped, User }
 public enum ControlMessage { Cc, Cc14, Nrpn, Note, PitchBend }
-public enum EncoderMode { Absolute, RelativeTwos, RelativeSignBit, RelativeOffset }
+public enum EncoderMode { Absolute, RelativeTwos, RelativeSignBit, RelativeOffset, RelativeOffsetDirection }
 
 public enum ControlRoleKind
 {
@@ -292,7 +292,8 @@ public static class ProfileLoader
         EncoderMode? enc = (Str(c, "encoder") ?? "absolute") switch
         {
             "absolute" => EncoderMode.Absolute, "relative-twos" => EncoderMode.RelativeTwos,
-            "relative-signbit" => EncoderMode.RelativeSignBit, "relative-offset" => EncoderMode.RelativeOffset, _ => null,
+            "relative-signbit" => EncoderMode.RelativeSignBit, "relative-offset" => EncoderMode.RelativeOffset,
+            "relative-offset-direction" => EncoderMode.RelativeOffsetDirection, _ => null,
         };
         if (enc is null) { warn(Loc.F("controllers.profile.bad_encoder", i, Str(c, "encoder"))); return null; }
 
