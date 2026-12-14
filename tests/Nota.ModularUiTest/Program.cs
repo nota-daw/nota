@@ -57,12 +57,32 @@ if (args.Contains("--minilab"))
     Check(text.Contains("Bass"), "Volume mode shows the selected track");
     Tick(second.Id, 200);
     Check(text.Contains("Lead"), "Changing tracks refreshes the idle OLED in mixer mode");
+    var incoming = new List<(bool Note, int Channel, int Number, int Value)>();
+    learn.Incoming += (note, channel, number, value) => incoming.Add((note, channel, number, value));
+    Check(!learn.DispatchFromController(false, 0, 87, 127, feedback.Learned)
+        && incoming.Count == 0 && learn.RecentControls().Count == 0 && learn.EventCount == 0,
+        "Unmapped surface controls stay out of MIDI Learn activity");
     Check(learn.DispatchFromController(false, 0, 86, 127, feedback.Learned), "MIDI Learn handles the MiniLab CC");
+    Check(incoming.SequenceEqual([(false, 0, 86, 127)])
+        && learn.RecentControls().SequenceEqual([(false, 0, 86, 127, 1)]),
+        "A learned CC reaches scripts and Recent Controls once");
     Tick(second.Id, 300);
     Check(text.Contains("Bass") && text.Contains("100%") && applier.CurrentNormalized(target) == 1,
         "The OLED reads back the learned target on the other track");
     Tick(second.Id, 1800);
     Check(text.Contains("Lead"), "The OLED restores the current track after the learned value");
+    var other = MidiTarget.TrackPan(second.Id);
+    Invoke(learn, "Bind", new MidiBinding(other, "Pan"), MidiSourceKind.Cc, 0, 86, -1);
+    var applied = new List<MidiTarget>();
+    learn.DispatchFromController(false, 0, 86, 0, m => applied.Add(m.Target));
+    Check(applied.SequenceEqual([target, other]) && learn.EventCount == 2
+        && incoming.SequenceEqual([(false, 0, 86, 127), (false, 0, 86, 0)])
+        && learn.RecentControls().SequenceEqual([(false, 0, 86, 0, 2)]),
+        "A zero CC applies both mappings once and reports one movement");
+    Invoke(learn, "Bind", new MidiBinding(other, "Pan"), MidiSourceKind.Note, 1, 60, -1);
+    learn.DispatchFromController(true, 1, 60, 0);
+    Check(incoming.Count == 3 && incoming[^1] == (true, 1, 60, 0)
+        && learn.RecentControls().Count == 1, "Note releases reach scripts without adding discovery hits");
     feedback.Release();
     return failures;
 }
