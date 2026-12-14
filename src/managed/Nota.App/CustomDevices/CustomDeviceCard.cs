@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 //
-// The body both custom device cards share (specs/127): the knobs a device's script declares,
+// The body the custom device cards share (specs/127): the knobs a device's script declares,
 // in slot order; a status line when the device is not running (no script yet, a script this
 // Nota has not allowed, or stopped by a fault) with what to do. An audio effect sets its parts
-// in pressed-in sections and keeps Edit in its status line; a MIDI effect's card is plainer.
+// in pressed-in sections and keeps Edit in its status line; a MIDI effect's card is plainer;
+// an instrument's adds its sample rows under the knobs.
 
 using System;
 using System.Collections.Generic;
@@ -19,40 +20,52 @@ using static Nota.App.DeviceCardKit;
 
 namespace Nota.App.CustomDevices;
 
-/// <summary>How a card reads and writes its device's parameters (normalized 0–1).</summary>
+/// <summary>How a card reads and writes its device's parameters (normalized 0–1). Learn binds
+/// a knob to MIDI Learn; Fader, when set, keeps a knob current instead of the card.</summary>
 internal sealed record CustomParamAccess(
     Func<int, double> Get, Func<int, double> Default, Action<int, float> Set,
-    Action<int> Begin, Action<int> End, Func<int, MidiTarget> Learn);
+    Action<int> Begin, Action<int> End, Action<Knob, int, string> Learn,
+    Action<int, Knob, TextBlock, Func<float, string>>? Fader = null);
+
+/// <summary>What an instrument's card adds: rows under the knobs, kept current twice a second.</summary>
+internal sealed record CustomCardExtra(Control Bottom, Action Refresh);
 
 internal static class CustomDeviceCard
 {
     private const double CellW = 58;
 
     /// <summary>The card's body for the device at <paramref name="di"/> on <paramref name="chain"/>.</summary>
-    public static Control Build(DeviceCardContext ctx, int di, int chain, CustomParamAccess access, bool sections, Action? edit)
+    public static Control Build(DeviceCardContext ctx, int di, int chain, CustomParamAccess access, bool sections, Action? edit,
+        CustomCardExtra? extra = null)
     {
         var svc = CustomDeviceUi.Editing;
         var custom = CustomDeviceUi.Engine;
         int track = ctx.TrackId;
         // A device just added has never had a script: it starts with the starter, part of the add.
         if (svc is not null && custom is not null && IsZero(custom.GetFingerprint(track, di, chain: chain)))
-            svc.Apply(track, di, svc.StarterScript(chain), checkpoint: false, chain);
+            svc.Apply(track, di, svc.StarterScript(di, chain), checkpoint: false, chain);
         var defs = svc?.ParamsOf(track, di, chain) ?? [];
-        var state = new CardState(ctx, svc, custom, track, di, chain);
+        bool instrument = CustomDeviceKinds.KindAt(di, chain) == 2;
+        var state = new CardState(ctx, svc, custom, track, di, chain, instrument, extra?.Refresh);
         var statusRow = state.StatusRow(sections, edit);
         var readouts = new List<Action>();
-        Control centre = defs.Count > 0 ? Knobs(defs, access, custom, track, di, chain, readouts) : NoParams();
-        var root = new DockPanel();
+        Control centre = defs.Count > 0 ? Knobs(defs, access, custom, track, di, chain, readouts) : NoParams(instrument);
+        var root = new DockPanel { Margin = new Thickness(instrument ? NotaSpace.DeviceInset : 0) };
         DockPanel.SetDock(statusRow, Dock.Top);
         root.Children.Add(statusRow);
+        if (extra is not null)
+        {
+            DockPanel.SetDock(extra.Bottom, Dock.Bottom);
+            root.Children.Add(extra.Bottom);
+        }
         root.Children.Add(sections ? Section(new Border { Padding = new Thickness(4), Child = centre }) : centre);
         state.Start(readouts);
         return root;
     }
 
-    private static Control NoParams() => new TextBlock
+    private static Control NoParams(bool instrument) => new TextBlock
     {
-        Text = Loc.T("custom.card.no_params"), FontSize = NotaType.RowLabel, Foreground = TextTertiary, TextWrapping = TextWrapping.Wrap,
+        Text = instrument ? Loc.T("custom.card.no_params_instrument") : Loc.T("custom.card.no_params"), FontSize = NotaType.RowLabel, Foreground = TextTertiary, TextWrapping = TextWrapping.Wrap,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
     };
 
@@ -80,9 +93,10 @@ internal static class CustomDeviceCard
         // The touch makes a drag one undo step and lets automation record it (specs/016).
         knob.GestureBegin += () => access.Begin(slot);
         knob.GestureEnd += () => access.End(slot);
-        MidiLearn.Bind(knob, access.Learn(slot), def.Name);
+        access.Learn(knob, slot, def.Name);
         if (def.Description.Length > 0) ToolTip.SetTip(knob, def.Description);
-        readouts.Add(() =>
+        if (access.Fader is { } fader) fader(slot, knob, value, _ => Text());
+        else readouts.Add(() =>
         {
             if (!knob.Dragging && Math.Abs(access.Get(slot) - knob.Value) > 1e-4) knob.Value = access.Get(slot);
             value.Text = Text();
@@ -103,7 +117,8 @@ internal static class CustomDeviceCard
 
     // The status line and what keeps the card current: the fault, trust, and (after an undo
     // elsewhere) the program the device's state asks for.
-    private sealed class CardState(DeviceCardContext ctx, ICustomDeviceEditing? svc, Nota.Engine.CustomDevices? custom, int track, int di, int chain)
+    private sealed class CardState(DeviceCardContext ctx, ICustomDeviceEditing? svc, Nota.Engine.CustomDevices? custom,
+        int track, int di, int chain, bool instrument, Action? slow)
     {
         private readonly TextBlock _status = new() { FontSize = NotaType.RowLabel, Foreground = TextSecondary, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         private readonly Button _turnOn = Ghost(Loc.T("custom.card.turn_on"));
@@ -156,7 +171,13 @@ internal static class CustomDeviceCard
             if (fp != custom.GetFingerprint(track, di, running: true, chain: chain)) svc?.Sync();
             if (fp != _lastFp) { _lastFp = fp; ctx.RequestRebuild(); return; }
             Refresh();
+            slow?.Invoke();
         }
+
+        // An instrument's status says "instrument" where an effect's says "effect".
+        private string Untrusted => instrument ? Loc.T("custom.card.untrusted_instrument") : Loc.T("custom.card.untrusted");
+        private string Missing => instrument ? Loc.T("custom.card.missing_instrument") : Loc.T("custom.card.missing");
+        private string NoProgram => instrument ? Loc.T("custom.card.no_program_instrument") : Loc.T("custom.card.no_program");
 
         private void Refresh()
         {
@@ -171,16 +192,16 @@ internal static class CustomDeviceCard
 
         private (string? Text, bool TurnOn, bool Allow) Describe(CustomFault f)
         {
-            if (svc?.NeedsTrust(track, di, chain) == true) return (Loc.T("custom.card.untrusted"), false, true);
+            if (svc?.NeedsTrust(track, di, chain) == true) return (Untrusted, false, true);
             bool missing = svc?.SourceOf(track, di, chain) is null && !IsZero(_lastFp);
             return f.State switch
             {
-                CustomFaultState.NoProgram when missing => (Loc.T("custom.card.missing"), false, false),
-                CustomFaultState.NoProgram => (Loc.T("custom.card.no_program"), false, false),
+                CustomFaultState.NoProgram when missing => (Missing, false, false),
+                CustomFaultState.NoProgram => (NoProgram, false, false),
                 CustomFaultState.Dropout => (Loc.F("custom.card.dropout", BarBeat(f.AtBeat), f.OverrunMs.ToString("0.0", NotaNum.Culture)), true, false),
                 CustomFaultState.NonFinite => (Loc.F("custom.card.non_finite", BarBeat(f.AtBeat)), true, false),
                 CustomFaultState.Overrun => (Loc.F("custom.card.overrun", BarBeat(f.AtBeat)), true, false),
-                CustomFaultState.Untrusted => (Loc.T("custom.card.untrusted"), false, true),
+                CustomFaultState.Untrusted => (Untrusted, false, true),
                 _ when svc?.DraftOf(track, di, chain) is not null => (Loc.T("custom.card.draft"), false, false),
                 _ => (null, false, false),
             };

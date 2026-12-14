@@ -14,6 +14,16 @@ public static class CustomDeviceKinds
 
     /// <summary>The chain a Custom MIDI effect sits on (0 is the audio-effect chain).</summary>
     public const int MidiChain = 1;
+
+    /// <summary>The engine's instrument kind for a Custom instrument.</summary>
+    public const int Instrument = 20;
+
+    /// <summary>The device index that names a track's instrument (on chain 0).</summary>
+    public const int InstrumentDevice = -1;
+
+    /// <summary>What a device at an index on a chain is: 0 an audio effect, 1 a MIDI effect, 2 an instrument.</summary>
+    public static int KindAt(int deviceIndex, int chain) =>
+        chain == MidiChain ? 1 : chain == 0 && deviceIndex == InstrumentDevice ? 2 : 0;
 }
 
 /// <summary>A parameter a device's script declares, as its card shows it.</summary>
@@ -31,11 +41,12 @@ public sealed record CustomCompletion(string Name, string Detail);
 /// <summary>What a custom device's card and editor need from its scripts (specs/127): its
 /// parameters, its script and draft, trust, and checking and applying a new script. A device
 /// is a track, its index on its chain, and the chain (<see cref="CustomDeviceKinds.MidiChain"/>
-/// for a MIDI effect, 0 for an audio effect).</summary>
+/// for a MIDI effect, 0 for an audio effect; a Custom instrument is device
+/// <see cref="CustomDeviceKinds.InstrumentDevice"/> on chain 0).</summary>
 public interface ICustomDeviceEditing
 {
-    /// <summary>The script a new device of a chain starts with.</summary>
-    string StarterScript(int chain);
+    /// <summary>The script a new device starts with.</summary>
+    string StarterScript(int deviceIndex, int chain);
 
     /// <summary>The device's parameters, in slot order; empty when its script is unknown.</summary>
     IReadOnlyList<CustomParamView> ParamsOf(int trackId, int deviceIndex, int chain);
@@ -66,8 +77,23 @@ public interface ICustomDeviceEditing
 
     /// <summary>The names the editor offers for any script on a chain: the library, the
     /// entry points and the parameter kinds.</summary>
-    IReadOnlyList<CustomCompletion> Completions(int chain);
+    IReadOnlyList<CustomCompletion> Completions(int deviceIndex, int chain);
 
     /// <summary>The parameters a script declares; null when it does not compile.</summary>
     IReadOnlyList<CustomCompletion>? ParamCompletions(string source);
+
+    /// <summary>The voices an instrument's script asks for; 0 when it is unknown.</summary>
+    int VoicesOf(int trackId, int deviceIndex, int chain);
+
+    /// <summary>The samples a track's Custom instrument declares, in slot order.</summary>
+    IReadOnlyList<string> SampleNamesOf(int trackId);
+
+    /// <summary>A sample slot's length in seconds; 0 when it is empty, null when its audio is missing.</summary>
+    double? SampleSeconds(int trackId, int slot);
+
+    /// <summary>Load an audio file into a sample slot; the reason when it cannot.</summary>
+    string? LoadSample(int trackId, int slot, string path);
+
+    /// <summary>Empty a sample slot.</summary>
+    void ClearSample(int trackId, int slot);
 }

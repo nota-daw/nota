@@ -43,15 +43,28 @@ public sealed partial class DspCompiler
     private readonly Dictionary<string, Expression> _consts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (int Index, bool Table)> _buffers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IFunction> _functions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _voiceState = new(StringComparer.Ordinal);    // instrument voice state slots
+    private readonly Dictionary<string, int> _samples = new(StringComparer.Ordinal);       // instrument sample slots
     private uint _siteSlots;
     private bool _sidechain;
     private bool _midi;
+    private bool _instrument;
+
+    public const int MaxVoices = 64;
+    public const int MaxSamples = 8;
 
     private static readonly System.Text.RegularExpressions.Regex MidiKindPattern =
         new(@"\bkind\s*:\s*[""']midi[""']", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly System.Text.RegularExpressions.Regex InstrumentKindPattern =
+        new(@"\bkind\s*:\s*[""']instrument[""']", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Whether a script declares a MIDI effect (kind: "midi"): which library it compiles against.</summary>
     public static bool IsMidi(string source) => MidiKindPattern.IsMatch(source);
+
+    /// <summary>The device kind a script declares: 0 audio effect, 1 MIDI effect, 2 instrument.
+    /// Which library it compiles against.</summary>
+    public static int KindOf(string source) =>
+        InstrumentKindPattern.IsMatch(source) ? 2 : MidiKindPattern.IsMatch(source) ? 1 : 0;
 
     private DspCompiler(DspIntrinsics lib)
     {
@@ -130,27 +143,87 @@ public sealed partial class DspCompiler
         }
         foreach (var key in parts.Keys)
             if (key is not ("kind" or "name" or "params" or "inputs" or "latency" or "card" or "init" or "block" or "process"
-                or "onNote" or "onNoteOff" or "onCC" or "onTick"))
+                or "onNote" or "onNoteOff" or "onCC" or "onTick" or "voices" or "voice"))
                 throw new DspError(parts[key], $"Unknown name \"{key}\".");
 
         string kind = parts.TryGetValue("kind", out var k) ? Text(k) : "audio";
-        if (kind == "instrument") throw new DspError(k, "Only audio and MIDI effects can be built in this version.");
-        if (kind is not ("audio" or "midi")) throw new DspError(k, "kind is \"audio\", \"midi\" or \"instrument\".");
+        if (kind is not ("audio" or "midi" or "instrument")) throw new DspError(k, "kind is \"audio\", \"midi\" or \"instrument\".");
         _midi = kind == "midi";
-        _program.Kind = (byte)(_midi ? 1 : 0);
+        _instrument = kind == "instrument";
+        _program.Kind = (byte)(_instrument ? 2 : _midi ? 1 : 0);
         // Each kind's own parts: an audio effect's in a MIDI effect, or the other way round.
         foreach (var (key, node) in parts)
         {
+            if (!_instrument && key is "voices" or "voice")
+                throw new DspError(node, $"{key} belongs to instruments: kind: \"instrument\".");
+            if (_instrument && key is "process" or "block" or "inputs" or "latency")
+                throw new DspError(node, key == "process"
+                    ? "An instrument plays its voices: write process() inside voice: { process() { … } }."
+                    : $"{key} belongs to audio effects; an instrument has init(), voices and voice: {{ … }}.");
+            if (_instrument && key is "onNote" or "onNoteOff" or "onCC" or "onTick")
+                throw new DspError(node, $"{key} belongs to MIDI effects; an instrument's voice has noteOn(), noteOff() and process().");
             if (_midi && key is "process" or "block" or "inputs" or "latency")
                 throw new DspError(node, $"{key} belongs to audio effects; a MIDI effect has onNote(n), onNoteOff(n) and onTick(t).");
-            if (!_midi && key is "onNote" or "onNoteOff" or "onCC" or "onTick")
+            if (!_midi && !_instrument && key is "onNote" or "onNoteOff" or "onCC" or "onTick")
                 throw new DspError(node, $"{key} belongs to MIDI effects: kind: \"midi\".");
             if (key == "onCC")
                 throw new DspError(node, "Controllers do not reach MIDI effects yet: onCC is not available in this version.");
         }
 
         _program.Name = parts.TryGetValue("name", out var n) ? Text(n) : "Custom";
-        return _midi ? BuildMidi(parts, topLevel) : BuildDevice(parts, topLevel);
+        return _instrument ? BuildInstrument(parts, topLevel) : _midi ? BuildMidi(parts, topLevel) : BuildDevice(parts, topLevel);
+    }
+
+    private DspCompileResult BuildInstrument(Dictionary<string, Node> parts, List<VariableDeclaration> topLevel)
+    {
+        foreach (var v in topLevel) ReadTopLevel(v);
+        if (parts.TryGetValue("params", out var ps)) ReadParams(ps);
+        double voices = parts.TryGetValue("voices", out var vc) ? ConstOf(vc) : 8;
+        if (voices != Math.Floor(voices) || voices is < 1 or > MaxVoices)
+            throw new DspError(vc, "voices is a whole number from 1 to 64.");
+        _program.Voices = (byte)voices;
+        if (!parts.TryGetValue("voice", out var voiceNode) || voiceNode is not ObjectExpression voice)
+            throw new DspError(parts.GetValueOrDefault("voice"), "An instrument plays a voice: voice: { process() { … } }.");
+        var voiceParts = new Dictionary<string, IFunction>(StringComparer.Ordinal);
+        foreach (var p in voice.Properties)
+        {
+            if (p is not Property { Computed: false } prop || KeyName(prop.Key) is not string key)
+                throw new DspError(p, "Objects cannot be created in a device.");
+            if (key is not ("noteOn" or "noteOff" or "process"))
+                throw new DspError(prop.Key, $"A voice has noteOn(), noteOff() and process(), not \"{key}\".");
+            voiceParts[key] = Function(prop.Value, key);
+        }
+        if (!voiceParts.TryGetValue("process", out var process))
+            throw new DspError(voice, "A voice needs process(): it returns the voice's sound, one number or [l, r].");
+
+        var init = parts.TryGetValue("init", out var i) ? Function(i, "init") : null;
+        if (init is not null) CollectInitState(init);
+        // Identifiers a voice's noteOn assigns without declaring them: one copy per voice.
+        if (voiceParts.TryGetValue("noteOn", out var on)) CollectVoiceState(on);
+        if (init is not null) CompileEntry(DspRole.Init, init);
+        if (voiceParts.TryGetValue("noteOn", out on)) CompileEntry(DspRole.VoiceOn, on);
+        if (voiceParts.TryGetValue("noteOff", out var off)) CompileEntry(DspRole.VoiceOff, off);
+        CompileEntry(DspRole.VoiceProcess, process);
+
+        byte[] bytes = _program.ToBytes();
+        return new DspCompileResult { Program = _program, Bytes = bytes };
+    }
+
+    /// <summary>Identifiers assigned in voice.noteOn without a declaration become voice state.</summary>
+    private void CollectVoiceState(IFunction noteOn)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in Walk((Node)noteOn.Body))
+        {
+            if (node is VariableDeclarator { Id: Identifier d }) declared.Add(d.Name);
+            if (node is AssignmentExpression { Left: Identifier t } && !declared.Contains(t.Name) && !Taken(t.Name)
+                && !_voiceState.ContainsKey(t.Name))
+            {
+                _voiceState[t.Name] = _program.VoiceState.Count;
+                _program.VoiceState.Add(0);
+                _program.VoiceStateNames.Add(t.Name);
+            }
+        }
     }
 
     private DspCompileResult BuildDevice(Dictionary<string, Node> parts, List<VariableDeclaration> topLevel)
@@ -320,6 +393,15 @@ public sealed partial class DspCompiler
                 _program.Buffers.Add(new DspBuffer(0, (byte)channels, seconds, Array.Empty<float>()));
                 continue;
             }
+            if (d.Init is CallExpression { Callee: Identifier { Name: "sample" } } sc)
+            {
+                if (!_instrument) throw new DspError(sc, "Samples belong to instruments: kind: \"instrument\".");
+                if (sc.Arguments.Count > 0) throw new DspError(sc, "sample() takes nothing: the user loads the sound on the device.");
+                if (_samples.Count >= MaxSamples) throw new DspError(sc, "An instrument has at most 8 samples.");
+                _samples[name] = _samples.Count;
+                _program.SampleNames.Add(name);
+                continue;
+            }
             if (d.Init is CallExpression { Callee: Identifier { Name: "table" } } tc)
             {
                 _buffers[name] = (_program.Buffers.Count, true);
@@ -376,7 +458,7 @@ public sealed partial class DspCompiler
     }
 
     private bool Taken(string name) => _params.ContainsKey(name) || _state.ContainsKey(name) || _consts.ContainsKey(name)
-        || _buffers.ContainsKey(name) || _functions.ContainsKey(name);
+        || _buffers.ContainsKey(name) || _functions.ContainsKey(name) || _voiceState.ContainsKey(name) || _samples.ContainsKey(name);
 
     // ---- constants -------------------------------------------------------------------
 
@@ -394,7 +476,9 @@ public sealed partial class DspCompiler
             case ParenthesizedExpression p: return TryConst(p.Expression, vars, depth + 1);
             case Identifier id:
                 if (vars is not null && vars.TryGetValue(id.Name, out double v)) return v;
-                if (Local(id.Name) is not null || _params.ContainsKey(id.Name) || _state.ContainsKey(id.Name)) return null;
+                if (Local(id.Name) is not null || _params.ContainsKey(id.Name) || _state.ContainsKey(id.Name)
+                    || _voiceState.ContainsKey(id.Name))
+                    return null;
                 if (DspIntrinsics.Constants.TryGetValue(id.Name, out double c)) return c;
                 if (_consts.TryGetValue(id.Name, out var e)) return TryConst(e, vars, depth + 1);
                 return null;

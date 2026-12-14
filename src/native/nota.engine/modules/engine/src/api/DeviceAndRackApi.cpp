@@ -326,6 +326,8 @@ customdevice::ICustomDevice* Engine::Device::custom() const {
     if (!resolve(p, idx)) return nullptr;
     if (family_ == engine::DeviceFamily::MidiEffect)
         return customdevice::asCustomDevice(p->runtime.devices().midiDeviceAt(trackId_, idx));
+    if (family_ == engine::DeviceFamily::Instrument)
+        return customdevice::asCustomDevice(p->runtime.devices().editStateInstrument(trackId_, idx, -1));
     if (family_ != engine::DeviceFamily::AudioEffect) return nullptr;
     return customdevice::asCustomDevice(p->runtime.devices().deviceAt(trackId_, idx));
 }

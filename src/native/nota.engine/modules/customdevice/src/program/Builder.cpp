@@ -86,7 +86,7 @@ std::vector<uint8_t> ProgramBuilder::bytes() const {
     w.put<uint16_t>(kFormatVersion);
     w.put<uint8_t>(kind_);
     w.put<uint8_t>(0);
-    w.put<uint8_t>(0);
+    w.put<uint8_t>(voices_);
     w.put<uint32_t>(latency_);
     w.put<uint16_t>(9);
 
@@ -115,8 +115,9 @@ std::vector<uint8_t> ProgramBuilder::bytes() const {
 
     Writer stat;
     stat.put<uint32_t>(static_cast<uint32_t>(state_.size()));
-    stat.put<uint32_t>(0);
+    stat.put<uint32_t>(static_cast<uint32_t>(voiceState_.size()));
     for (const double v : state_) stat.put<double>(v);
+    for (const double v : voiceState_) stat.put<double>(v);
     w.section("STAT", stat);
 
     Writer buff;

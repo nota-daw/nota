@@ -48,6 +48,7 @@ public sealed partial class DspCompiler
         _f = new Frame { Role = role, At = fn as Node };
         int start = _program.Code.Count;
         if (fn is not null && IsEventRole(role)) BindEventParam(role, fn);
+        if (IsVoiceRole(role)) _f.Records["note"] = new Rec(RecordKind.Voice, -1, 0);
         if (fn is not null)
         {
             int inputs = role == DspRole.Process ? (_sidechain ? 4 : 2) : IsEventRole(role) ? fn.Params.Count : 0;
@@ -84,6 +85,9 @@ public sealed partial class DspCompiler
         DspRole.OnNoteOff => "onNoteOff",
         DspRole.OnTick => "onTick",
         DspRole.OnCc => "onCC",
+        DspRole.VoiceOn => "voice.noteOn",
+        DspRole.VoiceOff => "voice.noteOff",
+        DspRole.VoiceProcess => "voice.process",
         _ => "process",
     };
 
@@ -318,7 +322,7 @@ public sealed partial class DspCompiler
             inline.Exits.Add(Emit(DspOp.Jmpf));
             return;
         }
-        if (_f.Role != DspRole.Process)
+        if (_f.Role is not (DspRole.Process or DspRole.VoiceProcess))
         {
             if (value is not null) throw new DspError(at, $"{RoleName(_f.Role)}() returns nothing.");
             Emit(DspOp.Ret);
@@ -398,6 +402,10 @@ public sealed partial class DspCompiler
     {
         switch (target)
         {
+            case Identifier id when Record(id.Name) is { Kind: RecordKind.Voice }:
+                throw new DspError(id, "The voice's note is read only.");
+            case MemberExpression { Object: Identifier o } when Record(o.Name) is { Kind: RecordKind.Voice }:
+                throw new DspError(target, "The voice's note is read only.");
             case Identifier id when Record(id.Name) is not null:
                 throw new DspError(id, $"\"{id.Name}\" is a note and stays as it is; send a copy: send({{ ...{id.Name}, pitch: … }}).");
             case MemberExpression { Object: Identifier o } when Record(o.Name) is not null:
@@ -414,6 +422,12 @@ public sealed partial class DspCompiler
                     Emit(DspOp.Sts, value, 0, 0, (uint)slot);
                     return;
                 }
+                if (_voiceState.TryGetValue(id.Name, out int vslot))
+                {
+                    Emit(DspOp.Stv, value, 0, 0, (uint)VoiceSlot(id, vslot));
+                    return;
+                }
+                if (_samples.ContainsKey(id.Name)) throw new DspError(id, $"\"{id.Name}\" is a sample: the user loads it on the device.");
                 if (_params.ContainsKey(id.Name)) throw new DspError(id, $"\"{id.Name}\" is a parameter: the device reads it, the user sets it.");
                 if (_consts.ContainsKey(id.Name) || _buffers.ContainsKey(id.Name))
                     throw new DspError(id, $"\"{id.Name}\" is a constant.");
@@ -470,8 +484,12 @@ public sealed partial class DspCompiler
         string n = id.Name;
         if (Local(n) is int reg) return reg;
         if (Record(n) is Rec rec)
-            throw new DspError(id, rec.Kind == RecordKind.Tick ? $"\"{n}\" is the tick: use {n}.from and {n}.to (beats)."
-                : $"\"{n}\" is a note: use its parts, {n}.pitch, {n}.velocity, {n}.at …");
+            throw new DspError(id, rec.Kind switch
+            {
+                RecordKind.Tick => $"\"{n}\" is the tick: use {n}.from and {n}.to (beats).",
+                RecordKind.Voice => $"\"{n}\" is the voice's note: use its parts, {n}.pitch, {n}.hz, {n}.gate …",
+                _ => $"\"{n}\" is a note: use its parts, {n}.pitch, {n}.velocity, {n}.at …",
+            });
         if (_params.TryGetValue(n, out var p))
         {
             int r = Temp();
@@ -490,6 +508,13 @@ public sealed partial class DspCompiler
             Emit(DspOp.Lds, r, 0, 0, (uint)slot);
             return r;
         }
+        if (_voiceState.TryGetValue(n, out int vslot))
+        {
+            int r = Temp();
+            Emit(DspOp.Ldv, r, 0, 0, (uint)VoiceSlot(id, vslot));
+            return r;
+        }
+        if (_samples.ContainsKey(n)) throw new DspError(id, $"\"{n}\" is a sample: play it with {n}.play(speed).");
         if (_consts.TryGetValue(n, out var ce))
         {
             if (_f.Inlines.Any(i => i.Name == "const " + n)) throw new DspError(id, "Recursion is not allowed.");
@@ -644,6 +669,8 @@ public sealed partial class DspCompiler
             Emit(DspOp.Tat, d, i, 0, (uint)buf.Index);
             return d;
         }
+        if (m is { Computed: false, Object: Identifier so, Property: Identifier sp } && _samples.TryGetValue(so.Name, out int sampleSlot))
+            return SampleCall(m, sampleSlot, so.Name, sp.Name, null, 1);
         if (m is { Computed: false, Object: Identifier o } && _params.ContainsKey(o.Name))
             throw new DspError(m, $"\"{o.Name}\" is a number: it has no parts.");
         throw new DspError(m, "Objects cannot be created in a device.");
@@ -672,6 +699,9 @@ public sealed partial class DspCompiler
 
     private int Call(CallExpression call, int wanted)
     {
+        if (call.Callee is MemberExpression { Computed: false, Object: Identifier so, Property: Identifier sm }
+            && _samples.TryGetValue(so.Name, out int sampleSlot))
+            return SampleCall(call, sampleSlot, so.Name, sm.Name, call.Arguments, wanted);
         if (call.Callee is MemberExpression { Computed: false, Object: Identifier obj, Property: Identifier method }
             && _buffers.TryGetValue(obj.Name, out var buf))
             return BufferCall(call, buf.Index, buf.Table, obj.Name, method.Name);
@@ -758,6 +788,12 @@ public sealed partial class DspCompiler
         var values = new int[fn.Args.Count];
         for (int i = 0; i < fn.Args.Count; i++)
             values[i] = i < args.Count ? Expr((Expression)args[i]) : LoadConst(fn.Args[i].Default ?? 0);
+        return EmitIntrinsic(fn, values);
+    }
+
+    /// <summary>A call to an intrinsic whose argument values are in <paramref name="values"/>.</summary>
+    private int EmitIntrinsic(DspIntrinsic fn, int[] values)
+    {
         int inputs = _f.Top;
         for (int i = 0; i < fn.Args.Count; i++)
         {
@@ -771,6 +807,46 @@ public sealed partial class DspCompiler
         _siteSlots += (uint)fn.State;
         Emit(DspOp.Call, fn.Args.Count > 0 ? inputs : 0, outputs, 0, site);
         return outputs;
+    }
+
+    /// <summary>A voice's own value, which only its entries can reach.</summary>
+    private int VoiceSlot(Identifier id, int slot) => IsVoiceRole(_f.Role) ? slot
+        : throw new DspError(id, $"\"{id.Name}\" belongs to each voice: use it in voice.noteOn, noteOff or process.");
+
+    /// <summary>A sample slot's play, read, length or rate: its intrinsic with the slot first.</summary>
+    private int SampleCall(Node at, int slot, string name, string method, IReadOnlyList<Node>? args, int wanted)
+    {
+        string? fnName = (method, args is null) switch
+        {
+            ("play", false) => wanted == 2 ? "samplePlay2" : "samplePlay",
+            ("read", false) => "sampleRead",
+            ("length", true) => "sampleLength",
+            ("rate", true) => "sampleRate",
+            _ => null,
+        };
+        if (fnName is null || _lib.Find(fnName) is not DspIntrinsic fn)
+            throw new DspError(at, $"A sample plays with {name}.play(speed, loop) and reads with {name}.read(position, channel); "
+                + $"{name}.length and {name}.rate are its frames and its own sample rate.");
+        if (wanted > Math.Max(1, fn.Outputs))
+            throw new DspError(at, $"{name}.{method} gives {(method == "play" ? "one value, or two: const [l, r] = " + name + ".play(…)" : "one value")}.");
+        int given = args?.Count ?? 0;
+        int max = fn.Args.Count - 1, required = Math.Max(0, fn.Required - 1);
+        if (given < required || given > max)
+            throw new DspError(at, method switch
+            {
+                "play" => $"{name}.play takes (speed, loop): speed 1 is its own pitch, loop 1 repeats it.",
+                _ => $"{name}.read takes (position, channel): position in frames.",
+            });
+        if (args is not null)
+            foreach (var a in args)
+                if (a is SpreadElement) throw new DspError(a, "Lists cannot be created while the device runs.");
+        if (!IsVoiceRole(_f.Role) && method == "play")
+            throw new DspError(at, $"{name}.play belongs to the voice: call it in voice.process().");
+        var values = new int[fn.Args.Count];
+        values[0] = LoadConst(slot);
+        for (int i = 1; i < fn.Args.Count; i++)
+            values[i] = i - 1 < given ? Expr((Expression)args![i - 1]) : LoadConst(fn.Args[i].Default ?? 0);
+        return EmitIntrinsic(fn, values);
     }
 
     private int BufferCall(CallExpression call, int index, bool table, string name, string method)

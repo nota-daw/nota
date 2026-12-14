@@ -353,6 +353,8 @@ std::shared_ptr<dsp::Instrument> RackCore::makeInstrument(int32_t kind) {
     if (kind == 4) return std::make_shared<DrumRack>();
     // External MIDI never goes in a chain (specs/115): a chain's notes are the rack's own.
     if (kind == 19) return nullptr;
+    // A Custom instrument's script, samples and editor are the track's (specs/127): not yet a chain's.
+    if (kind == 20) return nullptr;
     return dsp::DeviceRegistry::createInstrument(kind);
 }
 

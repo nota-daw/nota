@@ -45,7 +45,7 @@ internal sealed class CustomDeviceBody : IDeviceBody
     {
         var e = ctx.EditEffect(deviceIndex);
         int track = ctx.TrackId, di = deviceIndex;
-        var access = new CustomParamAccess(slot => e.Get(slot), slot => e.Default(slot), e.Set, e.Begin, e.End, slot => MidiTarget.DeviceParam(track, di, slot));
+        var access = new CustomParamAccess(slot => e.Get(slot), slot => e.Default(slot), e.Set, e.Begin, e.End, (knob, slot, name) => MidiLearn.Bind(knob, MidiTarget.DeviceParam(track, di, slot), name));
         Action? edit = MainWindow.ScriptingOn ? () => Open(ctx.Tracks, CustomDeviceUi.Engine, track, di, null, ctx.RequestRebuild) : null;
         return CustomDeviceCard.Build(ctx, di, 0, access, sections: true, edit);
     }

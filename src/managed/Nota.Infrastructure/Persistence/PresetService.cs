@@ -23,7 +23,8 @@ public static class PresetService
 
     /// <summary>Snapshot a track's device (deviceIndex &lt; 0 = its instrument) into a preset.
     /// Returns null if the target has nothing capturable (e.g. a built-in synth).</summary>
-    public static PresetDocument? Capture(Track track, AudioIo audio, SampleProvenance samples, int deviceIndex, string displayName)
+    public static PresetDocument? Capture(Track track, AudioIo audio, SampleProvenance samples, int deviceIndex, string displayName,
+        IProjectCustomDevices? custom = null)
     {
         var devices = track.Devices;
         var doc = new PresetDocument { DisplayName = displayName, DeviceName = devices.GetAudioEffectName(deviceIndex) };
@@ -45,7 +46,7 @@ public static class PresetService
             // Pendulum, Operator, Flux, …) is a param-only synth and saves cleanly.
             {
                 int pc = devices.GetPluginParameterCount(-1);
-                if (pc <= 0) return null;
+                if (pc <= 0 && ik != (int)InstrumentKind.Custom) return null;   // a script may have no knobs
                 doc.Type = "builtin-instrument";
                 doc.BuiltinKind = ik;
                 doc.NamedParams = new Dictionary<string, float>(pc);
@@ -72,6 +73,8 @@ public static class PresetService
                     doc.StateBase64 = Convert.ToBase64String(devices.GetPluginState(-1));
                     doc.SamplerSource = SamplerPresetSource.Capture(audio, samples, sampler);
                 }
+                // A Custom instrument: its state, script and samples travel with the sound (specs/127).
+                if (ik == (int)InstrumentKind.Custom && !CaptureCustomInstrument(doc, track, custom)) return null;
                 if (ik == 10 && track.TryGetGrainInfo(out var grain))
                 {
                     doc.GrainRootNote = grain.RootNote;
@@ -421,7 +424,8 @@ public static class PresetService
         return ampKey is not null && named.TryGetValue(ampKey, out value);
     }
 
-    public static string Apply(PresetDocument doc, TrackCollection tracks, EditHistory history, SampleProvenance samples, Track? targetTrack = null)
+    public static string Apply(PresetDocument doc, TrackCollection tracks, EditHistory history, SampleProvenance samples, Track? targetTrack = null,
+        IProjectCustomDevices? custom = null)
     {
         switch (doc.Type)
         {
@@ -454,7 +458,7 @@ public static class PresetService
             }
             case "builtin-instrument":
             {
-                InstrumentKind kind = doc.BuiltinKind is >= 1 and <= 19
+                InstrumentKind kind = doc.BuiltinKind is >= 1 and <= 20
                     ? (InstrumentKind)doc.BuiltinKind : InstrumentKind.Synth;
                 Track track = tracks.AddInstrument(kind);
                 if (track.Id <= 0) return Loc.T("persistence.preset.failed_to_add_instrument");
@@ -467,6 +471,7 @@ public static class PresetService
                             && TrySamplerPresetParam(doc.BuiltinKind == SamplerModel.Kind, doc.NamedParams, pid, out var v))
                             devices.SetPluginParameter(-1, i, v);
                 }
+                if (doc.BuiltinKind == (int)InstrumentKind.Custom) return ApplyCustomInstrument(doc, track, custom, undoable: false);
                 if (doc.BuiltinKind == SamplerModel.Kind)
                     return SamplerPresetSource.Apply(doc, track, history, samples, undoable: false);
                 if (doc.BuiltinKind == Nota.Application.Twin.TwinMatrix.Kind) LoadTwinPatterns(doc, track);
@@ -736,12 +741,16 @@ public static class PresetService
         else track.Devices.SetPluginState(-1, state);
     }
 
-    public static string ApplyInPlace(PresetDocument doc, Track track, EditHistory history, SampleProvenance samples, int deviceIndex)
+    public static string ApplyInPlace(PresetDocument doc, Track track, EditHistory history, SampleProvenance samples, int deviceIndex,
+        IProjectCustomDevices? custom = null)
     {
         if (!track.IsAvailable) return Loc.T("common.select_a_track_first");
         var devices = track.Devices;
         switch (doc.Type)
         {
+            case "builtin-instrument" when doc.BuiltinKind == (int)InstrumentKind.Custom &&
+                devices.InstrumentKind == doc.BuiltinKind:
+                return ApplyCustomInstrument(doc, track, custom, undoable: true);
             case "builtin-instrument" when doc.BuiltinKind == SamplerModel.Kind &&
                 devices.InstrumentKind == SamplerModel.Kind && doc.StateBase64.Length != 0:
                 return SamplerPresetSource.Apply(doc, track, history, samples, undoable: true);
@@ -827,6 +836,43 @@ public static class PresetService
             default:
                 return Loc.T("persistence.preset.preset_cant_be_applied_in");
         }
+    }
+
+    // A Custom instrument's preset: the state (which names its program, values and samples),
+    // with the script and the samples it names. A script this Nota has not allowed stays off
+    // until the user allows it, as one from a project does.
+    private static bool CaptureCustomInstrument(PresetDocument doc, Track track, IProjectCustomDevices? custom)
+    {
+        if (custom is null) return false;
+        doc.StateBase64 = Convert.ToBase64String(track.Devices.GetPluginState(-1));
+        if (custom.CaptureDevice(track.Id, -1, 0) is { } sources)
+        {
+            doc.CustomScripts = new Dictionary<string, string>(sources.Scripts, StringComparer.Ordinal);
+            doc.CustomSamples = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (fp, wav) in sources.Samples) doc.CustomSamples[fp] = Convert.ToBase64String(wav);
+        }
+        return true;
+    }
+
+    private static string ApplyCustomInstrument(PresetDocument doc, Track track, IProjectCustomDevices? custom, bool undoable)
+    {
+        if (custom is null || string.IsNullOrEmpty(doc.StateBase64)) return Loc.T("persistence.preset.custom_unavailable");
+        byte[] state;
+        try { state = Convert.FromBase64String(doc.StateBase64); }
+        catch (FormatException) { return Loc.T("persistence.preset.custom_unavailable"); }
+        var sampleFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var (fp, wav) in doc.CustomSamples ?? [])
+        {
+            try { sampleFiles[fp] = Convert.FromBase64String(wav); }
+            catch (FormatException) { /* a damaged sample stays missing; the card says so */ }
+        }
+        custom.ApplySamples(sampleFiles);
+        // One undo step that swaps the whole state back (a Custom instrument has no edit state).
+        byte[] before = undoable ? track.Devices.GetPluginState(-1) : [];
+        track.Devices.SetPluginState(-1, state);
+        if (undoable) track.Rack.RecordChainInstrumentStateUndo(-1, before);
+        custom.Apply(doc.CustomScripts ?? new Dictionary<string, string>());
+        return "";
     }
 
     private static void ApplyState(DeviceChain devices, int deviceIndex, string base64)

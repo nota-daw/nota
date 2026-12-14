@@ -1796,7 +1796,7 @@
     "FLOW|Nota.App:Nota.App.WhatsNewWindow.AppendInlineMarkdown(Avalonia.Controls.TextBlock, string)|": 29,
     "FLOW|Nota.Presentation:Nota.Presentation.BrowserViewModel.Rebuild()|": 32,
     "FLOW|Nota.Presentation:Nota.Presentation.BrowserViewModel.RebuildVisible(int)|": 25,
-    "FLOW|Nota.Presentation:Nota.Presentation.DeviceInsertService.AddToTrack(Nota.Presentation.BrowserItem, int)|": 30,
+    "FLOW|Nota.Presentation:Nota.Presentation.DeviceInsertService.AddToTrack(Nota.Presentation.BrowserItem, int)|": 28,
     "FLOW|Nota.Presentation:Nota.Presentation.DeviceInsertService.ApplyPresetCore(Nota.Presentation.BrowserItem, Nota.Presentation.InsertTarget)|": 36,
     "FLOW|Nota.Presentation:Nota.Presentation.DeviceInsertService.InsertCore(Nota.Presentation.BrowserItem, Nota.Presentation.InsertTarget)|": 24,
     "FLOW|Nota.Presentation:Nota.Presentation.Pattern.PatternRowStore.Load(string, System.Func<int, int>)|": 22,

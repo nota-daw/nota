@@ -4,10 +4,12 @@
 // The custom device module's self-tests (specs/127 T079, T084): the verifier refuses every
 // broken shape, the interpreter computes what the instructions say, and the host swaps
 // programs, carries parameters, keeps state, and faults safely; a MIDI program places its
-// notes on the right sample and releases what it started (step 5). The smoke test runs them
-// through nota_engine_custom_self_test.
+// notes on the right sample and releases what it started (step 5); an instrument plays one
+// voice per note, steals as the built-ins do, follows MPE per note and plays loaded samples
+// (step 6). The smoke test runs them through nota_engine_custom_self_test.
 
 #include "devices/CustomAudioEffect.h"
+#include "devices/CustomInstrument.h"
 #include "devices/CustomMidiEffect.h"
 #include "intrinsics/IntrinsicRegistry.h"
 #include "nota/customdevice/CustomDeviceApi.h"
@@ -656,6 +658,173 @@ void midiCases(Report& r) {
     }
 }
 
+// An instrument whose voice plays note field `field` (times its gate when `gated`), on 4 voices.
+ProgramBuilder voiceProgram(NoteField field, bool gated = true, uint8_t voices = 4) {
+    B b(2);
+    b.voices(voices);
+    std::vector<Instr> code{B::op(Op::Ldev, 0, 0, 0, static_cast<uint32_t>(field))};
+    if (gated) {
+        code.push_back(B::op(Op::Ldev, 1, 0, 0, static_cast<uint32_t>(NoteField::Gate)));
+        code.push_back(B::op(Op::Mul, 0, 0, 1));
+    }
+    code.push_back(B::op(Op::Stout, 0, 0, 0, 0));
+    code.push_back(B::op(Op::Stout, 0, 0, 0, 1));
+    b.entry(Role::VoiceProcess, 2, code);
+    return b;
+}
+
+// The left channel of `frames` rendered samples (the last one when `last`).
+float renderLeft(CustomInstrument& d, int32_t frames, bool last = true) {
+    std::vector<float> out(static_cast<size_t>(frames) * 2, 0.0f);
+    d.render(out.data(), frames);
+    return last ? out[out.size() - 2] : out[0];
+}
+
+void instrumentCases(Report& r) {
+    LoadError e;
+    {
+        B none(2);
+        none.voices(4);
+        none.entry(Role::Init, 1, {B::op(Op::Nop)});
+        r.check(refusal(none) == ErrorCode::BadEntry, "an instrument needs voice.process()");
+        B zero = voiceProgram(NoteField::Pitch, false, 0);
+        r.check(refusal(zero) == ErrorCode::BadEntry, "an instrument has at least one voice");
+        B many = voiceProgram(NoteField::Pitch, false, 65);
+        r.check(refusal(many) == ErrorCode::BadEntry, "an instrument has at most 64 voices");
+        B input(2);
+        input.voices(4);
+        input.entry(Role::VoiceProcess, 1, {B::op(Op::Ldin, 0, 0, 0, 0)});
+        r.check(refusal(input) == ErrorCode::BadOpcode, "an instrument has no audio input");
+        B initVoice(2);
+        initVoice.voices(4);
+        initVoice.voiceState({0.0});
+        initVoice.entry(Role::Init, 1, {B::op(Op::Ldv, 0, 0, 0, 0)});
+        initVoice.entry(Role::VoiceProcess, 1, {B::op(Op::Nop)});
+        r.check(refusal(initVoice) == ErrorCode::BadOpcode, "voice state belongs to the voice entries");
+        B pastVoice(2);
+        pastVoice.voices(4);
+        pastVoice.voiceState({0.0});
+        pastVoice.entry(Role::VoiceProcess, 1, {B::op(Op::Ldv, 0, 0, 0, 1)});
+        r.check(refusal(pastVoice) == ErrorCode::BadIndex, "voice state past its slots is refused");
+        B outOn(2);
+        outOn.voices(4);
+        outOn.entry(Role::VoiceOn, 1, {B::op(Op::Stout, 0, 0, 0, 0)});
+        outOn.entry(Role::VoiceProcess, 1, {B::op(Op::Nop)});
+        r.check(refusal(outOn) == ErrorCode::BadOpcode, "only voice.process() plays audio");
+        B effect;
+        effect.voices(4);
+        effect.entry(Role::Process, 1, {B::op(Op::Nop)});
+        r.check(refusal(effect) == ErrorCode::BadEntry, "an effect has no voices");
+        r.check(refusal(voiceProgram(NoteField::Velocity)) == ErrorCode::None, "a voice program loads");
+    }
+    {
+        CustomInstrument d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000);
+        d.noteOn(60, 1.0f);
+        r.check(renderLeft(d, 64) == 0.0f && d.isIdle(), "with no program the instrument is silent");
+        d.setProgram(load(voiceProgram(NoteField::Velocity), e));
+        d.noteOn(60, 0.5f);
+        r.check(std::fabs(renderLeft(d, 64) - 0.5f) < 1e-6f && d.activeVoiceCount() == 1, "a note plays one voice");
+        d.noteOn(62, 0.5f);
+        d.noteOn(64, 0.5f);
+        d.noteOn(65, 0.5f);
+        r.check(
+            std::fabs(renderLeft(d, 64) - 2.0f) < 1e-6f && d.activeVoiceCount() == 4, "four notes play four voices");
+        d.noteOn(67, 0.25f);
+        r.check(std::fabs(renderLeft(d, 64) - 1.75f) < 1e-6f && d.activeVoiceCount() == 4,
+            "a fifth note steals the oldest voice");
+        d.noteOn(62, 1.0f);
+        r.check(std::fabs(renderLeft(d, 64) - 2.25f) < 1e-6f && d.activeVoiceCount() == 4,
+            "a held pitch retriggers its own voice");
+        d.noteOff(64);
+        d.noteOn(69, 0.125f);
+        r.check(std::fabs(renderLeft(d, 64) - 1.875f) < 1e-6f, "a released voice is stolen before a held one");
+        for (int32_t p : {62, 65, 67, 69}) d.noteOff(p);
+        r.check(renderLeft(d, 64) == 0.0f && !d.isIdle(), "released voices go quiet but still run");
+        renderLeft(d, 2400);
+        r.check(d.isIdle() && d.activeVoiceCount() == 0, "released voices end after 50 ms of silence");
+        auto copy = d.clone();
+        r.check(copy != nullptr && copy->kind() == kCustomInstrumentKind && asCustomDevice(copy.get()) != nullptr,
+            "a cloned instrument is a custom device too");
+    }
+    {
+        // MPE: a note's bend moves only its own voice.
+        CustomInstrument d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000);
+        d.setProgram(load(voiceProgram(NoteField::Hz, false), e));
+        d.noteOn(69, 1.0f);
+        d.noteOn(57, 1.0f);
+        r.check(std::fabs(renderLeft(d, 32) - 660.0f) < 1e-3f, "a voice's note.hz follows its pitch");
+        d.noteExpression(69, 0, 12.0f);
+        r.check(std::fabs(renderLeft(d, 32) - 1100.0f) < 1e-3f, "MPE bend moves only its own note");
+    }
+    {
+        // Voice state: noteOn keeps the pitch, process plays it; each voice has its own.
+        B b(2);
+        b.voices(2);
+        b.voiceState({0.0});
+        b.entry(Role::VoiceOn, 1, {B::op(Op::Ldev, 0, 0, 0, 0), B::op(Op::Stv, 0, 0, 0, 0)});
+        b.entry(Role::VoiceProcess, 1, {B::op(Op::Ldv, 0, 0, 0, 0), B::op(Op::Stout, 0, 0, 0, 0)});
+        CustomInstrument d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000);
+        d.setProgram(load(b, e));
+        d.noteOn(10, 1.0f);
+        d.noteOn(20, 1.0f);
+        r.check(std::fabs(renderLeft(d, 32) - 30.0f) < 1e-6f, "each voice keeps its own state");
+    }
+    {
+        // A loaded sample plays from its start for each note; an empty slot is silent.
+        B b(2);
+        b.voices(1);
+        const uint32_t slot = b.constant(0.0), speed = b.constant(1.0);
+        const uint32_t site = b.site("samplePlay");
+        b.entry(Role::VoiceProcess, 4,
+            {B::op(Op::Ldc, 0, 0, 0, slot), B::op(Op::Ldc, 1, 0, 0, speed), B::op(Op::Ldc, 2, 0, 0, slot),
+                B::op(Op::Call, 0, 3, 0, site), B::op(Op::Stout, 3, 0, 0, 0)});
+        CustomInstrument d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000);
+        d.setProgram(load(b, e));
+        d.noteOn(60, 1.0f);
+        r.check(renderLeft(d, 8) == 0.0f, "an empty sample slot is silent");
+        std::vector<float> ramp(100);
+        for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = static_cast<float>(i) / 100.0f;
+        uint8_t named[32] = {7, 1, 2};
+        r.check(d.setSample(0, ramp.data(), 100, 1, 48000.0, named), "a sample loads into slot 0");
+        r.check(!d.setSample(8, ramp.data(), 100, 1, 48000.0, nullptr), "there are eight slots");
+        {
+            uint8_t fp[32] = {};
+            const auto state = d.getState();
+            CustomInstrument restored;
+            restored.setState(state.data(), static_cast<int32_t>(state.size()));
+            r.check(restored.sampleFingerprint(0, 0, fp) && fp[0] == 7 && fp[2] == 2,
+                "the saved state names the sample it played");
+            r.check(restored.sampleFingerprint(0, 1, fp) && fp[0] == 0, "a restored state loads no audio by itself");
+        }
+        d.noteOn(62, 1.0f);
+        std::vector<float> out(20, 0.0f);
+        d.render(out.data(), 10);
+        r.check(std::fabs(out[0]) < 1e-6f && std::fabs(out[18] - 0.09f) < 1e-6f,
+            "a new note plays the sample from its start");
+    }
+    {
+        // A new program takes over: the old voices fade out over 10 ms, then nothing hangs.
+        CustomInstrument d;
+        d.setDropoutCheck(false);
+        d.setSampleRate(48000);
+        d.setProgram(load(voiceProgram(NoteField::Velocity), e));
+        d.noteOn(60, 1.0f);
+        renderLeft(d, 64);
+        d.setProgram(load(voiceProgram(NoteField::Velocity, true, 8), e));
+        const float fading = renderLeft(d, 64, false);
+        renderLeft(d, 480);
+        r.check(fading > 0.9f && renderLeft(d, 64) == 0.0f, "the old program's voices fade out on a swap");
+    }
+}
+
 } // namespace
 
 int32_t runSelfTests(std::string& report) {
@@ -664,6 +833,7 @@ int32_t runSelfTests(std::string& report) {
     interpreterCases(r);
     hostCases(r);
     midiCases(r);
+    instrumentCases(r);
     fuzzCases(r);
     return r.failures;
 }

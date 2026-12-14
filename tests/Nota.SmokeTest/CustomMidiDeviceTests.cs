@@ -84,7 +84,7 @@ internal static class CustomMidiDeviceTests
             (Midi("  onNote(n) { send(n.colour); },"), "A note has pitch, velocity, channel, at and id, not \"colour\"."),
             (Midi("  onTick(t) { send(t); },"), "A tick is not a note: send noteOn(pitch, velocity, at)."),
             ("export default device({ kind: \"audio\", process(l, r) { send(l); return l; } });", "send() is only available in a MIDI effect."),
-            ("export default device({ kind: \"instrument\" });", "Only audio and MIDI effects can be built in this version."),
+            ("export default device({ kind: \"instrument\" });", "An instrument plays a voice: voice: { process() { … } }."),
         ];
         foreach (var (source, message) in refusals)
         {

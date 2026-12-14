@@ -15,6 +15,9 @@ Sections    each: tag u32, length u32, payload
   CNST      f64 constants pool
   STAT      device state size (f64 slots), voice state size, initial values
   BUFF      buffers and tables: id, seconds or length, channels, init entry (tables)
+            (as built in step 6: an instrument's sample slots are not BUFF entries — they
+            are the device's, 0–7, read by the voice intrinsics `samplePlay`, `samplePlay2`,
+            `sampleRead`, `sampleLength`, `sampleRate` with the slot as first argument)
   INTR      intrinsic call sites: intrinsic id (from the catalogue), state offset, state size
   ENTR      entry points: role (init, block, process, onNote, onNoteOff, onCC, onTick,
             voiceOn, voiceOff, voiceProcess), code offset, register count, static cost

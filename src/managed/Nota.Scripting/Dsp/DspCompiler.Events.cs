@@ -15,7 +15,7 @@ public sealed partial class DspCompiler
 {
     private const int RecordFields = 6;
 
-    private enum RecordKind { Incoming, Tick, Registers }
+    private enum RecordKind { Incoming, Tick, Registers, Voice }
 
     private readonly record struct Rec(RecordKind Kind, int Base, int Depth);
 
@@ -30,7 +30,15 @@ public sealed partial class DspCompiler
         ["from"] = DspEventField.TickFrom, ["to"] = DspEventField.TickTo,
     };
 
+    private static readonly Dictionary<string, DspNoteField> VoiceFields = new(StringComparer.Ordinal)
+    {
+        ["pitch"] = DspNoteField.Pitch, ["hz"] = DspNoteField.Hz, ["velocity"] = DspNoteField.Velocity,
+        ["gate"] = DspNoteField.Gate, ["pressure"] = DspNoteField.Pressure, ["slide"] = DspNoteField.Slide,
+    };
+
     private static bool IsEventRole(DspRole role) => role is DspRole.OnNote or DspRole.OnNoteOff or DspRole.OnTick;
+
+    private static bool IsVoiceRole(DspRole role) => role is DspRole.VoiceOn or DspRole.VoiceOff or DspRole.VoiceProcess;
 
     private Rec? Record(string name) => _f.Records.TryGetValue(name, out var r) ? r : null;
 
@@ -51,6 +59,14 @@ public sealed partial class DspCompiler
         if (m is not { Object: Identifier o } || Record(o.Name) is not Rec rec) return null;
         if (m.Computed || m.Property is not Identifier field)
             throw new DspError(m, $"\"{o.Name}\" has named parts: {o.Name}.pitch, {o.Name}.velocity …");
+        if (rec.Kind == RecordKind.Voice)
+        {
+            if (!VoiceFields.TryGetValue(field.Name, out var vf))
+                throw new DspError(m.Property, $"A voice's note has pitch, hz, velocity, gate, pressure and slide, not \"{field.Name}\".");
+            int vr = Temp();
+            Emit(DspOp.Ldev, vr, 0, 0, (uint)vf);
+            return vr;
+        }
         var fields = rec.Kind == RecordKind.Tick ? TickFields : NoteFields;
         if (!fields.TryGetValue(field.Name, out var f))
             throw new DspError(m.Property, rec.Kind == RecordKind.Tick
@@ -65,6 +81,7 @@ public sealed partial class DspCompiler
     /// <summary>Build a record into fresh registers: a copy with changes, noteOn() or noteOff().</summary>
     private int RecordValue(Expression e)
     {
+        if (_instrument) throw new DspError(e, "Objects cannot be created in a device.");
         if (!_midi || !IsEventRole(_f.Role))
             throw new DspError(e, _midi ? "Notes are made and sent in onNote, onNoteOff and onTick."
                 : "Objects cannot be created in a device.");

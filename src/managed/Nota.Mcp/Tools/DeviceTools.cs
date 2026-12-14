@@ -111,7 +111,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
                 GroupRefusal.NotContiguous => "Not contiguous: the MIDI run must end at the instrument and the audio run start after it, and MIDI + audio effects need the instrument.",
                 GroupRefusal.RackInRun => "A rack can't go inside another rack.",
                 GroupRefusal.CantHost => "A MIDI Effect Rack holds built-in MIDI effects only.",
-                GroupRefusal.InstrumentCantNest => "An Instrument Rack can't go inside another Instrument Rack.",
+                GroupRefusal.InstrumentCantNest => "This instrument can't go in a rack chain (an Instrument Rack, or a Custom instrument, which stays on its own track).",
                 GroupRefusal.NotInstrumentTrack => "Only an instrument track has MIDI effects and an instrument.",
                 _ => "No such track or run.",
             });

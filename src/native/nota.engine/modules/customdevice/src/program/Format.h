@@ -25,6 +25,8 @@ inline constexpr int64_t kMaxCostPerCall = 65536;
 inline constexpr int64_t kMaxInstanceBytes = 1 << 20;
 inline constexpr int32_t kMaxParams = 64;
 inline constexpr int32_t kMaxTaps = 4;
+inline constexpr int32_t kMaxVoices = 64;
+inline constexpr int32_t kMaxSamples = 8; // sample slots an instrument can load (buffer_set)
 
 /// An event record in registers (MIDI programs): `send a` reads kRecordFields registers from
 /// a. The incoming event `ldev` reads has the same fields, then the tick's.
@@ -40,6 +42,17 @@ enum class EventField : uint32_t {
     Count = 8,
 };
 inline constexpr int32_t kRecordFields = 6;
+
+/// The voice's note an instrument's voice entries read with `ldev` (contracts/dsp-script.md).
+enum class NoteField : uint32_t {
+    Pitch = 0,    // 0..127
+    Hz = 1,       // with the note's MPE bend
+    Velocity = 2, // 0..1
+    Gate = 3,     // 1 while held, 0 once released
+    Pressure = 4, // MPE pressure 0..1
+    Slide = 5,    // MPE slide 0..1
+    Count = 6,
+};
 inline constexpr int32_t kEventFields = static_cast<int32_t>(EventField::Count);
 
 /// Opcodes. Append only: the managed emitter writes these numbers.
@@ -101,7 +114,9 @@ enum class Op : uint8_t {
     Mulc = 54,   // a = b * const[imm]
     Addc = 55,   // a = b + const[imm]
     Stoutm = 56, // output channel imm = a * b
-    Count = 57,
+    Ldv = 57,    // a = voiceState[imm] (instrument voice entries)
+    Stv = 58,    // voiceState[imm] = a (instrument voice entries)
+    Count = 59,
 };
 
 /// What `ldg` reads.
@@ -178,7 +193,7 @@ struct ProgramImage {
     std::vector<ParamDef> params;
     std::vector<double> constants;
     uint32_t deviceSlots = 0, voiceSlots = 0;
-    std::vector<double> stateInit;
+    std::vector<double> stateInit, voiceInit;
     std::vector<BufferDef> buffers;
     std::vector<SiteDef> sites;
     uint32_t siteStateSlots = 0;

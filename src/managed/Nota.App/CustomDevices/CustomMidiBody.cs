@@ -50,7 +50,7 @@ internal sealed class CustomMidiBody : IMidiDeviceBody
             (slot, v) => devices.SetMidiEffectParameter(di, slot, v),
             slot => automation.BeginWrite(AutomationTarget.MidiEffectParameter, di, slot, ""),
             slot => automation.EndWrite(AutomationTarget.MidiEffectParameter, di, slot, ""),
-            slot => MidiTarget.MidiDeviceParam(track, di, slot));
+            (knob, slot, name) => MidiLearn.Bind(knob, MidiTarget.MidiDeviceParam(track, di, slot), name));
         return CustomDeviceCard.Build(ctx, di, Chain, access, sections: false, edit: null);
     }
 }

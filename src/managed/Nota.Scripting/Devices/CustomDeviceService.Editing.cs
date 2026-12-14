@@ -14,10 +14,17 @@ public sealed partial class CustomDeviceService
 {
     private static readonly string[] AudioParts = ["process", "block", "init", "params", "card", "latency"];
     private static readonly string[] MidiParts = ["onNote", "onNoteOff", "onTick", "init", "params", "card"];
+    private static readonly string[] InstrumentParts = ["voices", "voice", "noteOn", "noteOff", "process", "init", "params", "card"];
+    private static readonly string[] VoiceNames = ["note", "pitch", "hz", "velocity", "gate", "pressure", "slide", "sample", "play", "read", "length", "rate"];
     private static readonly string[] EventNames = ["send", "noteOn", "noteOff", "beats", "pitch", "velocity", "channel", "at", "id"];
     private static readonly string[] ParamKinds = ["percent", "db", "hz", "ms", "cents", "noteValue", "number", "int", "choice", "toggle"];
 
-    string ICustomDeviceEditing.StarterScript(int chain) => chain == MidiChain ? MidiStarterScript : StarterScript;
+    string ICustomDeviceEditing.StarterScript(int deviceIndex, int chain) => KindAt(deviceIndex, chain) switch
+    {
+        1 => MidiStarterScript,
+        2 => InstrumentStarterScript,
+        _ => StarterScript,
+    };
 
     IReadOnlyList<CustomParamView> ICustomDeviceEditing.ParamsOf(int trackId, int deviceIndex, int chain) =>
         ParamsOf(trackId, deviceIndex, chain)
@@ -45,23 +52,38 @@ public sealed partial class CustomDeviceService
 
     // What the editor offers: the DSP library, the numbers every script can read, the entry
     // points, a MIDI effect's event names and the parameter kinds.
-    IReadOnlyList<CustomCompletion> ICustomDeviceEditing.Completions(int chain)
+    IReadOnlyList<CustomCompletion> ICustomDeviceEditing.Completions(int deviceIndex, int chain)
     {
-        bool midi = chain == MidiChain;
+        int kind = KindAt(deviceIndex, chain);
+        bool midi = kind == 1;
         var all = new List<CustomCompletion>();
-        foreach (var f in (midi ? MidiLibrary : Library).All)
+        foreach (var f in LibraryOfKind(kind).All)
             all.Add(new(f.Name, f.Name + "(" + string.Join(", ", f.Args.Select(ArgText)) + ")  " + f.Description));
         foreach (var (name, b) in DspIntrinsics.Builtins) all.Add(new(name, name + "(" + b.Args + ")"));
         foreach (var name in DspIntrinsics.Constants.Keys.Concat(DspIntrinsics.Globals.Keys)) all.Add(new(name, Loc.T("custom.editor.complete_value")));
-        foreach (var name in midi ? MidiParts : AudioParts) all.Add(new(name, Loc.T("custom.editor.complete_part")));
+        foreach (var name in kind switch { 1 => MidiParts, 2 => InstrumentParts, _ => AudioParts })
+            all.Add(new(name, Loc.T("custom.editor.complete_part")));
         if (midi)
             foreach (var name in EventNames) all.Add(new(name, Loc.T("custom.editor.complete_event")));
+        if (kind == 2)
+            foreach (var name in VoiceNames) all.Add(new(name, Loc.T("custom.editor.complete_voice")));
         foreach (var name in ParamKinds) all.Add(new(name, Loc.T("custom.editor.complete_param_kind")));
         return all;
     }
 
     IReadOnlyList<CustomCompletion>? ICustomDeviceEditing.ParamCompletions(string source) =>
         Compile(source).Program?.Params.Select(x => new CustomCompletion(x.Name, Loc.F("custom.editor.complete_param", x.Unit))).ToList();
+
+    int ICustomDeviceEditing.VoicesOf(int trackId, int deviceIndex, int chain) => ProgramOf(trackId, deviceIndex, chain)?.Voices ?? 0;
+
+    IReadOnlyList<string> ICustomDeviceEditing.SampleNamesOf(int trackId) =>
+        ProgramOf(trackId, InstrumentDevice)?.SampleNames ?? [];
+
+    double? ICustomDeviceEditing.SampleSeconds(int trackId, int slot) => SampleSeconds(trackId, slot);
+
+    string? ICustomDeviceEditing.LoadSample(int trackId, int slot, string path) => LoadSample(trackId, slot, path);
+
+    void ICustomDeviceEditing.ClearSample(int trackId, int slot) => ClearSample(trackId, slot);
 
     private static string ArgText(DspIntrinsicArg a) => a.Default is { } d ? a.Name + " = " + d.ToString("0.###") : a.Name;
 }

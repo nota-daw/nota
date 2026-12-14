@@ -2,7 +2,9 @@ path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/CustomDevices/CustomDeviceBody.cs	CustomDeviceBody	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/CustomDeviceCard.cs	CustomDeviceCard	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/CustomDeviceUi.cs	CustomDeviceUi	038-card-context	added	unreviewed	-	-	-	-
+src/managed/Nota.App/CustomDevices/CustomInstrumentCard.cs	CustomInstrumentCard	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/CustomMidiBody.cs	CustomMidiBody	038-card-context	added	unreviewed	-	-	-	-
+src/managed/Nota.App/CustomDevices/CustomSampleRows.cs	CustomSampleRows	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/CustomDevices/DeviceEditorWindow.cs	DeviceEditorWindow	038-card-context	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCardKit.cs	DeviceCardKit	028-chips	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/AutoFilterDeviceBody.cs	AutoFilterDeviceBody	037-effects	seed	unreviewed	-	-	-	-

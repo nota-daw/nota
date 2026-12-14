@@ -8,7 +8,8 @@
 // engine's verifier) and the first problem is marked on its line and said under the editor.
 // Apply is one undo step ("Edit custom device"). Unapplied text is kept per device while Nota
 // runs, so closing the window loses nothing. The window closes when its device goes away.
-// A Custom MIDI effect (step 5) opens the same window on the track's MIDI chain.
+// A Custom MIDI effect (step 5) opens the same window on the track's MIDI chain, a Custom
+// instrument (step 6) on the track's instrument (chain 0, device −1).
 
 using System;
 using System.Collections.Generic;
@@ -50,6 +51,12 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private bool _ok = true;
     private readonly TextBlock _cpuText = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextSecondary, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _cpu;
+    private readonly TextBlock _kindText = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextSecondary };
+
+    // The kind, and an instrument's voices as its applied script asks for them.
+    private void UpdateKind() => _kindText.Text = Midi ? Loc.T("custom.editor.kind_midi")
+        : Instrument ? Loc.F("custom.editor.kind_instrument", _svc.VoicesOf(_track, _device, _chain))
+        : Loc.T("custom.editor.kind");
 
     /// <summary>Open the editor for a custom device, or bring its window forward.</summary>
     public static void Show(ICustomDeviceEditing svc, Nota.Engine.CustomDevices custom, Nota.Engine.TrackCollection tracks, int trackId, int deviceIndex, Window? owner, Action applied, int chain = 0)
@@ -63,10 +70,12 @@ internal sealed class DeviceEditorWindow : NotaWindow
         if (owner is not null) w.Show(owner); else w.Show();
     }
 
-    // A device's identity on its chain; a MIDI effect's carries the top bit so the two never meet.
+    // A device's identity on its chain; a MIDI effect's carries the top bit so the two never
+    // meet; a track's instrument is −1 (it has one) while it is a Custom instrument.
     private static long IdOf(Nota.Engine.DeviceChain? devices, int index, int chain)
     {
         if (devices is null) return 0;
+        if (CustomDeviceKinds.KindAt(index, chain) == 2) return devices.InstrumentKind == CustomDeviceKinds.Instrument ? -1 : 0;
         if (chain != CustomDeviceKinds.MidiChain) return devices.GetAudioEffectId(index);
         return index >= 0 && index < devices.MidiEffectCount ? (long)(devices.GetMidiEffectIdentity(index) | (1UL << 63)) : 0;
     }
@@ -75,6 +84,8 @@ internal sealed class DeviceEditorWindow : NotaWindow
         : chain == CustomDeviceKinds.MidiChain ? devices.GetMidiEffectName(index) : devices.GetAudioEffectName(index);
 
     private bool Midi => _chain == CustomDeviceKinds.MidiChain;
+    private bool Instrument => CustomDeviceKinds.KindAt(_device, _chain) == 2;
+    private bool Audio => !Midi && !Instrument;
 
     private DeviceEditorWindow(ICustomDeviceEditing svc, Nota.Engine.CustomDevices custom, Nota.Engine.TrackCollection tracks, int trackId, int deviceIndex, Action applied, int chain)
     {
@@ -87,7 +98,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         var track = tracks.FindById(trackId);
         _id = IdOf(track?.Devices, deviceIndex, chain);
         _applied = applied;
-        _appliedText = svc.SourceOf(trackId, deviceIndex, chain) ?? svc.StarterScript(chain);
+        _appliedText = svc.SourceOf(trackId, deviceIndex, chain) ?? svc.StarterScript(deviceIndex, chain);
         Title = Loc.F("custom.editor.title", track?.Name ?? "", NameOf(track?.Devices, deviceIndex, chain));
         Width = 760;
         Height = 620;
@@ -105,9 +116,9 @@ internal sealed class DeviceEditorWindow : NotaWindow
         var tag = new Border
         {
             Background = NotaPalette.Well, CornerRadius = NotaRadius.Cell, Padding = new Thickness(6, 1), Margin = new Thickness(8, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = Midi ? Loc.T("custom.editor.kind_midi") : Loc.T("custom.editor.kind"), FontSize = NotaType.Caption, Foreground = NotaPalette.TextSecondary },
+            VerticalAlignment = VerticalAlignment.Center, Child = _kindText,
         };
+        UpdateKind();
         _apply = new Button { Content = Loc.T("custom.editor.apply"), Classes = { "primary" } };
         ToolTip.SetTip(_apply, Loc.T("custom.editor.apply_tip"));
         _apply.Click += (_, _) => Apply();
@@ -165,13 +176,13 @@ internal sealed class DeviceEditorWindow : NotaWindow
         _follow.Tick += (_, _) => Follow();
         _follow.Start();
         // The Assistant's "this device" follows the editor in front (research R21).
-        // The Assistant edits audio effects only for now; a MIDI editor leaves its focus alone.
-        Activated += (_, _) => { if (!Midi) AssistantFocus.Device = (_track, _device); };
+        // The Assistant edits audio effects only for now; another editor leaves its focus alone.
+        Activated += (_, _) => { if (Audio) AssistantFocus.Device = (_track, _device); };
         Closed += (_, _) =>
         {
             _check.Stop();
             _follow.Stop();
-            if (!Midi && AssistantFocus.Device == (_track, _device)) AssistantFocus.Device = null;
+            if (Audio && AssistantFocus.Device == (_track, _device)) AssistantFocus.Device = null;
         };
         KeyDown += (_, e) =>
         {
@@ -193,7 +204,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
 
     private IReadOnlyList<CompletionItem> Completions(string text)
     {
-        var all = _svc.Completions(_chain).Select(c => new CompletionItem(c.Name, c.Detail)).ToList();
+        var all = _svc.Completions(_device, _chain).Select(c => new CompletionItem(c.Name, c.Detail)).ToList();
         if (_svc.ParamCompletions(text) is { } now) _lastParams = now.Select(c => new CompletionItem(c.Name, c.Detail)).ToList();
         if (_lastParams is not null) all.AddRange(_lastParams);
         return all;
@@ -237,6 +248,7 @@ internal sealed class DeviceEditorWindow : NotaWindow
         }
         _appliedText = _code.Text;
         Drafts.Remove((_track, _id));
+        UpdateKind();
         UpdateState();
         _applied();
     }
@@ -261,12 +273,13 @@ internal sealed class DeviceEditorWindow : NotaWindow
     private bool Locate()
     {
         if (_id == 0 || _tracks.FindById(_track)?.Devices is not { } devices) return false;
+        if (Instrument) return IdOf(devices, _device, _chain) == _id;
         int count = Midi ? devices.MidiEffectCount : devices.AudioEffectCount;
         if (_device < count && IdOf(devices, _device, _chain) == _id) return true;
         for (int i = 0; i < count; i++)
         {
             if (IdOf(devices, i, _chain) != _id) continue;
-            if (IsActive && !Midi) AssistantFocus.Device = (_track, i);
+            if (IsActive && Audio) AssistantFocus.Device = (_track, i);
             _device = i;
             return true;
         }

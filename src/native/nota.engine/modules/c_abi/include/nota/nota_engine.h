@@ -1009,6 +1009,9 @@ NOTA_API int32_t nota_engine_add_mosaic_track(NotaEngine* engine);
 /* Adds an instrument track with the built-in Nota Twin (two-part morphing analog poly, kind 18).
  * id (>0). */
 NOTA_API int32_t nota_engine_add_twin_track(NotaEngine* engine);
+/* Adds an instrument track with a Custom instrument (a user's DSP script, kind 20, specs/127),
+ * silent until a program is set (nota_engine_custom_set, device -1). id (>0). */
+NOTA_API int32_t nota_engine_add_custom_instrument_track(NotaEngine* engine);
 /* Nota Mosaic's program — UTF-8 text (grammar in Mosaic.h). Set parses it and starts loading
  * its samples in the background (1 on success, 0 when the track isn't a Mosaic); checkpoint 1
  * makes it one undo step (the instrument is republished — sounding notes stop), 0 edits the
@@ -2677,7 +2680,7 @@ NOTA_API int32_t nota_track_unwrap_rack(NotaEngine* engine, int32_t track_id, in
  * Returns the rack's address (>= 0 audio effect, -1 the instrument, -1000 - i the i-th MIDI
  * effect) or: -2 bad run, -3 not contiguous / MIDI + audio effects without the instrument,
  * -4 a rack in the run, -5 a device the rack can't host, -6 an instrument a chain can't hold
- * (an Instrument Rack), -7 not an instrument track. Distinguish -1 (instrument) by the call. */
+ * (an Instrument Rack or a Custom instrument), -7 not an instrument track. Distinguish -1 (instrument) by the call. */
 NOTA_API int32_t nota_track_group_devices(NotaEngine* engine, int32_t track_id, int32_t midi_first, int32_t midi_count,
     int32_t with_instrument, int32_t fx_first, int32_t fx_count);
 /* Ungroup a one-chain rack (family 0 audio effect at index, 1 MIDI effect at index, 2 the
@@ -3896,8 +3899,9 @@ NOTA_API int32_t nota_gamepad_axis_values(NotaEngine* engine, int32_t pad, int32
 
 /* ---- Custom devices (specs/127 step 4) ------------------------------------ */
 /* A Custom device runs a device program compiled from a user's DSP script
- * (specs/127 contracts/device-program.md). chain: 0 audio effects (1 MIDI and 2 the
- * instrument come in later steps and are refused for now). Message thread unless noted. */
+ * (specs/127 contracts/device-program.md). chain 0 is the track's audio effects, and with
+ * device_index -1 its instrument; chain 1 its MIDI effects; 2 and up rack chains. Message
+ * thread unless noted. */
 typedef struct NotaCustomProgram NotaCustomProgram; /* opaque, owned by the caller until set */
 
 typedef struct NotaCustomError {
@@ -3923,6 +3927,22 @@ NOTA_API void nota_engine_custom_program_free(NotaCustomProgram* program); /* on
  * names the program to set again. NOTA_ERR_INVALID_ARG when the device is not a Custom device. */
 NOTA_API NotaResult nota_engine_custom_set(NotaEngine* engine, int32_t track_id, int32_t chain, int32_t device_index,
     NotaCustomProgram* program, int32_t checkpoint);
+
+/* Load audio into a Custom instrument's sample slot buffer_id (0–7): copied here, taken by the
+ * audio thread at its next block. frames 0 empties the slot. channels 1 or 2, interleaved.
+ * fingerprint32 (may be NULL) names the audio in the device's saved state, so a project or an
+ * undo can say which audio to load again; with frames 0 the slot is silent while its state
+ * still names that audio (missing here, loaded once found). At most 660 s at its rate (up to
+ * 384 kHz). Not an undo step. NOTA_ERR_INVALID_ARG when the device is not a Custom instrument
+ * or an argument is out of range. */
+NOTA_API NotaResult nota_engine_custom_buffer_set(NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index, int32_t buffer_id, const float* interleaved, int32_t frames, int32_t channels,
+    double sample_rate, const uint8_t* fingerprint32);
+/* A sample slot's fingerprint, 32 bytes into out32: which 0 the audio the device's state names,
+ * 1 the audio loaded now (all zero: none). When they differ, load the audio named by 0.
+ * Returns 1, or 0 when the device is not a Custom instrument. */
+NOTA_API int32_t nota_engine_custom_buffer_fingerprint(const NotaEngine* engine, int32_t track_id, int32_t chain,
+    int32_t device_index, int32_t buffer_id, int32_t which, uint8_t* out32);
 
 /* Fault state: 0 running, 1 non-finite, 2 dropout, 3 untrusted, 4 no program, 5 over-run;
  * -1 when the device is not a Custom device. *at_beat: where it happened; *overrun_ms for

@@ -58,6 +58,7 @@ float DeviceOps::instrumentParamDefault(int32_t t, int32_t p) const {
     if (!tr || !tr->instrument) return 0.0f;
     const int32_t kind = tr->instrument->kind();
     if (kind < 0 || tr->instrument->asRack() != nullptr) return tr->instrument->pluginParamGet(p); // plugin / rack
+    if (auto* custom = customdevice::asCustomDevice(tr->instrument.get())) return custom->paramDefault(p);
     // A fresh instance's values, read once per kind: a preset asks for every param it doesn't
     // name, and building an instrument per question (Nota Twin: ~900, each with its effect
     // devices) made applying a preset take tens of milliseconds. Message thread only.
