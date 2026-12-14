@@ -69,12 +69,12 @@ sealed class ReferenceResolver(string directory)
             if (target == tip) throw new InvalidDataException("A CI comparison requires a different revision.");
             // Only event-provided full SHAs may be fetched. Local checks never contact origin.
             if (Git("rev-parse", "--is-shallow-repository") == "true")
-                Git("fetch", "--no-tags", "--unshallow", "origin", target, topic ?? tip);
+                Git("fetch", "--quiet", "--no-tags", "--unshallow", "origin", target, topic ?? tip);
             if (context == "push")
             {
                 // A force-push can leave the before SHA outside the fetched branches.
                 try { Commit(target); }
-                catch (InvalidDataException) { Git("fetch", "--no-tags", "origin", target); }
+                catch (InvalidDataException) { Git("fetch", "--quiet", "--no-tags", "origin", target); }
             }
             basis = target;
             if (topic != null)
@@ -84,7 +84,10 @@ sealed class ReferenceResolver(string directory)
                 basis = Git("merge-base", target, topic);
             }
             else if (context == "workflow_dispatch")
+            {
+                Commit(target);
                 Git("merge-base", "--is-ancestor", target, tip);
+            }
         }
 
         var policy = Read(target);
