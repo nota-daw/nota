@@ -643,7 +643,7 @@ internal sealed class ControllerMappingWindow : NotaWindow
         var f = _listening.F!;
         bool slow = _halfOnly is null && (f.IsPair || f.Picture is PictogramKind.Knob or PictogramKind.Encoder or PictogramKind.Jog);
         bool button = f.Button || f.IsPair;
-        if (_catcher.Read(now, button, slow) is not { } c) return;
+        if (_catcher.Read(now, button, slow, _port.Name) is not { } c) return;
         if (c.Ambiguous) { _ambiguous = c; Render(); return; }
         Learned(c);
     }
