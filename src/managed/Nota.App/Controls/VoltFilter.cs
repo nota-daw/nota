@@ -20,8 +20,7 @@ namespace Nota.App;
     // cutoff, then (Tab) the resonance; double-click resets both (specs/035-typed-value-entry).
     internal sealed class VoltFilter : FilterGraphBase, IMidiLearnRegions, IValueEntryHost
     {
-        private readonly IAudioEngine _e;
-        private readonly int _t;
+        private readonly InstrumentCardEditing _edit;
         private (int i, string id) _freq, _reso;
         private int _type;
         private string _title = "FILTER 1";
@@ -35,7 +34,7 @@ namespace Nota.App;
         protected override double CutoffHz => FreqRange.Lo * Math.Pow(FreqRange.Hi / FreqRange.Lo, G(_freq));
         protected override double ResponseDb(double hz) => MagDb(hz, CutoffHz, G(_reso));
 
-        public VoltFilter(IAudioEngine e, int t) { _e = e; _t = t; MinWidth = 150; MinHeight = 96; ValueEntry.AttachHost(this); }
+        public VoltFilter(InstrumentCardEditing edit) { _edit = edit; MinWidth = 150; MinHeight = 96; ValueEntry.AttachHost(this); }
         public void Target(string title, (int, string) freq, (int, string) reso, int type)
         {
             if (title != _title || freq != _freq || reso != _reso) _fields = null;
@@ -50,7 +49,7 @@ namespace Nota.App;
             Field(_reso, "Reso", NotaNum.Pct),
         }.OfType<ValueField>().ToArray();
         private ValueField? Field((int i, string id) p, string name, Func<double, string> text) => p.i < 0 ? null
-            : ValueEntry.InstrumentParam(_e, _t, p.i, p.id, $"{NotaText.Label(_title)} · {name}", text, InvalidateVisual);
+            : ValueEntry.InstrumentParam(_edit, p.i, p.id, $"{NotaText.Label(_title)} · {name}", text, InvalidateVisual);
         public IReadOnlyList<ValueField>? FieldsAt(Point p) => AllFields.Count > 0 ? AllFields : null;
         public Rect AnchorOf(ValueField field)
         {
@@ -58,7 +57,7 @@ namespace Nota.App;
             return ValueEntry.Near(new Point(x0 + G(_freq) * (x1 - x0), top), Bounds.Size);
         }
         public void Refresh() => InvalidateVisual();
-        private float G((int i, string id) p) => p.i >= 0 ? _e.PluginParamGet(_t, -1, p.i) : 0f;
+        private float G((int i, string id) p) => p.i >= 0 ? _edit.Get(p.i) : 0f;
 
         // MIDI-learn: cutoff (X) and resonance (Y) are only set by dragging this pad, so
         // expose them as left (Cutoff) / right (Reso) halves that each learn one param.
@@ -66,8 +65,8 @@ namespace Nota.App;
         {
             var list = new List<(Rect, MidiTarget, string)>(2);
             var (x0, x1, top, bot) = Geo(); double w = (x1 - x0) / 2.0;
-            if (_freq.i >= 0) list.Add((new Rect(x0, top, w, bot - top), MidiTarget.PluginParam(_t, -1, _freq.i), $"{_title} · Cutoff"));
-            if (_reso.i >= 0) list.Add((new Rect(x0 + w, top, w, bot - top), MidiTarget.PluginParam(_t, -1, _reso.i), $"{_title} · Reso"));
+            if (_edit.LearnTarget(_freq.i) is { } cutoff) list.Add((new Rect(x0, top, w, bot - top), cutoff, $"{_title} · Cutoff"));
+            if (_edit.LearnTarget(_reso.i) is { } resonance) list.Add((new Rect(x0 + w, top, w, bot - top), resonance, $"{_title} · Reso"));
             return list;
         }
 
@@ -85,7 +84,7 @@ namespace Nota.App;
 
         private void Gest(bool begin)
         {
-            void G1((int i, string id) p) { if (p.i < 0) return; if (begin) _e.BeginAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, p.id); else _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, p.id); }
+            void G1((int i, string id) p) { if (p.i < 0) return; if (begin) _edit.Begin(p.id); else _edit.End(p.id); }
             G1(_freq); G1(_reso);
         }
         private const double DbTop = 12, DbBot = -48;   // the +12 … −48 dB range the graph has always shown
@@ -105,8 +104,8 @@ namespace Nota.App;
             var (x0, x1, top, bot) = Geo();
             double f = Math.Clamp((p.X - x0) / Math.Max(1, x1 - x0), 0, 1);
             double r = Math.Clamp(1 - (p.Y - top) / Math.Max(1, bot - top), 0, 1);
-            if (_freq.i >= 0) _e.PluginParamSet(_t, -1, _freq.i, (float)f);
-            if (_reso.i >= 0) _e.PluginParamSet(_t, -1, _reso.i, (float)r);
+            if (_freq.i >= 0) _edit.Set(_freq.i, (float)f);
+            if (_reso.i >= 0) _edit.Set(_reso.i, (float)r);
             InvalidateVisual();
         }
 

@@ -51,7 +51,7 @@ public partial class MainWindow
         var overrides = App.Services.GetRequiredService<ControllerOverrides>();
         overrides.LoadGlobal();
         _controllers.Overrides = overrides;
-        _controllerMenu = new ControllerContextMenu(_controllers, _devicePages, App.Services.GetRequiredService<Nota.Application.IAudioEngine>());
+        _controllerMenu = new ControllerContextMenu(_controllers, _devicePages, Engine.Tracks);
         _controllerMenu.Attach(this);   // the floating Mixer and the popped-out Devices attach on open
         _controllers.RunCommand = id => _commands.Run(id, onlyIfAvailable: true);
         _controllers.SessionShown = () => _session is { IsEffectivelyVisible: true };
@@ -74,7 +74,7 @@ public partial class MainWindow
         _devicePages.Changed += () => _controllers.RefreshFocus(force: true);
         if (_deviceChain is not null)
             _deviceChain.ControllerPagesRequested += device =>
-                _ = new DevicePageEditor(App.Services.GetRequiredService<Nota.Application.IAudioEngine>(), _devicePages, device, _devicePages).ShowDialog(this);
+                _ = new DevicePageEditor(Engine.Tracks, _devicePages, device, _devicePages).ShowDialog(this);
         var applier = App.Services.GetRequiredService<ControlApplier>();
 
         _controllerOverlay = NewControllerOverlay();
@@ -127,11 +127,10 @@ public partial class MainWindow
     // opened (FR-005) — so the knobs, the card mark and the readout all follow as on a click.
     internal bool StepControllerDevice(int delta)
     {
-        var engine = Engine;
         int track = _controllers?.Focused?.Address.TrackId ?? Timeline.SelectedTrackId;
         if (track <= 0 || _deviceChain is null) return false;
-        var current = _controllers?.Focused?.Address ?? FocusedDevice.DefaultFor(engine, track);
-        if (ChainOrder.Step(ChainOrder.Of(engine, track), current, delta) is not { } to) return false;
+        var current = _controllers?.Focused?.Address ?? FocusedDevice.DefaultFor(Engine.Tracks, track);
+        if (ChainOrder.Step(ChainOrder.Of(Engine.Tracks, track), current, delta) is not { } to) return false;
         if (current is not null && ChainOrder.TopLevel(current) == to && current.Rack is null) return false;
         if (_deviceChain.TrackId != track) ShowDevices(track, takeOverPanel: false);
         return _deviceChain.SelectAddress(to);
@@ -141,15 +140,15 @@ public partial class MainWindow
     // the first on the selected track's audio chain.
     private (int Track, int Device)? CustomScriptTarget()
     {
-        var engine = Engine;
         const int kind = CustomDevices.CustomDeviceBody.Kind;
         if (_controllers?.Focused?.Address is { Section: FocusSection.Audio, Rack: null } a && a.Index >= 0
-            && a.Index < engine.TrackDeviceCount(a.TrackId) && engine.TrackDeviceBuiltinKind(a.TrackId, a.Index) == kind)
+            && Engine.Tracks.FindById(a.TrackId)?.Devices is { } focusedDevices
+            && a.Index < focusedDevices.AudioEffectCount && focusedDevices.GetAudioEffectBuiltinKind(a.Index) == kind)
             return (a.TrackId, a.Index);
-        int track = Timeline.SelectedTrackId;
-        if (track <= 0) return null;
-        for (int d = 0; d < engine.TrackDeviceCount(track); d++)
-            if (engine.TrackDeviceBuiltinKind(track, d) == kind) return (track, d);
+        int trackId = Timeline.SelectedTrackId;
+        if (trackId <= 0 || Engine.Tracks.FindById(trackId)?.Devices is not { } devices) return null;
+        for (int d = 0; d < devices.AudioEffectCount; d++)
+            if (devices.GetAudioEffectBuiltinKind(d) == kind) return (trackId, d);
         return null;
     }
 
@@ -188,6 +187,6 @@ public partial class MainWindow
         }
         menu.Open(_controllerBtn);
 
-        int vmReturnCount() => _vm?.Engine.ReturnTrackCount ?? 0;
+        int vmReturnCount() => _vm?.Engine.Tracks.ReturnCount ?? 0;
     }
 }

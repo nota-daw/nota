@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,6 +16,7 @@ using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Localization;
+
 
 namespace Nota.App;
 
@@ -66,7 +68,7 @@ public sealed partial class PreferencesWindow
             ShowStatus("");
         }
 
-        var entries = PluginRows<PluginCatalogEntry>(entry =>
+        var entries = PluginRows<PluginEntry>(entry =>
         {
             string format = FormatName(entry.Format);
             var enabled = new CheckBox
@@ -201,7 +203,7 @@ public sealed partial class PreferencesWindow
     private static Control PluginHeader(string columns, params string[] labels)
         => ListRow(24, columns, labels.Select(label => PluginCell(label, header: true)).ToArray());
 
-    private static string PluginKind(PluginCatalogEntry entry)
+    private static string PluginKind(PluginEntry entry)
         => entry.IsInstrument ? Loc.T("common.instrument") : Loc.T("preferences.plugins.effect");
 
     private static TextBlock PluginCell(string text, bool header = false)

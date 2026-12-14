@@ -7,14 +7,15 @@
 
 using System.ComponentModel;
 using ModelContextProtocol.Server;
+using Nota.Engine;
 using Nota.Application;
 using Nota.Application.Twin;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class TwinTools(TrackCollection tracks, EditHistory history, IEngineDispatch dispatch, IArrangementRefresh refresh)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     public sealed record SideRow(string Id, string Name, string A, string B, bool Differs);
     public sealed record RouteRow(int Slot, string Source, string Destination, double DepthAPercent, double DepthBPercent);
@@ -41,11 +42,13 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         + "Morph 0 = side A, 1 = side B. Matrix: up to 64 routes per part, each a source, a destination and a depth per side "
         + "(−100..100 %); use set_twin_route.";
 
-    private Dictionary<string, int> Ids(int t)
+    private InstrumentEdit? Edit(int id) => tracks.FindById(id)?.Devices.EditInstrument();
+
+    private static Dictionary<string, int> Ids(InstrumentEdit instrument)
     {
-        int n = E.PluginParamCount(t, -1);
+        int n = instrument.Count;
         var m = new Dictionary<string, int>(n);
-        for (int i = 0; i < n; i++) m[E.PluginParamId(t, -1, i)] = i;
+        for (int i = 0; i < n; i++) m[instrument.Id(i)] = i;
         return m;
     }
 
@@ -58,21 +61,21 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         + "depth on A and on B in %), and an id guide for set_instrument_param_by_id. Null if the track isn't a Twin.")]
     public Task<TwinReading?> ReadTwin(int trackId, string part = "lo") => Read<TwinReading?>(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != TwinMatrix.Kind) return null;
+        if (Edit(trackId) is not { Kind: TwinMatrix.Kind } instrument) return null;
         if (part is not ("lo" or "up")) part = "lo";
-        var at = Ids(trackId);
-        float G(string id) => at.TryGetValue(id, out var i) ? E.PluginParamGet(trackId, -1, i) : 0f;
-        string Text(string id) => at.TryGetValue(id, out var i) ? E.PluginParamText(trackId, -1, i) : "";
+        var at = Ids(instrument);
+        float G(string id) => at.TryGetValue(id, out var i) ? instrument.Get(i) : 0f;
+        string Text(string id) => at.TryGetValue(id, out var i) ? instrument.Text(i) : "";
         var sound = new List<SideRow>();
         foreach (var id in MainIds)
         {
             string a = $"{part}.a.{id}", b = $"{part}.b.{id}";
-            string name = E.PluginParamName(trackId, -1, at[a]);
+            string name = instrument.Name(at[a]);
             int dot = name.IndexOf(" · ", StringComparison.Ordinal);
             sound.Add(new SideRow(id, dot >= 0 ? name[(dot + 3)..] : name, Text(a), Text(b), Math.Abs(G(a) - G(b)) > 1e-4f));
         }
-        var routes = TwinMatrix.Routes(E, trackId, part).Select(r => new RouteRow(r.Slot, TwinMatrix.Sources[r.Source],
-            TwinMatrix.DestinationName(E, trackId, r.Destination), Math.Round(r.DepthA * 100, 1), Math.Round(r.DepthB * 100, 1))).ToArray();
+        var routes = TwinMatrix.Routes(instrument, part).Select(r => new RouteRow(r.Slot, TwinMatrix.Sources[r.Source],
+            TwinMatrix.DestinationName(instrument, r.Destination), Math.Round(r.DepthA * 100, 1), Math.Round(r.DepthB * 100, 1))).ToArray();
         string mode = VoiceModes[Math.Clamp((int)Math.Round(G(part + ".voicemode") * 3), 0, 3)];
         int voices = 4 + Math.Clamp((int)Math.Round(G("voices") * 8), 0, 8);
         int layout = Math.Clamp((int)Math.Round(G("mode") * 2), 0, 2);
@@ -84,7 +87,7 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         string partName = part == "lo" ? "Lower" : "Upper";
         string layoutText = layout switch { 1 => $"Layer {lower} + {voices - lower}", 2 => $"Split at {parts.SplitKey} {lower} + {voices - lower}", _ => "Single" };
         string summary = $"Nota Twin · {layoutText} · {partName}: {mode} · morph {G(part + ".morph") * 100:0}% · {differing} of {sound.Count} main controls differ between A and B · {routes.Length} routes";
-        return new TwinReading(summary, Math.Round(G(part + ".morph") * 100, 1), mode, voices, E.InstrumentVoiceCount(trackId),
+        return new TwinReading(summary, Math.Round(G(part + ".morph") * 100, 1), mode, voices, instrument.VoiceCount,
             parts, sound.ToArray(), routes, Guide);
     });
 
@@ -95,10 +98,10 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         + "set, or an error line naming the ids it could not find.")]
     public Task<string> SetTwinMorphSide(int trackId, string side, string values, string part = "lo") => Mutate(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != TwinMatrix.Kind) return $"error: track {trackId} is not a Nota Twin";
+        if (Edit(trackId) is not { Kind: TwinMatrix.Kind } instrument) return $"error: track {trackId} is not a Nota Twin";
         side = side.Trim().ToLowerInvariant();
         if (side is not ("a" or "b") || part is not ("lo" or "up")) return "error: side a | b, part lo | up";
-        var at = Ids(trackId);
+        var at = Ids(instrument);
         var done = new List<string>();
         var bad = new List<string>();
         foreach (var raw in values.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
@@ -108,8 +111,8 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
             { bad.Add(raw.Trim()); continue; }
             string id = $"{part}.{side}.{kv[0].Trim()}";
             if (!at.TryGetValue(id, out var i)) { bad.Add(kv[0].Trim()); continue; }
-            PlugParam(trackId, -1, i, Math.Clamp(v, 0f, 1f));
-            done.Add($"{kv[0].Trim()}={E.PluginParamText(trackId, -1, i)}");
+            instrument.WriteParameters([(i, Math.Clamp(v, 0f, 1f))]);
+            done.Add($"{kv[0].Trim()}={instrument.Text(i)}");
         }
         return bad.Count > 0 ? $"error: unknown or malformed: {string.Join(", ", bad)}" + (done.Count > 0 ? $" (set {string.Join(", ", done)})" : "")
             : $"side {side.ToUpperInvariant()}: {string.Join(", ", done)}";
@@ -121,13 +124,13 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         + "destinations stay.")]
     public Task<string> CopyTwinSide(int trackId, string edit, string part = "lo") => Mutate(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != TwinMatrix.Kind) return $"error: track {trackId} is not a Nota Twin";
+        if (Edit(trackId) is not { Kind: TwinMatrix.Kind } instrument) return $"error: track {trackId} is not a Nota Twin";
         TwinSides.Edit? op = edit.Trim().ToLowerInvariant() switch
         {
             "a_to_b" => TwinSides.Edit.CopyAToB, "b_to_a" => TwinSides.Edit.CopyBToA, "swap" => TwinSides.Edit.Swap, _ => null,
         };
         if (op is null) return $"error: edit '{edit}' — use a_to_b, b_to_a or swap";
-        int n = TwinSides.Apply(E, trackId, op.Value, part);
+        int n = TwinSides.Apply(instrument, op.Value, part);
         return $"{edit}: {n} params";
     });
 
@@ -139,16 +142,16 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         + "steps set it), and whether the sequencer (or the arpeggiator) is on. Null if the track isn't a Twin.")]
     public Task<PatternReading?> GetTwinPattern(int trackId, int pattern = 1) => Read<PatternReading?>(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != TwinMatrix.Kind || pattern is < 1 or > TwinPatterns.Patterns) return null;
-        var set = TwinPatterns.FromState(E.GetPluginState(trackId, -1));
+        if (Edit(trackId) is not { Kind: TwinMatrix.Kind } instrument || pattern is < 1 or > TwinPatterns.Patterns) return null;
+        var set = TwinPatterns.FromState(instrument.CaptureState());
         if (set is null) return null;
         var p = set[pattern - 1];
-        var at = Ids(trackId);
+        var at = Ids(instrument);
         var rows = p.Steps.Take(p.Length).Select(TwinPatterns.StepText).ToArray();
         var lanes = p.Lanes.Where(l => l.Target >= 0)
-            .Select(l => $"{E.PluginParamId(trackId, -1, l.Target)} ({l.Values.Take(p.Length).Count(v => v != TwinPatterns.MotionUnset)} steps{(l.Smooth ? ", smooth" : "")})").ToArray();
-        bool on = E.PluginParamGet(trackId, -1, at["seq.on"]) >= 0.5f;
-        string kind = E.PluginParamGet(trackId, -1, at["seq.kind"]) >= 0.5f ? "arpeggiator" : "sequencer";
+            .Select(l => $"{instrument.Id(l.Target)} ({l.Values.Take(p.Length).Count(v => v != TwinPatterns.MotionUnset)} steps{(l.Smooth ? ", smooth" : "")})").ToArray();
+        bool on = instrument.Get(at["seq.on"]) >= 0.5f;
+        string kind = instrument.Get(at["seq.kind"]) >= 0.5f ? "arpeggiator" : "sequencer";
         return new PatternReading(pattern, p.Length, rows, lanes, on, kind);
     });
 
@@ -158,16 +161,16 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         + "play = true. One undo step. Returns 'pattern N: L steps' or an error naming the row it couldn't read.")]
     public Task<string> SetTwinPattern(int trackId, string rows, int pattern = 1, bool play = true) => Mutate(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != TwinMatrix.Kind) return $"error: track {trackId} is not a Nota Twin";
+        if (Edit(trackId) is not { Kind: TwinMatrix.Kind } instrument) return $"error: track {trackId} is not a Nota Twin";
         if (pattern is < 1 or > TwinPatterns.Patterns) return "error: pattern 1..8";
         var list = rows.Split(new[] { '\n', '|' }, StringSplitOptions.RemoveEmptyEntries).Select(r => r.Trim()).Where(r => r.Length > 0).ToList();
-        string err = TwinPatterns.WritePattern(E, trackId, pattern - 1, list);
+        string err = TwinPatterns.WritePattern(instrument, pattern - 1, list);
         if (err.Length > 0) return "error: " + err;
         if (play)
         {
-            var at = Ids(trackId);
-            PlugParam(trackId, -1, at["seq.on"], 1f);
-            PlugParam(trackId, -1, at["seq.pattern"], (pattern - 1) / 7f);
+            var at = Ids(instrument);
+            instrument.WriteParameters([(at["seq.on"], 1f)]);
+            instrument.WriteParameters([(at["seq.pattern"], (pattern - 1) / 7f)]);
         }
         return $"pattern {pattern}: {list.Count} steps";
     });
@@ -179,7 +182,7 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         + "sequencer does (Layer with Sequencer Target on one part; Split with the target on both parts, or a note on the other "
         + "side of the split key), and for a Twin on a rack chain.")]
     public Task<int> TwinPatternToClip(int trackId, int pattern = 1, int startBar = 1) => Mutate(() =>
-        E.TrackInstrumentKind(trackId) != TwinMatrix.Kind ? -1 : TwinPatterns.ToClip(E, trackId, pattern - 1, Math.Max(0, startBar - 1) * 4.0));
+        Edit(trackId) is not { Kind: TwinMatrix.Kind } instrument ? -1 : TwinPatterns.ToClip(instrument, pattern - 1, Math.Max(0, startBar - 1) * 4.0));
 
     [McpServerTool(Name = "copy_twin_part"), ToolSafety(Safety.Change), Description(
         "Copy or swap the two parts of a Nota Twin (kind 18), one undo step: edit 'lower_to_upper', 'upper_to_lower' or 'swap'. "
@@ -187,13 +190,13 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
         + "key, share) stays. Set mode to Layer / Split with set_instrument_param_by_id to hear the Upper part.")]
     public Task<string> CopyTwinPart(int trackId, string edit) => Mutate(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != TwinMatrix.Kind) return $"error: track {trackId} is not a Nota Twin";
+        if (Edit(trackId) is not { Kind: TwinMatrix.Kind } instrument) return $"error: track {trackId} is not a Nota Twin";
         TwinParts.Edit? op = edit.Trim().ToLowerInvariant() switch
         {
             "lower_to_upper" => TwinParts.Edit.CopyLowerToUpper, "upper_to_lower" => TwinParts.Edit.CopyUpperToLower, "swap" => TwinParts.Edit.Swap, _ => null,
         };
         if (op is null) return $"error: edit '{edit}' — use lower_to_upper, upper_to_lower or swap";
-        return $"{edit}: {TwinParts.Apply(E, trackId, op.Value)} params";
+        return $"{edit}: {TwinParts.Apply(instrument, op.Value)} params";
     });
 
     [McpServerTool(Name = "set_twin_route"), ToolSafety(Safety.Change), Description(
@@ -206,23 +209,23 @@ public sealed class TwinTools(IAudioEngine engine, IEngineDispatch dispatch, IAr
     public Task<string> SetTwinRoute(int trackId, string? source = null, string? destination = null, double depthA = 50,
         double? depthB = null, int? slot = null, bool remove = false, string part = "lo") => Mutate(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != TwinMatrix.Kind) return $"error: track {trackId} is not a Nota Twin";
+        if (Edit(trackId) is not { Kind: TwinMatrix.Kind } instrument) return $"error: track {trackId} is not a Nota Twin";
         if (part is not ("lo" or "up")) return $"error: part '{part}' — use lo or up";
         if (remove)
         {
             if (slot is not (>= 1 and <= TwinMatrix.Slots)) return "error: remove needs a slot 1..64";
-            TwinMatrix.Remove(E, trackId, slot.Value, part);
+            TwinMatrix.Remove(instrument, slot.Value, part);
             return $"slot {slot}: removed";
         }
         int src = Array.FindIndex(TwinMatrix.Sources, s => string.Equals(s, source?.Trim(), StringComparison.OrdinalIgnoreCase));
         if (src <= 0) return $"error: no source '{source}'";
         int dst = -1;
         for (int k = 1; k < TwinMatrix.DestinationCount && dst < 0; k++)
-            if (string.Equals(TwinMatrix.DestinationName(E, trackId, k), destination?.Trim(), StringComparison.OrdinalIgnoreCase)) dst = k;
+            if (string.Equals(TwinMatrix.DestinationName(instrument, k), destination?.Trim(), StringComparison.OrdinalIgnoreCase)) dst = k;
         if (dst <= 0) return $"error: no destination '{destination}'";
         float a = (float)Math.Clamp(depthA / 100, -1, 1), b = (float)Math.Clamp((depthB ?? depthA) / 100, -1, 1);
-        int got = TwinMatrix.Add(E, trackId, src, dst, a, b, part, slot ?? 0);
+        int got = TwinMatrix.Add(instrument, src, dst, a, b, part, slot ?? 0);
         return got < 0 ? "error: matrix full (64 routes) — remove one first"
-            : $"slot {got}: {TwinMatrix.Sources[src]} → {TwinMatrix.DestinationName(E, trackId, dst)} (A {a * 100:0}%, B {b * 100:0}%)";
+            : $"slot {got}: {TwinMatrix.Sources[src]} → {TwinMatrix.DestinationName(instrument, dst)} (A {a * 100:0}%, B {b * 100:0}%)";
     });
 }

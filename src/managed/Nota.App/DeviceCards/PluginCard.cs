@@ -21,6 +21,7 @@ using Avalonia.Media;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -29,18 +30,19 @@ internal readonly record struct PluginInfo(string Name, string Vendor, string Fo
 {
     /// <summary>Looks the device's plug-in up in the scanned catalog; falls back to the
     /// engine's name and the identifier's format prefix when it is not installed.</summary>
-    public static PluginInfo Of(IAudioEngine engine, int track, int deviceIndex)
+    public static PluginInfo Of(Track? track, int deviceIndex)
     {
-        string id = deviceIndex < 0 ? engine.TrackInstrumentPluginId(track) : engine.TrackDevicePluginId(track, deviceIndex);
-        string name = engine.DeviceName(track, deviceIndex), vendor = "", format = "";
+        if (track is null || !track.IsAvailable)
+            return new PluginInfo(deviceIndex < 0 ? "Plug-in instrument" : "Plug-in", "", "", deviceIndex < 0);
+        var devices = track.Devices;
+        string id = deviceIndex < 0 ? devices.InstrumentPluginId : devices.GetAudioEffectPluginId(deviceIndex);
+        string name = devices.GetAudioEffectName(deviceIndex), vendor = "", format = "";
         if (App.Services?.GetService(typeof(IPluginCatalog)) is IPluginCatalog cat && id.Length > 0
-            && cat.IndexOfId(id) is var ci and >= 0 && cat.Description(ci) is { } desc)
+            && cat.IndexOfId(id) is var ci and >= 0 && cat.Entry(ci) is { } entry)
         {
-            // "Name | Format | inst|fx | Manufacturer"
-            var parts = desc.Split('|');
-            if (parts.Length > 0 && parts[0].Trim().Length > 0) name = parts[0].Trim();
-            if (parts.Length > 1) format = parts[1].Trim();
-            if (parts.Length > 3) vendor = parts[3].Trim();
+            if (entry.Name.Length > 0) name = entry.Name;
+            format = entry.Format;
+            vendor = entry.Vendor;
         }
         if (format.Length == 0 && id.IndexOf('-') is var dash and > 0) format = id[..dash];
         if (format == "AudioUnit") format = "AU";
@@ -61,12 +63,12 @@ internal static class PluginCard
     {
         // Still loading, not responding or couldn't load (#979, specs/113): say so in place of the
         // card's body, with what can be done about it.
-        if (LoadState(ctx.Engine, ctx.TrackId, di) is var ls && ls != PluginLoadState.Loaded)
-            return Section(LoadColumn(ctx, di, info, ls));
+        var devices = ctx.Devices;
+        if (LoadState(devices, di) is var ls && ls != PluginLoadState.Loaded)
+            return Section(LoadColumn(ctx, devices, di, info, ls));
         if (state.Mini) return new Panel { Children = { Backdrop(ctx, di), Section(InfoColumn(ctx, di, info, mini: true), filled: false) } };
 
-        var e = ctx.Engine; int t = ctx.TrackId;
-        bool sidechain = di >= 0 && e.DeviceAcceptsSidechain(t, di);
+        bool sidechain = di >= 0 && devices?.DoesAudioEffectAcceptSidechain(di) == true;
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(sidechain ? $"{InfoW},*,{ScW}" : $"{InfoW},*"), ColumnSpacing = 5 };
         // The section draws only its edge here: the backdrop paints the section's surface,
         // then the window picture and the wash, so the fill doesn't cover the picture.
@@ -84,16 +86,17 @@ internal static class PluginCard
     /// by the card's device refresher (a new capture lands when the window is hidden).</summary>
     public static Control Backdrop(DeviceCardContext ctx, int di)
     {
-        var b = new PluginPreviewBackdrop(ctx.Engine, ctx.TrackId, di);
+        var b = new PluginPreviewBackdrop(ctx.Devices, di);
         ctx.AddDeviceRefresher(b.Sync);
         return b;
     }
 
     // ---- a plug-in that hasn't loaded (yet) --------------------------------------
 
-    private static PluginLoadState LoadState(IAudioEngine e, int t, int di)
+    private static PluginLoadState LoadState(DeviceChain? devices, int di)
     {
-        try { return e.DevicePluginLoadState(t, di); }
+        if (devices is null) return PluginLoadState.Loaded;
+        try { return devices.GetPluginLoadStatus(di).State; }
         catch { return PluginLoadState.Loaded; }   // the device is gone (the card is about to rebuild)
     }
 
@@ -111,9 +114,8 @@ internal static class PluginCard
         _ => "",
     };
 
-    private static Control LoadColumn(DeviceCardContext ctx, int di, PluginInfo info, PluginLoadState shown)
+    private static Control LoadColumn(DeviceCardContext ctx, DeviceChain? devices, int di, PluginInfo info, PluginLoadState shown)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
         var name = new TextBlock
         {
             Text = info.Name, FontSize = NotaType.Heading, FontWeight = FontWeight.SemiBold, Foreground = TextPrimary,
@@ -134,7 +136,15 @@ internal static class PluginCard
             Foreground = trouble ? NotaPalette.Warning : TextSecondary,
         };
         string reason = "";
-        try { reason = ReasonText(e.DevicePluginLoadReasonCode(t, di), e.DevicePluginLoadReasonArg(t, di)); } catch { }
+        if (devices is not null)
+        {
+            try
+            {
+                var status = devices.GetPluginLoadStatus(di);
+                reason = ReasonText((PluginLoadReason)status.ReasonCode, status.ReasonArgument ?? "");
+            }
+            catch { }
+        }
         var detail = new TextBlock
         {
             Text = reason.Length > 0 ? reason : shown == PluginLoadState.Failed ? ""
@@ -146,7 +156,7 @@ internal static class PluginCard
         var actions = new StackPanel { Spacing = 5 };
         void Act(PluginLoadAction a)
         {
-            try { e.DevicePluginLoadAction(t, di, a); e.ServicePluginLoads(); }
+            try { devices?.PerformPluginLoadAction(di, (int)a); ctx.ServicePluginLoads(); }
             catch (Exception ex) { ctx.Status(ex.Message); }
             ctx.RequestRebuild();
         }
@@ -169,7 +179,7 @@ internal static class PluginCard
         // The load moves on without the card: rebuild once its state does (loaded → the real card).
         ctx.AddDeviceRefresher(() =>
         {
-            if (LoadState(e, t, di) != shown) ctx.RequestRebuild();
+            if (LoadState(devices, di) != shown) ctx.RequestRebuild();
         });
 
         var col = new DockPanel { LastChildFill = true };
@@ -183,7 +193,7 @@ internal static class PluginCard
 
     private static Control InfoColumn(DeviceCardContext ctx, int di, PluginInfo info, bool mini)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
+        var devices = ctx.Devices;
 
         var name = new TextBlock
         {
@@ -200,8 +210,9 @@ internal static class PluginCard
         if (info.Format.Length > 0) tags.Children.Add(Tag(info.Format));
         tags.Children.Add(Tag(info.IsInstrument ? "Instrument" : "Effect"));
 
-        int pc = e.PluginParamCount(t, di);
-        double ms = e.SampleRate > 0 ? e.TrackLatencySamples(t) / e.SampleRate * 1000.0 : 0;
+        int pc = devices?.GetPluginParameterCount(di) ?? 0;
+        double sampleRate = ctx.Audio?.SampleRate ?? 0;
+        double ms = sampleRate > 0 && devices is not null ? devices.LatencySamples / sampleRate * 1000.0 : 0;
         var facts = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = 3, Margin = new Thickness(0, 8, 0, 0) };
         Fact(facts, 0, "Params", pc.ToString(NotaNum.Culture));
         Fact(facts, 1, "Latency", $"{ms.ToString("0.0", NotaNum.Culture)}\u2009ms");
@@ -214,7 +225,7 @@ internal static class PluginCard
         bool? shownLast = null;
         void SyncOpen()
         {
-            bool shown = EditorOpen(e, t, di);
+            bool shown = EditorOpen(devices, di);
             if (shown == shownLast) return;
             shownLast = shown;
             openLabel.Text = shown ? Loc.T("device.plugin.close_editor") : Loc.T("device.plugin.open_editor");
@@ -232,13 +243,14 @@ internal static class PluginCard
         });
         open.Click += (_, _) =>
         {
+            if (devices is null) return;
             try
             {
-                if (EditorOpen(e, t, di)) e.ClosePluginEditor(t, di);
+                if (EditorOpen(devices, di)) devices.ClosePluginEditor(di);
                 else
                 {
-                    e.OpenPluginEditor(t, di);
-                    if (!EditorOpen(e, t, di)) ctx.Status(Loc.F("device.plugin.couldnt_open_the_window", info.Name));
+                    devices.OpenPluginEditor(di);
+                    if (!EditorOpen(devices, di)) ctx.Status(Loc.F("device.plugin.couldnt_open_the_window", info.Name));
                 }
             }
             catch (Exception ex) { ctx.Status(Loc.F("device.plugin.couldnt_open_the_window_n", info.Name, ex.Message)); }
@@ -250,7 +262,8 @@ internal static class PluginCard
 
         var top = new StackPanel { Spacing = 1, Children = { name, vendor, tags, facts } };
         var actions = new StackPanel { Spacing = 5, Children = { open, save } };
-        if (mini && di >= 0 && e.DeviceAcceptsSidechain(t, di)) actions.Children.Insert(0, SidechainLine(e, t, di));
+        if (mini && di >= 0 && devices?.DoesAudioEffectAcceptSidechain(di) == true)
+            actions.Children.Insert(0, SidechainLine(ctx.Tracks, devices, di));
         var col = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(actions, Dock.Bottom);
         col.Children.Add(actions);
@@ -259,9 +272,11 @@ internal static class PluginCard
     }
 
     // S has no room for the sidechain controls: it names the source; L edits it.
-    private static Control SidechainLine(IAudioEngine e, int t, int di)
+    private static Control SidechainLine(TrackCollection? tracks, DeviceChain devices, int di)
     {
-        string label = SidechainSourcePicker.Name(e, e.DeviceSidechainKey(t, di), "None");
+        var sc = devices.GetAudioEffectSidechainKey(di);
+        var key = sc is { SourceTrackId: > 0 } current ? current : SidechainKey.None;
+        string label = SidechainSourcePicker.Name(tracks, key, "None");
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 0, 0, 3) };
         Fact(g, 0, "Sidechain", label);
         return g;
@@ -295,9 +310,10 @@ internal static class PluginCard
         },
     };
 
-    private static bool EditorOpen(IAudioEngine e, int t, int di)
+    private static bool EditorOpen(DeviceChain? devices, int di)
     {
-        try { return e.PluginEditorIsOpen(t, di); }
+        if (devices is null) return false;
+        try { return devices.IsPluginEditorOpen(di); }
         catch { return false; }   // the device is gone (the card is about to rebuild)
     }
 
@@ -320,10 +336,10 @@ internal static class PluginCard
 
     private static Control Params(DeviceCardContext ctx, int di, ViewState state)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
-        int total = e.PluginParamCount(t, di);
+        var devices = ctx.Devices;
+        int total = devices?.GetPluginParameterCount(di) ?? 0;
         var names = new string[total];
-        for (int i = 0; i < total; i++) names[i] = e.PluginParamName(t, di, i);
+        for (int i = 0; i < total; i++) names[i] = devices!.GetPluginParameterName(di, i);
 
         var title = new TextBlock
         {
@@ -418,21 +434,22 @@ internal static class PluginCard
     // tells its text at the current value), automation-write gestures, MIDI Learn and live follow.
     private static Control ParamKnob(DeviceCardContext ctx, int di, int p, string name, Func<bool> live)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
-        string pid = e.PluginParamId(t, di, p);
-        string Text(float v) { string s = e.PluginParamText(t, di, p); return s.Length > 0 ? s : Pct(v); }
+        var devices = ctx.Devices!;
+        int t = ctx.TrackId;
+        string pid = devices.GetPluginParameterId(di, p);
+        string Text(float v) { string s = devices.GetPluginParameterText(di, p); return s.Length > 0 ? s : Pct(v); }
 
-        float v0 = e.PluginParamGet(t, di, p);
+        float v0 = devices.GetPluginParameter(di, p);
         var value = new TextBlock { Text = Text(v0), Foreground = TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = CellW - 2 };
-        var knob = new Knob(v0, 1.0) { Accent = true, Default = e.PluginParamDefault(t, di, p), Width = Knob.SizeSecondary, Height = Knob.SizeSecondary };
-        knob.ValueChanged += v => { e.PluginParamSet(t, di, p, (float)v); value.Text = Text((float)v); ctx.NotifyChanged(); };
-        knob.GestureBegin += () => e.BeginAutomationWrite(t, AutomationTarget.PluginParam, di, -1, pid);
-        knob.GestureEnd += () => e.EndAutomationWrite(t, AutomationTarget.PluginParam, di, -1, pid);
+        var knob = new Knob(v0, 1.0) { Accent = true, Default = devices.GetPluginParameterDefault(di, p), Width = Knob.SizeSecondary, Height = Knob.SizeSecondary };
+        knob.ValueChanged += v => { devices.SetPluginParameter(di, p, (float)v); value.Text = Text((float)v); ctx.NotifyChanged(); };
+        knob.GestureBegin += () => ctx.TargetTrack?.Automation.BeginWrite(Nota.Engine.AutomationTarget.PluginParameter, di, -1, pid);
+        knob.GestureEnd += () => ctx.TargetTrack?.Automation.EndWrite(Nota.Engine.AutomationTarget.PluginParameter, di, -1, pid);
         MidiLearn.Bind(knob, MidiTarget.PluginParam(t, di, p), name);
         ctx.AddDeviceRefresher(() =>
         {
             if (!live() || knob.Dragging) return;
-            float v = e.PluginParamGet(t, di, p);
+            float v = devices.GetPluginParameter(di, p);
             if (Math.Abs(v - knob.Value) > 1e-4) { knob.Value = v; value.Text = Text(v); }
         });
         var cell = KnobCell(name, knob, value, CellW);

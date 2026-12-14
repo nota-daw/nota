@@ -16,6 +16,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
+using SidechainKey = Nota.Engine.SidechainKey;
 
 namespace Nota.App;
 
@@ -25,44 +26,42 @@ internal static class DeviceParamControls
 
     internal static Control ParamBars(DeviceCardContext ctx, int index)
     {
-        int pc = ctx.Engine.DeviceParamCount(ctx.TrackId, index);
+        var edit = ctx.EditEffect(index);
+        int pc = edit.ParameterCount;
+        const DeviceParamFlags excluded = DeviceParamFlags.EditorView | DeviceParamFlags.Config;
         var body = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         for (int p = 0; p < pc; p++)
-            if (DeviceView.IsSoundParam(ctx.Engine, ctx.TrackId, index, p))
-                body.Children.Add(ParamRow(ctx, index, p));
+            if ((edit.Flags(p) & excluded) == 0)
+                body.Children.Add(ParamRow(ctx, edit, p));
         return body;
     }
 
-    internal static Control ParamRow(DeviceCardContext ctx, int device, int param)
+    private static Control ParamRow(DeviceCardContext ctx, EffectCardEditing edit, int param)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId;
-        string name = engine.DeviceParamName(track, device, param);
-        float min = engine.DeviceParamMin(track, device, param);
-        float max = engine.DeviceParamMax(track, device, param);
-        float val = engine.DeviceGetParam(track, device, param);
+        string name = edit.Name(param);
+        float min = edit.Minimum(param), max = edit.Maximum(param);
+        float val = edit.Get(param);
         double span = Math.Max(1e-6, max - min);
 
         var value = new TextBlock { Text = Fmt(val), FontSize = 8, Foreground = TextPrimary };
         value.BindResource(TextBlock.FontFamilyProperty, "Font.Measure");
-        var knob = new Knob((val - min) / span, 1.0) { Accent = true, Default = (engine.DeviceParamDefault(track, device, param) - min) / span };
+        var knob = new Knob((val - min) / span, 1.0) { Accent = true, Default = (edit.Default(param) - min) / span };
         knob.Format = frac => Fmt((float)(min + frac * span));
-        int d = device, pp = param;
         knob.ValueChanged += frac =>
         {
             double v = min + frac * span;
-            engine.DeviceSetParam(track, d, pp, (float)v);
+            edit.Set(param, (float)v);
             value.Text = Fmt((float)v);
         };
         // M9-C: record built-in device-param moves while playing.
-        knob.GestureBegin += () => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, d, pp, "");
-        knob.GestureEnd   += () => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, d, pp, "");
-        MidiLearn.Bind(knob, MidiTarget.DeviceParam(track, d, pp), name);
+        knob.GestureBegin += () => edit.Begin(param);
+        knob.GestureEnd   += () => edit.End(param);
+        edit.Learn(knob, param, name);
         // Follow automation / external changes live on the UI tick (skip during a drag).
         ctx.AddDeviceRefresher(() =>
         {
             if (knob.Dragging) return;
-            float cur = engine.DeviceGetParam(track, d, pp);
+            float cur = edit.Get(param);
             double frac = (cur - min) / span;
             if (Math.Abs(frac - knob.Value) > 1e-3) { knob.Value = frac; value.Text = Fmt(cur); }
         });
@@ -73,15 +72,16 @@ internal static class DeviceParamControls
     /// gain and dry/wet mix (Phase B–D). "None" = the device's own input.</summary>
     internal static Control SidechainSelector(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
+        if (ctx.Tracks is not { } tracks || ctx.Devices is not { } devices) return new Border();
         int track = ctx.TrackId;
         int di = index;
         var label = new TextBlock { Text = "Sidechain", FontSize = 9, FontWeight = FontWeight.Medium, Foreground = TextTertiary };
 
         // Source: "None" first, then every track except this one, each with its pads / chains /
         // voices (specs/050).
-        var picker = new SidechainSourcePicker(engine, track, () => engine.DeviceSidechainKey(track, di),
-            (src, part) => engine.SetDeviceSidechainKey(track, di, src, part), "None");
+        var picker = new SidechainSourcePicker(tracks, track,
+            () => devices.GetAudioEffectSidechainKey(di) ?? SidechainKey.None,
+            (src, part) => devices.SetAudioEffectSidechainKey(di, src, part), "None");
         var combo = picker.Combo;
         combo.HorizontalAlignment = HorizontalAlignment.Stretch;
         combo.FontSize = 9;
@@ -90,7 +90,7 @@ internal static class DeviceParamControls
 
         // Tap point: a small two-state toggle (Post FX ⇄ Pre FX).
         var tapText = new TextBlock { FontSize = 9, Foreground = TextSecondary, HorizontalAlignment = HorizontalAlignment.Center };
-        void SyncTap() => tapText.Text = engine.DeviceSidechainTapPre(track, di) ? "Pre FX" : "Post FX";
+        void SyncTap() => tapText.Text = devices.GetAudioEffectSidechainTapPre(di) ? "Pre FX" : "Post FX";
         SyncTap();
         var tap = new Border
         {
@@ -100,17 +100,17 @@ internal static class DeviceParamControls
         };
         tap.PointerPressed += (_, _) =>
         {
-            engine.SetDeviceSidechainTapPre(track, di, !engine.DeviceSidechainTapPre(track, di));
+            devices.SetAudioEffectSidechainTapPre(di, !devices.GetAudioEffectSidechainTapPre(di));
             SyncTap();
         };
 
         // Gain (−24..+24 dB) and Mix (0..100%) sliders.
-        var gain = ScFaderRow("Gain", (engine.DeviceSidechainGain(track, di) + 24f) / 48f,
+        var gain = ScFaderRow("Gain", (devices.GetAudioEffectSidechainGain(di) + 24f) / 48f,
             g => $"{g * 48f - 24f:+0.0;−0.0;0.0}\u2009dB",
-            g => engine.SetDeviceSidechainGain(track, di, (float)(g * 48.0 - 24.0)));
-        var mix = ScFaderRow("Mix", engine.DeviceSidechainMix(track, di),
+            g => devices.SetAudioEffectSidechainGain(di, (float)(g * 48.0 - 24.0)));
+        var mix = ScFaderRow("Mix", devices.GetAudioEffectSidechainMix(di),
             m => $"{m * 100f:0}\u2009%",
-            m => engine.SetDeviceSidechainMix(track, di, (float)m));
+            m => devices.SetAudioEffectSidechainMix(di, (float)m));
 
         return new StackPanel { Spacing = 5, Children = { label, combo, tap, gain, mix } };
     }

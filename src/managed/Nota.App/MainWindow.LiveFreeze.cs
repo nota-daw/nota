@@ -60,8 +60,8 @@ public partial class MainWindow
         {
             bool hasSrc = TrackIndexOf(l.SourceId) >= 0, hasFrz = TrackIndexOf(l.FrozenId) >= 0;
             if (hasSrc && hasFrz) continue;
-            if (hasSrc && l.State == LinkState.Frozen) Engine.SetTrackMute(l.SourceId, false);
-            if (hasFrz && l.State == LinkState.Editing) Engine.SetTrackMute(l.FrozenId, false);
+            if (hasSrc && l.State == LinkState.Frozen) Engine.Tracks.FindById(l.SourceId)?.SetMute(false);
+            if (hasFrz && l.State == LinkState.Editing) Engine.Tracks.FindById(l.FrozenId)?.SetMute(false);
             (dead ??= new()).Add(l.SourceId);
         }
         if (dead is null) return;
@@ -81,7 +81,7 @@ public partial class MainWindow
         var frzLink = LinkForFrozen(trackId);
         var link = srcLink ?? frzLink;
 
-        bool plainFreezable = IsFreezable(trackId) && link is null && !Engine.IsTrackFrozen(trackId);
+        bool plainFreezable = IsFreezable(trackId) && link is null && !(Engine.Tracks.FindById(trackId)?.IsFrozen ?? false);
         // A frozen (in-place) track or a return/group can't be live-frozen either.
         LiveFreezeBtn.IsVisible = plainFreezable;
 
@@ -123,24 +123,25 @@ public partial class MainWindow
             // Frozen track inherits the source's name/colour + static mixer strip so the mix
             // sounds identical while the source sleeps. Placed directly under the source.
             int srcIndex = TrackIndexOf(sourceId);
-            float vol = 1f, pan = 0f;
-            for (int i = 0; i < Engine.TrackCount; i++)
-                if (Engine.TryGetTrackInfo(i, out var ti) && ti.Id == sourceId) { vol = ti.Volume; pan = ti.Pan; break; }
-            string srcName = Engine.GetTrackName(sourceId);
-            int color = Engine.GetTrackColorIndex(sourceId);
+            var srcTrack = Engine.Tracks.FindById(sourceId) ?? throw new InvalidOperationException("Track not found");
+            srcTrack.TryGetSnapshot(out var ti);
+            float vol = ti.Volume, pan = ti.Pan;
+            string srcName = srcTrack.Name;
+            int color = srcTrack.ColorIndex;
             var sends = new float[4];
-            for (int b = 0; b < 4; b++) sends[b] = Engine.GetTrackSend(sourceId, b);
+            for (int b = 0; b < 4; b++) sends[b] = srcTrack.GetSend(b);
 
-            int frozenId = Engine.AddAudioTrack();
-            Engine.SetTrackName(frozenId, (srcName is { Length: > 0 } ? srcName : $"Track {sourceId}") + FrozenSuffix);
-            if (color >= 0) Engine.SetTrackColorIndex(frozenId, color);
-            Engine.SetTrackVolume(frozenId, vol);
-            Engine.SetTrackPan(frozenId, pan);
-            for (int b = 0; b < 4; b++) Engine.SetTrackSend(frozenId, b, sends[b]);
-            Engine.AddAudioClip(frozenId, wav, 0);
-            if (srcIndex >= 0) Engine.MoveTrack(frozenId, srcIndex + 1);   // sit directly below the source
+            var frozenTrack = Engine.Tracks.AddAudio();
+            int frozenId = frozenTrack.Id;
+            frozenTrack.Name = (srcName is { Length: > 0 } ? srcName : $"Track {sourceId}") + FrozenSuffix;
+            if (color >= 0) frozenTrack.ColorIndex = color;
+            frozenTrack.SetVolume(vol);
+            frozenTrack.SetPan(pan);
+            for (int b = 0; b < 4; b++) frozenTrack.SetSend(b, sends[b]);
+            frozenTrack.Clips.AddAudio(wav, 0);
+            if (srcIndex >= 0) Engine.Tracks.Move(frozenTrack, srcIndex + 1);   // sit directly below the source
 
-            Engine.SetTrackMute(sourceId, true);   // implicit mute: engine skips its instrument/devices
+            srcTrack.SetMute(true);   // implicit mute: engine skips its instrument/devices
             _links[sourceId] = new FreezeLink { SourceId = sourceId, FrozenId = frozenId };
             _vm.StatusText = Loc.T("main.live_freeze.track_live_frozen_press_edit");
         }
@@ -148,15 +149,15 @@ public partial class MainWindow
         finally { try { File.Delete(wav); } catch { } }
 
         Timeline.Refresh();
-        if (Engine.TryGetTrackInfo(TrackIndexOf(sourceId), out _)) ShowDevices(sourceId);   // keep Edit reachable
+        if (Engine.Tracks.FindById(sourceId) is not null) ShowDevices(sourceId);   // keep Edit reachable
     }
 
     private void BeginEditSession(int sourceId)
     {
         var link = LinkForSource(sourceId);
         if (link is null || _vm is null) return;
-        Engine.SetTrackMute(sourceId, false);       // wake the source — it plays live now
-        Engine.SetTrackMute(link.FrozenId, true);    // silence the stale bounce
+        Engine.Tracks.FindById(sourceId)?.SetMute(false);       // wake the source — it plays live now
+        Engine.Tracks.FindById(link.FrozenId)?.SetMute(true);    // silence the stale bounce
         link.State = LinkState.Editing;
         _vm.StatusText = Loc.T("main.live_freeze.editing_the_frozen_source_press");
         Timeline.Refresh();
@@ -176,12 +177,14 @@ public partial class MainWindow
         {
             // Replace the frozen track's clips wholesale with the new bounce (v1: frozen-clip
             // edits aren't preserved across a re-commit — see the deferred list).
-            if (Engine.TryGetTrackInfo(TrackIndexOf(link.FrozenId), out var fi))
-                for (int c = fi.ClipCount - 1; c >= 0; c--) Engine.TryDeleteClip(link.FrozenId, c);
-            Engine.AddAudioClip(link.FrozenId, wav, 0);
+            if (Engine.Tracks.FindById(link.FrozenId) is { } frz && frz.TryGetSnapshot(out var fi))
+            {
+                for (int c = fi.ClipCount - 1; c >= 0; c--) frz.Clips.Remove(c);
+                frz.Clips.AddAudio(wav, 0);
+            }
 
-            Engine.SetTrackMute(sourceId, true);         // back to sleep
-            Engine.SetTrackMute(link.FrozenId, false);   // the fresh bounce plays
+            Engine.Tracks.FindById(sourceId)?.SetMute(true);         // back to sleep
+            Engine.Tracks.FindById(link.FrozenId)?.SetMute(false);   // the fresh bounce plays
             link.State = LinkState.Frozen;
             link.Revision++;
             _vm.StatusText = "Re-frozen.";
@@ -198,8 +201,8 @@ public partial class MainWindow
     {
         var link = LinkForSource(sourceId);
         if (link is null || _vm is null) return;
-        Engine.SetTrackMute(sourceId, true);
-        Engine.SetTrackMute(link.FrozenId, false);
+        Engine.Tracks.FindById(sourceId)?.SetMute(true);
+        Engine.Tracks.FindById(link.FrozenId)?.SetMute(false);
         link.State = LinkState.Frozen;
         _vm.StatusText = Loc.T("main.live_freeze.left_edit_mode_the_frozen");
         Timeline.Refresh();
@@ -212,8 +215,8 @@ public partial class MainWindow
     {
         var link = LinkForSource(sourceId);
         if (link is null) return;
-        Engine.RemoveTrack(link.FrozenId);
-        Engine.SetTrackMute(sourceId, false);
+        if (Engine.Tracks.FindById(link.FrozenId) is { } frz) Engine.Tracks.Remove(frz);
+        Engine.Tracks.FindById(sourceId)?.SetMute(false);
         _links.Remove(sourceId);
         if (_vm is not null) _vm.StatusText = Loc.T("main.live_freeze.unfrozen_the_source_is_live");
         Timeline.Refresh();
@@ -231,14 +234,15 @@ public partial class MainWindow
         if (!ok) return;
         int frozenId = link.FrozenId;
         _links.Remove(sourceId);
-        Engine.RemoveTrack(sourceId);
-        Engine.SetTrackMute(frozenId, false);   // flattened mid-edit: the bounce was silenced
-        string name = Engine.GetTrackName(frozenId);
-        if (name.EndsWith(FrozenSuffix, StringComparison.Ordinal))
-            Engine.SetTrackName(frozenId, name[..^FrozenSuffix.Length]);   // no longer a "frozen" copy
+        if (Engine.Tracks.FindById(sourceId) is { } src) Engine.Tracks.Remove(src);
+        var frz = Engine.Tracks.FindById(frozenId);
+        frz?.SetMute(false);   // flattened mid-edit: the bounce was silenced
+        string name = frz?.Name ?? "";
+        if (frz is not null && name.EndsWith(FrozenSuffix, StringComparison.Ordinal))
+            frz.Name = name[..^FrozenSuffix.Length];   // no longer a "frozen" copy
         _vm.StatusText = Loc.T("main.live_freeze.flattened_the_frozen_audio_is");
         Timeline.Refresh();
-        if (Engine.TryGetTrackInfo(TrackIndexOf(frozenId), out _)) Timeline.Select(frozenId, -1);
+        if (frz is not null) Timeline.Select(frozenId, -1);
     }
 
     // Render the source's pre-fader chain to a temp WAV behind the progress dialog, reusing the
@@ -263,9 +267,10 @@ public partial class MainWindow
         catch (Exception ex) { _vm.StatusText = Loc.F("main.live_freeze.failed", title, ex.Message); }
         finally { _vm.EndRender(); }
 
-        if (!ok) { Engine.UnfreezeTrack(sourceId); return null; }
-        byte[] blob = Engine.GetFreezeState(sourceId);
-        Engine.UnfreezeTrack(sourceId);   // we only wanted the PCM; the link owns the audio
+        var src = Engine.Tracks.FindById(sourceId);
+        if (!ok || src is null) { src?.Unfreeze(); return null; }
+        byte[] blob = src.GetFreezeState();
+        src.Unfreeze();   // we only wanted the PCM; the link owns the audio
         try { return WriteFreezeBlobToWav(blob); }
         catch (Exception ex) { _vm.StatusText = Loc.F("main.live_freeze.failed", title, ex.Message); return null; }
     }
@@ -294,12 +299,12 @@ public partial class MainWindow
 
     private int TrackIndexOf(int id)
     {
-        for (int i = 0; i < Engine.TrackCount; i++)
-            if (Engine.TryGetTrackInfo(i, out var ti) && ti.Id == id) return i;
+        for (int i = 0; i < Engine.Tracks.Count; i++)
+            if (Engine.Tracks.TryGetSnapshot(i, out var ti) && ti.Id == id) return i;
         return -1;
     }
     private int TrackIdAt(int index)
-        => index >= 0 && Engine.TryGetTrackInfo(index, out var ti) ? ti.Id : -1;
+        => index >= 0 && Engine.Tracks.TryGetSnapshot(index, out var ti) ? ti.Id : -1;
 
     private const string FreezeLinkSidecar = "freeze-links.json";
 
@@ -328,7 +333,7 @@ public partial class MainWindow
                 int src = TrackIdAt(d.Source), frz = TrackIdAt(d.Frozen);
                 if (src <= 0 || frz <= 0) continue;   // a linked track was deleted meanwhile
                 _links[src] = new FreezeLink { SourceId = src, FrozenId = frz, Revision = d.Revision, State = LinkState.Frozen };
-                Engine.SetTrackMute(src, true);       // re-sleep the source (state re-opens as Frozen)
+                Engine.Tracks.FindById(src)?.SetMute(true);       // re-sleep the source (state re-opens as Frozen)
             }
         }
         catch { /* corrupt sidecar: start with no links */ }

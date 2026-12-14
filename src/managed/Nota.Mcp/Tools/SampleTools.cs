@@ -9,12 +9,16 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Nota.Application;
+using Nota.Application.Editing;
+using Nota.Application.Samples;
+using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class SampleTools(TrackCollection tracks, Mixer mixer, AudioIo audio, SampleProvenance samples, EditHistory history,
+    IEngineDispatch dispatch, IArrangementRefresh refresh)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     public sealed record SamplerInfo(bool HasSample, long SampleId, int RootNote, bool Loop, int Channels, long Frames, double SampleRate, string Name = "");
 
@@ -26,27 +30,33 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "from a note in the file name (\"Piano_C4.wav\" → C4), falling back to rootNote.")]
     public Task<int> AddSamplerTrack(string path, int rootNote = 60, bool detectRoot = false) => Mutate(() =>
     {
-        int id = E.AddSamplerInstrumentTrack();
-        if (id > 0) E.SetTrackSamplerSample(id, path, RootFor(path, rootNote, detectRoot));
-        return id;
+        var track = tracks.AddInstrument(InstrumentKind.Sampler);
+        if (track.SetSamplerSample(path, RootFor(path, rootNote, detectRoot)) && track.TryGetSamplerInfo(out var si))
+            samples.RememberSample(si.SampleId, path);
+        return track.Id;
     });
 
     [McpServerTool(Name = "load_sampler_sample"), ToolSafety(Safety.Change), Description(
         "Load an audio file into an existing Sampler track (kind 1), keeping its settings. detectRoot = take the root from a note in the "
         + "file name, falling back to rootNote.")]
-    public Task<bool> LoadSamplerSample(int trackId, string path, int rootNote = 60, bool detectRoot = false)
-        => Mutate(() => E.SetTrackSamplerSample(trackId, path, RootFor(path, rootNote, detectRoot)));
+    public Task<bool> LoadSamplerSample(int trackId, string path, int rootNote = 60, bool detectRoot = false) => Mutate(() =>
+    {
+        if (tracks.FindById(trackId) is not { } track) return false;
+        bool ok = track.SetSamplerSample(path, RootFor(path, rootNote, detectRoot));
+        if (ok && track.TryGetSamplerInfo(out var si)) samples.RememberSample(si.SampleId, path);
+        return ok;
+    });
 
     [McpServerTool(Name = "set_sampler_root"), ToolSafety(Safety.Change), Description("Set the Sampler's root note (the MIDI note that plays the sample at its original pitch).")]
-    public Task<bool> SetSamplerRoot(int trackId, int rootNote) => Mutate(() => E.SetTrackSamplerRoot(trackId, rootNote));
+    public Task<bool> SetSamplerRoot(int trackId, int rootNote) => Mutate(() => tracks.FindById(trackId)?.SetSamplerRoot(rootNote) ?? false);
 
     [McpServerTool(Name = "get_sampler_info"), ToolSafety(Safety.Read), Description("Read a Sampler track's loaded sample: root note, loop flag, channels, frame count, sample rate, file name.")]
     public Task<SamplerInfo> GetSamplerInfo(int trackId) => Read(() =>
     {
-        if (!E.TryGetSamplerInfo(trackId, out var si) || si.SampleId == 0)
+        if (tracks.FindById(trackId) is not { } track || !track.TryGetSamplerInfo(out var si) || si.SampleId == 0)
             return new SamplerInfo(false, 0, 0, false, 0, 0, 0);
-        E.TryGetSampleInfo(si.SampleId, out var s);
-        return new SamplerInfo(true, si.SampleId, si.RootNote, si.Loop != 0, s.Channels, s.Frames, s.SampleRate, E.SampleName(si.SampleId));
+        audio.TryGetSampleInfo(si.SampleId, out var s);
+        return new SamplerInfo(true, si.SampleId, si.RootNote, si.Loop, s.Channels, s.Frames, s.SampleRate, samples.GetName(si.SampleId));
     });
 
     public sealed record SamplerValues(
@@ -68,16 +78,16 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "level, note (fractional while gliding) and the cutoff it hears after key tracking and the envelope (-1 = filter off).")]
     public Task<SamplerReading?> ReadSampler(int trackId) => Read<SamplerReading?>(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != SamplerModel.Kind) return null;
-        var g = Getter(trackId);
-        E.TryGetSamplerInfo(trackId, out var si);
-        bool has = si.SampleId != 0 && E.TryGetSampleInfo(si.SampleId, out _);
-        E.TryGetSampleInfo(si.SampleId, out var s);
+        if (tracks.FindById(trackId) is not { } track || track.Devices.InstrumentKind != SamplerModel.Kind) return null;
+        var g = Getter(track);
+        track.TryGetSamplerInfo(out var si);
+        bool has = si.SampleId != 0 && audio.TryGetSampleInfo(si.SampleId, out _);
+        audio.TryGetSampleInfo(si.SampleId, out var s);
         double dur = has && s.SampleRate > 0 ? s.Frames / s.SampleRate : 0;
-        string name = has ? E.SampleName(si.SampleId) : "";
+        string name = has ? samples.GetName(si.SampleId) : "";
         int det = SamplerModel.DetectRoot(name);
         double soundA = 0, soundB = dur;
-        if (has && SamplerModel.TrimSilence(E.ReadSample(si.SampleId), s.Channels, s.Frames) is { } t) { soundA = t.Start * dur; soundB = t.End * dur; }
+        if (has && SamplerModel.TrimSilence(audio.ReadSample(si.SampleId), s.Channels, s.Frames) is { } t) { soundA = t.Start * dur; soundB = t.End * dur; }
         int root = has ? si.RootNote : 60;
         var v = new SamplerValues(
             R(g("start") * dur, 3), R(g("end") * dur, 3), SamplerModel.LoopNames[SamplerModel.LoopIndex(g("loopmode"), g("reverse"))],
@@ -90,7 +100,7 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
             SamplerModel.VoiceNames[SamplerModel.Index(g("voicemode"), 3)], R(SamplerModel.GlideSec(g("glide")) * 1000, 1),
             R(Db(g("volume")), 1), R(SamplerModel.PanSigned(g("pan")) * 100, 0), R(g("output") * 100, 1));
         var sc = new float[SamplerModel.ScopeLength];
-        int n = E.InstrumentScope(trackId, sc);
+        int n = track.ReadInstrumentScope(sc);
         var snap = new SamplerModel.Snapshot();
         SamplerModel.Parse(sc.AsSpan(0, Math.Max(0, n)), snap);
         var live = new SamplerLive(snap.Voices, SamplerModel.Voices, R(snap.PlayPos, 3),
@@ -120,19 +130,20 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
         bool? envToCutoff = null, double? envOctaves = null,
         string? voices = null, double? glideMs = null, double? volumeDb = null, double? panPercent = null, double? outputPercent = null) => Mutate(() =>
     {
-        if (E.TrackInstrumentKind(trackId) != SamplerModel.Kind) return $"error: track {trackId} is not a Nota Sampler";
-        int pc = E.PluginParamCount(trackId, -1);
+        if (tracks.FindById(trackId) is not { } track || track.Devices.InstrumentKind != SamplerModel.Kind) return $"error: track {trackId} is not a Nota Sampler";
+        var devices = track.Devices;
+        int pc = devices.GetPluginParameterCount(-1);
         var ids = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) ids[E.PluginParamId(trackId, -1, i)] = i;
-        float Get(string id) => ids.TryGetValue(id, out var i) ? E.PluginParamGet(trackId, -1, i) : 0f;
-        void Set(string id, double v) { if (ids.TryGetValue(id, out var i)) PlugParam(trackId, -1, i, (float)Math.Clamp(v, 0, 1)); }
+        for (int i = 0; i < pc; i++) ids[devices.GetPluginParameterId(-1, i)] = i;
+        float Get(string id) => ids.TryGetValue(id, out var i) ? devices.GetPluginParameter(-1, i) : 0f;
+        void Set(string id, double v) { if (ids.TryGetValue(id, out var i)) MixEdit.Step(mixer, () => devices.SetPluginParameter(-1, i, (float)Math.Clamp(v, 0, 1)), MixGestureTarget.PluginParameter(trackId, -1, i)); }
         static int Find(string[] names, string v) => Array.FindIndex(names, n => string.Equals(n, v.Trim(), StringComparison.OrdinalIgnoreCase)
             || n.StartsWith(v.Trim(), StringComparison.OrdinalIgnoreCase));
         var errors = new List<string>();
 
-        E.TryGetSamplerInfo(trackId, out var si);
+        track.TryGetSamplerInfo(out var si);
         float[] raw = Array.Empty<float>(); int ch = 1; long frames = 0; double dur = 0;
-        if (si.SampleId != 0 && E.TryGetSampleInfo(si.SampleId, out var s) && s.SampleRate > 0)
+        if (si.SampleId != 0 && audio.TryGetSampleInfo(si.SampleId, out var s) && s.SampleRate > 0)
         { ch = s.Channels; frames = s.Frames; dur = s.Frames / s.SampleRate; }
         bool needDur = startSec is not null || endSec is not null || loopStartSec is not null || loopEndSec is not null;
         if (needDur && dur <= 0) errors.Add("positions (no sample loaded)");
@@ -158,7 +169,7 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
             if (frames < 2) errors.Add("trim / snap (no sample loaded)");
             else
             {
-                raw = E.ReadSample(si.SampleId);
+                raw = audio.ReadSample(si.SampleId);
                 if (trimSilence == true && SamplerModel.TrimSilence(raw, ch, frames) is { } t) { Set("start", t.Start); Set("end", t.End); }
                 if (snapToZero == true)
                     foreach (var id in new[] { "start", "end", "loopstart", "loopend" }) Set(id, SamplerModel.SnapZero(raw, ch, frames, Get(id)));
@@ -166,13 +177,13 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
         }
         if (detectRoot == true)
         {
-            int d = SamplerModel.DetectRoot(si.SampleId != 0 ? E.SampleName(si.SampleId) : "");
-            if (d < 0) errors.Add("detectRoot (the file name names no note)"); else E.SetTrackSamplerRoot(trackId, d);
+            int d = SamplerModel.DetectRoot(si.SampleId != 0 ? samples.GetName(si.SampleId) : "");
+            if (d < 0) errors.Add("detectRoot (the file name names no note)"); else track.SetSamplerRoot(d);
         }
         if (root is not null)
         {
             int r = SamplerModel.ParseNote(root);
-            if (r < 0) errors.Add($"root '{root}'"); else E.SetTrackSamplerRoot(trackId, r);
+            if (r < 0) errors.Add($"root '{root}'"); else track.SetSamplerRoot(r);
         }
         if (transposeSt is { } st) Set("transpose", SamplerModel.TransposeNorm(st));
         if (detuneCents is { } dc) Set("detune", SamplerModel.DetuneNorm(dc));
@@ -208,16 +219,17 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
         if (panPercent is { } pp) Set("pan", 0.5 + Math.Clamp(pp, -100, 100) / 200.0);
         if (outputPercent is { } op) Set("output", op / 100.0);
 
-        E.TryGetSamplerInfo(trackId, out var si2);
-        string summary = SamplerModel.Summary(Getter(trackId), si2.RootNote, dur, si2.SampleId != 0 ? E.SampleName(si2.SampleId) : "");
+        track.TryGetSamplerInfo(out var si2);
+        string summary = SamplerModel.Summary(Getter(track), si2.RootNote, dur, si2.SampleId != 0 ? samples.GetName(si2.SampleId) : "");
         return errors.Count == 0 ? summary : $"error: could not use {string.Join(", ", errors)} · {summary}";
     });
 
-    private Func<string, float> Getter(int trackId)
+    private static Func<string, float> Getter(Track track)
     {
-        int pc = E.PluginParamCount(trackId, -1);
+        var devices = track.Devices;
+        int pc = devices.GetPluginParameterCount(-1);
         var vals = new Dictionary<string, float>();
-        for (int i = 0; i < pc; i++) vals[E.PluginParamId(trackId, -1, i)] = E.PluginParamGet(trackId, -1, i);
+        for (int i = 0; i < pc; i++) vals[devices.GetPluginParameterId(-1, i)] = devices.GetPluginParameter(-1, i);
         return id => vals.TryGetValue(id, out var v) ? v : 0f;
     }
 
@@ -229,32 +241,43 @@ public sealed class SampleTools(IAudioEngine engine, IEngineDispatch dispatch, I
         + "root from a note in the file name, falling back to rootNote.")]
     public Task<int> AddGrainTrack(string path, int rootNote = 60, bool detectRoot = false) => Mutate(() =>
     {
-        int id = E.AddGrainSynthTrack();
-        if (id > 0) E.SetTrackGrainSample(id, path, RootFor(path, rootNote, detectRoot));
-        return id;
+        var track = tracks.AddInstrument(InstrumentKind.GrainSynth);
+        if (track.SetGrainSample(path, RootFor(path, rootNote, detectRoot)) && track.TryGetGrainInfo(out var si))
+            samples.RememberSample(si.SampleId, path, keepBundleCopy: true);
+        return track.Id;
     });
 
     [McpServerTool(Name = "load_grain_sample"), ToolSafety(Safety.Change), Description(
         "Load an audio file into an existing Grain granular track (kind 10). detectRoot = take the root from a note in the file "
         + "name, falling back to rootNote.")]
-    public Task<bool> LoadGrainSample(int trackId, string path, int rootNote = 60, bool detectRoot = false)
-        => Mutate(() => E.SetTrackGrainSample(trackId, path, RootFor(path, rootNote, detectRoot)));
+    public Task<bool> LoadGrainSample(int trackId, string path, int rootNote = 60, bool detectRoot = false) => Mutate(() =>
+    {
+        if (tracks.FindById(trackId) is not { } track) return false;
+        bool ok = track.SetGrainSample(path, RootFor(path, rootNote, detectRoot));
+        if (ok && track.TryGetGrainInfo(out var si)) samples.RememberSample(si.SampleId, path, keepBundleCopy: true);
+        return ok;
+    });
 
     [McpServerTool(Name = "set_grain_root"), ToolSafety(Safety.Change), Description(
         "Set a Grain track's root note (the MIDI note that plays the sample at its original pitch, C4 = 60).")]
-    public Task<bool> SetGrainRoot(int trackId, int rootNote) => Mutate(() => E.SetTrackGrainRoot(trackId, rootNote));
+    public Task<bool> SetGrainRoot(int trackId, int rootNote) => Mutate(() => tracks.FindById(trackId)?.SetGrainRoot(rootNote) ?? false);
 
     [McpServerTool(Name = "get_grain_info"), ToolSafety(Safety.Read), Description("Read a Grain track's loaded sample: root note, channels, frame count, sample rate.")]
     public Task<SamplerInfo> GetGrainInfo(int trackId) => Read(() =>
     {
-        if (!E.TryGetGrainInfo(trackId, out var si) || si.SampleId == 0)
+        if (tracks.FindById(trackId) is not { } track || !track.TryGetGrainInfo(out var si) || si.SampleId == 0)
             return new SamplerInfo(false, 0, 0, false, 0, 0, 0);
-        E.TryGetSampleInfo(si.SampleId, out var s);
-        return new SamplerInfo(true, si.SampleId, si.RootNote, si.Loop != 0, s.Channels, s.Frames, s.SampleRate);
+        audio.TryGetSampleInfo(si.SampleId, out var s);
+        return new SamplerInfo(true, si.SampleId, si.RootNote, si.Loop, s.Channels, s.Frames, s.SampleRate);
     });
 
     [McpServerTool(Name = "load_chain_sample"), ToolSafety(Safety.Change), Description(
         "Load an audio file into a rack chain's Sampler (Instrument/Drum Rack). Keeps the chain's params + devices.")]
-    public Task<bool> LoadChainSample(int trackId, int chain, string path, int rootNote = 60)
-        => Mutate(() => E.RackSetChainSamplerSample(trackId, chain, path, rootNote));
+    public Task<bool> LoadChainSample(int trackId, int chain, string path, int rootNote = 60) => Mutate(() =>
+    {
+        if (tracks.FindById(trackId) is not { } track) return false;
+        bool ok = track.Rack.SetChainSamplerSample(chain, path, rootNote);
+        if (ok && track.Rack.TryGetChainSamplerInfo(chain, out var si)) samples.RememberSample(si.SampleId, path);
+        return ok;
+    });
 }

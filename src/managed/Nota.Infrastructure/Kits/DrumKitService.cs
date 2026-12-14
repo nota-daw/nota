@@ -20,6 +20,9 @@ using Nota.Application;
 using Nota.Infrastructure.Kits;
 using Nota.Application.Localization;
 
+using Nota.Application.Samples;
+using Nota.Engine;
+
 namespace Nota.Infrastructure;
 
 public sealed class DrumKitService : IDrumKits
@@ -54,61 +57,69 @@ public sealed class DrumKitService : IDrumKits
         return kit is null ? 0 : KitLibrary.Ensure(kit);
     }
 
-    public int CreateTrack(IAudioEngine engine, string id, out string warning)
+    public int CreateTrack(TrackCollection tracks, EditHistory history, SampleProvenance samples, string id, out string warning)
     {
         var kit = KitCatalog.ById(id);
         if (kit is null) { warning = Loc.T("kits.drum_kit.unknown_drum_kit"); return -1; }
-        // One undo step: the new track with its whole kit.
-        engine.BeginUndoGroup();
+        history.BeginGroup();
         try
         {
-            int track = engine.AddDrumRackTrack();
-            if (track <= 0) { warning = Loc.T("kits.drum_kit.couldnt_create_a_drum_rack"); return -1; }
-            Fill(engine, track, kit, out warning);
-            return track;
+            Track track;
+            try { track = tracks.AddInstrument(InstrumentKind.DrumRack); }
+            catch (InvalidOperationException) { warning = Loc.T("kits.drum_kit.couldnt_create_a_drum_rack"); return -1; }
+            Fill(track.Devices.EffectRackAt(-1), samples, kit, out warning);
+            return track.Id;
         }
-        finally { engine.EndUndoGroup(); }
+        finally { history.EndGroup(); }
     }
 
-    public int CreateRhythmTrack(IAudioEngine engine, string id, out string warning)
+    public int CreateRhythmTrack(TrackCollection tracks, SampleProvenance samples, string id, out string warning)
     {
         var kit = KitCatalog.ById(id);
         if (kit is null) { warning = Loc.T("kits.drum_kit.unknown_drum_kit"); return -1; }
-        int track = engine.AddRhythmTrack();
-        if (track <= 0) { warning = Loc.T("kits.drum_kit.couldnt_create_a_nota_rhythm"); return -1; }
-        FillRhythm(engine, track, kit, out warning);
-        return track;
+        Track track;
+        try { track = tracks.AddInstrument(InstrumentKind.RhythmMachine); }
+        catch (InvalidOperationException) { warning = Loc.T("kits.drum_kit.couldnt_create_a_nota_rhythm"); return -1; }
+        FillRhythm(track, samples, kit, out warning);
+        return track.Id;
     }
 
-    public bool LoadInto(IAudioEngine engine, int trackId, string id, out string warning)
+    public bool LoadInto(Track track, EditHistory history, SampleProvenance samples, string id, out string warning)
+    {
+        if (track.Devices.InstrumentKind == RhythmModel.Kind)
+        {
+            var kit = KitCatalog.ById(id);
+            if (kit is null) { warning = Loc.T("kits.drum_kit.unknown_drum_kit"); return false; }
+            FillRhythm(track, samples, kit, out warning);
+            return true;
+        }
+        history.BeginGroup();
+        try { return LoadRack(track.Devices.EffectRackAt(-1), samples, id, out warning); }
+        finally { history.EndGroup(); }
+    }
+
+    public bool LoadRack(EffectRack rack, SampleProvenance samples, string id, out string warning)
     {
         var kit = KitCatalog.ById(id);
         if (kit is null) { warning = Loc.T("kits.drum_kit.unknown_drum_kit"); return false; }
-        if (engine.TrackInstrumentKind(trackId) == RhythmModel.Kind) { FillRhythm(engine, trackId, kit, out warning); return true; }
-        // Clear the existing pads first — a kit replaces the rack's contents rather than
-        // layering onto whatever was there. One undo step brings the old pads back.
-        engine.BeginUndoGroup();
-        try
-        {
-            for (int c = engine.RackChainCount(trackId) - 1; c >= 0; c--) engine.RackRemoveChain(trackId, c);
-            Fill(engine, trackId, kit, out warning);
-        }
-        finally { engine.EndUndoGroup(); }
+        for (int c = rack.ChainCount - 1; c >= 0; c--) rack.RemoveChain(c);
+        Fill(rack, samples, kit, out warning);
         return true;
     }
 
-    public string Identify(IAudioEngine engine, int trackId)
+    public string Identify(Track track) => track.Devices.InstrumentKind == RhythmModel.Kind
+        ? KitCatalog.ById(track.Rhythm.KitName)?.Id ?? ""
+        : IdentifyRack(track.Devices.EffectRackAt(-1));
+
+    public string IdentifyRack(EffectRack rack)
     {
-        // A Rhythm remembers the kit it was loaded from.
-        if (engine.TrackInstrumentKind(trackId) == RhythmModel.Kind)
-            return KitCatalog.ById(engine.RhythmKitName(trackId)) is { } rk ? rk.Id : "";
-        int chains = engine.RackChainCount(trackId);
+        int chains = rack.ChainCount;
         if (chains <= 0) return "";
         var pads = new HashSet<(int Note, string Name)>();
         for (int c = 0; c < chains; c++)
         {
-            int note = engine.RackChainTriggerNote(trackId, c);
-            if (note >= 0) pads.Add((note, engine.RackChainName(trackId, c)));
+            int note = rack.GetChainTriggerNote(c);
+            if (note >= 0) pads.Add((note, rack.GetChainName(c)));
         }
 
         // The kit sharing the most pads wins, if it shares at least three quarters of its
@@ -127,7 +138,7 @@ public sealed class DrumKitService : IDrumKits
         return winner is not null && bestScore * 4 >= winner.Pads.Count * 3 && bestScore > runnerUp ? best : "";
     }
 
-    private static void Fill(IAudioEngine engine, int track, KitDefinition kit, out string warning)
+    private static void Fill(EffectRack rack, SampleProvenance samples, KitDefinition kit, out string warning)
     {
         KitLibrary.Ensure(kit);
 
@@ -140,24 +151,25 @@ public sealed class DrumKitService : IDrumKits
 
             // rootNote = the pad's own note, so the sample plays back untransposed and
             // the pad's Tune control stays the only pitch offset.
-            int chain = engine.RackAddSamplerChain(track, path, pad.Note, false);
+            int chain = rack.AddSamplerChain(path, pad.Note, false);
             if (chain < 0) { missing.Add(pad.Name); continue; }
 
-            engine.RackSetChainTriggerNote(track, chain, pad.Note);
-            engine.RackSetChainName(track, chain, pad.Name);
-            if (pad.Choke > 0) engine.RackSetChainChoke(track, chain, pad.Choke);
-            if (pad.Pan != 0f) engine.RackSetChainPan(track, chain, pad.Pan);
-            if (Math.Abs(pad.Gain - 1f) > 1e-3f) engine.RackSetChainGain(track, chain, pad.Gain);
+            if (rack.TryGetChainSamplerInfo(chain, out var sample)) samples.RememberSample(sample.SampleId, path);
+            rack.SetChainTriggerNote(chain, pad.Note);
+            rack.SetChainName(chain, pad.Name);
+            if (pad.Choke > 0) rack.SetChainChoke(chain, pad.Choke);
+            if (pad.Pan != 0f) rack.SetChainPan(chain, pad.Pan);
+            if (Math.Abs(pad.Gain - 1f) > 1e-3f) rack.SetChainGain(chain, pad.Gain);
             int c = chain;
-            KitFx.Apply(KitFx.For(kit, pad), k => engine.RackAddChainDevice(track, c, k),
-                d => engine.RackChainDeviceParamCount(track, c, d), (d, p) => engine.RackChainDeviceParamName(track, c, d, p),
-                (d, p, v) => engine.RackChainDeviceParamSet(track, c, d, p, v));
+            KitFx.Apply(KitFx.For(kit, pad), k => rack.AddAudioEffect(c, k),
+                d => rack.GetChainDeviceParameterCount(c, d), (d, p) => rack.GetChainDeviceParameterName(c, d, p),
+                (d, p, v) => rack.SetChainDeviceParameter(c, d, p, v));
             loaded.Add((chain, pad));
         }
 
-        engine.RackSetSwing(track, kit.Swing);
-        engine.RackSetHumanize(track, kit.Humanize);
-        ApplyRackMacros(engine, track, kit, loaded);
+        rack.Swing = kit.Swing;
+        rack.Humanize = kit.Humanize;
+        ApplyRackMacros(rack, kit, loaded);
 
         warning = missing.Count == 0
             ? ""
@@ -181,24 +193,26 @@ public sealed class DrumKitService : IDrumKits
     // Loads the kit's samples, levels and effects onto a Rhythm's voices. A voice's sample
     // plays as recorded — tune centred, the full file, no decay shortening, the tone open and
     // no drive (the kit's own effects do the colouring) — and the steps are left alone.
-    private static void FillRhythm(IAudioEngine engine, int track, KitDefinition kit, out string warning)
+    private static void FillRhythm(Track track, SampleProvenance samples, KitDefinition kit, out string warning)
     {
         KitLibrary.Ensure(kit);
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = track.Devices.GetPluginParameterCount(-1);
         var idx = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
-        void Set(string id, float v) { if (idx.TryGetValue(id, out int i)) engine.PluginParamSet(track, -1, i, v); }
+        for (int i = 0; i < pc; i++) idx[track.Devices.GetPluginParameterId(-1, i)] = i;
+        void Set(string id, float v) { if (idx.TryGetValue(id, out int i)) track.Devices.SetPluginParameter(-1, i, v); }
 
         var missing = new List<string>();
         var loaded = new List<(int Slot, KitPad Pad)>();
         var pads = RhythmVoicePads(kit);
-        engine.RhythmClearMacros(track);   // the old kit's mappings would point at devices about to go
+        track.Rhythm.ClearMacros();   // the old kit's mappings would point at devices about to go
         for (int v = 0; v < RhythmModel.Voices; v++)
         {
-            while (engine.RhythmVoiceDeviceCount(track, v) > 0) engine.RhythmRemoveVoiceDevice(track, v, 0);
+            while (track.Rhythm.GetVoiceDeviceCount(v) > 0) track.Rhythm.RemoveVoiceDevice(v, 0);
             var pad = pads[v];
-            if (pad is null) { engine.InstrumentAction(track, RhythmModel.A_SetSource, v, 0f); continue; }
-            if (!engine.SetRhythmVoiceSample(track, v, KitLibrary.PathOf(kit, pad))) { missing.Add(pad.Name); continue; }
+            if (pad is null) { track.SendInstrumentAction(RhythmModel.A_SetSource, v, 0f); continue; }
+            var path = KitLibrary.PathOf(kit, pad);
+            if (!track.Rhythm.SetVoiceSample(v, path)) { missing.Add(pad.Name); continue; }
+            if (track.Rhythm.TryGetVoiceInfo(v, out var sample)) samples.RememberSample(sample.SampleId, path);
             Set(RhythmModel.Id(v, "tune"), 0.5f);
             Set(RhythmModel.Id(v, "decay"), 1f);
             Set(RhythmModel.Id(v, "tone"), 1f);
@@ -209,15 +223,15 @@ public sealed class DrumKitService : IDrumKits
             Set(RhythmModel.Id(v, "level"), Math.Clamp(RhythmLevel * pad.Gain, 0f, 1f));
             Set(RhythmModel.Id(v, "pan"), Math.Clamp(0.5f + pad.Pan * 0.5f, 0f, 1f));
             int vv = v;
-            KitFx.Apply(KitFx.For(kit, pad), k => engine.RhythmAddVoiceDevice(track, vv, k),
-                d => engine.RhythmVoiceDeviceParamCount(track, vv, d), (d, p) => engine.RhythmVoiceDeviceParamName(track, vv, d, p),
-                (d, p, x) => engine.RhythmVoiceDeviceParamSet(track, vv, d, p, x));
+            KitFx.Apply(KitFx.For(kit, pad), k => track.Rhythm.AddVoiceDevice(vv, k),
+                d => track.Rhythm.GetVoiceDeviceParameterCount(vv, d), (d, p) => track.Rhythm.GetVoiceDeviceParameterName(vv, d, p),
+                (d, p, x) => track.Rhythm.SetVoiceDeviceParameter(vv, d, p, x));
             loaded.Add((v, pad));
         }
         Set("swing", kit.Swing);
         Set("humanize", kit.Humanize);
-        engine.RhythmSetKitName(track, kit.Id);
-        ApplyRhythmMacros(engine, track, kit, loaded, idx);
+        track.Rhythm.KitName = kit.Id;
+        ApplyRhythmMacros(track, kit, loaded, idx);
 
         warning = missing.Count == 0
             ? ""
@@ -229,64 +243,64 @@ public sealed class DrumKitService : IDrumKits
     // The kit's macros on a Drum Rack: names and values first, then the mappings (a mapping applies
     // its macro's value at once, and every range puts that value on the pad's current setting).
     // Pad Tune / Decay are the pad's own controls; the effects are the pad chain's devices.
-    private static void ApplyRackMacros(IAudioEngine engine, int track, KitDefinition kit, List<(int Slot, KitPad Pad)> pads)
+    private static void ApplyRackMacros(EffectRack rack, KitDefinition kit, List<(int Slot, KitPad Pad)> pads)
     {
         var (macros, plan) = KitMacros.Resolve(kit, pads,
             t => t.Param switch
             {
-                MacroParam.Tune => engine.RackChainTune(track, t.Slot),
-                MacroParam.Decay => engine.RackChainDecay(track, t.Slot),
-                _ => engine.RackChainDeviceParamGet(track, t.Slot, t.Device, t.FxParamIndex),
+                MacroParam.Tune => rack.GetChainTune(t.Slot),
+                MacroParam.Decay => rack.GetChainDecay(t.Slot),
+                _ => rack.GetChainDeviceParameter(t.Slot, t.Device, t.FxParamIndex),
             },
-            (chain, kind, name) => FindFx(kind, name, engine.RackChainDeviceCount(track, chain),
-                d => engine.RackChainDeviceBuiltinKind(track, chain, d), d => engine.RackChainDeviceParamCount(track, chain, d),
-                (d, p) => engine.RackChainDeviceParamName(track, chain, d, p)));
+            (chain, kind, name) => FindFx(kind, name, rack.GetChainDeviceCount(chain),
+                d => rack.GetChainDeviceBuiltinKind(chain, d), d => rack.GetChainDeviceParameterCount(chain, d),
+                (d, p) => rack.GetChainDeviceParameterName(chain, d, p)));
         for (int m = 0; m < KitMacros.Count; m++)
         {
             var km = macros.FirstOrDefault(x => x.Slot == m);
-            engine.RackSetMacroName(track, m, km?.Name ?? "");
-            engine.RackMacroSet(track, m, km?.Value ?? 0f);
+            rack.SetMacroName(m, km?.Name ?? "");
+            rack.SetMacro(m, km?.Value ?? 0f);
         }
         foreach (var it in plan)
         {
             var t = it.Target;
-            if (t.Param == MacroParam.Fx) engine.RackAddMacroMapping(track, it.Macro, t.Slot, t.Device, t.FxParamIndex, it.Lo, it.Hi);
-            else engine.RackAddMacroMapping(track, it.Macro, t.Slot, RackMacroMapping.PadControls,
-                t.Param == MacroParam.Tune ? RackMacroMapping.PadTune : RackMacroMapping.PadDecay, it.Lo, it.Hi);
+            if (t.Param == MacroParam.Fx) rack.AddMacroMapping(it.Macro, t.Slot, t.Device, t.FxParamIndex, it.Lo, it.Hi);
+            else rack.AddMacroMapping(it.Macro, t.Slot, RackMapping.PadControls,
+                t.Param == MacroParam.Tune ? RackMapping.PadTune : RackMapping.PadDecay, it.Lo, it.Hi);
         }
     }
 
     // The kit's macros on a Rhythm: the voices' Tune / Decay params (Tune given in semitones —
     // a sample voice's ±12 st over 0..1) and the voices' FX. The macro values are its macro1..8.
-    private static void ApplyRhythmMacros(IAudioEngine engine, int track, KitDefinition kit, List<(int Slot, KitPad Pad)> voices,
+    private static void ApplyRhythmMacros(Track track, KitDefinition kit, List<(int Slot, KitPad Pad)> voices,
                                           Dictionary<string, int> idx)
     {
         int P(int v, MacroParam p) => idx.TryGetValue(RhythmModel.Id(v, p == MacroParam.Tune ? "tune" : "decay"), out int i) ? i : -1;
         var (macros, plan) = KitMacros.Resolve(kit, voices,
             t => t.Param switch
             {
-                MacroParam.Tune => RhythmModel.SampleSemis(engine.PluginParamGet(track, -1, P(t.Slot, t.Param))),
-                MacroParam.Decay => engine.PluginParamGet(track, -1, P(t.Slot, t.Param)),
-                _ => engine.RhythmVoiceDeviceParamGet(track, t.Slot, t.Device, t.FxParamIndex),
+                MacroParam.Tune => RhythmModel.SampleSemis(track.Devices.GetPluginParameter(-1, P(t.Slot, t.Param))),
+                MacroParam.Decay => track.Devices.GetPluginParameter(-1, P(t.Slot, t.Param)),
+                _ => track.Rhythm.GetVoiceDeviceParameter(t.Slot, t.Device, t.FxParamIndex),
             },
-            (v, kind, name) => FindFx(kind, name, engine.RhythmVoiceDeviceCount(track, v),
-                d => engine.RhythmVoiceDeviceBuiltinKind(track, v, d), d => engine.RhythmVoiceDeviceParamCount(track, v, d),
-                (d, p) => engine.RhythmVoiceDeviceParamName(track, v, d, p)));
+            (v, kind, name) => FindFx(kind, name, track.Rhythm.GetVoiceDeviceCount(v),
+                d => track.Rhythm.GetVoiceDeviceBuiltinKind(v, d), d => track.Rhythm.GetVoiceDeviceParameterCount(v, d),
+                (d, p) => track.Rhythm.GetVoiceDeviceParameterName(v, d, p)));
         for (int m = 0; m < KitMacros.Count; m++)
         {
             var km = macros.FirstOrDefault(x => x.Slot == m);
-            engine.RhythmSetMacroName(track, m, km?.Name ?? "");
-            if (idx.TryGetValue(RhythmModel.MacroId(m), out int mi)) engine.PluginParamSet(track, -1, mi, km?.Value ?? 0f);
+            track.Rhythm.SetMacroName(m, km?.Name ?? "");
+            if (idx.TryGetValue(RhythmModel.MacroId(m), out int mi)) track.Devices.SetPluginParameter(-1, mi, km?.Value ?? 0f);
         }
         foreach (var it in plan)
         {
             var t = it.Target;
-            if (t.Param == MacroParam.Fx) { engine.RhythmAddMacroMapping(track, it.Macro, t.Slot, t.Device, t.FxParamIndex, it.Lo, it.Hi); continue; }
+            if (t.Param == MacroParam.Fx) { track.Rhythm.AddMacroMapping(it.Macro, t.Slot, t.Device, t.FxParamIndex, it.Lo, it.Hi); continue; }
             int p = P(t.Slot, t.Param);
             if (p < 0) continue;
             float lo = it.Lo, hi = it.Hi;
             if (t.Param == MacroParam.Tune) { lo = RhythmModel.SampleSemisNorm(lo); hi = RhythmModel.SampleSemisNorm(hi); }
-            engine.RhythmAddMacroMapping(track, it.Macro, t.Slot, -1, p, lo, hi);
+            track.Rhythm.AddMacroMapping(it.Macro, t.Slot, -1, p, lo, hi);
         }
     }
 

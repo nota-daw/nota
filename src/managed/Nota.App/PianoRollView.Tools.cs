@@ -11,6 +11,7 @@
 // articulation menu there, specs/085). Select's Lasso shape selects the notes a drawn loop
 // takes in. Select itself keeps today's code path in PianoRollView.cs untouched.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -190,7 +191,7 @@ public sealed partial class PianoRollView
             // Each chord tone lands in the scale too when Keep is on (a tone may then double up).
             foreach (int pitch in Chords.Pitches(options.Chord, root).Select(_o.KeepPitch).Distinct())
             {
-                _o.AddNote(new NotaNote(pitch, at, len, vel), slot);
+                _o.AddNote(new MidiNote(pitch, at, len, vel), slot);
                 int index = _o._notes.Count - 1;
                 _o._selection.Add(index);
                 if (_primary < 0) _primary = index;
@@ -219,10 +220,10 @@ public sealed partial class PianoRollView
             {
                 if (index < 0 || index >= _o._notes.Count) continue;
                 var n = _o._notes[index];
-                n.Pitch = Math.Clamp(root.Pitch + offset, MinPitch, MaxPitch);
-                n.StartBeat = root.StartBeat;
-                n.LengthBeats = root.LengthBeats;
-                n.Velocity = root.Velocity;
+                n = n with { Pitch = Math.Clamp(root.Pitch + offset, MinPitch, MaxPitch) };
+                n = n with { StartBeat = root.StartBeat };
+                n = n with { LengthBeats = root.LengthBeats };
+                n = n with { Velocity = root.Velocity };
                 _o._notes[index] = n;
                 _o._owner[index] = _o._owner[_primary];   // a chord moved into another clip goes whole
             }

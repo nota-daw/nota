@@ -11,6 +11,7 @@
 // engine's calls are message-thread safe.
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Scripting.Dsp;
 using Nota.Scripting.Trust;
 
@@ -44,7 +45,8 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
         });
         """;
 
-    private readonly IAudioEngine _engine;
+    private readonly CustomDevices _custom;
+    private readonly TrackCollection _tracks;
     private readonly TrustStore _trust;
     private readonly Dictionary<string, string> _sources = new(StringComparer.Ordinal);
     private readonly object _gate = new();
@@ -58,9 +60,10 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// <param name="libraryDir">The data folder's scripting/devices/: every script applied here
     /// is kept there by its program's fingerprint, so a device whose project lacks its script
     /// (pasted from another project, a bundle missing the file) finds it again. Null: none.</param>
-    public CustomDeviceService(IAudioEngine engine, TrustStore trust, string? libraryDir = null)
+    public CustomDeviceService(CustomDevices custom, TrackCollection tracks, TrustStore trust, string? libraryDir = null)
     {
-        _engine = engine;
+        _custom = custom;
+        _tracks = tracks;
         _trust = trust;
         _libraryDir = libraryDir;
     }
@@ -117,7 +120,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     }
 
     /// <summary>The DSP library the engine offers for audio effects.</summary>
-    public DspIntrinsics Library => _library ??= DspIntrinsics.FromJson(_engine.CustomIntrinsicsJson(0));
+    public DspIntrinsics Library => _library ??= DspIntrinsics.FromJson(_custom.IntrinsicsJson(0));
 
     public DspCompileResult Compile(string source) => DspCompiler.Compile(source, Library);
 
@@ -126,14 +129,14 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     {
         var result = Compile(source);
         if (!result.Ok) return result.Errors;
-        return _engine.CustomCheckProgram(result.Bytes) is { } e ? [ToDiagnostic(result.Program!, e)] : [];
+        return _custom.CheckProgram(result.Bytes) is { } e ? [ToDiagnostic(result.Program!, e)] : [];
     }
 
     /// <summary>Compile a script and give it to a device: one undo step ("Edit custom device")
     /// when <paramref name="checkpoint"/>. Applying here allows the text (FR-014).</summary>
     public CustomApplyResult Apply(int trackId, int deviceIndex, string source, bool checkpoint = true)
     {
-        string previous = _engine.CustomFingerprint(trackId, deviceIndex);
+        string previous = _custom.GetFingerprint(trackId, deviceIndex);
         var slots = SourceFor(previous) is { } old ? CompileStored(old).Program?.SlotIds : null;
         var result = DspCompiler.Compile(source, Library, slots ?? []);
         if (!result.Ok) return new CustomApplyResult(false, result.Errors, "");
@@ -142,12 +145,12 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
             ? source : source + SlotMarker + string.Join(",", program.SlotIds);
         string fp = DspProgram.FingerprintOf(result.Bytes);
         lock (_gate) _sources[fp] = stored;
-        if (_engine.CustomSetProgram(trackId, deviceIndex, result.Bytes, checkpoint) is { } error)
+        if (_custom.SetProgram(trackId, deviceIndex, result.Bytes, checkpoint) is { } error)
             return CustomApplyResult.Failed(ToDiagnostic(result.Program!, error));
         _trust.Allow(ItemId(fp), source);
-        _engine.CustomSetTrusted(trackId, deviceIndex, true);
+        _custom.SetTrusted(trackId, deviceIndex, true);
         Keep(fp, stored);
-        var key = (trackId, _engine.TrackDeviceId(trackId, deviceIndex));
+        var key = (trackId, DeviceIdOf(trackId, deviceIndex));
         lock (_gate)
             if (_drafts.TryGetValue(key, out var d) && d.Source == source) _drafts.Remove(key);
         Changed?.Invoke();
@@ -158,7 +161,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// project whose source went missing) or the device is not custom.</summary>
     public string? SourceOf(int trackId, int deviceIndex)
     {
-        return SourceFor(_engine.CustomFingerprint(trackId, deviceIndex)) is { } stored ? Unpack(stored).Text : null;
+        return SourceFor(_custom.GetFingerprint(trackId, deviceIndex)) is { } stored ? Unpack(stored).Text : null;
     }
 
     private readonly Dictionary<string, DspProgram> _programs = new(StringComparer.Ordinal);
@@ -167,7 +170,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// slot order; empty when its source is unknown.</summary>
     public IReadOnlyList<DspParam> ParamsOf(int trackId, int deviceIndex)
     {
-        string fp = _engine.CustomFingerprint(trackId, deviceIndex);
+        string fp = _custom.GetFingerprint(trackId, deviceIndex);
         lock (_gate)
             if (_programs.TryGetValue(fp, out var hit)) return hit.Params;
         if (SourceFor(fp) is not { } source || CompileStored(source).Program is not { } program) return [];
@@ -197,17 +200,18 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
         return (unit.Length > 0 ? n + "\u2009" + unit : n).Replace('-', '\u2212');
     }
 
-    public bool IsCustom(int trackId, int deviceIndex) => _engine.TrackDeviceBuiltinKind(trackId, deviceIndex) == AudioKind;
+    public bool IsCustom(int trackId, int deviceIndex) =>
+        _tracks.FindById(trackId)?.Devices.GetAudioEffectBuiltinKind(deviceIndex) == AudioKind;
 
     /// <summary>A device's script came from elsewhere (a project, a preset) and is not allowed here.</summary>
     public bool NeedsTrust(int trackId, int deviceIndex, int chain = 0) =>
-        SourceFor(_engine.CustomFingerprint(trackId, deviceIndex, chain: chain)) is { } s &&
+        SourceFor(_custom.GetFingerprint(trackId, deviceIndex, chain: chain)) is { } s &&
         !_trust.IsAllowed(Fingerprint.Of(Unpack(s).Text));
 
     /// <summary>The user allowed a device's script: every device running it starts.</summary>
     public void Allow(int trackId, int deviceIndex, int chain = 0)
     {
-        string fp = _engine.CustomFingerprint(trackId, deviceIndex, chain: chain);
+        string fp = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
         if (SourceFor(fp) is not { } source) return;
         _trust.Allow(ItemId(fp), Unpack(source).Text);
         Sync();
@@ -220,17 +224,17 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
         int changed = 0;
         foreach (var (t, d, chain) in Devices())
         {
-            string wanted = _engine.CustomFingerprint(t, d, chain: chain);
-            string running = _engine.CustomFingerprint(t, d, running: true, chain: chain);
+            string wanted = _custom.GetFingerprint(t, d, chain: chain);
+            string running = _custom.GetFingerprint(t, d, running: true, chain: chain);
             string? source = IsZero(wanted) ? null : SourceFor(wanted);
             bool allowed = source is not null && _trust.IsAllowed(Fingerprint.Of(Unpack(source).Text));
             // Close the gate before publishing any untrusted program to the audio thread.
-            if (!allowed) _engine.CustomSetTrusted(t, d, false, chain);
+            if (!allowed) _custom.SetTrusted(t, d, false, chain);
             if (wanted != running && source is not null)
             {
                 var result = CompileStored(source);
                 // A newer compiler may give other bytes: the device still runs its source.
-                if (result.Ok && _engine.CustomSetProgram(t, d, result.Bytes, chain: chain) is null)
+                if (result.Ok && _custom.SetProgram(t, d, result.Bytes, chain: chain) is null)
                 {
                     string now = DspProgram.FingerprintOf(result.Bytes);
                     if (now != wanted) lock (_gate) _sources[now] = source;
@@ -238,7 +242,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
                 }
                 else allowed = false;
             }
-            _engine.CustomSetTrusted(t, d, allowed, chain);
+            _custom.SetTrusted(t, d, allowed, chain);
         }
         if (changed > 0) Changed?.Invoke();
         return changed;
@@ -248,48 +252,17 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     public int UntrustedCount() => Devices().Count(x => NeedsTrust(x.Track, x.Device, x.Chain));
 
     /// <summary>Every custom audio effect on a track's chain now.</summary>
-    public IEnumerable<(int Track, int Device, int Chain)> Devices()
-    {
-        for (int i = -1; i < _engine.TrackCount; i++)
-        {
-            int track;
-            if (i < 0) track = _engine.MasterTrackId;
-            else if (_engine.TryGetTrackInfo(i, out var info)) track = info.Id;
-            else continue;
-            int n = _engine.TrackDeviceCount(track);
-            foreach (var child in RackDevices(track, -1)) yield return child;
-            for (int d = 0; d < n; d++)
-            {
-                int kind = _engine.TrackDeviceBuiltinKind(track, d);
-                if (kind == AudioKind) yield return (track, d, 0);
-                if (kind == 5) // Audio Effect Rack
-                    foreach (var child in RackDevices(track, d)) yield return child;
-            }
-        }
-    }
+    public IEnumerable<(int Track, int Device, int Chain)> Devices() => _custom.EnumerateDevices();
 
-    // Matches customAt in nota_engine_custom.cpp. The rack may be the instrument (-1),
-    // an audio effect, or a Drum Rack nested in an instrument chain.
-    private IEnumerable<(int Track, int Device, int Chain)> RackDevices(int track, int rack)
-    {
-        int chains = _engine.RackDevChainCount(track, rack);
-        for (int c = 0; c < chains; c++)
-        {
-            if (rack == -1 && _engine.RackDevChainInstrumentKind(track, rack, c) == 4)
-                foreach (var child in RackDevices(track, RackMacroMapping.NestedRackBase - c)) yield return child;
-            int count = _engine.RackDevChainDeviceCount(track, rack, c);
-            for (int d = 0; d < count; d++)
-                if (_engine.RackDevChainDeviceBuiltinKind(track, rack, c, d) == AudioKind)
-                    yield return (track, (c << 16) | d, rack + 2);
-        }
-    }
+    private long DeviceIdOf(int trackId, int deviceIndex) =>
+        _tracks.FindById(trackId)?.Devices.GetAudioEffectId(deviceIndex) ?? 0;
 
     IReadOnlyDictionary<string, string> IProjectCustomDevices.Capture()
     {
         var used = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (t, d, chain) in Devices())
         {
-            string fp = _engine.CustomFingerprint(t, d, chain: chain);
+            string fp = _custom.GetFingerprint(t, d, chain: chain);
             if (SourceFor(fp) is { } s) used[fp] = s;
         }
         return used;
@@ -310,12 +283,12 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     /// <summary>The draft waiting for a device, if any; it never runs until the user applies it.</summary>
     public DeviceDraft? DraftOf(int trackId, int deviceIndex)
     {
-        lock (_gate) return _drafts.GetValueOrDefault((trackId, _engine.TrackDeviceId(trackId, deviceIndex)));
+        lock (_gate) return _drafts.GetValueOrDefault((trackId, DeviceIdOf(trackId, deviceIndex)));
     }
 
     public void DiscardDraft(int trackId, int deviceIndex)
     {
-        lock (_gate) _drafts.Remove((trackId, _engine.TrackDeviceId(trackId, deviceIndex)));
+        lock (_gate) _drafts.Remove((trackId, DeviceIdOf(trackId, deviceIndex)));
         Changed?.Invoke();
     }
 
@@ -327,7 +300,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     Nota.Mcp.CustomDeviceScript Nota.Mcp.ICustomDeviceAuthoring.Read(int trackId, int deviceIndex)
     {
         if (!IsCustom(trackId, deviceIndex)) throw new ArgumentException($"Device {deviceIndex} on track {trackId} is not a Custom audio effect");
-        var fault = _engine.CustomFault(trackId, deviceIndex);
+        var fault = _custom.GetFault(trackId, deviceIndex);
         string state = NeedsTrust(trackId, deviceIndex) ? "untrusted" : fault.State switch
         {
             CustomFaultState.Running => "running",
@@ -336,7 +309,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
             var f => "stopped: " + f.ToString(),
         };
         var ps = ParamsOf(trackId, deviceIndex)
-            .Select(p => $"{p.Name} = {Format(p, _engine.CustomParamDisplay(trackId, deviceIndex, p.Slot))}").ToList();
+            .Select(p => $"{p.Name} = {Format(p, _custom.GetParamDisplay(trackId, deviceIndex, p.Slot))}").ToList();
         return new Nota.Mcp.CustomDeviceScript(trackId, deviceIndex, SourceOf(trackId, deviceIndex), DraftOf(trackId, deviceIndex)?.Source, state, ps);
     }
 
@@ -346,7 +319,7 @@ public sealed class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICusto
     {
         if (!IsCustom(trackId, deviceIndex)) throw new ArgumentException($"Device {deviceIndex} on track {trackId} is not a Custom audio effect");
         if (Check(source) is { Count: > 0 } errors) throw new ArgumentException(string.Join("\n", errors));
-        lock (_gate) _drafts[(trackId, _engine.TrackDeviceId(trackId, deviceIndex))] = new DeviceDraft(source, by, request);
+        lock (_gate) _drafts[(trackId, DeviceIdOf(trackId, deviceIndex))] = new DeviceDraft(source, by, request);
         Changed?.Invoke();
     }
 

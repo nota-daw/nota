@@ -104,6 +104,8 @@ class NOTA_ENGINE_CORE_API Engine::DeviceChain {
 
     int32_t rhythmVoiceSource(int32_t voice) const;
     int32_t rhythmVoiceDeviceCount(int32_t voice) const;
+    uint64_t rhythmVoiceDeviceId(int32_t voice, int32_t dev) const;
+    std::vector<uint8_t> rhythmVoiceDeviceState(int32_t voice, int32_t dev) const;
     int32_t rhythmAddVoiceDevice(int32_t voice, int32_t kind);
     bool rhythmRemoveVoiceDevice(int32_t voice, int32_t dev);
     bool rhythmMoveVoiceDevice(int32_t voice, int32_t from, int32_t to);

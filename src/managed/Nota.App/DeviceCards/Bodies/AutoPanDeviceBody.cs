@@ -35,23 +35,22 @@ internal sealed class AutoPanDeviceBody : IDeviceBody
         S_SampleRate = 11, S_Sh0 = 12, S_PanMin = 16, S_PanMax = 17, kTele = 32;
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Panner";   // the processing type, shown as the header badge
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) => engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) => edit.Set(p, (float)Math.Clamp(v, 0, 1));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, double v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         var readouts = new List<Action>();
         void RefreshAll() { for (int i = 0; i < readouts.Count; i++) readouts[i](); }
@@ -60,11 +59,11 @@ internal sealed class AutoPanDeviceBody : IDeviceBody
         double Sc(int i, double dflt = 0) => scN > i ? scope[i] : dflt;
 
         // ---- state and units (AutoPan.h) ---------------------------------------------------
-        bool On() => !engine.DeviceBypassed(track, di);
+        bool On() => !edit.IsBypassed;
         bool Synced() => P(Sync) >= 0.5f;
         int WaveI() => OrbitMath.WaveIndex(P(Waveform));
         int DivI() => OrbitMath.DivIndex(P(Division));
-        double Bpm() => engine.Bpm > 0 ? engine.Bpm : 120;
+        double Bpm() => ctx.Transport?.Bpm is > 0 ? ctx.Transport.Bpm : 120;
         double RateHz() => Synced() ? Bpm() / 60 / OrbitMath.DivBeats[DivI()] : OrbitMath.FreeHz(P(Rate));
         double PeriodMs() => 1000 / Math.Max(1e-3, RateHz());
         double Deg() => P(Phase) * 360;
@@ -108,7 +107,7 @@ internal sealed class AutoPanDeviceBody : IDeviceBody
         Control K(int p, string name, Func<double, string> fmt, string tip, double cellW = 50, double size = 34, Func<double, double>? snap = null)
         {
             var val = Mono(fmt(P(p)), 7, TextPrimary);
-            var knob = new Knob(P(p), 1.0) { Accent = true, Default = engine.DeviceParamDefault(track, di, p), Width = size, Height = size };
+            var knob = new Knob(P(p), 1.0) { Accent = true, Default = edit.Default(p), Width = size, Height = size };
             knob.Format = fmt;
             knob.ValueChanged += v => { Raw(p, snap is null ? v : snap(v)); RefreshAll(); };
             knob.GestureBegin += () => Begin(p);
@@ -177,7 +176,7 @@ internal sealed class AutoPanDeviceBody : IDeviceBody
         graph.ResetRequested += () => { Reset(Amount); Reset(Phase); RefreshAll(); };
         Learn(graph, Amount);
         ToolTip.SetTip(graph, MenuKit.Keys(Loc.T("device.auto_pan.both_channels_gain_over_two")));
-        ValueEntry.AttachAll(graph, ValueEntry.DeviceParam(engine, track, di, Amount, "Amount", PctF, RefreshAll), ValueEntry.DeviceParam(engine, track, di, Phase, "Phase", v => NotaNum.F($"{v * 360:0}°"), RefreshAll));
+        ValueEntry.AttachAll(graph, edit.Field(Amount, "Amount", PctF, RefreshAll), edit.Field(Phase, "Phase", v => NotaNum.F($"{v * 360:0}°"), RefreshAll));
 
         var panBar = new OrbitPanBar { VerticalAlignment = VerticalAlignment.Center };
         var panTxt = Mono("", 8, TextPrimary); panTxt.TextAlignment = TextAlignment.Right; panTxt.Width = 28;
@@ -291,7 +290,7 @@ internal sealed class AutoPanDeviceBody : IDeviceBody
             snap: v => Math.Round(v * 360) / 360);
         Control AmountKnob(double cellW) => K(Amount, "AMOUNT", v => PctF(v), Loc.T("device.auto_pan.amount_the_depth_each_channel"), cellW);
         Control MixKnob(double cellW, double size) => K(Mix, "DRY/WET", v => PctF(v), Loc.T("device.auto_pan.mix_the_moving_signal_against"), cellW, size);
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(graphView, waveSeg, RateKnob(56), AmountKnob(56), PhaseKnob(56), MixKnob(56, 34))
             : CardLayout.Large(new[] { Loc.T("device.auto_pan.tab_motion") }, 0,
                 _ => CardLayout.View(graphView, CardLayout.KnobColumn(AmountKnob(50), PhaseKnob(50)), CardLayout.Line(8, waveSeg, snaps)),
@@ -306,7 +305,7 @@ internal sealed class AutoPanDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kTele);
+            scN = edit.ReadScope(scope, kTele);
             bool on = On();
             double gl = Sc(S_GainL, 1), gr = Sc(S_GainR, 1);
             graph.Set(WaveI(), P(Shape), P(Amount), P(Phase), P(Mix), Sc(S_WinPhase), gl, gr,

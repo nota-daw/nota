@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 // Every block destination must be cleared before any captured automation is inserted.
 
+using Nota.Engine;
 using Nota.Application;
 using Nota.Infrastructure;
 
@@ -9,21 +10,21 @@ namespace Nota.SmokeTest;
 
 internal static class TempoBlockAutomationTests
 {
-    private static readonly AutomationTarget[] Targets = { AutomationTarget.Volume, AutomationTarget.Pan, AutomationTarget.DeviceParam };
+    private static readonly AutomationTarget[] Targets = { AutomationTarget.Volume, AutomationTarget.Pan, AutomationTarget.DeviceParameter };
     private static bool Has(AutomationPoint[] points, double beat, float value) =>
         points.Any(p => Math.Abs(p.Beat - beat) < 1e-6 && Math.Abs(p.Value - value) < 1e-6);
     private static bool SamePoints(AutomationPoint[][] a, AutomationPoint[][] b) =>
         a.Zip(b).All(p => p.First.SequenceEqual(p.Second));
-    private static AutomationPoint[][] Points(NotaEngine e, int track) => Targets.Select(target =>
+    private static AutomationPoint[][] Points(Nota.Engine.Engine e, int track) => Targets.Select(target =>
     {
-        for (int lane = 0; lane < e.AutomationLaneCount(track); ++lane)
-            if (e.AutomationLaneInfo(track, lane).Target == target) return e.GetAutomationPoints(track, lane);
+        for (int lane = 0; lane < (e.Tracks.FindById(track)?.Automation.Count ?? 0); ++lane)
+            if (e.Tracks.FindById(track)!.Automation.TryGetInfo(lane, out var info) && info.Target == target) return e.Tracks.FindById(track)?.Automation.GetPoints(lane) ?? [];
         return Array.Empty<AutomationPoint>();
     }).ToArray();
-    private static (double, double, long, long)[] Clips(NotaEngine e, int track)
+    private static (double, double, long, long)[] Clips(Nota.Engine.Engine e, int track)
     {
         var clips = new List<(double, double, long, long)>();
-        for (int i = 0; e.TryGetAudioClipInfo(track, i, out var c); ++i)
+        for (int i = 0; e.Tracks.FindById(track)!.Clips.TryGetAudioClipInfo(i, out var c); ++i)
             clips.Add((c.StartBeat, c.SourceOffsetFrames, c.LengthFrames, c.SampleId));
         return clips.OrderBy(c => c.Item1).ToArray();
     }
@@ -43,17 +44,17 @@ internal static class TempoBlockAutomationTests
                 AutomationPoint[][]? previousOrder = null;
                 foreach (bool reverse in new[] { false, true })
                 {
-                    using var e = new NotaEngine(); e.SetBpm(firstBpm); e.RenderOffline(new float[2], 1, 48000);
+                    using var e = new Nota.Engine.Engine(); e.Transport.SetBpm(firstBpm); e.RenderOffline(new float[2], 1, 48000);
                     double sourceLen = 2 * firstBpm / 60, blockEnd = 2 * sourceLen;
                     double destLen = 2 * lastBpm / 60;
                     if (mapped) e.SetTempoPoints(new[] { new TempoPoint(0, firstBpm), new TempoPoint(blockEnd, lastBpm) });
-                    int src = e.AddAudioTrack(); e.AddBuiltinDevice(src, 0);
+                    int src = e.Tracks.AddAudio().Id; e.Tracks.FindById(src)?.Devices.AddAudioEffectIndex(0);
                     bool cross = scenario is >= 4 and <= 7, moving = scenario is >= 3 and <= 5;
                     bool missingLanes = scenario == 7;
-                    int dst = cross ? e.AddAudioTrack() : src;
-                    if (cross) e.AddBuiltinDevice(dst, scenario == 5 ? 1 : 0);
-                    e.AddAudioClip(src, wav, 0); e.AddAudioClip(src, wav, sourceLen);
-                    if (scenario == 8) e.AddAudioClip(src, wav, blockEnd); // forces a shared non-overlap shift
+                    int dst = cross ? e.Tracks.AddAudio().Id : src;
+                    if (cross) e.Tracks.FindById(dst)?.Devices.AddAudioEffectIndex(scenario == 5 ? 1 : 0);
+                    e.Tracks.FindById(src)!.Clips.AddAudio(wav, 0); e.Tracks.FindById(src)!.Clips.AddAudio(wav, sourceLen);
+                    if (scenario == 8) e.Tracks.FindById(src)!.Clips.AddAudio(wav, blockEnd); // forces a shared non-overlap shift
                     double destination = blockEnd + (scenario == 8 ? destLen : 0);
                     var carried = new[] { new AutomationPoint(sourceLen * .25, .1f), new AutomationPoint(sourceLen * .75, .2f),
                         new AutomationPoint(sourceLen * 1.25, .3f), new AutomationPoint(sourceLen * 1.75, .4f) };
@@ -63,28 +64,28 @@ internal static class TempoBlockAutomationTests
                     if (gap) landing.Add(new(destination + (destLen + sourceLen) * .5, .98f));
                     for (int lane = 0; lane < Targets.Length; ++lane)
                     {
-                        int sourceLane = e.AddAutomationLane(src, Targets[lane], lane == 2 ? 0 : -1, lane == 2 ? 0 : -1);
-                        e.SetAutomationPoints(src, sourceLane, cross ? carried : carried.Concat(landing).OrderBy(p => p.Beat).ToArray());
+                        int sourceLane = e.Tracks.FindById(src)?.Automation.Add(Targets[lane], lane == 2 ? 0 : -1, lane == 2 ? 0 : -1) ?? -1;
+                        e.Tracks.FindById(src)!.Automation.SetPoints(sourceLane, cross ? carried : carried.Concat(landing).OrderBy(p => p.Beat).ToArray());
                         if (cross && !missingLanes)
                         {
-                            int targetLane = e.AddAutomationLane(dst, Targets[lane], lane == 2 ? 0 : -1, lane == 2 ? 0 : -1);
-                            e.SetAutomationPoints(dst, targetLane, landing.OrderBy(p => p.Beat).ToArray());
+                            int targetLane = e.Tracks.FindById(dst)?.Automation.Add(Targets[lane], lane == 2 ? 0 : -1, lane == 2 ? 0 : -1) ?? -1;
+                            e.Tracks.FindById(dst)!.Automation.SetPoints(targetLane, landing.OrderBy(p => p.Beat).ToArray());
                         }
                     }
-                    var selection = reverse ? new[] { (src, 1), (src, 0) } : new[] { (src, 0), (src, 1) };
+                    Nota.Engine.ClipRef[] selection = reverse ? [new(src, 1), new(src, 0)] : [new(src, 0), new(src, 1)];
                     var beforeSrc = Points(e, src); var beforeDst = Points(e, dst);
                     var beforeSrcClips = Clips(e, src); var beforeDstClips = Clips(e, dst);
-                    int beforeLaneCount = e.AutomationLaneCount(dst);
-                    bool copied = scenario == 2 ? e.CopyRange(new[] { src }, 0, blockEnd) : e.CopyClipBlock(selection);
-                    e.ClearUndoHistory();
+                    int beforeLaneCount = e.Tracks.FindById(dst)?.Automation.Count ?? 0;
+                    bool copied = scenario == 2 ? e.Tracks.CopyRange(new[] { src }, 0, blockEnd) : e.Tracks.CopyClipBlock(selection);
+                    e.History.Clear();
                     bool edited;
-                    if (scenario == 0) edited = e.DuplicateClipBlock(selection) > 0;
+                    if (scenario == 0) edited = e.Tracks.DuplicateClipBlock(selection) > 0;
                     else if (moving)
-                        edited = e.MoveClipBlock(selection.Select(c => (src, c.Item2, dst, blockEnd + c.Item2 * sourceLen)).ToArray());
-                    else edited = e.PasteClipBlock(blockEnd, dst) == 2;
+                        edited = e.Tracks.MoveClipBlock(selection.Select(c => new Nota.Engine.ClipPlacementMove(src, c.Index, dst, blockEnd + c.Index * sourceLen)).ToArray());
+                    else edited = e.Tracks.PasteClipBlock(blockEnd, dst) == 2;
                     var afterSrc = Points(e, src); var afterDst = Points(e, dst);
                     var afterSrcClips = Clips(e, src); var afterDstClips = Clips(e, dst);
-                    int afterLaneCount = e.AutomationLaneCount(dst);
+                    int afterLaneCount = e.Tracks.FindById(dst)?.Automation.Count ?? 0;
                     string label = $"scenario {scenario}, {firstBpm}→{lastBpm}, mapped {mapped}, reverse {reverse}";
                     bool Carries(int lane) => lane < 2 || !cross || scenario == 4;
                     yield return (copied && edited && Enumerable.Range(0, 3).All(lane => !Carries(lane) ||
@@ -104,11 +105,11 @@ internal static class TempoBlockAutomationTests
                         yield return (SamePoints(previousOrder, afterDst),
                             $"block automation: both selection orders produce identical automation ({label})");
                     previousOrder = afterDst;
-                    yield return (e.Undo() && !e.CanUndo && SamePoints(Points(e, src), beforeSrc) &&
-                        SamePoints(Points(e, dst), beforeDst) && e.AutomationLaneCount(dst) == beforeLaneCount &&
+                    yield return (e.History.Undo() && !e.History.CanUndo && SamePoints(Points(e, src), beforeSrc) &&
+                        SamePoints(Points(e, dst), beforeDst) && (e.Tracks.FindById(dst)?.Automation.Count ?? 0) == beforeLaneCount &&
                         Clips(e, src).SequenceEqual(beforeSrcClips) && Clips(e, dst).SequenceEqual(beforeDstClips) &&
-                        e.Redo() && SamePoints(Points(e, src), afterSrc) && SamePoints(Points(e, dst), afterDst) &&
-                        e.AutomationLaneCount(dst) == afterLaneCount && Clips(e, src).SequenceEqual(afterSrcClips) &&
+                        e.History.Redo() && SamePoints(Points(e, src), afterSrc) && SamePoints(Points(e, dst), afterDst) &&
+                        (e.Tracks.FindById(dst)?.Automation.Count ?? 0) == afterLaneCount && Clips(e, src).SequenceEqual(afterSrcClips) &&
                         Clips(e, dst).SequenceEqual(afterDstClips),
                         $"block automation: undo/redo restores the whole block in one step ({label})");
                 }

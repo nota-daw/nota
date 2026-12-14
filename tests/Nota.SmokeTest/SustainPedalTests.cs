@@ -7,7 +7,7 @@
 // and drums ignore the pedal.
 
 using Nota.Application;
-using Nota.Infrastructure;
+using Nota.Engine;
 
 namespace Nota.SmokeTest;
 
@@ -16,11 +16,11 @@ internal static class SustainPedalTests
     private const int Block = 512;
     private const int Sustain = MidiController.Sustain;
 
-    private static float[] Render(NotaEngine e, int blocks)
+    private static float[] Render(Nota.Engine.Engine e, int blocks)
     {
         var all = new float[blocks * Block * 2];
         var b = new float[Block * 2];
-        for (int i = 0; i < blocks; i++) { e.RenderOffline(b, Block); Array.Copy(b, 0, all, i * Block * 2, Block * 2); }
+        for (int i = 0; i < blocks; i++) { e.RenderOffline(b, Block, sampleRate: null); Array.Copy(b, 0, all, i * Block * 2, Block * 2); }
         return all;
     }
     private static double Rms(float[] st)
@@ -38,39 +38,39 @@ internal static class SustainPedalTests
 
     // One take: the key goes down, then (after `pedal` decides) up; what follows is returned.
     // pedal: 0 = never, 1 = down before the release and still down, 2 = down, then up later.
-    private static (float[] AfterRelease, float[] AfterPedalUp) Take(Func<NotaEngine, int> add, bool release, int pedal)
+    private static (float[] AfterRelease, float[] AfterPedalUp) Take(Func<Nota.Engine.Engine, Track> add, bool release, int pedal)
     {
-        using var e = new NotaEngine();
-        int t = add(e);
+        using var e = new Nota.Engine.Engine();
+        var t = add(e);
         Render(e, 2);
-        if (pedal > 0) { e.SendTrackController(t, Sustain, 1f); Render(e, 1); }
+        if (pedal > 0) { e.Midi.SendController(t, Sustain, 1f); Render(e, 1); }
         else Render(e, 1);
-        e.TrackNoteOn(t, 60, 0.9f);
+        e.Midi.NoteOn(t, 60, 0.9f);
         Render(e, 16);
-        if (release) e.TrackNoteOff(t, 60);
+        if (release) e.Midi.NoteOff(t, 60);
         var afterRelease = Render(e, 16);
-        if (pedal == 2) e.SendTrackController(t, Sustain, 0f);
-        else if (pedal == 0 && !release) e.TrackNoteOff(t, 60);   // the reference for "pedal up"
+        if (pedal == 2) e.Midi.SendController(t, Sustain, 0f);
+        else if (pedal == 0 && !release) e.Midi.NoteOff(t, 60);   // the reference for "pedal up"
         var afterUp = Render(e, 24);
         return (afterRelease, afterUp);
     }
 
     public static IEnumerable<(bool, string)> Run()
     {
-        var melodic = new (string Name, Func<NotaEngine, int> Add)[]
+        var melodic = new (string Name, Func<Nota.Engine.Engine, Track> Add)[]
         {
-            ("Nota Synth", e => e.AddInstrumentTrack()),
-            ("Nota Physical", e => e.AddPhysicalSynthTrack()),
-            ("Nota Wavetable", e => e.AddWavetableSynthTrack()),
-            ("Nota Volt", e => e.AddVoltSynthTrack()),
-            ("Nota Bass", e => e.AddBassSynthTrack()),
-            ("Nota Operator", e => e.AddOperatorSynthTrack()),
-            ("Nota Grain", e => e.AddGrainSynthTrack()),
-            ("Nota Flux", e => e.AddFluxSynthTrack()),
-            ("Nota Monolith", e => e.AddMonolithTrack()),
-            ("Nota Pentad", e => e.AddPentadTrack()),
-            ("Nota Consort", e => e.AddConsortTrack()),
-            ("Instrument Rack (a Synth chain)", e => { int t = e.AddInstrumentRackTrack(); e.RackAddChain(t, 0); return t; }),
+            ("Nota Synth", e => e.Tracks.AddInstrument()),
+            ("Nota Physical", e => e.Tracks.AddInstrument(InstrumentKind.PhysicalSynth)),
+            ("Nota Wavetable", e => e.Tracks.AddInstrument(InstrumentKind.WavetableSynth)),
+            ("Nota Volt", e => e.Tracks.AddInstrument(InstrumentKind.VoltSynth)),
+            ("Nota Bass", e => e.Tracks.AddInstrument(InstrumentKind.BassSynth)),
+            ("Nota Operator", e => e.Tracks.AddInstrument(InstrumentKind.OperatorSynth)),
+            ("Nota Grain", e => e.Tracks.AddInstrument(InstrumentKind.GrainSynth)),
+            ("Nota Flux", e => e.Tracks.AddInstrument(InstrumentKind.FluxSynth)),
+            ("Nota Monolith", e => e.Tracks.AddInstrument(InstrumentKind.Monolith)),
+            ("Nota Pentad", e => e.Tracks.AddInstrument(InstrumentKind.Pentad)),
+            ("Nota Consort", e => e.Tracks.AddInstrument(InstrumentKind.Consort)),
+            ("Instrument Rack (a Synth chain)", e => { var t = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack); t.Rack.AddChain(0); return t; }),
         };
         foreach (var (name, add) in melodic)
         {
@@ -87,17 +87,17 @@ internal static class SustainPedalTests
 
         // A key re-struck under the pedal starts again, and a key still physically down when the
         // pedal comes up keeps sounding until its own release.
-        using (var e = new NotaEngine())
+        using (var e = new Nota.Engine.Engine())
         {
-            int t = e.AddInstrumentTrack();
+            var t = e.Tracks.AddInstrument();
             Render(e, 2);
-            e.SendTrackController(t, Sustain, 1f); Render(e, 1);
-            e.TrackNoteOn(t, 60, 0.9f); Render(e, 8);
-            e.TrackNoteOff(t, 60); Render(e, 4);
-            e.TrackNoteOn(t, 60, 0.9f); Render(e, 8);   // re-struck, still down
-            e.SendTrackController(t, Sustain, 0f);
+            e.Midi.SendController(t, Sustain, 1f); Render(e, 1);
+            e.Midi.NoteOn(t, 60, 0.9f); Render(e, 8);
+            e.Midi.NoteOff(t, 60); Render(e, 4);
+            e.Midi.NoteOn(t, 60, 0.9f); Render(e, 8);   // re-struck, still down
+            e.Midi.SendController(t, Sustain, 0f);
             double still = Rms(Render(e, 16));
-            e.TrackNoteOff(t, 60);
+            e.Midi.NoteOff(t, 60);
             Render(e, 40);
             double after = Rms(Render(e, 8));
             yield return (still > 1e-3 && after < still * 0.05,
@@ -105,7 +105,7 @@ internal static class SustainPedalTests
         }
 
         // Drums ignore the pedal: a Drum Rack pad renders the same with and without it.
-        Func<NotaEngine, int> drums = e => { int t = e.AddDrumRackTrack(); int p = e.RackAddChain(t, 0); e.RackSetChainTriggerNote(t, p, 60); return t; };
+        Func<Nota.Engine.Engine, Track> drums = e => { var t = e.Tracks.AddInstrument(InstrumentKind.DrumRack); int p = t.Rack.AddChain(0); t.Rack.SetChainTriggerNote(p, 60); return t; };
         var dPlain = Take(drums, release: true, pedal: 0);
         var dPedal = Take(drums, release: true, pedal: 1);
         double dd = MaxDiff(dPlain.AfterRelease, dPedal.AfterRelease);

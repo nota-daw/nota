@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
 
+using Nota.Application.Samples;
+using Nota.Engine;
 using System.Text.Json.Nodes;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,8 +11,17 @@ namespace Nota.Infrastructure;
 
 /// <summary>IProjectStore over ProjectService — hides the on-disk document and the
 /// capture/apply mechanics behind the use-case surface.</summary>
-public sealed class ProjectStore : IProjectStore
+public sealed class ProjectStore(
+    ProjectReset reset,
+    TrackCollection tracks,
+    Transport transport,
+    Mixer mixer,
+    MidiIo midi,
+    Session session,
+    AudioIo audio,
+    SampleProvenance samples) : IProjectStore
 {
+    private readonly ProjectTarget _target = new(reset.Run, tracks, transport, mixer, midi, session, audio, samples);
     private string? _uid;
     private bool _fresh;   // a new project: saving it over a bundle doesn't take that bundle's uid
 
@@ -30,35 +41,35 @@ public sealed class ProjectStore : IProjectStore
         CustomDevices?.Apply(new Dictionary<string, string>());
     }
 
-    public IReadOnlyList<string> Save(IAudioEngine engine, TransportState transport, string dir)
+    public IReadOnlyList<string> Save(TransportState transportState, string dir)
     {
         var warnings = new List<string>();
-        var doc = ProjectService.Capture(engine, transport, warnings);
+        var doc = ProjectService.Capture(_target, transportState, warnings);
         CaptureScripts(doc);
         // The open project's uid; an opened one without it (an older file, a crash snapshot) takes
         // the uid already in the bundle it is saved to, else a new one.
         doc.Uid = _uid ?? (_fresh ? null : ExistingUid(dir)) ?? Guid.NewGuid().ToString("D");
-        ProjectService.Save(doc, dir, engine);
+        ProjectService.Save(doc, dir, audio);
         _uid = doc.Uid;
         _fresh = false;
         return warnings;
     }
 
-    public ProjectLoadResult Load(IAudioEngine engine, string dir)
+    public ProjectLoadResult Load(string dir)
     {
         var doc = ProjectService.Load(dir);
-        var warnings = ProjectService.Apply(doc, engine, dir);
+        var warnings = ProjectService.Apply(doc, _target, dir);
         Scripts?.Apply(ReadScripts(doc, dir));
         CustomDevices?.Apply(ReadCustomDevices(doc, dir));
         _uid = string.IsNullOrWhiteSpace(doc.Uid) ? null : doc.Uid;
         _fresh = false;
-        var transport = new TransportState(
+        var transportState = new TransportState(
             doc.Transport.Bpm, doc.Transport.MasterVolume,
             doc.Transport.MetronomeOn, doc.Transport.LoopOn,
             doc.Transport.TimeSigNumerator, doc.Transport.TimeSigDenominator,
             Nota.Application.Samples.MusicalKey.Parse(doc.Transport.Key)?.Code ?? -1,
             PanLawLegacy: doc.Mixer?.PanLawLegacy ?? true);
-        return new ProjectLoadResult(transport, warnings) { MissingPlugins = MissingPlugins(doc), TempoClamped = doc.TempoClamped };
+        return new ProjectLoadResult(transportState, warnings) { MissingPlugins = MissingPlugins(doc), TempoClamped = doc.TempoClamped };
     }
 
     // The scripts to embed: one entry in the manifest each, the source in scripting/<id>.js (a
@@ -156,7 +167,7 @@ public sealed class ProjectStore : IProjectStore
                     foreach (var (key, value) in o)
                     {
                         if (key == "pluginId" && value is JsonValue v && v.TryGetValue(out string? id)
-                            && id.Length > 0 && !missing.Contains(id) && NotaEngine.PluginIndexOfId(id) < 0)
+                            && id.Length > 0 && !missing.Contains(id) && PluginHost.FindIndex(id) < 0)
                             missing.Add(id);
                         else Walk(value);
                     }
@@ -185,11 +196,14 @@ public sealed class ProjectStore : IProjectStore
         }
     }
 
-    public string Fingerprint(IAudioEngine engine, TransportState transport)
+    internal ProjectDocument CaptureRecovery(TransportState transportState) =>
+        ProjectService.Capture(_target, transportState, new List<string>());
+
+    public string Fingerprint(TransportState transportState)
     {
         // Session sample names avoid reading audio; state blobs are already captured and
         // must participate in change detection even when no host-visible parameter changed.
-        var doc = ProjectService.Capture(engine, transport, new List<string>(), contentNames: false,
+        var doc = ProjectService.Capture(_target, transportState, new List<string>(), contentNames: false,
                                          includeEditorPreviews: false);
         CaptureScripts(doc);
         var result = new StringBuilder(ProjectService.SerializeManifest(doc));

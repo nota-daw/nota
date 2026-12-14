@@ -3,9 +3,5 @@
 
 using System.Runtime.CompilerServices;
 
-// All native entry points use [LibraryImport] (source-generated marshalling), and
-// the engine contract structs they exchange (NotaNote, NotaTrackInfo, …) now live
-// in the Application assembly. Disabling runtime marshalling lets the generator
-// treat those cross-assembly blittable structs as blittable — the companion
-// opt-in that LibraryImport is designed for.
+// Infrastructure uses source-generated interop for platform services.
 [assembly: DisableRuntimeMarshalling]

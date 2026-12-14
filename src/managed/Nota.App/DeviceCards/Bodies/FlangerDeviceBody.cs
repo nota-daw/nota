@@ -34,23 +34,22 @@ internal sealed class FlangerDeviceBody : IDeviceBody
     private const int S_TauL = 3, S_TauR = 4, S_WinPhase = 5, S_SampleRate = 10, kTele = 32;
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Modulation";   // the processing type, shown as the header badge
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
-        float P(int p) => engine.DeviceGetParam(track, di, p);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, double v) => engine.DeviceSetParam(track, di, p, (float)Math.Clamp(v, 0, 1));
+        var edit = ctx.EditEffect(index);
+        float P(int p) => edit.Get(p);
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, double v) => edit.Set(p, (float)Math.Clamp(v, 0, 1));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, double v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         var readouts = new List<Action>();
         void RefreshAll() { for (int i = 0; i < readouts.Count; i++) readouts[i](); }
@@ -59,11 +58,11 @@ internal sealed class FlangerDeviceBody : IDeviceBody
         double Sc(int i, double dflt = 0) => scN > i ? scope[i] : dflt;
 
         // ---- state and units (Flanger.h) --------------------------------------------------
-        bool On() => !engine.DeviceBypassed(track, di);
+        bool On() => !edit.IsBypassed;
         bool Synced() => P(Sync) >= 0.5f;
         int WaveI() => FlangerMath.WaveIndex(P(Waveform));
         int DivI() => FlangerMath.DivIndex(P(Division));
-        double Bpm() => engine.Bpm > 0 ? engine.Bpm : 120;
+        double Bpm() => ctx.Transport?.Bpm is > 0 ? ctx.Transport.Bpm : 120;
         double RateHz() => Synced() ? Bpm() / 60 / FlangerMath.DivBeats[DivI()] : FlangerMath.FreeHz(P(Rate));
         double PeriodMs() => 1000 / Math.Max(1e-3, RateHz());
         double BaseMs() => FlangerMath.BaseMs(P(Delay));
@@ -112,7 +111,7 @@ internal sealed class FlangerDeviceBody : IDeviceBody
         Control K(int p, string name, Func<double, string> fmt, string tip, double cellW = 50, double size = 34, Func<double, double>? snap = null, bool bipolar = false)
         {
             var val = Mono(fmt(P(p)), 7, TextPrimary);
-            var knob = new Knob(P(p), 1.0) { Accent = true, Bipolar = bipolar, Default = engine.DeviceParamDefault(track, di, p), Width = size, Height = size };
+            var knob = new Knob(P(p), 1.0) { Accent = true, Bipolar = bipolar, Default = edit.Default(p), Width = size, Height = size };
             knob.Format = fmt;
             knob.ValueChanged += v => { Raw(p, snap is null ? v : snap(v)); RefreshAll(); };
             knob.GestureBegin += () => Begin(p);
@@ -181,7 +180,7 @@ internal sealed class FlangerDeviceBody : IDeviceBody
         comb.ResetRequested += () => { Reset(Delay); Reset(Feedback); RefreshAll(); };
         Learn(comb, Delay);
         ToolTip.SetTip(comb, MenuKit.Keys(Loc.T("device.flanger.the_comb_the_delay_carves")));
-        ValueEntry.AttachAll(comb, ValueEntry.DeviceParam(engine, track, di, Delay, "Delay", v => FlangerMath.Ms(FlangerMath.BaseMs(v)) + " ms", RefreshAll), ValueEntry.DeviceParam(engine, track, di, Feedback, "Feedback", v => FbF(FlangerMath.Fb(v)), RefreshAll));
+        ValueEntry.AttachAll(comb, edit.Field(Delay, "Delay", v => FlangerMath.Ms(FlangerMath.BaseMs(v)) + " ms", RefreshAll), edit.Field(Feedback, "Feedback", v => FbF(FlangerMath.Fb(v)), RefreshAll));
 
         var sweep = new FlangerSweepView { Margin = new Thickness(0, 4, 0, 0) };
         ToolTip.SetTip(sweep, Loc.T("device.flanger.the_delay_of_both_channels"));
@@ -276,7 +275,7 @@ internal sealed class FlangerDeviceBody : IDeviceBody
         Control FbKnob(double cellW) => K(Feedback, "FEEDBACK", v => FbF(FlangerMath.Fb(v)), Loc.T("device.flanger.feedback_the_delayed_signal_fed"), cellW,
             snap: v => FlangerMath.FbNorm(Math.Round(FlangerMath.Fb(v) * 100) / 100), bipolar: true);
         Control MixKnob(double cellW, double size) => K(Mix, "DRY/WET", v => PctF(v), Loc.T("device.flanger.mix_50_gives_the_deepest"), cellW, size);
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(combView, waveSeg, RateKnob(56), DelayKnob(56), FbKnob(56), MixKnob(56, 34))
             : CardLayout.Large(new[] { Loc.T("device.flanger.tab_comb") }, 0,
                 _ => CardLayout.View(combView, CardLayout.KnobColumn(DelayKnob(50), FbKnob(50), K(Depth, "DEPTH", v => PctF(v), Loc.T("device.flanger.depth_how_far_the_lfo"), 50)),
@@ -292,7 +291,7 @@ internal sealed class FlangerDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kTele);
+            scN = edit.ReadScope(scope, kTele);
             bool on = On();
             double tl = TauL(), tr = TauR(), fb = Fb(), mix = P(Mix);
             tauWord.Text = on ? "τL " + FlangerMath.Ms(tl) + " · τR " + FlangerMath.Ms(tr) + " ms" : "bypass";

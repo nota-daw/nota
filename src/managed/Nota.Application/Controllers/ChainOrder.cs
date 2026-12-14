@@ -7,19 +7,21 @@
 // from its rack. Pure over the engine's counts, so the smoke test checks it directly.
 
 using System.Collections.Generic;
+using Nota.Engine;
 
 namespace Nota.Application.Controllers;
 
 public static class ChainOrder
 {
     /// <summary>The track's top-level devices in chain order.</summary>
-    public static List<DeviceAddress> Of(IAudioEngine e, int trackId)
+    public static List<DeviceAddress> Of(TrackCollection tracks, int trackId)
     {
         var list = new List<DeviceAddress>();
-        if (trackId <= 0) return list;
-        for (int i = 0, n = e.TrackMidiEffectCount(trackId); i < n; i++) list.Add(new DeviceAddress(trackId, FocusSection.Midi, i));
-        if (e.TrackInstrumentKind(trackId) != -2) list.Add(DeviceAddress.Instrument(trackId));
-        for (int i = 0, n = e.TrackDeviceCount(trackId); i < n; i++) list.Add(new DeviceAddress(trackId, FocusSection.Audio, i));
+        if (trackId <= 0 || tracks.FindById(trackId) is not { } track || !track.IsAvailable) return list;
+        var devices = track.Devices;
+        for (int i = 0, n = devices.MidiEffectCount; i < n; i++) list.Add(new DeviceAddress(trackId, FocusSection.Midi, i));
+        if (devices.InstrumentKind != -2) list.Add(DeviceAddress.Instrument(trackId));
+        for (int i = 0, n = devices.AudioEffectCount; i < n; i++) list.Add(new DeviceAddress(trackId, FocusSection.Audio, i));
         return list;
     }
 

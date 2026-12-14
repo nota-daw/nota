@@ -126,25 +126,23 @@ internal sealed class VelocityMidiBody : IMidiDeviceBody
     public double Width => 700;
     public bool FullBleed => true;
 
-    private static bool HasLayout(IAudioEngine e, int track, int mi) => e.MidiEffectParamCount(track, mi) > PView;
-    private static bool IsMini(IAudioEngine e, int track, int mi) => HasLayout(e, track, mi) && e.MidiEffectGetParam(track, mi, PView) >= 0.5f;
-    public double WidthFor(IAudioEngine engine, int trackId, int index) => IsMini(engine, trackId, index) ? 260 : 700;
+    private static bool HasLayout(Nota.Engine.DeviceChain? devices, int mi) => devices is not null && devices.GetMidiEffectParameterCount(mi) > PView;
+    public double WidthFor(DeviceCardContext ctx, int index) => ctx.MidiIsMini(index, PView) ? 260 : 700;
 
     public Control? HeaderAccessory(DeviceCardContext ctx, int index)
     {
-        var e = ctx.Engine; int t = ctx.TrackId;
-        if (!HasLayout(e, t, index)) return null;
+        if (ctx.Devices is not { } devices || !HasLayout(devices, index)) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        if (!IsMini(e, t, index))
+        if (!ctx.MidiIsMini(index, PView))
         {
             var tag = Mono("", Cap, 8);
-            void Sync() => tag.Text = Modes[VelocityModel.Mode(p => e.MidiEffectGetParam(t, index, p))];
+            void Sync() => tag.Text = Modes[VelocityModel.Mode(p => devices.GetMidiEffectParameter(index, p))];
             Sync();
             ctx.AddDeviceRefresher(Sync);
             ToolTip.SetTip(tag, "Velocity mode");
             row.Children.Add(tag); row.Children.Add(MidiCardHeader.LearnButton(ctx));
         }
-        row.Children.Add(MidiCardHeader.SizeToggle(ctx, index, PView, () => IsMini(e, t, index)));
+        row.Children.Add(MidiCardHeader.SizeToggle(ctx, index, PView));
         return row;
     }
 
@@ -158,20 +156,23 @@ internal sealed class VelocityMidiBody : IMidiDeviceBody
     // ---- body -------------------------------------------------------------------------------------
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine; int track = ctx.TrackId, mi = index;
-        if (!HasLayout(engine, track, mi)) return new TextBlock { Text = "Nota Velocity", Margin = new Thickness(8) };
-        float G(int p) => engine.MidiEffectGetParam(track, mi, p);
-        float Def(int p) => engine.MidiEffectParamDefault(track, mi, p);
-        void S(int p, double v) => engine.MidiEffectSetParam(track, mi, p, (float)v);
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.MidiDeviceParam, mi, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.MidiDeviceParam, mi, p, "");
+        if (ctx.TargetTrack is not { IsAvailable: true } targetTrack) return new TextBlock { Text = "Nota Velocity", Margin = new Thickness(8) };
+        var devices = targetTrack.Devices;
+        var automation = targetTrack.Automation;
+        int track = ctx.TrackId, mi = index;
+        if (!HasLayout(devices, mi)) return new TextBlock { Text = "Nota Velocity", Margin = new Thickness(8) };
+        float G(int p) => devices.GetMidiEffectParameter(mi, p);
+        float Def(int p) => devices.GetMidiEffectParameterDefault(mi, p);
+        void S(int p, double v) => devices.SetMidiEffectParameter(mi, p, (float)v);
+        void Begin(int p) => automation.BeginWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
+        void End(int p) => automation.EndWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
         void Set1(int p, double v) { Begin(p); S(p, v); End(p); }
         void Learn(Control c, int p, string name) => MidiLearn.Bind(c, MidiTarget.MidiDeviceParam(track, mi, p), name);
-        bool Bypassed() => engine.MidiEffectBypassed(track, mi);
+        bool Bypassed() => devices.IsMidiEffectBypassed(mi);
         int Mode() => VelocityModel.Mode(G);
         bool IsFixed() => Mode() == 2;
 
-        bool mini = IsMini(engine, track, mi);
+        bool mini = ctx.MidiIsMini(mi, PView);
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }
 
@@ -181,7 +182,7 @@ internal sealed class VelocityMidiBody : IMidiDeviceBody
         long count = 0;
         void Poll()
         {
-            int n = engine.MidiEffectScope(track, mi, scope);
+            int n = devices.ReadMidiEffectScope(mi, scope);
             count = n >= 25 ? (long)scope[24] : 0;
             notes.Clear();
             int have = (int)Math.Min(12, count);

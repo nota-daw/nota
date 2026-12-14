@@ -10,6 +10,7 @@
 // deletes a point, a right-click opens Clear. Each gesture stores the new curves once: one
 // undo step.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -243,7 +244,7 @@ public sealed partial class PianoRollView
             if (_stroke.Count > 0) ApplyStroke();
         }
 
-        private float ClampValue(float v) => Dim == NoteExpressionDim.Bend
+        private float ClampValue(float v) => Dim == ExpressionDimension.Bend
             ? (float)Math.Clamp(v, -_range, _range)
             : Math.Clamp(v, 0f, 1f);
 

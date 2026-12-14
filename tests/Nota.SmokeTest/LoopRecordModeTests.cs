@@ -6,7 +6,7 @@
 // passes of the take recorded — a silent pass removes nothing, notes the clip held before the
 // take stay, and a mode switch applies from the next pass.
 
-using Nota.Infrastructure;
+using Nota.Engine;
 
 namespace Nota.SmokeTest;
 
@@ -34,32 +34,33 @@ internal static class LoopRecordModeTests
     // A take on a 1-bar loop (beats 0–4), timed on an absolute clock: pass k spans [4k, 4k+4).
     private sealed class Rig : IDisposable
     {
-        public readonly NotaEngine E = new();
-        public readonly int Track, Source = -1;
+        public readonly Nota.Engine.Engine E = new();
+        public readonly Track Track;
+        public readonly Track? Source;
         private long _frames;
 
         public Rig(bool replace, bool routed = false)
         {
-            E.SetBpm(120);
-            E.SetMetronome(false);
-            E.SetCountIn(0);
-            Track = E.AddInstrumentTrack();
-            E.SetTrackBuiltinInstrument(Track, 0);
+            E.Transport.SetBpm(120);
+            E.Transport.SetMetronome(false);
+            E.Transport.SetCountIn(0);
+            Track = E.Tracks.AddInstrument();
+            Track.Devices.SetInstrument(0);
             if (routed)
             {
-                Source = E.AddInstrumentTrack();
-                E.SetTrackBuiltinInstrument(Source, 0);
-                E.SetTrackMidiSource(Track, Source);
+                Source = E.Tracks.AddInstrument();
+                Source.Devices.SetInstrument(0);
+                Track.SetMidiSource(Source.Id);
             }
-            E.SetTrackArmed(Track, true);
-            E.SetLoop(true, 0.0, 4.0);
-            E.SetLoopRecordMode(replace);
-            E.StopTransport();
-            E.Seek(0.0);
+            Track.SetArmed(true);
+            E.Transport.SetLoop(true, 0.0, 4.0);
+            E.Transport.SetLoopRecordingMode(replace ? LoopRecordingMode.Replace : LoopRecordingMode.Overdub);
+            E.Transport.Stop();
+            E.Transport.Seek(0.0);
             E.RenderOffline(new float[Chunk * 2], Chunk, Sr);
         }
 
-        public void Record() { E.SetRecording(true); _frames = 0; }
+        public void Record() { E.Recorder.Start(); _frames = 0; }
 
         // Render up to an absolute beat of the take (beat 0 = Record pressed).
         public float To(double beat)
@@ -75,8 +76,8 @@ internal static class LoopRecordModeTests
             return n > 0 ? (float)Math.Sqrt(sq / n) : 0f;
         }
 
-        public void On(int pitch) { if (Source >= 0) E.TrackNoteOn(Source, pitch, 0.8f); else E.NoteOn(pitch, 0.8f); }
-        public void Off(int pitch) { if (Source >= 0) E.TrackNoteOff(Source, pitch); else E.NoteOff(pitch); }
+        public void On(int pitch) { if (Source is not null) E.Midi.NoteOn(Source, pitch, 0.8f); else E.Midi.NoteOn(pitch, 0.8f); }
+        public void Off(int pitch) { if (Source is not null) E.Midi.NoteOff(Source, pitch); else E.Midi.NoteOff(pitch); }
 
         public void Note(int pitch, double at, double len = 0.25) { To(at); On(pitch); To(at + len); Off(pitch); }
 
@@ -86,15 +87,15 @@ internal static class LoopRecordModeTests
             for (int i = 0; i < PhraseAt.Length; i++) Note(PhrasePitch[i], 4.0 * pass + PhraseAt[i] + 0.1 + jitter);
         }
 
-        public void Stop() { E.Poll(); E.SetRecording(false); E.Poll(); }
+        public void Stop() { E.Poll(); E.Recorder.Stop(); E.Poll(); }
 
         // (absolute start in the loop, pitch) of every note on the record track, sorted by start.
         public List<(double At, int Pitch)> Notes()
         {
             E.Poll();
             var all = new List<(double, int)>();
-            for (int c = 0; c < 64 && E.TryGetClipInfo(Track, c, out var ci); c++)
-                foreach (var n in E.GetClipNotes(Track, c)) all.Add((ci.StartBeat + n.StartBeat, n.Pitch));
+            for (int c = 0; c < 64 && Track.Clips.TryGetSnapshot(c, out var ci); c++)
+                foreach (var n in Track.Clips.GetNotes(c)) all.Add((ci.StartBeat + n.StartBeat, n.Pitch));
             return all.OrderBy(x => x.Item1).ThenBy(x => x.Item2).ToList();
         }
 
@@ -106,12 +107,13 @@ internal static class LoopRecordModeTests
 
     private static IEnumerable<(bool, string)> Defaults()
     {
-        using var e = new NotaEngine();
-        bool def = e.LoopRecordReplace;
-        e.SetLoopRecordMode(true);
-        bool on = e.LoopRecordReplace;
-        e.SetLoopRecordMode(false);
-        yield return (!def && on && !e.LoopRecordReplace, $"loop record mode: overdub by default, set/get round-trips ({def}/{on}/{e.LoopRecordReplace})");
+        using var e = new Nota.Engine.Engine();
+        bool def = e.Transport.LoopRecordingMode == LoopRecordingMode.Replace;
+        e.Transport.SetLoopRecordingMode(LoopRecordingMode.Replace);
+        bool on = e.Transport.LoopRecordingMode == LoopRecordingMode.Replace;
+        e.Transport.SetLoopRecordingMode(LoopRecordingMode.Overdub);
+        bool off = e.Transport.LoopRecordingMode == LoopRecordingMode.Replace;
+        yield return (!def && on && !off, $"loop record mode: overdub by default, set/get round-trips ({def}/{on}/{off})");
     }
 
     // Overdub: a different pitch on each of three passes — all three stay (today's behaviour).
@@ -157,8 +159,8 @@ internal static class LoopRecordModeTests
     private static IEnumerable<(bool, string)> ExistingNotes()
     {
         using var r = new Rig(replace: true);
-        r.E.AddMidiClip(r.Track, 0.0, 4.0);
-        r.E.SetClipNotes(r.Track, 0, new[] { new NotaNote(48, 2.5, 0.5, 0.8f) });
+        r.Track.Clips.AddMidi(0.0, 4.0);
+        r.Track.Clips.SetNotes(0, new[] { new MidiNote(48, 2.5, 0.5, 0.8f) });
         r.Record();
         r.Phrase(0); r.Phrase(1); r.Phrase(2);
         r.To(12.2);
@@ -212,7 +214,7 @@ internal static class LoopRecordModeTests
         r.Note(60, 0.5);
         r.Note(62, 4.5);
         r.To(5.0);
-        r.E.SetLoopRecordMode(true);
+        r.E.Transport.SetLoopRecordingMode(LoopRecordingMode.Replace);
         r.Note(64, 6.0);                 // same pass as the switch: still overdub
         r.To(7.9);
         var mid = r.Notes();

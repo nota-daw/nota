@@ -51,27 +51,26 @@ internal sealed class ValveDeviceBody : IDeviceBody
     private static readonly string[] OsNames = { "Off", "2×", "4×", "8×" };
 
     public double Width => 700;
-    public double WidthFor(IAudioEngine engine, int trackId, int deviceIndex) => CardLayout.WidthFor(engine, trackId, deviceIndex, Width);
+    public double WidthFor(DeviceCardContext ctx, int deviceIndex) => CardLayout.WidthFor(ctx, deviceIndex, Width);
     public Control? HeaderAccessory(DeviceCardContext ctx, int deviceIndex) => CardLayout.SizeToggle(ctx, deviceIndex);
     public bool FullBleed => true;
     public string? Subtitle => "Amp sim";
 
     public Control Build(DeviceCardContext ctx, int index)
     {
-        var engine = ctx.Engine;
-        int track = ctx.TrackId, di = index;
+        var edit = ctx.EditEffect(index);
         var mx = new float[kParams];
-        for (int p = 0; p < kParams; p++) mx[p] = Math.Max(1e-6f, engine.DeviceParamMax(track, di, p));
-        float P(int p) => engine.DeviceGetParam(track, di, p);
+        for (int p = 0; p < kParams; p++) mx[p] = Math.Max(1e-6f, edit.Maximum(p));
+        float P(int p) => edit.Get(p);
         double N(int p) => P(p) / mx[p];                                  // 0..1 whatever the unit
-        void Begin(int p) => engine.BeginAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void End(int p) => engine.EndAutomationWrite(track, AutomationTarget.DeviceParam, di, p, "");
-        void Raw(int p, float v) => engine.DeviceSetParam(track, di, p, Math.Clamp(v, 0f, mx[p]));
+        void Begin(int p) => edit.Begin(p);
+        void End(int p) => edit.End(p);
+        void Raw(int p, float v) => edit.Set(p, Math.Clamp(v, 0f, mx[p]));
         void RawN(int p, double v) => Raw(p, (float)(Math.Clamp(v, 0, 1) * mx[p]));
         // A discrete edit (a click) is one automation gesture, so it records while the transport does.
         void SetP(int p, float v) { Begin(p); Raw(p, v); End(p); }
-        void Reset(int p) { Begin(p); Raw(p, engine.DeviceParamDefault(track, di, p)); End(p); }
-        double DefN(int p) => engine.DeviceParamDefault(track, di, p) / mx[p];
+        void Reset(int p) { Begin(p); Raw(p, edit.Default(p)); End(p); }
+        double DefN(int p) => edit.Default(p) / mx[p];
         bool On(int p) => P(p) >= 0.5f;
         int Idx(int p) => Math.Clamp((int)Math.Round(P(p)), 0, (int)Math.Round(mx[p]));          // raw index params
         int Sel(int p, int n) => Math.Clamp((int)Math.Round(P(p) * (n - 1)), 0, n - 1);           // normalized choices
@@ -119,7 +118,7 @@ internal sealed class ValveDeviceBody : IDeviceBody
         { var tb = new TextBlock { Text = t, FontSize = fs, Foreground = c, VerticalAlignment = VerticalAlignment.Center }; tb.BindResource(TextBlock.FontFamilyProperty, "Font.Measure"); return tb; }
         static T Docked<T>(T c, Dock d) where T : Control { DockPanel.SetDock(c, d); return c; }
         static T Col<T>(T c, int col) where T : Control { Grid.SetColumn(c, col); return c; }
-        void Learn(Control c, int p) => MidiLearn.Bind(c, MidiTarget.DeviceParam(track, di, p), engine.DeviceParamName(track, di, p));
+        void Learn(Control c, int p) => edit.Learn(c, p, edit.Name(p));
 
         // Gauge knob bound to a device param (automation gesture + MIDI learn + live follow);
         // fmt gets the param's own value (raw units for 0..13).
@@ -410,7 +409,7 @@ internal sealed class ValveDeviceBody : IDeviceBody
                 _ => Loc.F("device.valve.tone_stack_before_the_cab", m) + NotaNum.F($" · THD {ThdF(Sc(S_Thd))} · peak {DbF(Sc(S_InPk))} → {DbF(Sc(S_OutPk))}"),
             };
         });
-        Control root = CardLayout.IsMini(ctx, di)
+        Control root = CardLayout.IsMini(ctx, index)
             ? CardLayout.Mini(NewTone(), ModelDrop(),
                 K(Gain, "GAIN", Ten, cellW: 56), K(Bass, "BASS", Ten, cellW: 56), K(Treble, "TREBLE", Ten, cellW: 56), K(Mix, "DRY/WET", Pct, cellW: 56))
             : CardLayout.Large(new[] { "Amp", "Cab", "Harmonics" }, 0,
@@ -422,7 +421,7 @@ internal sealed class ValveDeviceBody : IDeviceBody
 
         void Refresh()
         {
-            scN = engine.DeviceScope(track, di, scope, kScope);
+            scN = edit.ReadScope(scope, kScope);
             int n = scN >= kScope ? kResp : 0;
             double lo = Sc(S_RespLo), hi = Sc(S_RespHi);
             if (centreTab == 0 && toneView is not null && !toneView.Dragging)

@@ -9,35 +9,42 @@
 
 using System;
 using System.Collections.Generic;
+using Nota.Engine;
 
 namespace Nota.Application.Editing;
 
 public static class MixEdit
 {
+    /// <summary>Runs <paramref name="set"/> as one undo step over <paramref name="target"/>.</summary>
+    public static void Step(Mixer mixer, Action set, MixGestureTarget target)
+    {
+        int handle = mixer.BeginMixGesture(target);
+        try { set(); }
+        finally { mixer.EndMixGesture(handle); }
+    }
+
     /// <summary>Runs <paramref name="set"/> as one undo step over <paramref name="targets"/>.</summary>
-    public static void Step(IAudioEngine engine, Action set, params MixTarget[] targets)
+    public static void Step(Mixer mixer, EditHistory history, Action set, params MixGestureTarget[] targets)
     {
         if (targets.Length <= MaxGestureTargets)
         {
-            int handle = engine.BeginMixGesture(targets);
+            int handle = mixer.BeginMixGesture(targets);
             try { set(); }
-            finally { engine.EndMixGesture(handle); }
+            finally { mixer.EndMixGesture(handle); }
             return;
         }
-        // More targets than one gesture holds (a plug-in's whole parameter set, specs/016):
-        // several gestures inside an undo group still undo as one step.
-        engine.BeginUndoGroup();
+        history.BeginGroup();
         var handles = new List<int>();
         try
         {
             for (int i = 0; i < targets.Length; i += MaxGestureTargets)
-                handles.Add(engine.BeginMixGesture(targets[i..Math.Min(targets.Length, i + MaxGestureTargets)]));
+                handles.Add(mixer.BeginMixGesture(targets.AsSpan(i, Math.Min(MaxGestureTargets, targets.Length - i))));
             set();
         }
         finally
         {
-            foreach (int h in handles) engine.EndMixGesture(h);
-            engine.EndUndoGroup();
+            foreach (int h in handles) mixer.EndMixGesture(h);
+            history.EndGroup();
         }
     }
 
@@ -48,48 +55,81 @@ public static class MixEdit
 /// <summary>A gesture held by one control or source: <see cref="Begin"/> on press,
 /// <see cref="End"/> on release, and <see cref="Change"/> for every value — inside an open
 /// gesture it just sets, outside one (double-click reset, typed value) it is a one-off step.</summary>
-public sealed class MixGesture(IAudioEngine engine, Func<MixTarget[]> targets)
+public sealed class MixGesture
 {
+    private readonly Mixer _mixer;
+    private readonly EditHistory? _history;
+    private readonly MixGestureTarget _singleTarget;
+    private readonly MixGestureTarget[]? _targets;
     private int _handle;
+    private long _projectGeneration;
 
-    public MixGesture(IAudioEngine engine, params MixTarget[] targets) : this(engine, () => targets) { }
+    public MixGesture(Mixer mixer, MixGestureTarget target)
+    {
+        _mixer = mixer;
+        _singleTarget = target;
+    }
 
-    public bool IsOpen => _handle != 0;
+    public MixGesture(Mixer mixer, EditHistory history, params MixGestureTarget[] targets)
+    {
+        _mixer = mixer;
+        _history = history;
+        _targets = targets;
+    }
 
-    public void Begin() { if (_handle == 0) _handle = engine.BeginMixGesture(targets()); }
+    public bool IsOpen => _handle != 0 && _mixer.IsCurrentProject(_projectGeneration);
+
+    public void Begin()
+    {
+        if (IsOpen) return;
+        _projectGeneration = _mixer.ProjectGeneration;
+        _handle = BeginGesture();
+    }
 
     public void End()
     {
-        if (_handle == 0) return;
-        engine.EndMixGesture(_handle);
+        int handle = IsOpen ? _handle : 0;
         _handle = 0;
+        if (handle != 0) _mixer.EndMixGesture(handle);
     }
 
     public void Change(Action set)
     {
-        if (_handle != 0) set();
-        else MixEdit.Step(engine, set, targets());
+        if (IsOpen) { set(); return; }
+        if (_targets is null) MixEdit.Step(_mixer, set, _singleTarget);
+        else MixEdit.Step(_mixer, _history!, set, _targets);
     }
 
     /// <summary><see cref="Change(Action)"/> without a closure per value: pass the value and a
     /// setter delegate made once — a fader drag then allocates nothing per move.</summary>
     public void Change<T>(T value, Action<T> set)
     {
-        if (_handle != 0) { set(value); return; }
-        int handle = engine.BeginMixGesture(targets());
+        if (IsOpen) { set(value); return; }
+        int handle = BeginGesture();
         try { set(value); }
-        finally { engine.EndMixGesture(handle); }
+        finally { _mixer.EndMixGesture(handle); }
     }
+
+    private int BeginGesture() => _targets is null
+        ? _mixer.BeginMixGesture(_singleTarget)
+        : _mixer.BeginMixGesture(_targets);
 }
 
 /// <summary>A stream of values with no press/release (a MIDI controller knob): the first
 /// <see cref="Touch"/> opens a gesture and <see cref="Poll"/> ends it once no touch came for
 /// <c>pause</c> — one undo step per movement. Time is passed in (milliseconds, any monotonic
 /// clock), so the caller's tick drives it and a test can too.</summary>
-public sealed class MixMovement(IAudioEngine engine, MixTarget target, TimeSpan pause)
+public sealed class MixMovement
 {
-    private readonly MixGesture _gesture = new(engine, target);
+    private readonly MixGesture _gesture;
+    private readonly long _pauseMs;
     private long _lastMs;
+
+    public MixMovement(Mixer mixer, MixGestureTarget target, TimeSpan pause)
+    {
+        _gesture = new(mixer, target);
+        _pauseMs = (long)pause.TotalMilliseconds;
+    }
 
     public bool IsOpen => _gesture.IsOpen;
 
@@ -102,7 +142,7 @@ public sealed class MixMovement(IAudioEngine engine, MixTarget target, TimeSpan 
 
     public void Poll(long nowMs)
     {
-        if (_gesture.IsOpen && nowMs - _lastMs >= (long)pause.TotalMilliseconds) _gesture.End();
+        if (_gesture.IsOpen && nowMs - _lastMs >= _pauseMs) _gesture.End();
     }
 
     public void End() => _gesture.End();

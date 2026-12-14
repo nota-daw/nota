@@ -32,6 +32,8 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Application.Samples;
+using Nota.Engine;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
 
@@ -42,18 +44,25 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
     public bool BodyOnly => true;
     public string Subtitle => "Built-in";
     public double CardWidth => 760;
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int voices) => NotaNum.Str(Math.Max(0, voices), "0");
+    public string? VoiceLabel(InstrumentCardEditing edit, int voices) => NotaNum.Str(Math.Max(0, voices), "0");
 
     private const double WheelsW = 52, RailW = 186, TabH = 20, RowH = 66, StatusH = 18;
     private static readonly string[] TabNames = { "Sample", "Pitch", "Env", "Filter", Loc.T("device.sampler.tab_mod") };
 
     public Control Build(DeviceCardContext ctx)
-        => BuildEditor(ctx.Engine, new TrackSamplerAccess(ctx.Engine, ctx.TrackId), ctx.AddDeviceRefresher, ctx.SetInstLiveViz, () => ctx.EditBeat, ctx.NotifyChanged);
+    {
+        if (ctx.TargetTrack is not { } track || ctx.Tracks is not { } tracks
+            || ctx.Audio is not { } audio || ctx.Transport is not { } transport || ctx.Samples is not { } samples)
+            return new Panel();
+        return BuildEditor(audio, samples, new TrackSamplerAccess(track, ctx.EditInstrument(), tracks, audio, transport, samples),
+            ctx.AddDeviceRefresher, ctx.SetInstLiveViz, () => ctx.EditBeat, ctx.NotifyChanged);
+    }
 
     // The whole editor, for the track Sampler (TrackSamplerAccess) and a rack chain's
     // Sampler (ChainSamplerAccess). `registerTick` runs at 60 Hz; `setLiveViz` (track
     // only) hands the card's refresh to the automation live-follow.
-    internal static Control BuildEditor(IAudioEngine engine, ISamplerAccess acc, Action<Action> registerTick, Action<Action?>? setLiveViz = null, Func<double>? editBeat = null, Action? changed = null)
+    internal static Control BuildEditor(AudioIo audio, SampleProvenance? samples, ISamplerAccess acc,
+        Action<Action> registerTick, Action<Action?>? setLiveViz = null, Func<double>? editBeat = null, Action? changed = null)
     {
         int pc = acc.ParamCount();
         var idx = new Dictionary<string, int>();
@@ -76,13 +85,13 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         // ---- the sample ---------------------------------------------------------------
         bool hasSample = acc.Info(out long sampleId, out int rootv) && sampleId != 0;
         float[] raw = Array.Empty<float>(); int ch = 1; long frames = 0; double sr = 0, durSec = 0;
-        if (hasSample && engine.TryGetSampleInfo(sampleId, out var sinfo))
+        if (hasSample && audio.TryGetSampleInfo(sampleId, out var sinfo))
         {
-            raw = engine.ReadSample(sampleId); ch = Math.Max(1, sinfo.Channels); frames = sinfo.Frames; sr = sinfo.SampleRate;
+            raw = audio.ReadSample(sampleId); ch = Math.Max(1, sinfo.Channels); frames = sinfo.Frames; sr = sinfo.SampleRate;
             durSec = sr > 0 ? frames / sr : 0;
         }
         hasSample = hasSample && frames > 1;
-        string sampleName = hasSample ? engine.SampleName(sampleId) : "";
+        string sampleName = hasSample ? samples?.GetName(sampleId) ?? "" : "";
         var snap = new SamplerModel.Snapshot();
         var scope = new float[SamplerModel.ScopeLength];
 
@@ -282,7 +291,7 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
             h => End(h == 0 ? "start" : "end"),
             h => { string id = h == 0 ? "start" : "end"; Write(id, Def(id)); Refresh(); },
             () => G("reverse") >= 0.5f, value => Write("reverse", value ? 1 : 0),
-            editBeat ?? (() => engine.PositionBeats), changed ?? (() => { }), canLoop =>
+            editBeat ?? (() => 0), changed ?? (() => { }), canLoop =>
             {
                 loopSeg.IsEnabled = canLoop;
                 xfadeKnob.IsEnabled = canLoop;

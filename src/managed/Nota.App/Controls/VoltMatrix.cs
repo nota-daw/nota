@@ -37,8 +37,7 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
     // How far the pointer travels for the full ±range — the knob's own feel.
     private const double Travel = 140;
 
-    private readonly IAudioEngine _e;
-    private readonly int _t;
+    private readonly InstrumentCardEditing _edit;
     private readonly int[,] _idx;      // [src, dst] → plugin-param index (-1 if absent)
     private readonly string[] _src, _dst;
     private const double LabelW = 56, HeaderH = 15;
@@ -53,9 +52,9 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
     /// (the route count, an LFO's "lands on" line, the status strip).</summary>
     public event Action? Changed;
 
-    public VoltMatrix(IAudioEngine e, int t, int[,] idx, string[] src, string[] dst)
+    public VoltMatrix(InstrumentCardEditing edit, int[,] idx, string[] src, string[] dst)
     {
-        _e = e; _t = t; _idx = idx; _src = src; _dst = dst;
+        _edit = edit; _idx = idx; _src = src; _dst = dst;
         _fields = new ValueField?[src.Length, dst.Length];
         ValueEntry.AttachHost(this);
     }
@@ -67,10 +66,10 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
     {
         int i = _idx[s, d];
         if (i < 0) return null;
-        return _fields[s, d] ??= new ValueField($"{_src[s]} → {_dst[d]}", () => _e.PluginParamGet(_t, -1, i),
-            v => NotaNum.F($"{(v - 0.5) * 200:+0;−0;0}\u2009%"), v => _e.PluginParamSet(_t, -1, i, (float)Math.Clamp(v, 0, 1)),
-            () => _e.BeginAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, Id(s, d)),
-            () => _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, Id(s, d)), 0.5)
+        return _fields[s, d] ??= new ValueField($"{_src[s]} → {_dst[d]}", () => _edit.Get(i),
+            v => NotaNum.F($"{(v - 0.5) * 200:+0;−0;0}\u2009%"), v => _edit.Set(i, (float)Math.Clamp(v, 0, 1)),
+            () => _edit.Begin(Id(s, d)),
+            () => _edit.End(Id(s, d)), 0.5)
         {
             Clear = () => Clear(s, d),
             After = () => { InvalidateVisual(); Changed?.Invoke(); },
@@ -81,10 +80,10 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
     private void Clear(int s, int d)
     {
         int i = _idx[s, d];
-        if (i < 0 || Math.Abs(_e.PluginParamGet(_t, -1, i) - 0.5f) < 1e-6) return;
-        _e.BeginAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, Id(s, d));
-        _e.PluginParamSet(_t, -1, i, 0.5f);
-        _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, Id(s, d));
+        if (i < 0 || Math.Abs(_edit.Get(i) - 0.5f) < 1e-6) return;
+        _edit.Begin(Id(s, d));
+        _edit.Set(i, 0.5f);
+        _edit.End(Id(s, d));
     }
 
     private (int s, int d) CellAt(Point p)
@@ -115,7 +114,7 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
             var list = new List<ValueField>();
             for (int s = 0; s < _src.Length; s++)
                 for (int d = 0; d < _dst.Length; d++)
-                    if (_idx[s, d] is var i and >= 0 && Math.Abs(_e.PluginParamGet(_t, -1, i) - 0.5f) > 0.005f && FieldOf(s, d) is { } f) list.Add(f);
+                    if (_idx[s, d] is var i and >= 0 && Math.Abs(_edit.Get(i) - 0.5f) > 0.005f && FieldOf(s, d) is { } f) list.Add(f);
             return list;
         }
     }
@@ -123,7 +122,7 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
     public void Refresh() => InvalidateVisual();
     public void ClearAll()
     {
-        foreach (var i in _idx) if (i >= 0) _e.PluginParamSet(_t, -1, i, 0.5f);
+        foreach (var i in _idx) if (i >= 0) _edit.Set(i, 0.5f);
         InvalidateVisual();
         Changed?.Invoke();
     }
@@ -139,8 +138,8 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
         var (s, d) = CellAt(p);
         if (s < 0) return;
         int i = _idx[s, d]; if (i < 0) return;
-        _dragS = s; _dragD = d; _startY = p.Y; _startVal = _e.PluginParamGet(_t, -1, i);
-        _e.BeginAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, Id(s, d));
+        _dragS = s; _dragD = d; _startY = p.Y; _startVal = _edit.Get(i);
+        _edit.Begin(Id(s, d));
         e.Pointer.Capture(this); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -151,12 +150,12 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
         double fine = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control)
                    || e.KeyModifiers.HasFlag(KeyModifiers.Meta) ? 0.25 : 1.0;
         double v = Math.Clamp(_startVal + (_startY - e.GetPosition(this).Y) / Travel * fine, 0, 1);
-        _e.PluginParamSet(_t, -1, i, (float)v); InvalidateVisual(); Changed?.Invoke();
+        _edit.Set(i, (float)v); InvalidateVisual(); Changed?.Invoke();
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         if (_dragS < 0) return;
-        _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, Id(_dragS, _dragD));
+        _edit.End(Id(_dragS, _dragD));
         _dragS = _dragD = -1; e.Pointer.Capture(null);
         Changed?.Invoke();
     }
@@ -166,7 +165,7 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
         // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
         if (_dragS >= 0)
         {
-            _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, Id(_dragS, _dragD));
+            _edit.End(Id(_dragS, _dragD));
             _dragS = _dragD = -1; InvalidateVisual();
             Changed?.Invoke();
         }
@@ -196,7 +195,7 @@ internal sealed class VoltMatrix : Control, IValueEntryHost
                 var r = new Rect(cx + 1, cy + 1, cw - 2, ch - 2);
                 int i = _idx[s, d];
                 if (i < 0) { ctx.DrawRectangle(Sunken, new Pen(GridB, 1), r, NotaRadius.FineValue, NotaRadius.FineValue); continue; }
-                double amt = (_e.PluginParamGet(_t, -1, i) - 0.5) * 2.0;
+                double amt = (_edit.Get(i) - 0.5) * 2.0;
                 bool on = Math.Abs(amt) > 0.01;
                 if (!on) { ctx.DrawRectangle(CellBg, new Pen(GridB, 1), r, NotaRadius.FineValue, NotaRadius.FineValue); continue; }
                 // A route lights the whole cell: a neutral wash that deepens with the amount,

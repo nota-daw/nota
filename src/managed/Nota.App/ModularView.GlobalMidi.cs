@@ -19,7 +19,7 @@ public sealed partial class ModularView
     };
 
     private bool CurrentGlobalMidi(GlobalNode node, bool output)
-        => CurrentGlobalTrack(node) && ModularGlobalGraph.Build(_engine).Nodes.Any(n => n.Key == node.Key
+        => CurrentGlobalTrack(node) && ModularGlobalGraph.Build(_tracks, _midi).Nodes.Any(n => n.Key == node.Key
             && n.ObjectId == node.ObjectId && n.Ports.Any(p => p.Output == output
                 && p.Signal == PortKind.Midi && p.Purpose == GlobalRouteKind.Midi));
 
@@ -30,16 +30,16 @@ public sealed partial class ModularView
             || input is not { Output: false, Signal: PortKind.Midi, Purpose: GlobalRouteKind.Midi, Key: "midi_in" }
             || !target.Ports.Contains(input))
         { _status.Text = Loc.T("modular.global_midi_requires_input"); return false; }
-        if (!CurrentGlobalMidi(source, true) || !CurrentGlobalMidi(target, false))
+        if (!CurrentGlobalMidi(source, true) || !CurrentGlobalMidi(target, false) || TrackOf(target.Address.Track) is not { } targetTrack)
         { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
-        var sources = _engine.GetTrackMidiSources(target.Address.Track);
+        var sources = targetTrack.GetMidiSources();
         if (sources.Contains(source.Address.Track)) return true;
         return ApplyGlobalMidiSources(target.Address.Track, sources.Append(source.Address.Track).ToArray());
     }
 
     private bool ApplyGlobalMidiSources(int receiver, int[] sources)
     {
-        if (!_engine.SetTrackMidiSources(receiver, sources))
+        if (TrackOf(receiver)?.SetMidiSources(sources) != true)
         { _status.Text = Loc.T("modular.global_midi_rejected"); return false; }
         _selectedEdge = null; Rebuild(); Changed?.Invoke(); return true;
     }
@@ -47,24 +47,25 @@ public sealed partial class ModularView
     private bool CurrentGlobalMidiRoute(GlobalEdge route)
         => route.Kind == GlobalRouteKind.Midi && CurrentGlobalMidi(route.To, false)
             && (route.From.Missing || CurrentGlobalMidi(route.From, true))
-            && _engine.GetTrackMidiSources(route.To.Address.Track).Contains(route.From.Address.Track);
+            && TrackOf(route.To.Address.Track) is { } toTrack
+            && toTrack.GetMidiSources().Contains(route.From.Address.Track);
 
     internal bool DisconnectGlobalMidi(GEdge edge)
     {
         if (edge.Global is not { Kind: GlobalRouteKind.Midi } route) return false;
-        if (!CurrentGlobalMidiRoute(route))
+        if (!CurrentGlobalMidiRoute(route) || TrackOf(route.To.Address.Track) is not { } toTrack)
         { _status.Text = Loc.T("modular.global_endpoint_changed"); return false; }
         return ApplyGlobalMidiSources(route.To.Address.Track,
-            _engine.GetTrackMidiSources(route.To.Address.Track).Where(id => id != route.From.Address.Track).ToArray());
+            toTrack.GetMidiSources().Where(id => id != route.From.Address.Track).ToArray());
     }
 
     private void ShowGlobalMidiEditor(GEdge edge)
     {
-        if (edge.Global is not { Kind: GlobalRouteKind.Midi } route) return;
+        if (edge.Global is not { Kind: GlobalRouteKind.Midi } route || TrackOf(route.To.Address.Track) is not { } toTrack) return;
         _globalRouteInspector?.Hide();
         var flyout = _globalRouteInspector = new Flyout();
-        var sources = _engine.GetTrackMidiSources(route.To.Address.Track);
-        var choices = ModularGlobalGraph.Build(_engine).Nodes.Where(n => !n.Missing
+        var sources = toTrack.GetMidiSources();
+        var choices = ModularGlobalGraph.Build(_tracks, _midi).Nodes.Where(n => !n.Missing
             && n.Address.Track != route.To.Address.Track
             && (!sources.Contains(n.Address.Track) || n.Address.Track == route.From.Address.Track)
             && n.Ports.Any(p => p.Output && p.Signal == PortKind.Midi && p.Purpose == GlobalRouteKind.Midi)).ToArray();
@@ -76,7 +77,7 @@ public sealed partial class ModularView
             var replacement = choices[source.SelectedIndex];
             if (replacement.Address.Track == route.From.Address.Track) return;
             if (!CurrentGlobalMidiRoute(route) || !CurrentGlobalMidi(replacement, true)
-                || !_engine.GetTrackMidiSources(route.To.Address.Track).SequenceEqual(sources))
+                || TrackOf(route.To.Address.Track)?.GetMidiSources().SequenceEqual(sources) != true)
             { _status.Text = Loc.T("modular.global_endpoint_changed"); source.SelectedIndex = selected; return; }
             var updated = sources.Select(id => id == route.From.Address.Track ? replacement.Address.Track : id).ToArray();
             if (ApplyGlobalMidiSources(route.To.Address.Track, updated)) flyout.Hide();

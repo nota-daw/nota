@@ -29,8 +29,7 @@ namespace Nota.App;
 
 internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHost
 {
-    private readonly IAudioEngine _e;
-    private readonly int _t;
+    private readonly InstrumentCardEditing _edit;
     private readonly Dictionary<string, int> _idx;
     private bool _drag;
 
@@ -39,9 +38,9 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
 
     public event Action? Changed;
 
-    public KeysPickupView(IAudioEngine engine, int track, Dictionary<string, int> idx)
+    public KeysPickupView(InstrumentCardEditing edit, Dictionary<string, int> idx)
     {
-        _e = engine; _t = track; _idx = idx;
+        _edit = edit; _idx = idx;
         MinWidth = 120; MinHeight = 60;
         Cursor = new Cursor(StandardCursorType.Hand);
         ValueEntry.AttachHost(this);
@@ -51,8 +50,8 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
     private ValueField[]? _fields;
     public IReadOnlyList<ValueField> AllFields => Model == 3 ? [] : _fields ??= new[]
     {
-        I("sym") is var s and >= 0 ? ValueEntry.InstrumentParam(_e, _t, s, "sym", "Pickup symmetry", v => NotaNum.F($"{(v - 0.5) * 200:+0;−0;0}\u2009%"), After) : null,
-        I("dist") is var d and >= 0 ? ValueEntry.InstrumentParam(_e, _t, d, "dist", "Pickup distance", NotaNum.Pct, After) : null,
+        I("sym") is var s and >= 0 ? ValueEntry.InstrumentParam(_edit, s, "sym", "Pickup symmetry", v => NotaNum.F($"{(v - 0.5) * 200:+0;−0;0}\u2009%"), After) : null,
+        I("dist") is var d and >= 0 ? ValueEntry.InstrumentParam(_edit, d, "dist", "Pickup distance", NotaNum.Pct, After) : null,
     }.OfType<ValueField>().ToArray();
     private void After() { InvalidateVisual(); Changed?.Invoke(); }
     public IReadOnlyList<ValueField>? FieldsAt(Point p) => AllFields.Count > 0 ? AllFields : null;
@@ -61,8 +60,8 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
     public void Refresh() => InvalidateVisual();
 
     private int I(string id) => _idx.TryGetValue(id, out var i) ? i : -1;
-    private float G(string id) { int i = I(id); return i >= 0 ? _e.PluginParamGet(_t, -1, i) : 0f; }
-    private void Set(string id, double v) { int i = I(id); if (i >= 0) _e.PluginParamSet(_t, -1, i, (float)Math.Clamp(v, 0, 1)); }
+    private float G(string id) { int i = I(id); return i >= 0 ? _edit.Get(i) : 0f; }
+    private void Set(string id, double v) { int i = I(id); if (i >= 0) _edit.Set(i, (float)Math.Clamp(v, 0, 1)); }
     private int Model => KeysModel.Index(G("model"), 4);
 
     // The plot box: X spans −1..1 of displacement, the handle's Y spans Distance 0..1.
@@ -73,8 +72,8 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
         var list = new List<(Rect, MidiTarget, string)>(2);
         var r = Plot();
         if (Model == 3) return list;
-        if (I("sym") is var s and >= 0) list.Add((new Rect(r.X, r.Y, r.Width / 2, r.Height), MidiTarget.PluginParam(_t, -1, s), "Pickup Symmetry"));
-        if (I("dist") is var d and >= 0) list.Add((new Rect(r.X + r.Width / 2, r.Y, r.Width / 2, r.Height), MidiTarget.PluginParam(_t, -1, d), "Pickup Distance"));
+        if (_edit.LearnTarget(I("sym")) is { } s) list.Add((new Rect(r.X, r.Y, r.Width / 2, r.Height), s, "Pickup Symmetry"));
+        if (_edit.LearnTarget(I("dist")) is { } d) list.Add((new Rect(r.X + r.Width / 2, r.Y, r.Width / 2, r.Height), d, "Pickup Distance"));
         return list;
     }
 
@@ -82,8 +81,8 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
     {
         if (Model == 3 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         _drag = true;
-        _e.BeginAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, "sym");
-        _e.BeginAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, "dist");
+        _edit.Begin("sym");
+        _edit.Begin("dist");
         e.Pointer.Capture(this); Apply(e.GetPosition(this)); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e) { if (_drag) Apply(e.GetPosition(this)); }
@@ -91,8 +90,8 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
     {
         if (!_drag) return;
         _drag = false; InvalidateVisual();
-        _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, "sym");
-        _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, "dist");
+        _edit.End("sym");
+        _edit.End("dist");
         e.Pointer.Capture(null);
     }
 
@@ -102,8 +101,8 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
         if (_drag)
         {
             _drag = false; InvalidateVisual();
-            _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, "sym");
-            _e.EndAutomationWrite(_t, AutomationTarget.PluginParam, -1, -1, "dist");
+            _edit.End("sym");
+            _edit.End("dist");
         }
         base.OnPointerCaptureLost(e);
     }

@@ -9,6 +9,7 @@
 // note the cut crosses); Mute mutes the notes a click or drag touches, or unmutes them when all
 // were muted.
 
+using Nota.Engine;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -94,7 +95,7 @@ public sealed partial class PianoRollView
             {
                 if (beat < first - 1e-9 || (!_o.AutoExpand && beat >= end - 1e-9)) continue;
                 double l = _o.AutoExpand ? len : Math.Min(len, end - beat);
-                _o.AddNote(new NotaNote(Math.Clamp(pitch, MinPitch, MaxPitch), beat, Math.Max(StrokeMinLen, l), vel), _strokeSlot);
+                _o.AddNote(new MidiNote(Math.Clamp(pitch, MinPitch, MaxPitch), beat, Math.Max(StrokeMinLen, l), vel), _strokeSlot);
                 _o._selection.Add(_o._notes.Count - 1);
             }
             // Hear: each newly painted note sounds once.
@@ -190,7 +191,7 @@ public sealed partial class PianoRollView
             var touched = _muting.Where(i => i >= 0 && i < _o._notes.Count).ToList();
             _muting.Clear();
             if (commit && touched.Count > 0)
-                _o.SetMute(touched, NoteMute.Target(touched.Select(i => _o._notes[i].Muted != 0)));
+                _o.SetMute(touched, NoteMute.Target(touched.Select(i => _o._notes[i].IsMuted)));
         }
     }
 }

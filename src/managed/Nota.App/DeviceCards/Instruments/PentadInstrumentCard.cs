@@ -49,12 +49,12 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
     public bool BodyOnly => true;
     public string Subtitle => "Analog poly";
 
-    public string? VoiceLabel(IAudioEngine engine, int trackId, int active)
+    public string? VoiceLabel(InstrumentCardEditing edit, int active)
     {
-        int n = engine.PluginParamCount(trackId, -1);
+        int n = edit.Count;
         for (int i = 0; i < n; i++)
-            if (engine.PluginParamId(trackId, -1, i) == "polyphony")
-                return $"{Math.Max(0, active)}/{Poly(engine.PluginParamGet(trackId, -1, i))}";
+            if (edit.Id(i) == "polyphony")
+                return $"{Math.Max(0, active)}/{Poly(edit.Get(i))}";
         return null;
     }
 
@@ -62,12 +62,12 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        var engine = ctx.Engine;
+        var edit = ctx.EditInstrument();
         int track = ctx.TrackId;
-        int pc = engine.PluginParamCount(track, -1);
+        int pc = edit.Count;
         var idx = new Dictionary<string, int>();
-        for (int i = 0; i < pc; i++) idx[engine.PluginParamId(track, -1, i)] = i;
-        float G(string id) => idx.TryGetValue(id, out var i) ? engine.PluginParamGet(track, -1, i) : 0f;
+        for (int i = 0; i < pc; i++) idx[edit.Id(i)] = i;
+        float G(string id) => idx.TryGetValue(id, out var i) ? edit.Get(i) : 0f;
         int I(string id) => idx.TryGetValue(id, out var i) ? i : -1;
         (int, string) P(string id) => (I(id), id);
         bool On(string id) => G(id) > 0.5f;
@@ -75,16 +75,16 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
         void SetP(string id, float v)
         {
             if (I(id) is not (var i and >= 0)) return;
-            engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id);
-            engine.PluginParamSet(track, -1, i, Math.Clamp(v, 0f, 1f));
-            engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id);
+            edit.Begin(id);
+            edit.Set(i, Math.Clamp(v, 0f, 1f));
+            edit.End(id);
         }
 
         var readouts = new List<Action>();
         var scope = new float[32];
-        var filtCurve = new PentadFilterCurve { Spectrum = new FilterSpectrum(engine, track) };
-        var fEnvView = new VoltEnv(engine, track) { MinHeight = 50 };
-        var aEnvView = new VoltEnv(engine, track) { MinHeight = 50 };
+        var filtCurve = new PentadFilterCurve { Spectrum = new FilterSpectrum(edit) };
+        var fEnvView = new VoltEnv(edit) { MinHeight = 50 };
+        var aEnvView = new VoltEnv(edit) { MinHeight = 50 };
         var envScale = new EnvTimeScale();
         var voiceStrips = new List<PentadVoiceStrip>();
         var sumBar = new PentadLevelBar { Height = 4, VerticalAlignment = VerticalAlignment.Center };
@@ -95,7 +95,7 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
         {
             filtCurve.Set(G("cutoff"), G("reso"), On("lowcomp")); filtCurve.InvalidateVisual();
             fEnvView.Refresh();
-            scN = engine.InstrumentScope(track, scope);
+            scN = edit.ReadScope(scope);
             if (scN >= ScEnvTele + 4)
             {
                 fEnvView.SetPlay((int)scope[ScEnvTele], scope[ScEnvTele + 1]);
@@ -131,7 +131,7 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
         {
             var wrap = Switch(label, () => On(id), () => { SetP(id, On(id) ? 0f : 1f); Refresh(); }, out var sync);
             (into ?? readouts).Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(wrap, MidiTarget.PluginParam(track, -1, pi), label.Length > 0 ? label : id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(wrap, pi, label.Length > 0 ? label : id);
             return wrap;
         }
 
@@ -141,7 +141,7 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
             var vals = values ?? BuildValues(names.Length);
             var seg = DeviceCardKit.Segments(names, () => DeviceCardKit.NearestExact(G(id), vals), iv => { SetP(id, vals[iv]); Refresh(); }, out var sync);
             (into ?? readouts).Add(sync);
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(seg, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;
         }
         static float[] BuildValues(int n) { var v = new float[n]; for (int i = 0; i < n; i++) v[i] = n > 1 ? i / (float)(n - 1) : 0f; return v; }
@@ -154,7 +154,7 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
             void Hi() { bool on = On(id); b.Background = on ? NotaPalette.AccentSubtle : Brushes.Transparent; b.BorderBrush = on ? NotaPalette.BorderBrass : NotaPalette.BorderStrong; ic.Stroke = on ? NotaPalette.AccentHover : MutedC; ic.InvalidateVisual(); }
             b.PointerPressed += (_, e) => { SetP(id, On(id) ? 0f : 1f); Refresh(); e.Handled = true; };
             readouts.Add(Hi); Hi();
-            if (I(id) is var pi and >= 0) MidiLearn.Bind(b, MidiTarget.PluginParam(track, -1, pi), id);
+            if (I(id) is var pi and >= 0) edit.BindLearn(b, pi, id);
             return b;
         }
 
@@ -162,13 +162,13 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
         Control HSlider(string id, Func<double, string> fmt, double valW = 24, Func<bool>? dim = null, List<Action>? into = null)
         {
             int pi = I(id);
-            var row = DeviceCardKit.SliderRow("", () => G(id), n => { if (pi >= 0) engine.PluginParamSet(track, -1, pi, (float)n); Refresh(); }, () => fmt(G(id)), out var sync,
-                begin: () => { if (pi >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); },
-                end: () => { if (pi >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); },
-                reset: pi >= 0 ? () => { SetP(id, engine.InstrumentParamDefault(track, pi)); Refresh(); } : null,
+            var row = DeviceCardKit.SliderRow("", () => G(id), n => { if (pi >= 0) edit.Set(pi, (float)n); Refresh(); }, () => fmt(G(id)), out var sync,
+                begin: () => { if (pi >= 0) edit.Begin(id); },
+                end: () => { if (pi >= 0) edit.End(id); },
+                reset: pi >= 0 ? () => { SetP(id, edit.Default(pi)); Refresh(); } : null,
                 dim: dim, valueWidth: valW);
             (into ?? readouts).Add(sync);
-            if (pi >= 0) MidiLearn.Bind(row, MidiTarget.PluginParam(track, -1, pi), id);
+            if (pi >= 0) edit.BindLearn(row, pi, id);
             return row;
         }
         // Label + slider on one grid row.
@@ -193,7 +193,7 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
             var host = new Panel { Width = 16, VerticalAlignment = VerticalAlignment.Stretch, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeNorthSouth), Children = { bar, lay } };
             bool drag = false; DispatcherTimer? springT = null;
             void Vis(double v) { double h = host.Bounds.Height; if (h <= 0) h = 90; Canvas.SetTop(mark, (1 - v) * (h - 2)); }
-            void From(PointerEventArgs e) { double h = host.Bounds.Height; double v = h > 0 ? Math.Clamp(1 - e.GetPosition(host).Y / h, 0, 1) : 0.5; if (pi >= 0) engine.PluginParamSet(track, -1, pi, (float)v); Vis(v); Refresh(); }
+            void From(PointerEventArgs e) { double h = host.Bounds.Height; double v = h > 0 ? Math.Clamp(1 - e.GetPosition(host).Y / h, 0, 1) : 0.5; if (pi >= 0) edit.Set(pi, (float)v); Vis(v); Refresh(); }
             void Spring()
             {
                 springT?.Stop();
@@ -202,13 +202,13 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
                 {
                     double v = G(id); v += (0.5 - v) * 0.32;
                     if (Math.Abs(v - 0.5) < 0.002) { v = 0.5; springT!.Stop(); }
-                    if (pi >= 0) engine.PluginParamSet(track, -1, pi, (float)v); Vis(v); Refresh();
+                    if (pi >= 0) edit.Set(pi, (float)v); Vis(v); Refresh();
                 };
                 springT.Start();
             }
-            host.PointerPressed += (_, e) => { springT?.Stop(); drag = true; if (pi >= 0) engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); e.Pointer.Capture(host); From(e); };
+            host.PointerPressed += (_, e) => { springT?.Stop(); drag = true; if (pi >= 0) edit.Begin(id); e.Pointer.Capture(host); From(e); };
             host.PointerMoved += (_, e) => { if (drag) From(e); };
-            void EndDrag() { drag = false; if (pi >= 0) engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, id); if (spring) Spring(); }
+            void EndDrag() { drag = false; if (pi >= 0) edit.End(id); if (spring) Spring(); }
             host.PointerReleased += (_, e) => { if (drag) { EndDrag(); e.Pointer.Capture(null); } };
             host.PointerCaptureLost += (_, _) => { if (drag) EndDrag(); };
             host.SizeChanged += (_, _) => Vis(G(id));
@@ -217,7 +217,7 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
             var col = new DockPanel { HorizontalAlignment = HorizontalAlignment.Center };
             DockPanel.SetDock(nm, Avalonia.Controls.Dock.Bottom);
             col.Children.Add(nm); col.Children.Add(host);
-            if (pi >= 0) MidiLearn.Bind(col, MidiTarget.PluginParam(track, -1, pi), name);
+            if (pi >= 0) edit.BindLearn(col, pi, name);
             return col;
         }
 
@@ -306,12 +306,12 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
         {
             filtCurve.Changed = (c, r) =>
             {
-                if (I("cutoff") is var ci and >= 0) engine.PluginParamSet(track, -1, ci, (float)c);
-                if (I("reso") is var ri and >= 0) engine.PluginParamSet(track, -1, ri, (float)r);
+                if (I("cutoff") is var ci and >= 0) edit.Set(ci, (float)c);
+                if (I("reso") is var ri and >= 0) edit.Set(ri, (float)r);
                 Refresh();
             };
-            filtCurve.DragStarted += () => { engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, "cutoff"); engine.BeginAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, "reso"); };
-            filtCurve.DragEnded += () => { engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, "cutoff"); engine.EndAutomationWrite(track, AutomationTarget.PluginParam, -1, -1, "reso"); };
+            filtCurve.DragStarted += () => { edit.Begin("cutoff"); edit.Begin("reso"); };
+            filtCurve.DragEnded += () => { edit.End("cutoff"); edit.End("reso"); };
             var graph = new Border { Margin = new Thickness(0, 3, 0, 3), Child = filtCurve };
             var keyPct = MonoText("", 7, Txt2);
             readouts.Add(() => keyPct.Text = Pct(G("keytrk")));

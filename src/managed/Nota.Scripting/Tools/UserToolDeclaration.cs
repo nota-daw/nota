@@ -18,7 +18,7 @@ namespace Nota.Scripting.Tools;
 
 public static class UserToolDeclaration
 {
-    public static (ToolDeclaration? Tool, string? Error) Read(Engine js, ObjectInstance d)
+    public static (ToolDeclaration? Tool, string? Error) Read(Jint.Engine js, ObjectInstance d)
     {
         string name = Str(d, "name")?.Trim() ?? "";
         if (ScriptItem.CheckName(name) is { } bad) return (null, bad);
@@ -51,7 +51,7 @@ public static class UserToolDeclaration
         return (new ToolDeclaration(name, description, can, list), null);
     }
 
-    private static (ToolParam?, string?) Param(Engine js, string name, ObjectInstance p)
+    private static (ToolParam?, string?) Param(Jint.Engine js, string name, ObjectInstance p)
     {
         if (name.Length == 0 || !(char.IsLetter(name[0]) || name[0] == '_') || !name.All(c => char.IsLetterOrDigit(c) || c == '_'))
             return (null, "the name must be an identifier");

@@ -9,8 +9,10 @@
 // old state blob byte for byte and the factory sounds pass the null gate.
 // Also runnable alone: `--aurora-tables`.
 
+using Nota.Engine;
 using System.Text.Json.Nodes;
 using Nota.Application;
+using Nota.Application.Samples;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -47,30 +49,30 @@ internal static class AuroraTableTests
     // ---- T017: nothing changes for an Aurora without a table ----
     private static IEnumerable<(bool, string)> Regression()
     {
-        using var e = new NotaEngine();
-        int t = e.AddWavetableSynthTrack();
-        var blob = e.GetPluginState(t, -1);
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        var blob = t.Devices.GetPluginState(-1);
         yield return (blob.Length == Params * 4, $"aurora tables: a fresh Aurora's state is the {Params}-float layout ({blob.Length} bytes)");
-        yield return (e.AuroraState(t, false).AsSpan().SequenceEqual(blob) && e.AuroraState(t, true).AsSpan().SequenceEqual(blob),
+        yield return (t.Aurora.GetState(false).AsSpan().SequenceEqual(blob) && t.Aurora.GetState(true).AsSpan().SequenceEqual(blob),
             "aurora tables: with no table the blob is the same with or without tables");
         bool paramsOnly = true;
         for (int i = 0; i < Params && paramsOnly; i++)
-            paramsOnly = BitConverter.ToSingle(blob, i * 4) == e.PluginParamGet(t, -1, i);
+            paramsOnly = BitConverter.ToSingle(blob, i * 4) == t.Devices.GetPluginParameter(-1, i);
         yield return (paramsOnly, "aurora tables: the blob is exactly the parameters, in order");
 
-        var h = Build(e, Saw64(), 1, "saw");
-        e.AuroraSetTable(t, 0, h); e.AuroraTableFree(h);
-        e.AuroraClearTable(t, 0);
-        yield return (e.GetPluginState(t, -1).AsSpan().SequenceEqual(blob),
+        var h = Build(Saw64(), 1, "saw");
+        t.Aurora.SetTable(0, h); h.Dispose();
+        t.Aurora.ClearTable(0);
+        yield return (t.Devices.GetPluginState(-1).AsSpan().SequenceEqual(blob),
             "aurora tables: import then remove leaves the blob byte-identical to before");
 
         // The built-in path is untouched: a table that is loaded but not played changes nothing.
         var a = RenderChord(setup: null);
-        var b = RenderChord(setup: (eng, tr) =>
+        var b = RenderChord(setup: tr =>
         {
-            var th = Build(eng, AuroraFixtures.Morph(64), 64, "morph");
-            eng.AuroraSetTable(tr, 0, th, undoable: false); eng.AuroraTableFree(th);
-            eng.AuroraSetSource(tr, 0, false);
+            var th = Build(AuroraFixtures.Morph(64), 64, "morph");
+            tr.Aurora.SetTable(0, th, undoable: false); th.Dispose();
+            tr.Aurora.SetSource(0, false);
         });
         double res = ResidualDb(a, b);
         yield return (a.Length > 0 && res < -120, $"aurora tables: a held-but-unplayed table renders bit-identically to none (residual {res:0} dBFS)");
@@ -79,13 +81,11 @@ internal static class AuroraTableTests
     // ---- T025: files to tables ----
     private static IEnumerable<(bool, string)> Conditioning(Dictionary<string, string> fx)
     {
-        using var e = new NotaEngine();
-        (int code, AuroraTableInfo info, float[] frames) B(string name)
+        (AuroraWavetableResult code, AuroraWavetableInfo info, float[] frames) B(string name)
         {
-            int r = e.AuroraTableBuild(fx[name], out var h);
-            if (r != 0) return (r, default, []);
-            try { return (r, e.AuroraTableInfoOf(h), e.AuroraTableFrames(h)); }
-            finally { e.AuroraTableFree(h); }
+            var result = AuroraWavetable.Build(fx[name], out var table);
+            using (table)
+                return table is null ? (result, default, []) : (result, table.GetInfo(), table.ReadFrames());
         }
 
         var c = B("cycle-2048.wav");
@@ -111,10 +111,10 @@ internal static class AuroraTableTests
         var vow = B("vowel-2s.flac");
         yield return (vow.code == 0 && vow.info is { Frames: 16, Origin: 2, TruncatedLength: false },
             $"aurora tables: a stereo FLAC recording gives 16 frames ({vow.code}, {vow.info.Frames})");
-        yield return (B("silence.wav").code == AuroraTableResult.ErrSilent, "aurora tables: silence is refused as silent");
-        yield return (B("broken.wav").code == AuroraTableResult.ErrDecode, "aurora tables: a broken WAV is refused as unreadable");
-        yield return (B("x.aiff").code == AuroraTableResult.ErrFormat, "aurora tables: AIFF is refused as an unsupported format");
-        yield return (e.AuroraTableBuild(Path.Combine(Path.GetDirectoryName(fx["x.aiff"])!, "nope.wav"), out _) == AuroraTableResult.ErrDecode,
+        yield return (B("silence.wav").code == AuroraWavetableResult.Silent, "aurora tables: silence is refused as silent");
+        yield return (B("broken.wav").code == AuroraWavetableResult.DecodeFailed, "aurora tables: a broken WAV is refused as unreadable");
+        yield return (B("x.aiff").code == AuroraWavetableResult.UnsupportedFormat, "aurora tables: AIFF is refused as an unsupported format");
+        yield return (AuroraWavetable.Build(Path.Combine(Path.GetDirectoryName(fx["x.aiff"])!, "nope.wav"), out _) == AuroraWavetableResult.DecodeFailed,
             "aurora tables: a file that is not there is refused as unreadable");
 
         foreach (var (name, r) in new[] { ("cycle", c), ("64-frame", t64), ("recording", lng), ("flac", vow) })
@@ -151,144 +151,144 @@ internal static class AuroraTableTests
     // ---- T026: undo, and the source switch ----
     private static IEnumerable<(bool, string)> UndoAndSource(Dictionary<string, string> fx)
     {
-        using var e = new NotaEngine();
-        int t = e.AddWavetableSynthTrack();
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
         Render(e, 512);
-        e.AuroraTableBuild(fx["table-64x2048.wav"], out var h);
-        bool set = e.AuroraSetTable(t, 0, h); e.AuroraTableFree(h);
-        e.TryGetAuroraTableInfo(t, 0, out var i1);
+        var h = BuildFile(fx["table-64x2048.wav"]);
+        bool set = t.Aurora.SetTable(0, h); h.Dispose();
+        t.Aurora.TryGetTableInfo(0, out var i1);
         yield return (set && i1 is { Frames: 64, UseCustom: true } && i1.Name == "table-64x2048.wav",
             $"aurora tables: an import holds the table and plays it ({i1.Frames}, \"{i1.Name}\")");
-        e.Undo();
-        e.TryGetAuroraTableInfo(t, 0, out var i2);
+        e.History.Undo();
+        t.Aurora.TryGetTableInfo(0, out var i2);
         yield return (i2.Frames == 0 && !i2.UseCustom, "aurora tables: undo takes the import back");
-        e.Redo();
-        e.TryGetAuroraTableInfo(t, 0, out var i3);
+        e.History.Redo();
+        t.Aurora.TryGetTableInfo(0, out var i3);
         yield return (i3.Frames == 64 && i3.Serial == i1.Serial && i3.UseCustom, "aurora tables: redo brings the same table back");
 
-        e.AuroraClearTable(t, 0);
-        e.TryGetAuroraTableInfo(t, 0, out var i4);
-        e.Undo();
-        e.TryGetAuroraTableInfo(t, 0, out var i5);
+        t.Aurora.ClearTable(0);
+        t.Aurora.TryGetTableInfo(0, out var i4);
+        e.History.Undo();
+        t.Aurora.TryGetTableInfo(0, out var i5);
         yield return (i4.Frames == 0 && i5.Frames == 64 && i5.Serial == i1.Serial, "aurora tables: remove is one undo step");
 
         // The source switch is in place: voices keep sounding and it adds no undo step.
-        e.TrackNoteOn(t, 60, 0.8f);
+        e.Midi.NoteOn(t, 60, 0.8f);
         Render(e, 2048);
-        int before = e.InstrumentVoiceCount(t);
-        e.AuroraSetSource(t, 0, false);
+        int before = t.ActiveVoiceCount;
+        t.Aurora.SetSource(0, false);
         Render(e, 512);
-        e.TryGetAuroraTableInfo(t, 0, out var i6);
-        int after = e.InstrumentVoiceCount(t);
+        t.Aurora.TryGetTableInfo(0, out var i6);
+        int after = t.ActiveVoiceCount;
         yield return (!i6.UseCustom && i6.Frames == 64 && before > 0 && after == before,
             $"aurora tables: switching to the built-in keeps the table and the held voice ({before} → {after})");
-        e.AuroraSetSource(t, 0, true);
-        e.Undo();   // takes back the import itself: the switches added nothing to undo
-        e.TryGetAuroraTableInfo(t, 0, out var i7);
+        t.Aurora.SetSource(0, true);
+        e.History.Undo();   // takes back the import itself: the switches added nothing to undo
+        t.Aurora.TryGetTableInfo(0, out var i7);
         yield return (i7.Frames == 0, "aurora tables: the source switch adds no undo step");
-        e.TrackNoteOff(t, 60);
+        e.Midi.NoteOff(t, 60);
 
         // Picking a built-in bank while the imported table plays: the bank and the switch
         // off the import are one undo step, and redo makes both again (the card's path).
-        using var g = new NotaEngine();
-        int u = g.AddWavetableSynthTrack();
+        using var g = new Nota.Engine.Engine();
+        var u = g.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
         int tp = -1;
-        for (int i = 0; i < g.PluginParamCount(u, -1); i++) if (g.PluginParamId(u, -1, i) == "table") tp = i;
-        float bank0 = g.PluginParamGet(u, -1, tp);
-        g.AuroraTableBuild(fx["table-64x2048.wav"], out var h2);
-        g.AuroraSetTable(u, 0, h2); g.AuroraTableFree(h2);
-        AuroraTableImporter.PickBank(g, u, 0, tp, "table", 1f);
-        g.TryGetAuroraTableInfo(u, 0, out var p1);
-        float bank1 = g.PluginParamGet(u, -1, tp);
+        for (int i = 0; i < u.Devices.GetPluginParameterCount(-1); i++) if (u.Devices.GetPluginParameterId(-1, i) == "table") tp = i;
+        float bank0 = u.Devices.GetPluginParameter(-1, tp);
+        var h2 = BuildFile(fx["table-64x2048.wav"]);
+        u.Aurora.SetTable(0, h2); h2.Dispose();
+        AuroraTableImporter.PickBank(u.Devices.EditInstrument(), 0, tp, "table", 1f);
+        u.Aurora.TryGetTableInfo(0, out var p1);
+        float bank1 = u.Devices.GetPluginParameter(-1, tp);
         yield return (!p1.UseCustom && p1.Frames == 64 && bank1 == 1f,
             $"aurora tables: picking a bank leaves the imported table (custom {p1.UseCustom}, bank {bank1})");
-        g.Undo();
-        g.TryGetAuroraTableInfo(u, 0, out var p2);
-        float bank2 = g.PluginParamGet(u, -1, tp);
+        g.History.Undo();
+        u.Aurora.TryGetTableInfo(0, out var p2);
+        float bank2 = u.Devices.GetPluginParameter(-1, tp);
         yield return (p2.UseCustom && p2.Frames == 64 && bank2 == bank0,
             $"aurora tables: undo brings back the old bank and the imported table together (custom {p2.UseCustom}, bank {bank2})");
-        g.Redo();
-        g.TryGetAuroraTableInfo(u, 0, out var p3);
-        float bank3 = g.PluginParamGet(u, -1, tp);
+        g.History.Redo();
+        u.Aurora.TryGetTableInfo(0, out var p3);
+        float bank3 = u.Devices.GetPluginParameter(-1, tp);
         yield return (!p3.UseCustom && p3.Frames == 64 && bank3 == 1f,
             $"aurora tables: redo picks the bank and leaves the import again (custom {p3.UseCustom}, bank {bank3})");
-        g.Undo(); g.Undo();
-        g.TryGetAuroraTableInfo(u, 0, out var p4);
-        yield return (p4.Frames == 0 && g.PluginParamGet(u, -1, tp) == bank0, "aurora tables: one more undo takes the import back");
+        g.History.Undo(); g.History.Undo();
+        u.Aurora.TryGetTableInfo(0, out var p4);
+        yield return (p4.Frames == 0 && u.Devices.GetPluginParameter(-1, tp) == bank0, "aurora tables: one more undo takes the import back");
         // The imported name in the drop-down is an undo step of its own.
-        g.Redo(); g.Redo();
-        g.AuroraSetSource(u, 0, true, undoable: true);
-        g.TryGetAuroraTableInfo(u, 0, out var p5);
-        g.Undo();
-        g.TryGetAuroraTableInfo(u, 0, out var p6);
-        yield return (p5.UseCustom && !p6.UseCustom && g.PluginParamGet(u, -1, tp) == 1f,
+        g.History.Redo(); g.History.Redo();
+        u.Aurora.SetSource(0, true, undoable: true);
+        u.Aurora.TryGetTableInfo(0, out var p5);
+        g.History.Undo();
+        u.Aurora.TryGetTableInfo(0, out var p6);
+        yield return (p5.UseCustom && !p6.UseCustom && u.Devices.GetPluginParameter(-1, tp) == 1f,
             $"aurora tables: going back to the imported table is one undo step ({p5.UseCustom} → {p6.UseCustom})");
     }
 
     // ---- T027: the state blob, copies and duplicates ----
     private static IEnumerable<(bool, string)> State(Dictionary<string, string> fx)
     {
-        using var e = new NotaEngine();
-        int t = e.AddWavetableSynthTrack();
-        e.AuroraTableBuild(fx["table-64x2048.wav"], out var h);
-        e.AuroraSetTable(t, 0, h); e.AuroraSetTable(t, 1, h); e.AuroraTableFree(h);
-        e.AuroraSetSource(t, 1, false);
-        e.TryGetAuroraTableInfo(t, 0, out var src0);
-        var frames0 = e.AuroraTableRead(t, 0);
-        var full = e.AuroraState(t, true);
-        var lean = e.AuroraState(t, false);
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        var h = BuildFile(fx["table-64x2048.wav"]);
+        t.Aurora.SetTable(0, h); t.Aurora.SetTable(1, h); h.Dispose();
+        t.Aurora.SetSource(1, false);
+        t.Aurora.TryGetTableInfo(0, out var src0);
+        var frames0 = t.Aurora.ReadTable(0);
+        var full = t.Aurora.GetState(true);
+        var lean = t.Aurora.GetState(false);
         yield return (full.Length > Params * 4 + 64 * Frame * 4 && full.Length < Params * 4 + 2 * 64 * Frame * 4,
             $"aurora tables: one table in both slots is stored once ({full.Length} bytes)");
         yield return (lean.Length > Params * 4 && lean.Length < Params * 4 + 64,
             $"aurora tables: the project blob leaves the frames out ({lean.Length} bytes)");
 
-        int t2 = e.AddWavetableSynthTrack();
-        e.SetPluginState(t2, -1, full);
-        e.TryGetAuroraTableInfo(t2, 0, out var d0);
-        e.TryGetAuroraTableInfo(t2, 1, out var d1);
+        var t2 = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        t2.Devices.SetPluginState(-1, full);
+        t2.Aurora.TryGetTableInfo(0, out var d0);
+        t2.Aurora.TryGetTableInfo(1, out var d1);
         yield return (d0.Hash == src0.Hash && d0.Frames == 64 && d0.UseCustom && d1.Hash == src0.Hash && !d1.UseCustom
-                      && e.AuroraTableRead(t2, 0).AsSpan().SequenceEqual(frames0) && d0.Name == src0.Name,
+                      && t2.Aurora.ReadTable(0).AsSpan().SequenceEqual(frames0) && d0.Name == src0.Name,
             "aurora tables: the blob restores both tables, their frames, names and sources");
-        yield return (e.GetPluginState(t2, -1).AsSpan().SequenceEqual(full), "aurora tables: a restored blob saves back byte for byte");
+        yield return (t2.Devices.GetPluginState(-1).AsSpan().SequenceEqual(full), "aurora tables: a restored blob saves back byte for byte");
 
         var plain = full.AsSpan(0, Params * 4).ToArray();
-        e.SetPluginState(t2, -1, plain);
-        e.TryGetAuroraTableInfo(t2, 0, out var p0);
+        t2.Devices.SetPluginState(-1, plain);
+        t2.Aurora.TryGetTableInfo(0, out var p0);
         yield return (p0.Frames == 0 && !p0.UseCustom, "aurora tables: a blob without a trailer puts both oscillators back on the built-in");
 
-        e.SetPluginState(t2, -1, full);
+        t2.Devices.SetPluginState(-1, full);
         var future = (byte[])full.Clone();
         int sec = full.Length - 8 - BitConverter.ToInt32(full, full.Length - 8);
         future[sec + 4] = 2;   // version 2
         future[0] = 0; future[1] = 0; future[2] = 0; future[3] = 0;   // param 0 = 0.0
-        e.PluginParamSet(t2, -1, 0, 0.5f);
-        e.SetPluginState(t2, -1, future);
-        e.TryGetAuroraTableInfo(t2, 0, out var f0);
-        yield return (f0.Frames == 64 && e.PluginParamGet(t2, -1, 0) == 0f,
+        t2.Devices.SetPluginParameter(-1, 0, 0.5f);
+        t2.Devices.SetPluginState(-1, future);
+        t2.Aurora.TryGetTableInfo(0, out var f0);
+        yield return (f0.Frames == 64 && t2.Devices.GetPluginParameter(-1, 0) == 0f,
             "aurora tables: a newer trailer version is skipped: parameters load, the tables stay");
 
-        int dup = e.DuplicateTrack(t);
-        e.TryGetAuroraTableInfo(dup, 0, out var u0);
-        e.TryGetAuroraTableInfo(dup, 1, out var u1);
-        yield return (dup > 0 && u0.Hash == src0.Hash && u0.UseCustom && u1.Frames == 64 && !u1.UseCustom,
+        var dup = e.Tracks.Duplicate(t)!;
+        dup.Aurora.TryGetTableInfo(0, out var u0);
+        dup.Aurora.TryGetTableInfo(1, out var u1);
+        yield return (dup.Id > 0 && u0.Hash == src0.Hash && u0.UseCustom && u1.Frames == 64 && !u1.UseCustom,
             "aurora tables: a duplicated track keeps both tables and sources");
 
-        bool copied = e.CopyInstrument(t);
-        int t3 = e.AddWavetableSynthTrack();
-        int pasted = copied ? e.PasteInstrument(t3) : -1;
-        e.TryGetAuroraTableInfo(t3, 0, out var c0);
-        e.TryGetAuroraTableInfo(t3, 1, out var c1);
+        bool copied = t.Devices.CopyInstrument();
+        var t3 = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        int pasted = copied ? t3.Devices.PasteInstrument() : -1;
+        t3.Aurora.TryGetTableInfo(0, out var c0);
+        t3.Aurora.TryGetTableInfo(1, out var c1);
         yield return (copied && pasted == 0 && c0.Hash == src0.Hash && c0.UseCustom && !c1.UseCustom,
             $"aurora tables: a copied and pasted Aurora keeps its tables (paste {pasted})");
 
         // An Aurora grouped into an Instrument Rack keeps its table, through the rack's blob too.
-        int rackAddr = e.GroupDevices(t3, 0, 0, true, 0, 0);
-        var rackBlob = e.GetPluginState(t3, -1);
-        int t4 = e.AddInstrumentRackTrack();
-        e.SetPluginState(t4, -1, rackBlob);
-        int un = e.UngroupRack(t4, DeviceFamily.Instrument, -1, out _);
-        e.TryGetAuroraTableInfo(t4, 0, out var r0);
-        yield return (rackAddr == -1 && e.TrackInstrumentKind(t3) == 3 && un >= 0 && r0.Hash == src0.Hash && r0.UseCustom,
+        int rackAddr = t3.Devices.GroupDevices(0, 0, true, 0, 0);
+        var rackBlob = t3.Devices.GetPluginState(-1);
+        var t4 = e.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        t4.Devices.SetPluginState(-1, rackBlob);
+        int un = t4.Devices.UngroupRack((int)DeviceFamily.Instrument, -1, out _);
+        t4.Aurora.TryGetTableInfo(0, out var r0);
+        yield return (rackAddr == -1 && t3.Devices.InstrumentKind == 3 && un >= 0 && r0.Hash == src0.Hash && r0.UseCustom,
             $"aurora tables: an Aurora in a rack chain keeps its table through the rack's state (group {rackAddr}, ungroup {un})");
     }
 
@@ -306,22 +306,22 @@ internal static class AuroraTableTests
             cycle[i] = (float)s; peak = Math.Max(peak, Math.Abs(s));
         }
         for (int i = 0; i < Frame; i++) cycle[i] = (float)(cycle[i] / peak);
-        var builtin = RenderNote(48, (eng, t) => Set(eng, t, "position", 1f));
-        var imported = RenderNote(48, (eng, t) =>
+        var builtin = RenderNote(48, t => Set(t, "position", 1f));
+        var imported = RenderNote(48, t =>
         {
-            Set(eng, t, "position", 1f);
-            var h = Build(eng, cycle, 1, "analog-15");
-            eng.AuroraSetTable(t, 0, h, undoable: false); eng.AuroraTableFree(h);
+            Set(t, "position", 1f);
+            var h = Build(cycle, 1, "analog-15");
+            t.Aurora.SetTable(0, h, undoable: false); h.Dispose();
         });
         double rel = RelativeDb(builtin, imported);
         yield return (rel < -40, $"aurora tables: an imported copy of a built-in frame sounds like it at C3 ({rel:0} dB difference)");
 
         // A bright table at C7, Warp Off: what folds back stays 60 dB under the harmonics.
-        var hi = RenderNote(96, (eng, t) =>
+        var hi = RenderNote(96, t =>
         {
-            Set(eng, t, "cutoff", 1f); Set(eng, t, "unison", 0f);
-            var h = Build(eng, AuroraFixtures.Morph(64), 64, "bright");
-            eng.AuroraSetTable(t, 0, h, undoable: false); eng.AuroraTableFree(h);
+            Set(t, "cutoff", 1f); Set(t, "unison", 0f);
+            var h = Build(AuroraFixtures.Morph(64), 64, "bright");
+            t.Aurora.SetTable(0, h, undoable: false); h.Dispose();
         });
         double alias = AliasDb(hi, 440.0 * Math.Pow(2, (96 - 69) / 12.0));
         yield return (alias <= -60, $"aurora tables: a bright table at C7 does not fold back ({alias:0} dB alias energy vs harmonics)");
@@ -336,20 +336,21 @@ internal static class AuroraTableTests
         string[] wavs;
         int warnCount;
         {
-            using var e = new NotaEngine();
-            e.SetBpm(120);
-            int t1 = Chord(e), t2 = Chord(e);
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120);
+            var t1 = Chord(e);
+            var t2 = Chord(e);
             foreach (var (t, o, file) in new[] { (t1, 0, "vowel-2s.flac"), (t1, 1, "table-64x2048.wav"), (t2, 0, "vowel-2s.flac") })
             {
-                e.AuroraTableBuild(fx[file], out var h);
-                e.AuroraSetTable(t, o, h); e.AuroraTableFree(h);
+                var h = BuildFile(fx[file]);
+                t.Aurora.SetTable(o, h); h.Dispose();
             }
-            Set(e, t1, "osc2on", 1f); Set(e, t1, "osc2level", 0.7f);
-            e.AuroraSetSource(t2, 0, false);
+            Set(t1, "osc2on", 1f); Set(t1, "osc2level", 0.7f);
+            t2.Aurora.SetSource(0, false);
             a = RenderSong(e);
             var w = new List<string>();
-            var doc = ProjectService.Capture(e, transport, w);
-            ProjectService.Save(doc, bundle, e);
+            var doc = ProjectService.Capture(e.Project(), transport, w);
+            ProjectService.Save(doc, bundle, e.Audio);
             warnCount = w.Count;
             wavs = Directory.GetFiles(Path.Combine(bundle, "samples")).Select(Path.GetFileName).OfType<string>().ToArray();
         }
@@ -357,12 +358,11 @@ internal static class AuroraTableTests
         yield return (json["formatVersion"]?.GetValue<int>() >= 31 && warnCount == 0, $"aurora tables: projects save as format 31 or later ({json["formatVersion"]})");
         yield return (wavs.Length == 2, $"aurora tables: two Auroras with the same table share one file ({wavs.Length} tables for 3 slots)");
         {
-            using var e = new NotaEngine();
-            e.SetBpm(120);
-            var w = ProjectService.Apply(ProjectService.Load(bundle), e, bundle);
+            using var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120);
+            var w = ProjectService.Apply(ProjectService.Load(bundle), e.Project(), bundle);
             b = RenderSong(e);
-            var ids = TrackIds(e);
-            e.TryGetAuroraTableInfo(ids[1], 0, out var s2);
+            e.Tracks.At(1)!.Aurora.TryGetTableInfo(0, out var s2);
             yield return (w.Count == 0 && s2 is { Frames: 16, UseCustom: false },
                 $"aurora tables: reopening restores tables and sources ({w.Count} warnings)");
         }
@@ -372,38 +372,37 @@ internal static class AuroraTableTests
         // A table file gone missing: the project opens, says so, and plays the built-in.
         foreach (var f in Directory.GetFiles(Path.Combine(bundle, "samples"))) File.Delete(f);
         {
-            using var e = new NotaEngine();
-            var w = ProjectService.Apply(ProjectService.Load(bundle), e, bundle);
-            var ids = TrackIds(e);
-            e.TryGetAuroraTableInfo(ids[0], 0, out var m0);
+            using var e = new Nota.Engine.Engine();
+            var w = ProjectService.Apply(ProjectService.Load(bundle), e.Project(), bundle);
+            e.Tracks.At(0)!.Aurora.TryGetTableInfo(0, out var m0);
             bool says = w.Any(x => x.Contains("Aurora Osc 1 table \"vowel-2s.flac\" is missing"));
             yield return (says && m0 is { Missing: true, Frames: 0, UseCustom: false } && m0.Name == "vowel-2s.flac",
                 $"aurora tables: a missing table warns and plays the built-in ({w.Count} warnings: {w.FirstOrDefault()})");
             // Saving again keeps the name, so the warning repeats until the table is imported again.
             string again = Path.Combine(root, "p2.nota");
-            ProjectService.Save(ProjectService.Capture(e, transport, new List<string>()), again, e);
-            using var e2 = new NotaEngine();
-            var w2 = ProjectService.Apply(ProjectService.Load(again), e2, again);
+            ProjectService.Save(ProjectService.Capture(e.Project(), transport, new List<string>()), again, e.Audio);
+            using var e2 = new Nota.Engine.Engine();
+            var w2 = ProjectService.Apply(ProjectService.Load(again), e2.Project(), again);
             yield return (w2.Count(x => x.Contains("is missing")) == 3, $"aurora tables: a re-saved project still names its missing tables ({w2.Count})");
         }
 
         // A v27 project (before custom tables) loads as it did and migrates.
         {
-            using var e = new NotaEngine();
+            using var e = new Nota.Engine.Engine();
             Chord(e);
             string old = Path.Combine(root, "v27.nota");
-            ProjectService.Save(ProjectService.Capture(e, transport, new List<string>()), old, e);
+            ProjectService.Save(ProjectService.Capture(e.Project(), transport, new List<string>()), old, e.Audio);
             string mf = Path.Combine(old, ProjectService.ManifestName);
             var node = JsonNode.Parse(File.ReadAllText(mf))!.AsObject();
             node["formatVersion"] = 27;
             File.WriteAllText(mf, node.ToJsonString());
             var doc = ProjectService.Load(old);
-            using var e2 = new NotaEngine();
-            var w = ProjectService.Apply(doc, e2, old);
-            int id = TrackIds(e2)[0];
-            e2.TryGetAuroraTableInfo(id, 0, out var v0);
+            using var e2 = new Nota.Engine.Engine();
+            var w = ProjectService.Apply(doc, e2.Project(), old);
+            var track = e2.Tracks.At(0)!;
+            track.Aurora.TryGetTableInfo(0, out var v0);
             yield return (doc.FormatVersion == ProjectService.CurrentFormatVersion && w.Count == 0 && v0.Frames == 0
-                          && e2.GetPluginState(id, -1).Length == Params * 4,
+                          && track.Devices.GetPluginState(-1).Length == Params * 4,
                 $"aurora tables: a v27 project loads unchanged and migrates to the current format ({doc.FormatVersion})");
         }
     }
@@ -411,31 +410,32 @@ internal static class AuroraTableTests
     // ---- T030: presets ----
     private static IEnumerable<(bool, string)> Presets(Dictionary<string, string> fx)
     {
-        using var e = new NotaEngine();
-        int t = e.AddWavetableSynthTrack();
-        e.AuroraTableBuild(fx["table-64x2048.wav"], out var h);
-        e.AuroraSetTable(t, 1, h); e.AuroraTableFree(h);
-        var frames = e.AuroraTableRead(t, 1);
-        var doc = PresetService.Capture(e, t, -1, "Mine")!;
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        var h = BuildFile(fx["table-64x2048.wav"]);
+        t.Aurora.SetTable(1, h); h.Dispose();
+        var frames = t.Aurora.ReadTable(1);
+        var samples = new SampleProvenance(e.Tracks);
+        var doc = PresetService.Capture(t, e.Audio, samples, -1, "Mine")!;
         yield return (doc.AuroraTables is { Count: 1 } && doc.AuroraTables[0] is { Osc: 1, Frames: 64 },
             $"aurora tables: a user preset carries its table ({doc.AuroraTables?.Count ?? 0})");
         string json = System.Text.Json.JsonSerializer.Serialize(doc);
         var back = System.Text.Json.JsonSerializer.Deserialize<PresetDocument>(json)!;
 
-        int t2 = e.AddWavetableSynthTrack();
-        PresetService.ApplyInPlace(back, e, t2, -1);
-        e.TryGetAuroraTableInfo(t2, 1, out var i1);
-        yield return (i1 is { Frames: 64, UseCustom: true } && e.AuroraTableRead(t2, 1).AsSpan().SequenceEqual(frames),
+        var t2 = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        PresetService.ApplyInPlace(back, t2, e.History, samples, -1);
+        t2.Aurora.TryGetTableInfo(1, out var i1);
+        yield return (i1 is { Frames: 64, UseCustom: true } && t2.Aurora.ReadTable(1).AsSpan().SequenceEqual(frames),
             "aurora tables: applying it restores the frames exactly");
-        e.Undo();
-        e.TryGetAuroraTableInfo(t2, 1, out var i2);
+        e.History.Undo();
+        t2.Aurora.TryGetTableInfo(1, out var i2);
         yield return (i2.Frames == 0, "aurora tables: the preset apply is one undo step");
-        e.Redo();
+        e.History.Redo();
 
         var cat = new FactoryPresetCatalog();
         var factories = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 5 && p.DisplayName != "Init").Take(1).ToList();
-        string warn = factories.Count == 0 ? "none" : cat.ApplyInPlace(e, factories[0].Id!, t2, -1);
-        e.TryGetAuroraTableInfo(t2, 1, out var i3);
+        string warn = factories.Count == 0 ? "none" : cat.ApplyInPlace(t2, e.History, samples, factories[0].Id!, -1);
+        t2.Aurora.TryGetTableInfo(1, out var i3);
         yield return (factories.Count == 1 && warn.Length == 0 && i3.Frames == 0 && !i3.UseCustom,
             $"aurora tables: a factory preset plays the built-in tables ({(factories.Count == 1 ? factories[0].DisplayName : "none")})");
     }
@@ -443,108 +443,109 @@ internal static class AuroraTableTests
     // ---- T047: live follow ----
     private static IEnumerable<(bool, string)> Scope(Dictionary<string, string> fx)
     {
-        using var e = new NotaEngine();
-        int t = e.AddWavetableSynthTrack();
-        Set(e, t, "lfo1rate", 0.5f); Set(e, t, "lfo1depth", 1f); Set(e, t, "mtx2_2", 1f); Set(e, t, "position", 0.5f);
+        using var e = new Nota.Engine.Engine();
+        var t = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        Set(t, "lfo1rate", 0.5f); Set(t, "lfo1depth", 1f); Set(t, "mtx2_2", 1f); Set(t, "position", 0.5f);
         var sc = new float[6];
         Render(e, 512);
-        e.InstrumentScope(t, sc);
+        t.ReadInstrumentScope(sc);
         yield return (sc[0] == -1f && sc[1] == -1f && sc[2] == 0f, $"aurora tables: with no note the scope says none ({sc[0]}, serial {sc[2]})");
-        e.TrackNoteOn(t, 60, 0.8f);
+        e.Midi.NoteOn(t, 60, 0.8f);
         float lo = 2, hi = -2;
         bool inRange = true;
         for (int k = 0; k < 100; k++)   // about a second in 10 ms steps
         {
             Render(e, 480);
-            e.InstrumentScope(t, sc);
+            t.ReadInstrumentScope(sc);
             lo = Math.Min(lo, sc[0]); hi = Math.Max(hi, sc[0]);
             inRange &= sc[0] is >= 0 and <= 1 && sc[1] is >= 0 and <= 1;
         }
         yield return (inRange && hi - lo > 0.5 && sc[4] >= 1, $"aurora tables: a held note's played position moves with the LFO ({lo:0.00}..{hi:0.00})");
-        e.AuroraTableBuild(fx["cycle-2048.wav"], out var h);
-        e.AuroraSetTable(t, 1, h, undoable: false); e.AuroraTableFree(h);
-        e.InstrumentScope(t, sc);
-        e.TryGetAuroraTableInfo(t, 1, out var info);
+        var h = BuildFile(fx["cycle-2048.wav"]);
+        t.Aurora.SetTable(1, h, undoable: false); h.Dispose();
+        t.ReadInstrumentScope(sc);
+        t.Aurora.TryGetTableInfo(1, out var info);
         yield return (sc[3] > 0 && sc[3] == (info.Serial & 0xFFFFFF), $"aurora tables: the scope carries the table serial ({sc[3]})");
         float srcOn = sc[5];
-        e.AuroraSetSource(t, 1, false);
-        e.InstrumentScope(t, sc);
+        t.Aurora.SetSource(1, false);
+        t.ReadInstrumentScope(sc);
         yield return (srcOn == 2f && sc[5] == 0f, $"aurora tables: the scope says which oscillators play their imported table ({srcOn} → {sc[5]})");
-        e.TrackNoteOff(t, 60);
+        e.Midi.NoteOff(t, 60);
     }
 
     // ---- helpers ----
-    private static nint Build(NotaEngine e, float[] frames, int count, string name)
-        => e.AuroraTableFromFrames(frames, count, name, 0, out var h) == 0 ? h : throw new InvalidOperationException("build");
-
-    private static int[] TrackIds(NotaEngine e)
+    private static AuroraWavetable Build(float[] frames, int count, string name)
     {
-        var ids = new List<int>();
-        for (int i = 0; i < e.TrackCount; i++)
-            if (e.TryGetTrackInfo(i, out var ti)) ids.Add(ti.Id);
-        return ids.ToArray();
+        var result = AuroraWavetable.FromFrames(frames, count, name, 0, out var table);
+        return table ?? throw new InvalidOperationException($"Could not build {name} ({result}).");
+    }
+
+    private static AuroraWavetable BuildFile(string path)
+    {
+        var result = AuroraWavetable.Build(path, out var table);
+        return table ?? throw new InvalidOperationException($"Could not build {path} ({result}).");
     }
 
     private static float[] Saw64() => AuroraFixtures.Saw(Frame, 1);
 
-    private static void Render(NotaEngine e, int frames)
+    private static void Render(Nota.Engine.Engine e, int frames)
     {
         var buf = new float[frames * 2];
         e.RenderOffline(buf, frames, Sr);
     }
 
-    private static int Chord(NotaEngine e)
+    private static Track Chord(Nota.Engine.Engine e)
     {
-        int t = e.AddWavetableSynthTrack();
-        int clip = e.AddMidiClip(t, 0, 4);
-        e.SetClipNotes(t, clip, new[] { new NotaNote(48, 0, 4, 0.8f), new NotaNote(60, 0, 4, 0.7f), new NotaNote(67, 0, 4, 0.7f) });
+        var t = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        int clip = t.Clips.AddMidi(0, 4);
+        t.Clips.SetNotes(clip, new[] { new MidiNote(48, 0, 4, 0.8f), new MidiNote(60, 0, 4, 0.7f), new MidiNote(67, 0, 4, 0.7f) });
         return t;
     }
 
-    private static float[] RenderSong(NotaEngine e)
+    private static float[] RenderSong(Nota.Engine.Engine e)
     {
         const int frames = 2 * Sr, block = 512;
         var buf = new float[frames * 2];
         var chunk = new float[block * 2];
-        e.Seek(0);
-        e.Play();
+        e.Transport.Seek(0);
+        e.Transport.Play();
         for (int done = 0; done < frames; done += block)
         {
             e.RenderOffline(chunk, block, Sr);
             Array.Copy(chunk, 0, buf, done * 2, Math.Min(block, frames - done) * 2);
         }
-        e.StopTransport();
+        e.Transport.Stop();
         return buf;
     }
 
-    private static float[] RenderChord(Action<NotaEngine, int>? setup)
+    private static float[] RenderChord(Action<Track>? setup)
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        int t = Chord(e);
-        Set(e, t, "unison", 0.5f); Set(e, t, "unispread", 0.6f);
-        setup?.Invoke(e, t);
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        var t = Chord(e);
+        Set(t, "unison", 0.5f); Set(t, "unispread", 0.6f);
+        setup?.Invoke(t);
         return RenderSong(e);
     }
 
-    private static float[] RenderNote(int pitch, Action<NotaEngine, int> setup)
+    private static float[] RenderNote(int pitch, Action<Track> setup)
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        int t = e.AddWavetableSynthTrack();
-        Set(e, t, "unison", 0f); Set(e, t, "cutoff", 1f); Set(e, t, "fxreverb", 0f); Set(e, t, "fxchorus", 0f);
-        Set(e, t, "attack", 0f); Set(e, t, "sustain", 1f);
-        setup(e, t);
-        int clip = e.AddMidiClip(t, 0, 4);
-        e.SetClipNotes(t, clip, new[] { new NotaNote(pitch, 0, 4, 0.8f) });
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        var t = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        Set(t, "unison", 0f); Set(t, "cutoff", 1f); Set(t, "fxreverb", 0f); Set(t, "fxchorus", 0f);
+        Set(t, "attack", 0f); Set(t, "sustain", 1f);
+        setup(t);
+        int clip = t.Clips.AddMidi(0, 4);
+        t.Clips.SetNotes(clip, new[] { new MidiNote(pitch, 0, 4, 0.8f) });
         return RenderSong(e);
     }
 
-    private static void Set(NotaEngine e, int t, string id, float v)
+    private static void Set(Track t, string id, float v)
     {
-        int n = e.PluginParamCount(t, -1);
+        int n = t.Devices.GetPluginParameterCount(-1);
         for (int i = 0; i < n; i++)
-            if (e.PluginParamId(t, -1, i) == id) { e.PluginParamSet(t, -1, i, v); return; }
+            if (t.Devices.GetPluginParameterId(-1, i) == id) { t.Devices.SetPluginParameter(-1, i, v); return; }
         throw new InvalidOperationException($"Aurora has no parameter '{id}'");
     }
 

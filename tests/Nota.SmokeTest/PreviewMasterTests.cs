@@ -67,28 +67,28 @@ internal static class PreviewMasterTests
     // A busy master: Utility at +12 dB, balance hard right, and the fader at 0.5.
     private static float[] Render(string? preview, string? song, bool bareMaster)
     {
-        using var e = new NotaEngine();
-        e.SetBpm(120);
-        if (song != null) e.AddAudioClip(e.AddAudioTrack(), song, 0.0);
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        if (song != null) e.Tracks.AddAudio().Clips.AddAudio(song, 0.0);
         if (!bareMaster)
         {
             int m = e.MasterTrackId;
-            int utility = e.AddBuiltinDevice(m, 4); // Utility
-            e.DeviceSetParam(m, utility, 0, 12f);  // Gain +12 dB
-            e.DeviceSetParam(m, utility, 1, 1f);   // Balance hard right
-            e.SetMasterVolume(0.5f);
+            int utility = e.Tracks.FindById(m)?.Devices.AddAudioEffectIndex(4) ?? -1; // Utility
+            e.Tracks.FindById(m)!.Devices.SetAudioEffectParameter(utility, 0, 12f);  // Gain +12 dB
+            e.Tracks.FindById(m)!.Devices.SetAudioEffectParameter(utility, 1, 1f);   // Balance hard right
+            e.Mixer.SetMasterVolume(0.5f);
         }
         e.RenderOffline(new float[2], 1, Rate); // a bounce stops the preview, so prepare first
-        e.Seek(0.0);
-        if (song != null) e.Play();
-        e.SetPreviewGain(1f);
+        e.Transport.Seek(0.0);
+        if (song != null) e.Transport.Play();
+        e.Preview.SetGain(1f);
         var all = new float[Blocks * Block * 2];
         var b = new float[Block * 2];
         for (int k = 0; k < Blocks; k++)
         {
-            if (preview != null && k == PreviewFrom) e.PreviewFile(preview);
-            if (preview != null && k == PreviewTo) e.StopPreview();
-            e.RenderDeviceBlock(b, Block);
+            if (preview != null && k == PreviewFrom) e.Preview.PlayFile(preview);
+            if (preview != null && k == PreviewTo) e.Preview.Stop();
+            e.Diagnostics.RenderDeviceBlock(b, Block);
             Array.Copy(b, 0, all, k * Block * 2, Block * 2);
         }
         return all;

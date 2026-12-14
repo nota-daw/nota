@@ -11,14 +11,15 @@ using System.ComponentModel;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using Nota.Engine;
 using Nota.Application;
 using Nota.Application.Themes;
 
 namespace Nota.Mcp.Tools;
 
 [McpServerToolType]
-public sealed class ThemeTools(IAudioEngine engine, IEngineDispatch dispatch, IArrangementRefresh refresh, IThemeAccess themes)
-    : EngineTools(engine, dispatch, refresh)
+public sealed class ThemeTools(EditHistory history, IEngineDispatch dispatch, IArrangementRefresh refresh, IThemeAccess themes)
+    : ToolGroup(dispatch, refresh, history.BeginGroup, history.EndGroup)
 {
     private const string Format =
         "A theme is the JSON text of a theme file: { \"formatVersion\": 1, 2 or 3, \"id\": \"lower-case-hyphenated\", \"name\": \"1–40 chars\", "

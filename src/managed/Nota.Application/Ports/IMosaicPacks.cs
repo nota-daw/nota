@@ -32,7 +32,7 @@ public interface IMosaicPacks
 
     /// <summary>Loads a Mosaic preset file into a track's Mosaic in place (its sound and its program).
     /// Returns "" or a warning.</summary>
-    string ApplyInPlace(IAudioEngine engine, string path, int trackId);
+    string ApplyInPlace(Nota.Engine.Track track, string path);
 
     /// <summary>The program a preset file holds (null when it isn't a Mosaic preset).</summary>
     MosaicProgram? Read(string path);

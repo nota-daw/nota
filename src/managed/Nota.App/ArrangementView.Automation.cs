@@ -18,106 +18,117 @@ using Nota.Application.Localization;
 
 namespace Nota.App;
 
+using Nota.Engine;
+
 public sealed partial class ArrangementView
 {
     // --- parameter automation (M9-A3) --------------------------------------
     internal bool AutomationModeActive => _automationMode;
 
-    private string AutoLabelFor(TrackVM t) => t.AutoChain >= 0 && _engine is { } ne ? Short(NestedParam(ne, t).Name) : t.AutoTarget switch
+    private DeviceChain? AutomationDevices(TrackVM row) => _engine?.Tracks.FindById(row.Id)?.Devices;
+
+    private string AutoLabelFor(TrackVM t) => t.AutoChain >= 0 ? Short(NestedParam(t).Name) : t.AutoTarget switch
     {
         AutomationTarget.Volume => Loc.T("arrangement.vol"),
         AutomationTarget.Pan => Loc.T("common.pan"),
         AutomationTarget.Tempo => Loc.T("tempo.target"),
         AutomationTarget.Send => Loc.F("arrangement.send", SendLetter(t.AutoDeviceIndex), Short(SendBusName(t.AutoDeviceIndex))),
         AutomationTarget.MidiController => Short(MidiController.ShortName(t.AutoParamIndex)),
-        AutomationTarget.PluginParam => _engine is { } e
-            ? Short(e.PluginParamName(t.Id, t.AutoDeviceIndex, ResolvePluginParamIndex(t))) : Loc.T("arrangement.automation.param"),
-        AutomationTarget.MidiDeviceParam => _engine is { } e
-            ? Short(e.MidiEffectParamName(t.Id, t.AutoDeviceIndex, t.AutoParamIndex)) : Loc.T("arrangement.automation.param"),
-        _ => _engine is { } e ? Short(e.DeviceParamName(t.Id, t.AutoDeviceIndex, t.AutoParamIndex)) : Loc.T("arrangement.automation.param"),
+        AutomationTarget.PluginParameter => AutomationDevices(t) is { } devices
+            ? Short(devices.GetPluginParameterName(t.AutoDeviceIndex, ResolvePluginParamIndex(t))) : Loc.T("arrangement.automation.param"),
+        AutomationTarget.MidiEffectParameter => AutomationDevices(t) is { } devices
+            ? Short(devices.GetMidiEffectParameterName(t.AutoDeviceIndex, t.AutoParamIndex)) : Loc.T("arrangement.automation.param"),
+        _ => AutomationDevices(t) is { } devices ? Short(devices.GetAudioEffectParameterName(t.AutoDeviceIndex, t.AutoParamIndex)) : Loc.T("arrangement.automation.param"),
     };
     private static string Short(string s) => s.Length <= 10 ? s : s.Substring(0, 10);
 
     /// <summary>Value range of a track's current automation target (plugin params are 0..1).</summary>
-    internal (float min, float max) AutoRange(TrackVM t) => t.AutoChain >= 0 && _engine is { } ne
-        ? (NestedParam(ne, t).Min, NestedParam(ne, t).Max) : t.AutoTarget switch
+    internal (float min, float max) AutoRange(TrackVM t)
     {
-        AutomationTarget.Volume => (0f, 2f),
-        AutomationTarget.Pan => (-1f, 1f),
-        AutomationTarget.Tempo => ((float)TempoLaneMin, (float)TempoLaneMax),
-        AutomationTarget.Send => (0f, 1f),
-        AutomationTarget.MidiController => MidiController.Range(t.AutoParamIndex),   // the wheel −1..1, others 0..1
-        AutomationTarget.PluginParam => (0f, 1f),   // normalized
-        AutomationTarget.MidiDeviceParam => _engine is { } e
-            ? (e.MidiEffectParamMin(t.Id, t.AutoDeviceIndex, t.AutoParamIndex),
-               e.MidiEffectParamMax(t.Id, t.AutoDeviceIndex, t.AutoParamIndex))
-            : (0f, 1f),
-        _ => _engine is { } e
-            ? (e.DeviceParamMin(t.Id, t.AutoDeviceIndex, t.AutoParamIndex),
-               e.DeviceParamMax(t.Id, t.AutoDeviceIndex, t.AutoParamIndex))
-            : (0f, 1f),
-    };
+        if (t.AutoChain >= 0)
+        {
+            var parameter = NestedParam(t);
+            return (parameter.Min, parameter.Max);
+        }
+
+        return t.AutoTarget switch
+        {
+            AutomationTarget.Volume => (0f, 2f),
+            AutomationTarget.Pan => (-1f, 1f),
+            AutomationTarget.Tempo => ((float)TempoLaneMin, (float)TempoLaneMax),
+            AutomationTarget.Send => (0f, 1f),
+            AutomationTarget.MidiController => MidiController.Range(t.AutoParamIndex),   // the wheel −1..1, others 0..1
+            AutomationTarget.PluginParameter => (0f, 1f),   // normalized
+            AutomationTarget.MidiEffectParameter => AutomationDevices(t) is { } devices
+                ? (devices.GetMidiEffectParameterMin(t.AutoDeviceIndex, t.AutoParamIndex),
+                   devices.GetMidiEffectParameterMax(t.AutoDeviceIndex, t.AutoParamIndex))
+                : (0f, 1f),
+            _ => AutomationDevices(t) is { } devices
+                ? (devices.GetAudioEffectParameterMin(t.AutoDeviceIndex, t.AutoParamIndex),
+                   devices.GetAudioEffectParameterMax(t.AutoDeviceIndex, t.AutoParamIndex))
+                : (0f, 1f),
+        };
+    }
 
     /// <summary>How many levels the target takes (specs/100): 0 for a continuous param, n ≥ 2 for a
     /// stepped instrument param (a Rhythm bank, a Twin pattern) whose values are k / (n − 1).
     /// A pedal (CC64–69, specs/020) is off or on.</summary>
     internal int AutoSteps(TrackVM t) => t.AutoChain >= 0 ? 0 : t.AutoTarget switch
     {
-        AutomationTarget.PluginParam when _engine is { } e => e.PluginParamSteps(t.Id, t.AutoDeviceIndex, ResolvePluginParamIndex(t)),
+        AutomationTarget.PluginParameter when AutomationDevices(t) is { } devices => devices.GetPluginParameterSteps(t.AutoDeviceIndex, ResolvePluginParamIndex(t)),
         AutomationTarget.MidiController when MidiController.IsSwitch(t.AutoParamIndex) => 2,
         _ => 0,
     };
     /// <summary>The name of a stepped target's level <paramref name="k"/> ("A"), or "".</summary>
     internal string AutoStepText(TrackVM t, int k) => t.AutoTarget == AutomationTarget.MidiController
         ? (k == 0 ? Loc.T("common.off") : Loc.T("common.on"))
-        : _engine is { } e ? e.PluginParamStepText(t.Id, t.AutoDeviceIndex, ResolvePluginParamIndex(t), k) : "";
+        : AutomationDevices(t) is { } devices ? devices.GetPluginParameterStepText(t.AutoDeviceIndex, ResolvePluginParamIndex(t), k) : "";
 
     /// <summary>Current live value of the target (baseline when the lane has no points).</summary>
-    internal float AutoCurrent(TrackVM t) => t.AutoChain >= 0 && _engine is { } ne ? NestedParam(ne, t).Value : t.AutoTarget switch
+    internal float AutoCurrent(TrackVM t) => t.AutoChain >= 0 ? NestedParam(t).Value : t.AutoTarget switch
     {
         AutomationTarget.Volume => t.Volume,
         AutomationTarget.Pan => t.Pan,
-        AutomationTarget.Tempo => _engine is { } et ? (float)et.TempoAt(Math.Max(0, _playheadBeats)) : 120f,
-        AutomationTarget.Send => _engine is { } es ? es.GetTrackSend(t.Id, t.AutoDeviceIndex) : 0f,
-        AutomationTarget.MidiController => _engine is { } ec && ec.DeliveredController(t.Id, t.AutoParamIndex) is var dv
+        AutomationTarget.Tempo => _engine is { } engine ? (float)engine.Transport.TempoAt(Math.Max(0, _playheadBeats)) : 120f,
+        AutomationTarget.Send => _engine?.Tracks.FindById(t.Id)?.GetSend(t.AutoDeviceIndex) ?? 0f,
+        AutomationTarget.MidiController => _engine is { } ec && ec.Midi.GetDeliveredController(t.Id, t.AutoParamIndex) is var dv
             && !float.IsNaN(dv) ? dv : 0f,   // what the instrument has; rest until anything was sent
-        AutomationTarget.PluginParam => _engine is { } e ? e.PluginParamGet(t.Id, t.AutoDeviceIndex, ResolvePluginParamIndex(t)) : 0f,
-        AutomationTarget.MidiDeviceParam => _engine is { } e ? e.MidiEffectGetParam(t.Id, t.AutoDeviceIndex, t.AutoParamIndex) : 0f,
-        _ => _engine is { } e ? e.DeviceGetParam(t.Id, t.AutoDeviceIndex, t.AutoParamIndex) : 0f,
+        AutomationTarget.PluginParameter => AutomationDevices(t) is { } devices ? devices.GetPluginParameter(t.AutoDeviceIndex, ResolvePluginParamIndex(t)) : 0f,
+        AutomationTarget.MidiEffectParameter => AutomationDevices(t) is { } devices ? devices.GetMidiEffectParameter(t.AutoDeviceIndex, t.AutoParamIndex) : 0f,
+        _ => AutomationDevices(t) is { } devices ? devices.GetAudioEffectParameter(t.AutoDeviceIndex, t.AutoParamIndex) : 0f,
     };
 
     // Plugin params are addressed by stable id; resolve the current index on demand.
     private int ResolvePluginParamIndex(TrackVM t)
     {
-        if (_engine is not { } e || t.AutoParamId.Length == 0) return -1;
-        int n = e.PluginParamCount(t.Id, t.AutoDeviceIndex);
+        if (AutomationDevices(t) is not { } devices || t.AutoParamId.Length == 0) return -1;
+        int n = devices.GetPluginParameterCount(t.AutoDeviceIndex);
         for (int i = 0; i < n; i++)
-            if (e.PluginParamId(t.Id, t.AutoDeviceIndex, i) == t.AutoParamId) return i;
+            if (devices.GetPluginParameterId(t.AutoDeviceIndex, i) == t.AutoParamId) return i;
         return -1;
     }
 
-    private int FindAutoLane(TrackVM t)
+    private static int FindAutoLane(TrackVM t, AutomationLanes lanes)
     {
-        if (_engine is not { } e) return -1;
-        if (t.AutoChain >= 0 && NestedLaneStill(e, t, t.AutoLane)) return t.AutoLane;
-        int n = e.AutomationLaneCount(t.Id);
+        if (t.AutoChain >= 0 && NestedLaneStill(lanes, t, t.AutoLane)) return t.AutoLane;
+        int n = lanes.Count;
         for (int i = 0; i < n; i++)
         {
-            var info = e.AutomationLaneInfo(t.Id, i);
-            if (info.Target != t.AutoTarget || e.AutomationLanePath(t.Id, i) != (t.AutoChain, t.AutoSlot)) continue;
+            if (!lanes.TryGetInfo(i, out var info) || info.Target != t.AutoTarget
+                || LanePath(lanes, i) != (t.AutoChain, t.AutoSlot)) continue;
             if (t.AutoChain >= 0)   // a lane into a rack: its param index is resolved (specs/044)
             {
-                if (info.DeviceIndex == t.AutoDeviceIndex && info.ParamIndex == t.AutoParamIndex) return i;
+                if (info.DeviceIndex == t.AutoDeviceIndex && info.ParameterIndex == t.AutoParamIndex) return i;
                 continue;
             }
             bool match = t.AutoTarget switch
             {
-                AutomationTarget.DeviceParam or AutomationTarget.MidiDeviceParam =>
-                    info.DeviceIndex == t.AutoDeviceIndex && info.ParamIndex == t.AutoParamIndex,
-                AutomationTarget.PluginParam => info.DeviceIndex == t.AutoDeviceIndex
-                                                && e.AutomationLaneParamId(t.Id, i) == t.AutoParamId,
+                AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter =>
+                    info.DeviceIndex == t.AutoDeviceIndex && info.ParameterIndex == t.AutoParamIndex,
+                AutomationTarget.PluginParameter => info.DeviceIndex == t.AutoDeviceIndex
+                                                && lanes.GetParameterId(i) == t.AutoParamId,
                 AutomationTarget.Send => info.DeviceIndex == t.AutoDeviceIndex,   // one lane per bus
-                AutomationTarget.MidiController => info.ParamIndex == t.AutoParamIndex,   // one lane per controller
+                AutomationTarget.MidiController => info.ParameterIndex == t.AutoParamIndex,   // one lane per controller
                 _ => true,
             };
             if (match) return i;
@@ -128,47 +139,49 @@ public sealed partial class ArrangementView
     private void LoadAutoPoints(TrackVM t)
     {
         t.AutoPoints.Clear();
-        if (_engine is not { } e) return;
+        if (_engine is not { } engine) return;
         if (IsMasterVolume(t))   // the master's volume is a graph-level lane (M9 follow-up)
         {
-            foreach (var p in e.GetMasterVolumeAutomation())
+            foreach (var p in engine.Mixer.GetMasterVolumeAutomation())
                 t.AutoPoints.Add(new AutoPt { Beat = p.Beat, Value = p.Value, Curve = p.Curve });
             return;
         }
-        int lane = FindAutoLane(t);
+        if (engine.Tracks.FindById(t.Id)?.Automation is not { } lanes) return;
+        int lane = FindAutoLane(t, lanes);
         if (lane < 0) return;
-        foreach (var p in e.GetAutomationPoints(t.Id, lane))
+        foreach (var p in lanes.GetPoints(lane))
             t.AutoPoints.Add(new AutoPt { Beat = p.Beat, Value = p.Value, Curve = p.Curve });
     }
 
     // Any control's gesture-begin (knob/fader/plugin control) — while in automation mode,
     // follow the touched param so its envelope is what the track's lane shows.
-    private void OnAutomationTouched(int trackId, AutomationTarget target, int dev, int param, string paramId)
+    private void OnAutomationWriteStarted(Track track, AutomationTarget target, int dev, int param, string paramId)
     {
         if (!_automationMode) return;
+        int trackId = track.Id;
         var t = _tracks.FirstOrDefault(x => x.Id == trackId) ?? _returns.FirstOrDefault(x => x.Id == trackId)
-                ?? (_engine is { } me && trackId == me.MasterTrackId ? _masterVm : null);   // master knobs (specs/099)
+                ?? (_engine is { } engine && trackId == engine.MasterTrackId ? _masterVm : null);   // master knobs (specs/099)
         if (t is null) return;
-        if (IsMaster(t) && target is AutomationTarget.MidiDeviceParam or AutomationTarget.Send) return;
+        if (IsMaster(t) && target is AutomationTarget.MidiEffectParameter or AutomationTarget.Send) return;
         // Already showing this exact target? leave it be (don't reload/redraw mid-gesture).
         bool same = t.AutoTarget == target && target switch
         {
-            AutomationTarget.DeviceParam or AutomationTarget.MidiDeviceParam => t.AutoDeviceIndex == dev && t.AutoParamIndex == param,
-            AutomationTarget.PluginParam => t.AutoDeviceIndex == dev && t.AutoParamId == (paramId ?? ""),
+            AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter => t.AutoDeviceIndex == dev && t.AutoParamIndex == param,
+            AutomationTarget.PluginParameter => t.AutoDeviceIndex == dev && t.AutoParamId == (paramId ?? ""),
             AutomationTarget.Send => t.AutoDeviceIndex == dev,
             AutomationTarget.MidiController => t.AutoParamIndex == param,
             _ => true,
         };
         if (same) return;
-        if (target == AutomationTarget.PluginParam) SetAutoPluginTarget(t, dev, paramId ?? "");
+        if (target == AutomationTarget.PluginParameter) SetAutoPluginTarget(t, dev, paramId ?? "");
         else SetAutoTarget(t, target, dev, param);
     }
 
     internal void SetAutoTarget(TrackVM t, AutomationTarget target, int dev, int param)
     {
         t.AutoTarget = target;
-        t.AutoDeviceIndex = target is AutomationTarget.DeviceParam or AutomationTarget.PluginParam or AutomationTarget.MidiDeviceParam or AutomationTarget.Send ? dev : -1;
-        t.AutoParamIndex = target is AutomationTarget.DeviceParam or AutomationTarget.MidiDeviceParam or AutomationTarget.MidiController ? param : -1;
+        t.AutoDeviceIndex = target is AutomationTarget.DeviceParameter or AutomationTarget.PluginParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.Send ? dev : -1;
+        t.AutoParamIndex = target is AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.MidiController ? param : -1;
         t.AutoParamId = "";
         t.AutoChain = t.AutoSlot = t.AutoLane = -1;
         _autoTargets[t.Id] = (t.AutoTarget, t.AutoDeviceIndex, t.AutoParamIndex, t.AutoParamId, -1, -1, -1);
@@ -181,20 +194,20 @@ public sealed partial class ArrangementView
 
     /// <summary>The first lane on a track that carries points — the top entry of the target
     /// menu's quick-access section — or null when the track has no automation yet.</summary>
-    private static (AutomationTarget target, int dev, int param, string paramId, int chain, int slot, int lane)? FirstAutomatedTarget(IAudioEngine e, int trackId)
+    private static (AutomationTarget target, int dev, int param, string paramId, int chain, int slot, int lane)? FirstAutomatedTarget(AutomationLanes? lanes)
     {
-        int n = e.AutomationLaneCount(trackId);
+        if (lanes is null) return null;
+        int n = lanes.Count;
         for (int i = 0; i < n; i++)
         {
-            var info = e.AutomationLaneInfo(trackId, i);
-            if (info.PointCount <= 0) continue;
-            var (chain, slot) = e.AutomationLanePath(trackId, i);
-            if (chain >= 0) return (info.Target, info.DeviceIndex, info.ParamIndex, e.AutomationLaneParamId(trackId, i), chain, slot, i);
+            if (!lanes.TryGetInfo(i, out var info) || info.PointCount <= 0) continue;
+            var (chain, slot) = LanePath(lanes, i);
+            if (chain >= 0) return (info.Target, info.DeviceIndex, info.ParameterIndex, lanes.GetParameterId(i), chain, slot, i);
             return info.Target switch
             {
                 AutomationTarget.Volume or AutomationTarget.Pan => (info.Target, -1, -1, "", -1, -1, -1),
-                AutomationTarget.PluginParam => (info.Target, info.DeviceIndex, -1, e.AutomationLaneParamId(trackId, i), -1, -1, -1),
-                _ => (info.Target, info.DeviceIndex, info.ParamIndex, "", -1, -1, -1),
+                AutomationTarget.PluginParameter => (info.Target, info.DeviceIndex, -1, lanes.GetParameterId(i), -1, -1, -1),
+                _ => (info.Target, info.DeviceIndex, info.ParameterIndex, "", -1, -1, -1),
             };
         }
         return null;
@@ -218,9 +231,9 @@ public sealed partial class ArrangementView
             _autoTargets[trackId] = nh >= 0 ? sel with { dev = midiRack ? -1000 - nh : nh } : (AutomationTarget.Volume, -1, -1, "", -1, -1, -1);
             return;
         }
-        bool onChain = midi ? sel.target == AutomationTarget.MidiDeviceParam
-                            : sel.target == AutomationTarget.DeviceParam
-                              || (sel.target == AutomationTarget.PluginParam && sel.dev >= 0);
+        bool onChain = midi ? sel.target == AutomationTarget.MidiEffectParameter
+                            : sel.target == AutomationTarget.DeviceParameter
+                              || (sel.target == AutomationTarget.PluginParameter && sel.dev >= 0);
         if (!onChain) return;
         int ni = map(sel.dev);
         _autoTargets[trackId] = ni >= 0 ? sel with { dev = ni } : (AutomationTarget.Volume, -1, -1, "", -1, -1, -1);
@@ -230,7 +243,7 @@ public sealed partial class ArrangementView
     /// <summary>Select a hosted-plugin parameter (by stable id) as the lane target (M9-B3).</summary>
     internal void SetAutoPluginTarget(TrackVM t, int deviceIndex, string paramId)
     {
-        t.AutoTarget = AutomationTarget.PluginParam;
+        t.AutoTarget = AutomationTarget.PluginParameter;
         t.AutoDeviceIndex = deviceIndex;
         t.AutoParamIndex = -1;
         t.AutoParamId = paramId;
@@ -392,7 +405,7 @@ public sealed partial class ArrangementView
     private void EnsureTempoRange()
     {
         if (!double.IsNaN(_tempoLaneMin)) return;
-        double bpm = _engine?.TempoAt(0) ?? 120;
+        double bpm = _engine?.Transport.TempoAt(0) ?? 120;
         double lo = bpm - 40, hi = bpm + 40;
         foreach (var p in _masterVm.AutoTarget == AutomationTarget.Tempo ? _masterVm.AutoPoints : new List<AutoPt>())
         { lo = Math.Min(lo, p.Value); hi = Math.Max(hi, p.Value); }
@@ -412,11 +425,11 @@ public sealed partial class ArrangementView
 
     internal void LoadMasterAuto()
     {
-        if (_engine is not { } e) return;
-        _masterVm.Id = e.MasterTrackId;
-        _masterVm.Volume = e.MasterVolume;
-        _masterVm.Pan = e.MasterPan;
-        if (_automationMode && !_autoTargets.ContainsKey(_masterVm.Id) && FirstAutomatedTarget(e, _masterVm.Id) is { } first)
+        if (_engine is not { } engine) return;
+        _masterVm.Id = engine.MasterTrackId;
+        _masterVm.Volume = engine.Mixer.MasterVolume;
+        _masterVm.Pan = engine.Mixer.MasterPan;
+        if (_automationMode && !_autoTargets.ContainsKey(_masterVm.Id) && FirstAutomatedTarget(engine.MasterTrack.Automation) is { } first)
             _autoTargets[_masterVm.Id] = first;
         if (_autoTargets.TryGetValue(_masterVm.Id, out var sel))
             (_masterVm.AutoTarget, _masterVm.AutoDeviceIndex, _masterVm.AutoParamIndex, _masterVm.AutoParamId,
@@ -433,11 +446,11 @@ public sealed partial class ArrangementView
 
     private void FreezeTempoAxis()
     {
-        if (_frozenAxisSeconds is not null || _engine is not { } e) return;
+        if (_frozenAxisSeconds is not null || _engine?.Transport is not { } transport) return;
         double end = Math.Max(TotalBeatsForAxis(), _scrollBeats + 4096);
         int n = (int)Math.Ceiling(end / FrozenAxisStep) + 2;
         var table = new double[n];
-        for (int i = 0; i < n; i++) table[i] = e.BeatToSeconds(i * FrozenAxisStep);
+        for (int i = 0; i < n; i++) table[i] = transport.BeatToSeconds(i * FrozenAxisStep);
         _frozenAxisSeconds = table;
     }
 
@@ -470,35 +483,34 @@ public sealed partial class ArrangementView
 
     private void CommitAutoImpl(TrackVM t, bool live)
     {
-        if (_engine is not { } e) return;
+        if (_engine is not { } engine) return;
         if (IsMasterVolume(t))   // graph-level lane: a drag's first write checkpoints, the rest follow live
         {
             var mv = t.AutoPoints.OrderBy(p => p.Beat).Select(p => new AutomationPoint(p.Beat, p.Value, p.Curve)).ToArray();
-            if (live) e.SetMasterVolumeAutomationLive(mv);
-            else e.SetMasterVolumeAutomation(mv);
+            engine.Mixer.SetMasterVolumeAutomation(mv, live);
             return;
         }
+        if (engine.Tracks.FindById(t.Id)?.Automation is not { } lanes) return;
         bool tempo = IsMaster(t) && t.AutoTarget == AutomationTarget.Tempo;
         if (tempo && live) FreezeTempoAxis();   // normally already frozen by BeginAutoDrag
-        int lane = t.AutoChain >= 0 && NestedLaneStill(e, t, t.AutoLane) ? t.AutoLane   // the lane itself, wherever its device moved
+        int lane = t.AutoChain >= 0 && NestedLaneStill(lanes, t, t.AutoLane) ? t.AutoLane   // the lane itself, wherever its device moved
             : t.AutoChain >= 0   // a lane into a rack (specs/044): reused, never a new track-level one
-            ? e.AddNestedAutomationLane(t.Id, t.AutoTarget, t.AutoDeviceIndex, t.AutoChain, t.AutoSlot, t.AutoParamIndex,
+            ? lanes.AddNested(t.AutoTarget, t.AutoDeviceIndex, t.AutoChain, t.AutoSlot, t.AutoParamIndex,
                                         t.AutoParamId.Length > 0 ? t.AutoParamId : null)
-            : t.AutoTarget == AutomationTarget.PluginParam
-            ? e.AddPluginAutomationLane(t.Id, t.AutoDeviceIndex, t.AutoParamId)
-            : e.AddAutomationLane(t.Id, t.AutoTarget, t.AutoDeviceIndex, t.AutoParamIndex);
+            : t.AutoTarget == AutomationTarget.PluginParameter
+            ? lanes.AddPluginLane(t.AutoDeviceIndex, t.AutoParamId)
+            : lanes.Add(t.AutoTarget, t.AutoDeviceIndex, t.AutoParamIndex);
         if (lane < 0) return;
         var pts = t.AutoPoints
             .OrderBy(p => p.Beat)
             .Select(p => new AutomationPoint(p.Beat, p.Value, p.Curve))
             .ToArray();
-        if (tempo) e.SetDeferWarpBuild(true);   // warped clips re-stretch off this thread
+        if (tempo) engine.Tracks.SetDeferWarpBuild(true);   // warped clips re-stretch off this thread
         try
         {
-            if (live) e.SetAutomationPointsLive(t.Id, lane, pts);
-            else      e.SetAutomationPoints(t.Id, lane, pts);
+            lanes.SetPoints(lane, pts, live);
         }
-        finally { if (tempo) e.SetDeferWarpBuild(false); }
+        finally { if (tempo) engine.Tracks.SetDeferWarpBuild(false); }
         if (tempo && !live && _frozenAxisSeconds is null)
         {
             ReloadTempo();
@@ -519,23 +531,24 @@ public sealed partial class ArrangementView
         // Params that already carry automation (lane with points): pinned (automation glyph)
         // quick-access section at the top, and their keys flag the same params in the tree.
         var automated = new HashSet<string>();
-        if (_engine is { } eA)
+        if (_engine is { } engine && engine.Tracks.FindById(t.Id) is { } owner)
         {
+            var lanes = owner.Automation;
             var top = new List<(string label, Action apply)>();
-            if (master && eA.GetMasterVolumeAutomation().Length > 0 && automated.Add("V"))
+            if (master && engine.Mixer.GetMasterVolumeAutomation().Length > 0 && automated.Add("V"))
                 top.Add((Loc.T("common.volume"), () => SetAutoTarget(t, AutomationTarget.Volume, -1, -1)));
-            int laneN = eA.AutomationLaneCount(t.Id);
+            int laneN = lanes.Count;
             for (int i = 0; i < laneN; i++)
             {
-                var info = eA.AutomationLaneInfo(t.Id, i);
-                if (info.PointCount <= 0) continue;
+                if (!lanes.TryGetInfo(i, out var info) || info.PointCount <= 0) continue;
+                var path = LanePath(lanes, i);
                 string key; Action apply;
                 switch (info.Target)
                 {
-                    case var _ when eA.AutomationLanePath(t.Id, i) is { Chain: >= 0 } np:   // a lane into a rack (specs/044)
-                    { var tg = info.Target; int dv = info.DeviceIndex, pr = info.ParamIndex; string pid = eA.AutomationLaneParamId(t.Id, i);
+                    case var _ when path.Chain >= 0:   // a lane into a rack (specs/044)
+                    { var tg = info.Target; int dv = info.DeviceIndex, pr = info.ParameterIndex; string pid = lanes.GetParameterId(i);
                       int ln = i;
-                      key = $"N:{dv}:{np.Chain}:{np.Slot}:{(int)tg}:{pr}"; apply = () => SetAutoNestedTarget(t, tg, dv, np.Chain, np.Slot, pr, pid, ln); break; }
+                      key = $"N:{dv}:{path.Chain}:{path.Slot}:{(int)tg}:{pr}"; apply = () => SetAutoNestedTarget(t, tg, dv, path.Chain, path.Slot, pr, pid, ln); break; }
                     case AutomationTarget.Volume:
                         key = "V"; apply = () => SetAutoTarget(t, AutomationTarget.Volume, -1, -1); break;
                     case AutomationTarget.Pan:
@@ -545,20 +558,23 @@ public sealed partial class ArrangementView
                     case AutomationTarget.Send:
                         continue;   // sends are not an automation target (specs/069)
                     case AutomationTarget.MidiController:
-                    { int ctl = info.ParamIndex;
+                    { int ctl = info.ParameterIndex;
                       key = $"C:{ctl}"; apply = () => SetAutoTarget(t, AutomationTarget.MidiController, -1, ctl); break; }
-                    case AutomationTarget.PluginParam:
-                    { string pid = eA.AutomationLaneParamId(t.Id, i); int dv = info.DeviceIndex;
+                    case AutomationTarget.PluginParameter:
+                    { string pid = lanes.GetParameterId(i); int dv = info.DeviceIndex;
                       key = $"P:{dv}:{pid}"; apply = () => SetAutoPluginTarget(t, dv, pid); break; }
-                    case AutomationTarget.MidiDeviceParam:
-                    { int dv = info.DeviceIndex, pr = info.ParamIndex;
-                      key = $"M:{dv}:{pr}"; apply = () => SetAutoTarget(t, AutomationTarget.MidiDeviceParam, dv, pr); break; }
+                    case AutomationTarget.MidiEffectParameter:
+                    { int dv = info.DeviceIndex, pr = info.ParameterIndex;
+                      key = $"M:{dv}:{pr}"; apply = () => SetAutoTarget(t, AutomationTarget.MidiEffectParameter, dv, pr); break; }
                     default:   // DeviceParam
-                    { int dv = info.DeviceIndex, pr = info.ParamIndex;
-                      key = $"D:{dv}:{pr}"; apply = () => SetAutoTarget(t, AutomationTarget.DeviceParam, dv, pr); break; }
+                    { int dv = info.DeviceIndex, pr = info.ParameterIndex;
+                      key = $"D:{dv}:{pr}"; apply = () => SetAutoTarget(t, AutomationTarget.DeviceParameter, dv, pr); break; }
                 }
                 if (!automated.Add(key)) continue;   // one quick-access entry per param
-                top.Add((AutoLaneLabel(eA, t, info, i), apply));
+                string label = path.Chain >= 0
+                    ? NestedLaneLabel(owner, info, path.Chain, path.Slot)
+                    : AutoLaneLabelTop(owner.Devices, info, lanes, i);
+                top.Add((label, apply));
             }
             foreach (var (label, apply) in top)
             {
@@ -573,27 +589,27 @@ public sealed partial class ArrangementView
         if (master)
             flyout.Items.Add(Leaf(Loc.T("tempo.target"), "TEMPO", () => SetAutoTarget(t, AutomationTarget.Tempo, -1, -1), automated));
         flyout.Items.Add(Leaf(Loc.T("common.pan"), "PAN", () => SetAutoTarget(t, AutomationTarget.Pan, -1, -1), automated));
-        if (_engine is { } e)
+        if (AutomationDevices(t) is { } devices)
         {
             // An instrument (deviceIndex -1) exposing params — the built-in Nota Synth
             // or a hosted plugin.
-            if (t.IsInstrument && e.PluginParamCount(t.Id, -1) > 0)
+            if (t.IsInstrument && devices.GetPluginParameterCount(-1) > 0)
             {
                 flyout.Items.Add(new Separator());
                 // Built-in instrument (kind >= 0): list its params directly, grouped by
                 // section — one click sets a valid target. Hosted plugins keep the
                 // filterable picker + Learn.
-                flyout.Items.Add(e.TrackInstrumentKind(t.Id) >= 0
-                    ? BuildBuiltinInstrumentAutoMenu(e, t, automated)
-                    : BuildPluginTargetMenu(e, t, -1, Loc.T("common.instrument")));
+                flyout.Items.Add(devices.InstrumentKind >= 0
+                    ? BuildBuiltinInstrumentAutoMenu(devices, t, automated)
+                    : BuildPluginTargetMenu(t, -1, Loc.T("common.instrument")));
             }
             if (t.IsInstrument && !master) flyout.Items.Add(BuildMidiControllerAutoMenu(t, automated));
-            int devCount = e.TrackDeviceCount(t.Id);
+            int devCount = devices.AudioEffectCount;
             bool sepAdded = false;
             for (int d = 0; d < devCount; d++)
             {
-                string dn = e.DeviceName(t.Id, d);
-                int builtinPc = e.DeviceParamCount(t.Id, d);
+                string dn = devices.GetAudioEffectName(d);
+                int builtinPc = devices.GetAudioEffectParameterCount(d);
                 if (builtinPc > 0)   // built-in device: plain submenu
                 {
                     if (!sepAdded) { flyout.Items.Add(new Separator()); sepAdded = true; }
@@ -611,10 +627,10 @@ public sealed partial class ArrangementView
                     // Nota EQ-8 and Nota Dynamic EQ-8 their eight bands ("3 Freq", "3 Slope" … under "Band 3"),
                     // Nota Forge its three stages ("S2 Drive", "S2 Tone" … under "Stage 2") and its LFO:
                     // a word shared by two or more params becomes a submenu.
-                    int bkind = e.TrackDeviceBuiltinKind(t.Id, d);
+                    int bkind = devices.GetAudioEffectBuiltinKind(d);
                     bool grouped = bkind is 0 or 1 or 4 or 6 or 7 or 8 or 10 or 11 or 13 or 17 or 19 or 20 or 21 or 22;
                     var names = new string[builtinPc];
-                    for (int p = 0; p < builtinPc; p++) names[p] = e.DeviceParamName(t.Id, d, p);
+                    for (int p = 0; p < builtinPc; p++) names[p] = devices.GetAudioEffectParameterName(d, p);
                     static string Head(string n) { int sp = n.IndexOf(' '); return sp > 0 ? n[..sp] : ""; }
                     var groups = new System.Collections.Generic.Dictionary<string, MenuItem>();
                     for (int p = 0; p < builtinPc; p++)
@@ -622,12 +638,13 @@ public sealed partial class ArrangementView
                         // Nota Shutter: Pattern Out is the pattern's read-only output (a CV source) and
                         // Complexity only steers the dice — neither is a sound parameter to automate.
                         if (bkind == 19 && names[p] is "Pattern Out" or "Pattern Complexity") continue;
-                        if (!DeviceView.IsSoundParam(e, t.Id, d, p)) continue;
+                        const DeviceParamFlags excluded = DeviceParamFlags.EditorView | DeviceParamFlags.Config;
+                        if (((DeviceParamFlags)devices.GetAudioEffectParameterFlags(d, p) & excluded) != 0) continue;
                         int dd = d, pp = p;
                         string head = grouped ? Head(names[p]) : "";
                         bool sub = head.Length > 0 && names.Count(n => Head(n) == head) >= 2;
                         var leaf = Leaf(sub ? names[p][(head.Length + 1)..] : names[p], $"D:{dd}:{pp}",
-                            () => SetAutoTarget(t, AutomationTarget.DeviceParam, dd, pp), automated);
+                            () => SetAutoTarget(t, AutomationTarget.DeviceParameter, dd, pp), automated);
                         if (!sub) { devMenu.Items.Add(leaf); continue; }
                         if (!groups.TryGetValue(head, out var g))
                         {
@@ -643,24 +660,24 @@ public sealed partial class ArrangementView
                     }
                     flyout.Items.Add(devMenu);
                 }
-                else if (e.PluginParamCount(t.Id, d) > 0)   // hosted plugin: picker + Learn
+                else if (devices.GetPluginParameterCount(d) > 0)   // hosted plugin: picker + Learn
                 {
                     if (!sepAdded) { flyout.Items.Add(new Separator()); sepAdded = true; }
-                    flyout.Items.Add(BuildPluginTargetMenu(e, t, d, dn));
+                    flyout.Items.Add(BuildPluginTargetMenu(t, d, dn));
                 }
             }
 
             // MIDI effects (before the instrument): a submenu of params per effect.
-            int midiCount = e.TrackMidiEffectCount(t.Id);
+            int midiCount = devices.MidiEffectCount;
             if (midiCount > 0) flyout.Items.Add(new Separator());
             for (int m = 0; m < midiCount; m++)
             {
-                int mpc = e.MidiEffectParamCount(t.Id, m);
+                int mpc = devices.GetMidiEffectParameterCount(m);
                 if (mpc <= 0) continue;
-                var mMenu = new MenuItem { Header = e.MidiEffectName(t.Id, m) };
-                MenuItem MLeaf(int mm, int pp, string? label = null) => Leaf(label ?? e.MidiEffectParamName(t.Id, mm, pp), $"M:{mm}:{pp}",
-                    () => SetAutoTarget(t, AutomationTarget.MidiDeviceParam, mm, pp), automated);
-                if (e.MidiEffectKind(t.Id, m) == 0 && mpc > ArpGrid.PView)
+                var mMenu = new MenuItem { Header = devices.GetMidiEffectName(m) };
+                MenuItem MLeaf(int mm, int pp, string? label = null) => Leaf(label ?? devices.GetMidiEffectParameterName(mm, pp), $"M:{mm}:{pp}",
+                    () => SetAutoTarget(t, AutomationTarget.MidiEffectParameter, mm, pp), automated);
+                if (devices.GetMidiEffectKind(m) == 0 && mpc > ArpGrid.PView)
                 {
                     // Nota Arp: its globals by name, then Groove ▸ lane ▸ step 1–16 (the View
                     // size toggle is editor state, not a sound parameter).
@@ -673,12 +690,12 @@ public sealed partial class ArrangementView
                     };
                     foreach (var (p, label) in globals) mMenu.Items.Add(MLeaf(m, p, label));
                     var groove = new MenuItem { Header = "Groove" };
-                    (string name, int b)[] lanes =
+                    (string name, int b)[] grooveLanes =
                     {
                         ("Velocity", ArpGrid.LVel), ("Length", ArpGrid.LLen), ("Chance", ArpGrid.LChance), ("Ratchet", ArpGrid.LRatchet),
                         ("Transpose", ArpGrid.LTransp), ("Step On", ArpGrid.LOn), ("CC", ArpGrid.LCC),
                     };
-                    foreach (var (name, b) in lanes)
+                    foreach (var (name, b) in grooveLanes)
                     {
                         var lm = new MenuItem { Header = name };
                         for (int st = 0; st < ArpGrid.Steps; st++) lm.Items.Add(MLeaf(m, b + st, $"Step {st + 1}"));
@@ -687,7 +704,7 @@ public sealed partial class ArrangementView
                     mMenu.Items.Add(new Separator());
                     mMenu.Items.Add(groove);
                 }
-                else if (e.MidiEffectKind(t.Id, m) == 1 && mpc > ChordMidiBody.PView)
+                else if (devices.GetMidiEffectKind(m) == 1 && mpc > ChordMidiBody.PView)
                 {
                     // Nota Chord: the globals, then Shifts ▸ Shift N ▸ semitones / on / velocity
                     // (View, the card size, is editor state).
@@ -709,7 +726,7 @@ public sealed partial class ArrangementView
                     mMenu.Items.Add(new Separator());
                     mMenu.Items.Add(shifts);
                 }
-                else if (e.MidiEffectKind(t.Id, m) == 2 && mpc > ScaleMidiBody.PView)
+                else if (devices.GetMidiEffectKind(m) == 2 && mpc > ScaleMidiBody.PView)
                 {
                     // Nota Scale: the key, fold and range by name, then Notes ▸ each scale degree of
                     // the Custom mask. View (the card size) is editor state.
@@ -726,7 +743,7 @@ public sealed partial class ArrangementView
                     mMenu.Items.Add(new Separator());
                     mMenu.Items.Add(notes);
                 }
-                else if (e.MidiEffectKind(t.Id, m) == 3 && mpc > LengthMidiBody.PView)
+                else if (devices.GetMidiEffectKind(m) == 3 && mpc > LengthMidiBody.PView)
                 {
                     // Nota Length: its sound params by name. Rate / Gate (pre-Division sync) and
                     // View (the card size) are not offered.
@@ -739,7 +756,7 @@ public sealed partial class ArrangementView
                     };
                     foreach (var (p, label) in ps) mMenu.Items.Add(MLeaf(m, p, label));
                 }
-                else if (e.MidiEffectKind(t.Id, m) == 4 && mpc > VelocityModel.PView)
+                else if (devices.GetMidiEffectKind(m) == 4 && mpc > VelocityModel.PView)
                 {
                     // Nota Velocity: MODE, then OUT RANGE / RANDOM. View (the card size) is editor state.
                     (int p, string label)[] ps =
@@ -755,7 +772,7 @@ public sealed partial class ArrangementView
                     };
                     foreach (var (p, label) in outs) mMenu.Items.Add(MLeaf(m, p, label));
                 }
-                else if (e.MidiEffectKind(t.Id, m) == 5 && mpc > RandomModel.PLockBar)
+                else if (devices.GetMidiEffectKind(m) == 5 && mpc > RandomModel.PLockBar)
                 {
                     // Nota Random: WHAT VARIES, then DICE. View (the card size) and Lock Bar (set by
                     // the Lock button) are not offered.
@@ -796,70 +813,90 @@ public sealed partial class ArrangementView
     }
 
     // Human-readable "Device · Param" label for an existing lane (used in the quick-access section).
-    private string AutoLaneLabel(IAudioEngine e, TrackVM t, AutomationLaneInfo info, int laneIndex)
-        => e.AutomationLanePath(t.Id, laneIndex) is { Chain: >= 0 } p ? NestedLaneLabel(e, t.Id, info, p.Chain, p.Slot) : AutoLaneLabelTop(e, t, info, laneIndex);
-
-    private string AutoLaneLabelTop(IAudioEngine e, TrackVM t, AutomationLaneInfo info, int laneIndex) => info.Target switch
+    private string AutoLaneLabelTop(DeviceChain devices, AutomationLaneInfo info, AutomationLanes lanes, int laneIndex) => info.Target switch
     {
         AutomationTarget.Volume => Loc.T("common.volume"),
         AutomationTarget.Pan => Loc.T("common.pan"),
         AutomationTarget.Tempo => Loc.T("tempo.target"),
         AutomationTarget.Send => Loc.F("arrangement.send", SendLetter(info.DeviceIndex), SendBusName(info.DeviceIndex)),
-        AutomationTarget.MidiController => MidiController.Label(info.ParamIndex),
-        AutomationTarget.MidiDeviceParam => $"{e.MidiEffectName(t.Id, info.DeviceIndex)} · {e.MidiEffectParamName(t.Id, info.DeviceIndex, info.ParamIndex)}",
-        AutomationTarget.PluginParam => $"{e.DeviceName(t.Id, info.DeviceIndex)} · {PluginParamNameById(e, t, info.DeviceIndex, e.AutomationLaneParamId(t.Id, laneIndex))}",
-        _ => $"{e.DeviceName(t.Id, info.DeviceIndex)} · {e.DeviceParamName(t.Id, info.DeviceIndex, info.ParamIndex)}",
+        AutomationTarget.MidiController => MidiController.Label(info.ParameterIndex),
+        AutomationTarget.MidiEffectParameter => $"{devices.GetMidiEffectName(info.DeviceIndex)} · {devices.GetMidiEffectParameterName(info.DeviceIndex, info.ParameterIndex)}",
+        AutomationTarget.PluginParameter => $"{devices.GetAudioEffectName(info.DeviceIndex)} · {PluginParamNameById(devices, info.DeviceIndex, lanes.GetParameterId(laneIndex))}",
+        _ => $"{devices.GetAudioEffectName(info.DeviceIndex)} · {devices.GetAudioEffectParameterName(info.DeviceIndex, info.ParameterIndex)}",
     };
 
     // ---- lanes on devices grouped into a rack (specs/044) ------------------------
     // AutoDeviceIndex is the rack's address on the track (>= 0 effect, -1 instrument, -1000 - i
     // MIDI effect); (AutoChain, AutoSlot) the child: slot >= 0 a device, -1 the chain
     // instrument (plug-in surface, 0..1), -1000 - i the chain's i-th MIDI effect.
-    private static (string Name, float Min, float Max, float Value) NestedParam(IAudioEngine e, int track, int host, int c, int s, int p)
+    private static (string Name, float Min, float Max, float Value) NestedParam(Track track, int host, int chain, int slot, int param)
     {
-        if (s >= 0)
-            return (e.RackDevChainDeviceParamName(track, host, c, s, p), e.RackDevChainDeviceParamMin(track, host, c, s, p),
-                    e.RackDevChainDeviceParamMax(track, host, c, s, p), e.RackDevChainDeviceParamGet(track, host, c, s, p));
-        if (s == -1)
-            return (e.RackDevChainInstrumentParamName(track, host, c, p), 0f, 1f, e.RackDevChainInstrumentParamGet(track, host, c, p));
-        int mi = -1000 - s;
+        if (slot >= 0)
+        {
+            var rack = track.Devices.EffectRackAt(host);
+            return (rack.GetChainDeviceParameterName(chain, slot, param), rack.GetChainDeviceParameterMin(chain, slot, param),
+                rack.GetChainDeviceParameterMax(chain, slot, param), rack.GetChainDeviceParameter(chain, slot, param));
+        }
+        if (slot == -1)
+        {
+            var rack = track.Devices.EffectRackAt(host);
+            return (rack.GetChainInstrumentParameterName(chain, param), 0f, 1f, rack.GetChainInstrumentParameter(chain, param));
+        }
+
+        int index = RackMapping.MidiDeviceIndex(slot);
         if (host == -1)
-            return (e.RackChainMidiParamName(track, c, mi, p), e.RackChainMidiParamMin(track, c, mi, p),
-                    e.RackChainMidiParamMax(track, c, mi, p), e.RackChainMidiParamGet(track, c, mi, p));
-        int rm = -1000 - host;
-        return (e.MidiRackChainDeviceParamName(track, rm, c, mi, p), e.MidiRackChainDeviceParamMin(track, rm, c, mi, p),
-                e.MidiRackChainDeviceParamMax(track, rm, c, mi, p), e.MidiRackChainDeviceParamGet(track, rm, c, mi, p));
+        {
+            var rack = track.Rack;
+            return (rack.GetChainMidiParameterName(chain, index, param), rack.GetChainMidiParameterMin(chain, index, param),
+                rack.GetChainMidiParameterMax(chain, index, param), rack.GetChainMidiParameter(chain, index, param));
+        }
+        if (host is > InstrumentRack.NestedRackBase and <= MidiEffectRack.AddressBase)
+        {
+            var rack = track.Devices.MidiRackAt(MidiEffectRack.IndexFromAddress(host));
+            return (rack.GetChainDeviceParameterName(chain, index, param), rack.GetChainDeviceParameterMin(chain, index, param),
+                rack.GetChainDeviceParameterMax(chain, index, param), rack.GetChainDeviceParameter(chain, index, param));
+        }
+        return ("", 0f, 1f, 0f);
     }
-    private static (string Name, float Min, float Max, float Value) NestedParam(IAudioEngine e, TrackVM t)
-        => NestedParam(e, t.Id, t.AutoDeviceIndex, t.AutoChain, t.AutoSlot, t.AutoParamIndex);
+
+    private (string Name, float Min, float Max, float Value) NestedParam(TrackVM row) =>
+        _engine?.Tracks.FindById(row.Id) is { } track
+            ? NestedParam(track, row.AutoDeviceIndex, row.AutoChain, row.AutoSlot, row.AutoParamIndex)
+            : ("", 0f, 1f, 0f);
 
     // "Audio Effect Rack / Reverb · Mix".
-    private static string NestedLaneLabel(IAudioEngine e, int track, AutomationLaneInfo info, int c, int s)
+    private static string NestedLaneLabel(Track track, AutomationLaneInfo info, int chain, int slot)
     {
         int host = info.DeviceIndex;
-        string rack = host <= -1000 ? e.MidiEffectName(track, -1000 - host) : e.DeviceName(track, host);
-        string child = s >= 0 ? e.RackDevChainDeviceName(track, host, c, s)
-                     : s == -1 ? e.RackDevChainInstrumentName(track, host, c)
-                     : host == -1 ? e.RackChainMidiName(track, c, -1000 - s)
-                     : e.MidiRackChainDeviceName(track, -1000 - host, c, -1000 - s);
-        return $"{rack} / {child} · {NestedParam(e, track, host, c, s, info.ParamIndex).Name}";
+        bool midiRack = host is > InstrumentRack.NestedRackBase and <= MidiEffectRack.AddressBase;
+        string rack = InstrumentRack.NestedRackChain(host) is int outerChain ? track.Rack.GetChainInstrumentName(outerChain)
+            : midiRack ? track.Devices.GetMidiEffectName(MidiEffectRack.IndexFromAddress(host))
+            : track.Devices.GetAudioEffectName(host);
+        string child = slot >= 0 ? track.Devices.EffectRackAt(host).GetChainDeviceName(chain, slot)
+            : slot == -1 ? track.Devices.EffectRackAt(host).GetChainInstrumentName(chain)
+            : host == -1 ? track.Rack.GetChainMidiName(chain, RackMapping.MidiDeviceIndex(slot))
+            : midiRack ? track.Devices.MidiRackAt(MidiEffectRack.IndexFromAddress(host)).GetChainDeviceName(chain, RackMapping.MidiDeviceIndex(slot))
+            : "";
+        return $"{rack} / {child} · {NestedParam(track, host, chain, slot, info.ParameterIndex).Name}";
     }
 
     // Whether lane i is still the nested lane t shows: the same kind of target, rack and param.
-    private static bool NestedLaneStill(IAudioEngine e, TrackVM t, int i)
+    private static bool NestedLaneStill(AutomationLanes lanes, TrackVM t, int i)
     {
-        if (i < 0 || i >= e.AutomationLaneCount(t.Id)) return false;
-        var info = e.AutomationLaneInfo(t.Id, i);
-        return info.Target == t.AutoTarget && info.DeviceIndex == t.AutoDeviceIndex && info.ParamIndex == t.AutoParamIndex
-               && e.AutomationLanePath(t.Id, i).Chain >= 0;
+        return i >= 0 && lanes.TryGetInfo(i, out var info)
+            && info.Target == t.AutoTarget && info.DeviceIndex == t.AutoDeviceIndex && info.ParameterIndex == t.AutoParamIndex
+            && LanePath(lanes, i).Chain >= 0;
     }
+
+    private static (int Chain, int Slot) LanePath(AutomationLanes lanes, int index) =>
+        lanes.TryGetPath(index, out int chain, out int slot) ? (chain, slot) : (-1, -1);
 
     // A rack edit moves a nested lane's (chain, slot) in the engine; follow the lane, so point edits
     // never write to whichever device now sits at the old slot. A lane that is gone falls back to Volume.
     private void ResyncNestedTarget(TrackVM t)
     {
-        if (_engine is not { } e) return;
-        if (!NestedLaneStill(e, t, t.AutoLane))
+        if (_engine?.Tracks.FindById(t.Id)?.Automation is not { } lanes) return;
+        if (!NestedLaneStill(lanes, t, t.AutoLane))
         {
             t.AutoTarget = AutomationTarget.Volume;
             t.AutoDeviceIndex = t.AutoParamIndex = t.AutoChain = t.AutoSlot = t.AutoLane = -1;
@@ -867,7 +904,7 @@ public sealed partial class ArrangementView
             _autoTargets[t.Id] = (AutomationTarget.Volume, -1, -1, "", -1, -1, -1);
             return;
         }
-        (t.AutoChain, t.AutoSlot) = e.AutomationLanePath(t.Id, t.AutoLane);
+        (t.AutoChain, t.AutoSlot) = LanePath(lanes, t.AutoLane);
         _autoTargets[t.Id] = (t.AutoTarget, t.AutoDeviceIndex, t.AutoParamIndex, t.AutoParamId, t.AutoChain, t.AutoSlot, t.AutoLane);
     }
 
@@ -887,11 +924,11 @@ public sealed partial class ArrangementView
         Redraw();
     }
 
-    private static string PluginParamNameById(IAudioEngine e, TrackVM t, int dev, string paramId)
+    private static string PluginParamNameById(DeviceChain devices, int dev, string paramId)
     {
-        int n = e.PluginParamCount(t.Id, dev);
+        int n = devices.GetPluginParameterCount(dev);
         for (int i = 0; i < n; i++)
-            if (e.PluginParamId(t.Id, dev, i) == paramId) return e.PluginParamName(t.Id, dev, i);
+            if (devices.GetPluginParameterId(dev, i) == paramId) return devices.GetPluginParameterName(dev, i);
         return paramId;
     }
 
@@ -900,12 +937,12 @@ public sealed partial class ArrangementView
     // at the top level. A name with " · " nests on that first — Nota Twin's
     // "Lower A · Ladder Cutoff" reads Lower A › Ladder › Cutoff — so ~900 params stay a
     // short menu. Picking one sets a valid PluginParam target (paramId).
-    private MenuItem BuildBuiltinInstrumentAutoMenu(IAudioEngine e, TrackVM t, HashSet<string> automated)
+    private MenuItem BuildBuiltinInstrumentAutoMenu(DeviceChain devices, TrackVM t, HashSet<string> automated)
     {
-        var root = new MenuItem { Header = e.DeviceName(t.Id, -1) };
+        var root = new MenuItem { Header = devices.GetAudioEffectName(-1) };
         var tops = new System.Collections.Generic.Dictionary<string, MenuItem>();
         var groups = new System.Collections.Generic.Dictionary<(string, string), MenuItem>();
-        int n = e.PluginParamCount(t.Id, -1);
+        int n = devices.GetPluginParameterCount(-1);
         static (string Top, string Tail) Split(string nm)
         {
             int dot = nm.IndexOf(" · ", StringComparison.Ordinal);
@@ -917,14 +954,14 @@ public sealed partial class ArrangementView
         var sizes = new System.Collections.Generic.Dictionary<(string, string), int>();
         for (int i = 0; i < n; i++)
         {
-            var (top, rest) = Split(e.PluginParamName(t.Id, -1, i));
+            var (top, rest) = Split(devices.GetPluginParameterName(-1, i));
             var key = (top, Head(rest));
             sizes[key] = sizes.TryGetValue(key, out var c) ? c + 1 : 1;
         }
         for (int i = 0; i < n; i++)
         {
-            string id = e.PluginParamId(t.Id, -1, i);
-            string nm = e.PluginParamName(t.Id, -1, i);
+            string id = devices.GetPluginParameterId(-1, i);
+            string nm = devices.GetPluginParameterName(-1, i);
             if (id.Length == 0 || InstrumentView.IsViewParam(id)) continue;   // the card size isn't sound
             var (top, rest) = Split(nm);
             string grp = Head(rest);
@@ -975,7 +1012,7 @@ public sealed partial class ArrangementView
     }
 
     // A hosted plugin's menu entry: "Choose parameter…" (filterable picker) + "Learn".
-    private MenuItem BuildPluginTargetMenu(IAudioEngine e, TrackVM t, int deviceIndex, string name)
+    private MenuItem BuildPluginTargetMenu(TrackVM t, int deviceIndex, string name)
     {
         var menu = new MenuItem { Header = name };
         var choose = new MenuItem { Header = Loc.T("arrangement.automation.choose_parameter") };
@@ -990,11 +1027,11 @@ public sealed partial class ArrangementView
     // Filterable popup listing every plugin parameter; picking one sets the target.
     private void ShowPluginParamPicker(TrackVM t, int deviceIndex, string name)
     {
-        if (_engine is not { } e) return;
-        int n = e.PluginParamCount(t.Id, deviceIndex);
+        if (AutomationDevices(t) is not { } devices) return;
+        int n = devices.GetPluginParameterCount(deviceIndex);
         var all = new List<(string id, string label)>(n);
         for (int i = 0; i < n; i++)
-            all.Add((e.PluginParamId(t.Id, deviceIndex, i), e.PluginParamName(t.Id, deviceIndex, i)));
+            all.Add((devices.GetPluginParameterId(deviceIndex, i), devices.GetPluginParameterName(deviceIndex, i)));
 
         var filter = new TextBox { PlaceholderText = Loc.T("arrangement.automation.filter_parameters"), Margin = new Thickness(0, 0, 0, 6) };
         var list = new ListBox { MaxHeight = 260, Width = 260 };
@@ -1025,20 +1062,30 @@ public sealed partial class ArrangementView
     // Learn: poll the plugin for the parameter the user next moves in its GUI.
     private void StartLearn(TrackVM t, int deviceIndex)
     {
-        if (_engine is not { } e) return;
-        e.OpenPluginEditor(t.Id, deviceIndex);           // so there's a control to touch
-        e.PluginLastTouchedParam(t.Id, deviceIndex);     // clear any stale gesture
+        if (_engine?.Tracks.FindById(t.Id) is not { } track) return;
+        var devices = track.Devices;
+        var effect = deviceIndex >= 0 ? devices.AudioEffectAt(deviceIndex) : null;
+        if (deviceIndex >= 0 && effect is null) return;
+
+        devices.OpenPluginEditor(deviceIndex);
+        devices.GetPluginLastTouchedParameter(deviceIndex); // discard any gesture before Learn
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         int ticks = 0;
         timer.Tick += (_, _) =>
         {
-            int idx = e.PluginLastTouchedParam(t.Id, deviceIndex);
-            if (idx >= 0)
+            int slot = deviceIndex;
+            if (!track.IsAvailable || (effect is not null && !effect.TryGetIndex(out slot)))
             {
                 timer.Stop();
-                SetAutoPluginTarget(t, deviceIndex, e.PluginParamId(t.Id, deviceIndex, idx));
+                return;
             }
-            else if (++ticks > 250) timer.Stop();        // give up after ~30s
+            int parameter = devices.GetPluginLastTouchedParameter(slot);
+            if (parameter >= 0)
+            {
+                timer.Stop();
+                SetAutoPluginTarget(t, slot, devices.GetPluginParameterId(slot, parameter));
+            }
+            else if (++ticks > 250) timer.Stop();
         };
         timer.Start();
     }

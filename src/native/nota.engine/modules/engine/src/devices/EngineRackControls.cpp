@@ -10,6 +10,8 @@
 #include "nota/devices/racks/RackCore.h"
 #include "render/HybridBufferController.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 
@@ -66,6 +68,14 @@ void RackOps::chainDeviceParamSet(int32_t t, int32_t di, int32_t c, int32_t d, i
     dev->setParam(p, v);
     if (dev->latencySamples() != previousLatency) rt_.devices().recomputePdc();
     rt_.automation().routeNestedCvBaseEdit(t, di, c, d, p, v); // a grouped, CV-linked device (specs/044)
+}
+
+bool RackOps::setChainDevicePluginParameter(int32_t t, int32_t di, int32_t c, int32_t d, int32_t p, float v) {
+    auto* dev = chainDeviceAt(t, di, c, d);
+    if (!dev || p < 0 || p >= dev->pluginParamCount() || !std::isfinite(v)) return false;
+    if (rt_.hybrid_) rt_.hybrid_->invalidate(true);
+    dev->pluginParamSet(p, std::clamp(v, 0.0f, 1.0f));
+    return true;
 }
 void RackOps::chainMidiParamSet(int32_t t, int32_t di, int32_t c, int32_t i, int32_t p, float v) {
     MidiDevice* m = chainMidiAt(t, di, c, i);

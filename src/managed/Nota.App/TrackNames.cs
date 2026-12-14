@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -9,25 +10,21 @@ namespace Nota.App;
 /// instrument's name for an instrument track, "Group", "Return N" or "Audio N".</summary>
 internal static class TrackNames
 {
-    public static string Of(IAudioEngine eng, in NotaTrackInfo ti)
+    public static string Of(TrackCollection tracks, in TrackSnapshot snapshot)
     {
-        string stored = eng.GetTrackName(ti.Id);
+        var track = tracks.FindById(snapshot.Id);
+        string stored = track?.Name ?? "";
         if (stored.Length > 0) return stored;
-        if (ti.IsGroup) return Loc.T("common.group");
-        if (ti.IsReturn) return Loc.F("common.return_n", eng.TrackReturnIndex(ti.Id) + 1);
-        if (ti.IsInstrument)
+        if (snapshot.Kind == TrackKind.Group) return Loc.T("common.group");
+        if (snapshot.Kind == TrackKind.Return) return Loc.F("common.return_n", tracks.GetReturnIndex(snapshot.Id) + 1);
+        if (snapshot.Kind == TrackKind.Instrument)
         {
-            string inst = eng.DeviceName(ti.Id, -1);   // Synth / Sampler / plugin name
-            return string.IsNullOrWhiteSpace(inst) ? Loc.F("track_names.inst", ti.Id) : inst;
+            string? name = track?.Devices.GetAudioEffectName(-1);
+            return string.IsNullOrWhiteSpace(name) ? Loc.F("track_names.inst", snapshot.Id) : name;
         }
-        return Loc.F("common.audio_n", ti.Id);
+        return Loc.F("common.audio_n", snapshot.Id);
     }
 
-    /// <summary>By track id; "—" when no such track exists.</summary>
-    public static string Of(IAudioEngine eng, int id)
-    {
-        for (int i = 0; i < eng.TrackCount; i++)
-            if (eng.TryGetTrackInfo(i, out var ti) && ti.Id == id) return Of(eng, ti);
-        return "—";
-    }
+    public static string Of(TrackCollection tracks, int id)
+        => tracks.FindById(id) is { } track && track.TryGetSnapshot(out var snapshot) ? Of(tracks, snapshot) : "—";
 }
