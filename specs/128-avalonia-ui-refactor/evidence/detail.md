@@ -38,3 +38,15 @@ Base `757cd1c96220d446d66f7bf29f13743cb31f98e8` (#1268). Candidate `aeedebbc5f5f
 ## Review follow-up · #1271
 
 The initial D3 and D6 checks missed a direct Devices → Pattern → same-track header transition. Both Track mode variants failed on the proposed refactor. [Regression results](../../../.specify/bugs/detail-stale-pattern/test.md) compare 757cd1c9, 8fccd80ff and 0a9475b4f. All 21 host checks now match develop. The macOS, Linux and Windows build scripts run `--detail-selection` automatically before smoke.
+
+## Integration with develop at 986413c7a
+
+Two changes landed after the initial checks. Utility tests from #1254 used the removed engine API. Commit 386e1e58c updates only the fixture calls and preserves the seven true-peak checks (#1091). The loop resize changes from #1252 invalidated the ArrangementView exception and increased LaneControl size and release complexity. Commit cd2c0fdf2 separates the viewport, resize commit and loop rule. The 039 and 041 inventories retain their full review scope.
+
+| Enforced measurement | Observed on develop | Previous ceiling | New ceiling |
+|---|---:|---:|---:|
+| ArrangementView SIZE | 6630 | 6588 | 6575 |
+| LaneControl SIZE | 2329 | 2299 | 2287 |
+| LaneControl.OnPointerReleased FLOW | 88 | 81 | 75 |
+
+The combined branch removes both temporary exceptions. The 66 arrangement-clip-loop, 25 piano-roll-follow and 39 arrangement-clip-copy labels matched in order before and after the extraction. Ten LoopResizeTests cases cover aligned, offset, missing, invalid, unshortened and audio-timed loops. The host checks retain gesture, undo, geometry and redraw coverage.
