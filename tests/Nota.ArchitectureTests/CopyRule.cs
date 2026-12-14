@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 static class CopyRule
 {
     const int Width = 20;
-    record Line(int Number, string Text, string Owner);
+    record Line(int Number, string Text, string[] Owners);
     record Window(string Path, Line[] Lines, int Index)
     {
         public int Start => Lines[Index].Number;
@@ -24,7 +24,8 @@ static class CopyRule
         var matches = new List<Match>();
         foreach (var group in findings.Where(f => f.Rule == "COPY").GroupBy(f => f.Target))
         {
-            var occurrences = group.OrderBy(f => f.Path, StringComparer.Ordinal).ThenBy(f => f.Line).ToArray();
+            var occurrences = group.DistinctBy(f => (f.Path, f.Line, f.End))
+                .OrderBy(f => f.Path, StringComparer.Ordinal).ThenBy(f => f.Line).ToArray();
             for (int i = 0; i < occurrences.Length; i++)
             for (int j = i + 1; j < occurrences.Length; j++)
             {
@@ -54,23 +55,33 @@ static class CopyRule
 
     static string Frame(string text) => $"{text.Length}:{text}";
 
-    static IEnumerable<Window> Windows(SyntaxTree tree)
+    static IEnumerable<Window> Windows(SemanticModel model)
     {
+        var tree = model.SyntaxTree;
+        var owners = new Dictionary<SyntaxNode, string>();
+        string Owner(SyntaxNode type)
+        {
+            if (!owners.TryGetValue(type, out var owner))
+                owners[type] = owner = Names.Owner(model, type);
+            return owner;
+        }
+
         var tokens = tree.GetRoot().DescendantTokens(n => n is not UsingDirectiveSyntax)
             .Where(t => t.Text.Length > 0);
         var lines = tokens.GroupBy(t => t.GetLocation().GetLineSpan().StartLinePosition.Line + 1)
             .Select(g => new Line(g.Key, Frame(string.Concat(g.Select(t => Frame(t.Text)))),
-                string.Join(".", g.First().Parent!.AncestorsAndSelf().OfType<TypeDeclarationSyntax>()
-                    .Reverse().Select(t => t.Identifier.Text)))).ToArray();
+                g.Select(t => t.Parent!.AncestorsAndSelf().FirstOrDefault(n =>
+                        n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax))
+                    .OfType<SyntaxNode>().Distinct().Select(Owner).ToArray())).ToArray();
         for (int i = 0; i <= lines.Length - Width; i++)
             yield return new Window(tree.FilePath, lines, i);
     }
 
-    internal static IEnumerable<Finding> Measure(IEnumerable<SyntaxTree> trees)
+    internal static IEnumerable<Finding> Measure(IEnumerable<SemanticModel> models)
     {
         // Index with a cheap hash. Compare complete framed text before publishing a stable fingerprint.
         var index = new Dictionary<int, List<Window>>();
-        foreach (var window in trees.SelectMany(Windows))
+        foreach (var window in models.SelectMany(Windows))
         {
             var hash = new HashCode();
             for (int i = 0; i < Width; i++) hash.Add(window.Lines[window.Index + i].Text, StringComparer.Ordinal);
@@ -85,8 +96,11 @@ static class CopyRule
             foreach (var window in group)
             {
                 if (!group.Any(w => w.Path != window.Path || w.Start > window.End || w.End < window.Start)) continue;
-                var owner = window.Path + "#" + window.Lines[window.Index].Owner;
-                yield return new("COPY", owner, fingerprint, 1, window.Path, window.Start, window.End);
+                var owners = window.Lines.Skip(window.Index).Take(Width)
+                    .SelectMany(line => line.Owners).Distinct(StringComparer.Ordinal);
+                foreach (var owner in owners.DefaultIfEmpty(""))
+                    yield return new("COPY", window.Path + "#" + owner, fingerprint, 1,
+                        window.Path, window.Start, window.End);
             }
         }
     }

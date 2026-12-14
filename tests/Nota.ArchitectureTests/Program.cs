@@ -92,7 +92,7 @@ static Report Measure(string inputs, bool final, string? commit = null, bool boo
         findings.AddRange(DependencyRules.Symbols(model, adapters));
     foreach (var project in models.GroupBy(m => m.Compilation.AssemblyName))
         findings.AddRange(TypeMetrics.Measure(project).Select(f => f with { Owner = project.Key + ":" + f.Owner }));
-    findings.AddRange(CopyRule.Measure(models.Select(m => m.SyntaxTree)));
+    findings.AddRange(CopyRule.Measure(models));
     var ordered = findings.OrderBy(f => f.Key, StringComparer.Ordinal).ThenBy(f => f.Path, StringComparer.Ordinal)
         .ThenBy(f => f.Line).ToArray();
     foreach (var group in ordered.GroupBy(f => f.Rule))

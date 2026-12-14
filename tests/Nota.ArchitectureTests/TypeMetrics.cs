@@ -34,7 +34,12 @@ static class TypeMetrics
             int total = group.Sum(f => f.Value);
             if (total <= 500) continue;
             var detail = group.Select(f => $"{f.Path}:{f.Line}-{f.End} ({f.Value})");
-            yield return group.First() with { Value = total, Detail = string.Join(", ", detail) };
+            yield return group.First() with
+            {
+                Value = total,
+                Detail = string.Join(", ", detail),
+                SourcePaths = group.Select(f => f.Path).Distinct().Order(StringComparer.Ordinal).ToArray()
+            };
         }
     }
 

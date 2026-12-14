@@ -66,11 +66,21 @@ static class BaselinePolicy
         {
             if (!growth.Remove(exception.Key, out var finding) || finding.Rule == "DEP")
                 throw new InvalidDataException($"Unused or forbidden exception: {exception.Key}");
-            var paths = findings[finding.Key].Select(f => f.Path).Distinct().Order(StringComparer.Ordinal);
-            var text = string.Join("\n", paths.Select(path => File.ReadAllText(path).ReplaceLineEndings("\n")));
-            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+            var hash = SourceHash(findings[finding.Key], File.ReadAllText);
             if (!exception.Covers(finding, hash)) throw new InvalidDataException($"Invalid exception: {exception.Key}");
         }
         return growth.Values.ToArray();
+    }
+
+    internal static string SourceHash(IEnumerable<Finding> findings, Func<string, string> read)
+    {
+        var paths = findings.SelectMany(f => f.SourcePaths ?? [f.Path]).Distinct().Order(StringComparer.Ordinal);
+        var source = new StringBuilder();
+        foreach (var path in paths)
+        {
+            var text = read(path).ReplaceLineEndings("\n");
+            source.Append($"{path.Length}:{path}{text.Length}:{text}");
+        }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source.ToString())));
     }
 }

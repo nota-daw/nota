@@ -47,13 +47,15 @@ An isolated local Git fixture based on `f4fc8d70` used the preliminary counts as
 
 ## 002 · Integrated reference after #1248
 
-Pinned develop at `8943e3d5ca8b34fc0ebf8db50dabad65cd495665`. Two fresh macOS arm64 builds with SDK 10.0.100 and policy 1 produced identical reports (SHA-256 `bfd2c7793862d7ccd6381e083157340840771c2bdb732fc8419a3720af6d670f`). All 33 checker controls passed, including the standalone Engine boundary. Bootstrap uses the candidate's registry for the nine files introduced before #1248 merged. It still measures the clean reference's tracked paths, compiler inputs and binaries. The registry now covers 534 files.
+Pinned develop at `8943e3d5ca8b34fc0ebf8db50dabad65cd495665`. Two fresh macOS arm64 builds with SDK 10.0.100 and policy 1 produced identical reports (SHA-256 `a25edd12141cf1cc7ad1cb265072af8fb97d102911cf04c5a53bf46ea42021e9`). All 37 checker controls passed, including the standalone Engine boundary. Bootstrap uses the candidate's registry for the nine files introduced before #1248 merged. It still measures the clean reference's tracked paths, compiler inputs and binaries. The registry now covers 534 files.
 
 | Rule | Integrated macOS result |
 |---|---|
 | SIZE | 46 types over 500 own lines, including MainWindow (8,870) and ArrangementView (6,588) |
 | FLOW | 260 members over 20 decisions including the initial point |
 | COPY | 168 fingerprints, 397 occurrences, 38 merged pairs |
-| DEP | 1,614 occurrences across 1,193 member/target keys, including 198 App.Services accesses |
+| DEP | 1,622 occurrences across 1,201 member/target keys, including 198 App.Services accesses |
+
+Review of #1261 exposed eight previously missed target-typed constructor calls on the same revision. COPY now assigns each window to every affected type using Roslyn symbol names. The 38 physical pairs are unchanged. SIZE reports every contributing path so editing any partial invalidates a source-bound exception. Reports from the earlier checker at `bc66b254` are superseded.
 
 The LILT and vibrato changes in #1257 and standalone Engine migration in #1258 changed the measured inputs. The dependency matrix now follows the assembly boundaries in EngineInteropBoundary. Existing findings require review. The draft-only bootstrap workflow measures the same SHA twice on each platform and uploads one report per OS. Compare the reports and review the initial ceilings before committing Baseline.json or enabling policy checks.

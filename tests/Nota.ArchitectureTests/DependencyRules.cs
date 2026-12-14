@@ -27,24 +27,25 @@ static class DependencyRules
     internal static IEnumerable<Finding> Symbols(SemanticModel model, Adapter[] adapters)
     {
         var root = model.SyntaxTree.GetRoot();
-        foreach (var name in root.DescendantNodes(n => n is not UsingDirectiveSyntax).OfType<SimpleNameSyntax>())
+        foreach (var reference in root.DescendantNodes(n => n is not UsingDirectiveSyntax))
         {
-            var symbol = model.GetSymbolInfo(name).Symbol;
+            if (reference is not (SimpleNameSyntax or ImplicitObjectCreationExpressionSyntax)) continue;
+            var symbol = model.GetSymbolInfo(reference).Symbol;
             if (symbol is null or INamespaceSymbol) continue;
             var assembly = symbol.ContainingAssembly?.Name;
             if (symbol is IPropertySymbol { Name: "Services" } && symbol.ContainingType.ToDisplayString() == "Nota.App.App")
                 assembly = "Nota.App.App.Services";
             else if (assembly is not ("Nota.Infrastructure" or "Nota.Remote" or "Nota.Mcp" or "Nota.Scripting"))
                 continue;
-            var member = name.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+            var member = reference.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
             if (member == null) continue;
             SyntaxNode declaration = member is BaseFieldDeclarationSyntax field
-                ? name.Ancestors().OfType<VariableDeclaratorSyntax>().FirstOrDefault() ?? field.Declaration.Variables.First()
+                ? reference.Ancestors().OfType<VariableDeclaratorSyntax>().FirstOrDefault() ?? field.Declaration.Variables.First()
                 : member;
             var owner = Names.Owner(model, declaration);
             if (adapters.Contains(new Adapter(owner, assembly))) continue;
             yield return new("DEP", owner, $"{assembly}:{symbol.OriginalDefinition}", 1, model.SyntaxTree.FilePath,
-                Names.Start(name), Names.End(name));
+                Names.Start(reference), Names.End(reference));
         }
     }
 }

@@ -23,6 +23,15 @@ static partial class Cases
             findings.Any(f => f.Owner == "Panel" && f.Value == 520 && f.Line == 1 && f.Path == "Part0.cs") &&
             findings.Any(f => f.Owner == "Parent.Child" && f.Value == 501 && f.Line == 2),
             "SIZE combines partials and separates generic and nested types at 500/501");
+        var panel = findings.Single(f => f.Owner == "Panel");
+        var files = compilation.SyntaxTrees.ToDictionary(t => t.FilePath, t => t.ToString());
+        string Hash() => BaselinePolicy.SourceHash([panel], path => files[path]);
+        var waiver = new ExceptionEntry("SIZE", panel.Key, 520, "pending extraction", "#1247", "reviewer",
+            DateOnly.MaxValue, Hash());
+        files["Part2.cs"] += " // unrelated generic type";
+        Expect(waiver.Covers(panel, Hash()), "SIZE excludes unrelated files from the exception hash");
+        files["Part1.cs"] = files["Part1.cs"].Replace("int b0;", "int changed;");
+        Expect(!waiver.Covers(panel, Hash()), "SIZE invalidates an exception after editing another partial");
         var flow = findings.Single(f => f.Rule == "FLOW");
         Expect(flow.Owner == "Logic.High" && flow.Line == 3 && flow.Value == 21,
             "FLOW includes accessors, lambdas and local functions at 20/21");

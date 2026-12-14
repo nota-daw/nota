@@ -7,6 +7,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 record Finding(string Rule, string Owner, string Target, int Value, string Path, int Line, int End,
     string Detail = "")
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SourcePaths { get; init; }
     public string Key => $"{Rule}|{Owner}|{Target}";
 }
 

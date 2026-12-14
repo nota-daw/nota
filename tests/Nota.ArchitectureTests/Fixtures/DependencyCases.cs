@@ -18,6 +18,8 @@ static partial class Cases
                 Alias A() => new();
                 Infra.Service B() => new();
                 object C() => Services;
+                Alias _service;
+                void Reset() => _service = new();
             }
             """;
         var app = Compile().AddReferences(library.ToMetadataReference())
@@ -26,6 +28,9 @@ static partial class Cases
         foreach (var (member, line) in new[] { ("A", 6), ("B", 7), ("C", 8) })
             Expect(findings.Any(f => f.Owner.EndsWith($"Panel.{member}()") && f.Line == line && f.Rule == "DEP"),
                 $"DEP resolves Panel.{member} at line {line}");
+        Expect(findings.SingleOrDefault(f => f.Owner == "Nota.App.Panel.Reset()") is
+            { Rule: "DEP", Line: 10 } constructor && constructor.Target.StartsWith("Nota.Infrastructure:"),
+            "DEP detects a target-typed constructor assigned to a field declared elsewhere");
         var allowed = new Adapter("Nota.App.Panel.A()", "Nota.Infrastructure");
         Expect(!DependencyRules.Symbols(app.GetSemanticModel(app.SyntaxTrees.Single()), [allowed])
             .Any(f => f.Owner == allowed.Member), "DEP allows only registered composition");
