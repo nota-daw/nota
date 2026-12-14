@@ -611,6 +611,77 @@ if (args.Contains("--arrangement-clip-loop"))
     Check(midiEngine.History.Undo() && midiEngine.History.Undo(), "consolidation and the loop length edit are undoable");
 
     Check(midiEngine.History.Undo() && midiObj.Clips.GetArrangementLoop(clip) is null, "one undo removes the loop");
+
+    // Repeating a MIDI clip then resizing it back to its original length clears the loop,
+    // so subsequent upper-edge drags extend normally instead of repeating again.
+    arrangement.Refresh();
+    Pump();
+    Point UpperEdgeAt(double beat) => lanes.TranslatePoint(
+        new Point((double)Invoke(arrangement, "BeatToX", beat)!, rowBottom - 20), host)!.Value;
+    void DragEdge(Point from, Point to)
+    {
+        host.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        host.MouseMove(to, Avalonia.Input.RawInputModifiers.LeftMouseButton | Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+        host.MouseUp(to, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+    }
+    DragEdge(At(2.99), At(5.49));
+    Check(midiObj.Clips.GetArrangementLoop(clip) == (0.0, 2.0, 0.0),
+        "repeat handle creates a loop on the MIDI clip");
+    DragEdge(UpperEdgeAt(5.49), UpperEdgeAt(2.99));
+    Check(midiObj.Clips.GetArrangementLoop(clip) is null
+        && midiObj.Clips.TryGetSnapshot(clip, out var unlooped) && Math.Abs(unlooped.LengthBeats - 2.0) < 0.05,
+        "resizing back to the original length via the upper edge clears the loop");
+    Check(midiEngine.History.Undo() && midiObj.Clips.GetArrangementLoop(clip) == (0.0, 2.0, 0.0)
+        && midiObj.Clips.TryGetSnapshot(clip, out var restoredLoop) && Math.Abs(restoredLoop.LengthBeats - 4.5) < 0.05,
+        "one undo restores the loop and repeated length after shrinking back");
+    arrangement.Refresh();
+    Pump();
+    DragEdge(At(5.49), At(2.99));
+    Check(midiObj.Clips.GetArrangementLoop(clip) is null
+        && midiObj.Clips.TryGetSnapshot(clip, out var unloopedCorner) && Math.Abs(unloopedCorner.LengthBeats - 2.0) < 0.05,
+        "resizing back to the original length via the bottom-right corner also clears the loop");
+    DragEdge(UpperEdgeAt(2.99), UpperEdgeAt(4.99));
+    Check(midiObj.Clips.GetArrangementLoop(clip) is null
+        && midiObj.Clips.TryGetSnapshot(clip, out var extendedNormally) && Math.Abs(extendedNormally.LengthBeats - 4.0) < 0.05,
+        "extending from the upper right edge after un-repeating extends normally without repeating");
+    Check(midiEngine.History.Undo() && midiEngine.History.Undo() && midiEngine.History.Undo()
+        && midiObj.Clips.GetArrangementLoop(clip) is null
+        && midiObj.Clips.TryGetSnapshot(clip, out var resetClip) && Math.Abs(resetClip.LengthBeats - 2.0) < 0.05,
+        "undo returns the clip to its initial 2-beat state");
+    Check(midiObj.Clips.SetArrangementLoop(clip, 0, 8, 0, 2, checkpoint: true),
+        "setting a wider 8-beat loop on a 2-beat clip succeeds");
+    arrangement.Refresh();
+    Pump();
+    DragEdge(new Point(UpperEdgeAt(2.99).X, UpperEdgeAt(2.99).Y - 10),
+        new Point(UpperEdgeAt(3.99).X, UpperEdgeAt(3.99).Y - 10));
+    Check(midiObj.Clips.GetArrangementLoop(clip) == (0.0, 8.0, 0.0)
+        && midiObj.Clips.TryGetSnapshot(clip, out var grownLoopClip) && Math.Abs(grownLoopClip.LengthBeats - 3.0) < 0.05,
+        "growing a clip that already has a wider loop preserves its loop");
+    Check(midiEngine.History.Undo() && midiEngine.History.Undo()
+        && midiObj.Clips.GetArrangementLoop(clip) is null
+        && midiObj.Clips.TryGetSnapshot(clip, out var restoredInitial) && Math.Abs(restoredInitial.LengthBeats - 2.0) < 0.05,
+        "undo returns the clip to its unlooped 2-beat state after wider-loop check");
+
+    // Splitting a repeated MIDI clip on a period boundary gives the right piece Offset == period;
+    // shrinking it back to one period clears the loop so later upper-edge drags extend normally.
+    Check(midiObj.Clips.SetArrangementLoop(clip, 0, 2, 0, 8, checkpoint: true),
+        "setting an 8-beat loop on the 2-beat MIDI clip succeeds");
+    int splitMidiRight = midiObj.Clips.Split(clip, 3.0);
+    Check(splitMidiRight == 1 && midiObj.Clips.GetArrangementLoop(splitMidiRight) == (0.0, 2.0, 2.0),
+        "splitting the looped MIDI clip on a period boundary sets Offset == period on the right piece");
+    arrangement.Refresh();
+    Pump();
+    DragEdge(UpperEdgeAt(8.99), UpperEdgeAt(4.99));
+    Check(midiObj.Clips.GetArrangementLoop(splitMidiRight) is null
+        && midiObj.Clips.TryGetSnapshot(splitMidiRight, out var unloopedSplitMidi)
+        && Math.Abs(unloopedSplitMidi.LengthBeats - 2.0) < 0.05,
+        "shrinking a period-aligned split MIDI piece to one period clears its loop");
+    Check(midiEngine.History.Undo() && midiEngine.History.Undo() && midiEngine.History.Undo()
+        && midiObj.Clips.GetArrangementLoop(clip) is null
+        && !midiObj.Clips.TryGetSnapshot(1, out _),
+        "undo restores the single unlooped MIDI clip after split-piece check");
     host.Close();
 
     midiObj.Devices.SetInstrument(0);
@@ -747,6 +818,68 @@ if (args.Contains("--arrangement-clip-loop"))
     var audioVm = Invoke(audioArrangement, "FindClipVM", audio, 0);
     Check(audioVm is not null && Math.Abs(Prop<double>(audioVm, "PeakSourceSpan") - 0.5) < 1e-9,
         "loop waveform peaks retain the full half-second source span when loop bounds are narrower");
+
+    using var audioRepeatEngine = new Engine();
+    audioRepeatEngine.Transport.SetBpm(120);
+    var audioRepeatTrackObj = audioRepeatEngine.Tracks.AddAudio();
+    int audioRepeatClip = audioRepeatTrackObj.Clips.AddAudio(path, 1);
+    var audioRepeatArrangement = new ArrangementView(audioRepeatEngine);
+    var audioRepeatHost = new Window { Width = 1000, Height = 650, Content = audioRepeatArrangement };
+    audioRepeatHost.Show();
+    Pump();
+    var audioLanes = Prop<Control>(audioRepeatArrangement, "_lanes");
+    double audioRowBottom = (double)Invoke(audioRepeatArrangement, "RowTop", 1)!;
+    Point AudioCornerAt(double beat) => audioLanes.TranslatePoint(
+        new Point((double)Invoke(audioRepeatArrangement, "BeatToX", beat)!, audioRowBottom - 8), audioRepeatHost)!.Value;
+    Point AudioUpperAt(double beat) => audioLanes.TranslatePoint(
+        new Point((double)Invoke(audioRepeatArrangement, "BeatToX", beat)!, audioRowBottom - 20), audioRepeatHost)!.Value;
+    void DragAudioEdge(Point from, Point to)
+    {
+        audioRepeatHost.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        audioRepeatHost.MouseMove(to, Avalonia.Input.RawInputModifiers.LeftMouseButton | Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+        audioRepeatHost.MouseUp(to, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Alt);
+        Pump();
+    }
+    DragAudioEdge(AudioCornerAt(1.99), AudioCornerAt(3.49));
+    Check(audioRepeatTrackObj.Clips.GetArrangementLoop(audioRepeatClip) == (0.0, 1.0, 0.0)
+        && audioRepeatTrackObj.Clips.TryGetSnapshot(audioRepeatClip, out var loopedAudio)
+        && Math.Abs(loopedAudio.LengthBeats - 2.5) < 0.05,
+        "repeat handle creates a loop on an audio clip");
+    DragAudioEdge(AudioUpperAt(3.49), AudioUpperAt(1.99));
+    Check(audioRepeatTrackObj.Clips.GetArrangementLoop(audioRepeatClip) is null
+        && audioRepeatTrackObj.Clips.TryGetSnapshot(audioRepeatClip, out var unloopedAudio)
+        && Math.Abs(unloopedAudio.LengthBeats - 1.0) < 0.05,
+        "resizing an audio clip back to its original length via the upper edge clears the loop");
+    Check(audioRepeatEngine.History.Undo()
+        && audioRepeatTrackObj.Clips.GetArrangementLoop(audioRepeatClip) == (0.0, 1.0, 0.0)
+        && audioRepeatTrackObj.Clips.TryGetSnapshot(audioRepeatClip, out var restoredAudioLoop)
+        && Math.Abs(restoredAudioLoop.LengthBeats - 2.5) < 0.05,
+        "one undo restores the audio loop and repeated length after shrinking back");
+    audioRepeatArrangement.Refresh();
+    Pump();
+    DragAudioEdge(AudioCornerAt(3.49), AudioCornerAt(1.74));
+    Check(audioRepeatTrackObj.Clips.GetArrangementLoop(audioRepeatClip) is null
+        && audioRepeatTrackObj.Clips.TryGetSnapshot(audioRepeatClip, out var trimmedAudio)
+        && Math.Abs(trimmedAudio.LengthBeats - 0.75) < 0.05,
+        "shrinking an audio clip below its original length via the bottom-right corner clears the loop and trims it");
+    DragAudioEdge(AudioUpperAt(1.74), AudioUpperAt(3.49));
+    Check(audioRepeatTrackObj.Clips.GetArrangementLoop(audioRepeatClip) is null,
+        "extending an un-repeated audio clip from the upper right edge does not re-enable looping");
+
+    // Split audio loop retains saved fade timing when its right piece is shrunk to one period.
+    Check(audioRepeatTrackObj.Clips.SetArrangementLoop(audioRepeatClip, 0, 1, 0, 4, checkpoint: true),
+        "looping the audio clip over 4 beats succeeds");
+    int splitAudioRight = audioRepeatTrackObj.Clips.Split(audioRepeatClip, 2.0);
+    Check(splitAudioRight == 1 && audioRepeatTrackObj.Clips.GetAudioLoopTiming(splitAudioRight) is not null,
+        "splitting the looped audio clip saves fade timing on the right piece");
+    audioRepeatArrangement.Refresh();
+    Pump();
+    DragAudioEdge(AudioUpperAt(4.99), AudioUpperAt(2.99));
+    Check(audioRepeatTrackObj.Clips.GetArrangementLoop(splitAudioRight) == (0.0, 1.0, 1.0)
+        && audioRepeatTrackObj.Clips.GetAudioLoopTiming(splitAudioRight) is not null,
+        "shrinking a split audio loop piece to one period preserves its loop and saved fade timing");
+    audioRepeatHost.Close();
 
     return failures == 0 ? 0 : 1;
 }

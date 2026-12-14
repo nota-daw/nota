@@ -939,8 +939,23 @@ public sealed partial class ArrangementView
             else if (draggedClips is not null && changed && _drag == Drag.Loop)
             {
                 var region = _dragClip.ArrangementLoop ?? (0.0, _origLen, 0.0);
-                draggedClips.SetArrangementLoop(_dragClipIndex, region.Item1, region.Item2, region.Item3,
-                    _dragClip.LengthBeats, checkpoint: true);
+                bool hasTiming = !_dragClip.IsMidi && draggedClips.GetAudioLoopTiming(_dragClipIndex) is not null;
+                if (ShouldClearLoopAfterResize(region, hasTiming, _origLen, _dragClip.LengthBeats))
+                {
+                    _o.ClipSourcesChanging?.Invoke();
+                    _o.OneUndoStep(() =>
+                    {
+                        if (_dragClip.ArrangementLoop is not null)
+                            draggedClips.ClearArrangementLoop(_dragClipIndex, checkpoint: true);
+                        if (_dragClip.IsMidi) draggedClips.Trim(_dragClipIndex, _dragClip.StartBeat, _dragClip.LengthBeats);
+                        else draggedClips.ResizeAudio(_dragClipIndex, _dragClip.StartBeat, _dragClip.LengthBeats);
+                    });
+                }
+                else
+                {
+                    draggedClips.SetArrangementLoop(_dragClipIndex, region.Item1, region.Item2, region.Item3,
+                        _dragClip.LengthBeats, checkpoint: true);
+                }
                 _o.RaiseClipGeometryChanged(_dragTrackId, _dragClipIndex);
             }
             else if (draggedClips is not null && changed && IsStretching)
@@ -956,9 +971,9 @@ public sealed partial class ArrangementView
                 // dragged past their source) stretch, otherwise trim — the engine picks.
                 // MIDI clips trim as before. A linked clip's partners get the same edges, all
                 // in one undo step (specs/076).
-                var targets = new List<(int track, int clip, bool midi, double start, double len)>
-                    { (_dragTrackId, _dragClipIndex, _dragClip.IsMidi, _dragClip.StartBeat, _dragClip.LengthBeats) };
-                foreach (var p in _trimPartners) targets.Add((p.Track, p.Clip, p.Midi, p.Start, p.Len));
+                var targets = new List<(int track, int clip, bool midi, double start, double len, double origLen)>
+                    { (_dragTrackId, _dragClipIndex, _dragClip.IsMidi, _dragClip.StartBeat, _dragClip.LengthBeats, _origLen) };
+                foreach (var p in _trimPartners) targets.Add((p.Track, p.Clip, p.Midi, p.Start, p.Len, p.OrigLen));
                 // Several clips of one track: a grown edge may reach the next selected clip, so
                 // the clip whose grown edge leads goes first and nothing is carved before it
                 // is resized (ends: latest first; starts: earliest first).
@@ -967,9 +982,12 @@ public sealed partial class ArrangementView
                 _o.ClipSourcesChanging?.Invoke();
                 _o.OneUndoStep(() =>
                 {
-                    foreach (var (track, clip, midi, start, len) in targets)
+                    foreach (var (track, clip, midi, start, len, origLen) in targets)
                     {
                         if (tracks.FindById(track)?.Clips is not { } targetClips) continue;
+                        bool hasTiming = !midi && targetClips.GetAudioLoopTiming(clip) is not null;
+                        if (growsRight && ShouldClearLoopAfterResize(targetClips.GetArrangementLoop(clip), hasTiming, origLen, len))
+                            targetClips.ClearArrangementLoop(clip, checkpoint: true);
                         if (midi) targetClips.Trim(clip, start, len);
                         else targetClips.ResizeAudio(clip, start, len);
                     }
@@ -2198,6 +2216,19 @@ public sealed partial class ArrangementView
             // while still showing its content/geometry. Inset so the (selection) border stays.
             if (!c.Active)
                 ctx.DrawRectangle(InactiveVeil, null, rect.Deflate(1), ClipRadius, ClipRadius);
+        }
+
+        private static bool ShouldClearLoopAfterResize(
+            (double Begin, double End, double Offset)? loop, bool hasSavedTiming, double origLen, double newLen)
+        {
+            if (hasSavedTiming || loop is not { } r || newLen >= origLen - 1e-9) return false;
+            double period = r.End - r.Begin;
+            if (period <= 0) return false;
+            double phase = ((r.Offset % period) + period) % period;
+            bool zeroPhase = phase <= 1e-9 || Math.Abs(phase - period) <= 1e-9;
+            return Math.Abs(r.Begin) <= 1e-9
+                && zeroPhase
+                && newLen <= period + 1e-9;
         }
 
         private static bool HasMultipleLoopOccurrences(ClipVM clip)

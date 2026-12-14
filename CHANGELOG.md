@@ -96,6 +96,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Assistant can draft a patch (`draft_tool_patch`) for you to allow.
 
 ### Fixed
+- **Arrangement clip repeat persistence** (#1212). Resizing a repeated MIDI or audio clip
+  back to or below its single-period length now clears its default arrangement loop (in one
+  undo step), so subsequent upper-edge drags resize normally instead of repeating again,
+  while preserving wider saved loops on grow and split audio fade timing.
 - **Follow Playhead beyond the arrangement end** (#641). `Follow Playhead` and `Show Playhead`
   now extend the Arrangement scroll range as playback or recording advances past the last clip,
   preserving the reached viewport across refreshes until returning to the existing range.
